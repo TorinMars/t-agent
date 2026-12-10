@@ -393,3 +393,21 @@ test('pictures on topics: only an embedded PNG, JPEG, WebP or GIF passes; an add
   assert.deepEqual(image.fitSize(100, 50, 640), { width: 100, height: 50 }, 'never scaled up');
   assert.deepEqual(image.fitSize(1, 5000, 10), { width: 1, height: 10 });
 });
+
+test('picture sizes: 40 pixels up to the picture\'s own pixels, whole pixels, proportions from the pixels', async () => {
+  const image = await import('../scripts/mindmap/image.mjs');
+  assert.deepEqual(image.pictureRange(640, 427), { min: 40, max: 640 });
+  assert.deepEqual(image.pictureRange(30, 20), { min: 30, max: 30 }, 'a tiny picture has one size');
+  assert.deepEqual(image.pictureRange(3000, 2000), { min: 40, max: 1000 }, 'never past what safeImage accepts');
+  assert.deepEqual(image.pictureSize(640, 427, 320), { width: 320, height: 214 }, 'the size a picture is added with');
+  assert.deepEqual(image.pictureSize(640, 427, 10), { width: 40, height: 27 }, 'not below 40');
+  assert.deepEqual(image.pictureSize(640, 427, 5000), { width: 640, height: 427 }, 'not scaled up past its pixels');
+  assert.deepEqual(image.pictureSize(300, 900, 360), { width: 120, height: 360 }, 'the longer side is the height of a tall picture');
+  assert.deepEqual(image.pictureSize(1200, 800, 5000), { width: 1000, height: 667 });
+  // The four sizes of the More menu, each capped, and the current one.
+  const names = list => list.map(item => [item.key, item.width, item.height, item.current]);
+  assert.deepEqual(names(image.pictureSizes(640, 427, 320, 214)), [['small', 120, 80, false], ['medium', 240, 160, false], ['large', 360, 240, false], ['original', 640, 427, false]]);
+  assert.deepEqual(names(image.pictureSizes(640, 427, 240, 160)).map(item => item[3]), [false, true, false, false], 'a size that matches is checked');
+  assert.deepEqual(names(image.pictureSizes(300, 200, 300, 200)).map(item => [item[1], item[3]]), [[120, false], [240, false], [300, true], [300, false]], 'capped at its pixels; the first that matches');
+  assert.deepEqual(names(image.pictureSizes(100, 60, 100, 60)).map(item => item[1]), [100, 100, 100, 100], 'a small picture is never scaled up');
+});

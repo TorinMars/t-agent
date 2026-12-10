@@ -54,7 +54,7 @@ The config is `vpn-core/home/twin.yaml` (0600), removed when the twin stops. mih
   - The twin starts when one is on and stops 15 minutes after the last.
   - An older app never says `vpn=1`, so the twin never starts for it.
 - **Warm runs.** After a profile change and once a day, the twin also runs for 5 minutes without a phone, so its downloads are fresh when a phone asks. It does so only while a phone's VPN was seen within 7 days. A run for a phone counts as the day's warm run.
-- **One twin.** The engine has one owner (`vpn.owner()`), so there is one twin for that owner's profile. A changed profile restarts it.
+- **One twin.** The engine has one owner (`vpn.owner()`), so there is one twin for that owner's profile. A profile with another **content key** restarts it (the proxies, groups, rules, proxy providers and rule providers; `contentKeyOf` in `services/vpn.js`, "The profile (engine side)" in [android-vpn.md](android-vpn.md)). A fetch that changed only a comment, a usage line, `dns` or another section outside those five renews the engine's text but does not restart the twin, which keeps running with the text it started with; the next restart takes the newest text. A copy without a key is compared by its SHA-256. The warm run after a profile change goes by the same key.
 - **Watch.** A tick every 15 s.
   - A twin that does not answer `GET /version` within 180 s, or that ends, is started again after 5 s. The pause doubles up to 10 minutes and goes back to 5 s after 10 minutes of a stable run.
   - The status shows the reason the twin ended, with the last line of its output.

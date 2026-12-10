@@ -8,7 +8,7 @@
 //   once the person chose one, so a person who never chose follows the default; hours_set: true marks a chosen 24, which older engines wrote as the default; apps: { mode: 'all' | 'allow' |
 //   'deny', packages }, the apps the VPN carries, chosen on the phone and sent to the engine, so every device has the same choice; engine_core: false while the
 //   switch "Test nodes and download rule sets on the main engine" is off, absent while it is on, the default: docs/design/vpn-engine-core.md).
-// - The cache: { url_hash, text, sha256, updated_at, checked_at, proxies, groups, error } (encrypted: the profile holds the keys of the proxies). `updated_at` is the
+// - The cache: { url_hash, text, sha256, content_key, updated_at, checked_at, proxies, groups, error } (encrypted: the profile holds the keys of the proxies). `updated_at` is the
 //   time of the last good fetch, `checked_at` of the last attempt, `error` the last failure ({ message, at }) or null. A cache made for another address is ignored.
 // - The page never gets the address or the profile: `view` gives a hint of the address (its scheme and host, and its last 4 characters), the time, the counts of
 //   proxies and groups and the last error. The address is edited in the Android app ("The subscription in the app" in docs/design/android-vpn.md), which reads it
@@ -131,6 +131,29 @@ function inspectProfile(text) {
     .map(group => (isObject(group) && typeof group.name === 'string' ? group.name.slice(0, LIMITS.groupNameChars) : ''))
     .filter(Boolean).slice(0, LIMITS.groupNames);
   return { proxies: hasProxies ? doc.proxies.length : 0, groups };
+}
+
+// The sections of a profile that decide what the VPN does: the nodes, the groups, the rules, and the providers that bring more nodes and rule sets. A change in
+// any other part (a comment, a header line with usage or expiry, a timestamp, `dns`, `log-level`, ...) is not a change of the profile for the phone.
+const CONTENT_SECTIONS = Object.freeze(['proxies', 'proxy-groups', 'rules', 'proxy-providers', 'rule-providers']);
+// A value as text that does not depend on the order of the keys of a map (the order of a list is kept: the order of rules and of group members matters).
+function canonical(value) {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
+  if (isObject(value)) return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${canonical(value[key])}`).join(',')}}`;
+  if (typeof value === 'number' && !Number.isFinite(value)) return JSON.stringify(String(value));
+  if (value instanceof Date) return JSON.stringify(value.toISOString());
+  const text = JSON.stringify(value);
+  return text === undefined ? 'null' : text;
+}
+// The content key of a profile text: the SHA-256 of the canonical form of CONTENT_SECTIONS, parsed like `inspectProfile` does. A text that cannot be parsed into a
+// map has the key `raw:` + its SHA-256, so any change of it counts and nothing is ever missed.
+function contentKeyOf(text) {
+  let doc;
+  try { doc = YAML.parse(text, { maxAliasCount: 100, merge: true }); } catch { doc = null; }
+  if (!isObject(doc)) return `raw:${sha256(String(text))}`;
+  const kept = {};
+  for (const name of CONTENT_SECTIONS) if (doc[name] !== undefined) kept[name] = doc[name];
+  return sha256(canonical(kept));
 }
 
 // The real fetch: GET with the User-Agent of the Clash apps, redirects followed (at most 5, http and https only), at most 5 MB, 30 s for all. Resolves
@@ -303,15 +326,20 @@ function createVpn({
       const old = readCache(owner);
       if (result) {
         const digest = sha256(result.text);
+        const key = contentKeyOf(result.text);
         writeCache(owner, {
-          url_hash: sha256(address), text: result.text, sha256: digest, updated_at: old && old.sha256 === digest ? old.updated_at : at, checked_at: at,
+          url_hash: sha256(address), text: result.text, sha256: digest, content_key: key, updated_at: old && old.sha256 === digest ? old.updated_at : at, checked_at: at,
           proxies: result.proxies, groups: result.groups, error: null,
         });
-        // The profile the app fetches (its ETag is this SHA-256) is another one: the app is told. The same profile again tells nobody.
-        if (!old || old.sha256 !== digest) tell(owner, 'vpn-profile');
+        // The cache always holds the newest text (its SHA-256 is the ETag the app fetches with). The app is told only when the content changed: its proxies, groups,
+        // rules or providers (`contentKeyOf`), not a comment, a usage line or a timestamp that some servers change on every request. No copy before, or a copy made
+        // before the key existed (its key is made from its text): the key of the old text decides.
+        const hadCopy = Boolean(old && old.text);
+        if (!hadCopy || (old.content_key || contentKeyOf(old.text)) !== key) tell(owner, 'vpn-profile');
       } else {
         writeCache(owner, {
-          url_hash: sha256(address), text: old ? old.text : null, sha256: old ? old.sha256 : null, updated_at: old ? old.updated_at : null, checked_at: at,
+          url_hash: sha256(address), text: old ? old.text : null, sha256: old ? old.sha256 : null, ...(old && old.content_key ? { content_key: old.content_key } : {}),
+          updated_at: old ? old.updated_at : null, checked_at: at,
           proxies: old ? old.proxies : 0, groups: old ? old.groups : [], error: { message: failure.message.slice(0, LIMITS.errorChars), at },
         });
       }
@@ -377,10 +405,18 @@ function createVpn({
     }
     return on;
   }
-  // The engine's copy of the profile, { text, sha256 }, or null: never fetches (the twin follows the copy the phone gets).
+  // The engine's copy of the profile, { text, sha256, content_key }, or null: never fetches (the twin follows the content the phone gets: it restarts when the
+  // key changes, not for a changed comment). A copy cached before the key existed gets its key from its text (kept for the last text, so a tick does not parse again).
+  let lastKey = { sha: null, key: null };
   function cachedProfile(owner) {
     const cache = readCache(owner);
-    return cache && cache.text ? { text: cache.text, sha256: cache.sha256 } : null;
+    if (!cache || !cache.text) return null;
+    let key = cache.content_key;
+    if (!key) {
+      if (lastKey.sha !== cache.sha256) lastKey = { sha: cache.sha256, key: contentKeyOf(cache.text) };
+      key = lastKey.key;
+    }
+    return { text: cache.text, sha256: cache.sha256, content_key: key };
   }
 
   // The refresh of the page's "Update now" and of the app's "Update": the answer is the view; a failure is in `profile.error`.
@@ -507,5 +543,5 @@ const exportForSync = ({ db, sessionSecret }, owner) => vpnFor({ db, sessionSecr
 const importFromSync = ({ db, sessionSecret }, owner, value) => vpnFor({ db, sessionSecret }).importFromSync(owner, value);
 
 module.exports = {
-  createVpn, getVpn, exportForSync, importFromSync, VpnError, inspectProfile, checkUrl, checkApps, hintOf, APP_MODES, MAX_APPS, fetchProfileDefault, GROUP, LIMITS, UPDATE_HOURS, DEFAULT_HOURS, USER_AGENT,
+  createVpn, getVpn, exportForSync, importFromSync, VpnError, inspectProfile, contentKeyOf, CONTENT_SECTIONS, checkUrl, checkApps, hintOf, APP_MODES, MAX_APPS, fetchProfileDefault, GROUP, LIMITS, UPDATE_HOURS, DEFAULT_HOURS, USER_AGENT,
 };

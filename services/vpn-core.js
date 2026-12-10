@@ -109,7 +109,11 @@ function commandOf(pid) {
 
 const enc = value => encodeURIComponent(value);
 
-// options: dir (<data home>/vpn-core), binary (services/vpn-core-binary.js), profile() -> { text, sha256 } | null (the engine's copy; never fetches),
+// What a copy of the profile is compared by: its content key (the proxies, groups, rules and providers: `contentKeyOf` in services/vpn.js, "Refreshes" in
+// docs/design/android-vpn.md), or its SHA-256 for a copy without one. A run, a warm run and a restart go by this key, never by the text alone.
+const contentOf = copy => copy.content_key || copy.sha256;
+
+// options: dir (<data home>/vpn-core), binary (services/vpn-core-binary.js), profile() -> { text, sha256, content_key? } | null (the engine's copy; never fetches),
 // owner() (the login of the profile), enabled() (the switch), servesApps() (this engine serves the phone apps), emit(topic, { owner, data }),
 // now, timers { setInterval, clearInterval }, spawn, controller(run, method, path, options), freePort(), commandOf(pid), kill(pid, signal), log.
 function createVpnCore({
@@ -233,7 +237,7 @@ function createVpnCore({
       scheduleRestart();
       return;
     }
-    const run = { child, pid: child.pid, port, secret, sha: copy.sha256, startedAt: now(), ready: false, exited: false, output: [] };
+    const run = { child, pid: child.pid, port, secret, sha: contentOf(copy), startedAt: now(), ready: false, exited: false, output: [] };
     const keep = chunk => {
       for (const line of String(chunk).split(/\r?\n/)) {
         const clean = outputLine(line);
@@ -362,8 +366,8 @@ function createVpnCore({
   function warmWanted(copy) {
     if (now() < state.warmUntil) return true;
     if (state.phoneSeenAt === null || now() - state.phoneSeenAt >= LIMITS.warmPhoneMs) return false;
-    if (state.warmSha === copy.sha256 && now() - state.warmAt < LIMITS.warmEveryMs) return false;
-    state.warmSha = copy.sha256;
+    if (state.warmSha === contentOf(copy) && now() - state.warmAt < LIMITS.warmEveryMs) return false;
+    state.warmSha = contentOf(copy);
     state.warmAt = now();
     state.warmUntil = now() + LIMITS.warmMs;
     return true;
@@ -395,7 +399,7 @@ function createVpnCore({
     const copy = profileNow();
     const allowed = servesNow() && enabledNow() && binary.supported && copy && copy.text;
     // A run for a phone counts as a warm run of its profile (its downloads are fresh).
-    if (allowed && phoneWanted() && state.run && state.run.ready) { state.warmSha = copy.sha256; state.warmAt = now(); }
+    if (allowed && phoneWanted() && state.run && state.run.ready) { state.warmSha = contentOf(copy); state.warmAt = now(); }
     if (!allowed || !(phoneWanted() || warmWanted(copy))) {
       if (state.run) stopTwin();
       return;
@@ -408,7 +412,7 @@ function createVpnCore({
       return;
     }
     const run = state.run;
-    if (run.sha !== copy.sha256) { // a new profile: the twin starts again with it
+    if (run.sha !== contentOf(copy)) { // a profile with other proxies, groups or rules: the twin starts again with it (a changed comment or `dns` does not restart it)
       stopTwin();
       state.restartAt = 0;
       return;

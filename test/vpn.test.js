@@ -10,7 +10,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const express = require('express');
 const Database = require('better-sqlite3');
-const { createVpn, VpnError, fetchProfileDefault, checkUrl, hintOf, inspectProfile, LIMITS, UPDATE_HOURS, DEFAULT_HOURS } = require('../services/vpn');
+const { createVpn, VpnError, fetchProfileDefault, checkUrl, hintOf, inspectProfile, LIMITS, UPDATE_HOURS, DEFAULT_HOURS, contentKeyOf, CONTENT_SECTIONS } = require('../services/vpn');
 const { createVpnRouter, createVpnAppsRouter, createVpnAppConfigRouter, createVpnProfileRouter, createLimiter } = require('../routes/vpn');
 const { createPhoneAppsMainOnly } = require('../middleware/phone-apps-main-only');
 const { decryptToken } = require('../lib/token-crypto');
@@ -792,4 +792,150 @@ test('the timer with the default: the profile is fetched after 1 hour and not be
   assert.equal(await service.refreshDue(), false);
   clock.now = mark + 6 * 3600_000 + 1;
   assert.equal(await service.refreshDue(), true);
+});
+
+// ---- Only a change of the proxies, groups, rules or providers is a change of the profile ("Refreshes" in docs/design/android-vpn.md) ----
+const BASE = [
+  '# generated for made-up-user',
+  'proxies:',
+  '  - { name: "HK 01", type: ss, server: 192.0.2.1, port: 8388, cipher: aes-128-gcm, password: "made-up-1" }',
+  '  - { name: "JP 01", type: ss, server: 192.0.2.2, port: 8388, cipher: aes-128-gcm, password: "made-up-2" }',
+  'proxy-groups:',
+  '  - { name: Proxy, type: select, proxies: ["HK 01", "JP 01"] }',
+  'proxy-providers:',
+  '  extra: { type: http, url: "https://nodes.example.test/a", path: ./extra.yaml, interval: 3600 }',
+  'rule-providers:',
+  '  ads: { type: http, behavior: domain, url: "https://rules.example.test/ads.yaml", path: ./ads.yaml, interval: 86400 }',
+  'rules:',
+  '  - DOMAIN-SUFFIX,a.example,Proxy',
+  '  - DOMAIN-SUFFIX,b.example,DIRECT',
+  '  - MATCH,Proxy',
+  'dns: { enable: true }',
+  'log-level: info',
+  '',
+].join('\n');
+
+test('the content key: the same for a comment, a header, other top-level keys and the order of keys in a map; another for anything in the five sections', () => {
+  assert.deepEqual([...CONTENT_SECTIONS], ['proxies', 'proxy-groups', 'rules', 'proxy-providers', 'rule-providers']);
+  const key = contentKeyOf(BASE);
+  assert.match(key, /^[0-9a-f]{64}$/);
+  const same = [
+    BASE.replace('# generated for made-up-user', '# generated at 2026-12-11T10:00:00Z, used 12 GB of 100 GB, expires 2027-01-01'),
+    `# traffic: 1 GB\n${BASE}`,
+    BASE.replace('log-level: info', 'log-level: debug\nsubscription-userinfo: upload=1; download=2; total=3'),
+    BASE.replace('dns: { enable: true }', 'dns: { enable: false }'),
+    BASE.replace('dns: { enable: true }\n', ''),
+    BASE.replace('{ name: "HK 01", type: ss, server: 192.0.2.1, port: 8388, cipher: aes-128-gcm, password: "made-up-1" }', '{ password: "made-up-1", cipher: aes-128-gcm, port: 8388, server: 192.0.2.1, type: ss, name: "HK 01" }'),
+    BASE.replace(/\n$/, '\r\n'),
+  ];
+  same.forEach((text, index) => assert.equal(contentKeyOf(text), key, `same content ${index}`));
+  const different = [
+    BASE.replace('192.0.2.1', '192.0.2.9'), // a proxy
+    BASE.replace('password: "made-up-2"', 'password: "made-up-3"'),
+    BASE.replace('proxies: ["HK 01", "JP 01"]', 'proxies: ["JP 01", "HK 01"]'), // the order of the members of a group
+    BASE.replace('proxies: ["HK 01", "JP 01"]', 'proxies: ["HK 01"]'), // a member
+    BASE.replace('  - DOMAIN-SUFFIX,b.example,DIRECT\n', ''), // a rule
+    BASE.replace('  - DOMAIN-SUFFIX,a.example,Proxy\n  - DOMAIN-SUFFIX,b.example,DIRECT\n', '  - DOMAIN-SUFFIX,b.example,DIRECT\n  - DOMAIN-SUFFIX,a.example,Proxy\n'), // the order of the rules
+    BASE.replace('nodes.example.test/a', 'nodes.example.test/b'), // a proxy provider
+    BASE.replace('ads.yaml", path', 'ads2.yaml", path'), // a rule provider
+    BASE.replace('rule-providers:\n  ads: { type: http, behavior: domain, url: "https://rules.example.test/ads.yaml", path: ./ads.yaml, interval: 86400 }\n', ''), // a section removed
+  ];
+  const keys = different.map(text => contentKeyOf(text));
+  keys.forEach((other, index) => assert.notEqual(other, key, `changed content ${index}`));
+  assert.equal(new Set(keys).size, keys.length, 'each change is another key');
+  // A text that is not a map has the key of its own text: any change of it counts, nothing is missed.
+  for (const text of ['a: [unclosed', 'just text', '- a\n- b\n', '']) {
+    assert.equal(contentKeyOf(text), contentKeyOf(text));
+    assert.match(contentKeyOf(text), /^raw:[0-9a-f]{64}$/, JSON.stringify(text));
+  }
+  assert.notEqual(contentKeyOf('a: [unclosed'), contentKeyOf('a: [unclosed2'));
+  assert.equal(contentKeyOf('# one\njust text'), contentKeyOf('# one\njust text'));
+  assert.notEqual(contentKeyOf('# one\njust text'), contentKeyOf('# two\njust text'), 'a text that does not parse: even a comment is a change');
+});
+
+test('only the content tells the app: a changed comment, usage line or dns renews the copy and its ETag but sends no event; a changed node, member, rule, order or provider does', async () => {
+  const told = [];
+  let body = BASE;
+  const { service, clock, db } = make({ event: (owner, topic) => told.push([owner, topic]), fetchProfile: async () => ({ status: 200, body: Buffer.from(body) }) });
+  const digest = text => crypto.createHash('sha256').update(text).digest('hex');
+  await service.save(OWNER, { subscription_url: ADDRESS });
+  assert.deepEqual(told, [[OWNER, 'vpn-profile']], 'a new subscription: an event, as before');
+  const first = await service.profile(OWNER);
+  const cacheOf = () => JSON.parse(decryptToken(rawRow(db, `vpn_profile_v1:${OWNER}`).value, SECRET));
+  assert.equal(cacheOf().content_key, contentKeyOf(BASE), 'the cache keeps the key');
+  const firstUpdated = service.view(OWNER).profile.updated_at;
+
+  const quiet = [
+    BASE.replace('# generated for made-up-user', '# generated at 2026-12-11T11:00:00Z'),
+    `# usage: 3 GB of 100 GB\n${BASE}`,
+    BASE.replace('log-level: info', 'log-level: warning'),
+    BASE.replace('dns: { enable: true }', 'dns: { enable: true, ipv6: true }'),
+  ];
+  for (const [index, text] of quiet.entries()) {
+    body = text;
+    clock.now += 3600_000;
+    assert.equal(await service.refreshDue(), true);
+    assert.equal(told.length, 1, `no event for the quiet change ${index}`);
+    const served = await service.profile(OWNER);
+    assert.equal(served.text, text, 'the newest text is served');
+    assert.equal(served.sha256, digest(text), 'with its own ETag');
+    assert.notEqual(served.sha256, first.sha256);
+    assert.equal(cacheOf().content_key, contentKeyOf(BASE), 'the content key did not move');
+      }
+  assert.ok(service.view(OWNER).profile.updated_at > firstUpdated, 'updated_at moves when the text changed');
+  assert.deepEqual(service.cachedProfile(OWNER).content_key, contentKeyOf(BASE), 'the twin of the main engine gets the key beside the text');
+  assert.equal(service.cachedProfile(OWNER).text, quiet.at(-1));
+
+  const loud = [
+    BASE.replace('192.0.2.1', '192.0.2.8'),
+    BASE.replace('proxies: ["HK 01", "JP 01"]', 'proxies: ["JP 01", "HK 01"]'),
+    BASE.replace('  - DOMAIN-SUFFIX,b.example,DIRECT\n', '  - DOMAIN-SUFFIX,b.example,REJECT\n'),
+    BASE.replace('rule-providers:', 'rule-providers:\n  more: { type: http, behavior: domain, url: "https://rules.example.test/more.yaml", path: ./more.yaml, interval: 86400 }'),
+    BASE.replace('nodes.example.test/a', 'nodes.example.test/z'),
+  ];
+  for (const [index, text] of loud.entries()) {
+    const before = told.length;
+    body = text;
+    clock.now += 3600_000;
+    assert.equal(await service.refreshDue(), true);
+    assert.equal(told.length, before + 1, `an event for the change ${index}`);
+    assert.deepEqual(told.at(-1), [OWNER, 'vpn-profile']);
+    body = BASE; // back to the base: another change of content
+    clock.now += 3600_000;
+    await service.refreshDue();
+    assert.equal(told.length, before + 2, `and for the way back ${index}`);
+  }
+
+  // Set again with another address and removed: events as before.
+  const count = told.length;
+  await service.save(OWNER, { subscription_url: `${ADDRESS}-other` });
+  assert.equal(told.length, count + 1, 'another address: an event');
+  await service.save(OWNER, { subscription_url: '' });
+  assert.equal(told.length, count + 2, 'removed: an event');
+  assert.deepEqual(told.at(-1), [OWNER, 'vpn-profile']);
+});
+
+test('the update of the phone (?refresh=1) takes the newest text whatever the key; a copy cached before the key existed is compared by the key of its text', async () => {
+  const told = [];
+  let body = BASE;
+  const { service, clock, db } = make({ event: (owner, topic) => told.push([owner, topic]), fetchProfile: async () => ({ status: 200, body: Buffer.from(body) }) });
+  await service.save(OWNER, { subscription_url: ADDRESS });
+  body = BASE.replace('log-level: info', 'log-level: silent');
+  clock.now += 60_000;
+  const answer = await service.profile(OWNER, { refresh: true });
+  assert.equal(answer.text, body, 'Update gives the new text although only log-level changed');
+  assert.equal(told.length, 1, 'and still no event: the phone asked itself');
+  // A cache of an older version has no content_key: a comment change after the upgrade must not be an event.
+  const old = JSON.parse(decryptToken(rawRow(db, `vpn_profile_v1:${OWNER}`).value, SECRET));
+  delete old.content_key;
+  syncStore.writeState(db, `vpn_profile_v1:${OWNER}`, old, SECRET);
+  assert.equal(service.cachedProfile(OWNER).content_key, contentKeyOf(body), 'made from the text');
+  body = `# new comment\n${body}`;
+  clock.now += 60_000;
+  await service.refresh(OWNER);
+  assert.equal(told.length, 1, 'a comment after the upgrade: no event');
+  body = body.replace('192.0.2.2', '192.0.2.3');
+  clock.now += 60_000;
+  await service.refresh(OWNER);
+  assert.equal(told.length, 2, 'a node: an event');
 });

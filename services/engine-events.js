@@ -6,7 +6,7 @@
 //
 // The topics, one list (the app has the same list in core/EngineEvents.kt; test/android-app.test.js checks that both name the same topics):
 //   topic          scope    made where (after the save succeeded)
-//   vpn-profile    person   services/vpn.js: the profile the engine serves changed (a fetch with another SHA-256, the subscription set or removed)
+//   vpn-profile    person   services/vpn.js: the profile the engine serves changed in content (a fetch with another content key: proxies, groups, rules or providers; the subscription set or removed)
 //   vpn-apps       person   services/vpn.js: the apps the VPN carries (or their mode) changed, here or by the settings sync
 //   skip-rules     engine   services/android-skip-rules.js: the merged rules the phone fetches changed (their stamp), here or by the settings sync
 //   app-update     engine   services/android-apk.js: a newer app is ready on this engine (data { version })

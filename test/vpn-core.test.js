@@ -415,6 +415,29 @@ test('the lifecycle: a crash is restarted after a growing pause, a new profile r
   await h.settle();
 });
 
+test('the lifecycle: a profile whose text changed but not its content key (a comment, dns) keeps the twin; another key restarts it', async () => {
+  const h = harness({ profile: { text: PROFILE, sha256: 'p1', content_key: 'k1' } });
+  h.core.phoneVpn();
+  await h.core.tick();
+  assert.equal(h.spawned.length, 1);
+  await h.core.tick(); // ready
+  h.world.profile = { text: `# usage: 2 GB\n${PROFILE}`, sha256: 'p2', content_key: 'k1' };
+  await h.core.tick();
+  await h.settle();
+  await h.core.tick();
+  assert.deepEqual(h.spawned[0].child.killed, [], 'the same content key: the twin keeps running');
+  assert.equal(h.spawned.length, 1);
+  h.world.profile = { text: PROFILE.replace('interval: 30', 'interval: 90'), sha256: 'p3', content_key: 'k2' };
+  await h.core.tick();
+  assert.deepEqual(h.spawned[0].child.killed, ['SIGTERM'], 'another content key: stopped ...');
+  await h.settle();
+  await h.core.tick();
+  assert.equal(h.spawned.length, 2, '... and started with the newest text');
+  assert.match(h.spawned[1].config, /interval: 90/);
+  h.core.shutdownSync();
+  await h.settle();
+});
+
 test('the lifecycle: a twin left by an earlier run is killed when its command is our program, and only then', () => {
   const h = harness();
   const binaryPath = path.join(h.dir, 'mihomo-1.19.34');

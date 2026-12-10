@@ -44,15 +44,16 @@ class PowerReportTest {
         assertEquals("Counting for 2 h 0 min", lines[1])
         assertEquals("Polls: 24, 12.0 an hour, held 150 s on average; cut 1, network changes 2", lines[2])
         assertEquals("Poll wait: 90 s on vpn+cellular (cut at 100 s, held below it for 6 h)", lines[3])
-        assertEquals("Ongoing notification posts: 3, 4 left out while hidden", lines[4])
-        assertEquals("VPN core starts: 1, ended by itself: 0", lines[5])
-        assertEquals("Skip ads: 300 events, 12 scans, 6 scan windows; asks for window changes now", lines[6])
-        assertEquals("Page timers paused in the background: 2", lines[7])
-        assertEquals("Screen off: 1 h 30 min", lines[8])
-        assertEquals("Engine events: none", lines[9])
-        assertEquals("VPN node tests: 0 choices of the engine applied, 0 test rounds of this phone", lines[10])
-        assertEquals("VPN files from the engine: 0, 0.0 MB over wifi, 0.0 MB over cellular", lines[11])
-        assertEquals("VPN restored: 0 (boot 0, update 0, restart 0)", lines[12])
+        assertEquals("Poll failures: none", lines[4])
+        assertEquals("Ongoing notification posts: 3, 4 left out while hidden", lines[5])
+        assertEquals("VPN core starts: 1, ended by itself: 0", lines[6])
+        assertEquals("Skip ads: 300 events, 12 scans, 6 scan windows; asks for window changes now", lines[7])
+        assertEquals("Page timers paused in the background: 2", lines[8])
+        assertEquals("Screen off: 1 h 30 min", lines[9])
+        assertEquals("Engine events: none", lines[10])
+        assertEquals("VPN node tests: 0 choices of the engine applied, 0 test rounds of this phone", lines[11])
+        assertEquals("VPN files from the engine: 0, 0.0 MB over wifi, 0.0 MB over cellular", lines[12])
+        assertEquals("VPN restored: 0 (boot 0, update 0, restart 0)", lines[13])
         assertTrue(lines.none { it.contains("http") || it.contains("://") })
     }
 
@@ -93,6 +94,43 @@ class PowerReportTest {
         val restored = mapOf(VpnRestore.Reason.BOOT.counter to 2L, VpnRestore.Reason.UPDATE.counter to 1L, VpnRestore.Reason.RESTART.counter to 1L)
         assertEquals("VPN restored: 4 (boot 2, update 1, restart 1)", PowerReport.restoredLine(restored))
         assertEquals("the counter names fit the record", restored, PowerCounts(extra = restored).let { PowerCounts.decode(it.encode())?.extra })
+    }
+
+    @Test
+    fun theLastPollFailuresAreA17thFieldThatOlderRecordsDoNotNeed() {
+        val failures = listOf(PollFailureRecord(41, 25, "timeout"), PollFailureRecord(33, 55, "502"))
+        val counts = PowerCounts(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, failures = failures, extra = mapOf(PowerCounts.POLL_FAILS_NOT_CUT to 7L))
+        assertEquals("1,2,3,4,5,6,7,8,9,10,11,12,13,14,,poll-fails-not-cut:7,41/25/timeout|33/55/502", counts.encode())
+        assertEquals(counts, PowerCounts.decode(counts.encode()))
+        val noExtra = PowerCounts(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, failures = failures)
+        assertEquals("1,2,3,4,5,6,7,8,9,10,11,12,13,14,,,41/25/timeout|33/55/502", noExtra.encode())
+        assertEquals(noExtra, PowerCounts.decode(noExtra.encode()))
+        // Records of the earlier versions still read, with no failures.
+        assertEquals(PowerCounts(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14), PowerCounts.decode("1,2,3,4,5,6,7,8,9,10,11,12,13,14"))
+        assertEquals(emptyList<PollFailureRecord>(), PowerCounts.decode("1,2,3,4,5,6,7,8,9,10,11,12,13,14,a:1,nodes-applied:3")?.failures)
+        assertEquals(emptyList<PollFailureRecord>(), PowerCounts.decode("1,2,3,4,5,6,7,8,9,10,11,12,13,14,,,")?.failures)
+        for (bad in listOf("1,2,3,4,5,6,7,8,9,10,11,12,13,14,,,41/25", "1,2,3,4,5,6,7,8,9,10,11,12,13,14,,,41/x/reset", "1,2,3,4,5,6,7,8,9,10,11,12,13,14,,,41/25/Bad Kind", "1,2,3,4,5,6,7,8,9,10,11,12,13,14,,,-1/25/reset", "1,2,3,4,5,6,7,8,9,10,11,12,13,14,,,41/25/reset,9")) {
+            assertNull(bad, PowerCounts.decode(bad))
+        }
+        // Only the last five stay, newest last; counts made before the record was read come after the saved ones.
+        val many = (1..4).map { PollFailureRecord(it, 25, "reset") }
+        val added = PowerCounts(failures = many).plus(PowerCounts(failures = (5..7).map { PollFailureRecord(it, 25, "reset") }))
+        assertEquals((3..7).map { PollFailureRecord(it, 25, "reset") }, added.failures)
+    }
+
+    @Test
+    fun theFailuresLineNamesTheLastFailuresNewestFirstAndHoldsNoAddress() {
+        assertEquals("Poll failures: none", PowerReport.failuresLine(emptyList(), 0))
+        val last = listOf(PollFailureRecord(30, 55, "reset"), PollFailureRecord(33, 55, "502"), PollFailureRecord(41, 25, "timeout"))
+        assertEquals("Poll failures: 41 s/25 s timeout, 33 s/55 s 502, 30 s/55 s reset (7 not taken as cuts)", PowerReport.failuresLine(last, 7))
+        assertEquals("Poll failures: (3 not taken as cuts)", PowerReport.failuresLine(emptyList(), 3))
+        val counts = PowerCounts(sinceMs = 0, polls = 2, failures = last, extra = mapOf(PowerCounts.POLL_FAILS_NOT_CUT to 7L))
+        val lines = PowerReport.lines(counts, PowerFeatures(true, false, false, false, false), null, nowMs = hour, screenOffNowMs = 0, skipAdsEventsNow = null)
+        assertEquals("Poll failures: 41 s/25 s timeout, 33 s/55 s 502, 30 s/55 s reset (7 not taken as cuts)", lines[4])
+        assertTrue(lines.none { it.contains("http") || it.contains("://") })
+        for (label in listOf(PollFailure.http(502), PollFailure.READ_TIMEOUT, PollFailure.RESET, PollFailure.CONNECT, PollFailure.BAD_ANSWER, PollFailure.UNKNOWN)) {
+            assertEquals(label.label, PollFailureRecord.decode(PollFailureRecord(1, 2, label.label).encode())?.kind)
+        }
     }
 
     @Test

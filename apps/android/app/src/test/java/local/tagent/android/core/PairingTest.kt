@@ -171,11 +171,11 @@ class PairingTest {
         assertNotNull(refusal("hello"))
         assertNotNull(refusal(""))
         assertNotNull(refusal("   "))
-        assertEquals("This is not a T-Agent pairing link.", refusal("https://pair?d=abc"))
-        assertEquals("This T-Agent link is not a pairing link.", refusal("t-agent://show"))
-        assertEquals("This pairing link is damaged.", refusal("t-agent://pair?x=1"))
-        assertEquals("This pairing link is damaged.", refusal("t-agent://pair?d="))
-        assertEquals("This pairing link is damaged.", refusal(linkText(json()) + "&d=" + Fixtures.base64Url("{}")))
+        assertEquals(PairingError.NOT_A_LINK, refusal("https://pair?d=abc"))
+        assertEquals(PairingError.NOT_PAIRING, refusal("t-agent://show"))
+        assertEquals(PairingError.DAMAGED, refusal("t-agent://pair?x=1"))
+        assertEquals(PairingError.DAMAGED, refusal("t-agent://pair?d="))
+        assertEquals(PairingError.DAMAGED, refusal(linkText(json()) + "&d=" + Fixtures.base64Url("{}")))
         assertNotNull(refusal("t-agent://pair?d=ab+c"))
         assertNotNull(refusal(linkText(json()) + "="))
         assertNotNull(refusal("t-agent://pair?d=!!!!"))
@@ -190,18 +190,18 @@ class PairingTest {
     fun theTextDoesNotDecodeToUtf8() {
         // 0xFF is never valid UTF-8.
         val bytes = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(byteArrayOf(0x7B, 0xFF.toByte(), 0x7D))
-        assertEquals("This pairing link is damaged.", refusal("t-agent://pair?d=$bytes"))
+        assertEquals(PairingError.DAMAGED, refusal("t-agent://pair?d=$bytes"))
     }
 
     @Test
     fun theLengthLimit() {
-        assertEquals("This pairing link is too long.", refusal("t-agent://pair?d=" + "A".repeat(4100)))
-        assertTrue(refusal("t-agent://pair?d=" + "A".repeat(4096 - "t-agent://pair?d=".length)) != "This pairing link is too long.")
+        assertEquals(PairingError.TOO_LONG, refusal("t-agent://pair?d=" + "A".repeat(4100)))
+        assertTrue(refusal("t-agent://pair?d=" + "A".repeat(4096 - "t-agent://pair?d=".length)) != PairingError.TOO_LONG)
     }
 
     @Test
     fun theVersionMessageNamesTheUpdate() {
-        assertTrue(refusal(linkText(json("v" to "2")))!!.contains("different version"))
+        assertEquals(PairingError.OTHER_VERSION, refusal(linkText(json("v" to "2"))))
     }
 
     @Test
@@ -214,7 +214,6 @@ class PairingTest {
         assertEquals(1000, link.secondsLeft(now))
         assertEquals(1, link.secondsLeft(1_764_999_999_400L))
         assertEquals(0, link.secondsLeft(1_800_000_000_000L))
-        assertEquals("This code has expired. Make a new one on your computer.", Pairing.EXPIRED_MESSAGE)
     }
 
     @Test
@@ -229,14 +228,6 @@ class PairingTest {
         assertEquals("4:07", Pairing.formatCountdown(247))
         assertEquals("10:00", Pairing.formatCountdown(600))
         assertEquals("0:00", Pairing.formatCountdown(-5))
-    }
-
-    @Test
-    fun detailLineOfTheFoundCard() {
-        val link = parsed()!!
-        assertEquals("2 addresses · works once, 1:40 left", Pairing.detailLine(link, 1_764_999_900_000L))
-        val single = parsed("urls" to urlsJson("https://example.com"))!!
-        assertEquals("1 address · works once, 0:05 left", Pairing.detailLine(single, 1_764_999_995_000L))
     }
 
     @Test

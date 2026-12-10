@@ -221,7 +221,7 @@ function ProtoList({ ui, state, list, sessions, phone, onOpen, onClose, onMadeIn
                       ) : null}
                     </ListItemButton>
                     {session ? (
-                      <Box sx={{ pl: 7, pr: 2, pb: 1, mt: -0.5 }}>
+                      <Box sx={{ pl: 7, pr: 2, pb: 1.25, mt: -0.5 }}>
                         <Chip className="h5-proto-madein" size="small" variant="outlined" clickable onClick={() => onMadeIn(session)} label={tf('Made in {1}', sessionName(session))} sx={{ maxWidth: '100%' }} />
                       </Box>
                     ) : null}
@@ -442,7 +442,7 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
     <>
       <AppBar position="static" color="inherit" elevation={0} sx={{ backgroundImage: overlay(1), borderBottom: 1, borderColor: 'divider', flex: '0 0 auto' }}>
         <Toolbar sx={{ gap: 0.5, minHeight: phone ? 56 : 48, [TOUCH]: { minHeight: 56 }, px: { xs: 1, sm: 2 } }}>
-          <IconButton id="h5-proto-back" edge="start" onClick={onClose} {...named(t('Back'))}><Icon name="back" size={22} /></IconButton>
+          <IconButton id="h5-proto-back" onClick={onClose} sx={{ ml: -0.5 }} {...named(t('Back'))}><Icon name="back" size={22} /></IconButton>
           <Box sx={{ flex: 1, minWidth: 0, mx: 0.5 }}>
             <Typography id="h5-proto-title" variant="subtitle1" component="h1" noWrap sx={{ fontWeight: 500, lineHeight: 1.3 }}>{title}</Typography>
             {proto ? <Typography id="h5-proto-subtitle" variant="caption" color="text.secondary" noWrap component="div">{subtitle}</Typography> : null}
@@ -676,7 +676,7 @@ function CommentRow({ comment, focused, onShow, onReply, onStatus }) {
   const send = async () => { const clean = text.trim(); if (!clean) return; if (await onReply(comment, clean)) { setText(''); setReplying(false); } };
   return (
     <Box ref={ref} className="h5-proto-comment" data-comment={comment.id} data-status={comment.status} sx={theme => ({ px: 2, py: 1.25, borderLeft: 3, borderColor: focused ? theme.palette.primary.main : 'transparent', bgcolor: focused ? alpha(theme.palette.primary.main, 0.08) : 'transparent' })}>
-      <ButtonBase onClick={() => onShow(comment)} sx={{ display: 'flex', alignItems: 'flex-start', gap: 1.25, width: '100%', textAlign: 'left', borderRadius: 1 }}>
+      <ButtonBase onClick={() => onShow(comment)} sx={{ display: 'flex', alignItems: 'flex-start', gap: 1.25, width: '100%', textAlign: 'left', borderRadius: 1, [TOUCH]: { minHeight: 44 } }}>
         <Box component="span" sx={theme => ({ flex: '0 0 auto', width: 24, height: 24, borderRadius: '50%', display: 'grid', placeItems: 'center', font: '600 12px/1 system-ui, sans-serif', bgcolor: comment.status === 'open' ? theme.palette.primary.main : theme.palette.grey[600], color: theme.palette.common.white })}>{comment.n}</Box>
         <Box component="span" sx={{ flex: 1, minWidth: 0 }}>
           <Typography className="h5-proto-comment-text" variant="body2" component="span" sx={{ display: 'block', overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>{comment.text}</Typography>

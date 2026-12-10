@@ -243,7 +243,8 @@ export const forgetMessage = () => ({ type: MESSAGE_TYPE, event: 'forget' });
 // Closing a column can be undone ("Column closed" with Undo, `closeColumn` in Columns.jsx). The close is written to the layout at once (so a reload or another device
 // sees the column gone), while what the column keeps (its session, `h5-column:<id>`, and the pane's own keys) is forgotten only when the notice has gone without
 // Undo (`commit`), or at once when the page is closed or reloaded meanwhile (`flush`). `undo` returns whether the close was still waiting.
-export const UNDO_MS = 8000;
+// The one Undo time of the page (undoable-delete.mjs).
+export { UNDO_MS } from './undoable-delete.mjs';
 export function pendingCloses({ setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
   const waiting = new Map(); // id -> { timer, commit }
   const finish = (id, forced) => {

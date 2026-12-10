@@ -99,6 +99,14 @@ async function openPage(browser, viewport, { touch, server }) {
       }
       if (p === '/api/memories' && method === 'POST') { const note = { uid: `n${server.memories.length + 10}`, at: Date.now(), kind: 'note', source: 'user', ...JSON.parse(body) }; server.notes.push(JSON.parse(body)); server.memories.unshift(note); return json(note); }
       if (p === '/api/memories/digest' && method === 'POST') return json(server.memories[0]);
+      // Delete and Clear with Undo ("Deleting and undo" in docs/design/deleting-and-undo.md): the rows are kept until Undo.
+      const undoable = p.match(/^\/api\/memories\/([\w-]+)\/(undoable-delete|undo-delete)$/);
+      if (undoable && method === 'POST') {
+        if (undoable[2] === 'undoable-delete') { server.kept = server.memories.find(entry => entry.uid === undoable[1]); server.memories = server.memories.filter(entry => entry.uid !== undoable[1]); return json({ deleted: true, uid: undoable[1], undo: { kind: 'memory', window_ms: 300000 } }); }
+        const back = server.kept; server.kept = null; server.memories.push(back); server.memories.sort((a, b) => b.at - a.at); return json({ restored: true, item: back });
+      }
+      if (p === '/api/usage-time/undoable-clear' && method === 'POST') { server.keptAll = server.memories; server.memories = []; return json({ cleared: server.keptAll.length, undo: { kind: 'memories', window_ms: 300000 } }); }
+      if (p === '/api/usage-time/undo-clear' && method === 'POST') { server.memories = server.keptAll; server.keptAll = null; return json({ restored: server.memories.length }); }
       const one = p.match(/^\/api\/memories\/([\w-]+)$/);
       if (one && method === 'PATCH') { const item = server.memories.find(entry => entry.uid === one[1]); item.text = JSON.parse(body).text; return json(item); }
       if (one && method === 'DELETE') { server.memories = server.memories.filter(entry => entry.uid !== one[1]); return json({ ok: true }); }
@@ -327,7 +335,7 @@ async function checkMemories(page, server, { touch, wide }) {
   await press(page, touch, page.locator('#h5-memories-kind-note'));
   await wait(() => server.requests.some(r => r.path.startsWith('/api/memories?q=&kind=note')), 'the kind chip');
   await page.waitForFunction(() => [...document.querySelectorAll('#h5-memories-list .h5-memory')].every(item => item.dataset.kind === 'note'));
-  // A note edited, then deleted with Undo, then deleted for good.
+  // A note edited, then deleted with Undo (the engine keeps it: no waiting in the page), then deleted again.
   await press(page, touch, page.locator('.h5-memory[data-uid="n1"] .h5-memory-edit-button'));
   await page.locator('#h5-memory-edit-text').fill('The tab group stays in the bar');
   await press(page, touch, page.locator('#h5-memory-edit-save'));
@@ -335,14 +343,16 @@ async function checkMemories(page, server, { touch, wide }) {
   assert.ok(server.requests.some(r => r.method === 'PATCH' && r.path === '/api/memories/n1' && JSON.parse(r.body).text === 'The tab group stays in the bar'));
   await press(page, touch, page.locator('.h5-memory[data-uid="n1"] .h5-memory-delete'));
   await page.locator('.h5-memory[data-uid="n1"]').waitFor({ state: 'detached' });
-  await page.locator('.h5-notice button', { hasText: 'Undo' }).click();
+  assert.ok(server.requests.some(r => r.method === 'POST' && r.path === '/api/memories/n1/undoable-delete'), 'deleted on the engine at once');
+  await page.locator('.h5-notice-capsule', { hasText: 'Note deleted' }).locator('.h5-notice-action-button[data-action="Undo"]').click();
   await page.locator('.h5-memory[data-uid="n1"]').waitFor({ state: 'visible' });
-  await page.clock.runFor(8000);
-  await page.waitForTimeout(100);
-  assert.ok(!server.requests.some(r => r.method === 'DELETE' && r.path === '/api/memories/n1'), 'Undo keeps the note');
+  await wait(() => server.requests.some(r => r.method === 'POST' && r.path === '/api/memories/n1/undo-delete'), 'the Undo on the engine');
+  assert.ok(!server.requests.some(r => r.method === 'DELETE' && r.path === '/api/memories/n1'), 'never the plain delete');
   await press(page, touch, page.locator('.h5-memory[data-uid="n1"] .h5-memory-delete'));
-  await page.clock.runFor(7000);
-  await wait(() => server.requests.some(r => r.method === 'DELETE' && r.path === '/api/memories/n1'), 'the delete after the Undo time');
+  await page.locator('.h5-memory[data-uid="n1"]').waitFor({ state: 'detached' });
+  // Its capsule goes after the Undo time (a deletion while it shows would join its group: "2 deleted").
+  await page.clock.runFor(9000);
+  await page.locator('.h5-notice-capsule', { hasText: 'Note deleted' }).waitFor({ state: 'detached' });
   if (SHOTS) {
     await press(page, touch, page.locator('#h5-memories-kind-all'));
     await page.locator('#h5-memories-digest').waitFor();
@@ -356,12 +366,13 @@ async function checkMemories(page, server, { touch, wide }) {
   assert.ok(width <= (wide ? 1440 : 390), `no sideways scroll: ${width}`);
   // Export and Clear.
   assert.equal(await page.locator('#h5-memories-export').getAttribute('href'), '/api/usage-time/export?table=memories&format=json');
+  // Clear: no question, every memory goes, and Undo puts them back.
   await press(page, touch, page.locator('#h5-memories-clear'));
-  await page.locator('#h5-memories-clear-dialog').waitFor({ state: 'visible' });
-  await settled(page);
-  await press(page, touch, page.locator('#h5-memories-clear-cancel'));
-  await page.locator('#h5-memories-clear-dialog').waitFor({ state: 'hidden' });
-  assert.ok(!server.requests.some(r => r.method === 'DELETE' && r.path === '/api/usage-time?table=memories'));
+  await page.waitForFunction(() => !document.querySelector('#h5-memories-list .h5-memory'));
+  assert.equal(await page.locator('#h5-memories-clear-dialog').count(), 0, 'no question');
+  await page.locator('.h5-notice-capsule', { hasText: 'Memories cleared' }).locator('.h5-notice-action-button[data-action="Undo"]').click();
+  await page.locator('.h5-memory[data-uid="e1"]').waitFor();
+  assert.ok(!server.requests.some(r => r.method === 'DELETE' && r.path === '/api/usage-time?table=memories'), 'never the plain clear');
   await press(page, touch, page.locator('.h5-memory[data-uid="e1"] .h5-memory-open'));
   await page.waitForFunction(() => !window.H5UI.get().settingsOpen);
 }

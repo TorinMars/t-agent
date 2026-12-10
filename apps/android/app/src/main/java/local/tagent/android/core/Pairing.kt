@@ -27,28 +27,30 @@ data class PairingLink(
     fun secondsLeft(nowMs: Long): Int = Math.max(0.0, Math.ceil((expiresAtMs - nowMs) / 1000.0)).toInt()
 }
 
+/** Why a pairing link is refused; the Android side maps each to its string (`pair_error_*`). */
+enum class PairingError { NOT_A_LINK, TOO_LONG, NOT_PAIRING, DAMAGED, OTHER_VERSION, NO_NAME, NO_ID, ADDRESS_COUNT, BAD_ADDRESS, NO_PATH, NO_CODE, NO_EXPIRY }
+
 sealed class PairingParse {
     data class Success(val link: PairingLink) : PairingParse()
-    data class Failure(val message: String) : PairingParse()
+    data class Failure(val reason: PairingError) : PairingParse()
 }
 
 object Pairing {
-    const val EXPIRED_MESSAGE = "This code has expired. Make a new one on your computer."
     const val MAX_LINK_LENGTH = 4096
     private const val PREFIX = "t-agent://pair?"
 
     /**
-     * Parses and validates a pairing link. Strict: a wrong version, a bad field or an unknown shape is a failure with a short reason.
+     * Parses and validates a pairing link. Strict: a wrong version, a bad field or an unknown shape is a failure with its reason.
      * An expired code still parses (the caller says it has expired, see [PairingLink.isExpired]).
      */
     fun parse(text: String): PairingParse {
-        fun fail(message: String) = PairingParse.Failure(message)
+        fun fail(reason: PairingError) = PairingParse.Failure(reason)
         val trimmed = text.trim()
-        if (trimmed.isEmpty()) return fail("This is not a T-Agent pairing link.")
-        if (trimmed.length > MAX_LINK_LENGTH) return fail("This pairing link is too long.")
+        if (trimmed.isEmpty()) return fail(PairingError.NOT_A_LINK)
+        if (trimmed.length > MAX_LINK_LENGTH) return fail(PairingError.TOO_LONG)
         val lower = trimmed.lowercase()
-        if (!lower.startsWith("t-agent:")) return fail("This is not a T-Agent pairing link.")
-        if (!lower.startsWith(PREFIX)) return fail("This T-Agent link is not a pairing link.")
+        if (!lower.startsWith("t-agent:")) return fail(PairingError.NOT_A_LINK)
+        if (!lower.startsWith(PREFIX)) return fail(PairingError.NOT_PAIRING)
 
         var query = trimmed.substring(PREFIX.length)
         val hash = query.indexOf('#')
@@ -58,45 +60,45 @@ object Pairing {
             if (part.isEmpty()) continue
             val equals = part.indexOf('=')
             if (equals < 0 || part.substring(0, equals) != "d") continue
-            if (data != null) return fail("This pairing link is damaged.")
+            if (data != null) return fail(PairingError.DAMAGED)
             data = part.substring(equals + 1)
         }
         val encoded = data
-        if (encoded.isNullOrEmpty()) return fail("This pairing link is damaged.")
-        val bytes = decodeBase64Url(encoded) ?: return fail("This pairing link is damaged.")
+        if (encoded.isNullOrEmpty()) return fail(PairingError.DAMAGED)
+        val bytes = decodeBase64Url(encoded) ?: return fail(PairingError.DAMAGED)
         val json = try {
             val decoder = Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT)
             decoder.decode(ByteBuffer.wrap(bytes)).toString()
         } catch (e: java.nio.charset.CharacterCodingException) {
-            return fail("This pairing link is damaged.")
+            return fail(PairingError.DAMAGED)
         }
         val parsed = try {
             Json.parse(json)
         } catch (e: JsonException) {
-            return fail("This pairing link is damaged.")
+            return fail(PairingError.DAMAGED)
         }
         @Suppress("UNCHECKED_CAST")
-        val obj = parsed as? Map<String, Any?> ?: return fail("This pairing link is damaged.")
+        val obj = parsed as? Map<String, Any?> ?: return fail(PairingError.DAMAGED)
 
         val version = obj["v"]
         if (version !is Double || version != 1.0) {
-            return fail("This pairing link is from a different version of T-Agent. Update the app or the server.")
+            return fail(PairingError.OTHER_VERSION)
         }
-        val name = cleanName(obj["name"]) ?: return fail("The pairing link has no valid engine name.")
-        val id = cleanEngineId(obj["id"]) ?: return fail("The pairing link has no valid engine id.")
+        val name = cleanName(obj["name"]) ?: return fail(PairingError.NO_NAME)
+        val id = cleanEngineId(obj["id"]) ?: return fail(PairingError.NO_ID)
         val rawUrls = obj["urls"] as? List<*>
-        if (rawUrls == null || rawUrls.isEmpty() || rawUrls.size > 6) return fail("The pairing link needs one to six addresses.")
+        if (rawUrls == null || rawUrls.isEmpty() || rawUrls.size > 6) return fail(PairingError.ADDRESS_COUNT)
         val urls = ArrayList<String>()
         for (item in rawUrls) {
-            val url = (item as? String)?.let { Urls.validatedBase(it) } ?: return fail("The pairing link has an address that is not valid.")
+            val url = (item as? String)?.let { Urls.validatedBase(it) } ?: return fail(PairingError.BAD_ADDRESS)
             if (!urls.contains(url)) urls.add(url)
         }
         val pair = obj["pair"] as? String
-        if (pair == null || !isValidPairPath(pair)) return fail("The pairing link has no valid sign-in path.")
+        if (pair == null || !isValidPairPath(pair)) return fail(PairingError.NO_PATH)
         val code = obj["code"] as? String
-        if (code == null || !isValidCode(code)) return fail("The pairing link has no valid sign-in code.")
+        if (code == null || !isValidCode(code)) return fail(PairingError.NO_CODE)
         val expiry = obj["exp"]
-        if (expiry !is Double || expiry.isNaN() || expiry.isInfinite()) return fail("The pairing link has no valid expiry time.")
+        if (expiry !is Double || expiry.isNaN() || expiry.isInfinite()) return fail(PairingError.NO_EXPIRY)
 
         return PairingParse.Success(PairingLink(name, id, urls, pair, code, expiry))
     }
@@ -114,12 +116,6 @@ object Pairing {
         return "${s / 60}:" + (if (s % 60 < 10) "0" else "") + "${s % 60}"
     }
 
-    /** "<n> addresses · works once, m:ss left" or "1 address". */
-    fun detailLine(link: PairingLink, nowMs: Long): String {
-        val count = link.urls.size
-        val addresses = if (count == 1) "1 address" else "$count addresses"
-        return "$addresses · works once, ${formatCountdown(link.secondsLeft(nowMs))} left"
-    }
 
     // ---- Fields ----
 

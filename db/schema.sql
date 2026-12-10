@@ -714,3 +714,17 @@ CREATE TABLE IF NOT EXISTS access_events (
 CREATE INDEX IF NOT EXISTS idx_access_events_at ON access_events (at);
 CREATE INDEX IF NOT EXISTS idx_access_events_ip ON access_events (ip, kind, at);
 CREATE INDEX IF NOT EXISTS idx_access_events_device ON access_events (device_id);
+
+-- Deleting with Undo ("Deleting and undo" in docs/design/deleting-and-undo.md, services/undo-deletes.js): the exact record of a recoverable kind that
+-- was just deleted (its row, its children, their order), kept for the window of Undo and then purged. No schema generation: an older version leaves
+-- this table alone, and services/undo-deletes.js ensureTable makes it for a database made from an older copy of this file.
+CREATE TABLE IF NOT EXISTS undo_deletes (
+  kind       TEXT    NOT NULL,  -- attention-task | learn-chat | memory | memories | connection
+  ref        TEXT    NOT NULL,  -- the record within its kind (a task id, owner|uid, a memory uid, 'all', a connection id)
+  snapshot   TEXT    NOT NULL,  -- JSON: what the kind's adapter writes back
+  deleted_at INTEGER NOT NULL,  -- ms
+  expires_at INTEGER NOT NULL,  -- ms; past it the row is purged and the delete is final
+  by         TEXT    NOT NULL DEFAULT '',
+  PRIMARY KEY (kind, ref)
+);
+CREATE INDEX IF NOT EXISTS idx_undo_deletes_expires ON undo_deletes (expires_at);

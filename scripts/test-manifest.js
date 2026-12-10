@@ -91,7 +91,7 @@ module.exports = {
     'scripts/h5-activity-stream-mock.cjs',
     H + 'App.jsx', H + 'Confirm.jsx', H + 'waiting.mjs', H + 'store.mjs', H + 'use-store.mjs', H + 'shared-store.mjs', H + 'shell-core.mjs', H + 'theme.mjs', H + 'Form.jsx',
     H + 'Icons.jsx', H + 'TextField.jsx', H + 'common.jsx', H + 'agent-mark.mjs', H + 'entry.jsx', H + 'lazy-screens.jsx', H + 'local-keys.mjs', H + 'Dialogs.jsx',
-    H + 'Header.jsx', H + 'pane.mjs', H + 'back.mjs', H + 'zoom.mjs', H + 'list-drag.jsx', H + 'tab-drag.jsx', H + 'motion.mjs', H + 'PageTheme.jsx',
+    H + 'Header.jsx', H + 'pane.mjs', H + 'back.mjs', H + 'zoom.mjs', H + 'list-drag.jsx', H + 'tab-drag.jsx', H + 'motion.mjs', H + 'PageTheme.jsx', H + 'undoable-delete.mjs',
   ],
 
   // Areas: source globs -> the browser scripts they can affect.
@@ -217,7 +217,7 @@ module.exports = {
       sources: [H + 'BottomNav.jsx', H + 'Notice.jsx', H + 'notices-model.mjs', H + 'screen-dialogs.jsx', H + 'Engines.jsx', H + 'Header.jsx', 'public/offline.html', 'public/js/offline.js', 'services/page-*.js', 'routes/page-state.js',
         'lib/access-gate.js'],
       tests: ['scripts/test-h5-bottom-nav-browser.cjs', 'scripts/test-h5-nav-rail-browser.cjs', 'scripts/test-h5-phone-header-browser.cjs', 'scripts/test-h5-notices-browser.cjs',
-        'scripts/test-h5-lazy-screens-browser.cjs', 'scripts/test-h5-touch-targets-browser.cjs', 'scripts/test-h5-dialog-pattern-browser.cjs', 'scripts/test-h5-create-dialogs-browser.cjs',
+        'scripts/test-h5-lazy-screens-browser.cjs', 'scripts/test-h5-touch-targets-browser.cjs', 'scripts/test-h5-phone-targets-browser.cjs', 'scripts/test-h5-dialog-pattern-browser.cjs', 'scripts/test-h5-create-dialogs-browser.cjs',
         'scripts/test-h5-browser.cjs', 'scripts/test-h5-pc-browser.cjs', 'scripts/test-h5-phase2-browser.cjs', 'scripts/test-h5-phase3-browser.cjs', 'scripts/test-h5-load-browser.cjs',
         'scripts/test-h5-render-count-browser.cjs', 'scripts/test-h5-presence-browser.cjs', 'scripts/test-offline-view-browser.cjs', 'scripts/test-session-redirect-browser.cjs',
         'scripts/test-h5-updated-notice-browser.cjs', 'scripts/test-h5-cycle-browser.cjs', 'scripts/test-h5-assets-browser.cjs', 'scripts/test-h5-entry-same-browser.cjs',

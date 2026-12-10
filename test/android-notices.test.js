@@ -160,10 +160,10 @@ test('an app is connected while a poll is open and for two minutes after the las
 
 // ---- The long poll ----
 
-async function startRoute(t, { login = true, notices = queueLib.createAndroidNotices() } = {}) {
+async function startRoute(t, { login = true, notices = queueLib.createAndroidNotices(), pageLanguage = () => undefined } = {}) {
   const app = express();
   const sessions = { requireAuth: (req, res, next) => { if (req.get('cookie') !== 'sid=ok') return res.status(401).json({ error: 'AUTH_REQUIRED' }); req.session = { user: { login: 'owner' } }; return next(); } };
-  app.use('/api/android-notices', createAndroidNoticesRouter({ notices, clientOrigin: (req, res, next) => next(), requireAuth: login ? sessions.requireAuth : (req, res, next) => { req.session = { user: { login: 'owner' } }; next(); } }));
+  app.use('/api/android-notices', createAndroidNoticesRouter({ notices, pageLanguage, clientOrigin: (req, res, next) => next(), requireAuth: login ? sessions.requireAuth : (req, res, next) => { req.session = { user: { login: 'owner' } }; next(); } }));
   const server = http.createServer(app);
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => { server.closeAllConnections(); return new Promise(resolve => server.close(resolve)); });
@@ -190,6 +190,23 @@ test('the long poll answers at once with the notices after `after`, a first poll
   assert.deepEqual((await get('?after=50&wait=25', APP)).body, { reset: true, seq: 2 });
   assert.deepEqual((await get('?after=2', APP)).body, { seq: 2, notices: [] }, 'wait 0: answers empty at once');
   for (const bad of ['?after=-1', '?after=x', '?after=1.5', '?after=', '?wait=-3', '?wait=abc', '?after=1&wait=1e3']) assert.equal((await get(bad, APP)).status, 400, bad);
+});
+
+test('every answer carries the person\'s page language (`lang`) when there is a choice; none, an odd value or a failing read leave it out', async t => {
+  let language = 'zh';
+  const owners = [];
+  const { notices, get } = await startRoute(t, { pageLanguage: owner => { owners.push(owner); if (language === 'throw') throw new Error('no db'); return language; } });
+  notices.push('owner', { kind: 'direct', text: 'one' });
+  assert.deepEqual((await get('', APP)).body, { seq: 1, notices: [], lang: 'zh' }, 'a first poll');
+  assert.equal((await get('?after=0', APP)).body.lang, 'zh', 'an answer with notices');
+  assert.deepEqual((await get('?after=50', APP)).body, { reset: true, seq: 1, lang: 'zh' }, 'a reset');
+  language = 'en';
+  assert.equal((await get('?after=1', APP)).body.lang, 'en', 'a change on any device shows in the next answer');
+  for (const odd of [undefined, null, '', 'fr', 'zh-CN', 'throw', { zh: true }]) {
+    language = odd;
+    assert.deepEqual((await get('?after=1', APP)).body, { seq: 1, notices: [] }, String(odd));
+  }
+  assert.ok(owners.every(owner => owner === 'owner'), 'the language of the signed-in owner');
 });
 
 test('the long poll waits, wakes on a push, and answers empty when the time is over', async t => {

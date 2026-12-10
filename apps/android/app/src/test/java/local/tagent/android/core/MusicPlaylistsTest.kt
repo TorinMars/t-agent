@@ -132,6 +132,26 @@ class MusicPlaylistsTest {
                 assertTrue(e.message!!.isNotBlank())
             }
         }
+        fun problem(text: String): PlaylistImportException = try {
+            MusicPlaylists.importText(text)
+            throw AssertionError("accepted: $text")
+        } catch (e: PlaylistImportException) {
+            e
+        }
+        assertEquals(ImportProblem.NOT_JSON, problem("not json").problem)
+        assertEquals(ImportProblem.NOT_PLAYLISTS, problem("[]").problem)
+        val newer = problem("""{"format":"t-music-playlists","version":2,"playlists":[]}""")
+        assertEquals(ImportProblem.NEWER, newer.problem)
+        assertEquals(2, newer.number)
+        val noSize = problem("""{"format":"t-music-playlists","version":1,"playlists":[{"name":"A","songs":[]},{"name":"B","songs":[{"path":"x.mp3"}]}]}""")
+        assertEquals(ImportProblem.SONG_NO_SIZE, noSize.problem)
+        assertEquals(1, noSize.number)
+        assertEquals("B", noSize.playlist)
+        assertFalse(noSize.inFavourites)
+        val badPath = problem("""{"format":"t-music-playlists","version":1,"favourites":[{"path":"","size":1}]}""")
+        assertEquals(ImportProblem.SONG_BAD_PATH, badPath.problem)
+        assertTrue(badPath.inFavourites)
+        assertEquals(ImportProblem.PLAYLIST_NO_NAME, problem("""{"format":"t-music-playlists","version":1,"playlists":[{"name":"","songs":[]}]}""").problem)
     }
 
     @Test

@@ -85,6 +85,11 @@ import kotlin.math.roundToInt
  * ([openMusic]). It writes its own settings ([FloatBallSettings], a preferences file of its own).
  */
 class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
+    // The app's language before Android 13 (AppLocale.wrap); from 13 on the system applies it.
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(AppLocale.wrap(base))
+    }
+
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var settings: FloatBallSettings
     private lateinit var touch: BallTouch
@@ -213,6 +218,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        view?.contentDescription = getString(R.string.float_ball_service_label) // a change of the app's language (Android 13 and later)
         // The other orientation: the tool or a swipe that is out ends (its points belong to the old screen); the home is a fraction of the screen, so the
         // ball takes the same place on the new one. The touch is cancelled too, so a lift after the turn runs nothing.
         if (::touch.isInitialized) for (e in touch.cancel(SystemClock.uptimeMillis())) act(e)

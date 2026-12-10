@@ -115,14 +115,20 @@ class SkipRulesTransferTest {
                    "apps_skipped":[{"app_hash":"999999999999","reason":"BAD_HASH"}],"repaired":1,"ignored_flags":{"unite_popup_rules":2},"ignored_rule_keys":4}""",
             ) as Map<*, *>,
         )
+        val line = SkipRulesTransfer::SummaryLine
         assertEquals(
             listOf(
-                "Apps: 2", "Rules converted: 5", "Rules skipped: 3", "  app #-12345, rule 1: no action", "  app #777, rule 5: not valid", "  and more",
-                "App skipped: #999999999999: the app number is not valid", "Entries repaired: 1", "Settings that were ignored: unite_popup_rules (2)", "Other rule fields ignored: 4",
+                line(SkipRulesTransfer.LineKind.APPS, 2, "", 0, null, emptyList()), line(SkipRulesTransfer.LineKind.CONVERTED, 5, "", 0, null, emptyList()), line(SkipRulesTransfer.LineKind.SKIPPED, 3, "", 0, null, emptyList()),
+                line(SkipRulesTransfer.LineKind.RULE_SKIPPED, 0, "-12345", 1, SkipRulesTransfer.SkipReason.EMPTY_ACTION, emptyList()), line(SkipRulesTransfer.LineKind.RULE_SKIPPED, 0, "777", 5, SkipRulesTransfer.SkipReason.INVALID, emptyList()),
+                line(SkipRulesTransfer.LineKind.MORE, 0, "", 0, null, emptyList()), line(SkipRulesTransfer.LineKind.APP_SKIPPED, 0, "999999999999", 0, SkipRulesTransfer.SkipReason.BAD_HASH, emptyList()),
+                line(SkipRulesTransfer.LineKind.REPAIRED, 1, "", 0, null, emptyList()), line(SkipRulesTransfer.LineKind.IGNORED_FLAGS, 0, "", 0, null, listOf("unite_popup_rules (2)")),
+                line(SkipRulesTransfer.LineKind.IGNORED_KEYS, 4, "", 0, null, emptyList()),
             ),
             lines,
         )
-        assertEquals(emptyList<String>(), SkipRulesTransfer.summaryLines(null))
+        assertEquals(SkipRulesTransfer.SkipReason.INVALID, SkipRulesTransfer.reason("INVALID"))
+        assertEquals(SkipRulesTransfer.SkipReason.TEXT_TOO_LONG, SkipRulesTransfer.reason("TEXT_TOO_LONG"))
+        assertEquals(emptyList<SkipRulesTransfer.SummaryLine>(), SkipRulesTransfer.summaryLines(null))
         val converted = SkipRulesTransfer.parseConverted("""{"rules":{"format":"t-agent-skip-rules","version":1,"name":"LiTiaotiao rules","rules":[]},"summary":{"apps":0}}""", "", "l.json")!!
         assertEquals("LiTiaotiao rules", converted.name)
         assertEquals("l.json", converted.fileName)

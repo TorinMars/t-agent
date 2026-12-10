@@ -1,0 +1,207 @@
+package local.tagent.android
+
+import android.content.Context
+import local.tagent.android.core.Capture
+import local.tagent.android.core.EngineNodes
+import local.tagent.android.core.FetchFailure
+import local.tagent.android.core.FetchReason
+import local.tagent.android.core.ImportProblem
+import local.tagent.android.core.MainEngineOnly
+import local.tagent.android.core.Notices
+import local.tagent.android.core.PairingError
+import local.tagent.android.core.PickOutcome
+import local.tagent.android.core.PickReport
+import local.tagent.android.core.PlaylistImportException
+import local.tagent.android.core.SkipRulesTransfer
+import local.tagent.android.core.VpnApps
+import local.tagent.android.core.VpnEngine
+
+/**
+ * The words of the core's results ("The Android app" in docs/design/interface-language.md): the pure models under core/ return reasons and kinds, never
+ * English sentences, and this maps each one to its string resource, so every text of the app is in res/values and its translations.
+ */
+object Words {
+    fun pairing(context: Context, reason: PairingError): String = context.getString(
+        when (reason) {
+            PairingError.NOT_A_LINK -> R.string.pair_error_not_a_link
+            PairingError.TOO_LONG -> R.string.pair_error_too_long
+            PairingError.NOT_PAIRING -> R.string.pair_error_not_pairing
+            PairingError.DAMAGED -> R.string.pair_error_damaged
+            PairingError.OTHER_VERSION -> R.string.pair_error_other_version
+            PairingError.NO_NAME -> R.string.pair_error_no_name
+            PairingError.NO_ID -> R.string.pair_error_no_id
+            PairingError.ADDRESS_COUNT -> R.string.pair_error_address_count
+            PairingError.BAD_ADDRESS -> R.string.pair_error_bad_address
+            PairingError.NO_PATH -> R.string.pair_error_no_path
+            PairingError.NO_CODE -> R.string.pair_error_no_code
+            PairingError.NO_EXPIRY -> R.string.pair_error_no_expiry
+        },
+    )
+
+    /** Why the engine could not get the app from GitHub (an unknown code of a newer engine is shown as it is). */
+    fun fetch(context: Context, reason: FetchReason?): String = when (reason?.failure ?: FetchFailure.UNKNOWN) {
+        FetchFailure.UNKNOWN -> context.getString(R.string.fetch_error_unknown)
+        FetchFailure.NOT_RELEASED -> context.getString(R.string.fetch_error_not_released)
+        FetchFailure.HTTP -> context.getString(R.string.fetch_error_http, reason!!.detail)
+        FetchFailure.HASH -> context.getString(R.string.fetch_error_hash)
+        FetchFailure.SIZE -> context.getString(R.string.fetch_error_size)
+        FetchFailure.META -> context.getString(R.string.fetch_error_meta)
+        FetchFailure.UNTRUSTED -> context.getString(R.string.fetch_error_untrusted)
+        FetchFailure.TIMEOUT -> context.getString(R.string.fetch_error_timeout)
+        FetchFailure.WRITE -> context.getString(R.string.fetch_error_write)
+        FetchFailure.REPOSITORY -> context.getString(R.string.fetch_error_repository)
+        FetchFailure.FAILED -> context.getString(R.string.fetch_error_failed)
+        FetchFailure.OTHER -> reason!!.detail
+    }
+
+    /** The main engine's name as the engine gave it, or the words for "the main engine" when it gave none ([MainEngineOnly.UNNAMED]). */
+    fun mainEngine(context: Context, name: String): String = if (name == MainEngineOnly.UNNAMED) context.getString(R.string.main_engine_unnamed) else name
+
+    /** Why the engine gave no VPN profile, for the status line of the VPN screen; [hasCopy] adds that the saved profile is used. */
+    fun vpnProfile(context: Context, reason: VpnEngine.Failure, hasCopy: Boolean, main: String? = null): String {
+        val text = when (reason) {
+            VpnEngine.Failure.NO_SUBSCRIPTION -> return context.getString(R.string.vpn_profile_error_no_subscription)
+            VpnEngine.Failure.UNAVAILABLE -> context.getString(R.string.vpn_profile_error_unavailable)
+            VpnEngine.Failure.SIGN_IN -> context.getString(R.string.vpn_profile_error_sign_in)
+            VpnEngine.Failure.UNREACHABLE -> context.getString(R.string.vpn_profile_error_unreachable)
+            VpnEngine.Failure.OTHER -> context.getString(R.string.vpn_profile_error_other)
+            VpnEngine.Failure.MAIN_ENGINE_ONLY -> context.getString(R.string.vpn_profile_error_main_only, mainEngine(context, main ?: MainEngineOnly.UNNAMED))
+        }
+        return if (hasCopy) context.getString(R.string.vpn_profile_copy_used, text) else text
+    }
+
+    /** "just now", "2 min ago", "3 h ago". */
+    fun ago(context: Context, ago: EngineNodes.Ago): String = when (ago.unit) {
+        EngineNodes.AgoUnit.NOW -> context.getString(R.string.ago_now)
+        EngineNodes.AgoUnit.MINUTES -> context.getString(R.string.ago_minutes, ago.count)
+        EngineNodes.AgoUnit.HOURS -> context.getString(R.string.ago_hours, ago.count)
+    }
+
+    /** The line of the engine's core on the VPN screen. */
+    fun engineCore(context: Context, line: EngineNodes.CoreLine): String = when (line.state) {
+        EngineNodes.CoreState.UNSUPPORTED -> context.getString(R.string.vpn_engine_core_unsupported)
+        EngineNodes.CoreState.OFF -> context.getString(R.string.vpn_engine_core_off)
+        EngineNodes.CoreState.DOWNLOADING -> context.getString(R.string.vpn_engine_core_downloading, line.detail.orEmpty())
+        EngineNodes.CoreState.FAILED -> context.getString(R.string.vpn_engine_core_failed, line.detail ?: context.getString(R.string.vpn_engine_core_download_failed))
+        EngineNodes.CoreState.READY -> context.getString(R.string.vpn_engine_core_ready, line.detail.orEmpty())
+        EngineNodes.CoreState.READY_RUNNING -> context.getString(R.string.vpn_engine_core_running, line.detail.orEmpty())
+        EngineNodes.CoreState.NOT_DOWNLOADED -> context.getString(R.string.vpn_engine_core_not_downloaded)
+    }
+
+    /** "Nodes tested 2 min ago by T01: Auto → HK 01 + 2 more". */
+    fun nodesTested(context: Context, tested: EngineNodes.Tested, engineName: String): String {
+        val choice = tested.choice
+        val first = context.getString(R.string.vpn_engine_choice, choice.group, choice.proxy)
+        val all = if (choice.more > 0) context.resources.getQuantityString(R.plurals.vpn_engine_choice_more, choice.more, first, choice.more) else first
+        return context.getString(R.string.vpn_engine_tested, ago(context, EngineNodes.ago(tested.agoMs)), engineName, all)
+    }
+
+    fun phoneLine(context: Context, line: EngineNodes.PhoneLine): String = context.getString(
+        when (line) {
+            EngineNodes.PhoneLine.STALE -> R.string.vpn_engine_phone_stale
+            EngineNodes.PhoneLine.STARTING_POINT -> R.string.vpn_engine_starting_point
+            EngineNodes.PhoneLine.SWITCH_OFF -> R.string.vpn_engine_phone_switch_off
+            EngineNodes.PhoneLine.NOT_ASKED -> R.string.vpn_engine_phone_not_asked
+        },
+    )
+
+    /** The one line under the Apps row of the VPN screen: all apps, only the selected ones, all but the selected ones. */
+    fun vpnApps(context: Context, selection: VpnApps.Selection): String {
+        val count = selection.packages.size
+        return when (selection.mode) {
+            VpnApps.Mode.ALL -> context.getString(R.string.vpn_apps_mode_all)
+            VpnApps.Mode.ALLOW -> context.resources.getQuantityString(R.plurals.vpn_apps_summary_allow, count, count)
+            VpnApps.Mode.DENY -> context.resources.getQuantityString(R.plurals.vpn_apps_summary_deny, count, count)
+        }
+    }
+
+    /** Why a rule of a LiTiaotiao file was not converted. */
+    private fun skipReason(context: Context, reason: SkipRulesTransfer.SkipReason?): String = context.getString(
+        when (reason ?: SkipRulesTransfer.SkipReason.INVALID) {
+            SkipRulesTransfer.SkipReason.BAD_RULE -> R.string.skip_reason_bad_rule
+            SkipRulesTransfer.SkipReason.EMPTY_TRIGGER -> R.string.skip_reason_empty_trigger
+            SkipRulesTransfer.SkipReason.TOO_MANY_TRIGGERS -> R.string.skip_reason_too_many_triggers
+            SkipRulesTransfer.SkipReason.EMPTY_ACTION -> R.string.skip_reason_empty_action
+            SkipRulesTransfer.SkipReason.TEXT_TOO_LONG -> R.string.skip_reason_text_too_long
+            SkipRulesTransfer.SkipReason.BROKEN_VALUE -> R.string.skip_reason_broken_value
+            SkipRulesTransfer.SkipReason.BAD_HASH -> R.string.skip_reason_bad_hash
+            SkipRulesTransfer.SkipReason.INVALID -> R.string.skip_reason_invalid
+        },
+    )
+
+    /** The lines of "What was converted" (a LiTiaotiao file). */
+    fun skipSummary(context: Context, lines: List<SkipRulesTransfer.SummaryLine>): List<String> = lines.map { line ->
+        when (line.kind) {
+            SkipRulesTransfer.LineKind.APPS -> context.getString(R.string.skip_summary_apps, line.count)
+            SkipRulesTransfer.LineKind.CONVERTED -> context.getString(R.string.skip_summary_converted, line.count)
+            SkipRulesTransfer.LineKind.SKIPPED -> context.getString(R.string.skip_summary_skipped, line.count)
+            SkipRulesTransfer.LineKind.RULE_SKIPPED -> context.getString(R.string.skip_summary_rule_skipped, line.app, line.rule, skipReason(context, line.reason))
+            SkipRulesTransfer.LineKind.MORE -> context.getString(R.string.skip_summary_more)
+            SkipRulesTransfer.LineKind.APP_SKIPPED -> context.getString(R.string.skip_summary_app_skipped, line.app, skipReason(context, line.reason))
+            SkipRulesTransfer.LineKind.REPAIRED -> context.getString(R.string.skip_summary_repaired, line.count)
+            SkipRulesTransfer.LineKind.IGNORED_FLAGS -> context.getString(R.string.skip_summary_ignored_flags, line.flags.joinToString(context.getString(R.string.list_separator)))
+            SkipRulesTransfer.LineKind.IGNORED_KEYS -> context.getString(R.string.skip_summary_ignored_keys, line.count)
+        }
+    }
+
+    /** Why a playlists file of T-Music was refused, for "Nothing was imported". */
+    fun importProblem(context: Context, e: PlaylistImportException): String {
+        val list = if (e.inFavourites) context.getString(R.string.music_favourites) else context.getString(R.string.music_import_in_playlist, e.playlist.orEmpty())
+        return when (e.problem) {
+            ImportProblem.TOO_LARGE -> context.getString(R.string.music_import_too_large)
+            ImportProblem.NOT_JSON -> context.getString(R.string.music_import_not_json)
+            ImportProblem.NOT_PLAYLISTS -> context.getString(R.string.music_import_not_playlists)
+            ImportProblem.NO_VERSION -> context.getString(R.string.music_import_no_version)
+            ImportProblem.NEWER -> context.getString(R.string.music_import_newer, e.number)
+            ImportProblem.EMPTY -> context.getString(R.string.music_import_empty)
+            ImportProblem.LISTS_NOT_LIST -> context.getString(R.string.music_import_lists_not_list)
+            ImportProblem.TOO_MANY_PLAYLISTS -> context.getString(R.string.music_import_too_many_playlists, e.number)
+            ImportProblem.PLAYLIST_NOT_OBJECT -> context.getString(R.string.music_import_playlist_not_object, e.number)
+            ImportProblem.PLAYLIST_NO_NAME -> context.getString(R.string.music_import_playlist_no_name, e.number)
+            ImportProblem.SONGS_NOT_LIST -> context.getString(R.string.music_import_songs_not_list, list)
+            ImportProblem.TOO_MANY_SONGS -> context.getString(R.string.music_import_too_many_songs, list, e.number)
+            ImportProblem.SONG_NOT_OBJECT -> context.getString(R.string.music_import_song_not_object, list, e.number)
+            ImportProblem.SONG_NO_PATH -> context.getString(R.string.music_import_song_no_path, list, e.number)
+            ImportProblem.SONG_BAD_PATH -> context.getString(R.string.music_import_song_bad_path, list, e.number)
+            ImportProblem.SONG_NO_SIZE -> context.getString(R.string.music_import_song_no_size, list, e.number)
+        }
+    }
+
+    /** The error of the capture core's answer, or that it did not answer; null when the answer has no error. */
+    fun captureError(context: Context, answer: Map<*, *>?): String? = if (answer == null) context.getString(R.string.capture_no_answer) else Capture.error(answer)
+
+    /** The lock screen's version of a notification. */
+    fun publicText(context: Context, text: Notices.PublicText): String = context.getString(
+        when (text) {
+            Notices.PublicText.NEEDS_YOU -> R.string.notify_public_needs_you
+            Notices.PublicText.UPDATE -> R.string.notify_public_update
+            Notices.PublicText.MESSAGE -> R.string.notify_public_message
+        },
+    )
+
+    /** The second line of "Last selection" (App settings › Floating ball): the result, then the time, the app and what the read cost. Copy keeps English. */
+    fun pickSummary(context: Context, report: PickReport): String {
+        val res = context.resources
+        val result = when (report.outcome) {
+            PickOutcome.FOUND -> context.getString(R.string.pick_found)
+            PickOutcome.FOUND_LATE -> context.getString(R.string.pick_found_late, report.answeredAfter ?: 0L)
+            PickOutcome.NOTHING -> context.getString(R.string.pick_nothing)
+            PickOutcome.NOT_READY -> context.getString(R.string.pick_not_ready, report.waited ?: 0L)
+            PickOutcome.FAILED -> context.getString(R.string.pick_failed, report.error ?: context.getString(R.string.pick_unknown))
+            PickOutcome.NOT_ALLOWED -> context.getString(R.string.pick_not_allowed)
+        }
+        val cost = if (report.outcome == PickOutcome.NOT_READY && report.asked == 0 && report.nodes == 0) {
+            context.getString(R.string.pick_running)
+        } else {
+            val read = context.getString(
+                R.string.pick_cost,
+                res.getQuantityString(R.plurals.pick_windows, report.asked, report.asked),
+                res.getQuantityString(R.plurals.pick_nodes, report.nodes, report.nodes),
+                report.ms,
+            )
+            if (report.failed > 0) context.getString(R.string.pick_cost_failed, read, res.getQuantityString(R.plurals.pick_node_calls, report.failed, report.failed)) else read
+        }
+        val app = report.app ?: context.getString(R.string.pick_unknown_app)
+        return result + "\n" + listOf(report.clock(), app, cost).joinToString(" · ")
+    }
+}

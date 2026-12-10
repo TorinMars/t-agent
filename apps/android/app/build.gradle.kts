@@ -44,6 +44,10 @@ android {
         versionName = appVersion
         // arm64 phones are the target; x86_64 (an emulator) gets the launcher too, but no core (docs/design/android-vpn.md).
         ndk { abiFilters += setOf("arm64-v8a", "x86_64") }
+        // Only the languages the app has: English, and Chinese with its regions (aapt2 keeps a region only when it is named; "zh" alone drops zh-rCN).
+        // The libraries' translations for some 80 other languages are left out ("The release build" in docs/design/android-app-delta.md). AGP 8.7 has no
+        // androidResources.localeFilters yet (it came with 8.9); resourceConfigurations is the same filter.
+        resourceConfigurations += listOf("en", "zh", "zh-rCN", "zh-rTW", "zh-rHK", "b+zh+Hans", "b+zh+Hant")
     }
 
     externalNativeBuild {
@@ -74,6 +78,9 @@ android {
             // R8 shrinks the libraries (T-Music's Media3 and Guava, AndroidX, Material, Kotlin) and keeps every class of the app itself, without renaming
             // ("Size" in docs/design/android-music.md; the rules are in proguard-rules.pro).
             isMinifyEnabled = true
+            // Removes the libraries' resources nothing uses. The app's own resources all stay: proguard-rules.pro keeps its R classes, and
+            // scripts/android-app/build.js checks after the build that every resource the app declares is in the APK.
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("release")
         }

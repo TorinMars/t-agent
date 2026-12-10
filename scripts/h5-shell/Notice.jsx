@@ -240,13 +240,22 @@ function Capsule({ notice, leaving, role, onDismiss, onRun, onHold }) {
   const long = !error && !actions.length && notice.message.length > LONG_TEXT;
   const split = error ? splitError(notice.message) : null;
   const toggle = () => { const next = !open; setOpen(next); onHold(notice.id, next); };
+  // A capsule with an action (an Undo above all, "Deleting and undo" in docs/design/deleting-and-undo.md) waits while the pointer or a finger is on it
+  // and while the focus is in it, so its action can be reached with the keyboard or read by a screen reader before it goes.
+  const holds = actions.length ? {
+    onPointerEnter: () => onHold(notice.id, true, 'pointer'),
+    onPointerLeave: () => onHold(notice.id, false, 'pointer'),
+    onPointerCancel: () => onHold(notice.id, false, 'pointer'),
+    onFocus: () => onHold(notice.id, true, 'focus'),
+    onBlur: event => { if (!event.currentTarget.contains(event.relatedTarget)) onHold(notice.id, false, 'focus'); },
+  } : null;
   const text = notice.lead ? <>{t(notice.lead)} <Box component="strong" translate="no" sx={{ fontWeight: 600 }}>{notice.message}</Box></> : notice.message;
   const label = t(open ? 'Collapse this notice' : 'Show the full notice');
   const closable = error || notice.close || (long && open);
   return (
     <Box
       className={`h5-notice h5-notice-capsule h5-notice-${notice.type}${actions.length ? ' h5-notice-action' : ''}`} data-notice-id={notice.id} data-motion="keep" data-leaving={leaving ? 'true' : undefined}
-      data-expanded={open ? 'true' : undefined} role={role} {...keepFocus}
+      data-expanded={open ? 'true' : undefined} role={role} {...keepFocus} {...holds}
       sx={theme => ({
         ...material(theme), pointerEvents: 'auto', boxSizing: 'border-box', display: 'flex', alignItems: actions.length > 1 || error || open || long ? 'flex-start' : 'center', gap: 1, minHeight: theme.notices.capsuleHeight,
         maxWidth: 'min(560px, calc(100vw - 16px))', width: 'fit-content', px: 1.75, py: actions.length > 1 || error || long ? 0.75 : 0, borderRadius: `${theme.notices.radius.capsule}px`, typography: 'body2', overflowWrap: 'anywhere',
@@ -458,7 +467,8 @@ export function Notice({ state, ui }) {
   const dismiss = id => { if (expandedId === id) setExpandedId(null); leave.current(id); };
   const open = notice => { if (notice.open) { dismiss(notice.id); notice.open(); } else if (touch) setExpandedId(notice.id); else dismiss(notice.id); };
   const run = (notice, action) => { dismiss(notice.id); action.run(); };
-  const hold = (id, on) => { if (on) timers.current.hold(id, 'open'); else timers.current.release(id, 'open'); };
+  // A capsule's holds (`why`: 'open', 'pointer', 'focus') belong to that notice and end with it (the timers forget a notice that left the list).
+  const hold = (id, on, why = 'open') => { if (on) timers.current.hold(id, `capsule-${why}`); else timers.current.release(id, `capsule-${why}`); };
 
   // Escape closes the list, else the newest notice, when no dialog, menu or sheet is open and nothing else took the key.
   useEffect(() => {

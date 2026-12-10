@@ -82,6 +82,42 @@ function resolveRelative(from, specifier) {
   return null;
 }
 
+// The rule "optional load": a production file may load a dev dependency when the feature that needs it is optional and says so when the package is
+// missing. Each entry names the package, the only files allowed to load it and the reason. The package must stay in "devDependencies" (an entry for a
+// package under "dependencies" is stale), and the file must look the package up in a guarded way: `require.resolve('<package>', ...)` inside a try { } catch,
+// never a plain top-level `require('<package>')` or an import statement, which would crash the service where the package is absent. The scan reads text, so
+// it cannot prove the guard works; it checks that the lookup sits in a try block and that no literal require or import of the package exists in the file.
+const OPTIONAL_LOADS = {
+  playwright: {
+    files: ['scripts/tcli-proto.js'],
+    reason: '`tcli proto shot` uses it when the install has it, and otherwise exits 4 with the way through the user\'s browser',
+  },
+};
+
+// Problems of one package that is a dev dependency and is loaded by `files` (relative paths), judged by OPTIONAL_LOADS (or `optional`) and `read(file)`.
+function optionalLoadProblems(name, files, read, optional = OPTIONAL_LOADS, devDependencies = DEV_DEPENDENCIES) {
+  const entry = optional[name];
+  if (!entry) return null; // not optional: the caller reports it
+  const problems = [];
+  if (!devDependencies.has(name)) problems.push(`${name} is listed as an optional load but is not a dev dependency: remove it from OPTIONAL_LOADS in this test`);
+  const allowed = new Set(entry.files.map(file => path.normalize(file)));
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // the try body may hold one level of nested braces, such as the options object of require.resolve
+  const body = '(?:[^{}]|\\{[^{}]*\\})*';
+  const guarded = new RegExp(`try\\s*\\{${body}\\brequire\\.resolve\\s*\\(\\s*(['"])${escaped}(?:/[^'"]*)?\\1${body}\\}\\s*catch`);
+  const plain = new RegExp(`\\brequire\\s*\\(\\s*['"\`]${escaped}(?:/[^'"\`]*)?['"\`]|\\bimport\\s*\\(\\s*['"\`]${escaped}|^\\s*(?:import|export)\\b[^'"\`;]*?['"]${escaped}(?:/[^'"]*)?['"]`, 'm');
+  for (const file of new Set(files)) {
+    if (!allowed.has(path.normalize(file))) {
+      problems.push(`${name} is a dev dependency and ${file} loads it, but only ${entry.files.join(', ')} may (${entry.reason}); move it to "dependencies" or list the file in OPTIONAL_LOADS`);
+      continue;
+    }
+    const source = read(file);
+    if (plain.test(source)) problems.push(`${file} loads ${name} with a plain require or import: look it up with require.resolve('${name}', ...) inside a try { } catch, and answer without it`);
+    else if (!guarded.test(source)) problems.push(`${file} loads ${name} without a guarded lookup: use require.resolve('${name}', ...) inside a try { } catch`);
+  }
+  return problems;
+}
+
 // package name -> the production files that ask for it.
 function scan() {
   const queue = productionFiles();
@@ -144,12 +180,37 @@ test('no production file needs a dev dependency or a package that package.json d
   const problems = [];
   for (const [name, files] of users) {
     if (DEPENDENCIES.has(name)) continue;
+    const optional = optionalLoadProblems(name, files, file => fs.readFileSync(path.join(ROOT, file), 'utf8'));
+    if (optional) { problems.push(...optional); continue; }
     const where = [...new Set(files)].join(', ');
     problems.push(DEV_DEPENDENCIES.has(name)
       ? `${name} is a dev dependency but ${where} needs it: updates and installs leave dev dependencies out (npm ci --omit=dev), so move it to "dependencies"`
       : `${name} is needed by ${where} but is not in "dependencies"`);
   }
   assert.deepEqual(problems, []);
+});
+
+test('an optional load of a dev dependency is allowed only for the listed file and only through a guarded lookup', () => {
+  const optional = { 'dev-pkg': { files: ['scripts/ok.js'], reason: 'test' } };
+  const dev = new Set(['dev-pkg']);
+  const guardedSource = "function load() { let e; try { e = require.resolve('dev-pkg', { paths: [__dirname] }); } catch { return null; } return require(e); }";
+  const check = (name, files, source, devSet = dev) => optionalLoadProblems(name, files, () => source, optional, devSet);
+  assert.deepEqual(check('dev-pkg', ['scripts/ok.js'], guardedSource), []);
+  // another file loads the package
+  assert.match(check('dev-pkg', ['scripts/ok.js', 'scripts/other.js'], guardedSource).join('\n'), /scripts\/other\.js loads it, but only scripts\/ok\.js may/);
+  // the allowed file loads it with a plain require, an import() or an import statement
+  for (const source of ["const p = require('dev-pkg');", `${guardedSource}\nconst p = require("dev-pkg/lib/x");`, "const p = await import('dev-pkg');", "import p from 'dev-pkg';"]) {
+    assert.match(check('dev-pkg', ['scripts/ok.js'], source).join('\n'), /plain require or import/, source);
+  }
+  // a lookup that is not inside try / catch
+  assert.match(check('dev-pkg', ['scripts/ok.js'], "const e = require.resolve('dev-pkg');").join('\n'), /without a guarded lookup/);
+  // the package is not a dev dependency (stale entry)
+  assert.match(check('dev-pkg', ['scripts/ok.js'], guardedSource, new Set()).join('\n'), /not a dev dependency/);
+  // a package that is not listed is not optional: the caller reports it
+  assert.equal(check('other-pkg', ['scripts/ok.js'], guardedSource), null);
+  // the real entry is about a package that is still a dev dependency, and the file is still scanned as production
+  assert.ok(DEV_DEPENDENCIES.has('playwright') && !DEPENDENCIES.has('playwright'));
+  assert.ok(scan().users.get('playwright').includes(path.normalize('scripts/tcli-proto.js')));
 });
 
 test('every package under "dependencies" is needed by a production file', () => {

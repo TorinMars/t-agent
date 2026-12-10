@@ -14,15 +14,17 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 |------|---------------|
 | `app/src/main/java/local/tagent/android/core/Json.kt` | Pure. A small JSON reader and writer (`org.json` is only a stub in unit tests) |
 | `app/src/main/java/local/tagent/android/core/Urls.kt` | Pure. Parsing of http(s) addresses, origins, the form the app keeps addresses in, the typed address, page paths, local network or remote |
-| `app/src/main/java/local/tagent/android/core/Pairing.kt` | Pure. The pairing link `t-agent://pair?d=...` (strict checks of every field), the countdown text, the sign-in address |
+| `app/src/main/java/local/tagent/android/core/Pairing.kt` | Pure. The pairing link `t-agent://pair?d=...` (strict checks of every field, a refusal as a `PairingError`), the countdown, the sign-in address |
 | `app/src/main/java/local/tagent/android/core/UrlPolicy.kt` | Pure. What stays in the web view and what opens in the browser, the six page messages and who may send them, the camera and microphone rule, download names |
 | `app/src/main/java/local/tagent/android/core/EngineStore.kt` | Pure. The saved engine (name, id, addresses; the main engine, the only one the app works with), its "Sign in to the main engine" flag and the lock and update switch settings over a tiny key-value interface |
 | `app/src/main/java/local/tagent/android/core/Reachability.kt` | Pure state machine (health check, timer and clock injected): which address to use, failover, the offline state, the 5 second recheck (stopped while the app is in the background; no other engine is offered), and the texts of the view |
 | `app/src/main/java/local/tagent/android/core/LockPolicy.kt` | Pure. The 5 minute rule of the app lock |
 | `app/src/main/java/local/tagent/android/core/VersionCompare.kt` | Pure. Is one app version newer than another |
+| `app/src/main/java/local/tagent/android/core/ApkDelta.kt` | Pure. Delta updates: reads a zip's end record and central directory, plans which bytes of the new APK come from the installed one (`ApkDelta.plan`), and downloads it by delta or whole with resume and the SHA-256 check (`ApkDownload`) |
 | `app/src/main/java/local/tagent/android/core/AppUpdate.kt` | Pure. When to ask the engine for an update and what counts as one, what "Check for updates" tells (`checkState`), the release page address, whether an install may start without the person; the mouse handle's place (`GestureRect`) and the Back guard (`BackGuard`) |
 | `app/src/main/java/local/tagent/android/core/FilePick.kt` | Pure. The page's file chooser: the accept list as the picker's types (MIME types kept, extensions mapped, unknown ones dropped), whether the camera is offered, and the merged addresses of the picker's answer |
 | `app/src/main/java/local/tagent/android/core/MainEngineOnly.kt` | Pure. The refusal of an engine that is not the main one (409 `APP_MAIN_ENGINE_ONLY`): the main engine's name and when the saved flag is set or cleared |
+| `app/src/main/java/local/tagent/android/core/AppLanguage.kt` | Pure. The app's language: the words `en` and `zh` of the page and the engine, the page's `lang:` message, and `AppLanguages.decide` (what to apply when the app learns the person's choice) |
 | `app/src/main/java/local/tagent/android/core/OngoingRow.kt` | Pure. What the app's one ongoing notification shows for the connection's state and the VPN's phase (no speed): title, text, buttons and what a tap opens; when to post it (not while the person hid it), and the state notices shown once |
 | `app/src/main/java/local/tagent/android/core/PollWait.kt` | Pure. The live connection's adaptive wait: 55 s at first, step by step to 300 s while held polls come back on time, below a cut (a NAT or proxy idle time-out) for 6 hours, an older engine's shorter cap; remembered per kind of network |
 | `app/src/main/java/local/tagent/android/core/PowerReport.kt` | Pure. The counters of App settings › About › Battery and their lines (what ran, polls, the wait, row posts, core starts, Skip ads events and scans, screen-off time) |
@@ -62,6 +64,9 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/core/Lyrics.kt` | Pure. Lyrics: the LRC parser (several time tags on a line, the offset tag, word tags dropped), the line at a time, the text encodings of a .lrc file (BOM, UTF-16, UTF-8, GB18030, then Latin-1, detected) |
 | `app/src/main/java/local/tagent/android/core/EmbeddedLyrics.kt` | Pure. Lyrics inside a song file: ID3v2 USLT and SYLT, FLAC and Ogg Vorbis / Opus comments, MP4 `©lyr`; reads only the tag's bytes |
 | `app/src/main/java/local/tagent/android/MainActivity.kt` | The one screen of the app: the page, Connect, Not reachable, the lock cover, the pairing flow, failover, sign out, deep links |
+| `app/src/main/java/local/tagent/android/TAgentApp.kt` | The Application: applies the remembered language at start (before Android 13) and follows the system's per-app screen (13 and later) |
+| `app/src/main/java/local/tagent/android/AppLocale.kt` | The language of the native screens: kept in the prefs file `tagent.language`, applied as the per-app language, `texts()` for notifications and the tile, `wrap()` for the services before Android 13, the refresh of channels, the ongoing row and the tile |
+| `app/src/main/java/local/tagent/android/Words.kt` | The words of the kinds the core returns (pairing refusals, update fetch errors, the VPN's engine lines, the skip-rule conversion summary, T-Music's import refusals, ...), from the string resources |
 | `app/src/main/java/local/tagent/android/WebPage.kt` | The `WebView`: settings, navigation rule, the six bridge listeners, microphone and camera, file chooser (its own intent, several files, the camera, the clip of the answer), downloads, JavaScript dialogs, new windows |
 | `app/src/main/java/local/tagent/android/ScanActivity.kt` | The camera scan screen with the found-engine card and the live countdown (also shows a link from another app, without the camera) |
 | `app/src/main/java/local/tagent/android/SettingsScreen.kt` | The base of every App settings screen: the top app bar with Up, the MD2 rows (icon, switch, text button, progress), the one-field dialog, the call to the engine with the login cookie |
@@ -74,7 +79,7 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/AboutActivity.kt` | App settings › About: the versions, Check for updates and Install now, the automatic install, the release page, the open source notices, Battery (the power counters with Copy and Reset) |
 | `app/src/main/java/local/tagent/android/AppLock.kt` | The phone's screen lock through BiometricPrompt |
 | `app/src/main/java/local/tagent/android/Downloads.kt` | DownloadManager requests with the login cookie (files of the page) |
-| `app/src/main/java/local/tagent/android/Updater.kt` | The app's own updates: asks the engine, downloads and checks the newer app, installs it with the PackageInstaller (`UpdateReceiver` gets the answers) |
+| `app/src/main/java/local/tagent/android/Updater.kt` | The app's own updates: asks the engine, downloads the newer app (only what changed when it can, `ApkDownload` over the engine's ranges) and checks it, installs it with the PackageInstaller (`UpdateReceiver` gets the answers) |
 | `app/src/main/java/local/tagent/android/MainEngineFlag.kt` | Notes in the saved store what the engine answered a call of the app (the refusal of an engine that is not the main one, or an answer that works) |
 | `app/src/main/java/local/tagent/android/EngineEventRunner.kt` | Runs the engine's events: each topic runs the fetch of its screen (the profile, the apps, the skip-ad rules, the update check) with the live connection's address; `VpnApplier` restarts a running VPN for a new profile or app list with the screen off, or keeps it pending for the screen's going off or Apply now |
 | `app/src/main/java/local/tagent/android/EngineNodesRunner.kt` | The phone's side of the engine's node tests: asks `GET /api/android-app/vpn-nodes` at a VPN start, pins the engine's choice in the running core (`PUT /proxies/<group>`) or drops old pins, applies the event `vpn-nodes`, and at a poll's end or the screen turning on runs one test round of its own when the engine was quiet |
@@ -135,6 +140,7 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/test/java/local/tagent/android/core/UrlsTest.kt` | Address, origin and typed address checks |
 | `app/src/test/java/local/tagent/android/core/PairingTest.kt` | Every field of the pairing link, good and bad |
 | `app/src/test/java/local/tagent/android/core/UrlPolicyTest.kt` | The navigation table, the page messages, download names |
+| `app/src/test/java/local/tagent/android/core/AppLanguageTest.kt` | The language decision: the person's choice, none, the engine not reachable, a change, the system's per-app screen; words, tags and the page's message |
 | `app/src/test/java/local/tagent/android/core/AppSettingsTest.kt` | The first level of App settings: the order of its items and the line under each in every state |
 | `app/src/test/java/local/tagent/android/core/SubscriptionTest.kt` | The VPN subscription: the check of the link, the masked form, the engine's view, the bodies (made-up addresses only) |
 | `app/src/test/java/local/tagent/android/core/SkipRulesTransferTest.kt` | The skip rules of Settings › Skip ads: addresses, bodies, the engine's view, the export file, refusals and summaries |
@@ -150,6 +156,7 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/test/java/local/tagent/android/core/PowerReportTest.kt` | The Battery section: the record, the lines and what they leave out |
 | `app/src/test/java/local/tagent/android/core/NoticesTest.kt` | The long-poll answer (reset, bad JSON, long fields), channels, ids, back-off, tap targets, the saved seq, address order, start rules |
 | `app/src/test/java/local/tagent/android/core/AlertsTest.kt` | Whether a call rings and vibrates (ringer mode, Do Not Disturb, a blocked channel), and why notices or calls stay quiet, in order of importance |
+| `app/src/test/java/local/tagent/android/core/ApkDeltaTest.kt` | Delta updates on small zip files: a reused entry with other padding, changed, added and stored entries, the signing block, zip64 and data descriptors, out-of-bounds answers, the fallback to the whole file, a wrong hash, resume in the middle of each range |
 | `app/src/test/java/local/tagent/android/core/AppUpdateTest.kt` | Update offers, the check interval, the handle's place, the Back guard, the `tagentGesture` message |
 | `app/src/test/java/local/tagent/android/core/SkipAdTest.kt` | Accepted and refused "Skip" texts, size and place, pop-up decisions, windows, limits per screen and per minute, the hash of a package name |
 | `app/src/test/java/local/tagent/android/core/SkipRulesTest.kt` | The shared fixture files of `test-support/skip-rules` (the same ones the engine's tests read), the merged rules, the regular expression subset |
@@ -181,9 +188,9 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/AndroidManifest.xml` | Permissions, the `t-agent://pair` link filter, cleartext traffic for engines on the local network, the notification service, the boot receiver, the call screen of a strong alert (`IncomingCallActivity`, with `USE_FULL_SCREEN_INTENT`) and the call's Decline (`CallDeclineReceiver`), the skip-ad accessibility service (`SkipAdService`) and the FileProvider of the camera's photos (`res/xml/file_paths.xml`, the cache folder `camera/` only) |
 | `app/build.gradle.kts` | The module: version from `VERSION.json`, release signing, dependencies |
 | `signing.properties` (optional, git-ignored) | `storeFile`, `storePassword`, `keyAlias`, `keyPassword` of your release key |
-| `../../scripts/android-app/build.js` | Finds the JDK and the SDK, runs Gradle, copies the APK to `dist/` and writes `dist/t-agent.json` |
+| `../../scripts/android-app/build.js` | Finds the JDK and the SDK, runs Gradle, checks a release build after R8 (classes named by the manifest and XML, native methods, the app's resources), copies the APK to `dist/`, writes `dist/t-agent.json`, keeps R8's mapping in `dist/mapping/` and notes what a delta from the previous build fetches |
 
-The resources are in `app/src/main/res` (strings, T-Music's strings in `strings_music.xml`, the dark Material Design 2 theme, layouts, the vector icons: a white "T" on #1E2230, and T-Music's white note on the same colour).
+The resources are in `app/src/main/res` (strings, T-Music's strings in `strings_music.xml`, their Simplified Chinese in `values-zh/`, the app's languages in `xml/locales_config.xml`, the dark Material Design 2 theme, layouts, the vector icons: a white "T" on #1E2230, and T-Music's white note on the same colour).
 
 ## Build
 
@@ -197,6 +204,8 @@ node scripts/android-app/build.js --test    # only the unit tests
 
 The version is the T-Agent version: `app_version` of `VERSION.json` is the `versionName`, and the `versionCode` is `major * 1000000 + minor * 1000 + patch`. A release is signed with `signing.properties` when it exists, else with the debug keystore `~/.android/debug.keystore`, so that every build made on one machine installs over the one before it. A phone refuses to update an app signed with another key: uninstall it first then.
 
+The release build runs R8 (the app's own classes kept whole, nothing renamed), removes unused library resources and keeps only English and Chinese (about 26.8 MB, of which the VPN core is 23.5 MB). After Gradle, `build.js` fails a release build that lost a class the manifest or the XML names, a native method's name or one of the app's resources, keeps R8's mapping as `dist/mapping/t-agent-<version>-mapping.txt.gz`, and prints what a phone with the previous build in `dist/` fetches by delta (`docs/design/android-app-delta.md`).
+
 ```bash
 npm run test:quick -- test/android-app.test.js
 ```
@@ -207,7 +216,7 @@ The test checks the files and the manifest, and, when a JDK 17 and the SDK are f
 
 - From the engine: in the phone's browser open the engine, then Settings > Apps > Android app and download the APK. Allow the browser to install apps when the phone asks.
 - With a cable: `adb install -r apps/android/dist/t-agent.apk`.
-- Updates: the engine offers the app of its own version (its build, or the one fetched from the version's GitHub Release, which `scripts/release-publish.js` uploads). While the app is open it asks the engine at most every 30 minutes, downloads a newer app in the background and checks its SHA-256. It installs it by itself once the app has been in the background for a minute (Android 12 and later, after the person allowed the app to install apps; the app restarts). When Android needs the person, the page shows "Version X is ready to install" with Install, and App settings has "Install now" in the "Check for updates" row.
+- Updates: the engine offers the app of its own version (its build, or the one fetched from the version's GitHub Release, which `scripts/release-publish.js` uploads). While the app is open it asks the engine at most every 30 minutes, downloads a newer app in the background and checks its SHA-256. It installs it by itself once the app has been in the background for a minute (Android 12 and later, after the person allowed the app to install apps; the app restarts). When Android needs the person, the page shows "Version X is ready to install" with Install, and App settings has "Install now" in the "Check for updates" row. A download fetches only what changed when it can: the VPN core and other large unchanged entries are copied from the installed app, the rest comes by Range, and the result must match the SHA-256 (else the whole file is fetched); see `docs/design/android-app-delta.md`.
 - Check by hand: App settings > About > "Check for updates" asks the engine at once and says "Up to date", "Version X is available" (the row becomes "Update to X"), "Version X is downloaded" (the row becomes "Install now"), or why there is no update (the engine is older than the app, the engine is getting the app from GitHub, the engine could not get it, the engine could not be reached). "Open the release page" opens the GitHub Release of the engine's version in the browser, to get the app by hand. "Install updates automatically" (on by default, a setting of this phone): off, updates are still checked and downloaded, but only your tap on Install now installs them.
 
 ## Notifications
@@ -238,6 +247,7 @@ The page finds the app by the objects the bridge puts into it (`window.tagentOpe
 | `tagentHaptic` | `light`, `medium`, `strong` | keyboard tap, virtual key, or a 30 ms vibration |
 | `tagentKeyboard` | `hide` | clears focus and hides the keyboard |
 | `tagentApp` | `settings` | shows App settings |
+| `tagentApp` | `lang:en`, `lang:zh` | the page's language: the app's native screens follow it |
 | `tagentGesture` | `x,y,width,height` (CSS pixels) or `none` | the page's mouse handle: excluded from the system's edge swipe (Back) |
 | `tagentShot` | a 32-character hex id | the page asks for the ball's picture of Send to T-Agent; the answer is its data address (the page side and the button come in a later version) |
 
@@ -247,7 +257,7 @@ The app takes a message only from the main frame of the server's own origin and 
 
 ## Rules
 
-- Everything the app shows is English; the test fails on CJK text in this folder. The page itself translates itself.
+- Everything the app shows is a string resource: English in `res/values/`, Simplified Chinese in `res/values-zh/` (the only place of this folder with Chinese), with the same names and placeholders. Kotlin has no text for people: `core/` returns kinds and `Words.kt` gives their words. `test/i18n.test.js` checks all of it ("The Android app" in `docs/design/interface-language.md`). The page translates itself.
 - Pure files stay free of `android.*`: any decision that can be a function (addresses, links, navigation, timing) lives in `core/` with a unit test.
 - Material Design 2 only (Material Components, not Material 3): background #121212, surface #1E1E1E, primary #90CAF9, error #EF9A9A, 8 dp grid and corners, 48 dp buttons in sentence case.
 - The one-time sign-in code is never stored, logged or shown after use.

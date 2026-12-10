@@ -252,6 +252,20 @@ async function phone(browser) {
   assert.deepEqual(await page.locator('.h5-notice-capsule .h5-notice-action-button').allTextContents(), ['Undo', 'Add a reason']);
   assert.ok((await rect(page, '.h5-notice-capsule')).height > 44, 'two lines');
   await clearAll(page);
+  // A capsule with an action stays while a finger rests on it ("Deleting and undo" in docs/design/deleting-and-undo.md); after the finger lifts, the
+  // time that was left runs on.
+  await feedback(page, 'Chat deleted', 'info', { undo: true });
+  await page.locator('.h5-notice-capsule').waitFor();
+  await settle(page);
+  const rest = await rect(page, '.h5-notice-capsule');
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: rest.x + 20, y: rest.y + rest.height / 2 }] });
+  await page.clock.fastForward(30000);
+  await page.waitForTimeout(100);
+  assert.equal(await page.locator('.h5-notice-capsule').count(), 1, 'held while a finger rests on it');
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await page.clock.fastForward(8500);
+  await gone(page, '.h5-notice-capsule');
+  assert.equal(await page.evaluate(() => window.undone), 1, 'resting on it is not a tap on Undo');
 
   // An error is red, shows the whole text, has a close button, stays, and is replaced by a newer error only.
   await feedback(page, 'Could not save the task: K01 did not answer in time. Your edits are kept in the form: try Save again when the device is back.', 'error');
@@ -451,6 +465,31 @@ async function computer(browser) {
   const capsule = await rect(page, '.h5-notice-capsule');
   assert.ok(Math.abs(capsule.x + capsule.width / 2 - 720) < 2 && capsule.y < 20, `top centre: ${JSON.stringify(capsule)}`);
   await shot(page, 'computer-capsule');
+  // A capsule with an action stays while the pointer is over it and while the keyboard focus is in it; away from it, the time that was left runs on.
+  await clearAll(page);
+  await feedback(page, 'Chat deleted', 'info', { undo: true });
+  const undoCapsule = page.locator('.h5-notice-capsule', { hasText: 'Chat deleted' });
+  await undoCapsule.waitFor();
+  await settle(page);
+  await undoCapsule.hover();
+  await page.clock.fastForward(30000);
+  await page.waitForTimeout(100);
+  assert.equal(await undoCapsule.count(), 1, 'held under the pointer');
+  await page.mouse.move(300, 500);
+  await page.clock.fastForward(8500);
+  await gone(page, '.h5-notice-capsule');
+  await feedback(page, 'Chat deleted', 'info', { undo: true });
+  await undoCapsule.waitFor();
+  await undoCapsule.locator('.h5-notice-action-button').focus();
+  await page.clock.fastForward(30000);
+  await page.waitForTimeout(100);
+  assert.equal(await undoCapsule.count(), 1, 'held while the focus is in it');
+  await undoCapsule.locator('.h5-notice-action-button').blur();
+  await page.clock.fastForward(8500);
+  await gone(page, '.h5-notice-capsule');
+  await feedback(page, 'Copied', 'success');
+  await page.locator('.h5-notice-capsule').waitFor();
+  await settle(page);
   await feedback(page, 'Could not link the device: Enter the address as host, host:port or a full URL, e.g. 192.168.1.20:14002', 'error');
   await page.locator('.h5-notice-error').waitFor();
   await page.clock.fastForward(60000);

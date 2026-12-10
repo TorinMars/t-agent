@@ -43,7 +43,8 @@ const express = require('express');
 //         -> application/x-ndjson: {"chat":{...}} first, {"delta":"..."} lines, then {"done":true,"chat":{...},"messages":[question, answer]} or
 //            {"error":"...","status":N} (nothing stored); a refusal before the first piece is the usual JSON error. On a company computer the home
 //            answers it in one piece: plain JSON { chat, messages }.
-//   PATCH /api/learn/chats/:uid { title?, journal? }  -> { chat };  DELETE /api/learn/chats/:uid -> { ok: true }
+//   PATCH /api/learn/chats/:uid { title?, journal? }  -> { chat };  DELETE /api/learn/chats/:uid -> { ok: true } (final)
+//   POST /api/learn/chats/:uid/undoable-delete -> { ok, undo };  POST /api/learn/chats/:uid/undo-delete -> { restored, chat } (Deleting with Undo)
 // ("English chat" in docs/design/learn-english-chat.md; services/learn-chat.js.)
 //   GET   /api/learn/coach?before=&limit=50          -> { messages: [{ uid, role: 'user'|'assistant'|'practice', text, at, meta }], has_more, tools_ok,
 //                                                          translator, settings: { memory, read_answers, read_text, economy, engine }, claude_ready,
@@ -391,6 +392,14 @@ function createLearnRouter({ service = null, lookupWord = null, sync, main, anal
   router.delete('/chats/:uid', handle(req => (cacheOnly()
     ? homeChat('chat-delete', { method: 'POST', body: { uid: req.params.uid } })
     : chatter().remove(owner(req), req.params.uid))));
+  // Deleting with Undo ("Deleting and undo" in docs/design/deleting-and-undo.md): on this engine only. A company computer that keeps only a cache
+  // answers 409 DELETE_UNDO_UNSUPPORTED, and its page asks first and sends the plain DELETE, which goes to its home as before.
+  const undoHere = run => handle(req => {
+    if (cacheOnly()) throw Object.assign(new Error('DELETE_UNDO_UNSUPPORTED'), { statusCode: 409, code: 'DELETE_UNDO_UNSUPPORTED' });
+    return run(req);
+  });
+  router.post('/chats/:uid/undoable-delete', undoHere(req => chatter().removeUndoable(owner(req), req.params.uid)));
+  router.post('/chats/:uid/undo-delete', undoHere(req => chatter().restoreUndone(owner(req), req.params.uid)));
   router.post('/chats/send', async (req, res) => {
     if (cacheOnly()) {
       const body = chatBody(req);

@@ -75,11 +75,14 @@ async function openPage(browser, { viewport, touch }) {
     let m = p.match(/^\/api\/remote-servers\/(\d+)(\/.*)?$/);
     if (m) {
       const id = Number(m[1]);
-      const row = server.servers.find(item => item.id === id);
       const rest = m[2] || '';
+      if (rest === '/undo-delete' && method === 'POST' && server.kept && server.kept.id === id) { server.servers.push(server.kept); const back = server.kept; server.kept = null; return json({ restored: true, server: back }); }
+      const row = server.servers.find(item => item.id === id);
       if (!row) return json({ error: 'REMOTE_NOT_FOUND' }, 404);
       if (rest === '' && method === 'PUT') { Object.assign(row, { name: body.name, base_url: `${body.url}${body.port ? `:${body.port}` : ''}` }); return json(row); }
       if (rest === '' && method === 'DELETE') { server.servers = server.servers.filter(item => item !== row); return json({ success: true }); }
+      // Remove with Undo ("Deleting and undo" in docs/design/deleting-and-undo.md), once `server.undo` is set (an engine of this version).
+      if (rest === '/undoable-delete' && method === 'POST' && server.undo) { server.kept = row; server.servers = server.servers.filter(item => item !== row); return json({ success: true, undo: { kind: 'connection', window_ms: 300000 } }); }
       if (rest === '/test') return json({ success: true });
       if (rest === '/check') {
         if (server.checkOffline) { Object.assign(row, { status: 'offline', last_error: 'REMOTE_TIMEOUT' }); return json({ error: 'REMOTE_TIMEOUT', server: row }, 502); }
@@ -337,9 +340,17 @@ async function checkEngines(page, label, touch) {
   await page.locator('.h5-task-item', { hasText: 'Task on Cloud box' }).waitFor();
   await openSettingsGroup(page, touch, 'connection');
   await page.locator('.h5-engine-row[data-engine="7"]').waitFor();
+  // On an engine that keeps it for Undo: no question, the capsule "Connection removed" with Undo, which brings it back; removed again, it stays gone.
+  server.undo = true;
   await engineAction(page, 7, 'h5-engine-remove');
-  await answerConfirm(page, true);
   await page.locator('#h5-engine-empty').waitFor();
+  assert.equal(await page.locator('#h5-confirm').count(), 0, `${label}: no question`);
+  await page.locator('.h5-notice-capsule', { hasText: 'Connection removed' }).locator('.h5-notice-action-button[data-action="Undo"]').click();
+  await page.locator('.h5-engine-row[data-engine="7"]').waitFor();
+  assert.equal(callsTo('POST', '/api/remote-servers/7/undo-delete').length, 1);
+  await engineAction(page, 7, 'h5-engine-remove');
+  await page.locator('#h5-engine-empty').waitFor();
+  server.undo = false;
   await backToList(page);
   await page.locator('#h5-close-settings').click();
   await page.locator('#h5-settings').waitFor({ state: 'hidden' });

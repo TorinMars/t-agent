@@ -233,7 +233,7 @@ class CaptureActivity : AppCompatActivity() {
         val wasOn = VpnRuntime.captureOn
         Live.background {
             val answer = CaptureClient.call(this, "configure", Capture.configurePayload(wanted) { uidOf(it) })
-            val error = Capture.error(answer)
+            val error = Words.captureError(this, answer)
             Live.post {
                 if (error != null) {
                     // The core keeps its old settings; so does this phone.
@@ -260,7 +260,7 @@ class CaptureActivity : AppCompatActivity() {
             Live.post {
                 val pem = answer?.get("pem") as? String
                 if (pem == null) {
-                    toast(Capture.error(answer) ?: getString(R.string.capture_vpn_off))
+                    toast(Words.captureError(this, answer) ?: getString(R.string.capture_vpn_off))
                     return@post
                 }
                 pendingCert = pem
@@ -323,7 +323,7 @@ class CaptureActivity : AppCompatActivity() {
     private fun copyScript() {
         Live.background {
             val start = CaptureClient.call(this, "curl-script-start")
-            val error = Capture.error(start)
+            val error = Words.captureError(this, start)
             if (error != null || start == null) {
                 Live.post { toast(error ?: getString(R.string.capture_vpn_off)) }
                 return@background
@@ -335,7 +335,7 @@ class CaptureActivity : AppCompatActivity() {
             var failed: String? = null
             while (offset < length) {
                 val part = CaptureClient.call(this, "curl-script-part", Json.write(mapOf("token" to token, "offset" to offset)))
-                failed = Capture.error(part)
+                failed = Words.captureError(this, part)
                 if (failed != null || part == null) break
                 text.append(part["text"] as? String ?: "")
                 val next = (part["next"] as? Double)?.toInt() ?: break
@@ -365,7 +365,7 @@ class CaptureActivity : AppCompatActivity() {
             Live.post {
                 val log = answer?.get("log") as? String
                 if (log == null) {
-                    toast(Capture.error(answer) ?: getString(R.string.capture_vpn_off))
+                    toast(Words.captureError(this, answer) ?: getString(R.string.capture_vpn_off))
                 } else {
                     val head = "T-Agent ${BuildConfig.VERSION_NAME}, Android ${android.os.Build.VERSION.RELEASE} (${android.os.Build.VERSION.SDK_INT}), ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}\n"
                     copy("T-Agent capture diagnostics", head + log)

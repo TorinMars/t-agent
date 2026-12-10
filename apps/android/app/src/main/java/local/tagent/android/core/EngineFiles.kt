@@ -59,12 +59,8 @@ object EngineFiles {
         else -> Decision.WAIT_UNMETERED
     }
 
-    /** "Files from the engine: 5 (2 waiting for Wi-Fi)"; null when the engine offers none. */
-    fun statusLine(mirrored: Int, waiting: Int): String? = when {
-        mirrored == 0 && waiting == 0 -> null
-        waiting == 0 -> "Files from the engine: $mirrored"
-        else -> "Files from the engine: $mirrored ($waiting waiting for Wi-Fi)"
-    }
+    /** Whether the VPN screen has a line of the engine's files ("Files from the engine: 5 (2 waiting for Wi-Fi)"): not when the engine offers none. */
+    fun shown(mirrored: Int, waiting: Int): Boolean = mirrored > 0 || waiting > 0
 
     /**
      * The rewrite of the phone's config for the mirrored files ([VpnConfig.Options.engineFiles]): each http provider with a verified mirror ([mirrored]:

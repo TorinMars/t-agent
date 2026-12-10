@@ -10,6 +10,9 @@ import { DURATION, EASING, PAGE_SCALE, SOFT_FADE, play, useReducedMotion } from 
 // The rule is in the theme, so a new button gets it too; a component that needs a smaller look keeps a 44px target with padding or a `::after`.
 export const TOUCH = 'html[data-input="touch"] &';
 const FINGER = { [TOUCH]: { minWidth: 44, minHeight: 44 } };
+// A control that keeps a smaller look gets a 44px tall hit area centred on it: a `::after` that the browser counts as part of the control for a tap.
+// Measured on the page by scripts/test-h5-phone-targets-browser.cjs ("Phone touch targets" in docs/design/page-bundles-and-tests.md).
+export const HIT_44 = { position: 'relative', '&::after': { content: '""', position: 'absolute', left: 0, right: 0, top: 'calc(50% - 22px)', bottom: 'calc(50% - 22px)' } };
 
 // The Material UI dark theme, with the buttons and inputs made flat and compact: sentence case, no shadow, one corner radius. The colours are as they come,
 // plus `notice`: a filled blue for a request that waits for the user on top of the dark terminal (the copy bar, Terminal.jsx). It is the primary
@@ -54,7 +57,9 @@ const DIALOGS = {
       paperFullScreen: { margin: 0, width: '100%', maxWidth: '100%', maxHeight: 'none', borderRadius: 0, [PHONE]: { margin: 0, width: '100%', maxWidth: '100%', maxHeight: 'none' } },
     },
   },
-  MuiDialogTitle: { styleOverrides: { root: { overflowWrap: 'anywhere' } } },
+  // The close button at the end of a title (`edge="end"`, -12px) reached 4px past a title with `pr: 1` and the paper cut that part off its target:
+  // -8px keeps the whole 44px inside the paper.
+  MuiDialogTitle: { styleOverrides: { root: { overflowWrap: 'anywhere', '& > .MuiIconButton-edgeEnd': { marginRight: -8 } } } },
   MuiDialogContentText: { styleOverrides: { root: { overflowWrap: 'anywhere' } } },
 };
 
@@ -83,6 +88,10 @@ const OPTIONS = {
     MuiButton: { defaultProps: { disableElevation: true }, styleOverrides: { root: { textTransform: 'none', borderRadius: 8, fontWeight: 500, letterSpacing: 0, [TOUCH]: { minHeight: 44 } } } },
     MuiIconButton: { styleOverrides: { root: FINGER } },
     MuiToggleButton: { styleOverrides: { root: { textTransform: 'none', borderRadius: 8, ...FINGER } } },
+    // A grouped toggle button lies 1px over the one before it (the shared border), so the one before keeps 43px: 45px leaves each 44px.
+    MuiToggleButtonGroup: { styleOverrides: { grouped: { [TOUCH]: { minWidth: 45 } } } },
+    // A clickable chip keeps its 24 to 32px look and gets a 44px tall target (HIT_44), at least 44px wide.
+    MuiChip: { styleOverrides: { root: { [TOUCH]: { '&.MuiChip-clickable': { minWidth: 44, ...HIT_44 } } } } },
     MuiListItemButton: { styleOverrides: { root: { [TOUCH]: { minHeight: 44 } } } },
     MuiCheckbox: { styleOverrides: { root: { [TOUCH]: { padding: 10 } } } },
     MuiOutlinedInput: { styleOverrides: { root: { borderRadius: 8, [TOUCH]: { minHeight: 44 } } } },

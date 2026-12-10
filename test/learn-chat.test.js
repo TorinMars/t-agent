@@ -17,6 +17,7 @@ const { createLearn } = require('../services/learn');
 const { createLearnRouter } = require('../routes/learn');
 const { createLearnSync } = require('../services/learn-sync');
 const merge = require('../services/learn-merge');
+const { createUndoDeletes } = require('../services/undo-deletes');
 const { MAX_CONVOS, MAX_CONVO_MESSAGES } = require('../services/learn-sync-store');
 const {
   createLearnChat, systemPrompt, splitMeta, metaFilter, fitHistory, topicsOf, journalSummary, dayParts, MAX_PROMPT, RATE_LIMIT, RATE_WINDOW_MS,
@@ -572,9 +573,10 @@ test('the routes: a page that goes away mid-answer cancels the model\'s call, an
 });
 
 // ---- Between engines ----
-function syncSide(t, name, instanceId) {
+function syncSide(t, name, instanceId, { undo: withUndo = false } = {}) {
   const db = database(t);
   const clock = { now: NOW };
+  const undo = withUndo ? createUndoDeletes({ db, now: () => clock.now, setTimer: () => null, clearTimer: () => {} }) : null;
   const learn = createLearn({ db, now: () => clock.now, timeZone: TZ, lookupWord: null, lookupPhonetic: () => '' });
   learn.saveSettings('me', { starter: null });
   const sync = createLearnSync({
@@ -582,8 +584,8 @@ function syncSide(t, name, instanceId) {
     linkKeys: { publicKey: () => 'x', linkKey: () => Buffer.alloc(32) }, log: { warn() {}, info() {} }, intervalMs: 0,
   });
   const model = stubModel({ answer: call => `Answer on ${name} to ${call.messages[call.messages.length - 1].content}.${metaLine({ title: `Made on ${name}`, journal: /^Today/.test(call.messages[call.messages.length - 1].content) })}` });
-  const chat = createLearnChat({ db, learn, sync, converse: model.converse, isConfigured: () => true, now: () => clock.now, timeZone: TZ, rateLimit: 1000 });
-  return { db, clock, learn, sync, chat, instanceId, name };
+  const chat = createLearnChat({ db, learn, sync, converse: model.converse, isConfigured: () => true, now: () => clock.now, timeZone: TZ, rateLimit: 1000, undo });
+  return { db, clock, learn, sync, chat, instanceId, name, undo };
 }
 const exchange = (from, to) => to.sync.applyPage(from.sync.exportPage(0, 1000), from.instanceId, { bump: true });
 const both = (A, B) => exchange(A, B) + exchange(B, A);
@@ -716,4 +718,46 @@ test('sync: after a merge the same newest 50 chats that are not journal chats ar
   assert.equal(stateOf(B, pruned.uid).deleted, 0);
   assert.deepEqual(aliveOf(A), aliveOf(B));
   assert.equal(aliveOf(A).length, MAX_CONVOS + 1);
+});
+
+test('delete with Undo: the chat leaves the list on both engines; Undo brings it back whole on both, with its title and messages', async t => {
+  const A = syncSide(t, 'A', 'engine-a', { undo: true });
+  const B = syncSide(t, 'B', 'engine-b');
+  A.clock.now += 1000;
+  const first = await A.chat.send('me', { question: 'Hello' });
+  A.clock.now += 1000;
+  await A.chat.send('me', { chat: first.chat.uid, question: 'Again' });
+  A.clock.now += 1000;
+  const second = await A.chat.send('me', { question: 'Other' });
+  A.chat.update('me', first.chat.uid, { title: 'My chat' });
+  both(A, B);
+  const uid = first.chat.uid;
+  const texts = textsOf(A, uid);
+
+  A.clock.now += 1000;
+  const answer = A.chat.removeUndoable('me', uid);
+  assert.equal(answer.undo.kind, 'learn-chat');
+  assert.deepEqual(A.chat.list('me').chats.map(chat => chat.uid), [second.chat.uid], 'gone from the list at once');
+  exchange(A, B);
+  assert.equal(B.chat.list('me').chats.some(chat => chat.uid === uid), false, 'and on the other engine');
+  assert.equal(messagesOf(B.db, uid).length, 0);
+
+  A.clock.now += 1000;
+  const back = A.chat.restoreUndone('me', uid);
+  assert.equal(back.restored, true);
+  assert.equal(back.chat.title, 'My chat');
+  assert.equal(back.chat.count, 4);
+  assert.deepEqual(textsOf(A, uid), texts, 'the same messages in the same order');
+  assert.equal(A.chat.list('me').chats[0].uid, uid, 'its last change is the restore: at the top of the list');
+  both(A, B);
+  assert.deepEqual(textsOf(B, uid), texts, 'back whole on the other engine');
+  assert.deepEqual(stateOf(A, uid), stateOf(B, uid));
+  assert.equal(stateOf(B, uid).deleted, 0);
+  assert.equal(both(A, B), 0, 'and it stays');
+
+  // Once only; a plain DELETE stays final; an engine without the store refuses, so the page asks.
+  assert.throws(() => A.chat.restoreUndone('me', uid), error => error.statusCode === 404);
+  A.chat.remove('me', second.chat.uid);
+  assert.throws(() => A.chat.restoreUndone('me', second.chat.uid), error => error.statusCode === 404);
+  assert.throws(() => B.chat.removeUndoable('me', uid), error => error.statusCode === 409 && error.message === 'DELETE_UNDO_UNSUPPORTED');
 });

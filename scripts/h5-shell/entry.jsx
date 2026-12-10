@@ -11,7 +11,8 @@ import { startAttentionFeed } from './attention-feed.mjs';
 import { startBrowserRequests } from './attention-browser-requests.mjs';
 import { startPlanUsage } from './plan-usage-feed.mjs';
 import { detectPane, paneKeyPrefix, startPane } from './pane.mjs';
-import { api, t } from './common.jsx';
+import { api, errorText, t } from './common.jsx';
+import { createUndoableDeletes } from './undoable-delete.mjs';
 import { onShared, readShared, writeShared } from './shared-store.mjs';
 import { localGet, localSet } from './local-keys.mjs';
 import { RAW_KINDS, kindOf } from './file-kinds.mjs';
@@ -134,6 +135,16 @@ ui.answerConfirm = (value, id) => {
   ui.set({ confirm: null });
   resolve(value === 'extra' ? 'extra' : Boolean(value));
 };
+// Deleting with Undo ("Deleting and undo" in docs/design/deleting-and-undo.md): `await ui.undoableDelete.run({ text, remove, restore, gone, fallback })`.
+// One helper for the page, so deletions made while a capsule shows are one group that Undo puts back together.
+const GONE_FOR_GOOD = new Set(['UNDO_EXPIRED', 'DELETE_NOT_UNDOABLE']);
+ui.undoableDelete = createUndoableDeletes({
+  notify: ui.notify,
+  live: id => (ui.get().notices || []).some(notice => notice.id === id),
+  confirm: ui.confirm,
+  translate: t,
+  report: (entry, error) => ui.notify(GONE_FOR_GOOD.has(error && error.data && error.data.error) ? t('The delete can no longer be undone') : `${t('Could not undo')}: ${errorText(error)}`, 'error'),
+});
 // Before the Settings page closes or a tab changes: `true` when no card has unsaved edits, else a promise of the answer to "Discard changes?"
 // (unsaved-cards.mjs). `group` limits it to the cards of one group.
 ui.settingsLeave = (options = {}) => leaveSettings({ ...options, t, confirm: ui.confirm });

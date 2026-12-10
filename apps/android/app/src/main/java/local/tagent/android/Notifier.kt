@@ -27,14 +27,16 @@ import java.time.Instant
  * [OngoingNotice].
  */
 class Notifier(context: Context) {
-    private val context: Context = context.applicationContext
+    // The application's context in the app's language (AppLocale.texts): a notice is drawn in the person's language even right after a change.
+    private val context: Context = AppLocale.texts(context)
     private val manager = NotificationManagerCompat.from(this.context)
 
     /**
      * Creates the five channels (creating one again changes nothing; the person's own choices for a channel stay; the ongoing row's channel is made by
-     * [OngoingNotice.ensureChannel]) and deletes the retired Calls and VPN channels.
+     * [OngoingNotice.ensureChannel]) and deletes the retired Calls and VPN channels. [force]: the language changed (AppLocale.refresh), so the ongoing row's
+     * channel is made again too, for its new name.
      */
-    fun createChannels() {
+    fun createChannels(force: Boolean = false) {
         val system = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         fun channel(id: String, name: Int, detail: Int, importance: Int) {
             val made = NotificationChannel(id, context.getString(name), importance)
@@ -45,7 +47,7 @@ class Notifier(context: Context) {
         channel(NoticeChannel.NEEDS_YOU.id, R.string.notify_channel_needs_you, R.string.notify_channel_needs_you_detail, NotificationManager.IMPORTANCE_HIGH)
         channel(NoticeChannel.UPDATES.id, R.string.notify_channel_updates, R.string.notify_channel_updates_detail, NotificationManager.IMPORTANCE_DEFAULT)
         channel(NoticeChannel.MESSAGES.id, R.string.notify_channel_messages, R.string.notify_channel_messages_detail, NotificationManager.IMPORTANCE_DEFAULT)
-        OngoingNotice.ensureChannel(context)
+        OngoingNotice.ensureChannel(context, force)
         // Calls: high (the heads-up and the full-screen call screen), but silent and without vibration: the app rings the call itself (CallSound,
         // "The app rings the call" in docs/design/android-calls.md), so the channel must not ring a second time on phones where a channel sound works.
         // The person may let the channel through Do Not Disturb in Android's settings for it; the app never asks for Do Not Disturb access.
@@ -82,7 +84,7 @@ class Notifier(context: Context) {
         val body = notice.text.ifEmpty { notice.from ?: "" }
         val publicVersion = NotificationCompat.Builder(context, channel.id)
             .setSmallIcon(R.drawable.ic_stat_tagent)
-            .setContentTitle(Notices.publicText(channel))
+            .setContentTitle(Words.publicText(context, Notices.publicText(channel)))
             .build()
         val builder = NotificationCompat.Builder(context, channel.id)
             .setSmallIcon(R.drawable.ic_stat_tagent)
@@ -152,7 +154,7 @@ class Notifier(context: Context) {
         val caller = Person.Builder().setName(notice.title.ifEmpty { context.getString(R.string.app_name) }).setImportant(true).build()
         val publicVersion = NotificationCompat.Builder(context, NoticeChannel.CALLS.id)
             .setSmallIcon(R.drawable.ic_stat_tagent)
-            .setContentTitle(Notices.publicText(NoticeChannel.CALLS))
+            .setContentTitle(Words.publicText(context, Notices.publicText(NoticeChannel.CALLS)))
             .build()
         val builder = NotificationCompat.Builder(context, NoticeChannel.CALLS.id)
             .setSmallIcon(R.drawable.ic_stat_tagent)
@@ -214,8 +216,8 @@ class Notifier(context: Context) {
         val notification = NotificationCompat.Builder(context, NoticeChannel.UPDATES.id)
             .setSmallIcon(R.drawable.ic_stat_tagent)
             .setColor(context.getColor(R.color.primary))
-            .setContentTitle(context.getString(R.string.notify_main_engine_only, mainName))
-            .setContentText(context.getString(R.string.notify_main_engine_only_text, mainName))
+            .setContentTitle(context.getString(R.string.notify_main_engine_only, Words.mainEngine(context, mainName)))
+            .setContentText(context.getString(R.string.notify_main_engine_only_text, Words.mainEngine(context, mainName)))
             .setContentIntent(open(Notices.ID_MAIN_ENGINE_ONLY, MainActivity.ACTION_OPEN_NOTICE, null))
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)

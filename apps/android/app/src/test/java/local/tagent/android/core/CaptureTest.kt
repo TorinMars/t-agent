@@ -34,9 +34,8 @@ class CaptureTest {
     @Test
     fun requestsAndErrors() {
         assertEquals(mapOf("command" to "get", "payload" to "7"), Json.parse(Capture.request("get", "7")))
-        assertEquals("The capture core did not answer", Capture.error(null))
-        assertEquals("Invalid domain: x y", Capture.error(Capture.parse("""{"error":"Invalid domain: x y"}""")))
-        assertNull(Capture.error(Capture.parse("""{"ok":true}""")))
+        assertEquals("Invalid domain: x y", Capture.error(Capture.parse("""{"error":"Invalid domain: x y"}""")!!))
+        assertNull(Capture.error(Capture.parse("""{"ok":true}""")!!))
         assertNull(Capture.parse("not json"))
     }
 

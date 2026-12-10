@@ -68,7 +68,7 @@ function seed() {
 const pageErrors = [];
 
 function learnMock({ summaryChats = null } = {}) {
-  const mock = { chats: seed(), translator: true, away: '', sendMode: 'stream', cardsMode: 'ok', patchMode: 'ok', requests: [], seq: 1, clock: Date.parse(T(21, 23, 0)) };
+  const mock = { chats: seed(), translator: true, away: '', sendMode: 'stream', cardsMode: 'ok', patchMode: 'ok', undoMode: 'ok', requests: [], seq: 1, clock: Date.parse(T(21, 23, 0)) };
   const summary = { due: 2, new_today: 0, done_today: 3, goal: 20, streak: 5, words: 421, sentences: 110, mistakes: 14, collecting: true, starter: null, ...(summaryChats === null ? {} : { chats: summaryChats }) };
   const out = chat => ({ ...chat.chat, count: chat.messages.length });
   mock.list = () => Object.values(mock.chats).map(out).sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
@@ -108,6 +108,26 @@ function learnMock({ summaryChats = null } = {}) {
       const temp = body.chat ? out(mock.chats[body.chat]) : { uid: `n${mock.seq}`, title: '', journal: false, journal_by: '', created_at: new Date(mock.clock).toISOString(), updated_at: new Date(mock.clock).toISOString(), count: 0 };
       const stored = mock.store(body.chat, body.question, answer, { title: 'Subject and verb' });
       return { ndjson: [{ chat: temp }, { delta: 'Because the ' }, { delta: 'subject is plural.' }, { done: true, ...stored }] };
+    }
+    // Delete with Undo ("Deleting and undo" in docs/design/deleting-and-undo.md): `undoMode` 'ok' keeps the chat for Undo, 'refuse' answers as a
+    // company computer does (409 DELETE_UNDO_UNSUPPORTED, nothing deleted), so the page asks its question and sends the plain DELETE.
+    const undoable = p.match(/^\/api\/learn\/chats\/([^/]+)\/(undoable-delete|undo-delete)$/);
+    if (undoable && method === 'POST') {
+      const [, uid, verb] = undoable;
+      if (mock.undoMode === 'refuse') return [409, { error: 'DELETE_UNDO_UNSUPPORTED', code: 'DELETE_UNDO_UNSUPPORTED' }];
+      if (verb === 'undoable-delete') {
+        if (!mock.chats[uid]) return [404, { error: 'Chat not found' }];
+        mock.kept = { ...(mock.kept || {}), [uid]: mock.chats[uid] };
+        delete mock.chats[uid];
+        return { ok: true, undo: { kind: 'learn-chat', deleted_at: new Date(mock.clock).toISOString(), expires_at: new Date(mock.clock + 300000).toISOString(), window_ms: 300000 } };
+      }
+      const kept = mock.kept && mock.kept[uid];
+      if (!kept) return [404, { error: 'DELETE_NOT_UNDOABLE', code: 'DELETE_NOT_UNDOABLE' }];
+      delete mock.kept[uid];
+      mock.clock += 1000;
+      kept.chat.updated_at = new Date(mock.clock).toISOString();
+      mock.chats[uid] = kept;
+      return { restored: true, chat: out(kept) };
     }
     const one = p.match(/^\/api\/learn\/chats\/([^/]+)$/);
     if (one) {
@@ -378,7 +398,27 @@ const menuGone = page => page.waitForFunction(() => !document.querySelector('#h5
       assert.equal(await text(page, '.h5-learn-chat-cards[data-for="c2a2"] .h5-learn-chat-card'), '+ slot in');
       mock.cardsMode = 'ok';
 
-      // Delete: the confirmation (Cancel first, Delete in the error colour); Cancel keeps the chat, Delete removes it and opens a new chat.
+      // Delete with Undo: no question; the chat goes at once, a new chat opens, and the capsule "Chat deleted" offers Undo, which brings it back.
+      await openMenu(page);
+      await page.locator('#h5-learn-chat-delete').tap();
+      await page.locator('#h5-learn-chat-start').waitFor();
+      assert.equal(await page.locator('#h5-learn-chat-delete-dialog').count(), 0, 'no question');
+      assert.equal(mock.of('POST', /^\/api\/learn\/chats\/c2\/undoable-delete$/).length, 1);
+      const capsule = page.locator('.h5-notice-capsule', { hasText: 'Chat deleted' });
+      await capsule.waitFor();
+      await shot(page, 'learn-chat-deleted-undo.png');
+      await capsule.locator('.h5-notice-action-button[data-action="Undo"]').tap();
+      for (let tries = 0; tries < 50 && !mock.of('POST', /^\/api\/learn\/chats\/c2\/undo-delete$/).length; tries += 1) await page.waitForTimeout(100);
+      assert.equal(mock.of('POST', /^\/api\/learn\/chats\/c2\/undo-delete$/).length, 1);
+      await page.locator('#h5-learn-chat-history').tap();
+      await page.locator('#h5-learn-chats .h5-learn-chat-row[data-uid="c2"]').waitFor();
+      await page.locator('#h5-learn-chats .h5-learn-chat-row[data-uid="c2"]').tap();
+      await page.locator('#h5-learn-chat-title').waitFor();
+      assert.equal(await text(page, '#h5-learn-chat-title'), 'Scheduling words', 'back, and it opens');
+
+      // An engine that cannot keep it (a company computer, an older engine): the question as before (Cancel first, Delete in the error colour);
+      // Cancel keeps the chat, Delete removes it for good and opens a new chat.
+      mock.undoMode = 'refuse';
       await openMenu(page);
       await page.locator('#h5-learn-chat-delete').tap();
       const confirm = page.locator('#h5-learn-chat-delete-dialog');
@@ -397,6 +437,7 @@ const menuGone = page => page.waitForFunction(() => !document.querySelector('#h5
       await page.locator('#h5-learn-chat-start').waitFor();
       assert.equal(mock.of('DELETE', /^\/api\/learn\/chats\/c2$/).length, 1);
       assert.equal(await text(page, '#h5-learn-chat-title'), 'New chat');
+      mock.undoMode = 'ok';
 
       // Frame 5: a reviewed journal entry, its corrections drawn.
       await page.locator('#h5-learn-chat-history').tap();

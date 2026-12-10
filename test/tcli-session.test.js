@@ -504,3 +504,17 @@ test('the record: a note on the T-Attention task of the conversation (here or th
   assert.equal(await through({ conversation: CONV('dddddddd'), text: 'x' }), true);
   assert.deepEqual(calls, [`GET /by-ref/${encodeURIComponent(`claude:${CONV('dddddddd')}`)}`, 'PATCH /77']);
 });
+
+test('GET /v1/tcli/sessions lists only the tasks the link may see, also for one task id', async t => {
+  const k01 = fakeEngine(t, 'K01');
+  k01.task(5, 'Seen');
+  k01.term(5, 't-a', { title: 'A' });
+  k01.task(6, 'Hidden');
+  k01.term(6, 't-b', { title: 'B' });
+  const app = express();
+  app.get('/v1/tcli/sessions', engineSessionsHandler({ directory: k01.directory, owner: () => 'me', visible: (req, rows) => rows.filter(row => row.id !== 6) }));
+  const base = await listen(t, app);
+  const all = await (await fetch(`${base}/v1/tcli/sessions`)).json();
+  assert.deepEqual(all.sessions.map(entry => entry.terminal_id), ['t-a']);
+  assert.deepEqual((await (await fetch(`${base}/v1/tcli/sessions?task=6`)).json()).sessions, []);
+});

@@ -906,7 +906,7 @@ function Panel({ ui, wide }) {
       {/* The top of the list: the title with New task at its right, the search field, then the filter chips with their counts. */}
       <Box className="h5-sheet-header" sx={{ display: 'flex', alignItems: 'center', gap: 0.5, minHeight: 48, pl: 2, pr: 1, [TOUCH]: { minHeight: 56 } }}>
         <Typography id="h5-tasks-title" variant="h6" component="h2" sx={{ flex: '1 1 auto', minWidth: 0 }}>{t('Tasks')}</Typography>
-        <Button id="h5-add-task" color="primary" size="medium" startIcon={<Icon name="add" size={18} />} aria-haspopup="dialog" onClick={() => ui.actions.openNewTask()} sx={{ flex: '0 0 auto', px: 1.25 }}>{t('New task')}</Button>
+        {wide ? <Button id="h5-add-task" color="primary" size="medium" startIcon={<Icon name="add" size={18} />} aria-haspopup="dialog" onClick={() => ui.actions.openNewTask()} sx={{ flex: '0 0 auto', px: 1.25 }}>{t('New task')}</Button> : null}
         {wide ? null : <IconButton id="h5-close-tasks" aria-label={t('Close')} title={t('Close')} onClick={() => ui.actions.closeTasks()}><Icon name="close" size={20} /></IconButton>}
       </Box>
       {pane || !skew ? null : <VersionSkewBanner ui={ui} skew={skew} />}
@@ -982,6 +982,19 @@ function Panel({ ui, wide }) {
       <Box id="h5-task-order-live" ref={liveRef} aria-live="assertive" aria-atomic="true" sx={VISUALLY_HIDDEN} />
       {/* Below the list: in a narrow pane the other destinations of the page, on a phone with Learn on the Prototypes row (DrawerNav). A phone has its bottom navigation, the wide layout the rail. */}
       {wide ? null : <DrawerNav ui={ui} />}
+      {/* A phone: New task is the one button pinned at the bottom of the drawer, where the thumb is (the wide layout keeps it beside the title). */}
+      {wide ? null : <NewTaskBar ui={ui} />}
+    </Box>
+  );
+}
+
+// The phone's New task entry ("Phone drawer" in docs/design/page-navigation.md): a full-width contained button above the bottom safe area, under a divider.
+// Contained, because the drawer's one main action opens a form that creates (the project's rule for a contained button); the 48px height is the touch
+// target of the MD2 button with room around it. The same `#h5-add-task`, so there is only one entry.
+function NewTaskBar({ ui }) {
+  return (
+    <Box className="h5-task-new-bar" sx={{ flex: '0 0 auto', px: 2, pt: 1.5, pb: 'max(12px, env(safe-area-inset-bottom))', borderTop: 1, borderColor: 'divider' }}>
+      <Button id="h5-add-task" variant="contained" color="primary" fullWidth startIcon={<Icon name="add" size={20} />} aria-haspopup="dialog" onClick={() => ui.actions.openNewTask()} sx={{ minHeight: 48 }}>{t('New task')}</Button>
     </Box>
   );
 }
@@ -1046,7 +1059,8 @@ export function TaskDrawer({ ui }) {
       </Drawer>
     );
   }
-  const paper = { className: 'h5-sheet-panel', sx: { width: 'var(--h5-drawer-width)', maxWidth: '100%', height, bgcolor: 'background.paper', backgroundImage: SURFACE, borderRadius: 0 } };
+  // touch-action and overscroll: the finger's sideways drag belongs to the drawer (DrawerGestures.jsx), not to the browser's own pan or history swipe.
+  const paper = { className: 'h5-sheet-panel', sx: { width: 'var(--h5-drawer-width)', maxWidth: '100%', height, bgcolor: 'background.paper', backgroundImage: SURFACE, borderRadius: 0, touchAction: 'pan-y', overscrollBehaviorX: 'contain' } };
   return (
     <Drawer
       id="h5-tasks" open={state.tasksOpen} onClose={() => ui.actions.closeTasks()}

@@ -8,6 +8,7 @@ import { NewSessionDialog, NewTaskDialog, TaskDrawer } from './TaskDrawer.jsx';
 import { BottomArea, TerminalArea } from './Terminal.jsx';
 import { ColumnStrip, NavRail } from './Columns.jsx';
 import { BottomNav } from './BottomNav.jsx';
+import { DrawerGestures } from './DrawerGestures.jsx';
 import { ListenDock } from './ListenDock.jsx';
 import { PhoneAppGate } from './PhoneAppGate.jsx';
 import { measureTerminalBox, trackTerminalBox } from './terminal-box.mjs';
@@ -117,6 +118,8 @@ export function App({ ui }) {
         <BottomArea ui={ui} />
       </div>
       <TaskDrawer ui={ui} />
+      {/* The finger on the Sessions drawer of a phone: the edge swipe that opens it, the drag that closes it, a touch that catches it (DrawerGestures.jsx). */}
+      <DrawerGestures ui={ui} />
       {/* The navigation rail of the wide layout, in the single view and above the columns view (Columns.jsx). */}
       <NavRail ui={ui} />
       {/* Its phone counterpart: the bottom navigation of the narrow layout (BottomNav.jsx). */}

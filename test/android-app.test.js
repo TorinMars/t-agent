@@ -384,7 +384,11 @@ test('updates: the app installs the engine\'s newer app with the PackageInstalle
   assert.match(manifest, /<receiver\s+android:name="\.UpdateReceiver"\s+android:exported="false" \/>/);
   const updater = read(path.join(KOTLIN, 'Updater.kt'));
   assert.match(updater, /USER_ACTION_NOT_REQUIRED/);
-  assert.match(updater, /MessageDigest\.getInstance\("SHA-256"\)/);
+  // The download: by delta against the installed app (read only) when it can, else whole; checked by size and SHA-256 either way (core/ApkDelta.kt).
+  assert.match(updater, /ApkDownload\(part, record\)\.run\(offer, installed, EngineApk\(/);
+  assert.match(updater, /context\.applicationInfo\.sourceDir/);
+  assert.match(updater, /setRequestProperty\("Range", range\)/);
+  assert.match(read(path.join(CORE, 'ApkDelta.kt')), /MessageDigest\.getInstance\("SHA-256"\)[\s\S]*== offer\.sha256/);
   assert.match(updater, /AppUpdate\.infoUrl\(base\)/);
   assert.match(updater, /PendingIntent\.FLAG_MUTABLE/);
   const activity = read(path.join(KOTLIN, 'MainActivity.kt'));
@@ -523,6 +527,99 @@ test('build.js: the version, the version code, local.properties text, the option
   assert.match(script, /t-agent\.apk/);
   assert.match(script, /t-agent\.json/);
   assert.match(script, /sha256/);
+});
+
+test('the release build: R8 with the app kept whole, resource shrinking, only English and Chinese, the core packed as built', () => {
+  const gradle = read(path.join(FOLDER, 'app', 'build.gradle.kts'));
+  assert.match(gradle, /isMinifyEnabled = true/);
+  assert.match(gradle, /isShrinkResources = true/);
+  // Chinese with its regions: aapt2 keeps a region only when it is named.
+  assert.match(gradle, /resourceConfigurations \+= listOf\("en", "zh", "zh-rCN", "zh-rTW", "zh-rHK", "b\+zh\+Hans", "b\+zh\+Hant"\)/);
+  // Delta updates reuse the core's compressed bytes: it stays compressed in the APK and unstripped.
+  assert.match(gradle, /jniLibs\.useLegacyPackaging = true/);
+  const rules = read(path.join(FOLDER, 'app', 'proguard-rules.pro'));
+  assert.match(rules, /^-dontobfuscate$/m);
+  assert.match(rules, /^-keep class local\.tagent\.android\.\*\* \{ \*; \}$/m, 'every class of the app, with its R classes and native methods');
+  assert.match(rules, /^-keepattributes SourceFile,LineNumberTable/m, 'stack traces keep their lines');
+  for (const kept of ['org.snakeyaml.engine', 'com.google.zxing', 'com.journeyapps.barcodescanner']) assert.ok(rules.includes(`-keep class ${kept}.** { *; }`), kept);
+  assert.match(read(path.join(ROOT, 'apps', 'android', '.gitignore')), /^dist\/$/m, 'the kept mappings in dist/ are not committed');
+});
+
+test('build.js: the checks of a release build after R8 find a lost class, a renamed native method and a removed resource', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'android-release-check-'));
+  try {
+    const res = path.join(tmp, 'res');
+    const java = path.join(tmp, 'java', 'local', 'tagent', 'android');
+    fs.mkdirSync(path.join(res, 'layout'), { recursive: true });
+    fs.mkdirSync(path.join(res, 'values'), { recursive: true });
+    fs.mkdirSync(path.join(res, 'menu'), { recursive: true });
+    fs.mkdirSync(java, { recursive: true });
+    fs.writeFileSync(path.join(res, 'layout', 'activity_scan.xml'), '<FrameLayout>\n  <com.journeyapps.barcodescanner.DecoratedBarcodeView android:id="@+id/scan"/>\n</FrameLayout>\n');
+    fs.writeFileSync(path.join(res, 'menu', 'music.xml'), '<menu><item app:actionViewClass="androidx.appcompat.widget.SearchView"/></menu>\n');
+    fs.writeFileSync(path.join(res, 'values', 'strings.xml'), '<resources>\n  <string name="app_name">T-Agent</string>\n  <string-array name="modes"><item>a</item></string-array>\n</resources>\n');
+    fs.writeFileSync(path.join(java, 'NativeLauncher.kt'), 'package local.tagent.android\nobject NativeLauncher {\n  @JvmStatic external fun start(a: String): Int\n}\n');
+    fs.writeFileSync(path.join(java, 'VpnConfig.kt'), 'package local.tagent.android\nimport org.snakeyaml.engine.v2.api.Load\nimport androidx.core.content.ContextCompat\n');
+    const manifest = '<manifest package="local.tagent.android">\n<application android:name=".App">\n<activity\n  android:name=".MainActivity" />\n'
+      + '<activity-alias android:name=".TMusic" android:targetActivity=".MusicActivity" />\n<service android:name="androidx.media3.session.MediaSessionService" />\n'
+      + '<provider android:name="androidx.startup.InitializationProvider"><meta-data android:name="androidx.emoji2.text.EmojiCompatInitializer" android:value="androidx.startup" /></provider>\n'
+      + '<meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />\n</application></manifest>';
+    const classes = ['local.tagent.android.App', 'local.tagent.android.MainActivity', 'local.tagent.android.MusicActivity', 'androidx.media3.session.MediaSessionService',
+      'androidx.startup.InitializationProvider', 'androidx.emoji2.text.EmojiCompatInitializer', 'com.journeyapps.barcodescanner.DecoratedBarcodeView',
+      'androidx.appcompat.widget.SearchView', 'org.snakeyaml.engine.v2.api.Load', 'local.tagent.android.NativeLauncher'];
+    const mappingOf = names => `# compiler: R8\n${names.map(name => `${name} -> ${name}:\n# {"id":"sourceFile"}\n    1:4:void <init>():8:8 -> <init>`).join('\n')}\n`;
+    const seeds = 'local.tagent.android.NativeLauncher\nlocal.tagent.android.NativeLauncher: int start(java.lang.String)\n';
+    const resources = new Set(['string/app_name', 'array/modes', 'layout/activity_scan', 'menu/music']);
+    const args = { mapping: mappingOf(classes), seeds, manifest, resources, resDir: res, javaDir: path.join(tmp, 'java') };
+    assert.deepEqual(build.manifestClasses(manifest), new Set(['local.tagent.android.App', 'local.tagent.android.MainActivity', 'local.tagent.android.MusicActivity',
+      'androidx.media3.session.MediaSessionService', 'androidx.startup.InitializationProvider', 'androidx.emoji2.text.EmojiCompatInitializer']));
+    assert.deepEqual(build.releaseProblems(args), []);
+    // A class the manifest names was removed; the YAML engine's class too (it is imported); ContextCompat may go (its library is not kept whole).
+    assert.deepEqual(build.releaseProblems({ ...args, mapping: mappingOf(classes.filter(name => !/MainActivity|snakeyaml/.test(name))) }), [
+      'local.tagent.android.MainActivity (named by the manifest, the app\'s XML or its sources) is not in the release build',
+      'org.snakeyaml.engine.v2.api.Load (named by the manifest, the app\'s XML or its sources) is not in the release build',
+    ]);
+    // A native method without its keep rule, or renamed.
+    assert.match(build.releaseProblems({ ...args, seeds: 'local.tagent.android.NativeLauncher\n' }).join(), /native method local\.tagent\.android\.NativeLauncher\.start/);
+    const renamed = `${mappingOf(classes)}local.tagent.android.NativeLauncher -> local.tagent.android.NativeLauncher:\n    int start(java.lang.String) -> a\n`;
+    assert.match(build.releaseProblems({ ...args, mapping: renamed.replace(/local\.tagent\.android\.NativeLauncher -> local\.tagent\.android\.NativeLauncher:\n# \{"id":"sourceFile"\}\n    1:4:void <init>\(\):8:8 -> <init>\n/, '') }).join(), /NativeLauncher\.start/);
+    // A resource the app declares was removed; without aapt2 the check says so.
+    assert.deepEqual(build.releaseProblems({ ...args, resources: new Set(['string/app_name', 'layout/activity_scan', 'menu/music']) }), ['the resource array/modes was removed from the release build']);
+    assert.deepEqual(build.releaseProblems({ ...args, resources: null }), ['aapt2 was not found: the resources of the release build were not checked']);
+    assert.deepEqual(build.releaseProblems({ ...args, mapping: '' }), ['R8 wrote no mapping']);
+    assert.deepEqual(build.apkResources('Package name=local.tagent.android id=7f\n  type string id=13 entryCount=2\n    resource 0x7f130000 string/app_name\n      () "T-Agent"\n'), new Set(['string/app_name']));
+
+    // R8's mapping is kept gzipped under the version, the newest 60.
+    const mapping = path.join(tmp, 'mapping.txt');
+    fs.writeFileSync(mapping, mappingOf(classes));
+    const kept = path.join(tmp, 'kept');
+    for (let patch = 0; patch < 62; patch += 1) build.keepMapping(mapping, `2.240.${patch}`, kept);
+    const names = fs.readdirSync(kept).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    assert.equal(names.length, 60);
+    assert.equal(names[0], 't-agent-2.240.2-mapping.txt.gz');
+    assert.equal(require('node:zlib').gunzipSync(fs.readFileSync(path.join(kept, names.at(-1)))).toString(), mappingOf(classes));
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('build.js: the note of a release build says what a phone on the previous build fetches, and names a core that is not reused', () => {
+  const { makeZip, noise } = require('./helpers/zip-fixture');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'android-delta-note-'));
+  try {
+    const core = noise(400 * 1024, 3);
+    const old = path.join(tmp, 'old.apk');
+    const next = path.join(tmp, 'next.apk');
+    fs.writeFileSync(old, makeZip([{ name: 'classes.dex', data: noise(1000, 1) }, { name: 'lib/arm64-v8a/libtagentcore.so', data: core }]));
+    fs.writeFileSync(next, makeZip([{ name: 'classes.dex', data: noise(1200, 2) }, { name: 'lib/arm64-v8a/libtagentcore.so', data: core }]));
+    assert.match(build.deltaNote(old, '2.240.0', next), /^a phone on 2\.240\.0 fetches 0\.0 MB of 0\.4 MB \(\d+% reused: lib\/arm64-v8a\/libtagentcore\.so\)$/);
+    fs.writeFileSync(next, makeZip([{ name: 'classes.dex', data: noise(1200, 2) }, { name: 'lib/arm64-v8a/libtagentcore.so', data: noise(400 * 1024, 4) }]));
+    assert.match(build.deltaNote(old, '2.240.0', next), /reused: nothing\)\nthe VPN core is not reused/);
+    assert.equal(build.deltaNote(path.join(tmp, 'none.apk'), null, next), null);
+    fs.writeFileSync(old, 'not a zip');
+    assert.match(build.deltaNote(old, '2.240.0', next), /^no delta from 2\.240\.0: /);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });
 
 // ---- The Gradle build

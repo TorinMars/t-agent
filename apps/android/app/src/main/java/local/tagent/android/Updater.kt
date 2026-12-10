@@ -10,16 +10,21 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.webkit.CookieManager
+import local.tagent.android.core.ApkDownload
+import local.tagent.android.core.ApkSource
 import local.tagent.android.core.AppUpdate
+import local.tagent.android.core.DeltaRefused
 import local.tagent.android.core.EngineStore
 import local.tagent.android.core.Json
 import local.tagent.android.core.UpdateCheck
 import local.tagent.android.core.UpdateOffer
 import local.tagent.android.core.VersionCompare
 import java.io.File
+import java.io.FilterInputStream
+import java.io.IOException
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
-import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -31,6 +36,9 @@ import java.util.concurrent.atomic.AtomicBoolean
  * - when Android needs the person (the first update, an older Android, installs not allowed yet), the page shows "Version X is ready" with
  *   Install, and App settings has the same row; the installer asks there.
  * A version Android refused (another signing key, an older version code) is not offered again.
+ * The download fetches only what changed when it can: the large entries of the installed app that the new one has unchanged (the VPN core) are copied
+ * from it, the rest comes by Range, and the result must have the offer's size and SHA-256; anything else falls back to the whole file (ApkDownload,
+ * "Delta updates" in docs/design/android-app-delta.md). A download that breaks off is continued by the next check.
  * "Install updates automatically" in App settings (EngineStore.autoInstallUpdates, on by default) is kept here: off, updates are still checked and
  * downloaded, but only the person's Install starts the installer (`install(byPerson = true)`).
  */
@@ -59,6 +67,9 @@ class Updater private constructor(private val context: Context) {
     /** Called on the main thread when an update became ready, needs the person, or failed. */
     var listener: (() -> Unit)? = null
 
+    /** Called on the main thread while a download runs: the bytes fetched of those to fetch, and the whole app's size (App settings' check row). */
+    var progress: ((fetched: Long, total: Long, size: Long) -> Unit)? = null
+
     /** The version that is downloaded, checked and newer than this app, or null. */
     val ready: String?
         get() = prefs.getString(KEY_READY, null)?.takeIf { VersionCompare.isNewer(it, BuildConfig.VERSION_NAME) && file(it).isFile }
@@ -69,12 +80,23 @@ class Updater private constructor(private val context: Context) {
     /** The last message of a refused install, for App settings. */
     val lastError: String? get() = prefs.getString(KEY_ERROR, null)
 
+    /** What the download of the ready update fetched over the network, and the app's size (equal for a whole download), or null. */
+    val readyFetched: Pair<Long, Long>?
+        get() = ready?.takeIf { prefs.getString(KEY_FETCHED_VERSION, null) == it }?.let { prefs.getLong(KEY_FETCHED, -1) to prefs.getLong(KEY_FETCHED_SIZE, -1) }
+            ?.takeIf { it.first >= 0 && it.second > 0 }
+
     private fun file(version: String) = File(dir, "t-agent-$version.apk")
 
-    /** Removes downloads that are installed already or replaced (at start and after a download). */
+    /**
+     * Removes downloads that are installed already or replaced (at start and after a download). A part of a version newer than the app stays, so a
+     * download that broke off continues at the next check; the download of another version removes it.
+     */
     fun tidy() {
         val keep = ready?.let { file(it).name }
-        dir.listFiles()?.forEach { if (it.name != keep) it.delete() }
+        dir.listFiles()?.forEach { found ->
+            val partOf = PART_NAME.matchEntire(found.name)?.groupValues?.get(1)
+            if (found.name != keep && (partOf == null || !VersionCompare.isNewer(partOf, BuildConfig.VERSION_NAME))) found.delete()
+        }
         if (keep == null) prefs.edit().remove(KEY_READY).remove(KEY_NEEDS_PERSON).apply()
     }
 
@@ -135,40 +157,91 @@ class Updater private constructor(private val context: Context) {
         dir.mkdirs()
         val target = file(offer.version)
         val part = File(dir, target.name + ".part")
-        var connection: HttpURLConnection? = null
-        try {
-            connection = (URL(url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 8000
-                readTimeout = 30000
-                useCaches = false
-                instanceFollowRedirects = false
-                if (!cookie.isNullOrEmpty()) setRequestProperty("Cookie", cookie)
-                setRequestProperty("User-Agent", agent)
+        val record = File(dir, target.name + ".part.info")
+        // A part of another version is of no use.
+        dir.listFiles()?.forEach { if (PART_NAME.matches(it.name) && it != part && it != record) it.delete() }
+        // The installed app (read only): its unchanged large entries need not be fetched again.
+        val installed = runCatching { File(context.applicationInfo.sourceDir) }.getOrNull()?.takeIf { it.isFile && it.canRead() }
+        var lastPost = 0L
+        val onProgress = ApkDownload.Progress { fetched, total, size ->
+            val now = SystemClock.elapsedRealtime()
+            if (fetched == 0L || fetched >= total || now - lastPost >= 250) {
+                lastPost = now
+                Live.post { progress?.invoke(fetched, total, size) }
             }
-            if (connection.responseCode != 200) return false
-            val digest = MessageDigest.getInstance("SHA-256")
-            var total = 0L
-            connection.inputStream.use { input ->
-                part.outputStream().use { output ->
-                    val buffer = ByteArray(64 * 1024)
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read < 0) break
-                        total += read
-                        if (total > offer.size) return false
-                        digest.update(buffer, 0, read)
-                        output.write(buffer, 0, read)
-                    }
+        }
+        val result = try {
+            ApkDownload(part, record).run(offer, installed, EngineApk(url, cookie, agent, offer.size), onProgress)
+        } catch (e: Exception) {
+            // A break (no network, the engine went away): the part stays for the next check.
+            return false
+        } ?: return false
+        record.delete()
+        if (!part.renameTo(target)) return false
+        prefs.edit().putString(KEY_FETCHED_VERSION, offer.version).putLong(KEY_FETCHED, result.fetched).putLong(KEY_FETCHED_SIZE, result.size).apply()
+        return true
+    }
+
+    /**
+     * The engine's file (GET /api/system/android-app/apk, with the login cookie, no redirects) for [ApkDownload]: exact ranges for the delta, the file
+     * from an offset for the whole download. The engine's file answers Range and If-Range (Express's sendFile); the first validator it gives is sent
+     * with every later range, so a file that changed underneath answers 200 and the delta stops.
+     */
+    private class EngineApk(private val url: String, private val cookie: String?, private val agent: String, private val size: Long) : ApkSource {
+        private var validator: String? = null
+
+        private fun open(range: String?): HttpURLConnection = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 8000
+            readTimeout = 30000
+            useCaches = false
+            instanceFollowRedirects = false
+            if (!cookie.isNullOrEmpty()) setRequestProperty("Cookie", cookie)
+            setRequestProperty("User-Agent", agent)
+            // The bytes as stored: no transparent gzip, so the ranges are of the file itself.
+            setRequestProperty("Accept-Encoding", "identity")
+            if (range != null) {
+                setRequestProperty("Range", range)
+                validator?.let { setRequestProperty("If-Range", it) }
+            }
+        }
+
+        private fun body(connection: HttpURLConnection): InputStream = object : FilterInputStream(connection.inputStream) {
+            override fun close() {
+                try { super.close() } finally { connection.disconnect() }
+            }
+        }
+
+        private fun noteValidator(connection: HttpURLConnection) {
+            if (validator == null) validator = connection.getHeaderField("ETag")?.takeIf { !it.startsWith("W/") } ?: connection.getHeaderField("Last-Modified")
+        }
+
+        override fun range(start: Long, end: Long): InputStream {
+            val connection = open("bytes=$start-${end - 1}")
+            val status = try { connection.responseCode } catch (e: IOException) { connection.disconnect(); throw e }
+            if (status != 206 || connection.getHeaderField("Content-Range") != "bytes $start-${end - 1}/$size") {
+                connection.disconnect()
+                // An engine that ignores Range (200), a file that changed (200 under If-Range), another range: the delta stops.
+                if (status == 200 || status == 206 || status == 416) throw DeltaRefused("range answer $status")
+                throw IOException("the engine answered $status")
+            }
+            noteValidator(connection)
+            return body(connection)
+        }
+
+        override fun from(start: Long): Pair<Long, InputStream> {
+            val connection = open(if (start > 0) "bytes=$start-" else null)
+            val status = try { connection.responseCode } catch (e: IOException) { connection.disconnect(); throw e }
+            val contentRange = connection.getHeaderField("Content-Range")
+            when {
+                status == 206 && contentRange == "bytes $start-${size - 1}/$size" -> Unit
+                status == 200 && (connection.contentLengthLong < 0 || connection.contentLengthLong == size) -> {}
+                else -> {
+                    connection.disconnect()
+                    throw IOException("the engine answered $status")
                 }
             }
-            val hex = digest.digest().joinToString("") { "%02x".format(it) }
-            if (total != offer.size || hex != offer.sha256) return false
-            return part.renameTo(target)
-        } catch (e: Exception) {
-            return false
-        } finally {
-            connection?.disconnect()
-            part.delete()
+            noteValidator(connection)
+            return (if (status == 206) start else 0L) to body(connection)
         }
     }
 
@@ -274,6 +347,12 @@ class Updater private constructor(private val context: Context) {
         private const val KEY_NEEDS_PERSON = "needs_person"
         private const val KEY_REFUSED = "refused"
         private const val KEY_ERROR = "error"
+        private const val KEY_FETCHED_VERSION = "fetched_version"
+        private const val KEY_FETCHED = "fetched"
+        private const val KEY_FETCHED_SIZE = "fetched_size"
+
+        /** A part of a download and its record: t-agent-<version>.apk.part and .part.info. */
+        private val PART_NAME = Regex("^t-agent-(\\d{1,4}\\.\\d{1,4}\\.\\d{1,4})\\.apk\\.part(?:\\.info)?$")
 
         @Volatile private var instance: Updater? = null
 

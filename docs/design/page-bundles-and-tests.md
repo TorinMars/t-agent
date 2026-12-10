@@ -84,6 +84,7 @@ The phone audit of 2026-12-10 (task 323) measured every screen of the phone layo
   - sign-in.
 
   `PHONE_TARGETS_ONLY=<regexp>` runs only some screens.
+- **Prototypes** (audited 2026-12-10 after the merge of main): its screens are not in the 36 above. `scripts/test-h5-prototypes-browser.cjs` (its 390x844 part) measures the hit box the same way (`assertTargets`) for the "Made in" chips and the rows of the list, Back of the viewer and the comment rows with their Reply and Resolve buttons of the sheet. Back of the viewer sits 4px from the screen edge (it was cut to 40px by the edge), the comment row has a 44px minimum height in touch mode and the "Made in" chip has 10px under it so the row below no longer cuts its 44px target.
 - **What it cannot see:**
   - a target that a script makes larger;
   - the touch adjustment of a real phone, and a real thumb.

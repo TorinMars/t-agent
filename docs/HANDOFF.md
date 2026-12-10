@@ -9,6 +9,7 @@ For the Claude / developer taking over: read `AGENTS.md` (development and releas
 - Proposed only (the person's choice):
   - reach: re-tap Sessions to open Tasks; a + on the T-Attention list; New task at the bottom of the drawer;
   - takeover: the closing Menu's backdrop eats a tap; a banner sliding in, the image viewer at fit, the calendar swipe and the opening design sheet ignore the finger; a touch during a zoom jumps to the target scale; a leaving banner lets taps through.
+- Re-audit after the merge of main (Prototypes, the mouse handle, the mind map picture tools): three small targets of Prototypes fixed (Back of the viewer, the comment row, the "Made in" chip; tested in `scripts/test-h5-prototypes-browser.cjs`); the handle (44 x 56) and the picture's remove button and resize handle (44 x 44) were already fine. The layout decisions (reach, takeover) stay with the person, as listed above.
 - NOT verified on a real phone:
   - the measure is Chromium's `elementFromPoint`: it cannot see iOS / Android touch adjustment, a real thumb or one-handed holding;
   - a real phone must show that the 44px `::after` targets of chips and Copy code catch taps;

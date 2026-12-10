@@ -1,4 +1,4 @@
-// The T-Attention edit view (EditDialog in scripts/h5-shell/Attention.jsx) in real Chromium, with /api/attention* mocked by Playwright routes and the
+// The T-Attention edit view (EditDialog in scripts/h5-shell/AttentionDialogs.jsx) in real Chromium, with /api/attention* mocked by Playwright routes and the
 // live stream (EventSource) stubbed in the page: the order of the fields (Title, Status / Priority / Due date, When, Notes, More, Sub-tasks, History)
 // and the folded More section; the Reload line when the task changed on the server meanwhile (only the untouched fields are refreshed, Save sends only
 // the touched ones); "Discard changes?" on Escape, Close and Cancel while a press outside does nothing; the "time has passed" line of the When form;

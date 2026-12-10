@@ -1,4 +1,4 @@
-// The logic of the T-Attention edit view (EditDialog in Attention.jsx; "Edit view" in docs/design/page-attention.md), pure so test/attention-edit.test.js
+// The logic of the T-Attention edit view (EditDialog in AttentionDialogs.jsx; "Edit view" in docs/design/page-attention.md), pure so test/attention-edit.test.js
 // checks it without a page: the form of an item, what the person changed (the dirty check of "Discard changes?"), the Reload merge, the options of the
 // Parent search field, the "time has passed" check of the When form and the capability of the delete choice.
 import { descendantsOf, engineOf, groupOf, keyOf, parentChoices, patchFor } from './attention-model.mjs';

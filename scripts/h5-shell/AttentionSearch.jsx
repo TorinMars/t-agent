@@ -14,7 +14,7 @@ import { engineOf, ruleTokens, scheduleOf, today } from './attention-model.mjs';
 import { MONTHS, dayTitle, occasionText } from './calendar-model.mjs';
 import { SEARCH_FILTERS, dateBlock, highlightParts, searchItems } from './calendar-search.mjs';
 import { KindDot } from './CalendarParts.jsx';
-import { Words, lunarText } from './Attention.jsx';
+import { Words, lunarText } from './AttentionDialogs.jsx';
 import { TOUCH } from './theme.mjs';
 
 // The search of T-Attention ("Search" in docs/design/page-attention-calendar.md), opened by the magnifier of the panel's header in the list and in

@@ -28,7 +28,8 @@ import {
   occasionTitle, partsOfDate, yearlySchedule,
 } from './calendar-model.mjs';
 import { CAL_VIEWS, CAL_VIEW_KEY, allDayEvents, calViewOf, shiftView, timeOf, endOf, viewRange, viewTitle, weekOf, yearMarks } from './calendar-views.mjs';
-import { ADD_ON_KEY, DiscardDialog, attentionKeyHandlers, ScheduleFields, Words, YearlyFields, lunarText } from './Attention.jsx';
+import { ADD_ON_KEY, attentionKeyHandlers } from './Attention.jsx';
+import { DiscardDialog, ScheduleFields, Words, YearlyFields, lunarText } from './AttentionDialogs.jsx';
 import { HUE, KindDot, dayWords, durationWords, wordOr } from './CalendarParts.jsx';
 import { PhoneMonth, TimeGrid, WeekStrip, YearLegend, YearView, dayName, useSwipe } from './CalendarViews.jsx';
 import { atOf, canDragEvent, ghostOf, movedSchedule, slotDefaults, todoBody, wallDate } from './calendar-edit.mjs';

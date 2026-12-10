@@ -3,6 +3,9 @@
 //   with the map, one undo step, and still there after the map is closed and opened again;
 // - text and a picture together stay a text paste; two selected topics get a message; a file that is not a picture, and a map whose pictures use up the budget, get one too;
 // - "Picture…" and "Remove picture" of the More menu (the phone's way in: a file chooser); a map from elsewhere with a picture that is an address or an SVG is drawn without it.
+// - the tools on the picture of the selected topic: a click or tap on the picture selects its topic, a remove button (one undo step) and a resize handle (aspect ratio
+//   locked, 40 pixels up to the picture's own pixels, live size, one undo step, Escape cancels, the map does not pan or select during the drag; with a mouse and with a
+//   finger), the four sizes of "Picture size" in More, and Delete still deleting the topic.
 // Everything else of the editor is in test-h5-mindmap-browser.cjs and test-h5-mindmap-io-browser.cjs.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
@@ -40,8 +43,8 @@ function createServer() {
   return { maps, handle, make };
 }
 
-async function openPage(browser, { touch }) {
-  const context = await browser.newContext({ viewport: touch ? { width: 390, height: 844 } : { width: 1280, height: 800 }, isMobile: touch, hasTouch: touch, acceptDownloads: true });
+async function openPage(browser, { touch, width, scale }) {
+  const context = await browser.newContext({ viewport: touch ? { width: 390, height: 844 } : { width: width || 1280, height: width ? 900 : 800 }, deviceScaleFactor: scale || 1, isMobile: touch, hasTouch: touch, acceptDownloads: true });
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: ORIGIN });
   const page = await context.newPage();
   page.on('pageerror', error => pageErrors.push(`${error.message}`));
@@ -140,6 +143,32 @@ const topicImage = (page, text) => page.evaluate(label => {
 const saved = page => page.locator('.mm-status[data-state="saved"]').waitFor({ timeout: 8000 });
 const noteShown = (page, re) => bodyHas(page, re);
 
+// ── The tools on a picture ──
+const SHOTS = process.env.MM_SHOTS || '';
+const shot = async (page, name) => { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: path.join(SHOTS, name) }); } };
+const centre = box => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
+const imgOf = (page, text) => page.locator('.mm-canvas .me-tpc', { hasText: text }).first().locator('img');
+const shownSize = (page, text) => imgOf(page, text).evaluate(img => [parseFloat(img.style.width), parseFloat(img.style.height)]);
+const storedSize = (map, index) => { const image = map.data.nodeData.children[index].image; return image ? [image.width, image.height] : null; };
+const selectedText = page => page.evaluate(() => [...document.querySelectorAll('.mm-canvas .me-tpc.selected')].map(el => el.textContent.trim()));
+const toolsAre = (page, shown, message = '') => page.waitForFunction(want => document.querySelector('.mm-pic-tools').hidden === !want, shown, { timeout: 3000 })
+  .catch(() => { assert.fail(`the picture tools should be ${shown ? 'shown' : 'hidden'}${message ? `: ${message}` : ''}`); });
+const mapTransform = page => page.evaluate(() => document.querySelector('.mm-canvas .map-canvas').style.transform);
+const sizeLabel = page => page.locator('.mm-pic-size').textContent();
+// A finger drag through the DevTools protocol (the page gets touch events and pointer events of type touch).
+async function touchDrag(cdp, from, to, { steps = 6, release = true } = {}) {
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: from.x, y: from.y, id: 1 }] });
+  for (let i = 1; i <= steps; i += 1) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: from.x + (to.x - from.x) * i / steps, y: from.y + (to.y - from.y) * i / steps, id: 1 }] });
+  if (release) await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+}
+const openPictureMap = async (page, server, onto) => {
+  const map = await openMap(page, server);
+  await pasteInto(page, onto, {}, await makeFile(page));
+  await page.waitForFunction(() => document.querySelector('.mm-canvas .me-tpc img'));
+  await saved(page);
+  return map;
+};
+
 (async () => {
   const browser = await chromium.launch({ headless: true, ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
   try {
@@ -202,6 +231,184 @@ const noteShown = (page, re) => bodyHas(page, re);
       assert.deepEqual(pageErrors, []);
       await context.close();
     }
+
+    // ── Computer: the picture's tools ──
+    {
+      const { context, page, server } = await openPage(browser, { touch: false, width: 1440, scale: 1 });
+      const map = await openPictureMap(page, server, 'Scope');
+      assert.deepEqual(await shownSize(page, 'Scope'), [320, 214]);
+      await toolsAre(page, true, 'the topic that got the picture is selected, so its tools show');
+      const removeButton = page.locator('.mm-pic-remove');
+      assert.equal(await removeButton.getAttribute('aria-label'), 'Remove picture');
+      assert.equal(await removeButton.getAttribute('title'), 'Remove picture');
+      const imgBox = await imgOf(page, 'Scope').boundingBox();
+      const removeBox = await removeButton.boundingBox();
+      const handleBox = await page.locator('.mm-pic-handle').boundingBox();
+      assert.ok(Math.abs(centre(removeBox).x - (imgBox.x + imgBox.width)) < 2 && Math.abs(centre(removeBox).y - imgBox.y) < 2, 'the remove button sits on the top-right corner');
+      assert.ok(Math.abs(centre(handleBox).x - (imgBox.x + imgBox.width)) < 2 && Math.abs(centre(handleBox).y - (imgBox.y + imgBox.height)) < 2, 'the handle sits on the bottom-right corner');
+      assert.equal((await page.locator('.mm-pic-grip').boundingBox()).width, 12, 'a 12px handle');
+      await shot(page, 'desktop-tools-1440.png');
+
+      // A click on the picture selects its topic; another topic selected first loses the selection.
+      await page.locator('.me-tpc', { hasText: 'Timeline' }).first().click();
+      assert.deepEqual(await selectedText(page), ['Timeline']);
+      await toolsAre(page, false, 'a topic without a picture has no tools');
+      await page.mouse.click(...Object.values(centre(await imgOf(page, 'Scope').boundingBox())));
+      assert.deepEqual(await selectedText(page), ['Scope'], 'a click on the picture selects its topic');
+      await toolsAre(page, true);
+      assert.equal(await page.locator('#input-box').count(), 0, 'and does not open the text editor');
+      await page.mouse.dblclick(...Object.values(centre(await imgOf(page, 'Scope').boundingBox())));
+      assert.equal(await page.locator('#input-box').count(), 0, 'a double click on the picture does not edit the text either');
+      // Two topics selected: no tools.
+      await page.locator('.me-tpc', { hasText: 'Timeline' }).first().click({ modifiers: ['Control'] });
+      await toolsAre(page, false, 'no tools with two topics selected');
+      await page.locator('.me-tpc', { hasText: 'Timeline' }).first().click(); // a click inside a selection keeps it; one on another topic starts a new one
+      await page.locator('.me-tpc', { hasText: 'Scope' }).first().click();
+      assert.deepEqual(await selectedText(page), ['Scope']);
+
+      // Resize: a drag of the handle, aspect ratio locked, live size, nothing saved until the mouse is released, one undo step.
+      const natural = await imgOf(page, 'Scope').evaluate(img => [img.naturalWidth, img.naturalHeight]);
+      assert.deepEqual(natural, [640, 427]);
+      const scaleOf = async () => (await imgOf(page, 'Scope').boundingBox()).width / (await shownSize(page, 'Scope'))[0];
+      const grab = async () => centre(await page.locator('.mm-pic-handle').boundingBox());
+      const before = await mapTransform(page);
+      let from = await grab();
+      let k = await scaleOf();
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(from.x - 80 * k, from.y - 53.5 * k, { steps: 6 });
+      await page.mouse.move(from.x - 160 * k, from.y - 107 * k, { steps: 6 });
+      assert.deepEqual(await shownSize(page, 'Scope'), [160, 107], 'the picture follows the handle');
+      assert.equal((await sizeLabel(page)).replace(/\s/g, ''), '160×107', 'and the size is shown while it goes');
+      assert.deepEqual(storedSize(map, 0), [320, 214], 'nothing is changed in the map before the release');
+      assert.equal(await page.locator('.mm-pic-size').isVisible(), true);
+      assert.equal(await page.locator('#input-box').count(), 0);
+      await page.mouse.up();
+      await saved(page);
+      assert.equal(await page.locator('.mm-pic-size').isVisible(), false, 'the size is hidden after the release');
+      assert.deepEqual(storedSize(map, 0), [160, 107], 'one commit with the final size');
+      assert.equal(await mapTransform(page), before, 'the map did not move during the drag');
+      assert.deepEqual(await selectedText(page), ['Scope'], 'the topic stays selected and no selection rectangle took over');
+      // One undo step, then redo.
+      await page.keyboard.press('Control+z');
+      await page.waitForFunction(() => parseFloat(document.querySelector('.mm-canvas .me-tpc img').style.width) === 320);
+      assert.deepEqual(await shownSize(page, 'Scope'), [320, 214], 'one undo restores the size before the drag');
+      await page.keyboard.press('Control+y');
+      await page.waitForFunction(() => parseFloat(document.querySelector('.mm-canvas .me-tpc img').style.width) === 160);
+      await saved(page);
+
+      // Limits: the picture's own pixels at most, 40 pixels at least; no change at the limit makes no undo step.
+      k = await scaleOf();
+      from = await grab();
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(from.x + 3000, from.y + 3000, { steps: 8 });
+      assert.deepEqual(await shownSize(page, 'Scope'), [640, 427], 'never past its own pixels');
+      await page.mouse.up();
+      await saved(page);
+      assert.deepEqual(storedSize(map, 0), [640, 427]);
+      k = await scaleOf();
+      from = await grab();
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(from.x - 3000, from.y - 3000, { steps: 8 });
+      assert.deepEqual(await shownSize(page, 'Scope'), [40, 27], 'never below 40 pixels on the longer side');
+      await page.mouse.up();
+      await saved(page);
+      assert.deepEqual(storedSize(map, 0), [40, 27]);
+      // Escape during the drag puts the old size back and saves nothing.
+      from = await grab();
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(from.x + 200, from.y + 200, { steps: 6 });
+      assert.notDeepEqual(await shownSize(page, 'Scope'), [40, 27]);
+      await page.keyboard.press('Escape');
+      assert.deepEqual(await shownSize(page, 'Scope'), [40, 27], 'Escape cancels the drag');
+      await page.mouse.move(from.x + 300, from.y + 300, { steps: 3 });
+      await page.mouse.up();
+      assert.deepEqual(await shownSize(page, 'Scope'), [40, 27], 'and the release after it changes nothing');
+      assert.equal(await page.locator('.mm-pic-size').isVisible(), false);
+      assert.deepEqual(storedSize(map, 0), [40, 27]);
+      assert.equal(await page.locator('.mm-canvas').count(), 1, 'Escape did not leave the map');
+
+      // Picture size in More: four sizes, each capped by the picture's pixels; the current one is checked; one undo step each.
+      await page.locator('#mm-more').click();
+      const sizeItems = page.locator('.mm-size-item');
+      assert.deepEqual(await sizeItems.allTextContents(), ['Small (120px)', 'Medium (240px)', 'Large (360px)', 'Original']);
+      assert.equal(await page.locator('.mm-size-item[aria-checked="true"]').count(), 0, '40 pixels is none of them');
+      await shot(page, 'desktop-more-size.png');
+      await page.locator('.mm-size-item[data-size="medium"]').click();
+      await saved(page);
+      assert.deepEqual(storedSize(map, 0), [240, 160]);
+      await page.locator('#mm-more').click();
+      assert.equal(await page.locator('.mm-size-item[aria-checked="true"]').getAttribute('data-size'), 'medium', 'the current size is checked');
+      await shot(page, 'desktop-more-size-checked.png');
+      await page.locator('.mm-size-item[data-size="original"]').click();
+      assert.deepEqual(await shownSize(page, 'Scope'), [640, 427]);
+      await page.locator('#mm-more').click();
+      await page.locator('.mm-size-item[data-size="small"]').click();
+      assert.deepEqual(await shownSize(page, 'Scope'), [120, 80]);
+      await page.locator('#mm-more').click();
+      await page.locator('.mm-size-item[data-size="large"]').click();
+      assert.deepEqual(await shownSize(page, 'Scope'), [360, 240]);
+      await page.keyboard.press('Control+z');
+      await page.waitForFunction(() => parseFloat(document.querySelector('.mm-canvas .me-tpc img').style.width) === 120);
+      await page.keyboard.press('Control+z');
+      await page.waitForFunction(() => parseFloat(document.querySelector('.mm-canvas .me-tpc img').style.width) === 640);
+      await page.locator('#mm-more').click();
+      assert.equal(await page.locator('.mm-size-item[aria-checked="true"]').getAttribute('data-size'), 'original');
+      await page.keyboard.press('Escape');
+      await page.locator('.mm-size-item').first().waitFor({ state: 'detached' });
+      // A topic without a picture has no sizes.
+      await page.locator('.me-tpc', { hasText: 'Timeline' }).first().click();
+      await page.locator('#mm-more').click();
+      assert.equal(await page.locator('.mm-size-item').count(), 0);
+      await page.keyboard.press('Escape');
+      await page.locator('.me-tpc', { hasText: 'Scope' }).first().click();
+
+      // The size is kept: closed and opened again.
+      await saved(page);
+      const kept = storedSize(map, 0);
+      await page.locator('#mm-back').click();
+      await page.locator('.mm-row-open', { hasText: 'Pictures' }).first().click();
+      await page.waitForFunction(() => document.querySelector('.mm-canvas .me-tpc img'));
+      assert.deepEqual(await shownSize(page, 'Scope'), kept, 'the size comes back after the map is opened again');
+
+      // Remove: one click takes the picture away (the topic stays), undo brings it back, redo takes it away again.
+      await page.locator('.me-tpc', { hasText: 'Scope' }).first().click();
+      await page.locator('.mm-pic-remove').waitFor({ state: 'visible' });
+      await page.locator('.mm-pic-remove').click();
+      await page.waitForFunction(() => !document.querySelector('.mm-canvas .me-tpc img'));
+      await saved(page);
+      assert.equal(storedSize(map, 0), null, 'removed from the map');
+      assert.equal(map.data.nodeData.children[0].topic, 'Scope');
+      await toolsAre(page, false, 'the tools go with the picture');
+      await page.keyboard.press('Control+z');
+      await page.waitForFunction(() => document.querySelector('.mm-canvas .me-tpc img'));
+      assert.deepEqual(await shownSize(page, 'Scope'), kept, 'undo brings it back at its size');
+      await toolsAre(page, true);
+      await page.keyboard.press('Control+y');
+      await page.waitForFunction(() => !document.querySelector('.mm-canvas .me-tpc img'));
+      await page.keyboard.press('Control+z');
+      await page.waitForFunction(() => document.querySelector('.mm-canvas .me-tpc img'));
+      // The button can be reached with the keyboard: Tab from the map, Enter.
+      await toolsAre(page, true);
+      await page.locator('.mm-pic-remove').focus();
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(() => !document.querySelector('.mm-canvas .me-tpc img'));
+      await page.keyboard.press('Control+z');
+      await page.waitForFunction(() => document.querySelector('.mm-canvas .me-tpc img'));
+
+      // Delete still deletes the topic (with its picture), as before; undo brings both back.
+      await page.locator('.me-tpc', { hasText: 'Scope' }).first().click();
+      await page.keyboard.press('Delete');
+      await page.waitForFunction(() => ![...document.querySelectorAll('.mm-canvas .me-tpc')].some(el => el.textContent.includes('Scope')));
+      await toolsAre(page, false);
+      await page.keyboard.press('Control+z');
+      await page.waitForFunction(() => document.querySelector('.mm-canvas .me-tpc img'));
+      assert.deepEqual(pageErrors, []);
+      await context.close();
+    }
     // ── A map from elsewhere: only embedded pictures are drawn; the budget ──
     {
       const { context, page, server } = await openPage(browser, { touch: false });
@@ -253,6 +460,88 @@ const noteShown = (page, re) => bodyHas(page, re);
       await page.waitForFunction(() => document.querySelector('.mm-canvas .me-tpc img'));
       await saved(page);
       assert.ok(map.data === null || true);
+      assert.deepEqual(pageErrors, []);
+      await context.close();
+    }
+
+    // ── Phone: the picture's tools with a finger ──
+    {
+      const { context, page, server } = await openPage(browser, { touch: true, scale: 3 });
+      const cdp = await context.newCDPSession(page);
+      const map = server.make('Pictures', SAMPLE());
+      await openView(page, true);
+      await page.locator('.mm-row-open', { hasText: 'Pictures' }).first().tap();
+      await page.locator('.me-tpc', { hasText: 'Scope' }).waitFor();
+      await page.locator('.me-tpc', { hasText: 'Scope' }).first().tap();
+      await page.locator('#mm-more').tap();
+      const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.locator('.mm-menu-item', { hasText: 'Picture…' }).tap()]);
+      await chooser.setFiles({ name: 'camera.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(await (await (await makeFile(page, 'c.jpg', 'image/jpeg')).evaluate(async f => Array.from(new Uint8Array(await f.arrayBuffer()))))) });
+      await page.waitForFunction(() => document.querySelector('.mm-canvas .me-tpc img'));
+      await saved(page);
+      await page.getByRole('button', { name: 'Fit map' }).tap(); // the picture made the map wider than the phone
+      await page.locator('.me-tpc', { hasText: 'Timeline' }).first().tap();
+      await toolsAre(page, false);
+      // A tap on the picture selects its topic and, tapped again, does not open the keyboard.
+      await page.touchscreen.tap(...Object.values(centre(await imgOf(page, 'Scope').boundingBox())));
+      assert.deepEqual(await selectedText(page), ['Scope'], 'a tap on the picture selects its topic');
+      await toolsAre(page, true);
+      await page.touchscreen.tap(...Object.values(centre(await imgOf(page, 'Scope').boundingBox())));
+      await page.waitForTimeout(450);
+      assert.equal(await page.locator('#input-box').count(), 0, 'a second tap on the picture does not edit the text');
+      await toolsAre(page, true);
+      const handleBox = await page.locator('.mm-pic-handle').boundingBox();
+      const removeBox = await page.locator('.mm-pic-remove').boundingBox();
+      assert.ok(handleBox.width >= 44 && handleBox.height >= 44, `a 44px handle target, ${handleBox.width}x${handleBox.height}`);
+      assert.ok(removeBox.width >= 44 && removeBox.height >= 44, `a 44px remove target, ${removeBox.width}x${removeBox.height}`);
+      assert.equal((await page.locator('.mm-pic-grip').boundingBox()).width, 12, 'the visible handle is 12px');
+      await shot(page, 'phone-tools-390.png');
+
+      const shown0 = await shownSize(page, 'Scope');
+      const k = (await imgOf(page, 'Scope').boundingBox()).width / shown0[0];
+      const from = centre(handleBox);
+      const before = await mapTransform(page);
+      await touchDrag(cdp, from, { x: from.x - shown0[0] * k * 0.4, y: from.y - shown0[1] * k * 0.4 }, { release: false });
+      await page.waitForTimeout(250); // the last moves reach the page
+      const live = await shownSize(page, 'Scope');
+      assert.ok(live[0] < shown0[0] && Math.abs(live[0] / live[1] - shown0[0] / shown0[1]) < 0.03, `the picture shrinks in its proportions during the drag, ${live}`);
+      assert.match((await sizeLabel(page)).replace(/\s/g, ''), new RegExp(`^${live[0]}×${live[1]}$`));
+      assert.equal(await page.locator('.mm-ghost').count(), 0, 'no topic drag started');
+      await shot(page, 'phone-resizing-390.png');
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await saved(page);
+      assert.deepEqual(storedSize(map, 0) ? storedSize(server.maps.get(map.id), 0) : null, live, 'the final size is saved');
+      assert.equal(await mapTransform(page), before, 'a finger on the handle did not pan the map');
+      assert.deepEqual(await selectedText(page), ['Scope']);
+      assert.equal(await page.locator('#input-box').count(), 0);
+      // Beyond the limits.
+      let box = await page.locator('.mm-pic-handle').boundingBox();
+      await touchDrag(cdp, centre(box), { x: centre(box).x - 3000, y: centre(box).y - 3000 });
+      await saved(page);
+      assert.equal(Math.max(...await shownSize(page, 'Scope')), 40, 'at least 40 pixels');
+      box = await page.locator('.mm-pic-handle').boundingBox();
+      await touchDrag(cdp, centre(box), { x: centre(box).x + 600, y: centre(box).y + 600 });
+      await saved(page);
+      const big = await shownSize(page, 'Scope');
+      assert.ok(Math.max(...big) <= 640 && Math.max(...big) >= 320, `at most the picture's own pixels, ${big}`);
+      // Undo takes the last resize back in one step (the bar's button).
+      await page.getByRole('button', { name: 'Undo' }).tap();
+      await page.waitForFunction(() => parseFloat(document.querySelector('.mm-canvas .me-tpc img').style.width) < 100);
+      // Picture size in More: the sheet's items are 44px targets.
+      await page.locator('#mm-more').tap();
+      assert.equal(await page.locator('.mm-size-item').count(), 4);
+      assert.ok((await page.locator('.mm-size-item').first().boundingBox()).height >= 44);
+      await shot(page, 'phone-more-size-390.png');
+      await page.locator('.mm-size-item[data-size="medium"]').tap();
+      await saved(page);
+      assert.equal(Math.max(...storedSize(server.maps.get(map.id), 0)), 240);
+      // Remove with a tap on the button, and undo from the bar.
+      await page.touchscreen.tap(...Object.values(centre(await page.locator('.mm-pic-remove').boundingBox())));
+      await page.waitForFunction(() => !document.querySelector('.mm-canvas .me-tpc img'));
+      await saved(page);
+      assert.equal(storedSize(server.maps.get(map.id), 0), null);
+      await page.getByRole('button', { name: 'Undo' }).tap();
+      await page.waitForFunction(() => document.querySelector('.mm-canvas .me-tpc img'));
+      await toolsAre(page, true);
       assert.deepEqual(pageErrors, []);
       await context.close();
     }

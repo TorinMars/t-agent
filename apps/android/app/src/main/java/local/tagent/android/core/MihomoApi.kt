@@ -22,7 +22,7 @@ object MihomoApi {
         val selectable: Boolean get() = type == "Selector"
     }
 
-    private fun encode(name: String): String = URLEncoder.encode(name, "UTF-8").replace("+", "%20")
+    fun encode(name: String): String = URLEncoder.encode(name, "UTF-8").replace("+", "%20")
 
     fun base(port: Int): String = "http://127.0.0.1:$port"
     fun versionPath(): String = "/version"

@@ -23,6 +23,7 @@ import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.switchmaterial.SwitchMaterial
 import local.tagent.android.core.LogTail
+import local.tagent.android.core.EngineFiles
 import local.tagent.android.core.EngineNodes
 import local.tagent.android.core.EngineStore
 import local.tagent.android.core.Json
@@ -388,6 +389,7 @@ class VpnActivity : AppCompatActivity() {
             val tested = if (pinned != null) EngineNodes.testedLine(name, (now - pinned) / 1000, VpnRuntime.engineChoices) else EngineNodes.testedLine(name, status.testedAgoS, status.groups)
             row(getString(R.string.vpn_engine_nodes), tested ?: getString(R.string.vpn_engine_nodes_none))
             EngineNodes.hostProxyLine(name, status)?.let { line -> row(line, null) }
+            EngineFiles.statusLine(VpnRuntime.engineFilesMirrored, VpnRuntime.engineFilesWaiting)?.let { line -> row(getString(R.string.vpn_engine_files), line) }
         }
         EngineNodes.phoneLine(
             VpnRuntime.status == VpnRuntime.Status.ON, VpnRuntime.engineTests, VpnRuntime.engineFreshMs, VpnRuntime.startedMs, status.enabled, System.currentTimeMillis(),

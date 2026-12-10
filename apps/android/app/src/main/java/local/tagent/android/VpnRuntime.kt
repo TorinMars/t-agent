@@ -56,6 +56,11 @@ object VpnRuntime {
     @Volatile var ownRoundMs: Long? = null
     /** The phone tested by itself since the engine's choice was last pinned: when the engine is current again, its choice is fetched and pinned again. */
     @Volatile var ownSinceEngine = false
+    /** The engine's files ("Files" in docs/design/vpn-engine-core.md): how many the phone has as listed, how many wait for Wi-Fi (EngineFilesRunner). */
+    @Volatile var engineFilesMirrored = 0
+    @Volatile var engineFilesWaiting = 0
+    /** The providers this run's config reads from their mirror (`"<kind>/<key>"`): a changed mirror of one is reloaded in the running core. */
+    @Volatile var engineFilesInRun: Set<String> = emptySet()
 
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
 

@@ -11,6 +11,7 @@
 //   skip-rules     engine   services/android-skip-rules.js: the merged rules the phone fetches changed (their stamp), here or by the settings sync
 //   app-update     engine   services/android-apk.js: a newer app is ready on this engine (data { version })
 //   vpn-nodes      person   services/vpn-core.js: the engine's twin core chose another node in a url-test or fallback group (data { groups, at } when it fits)
+//   vpn-files      person   services/vpn-core.js: the provider files or geo databases of the engine's twin core changed (no data: the app reads vpn-files)
 // `person` events go to the poller of that login, `engine` events to every login of this engine (the rules and the APK are one per engine).
 //
 // To add a topic (step 2, the core on the engine): add it here with its scope, call `emit` where the change is saved, and add it to TOPICS and the action
@@ -21,6 +22,7 @@ const TOPICS = Object.freeze({
   'skip-rules': 'engine',
   'app-update': 'engine',
   'vpn-nodes': 'person',
+  'vpn-files': 'person',
 });
 const TOPIC_NAMES = Object.freeze(Object.keys(TOPICS));
 

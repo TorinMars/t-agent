@@ -303,6 +303,8 @@ app.use('/api/android-app/vpn-config', require('./routes/vpn').createVpnAppConfi
 // Android app; behind the login and the main-engine gate of /api/android-app above.
 app.use('/api/android-app/vpn-engine-core', require('./routes/vpn-engine-core').createVpnEngineCoreRouter());
 app.use('/api/android-app/vpn-nodes', require('./routes/vpn-engine-core').createVpnNodesRouter());
+app.use('/api/android-app/vpn-files', require('./routes/vpn-engine-core').createVpnFilesRouter());
+app.use('/api/android-app/vpn-file', require('./routes/vpn-engine-core').createVpnFileRouter());
 app.use('/api/browser-workflows', require('./routes/browser-workflows').createBrowserWorkflowsRouter({ bridge: () => browserBridge, recordings: () => browserRecordings }));
 app.use('/api/environment', require('./routes/environment').createEnvironmentRouter());
 app.use('/api/translate', require('./routes/translate').createTranslateRouter());

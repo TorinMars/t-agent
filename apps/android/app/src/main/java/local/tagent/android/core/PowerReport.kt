@@ -67,6 +67,9 @@ data class PowerCounts(
         /** The names of [extra]. */
         const val NODES_APPLIED = "nodes-applied"
         const val OWN_TEST_ROUNDS = "own-test-rounds"
+        /** Files mirrored from the engine, and their bytes by the network they came over (`file-bytes-wifi`, `-cellular`, `-other`). */
+        const val FILES_MIRRORED = "files-mirrored"
+        const val FILE_BYTES = "file-bytes-"
 
         /** `name:count|name:count` (empty: none); null when it is not that. */
         private fun pairs(text: String): Map<String, Long>? {
@@ -126,6 +129,14 @@ object PowerReport {
         return "VPN node tests: $applied ${if (applied == 1L) "choice" else "choices"} of the engine applied, $own test ${if (own == 1L) "round" else "rounds"} of this phone"
     }
 
+    /** "VPN files from the engine: 3, 1.2 MB over wifi, 0.0 MB over cellular". */
+    fun filesLine(extra: Map<String, Long>): String {
+        val files = extra[PowerCounts.FILES_MIRRORED] ?: 0L
+        val mb = { type: String -> "%.1f MB over %s".format(java.util.Locale.ROOT, (extra[PowerCounts.FILE_BYTES + type] ?: 0L) / 1_048_576.0, type) }
+        val other = extra[PowerCounts.FILE_BYTES + "other"] ?: 0L
+        return "VPN files from the engine: $files, ${mb("wifi")}, ${mb("cellular")}" + if (other > 0) ", ${mb("other")}" else ""
+    }
+
     fun waitLine(wait: PowerWait?): String {
         if (wait == null) return "Poll wait: the connection is off"
         val why = when (wait.reason) {
@@ -158,6 +169,7 @@ object PowerReport {
             "Screen off: ${duration(counts.screenOffMs + screenOffNowMs)}",
             eventsLine(counts.events),
             nodesLine(counts.extra),
+            filesLine(counts.extra),
         )
     }
 }

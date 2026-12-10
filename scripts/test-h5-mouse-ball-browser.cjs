@@ -54,6 +54,11 @@ async function openPage(browser, { touch = true, viewport = { width: 390, height
     // The Android app's listener for the handle's place (apps/android: WebView puts it on the window by its name); every message is kept.
     window.__gesture = [];
     window.tagentGesture = { postMessage: value => window.__gesture.push(value) };
+    // An older Android app (v2.231 to v2.238) also had the floating ball's bridge listeners: the page no longer uses them, so they get nothing
+    // and its handle shows at once ("Older and newer apps" in docs/design/android-floating-ball.md).
+    window.__oldBridge = [];
+    window.tagentBall = { postMessage: value => window.__oldBridge.push(['tagentBall', value]) };
+    window.tagentCopy = { postMessage: value => window.__oldBridge.push(['tagentCopy', value]) };
     // The clipboard spy: every write the page makes, in order; `refuse` makes the browser say no (as iOS does without a user activation).
     window.copied = [];
     window.refuse = false;
@@ -200,8 +205,10 @@ const ROW2 = 'foxtrot golf hotel india juliet';
     // The text starts on row 1 (0-based): the 24px next to the top edge is where a held button scrolls the history.
     await emit(`${history}\r\n\x1b[2J\x1b[H\r\nMOUSE BALL TEST\r\n${ROW1}\r\n${ROW2}\r\n${'W'.repeat(g0.cols - 1)}Z\r\n$ `);
     await page.locator('#h5-mouse-ball').waitFor({ state: 'attached' });
-    await page.waitForFunction(() => document.getElementById('h5-mouse-handle')?.style.display === 'block');
+    // No wait for an app's answer (the bridge's 1.5 s wait is gone): the handle shows within a second, with an older app's listeners there too.
+    await page.waitForFunction(() => document.getElementById('h5-mouse-handle')?.style.display === 'block', null, { timeout: 1000 });
     assert.equal(await page.locator('#h5-mouse-ball').isVisible(), false, 'no ball on the screen');
+    assert.equal(await page.evaluate(() => 'TAMouse' in window), false, 'no window.TAMouse for an app to drive');
     assert.equal(chunks.length, 1, 'the chunk is loaded in touch input');
     // ── The mouse handle at its default place, and the first-time hint above it, once per device ──
     let hd = await handleBox();
@@ -453,6 +460,7 @@ const ROW2 = 'foxtrot golf hotel india juliet';
     const expected1 = `${ROW1.slice(8)}\n${ROW2.slice(0, 12)}`;
     await page.waitForFunction(() => window.copied.length === 1);
     assert.deepEqual(await copied(), [expected1], 'the lift copies the selection');
+    assert.deepEqual(await page.evaluate(() => window.__oldBridge.slice()), [], 'nothing goes to an older app\'s tagentBall or tagentCopy: the copy is the page\'s own');
     const said = await notices();
     assert.deepEqual(said, [[`Copied ${expected1.length} characters`, 'success']], 'the notice of every terminal copy');
     view = await ui();
@@ -988,6 +996,7 @@ const ROW2 = 'foxtrot golf hotel india juliet';
     await page.waitForFunction(() => window.__gesture.at(-1) === 'none', null, { timeout: 3000 });
     await page.evaluate(() => window.H5UI.set({ copyText: null }));
     await page.waitForFunction(value => window.__gesture.at(-1) === value, shown, { timeout: 3000 });
+    assert.deepEqual(await page.evaluate(() => window.__oldBridge.slice()), [], 'nothing went to an older app\'s tagentBall or tagentCopy in the whole run');
     assert.deepEqual(errors, [], 'no page errors');
     await context.close();
 

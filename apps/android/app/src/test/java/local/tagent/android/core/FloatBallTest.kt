@@ -5,304 +5,247 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import kotlin.math.abs
 
 class FloatBallTest {
-    private fun touch() = BallTouch(BallTouch.Config(slop = 16f, swipe = 64f, axis = 20f, holdSlop = 12f))
+    // px: a tap's slop 16, the lane decided (and the cancel zone) at 20, the long press's slop 12; the double tap 250 ms, the long press 500, the hold 300.
+    private fun touch() = BallTouch(BallTouch.Config(slop = 16f, axis = 20f, holdSlop = 12f))
 
-    // ---- Forms ----
+    private val defaults = BallGestures.recognition(GestureAssignment.DEFAULT)
+    private val reach = Reach(left = 144f, right = 144f, up = null, down = 144f)
+    private fun plan(r: Recognition = defaults, reach: Reach = this.reach) = TouchPlan(r, reach)
+    private fun assigned(vararg pairs: Pair<GestureSlot, GestureAction>) = BallGestures.recognition(GestureAssignment(pairs.toMap()))
+    private val allNone = GestureAssignment(GestureSlot.entries.associateWith { GestureAction.NONE })
+
+    // ---- The lanes and the swipes ----
 
     @Test
-    fun doubleTapSwitchesBetweenTheTwoForms() {
-        assertEquals(BallForm.WHEEL, BallForms.next(BallForm.NORMAL))
-        assertEquals(BallForm.NORMAL, BallForms.next(BallForm.WHEEL))
-        assertEquals("two forms only, no Mouse form", listOf("normal", "wheel"), BallForm.values().map { it.word })
+    fun theFirstTravelDecidesTheLaneAndKeepsIt() {
+        val t = touch()
+        t.down(500f, 500f, 0, plan())
+        assertEquals(emptyList<BallEvent>(), t.move(510f, 505f, 10))
+        val side = t.move(470f, 505f, 20)
+        assertEquals(BallEvent.SwipeStart(Lane.SIDE), side[0])
+        assertEquals(BallEvent.SwipeMove(-30f, 0f, GestureSlot.SIDE_SHORT), side[1])
+        // Turning up and down later stays sideways: only the sideways travel counts.
+        assertEquals(listOf(BallEvent.SwipeMove(-30f, 0f, GestureSlot.SIDE_SHORT)), t.move(470f, 300f, 30))
+        val v = touch()
+        v.down(500f, 500f, 0, plan())
+        assertEquals(BallEvent.SwipeStart(Lane.VERTICAL), v.move(505f, 525f, 10)[0])
+        assertEquals("a vertical start that turns sideways stays vertical", listOf(BallEvent.SwipeMove(0f, 25f, GestureSlot.DOWN_SHORT)), v.move(800f, 525f, 20))
+        assertEquals(listOf(BallEvent.SwipeEnd(GestureSlot.DOWN_SHORT, false)), v.up(800f, 525f, 40))
     }
 
-    // ---- Gestures ----
+    @Test
+    fun shortAndLongAreDecidedAtTheLiftByTheDistanceFromTheTouch() {
+        fun side(dx: Float): List<BallEvent> {
+            val t = touch()
+            t.down(500f, 500f, 0, plan())
+            t.move(500f + dx, 500f, 50)
+            return t.up(500f + dx, 500f, 100)
+        }
+        assertEquals(listOf(BallEvent.SwipeEnd(GestureSlot.SIDE_SHORT, false)), side(143f))
+        assertEquals(listOf(BallEvent.SwipeEnd(GestureSlot.SIDE_LONG, false)), side(144f))
+        assertEquals("either way", listOf(BallEvent.SwipeEnd(GestureSlot.SIDE_LONG, false)), side(-150f))
+        // Up has no threshold in the defaults (both slots open T-Agent): any length is the short slot.
+        val u = touch()
+        u.down(500f, 500f, 0, plan())
+        u.move(500f, 100f, 50)
+        assertEquals(listOf(BallEvent.SwipeEnd(GestureSlot.UP_SHORT, false)), u.up(500f, 100f, 80))
+        val d = touch()
+        d.down(500f, 500f, 0, plan())
+        d.move(500f, 700f, 50)
+        assertEquals(listOf(BallEvent.SwipeEnd(GestureSlot.DOWN_LONG, false)), d.up(500f, 700f, 80))
+    }
 
     @Test
-    fun aSingleTapIsToldOnlyAfterTheDoubleTapWait() {
+    fun aSwipeThatComesBackInsideTheCancelZoneDoesNothing() {
         val t = touch()
-        assertTrue(t.down(100f, 100f, 0, BallForm.NORMAL).isEmpty())
-        assertTrue(t.up(101f, 100f, 80).isEmpty())
+        t.down(500f, 500f, 0, plan())
+        t.move(400f, 500f, 50)
+        assertEquals(listOf(BallEvent.SwipeMove(-19f, 0f, null)), t.move(481f, 500f, 80))
+        assertEquals(listOf(BallEvent.SwipeEnd(null, false)), t.up(481f, 500f, 100))
+        // Also the other way past the touch, still inside the zone.
+        val v = touch()
+        v.down(500f, 500f, 0, plan())
+        v.move(500f, 560f, 50)
+        assertEquals(listOf(BallEvent.SwipeEnd(null, false)), v.up(500f, 485f, 90))
+        // A cancelled touch runs nothing.
+        val c = touch()
+        c.down(500f, 500f, 0, plan())
+        c.move(300f, 500f, 50)
+        assertEquals(listOf(BallEvent.SwipeEnd(null, true)), c.cancel(60))
+    }
+
+    @Test
+    fun crossingTheLongThresholdEitherWayIsOneTick() {
+        assertTrue(SwipeRules.crossed(GestureSlot.SIDE_SHORT, GestureSlot.SIDE_LONG))
+        assertTrue(SwipeRules.crossed(GestureSlot.DOWN_LONG, GestureSlot.DOWN_SHORT))
+        assertFalse("leaving the cancel zone is no tick", SwipeRules.crossed(null, GestureSlot.SIDE_SHORT))
+        assertFalse(SwipeRules.crossed(GestureSlot.SIDE_SHORT, GestureSlot.SIDE_SHORT))
+        assertFalse("up and down are not the same way", SwipeRules.crossed(GestureSlot.UP_SHORT, GestureSlot.DOWN_SHORT))
+    }
+
+    @Test
+    fun theLongThresholdFollowsTheRoomToTheEdge() {
+        val density = 2.75f
+        assertEquals("plenty of room", 72f * density, SwipeRules.longAt(1000f, density), 0.01f)
+        assertEquals("near the edge: 12 dp inside it", (60f - 12f) * density, SwipeRules.longAt(60f * density, density), 0.01f)
+        assertEquals("never shorter than 32 dp", 32f * density, SwipeRules.longAt(20f * density, density), 0.01f)
+        assertNull("one action in the lane: no threshold", SwipeRules.slotAt(Lane.SIDE, 5f, 0f, 20f, Reach.NONE))
+        assertEquals(GestureSlot.SIDE_SHORT, SwipeRules.slotAt(Lane.SIDE, 5000f, 0f, 20f, Reach.NONE))
+        assertEquals(GestureSlot.UP_LONG, SwipeRules.slotAt(Lane.VERTICAL, 0f, -100f, 20f, Reach(null, null, 100f, null)))
+        assertEquals(GestureSlot.DOWN_SHORT, SwipeRules.slotAt(Lane.VERTICAL, 0f, 99f, 20f, Reach(null, null, null, 100f)))
+    }
+
+    // ---- The hold ----
+
+    @Test
+    fun aSidewaysPullStillDownAtTheHoldTimeIsTheTool() {
+        val t = touch()
+        t.down(500f, 500f, 0, plan())
+        t.move(470f, 500f, 40) // the lane at 40 ms
+        assertEquals(340L, t.deadline())
+        assertEquals(emptyList<BallEvent>(), t.tick(339))
+        assertEquals(listOf(BallEvent.ToolStart(470f, 500f), BallEvent.ToolMove(470f, 500f, 340)), t.tick(340))
+        assertNull("no timer while the tool is out", t.deadline())
+        assertEquals(listOf(BallEvent.ToolMove(300f, 400f, 500)), t.move(300f, 400f, 500))
+        assertEquals(listOf(BallEvent.ToolEnd(300f, 400f, 900, false)), t.up(300f, 400f, 900))
+    }
+
+    @Test
+    fun aQuickSidewaysFlickIsAlwaysASwipe() {
+        val t = touch()
+        t.down(500f, 500f, 0, plan())
+        t.move(470f, 500f, 40)
+        t.move(300f, 500f, 120)
+        assertEquals(listOf(BallEvent.SwipeEnd(GestureSlot.SIDE_LONG, false)), t.up(300f, 500f, 339))
+        assertNull(t.deadline())
+    }
+
+    @Test
+    fun withTheHoldSetToNoneAHeldPullStaysASwipeAndNoTimerRuns() {
+        val r = assigned(GestureSlot.HOLD to GestureAction.NONE)
+        assertFalse(r.holdTool)
+        val t = touch()
+        t.down(500f, 500f, 0, plan(r))
+        t.move(470f, 500f, 40)
+        assertNull("no hold timer", t.deadline())
+        assertEquals(emptyList<BallEvent>(), t.tick(5000))
+        assertEquals(listOf(BallEvent.SwipeEnd(GestureSlot.SIDE_SHORT, false)), t.up(470f, 500f, 5000))
+    }
+
+    @Test
+    fun theVerticalLaneHasNoHold() {
+        val t = touch()
+        t.down(500f, 500f, 0, plan())
+        t.move(500f, 540f, 40)
+        assertNull(t.deadline())
+        assertEquals(emptyList<BallEvent>(), t.tick(2000))
+        assertEquals(listOf(BallEvent.SwipeEnd(GestureSlot.DOWN_SHORT, false)), t.up(500f, 540f, 2000))
+    }
+
+    // ---- Taps, the long press ----
+
+    @Test
+    fun withBothTapsNoneATapDoesNothingAndSchedulesNothing() {
+        val t = touch()
+        t.down(500f, 500f, 0, plan())
+        assertEquals(emptyList<BallEvent>(), t.up(502f, 501f, 80))
+        assertNull("nothing scheduled", t.deadline())
+        assertEquals(emptyList<BallEvent>(), t.down(500f, 500f, 150, plan()))
+        assertEquals("a second tap is nothing too", emptyList<BallEvent>(), t.up(500f, 500f, 200))
+    }
+
+    @Test
+    fun withTheDoubleTapNoneATapFiresAtOnce() {
+        val r = assigned(GestureSlot.TAP to GestureAction.HOME)
+        val t = touch()
+        t.down(500f, 500f, 0, plan(r))
+        assertEquals(listOf(BallEvent.Tapped(GestureSlot.TAP)), t.up(500f, 500f, 80))
+        assertNull(t.deadline())
+        t.down(500f, 500f, 120, plan(r))
+        assertEquals("two quick taps are two taps", listOf(BallEvent.Tapped(GestureSlot.TAP)), t.up(500f, 500f, 180))
+    }
+
+    @Test
+    fun withTheDoubleTapSetATapWaitsForASecondOne() {
+        val r = assigned(GestureSlot.TAP to GestureAction.BACK, GestureSlot.DOUBLE_TAP to GestureAction.LOCK_SCREEN)
+        val t = touch()
+        t.down(500f, 500f, 0, plan(r))
+        assertEquals(emptyList<BallEvent>(), t.up(500f, 500f, 80))
         assertEquals(330L, t.deadline())
-        assertTrue("not yet", t.tick(329).isEmpty())
-        assertEquals(listOf(BallAction.Tap), t.tick(330))
+        assertEquals(listOf(BallEvent.Tapped(GestureSlot.TAP)), t.tick(330))
+        // Two quick taps: the double tap, no tap.
+        t.down(500f, 500f, 1000, plan(r))
+        t.up(500f, 500f, 1050)
+        assertEquals(emptyList<BallEvent>(), t.down(500f, 500f, 1200, plan(r)))
+        assertEquals(listOf(BallEvent.Tapped(GestureSlot.DOUBLE_TAP)), t.up(500f, 500f, 1250))
         assertNull(t.deadline())
-        assertTrue("told once", t.tick(400).isEmpty())
+        // A second touch that swipes tells the first tap at once.
+        t.down(500f, 500f, 2000, plan(r))
+        t.up(500f, 500f, 2050)
+        t.down(500f, 500f, 2100, plan(r))
+        val events = t.move(400f, 500f, 2150)
+        assertEquals(BallEvent.Tapped(GestureSlot.TAP), events[0])
+        assertEquals(BallEvent.SwipeStart(Lane.SIDE), events[1])
     }
 
     @Test
-    fun twoQuickTapsAreADoubleTapAndNoTap() {
+    fun aWaitForATapThatDoesNothingSchedulesNoTimer() {
+        val r = assigned(GestureSlot.DOUBLE_TAP to GestureAction.HOME)
         val t = touch()
-        t.down(100f, 100f, 0, BallForm.NORMAL)
-        t.up(100f, 100f, 60)
-        assertTrue(t.down(102f, 101f, 200, BallForm.NORMAL).isEmpty())
-        assertEquals(listOf(BallAction.DoubleTap), t.up(102f, 101f, 260))
-        assertNull(t.deadline())
-        assertTrue(t.tick(1000).isEmpty())
-    }
-
-    @Test
-    fun aSecondTapAfterTheWaitIsTwoSingleTaps() {
-        val t = touch()
-        t.down(0f, 0f, 0, BallForm.WHEEL)
-        t.up(0f, 0f, 50)
-        // The handler was late: the next touch comes after the wait ran out, before the tick.
-        assertEquals(listOf(BallAction.Tap), t.down(0f, 0f, 400, BallForm.WHEEL))
-        t.up(0f, 0f, 450)
-        assertEquals(listOf(BallAction.Tap), t.tick(700))
-    }
-
-    @Test
-    fun aSecondTouchThatDragsTellsTheFirstTapAndDrags() {
-        val t = touch()
-        t.down(0f, 0f, 0, BallForm.WHEEL)
-        t.up(0f, 0f, 50)
-        t.down(0f, 0f, 150, BallForm.WHEEL)
-        val out = t.move(0f, 30f, 170)
-        assertEquals(BallAction.Tap, out[0])
-        assertEquals(BallAction.DragStart(0f, 0f), out[1])
-        assertEquals(BallAction.Drag(0f, 30f), out[2])
+        t.down(500f, 500f, 0, plan(r))
+        t.up(500f, 500f, 50)
+        assertNull("the tap is None: no timer", t.deadline())
+        t.down(500f, 500f, 200, plan(r))
+        assertEquals(listOf(BallEvent.Tapped(GestureSlot.DOUBLE_TAP)), t.up(500f, 500f, 240))
     }
 
     @Test
     fun aLongPressMovesTheBallAndTheLiftIsTheNewHome() {
         val t = touch()
-        t.down(50f, 50f, 0, BallForm.NORMAL)
+        t.down(500f, 500f, 0, plan())
         assertEquals(500L, t.deadline())
-        assertEquals(listOf(BallAction.LongPress, BallAction.Move(50f, 50f)), t.tick(500))
-        assertEquals(listOf(BallAction.Move(200f, 400f)), t.move(200f, 400f, 600))
-        assertEquals(listOf(BallAction.Drop(210f, 410f, cancelled = false)), t.up(210f, 410f, 700))
-        // In the Wheel form as well; a cancel keeps the old home.
-        t.down(0f, 0f, 1000, BallForm.WHEEL)
-        t.tick(1500)
-        t.move(30f, 30f, 1600)
-        assertEquals(listOf(BallAction.Drop(30f, 30f, cancelled = true)), t.cancel(1700))
+        t.move(505f, 504f, 100) // within the hold slop
+        assertEquals(listOf(BallEvent.LongPress, BallEvent.Move(505f, 504f)), t.tick(500))
+        assertEquals(listOf(BallEvent.Move(900f, 1200f)), t.move(900f, 1200f, 600))
+        assertEquals(listOf(BallEvent.Drop(900f, 1200f, false)), t.up(900f, 1200f, 700))
+        // With every slot None the long press still moves the ball.
+        val n = touch()
+        n.down(500f, 500f, 0, plan(BallGestures.recognition(allNone), Reach.NONE))
+        assertEquals(listOf(BallEvent.LongPress, BallEvent.Move(500f, 500f)), n.tick(500))
+        assertEquals(listOf(BallEvent.Drop(500f, 500f, true)), n.cancel(600))
     }
 
     @Test
-    fun aDragBeforeTheTimerIsNeverAMove() {
+    fun theLongPressStopsCountingPastTheHoldSlop() {
         val t = touch()
-        t.down(0f, 0f, 0, BallForm.WHEEL)
-        t.move(0f, 40f, 100)
-        assertNull("no timer once it drags", t.deadline())
-        assertTrue(t.tick(1000).isEmpty())
-        val end = t.up(0f, 40f, 1100)
-        assertEquals(BallAction.DragEnd::class, end[0]::class)
-        assertEquals("no swipe outside the Normal form", 1, end.size)
-    }
-
-    @Test
-    fun swipesUpAndDownInTheNormalForm() {
-        val t = touch()
-        t.down(100f, 300f, 0, BallForm.NORMAL)
-        t.move(100f, 260f, 30)
-        t.move(102f, 200f, 60)
-        val up = t.up(102f, 200f, 80)
-        assertTrue(up.contains(BallAction.SwipeUp))
-        t.down(100f, 300f, 1000, BallForm.NORMAL)
-        t.move(100f, 380f, 1040)
-        assertTrue(t.up(100f, 380f, 1060).contains(BallAction.SwipeDown))
-        // Too short, or more sideways than vertical: no swipe.
-        t.down(100f, 300f, 2000, BallForm.NORMAL)
-        t.move(100f, 340f, 2040)
-        assertFalse(t.up(100f, 340f, 2060).any { it == BallAction.SwipeDown || it == BallAction.SwipeUp })
-        t.down(100f, 300f, 3000, BallForm.NORMAL)
-        t.move(200f, 380f, 3040)
-        assertFalse(t.up(200f, 380f, 3060).any { it == BallAction.SwipeDown || it == BallAction.SwipeUp })
-        // A cancelled drag is no swipe.
-        t.down(100f, 300f, 4000, BallForm.NORMAL)
-        t.move(100f, 100f, 4040)
-        assertEquals(listOf(BallAction.DragEnd(0f, 0f, cancelled = true)), t.cancel(4050))
-    }
-
-    @Test
-    fun aDragReportsItsStepsAndItsSpeed() {
-        val t = touch()
-        t.down(0f, 0f, 0, BallForm.WHEEL)
-        assertTrue("within the slop", t.move(0f, 10f, 10).isEmpty())
-        val start = t.move(0f, 20f, 20)
-        assertEquals(listOf(BallAction.DragStart(0f, 0f), BallAction.Drag(0f, 20f)), start)
-        assertEquals(listOf(BallAction.Drag(0f, 20f)), t.move(0f, 40f, 40))
-        assertEquals(listOf(BallAction.Drag(0f, 20f)), t.move(0f, 60f, 60))
-        val end = t.up(0f, 60f, 60)
-        val drag = end.single() as BallAction.DragEnd
-        assertEquals(1000f, drag.vy, 1f) // 60 px in 60 ms
-        assertFalse(drag.cancelled)
+        t.down(500f, 500f, 0, plan())
+        t.move(513f, 500f, 100) // 13 px: past the hold slop, before the lane
+        assertNull(t.deadline())
+        assertEquals(emptyList<BallEvent>(), t.tick(600))
+        assertEquals("a slow start comes out sideways instead", BallEvent.SwipeStart(Lane.SIDE), t.move(470f, 500f, 700)[0])
     }
 
     @Test
     fun aNewTouchWhileOneIsOpenEndsTheOldOne() {
         val t = touch()
-        t.down(0f, 0f, 0, BallForm.WHEEL)
-        t.move(30f, 0f, 50)
-        assertEquals(listOf(BallAction.MouseEnd(30f, 0f, 500, cancelled = true)), t.down(0f, 0f, 500, BallForm.WHEEL))
+        t.down(500f, 500f, 0, plan())
+        t.move(300f, 500f, 50)
+        assertEquals(listOf(BallEvent.SwipeEnd(null, true)), t.down(500f, 500f, 100, plan()))
     }
 
-    // ---- The Wheel form's axis: scroll or mouse (the page handle's handleAxis) ----
-
     @Test
-    fun theFirstTravelDecidesScrollOrMouse() {
+    fun withEverySlotNoneTheBallOnlyMoves() {
+        val r = BallGestures.recognition(allNone)
+        assertFalse(r.tapsMatter || r.tapWaits || r.holdTool || r.sideSplit || r.upSplit || r.downSplit)
         val t = touch()
-        t.down(100f, 100f, 0, BallForm.WHEEL)
-        assertTrue("under the axis travel nothing is decided", t.move(115f, 100f, 20).isEmpty())
-        assertEquals(listOf(BallAction.MouseStart(100f, 100f), BallAction.MouseMove(120f, 102f, 30)), t.move(120f, 102f, 30))
-        assertEquals("kept until the lift, even straight down", listOf(BallAction.MouseMove(120f, 400f, 40)), t.move(120f, 400f, 40))
-        assertEquals(listOf(BallAction.MouseEnd(121f, 400f, 50, cancelled = false)), t.up(121f, 400f, 50))
-        // Either way sideways: the ball's home can be anywhere.
-        t.down(100f, 100f, 1000, BallForm.WHEEL)
-        assertEquals(BallAction.MouseStart(100f, 100f), t.move(70f, 95f, 1020)[0])
-        assertEquals(listOf(BallAction.MouseEnd(70f, 95f, 1030, cancelled = true)), t.cancel(1030))
-        // As much up or down as sideways: the wheel.
-        t.down(100f, 100f, 2000, BallForm.WHEEL)
-        assertEquals(BallAction.DragStart(100f, 100f), t.move(115f, 115f, 2020)[0])
-    }
-
-    @Test
-    fun aVerticalStartThatTurnsSidewaysStaysAScroll() {
-        val t = touch()
-        t.down(0f, 0f, 0, BallForm.WHEEL)
-        assertEquals(BallAction.DragStart(0f, 0f), t.move(0f, 25f, 20)[0])
-        assertEquals(listOf(BallAction.Drag(200f, 0f)), t.move(200f, 25f, 40))
-        assertEquals(BallAction.DragEnd::class, t.up(200f, 25f, 60)[0]::class)
-    }
-
-    @Test
-    fun theMoveTimerStopsWithTheFirstHoldSlopOfTravel() {
-        val t = touch()
-        t.down(0f, 0f, 0, BallForm.WHEEL)
-        assertEquals(500L, t.deadline())
-        assertTrue("within the hold slop it still counts", t.move(10f, 0f, 100).isEmpty())
-        assertEquals(500L, t.deadline())
-        assertTrue("past the hold slop, before the axis: the timer stops", t.move(14f, 0f, 200).isEmpty())
-        assertNull(t.deadline())
-        assertTrue("no move of the ball", t.tick(600).isEmpty())
-        assertEquals(BallAction.MouseStart(0f, 0f), t.move(22f, 0f, 700)[0])
-        // A slow slide that ends between the hold slop and the axis: nothing (not a tap either, as it left the tap slop).
-        t.up(22f, 0f, 800)
-        t.down(0f, 0f, 2000, BallForm.WHEEL)
-        t.move(18f, 0f, 2100)
-        assertTrue(t.up(18f, 0f, 2200).isEmpty())
-        assertNull(t.deadline())
-        // The Normal form has the same rule: a sideways start comes out of the ball (its tool, select and capture), a vertical one is a drag (the swipe).
-        t.down(0f, 0f, 3000, BallForm.NORMAL)
-        assertEquals(BallAction.MouseStart(0f, 0f), t.move(30f, 0f, 3020)[0])
-        t.up(30f, 0f, 3040)
-        t.down(0f, 0f, 4000, BallForm.NORMAL)
-        assertEquals(BallAction.DragStart(0f, 0f), t.move(10f, 25f, 4020)[0])
-    }
-
-    @Test
-    fun aNormalSwipeByAThumbsArcStaysASwipe() {
-        // The first 10 dp (20 px here) go up with a little sideways drift: the swipe, never the tool, even when the arc then goes sideways.
-        val t = touch()
-        t.down(100f, 300f, 0, BallForm.NORMAL)
-        assertTrue(t.move(106f, 290f, 10).isEmpty())
-        assertEquals(BallAction.DragStart(100f, 300f), t.move(112f, 280f, 20)[0])
-        t.move(150f, 240f, 40)
-        val end = t.up(160f, 230f, 60)
-        assertTrue("70 px up, 60 sideways: still mostly up", end.contains(BallAction.SwipeUp))
-        assertFalse(end.any { it is BallAction.MouseStart || it is BallAction.MouseEnd })
-    }
-
-    @Test
-    fun aRestBeforeTheLiftIsNoFling() {
-        val speed = Speed()
-        speed.reset(0f, 0f, 0)
-        speed.add(0f, 100f, 50)
-        speed.add(0f, 100f, 300)
-        val (_, vy) = speed.velocity()
-        assertEquals(0f, vy, 0.01f)
-    }
-
-    // ---- The wheel ----
-
-    private fun wheel() = WheelModel(stopSpeed = 30f, flingSpeed = 900f, maxSpeed = 9000f)
-
-    @Test
-    fun theWheelScrollsByItsGainAndAFlickSlowsDownAndStops() {
-        val w = wheel()
-        assertEquals(30f, w.drag(10f), 0.001f)
-        assertEquals(-30f, w.drag(-10f), 0.001f)
-        assertFalse("a slow lift does not fling", w.release(200f))
-        assertFalse(w.moving)
-        assertTrue(w.release(1000f)) // 3000 px/s of content
-        var total = 0f
-        var last = Float.MAX_VALUE
-        var frames = 0
-        while (w.moving && frames < 1000) {
-            val step = w.step(16f)
-            assertTrue("each frame moves less than the one before", step <= last)
-            last = step
-            total += step
-            frames++
-        }
-        assertFalse("it stops", w.moving)
-        assertTrue("within a few seconds", frames < 300)
-        // The whole distance is about speed x tau (3000 px/s x 0.325 s), less the slow tail that is cut.
-        assertEquals(3000f * 0.325f, total, 20f)
-    }
-
-    @Test
-    fun theFlingDoesNotDependOnTheFrameRate() {
-        val a = wheel().apply { release(-2000f) }
-        val b = wheel().apply { release(-2000f) }
-        var da = 0f
-        var db = 0f
-        repeat(30) { da += a.step(8f) }
-        repeat(15) { db += b.step(16f) }
-        assertEquals(da, db, 0.5f)
-        assertTrue("upward flick scrolls back", da < 0f)
-    }
-
-    @Test
-    fun aFlingHasACeilingAndCanBeStopped() {
-        val w = wheel()
-        w.release(100000f)
-        assertEquals(9000f, w.speed, 0.01f)
-        w.stop()
-        assertFalse(w.moving)
-        assertEquals(0f, w.step(16f), 0f)
-    }
-
-    @Test
-    fun detentsTickEverySpacingEitherWay() {
-        val d = Detents(20f)
-        assertEquals(0, d.add(15f))
-        assertEquals(1, d.add(10f)) // 25
-        assertEquals(0, d.add(10f)) // 35
-        assertEquals(2, d.add(30f)) // 65 → 3 crossed in all
-        assertEquals("a turn starts again", 0, d.add(-10f))
-        assertEquals(1, d.add(-15f))
-        assertEquals(0, d.add(0f))
-        d.reset()
-        assertEquals(0, d.add(19f))
-        assertEquals(0, Detents(0f).add(100f))
-    }
-
-    // ---- The injected drag of other apps ----
-
-    @Test
-    fun theLaneStartsLowForLaterContentAndEndsAtItsEdge() {
-        val lane = SwipeLane(500f, 0f, 1000f)
-        assertEquals(200f, lane.high, 0.01f)
-        assertEquals(800f, lane.low, 0.01f)
-        assertEquals(800f, lane.start(10f), 0f)
-        assertEquals(200f, lane.start(-10f), 0f)
-        assertEquals(LaneStep(700f, 100f, ends = false), lane.step(800f, 100f))
-        assertEquals("the rest goes into a new stroke", LaneStep(200f, 500f, ends = true), lane.step(700f, 900f))
-        assertEquals(LaneStep(300f, -100f, ends = false), lane.step(200f, -100f))
-        assertTrue(lane.usable(100f))
-        assertFalse(SwipeLane(0f, 0f, 100f).usable(100f))
-    }
-
-    @Test
-    fun theLaneStaysClearOfTheBall() {
-        assertEquals(500f, SwipeLane.laneX(0f, 1000f, 980f, 150f), 0f)
-        assertEquals(275f, SwipeLane.laneX(0f, 1000f, 520f, 150f), 0f)
-        assertEquals(725f, SwipeLane.laneX(0f, 1000f, 480f, 150f), 0f)
+        t.down(500f, 500f, 0, plan(r, Reach.NONE))
+        t.move(470f, 500f, 40)
+        assertNull("no hold, no tap timer", t.deadline())
+        // The lane still runs (the ball follows the finger) but every slot is None: the service runs nothing.
+        assertEquals(listOf(BallEvent.SwipeEnd(GestureSlot.SIDE_SHORT, false)), t.up(300f, 500f, 900))
+        assertEquals(GestureAction.NONE, allNone[GestureSlot.SIDE_SHORT])
     }
 
     // ---- The home and the keyboard ----
@@ -349,41 +292,8 @@ class FloatBallTest {
         assertEquals("never above the top", 175f, BallPlace.aboveKeyboard(2000f, 150f, 120f, 24f, screen), 0.01f)
     }
 
-    // ---- The scripts for the page, and the settings ----
-
-    @Test
-    fun theScriptsCarryOnlyWordsAndNumbers() {
-        assertEquals("window.TAMouse&&window.TAMouse.receive({\"type\":\"state\",\"on\":true,\"form\":\"wheel\"})", BallScript.state(true, BallForm.WHEEL))
-        assertEquals("window.TAMouse&&window.TAMouse.receive({\"type\":\"state\",\"on\":false,\"form\":\"normal\"})", BallScript.state(false, BallForm.NORMAL))
-        assertEquals("window.TAMouse&&window.TAMouse.receive({\"type\":\"scroll\",\"dp\":12.35})", BallScript.scroll(12.3456f))
-        assertEquals("window.TAMouse&&window.TAMouse.receive({\"type\":\"scroll\",\"dp\":-5000.0})", BallScript.scroll(-1e9f))
-        assertNull(BallScript.scroll(Float.NaN))
-        assertNull(BallScript.scroll(Float.POSITIVE_INFINITY))
-        assertNull(BallScript.scroll(0.001f))
-        // The mouse's pointer: CSS px with one decimal, clamped, never a number that is not finite.
-        assertEquals("window.TAMouse&&window.TAMouse.receive({\"type\":\"mouse\",\"phase\":\"down\",\"x\":12.3,\"y\":-4.6})", BallScript.mouse(MousePhase.DOWN, 12.34f, -4.56f))
-        assertEquals("window.TAMouse&&window.TAMouse.receive({\"type\":\"mouse\",\"phase\":\"cancel\",\"x\":20000.0,\"y\":-20000.0})", BallScript.mouse(MousePhase.CANCEL, 1e9f, -1e9f))
-        assertEquals(listOf("down", "move", "up", "cancel"), MousePhase.values().map { it.word })
-        assertNull(BallScript.mouse(MousePhase.MOVE, Float.NaN, 1f))
-        assertNull(BallScript.mouse(MousePhase.UP, 1f, Float.NEGATIVE_INFINITY))
-        // The picture of Send to T-Agent: only a well-formed id goes into the script.
-        assertEquals("window.TAMouse&&window.TAMouse.receive({\"type\":\"shot\",\"id\":\"0123456789abcdef0123456789abcdef\"})", BallScript.shot("0123456789abcdef0123456789abcdef"))
-        assertNull(BallScript.shot("\"});alert(1);//"))
-    }
-
-    // ---- The mouse: the page's rules in dp ----
-
     private val screen2 = Area(0f, 0f, 1000f, 2000f)
     private val geometry = MouseGeometry(2f) // 2 px per dp
-
-    @Test
-    fun theBallLetsGoAtTheDetachDistanceEitherWay() {
-        assertEquals(0f, geometry.stretchProgress(500f, 500f, -1), 0f)
-        assertEquals(0.5f, geometry.stretchProgress(500f, 460f, -1), 0.001f) // 40 px = 20 dp of 40
-        assertEquals(1f, geometry.stretchProgress(500f, 420f, -1), 0.001f)
-        assertEquals("back toward where it started", 0f, geometry.stretchProgress(500f, 520f, -1), 0f)
-        assertEquals(1f, geometry.stretchProgress(500f, 600f, 1), 0f)
-    }
 
     @Test
     fun theCursorIsUpLeftOfTheBallAndReachesTheEdges() {
@@ -409,10 +319,10 @@ class FloatBallTest {
             assertEquals(span - 0.5f, geometry.cursorFor(span, span, Area(0f, 0f, span, span), Area(0f, 0f, span, span)).first)
         }
         assertEquals("the last column and row are reached", 999.5f to 1999.5f, geometry.cursorFor(1000f, 2000f, screen2, screen2))
-        // Kept inside its bounds (the screen, or the terminal after a press there).
+        // Kept inside its bounds.
         assertEquals(0f to 0f, geometry.cursorFor(20f, 20f, screen2, screen2))
-        val terminal = Area(0f, 300f, 1000f, 1500f)
-        assertEquals(408f to 300f, geometry.cursorFor(500f, 340f, screen2, terminal))
+        val inner = Area(0f, 300f, 1000f, 1500f)
+        assertEquals(408f to 300f, geometry.cursorFor(500f, 340f, screen2, inner))
         assertEquals(1000f to 0f, geometry.ballFor(1200f, -5f, screen2))
     }
 
@@ -436,56 +346,6 @@ class FloatBallTest {
     }
 
     @Test
-    fun thePressGoesToTheTerminalOnlyInsideItsBox() {
-        val box = Area(0f, 200f, 1000f, 1600f)
-        assertTrue(MouseTarget.inside(500f, 900f, box))
-        assertFalse(MouseTarget.inside(500f, 100f, box))
-        assertFalse("the box's right edge is outside", MouseTarget.inside(1000f, 900f, box))
-        assertFalse("no terminal in front", MouseTarget.inside(500f, 900f, null))
-    }
-
-    @Test
-    fun theFormsToolDecidesThePressTargetNotThePlace() {
-        // Normal form: select and capture everywhere, T-Agent's terminal included; the page is not told.
-        for (inside in listOf(true, false)) for (took in listOf(true, false)) {
-            assertEquals(MouseTarget.SELECT, MouseTarget.at(BallTool.SELECT, inside, took))
-        }
-        // Wheel form: the page's mouse inside its terminal when it took the press, a simulated pointer anywhere else.
-        assertEquals(MouseTarget.TERMINAL, MouseTarget.at(BallTool.MOUSE, insideTerminal = true, pageTook = true))
-        assertEquals("the page did not take it", MouseTarget.POINTER, MouseTarget.at(BallTool.MOUSE, insideTerminal = true, pageTook = false))
-        assertEquals(MouseTarget.POINTER, MouseTarget.at(BallTool.MOUSE, insideTerminal = false, pageTook = false))
-    }
-
-    @Test
-    fun theTerminalBoxAndTheWebViewsPlaceConvertBothWays() {
-        assertEquals(TerminalBox(0, 56, 390, 600), TerminalBox.parse("0,56,390,600"))
-        for (body in listOf("", "1,2,3", "1,2,0,4", "a,b,c,d", "1,2,3,4,5", "-1,2,3,4", "1.5,2,3,4", "0,0,20001,10")) assertNull(body, TerminalBox.parse(body))
-        val frame = PageFrame(0f, 63f, 2.625f)
-        val (x, y) = frame.toPage(262.5f, 325.5f)!!
-        assertEquals(100f, x, 0.001f)
-        assertEquals(100f, y, 0.001f)
-        assertEquals(Area(0f, 63f + 56 * 2.625f, 390 * 2.625f, 63f + 656 * 2.625f), frame.toScreen(TerminalBox(0, 56, 390, 600)))
-        assertNull(PageFrame(0f, 0f, 0f).toPage(1f, 1f))
-        assertNull(PageFrame(0f, 0f, Float.NaN).toPage(1f, 1f))
-    }
-
-    @Test
-    fun theCopyGateAllowsOneCopyRightAfterTheLift() {
-        val gate = CopyGate()
-        assertFalse("no lift yet", gate.take(0, "text"))
-        gate.open(1000)
-        assertFalse("empty", gate.take(1100, ""))
-        assertFalse("too long", gate.take(1100, "x".repeat(CopyGate.MAX_CHARS + 1)))
-        assertTrue(gate.take(1200, "text"))
-        assertFalse("once", gate.take(1300, "text"))
-        gate.open(5000)
-        assertFalse("too late", gate.take(5000 + CopyGate.WINDOW_MS + 1, "text"))
-        gate.open(9000)
-        gate.close()
-        assertFalse("closed by a new press", gate.take(9100, "text"))
-    }
-
-    @Test
     fun theSettingsAreThisPhonesOwn() {
         val store = MemoryStore()
         val settings = FloatBallSettings(store)
@@ -496,17 +356,38 @@ class FloatBallTest {
         val again = FloatBallSettings(store)
         assertFalse(again.show)
         assertEquals(BallHome(0.1f, 0.9f), again.home)
-        assertFalse("the Wheel form's hint not shown yet", again.hinted)
-        again.hinted = true
-        assertTrue(FloatBallSettings(store).hinted)
-        assertFalse("the Normal form's hint has its own key", again.normalHinted)
-        again.normalHinted = true
-        assertTrue(FloatBallSettings(store).normalHinted)
         assertTrue("the status on the edge is on by default", again.statusEdge)
         again.statusEdge = false
         assertFalse(FloatBallSettings(store).statusEdge)
         assertEquals("the stored key of the status dot it replaced", "tagent.floatball.statusDot", FloatBallSettings.KEY_STATUS_EDGE)
         assertEquals("tagent_floatball", FloatBallSettings.PREFS)
-        assertTrue(abs(BallHome.DEFAULT.x - 1f) < 0.001f)
+    }
+
+    @Test
+    fun theDefaultHomeIsTheLeftEdgeAndAChosenHomeIsKept() {
+        assertEquals(BallHome(0f, 0.62f), BallHome.DEFAULT)
+        val store = MemoryStore()
+        store.putString(FloatBallSettings.KEY_HOME, "1.0,0.62") // a person who moved it to the old default's place
+        assertEquals(BallHome(1f, 0.62f), FloatBallSettings(store).home)
+    }
+
+    @Test
+    fun theFormsKeysGoAndTheGesturesAreStoredPerSlot() {
+        val store = MemoryStore()
+        store.putBoolean("tagent.floatball.hinted", true)
+        store.putBoolean("tagent.floatball.hintedNormal", true)
+        val settings = FloatBallSettings(store)
+        settings.dropOldKeys()
+        assertNull(store.getString("tagent.floatball.hinted"))
+        assertFalse(store.getBoolean("tagent.floatball.hinted", false))
+        assertFalse(store.getBoolean("tagent.floatball.hintedNormal", false))
+        assertEquals(GestureAssignment.DEFAULT, settings.gestures)
+        settings.setGesture(GestureSlot.TAP, GestureAction.LOCK_SCREEN)
+        assertEquals("lockScreen", store.getString("tagent.floatball.gesture.tap"))
+        assertEquals(GestureAction.LOCK_SCREEN, FloatBallSettings(store).gestures[GestureSlot.TAP])
+        settings.setGesture(GestureSlot.HOLD, GestureAction.HOME) // not offered for the hold: nothing stored
+        assertNull(store.getString("tagent.floatball.gesture.hold"))
+        settings.resetGestures()
+        assertEquals(GestureAssignment.DEFAULT, FloatBallSettings(store).gestures)
     }
 }

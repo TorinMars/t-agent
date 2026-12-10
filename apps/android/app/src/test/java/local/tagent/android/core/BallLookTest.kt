@@ -46,27 +46,6 @@ class BallLookTest {
     }
 
     @Test
-    fun theWheelSitsInsideTheRingAtEveryState() {
-        val inner = BallEdge.values().minOf { BallLook.ringInner(it) }
-        for (shape in BallLook.wheelOutlines) {
-            assertTrue("$shape clears the widest ring by a dp: ${inner - shape.reach}", inner - shape.reach >= 1f)
-        }
-        // Each light or slate part is inside its dark outline shape.
-        for ((outline, part) in listOf(BallLook.tabOut to BallLook.tabIn, BallLook.rimOut to BallLook.rimIn, BallLook.bodyOut to BallLook.body)) {
-            assertTrue(outline.halfWidth > part.halfWidth && outline.halfHeight > part.halfHeight)
-        }
-        // The tabs show beside the rims' outline, the rims beside the body's.
-        assertTrue(BallLook.tabIn.halfWidth > BallLook.rimOut.halfWidth)
-        assertTrue(BallLook.rimIn.halfWidth > BallLook.bodyOut.halfWidth)
-        // The ribs are inside the wheel's body, round caps included.
-        val ribs = BallLook.ribs()
-        assertEquals(BallLook.RIBS, ribs.size)
-        assertEquals(0f, ribs[ribs.size / 2], 0.001f)
-        for (y in ribs) assertTrue("rib at $y", kotlin.math.abs(y) + BallLook.RIB_DP / 2f < BallLook.body.halfHeight)
-        assertTrue(BallLook.RIB_HALF_DP + BallLook.RIB_DP / 2f < BallLook.body.halfWidth)
-    }
-
-    @Test
     fun nothingIsCutInTheWindowOrAtEitherScreenEdge() {
         // BallView: a 32 dp ball in a 48 dp window, 4 dp in from an edge at rest, 1.1 times larger while it is moved. The drawing is round and centred,
         // so the left, right, top and bottom are the same: nothing reaches past the window or the screen's edge.
@@ -81,8 +60,9 @@ class BallLookTest {
     }
 
     @Test
-    fun theWheelBadgeAndTheStatusDotAreGone() {
-        for (name in listOf("BallBadge", "BallDot", "DotColor")) {
+    fun theWheelBadgeTheStatusDotAndTheFormsAreGone() {
+        for (name in listOf("BallBadge", "BallDot", "DotColor", "BallForm", "BallForms", "Capsule", "WheelModel", "Detents", "SwipeLane", "BallTool",
+            "PointerTrail", "MouseTarget", "TerminalBox", "PageFrame", "CopyGate", "BallScript", "MousePhase")) {
             try {
                 Class.forName("local.tagent.android.core.$name")
                 fail("$name is still there")

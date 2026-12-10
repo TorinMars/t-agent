@@ -1,4 +1,4 @@
-// Reduced motion and the bottom sheet that follows the finger, in real Chromium with the API mocked ("Motion" in docs/design/page-shell-and-columns.md,
+// Reduced motion and the bottom sheet that follows the finger, in real Chromium with the API mocked ("Motion" in docs/design/page-motion.md,
 // "Bottom sheets" in docs/design/page-dialogs.md):
 //   - with `prefers-reduced-motion: reduce` a dialog, a menu and a bottom sheet open with a short opacity fade and no transform transition, and the
 //     page's own CSS transitions and animations end at once (a spinner and an element marked `data-motion="keep"` excepted); without it they slide and

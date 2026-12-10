@@ -1,4 +1,4 @@
-// The page reads the system's "reduce motion" setting in one place ("Motion" in docs/design/page-shell-and-columns.md): scripts/h5-shell/motion.mjs
+// The page reads the system's "reduce motion" setting in one place ("Motion" in docs/design/page-motion.md): scripts/h5-shell/motion.mjs
 // for code and `sx` blocks (`prefersReducedMotion`, `useReducedMotion`, `REDUCED`), and the global rule of public/css/h5.css for CSS. A new file that
 // asks the media query itself would follow its own rule (and miss the theme's), so this test fails on any other mention in code.
 const test = require('node:test');
@@ -36,7 +36,7 @@ test('only motion.mjs and the global rule of h5.css read prefers-reduced-motion'
     });
   }
   assert.deepEqual(found, [], 'Read the setting through scripts/h5-shell/motion.mjs (prefersReducedMotion, useReducedMotion, REDUCED) or rely on the global rule '
-    + 'of public/css/h5.css ("Motion" in docs/design/page-shell-and-columns.md).');
+    + 'of public/css/h5.css ("Motion" in docs/design/page-motion.md).');
 });
 
 test('the global rule of h5.css stops every transition and animation but the named exceptions', () => {

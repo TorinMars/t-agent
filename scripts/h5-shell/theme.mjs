@@ -87,7 +87,7 @@ const OPTIONS = {
 
 export const theme = createTheme(OPTIONS);
 
-// ---- Reduced motion ("Motion" in docs/design/page-shell-and-columns.md) ----
+// ---- Reduced motion ("Motion" in docs/design/page-motion.md) ----
 // With the system's "reduce motion" on, the page draws with this theme's reduced-motion twin (`themeFor(true)`; PageTheme.jsx
 // switches as the setting changes, motion.mjs).
 // MUI's own rule (`motion.reducedMotion: 'always'`) takes the movement out of every transition and animation it owns: slides, grows, zooms and collapses

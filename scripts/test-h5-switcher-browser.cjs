@@ -350,7 +350,7 @@ async function touchSwipe(page, cdp, from, to, steps = 12) {
       await context.close();
     }
 
-    // ── Reduced motion: no slide, the short fade ("Motion" in docs/design/page-shell-and-columns.md) ──
+    // ── Reduced motion: no slide, the short fade ("Motion" in docs/design/page-motion.md) ──
     {
       const { context, page, errors } = await openPage(browser, { width: 390, height: 844 }, { touch: true });
       await page.emulateMedia({ reducedMotion: 'reduce' });

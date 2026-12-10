@@ -23,7 +23,7 @@ body { -webkit-text-size-adjust: 100%; }
 .h5-sheet-panel { padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
 .h5-menu-panel { padding-bottom: max(12px, env(safe-area-inset-bottom)) !important; }
 
-/* Reduced motion, the global rule ("Motion" in docs/design/page-shell-and-columns.md). With the system's "reduce motion" on, no transition and no CSS
+/* Reduced motion, the global rule ("Motion" in docs/design/page-motion.md). With the system's "reduce motion" on, no transition and no CSS
    animation of the page moves: they end at once (their end state, and `animationend` still fires). The page's code asks scripts/h5-shell/motion.mjs,
    the only other place that reads the setting (test/reduced-motion.test.js), and MUI's own motion goes with the theme (theme.mjs `themeFor`).
    Named exceptions, where the motion carries the meaning or is not ours to stop:

@@ -1,4 +1,4 @@
-// The one door of the page to the system's "reduce motion" setting (`prefers-reduced-motion: reduce`; "Motion" in docs/design/page-shell-and-columns.md).
+// The one door of the page to the system's "reduce motion" setting (`prefers-reduced-motion: reduce`; "Motion" in docs/design/page-motion.md).
 // Every part of the page asks here instead of reading the media query itself (test/reduced-motion.test.js fails otherwise; the only other place is the
 // global rule of public/css/h5.css). One media query list and one listener for the whole page: the theme (PageTheme.jsx) switches with it, and so does
 // every part that decides in code (a glide, a spring, a smooth scroll).

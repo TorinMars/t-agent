@@ -1,6 +1,6 @@
 // The page's one rule for the system's "reduce motion" setting (scripts/h5-shell/motion.mjs: one media query list, one listener, the change seen
 // while the page is open) and the decisions of a sheet that follows the finger (scripts/h5-shell/sheet-drag.mjs: when a move is the sheet's, where
-// the sheet is, close or spring back on let-go). "Motion" in docs/design/page-shell-and-columns.md, "Bottom sheets" in docs/design/page-dialogs.md.
+// the sheet is, close or spring back on let-go). "Motion" in docs/design/page-motion.md, "Bottom sheets" in docs/design/page-dialogs.md.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');

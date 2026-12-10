@@ -132,11 +132,10 @@ const TerminalClipboard = (() => {
   function cancel() { clear(); }
 
   // The one write of a user-initiated copy (a page selection, Cmd+C, or a program's copy right after a gesture): the notice when the browser
-  // takes it, else the bar, so the next tap writes it. `writer`: another way to write (the Android app's clipboard for its floating ball's mouse,
-  // whose gesture is no user activation of the page), resolving true when it took the text.
-  function write(item, text, writer = writeText) {
+  // takes it, else the bar, so the next tap writes it.
+  function write(item, text) {
     if (current) clear();
-    return Promise.resolve(writer(text)).then(ok => {
+    return writeText(text).then(ok => {
       if (!item.attached) return false;
       if (ok) tell(copiedMessage(text), 'success');
       else if (!current || current.kind !== 'ask') offer(item, text, 'tap');
@@ -154,22 +153,21 @@ const TerminalClipboard = (() => {
   // isActive: whether this terminal is the one the user sees (only that one may copy or ask). The page passes its own test.
   function attach(term, el, { isActive } = {}) {
     const item = {
-      term, el, attached: true, replaying: false, gestureAt: -Infinity, gestureWriter: null, lastText: null, lastAt: -Infinity, mouseDown: false, selectionCopied: '',
+      term, el, attached: true, replaying: false, gestureAt: -Infinity, lastText: null, lastAt: -Infinity, mouseDown: false, selectionCopied: '',
       isActive: isActive || (() => el.isConnected && !el.hidden && el.style.display !== 'none' && !(el.closest && el.closest('[hidden]'))),
     };
     term.options.macOptionClickForcesSelection = true;
-    // A page selection the user finished (or copies again with Cmd+C). Uses up the gesture: a program cannot copy on the same one. `writer`: see write().
-    const copy = (text, { again = false, writer } = {}) => {
+    // A page selection the user finished (or copies again with Cmd+C). Uses up the gesture: a program cannot copy on the same one.
+    const copy = (text, { again = false } = {}) => {
       if (!text || !item.attached || !item.isActive()) return Promise.resolve(false);
       item.gestureAt = -Infinity;
-      item.gestureWriter = null;
       item.selectionCopied = text;
       if (duplicate(item, text)) {
         // Cmd+C on the text whose write the browser refused: this key press is the gesture the bar waits for.
         if (again && current && current.item === item && current.kind === 'tap' && current.text === text) return confirm();
         return Promise.resolve(true);
       }
-      return write(item, text, writer);
+      return write(item, text);
     };
     term.attachCustomKeyEventHandler(event => {
       const shortcut = (event.metaKey && !event.ctrlKey && !event.altKey) || (event.ctrlKey && event.shiftKey && !event.metaKey && !event.altKey);
@@ -190,7 +188,7 @@ const TerminalClipboard = (() => {
     el.addEventListener('copy', onCopy, true);
     // The user's own gestures on this terminal: a lifted finger, mouse button or pen, and a key press in its xterm textarea. Only real (trusted)
     // events count; page scripts and programs cannot make them. The page also calls `gesture()` for its key bar and on-screen keyboard.
-    const onGesture = event => { if (event.isTrusted) { item.gestureAt = now(); item.gestureWriter = null; } };
+    const onGesture = event => { if (event.isTrusted) item.gestureAt = now(); };
     const GESTURES = ['pointerup', 'mouseup', 'touchend', 'keydown'];
     for (const type of GESTURES) el.addEventListener(type, onGesture, true);
     // Copy on select with a mouse: a press on this terminal, then the button goes up (anywhere: a drag may end outside). The window listener
@@ -213,22 +211,19 @@ const TerminalClipboard = (() => {
       if (current && current.kind === 'ask' && text !== current.text) return true; // the text shown for approval cannot be replaced by later output
       if (duplicate(item, text)) return true; // the same copy twice (pbcopy shim + the program's own OSC 52, or the page's selection of it)
       if (now() - item.gestureAt <= GESTURE_WINDOW_MS) {
-        const writer = item.gestureWriter || undefined;
         item.gestureAt = -Infinity; // one write per gesture
-        item.gestureWriter = null;
-        void write(item, text, writer);
+        void write(item, text);
       } else offer(item, text, 'ask');
       return true;
     });
     return {
-      copy: (text, writer) => copy(text, { writer }),
+      copy: text => copy(text),
       // Replayed history (the saved screen after a reconnect) never copies or asks.
       writeHistory(data, callback) {
         item.replaying = true;
         term.write(data, () => { item.replaying = false; if (callback) callback(); });
       },
-      // `writer`: how the program's copy on this gesture is written (the Android app's floating ball; see write()).
-      gesture(writer) { item.gestureAt = now(); item.gestureWriter = typeof writer === 'function' ? writer : null; },
+      gesture() { item.gestureAt = now(); },
       // The terminal is hidden (another one is shown): its waiting request goes away.
       dismiss() { if (current && current.item === item) clear(); },
       dispose() {

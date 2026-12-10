@@ -358,33 +358,11 @@ test('gestureArea: the handle\'s touch box widened to its screen edge and 8px ta
   assert.equal(gestureArea({ left: 400, top: 10, edge: 'right', viewWidth: 390 }), '400,2,44,88');
 });
 
-test('the Android app\'s floating ball: only well-formed messages are taken, the terminal\'s box, the wheel carries its fraction of a line', async () => {
-  const { ballMessage, carryLines, terminalBox, insideCells, BALL_SCROLL_MAX, BALL_COORD_MAX } = await load();
-  assert.deepEqual(ballMessage({ type: 'state', on: true, form: 'wheel' }), { type: 'state', on: true, form: 'wheel' });
-  assert.deepEqual(ballMessage({ type: 'state', on: false, form: 'normal', extra: 1 }), { type: 'state', on: false, form: 'normal' }, 'unknown fields are dropped');
-  assert.deepEqual(ballMessage({ type: 'scroll', dp: -12.5 }), { type: 'scroll', dp: -12.5 });
-  assert.deepEqual(ballMessage({ type: 'scroll', dp: 1e9 }), { type: 'scroll', dp: BALL_SCROLL_MAX }, 'a scroll is capped');
-  // The app's mouse: the pointer with its button, in CSS px, clamped.
-  for (const phase of ['down', 'move', 'up', 'cancel']) assert.deepEqual(ballMessage({ type: 'mouse', phase, x: 12.5, y: -3 }), { type: 'mouse', phase, x: 12.5, y: -3 });
-  assert.deepEqual(ballMessage({ type: 'mouse', phase: 'move', x: 1e9, y: -1e9, t: 5 }), { type: 'mouse', phase: 'move', x: BALL_COORD_MAX, y: -BALL_COORD_MAX });
-  for (const bad of [null, undefined, 'state', 42, {}, { type: 'state', on: 'yes', form: 'wheel' }, { type: 'state', on: true, form: 'trackball' },
-    { type: 'state', on: true, form: 'mouse' }, { type: 'button', action: 'click' }, { type: 'scroll', dp: Number.NaN }, { type: 'scroll', dp: Infinity },
-    { type: 'scroll', dp: '5' }, { type: 'scroll', dp: 0 }, { type: 'mouse', phase: 'click', x: 1, y: 1 }, { type: 'mouse', phase: 'down', x: Number.NaN, y: 1 },
-    { type: 'mouse', phase: 'down', x: 1, y: Infinity }, { type: 'mouse', phase: 'down', x: '1', y: 1 }, { type: 'mouse', phase: 'down', x: 1 },
-    { type: 'eval', code: 'alert(1)' }]) {
-    assert.equal(ballMessage(bad), null, `refused: ${JSON.stringify(bad)}`);
+test('the Android app\'s floating ball has no bridge to the page any more (removed 2026-12-10)', async () => {
+  const model = await load();
+  for (const gone of ['ballMessage', 'carryLines', 'terminalBox', 'BALL_FORMS', 'BALL_PHASES', 'BALL_SCROLL_MAX', 'BALL_COORD_MAX']) {
+    assert.equal(model[gone], undefined, `${gone} is gone`);
   }
-  // The terminal's box for the app: whole CSS px covering the box, never negative.
-  assert.equal(terminalBox({ left: 0, top: 56.4, right: 390, bottom: 700.2 }), '0,56,390,645');
-  assert.equal(terminalBox({ left: -3, top: -1, right: 10, bottom: 10 }), '0,0,10,10');
-  assert.equal(terminalBox(null), 'none');
-  assert.equal(terminalBox({ left: 5, top: 5, right: 5, bottom: 9 }), 'none');
-  // The app's cursor is kept inside the visible cells.
-  assert.deepEqual(insideCells({ x: -5, y: 900 }, { left: 4, top: 60, right: 386, bottom: 700 }), { x: 4, y: 699.5 });
-  // The wheel: 16px rows, whole lines out, the rest carried; a turn drops the carried part.
-  assert.deepEqual(carryLines(0, 40, 16), { lines: 2, carry: 0.5 });
-  assert.deepEqual(carryLines(0.5, 8, 16), { lines: 1, carry: 0 });
-  assert.deepEqual(carryLines(0.5, -8, 16), { lines: 0, carry: -0.5 }, 'a turn starts from zero');
-  assert.deepEqual(carryLines(-0.5, -8, 16), { lines: -1, carry: 0 });
-  assert.equal(Object.is(carryLines(0, -4, 16).lines, -0), false, 'never -0');
+  // The page's own cursor is still kept inside the visible cells.
+  assert.deepEqual(model.insideCells({ x: -5, y: 900 }, { left: 4, top: 60, right: 386, bottom: 700 }), { x: 4, y: 699.5 });
 });

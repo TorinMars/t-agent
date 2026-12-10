@@ -433,3 +433,4 @@ One line per release, added by `scripts/release.js`. Older notes are in `git log
 > v2.241.0 tcli session: list the person's sessions here and on linked engines, and send one a message (by id or title), opening a stopped or deleted session first, with loop limits, an origin line and a note on its T-Attention task
 > v2.242.0 Android floating ball: the ball follows the finger in every direction (no lane lock) and the region of the finger decides the gesture
 > v2.243.0 The terminal mouse handle has the Android ball's wheel look and scrolling, the pulled-out ball is that ball with a mouse pointer arrow, and the handle is placed anywhere by a long press
+> v2.243.1 Scroll the mouse handle like a mouse wheel (finger down shows newer lines) with an eased, animated glide, and shrink the ball's pointer arrow to 3/4

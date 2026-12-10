@@ -199,7 +199,8 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         // The other orientation: the tool or a swipe that is out ends (its points belong to the old screen); the home is a fraction of the screen, so the
-        // ball takes the same place on the new one.
+        // ball takes the same place on the new one. The touch is cancelled too, so a lift after the turn runs nothing.
+        if (::touch.isInitialized) for (e in touch.cancel(SystemClock.uptimeMillis())) act(e)
         cancelMouse()
         endSwipe()
         if (::shots.isInitialized) shots.dismiss()

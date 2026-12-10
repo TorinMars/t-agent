@@ -124,7 +124,7 @@ class FloatBallActivity : SettingsScreen() {
         for (slot in GestureSlot.entries) {
             val action = now[slot]
             val why = BallGestures.unavailable(action, Build.VERSION.SDK_INT, canScreenshot)
-            val words = getString(MouseView.wordsOf(action)) + (why?.let { " · " + getString(reasonOf(it)) } ?: "")
+            val words = getString(settingWords(action)) + (why?.let { " · " + getString(reasonOf(it)) } ?: "")
             val item = row(getString(slotName(slot)), words) { choose(settings, slot, canScreenshot) }
             MouseView.iconOf(action)?.let { withIcon(item, it) }
         }
@@ -140,7 +140,7 @@ class FloatBallActivity : SettingsScreen() {
     private fun choose(settings: FloatBallSettings, slot: GestureSlot, canScreenshot: Boolean) {
         val choices = BallGestures.choices(slot)
         val reasons = choices.map { BallGestures.unavailable(it, Build.VERSION.SDK_INT, canScreenshot) }
-        val labels = choices.mapIndexed { i, action -> getString(MouseView.wordsOf(action)) + (reasons[i]?.let { " (" + getString(reasonOf(it)) + ")" } ?: "") }
+        val labels = choices.mapIndexed { i, action -> getString(settingWords(action)) + (reasons[i]?.let { " (" + getString(reasonOf(it)) + ")" } ?: "") }
         val adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_single_choice, labels) {
             override fun isEnabled(position: Int): Boolean = reasons[position] == null
             override fun areAllItemsEnabled(): Boolean = false
@@ -160,10 +160,14 @@ class FloatBallActivity : SettingsScreen() {
             .show()
     }
 
+    /** An action's name in Settings: the drag sign's words, but "Open T-Agent" says both of its ways here. */
+    private fun settingWords(action: GestureAction): Int =
+        if (action == GestureAction.OPEN_APP) R.string.gesture_open_app_setting else MouseView.wordsOf(action)
+
     /** What the ball does, one short line per lane or tap that does something, made from the assignment; the long press always moves it. */
     private fun summary(a: GestureAssignment): String {
         val lines = mutableListOf<String>()
-        fun words(action: GestureAction) = getString(MouseView.wordsOf(action))
+        fun words(action: GestureAction) = getString(settingWords(action))
         fun lane(name: Int, short: GestureSlot, long: GestureSlot) {
             val s = a[short]
             val l = a[long]

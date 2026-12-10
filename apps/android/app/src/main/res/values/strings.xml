@@ -400,6 +400,7 @@
     <string name="gesture_notifications">Notifications</string>
     <string name="gesture_quick_settings">Quick settings</string>
     <string name="gesture_open_app">T-Agent</string>
+    <string name="gesture_open_app_setting">Open T-Agent, or back to the previous app</string>
     <string name="gesture_back_to_app">Back to the previous app</string>
     <string name="gesture_select">Select and capture</string>
     <string name="gesture_screenshot">Screenshot</string>

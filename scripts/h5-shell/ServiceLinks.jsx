@@ -2,14 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import ButtonBase from '@mui/material/ButtonBase';
-import Collapse from '@mui/material/Collapse';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
 import Typography from '@mui/material/Typography';
-import { Pill, api, t } from './common.jsx';
+import { Pill, Reveal, api, t } from './common.jsx';
 import { copyText } from './copy-text.mjs';
 import { Actions, Feedback, Field, Hint, Section, SwitchRow, digitsOnly, failure, useFeedback } from './Form.jsx';
 import { SignInOnButton } from './SignInHandover.jsx';
@@ -237,9 +236,9 @@ function JoinDialog({ state, ui, open, onClose, onJoined }) {
                   <ExpandMoreIcon aria-hidden="true" sx={{ transition: 'transform 150ms', transform: more ? 'rotate(180deg)' : 'none' }} />
                 </Box>
               </ButtonBase>
-              <Collapse in={more} id="h5-link-more-body">
+              <Reveal in={more} id="h5-link-more-body">
                 <Box sx={{ pt: 1.5 }}><Field id="h5-link-port" label="Port" value={form.port} onChange={setPort} placeholder={t('e.g. 14002')} disabled={busy} htmlInput={{ inputMode: 'numeric' }} /></Box>
-              </Collapse>
+              </Reveal>
             </Box>
             <Typography id="h5-link-warning" variant="body2" sx={{ color: 'warning.main' }}>{t('The two devices will be able to open each other’s tasks and terminals.')}</Typography>
             <Feedback id="h5-link-join-result" feedback={{ message: error, error: true }} />

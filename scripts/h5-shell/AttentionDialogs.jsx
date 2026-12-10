@@ -9,7 +9,6 @@ import DialogContent from '@mui/material/DialogContent';
 import DialogContentText from '@mui/material/DialogContentText';
 import DialogTitle from '@mui/material/DialogTitle';
 import Checkbox from '@mui/material/Checkbox';
-import Collapse from '@mui/material/Collapse';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import IconButton from '@mui/material/IconButton';
 import LinearProgress from '@mui/material/LinearProgress';
@@ -19,7 +18,7 @@ import RadioGroup from '@mui/material/RadioGroup';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
-import { DialogError, api, deviceText, errorText, named, t } from './common.jsx';
+import { DialogError, Reveal, api, deviceText, errorText, named, t } from './common.jsx';
 import { baseOf } from './attention-feed.mjs';
 import { DeviceTag } from './TaskDrawer.jsx';
 import { Field } from './Form.jsx';
@@ -786,7 +785,7 @@ export function EditDialog({ item, items, fields, movable, tag, owner, state, wi
             </Box>
             <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', flex: '0 0 auto', color: 'text.secondary', transform: moreOpen ? 'rotate(180deg)' : 'none' }}><Icon name="down" size={16} /></Box>
           </ButtonBase>
-          <Collapse in={moreOpen} unmountOnExit>
+          <Reveal in={moreOpen} unmountOnExit>
             <Box id="h5-attention-edit-more" sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1.5 }}>
               {/* The link: an http(s) address or a page path of this app; the server checks it (a refusal shows its message in the error line). */}
               <Field
@@ -837,7 +836,7 @@ export function EditDialog({ item, items, fields, movable, tag, owner, state, wi
                 </>
               ) : null}
             </Box>
-          </Collapse>
+          </Reveal>
         </Box>
         {steps.length ? (
           <Box id="h5-attention-edit-move" role="group" aria-label={t('Order')} sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>

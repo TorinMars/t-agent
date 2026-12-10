@@ -9,6 +9,10 @@
 //   `{ "paths": [...], "contexts": <number of contexts seen> }` (nothing is written by a process that saw no context). The runner turns it into the load record of the script ("Load records" in
 //   docs/design/page-bundles-and-tests.md). Recording never makes a script fail: every step is guarded, and the file is written synchronously
 //   because many scripts end with `process.exit(0)`.
+// - Reduced motion (always on): every browser context the script creates without saying `reducedMotion` gets `reducedMotion: 'reduce'`, so the
+//   page's own animations ("The page's own motion" in docs/design/page-motion.md: a page that fades out while it goes, a list row's copy that fades
+//   where it was, a page that grows from 92%) do not race the script's checks of places, sizes and elements. A script that names `reducedMotion` or
+//   `emulateMedia` anywhere in its source decides for itself and is left alone (the motion scripts measure the motion).
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
@@ -16,7 +20,12 @@ const path = require('node:path');
 const chromePath = process.env.CHROME_PATH;
 const loadsFile = process.env.TA_TEST_LOADS_FILE;
 
-if (chromePath || loadsFile) {
+// The browser script this process runs, and whether it decides the motion itself.
+const script = process.argv.slice(1).find(arg => /-browser\.cjs$/.test(arg));
+let reduceMotion = Boolean(script);
+try { if (script && /reducedMotion|emulateMedia\(/.test(fs.readFileSync(path.resolve(script), 'utf8'))) reduceMotion = false; } catch { /* unreadable: leave it on */ }
+
+if (chromePath || loadsFile || reduceMotion) {
   let playwright = null;
   for (const base of [path.join(process.cwd(), 'node_modules'), path.join(__dirname, '..', 'node_modules')]) {
     try { playwright = require(path.join(base, 'playwright')); break; } catch { /* try the next place */ }
@@ -57,6 +66,27 @@ if (chromePath || loadsFile) {
       } catch { /* ignore */ }
     };
 
+    if (reduceMotion) {
+      // Options get `reducedMotion: 'reduce'` unless they say otherwise: `newContext(options)`, `newPage(options)`, `launchPersistentContext(dir, options)`.
+      const reduce = (options = {}) => (options && typeof options === 'object' && !('reducedMotion' in options) ? { ...options, reducedMotion: 'reduce' } : options);
+      const defaults = (target, name, at) => {
+        try {
+          const original = target[name];
+          if (typeof original !== 'function') return;
+          target[name] = function (...args) { const next = [...args]; next[at] = reduce(next[at]); return original.apply(this, next); };
+        } catch { /* a frozen object: skip */ }
+      };
+      const reduceBrowser = browser => {
+        try {
+          if (!browser || browser.__taReduced) return;
+          Object.defineProperty(browser, '__taReduced', { value: true });
+          defaults(browser, 'newContext', 0);
+          defaults(browser, 'newPage', 0);
+        } catch { /* ignore */ }
+      };
+      defaults(chromium, 'launchPersistentContext', 1);
+      wrap(chromium, 'launch', reduceBrowser);
+    }
     if (chromePath) {
       const launch = chromium.launch.bind(chromium);
       chromium.launch = (options = {}) => launch({ ...options, executablePath: options.executablePath || chromePath });

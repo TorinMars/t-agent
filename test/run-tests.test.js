@@ -758,6 +758,49 @@ const { chromium } = require('playwright');
   } finally { box.cleanup(); }
 });
 
+test('browser preload: a browser script\'s contexts get reduced motion unless they or the script decide it', () => {
+  const stub = `
+const seen = [];
+module.exports = { seen, chromium: {
+  launch: async () => ({ newContext: async options => { seen.push(['context', options]); return {}; }, newPage: async options => { seen.push(['page', options]); return {}; } }),
+  launchPersistentContext: async (dir, options) => { seen.push(['persistent', options]); return {}; },
+} };
+`;
+  const body = `
+const { chromium, seen } = require('playwright');
+(async () => {
+  const browser = await chromium.launch({ headless: true });
+  await browser.newContext({ viewport: { width: 1, height: 1 } });
+  await browser.newContext({ MOTION: 'no-preference' });
+  await browser.newPage();
+  await chromium.launchPersistentContext('/nowhere', {});
+  require('fs').writeFileSync(process.env.TEST_REPORT, JSON.stringify(seen));
+})();
+`;
+  const box = fixture({ 'node_modules/playwright/index.js': stub, 'plain-browser.cjs': body.replace('MOTION', 'reducedMotion'), 'own-browser.cjs': body.replace('MOTION', 'reducedMotion') + '// emulateMedia(\n', 'other.cjs': body.replace('MOTION', 'reducedMotion') });
+  const preload = path.join(ROOT, 'scripts', 'test-browser-preload.cjs');
+  const env = { ...process.env };
+  delete env.TA_TEST_LOADS_FILE; delete env.CHROME_PATH;
+  const run = file => {
+    const report = path.join(box.dir, `${file}.json`);
+    const result = spawnSync(process.execPath, ['--require', preload, file], { cwd: box.dir, encoding: 'utf8', env: { ...env, TEST_REPORT: report } });
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(fs.readFileSync(report, 'utf8'));
+  };
+  try {
+    // plain-browser.cjs names reducedMotion only in one context's options: the source check is about the script, so build it without the word.
+    fs.writeFileSync(path.join(box.dir, 'plain-browser.cjs'), body.replace("{ MOTION: 'no-preference' }", "{ ['reduced' + 'Motion']: 'no-preference' }"));
+    assert.deepEqual(run('plain-browser.cjs'), [
+      ['context', { viewport: { width: 1, height: 1 }, reducedMotion: 'reduce' }],
+      ['context', { reducedMotion: 'no-preference' }],
+      ['page', { reducedMotion: 'reduce' }],
+      ['persistent', { reducedMotion: 'reduce' }],
+    ], 'every context gets reduced motion unless its options say otherwise');
+    assert.deepEqual(run('own-browser.cjs')[0], ['context', { viewport: { width: 1, height: 1 } }], 'a script that decides the motion itself is left alone');
+    assert.deepEqual(run('other.cjs')[0], ['context', { viewport: { width: 1, height: 1 } }], 'only browser scripts');
+  } finally { box.cleanup(); }
+});
+
 // ---------------------------------------------------------------- the real manifest
 
 test('the real area map covers every browser script and every file of the page source folders, and has no dead rule', () => {

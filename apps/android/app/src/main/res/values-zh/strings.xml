@@ -270,6 +270,7 @@
     <string name="vpn_subscription_engine_never">还没有获取</string>
     <string name="vpn_subscription_engine_error">上次获取失败：%1$s</string>
     <string name="vpn_subscription_hours">更新间隔</string>
+    <string name="vpn_subscription_hours_one">1 小时</string>
     <string name="vpn_subscription_hours_value">%1$d 小时</string>
     <string name="vpn_subscription_hours_never">从不（只在点“更新”时）</string>
     <string name="vpn_subscription_remove">移除订阅</string>

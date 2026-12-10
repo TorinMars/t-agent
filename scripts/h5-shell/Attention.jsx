@@ -33,6 +33,7 @@ import { Field } from './Form.jsx';
 import { Icon } from './Icons.jsx';
 import { AttentionGuide } from './AttentionGuide.jsx';
 import { DRAG_SX, useListDrag } from './list-drag.jsx';
+import { useListMotion } from './list-motion.mjs';
 import {
   MAX_INDENT, PRIORITY_LABELS, STATUS_LABELS, buildTree, collapseId, contextOf, engineOf, groupItems, groupOf, hasTree, homeDetail, homeGroups,
   isShownSession, keyOf, moveLocal, overdue, parseKey, readCollapsed, rollbackItems, safeLink, sessionOf, shortTime, statusOfGroup, statusesOfGroup,
@@ -49,7 +50,7 @@ import { AttentionFab } from './AttentionFab.jsx';
 import { BottomSheet } from './BottomSheet.jsx';
 import { AttentionSearch } from './AttentionSearch.jsx';
 import { normalizeRun, wantLog } from './attention-runs.mjs';
-import { DIALOG_RADIUS, TOUCH } from './theme.mjs';
+import { DIALOG_RADIUS, FadeThrough, TOUCH } from './theme.mjs';
 import { REDUCED } from './motion.mjs';
 import { REASON_COLOR, SCHEDULE_DONE, SCHEDULE_FAILED, SCHEDULE_ROUTES, EditDialog, Words, hhmm, readsOf, scheduleCall, when } from './AttentionDialogs.jsx';
 
@@ -604,6 +605,8 @@ function ListState({ id, icon, title, hint, children }) {
 }
 
 // The scrolling list of the sections. It is drawn inside the sheet, so the drag (and its touchmove guard) is set up when the list is there.
+const PAGE_TRANSITION = { transition: FadeThrough };
+const ATTENTION_MOTION = { rows: '.h5-attention-node[data-key]', key: el => el.dataset.key, quiet: '' };
 function GroupList({ room = false, ui, attention, groups, home, timed, lineOf, laterOf, items, fieldsOf, movable, movableOf, tagOf, nameOf, dismiss, showClosed, setShowClosed, collapsed, toggleCollapsed, onOpen, act, busy, move, open, requests, onAnswerRequest, busyOf, sessionOf: sessionFor, shownOf, jump, hint }) {
   const listRef = useRef(null);
   const hostRef = useRef(null);
@@ -612,6 +615,7 @@ function GroupList({ room = false, ui, attention, groups, home, timed, lineOf, l
   moveRef.current = move;
   const spec = useMemo(() => attentionDrag(moveRef), []);
   const drag = useListDrag(listRef, hostRef, liveRef, ui, spec);
+  useListMotion(listRef, ATTENTION_MOTION); // rows that come, go, move and fold ("List motion" in docs/design/page-motion.md), after the drag's own slide
   const ctx = { ui, onOpen, fields: fieldsOf, movable: movableOf, tagOf, nameOf, dismiss, act, busy, collapsed, toggleCollapsed, hold: movable ? drag.hold : null, sessionOf: sessionFor, shownOf, jump, lineOf, laterOf };
   const failed = attention.status === 'ready' && Array.isArray(attention.failed) ? attention.failed : [];
   const offline = attention.status === 'ready' && Array.isArray(attention.offline) ? attention.offline : [];
@@ -1051,11 +1055,11 @@ export function AttentionPanel({ state, ui }) {
       </>
     );
   }
-  // A phone: a full-screen page that comes in from the right, with a back arrow. It is a modal: Escape, the Android back button (back.mjs) close it, the
-  // edit view first.
+  // A phone: a full-screen page with a back arrow, a destination of the bottom navigation that fades through in and out ("Destinations" in
+  // docs/design/page-motion.md). It is a modal: Escape, the Android back button (back.mjs) close it, the edit view first.
   return (
     <Drawer
-      anchor="right" id="h5-attention-sheet" open={open} onClose={close}
+      anchor="right" id="h5-attention-sheet" open={open} onClose={close} slots={PAGE_TRANSITION}
       ModalProps={{ disableScrollLock: true }}
       slotProps={{ paper: { className: 'h5-attention-panel', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'h5-attention-title', sx: { height: '100dvh', width: '100%', backgroundImage: 'none', display: 'flex', flexDirection: 'column', overflow: 'hidden', pt: 'env(safe-area-inset-top)', pb: 'env(safe-area-inset-bottom)' } } }}
     >

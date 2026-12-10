@@ -64,7 +64,10 @@ class SubscriptionTest {
         assertEquals(1765000001000L, view.tokenCreatedMs)
         val none = Subscription.parseView("""{"has_subscription":false,"subscription_hint":"","update_hours":7,"profile":{"updated_at":null,"proxies":0,"groups":[],"error":"The subscription address answered with status 500"},"token":{"has_token":false,"created_at":null}}""")!!
         assertEquals("", none.url)
-        assertEquals("an interval the app does not know is the default", 24, none.updateHours)
+        assertEquals("an interval the app does not know is the default", 1, none.updateHours)
+        assertEquals("the default is one of the choices", true, Subscription.DEFAULT_HOURS in Subscription.HOURS)
+        assertEquals("the choices of the engine, manual last", listOf(1, 6, 12, 24, 48, 0), Subscription.HOURS)
+        assertEquals("a 1-hour answer is understood", 1, Subscription.parseView("""{"has_subscription":true,"update_hours":1}""")!!.updateHours)
         assertNull(none.updatedAtMs)
         assertEquals("The subscription address answered with status 500", none.error)
         assertNull(Subscription.parseView("""{"error":"APP_MAIN_ENGINE_ONLY"}"""))
@@ -81,6 +84,6 @@ class SubscriptionTest {
         assertEquals("Only http and https addresses are allowed", Subscription.errorMessage("""{"error":"VPN_URL_INVALID","message":"Only http and https addresses are allowed"}"""))
         assertNull(Subscription.errorMessage("""{"error":"X"}"""))
         assertNull(Subscription.errorMessage("not json"))
-        assertEquals(listOf(6, 12, 24, 48, 0), Subscription.HOURS)
+        assertEquals(listOf(1, 6, 12, 24, 48, 0), Subscription.HOURS)
     }
 }

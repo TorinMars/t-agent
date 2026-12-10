@@ -55,7 +55,8 @@ let content = WITH_HEADINGS;
 const pageErrors = [];
 
 async function openPage(browser, { viewport, touch }) {
-  const context = await browser.newContext({ viewport, ...(touch ? { isMobile: true, hasTouch: true } : {}), ...(SHOTS ? { deviceScaleFactor: touch ? 3 : 1 } : {}) });
+  // The viewer's zoom steps are checked to animate, so this script names `reducedMotion`: the runner's preload (reduced motion for every browser script) leaves it alone.
+  const context = await browser.newContext({ viewport, reducedMotion: 'no-preference', ...(touch ? { isMobile: true, hasTouch: true } : {}), ...(SHOTS ? { deviceScaleFactor: touch ? 3 : 1 } : {}) });
   const page = await context.newPage();
   page.on('pageerror', error => pageErrors.push(error.message));
   await page.addInitScript(() => {

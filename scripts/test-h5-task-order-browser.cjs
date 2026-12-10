@@ -579,8 +579,8 @@ async function testTouch(browser) {
   await page.locator('#h5-session-menu-actions').first().waitFor();
   await t.closeMenu();
   assert.equal(t.puts(world), saved, `${label}: taps, long presses and swipes save nothing`);
-  // A finger that moves on a row scrolls the list, as before sorting existed. (The drawer has no destination rows below the list any more, and a phone has the New task button at its bottom, so the
-  // window is shorter than before for the list to scroll.)
+  // A finger that moves on a row scrolls the list, as before sorting existed. (The drawer has no destination rows below the list any more, a phone has the New task button at its bottom, and its
+  // tabs, search box and filter row take 220px, so a window of 420px is short enough for the list to scroll and tall enough to show its second row.)
   await page.setViewportSize({ width: 390, height: 420 });
   await t.settle();
   const list = page.locator('#h5-task-list');
@@ -863,7 +863,7 @@ async function testRowHold(browser) {
   }
   assert.equal(t.puts(world), saved, `${label}: nothing saved from the buttons`);
   // A swipe before the hold scrolls the list and drags nothing; held at the bottom edge, a picked-up row scrolls the list. (A window short enough for
-  // the list to scroll now that the drawer has no destination rows below it.)
+  // the list to scroll now that the drawer has no destination rows below it; its tabs, search box and filter row take 220px, so 420px leaves room for rows.)
   await page.setViewportSize({ width: 390, height: 420 });
   await t.settle();
   const list = page.locator('#h5-task-list');

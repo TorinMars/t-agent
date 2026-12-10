@@ -6,12 +6,15 @@ const assert = require('node:assert/strict');
 const http = require('node:http');
 const zlib = require('node:zlib');
 const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
 const express = require('express');
 const Database = require('better-sqlite3');
-const { createVpn, VpnError, fetchProfileDefault, checkUrl, hintOf, inspectProfile, LIMITS } = require('../services/vpn');
+const { createVpn, VpnError, fetchProfileDefault, checkUrl, hintOf, inspectProfile, LIMITS, UPDATE_HOURS, DEFAULT_HOURS, contentKeyOf, CONTENT_SECTIONS } = require('../services/vpn');
 const { createVpnRouter, createVpnAppsRouter, createVpnAppConfigRouter, createVpnProfileRouter, createLimiter } = require('../routes/vpn');
 const { createPhoneAppsMainOnly } = require('../middleware/phone-apps-main-only');
 const { decryptToken } = require('../lib/token-crypto');
+const syncStore = require('../services/settings-sync-store');
 
 const OWNER = 'me';
 const SECRET = 'session-secret';
@@ -77,7 +80,7 @@ test('saving: the address is stored encrypted, the page view has a hint only, an
   const stub = await provider(sends(PROFILE));
   try {
     const { db, service, changes } = make();
-    assert.deepEqual(service.view(OWNER), { has_subscription: false, subscription_hint: '', update_hours: 24, apps: { mode: 'all', count: 0 }, profile: { updated_at: null, proxies: 0, groups: [], error: null }, token: { has_token: false, created_at: null } });
+    assert.deepEqual(service.view(OWNER), { has_subscription: false, subscription_hint: '', update_hours: 1, apps: { mode: 'all', count: 0 }, profile: { updated_at: null, proxies: 0, groups: [], error: null }, token: { has_token: false, created_at: null } });
     const address = `${stub.base}/sub/abcdef-1234`;
     const saved = await service.save(OWNER, { subscription_url: address, update_hours: 12 });
     assert.equal(saved.has_subscription, true);
@@ -105,7 +108,7 @@ test('saving: the address is stored encrypted, the page view has a hint only, an
     assert.deepEqual(changes, ['vpn', 'vpn']);
     assert.equal(stub.hits.length, hitsBefore);
 
-    for (const hours of [5, 7, -1, 1.5, '24', 'x', null, 100]) {
+    for (const hours of [2, 3, 5, 7, -1, 1.5, '24', '1', 'x', null, 100]) {
       await assert.rejects(service.save(OWNER, { update_hours: hours }), error => error.code === 'VPN_HOURS_INVALID', String(hours));
     }
     assert.equal((await service.save(OWNER, { update_hours: 0 })).update_hours, 0, '0 is manual');
@@ -355,6 +358,8 @@ test('route of the subscription in the Android app: read whole, saved with check
       assert.ok(refused.body.message.length > 0, 'the reason is in the message, for the app to show');
     }
     assert.equal((await call(server.base, 'PUT', route, { update_hours: 7 }, asApp)).body.error, 'VPN_HOURS_INVALID');
+    assert.equal((await call(server.base, 'PUT', route, { update_hours: 3 }, asApp)).body.error, 'VPN_HOURS_INVALID', '3 hours is not a choice');
+    assert.equal((await call(server.base, 'PUT', route, { update_hours: 1 }, asApp)).body.update_hours, 1, '1 hour is');
     assert.equal((await call(server.base, 'PUT', route, '{broken', asApp)).body.error, 'VPN_INVALID_REQUEST');
     assert.equal(service.subscriptionUrl(OWNER), address, 'a refused request changes nothing');
 
@@ -601,7 +606,7 @@ test('the apps the VPN carries: checked, stored with the subscription, synced as
   assert.deepEqual(changes, ['vpn'], 'the same list again is no change');
   assert.deepEqual(service.view(OWNER).apps, { mode: 'allow', count: 2 });
   assert.equal(service.view(OWNER).has_subscription, false, 'apps without an address: no subscription');
-  assert.deepEqual(service.exportForSync(OWNER), { subscription_url: '', update_hours: 24, apps: { mode: 'allow', packages: ['com.a.app', 'org.b.app'] } });
+  assert.deepEqual(service.exportForSync(OWNER), { subscription_url: '', apps: { mode: 'allow', packages: ['com.a.app', 'org.b.app'] } }, 'no interval was chosen: none is stored');
   // An address next to it, and the apps survive saving and clearing the address.
   await service.save(OWNER, { subscription_url: 'https://sub.example.com/a-1234' });
   assert.deepEqual(service.getApps(OWNER).packages.length, 2);
@@ -652,4 +657,285 @@ test('route of the apps: the phone reads and sets them with the login; errors ar
     assert.equal((await call(locked.base, 'GET', route)).status, 401);
     assert.equal((await call(locked.base, 'PUT', route, { mode: 'all', packages: [] })).status, 401);
   } finally { await locked.close(); }
+});
+
+// ---- The update interval: 1 hour by default, stored only when chosen ("The setting `vpn:<owner>`" in docs/design/android-vpn.md) ----
+const ADDRESS = 'https://sub.example.com/made-up-1234';
+const storedValue = (db, owner = OWNER) => JSON.parse(decryptToken(rawRow(db, `vpn:${owner}`).value, SECRET));
+const legacy = (db, value) => syncStore.writeState(db, `vpn:${OWNER}`, { subscription_url: ADDRESS, apps: { mode: 'all', packages: [] }, ...value }, SECRET);
+
+test('the interval: 1 hour is the default, 1 is accepted and 3 is refused, the app lists the same choices', async () => {
+  const { db, service, changes } = make({ fetchProfile: async () => ({ status: 200, body: Buffer.from(PROFILE) }) });
+  assert.equal(service.view(OWNER).update_hours, 1, 'no subscription yet: the default');
+  const saved = await service.save(OWNER, { subscription_url: ADDRESS });
+  assert.equal(saved.update_hours, 1, 'a subscription saved without a choice follows the default');
+  assert.deepEqual(storedValue(db), { subscription_url: ADDRESS, apps: { mode: 'all', packages: [] } }, 'the default is not written down');
+  assert.deepEqual(service.exportForSync(OWNER), { subscription_url: ADDRESS, apps: { mode: 'all', packages: [] } }, 'and does not travel');
+  assert.equal(UPDATE_HOURS.join(), '0,1,6,12,24,48');
+  assert.equal(DEFAULT_HOURS, 1);
+  for (const hours of [2, 3, 4, 5, 7, 23, 25, 72, -1, 1.5, '1']) {
+    await assert.rejects(service.save(OWNER, { update_hours: hours }), error => error.code === 'VPN_HOURS_INVALID', String(hours));
+  }
+  assert.equal(service.view(OWNER).update_hours, 1, 'a refused value changes nothing');
+  assert.deepEqual(changes, ['vpn'], 'the sync was told once (the save), not by the refusals');
+  // The app keeps its own copy of the choices (core/Subscription.kt); the engine's list is the authority.
+  const kotlin = fs.readFileSync(path.join(__dirname, '..', 'apps', 'android', 'app', 'src', 'main', 'java', 'local', 'tagent', 'android', 'core', 'Subscription.kt'), 'utf8');
+  const list = /val HOURS: List<Int> = listOf\(([^)]*)\)/.exec(kotlin);
+  assert.ok(list, 'Subscription.HOURS is a listOf(...)');
+  assert.deepEqual([...list[1].split(',').map(item => Number(item.trim()))].sort((x, y) => x - y), [...UPDATE_HOURS], 'the app and the engine offer the same intervals');
+  assert.equal(Number(/const val DEFAULT_HOURS = (\d+)/.exec(kotlin)[1]), DEFAULT_HOURS, 'and the same default');
+});
+
+test('a chosen interval is kept, including 24 and 48; choosing 1 is a choice too', async () => {
+  const { db, service, changes } = make({ fetchProfile: async () => ({ status: 200, body: Buffer.from(PROFILE) }) });
+  await service.save(OWNER, { subscription_url: ADDRESS });
+  assert.equal((await service.save(OWNER, { update_hours: 48 })).update_hours, 48);
+  assert.deepEqual(storedValue(db), { subscription_url: ADDRESS, update_hours: 48, apps: { mode: 'all', packages: [] } });
+  assert.equal((await service.save(OWNER, { update_hours: 24 })).update_hours, 24);
+  assert.deepEqual(storedValue(db), { subscription_url: ADDRESS, update_hours: 24, hours_set: true, apps: { mode: 'all', packages: [] } }, 'a chosen 24 is marked, so it is not mistaken for the old default');
+  // The address changes, the chosen interval stays; the apps change, it stays.
+  await service.save(OWNER, { subscription_url: `${ADDRESS}-new` });
+  service.saveApps(OWNER, { mode: 'deny', packages: ['com.a.app'] });
+  assert.equal(service.view(OWNER).update_hours, 24);
+  assert.deepEqual(service.exportForSync(OWNER), { subscription_url: `${ADDRESS}-new`, update_hours: 24, hours_set: true, apps: { mode: 'deny', packages: ['com.a.app'] } });
+  // A new engine reading the value of another new engine keeps the 24, and the same value written again changes nothing.
+  const peer = make();
+  peer.service.importFromSync(OWNER, service.exportForSync(OWNER));
+  assert.equal(peer.service.view(OWNER).update_hours, 24);
+  const before = changes.length;
+  await service.save(OWNER, { update_hours: 24 });
+  assert.equal(changes.length, before, 'the same choice again is no change');
+  // 1 chosen on purpose is stored (a later change of the default would not move it).
+  await service.save(OWNER, { update_hours: 1 });
+  assert.deepEqual(storedValue(db), { subscription_url: `${ADDRESS}-new`, update_hours: 1, apps: { mode: 'deny', packages: ['com.a.app'] } });
+});
+
+test('the migration: a stored 24 from before is the old default and follows the new one; the other values were choices; it never undoes a new choice', async () => {
+  for (const [stored, expected] of [[24, 1], [12, 12], [6, 6], [48, 48], [0, 0]]) {
+    const { db, service } = make();
+    legacy(db, { update_hours: stored });
+    assert.equal(service.view(OWNER).update_hours, expected, `stored ${stored}`);
+  }
+  const { db, service, clock } = make({ fetchProfile: async () => ({ status: 200, body: Buffer.from(PROFILE) }) });
+  legacy(db, { update_hours: 24 });
+  assert.equal(service.view(OWNER).update_hours, 1, 'the old default follows the new default');
+  assert.deepEqual(service.exportForSync(OWNER), { subscription_url: ADDRESS, apps: { mode: 'all', packages: [] } }, 'and no longer travels as a choice');
+  // It runs once in the sense that it is decided by the stored shape: reading again, or saving something else, gives the same answer.
+  assert.equal(service.view(OWNER).update_hours, 1);
+  service.saveApps(OWNER, { mode: 'allow', packages: ['com.a.app'] });
+  assert.equal(service.view(OWNER).update_hours, 1);
+  assert.equal(storedValue(db).update_hours, undefined, 'the next write drops the old 24');
+  // The person now picks 24: it stays 24 on every later read, save and sync, and is not turned into the default again.
+  await service.save(OWNER, { update_hours: 24 });
+  for (let round = 0; round < 3; round += 1) {
+    assert.equal(service.view(OWNER).update_hours, 24, `round ${round}`);
+    service.saveApps(OWNER, { mode: 'allow', packages: ['com.a.app', `org.b.app${round}`] });
+    await service.save(OWNER, { subscription_url: `${ADDRESS}-${round}` });
+  }
+  assert.equal(service.view(OWNER).update_hours, 24);
+  // From a linked engine that still writes the old default (24 without the mark): it is "not chosen" there as well; with the mark or another value it is a choice.
+  const peer = make();
+  peer.service.importFromSync(OWNER, { subscription_url: ADDRESS, update_hours: 24, apps: { mode: 'all', packages: [] } });
+  assert.equal(peer.service.view(OWNER).update_hours, 1);
+  peer.service.importFromSync(OWNER, { subscription_url: ADDRESS, update_hours: 24, hours_set: true, apps: { mode: 'all', packages: [] } });
+  assert.equal(peer.service.view(OWNER).update_hours, 24);
+  peer.service.importFromSync(OWNER, { subscription_url: ADDRESS, update_hours: 12, apps: { mode: 'all', packages: [] } });
+  assert.equal(peer.service.view(OWNER).update_hours, 12);
+  peer.service.importFromSync(OWNER, { subscription_url: ADDRESS, apps: { mode: 'all', packages: [] } });
+  assert.equal(peer.service.view(OWNER).update_hours, 1, 'a value without an interval is the default');
+  peer.service.importFromSync(OWNER, { subscription_url: ADDRESS, update_hours: 3, apps: { mode: 'all', packages: [] } });
+  assert.equal(peer.service.view(OWNER).update_hours, 1, 'an interval this version does not know is the default');
+  assert.ok(clock.now > 0);
+});
+
+test('the timer with the default: the profile is fetched after 1 hour and not before; a failure is retried after an hour, not sooner', async () => {
+  let count = 0;
+  let fail = false;
+  const { service, clock } = make({ fetchProfile: async () => { count += 1; return fail ? { status: 500, body: Buffer.alloc(0) } : { status: 200, body: Buffer.from(PROFILE) }; } });
+  await service.save(OWNER, { subscription_url: ADDRESS });
+  assert.equal(count, 1);
+  assert.equal(service.view(OWNER).update_hours, 1);
+  for (const minutes of [1, 30, 58]) {
+    clock.now = 1_000_000 + minutes * 60_000;
+    assert.equal(await service.refreshDue(), false, `${minutes} minutes after the fetch`);
+  }
+  assert.equal(count, 1);
+  clock.now = 1_000_000 + 3600_000;
+  assert.equal(await service.refreshDue(), true, 'an hour after the fetch');
+  assert.equal(count, 2);
+  // The fetch ended a few seconds after the tick that started it: the tick an hour later is still due (else the interval would be 70 minutes).
+  const checked = clock.now + 5_000;
+  clock.now = checked;
+  fail = true;
+  await service.refresh(OWNER, { force: false });
+  assert.equal(count, 3);
+  assert.ok(service.view(OWNER).profile.error);
+  for (const minutes of [1, 10, 30, 59]) {
+    clock.now = checked + minutes * 60_000;
+    assert.equal(await service.refreshDue(), false, `${minutes} minutes after a failure`);
+  }
+  clock.now = checked + 3600_000;
+  fail = false;
+  assert.equal(await service.refreshDue(), true, 'a failure is tried again an hour later');
+  assert.equal(count, 4);
+  assert.equal(service.view(OWNER).profile.error, null);
+  // A tick that is a few seconds short of the hour (the fetch took time) counts as due.
+  const ended = clock.now + 4_000;
+  clock.now = ended;
+  await service.refresh(OWNER, { force: false });
+  clock.now = ended + 3600_000 - 4_000;
+  assert.equal(await service.refreshDue(), true, 'the hour counted from the tick, not from the end of the fetch');
+  // 6 hours chosen: nothing in the first 5 hours.
+  await service.save(OWNER, { update_hours: 6 });
+  const mark = clock.now;
+  clock.now = mark + 5 * 3600_000;
+  assert.equal(await service.refreshDue(), false);
+  clock.now = mark + 6 * 3600_000 + 1;
+  assert.equal(await service.refreshDue(), true);
+});
+
+// ---- Only a change of the proxies, groups, rules or providers is a change of the profile ("Refreshes" in docs/design/android-vpn.md) ----
+const BASE = [
+  '# generated for made-up-user',
+  'proxies:',
+  '  - { name: "HK 01", type: ss, server: 192.0.2.1, port: 8388, cipher: aes-128-gcm, password: "made-up-1" }',
+  '  - { name: "JP 01", type: ss, server: 192.0.2.2, port: 8388, cipher: aes-128-gcm, password: "made-up-2" }',
+  'proxy-groups:',
+  '  - { name: Proxy, type: select, proxies: ["HK 01", "JP 01"] }',
+  'proxy-providers:',
+  '  extra: { type: http, url: "https://nodes.example.test/a", path: ./extra.yaml, interval: 3600 }',
+  'rule-providers:',
+  '  ads: { type: http, behavior: domain, url: "https://rules.example.test/ads.yaml", path: ./ads.yaml, interval: 86400 }',
+  'rules:',
+  '  - DOMAIN-SUFFIX,a.example,Proxy',
+  '  - DOMAIN-SUFFIX,b.example,DIRECT',
+  '  - MATCH,Proxy',
+  'dns: { enable: true }',
+  'log-level: info',
+  '',
+].join('\n');
+
+test('the content key: the same for a comment, a header, other top-level keys and the order of keys in a map; another for anything in the five sections', () => {
+  assert.deepEqual([...CONTENT_SECTIONS], ['proxies', 'proxy-groups', 'rules', 'proxy-providers', 'rule-providers']);
+  const key = contentKeyOf(BASE);
+  assert.match(key, /^[0-9a-f]{64}$/);
+  const same = [
+    BASE.replace('# generated for made-up-user', '# generated at 2026-12-11T10:00:00Z, used 12 GB of 100 GB, expires 2027-01-01'),
+    `# traffic: 1 GB\n${BASE}`,
+    BASE.replace('log-level: info', 'log-level: debug\nsubscription-userinfo: upload=1; download=2; total=3'),
+    BASE.replace('dns: { enable: true }', 'dns: { enable: false }'),
+    BASE.replace('dns: { enable: true }\n', ''),
+    BASE.replace('{ name: "HK 01", type: ss, server: 192.0.2.1, port: 8388, cipher: aes-128-gcm, password: "made-up-1" }', '{ password: "made-up-1", cipher: aes-128-gcm, port: 8388, server: 192.0.2.1, type: ss, name: "HK 01" }'),
+    BASE.replace(/\n$/, '\r\n'),
+  ];
+  same.forEach((text, index) => assert.equal(contentKeyOf(text), key, `same content ${index}`));
+  const different = [
+    BASE.replace('192.0.2.1', '192.0.2.9'), // a proxy
+    BASE.replace('password: "made-up-2"', 'password: "made-up-3"'),
+    BASE.replace('proxies: ["HK 01", "JP 01"]', 'proxies: ["JP 01", "HK 01"]'), // the order of the members of a group
+    BASE.replace('proxies: ["HK 01", "JP 01"]', 'proxies: ["HK 01"]'), // a member
+    BASE.replace('  - DOMAIN-SUFFIX,b.example,DIRECT\n', ''), // a rule
+    BASE.replace('  - DOMAIN-SUFFIX,a.example,Proxy\n  - DOMAIN-SUFFIX,b.example,DIRECT\n', '  - DOMAIN-SUFFIX,b.example,DIRECT\n  - DOMAIN-SUFFIX,a.example,Proxy\n'), // the order of the rules
+    BASE.replace('nodes.example.test/a', 'nodes.example.test/b'), // a proxy provider
+    BASE.replace('ads.yaml", path', 'ads2.yaml", path'), // a rule provider
+    BASE.replace('rule-providers:\n  ads: { type: http, behavior: domain, url: "https://rules.example.test/ads.yaml", path: ./ads.yaml, interval: 86400 }\n', ''), // a section removed
+  ];
+  const keys = different.map(text => contentKeyOf(text));
+  keys.forEach((other, index) => assert.notEqual(other, key, `changed content ${index}`));
+  assert.equal(new Set(keys).size, keys.length, 'each change is another key');
+  // A text that is not a map has the key of its own text: any change of it counts, nothing is missed.
+  for (const text of ['a: [unclosed', 'just text', '- a\n- b\n', '']) {
+    assert.equal(contentKeyOf(text), contentKeyOf(text));
+    assert.match(contentKeyOf(text), /^raw:[0-9a-f]{64}$/, JSON.stringify(text));
+  }
+  assert.notEqual(contentKeyOf('a: [unclosed'), contentKeyOf('a: [unclosed2'));
+  assert.equal(contentKeyOf('# one\njust text'), contentKeyOf('# one\njust text'));
+  assert.notEqual(contentKeyOf('# one\njust text'), contentKeyOf('# two\njust text'), 'a text that does not parse: even a comment is a change');
+});
+
+test('only the content tells the app: a changed comment, usage line or dns renews the copy and its ETag but sends no event; a changed node, member, rule, order or provider does', async () => {
+  const told = [];
+  let body = BASE;
+  const { service, clock, db } = make({ event: (owner, topic) => told.push([owner, topic]), fetchProfile: async () => ({ status: 200, body: Buffer.from(body) }) });
+  const digest = text => crypto.createHash('sha256').update(text).digest('hex');
+  await service.save(OWNER, { subscription_url: ADDRESS });
+  assert.deepEqual(told, [[OWNER, 'vpn-profile']], 'a new subscription: an event, as before');
+  const first = await service.profile(OWNER);
+  const cacheOf = () => JSON.parse(decryptToken(rawRow(db, `vpn_profile_v1:${OWNER}`).value, SECRET));
+  assert.equal(cacheOf().content_key, contentKeyOf(BASE), 'the cache keeps the key');
+  const firstUpdated = service.view(OWNER).profile.updated_at;
+
+  const quiet = [
+    BASE.replace('# generated for made-up-user', '# generated at 2026-12-11T11:00:00Z'),
+    `# usage: 3 GB of 100 GB\n${BASE}`,
+    BASE.replace('log-level: info', 'log-level: warning'),
+    BASE.replace('dns: { enable: true }', 'dns: { enable: true, ipv6: true }'),
+  ];
+  for (const [index, text] of quiet.entries()) {
+    body = text;
+    clock.now += 3600_000;
+    assert.equal(await service.refreshDue(), true);
+    assert.equal(told.length, 1, `no event for the quiet change ${index}`);
+    const served = await service.profile(OWNER);
+    assert.equal(served.text, text, 'the newest text is served');
+    assert.equal(served.sha256, digest(text), 'with its own ETag');
+    assert.notEqual(served.sha256, first.sha256);
+    assert.equal(cacheOf().content_key, contentKeyOf(BASE), 'the content key did not move');
+      }
+  assert.ok(service.view(OWNER).profile.updated_at > firstUpdated, 'updated_at moves when the text changed');
+  assert.deepEqual(service.cachedProfile(OWNER).content_key, contentKeyOf(BASE), 'the twin of the main engine gets the key beside the text');
+  assert.equal(service.cachedProfile(OWNER).text, quiet.at(-1));
+
+  const loud = [
+    BASE.replace('192.0.2.1', '192.0.2.8'),
+    BASE.replace('proxies: ["HK 01", "JP 01"]', 'proxies: ["JP 01", "HK 01"]'),
+    BASE.replace('  - DOMAIN-SUFFIX,b.example,DIRECT\n', '  - DOMAIN-SUFFIX,b.example,REJECT\n'),
+    BASE.replace('rule-providers:', 'rule-providers:\n  more: { type: http, behavior: domain, url: "https://rules.example.test/more.yaml", path: ./more.yaml, interval: 86400 }'),
+    BASE.replace('nodes.example.test/a', 'nodes.example.test/z'),
+  ];
+  for (const [index, text] of loud.entries()) {
+    const before = told.length;
+    body = text;
+    clock.now += 3600_000;
+    assert.equal(await service.refreshDue(), true);
+    assert.equal(told.length, before + 1, `an event for the change ${index}`);
+    assert.deepEqual(told.at(-1), [OWNER, 'vpn-profile']);
+    body = BASE; // back to the base: another change of content
+    clock.now += 3600_000;
+    await service.refreshDue();
+    assert.equal(told.length, before + 2, `and for the way back ${index}`);
+  }
+
+  // Set again with another address and removed: events as before.
+  const count = told.length;
+  await service.save(OWNER, { subscription_url: `${ADDRESS}-other` });
+  assert.equal(told.length, count + 1, 'another address: an event');
+  await service.save(OWNER, { subscription_url: '' });
+  assert.equal(told.length, count + 2, 'removed: an event');
+  assert.deepEqual(told.at(-1), [OWNER, 'vpn-profile']);
+});
+
+test('the update of the phone (?refresh=1) takes the newest text whatever the key; a copy cached before the key existed is compared by the key of its text', async () => {
+  const told = [];
+  let body = BASE;
+  const { service, clock, db } = make({ event: (owner, topic) => told.push([owner, topic]), fetchProfile: async () => ({ status: 200, body: Buffer.from(body) }) });
+  await service.save(OWNER, { subscription_url: ADDRESS });
+  body = BASE.replace('log-level: info', 'log-level: silent');
+  clock.now += 60_000;
+  const answer = await service.profile(OWNER, { refresh: true });
+  assert.equal(answer.text, body, 'Update gives the new text although only log-level changed');
+  assert.equal(told.length, 1, 'and still no event: the phone asked itself');
+  // A cache of an older version has no content_key: a comment change after the upgrade must not be an event.
+  const old = JSON.parse(decryptToken(rawRow(db, `vpn_profile_v1:${OWNER}`).value, SECRET));
+  delete old.content_key;
+  syncStore.writeState(db, `vpn_profile_v1:${OWNER}`, old, SECRET);
+  assert.equal(service.cachedProfile(OWNER).content_key, contentKeyOf(body), 'made from the text');
+  body = `# new comment\n${body}`;
+  clock.now += 60_000;
+  await service.refresh(OWNER);
+  assert.equal(told.length, 1, 'a comment after the upgrade: no event');
+  body = body.replace('192.0.2.2', '192.0.2.3');
+  clock.now += 60_000;
+  await service.refresh(OWNER);
+  assert.equal(told.length, 2, 'a node: an event');
 });

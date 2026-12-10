@@ -32,7 +32,8 @@ import { NAV_WIDTH } from './columns.mjs';
 import { overlay } from './Columns.jsx';
 import { SwitchRow } from './Form.jsx';
 import TextField from './TextField.jsx';
-import { MotionSlide, TOUCH } from './theme.mjs';
+import { FadeThrough, MotionSlide, TOUCH } from './theme.mjs';
+import { useLeaveWith, usePageMotion, usePresence } from './motion.mjs';
 import { BACKSPACE, Keyboard, SHIFT, chars, rowsFor } from './Osk.jsx';
 import { AUTO_CHECK_MS, alignSpelling, diffWords, hintText, mistakeTag, nearMiss, normWord, partsOf, spellCheck, spellingNote, spellingPattern, suggestedGrade, typedInFull } from './learn-grade.mjs';
 import { BUILD_HIDDEN, availableModes, builtAnswer, exerciseFor, exerciseKey, gapFor, goalProgress, hintTile, levelNote, gapLayout, maskedContext, minutesFor, modeOf, pickedNote, sentenceGap, slotLayout, tilesFor } from './learn-model.mjs';
@@ -120,9 +121,16 @@ function ListenSlot({ ui, onClose, ...props }) {
   return <ListenBoundary onFailed={failed}><Suspense fallback={null}><ListenLazy ui={ui} onClose={onClose} {...props} /></Suspense></ListenBoundary>;
 }
 
+// A destination: it fades through in, and once closed it stays drawn (inert) for its short fade out ("The page's own motion" in docs/design/page-motion.md).
+// `LearnShown` tells the page whether it is still open and how to say its fade out ended.
+const LearnShown = createContext({ open: true, done: () => {} });
+const PAGE_TRANSITION = { transition: FadeThrough };
 export function LearnPage({ state, ui }) {
-  if (!state.learnOpen) return null;
-  return <Learn state={state} ui={ui} />;
+  const open = Boolean(state.learnOpen);
+  const [present, done] = usePresence(open);
+  const shown = useMemo(() => ({ open, done }), [open, done]);
+  if (!present) return null;
+  return <LearnShown.Provider value={shown}><Learn state={state} ui={ui} /></LearnShown.Provider>;
 }
 
 function useLearnData() {
@@ -225,6 +233,8 @@ function useSpeech(settings, ui) {
 
 function Learn({ state, ui }) {
   const phone = !state.wide;
+  const page = useContext(LearnShown);
+  usePageMotion(page.open, 'h5-learn', page.done, { enabled: !phone });
   const keys = state.input === 'pointer' || Boolean(state.hasKeyboard);
   const data = useLearnData();
   const speech = useSpeech(data.settings, ui);
@@ -327,7 +337,8 @@ function Learn({ state, ui }) {
   if (coachSupport === null) {
     // One request decides between the coach and the home: a quiet "Loading…" until it answers (no home that turns into the coach).
     return phone ? (
-      <Dialog id="h5-learn-mode" data-surface="learn" open fullScreen onClose={close} aria-label={t('Learn English')} sx={PHONE_ROOT} slotProps={{ paper: { className: 'h5-learn-mode-page', sx: PAPER } }}>
+      <Dialog id="h5-learn-mode" data-surface="learn" open={page.open} fullScreen onClose={close} aria-label={t('Learn English')} sx={PHONE_ROOT} slots={PAGE_TRANSITION}
+        slotProps={{ transition: { onExited: page.done }, paper: { className: 'h5-learn-mode-page', sx: PAPER } }}>
         <Typography id="h5-learn-loading" variant="body2" color="text.secondary" sx={{ p: 3 }}>{t('Loading…')}</Typography>
       </Dialog>
     ) : (
@@ -493,6 +504,8 @@ function ImeNotice({ onOk, field }) {
 // her (`#h5-learn-mode`, like a mode over the home), so each is a modal of its own and one back press closes one (back.mjs). Back (and Escape) on her closes Learn, on a screen
 // it goes through `leave` back to her. She stays drawn under a screen; a view of hers with a practice result (a new `seq`) draws her again.
 function CoachLearnPhone({ view, back, leave, close, ...common }) {
+  const page = useContext(LearnShown);
+  useLeaveWith(page.open, LEAVE_WITH);
   const chat = useRef(COACH_HOME);
   if (view.kind === 'chat') chat.current = view;
   const screen = view.kind === 'chat' ? null : view;
@@ -500,8 +513,8 @@ function CoachLearnPhone({ view, back, leave, close, ...common }) {
   if (screen) last.current = screen;
   return (
     <>
-      <Dialog id="h5-learn" data-surface="learn" open fullScreen onClose={close} aria-labelledby="h5-learn-coach-title" data-coach="only" sx={PHONE_ROOT}
-        slotProps={{ paper: { className: 'h5-learn-page', sx: PAPER } }}>
+      <Dialog id="h5-learn" data-surface="learn" open={page.open} fullScreen onClose={close} aria-labelledby="h5-learn-coach-title" data-coach="only" sx={PHONE_ROOT}
+        slots={PAGE_TRANSITION} slotProps={{ transition: { onExited: page.done }, paper: { className: 'h5-learn-page', sx: PAPER } }}>
         <ViewBody key={chat.current.seq} view={chat.current} back={back} covered={Boolean(screen)} {...common} />
       </Dialog>
       <Dialog id="h5-learn-mode" data-surface="learn:mode" open={Boolean(screen)} fullScreen onClose={leave} aria-labelledby="h5-learn-view-title" sx={PHONE_ROOT}
@@ -512,13 +525,17 @@ function CoachLearnPhone({ view, back, leave, close, ...common }) {
   );
 }
 
+const LEAVE_WITH = ['h5-learn-mode']; // a mode's page over the home fades out with Learn
 function PhoneLearn({ view, close, home, back, leave, ...common }) {
+  const page = useContext(LearnShown);
+  useLeaveWith(page.open, LEAVE_WITH);
   const last = useRef(null);
   if (view) last.current = view;
   // Back (and Escape) on Earlier chats returns to the chat it was opened from, a series to the coach (`leaveView` of Learn); others to the home.
   return (
     <>
-      <Dialog id="h5-learn" data-surface="learn" open fullScreen onClose={close} aria-labelledby="h5-learn-title" sx={PHONE_ROOT} slotProps={{ paper: { className: 'h5-learn-page', sx: PAPER } }}>
+      <Dialog id="h5-learn" data-surface="learn" open={page.open} fullScreen onClose={close} aria-labelledby="h5-learn-title" sx={PHONE_ROOT} slots={PAGE_TRANSITION}
+        slotProps={{ transition: { onExited: page.done }, paper: { className: 'h5-learn-page', sx: PAPER } }}>
         <AppBar position="static" color="default" enableColorOnDark elevation={0} sx={{ borderBottom: 1, borderColor: 'divider', flexShrink: 0 }}>
           <Toolbar disableGutters sx={{ minHeight: 56, px: 0.5, gap: 0.5 }}>
             <IconButton id="h5-learn-close" onClick={close} {...named(t('Back'))}><Icon name="back" size={22} /></IconButton>

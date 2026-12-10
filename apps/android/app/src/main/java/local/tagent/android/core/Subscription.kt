@@ -11,9 +11,11 @@ object Subscription {
     /** The same limit as the engine's check (services/vpn.js `checkUrl`). */
     const val MAX_CHARS = 2048
 
-    /** The update intervals the engine accepts, in the order of the choice (0 = manual only). */
-    val HOURS: List<Int> = listOf(6, 12, 24, 48, 0)
-    const val DEFAULT_HOURS = 24
+    /** The update intervals the engine accepts (services/vpn.js `UPDATE_HOURS`, the authority; test/vpn.test.js checks both lists agree), in the order of the choice (0 = manual only). */
+    val HOURS: List<Int> = listOf(1, 6, 12, 24, 48, 0)
+
+    /** The interval of a person who never chose one (services/vpn.js `DEFAULT_HOURS`); the engine's answer always carries the interval in effect. */
+    const val DEFAULT_HOURS = 1
 
     private const val BULLETS = "••••••••"
 

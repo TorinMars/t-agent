@@ -3,7 +3,7 @@ import { createTheme, keyframes } from '@mui/material/styles';
 import { blue } from '@mui/material/colors';
 import Fade from '@mui/material/Fade';
 import Slide from '@mui/material/Slide';
-import { SOFT_FADE, useReducedMotion } from './motion.mjs';
+import { DURATION, EASING, PAGE_SCALE, SOFT_FADE, play, useReducedMotion } from './motion.mjs';
 
 // On a touch screen (input mode 'touch', `<html data-input="touch">`, set by entry.jsx before the first render) every button, list row, checkbox and
 // text input is at least 44 x 44px, the size of a fingertip (Apple HIG 44pt, WCAG 2.5.5). A computer (input mode 'pointer') keeps the compact sizes.
@@ -127,6 +127,22 @@ export const MotionSlide = forwardRef(function MotionSlide(props, ref) {
 });
 export const MotionFade = forwardRef(function MotionFade(props, ref) {
   return createElement(useReducedMotion() ? SoftFade : Fade, { ...props, ref });
+});
+// A destination page that is a MUI modal (Settings, Learn and T-Attention on a phone): MD2 fade through ("The page's own motion" in docs/design/page-motion.md).
+// MUI's Fade gives the opacity (in DURATION.pageIn with the decelerate curve, out in DURATION.pageOut with the accelerate curve: a CSS transition, so a
+// change in the middle turns from where it is) and the page grows from 92% as it comes (a Web Animation of its transform).
+const PAGE_TIMEOUT = { enter: DURATION.pageIn, exit: DURATION.pageOut };
+const PAGE_EASING = { enter: EASING.decelerate, exit: EASING.accelerate };
+const REDUCED_PAGE = { enter: SOFT_FADE.enter, exit: 0 };
+export const FadeThrough = forwardRef(function FadeThrough({ direction, container, easing, timeout, onEnter, ...props }, ref) {
+  const reduce = useReducedMotion();
+  // Reduced motion: a short fade in, and gone at once (motion.mjs `play`, an exit).
+  if (reduce) return createElement(Fade, { ...props, onEnter, ref, timeout: REDUCED_PAGE, disablePrefersReducedMotion: true, 'data-motion': 'keep' });
+  const enter = (node, appearing) => {
+    play(node, 'page-in', [{ transform: `scale(${PAGE_SCALE})` }, { transform: 'none' }], { duration: DURATION.pageIn, easing: EASING.decelerate });
+    if (onEnter) onEnter(node, appearing);
+  };
+  return createElement(Fade, { ...props, ref, onEnter: enter, timeout: PAGE_TIMEOUT, easing: PAGE_EASING });
 });
 const FADING = { defaultProps: { slots: { transition: SoftFade } } };
 const spin = keyframes`from { transform: rotate(0deg); } to { transform: rotate(360deg); }`;

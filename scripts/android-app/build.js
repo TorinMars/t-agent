@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 // Builds the Android app (apps/android) into apps/android/dist/t-agent.apk with Gradle, and writes dist/t-agent.json beside it
 // ({ version, version_code, built_at, size, sha256 }). See apps/android/README.md.
+// A release build is checked after R8 ("The release build" in docs/design/android-app-delta.md): every class the manifest and the app's XML name, the
+// native methods and the library classes the app imports from the libraries kept whole are in R8's mapping, and every resource the app declares is in
+// the APK. R8's mapping is kept as dist/mapping/t-agent-<version>-mapping.txt.gz, and a note says what a phone on the previous build fetches (a delta).
 //
 //   node scripts/android-app/build.js            release APK (signed with apps/android/signing.properties, else the debug keystore)
 //   node scripts/android-app/build.js --debug    debug APK
@@ -14,6 +17,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const zlib = require('node:zlib');
 const { spawnSync } = require('node:child_process');
 
 const ROOT = path.join(__dirname, '..', '..');
@@ -119,6 +123,179 @@ function checkCoreInApk(apk, { core = path.join(APP_DIR, 'app', 'src', 'main', '
   return null;
 }
 
+// --- Checks of the release build after R8 and resource shrinking. ---
+
+// The class names in R8's mapping (the original names: "a.b.C -> x.y:").
+function mappingClasses(text) {
+  const names = new Set();
+  for (const line of String(text).split('\n')) {
+    const match = /^([^\s#][^\s]*) -> [^\s]+:$/.exec(line);
+    if (match) names.add(match[1]);
+  }
+  return names;
+}
+
+// The lines of one class in R8's mapping (its members), without the class line.
+function mappingBlock(mapping, name) {
+  const lines = String(mapping).split('\n');
+  const start = lines.findIndex(line => line.startsWith(`${name} -> `));
+  const out = [];
+  if (start < 0) return out;
+  for (let index = start + 1; index < lines.length && /^[\s#]/.test(lines[index]); index += 1) out.push(lines[index]);
+  return out;
+}
+
+// The classes a merged manifest names: the application and its components (activity-alias by its target), and androidx.startup's initializers.
+function manifestClasses(xml) {
+  const names = new Set();
+  const pkg = (/<manifest\b[^>]*\bpackage="([^"]+)"/.exec(xml) || [])[1] || '';
+  const full = name => (name.startsWith('.') ? pkg + name : name);
+  for (const match of String(xml).matchAll(/<(application|activity-alias|activity|service|receiver|provider)\b([^>]*)>/g)) {
+    const attribute = match[1] === 'activity-alias' ? 'targetActivity' : 'name';
+    const value = (new RegExp(`android:${attribute}="([^"]+)"`).exec(match[2]) || [])[1];
+    if (value) names.add(full(value));
+  }
+  for (const match of String(xml).matchAll(/<meta-data\b([^>]*)>/g)) {
+    if (/android:value="androidx\.startup"/.test(match[1])) names.add((/android:name="([^"]+)"/.exec(match[1]) || [])[1]);
+  }
+  names.delete(undefined);
+  return names;
+}
+
+const listFiles = dir => {
+  const out = [];
+  const walk = sub => {
+    let entries = [];
+    try { entries = fs.readdirSync(sub, { withFileTypes: true }); } catch { return; }
+    for (const entry of entries) {
+      const file = path.join(sub, entry.name);
+      if (entry.isDirectory()) walk(file); else out.push(file);
+    }
+  };
+  walk(dir);
+  return out.sort();
+};
+
+// The classes the app's own XML names: views by their tag, `class=`, `actionViewClass=` and `actionProviderClass=` (layouts, menus, res/xml).
+function resourceClasses(resDir) {
+  const names = new Set();
+  for (const file of listFiles(resDir).filter(name => name.endsWith('.xml'))) {
+    const text = fs.readFileSync(file, 'utf8');
+    for (const match of text.matchAll(/<([a-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_$]+)+)[\s/>]/g)) names.add(match[1]);
+    for (const match of text.matchAll(/\b(?:class|actionViewClass|actionProviderClass)="([A-Za-z0-9_.$]+)"/g)) if (match[1].includes('.')) names.add(match[1]);
+  }
+  return names;
+}
+
+// The classes of the app's sources with native methods (the launcher library's JNI names: Java_<class>_<method>), with those methods.
+function nativeClasses(javaDir) {
+  const out = new Map();
+  for (const file of listFiles(javaDir).filter(name => name.endsWith('.kt'))) {
+    const text = fs.readFileSync(file, 'utf8');
+    const methods = [...text.matchAll(/\bexternal fun (\w+)/g)].map(match => match[1]);
+    if (!methods.length) continue;
+    const pkg = (/^package ([\w.]+)/m.exec(text) || [])[1];
+    out.set(`${pkg}.${path.basename(file, '.kt')}`, methods);
+  }
+  return out;
+}
+
+// The library classes the app's sources import from the libraries proguard-rules.pro keeps whole (the YAML engine of the VPN profile, the scanner).
+const KEPT_LIBRARIES = /^import ((?:org\.snakeyaml|com\.journeyapps|com\.google\.zxing)\.[\w.]+)$/gm;
+function importedKeptClasses(javaDir) {
+  const names = new Set();
+  for (const file of listFiles(javaDir).filter(name => name.endsWith('.kt'))) {
+    for (const match of fs.readFileSync(file, 'utf8').matchAll(KEPT_LIBRARIES)) names.add(match[1]);
+  }
+  return names;
+}
+
+// The resources the app declares in src/main/res, as "type/name" (file resources by folder, values by element).
+const VALUE_TYPES = { string: 'string', color: 'color', dimen: 'dimen', style: 'style', plurals: 'plurals', 'string-array': 'array', 'integer-array': 'array', array: 'array', integer: 'integer', bool: 'bool' };
+function declaredResources(resDir) {
+  const names = new Set();
+  for (const file of listFiles(resDir)) {
+    const folder = path.basename(path.dirname(file));
+    const type = folder.split('-')[0];
+    if (type === 'values') {
+      for (const match of fs.readFileSync(file, 'utf8').matchAll(/<([a-z-]+)\s+name="([^"]+)"/g)) if (VALUE_TYPES[match[1]]) names.add(`${VALUE_TYPES[match[1]]}/${match[2]}`);
+    } else {
+      names.add(`${type}/${path.basename(file).replace(/\..*$/, '')}`);
+    }
+  }
+  return names;
+}
+
+// "type/name" of every resource in an APK, from `aapt2 dump resources`.
+function apkResources(dump) {
+  const names = new Set();
+  for (const match of String(dump).matchAll(/^\s+resource 0x[0-9a-f]+ ([\w.-]+\/[\w.$-]+)/gm)) names.add(match[1]);
+  return names;
+}
+
+// aapt2 of the newest build tools of the SDK, or null.
+function findAapt2(sdk) {
+  const dir = path.join(sdk, 'build-tools');
+  let versions = [];
+  try { versions = fs.readdirSync(dir).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })); } catch { return null; }
+  for (const version of versions.reverse()) {
+    const tool = path.join(dir, version, process.platform === 'win32' ? 'aapt2.exe' : 'aapt2');
+    if (fs.existsSync(tool)) return tool;
+  }
+  return null;
+}
+
+// The problems of a release build after R8 (an empty list when it is sound). `mapping`: R8's mapping text; `seeds`: R8's seeds.txt (what the keep rules
+// kept, with its name); `manifest`: the merged manifest; `resources`: the APK's resource names (null when aapt2 is missing: then it says so).
+function releaseProblems({ mapping, seeds, manifest, resources, resDir, javaDir }) {
+  const problems = [];
+  const classes = mappingClasses(mapping);
+  if (!classes.size) return ['R8 wrote no mapping'];
+  for (const name of [...manifestClasses(manifest), ...resourceClasses(resDir), ...importedKeptClasses(javaDir)]) {
+    if (!classes.has(name)) problems.push(`${name} (named by the manifest, the app's XML or its sources) is not in the release build`);
+  }
+  for (const [name, methods] of nativeClasses(javaDir)) {
+    if (!classes.has(name)) { problems.push(`${name} with native methods is not in the release build`); continue; }
+    // A native method has no code, so the mapping lists it only when it is renamed; seeds.txt lists it when a keep rule holds its name.
+    const block = mappingBlock(mapping, name);
+    for (const method of methods) {
+      const kept = String(seeds).split('\n').some(line => line.startsWith(`${name}: `) && new RegExp(`\\s${method}\\(`).test(line));
+      const renamed = block.some(line => new RegExp(`[\\s:.]${method}\\(.*\\) -> (?!${method}$)`).test(line));
+      if (!kept || renamed) problems.push(`the native method ${name}.${method} is not kept with its name (the launcher's JNI name)`);
+    }
+  }
+  if (resources === null) problems.push('aapt2 was not found: the resources of the release build were not checked');
+  else for (const name of declaredResources(resDir)) if (!resources.has(name)) problems.push(`the resource ${name} was removed from the release build`);
+  return problems;
+}
+
+// R8's mapping of a release build, kept in dist/mapping/ (git-ignored) so that a stack trace of that version can be read; the newest KEEP_MAPPINGS stay.
+const KEEP_MAPPINGS = 60;
+function keepMapping(mappingFile, version, dir = path.join(DIST_DIR, 'mapping')) {
+  fs.mkdirSync(dir, { recursive: true });
+  const target = path.join(dir, `t-agent-${version}-mapping.txt.gz`);
+  fs.writeFileSync(target, zlib.gzipSync(fs.readFileSync(mappingFile), { level: 9 }));
+  const kept = fs.readdirSync(dir).filter(name => /^t-agent-\d+\.\d+\.\d+-mapping\.txt\.gz$/.test(name))
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  for (const name of kept.slice(0, Math.max(0, kept.length - KEEP_MAPPINGS))) fs.rmSync(path.join(dir, name), { force: true });
+  return target;
+}
+
+const megabytes = bytes => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+
+// The note about delta updates: what a phone with the previous build (dist/t-agent.apk before this build) fetches to get this one. A core that is not
+// reused any more (its compressed bytes changed: a new core, another deflater from an AGP or JDK change) is named, so the loss is seen.
+function deltaNote(previousApk, previousVersion, builtApk) {
+  if (!fs.existsSync(previousApk)) return null;
+  let result;
+  try { result = require('../../services/apk-delta').compareFiles(previousApk, builtApk); } catch (error) { return `no delta from ${previousVersion || 'the previous build'}: ${error.reason || error.message}`; }
+  const share = Math.round((result.reused / result.size) * 100);
+  const core = 'lib/arm64-v8a/libtagentcore.so';
+  const lines = [`a phone on ${previousVersion || 'the previous build'} fetches ${megabytes(result.fetch)} of ${megabytes(result.size)} (${share}% reused: ${result.entries.join(', ') || 'nothing'})`];
+  if (!result.entries.includes(core)) lines.push(`the VPN core is not reused: its compressed bytes differ from ${previousVersion || 'the previous build'} (a new core, or another deflater after an AGP or JDK change), so this update fetches it whole`);
+  return lines.join('\n');
+}
+
 function fail(message) {
   console.error(`build-android: ${message}`);
   process.exit(1);
@@ -168,8 +345,36 @@ function main(argv = process.argv.slice(2)) {
   if (!fs.existsSync(built)) return fail(`Gradle finished but ${path.relative(ROOT, built)} does not exist`);
   const coreProblem = checkCoreInApk(built);
   if (coreProblem) return fail(coreProblem);
+  let mappingFile = null;
+  if (!options.debug) {
+    mappingFile = path.join(APP_DIR, 'app', 'build', 'outputs', 'mapping', 'release', 'mapping.txt');
+    const manifestFile = path.join(APP_DIR, 'app', 'build', 'intermediates', 'merged_manifests', 'release', 'processReleaseManifest', 'AndroidManifest.xml');
+    const aapt2 = findAapt2(sdk);
+    const dump = aapt2 ? spawnSync(aapt2, ['dump', 'resources', built], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 }) : null;
+    let problems;
+    try {
+      problems = releaseProblems({
+        mapping: fs.readFileSync(mappingFile, 'utf8'),
+        seeds: fs.readFileSync(path.join(path.dirname(mappingFile), 'seeds.txt'), 'utf8'),
+        manifest: fs.readFileSync(manifestFile, 'utf8'),
+        resources: dump && dump.status === 0 ? apkResources(dump.stdout) : null,
+        resDir: path.join(APP_DIR, 'app', 'src', 'main', 'res'),
+        javaDir: path.join(APP_DIR, 'app', 'src', 'main', 'java'),
+      });
+    } catch (error) {
+      problems = [`the release build could not be checked: ${error.message}`];
+    }
+    if (problems.length) return fail(`the release build lost what the app needs:\n  ${problems.join('\n  ')}`);
+    console.log('build-android: the classes the manifest, the XML and the sources name, the native methods and the app\'s resources are in the release build');
+  }
   fs.mkdirSync(DIST_DIR, { recursive: true });
   const target = path.join(DIST_DIR, 't-agent.apk');
+  if (!options.debug) {
+    let previous = null;
+    try { previous = JSON.parse(fs.readFileSync(path.join(DIST_DIR, 't-agent.json'), 'utf8')).version; } catch { previous = null; }
+    const note = deltaNote(target, previous, built);
+    if (note) console.log(note.split('\n').map(line => `build-android: ${line}`).join('\n'));
+  }
   fs.copyFileSync(built, target);
   const bytes = fs.readFileSync(target);
   const info = {
@@ -181,8 +386,11 @@ function main(argv = process.argv.slice(2)) {
   };
   fs.writeFileSync(path.join(DIST_DIR, 't-agent.json'), `${JSON.stringify(info, null, 2)}\n`);
   console.log(`build-android: ${path.relative(ROOT, target)} (${info.size} bytes, sha256 ${info.sha256.slice(0, 12)}...)`);
+  if (mappingFile) console.log(`build-android: R8's mapping kept as ${path.relative(ROOT, keepMapping(mappingFile, version))}`);
 }
 
-module.exports = { checkCoreInApk, findJavaHome, findAndroidSdk, javaMajor, readAppVersion, versionCodeOf, sdkLine, parseArgs, gradleTasks, apkPath, APP_DIR, DIST_DIR };
+module.exports = {
+  mappingClasses, manifestClasses, resourceClasses, nativeClasses, importedKeptClasses, declaredResources, apkResources, releaseProblems, keepMapping, deltaNote, findAapt2,
+  checkCoreInApk, findJavaHome, findAndroidSdk, javaMajor, readAppVersion, versionCodeOf, sdkLine, parseArgs, gradleTasks, apkPath, APP_DIR, DIST_DIR };
 
 if (require.main === module) main();

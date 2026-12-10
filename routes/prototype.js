@@ -16,6 +16,7 @@
 //   DELETE /:id                       -> 204
 //   GET    /:id/versions              -> { versions: [{ n, at, message, by, bytes }] }
 //   GET    /:id/versions/:n           -> the snapshot of version n
+//   POST   /:id/versions/:n/restore  { baseVersion? } -> prototype (version n pushed again as a new version, message "Restored version n"; 409 PROTOTYPE_CONFLICT)
 //   POST   /:id/comments              { screen, x, y, text, device? } -> 201 comment
 //   POST   /:id/comments/:cid/replies { text } -> 201 comment
 //   PATCH  /:id/comments/:cid         { status: 'open' | 'resolved', note? } -> comment
@@ -162,6 +163,10 @@ function createPrototypeRouter({ backend, getBackend, actor = 'person', links = 
   router.delete('/:id', wrap(async (req, res) => { await store().remove(req.params.id); res.status(204).end(); }));
   router.get('/:id/versions', wrap(async (req, res) => { reply(res, await store().versions(req.params.id)); }));
   router.get('/:id/versions/:n', wrap(async (req, res) => { reply(res, await store().getVersion(req.params.id, req.params.n)); }));
+  router.post('/:id/versions/:n/restore', parseBody, wrap(async (req, res) => {
+    const who = context(req);
+    reply(res, withLink(req, await store().restore(req.params.id, req.params.n, req.body, who)));
+  }));
   router.post('/:id/comments', parseBody, wrap(async (req, res) => { const who = context(req); reply(res, await store().addComment(req.params.id, req.body, who), 201); }));
   router.post('/:id/comments/:cid/replies', parseBody, wrap(async (req, res) => { const who = context(req); reply(res, await store().addReply(req.params.id, req.params.cid, req.body, who), 201); }));
   router.patch('/:id/comments/:cid', parseBody, wrap(async (req, res) => { const who = context(req); reply(res, await store().setStatus(req.params.id, req.params.cid, req.body, who)); }));

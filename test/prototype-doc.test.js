@@ -71,3 +71,10 @@ test('filesFromPrototype writes the layout screensFromFiles reads', () => {
   assert.equal(again.start, 'two');
   assert.equal(again.css, 'p{}');
 });
+
+test('the bridge scrolls on request from its parent only (the compare view keeps two screens together)', () => {
+  assert.ok(doc.BRIDGE.includes("'tagent-proto-scroll'"));
+  const body = doc.BRIDGE.slice(doc.BRIDGE.indexOf("addEventListener('message'"));
+  assert.ok(body.indexOf('event.source !== parentWindow') < body.indexOf("'tagent-proto-scroll'"), 'the source is checked first');
+  assert.doesNotThrow(() => new Function(doc.BRIDGE), 'the bridge is valid script');
+});

@@ -68,10 +68,10 @@ async function engineThrough(main, state) {
 
 test('the home routes are listed exactly, and nothing else is allowed', () => {
   for (const [method, route] of [['GET', '/prototypes'], ['POST', '/prototypes'], ['POST', '/prototypes/import'], ['GET', '/prototypes/pr-abcde12345'], ['PUT', '/prototypes/pr-abcde12345'],
-    ['DELETE', '/prototypes/pr-abcde12345'], ['GET', '/prototypes/pr-abcde12345/head'], ['GET', '/prototypes/pr-abcde12345/versions/3'], ['POST', '/prototypes/pr-abcde12345/comments'],
+    ['DELETE', '/prototypes/pr-abcde12345'], ['GET', '/prototypes/pr-abcde12345/head'], ['GET', '/prototypes/pr-abcde12345/versions/3'], ['POST', '/prototypes/pr-abcde12345/versions/3/restore'], ['POST', '/prototypes/pr-abcde12345/comments'],
     ['PATCH', '/prototypes/pr-abcde12345/comments/c2'], ['POST', '/prototypes/pr-abcde12345/comments/c2/replies']]) assert.ok(allowsHomeRequest(method, route), `${method} ${route}`);
   for (const [method, route] of [['GET', '/prototypes/sessions'], ['POST', '/prototypes/pr-abcde12345/revise'], ['DELETE', '/prototypes'], ['GET', '/prototypes/../api'], ['GET', '/mindmaps'],
-    ['GET', '/prototypes/pr-abcde12345/comments'], ['PUT', '/prototypes/pr-ABCDE12345'], ['GET', '/prototypes/pr-abcde12345/versions/0']]) assert.ok(!allowsHomeRequest(method, route), `${method} ${route}`);
+    ['GET', '/prototypes/pr-abcde12345/comments'], ['PUT', '/prototypes/pr-ABCDE12345'], ['GET', '/prototypes/pr-abcde12345/versions/0'], ['POST', '/prototypes/pr-abcde12345/versions/0/restore'], ['GET', '/prototypes/pr-abcde12345/versions/3/restore'], ['POST', '/prototypes/pr-abcde12345/versions/3/restore/x']]) assert.ok(!allowsHomeRequest(method, route), `${method} ${route}`);
   assert.equal(CAPABILITY, 'prototypes:home');
 });
 
@@ -245,4 +245,33 @@ test('"Ask the agent to revise" sends one message through the session delivery a
   assert.deepEqual(sessions.body.sessions.map(entry => entry.target), ['T02/5:term-9']);
   assert.ok(!JSON.stringify(sessions.body).includes('secret'));
   assert.equal(sessions.body.sessions[0].instance_id, 'engine-b');
+});
+
+test('restore through the page router: on the main engine, and through the main engine with the caller kept', async () => {
+  const main = await mainEngine();
+  const made = await call(main.page, 'POST', '', { title: 'History' });
+  const id = made.body.id;
+  await call(main.page, 'PUT', `/${id}`, { screens: [{ id: 'a', html: 'one' }], message: 'first' });
+  await call(main.page, 'PUT', `/${id}`, { screens: [{ id: 'a', html: 'two' }, { id: 'b', html: 'x' }], message: 'second' });
+  const restored = await call(main.page, 'POST', `/${id}/versions/1/restore`, { baseVersion: 2 });
+  assert.equal(restored.status, 200);
+  assert.deepEqual([restored.body.version, restored.body.screens.length, restored.body.versions.at(-1).message], [3, 1, 'Restored version 1']);
+  const stale = await call(main.page, 'POST', `/${id}/versions/2/restore`, { baseVersion: 2 });
+  assert.deepEqual([stale.status, stale.body.error], [409, 'PROTOTYPE_CONFLICT']);
+  assert.equal((await call(main.page, 'POST', `/${id}/versions/9/restore`, {})).status, 404);
+  assert.equal((await call(main.page, 'GET', `/${id}/versions`)).body.versions.every(entry => Number.isSafeInteger(entry.screens)), true);
+  // Through another engine: the same answers, and the session of the agent travels with the request.
+  const side = await engineThrough(main);
+  const app = express();
+  app.use((req, res, next) => { req.prototypeBy = ME; next(); });
+  app.use('/p', createPrototypeRouter({ backend: side.backend, actor: 'agent', links: true, publicBase: () => 'https://t02.example' }));
+  const server = await listen(app);
+  const base = `http://127.0.0.1:${server.address().port}/p`;
+  const through = await call(base, 'POST', `/${id}/versions/2/restore`, {});
+  assert.equal(through.status, 200);
+  assert.deepEqual([through.body.version, through.body.versions.at(-1).message, through.body.versions.at(-1).by], [4, 'Restored version 2', ME]);
+  assert.equal(through.body.link, `https://t02.example/h5?proto=${id}`);
+  const conflict = await call(side.page, 'POST', `/${id}/versions/1/restore`, { baseVersion: 1 });
+  assert.deepEqual([conflict.status, conflict.body.error], [409, 'PROTOTYPE_CONFLICT'], 'the conflict comes back from the main engine');
+  assert.equal((await main.service.get(id)).version, 4);
 });

@@ -104,9 +104,9 @@ module.exports = {
     },
     {
       name: 'prototypes',
-      sources: [H + 'Prototypes.jsx', H + 'prototypes-model.mjs', H + 'prototype-icons.mjs', H + 'screen-prototypes.jsx', 'lib/prototype-doc.js', 'services/prototype*.js', 'routes/prototype.js', 'routes/tcli-prototype.js',
-        'scripts/tcli-proto.js'],
-      tests: ['scripts/test-h5-prototypes-browser.cjs'],
+      sources: [H + 'Prototype*.jsx', H + 'prototypes-model.mjs', H + 'prototype-icons.mjs', H + 'prototype-words.mjs', H + 'screen-prototypes.jsx', 'lib/prototype-doc.js', 'lib/prototype-diff.js', 'services/prototype*.js', 'routes/prototype.js',
+        'routes/tcli-prototype.js', 'scripts/tcli-proto.js'],
+      tests: ['scripts/test-h5-prototypes-browser.cjs', 'scripts/test-h5-prototype-versions-browser.cjs'],
     },
     {
       name: 'learn-and-listen',

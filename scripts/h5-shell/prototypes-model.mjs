@@ -1,8 +1,10 @@
 // The pure parts of the Prototypes page (Prototypes.jsx; "The page" in docs/design/prototypes.md): the device frames and the scale that fits them, where a pin
 // is drawn, the comments grouped by screen, the flow between screens and the person's sessions. No React, no DOM.
 import doc from '../../lib/prototype-doc.js';
+import diff from '../../lib/prototype-diff.js';
 
 export const { DEVICES, DEVICE_NAMES, LIMITS, goTargets, srcdocOf, SCREEN_ID } = doc;
+export const { compareSnapshots } = diff;
 export const BEZEL = 10; // the dark edge of a phone or tablet frame, CSS px
 export const WINDOW_BAR = 32; // the title bar of the desktop window frame
 export const POLL_MS = 10000; // how often an open viewer asks whether a new version was pushed
@@ -96,6 +98,76 @@ export function agoParts(iso, now = Date.now()) {
   const days = Math.round(hours / 24);
   if (days < 7) return ['day', days];
   return ['date', new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })];
+}
+
+// ---- Versions and comparison ("Versions and comparison" in docs/design/prototypes.md) ----
+
+// The rows of the history, newest first, from the version index of a prototype (`versions`, oldest first) and the person's sessions: who pushed it is the
+// agent's session (its name, when `by` resolves), else "agent" (a push from a session that is not known here), else "you" (a restore or a push of the page).
+// `latest` is the current version number; a row has `latest: true` for it.
+export function versionRows(versions, latest, sessions) {
+  if (!Array.isArray(versions)) return [];
+  return versions.slice().sort((a, b) => b.n - a.n).map(entry => {
+    const session = entry.by ? sessionFor(entry.by, sessions) : null;
+    return {
+      n: entry.n, at: entry.at, message: typeof entry.message === 'string' ? entry.message : '', screens: Number.isSafeInteger(entry.screens) ? entry.screens : null,
+      latest: entry.n === latest, by: entry.by ? (session ? 'session' : 'agent') : 'you', session,
+    };
+  });
+}
+// The two versions "Compare…" starts with: the one before the latest and the latest ({ a, b } of version numbers), or null with fewer than two kept.
+export function compareDefaults(versions) {
+  const numbers = Array.isArray(versions) ? versions.map(entry => entry.n).sort((x, y) => x - y) : [];
+  if (numbers.length < 2) return null;
+  return { a: numbers[numbers.length - 2], b: numbers[numbers.length - 1] };
+}
+
+// How a screen of a comparison is marked: the word, the icon and the theme colour of its chip. Colour is never the only sign: the word and the icon stay.
+export const MARKS = {
+  added: { word: 'Added', icon: 'add', color: 'success' },
+  removed: { word: 'Removed', icon: 'minusSquare', color: 'error' },
+  changed: { word: 'Changed', icon: 'edit', color: 'warning' },
+  unchanged: { word: 'Unchanged', icon: '', color: 'default' },
+};
+// The words for why a screen counts as changed (`reasons` of compareSnapshots).
+export const REASON_WORDS = { html: 'Screen changed', name: 'Name changed', css: 'Styles changed' };
+export const reasonWords = reasons => (Array.isArray(reasons) ? reasons.map(reason => REASON_WORDS[reason]).filter(Boolean) : []);
+
+// The screen a comparison opens on: the first one that differs, else the start screen of the newer version, else the first.
+export function firstCompareScreen(result, startOfNewer) {
+  const first = result.screens.find(screen => screen.status !== 'unchanged');
+  if (first) return first.id;
+  if (startOfNewer && result.screens.some(screen => screen.id === startOfNewer)) return startOfNewer;
+  return result.screens.length ? result.screens[0].id : '';
+}
+// The screen of each side for a screen id: { a, b } (null where that version has no such screen).
+export function sidesOf(id, snapshotA, snapshotB) {
+  const pick = snapshot => (snapshot && Array.isArray(snapshot.screens) ? snapshot.screens.find(screen => screen.id === id) || null : null);
+  return { a: pick(snapshotA), b: pick(snapshotB) };
+}
+
+// Scrolling two screens together: the position as a fraction of what can scroll (0 when nothing scrolls), and whether the other side has to move.
+export function scrollFraction(meta) {
+  if (!meta) return 0;
+  const range = (meta.height || 0) - (meta.viewHeight || 0);
+  return range > 0 ? Math.min(1, Math.max(0, (meta.scrollY || 0) / range)) : 0;
+}
+export const SCROLL_EPSILON = 0.004;
+export const needsSync = (fraction, otherFraction) => Math.abs(fraction - otherFraction) > SCROLL_EPSILON;
+
+// The slider of the compare view: the divider is a percentage of the screen's width (0..100).
+export const SLIDER_STEP = 5;
+export const clampPercent = value => Math.round(Math.min(100, Math.max(0, Number.isFinite(value) ? value : 50)) * 100) / 100;
+export function percentAt(clientX, left, width) {
+  return width > 0 ? clampPercent(((clientX - left) / width) * 100) : 50;
+}
+// A key on the focused handle: the new percentage, or null when the key is not for it.
+export function sliderKey(key, value) {
+  if (key === 'ArrowLeft' || key === 'ArrowDown') return clampPercent(value - SLIDER_STEP);
+  if (key === 'ArrowRight' || key === 'ArrowUp') return clampPercent(value + SLIDER_STEP);
+  if (key === 'Home') return 0;
+  if (key === 'End') return 100;
+  return null;
 }
 
 // The comment panel's tabs.

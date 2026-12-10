@@ -147,6 +147,10 @@
 | Prototypes destination (rail `#h5-nav-protos`, bar `#h5-bnav-protos`, drawer row `#h5-tasks-protos`) / Overview (the viewer's More menu) | appstore (Ant Design's AppstoreOutlined; iconfont.cn id not looked up) | — | `prototypes` in `Icons.jsx`, 24px; `overview` in `prototype-icons.mjs` is the same path |
 | Comment mode, the comments of a prototype | message | 4765866 | `comment` in `prototype-icons.mjs` (the path of `learnAsk`), 22px |
 | Device: phone / tablet (the viewer's device toggle), Rotate | self-drawn (the library's mobile, tablet and rotate paths could not be fetched when this was built) | — | `devicePhone`, `deviceTablet`, `rotate` in the `DRAWN` map, added by `prototype-icons.mjs`; the desktop is `desktop`; 18-22px |
+| Version history of a prototype (Versions in the viewer's More menu, the old-version bar) | clock-circle (`clockCircle`; the history icon of the library was not in `Icons.jsx` when this was built) | — | `clockCircle` in `Icons.jsx`, 18-20px |
+| Compare (the history panel, a row's "Compare with latest", the slider's divider grip) | swap | 4767044 | `swap` in `Icons.jsx` (the path of `cycleSessions`), 18-20px |
+| Restore this version, Back to latest | undo | 4765837 | `undo` in `Icons.jsx`, 16-20px |
+| The marks of a compared screen: added, removed, changed (the word is always shown too; unchanged has no icon) | plus / minus-square / edit | 7834345 / 4765972 / 4766959 | `add`, `minusSquare`, `edit` in `Icons.jsx`, 16px |
 | Learn destination (navigation rail `#h5-nav-learn`, bottom navigation `#h5-bnav-learn`) | read | 4766888 | `learn` in `Icons.jsx`, 24px: an open book |
 | Hear it, Play (the Learn page) | sound | 4766907 | `learnSound` in `learn-icons.mjs`, 20px in a text button, 22px as the icon-only "Hear it" of a phone |
 | Stop, Play slowly (the audio row of a Learn practice card on a phone) | pause-circle with a square in place of its bars (the collection has no stop-circle) / dashboard (Ant Design's PauseCircleOutlined / DashboardOutlined; iconfont.cn ids not looked up) | — | `learnStop` / `learnSlow` in `learn-icons.mjs`, 22px icon buttons |

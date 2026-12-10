@@ -4,10 +4,22 @@
 //                                  so a pasted map cannot make the page call a server) and never SVG (it can carry script).
 //   imageChars(node)            -> the characters of all pictures under a topic (the map's limit is 8 MB of JSON, so pictures have a budget of their own)
 //   fitSize(width, height, edge) -> the size with its longer side at most `edge`, in whole pixels
+//   pictureRange(naturalWidth, naturalHeight)          -> { min, max }: the shown longer side may be 40 pixels up to the picture's own pixels (at most 1000)
+//   pictureSize(naturalWidth, naturalHeight, edge)     -> { width, height }: the picture's proportions with the longer side `edge` (kept in the range), whole pixels
+//   pictureSizes(natural, shown) / PICTURE_SIZES        -> the four sizes of "Picture size" in the More menu, each capped by the range, and which one is the current
 //   compressImage(blob, opts)   -> a Promise of { url, width, height }: scaled down (at most 640 pixels on the longer side, shown at half of that so it stays sharp on
 //                                  a dense screen) and re-encoded as WebP, or JPEG where the browser cannot write WebP, until it fits `maxChars`
 // Pure except `compressImage`, which needs a browser (createImageBitmap, canvas, FileReader).
 export const IMAGE = { maxEdge: 640, shownScale: 2, maxChars: 300000, budgetChars: 5000000, maxSourceBytes: 20 * 1024 * 1024, maxShown: 1000 };
+
+// The sizes a person can pick on a picture ("Pictures on topics" in docs/design/mind-maps.md): the longer side in pixels; `edge: null` is the picture's own pixels.
+export const PICTURE_MIN_EDGE = 40;
+export const PICTURE_SIZES = [
+  { key: 'small', label: 'Small (120px)', edge: 120 },
+  { key: 'medium', label: 'Medium (240px)', edge: 240 },
+  { key: 'large', label: 'Large (360px)', edge: 360 },
+  { key: 'original', label: 'Original', edge: null },
+];
 
 export class ImageError extends Error {}
 
@@ -34,6 +46,34 @@ export function fitSize(width, height, edge) {
   const longer = Math.max(width, height);
   const scale = longer > edge ? edge / longer : 1;
   return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
+}
+
+export function pictureRange(naturalWidth, naturalHeight) {
+  const natural = Math.max(Number(naturalWidth) || 0, Number(naturalHeight) || 0);
+  const max = Math.max(1, Math.min(IMAGE.maxShown, Math.round(natural) || IMAGE.maxEdge)); // never scaled up past its pixels, never past what safeImage accepts
+  return { min: Math.min(PICTURE_MIN_EDGE, max), max };
+}
+
+// The proportions come from the picture's own pixels, so many resizes do not drift by a pixel at a time.
+export function pictureSize(naturalWidth, naturalHeight, edge) {
+  const nw = Math.max(1, Number(naturalWidth) || 1);
+  const nh = Math.max(1, Number(naturalHeight) || 1);
+  const range = pictureRange(nw, nh);
+  const longer = Math.min(range.max, Math.max(range.min, Math.round(Number(edge) || range.max)));
+  const scale = longer / Math.max(nw, nh);
+  return { width: Math.max(1, Math.round(nw * scale)), height: Math.max(1, Math.round(nh * scale)) };
+}
+
+// The four sizes of the More menu for one picture: { key, label, width, height, current }. `current`: the picture is shown at that size now (the first that matches).
+export function pictureSizes(naturalWidth, naturalHeight, shownWidth, shownHeight) {
+  const range = pictureRange(naturalWidth, naturalHeight);
+  let found = false;
+  return PICTURE_SIZES.map(size => {
+    const result = pictureSize(naturalWidth, naturalHeight, size.edge === null ? range.max : size.edge);
+    const current = !found && result.width === Math.round(shownWidth) && result.height === Math.round(shownHeight);
+    if (current) found = true;
+    return { key: size.key, label: size.label, ...result, current };
+  });
 }
 
 const readAsDataUrl = blob => new Promise((resolve, reject) => {

@@ -26,6 +26,7 @@ import local.tagent.android.core.Notices
 import local.tagent.android.core.NotifyConnection
 import local.tagent.android.core.NotifyPolicy
 import local.tagent.android.core.PollAnswer
+import local.tagent.android.core.PollFailure
 import local.tagent.android.core.PollOutcome
 import local.tagent.android.core.PollWait
 import local.tagent.android.core.PowerWait
@@ -121,6 +122,8 @@ class NotificationService : Service() {
         notifier.createChannels()
         PowerCounters.init(this)
         waits = PrefsStore(this, WAITS_FILE)
+        // Once: the ceilings the old rule made from one failure are dropped, so the wait climbs back ([PollWait.upgradeStored]).
+        PollWait.upgradeStored(waits, waits.keys(), WAIT_KEY_PREFIX)
         watchNetwork()
     }
 
@@ -169,11 +172,12 @@ class NotificationService : Service() {
     }
 
     /** Takes in how a poll ended; the memory of the network is written only when it changed. */
-    private fun learn(asked: Int, elapsedMs: Long, outcome: PollWait.Outcome) {
+    private fun learn(asked: Int, elapsedMs: Long, outcome: PollWait.Outcome, failure: PollFailure? = null) {
         val before = wait.memory
-        wait.ended(asked, elapsedMs, outcome, System.currentTimeMillis())
+        val cut = wait.ended(asked, elapsedMs, outcome, System.currentTimeMillis(), failure)
         if (wait.memory != before) waitKey?.let { waits.putString(WAIT_KEY_PREFIX + it, wait.memory.encode()) }
-        PowerCounters.poll(elapsedMs, cut = outcome == PollWait.Outcome.FAILED && elapsedMs >= PollWait.CUT_MIN_S * 1000L, networkChanged = outcome == PollWait.Outcome.NETWORK_CHANGED)
+        PowerCounters.poll(elapsedMs, cut = cut, networkChanged = outcome == PollWait.Outcome.NETWORK_CHANGED)
+        if (outcome == PollWait.Outcome.FAILED) PowerCounters.pollFailed(elapsedMs, asked, (failure ?: PollFailure.UNKNOWN).label, cut)
         PowerCounters.wait = PowerWait(wait.askS(System.currentTimeMillis()), waitKey ?: "other", wait.reason, wait.cutAtS, wait.engineCapS)
     }
 
@@ -326,7 +330,7 @@ class NotificationService : Service() {
                     val parsed = Notices.parse(answer?.body)
                     if (parsed == PollAnswer.Invalid) {
                         failed = true
-                        learn(asked, elapsed, PollWait.Outcome.FAILED)
+                        learn(asked, elapsed, PollWait.Outcome.FAILED, PollFailure.BAD_ANSWER)
                     } else {
                         val empty = parsed is PollAnswer.Notices && parsed.notices.isEmpty() && parsed.events.isEmpty()
                         learn(asked, elapsed, if (empty) PollWait.Outcome.EMPTY else PollWait.Outcome.NOTICES)
@@ -361,8 +365,9 @@ class NotificationService : Service() {
                 }
                 PollOutcome.RETRY -> {
                     failed = true
-                    // A proxy's error page (502, 504, Cloudflare's 524) or no answer after a held time is a cut ([PollWait]).
-                    learn(asked, elapsed, PollWait.Outcome.FAILED)
+                    // Two failures in a row at about the same time, of a kind an idle time-out makes (a reset, a 504), are a cut; a 502, a read time-out and
+                    // the rest are an outage and teach nothing ([PollWait]).
+                    learn(asked, elapsed, PollWait.Outcome.FAILED, answer?.let { PollFailure.http(it.status) } ?: poll.failure ?: PollFailure.UNKNOWN)
                 }
             }
             if (failed && cycle.failed()) {

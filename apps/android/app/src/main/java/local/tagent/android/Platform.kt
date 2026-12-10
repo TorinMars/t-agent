@@ -9,6 +9,7 @@ import androidx.core.view.WindowCompat
 import local.tagent.android.core.Cancellable
 import local.tagent.android.core.HealthCheck
 import local.tagent.android.core.KeyValueStore
+import local.tagent.android.core.PollFailure
 import local.tagent.android.core.ProbeResult
 import local.tagent.android.core.Scheduler
 import local.tagent.android.core.Urls
@@ -29,6 +30,8 @@ class PrefsStore(context: Context, file: String = "tagent") : KeyValueStore {
     override fun getBoolean(key: String, default: Boolean): Boolean = prefs.getBoolean(key, default)
     override fun putBoolean(key: String, value: Boolean) = prefs.edit().putBoolean(key, value).apply()
     override fun remove(key: String) = prefs.edit().remove(key).apply()
+    /** The keys now in the file (PollWait.upgradeStored walks the learnt waits). */
+    fun keys(): Set<String> = prefs.all.keys.toSet()
 }
 
 /** The text and status of one HTTP answer. */
@@ -144,6 +147,10 @@ class HttpCall(
     @Volatile private var connection: HttpURLConnection? = null
     @Volatile private var cancelled = false
 
+    /** How the last [execute] failed when it returned null without being cancelled (the long poll tells a reset from a read time-out); null otherwise. */
+    @Volatile var failure: PollFailure? = null
+        private set
+
     fun cancel() {
         cancelled = true
         connection?.disconnect()
@@ -182,6 +189,7 @@ class HttpCall(
             val body = stream?.use { it.readBytes().take(maxBytes).toByteArray().toString(Charsets.UTF_8) } ?: ""
             HttpAnswer(status, body, opened.getHeaderField("ETag"))
         } catch (e: Exception) {
+            failure = PollFailure.of(e)
             null
         } finally {
             connection?.disconnect()

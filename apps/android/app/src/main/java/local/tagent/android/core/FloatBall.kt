@@ -1,6 +1,7 @@
 package local.tagent.android.core
 
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -9,8 +10,20 @@ import kotlin.math.roundToInt
 // (FloatBallTest.kt) run them. FloatBallService.kt draws the ball, feeds it the touches and carries out what these rules decide.
 // Points and sizes are in screen pixels unless a name says dp; times are in milliseconds.
 
-/** The two lanes of a drag on the ball, decided by its first [BallTouch.Config.axis] px and kept until the lift. */
-enum class Lane { SIDE, VERTICAL }
+/**
+ * The region the finger is in, seen from where it touched ("Gestures" in docs/design/android-floating-ball.md): four 90 degree sectors with their borders on
+ * the diagonals. The ball follows the finger in every direction; the region of the finger decides the gesture ([SwipeRules.regionAt]). [LEFT] and [RIGHT]
+ * are together the sideways region ([sideways]: one slot pair, [Reach] per way). [dirX] and [dirY] are the unit vector of the region's own direction
+ * (screen y points down); [centre] is its direction in degrees (0 right, 90 down, 180 left, -90 up).
+ */
+enum class Region(val dirX: Float, val dirY: Float, val centre: Double) {
+    UP(0f, -1f, -90.0),
+    DOWN(0f, 1f, 90.0),
+    LEFT(-1f, 0f, 180.0),
+    RIGHT(1f, 0f, 0.0);
+
+    val sideways: Boolean get() = this == LEFT || this == RIGHT
+}
 
 /** What a touch on the ball means. The service acts on each one ([BallTouch]); which action a slot runs is the assignment's ([GestureAssignment]). */
 sealed class BallEvent {
@@ -26,16 +39,19 @@ sealed class BallEvent {
     /** The finger of the move mode was lifted at (x, y): the new home. `cancelled`: the system took the touch away, the old home stays. */
     data class Drop(val x: Float, val y: Float, val cancelled: Boolean) : BallEvent()
 
-    /** The first travel chose [lane]: the ball leaves its home along it. */
-    data class SwipeStart(val lane: Lane) : BallEvent()
+    /** The finger left the cancel zone: the ball leaves its home and follows the finger in every direction. */
+    object SwipeStart : BallEvent()
 
-    /** The finger is (dx, dy) from where it touched, along the lane (the other axis is 0); [slot]: what a lift now would run (null: nothing, back home). */
-    data class SwipeMove(val dx: Float, val dy: Float, val slot: GestureSlot?) : BallEvent()
+    /**
+     * The finger is (dx, dy) from where it touched, in [region] (null inside the cancel zone); [slot]: what a lift now would run (null: nothing, back
+     * home).
+     */
+    data class SwipeMove(val dx: Float, val dy: Float, val region: Region?, val slot: GestureSlot?) : BallEvent()
 
     /** The swipe ended: [slot] runs (null: nothing). `cancelled`: the system took the touch away, nothing runs. */
     data class SwipeEnd(val slot: GestureSlot?, val cancelled: Boolean) : BallEvent()
 
-    /** A sideways pull held [Config.holdMs] after its lane was chosen: the hold's tool comes out with the finger at (x, y) ([GestureSlot.HOLD]). */
+    /** The finger stayed [Config.holdMs] in the sideways region: the hold's tool comes out with the finger at (x, y) ([GestureSlot.HOLD]). */
     data class ToolStart(val x: Float, val y: Float) : BallEvent()
 
     /** The tool's finger is at (x, y) at time `t`. */
@@ -46,7 +62,7 @@ sealed class BallEvent {
 }
 
 /**
- * The long thresholds of one touch, in px of travel from the touch along each way; null where that lane has one action only ([Recognition]: its short
+ * The long thresholds of one touch, in px of travel from the touch along each way; null where that way has one action only ([Recognition]: its short
  * and long slots hold the same action), so there is no threshold and no tick. [SwipeRules.longAt] makes them from the room the finger has.
  */
 data class Reach(val left: Float?, val right: Float?, val up: Float?, val down: Float?) {
@@ -60,11 +76,11 @@ data class TouchPlan(val recognition: Recognition, val reach: Reach)
 
 /**
  * The swipes ("Gestures" in docs/design/android-floating-ball.md): a lift within [CANCEL_DP] of where the finger touched does nothing (the way to change
- * one's mind); further is the short slot of the lane and its way, and at the way's long threshold the long slot. The hold: a sideways pull still down
- * [HOLD_MS] after its lane was chosen is the hold's slot.
+ * one's mind); further, the region the finger is in at the lift ([regionAt]) decides the slot, short, or long at that region's long threshold along its own
+ * direction. The hold: a finger that stays in the sideways region for [HOLD_MS] is the hold's slot.
  */
 object SwipeRules {
-    /** dp from the touch inside which a lift does nothing: the axis decision's 10 dp (MouseRules.AXIS_SLOP). */
+    /** dp from the touch inside which a lift does nothing: the page handle's axis distance (MouseRules.AXIS_SLOP). */
     const val CANCEL_DP = MouseRules.AXIS_SLOP
 
     /** dp of travel of a long swipe, when the way has room for it. */
@@ -76,36 +92,56 @@ object SwipeRules {
     /** The shortest long threshold, so a short swipe always has room before it. */
     const val MIN_LONG_DP = 32f
 
-    /** ms after the sideways lane was chosen: a lift before is a swipe, a finger still down is the hold. */
+    /** ms the finger stays in the sideways region: a lift before is a swipe, a finger still there is the hold. */
     const val HOLD_MS = 300L
+
+    /** Half the width of a region: its borders are the diagonals. */
+    const val SECTOR_HALF_DEG = 45.0
+
+    /** Degrees past a border the finger must go before the region changes, so a finger on a diagonal does not flicker. */
+    const val HYSTERESIS_DEG = 10.0
 
     /** The long threshold, in px, for a way with [room] px between the finger and the screen's edge, at [density] px per dp. */
     fun longAt(room: Float, density: Float): Float =
         (room - EDGE_SPARE_DP * density).coerceIn(MIN_LONG_DP * density, LONG_DP * density)
 
-    /** The slot a lift at (dx, dy) from the touch runs in [lane]; null inside [cancel] px. */
-    fun slotAt(lane: Lane, dx: Float, dy: Float, cancel: Float, reach: Reach): GestureSlot? = when (lane) {
-        Lane.SIDE -> {
-            val long = if (dx < 0f) reach.left else reach.right
-            when {
-                abs(dx) < cancel -> null
-                long != null && abs(dx) >= long -> GestureSlot.SIDE_LONG
-                else -> GestureSlot.SIDE_SHORT
-            }
+    /**
+     * The region of a finger (dx, dy) from the touch ([previous]: the region it was in, null at the start or after it came back to the cancel zone). A
+     * finger stays in its previous region until it is more than [HYSTERESIS_DEG] past the border; the borders are the diagonals (exactly on one: up or
+     * down). The caller handles the cancel zone; (0, 0) is down.
+     */
+    fun regionAt(dx: Float, dy: Float, previous: Region? = null): Region {
+        if (previous != null) {
+            val away = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())) - previous.centre
+            val between = abs(((away % 360.0) + 540.0) % 360.0 - 180.0)
+            if (between <= SECTOR_HALF_DEG + HYSTERESIS_DEG) return previous
         }
-        Lane.VERTICAL -> {
-            val long = if (dy < 0f) reach.up else reach.down
-            val up = dy < 0f
-            when {
-                abs(dy) < cancel -> null
-                long != null && abs(dy) >= long -> if (up) GestureSlot.UP_LONG else GestureSlot.DOWN_LONG
-                else -> if (up) GestureSlot.UP_SHORT else GestureSlot.DOWN_SHORT
-            }
+        return if (abs(dx) > abs(dy)) (if (dx < 0f) Region.LEFT else Region.RIGHT) else (if (dy < 0f) Region.UP else Region.DOWN)
+    }
+
+    /** The slot a lift at (dx, dy) from the touch runs in [region]; null for no region, and inside [cancel] px of the touch. */
+    fun slotAt(region: Region?, dx: Float, dy: Float, cancel: Float, reach: Reach): GestureSlot? {
+        if (region == null || hypot(dx, dy) < cancel) return null
+        val along = dx * region.dirX + dy * region.dirY // the distance along the region's own direction
+        val long = when (region) {
+            Region.LEFT -> reach.left
+            Region.RIGHT -> reach.right
+            Region.UP -> reach.up
+            Region.DOWN -> reach.down
+        }
+        val isLong = long != null && along >= long
+        return when (region) {
+            Region.LEFT, Region.RIGHT -> if (isLong) GestureSlot.SIDE_LONG else GestureSlot.SIDE_SHORT
+            Region.UP -> if (isLong) GestureSlot.UP_LONG else GestureSlot.UP_SHORT
+            Region.DOWN -> if (isLong) GestureSlot.DOWN_LONG else GestureSlot.DOWN_SHORT
         }
     }
 
     /** One light tick when the long threshold is crossed either way: the slot went from short to long or back, in the same way. */
     fun crossed(before: GestureSlot?, after: GestureSlot?): Boolean = before != null && after != null && before.pair == after
+
+    /** One light tick when the finger crosses a border and the slot changes with it, so the finger feels the border (leaving or entering the cancel zone is none). */
+    fun borderCrossed(before: GestureSlot?, after: GestureSlot?): Boolean = before != null && after != null && before != after && before.pair != after
 }
 
 /**
@@ -113,12 +149,12 @@ object SwipeRules {
  * touch), [move], [up] and [cancel] with the event times, and calls [tick] at [deadline] (a Handler), so the timers (the double tap, the long press, the
  * hold) are decided here and tested without a device.
  *
- * - The first [Config.axis] px decide the lane, kept until the lift (the page's mouse handle has the same rule, `handleAxis` in
- *   scripts/h5-shell/mouse-ball-model.mjs): more sideways than up or down (either way) is [Lane.SIDE], else [Lane.VERTICAL]. A drag that starts
- *   vertical and turns sideways stays vertical. Along the lane the ball follows the finger ([BallEvent.SwipeMove], with the slot a lift would run).
- * - The lift of a swipe runs [SwipeRules.slotAt]. A sideways pull still down [Config.holdMs] after its lane was chosen is the hold
- *   ([BallEvent.ToolStart], then [BallEvent.ToolMove] and [BallEvent.ToolEnd]): only when the hold does something ([Recognition.holdTool]); else a
- *   held sideways drag stays a swipe.
+ * - A finger that travels [Config.axis] px starts a swipe. The ball follows it in every direction ([BallEvent.SwipeMove], with the slot a lift would
+ *   run); the region the finger is in decides the slot ([SwipeRules.regionAt], [SwipeRules.slotAt]), at the lift too. (The page's mouse handle keeps its
+ *   lane rule, `handleAxis` in scripts/h5-shell/mouse-ball-model.mjs: it moves along one axis; the ball does not.)
+ * - A finger that stays [Config.holdMs] in the sideways region, beyond the cancel zone, is the hold ([BallEvent.ToolStart], then [BallEvent.ToolMove]
+ *   and [BallEvent.ToolEnd]): only when the hold does something ([Recognition.holdTool]); else a held sideways drag stays a swipe. Leaving the region
+ *   starts the clock again.
  * - Held still for [Config.longPressMs] (within [Config.holdSlop]) is [BallEvent.LongPress], then [BallEvent.Move] and [BallEvent.Drop].
  * - A tap (a lift within [Config.slop], before the long press): nothing when neither tap does something; at once when the double tap does nothing;
  *   else it waits [Config.doubleTapMs] for a second one (two: the double tap; one: the tap, told at the wait's end, or at once when the second touch
@@ -128,7 +164,7 @@ class BallTouch(private val config: Config) {
     data class Config(
         /** px a finger may move and still be a tap. */
         val slop: Float,
-        /** px of travel that decide the lane ([MouseRules.AXIS_SLOP] dp), and inside which a swipe does nothing ([SwipeRules.CANCEL_DP]). */
+        /** px of travel that start a swipe ([MouseRules.AXIS_SLOP] dp), and inside which a lift does nothing ([SwipeRules.CANCEL_DP]). */
         val axis: Float = slop,
         /** px a finger may move and still be a long press ([MouseRules.HOLD_SLOP] dp). */
         val holdSlop: Float = slop,
@@ -141,13 +177,14 @@ class BallTouch(private val config: Config) {
 
     private var phase = Phase.IDLE
     private var plan = TouchPlan(BallGestures.recognition(GestureAssignment.DEFAULT), Reach.NONE)
-    private var lane = Lane.VERTICAL
+    /** The region the finger is in now (null: inside the cancel zone), and since when it has been in the sideways one (null: it is not). */
+    private var region: Region? = null
+    private var sidewaysSince: Long? = null
     private var fromX = 0f
     private var fromY = 0f
     private var lastX = 0f
     private var lastY = 0f
     private var downAt = 0L
-    private var laneAt = 0L
     /** The finger has not moved past the long press's slop yet. */
     private var still = true
     /** A first tap waits for a second one until this time (null: none waits), and whether its own slot does something. */
@@ -159,7 +196,7 @@ class BallTouch(private val config: Config) {
     /** When [tick] must be called next, or null when no timer runs. */
     fun deadline(): Long? = when (phase) {
         Phase.DOWN -> if (still) downAt + config.longPressMs else null
-        Phase.SWIPE -> if (lane == Lane.SIDE && plan.recognition.holdTool) laneAt + config.holdMs else null
+        Phase.SWIPE -> if (plan.recognition.holdTool) sidewaysSince?.let { it + config.holdMs } else null
         Phase.IDLE -> tapWaitsUntil?.takeIf { waitingTapFires }
         else -> null
     }
@@ -176,6 +213,8 @@ class BallTouch(private val config: Config) {
         phase = Phase.DOWN
         still = true
         fromX = x; fromY = y; lastX = x; lastY = y
+        region = null
+        sidewaysSince = null
         downAt = t
         return out
     }
@@ -188,14 +227,12 @@ class BallTouch(private val config: Config) {
                 if (travel > config.holdSlop) still = false // it slides: no move of the ball
                 if (travel >= config.axis) {
                     out += firstTapIfWaiting()
-                    lane = if (abs(x - fromX) > abs(y - fromY)) Lane.SIDE else Lane.VERTICAL
                     phase = Phase.SWIPE
-                    laneAt = t
-                    out += BallEvent.SwipeStart(lane)
-                    out += swipeMove(x, y)
+                    out += BallEvent.SwipeStart
+                    out += swipeMove(x, y, t)
                 }
             }
-            Phase.SWIPE -> out += swipeMove(x, y)
+            Phase.SWIPE -> out += swipeMove(x, y, t)
             Phase.TOOL -> out += BallEvent.ToolMove(x, y, t)
             Phase.MOVING -> out += BallEvent.Move(x, y)
             Phase.IDLE -> Unit
@@ -213,7 +250,7 @@ class BallTouch(private val config: Config) {
             }
             Phase.SWIPE -> {
                 // A lift exactly at the hold's time: the hold's tick decides first (the caller ticks at the deadline before this event comes).
-                out += BallEvent.SwipeEnd(slotAt(x, y), cancelled = false)
+                out += BallEvent.SwipeEnd(regionAndSlot(x, y).second, cancelled = false)
             }
             Phase.TOOL -> out += BallEvent.ToolEnd(x, y, t, cancelled = false)
             Phase.MOVING -> out += BallEvent.Drop(x, y, cancelled = false)
@@ -249,7 +286,7 @@ class BallTouch(private val config: Config) {
                 out += BallEvent.LongPress
                 out += BallEvent.Move(lastX, lastY)
             }
-            Phase.SWIPE -> if (lane == Lane.SIDE && plan.recognition.holdTool && t - laneAt >= config.holdMs) {
+            Phase.SWIPE -> if (plan.recognition.holdTool && sidewaysSince?.let { t - it >= config.holdMs } == true) {
                 phase = Phase.TOOL
                 out += BallEvent.ToolStart(lastX, lastY)
                 out += BallEvent.ToolMove(lastX, lastY, t)
@@ -280,11 +317,21 @@ class BallTouch(private val config: Config) {
         }
     }
 
-    private fun slotAt(x: Float, y: Float): GestureSlot? =
-        if (lane == Lane.SIDE) SwipeRules.slotAt(lane, x - fromX, 0f, config.axis, plan.reach) else SwipeRules.slotAt(lane, 0f, y - fromY, config.axis, plan.reach)
+    /** The region of the finger at (x, y) (null inside the cancel zone, where the region starts again) and the slot a lift there would run. */
+    private fun regionAndSlot(x: Float, y: Float): Pair<Region?, GestureSlot?> {
+        val dx = x - fromX
+        val dy = y - fromY
+        val now = if (hypot(dx, dy) < config.axis) null else SwipeRules.regionAt(dx, dy, region)
+        return now to SwipeRules.slotAt(now, dx, dy, config.axis, plan.reach)
+    }
 
-    private fun swipeMove(x: Float, y: Float): BallEvent =
-        if (lane == Lane.SIDE) BallEvent.SwipeMove(x - fromX, 0f, slotAt(x, y)) else BallEvent.SwipeMove(0f, y - fromY, slotAt(x, y))
+    private fun swipeMove(x: Float, y: Float, t: Long): BallEvent {
+        val (now, slot) = regionAndSlot(x, y)
+        region = now
+        // The hold's clock runs while the finger is in the sideways region and starts again when it leaves it.
+        sidewaysSince = if (now?.sideways == true) sidewaysSince ?: t else null
+        return BallEvent.SwipeMove(x - fromX, y - fromY, now, slot)
+    }
 
     // The second touch of a possible double tap became something else: the first was a single tap.
     private fun firstTapIfWaiting(): List<BallEvent> {
@@ -362,13 +409,72 @@ object BallPlace {
     }
 
     /**
-     * The centre's height with the keyboard shown: a ball that would reach into the keyboard (whose top is [keyboardTop], null when none is
-     * shown) or within [margin] of it sits just above it instead; it goes back to its home when the keyboard closes. Never above the area's top.
+     * The usable area with the keyboard shown ("Never over the keyboard" in docs/design/android-floating-ball.md): from its top down to [keyboardTop]
+     * minus [margin]; [area] itself when no keyboard is shown (null). Never shorter than nothing: a keyboard that leaves no room gives a flat area at the top.
      */
-    fun aboveKeyboard(y: Float, size: Float, keyboardTop: Float?, margin: Float, area: Area): Float {
-        if (keyboardTop == null) return y
-        val limit = keyboardTop - margin - size / 2f
-        return if (y > limit) max(limit, area.top + size / 2f) else y
+    fun aboveKeyboard(area: Area, keyboardTop: Float?, margin: Float): Area =
+        if (keyboardTop == null) area else Area(area.left, area.top, area.right, (keyboardTop - margin).coerceIn(area.top, area.bottom))
+
+    /**
+     * The ball's centre at [home] with the keyboard shown: its x as without it, its height the home's vertical fraction of the shortened range
+     * ([aboveKeyboard]), so every ball moves up in proportion (one near the top hardly, one near the bottom to just above the keyboard) and not only a ball
+     * the keyboard would cover. A range shorter than the ball puts the ball at the top of the usable area. Without a keyboard it is [centre].
+     */
+    fun centreAboveKeyboard(home: BallHome, area: Area, size: Float, keyboardTop: Float?, margin: Float): Pair<Float, Float> =
+        centre(home, area, size).first to centre(home, aboveKeyboard(area, keyboardTop, margin), size).second
+
+    /**
+     * The home for a ball dropped with its centre at (x, y) while the keyboard may be shown: always as fractions of the full usable area, so the home does
+     * not depend on the keyboard. The vertical fraction is the one [centreAboveKeyboard] maps back to y (the inverse over the shortened range; the
+     * full area's when the keyboard leaves no room, so a drop never stores a made-up height).
+     */
+    fun homeAboveKeyboard(x: Float, y: Float, area: Area, size: Float, keyboardTop: Float?, margin: Float): BallHome {
+        val full = home(x, y, area, size)
+        val shortened = aboveKeyboard(area, keyboardTop, margin)
+        if (keyboardTop == null || shortened.height <= size) return full
+        return BallHome(full.x, home(x, y, shortened, size).y)
+    }
+}
+
+/**
+ * Whether the ball rests at the left or right screen edge, where it shows as a thin line ("Place" and "Look" in docs/design/android-floating-ball.md; the
+ * user's request of 2026-12-10 after the FV ball). The top and bottom edges never make a line. A home is at an edge when the ball's outer edge is within
+ * [SNAP_DP] of the area's left or right edge: a ball dropped that close snaps to the edge ([snap]) and is the line from then on; a home stored earlier (the
+ * default, the left edge, or the right edge of before) is at an edge too, so it is the line without the person doing anything.
+ */
+enum class EdgeDock {
+    NONE, LEFT, RIGHT;
+
+    val docked: Boolean get() = this != NONE
+
+    companion object {
+        /** dp between the ball's outer edge and the screen's edge, up to which the ball is at the edge (inclusive). */
+        const val SNAP_DP = 24f
+
+        /** px of slack for the float arithmetic of a home that sits exactly on the limit. */
+        private const val SLACK = 0.01f
+
+        /**
+         * The edge [home] is at in [area] for a ball of [ballPx] drawn in a [placePx] room (the ball and its inset on both sides, as [BallPlace.centre] uses
+         * it), with [snapPx] as the limit. When both edges are in reach (a very narrow area) the nearer wins, the left on a tie.
+         */
+        fun of(home: BallHome, area: Area, placePx: Float, ballPx: Float, snapPx: Float): EdgeDock {
+            val (cx, _) = BallPlace.centre(home, area, placePx)
+            val left = cx - ballPx / 2f - area.left
+            val right = area.right - (cx + ballPx / 2f)
+            return when {
+                left <= snapPx + SLACK && left <= right -> LEFT
+                right <= snapPx + SLACK -> RIGHT
+                else -> NONE
+            }
+        }
+
+        /** The home with its x on the edge it is at (0 left, 1 right); the same home when it is at no edge. The height stays. */
+        fun snap(home: BallHome, dock: EdgeDock): BallHome = when (dock) {
+            NONE -> home
+            LEFT -> BallHome(0f, home.y)
+            RIGHT -> BallHome(1f, home.y)
+        }
     }
 }
 

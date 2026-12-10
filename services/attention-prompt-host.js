@@ -18,7 +18,8 @@ class PromptHostError extends Error {
   constructor(code, message, statusCode = 400) { super(message); this.code = code; this.statusCode = statusCode; }
 }
 
-// The body of POST /prompt-runs, checked: { task_id, terminal_id, text (1..4000), agent_session?: { agent, id }, busy_wait_min? (0..240), title? (<= 80) }.
+// The body of POST /prompt-runs, checked: { task_id, terminal_id, text (1..4000), agent_session?: { agent, id }, busy_wait_min? (0..240), title? (<= 80),
+// open?: false (`tcli session send --no-open`: a session that is not running is not opened, the run fails with 'not_open') }.
 function cleanStart(body) {
   const given = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
   if (!TASK_ID.test(String(given.task_id)) || typeof given.terminal_id !== 'string' || !TERMINAL_ID.test(given.terminal_id)) throw new PromptHostError('VALIDATION_FAILED', 'A prompt needs the session it is sent to');
@@ -37,6 +38,7 @@ function cleanStart(body) {
   const title = typeof given.title === 'string' && given.title.trim() ? given.title.trim().slice(0, 40) : null;
   const order = { task_id: Number(given.task_id), terminal_id: given.terminal_id, text: given.text, agent_session: agentSession, busy_wait_min: wait, title };
   if (Number.isFinite(given.wait_until_ms)) order.wait_until_ms = given.wait_until_ms;
+  if (given.open === false) order.open = false;
   if (given.rebound && typeof given.rebound === 'object' && typeof given.rebound.from === 'string' && TERMINAL_ID.test(given.rebound.from)) order.rebound = { from: given.rebound.from, resumed: given.rebound.resumed === true };
   return order;
 }
@@ -63,6 +65,7 @@ function createPromptHost({ delivery, now = () => Date.now(), randomId = () => `
       onEnd: result => {
         run.view = {
           state: result.state === 'sent' ? 'sent' : 'failed', terminal_id: result.terminal_id, rebound: Boolean(result.rebound), rebound_from: result.rebound_from || null, resumed: Boolean(result.resumed),
+          ...(result.started ? { started: true } : {}),
           agent_session: result.agent_session || null, wait_until: result.wait_until || run.view.wait_until,
           ...(result.state === 'sent' ? {} : { reason: result.reason || 'open_failed', ...(result.minutes ? { minutes: result.minutes } : {}), ...(result.message ? { message: String(result.message).slice(0, 200) } : {}) }),
         };

@@ -1124,6 +1124,16 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     const { editor } = current;
     const item = (label, run, disabled = false) => el('button', { type: 'button', class: 'mm-menu-item', text: tr(label), disabled, onClick: () => { dialog.close(); run(); } });
     const hasSel = Boolean(editor.selected());
+    // "Picture size" of a topic that has a picture: the longer side 120, 240 or 360 pixels, or the picture's own pixels (never more than that); the current one is checked.
+    const sizes = editor.hasPicture() ? editor.pictureSizeChoices() : null;
+    const sizeGroup = sizes ? el('div', { class: 'mm-menu-group', role: 'group', 'aria-labelledby': 'mm-size-header' },
+      el('div', { class: 'mm-menu-header mm-size-header', id: 'mm-size-header', text: tr('Picture size') }),
+      ...sizes.map(size => {
+        const mark = el('span', { class: 'mm-check', 'aria-hidden': 'true' });
+        if (size.current) mark.append(iconNode('check', 16));
+        return el('button', { type: 'button', class: 'mm-menu-item mm-size-item', role: 'menuitemradio', 'aria-checked': String(size.current), 'data-size': size.key,
+          onClick: () => { dialog.close(); void editor.setPictureSize(size.key); } }, mark, el('span', { text: tr(size.label) }));
+      })) : null;
     const list = el('div', { class: 'mm-menu' },
       item('Add parent topic', () => act('addParent'), !hasSel),
       item('Note', () => act('note'), !hasSel),
@@ -1131,6 +1141,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
       item('Link', () => act('link'), !hasSel),
       item('Picture\u2026', () => pictureInput.click(), !hasSel),
       editor.hasPicture() ? item('Remove picture', () => { void editor.removePicture(); }) : null,
+      sizeGroup,
       item('Copy topic', () => act('copyTopics'), !hasSel),
       item('Cut topic', () => act('cutTopics'), !hasSel),
       item('Paste topic', () => act('pasteTopics'), !hasSel),

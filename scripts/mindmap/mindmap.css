@@ -142,3 +142,24 @@
 
 /* A picture on a topic (image.mjs): its size is set by the library from `image.width` and `image.height`; the corners match the topic's. */
 .mm-canvas .me-tpc img { display: block; max-width: none; border-radius: 6px; margin: 2px auto 4px; object-fit: contain; }
+
+/* The tools on the picture of the selected topic (picture-tools.js): over the map at a fixed size on the screen, a remove button at the top-right corner and a resize
+   handle at the bottom-right one. The box is `inset: 0` of the canvas and lets pointers through; only the two controls (24px, 44px on touch input) take them. */
+.mm-pic-tools { position: absolute; inset: 0; z-index: 6; overflow: hidden; pointer-events: none; }
+.mm-pic-tools[hidden] { display: none; }
+.mm-pic-remove, .mm-pic-handle { position: absolute; box-sizing: border-box; display: flex; align-items: center; justify-content: center; padding: 0; border: 0; background: transparent; transform: translate(-50%, -50%); pointer-events: auto; touch-action: none; -webkit-user-select: none; user-select: none; }
+.mm-pic-remove { color: #fff; cursor: pointer; }
+.mm-pic-disc { width: 24px; height: 24px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; color: #fff; background: #2c2c2c; border: 1px solid rgba(255, 255, 255, .38); border-radius: 50%; box-shadow: 0 1px 3px rgba(0, 0, 0, .5); }
+.mm-pic-remove:hover .mm-pic-disc { background: #3a3a3a; border-color: rgba(255, 255, 255, .6); }
+.mm-pic-remove:active .mm-pic-disc { background: #4a4a4a; }
+.mm-pic-remove:focus-visible { outline: none; }
+.mm-pic-remove:focus-visible .mm-pic-disc { outline: 2px solid #90caf9; outline-offset: 1px; }
+.mm-pic-handle { cursor: nwse-resize; }
+.mm-pic-grip { width: 12px; height: 12px; box-sizing: border-box; background: #90caf9; border: 2px solid #121212; border-radius: 2px; box-shadow: 0 0 0 1px rgba(144, 202, 249, .6); }
+.mm-pic-tools[data-dragging] .mm-pic-grip { background: #fff; }
+.mm-pic-size { position: absolute; transform: translate(-50%, -50%); padding: 2px 8px; font-size: 12px; line-height: 20px; white-space: nowrap; color: #fff; background: rgba(18, 18, 18, .92); border: 1px solid rgba(255, 255, 255, .24); border-radius: 8px; pointer-events: none; }
+.mm-pic-size[hidden] { display: none; }
+/* "Picture size" in the More menu. */
+.mm-size-header { padding: 8px 10px 4px; }
+.mm-size-item { display: flex; align-items: center; gap: 8px; width: 100%; }
+.mm-check { flex: none; width: 16px; height: 16px; display: inline-flex; color: #90caf9; }

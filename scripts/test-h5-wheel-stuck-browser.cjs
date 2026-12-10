@@ -2,8 +2,10 @@
 // sockets. A touch whose pointerup / pointercancel never comes (Android system gestures, a hidden page, a second finger) used to leave the drag of
 // the old wheel strip open for good (this test was written for it, v2.88.10): later drags were ignored and the track stayed visible. Each case
 // starts a drag on the handle that does not end normally and checks that the handle goes back to rest, that the scrolling stops and that a new
-// drag scrolls again. The terminal runs a full-screen program with mouse reporting, so every scroll step is a wheel report on its socket; a pull
-// scrolls by time, so every drag is held for a moment before it is lifted.
+// drag scrolls again. The terminal runs a full-screen program with mouse reporting, so every scroll step is a wheel report on its socket (a finger
+// moving down scrolls later (newer) lines like a mouse wheel: wheel down, 65; since 2026-12-10). The handle turns like the Android ball's wheel: it scrolls with the finger's moves only and its place
+// never changes; every drag is held for a moment before it is lifted, so the lift is no flick and nothing flings on; the last cases are the fling
+// itself: a flick keeps scrolling after the lift and a new touch on the handle stops it.
 // The touches are PointerEvents fired inside the page (CDP touches arrive one per frame, and headless Chromium draws slowly
 // while the display sleeps); waits use the page's own timers.
 const { chromium } = require('playwright');
@@ -88,6 +90,8 @@ async function pick(page, name) {
       };
       // A drag of 100 px down in four moves (no pointerdown, no pointerup).
       window.__moves = (id, from) => { for (let y = from + 25; y <= from + 100; y += 25) window.__fire('pointermove', id, y); };
+      // A flick: 6 moves of 25px, 10ms apart (about 2500px/s of finger), for the fling.
+      window.__flick = async (id, from) => { for (let y = from + 25; y <= from + 150; y += 25) { window.__fire('pointermove', id, y); await window.__sleep(10); } };
       window.__codes = () => {
         const shown = document.querySelector('.h5-xterm:not([hidden])')?.dataset.terminalId;
         const socket = window.sockets.filter(item => new URL(item.url).searchParams.get('terminalId') === shown).at(-1);
@@ -110,17 +114,18 @@ async function pick(page, name) {
         await page.waitForFunction(() => window.__active() === 0 && !window.__h5HandleScrolling() && window.__handle().dataset.state === 'idle' && window.__handle().style.transform === window.__rest, null, { timeout: ms });
       } catch { assert.fail(`the handle still scrolls or is not back ${what}`); }
     };
-    // A full, normal pull (100 px down, held until it scrolled): it must scroll toward newer output (wheel-down reports), then the handle must go back.
+    // A full, normal drag (100 px down, held for a moment): it must scroll toward newer output (wheel-down reports), then the handle must be at rest.
     const goodDrag = async what => {
       const id = nextId++;
       const before = (await page.evaluate(() => window.__codes())).length;
       await page.evaluate(id => { window.__fire('pointerdown', id, window.__y); window.__moves(id, window.__y); }, id);
       // Held until it has scrolled (state, not a fixed delay: a loaded machine runs timers and frames late).
       await page.waitForFunction(before => window.__wheels() > before, before, { timeout: 8000 }).catch(() => {});
+      await hold(250); // a rest before the lift: no fling
       await page.evaluate(id => window.__fire('pointerup', id, window.__y + 100), id);
       const codes = (await page.evaluate(() => window.__codes())).slice(before);
       assert.ok(codes.length > 0, `a new drag scrolls ${what}`);
-      assert.ok(codes.every(code => code === '65'), `pulling down scrolls down (newer) ${what}: ${codes.join(',')}`);
+      assert.ok(codes.every(code => code === '65'), `a finger moving down scrolls down (newer) ${what}: ${codes.join(',')}`);
       await hidden(2500, `after a normal drag ${what}`);
       const after = await wheels();
       await hold(300);
@@ -142,7 +147,7 @@ async function pick(page, name) {
     await reset(id);
 
     id = await openDrag();
-    await check('lost pointerup: the scrolling stops by itself (stale check)', async () => {
+    await check('lost pointerup: the finger goes stale by itself (stale check)', async () => {
       try {
         await page.waitForFunction(() => window.__active() === 0 && !window.__h5HandleScrolling(), null, { timeout: 4500 });
       } catch { assert.fail('the handle still scrolls long after a touch whose pointerup was lost'); }
@@ -153,6 +158,7 @@ async function pick(page, name) {
       await page.evaluate(id => window.__moves(id, window.__y), id);
       await page.waitForFunction(before => window.__wheels() > before, before, { timeout: 8000 }).catch(() => assert.fail('the same finger can still scroll'));
       assert.equal(await active(), 1, 'its next move highlights the handle again');
+      await hold(250);
       await page.evaluate(id => window.__fire('pointerup', id, window.__y + 100), id);
       await hidden(2500, 'after that finger is lifted');
     });
@@ -214,11 +220,12 @@ async function pick(page, name) {
       await page.evaluate(second => { window.__fire('pointerdown', second, window.__y); window.__moves(second, window.__y); }, second);
       await page.waitForFunction(before => window.__wheels() > before, before, { timeout: 8000 }).catch(() => assert.fail('the second finger scrolls'));
       await page.evaluate(second => window.__fire('pointermove', second, window.__y + 2), second);
-      await hold(100);
-      const afterSecond = await wheels(); // the second finger is back inside the dead zone now: no scrolling
+      await page.waitForFunction(() => { const state = window.__h5HandleGlide(); return !state || !state.loop; }, null, { timeout: 3000 }).catch(() => assert.fail('the second finger\'s ease runs out'));
+      const afterSecond = await wheels(); // the second finger is back where it began
       await page.evaluate(id => window.__moves(id, window.__y), id);
       await hold(400);
       assert.equal(await wheels(), afterSecond, 'the first finger no longer scrolls');
+      await hold(250);
       await page.evaluate(({ id, second }) => { window.__fire('pointerup', second, window.__y); window.__fire('pointerup', id, window.__y + 100); }, { id, second });
       await hidden(2500, 'after both fingers are lifted');
       await goodDrag('after two fingers');
@@ -237,27 +244,76 @@ async function pick(page, name) {
     });
     await reset(id);
 
-    await check('a pull springs back when released and the scrolling stops', async () => {
-      const top = () => page.evaluate(() => window.__handle().getBoundingClientRect().top);
-      const restTop = await top();
+    await check('a drag leaves the disc in place, scrolls with the finger only and stops on the lift', async () => {
+      const rect = () => page.evaluate(() => { const b = window.__handle().querySelector('.h5-mouse-handle-bar').getBoundingClientRect(); return [b.left, b.top]; });
+      const home = await rect();
       const before = await wheels();
       const codes = (await page.evaluate(() => window.__codes())).length;
-      await page.evaluate(() => { window.__fire('pointerdown', 999, window.__y); window.__fire('pointermove', 999, window.__y - 60); });
-      await page.waitForFunction(before => window.__wheels() > before, before, { timeout: 8000 }).catch(() => assert.fail('the handle scrolls while pulled'));
-      assert.equal(await page.evaluate(() => window.__h5HandleScrolling()), true, 'it scrolls while pulled');
-      assert.equal(await top(), restTop - 60, 'the handle follows the pull');
-      const up = (await page.evaluate(() => window.__codes())).slice(codes);
-      assert.ok(up.length && up.every(code => code === '64'), `pulled up scrolls up (older): ${up.join(',')}`);
-      await page.evaluate(() => window.__fire('pointerup', 999, window.__y - 60));
-      assert.equal(await page.evaluate(() => window.__h5HandleScrolling()), false, 'the scrolling stops on release');
-      assert.equal(await page.evaluate(() => window.__handle().dataset.state), 'spring', 'it springs back');
-      await hidden(2500, 'after the pull ended');
-      assert.equal(await top(), restTop, 'back at its place');
+      await page.evaluate(() => { window.__fire('pointerdown', 999, window.__y); window.__fire('pointermove', 999, window.__y + 30); window.__fire('pointermove', 999, window.__y + 60); }); // the first move decides the axis, the next scrolls
+      await page.waitForFunction(before => window.__wheels() > before, before, { timeout: 8000 }).catch(() => assert.fail('the handle scrolls while dragged'));
+      assert.equal(await page.evaluate(() => window.__h5HandleScrolling()), true, 'it scrolls while dragged');
+      assert.deepEqual(await rect(), home, 'the disc does not follow the finger');
+      const down = (await page.evaluate(() => window.__codes())).slice(codes);
+      assert.ok(down.length && down.every(code => code === '65'), `finger down scrolls newer: ${down.join(',')}`);
+      // The finger holds still: the ease runs out (its loop sleeps) and nothing more is sent (no spring that scrolls by time).
+      await page.waitForFunction(() => { const state = window.__h5HandleGlide(); return state && !state.loop; }, null, { timeout: 3000 }).catch(() => assert.fail('the loop sleeps once the shown position is on the target'));
+      const held = await wheels();
+      await hold(300);
+      assert.equal(await wheels(), held, 'a finger held still scrolls nothing more');
+      // Finger up: older lines (wheel up).
+      const mark = (await page.evaluate(() => window.__codes())).length;
+      await page.evaluate(() => window.__fire('pointermove', 999, window.__y + 30));
+      await page.waitForFunction(mark => window.__codes().length > mark, mark, { timeout: 3000 }).catch(() => assert.fail('a finger moving up scrolls'));
+      const up = (await page.evaluate(() => window.__codes())).slice(mark);
+      assert.ok(up.length && up.every(code => code === '64'), `finger up scrolls older: ${up.join(',')}`);
+      await page.evaluate(() => window.__fire('pointerup', 999, window.__y + 30));
+      await page.waitForFunction(() => !window.__h5HandleScrolling(), null, { timeout: 3000 }).catch(() => assert.fail('the scrolling stops on the lift'));
+      assert.equal(await page.evaluate(() => window.__handle().dataset.state), 'idle', 'back at rest at once, no spring');
+      assert.deepEqual(await rect(), home, 'and in its place');
+    });
+
+    await check('a flick goes on after the lift and a new touch on the handle stops it', async () => {
+      const before = await wheels();
+      await page.evaluate(() => { window.__fire('pointerdown', 1001, window.__y); });
+      await page.evaluate(() => window.__flick(1001, window.__y));
+      await page.evaluate(() => window.__fire('pointerup', 1001, window.__y + 150));
+      assert.equal(await page.evaluate(() => window.__h5HandleScrolling()), true, 'a fling runs after the flick');
+      const atLift = await wheels();
+      await page.waitForFunction(count => window.__wheels() > count + 20, atLift, { timeout: 5000 }).catch(() => assert.fail('the fling keeps scrolling after the lift'));
+      assert.ok((await page.evaluate(() => window.__codes())).slice(before).every(code => code === '65'), 'in the direction of the flick: newer');
+      await page.evaluate(() => window.__fire('pointerdown', 1002, window.__y)); // a new touch on the handle
+      assert.equal(await page.evaluate(() => window.__h5HandleScrolling()), false, 'the new touch stops the fling');
+      const stopped = await wheels();
+      await hold(400);
+      assert.equal(await wheels(), stopped, 'nothing more after the new touch');
+      await page.evaluate(() => window.__fire('pointerup', 1002, window.__y));
+      await hidden(2500, 'after the new touch is lifted');
+    });
+
+    await check('a flick stops when the page is hidden and when the terminal is switched', async () => {
+      const startFling = async id => {
+        await page.evaluate(id => window.__fire('pointerdown', id, window.__y), id);
+        await page.evaluate(id => window.__flick(id, window.__y), id);
+        await page.evaluate(id => window.__fire('pointerup', id, window.__y + 150), id);
+        assert.equal(await page.evaluate(() => window.__h5HandleScrolling()), true, 'a fling runs');
+      };
+      await startFling(1003);
+      await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })));
+      assert.equal(await page.evaluate(() => window.__h5HandleScrolling()), false, 'pagehide stops the fling');
+      await startFling(1004);
+      await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+      assert.equal(await page.evaluate(() => window.__h5HandleScrolling()), false, 'a window blur stops the fling');
+      await startFling(1005);
+      await pick(page, 'Term 1');
+      await page.waitForFunction(() => !window.__h5HandleScrolling(), null, { timeout: 3000 }).catch(() => assert.fail('switching the terminal stops the fling'));
+      const settled = await wheels();
+      await hold(300);
+      assert.equal(await wheels(), settled, 'and nothing more is sent to the new terminal');
     });
 
     await context.close();
     assert.deepEqual(pageErrors, [], 'no browser runtime errors');
     assert.deepEqual(failures, [], `mouse handle scroll cases failed: ${failures.join('; ')}`);
-    console.log('Phone mouse handle scroll: lost pointerup, stale pull, hidden page, lostpointercapture, blur, pagehide, second finger, switched terminal and spring back passed.');
+    console.log('Phone mouse handle scroll: lost pointerup, stale finger, hidden page, lostpointercapture, blur, pagehide, second finger, switched terminal, a drag in place, the fling and its stops passed.');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

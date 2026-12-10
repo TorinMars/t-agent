@@ -45,7 +45,15 @@ enum class GestureAction(val key: String) {
     OPEN_APP("openApp"),
     SELECT("select"),
     SCREENSHOT("screenshot"),
-    LOCK_SCREEN("lockScreen");
+    LOCK_SCREEN("lockScreen"),
+
+    /** Opens T-Music in its own task ("Entry points" in docs/design/android-music.md). */
+    OPEN_MUSIC("openMusic"),
+
+    /** The media keys ([BallGestures.MEDIA]): to whichever app plays now (T-Music or another), as a headset's button would. */
+    MEDIA_PLAY_PAUSE("mediaPlayPause"),
+    MEDIA_NEXT("mediaNext"),
+    MEDIA_PREVIOUS("mediaPrevious");
 
     companion object {
         fun parse(key: String?): GestureAction? = entries.firstOrNull { it.key == key }
@@ -123,6 +131,12 @@ object BallGestures {
     val GLOBAL: List<GestureAction> = listOf(
         GestureAction.BACK, GestureAction.HOME, GestureAction.RECENTS, GestureAction.NOTIFICATIONS, GestureAction.QUICK_SETTINGS, GestureAction.LOCK_SCREEN,
     )
+
+    /**
+     * The media keys the ball sends (FloatBallService maps each to its `KEYCODE_MEDIA_*` through AudioManager.dispatchMediaKeyEvent; test/android-app.test.js
+     * checks the list). They need no permission and no capability, and work on every Android version the app runs on.
+     */
+    val MEDIA: List<GestureAction> = listOf(GestureAction.MEDIA_PLAY_PAUSE, GestureAction.MEDIA_NEXT, GestureAction.MEDIA_PREVIOUS)
 
     /** The actions offered for [slot], in the settings' order: the hold takes only None or the tool (it needs the finger to stay down); the others all but the tool. */
     fun choices(slot: GestureSlot): List<GestureAction> =

@@ -120,4 +120,25 @@ class BallGesturesTest {
         assertFalse("a slot holding an action this phone cannot do does nothing", BallGestures.runs(GestureAction.LOCK_SCREEN, locked = false, api = 27, canScreenshot = true))
         assertTrue(BallGestures.runs(GestureAction.BACK, locked = false, api = 26, canScreenshot = false))
     }
+
+    @Test
+    fun theMediaKeysAndOpenTMusicAreChoicesButNoDefault() {
+        assertEquals(listOf(GestureAction.MEDIA_PLAY_PAUSE, GestureAction.MEDIA_NEXT, GestureAction.MEDIA_PREVIOUS), BallGestures.MEDIA)
+        for (action in BallGestures.MEDIA + GestureAction.OPEN_MUSIC) {
+            assertEquals(action, GestureAction.parse(action.key))
+            assertTrue("$action is offered for a swipe", BallGestures.allowed(GestureSlot.UP_SHORT, action))
+            assertTrue("$action is offered for a tap", BallGestures.allowed(GestureSlot.TAP, action))
+            assertFalse("the hold takes only the tool", BallGestures.allowed(GestureSlot.HOLD, action))
+            assertNull("$action runs on every Android version", BallGestures.unavailable(action, 26, false))
+            assertTrue(BallGestures.runs(action, locked = false, api = 26, canScreenshot = false))
+            assertFalse("nothing on the lock screen", BallGestures.runs(action, locked = true, api = 34, canScreenshot = true))
+            assertFalse("no default uses $action", action in BallGestures.DEFAULTS.values)
+        }
+        assertEquals("mediaPlayPause", GestureAction.MEDIA_PLAY_PAUSE.key)
+        assertEquals("openMusic", GestureAction.OPEN_MUSIC.key)
+        val stored = mutableMapOf(BallGestures.storeKey(GestureSlot.DOUBLE_TAP) to "mediaPlayPause", BallGestures.storeKey(GestureSlot.HOLD) to "mediaNext")
+        val read = BallGestures.read { stored[it] }
+        assertEquals(GestureAction.MEDIA_PLAY_PAUSE, read[GestureSlot.DOUBLE_TAP])
+        assertEquals("a media key stored for the hold takes the hold's default", GestureAction.SELECT, read[GestureSlot.HOLD])
+    }
 }

@@ -172,6 +172,10 @@ class MouseView(context: Context) : View(context) {
             GestureAction.OPEN_APP -> R.drawable.ic_gesture_open_app
             GestureAction.SCREENSHOT -> R.drawable.ic_shot_screenshot
             GestureAction.LOCK_SCREEN -> R.drawable.ic_gesture_lock
+            GestureAction.OPEN_MUSIC -> R.drawable.ic_music_note
+            GestureAction.MEDIA_PLAY_PAUSE -> R.drawable.ic_gesture_play_pause
+            GestureAction.MEDIA_NEXT -> R.drawable.ic_music_next
+            GestureAction.MEDIA_PREVIOUS -> R.drawable.ic_music_previous
         }
 
         /** The words of each action (the sign's content description, the settings' rows). */
@@ -186,6 +190,10 @@ class MouseView(context: Context) : View(context) {
             GestureAction.SELECT -> R.string.gesture_select
             GestureAction.SCREENSHOT -> R.string.gesture_screenshot
             GestureAction.LOCK_SCREEN -> R.string.gesture_lock_screen
+            GestureAction.OPEN_MUSIC -> R.string.gesture_open_music
+            GestureAction.MEDIA_PLAY_PAUSE -> R.string.gesture_media_play_pause
+            GestureAction.MEDIA_NEXT -> R.string.gesture_media_next
+            GestureAction.MEDIA_PREVIOUS -> R.string.gesture_media_previous
         }
 
         /**

@@ -646,7 +646,7 @@ test('the floating ball: its own accessibility service, an overlay without SYSTE
   assert.ok(description, 'the service description exists');
   // It says plainly what it does: the system actions of its gestures, opening T-Agent, the select tool's reads and screenshots, and nothing injected.
   for (const words of [/floating ball/, /system actions you choose/, /Back/, /Home/, /recent apps/, /notifications/, /opens T-Agent or goes back to the app you were in/,
-    /quick settings, locking the screen and a screenshot of the whole screen/, /which windows are shown/, /screenshot of the region you chose/,
+    /quick settings, locking the screen, a screenshot of the whole screen, opening T-Music, and the media keys play \/ pause, next and previous/, /which windows are shown/, /screenshot of the region you chose/,
     /reads the screen\\'s elements only while this tool is out, and takes screenshots only of what you chose/,
     /no network access and sends nothing anywhere/]) assert.match(description[1], words);
   assert.doesNotMatch(description[1], /Wheel|swipe gesture|performs a tap|drag along the path/, 'no word of the forms or an injected gesture');
@@ -666,7 +666,8 @@ test('the floating ball: its own accessibility service, an overlay without SYSTE
   assert.doesNotMatch(ballView, /drawRoundRect|drawWheel|\bform\b/, 'no Wheel form');
   assert.doesNotMatch(ballView, /Badge|BallDot|DotColor|drawDot|\bdot\b/, 'no Wheel badge and no status dot');
   for (const icon of ['ic_ball_normal', 'ic_shot_copy', 'ic_shot_share', 'ic_shot_screenshot', 'ic_shot_expand', 'ic_shot_send', 'ic_shot_close',
-    'ic_gesture_back', 'ic_gesture_home', 'ic_gesture_recents', 'ic_gesture_notifications', 'ic_gesture_quick_settings', 'ic_gesture_open_app', 'ic_gesture_lock']) {
+    'ic_gesture_back', 'ic_gesture_home', 'ic_gesture_recents', 'ic_gesture_notifications', 'ic_gesture_quick_settings', 'ic_gesture_open_app', 'ic_gesture_lock',
+    'ic_gesture_play_pause', 'ic_music_next', 'ic_music_previous', 'ic_music_note']) {
     const xml = read(path.join(MAIN, 'res', 'drawable', `${icon}.xml`));
     assert.match(xml, /android:viewportWidth="24"/);
     assert.match(xml, /android:strokeWidth="1\.5"/);
@@ -687,8 +688,19 @@ test('the floating ball: its own accessibility service, an overlay without SYSTE
   // Every action runs through one gate: never on the lock screen, never None, never an action this phone cannot do.
   assert.match(code, /private fun run\(action: GestureAction\) \{\s+if \(!BallGestures\.runs\(action, isLocked\(\), Build\.VERSION\.SDK_INT, canScreenshot\(\)\)\) return/);
   assert.match(code, /GestureAction\.SCREENSHOT -> shots\.screen\(\)/, 'the whole-screen screenshot goes through BallShots');
-  // The one activity it starts, the named exception: T-Agent's MainActivity for "Open T-Agent", with the launcher's intent, after the toggle said so.
-  assert.equal((code.match(/startActivity\(/g) || []).length, 1, 'one activity start');
+  // The activities it starts, the named exception: T-Agent's MainActivity for "Open T-Agent", with the launcher's intent, after the toggle said so, and
+  // T-Music's screen for "Open T-Music", the same way.
+  assert.equal((code.match(/startActivity\(/g) || []).length, 2, 'two activity starts');
+  assert.match(code, /private fun openMusic\(\) \{\s+val music = Intent\(Intent\.ACTION_MAIN\)\.addCategory\(Intent\.CATEGORY_LAUNCHER\)\.setClass\(this, MusicActivity::class\.java\)\s+\.addFlags\(Intent\.FLAG_ACTIVITY_NEW_TASK or Intent\.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED\)\s+try \{\s+startActivity\(music\)/);
+  // The media keys of the model (BallGestures.MEDIA), each as its KEYCODE_MEDIA_*, pressed and released through AudioManager; no other key.
+  const mediaList = /val MEDIA: List<GestureAction> = listOf\(([^)]*)\)/.exec(gestures);
+  assert.ok(mediaList, 'BallGestures.MEDIA is declared');
+  const modelMedia = mediaList[1].split(',').map(part => part.trim().replace(/^GestureAction\./, '')).filter(Boolean).sort();
+  const keys = [...code.matchAll(/GestureAction\.([A-Z_]+) -> mediaKey\(KeyEvent\.KEYCODE_([A-Z_]+)\)/g)];
+  assert.deepEqual(keys.map(match => match[1]).sort(), modelMedia, 'the service sends exactly the model\'s media keys');
+  for (const [, action, key] of keys) assert.equal(key, action, `${action} sends KEYCODE_${action}`);
+  assert.match(code, /audio\.dispatchMediaKeyEvent\(KeyEvent\(KeyEvent\.ACTION_DOWN, code\)\)\s+audio\.dispatchMediaKeyEvent\(KeyEvent\(KeyEvent\.ACTION_UP, code\)\)/);
+  assert.equal((code.match(/dispatchMediaKeyEvent\(/g) || []).length, 2, 'no other key');
   assert.match(code, /private fun openApp\(\) \{\s+when \(AppToggle\.of\(FloatBallHub\.inFront, isLocked\(\)\)\) \{[\s\S]*?val open = Intent\(Intent\.ACTION_MAIN\)\.addCategory\(Intent\.CATEGORY_LAUNCHER\)\.setClass\(this, MainActivity::class\.java\)\s+\.addFlags\(Intent\.FLAG_ACTIVITY_NEW_TASK or Intent\.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED\)\s+try \{\s+startActivity\(open\)/);
   assert.match(code, /FloatBallSettings\(PrefsStore\(this, FloatBallSettings\.PREFS\)\)/, 'its settings are in a file of their own');
   for (const word of ['HttpCall', 'HttpURLConnection', 'java.net', 'Socket', 'WebView', 'WebPage', 'evaluateJavascript', 'CookieManager', 'JavascriptInterface', 'Live.',

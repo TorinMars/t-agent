@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.graphics.Rect
+import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -20,6 +21,7 @@ import android.util.DisplayMetrics
 import android.view.Choreographer
 import android.view.Display
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
@@ -74,8 +76,9 @@ import kotlin.math.sign
  * Walled off like SkipAdService (test/android-app.test.js checks this file and BallShots.kt): no network, no web view, no engine or cookies, no logs, no
  * injected gestures. It reads which windows are shown (their type and bounds: the keyboard); only while the tool is out, or for the gesture
  * "Screenshot", and only through [BallShots], does it read the nodes under the cursor or the region, take a screenshot, save it to the gallery, write
- * the clipboard (Copy text) or open the share sheet. It performs the system's global actions a gesture is set to, and starts one activity: T-Agent's
- * own [MainActivity], for "Open T-Agent" ([openApp]). It writes its own settings ([FloatBallSettings], a preferences file of its own).
+ * the clipboard (Copy text) or open the share sheet. It performs the system's global actions a gesture is set to, sends the media keys
+ * ([mediaKey]), and starts two activities: T-Agent's own [MainActivity] for "Open T-Agent" ([openApp]) and [MusicActivity] for "Open T-Music"
+ * ([openMusic]). It writes its own settings ([FloatBallSettings], a preferences file of its own).
  */
 class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
     private val handler = Handler(Looper.getMainLooper())
@@ -530,6 +533,10 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
             GestureAction.QUICK_SETTINGS -> performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)
             GestureAction.LOCK_SCREEN -> if (Build.VERSION.SDK_INT >= 28) performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)
             GestureAction.OPEN_APP -> openApp()
+            GestureAction.OPEN_MUSIC -> openMusic()
+            GestureAction.MEDIA_PLAY_PAUSE -> mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+            GestureAction.MEDIA_NEXT -> mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
+            GestureAction.MEDIA_PREVIOUS -> mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
             GestureAction.SCREENSHOT -> shots.screen()
             GestureAction.SELECT, GestureAction.NONE -> Unit
         }
@@ -542,7 +549,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
     /**
      * "Open T-Agent": with one of T-Agent's screens in front, back to the app before it (FloatBallHub.back: the task goes behind, the one below shows);
      * else T-Agent's task comes to the front as it is, the way the launcher icon brings it (the launcher's intent with RESET_TASK_IF_NEEDED: an
-     * existing task is shown unchanged, nothing is loaded again). The one activity the service starts: Android lets an app whose accessibility service
+     * existing task is shown unchanged, nothing is loaded again). An activity start of the service ([openMusic] is the other): Android lets an app whose accessibility service
      * is bound start activities from the background (the system binds it with BIND_ALLOW_BACKGROUND_ACTIVITY_STARTS).
      */
     private fun openApp() {
@@ -561,6 +568,30 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         } catch (e: Exception) {
             // Refused by the system: nothing happens.
         }
+    }
+
+    /**
+     * "Open T-Music": T-Music's task comes to the front as its own launcher icon brings it (its screens ask for the app lock themselves, "Entry points"
+     * in docs/design/android-music.md). The second activity the service starts, under the same background-start exception as [openApp].
+     */
+    private fun openMusic() {
+        val music = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClass(this, MusicActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        try {
+            startActivity(music)
+        } catch (e: Exception) {
+            // Refused by the system: nothing happens.
+        }
+    }
+
+    /**
+     * A media key, pressed and released, as a headset's button: Android hands it to the app whose media session plays now (or played last), which may be
+     * T-Music or another player. Nothing is read and nothing needs a permission.
+     */
+    private fun mediaKey(code: Int) {
+        val audio = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
+        audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
     }
 
     private fun isLocked(): Boolean = (getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager)?.isKeyguardLocked == true

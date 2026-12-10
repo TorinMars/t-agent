@@ -348,7 +348,7 @@
 
     <!-- The floating ball (FloatBallService.kt, docs/design/android-floating-ball.md) -->
     <string name="float_ball_service_label">T-Agent floating ball</string>
-    <string name="float_ball_service_description">Draws the T-Agent floating ball over other apps. Its gestures perform the system actions you choose for them in T-Agent\'s settings: by default a quick sideways swipe goes Back and a long one Home, a swipe down opens recent apps and a long one the notifications, and a swipe up opens T-Agent or goes back to the app you were in. Other actions you can choose are quick settings, locking the screen and a screenshot of the whole screen. When you pull the ball out sideways and hold it, it becomes a cursor that selects and captures: when you press it and let go in place, it reads the element under its cursor (its outline and text) so you can capture it or copy its text, and when you press it and drag, it takes a screenshot of the region you chose and saves it to your gallery. It reads the screen\'s elements only while this tool is out, and takes screenshots only of what you chose. It also reads which windows are shown (to stay above the keyboard). It has no network access and sends nothing anywhere.</string>
+    <string name="float_ball_service_description">Draws the T-Agent floating ball over other apps. Its gestures perform the system actions you choose for them in T-Agent\'s settings: by default a quick sideways swipe goes Back and a long one Home, a swipe down opens recent apps and a long one the notifications, and a swipe up opens T-Agent or goes back to the app you were in. Other actions you can choose are quick settings, locking the screen, a screenshot of the whole screen, opening T-Music, and the media keys play / pause, next and previous (sent to the app that plays music, like a headset\'s buttons). When you pull the ball out sideways and hold it, it becomes a cursor that selects and captures: when you press it and let go in place, it reads the element under its cursor (its outline and text) so you can capture it or copy its text, and when you press it and drag, it takes a screenshot of the region you chose and saves it to your gallery. It reads the screen\'s elements only while this tool is out, and takes screenshots only of what you chose. It also reads which windows are shown (to stay above the keyboard). It has no network access and sends nothing anywhere.</string>
     <string name="ball_shot_screenshot">Screenshot</string>
     <string name="ball_shot_copy_text">Copy text</string>
     <string name="ball_shot_expand">Expand</string>
@@ -406,6 +406,11 @@
     <string name="gesture_select">Select and capture</string>
     <string name="gesture_screenshot">Screenshot</string>
     <string name="gesture_lock_screen">Lock the screen</string>
+    <string name="gesture_open_music">T-Music</string>
+    <string name="gesture_open_music_setting">Open T-Music</string>
+    <string name="gesture_media_play_pause">Media: play / pause</string>
+    <string name="gesture_media_next">Media: next</string>
+    <string name="gesture_media_previous">Media: previous</string>
     <string name="gesture_needs_android_9">needs Android 9</string>
     <string name="gesture_needs_android_11">needs Android 11</string>
     <string name="gesture_needs_screenshot_capability">turn the floating ball off and on in Accessibility settings to allow it</string>

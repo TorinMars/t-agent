@@ -25,25 +25,6 @@ const tintOf = (theme, kind, strength = 0.28) => (kind === 'todo'
   ? { border: `1px solid ${theme.palette.text.secondary}`, color: theme.palette.text.primary, bgcolor: 'transparent' }
   : { bgcolor: alpha(HUE(theme, kind).main, strength), color: HUE(theme, kind).light });
 
-// A swipe left or right with one finger moves the view by its unit (touch only; a vertical move scrolls as before, nothing is prevented).
-export function useSwipe(onSwipe) {
-  const start = useRef(null);
-  if (!onSwipe) return {};
-  return {
-    onTouchStart: event => { const touch = event.touches[0]; start.current = event.touches.length === 1 ? { x: touch.clientX, y: touch.clientY, at: Date.now() } : null; },
-    onTouchEnd: event => {
-      const from = start.current;
-      start.current = null;
-      const touch = event.changedTouches[0];
-      if (!from || !touch) return;
-      const dx = touch.clientX - from.x;
-      const dy = touch.clientY - from.y;
-      if (Math.abs(dx) >= 50 && Math.abs(dx) > 1.5 * Math.abs(dy) && Date.now() - from.at < 800) onSwipe(dx < 0 ? 1 : -1);
-    },
-    onTouchCancel: () => { start.current = null; },
-  };
-}
-
 // ── The phone month: large cells that fill the screen ──
 // Each day a button: the number (today filled, the selected day ringed), the lunar day under it, up to two chips (the second "+N more" when there
 // are more than two); a tap opens the day. Roving focus and the keys of the computer month (`onKey`).
@@ -58,11 +39,11 @@ function SmallChip({ event, more }) {
     >{more || eventTitle(event)}</Box>
   );
 }
-export function PhoneMonth({ grid, events, selected, todayDate, onDay, onKey, swipe }) {
+export function PhoneMonth({ grid, events, selected, todayDate, onDay, onKey }) {
   const weeks = [];
   for (let i = 0; i < grid.cells.length; i += 7) weeks.push(grid.cells.slice(i, i + 7));
   return (
-    <Box id="h5-cal-grid" role="grid" aria-labelledby="h5-cal-title" data-view="month" onKeyDown={onKey} {...swipe} sx={{ flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+    <Box id="h5-cal-grid" role="grid" aria-labelledby="h5-cal-title" data-view="month" onKeyDown={onKey} sx={{ flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column' }}>
       <Box role="row" sx={{ flex: '0 0 auto', display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', pb: 0.5, borderBottom: 1, borderColor: 'divider' }}>
         {WEEK.map(day => (
           <Box key={day.long} role="columnheader" aria-label={t(day.long)} sx={{ textAlign: 'center', typography: 'caption', color: 'text.secondary' }}>
@@ -241,7 +222,7 @@ const HOUR_LABELS = Array.from({ length: 24 }, (unused, hour) => `${String(hour)
 // Tap a slot: on a finger (or a pen) a tap on an empty slot calls `onSlot(date, minutes)` (`minutes` null in the all-day row); with a mouse a click only
 // calls `onSelect(date)` and a double click calls `onSlot`. `ghost` ({ date, minutes, length }) is drawn as a dashed block while New event is open.
 // `canMove(event)` says which blocks can be dragged; a drop calls `onMove(event, date, minutes)`.
-export function TimeGrid({ view, days, events, todayDate, now, wide, selected, heads = true, onOpen, onDay, onSlot, onSelect, ghost, canMove, onMove, swipe }) {
+export function TimeGrid({ view, days, events, todayDate, now, wide, selected, heads = true, onOpen, onDay, onSlot, onSelect, ghost, canMove, onMove }) {
   const hour = wide ? 48 : view === 'week' ? 40 : 48;
   const gutter = wide ? 56 : 44;
   const compact = !wide && view === 'week';
@@ -272,7 +253,7 @@ export function TimeGrid({ view, days, events, todayDate, now, wide, selected, h
     </Box>
   );
   return (
-    <Box id="h5-cal-time" data-view={view} data-hour={hour} {...swipe} sx={{ flex: '1 1 auto', minHeight: 0, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+    <Box id="h5-cal-time" data-view={view} data-hour={hour} sx={{ flex: '1 1 auto', minHeight: 0, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
       {heads ? (
         <Box id="h5-cal-heads" sx={{ flex: '0 0 auto', display: 'grid', gridTemplateColumns: columns, borderBottom: 1, borderColor: 'divider' }}>
           <span />

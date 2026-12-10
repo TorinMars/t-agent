@@ -231,6 +231,14 @@ module.exports = {
         'scripts/test-h5-learn-listen-browser.cjs', 'scripts/test-h5-dialog-pattern-browser.cjs', 'scripts/test-h5-browser.cjs'],
     },
     {
+      // The phone's surfaces that follow the finger besides the sheets ("Follow the finger" in docs/design/page-motion.md): the drawer's edge swipe and drag,
+      // the round + of the T-Attention list, the calendar's sideways swipe. The drawer, the list, the calendar and the viewer are in their own areas too.
+      name: 'phone-follow',
+      sources: [H + 'DrawerGestures.jsx', H + 'drag-model.mjs', H + 'fab-scroll.mjs', H + 'AttentionFab.jsx', H + 'CalendarPager.jsx'],
+      tests: ['scripts/test-h5-phone-layout-browser.cjs', 'scripts/test-h5-bottom-nav-browser.cjs', 'scripts/test-h5-phone-targets-browser.cjs',
+        'scripts/test-h5-attention-browser.cjs', 'scripts/test-h5-attention-calendar-browser.cjs', 'scripts/test-h5-attention-calendar-views-browser.cjs', 'scripts/test-h5-design-outline-browser.cjs'],
+    },
+    {
       // The page's motion ("Motion" in docs/design/page-motion.md): the list motion and the lists that use it; motion.mjs is in shellWide.
       name: 'page-motion',
       sources: [H + 'list-motion.mjs', H + 'list-motion-plan.mjs'],

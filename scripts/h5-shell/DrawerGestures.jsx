@@ -1,0 +1,200 @@
+import { useEffect } from 'react';
+import { SPRING_EASING, SPRING_MS, prefersReducedMotion } from './motion.mjs';
+import { claimGesture, velocityOf } from './sheet-drag.mjs';
+import { claimEdge, drawerOffset, inEdge, releaseDrawer, translateXOf } from './drag-model.mjs';
+import { phoneView } from './columns.mjs';
+
+// The finger on the Sessions drawer of a phone ("The Sessions drawer follows the finger" in docs/design/page-navigation.md): a swipe from the left
+// edge pulls it out, a swipe to the left pushes it away, and a finger that lands while it opens or closes takes it over where it is. It is the
+// sideways twin of the bottom sheet's drag (BottomSheet.jsx `useSheetDrag`; the numbers are sheet-drag.mjs's and drag-model.mjs's): touch events on the
+// document, the drawer's paper and scrim moved directly with `transform` and `opacity` only, nothing running while nothing moves.
+//
+// The drawer stays MUI's modal Drawer (focus trap, Escape, Back through back.mjs): the first move that is the drawer's opens it (`ui.actions.openTasks`),
+// and the finger places its paper from then on; a let-go that does not open it closes it the way a close button does, and MUI's slide goes on from
+// where the finger left it. A finger that lands on a drawer that is closing opens it again at once and holds it, so it can be taken either way.
+//
+// Where the edge swipe does not start (the touch stays the page's): off the Sessions page (another destination is open), under any modal or sheet,
+// in a pane of the multi-column view, on the wide layout, on the mouse handle or the ball, on something that scrolls sideways and is not at its start,
+// and on a terminal that is panned sideways (its own pan goes back). It starts in a strip a little inside the edge (`EDGE` in drag-model.mjs): the
+// first 24px are the system's back swipe.
+
+const ROOT = 'h5-tasks';
+const DRAWER_WIDTH = 320; // px: the drawer's width on a wide phone, min(320px, 100vw - 56px) in h5.css
+// The width the page gives the drawer, for the moments before its paper is drawn.
+const drawerWidth = () => Math.min(DRAWER_WIDTH, window.innerWidth - 56);
+const NO_EDGE = '#h5-mouse-handle, #h5-mouse-ball, [data-no-edge-swipe]';
+
+// The drawer's root, paper and scrim, or null while none is drawn.
+function partsOf() {
+  const root = document.getElementById(ROOT);
+  if (!root || !root.classList.contains('MuiModal-root')) return null;
+  const paper = [...root.children].find(child => child.classList.contains('MuiDrawer-paper'));
+  const scrim = [...root.children].find(child => child.classList.contains('MuiBackdrop-root'));
+  return paper ? { root, paper, scrim: scrim || null } : null;
+}
+
+// Is a box between `target` and the page scrollable sideways and not at its start (so a swipe to the right is its own)?
+function scrolledSideways(target) {
+  for (let el = target; el && el !== document.body; el = el.parentElement) {
+    if (el.scrollLeft > 0 && el.scrollWidth > el.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return true;
+  }
+  return false;
+}
+
+// Is the wide terminal panned (its screen moved left, h5.js `setOffset`)?
+const terminalPanned = () => [...document.querySelectorAll('.h5-terminal .xterm-screen')].some(screen => /translateX\(-/.test(screen.style.transform));
+
+// May a touch in the edge strip start the drawer now?
+function edgeAllowed(state, target) {
+  if (state.wide || state.pane || state.tasksOpen) return false;
+  const view = phoneView({ settingsOpen: state.settingsOpen, attentionOpen: Boolean(state.attention && state.attention.open), learnOpen: Boolean(state.learnOpen), protoOpen: Boolean(state.protoOpen), mindmapOpen: Boolean(state.mindmapOpen) });
+  if (view !== 'sessions') return false;
+  if (document.querySelector('.MuiModal-root:not(.MuiModal-hidden), #h5-switcher')) return false; // a sheet, a dialog, a menu or the switcher is on top
+  if (!(target instanceof Element) || target.closest(NO_EDGE) || scrolledSideways(target) || terminalPanned()) return false;
+  return true;
+}
+
+// The drawer at `offset` px from its open place: the finger moves it, so no transition.
+function place(parts, offset, size) {
+  parts.paper.style.transition = 'none';
+  parts.paper.style.transform = `translate(${-offset}px, 0px)`; // the form MUI's Slide keeps when the drawer closes from here
+  if (parts.scrim) { parts.scrim.style.transition = 'none'; parts.scrim.style.opacity = String(Math.max(0, 1 - offset / Math.max(1, size))); }
+}
+
+// The drawer goes from `from` to its open place (to == 0) with a short ease, or at once with reduced motion or when it is there already; the end
+// clears what the gesture set (`transitionend`, so nothing waits on a timer).
+function glide(parts, from) {
+  const { paper, scrim } = parts;
+  const clear = () => {
+    paper.style.transition = '';
+    paper.style.transform = 'none';
+    if (scrim) { scrim.style.transition = ''; scrim.style.opacity = ''; }
+  };
+  if (from < 0.5 || prefersReducedMotion()) { clear(); return; }
+  const ease = `${SPRING_MS}ms ${SPRING_EASING}`;
+  paper.style.transition = `transform ${ease}`;
+  paper.style.transform = 'none';
+  if (scrim) { scrim.style.transition = `opacity ${ease}`; scrim.style.opacity = '1'; }
+  paper.addEventListener('transitionend', function done(event) {
+    if (event.target !== paper) return;
+    paper.removeEventListener('transitionend', done);
+    clear();
+  });
+}
+
+export function DrawerGestures({ ui }) {
+  useEffect(() => {
+    let g = null; // { kind: 'edge' | 'paper', id, x0, y0, dx, size, offset, current, origin, held, closing, samples, mode, parts, target }
+    // The drawer's parts, once it is drawn (one that has just been opened is found by the next move, or the microtask after it).
+    const attach = () => {
+      if (!g) return false;
+      if (g.parts) return true;
+      const parts = partsOf();
+      if (!parts) return false;
+      g.parts = parts;
+      g.size = parts.paper.offsetWidth;
+      return true;
+    };
+    // The drawer where the finger puts it. Until its paper is drawn (a drawer that has just been opened) the width is the one the page gives it
+    // (h5.css `--h5-drawer-width`), so the first move still counts for the speed of the let-go.
+    const follow = time => {
+      if (!g) return;
+      const size = g.size || drawerWidth();
+      g.current = g.kind === 'edge' ? drawerOffset(size, -g.dx, size) : drawerOffset(g.offset, -g.dx, size);
+      if (time !== undefined) {
+        g.samples.push({ t: time, offset: g.current });
+        if (g.samples.length > 12) g.samples.shift();
+      }
+      if (attach()) place(g.parts, g.current, g.size);
+    };
+    // A caught drawer that the finger did not claim goes on: out when it was closing, else to its open place.
+    const goOn = held => {
+      if (!held || !held.held || !held.parts) return;
+      if (held.closing) { ui.actions.closeTasks(); return; }
+      glide(held.parts, Math.max(0, -translateXOf(getComputedStyle(held.parts.paper).transform)));
+    };
+    // The let-go (or the end of a touch the page took away): open or close, from where the finger left it.
+    const finish = (event, lifted) => {
+      const done = g;
+      g = null;
+      if (!done) return;
+      if (done.mode === 'drawer' || done.mode === 'sheet') {
+        event.stopPropagation();
+        if (event.cancelable) event.preventDefault(); // no click after a drag
+        const attached = done.parts || partsOf();
+        const size = done.size || (attached ? attached.paper.offsetWidth : drawerWidth());
+        const velocity = velocityOf(done.samples, event.timeStamp || performance.now());
+        const choice = lifted ? releaseDrawer({ offset: done.current, size, velocity, origin: done.origin }) : done.origin === 'open' ? 'open' : 'close';
+        if (choice === 'open') {
+          if (!ui.get().tasksOpen) ui.actions.openTasks();
+          if (attached) glide(attached, done.current);
+        } else if (ui.get().tasksOpen) ui.actions.closeTasks(); // MUI's slide goes on from where the finger left it
+        return;
+      }
+      if (done.mode !== 'native') goOn(done); // a tap on a caught drawer: it goes on
+    };
+    const onStart = event => {
+      if (g && event.touches.length > 1) { finish(event, false); return; } // a second finger ends the drag where it is
+      g = null;
+      if (event.touches.length !== 1) return;
+      const state = ui.get();
+      if (state.wide || state.pane) return;
+      const touch = event.touches[0];
+      const target = event.target;
+      const parts = partsOf();
+      if (parts) {
+        if (!(target instanceof Element) || !parts.paper.contains(target)) return; // the scrim: its tap closes the drawer
+        // The open drawer, or one that is still opening or closing: the finger catches it where it is.
+        const size = parts.paper.offsetWidth;
+        const offset = Math.min(size, Math.max(0, -translateXOf(getComputedStyle(parts.paper).transform)));
+        const closing = !state.tasksOpen;
+        g = { kind: 'paper', id: touch.identifier, x0: touch.clientX, y0: touch.clientY, dx: 0, size, offset, current: offset, origin: 'open', held: offset > 0.5 || closing, closing, samples: [], mode: null, parts, target };
+        if (closing) { // it was on its way out: open again at once and hold it where it is
+          ui.actions.openTasks();
+          queueMicrotask(() => follow());
+        } else if (g.held) place(parts, offset, size);
+        return;
+      }
+      if (!inEdge(touch.clientX) || !edgeAllowed(state, target)) return;
+      g = { kind: 'edge', id: touch.identifier, x0: touch.clientX, y0: touch.clientY, dx: 0, size: 0, offset: 0, current: 0, origin: 'closed', held: false, closing: false, samples: [], mode: null, parts: null, target };
+    };
+    const onMove = event => {
+      if (!g || g.mode === 'native') return;
+      const touch = [...event.touches].find(item => item.identifier === g.id);
+      if (!touch) return;
+      g.dx = touch.clientX - g.x0;
+      const dy = touch.clientY - g.y0;
+      if (!g.mode) {
+        if (g.kind === 'edge') g.mode = claimEdge({ dx: g.dx, dy });
+        else if (document.body.classList.contains('h5-task-float-lifted')) g.mode = 'native'; // a row is lifted: the list drag has the finger
+        else g.mode = claimGesture({ dx: dy, toward: -g.dx, grip: false, atEdge: true, offset: g.offset });
+        if (!g.mode) return;
+        if (g.mode === 'native') { // the touch stays the page's; a caught drawer goes on
+          const held = g;
+          if (g.kind === 'edge') g = null;
+          goOn(held);
+          return;
+        }
+        if (g.kind === 'edge') { // the first move that is the drawer's: open it; its paper is placed as soon as it is drawn
+          ui.actions.openTasks();
+          queueMicrotask(() => follow());
+        }
+      }
+      event.stopPropagation(); // the terminal's own touch handling and xterm do not see it
+      if (event.cancelable) event.preventDefault();
+      follow(event.timeStamp || performance.now());
+    };
+    const onEnd = event => finish(event, event.type === 'touchend');
+    document.addEventListener('touchstart', onStart, { capture: true, passive: true });
+    document.addEventListener('touchmove', onMove, { capture: true, passive: false });
+    document.addEventListener('touchend', onEnd, { capture: true });
+    document.addEventListener('touchcancel', onEnd, { capture: true });
+    return () => {
+      document.removeEventListener('touchstart', onStart, true);
+      document.removeEventListener('touchmove', onMove, true);
+      document.removeEventListener('touchend', onEnd, true);
+      document.removeEventListener('touchcancel', onEnd, true);
+    };
+  }, [ui]);
+  return null;
+}

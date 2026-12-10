@@ -20,7 +20,7 @@ import { countRender, useStore } from './use-store.mjs';
 // need the person), Mind maps, Learn and Settings, each an icon over a label, the shown one in the primary colour with `aria-current="page"`. The four
 // destinations other than Sessions are pages over the terminal page that end above the bar (h5.css `html[data-bnav]`, h5.js `bottomNavSpace`); one is
 // open at a time, choosing another closes it, Sessions closes them all, and the back button closes the open one (back.mjs: each is a layer), which is
-// Sessions again. The arrow keys move between the items (`railKey`).
+// Sessions again. A second tap on Sessions while it is shown opens the Sessions drawer. The arrow keys move between the items (`railKey`).
 // The bar steps aside while it would be in the way: while the terminal's own keyboard (Osk) or the Learn page's (`state.learnKeys`) is shown, while the
 // English coach chat is open (`state.learnCoach`: its input sits at the bottom, the header's back arrow returns), while the draft box has the focus and while the
 // system keyboard is up (`state.softKeyboard`, h5.js `fitViewport`); it comes back RETURN_MS after. While the task drawer is open it lies under the
@@ -39,10 +39,15 @@ const BNAV = state => ({
   waiting: waitingCount(state.terminalActivity, state.shownTarget),
 });
 
-// Shows one destination of the phone: the page that is open goes away first; Sessions closes every one of them. Choosing the one shown does nothing.
+// Shows one destination of the phone: the page that is open goes away first; Sessions closes every one of them. Choosing the one shown does nothing,
+// except Sessions: a second tap on it, while the terminal page is shown, opens the Sessions drawer (the list of sessions, in reach of the thumb).
 export function choosePhoneView(ui, view) {
   const state = ui.get();
   const attentionOpen = Boolean(state.attention && state.attention.open);
+  if (view === 'sessions' && phoneView({ settingsOpen: state.settingsOpen, attentionOpen, learnOpen: Boolean(state.learnOpen), protoOpen: Boolean(state.protoOpen), mindmapOpen: Boolean(state.mindmapOpen) }) === 'sessions') {
+    if (!state.tasksOpen && ui.actions.openTasks) ui.actions.openTasks();
+    return;
+  }
   // Inside the phone apps Settings is the app's native screen: the page stays as it is under it (h5.js openSettings).
   if (view === 'settings' && !state.settingsOpen && ui.actions.settingsInApp && ui.actions.settingsInApp()) { ui.actions.openSettings(); return; }
   if (view !== 'settings' && state.settingsOpen && ui.actions.closeSettings) ui.actions.closeSettings();

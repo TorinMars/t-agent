@@ -291,7 +291,7 @@ const panelLayout = page => page.evaluate(() => {
     title: text(panel.querySelector('#h5-attention-title')),
     titleH6: panel.querySelector('#h5-attention-title').classList.contains('MuiTypography-h6'),
     counts: text(panel.querySelector('#h5-attention-counts')),
-    add: Boolean(panel.querySelector('#h5-attention-add-input')),
+    add: Boolean(panel.querySelector('#h5-attention-add-input') || document.getElementById('h5-attention-fab')), // the row of a computer, or the round + of a phone
     sections: [...panel.querySelectorAll('.h5-attention-group')].map(group => ({
       group: group.dataset.group, label: text(group.querySelector('.h5-attention-group-label') || group.querySelector('span.h5-attention-group-title')), count: text(group.querySelector('.h5-attention-group-count')),
     })),
@@ -377,33 +377,42 @@ const editLayout = page => page.evaluate(() => {
       // 44px targets.
       const small = await page.evaluate(() => [...document.querySelectorAll('#h5-attention-sheet button, #h5-attention-sheet input')].map(node => { const r = (node.closest('.MuiInputBase-root') || node).getBoundingClientRect(); return { id: node.id || node.className.split(' ')[0], w: r.width, h: r.height }; }).filter(r => r.w && (r.w < 44 || r.h < 44)));
       assert.deepEqual(small, [], 'every control of the sheet is 44px');
-      for (const id of ['h5-attention-close', 'h5-attention-add']) assert.equal(await page.locator(`#${id}`).getAttribute('aria-label'), await page.locator(`#${id}`).getAttribute('title'));
+      for (const id of ['h5-attention-close', 'h5-attention-fab']) assert.equal(await page.locator(`#${id}`).getAttribute('aria-label'), await page.locator(`#${id}`).getAttribute('title'));
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'h5-attention-phone.png') });
 
-      // Quick add: POST { title }.
+      // Quick add: POST { title }. A phone has no row at the top: the round + opens the add sheet (the same field), and an add closes it.
+      assert.equal(await page.locator('#h5-attention-add-input').count(), 0, 'no row at the top on a phone');
+      const addSheet = page.locator('#h5-attention-add-sheet');
+      const openAdd = async () => { await page.evaluate(() => { document.getElementById('h5-attention-body').scrollTop = 0; }); await page.waitForFunction(() => document.getElementById('h5-attention-fab').dataset.shown === 'true'); await page.locator('#h5-attention-fab').tap(); await addSheet.locator('#h5-attention-add-input').waitFor({ state: 'visible' }); };
+      await openAdd();
       await page.locator('#h5-attention-add-input').fill('  Buy milk ');
       await page.locator('#h5-attention-add-input').press('Enter');
+      await addSheet.waitFor({ state: 'detached' });
       await page.waitForFunction(() => [...document.querySelectorAll('.h5-attention-title')].some(node => node.textContent === 'Buy milk'));
       const posted = calls.filter(call => call.method === 'POST' && call.path === '/api/attention');
       assert.deepEqual(posted.map(call => call.body), [{ title: 'Buy milk' }]);
-      assert.equal(await page.locator('#h5-attention-add-input').inputValue(), '', 'the box is emptied');
       assert.ok((await idsIn(page, 'todo')).includes(100));
-      // The box stays enabled and focused; two submits before the answer make one task; a failed add keeps the typed text.
+      await openAdd();
+      assert.equal(await page.locator('#h5-attention-add-input').inputValue(), '', 'the field is emptied');
+      // The field stays enabled; two submits before the answer make one task; a failed add keeps the sheet and the typed text.
       assert.equal(await page.locator('#h5-attention-add-input').isDisabled(), false);
-      assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), 'h5-attention-add-input', 'the box keeps the focus after an add');
       await page.locator('#h5-attention-add-input').fill('Twice');
       await page.evaluate(() => { const form = document.getElementById('h5-attention-add-form'); form.requestSubmit(); form.requestSubmit(); });
+      await addSheet.waitFor({ state: 'detached' });
       await page.waitForFunction(() => [...document.querySelectorAll('.h5-attention-title')].some(node => node.textContent === 'Twice'));
       assert.equal(calls.filter(call => call.method === 'POST' && call.path === '/api/attention' && call.body.title === 'Twice').length, 1, 'one submit, one task');
+      await openAdd();
       assert.equal(await page.locator('#h5-attention-add-input').inputValue(), '');
       db.failCreate = true;
       await page.locator('#h5-attention-add-input').fill('Will fail');
       await page.locator('#h5-attention-add-input').press('Enter');
       await notice(page).filter({ hasText: 'Could not add the task' }).waitFor();
       assert.equal(await page.locator('#h5-attention-add-input').inputValue(), 'Will fail', 'a failed add keeps the typed text');
-      assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), 'h5-attention-add-input');
+      assert.equal(await page.locator('#h5-attention-add-sheet').count(), 1, 'and the sheet');
       db.failCreate = false;
       await page.locator('#h5-attention-add-input').fill('');
+      await page.locator('#h5-attention-add-sheet > .MuiBackdrop-root').tap({ position: { x: 195, y: 100 } });
+      await addSheet.waitFor({ state: 'detached' });
 
       // The circle: done from any status (a task in review here).
       await row(page, 2).locator('.h5-attention-check').tap();

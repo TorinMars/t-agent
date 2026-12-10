@@ -579,7 +579,7 @@ async function testTouch(browser) {
   await page.locator('#h5-session-menu-actions').first().waitFor();
   await t.closeMenu();
   assert.equal(t.puts(world), saved, `${label}: taps, long presses and swipes save nothing`);
-  // A finger that moves on a row scrolls the list, as before sorting existed. (The drawer has no destination rows below the list any more, and its
+  // A finger that moves on a row scrolls the list, as before sorting existed. (The drawer has no destination rows below the list any more, a phone has the New task button at its bottom, and its
   // tabs, search box and filter row take 220px, so a window of 420px is short enough for the list to scroll and tall enough to show its second row.)
   await page.setViewportSize({ width: 390, height: 420 });
   await t.settle();

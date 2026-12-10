@@ -29,6 +29,9 @@ The user's request of 2026-12-10, after a review of Apple's guidance: prefer Und
 | Delete a task, delete an archived task | `TaskDialogs.jsx` | Question | Ends every session of the task and may delete its folder on disk. |
 | Delete a mind map | the Mind maps list (`scripts/mindmap/app.js`) | Question (follow-up) | The map file moves to `trash/` and a tombstone with its version vector travels; a restore needs a version that dominates the tombstone on every engine (the main engine and the copies). |
 | Delete a topic of a mind map | the editor | No question; the editor's own Undo (Mod+Z) | |
+| Remove a picture of a mind map topic | the editor | No question; the editor's own Undo (Mod+Z) | Part of the map's edit history. |
+| Delete a prototype | the viewer's More menu (`Prototypes.jsx`) | Question (follow-up: Undo) | The folder moves to `trash/` on the engine that keeps prototypes, so it could come back, but nothing restores it yet: there is no restore route, and the delete is forwarded to the main engine, where an Undo needs a kind of its own (a snapshot of large screens and versions, or a move back out of `trash/`). Until then the question stays and says it cannot be undone. |
+| Resolve a comment of a prototype | the comments panel | No question | Not a deletion: the comment moves to Resolved, and Reopen puts it back. |
 | Delete a browser workflow on every device | `BrowserWorkflows.jsx` | Question (follow-up) | Deleted on every engine through the settings sync; a restore would need a tombstone rule there. |
 | Delete a site library entry | `BrowserSites.jsx` | No question (as before; follow-up: Undo) | |
 | Remove a browser (its pairing) | `BrowserExtSettings.jsx` | Question | Revokes the browser's token. |

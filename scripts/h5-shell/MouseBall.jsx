@@ -46,7 +46,7 @@ import {
   BALL_SIZE, DWELL_IDLE, GLIDE_MS, HANDLE, HANDLE_LOOK, HOLD_MS, POINTER, SMOOTH, STALE_MS, addSample, ballFor, barAnchor, buttonMode, cellFromPoint, clampCentre,
   cursorFor, detentStep, dwellProgress, dwellStep, easeStep, fingerSpeed, flingStart, flingStep, gestureArea, glideTarget, handleAxis, handleCentre, heldStill, intersect,
   joinSelection, parsePlace, placeFor, pointerFlip, programReports, scrollSpeed, scrollStep, selectionRange, serializePlace, slideSide, stretchProgress, stretchShape,
-  renderShift, splitShown, wheelContent,
+  renderShift, ribLayout, settleTurn, splitShown, turnAfter, wheelContent,
 } from './mouse-ball-model.mjs';
 
 const RING_R = 29; // the dwell ring, just outside the ball
@@ -633,13 +633,13 @@ function control(nodes, ui) {
     const now = performance.now();
     if (step.ticks && now - lastTick >= TICK_GAP_MS) { lastTick = now; keyTick(); }
   }
-  // The smooth scroll of `term`: { term, target, shown (lines, from where the scroll began), applied (whole lines sent), speed (the fling, px/s), finger (it is on
-  // the handle), frame (the loop, 0 when it is not running), last (its last frame's time), travel (for the detent ticks), rendered (the line xterm last
+  // The smooth scroll of `term`: { term, target, shown (lines, from where the scroll began), applied (whole lines sent), speed (the fling, px/s), turn (the
+  // wheel's ribs, in rib spacings), finger (it is on the handle), frame (the loop, 0 when it is not running), last (its last frame's time), travel (for the detent ticks), rendered (the line xterm last
   // drew), shifted (the rows layer is moved), watch (its onRender listener) }.
   function glideOf(term) {
     if (smooth && smooth.term === term) return smooth;
     glideEnd();
-    const g = { term, target: 0, shown: 0, applied: 0, speed: 0, finger: false, frame: 0, last: 0, travel: 0, rendered: term.buffer.active.viewportY, screen: null, row: 16, shifted: false, watch: null };
+    const g = { term, target: 0, shown: 0, applied: 0, speed: 0, turn: 0, finger: false, frame: 0, last: 0, travel: 0, rendered: term.buffer.active.viewportY, screen: null, row: 16, shifted: false, watch: null };
     // xterm draws a frame after it is told the lines, and which frame callback comes first is not ours to know: the rows layers are re-aimed at each draw,
     // in the same task and before the paint, so the picture is never one draw behind its offset.
     if (typeof term.onRender === 'function') g.watch = term.onRender(() => { g.rendered = term.buffer.active.viewportY; shiftNow(g); });
@@ -656,6 +656,33 @@ function control(nodes, ui) {
     g.frame = 0;
     if (g.watch) g.watch.dispose();
     if (g.shifted && g.screen && g.screen.isConnected) shiftRows(g, 0);
+    if (g.turn) { g.turn = 0; paintRibs(0); }
+  }
+  // The ribs of the wheel in the handle's disc (the lines `.h5-mouse-disc-rib`, RIB_TOTAL of them), set directly with no React render: the height, the
+  // thickness and the opacity of each rib for the wheel turned by `turn` spacings (ribLayout); a rib on the back half is not displayed.
+  const ribLines = Array.from(bar.querySelectorAll('.h5-mouse-disc-rib'));
+  function paintRibs(turn) {
+    const layout = ribLayout(turn);
+    ribLines.forEach((line, index) => {
+      const rib = layout[index];
+      if (!rib || rib.scale <= 0) { line.setAttribute('display', 'none'); return; }
+      line.removeAttribute('display');
+      line.setAttribute('y1', rib.y);
+      line.setAttribute('y2', rib.y);
+      line.setAttribute('stroke-width', HANDLE_LOOK.ribWidth * rib.scale);
+      line.setAttribute('stroke-opacity', rib.scale);
+    });
+  }
+  // The wheel turns with the shown position, one rib spacing for every detent (turnAfter), and settles to the rest layout once the scroll has stopped
+  // (settleTurn, in the same frames); with reduced motion it does not turn. `moved`: px of scroll this frame.
+  function turnStep(g, moved, dt) {
+    if (reducedMotion()) { if (g.turn) { g.turn = 0; paintRibs(0); } return; }
+    let next = g.turn;
+    if (moved) next = turnAfter(g.turn, moved);
+    else if (g.turn && !g.speed && g.shown === g.target) next = settleTurn(g.turn, dt);
+    if (next === g.turn) return;
+    g.turn = next;
+    paintRibs(next);
   }
   function glideWake(g) {
     if (g.frame) return;
@@ -694,6 +721,7 @@ function control(nodes, ui) {
     const before = g.shown;
     g.shown = reducedMotion() ? g.target : easeStep(g.shown, g.target, dt, SMOOTH.rest / row);
     ticks(g, (g.shown - before) * row);
+    turnStep(g, (g.shown - before) * row, dt);
     const alt = g.term.buffer.active.type === 'alternate'; // read now, so a program that enters or leaves the alternate screen is followed
     const { lines } = splitShown(g.shown, g.applied);
     if (lines && alt) {
@@ -740,9 +768,10 @@ function control(nodes, ui) {
     g.last = now;
     const lines = splitShown(g.shown, g.applied).lines;
     if (!g.speed && g.shown === g.target && !lines) {
-      if (g.finger) return; // held: the loop sleeps until the finger moves again
-      if (g.shown === g.applied || g.term.buffer.active.type === 'alternate' || reducedMotion()) { glideEnd(); return; }
-      g.target = g.applied; // the finger is off: the last fraction of a line eases away
+      // The wheel's ribs settle first (a few frames), then the loop sleeps or ends.
+      if (g.finger) { if (!g.turn) return; } // held: the loop sleeps until the finger moves again
+      else if (g.shown === g.applied || g.term.buffer.active.type === 'alternate' || reducedMotion()) { if (!g.turn) { glideEnd(); return; } }
+      else g.target = g.applied; // the finger is off: the last fraction of a line eases away
     }
     g.frame = requestAnimationFrame(glideFrame);
   }
@@ -829,7 +858,7 @@ function control(nodes, ui) {
   // Test hook: whether the handle is scrolling now (a finger turns it, or a fling goes on).
   window.__h5HandleScrolling = () => Boolean((hold && hold.scroll && !hold.scroll.stale) || (smooth && (smooth.speed || smooth.frame)));
   // Test hook: the smooth scroll's state, null when there is none: whether its loop runs and where the shown position and the target are (lines).
-  window.__h5HandleGlide = () => (smooth ? { loop: smooth.frame !== 0, shown: smooth.shown, target: smooth.target, applied: smooth.applied, rendered: smooth.rendered, shifted: smooth.shifted } : null);
+  window.__h5HandleGlide = () => (smooth ? { loop: smooth.frame !== 0, shown: smooth.shown, target: smooth.target, applied: smooth.applied, turn: smooth.turn, rendered: smooth.rendered, shifted: smooth.shifted } : null);
   document.addEventListener('pointerdown', touched, true);
   window.addEventListener('pagehide', away);
   window.addEventListener('blur', blurred);
@@ -954,12 +983,25 @@ function Disc({ size, wheel = false, moveRing = false }) {
   const box = 2 * look.radius;
   return (
     <svg className="h5-mouse-disc-svg" width={size} height={size} viewBox={`${-look.radius} ${-look.radius} ${box} ${box}`} aria-hidden="true" focusable="false">
+      {wheel && (
+        <defs>
+          <clipPath id="h5-mouse-disc-clip">
+            <rect x={-look.body.halfWidth} y={-look.body.halfHeight} width={2 * look.body.halfWidth} height={2 * look.body.halfHeight} rx={look.body.corner} />
+          </clipPath>
+        </defs>
+      )}
       <circle className="h5-mouse-disc" r={look.radius} />
       <circle className="h5-mouse-disc-ring" r={look.ringMiddle} strokeWidth={look.ring} />
       {wheel && look.wheel.map((shape, index) => (
         <rect key={index} className={WHEEL_CLASS[shape.fill]} x={-shape.halfWidth} y={-shape.halfHeight} width={2 * shape.halfWidth} height={2 * shape.halfHeight} rx={shape.corner} />
       ))}
-      {wheel && look.ribs.map(y => <line key={y} className="h5-mouse-disc-rib" x1={-look.ribHalf} x2={look.ribHalf} y1={y} y2={y} strokeWidth={look.ribWidth} />)}
+      {wheel && (
+        <g clipPath="url(#h5-mouse-disc-clip)">
+          {ribLayout(0).map((rib, index) => (rib.scale > 0
+            ? <line key={index} className="h5-mouse-disc-rib" x1={-look.ribHalf} x2={look.ribHalf} y1={rib.y} y2={rib.y} strokeWidth={look.ribWidth} strokeOpacity={1} />
+            : <line key={index} className="h5-mouse-disc-rib" x1={-look.ribHalf} x2={look.ribHalf} y1={0} y2={0} strokeWidth={look.ribWidth} strokeOpacity={0} display="none" />))}
+        </g>
+      )}
       {moveRing && <circle className="h5-mouse-disc-move" r={look.radius} strokeWidth={look.moveRing} />}
     </svg>
   );

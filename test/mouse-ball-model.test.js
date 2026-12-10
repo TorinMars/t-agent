@@ -367,6 +367,66 @@ test('the handle\'s disc has the Android ball\'s numbers: 32px, a 0.75px band, a
   near(look.ribHalf, 1.85 * 0.95, 'half the ribs\' length');
 });
 
+test('the wheel\'s ribs turn like a drum: the rest layout is the five ribs of the look, a whole spacing is the rest layout again, the others fade and hide on the back half', async () => {
+  const { HANDLE_LOOK: look, RIB_TOTAL, ribLayout } = await load();
+  const shown = turn => ribLayout(turn).filter(rib => rib.scale > 0);
+  assert.equal(ribLayout(0).length, RIB_TOTAL);
+  const rest = shown(0);
+  assert.equal(rest.length, 5, 'five ribs at rest, the others on the back half');
+  rest.forEach((rib, index) => { near(rib.y, look.ribs[index], `rib ${index} at rest`); assert.equal(rib.scale, 1, 'full size and opacity at rest'); });
+  assert.deepEqual(ribLayout(), ribLayout(0), 'no turn is the rest layout');
+  // A whole number of spacings is the same set of heights (other ribs in the places), whichever way it turned, and a full circle too.
+  for (const turn of [1, 2, 3, 7, 10, -4, 9]) {
+    const ys = shown(turn).map(rib => rib.y).sort((a, b) => a - b);
+    ys.forEach((y, index) => near(y, look.ribs[index], `turn ${turn}, rib ${index}`));
+    assert.ok(shown(turn).every(rib => rib.scale === 1));
+  }
+  // A quarter of a spacing moves the ribs of the rest span by a quarter of 4.2 * 0.95 px, down.
+  const quarter = shown(0.25);
+  [-2, -1, 0, 1].forEach((step, index) => assert.ok(quarter.some(rib => Math.abs(rib.y - (step + 0.25) * 4.2 * 0.95) < 1e-9), `the rib ${index} moved down by a quarter spacing`));
+  // The ribs thin out and fade beyond the rest span, never past the wheel's body, and every height stays inside the body capsule.
+  for (let turn = 0; turn < RIB_TOTAL; turn += 0.05) {
+    for (const rib of ribLayout(turn)) {
+      assert.ok(rib.scale >= 0 && rib.scale <= 1);
+      if (rib.scale > 0) assert.ok(Math.abs(rib.y) < look.body.halfHeight - look.ribWidth / 2, `rib at ${rib.y} stays inside the body at turn ${turn}`);
+    }
+    // Moving a little never makes a rib jump: the continuity of every height and size (ribs that wrap to the other side are the one hidden at the side).
+    const a = ribLayout(turn);
+    const b = ribLayout(turn + 0.01);
+    a.forEach((rib, index) => { if (rib.scale > 0 && b[index].scale > 0) { assert.ok(Math.abs(rib.y - b[index].y) < 0.1, 'continuous height'); assert.ok(Math.abs(rib.scale - b[index].scale) < 0.2, 'continuous fade'); } });
+  }
+  const partway = shown(0.3).filter(rib => rib.scale < 1);
+  assert.ok(partway.length >= 1 && partway.every(rib => rib.scale > 0 && Math.abs(rib.y) > look.ribs[4]), 'a rib past the rest span is thinner and fainter');
+  assert.ok(shown(0.45).length <= 5);
+});
+
+test('the wheel turns by one rib spacing for every detent of scroll, ribs moving down when the content moves toward later lines, and settles back to the rest layout', async () => {
+  const { RIB_TOTAL, RIB_SETTLE, WHEEL, ribLayout, settleTurn, turnAfter } = await load();
+  near(turnAfter(0, WHEEL.detent), 1, 'one detent is one spacing');
+  near(turnAfter(0, 5), 0.25, 'a quarter of a detent');
+  near(turnAfter(0, 2 * WHEEL.detent), 2, 'two detents');
+  assert.ok(turnAfter(0, 5) > 0 && ribLayout(turnAfter(0, 5)).some(rib => rib.scale > 0 && Math.abs(rib.y) < 1 && rib.y > 0.5), 'toward later lines (positive): the ribs move down');
+  near(turnAfter(0, -5), RIB_TOTAL - 0.25, 'toward older lines: it turns the other way, kept from 0 up to the circle');
+  near(turnAfter(RIB_TOTAL - 0.1, 0.3 * WHEEL.detent), 0.2, 'it wraps around the circle');
+  assert.equal(turnAfter(3, 0), 3, 'no scroll, no turn');
+  assert.equal(turnAfter(0.5, 3 * RIB_TOTAL * WHEEL.detent), 0.5, 'a number of whole circles is the same place');
+  // The settle: toward the nearest whole spacing, never past it, reaching it in under 150 ms from the worst place (half a spacing), and 0 once there.
+  assert.equal(settleTurn(0, 16), 0);
+  let turn = 3.4;
+  let gap = 0.4;
+  while (turn) {
+    turn = settleTurn(turn, 16);
+    if (turn) { assert.ok(Math.abs(turn - 3) < gap, 'closer to the whole spacing at every step'); gap = Math.abs(turn - 3); }
+  }
+  let half = 4.5 - 0.0001;
+  let time = 0;
+  while (half) { half = settleTurn(half, 16); time += 16; }
+  assert.ok(time <= 150, `settles from the worst place in at most 150 ms (${time} ms)`);
+  assert.equal(settleTurn(2.9, 0), 2.9, 'no time, no step');
+  assert.equal(settleTurn(2.99, 1000), 0, 'a whole spacing is the rest layout: 0');
+  assert.deepEqual(ribLayout(settleTurn(7.015, 16)), ribLayout(0), 'the rest layout at the end');
+});
+
 test('the wheel: the scroll is 3 times the finger\'s travel, like a mouse wheel: finger down toward later (newer) lines, finger up toward older ones', async () => {
   const { WHEEL, wheelContent, STALE_MS } = await load();
   assert.deepEqual({ ...WHEEL }, { gain: 3, detent: 20, flingSpeed: 900, maxSpeed: 9000, tau: 325, stopSpeed: 30, window: 100 }, 'the Android ball\'s constants');

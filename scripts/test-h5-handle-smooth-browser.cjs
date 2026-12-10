@@ -6,7 +6,8 @@
 // `#h5-terminal` or `.xterm-screen`, and are back at exactly 0 when it settles; the scroll settles with no loop left (`window.__h5HandleGlide()` is null,
 // no animation frame is requested) and stops at the end of the buffer (no offset there); a new touch stops it where it is; prefers-reduced-motion has no
 // ease (the lines go at once, no offset); in the alternate buffer (a program with mouse reporting) the wheel reports are spread over frames and never more
-// than 200 in one; the fling follows the finger's sign. The touches are PointerEvents fired inside the page; the page's frames are sampled after each frame.
+// than 200 in one; the fling follows the finger's sign; the ribs of the wheel in the disc turn with the scroll (they change from frame to frame while it
+// glides and during the fling, turn the way of the finger, are the 5 rest ribs again, with no loop left, once it settles, and never turn with reduced motion). The touches are PointerEvents fired inside the page; the page's frames are sampled after each frame.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -89,6 +90,9 @@ async function show(page, data) {
       const match = /line (\d+)/.exec(first.textContent);
       return match ? Number(match[1]) + (screen.getBoundingClientRect().top - first.getBoundingClientRect().top) / rowH : null;
     };
+    // The ribs of the wheel in the disc that are drawn, as { y, width, opacity }, top to bottom.
+    window.__ribs = () => [...document.querySelectorAll('#h5-mouse-handle .h5-mouse-disc-rib')].filter(line => getComputedStyle(line).display !== 'none')
+      .map(line => ({ y: Number(line.getAttribute('y1')), width: Number(line.getAttribute('stroke-width')), opacity: Number(line.getAttribute('stroke-opacity')) })).sort((a, b) => a.y - b.y);
     // A sampler: after every painted frame, the picture's position, the transforms of the rows layers and the smooth scroll's state.
     window.__startSampling = () => {
       window.__samples = [];
@@ -97,7 +101,7 @@ async function show(page, data) {
       window.__stopSampling = () => { on = false; return window.__samples; };
       channel.port1.onmessage = () => {
         window.__samples.push({
-          t: performance.now(), V: window.__V(), glide: window.__h5HandleGlide(), scrolling: window.__h5HandleScrolling(),
+          t: performance.now(), V: window.__V(), ribs: JSON.stringify(window.__ribs()), glide: window.__h5HandleGlide(), scrolling: window.__h5HandleScrolling(),
           layers: window.__layers().map(layer => layer.style.transform), terminal: document.getElementById('h5-terminal').style.transform,
           screen: document.querySelector('.h5-xterm:not([hidden]) .xterm-screen').style.transform,
         });
@@ -110,6 +114,8 @@ async function show(page, data) {
 
 const lines = n => Array.from({ length: n }, (_, i) => `\x1b[3${1 + (i % 6)}mline ${String(i).padStart(3, '0')}\x1b[0m fox`).join('\r\n') + '\r\n$ ';
 const frames = (page, count) => page.evaluate(count => new Promise(done => { let left = count; const tick = () => (--left <= 0 ? done() : requestAnimationFrame(tick)); requestAnimationFrame(tick); }), count);
+const REST = [-7.98, -3.99, 0, 3.99, 7.98]; // the five ribs at rest (-8.4 + 4.2 * i, times 0.95)
+const atRest = ribs => ribs.length === 5 && ribs.every((rib, i) => Math.abs(rib.y - REST[i]) < 1e-9 && Math.abs(rib.width - 1.1 * 0.95) < 1e-9 && rib.opacity === 1);
 const px = transform => (transform ? Number(/translateY\((-?[\d.e-]+)px\)/.exec(transform)[1]) : 0);
 
 (async () => {
@@ -139,6 +145,15 @@ const px = transform => (transform ? Number(/translateY\((-?[\d.e-]+)px\)/.exec(
       assert.ok(steps.every(step => step >= -1e-6), `the picture only moves one way, frame by frame (${steps.map(step => step.toFixed(2))})`);
       assert.ok(steps.filter(step => step > 0.01).length >= 8, `it moves over many frames (${steps.filter(step => step > 0.01).length})`);
       assert.ok(Math.max(...steps) < total * 0.45, `no frame takes more than a part of the move (${Math.max(...steps).toFixed(2)} of ${total.toFixed(2)} lines)`);
+      // The wheel's ribs turn while it glides: they change from frame to frame, the turn only goes the way of the finger up (older lines: it falls, mod 10), the
+      // ribs stay inside the wheel's body and are never more than 5 drawn; at rest the five ribs are back where they were.
+      const looks = new Set(samples.map(sample => sample.ribs));
+      assert.ok(looks.size >= 6, `the ribs turn over many frames of the glide (${looks.size} different looks)`);
+      const turns = samples.map(sample => sample.glide && sample.glide.turn).filter(value => typeof value === 'number');
+      const falling = turns.slice(1).filter((turn, i) => ((turns[i] - turn + 10) % 10) > 0.001 && ((turns[i] - turn + 10) % 10) < 5).length;
+      const rising = turns.slice(1).filter((turn, i) => ((turn - turns[i] + 10) % 10) > 0.001 && ((turn - turns[i] + 10) % 10) < 5).length;
+      assert.ok(falling >= 5 && falling > rising, `a finger up turns the wheel one way (${falling} falling, ${rising} rising)`);
+      assert.ok(samples.every(sample => JSON.parse(sample.ribs).every(rib => Math.abs(rib.y) < 10.3 && rib.width > 0 && rib.opacity > 0 && rib.opacity <= 1)), 'every drawn rib is inside the wheel\'s body');
       // The sub-line offset: used while it glides, the three layers move together, and never the terminal box or xterm's screen.
       const shifted = samples.filter(sample => sample.layers.some(transform => transform));
       assert.ok(shifted.length >= 6, `the rows layers are moved by the part of a line while it glides (${shifted.length} frames)`);
@@ -151,17 +166,21 @@ const px = transform => (transform ? Number(/translateY\((-?[\d.e-]+)px\)/.exec(
       assert.ok(idle <= 3, `no frame loop of the scroll while the finger holds still (${idle} frames requested)`);
       assert.equal(await page.evaluate(() => window.__h5HandleGlide().loop), false);
       assert.equal(await page.evaluate(() => window.__h5HandleScrolling()), true, 'a finger on the handle still counts as scrolling');
+      assert.ok(atRest(await page.evaluate(() => window.__ribs())), 'the ribs settled to the rest layout while the finger holds still');
+      assert.equal(await page.evaluate(() => window.__h5HandleGlide().turn), 0, 'the turn is 0 at rest');
       // The lift: the last fraction of a line eases away and the scroll settles with the rows layers back at exactly 0.
       await page.evaluate(() => window.__fire('pointerup', 1, window.__y - 72));
       await settled('after the lift');
       assert.deepEqual(await page.evaluate(() => window.__layers().map(layer => layer.style.transform + layer.style.willChange)), ['', '', ''], 'the offset is exactly 0 at rest (no transform left)');
       const afterLift = await V();
       assert.ok(Number.isInteger(afterLift), `the picture rests on a whole line (${afterLift})`);
+      assert.ok(atRest(await page.evaluate(() => window.__ribs())), 'the ribs are the five rest ribs after the lift');
       assert.ok(newest - afterLift > 5, `older lines are shown (${newest} -> ${afterLift})`);
       // No animation frame is requested at rest.
       const rest = await page.evaluate(async () => { const before = window.__rafCount; await window.__sleep(600); return window.__rafCount - before; });
       assert.ok(rest <= 2, `no requestAnimationFrame loop is left at rest (${rest} frames requested in 600 ms)`);
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'handle-smooth-rest.png') });
+      assert.ok(await page.evaluate(() => window.__ribs().length === 5), 'five ribs drawn');
 
       // Finger down: later (newer) lines, the same way back.
       await page.evaluate(() => { window.__fire('pointerdown', 2, window.__y); window.__fire('pointermove', 2, window.__y + 12); });
@@ -172,6 +191,10 @@ const px = transform => (transform ? Number(/translateY\((-?[\d.e-]+)px\)/.exec(
       const back = samples.at(-1).V - samples[0].V;
       assert.ok(Math.abs(back - expected) <= 1.5, `60px of finger down scrolled about ${expected.toFixed(1)} lines toward newer ones (${back.toFixed(2)})`);
       assert.ok(samples.slice(1).every((sample, i) => sample.V - samples[i].V >= -1e-6), 'one way');
+      const downTurns = samples.map(sample => sample.glide && sample.glide.turn).filter(value => typeof value === 'number');
+      const downRising = downTurns.slice(1).filter((turn, i) => ((turn - downTurns[i] + 10) % 10) > 0.001 && ((turn - downTurns[i] + 10) % 10) < 5).length;
+      const downFalling = downTurns.slice(1).filter((turn, i) => ((downTurns[i] - turn + 10) % 10) > 0.001 && ((downTurns[i] - turn + 10) % 10) < 5).length;
+      assert.ok(downRising >= 5 && downRising > downFalling, `a finger down turns the wheel the other way, the ribs moving down (${downRising} rising, ${downFalling} falling)`);
       await page.evaluate(() => window.__fire('pointerup', 2, window.__y + 72));
       await settled('after the second lift');
       assert.ok(Number.isInteger(await V()), 'on a whole line again');
@@ -212,8 +235,11 @@ const px = transform => (transform ? Number(/translateY\((-?[\d.e-]+)px\)/.exec(
       await page.evaluate(async () => { window.__fire('pointerdown', 6, window.__y); for (let y = 25; y <= 150; y += 25) { window.__fire('pointermove', 6, window.__y + y); await window.__sleep(10); } window.__fire('pointerup', 6, window.__y + 150); });
       assert.equal(await page.evaluate(() => window.__h5HandleScrolling()), true, 'a fling runs after the flick');
       await page.waitForFunction(from => window.__V() > from + 25, flickFrom, { timeout: 5000 }).catch(() => assert.fail('the fling toward newer lines goes on after the lift'));
+      const flingLooks = await page.evaluate(async () => { const seen = new Set(); for (let i = 0; i < 6; i += 1) { seen.add(JSON.stringify(window.__ribs())); await window.__sleep(30); } return seen.size; });
+      assert.ok(flingLooks >= 2, `the ribs keep turning with the fling (${flingLooks} looks)`);
       await page.evaluate(() => window.__fire('pointerdown', 7, window.__y));
       assert.equal(await page.evaluate(() => window.__h5HandleScrolling()), false, 'a new touch stops the fling');
+      assert.ok(atRest(await page.evaluate(() => window.__ribs())), 'and the ribs are back at rest at once');
       await frames(page, 3);
       const caught = await V();
       await page.waitForTimeout(300);
@@ -260,6 +286,7 @@ const px = transform => (transform ? Number(/translateY\((-?[\d.e-]+)px\)/.exec(
       await page.waitForFunction(from => window.__V() < from - 5, atOnce, { timeout: 3000 });
       const samples = await page.evaluate(async () => { window.__startSampling(); await window.__sleep(200); return window.__stopSampling(); });
       assert.ok(samples.every(sample => sample.layers.every(transform => !transform)), 'no sub-line offset with reduced motion');
+      assert.ok(samples.every(sample => atRest(JSON.parse(sample.ribs))) && atRest(await page.evaluate(() => window.__ribs())), 'the wheel does not turn with reduced motion');
       assert.ok(await page.evaluate(() => { const g = window.__h5HandleGlide(); return g === null || g.shown === g.target; }), 'no ease: the shown position is the target');
       await page.evaluate(() => window.__fire('pointerup', 1, window.__y - 72));
       await page.waitForFunction(() => !window.__h5HandleScrolling(), null, { timeout: 3000 });

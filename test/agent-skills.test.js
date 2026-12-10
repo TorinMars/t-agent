@@ -347,6 +347,7 @@ const HELP_RULES = {
   mindmap: {
     '': ['An open page shows a change within 10 seconds', 'an id or an exact title', 'is unique in the map', 'Several matches: exit 1, with the ids', 'Ask the user before rm and topic rm', 'need --yes', 'topic add', 'topic mv'],
   },
+  proto: { '': ['Read before designing: tcli proto help author', 'Ask the user before rm', 'replaces ALL'], author: ['data-go', 'No network at all', 'Real content'] },
   site: { '': ['SITE_HAS_SECRET', 'Entries never hold raw secrets', 'schema the entry format'] },
   attention: { '': ['Usage: tcli attention <command>', 'run-now'] },
   report: { '': ['report bug', 'report request', 'REPORT_HAS_SECRET', 'REPORT_TOO_MANY', 'Never put secrets', 'tell the user in one line what you reported', 'Not for problems in the user\'s own project', 'not in a T-Agent terminal'] },

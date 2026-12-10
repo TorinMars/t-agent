@@ -5,7 +5,7 @@
 //   the screen above the bar while the bar stays usable; a destination closing the one before, Sessions closing all; the back button returning to
 //   Sessions; arrow keys; the key row (44px) and the seven tools (48px row) of Sessions; the bar hidden while the terminal keyboard (Osk) is shown,
 //   while the draft box has the focus and while the system keyboard is up, the terminal's rows growing then and coming back after; the drawer's scrim
-//   over the bar, and no destination rows below the task list.
+//   over the bar, and below the task list only the Prototypes row (Learn on: the bar is full).
 // - 1440x900: no bar (the rail is there). A pane of the multi-column view: no bar, and its drawer keeps Mind maps and Settings rows.
 // H5_SHOT_DIR=<dir> saves the terminal page and T-Attention with the bar.
 const { chromium } = require('playwright');
@@ -264,7 +264,10 @@ const view = page => page.evaluate(() => document.querySelector('#h5-bnav [aria-
       await page.locator('#h5-open-tasks').tap();
       await page.locator('#h5-tasks .MuiDrawer-paper').waitFor({ state: 'visible' });
       await page.waitForTimeout(400);
-      assert.equal(await page.locator('#h5-tasks-nav, #h5-tasks-settings, #h5-tasks-attention, #h5-tasks-mindmap').count(), 0, 'no destination rows in the drawer');
+      assert.equal(await page.locator('#h5-tasks-settings, #h5-tasks-attention, #h5-tasks-mindmap').count(), 0, 'no destination rows in the drawer');
+      // With Learn on the bar is full (five destinations), so Prototypes is the one labelled row below the list; tapping it closes the drawer and opens the page.
+      assert.equal(await page.locator('#h5-tasks-nav #h5-tasks-protos').innerText(), 'Prototypes', 'the Prototypes row of the drawer');
+      assert.equal(await page.locator('#h5-tasks-nav .MuiListItemButton-root').count(), 1, 'the Prototypes row only');
       assert.equal(await nav.evaluate(el => el.inert), true, 'the bar is inert under the drawer');
       const hit = await page.evaluate(() => { const el = document.elementFromPoint(370, 844 - 28); return Boolean(el && el.closest('#h5-bnav')); });
       assert.equal(hit, false, 'the scrim covers the bar');

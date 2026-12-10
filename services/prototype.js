@@ -193,7 +193,7 @@ function createPrototypeService({ dataDir, now = () => new Date(), log = message
   async function ensureDir(target) { await fs.mkdir(target, { recursive: true, mode: DIR_MODE }); }
 
   const recordOf = (meta, content) => ({
-    ...summaryOf(meta), screens: content.screens, css: content.css, comments: meta.comments, versions: meta.versions,
+    ...summaryOf(meta), screens: content.screens, css: content.css, comments: meta.comments, versions: meta.versions, commentsAt: meta.commentsAt || meta.updatedAt,
   });
   const sizeOf = (meta, content) => bytesOf({ ...meta, versions: undefined }) + bytesOf(content);
   function checkSize(meta, content) {

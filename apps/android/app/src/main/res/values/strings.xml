@@ -97,6 +97,7 @@
     <string name="notify_too_old">%1$s is too old to send notifications</string>
     <string name="notify_too_old_text">Update T-Agent on your engine to get notifications on this phone. Tap to open the app.</string>
     <string name="notify_vpn_stopped">The VPN stopped</string>
+    <string name="notify_vpn_restore">Tap to turn the VPN back on</string>
     <string name="settings_ongoing_row">Notification in the status bar</string>
     <string name="settings_ongoing_shown">Shown. To hide it, turn off \"Running in the background\" on the next screen. T-Agent keeps running either way.</string>
     <string name="settings_ongoing_hidden">Hidden. T-Agent still runs in the background; Android\'s own key icon shows while the VPN is on.</string>
@@ -467,6 +468,12 @@
     <string name="vpn_state_on">On for %1$s</string>
     <string name="vpn_state_stopping">Stopping</string>
     <string name="vpn_problem">The VPN could not run</string>
+    <string name="vpn_comes_back">Comes back after a restart and after an update.</string>
+    <string name="vpn_autostart">Allow Autostart for T-Agent</string>
+    <string name="vpn_autostart_detail">On Xiaomi, OPPO, vivo and Huawei phones allow Autostart for T-Agent, or the system will not start it after a restart.</string>
+    <string name="vpn_restore_consent">Android no longer allows T-Agent\'s VPN: another VPN app may have taken over.</string>
+    <string name="vpn_restore_refused">Android did not let the VPN start in the background.</string>
+    <string name="vpn_restore_too_often">T-Agent was closed several times in a row, so the VPN did not start again by itself.</string>
     <string name="vpn_mode">Mode</string>
     <string name="vpn_mode_rule">Rule</string>
     <string name="vpn_mode_global">Global</string>

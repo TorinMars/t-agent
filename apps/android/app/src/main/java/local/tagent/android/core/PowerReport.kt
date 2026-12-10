@@ -137,6 +137,14 @@ object PowerReport {
         return "VPN files from the engine: $files, ${mb("wifi")}, ${mb("cellular")}" + if (other > 0) ", ${mb("other")}" else ""
     }
 
+    /** "VPN restored: 3 (boot 1, update 1, restart 1)": the VPN came back by itself (docs/design/android-vpn-coming-back.md; the names of VpnRestore.Reason). */
+    fun restoredLine(extra: Map<String, Long>): String {
+        val boot = extra["vpn-restored-boot"] ?: 0L
+        val update = extra["vpn-restored-update"] ?: 0L
+        val restart = extra["vpn-restored-restart"] ?: 0L
+        return "VPN restored: ${boot + update + restart} (boot $boot, update $update, restart $restart)"
+    }
+
     fun waitLine(wait: PowerWait?): String {
         if (wait == null) return "Poll wait: the connection is off"
         val why = when (wait.reason) {
@@ -170,6 +178,7 @@ object PowerReport {
             eventsLine(counts.events),
             nodesLine(counts.extra),
             filesLine(counts.extra),
+            restoredLine(counts.extra),
         )
     }
 }

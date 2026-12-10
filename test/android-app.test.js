@@ -977,3 +977,45 @@ test('events of the engine: the app knows the same topics as the engine, asks fo
   // The Battery section counts the events per topic.
   assert.match(read(path.join(CORE, 'PowerReport.kt')), /Engine events: /);
 });
+
+test('the VPN comes back after a restart, an update and the end of its process while the person wants it on', () => {
+  // The receiver hands both broadcasts to the VPN as well as to the notifications, and returns at once.
+  const receiver = read(path.join(KOTLIN, 'BootReceiver.kt'));
+  assert.match(receiver, /Intent\.ACTION_BOOT_COMPLETED -> VpnRestore\.Reason\.BOOT/);
+  assert.match(receiver, /Intent\.ACTION_MY_PACKAGE_REPLACED -> VpnRestore\.Reason\.UPDATE/);
+  assert.match(receiver, /NotificationService\.sync\(context\)\s+VpnRestorer\.restore\(context, reason\)/);
+  // The wish: the person's stop and Android's revoke clear it, a stop with an error does not touch it.
+  const service = read(path.join(KOTLIN, 'MihomoVpnService.kt'));
+  assert.match(service, /ACTION_STOP -> \{\s+store\.wantedOn = VpnRestore\.next\(store\.wantedOn, VpnRestore\.Event\.TURNED_OFF\)/);
+  assert.match(service, /override fun onRevoke\(\) \{[\s\S]{0,300}VpnRestore\.Event\.REVOKED/);
+  for (const name of ['fail', 'stopAll']) {
+    const body = service.slice(service.indexOf(`private fun ${name}(`), service.indexOf('\n    }\n', service.indexOf(`private fun ${name}(`)));
+    assert.ok(body.length > 0, `MihomoVpnService.kt lacks ${name}`);
+    assert.doesNotMatch(body, /wantedOn/, `${name} changes the wish`);
+  }
+  // Sticky only while wanted; Android's restart (a null intent) is a restore with the same rules and a limit.
+  assert.match(service, /return if \(VpnRestore\.sticky\(store\.wantedOn\)\) START_STICKY else START_NOT_STICKY/);
+  assert.match(service, /if \(intent == null\) VpnRestore\.Reason\.RESTART/);
+  assert.match(service, /VpnRestore\.allowRestart\(store\.restartTimes, now\)/);
+  assert.match(service, /VpnRestore\.startNeeded\(pid > 0, VpnRuntime\.running\)/);
+  // A refused foreground start falls back to the notification instead of crashing.
+  assert.match(service, /catch \(e: IllegalStateException\)/);
+  assert.match(service, /if \(restore != null\) VpnRestorer\.ask\(this, VpnRestore\.Missing\.REFUSED\)/);
+  const restorer = read(path.join(KOTLIN, 'VpnRestorer.kt'));
+  assert.match(restorer, /VpnRestore\.Action\.START -> if \(!MihomoVpnService\.start\(app, reason\)\) ask\(app, VpnRestore\.Missing\.REFUSED\)/);
+  assert.match(restorer, /VpnService\.prepare\(context\) == null/);
+  // The network wait is one callback for one wait, with a time limit, not a timer that polls.
+  assert.match(restorer, /registerNetworkCallback\(request, callback\)/);
+  assert.match(restorer, /unregisterNetworkCallback\(callback\)/);
+  assert.match(restorer, /VpnRestore\.NETWORK_WAIT_MS/);
+  assert.doesNotMatch(restorer, /scheduleAtFixedRate|Timer\(\)/);
+  // The wish is a preference of this phone, with its reason.
+  assert.match(read(path.join(KOTLIN, 'VpnStore.kt')), /Per phone on purpose, not shared: it describes this phone's VPN/);
+  // The notification opens the VPN screen, which starts it; the screen says that it comes back.
+  const notifier = read(path.join(KOTLIN, 'Notifier.kt'));
+  assert.match(notifier, /Notices\.ID_VPN_RESTORE,\s+Intent\(context, VpnActivity::class\.java\)[^\n]*VpnActivity\.EXTRA_START, true/);
+  const strings = read(path.join(MAIN, 'res', 'values', 'strings.xml'));
+  for (const text of ['>Tap to turn the VPN back on<', '>Comes back after a restart and after an update.<', 'allow Autostart for T-Agent, or the system will not start it after a restart']) {
+    assert.ok(strings.includes(text), `strings.xml lacks ${text}`);
+  }
+});

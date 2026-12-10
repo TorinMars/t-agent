@@ -28,6 +28,7 @@ ${TA_TCLI:+node} "${TA_TCLI:-tcli}" help
 - `site`: the site library, what was learnt about each website. Use it with the `browser` skill. `tcli site help`
 - `notify`: a short message to the user on Telegram, email, the Mac widget or the Android app, when a task is done or you need them. `tcli notify help`
 - `mindmap`: read and edit the user's mind maps and their topics. `tcli mindmap help`
+- `proto`: design UI prototypes (HTML screens) the user views and comments on in T-Agent, and improve them from the comments. Read `tcli proto help author` first. `tcli proto help`
 - `attention`: the user's T-Attention task list (the `t-attention` command). Follow the t-attention skill. `tcli attention help`
 - `session`: send a message to another of the user's agent sessions (here or on a linked engine), opening it when it is not running. `tcli session help`
 - `report`: tell the T-Agent developers about a problem in T-Agent itself or a feature it lacks. `tcli report help`

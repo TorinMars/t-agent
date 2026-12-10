@@ -80,6 +80,9 @@ export const initialState = () => ({
   settingsTarget: null, // { id, seq }: the group (and part) of the settings sheet to open, from ui.actions.openSettings(id) (settings-target.mjs)
   learnOpen: false, // the Learn page (screen-learn.jsx) is open: ui.actions.openLearn() / closeLearn()
   learnEnabled: true, // the shared switch "English learning" (GET /api/learn/enabled, h5.js `loadLearnEnabled`): off hides the Learn destination everywhere and closes the page; true until the first answer
+  protoOpen: false, // the Prototypes page (screen-prototypes.jsx) is open: ui.actions.openPrototypes() / closePrototypes()
+  protoTarget: null, // { id, screen?, seq }: the prototype (and screen) to open with it, ui.actions.openPrototypes({ id, screen }) (the link /h5?proto=<id>&screen=<id>); the page clears it
+  protoViewer: false, // a prototype is open in the viewer over the list (Prototypes.jsx): the back button closes it before it closes the page
   learnTarget: null, // { view, seq }: the Learn view to open with it, ui.actions.openLearn('chat' | 'mistakes' | 'progress' …) (the links /h5?learn=coach …); Learn clears it
   taskName: '', // empty: "Choose a task"
   sessionName: '',

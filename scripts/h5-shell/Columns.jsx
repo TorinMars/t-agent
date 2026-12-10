@@ -818,7 +818,7 @@ const NAV = state => {
   const live = { activity: state.terminalActivity, items: state.attention && state.attention.items };
   return {
     wide: state.wide, pane: state.pane, canColumns: Boolean(columns), learn: state.learnEnabled !== false,
-    view: railView({ settingsOpen: state.settingsOpen, learnOpen: state.learnOpen, columns }),
+    view: railView({ settingsOpen: state.settingsOpen, learnOpen: state.learnOpen, protoOpen: state.protoOpen, columns }),
     attentionOpen: Boolean(state.attention && state.attention.open),
     // T-Attention's "Needs you", browser requests included.
     attentionNeeds: needsTotal(state.attention && state.attention.needs, state.browserRequests),
@@ -847,14 +847,17 @@ export function NavRail({ ui }) {
     return () => document.documentElement.removeAttribute('data-nav-rail');
   }, [shown]);
   if (state.pane) return null;
-  // Settings and the Learn page go away before any other destination is shown.
+  // Settings, the Learn page and the Prototypes page go away before any other destination is shown.
   const leaveSettings = () => { if (ui.get().settingsOpen && ui.actions.closeSettings) ui.actions.closeSettings(); };
   const leaveLearn = () => { if (ui.get().learnOpen && ui.actions.closeLearn) ui.actions.closeLearn(); };
+  const leaveProtos = () => { if (ui.get().protoOpen && ui.actions.closePrototypes) ui.actions.closePrototypes(); };
   const choose = item => {
     const settings = ui.get().settingsOpen;
     leaveSettings();
-    if (item.view === 'learn') { if (!ui.get().learnOpen && ui.actions.openLearn) ui.actions.openLearn(); return; }
+    if (item.view === 'learn') { leaveProtos(); if (!ui.get().learnOpen && ui.actions.openLearn) ui.actions.openLearn(); return; }
+    if (item.view === 'protos') { leaveLearn(); if (!ui.get().protoOpen && ui.actions.openPrototypes) ui.actions.openPrototypes(); return; }
     leaveLearn();
+    leaveProtos();
     if (item.view === 'attention') {
       const open = Boolean(ui.get().attention && ui.get().attention.open);
       if (open && !settings) ui.actions.closeAttention();
@@ -907,7 +910,7 @@ export function NavRail({ ui }) {
         <UpdateButton ui={ui} />
       </Box>
       <ButtonBase id="h5-nav-settings" className="h5-nav-item" data-view="settings" {...named(settingsLabel)} aria-current={settingsCurrent ? 'page' : undefined}
-        onClick={() => { leaveLearn(); if (!ui.get().settingsOpen) ui.actions.openSettings(); }}
+        onClick={() => { leaveLearn(); leaveProtos(); if (!ui.get().settingsOpen) ui.actions.openSettings(); }}
         sx={theme => ({ ...RAIL_ACTION_SX, borderRadius: '50%', color: settingsCurrent ? theme.palette.primary.main : theme.palette.text.secondary,
           backgroundColor: settingsCurrent ? alpha(theme.palette.primary.main, theme.palette.action.selectedOpacity) : 'transparent',
           '@media (hover: hover)': { '&:hover': { backgroundColor: theme.palette.action.hover } },

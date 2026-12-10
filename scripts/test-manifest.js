@@ -103,6 +103,12 @@ module.exports = {
       tests: ['scripts/test-h5-attention*-browser.cjs', 'scripts/test-h5-open-attention-link-browser.cjs'],
     },
     {
+      name: 'prototypes',
+      sources: [H + 'Prototypes.jsx', H + 'prototypes-model.mjs', H + 'prototype-icons.mjs', H + 'screen-prototypes.jsx', 'lib/prototype-doc.js', 'services/prototype*.js', 'routes/prototype.js', 'routes/tcli-prototype.js',
+        'scripts/tcli-proto.js'],
+      tests: ['scripts/test-h5-prototypes-browser.cjs'],
+    },
+    {
       name: 'learn-and-listen',
       sources: [H + 'Learn*.jsx', H + 'learn-*.mjs', H + 'screen-learn*.jsx', H + 'ListenDock.jsx', H + 'listen-dock.mjs', H + 'key-feedback.mjs', H + 'key-haptics.mjs', 'routes/learn*.js', 'services/learn*.js',
         'services/phonetics.js', 'services/speech.js', 'routes/speech.js', 'public/js/learn-collect.js', 'public/js/voice-*.js', 'public/js/word-translate.js'],

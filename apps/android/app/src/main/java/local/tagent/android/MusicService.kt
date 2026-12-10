@@ -57,6 +57,11 @@ import java.util.concurrent.Executors
  */
 @OptIn(UnstableApi::class)
 class MusicService : MediaSessionService() {
+    // The app's language before Android 13 (AppLocale.wrap); from 13 on the system applies it.
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(AppLocale.wrap(base))
+    }
+
     companion object {
         /** The playback while the service runs (the screens are in the same process). */
         @Volatile

@@ -147,7 +147,7 @@ class SettingsActivity : SettingsScreen() {
             ballServiceOn = accessibilityServiceOn(FloatBallService::class.java.name),
             ballShown = ball.show,
             notify = notify,
-            notifyName = if (notify == NotifyState.MAIN_ONLY) store.mainEngineOnly ?: name else name,
+            notifyName = if (notify == NotifyState.MAIN_ONLY) Words.mainEngine(this, store.mainEngineOnly ?: name) else name,
             engineName = engine?.name,
             lockAvailable = AppLock.isAvailable(this),
             lockOn = store.lockEnabled,

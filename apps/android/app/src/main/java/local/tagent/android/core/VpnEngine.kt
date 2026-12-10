@@ -40,17 +40,4 @@ object VpnEngine {
 
     /** Whether to ask the engine for the profile when the VPN starts: never fetched, the clock went back, or the copy is older than six hours. */
     fun shouldRefresh(lastMs: Long?, nowMs: Long): Boolean = lastMs == null || nowMs < lastMs || nowMs - lastMs >= PROFILE_REFRESH_MS
-
-    /** The sentence of a failure, for the status line of the VPN screen. */
-    fun failureText(reason: Failure, hasCopy: Boolean, main: String? = null): String {
-        val tail = if (hasCopy) " The saved profile is used." else ""
-        return when (reason) {
-            Failure.NO_SUBSCRIPTION -> "No subscription is set. Enter its address in Settings › VPN › Subscription."
-            Failure.UNAVAILABLE -> "The engine could not fetch the subscription.$tail"
-            Failure.SIGN_IN -> "Sign in again in T-Agent to update the profile.$tail"
-            Failure.UNREACHABLE -> "The engine is not reachable.$tail"
-            Failure.OTHER -> "The engine did not give a profile.$tail"
-            Failure.MAIN_ENGINE_ONLY -> MainEngineOnly.text(main ?: "the main engine") + " to update the profile.$tail"
-        }
-    }
 }

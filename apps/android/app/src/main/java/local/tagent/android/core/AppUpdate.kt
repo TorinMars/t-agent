@@ -20,7 +20,7 @@ enum class UpdateCheckState {
     /** The engine is getting its app from GitHub (`version`: the engine's version, when known). */
     FETCHING,
 
-    /** The engine could not get its app (`code`: the reason in a short English sentence, from the engine's error code). */
+    /** The engine could not get its app (`fetch`: the reason, from the engine's error code). */
     FETCH_ERROR,
 
     /** The engine did not answer. */
@@ -39,8 +39,14 @@ enum class UpdateCheckState {
     MAIN_ENGINE_ONLY,
 }
 
+/** Why the engine could not get its app from GitHub; the Android side maps each to its string (`fetch_error_*`). */
+enum class FetchFailure { UNKNOWN, NOT_RELEASED, HTTP, HASH, SIZE, META, UNTRUSTED, TIMEOUT, WRITE, REPOSITORY, FAILED, OTHER }
+
+/** A failed fetch: its kind, and [detail]: GitHub's HTTP status for [FetchFailure.HTTP], the engine's code as it is for [FetchFailure.OTHER], else empty. */
+data class FetchReason(val failure: FetchFailure, val detail: String = "")
+
 /** The answer of [AppUpdate.checkState]: the state, the version it speaks of, the reason of a failed fetch and the engine's release page (null unless valid). */
-data class UpdateCheck(val state: UpdateCheckState, val version: String? = null, val code: String? = null, val releaseUrl: String? = null)
+data class UpdateCheck(val state: UpdateCheckState, val version: String? = null, val fetch: FetchReason? = null, val releaseUrl: String? = null)
 
 /**
  * The pure rules of the app's own updates ("Updates" in docs/design/android-app.md): when to ask the engine, what counts as an update, and when
@@ -129,21 +135,21 @@ object AppUpdate {
     private val CODE = Regex("^[A-Z0-9_]{1,64}$")
     private val HTTP_CODE = Regex("^ANDROID_APP_FETCH_HTTP_(\\d{3})$")
 
-    /** A short English reason for the engine's error code of a failed fetch from GitHub (the code itself when it is not known, "an unknown error" for anything odd). */
-    fun fetchErrorReason(code: String): String {
-        if (!CODE.matches(code)) return "an unknown error"
-        HTTP_CODE.matchEntire(code)?.let { return "GitHub answered " + it.groupValues[1] }
+    /** The reason of the engine's error code of a failed fetch from GitHub (the code itself when it is not known, [FetchFailure.UNKNOWN] for anything odd). */
+    fun fetchErrorReason(code: String): FetchReason {
+        if (!CODE.matches(code)) return FetchReason(FetchFailure.UNKNOWN)
+        HTTP_CODE.matchEntire(code)?.let { return FetchReason(FetchFailure.HTTP, it.groupValues[1]) }
         return when (code) {
-            "ANDROID_APP_NOT_RELEASED" -> "this version has no app on GitHub"
-            "ANDROID_APP_FETCH_HASH" -> "the file from GitHub did not match its checksum"
-            "ANDROID_APP_FETCH_SIZE" -> "the file from GitHub had the wrong size"
-            "ANDROID_APP_FETCH_META" -> "the description of the app on GitHub is not valid"
-            "ANDROID_APP_FETCH_HOST", "ANDROID_APP_FETCH_REDIRECT" -> "GitHub sent the engine to a place it does not trust"
-            "ANDROID_APP_FETCH_TIMEOUT" -> "GitHub took too long to answer"
-            "ANDROID_APP_FETCH_WRITE" -> "the engine could not save the file"
-            "ANDROID_APP_FETCH_REPOSITORY" -> "the engine has no valid GitHub repository"
-            "ANDROID_APP_FETCH_FAILED" -> "the engine could not reach GitHub"
-            else -> code
+            "ANDROID_APP_NOT_RELEASED" -> FetchReason(FetchFailure.NOT_RELEASED)
+            "ANDROID_APP_FETCH_HASH" -> FetchReason(FetchFailure.HASH)
+            "ANDROID_APP_FETCH_SIZE" -> FetchReason(FetchFailure.SIZE)
+            "ANDROID_APP_FETCH_META" -> FetchReason(FetchFailure.META)
+            "ANDROID_APP_FETCH_HOST", "ANDROID_APP_FETCH_REDIRECT" -> FetchReason(FetchFailure.UNTRUSTED)
+            "ANDROID_APP_FETCH_TIMEOUT" -> FetchReason(FetchFailure.TIMEOUT)
+            "ANDROID_APP_FETCH_WRITE" -> FetchReason(FetchFailure.WRITE)
+            "ANDROID_APP_FETCH_REPOSITORY" -> FetchReason(FetchFailure.REPOSITORY)
+            "ANDROID_APP_FETCH_FAILED" -> FetchReason(FetchFailure.FAILED)
+            else -> FetchReason(FetchFailure.OTHER, code)
         }
     }
 

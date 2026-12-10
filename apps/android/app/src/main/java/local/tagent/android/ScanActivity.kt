@@ -23,6 +23,7 @@ import com.journeyapps.barcodescanner.BarcodeResult
 import com.journeyapps.barcodescanner.DecoratedBarcodeView
 import com.journeyapps.barcodescanner.DefaultDecoderFactory
 import local.tagent.android.core.Pairing
+import local.tagent.android.core.PairingError
 import local.tagent.android.core.PairingLink
 import local.tagent.android.core.PairingParse
 
@@ -109,9 +110,9 @@ class ScanActivity : AppCompatActivity() {
             barcode.visibility = View.GONE
             message.visibility = View.GONE
             when (val parsed = Pairing.parse(given)) {
-                is PairingParse.Failure -> fail(parsed.message)
+                is PairingParse.Failure -> fail(Words.pairing(this, parsed.reason))
                 is PairingParse.Success -> {
-                    if (parsed.link.isExpired(System.currentTimeMillis())) fail(Pairing.EXPIRED_MESSAGE) else showFound(given, parsed.link)
+                    if (parsed.link.isExpired(System.currentTimeMillis())) fail(getString(R.string.pair_expired)) else showFound(given, parsed.link)
                 }
             }
             findViewById<View>(R.id.found_again).visibility = View.GONE
@@ -159,9 +160,9 @@ class ScanActivity : AppCompatActivity() {
     private fun onScanned(text: String) {
         if (found != null) return
         when (val parsed = Pairing.parse(text)) {
-            is PairingParse.Failure -> showMessage(if (parsed.message == "This is not a T-Agent pairing link.") getString(R.string.scan_not_code) else parsed.message)
+            is PairingParse.Failure -> showMessage(if (parsed.reason == PairingError.NOT_A_LINK) getString(R.string.scan_not_code) else Words.pairing(this, parsed.reason))
             is PairingParse.Success -> {
-                if (parsed.link.isExpired(System.currentTimeMillis())) showMessage(Pairing.EXPIRED_MESSAGE) else showFound(text, parsed.link)
+                if (parsed.link.isExpired(System.currentTimeMillis())) showMessage(getString(R.string.pair_expired)) else showFound(text, parsed.link)
             }
         }
     }
@@ -192,10 +193,14 @@ class ScanActivity : AppCompatActivity() {
         val now = System.currentTimeMillis()
         val detail = findViewById<TextView>(R.id.found_detail)
         if (link.isExpired(now)) {
-            detail.text = Pairing.EXPIRED_MESSAGE
+            detail.text = getString(R.string.pair_expired)
             connect.isEnabled = false
         } else {
-            detail.text = Pairing.detailLine(link, now)
+            detail.text = getString(
+                R.string.pair_detail,
+                resources.getQuantityString(R.plurals.pair_addresses, link.urls.size, link.urls.size),
+                Pairing.formatCountdown(link.secondsLeft(now)),
+            )
             connect.isEnabled = true
         }
     }

@@ -47,6 +47,11 @@ import java.util.concurrent.Executors
  *   with a state. When the VPN stops with an error, an ordinary notice says so ([Notifier.showVpnStopped]), so nothing lives only in the row the person may hide.
  */
 class MihomoVpnService : VpnService() {
+    // The app's language before Android 13 (AppLocale.wrap); from 13 on the system applies it.
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(AppLocale.wrap(base))
+    }
+
     companion object {
         const val ACTION_START = "local.tagent.android.vpn.START"
         const val ACTION_STOP = "local.tagent.android.vpn.STOP"
@@ -327,7 +332,7 @@ class MihomoVpnService : VpnService() {
             val answer = CaptureClient.call(this, "configure", Capture.configurePayload(captureSettings.copy(enabled = true)) { name ->
                 try { packageManager.getApplicationInfo(name, 0).uid } catch (e: PackageManager.NameNotFoundException) { null }
             })
-            VpnRuntime.captureProblem = Capture.error(answer)
+            VpnRuntime.captureProblem = Words.captureError(this, answer)
         }
         VpnRuntime.set(VpnRuntime.Status.ON, null, port, secret)
         stoppedNotice(null)

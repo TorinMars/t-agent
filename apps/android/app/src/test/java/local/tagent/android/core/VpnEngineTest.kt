@@ -48,7 +48,6 @@ class VpnEngineTest {
         assertEquals(Failure.MAIN_ENGINE_ONLY, refused.reason)
         assertEquals("T01", refused.main)
         assertEquals(Failure.OTHER, reason(409, """{"error":"SOMETHING_ELSE"}"""))
-        assertEquals("Sign in to the main engine T01 to update the profile. The saved profile is used.", VpnEngine.failureText(Failure.MAIN_ENGINE_ONLY, true, "T01"))
     }
 
     @Test
@@ -58,12 +57,5 @@ class VpnEngineTest {
         assertFalse(VpnEngine.shouldRefresh(1000, 1000 + 5 * hour))
         assertTrue(VpnEngine.shouldRefresh(1000, 1000 + 6 * hour))
         assertTrue(VpnEngine.shouldRefresh(5000, 1000))
-    }
-
-    @Test
-    fun failureTextsMentionTheCopyOnlyWhenThereIsOne() {
-        assertTrue(VpnEngine.failureText(Failure.UNAVAILABLE, true).contains("saved profile is used"))
-        assertFalse(VpnEngine.failureText(Failure.UNAVAILABLE, false).contains("saved profile"))
-        assertTrue(VpnEngine.failureText(Failure.NO_SUBSCRIPTION, false).contains("Settings"))
     }
 }

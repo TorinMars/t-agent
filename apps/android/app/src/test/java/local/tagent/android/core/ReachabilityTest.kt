@@ -322,7 +322,6 @@ class ReachabilityTest {
         s.world.answer(b, noAnswer)
         s.world.answer(c, noAnswer)
         assertEquals(ProbeResult.Answered(503), s.info?.rows?.first()?.result)
-        assertEquals("HTTP 503, but the page did not load", Reachability.rowText(ProbeResult.Answered(503)))
     }
 
     @Test
@@ -399,14 +398,6 @@ class ReachabilityTest {
     }
 
     // ---- Texts and rules ----
-
-    @Test
-    fun theTexts() {
-        assertEquals("T01 is not reachable", Reachability.offlineTitle("T01"))
-        assertEquals("no answer", Reachability.rowText(ProbeResult.NoAnswer))
-        assertEquals("timed out", Reachability.rowText(ProbeResult.TimedOut))
-        assertEquals("The app checks T01 again every 5 seconds.", Reachability.recheckLine("T01"))
-    }
 
     @Test
     fun recheckAfterThirtySecondsAway() {

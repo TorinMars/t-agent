@@ -112,24 +112,24 @@ class AppUpdateTest {
     @Test
     fun checkStateFetchError() {
         val failed = mapOf<String, Any?>("available" to false, "fetch_error" to "ANDROID_APP_NOT_RELEASED")
-        assertEquals(UpdateCheck(UpdateCheckState.FETCH_ERROR, null, "this version has no app on GitHub"), check(failed))
+        assertEquals(UpdateCheck(UpdateCheckState.FETCH_ERROR, null, FetchReason(FetchFailure.NOT_RELEASED)), check(failed))
         assertEquals(UpdateCheckState.FETCH_ERROR, check(info("version" to "2.214.0", "fetch_error" to "ANDROID_APP_FETCH_HASH"), current = "2.214.0").state)
-        assertEquals("a code the app does not know is shown as it is", "ANDROID_APP_NEW_THING", check(mapOf("available" to false, "fetch_error" to "ANDROID_APP_NEW_THING")).code)
-        assertEquals("an odd code is never shown", "an unknown error", check(mapOf("available" to false, "fetch_error" to "connect ECONNREFUSED 1.2.3.4")).code)
+        assertEquals("a code the app does not know is shown as it is", FetchReason(FetchFailure.OTHER, "ANDROID_APP_NEW_THING"), check(mapOf("available" to false, "fetch_error" to "ANDROID_APP_NEW_THING")).fetch)
+        assertEquals("an odd code is never shown", FetchReason(FetchFailure.UNKNOWN), check(mapOf("available" to false, "fetch_error" to "connect ECONNREFUSED 1.2.3.4")).fetch)
     }
 
     @Test
     fun fetchErrorReasons() {
-        assertEquals("this version has no app on GitHub", AppUpdate.fetchErrorReason("ANDROID_APP_NOT_RELEASED"))
-        assertEquals("GitHub answered 503", AppUpdate.fetchErrorReason("ANDROID_APP_FETCH_HTTP_503"))
-        for (code in listOf("HASH", "SIZE", "META", "HOST", "REDIRECT", "TIMEOUT", "WRITE", "REPOSITORY", "FAILED")) {
-            val reason = AppUpdate.fetchErrorReason("ANDROID_APP_FETCH_$code")
-            assertFalse("a sentence for $code", reason.startsWith("ANDROID_"))
-            assertTrue(reason.isNotEmpty())
-        }
-        assertEquals("an unknown error", AppUpdate.fetchErrorReason(""))
-        assertEquals("an unknown error", AppUpdate.fetchErrorReason("x".repeat(80)))
-        assertEquals("an unknown error", AppUpdate.fetchErrorReason("lower case"))
+        assertEquals(FetchReason(FetchFailure.NOT_RELEASED), AppUpdate.fetchErrorReason("ANDROID_APP_NOT_RELEASED"))
+        assertEquals(FetchReason(FetchFailure.HTTP, "503"), AppUpdate.fetchErrorReason("ANDROID_APP_FETCH_HTTP_503"))
+        val kinds = mapOf(
+            "HASH" to FetchFailure.HASH, "SIZE" to FetchFailure.SIZE, "META" to FetchFailure.META, "HOST" to FetchFailure.UNTRUSTED, "REDIRECT" to FetchFailure.UNTRUSTED,
+            "TIMEOUT" to FetchFailure.TIMEOUT, "WRITE" to FetchFailure.WRITE, "REPOSITORY" to FetchFailure.REPOSITORY, "FAILED" to FetchFailure.FAILED,
+        )
+        for ((code, kind) in kinds) assertEquals(code, FetchReason(kind), AppUpdate.fetchErrorReason("ANDROID_APP_FETCH_$code"))
+        assertEquals(FetchReason(FetchFailure.UNKNOWN), AppUpdate.fetchErrorReason(""))
+        assertEquals(FetchReason(FetchFailure.UNKNOWN), AppUpdate.fetchErrorReason("x".repeat(80)))
+        assertEquals(FetchReason(FetchFailure.UNKNOWN), AppUpdate.fetchErrorReason("lower case"))
     }
 
     @Test

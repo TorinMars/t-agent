@@ -529,8 +529,7 @@
     <string name="vpn_section_traffic">Traffic</string>
     <string name="vpn_traffic">Speed and total</string>
     <string name="vpn_traffic_waiting">Waiting for the first reading</string>
-    <string name="vpn_traffic_value">Up %1$s, down %2$s
-Total: up %3$s, down %4$s</string>
+    <string name="vpn_traffic_value">Up %1$s, down %2$s\nTotal: up %3$s, down %4$s</string>
     <string name="vpn_section_groups">Proxy groups</string>
     <string name="vpn_groups_none">No proxy groups.</string>
     <string name="vpn_group_now">Now: %1$s</string>
@@ -645,4 +644,139 @@ Total: up %3$s, down %4$s</string>
     <string name="capture_body_gzip">Text, unpacked from gzip</string>
     <string name="capture_body_base64">Binary, shown as base64</string>
     <string name="capture_body_truncated">only the first 8 KiB kept</string>
+
+    <!-- Pairing links (core/Pairing.kt): why a link is refused, and the card of a found code -->
+    <string name="pair_error_not_a_link">This is not a T-Agent pairing link.</string>
+    <string name="pair_error_too_long">This pairing link is too long.</string>
+    <string name="pair_error_not_pairing">This T-Agent link is not a pairing link.</string>
+    <string name="pair_error_damaged">This pairing link is damaged.</string>
+    <string name="pair_error_other_version">This pairing link is from a different version of T-Agent. Update the app or the server.</string>
+    <string name="pair_error_no_name">The pairing link has no valid engine name.</string>
+    <string name="pair_error_no_id">The pairing link has no valid engine id.</string>
+    <string name="pair_error_address_count">The pairing link needs one to six addresses.</string>
+    <string name="pair_error_bad_address">The pairing link has an address that is not valid.</string>
+    <string name="pair_error_no_path">The pairing link has no valid sign-in path.</string>
+    <string name="pair_error_no_code">The pairing link has no valid sign-in code.</string>
+    <string name="pair_error_no_expiry">The pairing link has no valid expiry time.</string>
+    <string name="pair_expired">This code has expired. Make a new one on your computer.</string>
+    <plurals name="pair_addresses">
+        <item quantity="one">%1$d address</item>
+        <item quantity="other">%1$d addresses</item>
+    </plurals>
+    <string name="pair_detail">%1$s · works once, %2$s left</string>
+
+    <!-- Why the engine could not get the app from GitHub (core/AppUpdate.kt FetchFailure), after "The engine could not get the app:" -->
+    <string name="fetch_error_unknown">an unknown error</string>
+    <string name="fetch_error_not_released">this version has no app on GitHub</string>
+    <string name="fetch_error_http">GitHub answered %1$s</string>
+    <string name="fetch_error_hash">the file from GitHub did not match its checksum</string>
+    <string name="fetch_error_size">the file from GitHub had the wrong size</string>
+    <string name="fetch_error_meta">the description of the app on GitHub is not valid</string>
+    <string name="fetch_error_untrusted">GitHub sent the engine to a place it does not trust</string>
+    <string name="fetch_error_timeout">GitHub took too long to answer</string>
+    <string name="fetch_error_write">the engine could not save the file</string>
+    <string name="fetch_error_repository">the engine has no valid GitHub repository</string>
+    <string name="fetch_error_failed">the engine could not reach GitHub</string>
+
+    <!-- Updates (Updater.kt): the reason when Android gave none -->
+    <string name="update_refused">Android refused the update</string>
+
+    <!-- The main engine when its refusal gave no name (core/MainEngineOnly.kt UNNAMED) -->
+    <string name="main_engine_unnamed">the main engine</string>
+
+    <!-- Why the engine gave no VPN profile (core/VpnEngine.kt Failure), on the VPN screen -->
+    <string name="vpn_profile_error_no_subscription">No subscription is set. Enter its address in Settings › VPN › Subscription.</string>
+    <string name="vpn_profile_error_unavailable">The engine could not fetch the subscription.</string>
+    <string name="vpn_profile_error_sign_in">Sign in again in T-Agent to update the profile.</string>
+    <string name="vpn_profile_error_unreachable">The engine is not reachable.</string>
+    <string name="vpn_profile_error_other">The engine did not give a profile.</string>
+    <string name="vpn_profile_error_main_only">Sign in to the main engine %1$s to update the profile.</string>
+    <string name="vpn_profile_copy_used">%1$s The saved profile is used.</string>
+
+    <!-- App settings › VPN › Main engine: the engine's core, its node tests and what the phone does (core/EngineNodes.kt, core/EngineFiles.kt) -->
+    <string name="vpn_engine_unnamed">The engine</string>
+    <string name="vpn_engine_core_unsupported">Not supported on this engine\'s system</string>
+    <string name="vpn_engine_core_off">Off</string>
+    <string name="vpn_engine_core_downloading">Downloading %1$s%%</string>
+    <string name="vpn_engine_core_failed">Failed: %1$s</string>
+    <string name="vpn_engine_core_download_failed">the download did not work</string>
+    <string name="vpn_engine_core_ready">Ready, mihomo v%1$s</string>
+    <string name="vpn_engine_core_running">Ready, mihomo v%1$s, running</string>
+    <string name="vpn_engine_core_not_downloaded">Not downloaded yet: the engine fetches it when the VPN is on</string>
+    <string name="vpn_engine_tested">Nodes tested %1$s by %2$s: %3$s</string>
+    <string name="vpn_engine_choice">%1$s → %2$s</string>
+    <plurals name="vpn_engine_choice_more">
+        <item quantity="one">%1$s + %2$d more</item>
+        <item quantity="other">%1$s + %2$d more</item>
+    </plurals>
+    <string name="vpn_engine_host_proxy">%1$s runs its own proxy: its node tests may not be accurate</string>
+    <string name="vpn_engine_files_value">Files from the engine: %1$d</string>
+    <string name="vpn_engine_files_waiting">Files from the engine: %1$d (%2$d waiting for Wi-Fi)</string>
+    <string name="vpn_engine_phone_stale">This phone tests nodes itself: the engine has not answered for 30 min</string>
+    <string name="vpn_engine_phone_switch_off">This phone tests nodes itself: the switch is off</string>
+    <string name="vpn_engine_phone_not_asked">This phone tests nodes itself: the engine could not be asked when the VPN started</string>
+    <string name="ago_now">just now</string>
+    <string name="ago_minutes">%1$d min ago</string>
+    <string name="ago_hours">%1$d h ago</string>
+
+    <!-- App settings › VPN: the line under Apps -->
+    <plurals name="vpn_apps_summary_allow">
+        <item quantity="one">Only %1$d selected app</item>
+        <item quantity="other">Only %1$d selected apps</item>
+    </plurals>
+    <plurals name="vpn_apps_summary_deny">
+        <item quantity="one">All apps except %1$d</item>
+        <item quantity="other">All apps except %1$d</item>
+    </plurals>
+
+    <!-- App settings › Skip ads: "What was converted" of a LiTiaotiao file (core/SkipRulesTransfer.kt) -->
+    <string name="skip_summary_apps">Apps: %1$d</string>
+    <string name="skip_summary_converted">Rules converted: %1$d</string>
+    <string name="skip_summary_skipped">Rules skipped: %1$d</string>
+    <string name="skip_summary_rule_skipped">"  app #%1$s, rule %2$d: %3$s"</string>
+    <string name="skip_summary_more">"  and more"</string>
+    <string name="skip_summary_app_skipped">App skipped: #%1$s: %2$s</string>
+    <string name="skip_summary_repaired">Entries repaired: %1$d</string>
+    <string name="skip_summary_ignored_flags">Settings that were ignored: %1$s</string>
+    <string name="skip_summary_ignored_keys">Other rule fields ignored: %1$d</string>
+    <string name="skip_reason_bad_rule">not a rule</string>
+    <string name="skip_reason_empty_trigger">no trigger text</string>
+    <string name="skip_reason_too_many_triggers">too many triggers</string>
+    <string name="skip_reason_empty_action">no action</string>
+    <string name="skip_reason_text_too_long">a text is too long</string>
+    <string name="skip_reason_broken_value">the entry of the app could not be read</string>
+    <string name="skip_reason_bad_hash">the app number is not valid</string>
+    <string name="skip_reason_invalid">not valid</string>
+    <string name="list_separator">", "</string>
+
+    <!-- The capture core gave no answer; the lock screen's version of a notification (core/Notices.kt PublicText) -->
+    <string name="capture_no_answer">The capture core did not answer</string>
+    <string name="notify_public_needs_you">T-Agent: something needs you</string>
+    <string name="notify_public_update">T-Agent: a task has an update</string>
+    <string name="notify_public_message">T-Agent: new message</string>
+
+    <!-- App settings › Floating ball › Last selection: the row's second line (core/BallShot.kt PickReport; Copy stays English) -->
+    <string name="pick_found">Element found</string>
+    <string name="pick_found_late">Element found %1$d ms after the press (the square showed first)</string>
+    <string name="pick_nothing">No element at the cursor</string>
+    <string name="pick_not_ready">The read was not ready at the press (%1$d ms)</string>
+    <string name="pick_failed">Reading failed: %1$s</string>
+    <string name="pick_unknown">unknown</string>
+    <string name="pick_not_allowed">Not allowed: window content</string>
+    <string name="pick_running">the read was still running</string>
+    <string name="pick_cost">%1$s asked, %2$s read in %3$d ms</string>
+    <string name="pick_cost_failed">%1$s, %2$s failed</string>
+    <string name="pick_unknown_app">unknown app</string>
+    <plurals name="pick_windows">
+        <item quantity="one">%1$d window</item>
+        <item quantity="other">%1$d windows</item>
+    </plurals>
+    <plurals name="pick_nodes">
+        <item quantity="one">%1$d node</item>
+        <item quantity="other">%1$d nodes</item>
+    </plurals>
+    <plurals name="pick_node_calls">
+        <item quantity="one">%1$d node call</item>
+        <item quantity="other">%1$d node calls</item>
+    </plurals>
 </resources>

@@ -44,8 +44,8 @@ object Capture {
     /** The core's request line for `command` with `payload`. */
     fun request(command: String, payload: String = ""): String = Json.write(mapOf("command" to command, "payload" to payload))
 
-    /** The error of an answer, or null when it has none. */
-    fun error(answer: Map<*, *>?): String? = if (answer == null) "The capture core did not answer" else answer["error"] as? String
+    /** The error of an answer (the core's own words), or null when it has none; no answer at all is Words.captureError's. */
+    fun error(answer: Map<*, *>): String? = answer["error"] as? String
 
     fun parse(text: String?): Map<*, *>? = try { text?.let { Json.parse(it) as? Map<*, *> } } catch (e: JsonException) { null }
 

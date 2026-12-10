@@ -200,6 +200,9 @@ const REVIEWED_ROUTES = new Set([
   'GET /attention/market/plugins/:name/vscode', 'POST /attention/market/plugins/:name/vscode',
   // Filtered with visibleTo / hiddenFrom / withVisibleCounts.
   'GET /tasks', 'GET /task-groups', 'PUT /task-groups/:id', 'GET /terminal-activity', 'GET /terminal-activity/stream', 'GET /terminal-subagents',
+  // The sessions for `tcli session` on a linked engine (services/session-directory.js engineSessionsHandler): the task rows are filtered with visibleTo
+  // before their terminals are read, also for ?task=<id> (a task the link may not see lists nothing).
+  'GET /tcli/sessions',
   // The browser requests of a task (routes/browser-approvals.js, "Approvals on the server" in docs/design/browser-permissions.md): the list is
   // filtered with visibleTo, and an answer for a task the link may not see is 404 APPROVAL_NOT_FOUND.
   'GET /browser/approvals', 'POST /browser/approvals/:id/answer',

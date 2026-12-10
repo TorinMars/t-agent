@@ -163,6 +163,9 @@ app.use('/api/tcli', require('./routes/tcli-mindmap').createMindmapRelayRouter({
 // The link relay (routes/open-link.js): a web link a program in a T-Agent terminal opens (the open / xdg-open / $BROWSER shims) goes to the page
 // that shows that terminal; same credential and this-machine rule.
 app.use('/api/tcli', require('./routes/open-link').createOpenLinkRelayRouter());
+// The session relay (routes/tcli-session.js, `tcli session` in a T-Agent terminal): a message to another session of the person, opened when it is not running;
+// same credential and this-machine rule, its own body parser after the credential check.
+app.use('/api/tcli', require('./routes/tcli-session').createSessionRelayRouter());
 
 // The mind map routes (routes/mindmap.js: /api/mindmaps, /v1/mindmaps and the proxy /api/remote-servers/:id/mindmaps), /v1/attention (routes/attention.js,
 // the token is checked first), /v1/linked-services (routes/linked-services.js) and /v1/oss/files (routes/tcli.js, a streamed upload of any type) parse their
@@ -933,6 +936,8 @@ server.listen(config.port, config.host, () => {
   // T-Attention schedules (services/attention-scheduler.js): the timer fires this engine's own items from now on; a prompt goes to a session of this
   // machine (routes/terminal.js promptState / sendPrompt). Missed times fire once now.
   attentionService.setSessions({ check: terminal.promptState, send: terminal.sendPrompt, deliver: (order, hooks) => require('./services/prompt-delivery').getPromptDelivery().start(order, hooks), agentSession: terminal.terminalAgentSession, scriptTask: terminal.scriptTaskState, runBackground: terminal.runBackgroundScript, liveLog: terminal.liveScriptLog, removeTerminal: terminal.removeScriptTerminal, names: terminal.terminalNames });
+  // `tcli session` keeps the conversation of a deleted agent terminal, so a message to it continues that conversation in a new terminal (services/session-directory.js).
+  terminal.onTerminalDeleted(info => { try { require('./services/session-directory').getSessionDirectory().noteDeleted(info); } catch (error) { console.warn(`[tcli session] a deleted session was not kept: ${error.message}`); } });
   // A session that is really deleted (after its delete-later time, or by tcli or another engine) is told to the prompt schedules bound to it: their timeline says
   // "The bound session was deleted"; the next firing continues the conversation in a new session ("Deleting a session" in docs/design/attention-prompt-schedules.md).
   terminal.onTerminalDeleted(({ task_id: taskId, terminal_id: terminalId }) => {

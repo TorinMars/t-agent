@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The static shortcut of the main icon ("Entry points" in docs/design/android-music.md): a long press on T-Agent offers "Music", which opens T-Music in
+     its own task. Launchers start a shortcut with the app's own identity, so the music screen needs no export of its own for it. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_music"
+        android:shortcutId="music"
+        android:shortcutLongLabel="@string/music_shortcut_long"
+        android:shortcutShortLabel="@string/music_shortcut_short">
+        <intent
+            android:action="android.intent.action.MAIN"
+            android:targetClass="local.tagent.android.MusicActivity"
+            android:targetPackage="local.tagent.android" />
+    </shortcut>
+</shortcuts>

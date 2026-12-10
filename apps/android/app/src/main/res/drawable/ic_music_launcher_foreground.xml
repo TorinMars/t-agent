@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- T-Music's launcher icon: a white note (two heads and a beam) inside the 66dp safe zone of the 108dp adaptive icon, on the app icon's background. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M48,69a7,7 0,1 1,-14 0a7,7 0,1 1,14 0z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M74,63a7,7 0,1 1,-14 0a7,7 0,1 1,14 0z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M44,69V41.5L74,34.5V63h-4V45.2L48,50.3V69z" />
+</vector>

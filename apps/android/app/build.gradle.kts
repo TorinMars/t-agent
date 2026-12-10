@@ -71,7 +71,10 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // R8 shrinks the libraries (T-Music's Media3 and Guava, AndroidX, Material, Kotlin) and keeps every class of the app itself, without renaming
+            // ("Size" in docs/design/android-music.md; the rules are in proguard-rules.pro).
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("release")
         }
     }
@@ -107,6 +110,11 @@ dependencies {
     implementation("androidx.webkit:webkit:1.12.1")
     implementation("androidx.biometric:biometric:1.1.0")
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
+
+    // T-Music's player ("Playback" in docs/design/android-music.md): ExoPlayer for local files and the media session with its notification. 1.9.4 is the
+    // newest stable line that builds with compile SDK 35 and Kotlin 2.0 (1.10 needs compile SDK 36, 1.11 also Kotlin 2.2). No media3-ui: the screens are ours.
+    implementation("androidx.media3:media3-exoplayer:1.9.4")
+    implementation("androidx.media3:media3-session:1.9.4")
 
     // Reads and writes the YAML of the Clash profile (core/VpnConfig.kt). Pure Java, no java.beans, so it runs on Android and in the unit tests.
     implementation("org.snakeyaml:snakeyaml-engine:2.8")

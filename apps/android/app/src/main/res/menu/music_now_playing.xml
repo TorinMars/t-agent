@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The top app bar of Now playing: the cover or the lyrics, Up next, and the song's menu (always shown: it anchors the popup). -->
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <item
+        android:id="@+id/music_lyrics"
+        android:icon="@drawable/ic_music_lyrics"
+        android:title="@string/music_show_lyrics"
+        app:showAsAction="always" />
+    <item
+        android:id="@+id/music_queue"
+        android:icon="@drawable/ic_music_queue"
+        android:title="@string/music_queue"
+        app:showAsAction="always" />
+    <item
+        android:id="@+id/now_more"
+        android:icon="@drawable/ic_music_more"
+        android:title="@string/music_more"
+        app:showAsAction="always" />
+</menu>

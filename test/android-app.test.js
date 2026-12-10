@@ -110,8 +110,9 @@ test('AndroidManifest.xml: the pairing link, cleartext traffic, permissions, no 
   // The camera is not required: a phone without one can still type an address.
   assert.match(manifest, /android\.hardware\.camera" android:required="false"/);
   // Only the main activity, the boot receiver (a protected broadcast of the system) and the two accessibility services (only the system can bind them: they hold
-  // BIND_ACCESSIBILITY_SERVICE, which only the system can hold), the VPN service (BIND_VPN_SERVICE) and the Quick Settings tile (BIND_QUICK_SETTINGS_TILE) are exported.
-  assert.equal((manifest.match(/android:exported="true"/g) || []).length, 6);
+  // BIND_ACCESSIBILITY_SERVICE, which only the system can hold), the VPN service (BIND_VPN_SERVICE) and the Quick Settings tile (BIND_QUICK_SETTINGS_TILE) are exported,
+  // and T-Music's launcher alias, its media session service and Media3's media button receiver (see the T-Music test).
+  assert.equal((manifest.match(/android:exported="true"/g) || []).length, 9);
   assert.match(manifest, /<receiver\s+android:name="\.BootReceiver"\s+android:exported="true">/);
   assert.ok(fs.existsSync(path.join(MAIN, 'res', 'mipmap', 'ic_launcher.xml')), 'the adaptive icon');
   const icon = read(path.join(MAIN, 'res', 'mipmap', 'ic_launcher.xml'));
@@ -1013,5 +1014,61 @@ test('the VPN comes back after a restart, an update and the end of its process w
   const strings = read(path.join(MAIN, 'res', 'values', 'strings.xml'));
   for (const text of ['>Tap to turn the VPN back on<', '>Comes back after a restart and after an update.<', 'allow Autostart for T-Agent, or the system will not start it after a restart']) {
     assert.ok(strings.includes(text), `strings.xml lacks ${text}`);
+  }
+});
+
+test('T-Music: a local player with a media session, its own launcher icon, no storage-wide access and no network', () => {
+  const manifest = read(path.join(MAIN, 'AndroidManifest.xml'));
+  // Reading the music: READ_MEDIA_AUDIO, and the storage permission only before Android 13. Never all files.
+  assert.ok(manifest.includes('<uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />'));
+  assert.ok(manifest.includes('<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />'));
+  assert.doesNotMatch(manifest, /android\.permission\.MANAGE_EXTERNAL_STORAGE/);
+  // The playback: a foreground service of the type mediaPlayback with its permission, found by the system through the session service's action.
+  assert.ok(manifest.includes('<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />'));
+  assert.match(manifest, /<service\s+android:name="\.MusicService"\s+android:exported="true"\s+android:foregroundServiceType="mediaPlayback">\s*<intent-filter>\s*<action android:name="androidx\.media3\.session\.MediaSessionService" \/>/);
+  assert.match(manifest, /<receiver\s+android:name="androidx\.media3\.session\.MediaButtonReceiver"\s+android:exported="true">\s*<intent-filter>\s*<action android:name="android\.intent\.action\.MEDIA_BUTTON" \/>/);
+  // Its own launcher icon: an alias of the music screen, on by default, in a task of its own; a shortcut on the main icon.
+  assert.match(manifest, /<activity-alias\s+android:name="\.TMusic"\s+android:enabled="true"\s+android:exported="true"\s+android:icon="@mipmap\/ic_music"\s+android:label="@string\/music_app_name"[\s\S]*?android:targetActivity="\.MusicActivity">\s*<intent-filter>\s*<action android:name="android\.intent\.action\.MAIN" \/>\s*<category android:name="android\.intent\.category\.LAUNCHER" \/>/);
+  for (const activity of ['MusicActivity', 'MusicSongsActivity', 'NowPlayingActivity', 'MusicSettingsActivity']) {
+    assert.match(manifest, new RegExp(`<activity\\s+android:name="\\.${activity}"\\s+android:exported="false"\\s+android:taskAffinity="local\\.tagent\\.android\\.music"`));
+  }
+  assert.match(manifest, /android:name="android\.app\.shortcuts"\s+android:resource="@xml\/shortcuts"/);
+  assert.match(read(path.join(MAIN, 'res', 'xml', 'shortcuts.xml')), /android:targetClass="local\.tagent\.android\.MusicActivity"/);
+  assert.match(read(path.join(MAIN, 'res', 'mipmap', 'ic_music.xml')), /<adaptive-icon[\s\S]*<monochrome/);
+  assert.match(read(path.join(KOTLIN, 'MusicSettingsActivity.kt')), /const val LAUNCHER_ALIAS = "local\.tagent\.android\.TMusic"[\s\S]*PackageManager\.DONT_KILL_APP/);
+  // The playback library: Media3's player and session only, at the version that fits compileSdk 35 and Kotlin 2.0; R8 strips what is not used.
+  const gradle = read(path.join(FOLDER, 'app', 'build.gradle.kts'));
+  assert.deepEqual(gradle.match(/androidx\.media3:[a-z0-9-]+:[0-9.]+/g), ['androidx.media3:media3-exoplayer:1.9.4', 'androidx.media3:media3-session:1.9.4']);
+  assert.match(gradle, /isMinifyEnabled = true/);
+  // No network, no engine, no login in any of its files: the player reads content:// addresses of MediaStore only.
+  const musicFiles = [...UI_FILES, ...CORE_FILES].filter(file => /^(Music|NowPlaying|Lyrics|EmbeddedLyrics)/.test(path.basename(file)));
+  assert.ok(musicFiles.length >= 18, `only ${musicFiles.length} music files`);
+  for (const file of musicFiles) {
+    const code = read(file);
+    assert.doesNotMatch(code, /HttpCall|HttpURLConnection|java\.net\.|okhttp|CookieManager|WebView|engineCall|engineBase|DefaultHttpDataSource|DefaultDataSource|tagentApp/, `${path.basename(file)} reaches the network or the engine`);
+  }
+  const service = read(path.join(KOTLIN, 'MusicService.kt'));
+  assert.match(service, /ProgressiveMediaSource\.Factory\(\{ ContentDataSource\(context\) \}, extractors\)/);
+  assert.match(service, /setNotificationId\(Notices\.ID_MUSIC\)/);
+  assert.match(service, /setHandleAudioBecomingNoisy\(true\)/);
+  assert.match(service, /setAudioAttributes\(attributes, \/\* handleAudioFocus= \*\/ true\)/);
+  // Nothing runs while nothing plays: no timer; the service stops itself some time after a pause.
+  for (const name of ['MusicService.kt', 'MusicPlayback.kt', 'MusicLibrarySource.kt']) {
+    assert.doesNotMatch(read(path.join(KOTLIN, name)), /scheduleAtFixedRate|Timer\(\)|WorkManager|AlarmManager/, `${name} has a timer`);
+  }
+  assert.match(service, /pauseAllPlayersAndStopSelf\(\)/);
+  // The playlists and the settings are of this phone, with the reason.
+  assert.match(read(path.join(KOTLIN, 'MusicPlaylistStore.kt')), /Per device on purpose/);
+  assert.match(read(path.join(CORE, 'MusicSettings.kt')), /Per device on purpose/);
+  // App settings opens T-Music behind its own lock (the person passed the main screen's lock); the music screens ask for it otherwise.
+  assert.match(read(path.join(KOTLIN, 'SettingsActivity.kt')), /MusicLock\.markUnlocked\(\)\s+startActivity\(Intent\(this, MusicActivity::class\.java\)\)/);
+  assert.match(read(path.join(KOTLIN, 'MusicScreen.kt')), /AppLock\.authenticate\(/);
+  const strings = read(path.join(MAIN, 'res', 'values', 'strings_music.xml'));
+  for (const text of ['>Allow access to music<', '>There is no music on this phone.<', '>Show short audio<', '>Lyrics files (.lrc)<', '>Export playlists<', '>Import playlists<',
+    '>Show T-Music on the home screen<', '>Favourites<', '>No lyrics<', '>Not allowed yet<', '>Playing: %1$s<']) {
+    assert.ok(strings.includes(text), `strings_music.xml lacks ${text}`);
+  }
+  for (const name of ['MusicLibraryTest.kt', 'MusicQueueTest.kt', 'MusicPlaylistsTest.kt', 'LyricsTest.kt', 'EmbeddedLyricsTest.kt']) {
+    assert.ok(TEST_FILES.map(file => path.basename(file)).includes(name), `${name} is missing`);
   }
 });

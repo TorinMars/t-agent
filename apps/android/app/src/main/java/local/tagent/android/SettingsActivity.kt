@@ -5,6 +5,9 @@ import android.os.Bundle
 import androidx.activity.result.contract.ActivityResultContracts
 import local.tagent.android.core.AppSettings
 import local.tagent.android.core.FloatBallSettings
+import local.tagent.android.core.MusicLibrary
+import local.tagent.android.core.MusicRowState
+import local.tagent.android.core.MusicSettings
 import local.tagent.android.core.NotifyConnection
 import local.tagent.android.core.NotifyState
 import local.tagent.android.core.SettingsItem
@@ -14,7 +17,7 @@ import local.tagent.android.core.VpnState
 
 /**
  * App settings, the first level ("The settings tree" in docs/design/android-app-settings.md): one row per item, with its icon, its title and one line that says its
- * state now (core/AppSettings.kt), in this order: VPN, Skip ads, Floating ball, Notifications, Account and security, Service settings, About. Each row opens
+ * state now (core/AppSettings.kt), in this order: VPN, Skip ads, Floating ball, Music, Notifications, Account and security, Service settings, About. Each row opens
  * its own screen; "Service settings" closes App settings and opens the page's own Settings in the web view (MainActivity). The page's Settings button and the
  * Not reachable view open this screen. The lines are read again each time the screen comes back ([onResume]).
  */
@@ -33,6 +36,9 @@ class SettingsActivity : SettingsScreen() {
     }
 
     override val screenTitle = R.string.settings_title
+
+    /** The library was asked for once in this screen (for the number of songs on the Music line). */
+    private var musicAsked = false
 
     // Account and security answers with Connect to another T-Agent or Sign out: passed on to MainActivity, which owns the web view.
     private val below = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -62,6 +68,7 @@ class SettingsActivity : SettingsScreen() {
                 SettingsItem.VPN -> R.string.settings_vpn to R.drawable.ic_vpn_tile
                 SettingsItem.SKIP_ADS -> R.string.settings_skip_ads to R.drawable.ic_settings_skip
                 SettingsItem.FLOAT_BALL -> R.string.settings_float_ball to R.drawable.ic_ball_normal
+                SettingsItem.MUSIC -> R.string.settings_music to R.drawable.ic_music_note
                 SettingsItem.NOTIFICATIONS -> R.string.settings_notifications to R.drawable.ic_settings_notifications
                 SettingsItem.ACCOUNT -> R.string.settings_account to R.drawable.ic_settings_account
                 SettingsItem.SERVICE -> R.string.settings_service to R.drawable.ic_settings_service
@@ -77,6 +84,11 @@ class SettingsActivity : SettingsScreen() {
             SettingsItem.VPN -> startActivity(Intent(this, VpnActivity::class.java).putExtra(VpnActivity.EXTRA_BASE, engineBase()))
             SettingsItem.SKIP_ADS -> startActivity(forward(SkipAdsActivity::class.java))
             SettingsItem.FLOAT_BALL -> startActivity(forward(FloatBallActivity::class.java))
+            SettingsItem.MUSIC -> {
+                // The person is past the main screen's lock: T-Music's screens do not ask again ("Entry points" in docs/design/android-music.md).
+                MusicLock.markUnlocked()
+                startActivity(Intent(this, MusicActivity::class.java))
+            }
             SettingsItem.NOTIFICATIONS -> startActivity(forward(NotificationsActivity::class.java))
             SettingsItem.ACCOUNT -> below.launch(forward(AccountActivity::class.java))
             SettingsItem.ABOUT -> startActivity(forward(AboutActivity::class.java))
@@ -114,6 +126,19 @@ class SettingsActivity : SettingsScreen() {
             }
         }
         val ball = FloatBallSettings(PrefsStore(this, FloatBallSettings.PREFS))
+        val playing = MusicService.playback?.takeIf { it.isPlaying }?.currentSong
+        val songs = MusicLibrarySource.songs
+        val music = when {
+            playing != null -> MusicRowState.PLAYING
+            !MusicPermission.granted(this) -> MusicRowState.NOT_ALLOWED
+            else -> MusicRowState.SONGS
+        }
+        // The number of songs is known once the library was read in this process; else it is read once and the line is drawn again.
+        if (music == MusicRowState.SONGS && songs == null && !musicAsked) {
+            musicAsked = true
+            MusicLibrarySource.refresh(this) { if (!isFinishing && !isDestroyed) build() }
+        }
+        val showShort = MusicSettings(PrefsStore(this, MusicSettings.PREFS)).showShort
         return SettingsState(
             vpn = vpn,
             vpnHasProfile = VpnStore(this).hasProfile,
@@ -128,6 +153,8 @@ class SettingsActivity : SettingsScreen() {
             lockOn = store.lockEnabled,
             version = BuildConfig.VERSION_NAME,
             updateReady = Updater.get(this).ready,
+            music = music,
+            musicDetail = playing?.title ?: songs?.let { MusicLibrary.filter(it, showShort).size.toString() }.orEmpty(),
         )
     }
 
@@ -146,6 +173,9 @@ class SettingsActivity : SettingsScreen() {
             SummaryKey.BALL_SHOWN -> getString(R.string.settings_ball_line_shown)
             SummaryKey.BALL_HIDDEN -> getString(R.string.settings_ball_line_hidden)
             SummaryKey.BALL_OFF -> getString(R.string.settings_skip_state_off)
+            SummaryKey.MUSIC_NOT_ALLOWED -> getString(R.string.settings_music_not_allowed)
+            SummaryKey.MUSIC_SONGS -> arg(0).toIntOrNull()?.let { resources.getQuantityString(R.plurals.music_songs, it, it) } ?: getString(R.string.settings_music_line)
+            SummaryKey.MUSIC_PLAYING -> getString(R.string.settings_music_playing, arg(0))
             SummaryKey.NOTIFY_OFF -> getString(R.string.settings_notify_state_off)
             SummaryKey.NOTIFY_BLOCKED -> getString(R.string.settings_notify_blocked)
             SummaryKey.NOTIFY_SIGN_IN -> getString(R.string.settings_notify_state_sign_in)

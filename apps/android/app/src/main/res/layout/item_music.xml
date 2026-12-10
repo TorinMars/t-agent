@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A row of a T-Music list (MD2 two-line list): a drag handle where the list can be reordered, a 48 dp cover or a 24 dp icon, the title and a second
+     line, a trailing length, and the more button. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="?attr/selectableItemBackground"
+    android:gravity="center_vertical"
+    android:minHeight="72dp"
+    android:orientation="horizontal"
+    android:paddingStart="16dp"
+    android:paddingTop="8dp"
+    android:paddingEnd="4dp"
+    android:paddingBottom="8dp">
+
+    <ImageView
+        android:id="@+id/music_drag"
+        android:layout_width="24dp"
+        android:layout_height="48dp"
+        android:layout_marginEnd="16dp"
+        android:contentDescription="@string/music_drag"
+        android:scaleType="center"
+        android:src="@drawable/ic_music_drag"
+        android:tint="@color/on_surface_medium"
+        android:visibility="gone" />
+
+    <ImageView
+        android:id="@+id/music_cover"
+        android:layout_width="@dimen/music_row_cover"
+        android:layout_height="@dimen/music_row_cover"
+        android:layout_marginEnd="16dp"
+        android:background="@drawable/music_cover_background_small"
+        android:importantForAccessibility="no" />
+
+    <ImageView
+        android:id="@+id/music_icon"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_marginEnd="16dp"
+        android:importantForAccessibility="no"
+        android:scaleType="center"
+        android:tint="@color/on_surface_medium"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/music_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textAppearance="?attr/textAppearanceSubtitle1" />
+
+        <TextView
+            android:id="@+id/music_subtitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textAppearance="?attr/textAppearanceBody2"
+            android:textColor="@color/on_surface_medium" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/music_trailing"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="8dp"
+        android:textAppearance="?attr/textAppearanceCaption"
+        android:textColor="@color/on_surface_medium" />
+
+    <ImageButton
+        android:id="@+id/music_more"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/music_more"
+        android:src="@drawable/ic_music_more"
+        android:tint="@color/on_surface_medium"
+        android:tooltipText="@string/music_more" />
+</LinearLayout>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sizes of T-Music (docs/design/android-music.md), on MD2's 8 dp grid. The big cover is the size it is loaded at, not drawn at. -->
+<resources>
+    <dimen name="music_row_cover">48dp</dimen>
+    <dimen name="music_mini_cover">40dp</dimen>
+    <dimen name="music_big_cover">320dp</dimen>
+</resources>

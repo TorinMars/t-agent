@@ -7,7 +7,7 @@
 //   mocked delivery and shows the capsule; a push from outside shows within the poll; Copy link, Delete.
 // - A hostile screen: fetch, XHR, form, top navigation, window.parent.document, an external image and a script of its own all fail, and nothing of it
 //   leaks into the page's DOM.
-// - 390x844 (touch): the phone layout (a full-screen page with its back button, the device menu, the comments sheet) and, with Learn on, the Prototypes row
+// - 390x844 (touch): the phone layout (a full-screen page with its back button, the device menu, the overview, the comments sheet) and, with Learn on, the Prototypes row
 //   in the task drawer instead of a sixth item of the bottom bar; with Learn off the bar item.
 // H5_SHOT_DIR=<dir> saves the screenshots (3x on the phone).
 const { chromium } = require('playwright');
@@ -137,7 +137,7 @@ async function openPage(browser, api, { viewport, touch = false, learn = true })
   return { context, page, requests };
 }
 
-const shot = async (page, name) => { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: path.join(SHOTS, `${name}.png`) }); } };
+const shot = async (page, name) => { if (SHOTS) { await page.waitForTimeout(500); fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: path.join(SHOTS, `${name}.png`) }); } };
 const frameOf = page => page.frameLocator('iframe.h5-proto-screen');
 const text = (page, selector) => page.locator(selector).first().innerText();
 const rect = (page, selector) => page.locator(selector).first().evaluate(el => { const r = el.getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) }; });
@@ -222,6 +222,7 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
       await page.locator('#h5-proto-device-tablet').click();
       await page.waitForFunction(() => document.querySelector('.h5-proto-frame').dataset.device === 'tablet');
       assert.deepEqual([await box.getAttribute('data-width'), await box.getAttribute('data-height')], ['820', '1180']);
+      await shot(page, 'viewer-tablet-1440');
       await page.locator('#h5-proto-device-desktop').click();
       await page.waitForFunction(() => document.querySelector('.h5-proto-frame').dataset.device === 'desktop');
       assert.deepEqual([await box.getAttribute('data-width'), await box.getAttribute('data-height')], ['1440', '900']);
@@ -382,9 +383,22 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
       await page.locator('#h5-proto-device-menu').waitFor({ state: 'visible' });
       await page.locator('#h5-proto-device-menu #h5-proto-device-tablet').tap();
       await page.waitForFunction(() => document.querySelector('.h5-proto-frame').dataset.device === 'tablet');
+      await shot(page, 'viewer-tablet-390');
+      await page.locator('#h5-proto-device').tap();
+      await page.locator('#h5-proto-device-menu #h5-proto-device-desktop').tap();
+      await page.waitForFunction(() => document.querySelector('.h5-proto-frame').dataset.device === 'desktop');
+      await shot(page, 'viewer-desktop-390');
       await page.locator('#h5-proto-device').tap();
       await page.locator('#h5-proto-device-menu #h5-proto-device-phone').tap();
       await page.waitForFunction(() => document.querySelector('.h5-proto-frame').dataset.device === 'phone');
+      // The overview on a phone: the same grid, a tap on a card shows that screen.
+      await page.locator('#h5-proto-more').tap();
+      await page.locator('#h5-proto-overview').tap();
+      await page.locator('#h5-proto-overview-grid').waitFor({ state: 'visible' });
+      assert.equal(await page.locator('.h5-proto-card').count(), 3);
+      await shot(page, 'overview-390');
+      await page.locator('.h5-proto-card[data-screen="home"]').tap();
+      await page.waitForFunction(() => document.querySelector('iframe.h5-proto-screen') && document.querySelector('iframe.h5-proto-screen').title === 'Menu');
       // Comment mode: the comments button opens a bottom sheet; a tap on the screen comments in a sheet.
       await page.locator('#h5-proto-comment').tap();
       await page.locator('#h5-proto-comments-open').tap();
@@ -397,6 +411,7 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
       await page.locator('#h5-proto-compose-text').fill('Another one');
       await page.locator('#h5-proto-compose-save').tap();
       await page.waitForFunction(() => document.querySelectorAll('.h5-proto-pin[data-comment]').length === 2);
+      await shot(page, 'pins-390');
       // Back: the viewer closes first, then the page.
       await page.evaluate(() => window.H5UI.actions.closePrototypeViewer());
       await page.locator('#h5-proto-viewer').waitFor({ state: 'detached' });

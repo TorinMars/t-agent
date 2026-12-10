@@ -110,7 +110,7 @@ const view = page => page.evaluate(() => document.querySelector('#h5-bnav [aria-
       await page.evaluate(() => window.sockets.filter(s => s.url.includes('/terminal/ws')).at(-1).onmessage?.({ data: JSON.stringify({ type: 'history', data: 'ready $ ', cols: 40, rows: 20 }) }));
       await page.waitForTimeout(400);
 
-      // The bar: a landmark at the bottom, four destinations, Sessions current; no drawer rows below the task list any more.
+      // The bar: a landmark at the bottom, five destinations (Learn on), Sessions current; below the task list only the Prototypes row (checked further down).
       const nav = page.locator('#h5-bnav');
       assert.equal(await shown(page), true, 'the bar is shown on a phone');
       assert.equal(await nav.evaluate(el => [el.tagName, el.getAttribute('aria-label')].join('|')), 'NAV|Views');

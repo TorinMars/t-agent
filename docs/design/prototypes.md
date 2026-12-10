@@ -2,7 +2,7 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
-Why: a model that designs a screen should show it, not describe it. Prototypes are UI designs that an agent session makes and revises through `tcli proto`, and that the person looks at, taps through and comments on in the page (a destination "Prototypes", Chinese 原型). The comments go back to the model, which improves the design. Phase 1 (this file) is: create, show, comment, revise. Version history and comparison (phase 2) is not built; the data for it is kept (see "Versions").
+Why: a model that designs a screen should show it, not describe it. Prototypes are UI designs that an agent session makes and revises through `tcli proto`, and that the person looks at, taps through and comments on in the page (the destination "Prototypes"). The comments go back to the model, which improves the design. Phase 1 (this file) is: create, show, comment, revise. Version history and comparison (phase 2) is not built; the data for it is kept (see "Versions").
 
 ## Data
 

@@ -2857,7 +2857,7 @@
     mindmapView.style.height = `${Math.max(0, bottom - offset)}px`;
     mindmapView.toggleAttribute('data-keyboard', !pointerMode() && keyboardOpen);
   }
-  // A destination ("Destinations" in docs/design/page-motion.md): the view fades through in, and once closed it fades out quickly, inert, before it
+  // A destination ("The page's own motion" in docs/design/page-motion.md): the view fades through in, and once closed it fades out quickly, inert, before it
   // is taken away (the state has changed at once). `mindmapLeaving` ends that fade at once when the view opens again meanwhile.
   let mindmapLeaving = null;
   function closeMindmaps() {

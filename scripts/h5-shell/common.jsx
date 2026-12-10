@@ -94,7 +94,7 @@ export function Pill({ label, tone = 'default', filled = false, onClick, sx, ...
   return <ButtonBase onClick={onClick} sx={{ ...look, '&:hover': { filter: 'brightness(1.15)' }, '&.Mui-focusVisible': { outline: 2, outlineColor: 'primary.main', outlineOffset: 2 } }} {...props}>{label}</ButtonBase>;
 }
 
-// MUI's Badge whose count pulses once when it changes from one number to another ("A value that changes" in docs/design/page-motion.md); its
+// MUI's Badge whose count pulses once when it changes from one number to another ("The page's own motion" in docs/design/page-motion.md); its
 // appearing and going are MUI's own. The count badges of the navigation and of the phone's Tasks button.
 export function PulseBadge({ badgeContent, ...props }) {
   const ref = useRef(null);
@@ -103,7 +103,7 @@ export function PulseBadge({ badgeContent, ...props }) {
 }
 
 // A part that opens and closes in place (More options, Advanced): instead of MUI's Collapse, which animates the height (a layout every frame), the
-// room is made at once and the content fades in; it closes at once ("Expand and collapse" in docs/design/page-motion.md). Closed, it stays mounted
+// room is made at once and the content fades in; it closes at once ("The page's own motion" in docs/design/page-motion.md). Closed, it stays mounted
 // but hidden unless `unmountOnExit`.
 export function Reveal({ in: open, unmountOnExit = false, children, ...props }) {
   const ref = useRef(null);

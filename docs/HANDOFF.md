@@ -2,6 +2,13 @@
 
 For the Claude / developer taking over: read `AGENTS.md` (development and release rules) and this file first, then start working.
 
+## The page's own motion: destinations, lists, counts, open parts (task 327, 2026-12-10)
+
+- Why: the user: "add some animations; they must be smooth and use little energy".
+- Built: the rules and helpers in `scripts/h5-shell/motion.mjs` (`DURATION`, `EASING`, `play` with ids `h5-motion:<kind>`, `usePulse`, `usePresence`, `usePageMotion`, `useLeaveWith`, `window.TAMotion.pageIn/pageOut`), `useListMotion` (`list-motion.mjs`, its pure plan `list-motion-plan.mjs`) in the task list, the Recent tab and T-Attention's lists, `FadeThrough` in the theme (Settings, Learn, T-Attention on a phone), the mind map view and the Columns view fading in, `PulseBadge` and `Reveal` in `common.jsx`; box-shadow, filter, `left` and `max-height` transitions replaced. "The page's own motion" in `docs/design/page-motion.md` has the rules, the table and the measurements.
+- Pitfalls: a page that goes stays in the DOM (inert) for its 90 ms fade, and a row that goes leaves a copy (`[data-motion-ghost]`, no ids, no `data-ref`) for 150 ms: a check that counts `.h5-task` without `[data-ref]` or waits for an element to be gone must allow that. The runner's browser preload gives every browser script reduced motion unless the script names `reducedMotion` or `emulateMedia` (then it decides itself). `useListMotion` must come after the list's `useListDrag`. Frame measurements mean nothing on a loaded machine: take them with `uptime` below the CPU count.
+- NOT verified on a device (what a real phone must prove): the fade through and the list slides at 60 Hz and 120 Hz on a mid-range Android phone and an older iPhone, in Safari, the Home Screen app and the Android app's web view; an idle page that stays quiet (Safari's timeline, Android's GPU profile); that Safari runs the Web Animations of transform on its compositor; the badge pulse and the row slides never seen in the background.
+
 ## Reduce motion through one rule; bottom sheets that follow the finger (task 322, 2026-12-10)
 
 - Why: the user, after a review of Apple's interaction guidance: honour Reduce Motion everywhere, and let the finger take over a moving surface.

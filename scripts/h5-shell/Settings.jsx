@@ -308,7 +308,7 @@ function GroupList({ groups, current, wide, onChoose }) {
 export function SettingsDrawer({ state, ui }) {
   // A target is used once: the page opened again later (the gear, or `settingsOpen` set directly) starts without it.
   useEffect(() => { if (!state.settingsOpen && state.settingsTarget) ui.set({ settingsTarget: null }); }, [state.settingsOpen]); // eslint-disable-line react-hooks/exhaustive-deps -- only a closed page drops it
-  // A destination: it fades through in, and once closed it stays drawn (inert) for its short fade out ("Destinations" in docs/design/page-motion.md).
+  // A destination: it fades through in, and once closed it stays drawn (inert) for its short fade out ("The page's own motion" in docs/design/page-motion.md).
   const open = Boolean(state.settingsOpen);
   const [present, done] = usePresence(open);
   if (!present) return null;

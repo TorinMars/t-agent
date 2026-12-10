@@ -121,7 +121,7 @@ function ListenSlot({ ui, onClose, ...props }) {
   return <ListenBoundary onFailed={failed}><Suspense fallback={null}><ListenLazy ui={ui} onClose={onClose} {...props} /></Suspense></ListenBoundary>;
 }
 
-// A destination: it fades through in, and once closed it stays drawn (inert) for its short fade out ("Destinations" in docs/design/page-motion.md).
+// A destination: it fades through in, and once closed it stays drawn (inert) for its short fade out ("The page's own motion" in docs/design/page-motion.md).
 // `LearnShown` tells the page whether it is still open and how to say its fade out ended.
 const LearnShown = createContext({ open: true, done: () => {} });
 const PAGE_TRANSITION = { transition: FadeThrough };

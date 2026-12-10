@@ -653,7 +653,7 @@ const becameWaiting = (now, before) => now === 'waiting' && before !== 'waiting'
 const TaskRow = React.memo(function TaskRow({ task, ui, drag, sessionDrag, menu, hot }) {
   countRender('TaskRow');
   const state = taskState(task);
-  // A task that starts to need the person: its dot pulses once ("A value that changes" in docs/design/page-motion.md).
+  // A task that starts to need the person: its dot pulses once ("The page's own motion" in docs/design/page-motion.md).
   const rowRef = useRef(null);
   usePulse(() => rowRef.current && rowRef.current.querySelector(':scope > .h5-task-head .h5-task-dot'), state, becameWaiting);
   // The selected look goes to the shown session when it is listed under the row, else to the task itself.

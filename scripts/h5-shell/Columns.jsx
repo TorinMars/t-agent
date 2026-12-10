@@ -990,7 +990,7 @@ export function ColumnStrip({ ui }) {
     wasMaximized.current = maximized;
   }, [maximized]);
   // A destination that holds terminals: it fades in when it comes, and so does the tab chosen in it (no scale: its columns' pages would be scaled;
-  // "Destinations" in docs/design/page-motion.md). Going back to Sessions shows the page at once (the terminal never animates).
+  // "The page's own motion" in docs/design/page-motion.md). Going back to Sessions shows the page at once (the terminal never animates).
   useLayoutEffect(() => {
     if (shown && root.current) pageIn(root.current, { scale: false });
   }, [shown]);

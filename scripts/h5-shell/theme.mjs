@@ -113,7 +113,7 @@ export const MotionSlide = forwardRef(function MotionSlide(props, ref) {
 export const MotionFade = forwardRef(function MotionFade(props, ref) {
   return createElement(useReducedMotion() ? SoftFade : Fade, { ...props, ref });
 });
-// A destination page that is a MUI modal (Settings, Learn and T-Attention on a phone): MD2 fade through ("Destinations" in docs/design/page-motion.md).
+// A destination page that is a MUI modal (Settings, Learn and T-Attention on a phone): MD2 fade through ("The page's own motion" in docs/design/page-motion.md).
 // MUI's Fade gives the opacity (in DURATION.pageIn with the decelerate curve, out in DURATION.pageOut with the accelerate curve: a CSS transition, so a
 // change in the middle turns from where it is) and the page grows from 92% as it comes (a Web Animation of its transform).
 const PAGE_TIMEOUT = { enter: DURATION.pageIn, exit: DURATION.pageOut };

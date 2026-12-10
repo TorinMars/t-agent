@@ -92,6 +92,10 @@ test('an engine that cannot keep the record: the question, then the plain delete
   assert.deepEqual(await undo.run(spec), { undoable: false, removed: false });
   assert.deepEqual(calls, ['plain', 'gone'], 'nothing deleted');
   await assert.rejects(undo.run({ ...spec, remove: async () => { throw failure(503, 'ATTENTION_MAIN_OFFLINE'); } }), /ATTENTION_MAIN_OFFLINE/);
+  // A part with its own dialog: it opens, and that dialog asks and deletes.
+  let opened = 0;
+  assert.deepEqual(await undo.run({ ...spec, fallback: { open: () => { opened += 1; } } }), { undoable: false, removed: false, asked: true });
+  assert.equal(opened, 1);
 });
 
 test('an Undo that fails is reported, and the other ones of the group still run', async () => {

@@ -51,13 +51,15 @@ export function createUndoableDeletes({ notify, live = () => false, confirm = as
   }
 
   // `text`: the capsule's sentence; `remove()`: the undoable request (resolves with the engine's answer, which carries `undo`); `restore()`: the
-  // Undo request and what puts the record back on the page; `gone(answer)` and `back()`: optional page updates around them. `fallback`: when the
-  // engine cannot keep the record, { question } is asked through `confirm` and `remove()` sends the plain delete; without it the refusal is thrown.
-  // -> { undoable: true } | { undoable: false, removed } (removed false when the question was answered No).
+  // Undo request and what puts the record back on the page; `gone(answer)`: the page update after the delete. `fallback`: when the engine cannot
+  // keep the record, either { open() } (the part's own dialog, which asks and sends the plain delete itself) or { question, remove(), done } (the
+  // question through `confirm`, then the plain delete and the success capsule `done`); without it the refusal is thrown.
+  // -> { undoable: true, removed: true } | { undoable: false, removed } (removed false when the question was answered No or the dialog opened).
   async function run({ text, remove, restore, gone = () => {}, fallback = null }) {
     let answer;
     try { answer = await remove(); } catch (error) {
       if (!fallback || !askInstead(error)) throw error;
+      if (typeof fallback.open === 'function') { fallback.open(error); return { undoable: false, removed: false, asked: true }; }
       if (!await confirm(fallback.question)) return { undoable: false, removed: false };
       const plain = await fallback.remove();
       gone(plain);

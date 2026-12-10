@@ -233,6 +233,30 @@ function apkResources(dump) {
   return names;
 }
 
+// "type/name" of the resources an APK holds in the Chinese configuration `zh` (task 325's res/values-zh), from `aapt2 dump resources`: the language filter
+// of the release build ("resourceConfigurations") must keep it.
+function apkChinese(dump) {
+  const names = new Set();
+  let current = null;
+  for (const line of String(dump).split('\n')) {
+    const resource = /^\s+resource 0x[0-9a-f]+ ([\w.-]+\/[\w.$-]+)/.exec(line);
+    if (resource) current = resource[1];
+    else if (current && /^\s+\(zh\) /.test(line)) names.add(current);
+  }
+  return names;
+}
+
+// The resources the app declares in res/values-zh, as "type/name".
+function declaredChinese(resDir) {
+  const names = new Set();
+  const folder = path.join(resDir, 'values-zh');
+  if (!fs.existsSync(folder)) return names;
+  for (const file of fs.readdirSync(folder).filter(name => name.endsWith('.xml'))) {
+    for (const match of fs.readFileSync(path.join(folder, file), 'utf8').matchAll(/<([a-z-]+)\s+name="([^"]+)"/g)) if (VALUE_TYPES[match[1]]) names.add(`${VALUE_TYPES[match[1]]}/${match[2]}`);
+  }
+  return names;
+}
+
 // aapt2 of the newest build tools of the SDK, or null.
 function findAapt2(sdk) {
   const dir = path.join(sdk, 'build-tools');
@@ -247,7 +271,7 @@ function findAapt2(sdk) {
 
 // The problems of a release build after R8 (an empty list when it is sound). `mapping`: R8's mapping text; `seeds`: R8's seeds.txt (what the keep rules
 // kept, with its name); `manifest`: the merged manifest; `resources`: the APK's resource names (null when aapt2 is missing: then it says so).
-function releaseProblems({ mapping, seeds, manifest, resources, resDir, javaDir }) {
+function releaseProblems({ mapping, seeds, manifest, resources, chinese, resDir, javaDir }) {
   const problems = [];
   const classes = mappingClasses(mapping);
   if (!classes.size) return ['R8 wrote no mapping'];
@@ -266,6 +290,8 @@ function releaseProblems({ mapping, seeds, manifest, resources, resDir, javaDir 
   }
   if (resources === null) problems.push('aapt2 was not found: the resources of the release build were not checked');
   else for (const name of declaredResources(resDir)) if (!resources.has(name)) problems.push(`the resource ${name} was removed from the release build`);
+  // The Chinese strings must survive the language filter (undefined: not checked, null with the English ones: aapt2 is missing, said above).
+  if (resources !== null && chinese) for (const name of declaredChinese(resDir)) if (!chinese.has(name)) problems.push(`the Chinese of ${name} was removed from the release build (the language filter)`);
   return problems;
 }
 
@@ -358,6 +384,7 @@ function main(argv = process.argv.slice(2)) {
         seeds: fs.readFileSync(path.join(path.dirname(mappingFile), 'seeds.txt'), 'utf8'),
         manifest: fs.readFileSync(manifestFile, 'utf8'),
         resources: dump && dump.status === 0 ? apkResources(dump.stdout) : null,
+        chinese: dump && dump.status === 0 ? apkChinese(dump.stdout) : undefined,
         resDir: path.join(APP_DIR, 'app', 'src', 'main', 'res'),
         javaDir: path.join(APP_DIR, 'app', 'src', 'main', 'java'),
       });
@@ -390,7 +417,7 @@ function main(argv = process.argv.slice(2)) {
 }
 
 module.exports = {
-  mappingClasses, manifestClasses, resourceClasses, nativeClasses, importedKeptClasses, declaredResources, apkResources, releaseProblems, keepMapping, deltaNote, findAapt2,
+  mappingClasses, manifestClasses, resourceClasses, nativeClasses, importedKeptClasses, declaredResources, apkResources, apkChinese, declaredChinese, releaseProblems, keepMapping, deltaNote, findAapt2,
   checkCoreInApk, findJavaHome, findAndroidSdk, javaMajor, readAppVersion, versionCodeOf, sdkLine, parseArgs, gradleTasks, apkPath, APP_DIR, DIST_DIR };
 
 if (require.main === module) main();

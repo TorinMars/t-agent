@@ -566,7 +566,9 @@ test('build.js: the checks of a release build after R8 find a lost class, a rena
     fs.mkdirSync(path.join(res, 'layout'), { recursive: true });
     fs.mkdirSync(path.join(res, 'values'), { recursive: true });
     fs.mkdirSync(path.join(res, 'menu'), { recursive: true });
+    fs.mkdirSync(path.join(res, 'values-zh'), { recursive: true });
     fs.mkdirSync(java, { recursive: true });
+    fs.writeFileSync(path.join(res, 'values-zh', 'strings.xml'), '<resources>\n  <string name="app_name">T-Agent</string>\n</resources>\n');
     fs.writeFileSync(path.join(res, 'layout', 'activity_scan.xml'), '<FrameLayout>\n  <com.journeyapps.barcodescanner.DecoratedBarcodeView android:id="@+id/scan"/>\n</FrameLayout>\n');
     fs.writeFileSync(path.join(res, 'menu', 'music.xml'), '<menu><item app:actionViewClass="androidx.appcompat.widget.SearchView"/></menu>\n');
     fs.writeFileSync(path.join(res, 'values', 'strings.xml'), '<resources>\n  <string name="app_name">T-Agent</string>\n  <string-array name="modes"><item>a</item></string-array>\n</resources>\n');
@@ -597,6 +599,12 @@ test('build.js: the checks of a release build after R8 find a lost class, a rena
     assert.match(build.releaseProblems({ ...args, mapping: renamed.replace(/local\.tagent\.android\.NativeLauncher -> local\.tagent\.android\.NativeLauncher:\n# \{"id":"sourceFile"\}\n    1:4:void <init>\(\):8:8 -> <init>\n/, '') }).join(), /NativeLauncher\.start/);
     // A resource the app declares was removed; without aapt2 the check says so.
     assert.deepEqual(build.releaseProblems({ ...args, resources: new Set(['string/app_name', 'layout/activity_scan', 'menu/music']) }), ['the resource array/modes was removed from the release build']);
+    // The Chinese strings must survive the language filter: the APK dump shows them in the (zh) configuration.
+    const dump = 'Package name=local.tagent.android id=7f\n  type string id=13 entryCount=2\n    resource 0x7f130000 string/app_name\n      () "T-Agent"\n      (zh) "T-Agent"\n    resource 0x7f130001 string/other\n      () "Other"\n';
+    assert.deepEqual(build.apkChinese(dump), new Set(['string/app_name']));
+    assert.deepEqual(build.declaredChinese(res), new Set(['string/app_name']));
+    assert.deepEqual(build.releaseProblems({ ...args, chinese: build.apkChinese(dump) }), []);
+    assert.deepEqual(build.releaseProblems({ ...args, chinese: new Set() }), ['the Chinese of string/app_name was removed from the release build (the language filter)']);
     assert.deepEqual(build.releaseProblems({ ...args, resources: null }), ['aapt2 was not found: the resources of the release build were not checked']);
     assert.deepEqual(build.releaseProblems({ ...args, mapping: '' }), ['R8 wrote no mapping']);
     assert.deepEqual(build.apkResources('Package name=local.tagent.android id=7f\n  type string id=13 entryCount=2\n    resource 0x7f130000 string/app_name\n      () "T-Agent"\n'), new Set(['string/app_name']));

@@ -546,7 +546,7 @@ export function DesignSheet({ state, ui }) {
 
   const contents = (
     <>
-      <Box sx={{ ...SHEET_HEADER_SX, pl: fromTree ? 0.5 : 2 }}>
+      <Box data-layer-bar="" sx={{ ...SHEET_HEADER_SX, pl: fromTree ? 0.5 : 2 }}>
         {fromTree ? <IconButton id="h5-design-back" {...named(t('Back to files'))} onClick={close}><Icon name="back" size={22} /></IconButton> : null}
         <Box sx={{ flex: '1 1 auto', minWidth: 0 }}>
           <Typography id="h5-design-title" variant="h6" component="h2" noWrap sx={{ lineHeight: 1.3 }} translate={fromLink ? 'no' : undefined}>{fromLink ? name : t('Design document')}</Typography>

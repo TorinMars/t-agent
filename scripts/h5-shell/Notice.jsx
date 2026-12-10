@@ -315,7 +315,7 @@ function layerOpen(ui) {
 export function layerBar() {
   const modals = [...document.body.children].filter(el => el.classList && el.classList.contains('MuiModal-root') && !el.classList.contains('MuiModal-hidden'));
   for (let index = modals.length - 1; index >= 0; index -= 1) {
-    const paper = modals[index].querySelector('.MuiDialog-paperFullScreen, .MuiDrawer-paperAnchorTop');
+    const paper = modals[index].querySelector('.MuiDialog-paperFullScreen, .MuiDrawer-anchorTop > .MuiDrawer-paper'); // MUI 9 gives a top Drawer's paper no `paperAnchorTop` class; the class of the root names the side
     if (!paper) continue;
     return paper.querySelector('.MuiAppBar-root, [data-layer-bar]') || null;
   }

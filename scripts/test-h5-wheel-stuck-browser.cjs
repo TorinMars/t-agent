@@ -3,7 +3,7 @@
 // the old wheel strip open for good (this test was written for it, v2.88.10): later drags were ignored and the track stayed visible. Each case
 // starts a drag on the handle that does not end normally and checks that the handle goes back to rest, that the scrolling stops and that a new
 // drag scrolls again. The terminal runs a full-screen program with mouse reporting, so every scroll step is a wheel report on its socket (a finger
-// moving down scrolls older lines: wheel up, 64). The handle turns like the Android ball's wheel: it scrolls with the finger's moves only and its place
+// moving down scrolls later (newer) lines like a mouse wheel: wheel down, 65; since 2026-12-10). The handle turns like the Android ball's wheel: it scrolls with the finger's moves only and its place
 // never changes; every drag is held for a moment before it is lifted, so the lift is no flick and nothing flings on; the last cases are the fling
 // itself: a flick keeps scrolling after the lift and a new touch on the handle stops it.
 // The touches are PointerEvents fired inside the page (CDP touches arrive one per frame, and headless Chromium draws slowly
@@ -114,7 +114,7 @@ async function pick(page, name) {
         await page.waitForFunction(() => window.__active() === 0 && !window.__h5HandleScrolling() && window.__handle().dataset.state === 'idle' && window.__handle().style.transform === window.__rest, null, { timeout: ms });
       } catch { assert.fail(`the handle still scrolls or is not back ${what}`); }
     };
-    // A full, normal drag (100 px down, held for a moment): it must scroll toward older output (wheel-up reports), then the handle must be at rest.
+    // A full, normal drag (100 px down, held for a moment): it must scroll toward newer output (wheel-down reports), then the handle must be at rest.
     const goodDrag = async what => {
       const id = nextId++;
       const before = (await page.evaluate(() => window.__codes())).length;
@@ -125,7 +125,7 @@ async function pick(page, name) {
       await page.evaluate(id => window.__fire('pointerup', id, window.__y + 100), id);
       const codes = (await page.evaluate(() => window.__codes())).slice(before);
       assert.ok(codes.length > 0, `a new drag scrolls ${what}`);
-      assert.ok(codes.every(code => code === '64'), `a finger moving down scrolls up (older) ${what}: ${codes.join(',')}`);
+      assert.ok(codes.every(code => code === '65'), `a finger moving down scrolls down (newer) ${what}: ${codes.join(',')}`);
       await hidden(2500, `after a normal drag ${what}`);
       const after = await wheels();
       await hold(300);
@@ -220,7 +220,7 @@ async function pick(page, name) {
       await page.evaluate(second => { window.__fire('pointerdown', second, window.__y); window.__moves(second, window.__y); }, second);
       await page.waitForFunction(before => window.__wheels() > before, before, { timeout: 8000 }).catch(() => assert.fail('the second finger scrolls'));
       await page.evaluate(second => window.__fire('pointermove', second, window.__y + 2), second);
-      await hold(100);
+      await page.waitForFunction(() => { const state = window.__h5HandleGlide(); return !state || !state.loop; }, null, { timeout: 3000 }).catch(() => assert.fail('the second finger\'s ease runs out'));
       const afterSecond = await wheels(); // the second finger is back where it began
       await page.evaluate(id => window.__moves(id, window.__y), id);
       await hold(400);
@@ -254,18 +254,20 @@ async function pick(page, name) {
       assert.equal(await page.evaluate(() => window.__h5HandleScrolling()), true, 'it scrolls while dragged');
       assert.deepEqual(await rect(), home, 'the disc does not follow the finger');
       const down = (await page.evaluate(() => window.__codes())).slice(codes);
-      assert.ok(down.length && down.every(code => code === '64'), `finger down scrolls older: ${down.join(',')}`);
-      // The finger holds still: nothing more is sent (no spring that scrolls by time).
+      assert.ok(down.length && down.every(code => code === '65'), `finger down scrolls newer: ${down.join(',')}`);
+      // The finger holds still: the ease runs out (its loop sleeps) and nothing more is sent (no spring that scrolls by time).
+      await page.waitForFunction(() => { const state = window.__h5HandleGlide(); return state && !state.loop; }, null, { timeout: 3000 }).catch(() => assert.fail('the loop sleeps once the shown position is on the target'));
       const held = await wheels();
       await hold(300);
       assert.equal(await wheels(), held, 'a finger held still scrolls nothing more');
-      // Finger up: later lines (wheel down).
+      // Finger up: older lines (wheel up).
       const mark = (await page.evaluate(() => window.__codes())).length;
       await page.evaluate(() => window.__fire('pointermove', 999, window.__y + 30));
+      await page.waitForFunction(mark => window.__codes().length > mark, mark, { timeout: 3000 }).catch(() => assert.fail('a finger moving up scrolls'));
       const up = (await page.evaluate(() => window.__codes())).slice(mark);
-      assert.ok(up.length && up.every(code => code === '65'), `finger up scrolls newer: ${up.join(',')}`);
+      assert.ok(up.length && up.every(code => code === '64'), `finger up scrolls older: ${up.join(',')}`);
       await page.evaluate(() => window.__fire('pointerup', 999, window.__y + 30));
-      assert.equal(await page.evaluate(() => window.__h5HandleScrolling()), false, 'the scrolling stops on the lift');
+      await page.waitForFunction(() => !window.__h5HandleScrolling(), null, { timeout: 3000 }).catch(() => assert.fail('the scrolling stops on the lift'));
       assert.equal(await page.evaluate(() => window.__handle().dataset.state), 'idle', 'back at rest at once, no spring');
       assert.deepEqual(await rect(), home, 'and in its place');
     });
@@ -278,7 +280,7 @@ async function pick(page, name) {
       assert.equal(await page.evaluate(() => window.__h5HandleScrolling()), true, 'a fling runs after the flick');
       const atLift = await wheels();
       await page.waitForFunction(count => window.__wheels() > count + 20, atLift, { timeout: 5000 }).catch(() => assert.fail('the fling keeps scrolling after the lift'));
-      assert.ok((await page.evaluate(() => window.__codes())).slice(before).every(code => code === '64'), 'in the direction of the flick: older');
+      assert.ok((await page.evaluate(() => window.__codes())).slice(before).every(code => code === '65'), 'in the direction of the flick: newer');
       await page.evaluate(() => window.__fire('pointerdown', 1002, window.__y)); // a new touch on the handle
       assert.equal(await page.evaluate(() => window.__h5HandleScrolling()), false, 'the new touch stops the fling');
       const stopped = await wheels();

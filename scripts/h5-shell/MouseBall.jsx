@@ -3,10 +3,11 @@
 // drawn by App.jsx through lazy-screens.jsx in both input modes. The handle is a disc of its own, anywhere in the terminal (by default at the right edge), in the look
 // of the Android app's former floating ball in its Wheel form (a slate disc, a light ring, a scroll wheel in the middle).
 // Its first 10px of travel decide what a drag on it is (`handleAxis`):
-// - Up or down: it turns like a wheel, as that ball's Wheel form did, and the disc stays in place. The terminal scrolls by 3 times the finger's travel,
-//   finger up toward later lines, finger down toward older ones, with a detent tick every 20px of scroll and, from a fast lift, a fling that slows
-//   down by itself; the normal buffer with `term.scrollLines`, the alternate buffer (Claude Code, vim, tmux) with wheel events on xterm's screen, which
-//   xterm forwards to the program. A new touch on the handle stops the fling.
+// - Up or down: it turns like a wheel, as that ball's Wheel form did, and the disc stays in place. The terminal scrolls by 3 times the finger's travel
+//   like a mouse wheel, finger down toward later (newer) lines, finger up toward older ones, with a detent tick every 20px of scroll and, from a fast
+//   lift, a fling that slows down by itself. It glides: the finger and the fling move a target, the shown position eases toward it every frame (the normal
+//   buffer with `term.scrollLines` and a sub-line offset of xterm's rows, the alternate buffer (Claude Code, vim, tmux) with wheel events on xterm's
+//   screen, which xterm forwards to the program). A new touch on the handle stops it.
 // - Sideways, to either side: the ball comes out. Under 40px of travel the handle stretches toward the finger like a bubble (a tail and a head that
 //   grows into the 52px ball); lifted then, it glides back and nothing happens. Past 40px it lets go: the ball under the finger.
 // - Held still for 500 ms: it is picked up to be moved (1.1 times larger, a primary ring on its rim) and the lift leaves it where the finger left it, kept
@@ -42,10 +43,10 @@ import { t } from './common.jsx';
 import { keyTick } from './Osk.jsx';
 import { localGet, localSet } from './local-keys.mjs';
 import {
-  BALL_SIZE, DWELL_IDLE, GLIDE_MS, HANDLE, HANDLE_LOOK, HOLD_MS, POINTER, STALE_MS, addSample, ballFor, barAnchor, buttonMode, cellFromPoint, clampCentre,
-  cursorFor, detentStep, dwellProgress, dwellStep, fingerSpeed, flingStart, flingStep, gestureArea, glideTarget, handleAxis, handleCentre, heldStill, intersect,
+  BALL_SIZE, DWELL_IDLE, GLIDE_MS, HANDLE, HANDLE_LOOK, HOLD_MS, POINTER, SMOOTH, STALE_MS, addSample, ballFor, barAnchor, buttonMode, cellFromPoint, clampCentre,
+  cursorFor, detentStep, dwellProgress, dwellStep, easeStep, fingerSpeed, flingStart, flingStep, gestureArea, glideTarget, handleAxis, handleCentre, heldStill, intersect,
   joinSelection, parsePlace, placeFor, pointerFlip, programReports, scrollSpeed, scrollStep, selectionRange, serializePlace, slideSide, stretchProgress, stretchShape,
-  wheelContent, wheelLines,
+  renderShift, splitShown, wheelContent,
 } from './mouse-ball-model.mjs';
 
 const RING_R = 29; // the dwell ring, just outside the ball
@@ -55,6 +56,7 @@ const RECHECK_MS = 500; // how often it looks whether the terminal is still ther
 // button) in a dark outline. The Android floating ball's own cursor is still a plus (MouseView.kt): a plus here until 2026-12-10.
 const WHEEL_MAX = 40; // wheel steps sent to a program in one frame at most
 const SCROLL_WHEEL_MAX = 200; // wheel steps sent in one step of the handle's scroll in the alternate buffer (one per line)
+const FRAME_MAX_MS = 250; // a frame longer than this (a stalled page) counts as this long, so a fling does not leap
 const SCROLL_CHECK_MS = 250; // while the handle scrolls: how often the terminal and a lost finger are checked
 const TICK_GAP_MS = 30; // the detent ticks play at most this often (the Android ball's rule)
 const HINT_KEY = 'h5-mouse-ball-hinted'; // per device (public/js/local-keys.js): the first-time hint was shown
@@ -96,7 +98,7 @@ function control(nodes, ui) {
   let hinted = localGet(HINT_KEY) === 'shown';
   let place = parsePlace(localGet(PLACE_KEY)); // where the mouse handle sits on this device: fractions of the visible terminal
   let hold = null; // a finger on the handle that has not pulled the ball out: { id, from, last, side, axis, timer, moving, grab, area, centre, scroll }
-  let fling = null; // the scroll that goes on by itself after a fast lift: { term, speed, tick, carry, travel, frame }
+  let smooth = null; // the smooth scroll of the handle (a finger turns it and a fling goes on): see glideOf
   let lastTick = 0; // when the last detent tick played
   const setState = (name, mode = '') => {
     ball.dataset.state = name; // idle, stretch, drag, pressed, glide
@@ -416,7 +418,7 @@ function control(nodes, ui) {
   }
   // Any new touch: the glide is over at once (the handle is there for it) and the hint goes.
   const touched = () => { if (glide) settle(); hideHint(); };
-  const away = () => { cancel(); cancelHold(); stopFling(); };
+  const away = () => { cancel(); cancelHold(); glideEnd(); };
   const hidden = () => { if (document.hidden) away(); };
   const blurred = event => { if (event.target === window) away(); };
 
@@ -546,7 +548,7 @@ function control(nodes, ui) {
     if (drag || (!event.isPrimary && !hold) || (event.pointerType === 'mouse' && event.button !== 0) || !handleGeometry()) return;
     event.preventDefault();
     event.stopPropagation();
-    stopFling();
+    glideEnd();
     if (hold) cancelHold();
     const from = { x: event.clientX, y: event.clientY };
     hold = { id: event.pointerId, from, last: from, side: null, axis: null, moving: false, grab: null, area: null, centre: null, timer: setTimeout(pickUp, HOLD_MS) };
@@ -599,27 +601,25 @@ function control(nodes, ui) {
   ];
 
   // ── Scrolling with the handle ("Scrolling" in "The mouse handle", docs/design/page-terminal-mouse-ball.md) ──
-  // The Wheel form of the Android floating ball: the disc stays where it is, the finger's travel times 3 is the scroll (finger up: later lines), turned into
-  // whole terminal lines with the fraction carried; a tick for every 20px of scroll; a fast lift goes on as a fling (a frame loop with the exact slow-down).
+  // The Wheel form of the Android ball: the disc stays where it is, the finger's travel times 3 is the scroll (finger down: later lines, like a mouse wheel).
+  // The terminal glides instead of jumping: the finger and the fling move a TARGET (in lines), a SHOWN position follows it every animation frame with a short
+  // exponential ease (SMOOTH.tau, exact for the frame time), and whole lines are sent to the terminal as the shown position crosses them, so a fast drag
+  // spreads its lines over frames. xterm draws whole rows, so in the normal buffer the rows layer is also moved by the part of a line the picture is
+  // off (`shiftRows`, only while the handle moves it). One requestAnimationFrame loop runs only while there is distance left; with reduced motion
+  // there is no ease (the lines go at once, as they did).
   const rowHeight = target => (target.screen.clientHeight && target.term.rows ? Math.max(8, target.screen.clientHeight / target.term.rows) : 16);
-  // One step of `lines` (negative: older). The buffer type is read here, at the moment of sending, so a program that enters or leaves the alternate
-  // screen during a scroll is followed: the normal buffer scrolls the page's view; in the alternate buffer the steps are wheel events on xterm's
-  // screen, one per line, which xterm forwards as the program's mouse wheel reports or, without mouse mode, as up / down arrows. They point at the
-  // middle of the visible terminal: a program that scrolls the pane under the mouse has its main content there. false when the normal buffer was
-  // already at the end it was sent toward (nothing moved).
-  function scrollLines(target, lines) {
-    if (target.term.buffer.active.type !== 'alternate') {
-      const before = target.term.buffer.active.viewportY;
-      target.term.scrollLines(lines);
-      return target.term.buffer.active.viewportY !== before;
-    }
+  // The wheel steps of `lines` (negative: older) on xterm's screen in the alternate buffer (Claude Code, vim, tmux), one per line, which xterm forwards
+  // as the program's mouse wheel reports or, without mouse mode, as up / down arrows. They point at the middle of the visible terminal: a program that
+  // scrolls the pane under the mouse has its main content there. At most SCROLL_WHEEL_MAX per frame; returns how many were sent (signed).
+  function wheelSteps(target, lines) {
     const box = target.el.getBoundingClientRect();
     const x = box.left + box.width / 2;
     const y = box.top + box.height / 2;
-    for (let i = 0; i < Math.min(Math.abs(lines), SCROLL_WHEEL_MAX); i += 1) {
+    const count = Math.min(Math.abs(lines), SCROLL_WHEEL_MAX);
+    for (let i = 0; i < count; i += 1) {
       target.screen.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, composed: true, view: window, deltaMode: 1, deltaY: Math.sign(lines), clientX: x, clientY: y }));
     }
-    return true;
+    return Math.sign(lines) * count;
   }
   // The terminal of the scroll (`sc`: { term, ... }), while it is still the one shown (null when it went away: the scroll ends).
   function scrollTarget(sc) {
@@ -627,28 +627,132 @@ function control(nodes, ui) {
     return target && target.term === sc.term && handle.isConnected ? target : null;
   }
   // The detent ticks of a scroll of `distance` px, at most one per TICK_GAP_MS.
-  function ticks(sc, distance) {
-    const step = detentStep(sc.travel, distance);
-    sc.travel = step.travel;
+  function ticks(g, distance) {
+    const step = detentStep(g.travel, distance);
+    g.travel = step.travel;
     const now = performance.now();
     if (step.ticks && now - lastTick >= TICK_GAP_MS) { lastTick = now; keyTick(); }
   }
-  // A scroll of `content` px (positive: later lines) of the terminal of `sc`. null when the terminal went away; else whether anything moved.
-  function turn(sc, content) {
+  // The smooth scroll of `term`: { term, target, shown (lines, from where the scroll began), applied (whole lines sent), speed (the fling, px/s), finger (it is on
+  // the handle), frame (the loop, 0 when it is not running), last (its last frame's time), travel (for the detent ticks), rendered (the line xterm last
+  // drew), shifted (the rows layer is moved), watch (its onRender listener) }.
+  function glideOf(term) {
+    if (smooth && smooth.term === term) return smooth;
+    glideEnd();
+    const g = { term, target: 0, shown: 0, applied: 0, speed: 0, finger: false, frame: 0, last: 0, travel: 0, rendered: term.buffer.active.viewportY, screen: null, row: 16, shifted: false, watch: null };
+    // xterm draws a frame after it is told the lines, and which frame callback comes first is not ours to know: the rows layers are re-aimed at each draw,
+    // in the same task and before the paint, so the picture is never one draw behind its offset.
+    if (typeof term.onRender === 'function') g.watch = term.onRender(() => { g.rendered = term.buffer.active.viewportY; shiftNow(g); });
+    smooth = g;
+    return g;
+  }
+  // The scroll is over, wherever it is: the loop stops, the rows layer goes back to 0 at once and what was not shown yet is dropped. (A new touch, a hidden
+  // page, a switched terminal, the end of the motion.)
+  function glideEnd() {
+    const g = smooth;
+    if (!g) return;
+    smooth = null;
+    cancelAnimationFrame(g.frame);
+    g.frame = 0;
+    if (g.watch) g.watch.dispose();
+    if (g.shifted && g.screen && g.screen.isConnected) shiftRows(g, 0);
+  }
+  function glideWake(g) {
+    if (g.frame) return;
+    g.last = performance.now();
+    g.frame = requestAnimationFrame(glideFrame);
+  }
+  // The rows layers of xterm's screen (the DOM renderer's rows, selection and decorations; a canvas of another renderer) move together, so the cursor and the
+  // selection stay with the text. Never `#h5-terminal` itself.
+  const SHIFT_LAYERS = ':scope > .xterm-rows, :scope > .xterm-selection, :scope > .xterm-decoration-container, :scope > canvas';
+  function shiftRows(g, px) {
+    if (!px && !g.shifted) return;
+    for (const layer of g.screen.querySelectorAll(SHIFT_LAYERS)) {
+      layer.style.transform = px ? `translateY(${px}px)` : '';
+      layer.style.willChange = px ? 'transform' : '';
+    }
+    g.shifted = px !== 0;
+  }
+  // `content` px of scroll more (positive: later lines) for the target of the scroll of `sc`. false when the terminal went away.
+  function scrollBy(sc, content) {
     const target = scrollTarget(sc);
-    if (!target) return null;
-    const step = wheelLines(sc.carry, content, rowHeight(target));
-    sc.carry = step.carry;
-    const moved = step.lines ? scrollLines(target, step.lines) : true;
-    ticks(sc, content);
-    return moved;
+    if (!target) return false;
+    const g = glideOf(sc.term);
+    g.target += content / rowHeight(target);
+    if (reducedMotion()) glideStep(g, target, 0); // no ease: the lines go at once
+    else glideWake(g);
+    return true;
+  }
+  // `dt` ms of the scroll: the fling moves the target, the shown position eases toward it, whole lines go to the terminal, and the rows layer takes the rest.
+  function glideStep(g, target, dt) {
+    const row = rowHeight(target);
+    if (g.speed) {
+      const step = flingStep(g.speed, dt);
+      g.speed = step.speed;
+      g.target += step.distance / row;
+    }
+    const before = g.shown;
+    g.shown = reducedMotion() ? g.target : easeStep(g.shown, g.target, dt, SMOOTH.rest / row);
+    ticks(g, (g.shown - before) * row);
+    const alt = g.term.buffer.active.type === 'alternate'; // read now, so a program that enters or leaves the alternate screen is followed
+    const { lines } = splitShown(g.shown, g.applied);
+    if (lines && alt) {
+      g.applied += wheelSteps(target, lines);
+    } else if (lines) {
+      const buffer = g.term.buffer.active;
+      const was = buffer.viewportY;
+      g.term.scrollLines(lines);
+      g.applied += buffer.viewportY - was;
+      if (buffer.viewportY - was !== lines) Object.assign(g, { shown: g.applied, target: g.applied, speed: 0 }); // the end of the buffer: nothing more that way
+    }
+    if (!alt) { // the picture never goes past the first or the last line
+      const buffer = g.term.buffer.active;
+      if (buffer.viewportY >= buffer.baseY && g.shown > g.applied) Object.assign(g, { shown: g.applied, target: Math.min(g.target, g.applied), speed: Math.min(g.speed, 0) });
+      if (buffer.viewportY <= 0 && g.shown < g.applied) Object.assign(g, { shown: g.applied, target: Math.max(g.target, g.applied), speed: Math.max(g.speed, 0) });
+    }
+    g.screen = target.screen;
+    g.row = row;
+    shiftNow(g);
+  }
+  // The rows layers moved by the part of a line the picture is off from the lines xterm has drawn (renderShift), only in the normal buffer, with motion, and
+  // with no selection or mouse ball out; 0 otherwise.
+  function shiftNow(g) {
+    if (!g.screen) return;
+    const buffer = g.term.buffer.active;
+    const free = buffer.type !== 'alternate' && !reducedMotion() && !drag && !g.term.hasSelection();
+    shiftRows(g, free ? renderShift(g.rendered, buffer.viewportY, g.shown - g.applied) * g.row : 0);
+  }
+  // One frame of the loop. It goes on while there is distance left (the fling, the shown position short of the target, lines not sent yet) and ends when
+  // the target is reached (within SMOOTH.rest px), when the end of the buffer is hit, when the page is hidden and when the terminal went away. A finger that
+  // is still on the handle keeps the position, as it is; once it is off, the last fraction of a line eases to the nearest line, so the rows layer is at 0.
+  function glideFrame() {
+    const g = smooth;
+    if (!g) return;
+    g.frame = 0;
+    const target = scrollTarget(g);
+    if (!target || document.hidden) {
+      glideEnd();
+      if (!target && hold && hold.scroll) cancelHold();
+      return;
+    }
+    const now = performance.now();
+    glideStep(g, target, Math.min(now - g.last, FRAME_MAX_MS));
+    g.last = now;
+    const lines = splitShown(g.shown, g.applied).lines;
+    if (!g.speed && g.shown === g.target && !lines) {
+      if (g.finger) return; // held: the loop sleeps until the finger moves again
+      if (g.shown === g.applied || g.term.buffer.active.type === 'alternate' || reducedMotion()) { glideEnd(); return; }
+      g.target = g.applied; // the finger is off: the last fraction of a line eases away
+    }
+    g.frame = requestAnimationFrame(glideFrame);
   }
   function startScroll(at, t) {
     const geo = handleGeometry();
     if (!geo) { cancelHold(); return; }
     const now = performance.now();
-    hold.scroll = { term: geo.target.term, carry: 0, travel: 0, last: at.y, samples: addSample([], at.y, t), seen: now, stale: false, watch: 0 };
+    hold.scroll = { term: geo.target.term, last: at.y, samples: addSample([], at.y, t), seen: now, stale: false, watch: 0 };
     hold.scroll.watch = setInterval(scrollCheck, SCROLL_CHECK_MS);
+    glideOf(geo.target.term).finger = true;
     handle.dataset.state = 'scroll';
     hideHint();
   }
@@ -659,11 +763,12 @@ function control(nodes, ui) {
       Object.assign(sc, { stale: false, last: at.y, samples: [] });
       handle.dataset.state = 'scroll';
       handle.dataset.touch = '';
+      glideOf(sc.term).finger = true; // its smooth scroll ended when the finger went stale
     }
     sc.samples = addSample(sc.samples, at.y, t);
     const dy = at.y - sc.last;
     sc.last = at.y;
-    if (dy && turn(sc, wheelContent(dy)) === null) cancelHold();
+    if (dy && !scrollBy(sc, wheelContent(dy))) cancelHold();
   }
   // Every SCROLL_CHECK_MS while a finger scrolls: the terminal is still the one of the touch, and a finger with no pointer event for STALE_MS stops
   // the scrolling and the disc goes back to rest (the next move of the same finger brings it back).
@@ -675,38 +780,19 @@ function control(nodes, ui) {
       sc.stale = true;
       handle.dataset.state = 'idle';
       delete handle.dataset.touch;
+      if (smooth && smooth.term === sc.term) { smooth.finger = false; glideWake(smooth); }
     }
   }
-  // The finger is off (`lifted`: it was lifted, not cancelled): a fast lift goes on as a fling, any other end just stops.
+  // The finger is off (`lifted`: it was lifted, not cancelled): a fast lift goes on as a fling, any other end just stops (and the last fraction of a line
+  // eases away).
   function endScroll(sc, lifted) {
     clearInterval(sc.watch);
     handle.dataset.state = 'idle';
-    if (!lifted || sc.stale) return;
-    const speed = flingStart(fingerSpeed(sc.samples));
-    if (speed && scrollTarget(sc)) startFling(sc, speed);
-  }
-  function startFling(sc, speed) {
-    fling = { term: sc.term, speed, tick: performance.now(), carry: sc.carry, travel: sc.travel, frame: 0 };
-    fling.frame = requestAnimationFrame(flingLoop);
-  }
-  // One frame of the fling: the time since the last frame at the slowing speed. It ends when it is too slow, when the terminal went away and when
-  // the normal buffer has no more lines that way.
-  function flingLoop() {
-    const f = fling;
-    if (!f) return;
-    f.frame = 0;
-    const now = performance.now();
-    const step = flingStep(f.speed, now - f.tick);
-    f.tick = now;
-    f.speed = step.speed;
-    const moved = turn(f, step.distance);
-    if (!moved || !f.speed) { stopFling(); return; }
-    f.frame = requestAnimationFrame(flingLoop);
-  }
-  function stopFling() {
-    if (!fling) return;
-    cancelAnimationFrame(fling.frame);
-    fling = null;
+    const g = smooth;
+    if (!g || g.term !== sc.term) return;
+    g.finger = false;
+    if (lifted && !sc.stale && scrollTarget(sc)) g.speed = flingStart(fingerSpeed(sc.samples));
+    glideWake(g);
   }
 
   // ── The first-time hint (next to the handle) ──
@@ -741,7 +827,9 @@ function control(nodes, ui) {
   }
 
   // Test hook: whether the handle is scrolling now (a finger turns it, or a fling goes on).
-  window.__h5HandleScrolling = () => Boolean(fling || (hold && hold.scroll && !hold.scroll.stale));
+  window.__h5HandleScrolling = () => Boolean((hold && hold.scroll && !hold.scroll.stale) || (smooth && (smooth.speed || smooth.frame)));
+  // Test hook: the smooth scroll's state, null when there is none: whether its loop runs and where the shown position and the target are (lines).
+  window.__h5HandleGlide = () => (smooth ? { loop: smooth.frame !== 0, shown: smooth.shown, target: smooth.target, applied: smooth.applied, rendered: smooth.rendered, shifted: smooth.shifted } : null);
   document.addEventListener('pointerdown', touched, true);
   window.addEventListener('pagehide', away);
   window.addEventListener('blur', blurred);
@@ -773,7 +861,7 @@ function control(nodes, ui) {
       document.removeEventListener('visibilitychange', hidden);
       clearInterval(timer);
       cancelHold();
-      stopFling();
+      glideEnd();
       cancelAnimationFrame(placing);
       if (sizes) sizes.disconnect();
       for (const [type, handler] of handleEvents) handle.removeEventListener(type, handler);
@@ -781,6 +869,7 @@ function control(nodes, ui) {
       window.removeEventListener('resize', schedulePlace);
       if (vv) { vv.removeEventListener('resize', schedulePlace); vv.removeEventListener('scroll', schedulePlace); }
       delete window.__h5HandleScrolling;
+      delete window.__h5HandleGlide;
     },
   };
 }

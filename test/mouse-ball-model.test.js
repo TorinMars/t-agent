@@ -1,7 +1,7 @@
 // The mouse ball of the phone terminal (scripts/h5-shell/mouse-ball-model.mjs): the cursor offset with its edge rule, the clamp, the handle's axis,
 // the stretch out of the handle and the glide back, the cell under a point, the selection range over one or several rows (also in a scrolled view), the dwell reducer with a fake clock and the scroll speed,
 // and the mouse handle (the axis and the stretch on either edge, its default place, the snap to the nearest edge, the long press slop, the stored place,
-// the look's numbers and the wheel's scroll: the gain, the lines, the detents, the lift's speed and the fling).
+// the look's numbers and the wheel's scroll: the gain and its sign, the ease, the lines, the detents, the lift's speed and the fling).
 // The real page is scripts/test-h5-mouse-ball-browser.cjs.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -367,27 +367,83 @@ test('the handle\'s disc has the Android ball\'s numbers: 32px, a 0.75px band, a
   near(look.ribHalf, 1.85 * 0.95, 'half the ribs\' length');
 });
 
-test('the wheel: the scroll is 3 times the finger\'s travel, finger up toward later lines, finger down toward older ones', async () => {
-  const { WHEEL, wheelContent, wheelLines, STALE_MS } = await load();
+test('the wheel: the scroll is 3 times the finger\'s travel, like a mouse wheel: finger down toward later (newer) lines, finger up toward older ones', async () => {
+  const { WHEEL, wheelContent, STALE_MS } = await load();
   assert.deepEqual({ ...WHEEL }, { gain: 3, detent: 20, flingSpeed: 900, maxSpeed: 9000, tau: 325, stopSpeed: 30, window: 100 }, 'the Android ball\'s constants');
   assert.equal(STALE_MS, 3000);
-  assert.equal(wheelContent(-10), 30, 'finger up 10px: 30px toward later lines');
-  assert.equal(wheelContent(10), -30, 'finger down 10px: 30px toward older lines');
+  assert.equal(wheelContent(10), 30, 'finger down 10px: 30px toward later (newer) lines');
+  assert.equal(wheelContent(-10), -30, 'finger up 10px: 30px toward older lines');
   assert.equal(wheelContent(0) + 0, 0);
-  // Whole lines with the fraction carried: 17px rows, 30px at a time is 1.76 lines.
-  let carry = 0;
-  let lines = 0;
-  for (let i = 0; i < 10; i += 1) { const step = wheelLines(carry, 30, 17); carry = step.carry; lines += step.lines; }
-  assert.equal(lines, 17, '300px is 17 lines of 17px');
-  near(carry, 300 / 17 - 17, 'and the fraction is left');
-  assert.deepEqual(wheelLines(0.5, -30, 17), { lines: -1, carry: 0.5 + -30 / 17 + 1 }, 'older: negative lines, the fraction toward zero');
-  assert.deepEqual(wheelLines(0, 5, 17).lines, 0, 'under a line: nothing yet');
-  assert.equal(wheelLines(0, 17, 0).lines, 17, 'a row height of 0 does not divide by nothing');
-  // The same lines whether the finger moves in one step or in many.
-  let a = 0;
-  let one = 0;
-  for (let i = 0; i < 37; i += 1) { const step = wheelLines(a, 7, 17); a = step.carry; one += step.lines; }
-  assert.equal(one + Math.round(a), Math.round((37 * 7) / 17));
+  assert.ok(wheelContent(1) > 0 && wheelContent(-1) < 0, 'the sign is the finger\'s: down positive');
+});
+
+test('the smooth scroll: the ease is exact for any frame time, converges and never passes the target', async () => {
+  const { SMOOTH, easeStep } = await load();
+  assert.deepEqual({ ...SMOOTH }, { tau: 90, rest: 0.5 }, 'about 90 ms, rest within half a pixel');
+  assert.ok(SMOOTH.tau >= 80 && SMOOTH.tau <= 100, 'a short ease: 80 to 100 ms');
+  assert.equal(easeStep(3, 10, 0), 3, 'no time, no step');
+  assert.equal(easeStep(3, 10, -5), 3, 'a negative time is no step either');
+  near(easeStep(0, 10, SMOOTH.tau), 10 * (1 - Math.exp(-1)), 'one time constant closes 63% of the distance');
+  assert.equal(easeStep(0, 10, Infinity), 10, 'an infinite time is the target');
+  assert.equal(easeStep(2, 10, 50, 0, 0), 10, 'a time constant of 0 is the target');
+  // The same end for one long frame, many short ones or uneven ones: the frame rate does not matter.
+  const run = frames => frames.reduce((shown, dt) => easeStep(shown, 100, dt), -40);
+  const total = 480;
+  const one = run([total]);
+  near(run(Array(30).fill(total / 30)), one, '30 frames of 16 ms');
+  near(run(Array(8).fill(total / 8)), one, '8 slow frames of 60 ms');
+  near(run([5, 100, 1, 250, 124]), one, 'uneven frames');
+  near(one, 100 + (-40 - 100) * Math.exp(-total / SMOOTH.tau), 'the closed form');
+  // Monotonic in both directions, and it never overshoots, however long the frame.
+  for (const [from, to] of [[0, 50], [50, 0], [-7, -3], [4, -9]]) {
+    let shown = from;
+    for (const dt of [1, 16, 16, 33, 200, 1000, 16, 5000]) {
+      const next = easeStep(shown, to, dt);
+      assert.ok(Math.sign(to - next) === Math.sign(to - shown) || next === to, `no overshoot ${from} -> ${to} (${shown} -> ${next})`);
+      assert.ok(Math.abs(to - next) <= Math.abs(to - shown) + 1e-12, 'always closer');
+      shown = next;
+    }
+    assert.ok(Math.abs(to - shown) < 1e-6, 'converges');
+  }
+  // "within": at that distance it is on the target, so the loop can stop.
+  assert.equal(easeStep(0, 10, 16, 9), 10, 'one frame leaves less than 9: on the target');
+  assert.notEqual(easeStep(0, 10, 16, 0.5), 10, 'farther than the rest distance: still going');
+  assert.equal(easeStep(9.8, 10, 16, 0.5), 10, 'a last 0.2 is the target');
+  assert.equal(easeStep(10, 10, 16), 10, 'on it: stays');
+  let n = 0;
+  for (let shown = 0; shown !== 7; n += 1) { shown = easeStep(shown, 7, 16, 0.5 / 16); assert.ok(n < 400, 'it ends'); }
+  assert.ok(n * 16 < 1000, `a line closes in under a second (${n} frames)`);
+});
+
+test('the smooth scroll: the shown position is whole lines to send plus a fraction of a line for the picture', async () => {
+  const { splitShown, renderShift } = await load();
+  assert.deepEqual(splitShown(0), { lines: 0, fraction: 0 });
+  const up = splitShown(1.2);
+  assert.equal(up.lines, 1, 'later: the nearest line');
+  near(up.fraction, 0.2, 'and the rest as the fraction');
+  const down = splitShown(-2.7);
+  assert.equal(down.lines, -3, 'older: the nearest line');
+  near(down.fraction, 0.3, 'and the rest, positive');
+  assert.deepEqual(splitShown(0.5), { lines: 1, fraction: -0.5 }, 'a half goes later');
+  assert.deepEqual(splitShown(-0.5), { lines: 0, fraction: -0.5 }, 'a negative half goes toward zero, never a negative zero');
+  assert.ok(!Object.is(splitShown(-0.2).lines, -0) && !Object.is(splitShown(-0.2).fraction, -0));
+  // Lines already sent are taken off, and the fraction is the same.
+  assert.deepEqual(splitShown(5.25, 5), { lines: 0, fraction: 0.25 }, 'five lines are sent: nothing more to send');
+  assert.deepEqual(splitShown(5.75, 5), { lines: 1, fraction: -0.25 }, 'past the half: the next line, the picture a quarter behind it');
+  assert.deepEqual(splitShown(-1.25, 2), { lines: -3, fraction: -0.25 });
+  // The sum is always the shown position, the fraction never reaches a whole half-line on the plus side.
+  for (let shown = -6; shown <= 6; shown += 0.0625) {
+    const { lines, fraction } = splitShown(shown, 1);
+    near(1 + lines + fraction, shown, `lines + fraction is the position (${shown})`);
+    assert.ok(fraction >= -0.5 && fraction < 0.5, `the fraction is within half a line (${shown}: ${fraction})`);
+  }
+  // The picture's shift: the rows drawn are those of `rendered`, the picture is at `logical + fraction`.
+  assert.equal(renderShift(10, 10, 0) + 0, 0, 'drawn where it should be: no shift');
+  near(renderShift(10, 10, 0.25), -0.25, 'a quarter of a row further on: the rows go up a quarter');
+  near(renderShift(10, 10, -0.25), 0.25, 'and behind: down');
+  near(renderShift(10, 12, 0.5), -1, 'xterm still draws two lines behind: the shift is capped at a row');
+  near(renderShift(14, 10, 0.5), 1, 'or ahead');
+  assert.equal(renderShift(10, 11, -0.25), -0.75, 'told one line more: the rows still at the old line go up by the rest');
 });
 
 test('the wheel: a detent tick for every 20px of scroll, either way, counting again after a turn', async () => {
@@ -418,13 +474,15 @@ test('the wheel: the finger\'s speed from its last 100ms, and the speed a lift f
   assert.equal(rested.length, 2);
   assert.equal(fingerSpeed(rested), 0);
   assert.equal(fingerSpeed([{ y: 0, t: 5 }, { y: 10, t: 5 }]), 0, 'no time between the samples');
-  // The fling: up to later lines, from 900 px/s of scroll (300 px/s of finger), at most 9000.
-  assert.equal(flingStart(-2000), 6000, 'finger up 2000 px/s: 6000 px/s toward later lines');
-  assert.equal(flingStart(2000), -6000, 'finger down: toward older lines');
-  assert.equal(flingStart(-299), 0, 'under 900 px/s of scroll: no fling');
-  assert.equal(flingStart(-300), 900, 'exactly 900: a fling');
-  assert.equal(flingStart(-100000), 9000, 'capped');
-  assert.equal(flingStart(100000), -9000);
+  // The fling follows the finger's sign (down: later lines), from 900 px/s of scroll (300 px/s of finger), at most 9000.
+  assert.equal(flingStart(2000), 6000, 'finger down 2000 px/s: 6000 px/s toward later lines');
+  assert.equal(flingStart(-2000), -6000, 'finger up: toward older lines');
+  assert.equal(flingStart(299), 0, 'under 900 px/s of scroll: no fling');
+  assert.equal(flingStart(-299), 0);
+  assert.equal(flingStart(300), 900, 'exactly 900: a fling');
+  assert.equal(flingStart(-300), -900);
+  assert.equal(flingStart(100000), 9000, 'capped');
+  assert.equal(flingStart(-100000), -9000);
   assert.equal(flingStart(0) + 0, 0);
 });
 
@@ -495,10 +553,14 @@ test('the pointer: a classic arrow with its tip at the origin, mirrored near the
   const { POINTER, pointerFlip, cursorFor, BALL_SIZE } = await load();
   assert.equal(BALL_SIZE, 52);
   assert.ok(POINTER.path.startsWith('M0 0'), 'the tip is the origin: where the mouse is');
-  assert.ok(POINTER.width >= 11 && POINTER.width <= 13 && POINTER.height >= 17 && POINTER.height <= 19, `about 12 x 18px (${POINTER.width} x ${POINTER.height})`);
-  // Every point of the path lies within width x height, and the outline is 1.5px around it.
+  assert.ok(POINTER.width >= 8.5 && POINTER.width <= 9.5 && POINTER.height >= 13 && POINTER.height <= 14, `about 9 x 13.5px, 3/4 of the first 12 x 18 (${POINTER.width} x ${POINTER.height})`);
+  near(POINTER.width, 11.7 * 0.75, 'exactly 3/4 of the first width');
+  near(POINTER.height, 18 * 0.75, 'and of the first height');
+  // Every point of the path lies within width x height, and the outline is 3/4 of the first 1.5px around it: at least 1px of dark edge to read on light text.
   const numbers = POINTER.path.match(/-?[\d.]+/g).map(Number);
-  assert.ok(Math.max(...numbers) <= POINTER.height + 1e-9 && POINTER.outline === 1.5);
+  assert.ok(Math.max(...numbers) <= POINTER.height + 1e-9);
+  near(POINTER.outline, 1.5 * 0.75, 'the outline scales with it');
+  assert.ok(POINTER.outline >= 1, 'a dark edge of at least 1px stays');
   const area = { left: 0, top: 56, right: 390, bottom: 656 };
   const reachX = POINTER.width + POINTER.outline;
   const reachY = POINTER.height + POINTER.outline;
@@ -509,7 +571,7 @@ test('the pointer: a classic arrow with its tip at the origin, mirrored near the
   assert.deepEqual(pointerFlip({ x: 389.5, y: 655.5 }, area), { x: true, y: true }, 'in the last cell: both');
   assert.deepEqual(pointerFlip({ x: 0, y: 56 }, area), { x: false, y: false }, 'the top left corner: no flip');
   // The whole range the cursor can take: the arrow, mirrored or not, stays inside the area on every side.
-  // The body without its outline: from the tip toward the body's side. (The outline's 1.5px around the tip itself may pass the edge by that much.)
+  // The body without its outline: from the tip toward the body's side. (The outline around the tip itself may pass the edge by that much.)
   const extent = (tip, flip) => ({
     left: tip.x - (flip.x ? reachX : POINTER.outline), right: tip.x + (flip.x ? 0 : reachX),
     top: tip.y - (flip.y ? reachY : POINTER.outline), bottom: tip.y + (flip.y ? 0 : reachY),

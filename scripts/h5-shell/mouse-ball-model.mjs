@@ -120,11 +120,12 @@ export function cursorFor(ball, area, bounds = area) {
   return insideCells({ x: ball.x - offset.x, y: ball.y - offset.y }, bounds);
 }
 
-// The mouse pointer the ball shows (the classic arrow, since 2026-12-10; a plus before, which the Android app's own cursor still is): its tip is the
+// The mouse pointer the ball shows (the classic arrow, since 2026-12-10; a plus before, which the Android app's own cursor still is; 3/4 of its first size
+// of 11.7 x 18px since the user's "smaller", 2026-12-10, the outline scaled with it): its tip is the
 // mouse position (the origin of the path), its body goes down and to the right of the tip, `width` x `height` px, in a dark outline `outline` px wide
 // around it. Near the right or bottom edge of the visible terminal the body would be cut off, so it is mirrored there (pointerFlip): the tip stays
 // exactly where the mouse is.
-export const POINTER = Object.freeze({ path: 'M0 0V16L4.1 12.3L6.9 18L9.3 16.9L6.6 11.3H11.7Z', width: 11.7, height: 18, outline: 1.5 });
+export const POINTER = Object.freeze({ path: 'M0 0V12L3.075 9.225L5.175 13.5L6.975 12.675L4.95 8.475H8.775Z', width: 8.775, height: 13.5, outline: 1.125 });
 // Which way the pointer is mirrored with its tip at `tip` in `area` (the visible terminal): { x, y }, true when the body would pass the right (bottom)
 // edge. An area too small for the body in either direction is left as it is.
 export function pointerFlip(tip, area) {
@@ -346,9 +347,10 @@ export function heldStill(from, at) {
 
 // ── Scrolling with the handle ("Scrolling" in "The mouse handle", docs/design/page-terminal-mouse-ball.md) ──
 // The Wheel form of the Android floating ball (WheelModel and Detents of FloatBall.kt): a vertical drag on the disc turns a wheel; the disc stays where it
-// is. The terminal scrolls by WHEEL.gain times the finger's travel, finger up toward later (newer) lines like a finger flick on the screen, finger down
-// toward older ones; one detent tick every WHEEL.detent px of scroll; a flick goes on by itself and slows down exponentially. Distances are "content
-// px": positive toward later lines. Speeds are px per second.
+// is. The terminal scrolls by WHEEL.gain times the finger's travel like a mouse wheel turned by the finger (the user, 2026-12-10): finger down toward later
+// (newer) lines, finger up toward older ones; one detent tick every WHEEL.detent px of scroll; a flick goes on by itself and slows down exponentially. The
+// terminal does not jump to the target: the shown position eases toward it (SMOOTH, easeStep, splitShown). Distances are "content px": positive toward
+// later lines. Speeds are px per second.
 export const WHEEL = Object.freeze({
   gain: 3, // the scroll is this many times the finger's travel
   detent: 20, // one tick for every 20px of scroll, either way
@@ -359,13 +361,32 @@ export const WHEEL = Object.freeze({
   window: 100, // ms of the finger's last samples the lift's speed is read from
 });
 export const STALE_MS = 3000; // a finger with no pointer event for this long stops the scrolling (a lost pointerup must not keep it)
-// The scroll of a finger move of `dy` px (positive: down): finger up is positive, toward later lines.
-export const wheelContent = dy => -dy * WHEEL.gain;
-// A scroll of `content` px in whole lines of `rowHeight` px, with the fraction left from before (`carry`, in lines): { lines (signed), carry }.
-export function wheelLines(carry, content, rowHeight) {
-  const total = carry + content / Math.max(1, rowHeight);
-  const lines = Math.trunc(total);
-  return { lines, carry: total - lines };
+// The scroll of a finger move of `dy` px (positive: down): finger down is positive, toward later (newer) lines, like a mouse wheel turned toward you.
+export const wheelContent = dy => dy * WHEEL.gain;
+// The smooth scroll ("Scrolling" in docs/design/page-terminal-mouse-ball.md): the finger and the fling move a target, the shown position follows it.
+export const SMOOTH = Object.freeze({
+  tau: 90, // ms: the time constant of the ease (the shown position closes 63% of the distance to the target in this time)
+  rest: 0.5, // px: the shown position is on the target when it is this close (the loop stops)
+});
+// The shown position (any unit, here lines) after `dtMs` of easing toward `target`: exponential and exact for any frame time, so a slow frame does not
+// slow the motion; it converges and never passes the target. `within` (same unit as the positions): at this distance or closer it is on the target.
+// No time, no step; an infinite time (or a tau of 0) is the target at once.
+export function easeStep(shown, target, dtMs, within = 0, tau = SMOOTH.tau) {
+  if (!(dtMs > 0)) return shown;
+  const next = tau > 0 ? target + (shown - target) * Math.exp(-dtMs / tau) : target;
+  return Math.abs(target - next) <= within ? target : next;
+}
+// The shown position `shown` (lines) against `applied` whole lines already sent to the terminal: { lines (still to send, signed), fraction (the part of a
+// line the picture is still off, from -0.5 up to but excluding 0.5; the terminal draws whole rows, so the sub-line offset is this fraction of a row) }.
+export function splitShown(shown, applied = 0) {
+  const whole = Math.round(shown);
+  return { lines: whole - applied + 0, fraction: shown - whole + 0 };
+}
+// How far (in rows, from -1 to 1) the drawn rows are moved down so that the picture is at `logical + fraction` while the rows drawn are those of the line
+// `rendered` (xterm draws a frame after it is told the lines; `logical` is the first line it was told). A lag longer than a row is not followed.
+export function renderShift(rendered, logical, fraction) {
+  const shift = rendered - (logical + fraction);
+  return Math.max(-1, Math.min(1, shift));
 }
 // The detents crossed by a scroll of `distance` px after `travel` px since the last tick: { ticks, travel }. A turn of direction counts again from 0.
 export function detentStep(travel, distance, spacing = WHEEL.detent) {

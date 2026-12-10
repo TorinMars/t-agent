@@ -189,11 +189,11 @@ async function mousePull(page, dy) {
         const under = cellUnder(st, box.x, box.y);
         assert.deepEqual([st.button, st.col, st.row], [65, under.col, under.row], `a wheel over the handle reaches the terminal cell under it (${under.col} of ${st.cols})`);
       }
-      // The handle dragged down with the left button (older lines): wheel-up reports at the middle of the visible terminal.
+      // The handle dragged down with the left button (later lines, like a mouse wheel): wheel-down reports at the middle of the visible terminal.
       st = await mousePull(page, 80);
       {
         const mid = cellUnder(st, st.box.left + st.box.width / 2, st.box.top + st.box.height / 2);
-        assert.deepEqual([st.button, st.col, st.row], [64, mid.col, mid.row], `Fit: the handle dragged down with the mouse scrolls up (older) at the middle cell (${st.col};${st.row})`);
+        assert.deepEqual([st.button, st.col, st.row], [65, mid.col, mid.row], `Fit: the handle dragged down with the mouse scrolls down (newer) at the middle cell (${st.col};${st.row})`);
       }
 
       // ── Computer, Wide: the screen moved to its right end stays there under the mouse ──
@@ -222,11 +222,11 @@ async function mousePull(page, dy) {
         assert.deepEqual([now.col, now.row], [col, row], `Wide at the right end: a wheel over column ${col} reaches that cell`);
         assert.equal(now.offset, end, `Wide: the wheel over column ${col} leaves the view at the right end`);
       }
-      // The handle's drag up at the right end: wheel-down reports at the middle of the visible part, and the view stays.
+      // The handle's drag up at the right end: wheel-up reports at the middle of the visible part, and the view stays.
       {
         const now = await mousePull(page, -80);
         const mid = cellUnder(now, now.box.left + now.box.width / 2, now.box.top + now.box.height / 2);
-        assert.deepEqual([now.button, now.col, now.row], [65, mid.col, mid.row], `Wide: the handle dragged up scrolls down at the middle of the visible part (${now.col};${now.row})`);
+        assert.deepEqual([now.button, now.col, now.row], [64, mid.col, mid.row], `Wide: the handle dragged up scrolls up at the middle of the visible part (${now.col};${now.row})`);
         assert.ok(now.col > 100, `that is a right-hand column of the moved screen (${now.col})`);
         assert.equal(now.offset, end, 'Wide: the handle\'s pull leaves the view at the right end');
       }
@@ -262,7 +262,7 @@ async function mousePull(page, dy) {
       await page.waitForFunction(() => !window.__h5HandleScrolling());
       st = await status(page);
       const expected = cellUnder(st, st.box.left + st.box.width / 2, st.box.top + st.box.height / 2);
-      assert.equal(st.button, 64, 'finger down: wheel up (older)');
+      assert.equal(st.button, 65, 'finger down: wheel down (newer)');
       assert.deepEqual([st.col, st.row], [expected.col, expected.row], `the handle scrolls at the middle of the visible terminal (column ${st.col} of ${st.cols}), not at the handle's last columns`);
       assert.ok(Math.abs(st.col - under.col) > 5, 'not at the handle\'s column');
       await cdp.detach();

@@ -344,7 +344,8 @@ async function checkMemories(page, server, { touch, wide }) {
   await press(page, touch, page.locator('.h5-memory[data-uid="n1"] .h5-memory-delete'));
   await page.locator('.h5-memory[data-uid="n1"]').waitFor({ state: 'detached' });
   assert.ok(server.requests.some(r => r.method === 'POST' && r.path === '/api/memories/n1/undoable-delete'), 'deleted on the engine at once');
-  await page.locator('.h5-notice-capsule', { hasText: 'Note deleted' }).locator('.h5-notice-action-button[data-action="Undo"]').click();
+  // Pressed like the rest of the script (a tap on the phone): a mouse click would leave the mouse resting where the next capsule appears, and a capsule with an action waits while the pointer is on it.
+  await press(page, touch, page.locator('.h5-notice-capsule', { hasText: 'Note deleted' }).locator('.h5-notice-action-button[data-action="Undo"]'));
   await page.locator('.h5-memory[data-uid="n1"]').waitFor({ state: 'visible' });
   await wait(() => server.requests.some(r => r.method === 'POST' && r.path === '/api/memories/n1/undo-delete'), 'the Undo on the engine');
   assert.ok(!server.requests.some(r => r.method === 'DELETE' && r.path === '/api/memories/n1'), 'never the plain delete');

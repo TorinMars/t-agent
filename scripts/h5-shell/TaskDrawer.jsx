@@ -226,10 +226,14 @@ export function NewSessionDialog({ state, ui }) {
               } }}
             />
             {commandShown ? (
-              <StartCommand
-                ui={ui} state={command} change={changeCommand} support={startCommand} busy={busy}
-                run={() => { const index = view.items.findIndex(item => item.icon === 'shell' && item.pick); if (index >= 0) create(index); }}
-              />
+              // The room of the folded button is kept while its chunk loads (the lazy screen draws nothing until it is there), so the choices below do not
+              // jump when it arrives (a tap aimed at a choice would land on its neighbour): 8px margin and the small button (30.75px; 44px on a touch screen).
+              <Box id="h5-start-command-slot" sx={{ display: 'flow-root', minHeight: 38.75, [TOUCH]: { minHeight: 52 } }}>
+                <StartCommand
+                  ui={ui} state={command} change={changeCommand} support={startCommand} busy={busy}
+                  run={() => { const index = view.items.findIndex(item => item.icon === 'shell' && item.pick); if (index >= 0) create(index); }}
+                />
+              </Box>
             ) : null}
             {chipsShown ? (
               <Box sx={{ mt: 2 }}>

@@ -26,6 +26,7 @@ import './lazy-screens.jsx';
 import './usage-track.mjs';
 import './usage-time.mjs';
 import './unsaved-cards.mjs';
+import './undoable-delete.mjs';
 import './agent-backend.mjs';
 import './new-session-backend.mjs';
 import './backend-switch.mjs';

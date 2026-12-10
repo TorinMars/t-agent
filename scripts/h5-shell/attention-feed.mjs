@@ -613,6 +613,25 @@ export function startAttentionFeed(ui, { t = text => text, api, EventSourceImpl,
     const lifted = item => (children === 'lift' && engineOf(item) === engine && item.parent_id != null && String(item.parent_id) === String(id) ? { ...item, parent_id: was && was.parent_id != null ? was.parent_id : null } : item);
     patch({ items: list.filter(item => !gone.has(keyOf(item))).map(lifted) });
   };
+  // Delete with Undo ("Deleting and undo" in docs/design/deleting-and-undo.md): POST <engine>/:id/undoable-delete removes the task at once and the
+  // engine keeps it for Undo; POST <engine>/:id/undo-delete puts it back as it was (the answer's item takes its place in the list). A refusal
+  // (409 DELETE_UNDO_UNSUPPORTED: sub-tasks, a script, an owner that is offline, an older engine) is thrown with nothing deleted.
+  ui.actions.attentionDeleteUndoable = async ref => {
+    const { key, url } = target(ref);
+    markOwn(key);
+    const answer = await api('POST', `${url}/undoable-delete`);
+    patch({ items: (current().items || []).filter(item => keyOf(item) !== key) });
+    return answer;
+  };
+  ui.actions.attentionUndoDelete = async ref => {
+    const { engine, key, url } = target(ref);
+    markOwn(key);
+    const answer = await api('POST', `${url}/undo-delete`);
+    const item = answer && answer.item ? asShown(answer.item, engine, key) : null;
+    markOwn(key);
+    if (item && item.id != null) patch({ items: applyChange(current().items || [], { kind: 'created', item }) });
+    return item;
+  };
   ui.actions.attentionDetail = ref => api('GET', target(ref).url);
   // The engine entry of an item's engine (its tag, and whether its items are copies as of a time).
   ui.actions.attentionEngine = key => copyEngines.get(key) || null;

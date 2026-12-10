@@ -345,7 +345,7 @@ app.use('/api/ui-events', require('./routes/ui-events').createUiEventsRouter({ s
 const usageTimeSync = () => (config.usageSyncEnabled ? require('./services/usage-time-sync').getUsageTimeSync({ usage: usageTime, memories }) : null);
 const usageTime = require('./services/usage-time').createUsageTime({ db, linked: () => { const current = usageTimeSync(); return current ? current.linked() : []; } });
 require('./services/usage-time').startRetention(usageTime);
-const memories = require('./services/usage-memories').createMemories({ db, usage: usageTime });
+const memories = require('./services/usage-memories').createMemories({ db, usage: usageTime, undo: require('./services/undo-deletes').getUndoDeletes() });
 const usageDigest = require('./services/usage-digest').createDigest({
   db, memories,
   converse: (...args) => require('./services/translator').createTranslator({ db, sessionSecret: config.sessionSecret }).converse(...args),
@@ -1008,6 +1008,8 @@ server.listen(config.port, config.host, () => {
   // The terminals that were live before this start get their shells back, one by one, with no page open (docs/design/terminals.md "Sessions after a service restart").
   // The sessions the person deleted with Undo before this start: the due ones are deleted now, the others when their time is over (services/terminal-delete-later.js).
   require('./services/terminal-delete-later').getDeleteLater().resume();
+  // The records deleted with Undo whose window ended while the server was off are purged now ("Deleting and undo" in docs/design/deleting-and-undo.md).
+  try { require('./services/undo-deletes').getUndoDeletes().resume(); } catch (error) { console.warn(`[undo] could not purge the deleted records: ${error.message}`); }
   terminal.restoreSessions();
 });
 

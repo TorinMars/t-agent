@@ -32,7 +32,9 @@ const oneLine = (text, max) => String(text).replace(/[\u0000-\u001f\u007f]+/g, '
 // A note keeps its line breaks (at most 500 characters), other control characters go.
 const noteText = text => String(text).replace(/\r\n?/g, '\n').replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, ' ').trim();
 
-function createMemories({ db = require('../db'), now = Date.now, identity = null, usage = null } = {}) {
+// `undo`: the service of services/undo-deletes.js, for the deletes with Undo (kinds `memory` and `memories`); without it they answer 409
+// DELETE_UNDO_UNSUPPORTED and the page asks before the plain delete.
+function createMemories({ db = require('../db'), now = Date.now, identity = null, usage = null, undo = null } = {}) {
   const store = usage || time.createUsageTime({ db, now, identity });
   const me = () => store.self().instance_id || '';
 
@@ -127,6 +129,50 @@ function createMemories({ db = require('../db'), now = Date.now, identity = null
   }
   const has = uid => Boolean(typeof uid === 'string' && UID.test(uid) && select.get(uid) && !select.get(uid).deleted);
 
+  // ---- Deleting with Undo ("Deleting and undo" in docs/design/deleting-and-undo.md) ----
+  // POST /api/memories/:uid/undoable-delete: the same tombstone as remove, and the row as it was kept for Undo. -> { deleted, uid, undo }.
+  function removeUndoable(uid) {
+    if (!undo) throw require('./undo-deletes').unsupported('no undo store');
+    const row = typeof uid === 'string' && UID.test(uid) ? select.get(uid) : null;
+    if (!row || row.deleted) throw fault('MEMORY_NOT_FOUND', 404);
+    const kept = db.transaction(() => {
+      const { sync_seq: _seq, ...exact } = row;
+      const mark = undo.keep('memory', row.uid, { row: exact });
+      upsert.run({ ...row, text: '', sources: '', deleted: 1, updated_at: stamp(row), by: '', sync_seq: time.nextSeq(db) });
+      return mark;
+    })();
+    time.usageTimeChanged(db);
+    return { deleted: true, uid: row.uid, undo: require('./undo-deletes').undoJson(kept) };
+  }
+  // A row written back as it was, with a change time after the delete, so the restore wins on every engine (the newer updated_at wins the merge,
+  // and it is after a clear mark, which only takes rows up to its own time). A row that is live again already (restored or written by another
+  // engine meanwhile) is left as it is.
+  function putBack(row) {
+    const current = select.get(row.uid);
+    if (current && !current.deleted) return false;
+    upsert.run({ event: '', ref: '', task: '', session: '', source: '', week: '', sources: '', private: 0, engine: '', ...row, by: '', deleted: 0, updated_at: stamp(current), sync_seq: time.nextSeq(db) });
+    return true;
+  }
+  // POST /api/usage-time/undoable-clear?table=memories: Clear, and every row as it was kept for Undo. -> { cleared, undo }.
+  function clearUndoable() {
+    if (!undo) throw require('./undo-deletes').unsupported('no undo store');
+    const rows = db.prepare('SELECT * FROM memories WHERE deleted = 0 ORDER BY at, uid').all().map(({ sync_seq: _seq, ...row }) => row);
+    let kept = null;
+    db.transaction(() => { kept = undo.keep('memories', 'all', { rows }); })();
+    const result = clear();
+    return { ...result, undo: require('./undo-deletes').undoJson(kept) };
+  }
+  if (undo) {
+    undo.register('memory', {
+      restore: snapshot => { const back = putBack(snapshot.row); return { restored: back, item: item(select.get(snapshot.row.uid)) }; },
+      after: () => time.usageTimeChanged(db),
+    });
+    undo.register('memories', {
+      restore: snapshot => { let restored = 0; for (const row of snapshot.rows || []) if (putBack(row)) restored += 1; return { restored }; },
+      after: () => time.usageTimeChanged(db),
+    });
+  }
+
   // ---- Digests ----
   function writeDigest({ week, text, sources, at = now() }) {
     const uid = `digest-${week}`;
@@ -190,7 +236,11 @@ function createMemories({ db = require('../db'), now = Date.now, identity = null
     write(']}');
   }
 
-  return { addEvent, addPageEvent, addNote, editNote, remove, has, writeDigest, digestOf, list, clear, exportMemories, item, usage: store };
+  const restoreUndone = ref => {
+    if (!undo) throw require('./undo-deletes').unsupported('no undo store');
+    return undo.restore(ref === 'all' ? 'memories' : 'memory', ref);
+  };
+  return { addEvent, addPageEvent, addNote, editNote, remove, removeUndoable, clearUndoable, restoreUndone, has, writeDigest, digestOf, list, clear, exportMemories, item, usage: store };
 }
 
 module.exports = { createMemories, oneLine, noteText, KINDS, PAGE_EVENTS, MAX_NOTE, MAX_TEXT, DEDUP_MS, EVENT, UID };

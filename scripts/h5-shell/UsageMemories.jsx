@@ -30,7 +30,6 @@ import { MEMORY_KINDS, digestHeading, isoWeekOf, memoryDate, memoryLook, memoryT
 const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 const STATE = state => ({ sources: state.sources, taskList: state.taskList });
 const PAGE = 50;
-const UNDO_MS = 6000;
 
 export function UsageMemories({ ui, opened, shown }) {
   const state = useStore(ui, STATE, shallowEqual);
@@ -42,14 +41,12 @@ export function UsageMemories({ ui, opened, shown }) {
   const [digest, setDigest] = useState(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [editing, setEditing] = useState(null); // { uid, text, busy }
-  const [gone, setGone] = useState(() => new Set()); // notes deleted, waiting for Undo
   const [busy, setBusy] = useState(false);
   const [writing, setWriting] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [feedback, say] = useFeedback();
   const seq = useRef(0);
   const end = useRef(null);
-  const pending = useRef(new Map()); // uid -> timer of a delete that waits for Undo
   const url = (q, k, before) => `/api/memories?q=${encodeURIComponent(q)}&kind=${encodeURIComponent(k)}${before ? `&before=${encodeURIComponent(before)}` : ''}&limit=${PAGE}`;
   const load = async (q = query, k = kind) => {
     const mine = ++seq.current;
@@ -93,18 +90,6 @@ export function UsageMemories({ ui, opened, shown }) {
     watch.observe(node);
     return () => watch.disconnect();
   });
-  // A delete still waiting for Undo goes now when the page is left.
-  useEffect(() => {
-    const leave = () => {
-      for (const [uid, timer] of pending.current) {
-        clearTimeout(timer);
-        try { void fetch(`/api/memories/${encodeURIComponent(uid)}`, { method: 'DELETE', keepalive: true, headers: { 'X-Requested-With': 'XMLHttpRequest' } }); } catch { /* lost */ }
-      }
-      pending.current.clear();
-    };
-    window.addEventListener('pagehide', leave);
-    return () => window.removeEventListener('pagehide', leave);
-  }, []);
   const pickKind = next => { if (next === kind) return; setKind(next); void load(query, next); };
   const changeDigest = async on => {
     setBusy(true);
@@ -134,25 +119,37 @@ export function UsageMemories({ ui, opened, shown }) {
       setEditing(null);
     } catch (error) { setEditing(current => (current ? { ...current, busy: false } : current)); say(failure(error), true); }
   };
-  const remove = item => {
-    setGone(before => new Set([...before, item.uid]));
-    const send = async () => {
-      pending.current.delete(item.uid);
-      try { await api('DELETE', `/api/memories/${encodeURIComponent(item.uid)}`); setItems(before => (before || []).filter(entry => entry.uid !== item.uid)); }
-      catch (error) { setGone(before => { const next = new Set(before); next.delete(item.uid); return next; }); say(failure(error), true); }
-    };
-    pending.current.set(item.uid, setTimeout(() => void send(), UNDO_MS));
-    ui.notify('Note deleted', 'info', {
-      ms: UNDO_MS,
-      action: {
-        label: 'Undo',
-        run: () => {
-          clearTimeout(pending.current.get(item.uid));
-          pending.current.delete(item.uid);
-          setGone(before => { const next = new Set(before); next.delete(item.uid); return next; });
+  // Delete and Clear with Undo ("Deleting and undo" in docs/design/deleting-and-undo.md): the engine deletes at once and keeps the memories for Undo,
+  // so nothing waits in the page and leaving it loses nothing. A company computer hands its memories to its home and refuses: then the question.
+  const one = uid => `/api/memories/${encodeURIComponent(uid)}`;
+  const drop = uid => setItems(before => (before || []).filter(entry => entry.uid !== uid));
+  const remove = async item => {
+    try {
+      await ui.undoableDelete.run({
+        text: t('Note deleted'),
+        remove: () => api('POST', `${one(item.uid)}/undoable-delete`),
+        gone: () => drop(item.uid),
+        restore: async () => { await api('POST', `${one(item.uid)}/undo-delete`); await load(); },
+        fallback: {
+          question: { title: t('Delete this memory?'), body: [t('It is deleted here and on the linked machines that keep the same data.')], confirmLabel: t('Delete'), destructive: true },
+          remove: () => api('DELETE', one(item.uid)),
+          done: t('Note deleted'),
         },
-      },
-    });
+      });
+    } catch (error) { say(failure(error), true); }
+  };
+  const clearNow = async () => {
+    setBusy(true);
+    try {
+      await ui.undoableDelete.run({
+        text: t('Memories cleared'),
+        remove: () => api('POST', '/api/usage-time/undoable-clear?table=memories'),
+        gone: () => { setItems([]); setDigest(null); setMore(false); },
+        restore: async () => { await api('POST', '/api/usage-time/undo-clear?table=memories'); await load(); },
+        fallback: { open: () => setConfirming(true) },
+      });
+    } catch (error) { say(failure(error), true); }
+    finally { setBusy(false); }
   };
   const clear = async () => {
     setBusy(true);
@@ -163,7 +160,7 @@ export function UsageMemories({ ui, opened, shown }) {
   const lookup = titleLookup(state);
   const heading = digest ? digestHeading(digest, Date.now(), t) : null;
   const tasksCount = digest && digest.sources ? Number(digest.sources.items) || 0 : 0;
-  const list = (items || []).filter(item => !gone.has(item.uid) && !(digest && kind === 'all' && item.uid === digest.uid && !query.trim()));
+  const list = (items || []).filter(item => !(digest && kind === 'all' && item.uid === digest.uid && !query.trim()));
   const openTasks = () => { if (ui.actions.closeSettings) ui.actions.closeSettings(); if (ui.actions.openAttention) ui.actions.openAttention(); };
   const small = { [TOUCH]: { width: 44, height: 44 } };
   return (
@@ -249,7 +246,7 @@ export function UsageMemories({ ui, opened, shown }) {
                   {item.kind === 'note' && !edit ? (
                     <Box sx={{ display: 'flex', flex: '0 0 auto', pt: 0.5 }}>
                       <IconButton className="h5-memory-edit-button" size="small" {...named(t('Edit note'))} onClick={() => setEditing({ uid: item.uid, text: String(item.text || ''), busy: false })} sx={small}><Icon name="edit" size={18} /></IconButton>
-                      <IconButton className="h5-memory-delete" size="small" {...named(t('Delete note'))} onClick={() => remove(item)} sx={small}><Icon name="delete" size={18} /></IconButton>
+                      <IconButton className="h5-memory-delete" size="small" {...named(t('Delete note'))} onClick={() => { void remove(item); }} sx={small}><Icon name="delete" size={18} /></IconButton>
                     </Box>
                   ) : null}
                 </Box>
@@ -277,7 +274,7 @@ export function UsageMemories({ ui, opened, shown }) {
         <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
           <Typography variant="body2" color="text.secondary" sx={{ flex: '1 1 16rem', minWidth: 0 }}>{t('Memories are kept until you delete them, on your own machines.')}</Typography>
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, ml: 'auto' }}>
-            <Button id="h5-memories-clear" color="error" disabled={busy} onClick={() => setConfirming(true)}>{t('Clear')}</Button>
+            <Button id="h5-memories-clear" color="error" disabled={busy} onClick={() => void clearNow()}>{t('Clear')}</Button>
             <Button id="h5-memories-export-csv" component="a" href="/api/usage-time/export?table=memories&format=csv" download={`t-agent-memories-${today()}.csv`}>{t('Export CSV')}</Button>
             <Button id="h5-memories-export" component="a" href="/api/usage-time/export?table=memories&format=json" download={`t-agent-memories-${today()}.json`}>{t('Export JSON')}</Button>
           </Box>

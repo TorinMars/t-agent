@@ -386,6 +386,24 @@ export function ChatView({ view, phone, keys, ui, open, back, openTranslator, re
       setRenaming(now => (now ? { ...now, busy: false, error: errorText(failure) || t('Operation failed') } : now));
     }
   };
+  // Delete with Undo ("Deleting and undo" in docs/design/deleting-and-undo.md): no question; the engine keeps the chat for Undo. An engine that cannot
+  // (a company computer, an older version) refuses and deletes nothing: then the question below asks, and its Delete removes the chat for good.
+  const deleteNow = async () => {
+    setMenu(null);
+    const target = uid;
+    try {
+      await ui.undoableDelete.run({
+        text: t('Chat deleted'),
+        remove: () => api('POST', `${chatUrl(target)}/undoable-delete`),
+        gone: () => { setChats(now => putChat(now, { uid: target }, { remove: true })); newChat(); },
+        restore: async () => { const answer = await api('POST', `${chatUrl(target)}/undo-delete`); if (answer && answer.chat) setChats(now => putChat(now, answer.chat)); },
+        fallback: { open: () => setDeleting({ error: '', busy: false }) },
+      });
+    } catch (failure) {
+      if (gone(failure)) { leave(target); return; }
+      ui.notify(errorText(failure) || t('Operation failed'), 'error');
+    }
+  };
   const remove = async () => {
     setDeleting(now => ({ ...now, busy: true, error: '' }));
     try {
@@ -497,7 +515,7 @@ export function ChatView({ view, phone, keys, ui, open, back, openTranslator, re
       <Menu id="h5-learn-chat-menu" anchorEl={menu} open={Boolean(menu)} onClose={() => setMenu(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}>
         <MenuItem id="h5-learn-chat-journal" onClick={toggleJournal}>{chat && chat.journal ? t('Not a journal entry') : t('Mark as journal entry')}</MenuItem>
         <MenuItem id="h5-learn-chat-rename" onClick={() => { setMenu(null); setRenaming({ title: (chat && chat.title) || '', error: '', busy: false }); }}>{t('Rename')}</MenuItem>
-        <MenuItem id="h5-learn-chat-delete" onClick={() => { setMenu(null); setDeleting({ error: '', busy: false }); }}>{t('Delete')}</MenuItem>
+        <MenuItem id="h5-learn-chat-delete" onClick={() => { void deleteNow(); }}>{t('Delete')}</MenuItem>
       </Menu>
       <Dialog open={Boolean(renaming)} onClose={() => setRenaming(null)} maxWidth="sm" fullWidth aria-labelledby="h5-learn-chat-rename-title" slotProps={{ paper: { id: 'h5-learn-chat-rename-dialog' } }}>
         <Box component="form" onSubmit={saveTitle}>

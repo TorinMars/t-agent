@@ -225,6 +225,49 @@ router.delete('/:id', async (req, res) => {
   res.json({ success: true });
 });
 
+// Remove with Undo ("Deleting and undo" in docs/design/deleting-and-undo.md; kind `connection`): a connection that is not a service link is removed at
+// once and kept as it was (its address, name and encrypted token) for the window; undo-delete puts the same row back. A service link answers 409
+// DELETE_UNDO_UNSUPPORTED: unlinking revokes its tokens on both sides, which cannot be put back, so the page keeps its question.
+const undoDeletes = () => require('../services/undo-deletes').getUndoDeletes();
+let connectionKind = false;
+function registerConnectionUndo() {
+  if (connectionKind) return;
+  connectionKind = true;
+  undoDeletes().register('connection', {
+    restore: snapshot => {
+      const row = snapshot && snapshot.row;
+      if (!row || !Number.isSafeInteger(Number(row.id))) throw Object.assign(new Error('REMOTE_NOT_FOUND'), { statusCode: 404 });
+      if (serverById(row.id)) return { restored: false, server: publicServer(serverById(row.id)) };
+      // The same address added again meanwhile: that connection stays.
+      const again = db.prepare('SELECT * FROM remote_servers WHERE owner_id = ? AND base_url = ?').get(row.owner_id, row.base_url);
+      if (again) return { restored: false, server: publicServer(again) };
+      require('../services/undo-deletes').putRows(db, 'remote_servers', [row]);
+      return { restored: true, server: publicServer(serverById(row.id)) };
+    },
+  });
+}
+router.post('/:id/undoable-delete', (req, res) => {
+  const row = getServer(req);
+  if (!row) return res.status(404).json({ error: 'REMOTE_NOT_FOUND' });
+  if (getServiceLinks().linkForServer(row.id)) return res.status(409).json({ error: 'DELETE_UNDO_UNSUPPORTED', reason: 'link' });
+  registerConnectionUndo();
+  const kept = db.transaction(() => {
+    const mark = undoDeletes().keep('connection', String(row.id), { row });
+    db.prepare('DELETE FROM remote_servers WHERE id = ? AND owner_id = ?').run(row.id, owner(req));
+    return mark;
+  })();
+  return res.json({ success: true, undo: require('../services/undo-deletes').undoJson(kept) });
+});
+router.post('/:id/undo-delete', (req, res) => {
+  registerConnectionUndo();
+  const kept = undoDeletes().peek('connection', String(req.params.id));
+  if (kept && kept.snapshot && kept.snapshot.row && kept.snapshot.row.owner_id !== owner(req)) return res.status(404).json({ error: 'DELETE_NOT_UNDOABLE' });
+  try { return res.json(undoDeletes().restore('connection', String(req.params.id))); } catch (error) {
+    const code = /^[A-Z0-9_]+$/.test(error.message || '') ? error.message : 'REMOTE_RESTORE_FAILED';
+    return res.status(error.statusCode || 500).json({ error: code });
+  }
+});
+
 router.post('/:id/check', async (req, res) => {
   const row = getServer(req);
   if (!row) return res.status(404).json({ error: 'REMOTE_NOT_FOUND' });
@@ -1055,6 +1098,21 @@ router.post('/:id/attention/:itemId/pause', checkAttentionId, pauseCapable, prox
 router.post('/:id/attention/:itemId/resume', checkAttentionId, pauseCapable, proxyAttention('POST', req => `${attentionItemPath(req)}/resume`, { sub: () => '/resume' }));
 router.post('/:id/attention/:itemId/stop-waiting', checkAttentionId, pauseCapable, proxyAttention('POST', req => `${attentionItemPath(req)}/stop-waiting`, { sub: () => '/stop-waiting' }));
 router.post('/:id/attention/:itemId/restore', checkAttentionId, restoreCapable, proxyAttention('POST', req => `${attentionItemPath(req)}/restore`, { sub: () => '/restore' }));
+// Delete with Undo (capability delete:undo:attention-task, "Deleting and undo" in docs/design/deleting-and-undo.md): only on an owner that is online and
+// lists it. Otherwise 409 DELETE_UNDO_UNSUPPORTED and nothing is deleted: the page asks and sends the plain DELETE (which the copies queue while the
+// owner is away), so an older engine never deletes for good what the page offered to undo.
+const undoDeleteCapable = async (req, res, next) => {
+  const target = remoteTarget(req, res);
+  if (!target) return undefined;
+  const refuse = reason => res.status(409).json({ error: 'DELETE_UNDO_UNSUPPORTED', message: 'Ask before this delete', reason });
+  const copy = attentionCopy();
+  if (copy && copy.covers(target.row.id) && !copy.peerOnline(target.row.id)) return refuse('offline');
+  try { await getRemoteAttention().supported(target.row, target.token); } catch { return refuse('offline'); }
+  if (!(await getRemoteAttention().has(target.row, 'delete:undo:attention-task', target.token))) return refuse('older');
+  return next();
+};
+router.post('/:id/attention/:itemId/undoable-delete', checkAttentionId, undoDeleteCapable, proxyAttention('POST', req => `${attentionItemPath(req)}/undoable-delete`, { sub: () => '/undoable-delete' }));
+router.post('/:id/attention/:itemId/undo-delete', checkAttentionId, undoDeleteCapable, proxyAttention('POST', req => `${attentionItemPath(req)}/undo-delete`, { sub: () => '/undo-delete' }));
 // Run records (capability attention:runs, "Run records" in docs/design/attention-schedule-runs.md): read on the owner, where they live. An engine without
 // the capability answers 501 ATTENTION_RUNS_UNSUPPORTED; while the owner is offline the copy refuses with 409 ATTENTION_OWNER_OFFLINE (the copies never
 // carry records or logs).

@@ -1,4 +1,4 @@
-// The T-Attention edit view (EditDialog in scripts/h5-shell/Attention.jsx) in real Chromium, with /api/attention* mocked by Playwright routes and the
+// The T-Attention edit view (EditDialog in scripts/h5-shell/AttentionDialogs.jsx) in real Chromium, with /api/attention* mocked by Playwright routes and the
 // live stream (EventSource) stubbed in the page: the order of the fields (Title, Status / Priority / Due date, When, Notes, More, Sub-tasks, History)
 // and the folded More section; the Reload line when the task changed on the server meanwhile (only the untouched fields are refreshed, Save sends only
 // the touched ones); "Discard changes?" on Escape, Close and Cancel while a press outside does nothing; the "time has passed" line of the When form;
@@ -101,6 +101,24 @@ async function openPage(browser, { viewport, touch = true, items = ITEMS(), zh =
         db.nextId += 1;
         db.items.push(made);
         return json({ ...made }, 201);
+      }
+      // Delete with Undo ("Deleting and undo" in docs/design/deleting-and-undo.md): the task is kept as it was until Undo.
+      const undoable = p.match(/^\/api\/attention\/(\d+)\/(undoable-delete|undo-delete)$/);
+      if (undoable && method === 'POST') {
+        const id = Number(undoable[1]);
+        if (undoable[2] === 'undoable-delete') {
+          const item = db.items.find(entry => entry.id === id);
+          if (!item) return json({ error: 'NOT_FOUND', message: 'Task not found' }, 404);
+          if (db.items.some(entry => entry.parent_id === id)) return json({ error: 'DELETE_UNDO_UNSUPPORTED', message: 'Ask before this delete', reason: 'subtasks' }, 409);
+          db.kept = { ...(db.kept || {}), [id]: item };
+          db.items = db.items.filter(entry => entry.id !== id);
+          return json({ ok: true, undo: { kind: 'attention-task', deleted_at: new Date().toISOString(), expires_at: new Date(Date.now() + 300000).toISOString(), window_ms: 300000 } });
+        }
+        const kept = db.kept && db.kept[id];
+        if (!kept) return json({ error: 'DELETE_NOT_UNDOABLE', message: 'This delete can no longer be undone' }, 404);
+        delete db.kept[id];
+        db.items.push(kept);
+        return json({ restored: true, item: { ...kept } });
       }
       const one = p.match(/^\/api\/attention\/(\d+)$/);
       if (one) {
@@ -363,6 +381,24 @@ async function testEdit(browser) {
   assert.equal(calls.filter(call => call.method === 'DELETE').at(-1).path, '/api/attention/1?children=delete');
   for (const id of [1, ...all]) assert.equal(await row(page, id).count(), 0, `task ${id} is gone`);
   assert.equal(await row(page, 5).count(), 1, 'the others stay');
+
+  // 9. A task without sub-tasks: deleted at once with no question, the capsule "Task deleted" with Undo, which puts it back in its place.
+  const shownOrder = await page.locator('#h5-attention-body .h5-attention-node').evaluateAll(list => list.map(el => el.dataset.id));
+  await openEdit(page, 5);
+  await page.locator('#h5-attention-edit-delete').click();
+  await edit.waitFor({ state: 'hidden' });
+  assert.equal(await page.locator('#h5-attention-delete').count(), 0, 'no question');
+  assert.equal(calls.filter(call => call.method === 'POST').at(-1).path, '/api/attention/5/undoable-delete');
+  assert.equal(calls.filter(call => call.method === 'DELETE' && call.path.startsWith('/api/attention/5')).length, 0, 'not the plain delete');
+  await page.waitForFunction(() => !document.querySelector('#h5-attention-body .h5-attention-node[data-id="5"]'));
+  const capsule = page.locator('.h5-notice-capsule', { hasText: 'Task deleted' });
+  await capsule.waitFor();
+  assert.equal(await capsule.getAttribute('role'), 'status', 'announced');
+  if (SHOTS) { await page.waitForTimeout(450); await page.screenshot({ path: path.join(SHOTS, 'h5-attention-deleted-undo.png') }); } // after the entry animation
+  await capsule.locator('.h5-notice-action-button[data-action="Undo"]').click();
+  await page.waitForFunction(() => document.querySelector('#h5-attention-body .h5-attention-node[data-id="5"]'));
+  assert.equal(calls.filter(call => call.method === 'POST').at(-1).path, '/api/attention/5/undo-delete');
+  assert.deepEqual(await page.locator('#h5-attention-body .h5-attention-node').evaluateAll(list => list.map(el => el.dataset.id)), shownOrder, 'back in its place');
   assert.deepEqual(errors, []);
   await context.close();
   console.log('  edit view: ok');

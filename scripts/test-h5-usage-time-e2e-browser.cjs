@@ -574,12 +574,20 @@ async function main() {
     assert.equal(await text(page.locator('#h5-usage-tiles [data-tile="page"] .h5-usage-tile-value')), '0 min');
     await press(page, false, page.locator('#h5-usage-tab-memories'));
     await page.locator('#h5-memories-list .h5-memory').first().waitFor({ state: 'visible' });
+    // Clear with Undo on the real server: no question; every memory a tombstone; Undo brings them all back; Clear again stays.
+    const liveMemories = () => readDb(server.dbPath, db => db.prepare('SELECT COUNT(*) FROM memories WHERE deleted = 0').pluck().get());
+    const memoriesBefore = liveMemories();
+    assert.ok(memoriesBefore > 0);
     await page.locator('#h5-memories-clear').click();
-    await page.locator('#h5-memories-clear-dialog').waitFor({ state: 'visible' });
-    await settled(page);
-    await page.locator('#h5-memories-clear-confirm').click();
     await page.locator('#h5-memories-empty').waitFor({ state: 'visible' });
-    assert.equal(readDb(server.dbPath, db => db.prepare('SELECT COUNT(*) FROM memories WHERE deleted = 0').pluck().get()), 0, 'Clear makes every memory a tombstone');
+    assert.equal(await page.locator('#h5-memories-clear-dialog').count(), 0, 'no question');
+    assert.equal(liveMemories(), 0, 'Clear makes every memory a tombstone');
+    await page.locator('.h5-notice-capsule', { hasText: 'Memories cleared' }).locator('.h5-notice-action-button[data-action="Undo"]').click();
+    await page.locator('#h5-memories-list .h5-memory').first().waitFor({ state: 'visible' });
+    assert.equal(liveMemories(), memoriesBefore, 'Undo brings every memory back');
+    await page.locator('#h5-memories-clear').click();
+    await page.locator('#h5-memories-empty').waitFor({ state: 'visible' });
+    assert.equal(liveMemories(), 0, 'cleared again');
     assert.equal(await page.locator('#h5-memories-digest').count(), 0, 'no digest card after Clear');
     // The Buttons tab still works.
     await press(page, false, page.locator('#h5-usage-tab-buttons'));

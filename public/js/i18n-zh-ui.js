@@ -3617,6 +3617,12 @@ I18n.add({
 I18n.add({
   "Nothing": "不启动",
   "Column closed": "列已关闭",
+  "Chat deleted": "对话已删除",
+  "Connection removed": "连接已移除",
+  "{1} deleted": "已删除 {1} 项",
+  "The delete can no longer be undone": "这次删除已无法撤销",
+  "Delete this memory?": "删除这条记忆？",
+  "It is deleted here and on the linked machines that keep the same data.": "它会在这里以及保存同一份数据的已连接设备上删除。",
   "Start with": "启动方式",
   "Remembered for next time": "下次会沿用这个选择",
   "↑ ↓ to move · Enter to open · Esc to close": "↑ ↓ 移动 · Enter 打开 · Esc 关闭",

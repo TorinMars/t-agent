@@ -6,7 +6,7 @@ import { t } from './common.jsx';
 import { MONTHS, WEEK, dayEvents, lunarOfDate, monthGrid, monthTitle, occasionText } from './calendar-model.mjs';
 import { DAY_MINUTES, allDayEvents, nowColumn, nowMinutes, scrollHour, timeOf, timeRange, timedLayout } from './calendar-views.mjs';
 import { HUE, dayWords, durationWords } from './CalendarParts.jsx';
-import { lunarText } from './Attention.jsx';
+import { lunarText } from './AttentionDialogs.jsx';
 import { keyTick } from './Osk.jsx';
 import { DRAG_SLOP, EDGE_PX, LONG_PRESS_MS, TOUCH_SLOP, dropTarget, isSameMoment, slotMinutes } from './calendar-edit.mjs';
 import { TOUCH } from './theme.mjs';

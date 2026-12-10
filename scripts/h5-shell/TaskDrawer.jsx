@@ -855,7 +855,7 @@ function Panel({ ui, wide }) {
   const filter = FILTERS.some(([key]) => key === chosen) ? chosen : 'all';
   const setFilter = key => writeShared(FILTER_KEY, key === 'all' ? null : key);
   const tab = useShared(TAB_KEY) === 'recent' ? 'recent' : 'tasks';
-  const pane = useStore(ui, DRAWER_NAV); // a pane of the multi-column view keeps no recent sessions (h5.js): no tabs there
+  const pane = useStore(ui, IN_PANE); // a pane of the multi-column view keeps no recent sessions (h5.js): no tabs there
   const skew = useStore(ui, SKEW); // an engine runs an older version (Update.jsx): the banner below the title
   const recent = tab === 'recent' && !pane;
   // The text typed in the search (the action is optional: a page that does not load h5.js has no session search): h5.js reads the sessions of every task for it (also of the closed ones) once the typing paused, and lets them go when the search ends.
@@ -991,6 +991,7 @@ function Panel({ ui, wide }) {
 // the drawer first, as an MD2 modal navigation drawer does.
 // A pane has Mind maps and Settings. A phone has its bottom navigation, but with Learn on the bar is full, so Prototypes is the one row of its footer then
 // (`drawerProtos` in columns.mjs; the bar has it while Learn is off).
+const IN_PANE = state => Boolean(state.pane); // a pane of the multi-column view (a boolean: the panel and the footer read it)
 const DRAWER_NAV = state => ({ pane: Boolean(state.pane), protos: !state.pane && drawerProtos(state.learnEnabled) });
 const SKEW = state => state.versionSkew || null;
 const NAV_ROW_SX = { minHeight: 48, [TOUCH]: { minHeight: 48 }, px: 2, gap: 0, '& .MuiListItemIcon-root': { minWidth: 40, color: 'text.secondary' } };

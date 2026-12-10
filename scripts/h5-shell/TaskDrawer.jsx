@@ -539,9 +539,10 @@ const TASK_DRAG = {
   },
 };
 const sessionsOf = row => row.closest('.h5-terminal-list');
-// The rows of the list motion: the tasks and the sessions under them (a session row moves with its task).
-const LIST_ROWS = '.h5-task[data-ref], .h5-terminal-list[data-task] > .h5-terminal-row[data-session]';
-const listRowKey = el => (el.classList.contains('h5-task') ? `t\n${el.dataset.ref}` : `s\n${sessionsOf(el).dataset.task}\n${el.dataset.session}`);
+// The rows of the list motion: the tasks, the sessions under them (a session row moves with its task) and the Archived section after them (it slides
+// with the last tasks instead of jumping under them).
+const LIST_ROWS = '.h5-task[data-ref], .h5-terminal-list[data-task] > .h5-terminal-row[data-session], #h5-archived';
+const listRowKey = el => (el.id === 'h5-archived' ? 'archived' : el.classList.contains('h5-task') ? `t\n${el.dataset.ref}` : `s\n${sessionsOf(el).dataset.task}\n${el.dataset.session}`);
 const GHOST_STRIP = ['data-ref', 'data-movable', 'data-session', 'data-task', 'data-hot', 'aria-current'];
 const SESSION_DRAG = {
   rows: list => [...list.querySelectorAll('.h5-terminal-list[data-task] > .h5-terminal-row[data-session]')],

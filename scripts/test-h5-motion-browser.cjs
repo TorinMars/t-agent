@@ -11,7 +11,7 @@
 //       dropped while the main thread builds the new screen (Settings' first drawing) are the screen's cost, not the motion's, and are printed only;
 //   (e) on a hidden page a change of the list starts no animation.
 // H5_MOTION_REPORT=1 prints the numbers without the checks; H5_MOTION_PUBLIC=<dir> serves the page from another `public` folder (to measure a build
-// without this motion: the numbers before and after). H5_SHOT_DIR=<dir> saves a strip of frames of each interaction.
+// without this motion: the numbers before and after). H5_SHOT_DIR=<dir> only saves a strip of frames of three interactions there (no checks).
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -158,16 +158,48 @@ async function measure(browser, page, cdp, label, action, { windowMs = 700, samp
   return { label, animations: sampled.animations, ...trace.frames, layout: trace.layout, paint: trace.paint, notComposited: trace.notComposited, played: trace.played, main: diff(before, after) };
 }
 
-// A strip of frames of one interaction at phone size (H5_SHOT_DIR), for a person to look at; not measured.
-async function strip(page, dir, label, action) {
+// A strip of frames of one interaction at phone size (H5_SHOT_DIR), for a person to look at; not measured. The page's animations run at 4% of
+// their speed (DevTools' Animation.setPlaybackRate) so that screenshots catch their steps; the frames are put side by side in one picture.
+const STRIP_FRAMES = 6;
+async function strip(browser, page, cdp, dir, label, action) {
   fs.mkdirSync(dir, { recursive: true });
   await settle(page);
-  await action();
-  for (let index = 0; index < 8; index++) await page.screenshot({ path: path.join(dir, `${label}-${index}.png`) });
+  await cdp.send('Animation.enable');
+  await cdp.send('Animation.setPlaybackRate', { playbackRate: 0.04 });
+  const shots = [];
+  try {
+    await action();
+    for (let index = 0; index < STRIP_FRAMES; index++) {
+      shots.push((await page.screenshot()).toString('base64'));
+      await page.waitForTimeout(900);
+    }
+  } finally { await cdp.send('Animation.setPlaybackRate', { playbackRate: 1 }); }
+  const sheet = await browser.newPage({ viewport: { width: 200 * STRIP_FRAMES + 8 * (STRIP_FRAMES + 1), height: 450 } });
+  await sheet.setContent(`<body style="margin:0;background:#444;display:flex;gap:8px;padding:8px">${shots.map(data => `<img src="data:image/png;base64,${data}" style="width:200px;height:433px">`).join('')}</body>`);
+  await sheet.screenshot({ path: path.join(dir, `${label}.png`) });
+  await sheet.close();
+  await page.waitForTimeout(600);
+}
+async function strips(browser, dir) {
+  const { context, page, cdp } = await openPhone(browser, 'no-preference');
+  await closeTasks(page);
+  await page.locator('#h5-bnav-settings').tap();
+  await page.locator('#h5-settings').waitFor();
+  await page.locator('#h5-bnav-sessions').tap();
+  await page.waitForFunction(() => !document.getElementById('h5-settings'));
+  await page.waitForTimeout(400);
+  await strip(browser, page, cdp, dir, 'destination-switch', () => page.locator('#h5-bnav-settings').tap());
+  await page.locator('#h5-bnav-sessions').tap();
+  await page.waitForFunction(() => !document.getElementById('h5-settings'));
+  await tasksOpen(page);
+  await strip(browser, page, cdp, dir, 'expand', () => taskItem(page, 'Task 01').tap());
+  await strip(browser, page, cdp, dir, 'list-remove', () => removeTask(page, 2));
+  await context.close();
+  console.log(`Strips of frames in ${dir}`);
 }
 
 async function openPhone(browser, reducedMotion) {
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion, ...(SHOTS ? { deviceScaleFactor: 3 } : {}) });
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion, ...(SHOTS ? { deviceScaleFactor: 2 } : {}) });
   const page = await context.newPage();
   page.on('pageerror', error => pageErrors.push(error.message));
   await page.addInitScript(() => { localStorage.setItem('h5-columns', JSON.stringify({ on: false })); });
@@ -233,6 +265,7 @@ const summary = result => `${result.label}: ${result.made} frames (${result.anim
 
 (async () => {
   const browser = await chromium.launch({ headless: true, ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
+  if (SHOTS) { try { await strips(browser, path.resolve(SHOTS)); } finally { await browser.close(); } return; }
   try {
     // ── (a), (b), (e): motion on, the CPU at full speed ──
     const run = await interactions(browser, { reducedMotion: 'no-preference' });

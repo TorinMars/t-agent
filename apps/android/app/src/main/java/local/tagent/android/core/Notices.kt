@@ -31,7 +31,13 @@ sealed class PollAnswer {
      * The notices after what was asked (oldest first; may be none), the engine's latest seq, and the events after what was asked (an engine of v2.235
      * and later answers them to a poll with `events=1`; an older engine has none: [EngineEvents]).
      */
-    data class Notices(val seq: Long, val notices: List<Notice>, val events: List<EngineEvent> = emptyList()) : PollAnswer()
+    data class Notices(
+        val seq: Long,
+        val notices: List<Notice>,
+        val events: List<EngineEvent> = emptyList(),
+        /** For a poll with `vpn=1`: whether the engine tests the nodes and how long ago it did ([EngineNodes.PollInfo]); null from an older engine. */
+        val vpn: EngineNodes.PollInfo? = null,
+    ) : PollAnswer()
 
     /** The engine started again: its seq is behind what the app saved. */
     data class Reset(val seq: Long) : PollAnswer()
@@ -75,10 +81,11 @@ object Notices {
 
     /**
      * The long poll's address: `<base>/api/android-notices?wait=<s>&events=1` with `after` once a seq is known; the service asks the wait of [PollWait].
-     * `events=1` asks for the engine's events too ("Events" in docs/design/android-app.md); an older engine ignores it.
+     * `events=1` asks for the engine's events too ("Events" in docs/design/android-app.md); an older engine ignores it. `vpn=1` while the VPN is on: the
+     * engine runs its twin core and tests the nodes for this phone ("Lifecycle" in docs/design/vpn-engine-core.md); an older engine ignores it.
      */
-    fun pollUrl(base: String, after: Long?, waitSeconds: Int = 25): String =
-        base.trimEnd('/') + "/api/android-notices?" + (if (after != null) "after=$after&" else "") + "wait=$waitSeconds&events=1"
+    fun pollUrl(base: String, after: Long?, waitSeconds: Int = 25, vpn: Boolean = false): String =
+        base.trimEnd('/') + "/api/android-notices?" + (if (after != null) "after=$after&" else "") + "wait=$waitSeconds&events=1" + (if (vpn) "&vpn=1" else "")
 
     /** The address of the engine's own test of the Android notifier (the Settings button of the page does the same). */
     fun testUrl(base: String): String = base.trimEnd('/') + "/api/attention/plugins/android/test"
@@ -106,7 +113,7 @@ object Notices {
             notice(entry as? Map<*, *> ?: continue)?.let { notices.add(it) }
         }
         val events = (map["events"] as? List<*>)?.take(EngineEvents.MAX_EVENTS)?.mapNotNull { EngineEvents.parseOne(it, ::wholeNumber) } ?: emptyList()
-        return PollAnswer.Notices(seq, notices, events)
+        return PollAnswer.Notices(seq, notices, events, EngineNodes.parsePollInfo(map["vpn"]))
     }
 
     private fun notice(map: Map<*, *>): Notice? {

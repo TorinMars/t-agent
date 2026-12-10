@@ -4,8 +4,9 @@
 // services/settings-sync.js (group `vpn`, encrypted in transit). Each engine fetches the profile itself from that address and keeps its own copy (`vpn_profile_v1:<owner>`,
 // a cache, never synced); the Android app, and any other Clash app that is given the profile address, fetch the profile from their engine.
 //
-// - The stored value: { subscription_url, update_hours, apps } (update_hours: 0 = manual, 6, 12, 24 (default) or 48; apps: { mode: 'all' | 'allow' | 'deny', packages }, the
-//   apps the VPN carries, chosen on the phone and sent to the engine, so every device has the same choice).
+// - The stored value: { subscription_url, update_hours, apps, engine_core? } (update_hours: 0 = manual, 6, 12, 24 (default) or 48; apps: { mode: 'all' | 'allow' |
+//   'deny', packages }, the apps the VPN carries, chosen on the phone and sent to the engine, so every device has the same choice; engine_core: false while the
+//   switch "Test nodes on the main engine" is off, absent while it is on, the default: docs/design/vpn-engine-core.md).
 // - The cache: { url_hash, text, sha256, updated_at, checked_at, proxies, groups, error } (encrypted: the profile holds the keys of the proxies). `updated_at` is the
 //   time of the last good fetch, `checked_at` of the last attempt, `error` the last failure ({ message, at }) or null. A cache made for another address is ignored.
 // - The page never gets the address or the profile: `view` gives a hint of the address (its scheme and host, and its last 4 characters), the time, the counts of
@@ -196,16 +197,21 @@ function createVpn({
   // The stored value, with defaults: { subscription_url ('' when none), update_hours, apps }. The row exists while there is an address or an apps choice.
   const readValue = owner => {
     const value = syncStore.readState(db, stateKey(owner), sessionSecret);
-    if (!isObject(value)) return { subscription_url: '', update_hours: DEFAULT_HOURS, apps: appsOf(null) };
+    if (!isObject(value)) return { subscription_url: '', update_hours: DEFAULT_HOURS, apps: appsOf(null), engine_core: true };
     return {
       subscription_url: typeof value.subscription_url === 'string' ? value.subscription_url : '',
       update_hours: UPDATE_HOURS.includes(value.update_hours) ? value.update_hours : DEFAULT_HOURS,
       apps: appsOf(value.apps),
+      engine_core: value.engine_core !== false,
     };
   };
+  // The stored value; `engine_core` is written only while it is off (the default is on), so a value without it is the value an older engine wrote.
+  const stored = value => ({
+    subscription_url: value.subscription_url, update_hours: value.update_hours, apps: value.apps, ...(value.engine_core === false ? { engine_core: false } : {}),
+  });
   const writeValue = (owner, value) => {
-    const empty = !value.subscription_url && isDefaultApps(value.apps);
-    syncStore.writeState(db, stateKey(owner), empty ? null : { subscription_url: value.subscription_url, update_hours: value.update_hours, apps: value.apps }, sessionSecret);
+    const empty = !value.subscription_url && isDefaultApps(value.apps) && value.engine_core !== false;
+    syncStore.writeState(db, stateKey(owner), empty ? null : stored(value), sessionSecret);
   };
   // The subscription part, or null while there is no address.
   const readConfig = owner => {
@@ -339,6 +345,25 @@ function createVpn({
     return getApps(owner);
   }
 
+  // ---- The engine's twin core (services/vpn-core.js) ----
+  // Whether the main engine tests the nodes and downloads the rule sets for the phone (the switch of the VPN screen; on by default).
+  const engineCoreEnabled = owner => readValue(owner).engine_core;
+  // Sets the switch; the sync is told when it changed. Returns the new state.
+  function setEngineCore(owner, on) {
+    if (typeof on !== 'boolean') throw new VpnError('VPN_ENGINE_CORE_INVALID', 'enabled must be true or false');
+    const value = readValue(owner);
+    if (value.engine_core !== on) {
+      writeValue(owner, { ...value, engine_core: on });
+      settingChanged(GROUP);
+    }
+    return on;
+  }
+  // The engine's copy of the profile, { text, sha256 }, or null: never fetches (the twin follows the copy the phone gets).
+  function cachedProfile(owner) {
+    const cache = readCache(owner);
+    return cache && cache.text ? { text: cache.text, sha256: cache.sha256 } : null;
+  }
+
   // The refresh of the page's "Update now" and of the app's "Update": the answer is the view; a failure is in `profile.error`.
   const refreshNow = (owner, options = {}) => refresh(owner, { force: options.force !== false });
 
@@ -409,17 +434,17 @@ function createVpn({
   }
 
   // ---- The settings sync ----
-  // The whole value: { subscription_url, update_hours, apps }, or null while there is neither an address nor an apps choice.
+  // The whole value: { subscription_url, update_hours, apps, engine_core? }, or null while there is neither an address nor an apps choice and the switch is on.
   function exportForSync(name) {
     const value = readValue(name);
-    return !value.subscription_url && isDefaultApps(value.apps) ? null : value;
+    return !value.subscription_url && isDefaultApps(value.apps) && value.engine_core ? null : stored(value);
   }
   // A value from a peer, or null (everything was cleared). The engine fetches the profile on its own.
   function importFromSync(name, value) {
     const refused = () => Object.assign(new Error('INVALID_SYNC_VALUE'), { statusCode: 400 });
     if (value === null || value === undefined) {
       const before = readValue(name);
-      writeValue(name, { subscription_url: '', update_hours: DEFAULT_HOURS, apps: appsOf(null) });
+      writeValue(name, { subscription_url: '', update_hours: DEFAULT_HOURS, apps: appsOf(null), engine_core: true });
       writeCache(name, null);
       if (before.subscription_url) tell(name, 'vpn-profile');
       if (!isDefaultApps(before.apps)) tell(name, 'vpn-apps');
@@ -431,16 +456,17 @@ function createVpn({
     let apps = appsOf(null);
     if (value.apps !== undefined) { try { apps = checkApps(value.apps); } catch { throw refused(); } }
     const hours = UPDATE_HOURS.includes(value.update_hours) ? value.update_hours : DEFAULT_HOURS;
+    if (value.engine_core !== undefined && typeof value.engine_core !== 'boolean') throw refused();
     const old = readConfig(name);
     const oldApps = readValue(name).apps;
-    writeValue(name, { subscription_url: address, update_hours: hours, apps });
+    writeValue(name, { subscription_url: address, update_hours: hours, apps, engine_core: value.engine_core !== false });
     if (JSON.stringify(oldApps) !== JSON.stringify(apps)) tell(name, 'vpn-apps');
     if (!address) { writeCache(name, null); if (old) tell(name, 'vpn-profile'); }
     // A new address: the fetch tells the app when it brings the profile.
     else if (!old || old.subscription_url !== address) setImmediate(() => { refresh(name).catch(() => {}); });
   }
 
-  return { view, subscriptionUrl, save, getApps, saveApps, refresh: refreshNow, profile, makeToken, removeToken, checkToken, refreshDue, start, stop, exportForSync, importFromSync, owner: ownerOf };
+  return { view, subscriptionUrl, save, getApps, saveApps, engineCoreEnabled, setEngineCore, cachedProfile, refresh: refreshNow, profile, makeToken, removeToken, checkToken, refreshDue, start, stop, exportForSync, importFromSync, owner: ownerOf };
 }
 
 // ---- Shared instance and the settings-sync adapters ----

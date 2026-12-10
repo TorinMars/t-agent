@@ -1,0 +1,64 @@
+'use strict';
+// The routes of the VPN core on the main engine ("Routes" in docs/design/vpn-engine-core.md), for the Android app, behind the login (the app's web view
+// cookie) and the main-engine gate of /api/android-app (middleware/phone-apps-main-only.js: an app request on another engine gets 409
+// APP_MAIN_ENGINE_ONLY). An older engine has none of them: the app's call gets the login gate's 404 and the app does everything itself, as before.
+//   createVpnEngineCoreRouter, mounted at /api/android-app/vpn-engine-core:
+//     GET  /   the status of the VPN screen: { enabled, serves_apps, supported, has_profile, core: { state, version, percent?, error? }, twin,
+//              phone_vpn_on, error, nodes }
+//     PUT  /   { enabled: boolean } (POST too: the app has no PATCH): the switch "Test nodes on the main engine", shared by every
+//              engine through the vpn setting; the answer is the status. Needs X-Requested-With like the app's other writes.
+//   createVpnNodesRouter, mounted at /api/android-app/vpn-nodes:
+//     GET  /   { enabled, testing, groups: { group: proxy }, at, tested_ago_s }: the choice of the engine's last test, for a VPN start and an event
+//              without data. Asking counts the phone's VPN as on (services/vpn-core.js phoneVpn), so the twin starts with it.
+const express = require('express');
+const { VpnError } = require('../services/vpn');
+
+const defaultCore = () => require('../services/vpn-core').sharedVpnCore();
+const defaultVpn = () => require('../services/vpn').getVpn();
+
+function sendError(res, error) {
+  const known = error instanceof VpnError;
+  if (!known) console.warn(`VPN core: ${error && error.message}`);
+  res.status(known ? error.statusCode : 500).set('Cache-Control', 'no-store').json({
+    error: known ? error.code : 'VPN_CORE_FAILED', message: known ? error.message : 'The request failed',
+  });
+}
+
+const resolve = value => (typeof value === 'function' ? value() : value);
+
+function createVpnEngineCoreRouter({ core = defaultCore, service = defaultVpn, requireAuth = require('../middleware/auth'), clientOrigin = require('../middleware/client-origin') } = {}) {
+  const router = express.Router();
+  router.use(clientOrigin, requireAuth, express.json({ limit: '4kb' }));
+  const respond = (res, work) => Promise.resolve().then(work).then(value => res.set('Cache-Control', 'no-store').json(value)).catch(error => sendError(res, error));
+  router.get('/', (req, res) => respond(res, () => resolve(core).status()));
+  const save = (req, res) => respond(res, () => {
+    const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+    resolve(service).setEngineCore(req.session.user.login, body.enabled);
+    const twin = resolve(core);
+    twin.tick().catch(() => {});
+    return twin.status();
+  });
+  router.put('/', save);
+  router.post('/', save);
+  router.use((error, req, res, next) => {
+    if (error && error.type) return sendError(res, new VpnError('VPN_INVALID_REQUEST', 'Invalid JSON body'));
+    return next(error);
+  });
+  return router;
+}
+
+function createVpnNodesRouter({ core = defaultCore, requireAuth = require('../middleware/auth'), clientOrigin = require('../middleware/client-origin') } = {}) {
+  const router = express.Router();
+  router.use(clientOrigin, requireAuth);
+  router.get('/', (req, res) => {
+    try {
+      const twin = resolve(core);
+      // Asked at a start of the phone's VPN (and for an event without data): the twin starts at once instead of at the phone's next poll.
+      twin.phoneVpn();
+      res.set('Cache-Control', 'no-store').json(twin.nodes());
+    } catch (error) { sendError(res, error); }
+  });
+  return router;
+}
+
+module.exports = { createVpnEngineCoreRouter, createVpnNodesRouter };

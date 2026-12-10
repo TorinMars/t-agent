@@ -29,6 +29,7 @@ object EngineEventRunner {
                 EventAction.FETCH_APPS -> VpnSync.fetchApps(app, base) { changed -> if (changed) VpnApplier.newData(app, VpnApply.Pending.APPS) }
                 // SkipAdService reads the new copy at its next window change (SkipRulesFile.read sees the file's new time and size).
                 EventAction.FETCH_SKIP_RULES -> SkipRulesSync.fetch(app, base, force = true)
+                EventAction.APPLY_NODES -> EngineNodesRunner.onEvent(app, base, event)
                 EventAction.CHECK_UPDATE -> {
                     if (EngineEvents.updateWorthChecking(event, BuildConfig.VERSION_NAME) { a, b -> VersionCompare.isNewer(a, b) }) {
                         val updater = Updater.get(app)

@@ -5,7 +5,7 @@ package local.tagent.android.core
 // matching screen runs. An event is never shown. The Android side is EngineEventRunner.kt; the parsing is in Notices.parse. No android.* import:
 // covered by EngineEventsTest.
 
-/** One event of a poll's answer: `{ seq, at, topic, data? }`. [data] is the small JSON object of the engine (only `version` of `app-update` is read). */
+/** One event of a poll's answer: `{ seq, at, topic, data? }`. [data] is the small JSON object of the engine (`version` of `app-update`, `groups` of `vpn-nodes`). */
 data class EngineEvent(val seq: Long, val topic: String, val data: Map<String, Any?> = emptyMap())
 
 /** What the app does for a topic. */
@@ -21,6 +21,12 @@ enum class EventAction {
 
     /** `app-update`: Updater.check(force = true); the download and install rules of "Updates" apply unchanged. */
     CHECK_UPDATE,
+
+    /**
+     * `vpn-nodes`: the engine's twin core chose another node in a url-test or fallback group; the choice (its `data`, or `GET /api/android-app/vpn-nodes`
+     * when the data did not fit) is pinned in the running core without a restart (EngineNodesRunner).
+     */
+    APPLY_NODES,
 }
 
 object EngineEvents {
@@ -33,6 +39,7 @@ object EngineEvents {
         "vpn-apps" to EventAction.FETCH_APPS,
         "skip-rules" to EventAction.FETCH_SKIP_RULES,
         "app-update" to EventAction.CHECK_UPDATE,
+        "vpn-nodes" to EventAction.APPLY_NODES,
     )
 
     const val MAX_EVENTS = 50

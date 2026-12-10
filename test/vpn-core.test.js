@@ -1,0 +1,636 @@
+// The VPN core on the main engine (docs/design/vpn-engine-core.md): the pin of the mihomo program, its download (resume, the checksums, a system without
+// an asset), the twin's config derived from the profile (no inbound, the controller and its secret, the same removed keys as the app's VpnConfig.kt),
+// the lifecycle with a fake clock and a fake process (a phone's VPN on and off, a crash and its pause, the server's exit, a twin left by an earlier
+// run), the node tests and the push rule, and the routes. Made-up profiles and temporary folders only; nothing here starts a real core (that is
+// test/vpn-core-real.test.js, opt-in).
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const http = require('node:http');
+const os = require('node:os');
+const path = require('node:path');
+const zlib = require('node:zlib');
+const { EventEmitter } = require('node:events');
+const { PassThrough } = require('node:stream');
+const express = require('express');
+const Database = require('better-sqlite3');
+const YAML = require('yaml');
+
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 't-agent-vpn-core-'));
+process.env.T_AGENT_DATA_DIR = process.env.T_AGENT_DATA_DIR || path.join(root, 'data');
+test.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+const { twinConfig, readProfile, testedGroups, DROPPED } = require('../services/vpn-core-config');
+const { createCoreBinary, downloadCore, assetFor, readPin } = require('../services/vpn-core-binary');
+const { createVpnCore, decidePush, LIMITS } = require('../services/vpn-core');
+const { createVpnEngineCoreRouter, createVpnNodesRouter } = require('../routes/vpn-engine-core');
+const { createAndroidNoticesRouter } = require('../routes/android-notices');
+const { createPhoneAppsMainOnly } = require('../middleware/phone-apps-main-only');
+const { createVpn } = require('../services/vpn');
+const events = require('../services/engine-events');
+
+const SECRET_PASSWORD = 'hunter2-node-secret';
+const PROFILE = [
+  'port: 7890',
+  'socks-port: 7891',
+  'mixed-port: 7892',
+  'redir-port: 7893',
+  'tproxy-port: 7894',
+  'allow-lan: true',
+  'bind-address: "*"',
+  'external-controller: 0.0.0.0:9090',
+  'external-controller-unix: mihomo.sock',
+  'external-ui: ui',
+  'secret: "profile-secret"',
+  'authentication: ["user:pass"]',
+  'interface-name: en0',
+  'mode: global',
+  'log-level: debug',
+  'keep-alive-interval: 15',
+  'ntp: { enable: true, write-to-system: true, server: time.apple.com }',
+  'tun: { enable: true, stack: system }',
+  'listeners: [{ name: in, type: socks, port: 1080 }]',
+  'tunnels: [{ network: [tcp], address: 127.0.0.1:6553, target: 1.1.1.1:53, proxy: Auto }]',
+  'dns: { enable: false, listen: 0.0.0.0:53, nameserver: [] }',
+  'geo-auto-update: true',
+  'proxies:',
+  `  - { name: "HK 01", type: ss, server: 1.2.3.4, port: 8388, cipher: aes-128-gcm, password: "${SECRET_PASSWORD}" }`,
+  `  - { name: "JP 01", type: ss, server: 1.2.3.5, port: 8388, cipher: aes-128-gcm, password: "${SECRET_PASSWORD}" }`,
+  'proxy-providers:',
+  '  more: { type: http, url: "http://127.0.0.1:1/nodes", path: ./providers/more.yaml, health-check: { enable: true, url: "http://hc.example/204", interval: 600 } }',
+  'proxy-groups:',
+  '  - { name: Proxy, type: select, proxies: [Auto, "HK 01", "JP 01"] }',
+  '  - { name: Auto, type: url-test, proxies: ["HK 01", "JP 01"], url: "http://test.example/204", interval: 30, tolerance: 50 }',
+  '  - { name: Backup, type: fallback, proxies: ["JP 01", "HK 01"], timeout: 2000 }',
+  '  - { name: Pool, type: load-balance, proxies: ["HK 01", "JP 01"] }',
+  '  - { name: More, type: url-test, use: [more] }',
+  'rules:',
+  '  - MATCH,Proxy',
+  '',
+].join('\n');
+
+// ---- The pin ----
+
+test('the pin: the version is the one of the phone\'s core, every asset has its checksums, and only the systems mihomo is pinned for are supported', () => {
+  const pin = readPin();
+  const goMod = fs.readFileSync(path.join(__dirname, '..', 'apps', 'android', 'core', 'go.mod'), 'utf8');
+  const phone = /github\.com\/metacubex\/mihomo v(\d+\.\d+\.\d+)/.exec(goMod);
+  assert.ok(phone, 'go.mod names mihomo');
+  assert.equal(pin.version, phone[1], 'scripts/vpn-core.json pins the same mihomo as apps/android/core/go.mod');
+  assert.equal(pin.tag, `v${pin.version}`);
+  assert.equal(pin.license, 'GPL-3.0');
+  assert.ok(pin.download.startsWith(`https://github.com/MetaCubeX/mihomo/releases/download/v${pin.version}/`));
+  assert.deepEqual(Object.keys(pin.assets).sort(), ['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64']);
+  for (const [system, asset] of Object.entries(pin.assets)) {
+    assert.ok(asset.file.endsWith(`-v${pin.version}.gz`) && asset.file.startsWith('mihomo-'), system);
+    assert.match(asset.sha256, /^[0-9a-f]{64}$/);
+    assert.match(asset.binary_sha256, /^[0-9a-f]{64}$/);
+    assert.ok(asset.size > 1e6 && asset.binary_size > asset.size, system);
+    assert.ok(assetFor(pin, ...system.split('-')), system);
+  }
+  assert.equal(assetFor(pin, 'win32', 'x64'), null, 'Windows is not supported');
+  assert.equal(assetFor(pin, 'linux', 'ia32'), null);
+  const status = createCoreBinary({ dir: root, pin, platform: 'win32', arch: 'x64' }).status();
+  assert.equal(status.state, 'unsupported');
+  assert.equal(createCoreBinary({ dir: root, pin, platform: 'win32', arch: 'x64' }).ensure(), null, 'nothing is downloaded on a system without an asset');
+  // Nothing of mihomo is in the repository.
+  const tracked = require('node:child_process').execFileSync('git', ['ls-files'], { cwd: path.join(__dirname, '..'), encoding: 'utf8' });
+  assert.ok(!/(^|\/)mihomo-[^/]*$/m.test(tracked), 'no mihomo program is committed');
+});
+
+// ---- The download ----
+
+// A made-up "program", its .gz and a pin for them.
+function fakeAsset(bytes = crypto.randomBytes(200_000)) {
+  const gz = zlib.gzipSync(bytes);
+  const sha = value => crypto.createHash('sha256').update(value).digest('hex');
+  return {
+    bytes, gz,
+    asset: { file: 'mihomo-test.gz', size: gz.length, sha256: sha(gz), binary_size: bytes.length, binary_sha256: sha(bytes) },
+  };
+}
+// A fake GitHub: answers ranges; `cutAt` breaks the first answer off after that many bytes.
+function fakeGithub(body, { cutAt = null, ignoreRange = false, status = null } = {}) {
+  const calls = [];
+  const request = async (url, { headers = {} } = {}) => {
+    calls.push({ url, headers });
+    if (status) { const stream = new PassThrough(); stream.end(); return { status, headers: {}, body: stream }; }
+    const range = /^bytes=(\d+)-$/.exec(headers.Range || '');
+    const start = range && !ignoreRange ? Number(range[1]) : 0;
+    const stream = new PassThrough();
+    const slice = body.subarray(start);
+    if (cutAt !== null && calls.length === 1) {
+      stream.write(slice.subarray(0, cutAt));
+      setImmediate(() => stream.destroy(new Error('connection reset')));
+    } else stream.end(slice);
+    return { status: start ? 206 : 200, headers: { etag: '"v1"', ...(start ? { 'content-range': `bytes ${start}-${body.length - 1}/${body.length}` } : { 'content-length': String(body.length) }) }, body: stream };
+  };
+  return { request, calls };
+}
+
+test('the download: resumed after a break, checked by both hashes, installed 0755; a mismatch or a refusal installs nothing', async () => {
+  const dir = fs.mkdtempSync(path.join(root, 'dl-'));
+  const { bytes, gz, asset } = fakeAsset();
+  const target = path.join(dir, 'mihomo-test');
+  const github = fakeGithub(gz, { cutAt: 50_000 });
+  await assert.rejects(downloadCore({ url: 'https://github.com/x/y', asset, dir, target, request: github.request }), { code: 'VPN_CORE_FETCH_FAILED' });
+  assert.equal(fs.statSync(path.join(dir, `${asset.file}.part`)).size, 50_000, 'what came is kept');
+  assert.ok(!fs.existsSync(target));
+  await downloadCore({ url: 'https://github.com/x/y', asset, dir, target, request: github.request });
+  assert.equal(github.calls[1].headers.Range, 'bytes=50000-', 'the second attempt asks for the rest');
+  assert.equal(github.calls[1].headers['If-Range'], '"v1"');
+  assert.deepEqual(fs.readFileSync(target), bytes);
+  assert.equal(fs.statSync(target).mode & 0o777, 0o755);
+  assert.ok(!fs.existsSync(path.join(dir, `${asset.file}.part`)), 'the part is gone');
+
+  // A .gz that is not the pinned one: refused, the part dropped, nothing installed.
+  const other = path.join(dir, 'other');
+  const wrong = fakeAsset();
+  await assert.rejects(downloadCore({ url: 'https://github.com/x/y', asset: { ...asset, file: 'b.gz' }, dir, target: other, request: fakeGithub(wrong.gz).request }));
+  assert.ok(!fs.existsSync(other));
+  // The right .gz whose program differs from the pin: refused too.
+  await assert.rejects(downloadCore({ url: 'https://github.com/x/y', asset: { ...asset, file: 'c.gz', binary_sha256: '0'.repeat(64) }, dir, target: other, request: fakeGithub(gz).request }), { code: 'VPN_CORE_HASH' });
+  assert.ok(!fs.existsSync(other) && !fs.existsSync(`${other}.tmp`));
+  await assert.rejects(downloadCore({ url: 'https://github.com/x/y', asset: { ...asset, file: 'd.gz' }, dir, target: other, request: fakeGithub(gz, { status: 404 }).request }), { code: 'VPN_CORE_NOT_FOUND' });
+});
+
+test('the program: downloaded on demand, its failure in the status and tried again after a growing pause', async () => {
+  const dir = fs.mkdtempSync(path.join(root, 'bin-'));
+  const { gz, asset } = fakeAsset();
+  const pin = { version: '1.19.34', download: 'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.34/', assets: { 'linux-x64': asset } };
+  let clock = 1_000_000;
+  const retries = [];
+  let fail = true;
+  const request = async (...args) => (fail ? fakeGithub(gz, { status: 500 }) : fakeGithub(gz)).request(...args);
+  const binary = createCoreBinary({ dir, pin, platform: 'linux', arch: 'x64', request, now: () => clock, later: (fn, ms) => { retries.push({ fn, ms }); return () => {}; } });
+  assert.equal(binary.status().state, 'missing');
+  assert.equal(await binary.ensure(), false);
+  assert.equal(binary.status().state, 'failed');
+  assert.match(binary.status().error, /status 500/);
+  assert.equal(retries[0].ms, 60_000);
+  assert.equal(binary.ensure(), null, 'asking again within the pause does nothing');
+  clock += 60_000;
+  assert.equal(await binary.ensure(), false);
+  assert.equal(retries[1].ms, 120_000, 'the pause grows');
+  fail = false;
+  assert.equal(await binary.ensure({ due: true }), true);
+  assert.equal(binary.status().state, 'ready');
+  assert.equal(await binary.ready(), true);
+});
+
+// ---- The config ----
+
+test('the twin\'s config: no inbound and no other way in, the controller on 127.0.0.1 with the secret, the profile\'s nodes, providers and rules unchanged', () => {
+  const secret = 'a'.repeat(64);
+  const doc = YAML.parse(twinConfig(PROFILE, { port: 41234, secret }));
+  for (const key of ['port', 'socks-port', 'mixed-port', 'redir-port', 'tproxy-port', 'listeners', 'tunnels', 'tun', 'authentication', 'bind-address', 'external-controller-unix', 'external-ui', 'interface-name', 'keep-alive-interval']) {
+    assert.equal(doc[key], undefined, key);
+  }
+  assert.equal(doc['allow-lan'], false);
+  assert.equal(doc['external-controller'], '127.0.0.1:41234');
+  assert.equal(doc.secret, secret);
+  assert.equal(doc['find-process-mode'], 'off');
+  assert.equal(doc['log-level'], 'warning');
+  assert.equal(doc['disable-keep-alive'], true);
+  assert.equal(doc.mode, 'rule');
+  assert.equal(doc.profile['store-selected'], false);
+  assert.equal(doc.ntp['write-to-system'], false, 'never the engine\'s clock');
+  assert.equal(doc.dns.enable, true);
+  assert.equal(doc.dns.listen, undefined, 'no DNS listener');
+  assert.deepEqual(doc.dns.nameserver, ['https://dns.alidns.com/dns-query', 'https://doh.pub/dns-query'], 'an empty nameserver list is completed like the phone does');
+  assert.equal(doc['geo-auto-update'], true, 'the geo settings stay as the profile says');
+  assert.equal(doc.proxies.length, 2);
+  assert.equal(doc.proxies[0].password, SECRET_PASSWORD);
+  assert.deepEqual(doc['proxy-providers'], readProfile(PROFILE)['proxy-providers']);
+  assert.deepEqual(doc['proxy-groups'], readProfile(PROFILE)['proxy-groups']);
+  assert.deepEqual(doc.rules, ['MATCH,Proxy']);
+  assert.throws(() => twinConfig('a: 1', { port: 1, secret }), { code: 'VPN_CORE_BAD_PROFILE' });
+  assert.throws(() => twinConfig(PROFILE, { port: 0, secret }), TypeError);
+});
+
+test('the removed keys are the same list as the app\'s VpnConfig.kt', () => {
+  const kotlin = fs.readFileSync(path.join(__dirname, '..', 'apps', 'android', 'app', 'src', 'main', 'java', 'local', 'tagent', 'android', 'core', 'VpnConfig.kt'), 'utf8');
+  const block = kotlin.slice(kotlin.indexOf('private val DROPPED = listOf('), kotlin.indexOf(')', kotlin.indexOf('private val DROPPED = listOf(') + 30));
+  const names = [...block.matchAll(/"([a-z0-9-]+)"/g)].map(match => match[1]);
+  assert.deepEqual(names.slice().sort(), DROPPED.slice().sort());
+});
+
+test('the tested groups: url-test and fallback with their address, interval (300 s unset, at least 60 s) and timeout; load-balance is left to the phone', () => {
+  const groups = testedGroups(readProfile(PROFILE));
+  assert.deepEqual(groups, [
+    { name: 'Auto', type: 'url-test', url: 'http://test.example/204', interval: 60, timeout: 5000 },
+    { name: 'Backup', type: 'fallback', url: 'https://www.gstatic.com/generate_204', interval: 300, timeout: 2000 },
+    { name: 'More', type: 'url-test', url: 'http://hc.example/204', interval: 300, timeout: 5000 },
+  ]);
+});
+
+// ---- The push rule ----
+
+test('the push: only a changed choice, at most every 10 minutes, unless the node sent before is dead now', () => {
+  const at = 1_000_000;
+  assert.deepEqual(decidePush({ current: { Auto: 'HK' }, sent: null, alive: {}, now: at }), { push: true, reason: 'first' });
+  const sent = { groups: { Auto: 'HK' }, at };
+  assert.equal(decidePush({ current: { Auto: 'HK' }, sent, alive: { Auto: ['HK'] }, now: at + 60_000 }).push, false, 'a test round with the same choice pushes nothing');
+  assert.equal(decidePush({ current: { Auto: 'HK' }, sent, alive: {}, now: at + 86_400_000 }).push, false, 'nothing changed: nothing, however long');
+  assert.deepEqual(decidePush({ current: { Auto: 'JP' }, sent, alive: { Auto: ['HK', 'JP'] }, now: at + 60_000 }), { push: false, reason: 'too soon' });
+  assert.deepEqual(decidePush({ current: { Auto: 'JP' }, sent, alive: { Auto: ['JP'] }, now: at + 60_000 }), { push: true, reason: 'dead' });
+  assert.deepEqual(decidePush({ current: { Auto: 'JP' }, sent, alive: { Auto: ['HK', 'JP'] }, now: at + LIMITS.pushGapMs }), { push: true, reason: 'changed' });
+  assert.equal(decidePush({ current: {}, sent, alive: {}, now: at + LIMITS.pushGapMs }).push, true, 'a group that left is a change');
+});
+
+// ---- The lifecycle ----
+
+// A fake mihomo: a process that answers the controller as the script says.
+function harness({ enabled = true, serves = true, supported = true, profile = { text: PROFILE, sha256: 'p1' } } = {}) {
+  const dir = fs.mkdtempSync(path.join(root, 'core-'));
+  const clock = { now: Date.parse('2026-12-10T10:00:00Z') };
+  const spawned = [];
+  const emitted = [];
+  const killed = [];
+  const logs = [];
+  const world = { enabled, serves, profile, choice: { Auto: 'HK 01', Backup: 'JP 01', More: 'COMPATIBLE' }, alive: ['HK 01', 'JP 01'], version: true, calls: [] };
+  const spawn = (binaryPath, args, options) => {
+    const child = new EventEmitter();
+    child.pid = 40000 + spawned.length;
+    child.stdout = new PassThrough();
+    child.stderr = new PassThrough();
+    child.killed = [];
+    child.kill = signal => { child.killed.push(signal); setImmediate(() => child.emit('exit', null, signal)); return true; };
+    spawned.push({ binaryPath, args, options, child, config: fs.readFileSync(args[3], 'utf8'), mode: fs.statSync(args[3]).mode & 0o777 });
+    return child;
+  };
+  const controller = async (run, method, urlPath) => {
+    world.calls.push(`${method} ${urlPath}`);
+    if (urlPath === '/version') return world.version ? { status: 200, json: { version: 'v1.19.34' } } : null;
+    const delay = /^\/group\/([^/?]+)\/delay\?/.exec(urlPath);
+    if (delay) {
+      const answer = Object.fromEntries(world.alive.map((name, index) => [name, 100 + index]));
+      return { status: world.alive.length ? 200 : 504, json: world.alive.length ? answer : { message: 'all proxies timeout' } };
+    }
+    const proxy = /^\/proxies\/([^/?]+)$/.exec(urlPath);
+    if (proxy) return { status: 200, json: { name: decodeURIComponent(proxy[1]), now: world.choice[decodeURIComponent(proxy[1])] } };
+    return { status: 404, json: null };
+  };
+  const binary = { supported, path: path.join(dir, 'mihomo-1.19.34'), ready: async () => true, ensure: () => null, status: () => ({ state: supported ? 'ready' : 'unsupported', version: '1.19.34' }) };
+  const log = { warn: message => logs.push(String(message)), log: message => logs.push(String(message)), error: message => logs.push(String(message)) };
+  const core = createVpnCore({
+    dir, binary,
+    profile: () => world.profile,
+    owner: () => 'me',
+    enabled: () => world.enabled,
+    servesApps: () => world.serves,
+    emit: (topic, options) => emitted.push({ topic, ...options }),
+    now: () => clock.now,
+    timers: { setInterval: () => ({}), clearInterval: () => {} },
+    spawn, controller,
+    freePort: async () => 45678,
+    commandOf: pid => world.commands && world.commands[pid],
+    kill: (pid, signal) => killed.push([pid, signal]),
+    log,
+    kick: () => {},
+  });
+  const advance = ms => { clock.now += ms; };
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  return { core, dir, clock, advance, spawned, emitted, killed, logs, world, settle };
+}
+
+test('the lifecycle: a phone\'s VPN starts the twin, its tests push the choice once, and the twin stops 15 minutes after the last poll', async () => {
+  const h = harness();
+  await h.core.tick();
+  assert.equal(h.spawned.length, 0, 'no phone, no twin');
+  h.core.phoneVpn();
+  await h.core.tick();
+  assert.equal(h.spawned.length, 1, 'a phone\'s VPN starts it');
+  const run = h.spawned[0];
+  assert.deepEqual(run.args.slice(0, 2), ['-d', path.join(h.dir, 'home')]);
+  assert.equal(run.mode, 0o600, 'the config holds node credentials: 0600');
+  assert.ok(run.config.includes('127.0.0.1:45678'));
+  assert.deepEqual(Object.keys(run.options.env).sort(), ['HOME', 'PATH'], 'a clean environment: no CLASH_* override of the engine reaches it');
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(h.dir, 'twin.pid'), 'utf8')), { pid: 40000, binary: path.join(h.dir, 'mihomo-1.19.34') });
+  assert.equal(h.core.status().twin, 'starting');
+
+  await h.core.tick(); // ready, and the first round tests every group
+  assert.equal(h.core.status().twin, 'running');
+  assert.deepEqual(h.world.calls.filter(call => call.startsWith('GET /group/')).map(call => call.split('?')[0]), ['GET /group/Auto/delay', 'GET /group/Backup/delay', 'GET /group/More/delay']);
+  assert.ok(h.world.calls.includes(`GET /group/Auto/delay?url=${encodeURIComponent('http://test.example/204')}&timeout=5000`));
+  assert.deepEqual(h.emitted, [{ topic: 'vpn-nodes', owner: 'me', data: { groups: { Auto: 'HK 01', Backup: 'JP 01', More: 'COMPATIBLE' }, at: '2026-12-10T10:00:00.000Z' } }]);
+  assert.deepEqual(h.core.nodes().groups, { Auto: 'HK 01', Backup: 'JP 01', More: 'COMPATIBLE' });
+
+  // The next tick within the intervals tests nothing; Auto's 60 s come first.
+  const before = h.world.calls.length;
+  h.advance(15_000);
+  await h.core.tick();
+  assert.equal(h.world.calls.length, before, 'no group is due');
+  h.advance(50_000);
+  h.core.phoneVpn();
+  await h.core.tick();
+  assert.deepEqual(h.world.calls.slice(before).map(call => call.split('?')[0]), ['GET /group/Auto/delay', 'GET /proxies/Auto']);
+  assert.equal(h.emitted.length, 1, 'the same choice again pushes nothing');
+
+  // The choice changes while the old node still answers: not within 10 minutes of the last push.
+  h.world.choice.Auto = 'JP 01';
+  h.advance(60_000);
+  h.core.phoneVpn();
+  await h.core.tick();
+  assert.equal(h.emitted.length, 1);
+  // The node sent before is dead now: pushed at once.
+  h.world.alive = ['JP 01'];
+  h.advance(60_000);
+  h.core.phoneVpn();
+  await h.core.tick();
+  assert.equal(h.emitted.length, 2);
+  assert.equal(h.emitted[1].data.groups.Auto, 'JP 01');
+  assert.equal(h.core.pollInfo().testing, true);
+  assert.equal(h.core.pollInfo().tested_ago_s, 0);
+
+  // The phone goes quiet: tests stop after 10 minutes, the twin after 15.
+  const quietFrom = h.world.calls.length;
+  h.advance(11 * 60_000);
+  await h.core.tick();
+  assert.equal(h.world.calls.length, quietFrom, 'a phone not seen for 10 minutes is off: no tests');
+  assert.equal(h.core.status().phone_vpn_on, false);
+  assert.ok(h.core.state.run, 'the twin still runs');
+  h.advance(4 * 60_000);
+  await h.core.tick();
+  assert.equal(h.core.state.run, null);
+  assert.deepEqual(run.child.killed, ['SIGTERM']);
+  assert.ok(!fs.existsSync(path.join(h.dir, 'home', 'twin.yaml')), 'the config is removed with the twin');
+  assert.ok(!fs.existsSync(path.join(h.dir, 'twin.pid')));
+  await h.settle();
+});
+
+test('the lifecycle: off, not the main engine, no profile or an unsupported system start nothing; turning it off stops a running twin', async () => {
+  for (const options of [{ enabled: false }, { serves: false }, { profile: null }, { supported: false }]) {
+    const h = harness(options);
+    h.core.phoneVpn();
+    await h.core.tick();
+    assert.equal(h.spawned.length, 0, JSON.stringify(options));
+    assert.equal(h.core.nodes().testing, false);
+  }
+  const h = harness();
+  h.core.phoneVpn();
+  await h.core.tick();
+  h.world.enabled = false;
+  await h.core.tick();
+  assert.equal(h.core.state.run, null);
+  assert.deepEqual(h.spawned[0].child.killed, ['SIGTERM']);
+  await h.settle();
+});
+
+test('the lifecycle: a crash is restarted after a growing pause, a new profile restarts the twin, the server\'s exit kills it', async () => {
+  const h = harness();
+  h.core.phoneVpn();
+  await h.core.tick();
+  h.spawned[0].child.stderr.write('level=error msg="something broke"\n');
+  await h.settle();
+  h.spawned[0].child.emit('exit', 1, null);
+  assert.equal(h.core.state.run, null);
+  assert.match(h.core.status().error, /The core stopped \(code 1\): level=error msg="something broke"/);
+  await h.core.tick();
+  assert.equal(h.spawned.length, 1, 'not again at once');
+  h.advance(5_000);
+  h.core.phoneVpn();
+  await h.core.tick();
+  assert.equal(h.spawned.length, 2, 'again after 5 s');
+  h.spawned[1].child.emit('exit', 1, null);
+  h.advance(5_000);
+  await h.core.tick();
+  assert.equal(h.spawned.length, 2, 'the second pause is longer');
+  h.advance(5_000);
+  await h.core.tick();
+  assert.equal(h.spawned.length, 3);
+
+  await h.core.tick(); // ready
+  h.world.profile = { text: PROFILE.replace('interval: 30', 'interval: 90'), sha256: 'p2' };
+  await h.core.tick();
+  assert.deepEqual(h.spawned[2].child.killed, ['SIGTERM'], 'a new profile stops the twin ...');
+  await h.settle();
+  await h.core.tick();
+  assert.equal(h.spawned.length, 4, '... and starts it with the new one');
+
+  h.core.shutdownSync();
+  assert.deepEqual(h.spawned[3].child.killed, ['SIGKILL']);
+  assert.ok(!fs.existsSync(path.join(h.dir, 'home', 'twin.yaml')));
+  await h.settle();
+});
+
+test('the lifecycle: a twin left by an earlier run is killed when its command is our program, and only then', () => {
+  const h = harness();
+  const binaryPath = path.join(h.dir, 'mihomo-1.19.34');
+  fs.writeFileSync(path.join(h.dir, 'twin.pid'), JSON.stringify({ pid: 777, binary: binaryPath }));
+  fs.mkdirSync(path.join(h.dir, 'home'), { recursive: true });
+  fs.writeFileSync(path.join(h.dir, 'home', 'twin.yaml'), 'secret stuff');
+  h.world.commands = { 777: `${binaryPath} -d ${h.dir}/home -f ${h.dir}/home/twin.yaml` };
+  h.core.start();
+  assert.deepEqual(h.killed, [[777, 'SIGKILL']]);
+  assert.ok(!fs.existsSync(path.join(h.dir, 'twin.pid')));
+  assert.ok(!fs.existsSync(path.join(h.dir, 'home', 'twin.yaml')));
+  h.core.stop();
+
+  const other = harness();
+  fs.writeFileSync(path.join(other.dir, 'twin.pid'), JSON.stringify({ pid: 778, binary: path.join(other.dir, 'mihomo-1.19.34') }));
+  other.world.commands = { 778: '/usr/bin/vim notes.txt' }; // the pid was reused by another program
+  other.core.start();
+  assert.deepEqual(other.killed, [], 'another program with the same pid is left alone');
+  other.core.stop();
+});
+
+test('the lifecycle: a foreign mihomo (a proxy app of the person) is never killed, also when a stale pid file holds its pid', () => {
+  const foreign = '/Applications/Clash Verge.app/Contents/MacOS/verge-mihomo -d /Users/someone/Library/Application Support/io.github.clash-verge-rev.clash-verge-rev';
+  const cases = [
+    // [what the pid file says, the command of that pid, why it is left alone]
+    [p => ({ pid: 900, binary: path.join(p.dir, 'mihomo-1.19.34') }), () => foreign, 'another program and another folder'],
+    [() => ({ pid: 901, binary: '/usr/local/bin/mihomo' }), () => '/usr/local/bin/mihomo -d /etc/mihomo', 'a pid file naming a program outside our folder'],
+    [() => ({ pid: 902, binary: '/usr/local/bin/mihomo' }), p => `/usr/local/bin/mihomo -d ${p.dir}/home -f ${p.dir}/home/twin.yaml`, 'a program outside our folder, even with our folder'],
+    [p => ({ pid: 903, binary: path.join(p.dir, 'mihomo-1.19.34') }), p => `${path.join(p.dir, 'mihomo-1.19.34')} -d /Users/someone/.config/mihomo -f /Users/someone/.config/mihomo/config.yaml`, 'our program with another folder'],
+    [p => ({ pid: 904, binary: path.join(p.dir, 'mihomo-1.19.34') }), p => `mihomo -d ${p.dir}/home -f ${p.dir}/home/twin.yaml`, 'only the name mihomo'],
+    [p => ({ pid: 905, binary: path.join(p.dir, 'other-tool') }), p => `${path.join(p.dir, 'other-tool')} -d ${p.dir}/home -f ${p.dir}/home/twin.yaml`, 'a file in our folder that is not our program'],
+  ];
+  for (const [file, command, why] of cases) {
+    const h = harness();
+    const info = file(h);
+    fs.writeFileSync(path.join(h.dir, 'twin.pid'), JSON.stringify(info));
+    h.world.commands = { [info.pid]: command(h) };
+    h.core.start();
+    assert.deepEqual(h.killed, [], why);
+    assert.ok(!fs.existsSync(path.join(h.dir, 'twin.pid')), `${why}: our stale pid file is removed`);
+    h.core.stop();
+  }
+  // An earlier version of our program, with our folder: ours.
+  const h = harness();
+  const older = path.join(h.dir, 'mihomo-1.19.30');
+  fs.writeFileSync(path.join(h.dir, 'twin.pid'), JSON.stringify({ pid: 906, binary: older }));
+  h.world.commands = { 906: `${older} -d ${h.dir}/home -f ${h.dir}/home/twin.yaml` };
+  h.core.start();
+  assert.deepEqual(h.killed, [[906, 'SIGKILL']]);
+  h.core.stop();
+});
+
+test('credentials never reach a log: a whole run with a profile whose nodes have passwords', async () => {
+  const lines = [];
+  const original = { log: console.log, warn: console.warn, error: console.error, info: console.info };
+  for (const name of Object.keys(original)) console[name] = (...args) => lines.push(args.map(String).join(' '));
+  try {
+    const h = harness();
+    h.core.phoneVpn();
+    await h.core.tick();
+    h.spawned[0].child.stdout.write('level=warning msg="test"\n');
+    await h.core.tick();
+    h.spawned[0].child.emit('exit', 2, null);
+    h.advance(LIMITS.stopAfterMs);
+    await h.core.tick();
+    lines.push(...h.logs, JSON.stringify(h.core.status()), JSON.stringify(h.emitted));
+    const secret = h.spawned[0].config.match(/secret: (\S+)/)[1];
+    for (const line of lines) {
+      assert.ok(!line.includes(SECRET_PASSWORD), `no node password: ${line}`);
+      assert.ok(!line.includes(secret), 'the controller\'s secret is never logged');
+    }
+  } finally { Object.assign(console, original); }
+});
+
+// ---- The switch in the vpn setting ----
+
+function makeVpn() {
+  const db = new Database(':memory:');
+  db.exec('CREATE TABLE system_state (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP)');
+  const changed = [];
+  return { service: createVpn({ db, sessionSecret: 'session-secret', settingChanged: group => changed.push(group), owner: () => 'me', event: () => {}, log: { warn() {} } }), changed };
+}
+
+test('the switch: on by default, stored in the vpn setting only while off, carried by the settings sync', () => {
+  const { service, changed } = makeVpn();
+  assert.equal(service.engineCoreEnabled('me'), true);
+  assert.equal(service.exportForSync('me'), null, 'the default writes nothing');
+  assert.equal(service.setEngineCore('me', false), false);
+  assert.deepEqual(changed, ['vpn']);
+  assert.equal(service.engineCoreEnabled('me'), false);
+  assert.deepEqual(service.exportForSync('me'), { subscription_url: '', update_hours: 24, apps: { mode: 'all', packages: [] }, engine_core: false });
+  assert.throws(() => service.setEngineCore('me', 'yes'), { code: 'VPN_ENGINE_CORE_INVALID' });
+  service.setEngineCore('me', true);
+  assert.equal(service.exportForSync('me'), null);
+  // A peer's value: without the field (an older engine) it is on; false turns it off; anything else is refused.
+  service.importFromSync('me', { subscription_url: '', update_hours: 24, apps: { mode: 'all', packages: [] }, engine_core: false });
+  assert.equal(service.engineCoreEnabled('me'), false);
+  service.importFromSync('me', { subscription_url: '', update_hours: 24, apps: { mode: 'deny', packages: ['com.a.b'] } });
+  assert.equal(service.engineCoreEnabled('me'), true);
+  assert.throws(() => service.importFromSync('me', { subscription_url: '', engine_core: 'no' }), /INVALID_SYNC_VALUE/);
+  assert.equal(service.cachedProfile('me'), null, 'no profile without a subscription');
+});
+
+// ---- The routes ----
+
+async function listen(app) {
+  const server = http.createServer(app);
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  return { base: `http://127.0.0.1:${server.address().port}`, close: () => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }) };
+}
+const APP_AGENT = 'Mozilla/5.0 (Linux; Android 14) T-AgentAndroid/2.236.0';
+
+test('the routes: the status, the switch (a write needs X-Requested-With), the nodes; the login and the main-engine gate apply', async () => {
+  const h = harness();
+  const { service } = makeVpn();
+  let signedIn = true;
+  let main = null;
+  const app = express();
+  app.use((req, res, next) => { req.session = signedIn ? { user: { login: 'me' } } : {}; next(); });
+  app.use('/api/android-app', createPhoneAppsMainOnly({ mainEngine: () => ({ appsMain: () => main }), authenticated: req => Boolean(req.session.user) }));
+  const requireAuth = (req, res, next) => (req.session.user ? next() : res.status(404).json({ error: 'NOT_FOUND' }));
+  app.use('/api/android-app/vpn-engine-core', createVpnEngineCoreRouter({ core: h.core, service, requireAuth }));
+  app.use('/api/android-app/vpn-nodes', createVpnNodesRouter({ core: h.core, requireAuth }));
+  const server = await listen(app);
+  const call = async (method, route, body, headers = {}) => {
+    const response = await fetch(`${server.base}${route}`, { method, headers: { 'User-Agent': APP_AGENT, ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers }, body: body ? JSON.stringify(body) : undefined });
+    return { status: response.status, body: await response.json() };
+  };
+  try {
+    const status = await call('GET', '/api/android-app/vpn-engine-core');
+    assert.equal(status.status, 200);
+    assert.equal(status.body.enabled, true);
+    assert.equal(status.body.core.state, 'ready');
+    assert.equal(status.body.twin, 'off');
+    assert.deepEqual((await call('GET', '/api/android-app/vpn-nodes')).body, { enabled: true, testing: true, groups: {}, at: null, tested_ago_s: null });
+    assert.equal((await call('PUT', '/api/android-app/vpn-engine-core', { enabled: false })).status, 403, 'a write without X-Requested-With is refused');
+    const off = await call('POST', '/api/android-app/vpn-engine-core', { enabled: false }, { 'X-Requested-With': 'XMLHttpRequest' });
+    assert.equal(off.status, 200);
+    assert.equal(service.engineCoreEnabled('me'), false);
+    const bad = await call('PUT', '/api/android-app/vpn-engine-core', { enabled: 1 }, { 'X-Requested-With': 'XMLHttpRequest' });
+    assert.equal(bad.status, 400);
+    assert.equal(bad.body.error, 'VPN_ENGINE_CORE_INVALID');
+    main = { instance_id: 'k01', name: 'K01', url: null };
+    const refused = await call('GET', '/api/android-app/vpn-nodes');
+    assert.equal(refused.status, 409);
+    assert.equal(refused.body.error, 'APP_MAIN_ENGINE_ONLY');
+    main = null;
+    signedIn = false;
+    assert.equal((await call('GET', '/api/android-app/vpn-engine-core')).status, 404, 'no login: the gate\'s 404');
+    assert.equal((await call('GET', '/api/android-app/vpn-nodes')).status, 404);
+  } finally { await server.close(); }
+});
+
+test('the poll: `vpn=1` counts the phone\'s VPN as on and adds { testing, tested_ago_s }; without it nothing changes', async () => {
+  const seen = [];
+  const vpnCore = { phoneVpn: () => seen.push('vpn'), pollInfo: () => ({ testing: true, tested_ago_s: 42 }) };
+  const notices = require('../services/android-notices').createAndroidNotices();
+  const app = express();
+  app.use('/api/android-notices', createAndroidNoticesRouter({ notices, vpnCore, appPolled: () => {}, clientOrigin: (req, res, next) => next(), requireAuth: (req, res, next) => { req.session = { user: { login: 'me' } }; next(); } }));
+  const server = await listen(app);
+  try {
+    const get = async query => { const response = await fetch(`${server.base}/api/android-notices${query}`, { headers: { 'User-Agent': APP_AGENT } }); return { status: response.status, body: await response.json() }; };
+    const on = await get('?after=0&wait=0&events=1&vpn=1');
+    assert.deepEqual(on.body.vpn, { testing: true, tested_ago_s: 42 });
+    assert.deepEqual(seen, ['vpn', 'vpn'], 'at the poll\'s start and at its end');
+    const plain = await get('?after=0&wait=0&events=1');
+    assert.equal(plain.body.vpn, undefined);
+    assert.equal((await get('?after=0&wait=0&events=1&vpn=2')).status, 400);
+    assert.equal(seen.length, 2);
+  } finally { await server.close(); }
+});
+
+test('the topic vpn-nodes is a person topic', () => {
+  assert.equal(events.TOPICS['vpn-nodes'], 'person');
+});
+
+test('the engine\'s own proxy: a TUN default route, system proxy settings and proxy programs are seen, read-only, and our twin is not counted', () => {
+  const { detectHostProxy, createHostProxyCheck } = require('../services/vpn-core-host');
+  const calls = [];
+  const mac = (answers) => (command, args) => { calls.push([command, ...args].join(' ')); return answers[command] || ''; };
+  const ours = '/data/vpn-core/mihomo-1.19.34';
+  const verge = detectHostProxy({
+    platform: 'darwin', ownPrograms: [ours],
+    run: mac({
+      scutil: '<dictionary> {\n  HTTPEnable : 1\n  HTTPPort : 7897\n  SOCKSEnable : 0\n}',
+      route: '   route to: default\ndestination: default\n    gateway: 192.168.1.1\n  interface: en5\n',
+      ps: `/sbin/launchd\n/Applications/Clash Verge.app/Contents/MacOS/verge-mihomo\n${ours}\n/usr/bin/vim\n`,
+    }),
+  });
+  assert.equal(verge.detected, true);
+  assert.deepEqual(verge.kinds, ['system-proxy', 'proxy-process']);
+  assert.deepEqual(verge.processes, ['verge-mihomo'], 'our own twin is not a foreign proxy');
+  assert.deepEqual(calls, ['scutil --proxy', 'route -n get default', 'ps -Ao comm='], 'only read-only commands');
+
+  const tun = detectHostProxy({ platform: 'darwin', run: mac({ route: '  interface: utun4\n', scutil: '  HTTPEnable : 0\n  ProxyAutoConfigEnable : 0\n' }) });
+  assert.deepEqual(tun.kinds, ['tun']);
+  const clean = detectHostProxy({ platform: 'darwin', run: mac({ route: '  interface: en0\n', scutil: '  HTTPEnable : 0\n', ps: '/sbin/launchd\n/usr/bin/vim\n' }) });
+  assert.deepEqual(clean, { detected: false, kinds: [], processes: [], checked_at: clean.checked_at });
+
+  const table = 'Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\nMeta\t00000000\t00000000\t0001\t0\t0\t0\t00000000\neth0\t0002A8C0\t00000000\t0001\t0\t0\t0\t00FFFFFF\n';
+  const linux = detectHostProxy({ platform: 'linux', env: { HTTPS_PROXY: 'http://127.0.0.1:7890' }, read: file => (file === '/proc/net/route' ? table : ''), run: () => '' });
+  assert.ok(linux.kinds.includes('tun') && linux.kinds.includes('system-proxy'));
+  assert.equal(detectHostProxy({ platform: 'win32' }).detected, false);
+
+  let looks = 0;
+  let at = 0;
+  const check = createHostProxyCheck({ platform: 'darwin', run: () => { looks += 1; return ''; }, now: () => at });
+  check(); check();
+  assert.equal(looks, 3, 'one look (three commands) for two asks');
+  at += 10 * 60 * 1000;
+  check();
+  assert.equal(looks, 6, 'looked again after 10 minutes');
+
+  const h = harness();
+  assert.equal(h.core.status().host_proxy, null, 'nothing known without a check');
+  const fakeBinary = { supported: true, path: path.join(h.dir, 'mihomo-1.19.34'), ready: async () => true, ensure: () => null, status: () => ({ state: 'ready', version: '1.19.34' }) };
+  const seen = createVpnCore({ dir: h.dir, binary: fakeBinary, profile: () => null, owner: () => 'me', hostProxy: () => verge, timers: { setInterval: () => null, clearInterval: () => {} } });
+  assert.deepEqual(seen.status().host_proxy.kinds, ['system-proxy', 'proxy-process']);
+});

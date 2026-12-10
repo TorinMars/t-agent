@@ -277,7 +277,7 @@ test('notifications: a foreground service of the type remoteMessaging keeps a lo
   assert.doesNotMatch(service, /WakeLock|PowerManager/);
   assert.match(service, /FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING/);
   // The wait is learnt per kind of network (core/PollWait.kt), and the read time-out follows it; a change of the default network ends the open poll.
-  assert.match(service, /Notices\.pollUrl\(base, NoticeSeq\.after\(saved\), asked\)/);
+  assert.match(service, /Notices\.pollUrl\(base, NoticeSeq\.after\(saved\), asked, vpn = VpnRuntime\.running\)/);
   assert.match(service, /readTimeoutMs = PollWait\.readTimeoutMs\(asked\)/);
   assert.match(service, /registerDefaultNetworkCallback/);
   assert.match(service, /PollWait\.Outcome\.NETWORK_CHANGED/);

@@ -119,6 +119,7 @@ class MihomoVpnService : VpnService() {
     override fun onCreate() {
         super.onCreate()
         PowerCounters.init(this)
+        EngineNodesRunner.watchScreen(this)
     }
 
     override fun onRevoke() {
@@ -159,6 +160,9 @@ class MihomoVpnService : VpnService() {
         val scope = if (selfOutside) SelfRoute.outside(chosen, packageName) else chosen
         val selfInside = SelfRoute.inside(scope, packageName)
         if (scope.empty) return fail(getString(R.string.vpn_error_no_apps))
+        // Whether the main engine tests the nodes for this run ("Node tests" in docs/design/vpn-engine-core.md): asked before the tunnel is up (at most 5 s).
+        val engine = EngineNodesRunner.decideAtStart(this)
+        if (epoch != mine) return
 
         val builder = Builder()
             .setSession("T-Agent VPN")
@@ -178,7 +182,7 @@ class MihomoVpnService : VpnService() {
         val port = freePort()
         val secret = ByteArray(32).also { random.nextBytes(it) }.joinToString("") { "%02x".format(it) }
         val text = try {
-            VpnConfig.build(profile, VpnConfig.Options(controllerPort = port, secret = secret, tunFd = device.fd, mode = store.mode, detailedLog = store.detailedLog))
+            VpnConfig.build(profile, VpnConfig.Options(controllerPort = port, secret = secret, tunFd = device.fd, mode = store.mode, detailedLog = store.detailedLog, engineTests = engine.use))
         } catch (e: VpnConfigException) {
             return fail(getString(R.string.vpn_error_bad_profile))
         }
@@ -214,6 +218,7 @@ class MihomoVpnService : VpnService() {
         // Inside the tunnel the core ends with CoreProtect.EXIT_NOT_OUTSIDE when its protected connections get no answer.
         if (selfInside) args += "-self-inside"
         appLog(store, "info", if (selfInside) "T-Agent itself is inside the tunnel; its core's sockets are protected" else if (selfOutside) "T-Agent itself is kept outside the tunnel on this phone (remembered for this version of the app)" else "T-Agent itself is outside the tunnel (the choice of apps)")
+        appLog(store, "info", if (engine.use) "The main engine tests the nodes: this core's periodic checks of url-test and fallback groups are off" else "This phone tests the nodes itself")
         widened?.routing?.let { routing ->
             val uids = routing.packages.mapNotNull { name -> try { packageManager.getApplicationInfo(name, 0).uid } catch (e: PackageManager.NameNotFoundException) { null } }
             args += listOf("-routing", Json.write(mapOf("mode" to routing.mode, "uids" to uids.distinct().sorted())))
@@ -247,6 +252,8 @@ class MihomoVpnService : VpnService() {
             Thread.sleep(250)
         }
         if (epoch != mine) return
+        // The engine's choice pinned, or the pins of an earlier run dropped when this phone tests by itself.
+        EngineNodesRunner.afterStart(engine)
         // Capture is kept on across a restart of the core (the apps, the profile or capture itself changed): the core gets the saved settings again.
         VpnRuntime.captureProblem = null
         if (capture) {
@@ -378,6 +385,7 @@ class MihomoVpnService : VpnService() {
 
     private fun stopAll(problem: String?) {
         epoch++
+        VpnRuntime.engineTests = false
         VpnRuntime.set(VpnRuntime.Status.STOPPING)
         stopCore()
         VpnRuntime.set(VpnRuntime.Status.OFF, problem)

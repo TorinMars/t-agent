@@ -9,6 +9,9 @@
 //    wakes the poll (about 2 s after the first event of a burst). Without it the answer is exactly the one above, and an event never wakes the poll.
 //    A poll of an app older than this engine also asks services/android-apk.js for the newer app (`appPolled`): it starts the engine's fetch of its own
 //    version, or makes the event `app-update` once for an app the engine already has.
+//    `vpn=1` (an app whose VPN is on, "Lifecycle" in docs/design/vpn-engine-core.md): the poll counts that phone's VPN as on (services/vpn-core.js runs the
+//    twin core while it is), at its start and at its end, and the answer has `vpn: { testing, tested_ago_s }`: whether the engine tests the nodes and
+//    how long ago it last did, so the phone knows its choices are current without being woken for it.
 //  - GET /api/android-notices/devices   { devices: [{ name, app_version, connected, last_seen }] } for the notifier card of the page.
 const express = require('express');
 const { defaultNotices, appFromHeaders, WAIT_MAX_SECONDS } = require('../services/android-notices');
@@ -25,6 +28,11 @@ function createAndroidNoticesRouter(options = {}) {
       console.warn(`Android notices: ${error && error.message}`);
     }
   };
+  // The twin core is told about a phone whose VPN is on; never fails the poll.
+  const vpnCore = () => (options.vpnCore || require('../services/vpn-core').sharedVpnCore());
+  const phoneVpn = () => {
+    try { vpnCore().phoneVpn(); } catch (error) { console.warn(`Android notices: ${error && error.message}`); }
+  };
   const router = express.Router();
   router.use(options.clientOrigin || require('../middleware/client-origin'), options.requireAuth || require('../middleware/auth'));
   const ownerOf = req => (req.session && req.session.user && req.session.user.login) || '';
@@ -34,16 +42,19 @@ function createAndroidNoticesRouter(options = {}) {
   });
 
   router.get('/', async (req, res) => {
-    const { after, wait, events } = req.query;
+    const { after, wait, events, vpn } = req.query;
     if (after !== undefined && !(typeof after === 'string' && WHOLE.test(after))) return res.status(400).json({ error: 'INVALID_AFTER' });
     if (wait !== undefined && !(typeof wait === 'string' && WHOLE.test(wait))) return res.status(400).json({ error: 'INVALID_WAIT' });
     if (events !== undefined && events !== '0' && events !== '1') return res.status(400).json({ error: 'INVALID_EVENTS' });
+    if (vpn !== undefined && vpn !== '0' && vpn !== '1') return res.status(400).json({ error: 'INVALID_VPN' });
+    const vpnOn = vpn === '1' && events === '1';
     const seconds = Math.min(wait === undefined ? 0 : Number(wait), WAIT_MAX_SECONDS);
     const owner = ownerOf(req);
     const notices = queue();
     const app = appFromHeaders(req.get('user-agent'), req.get('x-t-agent-device'));
     const end = notices.begin(owner, app);
     if (app) appPolled(app.version);
+    if (vpnOn) phoneVpn();
     const handle = notices.wait(owner, after === undefined ? undefined : Number(after), seconds * 1000, { events: events === '1' });
     let closed = false;
     // The request ended before an answer (the app went away, or its network dropped): the waiter is freed and the poll counts as ended.
@@ -52,6 +63,10 @@ function createAndroidNoticesRouter(options = {}) {
       const answer = await handle.promise;
       if (closed || answer === null) return undefined;
       res.set('Cache-Control', 'no-store');
+      if (vpnOn) {
+        phoneVpn();
+        try { return res.json({ ...answer, vpn: vpnCore().pollInfo() }); } catch { return res.json(answer); }
+      }
       return res.json(answer);
     } finally {
       end();

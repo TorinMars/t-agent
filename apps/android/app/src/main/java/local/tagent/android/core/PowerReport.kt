@@ -29,6 +29,11 @@ data class PowerCounts(
     val screenOffMs: Long = 0L,
     /** The engine's events the live connection ran, per topic ("Events" in docs/design/android-app.md). */
     val events: Map<String, Long> = emptyMap(),
+    /**
+     * More counts by name ([EXTRA_NAMES]): the engine's node choices applied and the phone's own test rounds ("Node tests" in
+     * docs/design/vpn-engine-core.md). A 16th field of the record; a record without it still reads.
+     */
+    val extra: Map<String, Long> = emptyMap(),
 ) {
     /** These counts with [other]'s added (its [sinceMs] is ignored): what one process counted before it read the saved record. */
     fun plus(other: PowerCounts): PowerCounts = PowerCounts(
@@ -36,31 +41,52 @@ data class PowerCounts(
         rowSkipped + other.rowSkipped, coreStarts + other.coreStarts, coreEnded + other.coreEnded, skipEvents + other.skipEvents, skipScans + other.skipScans,
         skipContentOn + other.skipContentOn, pagePauses + other.pagePauses, screenOffMs + other.screenOffMs,
         (events.keys + other.events.keys).associateWith { (events[it] ?: 0L) + (other.events[it] ?: 0L) },
+        (extra.keys + other.extra.keys).associateWith { (extra[it] ?: 0L) + (other.extra[it] ?: 0L) },
     )
 
-    /** The 14 numbers, and the events as `topic:count|topic:count` (left out while there are none, so a record without events is the old one). */
-    fun encode(): String = (
-        listOf(
+    /**
+     * The 14 numbers, the events as `topic:count|topic:count`, and the [extra] counts the same way. The events are left out while there are none and
+     * nothing follows them, so a record without events is the old one; with extra counts they are written (maybe empty) to keep the 16th field's place.
+     */
+    fun encode(): String {
+        val numbers = listOf(
             sinceMs, polls, pollHeldMs, pollCuts, networkChanges, rowPosts, rowSkipped, coreStarts, coreEnded, skipEvents, skipScans, skipContentOn, pagePauses, screenOffMs,
-        ).map { it.toString() } + (if (events.isEmpty()) emptyList() else listOf(events.toSortedMap().entries.joinToString("|") { "${it.key}:${it.value}" }))
-        ).joinToString(",")
+        ).map { it.toString() }
+        val pairs = { map: Map<String, Long> -> map.toSortedMap().entries.joinToString("|") { "${it.key}:${it.value}" } }
+        val tail = when {
+            extra.isNotEmpty() -> listOf(pairs(events), pairs(extra))
+            events.isNotEmpty() -> listOf(pairs(events))
+            else -> emptyList()
+        }
+        return (numbers + tail).joinToString(",")
+    }
 
     companion object {
         private const val FIELDS = 14
         private val TOPIC = Regex("^[a-z0-9-]{1,40}$")
+        /** The names of [extra]. */
+        const val NODES_APPLIED = "nodes-applied"
+        const val OWN_TEST_ROUNDS = "own-test-rounds"
 
-        /** The record of [encode] (with or without its events); null for anything else (the counters then start again). */
-        fun decode(text: String?): PowerCounts? {
-            val parts = text?.split(',') ?: return null
-            if (parts.size != FIELDS && parts.size != FIELDS + 1) return null
-            val n = parts.take(FIELDS).map { it.toLongOrNull()?.takeIf { value -> value >= 0 } ?: return null }
-            val events = if (parts.size == FIELDS) emptyMap() else parts[FIELDS].split('|').associate { entry ->
+        /** `name:count|name:count` (empty: none); null when it is not that. */
+        private fun pairs(text: String): Map<String, Long>? {
+            if (text.isEmpty()) return emptyMap()
+            return text.split('|').associate { entry ->
                 val pair = entry.split(':')
                 val count = pair.getOrNull(1)?.toLongOrNull()?.takeIf { it >= 0 }
                 if (pair.size != 2 || !TOPIC.matches(pair[0]) || count == null) return null
                 pair[0] to count
             }
-            return PowerCounts(n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[7], n[8], n[9], n[10], n[11], n[12], n[13], events)
+        }
+
+        /** The record of [encode] (with or without its events and extra counts); null for anything else (the counters then start again). */
+        fun decode(text: String?): PowerCounts? {
+            val parts = text?.split(',') ?: return null
+            if (parts.size !in FIELDS..FIELDS + 2) return null
+            val n = parts.take(FIELDS).map { it.toLongOrNull()?.takeIf { value -> value >= 0 } ?: return null }
+            val events = if (parts.size > FIELDS) pairs(parts[FIELDS]) ?: return null else emptyMap()
+            val extra = if (parts.size > FIELDS + 1) pairs(parts[FIELDS + 1]) ?: return null else emptyMap()
+            return PowerCounts(n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[7], n[8], n[9], n[10], n[11], n[12], n[13], events, extra)
         }
     }
 }
@@ -91,6 +117,13 @@ object PowerReport {
         val total = events.values.sum()
         if (total == 0L) return "Engine events: none"
         return "Engine events: $total (" + events.toSortedMap().filterValues { it > 0 }.entries.joinToString(", ") { "${it.key} ${it.value}" } + ")"
+    }
+
+    /** "VPN node tests: 3 choices of the engine applied, 1 test round of this phone": what the engine's tests saved and what the phone still did. */
+    fun nodesLine(extra: Map<String, Long>): String {
+        val applied = extra[PowerCounts.NODES_APPLIED] ?: 0L
+        val own = extra[PowerCounts.OWN_TEST_ROUNDS] ?: 0L
+        return "VPN node tests: $applied ${if (applied == 1L) "choice" else "choices"} of the engine applied, $own test ${if (own == 1L) "round" else "rounds"} of this phone"
     }
 
     fun waitLine(wait: PowerWait?): String {
@@ -124,6 +157,7 @@ object PowerReport {
             "Page timers paused in the background: ${counts.pagePauses}",
             "Screen off: ${duration(counts.screenOffMs + screenOffNowMs)}",
             eventsLine(counts.events),
+            nodesLine(counts.extra),
         )
     }
 }

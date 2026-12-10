@@ -14,8 +14,11 @@ object MihomoApi {
 
     class Proxy(val name: String, val type: String, val delayMs: Int?)
 
-    /** A group of proxies: `now` is the chosen one; only a Selector can be changed by the person. */
-    class Group(val name: String, val type: String, val now: String?, val proxies: List<Proxy>) {
+    /**
+     * A group of proxies: `now` is the chosen one; only a Selector can be changed by the person. `testUrl` is the group's test address (url-test, fallback,
+     * load-balance); `fixed` the proxy a url-test or fallback group is pinned to (the main engine's choice), or null.
+     */
+    class Group(val name: String, val type: String, val now: String?, val proxies: List<Proxy>, val testUrl: String? = null, val fixed: String? = null) {
         val selectable: Boolean get() = type == "Selector"
     }
 
@@ -28,7 +31,7 @@ object MihomoApi {
     fun configsPath(): String = "/configs"
     fun selectPath(group: String): String = "/proxies/${encode(group)}"
     fun delayPath(proxy: String): String = "/proxies/${encode(proxy)}/delay?timeout=$DELAY_TIMEOUT_MS&url=${encode(DELAY_TEST_URL)}"
-    fun groupDelayPath(group: String): String = "/group/${encode(group)}/delay?timeout=$DELAY_TIMEOUT_MS&url=${encode(DELAY_TEST_URL)}"
+    fun groupDelayPath(group: String, url: String = DELAY_TEST_URL): String = "/group/${encode(group)}/delay?timeout=$DELAY_TIMEOUT_MS&url=${encode(url)}"
 
     fun modeBody(mode: String): String = Json.write(mapOf("mode" to mode))
     fun logLevelBody(level: String): String = Json.write(mapOf("log-level" to level))
@@ -48,7 +51,11 @@ object MihomoApi {
             val type = entry["type"] as? String ?: return@mapNotNull null
             val members = entry["all"] as? List<*> ?: return@mapNotNull null
             if (type !in GROUP_TYPES || key !is String) return@mapNotNull null
-            Group(key, type, entry["now"] as? String, members.filterIsInstance<String>().map { proxyOf(it) })
+            Group(
+                key, type, entry["now"] as? String, members.filterIsInstance<String>().map { proxyOf(it) },
+                (entry["testUrl"] as? String)?.takeIf { it.startsWith("http://") || it.startsWith("https://") },
+                (entry["fixed"] as? String)?.takeIf { it.isNotEmpty() },
+            )
         }
         val order = (all["GLOBAL"] as? Map<*, *>)?.get("all") as? List<*> ?: emptyList<Any?>()
         val rank = order.filterIsInstance<String>().withIndex().associate { it.value to it.index }

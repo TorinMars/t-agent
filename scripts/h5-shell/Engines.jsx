@@ -613,9 +613,22 @@ export function DeviceGroups({ state, ui, infoRequest = null, request = null }) 
     ui.notify(t('Saved'), 'success'); // a message of its own, not a line at the bottom of the list
   };
   const restartHere = Boolean(localRestart) && !state.pane; // a pane leaves restarts to the top page, as it does updates
+  // Remove with Undo ("Deleting and undo" in docs/design/deleting-and-undo.md): a plain connection goes at once and this engine keeps it for Undo; a
+  // service link keeps its own dialog (it is undone on both engines), and an engine without the route gets the question as before.
   const remove = async server => {
     const link = linkOf(server);
     if (link) { setUnlinking(link); return; }
+    try {
+      await ui.undoableDelete.run({
+        text: t('Connection removed'),
+        remove: () => api('POST', `/api/remote-servers/${server.id}/undoable-delete`),
+        gone: () => changed(`remote:${server.id}`),
+        restore: async () => { await api('POST', `/api/remote-servers/${server.id}/undo-delete`); await changed(null); },
+        fallback: { open: () => { void removeAsking(server); } },
+      });
+    } catch (error) { say(failure(error), true); }
+  };
+  const removeAsking = async server => {
     if (!await confirmAsk({ title: t('Remove this connection?'), body: [{ raw: server.name }, t('Remote data is not deleted.')], confirmLabel: t('Remove'), destructive: true })) return;
     try { await api('DELETE', `/api/remote-servers/${server.id}`); await changed(`remote:${server.id}`); ui.notify(t('Removed'), 'success'); }
     catch (error) { say(failure(error), true); }

@@ -49,6 +49,7 @@ import {
   WEEKDAYS, SCHEDULE_CAPABILITY, SNOOZE_CAPABILITY, applyChange, engineHas, isDueReminder, isPaused, localInstanceOf, localStamp, momentOf, momentTokens, needsCount, tagItem, thenOf, timedSections, whenChoices, whenText,
 } from './attention-model.mjs';
 import { reasonBody, rejectBody } from './attention-undo.mjs';
+import { undoOn } from './undoable-delete.mjs';
 import { PickTimeDialog } from './AttentionLater.jsx';
 import {
   DURATIONS, FREQUENCIES, MIDNIGHT_ERROR, OCCASIONS, durationApplies, durationChoice, durationFromEnd, durationOn, formEnd, hasSchedule, retryActions, scheduleForm, scheduleFromForm,
@@ -1097,6 +1098,24 @@ function EditDialog({ item, items, fields, movable, tag, owner, state, wide, ui,
     }
     finally { setBusy(false); }
   };
+  // Delete with Undo ("Deleting and undo" in docs/design/deleting-and-undo.md): a task without sub-tasks and without a script goes at once, and the
+  // capsule "Task deleted" offers Undo. The question stays for the rest (the sub-tasks' choice, a script's permissions, a copy whose owner is away,
+  // an engine without the route), and it comes too when the engine refuses.
+  const askFirst = subCount > 0 || Boolean(item.copy) || (thenOf(item) || {}).kind === 'script' || undoOn(state.sources, engineOf(item), 'attention-task') === false;
+  const removeNow = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      const result = await ui.undoableDelete.run({
+        text: t('Task deleted'),
+        remove: () => ui.actions.attentionDeleteUndoable(key),
+        restore: () => ui.actions.attentionUndoDelete(key),
+        fallback: { open: () => setConfirming(true) },
+      });
+      if (result.removed) onClose();
+    } catch (failure) { setError(`${t('Could not delete')}: ${errorText(failure)}`); }
+    finally { setBusy(false); }
+  };
   const addSubtask = async () => {
     const title = subTitle.trim();
     if (!title || busy) return;
@@ -1288,7 +1307,7 @@ function EditDialog({ item, items, fields, movable, tag, owner, state, wide, ui,
         {error ? <DialogError id="h5-attention-edit-error" sx={{ mt: 0 }}>{error}</DialogError> : null}
       </DialogContent>
       <DialogActions>
-        <Button id="h5-attention-edit-delete" color="error" disabled={busy} onClick={() => setConfirming(true)} sx={{ mr: 'auto' }}>{t('Delete')}</Button>
+        <Button id="h5-attention-edit-delete" color="error" disabled={busy} onClick={() => { if (askFirst) setConfirming(true); else void removeNow(); }} sx={{ mr: 'auto' }}>{t('Delete')}</Button>
         <Button id="h5-attention-edit-cancel" onClick={() => requestClose()}>{t('Cancel')}</Button>
         <Button id="h5-attention-edit-save" type="submit" variant="contained" disabled={busy}>{t('Save')}</Button>
       </DialogActions>

@@ -31,6 +31,15 @@ export function askInstead(error) {
 }
 const GONE = new Set(['MEMORY_NOT_FOUND', 'REMOTE_NOT_FOUND', 'Chat not found', 'DELETE_NOT_UNDOABLE']);
 
+// Whether an engine of the page's list deletes `kind` with Undo: true for this machine's own engine, the capability `delete:undo:<kind>` of a linked
+// one, null while its capabilities are not known (the page tries, and a refusal brings the question).
+export function undoOn(sources, engine, kind) {
+  if (engine === 'local') return true;
+  const source = (Array.isArray(sources) ? sources : []).find(entry => entry && entry.key === engine);
+  if (!source || !Array.isArray(source.capabilities)) return null;
+  return source.capabilities.includes(`delete:undo:${kind}`);
+}
+
 // The text of a group's capsule: one deletion says its own sentence, several say how many.
 export const groupText = entries => (entries.length === 1 ? entries[0].text : `${entries.length} deleted`);
 

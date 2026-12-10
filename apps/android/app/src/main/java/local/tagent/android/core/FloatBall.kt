@@ -114,13 +114,21 @@ object SwipeRules {
      * where that way has one action only ([Recognition]: the sideways ways share one pair of slots).
      */
     fun reach(recognition: Recognition, x: Float, y: Float, screen: Area, density: Float, longs: LongDistances): Reach {
-        fun long(split: Boolean, room: Float, dp: Int): Float? = if (split) longAt(room, density, dp.toFloat()) else null
+        fun long(split: Boolean, way: Region, dp: Int): Float? = if (split) longAt(roomAt(way, x, y, screen), density, dp.toFloat()) else null
         return Reach(
-            left = long(recognition.sideSplit, x - screen.left, longs.left),
-            right = long(recognition.sideSplit, screen.right - x, longs.right),
-            up = long(recognition.upSplit, y - screen.top, longs.up),
-            down = long(recognition.downSplit, screen.bottom - y, longs.down),
+            left = long(recognition.sideSplit, Region.LEFT, longs.left),
+            right = long(recognition.sideSplit, Region.RIGHT, longs.right),
+            up = long(recognition.upSplit, Region.UP, longs.up),
+            down = long(recognition.downSplit, Region.DOWN, longs.down),
         )
+    }
+
+    /** The room, in px, between the point (x, y) and the edge of [screen] in the direction of [way]. */
+    fun roomAt(way: Region, x: Float, y: Float, screen: Area): Float = when (way) {
+        Region.LEFT -> x - screen.left
+        Region.RIGHT -> screen.right - x
+        Region.UP -> y - screen.top
+        Region.DOWN -> screen.bottom - y
     }
 
     /**

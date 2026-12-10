@@ -11,6 +11,7 @@ import android.view.View
 import androidx.core.content.ContextCompat
 import local.tagent.android.core.Area
 import local.tagent.android.core.GestureAction
+import local.tagent.android.core.MeasureLine
 import local.tagent.android.core.NodeKind
 import kotlin.math.hypot
 
@@ -68,6 +69,16 @@ class MouseView(context: Context) : View(context) {
         strokeWidth = 1f * density
         color = BallView.EDGE
     }
+    private val measureStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = MEASURE_STROKE_DP * density
+        strokeCap = Paint.Cap.ROUND
+        color = primary
+    }
+    private val measureDot = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = primary
+    }
     private val arc = RectF()
     private val at = IntArray(2)
 
@@ -103,6 +114,14 @@ class MouseView(context: Context) : View(context) {
             invalidate()
         }
 
+    /** While App settings is choosing a long swipe's distance: the line from the ball to the threshold ("Touch and distances"); null: none. */
+    var measure: MeasureLine? = null
+        set(value) {
+            if (field == value) return
+            field = value
+            invalidate()
+        }
+
     /** The sign's centre in screen px, the action's icon and its words (the content description: "Back", "Home", ...). */
     data class Sign(val x: Float, val y: Float, val icon: Int, val words: Int)
 
@@ -115,6 +134,7 @@ class MouseView(context: Context) : View(context) {
         locked?.let { (box, kind) -> node.highlight(canvas, box, kind) }
         selection?.let { region.draw(canvas, it) }
         sign?.let { drawSign(canvas, it) }
+        measure?.let { drawMeasure(canvas, it) }
         if (opacity > 0f) {
             val alpha = (opacity * 255).toInt().coerceIn(0, 255)
             // The dashed line, from the cursor to the ball's edge (the ball's own window is under this one).
@@ -142,6 +162,13 @@ class MouseView(context: Context) : View(context) {
         canvas.restore()
     }
 
+    // The measuring line: 2 dp in the primary colour with round caps, the end tick across it at the threshold and a dot at the start (vectors, no bitmap).
+    private fun drawMeasure(canvas: Canvas, m: MeasureLine) {
+        canvas.drawLine(m.startX, m.startY, m.endX, m.endY, measureStroke)
+        canvas.drawLine(m.tickAX, m.tickAY, m.tickBX, m.tickBY, measureStroke)
+        canvas.drawCircle(m.startX, m.startY, MEASURE_DOT_DP * density, measureDot)
+    }
+
     // The sign: a 28 dp disc of the card's surface with its hairline edge, and the action's 18 dp icon in the light ink.
     private fun drawSign(canvas: Canvas, sign: Sign) {
         val r = SIGN_DP / 2f * density
@@ -160,6 +187,10 @@ class MouseView(context: Context) : View(context) {
         const val SIGN_ICON_DP = 18f
         const val SIGN_GAP_DP = 36f
         const val SIGN_ALPHA = 0.92f
+
+        /** The measuring line's width and the radius of the dot at its start ([measure]). */
+        const val MEASURE_STROKE_DP = 2f
+        const val MEASURE_DOT_DP = 3f
 
         /** The icon of each action's sign (self-drawn 24 dp vectors, outlined, 1.5 stroke); null for None and the tool (no sign). */
         fun iconOf(action: GestureAction): Int? = when (action) {

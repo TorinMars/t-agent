@@ -240,4 +240,70 @@ class BallSizesTest {
         assertEquals("right: 45 dp is still short", GestureSlot.SIDE_SHORT, lift(45f * d))
         assertEquals("right: long from 120 dp", GestureSlot.SIDE_LONG, lift(125f * d))
     }
+
+    // ---- The measuring line of a long distance ----
+
+    @Test
+    fun onlyTheFourLongDistancesMeasureAWay() {
+        assertEquals(Region.LEFT, BallSize.LONG_LEFT.way)
+        assertEquals(Region.RIGHT, BallSize.LONG_RIGHT.way)
+        assertEquals(Region.UP, BallSize.LONG_UP.way)
+        assertEquals(Region.DOWN, BallSize.LONG_DOWN.way)
+        assertNull(BallSize.LINE_WIDTH.way)
+        assertNull(BallSize.LINE_HEIGHT.way)
+    }
+
+    @Test
+    fun theLineStartsAtTheBallAndIsAsLongAsTheThreshold() {
+        // Mid screen: the whole chosen distance, along the way's own direction, the tick across it.
+        val x = 540f
+        val y = 1200f
+        for ((size, way) in listOf(BallSize.LONG_LEFT to Region.LEFT, BallSize.LONG_RIGHT to Region.RIGHT, BallSize.LONG_UP to Region.UP, BallSize.LONG_DOWN to Region.DOWN)) {
+            val line = LongLine.at(way, 96, x, y, screen, d)
+            assertEquals(size.name, x, line.startX, 0.01f)
+            assertEquals(size.name, y, line.startY, 0.01f)
+            assertEquals(size.name, x + way.dirX * 96f * d, line.endX, 0.01f)
+            assertEquals(size.name, y + way.dirY * 96f * d, line.endY, 0.01f)
+            assertEquals("the tick is 12 dp long", LongLine.TICK_DP * d, kotlin.math.hypot(line.tickBX - line.tickAX, line.tickBY - line.tickAY), 0.01f)
+            assertEquals("the tick is centred on the end", line.endX, (line.tickAX + line.tickBX) / 2f, 0.01f)
+            assertEquals(line.endY, (line.tickAY + line.tickBY) / 2f, 0.01f)
+            val along = (line.endX - line.startX) * (line.tickBX - line.tickAX) + (line.endY - line.startY) * (line.tickBY - line.tickAY)
+            assertEquals("the tick is across the line", 0f, along, 0.01f)
+        }
+    }
+
+    @Test
+    fun theLineIsTheThresholdASwipeReallyNeedsAtThatPlace() {
+        // The ball at the left edge's home, 20 dp in: toward the edge the room is 20 dp, so the threshold is the 32 dp floor; the other way the whole 72.
+        val x = 24f * d
+        val y = 1500f
+        assertEquals(32, LongLine.effectiveDp(Region.LEFT, 72, x, y, screen, d))
+        assertEquals(72, LongLine.effectiveDp(Region.RIGHT, 72, x, y, screen, d))
+        // The same number the touch uses.
+        val r = SwipeRules.reach(all, x, y, screen, d, LongDistances.DEFAULT)
+        assertEquals(r.left!!, LongLine.lengthPx(Region.LEFT, 72, x, y, screen, d), 0.01f)
+        assertEquals(r.right!!, LongLine.lengthPx(Region.RIGHT, 72, x, y, screen, d), 0.01f)
+        assertEquals(r.up!!, LongLine.lengthPx(Region.UP, 72, x, y, screen, d), 0.01f)
+        assertEquals(r.down!!, LongLine.lengthPx(Region.DOWN, 72, x, y, screen, d), 0.01f)
+        // Near an edge the room shortens it: 60 dp of room leaves 48 dp, a chosen 120 dp is cut to it; a chosen 40 dp is not.
+        val near = 60f * d
+        assertEquals(48, LongLine.effectiveDp(Region.LEFT, 120, near, y, screen, d))
+        assertEquals(40, LongLine.effectiveDp(Region.LEFT, 40, near, y, screen, d))
+        // It follows the chosen value.
+        assertTrue(LongLine.lengthPx(Region.UP, 160, 540f, 1200f, screen, d) > LongLine.lengthPx(Region.UP, 80, 540f, 1200f, screen, d))
+    }
+
+    @Test
+    fun theLineEndsInsideTheScreenEvenWhereThereIsNoRoom() {
+        // A ball at the very edge: the threshold is the 32 dp floor, which the screen does not have; the line stops at the glass.
+        val atEdge = LongLine.at(Region.LEFT, 160, 4f * d, 1200f, screen, d)
+        assertEquals(0f, atEdge.endX, 0.01f)
+        assertEquals(1200f, atEdge.endY, 0.01f)
+        val atTop = LongLine.at(Region.UP, 160, 540f, 10f, screen, d)
+        assertEquals(0f, atTop.endY, 0.01f)
+        val atBottom = LongLine.at(Region.DOWN, 160, 540f, screen.bottom - 3f, screen, d)
+        assertEquals(screen.bottom, atBottom.endY, 0.01f)
+        val atRight = LongLine.at(Region.RIGHT, 160, screen.right - 3f, 1200f, screen, d)
+        assertEquals(screen.right, atRight.endX, 0.01f)
+    }
 }

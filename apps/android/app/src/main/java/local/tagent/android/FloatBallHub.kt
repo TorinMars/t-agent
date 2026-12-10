@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.Application
 import android.os.Bundle
 import android.os.SystemClock
+import local.tagent.android.core.BallSize
 import local.tagent.android.core.ShotHandoff
 import java.lang.ref.WeakReference
 
@@ -22,8 +23,14 @@ object FloatBallHub {
         /** App settings changed the ball's settings ("Show the ball", the status on the edge, the gestures). */
         fun settingsChanged()
 
-        /** App settings is choosing the size of the line's touch box: show its outline on the line at rest ([on]), or hide it. */
-        fun showBox(on: Boolean)
+        /**
+         * App settings is choosing [size] (its dialog is open) or no longer (null): the ball shows what the size measures, the outline of the line's touch
+         * box for the box's width and height, a line of the long swipe's length from the ball for a long distance (the ball comes out of the line for it).
+         */
+        fun showMeasure(size: BallSize?)
+
+        /** The long swipe's threshold in whole dp for the distance [dp] of [size] where the ball is now; null: no ball is shown, or [size] is not a distance. */
+        fun reachDp(size: BallSize, dp: Int): Int?
     }
 
     /** The ball, while the service runs and draws it. */
@@ -34,10 +41,13 @@ object FloatBallHub {
         listener?.settingsChanged()
     }
 
-    /** The dialog of the line's touch box width or height is open ([on]) or closed: the running ball outlines the box while it rests as a line. */
-    fun showBox(on: Boolean) {
-        listener?.showBox(on)
+    /** The dialog of a size is open ([size]) or closed (null): the running ball shows what it measures ([Listener.showMeasure]). */
+    fun showMeasure(size: BallSize?) {
+        listener?.showMeasure(size)
     }
+
+    /** What a long swipe of the distance [dp] needs where the ball is ([Listener.reachDp]); null when it cannot tell. */
+    fun reachDp(size: BallSize, dp: Int): Int? = listener?.reachDp(size, dp)
 
     // ---- T-Agent in front ("Open T-Agent" in "Gestures", docs/design/android-floating-ball.md) ----
 

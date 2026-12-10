@@ -384,6 +384,7 @@
     <string name="settings_float_ball_sizes">Touch and distances</string>
     <string name="settings_float_ball_size_value">%1$d dp</string>
     <string name="settings_float_ball_size_default">Default</string>
+    <string name="settings_float_ball_near_edge">Here near the edge: %1$d dp</string>
     <string name="settings_float_ball_line_width">Edge line touch width</string>
     <string name="settings_float_ball_line_height">Edge line touch height</string>
     <string name="settings_float_ball_long_left">Long swipe left distance</string>

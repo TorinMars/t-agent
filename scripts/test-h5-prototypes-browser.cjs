@@ -81,8 +81,8 @@ const call = async (api, method, url, body) => {
   return { status: res.status, body: text ? JSON.parse(text) : null };
 };
 
-async function openPage(browser, api, { viewport, touch = false, learn = true }) {
-  const context = await browser.newContext({ viewport, ...(touch ? { isMobile: true, hasTouch: true } : {}), ...(SHOTS ? { deviceScaleFactor: touch ? 3 : 1 } : {}) });
+async function openPage(browser, api, { viewport, touch = false, learn = true, reduced = false }) {
+  const context = await browser.newContext({ viewport, ...(reduced ? { reducedMotion: 'reduce' } : {}), ...(touch ? { isMobile: true, hasTouch: true } : {}), ...(SHOTS ? { deviceScaleFactor: touch ? 3 : 1 } : {}) });
   const page = await context.newPage();
   page.on('pageerror', error => pageErrors.push(error.message));
   const requests = [];
@@ -404,6 +404,24 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
       await page.locator('#h5-proto-comments-open').tap();
       await page.locator('#h5-proto-sheet .h5-proto-comment').waitFor({ state: 'visible' });
       await shot(page, 'comments-390');
+      // A drag down on the sheet's header closes it (the shared BottomSheet: "Bottom sheets" in docs/design/page-dialogs.md); a short drag springs back.
+      const cdp = await context.newCDPSession(page);
+      const sheetTop = async () => (await page.locator('#h5-proto-sheet .MuiDrawer-paper').boundingBox()).y;
+      const drag = async (from, to, name = '') => {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 195, y: from }] });
+        for (let i = 1; i <= 12; i += 1) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 195, y: from + ((to - from) * i) / 12 }] }); await page.waitForTimeout(16); }
+        if (name) await shot(page, name); // the sheet in the middle of the drag
+        await page.waitForTimeout(120);
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      };
+      await page.waitForTimeout(500); // the sheet has risen
+      const restTop = await sheetTop();
+      await drag(restTop + 30, restTop + 60);
+      await page.waitForFunction(([y]) => Math.abs(document.querySelector('#h5-proto-sheet .MuiDrawer-paper').getBoundingClientRect().top - y) < 1, [restTop]);
+      await drag(restTop + 30, restTop + 330, 'comments-dragged-390');
+      await page.locator('#h5-proto-sheet').waitFor({ state: 'detached' });
+      await page.locator('#h5-proto-comments-open').tap();
+      await page.locator('#h5-proto-sheet .h5-proto-comment').waitFor({ state: 'visible' });
       await page.locator('#h5-proto-sheet-close').tap();
       await page.locator('iframe.h5-proto-screen').tap({ position: { x: 120, y: 200 } });
       await page.locator('#h5-proto-compose-sheet').waitFor({ state: 'visible' });
@@ -419,6 +437,20 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
       await page.locator('#h5-protos').waitFor({ state: 'detached' });
       assert.ok(!requests.some(url => /evil\.test/.test(url)));
       await context.close();
+
+      // Reduce motion: the screen switch of the viewer slides no more (no animation on the screen), the comments sheet still opens and closes.
+      {
+        const calm = await openPage(browser, api, { viewport: { width: 390, height: 844 }, touch: true, learn: true, reduced: true });
+        await calm.page.evaluate(id => window.H5UI.actions.openPrototypes({ id }), made.id);
+        await calm.page.locator('iframe.h5-proto-screen').waitFor({ state: 'attached' });
+        await calm.page.locator('#h5-proto-overview, #h5-proto-more').first().waitFor({ state: 'visible' });
+        await calm.page.locator('#h5-proto-more').tap();
+        await calm.page.locator('#h5-proto-overview').tap();
+        await calm.page.locator('.h5-proto-card[data-screen="home"]').tap();
+        await calm.page.waitForFunction(() => document.querySelector('iframe.h5-proto-screen') && document.querySelector('iframe.h5-proto-screen').title === 'Menu');
+        assert.equal(await calm.page.evaluate(() => getComputedStyle(document.querySelector('iframe.h5-proto-screen')).animationName), 'none', 'reduce motion: the screen does not slide in');
+        await calm.context.close();
+      }
 
       // Learn off: the destination is in the bar, after Mind maps.
       const off = await openPage(browser, api, { viewport: { width: 390, height: 844 }, touch: true, learn: false });

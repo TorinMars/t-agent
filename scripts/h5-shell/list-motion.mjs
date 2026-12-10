@@ -13,7 +13,6 @@ import { planListMotion, remainingOffset } from './list-motion-plan.mjs';
 //   key     el -> the row's stable key (a data attribute)
 //   quiet   a value that changes when the list changes for a reason that must not animate: a search typed, a filter or a tab chosen. While it
 //           changes, the list changes at once.
-//   strip   attributes taken off a leaving row's copy, so nothing that looks for the rows finds it (its ids always go)
 //   scroller  a selector of the box the list scrolls in, when it is not the list itself (only the rows near the shown part animate)
 // The list element (`listRef`) holds the rows and is `position: relative` (a leaving row is drawn in it at its old place).
 //
@@ -74,12 +73,13 @@ function enterRow(el, opacity = 0) {
 }
 
 // A row that went: its own element (React is done with it) is drawn again where it was, under the rows, and fades out; then it is gone. It is inert,
-// hidden from assistive technology, and keeps no id or key attribute, so nothing that looks for rows finds it.
-function leaveRow(list, row, strip, ghosts, key) {
+// hidden from assistive technology, and keeps no id, no `aria-current` and no data attribute (in it either), so nothing that looks for rows finds it.
+function leaveRow(list, row, ghosts, key) {
   const el = row.node;
   if (el.isConnected || prefersReducedMotion()) return;
-  for (const node of [el, ...el.querySelectorAll('[id]')]) node.removeAttribute('id');
-  for (const node of [el, ...el.querySelectorAll(strip.map(name => `[${name}]`).join(',') || '*:not(*)')]) for (const name of strip) node.removeAttribute(name);
+  for (const node of [el, ...el.querySelectorAll('*')]) {
+    for (const name of node.getAttributeNames()) if (name === 'id' || name === 'aria-current' || name.startsWith('data-')) node.removeAttribute(name);
+  }
   el.setAttribute('data-motion-ghost', '');
   el.setAttribute('aria-hidden', 'true');
   el.inert = true;
@@ -125,7 +125,7 @@ export function useListMotion(listRef, spec) {
     const plan = planListMotion(before, after, { view: shownPart(list, spec.scroller ? list.closest(spec.scroller) : null), shown });
     for (const key of plan.stop) stopMove(after.get(key).node);
     if (plan.tooMany) return;
-    for (const key of plan.leave) leaveRow(list, before.get(key), spec.strip || [], m.ghosts, key);
+    for (const key of plan.leave) leaveRow(list, before.get(key), m.ghosts, key);
     for (const { key, from } of plan.move) moveRow(after.get(key).node, from);
     for (const key of plan.enter) {
       const ghost = m.ghosts.get(key); // the row comes back while its copy still fades (Undo): it starts from the copy's opacity

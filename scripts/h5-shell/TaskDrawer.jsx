@@ -543,7 +543,6 @@ const sessionsOf = row => row.closest('.h5-terminal-list');
 // with the last tasks instead of jumping under them).
 const LIST_ROWS = '.h5-task[data-ref], .h5-terminal-list[data-task] > .h5-terminal-row[data-session], #h5-archived';
 const listRowKey = el => (el.id === 'h5-archived' ? 'archived' : el.classList.contains('h5-task') ? `t\n${el.dataset.ref}` : `s\n${sessionsOf(el).dataset.task}\n${el.dataset.session}`);
-const GHOST_STRIP = ['data-ref', 'data-movable', 'data-session', 'data-task', 'data-hot', 'aria-current'];
 const SESSION_DRAG = {
   rows: list => [...list.querySelectorAll('.h5-terminal-list[data-task] > .h5-terminal-row[data-session]')],
   key: el => `${sessionsOf(el).dataset.task}\n${el.dataset.session}`,
@@ -886,7 +885,7 @@ function Panel({ ui, wide }) {
   const sessionDrag = useListDrag(listRef, floatRef, liveRef, ui, SESSION_DRAG);
   // Rows that come, go and open ("List motion" in docs/design/page-motion.md); after the drags, so a drop's own slide runs first and is left alone. A
   // search typed, a filter or the tab chosen changes the list at once.
-  useListMotion(listRef, { rows: LIST_ROWS, key: listRowKey, quiet: `${needle}\n${filter}\n${recent}`, strip: GHOST_STRIP });
+  useListMotion(listRef, { rows: LIST_ROWS, key: listRowKey, quiet: `${needle}\n${filter}\n${recent}` });
   const tasks = state.taskList && state.taskList.tasks;
   // The keyboard of the search ("Quick switcher" in docs/design/page-task-list.md): the matching session rows in the order drawn, one highlighted.
   const [hotKey, setHotKey] = useState(null);

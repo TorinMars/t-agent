@@ -1463,7 +1463,7 @@ function ListState({ id, icon, title, hint, children }) {
 
 // The scrolling list of the sections. It is drawn inside the sheet, so the drag (and its touchmove guard) is set up when the list is there.
 const PAGE_TRANSITION = { transition: FadeThrough };
-const ATTENTION_MOTION = { rows: '.h5-attention-node[data-key]', key: el => el.dataset.key, quiet: '', strip: ['data-key', 'data-movable'] };
+const ATTENTION_MOTION = { rows: '.h5-attention-node[data-key]', key: el => el.dataset.key, quiet: '' };
 function GroupList({ ui, attention, groups, home, timed, lineOf, laterOf, items, fieldsOf, movable, movableOf, tagOf, nameOf, dismiss, showClosed, setShowClosed, collapsed, toggleCollapsed, onOpen, act, busy, move, open, requests, onAnswerRequest, busyOf, sessionOf: sessionFor, shownOf, jump, hint }) {
   const listRef = useRef(null);
   const hostRef = useRef(null);

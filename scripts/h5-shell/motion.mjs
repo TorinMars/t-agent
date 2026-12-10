@@ -153,12 +153,15 @@ export function pageOut(el) {
   return play(el, 'page-out', [{ opacity: 1 }, { opacity: 0 }], { duration: DURATION.pageOut, easing: EASING.accelerate, exit: true });
 }
 
-// A page that is drawn while it is open and kept for its exit: `present` stays true after `open` turned false until `done()` (its exit ended).
+// A page that is drawn while it is open and kept for its exit: `present` stays true after `open` turned false until `done()` (its exit ended). With
+// reduce motion nothing is kept: an exit is not played, so the page goes with the state, in the same drawing.
 export function usePresence(open) {
+  const reduce = useReducedMotion();
   const [kept, setKept] = useState(open);
   if (open && !kept) setKept(true);
+  if (!open && kept && reduce) setKept(false);
   const done = useCallback(() => setKept(false), []);
-  return [open || kept, done];
+  return [open || (kept && !reduce), done];
 }
 
 // The motion of a destination page drawn as a plain element (not a MUI modal, which has its transition: theme.mjs `FadeThrough`), found by its id: it
@@ -183,7 +186,8 @@ export function usePageMotion(open, id, done, { scale = true, enabled = true } =
     el.inert = true;
     let live = true;
     animation.onfinish = () => { if (live) done(); };
-    return () => { live = false; };
+    // Opened again (then `done` changes nothing: it is open) or the page drawn another way meanwhile (the window got wide): it is not kept.
+    return () => { if (live) { live = false; done(); } };
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps -- `id`, `done` and `scale` are fixed for a page
 }
 

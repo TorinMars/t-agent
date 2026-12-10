@@ -20,7 +20,7 @@ import { TOUCH } from './theme.mjs';
 import { useStore } from './use-store.mjs';
 import { useListMotion } from './list-motion.mjs';
 
-const RECENT_MOTION = quiet => ({ rows: '.h5-recent-row[data-key]', key: el => el.dataset.key, quiet, scroller: '#h5-recent-list', strip: ['data-key', 'data-status', 'aria-current'] });
+const RECENT_MOTION = quiet => ({ rows: '.h5-recent-row[data-key]', key: el => el.dataset.key, quiet, scroller: '#h5-recent-list' });
 // What the tab reads; it is drawn only while the tab is shown (the By task tab reads none of it).
 const RECENT = state => ({ recent: state.recent, shownTarget: state.shownTarget, taskList: state.taskList, activity: state.terminalActivity, attention: state.attention, waitSince: state.waitSince, waitNames: state.waitNames });
 

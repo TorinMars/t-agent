@@ -2,6 +2,14 @@
 
 For the Claude / developer taking over: read `AGENTS.md` (development and release rules) and this file first, then start working.
 
+## Android app: a smaller APK and updates that fetch only what changed (task 326, 2026-12-10)
+
+- Why: the user: the APK was 29.4 MB, 80% of it the VPN core that every update downloads again although its bytes never change; from China the engine gets 29 MB from GitHub at about 20 KB/s.
+- Built (`docs/design/android-app-delta.md`): resource shrinking and only English and Chinese resources in the release build (on top of T-Music's R8); `build.js` checks every release build after R8 (classes of the manifest and XML, native methods, the app's resources), keeps R8's mapping in `apps/android/dist/mapping/`, and prints what a phone on the previous build fetches. Delta updates on the phone (`core/ApkDelta.kt`, `Updater.kt`: rebuilds the APK from the installed one plus Range requests to the engine, with resume) and on the engine (`services/apk-delta.js`, `services/android-apk.js`: the same against GitHub with its previous APK); any doubt falls back to the whole file, and the SHA-256 decides.
+- Pitfalls: `resourceConfigurations` must name each Chinese region (`zh` alone drops `zh-rCN`); task 325's Chinese folders must be among them. Obfuscation was measured (174 KB) and left out. The first update to this version still downloads whole files on the phone (the installed app has no delta code); the engine's fetch saves at once. A changed core or an AGP / JDK upgrade ends the saving silently: the build's note names it.
+- Proved: `ApkDeltaTest` (planner and download: padding, changed / added / stored entries, signing block, zip64, data descriptors, bounds, no Range, wrong hash, resume in the middle of each range), `test/apk-delta.test.js`, `test/android-apk.test.js` (the engine's delta against a fake GitHub, fallbacks, resume; the route's Range and If-Range), the release build with its checks and `lintVitalRelease`, GitHub's Range through its redirect (by hand).
+- NOT verified on a device (R8's areas first): the VPN with a real profile (YAML), the QR scan, pairing, the page's messages, both accessibility services, the tile, Material screens, T-Music, a stack trace; then an update from this version to the next downloading only a few MB and installing, a forced fallback (engine without Range) installing, an interrupted download continuing. The list is in "What a phone must prove" in `docs/design/android-app-delta.md`.
+
 ## T-Music, the Android app's music player (task 321, 2026-12-10)
 
 - Why: the user: a music player of its own in the Android app for the music on the phone, native, playing in the background with lock-screen, notification and headset controls; songs, search, shuffle, repeat, playlists and favourites, albums and artists, lyrics.

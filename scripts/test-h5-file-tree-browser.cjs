@@ -48,7 +48,8 @@ for (let i = 0; i < 450; i += 1) CONTENT[`big/f-${pad(i)}.txt`] = `file ${i}\n`;
 
 async function openPage(browser, { viewport, touch = true }) {
   const scale = SHOTS && touch ? { deviceScaleFactor: 3 } : {};
-  const context = await browser.newContext({ viewport, ...(touch ? { isMobile: true, hasTouch: true } : {}), ...scale });
+  // The top sheets are checked to leave through the top (a slide), so this script names `reducedMotion`: the runner's preload (reduced motion for every browser script) leaves it alone. With reduced motion a sheet fades instead of sliding ("Motion" in docs/design/page-motion.md; scripts/test-h5-motion-sheets-browser.cjs).
+  const context = await browser.newContext({ viewport, reducedMotion: 'no-preference', ...(touch ? { isMobile: true, hasTouch: true } : {}), ...scale });
   const page = await context.newPage();
   const errors = [];
   const lists = []; // "<base> <path>@<offset>" of every list request

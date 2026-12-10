@@ -125,6 +125,13 @@ async function openPage(browser, size) {
   const openDialog = async (title, want = CHOICES) => {
     await pressAdd(title);
     await choices.first().waitFor();
+    const top = await choices.first().evaluate(node => node.getBoundingClientRect().top);
+    // "Run a command when it starts" is a chunk of its own: the room of its button is kept while it loads, so the choices do not move when it arrives
+    // (a service that cannot run a start command adds its note under the button, a line that is meant to move them).
+    if (want === CHOICES) {
+      await page.locator('#h5-start-command').waitFor();
+      if (!(await page.locator('#h5-start-command-note').count())) assert.equal(await choices.first().evaluate(node => node.getBoundingClientRect().top), top, `${size}: the choices stay where they were when the start command button arrives`);
+    }
     await settled(page); // the dialog has finished fading in
     assert.deepEqual(await choices.locator('.h5-choice-label').allTextContents(), want, `${size}: the choices`);
   };

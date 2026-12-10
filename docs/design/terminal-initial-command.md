@@ -33,7 +33,7 @@ Empty means exactly the behaviour before this feature.
 
 - `NewSessionDialog` in `scripts/h5-shell/TaskDrawer.jsx` (opened by the "+" of a task, "New session" in the empty terminal area and Cmd/Ctrl+Shift+O)
   has, under the name field and on the first list only (`StartCommand` in `scripts/h5-shell/screen-start-command.jsx`, a chunk of its own loaded by `lazy-screens.jsx` when the dialog opens, so the first screen does not grow), the text button "Run a command when it starts" (`#h5-start-command-toggle`, a chevron,
-  `aria-expanded`, 44px in touch mode). Folded at every opening. Unfolded: a multiline monospace field (`#h5-start-command-input`,
+  `aria-expanded`, 44px in touch mode). The button's room (`#h5-start-command-slot`: 8px margin and the button) is kept while its chunk loads, so the choices below do not move when it arrives (`scripts/test-h5-create-dialogs-browser.cjs` checks it). Folded at every opening. Unfolded: a multiline monospace field (`#h5-start-command-input`,
   2 to 6 rows, `maxlength` 4,000, helper text "Typed into the shell every time this session starts, then Enter. The terminal stays open.") and a "Recent" text
   button (`#h5-start-command-recent`) whose menu lists the last 10 commands (one line each, lines joined with ⏎); a pick fills the field.
 - Enter in the field is a new line; Cmd/Ctrl+Enter makes New Terminal. While a command is typed (unfolded and not blank) the other kinds are greyed

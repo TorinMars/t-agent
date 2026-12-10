@@ -38,11 +38,15 @@ import { overlay } from './Columns.jsx';
 import TextField from './TextField.jsx';
 import { FadeThrough, TOUCH } from './theme.mjs';
 import { BottomSheet } from './BottomSheet.jsx';
+import { DeviceFrame, useSize } from './PrototypeFrame.jsx';
+import { agoText, screensText, tf } from './prototype-words.mjs';
+import { CompareView } from './PrototypeCompare.jsx';
+import { ComparePicker, VersionsPanel } from './PrototypeVersions.jsx';
 import { useReducedMotion, usePageMotion, usePresence, pageIn } from './motion.mjs';
 import { useListMotion } from './list-motion.mjs';
 import { copyText } from './copy-text.mjs';
 import {
-  DEVICES, DEVICE_NAMES, POLL_MS, agoParts, countOpen, fitScale, flowOf, frameOf, groupComments, keepFlow, linkOf, pinPlace, reviseNotice, roundFraction, sessionFor, sessionName,
+  DEVICES, DEVICE_NAMES, POLL_MS, countOpen, fitScale, flowOf, frameOf, groupComments, keepFlow, linkOf, pinPlace, reviseNotice, roundFraction, sessionFor, sessionName,
   sourceKeyOf, srcdocOf, stepBack, stepTo,
 } from './prototypes-model.mjs';
 
@@ -54,7 +58,6 @@ import {
 // tells the page (a link to another screen, a click in comment mode) is read from `message` events that come from that iframe's window and from nothing else.
 // Nothing of a screen is ever put into this page's own DOM.
 
-const tf = (template, ...values) => t(template).replace(/\{(\d)\}/g, (all, number) => String(values[Number(number) - 1]));
 // A phone page: from the top of the window to the bottom navigation, like the Learn page.
 const PHONE_ROOT = { top: 0, bottom: 'auto', height: 'calc(var(--h5-height, 100dvh) - var(--h5-bnav-space, 0px))', transform: 'translateZ(0)' };
 const PAPER = { backgroundImage: 'none', bgcolor: 'background.default' };
@@ -65,16 +68,7 @@ const DEVICE_ICON = { phone: 'devicePhone', tablet: 'deviceTablet', desktop: 'de
 const DEVICE_WORD = { phone: 'Phone', tablet: 'Tablet', desktop: 'Desktop' };
 const SCREEN_ID = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 
-function agoText(iso) {
-  const [kind, value] = agoParts(iso);
-  if (kind === 'now') return t('just now');
-  if (kind === 'min') return tf('{1} min ago', value);
-  if (kind === 'hour') return tf('{1} h ago', value);
-  if (kind === 'day') return tf(value === 1 ? '{1} day ago' : '{1} days ago', value);
-  return value;
-}
 const editedText = iso => tf('Edited {1}', agoText(iso));
-const screensText = count => (count === 1 ? t('1 screen') : tf('{1} screens', count));
 
 // A destination: it fades through in, and once closed it stays drawn (inert) for its short fade out ("The page's own motion" in docs/design/page-motion.md).
 export function PrototypesPage({ state, ui }) {
@@ -126,6 +120,9 @@ function Prototypes({ state, ui, shown, done }) {
   }, [target && target.seq]); // eslint-disable-line react-hooks/exhaustive-deps -- once per link
   const closeViewer = useCallback(() => { setView({ id: '', screen: '' }); void list.reload(); }, [list.reload]); // eslint-disable-line react-hooks/exhaustive-deps
   const open = Boolean(view.id);
+  // What the viewer takes back first (the compare view, an older version) before Back or Escape closes it: it sets this to a function that returns true when it did.
+  const stepBackRef = useRef(null);
+  const backOrClose = useCallback(() => { if (stepBackRef.current && stepBackRef.current()) return; closeViewer(); }, [closeViewer]);
   // The viewer of a computer fades in over the list when it is opened from it (not with the page, which fades itself).
   const settled = useRef(false);
   useLayoutEffect(() => {
@@ -135,9 +132,9 @@ function Prototypes({ state, ui, shown, done }) {
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps -- a computer's viewer only
   useEffect(() => {
     ui.set({ protoViewer: open });
-    ui.actions.closePrototypeViewer = () => closeViewer();
+    ui.actions.closePrototypeViewer = () => backOrClose();
     return () => { ui.set({ protoViewer: false }); ui.actions.closePrototypeViewer = () => ui.set({ protoViewer: false }); };
-  }, [open, closeViewer]); // eslint-disable-line react-hooks/exhaustive-deps -- ui is one object
+  }, [open, backOrClose]); // eslint-disable-line react-hooks/exhaustive-deps -- ui is one object
   const closePage = () => ui.actions.closePrototypes();
   // Escape on a computer: the open viewer closes, then the page (a menu, a dialog or a popover open on top takes the key first).
   useEffect(() => {
@@ -145,11 +142,11 @@ function Prototypes({ state, ui, shown, done }) {
     const onKey = event => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       if ([...document.body.children].some(el => el.classList && el.classList.contains('MuiModal-root') && !el.classList.contains('MuiModal-hidden'))) return;
-      if (open) closeViewer(); else closePage();
+      if (open) backOrClose(); else closePage();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [phone, shown, open, closeViewer]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [phone, shown, open, backOrClose]); // eslint-disable-line react-hooks/exhaustive-deps
   const openMadeIn = session => {
     const key = sourceKeyOf(session.instance_id, state.sources);
     if (!key || !ui.actions.openTerminalLink) { ui.notify(t('That session is not available here'), 'warning'); return; }
@@ -158,13 +155,13 @@ function Prototypes({ state, ui, shown, done }) {
   };
   const listPage = <ProtoList ui={ui} state={state} list={list} sessions={sessions} phone={phone} onOpen={id => setView({ id, screen: '' })} onClose={closePage} onMadeIn={openMadeIn} />;
   const viewer = open ? (
-    <Viewer key={view.id} id={view.id} startScreen={view.screen} ui={ui} state={state} phone={phone} sessions={sessions} reloadSessions={reloadSessions} onClose={closeViewer} onMadeIn={openMadeIn} />
+    <Viewer key={view.id} id={view.id} startScreen={view.screen} ui={ui} state={state} phone={phone} sessions={sessions} reloadSessions={reloadSessions} onClose={closeViewer} onMadeIn={openMadeIn} stepBackRef={stepBackRef} />
   ) : null;
   if (phone) {
     return (
       <>
         <Dialog id="h5-protos" data-surface="prototypes" open={shown} fullScreen onClose={closePage} aria-label={t('Prototypes')} sx={PHONE_ROOT} slots={{ transition: FadeThrough }} slotProps={{ transition: { onExited: done }, paper: { sx: PAPER } }}>{listPage}</Dialog>
-        {open ? <Dialog id="h5-proto-viewer" data-surface="prototypes:viewer" open={shown} fullScreen onClose={closeViewer} aria-label={t('Prototype')} slotProps={{ paper: { sx: PAPER } }}>{viewer}</Dialog> : null}
+        {open ? <Dialog id="h5-proto-viewer" data-surface="prototypes:viewer" open={shown} fullScreen onClose={backOrClose} aria-label={t('Prototype')} slotProps={{ paper: { sx: PAPER } }}>{viewer}</Dialog> : null}
       </>
     );
   }
@@ -238,21 +235,7 @@ function ProtoList({ ui, state, list, sessions, phone, onOpen, onClose, onMadeIn
 }
 
 // ---- The viewer ----
-function useSize(ref) {
-  const [size, setSize] = useState({ width: 0, height: 0 });
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return undefined;
-    const read = () => setSize(previous => (previous.width === el.clientWidth && previous.height === el.clientHeight ? previous : { width: el.clientWidth, height: el.clientHeight }));
-    read();
-    const watch = new ResizeObserver(read);
-    watch.observe(el);
-    return () => watch.disconnect();
-  });
-  return size;
-}
-
-function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, onClose, onMadeIn }) {
+function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, onClose, onMadeIn, stepBackRef }) {
   const [proto, setProto] = useState(null);
   const protoRef = useRef(null);
   protoRef.current = proto;
@@ -271,6 +254,14 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
   const [moreMenu, setMoreMenu] = useState(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [asking, setAsking] = useState(false);
+  const [old, setOld] = useState(null); // { n, snapshot }: an older version that is shown, read-only
+  const [versionsOpen, setVersionsOpen] = useState(false); // the history: a side panel on a computer, a bottom sheet on a phone
+  const [pickOpen, setPickOpen] = useState(false); // the dialog of "Compare…"
+  const [compare, setCompare] = useState(null); // { a, b, mode }: two versions side by side or under a slider
+  const [oldComments, setOldComments] = useState(false); // the comments made on the shown older version, as pins
+  const [pinNote, setPinNote] = useState(null); // { comment, anchor }: a read-only pin of an older version that was tapped
+  const oldRef = useRef(null);
+  oldRef.current = old;
   const frameRef = useRef(null);
   const stageRef = useRef(null);
   const stage = useSize(stageRef);
@@ -278,20 +269,25 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
   flowRef.current = flow;
 
   // Reads the prototype; a new version keeps the screen that is shown while it still exists.
-  const load = useCallback(async ({ first = false } = {}) => {
+  const load = useCallback(async ({ first = false, quiet = false } = {}) => {
     try {
       const next = await api('GET', `/api/prototypes/${encodeURIComponent(id)}`);
       const before = protoRef.current;
       setProto(next);
       setFailed('');
-      setFlow(current => {
-        if (first || !current.current) {
-          const wanted = SCREEN_ID.test(startScreen) && next.screens.some(screen => screen.id === startScreen) ? startScreen : next.start || (next.screens[0] && next.screens[0].id) || '';
-          return { history: [], current: wanted };
-        }
-        return keepFlow(current, next.screens, next.start);
-      });
-      if (!first && before && next.version !== before.version) ui.notify(tf('Updated to version {1}', next.version), 'info');
+      if (!oldRef.current) { // an older version that is shown stays: the flow is the one of its screens
+        setFlow(current => {
+          if (first || !current.current) {
+            const wanted = SCREEN_ID.test(startScreen) && next.screens.some(screen => screen.id === startScreen) ? startScreen : next.start || (next.screens[0] && next.screens[0].id) || '';
+            return { history: [], current: wanted };
+          }
+          return keepFlow(current, next.screens, next.start);
+        });
+      }
+      if (!first && !quiet && before && next.version !== before.version) {
+        if (oldRef.current) ui.notify(tf('Version {1} is available', next.version), 'info', { action: { label: t('Show'), run: () => showLatest() } });
+        else ui.notify(tf('Updated to version {1}', next.version), 'info');
+      }
     } catch (error) {
       if (error && error.status === 404) { ui.notify(t('That prototype is not there any more'), 'warning'); onClose(); return; }
       setFailed(errorText(error) || t('The prototype could not be read'));
@@ -313,9 +309,11 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
     return () => { clearInterval(timer); document.removeEventListener('visibilitychange', check); };
   }, [id, load]);
 
-  const screens = proto ? proto.screens : [];
+  // The screens, the shared css and the device of what is shown: the older version when one is, else the latest.
+  const content = old ? old.snapshot : proto;
+  const screens = content ? content.screens : [];
   const screen = screens.find(item => item.id === flow.current) || null;
-  const device = deviceChoice || (proto ? proto.device : 'phone');
+  const device = deviceChoice || (content ? content.device : 'phone');
   const frame = frameOf(device, rotated);
   const gap = phone ? 8 : 24;
   const scale = fitScale({ width: stage.width - gap * 2, height: stage.height - gap * 2 }, frame, 1);
@@ -343,7 +341,7 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
     setPending(null);
   };
 
-  useEffect(() => { setMeta(null); }, [flow.current, proto && proto.version, device, rotated]);
+  useEffect(() => { setMeta(null); }, [flow.current, proto && proto.version, old && old.n, device, rotated]);
   // What the screens tell the page: only from the window of the iframe that is shown, only these messages.
   useEffect(() => {
     const onMessage = event => {
@@ -369,7 +367,66 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
   }, [commenting]);
   useEffect(() => { tellMode(); }, [tellMode]);
 
-  const srcdoc = useMemo(() => (screen && proto ? srcdocOf({ html: screen.html, css: proto.css }) : ''), [screen && screen.html, proto && proto.css]); // eslint-disable-line react-hooks/exhaustive-deps
+  const srcdoc = useMemo(() => (screen && content ? srcdocOf({ html: screen.html, css: content.css }) : ''), [screen && screen.html, content && content.css]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ---- Versions and comparison ("Versions and comparison" in docs/design/prototypes.md) ----
+  const showLatest = useCallback(() => {
+    const latest = protoRef.current;
+    setOld(null);
+    setOldComments(false);
+    setPinNote(null);
+    setDirection('none');
+    if (latest) setFlow(current => keepFlow(current, latest.screens, latest.start));
+  }, []);
+  const openVersion = async n => {
+    const latest = protoRef.current;
+    if (latest && n === latest.version) { showLatest(); if (phone) setVersionsOpen(false); return; }
+    try {
+      const snapshot = await api('GET', `/api/prototypes/${encodeURIComponent(id)}/versions/${n}`);
+      setOld({ n, snapshot });
+      setOldComments(false);
+      setPinNote(null);
+      setCommenting(false);
+      setPending(null);
+      setOverview(false);
+      setSheet(false);
+      setDirection('none');
+      setFlow(current => keepFlow(current, snapshot.screens, snapshot.start));
+      if (phone) setVersionsOpen(false);
+    } catch (error) { ui.notify(errorText(error), 'error'); }
+  };
+  const startCompare = (a, b) => {
+    setCompare({ a, b, mode: phone ? 'slider' : 'side' });
+    setPickOpen(false);
+    if (phone) setVersionsOpen(false); // a computer's panel comes back with the viewer
+    setCommenting(false);
+    setPending(null);
+  };
+  const restoreVersion = async n => {
+    try {
+      const saved = await api('POST', `/api/prototypes/${encodeURIComponent(id)}/versions/${n}/restore`, { baseVersion: protoRef.current ? protoRef.current.version : undefined });
+      protoRef.current = saved;
+      setProto(saved);
+      setOld(null);
+      setOldComments(false);
+      setFlow(current => keepFlow(current, saved.screens, saved.start));
+      ui.notify(tf('Restored version {1} as version {2}', n, saved.version), 'success');
+    } catch (error) {
+      if (error && error.data && error.data.error === 'PROTOTYPE_CONFLICT') {
+        ui.notify(t('A newer version was pushed. Check the history and try again.'), 'warning');
+        void load({ quiet: true }); // the warning stays: a newer feedback would replace it
+      } else ui.notify(errorText(error), 'error');
+    }
+  };
+  // Back and Escape take back the compare view, then an older version, before they close the viewer.
+  useEffect(() => {
+    stepBackRef.current = () => {
+      if (compare) { setCompare(null); return true; }
+      if (old) { showLatest(); return true; }
+      return false;
+    };
+    return () => { stepBackRef.current = null; };
+  }, [compare, old, showLatest, stepBackRef]);
 
   // ---- Comments ----
   const comments = proto ? proto.comments : [];
@@ -423,10 +480,12 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
     setPending(null);
     setSheet(false);
   };
-  const panelShown = commenting && !phone;
+  const versionsShown = versionsOpen && !phone && !compare;
+  const panelShown = commenting && !phone && !versionsShown;
   const sheetShown = commenting && phone && sheet;
   const title = proto ? proto.title : '';
-  const subtitle = proto ? `${tf('Version {1}', proto.version)} · ${screensText(proto.screens.length)}` : '';
+  const versionWord = proto ? (old ? tf('Version {1} of {2}', old.n, proto.version) : tf('Version {1}', proto.version)) : '';
+  const oldPinCount = old ? comments.filter(comment => comment.version === old.n).length : 0;
 
   const deviceButtons = (
     <ToggleButtonGroup id="h5-proto-devices" exclusive size="small" value={device} aria-label={t('Device')} onChange={(event, value) => { if (value) setDeviceChoice(value); }} sx={{ mr: 0.5 }}>
@@ -438,6 +497,33 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
     </ToggleButtonGroup>
   );
 
+  const deviceControls = phone ? (
+    <>
+      <IconButton id="h5-proto-device" aria-haspopup="menu" onClick={event => setDeviceMenu(event.currentTarget)} {...named(`${t('Device')}: ${t(DEVICE_WORD[device])}`)}><Icon name={DEVICE_ICON[device]} size={22} /></IconButton>
+      <Menu id="h5-proto-device-menu" anchorEl={deviceMenu} open={Boolean(deviceMenu)} onClose={() => setDeviceMenu(null)}>
+        {DEVICE_NAMES.map(name => (
+          <MenuItem key={name} id={`h5-proto-device-${name}`} selected={name === device} onClick={() => { setDeviceChoice(name); setDeviceMenu(null); }}>
+            <ListItemIcon><Icon name={DEVICE_ICON[name]} size={20} /></ListItemIcon>
+            <ListItemText primary={`${t(DEVICE_WORD[name])} ${DEVICES[name].width}×${DEVICES[name].height}`} />
+          </MenuItem>
+        ))}
+        <Divider component="li" />
+        <MenuItem id="h5-proto-rotate" disabled={device === 'desktop'} onClick={() => { setRotated(value => !value); setDeviceMenu(null); }}>
+          <ListItemIcon><Icon name="rotate" size={20} /></ListItemIcon><ListItemText primary={t('Rotate')} />
+        </MenuItem>
+      </Menu>
+    </>
+  ) : (
+    <>
+      {deviceButtons}
+      <IconButton id="h5-proto-rotate" disabled={device === 'desktop'} onClick={() => setRotated(value => !value)} {...named(t('Rotate'))}><Icon name="rotate" size={20} /></IconButton>
+    </>
+  );
+
+  if (compare) {
+    return <CompareView id={id} a={compare.a} b={compare.b} mode={compare.mode} phone={phone} frame={frame} deviceControls={deviceControls} onMode={mode => setCompare(current => ({ ...current, mode }))} onBack={() => setCompare(null)} />;
+  }
+
   return (
     <>
       <AppBar position="static" color="inherit" elevation={0} sx={{ backgroundImage: overlay(1), borderBottom: 1, borderColor: 'divider', flex: '0 0 auto' }}>
@@ -445,31 +531,16 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
           <IconButton id="h5-proto-back" onClick={onClose} sx={{ ml: -0.5 }} {...named(t('Back'))}><Icon name="back" size={22} /></IconButton>
           <Box sx={{ flex: 1, minWidth: 0, mx: 0.5 }}>
             <Typography id="h5-proto-title" variant="subtitle1" component="h1" noWrap sx={{ fontWeight: 500, lineHeight: 1.3 }}>{title}</Typography>
-            {proto ? <Typography id="h5-proto-subtitle" variant="caption" color="text.secondary" noWrap component="div">{subtitle}</Typography> : null}
+            {proto ? (
+              <Typography id="h5-proto-subtitle" variant="caption" color="text.secondary" noWrap component="div">
+                <ButtonBase id="h5-proto-version-button" aria-haspopup="dialog" aria-expanded={versionsOpen} onClick={() => setVersionsOpen(value => !value)} title={t('Version history')}
+                  sx={{ font: 'inherit', color: 'primary.main', borderRadius: 0.5, position: 'relative', verticalAlign: 'baseline', '&::after': { content: '""', position: 'absolute', inset: '-10px -8px' } }}>{versionWord}</ButtonBase>
+                {` · ${screensText(content.screens.length)}`}
+              </Typography>
+            ) : null}
           </Box>
-          {phone ? (
-            <>
-              <IconButton id="h5-proto-device" aria-haspopup="menu" onClick={event => setDeviceMenu(event.currentTarget)} {...named(`${t('Device')}: ${t(DEVICE_WORD[device])}`)}><Icon name={DEVICE_ICON[device]} size={22} /></IconButton>
-              <Menu id="h5-proto-device-menu" anchorEl={deviceMenu} open={Boolean(deviceMenu)} onClose={() => setDeviceMenu(null)}>
-                {DEVICE_NAMES.map(name => (
-                  <MenuItem key={name} id={`h5-proto-device-${name}`} selected={name === device} onClick={() => { setDeviceChoice(name); setDeviceMenu(null); }}>
-                    <ListItemIcon><Icon name={DEVICE_ICON[name]} size={20} /></ListItemIcon>
-                    <ListItemText primary={`${t(DEVICE_WORD[name])} ${DEVICES[name].width}×${DEVICES[name].height}`} />
-                  </MenuItem>
-                ))}
-                <Divider component="li" />
-                <MenuItem id="h5-proto-rotate" disabled={device === 'desktop'} onClick={() => { setRotated(value => !value); setDeviceMenu(null); }}>
-                  <ListItemIcon><Icon name="rotate" size={20} /></ListItemIcon><ListItemText primary={t('Rotate')} />
-                </MenuItem>
-              </Menu>
-            </>
-          ) : (
-            <>
-              {deviceButtons}
-              <IconButton id="h5-proto-rotate" disabled={device === 'desktop'} onClick={() => setRotated(value => !value)} {...named(t('Rotate'))}><Icon name="rotate" size={20} /></IconButton>
-            </>
-          )}
-          <IconButton id="h5-proto-comment" aria-pressed={commenting} onClick={toggleComments} {...named(commenting ? t('Leave comment mode') : t('Comment mode'))}
+          {deviceControls}
+          <IconButton id="h5-proto-comment" aria-pressed={commenting} disabled={Boolean(old)} onClick={toggleComments} {...named(commenting ? t('Leave comment mode') : t('Comment mode'))}
             sx={theme => ({ color: commenting ? theme.palette.primary.main : 'inherit', bgcolor: commenting ? alpha(theme.palette.primary.main, theme.palette.action.selectedOpacity) : 'transparent' })}>
             <Badge badgeContent={open} max={99} color="error" invisible={!open}><Icon name="comment" size={22} /></Badge>
           </IconButton>
@@ -477,6 +548,9 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
           <Menu id="h5-proto-more-menu" anchorEl={moreMenu} open={Boolean(moreMenu)} onClose={() => setMoreMenu(null)}>
             <MenuItem id="h5-proto-overview" disabled={!screens.length} selected={overview} onClick={() => { setOverview(value => !value); setMoreMenu(null); }}>
               <ListItemIcon><Icon name="overview" size={20} /></ListItemIcon><ListItemText primary={overview ? t('Back to the screen') : t('Overview')} />
+            </MenuItem>
+            <MenuItem id="h5-proto-versions" disabled={!proto} selected={versionsOpen} onClick={() => { setMoreMenu(null); setVersionsOpen(value => !value); }}>
+              <ListItemIcon><Icon name="clockCircle" size={20} /></ListItemIcon><ListItemText primary={t('Versions')} />
             </MenuItem>
             <MenuItem id="h5-proto-copy" onClick={() => { setMoreMenu(null); void copyLink(); }}>
               <ListItemIcon><Icon name="link" size={20} /></ListItemIcon><ListItemText primary={t('Copy link')} />
@@ -487,6 +561,15 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
             </MenuItem>
           </Menu>
         </Toolbar>
+        {old ? (
+          <Toolbar id="h5-proto-old-bar" variant="dense" sx={{ gap: 1, minHeight: 44, px: { xs: 1, sm: 2 }, borderTop: 1, borderColor: 'divider', bgcolor: theme => alpha(theme.palette.primary.main, theme.palette.action.selectedOpacity) }}>
+            <Box sx={{ display: 'flex', color: 'primary.main' }}><Icon name="clockCircle" size={18} /></Box>
+            <Typography id="h5-proto-old-title" variant="body2" noWrap sx={{ flex: 1, fontWeight: 500 }}>{tf('Version {1} of {2}', old.n, proto.version)}</Typography>
+            <Button id="h5-proto-old-comments" size="small" aria-pressed={oldComments} disabled={!oldPinCount} onClick={() => { setOldComments(value => !value); setPinNote(null); }}
+              startIcon={<Icon name="comment" size={16} />} color={oldComments ? 'primary' : 'inherit'} variant={oldComments ? 'outlined' : 'text'}>{tf('Comments ({1})', oldPinCount)}</Button>
+            <Button id="h5-proto-old-back" size="small" onClick={showLatest} startIcon={<Icon name="undo" size={16} />}>{t('Back to latest')}</Button>
+          </Toolbar>
+        ) : null}
       </AppBar>
       <Box sx={{ flex: '1 1 auto', minHeight: 0, display: 'flex' }}>
         <Box sx={{ flex: '1 1 auto', minWidth: 0, display: 'flex', flexDirection: 'column' }}>
@@ -498,14 +581,16 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
             </Box>
           ) : null}
           {proto && screens.length && overview ? (
-            <Overview proto={proto} frame={frame} current={flow.current} onPick={pick} />
+            <Overview proto={content} frame={frame} current={flow.current} onPick={pick} />
           ) : null}
           {proto && screen && !overview ? (
             <>
               <Box ref={stageRef} id="h5-proto-stage" data-commenting={commenting ? '' : undefined}
                 sx={{ flex: '1 1 auto', minHeight: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', p: `${gap}px`, position: 'relative', bgcolor: theme => alpha(theme.palette.common.black, 0.2) }}>
                 <ScreenFrame frame={frame} scale={scale} screen={screen} srcdoc={srcdoc} frameRef={frameRef} onLoad={() => { tellMode(); }} direction={direction} meta={meta}
-                  pins={commenting ? comments.filter(comment => comment.screen === screen.id) : []} pending={commenting ? pending : null} focus={focus} onPin={comment => { setFocus(comment.id); if (phone) setSheet(true); }} />
+                  pins={old ? (oldComments ? comments.filter(comment => comment.screen === screen.id && comment.version === old.n) : []) : commenting ? comments.filter(comment => comment.screen === screen.id) : []}
+                  pending={commenting ? pending : null} focus={focus}
+                  onPin={(comment, anchor) => { if (old) { setPinNote({ comment, anchor }); return; } setFocus(comment.id); if (phone) setSheet(true); }} />
                 {commenting && phone ? (
                   <Button id="h5-proto-comments-open" variant="contained" size="small" onClick={() => setSheet(true)} startIcon={<Icon name="comment" size={18} />}
                     sx={{ position: 'absolute', bottom: 12, left: '50%', transform: 'translateX(-50%)', boxShadow: 3, [TOUCH]: { minHeight: 44 } }}>{open ? tf('Comments ({1} open)', open) : t('Comments')}</Button>
@@ -515,6 +600,11 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
             </>
           ) : null}
         </Box>
+        {versionsShown ? (
+          <Box id="h5-proto-versions-panel" component="aside" aria-label={t('Versions')} sx={{ flex: `0 0 ${PANEL_WIDTH}px`, width: PANEL_WIDTH, borderLeft: 1, borderColor: 'divider', bgcolor: 'background.paper', backgroundImage: overlay(1), display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+            <VersionsPanel id={id} proto={proto} sessions={sessions} shown={old ? old.n : null} onShow={openVersion} onCompareLatest={n => startCompare(n, proto.version)} onCompare={() => setPickOpen(true)} onRestore={restoreVersion} />
+          </Box>
+        ) : null}
         {panelShown ? (
           <Box id="h5-proto-panel" component="aside" aria-label={t('Comments')} sx={{ flex: `0 0 ${PANEL_WIDTH}px`, width: PANEL_WIDTH, borderLeft: 1, borderColor: 'divider', bgcolor: 'background.paper', backgroundImage: overlay(1), display: 'flex', flexDirection: 'column', minHeight: 0 }}>
             <CommentsPanel proto={proto} screens={screens} focus={focus} onShow={showComment} onReply={replyTo} onStatus={setStatus} onRevise={revise} asking={asking} session={session} />
@@ -524,6 +614,19 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
       <BottomSheet id="h5-proto-sheet" open={sheetShown} onClose={() => setSheet(false)} sx={{ zIndex: SHEET_Z }} slotProps={{ paper: { sx: { maxHeight: '75%', height: '75%', backgroundImage: overlay(2) } } }}>
         <CommentsPanel proto={proto} screens={screens} focus={focus} onShow={showComment} onReply={replyTo} onStatus={setStatus} onRevise={revise} asking={asking} session={session} onClose={() => setSheet(false)} sheet />
       </BottomSheet>
+      <BottomSheet id="h5-proto-versions-sheet" open={versionsOpen && phone} onClose={() => setVersionsOpen(false)} sx={{ zIndex: SHEET_Z }} slotProps={{ paper: { sx: { maxHeight: '75%', height: '75%', backgroundImage: overlay(2) } } }}>
+        <VersionsPanel id={id} proto={proto} sessions={sessions} shown={old ? old.n : null} onShow={openVersion} onCompareLatest={n => { setVersionsOpen(false); startCompare(n, proto.version); }} onCompare={() => setPickOpen(true)} onRestore={n => { setVersionsOpen(false); void restoreVersion(n); }} onClose={() => setVersionsOpen(false)} sheet />
+      </BottomSheet>
+      <ComparePicker open={pickOpen} proto={proto} onClose={() => setPickOpen(false)} onCompare={startCompare} />
+      <Popover id="h5-proto-pin-note" open={Boolean(pinNote)} anchorEl={pinNote && pinNote.anchor} onClose={() => setPinNote(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }} transformOrigin={{ vertical: 'top', horizontal: 'center' }}
+        slotProps={{ paper: { sx: { backgroundImage: overlay(8), maxWidth: 320 } } }}>
+        {pinNote ? (
+          <Box sx={{ p: 2 }}>
+            <Typography variant="body2" sx={{ overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>{pinNote.comment.text}</Typography>
+            <Typography variant="caption" color="text.secondary">{`${pinNote.comment.author === 'agent' ? t('Agent') : t('You')} · ${agoText(pinNote.comment.at)} · ${pinNote.comment.status === 'open' ? t('Open') : t('Resolved')}`}</Typography>
+          </Box>
+        ) : null}
+      </Popover>
       <ComposeComment pending={pending && !overview ? pending : null} phone={phone} onCancel={() => setPending(null)} onSave={saveComment} />
       <SessionPicker open={pickerOpen} sessions={sessions} onClose={() => setPickerOpen(false)} onChoose={chosen => { setPickerOpen(false); void askAgent(chosen); }} />
     </>
@@ -533,37 +636,24 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
 // ---- The screen in its device frame, scaled to fit, with the pins of the comments over it ----
 const SHIFT = 24;
 function ScreenFrame({ frame, scale, screen, srcdoc, frameRef, onLoad, direction, meta, pins, pending, focus, onPin }) {
-  const desktop = frame.device === 'desktop';
   const reduced = useReducedMotion();
   const animation = direction === 'none' || reduced ? 'none' : `${direction === 'back' ? 'h5ProtoBack' : 'h5ProtoForward'} 220ms cubic-bezier(0.4, 0, 0.2, 1)`;
   return (
-    <Box sx={{ position: 'relative', flex: '0 0 auto', width: frame.outerWidth * scale, height: frame.outerHeight * scale }}>
-      <Box className="h5-proto-frame" data-device={frame.device} data-scale={scale.toFixed(3)} data-width={frame.width} data-height={frame.height}
-        sx={{ position: 'absolute', left: 0, top: 0, width: frame.outerWidth, height: frame.outerHeight, transform: `scale(${scale})`, transformOrigin: '0 0', boxSizing: 'border-box', bgcolor: desktop ? '#e6e8eb' : '#15181c',
-          borderRadius: `${frame.rounded}px`, boxShadow: '0 8px 24px rgba(0,0,0,0.45)', border: desktop ? '1px solid rgba(0,0,0,0.35)' : 'none' }}>
-        {desktop ? (
-          <Box className="h5-proto-window-bar" aria-hidden="true" sx={{ height: frame.bar, display: 'flex', alignItems: 'center', gap: '6px', px: '12px', borderBottom: '1px solid rgba(0,0,0,0.12)' }}>
-            {['#ff5f57', '#febc2e', '#28c840'].map(color => <Box key={color} sx={{ width: 10, height: 10, borderRadius: '50%', bgcolor: color }} />)}
-            <Box sx={{ flex: 1, textAlign: 'center', color: 'rgba(0,0,0,0.55)', font: '12px/1 system-ui, sans-serif', pr: '40px' }}>{screen.name}</Box>
-          </Box>
-        ) : null}
-        <Box className="h5-proto-screen-box" sx={{ position: 'absolute', left: frame.edge, top: frame.edge + frame.bar, width: frame.width, height: frame.height, overflow: 'hidden', bgcolor: '#fff', borderRadius: desktop ? '0 0 8px 8px' : `${frame.rounded - frame.edge}px`,
-          '@keyframes h5ProtoForward': { from: { opacity: 0, transform: `translateX(${SHIFT}px)` }, to: { opacity: 1, transform: 'none' } },
-          '@keyframes h5ProtoBack': { from: { opacity: 0, transform: `translateX(-${SHIFT}px)` }, to: { opacity: 1, transform: 'none' } } }}>
-          {/* The screen: sandboxed (no allow-same-origin, no forms, no popups, no top navigation), the CSP of the srcdoc allows no network. */}
-          <iframe key={`${screen.id}:${srcdoc.length}`} ref={frameRef} className="h5-proto-screen" title={screen.name} sandbox="allow-scripts" srcDoc={srcdoc} onLoad={onLoad}
-            style={{ width: frame.width, height: frame.height, border: 0, display: 'block', background: '#fff', animation }} />
-          <Box className="h5-proto-pins" sx={{ position: 'absolute', inset: 0, pointerEvents: 'none', overflow: 'hidden' }}>
-            {pins.map(comment => {
-              const place = pinPlace(comment, meta, frame);
-              if (!place.visible) return null;
-              return <Pin key={comment.id} comment={comment} left={place.left} top={place.top} scale={scale} focused={focus === comment.id} onClick={() => onPin(comment)} />;
-            })}
-            {pending ? <Pin key="pending" pending left={pending.x * frame.width} top={pinPlace({ x: pending.x, y: pending.y }, meta, frame).top} scale={scale} /> : null}
-          </Box>
-        </Box>
+    <DeviceFrame frame={frame} scale={scale} name={screen.name}
+      boxSx={{ '@keyframes h5ProtoForward': { from: { opacity: 0, transform: `translateX(${SHIFT}px)` }, to: { opacity: 1, transform: 'none' } },
+        '@keyframes h5ProtoBack': { from: { opacity: 0, transform: `translateX(-${SHIFT}px)` }, to: { opacity: 1, transform: 'none' } } }}>
+      {/* The screen: sandboxed (no allow-same-origin, no forms, no popups, no top navigation), the CSP of the srcdoc allows no network. */}
+      <iframe key={`${screen.id}:${srcdoc.length}`} ref={frameRef} className="h5-proto-screen" title={screen.name} sandbox="allow-scripts" srcDoc={srcdoc} onLoad={onLoad}
+        style={{ width: frame.width, height: frame.height, border: 0, display: 'block', background: '#fff', animation }} />
+      <Box className="h5-proto-pins" sx={{ position: 'absolute', inset: 0, pointerEvents: 'none', overflow: 'hidden' }}>
+        {pins.map(comment => {
+          const place = pinPlace(comment, meta, frame);
+          if (!place.visible) return null;
+          return <Pin key={comment.id} comment={comment} left={place.left} top={place.top} scale={scale} focused={focus === comment.id} onClick={event => onPin(comment, event.currentTarget)} />;
+        })}
+        {pending ? <Pin key="pending" pending left={pending.x * frame.width} top={pinPlace({ x: pending.x, y: pending.y }, meta, frame).top} scale={scale} /> : null}
       </Box>
-    </Box>
+    </DeviceFrame>
   );
 }
 

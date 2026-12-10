@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const doc = require('../lib/prototype-doc');
+const compare = require('../lib/prototype-diff');
 
 const ID = /pr-[a-z0-9]{10}/;
 const FOLDER_FILES = /^(?:[^/\\]+\.html?|style\.css|screens\.json)$/i;
@@ -36,6 +37,19 @@ Design
     --screen S --device D --out file.png
                          your own design
   open <prototype> [--screen S]   print the link
+
+History
+  versions <prototype>   the kept versions (newest 30)
+  diff <prototype> <a> <b>
+                         what changed from version a to
+                         version b (a number, or latest):
+                         screens added / removed / changed,
+                         and a short diff of each changed
+                         screen
+    --lines N            diff lines per screen (60)
+  restore <prototype> <n>
+                         push version n again as a new
+                         version ("Restored version n")
 
 Comments
   comments <prototype>   the user's comments
@@ -126,6 +140,11 @@ inside are not read. Push replaces all screens of the
 prototype, so keep the screens you still want in the
 folder (pull first to get them). The last 30 versions
 are kept; pull --version N reads an older one.
+
+History: tcli proto versions <id> lists them,
+tcli proto diff <id> 3 5 shows what changed between two
+(latest is the newest), tcli proto restore <id> 3 makes
+version 3 the newest again as a new version.
 `,
   comments: `tcli proto help comments: working with the user's comments
 
@@ -167,6 +186,18 @@ function commentIdOf(ref, usage) {
   if (!match || match[1] === '0') throw usage('Name the comment by its number: 3, #3 or c3 (tcli proto comments shows them)');
   return `c${Number(match[1])}`;
 }
+
+// A version number: `3`, `v3`, or `latest`. Returns the number, or 'latest'.
+function versionRefOf(ref, usage, { allowLatest = false } = {}) {
+  const text = String(ref == null ? '' : ref).trim().toLowerCase();
+  if (allowLatest && (text === 'latest' || text === 'current')) return 'latest';
+  const match = /^v?([1-9]\d{0,8})$/.exec(text);
+  if (!match) throw usage(`Name the version by its number: 3 or v3${allowLatest ? ', or latest' : ''} (tcli proto versions lists them)`);
+  return Number(match[1]);
+}
+
+const DIFF_LINES = 60; // the diff lines shown for one screen
+const DIFF_TOTAL = 5; // the total is this many times the limit of one screen
 
 function createProtoGroup({ parseArgs, callJson, usage, EXIT, CliError }) {
   const done = (ctx, flags, json, text) => { ctx.out(flags.json ? JSON.stringify(json, null, 2) : text); return EXIT.ok; };
@@ -265,6 +296,81 @@ function createProtoGroup({ parseArgs, callJson, usage, EXIT, CliError }) {
     return done(ctx, flags, { id, version: flags.version ? Number(flags.version) : prototype.version, dir, files: names }, `Wrote ${names.length} files to ${dir}: ${names.join(', ')}\nEdit them, then: tcli proto push ${id} --dir ${flags.dir}`);
   }
 
+  async function versions(ctx, argv) {
+    const { flags, positional } = parseArgs(argv, {});
+    if (positional.length !== 1) throw usage('Usage: tcli proto versions <prototype> [--json]');
+    const id = protoIdOf(positional[0], usage);
+    const relay = ctx.relay();
+    const answer = await callJson(relay, 'GET', `${path_(id)}/versions`);
+    const rows = Array.isArray(answer && answer.versions) ? answer.versions.slice().sort((a, b) => b.n - a.n) : [];
+    if (flags.json) { ctx.out(JSON.stringify({ id, versions: rows }, null, 2)); return EXIT.ok; }
+    if (!rows.length) { ctx.out(`No versions of ${id} yet (tcli proto push)`); return EXIT.ok; }
+    ctx.out([`${id}: ${rows.length} kept version${rows.length === 1 ? '' : 's'}, newest first`, ...rows.map((row, index) => {
+      const screens = Number.isSafeInteger(row.screens) ? `${String(row.screens).padStart(2)} screens` : '   ? screens';
+      return `  v${row.n}${index === 0 ? ' (latest)' : ''}  ${shortDate(row.at)}  ${row.by ? 'agent' : 'person'}  ${screens}  ${row.message || '-'}`;
+    })].join('\n'));
+    return EXIT.ok;
+  }
+
+  async function snapshotOf(relay, id, ref, latest) {
+    return callJson(relay, 'GET', `${path_(id)}/versions/${ref === 'latest' ? latest : ref}`);
+  }
+
+  async function diff(ctx, argv) {
+    const { flags, positional } = parseArgs(argv, { values: ['lines'] });
+    if (positional.length !== 3) throw usage('Usage: tcli proto diff <prototype> <a> <b> [--lines N] [--json]   (a and b: version numbers, or latest)');
+    if (flags.lines !== undefined && !/^[1-9]\d{0,3}$/.test(flags.lines)) throw usage('--lines is a number of diff lines per screen (1 to 9999)');
+    const id = protoIdOf(positional[0], usage);
+    const refA = versionRefOf(positional[1], usage, { allowLatest: true });
+    const refB = versionRefOf(positional[2], usage, { allowLatest: true });
+    const perScreen = flags.lines ? Number(flags.lines) : DIFF_LINES;
+    const relay = ctx.relay();
+    const latest = refA === 'latest' || refB === 'latest' ? (await callJson(relay, 'GET', `${path_(id)}/head`)).version : 0;
+    const numberA = refA === 'latest' ? latest : refA;
+    const numberB = refB === 'latest' ? latest : refB;
+    const [snapA, snapB] = [await snapshotOf(relay, id, numberA, latest), await snapshotOf(relay, id, numberB, latest)];
+    const result = compare.compareSnapshots(snapA, snapB);
+    const byIdA = new Map(snapA.screens.map(screen => [screen.id, screen]));
+    const byIdB = new Map(snapB.screens.map(screen => [screen.id, screen]));
+    let budget = perScreen * DIFF_TOTAL;
+    const diffs = [];
+    for (const entry of result.screens.filter(screen => screen.status === 'changed' && screen.reasons.includes('html'))) {
+      const limit = Math.max(0, Math.min(perScreen, budget));
+      const made = limit ? compare.unifiedDiff(byIdA.get(entry.id).html, byIdB.get(entry.id).html, { maxLines: limit, labelA: `${entry.id}.html (version ${numberA})`, labelB: `${entry.id}.html (version ${numberB})` }) : { text: '', added: 0, removed: 0, truncated: true, omitted: true };
+      budget -= made.text ? made.text.split('\n').length : 0;
+      diffs.push({ id: entry.id, ...made });
+    }
+    const cssDiff = result.cssChanged ? compare.unifiedDiff(snapA.css, snapB.css, { maxLines: Math.min(perScreen, 40), labelA: `style.css (version ${numberA})`, labelB: `style.css (version ${numberB})` }) : null;
+    if (flags.json) {
+      ctx.out(JSON.stringify({ id, a: numberA, b: numberB, ...result, diffs, css: cssDiff }, null, 2));
+      return EXIT.ok;
+    }
+    const mark = { added: '+ added  ', removed: '- removed', changed: '~ changed', unchanged: '= same   ' };
+    const { counts } = result;
+    const lines = [
+      `${id}: version ${numberA} -> version ${numberB}`,
+      result.changed ? `Screens: ${counts.added} added, ${counts.removed} removed, ${counts.changed} changed, ${counts.unchanged} unchanged${result.cssChanged ? '; style.css changed' : ''}` : 'No difference: the two versions are the same',
+      ...(result.start ? [`Start screen: ${result.start.from || '-'} -> ${result.start.to || '-'}`] : []),
+      ...(result.device ? [`Device: ${result.device.from || '-'} -> ${result.device.to || '-'}`] : []),
+      ...result.screens.filter(screen => screen.status !== 'unchanged').map(screen => `  ${mark[screen.status]}  ${screen.id}  ${screen.name}${screen.reasons.length ? `  (${screen.reasons.map(reason => ({ html: 'html', name: 'name', css: 'style.css' }[reason])).join(', ')})` : ''}`),
+    ];
+    const same = result.screens.filter(screen => screen.status === 'unchanged').map(screen => screen.id);
+    if (same.length) lines.push(`  ${mark.unchanged}  ${same.join(', ')}`);
+    for (const entry of diffs) lines.push('', entry.omitted ? `(diff of ${entry.id} left out: the output limit; use --lines or tcli proto pull --version)` : entry.text);
+    if (cssDiff && cssDiff.text) lines.push('', cssDiff.text);
+    ctx.out(lines.join('\n'));
+    return EXIT.ok;
+  }
+
+  async function restore(ctx, argv) {
+    const { flags, positional } = parseArgs(argv, {});
+    if (positional.length !== 2) throw usage('Usage: tcli proto restore <prototype> <version> [--json]');
+    const id = protoIdOf(positional[0], usage);
+    const number = versionRefOf(positional[1], usage);
+    const saved = await callJson(ctx.relay(), 'POST', `${path_(id)}/versions/${number}/restore`, { body: {}, timeoutMs: 120000 });
+    return done(ctx, flags, saved, `Restored version ${number} of ${saved.id} as version ${saved.version}, ${saved.screens.length} screens\nLink: ${saved.link}`);
+  }
+
   async function openLink(ctx, argv) {
     const { flags, positional } = parseArgs(argv, { values: ['screen'] });
     if (positional.length !== 1) throw usage('Usage: tcli proto open <prototype> [--screen S] [--json]');
@@ -361,7 +467,7 @@ function createProtoGroup({ parseArgs, callJson, usage, EXIT, CliError }) {
     return done(ctx, flags, { id, screen: screen.id, device: flags.device || prototype.device, path: out }, out);
   }
 
-  const COMMANDS = { list, show, new: create, push, pull, shot, open: openLink, comments, reply, resolve, rm: remove };
+  const COMMANDS = { list, show, new: create, push, pull, shot, open: openLink, versions, diff, restore, comments, reply, resolve, rm: remove };
 
   async function run(commandName, rest, ctx) {
     if (rest.includes('--help') || rest.includes('-h')) { ctx.stdout.write(HELP); return EXIT.ok; }
@@ -378,4 +484,4 @@ function createProtoGroup({ parseArgs, callJson, usage, EXIT, CliError }) {
   return { help: HELP, run, helpTopic };
 }
 
-module.exports = { createProtoGroup, HELP, TOPICS, protoIdOf, commentIdOf };
+module.exports = { createProtoGroup, HELP, TOPICS, protoIdOf, commentIdOf, versionRefOf };

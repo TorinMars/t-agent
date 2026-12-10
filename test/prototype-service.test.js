@@ -184,3 +184,60 @@ test('writes of one prototype run one at a time', async () => {
   await Promise.all(Array.from({ length: 6 }, () => service.addComment(id, { screen: 'a', x: 0.1, y: 0.1, text: 't' })));
   assert.deepEqual((await service.get(id)).comments.map(comment => comment.n), [1, 2, 3, 4, 5, 6]);
 });
+
+test('versions carry their screen count, and an entry without one gets it from its snapshot', async () => {
+  const dir = fs.mkdtempSync(path.join(work, 'd-'));
+  const service = createPrototypeService({ dataDir: dir, log: () => {} });
+  const { id } = await service.create({ title: 'Counts' });
+  await service.push(id, { screens: screens('a', 'b'), message: 'two' });
+  await service.push(id, { screens: screens('a'), message: 'one' });
+  assert.deepEqual((await service.versions(id)).map(entry => [entry.n, entry.screens]), [[1, 2], [2, 1]]);
+  // An index written before the count was kept (phase 1): read from the snapshots once, then written back.
+  const metaFile = path.join(dir, 'prototypes', id, 'meta.json');
+  const meta = JSON.parse(fs.readFileSync(metaFile, 'utf8'));
+  for (const entry of meta.versions) delete entry.screens;
+  fs.writeFileSync(metaFile, JSON.stringify(meta));
+  assert.deepEqual((await service.versions(id)).map(entry => [entry.n, entry.screens]), [[1, 2], [2, 1]]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(metaFile, 'utf8')).versions.map(entry => entry.screens), [2, 1], 'written back');
+});
+
+test('restore pushes an old snapshot as a new version with its message, and keeps the history and the comments', async () => {
+  const service = fresh();
+  const { id } = await service.create({ title: 'Restore me', device: 'phone' });
+  await service.push(id, { screens: screens('home', 'cart'), css: 'a{}', start: 'cart', title: 'Old title', device: 'tablet', message: 'one' }, { by: ME });
+  await service.push(id, { screens: screens('home'), css: 'b{}', title: 'New title', device: 'desktop', message: 'two' });
+  await service.addComment(id, { screen: 'home', x: 0.1, y: 0.2, text: 'keep me' });
+  const restored = await service.restore(id, 1, {}, { by: null });
+  assert.equal(restored.version, 3);
+  assert.deepEqual(restored.screens.map(screen => screen.id), ['home', 'cart']);
+  assert.equal(restored.css, 'a{}');
+  assert.equal(restored.start, 'cart');
+  assert.equal(restored.title, 'Old title');
+  assert.equal(restored.device, 'tablet');
+  assert.equal(restored.versions.at(-1).message, 'Restored version 1');
+  assert.equal(restored.versions.at(-1).by, null, 'a restore by the person has no session');
+  assert.equal(restored.versions.length, 3, 'the old latest stays in the history');
+  assert.equal((await service.getVersion(id, 2)).message, 'two');
+  assert.equal(restored.comments.length, 1, 'comments stay as they are');
+  const again = await service.restore(id, 2, {}, { by: ME });
+  assert.deepEqual([again.version, again.versions.at(-1).message, again.versions.at(-1).by], [4, 'Restored version 2', ME]);
+});
+
+test('restore: a version that is not kept is 404, a base version that moved is 409, and the cap of 30 still holds', async () => {
+  const service = fresh();
+  const { id } = await service.create({ title: 'Edge' });
+  await service.push(id, { screens: screens('a'), message: 'one' });
+  await service.push(id, { screens: screens('a', 'b'), message: 'two' });
+  await rejects(service.restore(id, 9), 404, 'PROTOTYPE_VERSION_NOT_FOUND');
+  await rejects(service.restore('pr-aaaaaaaaaa', 1), 404, 'PROTOTYPE_NOT_FOUND');
+  await rejects(service.restore(id, 1, { baseVersion: 1 }), 409, 'PROTOTYPE_CONFLICT');
+  assert.equal((await service.get(id)).version, 2, 'nothing was pushed');
+  assert.equal((await service.restore(id, 1, { baseVersion: 2 })).version, 3);
+  for (let n = 4; n <= 33; n += 1) await service.push(id, { screens: screens('a'), message: `v${n}` });
+  const record = await service.get(id);
+  assert.equal(record.versions.length, 30);
+  const last = await service.restore(id, record.versions[0].n);
+  assert.equal(last.version, 34);
+  assert.equal(last.versions.length, 30, 'the oldest was dropped');
+  assert.equal(last.versions.at(-1).message, `Restored version ${record.versions[0].n}`);
+});

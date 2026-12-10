@@ -19,7 +19,7 @@ const ID = 'pr-[a-z0-9]{10}';
 const HOME_ROUTES = [
   ['GET', new RegExp('^/prototypes$')], ['POST', new RegExp('^/prototypes$')], ['POST', new RegExp('^/prototypes/import$')],
   ['GET', new RegExp(`^/prototypes/${ID}$`)], ['PUT', new RegExp(`^/prototypes/${ID}$`)], ['PATCH', new RegExp(`^/prototypes/${ID}$`)], ['DELETE', new RegExp(`^/prototypes/${ID}$`)],
-  ['GET', new RegExp(`^/prototypes/${ID}/head$`)], ['GET', new RegExp(`^/prototypes/${ID}/versions$`)], ['GET', new RegExp(`^/prototypes/${ID}/versions/[1-9]\\d{0,8}$`)],
+  ['GET', new RegExp(`^/prototypes/${ID}/head$`)], ['GET', new RegExp(`^/prototypes/${ID}/versions$`)], ['GET', new RegExp(`^/prototypes/${ID}/versions/[1-9]\\d{0,8}$`)], ['POST', new RegExp(`^/prototypes/${ID}/versions/[1-9]\\d{0,8}/restore$`)],
   ['POST', new RegExp(`^/prototypes/${ID}/comments$`)], ['PATCH', new RegExp(`^/prototypes/${ID}/comments/c[1-9]\\d{0,5}$`)],
   ['POST', new RegExp(`^/prototypes/${ID}/comments/c[1-9]\\d{0,5}/replies$`)],
 ];
@@ -128,6 +128,9 @@ function createPrototypeBackend({ service, home = null, enabled = () => true, lo
     },
     async versions(id) { return (await through()) ? viaMain('GET', `/prototypes/${e(id)}/versions`) : { versions: await service.versions(id) }; },
     async getVersion(id, n) { return (await through()) ? viaMain('GET', `/prototypes/${e(id)}/versions/${e(n)}`) : service.getVersion(id, n); },
+    async restore(id, n, body, ctx) {
+      return (await through()) ? viaMain('POST', `/prototypes/${e(id)}/versions/${e(n)}/restore`, withActor(body, ctx)) : service.restore(id, n, body, { by: ctx.by });
+    },
     async addComment(id, body, ctx) { return (await through()) ? viaMain('POST', `/prototypes/${e(id)}/comments`, withActor(body, ctx)) : service.addComment(id, body, { author: ctx.author }); },
     async addReply(id, commentId, body, ctx) {
       return (await through()) ? viaMain('POST', `/prototypes/${e(id)}/comments/${e(commentId)}/replies`, withActor(body, ctx)) : service.addReply(id, commentId, body, { author: ctx.author });

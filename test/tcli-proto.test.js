@@ -231,6 +231,81 @@ test('comments, reply and resolve: what the model reads and answers', async () =
   assert.equal((await tcli(['proto', 'comments', id, '--open', '--all'])).code, 1);
 });
 
+test('versions, diff and restore: the history for the agent', async () => {
+  const id = json(await tcli(['proto', 'new', '--title', 'History', '--json'])).id;
+  const dir = path.join(work, 'hist');
+  const write = (name, text) => { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, name), text); };
+  write('home.html', '<title>Home</title>\n<h1>Hello</h1>\n<p>one</p>\n');
+  write('cart.html', '<title>Cart</title>\n<h1>Cart</h1>\n');
+  write('style.css', 'h1 { color: red; }\n');
+  assert.equal((await tcli(['proto', 'push', id, '--dir', dir, '--message', 'first'])).code, 0);
+  write('home.html', '<title>Home</title>\n<h1>Hello there</h1>\n<p>one</p>\n');
+  fs.rmSync(path.join(dir, 'cart.html'));
+  write('orders.html', '<title>Orders</title>\n<h1>Orders</h1>\n');
+  assert.equal((await tcli(['proto', 'push', id, '--dir', dir, '--message', 'second'])).code, 0);
+  write('style.css', 'h1 { color: blue; }\n');
+  assert.equal((await tcli(['proto', 'push', id, '--dir', dir, '--message', 'third'])).code, 0);
+
+  const listed = await tcli(['proto', 'versions', id]);
+  assert.equal(listed.code, 0, listed.err);
+  const lines = listed.out.trim().split('\n');
+  assert.match(lines[0], new RegExp(`^${id}: 3 kept versions, newest first$`));
+  assert.match(lines[1], /^  v3 \(latest\)  \S+ \S+  agent  {2}2 screens  third$/);
+  assert.match(lines[3], /^  v1  .*  agent {3}2 screens {2}first$/);
+  const listedJson = json(await tcli(['proto', 'versions', id, '--json']));
+  assert.deepEqual(listedJson.versions.map(entry => [entry.n, entry.screens]), [[3, 2], [2, 2], [1, 2]]);
+  assert.equal((await tcli(['proto', 'versions'])).code, 1);
+  assert.equal((await tcli(['proto', 'versions', 'pr-aaaaaaaaaa'])).code, 3);
+
+  const changed = await tcli(['proto', 'diff', id, '1', '2']);
+  assert.equal(changed.code, 0, changed.err);
+  assert.match(changed.out, new RegExp(`^${id}: version 1 -> version 2\nScreens: 1 added, 1 removed, 1 changed, 0 unchanged`));
+  assert.match(changed.out, /~ changed {2}home {2}Home {2}\(html\)/);
+  assert.match(changed.out, /\+ added {4}orders {2}Orders/);
+  assert.match(changed.out, /- removed {2}cart {2}Cart/);
+  assert.match(changed.out, /--- home\.html \(version 1\)\n\+\+\+ home\.html \(version 2\)\n@@ -1,3 \+1,3 @@\n <title>Home<\/title>\n-<h1>Hello<\/h1>\n\+<h1>Hello there<\/h1>/);
+  assert.ok(!changed.out.includes('--- cart.html'), 'no diff for added and removed screens');
+
+  const styled = await tcli(['proto', 'diff', id, 'v2', 'latest']);
+  assert.match(styled.out, /version 2 -> version 3/);
+  assert.match(styled.out, /Screens: 0 added, 0 removed, 2 changed, 0 unchanged; style\.css changed/);
+  assert.match(styled.out, /~ changed {2}home {2}Home {2}\(style\.css\)/);
+  assert.match(styled.out, /--- style\.css \(version 2\)\n\+\+\+ style\.css \(version 3\)[\s\S]*-h1 \{ color: red; \}\n\+h1 \{ color: blue; \}/);
+  const same = await tcli(['proto', 'diff', id, '3', 'latest']);
+  assert.match(same.out, /No difference: the two versions are the same/);
+
+  const asJson = json(await tcli(['proto', 'diff', id, '1', '3', '--json']));
+  assert.deepEqual([asJson.a, asJson.b, asJson.counts], [1, 3, { added: 1, removed: 1, changed: 1, unchanged: 0 }]);
+  assert.deepEqual(asJson.screens.map(entry => `${entry.id}:${entry.status}`), ['home:changed', 'orders:added', 'cart:removed']);
+  assert.equal(asJson.cssChanged, true);
+  assert.ok(asJson.diffs[0].text.includes('+<h1>Hello there</h1>'));
+  const limited = await tcli(['proto', 'diff', id, '1', '2', '--lines', '1']);
+  assert.match(limited.out, /\.\.\. \d+ more diff lines?/);
+  assert.equal((await tcli(['proto', 'diff', id, '1'])).code, 1);
+  assert.equal((await tcli(['proto', 'diff', id, 'one', '2'])).code, 1);
+  assert.equal((await tcli(['proto', 'diff', id, '1', '2', '--lines', '0'])).code, 1);
+  assert.equal((await tcli(['proto', 'diff', id, '1', '40'])).code, 3, 'a version that is not kept');
+
+  const restored = await tcli(['proto', 'restore', id, '1']);
+  assert.equal(restored.code, 0, restored.err);
+  assert.match(restored.out, new RegExp(`^Restored version 1 of ${id} as version 4, 2 screens\nLink: https://t\\.example/h5\\?proto=${id}`));
+  const record = await service.get(id);
+  assert.equal(record.version, 4);
+  assert.deepEqual(record.screens.map(screen => screen.id), ['cart', 'home']);
+  assert.equal(record.versions.at(-1).message, 'Restored version 1');
+  assert.deepEqual(record.versions.at(-1).by, { instanceId: 'engine-test', taskId: 12, terminalId: 'term-a' }, 'by the session that restored it');
+  assert.equal(json(await tcli(['proto', 'restore', id, '2', '--json'])).version, 5);
+  assert.equal((await tcli(['proto', 'restore', id, '77'])).code, 3);
+  assert.equal((await tcli(['proto', 'restore', id])).code, 1);
+  assert.equal((await tcli(['proto', 'restore', id, 'latest'])).code, 1);
+  // pull --version still reads an older one.
+  assert.equal((await tcli(['proto', 'pull', id, '--dir', path.join(work, 'hist-old'), '--version', '1'])).code, 0);
+  assert.match(HELP, /versions <prototype>/);
+  assert.match(HELP, /diff <prototype> <a> <b>/);
+  assert.match(HELP, /restore <prototype> <n>/);
+  assert.match(TOPICS.folder, /tcli proto restore/);
+});
+
 test('rm needs --yes, then removes it', async () => {
   const { id } = (await service.list()).find(row => row.title === 'Second');
   const refused = await tcli(['proto', 'rm', id]);

@@ -3,7 +3,7 @@
 //
 // One folder per prototype in <data folder>/prototypes/<id>/:
 //   meta.json      { id, title, description, device, createdBy, createdAt, updatedAt, version, start, screens (the count), comments, nextComment,
-//                    versions: [{ n, at, message, by, bytes }] }: small, so the list reads this file only.
+//                    versions: [{ n, at, message, by, bytes, screens }] }: small, so the list reads this file only.
 //   content.json   { screens: [{ id, name, html }], css }: the current version.
 //   versions/<n>.json   the snapshot of version n: { n, at, message, by, title, description, device, start, screens, css } (comments are not part of it).
 // Every push is a new version number and a new snapshot; the newest 30 snapshots are kept (and at most 40 MB of them), the oldest go first. The current version's
@@ -278,7 +278,7 @@ function createPrototypeService({ dataDir, now = () => new Date(), log = message
       const snapshotBytes = bytesOf(snapshot);
       const next = {
         ...meta, title, description, device, start, version, updatedAt: at, screens: screens.length,
-        versions: [...meta.versions, { n: version, at, message, by: snapshot.by, bytes: snapshotBytes }],
+        versions: [...meta.versions, { n: version, at, message, by: snapshot.by, bytes: snapshotBytes, screens: screens.length }],
       };
       checkSize(next, content);
       await ensureDir(path.join(folder(id), 'versions'));
@@ -317,8 +317,23 @@ function createPrototypeService({ dataDir, now = () => new Date(), log = message
     });
   }
 
+  // The index of the kept versions, oldest first. An entry made before the screen count was kept gets it from its snapshot once (and is written back).
   async function versionsOf(id) {
-    return (await readMeta(id)).versions;
+    const meta = await readMeta(id);
+    if (meta.versions.every(entry => Number.isSafeInteger(entry.screens))) return meta.versions;
+    return serial(id, async () => {
+      const fresh = await readMeta(id);
+      let changed = false;
+      const versions = [];
+      for (const entry of fresh.versions) {
+        if (Number.isSafeInteger(entry.screens)) { versions.push(entry); continue; }
+        const snapshot = await readJson(versionFile(id, entry.n));
+        versions.push({ ...entry, screens: isObject(snapshot) && Array.isArray(snapshot.screens) ? snapshot.screens.length : 0 });
+        changed = true;
+      }
+      if (changed) await writeAtomic(metaFile(id), { ...fresh, versions });
+      return versions;
+    });
   }
   async function getVersion(id, n) {
     const meta = await readMeta(id);
@@ -327,6 +342,19 @@ function createPrototypeService({ dataDir, now = () => new Date(), log = message
     const snapshot = await readJson(versionFile(id, number));
     if (!isObject(snapshot)) throw new PrototypeError(404, 'PROTOTYPE_VERSION_NOT_FOUND', 'That version is not kept (the newest 30 are)');
     return snapshot;
+  }
+
+  // Restore: the snapshot of version n is pushed again as a new version (the history keeps the old latest). body: { baseVersion? }; without it the version that
+  // is the latest when the call starts is the base, so a push in between gives the usual 409 PROTOTYPE_CONFLICT.
+  async function restore(id, n, body = {}, { by = null } = {}) {
+    const meta = await readMeta(id);
+    const snapshot = await getVersion(id, n);
+    const input = isObject(body) ? body : {};
+    const baseVersion = input.baseVersion === undefined || input.baseVersion === null ? meta.version : input.baseVersion;
+    return push(id, {
+      screens: snapshot.screens, css: snapshot.css, start: snapshot.start || undefined, title: snapshot.title, description: snapshot.description, device: snapshot.device,
+      message: `Restored version ${snapshot.n}`, baseVersion,
+    }, { by });
   }
 
   // ---- Comments ----
@@ -412,7 +440,7 @@ function createPrototypeService({ dataDir, now = () => new Date(), log = message
       };
       if (meta.version > 0) {
         const snapshot = { n: meta.version, at: meta.updatedAt, message: 'Moved to this engine', by: null, title: meta.title, description: meta.description, device: meta.device, start: meta.start, screens, css };
-        meta.versions = [{ n: meta.version, at: meta.updatedAt, message: snapshot.message, by: null, bytes: bytesOf(snapshot) }];
+        meta.versions = [{ n: meta.version, at: meta.updatedAt, message: snapshot.message, by: null, bytes: bytesOf(snapshot), screens: screens.length }];
         checkSize(meta, { screens, css });
         await ensureDir(path.join(folder(id), 'versions'));
         await writeAtomic(versionFile(id, meta.version), snapshot);
@@ -425,7 +453,7 @@ function createPrototypeService({ dataDir, now = () => new Date(), log = message
   // A prototype that moved to another engine leaves this folder for trash/ (never deleted).
   const release = id => remove(id);
 
-  return { list, get, head, create, push, update, remove, versions: versionsOf, getVersion, addComment, addReply, setStatus, ids, exportRecord, importRecord, release, limits };
+  return { list, get, head, create, push, update, remove, versions: versionsOf, getVersion, restore, addComment, addReply, setStatus, ids, exportRecord, importRecord, release, limits };
 }
 
 let shared = null;

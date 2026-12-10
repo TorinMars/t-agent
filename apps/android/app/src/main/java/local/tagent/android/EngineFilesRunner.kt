@@ -132,7 +132,8 @@ object EngineFilesRunner {
             }
         }
         // Mirrored provider files the engine no longer lists are removed (the geo databases stay: the core reads them anyway).
-        val keep = entries.filter { it.kind != "geo" }.map { File(store.home, it.localName).path }.toSet()
+        // A part of a listed file stays, so its download resumes at the next sync.
+        val keep = entries.filter { it.kind != "geo" }.flatMap { File(store.home, it.localName).path.let { path -> listOf(path, "$path.part", "$path.part.sha") } }.toSet()
         File(store.home, EngineFiles.DIR).walkBottomUp().forEach { file -> if (file.isFile && file.path !in keep) file.delete() }
         VpnRuntime.engineFilesMirrored = mirrored
         VpnRuntime.engineFilesWaiting = waiting

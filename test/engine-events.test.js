@@ -237,12 +237,18 @@ test('vpn-profile: made when the profile the engine serves changes (set, fetched
   time.now += 25 * 3600_000;
   assert.equal(await service.refreshDue(), true);
   assert.deepEqual(told, [[OWNER, 'vpn-profile']], 'the same profile: no event');
-  // A changed profile on the timer, and on the app's Update.
+  // Only a comment changes (some servers do that on every request): the copy is renewed, nobody is told.
   answer.body = `${PROFILE}# changed\n`;
+  time.now += 25 * 3600_000;
+  assert.equal(await service.refreshDue(), true);
+  assert.equal(told.length, 1, 'a comment is no change of the profile');
+  assert.equal((await service.profile(OWNER)).text, answer.body, 'but the newest text is served');
+  // A changed profile on the timer, and on the app's Update.
+  answer.body = PROFILE.replace('A', 'A2');
   time.now += 25 * 3600_000;
   await service.refreshDue();
   assert.deepEqual(told.length, 2);
-  answer.body = `${PROFILE}# changed again\n`;
+  answer.body = `${answer.body.replace('P,', 'P2,')}`;
   time.now += 60_000;
   await service.refresh(OWNER);
   assert.equal(told.length, 3);

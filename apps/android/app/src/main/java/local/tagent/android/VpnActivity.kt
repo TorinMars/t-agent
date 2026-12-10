@@ -524,7 +524,11 @@ class VpnActivity : AppCompatActivity() {
         remove.title.setTextColor(getColor(R.color.error))
     }
 
-    private fun hoursText(hours: Int) = if (hours == 0) getString(R.string.vpn_subscription_hours_never) else getString(R.string.vpn_subscription_hours_value, hours)
+    private fun hoursText(hours: Int) = when (hours) {
+        0 -> getString(R.string.vpn_subscription_hours_never)
+        1 -> getString(R.string.vpn_subscription_hours_one)
+        else -> getString(R.string.vpn_subscription_hours_value, hours)
+    }
 
     private fun loadSubscription() {
         val address = base

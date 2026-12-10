@@ -4,10 +4,11 @@
 // services/settings-sync.js (group `vpn`, encrypted in transit). Each engine fetches the profile itself from that address and keeps its own copy (`vpn_profile_v1:<owner>`,
 // a cache, never synced); the Android app, and any other Clash app that is given the profile address, fetch the profile from their engine.
 //
-// - The stored value: { subscription_url, update_hours, apps, engine_core? } (update_hours: 0 = manual, 6, 12, 24 (default) or 48; apps: { mode: 'all' | 'allow' |
+// - The stored value: { subscription_url, update_hours?, hours_set?, apps, engine_core? } (update_hours: 0 = manual, 1 (default), 6, 12, 24 or 48, kept only
+//   once the person chose one, so a person who never chose follows the default; hours_set: true marks a chosen 24, which older engines wrote as the default; apps: { mode: 'all' | 'allow' |
 //   'deny', packages }, the apps the VPN carries, chosen on the phone and sent to the engine, so every device has the same choice; engine_core: false while the
 //   switch "Test nodes and download rule sets on the main engine" is off, absent while it is on, the default: docs/design/vpn-engine-core.md).
-// - The cache: { url_hash, text, sha256, updated_at, checked_at, proxies, groups, error } (encrypted: the profile holds the keys of the proxies). `updated_at` is the
+// - The cache: { url_hash, text, sha256, content_key, updated_at, checked_at, proxies, groups, error } (encrypted: the profile holds the keys of the proxies). `updated_at` is the
 //   time of the last good fetch, `checked_at` of the last attempt, `error` the last failure ({ message, at }) or null. A cache made for another address is ignored.
 // - The page never gets the address or the profile: `view` gives a hint of the address (its scheme and host, and its last 4 characters), the time, the counts of
 //   proxies and groups and the last error. The address is edited in the Android app ("The subscription in the app" in docs/design/android-vpn.md), which reads it
@@ -32,17 +33,21 @@ const LIMITS = Object.freeze({
   groupNameChars: 80,
   errorChars: 200,
   forceGapMs: 30_000, // a forced refresh within this time of the last attempt is not made again
+  dueSlackMs: 60_000, // a fetch takes up to 30 s and `checked_at` is its end: a timer tick this much short of the interval counts as due (else a 1-hour interval would run every 70 minutes)
   checkEveryMs: 10 * 60 * 1000,
   firstCheckMs: 30_000,
   retryHours: 1, // after a failed fetch the next one is tried after this many hours at most
 });
-const UPDATE_HOURS = Object.freeze([0, 6, 12, 24, 48]);
+const UPDATE_HOURS = Object.freeze([0, 1, 6, 12, 24, 48]);
+const DEFAULT_HOURS = 1;
+// Before the default became 1 hour, every saved subscription stored 24 (the old default) whether chosen or not. A stored 24 without `hours_set` is that old default,
+// not a choice: it follows the new default ("The profile (engine side)" in docs/design/android-vpn.md).
+const LEGACY_DEFAULT_HOURS = 24;
 // Which apps the VPN carries: every app, only the listed ones (allow), or every app except the listed ones (deny). Package names, at most 500.
 const APP_MODES = Object.freeze(['all', 'allow', 'deny']);
 const MAX_APPS = 500;
 const PACKAGE = /^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+$/;
 const DEFAULT_APPS = Object.freeze({ mode: 'all', packages: Object.freeze([]) });
-const DEFAULT_HOURS = 24;
 const USER_AGENT = 'clash.meta';
 
 class VpnError extends Error {
@@ -97,10 +102,17 @@ function appsOf(value) {
   try { return checkApps(value); } catch { return { mode: 'all', packages: [] }; }
 }
 
+// What a stored or synced value says of the interval: { update_hours (the one in effect), hours_chosen (false: the default applies) }.
+function hoursOf(value) {
+  const hours = isObject(value) ? value.update_hours : undefined;
+  if (!UPDATE_HOURS.includes(hours) || (hours === LEGACY_DEFAULT_HOURS && value.hours_set !== true)) return { update_hours: DEFAULT_HOURS, hours_chosen: false };
+  return { update_hours: hours, hours_chosen: true };
+}
+
 function checkHours(value) {
   if (value === undefined) return DEFAULT_HOURS;
   const hours = value;
-  if (typeof hours !== 'number' || !UPDATE_HOURS.includes(hours)) throw new VpnError('VPN_HOURS_INVALID', 'Update every must be 6, 12, 24 or 48 hours, or 0 for manual updates');
+  if (typeof hours !== 'number' || !UPDATE_HOURS.includes(hours)) throw new VpnError('VPN_HOURS_INVALID', 'Update every must be 1, 6, 12, 24 or 48 hours, or 0 for manual updates');
   return hours;
 }
 
@@ -119,6 +131,29 @@ function inspectProfile(text) {
     .map(group => (isObject(group) && typeof group.name === 'string' ? group.name.slice(0, LIMITS.groupNameChars) : ''))
     .filter(Boolean).slice(0, LIMITS.groupNames);
   return { proxies: hasProxies ? doc.proxies.length : 0, groups };
+}
+
+// The sections of a profile that decide what the VPN does: the nodes, the groups, the rules, and the providers that bring more nodes and rule sets. A change in
+// any other part (a comment, a header line with usage or expiry, a timestamp, `dns`, `log-level`, ...) is not a change of the profile for the phone.
+const CONTENT_SECTIONS = Object.freeze(['proxies', 'proxy-groups', 'rules', 'proxy-providers', 'rule-providers']);
+// A value as text that does not depend on the order of the keys of a map (the order of a list is kept: the order of rules and of group members matters).
+function canonical(value) {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
+  if (isObject(value)) return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${canonical(value[key])}`).join(',')}}`;
+  if (typeof value === 'number' && !Number.isFinite(value)) return JSON.stringify(String(value));
+  if (value instanceof Date) return JSON.stringify(value.toISOString());
+  const text = JSON.stringify(value);
+  return text === undefined ? 'null' : text;
+}
+// The content key of a profile text: the SHA-256 of the canonical form of CONTENT_SECTIONS, parsed like `inspectProfile` does. A text that cannot be parsed into a
+// map has the key `raw:` + its SHA-256, so any change of it counts and nothing is ever missed.
+function contentKeyOf(text) {
+  let doc;
+  try { doc = YAML.parse(text, { maxAliasCount: 100, merge: true }); } catch { doc = null; }
+  if (!isObject(doc)) return `raw:${sha256(String(text))}`;
+  const kept = {};
+  for (const name of CONTENT_SECTIONS) if (doc[name] !== undefined) kept[name] = doc[name];
+  return sha256(canonical(kept));
 }
 
 // The real fetch: GET with the User-Agent of the Clash apps, redirects followed (at most 5, http and https only), at most 5 MB, 30 s for all. Resolves
@@ -197,17 +232,21 @@ function createVpn({
   // The stored value, with defaults: { subscription_url ('' when none), update_hours, apps }. The row exists while there is an address or an apps choice.
   const readValue = owner => {
     const value = syncStore.readState(db, stateKey(owner), sessionSecret);
-    if (!isObject(value)) return { subscription_url: '', update_hours: DEFAULT_HOURS, apps: appsOf(null), engine_core: true };
+    if (!isObject(value)) return { subscription_url: '', ...hoursOf(null), apps: appsOf(null), engine_core: true };
     return {
       subscription_url: typeof value.subscription_url === 'string' ? value.subscription_url : '',
-      update_hours: UPDATE_HOURS.includes(value.update_hours) ? value.update_hours : DEFAULT_HOURS,
+      ...hoursOf(value),
       apps: appsOf(value.apps),
       engine_core: value.engine_core !== false,
     };
   };
-  // The stored value; `engine_core` is written only while it is off (the default is on), so a value without it is the value an older engine wrote.
+  // The stored value; `engine_core` is written only while it is off (the default is on), so a value without it is the value an older engine wrote. The same goes
+  // for the interval: `update_hours` is written only once the person chose one (and `hours_set` beside a chosen 24), so a default follows later changes of the default.
   const stored = value => ({
-    subscription_url: value.subscription_url, update_hours: value.update_hours, apps: value.apps, ...(value.engine_core === false ? { engine_core: false } : {}),
+    subscription_url: value.subscription_url,
+    ...(value.hours_chosen ? { update_hours: value.update_hours, ...(value.update_hours === LEGACY_DEFAULT_HOURS ? { hours_set: true } : {}) } : {}),
+    apps: value.apps,
+    ...(value.engine_core === false ? { engine_core: false } : {}),
   });
   const writeValue = (owner, value) => {
     const empty = !value.subscription_url && isDefaultApps(value.apps) && value.engine_core !== false;
@@ -287,15 +326,20 @@ function createVpn({
       const old = readCache(owner);
       if (result) {
         const digest = sha256(result.text);
+        const key = contentKeyOf(result.text);
         writeCache(owner, {
-          url_hash: sha256(address), text: result.text, sha256: digest, updated_at: old && old.sha256 === digest ? old.updated_at : at, checked_at: at,
+          url_hash: sha256(address), text: result.text, sha256: digest, content_key: key, updated_at: old && old.sha256 === digest ? old.updated_at : at, checked_at: at,
           proxies: result.proxies, groups: result.groups, error: null,
         });
-        // The profile the app fetches (its ETag is this SHA-256) is another one: the app is told. The same profile again tells nobody.
-        if (!old || old.sha256 !== digest) tell(owner, 'vpn-profile');
+        // The cache always holds the newest text (its SHA-256 is the ETag the app fetches with). The app is told only when the content changed: its proxies, groups,
+        // rules or providers (`contentKeyOf`), not a comment, a usage line or a timestamp that some servers change on every request. No copy before, or a copy made
+        // before the key existed (its key is made from its text): the key of the old text decides.
+        const hadCopy = Boolean(old && old.text);
+        if (!hadCopy || (old.content_key || contentKeyOf(old.text)) !== key) tell(owner, 'vpn-profile');
       } else {
         writeCache(owner, {
-          url_hash: sha256(address), text: old ? old.text : null, sha256: old ? old.sha256 : null, updated_at: old ? old.updated_at : null, checked_at: at,
+          url_hash: sha256(address), text: old ? old.text : null, sha256: old ? old.sha256 : null, ...(old && old.content_key ? { content_key: old.content_key } : {}),
+          updated_at: old ? old.updated_at : null, checked_at: at,
           proxies: old ? old.proxies : 0, groups: old ? old.groups : [], error: { message: failure.message.slice(0, LIMITS.errorChars), at },
         });
       }
@@ -317,14 +361,17 @@ function createVpn({
       if (typeof input.subscription_url !== 'string') throw new VpnError('VPN_URL_INVALID', 'The subscription address must be text');
       address = input.subscription_url.trim() === '' ? '' : checkUrl(input.subscription_url);
     }
-    const hours = input.update_hours === undefined ? (current ? current.update_hours : DEFAULT_HOURS) : checkHours(input.update_hours);
+    // A given interval is a choice; without one the person's earlier choice (or the default) stays.
+    const chosen = input.update_hours !== undefined;
+    const hours = chosen ? checkHours(input.update_hours) : (current ? current.update_hours : DEFAULT_HOURS);
+    const hoursChosen = chosen || Boolean(current && current.hours_chosen);
     if (!address) {
       if (current) { writeValue(owner, { ...value, subscription_url: '' }); writeCache(owner, null); settingChanged(GROUP); tell(owner, 'vpn-profile'); }
       return view(owner);
     }
     const changedUrl = !current || current.subscription_url !== address;
-    if (changedUrl || !current || current.update_hours !== hours) {
-      writeValue(owner, { ...value, subscription_url: address, update_hours: hours });
+    if (changedUrl || !current || current.update_hours !== hours || current.hours_chosen !== hoursChosen) {
+      writeValue(owner, { ...value, subscription_url: address, update_hours: hours, hours_chosen: hoursChosen });
       settingChanged(GROUP);
     }
     if (changedUrl) await refresh(owner);
@@ -358,10 +405,18 @@ function createVpn({
     }
     return on;
   }
-  // The engine's copy of the profile, { text, sha256 }, or null: never fetches (the twin follows the copy the phone gets).
+  // The engine's copy of the profile, { text, sha256, content_key }, or null: never fetches (the twin follows the content the phone gets: it restarts when the
+  // key changes, not for a changed comment). A copy cached before the key existed gets its key from its text (kept for the last text, so a tick does not parse again).
+  let lastKey = { sha: null, key: null };
   function cachedProfile(owner) {
     const cache = readCache(owner);
-    return cache && cache.text ? { text: cache.text, sha256: cache.sha256 } : null;
+    if (!cache || !cache.text) return null;
+    let key = cache.content_key;
+    if (!key) {
+      if (lastKey.sha !== cache.sha256) lastKey = { sha: cache.sha256, key: contentKeyOf(cache.text) };
+      key = lastKey.key;
+    }
+    return { text: cache.text, sha256: cache.sha256, content_key: key };
   }
 
   // The refresh of the page's "Update now" and of the app's "Update": the answer is the view; a failure is in `profile.error`.
@@ -406,14 +461,16 @@ function createVpn({
   }
 
   // ---- The timer ----
-  // Fetches the profile when it is due: every `update_hours` (not at all for 0), and an hour after a failure at the latest.
+  // Fetches the profile when it is due: every `update_hours` (not at all for 0), and an hour after a failure at the latest. The check of a tick allows
+  // `LIMITS.dueSlackMs` for the time the last fetch took; a retry after a failure never comes sooner than the hour.
   async function refreshDue() {
     const name = ownerOf();
     const config = readConfig(name);
     if (!config || config.update_hours === 0) return false;
     const cache = readCache(name);
-    const hours = cache && cache.error ? Math.min(config.update_hours, LIMITS.retryHours) : config.update_hours;
-    if (cache && cache.checked_at && now() - cache.checked_at < hours * 3600_000) return false;
+    const failed = Boolean(cache && cache.error);
+    const hours = failed ? Math.min(config.update_hours, LIMITS.retryHours) : config.update_hours;
+    if (cache && cache.checked_at && now() - cache.checked_at < hours * 3600_000 - (failed ? 0 : LIMITS.dueSlackMs)) return false;
     await refresh(name);
     return true;
   }
@@ -434,7 +491,7 @@ function createVpn({
   }
 
   // ---- The settings sync ----
-  // The whole value: { subscription_url, update_hours, apps, engine_core? }, or null while there is neither an address nor an apps choice and the switch is on.
+  // The whole value: { subscription_url, update_hours? (a chosen one), hours_set?, apps, engine_core? }, or null while there is neither an address nor an apps choice and the switch is on.
   function exportForSync(name) {
     const value = readValue(name);
     return !value.subscription_url && isDefaultApps(value.apps) && value.engine_core ? null : stored(value);
@@ -444,7 +501,7 @@ function createVpn({
     const refused = () => Object.assign(new Error('INVALID_SYNC_VALUE'), { statusCode: 400 });
     if (value === null || value === undefined) {
       const before = readValue(name);
-      writeValue(name, { subscription_url: '', update_hours: DEFAULT_HOURS, apps: appsOf(null), engine_core: true });
+      writeValue(name, { subscription_url: '', ...hoursOf(null), apps: appsOf(null), engine_core: true });
       writeCache(name, null);
       if (before.subscription_url) tell(name, 'vpn-profile');
       if (!isDefaultApps(before.apps)) tell(name, 'vpn-apps');
@@ -455,11 +512,11 @@ function createVpn({
     if (value.subscription_url) { try { address = checkUrl(value.subscription_url); } catch { throw refused(); } }
     let apps = appsOf(null);
     if (value.apps !== undefined) { try { apps = checkApps(value.apps); } catch { throw refused(); } }
-    const hours = UPDATE_HOURS.includes(value.update_hours) ? value.update_hours : DEFAULT_HOURS;
+    const hours = hoursOf(value);
     if (value.engine_core !== undefined && typeof value.engine_core !== 'boolean') throw refused();
     const old = readConfig(name);
     const oldApps = readValue(name).apps;
-    writeValue(name, { subscription_url: address, update_hours: hours, apps, engine_core: value.engine_core !== false });
+    writeValue(name, { subscription_url: address, ...hours, apps, engine_core: value.engine_core !== false });
     if (JSON.stringify(oldApps) !== JSON.stringify(apps)) tell(name, 'vpn-apps');
     if (!address) { writeCache(name, null); if (old) tell(name, 'vpn-profile'); }
     // A new address: the fetch tells the app when it brings the profile.
@@ -486,5 +543,5 @@ const exportForSync = ({ db, sessionSecret }, owner) => vpnFor({ db, sessionSecr
 const importFromSync = ({ db, sessionSecret }, owner, value) => vpnFor({ db, sessionSecret }).importFromSync(owner, value);
 
 module.exports = {
-  createVpn, getVpn, exportForSync, importFromSync, VpnError, inspectProfile, checkUrl, checkApps, hintOf, APP_MODES, MAX_APPS, fetchProfileDefault, GROUP, LIMITS, UPDATE_HOURS, DEFAULT_HOURS, USER_AGENT,
+  createVpn, getVpn, exportForSync, importFromSync, VpnError, inspectProfile, contentKeyOf, CONTENT_SECTIONS, checkUrl, checkApps, hintOf, APP_MODES, MAX_APPS, fetchProfileDefault, GROUP, LIMITS, UPDATE_HOURS, DEFAULT_HOURS, USER_AGENT,
 };

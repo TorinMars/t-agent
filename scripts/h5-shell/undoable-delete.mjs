@@ -10,7 +10,7 @@
 // Several deletions while a capsule shows are one group: the capsule says how many ("2 deleted") and Undo puts every one of them back, newest first.
 // The group ends with its capsule (`live(id)` asks the notices whether it is still on screen, held by the pointer, a finger or the focus).
 //
-// Pure apart from the functions it is given (test/undoable-delete.test.js): createUndoableDeletes({ notify, live, confirm, report }).
+// Pure apart from the functions it is given (test/undoable-delete.test.js): createUndoableDeletes({ notify, live, confirm, report, translate }).
 
 // How long the capsule offers Undo: the time of a capsule with an action (DURATIONS.feedbackAction in notices-model.mjs). One constant for every
 // Undo of the page (a deletion, a closed column, a deleted session, a note). The engine keeps the record much longer (5 minutes), so an Undo of a
@@ -34,13 +34,13 @@ const GONE = new Set(['MEMORY_NOT_FOUND', 'REMOTE_NOT_FOUND', 'Chat not found', 
 // The text of a group's capsule: one deletion says its own sentence, several say how many.
 export const groupText = entries => (entries.length === 1 ? entries[0].text : `${entries.length} deleted`);
 
-export function createUndoableDeletes({ notify, live = () => false, confirm = async () => false, report = () => {} } = {}) {
+export function createUndoableDeletes({ notify, live = () => false, confirm = async () => false, report = () => {}, translate = text => text } = {}) {
   let group = null; // { id, entries: [{ text, restore, done }] }
 
   function show() {
     const current = group;
     const shown = current.entries.filter(entry => !entry.done);
-    current.id = notify(groupText(shown), 'info', { ms: UNDO_MS, action: { label: 'Undo', run: () => { void undoGroup(current); } } });
+    current.id = notify(shown.length === 1 ? shown[0].text : translate(groupText(shown)), 'info', { ms: UNDO_MS, action: { label: 'Undo', run: () => { void undoGroup(current); } } });
   }
 
   async function undoGroup(target) {

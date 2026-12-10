@@ -2,6 +2,14 @@
 
 For the Claude / developer taking over: read `AGENTS.md` (development and release rules) and this file first, then start working.
 
+## Deleting with Undo instead of a question (task 324, 2026-12-10)
+
+- Why: the user: one way to delete with Undo; "done, Undo" instead of a confirmation wherever the delete can be put back exactly, the question only for what cannot.
+- Built ("Deleting and undo" in `docs/design/deleting-and-undo.md`): `services/undo-deletes.js` keeps the exact record (table `undo_deletes`, 5 minutes) while the store deletes it as before, so the syncs carry the delete as usual; a restore writes it back as a newer change that wins each sync's merge rule. Kinds: a T-Attention task without sub-tasks or a script (on the main engine), a Learn chat, a memory, Clear memories, a connection that is not a service link. Routes `POST …/undoable-delete` and `…/undo-delete` per kind; capabilities `delete:undo` and `delete:undo:<kind>`; the old DELETE routes and the CLI stay as they were. Page: `scripts/h5-shell/undoable-delete.mjs` (one capsule per group, 8 s, held under the pointer, the focus and a finger); an engine that refuses (409 DELETE_UNDO_UNSUPPORTED) or does not know the route gets the old question.
+- Pitfalls: a restore must not use INSERT OR REPLACE (it deletes rows holding a unique key): `putRows` with `fail` / `ignore` and the adapters' own checks. The expiry check stays outside the restore's transaction (a throw rolls the purge back). A company computer (Learn `cacheOnly`, usage time `handsOver`) and a T-Attention delete waiting in the outbox refuse, so the page asks.
+- Proved: `test/undo-deletes.test.js` (the store, each kind, purge, restart, two engines crossing through the real sync functions, an older engine), `test/learn-chat.test.js`, `test/undoable-delete.test.js`, the browser scripts of Learn chat, T-Attention edit, connections (phase2), memories (usage time, and the real-server e2e).
+- NOT verified on two real devices: delete on the phone and Undo on the computer within 5 minutes, and the other way; a delete on one device while the other is offline, then Undo, then the other comes back (it must show the record, never lose it); Undo after a restart of the engine within the window; a T-Attention task deleted on a linked engine (through the main engine) and put back with its history; Clear memories on one device with a new note written on the other meanwhile (the note stays after Undo); VoiceOver / TalkBack reach and announce the capsule's Undo.
+
 ## T-Music, the Android app's music player (task 321, 2026-12-10)
 
 - Why: the user: a music player of its own in the Android app for the music on the phone, native, playing in the background with lock-screen, notification and headset controls; songs, search, shuffle, repeat, playlists and favourites, albums and artists, lyrics.

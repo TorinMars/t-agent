@@ -7,7 +7,7 @@
 //   mocked delivery and shows the capsule; a push from outside shows within the poll; Copy link, Delete.
 // - A hostile screen: fetch, XHR, form, top navigation, window.parent.document, an external image and a script of its own all fail, and nothing of it
 //   leaks into the page's DOM.
-// - 390x844 (touch): the phone layout (a full-screen page with its back button, the device menu, the overview, the comments sheet) and, with Learn on, the Prototypes row
+// - 390x844 (touch): the phone layout (a full-screen page with its back button, the device menu, the overview, the comments sheet; every tap target of the list, the viewer and the comments at least 44px) and, with Learn on, the Prototypes row
 //   in the task drawer instead of a sixth item of the bottom bar; with Learn off the bar item.
 // H5_SHOT_DIR=<dir> saves the screenshots (3x on the phone).
 const { chromium } = require('playwright');
@@ -148,6 +148,21 @@ async function openDrawer(page) {
   await page.locator('#h5-tasks .MuiDrawer-paper').waitFor({ state: 'visible' });
   await page.waitForTimeout(400);
 }
+// The hit box of an element, as a tap would reach it ("Phone touch targets" in docs/design/page-bundles-and-tests.md): from its centre, the browser is asked what each point
+// along the horizontal and the vertical line would hit, to the first point that is not the element (or inside it). Cut off by the screen edge or a neighbour counts.
+const hitBoxes = (page, selector) => page.locator(selector).evaluateAll(list => list.map(el => {
+  const box = el.getBoundingClientRect();
+  const cx = box.left + box.width / 2; const cy = box.top + box.height / 2;
+  const owns = (x, y) => { if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return false; const hit = document.elementFromPoint(x, y); return Boolean(hit) && el.contains(hit); };
+  const walk = (dx, dy) => { let n = 0; for (let i = 0.5; i <= 80; i += 0.5) { if (!owns(cx + dx * i, cy + dy * i)) break; n = i; } return n; };
+  return { w: walk(-1, 0) + walk(1, 0), h: walk(0, -1) + walk(0, 1) };
+}));
+const assertTargets = async (page, selector, what) => {
+  await page.waitForTimeout(600); // a sheet or a page that is still moving is not under its tap targets yet
+  const boxes = await hitBoxes(page, selector);
+  assert.ok(boxes.length > 0, `${what}: found`);
+  for (const box of boxes) assert.ok(box.w >= 43.5 && box.h >= 43.5, `${what}: a tap target of at least 44 x 44px, got ${JSON.stringify(box)}`);
+};
 async function screenName(page) { return page.locator('iframe.h5-proto-screen').getAttribute('title'); }
 
 (async () => {
@@ -372,11 +387,14 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
       assert.equal(await page.locator('.h5-proto-count').count(), 1, 'the open-comment badge');
       assert.ok((await rect(page, `#h5-proto-row-${made.id}`)).h >= 56);
       await shot(page, 'list-390');
+      await assertTargets(page, '.h5-proto-madein', 'the Made in chip of the list');
+      await assertTargets(page, '.h5-proto-row > [role="button"], .h5-proto-row > a', 'the rows of the list');
       await page.locator(`#h5-proto-row-${made.id}`).tap();
       await page.locator('iframe.h5-proto-screen').waitFor({ state: 'visible' });
       const frameRect = await rect(page, 'iframe.h5-proto-screen');
       assert.ok(frameRect.w <= 390 && frameRect.w >= 300, `the phone frame fits the phone: ${JSON.stringify(frameRect)}`);
       await shot(page, 'viewer-390');
+      await assertTargets(page, '#h5-proto-back', 'Back of the viewer');
       // The device menu replaces the toggle group.
       assert.equal(await page.locator('#h5-proto-devices').count(), 0, 'no toggle group on a phone');
       await page.locator('#h5-proto-device').tap();
@@ -404,6 +422,7 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
       await page.locator('#h5-proto-comments-open').tap();
       await page.locator('#h5-proto-sheet .h5-proto-comment').waitFor({ state: 'visible' });
       await shot(page, 'comments-390');
+      await assertTargets(page, '#h5-proto-sheet .h5-proto-comment > button, #h5-proto-sheet .h5-proto-reply-open, #h5-proto-sheet .h5-proto-resolve', 'the comment rows and their buttons');
       await page.locator('#h5-proto-sheet-close').tap();
       await page.locator('iframe.h5-proto-screen').tap({ position: { x: 120, y: 200 } });
       await page.locator('#h5-proto-compose-sheet').waitFor({ state: 'visible' });

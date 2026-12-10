@@ -21,6 +21,7 @@ import CloseIcon from '@mui/icons-material/Close';
 import { api, t } from './common.jsx';
 import { LinkedList, useLinkedUpdates } from './LinkedUpdates.jsx';
 import { RESTART_GRACE_MS, SLOW_RESTART_MS } from './restart-wait.mjs';
+import { HIT_44, TOUCH } from './theme.mjs';
 
 // The texts of the updater (the same as the old desktop page's, so the Chinese dictionary keeps its translations).
 const STATUS = {
@@ -256,7 +257,7 @@ export function UpdateDialog({ ui, open, onClose, setStatus, reloadAfterRestart,
             {published ? <Detail label="Published" id="h5-update-published">{formatTime(published)}</Detail> : null}
           </Box>
         ) : null}
-        {notes && /^https?:\/\//.test(notes) ? <Typography variant="body2" sx={{ mb: 1 }}><a id="h5-update-notes" href={notes} target="_blank" rel="noopener noreferrer">{t('View GitHub release notes ↗')}</a></Typography> : null}
+        {notes && /^https?:\/\//.test(notes) ? <Typography variant="body2" sx={{ mb: 1, '& > a': { [TOUCH]: HIT_44 } }}><a id="h5-update-notes" href={notes} target="_blank" rel="noopener noreferrer">{t('View GitHub release notes ↗')}</a></Typography> : null}
         {view.phase === 'current' ? <Typography id="h5-update-state" role="status">{t('Already up to date')}</Typography> : null}
         {view.phase === 'restart' ? (
           <Box id="h5-update-restart" role="status" sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>

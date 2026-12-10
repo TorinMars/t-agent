@@ -24,6 +24,11 @@
 .markdown-body .md-code-block { margin: 20px 0; border: 1px solid #303c50; border-radius: 10px; overflow: hidden; background: #192231; }
 .markdown-body .md-code-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 16px; background: #222e40; border-bottom: 1px solid #354258; color: #b9c8db; font: 12px/1.5 'SFMono-Regular', Consolas, monospace; }
 .markdown-body .md-code-toolbar button { flex-shrink: 0; cursor: pointer; color: #d5e2f4; background: transparent; border: 1px solid #53627a; border-radius: 5px; padding: 3px 9px; font: inherit; }
+/* A touch screen: Copy code keeps its small look and gets a 44px tall target, centred on it; the bar is 1px taller on each side so the code card
+   (overflow: hidden) does not cut the target. */
+html[data-input="touch"] .markdown-body .md-code-toolbar { padding-top: 9px; padding-bottom: 9px; }
+html[data-input="touch"] .markdown-body .md-code-toolbar button { position: relative; min-width: 44px; }
+html[data-input="touch"] .markdown-body .md-code-toolbar button::after { content: ''; position: absolute; left: 0; right: 0; top: calc(50% - 22px); bottom: calc(50% - 22px); }
 .markdown-body .md-code-toolbar button:hover { background: #35455e; color: #fff; }
 .markdown-body .md-code-toolbar button:focus-visible { outline: 2px solid #91caff; outline-offset: 2px; }
 .markdown-body.markdown-body pre { margin: 0; padding: 18px 20px; background: #192231; color: #dae4f2; border: 0; border-radius: 0; overflow-x: auto; tab-size: 4; }

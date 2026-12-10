@@ -64,6 +64,9 @@ export const KEY = {
   height: 44, minWidth: 0, p: 0, m: 0, border: 0, borderRadius: 1.5, font: 'inherit', typography: 'h6', fontWeight: 400, lineHeight: 1, color: 'text.primary',
   bgcolor: 'action.selected', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', boxShadow: 1,
   WebkitTapHighlightColor: 'transparent', userSelect: 'none', WebkitUserSelect: 'none', touchAction: 'none',
+  // The gaps between the keys belong to the keys (half of each gap to each side: rows 6px apart, keys 4px), as on a phone's own keyboard: a tap in
+  // a gap types the nearer key instead of nothing. Ten letter keys in a row are under 44px wide on a phone; this gives each one the most it can have.
+  position: 'relative', '&::after': { content: '""', position: 'absolute', inset: '-3px -2px' },
   '&[data-fn]': { bgcolor: 'action.hover', typography: 'body2', fontWeight: 500, lineHeight: 1 },
   '&[aria-pressed="true"]': { bgcolor: theme => alpha(theme.palette.primary.main, theme.palette.action.selectedOpacity), color: 'primary.main', boxShadow: 'inset 0 0 0 1px currentColor' },
   // Press feedback: set on pointerdown, cleared on release; the attribute is set on the DOM node, so a press does not re-render.

@@ -28,6 +28,20 @@ For the Claude / developer taking over: read `AGENTS.md` (development and releas
 - Proved: `test/undo-deletes.test.js` (the store, each kind, purge, restart, two engines crossing through the real sync functions, an older engine), `test/learn-chat.test.js`, `test/undoable-delete.test.js`, the browser scripts of Learn chat, T-Attention edit, connections (phase2), memories (usage time, and the real-server e2e).
 - NOT verified on two real devices: delete on the phone and Undo on the computer within 5 minutes, and the other way; a delete on one device while the other is offline, then Undo, then the other comes back (it must show the record, never lose it); Undo after a restart of the engine within the window; a T-Attention task deleted on a linked engine (through the main engine) and put back with its history; Clear memories on one device with a new note written on the other meanwhile (the note stays after Undo); VoiceOver / TalkBack reach and announce the capsule's Undo.
 
+## Phone audit: touch targets, reach, takeover (task 323, 2026-12-10)
+
+- Why: the user asked for a phone-size audit against three of Apple's interaction lessons: 44px targets, actions in thumb reach, and a finger that can take over what moves. The clear fixes were to be made; layout changes were to be proposed only.
+- Built: the remaining small targets are now 44px in touch mode, through the theme (`HIT_44`, clickable chips, grouped toggle buttons, the Close button of a dialog title) and a few one-off controls (the keyboard's key gaps, Copy code, the mind map title, the Listen word chips). Nothing moved. The rule, the allow-list and the regression test (`scripts/test-h5-phone-targets-browser.cjs`) are in "Phone touch targets" in `docs/design/page-bundles-and-tests.md`.
+- Proposed only (the person's choice):
+  - reach: re-tap Sessions to open Tasks; a + on the T-Attention list; New task at the bottom of the drawer;
+  - takeover: the closing Menu's backdrop eats a tap; a banner sliding in, the image viewer at fit, the calendar swipe and the opening design sheet ignore the finger; a touch during a zoom jumps to the target scale; a leaving banner lets taps through.
+- Re-audit after the merge of main (Prototypes, the mouse handle, the mind map picture tools): three small targets of Prototypes fixed (Back of the viewer, the comment row, the "Made in" chip; tested in `scripts/test-h5-prototypes-browser.cjs`); the handle (44 x 56) and the picture's remove button and resize handle (44 x 44) were already fine. The layout decisions (reach, takeover) stay with the person, as listed above.
+- NOT verified on a real phone:
+  - the measure is Chromium's `elementFromPoint`: it cannot see iOS / Android touch adjustment, a real thumb or one-handed holding;
+  - a real phone must show that the 44px `::after` targets of chips and Copy code catch taps;
+  - a tap in the gap between two keyboard keys must type the nearer key;
+  - the 20px row gap of Listen's word chips must look right.
+
 ## Android floating ball: a thin line at the left and right edge (task 333, 2026-12-10)
 
 - Why: the user, after the "FV floating ball": "put it at the edge and it shows as a line right away" (no idle delay). Android only; the page's mouse handle was left alone ("the web wheel stays").

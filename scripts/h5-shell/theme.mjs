@@ -64,9 +64,15 @@ const NOTICES = {
   radius: { banner: 22, card: 16, capsule: 22, tile: 10, group: 14 }, tileSize: 38, cardWidth: 352, capsuleHeight: 44, rowHeight: 46, edge: 8,
 };
 
+// The terminal's mouse handle (MouseBall.jsx; "Look" in docs/design/page-terminal-mouse-ball.md): the colours of the Android floating ball it takes its look
+// from (BallView.kt, removed in v2.241.0): the slate disc (80% opaque at rest, opaque and a touch lighter while a finger is on it), the light ring that also
+// makes the wheel's rims and tabs, the dark outline and ribs, the wheel's body. The ring and the wheel are always opaque. Read as `theme.mouseHandle`.
+const MOUSE_HANDLE = { disc: '#323946', discRest: 0.8, touched: '#3A4250', ring: '#E3E8F0', outline: '#1C2229', wheel: '#4A5462' };
+
 export const theme = createTheme({
   palette,
   notices: NOTICES,
+  mouseHandle: MOUSE_HANDLE,
   components: {
     ...DIALOGS,
     MuiTypography: { variants: TEXT_COLORS },

@@ -1,14 +1,19 @@
 // The mouse ball of the terminal and the mouse handle ("Mouse ball" and "The mouse handle" in docs/design/page-terminal-mouse-ball.md), for a finger
 // and a mouse alike (a mouse drags with the left button held; the lift is the mouseup; Escape cancels). A chunk of its own (screen-mouse-ball.jsx),
-// drawn by App.jsx through lazy-screens.jsx in both input modes. The handle is a small bar of its own on the right or left edge of the terminal.
+// drawn by App.jsx through lazy-screens.jsx in both input modes. The handle is a disc of its own, anywhere in the terminal (by default at the right edge), in the look
+// of the Android app's former floating ball in its Wheel form (a slate disc, a light ring, a scroll wheel in the middle).
 // Its first 10px of travel decide what a drag on it is (`handleAxis`):
-// - Up or down: it scrolls the terminal, like the spring of the old wheel strip. The handle follows the finger, pulled up scrolls to older lines,
-//   pulled down to newer, faster the further it is pulled; the normal buffer with `term.scrollLines`, the alternate buffer (Claude Code, vim,
-//   tmux) with wheel events on xterm's screen, which xterm forwards to the program. Let go, it springs back and the scrolling stops.
-// - Toward the inside: the ball comes out. Under 40px of travel the handle stretches toward the finger like a bubble (a tail and a head that
-//   grows into the 52px ball); lifted then, it springs back and nothing happens. Past 40px it lets go: the ball under the finger.
-// - Held still for 500 ms: it is picked up to be moved, and the lift snaps it to the nearest edge.
-// - The ball: the cursor (a plus, its centre the mouse position) shows 46px left of and above it, with a
+// - Up or down: it turns like a wheel, as that ball's Wheel form did, and the disc stays in place. The terminal scrolls by 3 times the finger's travel
+//   like a mouse wheel, finger down toward later (newer) lines, finger up toward older ones, with a detent tick every 20px of scroll and, from a fast
+//   lift, a fling that slows down by itself. It glides: the finger and the fling move a target, the shown position eases toward it every frame (the normal
+//   buffer with `term.scrollLines` and a sub-line offset of xterm's rows, the alternate buffer (Claude Code, vim, tmux) with wheel events on xterm's
+//   screen, which xterm forwards to the program). A new touch on the handle stops it.
+// - Sideways, to either side: the ball comes out. Under 40px of travel the handle stretches toward the finger like a bubble (a tail and a head that
+//   grows into the 52px ball); lifted then, it glides back and nothing happens. Past 40px it lets go: the ball under the finger.
+// - Held still for 500 ms: it is picked up to be moved (1.1 times larger, a primary ring on its rim) and the lift leaves it where the finger left it, kept
+//   inside the visible terminal; its place is kept per device as fractions of that area.
+// - The ball (the Android floating ball's disc at 52px: slate, a light ring, empty in the middle; the notice blue with the button down): the cursor (a
+//   mouse pointer arrow, its tip the mouse position, mirrored near the right and bottom edges so it is never cut off) shows 46px left of and above it, with a
 //   dashed line between them; near the right and bottom edges that offset fades out (mouse-ball-model.mjs).
 // - Keep still for 600 ms: a ring fills around the ball, then the left button goes down at the cursor (a haptic tick, the cursor turns blue).
 //   Who gets the button is decided then and kept until the lift (`buttonMode`):
@@ -34,37 +39,33 @@ import { createPortal } from 'react-dom';
 import Box from '@mui/material/Box';
 import Paper from '@mui/material/Paper';
 import { alpha } from '@mui/material/styles';
-import { blueGrey } from '@mui/material/colors';
 import { t } from './common.jsx';
-import { Icon } from './Icons.jsx';
 import { keyTick } from './Osk.jsx';
 import { localGet, localSet } from './local-keys.mjs';
 import {
-  BALL_SIZE, DWELL_IDLE, GLIDE_MS, HANDLE, HOLD_MS, SNAP_MS, SPRING_MS, STALE_MS, ballFor, barAnchor, buttonMode, cellFromPoint, clampCentre, cursorFor,
-  dwellProgress, dwellStep, gestureArea, glideTarget, handleAxis, handleCentre, heldStill, intersect, joinSelection, parsePlace, programReports, scrollSpeed,
-  scrollStep, selectionRange, serializePlace, snapPlace, springPull, springSpeed, stretchProgress, stretchShape,
+  BALL_SIZE, DWELL_IDLE, GLIDE_MS, HANDLE, HANDLE_LOOK, HOLD_MS, POINTER, SMOOTH, STALE_MS, addSample, ballFor, barAnchor, buttonMode, cellFromPoint, clampCentre,
+  cursorFor, detentStep, dwellProgress, dwellStep, easeStep, fingerSpeed, flingStart, flingStep, gestureArea, glideTarget, handleAxis, handleCentre, heldStill, intersect,
+  joinSelection, parsePlace, placeFor, pointerFlip, programReports, scrollSpeed, scrollStep, selectionRange, serializePlace, slideSide, stretchProgress, stretchShape,
+  renderShift, ribLayout, settleTurn, splitShown, turnAfter, wheelContent,
 } from './mouse-ball-model.mjs';
 
 const RING_R = 29; // the dwell ring, just outside the ball
 const RING = 2 * Math.PI * RING_R;
 const RECHECK_MS = 500; // how often it looks whether the terminal is still there and whether the first-time hint is due
-// The cursor: a plus 11px across, its centre at the origin (the mouse position), a 1.75px light core over a 3.25px dark outline; the same
-// shape and numbers as the Android floating ball's cursor (MouseView.kt, test/android-app.test.js compares them). A corner shape until
-// 2026-12-10, then a plus 22px across until the user asked for the size of the football's cross (2026-12-10).
-const CURSOR = 'M-5.5 0H5.5M0 -5.5V5.5';
-const CURSOR_CORE = 1.75;
-const CURSOR_OUTLINE = 3.25;
+// The cursor: the classic mouse pointer arrow (mouse-ball-model.mjs `POINTER`), its tip at the mouse position, a light fill (the blue of the pressed
+// button) in a dark outline. The Android floating ball's own cursor is still a plus (MouseView.kt): a plus here until 2026-12-10.
 const WHEEL_MAX = 40; // wheel steps sent to a program in one frame at most
 const SCROLL_WHEEL_MAX = 200; // wheel steps sent in one step of the handle's scroll in the alternate buffer (one per line)
-const SCROLL_CHECK_MS = 250; // while the handle scrolls: how often the terminal, a lost finger and slow frames are checked
+const FRAME_MAX_MS = 250; // a frame longer than this (a stalled page) counts as this long, so a fling does not leap
+const SCROLL_CHECK_MS = 250; // while the handle scrolls: how often the terminal and a lost finger are checked
+const TICK_GAP_MS = 30; // the detent ticks play at most this often (the Android ball's rule)
 const HINT_KEY = 'h5-mouse-ball-hinted'; // per device (public/js/local-keys.js): the first-time hint was shown
 const PROGRAM_KEY = 'h5-mouse-ball-program'; // per device: absent (the default) sends the mouse to a program that has mouse reporting on; 'off': the page always selects. A program without mouse reporting is always selected in the page. Set by the switch in the More menu (Header.jsx `PROGRAM_KEY`)
-const PLACE_KEY = 'h5-mouse-handle'; // per device (public/js/local-keys.js): where the mouse handle sits, { edge, y } (mouse-ball-model.mjs `parsePlace`)
+const PLACE_KEY = 'h5-mouse-handle'; // per device (public/js/local-keys.js): where the mouse handle sits, { x, y }, fractions of the terminal's visible area (mouse-ball-model.mjs `parsePlace`, which reads the first version's { edge, y } too)
 const HINT_MS = 4000;
-// By the edge the handle sits on. Short enough for one line beside the chevron on a 390px phone ("Drag the handle to scroll, slide it left for
-// the mouse" was about 370px with the chevron and the padding, over the pill's 318px); on a narrower screen the pill wraps to two lines.
-const HINT_TEXT = { right: 'Drag to scroll, slide left for the mouse', left: 'Drag to scroll, slide right for the mouse' };
-const MOVE_TEXT = 'Let go: it snaps to the nearest edge'; // the pill while the handle is moved
+// One line on a 390px phone (the pill is at most the width of the screen less 32px); on a narrower screen it wraps to two lines.
+const HINT_TEXT = 'Drag to scroll, slide sideways for the mouse';
+const MOVE_TEXT = 'Let go to place it here'; // the pill while the handle is moved
 const STATUS = { wait: 'Hold still to press', page: 'Selecting in the page', program: 'Mouse sent to the program' }; // what the ball is doing, shown at the top of the terminal
 const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const trackingOf = term => (term.modes ? term.modes.mouseTrackingMode : 'none');
@@ -89,16 +90,16 @@ function geometry(ui) {
 // The imperative part: the handle's touches (scroll, pull out, move), the stretch, the dwell clock, the selection, the scrolling, the glide back,
 // the hint.
 function control(nodes, ui) {
-  const { ball, overlay, line, cursor, ring, tail, hint, hintText, status, handle, bar, guides, movePill } = nodes;
+  const { ball, overlay, line, cursor, ring, tail, hint, hintText, status, handle, bar, movePill } = nodes;
   let drag = null;
   let frame = 0;
   let glide = null; // { timer } while the ball glides back into the handle
   let hintTimer = 0;
   let hinted = localGet(HINT_KEY) === 'shown';
-  let place = parsePlace(localGet(PLACE_KEY)); // the mouse handle's edge and height on this device
+  let place = parsePlace(localGet(PLACE_KEY)); // where the mouse handle sits on this device: fractions of the visible terminal
   let hold = null; // a finger on the handle that has not pulled the ball out: { id, from, last, side, axis, timer, moving, grab, area, centre, scroll }
-  let snapTimer = 0; // the handle glides back to its place (after a move or a scroll): it is not placed meanwhile
-  let scrollFrame = 0; // requestAnimationFrame id while the handle scrolls
+  let smooth = null; // the smooth scroll of the handle (a finger turns it and a fling goes on): see glideOf
+  let lastTick = 0; // when the last detent tick played
   const setState = (name, mode = '') => {
     ball.dataset.state = name; // idle, stretch, drag, pressed, glide
     overlay.dataset.state = name;
@@ -126,7 +127,9 @@ function control(nodes, ui) {
     else delete handle.dataset.mouse;
   }
   function drawCursor(opacity) {
-    cursor.setAttribute('transform', `translate(${drag.cursor.x} ${drag.cursor.y})`);
+    // The pointer's body is mirrored where it would be cut off at the right or bottom edge of the visible terminal; the tip stays where the mouse is.
+    const flip = pointerFlip(drag.cursor, drag.geo.area);
+    cursor.setAttribute('transform', `translate(${drag.cursor.x} ${drag.cursor.y})${flip.x || flip.y ? ` scale(${flip.x ? -1 : 1} ${flip.y ? -1 : 1})` : ''}`);
     cursor.style.opacity = opacity;
     line.style.opacity = opacity;
     line.setAttribute('x1', drag.cursor.x);
@@ -235,7 +238,7 @@ function control(nodes, ui) {
   }
 
   // ── Out of the handle: the stretch, then the ball ──
-  // The handle stretched toward the finger at `at`; at DETACH px toward the inside it lets go (detach).
+  // The handle stretched toward the finger at `at`; at DETACH px toward its side it lets go (detach).
   function stretch(at) {
     const p = stretchProgress(drag.from, at, drag.side);
     if (p >= 1) { detach(at); return; }
@@ -245,7 +248,6 @@ function control(nodes, ui) {
     drag.cursor = cursorFor(shape.head, drag.geo.area, drag.geo.bounds);
     ball.dataset.progress = p.toFixed(2);
     moveBall(shape.head, shape.scale);
-    ball.style.opacity = String(0.4 + 0.55 * p);
     tail.setAttribute('x1', shape.tail.x1);
     tail.setAttribute('y1', shape.tail.y1);
     tail.setAttribute('x2', shape.tail.x2);
@@ -267,9 +269,9 @@ function control(nodes, ui) {
     if (!follow(at.x, at.y)) { end(); return; }
     frame = requestAnimationFrame(tick);
   }
-  // The finger of a slide toward the inside of the handle: `id` its pointer (the handle keeps the capture), `from` the touch, `at` the finger now,
-  // `side` the edge the handle sits on. false when there is nothing to point at.
-  function begin({ id, from, at, side = 'right' }) {
+  // The finger of a sideways slide on the handle: `id` its pointer (the handle keeps the capture), `from` the touch, `at` the finger now,
+  // `side` the side of the slide ('left' or 'right'). false when there is nothing to point at.
+  function begin({ id, from, at, side = 'left' }) {
     if (drag) return false;
     const geo = geometry(ui);
     if (!geo) return false;
@@ -416,25 +418,22 @@ function control(nodes, ui) {
   }
   // Any new touch: the glide is over at once (the handle is there for it) and the hint goes.
   const touched = () => { if (glide) settle(); hideHint(); };
-  const away = () => { cancel(); cancelHold(); };
-  const hidden = () => { if (document.hidden) { cancel(); cancelHold(); } };
-  const blurred = event => { if (event.target === window) { cancel(); cancelHold(); } };
+  const away = () => { cancel(); cancelHold(); glideEnd(); };
+  const hidden = () => { if (document.hidden) away(); };
+  const blurred = event => { if (event.target === window) away(); };
 
-  // ── The mouse handle: a drag up or down scrolls, a slide toward the inside pulls the ball out, a long press moves it (the lift snaps it to the
-  // nearest edge) ──
-  // The touch box (44 x 72, at the edge; centred on the bar while it is moved) and the drawn bar inside it, for the bar's centre `c`.
-  function setHandle(c, edge, area, moving) {
-    const w = moving ? HANDLE.moveWidth : HANDLE.width;
-    const h = moving ? HANDLE.moveHeight : HANDLE.height;
-    const left = moving ? c.x - HANDLE.hitWidth / 2 : edge === 'left' ? area.left : area.right - HANDLE.hitWidth;
+  // ── The mouse handle: a drag up or down scrolls, a slide sideways pulls the ball out, a long press moves it anywhere in the terminal (the lift leaves
+  // it where the finger left it) ──
+  // The touch box (44 x 56, centred on the disc, kept inside `area`: at the edge the disc sits a little off its middle) and the drawn disc inside it, for
+  // the disc's centre `c`; `moving` makes the disc 1.1 times larger.
+  function setHandle(c, area, moving) {
+    const left = Math.max(area.left, Math.min(area.right - HANDLE.hitWidth, c.x - HANDLE.hitWidth / 2));
     const top = c.y - HANDLE.hitHeight / 2;
-    if (!moving) reportGesture(gestureArea({ left, top, edge, viewWidth: document.documentElement.clientWidth }));
+    if (!moving) reportGesture(gestureArea({ left, top, viewWidth: document.documentElement.clientWidth }));
     handle.style.transform = `translate(${left}px, ${top}px)`;
-    bar.style.left = `${c.x - w / 2 - left}px`;
-    bar.style.top = `${c.y - h / 2 - top}px`;
-    bar.style.width = `${w}px`;
-    bar.style.height = `${h}px`;
-    bar.style.borderRadius = `${w / 2}px`;
+    bar.style.left = `${c.x - HANDLE.width / 2 - left}px`;
+    bar.style.top = `${c.y - HANDLE.height / 2 - top}px`;
+    bar.style.transform = moving ? `scale(${HANDLE.moveScale})` : '';
   }
   // The Android app (apps/android) keeps the handle's place free of the system's edge swipe (Back): it is told where the handle is, or 'none'
   // while it is hidden, through its `tagentGesture` web message listener (on the window); nothing in a browser or the other apps.
@@ -462,15 +461,16 @@ function control(nodes, ui) {
   // The handle at its place in the shown terminal (it follows the terminal's size, the bottom bar and the on-screen keyboard); hidden while no
   // terminal is shown.
   function placeHandle() {
-    if ((hold && (hold.moving || hold.scroll)) || snapTimer) return handleGeometry();
+    if (hold && hold.moving) return handleGeometry();
     const geo = handleGeometry();
     if (!geo) { // no terminal
       if (handle.style.display !== 'none') { cancelHold(); handle.style.display = 'none'; }
       reportGesture('none');
       return null;
     }
-    handle.dataset.edge = place.edge;
-    setHandle(handleCentre(place, geo.area), place.edge, geo.area, false);
+    const centre = handleCentre(place, geo.area);
+    handle.dataset.side = centre.x < (geo.area.left + geo.area.right) / 2 ? 'left' : 'right'; // the side of the terminal it is nearer to
+    setHandle(centre, geo.area, false);
     handle.style.display = 'block';
     return geo;
   }
@@ -487,19 +487,25 @@ function control(nodes, ui) {
     if (box !== watched) { if (watched) sizes.unobserve(watched); watched = box; if (box) sizes.observe(box); }
     if (bar !== watchedBar) { if (watchedBar) sizes.unobserve(watchedBar); watchedBar = bar; if (bar) sizes.observe(bar); }
   };
-  // While it is moved: the dashed lines at the two edges it can snap to and the pill that says so.
-  function showGuides(area) {
-    guides.style.display = area ? 'block' : 'none';
+  // While it is moved: the pill that says so. It is at 35% of the terminal's height, 60px in from both edges, unless the disc is in its way: then it moves
+  // below the disc (above it, near the bottom) so the person sees the disc they carry.
+  function showMovePill(area, disc) {
     movePill.style.display = area ? 'flex' : 'none';
     if (!area) return;
-    Object.assign(guides.style, { left: `${area.left}px`, top: `${area.top}px`, width: `${area.right - area.left}px`, height: `${area.bottom - area.top}px` });
-    movePill.style.top = `${area.top + (area.bottom - area.top) * 0.35}px`;
-    movePill.style.left = `${area.left + 60}px`; // 60px in from both edges, as in the design, clear of a handle at either edge
+    const height = 44;
+    let top = area.top + (area.bottom - area.top) * 0.35;
+    if (disc && disc.y > top - HANDLE.reach - 16 && disc.y < top + height + HANDLE.reach + 16) {
+      const below = disc.y + HANDLE.reach + 16;
+      top = below + height <= area.bottom ? below : disc.y - HANDLE.reach - 16 - height;
+    }
+    movePill.style.top = `${top}px`;
+    movePill.style.left = `${area.left + 60}px`; // 60px in from both edges, as in the design
     movePill.style.right = `${Math.max(0, document.documentElement.clientWidth - area.right) + 60}px`;
   }
   function moveTo(at) {
-    hold.centre = clampCentre({ x: at.x + hold.grab.x, y: at.y + hold.grab.y }, hold.area, HANDLE.moveWidth, HANDLE.moveHeight);
-    setHandle(hold.centre, null, hold.area, true);
+    hold.centre = clampCentre({ x: at.x + hold.grab.x, y: at.y + hold.grab.y }, hold.area, 2 * HANDLE.reach, 2 * HANDLE.reach); // the whole disc stays inside
+    setHandle(hold.centre, hold.area, true);
+    showMovePill(hold.area, hold.centre);
   }
   // Held still for HOLD_MS: picked up. The haptic tick comes first (on iOS it toggles a hidden switch that takes the focus for a moment).
   function pickUp() {
@@ -511,45 +517,42 @@ function control(nodes, ui) {
     const c = handleCentre(place, geo.area);
     Object.assign(hold, { moving: true, area: geo.area, grab: { x: c.x - hold.last.x, y: c.y - hold.last.y } }); // no jump: the bar keeps where the finger holds it
     handle.dataset.state = 'move';
-    showGuides(geo.area);
+    showMovePill(geo.area);
     moveTo(hold.last);
     document.addEventListener('keydown', escapeHold, true);
   }
-  // The finger off the handle (or gone): a moved handle snaps to the nearest edge (its place is kept) or, cancelled, goes back where it was.
-  function endHold(snap) {
+  // The finger off the handle (or gone): a moved handle stays where the finger left it (its place is kept) or, cancelled, goes back where it was.
+  function endHold(keep) {
     const was = hold;
     hold = null;
     if (!was) return;
     clearTimeout(was.timer);
     document.removeEventListener('keydown', escapeHold, true);
     try { if (handle.hasPointerCapture(was.id)) handle.releasePointerCapture(was.id); } catch { /* already released */ }
-    if (was.scroll) { endScroll(was.scroll, snap); return; }
+    delete handle.dataset.touch;
+    if (was.scroll) { endScroll(was.scroll, keep); return; }
     if (!was.moving) return;
-    showGuides(null);
-    if (snap && was.centre) {
-      const next = snapPlace(was.centre, was.area);
-      place = next.place;
+    showMovePill(null);
+    if (keep && was.centre) {
+      place = placeFor(was.centre, was.area).place;
       localSet(PLACE_KEY, serializePlace(place));
     }
-    handle.dataset.edge = place.edge;
-    if (reducedMotion()) { handle.dataset.state = 'idle'; placeHandle(); return; }
-    handle.dataset.state = 'snap'; // the transition glides the box and the bar to the edge
-    setHandle(handleCentre(place, was.area), place.edge, was.area, false);
-    clearTimeout(snapTimer);
-    snapTimer = setTimeout(() => { snapTimer = 0; handle.dataset.state = 'idle'; placeHandle(); }, SNAP_MS + 50); // a little after the transition's last frame
+    handle.dataset.state = 'idle';
+    placeHandle();
   }
   const cancelHold = () => endHold(false);
   const escapeHold = event => { if (hold && hold.moving && event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancelHold(); } };
   // A new touch on the handle always takes over from one that is still open (its end was lost, or this is a second finger): the old one ends
-  // as if cancelled (a scroll stops and springs back, a move goes back where it was).
+  // as if cancelled (a scroll stops, a move goes back where it was), and a fling stops.
   function handleDown(event) {
     if (drag || (!event.isPrimary && !hold) || (event.pointerType === 'mouse' && event.button !== 0) || !handleGeometry()) return;
     event.preventDefault();
     event.stopPropagation();
+    glideEnd();
     if (hold) cancelHold();
-    if (snapTimer) { clearTimeout(snapTimer); snapTimer = 0; handle.dataset.state = 'idle'; placeHandle(); }
     const from = { x: event.clientX, y: event.clientY };
-    hold = { id: event.pointerId, from, last: from, side: place.edge, axis: null, moving: false, grab: null, area: null, centre: null, timer: setTimeout(pickUp, HOLD_MS) };
+    hold = { id: event.pointerId, from, last: from, side: null, axis: null, moving: false, grab: null, area: null, centre: null, timer: setTimeout(pickUp, HOLD_MS) };
+    handle.dataset.touch = ''; // a finger is on it: the disc is opaque and a touch lighter
     try { handle.setPointerCapture(event.pointerId); } catch { /* the pointer is gone already */ }
   }
   function handleMove(event) {
@@ -559,16 +562,22 @@ function control(nodes, ui) {
     hold.last = at;
     if (hold.moving) { moveTo(at); return; }
     if (hold.timer && !heldStill(hold.from, at)) { clearTimeout(hold.timer); hold.timer = 0; } // it slides: no move
-    if (hold.scroll) { scrollMove(at); return; }
-    if (hold.axis) return; // decided as nothing (toward the edge): nothing until the lift
-    hold.axis = handleAxis(at.x - hold.from.x, at.y - hold.from.y, hold.side);
-    if (hold.axis === 'scroll') { startScroll(at); return; }
+    if (hold.scroll) { scrollMove(at, event.timeStamp); return; }
+    if (hold.axis) return;
+    hold.axis = handleAxis(at.x - hold.from.x, at.y - hold.from.y);
+    if (hold.axis === 'mouse') hold.side = slideSide(at.x - hold.from.x);
+    if (hold.axis === 'scroll') { startScroll(at, event.timeStamp); return; }
     if (hold.axis !== 'mouse') return;
     const { id, from, side } = hold;
     hold = null; // the ball has the finger from here (the handle keeps the capture)
+    delete handle.dataset.touch; // while the ball is out the handle's `data-mouse` gives the disc its touched look
     if (!begin({ id, from, at, side })) { try { handle.releasePointerCapture(id); } catch { /* already released */ } }
   }
-  const handleUp = event => { if (hold && event.pointerId === hold.id) endHold(event.type === 'pointerup'); };
+  const handleUp = event => {
+    if (!hold || event.pointerId !== hold.id) return;
+    if (hold.scroll && event.type === 'pointerup') hold.scroll.samples = addSample(hold.scroll.samples, event.clientY, event.timeStamp); // the lift's speed counts the lift itself
+    endHold(event.type === 'pointerup');
+  };
   const handleStop = event => event.preventDefault(); // no context menu, callout or focus change from a press on the handle
   // A tap on the handle does nothing: its click goes nowhere (it never reaches the terminal or the page under it).
   const handleClick = event => { event.preventDefault(); event.stopPropagation(); };
@@ -592,102 +601,227 @@ function control(nodes, ui) {
   ];
 
   // ── Scrolling with the handle ("Scrolling" in "The mouse handle", docs/design/page-terminal-mouse-ball.md) ──
-  // The pull is the finger's travel from the touch (at most SPRING.reach of the terminal's height); the bar follows it, kept inside the terminal
-  // (pulled down from its low default place it soon stops at the bottom, while the pull and the speed still grow with the finger). The speed grows
-  // with the pull and is counted by real time (every frame, every move and every SCROLL_CHECK_MS), so slow frames do not slow it.
+  // The Wheel form of the Android ball: the disc stays where it is, the finger's travel times 3 is the scroll (finger down: later lines, like a mouse wheel).
+  // The terminal glides instead of jumping: the finger and the fling move a TARGET (in lines), a SHOWN position follows it every animation frame with a short
+  // exponential ease (SMOOTH.tau, exact for the frame time), and whole lines are sent to the terminal as the shown position crosses them, so a fast drag
+  // spreads its lines over frames. xterm draws whole rows, so in the normal buffer the rows layer is also moved by the part of a line the picture is
+  // off (`shiftRows`, only while the handle moves it). One requestAnimationFrame loop runs only while there is distance left; with reduced motion
+  // there is no ease (the lines go at once, as they did).
   const rowHeight = target => (target.screen.clientHeight && target.term.rows ? Math.max(8, target.screen.clientHeight / target.term.rows) : 16);
-  // One step of `lines` (negative: older). The buffer type is read here, at the moment of sending, so a program that enters or leaves the alternate
-  // screen during a pull is followed: the normal buffer scrolls the page's view; in the alternate buffer the steps are wheel events on xterm's
-  // screen, one per line, which xterm forwards as the program's mouse wheel reports or, without mouse mode, as up / down arrows. They point at the
-  // middle of the visible terminal: a program that scrolls the pane under the mouse has its main content there.
-  function scrollLines(target, lines) {
-    if (target.term.buffer.active.type !== 'alternate') { target.term.scrollLines(lines); return; }
+  // The wheel steps of `lines` (negative: older) on xterm's screen in the alternate buffer (Claude Code, vim, tmux), one per line, which xterm forwards
+  // as the program's mouse wheel reports or, without mouse mode, as up / down arrows. They point at the middle of the visible terminal: a program that
+  // scrolls the pane under the mouse has its main content there. At most SCROLL_WHEEL_MAX per frame; returns how many were sent (signed).
+  function wheelSteps(target, lines) {
     const box = target.el.getBoundingClientRect();
     const x = box.left + box.width / 2;
     const y = box.top + box.height / 2;
-    for (let i = 0; i < Math.min(Math.abs(lines), SCROLL_WHEEL_MAX); i += 1) {
+    const count = Math.min(Math.abs(lines), SCROLL_WHEEL_MAX);
+    for (let i = 0; i < count; i += 1) {
       target.screen.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, composed: true, view: window, deltaMode: 1, deltaY: Math.sign(lines), clientX: x, clientY: y }));
     }
+    return Math.sign(lines) * count;
   }
-  // The terminal of the scroll, while it is still the one shown (null when it went away: the scroll ends).
+  // The terminal of the scroll (`sc`: { term, ... }), while it is still the one shown (null when it went away: the scroll ends).
   function scrollTarget(sc) {
     const target = ui.actions.mouseBallTarget ? ui.actions.mouseBallTarget() : null;
     return target && target.term === sc.term && handle.isConnected ? target : null;
   }
-  // The time pulled since the last step, at the current pull.
-  function scrollTick(sc) {
+  // The detent ticks of a scroll of `distance` px, at most one per TICK_GAP_MS.
+  function ticks(g, distance) {
+    const step = detentStep(g.travel, distance);
+    g.travel = step.travel;
     const now = performance.now();
-    const dt = Math.min(now - sc.tick, 1000);
-    sc.tick = now;
-    if (sc.stale) return true;
+    if (step.ticks && now - lastTick >= TICK_GAP_MS) { lastTick = now; keyTick(); }
+  }
+  // The smooth scroll of `term`: { term, target, shown (lines, from where the scroll began), applied (whole lines sent), speed (the fling, px/s), turn (the
+  // wheel's ribs, in rib spacings), finger (it is on the handle), frame (the loop, 0 when it is not running), last (its last frame's time), travel (for the detent ticks), rendered (the line xterm last
+  // drew), shifted (the rows layer is moved), watch (its onRender listener) }.
+  function glideOf(term) {
+    if (smooth && smooth.term === term) return smooth;
+    glideEnd();
+    const g = { term, target: 0, shown: 0, applied: 0, speed: 0, turn: 0, finger: false, frame: 0, last: 0, travel: 0, rendered: term.buffer.active.viewportY, screen: null, row: 16, shifted: false, watch: null };
+    // xterm draws a frame after it is told the lines, and which frame callback comes first is not ours to know: the rows layers are re-aimed at each draw,
+    // in the same task and before the paint, so the picture is never one draw behind its offset.
+    if (typeof term.onRender === 'function') g.watch = term.onRender(() => { g.rendered = term.buffer.active.viewportY; shiftNow(g); });
+    smooth = g;
+    return g;
+  }
+  // The scroll is over, wherever it is: the loop stops, the rows layer goes back to 0 at once and what was not shown yet is dropped. (A new touch, a hidden
+  // page, a switched terminal, the end of the motion.)
+  function glideEnd() {
+    const g = smooth;
+    if (!g) return;
+    smooth = null;
+    cancelAnimationFrame(g.frame);
+    g.frame = 0;
+    if (g.watch) g.watch.dispose();
+    if (g.shifted && g.screen && g.screen.isConnected) shiftRows(g, 0);
+    if (g.turn) { g.turn = 0; paintRibs(0); }
+  }
+  // The ribs of the wheel in the handle's disc (the lines `.h5-mouse-disc-rib`, RIB_TOTAL of them), set directly with no React render: the height, the
+  // thickness and the opacity of each rib for the wheel turned by `turn` spacings (ribLayout); a rib on the back half is not displayed.
+  const ribLines = Array.from(bar.querySelectorAll('.h5-mouse-disc-rib'));
+  function paintRibs(turn) {
+    const layout = ribLayout(turn);
+    ribLines.forEach((line, index) => {
+      const rib = layout[index];
+      if (!rib || rib.scale <= 0) { line.setAttribute('display', 'none'); return; }
+      line.removeAttribute('display');
+      line.setAttribute('y1', rib.y);
+      line.setAttribute('y2', rib.y);
+      line.setAttribute('stroke-width', HANDLE_LOOK.ribWidth * rib.scale);
+      line.setAttribute('stroke-opacity', rib.scale);
+    });
+  }
+  // The wheel turns with the shown position, one rib spacing for every detent (turnAfter), and settles to the rest layout once the scroll has stopped
+  // (settleTurn, in the same frames); with reduced motion it does not turn. `moved`: px of scroll this frame.
+  function turnStep(g, moved, dt) {
+    if (reducedMotion()) { if (g.turn) { g.turn = 0; paintRibs(0); } return; }
+    let next = g.turn;
+    if (moved) next = turnAfter(g.turn, moved);
+    else if (g.turn && !g.speed && g.shown === g.target) next = settleTurn(g.turn, dt);
+    if (next === g.turn) return;
+    g.turn = next;
+    paintRibs(next);
+  }
+  function glideWake(g) {
+    if (g.frame) return;
+    g.last = performance.now();
+    g.frame = requestAnimationFrame(glideFrame);
+  }
+  // The rows layers of xterm's screen (the DOM renderer's rows, selection and decorations; a canvas of another renderer) move together, so the cursor and the
+  // selection stay with the text. Never `#h5-terminal` itself.
+  const SHIFT_LAYERS = ':scope > .xterm-rows, :scope > .xterm-selection, :scope > .xterm-decoration-container, :scope > canvas';
+  function shiftRows(g, px) {
+    if (!px && !g.shifted) return;
+    for (const layer of g.screen.querySelectorAll(SHIFT_LAYERS)) {
+      layer.style.transform = px ? `translateY(${px}px)` : '';
+      layer.style.willChange = px ? 'transform' : '';
+    }
+    g.shifted = px !== 0;
+  }
+  // `content` px of scroll more (positive: later lines) for the target of the scroll of `sc`. false when the terminal went away.
+  function scrollBy(sc, content) {
     const target = scrollTarget(sc);
     if (!target) return false;
-    const step = scrollStep(sc.carry, springSpeed(sc.pull, rowHeight(target)), dt);
-    sc.carry = step.carry;
-    if (step.lines) scrollLines(target, step.lines);
+    const g = glideOf(sc.term);
+    g.target += content / rowHeight(target);
+    if (reducedMotion()) glideStep(g, target, 0); // no ease: the lines go at once
+    else glideWake(g);
     return true;
   }
-  const stopScrollFrame = () => { if (scrollFrame) cancelAnimationFrame(scrollFrame); scrollFrame = 0; };
-  function scrollLoop() {
-    scrollFrame = 0;
-    const sc = hold && hold.scroll;
-    if (!sc || sc.stale) return;
-    if (!scrollTick(sc)) { cancelHold(); return; }
-    scrollFrame = requestAnimationFrame(scrollLoop);
+  // `dt` ms of the scroll: the fling moves the target, the shown position eases toward it, whole lines go to the terminal, and the rows layer takes the rest.
+  function glideStep(g, target, dt) {
+    const row = rowHeight(target);
+    if (g.speed) {
+      const step = flingStep(g.speed, dt);
+      g.speed = step.speed;
+      g.target += step.distance / row;
+    }
+    const before = g.shown;
+    g.shown = reducedMotion() ? g.target : easeStep(g.shown, g.target, dt, SMOOTH.rest / row);
+    ticks(g, (g.shown - before) * row);
+    turnStep(g, (g.shown - before) * row, dt);
+    const alt = g.term.buffer.active.type === 'alternate'; // read now, so a program that enters or leaves the alternate screen is followed
+    const { lines } = splitShown(g.shown, g.applied);
+    if (lines && alt) {
+      g.applied += wheelSteps(target, lines);
+    } else if (lines) {
+      const buffer = g.term.buffer.active;
+      const was = buffer.viewportY;
+      g.term.scrollLines(lines);
+      g.applied += buffer.viewportY - was;
+      if (buffer.viewportY - was !== lines) Object.assign(g, { shown: g.applied, target: g.applied, speed: 0 }); // the end of the buffer: nothing more that way
+    }
+    if (!alt) { // the picture never goes past the first or the last line
+      const buffer = g.term.buffer.active;
+      if (buffer.viewportY >= buffer.baseY && g.shown > g.applied) Object.assign(g, { shown: g.applied, target: Math.min(g.target, g.applied), speed: Math.min(g.speed, 0) });
+      if (buffer.viewportY <= 0 && g.shown < g.applied) Object.assign(g, { shown: g.applied, target: Math.max(g.target, g.applied), speed: Math.max(g.speed, 0) });
+    }
+    g.screen = target.screen;
+    g.row = row;
+    shiftNow(g);
   }
-  // The bar where the pull puts it, and which way it scrolls (the chevron that way is highlighted).
-  function drawScroll(sc) {
-    const pulled = sc.stale ? 0 : sc.pull;
-    setHandle(clampCentre({ x: sc.rest.x, y: sc.rest.y + pulled }, sc.area, 0, HANDLE.hitHeight), place.edge, sc.area, false);
-    handle.dataset.dir = pulled < 0 ? 'up' : pulled > 0 ? 'down' : '';
+  // The rows layers moved by the part of a line the picture is off from the lines xterm has drawn (renderShift), only in the normal buffer, with motion, and
+  // with no selection or mouse ball out; 0 otherwise.
+  function shiftNow(g) {
+    if (!g.screen) return;
+    const buffer = g.term.buffer.active;
+    const free = buffer.type !== 'alternate' && !reducedMotion() && !drag && !g.term.hasSelection();
+    shiftRows(g, free ? renderShift(g.rendered, buffer.viewportY, g.shown - g.applied) * g.row : 0);
   }
-  function startScroll(at) {
+  // One frame of the loop. It goes on while there is distance left (the fling, the shown position short of the target, lines not sent yet) and ends when
+  // the target is reached (within SMOOTH.rest px), when the end of the buffer is hit, when the page is hidden and when the terminal went away. A finger that
+  // is still on the handle keeps the position, as it is; once it is off, the last fraction of a line eases to the nearest line, so the rows layer is at 0.
+  function glideFrame() {
+    const g = smooth;
+    if (!g) return;
+    g.frame = 0;
+    const target = scrollTarget(g);
+    if (!target || document.hidden) {
+      glideEnd();
+      if (!target && hold && hold.scroll) cancelHold();
+      return;
+    }
+    const now = performance.now();
+    glideStep(g, target, Math.min(now - g.last, FRAME_MAX_MS));
+    g.last = now;
+    const lines = splitShown(g.shown, g.applied).lines;
+    if (!g.speed && g.shown === g.target && !lines) {
+      // The wheel's ribs settle first (a few frames), then the loop sleeps or ends.
+      if (g.finger) { if (!g.turn) return; } // held: the loop sleeps until the finger moves again
+      else if (g.shown === g.applied || g.term.buffer.active.type === 'alternate' || reducedMotion()) { if (!g.turn) { glideEnd(); return; } }
+      else g.target = g.applied; // the finger is off: the last fraction of a line eases away
+    }
+    g.frame = requestAnimationFrame(glideFrame);
+  }
+  function startScroll(at, t) {
     const geo = handleGeometry();
     if (!geo) { cancelHold(); return; }
     const now = performance.now();
-    hold.scroll = { term: geo.target.term, area: geo.area, rest: handleCentre(place, geo.area), pull: 0, carry: 0, tick: now, seen: now, stale: false, watch: 0 };
+    hold.scroll = { term: geo.target.term, last: at.y, samples: addSample([], at.y, t), seen: now, stale: false, watch: 0 };
     hold.scroll.watch = setInterval(scrollCheck, SCROLL_CHECK_MS);
+    glideOf(geo.target.term).finger = true;
     handle.dataset.state = 'scroll';
     hideHint();
-    scrollMove(at);
   }
-  function scrollMove(at) {
+  function scrollMove(at, t) {
     const sc = hold.scroll;
     sc.seen = performance.now();
-    if (sc.stale) { sc.stale = false; sc.tick = sc.seen; handle.dataset.state = 'scroll'; } // the finger moves again after a stale pause
-    if (!scrollTick(sc)) { cancelHold(); return; } // the time pulled so far, at the old pull
-    sc.pull = springPull(at.y - hold.from.y, sc.area.bottom - sc.area.top);
-    drawScroll(sc);
-    if (!scrollFrame) scrollFrame = requestAnimationFrame(scrollLoop);
+    if (sc.stale) { // the finger moves again after a stale pause: from here, with no jump
+      Object.assign(sc, { stale: false, last: at.y, samples: [] });
+      handle.dataset.state = 'scroll';
+      handle.dataset.touch = '';
+      glideOf(sc.term).finger = true; // its smooth scroll ended when the finger went stale
+    }
+    sc.samples = addSample(sc.samples, at.y, t);
+    const dy = at.y - sc.last;
+    sc.last = at.y;
+    if (dy && !scrollBy(sc, wheelContent(dy))) cancelHold();
   }
-  // Every SCROLL_CHECK_MS while it scrolls: the terminal is still the one of the touch, and a finger with no pointer event for STALE_MS stops the
-  // scrolling and the handle goes back to rest (the next move of the same finger brings both back).
+  // Every SCROLL_CHECK_MS while a finger scrolls: the terminal is still the one of the touch, and a finger with no pointer event for STALE_MS stops
+  // the scrolling and the disc goes back to rest (the next move of the same finger brings it back).
   function scrollCheck() {
     const sc = hold && hold.scroll;
     if (!sc) return;
     if (!scrollTarget(sc)) { cancelHold(); return; }
     if (!sc.stale && performance.now() - sc.seen > STALE_MS) {
       sc.stale = true;
-      stopScrollFrame();
-      handle.dataset.state = 'spring';
-      drawScroll(sc);
-      return;
+      handle.dataset.state = 'idle';
+      delete handle.dataset.touch;
+      if (smooth && smooth.term === sc.term) { smooth.finger = false; glideWake(smooth); }
     }
-    if (!scrollTick(sc)) cancelHold();
   }
-  // The lift (`lifted`) or any other end: the time held since the last frame counts on a lift, then the scrolling stops and the handle springs
-  // back to its place (SPRING_MS; at once with reduced motion).
+  // The finger is off (`lifted`: it was lifted, not cancelled): a fast lift goes on as a fling, any other end just stops (and the last fraction of a line
+  // eases away).
   function endScroll(sc, lifted) {
-    if (lifted) scrollTick(sc);
     clearInterval(sc.watch);
-    stopScrollFrame();
-    delete handle.dataset.dir;
-    clearTimeout(snapTimer);
-    snapTimer = 0;
-    if (reducedMotion()) { handle.dataset.state = 'idle'; placeHandle(); return; }
-    handle.dataset.state = 'spring';
-    setHandle(sc.rest, place.edge, sc.area, false);
-    snapTimer = setTimeout(() => { snapTimer = 0; handle.dataset.state = 'idle'; placeHandle(); }, SPRING_MS + 50); // a little after the transition's last frame
+    handle.dataset.state = 'idle';
+    const g = smooth;
+    if (!g || g.term !== sc.term) return;
+    g.finger = false;
+    if (lifted && !sc.stale && scrollTarget(sc)) g.speed = flingStart(fingerSpeed(sc.samples));
+    glideWake(g);
   }
 
   // ── The first-time hint (next to the handle) ──
@@ -700,14 +834,16 @@ function control(nodes, ui) {
     hinted = true;
     localSet(HINT_KEY, 'shown');
     const box = rectOf(bar);
-    hint.dataset.edge = place.edge;
-    hintText.textContent = t(HINT_TEXT[place.edge]);
+    hintText.textContent = t(HINT_TEXT);
     hint.style.display = 'flex';
-    // Above the handle, toward the inside (the slide's direction), inside the terminal.
-    hint.style.right = place.edge === 'left' ? 'auto' : `${Math.max(0, document.documentElement.clientWidth - geo.area.right + 24)}px`;
-    hint.style.left = place.edge === 'left' ? `${geo.area.left + 24}px` : 'auto';
+    // Above the handle (below it when there is no room above), centred on it as far as the terminal's area allows.
+    const width = hint.offsetWidth || 318;
     const height = hint.offsetHeight || 44; // 44px on one line, taller when it wraps
-    hint.style.top = `${Math.max(geo.area.top + 4, Math.min(geo.area.bottom - height - 4, box.top - height - 4))}px`;
+    const at = (box.left + box.right) / 2;
+    hint.style.right = 'auto';
+    hint.style.left = `${Math.max(geo.area.left + 8, Math.min(geo.area.right - width - 8, at - width / 2))}px`;
+    const above = box.top - height - 4;
+    hint.style.top = `${above >= geo.area.top + 4 ? above : Math.min(geo.area.bottom - height - 4, box.bottom + 4)}px`;
     hintTimer = setTimeout(hideHint, HINT_MS);
   }
   function check() {
@@ -715,12 +851,14 @@ function control(nodes, ui) {
     const geo = placeHandle();
     // A terminal that went away while the finger was still.
     if (drag) { if (!same()) cancel(); return; }
-    if (hinted || hold || glide || snapTimer || !geo || handle.style.display === 'none') return;
+    if (hinted || hold || glide || !geo || handle.style.display === 'none') return;
     showHint(geo);
   }
 
-  // Test hook: whether the handle is scrolling now (a frame is pending).
-  window.__h5HandleScrolling = () => Boolean(scrollFrame);
+  // Test hook: whether the handle is scrolling now (a finger turns it, or a fling goes on).
+  window.__h5HandleScrolling = () => Boolean((hold && hold.scroll && !hold.scroll.stale) || (smooth && (smooth.speed || smooth.frame)));
+  // Test hook: the smooth scroll's state, null when there is none: whether its loop runs and where the shown position and the target are (lines).
+  window.__h5HandleGlide = () => (smooth ? { loop: smooth.frame !== 0, shown: smooth.shown, target: smooth.target, applied: smooth.applied, turn: smooth.turn, rendered: smooth.rendered, shifted: smooth.shifted } : null);
   document.addEventListener('pointerdown', touched, true);
   window.addEventListener('pagehide', away);
   window.addEventListener('blur', blurred);
@@ -738,7 +876,7 @@ function control(nodes, ui) {
   hint.style.display = 'none';
   handle.style.display = 'none';
   handle.dataset.state = 'idle';
-  showGuides(null);
+  showMovePill(null);
   check();
   return {
     dispose() {
@@ -752,8 +890,7 @@ function control(nodes, ui) {
       document.removeEventListener('visibilitychange', hidden);
       clearInterval(timer);
       cancelHold();
-      clearTimeout(snapTimer);
-      snapTimer = 0;
+      glideEnd();
       cancelAnimationFrame(placing);
       if (sizes) sizes.disconnect();
       for (const [type, handler] of handleEvents) handle.removeEventListener(type, handler);
@@ -761,16 +898,34 @@ function control(nodes, ui) {
       window.removeEventListener('resize', schedulePlace);
       if (vv) { vv.removeEventListener('resize', schedulePlace); vv.removeEventListener('scroll', schedulePlace); }
       delete window.__h5HandleScrolling;
+      delete window.__h5HandleGlide;
     },
   };
 }
 
+// The colours of the slate disc with its light ring (and the wheel of the handle): `theme.mouseHandle`, shared by the handle and the ball (Disc below).
+// `fill` is the disc's own; the ring and the wheel are always opaque.
+const discStyle = theme => {
+  const look = theme.mouseHandle;
+  return {
+    '& .h5-mouse-disc': { fill: look.disc, fillOpacity: look.discRest },
+    '& .h5-mouse-disc-ring': { fill: 'none', stroke: look.ring },
+    '& .h5-mouse-disc-light': { fill: look.ring },
+    '& .h5-mouse-disc-outline': { fill: look.outline },
+    '& .h5-mouse-disc-body': { fill: look.wheel },
+    '& .h5-mouse-disc-rib': { stroke: look.outline, strokeLinecap: 'round' },
+    '& .h5-mouse-disc-move': { fill: 'none', stroke: theme.palette.primary.main, display: 'none' },
+  };
+};
+// The ball that comes out of the handle: the same disc (the Android floating ball scaled to 52px, no wheel in the middle), in the notice blue, opaque,
+// with the button down. The dwell ring fills around it.
 const BALL = theme => ({
-  position: 'fixed', left: 0, top: 0, zIndex: theme.zIndex.speedDial, width: BALL_SIZE, height: BALL_SIZE, boxSizing: 'border-box', borderRadius: '50%',
-  display: 'none', alignItems: 'center', justifyContent: 'center', color: theme.palette.common.white, bgcolor: blueGrey[800], // shown by control()
-  border: `1px solid ${alpha(theme.palette.common.white, 0.35)}`, boxShadow: theme.shadows[6], opacity: 0.95, pointerEvents: 'none', transformOrigin: 'center',
+  position: 'fixed', left: 0, top: 0, zIndex: theme.zIndex.speedDial, width: BALL_SIZE, height: BALL_SIZE, boxSizing: 'border-box',
+  display: 'none', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none', transformOrigin: 'center', // shown by control()
   transition: 'none',
-  '&[data-state="pressed"]': { bgcolor: theme.palette.notice.main },
+  ...discStyle(theme),
+  '& .h5-mouse-disc-svg': { display: 'block', overflow: 'visible' },
+  '&[data-state="pressed"] .h5-mouse-disc': { fill: theme.palette.notice.main, fillOpacity: 1 },
   '&[data-state="glide"]': { transition: theme.transitions.create(['transform', 'opacity'], { duration: GLIDE_MS, easing: theme.transitions.easing.easeIn }) },
   '& .h5-mouse-ball-ring': { position: 'absolute', left: -6, top: -6, width: 64, height: 64, overflow: 'visible', pointerEvents: 'none', transform: 'rotate(-90deg)' },
   '& .h5-mouse-ball-ring circle': { fill: 'none', stroke: theme.palette.primary.main, strokeWidth: 3, strokeDasharray: RING, strokeDashoffset: RING, opacity: 0 },
@@ -782,9 +937,9 @@ const OVERLAY = theme => ({
   '&[data-state="stretch"], &[data-state="drag"], &[data-state="pressed"]': { display: 'block' },
   '&[data-state="pressed"]': { color: theme.palette.primary.main },
   '& .h5-mouse-ball-line': { stroke: alpha(theme.palette.common.white, 0.45), strokeWidth: 1.5, strokeDasharray: '3 4' },
-  '& .h5-mouse-ball-tail': { stroke: alpha(theme.palette.common.white, 0.3), strokeLinecap: 'round' }, // the stretched handle
-  '& path': { fill: 'none', strokeLinecap: 'butt', strokeLinejoin: 'miter' },
-  '& .h5-mouse-ball-outline': { stroke: theme.palette.common.black },
+  '& .h5-mouse-ball-tail': { stroke: alpha(theme.mouseHandle.disc, theme.mouseHandle.discRest), strokeLinecap: 'round' }, // the stretched handle: the disc's slate
+  '& .h5-mouse-pointer-fill': { fill: 'currentColor' },
+  '& .h5-mouse-ball-outline': { fill: theme.palette.common.black, stroke: theme.palette.common.black, strokeLinejoin: 'round' },
 });
 // The status pill: centred at the top of the terminal while the ball is out, never taking a touch.
 const STATUS_PILL = theme => ({
@@ -793,61 +948,64 @@ const STATUS_PILL = theme => ({
   '&[data-status="wait"]': { color: theme.palette.text.secondary },
   '&[data-status="page"], &[data-status="program"]': { bgcolor: theme.palette.notice.main, color: theme.palette.notice.contrastText },
 });
-// The first-time hint: a pill above the handle, toward the inside, never taking a touch; its chevron points the way of the slide.
+// The first-time hint: a pill above the handle (below it when there is no room), never taking a touch.
 const HINT = theme => ({
   position: 'fixed', zIndex: theme.zIndex.speedDial, minHeight: 44, boxSizing: 'border-box', display: 'none', alignItems: 'center', gap: 1, px: 2, py: 0.5,
-  borderRadius: '22px', pointerEvents: 'none', maxWidth: 'calc(100vw - 72px)', ...theme.typography.body2,
-  '& .h5-mouse-ball-hint-icon': { display: 'inline-flex', color: theme.palette.primary.main, flex: '0 0 auto' },
-  '&[data-edge="left"] .h5-mouse-ball-hint-left, &:not([data-edge="left"]) .h5-mouse-ball-hint-right': { display: 'none' },
-  '&[data-edge="left"]': { flexDirection: 'row-reverse' },
+  borderRadius: '22px', pointerEvents: 'none', maxWidth: 'calc(100vw - 32px)', ...theme.typography.body2,
 });
-// The mouse handle: a touch box at the edge with the drawn bar inside (a small corner cursor in it). Blue while it is scrolling, stretched or
-// moved; bigger and lifted (a shadow) while moved; gliding to the edge after a move; springing back to its place after a scroll (a small
-// overshoot), with a chevron above and one below it while it scrolls (the one of the pull's direction blue).
+// The mouse handle: a touch box with the drawn disc inside it (the Android floating ball's Wheel form: a slate disc, a light ring, a scroll
+// wheel; the colours are `theme.mouseHandle`, no elevation shadow). The disc is 80% opaque at rest; while a finger or a mouse is on it (a scroll, a pull
+// of the ball, a move) it is opaque and a touch lighter, and while it is moved it is 1.1 times larger with a 2px primary ring on its rim. It never
+// moves while it scrolls, and it stays where the finger left it after a move.
 // Drawn inside #h5-app (a portal), so it layers with the page's own parts: z-index 2 in that stacking context, over the terminal but under the bottom bar (3) with its
 // saved commands menu over the terminal, the copy bar (3) and everything MUI layers (menus, drawers, dialogs, notices); the ball, its cursor and
 // the pills stay at speedDial.
 const HANDLE_BOX = theme => ({
   position: 'fixed', left: 0, top: 0, zIndex: 2, width: HANDLE.hitWidth, height: HANDLE.hitHeight, display: 'none',
   touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none', WebkitTapHighlightColor: 'transparent',
-  '& .h5-mouse-handle-bar': {
-    position: 'absolute', boxSizing: 'border-box', display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none',
-    // An outline with a transparent fill (the user, 2026-12-09); the bar takes no touch itself, the box around it does, so the empty inside is not click-through.
-    bgcolor: 'transparent', border: `1.5px solid ${alpha(theme.palette.common.white, 0.75)}`, boxShadow: `0 0 0 1px ${alpha(theme.palette.common.black, 0.35)}`,
-    color: alpha(theme.palette.common.white, 0.85),
-  },
-  '&[data-mouse="stretch"] .h5-mouse-handle-bar, &[data-state="move"] .h5-mouse-handle-bar, &[data-state="scroll"] .h5-mouse-handle-bar': {
-    bgcolor: alpha(theme.palette.primary.main, 0.9), borderColor: theme.palette.primary.main,
-  },
-  '& .h5-mouse-handle-chevron': {
-    position: 'absolute', left: '50%', width: 14, height: 14, marginLeft: '-7px', lineHeight: 0, display: 'none', pointerEvents: 'none',
-    color: alpha(theme.palette.common.white, 0.4),
-  },
-  '& .h5-mouse-handle-up': { top: -20 },
-  '& .h5-mouse-handle-down': { bottom: -20 },
-  '&[data-state="scroll"] .h5-mouse-handle-chevron': { display: 'block' },
-  '&[data-dir="up"] .h5-mouse-handle-up, &[data-dir="down"] .h5-mouse-handle-down': { color: theme.palette.primary.main },
-  '&[data-state="spring"]': { transition: `transform ${SPRING_MS}ms cubic-bezier(.34, 1.56, .64, 1)` }, // the old spring thumb's small overshoot
-  '&[data-state="spring"] .h5-mouse-handle-bar': { transition: theme.transitions.create(['background-color', 'border-color'], { duration: SPRING_MS }) },
-  '&[data-state="move"] .h5-mouse-handle-bar': { boxShadow: `0 0 0 1px ${alpha(theme.palette.common.black, 0.35)}, 0 6px 16px ${alpha(theme.palette.common.black, 0.7)}` },
-  '&[data-state="snap"]': { transition: theme.transitions.create('transform', { duration: SNAP_MS, easing: theme.transitions.easing.easeOut }) },
-  '&[data-state="snap"] .h5-mouse-handle-bar': {
-    transition: theme.transitions.create(['left', 'top', 'width', 'height', 'border-radius', 'background-color', 'border-color', 'box-shadow'], { duration: SNAP_MS, easing: theme.transitions.easing.easeOut }),
-  },
-  '@media (prefers-reduced-motion: reduce)': {
-    '&[data-state="snap"], &[data-state="snap"] .h5-mouse-handle-bar, &[data-state="spring"], &[data-state="spring"] .h5-mouse-handle-bar': { transition: 'none' },
-  },
-});
-// While the handle is moved: a dashed line at each edge it can snap to.
-const GUIDES = theme => ({
-  position: 'fixed', zIndex: theme.zIndex.speedDial, display: 'none', pointerEvents: 'none', boxSizing: 'border-box',
-  borderLeft: `2px dashed ${alpha(theme.palette.primary.main, 0.7)}`, borderRight: `2px dashed ${alpha(theme.palette.primary.main, 0.7)}`,
+  // The disc takes no touch itself, the box around it does.
+  '& .h5-mouse-handle-bar': { position: 'absolute', width: HANDLE.width, height: HANDLE.height, display: 'block', lineHeight: 0, pointerEvents: 'none', transformOrigin: 'center' },
+  '& .h5-mouse-disc-svg': { display: 'block', overflow: 'visible' },
+  ...discStyle(theme),
+  '&[data-touch] .h5-mouse-disc, &[data-mouse] .h5-mouse-disc, &[data-state="move"] .h5-mouse-disc': { fill: theme.mouseHandle.touched, fillOpacity: 1 },
+  '&[data-state="move"] .h5-mouse-disc-move': { display: 'inline' },
 });
 const MOVE_PILL = theme => ({
   position: 'fixed', zIndex: theme.zIndex.speedDial, minHeight: 44, boxSizing: 'border-box', display: 'none', alignItems: 'center',
   justifyContent: 'center', px: 2, borderRadius: '22px', pointerEvents: 'none', textAlign: 'center', ...theme.typography.body2,
 });
-const HANDLE_GLYPH = 'M1 1.5H6M1 4.5H6M1 7.5H6'; // the grip in the handle: three horizontal lines, 5px long and 3px apart (the owner's choice, 2026-12-02; a corner cursor before)
+// The disc's drawing (HANDLE_LOOK, the Android ball's numbers), shared by the handle and the ball: `size` px across (the drawing scales with it), its origin in
+// the middle: the disc, the light ring and, with `wheel`, the wheel from the back to the front (dark outline shapes, light tabs and rims, the slate body) with
+// its five ribs; `moveRing` adds the move mode's ring (shown only while the handle is moved).
+const WHEEL_CLASS = { outline: 'h5-mouse-disc-outline', ring: 'h5-mouse-disc-light', wheel: 'h5-mouse-disc-body' };
+function Disc({ size, wheel = false, moveRing = false }) {
+  const look = HANDLE_LOOK;
+  const box = 2 * look.radius;
+  return (
+    <svg className="h5-mouse-disc-svg" width={size} height={size} viewBox={`${-look.radius} ${-look.radius} ${box} ${box}`} aria-hidden="true" focusable="false">
+      {wheel && (
+        <defs>
+          <clipPath id="h5-mouse-disc-clip">
+            <rect x={-look.body.halfWidth} y={-look.body.halfHeight} width={2 * look.body.halfWidth} height={2 * look.body.halfHeight} rx={look.body.corner} />
+          </clipPath>
+        </defs>
+      )}
+      <circle className="h5-mouse-disc" r={look.radius} />
+      <circle className="h5-mouse-disc-ring" r={look.ringMiddle} strokeWidth={look.ring} />
+      {wheel && look.wheel.map((shape, index) => (
+        <rect key={index} className={WHEEL_CLASS[shape.fill]} x={-shape.halfWidth} y={-shape.halfHeight} width={2 * shape.halfWidth} height={2 * shape.halfHeight} rx={shape.corner} />
+      ))}
+      {wheel && (
+        <g clipPath="url(#h5-mouse-disc-clip)">
+          {ribLayout(0).map((rib, index) => (rib.scale > 0
+            ? <line key={index} className="h5-mouse-disc-rib" x1={-look.ribHalf} x2={look.ribHalf} y1={rib.y} y2={rib.y} strokeWidth={look.ribWidth} strokeOpacity={1} />
+            : <line key={index} className="h5-mouse-disc-rib" x1={-look.ribHalf} x2={look.ribHalf} y1={0} y2={0} strokeWidth={look.ribWidth} strokeOpacity={0} display="none" />))}
+        </g>
+      )}
+      {moveRing && <circle className="h5-mouse-disc-move" r={look.radius} strokeWidth={look.moveRing} />}
+    </svg>
+  );
+}
 // The handle's name. It stays role="img": it has no keyboard action (keyboard users scroll with the keys and select with the copy view), so it is
 // not announced as a button; the name says what a finger or a mouse can do with it.
 const HANDLE_LABEL = 'Mouse handle, drag to scroll';
@@ -869,13 +1027,12 @@ export function MouseBall({ state, ui }) {
   const status = useRef(null);
   const handle = useRef(null);
   const bar = useRef(null);
-  const guides = useRef(null);
   const movePill = useRef(null);
   useEffect(() => {
     if (!live) return undefined;
     const nodes = {
       ball: ball.current, overlay: overlay.current, line: line.current, cursor: cursor.current, ring: ring.current, tail: tail.current, hint: hint.current,
-      hintText: hintText.current, status: status.current, handle: handle.current, bar: bar.current, guides: guides.current, movePill: movePill.current,
+      hintText: hintText.current, status: status.current, handle: handle.current, bar: bar.current, movePill: movePill.current,
     };
     const controller = control(nodes, ui);
     return () => controller.dispose();
@@ -885,32 +1042,25 @@ export function MouseBall({ state, ui }) {
     <>
       {inPage(
         <Box ref={handle} id="h5-mouse-handle" role="img" aria-label={t(HANDLE_LABEL)} sx={HANDLE_BOX}>
-          <span ref={bar} className="h5-mouse-handle-bar">
-            <svg width="7" height="9" viewBox="0 0 7 9" aria-hidden="true" focusable="false"><path d={HANDLE_GLYPH} fill="none" stroke="currentColor" strokeWidth="1.5" /></svg>
-            <span className="h5-mouse-handle-chevron h5-mouse-handle-up" aria-hidden="true"><Icon name="chevronUp" size={14} /></span>
-            <span className="h5-mouse-handle-chevron h5-mouse-handle-down" aria-hidden="true"><Icon name="chevronDown" size={14} /></span>
-          </span>
+          <span ref={bar} className="h5-mouse-handle-bar"><Disc size={HANDLE.width} wheel moveRing /></span>
         </Box>,
       )}
-      <Box ref={guides} id="h5-mouse-handle-guides" aria-hidden="true" sx={GUIDES} />
       <Paper ref={movePill} id="h5-mouse-handle-pill" role="status" elevation={6} sx={MOVE_PILL}>{t(MOVE_TEXT)}</Paper>
       <Box component="svg" ref={overlay} className="h5-mouse-ball-overlay" aria-hidden="true" focusable="false" sx={OVERLAY}>
         <line ref={tail} className="h5-mouse-ball-tail" />
         <line ref={line} className="h5-mouse-ball-line" />
         <g ref={cursor} className="h5-mouse-ball-cursor">
-          <path d={CURSOR} className="h5-mouse-ball-outline" strokeWidth={CURSOR_OUTLINE} />
-          <path d={CURSOR} stroke="currentColor" strokeWidth={CURSOR_CORE} />
+          <path d={POINTER.path} className="h5-mouse-ball-outline" strokeWidth={2 * POINTER.outline} />
+          <path d={POINTER.path} className="h5-mouse-pointer-fill" />
         </g>
       </Box>
       <Box ref={ball} id="h5-mouse-ball" aria-hidden="true" sx={BALL}>
         <svg className="h5-mouse-ball-ring" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><circle ref={ring} cx="32" cy="32" r={RING_R} /></svg>
-        <Icon name="mouseBall" size={22} />
+        <Disc size={BALL_SIZE} />
       </Box>
       <Paper ref={status} id="h5-mouse-ball-status" role="status" elevation={6} sx={STATUS_PILL} />
       <Paper ref={hint} id="h5-mouse-ball-hint" role="status" elevation={6} sx={HINT}>
-        <span className="h5-mouse-ball-hint-icon h5-mouse-ball-hint-left" aria-hidden="true"><Icon name="chevronLeft" size={18} /></span>
-        <span className="h5-mouse-ball-hint-icon h5-mouse-ball-hint-right" aria-hidden="true"><Icon name="treeChevron" size={18} /></span>
-        <span ref={hintText}>{t(HINT_TEXT.right)}</span>
+        <span ref={hintText}>{t(HINT_TEXT)}</span>
       </Paper>
     </>
   );

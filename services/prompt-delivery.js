@@ -14,10 +14,13 @@
 //     onActivity?(fn) -> unsubscribe }
 // start(order, hooks) -> { cancel(), done: Promise }.
 //   order: { task_id, terminal_id, text, agent_session?: { agent, id }, busy_wait_min?, title?, wait_until_ms? (an earlier deadline, after a restart),
-//            rebound?: { from, resumed } (an earlier rebind, after a restart) }
+//            rebound?: { from, resumed } (an earlier rebind, after a restart), open?: false (`tcli session send --no-open`: a terminal that is gone or
+//            stopped is not opened; the delivery fails with 'not_open') }
 //   hooks.onProgress({ wait_until, terminal_id, rebound_from?, resumed? }): called when the wait begins and when a new terminal was made, so the caller can keep it.
-//   hooks.onEnd(result): once. result: { state: 'sent' | 'failed' | 'cancelled', reason?, minutes?, message?, terminal_id, rebound, rebound_from, resumed, agent_session, wait_until }.
-//   reason: 'task_gone' | 'task_archived' | 'busy' (a wait of 0 minutes) | 'busy_timeout' | 'not_found' | 'not_running' | 'send_failed' | 'open_failed' | 'cancelled'.
+//   hooks.onEnd(result): once. result: { state: 'sent' | 'failed' | 'cancelled', reason?, minutes?, message?, terminal_id, rebound, rebound_from, resumed, started,
+//     agent_session, wait_until }; `started`: a stopped terminal was started again.
+//   reason: 'task_gone' | 'task_archived' | 'busy' (a wait of 0 minutes) | 'busy_timeout' | 'not_found' | 'not_running' | 'not_open' (open: false) | 'send_failed' |
+//     'open_failed' | 'cancelled'.
 const MINUTE = 60 * 1000;
 const POLL_MS = 30 * 1000;
 const FRESH_MIN = 3; // a session that was just started or resumed gets at least this long (minutes) to become idle
@@ -37,8 +40,9 @@ function createPromptDelivery({ sessions, now = () => Date.now(), pollMs = POLL_
     let terminalId = String(order.terminal_id);
     const state = {
       rebound: Boolean(order.rebound), rebound_from: order.rebound ? order.rebound.from || null : null, resumed: order.rebound ? order.rebound.resumed === true : false,
-      prefix: order.rebound && order.rebound.resumed === false ? NOT_RESUMED : '',
+      prefix: order.rebound && order.rebound.resumed === false ? NOT_RESUMED : '', started: false,
     };
+    const mayOpen = order.open !== false;
     let ended = false;
     let cancelled = false;
     let timer = null;
@@ -54,7 +58,7 @@ function createPromptDelivery({ sessions, now = () => Date.now(), pollMs = POLL_
       timer = setTimer(wake, Math.max(1, Math.min(pollMs, Math.max(1, deadline - now()))));
       if (timer && typeof timer.unref === 'function') timer.unref();
     });
-    const base = () => ({ terminal_id: terminalId, rebound: state.rebound, rebound_from: state.rebound_from, resumed: state.resumed, agent_session: null, wait_until: new Date(deadline).toISOString() });
+    const base = () => ({ terminal_id: terminalId, rebound: state.rebound, rebound_from: state.rebound_from, resumed: state.resumed, started: state.started, agent_session: null, wait_until: new Date(deadline).toISOString() });
     const finish = result => {
       if (ended) return;
       ended = true;
@@ -69,6 +73,7 @@ function createPromptDelivery({ sessions, now = () => Date.now(), pollMs = POLL_
     // Finds the terminal. -> null when it can be waited for, else the failure result.
     function locate(attempt) {
       const info = api.inspect(taskId, terminalId);
+      if (!mayOpen && (info.state === 'gone' || info.state === 'stopped')) return { state: 'failed', reason: 'not_open' };
       if (info.state === 'gone') {
         const conversation = order.agent_session && order.agent_session.id;
         if (!conversation) return { state: 'failed', reason: 'not_found' };
@@ -93,6 +98,7 @@ function createPromptDelivery({ sessions, now = () => Date.now(), pollMs = POLL_
         let started = false;
         try { started = Boolean(api.startTerminal(taskId, terminalId)); } catch { started = false; }
         if (!started) return { state: 'failed', reason: 'not_running' };
+        state.started = true;
         extendForFresh();
         return null;
       }
@@ -117,6 +123,7 @@ function createPromptDelivery({ sessions, now = () => Date.now(), pollMs = POLL_
         if (current !== 'ok') return finish({ state: 'failed', reason: 'task_gone' });
         const info = api.inspect(taskId, terminalId);
         if (info.state === 'gone' || info.state === 'stopped') {
+          if (!mayOpen) return finish({ state: 'failed', reason: 'not_open' });
           attempts += 1;
           if (attempts > RESTARTS) return finish({ state: 'failed', reason: info.state === 'gone' ? 'not_found' : 'not_running' });
           failure = locate(attempts);

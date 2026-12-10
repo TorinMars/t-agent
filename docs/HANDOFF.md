@@ -2,6 +2,13 @@
 
 For the Claude / developer taking over: read `AGENTS.md` (development and release rules) and this file first, then start working.
 
+## Phone layout: New task at the bottom, edge swipe, round +, surfaces that follow the finger (task 323, 2026-12-10)
+
+- Why: a phone-size audit (390x844, touch): the top of the screen is out of the thumb's reach, and the drawer, the calendar and the image viewer jumped instead of following the finger.
+- Built (docs: "Phone drawer" in `page-navigation.md`, "Add on a phone" in `page-attention.md`, "Calendar swipe" in `page-attention-calendar.md`, "Follow the finger" in `page-motion.md`): New task is a contained full-width button at the bottom of the drawer (phone only); a second tap on Sessions opens the drawer; a swipe from a strip 24 to 64px from the left edge opens it and it follows the finger (`DrawerGestures.jsx`, `drag-model.mjs`); a round + (`AttentionFab.jsx`, hides while the list scrolls down) opens the add sheet of T-Attention; the calendar turns by a sideways swipe that the grid follows (`CalendarPager.jsx`; prev/next buttons only on the computer); the image viewer follows a pull down and closes or springs back. Built on the sheet helpers of task 322 (`feat/motion-sheets` merged in).
+- Pitfalls: React's touch listeners are passive, so the gestures use native non-passive ones; a mounted MUI drawer paper is placed with `queueMicrotask` after React's flush; headless CDP touch moves are slow (35 to 70 ms), so flicks are tested with scripted TouchEvents; frozen animations in a test must be cancelled before a takeover is measured.
+- NOT verified on a device: iOS Safari's back swipe against the 24px margin, Android gesture navigation, the terminal's own touch at the edge, the feel of the speeds, the keyboard moving the add sheet.
+
 ## Reduce motion through one rule; bottom sheets that follow the finger (task 322, 2026-12-10)
 
 - Why: the user, after a review of Apple's interaction guidance: honour Reduce Motion everywhere, and let the finger take over a moving surface.

@@ -197,6 +197,8 @@ async function swipe(page, selector, dx) {
   for (let i = 1; i <= 5; i += 1) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + (dx * i) / 5, y: y + i }] });
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await cdp.detach();
+  // The grid follows the finger and settles on the next or previous period (CalendarPager.jsx): wait until it is in its place again.
+  await page.waitForFunction(() => { const el = document.getElementById('h5-cal-pager'); return el && el.style.transform === '' && el.style.opacity === '' && el.style.transition === ''; });
 }
 const shot = async (page, name) => { if (SHOTS) { await quiet(page); await page.screenshot({ path: path.join(SHOTS, name) }); } };
 
@@ -240,7 +242,7 @@ async function testPhone(browser) {
   assert.equal(await page.locator('#h5-cal-hours').evaluate(el => el.scrollTop), 8 * 48);
   await swipe(page, '#h5-cal-hours', 160);
   await page.locator('#h5-attention-calendar[data-date="2026-11-26"]').waitFor();
-  await page.locator('#h5-cal-next').tap();
+  await swipe(page, '#h5-cal-hours', -160); // no buttons on a phone
   assert.deepEqual(await view(page), ['day', '2026-11-27']);
   await page.locator('#h5-cal-strip .h5-cal-strip-day[data-date="2026-11-23"]').tap();
   assert.deepEqual(await view(page), ['day', '2026-11-23']);
@@ -272,7 +274,7 @@ async function testPhone(browser) {
   await swipe(page, '#h5-cal-hours', -160);
   await page.locator('#h5-attention-calendar[data-date="2026-12-03"]').waitFor();
   assert.equal(await page.locator('#h5-cal-title').textContent(), 'Nov 29 – Dec 5, 2026');
-  await page.locator('#h5-cal-prev').tap();
+  await swipe(page, '#h5-cal-hours', 160);
   await page.locator('#h5-cal-heads .h5-cal-head[data-date="2026-11-27"]').tap();
   assert.deepEqual(await view(page), ['day', '2026-11-27']);
   // Year: twelve months, today filled, a pink dot on a birthday; a tap on a month opens it, the day of the month kept.

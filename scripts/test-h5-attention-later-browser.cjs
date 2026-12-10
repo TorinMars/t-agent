@@ -317,7 +317,9 @@ async function testPhone(browser) {
   await page.waitForFunction(() => document.querySelector('#h5-attention-body .h5-attention-row[data-key="local:8"]')?.dataset.status === 'review');
   assert.deepEqual(patches().at(-1).body, { status: 'review', attention_reason: 'Ready for review', activity: { kind: 'note', text: 'Reject undone' } });
 
-  // Quick add with a time.
+  // Quick add with a time: a phone's round + opens the add sheet, which has the same field and chip.
+  await page.evaluate(() => { document.getElementById('h5-attention-body').scrollTop = 0; }); await page.waitForFunction(() => document.getElementById('h5-attention-fab').dataset.shown === 'true'); await page.locator('#h5-attention-fab').tap();
+  await page.locator('#h5-attention-add-sheet #h5-attention-add-input').waitFor({ state: 'visible' });
   const chip = page.locator('#h5-attention-when');
   assert.equal(await chip.textContent(), 'When: None');
   await page.locator('#h5-attention-add-input').fill('Pay the rent');
@@ -333,9 +335,13 @@ async function testPhone(browser) {
   assert.equal(created.body.schedule.kind, 'once');
   assert.equal(created.body.schedule.at, '2026-11-21T09:00');
   assert.ok(typeof created.body.schedule.tz === 'string' && created.body.schedule.tz.length > 0, 'the time is in this device\'s zone');
-  assert.equal(await page.locator('#h5-attention-add-input').inputValue(), '');
-  assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), 'h5-attention-add-input', 'the field keeps the focus');
+  await page.locator('#h5-attention-add-sheet').waitFor({ state: 'detached' }); // an add closes the sheet
+  await page.evaluate(() => { document.getElementById('h5-attention-body').scrollTop = 0; }); await page.waitForFunction(() => document.getElementById('h5-attention-fab').dataset.shown === 'true'); await page.locator('#h5-attention-fab').tap();
+  await page.locator('#h5-attention-add-input').waitFor({ state: 'visible' });
+  assert.equal(await page.locator('#h5-attention-add-input').inputValue(), '', 'the field is empty after an add');
   assert.equal(await chip.textContent(), 'When: None');
+  await page.locator('#h5-attention-add-sheet > .MuiBackdrop-root').tap({ position: { x: 195, y: 100 } });
+  await page.locator('#h5-attention-add-sheet').waitFor({ state: 'detached' });
   assert.equal(await groupOf(page, 'local:100'), 'scheduled', 'it waits in Scheduled until then');
   assert.deepEqual(await noticeButtons(page), ['Edit']);
   await press(page, 'Edit', how);
@@ -344,10 +350,15 @@ async function testPhone(browser) {
   await page.keyboard.press('Escape');
   await page.locator('#h5-attention-edit').waitFor({ state: 'hidden' });
   // Without a time the body has no schedule; Today 18:00 is a choice while it lies ahead.
+  await page.evaluate(() => { document.getElementById('h5-attention-body').scrollTop = 0; }); await page.waitForFunction(() => document.getElementById('h5-attention-fab').dataset.shown === 'true'); await page.locator('#h5-attention-fab').tap();
+  await page.locator('#h5-attention-add-input').waitFor({ state: 'visible' });
   await page.locator('#h5-attention-add-input').fill('Plain task');
   await page.locator('#h5-attention-add').tap();
+  await page.locator('#h5-attention-add-sheet').waitFor({ state: 'detached' });
   await page.waitForFunction(() => document.querySelector('.h5-notice-action .h5-notice-message')?.textContent === 'Added: Plain task');
   assert.deepEqual(calls(world, 'POST', call => call.path === '/api/attention').at(-1).body, { title: 'Plain task' });
+  await page.evaluate(() => { document.getElementById('h5-attention-body').scrollTop = 0; }); await page.waitForFunction(() => document.getElementById('h5-attention-fab').dataset.shown === 'true'); await page.locator('#h5-attention-fab').tap();
+  await page.locator('#h5-attention-add-input').waitFor({ state: 'visible' });
   await chip.tap();
   await page.locator('.h5-attention-when-choice[data-choice="today"]').tap();
   assert.equal(await chip.textContent(), 'When: Today 18:00');
@@ -419,10 +430,13 @@ async function testOlderEngine(browser) {
   const world = makeWorld({ remote: true });
   const { context, page, how } = await openPage(browser, world, { viewport: { width: 390, height: 844 } });
   await openSheet(page, how);
+  await page.evaluate(() => { document.getElementById('h5-attention-body').scrollTop = 0; }); await page.waitForFunction(() => document.getElementById('h5-attention-fab').dataset.shown === 'true'); await page.locator('#h5-attention-fab').tap(); // the add sheet has the engine select and the chip
   await page.locator('#h5-attention-add-on').selectOption({ label: 'on K01' });
   assert.equal(await page.locator('#h5-attention-when').count(), 0, 'no chip on an engine without attention:schedule');
   await page.locator('#h5-attention-add-on').selectOption({ index: 0 });
   assert.equal(await page.locator('#h5-attention-when').count(), 1);
+  await page.locator('#h5-attention-add-sheet > .MuiBackdrop-root').tap({ position: { x: 195, y: 100 } });
+  await page.locator('#h5-attention-add-sheet').waitFor({ state: 'detached' });
   // The remote engine's plain task: Undo is a PATCH; the notice is the same.
   await row(page, 'remote:7:1').locator('.h5-attention-check').tap();
   await page.waitForFunction(() => document.querySelector('.h5-notice-action .h5-notice-message')?.textContent === 'Marked done: Deploy the site');
@@ -481,7 +495,10 @@ async function testChinese(browser) {
   await page.waitForFunction(() => document.querySelector('.h5-notice-action .h5-notice-message')?.textContent.includes('\u5df2\u6807\u8bb0\u5b8c\u6210'));
   assert.equal(await noticeText(page).textContent(), '\u5df2\u6807\u8bb0\u5b8c\u6210\uff1aBuy a new keyboard');
   assert.equal(await row(page, 'local:3').locator('.h5-attention-later-button').textContent(), '\u7a0d\u540e');
+  await page.evaluate(() => { document.getElementById('h5-attention-body').scrollTop = 0; }); await page.waitForFunction(() => document.getElementById('h5-attention-fab').dataset.shown === 'true'); await page.locator('#h5-attention-fab').tap();
   assert.equal(await page.locator('#h5-attention-when').textContent(), '\u65f6\u95f4\uff1a\u65e0');
+  await page.locator('#h5-attention-add-sheet > .MuiBackdrop-root').tap({ position: { x: 195, y: 100 } });
+  await page.locator('#h5-attention-add-sheet').waitFor({ state: 'detached' });
   await row(page, 'local:3').locator('.h5-attention-later-button').tap();
   assert.deepEqual(await menuChoices(page), ['1 \u5c0f\u65f6\u540e · 11:00', '\u4eca\u665a · 18:00', '\u660e\u5929 · 09:00', '\u9009\u62e9\u65f6\u95f4…']);
   assert.deepEqual(world.errors, []);

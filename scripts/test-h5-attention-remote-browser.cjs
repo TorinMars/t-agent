@@ -244,10 +244,15 @@ async function testPhone(browser) {
   assert.equal(await page.evaluate(() => window.openStreams('/api/remote-servers/11/attention/stream').length), 0, 'no stream for an engine without T-Attention');
   // The badge counts every engine: waiting for you and in review (1 + 1 here, 3 + 1 on K01).
   assert.equal(await page.locator('#h5-attention').getAttribute('aria-label'), 'Attention (6)');
-  // Every control is 44px; the quick add has "on <engine>".
+  // Every control is 44px; the add sheet (the round +) has "on <engine>".
+  await page.evaluate(() => { document.getElementById('h5-attention-body').scrollTop = 0; }); await page.waitForFunction(() => document.getElementById('h5-attention-fab').dataset.shown === 'true'); await page.locator('#h5-attention-fab').tap();
+  await page.locator('#h5-attention-add-on').waitFor({ state: 'visible' });
   const small = await page.evaluate(sheet => [...document.querySelectorAll(`${sheet} button, ${sheet} input, ${sheet} select`)].map(el => { const r = (el.closest('.MuiInputBase-root') || el).getBoundingClientRect(); return { cls: el.className.split(' ')[0], id: el.id, w: r.width, h: r.height }; }).filter(r => r.w && (r.w < 44 || r.h < 44)), SHEET);
   assert.deepEqual(small, [], 'every control is 44px');
   assert.deepEqual(await page.locator('#h5-attention-add-on option').allTextContents(), ['on Air', 'on K01']);
+  assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#h5-attention-add-sheet button, #h5-attention-add-sheet input, #h5-attention-add-sheet select')].map(el => { const r = (el.closest('.MuiInputBase-root') || el).getBoundingClientRect(); return { id: el.id, w: r.width, h: r.height }; }).filter(r => r.w && (r.w < 44 || r.h < 44))), [], 'every control of the add sheet is 44px');
+  await page.locator('#h5-attention-add-sheet > .MuiBackdrop-root').tap({ position: { x: 195, y: 100 } });
+  await page.locator('#h5-attention-add-sheet').waitFor({ state: 'detached' });
   assert.deepEqual(await noOverflow(page), []);
   if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'h5-attention-remote-phone.png') });
 
@@ -382,9 +387,11 @@ async function testPhone(browser) {
 
   // Quick add on K01 (remembered).
   await openSheet(page, 'tap');
+  await page.evaluate(() => { document.getElementById('h5-attention-body').scrollTop = 0; }); await page.waitForFunction(() => document.getElementById('h5-attention-fab').dataset.shown === 'true'); await page.locator('#h5-attention-fab').tap();
   await page.locator('#h5-attention-add-on').selectOption('remote:7');
   await page.locator('#h5-attention-add-input').fill('Rotate the keys');
   await page.locator('#h5-attention-add').tap();
+  await page.locator('#h5-attention-add-sheet').waitFor({ state: 'detached' });
   await row(page, 'remote:7:200').waitFor();
   assert.deepEqual([last(world, 'POST').path, last(world, 'POST').body], ['/api/remote-servers/7/attention', { title: 'Rotate the keys' }]);
   assert.equal(await page.evaluate(() => localStorage.getItem('h5-attention-add-on')), 'remote:7');
@@ -394,7 +401,11 @@ async function testPhone(browser) {
   await page.evaluate(() => window.H5UI.actions.setDeviceVisible('remote:7', false));
   await page.waitForFunction(() => !document.querySelector('#h5-attention-body .h5-attention-row[data-engine="remote:7"]'));
   assert.equal(await page.evaluate(() => window.openStreams('/api/remote-servers/7/attention/stream').length), 0);
+  await page.evaluate(() => { document.getElementById('h5-attention-body').scrollTop = 0; }); await page.waitForFunction(() => document.getElementById('h5-attention-fab').dataset.shown === 'true'); await page.locator('#h5-attention-fab').tap();
+  await page.locator('#h5-attention-add-input').waitFor({ state: 'visible' });
   assert.equal(await page.locator('#h5-attention-add-on').count(), 0, 'no "on" with this machine alone (Down failed: no new task can go there)');
+  await page.locator('#h5-attention-add-sheet > .MuiBackdrop-root').tap({ position: { x: 195, y: 100 } });
+  await page.locator('#h5-attention-add-sheet').waitFor({ state: 'detached' });
   assert.equal(await page.locator(`${SHEET} .h5-attention-engine`).count() > 0, true, 'the tags stay while Down is listed with its line');
   assert.equal(await page.locator('#h5-attention').getAttribute('aria-label'), 'Attention (3)', 'this machine alone: waiting for you, and two in review');
   const reads = remoteCalls(world, 'GET').filter(call => call.path.includes('include_done')).length;
@@ -402,6 +413,7 @@ async function testPhone(browser) {
   await row(page, 'remote:7:200').waitFor();
   await page.waitForFunction(() => window.openStreams('/api/remote-servers/7/attention/stream').length === 1);
   assert.equal(remoteCalls(world, 'GET').filter(call => call.path.includes('include_done')).length, reads + 1);
+  await page.evaluate(() => { document.getElementById('h5-attention-body').scrollTop = 0; }); await page.waitForFunction(() => document.getElementById('h5-attention-fab').dataset.shown === 'true'); await page.locator('#h5-attention-fab').tap();
   await page.locator('#h5-attention-add-on').waitFor();
   assert.equal(await page.locator('#h5-attention-add-on').inputValue(), 'remote:7', 'the remembered engine is chosen again');
   assert.deepEqual(world.errors, []);
@@ -414,6 +426,10 @@ async function testNarrow(browser) {
   await openSheet(page, 'tap');
   await page.locator(`${SHEET} .h5-attention-failed`).waitFor();
   assert.deepEqual(await noOverflow(page), [], 'nothing is wider than the phone');
+  await page.evaluate(() => { document.getElementById('h5-attention-body').scrollTop = 0; }); await page.waitForFunction(() => document.getElementById('h5-attention-fab').dataset.shown === 'true'); await page.locator('#h5-attention-fab').tap(); // the add sheet: the select, the field, the chip and the button fit the narrow phone
+  await page.locator('#h5-attention-add-on').waitFor({ state: 'visible' });
+  await page.waitForTimeout(400);
+  assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#h5-attention-add-sheet *')].filter(el => { const r = el.getBoundingClientRect(); return r.width && r.right > innerWidth + 0.5; }).map(el => el.id || el.className)), [], 'nothing of the add sheet is wider than the phone');
   const addOn = await box(page.locator('#h5-attention-add-on'));
   const input = await box(page.locator('#h5-attention-add-input'));
   assert.ok(addOn.width >= 44 && addOn.height >= 44 && input.width >= 120, `the select and the input fit (${addOn.width}, ${input.width})`);
@@ -465,8 +481,13 @@ async function testChinese(browser) {
   await openSheet(page, 'tap');
   await page.locator(`${SHEET} .h5-attention-failed`).waitFor();
   assert.equal(await page.locator(`${SHEET} .h5-attention-failed`).textContent(), '\u65e0\u6cd5\u52a0\u8f7d Down');
+  await page.evaluate(() => { document.getElementById('h5-attention-body').scrollTop = 0; }); await page.waitForFunction(() => document.getElementById('h5-attention-fab').dataset.shown === 'true'); await page.locator('#h5-attention-fab').tap();
+  await page.locator('#h5-attention-add-on').waitFor({ state: 'visible' });
   assert.deepEqual(await page.locator('#h5-attention-add-on option').allTextContents(), ['\u5230 Air', '\u5230 K01']);
   assert.equal(await page.locator('#h5-attention-add-on').getAttribute('aria-label'), '\u6dfb\u52a0\u5230');
+  assert.equal(await page.locator('#h5-attention-fab').getAttribute('aria-label'), await page.locator('#h5-attention-add-title').textContent(), 'the round + is named as the sheet it opens');
+  await page.locator('#h5-attention-add-sheet > .MuiBackdrop-root').tap({ position: { x: 195, y: 100 } });
+  await page.locator('#h5-attention-add-sheet').waitFor({ state: 'detached' });
   await page.evaluate(change => window.emitOn('/api/remote-servers/7/attention/stream', change), { kind: 'created', item: node(31, 'Pick a region', 'waiting_user', null, 70, { attention_reason: 'eu or us?' }) });
   await page.locator('.h5-notice-title', { hasText: 'Pick a region' }).waitFor();
   assert.match(await page.locator('.h5-notice-title').textContent(), /^\S+ · Pick a region \(K01\)$/);
@@ -485,6 +506,7 @@ async function testSingle(browser) {
   assert.equal(await page.locator(`${SHEET} .h5-attention-failed`).count(), 0);
   assert.deepEqual(await keysIn(page, 'todo'), ['local:10', 'local:11', 'local:14']);
   assert.equal(world.calls.filter(call => call.remote).length, 0);
+  await page.evaluate(() => { document.getElementById('h5-attention-body').scrollTop = 0; }); await page.waitForFunction(() => document.getElementById('h5-attention-fab').dataset.shown === 'true'); await page.locator('#h5-attention-fab').tap();
   await page.locator('#h5-attention-add-input').fill('Water the plants');
   await page.locator('#h5-attention-add').tap();
   await row(page, 'local:100').waitFor();

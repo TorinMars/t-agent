@@ -246,14 +246,17 @@ const view = page => page.evaluate(() => document.querySelector('#h5-bnav [aria-
       const growth = await page.evaluate(() => window.H5UI.get().softKeyboard);
       assert.equal(growth, false);
       await page.locator('#h5-attention').tap();
-      await page.locator('#h5-attention-sheet input').first().waitFor({ state: 'visible' });
-      await page.locator('#h5-attention-sheet input').first().focus();
+      await page.locator('#h5-attention-fab').tap(); // a phone's add sheet has the field (no row at the top of the list)
+      await page.locator('#h5-attention-add-input').waitFor({ state: 'visible' });
+      await page.locator('#h5-attention-add-input').focus();
       await page.setViewportSize({ width: 390, height: 500 });
       await page.waitForFunction(() => window.H5UI.get().softKeyboard === true, null, { timeout: 5000 });
       assert.equal(await shown(page), false, 'hidden while the system keyboard is up');
       await page.evaluate(() => document.activeElement.blur());
       await page.setViewportSize({ width: 390, height: 844 });
       await page.waitForFunction(() => window.H5UI.get().softKeyboard === false, null, { timeout: 5000 });
+      await page.locator('#h5-attention-add-sheet > .MuiBackdrop-root').tap({ position: { x: 195, y: 100 } });
+      await page.locator('#h5-attention-add-sheet').waitFor({ state: 'detached' });
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-bnav'));
       await page.locator('#h5-bnav-sessions').tap();
       await page.waitForFunction(() => !window.H5UI.get().attention.open);

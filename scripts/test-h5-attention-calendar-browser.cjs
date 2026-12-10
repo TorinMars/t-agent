@@ -3,7 +3,7 @@
 // services/attention-schedule.js, give the next times of what is saved), a fake EventSource per stream and a fixed clock (Thursday 2026-11-26 10:00,
 // Asia/Taipei):
 // - phone 390 touch: List | Calendar (remembered in the shared page state), the month (Sunday first, 35 cells), dots of each kind, today, the agenda
-//   of a day in its order, the lunar date, previous / next / Today, "N to do without a date" and its dialog, a row opening the edit view, the New event
+//   of a day in its order, the lunar date, a swipe to the next / previous month (no buttons on a phone), Today, "N to do without a date" and its dialog, a row opening the edit view, the New event
 //   dialog: a lunar birthday (the next birthday card, the POST body, the title) and an anniversary, both then on the calendar and in the list's Recurring
 //   section with "Every year · … · turns N"; editing a yearly item ("Every year" in the edit view, the PATCH); 44px targets and no horizontal overflow;
 // - computer 1440 mouse: the sheet takes the window right of the rail, chips in the cells with "+N more", the lunar day in the corner, the 320px day
@@ -179,17 +179,31 @@ const small = (page, scope) => page.evaluate(sel => [...document.querySelectorAl
 const quiet = async page => { await page.evaluate(() => window.H5UI.clearNotices()); await page.locator('.h5-notice').first().waitFor({ state: 'detached', timeout: 3000 }).catch(() => {}); };
 const lunarDay = (month, day) => new Date(lunar.dayOf(2026, month, day, false)).toISOString().slice(0, 10);
 
+// A phone turns the calendar by a sideways swipe that the grid follows (CalendarPager.jsx): a real one-finger drag through the DevTools protocol, then
+// the wait for the grid to be in its place again. `delta` 1: the next period (a swipe to the left), -1: the one before.
+async function swipeCalendar(page, context, delta) {
+  const cdp = await context.newCDPSession(page);
+  const send = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+  const [from, to] = delta > 0 ? [320, 120] : [70, 270];
+  await send('touchStart', from, 470);
+  for (let i = 1; i <= 8; i += 1) { await send('touchMove', from + ((to - from) * i) / 8, 470); await page.waitForTimeout(16); }
+  await send('touchEnd');
+  await cdp.detach();
+  await page.waitForFunction(() => { const el = document.getElementById('h5-cal-pager'); return el && el.style.transform === '' && el.style.opacity === '' && el.style.transition === ''; });
+}
+
 async function testPhone(browser) {
   const world = makeWorld();
   const { context, page } = await openPage(browser, world, { viewport: { width: 390, height: 844 } });
   await openSheet(page, 'tap');
   // The list first; the toggle switches to the calendar and the choice is kept in the shared page state.
   assert.equal(await page.locator('#h5-attention-view [aria-pressed="true"]').getAttribute('data-value'), 'list');
-  assert.equal(await page.locator('#h5-attention-add-form').count(), 1);
+  assert.equal(await page.locator('#h5-attention-add-form').count(), 0, 'no row at the top of the list on a phone: the round + opens the add sheet');
+  assert.equal(await page.locator('#h5-attention-fab').count(), 1);
   await page.locator('#h5-attention-view [data-value="calendar"]').tap();
   await page.locator('#h5-attention-calendar').waitFor();
   assert.equal(await shared(page, 'h5-attention-view'), 'calendar');
-  assert.equal(await page.locator('#h5-attention-add-form').count(), 0, 'no quick add in the calendar: its + makes events');
+  assert.equal(await page.locator('#h5-attention-add-form').count() + await page.locator('#h5-attention-fab').count(), 0, 'no quick add in the calendar: its + makes events');
   assert.equal(await page.locator('#h5-attention-calendar').getAttribute('data-layout'), 'phone');
   // The month: Sunday first, 35 cells from Nov 1; today is selected and marked.
   assert.equal(await page.locator('#h5-cal-title').textContent(), 'November 2026');
@@ -226,13 +240,14 @@ async function testPhone(browser) {
   await cell(page, '2026-11-12').tap();
   assert.deepEqual(await allDayOf(page), [['local:5', 'Wedding anniversary · 8th anniversary']]);
   await monthView(page);
-  // Next and previous month, Today.
-  await page.locator('#h5-cal-next').tap();
+  // Next and previous month by a swipe (the buttons are for the computer), Today.
+  assert.equal(await page.locator('#h5-cal-next').count() + await page.locator('#h5-cal-prev').count(), 0, 'no previous and next buttons on a phone');
+  await swipeCalendar(page, context, 1);
   assert.equal(await page.locator('#h5-cal-title').textContent(), 'December 2026');
   assert.equal(await page.locator(`${SHEET} .h5-cal-cell`).first().getAttribute('data-date'), '2026-11-29');
   assert.equal(await page.locator('#h5-attention-calendar').getAttribute('data-date'), '2026-12-12', 'the same day of the next month');
-  await page.locator('#h5-cal-prev').tap();
-  await page.locator('#h5-cal-prev').tap();
+  await swipeCalendar(page, context, -1);
+  await swipeCalendar(page, context, -1);
   assert.equal(await page.locator('#h5-cal-title').textContent(), 'October 2026');
   assert.equal(await page.locator(`${SHEET} .h5-cal-cell`).first().getAttribute('data-date'), '2026-09-27', 'October 2026 starts on a Thursday');
   await page.locator('#h5-cal-today').tap();
@@ -312,7 +327,7 @@ async function testPhone(browser) {
   await page.locator('#h5-cal-new').waitFor({ state: 'hidden' });
   assert.deepEqual(last(world, 'POST', call => call.path === '/api/attention').body, { title: 'Office anniversary', schedule: { kind: 'repeat', rule: { freq: 'yearly', calendar: 'solar', month: 12, day: 1, occasion: 'anniversary', year: 2020, time: '09:00' } } });
   // Both are on the calendar of December.
-  await page.locator('#h5-cal-next').tap();
+  await swipeCalendar(page, context, 1);
   assert.deepEqual(await chipsOf(page, '2026-12-10'), ['birthday']);
   assert.deepEqual(await chipsOf(page, '2026-12-01'), ['repeat', 'anniversary'], "K01's Tuesday check, then the anniversary");
   await cell(page, '2026-12-01').tap();

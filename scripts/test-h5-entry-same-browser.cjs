@@ -216,9 +216,12 @@ async function mindMaps(page, name) {
 async function attention(page) {
   await closeSheet(page);
   await page.locator('#h5-attention').tap();
+  await page.locator('#h5-attention-fab').tap(); // a phone's add sheet has the engine select
   await page.locator('#h5-attention-add-on').waitFor({ timeout: 10000 });
   await page.waitForFunction(() => document.querySelectorAll('#h5-attention-add-on option').length === 3, null, { timeout: 10000 });
   const shown = await page.evaluate(() => { const select = document.getElementById('h5-attention-add-on'); return { options: [...select.options].map(option => option.textContent), picked: select.options[select.selectedIndex].textContent }; });
+  await page.locator('#h5-attention-add-sheet > .MuiBackdrop-root').tap({ position: { x: 195, y: 100 } });
+  await page.locator('#h5-attention-add-sheet').waitFor({ state: 'detached' });
   await page.locator('#h5-bnav-sessions').tap();
   return shown;
 }

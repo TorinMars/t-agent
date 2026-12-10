@@ -10,17 +10,17 @@ import android.graphics.RectF
 import android.view.View
 import androidx.core.content.ContextCompat
 import local.tagent.android.core.Area
+import local.tagent.android.core.GestureAction
 import local.tagent.android.core.NodeKind
-import local.tagent.android.core.TrailPoint
 import kotlin.math.hypot
 
 /**
- * The drawing of the floating ball's mouse ("The mouse" in docs/design/android-floating-ball.md), in a full-screen window that takes no touches
- * (FloatBallService adds it only while the mouse is out): the page's mouse ball cursor (a plus [CURSOR_ARM_DP] * 2 = 11 dp across centred on the mouse
+ * The drawings around the floating ball, in a full-screen window that takes no touches (FloatBallService adds it only while a swipe or the tool is out).
+ * During a swipe: the sign of what a lift would do ([sign], "The drag sign" in docs/design/android-floating-ball.md). While the hold's select-and-capture
+ * tool is out ("The select-and-capture tool"): the page's mouse ball cursor (a plus [CURSOR_ARM_DP] * 2 = 11 dp across centred on the mouse
  * position, a white core over a black outline, primary blue while the button is down; one shape with MouseBall.jsx), the dashed line from the cursor to the ball's edge, the ring that fills around the ball while
- * it is held still; for the Normal form's tool the element under the cursor (the hover outline, then the locked highlight with its kind badge:
- * [NodeLook]) and the region from the press point to the cursor ([RegionLook]); for the Wheel form's pointer the path the lift will play ([trail]).
- * Points are screen px.
+ * it is held still; the element under the cursor (the hover outline, then the locked highlight with its kind badge: [NodeLook]) and the region from the
+ * press point to the cursor ([RegionLook]). Points are screen px.
  */
 class MouseView(context: Context) : View(context) {
     private val density = resources.displayMetrics.density
@@ -59,15 +59,15 @@ class MouseView(context: Context) : View(context) {
         moveTo(0f, -arm)
         lineTo(0f, arm)
     }
-    /** The pointer's trail: 2 dp, the primary blue at 60%, round joins. */
-    private val trailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 2f * density
-        color = Color.argb(153, Color.red(primary), Color.green(primary), Color.blue(primary))
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
+    private val signFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = BallView.withAlpha(BallView.SURFACE, SIGN_ALPHA)
     }
-    private val trailPath = Path()
+    private val signEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1f * density
+        color = BallView.EDGE
+    }
     private val arc = RectF()
     private val at = IntArray(2)
 
@@ -76,7 +76,7 @@ class MouseView(context: Context) : View(context) {
     var cursorX = 0f
     var cursorY = 0f
 
-    /** How visible the cursor and the line are: the stretch's progress before the ball lets go, then 1. */
+    /** How visible the cursor and the line are: 0 during a swipe, 1 while the tool is out. */
     var opacity = 0f
 
     /** The ring's fill (0 to 1). */
@@ -85,17 +85,26 @@ class MouseView(context: Context) : View(context) {
     /** The button is down: the cursor is primary blue. */
     var buttonDown = false
 
-    /** The region of a press outside the terminal, from the press point to the cursor (null: none). */
+    /** The region of the press, from the press point to the cursor (null: none). */
     var selection: Area? = null
 
-    /** Outside the terminal before the press: the element under the cursor (a thin outline). */
+    /** Before the press: the element under the cursor (a thin outline). */
     var hover: Area? = null
 
     /** The element locked by the press, and its kind (the highlight and the badge); it goes when the drag starts a region. */
     var locked: Pair<Area, NodeKind>? = null
 
-    /** The Wheel form's pointer: the cursor's path from the press (what the lift injects: a tap at its start, or a drag along it). */
-    var trail: List<TrailPoint>? = null
+    /** During a swipe: the action a lift would run, beside the ball in the drag's way; null: none (the lift does nothing). */
+    var sign: Sign? = null
+        set(value) {
+            if (field == value) return
+            field = value
+            contentDescription = value?.let { context.getString(it.words) }
+            invalidate()
+        }
+
+    /** The sign's centre in screen px, the action's icon and its words (the content description: "Back", "Home", ...). */
+    data class Sign(val x: Float, val y: Float, val icon: Int, val words: Int)
 
     override fun onDraw(canvas: Canvas) {
         getLocationOnScreen(at)
@@ -105,12 +114,7 @@ class MouseView(context: Context) : View(context) {
         hover?.let { node.outline(canvas, it) }
         locked?.let { (box, kind) -> node.highlight(canvas, box, kind) }
         selection?.let { region.draw(canvas, it) }
-        trail?.takeIf { it.size > 1 }?.let { points ->
-            trailPath.reset()
-            trailPath.moveTo(points[0].x, points[0].y)
-            for (i in 1 until points.size) trailPath.lineTo(points[i].x, points[i].y)
-            canvas.drawPath(trailPath, trailPaint)
-        }
+        sign?.let { drawSign(canvas, it) }
         if (opacity > 0f) {
             val alpha = (opacity * 255).toInt().coerceIn(0, 255)
             // The dashed line, from the cursor to the ball's edge (the ball's own window is under this one).
@@ -138,7 +142,52 @@ class MouseView(context: Context) : View(context) {
         canvas.restore()
     }
 
+    // The sign: a 28 dp disc of the card's surface with its hairline edge, and the action's 18 dp icon in the light ink.
+    private fun drawSign(canvas: Canvas, sign: Sign) {
+        val r = SIGN_DP / 2f * density
+        canvas.drawCircle(sign.x, sign.y, r, signFill)
+        canvas.drawCircle(sign.x, sign.y, r - 0.5f * density, signEdge)
+        val icon = ContextCompat.getDrawable(context, sign.icon)?.mutate() ?: return
+        val half = (SIGN_ICON_DP / 2f * density).toInt()
+        icon.setBounds((sign.x - half).toInt(), (sign.y - half).toInt(), (sign.x + half).toInt(), (sign.y + half).toInt())
+        icon.setTint(BallView.INK)
+        icon.draw(canvas)
+    }
+
     companion object {
+        /** The sign's disc and icon, and how far its centre is from the ball's centre along the drag (the ball's radius, a 6 dp gap, the disc's radius). */
+        const val SIGN_DP = 28f
+        const val SIGN_ICON_DP = 18f
+        const val SIGN_GAP_DP = 36f
+        const val SIGN_ALPHA = 0.92f
+
+        /** The icon of each action's sign (self-drawn 24 dp vectors, outlined, 1.5 stroke); null for None and the tool (no sign). */
+        fun iconOf(action: GestureAction): Int? = when (action) {
+            GestureAction.NONE, GestureAction.SELECT -> null
+            GestureAction.BACK -> R.drawable.ic_gesture_back
+            GestureAction.HOME -> R.drawable.ic_gesture_home
+            GestureAction.RECENTS -> R.drawable.ic_gesture_recents
+            GestureAction.NOTIFICATIONS -> R.drawable.ic_gesture_notifications
+            GestureAction.QUICK_SETTINGS -> R.drawable.ic_gesture_quick_settings
+            GestureAction.OPEN_APP -> R.drawable.ic_gesture_open_app
+            GestureAction.SCREENSHOT -> R.drawable.ic_shot_screenshot
+            GestureAction.LOCK_SCREEN -> R.drawable.ic_gesture_lock
+        }
+
+        /** The words of each action (the sign's content description, the settings' rows). */
+        fun wordsOf(action: GestureAction): Int = when (action) {
+            GestureAction.NONE -> R.string.gesture_none
+            GestureAction.BACK -> R.string.gesture_back
+            GestureAction.HOME -> R.string.gesture_home
+            GestureAction.RECENTS -> R.string.gesture_recents
+            GestureAction.NOTIFICATIONS -> R.string.gesture_notifications
+            GestureAction.QUICK_SETTINGS -> R.string.gesture_quick_settings
+            GestureAction.OPEN_APP -> R.string.gesture_open_app
+            GestureAction.SELECT -> R.string.gesture_select
+            GestureAction.SCREENSHOT -> R.string.gesture_screenshot
+            GestureAction.LOCK_SCREEN -> R.string.gesture_lock_screen
+        }
+
         /**
          * The cursor's size (2026-12-10, the user: the size of the football's cross, measured in its screen recording at 30 px across with arms 4 to 5
          * px thick on a 1080 px wide screen, about 11 dp and 1.75 dp): the arm from the centre, the light core and the dark outline under it (0.75 dp

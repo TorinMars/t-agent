@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The floating ball's drag sign and gesture rows, Lock the screen: a padlock. Self-drawn on the 24 grid like the app's other icons: outlined, 1.5 stroke, round caps and joins; tinted where drawn. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M7.5,11V8a4.5,4.5 0,0 1,9 0v3 M5.5,11h13v9h-13z M12,14.5v2"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

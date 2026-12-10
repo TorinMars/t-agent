@@ -59,9 +59,9 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * The floating ball's select-and-capture tool, the Normal form's sideways drag ("The select-and-capture tool" in docs/design/android-floating-ball.md;
- * never used by the Wheel form's mouse), part of FloatBallService and behind the same walls, with these exceptions, each only while the tool is out or
- * at the person's own tap:
+ * The floating ball's select-and-capture tool, the hold's ("The select-and-capture tool" in docs/design/android-floating-ball.md), and the gesture
+ * "Screenshot" ([screen]), part of FloatBallService and behind the same walls, with these exceptions, each only while the tool is out, at the person's
+ * own tap or at the person's own gesture:
  * - [pickAt] and [lockAt] read the nodes (bounds and text) under the cursor while the mouse is out, for the hover and the lock, walking from each
  *   window's root only into the children under the cursor; nothing of it is kept after the card or bar closes;
  * - a press and drag is a region screenshot ([region]): the ball and its drawing are hidden, a frame later the screen is captured (`takeScreenshot`,
@@ -386,6 +386,15 @@ class BallShots(private val service: AccessibilityService, private val handler: 
         if (reads) worker.execute { text = NodePick.textIn(readOn(rect, complete = false).roots, rect) }
         // The save runs on the same worker after the read, so the text is there when the bar shows.
         capture(rect) { uri, picture -> shotBar(uri, picture, text) }
+    }
+
+    /**
+     * The gesture "Screenshot" ("Gestures" in the design document): the whole screen, the same way as a region (the ball hidden, the same album, the same
+     * bar), with no text read (no reads are open outside the tool).
+     */
+    fun screen() {
+        val all = host.screen()
+        region(all.left, all.top, all.right, all.bottom)
     }
 
     /** A press and lift in place: the card of the locked element (`chain` to it); with none, of a square around (x, y). `press` names it for [upgrade]. */

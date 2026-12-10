@@ -48,6 +48,7 @@ import androidx.webkit.WebViewFeature
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
+import local.tagent.android.core.AppLanguage
 import local.tagent.android.core.FilePick
 import local.tagent.android.core.GestureRect
 import local.tagent.android.core.HapticStyle
@@ -74,6 +75,9 @@ class WebPage(private val activity: AppCompatActivity, private val container: Fr
 
         /** The page asked for the App settings (`tagentApp`). */
         fun onSettingsRequested()
+
+        /** The page told its language, the person's choice (`tagentApp` `lang:en` / `lang:zh`). */
+        fun onPageLanguage(language: AppLanguage)
 
         /** Opens an http(s), mailto, tel or sms address outside the app. */
         fun openExternal(url: String)
@@ -271,6 +275,7 @@ class WebPage(private val activity: AppCompatActivity, private val container: Fr
             is PageMessage.Haptic -> haptic(accepted.style)
             PageMessage.HideKeyboard -> hideKeyboard()
             PageMessage.AppSettings -> host.onSettingsRequested()
+            is PageMessage.Language -> host.onPageLanguage(accepted.language)
             is PageMessage.GestureArea -> setGestureArea(accepted.rect)
             // The answer goes only to this listener of this page (the engine's origin, the main frame), never to another one.
             is PageMessage.Shot -> host.onShotRequest(accepted.id) { data -> reply.postMessage(data) }

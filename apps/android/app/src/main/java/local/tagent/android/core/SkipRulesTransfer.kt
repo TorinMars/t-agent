@@ -168,41 +168,46 @@ object SkipRulesTransfer {
         return listOfNotNull((map["message"] as? String)?.take(300)?.takeIf { it.isNotBlank() })
     }
 
-    /** Why a rule of a LiTiaotiao file was not converted (the codes of lib/skip-rules-litiaotiao.js), as the page said it. */
-    private val REASONS = mapOf(
-        "BAD_RULE" to "not a rule",
-        "EMPTY_TRIGGER" to "no trigger text",
-        "TOO_MANY_TRIGGERS" to "too many triggers",
-        "EMPTY_ACTION" to "no action",
-        "TEXT_TOO_LONG" to "a text is too long",
-        "BROKEN_VALUE" to "the entry of the app could not be read",
-        "BAD_HASH" to "the app number is not valid",
-    )
+    /** Why a rule of a LiTiaotiao file was not converted (the codes of lib/skip-rules-litiaotiao.js); [INVALID] for a code the app does not know. */
+    enum class SkipReason { BAD_RULE, EMPTY_TRIGGER, TOO_MANY_TRIGGERS, EMPTY_ACTION, TEXT_TOO_LONG, BROKEN_VALUE, BAD_HASH, INVALID }
 
-    fun reasonText(code: Any?): String = REASONS[code as? String] ?: "not valid"
+    fun reason(code: Any?): SkipReason = SkipReason.entries.firstOrNull { it != SkipReason.INVALID && it.name == code } ?: SkipReason.INVALID
+
+    /** A line of the summary of a conversion; the Android side has the words ("Apps: 2", "  app #777, rule 5: not valid", ...). */
+    enum class LineKind { APPS, CONVERTED, SKIPPED, RULE_SKIPPED, MORE, APP_SKIPPED, REPAIRED, IGNORED_FLAGS, IGNORED_KEYS }
+
+    /** [count]: the number of the line; [app] and [rule] (1-based): which rule; [reason]: why it was skipped; [flags]: "name (count)" of each ignored setting. */
+    data class SummaryLine(
+        val kind: LineKind,
+        val count: Long = 0,
+        val app: String = "",
+        val rule: Long = 0,
+        val reason: SkipReason? = null,
+        val flags: List<String> = emptyList(),
+    )
 
     private fun count(value: Any?): Long = (value as? Double)?.toLong() ?: 0
 
     /** The lines of the summary of a LiTiaotiao conversion: what was converted, skipped (with the app, the number and the reason), repaired and ignored. */
-    fun summaryLines(summary: Map<*, *>?): List<String> {
+    fun summaryLines(summary: Map<*, *>?): List<SummaryLine> {
         if (summary == null) return emptyList()
-        val lines = mutableListOf("Apps: ${count(summary["apps"])}", "Rules converted: ${count(summary["rules_converted"])}")
+        val lines = mutableListOf(SummaryLine(LineKind.APPS, count(summary["apps"])), SummaryLine(LineKind.CONVERTED, count(summary["rules_converted"])))
         val skipped = count(summary["skipped_total"])
-        if (skipped > 0) lines.add("Rules skipped: $skipped")
+        if (skipped > 0) lines.add(SummaryLine(LineKind.SKIPPED, skipped))
         val rulesSkipped = (summary["rules_skipped"] as? List<*>).orEmpty().filterIsInstance<Map<*, *>>()
         for (item in rulesSkipped.take(50)) {
-            lines.add("  app #${hashText(item["app_hash"])}, rule ${count(item["index"]) + 1}: ${reasonText(item["reason"])}")
+            lines.add(SummaryLine(LineKind.RULE_SKIPPED, app = hashText(item["app_hash"]), rule = count(item["index"]) + 1, reason = reason(item["reason"])))
         }
-        if (skipped > rulesSkipped.size) lines.add("  and more")
+        if (skipped > rulesSkipped.size) lines.add(SummaryLine(LineKind.MORE))
         for (item in (summary["apps_skipped"] as? List<*>).orEmpty().filterIsInstance<Map<*, *>>().take(50)) {
-            lines.add("App skipped: #${hashText(item["app_hash"])}: ${reasonText(item["reason"])}")
+            lines.add(SummaryLine(LineKind.APP_SKIPPED, app = hashText(item["app_hash"]), reason = reason(item["reason"])))
         }
         val repaired = count(summary["repaired"])
-        if (repaired > 0) lines.add("Entries repaired: $repaired")
+        if (repaired > 0) lines.add(SummaryLine(LineKind.REPAIRED, repaired))
         val flags = (summary["ignored_flags"] as? Map<*, *>).orEmpty().entries.map { "${it.key} (${count(it.value)})" }
-        if (flags.isNotEmpty()) lines.add("Settings that were ignored: " + flags.joinToString(", "))
+        if (flags.isNotEmpty()) lines.add(SummaryLine(LineKind.IGNORED_FLAGS, flags = flags))
         val keys = count(summary["ignored_rule_keys"])
-        if (keys > 0) lines.add("Other rule fields ignored: $keys")
+        if (keys > 0) lines.add(SummaryLine(LineKind.IGNORED_KEYS, keys))
         return lines
     }
 

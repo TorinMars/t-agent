@@ -262,7 +262,7 @@ class Updater private constructor(private val context: Context) {
         Live.post { listener?.invoke() }
     }
 
-    private fun statusMessage(intent: Intent): String = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "Android refused the update"
+    private fun statusMessage(intent: Intent): String = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: AppLocale.texts(context).getString(R.string.update_refused)
 
     companion object {
         const val ACTION_STATUS = "local.tagent.android.UPDATE_STATUS"

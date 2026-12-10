@@ -9,17 +9,20 @@ package local.tagent.android.core
 object MainEngineOnly {
     const val CODE = "APP_MAIN_ENGINE_ONLY"
 
-    /** The main engine's name when the answer is that refusal, else null. A refusal without a usable name is "the main engine". */
+    /**
+     * The stand-in name of a refusal without a usable name: kept as the flag's name like any other (phones of earlier versions saved it too) and shown in the
+     * app's language (Words.mainEngine).
+     */
+    const val UNNAMED = "the main engine"
+
+    /** The main engine's name when the answer is that refusal, else null. A refusal without a usable name is [UNNAMED]. */
     fun nameOf(status: Int?, body: String?): String? {
         if (status != 409 || body.isNullOrEmpty() || body.length > 64 * 1024) return null
         val obj = try { Json.parse(body) as? Map<*, *> } catch (e: JsonException) { null } ?: return null
         if (obj["error"] != CODE) return null
         val main = obj["main"] as? Map<*, *>
-        return Pairing.cleanName(main?.get("name")) ?: "the main engine"
+        return Pairing.cleanName(main?.get("name")) ?: UNNAMED
     }
-
-    /** What the app shows instead of working. */
-    fun text(name: String) = "Sign in to the main engine $name"
 
     /**
      * What an answer means for the saved flag: the main engine's name after a refusal, null after a 2xx or 304 answer (this engine serves the app

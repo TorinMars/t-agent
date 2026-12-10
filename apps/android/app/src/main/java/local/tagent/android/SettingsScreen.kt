@@ -127,7 +127,7 @@ abstract class SettingsScreen : AppCompatActivity() {
     /** The sentence for a failed call: the engine's own message, else that it did not answer, else its status. */
     protected fun failureText(answer: HttpAnswer?): String {
         if (answer == null) return getString(R.string.settings_engine_no_answer)
-        MainEngineOnly.nameOf(answer.status, answer.body)?.let { return getString(R.string.settings_main_only, it) }
+        MainEngineOnly.nameOf(answer.status, answer.body)?.let { return getString(R.string.settings_main_only, Words.mainEngine(this, it)) }
         return Subscription.errorMessage(answer.body) ?: getString(R.string.settings_engine_status, answer.status)
     }
 

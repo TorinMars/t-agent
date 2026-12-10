@@ -118,6 +118,10 @@ class UrlPolicyTest {
         assertNull(message("tagentKeyboard", "Hide"))
         assertEquals(PageMessage.AppSettings, message("tagentApp", "settings"))
         assertNull(message("tagentApp", "reset"))
+        assertEquals(PageMessage.Language(AppLanguage.CHINESE), message("tagentApp", "lang:zh"))
+        assertEquals(PageMessage.Language(AppLanguage.ENGLISH), message("tagentApp", "lang:en"))
+        for (body in listOf("lang:", "lang:fr", "lang:ZH", "lang:zh ", "lang:zh-CN", "zh")) assertNull("language refused: \"$body\"", message("tagentApp", body))
+        assertNull("only the main frame of the server", message("tagentApp", "lang:zh", main = false))
         assertNull(message("tagentApp", null))
         assertNull(message("tagentOther", "hide"))
     }

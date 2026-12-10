@@ -82,7 +82,7 @@ class BallStatusWatch(private val context: Context, private val changed: (BallSt
                 StatusPart.Kind.CONNECTING -> context.getString(R.string.ball_status_connecting, engine)
                 StatusPart.Kind.UNREACHABLE -> context.getString(R.string.ball_status_unreachable, engine)
                 StatusPart.Kind.SIGNED_OUT -> context.getString(R.string.ball_status_signed_out)
-                StatusPart.Kind.MAIN_ENGINE_ONLY -> context.getString(R.string.ball_status_main_engine_only, store.mainEngineOnly ?: engine)
+                StatusPart.Kind.MAIN_ENGINE_ONLY -> context.getString(R.string.ball_status_main_engine_only, Words.mainEngine(context, store.mainEngineOnly ?: engine))
                 StatusPart.Kind.ENGINE_TOO_OLD -> context.getString(R.string.ball_status_too_old, engine)
                 StatusPart.Kind.VPN_ON -> context.getString(R.string.ball_status_vpn_on)
                 StatusPart.Kind.VPN_STARTING -> context.getString(R.string.ball_status_vpn_starting)

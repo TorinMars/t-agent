@@ -37,6 +37,8 @@ sealed class PollAnswer {
         val events: List<EngineEvent> = emptyList(),
         /** For a poll with `vpn=1`: whether the engine tests the nodes and how long ago it did ([EngineNodes.PollInfo]); null from an older engine. */
         val vpn: EngineNodes.PollInfo? = null,
+        /** The person's language of the page (`lang`, "en" or "zh"); null while the person never chose, and from an older engine ([AppLanguages.decide]). */
+        val language: AppLanguage? = null,
     ) : PollAnswer()
 
     /** The engine started again: its seq is behind what the app saved. */
@@ -113,7 +115,7 @@ object Notices {
             notice(entry as? Map<*, *> ?: continue)?.let { notices.add(it) }
         }
         val events = (map["events"] as? List<*>)?.take(EngineEvents.MAX_EVENTS)?.mapNotNull { EngineEvents.parseOne(it, ::wholeNumber) } ?: emptyList()
-        return PollAnswer.Notices(seq, notices, events, EngineNodes.parsePollInfo(map["vpn"]))
+        return PollAnswer.Notices(seq, notices, events, EngineNodes.parsePollInfo(map["vpn"]), AppLanguage.parse(map["lang"] as? String))
     }
 
     private fun notice(map: Map<*, *>): Notice? {
@@ -179,12 +181,14 @@ object Notices {
         else -> NoticeChannel.UPDATES
     }
 
-    /** The text of the lock screen's version of a notification (the title and text are private). */
-    fun publicText(channel: NoticeChannel): String = when (channel) {
-        NoticeChannel.NEEDS_YOU -> "T-Agent: something needs you"
-        NoticeChannel.UPDATES -> "T-Agent: a task has an update"
-        NoticeChannel.MESSAGES -> "T-Agent: new message"
-        NoticeChannel.CALLS -> "T-Agent: something needs you"
+    /** What the lock screen's version of a notification says (the title and text are private); the Android side has the words ("T-Agent: something needs you"). */
+    enum class PublicText { NEEDS_YOU, UPDATE, MESSAGE }
+
+    fun publicText(channel: NoticeChannel): PublicText = when (channel) {
+        NoticeChannel.NEEDS_YOU -> PublicText.NEEDS_YOU
+        NoticeChannel.UPDATES -> PublicText.UPDATE
+        NoticeChannel.MESSAGES -> PublicText.MESSAGE
+        NoticeChannel.CALLS -> PublicText.NEEDS_YOU
     }
 
     /** The first id of a notification of a notice; 1 to 99 are the app's own (the ongoing row, the group, sign in again). */

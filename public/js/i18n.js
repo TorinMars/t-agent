@@ -188,5 +188,15 @@
   }
 
   if (typeof window !== 'undefined') window.I18n = api;
+  // The Android app's native screens follow the person's choice ("The Android app" in docs/design/interface-language.md): each load tells the app's own
+  // listener (WebView puts `tagentApp` on the window; the iPhone app's handler is elsewhere and gets nothing) the chosen language as fixed words, and
+  // nothing while the person never chose, so the app keeps the phone's language. A language chosen on another device reloads the page, which tells it again.
+  if (typeof window !== 'undefined') {
+    try {
+      const chosen = readStored();
+      const app = Object.prototype.hasOwnProperty.call(window, 'tagentApp') ? window.tagentApp : null;
+      if (LANGS.includes(chosen) && app && app !== window && typeof app.postMessage === 'function') app.postMessage(`lang:${chosen}`);
+    } catch { /* not in the app, or storage blocked */ }
+  }
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

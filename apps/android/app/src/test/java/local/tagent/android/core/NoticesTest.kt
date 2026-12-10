@@ -47,6 +47,16 @@ class NoticesTest {
     }
 
     @Test
+    fun parsesThePersonsLanguage() {
+        assertEquals(AppLanguage.CHINESE, (Notices.parse("""{"seq":4,"notices":[],"lang":"zh"}""") as PollAnswer.Notices).language)
+        assertEquals(AppLanguage.ENGLISH, (Notices.parse("""{"seq":4,"notices":[],"lang":"en"}""") as PollAnswer.Notices).language)
+        // No choice, an older engine, or a word the app does not know: nothing learned.
+        assertNull((Notices.parse("""{"seq":4,"notices":[]}""") as PollAnswer.Notices).language)
+        assertNull((Notices.parse("""{"seq":4,"notices":[],"lang":"fr"}""") as PollAnswer.Notices).language)
+        assertNull((Notices.parse("""{"seq":4,"notices":[],"lang":7}""") as PollAnswer.Notices).language)
+    }
+
+    @Test
     fun parsesAnEmptyAnswerAndAReset() {
         assertEquals(PollAnswer.Notices(4, emptyList()), Notices.parse("""{"seq":4,"notices":[]}"""))
         assertEquals(PollAnswer.Reset(2), Notices.parse("""{"reset":true,"seq":2}"""))
@@ -208,10 +218,10 @@ class NoticesTest {
 
     @Test
     fun theLockScreenTextNeverHoldsTheNotice() {
-        assertEquals("T-Agent: something needs you", Notices.publicText(NoticeChannel.NEEDS_YOU))
-        assertEquals("T-Agent: something needs you", Notices.publicText(NoticeChannel.CALLS))
-        assertEquals(3, NoticeChannel.values().map { Notices.publicText(it) }.toSet().size)
-        for (channel in NoticeChannel.values()) assertTrue(Notices.publicText(channel).startsWith("T-Agent: "))
+        assertEquals(Notices.PublicText.NEEDS_YOU, Notices.publicText(NoticeChannel.NEEDS_YOU))
+        assertEquals(Notices.PublicText.NEEDS_YOU, Notices.publicText(NoticeChannel.CALLS))
+        assertEquals(Notices.PublicText.UPDATE, Notices.publicText(NoticeChannel.UPDATES))
+        assertEquals(Notices.PublicText.MESSAGE, Notices.publicText(NoticeChannel.MESSAGES))
     }
 
     @Test

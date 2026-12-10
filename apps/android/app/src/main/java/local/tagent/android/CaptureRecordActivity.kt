@@ -56,7 +56,7 @@ class CaptureRecordActivity : AppCompatActivity() {
             val answer = CaptureClient.call(this, "get", id.toString())
             Live.post {
                 record = Capture.record(answer)
-                if (record == null) text(Capture.error(answer) ?: getString(R.string.capture_record_gone)) else show(record!!)
+                if (record == null) text(Words.captureError(this, answer) ?: getString(R.string.capture_record_gone)) else show(record!!)
             }
         }
     }
@@ -130,7 +130,7 @@ class CaptureRecordActivity : AppCompatActivity() {
             Live.post {
                 val curl = answer?.get("curl") as? String
                 if (curl == null) {
-                    Toast.makeText(this, Capture.error(answer) ?: getString(R.string.capture_record_gone), Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, Words.captureError(this, answer) ?: getString(R.string.capture_record_gone), Toast.LENGTH_LONG).show()
                 } else {
                     (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("cURL", curl))
                     Toast.makeText(this, R.string.capture_curl_copied, Toast.LENGTH_SHORT).show()

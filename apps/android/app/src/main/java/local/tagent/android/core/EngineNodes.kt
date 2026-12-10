@@ -98,20 +98,26 @@ object EngineNodes {
     /** The groups whose pin is dropped at a start where the phone tests itself: `profile.store-selected` keeps a pin of an earlier run in the core's cache. */
     fun unpins(groups: List<MihomoApi.Group>): List<String> = groups.filter { it.type in CONTROLLER_TYPES }.map { it.name }
 
-    /** "Auto → HK 01" for the first group, with "+ 2 more" for the others; null without groups. */
-    fun choiceText(groups: Map<String, String>): String? {
+    /** The engine's choice for the screen: the first group and its node, and how many other groups it chose for (shown "Auto → HK 01 + 2 more"). */
+    data class Choice(val group: String, val proxy: String, val more: Int)
+
+    /** The choice of the first group, with the count of the others; null without groups. */
+    fun choice(groups: Map<String, String>): Choice? {
         val first = groups.entries.firstOrNull() ?: return null
-        val more = groups.size - 1
-        return "${first.key} → ${first.value}" + if (more > 0) " + $more more" else ""
+        return Choice(first.key, first.value, groups.size - 1)
     }
 
-    /** "2 min ago", "just now", "3 h ago". */
-    fun ago(ms: Long): String {
+    /** How long ago, for the words "just now", "2 min ago", "3 h ago": [AgoUnit.NOW] under a minute, then whole minutes, then whole hours. */
+    enum class AgoUnit { NOW, MINUTES, HOURS }
+
+    data class Ago(val unit: AgoUnit, val count: Long)
+
+    fun ago(ms: Long): Ago {
         val minutes = ms.coerceAtLeast(0L) / 60_000
         return when {
-            minutes < 1 -> "just now"
-            minutes < 60 -> "$minutes min ago"
-            else -> "${minutes / 60} h ago"
+            minutes < 1 -> Ago(AgoUnit.NOW, 0)
+            minutes < 60 -> Ago(AgoUnit.MINUTES, minutes)
+            else -> Ago(AgoUnit.HOURS, minutes / 60)
         }
     }
 
@@ -154,35 +160,55 @@ object EngineNodes {
         )
     }
 
-    /** The line of the engine's core: "Ready, mihomo v1.19.34", "Downloading 40%", "Failed: ...", "Not supported on this engine's system", "Off". */
-    fun coreLine(status: Status): String = when {
-        !status.supported -> "Not supported on this engine's system"
-        !status.enabled -> "Off"
-        status.coreState == "downloading" -> "Downloading ${status.percent ?: 0}%"
-        status.coreState == "failed" -> "Failed: ${status.coreError ?: "the download did not work"}"
-        status.coreState == "ready" && status.twin == "off" && status.error != null -> "Failed: ${status.error}"
-        status.coreState == "ready" -> "Ready, mihomo v${status.coreVersion ?: "?"}" + if (status.twin == "running") ", running" else ""
-        else -> "Not downloaded yet: the engine fetches it when the VPN is on"
+    /** What the line of the engine's core says; the Android side has the words ("Ready, mihomo v1.19.34", "Downloading 40%", "Failed: ..."). */
+    enum class CoreState { UNSUPPORTED, OFF, DOWNLOADING, FAILED, READY, READY_RUNNING, NOT_DOWNLOADED }
+
+    /** [detail]: the percent of DOWNLOADING, the engine's error of FAILED (null: the download did not work), the mihomo version of READY ("?" when unknown). */
+    data class CoreLine(val state: CoreState, val detail: String? = null)
+
+    fun coreLine(status: Status): CoreLine = when {
+        !status.supported -> CoreLine(CoreState.UNSUPPORTED)
+        !status.enabled -> CoreLine(CoreState.OFF)
+        status.coreState == "downloading" -> CoreLine(CoreState.DOWNLOADING, "${status.percent ?: 0}")
+        status.coreState == "failed" -> CoreLine(CoreState.FAILED, status.coreError)
+        status.coreState == "ready" && status.twin == "off" && status.error != null -> CoreLine(CoreState.FAILED, status.error)
+        status.coreState == "ready" -> CoreLine(if (status.twin == "running") CoreState.READY_RUNNING else CoreState.READY, status.coreVersion ?: "?")
+        else -> CoreLine(CoreState.NOT_DOWNLOADED)
     }
 
-    /** "Nodes tested 2 min ago by T01: Auto → HK 01 + 2 more"; null before the engine's first test. */
-    fun testedLine(engineName: String, testedAgoS: Long?, groups: Map<String, String>): String? {
+    /** The engine's last test ("Nodes tested 2 min ago by T01: Auto → HK 01 + 2 more"): how long ago (ms) and its choice; null before its first test. */
+    data class Tested(val agoMs: Long, val choice: Choice)
+
+    fun tested(testedAgoS: Long?, groups: Map<String, String>): Tested? {
         val ago = testedAgoS ?: return null
-        val choice = choiceText(groups) ?: return null
-        return "Nodes tested ${ago(ago * 1000)} by $engineName: $choice"
+        return Tested(ago * 1000, choice(groups) ?: return null)
     }
 
-    /** "T01 runs its own proxy: its node tests may not be accurate" when the engine saw one on its computer; null otherwise. */
-    fun hostProxyLine(engineName: String, status: Status): String? =
-        if (status.hostProxy && status.enabled && status.supported) "$engineName runs its own proxy: its node tests may not be accurate" else null
+    /** Whether to say that the engine's computer runs its own proxy, so its node tests may not be accurate. */
+    fun hostProxy(status: Status): Boolean = status.hostProxy && status.enabled && status.supported
+
+    /** What this phone does itself while the VPN is on; the Android side has the words. */
+    enum class PhoneLine {
+        /** "This phone tests nodes itself: the engine has not answered for 30 min". */
+        STALE,
+
+        /** "The engine's choice is a starting point: this phone's core still switches by itself when the chosen node fails for it." */
+        STARTING_POINT,
+
+        /** "This phone tests nodes itself: the switch is off". */
+        SWITCH_OFF,
+
+        /** "This phone tests nodes itself: the engine could not be asked when the VPN started". */
+        NOT_ASKED,
+    }
 
     /** What this phone does itself now, while the VPN is on; null while it is off. */
-    fun phoneLine(vpnOn: Boolean, engineRun: Boolean, freshMs: Long?, runStartMs: Long, enabled: Boolean, nowMs: Long): String? = when {
+    fun phoneLine(vpnOn: Boolean, engineRun: Boolean, freshMs: Long?, runStartMs: Long, enabled: Boolean, nowMs: Long): PhoneLine? = when {
         !vpnOn -> null
-        engineRun && nowMs - maxOf(freshMs ?: Long.MIN_VALUE, runStartMs) >= STALE_MS -> "This phone tests nodes itself: the engine has not answered for 30 min"
-        engineRun -> "The engine's choice is a starting point: this phone's core still switches by itself when the chosen node fails for it."
-        !enabled -> "This phone tests nodes itself: the switch is off"
-        else -> "This phone tests nodes itself: the engine could not be asked when the VPN started"
+        engineRun && nowMs - maxOf(freshMs ?: Long.MIN_VALUE, runStartMs) >= STALE_MS -> PhoneLine.STALE
+        engineRun -> PhoneLine.STARTING_POINT
+        !enabled -> PhoneLine.SWITCH_OFF
+        else -> PhoneLine.NOT_ASKED
     }
 
     /**

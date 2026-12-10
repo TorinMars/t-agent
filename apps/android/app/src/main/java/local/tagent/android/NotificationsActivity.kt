@@ -56,12 +56,12 @@ class NotificationsActivity : SettingsScreen() {
         val name = engine?.name ?: getString(R.string.app_name)
         if (!store.notificationsEnabled) return getString(R.string.settings_notify_state_off)
         if (store.notifyNeedsSignIn) return getString(R.string.settings_notify_state_sign_in)
-        store.mainEngineOnly?.let { return getString(R.string.settings_notify_state_main_only, it) }
+        store.mainEngineOnly?.let { return getString(R.string.settings_notify_state_main_only, Words.mainEngine(this, it)) }
         return when (NotificationService.state) {
             NotifyConnection.CONNECTED -> getString(R.string.settings_notify_state_connected)
             NotifyConnection.UNREACHABLE -> getString(R.string.settings_notify_state_unreachable, name)
             NotifyConnection.ENGINE_TOO_OLD -> getString(R.string.settings_notify_state_too_old, name)
-            NotifyConnection.MAIN_ENGINE_ONLY -> getString(R.string.settings_notify_state_main_only, store.mainEngineOnly ?: name)
+            NotifyConnection.MAIN_ENGINE_ONLY -> getString(R.string.settings_notify_state_main_only, Words.mainEngine(this, store.mainEngineOnly ?: name))
             NotifyConnection.OFF, NotifyConnection.CONNECTING -> getString(R.string.settings_notify_state_connecting)
         }
     }

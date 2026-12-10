@@ -103,7 +103,7 @@ class FloatBallActivity : SettingsScreen() {
         if (last == null) {
             row(getString(R.string.settings_float_ball_last), getString(R.string.settings_float_ball_last_none))
         } else {
-            actionRow(getString(R.string.settings_float_ball_last), last.summary(), R.string.settings_skip_copy) {
+            actionRow(getString(R.string.settings_float_ball_last), Words.pickSummary(this, last), R.string.settings_skip_copy) {
                 copy(getString(R.string.settings_float_ball_last), last.text())
             }
         }

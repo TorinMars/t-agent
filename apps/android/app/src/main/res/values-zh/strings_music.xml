@@ -1,0 +1,183 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Simplified Chinese of values/strings_music.xml (T-Music); see values-zh/strings.xml. -->
+<resources>
+    <string name="music_shortcut_short">音乐</string>
+    <string name="music_shortcut_long">打开 T-Music</string>
+    <string name="music_channel">音乐播放</string>
+
+    <!-- App settings, the first level -->
+    <string name="settings_music">音乐</string>
+    <string name="settings_music_line">这部手机上的歌曲</string>
+    <string name="settings_music_not_allowed">还没有允许</string>
+    <string name="settings_music_playing">正在播放：%1$s</string>
+
+    <!-- The library -->
+    <string name="music_tab_songs">歌曲</string>
+    <string name="music_tab_albums">专辑</string>
+    <string name="music_tab_artists">歌手</string>
+    <string name="music_tab_playlists">歌单</string>
+    <string name="music_search">搜索</string>
+    <string name="music_search_hint">歌曲、歌手、专辑</string>
+    <string name="music_sort">歌曲排序</string>
+    <string name="music_sort_title">按标题</string>
+    <string name="music_sort_added">按添加日期</string>
+    <string name="music_sort_artist">按歌手</string>
+    <string name="music_settings">播放器设置</string>
+    <string name="music_shuffle_all">全部随机播放</string>
+    <string name="music_unknown_artist">未知歌手</string>
+    <string name="music_unknown_album">未知专辑</string>
+    <string name="music_a_song">一首歌</string>
+    <string name="music_loading">正在读取这部手机上的音乐…</string>
+    <string name="music_empty_library">这部手机上没有音乐。</string>
+    <string name="music_empty_permission">T-Music 需要访问这部手机上的音乐。</string>
+    <string name="music_allow_access">允许访问音乐</string>
+    <string name="music_no_results">没有与“%1$s”匹配的内容。</string>
+    <string name="music_permission_title">你的音乐</string>
+    <string name="music_permission_text">T-Music 播放保存在这部手机上的歌曲。接下来 Android 会询问是否允许读取它们；任何内容都不会离开手机。</string>
+    <string name="music_not_now">以后再说</string>
+    <string name="music_continue">继续</string>
+    <string name="music_lock_title">解锁 T-Music</string>
+    <plurals name="music_songs">
+        <item quantity="other">%1$d 首歌</item>
+    </plurals>
+    <plurals name="music_albums">
+        <item quantity="other">%1$d 张专辑</item>
+    </plurals>
+
+    <!-- Playlists and favourites -->
+    <string name="music_favourites">收藏</string>
+    <string name="music_favourites_empty">你用心形标记的歌曲会显示在这里。</string>
+    <string name="music_playlist_empty">这个歌单是空的。请从歌曲的菜单添加歌曲。</string>
+    <string name="music_new_playlist">新建歌单</string>
+    <string name="music_rename_playlist">重命名歌单</string>
+    <string name="music_playlist_name">名称</string>
+    <string name="music_playlist_name_needed">请给歌单起个名字。</string>
+    <string name="music_create">创建</string>
+    <string name="music_rename">重命名</string>
+    <string name="music_delete">删除</string>
+    <string name="music_delete_playlist_title">删除“%1$s”？</string>
+    <string name="music_delete_playlist_message">这个歌单会从这部手机上移除，歌曲会保留。</string>
+    <string name="music_not_on_phone">不在这部手机上</string>
+    <string name="music_play_all">播放</string>
+    <string name="music_shuffle">随机播放</string>
+    <plurals name="music_missing">
+        <item quantity="other">这个列表中有 %1$d 首歌不在这部手机上。</item>
+    </plurals>
+
+    <!-- The song menu -->
+    <string name="music_more">更多</string>
+    <string name="music_play_next">下一首播放</string>
+    <string name="music_add_to_queue">加入播放队列</string>
+    <string name="music_add_to_playlist">添加到歌单…</string>
+    <string name="music_add_to_playlist_title">添加到歌单</string>
+    <string name="music_favourite">收藏</string>
+    <string name="music_unfavourite">取消收藏</string>
+    <string name="music_go_to_album">转到专辑</string>
+    <string name="music_go_to_artist">转到歌手</string>
+    <string name="music_details">详细信息</string>
+    <string name="music_remove_from_playlist">从这个列表移除</string>
+    <string name="music_will_play_next">将在下一首播放</string>
+    <string name="music_added_to_queue">已加入播放队列</string>
+    <string name="music_added_to">已添加到 %1$s</string>
+    <string name="music_detail_title">标题：%1$s</string>
+    <string name="music_detail_artist">歌手：%1$s</string>
+    <string name="music_detail_album">专辑：%1$s</string>
+    <string name="music_detail_track">音轨：%1$s</string>
+    <string name="music_detail_length">时长：%1$s</string>
+    <string name="music_detail_format">格式：%1$s</string>
+    <string name="music_detail_size">大小：%1$s</string>
+    <string name="music_detail_bitrate">码率：约 %1$s kbit/s</string>
+    <string name="music_detail_path">文件：%1$s</string>
+    <string name="music_detail_added">添加时间：%1$s</string>
+    <string name="music_drag">拖动来排序</string>
+
+    <!-- Now playing -->
+    <string name="music_now_playing">正在播放</string>
+    <string name="music_nothing_playing">没有正在播放的内容</string>
+    <string name="music_play">播放</string>
+    <string name="music_pause">暂停</string>
+    <string name="music_next">下一首</string>
+    <string name="music_seek">歌曲中的位置</string>
+    <string name="music_previous">上一首</string>
+    <string name="music_shuffle_on">随机播放已开启</string>
+    <string name="music_shuffle_off">随机播放已关闭</string>
+    <string name="music_repeat_off">循环已关闭</string>
+    <string name="music_repeat_all">全部循环</string>
+    <string name="music_repeat_one">单曲循环</string>
+    <string name="music_queue">接下来播放</string>
+    <string name="music_show_lyrics">显示歌词</string>
+    <string name="music_show_cover">显示封面</string>
+    <string name="music_lyrics_looking">正在查找歌词…</string>
+    <string name="music_no_lyrics">没有歌词</string>
+    <string name="music_play_now">立即播放</string>
+    <string name="music_remove_from_queue">从播放队列移除</string>
+    <plurals name="music_up_next">
+        <item quantity="other">接下来播放 · %1$d 首歌</item>
+    </plurals>
+    <string name="music_skipped_gone">%1$s 已不在这部手机上，已跳过。</string>
+    <string name="music_skipped_unplayable">%1$s 无法播放，已跳过。</string>
+
+    <!-- The player's settings -->
+    <string name="music_settings_title">播放器设置</string>
+    <string name="music_section_library">音乐库</string>
+    <string name="music_show_short">显示短音频</string>
+    <string name="music_show_short_detail">也列出短于 %1$d 秒的声音，比如铃声和语音备忘。</string>
+    <string name="music_access">访问音乐</string>
+    <string name="music_access_allowed">已允许</string>
+    <string name="music_access_not_allowed">未允许</string>
+    <string name="music_change">更改</string>
+    <string name="music_section_lyrics">歌词</string>
+    <string name="music_lrc_files">歌词文件（.lrc）</string>
+    <string name="music_lrc_none">还没有选择文件夹</string>
+    <string name="music_lrc_some">会在这些文件夹里查找歌曲的 .lrc 文件</string>
+    <string name="music_lrc_folder_detail">T-Music 可以读取这个文件夹</string>
+    <string name="music_add_folder">添加文件夹</string>
+    <string name="music_remove">移除</string>
+    <string name="music_folder_failed">Android 没有保留对那个文件夹的访问权限。</string>
+    <string name="music_lyrics_note">歌词来自歌曲文件本身，或来自在这里选择的文件夹中与歌曲同名的 .lrc 文件。T-Music 从不从网上获取歌词。</string>
+    <string name="music_section_playlists">歌单</string>
+    <string name="music_export">导出歌单</string>
+    <string name="music_export_detail">%1$d 个歌单和 %2$d 首收藏，导出为一个文件</string>
+    <string name="music_export_action">导出</string>
+    <string name="music_import">导入歌单</string>
+    <string name="music_import_detail">添加导出文件中的歌单和收藏</string>
+    <string name="music_import_action">导入</string>
+    <string name="music_exported">歌单已导出</string>
+    <string name="music_export_failed">无法写入文件。</string>
+    <string name="music_import_refused">没有导入任何内容</string>
+    <string name="music_import_unreadable">无法读取这个文件。</string>
+    <string name="music_imported">歌单已导入</string>
+    <plurals name="music_imported_playlists">
+        <item quantity="other">%1$d 个歌单</item>
+    </plurals>
+    <plurals name="music_imported_favourites">
+        <item quantity="other">%1$d 首收藏</item>
+    </plurals>
+    <plurals name="music_imported_missing">
+        <item quantity="other">%1$d 首歌不在这部手机上，它们在列表中显示为灰色。</item>
+    </plurals>
+    <string name="music_playlists_note">歌单和收藏只保存在这部手机上，不在 Android 的备份里。导出它们可以保留一份副本，或带到另一部手机。</string>
+    <string name="music_section_home">主屏幕</string>
+    <string name="music_show_icon">在主屏幕上显示 T-Music</string>
+    <string name="music_show_icon_detail">在应用列表里有自己的图标，点开直接进入音乐</string>
+    <string name="music_offline_note">T-Music 不需要网络、不需要登录，也不需要引擎就能使用。它不使用互联网。</string>
+
+    <!-- Why an export file is refused, under "Nothing was imported" (core/MusicPlaylists.kt ImportProblem); %1$s of the song lines is the list -->
+    <string name="music_import_too_large">文件太大。</string>
+    <string name="music_import_not_json">这不是 T-Music 的歌单文件（不是 JSON）。</string>
+    <string name="music_import_not_playlists">这不是 T-Music 的歌单文件。</string>
+    <string name="music_import_no_version">文件没有版本号。</string>
+    <string name="music_import_newer">文件来自更新的 T-Music（版本 %1$d）。请先更新应用。</string>
+    <string name="music_import_empty">文件里没有歌单。</string>
+    <string name="music_import_lists_not_list">“playlists”不是列表。</string>
+    <string name="music_import_too_many_playlists">文件里的歌单超过 %1$d 个。</string>
+    <string name="music_import_playlist_not_object">第 %1$d 个歌单不是对象。</string>
+    <string name="music_import_playlist_no_name">第 %1$d 个歌单没有名称。</string>
+    <string name="music_import_in_playlist">歌单“%1$s”</string>
+    <string name="music_import_songs_not_list">%1$s：歌曲不是列表。</string>
+    <string name="music_import_too_many_songs">%1$s的歌曲超过 %2$d 首。</string>
+    <string name="music_import_song_not_object">%1$s：第 %2$d 首歌不是对象。</string>
+    <string name="music_import_song_no_path">%1$s：第 %2$d 首歌没有路径。</string>
+    <string name="music_import_song_bad_path">%1$s：第 %2$d 首歌没有有效的路径。</string>
+    <string name="music_import_song_no_size">%1$s：第 %2$d 首歌没有大小。</string>
+</resources>

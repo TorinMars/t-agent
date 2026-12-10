@@ -2,6 +2,15 @@
 
 For the Claude / developer taking over: read `AGENTS.md` (development and release rules) and this file first, then start working.
 
+## Android app in Chinese (task 325, 2026-12-10)
+
+- Why: the person reads Chinese; the app's native screens were English only. They now follow the language chosen on the page ("The Android app" in `docs/design/interface-language.md`).
+- Built: every string, plural and the manifest labels in `res/values-zh/` (one folder: Simplified, the default for zh-*; zh-TW and zh-HK get English), `res/xml/locales_config.xml`; no user-facing text in Kotlin (`core/` returns kinds, `Words.kt` maps them to resources); the choice reaches the app by `tagentApp` `lang:en|zh` (posted by `public/js/i18n.js` on each load) and by `lang` in every answer of `/api/android-notices` (from the shared page state); `AppLanguages.decide`, kept in the prefs file `tagent.language`, applied by `LocaleManager` (13+) or AppCompat with `AppLocale.wrap` in the services (before 13); channels, the ongoing row and the tile refreshed at once.
+- Stays English (data): logs, the copied reports (Battery, Last selection › Copy, capture diagnostics), messages that come as text from the engine or the capture core, the default device name, rule-file names, clipboard labels, overlay window titles. The accessibility services' names and descriptions, the launcher labels and the shortcuts follow only the system's language.
+- Pitfalls: `test/i18n.test.js` now scans `.kt`, `.kts` and `.xml` for CJK too (Gradle's `build` and `.gradle` folders of apps/android are skipped) and fails on an English literal handed to a screen in Kotlin; add a new native text to `values/` and `values-zh/` together. Task 326 (APK language filter) must keep `en` and `zh`. The iPhone app's native screens are still English (follow-up).
+- Proved: JVM tests (`AppLanguageTest`, the `lang:` page message in `UrlPolicyTest`, `lang` in `NoticesTest`, the kinds in the changed core tests), the release build with lint, `test/i18n.test.js`, `test/android-app.test.js`, `test/android-notices.test.js`.
+- NOT verified on a device: the language switching on a phone of Android 13+ and of 12 or older (the page's choice, a change on the computer reaching the closed app, no choice following the system, the system's per-app screen), the refresh of open screens, notifications, the tile and the ball, and Chinese text fitting in the rows, buttons, dialogs and notifications.
+
 ## Android floating ball: a thin line at the left and right edge (task 333, 2026-12-10)
 
 - Why: the user, after the "FV floating ball": "put it at the edge and it shows as a line right away" (no idle delay). Android only; the page's mouse handle was left alone ("the web wheel stays").

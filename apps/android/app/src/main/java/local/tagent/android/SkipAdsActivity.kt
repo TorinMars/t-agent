@@ -218,7 +218,7 @@ class SkipAdsActivity : SettingsScreen() {
         if (set.fromAddress) actions.add(R.string.settings_skip_set_update to { refreshSet(set) })
         actions.add(R.string.settings_skip_set_export to { exportSet(set) })
         if (set.litiaotiao && set.summary != null) {
-            actions.add(R.string.settings_skip_set_summary to { linesDialog(getString(R.string.settings_skip_converted_title), SkipRulesTransfer.summaryLines(set.summary)) })
+            actions.add(R.string.settings_skip_set_summary to { linesDialog(getString(R.string.settings_skip_converted_title), Words.skipSummary(this, SkipRulesTransfer.summaryLines(set.summary))) })
         }
         actions.add(R.string.settings_skip_set_delete to { confirmDelete(set) })
         MaterialAlertDialogBuilder(this)
@@ -392,7 +392,7 @@ class SkipAdsActivity : SettingsScreen() {
         val set = SkipRulesTransfer.importedSet(body)
         Toast.makeText(this, getString(R.string.settings_skip_imported, set?.name ?: ""), Toast.LENGTH_SHORT).show()
         if (set != null && set.litiaotiao && set.summary != null) {
-            linesDialog(getString(R.string.settings_skip_converted_title), SkipRulesTransfer.summaryLines(set.summary))
+            linesDialog(getString(R.string.settings_skip_converted_title), Words.skipSummary(this, SkipRulesTransfer.summaryLines(set.summary)))
         }
         afterChange()
     }
@@ -412,7 +412,7 @@ class SkipAdsActivity : SettingsScreen() {
         }
         MaterialAlertDialogBuilder(this)
             .setTitle(getString(R.string.settings_skip_converted_named, result.name))
-            .setMessage(SkipRulesTransfer.summaryLines(result.summary).joinToString("\n"))
+            .setMessage(Words.skipSummary(this, SkipRulesTransfer.summaryLines(result.summary)).joinToString("\n"))
             .setNegativeButton(R.string.cancel, null)
             .setNeutralButton(R.string.settings_skip_converted_save) { _, _ -> offerText(result.rulesText, SkipRulesTransfer.ruleCount(result.rulesText)) }
             .setPositiveButton(R.string.settings_skip_converted_import) { _, _ ->

@@ -1,6 +1,6 @@
 // The mouse ball of the phone terminal ("Mouse ball" in docs/design/page-terminal-mouse-ball.md): the pure parts, no DOM and no React, so they are
 // tested with node (test/mouse-ball-model.test.js). MouseBall.jsx (a chunk of its own, screen-mouse-ball.jsx) draws the ball and the cursor and
-// drives the terminal with them. The ball comes out of the mouse handle when it is slid toward the inside; a vertical drag on the handle scrolls.
+// drives the terminal with them. The ball comes out of the mouse handle when it is slid toward the inside; a vertical drag on the handle turns its wheel.
 // Rects are { left, top, right, bottom } in CSS px of the viewport; points are { x, y }.
 
 export const BALL_SIZE = 52; // the ball's diameter
@@ -51,40 +51,40 @@ export function intersect(a, b) {
 }
 
 // The axis of a one-finger drag on the mouse handle, from its travel (dx, dy) since the touch: null while it is shorter than AXIS_SLOP, then
-// 'mouse' for a slide more sideways than up or down AND toward the inside of the screen (the ball comes out), 'scroll' for a drag at least as
-// much up or down as sideways (the handle scrolls the terminal), else 'none' (a slide toward the edge: nothing happens). `side`: the edge the
-// handle sits on, 'right' (the slide is to the left) or 'left' (the slide is to the right). The caller keeps the first answer that is not null until
-// the lift: a drag that started vertical stays a scroll and never becomes the mouse.
-const inward = side => (side === 'left' ? 1 : -1);
-export function handleAxis(dx, dy, side = 'right') {
+// 'mouse' for a slide more sideways than up or down, to either side (the ball comes out), 'scroll' for a drag at least as much up or down as sideways
+// (the handle turns its wheel and scrolls the terminal). The caller keeps the first answer that is not null until the lift: a drag that started
+// vertical stays a scroll and never becomes the mouse. The side of a 'mouse' slide is its dx (`slideSide`).
+export function handleAxis(dx, dy) {
   if (Math.hypot(dx, dy) < AXIS_SLOP) return null;
-  if (Math.abs(dx) > Math.abs(dy)) return dx * inward(side) > 0 ? 'mouse' : 'none';
-  return 'scroll';
+  return Math.abs(dx) > Math.abs(dy) ? 'mouse' : 'scroll';
+}
+// The side a slide goes to: 'left' or 'right'.
+export const slideSide = dx => (dx < 0 ? 'left' : 'right');
+const toward = side => (side === 'right' ? 1 : -1);
+
+// How far the handle is stretched (0 to 1) for the finger at `finger` after a touch at `start`: the travel toward `side` (the side of the slide,
+// 'left' or 'right') over DETACH px. At 1 it lets go and is the ball. A finger back the other way is 0.
+export function stretchProgress(start, finger, side = 'left') {
+  return clamp(((finger.x - start.x) * toward(side)) / DETACH, 0, 1);
 }
 
-// How far the handle is stretched (0 to 1) for the finger at `finger` after a touch at `start`: the travel toward the inside (to the
-// left for `side` 'right', to the right for 'left') over DETACH px. At 1 it lets go and is the ball. A finger back toward the edge is 0.
-export function stretchProgress(start, finger, side = 'right') {
-  return clamp(((finger.x - start.x) * inward(side)) / DETACH, 0, 1);
-}
-
-// Where the stretch hangs on the handle: the bar's x, at the touch's height kept inside the bar (`bar`: its rect; a touch beside the bar
-// stretches from its nearest end).
+// Where the stretch hangs on the handle: the disc's centre x, at the touch's height kept inside the disc (`bar`: the disc's rect; a touch beside the
+// disc, in the box around it, stretches from its nearest end).
 export function barAnchor(bar, y) {
   return { x: (bar.left + bar.right) / 2, y: clamp(y, bar.top, bar.bottom) };
 }
 
-// The stretched handle at `progress` (stretchProgress): a head under the finger (never outside the handle: not right of it on the right edge,
-// not left of it on the left edge, `side`) that grows from the bar's width (`from`) to the ball (`size`, `scale` of the 52px ball), and a tail
+// The stretched handle at `progress` (stretchProgress): a head under the finger (never behind the handle: not right of it for a slide to the left,
+// not left of it for a slide to the right, `side`) that grows from the disc's width (`from`) to the ball (`size`, `scale` of the 52px ball), and a tail
 // from `root` (barAnchor) to the head, as wide as the head up to TAIL_WIDTH.
-export function stretchShape(root, finger, progress, side = 'right', from = HANDLE.width) {
+export function stretchShape(root, finger, progress, side = 'left', from = HANDLE.width) {
   const p = clamp(progress, 0, 1);
   const size = from + (BALL_SIZE - from) * p;
-  const head = { x: side === 'left' ? Math.max(finger.x, root.x) : Math.min(finger.x, root.x), y: finger.y };
+  const head = { x: side === 'right' ? Math.max(finger.x, root.x) : Math.min(finger.x, root.x), y: finger.y };
   return { head, size, scale: size / BALL_SIZE, tail: { x1: root.x, y1: root.y, x2: head.x, y2: head.y, width: Math.min(size, TAIL_WIDTH) } };
 }
 
-// Where the ball glides back to at the lift: the middle of the handle's bar (`bar`: its rect), kept inside the visible terminal `area` (a bar
+// Where the ball glides back to at the lift: the middle of the handle's disc (`bar`: its rect), kept inside the visible terminal `area` (a disc
 // under the on-screen keyboard is not followed out of sight).
 export function glideTarget(bar, area) {
   return { x: clamp((bar.left + bar.right) / 2, area.left, area.right), y: clamp((bar.top + bar.bottom) / 2, area.top, area.bottom) };
@@ -118,6 +118,22 @@ export function insideCells(point, bounds) {
 export function cursorFor(ball, area, bounds = area) {
   const offset = cursorOffset(ball, area);
   return insideCells({ x: ball.x - offset.x, y: ball.y - offset.y }, bounds);
+}
+
+// The mouse pointer the ball shows (the classic arrow, since 2026-12-10; a plus before, which the Android app's own cursor still is): its tip is the
+// mouse position (the origin of the path), its body goes down and to the right of the tip, `width` x `height` px, in a dark outline `outline` px wide
+// around it. Near the right or bottom edge of the visible terminal the body would be cut off, so it is mirrored there (pointerFlip): the tip stays
+// exactly where the mouse is.
+export const POINTER = Object.freeze({ path: 'M0 0V16L4.1 12.3L6.9 18L9.3 16.9L6.6 11.3H11.7Z', width: 11.7, height: 18, outline: 1.5 });
+// Which way the pointer is mirrored with its tip at `tip` in `area` (the visible terminal): { x, y }, true when the body would pass the right (bottom)
+// edge. An area too small for the body in either direction is left as it is.
+export function pointerFlip(tip, area) {
+  const reachX = POINTER.width + POINTER.outline;
+  const reachY = POINTER.height + POINTER.outline;
+  return {
+    x: tip.x + reachX > area.right && tip.x - reachX >= area.left,
+    y: tip.y + reachY > area.bottom && tip.y - reachY >= area.top,
+  };
 }
 
 // The cell under a point of the xterm screen (`screen`: its bounding box, which includes the 4px inset, a sideways offset and the keyboard
@@ -235,38 +251,60 @@ export function dwellProgress(state, t) {
 }
 
 // ── The mouse handle ("The mouse handle" in docs/design/page-terminal-mouse-ball.md) ──
-// A small bar of its own on the left or right edge of the terminal: a drag up or down scrolls the terminal (springScroll), a slide toward the inside
-// pulls the ball out of it (handleAxis, stretchProgress and stretchShape with its `side`), a long press picks it up to be moved, and the lift snaps
-// it to the nearest edge. Its place is kept per device as { edge: 'left' | 'right', y } (y: the bar's centre as a fraction of the visible terminal's
-// height; null: the default height).
+// A disc of its own on the terminal, in the look of the Android app's former floating ball in its Wheel form (HANDLE_LOOK): a drag up or down turns it
+// like a wheel (wheelContent and the rest of "Scrolling with the handle"; the disc stays where it is), a slide sideways to either side pulls the ball
+// out of it (handleAxis, stretchProgress and stretchShape with the slide's `side`) and a long press picks it up to be moved anywhere in the visible
+// terminal (the lift leaves it where the finger left it). Its place is kept per device as { x, y }: the disc's centre as fractions of the visible
+// terminal's width and height (y null: the default height; the default x is 1, the right edge); the place is clamped to the area at every use, so it
+// survives a resize, a rotation and the keyboard. The first version kept { edge: 'left' | 'right', y } (it snapped to an edge); parsePlace reads it.
 export const HANDLE = Object.freeze({
-  width: 26, height: 64, // the drawn bar at rest (an outline with a transparent fill; the touch box below takes the touches)
-  moveWidth: 34, moveHeight: 84, // the drawn bar while it is moved
-  hitWidth: 44, hitHeight: 72, // the box that takes the touch (at least 44px in touch input), the bar inside it at the edge
-  inset: 2, // the bar's gap to the edge (the browser's edge swipe stays free)
-  bottom: 68, // the default height: the centre this far above the bottom of the terminal (the bar ends 36px above it, clear of the key row)
+  width: 32, height: 32, // the drawn disc at rest (1 CSS px is 1 dp: the 32 dp ball of the Android app)
+  moveScale: 1.1, moveSize: 38, // the disc while it is moved: 1.1 times larger; moveSize: its width with the 2px primary ring, rounded up
+  hitWidth: 44, hitHeight: 56, // the box that takes the touch (at least 44px in touch input), centred on the disc
+  inset: 4, // the disc's least gap to the edge of the terminal's area (the browser's edge swipe stays free; the moved disc with its ring fits it too)
+  reach: 20, // the disc's centre stays this far (its radius and the inset) from every edge of the area
+  bottom: 68, // the default height: the centre this far above the bottom of the terminal (the box ends 40px above it, clear of the key row)
+});
+// The drawing of the disc, the numbers of the Android ball (BallLook.kt, removed with the ball in v2.241.0; "Look" in docs/design/page-terminal-mouse-ball.md),
+// in CSS px from its centre. A capsule is a rounded rectangle { halfWidth, halfHeight, corner }. The colours are the theme's (`theme.mouseHandle`).
+const WHEEL_SCALE = 0.95; // the wheel is 0.95 times the picture's size, so the ring clears it
+const capsule = (halfWidth, halfHeight, corner) => Object.freeze({ halfWidth: halfWidth * WHEEL_SCALE, halfHeight: halfHeight * WHEEL_SCALE, corner: corner * WHEEL_SCALE });
+const RIB_COUNT = 5;
+const RIB_SPAN = 8.4 * WHEEL_SCALE;
+export const HANDLE_LOOK = Object.freeze({
+  radius: 16, band: 0.75, ring: 1.25, moveRing: 2, // the disc, the slate band between its rim and the ring's outer edge, the light ring, the move mode's ring (centred on the rim)
+  // The wheel from the back to the front, each part in `fill`: 'outline' (dark), 'ring' (light) or 'wheel' (the body's slate).
+  wheel: Object.freeze([
+    { ...capsule(7.4, 4.6, 1.8), fill: 'outline' }, { ...capsule(6.5, 3.7, 0.9), fill: 'ring' }, // the axle tabs, left and right
+    { ...capsule(5.8, 10.7, 3.6), fill: 'outline' }, { ...capsule(4.9, 9.8, 2.7), fill: 'ring' }, // the rim
+    { ...capsule(3.75, 11.75, 2.2), fill: 'outline' }, { ...capsule(2.85, 10.85, 1.3), fill: 'wheel' }, // the body
+  ]),
+  ribs: Object.freeze(Array.from({ length: RIB_COUNT }, (_, i) => -RIB_SPAN + (2 * RIB_SPAN * i) / (RIB_COUNT - 1))), // heights of the 5 ribs, downward positive
+  ribWidth: 1.1 * WHEEL_SCALE, ribHalf: 1.85 * WHEEL_SCALE, // round-capped bars, in the outline colour
+  // The light ring's radius (its middle) and its outer edge: the outer edge is `band` in from the rim, whatever the ring's width.
+  get ringOuter() { return this.radius - this.band; },
+  get ringMiddle() { return this.ringOuter - this.ring / 2; },
 });
 export const HOLD_MS = 500; // a handle held still this long is picked up to be moved
 export const HOLD_SLOP = 6; // px the finger may move while the handle counts as held still (as DWELL_SLOP)
-export const SNAP_MS = 160; // the glide to the nearest edge after a move
-export const DEFAULT_PLACE = Object.freeze({ edge: 'right', y: null });
+export const DEFAULT_PLACE = Object.freeze({ x: 1, y: null });
 
-// The stored place, read safely: anything but { edge: 'left' | 'right', y: a number from 0 to 1 or null } falls back to the default (a bad height
-// alone keeps the edge and takes the default height).
+// The stored place, read safely: { x, y } with x a number from 0 to 1 and y a number from 0 to 1 or null; the first version's { edge, y } (the
+// edge 'left' is x 0, 'right' is x 1). Anything else is the default; a bad y alone keeps x and takes the default height, a bad x alone with a
+// valid edge reads the edge.
 export function parsePlace(text) {
   let value = null;
   try { value = typeof text === 'string' ? JSON.parse(text) : null; } catch { value = null; }
-  if (!value || typeof value !== 'object' || (value.edge !== 'left' && value.edge !== 'right')) return DEFAULT_PLACE;
-  if (value.y === null || value.y === undefined) return { edge: value.edge, y: null };
-  return typeof value.y === 'number' && Number.isFinite(value.y) && value.y >= 0 && value.y <= 1 ? { edge: value.edge, y: value.y } : { edge: value.edge, y: null };
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return DEFAULT_PLACE;
+  const unit = n => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 1;
+  const x = unit(value.x) ? value.x : value.edge === 'left' ? 0 : value.edge === 'right' ? 1 : null;
+  if (x === null) return DEFAULT_PLACE;
+  return { x, y: unit(value.y) ? value.y : null };
 }
 export function serializePlace(place) {
-  const y = typeof place.y === 'number' && Number.isFinite(place.y) ? Math.round(clamp(place.y, 0, 1) * 1000) / 1000 : null;
-  return JSON.stringify({ edge: place.edge === 'left' ? 'left' : 'right', y });
-}
-// The edge nearer to x within `area` (the right one exactly in the middle, where it starts).
-export function nearestEdge(x, area) {
-  return x < (area.left + area.right) / 2 ? 'left' : 'right';
+  const round = n => Math.round(clamp(n, 0, 1) * 1000) / 1000;
+  const number = n => typeof n === 'number' && Number.isFinite(n);
+  return JSON.stringify({ x: number(place.x) ? round(place.x) : DEFAULT_PLACE.x, y: number(place.y) ? round(place.y) : null });
 }
 // A centre for a box of `w` x `h` kept inside `area` (in a terminal too small for it: its middle).
 export function clampCentre(point, area, w, h) {
@@ -274,30 +312,32 @@ export function clampCentre(point, area, w, h) {
   return { x: fit(point.x, area.left + w / 2, area.right - w / 2), y: fit(point.y, area.top + h / 2, area.bottom - h / 2) };
 }
 // The place the Android app keeps free of the system's edge swipe, which takes a slide inward from the screen's edge as Back ("The mouse handle in
-// the Android app" in docs/design/android-app.md): the handle's touch box at `left`, `top`, widened to the screen's edge it sits on and
-// GESTURE_MARGIN taller above and below, in whole CSS pixels as "x,y,width,height" (the body of the app's `tagentGesture` listener).
-// `viewWidth`: the width of the page's viewport.
+// the Android app" in docs/design/android-app.md): the handle's touch box at `left`, `top`, GESTURE_MARGIN taller above and below, and widened to the
+// screen's edge on a side where it is within GESTURE_EDGE px of it; in whole CSS pixels as "x,y,width,height" (the body of the app's `tagentGesture`
+// listener). `viewWidth`: the width of the page's viewport.
 export const GESTURE_MARGIN = 8;
-export function gestureArea({ left, top, edge, viewWidth }) {
-  const from = edge === 'left' ? 0 : Math.max(0, Math.floor(left));
-  const to = edge === 'left' ? Math.ceil(left + HANDLE.hitWidth) : Math.max(Math.ceil(viewWidth), Math.ceil(left + HANDLE.hitWidth));
+export const GESTURE_EDGE = 24;
+export function gestureArea({ left, top, viewWidth }) {
+  const right = left + HANDLE.hitWidth;
+  const from = left < GESTURE_EDGE ? 0 : Math.max(0, Math.floor(left));
+  const to = viewWidth - right < GESTURE_EDGE ? Math.max(Math.ceil(viewWidth), Math.ceil(right)) : Math.ceil(right);
   const y = Math.max(0, Math.floor(top - GESTURE_MARGIN));
   const bottom = Math.ceil(top + HANDLE.hitHeight + GESTURE_MARGIN);
   return `${from},${y},${Math.max(1, to - from)},${Math.max(1, bottom - y)}`;
 }
-// The centre of the handle's bar at `place` in `area` (the visible terminal): on its edge, `inset` from it, at its height (by default HANDLE.bottom
-// above the bottom), kept so that its touch box stays inside the terminal.
+// The centre of the handle's disc at `place` in `area` (the visible terminal): the fractions of the area (by default the right edge, HANDLE.bottom above
+// the bottom), kept HANDLE.reach from every edge so that the whole disc stays inside (in an area too small for it: its middle).
 export function handleCentre(place, area) {
+  const x = area.left + place.x * (area.right - area.left);
   const y = place.y === null ? area.bottom - HANDLE.bottom : area.top + place.y * (area.bottom - area.top);
-  const x = place.edge === 'left' ? area.left + HANDLE.inset + HANDLE.width / 2 : area.right - HANDLE.inset - HANDLE.width / 2;
-  return { x, y: clampCentre({ x, y }, area, 0, HANDLE.hitHeight).y };
+  return clampCentre({ x, y }, area, 2 * HANDLE.reach, 2 * HANDLE.reach);
 }
-// Where a handle let go at `centre` goes: the nearest edge at that height (kept inside), and the place to keep.
-export function snapPlace(centre, area) {
+// Where a handle let go at `centre` stays: the centre kept inside, and the place to keep (fractions of the area).
+export function placeFor(centre, area) {
+  const kept = clampCentre(centre, area, 2 * HANDLE.reach, 2 * HANDLE.reach);
+  const width = area.right - area.left;
   const height = area.bottom - area.top;
-  const y = clampCentre(centre, area, 0, HANDLE.hitHeight).y;
-  const place = { edge: nearestEdge(centre.x, area), y: height > 0 ? clamp((y - area.top) / height, 0, 1) : null };
-  return { place, centre: handleCentre(place, area) };
+  return { place: { x: width > 0 ? clamp((kept.x - area.left) / width, 0, 1) : 1, y: height > 0 ? clamp((kept.y - area.top) / height, 0, 1) : null }, centre: kept };
 }
 // A finger on the handle still counts as held still: within HOLD_SLOP px of the touch.
 export function heldStill(from, at) {
@@ -305,25 +345,62 @@ export function heldStill(from, at) {
 }
 
 // ── Scrolling with the handle ("Scrolling" in "The mouse handle", docs/design/page-terminal-mouse-ball.md) ──
-// A vertical drag on the handle pulls it up or down from where it rests, like the old spring of the wheel strip: pulled up scrolls to older lines,
-// pulled down to newer, faster the further it is pulled; let go, it springs back and the scrolling stops.
-export const SPRING = Object.freeze({
-  dead: 6, // px of pull that do not scroll yet
-  rate: 8, // lines per second for each terminal row of pull beyond the dead zone
-  max: 200, // lines per second at most
-  reach: 0.42, // the pull counts up to this share of the visible terminal's height
+// The Wheel form of the Android floating ball (WheelModel and Detents of FloatBall.kt): a vertical drag on the disc turns a wheel; the disc stays where it
+// is. The terminal scrolls by WHEEL.gain times the finger's travel, finger up toward later (newer) lines like a finger flick on the screen, finger down
+// toward older ones; one detent tick every WHEEL.detent px of scroll; a flick goes on by itself and slows down exponentially. Distances are "content
+// px": positive toward later lines. Speeds are px per second.
+export const WHEEL = Object.freeze({
+  gain: 3, // the scroll is this many times the finger's travel
+  detent: 20, // one tick for every 20px of scroll, either way
+  flingSpeed: 900, // px per second of scroll (after the gain) a lift must reach to fling
+  maxSpeed: 9000, // the fastest a fling starts
+  tau: 325, // ms: the exponential slow-down's time constant
+  stopSpeed: 30, // px per second below which a fling stops
+  window: 100, // ms of the finger's last samples the lift's speed is read from
 });
-export const SPRING_MS = 200; // the handle's spring back to its place after a scroll
 export const STALE_MS = 3000; // a finger with no pointer event for this long stops the scrolling (a lost pointerup must not keep it)
-// The pull for a finger `dy` px below the touch (negative: above it) in a visible terminal `height` px tall, at most SPRING.reach of it either way.
-export function springPull(dy, height) {
-  const reach = Math.max(0, height) * SPRING.reach;
-  return clamp(dy, -reach, reach);
+// The scroll of a finger move of `dy` px (positive: down): finger up is positive, toward later lines.
+export const wheelContent = dy => -dy * WHEEL.gain;
+// A scroll of `content` px in whole lines of `rowHeight` px, with the fraction left from before (`carry`, in lines): { lines (signed), carry }.
+export function wheelLines(carry, content, rowHeight) {
+  const total = carry + content / Math.max(1, rowHeight);
+  const lines = Math.trunc(total);
+  return { lines, carry: total - lines };
 }
-// Lines per second for a pull of `pull` px with terminal rows `rowHeight` px tall: signed like the pull (negative: older lines), 0 inside the dead
-// zone, at most SPRING.max. Feed it to scrollStep with the time of each frame.
-export function springSpeed(pull, rowHeight) {
-  const beyond = Math.abs(pull) - SPRING.dead;
-  if (beyond <= 0) return 0;
-  return Math.sign(pull) * Math.min(SPRING.max, (SPRING.rate * beyond) / Math.max(1, rowHeight));
+// The detents crossed by a scroll of `distance` px after `travel` px since the last tick: { ticks, travel }. A turn of direction counts again from 0.
+export function detentStep(travel, distance, spacing = WHEEL.detent) {
+  if (!(spacing > 0) || !distance) return { ticks: 0, travel };
+  let now = travel !== 0 && Math.sign(travel) !== Math.sign(distance) ? 0 : travel;
+  now += distance;
+  const ticks = Math.floor(Math.abs(now) / spacing);
+  if (ticks) now -= Math.sign(now) * ticks * spacing;
+  return { ticks, travel: now };
+}
+// The finger's last samples ({ y, t }, t in ms), with the sample (`y`, `t`) added: only the last WHEEL.window ms stay, never fewer than two.
+export function addSample(samples, y, t) {
+  const next = [...samples, { y, t }];
+  while (next.length > 2 && t - next[0].t > WHEEL.window) next.shift();
+  return next;
+}
+// The finger's vertical speed in px per second (positive: down) from its samples; 0 for fewer than two, for no time between them and for a finger that
+// rested before the lift (its last two samples more than twice the window apart).
+export function fingerSpeed(samples) {
+  if (samples.length < 2) return 0;
+  const first = samples[0];
+  const last = samples[samples.length - 1];
+  const dt = last.t - first.t;
+  return dt <= 0 || dt > WHEEL.window * 2 ? 0 : ((last.y - first.y) * 1000) / dt;
+}
+// The speed of the fling after a lift at the finger speed `vy` (positive: down): scroll px per second, 0 when it is too slow to fling, at most WHEEL.maxSpeed.
+export function flingStart(vy) {
+  const speed = wheelContent(vy);
+  return Math.abs(speed) >= WHEEL.flingSpeed ? Math.sign(speed) * Math.min(Math.abs(speed), WHEEL.maxSpeed) : 0;
+}
+// The next `dtMs` of a fling at `speed`: { distance (scroll px), speed (now) }. Exact for the exponential slow-down, so the frame rate does not matter;
+// the speed is 0 once it falls under WHEEL.stopSpeed.
+export function flingStep(speed, dtMs) {
+  if (!speed || !(dtMs > 0)) return { distance: 0, speed };
+  const decay = Math.exp(-dtMs / WHEEL.tau);
+  const next = speed * decay;
+  return { distance: (speed * WHEEL.tau * (1 - decay)) / 1000, speed: Math.abs(next) < WHEEL.stopSpeed ? 0 : next };
 }

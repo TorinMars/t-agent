@@ -1222,8 +1222,8 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
       assert.notEqual((await sent()).at(-1), '\r', 'no Enter after the links');
     }
 
-    // The mouse handle scrolls (MouseBall.jsx, "Scrolling" in docs/design/page-terminal-mouse-ball.md): a vertical pull scrolls like the old
-    // spring of the wheel strip, in the normal buffer (term.scrollLines) and in the alternate buffer (wheel reports); a drag on the terminal body
+    // The mouse handle scrolls (MouseBall.jsx, "Scrolling" in docs/design/page-terminal-mouse-ball.md): a vertical drag turns its wheel like the Android
+    // ball's Wheel form did (3 times the finger's travel, finger down = older lines, the disc stays in place), in the normal buffer (term.scrollLines) and in the alternate buffer (wheel reports); a drag on the terminal body
     // makes no wheel events. The touches are PointerEvents fired inside the page and the waits are the page's own timers (CDP touches arrive one
     // per rendered frame, and headless Chromium draws slowly while the display sleeps).
     assert.equal(await page.locator('#h5-wheel').count(), 0, 'the old wheel strip is gone');
@@ -1250,8 +1250,8 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
     });
     const handleState = () => page.evaluate(() => {
       const el = window.__handle();
-      const chevrons = [...el.querySelectorAll('.h5-mouse-handle-chevron')].map(node => ({ display: getComputedStyle(node).display, color: getComputedStyle(node).color }));
-      return { state: el.dataset.state, dir: el.dataset.dir || '', top: el.getBoundingClientRect().top, rest: el.style.transform === window.__hrest, bar: getComputedStyle(el.querySelector('.h5-mouse-handle-bar')).backgroundColor, chevrons };
+      const disc = getComputedStyle(el.querySelector('.h5-mouse-disc'));
+      return { state: el.dataset.state, touched: el.hasAttribute('data-touch'), top: el.getBoundingClientRect().top, rest: el.style.transform === window.__hrest, fill: disc.fill, fillOpacity: disc.fillOpacity, chevrons: el.querySelectorAll('.h5-mouse-handle-chevron').length };
     });
     const backAtRest = async what => {
       await page.waitForFunction(() => window.__handle().dataset.state === 'idle' && window.__handle().style.transform === window.__hrest && !window.__h5HandleScrolling(), null, { timeout: 3000 })
@@ -1267,72 +1267,75 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
     const width0 = await screenWidth();
     const idle = await handleState();
     assert.equal(idle.state, 'idle');
-    assert.ok(idle.chevrons.length === 2 && idle.chevrons.every(item => item.display === 'none'), 'no chevrons at rest');
+    assert.equal(idle.chevrons, 0, 'no chevrons');
+    assert.deepEqual([idle.fill, idle.fillOpacity, idle.touched], ['rgb(50, 57, 70)', '0.8', false], 'the slate disc, 80% opaque at rest');
 
-    // Normal buffer with history: pulled up shows older lines, pulled down newer ones.
+    // Normal buffer with history: the finger moving down shows older lines, up newer ones; 3 times its travel.
     await page.evaluate(() => window.sockets[0].emit(Array.from({ length: 200 }, (_, i) => 'line ' + i).join('\r\n')));
     await page.waitForFunction(() => window.__first() > 0);
     const newest = await first();
     assert.equal(await lastCols(), cols0, 'the handle takes no terminal columns');
     assert.equal(await screenWidth(), width0, 'the terminal keeps its width with the handle shown');
-    await page.evaluate(() => { window.__hfire('pointerdown', window.__hy); window.__hmove(window.__hy, window.__hy - 100); });
-    await page.waitForFunction(top => window.__first() < top, newest, { timeout: 8000 }).catch(() => assert.fail('pulling the handle up scrolls to older lines'));
+    const rowPx = await page.evaluate(() => { const el = document.querySelector('.h5-xterm:not([hidden])'); return el.querySelector('.xterm-screen').getBoundingClientRect().height / el.querySelectorAll('.xterm-rows > div').length; });
+    await page.evaluate(() => { window.__hfire('pointerdown', window.__hy); window.__hmove(window.__hy, window.__hy + 100); });
+    await page.waitForFunction(top => window.__first() < top, newest, { timeout: 8000 }).catch(() => assert.fail('dragging the handle down scrolls to older lines'));
     let h = await handleState();
     assert.equal(h.state, 'scroll', 'the handle is scrolling');
-    assert.equal(h.dir, 'up');
-    assert.ok(Math.abs(h.top - (idle.top - 100)) <= 0.5, `the handle follows the finger (${h.top} vs ${idle.top - 100})`);
-    assert.equal(h.bar, 'rgba(144, 202, 249, 0.9)', 'the handle is blue while it scrolls');
-    assert.deepEqual(h.chevrons.map(item => item.display), ['block', 'block'], 'a chevron above and below the handle');
-    assert.equal(h.chevrons[0].color, 'rgb(144, 202, 249)', 'the chevron of the pull is blue');
-    assert.equal(h.chevrons[1].color, 'rgba(255, 255, 255, 0.4)', 'the other one is dim');
+    assert.ok(Math.abs(h.top - idle.top) <= 0.5 && h.rest, `the disc stays in place (${h.top} vs ${idle.top})`);
+    assert.deepEqual([h.fill, h.fillOpacity, h.touched], ['rgb(58, 66, 80)', '1', true], 'touched: opaque and a touch lighter');
+    assert.equal(h.chevrons, 0, 'no chevrons');
     assert.equal(await page.evaluate(() => window.__h5HandleScrolling()), true);
     if (process.env.H5_SHOT_DIR) await page.screenshot({ path: path.join(process.env.H5_SHOT_DIR, 'h5-handle-scroll.png') });
-    await page.evaluate(() => window.__hfire('pointerup', window.__hy - 100));
+    await page.evaluate(() => window.__hsleep(250)); // a rest before the lift: no fling
+    await page.evaluate(() => window.__hfire('pointerup', window.__hy + 100));
     assert.equal(await page.evaluate(() => window.__h5HandleScrolling()), false, 'released, the scrolling stops');
-    assert.equal((await handleState()).state, 'spring', 'released, the handle springs back');
-    await backAtRest('after a pull up');
+    assert.equal((await handleState()).state, 'idle', 'released, the handle is at rest at once (no spring)');
+    await backAtRest('after a drag down');
     const stopped = await first();
     await page.evaluate(() => window.__hsleep(300));
     assert.equal(await first(), stopped, 'nothing scrolls after the release');
     assert.ok(stopped < newest, `older lines are shown (${stopped} < ${newest})`);
-    // Pulled down: newer lines, back to the newest.
-    await page.evaluate(() => { window.__hfire('pointerdown', window.__hy); window.__hmove(window.__hy, window.__hy + 250); });
-    await page.waitForFunction(top => window.__first() === top, newest, { timeout: 8000 }).catch(() => assert.fail('pulling the handle down scrolls back to the newest lines'));
-    assert.equal((await handleState()).dir, 'down');
-    await page.evaluate(() => window.__hfire('pointerup', window.__hy + 250));
-    await backAtRest('after a pull down');
+    // The distance: the first 10px decide the axis, the other 90px of finger are 270px of scroll, in whole lines.
+    assert.ok(Math.abs((newest - stopped) - Math.trunc(270 / rowPx)) <= 1, `3 times the finger's travel: ${newest - stopped} lines for 90px of finger (rows of ${rowPx}px)`);
+    // The finger moving up: newer lines, back to the newest.
+    await page.evaluate(() => { window.__hfire('pointerdown', window.__hy); window.__hmove(window.__hy, window.__hy - 250); });
+    await page.waitForFunction(top => window.__first() === top, newest, { timeout: 8000 }).catch(() => assert.fail('dragging the handle up scrolls back to the newest lines'));
+    await page.evaluate(() => window.__hsleep(250));
+    await page.evaluate(() => window.__hfire('pointerup', window.__hy - 250));
+    await backAtRest('after a drag up');
 
-    // The speed grows with the pull (8 lines per second per row beyond 6px), and a pull inside the 6px dead zone does not scroll.
-    const pullUp = async (by, ms) => {
+    // The scroll grows with the finger's travel (not with its time), and a finger held still scrolls nothing more.
+    const dragDown = async (by, ms) => {
       const before = await first();
       await page.evaluate(async ({ by, ms }) => {
         window.__hfire('pointerdown', window.__hy);
-        window.__hmove(window.__hy, window.__hy - by);
+        window.__hmove(window.__hy, window.__hy + by);
         await window.__hsleep(ms);
-        window.__hfire('pointerup', window.__hy - by);
+        window.__hfire('pointerup', window.__hy + by);
       }, { by, ms });
       const lines = before - (await first());
-      await backAtRest(`after a pull of ${by}px`);
-      // Back to the newest lines for the next pull.
-      await page.evaluate(() => { window.__hfire('pointerdown', window.__hy); window.__hmove(window.__hy, window.__hy + 250); });
+      await backAtRest(`after a drag of ${by}px`);
+      // Back to the newest lines for the next drag.
+      await page.evaluate(() => { window.__hfire('pointerdown', window.__hy); window.__hmove(window.__hy, window.__hy - 400); });
       await page.waitForFunction(top => window.__first() === top, newest, { timeout: 8000 });
-      await page.evaluate(() => window.__hfire('pointerup', window.__hy + 250));
-      await backAtRest('after going back down');
+      await page.evaluate(() => window.__hsleep(250));
+      await page.evaluate(() => window.__hfire('pointerup', window.__hy - 400));
+      await backAtRest('after going back up');
       return lines;
     };
-    const nearLines = await pullUp(30, 600);
-    const farLines = await pullUp(150, 600);
-    assert.ok(nearLines >= 1, `a short pull scrolls (${nearLines} lines)`);
-    assert.ok(farLines > nearLines * 2, `a longer pull scrolls faster (${nearLines} vs ${farLines} lines in the same time)`);
+    const nearLines = await dragDown(30, 600);
+    const farLines = await dragDown(150, 600);
+    assert.ok(nearLines >= 1, `a short drag scrolls (${nearLines} lines)`);
+    assert.ok(farLines > nearLines * 2, `a longer drag scrolls further (${nearLines} vs ${farLines} lines)`);
     {
-      // 12px decides the axis (a scroll), then the finger goes back to 4px: inside the dead zone nothing more scrolls.
-      await page.evaluate(() => { window.__hfire('pointerdown', window.__hy); window.__hfire('pointermove', window.__hy - 12); window.__hfire('pointermove', window.__hy - 4); });
+      // 12px decides the axis (a scroll), the finger then holds still: nothing scrolls by time.
+      await page.evaluate(() => { window.__hfire('pointerdown', window.__hy); window.__hfire('pointermove', window.__hy + 12); });
       assert.equal((await handleState()).state, 'scroll');
       const at = await first();
       await page.evaluate(() => window.__hsleep(500));
-      assert.equal(await first(), at, 'a pull inside the dead zone does not scroll');
-      await page.evaluate(() => window.__hfire('pointerup', window.__hy - 4));
-      await backAtRest('after a pull in the dead zone');
+      assert.equal(await first(), at, 'a finger held still scrolls nothing');
+      await page.evaluate(() => window.__hfire('pointerup', window.__hy + 12));
+      await backAtRest('after a finger held still');
     }
 
     // A tap on the handle does nothing: no scroll, no click on the terminal, nothing sent.
@@ -1349,8 +1352,8 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
       assert.equal((await handleState()).state, 'idle');
     }
 
-    // Alternate buffer (a full-screen program with mouse reporting): pulled down sends wheel-down reports (newer), up wheel-up reports (older),
-    // faster the further; released, it stops.
+    // Alternate buffer (a full-screen program with mouse reporting): the finger moving down sends wheel-up reports (older), up wheel-down reports (newer),
+    // more the further it moves; released, it stops.
     const wheels = () => page.evaluate(() => window.sockets[0].sent.filter(item => /^\x1b\[<6[45];/.test(item)).map(item => item.slice(3, 5)));
     await page.evaluate(() => window.sockets[0].emit('\x1b[?1000h\x1b[?1006h\x1b[?1049h\x1b[2J\x1b[Hfull screen app'));
     const pull = async (by, ms) => {
@@ -1365,15 +1368,15 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
       return (await wheels()).slice(before);
     };
     const down = await pull(100, 500);
-    assert.ok(down.length >= 3 && down.every(code => code === '65'), `pulling the handle down sends wheel-down reports (newer) (${down.join(',')})`);
+    assert.ok(down.length >= 3 && down.every(code => code === '64'), `dragging the handle down sends wheel-up reports (older) (${down.join(',')})`);
     const sentAfter = (await wheels()).length;
     await page.evaluate(() => window.__hsleep(300));
     assert.equal((await wheels()).length, sentAfter, 'nothing is sent after the release');
     const up = await pull(-100, 500);
-    assert.ok(up.length >= 3 && up.every(code => code === '64'), `pulling the handle up sends wheel-up reports (older) (${up.join(',')})`);
+    assert.ok(up.length >= 3 && up.every(code => code === '65'), `dragging the handle up sends wheel-down reports (newer) (${up.join(',')})`);
     const near = await pull(-30, 600);
     const far = await pull(-150, 600);
-    assert.ok(far.length > near.length * 2, `a longer pull scrolls faster (${near.length} vs ${far.length} in the same time)`);
+    assert.ok(far.length > near.length * 2, `a longer drag scrolls further (${near.length} vs ${far.length})`);
 
     // A drag on the terminal body sends no wheel reports.
     const cdp = await context.newCDPSession(page);

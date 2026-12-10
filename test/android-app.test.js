@@ -759,19 +759,18 @@ test('the floating ball: its own accessibility service, an overlay without SYSTE
   assert.match(skip, /private fun cache\(on: Boolean\) \{\s+if \(Build\.VERSION\.SDK_INT < 33\) return\s+try \{\s+setCacheEnabled\(on\)/);
   assert.match(skip, /recycle\(root\)\s+if \(contentAsked != true\) cache\(false\)/);
   assert.match(skip, /override fun onServiceConnected\(\) \{[^}]*askForContent\(false\)/);
-  // The cursor: the same plus on the page and in the app (MouseView's arm, core and outline are the page's CURSOR and strokes).
+  // The cursor: the app keeps its own plus (MouseView.kt, which this change did not touch); the page's ball has the mouse pointer arrow since 2026-12-10, so the two
+  // are no longer the same shape ("The page's own mouse ball" in docs/design/android-floating-ball.md).
   const mouseView = read(path.join(KOTLIN, 'MouseView.kt'));
   const ballPage = read(path.join(ROOT, 'scripts', 'h5-shell', 'MouseBall.jsx'));
   const arm = /const val CURSOR_ARM_DP = ([\d.]+)f/.exec(mouseView);
-  const cursor = /const CURSOR = 'M-([\d.]+) 0H([\d.]+)M0 -([\d.]+)V([\d.]+)';/.exec(ballPage);
-  assert.ok(arm && cursor, 'the cursor is declared on both sides');
-  assert.deepEqual(cursor.slice(1).map(Number), [arm[1], arm[1], arm[1], arm[1]].map(Number), 'the page\'s plus has the app\'s arms');
-  assert.equal(Number(arm[1]), 5.5, 'a plus 11 dp across, the football\'s size');
-  assert.equal(Number(/const val CURSOR_CORE_DP = ([\d.]+)f/.exec(mouseView)[1]), Number(/const CURSOR_CORE = ([\d.]+);/.exec(ballPage)[1]));
-  assert.equal(Number(/const val CURSOR_OUTLINE_DP = ([\d.]+)f/.exec(mouseView)[1]), Number(/const CURSOR_OUTLINE = ([\d.]+);/.exec(ballPage)[1]));
+  assert.ok(arm, 'the app\'s cursor is declared');
+  assert.equal(Number(arm[1]), 5.5, 'the app\'s plus is 11 dp across, the football\'s size');
+  assert.ok(Number(/const val CURSOR_CORE_DP = ([\d.]+)f/.exec(mouseView)[1]) > 0 && Number(/const val CURSOR_OUTLINE_DP = ([\d.]+)f/.exec(mouseView)[1]) > 0);
   assert.match(mouseView, /strokeWidth = CURSOR_OUTLINE_DP \* density/);
   assert.match(mouseView, /strokeWidth = CURSOR_CORE_DP \* density/);
-  assert.match(ballPage, /strokeWidth=\{CURSOR_OUTLINE\} \/>\s+<path d=\{CURSOR\} stroke="currentColor" strokeWidth=\{CURSOR_CORE\} \/>/);
+  assert.doesNotMatch(ballPage, /const CURSOR = 'M-/, 'the page\'s ball no longer draws the plus');
+  assert.match(ballPage, /<path d=\{POINTER\.path\} className="h5-mouse-ball-outline"[\s\S]*<path d=\{POINTER\.path\} className="h5-mouse-pointer-fill" \/>/, 'the page draws the pointer arrow');
   // "Last selection": kept in memory only, words and numbers, never written or sent.
   const lastPick = read(path.join(CORE, 'BallShot.kt'));
   assert.match(lastPick, /object LastPick \{\s+@Volatile\s+var report: PickReport\? = null\s+\}/);

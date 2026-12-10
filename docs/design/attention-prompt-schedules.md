@@ -20,6 +20,7 @@ The outcome is a normal run record ("Run records"): `sent`, or a failure with it
 
 - **A wait survives a restart.** At start, `recoverPrompts` reads every run that is still `waiting`, and starts its delivery again with the saved deadline (`wait_until_ms`) and the rebind it had made. A remote wait looks the run of the other engine up by `remote_run_id`.
 - **One wait per item.** A new firing while a wait is open is skipped (the run record says "Skipped: the last prompt is still waiting for its session"; no second prompt). Run now answers 409 `PROMPT_WAITING`. `POST /api/attention/:id/stop-waiting` ends the wait (409 `NOT_WAITING` when none): the run fails with `cancelled` ("Waiting was stopped at HH:mm; the prompt was not sent") and the item is Needs you. The page offers Stop waiting on the row and in the edit view.
+- **Other callers.** `tcli session send` ("tcli session" in [tcli.md](tcli.md)) delivers its messages with the same module and the same prompt host. For it the order may carry `open: false` (`--no-open`): a terminal that is gone or stopped is not opened and the delivery fails with `not_open` (`cleanStart` of the prompt host and `remotePrompts().deliver` pass it on). Every result carries `started: true` when a stopped terminal was started again (the prompt host's view and the main engine's end pass it on). Scheduled prompts send neither and behave as before.
 - **The old path stays.** An adapter without `deliver` (and an idle local session) keeps the one-step behaviour of "Firing", so nothing that worked before changes.
 
 ## Another engine

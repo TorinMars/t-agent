@@ -4,7 +4,7 @@
 // cloud key is ever in this process. Groups of commands live in GROUPS below; `oss` works on the bucket of "Image and file upload", `notify`
 // sends the user a message through the T-Attention notifiers (scripts/tcli-notify.js), `mindmap` reads and edits mind maps and their topics
 // (scripts/tcli-mindmap.js), `attention` runs every t-attention command (scripts/tcli-attention.js), `report` reports problems with T-Agent and missing
-// features and lists them (scripts/tcli-report.js).
+// features and lists them (scripts/tcli-report.js), `session` sends a message to another session of the user (scripts/tcli-session.js).
 // See "tcli (agent command line)" in docs/design/tcli.md. Node built-ins only.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -50,6 +50,11 @@ Groups
            update, schedules, run-now ...)
            (tcli attention help)
 
+  session  send a message to another session
+           of the user, opening it when it is
+           not running
+           (tcli session help)
+
   report   report a problem in T-Agent itself
            or a missing feature; read and
            update the reports
@@ -68,6 +73,7 @@ T-Agent sets TA_SCHEDULE_TOKEN for its run.
 Exit codes: 0 ok, 1 usage or request error,
 2 not in a T-Agent terminal or refused,
 3 not found, 4 server or network error.
+tcli session adds 5 to 7 and 130 (its help).
 `;
 
 // The help of `tcli oss` (the first screen and the topics of `tcli oss help <topic>`) is in scripts/tcli-oss-help.js.
@@ -449,6 +455,7 @@ GROUPS.notify = require('./tcli-notify').createNotifyGroup({ ...helpers, parseAr
 GROUPS.mindmap = require('./tcli-mindmap').createMindmapGroup({ ...helpers, parseArgs, callJson });
 GROUPS.attention = require('./tcli-attention').createAttentionGroup();
 GROUPS.report = require('./tcli-report').createReportGroup({ ...helpers, parseArgs, callJson });
+GROUPS.session = require('./tcli-session').createSessionGroup({ ...helpers, parseArgs, callJson });
 
 async function main(argv = process.argv.slice(2), { env = process.env, stdin = process.stdin, stdout = process.stdout, stderr = process.stderr, cwd = process.cwd() } = {}) {
   const out = text => stdout.write(`${text}\n`);

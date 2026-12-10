@@ -18,9 +18,8 @@ import DialogContent from '@mui/material/DialogContent';
 import DialogContentText from '@mui/material/DialogContentText';
 import DialogTitle from '@mui/material/DialogTitle';
 import Typography from '@mui/material/Typography';
-import { ThemeProvider } from '@mui/material/styles';
 import { api, t } from './common.jsx';
-import { theme } from './theme.mjs';
+import { PageTheme } from './PageTheme.jsx';
 
 const tf = (template, ...values) => t(template).replace(/\{(\d)\}/g, (all, number) => String(values[Number(number) - 1]));
 
@@ -85,7 +84,7 @@ function showDetails(notice, ui) {
     const active = document.activeElement;
     if ((!active || active === document.body) && ui && ui.actions && ui.actions.focusTerminal) ui.actions.focusTerminal();
   };
-  root.render(<ThemeProvider theme={theme}><UpdatedNoticeDialog notice={notice} onExited={exited} /></ThemeProvider>);
+  root.render(<PageTheme><UpdatedNoticeDialog notice={notice} onExited={exited} /></PageTheme>);
 }
 
 const visible = () => !document.hidden;

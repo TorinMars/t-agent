@@ -350,7 +350,7 @@ async function touchSwipe(page, cdp, from, to, steps = 12) {
       await context.close();
     }
 
-    // ── Reduced motion: no slide ──
+    // ── Reduced motion: no slide, the short fade ("Motion" in docs/design/page-motion.md) ──
     {
       const { context, page, errors } = await openPage(browser, { width: 390, height: 844 }, { touch: true });
       await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -359,9 +359,10 @@ async function touchSwipe(page, cdp, from, to, steps = 12) {
       await visitAll(page);
       await page.locator('#h5-cycle').tap();
       await switcher(page).waitFor({ state: 'visible' });
-      const style = await page.evaluate(() => { const s = document.querySelector('#h5-switcher .h5-switcher-sheet'); return { transition: s.style.transition, transform: s.style.transform, opacity: getComputedStyle(s).opacity }; });
+      const style = await page.evaluate(() => { const s = document.querySelector('#h5-switcher .h5-switcher-sheet'); return { transition: s.style.transition, transform: s.style.transform, motion: s.getAttribute('data-motion') }; });
       assert.ok(!style.transition.includes('transform') && !style.transform.includes('translate'), `reduced motion: no slide (${JSON.stringify(style)})`);
-      assert.equal(style.opacity, '1');
+      assert.ok(/opacity 150ms/.test(style.transition) && style.motion === 'keep', `reduced motion: the theme's short fade (${JSON.stringify(style)})`);
+      await page.waitForFunction(() => getComputedStyle(document.querySelector('#h5-switcher .h5-switcher-sheet')).opacity === '1', null, { timeout: 2000 });
       await page.keyboard.press('Escape');
       await waitClosed(page);
       await context.close();

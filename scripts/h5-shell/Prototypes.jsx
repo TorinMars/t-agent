@@ -14,7 +14,6 @@ import DialogContent from '@mui/material/DialogContent';
 import DialogContentText from '@mui/material/DialogContentText';
 import DialogTitle from '@mui/material/DialogTitle';
 import Divider from '@mui/material/Divider';
-import Drawer from '@mui/material/Drawer';
 import IconButton from '@mui/material/IconButton';
 import List from '@mui/material/List';
 import ListItemButton from '@mui/material/ListItemButton';
@@ -38,6 +37,8 @@ import { NAV_WIDTH } from './columns.mjs';
 import { overlay } from './Columns.jsx';
 import TextField from './TextField.jsx';
 import { TOUCH } from './theme.mjs';
+import { BottomSheet } from './BottomSheet.jsx';
+import { useReducedMotion } from './motion.mjs';
 import { copyText } from './copy-text.mjs';
 import {
   DEVICES, DEVICE_NAMES, POLL_MS, agoParts, countOpen, fitScale, flowOf, frameOf, groupComments, keepFlow, linkOf, pinPlace, reviseNotice, roundFraction, sessionFor, sessionName,
@@ -62,7 +63,6 @@ const PANEL_WIDTH = 360;
 const DEVICE_ICON = { phone: 'devicePhone', tablet: 'deviceTablet', desktop: 'desktop' };
 const DEVICE_WORD = { phone: 'Phone', tablet: 'Tablet', desktop: 'Desktop' };
 const SCREEN_ID = /^[a-z0-9][a-z0-9_-]{0,39}$/;
-const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 function agoText(iso) {
   const [kind, value] = agoParts(iso);
@@ -506,9 +506,9 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
           </Box>
         ) : null}
       </Box>
-      <Drawer id="h5-proto-sheet" anchor="bottom" open={sheetShown} onClose={() => setSheet(false)} sx={{ zIndex: SHEET_Z }} slotProps={{ paper: { sx: { maxHeight: '75%', height: '75%', borderTopLeftRadius: 8, borderTopRightRadius: 8, backgroundImage: overlay(2) } } }}>
+      <BottomSheet id="h5-proto-sheet" open={sheetShown} onClose={() => setSheet(false)} sx={{ zIndex: SHEET_Z }} slotProps={{ paper: { sx: { maxHeight: '75%', height: '75%', backgroundImage: overlay(2) } } }}>
         <CommentsPanel proto={proto} screens={screens} focus={focus} onShow={showComment} onReply={replyTo} onStatus={setStatus} onRevise={revise} asking={asking} session={session} onClose={() => setSheet(false)} sheet />
-      </Drawer>
+      </BottomSheet>
       <ComposeComment pending={pending && !overview ? pending : null} phone={phone} onCancel={() => setPending(null)} onSave={saveComment} />
       <SessionPicker open={pickerOpen} sessions={sessions} onClose={() => setPickerOpen(false)} onChoose={chosen => { setPickerOpen(false); void askAgent(chosen); }} />
     </>
@@ -519,7 +519,8 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
 const SHIFT = 24;
 function ScreenFrame({ frame, scale, screen, srcdoc, frameRef, onLoad, direction, meta, pins, pending, focus, onPin }) {
   const desktop = frame.device === 'desktop';
-  const animation = direction === 'none' || reducedMotion() ? 'none' : `${direction === 'back' ? 'h5ProtoBack' : 'h5ProtoForward'} 220ms cubic-bezier(0.4, 0, 0.2, 1)`;
+  const reduced = useReducedMotion();
+  const animation = direction === 'none' || reduced ? 'none' : `${direction === 'back' ? 'h5ProtoBack' : 'h5ProtoForward'} 220ms cubic-bezier(0.4, 0, 0.2, 1)`;
   return (
     <Box sx={{ position: 'relative', flex: '0 0 auto', width: frame.outerWidth * scale, height: frame.outerHeight * scale }}>
       <Box className="h5-proto-frame" data-device={frame.device} data-scale={scale.toFixed(3)} data-width={frame.width} data-height={frame.height}
@@ -533,8 +534,7 @@ function ScreenFrame({ frame, scale, screen, srcdoc, frameRef, onLoad, direction
         ) : null}
         <Box className="h5-proto-screen-box" sx={{ position: 'absolute', left: frame.edge, top: frame.edge + frame.bar, width: frame.width, height: frame.height, overflow: 'hidden', bgcolor: '#fff', borderRadius: desktop ? '0 0 8px 8px' : `${frame.rounded - frame.edge}px`,
           '@keyframes h5ProtoForward': { from: { opacity: 0, transform: `translateX(${SHIFT}px)` }, to: { opacity: 1, transform: 'none' } },
-          '@keyframes h5ProtoBack': { from: { opacity: 0, transform: `translateX(-${SHIFT}px)` }, to: { opacity: 1, transform: 'none' } },
-          '@media (prefers-reduced-motion: reduce)': { '& iframe': { animation: 'none !important' } } }}>
+          '@keyframes h5ProtoBack': { from: { opacity: 0, transform: `translateX(-${SHIFT}px)` }, to: { opacity: 1, transform: 'none' } } }}>
           {/* The screen: sandboxed (no allow-same-origin, no forms, no popups, no top navigation), the CSP of the srcdoc allows no network. */}
           <iframe key={`${screen.id}:${srcdoc.length}`} ref={frameRef} className="h5-proto-screen" title={screen.name} sandbox="allow-scripts" srcDoc={srcdoc} onLoad={onLoad}
             style={{ width: frame.width, height: frame.height, border: 0, display: 'block', background: '#fff', animation }} />
@@ -620,7 +620,7 @@ function CommentsPanel({ proto, screens, focus, onShow, onReply, onStatus, onRev
   const groups = groupComments(comments, screens, filter);
   return (
     <Box className="h5-proto-comments" sx={{ display: 'flex', flexDirection: 'column', minHeight: 0, flex: '1 1 auto' }}>
-      <Box sx={{ display: 'flex', alignItems: 'center', px: 2, pt: 1.5, flex: '0 0 auto' }}>
+      <Box data-sheet-grip={sheet ? '' : undefined} sx={{ display: 'flex', alignItems: 'center', px: 2, pt: 1.5, flex: '0 0 auto' }}>
         <Typography variant="h6" component="h2" sx={{ flex: 1 }}>{t('Comments')}</Typography>
         {onClose ? <IconButton id="h5-proto-sheet-close" edge="end" onClick={onClose} {...named(t('Close'))}><Icon name="close" size={20} /></IconButton> : null}
       </Box>
@@ -714,7 +714,7 @@ function ComposeComment({ pending, phone, onCancel, onSave }) {
     </Box>
   );
   if (phone) {
-    return <Drawer id="h5-proto-compose-sheet" anchor="bottom" open onClose={onCancel} sx={{ zIndex: SHEET_Z }} slotProps={{ paper: { sx: { borderTopLeftRadius: 8, borderTopRightRadius: 8, backgroundImage: overlay(2), pb: 'env(safe-area-inset-bottom)' } } }}>{form}</Drawer>;
+    return <BottomSheet id="h5-proto-compose-sheet" open onClose={onCancel} sx={{ zIndex: SHEET_Z }} slotProps={{ paper: { sx: { backgroundImage: overlay(2), pb: 'env(safe-area-inset-bottom)' } } }}>{form}</BottomSheet>;
   }
   return (
     <Popover id="h5-proto-compose-popover" open={Boolean(anchor)} anchorEl={anchor} onClose={onCancel} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'left' }}

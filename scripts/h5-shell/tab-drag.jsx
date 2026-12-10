@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
-import { DRAG_MOVE_PX, HOLD_MS, HOLD_SLOP_PX, SETTLE_MS, SHIFT_MS, reducedMotion } from './list-drag.jsx';
+import { DRAG_MOVE_PX, HOLD_MS, HOLD_SLOP_PX, SETTLE_MS, SHIFT_MS } from './list-drag.jsx';
+import { prefersReducedMotion as reducedMotion } from './motion.mjs';
 
 // Sorting the columns of the multi-column view by dragging their headers sideways (`useTabDrag`, Columns.jsx), and sliding a row of boxes to their new
 // places after an order change (`useFlipX`, the columns themselves). The feel is the one of the vertical lists (list-drag.jsx): a finger held still for

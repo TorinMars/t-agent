@@ -40,6 +40,7 @@ import { START_KEY, offeredStarts, resolveStart, startToStore } from './start-wi
 import { choiceStep, chipsOf, stepChoice } from './new-session-backend.mjs';
 import { BACKENDS as AGENT_BACKENDS, CHOICE_LABELS } from './agent-backend.mjs';
 import { SEARCH_CAPTION, hitKey, hotIndex, keepTask, moveHot, searchHits, showCaption } from './search-nav.mjs';
+import { REDUCED } from './motion.mjs';
 
 const GLYPHS = { shell: '>_', claude: '✳' };
 const CLAUDE_COLOR = '#d97757'; // Claude's own colour for its sparkle, on the session tiles and in the New session dialog
@@ -79,7 +80,7 @@ export const DOT_SX = { flex: '0 0 auto', display: 'inline-block', width: 8, hei
 export const REVEAL_SX = {
   '& .h5-row-act': { opacity: 0, transition: 'opacity 120ms ease-out' },
   '&:hover .h5-row-act, &:has(:focus-visible) .h5-row-act': { opacity: 1 },
-  '@media (prefers-reduced-motion: reduce)': { '& .h5-row-act': { transition: 'none' } },
+  [REDUCED]: { '& .h5-row-act': { transition: 'none' } },
   // Its own key, so it does not replace the row's own [TOUCH] rules when spread into them.
   [`${TOUCH} .h5-row-act`]: { opacity: 1 },
 };
@@ -480,7 +481,7 @@ export function DeviceTag({ device, unplaced, expanded }) {
       sx={{
         flex: '0 0 auto', display: 'inline-block', boxSizing: 'border-box', maxWidth: 104, height: 20, px: 0.75, borderRadius: 10, border: 1,
         fontSize: 11, fontWeight: 600, lineHeight: '18px', letterSpacing: 0, textTransform: 'none', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
-        transition: 'background-color 120ms ease-out, border-color 120ms ease-out', '@media (prefers-reduced-motion: reduce)': { transition: 'none' },
+        transition: 'background-color 120ms ease-out, border-color 120ms ease-out', [REDUCED]: { transition: 'none' },
         ...look,
       }}
     >

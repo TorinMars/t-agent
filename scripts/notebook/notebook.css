@@ -111,7 +111,7 @@ html:not([data-bnav]) .nb-actionbar { height: calc(56px + env(safe-area-inset-bo
 .nb-meta-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .nb-spinner { flex: none; width: 12px; height: 12px; box-sizing: border-box; border-radius: 50%; border: 2px solid rgba(144, 202, 249, .3); border-top-color: var(--nb-primary); animation: nb-spin .9s linear infinite; }
 @keyframes nb-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .nb-spinner { animation-duration: 3s; } }
+/* With reduced motion it turns slower (the global rule of public/css/h5.css). */
 
 /* The input field under a running cell. */
 .nb-stdin { grid-area: stdin; margin: 8px 0 0; padding: 0; }

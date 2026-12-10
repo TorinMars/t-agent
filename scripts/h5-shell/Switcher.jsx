@@ -17,21 +17,20 @@ import Fade from '@mui/material/Fade';
 import Paper from '@mui/material/Paper';
 import Slide from '@mui/material/Slide';
 import Typography from '@mui/material/Typography';
-import useMediaQuery from '@mui/material/useMediaQuery';
 import { t } from './common.jsx';
 import { columnStatus } from './columns.mjs';
 import { NextWaiting, RecentRow, useMinute, whenText } from './RecentRow.jsx';
 import { recentRows } from './recent-rows.mjs';
 import { moveSelection, recentKey, removableAt, selectionAfterRemove, startIndex } from './recent-sessions.mjs';
-import { TOUCH } from './theme.mjs';
+import { SoftFade, TOUCH } from './theme.mjs';
 import { nextWaitingRow } from './waiting.mjs';
 import { useStoreKeys } from './use-store.mjs';
+import { useReducedMotion } from './motion.mjs';
+import { useSheetDrag } from './BottomSheet.jsx';
 
 const OPEN_KEYS = ['recent', 'shownTarget', 'taskList', 'terminalActivity', 'attention', 'input', 'waitSince', 'waitNames'];
 const SHEET_WIDE = 560; // the sheet on a computer
 const SHEET_SHARE = 0.6; // at most this part of the screen's height, then the list scrolls
-const CLOSE_PULL = 80; // a swipe down this far closes it (or a quick flick, FLICK_V px/ms over at least 30px)
-const FLICK_V = 0.6;
 const NO_TASKS = [];
 
 // The row `li` in view inside the list `list`, moved as little as possible: only the list scrolls. Both boxes are read the same way, so the sheet's own
@@ -79,12 +78,12 @@ function OpenSwitcher({ ui, switcher }) {
   const state = useStoreKeys(ui, OPEN_KEYS);
   const touch = state.input !== 'pointer';
   const area = useArea(touch);
-  const reduced = useMediaQuery('(prefers-reduced-motion: reduce)');
+  const reduced = useReducedMotion();
   const now = useMinute();
   const rootRef = useRef(null);
   const listRef = useRef(null);
-  const gesture = useRef(null);
-  const [pull, setPull] = useState(0); // a swipe down in progress (touch), in px
+  const scrimRef = useRef(null);
+  const [sheetNode, setSheetNode] = useState(null);
   const [scrollable, setScrollable] = useState(false);
   // The rows are fixed while it is open (the shown session does not change meanwhile: that closes it, h5.js); one removed from the list goes, and
   // Undo brings it back in its place.
@@ -158,6 +157,10 @@ function OpenSwitcher({ ui, switcher }) {
     if (list) setScrollable(list.scrollHeight > list.clientHeight + 1);
   });
 
+  // A swipe down closes it (touch): from the handle and title, from a list scrolled to its top, or from anywhere on the sheet when the list does not
+  // scroll; the sheet follows the finger ("Bottom sheets" in docs/design/page-dialogs.md).
+  useSheetDrag(sheetNode, { open: true, onClose: close, scrim: () => scrimRef.current });
+
   if (!area) return null;
   const full = touch && area.width < 600; // a phone: the full width; else 560px, or the whole area when that is narrower
   const maxHeight = Math.max(160, Math.min(area.height, Math.round(window.innerHeight * SHEET_SHARE)));
@@ -173,44 +176,19 @@ function OpenSwitcher({ ui, switcher }) {
     else if (event.key === 'Enter' && !event.target.closest('.h5-recent-main')) { event.preventDefault(); choose(selected); } // a row's own Enter is its click
     else if (event.key === 'Delete' || event.key === 'Backspace') { event.preventDefault(); remove(selected); }
   };
-  // A swipe down closes (touch): from the handle and title, or from anywhere on the sheet when the list does not scroll.
-  const onPointerDown = event => {
-    if (event.pointerType === 'mouse') return;
-    gesture.current = { id: event.pointerId, y: event.clientY, lastY: event.clientY, lastT: event.timeStamp, v: 0, moved: false };
-  };
-  const onPointerMove = event => {
-    const g = gesture.current;
-    if (!g || g.id !== event.pointerId) return;
-    const dy = event.clientY - g.y;
-    if (!g.moved && dy < 8) return;
-    g.moved = true;
-    const dt = Math.max(1, event.timeStamp - g.lastT);
-    g.v = (event.clientY - g.lastY) / dt;
-    g.lastY = event.clientY;
-    g.lastT = event.timeStamp;
-    setPull(Math.max(0, dy));
-  };
-  const onPointerUp = event => {
-    const g = gesture.current;
-    if (!g || g.id !== event.pointerId) return;
-    gesture.current = null;
-    const dy = event.clientY - g.y;
-    setPull(0);
-    if (event.type === 'pointerup' && g.moved && (dy > CLOSE_PULL || (dy > 30 && g.v > FLICK_V))) close();
-  };
 
   const width = full ? area.width : Math.min(SHEET_WIDE, area.width);
   const left = area.left + Math.round((area.width - width) / 2);
   const sheet = (
     <Paper
-      className="h5-switcher-sheet" elevation={8} square
+      ref={setSheetNode} className="h5-switcher-sheet" elevation={8} square
       sx={{
         width: '100%', maxHeight, display: 'flex', flexDirection: 'column', overflow: 'hidden', borderTopLeftRadius: 8, borderTopRightRadius: 8,
         '& .h5-switcher-head': { touchAction: 'none' },
         '& .h5-switcher-list': { touchAction: scrollable ? 'pan-y' : 'none' },
       }}
     >
-      <Box className="h5-switcher-head" sx={{ flex: '0 0 auto' }}>
+      <Box className="h5-switcher-head" data-sheet-grip="" sx={{ flex: '0 0 auto' }}>
         <Box className="h5-switcher-handle" aria-hidden="true" sx={{ width: 32, height: 4, borderRadius: 2, bgcolor: 'action.disabled', mx: 'auto', mt: 1 }} />
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, pl: 2, pr: 1, minHeight: 48 }}>
           <Typography variant="h6" component="h2" sx={{ flex: '1 1 auto', minWidth: 0 }}>{t('Recent sessions')}</Typography>
@@ -242,7 +220,8 @@ function OpenSwitcher({ ui, switcher }) {
       )}
     </Paper>
   );
-  const motion = reduced ? 0 : { enter: 225, exit: 195 };
+  const motion = { enter: 225, exit: 195 };
+  const Fading = reduced ? SoftFade : Fade; // with reduced motion: the short fade of the theme (theme.mjs)
   const content = (
     <Box
       ref={rootRef} id="h5-switcher" className="h5-switcher" role="dialog" aria-modal="true" aria-label={t('Recent sessions')} tabIndex={-1}
@@ -252,15 +231,12 @@ function OpenSwitcher({ ui, switcher }) {
       sx={{ position: 'fixed', left: area.left, top: area.top, width: area.width, height: area.height, zIndex: 1100, overflow: 'hidden', '@supports (overflow: clip)': { overflow: 'clip' }, outline: 'none', color: 'text.primary' }}
     >
       {/* The scrim: the drawer's 32% black over the terminal area; a tap on it closes the sheet. */}
-      <Fade in appear timeout={motion}>
-        <Box className="h5-switcher-scrim" onClick={close} sx={{ position: 'absolute', inset: 0, bgcolor: 'rgba(0, 0, 0, 0.32)' }} />
-      </Fade>
+      <Fading in appear timeout={motion}>
+        <Box ref={scrimRef} className="h5-switcher-scrim" onClick={close} sx={{ position: 'absolute', inset: 0, bgcolor: 'rgba(0, 0, 0, 0.32)' }} />
+      </Fading>
       {/* The sheet rises from the bottom (MUI's standard sheet motion); with reduced motion it fades in. */}
-      <Box
-        className="h5-switcher-pull" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
-        sx={{ position: 'absolute', left: left - area.left, bottom: 0, width, transform: pull ? `translateY(${pull}px)` : undefined }}
-      >
-        {reduced ? <Fade in appear timeout={0}>{sheet}</Fade> : <Slide in appear direction="up" timeout={motion}>{sheet}</Slide>}
+      <Box className="h5-switcher-pull" sx={{ position: 'absolute', left: left - area.left, bottom: 0, width }}>
+        {reduced ? <SoftFade in appear>{sheet}</SoftFade> : <Slide in appear direction="up" timeout={motion}>{sheet}</Slide>}
       </Box>
     </Box>
   );

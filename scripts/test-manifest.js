@@ -91,7 +91,7 @@ module.exports = {
     'scripts/h5-activity-stream-mock.cjs',
     H + 'App.jsx', H + 'Confirm.jsx', H + 'waiting.mjs', H + 'store.mjs', H + 'use-store.mjs', H + 'shared-store.mjs', H + 'shell-core.mjs', H + 'theme.mjs', H + 'Form.jsx',
     H + 'Icons.jsx', H + 'TextField.jsx', H + 'common.jsx', H + 'agent-mark.mjs', H + 'entry.jsx', H + 'lazy-screens.jsx', H + 'local-keys.mjs', H + 'Dialogs.jsx',
-    H + 'Header.jsx', H + 'pane.mjs', H + 'back.mjs', H + 'zoom.mjs', H + 'list-drag.jsx', H + 'tab-drag.jsx', H + 'undoable-delete.mjs',
+    H + 'Header.jsx', H + 'pane.mjs', H + 'back.mjs', H + 'zoom.mjs', H + 'list-drag.jsx', H + 'tab-drag.jsx', H + 'undoable-delete.mjs', H + 'motion.mjs', H + 'PageTheme.jsx',
   ],
 
   // Areas: source globs -> the browser scripts they can affect.
@@ -222,6 +222,13 @@ module.exports = {
         'scripts/test-h5-render-count-browser.cjs', 'scripts/test-h5-presence-browser.cjs', 'scripts/test-offline-view-browser.cjs', 'scripts/test-session-redirect-browser.cjs',
         'scripts/test-h5-updated-notice-browser.cjs', 'scripts/test-h5-cycle-browser.cjs', 'scripts/test-h5-assets-browser.cjs', 'scripts/test-h5-entry-same-browser.cjs',
         'scripts/test-h5-link-shared-browser.cjs'],
+    },
+    {
+      // The bottom sheets that follow the finger ("Bottom sheets" in docs/design/page-dialogs.md) and the sheets built on them.
+      name: 'motion-and-sheets',
+      sources: [H + 'BottomSheet.jsx', H + 'sheet-drag.mjs', H + 'TermMenu.jsx'],
+      tests: ['scripts/test-h5-motion-sheets-browser.cjs', 'scripts/test-h5-switcher-browser.cjs', 'scripts/test-h5-plan-usage-browser.cjs', 'scripts/test-h5-learn-ask-browser.cjs',
+        'scripts/test-h5-learn-listen-browser.cjs', 'scripts/test-h5-dialog-pattern-browser.cjs', 'scripts/test-h5-browser.cjs'],
     },
     { name: 'misc-pages', sources: ['routes/system.js', 'lib/update-*.js'], tests: ['scripts/test-h5-phase2-browser.cjs', 'scripts/test-h5-phase3-browser.cjs'] },
     // Agent backends (docs/design/agent-backends.md). The base branch lists the one page source it adds; the packages extend this block (package A: all planned files).

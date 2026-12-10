@@ -20,7 +20,6 @@ import LinearProgress from '@mui/material/LinearProgress';
 import OutlinedInput from '@mui/material/OutlinedInput';
 import Radio from '@mui/material/Radio';
 import RadioGroup from '@mui/material/RadioGroup';
-import Slide from '@mui/material/Slide';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Toolbar from '@mui/material/Toolbar';
@@ -33,7 +32,7 @@ import { NAV_WIDTH } from './columns.mjs';
 import { overlay } from './Columns.jsx';
 import { SwitchRow } from './Form.jsx';
 import TextField from './TextField.jsx';
-import { TOUCH } from './theme.mjs';
+import { MotionSlide, TOUCH } from './theme.mjs';
 import { BACKSPACE, Keyboard, SHIFT, chars, rowsFor } from './Osk.jsx';
 import { AUTO_CHECK_MS, alignSpelling, diffWords, hintText, mistakeTag, nearMiss, normWord, partsOf, spellCheck, spellingNote, spellingPattern, suggestedGrade, typedInFull } from './learn-grade.mjs';
 import { BUILD_HIDDEN, availableModes, builtAnswer, exerciseFor, exerciseKey, gapFor, goalProgress, hintTile, levelNote, gapLayout, maskedContext, minutesFor, modeOf, pickedNote, sentenceGap, slotLayout, tilesFor } from './learn-model.mjs';
@@ -506,7 +505,7 @@ function CoachLearnPhone({ view, back, leave, close, ...common }) {
         <ViewBody key={chat.current.seq} view={chat.current} back={back} covered={Boolean(screen)} {...common} />
       </Dialog>
       <Dialog id="h5-learn-mode" data-surface="learn:mode" open={Boolean(screen)} fullScreen onClose={leave} aria-labelledby="h5-learn-view-title" sx={PHONE_ROOT}
-        slots={{ transition: Slide }} slotProps={{ transition: { direction: 'left', onExited: () => { last.current = null; } }, paper: { className: 'h5-learn-mode-page', sx: PAPER } }}>
+        slots={{ transition: MotionSlide }} slotProps={{ transition: { direction: 'left', onExited: () => { last.current = null; } }, paper: { className: 'h5-learn-mode-page', sx: PAPER } }}>
         {last.current ? <ViewBody key={last.current.seq} view={last.current} back={back} {...common} /> : null}
       </Dialog>
     </>
@@ -529,7 +528,7 @@ function PhoneLearn({ view, close, home, back, leave, ...common }) {
         <Box className="h5-learn-home" sx={{ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', p: 2, display: 'flex', flexDirection: 'column', gap: 1.5, '& > *': { flexShrink: 0 } }}>{home}</Box>
       </Dialog>
       <Dialog id="h5-learn-mode" data-surface="learn:mode" open={Boolean(view)} fullScreen onClose={leave} aria-labelledby="h5-learn-view-title" sx={PHONE_ROOT}
-        slots={{ transition: Slide }} slotProps={{ transition: { direction: 'left', onExited: () => { last.current = null; } }, paper: { className: 'h5-learn-mode-page', sx: PAPER } }}>
+        slots={{ transition: MotionSlide }} slotProps={{ transition: { direction: 'left', onExited: () => { last.current = null; } }, paper: { className: 'h5-learn-mode-page', sx: PAPER } }}>
         {last.current ? <ViewBody key={last.current.seq} view={last.current} back={back} {...common} /> : null}
       </Dialog>
     </>

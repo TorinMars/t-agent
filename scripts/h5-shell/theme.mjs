@@ -1,5 +1,9 @@
-import { createTheme } from '@mui/material/styles';
+import { createElement, forwardRef } from 'react';
+import { createTheme, keyframes } from '@mui/material/styles';
 import { blue } from '@mui/material/colors';
+import Fade from '@mui/material/Fade';
+import Slide from '@mui/material/Slide';
+import { SOFT_FADE, useReducedMotion } from './motion.mjs';
 
 // On a touch screen (input mode 'touch', `<html data-input="touch">`, set by entry.jsx before the first render) every button, list row, checkbox and
 // text input is at least 44 x 44px, the size of a fingertip (Apple HIG 44pt, WCAG 2.5.5). A computer (input mode 'pointer') keeps the compact sizes.
@@ -74,7 +78,7 @@ const NOTICES = {
 // makes the wheel's rims and tabs, the dark outline and ribs, the wheel's body. The ring and the wheel are always opaque. Read as `theme.mouseHandle`.
 const MOUSE_HANDLE = { disc: '#323946', discRest: 0.8, touched: '#3A4250', ring: '#E3E8F0', outline: '#1C2229', wheel: '#4A5462' };
 
-export const theme = createTheme({
+const OPTIONS = {
   palette,
   notices: NOTICES,
   mouseHandle: MOUSE_HANDLE,
@@ -94,4 +98,60 @@ export const theme = createTheme({
     // Settings (the settings part, Form.jsx): the cards of a group have the same 8px corners as the buttons and inputs.
     MuiCard: { styleOverrides: { root: { borderRadius: 8 } } },
   },
+};
+
+export const theme = createTheme(OPTIONS);
+
+// ---- Reduced motion ("Motion" in docs/design/page-motion.md) ----
+// With the system's "reduce motion" on, the page draws with this theme's reduced-motion twin (`themeFor(true)`; PageTheme.jsx
+// switches as the setting changes, motion.mjs).
+// MUI's own rule (`motion.reducedMotion: 'always'`) takes the movement out of every transition and animation it owns: slides, grows, zooms and collapses
+// end at once, the tabs' indicator jumps, ripples and skeleton pulses are off, an indeterminate bar stands still. What would then pop is given a short
+// opacity fade instead (`SoftFade`, SOFT_FADE ms): dialogs, menus, popovers, drawers and sheets, their scrims, snackbars and tooltips. A progress
+// spinner keeps turning (its rotation only; the growing arc stands still): it is the motion that says "working".
+
+// MUI's Fade with the short timing, kept even with reduced motion. It drops what a slide or a grow is given (direction, container, easing) and marks its
+// element `data-motion="keep"`, so the global rule of h5.css leaves its fade alone. A sheet closed by a drag fades out where the finger left it; once
+// gone, that move is taken off (a fade never moves it back, and the next opening would start there).
+export const SoftFade = forwardRef(function SoftFade({ direction, container, easing, timeout, onExited, ...props }, ref) {
+  const exited = node => {
+    if (node && /^translate/.test(node.style.transform)) { node.style.transform = ''; node.style.transition = ''; }
+    if (onExited) onExited(node);
+  };
+  return createElement(Fade, { ...props, ref, onExited: exited, timeout: SOFT_FADE, disablePrefersReducedMotion: true, 'data-motion': 'keep' });
 });
+// For a component that names its transition itself (a page that slides in, a menu that fades): MUI's Slide or Fade, and the short fade with reduced
+// motion (a named transition is not replaced by the theme's defaults).
+export const MotionSlide = forwardRef(function MotionSlide(props, ref) {
+  return createElement(useReducedMotion() ? SoftFade : Slide, { ...props, ref });
+});
+export const MotionFade = forwardRef(function MotionFade(props, ref) {
+  return createElement(useReducedMotion() ? SoftFade : Fade, { ...props, ref });
+});
+const FADING = { defaultProps: { slots: { transition: SoftFade } } };
+const spin = keyframes`from { transform: rotate(0deg); } to { transform: rotate(360deg); }`;
+let reduced = null;
+function makeReducedTheme() {
+  const components = OPTIONS.components;
+  return createTheme({
+    ...OPTIONS,
+    motion: { reducedMotion: 'always' },
+    components: {
+      ...components,
+      MuiDialog: { ...components.MuiDialog, ...FADING },
+      MuiPopover: FADING,
+      MuiMenu: FADING, // Menu hands its own `slots.transition` (unset) to Popover, which would hide Popover's default
+      MuiDrawer: FADING,
+      MuiBackdrop: FADING,
+      MuiSnackbar: FADING,
+      MuiTooltip: FADING,
+      MuiCircularProgress: { styleOverrides: { root: { variants: [{ props: { variant: 'indeterminate' }, style: { animation: `${spin} 1.4s linear infinite` } }] } } },
+    },
+  });
+}
+// The theme of the page for the setting: made on first use (most people never turn it on).
+export function themeFor(reduce) {
+  if (!reduce) return theme;
+  if (!reduced) reduced = makeReducedTheme();
+  return reduced;
+}

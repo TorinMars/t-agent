@@ -2,6 +2,14 @@
 
 For the Claude / developer taking over: read `AGENTS.md` (development and release rules) and this file first, then start working.
 
+## Reduce motion through one rule; bottom sheets that follow the finger (task 322, 2026-12-10)
+
+- Why: the user, after a review of Apple's interaction guidance: honour Reduce Motion everywhere, and let the finger take over a moving surface.
+- Built: `scripts/h5-shell/motion.mjs` (the one door: one media query listener, `useReducedMotion`, `REDUCED`; `window.TAMotion` for h5.js), `PageTheme.jsx` and `themeFor` in `theme.mjs` (MUI's motion off, `SoftFade` 150/100 ms for dialogs, menus, drawers, sheets, scrims, snackbars and tooltips, `MotionSlide` / `MotionFade`, the spinner keeps turning), the global rule at the top of `public/css/h5.css` (exceptions: `data-motion="keep"`, spinners, `.xterm`); `BottomSheet.jsx` with `useSheetDrag` and the pure `sheet-drag.mjs` (a quarter of the height, 40 to 160px, or a 0.5 px/ms flick; scroll top; takeover while rising; a refused close springs back). Converted: TermMenu, plan usage, Learn Ask, the Listen word sheet, the switcher. "Motion" in `docs/design/page-motion.md`, "Bottom sheets" in `docs/design/page-dialogs.md`.
+- Pitfalls: MUI's Drawer does not slide in when it is mounted open (`Lazy` mounts sheets on their first opening), so a test of the slide opens a sheet once first. A drawer's paper under the reduced theme carries `data-motion="keep"`: code that moves it must handle the setting itself (useSwipeUp and useSheetDrag do). The global rule uses `0s`, so a `transitionend` never comes for a stopped transition: wait on a timer, as MUI does.
+- After the merge with main (2026-12-10 evening, with Prototypes): the Prototypes comments sheet and comment field on a phone are `BottomSheet`s (a drag on the comments header or the grip closes them), the viewer's screen slide reads the setting through `useReducedMotion`, and the mouse handle, the mind map picture tools and the viewer needed nothing more (the global rule covers their transitions; the handle's glide, fling and wheel turn already ask `prefersReducedMotion`). `test/reduced-motion.test.js` now fails on a bare bottom Drawer.
+- NOT verified on a device: "What a phone must prove" in "Bottom sheets" (iOS Safari's rubber band and edge swipes, Android Chrome's first cancellable move and pull-to-refresh, the Android app's web view, Learn Ask with the keyboard open) and "Not proven here" in "Motion" (the setting changed while the page is open on iPhone, Android and Mac; whether the Android web view reports it).
+
 ## Android app: a smaller APK and updates that fetch only what changed (task 326, 2026-12-10)
 
 - Why: the user: the APK was 29.4 MB, 80% of it the VPN core that every update downloads again although its bytes never change; from China the engine gets 29 MB from GitHub at about 20 KB/s.

@@ -3,7 +3,6 @@ import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Chip from '@mui/material/Chip';
-import Drawer from '@mui/material/Drawer';
 import IconButton from '@mui/material/IconButton';
 import OutlinedInput from '@mui/material/OutlinedInput';
 import Typography from '@mui/material/Typography';
@@ -11,6 +10,7 @@ import { alpha } from '@mui/material/styles';
 import { errorText, named, t } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { overlay } from './Columns.jsx';
+import { BottomSheet } from './BottomSheet.jsx';
 import { Fmt, TranslatorNotice, tf } from './Learn.jsx';
 import { ASK_QUESTION_MAX, askCaption, askChips, askKind, askState, boldParts, mergeMessages, ndjsonLines, textLang } from './learn-model.mjs';
 
@@ -193,11 +193,6 @@ export function AskPanel({ open, onClose, phone, card, exercise, result, answer,
   const earlier = loaded.earlier;
   const contents = (
     <>
-      {phone ? (
-        <Box aria-hidden="true" sx={{ flex: '0 0 auto', display: 'flex', justifyContent: 'center', pt: 1 }}>
-          <Box sx={{ width: 32, height: 4, borderRadius: 2, bgcolor: 'text.disabled' }} />
-        </Box>
-      ) : null}
       <Box sx={{ flex: '0 0 auto', display: 'flex', alignItems: 'flex-start', gap: 1, px: 2, pt: phone ? 1 : 2, pb: 1 }}>
         <Box sx={{ flex: '1 1 auto', minWidth: 0 }}>
           <Typography id="h5-learn-ask-title" variant="h6" component="h2">{t('Ask about this question')}</Typography>
@@ -257,18 +252,18 @@ export function AskPanel({ open, onClose, phone, card, exercise, result, answer,
   const paper = { display: 'flex', flexDirection: 'column', overflow: 'hidden', backgroundImage: overlay(16) };
   if (phone) {
     return (
-      <Drawer anchor="bottom" open={open} onClose={close} ModalProps={{ disableScrollLock: true, disableRestoreFocus: true }}
+      <BottomSheet open={open} onClose={close} ModalProps={{ disableScrollLock: true, disableRestoreFocus: true }}
         sx={theme => ({ zIndex: theme.zIndex.modal + 1 })}
         slotProps={{
           backdrop: { sx: { bgcolor: 'rgba(0, 0, 0, 0.32)' } },
           paper: {
             id: 'h5-learn-ask', 'data-surface': 'learn:ask', className: 'h5-learn-ask', 'data-layout': 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'h5-learn-ask-title',
             // The top at about 150px (less on a short screen), the bottom at the bottom of the screen or, with the system keyboard up, at its top.
-            sx: { ...paper, top: 'min(150px, 18vh)', bottom: 'auto', height: 'calc(var(--h5-height, 100dvh) - min(150px, 18vh))', maxHeight: 'none', borderTopLeftRadius: 8, borderTopRightRadius: 8 },
+            sx: { ...paper, top: 'min(150px, 18vh)', bottom: 'auto', height: 'calc(var(--h5-height, 100dvh) - min(150px, 18vh))', maxHeight: 'none' },
           },
         }}>
         {contents}
-      </Drawer>
+      </BottomSheet>
     );
   }
   if (!open) return null;

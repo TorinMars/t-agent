@@ -4,9 +4,8 @@
 // shell-core.mjs is imported only to keep the first screen's modules in one shared chunk (see there).
 import './shell-core.mjs';
 import { createRoot } from 'react-dom/client';
-import { ThemeProvider } from '@mui/material/styles';
 import { WorkflowRunDialog } from './WorkflowRun.jsx';
-import { theme } from './theme.mjs';
+import { PageTheme } from './PageTheme.jsx';
 
 let showing = false;
 
@@ -25,5 +24,5 @@ export function runWorkflowDialog(ui, options) {
     const active = document.activeElement;
     if ((!active || active === document.body) && ui.actions && ui.actions.focusTerminal) ui.actions.focusTerminal();
   };
-  root.render(<ThemeProvider theme={theme}><WorkflowRunDialog ui={ui} options={options || {}} onExited={exited} /></ThemeProvider>);
+  root.render(<PageTheme><WorkflowRunDialog ui={ui} options={options || {}} onExited={exited} /></PageTheme>);
 }

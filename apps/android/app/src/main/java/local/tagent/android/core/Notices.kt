@@ -219,6 +219,9 @@ object Notices {
     /** "<engine> is too old to send notifications": shown once when the connection finds it, cleared when a poll works. */
     const val ID_ENGINE_TOO_OLD = 7
 
+    /** "Tap to turn the VPN back on": a restore after a restart or an update could not start the VPN without the person (cleared when it is on or turned off). */
+    const val ID_VPN_RESTORE = 8
+
     /**
      * One notification per item: the same key gives the same id, so a new status of the item updates the notification instead of stacking another.
      * A notice without a key (a message, the test) gets an id of its own from its seq. Never one of the app's own ids.

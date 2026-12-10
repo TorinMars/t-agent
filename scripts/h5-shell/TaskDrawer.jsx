@@ -26,7 +26,7 @@ import useMediaQuery from '@mui/material/useMediaQuery';
 import { DialogError, DomIcon, api, deviceParts, deviceText, t, terminalMark, useShared } from './common.jsx';
 import { writeShared } from './shared-store.mjs';
 import { shortName, tagColor } from './task-order.mjs';
-import { stateWord } from './columns.mjs';
+import { drawerProtos, stateWord } from './columns.mjs';
 import { TOUCH } from './theme.mjs';
 import { Icon } from './Icons.jsx';
 import { BackendBadge } from './BackendBadge.jsx';
@@ -991,7 +991,7 @@ function Panel({ ui, wide }) {
       {/* The floating copy of a dragged row goes in here (useListDrag), and a keyboard move or a session moved is announced in the live region. */}
       <Box ref={floatRef} className="h5-task-float-host" />
       <Box id="h5-task-order-live" ref={liveRef} aria-live="assertive" aria-atomic="true" sx={VISUALLY_HIDDEN} />
-      {/* Below the list, in a narrow pane only: the other destinations of the page (DrawerNav). A phone has its bottom navigation, the wide layout the rail. */}
+      {/* Below the list: in a narrow pane the other destinations of the page, on a phone with Learn on the Prototypes row (DrawerNav). A phone has its bottom navigation, the wide layout the rail. */}
       {wide ? null : <DrawerNav ui={ui} />}
     </Box>
   );
@@ -1001,26 +1001,37 @@ function Panel({ ui, wide }) {
 // a phone has them in its bottom navigation (BottomNav.jsx) and the wide layout in the navigation rail (Columns.jsx `NavRail`), but a pane has neither.
 // Labelled MD2 list rows with an icon: Mind maps (the top page shows its Mind maps tab) and Settings (a pane has no T-Attention). Choosing one closes
 // the drawer first, as an MD2 modal navigation drawer does.
-const DRAWER_NAV = state => Boolean(state.pane);
+// A pane has Mind maps and Settings. A phone has its bottom navigation, but with Learn on the bar is full, so Prototypes is the one row of its footer then
+// (`drawerProtos` in columns.mjs; the bar has it while Learn is off).
+const DRAWER_NAV = state => ({ pane: Boolean(state.pane), protos: !state.pane && drawerProtos(state.learnEnabled) });
 const SKEW = state => state.versionSkew || null;
 const NAV_ROW_SX = { minHeight: 48, [TOUCH]: { minHeight: 48 }, px: 2, gap: 0, '& .MuiListItemIcon-root': { minWidth: 40, color: 'text.secondary' } };
 function DrawerNav({ ui }) {
-  const pane = useStore(ui, DRAWER_NAV);
-  if (!pane) return null;
+  const { pane, protos } = useStore(ui, DRAWER_NAV, shallowEqual);
+  if (!pane && !protos) return null;
   const go = open => () => { ui.actions.closeTasks(); open(); };
   const text = { slotProps: { primary: { variant: 'subtitle2', noWrap: true } } };
   return (
     <>
       <Divider />
       <List component="nav" id="h5-tasks-nav" aria-label={t('Views')} disablePadding sx={{ py: 0.5, flex: '0 0 auto' }}>
-        <ListItemButton id="h5-tasks-mindmap" onClick={go(() => ui.actions.openMindmaps())} sx={NAV_ROW_SX}>
-          <ListItemIcon><Icon name="mindmap" size={24} /></ListItemIcon>
-          <ListItemText primary={t('Mind maps')} {...text} />
-        </ListItemButton>
-        <ListItemButton id="h5-tasks-settings" aria-haspopup="dialog" onClick={go(() => ui.actions.openSettings())} sx={NAV_ROW_SX}>
-          <ListItemIcon><Icon name="setting" size={24} /></ListItemIcon>
-          <ListItemText primary={t('Settings')} {...text} />
-        </ListItemButton>
+        {pane ? (
+          <>
+            <ListItemButton id="h5-tasks-mindmap" onClick={go(() => ui.actions.openMindmaps())} sx={NAV_ROW_SX}>
+              <ListItemIcon><Icon name="mindmap" size={24} /></ListItemIcon>
+              <ListItemText primary={t('Mind maps')} {...text} />
+            </ListItemButton>
+            <ListItemButton id="h5-tasks-settings" aria-haspopup="dialog" onClick={go(() => ui.actions.openSettings())} sx={NAV_ROW_SX}>
+              <ListItemIcon><Icon name="setting" size={24} /></ListItemIcon>
+              <ListItemText primary={t('Settings')} {...text} />
+            </ListItemButton>
+          </>
+        ) : (
+          <ListItemButton id="h5-tasks-protos" onClick={go(() => ui.actions.openPrototypes())} sx={NAV_ROW_SX}>
+            <ListItemIcon><Icon name="prototypes" size={24} /></ListItemIcon>
+            <ListItemText primary={t('Prototypes')} {...text} />
+          </ListItemButton>
+        )}
       </List>
     </>
   );

@@ -45,13 +45,11 @@
 | T-Attention (the phone drawer's row, `#h5-tasks-attention`) | carry out | 4766856 | `attention`, 24px |
 | Settings (the phone drawer's row `#h5-tasks-settings`, the navigation rail's `#h5-nav-settings`) | setting | 4765891 | `setting` in `Icons.jsx`, 24px in the drawer, 22px in the rail |
 | Tasks (the menu button of the phone app bar, `#h5-open-tasks`) | menu | 4767059 | `menu` in `Icons.jsx`, 22px |
-| Mouse ball (the ball that comes out of the mouse handle, `#h5-mouse-ball`, 22px) | self-drawn | - | `mouseBall` in `DRAWN`: a mouse pointer arrow; the library has no plain pointer |
+| Mouse handle and the mouse ball (the disc with the scroll wheel, `#h5-mouse-handle`, and the ball that comes out of it, `#h5-mouse-ball`) | self-drawn | - | `Disc` in `MouseBall.jsx`, drawn from `HANDLE_LOOK` (the Android floating ball's former Wheel form: a disc, a ring, rounded wheel parts and 5 ribs; `theme.mouseHandle`); its cursor is the mouse pointer arrow `POINTER`; the library has no scroll wheel or pointer |
+| Mouse ball switch row (the More menu, "Mouse ball sends the mouse to programs", 20px) | self-drawn | - | `mouseBall` in `DRAWN`: a mouse pointer arrow |
 | Open in VS Code (the session header's More, `#h5-header-vscode`, 20px) | self-drawn | - | `code` in `DRAWN`: "</>" (two chevrons and a slash on the 24 grid); the library has no "</>", and its code icon (the boxed prompt, 4765970) is already the terminal keyboard |
 | Install into VS Code (`VscodeInstall.jsx`: the button and the status line of a plugin of kind `vscode`, 18px) | self-drawn `code` | none | the same "</>" as Open in VS Code; the check, warning, sync (checking), closeCircle and infoCircle icons of the status lines and the dialog are library icons (`check`, `warning`, `sync`, `closeCircle`, `infoCircle`) |
 | Install into VS Code: the places of the dialog (`.h5-vscode-row`, 20px) | self-drawn `desktop`, `globe` | none | `desktop` is a monitor on a stand (the person's VS Code on the engine's machine), `globe` a circle with an equator and a meridian (the VS Code in the browser); the library has no recognisable pair in this style |
-| Mouse handle hint ("Drag to scroll, slide left for the mouse", `#h5-mouse-ball-hint`) | left (Ant Design LeftOutlined, the same icon in collection 9402) | not looked up | `chevronLeft`, 18px, primary colour, decorative |
-| Mouse handle hint with the handle on the left edge ("Drag to scroll, slide right for the mouse") | right (iconfont.cn icon 4767011) | 4767011 | `treeChevron` (the same right chevron as the folder rows), 18px, primary colour, decorative |
-| Mouse handle glyph (the grip inside the bar: three horizontal lines, `#h5-mouse-handle`, 7 x 9px) | self-drawn | - | part of the handle's drawing, inline in `MouseBall.jsx` (`HANDLE_GLYPH`, `M1 1.5H6M1 4.5H6M1 7.5H6`, 1.5px `currentColor`; a corner cursor until 2026-12-02) like the ball's cursor lines, so it stays in the lazy chunk and out of the first screen; decorative (the handle has its own `aria-label`) |
 | More (the session header's "More", `#h5-header-more`) | ellipsis | 4767094 | `taskMore`, 22px; its "Refresh the page" item uses `reload` (4765852) at 20px, its phone "Update" item the Update icon below at 20px |
 | Add subtopic (mind map bar) | subnode | 8094810 | `subnode` |
 | Add topic after (mind map bar) | sisternode | 8094823 | `sisternode` |
@@ -126,7 +124,6 @@
 | The English coach: Stop (the composer's button while she answers, 18px in an outlined round button) / Review (the quick row, 18px) / Listen (the quick row, 18px) | border / history / the Listen headphones | not looked up / the Learn icon of Daily review / the Learn icon of Listen | `stopSquare` (as Stop of the shell notebook) / `learnHistory` / `learnListen` |
 | Shell notebook: a cell that ended with exit 0 | check | not looked up | `check` (Ant Design CheckOutlined), 14px in the success colour |
 | Shell notebook: Restart shell, menu items Rename / Download .ipynb / Clear outputs | reload, edit, download, close | as listed above | the existing `reload`, `edit`, `download`, `close`; + Code, + Text, + Cell and Clear outputs are text labels |
-| Mouse handle while it scrolls: up / down chevrons | self-drawn `chevronUp`, `chevronDown` | none | self-drawn: open chevrons above and below the handle's bar, 14px, the one of the pull's direction in the primary colour (direction marks, not buttons) |
 | Terminal width switch (header, Fit / Wide) | column-width | not looked up (Ant Design `ColumnWidthOutlined`, the same outline as in collection 9402) | `columnWidth` in `Icons.jsx`, 22px |
 | Add column ("+ Column", multi-column view bar) | plus | 7834345 | `add`, 14px, the start icon of the text button |
 | Close column (header of each column) | close | 4767096 | `close`, 14px |
@@ -147,6 +144,9 @@
 | Hide / show the map list (Mind maps tab, the map's bar) | outdent / indent | 4767051 / 4767050 | `sidebarFold` / `sidebarUnfold`, the same icons as the page's sidebar fold |
 | Search mind maps (Mind maps tab, in the search field; decorative) | search | 6598347 | `search` in `Icons.jsx`, 16px |
 | Remember this (formerly in the session header's More menu, now only the row menus; the icon stays in `Icons.jsx`) | star (Ant Design StarOutlined) | @ant-design/icons-svg 4.4.2 `outlined/star` | `star` in `Icons.jsx`, 20px |
+| Prototypes destination (rail `#h5-nav-protos`, bar `#h5-bnav-protos`, drawer row `#h5-tasks-protos`) / Overview (the viewer's More menu) | appstore (Ant Design's AppstoreOutlined; iconfont.cn id not looked up) | — | `prototypes` in `Icons.jsx`, 24px; `overview` in `prototype-icons.mjs` is the same path |
+| Comment mode, the comments of a prototype | message | 4765866 | `comment` in `prototype-icons.mjs` (the path of `learnAsk`), 22px |
+| Device: phone / tablet (the viewer's device toggle), Rotate | self-drawn (the library's mobile, tablet and rotate paths could not be fetched when this was built) | — | `devicePhone`, `deviceTablet`, `rotate` in the `DRAWN` map, added by `prototype-icons.mjs`; the desktop is `desktop`; 18-22px |
 | Learn destination (navigation rail `#h5-nav-learn`, bottom navigation `#h5-bnav-learn`) | read | 4766888 | `learn` in `Icons.jsx`, 24px: an open book |
 | Hear it, Play (the Learn page) | sound | 4766907 | `learnSound` in `learn-icons.mjs`, 20px in a text button, 22px as the icon-only "Hear it" of a phone |
 | Stop, Play slowly (the audio row of a Learn practice card on a phone) | pause-circle with a square in place of its bars (the collection has no stop-circle) / dashboard (Ant Design's PauseCircleOutlined / DashboardOutlined; iconfont.cn ids not looked up) | — | `learnStop` / `learnSlow` in `learn-icons.mjs`, 22px icon buttons |

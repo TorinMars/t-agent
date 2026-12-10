@@ -68,6 +68,16 @@ The goal of the project: the person hardly notices which engine (T01, K01, ...) 
 
 Automatic release is the default. If the user explicitly asks to hold changes for a batch, run targeted tests as each requirement is completed and keep the changes local. The version bump and push wait for the user's release instruction for that batch. When the user releases the batch, run the verification of "Releases and pushing" (`npm run test:changed`, or the full `npm test` when it is due) and follow that section.
 
+## Parallel work: the release train
+
+The user's rule (2026-12-10: plan, assign, merge, test and release in one place, for fast iteration). When several agents work at once:
+
+- **The coordinating session** (the main session the user talks to) plans the work and assigns it. Independent jobs run in parallel; jobs that edit the same files run one after another. It merges the finished branches, runs the test pass and releases.
+- **A worker agent** implements on its own worktree branch (`scripts/new-worktree.sh`), runs only the tests its change touches (`npm run test:quick -- <files> --jobs 2 --browser-jobs 1`; the Android JVM tests through `test/android-app.test.js`), commits, and reports the branch and its head commit. It never merges into `main`, never runs `npm run test:changed` or `npm test`, and never bumps the version, pushes or publishes.
+- **One test pass for a batch.** When one or more branches are ready, the coordinating session merges each into `main` with a merge commit, runs `npm run test:changed` once (or the full `npm test` when it is due), reruns a known flaky test once, then does one version bump with a note covering the batch, the push, `node scripts/release-publish.js` and the CI check of "Releases and pushing". A finished branch is not held back to wait for others.
+- **Shared machine.** The test suites and the Android builds take the locks `/tmp/tagent-release.lock` and `/tmp/tagent-android-build.lock` (a directory made with `mkdir`, with the owner written inside, removed at the end), so two suites or two Gradle builds never run at the same time.
+- A merge conflict in documentation may be settled by the coordinating session. A conflict in code, or a failing test that needs a code change, goes back to a worker agent with the details.
+
 ## Releases and pushing
 
 The user has authorized automatic release and push. When a code change is complete, run `npm run test:changed` against `origin/main` (the full `npm test` when the selection says "FULL RUN", and at least once on every day that has releases) and continue with the version bump, commit, push and remote verification after the checks pass. No separate release instruction is required. For work on a feature branch or in a git worktree, merge into `main` with a merge commit and verify the release candidate before bumping and pushing. Honor explicit requests to batch changes, review only, or keep changes local. When verification or a release step is blocked, report the failure and hold the release.

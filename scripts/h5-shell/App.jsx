@@ -17,7 +17,7 @@ import { countRender, useStore, useStoreKeys } from './use-store.mjs';
 import { shallowEqual } from './store.mjs';
 // Drawn from chunks that are loaded when first opened (lazy-screens.jsx).
 import {
-  AttentionLaterMenu, AttentionPanel, CopyScreen, DesignSheet, MouseBallScreen, FileTreeSheet, LearnScreen, PasteScreen, RetainScreen, SettingsDrawer, SwitcherScreen, TaskDialogScreen, StartCommandDialog,
+  AttentionLaterMenu, AttentionPanel, CopyScreen, DesignSheet, MouseBallScreen, FileTreeSheet, LearnScreen, PasteScreen, PrototypesScreen, RetainScreen, SettingsDrawer, SwitcherScreen, TaskDialogScreen, StartCommandDialog,
 } from './lazy-screens.jsx';
 
 // A sheet or dialog that is closed when the page starts is not drawn at all until it is opened the first time (the first render of the page is
@@ -57,8 +57,9 @@ const NEW_TASK_KEYS = ['newTaskOpen', 'sources', 'creatingTask'];
 const NOTICE_KEYS = ['notices', 'input', 'pane'];
 const CONFIRM_KEYS = ['confirm'];
 const LEARN_KEYS = ['learnOpen', 'learnTarget', 'wide', 'pane', 'input', 'hasKeyboard'];
+const PROTO_KEYS = ['protoOpen', 'protoTarget', 'wide', 'pane', 'input'];
 // The mouse handle and ball (MouseBall.jsx): what covers or replaces the terminal.
-const BALL_KEYS = ['empty', 'notebook', 'copyText', 'mindmapOpen', 'learnOpen'];
+const BALL_KEYS = ['empty', 'notebook', 'copyText', 'mindmapOpen', 'learnOpen', 'protoOpen'];
 const DOCK_KEYS = ['pane', 'wide', 'learnEnabled']; // the Listen mini bar (ListenDock.jsx) reads the rest from listen-dock.mjs
 const SWITCHER_KEYS = ['switcher']; // the open switcher reads the rest itself (Switcher.jsx), so closed it draws nothing on an activity push
 // What the page itself needs: the layout flags and which sheets and dialogs are open.
@@ -67,6 +68,7 @@ const OPEN = state => ({
   folded: state.wide && state.sidebarCollapsed,
   settings: state.settingsOpen,
   learn: state.learnOpen,
+  protos: state.protoOpen,
   menu: Boolean(state.menu),
   copy: state.copyText !== null,
   files: Boolean(state.files && state.files.open),
@@ -81,7 +83,7 @@ const OPEN = state => ({
   newTask: state.newTaskOpen,
   startCommand: Boolean(state.startCommandDialog),
   switcher: Boolean(state.switcher),
-  ball: !(state.empty || state.notebook || state.copyText !== null || state.mindmapOpen || state.learnOpen), // a terminal is shown: the mouse handle may draw (MouseBall.jsx `covered`)
+  ball: !(state.empty || state.notebook || state.copyText !== null || state.mindmapOpen || state.learnOpen || state.protoOpen), // a terminal is shown: the mouse handle may draw (MouseBall.jsx `covered`)
 });
 
 // The whole phone page. Every part subscribes to the slice of the store it draws (the header, the terminal area, the bottom rows, the task list and its
@@ -124,6 +126,8 @@ export function App({ ui }) {
       <Lazy open={open.settings}><Whole ui={ui} part={SettingsDrawer} /></Lazy>
       {/* The Learn page (Learn.jsx): beside the rail on a computer, above the bottom navigation on a phone. */}
       <Lazy open={open.learn}><Part ui={ui} keys={LEARN_KEYS} part={LearnScreen} /></Lazy>
+      {/* The Prototypes page (Prototypes.jsx): beside the rail on a computer, above the bottom navigation on a phone. */}
+      <Lazy open={open.protos}><Part ui={ui} keys={PROTO_KEYS} part={PrototypesScreen} /></Lazy>
       <Lazy open={open.menu}><Part ui={ui} keys={TERM_MENU_KEYS} part={TermMenu} /></Lazy>
       <Lazy open={open.copy}><Part ui={ui} keys={COPY_KEYS} part={CopyScreen} /></Lazy>
       {/* The file tree comes first: a file opened from it lies over it (a modal sheet opened after it). */}

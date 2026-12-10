@@ -54,3 +54,9 @@ test('every React root of the page draws with PageTheme (the theme that follows 
   const bare = shell.filter(file => file !== 'scripts/h5-shell/PageTheme.jsx' && /<ThemeProvider\b/.test(fs.readFileSync(path.join(ROOT, file), 'utf8')));
   assert.deepEqual(bare, [], 'use <PageTheme> (PageTheme.jsx) instead of a ThemeProvider with the fixed theme');
 });
+
+test('a phone sheet from the bottom is a BottomSheet (the finger can close it), never a bare Drawer from the bottom', () => {
+  const bare = walk('scripts/h5-shell').filter(file => /\.jsx$/.test(file) && file !== 'scripts/h5-shell/BottomSheet.jsx'
+    && /anchor=(["']|\{["'])bottom/.test(strip(fs.readFileSync(path.join(ROOT, file), 'utf8'))));
+  assert.deepEqual(bare, [], 'use <BottomSheet> (BottomSheet.jsx; "Bottom sheets" in docs/design/page-dialogs.md)');
+});

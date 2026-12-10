@@ -1,0 +1,27 @@
+<!doctype html>
+<html><head><title>Flat white</title></head>
+<body>
+<header class="bar"><button class="icon-button" data-back aria-label="Back"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button><h1>Flat white</h1></header>
+<main>
+  <section class="card">
+    <div class="muted">Size</div>
+    <div class="chips" id="sizes" style="margin-top:8px">
+      <button class="chip" aria-pressed="false">Small</button>
+      <button class="chip" aria-pressed="true">Medium</button>
+      <button class="chip" aria-pressed="false">Large</button>
+    </div>
+  </section>
+  <section class="card">
+    <div class="row"><div class="grow">Extra shot</div><div class="muted">+$0.60</div></div>
+    <div class="row"><div class="grow">Oat milk</div><div class="muted">+$0.50</div></div>
+  </section>
+  <button class="button" data-go="cart">Add to cart, $3.80</button>
+</main>
+<script>
+  document.getElementById('sizes').addEventListener('click', function (event) {
+    var chip = event.target.closest('.chip');
+    if (!chip) return;
+    Array.prototype.forEach.call(this.children, function (other) { other.setAttribute('aria-pressed', other === chip ? 'true' : 'false'); });
+  });
+</script>
+</body></html>

@@ -371,7 +371,7 @@
     <string name="ball_shot_failed">Could not take the screenshot</string>
     <string name="ball_shot_save_failed">Could not save the screenshot</string>
     <string name="settings_float_ball">Floating ball</string>
-    <string name="settings_float_ball_intro">A see-through ball that floats over every app. Swipe it for Back, Home, recent apps and the notifications, or choose what each gesture does below. Hold it still to move it anywhere; where you let go is its new place. It moves above the keyboard while one is open.</string>
+    <string name="settings_float_ball_intro">A see-through ball that floats over every app. Swipe it for Back, Home, recent apps and the notifications, or choose what each gesture does below. Hold it still to move it anywhere; where you let go is its new place. At the left or right edge of the screen it becomes a thin line, and the ball comes out when you touch the line. If sliding the line inward goes Back, turn off the back gesture on that side in the system settings, or move the ball off the edge. It moves above the keyboard while one is open.</string>
     <string name="settings_float_ball_show">Show the ball</string>
     <string name="settings_float_ball_show_detail">Hides the ball without turning the service off.</string>
     <string name="settings_float_ball_gestures">Gestures</string>

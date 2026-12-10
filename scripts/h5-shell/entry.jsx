@@ -208,6 +208,8 @@ const back = paneId ? null : createBackLayers({
     if (s.wide && s.settingsOpen) layers.push({ close: () => ui.actions.closeSettings() });
     // So is the Learn page on a computer (Learn.jsx); on a phone it is a modal too.
     if (s.wide && s.learnOpen) layers.push({ close: () => ui.actions.closeLearn() });
+    // So is the Prototypes page on a computer (Prototypes.jsx): the viewer closes first, then the list; on a phone both are modals.
+    if (s.wide && s.protoOpen) { layers.push({ close: () => ui.actions.closePrototypes() }); if (s.protoViewer) layers.push({ close: () => ui.actions.closePrototypeViewer() }); }
     // The session switcher (Switcher.jsx) is not a modal either; it lies over the terminal.
     if (s.switcher) layers.push({ close: () => ui.actions.closeSwitcher() });
     return layers;

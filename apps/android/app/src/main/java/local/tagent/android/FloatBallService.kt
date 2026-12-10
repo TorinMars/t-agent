@@ -2,6 +2,8 @@ package local.tagent.android
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.app.KeyguardManager
 import android.content.Context
@@ -39,12 +41,13 @@ import local.tagent.android.core.BallPlace
 import local.tagent.android.core.BallStatus
 import local.tagent.android.core.BallTouch
 import local.tagent.android.core.Dwell
+import local.tagent.android.core.EdgeDock
 import local.tagent.android.core.FloatBallSettings
 import local.tagent.android.core.GestureAction
 import local.tagent.android.core.GestureAssignment
 import local.tagent.android.core.GestureSlot
-import local.tagent.android.core.Lane
 import local.tagent.android.core.LastPick
+import local.tagent.android.core.LineLook
 import local.tagent.android.core.MouseGeometry
 import local.tagent.android.core.MouseRules
 import local.tagent.android.core.NodeKind
@@ -52,6 +55,7 @@ import local.tagent.android.core.NodeRead
 import local.tagent.android.core.PickReport
 import local.tagent.android.core.PressPick
 import local.tagent.android.core.Reach
+import local.tagent.android.core.Region
 import local.tagent.android.core.RegionRules
 import local.tagent.android.core.SwipeRules
 import local.tagent.android.core.TouchPlan
@@ -59,19 +63,19 @@ import java.time.LocalDateTime
 import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.roundToInt
-import kotlin.math.sign
 
 /**
  * The floating ball (docs/design/android-floating-ball.md): an accessibility service the person turns on in Android's settings, which draws a ball over
  * every app (an accessibility overlay, so no "draw over other apps" permission). One form; what each gesture does is the person's choice ("Gestures",
  * [GestureAssignment], kept in [FloatBallSettings]), by default:
- * - sideways quickly: Back, a long one Home; pulled out sideways and held ([SwipeRules.HOLD_MS]): the select-and-capture tool ([BallShots]: the ball
+ * - sideways quickly: Back, a long one Home; held in the sideways region ([SwipeRules.HOLD_MS]): the select-and-capture tool ([BallShots]: the ball
  *   becomes a cursor by the rules of the page's mouse ball, core/FloatBall.kt `MouseRules`; a press in place selects the element under the cursor, a
  *   drag is a region screenshot);
  * - up: open T-Agent, or back to the app before it when T-Agent is in front; down: Recents, a long one the notification shade;
- * - taps: nothing. The first 10 dp of travel decide the lane, kept until the lift; while dragging, a sign beside the ball shows what a lift would do.
- * A long press moves the ball, and the drop point becomes its home; any other gesture leaves it back at home. It stays above the on-screen keyboard
- * and hides while the phone is locked. Its ring turns orange or red while the app's background parts do not work ([BallStatusWatch], "Status on the edge").
+ * - taps: nothing. The ball follows the finger in every direction (after 10 dp); the region the finger is in decides the gesture ([SwipeRules.regionAt]), and a sign beside the ball shows what a lift would do.
+ * A long press moves the ball, and the drop point becomes its home; any other gesture leaves it back at home. At the left or right screen edge it rests
+ * as a thin line in a narrow window ([EdgeDock], [LineLook]; "Place" and "Look" in the design document): a touch on the line brings the ball out beside
+ * the edge and every gesture is the ball's, then it goes back to the line. It stays above the on-screen keyboard and hides while the phone is locked. Its ring turns orange or red while the app's background parts do not work ([BallStatusWatch], "Status on the edge").
  *
  * Walled off like SkipAdService (test/android-app.test.js checks this file and BallShots.kt): no network, no web view, no engine or cookies, no logs, no
  * injected gestures. It reads which windows are shown (their type and bounds: the keyboard); only while the tool is out, or for the gesture
@@ -93,9 +97,17 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
     private val placePx: Float get() = (BallView.BALL_DP + 2f * BallView.EDGE_INSET_DP) * density
     private val windowPx: Int get() = (BallView.WINDOW_DP * density).roundToInt()
 
-    /** The ball's centre now, in screen px. */
+    /** The limit under which a home is at an edge, in px ([EdgeDock.SNAP_DP]). */
+    private val snapPx: Float get() = EdgeDock.SNAP_DP * density
+
+    /** The ball's centre now, in screen px (while the window shows the line: where the ball comes out, at its docked home). */
     private var centreX = 0f
     private var centreY = 0f
+
+    /** The edge the window shows the line at (NONE: it shows the ball), and the line's touch box in screen px while it does. */
+    private var lineDock = EdgeDock.NONE
+    private var lineBox: Area? = null
+    private var popAnimator: ValueAnimator? = null
 
     /** Where the finger holds the ball in the move mode (the ball's centre minus the finger). */
     private var grabX = 0f
@@ -110,10 +122,10 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
     /** The gestures as they were at the touch's start (read again at each touch, so a change in App settings takes effect at the next one). */
     private var assignment = GestureAssignment.DEFAULT
 
-    /** A swipe under the finger: its lane, where the ball started and the slot a lift would run now. */
+    /** A swipe under the finger: where the ball started and the slot a lift would run now. */
     private var swipe: Swipe? = null
 
-    private class Swipe(val lane: Lane, val homeX: Float, val homeY: Float) {
+    private class Swipe(val homeX: Float, val homeY: Float) {
         var slot: GestureSlot? = null
     }
 
@@ -265,8 +277,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
             layout.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
         val (x, y) = restCentre()
-        layout.x = (x - size / 2f).roundToInt()
-        layout.y = (y - size / 2f).roundToInt()
+        fit(layout, ball, restDock(), x, y, null) // the line at once when the home is at an edge: no flash of the ball
         try {
             wm.addView(ball, layout)
         } catch (e: Exception) {
@@ -275,8 +286,6 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         }
         view = ball
         params = layout
-        centreX = x
-        centreY = y
     }
 
     private fun removeBall() {
@@ -286,6 +295,11 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         if (::shots.isInitialized) shots.dismiss()
         animator?.cancel()
         animator = null
+        popAnimator?.cancel()
+        popAnimator = null
+        handler.removeCallbacks(settle)
+        lineDock = EdgeDock.NONE
+        lineBox = null
         val ball = view ?: return
         view = null
         params = null
@@ -325,20 +339,57 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         return if (id != 0) resources.getDimensionPixelSize(id).toFloat() else 0f
     }
 
-    /** The ball's place at rest: its home, above the keyboard when one is shown. */
+    /** The edge the home is at ([EdgeDock]): the line rests there. */
+    private fun restDock(area: Area = area()): EdgeDock = EdgeDock.of(settings.home, area, placePx, ballPx, snapPx)
+
+    /** The ball's place at rest: its home (on the edge when it is at one), moved up in proportion while the keyboard is shown ([BallPlace.centreAboveKeyboard]). */
     private fun restCentre(): Pair<Float, Float> {
         val area = area()
-        val (x, y) = BallPlace.centre(settings.home, area, placePx)
-        return x to BallPlace.aboveKeyboard(y, ballPx, keyboardTop, KEYBOARD_MARGIN_DP * density, area)
+        val home = EdgeDock.snap(settings.home, restDock(area))
+        return BallPlace.centreAboveKeyboard(home, area, placePx, keyboardTop, KEYBOARD_MARGIN_DP * density)
     }
 
-    private fun moveTo(x: Float, y: Float) {
-        val ball = view ?: return
-        val layout = params ?: return
+    /**
+     * Sets [layout] and [ball] for the window's form: the line at [dock] (a narrow touch box at the edge, centred on the ball's height [y]), or, with
+     * [dock] NONE, the ball's 48 dp window centred on (x, y). [strip] is the line's box while the ball is out beside it (its part inside the window stays
+     * out of the system's Back gesture). The caller updates the window.
+     */
+    private fun fit(layout: WindowManager.LayoutParams, ball: BallView, dock: EdgeDock, x: Float, y: Float, strip: Area?) {
         centreX = x
         centreY = y
-        layout.x = (x - windowPx / 2f).roundToInt()
-        layout.y = (y - windowPx / 2f).roundToInt()
+        lineDock = dock
+        if (dock.docked) {
+            val raw = LineLook.box(dock, y, area(), density)
+            val box = Area(raw.left.roundToInt().toFloat(), raw.top.roundToInt().toFloat(), raw.right.roundToInt().toFloat(), raw.bottom.roundToInt().toFloat())
+            layout.width = box.width.roundToInt()
+            layout.height = box.height.roundToInt()
+            layout.x = box.left.roundToInt()
+            layout.y = box.top.roundToInt()
+            lineBox = box
+            ball.lineBar = LineLook.bar(dock, y, box, density)
+            keepClear(ball, LineLook.exclusion(box, box))
+        } else {
+            layout.width = windowPx
+            layout.height = windowPx
+            layout.x = (x - windowPx / 2f).roundToInt()
+            layout.y = (y - windowPx / 2f).roundToInt()
+            lineBox = strip
+            ball.lineBar = null
+            val window = Area(layout.x.toFloat(), layout.y.toFloat(), (layout.x + layout.width).toFloat(), (layout.y + layout.height).toFloat())
+            keepClear(ball, strip?.let { LineLook.exclusion(it, window) })
+        }
+    }
+
+    /**
+     * Asks the system to keep [part] (the view's own coordinates; null: nothing) out of its Back gesture, so a slide inward from the line is the ball's
+     * swipe and not Back ("Limits" in the design document: the system may ignore it). The box is 64 dp tall, far under the 200 dp the system allows.
+     */
+    private fun keepClear(ball: BallView, part: Area?) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        ball.systemGestureExclusionRects = if (part == null) emptyList() else listOf(Rect(part.left.roundToInt(), part.top.roundToInt(), part.right.roundToInt(), part.bottom.roundToInt()))
+    }
+
+    private fun updateWindow(ball: BallView, layout: WindowManager.LayoutParams) {
         try {
             manager?.updateViewLayout(ball, layout)
         } catch (e: Exception) {
@@ -346,13 +397,119 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         }
     }
 
-    /** Back to the home (after every gesture that moved the ball, a new home, the keyboard, a rotation). */
+    /** The line's box and bar for a ball height [y], without touching anything else (the glide of the line, [glideLine]). */
+    private fun moveLine(y: Float) {
+        val ball = view ?: return
+        val layout = params ?: return
+        val dock = lineDock
+        if (!dock.docked) return
+        val raw = LineLook.box(dock, y, area(), density)
+        val box = Area(raw.left.roundToInt().toFloat(), raw.top.roundToInt().toFloat(), raw.right.roundToInt().toFloat(), raw.bottom.roundToInt().toFloat())
+        centreY = y
+        layout.y = box.top.roundToInt()
+        lineBox = box
+        ball.lineBar = LineLook.bar(dock, y, box, density)
+        updateWindow(ball, layout)
+    }
+
+    /** The line glides to the ball height [y] in [RETURN_MS] (at once when the system's animations are off, as every animator). */
+    private fun glideLine(y: Float) {
+        val from = centreY
+        animator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = RETURN_MS
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { moveLine(from + (y - from) * it.animatedFraction) }
+            start()
+        }
+    }
+
+    /** The window at rest: the line when the home is at an edge, else the ball at its home. Never while a finger is on it or the ball is out. */
+    private fun applyRest() {
+        val ball = view ?: return
+        val layout = params ?: return
+        val (x, y) = restCentre()
+        fit(layout, ball, restDock(), x, y, null)
+        updateWindow(ball, layout)
+    }
+
+    /**
+     * A finger touches the line: the window becomes the ball's (the ball comes out beside the edge, at its docked place, growing out of the edge in
+     * [POP_MS] unless the system's animations are off). The touch goes on in the same window: the points of every gesture are screen coordinates
+     * (`rawX`, `rawY`), so the window's size and place do not change where the finger is.
+     */
+    private fun popOut(ball: BallView) {
+        val layout = params ?: return
+        val from = lineDock
+        val strip = lineBox
+        val (x, y) = restCentre()
+        fit(layout, ball, EdgeDock.NONE, x, y, strip)
+        updateWindow(ball, layout)
+        popAnimator?.cancel()
+        if (!ValueAnimator.areAnimatorsEnabled()) return
+        val edge = area().let { if (from == EdgeDock.RIGHT) it.right else it.left }
+        ball.pivotX = edge - layout.x
+        ball.pivotY = windowPx / 2f
+        val grow = ValueAnimator.ofFloat(0f, 1f)
+        popAnimator = grow
+        grow.duration = POP_MS
+        grow.interpolator = DecelerateInterpolator()
+        grow.addUpdateListener {
+            val f = it.animatedFraction
+            ball.scaleX = POP_FROM + (1f - POP_FROM) * f
+            ball.scaleY = POP_FROM + (1f - POP_FROM) * f
+            ball.alpha = f
+        }
+        grow.addListener(object : AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: Animator) {
+                ball.scaleX = if (ball.moving) BallView.MOVE_SCALE else 1f
+                ball.scaleY = ball.scaleX
+                ball.alpha = 1f
+                ball.pivotX = windowPx / 2f
+                ball.pivotY = windowPx / 2f
+                if (popAnimator === grow) popAnimator = null
+            }
+        })
+        grow.start()
+    }
+
+    /** The ball goes back to the line a moment after the last touch and glide, so a double tap finds it out (unless a finger or a glide is on). */
+    private val settle = Runnable {
+        if (view == null || busy() || animator?.isRunning == true) return@Runnable
+        applyRest()
+    }
+
+    private fun scheduleSettle() {
+        handler.removeCallbacks(settle)
+        handler.postDelayed(settle, SETTLE_MS)
+    }
+
+    private fun moveTo(x: Float, y: Float) {
+        val ball = view ?: return
+        val layout = params ?: return
+        if (lineDock.docked) return // the line is placed by applyRest; the ball moves only once it is out
+        centreX = x
+        centreY = y
+        layout.x = (x - windowPx / 2f).roundToInt()
+        layout.y = (y - windowPx / 2f).roundToInt()
+        updateWindow(ball, layout)
+    }
+
+    /**
+     * Back to the home (after every gesture that moved the ball, a new home, the keyboard, a rotation); at an edge the ball then goes back to the line
+     * ([scheduleSettle]). A line at rest is only placed again, with no glide.
+     */
     private fun goHome(animate: Boolean) {
         if (view == null) return
         animator?.cancel()
+        if (lineDock.docked && !busy()) {
+            // A line at rest follows the keyboard with a glide of its own; any other change (a rotation, another edge) places it again at once.
+            if (animate && restDock() == lineDock) glideLine(restCentre().second) else applyRest()
+            return
+        }
         val (x, y) = restCentre()
         if (!animate) {
             moveTo(x, y)
+            scheduleSettle()
             return
         }
         val fromX = centreX
@@ -361,6 +518,16 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
             duration = RETURN_MS
             interpolator = DecelerateInterpolator()
             addUpdateListener { moveTo(fromX + (x - fromX) * it.animatedFraction, fromY + (y - fromY) * it.animatedFraction) }
+            addListener(object : AnimatorListenerAdapter() {
+                private var cancelled = false
+                override fun onAnimationCancel(animation: Animator) {
+                    cancelled = true
+                }
+
+                override fun onAnimationEnd(animation: Animator) {
+                    if (!cancelled) scheduleSettle()
+                }
+            })
             start()
         }
     }
@@ -399,6 +566,8 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         val events = when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 animator?.cancel()
+                handler.removeCallbacks(settle)
+                if (lineDock.docked) popOut(ball)
                 ball.touched = true
                 assignment = settings.gestures
                 touch.down(event.rawX, event.rawY, t, plan(event.rawX, event.rawY))
@@ -417,6 +586,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         }
         for (e in events) act(e)
         scheduleTick()
+        if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) scheduleSettle()
     }
 
     /**
@@ -462,15 +632,20 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
                 ball.touched = false
                 grabX = 0f
                 grabY = 0f
-                if (!event.cancelled) settings.home = BallPlace.home(centreX, centreY, area(), placePx)
+                if (!event.cancelled) {
+                    // Dropped within EdgeDock.SNAP_DP of the left or right edge: the home snaps onto the edge, and the ball is the line from then on.
+                    val area = area()
+                    val dropped = BallPlace.homeAboveKeyboard(centreX, centreY, area, placePx, keyboardTop, KEYBOARD_MARGIN_DP * density)
+                    settings.home = EdgeDock.snap(dropped, EdgeDock.of(dropped, area, placePx, ballPx, snapPx))
+                }
                 goHome(animate = true)
             }
-            is BallEvent.SwipeStart -> {
+            BallEvent.SwipeStart -> {
                 endSwipe()
-                swipe = Swipe(event.lane, centreX, centreY)
+                swipe = Swipe(centreX, centreY)
                 showMouseView()
             }
-            is BallEvent.SwipeMove -> swipeTo(event.dx, event.dy, event.slot)
+            is BallEvent.SwipeMove -> swipeTo(event.dx, event.dy, event.region, event.slot)
             is BallEvent.SwipeEnd -> {
                 endSwipe()
                 goHome(animate = true)
@@ -492,19 +667,22 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
 
     // ---- Swipes and their sign ("Gestures" and "The drag sign" in docs/design/android-floating-ball.md) ----
 
-    /** The ball follows the finger along the lane; the sign beside it shows what a lift would do; crossing a long threshold either way ticks once. */
-    private fun swipeTo(dx: Float, dy: Float, slot: GestureSlot?) {
+    /**
+     * The ball follows the finger in every direction; the sign beside it, on the side of the finger's region, shows what a lift would do; crossing a long
+     * threshold either way, or a border that changes the slot, ticks once.
+     */
+    private fun swipeTo(dx: Float, dy: Float, region: Region?, slot: GestureSlot?) {
         val s = swipe ?: return
         val (x, y) = BallPlace.clamp(s.homeX + dx, s.homeY + dy, area(), placePx)
         moveTo(x, y)
-        if (SwipeRules.crossed(s.slot, slot)) haptic(Feel.TICK)
+        if (SwipeRules.crossed(s.slot, slot) || SwipeRules.borderCrossed(s.slot, slot)) haptic(Feel.TICK)
         s.slot = slot
         val action = slot?.let { assignment[it] } ?: GestureAction.NONE
         val icon = MouseView.iconOf(action)
         val gap = MouseView.SIGN_GAP_DP * density
         mouseView?.sign = if (icon == null) null else MouseView.Sign(
-            x + if (s.lane == Lane.SIDE) sign(dx) * gap else 0f,
-            y + if (s.lane == Lane.VERTICAL) sign(dy) * gap else 0f,
+            x + (region?.dirX ?: 0f) * gap,
+            y + (region?.dirY ?: 0f) * gap,
             icon,
             if (action == GestureAction.OPEN_APP && FloatBallHub.inFront) R.string.gesture_back_to_app else MouseView.wordsOf(action),
         )
@@ -941,6 +1119,13 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
     private companion object {
         const val WINDOWS_DELAY_MS = 80L
         const val RETURN_MS = 220L
+
+        /** The ball comes out of the line in this time (at once with the system's animations off), from [POP_FROM] of its size. */
+        const val POP_MS = 120L
+        const val POP_FROM = 0.4f
+
+        /** The ball waits this long after the last touch and glide before it goes back to the line, so a second tap of a double tap finds it out. */
+        const val SETTLE_MS = 300L
         const val KEYBOARD_MARGIN_DP = 16f
         /** Ticks closer than this are one. */
         const val TICK_GAP_MS = 30L

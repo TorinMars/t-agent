@@ -6,7 +6,8 @@ import { attachTouch } from './touch.js';
 import { RIGHT_ONLY, escapeHtml, plainDoc, safeLink, sanitizeDoc } from './doc.mjs';
 import { CLIPBOARD_TYPE, clipboardPayload, topicsFromClipboard } from './clipboard.mjs';
 import { parseTransform, transformOf } from './view-memory.mjs';
-import { IMAGE, ImageError, compressImage, imageChars } from './image.mjs';
+import { IMAGE, ImageError, compressImage, imageChars, pictureSizes } from './image.mjs';
+import { attachPictureTools, naturalSize } from './picture-tools.js';
 
 const APPLE = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent || '');
 const TEXT_FIELD = 'input, textarea, select, [contenteditable]';
@@ -71,6 +72,7 @@ export async function createEditor(host, doc, handlers) {
   }
 
   let disposed = false;
+  let pictureTools = null;
   const changed = () => { if (!disposed) handlers.onChange(); };
   const selection = () => mind.currentNodes || [];
   const current = () => selection().at(-1) || null;
@@ -208,6 +210,13 @@ export async function createEditor(host, doc, handlers) {
   const ownsEvent = event => !handlers.owns || handlers.owns(event);
   function onKeydown(event) {
     if (disposed || handlers.isBlocked() || !ownsEvent(event)) return;
+    // While the handle of a picture is dragged, Escape puts the old size back and no other key does anything.
+    if (pictureTools && pictureTools.dragging()) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.key === 'Escape') pictureTools.cancel();
+      return;
+    }
     const target = event.target;
     const box = editBox();
     if (box && (target === box || box.contains(target))) {
@@ -301,12 +310,35 @@ export async function createEditor(host, doc, handlers) {
       return false;
     }
   }
-  async function removePicture() {
-    const tpc = current();
+  async function removePicture(topic) {
+    const tpc = topic || current();
     if (!tpc || !tpc.nodeObj.image) return;
     finishEdit();
     await mind.reshapeNode(tpc, { image: undefined });
     changed();
+    if (document.activeElement && document.activeElement.closest && document.activeElement.closest('.mm-pic-tools')) mind.container.focus({ preventScroll: true }); // the button is gone
+  }
+  // The shown size of a picture, one undo step; `width` and `height` are the shown size, as when the picture is added.
+  async function resizePicture(tpc, size) {
+    const image = tpc && tpc.nodeObj.image;
+    if (!image || (size.width === image.width && size.height === image.height)) return;
+    await mind.reshapeNode(tpc, { image: { ...image, width: size.width, height: size.height } });
+    changed();
+  }
+  // The four sizes of "Picture size" in the More menu for the current topic's picture, or null.
+  function pictureSizeChoices() {
+    const tpc = current();
+    const image = tpc && tpc.nodeObj.image;
+    if (!image) return null;
+    const natural = naturalSize(tpc.querySelector('img'));
+    return pictureSizes(natural.width, natural.height, image.width, image.height);
+  }
+  async function setPictureSize(key) {
+    const tpc = current();
+    const choice = (pictureSizeChoices() || []).find(item => item.key === key);
+    if (!tpc || !choice) return;
+    finishEdit();
+    await resizePicture(tpc, { width: choice.width, height: choice.height });
   }
   function onPaste(event) {
     if (disposed || handlers.isBlocked() || !ownsEvent(event) || isTextTarget(event) || !event.clipboardData) return;
@@ -324,11 +356,19 @@ export async function createEditor(host, doc, handlers) {
     pasteFound(forms);
   }
 
-  const onOperation = op => { if (op.name !== 'beginEdit') changed(); };
+  // The picture of the selected topic gets a remove button and a resize handle ("Pictures on topics" in docs/design/mind-maps.md).
+  const pictureTarget = () => {
+    const list = selection();
+    const tpc = list.length === 1 ? list[0] : null;
+    return tpc && !isEditing() && tpc.isConnected && tpc.nodeObj && tpc.nodeObj.image && tpc.querySelector('img') ? tpc : null;
+  };
+  pictureTools = attachPictureTools(mind, host, { target: pictureTarget, resize: (tpc, size) => resizePicture(tpc, size), remove: tpc => removePicture(tpc), t: handlers.t });
+
+  const onOperation = op => { if (op.name !== 'beginEdit') changed(); pictureTools.refresh(); };
   mind.bus.addListener('operation', onOperation);
-  const onSelection = () => { queueMicrotask(() => { if (!disposed) handlers.onSelection(); }); };
+  const onSelection = () => { queueMicrotask(() => { if (!disposed) { handlers.onSelection(); pictureTools.refresh(); } }); };
   for (const name of ['selectNodes', 'selectNewNode', 'unselectNodes']) mind.bus.addListener(name, onSelection);
-  const unhistory = mind.historyStack ? mind.historyStack.subscribe(() => { if (!disposed) handlers.onSelection(); }) : () => {};
+  const unhistory = mind.historyStack ? mind.historyStack.subscribe(() => { if (!disposed) { handlers.onSelection(); pictureTools.refresh(); } }) : () => {};
 
   // A small mark on topics with a note; the note itself is opened with the Note action.
   const markNotes = () => {
@@ -377,6 +417,8 @@ export async function createEditor(host, doc, handlers) {
     // Sets note, labels or link of the selected topic through the library, so it can be undone.
     setPicture,
     removePicture,
+    pictureSizeChoices,
+    setPictureSize,
     hasPicture() { const tpc = current(); return Boolean(tpc && tpc.nodeObj.image); },
     async setInfo(tpc, patch) {
       const clean = { ...patch };
@@ -387,6 +429,7 @@ export async function createEditor(host, doc, handlers) {
       disposed = true;
       observer.disconnect();
       detachTouch();
+      if (pictureTools) pictureTools.destroy();
       unhistory();
       document.removeEventListener('keydown', onKeydown, true);
       document.removeEventListener('keyup', onKeyup, true);

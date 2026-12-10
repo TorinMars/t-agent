@@ -160,6 +160,9 @@ app.use('/api/tcli', require('./routes/tcli-report').createReportRelayRouter());
 // own mind map router over the same service and the same sync as /api/mindmaps below, and it reads its own bodies after the credential check.
 const mindmapSyncOf = () => (config.mindmapSyncEnabled ? require('./services/mindmap-sync').getMindmapSync() : null);
 app.use('/api/tcli', require('./routes/tcli-mindmap').createMindmapRelayRouter({ service: require('./services/mindmap').getMindmapService(), sync: mindmapSyncOf }));
+// The prototype relay (routes/tcli-prototype.js, `tcli proto` in a T-Agent terminal): same credential and this-machine rule; behind the gate it is the page's own
+// prototype router over the same backend as /api/prototypes below (services/prototype-home.js: on the main engine, or through it), reads its own bodies.
+app.use('/api/tcli', require('./routes/tcli-prototype').createPrototypeRelayRouter({ getBackend: () => require('./services/prototype-home').getPrototypeBackend() }));
 // The link relay (routes/open-link.js): a web link a program in a T-Agent terminal opens (the open / xdg-open / $BROWSER shims) goes to the page
 // that shows that terminal; same credential and this-machine rule.
 app.use('/api/tcli', require('./routes/open-link').createOpenLinkRelayRouter());
@@ -172,7 +175,7 @@ app.use('/api/tcli', require('./routes/tcli-session').createSessionRelayRouter()
 // own bodies after the gates or the token check, with their own limits: a body this parser has read would make theirs do nothing. Every other route keeps
 // these parsers. Case-insensitive, like Express routing. VS Code in the browser (/vscode, routes/vscode-web.js, and the engine's /v1/vscode,
 // routes/vscode-web-engine.js and routes/engine-v1.js) streams its bodies through unread; /v1/vscode also reads its own settings body.
-const OWN_PARSERS = /^\/(?:api\/mindmaps|api\/remote-servers\/[^/]+\/mindmaps|v1\/mindmaps|v1\/attention|v1\/linked-services|v1\/oss\/files|vscode|v1\/vscode)(?:\/|$)/i;
+const OWN_PARSERS = /^\/(?:api\/mindmaps|api\/prototypes|api\/remote-servers\/[^/]+\/mindmaps|v1\/mindmaps|v1\/attention|v1\/linked-services|v1\/oss\/files|vscode|v1\/vscode)(?:\/|$)/i;
 const exceptOwnParsers = parser => (req, res, next) => (OWN_PARSERS.test(req.path) ? next() : parser(req, res, next));
 app.use(exceptOwnParsers(express.json({ limit: '32mb' })));
 app.use(exceptOwnParsers(express.urlencoded({ extended: true })));
@@ -289,6 +292,11 @@ app.use('/api/attention', attentionRoutes.router);
 // The same service instance as /v1/mindmaps (routes/engine-v1.js), so writes of one map run one at a time whichever path they come in by.
 // The page's list, reads and writes go through the sync (services/mindmap-sync.js): a company computer reads through its home; off, the service alone.
 app.use('/api/mindmaps', require('./routes/mindmap').createMindmapRouter({ service: require('./services/mindmap').getMindmapService(), sync: mindmapSyncOf }));
+// The prototypes (routes/prototype.js): the main engine's folder, or through it (services/prototype-home.js); /sessions and /:id/revise send a message into a session.
+app.use('/api/prototypes', require('./routes/prototype').createPrototypeRouter({
+  getBackend: () => require('./services/prototype-home').getPrototypeBackend(),
+  page: { messages: () => require('./services/session-messages').getSessionMessages(), owner: () => require('./services/single-user').ensureSingleUser().login },
+}));
 app.use('/api/system', require('./routes/system'));
 app.use('/api/oss', require('./routes/oss').createOssRouter());
 // The site capability library the Settings "Site library" viewer reads (routes/browser-sites.js); the session check is the /api gate above.
@@ -403,9 +411,13 @@ app.use('/api/public-address', require('./routes/public-address').createPublicAd
     ['/attention-home', require('./routes/attention-home').createAttentionHomeRouter({ items: () => attentionRoutes.router, main: require('./services/attention-main').getAttentionMain() })],
     // The person's own data the main engine serves to the others' pages (services/personal-home.js): the mind maps, through the same router as /api/mindmaps.
     ['/mindmaps', require('./routes/mindmap').createMindmapRouter({ service: require('./services/mindmap').getMindmapService(), sync: mindmapSyncOf })],
+    // The prototypes the main engine serves to the others' pages and tcli (services/prototype-home.js): the same router, the caller's author and session in the body.
+    ['/prototypes', require('./routes/prototype').createPrototypeRouter({ getBackend: () => require('./services/prototype-home').getPrototypeBackend(), trustForwarded: true })],
   ]));
   // What the main engine runs for another engine's page, per feature (POST /v1/personal-home; the next features register here too).
   require('./services/personal-home').getPersonalHome().register(require('./services/mindmap-sync').FEATURE, { allow: require('./services/mindmap-sync').allowsHomeRequest });
+  // The prototypes (services/prototype-home.js): only the routes of routes/prototype.js.
+  require('./services/personal-home').getPersonalHome().register(require('./services/prototype-home').FEATURE, { allow: require('./services/prototype-home').allowsHomeRequest });
   // The English learning data (services/learn-main.js): the same `/learn` router as the page's, only the page's own routes.
   require('./services/personal-home').getPersonalHome().register(require('./services/learn-main').FEATURE, { allow: require('./services/learn-main').allowsHomeRequest, timeoutMs: require('./services/learn-main').timeoutMs });
   // The T-Attention tasks (services/attention-main.js): only the page's own task routes.
@@ -885,6 +897,8 @@ server.listen(config.port, config.host, () => {
   }
   // Mind maps follow the links from here on (services/mindmap-sync.js).
   if (config.mindmapSyncEnabled) require('./services/mindmap-sync').getMindmapSync().start();
+  // Prototypes left on this engine go to the main engine when one is marked or comes online (services/prototype-home.js `migrate`).
+  require('./services/personal-home').getPersonalHome().onChange(() => { require('./services/prototype-home').getPrototypeBackend().migrate({ force: true }).catch(() => {}); });
   // The read copies of the linked engines' T-Attention items follow the links from here on (services/attention-copy.js); this engine's own items are
   // journaled for them from now on, and checked against the table once at this start.
   if (config.attentionCopyEnabled) require('./services/attention-copy').getAttentionCopy().start();

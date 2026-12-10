@@ -34,6 +34,7 @@ import {
   railColumns, toggleMaximize, LIST_WORDS, WAITING_WORDS, actionMessage, headerLabel, headerName, listState, stateWord, summarize,
   NAV_WIDTH, UNDO_MS, pendingCloses, dropMapColumns, legacyMapKeyOf, needsCount, railKey, readTab, stripWidthOf, railDestinations, railView,
 } from './columns.mjs';
+import { REDUCED, prefersReducedMotion as reducedMotion } from './motion.mjs';
 
 // The multi-column view of a wide screen: the top page shows a row of iframes of itself in pane mode (`/h5?pane=<id>`), each a whole copy of the page
 // with its own terminal, draft box and tool row under one header that the top page draws (`ColumnHeader`; the pane hides its own page header). The
@@ -62,7 +63,6 @@ const frames = () => [...document.querySelectorAll('#h5-columns iframe[data-pane
 const frameOf = id => frames().find(el => el.dataset.paneId === id);
 const stripEl = () => document.getElementById('h5-columns-strip');
 const columnEl = id => document.querySelector(`#h5-columns .h5-column[data-pane-id="${id}"]`);
-const reducedMotion = () => { try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } };
 const openOf = columns => columns.ids.filter(id => !columns.closing.includes(id));
 // While a column is maximized, the other columns stay mounted and connected at the width they had (so their pages see no resize and their
 // terminals keep their size), out of sight under the maximized one; `frozen` keeps those widths and the strip's sideways scroll, measured just before.
@@ -404,7 +404,7 @@ const STRIP_SCROLLBAR = {
 // No scroll snapping: Chrome snaps a programmatic scroll in its direction to the next column start, even with `proximity`, so every small sideways
 // swipe forwarded from a pane (scrollBy of a few px) would jump a whole column, and `mandatory` pulls small native scrolls back. The strip scrolls freely.
 // The edge shadows: on this dark page a black fade hardly shows, so the hidden side gets a light fade with a 1px line at the very edge.
-const EDGE = { position: 'absolute', top: 0, width: 32, pointerEvents: 'none', zIndex: 1, transition: 'opacity .15s', '@media (prefers-reduced-motion: reduce)': { transition: 'none' } };
+const EDGE = { position: 'absolute', top: 0, width: 32, pointerEvents: 'none', zIndex: 1, transition: 'opacity .15s', [REDUCED]: { transition: 'none' } };
 
 const HIDE_PAGE = {
   'html[data-columns] #h5-app, html[data-columns] #h5-tasks, html[data-columns] #h5-agent, html[data-columns] #h5-mindmap': { display: 'none !important' },
@@ -955,7 +955,7 @@ const DRAG_SX = theme => ({
   },
   '& .h5-column-head-float-body > .h5-column-head': { height: '100%' },
   '& .h5-column-head-float-lifted': { transform: 'scale(1.02)', boxShadow: `${theme.shadows[8]}, 0 0 0 1px ${alpha(theme.palette.primary.main, 0.45)}` },
-  '@media (prefers-reduced-motion: reduce)': { '& .h5-column-head-float-body': { transition: 'none' } },
+  [REDUCED]: { '& .h5-column-head-float-body': { transition: 'none' } },
 });
 const NO_FRAME_POINTER = { 'html[data-column-drag] #h5-columns iframe': { pointerEvents: 'none' } };
 
@@ -1123,7 +1123,7 @@ export function ColumnStrip({ ui }) {
                     <Box component="iframe" src={paneUrl(id)} title={name ? `${label}: ${name}` : label} data-pane-id={id} data-dim={dim ? '' : undefined}
                       allow="clipboard-read; clipboard-write; microphone; screen-wake-lock" onLoad={event => ui.actions.columnLoaded(id, event.currentTarget)}
                       sx={{ flex: '1 1 auto', minHeight: 0, width: '100%', border: 0, display: 'block', bgcolor: 'background.default',
-                        filter: dim ? 'brightness(0.9)' : 'none', transition: 'filter 120ms ease-out', '@media (prefers-reduced-motion: reduce)': { transition: 'none' } }} />
+                        filter: dim ? 'brightness(0.9)' : 'none', transition: 'filter 120ms ease-out', [REDUCED]: { transition: 'none' } }} />
                   </Box>
                 );
               })}

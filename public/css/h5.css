@@ -23,6 +23,25 @@ body { -webkit-text-size-adjust: 100%; }
 .h5-sheet-panel { padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
 .h5-menu-panel { padding-bottom: max(12px, env(safe-area-inset-bottom)) !important; }
 
+/* Reduced motion, the global rule ("Motion" in docs/design/page-shell-and-columns.md). With the system's "reduce motion" on, no transition and no CSS
+   animation of the page moves: they end at once (their end state, and `animationend` still fires). The page's code asks scripts/h5-shell/motion.mjs,
+   the only other place that reads the setting (test/reduced-motion.test.js), and MUI's own motion goes with the theme (theme.mjs `themeFor`).
+   Named exceptions, where the motion carries the meaning or is not ours to stop:
+   - [data-motion="keep"]: an element that handles the setting itself and keeps only a short opacity fade (theme.mjs `SoftFade` on dialogs, menus,
+     sheets and their scrims; the notices; the sheets' drag, which follows the finger: direct manipulation is not animation);
+   - .MuiCircularProgress-root and .nb-spinner: a spinner keeps turning (the notebook's slower), it is what says "working";
+   - the terminal (.xterm): its cursor blinks as the person set it. */
+@media (prefers-reduced-motion: reduce) {
+  :not([data-motion="keep"], .MuiCircularProgress-root, .nb-spinner, .xterm, .xterm *),
+  :not([data-motion="keep"], .MuiCircularProgress-root, .nb-spinner, .xterm, .xterm *)::before,
+  :not([data-motion="keep"], .MuiCircularProgress-root, .nb-spinner, .xterm, .xterm *)::after {
+    transition-duration: 0s !important; transition-delay: 0s !important;
+    animation-duration: 0s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+  html .nb-spinner { animation-duration: 3s; }
+}
+
 /* --h5-height follows the visual viewport so the on-screen keyboard pushes the keys up instead of covering them. */
 .h5-app { position: fixed; inset: 0 0 auto 0; width: 100%; background: var(--h5-bg); height: var(--h5-height, 100dvh); display: flex; flex-direction: column;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }

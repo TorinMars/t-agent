@@ -3,13 +3,13 @@ import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import ButtonBase from '@mui/material/ButtonBase';
 import Divider from '@mui/material/Divider';
-import Drawer from '@mui/material/Drawer';
 import Popover from '@mui/material/Popover';
 import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
 import { DomIcon, t, terminalMark } from './common.jsx';
 import { overlay } from './Columns.jsx';
 import { TOUCH } from './theme.mjs';
+import { BottomSheet } from './BottomSheet.jsx';
 import { barsOf, buttonLabel, shownKeyOf, usageModel } from './plan-usage.mjs';
 import { shallowEqual } from './store.mjs';
 import { useStore } from './use-store.mjs';
@@ -191,13 +191,13 @@ function PlanUsageDetails({ ui, phone, open, anchor, busy, touch }) {
   const paper = { id: 'h5-usage-details', className: 'h5-usage-details', role: 'dialog', 'aria-labelledby': 'h5-usage-title' };
   if (phone) {
     return (
-      <Drawer anchor="bottom" open={open} onClose={close} ModalProps={{ disableScrollLock: true }}
+      <BottomSheet open={open} onClose={close} ModalProps={{ disableScrollLock: true }}
         slotProps={{
           backdrop: { sx: { bgcolor: 'rgba(0, 0, 0, 0.32)' } },
-          paper: { ...paper, 'data-layout': 'sheet', 'aria-modal': 'true', sx: { borderTopLeftRadius: 8, borderTopRightRadius: 8, maxHeight: '85vh', backgroundImage: overlay(16) } },
+          paper: { ...paper, 'data-layout': 'sheet', 'aria-modal': 'true', sx: { maxHeight: '85vh', backgroundImage: overlay(16) } },
         }}>
         {content}
-      </Drawer>
+      </BottomSheet>
     );
   }
   return (

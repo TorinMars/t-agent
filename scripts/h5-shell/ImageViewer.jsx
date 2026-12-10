@@ -7,6 +7,7 @@ import { named, t } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { counterText, createTapCloser, stepIndex, swipeAction } from './viewer-nav.mjs';
 import { FIT, actualScale, clampFree, clampView, detailScale, maxScale, pinch, stepScale, zoomAt, zoomPercent } from './zoom.mjs';
+import { REDUCED } from './motion.mjs';
 
 const PAD = 16; // px around a diagram at fit size
 const TAP_MOVE = 10; // px a finger may move and still tap
@@ -251,7 +252,7 @@ export function ImageViewer({ items, index = 0, onIndex, onClose }) {
           ref={setStage} className="h5-viewer-stage"
           onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
           onDragStart={event => event.preventDefault()}
-          sx={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none', cursor: view.s > 1.001 ? 'grab' : 'zoom-in', overscrollBehavior: 'none', '& .h5-viewer-smooth': { transition: 'transform .2s ease-out' }, '@media (prefers-reduced-motion: reduce)': { '& .h5-viewer-smooth': { transition: 'none' } } }}
+          sx={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none', cursor: view.s > 1.001 ? 'grab' : 'zoom-in', overscrollBehavior: 'none', '& .h5-viewer-smooth': { transition: 'transform .2s ease-out' }, [REDUCED]: { '& .h5-viewer-smooth': { transition: 'none' } } }}
         >
           {item.kind === 'img' ? (
             <img ref={content} src={item.src} alt={item.alt || ''} {...shared} onLoad={measure} style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain', transform, transformOrigin: 'center', display: 'block' }} />

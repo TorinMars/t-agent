@@ -27,7 +27,6 @@ import Tooltip from '@mui/material/Tooltip';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
-import useMediaQuery from '@mui/material/useMediaQuery';
 import { alpha } from '@mui/material/styles';
 import { DialogError, Pill, api, deviceParts, deviceText, errorText, named, t, useShared } from './common.jsx';
 import { baseOf } from './attention-feed.mjs';
@@ -63,6 +62,7 @@ import { AttentionRuns } from './AttentionRuns.jsx';
 import { AttentionGrant } from './AttentionGrant.jsx';
 import { hasRuns, normalizeRun, runsOn, wantLog } from './attention-runs.mjs';
 import { DIALOG_RADIUS, TOUCH } from './theme.mjs';
+import { REDUCED } from './motion.mjs';
 
 // T-Attention: the tasks agents and services report (through listener plugins, the `t-attention` CLI) and the user's own, in one list
 // ("Attention" in row 2). One design on both layouts ("One design on both layouts" in docs/design/page-attention.md): the same header, the same Home
@@ -166,7 +166,7 @@ function DetailsButton({ onClick }) {
 // The whole row is what a pointer acts on (its button opens the session, the Details button sits at its end), so the hover tint covers the row, laid
 // over the mark of the shown row, instead of only the row's button.
 const DETAILS_SX = theme => ({
-  '& .h5-attention-details': { opacity: 0, transition: 'opacity 120ms ease-out', '@media (prefers-reduced-motion: reduce)': { transition: 'none' } },
+  '& .h5-attention-details': { opacity: 0, transition: 'opacity 120ms ease-out', [REDUCED]: { transition: 'none' } },
   '&:hover .h5-attention-details, &:focus-within .h5-attention-details': { opacity: 1 },
   [`${TOUCH} .h5-attention-details`]: { opacity: 1 },
   '@media (hover: hover)': {
@@ -318,7 +318,7 @@ function Fold({ id, open, count, onToggle }) {
   return (
     <IconButton className="h5-attention-fold" data-id={id} {...named(label)} aria-expanded={open} onClick={() => onToggle(id)} sx={{ flex: '0 0 auto', mt: 0.25, mr: 0.5, color: 'text.secondary', gap: 0.25, typography: 'caption' }}>
       {open ? null : <Box component="span" className="h5-attention-fold-count" aria-hidden="true">{count}</Box>}
-      <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', transform: open ? 'rotate(90deg)' : 'none', transition: 'transform 120ms', '@media (prefers-reduced-motion: reduce)': { transition: 'none' } }}><Icon name="treeChevron" size={14} /></Box>
+      <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', transform: open ? 'rotate(90deg)' : 'none', transition: 'transform 120ms', [REDUCED]: { transition: 'none' } }}><Icon name="treeChevron" size={14} /></Box>
     </IconButton>
   );
 }
@@ -1433,7 +1433,7 @@ function HomeSections({ home, timed, closed, items, movable, showClosed, setShow
         <ButtonBase id="h5-attention-closed-toggle" className={movable ? 'h5-attention-drop' : undefined} data-group="closed" aria-expanded={showClosed} disabled={!count && !movable} onClick={() => setShowClosed(value => !value)} sx={{ ...HEAD_SX, pt: 0, width: '100%', justifyContent: 'flex-start', borderBottom: 1, borderColor: 'divider' }}>
           <Dot section="closed" />
           <span className="h5-attention-group-title">{t(`Done: ${home.done}`)}</span>
-          {count ? <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', transform: showClosed ? 'rotate(90deg)' : 'none', transition: 'transform 120ms', '@media (prefers-reduced-motion: reduce)': { transition: 'none' } }}><Icon name="treeChevron" size={14} /></Box> : null}
+          {count ? <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', transform: showClosed ? 'rotate(90deg)' : 'none', transition: 'transform 120ms', [REDUCED]: { transition: 'none' } }}><Icon name="treeChevron" size={14} /></Box> : null}
           {hintOf('closed')}
         </ButtonBase>
         {tree.length ? (
@@ -1579,7 +1579,6 @@ export function AttentionPanel({ state, ui }) {
   const attention = state.attention || {};
   const open = Boolean(attention.open);
   const side = Boolean(state.wide);
-  const reduced = useMediaQuery('(prefers-reduced-motion: reduce)');
   const [showClosed, setShowClosed] = useState(false);
   const [editing, setEditing] = useState(null); // the id of the task in the edit view
   const [reasoning, setReasoning] = useState(null); // the task whose Reject gets a reason added (the notice's "Add a reason")
@@ -1886,7 +1885,7 @@ export function AttentionPanel({ state, ui }) {
       <>
         <OutsidePress active={open} onPress={close} />
         <Drawer
-          variant="persistent" anchor="right" id="h5-attention-sheet" open={open} transitionDuration={reduced ? 0 : undefined}
+          variant="persistent" anchor="right" id="h5-attention-sheet" open={open}
           slotProps={{ paper: { className: 'h5-attention-panel', role: 'complementary', 'aria-labelledby': 'h5-attention-title', elevation: 16, 'data-view': calendar ? 'calendar' : 'list', onKeyDown: event => { if (event.key === 'Escape' && event.currentTarget.contains(event.target)) { event.stopPropagation(); close(); } }, sx: calendar ? SIDE_SHEET_CALENDAR : SIDE_SHEET } }}
         >
           {contents}
@@ -1898,7 +1897,7 @@ export function AttentionPanel({ state, ui }) {
   // edit view first.
   return (
     <Drawer
-      anchor="right" id="h5-attention-sheet" open={open} onClose={close} transitionDuration={reduced ? 0 : undefined}
+      anchor="right" id="h5-attention-sheet" open={open} onClose={close}
       ModalProps={{ disableScrollLock: true }}
       slotProps={{ paper: { className: 'h5-attention-panel', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'h5-attention-title', sx: { height: '100dvh', width: '100%', backgroundImage: 'none', display: 'flex', flexDirection: 'column', overflow: 'hidden', pt: 'env(safe-area-inset-top)', pb: 'env(safe-area-inset-bottom)' } } }}
     >

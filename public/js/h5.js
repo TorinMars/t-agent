@@ -4792,7 +4792,7 @@
   let flips = [];
   let movingTimer = 0;
   const finishFlips = () => { flips.forEach(animation => { try { animation.finish(); } catch { /* already gone */ } }); flips = []; };
-  const reducedMotion = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reducedMotion = () => Boolean(window.TAMotion && window.TAMotion.reduced()); // the page's one door to the setting (scripts/h5-shell/motion.mjs)
   // The bar keeps no height in the page layout: it is hidden until the draft box has the focus, and then it covers the terminal. Its outer height (the margin above it counts) is all `--h5-bar-extra`.
   function barOuterHeight() {
     const style = getComputedStyle(translateForm);

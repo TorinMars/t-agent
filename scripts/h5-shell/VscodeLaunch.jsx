@@ -19,9 +19,8 @@ import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogContentText from '@mui/material/DialogContentText';
 import DialogTitle from '@mui/material/DialogTitle';
-import { ThemeProvider } from '@mui/material/styles';
 import { api, deviceText, errorText, t } from './common.jsx';
-import { theme } from './theme.mjs';
+import { PageTheme } from './PageTheme.jsx';
 
 export const POLL_MS = 1500;
 export const WAIT_MS = 5 * 60 * 1000;
@@ -98,7 +97,7 @@ function askLicense(ui, engine, openTab) {
       const active = document.activeElement;
       if ((!active || active === document.body) && ui.actions && ui.actions.focusTerminal) ui.actions.focusTerminal();
     };
-    root.render(<ThemeProvider theme={theme}><LicenseDialog engine={engine} openTab={openTab} onDone={resolve} onExited={exited} /></ThemeProvider>);
+    root.render(<PageTheme><LicenseDialog engine={engine} openTab={openTab} onDone={resolve} onExited={exited} /></PageTheme>);
   });
 }
 

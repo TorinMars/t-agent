@@ -7,13 +7,11 @@ import ButtonBase from '@mui/material/ButtonBase';
 import Card from '@mui/material/Card';
 import Chip from '@mui/material/Chip';
 import Dialog from '@mui/material/Dialog';
-import Drawer from '@mui/material/Drawer';
 import IconButton from '@mui/material/IconButton';
 import LinearProgress from '@mui/material/LinearProgress';
 import List from '@mui/material/List';
 import ListItemButton from '@mui/material/ListItemButton';
 import Popover from '@mui/material/Popover';
-import Slide from '@mui/material/Slide';
 import Slider from '@mui/material/Slider';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
@@ -24,7 +22,8 @@ import { api, errorText, named, t, useShared } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import './learn-icons.mjs';
 import { readShared } from './shared-store.mjs';
-import { TOUCH } from './theme.mjs';
+import { MotionSlide, TOUCH } from './theme.mjs';
+import { BottomSheet } from './BottomSheet.jsx';
 import {
   MAX_WORDS, POSITION_KEY, RANGES, continueParts, decodePosition, formatTime, fromWhen, isToday, lineParts, makingText, mixSummary, nextIndex, normalizeSet,
   pickLatestSet, rangeKnown, rangeLabel, rangeOf, trackSeconds, wordSheet, wordsIn,
@@ -270,7 +269,7 @@ export function ListenPlayer({ phone, settings, setSettings, hush = false, onClo
     return (
       <>
         <Dialog id="h5-learn-listen" data-surface="learn:listen" open fullScreen onClose={leave} aria-labelledby="h5-learn-listen-title" sx={PHONE_ROOT}
-          slots={{ transition: Slide }} slotProps={{ transition: { direction: 'up' }, paper: { className: 'h5-learn-listen-page', sx: PAPER } }}>
+          slots={{ transition: MotionSlide }} slotProps={{ transition: { direction: 'up' }, paper: { className: 'h5-learn-listen-page', sx: PAPER } }}>
           <AppBar position="static" color="default" enableColorOnDark elevation={0} sx={{ borderBottom: 1, borderColor: 'divider', flexShrink: 0 }}>
             <Toolbar disableGutters sx={{ minHeight: 56, px: 0.5, gap: 0.5 }}>
               <IconButton id="h5-learn-listen-back" onClick={leave} {...named(t('Back'))}><Icon name="back" size={22} /></IconButton>
@@ -553,7 +552,8 @@ function WordSheet({ word, anchor, play, set, phone, hear, onClose }) {
             {play.started ? <IconButton id="h5-learn-listen-sheet-play" onClick={play.act.toggle} {...named(play.playing ? t('Pause') : t('Play'))}><Icon name={play.playing ? 'listenPause' : 'listenPlay'} size={24} /></IconButton> : null}
             <IconButton id="h5-learn-listen-sheet-close" onClick={onClose} {...named(t('Close'))}><Icon name="close" size={20} /></IconButton>
           </Box>
-          <Box aria-hidden="true" sx={{ width: 32, height: 4, borderRadius: 2, bgcolor: 'divider', mx: 'auto', my: 1.5 }} />
+          {/* The sheet's grip sits here, between the player and the word (BottomSheet's own grip is left out). */}
+          <Box aria-hidden="true" data-sheet-grip="" sx={{ width: 32, height: 4, borderRadius: 2, bgcolor: 'divider', mx: 'auto', my: 1.5 }} />
         </>
       ) : null}
       <Typography id="h5-learn-listen-word-title" variant="h5" component="h3" translate="no">{info.word}</Typography>
@@ -579,10 +579,10 @@ function WordSheet({ word, anchor, play, set, phone, hear, onClose }) {
   );
   if (phone) {
     return (
-      <Drawer id="h5-learn-listen-word-drawer" anchor="bottom" open onClose={onClose} ModalProps={{ keepMounted: false }} sx={theme => ({ zIndex: theme.zIndex.modal + 1 })}
-        slotProps={{ paper: { sx: { borderTopLeftRadius: 8, borderTopRightRadius: 8, backgroundImage: 'none', pb: 'env(safe-area-inset-bottom)' } } }}>
+      <BottomSheet id="h5-learn-listen-word-drawer" open onClose={onClose} grip={false} ModalProps={{ keepMounted: false }} sx={theme => ({ zIndex: theme.zIndex.modal + 1 })}
+        slotProps={{ paper: { sx: { backgroundImage: 'none', pb: 'env(safe-area-inset-bottom)' } } }}>
         {content}
-      </Drawer>
+      </BottomSheet>
     );
   }
   return (

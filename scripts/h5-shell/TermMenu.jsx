@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Button from '@mui/material/Button';
-import Drawer from '@mui/material/Drawer';
-import Fade from '@mui/material/Fade';
+import { BottomSheet } from './BottomSheet.jsx';
 import List from '@mui/material/List';
 import ListItemButton from '@mui/material/ListItemButton';
 import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
 import Typography from '@mui/material/Typography';
 import { t } from './common.jsx';
-import { TOUCH } from './theme.mjs';
+import { MotionFade, TOUCH } from './theme.mjs';
 import { menuDetail } from './usage-track.mjs';
 
 const POPUP_MARGIN = 8; // the popup keeps this far from the edges of what can be seen
@@ -86,7 +85,7 @@ function SessionPopup({ menu, ui, keepFocus }) {
       // It fades in and does not grow (Menu's default): an item that moves under a pointer gets the mouse-down while the next item gets the mouse-up, and the
       // browser then sends the click to the list, so the press is lost. It goes at once: its items are gone with the state, and the rename field must be
       // alone when it takes the focus.
-      slots={{ transition: Fade }}
+      slots={{ transition: MotionFade }}
       transitionDuration={{ enter: 120, exit: 0 }}
       // "Rename" hands the focus to the name field in the task list: the "⋯" that opened the popup must not take it back.
       disableRestoreFocus={keepFocus}
@@ -120,9 +119,9 @@ export function TermMenu({ state, ui }) {
   return (
     <>
       <SessionPopup menu={shown && shown.anchor ? shown : null} ui={ui} keepFocus={keepFocus} />
-      <Drawer
-        anchor="bottom" id="h5-term-menu" open={Boolean(menu)} onClose={() => ui.actions.menuCancel()}
-        slotProps={{ paper: { className: 'h5-menu-panel', sx: { ...placement, borderRadius: '16px 16px 0 0', p: 1.5, backgroundImage: 'none', maxHeight: '80vh' } } }}
+      <BottomSheet
+        id="h5-term-menu" open={Boolean(menu)} onClose={() => ui.actions.menuCancel()} grip={{ mt: -1, pt: 1, pb: 1 }}
+        slotProps={{ paper: { className: 'h5-menu-panel', sx: { ...placement, p: 1.5, backgroundImage: 'none', maxHeight: '80vh' } } }}
         aria-labelledby="h5-term-menu-title"
         ModalProps={{ disableRestoreFocus: keepFocus }}
       >
@@ -140,7 +139,7 @@ export function TermMenu({ state, ui }) {
             <Button id="h5-term-menu-cancel" className="h5-menu-cancel" onClick={() => ui.actions.menuCancel()} fullWidth sx={{ mt: 1 }}>{t('Cancel')}</Button>
           </>
         ) : null}
-      </Drawer>
+      </BottomSheet>
     </>
   );
 }

@@ -9,7 +9,6 @@ import List from '@mui/material/List';
 import ListItem from '@mui/material/ListItem';
 import ListItemButton from '@mui/material/ListItemButton';
 import ListItemText from '@mui/material/ListItemText';
-import Slide from '@mui/material/Slide';
 import TextField from './TextField.jsx';
 import Toolbar from '@mui/material/Toolbar';
 import Typography from '@mui/material/Typography';
@@ -35,6 +34,7 @@ import { useVoiceEnabled } from './VoiceSettings.jsx';
 import { AlibabaCloudGroup, ClaudeGroup, DeepSeekGroup, GlmGroup, MainEngineGroup, SecurityGroup, SoundGroup, TencentCloudGroup, TranslationGroup } from './SettingsGroups.jsx';
 import { PluginsGroup } from './PluginMarketGroup.jsx';
 import { refreshEnvironment, useEnvironmentSummary } from './EnvironmentCompare.jsx';
+import { MotionSlide } from './theme.mjs';
 
 // The address this page was opened at, to come back to after a login or a switch: `/` or `/h5` (an iPhone Home Screen app starts at /h5).
 const pagePath = () => (/^\/h5(\/|$)/.test(location.pathname) ? '/h5' : '/');
@@ -474,7 +474,7 @@ function PhonePage({ state, ui, groups, current, choose, back, close, pane, sear
       </Dialog>
       <Dialog
         id="h5-settings-page" open={Boolean(current)} keepMounted fullScreen onClose={back} aria-labelledby="h5-settings-page-title"
-        slots={{ transition: Slide }} slotProps={{ transition: { direction: 'left', onEntered: entered }, paper: { className: 'h5-sheet-panel', sx: { backgroundImage: 'none', bgcolor: 'background.default' } } }}
+        slots={{ transition: MotionSlide }} slotProps={{ transition: { direction: 'left', onEntered: entered }, paper: { className: 'h5-sheet-panel', sx: { backgroundImage: 'none', bgcolor: 'background.default' } } }}
       >
         <AppBar position="static" color="default" enableColorOnDark elevation={0} className="h5-sheet-header" sx={{ borderBottom: 1, borderColor: 'divider' }}>
           <Toolbar disableGutters sx={{ minHeight: 56, px: 0.5, gap: 0.5 }}>

@@ -44,6 +44,7 @@ import {
   dwellProgress, dwellStep, gestureArea, glideTarget, handleAxis, handleCentre, heldStill, intersect, joinSelection, parsePlace, programReports, scrollSpeed,
   scrollStep, selectionRange, serializePlace, snapPlace, springPull, springSpeed, stretchProgress, stretchShape,
 } from './mouse-ball-model.mjs';
+import { REDUCED, prefersReducedMotion as reducedMotion } from './motion.mjs';
 
 const RING_R = 29; // the dwell ring, just outside the ball
 const RING = 2 * Math.PI * RING_R;
@@ -66,7 +67,6 @@ const HINT_MS = 4000;
 const HINT_TEXT = { right: 'Drag to scroll, slide left for the mouse', left: 'Drag to scroll, slide right for the mouse' };
 const MOVE_TEXT = 'Let go: it snaps to the nearest edge'; // the pill while the handle is moved
 const STATUS = { wait: 'Hold still to press', page: 'Selecting in the page', program: 'Mouse sent to the program' }; // what the ball is doing, shown at the top of the terminal
-const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const trackingOf = term => (term.modes ? term.modes.mouseTrackingMode : 'none');
 const rectOf = el => { const r = el.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; };
 function viewportRect() {
@@ -774,7 +774,7 @@ const BALL = theme => ({
   '&[data-state="glide"]': { transition: theme.transitions.create(['transform', 'opacity'], { duration: GLIDE_MS, easing: theme.transitions.easing.easeIn }) },
   '& .h5-mouse-ball-ring': { position: 'absolute', left: -6, top: -6, width: 64, height: 64, overflow: 'visible', pointerEvents: 'none', transform: 'rotate(-90deg)' },
   '& .h5-mouse-ball-ring circle': { fill: 'none', stroke: theme.palette.primary.main, strokeWidth: 3, strokeDasharray: RING, strokeDashoffset: RING, opacity: 0 },
-  '@media (prefers-reduced-motion: reduce)': { '&[data-state="glide"]': { transition: 'none' } },
+  [REDUCED]: { '&[data-state="glide"]': { transition: 'none' } },
 });
 const OVERLAY = theme => ({
   position: 'fixed', left: 0, top: 0, width: '100%', height: '100%', zIndex: theme.zIndex.speedDial, pointerEvents: 'none', overflow: 'visible', display: 'none',
@@ -834,7 +834,7 @@ const HANDLE_BOX = theme => ({
   '&[data-state="snap"] .h5-mouse-handle-bar': {
     transition: theme.transitions.create(['left', 'top', 'width', 'height', 'border-radius', 'background-color', 'border-color', 'box-shadow'], { duration: SNAP_MS, easing: theme.transitions.easing.easeOut }),
   },
-  '@media (prefers-reduced-motion: reduce)': {
+  [REDUCED]: {
     '&[data-state="snap"], &[data-state="snap"] .h5-mouse-handle-bar, &[data-state="spring"], &[data-state="spring"] .h5-mouse-handle-bar': { transition: 'none' },
   },
 });

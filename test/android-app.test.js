@@ -282,6 +282,11 @@ test('notifications: a foreground service of the type remoteMessaging keeps a lo
   assert.match(service, /readTimeoutMs = PollWait\.readTimeoutMs\(asked\)/);
   assert.match(service, /registerDefaultNetworkCallback/);
   assert.match(service, /PollWait\.Outcome\.NETWORK_CHANGED/);
+  // A cut needs evidence (two failures of an idle-cut kind): the failure's kind comes from the call and the answer's status, and the ceilings of the old rule are dropped once.
+  assert.match(service, /PollFailure\.http\(it\.status\)[^\n]*poll\.failure/);
+  assert.match(service, /PollWait\.upgradeStored\(waits, waits\.keys\(\), WAIT_KEY_PREFIX\)/);
+  assert.match(read(path.join(KOTLIN, 'Platform.kt')), /failure = PollFailure\.of\(e\)/);
+  assert.doesNotMatch(read(path.join(CORE, 'PollWait.kt')), /minOf\(elapsedS, askedS\)/);
   assert.match(service, /X-T-Agent-Device/);
   assert.match(service, /"T-AgentAndroid\/" \+ BuildConfig\.VERSION_NAME/);
   assert.match(service, /CookieManager\.getInstance\(\)\.getCookie\(base\)/);

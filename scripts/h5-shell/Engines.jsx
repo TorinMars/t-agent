@@ -11,10 +11,9 @@ import IconButton from '@mui/material/IconButton';
 import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
 import Paper from '@mui/material/Paper';
-import Collapse from '@mui/material/Collapse';
 import Typography from '@mui/material/Typography';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
-import { DeviceName, Pill, api, confirmAsk, deviceText, errorText, named, t } from './common.jsx';
+import { DeviceName, Pill, Reveal, api, confirmAsk, deviceText, errorText, named, t } from './common.jsx';
 import { Actions, EngineDialog, Feedback, Field, Group, Hint, Section, SubHeading, SwitchRow, digitsOnly, failure, useFeedback } from './Form.jsx';
 import { Icon } from './Icons.jsx';
 import { ServiceLinksSection, UnlinkDialog, linkEngineKey, readLinks } from './ServiceLinks.jsx';
@@ -472,9 +471,9 @@ function Advanced({ open, onToggle, children }) {
           <ExpandMoreIcon aria-hidden="true" sx={{ color: 'text.secondary', transition: 'transform 150ms', transform: open ? 'rotate(180deg)' : 'none' }} />
         </ButtonBase>
       </SubHeading>
-      <Collapse in={open} id="h5-devices-advanced" unmountOnExit={false}>
+      <Reveal in={open} id="h5-devices-advanced" unmountOnExit={false}>
         <Box className="h5-devices-advanced-body" sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1, pb: 1.5 }}>{children}</Box>
-      </Collapse>
+      </Reveal>
     </Section>
   );
 }

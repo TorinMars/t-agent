@@ -199,7 +199,7 @@ function Card({ notice, now, leaving, role, onOpen, onDismiss, onRun }) {
         animation: `${slideLeft} 0.28s cubic-bezier(0.2, 0.9, 0.3, 1)`, [REDUCED]: { animation: `${fade} 0.18s` },
         '&[data-leaving="true"]': { animation: `${fadeOut} ${LEAVE_MS}ms forwards`, pointerEvents: 'none' },
         '& .h5-notice-close': { opacity: 0 }, '&:hover .h5-notice-close, &:focus-within .h5-notice-close': { opacity: 1 },
-        '& .h5-notice-buttons': { maxHeight: 0, opacity: 0, overflow: 'hidden', mt: 0, transition: 'max-height 0.15s, opacity 0.15s, margin 0.15s', [REDUCED]: { transition: 'none' } },
+        '& .h5-notice-buttons': { maxHeight: 0, opacity: 0, overflow: 'hidden', mt: 0, transition: 'opacity 0.15s', [REDUCED]: { transition: 'none' } }, // the room comes at once, the buttons fade in
         '&:hover .h5-notice-buttons, &:focus-within .h5-notice-buttons': { maxHeight: 40, opacity: 1, mt: 1, overflow: 'visible' },
       })}
     >

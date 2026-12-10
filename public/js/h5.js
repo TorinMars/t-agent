@@ -2857,14 +2857,25 @@
     mindmapView.style.height = `${Math.max(0, bottom - offset)}px`;
     mindmapView.toggleAttribute('data-keyboard', !pointerMode() && keyboardOpen);
   }
+  // A destination ("Destinations" in docs/design/page-motion.md): the view fades through in, and once closed it fades out quickly, inert, before it
+  // is taken away (the state has changed at once). `mindmapLeaving` ends that fade at once when the view opens again meanwhile.
+  let mindmapLeaving = null;
   function closeMindmaps() {
     if (!mindmap) return;
-    mindmap.destroy();
+    const view = mindmap;
     mindmap = null;
-    mindmapView.hidden = true;
-    mindmapView.style.height = mindmapView.style.top = '';
     window.visualViewport?.removeEventListener('resize', fitMindmapView);
     window.visualViewport?.removeEventListener('scroll', fitMindmapView);
+    const finish = () => {
+      if (mindmapLeaving === finish) mindmapLeaving = null;
+      view.destroy();
+      if (mindmap) return; // opened again meanwhile: the view is the new one's
+      mindmapView.inert = false;
+      mindmapView.hidden = true;
+      mindmapView.style.height = mindmapView.style.top = '';
+    };
+    const fade = window.TAMotion && window.TAMotion.pageOut ? window.TAMotion.pageOut(mindmapView) : null;
+    if (fade) { mindmapView.inert = true; mindmapLeaving = finish; fade.onfinish = fade.oncancel = () => { if (mindmapLeaving === finish) finish(); }; } else finish();
     ui.set({ mindmapLayers: [], mindmapOpen: false });
   }
   ui.actions.closeMindmaps = () => { if (mindmap) { void mindmap.flush(); closeMindmaps(); } }; // the bottom navigation's other destinations (a waiting save is sent)
@@ -2875,6 +2886,8 @@
     if (PANE) { PANE.post('mindmaps'); return; }
     if (columnsShown() && ui.actions.showColumnsTab) { ui.actions.showColumnsTab('maps'); return; }
     if (!isWide()) closeTasks();
+    if (mindmapLeaving) mindmapLeaving(); // the last view's fade out ends now
+    mindmapView.inert = false;
     mindmapView.hidden = false;
     window.visualViewport?.addEventListener('resize', fitMindmapView);
     window.visualViewport?.addEventListener('scroll', fitMindmapView);
@@ -2883,6 +2896,7 @@
     mindmap = MindMap.mount(mindmapView, { onClose: closeMindmaps, notify: (message, kind) => tell(message, kind), onLayers: layers => ui.set({ mindmapLayers: layers }), sources: list });
     ui.set({ mindmapOpen: true });
     fitMindmapView();
+    if (window.TAMotion && window.TAMotion.pageIn) window.TAMotion.pageIn(mindmapView);
   }
   ui.actions.openMindmaps = openMindmaps;
   // The Mind maps tab of the multi-column view (Columns.jsx `MapsTab`): the same view, mounted inside the tab's area right of the navigation rail

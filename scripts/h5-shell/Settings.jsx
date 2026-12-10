@@ -34,7 +34,8 @@ import { useVoiceEnabled } from './VoiceSettings.jsx';
 import { AlibabaCloudGroup, ClaudeGroup, DeepSeekGroup, GlmGroup, MainEngineGroup, SecurityGroup, SoundGroup, TencentCloudGroup, TranslationGroup } from './SettingsGroups.jsx';
 import { PluginsGroup } from './PluginMarketGroup.jsx';
 import { refreshEnvironment, useEnvironmentSummary } from './EnvironmentCompare.jsx';
-import { MotionSlide } from './theme.mjs';
+import { FadeThrough, MotionSlide } from './theme.mjs';
+import { useLeaveWith, usePageMotion, usePresence } from './motion.mjs';
 
 // The address this page was opened at, to come back to after a login or a switch: `/` or `/h5` (an iPhone Home Screen app starts at /h5).
 const pagePath = () => (/^\/h5(\/|$)/.test(location.pathname) ? '/h5' : '/');
@@ -307,11 +308,14 @@ function GroupList({ groups, current, wide, onChoose }) {
 export function SettingsDrawer({ state, ui }) {
   // A target is used once: the page opened again later (the gear, or `settingsOpen` set directly) starts without it.
   useEffect(() => { if (!state.settingsOpen && state.settingsTarget) ui.set({ settingsTarget: null }); }, [state.settingsOpen]); // eslint-disable-line react-hooks/exhaustive-deps -- only a closed page drops it
-  if (!state.settingsOpen) return null;
-  return <SettingsPage state={state} ui={ui} />;
+  // A destination: it fades through in, and once closed it stays drawn (inert) for its short fade out ("Destinations" in docs/design/page-motion.md).
+  const open = Boolean(state.settingsOpen);
+  const [present, done] = usePresence(open);
+  if (!present) return null;
+  return <SettingsPage state={state} ui={ui} open={open} done={done} />;
 }
 
-function SettingsPage({ state, ui }) {
+function SettingsPage({ state, ui, open, done }) {
   const wide = Boolean(state.wide);
   const request = useMemo(() => {
     const target = state.settingsTarget && settingsTarget(state.settingsTarget.id);
@@ -393,12 +397,13 @@ function SettingsPage({ state, ui }) {
       </GroupShown.Provider>
     </SettingsNav.Provider>
   );
-  return wide ? <WidePage state={state} ui={ui} groups={groups} current={current} choose={choose} close={close} pane={pane} search={search}>{tree}</WidePage>
-    : <PhonePage state={state} ui={ui} groups={groups} current={current} choose={choose} back={() => setChosen(null)} close={close} pane={pane} search={search}>{tree}</PhonePage>;
+  return wide ? <WidePage state={state} ui={ui} groups={groups} current={current} choose={choose} close={close} pane={pane} search={search} open={open} done={done}>{tree}</WidePage>
+    : <PhonePage state={state} ui={ui} groups={groups} current={current} choose={choose} back={() => setChosen(null)} close={close} pane={pane} search={search} open={open} done={done}>{tree}</PhonePage>;
 }
 
-function WidePage({ state, ui, groups, current, choose, close, pane, search, children }) {
+function WidePage({ state, ui, groups, current, choose, close, pane, search, open, done, children }) {
   const root = useRef(null);
+  usePageMotion(open, 'h5-settings', done);
   // The focus moves into the page (the chosen group of the list) and goes back to the button that opened it when the page closes.
   useEffect(() => {
     const opener = document.activeElement;
@@ -444,7 +449,9 @@ const AppTitle = ({ id, children, focusable = false }) => (
   <Typography id={id} variant="h6" component="h1" noWrap tabIndex={focusable ? -1 : undefined} sx={{ flex: '1 1 auto', minWidth: 0, outline: 'none' }}>{children}</Typography>
 );
 
-function PhonePage({ state, ui, groups, current, choose, back, close, pane, search, children }) {
+const LEAVE_WITH = ['h5-settings-page']; // a group's page over the list fades out with Settings
+function PhonePage({ state, ui, groups, current, choose, back, close, pane, search, open, done, children }) {
+  useLeaveWith(open, LEAVE_WITH);
   const info = current ? groupInfo(current) : null;
   // The title of the group's page is what was last shown, so it does not go blank while the page slides away.
   const lastTitle = useRef('');
@@ -452,7 +459,8 @@ function PhonePage({ state, ui, groups, current, choose, back, close, pane, sear
   const entered = () => { const title = document.getElementById('h5-settings-page-title'); if (title) title.focus({ preventScroll: true }); };
   return (
     <>
-      <Dialog id="h5-settings" open fullScreen onClose={close} aria-labelledby="h5-settings-title" slotProps={{ paper: { className: 'h5-sheet-panel h5-settings-page', 'data-layout': 'phone', sx: { backgroundImage: 'none' } } }}>
+      <Dialog id="h5-settings" open={open} fullScreen onClose={close} aria-labelledby="h5-settings-title" slots={{ transition: FadeThrough }}
+        slotProps={{ transition: { onExited: done }, paper: { className: 'h5-sheet-panel h5-settings-page', 'data-layout': 'phone', sx: { backgroundImage: 'none' } } }}>
         <AppBar position="static" color="default" enableColorOnDark elevation={0} className="h5-sheet-header" sx={{ borderBottom: 1, borderColor: 'divider' }}>
           <Toolbar disableGutters sx={{ minHeight: 56, px: 0.5, gap: 0.5 }}>
             <IconButton id="h5-close-settings" onClick={close} {...named(t('Close'))}><Icon name="back" size={22} /></IconButton>

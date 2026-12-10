@@ -10,7 +10,6 @@ import DialogContentText from '@mui/material/DialogContentText';
 import DialogTitle from '@mui/material/DialogTitle';
 import Checkbox from '@mui/material/Checkbox';
 import Chip from '@mui/material/Chip';
-import Collapse from '@mui/material/Collapse';
 import Drawer from '@mui/material/Drawer';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import IconButton from '@mui/material/IconButton';
@@ -28,7 +27,7 @@ import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
-import { DialogError, Pill, api, deviceParts, deviceText, errorText, named, t, useShared } from './common.jsx';
+import { DialogError, Pill, Reveal, api, deviceParts, deviceText, errorText, named, t, useShared } from './common.jsx';
 import { baseOf } from './attention-feed.mjs';
 import { needsTotal, requestKey, sendAnswer } from './attention-browser-requests.mjs';
 import { BrowserRequestCard } from './AttentionBrowserRequests.jsx';
@@ -41,6 +40,7 @@ import { Icon } from './Icons.jsx';
 import { copyText } from './copy-text.mjs';
 import { AttentionGuide } from './AttentionGuide.jsx';
 import { DRAG_SX, useListDrag } from './list-drag.jsx';
+import { useListMotion } from './list-motion.mjs';
 import {
   MAX_INDENT, PRIORITIES, PRIORITY_LABELS, REMIND_STATUSES, STATUSES, STATUS_LABELS, buildTree, childrenOf, collapseId, contextFilePath, contextOf, engineOf, groupItems,
   groupOf, hasTree, homeDetail, homeGroups, isShownSession, jumpBack, keyOf, moveLocal, onThisMachine, overdue, parentChoices, parseKey, patchFor, readCollapsed, rollbackItems,
@@ -61,7 +61,7 @@ import { AttentionSearch } from './AttentionSearch.jsx';
 import { AttentionRuns } from './AttentionRuns.jsx';
 import { AttentionGrant } from './AttentionGrant.jsx';
 import { hasRuns, normalizeRun, runsOn, wantLog } from './attention-runs.mjs';
-import { DIALOG_RADIUS, TOUCH } from './theme.mjs';
+import { DIALOG_RADIUS, FadeThrough, TOUCH } from './theme.mjs';
 import { REDUCED } from './motion.mjs';
 
 // T-Attention: the tasks agents and services report (through listener plugins, the `t-attention` CLI) and the user's own, in one list
@@ -1184,7 +1184,7 @@ function EditDialog({ item, items, fields, movable, tag, owner, state, wide, ui,
             </Box>
             <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', flex: '0 0 auto', color: 'text.secondary', transform: moreOpen ? 'rotate(180deg)' : 'none' }}><Icon name="down" size={16} /></Box>
           </ButtonBase>
-          <Collapse in={moreOpen} unmountOnExit>
+          <Reveal in={moreOpen} unmountOnExit>
             <Box id="h5-attention-edit-more" sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1.5 }}>
               {/* The link: an http(s) address or a page path of this app; the server checks it (a refusal shows its message in the error line). */}
               <Field
@@ -1235,7 +1235,7 @@ function EditDialog({ item, items, fields, movable, tag, owner, state, wide, ui,
                 </>
               ) : null}
             </Box>
-          </Collapse>
+          </Reveal>
         </Box>
         {steps.length ? (
           <Box id="h5-attention-edit-move" role="group" aria-label={t('Order')} sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
@@ -1462,6 +1462,8 @@ function ListState({ id, icon, title, hint, children }) {
 }
 
 // The scrolling list of the sections. It is drawn inside the sheet, so the drag (and its touchmove guard) is set up when the list is there.
+const PAGE_TRANSITION = { transition: FadeThrough };
+const ATTENTION_MOTION = { rows: '.h5-attention-node[data-key]', key: el => el.dataset.key, quiet: '', strip: ['data-key', 'data-movable'] };
 function GroupList({ ui, attention, groups, home, timed, lineOf, laterOf, items, fieldsOf, movable, movableOf, tagOf, nameOf, dismiss, showClosed, setShowClosed, collapsed, toggleCollapsed, onOpen, act, busy, move, open, requests, onAnswerRequest, busyOf, sessionOf: sessionFor, shownOf, jump, hint }) {
   const listRef = useRef(null);
   const hostRef = useRef(null);
@@ -1470,6 +1472,7 @@ function GroupList({ ui, attention, groups, home, timed, lineOf, laterOf, items,
   moveRef.current = move;
   const spec = useMemo(() => attentionDrag(moveRef), []);
   const drag = useListDrag(listRef, hostRef, liveRef, ui, spec);
+  useListMotion(listRef, ATTENTION_MOTION); // rows that come, go, move and fold ("List motion" in docs/design/page-motion.md), after the drag's own slide
   const ctx = { ui, onOpen, fields: fieldsOf, movable: movableOf, tagOf, nameOf, dismiss, act, busy, collapsed, toggleCollapsed, hold: movable ? drag.hold : null, sessionOf: sessionFor, shownOf, jump, lineOf, laterOf };
   const failed = attention.status === 'ready' && Array.isArray(attention.failed) ? attention.failed : [];
   const offline = attention.status === 'ready' && Array.isArray(attention.offline) ? attention.offline : [];
@@ -1893,11 +1896,11 @@ export function AttentionPanel({ state, ui }) {
       </>
     );
   }
-  // A phone: a full-screen page that comes in from the right, with a back arrow. It is a modal: Escape, the Android back button (back.mjs) close it, the
-  // edit view first.
+  // A phone: a full-screen page with a back arrow, a destination of the bottom navigation that fades through in and out ("Destinations" in
+  // docs/design/page-motion.md). It is a modal: Escape, the Android back button (back.mjs) close it, the edit view first.
   return (
     <Drawer
-      anchor="right" id="h5-attention-sheet" open={open} onClose={close}
+      anchor="right" id="h5-attention-sheet" open={open} onClose={close} slots={PAGE_TRANSITION}
       ModalProps={{ disableScrollLock: true }}
       slotProps={{ paper: { className: 'h5-attention-panel', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'h5-attention-title', sx: { height: '100dvh', width: '100%', backgroundImage: 'none', display: 'flex', flexDirection: 'column', overflow: 'hidden', pt: 'env(safe-area-inset-top)', pb: 'env(safe-area-inset-bottom)' } } }}
     >

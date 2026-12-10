@@ -35,6 +35,7 @@ import androidx.core.view.ViewCompat
 import local.tagent.android.core.AppToggle
 import local.tagent.android.core.Area
 import local.tagent.android.core.BallEdge
+import local.tagent.android.core.BallSize
 import local.tagent.android.core.BallEvent
 import local.tagent.android.core.BallGestures
 import local.tagent.android.core.BallPlace
@@ -54,7 +55,6 @@ import local.tagent.android.core.NodeKind
 import local.tagent.android.core.NodeRead
 import local.tagent.android.core.PickReport
 import local.tagent.android.core.PressPick
-import local.tagent.android.core.Reach
 import local.tagent.android.core.Region
 import local.tagent.android.core.RegionRules
 import local.tagent.android.core.SwipeRules
@@ -231,7 +231,15 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
     // ---- FloatBallHub.Listener ----
 
     override fun settingsChanged() {
-        if (::settings.isInitialized) refresh()
+        if (!::settings.isInitialized) return
+        refresh()
+        // A line at rest takes the touch box chosen now at once; one in use (a finger on it, the ball out) takes it when it settles back (applyRest).
+        if (view != null && lineDock.docked && !busy()) applyRest()
+    }
+
+    /** App settings shows the line's touch box while a size is being chosen (an outline of the box on the line at rest), and hides it after. */
+    override fun showBox(on: Boolean) {
+        view?.showBox = on
     }
 
     // ---- The window ----
@@ -365,8 +373,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         centreY = y
         lineDock = dock
         if (dock.docked) {
-            val raw = LineLook.box(dock, y, area(), density)
-            val box = Area(raw.left.roundToInt().toFloat(), raw.top.roundToInt().toFloat(), raw.right.roundToInt().toFloat(), raw.bottom.roundToInt().toFloat())
+            val box = lineBoxAt(dock, y)
             layout.width = box.width.roundToInt()
             layout.height = box.height.roundToInt()
             layout.x = box.left.roundToInt()
@@ -386,9 +393,15 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         }
     }
 
+    /** The line's touch box at [dock] for a ball height [y], in whole px, of the size chosen in App settings (read now, so a change shows at once). */
+    private fun lineBoxAt(dock: EdgeDock, y: Float): Area {
+        val raw = LineLook.box(dock, y, area(), density, settings.size(BallSize.LINE_WIDTH).toFloat(), settings.size(BallSize.LINE_HEIGHT).toFloat())
+        return Area(raw.left.roundToInt().toFloat(), raw.top.roundToInt().toFloat(), raw.right.roundToInt().toFloat(), raw.bottom.roundToInt().toFloat())
+    }
+
     /**
      * Asks the system to keep [part] (the view's own coordinates; null: nothing) out of its Back gesture, so a slide inward from the line is the ball's
-     * swipe and not Back ("Limits" in the design document: the system may ignore it). The box is 64 dp tall, far under the 200 dp the system allows.
+     * swipe and not Back ("Limits" in the design document: the system may ignore it). The box is at most 160 dp tall ([BallSize.LINE_HEIGHT]), under the 200 dp the system allows.
      */
     private fun keepClear(ball: BallView, part: Area?) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
@@ -409,8 +422,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         val layout = params ?: return
         val dock = lineDock
         if (!dock.docked) return
-        val raw = LineLook.box(dock, y, area(), density)
-        val box = Area(raw.left.roundToInt().toFloat(), raw.top.roundToInt().toFloat(), raw.right.roundToInt().toFloat(), raw.bottom.roundToInt().toFloat())
+        val box = lineBoxAt(dock, y)
         centreY = y
         layout.y = box.top.roundToInt()
         lineBox = box
@@ -597,13 +609,12 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
 
     /**
      * What this touch needs to know ("Recognition follows the assignment" in the design document): the recognition of the gestures as they are set now,
-     * and each way's long threshold from the room the finger has to the screen's edge (none where a lane has one action only).
+     * and each way's long threshold from the distance chosen for it and the room the finger has to the screen's edge (none where a lane has one action
+     * only). Read at each touch, so a change in App settings takes effect at the next one.
      */
     private fun plan(x: Float, y: Float): TouchPlan {
         val r = BallGestures.recognition(assignment)
-        val s = screen()
-        fun long(split: Boolean, room: Float): Float? = if (split) SwipeRules.longAt(room, density) else null
-        return TouchPlan(r, Reach(left = long(r.sideSplit, x - s.left), right = long(r.sideSplit, s.right - x), up = long(r.upSplit, y - s.top), down = long(r.downSplit, s.bottom - y)))
+        return TouchPlan(r, SwipeRules.reach(r, x, y, screen(), density, settings.longDistances))
     }
 
     private val tick = Runnable {

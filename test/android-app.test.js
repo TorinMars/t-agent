@@ -991,7 +991,12 @@ test('the floating ball at an edge is a thin line: the numbers, the narrow windo
   assert.match(view, /LineLook\.radiusPx\(scale\)/);
   const service = read(path.join(KOTLIN, 'FloatBallService.kt')).split('\n').filter(line => !/^\s*(\/\/|\/\*|\*)/.test(line)).join('\n');
   // The window is the line's narrow box at rest (so the rest of the edge stays the app's) and the ball's 48 dp one while the ball is out.
-  assert.match(service, /val box = Area\(raw\.left\.roundToInt\(\)/);
+  assert.match(service, /return Area\(raw\.left\.roundToInt\(\)/);
+  assert.match(service, /val box = lineBoxAt\(dock, y\)/);
+  // The touch box and the long distances are the ones chosen in App settings, read when the window is placed and at each touch.
+  assert.match(service, /LineLook\.box\(dock, y, area\(\), density, settings\.size\(BallSize\.LINE_WIDTH\)\.toFloat\(\), settings\.size\(BallSize\.LINE_HEIGHT\)\.toFloat\(\)\)/);
+  assert.match(service, /SwipeRules\.reach\(r, x, y, screen\(\), density, settings\.longDistances\)/);
+  assert.match(service, /if \(view != null && lineDock\.docked && !busy\(\)\) applyRest\(\)/);
   assert.match(service, /layout\.width = box\.width\.roundToInt\(\)/);
   assert.match(service, /layout\.width = windowPx/);
   // A touch on the line brings the ball out before the gesture reads it, in the same window; the points stay the raw screen ones.

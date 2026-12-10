@@ -31,7 +31,7 @@ object Fixtures {
     fun parsed(vararg changes: Pair<String, String?>): PairingLink? =
         (Pairing.parse(linkText(json(*changes))) as? PairingParse.Success)?.link
 
-    fun refusal(text: String): String? = (Pairing.parse(text) as? PairingParse.Failure)?.message
+    fun refusal(text: String): PairingError? = (Pairing.parse(text) as? PairingParse.Failure)?.reason
 
     fun quoted(text: String) = "\"" + text + "\""
 }

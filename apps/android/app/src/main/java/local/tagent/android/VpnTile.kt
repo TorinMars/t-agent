@@ -1,5 +1,6 @@
 package local.tagent.android
 
+import android.content.Context
 import android.app.PendingIntent
 import android.content.Intent
 import android.net.VpnService
@@ -12,6 +13,11 @@ import android.service.quicksettings.TileService
  * yet, or there is no profile yet, it opens the VPN screen instead (which asks and starts).
  */
 class VpnTile : TileService() {
+    // The app's language before Android 13 (AppLocale.wrap); from 13 on the system applies it.
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(AppLocale.wrap(base))
+    }
+
     private val changed: () -> Unit = { paint() }
 
     override fun onStartListening() {
@@ -44,6 +50,9 @@ class VpnTile : TileService() {
 
     private fun paint() {
         val tile = qsTile ?: return
+        // In the app's language now, also right after it changed (AppLocale.refresh asks the tile to listen again).
+        val words = AppLocale.texts(this)
+        tile.label = words.getString(R.string.vpn_title)
         tile.state = if (!MihomoVpnService.core(this).isFile) Tile.STATE_UNAVAILABLE else when (VpnRuntime.status) {
             VpnRuntime.Status.ON -> Tile.STATE_ACTIVE
             VpnRuntime.Status.STARTING -> Tile.STATE_ACTIVE
@@ -51,9 +60,9 @@ class VpnTile : TileService() {
         }
         if (Build.VERSION.SDK_INT >= 29) {
             tile.subtitle = when (VpnRuntime.status) {
-                VpnRuntime.Status.ON -> getString(R.string.vpn_tile_on)
-                VpnRuntime.Status.STARTING -> getString(R.string.vpn_state_starting)
-                else -> getString(R.string.vpn_tile_off)
+                VpnRuntime.Status.ON -> words.getString(R.string.vpn_tile_on)
+                VpnRuntime.Status.STARTING -> words.getString(R.string.vpn_state_starting)
+                else -> words.getString(R.string.vpn_tile_off)
             }
         }
         tile.updateTile()

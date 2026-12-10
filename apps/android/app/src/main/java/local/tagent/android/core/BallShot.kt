@@ -420,10 +420,10 @@ data class PickReport(
         "${plural(asked, "window")} asked, ${plural(nodes, "node")} read in $ms ms" + (if (failed > 0) ", ${plural(failed, "node call")} failed" else "")
     }
 
-    /** The row's second line: the result, the time, the app and the cost. */
-    fun summary(): String = "${words()}\n${CLOCK.format(time)} · ${app ?: "unknown app"} · ${cost()}"
+    /** The time of the row's second line ("15:30:12"); the row's words are the Android side's (Words.pickSummary), in the app's language. */
+    fun clock(): String = CLOCK.format(time)
 
-    /** The text Copy puts on the clipboard. */
+    /** The text Copy puts on the clipboard: a report for a bug report, in English like the logs (words() and cost() are its lines). */
     fun text(): String = buildList {
         add("T-Agent floating ball, last selection")
         add("When: ${STAMP.format(time)}")

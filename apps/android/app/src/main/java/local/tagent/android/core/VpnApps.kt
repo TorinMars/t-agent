@@ -112,11 +112,4 @@ object VpnApps {
             }
         }
     }
-
-    /** The one line under the Apps row of the VPN screen and the card's count. */
-    fun summary(selection: Selection): String = when (selection.mode) {
-        Mode.ALL -> "All apps"
-        Mode.ALLOW -> "Only ${selection.packages.size} selected " + if (selection.packages.size == 1) "app" else "apps"
-        Mode.DENY -> "All apps except ${selection.packages.size}"
-    }
 }

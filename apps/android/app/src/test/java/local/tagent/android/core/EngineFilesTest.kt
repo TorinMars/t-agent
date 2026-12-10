@@ -49,9 +49,10 @@ class EngineFilesTest {
         assertEquals(EngineFiles.Decision.WAIT_UNMETERED, EngineFiles.decide(large, b, false, true))
         assertEquals(EngineFiles.Decision.FETCH, EngineFiles.decide(large, b, true, true))
         assertEquals("missing and needed: fetched now", EngineFiles.Decision.FETCH, EngineFiles.decide(large, null, false, true))
-        assertEquals("Files from the engine: 5 (2 waiting for Wi-Fi)", EngineFiles.statusLine(5, 2))
-        assertEquals("Files from the engine: 3", EngineFiles.statusLine(3, 0))
-        assertNull(EngineFiles.statusLine(0, 0))
+        assertTrue(EngineFiles.shown(5, 2))
+        assertTrue(EngineFiles.shown(0, 2))
+        assertTrue(EngineFiles.shown(3, 0))
+        assertFalse(EngineFiles.shown(0, 0))
     }
 
     private val profile = """

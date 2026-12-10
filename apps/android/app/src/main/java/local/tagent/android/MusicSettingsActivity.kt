@@ -141,7 +141,7 @@ class MusicSettingsActivity : SettingsScreen() {
         val imported = try {
             MusicPlaylists.importText(text)
         } catch (e: PlaylistImportException) {
-            linesDialog(getString(R.string.music_import_refused), listOf(e.message.orEmpty()))
+            linesDialog(getString(R.string.music_import_refused), listOf(Words.importProblem(this, e)))
             return
         }
         MusicPlaylistStore.change(this) { MusicPlaylists.merge(it, imported, MusicPlaylistStore::newId) }

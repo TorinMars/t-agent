@@ -12,6 +12,8 @@
 //    `vpn=1` (an app whose VPN is on, "Lifecycle" in docs/design/vpn-engine-core.md): the poll counts that phone's VPN as on (services/vpn-core.js runs the
 //    twin core while it is), at its start and at its end, and the answer has `vpn: { testing, tested_ago_s }`: whether the engine tests the nodes and
 //    how long ago it last did, so the phone knows its choices are current without being woken for it.
+//    Every answer has `lang` ("en" or "zh") when the person chose the page's language (`ta-lang` of the shared page state): the app's native screens follow
+//    it ("The Android app" in docs/design/interface-language.md). Left out while the person never chose; an older app ignores it.
 //  - GET /api/android-notices/devices   { devices: [{ name, app_version, connected, last_seen }] } for the notifier card of the page.
 const express = require('express');
 const { defaultNotices, appFromHeaders, WAIT_MAX_SECONDS } = require('../services/android-notices');
@@ -32,6 +34,19 @@ function createAndroidNoticesRouter(options = {}) {
   const vpnCore = () => (options.vpnCore || require('../services/vpn-core').sharedVpnCore());
   const phoneVpn = () => {
     try { vpnCore().phoneVpn(); } catch (error) { console.warn(`Android notices: ${error && error.message}`); }
+  };
+  // The person's language of the page (services/page-state.js, key `ta-lang`): 'en', 'zh' or null; never fails the poll.
+  const pageLanguage = options.pageLanguage || (owner => {
+    const keys = require('../services/page-state').getPageState().read(owner).keys || {};
+    return keys['ta-lang'];
+  });
+  const languageOf = owner => {
+    try {
+      const value = pageLanguage(owner);
+      return value === 'en' || value === 'zh' ? { lang: value } : {};
+    } catch {
+      return {};
+    }
   };
   const router = express.Router();
   router.use(options.clientOrigin || require('../middleware/client-origin'), options.requireAuth || require('../middleware/auth'));
@@ -63,11 +78,12 @@ function createAndroidNoticesRouter(options = {}) {
       const answer = await handle.promise;
       if (closed || answer === null) return undefined;
       res.set('Cache-Control', 'no-store');
+      const lang = languageOf(owner);
       if (vpnOn) {
         phoneVpn();
-        try { return res.json({ ...answer, vpn: vpnCore().pollInfo() }); } catch { return res.json(answer); }
+        try { return res.json({ ...answer, vpn: vpnCore().pollInfo(), ...lang }); } catch { return res.json({ ...answer, ...lang }); }
       }
-      return res.json(answer);
+      return res.json({ ...answer, ...lang });
     } finally {
       end();
     }

@@ -288,7 +288,7 @@ class VpnActivity : AppCompatActivity() {
         val appsNow = store.apps
         // T-Agent kept outside on this phone ("T-Agent outside on this phone" in docs/design/android-vpn.md): said under the apps and in the line below.
         val selfOutside = VpnApps.carries(appsNow, packageName) && SelfRoute.remembered(store.selfOutsideVersion, BuildConfig.VERSION_CODE.toLong())
-        val appsText = VpnApps.summary(appsNow) + (if (selfOutside) "\n" + getString(R.string.vpn_self_outside_phone) else "") + "\n" + getString(R.string.vpn_apps_hint)
+        val appsText = Words.vpnApps(this, appsNow) + (if (selfOutside) "\n" + getString(R.string.vpn_self_outside_phone) else "") + "\n" + getString(R.string.vpn_apps_hint)
         row(getString(R.string.vpn_apps), appsText) {
             startActivity(Intent(this, AppsActivity::class.java).putExtra(VpnActivity.EXTRA_BASE, base))
         }
@@ -375,7 +375,7 @@ class VpnActivity : AppCompatActivity() {
 
     private fun buildEngineCore() {
         val status = engineCore ?: return
-        val name = EngineStore(PrefsStore(this)).engine?.name ?: "The engine"
+        val name = EngineStore(PrefsStore(this)).engine?.name ?: getString(R.string.vpn_engine_unnamed)
         section(R.string.vpn_section_engine)
         val switch = row(getString(R.string.vpn_engine_switch), getString(R.string.vpn_engine_switch_detail, name))
         switch.toggle.visibility = View.VISIBLE
@@ -385,19 +385,22 @@ class VpnActivity : AppCompatActivity() {
         if (engineBusy) switch.progress.visibility = View.VISIBLE
         switch.view.setOnClickListener { if (!engineBusy) switch.toggle.performClick() }
         switch.toggle.setOnClickListener { setEngineCore(switch.toggle.isChecked) }
-        row(getString(R.string.vpn_engine_core), EngineNodes.coreLine(status))
+        row(getString(R.string.vpn_engine_core), Words.engineCore(this, EngineNodes.coreLine(status)))
         if (status.enabled && status.supported) {
             // The choice the phone pinned last (current), else what the engine answered with its status.
             val now = System.currentTimeMillis()
             val pinned = VpnRuntime.engineChoicesMs?.takeIf { VpnRuntime.engineTests && VpnRuntime.engineChoices.isNotEmpty() }
-            val tested = if (pinned != null) EngineNodes.testedLine(name, (now - pinned) / 1000, VpnRuntime.engineChoices) else EngineNodes.testedLine(name, status.testedAgoS, status.groups)
-            row(getString(R.string.vpn_engine_nodes), tested ?: getString(R.string.vpn_engine_nodes_none))
-            EngineNodes.hostProxyLine(name, status)?.let { line -> row(line, null) }
-            EngineFiles.statusLine(VpnRuntime.engineFilesMirrored, VpnRuntime.engineFilesWaiting)?.let { line -> row(getString(R.string.vpn_engine_files), line) }
+            val tested = if (pinned != null) EngineNodes.tested((now - pinned) / 1000, VpnRuntime.engineChoices) else EngineNodes.tested(status.testedAgoS, status.groups)
+            row(getString(R.string.vpn_engine_nodes), tested?.let { Words.nodesTested(this, it, name) } ?: getString(R.string.vpn_engine_nodes_none))
+            if (EngineNodes.hostProxy(status)) row(getString(R.string.vpn_engine_host_proxy, name), null)
+            val (mirrored, waiting) = VpnRuntime.engineFilesMirrored to VpnRuntime.engineFilesWaiting
+            if (EngineFiles.shown(mirrored, waiting)) {
+                row(getString(R.string.vpn_engine_files), if (waiting == 0) getString(R.string.vpn_engine_files_value, mirrored) else getString(R.string.vpn_engine_files_waiting, mirrored, waiting))
+            }
         }
         EngineNodes.phoneLine(
             VpnRuntime.status == VpnRuntime.Status.ON, VpnRuntime.engineTests, VpnRuntime.engineFreshMs, VpnRuntime.startedMs, status.enabled, System.currentTimeMillis(),
-        )?.let { row(getString(R.string.vpn_engine_phone), it) }
+        )?.let { row(getString(R.string.vpn_engine_phone), Words.phoneLine(this, it)) }
         if (status.enabled && VpnRuntime.status != VpnRuntime.Status.ON) row(getString(R.string.vpn_engine_phone), getString(R.string.vpn_engine_starting_point))
     }
 
@@ -543,7 +546,7 @@ class VpnActivity : AppCompatActivity() {
 
     private fun answerText(answer: local.tagent.android.HttpAnswer?): String = when {
         answer == null -> getString(R.string.settings_engine_no_answer)
-        else -> local.tagent.android.core.MainEngineOnly.nameOf(answer.status, answer.body)?.let { getString(R.string.settings_main_only, it) }
+        else -> local.tagent.android.core.MainEngineOnly.nameOf(answer.status, answer.body)?.let { getString(R.string.settings_main_only, Words.mainEngine(this, it)) }
             ?: Subscription.errorMessage(answer.body) ?: getString(R.string.settings_engine_status, answer.status)
     }
 
@@ -702,7 +705,7 @@ class VpnActivity : AppCompatActivity() {
             updating = false
             if (result is VpnEngine.ProfileResult.Updated && VpnRuntime.running) MihomoVpnService.restart(this)
             profileNote = when (result) {
-                is VpnEngine.ProfileResult.Failed -> VpnEngine.failureText(result.reason, store.profile != null, result.main)
+                is VpnEngine.ProfileResult.Failed -> Words.vpnProfile(this, result.reason, store.profile != null, result.main)
                 else -> null
             }
             if (!isFinishing) build()

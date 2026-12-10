@@ -110,16 +110,6 @@ object Reachability {
     const val RECHECK_AFTER_AWAY_MS = 30_000L
 
     fun shouldRecheckAfter(awayMs: Long): Boolean = awayMs > RECHECK_AFTER_AWAY_MS
-
-    fun offlineTitle(engineName: String) = "$engineName is not reachable"
-
-    fun rowText(result: ProbeResult): String = when (result) {
-        is ProbeResult.Answered -> "HTTP ${result.status}, but the page did not load"
-        ProbeResult.NoAnswer -> "no answer"
-        ProbeResult.TimedOut -> "timed out"
-    }
-
-    fun recheckLine(engineName: String) = "The app checks $engineName again every 5 seconds."
 }
 
 /**

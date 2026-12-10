@@ -140,11 +140,11 @@ class AboutActivity : SettingsScreen() {
                 CheckAction.CHECK, getString(R.string.settings_check),
                 if (result.version != null) getString(R.string.settings_check_fetching, version) else getString(R.string.settings_check_fetching_plain),
             )
-            UpdateCheckState.FETCH_ERROR -> Triple(CheckAction.CHECK, getString(R.string.settings_check), getString(R.string.settings_check_fetch_error, result.code.orEmpty()))
+            UpdateCheckState.FETCH_ERROR -> Triple(CheckAction.CHECK, getString(R.string.settings_check), getString(R.string.settings_check_fetch_error, Words.fetch(this, result.fetch)))
             UpdateCheckState.UNREACHABLE -> Triple(CheckAction.CHECK, getString(R.string.settings_check), getString(R.string.settings_check_unreachable))
             UpdateCheckState.NO_APP -> Triple(CheckAction.CHECK, getString(R.string.settings_check), getString(R.string.settings_check_no_app))
             UpdateCheckState.NOT_INSTALLABLE -> Triple(CheckAction.CHECK, getString(R.string.settings_check), getString(R.string.settings_check_not_installable, version))
-            UpdateCheckState.MAIN_ENGINE_ONLY -> Triple(CheckAction.CHECK, getString(R.string.settings_check), getString(R.string.settings_check_main_only, version))
+            UpdateCheckState.MAIN_ENGINE_ONLY -> Triple(CheckAction.CHECK, getString(R.string.settings_check), getString(R.string.settings_check_main_only, Words.mainEngine(this, version)))
         }
         checkAction = action
         checkVersion = result.version

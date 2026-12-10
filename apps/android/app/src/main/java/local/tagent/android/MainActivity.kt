@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -29,6 +30,7 @@ import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import local.tagent.android.core.ShotHandoff
 import local.tagent.android.core.AddressRow
+import local.tagent.android.core.AppLanguage
 import local.tagent.android.core.AppSettings
 import local.tagent.android.core.AppUpdate
 import local.tagent.android.core.BackGuard
@@ -150,6 +152,7 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
         FloatBallHub.watch(application) // the floating ball's "Open T-Agent" needs to know which screen of the app is in front
         Edge.enable(this)
         setContentView(R.layout.activity_main)
+        shownLocales = resources.configuration.locales.toLanguageTags()
         store = EngineStore(PrefsStore(this))
         content = findViewById(R.id.content)
         connectView = findViewById(R.id.connect_view)
@@ -437,14 +440,14 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
 
     private fun handleLinkText(text: String) {
         when (val parsed = Pairing.parse(text)) {
-            is PairingParse.Failure -> report(parsed.message)
+            is PairingParse.Failure -> report(Words.pairing(this, parsed.reason))
             is PairingParse.Success -> begin(parsed.link)
         }
     }
 
     private fun begin(link: PairingLink) {
         if (link.isExpired(System.currentTimeMillis())) {
-            report(Pairing.EXPIRED_MESSAGE)
+            report(getString(R.string.pair_expired))
             return
         }
         showBusy(getString(R.string.connect_connecting_to, link.name))
@@ -460,7 +463,7 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
             // A code that ran out while the addresses were tried does not go to the server.
             if (link.isExpired(System.currentTimeMillis())) {
                 show(if (store.engine == null) Screen.CONNECT else Screen.PAGE)
-                report(Pairing.EXPIRED_MESSAGE)
+                report(getString(R.string.pair_expired))
                 return@ProbeRound
             }
             startSignIn(SavedEngine.fromLink(link), link.urls[winner], Pairing.loadUrl(link.urls[winner], link))
@@ -531,6 +534,31 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
     }
 
     override fun onSettingsRequested() = openAppSettings(null)
+
+    /** The page's language, the person's choice: the app's own language follows it ("The Android app" in docs/design/interface-language.md). */
+    override fun onPageLanguage(language: AppLanguage) = AppLocale.learn(this, language)
+
+    // The activity handles a change of the locale itself (the page must not reload): its own views get their words again.
+    private var shownLocales: String? = null
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val locales = newConfig.locales.toLanguageTags()
+        if (shownLocales != null && locales != shownLocales) relabel()
+        shownLocales = locales
+    }
+
+    /** The words of the Connect, Not reachable and lock views, read again in the language now. */
+    private fun relabel() {
+        for ((id, text) in listOf(
+            R.id.connect_title to R.string.connect_title, R.id.connect_intro to R.string.connect_intro, R.id.connect_scan_button to R.string.connect_scan,
+            R.id.connect_hint to R.string.connect_hint, R.id.connect_button to R.string.connect_button, R.id.connect_cancel to R.string.cancel,
+            R.id.offline_settings to R.string.offline_settings, R.id.lock_title to R.string.lock_title, R.id.lock_unlock to R.string.lock_unlock,
+            R.id.cancel_sign_in to R.string.cancel,
+        )) findViewById<TextView>(id)?.setText(text)
+        connectView.findViewById<TextInputLayout>(R.id.connect_field_layout).hint = getString(R.string.connect_field_hint)
+        offlineInfo?.let { configureOffline(it) } ?: offlineView.findViewById<TextView>(R.id.offline_try_again).setText(R.string.offline_try_again)
+    }
 
     /** App settings (its first level), and on top of it the screen of [item] when one is given. */
     private fun openAppSettings(item: SettingsItem?) {
@@ -607,7 +635,10 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
         offlineView.findViewById<View>(R.id.offline_settings).setOnClickListener { onSettingsRequested() }
     }
 
+    private var offlineInfo: OfflineInfo? = null
+
     private fun configureOffline(info: OfflineInfo) {
+        offlineInfo = info
         offlineView.findViewById<TextView>(R.id.offline_title).text = getString(R.string.offline_title, info.engineName)
         val rows = offlineView.findViewById<LinearLayout>(R.id.offline_rows)
         rows.removeAllViews()

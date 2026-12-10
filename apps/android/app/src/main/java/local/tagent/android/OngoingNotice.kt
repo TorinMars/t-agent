@@ -53,7 +53,7 @@ object OngoingNotice {
      * [OngoingRows.startingVpn]), the other as it is. Never null: the starting service is in it.
      */
     fun forStart(context: Context, connection: Boolean = false, vpn: Boolean = false): Notification {
-        val app = context.applicationContext
+        val app = AppLocale.texts(context)
         ensureChannel(app)
         synchronized(lock) {
             val state = if (connection) OngoingRows.startingConnection(NotificationService.state) else NotificationService.state
@@ -73,7 +73,7 @@ object OngoingNotice {
      */
     @SuppressLint("MissingPermission")
     fun refresh(context: Context, again: Boolean = false) {
-        val app = context.applicationContext
+        val app = AppLocale.texts(context)
         synchronized(lock) {
             val row = rowOf(app, NotificationService.state, vpnPhase())
             try {
@@ -118,10 +118,11 @@ object OngoingNotice {
 
     /**
      * Makes the row's channel (also from [Notifier.createChannels]) and deletes the VPN's own channel of earlier versions. Importance low: silent, no
-     * heads-up (Android raises a foreground service's channel of importance min to low anyway). Creating it again changes only its name and description.
+     * heads-up (Android raises a foreground service's channel of importance min to low anyway). Creating it again changes only its name and description
+     * ([force]: after a change of the language).
      */
-    fun ensureChannel(context: Context) {
-        if (channelMade) return
+    fun ensureChannel(context: Context, force: Boolean = false) {
+        if (channelMade && !force) return
         val system = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val made = NotificationChannel(Notices.ONGOING_CHANNEL_ID, context.getString(R.string.notify_channel_ongoing), NotificationManager.IMPORTANCE_LOW)
         made.description = context.getString(R.string.notify_channel_ongoing_detail)

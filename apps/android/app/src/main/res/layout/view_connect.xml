@@ -23,6 +23,7 @@
             android:src="@drawable/ic_logo" />
 
         <TextView
+            android:id="@+id/connect_title"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="24dp"
@@ -31,6 +32,7 @@
             android:textAppearance="?attr/textAppearanceHeadline5" />
 
         <TextView
+            android:id="@+id/connect_intro"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
@@ -48,6 +50,7 @@
             android:text="@string/connect_scan" />
 
         <TextView
+            android:id="@+id/connect_hint"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"

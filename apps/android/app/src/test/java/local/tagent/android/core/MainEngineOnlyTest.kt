@@ -11,9 +11,8 @@ class MainEngineOnlyTest {
     @Test
     fun theRefusalNamesTheMainEngine() {
         assertEquals("T01", MainEngineOnly.nameOf(409, refusal))
-        assertEquals("the main engine", MainEngineOnly.nameOf(409, """{"error":"APP_MAIN_ENGINE_ONLY"}"""))
-        assertEquals("the main engine", MainEngineOnly.nameOf(409, """{"error":"APP_MAIN_ENGINE_ONLY","main":{"name":"bad\u0007name"}}"""))
-        assertEquals("Sign in to the main engine T01", MainEngineOnly.text("T01"))
+        assertEquals(MainEngineOnly.UNNAMED, MainEngineOnly.nameOf(409, """{"error":"APP_MAIN_ENGINE_ONLY"}"""))
+        assertEquals(MainEngineOnly.UNNAMED, MainEngineOnly.nameOf(409, """{"error":"APP_MAIN_ENGINE_ONLY","main":{"name":"bad\u0007name"}}"""))
     }
 
     @Test

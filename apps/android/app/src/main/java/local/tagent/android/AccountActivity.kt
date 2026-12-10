@@ -33,7 +33,7 @@ class AccountActivity : SettingsScreen() {
             row(current.name, kindOf(url) + " · " + state + "\n" + url)
             // This engine said it is not the main one: the app works only with the main engine ("Signed in to another engine" in
             // docs/design/android-app.md). A tap connects to another T-Agent (the main engine's pairing code).
-            store.mainEngineOnly?.let { main ->
+            store.mainEngineOnly?.let { Words.mainEngine(this, it) }?.let { main ->
                 val refused = row(getString(R.string.settings_main_only, main), getString(R.string.settings_main_only_detail, main)) { answer(SettingsActivity.RESULT_CONNECT_ANOTHER) }
                 refused.title.setTextColor(getColor(R.color.error))
             }

@@ -42,6 +42,11 @@ import java.util.concurrent.CopyOnWriteArrayList
  * the VPN ([OngoingNotice]).
  */
 class NotificationService : Service() {
+    // The app's language before Android 13 (AppLocale.wrap); from 13 on the system applies it.
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(AppLocale.wrap(base))
+    }
+
     companion object {
         private val main = Handler(Looper.getMainLooper())
         /** The learnt waits, one record per kind of network ([PollWait.Memory]): per phone, they describe this phone's networks. */
@@ -381,6 +386,7 @@ class NotificationService : Service() {
         var shown = false
         if (answer is PollAnswer.Notices) {
             answer.vpn?.let { EngineNodesRunner.pollInfo(it) }
+            AppLocale.learn(this, answer.language) // the person's language of the page, as the engine keeps it
             val events = EngineEvents.fresh(saved, answer.events)
             if (events.isNotEmpty()) {
                 try {

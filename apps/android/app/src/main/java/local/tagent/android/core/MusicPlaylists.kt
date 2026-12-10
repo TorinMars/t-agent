@@ -31,7 +31,18 @@ data class PlaylistBook(val favourites: List<SongRef>, val playlists: List<Playl
     }
 }
 
-class PlaylistImportException(message: String) : Exception(message)
+/** Why an export file is refused; the Android side has the words (`music_import_*`). */
+enum class ImportProblem {
+    TOO_LARGE, NOT_JSON, NOT_PLAYLISTS, NO_VERSION, NEWER, EMPTY, LISTS_NOT_LIST, TOO_MANY_PLAYLISTS, PLAYLIST_NOT_OBJECT, PLAYLIST_NO_NAME,
+    SONGS_NOT_LIST, TOO_MANY_SONGS, SONG_NOT_OBJECT, SONG_NO_PATH, SONG_BAD_PATH, SONG_NO_SIZE,
+}
+
+/**
+ * A refused file: the [problem], its [number] (the file's version, a limit, or the 1-based place of the playlist or song) and the list it is in
+ * ([playlist]: a playlist's name; null with [inFavourites] for the favourites).
+ */
+class PlaylistImportException(val problem: ImportProblem, val number: Int = 0, val playlist: String? = null, val inFavourites: Boolean = false) :
+    Exception(problem.name)
 
 object MusicPlaylists {
     const val FILE_FORMAT = "t-music-playlists"
@@ -158,7 +169,7 @@ object MusicPlaylists {
      * refused with the reason, and nothing of it is taken.
      */
     fun importText(text: String): PlaylistBook {
-        if (text.length > 32 * 1024 * 1024) throw PlaylistImportException("The file is too large.")
+        if (text.length > 32 * 1024 * 1024) throw PlaylistImportException(ImportProblem.TOO_LARGE)
         return parseBook(text, format = FILE_FORMAT)
     }
 
@@ -199,36 +210,38 @@ object MusicPlaylists {
         val root = try {
             Json.parse(text)
         } catch (e: JsonException) {
-            throw PlaylistImportException("This is not a playlists file of T-Music (not JSON).")
-        } as? Map<*, *> ?: throw PlaylistImportException("This is not a playlists file of T-Music.")
-        if (root["format"] != FILE_FORMAT) throw PlaylistImportException("This is not a playlists file of T-Music.")
-        val version = (root["version"] as? Double)?.toInt() ?: throw PlaylistImportException("The file has no version.")
-        if (version > FILE_VERSION) throw PlaylistImportException("The file comes from a newer T-Music (version $version). Update the app first.")
-        if (format != null && root["favourites"] == null && root["playlists"] == null) throw PlaylistImportException("The file holds no playlists.")
+            throw PlaylistImportException(ImportProblem.NOT_JSON)
+        } as? Map<*, *> ?: throw PlaylistImportException(ImportProblem.NOT_PLAYLISTS)
+        if (root["format"] != FILE_FORMAT) throw PlaylistImportException(ImportProblem.NOT_PLAYLISTS)
+        val version = (root["version"] as? Double)?.toInt() ?: throw PlaylistImportException(ImportProblem.NO_VERSION)
+        if (version > FILE_VERSION) throw PlaylistImportException(ImportProblem.NEWER, version)
+        if (format != null && root["favourites"] == null && root["playlists"] == null) throw PlaylistImportException(ImportProblem.EMPTY)
         // An exported file may come from another phone, where MediaStore ids name other songs: imported songs are found by path, size, title and artist.
         val keepIds = format == null
-        val favourites = refs(root["favourites"], "Favourites", keepIds)
+        val favourites = refs(root["favourites"], null, keepIds)
         val rawLists = root["playlists"] ?: emptyList<Any?>()
-        val lists = rawLists as? List<*> ?: throw PlaylistImportException("\"playlists\" is not a list.")
-        if (lists.size > MAX_PLAYLISTS) throw PlaylistImportException("The file has more than $MAX_PLAYLISTS playlists.")
+        val lists = rawLists as? List<*> ?: throw PlaylistImportException(ImportProblem.LISTS_NOT_LIST)
+        if (lists.size > MAX_PLAYLISTS) throw PlaylistImportException(ImportProblem.TOO_MANY_PLAYLISTS, MAX_PLAYLISTS)
         val playlists = lists.mapIndexed { index, item ->
-            val map = item as? Map<*, *> ?: throw PlaylistImportException("Playlist ${index + 1} is not an object.")
-            val name = (map["name"] as? String)?.let(::cleanName) ?: throw PlaylistImportException("Playlist ${index + 1} has no name.")
+            val map = item as? Map<*, *> ?: throw PlaylistImportException(ImportProblem.PLAYLIST_NOT_OBJECT, index + 1)
+            val name = (map["name"] as? String)?.let(::cleanName) ?: throw PlaylistImportException(ImportProblem.PLAYLIST_NO_NAME, index + 1)
             val id = (map["id"] as? String)?.takeIf { it.isNotBlank() && it.length <= 64 } ?: "p${index + 1}"
-            Playlist(id, name, refs(map["songs"], "Playlist \"$name\"", keepIds))
+            Playlist(id, name, refs(map["songs"], name, keepIds))
         }
         return PlaylistBook(favourites, playlists)
     }
 
-    private fun refs(value: Any?, owner: String, keepIds: Boolean): List<SongRef> {
+    /** The songs of a list: [owner] is the playlist's name, null for the favourites. */
+    private fun refs(value: Any?, owner: String?, keepIds: Boolean): List<SongRef> {
+        fun refuse(problem: ImportProblem, number: Int = 0) = PlaylistImportException(problem, number, owner, inFavourites = owner == null)
         if (value == null) return emptyList()
-        val list = value as? List<*> ?: throw PlaylistImportException("$owner: the songs are not a list.")
-        if (list.size > MAX_SONGS) throw PlaylistImportException("$owner has more than $MAX_SONGS songs.")
+        val list = value as? List<*> ?: throw refuse(ImportProblem.SONGS_NOT_LIST)
+        if (list.size > MAX_SONGS) throw refuse(ImportProblem.TOO_MANY_SONGS, MAX_SONGS)
         return list.mapIndexed { index, item ->
-            val map = item as? Map<*, *> ?: throw PlaylistImportException("$owner: song ${index + 1} is not an object.")
-            val path = map["path"] as? String ?: throw PlaylistImportException("$owner: song ${index + 1} has no path.")
-            if (path.isEmpty() || path.length > 4096) throw PlaylistImportException("$owner: song ${index + 1} has no valid path.")
-            val size = number(map["size"]) ?: throw PlaylistImportException("$owner: song ${index + 1} has no size.")
+            val map = item as? Map<*, *> ?: throw refuse(ImportProblem.SONG_NOT_OBJECT, index + 1)
+            val path = map["path"] as? String ?: throw refuse(ImportProblem.SONG_NO_PATH, index + 1)
+            if (path.isEmpty() || path.length > 4096) throw refuse(ImportProblem.SONG_BAD_PATH, index + 1)
+            val size = number(map["size"]) ?: throw refuse(ImportProblem.SONG_NO_SIZE, index + 1)
             SongRef(
                 id = if (keepIds) number(map["id"]) ?: -1 else -1,
                 path = path,

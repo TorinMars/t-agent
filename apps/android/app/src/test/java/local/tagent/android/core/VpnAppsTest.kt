@@ -107,14 +107,6 @@ class VpnAppsTest {
     }
 
     @Test
-    fun summaryLines() {
-        assertEquals("All apps", VpnApps.summary(VpnApps.Selection.DEFAULT))
-        assertEquals("Only 1 selected app", VpnApps.summary(VpnApps.Selection(Mode.ALLOW, listOf("a.b"))))
-        assertEquals("Only 2 selected apps", VpnApps.summary(VpnApps.Selection(Mode.ALLOW, listOf("a.b", "c.d"))))
-        assertEquals("All apps except 0", VpnApps.summary(VpnApps.Selection(Mode.DENY, emptyList())))
-    }
-
-    @Test
     fun captureWidensTheTunnelAndSaysHowToRouteTheAddedApps() {
         val installed = { name: String -> name != "gone.app" }
         // All apps: nothing changes, and nothing is kept out (T-Agent included).

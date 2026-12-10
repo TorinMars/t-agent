@@ -141,6 +141,9 @@ test('h5 shell: every text the Material UI shell shows has a Chinese translation
   assert.deepEqual(missing, []);
 });
 
+const ANDROID_RES = 'apps/android/app/src/main/res';
+const ANDROID_ZH_FILES = [`${ANDROID_RES}/values-zh/strings.xml`, `${ANDROID_RES}/values-zh/strings_music.xml`];
+
 // The project source is English. Chinese text may only appear in the translation dictionaries and in a few fixtures that
 // exist precisely to prove that Chinese user content (translator input, terminal output, file names) is handled.
 const CJK_ALLOWED = new Set([
@@ -148,6 +151,8 @@ const CJK_ALLOWED = new Set([
   'test/translator.test.js', 'test/terminal-clipboard.test.js', 'test/terminal-snapshot.test.js', 'test/install-script.test.js',
   'scripts/test-terminal-clipboard-browser.cjs', 'scripts/test-terminal-selection-browser.cjs', 'scripts/test-terminal-width-browser.cjs',
   'test/terminal-file-links.test.js', 'test/terminal-cwd.test.js', 'scripts/test-terminal-file-links-browser.cjs', 'scripts/test-h5-file-links-browser.cjs',
+  // The Android app's Chinese ("The Android app" in docs/design/interface-language.md): its one Chinese resource folder, nothing else of the app.
+  ...ANDROID_ZH_FILES,
 ]);
 function sourceFiles(dir, out = []) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -155,8 +160,10 @@ function sourceFiles(dir, out = []) {
     // Other git worktrees of this repository (agents' checkouts under .claude/worktrees) are copies of other branches, not files of this one.
     if (entry.name === 'worktrees' && path.basename(dir) === '.claude') continue;
     const full = path.join(dir, entry.name);
+    // Gradle's output (the merged resources hold the Chinese again) and its cache are not source.
+    if (['build', '.gradle'].includes(entry.name) && path.relative(ROOT, full).startsWith(`apps${path.sep}android`)) continue;
     if (entry.isDirectory()) sourceFiles(full, out);
-    else if (/\.(js|cjs|html|css|sh|py|sql|md|json|yml|yaml|svg|example|swift)$/.test(entry.name) && entry.name !== 'package-lock.json') out.push(full);
+    else if (/\.(js|cjs|html|css|sh|py|sql|md|json|yml|yaml|svg|example|swift|kt|kts|xml)$/.test(entry.name) && entry.name !== 'package-lock.json') out.push(full);
   }
   return out;
 }
@@ -207,4 +214,104 @@ test('a lost terminal connection writes no status line into the output, and the 
     assert.notEqual(zh, text, text);
     assert.ok(HAN.test(zh), text);
   }
+});
+
+// ---- The Android app ("The Android app" in docs/design/interface-language.md) ----
+
+// The translatable strings, plurals and arrays of a resource file: name -> the texts (one for a string, one per item otherwise).
+function androidEntries(file) {
+  const text = fs.readFileSync(path.join(ROOT, file), 'utf8').replace(/<!--[\s\S]*?-->/g, '');
+  const entries = new Map();
+  for (const match of text.matchAll(/<(string|plurals|string-array|array|integer-array)\s+name="([^"]+)"([^>]*)>([\s\S]*?)<\/\1>/g)) {
+    if (/translatable="false"/.test(match[3])) continue;
+    const texts = match[1] === 'string' ? [match[4]] : [...match[4].matchAll(/<item[^>]*>([\s\S]*?)<\/item>/g)].map(item => item[1]);
+    entries.set(`${match[1]}:${match[2]}`, texts);
+  }
+  return entries;
+}
+// The placeholders of the texts of one entry (%1$s, %d, %2$d ...), each once; %% is a percent sign, not a placeholder.
+function placeholders(texts) {
+  return [...new Set(texts.flatMap(text => [...text.replace(/%%/g, '').matchAll(/%(?:\d+\$)?[-#+ 0,(]*\d*(?:\.\d+)?[a-zA-Z]/g)].map(m => m[0])))].sort();
+}
+
+test('android: every string, plural and array has its Chinese, with the same placeholders, and nothing more', () => {
+  const folder = path.join(ROOT, ANDROID_RES);
+  const english = fs.readdirSync(path.join(folder, 'values')).filter(name => name.endsWith('.xml')).map(name => `${ANDROID_RES}/values/${name}`)
+    .filter(file => androidEntries(file).size > 0);
+  // Chinese lives in exactly one folder: values-zh (Simplified, the default for zh-*; no values-zh-rCN, no b+zh+Hans), with the same files as values.
+  const zhFolders = fs.readdirSync(folder).filter(name => /^values-(zh|b\+zh)/.test(name));
+  assert.deepEqual(zhFolders, ['values-zh']);
+  assert.deepEqual(english.map(file => file.replace('/values/', '/values-zh/')).sort(), [...ANDROID_ZH_FILES].sort());
+  let count = 0;
+  const problems = [];
+  for (const file of english) {
+    const en = androidEntries(file);
+    const zh = androidEntries(file.replace('/values/', '/values-zh/'));
+    for (const [key, texts] of en) {
+      count++;
+      if (!zh.has(key)) { problems.push(`${file}: ${key} has no Chinese`); continue; }
+      if (JSON.stringify(placeholders(texts)) !== JSON.stringify(placeholders(zh.get(key)))) problems.push(`${file}: ${key} placeholders ${placeholders(texts)} vs ${placeholders(zh.get(key))}`);
+      if (!zh.get(key).every(text => HAN.test(text) || !/[A-Za-z]{3}/.test(text.replace(/%\d+\$[a-z]|T-Agent|T-Music|VPN|mihomo|Clash/g, '')))) problems.push(`${file}: ${key} is not Chinese`);
+    }
+    for (const key of zh.keys()) if (!en.has(key)) problems.push(`${file}: ${key} is only in Chinese`);
+  }
+  assert.ok(count > 800, `found ${count} entries`);
+  assert.deepEqual(problems, []);
+});
+
+// A cheap net for English text written into the Kotlin of the app instead of a string resource. It catches a literal with words given straight to a
+// place that shows text (setText, title, Toast, a dialog, a notification, a content description, the settings rows), and a sentence-like literal (three
+// words or more) in the core models, which must return kinds or keys (docs: "No text in Kotlin"). It cannot see text built elsewhere and passed in a
+// variable, a single word outside those places, or words in a template that is mostly placeholders; review still has to.
+test('android: no user-facing English literals in the Kotlin', () => {
+  const source = path.join(ROOT, 'apps/android/app/src/main/java/local/tagent/android');
+  const files = [];
+  (function walk(dir) {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full); else if (entry.name.endsWith('.kt')) files.push(full);
+    }
+  })(source);
+  // The window titles of the ball's overlays are names for the system, never shown.
+  const SINK = /(?:\b(?:setText|setTitle|setMessage|setContentTitle|setContentText|setSubText|setTicker|setPositiveButton|setNegativeButton|setNeutralButton|linesDialog|row|actionRow|section)\(\s*|Toast\.makeText\([^,]+,\s*|(?<!layout)\.(?:text|title|subtitle|label|hint|contentDescription|stateDescription)\s*=\s*|\b(?:contentDescription|hint)\s*=\s*)"((?:[^"\\]|\\.)*)"/g;
+  // Deliberate English in the core: logs, the copied diagnostics (Battery, Last selection), and names that are data (stored or sent to the engine).
+  const CORE_DATA = new Set(['PowerReport.kt', 'BallShot.kt', 'CoreProtect.kt', 'SelfRoute.kt', 'LogTail.kt']);
+  const CORE_DATA_LINES = [/const val UNNAMED = /, /const val FALLBACK = /, /var name = "Imported rules"/, /file\["name"\] = "T-Agent rules"/];
+  const offenders = [];
+  for (const file of files) {
+    const relative = path.relative(source, file).split(path.sep).join('/');
+    const text = fs.readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, block => block.replace(/[^\n]/g, ' '));
+    text.split('\n').forEach((raw, index) => {
+      const line = raw.replace(/(^|[^:"])\/\/.*$/, '$1');
+      for (const match of line.matchAll(SINK)) {
+        if (/[A-Za-z]{2}/.test(match[1].replace(/\$\{[^}]*\}|\$\w+/g, ''))) offenders.push(`${relative}:${index + 1}: ${match[0]}`);
+      }
+      if (!relative.startsWith('core/') || CORE_DATA.has(relative.slice(5)) || CORE_DATA_LINES.some(rule => rule.test(line))) return;
+      if (/\b(?:Log\.[diwev]|log|appLog|throw|require|check|error)\(|Exception\(/.test(line)) return;
+      for (const literal of line.matchAll(/"((?:[^"\\]|\\.)*)"/g)) {
+        const words = literal[1].replace(/\$\{[^}]*\}|\$\w+/g, ' ');
+        if (/[A-Za-z]{2,}[ ,:;!?']+[A-Za-z]{2,}[ ,:;!?']+[A-Za-z]{2,}/.test(words) && !/^(?:https?:|\(function)/.test(literal[1])) offenders.push(`${relative}:${index + 1}: "${literal[1]}"`);
+      }
+    });
+  }
+  assert.deepEqual(offenders, []);
+});
+
+test('android: the page tells the app the chosen language with fixed words, and nothing without a choice', () => {
+  const run = (stored, app) => {
+    const sandbox = { TALocalKeys: { get: () => stored, set() {} } };
+    sandbox.window = sandbox;
+    if (app) sandbox.tagentApp = app;
+    vm.createContext(sandbox);
+    vm.runInContext(fs.readFileSync(path.join(JS, 'i18n.js'), 'utf8'), sandbox);
+  };
+  const sent = [];
+  const app = { postMessage: message => sent.push(message) };
+  run('zh', app);
+  run('en', app);
+  run(null, app);
+  run('fr', app);
+  assert.deepEqual(sent, ['lang:zh', 'lang:en']);
+  assert.doesNotThrow(() => run('zh', null), 'outside the app nothing is sent');
+  assert.doesNotThrow(() => run('zh', { postMessage() { throw new Error('gone'); } }));
 });

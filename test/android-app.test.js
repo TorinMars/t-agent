@@ -1,7 +1,7 @@
 // The Android shell app (apps/android): a Kotlin app around the T-Agent page, built with Gradle on a machine with a JDK 17 and the Android SDK.
 // See apps/android/README.md and scripts/android-app/build.js.
 // - Everywhere: the split of pure files (core/, no android.* or androidx.* import) and screens, the README names every Kotlin file, no CJK
-//   text in the folder, the manifest (link filter, permissions, cleartext), the version from VERSION.json, the four bridge names, the Material
+//   text in the folder but its Chinese resources (res/values-zh), the manifest (link filter, permissions, cleartext), the version from VERSION.json, the four bridge names, the Material
 //   Design 2 theme, the ignore file, the Gradle wrapper, and the finders of scripts/android-app/build.js with fake folders.
 // - When a JDK 17 or newer and the Android SDK are found, and CI and TA_SKIP_ANDROID_APP=1 are not set: Gradle runs the unit tests and builds
 //   the debug APK. Nothing is installed, no device or emulator is used. Elsewhere that part is skipped with a message.
@@ -72,18 +72,26 @@ test('apps/android/README.md names every Kotlin file and the build and install c
   }
 });
 
-test('every string the app shows is English (no CJK anywhere in apps/android or scripts/android-app)', () => {
+// The Chinese of the native screens is in res/values-zh only ("The Android app" in docs/design/interface-language.md; test/i18n.test.js checks it against
+// the English); everything else, Kotlin and tests included, has no CJK (write Chinese test text as \u escapes).
+test('the texts of the app are resources: English in values, Chinese only in values-zh (no CJK anywhere else in apps/android or scripts/android-app)', () => {
   let files = 0;
+  const zhFolder = path.join(MAIN, 'res', 'values-zh') + path.sep;
   for (const file of [...walk(FOLDER), ...walk(SCRIPT_DIR)]) {
-    if (BINARY.test(file)) continue;
+    if (BINARY.test(file) || file.startsWith(zhFolder)) continue;
     files += 1;
     const lines = read(file).split('\n').map((line, index) => [index + 1, line]).filter(([, line]) => CJK.test(line));
     assert.deepEqual(lines, [], `CJK text in ${path.relative(ROOT, file)}`);
   }
   assert.ok(files > 30, `only ${files} files were checked`);
-  // No translations: one strings file.
-  const values = fs.readdirSync(path.join(MAIN, 'res')).filter(name => name.startsWith('values'));
-  assert.deepEqual(values, ['values'], 'the app has no translated resources');
+  // English, and Simplified Chinese in one folder (values-zh serves zh-CN, zh-SG and zh-Hans; no other translation).
+  const values = fs.readdirSync(path.join(MAIN, 'res')).filter(name => name.startsWith('values')).sort();
+  assert.deepEqual(values, ['values', 'values-zh'], 'the app has English and Simplified Chinese resources');
+  assert.match(read(path.join(MAIN, 'res', 'values-zh', 'strings.xml')), /<string name="connect_title">[^<]*T-Agent[^<]*<\/string>/);
+  const locales = read(path.join(MAIN, 'res', 'xml', 'locales_config.xml'));
+  assert.match(locales, /<locale android:name="en" \/>/);
+  assert.match(locales, /<locale android:name="zh-CN" \/>/);
+  assert.match(read(path.join(MAIN, 'AndroidManifest.xml')), /android:localeConfig="@xml\/locales_config"/);
   const strings = read(path.join(MAIN, 'res', 'values', 'strings.xml'));
   for (const text of ['Scan the code', 'Connect and sign in', 'Scan again', 'Try again', 'App settings', 'Sign out of this app', 'Lock the app',
     'Address or setup link', 'Connect to another T-Agent', 'Settings \u203A Apps \u203A Android app', 'is not reachable',
@@ -289,7 +297,7 @@ test('notifications: a foreground service of the type remoteMessaging keeps a lo
   assert.match(read(path.join(KOTLIN, 'BootReceiver.kt')), /ACTION_BOOT_COMPLETED[\s\S]*ACTION_MY_PACKAGE_REPLACED/);
   // The four channels, a private lock screen, one notification per key, grouped, immutable pending intents with an explicit component.
   const notifier = read(path.join(KOTLIN, 'Notifier.kt'));
-  for (const text of ['IMPORTANCE_HIGH', 'IMPORTANCE_DEFAULT', 'VISIBILITY_PRIVATE', 'setPublicVersion', 'setGroupSummary', 'FLAG_IMMUTABLE', 'MainActivity::class.java', 'OngoingNotice.ensureChannel(context)']) {
+  for (const text of ['IMPORTANCE_HIGH', 'IMPORTANCE_DEFAULT', 'VISIBILITY_PRIVATE', 'setPublicVersion', 'setGroupSummary', 'FLAG_IMMUTABLE', 'MainActivity::class.java', 'OngoingNotice.ensureChannel(context, force)']) {
     assert.ok(notifier.includes(text), `Notifier.kt lacks ${text}`);
   }
   assert.doesNotMatch(notifier, /FLAG_MUTABLE/);

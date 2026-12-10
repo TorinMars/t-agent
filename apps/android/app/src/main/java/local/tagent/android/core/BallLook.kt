@@ -72,7 +72,7 @@ object LineLook {
     /** The dark outline's width, outside the bar. */
     const val OUTLINE_DP = 1f
 
-    /** The touch box: 16 dp from the screen's edge, 64 dp tall. */
+    /** The touch box's defaults: 16 dp from the screen's edge, 64 dp tall (the person sets them in App settings: [BallSize.LINE_WIDTH], [BallSize.LINE_HEIGHT]). */
     const val BOX_WIDTH_DP = 16f
     const val BOX_HEIGHT_DP = 64f
 
@@ -94,12 +94,13 @@ object LineLook {
 
     /**
      * The touch box in screen px for the line at [dock], centred on [centreY] (the ball's centre height: the same place as the ball's, above the keyboard
-     * when one is shown) and kept inside [area] vertically. [area]'s left or right edge is the screen's edge the ball is docked to.
+     * when one is shown) and kept inside [area] vertically. [area]'s left or right edge is the screen's edge the ball is docked to. The box is [widthDp]
+     * by [heightDp] (the chosen sizes; the defaults without them).
      */
-    fun box(dock: EdgeDock, centreY: Float, area: Area, density: Float): Area {
+    fun box(dock: EdgeDock, centreY: Float, area: Area, density: Float, widthDp: Float = BOX_WIDTH_DP, heightDp: Float = BOX_HEIGHT_DP): Area {
         require(dock.docked) { "no line without an edge" }
-        val w = BOX_WIDTH_DP * density
-        val h = BOX_HEIGHT_DP * density
+        val w = widthDp * density
+        val h = heightDp * density
         val left = if (dock == EdgeDock.LEFT) area.left else area.right - w
         val top = (centreY - h / 2f).coerceIn(area.top, maxOf(area.top, area.bottom - h))
         return Area(left, top, left + w, top + h)

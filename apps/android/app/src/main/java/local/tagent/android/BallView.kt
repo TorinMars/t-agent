@@ -75,6 +75,17 @@ class BallView(context: Context) : View(context) {
             invalidate()
         }
 
+    /**
+     * While App settings is choosing the size of the line's touch box: the box's outline is drawn around the line (the view is the box). Nothing for the
+     * ball; one redraw per change.
+     */
+    var showBox = false
+        set(value) {
+            if (field == value) return
+            field = value
+            invalidate()
+        }
+
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
     }
@@ -82,6 +93,7 @@ class BallView(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         lineBar?.let {
             drawLine(context, canvas, paint, it, density, edge)
+            if (showBox) drawBox(canvas)
             return
         }
         val fill = when {
@@ -99,7 +111,20 @@ class BallView(context: Context) : View(context) {
         }
     }
 
+    /** The outline of the touch box (the whole view): the primary colour, 2 dp, inside the view's bounds. */
+    private fun drawBox(canvas: Canvas) {
+        val stroke = BOX_OUTLINE_DP * density
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = stroke
+        paint.color = ContextCompat.getColor(context, R.color.primary)
+        canvas.drawRect(stroke / 2f, stroke / 2f, width - stroke / 2f, height - stroke / 2f, paint)
+        paint.style = Paint.Style.FILL
+    }
+
     companion object {
+        /** The width of the touch box's outline while a size is chosen ([showBox]). */
+        const val BOX_OUTLINE_DP = 2f
+
         /**
          * The ball at ([x], [y]), [scale] px per dp: the disc in [fill] and the ring (light, or the [edge]'s colour and width). The ring is always
          * opaque; only [fill] may be see-through. The settings screen's drawings use it too.

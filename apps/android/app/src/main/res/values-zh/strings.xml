@@ -381,6 +381,15 @@
     <string name="settings_float_ball_gestures">手势</string>
     <string name="settings_float_ball_summary">悬浮球的作用</string>
     <string name="settings_float_ball_reset">恢复默认</string>
+    <string name="settings_float_ball_sizes">触控与距离</string>
+    <string name="settings_float_ball_size_value">%1$d dp</string>
+    <string name="settings_float_ball_size_default">默认</string>
+    <string name="settings_float_ball_line_width">边线触控宽度</string>
+    <string name="settings_float_ball_line_height">边线触控高度</string>
+    <string name="settings_float_ball_long_left">向左长滑距离</string>
+    <string name="settings_float_ball_long_right">向右长滑距离</string>
+    <string name="settings_float_ball_long_up">向上长滑距离</string>
+    <string name="settings_float_ball_long_down">向下长滑距离</string>
     <string name="gesture_slot_tap">点按</string>
     <string name="gesture_slot_double_tap">双击</string>
     <string name="gesture_slot_side_short">横滑</string>

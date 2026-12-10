@@ -21,6 +21,9 @@ object FloatBallHub {
     interface Listener {
         /** App settings changed the ball's settings ("Show the ball", the status on the edge, the gestures). */
         fun settingsChanged()
+
+        /** App settings is choosing the size of the line's touch box: show its outline on the line at rest ([on]), or hide it. */
+        fun showBox(on: Boolean)
     }
 
     /** The ball, while the service runs and draws it. */
@@ -29,6 +32,11 @@ object FloatBallHub {
     /** App settings changed the ball's settings: the running ball reads them again. */
     fun settingsChanged() {
         listener?.settingsChanged()
+    }
+
+    /** The dialog of the line's touch box width or height is open ([on]) or closed: the running ball outlines the box while it rests as a line. */
+    fun showBox(on: Boolean) {
+        listener?.showBox(on)
     }
 
     // ---- T-Agent in front ("Open T-Agent" in "Gestures", docs/design/android-floating-ball.md) ----

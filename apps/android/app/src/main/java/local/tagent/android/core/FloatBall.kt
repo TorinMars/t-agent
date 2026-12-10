@@ -83,7 +83,7 @@ object SwipeRules {
     /** dp from the touch inside which a lift does nothing: the page handle's axis distance (MouseRules.AXIS_SLOP). */
     const val CANCEL_DP = MouseRules.AXIS_SLOP
 
-    /** dp of travel of a long swipe, when the way has room for it. */
+    /** dp of travel of a long swipe, when the way has room for it (the default of [BallSize.LONG_LEFT] and its kin). */
     const val LONG_DP = 72f
 
     /** The long threshold stays this far inside the screen's edge, so a finger reaches it before the glass ends. */
@@ -101,9 +101,27 @@ object SwipeRules {
     /** Degrees past a border the finger must go before the region changes, so a finger on a diagonal does not flicker. */
     const val HYSTERESIS_DEG = 10.0
 
-    /** The long threshold, in px, for a way with [room] px between the finger and the screen's edge, at [density] px per dp. */
-    fun longAt(room: Float, density: Float): Float =
-        (room - EDGE_SPARE_DP * density).coerceIn(MIN_LONG_DP * density, LONG_DP * density)
+    /**
+     * The long threshold, in px, for a way with [room] px between the finger and the screen's edge, at [density] px per dp: the chosen distance
+     * ([baseDp], [LONG_DP] unless the person set another, [BallSize.LONG_LEFT] and its kin), shortened where the room is less so the finger reaches it
+     * [EDGE_SPARE_DP] before the glass ends, never under [MIN_LONG_DP].
+     */
+    fun longAt(room: Float, density: Float, baseDp: Float = LONG_DP): Float =
+        (room - EDGE_SPARE_DP * density).coerceIn(MIN_LONG_DP * density, maxOf(MIN_LONG_DP, baseDp) * density)
+
+    /**
+     * The long thresholds of one touch at (x, y) on [screen]: each way's [longAt] from the room it has and the distance chosen for it ([longs]), none
+     * where that way has one action only ([Recognition]: the sideways ways share one pair of slots).
+     */
+    fun reach(recognition: Recognition, x: Float, y: Float, screen: Area, density: Float, longs: LongDistances): Reach {
+        fun long(split: Boolean, room: Float, dp: Int): Float? = if (split) longAt(room, density, dp.toFloat()) else null
+        return Reach(
+            left = long(recognition.sideSplit, x - screen.left, longs.left),
+            right = long(recognition.sideSplit, screen.right - x, longs.right),
+            up = long(recognition.upSplit, y - screen.top, longs.up),
+            down = long(recognition.downSplit, screen.bottom - y, longs.down),
+        )
+    }
 
     /**
      * The region of a finger (dx, dy) from the touch ([previous]: the region it was in, null at the start or after it came back to the cancel zone). A
@@ -579,7 +597,8 @@ data class Dwell(val phase: Phase, val since: Long = 0L, val x: Float = 0f, val 
  * Android settings, and the home is a place on this screen, under this person's thumb; another phone has another screen and its own switch. The status
  * on the edge reports this phone's own connection and VPN, so whether to show it is about this phone too. The gestures drive this phone's system
  * (Back, Home, Recents, its shade, its lock) through this phone's accessibility service, which exists only on this phone: no other device or engine has
- * a ball to share them with, so they stay with the ball's other settings.
+ * a ball to share them with, so they stay with the ball's other settings. The edge line's touch box and the long swipe distances ([BallSize]) are
+ * lengths on this phone's screen, measured against this person's thumb and grip, and the line and its touch exist only on this phone's ball: per device too.
  */
 class FloatBallSettings(private val store: KeyValueStore) {
     var show: Boolean
@@ -606,6 +625,24 @@ class FloatBallSettings(private val store: KeyValueStore) {
     /** "Reset to defaults": every slot's key goes, so each reads its default (and follows a later change of the defaults). */
     fun resetGestures() {
         for (slot in GestureSlot.entries) store.remove(BallGestures.storeKey(slot))
+    }
+
+    /** One adjustable length in dp ("Touch and distances" in docs/design/android-floating-ball.md): the stored one made valid, or the default. */
+    fun size(size: BallSize): Int = size.parse(store.getString(size.key))
+
+    /** Stores [dp] (made valid); the default is stored as no key, so it follows a later change of the default. */
+    fun setSize(size: BallSize, dp: Int) {
+        val value = size.fit(dp)
+        if (value == size.default) store.remove(size.key) else store.putString(size.key, value.toString())
+    }
+
+    /** The long distances of the four ways, read at each touch. */
+    val longDistances: LongDistances
+        get() = LongDistances(size(BallSize.LONG_LEFT), size(BallSize.LONG_RIGHT), size(BallSize.LONG_UP), size(BallSize.LONG_DOWN))
+
+    /** "Reset to defaults" of the touch box and the distances. */
+    fun resetSizes() {
+        for (size in BallSize.entries) store.remove(size.key)
     }
 
     /** The keys of the forms (v2.231 to v2.238, removed on 2026-12-10): the one-time hints of the Wheel and the Normal form. The form itself was never stored. */

@@ -1,6 +1,7 @@
 package local.tagent.android
 
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.content.DialogInterface
 import android.content.Intent
 import android.graphics.Canvas
 import android.graphics.ColorFilter
@@ -8,13 +9,18 @@ import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.drawable.Drawable
 import android.os.Build
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
 import android.widget.LinearLayout
+import android.widget.TextView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.slider.LabelFormatter
+import com.google.android.material.slider.Slider
 import local.tagent.android.core.BallEdge
 import local.tagent.android.core.BallGestures
+import local.tagent.android.core.BallSize
 import local.tagent.android.core.BallStatus
 import local.tagent.android.core.FloatBallSettings
 import local.tagent.android.core.GestureAction
@@ -23,14 +29,15 @@ import local.tagent.android.core.GestureSlot
 import local.tagent.android.core.LastPick
 import local.tagent.android.core.StatusScreen
 import local.tagent.android.core.Unavailable
+import kotlin.math.roundToInt
 
 /**
  * App settings › Floating ball ("Settings" in docs/design/android-floating-ball.md): what the ball is, the state of its accessibility service with "Open
  * settings", the Android 13 hint, the capabilities the tool's screenshots need, "Show the ball", the status on the edge (its switch, the state in words
- * and its two colours), the gestures (a summary made from the assignment, one row per slot with a single-choice dialog, the long press as a fixed row,
- * "Reset to defaults"), and what the tool's last selection found ("Last selection"). Built again whenever the screen comes back (the person turns the
- * service on in Android's settings) and after each change of a gesture; the state in words follows each change while the screen is shown
- * ([BallStatusWatch]).
+ * and its two colours), the gestures (a summary made from the assignment, one row per slot with a single-choice dialog, the long press as a fixed row),
+ * "Touch and distances" (the edge line's touch box and the long swipe's distances, a slider dialog each; "Reset to defaults"), and what the tool's last
+ * selection found ("Last selection"). Built again whenever the screen comes back (the person turns the service on in Android's settings) and after each
+ * change of a gesture; the state in words follows each change while the screen is shown ([BallStatusWatch]).
  */
 class FloatBallActivity : SettingsScreen() {
     override val screenTitle = R.string.settings_float_ball
@@ -48,6 +55,7 @@ class FloatBallActivity : SettingsScreen() {
 
     override fun onStop() {
         watch.stop()
+        FloatBallHub.showBox(false) // the touch box's outline is only for the open size dialog
         super.onStop()
     }
 
@@ -97,6 +105,7 @@ class FloatBallActivity : SettingsScreen() {
             item.icon.visibility = View.VISIBLE
         }
         gestures(settings, on && granted and AccessibilityServiceInfo.CAPABILITY_CAN_TAKE_SCREENSHOT != 0)
+        sizes(settings)
         // What the last press of the select tool found and what its read cost ("Last selection" in the design document): in this
         // process's memory only, numbers and the app's package, never the screen's text. Copy puts it on the clipboard for a bug report.
         val last = LastPick.report
@@ -129,11 +138,98 @@ class FloatBallActivity : SettingsScreen() {
             MouseView.iconOf(action)?.let { withIcon(item, it) }
         }
         row(getString(R.string.gesture_slot_long_press), getString(R.string.gesture_move_ball))
+    }
+
+    /**
+     * "Touch and distances" ("Settings" in docs/design/android-floating-ball.md): the edge line's touch box (width and height) and the long swipe's
+     * distance in each way, one row each with its value, a slider dialog, and "Reset to defaults" (the gestures' too). A change takes effect at the ball's
+     * next touch (the line's box at once) and is told to the running ball.
+     */
+    private fun sizes(settings: FloatBallSettings) {
+        section(R.string.settings_float_ball_sizes)
+        for (size in BallSize.entries) {
+            row(getString(sizeName(size)), getString(R.string.settings_float_ball_size_value, settings.size(size))) { chooseSize(settings, size) }
+        }
         row(getString(R.string.settings_float_ball_reset), null) {
             settings.resetGestures()
+            settings.resetSizes()
             FloatBallHub.settingsChanged()
             build()
         }
+    }
+
+    /**
+     * The dialog of one size (MD2: title, the value, a slider with the size's range and step, "Default" at the start, Cancel and OK at the end). OK stores the
+     * value and tells the running ball. While the dialog of the line's touch box is open the ball outlines that box on the line at rest, and the box
+     * follows the slider (the value is stored as it moves and put back at Cancel), so the person sees the area they choose.
+     */
+    private fun chooseSize(settings: FloatBallSettings, size: BallSize) {
+        val value = TextView(this).apply {
+            setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Headline6)
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+        val slider = Slider(this).apply {
+            valueFrom = size.min.toFloat()
+            valueTo = size.max.toFloat()
+            stepSize = size.step.toFloat()
+            this.value = settings.size(size).toFloat()
+            labelBehavior = LabelFormatter.LABEL_GONE
+            contentDescription = getString(sizeName(size))
+        }
+        fun show() {
+            value.text = getString(R.string.settings_float_ball_size_value, slider.value.roundToInt())
+        }
+        val box = size == BallSize.LINE_WIDTH || size == BallSize.LINE_HEIGHT
+        val original = settings.size(size)
+        var confirmed = false
+        slider.addOnChangeListener { _, _, _ ->
+            show()
+            if (box) {
+                settings.setSize(size, slider.value.roundToInt())
+                FloatBallHub.settingsChanged()
+            }
+        }
+        show()
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(8), dp(24), 0)
+            addView(value)
+            addView(slider)
+        }
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle(sizeName(size))
+            .setView(body)
+            .setNeutralButton(R.string.settings_float_ball_size_default, null)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.ok) { _, _ ->
+                confirmed = true
+                settings.setSize(size, slider.value.roundToInt())
+                FloatBallHub.settingsChanged()
+                build()
+            }
+            .create()
+        if (box) {
+            FloatBallHub.showBox(true)
+            dialog.setOnDismissListener {
+                FloatBallHub.showBox(false)
+                if (!confirmed) {
+                    settings.setSize(size, original)
+                    FloatBallHub.settingsChanged()
+                }
+            }
+        }
+        dialog.show()
+        // "Default" moves the slider and keeps the dialog open (the neutral button closes it unless its own listener takes the click).
+        dialog.getButton(DialogInterface.BUTTON_NEUTRAL).setOnClickListener { slider.value = size.default.toFloat() }
+    }
+
+    private fun sizeName(size: BallSize): Int = when (size) {
+        BallSize.LINE_WIDTH -> R.string.settings_float_ball_line_width
+        BallSize.LINE_HEIGHT -> R.string.settings_float_ball_line_height
+        BallSize.LONG_LEFT -> R.string.settings_float_ball_long_left
+        BallSize.LONG_RIGHT -> R.string.settings_float_ball_long_right
+        BallSize.LONG_UP -> R.string.settings_float_ball_long_up
+        BallSize.LONG_DOWN -> R.string.settings_float_ball_long_down
     }
 
     /** The single-choice dialog of a slot: its actions, those this phone cannot do disabled with the reason; a choice takes effect at once. */

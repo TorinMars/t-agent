@@ -2,6 +2,13 @@
 
 For the Claude / developer taking over: read `AGENTS.md` (development and release rules) and this file first, then start working.
 
+## Android floating ball: the look of the user's two pictures, the status on the ring (task 319, 2026-12-10)
+
+- Why: the user, with two pictures: "no left and right marks any more; the wheel mode uses the second picture, the normal mode the first; with the connection normal the look does not change; abnormal, the edge gets orange or red."
+- Built: `BallView` draws vectors only (sizes in `core/BallLook.kt`): a 32 dp slate disc `#323946` (80% at rest, opaque and `#3A4250` touched) with a light ring `#E3E8F0` 1.25 dp wide, 0.75 dp in from the rim; the Wheel form adds a simplified scroll wheel (five ribs, light rims, axle tabs, dark outline). The Wheel badge and the status dot are gone. The ring itself turns orange `#FF9800` (2 dp) while trying and red `#F44336` (2.5 dp) when the person is needed (`BallEdge.of`, the worst wins as before; no change while working or with nothing on). Settings: "Status on the edge" (stored key still `tagent.floatball.statusDot`), two legend rows with small balls, the Status rows and form rows with small balls.
+- Proved: JVM tests (`BallLookTest`: the ring for every status combination, widths, the wheel inside the widest ring, nothing cut in the window or at either screen edge at 1.1 times, badge and dot classes gone; `BallStatusTest`), `test/android-app.test.js` (no bitmap or drawable, no animator, no badge or dot). Drawings of the constants at 2.75x and 8x beside the pictures, on dark, white and colourful backgrounds, at 80% and opaque (not device screenshots).
+- NOT verified on a device (what a phone must prove): the ball on a white page, a black page and a photo; the two forms told apart at a glance; orange while the engine is unreachable and during a VPN start; red after the VPN stops with an error; back to the plain look when all is well; nothing cut at either edge (also in move mode); whether 80% or opaque is preferred.
+
 ## Android floating ball: the form decides the sideways drag, and a plain see-through ball (task 317, 2026-12-10)
 
 - Why: the user: "tell a drag-out in the wheel state from one in the normal state: the current interaction becomes the normal state's, the wheel state's becomes the web floating ball's"; outside the terminal the Wheel mouse "simulates taps and drags"; in the Normal form selection and screenshots work on the terminal too. Then: "make the ball a plain colour, semi-transparent; in the wheel mode a badge at the top-left", "remove the icon inside outright".

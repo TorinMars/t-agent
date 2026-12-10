@@ -194,3 +194,29 @@ test('after a restart the wait goes on to the same deadline and into the termina
   assert.deepEqual([result.state, result.rebound, result.rebound_from, result.resumed, result.terminal_id], ['sent', true, 't1', true, 'new1']);
   assert.equal(result.wait_until, new Date(5_060_000).toISOString());
 });
+
+// `tcli session send` ("tcli session" in docs/design/tcli.md): `started` tells a stopped terminal that was started again, and `open: false` (--no-open) opens nothing.
+test('a started terminal is told in the result; with open: false a stopped or deleted terminal is not opened and the delivery ends as not_open', async () => {
+  const sessions = fakeSessions({ t1: { state: 'stopped', agent: 'claude' } });
+  const { done } = run(sessions);
+  await sleep(30);
+  sessions.state.terminals.get('t1').state = 'idle';
+  const result = await done;
+  assert.deepEqual([result.state, result.started], ['sent', true]);
+  assert.equal((await run(fakeSessions()).done).started, false, 'an idle session was not started');
+
+  const stopped = fakeSessions({ t1: { state: 'stopped', agent: 'claude' } });
+  const refused = await run(stopped, { open: false }).done;
+  assert.deepEqual([refused.state, refused.reason, stopped.state.started, stopped.state.sent], ['failed', 'not_open', [], []]);
+  const gone = fakeSessions({ t1: undefined });
+  gone.state.terminals.delete('t1');
+  const notOpened = await run(gone, { open: false }).done;
+  assert.deepEqual([notOpened.reason, gone.state.opened], ['not_open', []]);
+  // A session that stops while the message waits is not started again either.
+  const busy = fakeSessions({ t1: { state: 'busy', agent: 'claude' } });
+  const waiting = run(busy, { open: false });
+  await sleep(30);
+  busy.state.terminals.get('t1').state = 'stopped';
+  const ended = await waiting.done;
+  assert.deepEqual([ended.reason, busy.state.started], ['not_open', []]);
+});

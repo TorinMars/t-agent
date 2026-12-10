@@ -351,6 +351,10 @@ const HELP_RULES = {
   attention: { '': ['Usage: tcli attention <command>', 'run-now'] },
   report: { '': ['report bug', 'report request', 'REPORT_HAS_SECRET', 'REPORT_TOO_MANY', 'Never put secrets', 'tell the user in one line what you reported', 'Not for problems in the user\'s own project', 'not in a T-Agent terminal'] },
   browser: { '': ['help topic', 'tcli browser help'], tabs: ['TAB_NOT_ALLOWED'], secrets: ['<redacted:N>'] },
+  session: {
+    '': ['Your own session is refused', 'Several matches: exit 3 with the candidates', 'use --shell only when the user asked for that command there', 'never secrets', 'Do not answer an answer in a loop', '20 an hour to one session (exit 7)',
+      'Ctrl-C (or the end of the command) before that cancels it: then nothing is sent', 'An archived or deleted task is never opened or made again', 'continues the saved conversation', 'K01/12:t-abc', '130 cancelled: nothing was sent'],
+  },
 };
 
 test('tcli <group> help works with no T-Agent terminal, for every group, and holds the rules that left the skill', () => {

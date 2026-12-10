@@ -591,7 +591,7 @@ function remotePrompts({ serviceLinks, request, instance, log = console, retryMs
           const started = await request(peer.baseUrl, '/v1/attention/prompt-runs', peer.token, {
             method: 'POST', timeoutMs: 20_000,
             body: { task_id: Number(action.task_id), terminal_id: action.terminal_id, text: action.text, agent_session: order.agent_session || undefined, busy_wait_min: order.busy_wait_min, title: order.title || undefined,
-              ...(Number.isFinite(order.wait_until_ms) ? { wait_until_ms: order.wait_until_ms } : {}), ...(order.rebound ? { rebound: order.rebound } : {}) },
+              ...(Number.isFinite(order.wait_until_ms) ? { wait_until_ms: order.wait_until_ms } : {}), ...(order.rebound ? { rebound: order.rebound } : {}), ...(order.open === false ? { open: false } : {}) },
           });
           remoteId = started && started.run_id ? String(started.run_id) : null;
         } catch (error) {
@@ -615,7 +615,7 @@ function remotePrompts({ serviceLinks, request, instance, log = console, retryMs
               if (key !== seen) { seen = key; hooks.onProgress({ remote_run_id: remoteId, terminal_id: answer.terminal_id, wait_until: answer.wait_until || undefined, ...(answer.rebound ? { rebound_from: answer.rebound_from, resumed: answer.resumed === true } : {}) }); }
               continue;
             }
-            if (answer && answer.state === 'sent') return end({ state: 'sent', terminal_id: answer.terminal_id, rebound: Boolean(answer.rebound), rebound_from: answer.rebound_from || null, resumed: Boolean(answer.resumed), agent_session: answer.agent_session || null });
+            if (answer && answer.state === 'sent') return end({ state: 'sent', terminal_id: answer.terminal_id, rebound: Boolean(answer.rebound), rebound_from: answer.rebound_from || null, resumed: Boolean(answer.resumed), ...(answer.started ? { started: true } : {}), agent_session: answer.agent_session || null });
             if (answer && answer.state === 'failed') {
               return end({ state: answer.reason === 'cancelled' ? 'cancelled' : 'failed', reason: answer.reason || 'open_failed', minutes: answer.minutes, message: answer.message, terminal_id: answer.terminal_id,
                 rebound: Boolean(answer.rebound), rebound_from: answer.rebound_from || null, resumed: Boolean(answer.resumed) });

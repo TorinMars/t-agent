@@ -43,7 +43,6 @@ import local.tagent.android.core.FloatBallSettings
 import local.tagent.android.core.GestureAction
 import local.tagent.android.core.GestureAssignment
 import local.tagent.android.core.GestureSlot
-import local.tagent.android.core.Lane
 import local.tagent.android.core.LastPick
 import local.tagent.android.core.MouseGeometry
 import local.tagent.android.core.MouseRules
@@ -52,6 +51,7 @@ import local.tagent.android.core.NodeRead
 import local.tagent.android.core.PickReport
 import local.tagent.android.core.PressPick
 import local.tagent.android.core.Reach
+import local.tagent.android.core.Region
 import local.tagent.android.core.RegionRules
 import local.tagent.android.core.SwipeRules
 import local.tagent.android.core.TouchPlan
@@ -59,17 +59,16 @@ import java.time.LocalDateTime
 import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.roundToInt
-import kotlin.math.sign
 
 /**
  * The floating ball (docs/design/android-floating-ball.md): an accessibility service the person turns on in Android's settings, which draws a ball over
  * every app (an accessibility overlay, so no "draw over other apps" permission). One form; what each gesture does is the person's choice ("Gestures",
  * [GestureAssignment], kept in [FloatBallSettings]), by default:
- * - sideways quickly: Back, a long one Home; pulled out sideways and held ([SwipeRules.HOLD_MS]): the select-and-capture tool ([BallShots]: the ball
+ * - sideways quickly: Back, a long one Home; held in the sideways region ([SwipeRules.HOLD_MS]): the select-and-capture tool ([BallShots]: the ball
  *   becomes a cursor by the rules of the page's mouse ball, core/FloatBall.kt `MouseRules`; a press in place selects the element under the cursor, a
  *   drag is a region screenshot);
  * - up: open T-Agent, or back to the app before it when T-Agent is in front; down: Recents, a long one the notification shade;
- * - taps: nothing. The first 10 dp of travel decide the lane, kept until the lift; while dragging, a sign beside the ball shows what a lift would do.
+ * - taps: nothing. The ball follows the finger in every direction (after 10 dp); the region the finger is in decides the gesture ([SwipeRules.regionAt]), and a sign beside the ball shows what a lift would do.
  * A long press moves the ball, and the drop point becomes its home; any other gesture leaves it back at home. It stays above the on-screen keyboard
  * and hides while the phone is locked. Its ring turns orange or red while the app's background parts do not work ([BallStatusWatch], "Status on the edge").
  *
@@ -110,10 +109,10 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
     /** The gestures as they were at the touch's start (read again at each touch, so a change in App settings takes effect at the next one). */
     private var assignment = GestureAssignment.DEFAULT
 
-    /** A swipe under the finger: its lane, where the ball started and the slot a lift would run now. */
+    /** A swipe under the finger: where the ball started and the slot a lift would run now. */
     private var swipe: Swipe? = null
 
-    private class Swipe(val lane: Lane, val homeX: Float, val homeY: Float) {
+    private class Swipe(val homeX: Float, val homeY: Float) {
         var slot: GestureSlot? = null
     }
 
@@ -465,12 +464,12 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
                 if (!event.cancelled) settings.home = BallPlace.home(centreX, centreY, area(), placePx)
                 goHome(animate = true)
             }
-            is BallEvent.SwipeStart -> {
+            BallEvent.SwipeStart -> {
                 endSwipe()
-                swipe = Swipe(event.lane, centreX, centreY)
+                swipe = Swipe(centreX, centreY)
                 showMouseView()
             }
-            is BallEvent.SwipeMove -> swipeTo(event.dx, event.dy, event.slot)
+            is BallEvent.SwipeMove -> swipeTo(event.dx, event.dy, event.region, event.slot)
             is BallEvent.SwipeEnd -> {
                 endSwipe()
                 goHome(animate = true)
@@ -492,19 +491,22 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
 
     // ---- Swipes and their sign ("Gestures" and "The drag sign" in docs/design/android-floating-ball.md) ----
 
-    /** The ball follows the finger along the lane; the sign beside it shows what a lift would do; crossing a long threshold either way ticks once. */
-    private fun swipeTo(dx: Float, dy: Float, slot: GestureSlot?) {
+    /**
+     * The ball follows the finger in every direction; the sign beside it, on the side of the finger's region, shows what a lift would do; crossing a long
+     * threshold either way, or a border that changes the slot, ticks once.
+     */
+    private fun swipeTo(dx: Float, dy: Float, region: Region?, slot: GestureSlot?) {
         val s = swipe ?: return
         val (x, y) = BallPlace.clamp(s.homeX + dx, s.homeY + dy, area(), placePx)
         moveTo(x, y)
-        if (SwipeRules.crossed(s.slot, slot)) haptic(Feel.TICK)
+        if (SwipeRules.crossed(s.slot, slot) || SwipeRules.borderCrossed(s.slot, slot)) haptic(Feel.TICK)
         s.slot = slot
         val action = slot?.let { assignment[it] } ?: GestureAction.NONE
         val icon = MouseView.iconOf(action)
         val gap = MouseView.SIGN_GAP_DP * density
         mouseView?.sign = if (icon == null) null else MouseView.Sign(
-            x + if (s.lane == Lane.SIDE) sign(dx) * gap else 0f,
-            y + if (s.lane == Lane.VERTICAL) sign(dy) * gap else 0f,
+            x + (region?.dirX ?: 0f) * gap,
+            y + (region?.dirY ?: 0f) * gap,
             icon,
             if (action == GestureAction.OPEN_APP && FloatBallHub.inFront) R.string.gesture_back_to_app else MouseView.wordsOf(action),
         )

@@ -10,14 +10,14 @@ enum class GestureSlot(val key: String) {
     DOUBLE_TAP("doubleTap"),
     SIDE_SHORT("sideShort"),
     SIDE_LONG("sideLong"),
-    /** Pulled out sideways and held ([SwipeRules.HOLD_MS]): only an action that needs the finger to stay down fits here. */
+    /** The finger held in the sideways region ([SwipeRules.HOLD_MS]): only an action that needs the finger to stay down fits here. */
     HOLD("hold"),
     UP_SHORT("upShort"),
     UP_LONG("upLong"),
     DOWN_SHORT("downShort"),
     DOWN_LONG("downLong");
 
-    /** The slot of the same lane and direction at the other length (null for the taps and the hold). */
+    /** The slot of the same region and direction at the other length (null for the taps and the hold). */
     val pair: GestureSlot?
         get() = when (this) {
             SIDE_SHORT -> SIDE_LONG
@@ -101,7 +101,7 @@ class GestureAssignment(actions: Map<GestureSlot, GestureAction>) {
 /**
  * What the touch recogniser needs to know of an assignment ("Recognition follows the assignment" in the design document): a tap waits for a second one
  * only when the double tap does something; a tap is looked at only when one of the two taps does; the hold timer runs only when the hold does
- * something; a lane has a long threshold (and its tick) only when its short and long slots differ.
+ * something; a region has a long threshold (and its tick) only when its short and long slots differ.
  */
 data class Recognition(
     val tapsMatter: Boolean,

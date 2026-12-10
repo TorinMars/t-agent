@@ -4,6 +4,29 @@ package local.tagent.android.core
 // (PowerCounters.kt) and shown as plain lines the person can copy into a report. Numbers and the phone's own package names only: no address, no token, no
 // engine name, no screen text. Kept per phone: they describe this phone's radio, screen and services. No android.* import: covered by PowerReportTest.
 
+/** One failed poll for the Battery section: how long it ran, the wait it asked and how it failed ([PollFailure.label]). */
+data class PollFailureRecord(val elapsedS: Int, val askedS: Int, val kind: String) {
+    fun encode(): String = "$elapsedS/$askedS/$kind"
+
+    /** `41 s/25 s timeout`. */
+    fun text(): String = "$elapsedS s/$askedS s $kind"
+
+    companion object {
+        /** How many the section keeps. */
+        const val KEEP = 5
+        private val KIND = Regex("^[a-z0-9-]{1,12}$")
+
+        fun decode(text: String): PollFailureRecord? {
+            val parts = text.split('/')
+            if (parts.size != 3) return null
+            val elapsed = parts[0].toIntOrNull()?.takeIf { it >= 0 } ?: return null
+            val asked = parts[1].toIntOrNull()?.takeIf { it >= 0 } ?: return null
+            if (!KIND.matches(parts[2])) return null
+            return PollFailureRecord(elapsed, asked, parts[2])
+        }
+    }
+}
+
 /** The counts since [sinceMs] (wall clock). Every field is a plain number so the record stays tiny. */
 data class PowerCounts(
     val sinceMs: Long = 0L,
@@ -34,6 +57,8 @@ data class PowerCounts(
      * docs/design/vpn-engine-core.md). A 16th field of the record; a record without it still reads.
      */
     val extra: Map<String, Long> = emptyMap(),
+    /** The last [PollFailureRecord.KEEP] failed polls, oldest first. A 17th field of the record; a record without it still reads. */
+    val failures: List<PollFailureRecord> = emptyList(),
 ) {
     /** These counts with [other]'s added (its [sinceMs] is ignored): what one process counted before it read the saved record. */
     fun plus(other: PowerCounts): PowerCounts = PowerCounts(
@@ -42,11 +67,13 @@ data class PowerCounts(
         skipContentOn + other.skipContentOn, pagePauses + other.pagePauses, screenOffMs + other.screenOffMs,
         (events.keys + other.events.keys).associateWith { (events[it] ?: 0L) + (other.events[it] ?: 0L) },
         (extra.keys + other.extra.keys).associateWith { (extra[it] ?: 0L) + (other.extra[it] ?: 0L) },
+        (failures + other.failures).takeLast(PollFailureRecord.KEEP),
     )
 
     /**
-     * The 14 numbers, the events as `topic:count|topic:count`, and the [extra] counts the same way. The events are left out while there are none and
-     * nothing follows them, so a record without events is the old one; with extra counts they are written (maybe empty) to keep the 16th field's place.
+     * The 14 numbers, the events as `topic:count|topic:count`, the [extra] counts the same way and the [failures] as `elapsed/asked/kind|...`. The events
+     * are left out while there are none and nothing follows them, so a record without events is the old one; later fields are written (maybe empty) to keep
+     * their place.
      */
     fun encode(): String {
         val numbers = listOf(
@@ -54,6 +81,7 @@ data class PowerCounts(
         ).map { it.toString() }
         val pairs = { map: Map<String, Long> -> map.toSortedMap().entries.joinToString("|") { "${it.key}:${it.value}" } }
         val tail = when {
+            failures.isNotEmpty() -> listOf(pairs(events), pairs(extra), failures.joinToString("|") { it.encode() })
             extra.isNotEmpty() -> listOf(pairs(events), pairs(extra))
             events.isNotEmpty() -> listOf(pairs(events))
             else -> emptyList()
@@ -70,6 +98,8 @@ data class PowerCounts(
         /** Files mirrored from the engine, and their bytes by the network they came over (`file-bytes-wifi`, `-cellular`, `-other`). */
         const val FILES_MIRRORED = "files-mirrored"
         const val FILE_BYTES = "file-bytes-"
+        /** Failed polls that did not make a cut (the first of two, a 502, a read time-out, a quick failure): the others are in `pollCuts`. */
+        const val POLL_FAILS_NOT_CUT = "poll-fails-not-cut"
 
         /** `name:count|name:count` (empty: none); null when it is not that. */
         private fun pairs(text: String): Map<String, Long>? {
@@ -82,14 +112,17 @@ data class PowerCounts(
             }
         }
 
-        /** The record of [encode] (with or without its events and extra counts); null for anything else (the counters then start again). */
+        /** The record of [encode] (with or without its events, extra counts and failures); null for anything else (the counters then start again). */
         fun decode(text: String?): PowerCounts? {
             val parts = text?.split(',') ?: return null
-            if (parts.size !in FIELDS..FIELDS + 2) return null
+            if (parts.size !in FIELDS..FIELDS + 3) return null
             val n = parts.take(FIELDS).map { it.toLongOrNull()?.takeIf { value -> value >= 0 } ?: return null }
             val events = if (parts.size > FIELDS) pairs(parts[FIELDS]) ?: return null else emptyMap()
             val extra = if (parts.size > FIELDS + 1) pairs(parts[FIELDS + 1]) ?: return null else emptyMap()
-            return PowerCounts(n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[7], n[8], n[9], n[10], n[11], n[12], n[13], events, extra)
+            val failures = if (parts.size > FIELDS + 2) {
+                if (parts[FIELDS + 2].isEmpty()) emptyList() else parts[FIELDS + 2].split('|').map { PollFailureRecord.decode(it) ?: return null }
+            } else emptyList()
+            return PowerCounts(n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[7], n[8], n[9], n[10], n[11], n[12], n[13], events, extra, failures.takeLast(PollFailureRecord.KEEP))
         }
     }
 }
@@ -145,6 +178,16 @@ object PowerReport {
         return "VPN restored: ${boot + update + restart} (boot $boot, update $update, restart $restart)"
     }
 
+    /**
+     * "Poll failures: 41 s/25 s timeout, 33 s/55 s 502 (7 not taken as cuts)": the last failed polls, newest first (how long each ran, the wait it asked,
+     * how it failed), and how many failures did not make a cut. "Poll failures: none" while there is nothing to tell.
+     */
+    fun failuresLine(failures: List<PollFailureRecord>, notCuts: Long): String {
+        if (failures.isEmpty() && notCuts == 0L) return "Poll failures: none"
+        val list = failures.asReversed().joinToString(", ") { it.text() }
+        return "Poll failures: " + (if (list.isEmpty()) "" else "$list ") + "($notCuts not taken as cuts)"
+    }
+
     fun waitLine(wait: PowerWait?): String {
         if (wait == null) return "Poll wait: the connection is off"
         val why = when (wait.reason) {
@@ -170,6 +213,7 @@ object PowerReport {
             "Counting for ${duration(span)}",
             "Polls: ${counts.polls}$perHour, held $average s on average; cut ${counts.pollCuts}, network changes ${counts.networkChanges}",
             waitLine(wait),
+            failuresLine(counts.failures, counts.extra[PowerCounts.POLL_FAILS_NOT_CUT] ?: 0L),
             "Ongoing notification posts: ${counts.rowPosts}" + (if (counts.rowSkipped > 0) ", ${counts.rowSkipped} left out while hidden" else ""),
             "VPN core starts: ${counts.coreStarts}, ended by itself: ${counts.coreEnded}",
             "Skip ads: ${counts.skipEvents} events, ${counts.skipScans} scans, ${counts.skipContentOn} scan windows" + (skipAdsEventsNow?.let { "; asks for $it now" } ?: ""),

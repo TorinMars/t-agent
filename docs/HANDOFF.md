@@ -2,6 +2,13 @@
 
 For the Claude / developer taking over: read `AGENTS.md` (development and release rules) and this file first, then start working.
 
+## Android: the long-poll wait no longer drops to the floor on one failure (task 336, 2026-12-10)
+
+- Why: the user's Battery section after 13 h 17 min: "Polls: 1776, 133.6 an hour ... cut 3" and "Poll wait: 25 s on vpn+wifi (cut at 25 s ...)", on a path with no idle cut (direct to nginx with `proxy_read_timeout 3600s`, then `ssh -R`). Single transient failures (a 502 during an engine or tunnel restart, a read time-out, a reset) were taken for idle cuts and held the wait at 25 s for 6 h.
+- Built ("The adaptive wait" and "Battery" in `docs/design/android-app.md`): a cut needs two failures in a row at the same wait, ending within 5 s of each other and 5 s before the read time-out, of the kind a reset or a 504; 502/503/521-524, read time-outs, connect failures, other statuses and quick failures never count; the cut is recorded at the real time. `HttpCall.failure` and `PollFailure` tell how a call failed. Ceilings stored by the old rule are dropped once (`wait-rules` mark in `tagent_power`). Battery gets "Poll failures: 41 s/25 s timeout, 33 s/55 s 502 (7 not taken as cuts)". Nothing changed on the server.
+- Proved: JVM tests (`PollWaitTest`, `PowerReportTest`), `test/android-app.test.js`. Not run on a device.
+- NOT verified on a device: after the update the wait starts at 55 s and reaches 300 s within a few hours on Wi-Fi with the VPN on; the Battery line shows real failures (restart the engine during a poll: a 502 is listed, the wait does not drop); a real idle cut (a NAT that resets) is still found after two failures; a NAT that drops silently is not learnt (by design: it looks like an outage).
+
 ## tcli session: a message to another session, opened when it is not running (task 329, 2026-12-10)
 
 - Why: the user: "Add CLI support for sending a message to a given session, built into tcli; if the session is not open it must be opened automatically and the message sent."

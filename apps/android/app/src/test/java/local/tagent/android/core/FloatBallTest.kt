@@ -618,6 +618,28 @@ class FloatBallTest {
     }
 
     @Test
+    fun theThreePartsOfTheStatusAreShownByDefaultAndChosenOnePerKey() {
+        val store = MemoryStore()
+        val settings = FloatBallSettings(store)
+        assertEquals("all three by default", BallPart.values().toSet(), settings.statusParts)
+        assertEquals("tagent.floatball.statusVpn", FloatBallSettings.KEY_STATUS_VPN)
+        assertEquals("tagent.floatball.statusNotify", FloatBallSettings.KEY_STATUS_NOTIFY)
+        assertEquals("tagent.floatball.statusSkip", FloatBallSettings.KEY_STATUS_SKIP)
+        assertEquals(3, BallPart.values().map { FloatBallSettings.statusKey(it) }.toSet().size)
+        settings.setStatusShows(BallPart.NOTIFICATIONS, false)
+        val again = FloatBallSettings(store)
+        assertFalse(again.statusShows(BallPart.NOTIFICATIONS))
+        assertTrue(again.statusShows(BallPart.VPN) && again.statusShows(BallPart.SKIP_ADS))
+        assertEquals(setOf(BallPart.VPN, BallPart.SKIP_ADS), again.statusParts)
+        assertTrue("the switch is a separate key, untouched", store.getBoolean(FloatBallSettings.KEY_STATUS_EDGE, true))
+        for (part in BallPart.values()) again.setStatusShows(part, false)
+        assertTrue("all three hidden: the plain look", FloatBallSettings(store).statusParts.isEmpty())
+        assertNull(EdgeParts.of(null, FloatBallSettings(store).statusParts))
+        again.setStatusShows(BallPart.SKIP_ADS, true)
+        assertEquals(setOf(BallPart.SKIP_ADS), FloatBallSettings(store).statusParts)
+    }
+
+    @Test
     fun theDefaultHomeIsTheLeftEdgeAndAChosenHomeIsKept() {
         assertEquals(BallHome(0f, 0.62f), BallHome.DEFAULT)
         val store = MemoryStore()

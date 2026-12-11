@@ -434,13 +434,24 @@
     <string name="settings_float_ball_capabilities_detail">This version of the ball can take screenshots and read text. Android allows it only after the service is turned on again: turn T-Agent floating ball off and on in Android\'s Accessibility settings.</string>
     <string name="settings_float_ball_needs_android_11">Screenshots with the ball\'s select tool need Android 11 or later; copying text works here.</string>
     <string name="settings_float_ball_edge">Status on the edge</string>
-    <string name="settings_float_ball_edge_detail">Orange: connecting. Red: needs you.</string>
+    <string name="settings_float_ball_edge_detail">Orange: connecting. Red: needs you. Choose the parts to show:</string>
     <string name="settings_float_ball_edge_orange">Orange: connecting</string>
     <string name="settings_float_ball_edge_orange_detail">Notifications are connecting, or can\'t reach the engine and keep retrying by themselves; or the VPN is starting or stopping.</string>
     <string name="settings_float_ball_edge_red">Red: needs you</string>
-    <string name="settings_float_ball_edge_red_detail">Signed out, the main engine is needed, the engine is too old, or the VPN stopped with an error. Tap the status above to fix it. While everything works, or with notifications and the VPN off, the ball keeps its plain look.</string>
+    <string name="settings_float_ball_edge_red_detail">Signed out, the main engine is needed, the engine is too old, the VPN stopped with an error, or skipping ads is switched on but its service is not running. Tap the status above to fix it.</string>
+    <string name="settings_float_ball_edge_on">Light: working</string>
+    <string name="settings_float_ball_edge_on_detail">The part is on and works.</string>
+    <string name="settings_float_ball_edge_off">Thin outline: off</string>
+    <string name="settings_float_ball_edge_off_detail">The part is switched off: notifications off or not signed in, the VPN off, or the skip-ads service off in Android settings.</string>
+    <string name="settings_float_ball_part_vpn">VPN</string>
+    <string name="settings_float_ball_part_vpn_detail">Top segment</string>
+    <string name="settings_float_ball_part_notifications">Notifications</string>
+    <string name="settings_float_ball_part_notifications_detail">Middle segment</string>
+    <string name="settings_float_ball_part_skip">Skip ads</string>
+    <string name="settings_float_ball_part_skip_detail">Bottom segment</string>
+    <string name="settings_float_ball_legend">The edge line: VPN on top, then notifications, then skip ads</string>
     <string name="settings_float_ball_status">Status</string>
-    <string name="settings_float_ball_status_none">Nothing to show: notifications and the VPN are off.</string>
+    <string name="settings_float_ball_status_none">Nothing to show: notifications, the VPN and skipping ads are off.</string>
     <string name="settings_float_ball_status_working">Working: %1$s</string>
     <string name="ball_status_connected">connected to %1$s</string>
     <string name="ball_status_connecting">Connecting to %1$s…</string>
@@ -452,6 +463,8 @@
     <string name="ball_status_vpn_starting">VPN starting…</string>
     <string name="ball_status_vpn_stopping">VPN stopping…</string>
     <string name="ball_status_vpn_stopped">The VPN stopped: %1$s</string>
+    <string name="ball_status_skip_on">Skip ads is on</string>
+    <string name="ball_status_skip_needs_service">Skip ads needs the accessibility service: turn it on in Android settings</string>
 
     <string name="settings_sign_out">Sign out of this app</string>
     <string name="settings_sign_out_title">Sign out of this app?</string>

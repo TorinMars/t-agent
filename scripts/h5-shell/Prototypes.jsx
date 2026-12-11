@@ -39,6 +39,8 @@ import TextField from './TextField.jsx';
 import { FadeThrough, TOUCH } from './theme.mjs';
 import { BottomSheet } from './BottomSheet.jsx';
 import { DeviceFrame, useSize } from './PrototypeFrame.jsx';
+import { useScreenSwipe } from './PrototypeSwipe.jsx';
+import { keyStep, neighbourOf, readKey, swipeAllowed, usesArrows } from './prototype-swipe.mjs';
 import { agoText, screensText, tf } from './prototype-words.mjs';
 import { CompareView } from './PrototypeCompare.jsx';
 import { ComparePicker, VersionsPanel } from './PrototypeVersions.jsx';
@@ -264,6 +266,9 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
   oldRef.current = old;
   const frameRef = useRef(null);
   const stageRef = useRef(null);
+  const [stageEl, setStageEl] = useState(null); // the same element, for the swipe's own touch listeners
+  const stageRefs = useCallback(el => { stageRef.current = el; setStageEl(el); }, []);
+  const swipeNode = useRef(null); // the wrapper of the device frame: what a swipe moves
   const stage = useSize(stageRef);
   const flowRef = useRef(flow);
   flowRef.current = flow;
@@ -333,6 +338,32 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
     setFlow(stepBack(current));
     setPending(null);
   }, []);
+  // Swipe between screens ("Swipe between screens" in docs/design/prototypes.md): the screens in the order of the chips; a step counts as navigation like a chip.
+  // `swipeTo`: a swipe that has moved the frame itself (the arrival is the frame's own motion); `stepBy`: a key (the screen's own slide plays).
+  const swiping = swipeAllowed({ commenting, overview, comparing: Boolean(compare), screens: screens.length, shown: Boolean(screen) });
+  const screensRef = useRef(screens);
+  screensRef.current = screens;
+  const swipeTo = useCallback(next => {
+    if (!screensRef.current.some(item => item.id === next)) return;
+    setDirection('none');
+    setFlow(current => stepTo(current, next));
+    setPending(null);
+  }, []);
+  const stepBy = useCallback(delta => {
+    const next = neighbourOf(screensRef.current, flowRef.current.current, delta);
+    if (!next) return;
+    setDirection(delta > 0 ? 'forward' : 'back');
+    setFlow(current => stepTo(current, next));
+    setPending(null);
+  }, []);
+  const swipe = useScreenSwipe({
+    stage: stageEl, nodeRef: swipeNode, enabled: swiping, current: flow.current, width: frame.width * scale,
+    links: { previous: neighbourOf(screens, flow.current, -1), next: neighbourOf(screens, flow.current, 1) }, onStep: swipeTo,
+  });
+  const swipeRef = useRef(swipe);
+  swipeRef.current = swipe;
+  const stepRef = useRef({ stepBy, swiping });
+  stepRef.current = { stepBy, swiping };
   const pick = next => { // a chip or an overview card: a jump, not a step of the flow
     if (!screens.some(item => item.id === next)) return;
     setDirection('forward');
@@ -351,6 +382,8 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
       if (!data || typeof data !== 'object' || typeof data.type !== 'string') return;
       if (data.type === 'tagent-proto-go' && typeof data.screen === 'string') go(data.screen);
       else if (data.type === 'tagent-proto-back') back();
+      else if (data.type === 'tagent-proto-swipe') { if (stepRef.current.swiping) swipeRef.current.handle(data); } // a drag inside the screen ("Swipe between screens")
+      else if (data.type === 'tagent-proto-key') { const delta = readKey(data); if (delta && stepRef.current.swiping) stepRef.current.stepBy(delta); }
       else if (data.type === 'tagent-proto-meta') {
         const number = value => (Number.isFinite(value) ? value : 0);
         setMeta({ scrollY: number(data.scrollY), height: number(data.height), width: number(data.width), viewHeight: number(data.viewHeight) });
@@ -363,9 +396,25 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
   }, [go, back]);
   const tellMode = useCallback(() => {
     const shown = frameRef.current;
-    if (shown && shown.contentWindow) shown.contentWindow.postMessage({ type: 'tagent-proto-mode', comment: commenting }, '*');
-  }, [commenting]);
+    if (shown && shown.contentWindow) shown.contentWindow.postMessage({ type: 'tagent-proto-mode', comment: commenting, swipe: swiping }, '*');
+  }, [commenting, swiping]);
   useEffect(() => { tellMode(); }, [tellMode]);
+
+  // Left and Right on a computer: the previous and the next screen, when no field, slider, menu or dialog uses the key (a key pressed inside the screen is
+  // relayed by its bridge: `tagent-proto-key`).
+  useEffect(() => {
+    if (!swiping) return undefined;
+    const onKey = event => {
+      const delta = keyStep(event);
+      if (!delta || event.defaultPrevented || usesArrows(event.target)) return;
+      const viewer = document.getElementById('h5-proto-viewer');
+      if ([...document.querySelectorAll('.MuiModal-root:not(.MuiModal-hidden)')].some(el => !(viewer && el.contains(viewer)))) return; // a menu, dialog or sheet is open over the viewer
+      event.preventDefault();
+      stepBy(delta);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [swiping, stepBy]);
 
   const srcdoc = useMemo(() => (screen && content ? srcdocOf({ html: screen.html, css: content.css }) : ''), [screen && screen.html, content && content.css]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -585,9 +634,9 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
           ) : null}
           {proto && screen && !overview ? (
             <>
-              <Box ref={stageRef} id="h5-proto-stage" data-commenting={commenting ? '' : undefined}
+              <Box ref={stageRefs} id="h5-proto-stage" data-commenting={commenting ? '' : undefined}
                 sx={{ flex: '1 1 auto', minHeight: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', p: `${gap}px`, position: 'relative', bgcolor: theme => alpha(theme.palette.common.black, 0.2) }}>
-                <ScreenFrame frame={frame} scale={scale} screen={screen} srcdoc={srcdoc} frameRef={frameRef} onLoad={() => { tellMode(); }} direction={direction} meta={meta}
+                <ScreenFrame frame={frame} scale={scale} screen={screen} srcdoc={srcdoc} frameRef={frameRef} swipeRef={swipeNode} onLoad={() => { tellMode(); }} direction={direction} meta={meta}
                   pins={old ? (oldComments ? comments.filter(comment => comment.screen === screen.id && comment.version === old.n) : []) : commenting ? comments.filter(comment => comment.screen === screen.id) : []}
                   pending={commenting ? pending : null} focus={focus}
                   onPin={(comment, anchor) => { if (old) { setPinNote({ comment, anchor }); return; } setFocus(comment.id); if (phone) setSheet(true); }} />
@@ -635,25 +684,27 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
 
 // ---- The screen in its device frame, scaled to fit, with the pins of the comments over it ----
 const SHIFT = 24;
-function ScreenFrame({ frame, scale, screen, srcdoc, frameRef, onLoad, direction, meta, pins, pending, focus, onPin }) {
+function ScreenFrame({ frame, scale, screen, srcdoc, frameRef, swipeRef, onLoad, direction, meta, pins, pending, focus, onPin }) {
   const reduced = useReducedMotion();
   const animation = direction === 'none' || reduced ? 'none' : `${direction === 'back' ? 'h5ProtoBack' : 'h5ProtoForward'} 220ms cubic-bezier(0.4, 0, 0.2, 1)`;
   return (
-    <DeviceFrame frame={frame} scale={scale} name={screen.name}
-      boxSx={{ '@keyframes h5ProtoForward': { from: { opacity: 0, transform: `translateX(${SHIFT}px)` }, to: { opacity: 1, transform: 'none' } },
-        '@keyframes h5ProtoBack': { from: { opacity: 0, transform: `translateX(-${SHIFT}px)` }, to: { opacity: 1, transform: 'none' } } }}>
-      {/* The screen: sandboxed (no allow-same-origin, no forms, no popups, no top navigation), the CSP of the srcdoc allows no network. */}
-      <iframe key={`${screen.id}:${srcdoc.length}`} ref={frameRef} className="h5-proto-screen" title={screen.name} sandbox="allow-scripts" srcDoc={srcdoc} onLoad={onLoad}
-        style={{ width: frame.width, height: frame.height, border: 0, display: 'block', background: '#fff', animation }} />
-      <Box className="h5-proto-pins" sx={{ position: 'absolute', inset: 0, pointerEvents: 'none', overflow: 'hidden' }}>
-        {pins.map(comment => {
-          const place = pinPlace(comment, meta, frame);
-          if (!place.visible) return null;
-          return <Pin key={comment.id} comment={comment} left={place.left} top={place.top} scale={scale} focused={focus === comment.id} onClick={event => onPin(comment, event.currentTarget)} />;
-        })}
-        {pending ? <Pin key="pending" pending left={pending.x * frame.width} top={pinPlace({ x: pending.x, y: pending.y }, meta, frame).top} scale={scale} /> : null}
-      </Box>
-    </DeviceFrame>
+    <Box ref={swipeRef} className="h5-proto-swipe" sx={{ display: 'flex', flex: '0 0 auto' }}>
+      <DeviceFrame frame={frame} scale={scale} name={screen.name}
+        boxSx={{ '@keyframes h5ProtoForward': { from: { opacity: 0, transform: `translateX(${SHIFT}px)` }, to: { opacity: 1, transform: 'none' } },
+          '@keyframes h5ProtoBack': { from: { opacity: 0, transform: `translateX(-${SHIFT}px)` }, to: { opacity: 1, transform: 'none' } } }}>
+        {/* The screen: sandboxed (no allow-same-origin, no forms, no popups, no top navigation), the CSP of the srcdoc allows no network. */}
+        <iframe key={`${screen.id}:${srcdoc.length}`} ref={frameRef} className="h5-proto-screen" title={screen.name} sandbox="allow-scripts" srcDoc={srcdoc} onLoad={onLoad}
+          style={{ width: frame.width, height: frame.height, border: 0, display: 'block', background: '#fff', animation }} />
+        <Box className="h5-proto-pins" sx={{ position: 'absolute', inset: 0, pointerEvents: 'none', overflow: 'hidden' }}>
+          {pins.map(comment => {
+            const place = pinPlace(comment, meta, frame);
+            if (!place.visible) return null;
+            return <Pin key={comment.id} comment={comment} left={place.left} top={place.top} scale={scale} focused={focus === comment.id} onClick={event => onPin(comment, event.currentTarget)} />;
+          })}
+          {pending ? <Pin key="pending" pending left={pending.x * frame.width} top={pinPlace({ x: pending.x, y: pending.y }, meta, frame).top} scale={scale} /> : null}
+        </Box>
+      </DeviceFrame>
+    </Box>
   );
 }
 

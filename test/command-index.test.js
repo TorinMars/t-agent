@@ -134,7 +134,7 @@ test('the empty state: the apps opened last, then every app that is on', async (
   assert.deepEqual(none.all.map(item => item.id), ['maps', 'protos', 'learn', 'browser', 'usage-time', 'memories'], 'only the apps that are on, in the registry order');
   const used = emptyState({ apps, recent: { learn: 9000, maps: 5000, mail: 99999, 'no-such-app': 1 } });
   assert.deepEqual(used.recent.map(item => item.id), ['learn', 'maps'], 'newest first; an app that is off or unknown is not listed');
-  assert.deepEqual(used.rows.map(item => item.id), ['learn', 'maps', ...used.all.map(item => item.id)], 'the keyboard walks Recent, then All');
+  assert.deepEqual(used.rows.map(item => item.id), ['learn', 'maps', ...used.all.map(item => item.id), 'all-apps', ...used.suggestions.map(item => item.id)], 'the keyboard walks Recent, then All and its tile, then the suggestion');
   const many = emptyState({ apps: appRows(null), recent: { maps: 1, protos: 2, learn: 3, mail: 4, browser: 5, 'usage-time': 6 } });
   assert.equal(many.recent.length, 4, 'at most four');
   assert.deepEqual(many.recent.map(item => item.id), ['usage-time', 'browser', 'mail', 'learn']);

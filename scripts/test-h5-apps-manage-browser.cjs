@@ -190,6 +190,16 @@ const smallRows = page => page.evaluate(() => [...document.querySelectorAll('#h5
       await page.evaluate(() => window.H5UI.actions.openSettings('apps-manage'));
       await pluginPage(page, 'apps').waitFor({ state: 'visible' });
       await page.locator('#h5-apps-list .h5-app-row').first().waitFor();
+      // The row "All apps" opens the All apps page (pin and unpin are done there; the list here only shows the pins).
+      assert.equal((await page.locator('#h5-apps-manage-all').textContent()).trim(), 'All apps');
+      assert.ok((await page.locator('#h5-apps-manage-all').boundingBox()).height >= 44, 'the row is a touch target');
+      await page.locator('#h5-apps-manage-all').scrollIntoViewIfNeeded();
+      await page.locator('#h5-apps-manage-all')[how]();
+      await page.locator('#h5-all-apps-grid').waitFor({ state: 'visible' });
+      assert.ok(await page.evaluate(() => Boolean(window.H5UI.get().allApps)), 'All apps is open over Settings');
+      assert.ok(await page.locator('.h5-all-apps-tile[data-id="learn"][data-pinned="true"]').count(), 'the pinned app has its mark');
+      await page.locator('#h5-all-apps-close')[how]();
+      await page.waitForFunction(() => !window.H5UI.get().allApps);
       assert.deepEqual(errors, [], 'no page errors');
       await context.close();
     }

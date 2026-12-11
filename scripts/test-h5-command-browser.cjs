@@ -179,8 +179,8 @@ async function phoneChecks(browser, reduced) {
   const firstHeading = await page.locator('#h5-command-list [data-group] .MuiTypography-overline').first().boundingBox();
   assert.ok(firstHeading.y >= field.y + field.height, 'the first heading is below the field, not scrolled away');
   assert.equal(await page.locator('#h5-command-input').getAttribute('placeholder'), 'Search apps, sessions, tasks and settings');
-  assert.deepEqual(await groups(page), ['all'], 'no Recent apps before an app was opened');
-  assert.deepEqual(await rowTitles(page, 'all'), ['maps', 'protos', 'learn', 'mail', 'browser', 'memories'], 'the apps that are on; Usage time is off and not listed');
+  assert.deepEqual(await groups(page), ['all', 'suggestions'], 'no Recent apps before an app was opened; no session waits or runs here, so no Jump back to');
+  assert.deepEqual(await rowTitles(page, 'all'), ['maps', 'protos', 'learn', 'mail', 'browser', 'memories', 'all-apps'], 'the apps that are on, then the All apps tile; Usage time is off and not listed');
   const tiles = await page.locator('.h5-command-tile').evaluateAll(nodes => nodes.map(node => { const r = node.getBoundingClientRect(); return r.height >= 44 && r.width >= 44; }));
   assert.ok(tiles.every(Boolean), 'every tile is a touch target');
   // Every tile draws its icon: a path inside the svg (the Mail tile was an empty square when the mail icons were not loaded).
@@ -210,7 +210,7 @@ async function phoneChecks(browser, reduced) {
   await page.waitForFunction(() => !window.H5UI.get().app);
   await icon.tap();
   await waitOpen(page);
-  assert.deepEqual(await groups(page), ['recent', 'all']);
+  assert.deepEqual(await groups(page), ['recent', 'all', 'suggestions']);
   assert.deepEqual(await rowTitles(page, 'recent'), ['protos'], 'Recent apps: the one opened');
   // The keyboard walks Recent then All; the first is selected, Enter opens it (the same app, through its door).
   assert.equal(await selectedId(page), 'protos');
@@ -218,7 +218,7 @@ async function phoneChecks(browser, reduced) {
   assert.equal(await selectedId(page), 'maps', 'the second row of the walk is the first of the grid');
   await page.keyboard.press('ArrowUp');
   await page.keyboard.press('ArrowUp');
-  assert.equal(await selectedId(page), 'memories', 'wraps to the last app');
+  assert.equal(await selectedId(page), 'new-session', 'wraps to the last row: the suggestion');
   await page.keyboard.press('Escape');
   await waitClosed(page);
 

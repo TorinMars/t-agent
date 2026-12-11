@@ -404,7 +404,7 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
       await call(api, 'POST', `/${made.id}/comments`, { screen: 'home', x: 0.4, y: 0.2, text: 'Larger title please' });
       const { context, page, requests } = await openPage(browser, api, { viewport: { width: 390, height: 844 }, touch: true, learn: true });
       await page.locator('#h5-bnav').waitFor({ state: 'visible' });
-      const bar = await page.evaluate(() => [...document.querySelectorAll('#h5-bnav a, #h5-bnav button')].map(el => el.id));
+      const bar = await page.evaluate(() => [...document.querySelectorAll('#h5-bnav a:not(#h5-bnav-needs), #h5-bnav button:not(#h5-bnav-needs)')].map(el => el.id));
       assert.equal(bar.length, 5, 'five destinations, as MD2 allows at most');
       assert.ok(!bar.includes('h5-bnav-protos'), 'Learn on: Prototypes is not in the bar');
       await openDrawer(page);
@@ -511,7 +511,7 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
       const off = await openPage(browser, api, { viewport: { width: 390, height: 844 }, touch: true, learn: false });
       await off.page.locator('#h5-bnav').waitFor({ state: 'visible' });
       await off.page.waitForFunction(() => !document.getElementById('h5-bnav-learn'));
-      assert.deepEqual(await off.page.evaluate(() => [...document.querySelectorAll('#h5-bnav a, #h5-bnav button')].map(el => el.id)), ['h5-bnav-sessions', 'h5-attention', 'h5-bnav-maps', 'h5-bnav-protos', 'h5-bnav-settings']);
+      assert.deepEqual(await off.page.evaluate(() => [...document.querySelectorAll('#h5-bnav a:not(#h5-bnav-needs), #h5-bnav button:not(#h5-bnav-needs)')].map(el => el.id)), ['h5-bnav-sessions', 'h5-attention', 'h5-bnav-maps', 'h5-bnav-protos', 'h5-bnav-settings']);
       await openDrawer(off.page);
       assert.equal(await off.page.locator('#h5-tasks-protos').count(), 0, 'Learn off: no drawer row');
       await off.page.evaluate(() => window.H5UI.actions.closeTasks());

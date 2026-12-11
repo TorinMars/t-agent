@@ -32,7 +32,7 @@ export function BarGestures({ ui }) {
       const touch = event.touches[0];
       const style = getComputedStyle(nav);
       const onBar = onBarArea(nav.getBoundingClientRect(), parseFloat(style.paddingBottom) || 0, { x: touch.clientX, y: touch.clientY });
-      if (!barSwipeMayStart({ wide: state.wide, pane: Boolean(state.pane), narrow: !state.wide, barShown: style.display !== 'none', onBar, modalOpen: modalOpen() || Boolean(state.commandBar), needsOpen: Boolean(state.needsOpen) })) return;
+      if (!barSwipeMayStart({ wide: state.wide, pane: Boolean(state.pane), narrow: !state.wide, barShown: style.display !== 'none', onBar, modalOpen: modalOpen() || Boolean(state.commandBar) || Boolean(state.allApps), needsOpen: Boolean(state.needsOpen) })) return;
       g = { id: touch.identifier, x0: touch.clientX, y0: touch.clientY, mode: null, began: false, risen: 0, samples: [] };
     };
     // The sheet where the finger is, once its chunk has drawn it (before that the finger's place is kept and used as soon as it is there).

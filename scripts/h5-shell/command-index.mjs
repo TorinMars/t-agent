@@ -8,7 +8,7 @@ import { appsFor } from './apps-registry.mjs';
 import { highlight, queryTokens, searchSettings } from './settings-search.mjs';
 import { recentIds } from './apps-recent.mjs';
 
-export const LIMITS = { sessions: 6, tasks: 6, settings: 6, recent: 4 };
+export const LIMITS = { sessions: 6, tasks: 6, settings: 6, recent: 4, jump: 3 };
 const plain = text => text;
 const fold = text => String(text || '').toLowerCase().normalize('NFKC');
 
@@ -32,7 +32,9 @@ export function appRows(data, { platform = 'web' } = {}) {
     return {
       id: entry.id, title: entry.title, summary: entry.summary, icon: entry.icon, ids: entry.aliases.ids,
       on: answer ? answer.on !== false : entry.default === 'on', pinned: Boolean(answer && answer.pinned),
-      opens: opensPage ? 'page' : 'settings', settingsId: opensPage ? null : settingsIdOf(entry),
+      pinnable: answer ? answer.pinnable !== false && entry.pinnable : entry.pinnable, canDisable: answer ? answer.can_disable !== false && entry.canDisable : entry.canDisable,
+      // `settingsId`: the Settings id of an app that has no page of its own (its tap opens it); `settingsAt`: the one of its settings, also for an app with a page ("App settings" of its menu).
+      opens: opensPage ? 'page' : 'settings', settingsId: opensPage ? null : settingsIdOf(entry), settingsAt: settingsIdOf(entry),
     };
   });
 }
@@ -91,7 +93,7 @@ export function searchCommands(query, { apps = [], sessions = [], tasks = [], re
     return { app, order, score, used: recent[app.id] || 0 };
   }).filter(item => item.score > 0);
   const appRowOf = ({ app }) => row('app', app.id, t(app.title), tokens, {
-    id: app.id, icon: app.icon, subtitle: t(app.summary), off: !app.on, pinned: app.pinned, opens: app.opens, settingsId: app.settingsId,
+    id: app.id, icon: app.icon, subtitle: t(app.summary), off: !app.on, pinned: app.pinned, opens: app.opens, settingsId: app.settingsId
   });
   const onRows = appMatches.filter(item => item.app.on).sort(byScore).map(appRowOf);
   const offRows = appMatches.filter(item => !item.app.on).sort(byScore).map(appRowOf);
@@ -108,15 +110,56 @@ export function searchCommands(query, { apps = [], sessions = [], tasks = [], re
   return { tokens, groups, rows: groups.flatMap(group => group.rows) };
 }
 
+// "Jump back to" of the empty state: the sessions that wait for the person (a question, or finished and not seen yet) or run, waiting ones first, at most `limit`, never the
+// shown one. `activity`: state.terminalActivity ({ sourceKey: { taskId: { terminalId: 'running' | 'select' | 'accept' | 'done' } } }), `sessions`: sessionEntries(...) (only a
+// session with a title is a row: its name is what the person knows it by), `shown`: state.shownTarget. Rows have the shape of a search result's session row.
+export function jumpBack({ activity = {}, sessions = [], shown = null, t = plain, limit = LIMITS.jump } = {}) {
+  const byKey = new Map(sessions.map(entry => [`${entry.ref}|${entry.id}`, entry]));
+  const own = shown ? `${shown.sourceKey}|${shown.taskId}|${shown.terminalId}` : '';
+  const waiting = [];
+  const running = [];
+  for (const sourceKey of Object.keys(activity || {})) {
+    for (const taskId of Object.keys(activity[sourceKey] || {})) {
+      for (const terminalId of Object.keys(activity[sourceKey][taskId] || {})) {
+        const state = activity[sourceKey][taskId][terminalId];
+        const key = `${sourceKey}|${taskId}|${terminalId}`;
+        const entry = byKey.get(key);
+        if (!entry || entry.kind !== 'terminal' || key === own) continue;
+        if (state === 'running') running.push({ entry, state });
+        else if (state === 'select' || state === 'accept' || state === 'done') waiting.push({ entry, state });
+      }
+    }
+  }
+  return [...waiting, ...running].slice(0, limit).map(({ entry, state }) => {
+    const status = state === 'running' ? t('Running') : t('Waiting for you');
+    return {
+      kind: 'session', key: `jump:${entry.key}`, title: entry.title, pieces: [{ text: entry.title, hit: false }], icon: 'terminalKeyboard',
+      subtitle: entry.taskTitle ? `${status} \u00b7 ${entry.taskTitle}` : status, status: state === 'running' ? 'running' : 'waiting', ref: entry.ref, sessionKind: entry.kind, sessionId: entry.id,
+    };
+  });
+}
+
+// The doors of "Suggestions": New session (the shown task gets a session; with no task shown, a new task is the way in). New mind map is not here: a mind map is made inside
+// the Mind maps view, which has no door for it ("Built in step 5" in docs/design/apps-and-navigation.md).
+export function suggestions({ shown = null, t = plain } = {}) {
+  const make = (id, title, icon) => ({ kind: 'suggestion', key: `suggestion:${id}`, id, title: t(title), pieces: [{ text: t(title), hit: false }], icon });
+  return [shown && shown.sourceKey && shown.taskId ? make('new-session', 'New session', 'add') : make('new-task', 'New task', 'add')];
+}
+
 // The empty state: `recent` the apps (on) opened last, newest first, at most LIMITS.recent (none opened yet: none, the grid below holds them all); `all` every app that is on, in
-// the registry's order (the grid; the full All apps page with pin and unpin is step 5). Rows have the shape of the search's app rows.
-export function emptyState({ apps = [], recent = {}, t = plain, limits = LIMITS } = {}) {
+// the registry's order (the grid), `allTile` the tile that opens the All apps page (after the grid); `jump` the sessions that wait or run; `suggestions`. `rows` is every row in the
+// order drawn, what the arrow keys walk. Rows have the shape of the search's rows.
+//   activity, sessions, shown   as `jumpBack`
+export function emptyState({ apps = [], recent = {}, activity = {}, sessions = [], shown = null, t = plain, limits = LIMITS } = {}) {
   const on = apps.filter(app => app.on);
   const rowOf = app => ({ kind: 'app', key: `app:${app.id}`, title: t(app.title), pieces: [{ text: t(app.title), hit: false }], id: app.id, icon: app.icon, subtitle: t(app.summary), off: false, pinned: app.pinned, opens: app.opens, settingsId: app.settingsId });
   const byId = new Map(on.map(app => [app.id, app]));
   const latest = recentIds(recent, on.map(app => app.id), limits.recent).map(id => rowOf(byId.get(id)));
   const all = on.map(rowOf);
-  return { recent: latest, all, rows: [...latest, ...all] };
+  const allTile = { kind: 'all-apps', key: 'all-apps', id: 'all-apps', title: t('All apps'), pieces: [{ text: t('All apps'), hit: false }], icon: 'prototypes' };
+  const jump = jumpBack({ activity, sessions, shown, t, limit: limits.jump });
+  const ideas = suggestions({ shown, t });
+  return { recent: latest, all, allTile, jump, suggestions: ideas, rows: [...latest, ...all, allTile, ...jump, ...ideas] };
 }
 
 // The row after a key: ArrowDown or ArrowRight forward, ArrowUp or ArrowLeft back, Home and End the ends; wraps. `null` for a key that does not move.
@@ -134,6 +177,8 @@ export function moveRow(index, key, count) {
 export function actionOf(item) {
   if (!item) return null;
   if (item.kind === 'app') return { type: 'app', id: item.id, turnOn: Boolean(item.off), opens: item.opens, settingsId: item.settingsId };
+  if (item.kind === 'all-apps') return { type: 'all-apps' };
+  if (item.kind === 'suggestion') return { type: 'suggestion', id: item.id };
   if (item.kind === 'session') return { type: 'session', ref: item.ref, row: { kind: item.sessionKind, id: item.sessionId } };
   if (item.kind === 'task') return { type: 'task', ref: item.ref, row: { kind: 'task' } };
   if (item.kind === 'setting') return { type: 'setting', section: item.section };

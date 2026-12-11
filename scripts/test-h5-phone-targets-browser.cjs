@@ -66,6 +66,10 @@ const PNG = fs.readFileSync(path.join(root, 'public/favicon.png'));
 function answer(p, method, url) {
   if (p === '/api/learn/coach') return [404, { error: 'not found' }];
   if (p === '/api/learn/enabled') return { enabled: true };
+  if (p === '/api/apps' && method === 'GET') {
+    const apps = [['maps', 'Mind maps', 'mindmap', true, true], ['protos', 'Prototypes', 'prototypes', true, true], ['learn', 'Learn', 'learn', true, true], ['mail', 'Mail', 'mail', true, true], ['browser', 'Browser extension', 'globe', true, false], ['usage-time', 'Usage time', 'clockCircle', false, false], ['memories', 'Memories', 'designDoc', true, false]];
+    return { platform: 'web', apps: apps.map(([id, title, icon, on, pinnable]) => ({ id, title, summary: `${title} summary`, icon, kind: 'app', platforms: ['web'], default: 'on', on, can_disable: true, pinnable, pinned: id === 'learn' })), pins: { order: ['learn'], bar: 'learn', rail: ['learn'], max_bar: 1, max_rail: 3 } };
+  }
   if (p === '/api/learn/summary') return { due: 18, new_today: 2, done_today: 7, goal: 20, streak: 5, words: 42, sentences: 26, mistakes: 3, chats: 1, collecting: true, starter: 'dev' };
   if (p === '/api/learn/settings') return { collect: true, daily_goal: 20, starter: 'dev', audio_words: false, audio_sentences: false, audio_speed: 'normal', voice_engine: 'system' };
   if (p === '/api/learn/queue') return { cards: [CARD(1, 'expire'), CARD(2, 'deploy')] };
@@ -265,6 +269,9 @@ const SCREENS = [
   ['a mind map', async page => { await closeTasks(page); await tap(page, '#h5-bnav-maps'); await page.locator('#mm-new').waitFor(); await page.getByText('Release plan').first().tap(); await page.locator('.mm-canvas .me-tpc').first().waitFor(); }],
   ['Settings', async page => toSettings(page)],
   ...['info', 'connection', 'translation', 'sound-vibration', 'alibaba-cloud', 'plugins', 'usage-data'].map(group => [`Settings ${group}`, async page => { await toSettings(page); await openGroup(page, group); }]),
+  ['All apps', async page => { await closeTasks(page); await page.evaluate(() => window.H5UI.actions.openAllApps()); await page.locator('#h5-all-apps-grid .h5-all-apps-tile').first().waitFor(); await settled(page); }],
+  ['Add apps', async page => { await closeTasks(page); await page.evaluate(() => window.H5UI.actions.openAllApps()); await tap(page, '#h5-all-apps-add'); await page.locator('#h5-add-apps-list, #h5-add-apps-none').first().waitFor(); await settled(page); }],
+  ['search and command bar', async page => { await closeTasks(page); await tap(page, '#h5-search'); await page.locator('#h5-command-list .h5-command-tile').first().waitFor(); await settled(page); }],
   ['Learn', async page => toLearn(page)],
   ['an English chat', async page => { await toLearn(page); await tap(page, '#h5-learn-mode-chat'); await tap(page, '#h5-learn-chat-history'); await page.getByText('Plural verbs').first().tap(); await page.getByText('Because').first().waitFor(); }],
   ['Listen', async page => { await toLearn(page); await tap(page, '#h5-learn-mode-listen'); await tap(page, '#h5-learn-listen-make'); await page.locator('#h5-learn-listen-tracks .h5-learn-listen-track').first().waitFor(); }],

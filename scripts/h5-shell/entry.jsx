@@ -208,6 +208,14 @@ ui.actions.openCommandBar = options => {
 };
 ui.actions.closeCommandBar = () => { if (ui.get().commandBar) ui.set({ commandBar: null }); };
 ui.actions.toggleCommandBar = options => { if (ui.get().commandBar) ui.actions.closeCommandBar(); else ui.actions.openCommandBar(options); };
+// The All apps page (AllApps.jsx, a lazy chunk; "Built in step 5" in docs/design/apps-and-navigation.md): `state.allApps` is `{ seq }` while it is open; the top page only.
+let allAppsSeq = 0;
+ui.actions.openAllApps = () => {
+  if (paneId || ui.get().allApps) return;
+  if (ui.get().needsOpen && ui.actions.closeNeeds) ui.actions.closeNeeds(); // the Needs you sheet and All apps take turns (needs-sheet-state.mjs)
+  ui.set({ allApps: { seq: ++allAppsSeq } });
+};
+ui.actions.closeAllApps = () => { if (ui.get().allApps) ui.set({ allApps: null }); };
 if (!paneId) startAppsRecent(ui);
 
 // Folded or unfolded on another device: this page follows.

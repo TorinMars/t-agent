@@ -131,11 +131,11 @@ async function android(browser) {
   await page.locator('#h5-osk').waitFor();
   assert.deepEqual(await added(page, () => press(page, '#h5-osk [data-char="q"]')), [8], 'a key of the keyboard ticks 8 ms by default');
 
-  // The Sound and vibration group: between Apps and Connection, its summary, four choices with Light chosen, Try it.
+  // The Sound and vibration group: in General after Translation and voice input (before Engines), its summary, four choices with Light chosen, Try it.
   await page.evaluate(() => window.H5UI.actions.openSettings());
   await page.locator('#h5-settings-groups').waitFor({ state: 'visible' });
   const groups = await listedGroups(page);
-  assert.deepEqual(groups.slice(groups.indexOf('apps'), groups.indexOf('apps') + 3), ['apps', 'sound-vibration', 'connection']);
+  assert.deepEqual(groups.slice(groups.indexOf('translation'), groups.indexOf('translation') + 3), ['translation', 'sound-vibration', 'engines']);
   assert.match(await page.locator('#h5-settings-group-sound-vibration').innerText(), /Sound and vibration\s+Key vibration, reminder sound/);
   await openGroup(page, 'sound-vibration');
   assert.equal(await page.locator('#h5-sec-key-haptics-title').innerText(), 'Vibration on key taps');
@@ -246,7 +246,7 @@ async function computer(browser) {
   await page.locator('#h5-settings[data-layout="wide"]').waitFor({ state: 'visible' });
   await page.waitForFunction(() => document.getElementById('h5-set-sound-vibration') && !document.getElementById('h5-set-sound-vibration').hidden);
   const groups = await listedGroups(page);
-  assert.equal(groups[groups.indexOf('apps') + 1], 'sound-vibration', 'the same group list as a phone');
+  assert.equal(groups[groups.indexOf('translation') + 1], 'sound-vibration', 'the same group list as a phone');
   assert.equal(await page.locator('#h5-key-haptics-none').innerText(), 'This device cannot vibrate');
   assert.equal(await page.locator('#h5-sec-key-haptics input').count(), 0, 'no choices');
   assert.equal(await page.locator('#h5-key-haptics-switch').count(), 0);

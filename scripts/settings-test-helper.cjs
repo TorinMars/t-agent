@@ -12,6 +12,10 @@ const GROUP_OF = {
   security: 'account-security', account: 'account-security', claude: 'new-sessions', 'usage-data': 'usage-recording', apps: 'phone-mac-apps', keyboard: 'sound-vibration',
 };
 
+// The kind of tab an old id stood for: its group was drawn in the Shared tab or in a device's tab only. A page of the home that has the tab row opens on the tab the
+// page chooses; an old id then moves to a tab of its kind when another kind is chosen (a device tab stays as it is).
+const LEGACY_KIND = { 'main-engine': 'shared', security: 'shared', info: 'device', connection: 'device', account: 'device' };
+
 const wideLayout = target => target.evaluate(() => Boolean(document.querySelector('#h5-settings[data-layout="wide"]')));
 const groupShown = (target, id) => target.evaluate(group => {
   const node = document.getElementById(`h5-set-${group}`);
@@ -37,6 +41,10 @@ async function openGroup(target, id, tab = null) {
       return !page || !page.contains(node) || !page.classList.contains('MuiModal-hidden');
     }, group);
     await settled(pageOf(target));
+  }
+  if (!tab && LEGACY_KIND[id]) {
+    const chosen = await target.evaluate(() => { const node = document.querySelector('#h5-settings-tabs [role="tab"][aria-selected="true"]'); return node ? node.id.replace('h5-settings-tab-', '') : null; });
+    if (chosen && (LEGACY_KIND[id] === 'shared') !== (chosen === 'shared')) tab = LEGACY_KIND[id] === 'shared' ? 'shared' : 'local';
   }
   if (tab) {
     const button = target.locator(`#h5-set-${group} #h5-settings-tab-${tab}`);

@@ -285,7 +285,7 @@ async function phoneChecks(browser, reduced) {
   // An app with no page of its own opens its settings page (the page that is open goes away first).
   await page.locator('.h5-all-apps-tile[data-id="browser"] .h5-all-apps-open').tap();
   await waitAllClosed(page);
-  await page.waitForFunction(() => window.H5UI.get().settingsOpen && window.H5UI.get().settingsTarget && window.H5UI.get().settingsTarget.id === 'plugin:feature:browser');
+  await page.waitForFunction(() => window.H5UI.get().settingsOpen && window.H5UI.get().settingsTarget && window.H5UI.get().settingsTarget.id === 'app:browser');
   await page.evaluate(() => window.H5UI.actions.closeSettings());
   await page.waitForFunction(() => !window.H5UI.get().settingsOpen && !document.querySelector('.MuiModal-root:not(.MuiModal-hidden)'), null, { timeout: 5000 });
 
@@ -303,7 +303,7 @@ async function phoneChecks(browser, reduced) {
   await waitMenu(page);
   await pickItem(page, 'settings');
   await waitAllClosed(page);
-  await page.waitForFunction(() => window.H5UI.get().settingsOpen && window.H5UI.get().settingsTarget && window.H5UI.get().settingsTarget.id === 'plugin:feature:learn');
+  await page.waitForFunction(() => window.H5UI.get().settingsOpen && window.H5UI.get().settingsTarget && window.H5UI.get().settingsTarget.id === 'app:learn');
   await page.evaluate(() => window.H5UI.actions.closeSettings());
   await page.waitForFunction(() => !window.H5UI.get().settingsOpen && !document.querySelector('.MuiModal-root:not(.MuiModal-hidden)'), null, { timeout: 5000 });
 

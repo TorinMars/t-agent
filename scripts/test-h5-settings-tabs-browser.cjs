@@ -381,16 +381,16 @@ async function testNarrow(browser, zh) {
   await assertFits(page, `320${zh ? ' zh' : ''} folded`);
   if (zh) {
     const names = await page.locator('#h5-settings-tabs [role="tab"]').allInnerTexts();
-    assert.deepEqual(names.map(text => text.replace(/\s+/g, ' ').trim()), ['共享', 'Away 离线', 'K01', 'Old Mac 请先升级 Old Mac', 'Sleeping 离线', 'T01 本机']);
-    assert.equal(await page.locator('#h5-settings-tab-hint').innerText(), '这里的修改会复制到所有关联设备');
+    assert.deepEqual(names.map(text => text.replace(/\s+/g, ' ').trim()), ['\u5171\u4eab', 'Away \u79bb\u7ebf', 'K01', 'Old Mac \u8bf7\u5148\u5347\u7ea7 Old Mac', 'Sleeping \u79bb\u7ebf', 'T01 \u672c\u673a']);
+    assert.equal(await page.locator('#h5-settings-tab-hint').innerText(), '\u8fd9\u91cc\u7684\u4fee\u6539\u4f1a\u590d\u5236\u5230\u6240\u6709\u5173\u8054\u8bbe\u5907');
     await chooseTab(page, 'local');
-    assert.equal(await page.locator('#h5-settings-tab-hint').innerText(), '只有本机使用这些设置');
+    assert.equal(await page.locator('#h5-settings-tab-hint').innerText(), '\u53ea\u6709\u672c\u673a\u4f7f\u7528\u8fd9\u4e9b\u8bbe\u7f6e');
     await chooseTab(page, '5');
-    assert.equal(await page.locator('#h5-settings-tab-hint').innerText(), 'Sleeping 已离线。等它重新上线后才能再读取和保存它的设置。');
+    assert.equal(await page.locator('#h5-settings-tab-hint').innerText(), 'Sleeping \u5df2\u79bb\u7ebf\u3002\u7b49\u5b83\u91cd\u65b0\u4e0a\u7ebf\u540e\u624d\u80fd\u518d\u8bfb\u53d6\u548c\u4fdd\u5b58\u5b83\u7684\u8bbe\u7f6e\u3002');
     await chooseTab(page, '2');
     await page.waitForFunction(() => document.querySelectorAll('.h5-shown-device').length === 1);
-    assert.equal(await page.locator('#h5-sec-task-list-devices-title').innerText(), '在任务列表中显示');
-    assert.equal(await page.locator('.h5-shown-device[data-device="remote:2"] .h5-engine-visible-input').getAttribute('aria-label'), '在任务列表中显示 K01');
+    assert.equal(await page.locator('#h5-sec-task-list-devices-title').innerText(), '\u5728\u4efb\u52a1\u5217\u8868\u4e2d\u663e\u793a');
+    assert.equal(await page.locator('.h5-shown-device[data-device="remote:2"] .h5-engine-visible-input').getAttribute('aria-label'), '\u5728\u4efb\u52a1\u5217\u8868\u4e2d\u663e\u793a K01');
   }
   for (const value of ['shared', 'local', '2']) {
     if (await chosenTab(page) !== value) await chooseTab(page, value);

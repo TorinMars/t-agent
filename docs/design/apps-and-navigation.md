@@ -351,5 +351,6 @@ All apps, the app menus and pin and unpin. The bar and the rail do **not** read 
 - Skip rules and VPN (cards that had moved into the Android app) open the Android app part of Phone and Mac apps.
 - Version and updates is one new part (`version-info`: the version and a check for updates), because the old Info group held the version only as a line of the device card.
 - An app that is off still has its page and its row in Manage apps, but not a row of the home's Apps section.
+- The path the agents and the Chrome side panel tell the person for pairing is now "Settings → Apps → Browser extension" (the `browser` skill, `BROWSER_NOT_CONNECTED`, the side panel, README), and "Agent skills" is under "Settings → New sessions" in README.
 
 **Left for later:** the real entries of Android-only apps (step 10), the full apps of Time and Memories (step 9), the usage suggestions (step 11).

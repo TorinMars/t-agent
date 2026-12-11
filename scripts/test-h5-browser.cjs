@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const { answerConfirm } = require('./h5-confirm-helper.cjs');
+const { settled: pageSettled } = require('./browser-test-wait.cjs');
 const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
@@ -1844,6 +1845,7 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
     // Settings is a page right of the navigation rail (no backdrop); Escape closes it.
     await wide.page.locator('#h5-nav-settings').click(); // Settings in the navigation rail
     await wide.page.locator('#h5-settings').waitFor({ state: 'visible' });
+    await pageSettled(wide.page); // the page has finished growing in
     const panelBox = await wide.page.locator('#h5-settings').boundingBox();
     assert.deepEqual([panelBox.x, panelBox.y, panelBox.x + panelBox.width, panelBox.height], [72, 0, 1440, 900], 'a page that fills the window right of the rail');
     await wide.page.keyboard.press('Escape');

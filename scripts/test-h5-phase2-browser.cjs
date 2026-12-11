@@ -250,6 +250,7 @@ async function checkEngines(page, label, touch) {
 
   // Connect (in the folded "Advanced" part of Devices): the same errors as the desktop page; a wrong pairing code is refused, the right one adds the
   // Engine to the list and to the selector.
+  await openGroup(page, 'connection-details'); // Advanced is in Connection details since step 8
   await page.locator('#h5-devices-advanced-toggle').click();
   await page.locator('#h5-engine-connect-open').waitFor({ state: 'visible' });
   await page.waitForFunction(() => !document.getAnimations().some(animation => animation.playState === 'running'));
@@ -268,6 +269,7 @@ async function checkEngines(page, label, touch) {
   await shot(page, `${label}-engine-connect`);
   await page.locator('#h5-engine-connect-save').click();
   await page.locator('#h5-engine-connect').waitFor({ state: 'detached' });
+  await openGroup(page, 'engines'); // the device list is on the page Engines
   await page.locator('.h5-engine-row[data-engine="8"]').waitFor();
   assert.deepEqual(callsTo('POST', '/api/remote-servers').filter(call => call.url === '/api/remote-servers').at(-1).body, { url: 'http://10.0.0.9', port: '14002', token: 'TA-GOOD-CODE-0001' });
   await page.waitForFunction(() => window.H5UI.get().sources.map(o => o.label).includes('10.0.0.9'));

@@ -17,9 +17,10 @@ export const APP_DOORS = { maps: 'openMindmaps', learn: 'openLearn', protos: 'op
 // The actions that close the open app, for a result that must come out from under it (a session, a task).
 export const APP_CLOSERS = { maps: 'closeMindmaps', learn: 'closeLearn', protos: 'closePrototypes', mail: 'closeMail' };
 
-// The Settings id that opens an app that has no page of its own (Browser extension, Usage time, Memories): the plugin page of its older id, else its first part.
+// The Settings id that opens an app's page of the Settings home (`app:<id>`, AppPage.jsx; "The Settings home" in docs/design/apps-and-navigation.md): the page of an app that has
+// settings of its own (parts, or parts of this device), else null. An app with no page of its own (Browser extension, Usage time, Memories) opens it as its door.
 export function settingsIdOf(entry) {
-  return entry.aliases.settings.find(id => id.startsWith('plugin:')) || entry.settings.parts[0] || null;
+  return entry.settings.parts.length || entry.settings.device.length ? `app:${entry.id}` : null;
 }
 
 // The apps the bar lists, in the registry's order: the apps (not the core entries) that have a screen on the platform, each with whether it is on and pinned.

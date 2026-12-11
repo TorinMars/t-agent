@@ -227,7 +227,7 @@ async function phoneChecks(browser, reduced) {
     await page.evaluate(() => window.H5UI.actions.closeSettings());
     await page.waitForFunction(() => !window.H5UI.get().settingsOpen && !document.querySelector('.MuiModal-root:not(.MuiModal-hidden)'), null, { timeout: 5000 });
   };
-  for (const [id, target] of [['browser', 'plugin:feature:browser'], ['memories', 'usage-memories']]) {
+  for (const [id, target] of [['browser', 'app:browser'], ['memories', 'app:memories']]) {
     await icon.tap();
     await waitOpen(page);
     await page.locator(`.h5-command-tile[data-id="${id}"]`).tap();
@@ -242,7 +242,7 @@ async function phoneChecks(browser, reduced) {
   await page.keyboard.type('memories');
   await page.keyboard.press('Enter');
   await waitClosed(page);
-  await page.waitForFunction(() => window.H5UI.get().settingsOpen && window.H5UI.get().settingsTarget && window.H5UI.get().settingsTarget.id === 'usage-memories');
+  await page.waitForFunction(() => window.H5UI.get().settingsOpen && window.H5UI.get().settingsTarget && window.H5UI.get().settingsTarget.id === 'app:memories');
   await leaveSettings();
 
   // Typing: an app, a session, a task, a setting.
@@ -300,7 +300,7 @@ async function phoneChecks(browser, reduced) {
   assert.equal(await selectedId(page).then(id => id), 'usage-time', 'ArrowUp from the first row wraps to the last: the off app');
   await page.keyboard.press('Enter');
   await waitClosed(page);
-  await page.waitForFunction(() => window.H5UI.get().settingsOpen && window.H5UI.get().settingsTarget && window.H5UI.get().settingsTarget.id === 'usage-time');
+  await page.waitForFunction(() => window.H5UI.get().settingsOpen && window.H5UI.get().settingsTarget && window.H5UI.get().settingsTarget.id === 'app:usage-time');
   assert.deepEqual(calls.filter(call => call.method === 'PUT').map(call => [call.path, call.body]), [['/api/apps/usage-time', { on: true }]], 'the app is turned on first, with one request');
   assert.equal(db.off.has('usage-time'), false);
   await page.evaluate(() => window.H5UI.actions.closeSettings());

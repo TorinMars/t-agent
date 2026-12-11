@@ -14,37 +14,46 @@ const DEVICES = [
   { id: 12, name: 'Sleeping', online: false, supported: true },
 ];
 
-test('each group belongs to one tab, and its parts agree: Shared the shared ones and Telegram, a device tab the per-device ones, both the data tables', async () => {
-  const { PARTS, SHARED_GROUPS, DEVICE_GROUPS, groupTab, partShown } = await load('settings-tabs.mjs');
-  const { GROUPS } = await load('settings-target.mjs');
-  assert.deepEqual(GROUPS.map(group => group.id), [...SHARED_GROUPS, ...DEVICE_GROUPS], 'the group list is the shared groups, then the device groups');
-  for (const group of GROUPS) assert.equal(group.tab, groupTab(group.id), group.id);
+test('every part is in a group of the Settings home; the groups with the tab row hold both kinds, the others one', async () => {
+  const { PARTS, groupHasTabs, groupScopes, partShown, groupHolds } = await load('settings-tabs.mjs');
+  const { GROUPS, groupInfo } = await load('settings-target.mjs');
+  const { REGISTRY } = await import(pathToFileURL(path.join(__dirname, '..', 'lib', 'apps-registry.mjs')).href);
   for (const [id, [group, scope]] of Object.entries(PARTS)) {
-    const tab = groupTab(group);
-    assert.ok(tab, `${id}: its group ${group} is a group of the page`);
-    assert.ok((tab === 'shared' ? ['shared', 'telegram', 'all'] : ['device', 'all']).includes(scope), `${id} (${scope}) is in ${group}, a ${tab} group`);
+    const info = groupInfo(group);
+    assert.ok(info, `${id}: its group ${group} is a page of the home`);
+    assert.ok(['shared', 'device', 'telegram', 'all'].includes(scope), `${id}: ${scope}`);
+    // A page without the tab row says which kind it holds: its parts are of that kind (or `all`, drawn whatever the tab).
+    if (!info.tabs && group !== 'plugins') assert.ok(scope === 'all' || (info.kind === 'shared' ? ['shared', 'telegram'] : ['device']).includes(scope), `${id} (${scope}) in ${group}, a ${info.kind} page`);
   }
-  for (const group of GROUPS) assert.ok(Object.values(PARTS).some(([of]) => of === group.id), `${group.id} has a part`);
-  const inTab = scope => Object.keys(PARTS).filter(id => partShown(id, scope));
-  assert.deepEqual(inTab('shared'), ['main-engine', 'settings-sync', 'cos', 'oss', 'bailian', 'deepseek', 'glm', 'translate', 'voice', 'access-alerts', 'agent-config', 'shared-rules', 'agent-skills-wanted', 'agent-skills', 'plugin-market', 'apps-manage', 'browser-skill', 'browser-workflows', 'browser-sites', 'browser-ext', 'attention-guide', 'notifier-plugins', 'telegram', 'notify-rules', 'attention-summary', 'widget-language', 'widget-enabled', 'listeners', 'mail-accounts', 'learn-enabled', 'learn-settings', 'usage-record', 'usage-top', 'usage-unused', 'usage-store', 'usage-time', 'usage-time-record', 'usage-memories', 'usage-digest', 'environment']);
-  assert.deepEqual(inTab('device'), ['usage-top', 'usage-unused', 'usage-store', 'usage-time', 'usage-time-record', 'usage-memories', 'usage-digest', 'device-info', 'task-list-devices', 'workdir', 'public-address', 'claude-code', 'mac-app', 'iphone-app', 'android-app', 'device-plugins', 'key-haptics', 'reminders', 'engine-name', 'link', 'peer-fs', 'engine-exec', 'sign-in', 'environment', 'advanced', 'connect', 'remote', 'access', 'authenticator', 'passkeys', 'access-devices', 'cli-tokens']);
-  assert.equal(inTab(null).length, Object.keys(PARTS).length, 'without tabs every part is drawn');
+  for (const group of GROUPS.filter(item => item.type === 'group')) assert.ok(Object.values(PARTS).some(([of]) => of === group.id), `${group.id} has a part`);
+  // The groups that draw the tab row are those that have parts of both kinds: Engines, Account and security, Plugins and market, Connection details.
+  assert.deepEqual(GROUPS.filter(group => group.tabs).map(group => group.id), ['engines', 'account-security', 'plugins', 'connection-details']);
+  for (const group of GROUPS.filter(item => item.tabs)) assert.equal(groupHasTabs(group.id), true, group.id);
+  assert.equal(groupHasTabs('keys-storage'), false);
+  assert.equal(groupHasTabs('app:learn'), false);
+  assert.deepEqual([...groupScopes('engines')].sort(), ['device', 'shared']);
+  // Every app's parts are in its own page `app:<id>`.
+  for (const entry of REGISTRY.filter(item => item.kind === 'app')) for (const part of [...entry.settings.parts, ...entry.settings.device]) assert.equal(PARTS[part][0], `app:${entry.id}`, part);
+  const inTab = (group, scope) => Object.keys(PARTS).filter(id => PARTS[id][0] === group && partShown(id, scope));
+  assert.deepEqual(inTab('engines', 'shared'), ['main-engine', 'settings-sync']);
+  assert.deepEqual(inTab('engines', 'device'), ['engine-name', 'link', 'peer-fs', 'engine-exec', 'sign-in', 'device-info', 'task-list-devices', 'workdir', 'claude-code']);
+  assert.deepEqual(inTab('account-security', 'shared'), ['access-alerts']);
+  assert.deepEqual(inTab('plugins', 'shared'), ['plugin-market', 'telegram', 'widget-language', 'widget-enabled', 'listeners']);
+  assert.deepEqual(inTab('plugins', 'device'), ['device-plugins']);
+  assert.equal(Object.keys(PARTS).filter(id => partShown(id, null)).length, Object.keys(PARTS).length, 'without tabs every part is drawn');
   assert.equal(partShown('something-new', 'shared'), true, 'an unknown part is never lost');
+  // A tab with nothing of a group says so: the group has no part of that kind.
+  assert.equal(groupHolds('engines', 'shared'), true);
+  assert.equal(groupHolds('account-security', 'shared'), true);
+  assert.equal(groupHolds('connection-details', 'shared'), false);
+  assert.equal(groupHolds('connection-details', 'device'), true);
+  assert.equal(groupHolds('connection-details', null), true);
 });
 
-test('a tab draws the groups of its kind; no tabs draw every group', async () => {
-  const { groupShown, SHARED_GROUPS, DEVICE_GROUPS } = await load('settings-tabs.mjs');
-  const { SETTINGS_GROUPS } = await load('settings-target.mjs');
-  assert.deepEqual(SETTINGS_GROUPS.filter(group => groupShown(group, 'shared')), SHARED_GROUPS);
-  assert.deepEqual(SETTINGS_GROUPS.filter(group => groupShown(group, 'device')), DEVICE_GROUPS);
-  assert.deepEqual(SETTINGS_GROUPS.filter(group => groupShown(group, null)), SETTINGS_GROUPS);
-});
-
-test('opening a part from code moves to the tab that holds it; a group stays on the current tab when it can', async () => {
+test('opening a part from code moves to the tab that holds it, only in a page that has the tab row', async () => {
   const { tabForTarget, PARTS } = await load('settings-tabs.mjs');
   const { settingsTarget } = await load('settings-target.mjs');
-  // Every part id and alias of settings-target.mjs has a tab.
-  for (const id of ['workdir', 'oss', 'cos', 'bailian', 'deepseek', 'glm', 'agent-skills-wanted', 'agent-skills', 'claude-code', 'browser-ext', 'voice', 'translate', 'link', 'peer-fs', 'engine-exec', 'sign-in', 'public-address', 'agent-config', 'rule-sync', 'shared-rules', 'advanced', 'connect', 'remote', 'access', 'authenticator', 'passkeys', 'access-devices', 'access-alerts', 'cli-tokens', 'service-links', 'attention-skill', 'agent-backends', 'claude-backends']) {
+  for (const id of Object.keys(PARTS)) {
     const target = settingsTarget(id);
     assert.ok(target.section === '' || Object.hasOwn(PARTS, target.section), `${id} has a part or opens a group`);
     assert.ok(tabForTarget(target, 'local'), id);
@@ -52,23 +61,21 @@ test('opening a part from code moves to the tab that holds it; a group stays on 
   const at = (id, current) => tabForTarget(settingsTarget(id), current);
   assert.equal(at('workdir', 'shared'), 'local');
   assert.equal(at('workdir', '7'), 'local', 'a per-device part opens on this device, whichever device was shown');
-  assert.equal(at('oss', 'local'), 'shared');
-  assert.equal(at('translate', '7'), 'shared');
+  assert.equal(at('main-engine', 'local'), 'shared');
   assert.equal(at('service-links', 'shared'), 'local');
-  assert.equal(at('plugins', '7'), 'shared', 'the Plugin market group is a Shared group');
-  assert.equal(at('attention', '7'), 'shared', 'the old T-Attention group opens the Plugin market');
-  assert.equal(at('plugin-management', 'local'), 'shared', 'the old Plugin management opens the Plugin market');
-  assert.equal(at('browser-ext', '7'), 'shared', 'the browser pairing is in the Browser extension page of the Plugin market');
-  assert.equal(at('plugin:word-count', 'local'), 'shared', 'a plugin page opens on the Shared tab');
-  assert.equal(at('device-plugins', 'shared'), 'local', 'Plugins on this device is in the device tab');
-  assert.equal(at('apps', '7'), '7', 'a device group stays on the chosen device');
-  assert.equal(at('account', 'shared'), 'local', 'Account and security is a device group');
-  assert.equal(at('access-devices', 'shared'), 'local', 'the access log is this device\'s own');
   assert.equal(at('access-alerts', '7'), 'shared');
-  assert.equal(at('voice-translate', 'local'), 'shared', 'Translation is a Shared group');
-  assert.equal(at('environment', 'shared'), 'local', 'the Environment table is in Connection, a device group');
-  assert.equal(at('devices', '7'), '7');
-  assert.equal(at('info', 'shared'), 'local');
+  assert.equal(at('access-devices', 'shared'), 'local', 'the access log is this device\'s own');
+  assert.equal(at('device-plugins', 'shared'), 'local', 'Plugins on this device is in the device tab');
+  assert.equal(at('plugin-market', '7'), 'shared');
+  assert.equal(at('devices', '7'), '7', 'the Engines group stays on the chosen device');
+  assert.equal(at('devices', 'shared'), 'shared', 'and on Shared');
+  assert.equal(at('account', 'shared'), 'shared', 'Account and security holds a shared part');
+  assert.equal(at('connection-details', 'shared'), 'local', 'Connection details has only per-device parts');
+  assert.equal(at('remote', 'shared'), 'local');
+  // A page without the tab row (and the page of an app) never moves the tab: it has none to move.
+  for (const id of ['oss', 'translate', 'voice-translate', 'attention', 'browser-ext', 'learn-settings', 'plugin:word-count', 'telegram', 'listeners', 'usage-record', 'environment', 'version-info', 'mac-app', 'apps-manage']) {
+    for (const current of ['shared', 'local', '7']) assert.equal(at(id, current), current, `${id} from ${current}`);
+  }
   assert.equal(at('workdir', null), null, 'without tabs nothing moves');
   assert.equal(tabForTarget(null, 'local'), 'local');
 });
@@ -115,7 +122,7 @@ test('the tab entries: Shared, then every device by name (this one with "This de
 });
 
 test('without the settings sync (no Shared tab) the tabs are this device and each linked device, and this device\'s tab holds every part', async () => {
-  const { tabEntries, tabHint, tabScope, resolveTab, tabForTarget, partShown, groupShown, PARTS } = await load('settings-tabs.mjs');
+  const { tabEntries, tabHint, tabScope, resolveTab, tabForTarget, partShown, groupHolds, PARTS } = await load('settings-tabs.mjs');
   const { settingsTarget, SETTINGS_GROUPS } = await load('settings-target.mjs');
   const off = { shared: false };
   // When the tabs are drawn: a linked device in the device list is enough; the sync only adds Shared. Both answers are waited for.
@@ -142,7 +149,7 @@ test('without the settings sync (no Shared tab) the tabs are this device and eac
   assert.equal(tabScope('7', off), 'device');
   assert.equal(tabScope('shared', off), 'shared');
   assert.equal(Object.keys(PARTS).every(id => partShown(id, tabScope('local', off))), true, 'nothing becomes unreachable');
-  assert.deepEqual(SETTINGS_GROUPS.filter(group => groupShown(group, tabScope('local', off))), SETTINGS_GROUPS);
+  assert.deepEqual(SETTINGS_GROUPS.filter(group => groupHolds(group, tabScope('local', off))), SETTINGS_GROUPS);
   assert.equal(partShown('translate', tabScope('7', off)), false);
   assert.equal(partShown('workdir', tabScope('7', off)), true);
   // The remembered tab: Shared falls back to this device and stays remembered; the first tab is this device.
@@ -154,14 +161,13 @@ test('without the settings sync (no Shared tab) the tabs are this device and eac
   assert.equal(resolveTab('junk', DEVICES, off).tab, 'local');
   // Opening a part from code never picks the missing Shared tab.
   const at = (id, current) => tabForTarget(settingsTarget(id), current, off);
-  assert.equal(at('translate', '7'), 'local', 'a shared part opens on this device');
-  assert.equal(at('oss', 'local'), 'local');
-  assert.equal(at('voice-translate', '7'), 'local', 'a group with only shared parts opens on this device');
-  assert.equal(at('voice-translate', 'local'), 'local');
-  assert.equal(at('attention', '7'), 'local', 'a shared group opens on this device');
-  assert.equal(at('connection', '7'), '7');
+  assert.equal(at('main-engine', '7'), 'local', 'a shared part opens on this device');
+  assert.equal(at('plugin-market', 'local'), 'local');
+  assert.equal(at('access-alerts', '7'), 'local');
   assert.equal(at('account', 'local'), 'local');
+  assert.equal(at('devices', '7'), '7');
   assert.equal(at('workdir', '7'), 'local');
+  assert.equal(at('oss', '7'), '7', 'a page without the tab row leaves the tab');
   for (const id of [...Object.keys(PARTS), ...SETTINGS_GROUPS]) for (const current of ['local', '7']) assert.notEqual(at(id, current), 'shared', `${id} from ${current}`);
 });
 

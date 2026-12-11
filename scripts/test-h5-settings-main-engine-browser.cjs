@@ -91,6 +91,12 @@ function mockServer({ scopes, initial, peers }) {
   };
 }
 
+// Since step 8 the Shared / device tab row is not at the top of the sheet: it is inside Engines, Account and security, Plugins and market and Connection details.
+const { openGroup: openGroupOf } = require('./settings-test-helper.cjs');
+async function openEngines(page) {
+  await openGroupOf(page, 'engines');
+  await page.locator('#h5-settings-tabs').waitFor({ state: 'visible' });
+}
 async function openPage(browser, { width = 390, zh = false, main = null, peers = true } = {}) {
   const wide = width >= 900;
   const context = await browser.newContext({ viewport: { width, height: wide ? 900 : 800 }, hasTouch: !wide, isMobile: !wide, deviceScaleFactor: SHOTS && !wide ? 3 : 1 });
@@ -114,10 +120,11 @@ async function openPage(browser, { width = 390, zh = false, main = null, peers =
 
 async function openSheet(page) {
   await page.evaluate(() => window.H5UI.set({ settingsOpen: true, settingsTarget: null }));
-  await page.locator('#h5-settings-tabs').waitFor({ state: 'visible' });
+  await openEngines(page); // the tab row is drawn inside the pages that have per-device parts (Engines is the first of them)
   await settled(page);
 }
-const hint = page => page.locator('#h5-settings-tab-hint').innerText();
+// The line under the tab row is in Engines (the page that holds the main engine card); other pages have no tab row.
+const hint = async page => { await openGroup(page, 'engines'); return page.locator('#h5-settings-tab-hint').innerText(); };
 const calls = page => page.evaluate(() => window.calls.filter(call => call.url !== '/api/main-engine' || call.method === 'PUT').map(call => `${call.method} ${call.url}`));
 const clearCalls = page => page.evaluate(() => { window.calls.length = 0; });
 const lockedCount = page => page.evaluate(() => document.querySelectorAll('.h5-main-locked').length);
@@ -200,7 +207,6 @@ async function testNoMain(browser) {
   assert.equal(await page.locator('#h5-main-engine-current .h5-main-engine-state').innerText(), 'Online');
   assert.equal(await lockedCount(page), 0, 'the parts unlock at once');
   assert.equal(await page.locator('#h5-main-engine-feedback').innerText(), 'Saved');
-  await backToList(page);
   assert.equal(await hint(page), LINE.k01);
   assert.equal(await page.getAttribute('#h5-settings-tab-hint', 'data-main'), 'ok');
   assert.deepEqual(errors, []);
@@ -286,7 +292,6 @@ async function testNotReachable(browser) {
   assert.equal(await page.locator('#h5-tr-feedback').innerText(), `Failed: ${LINE.offline}`);
   assert.ok((await calls(page)).every(call => call !== 'PUT /api/translate/config'), 'never written on this engine');
   await page.waitForFunction(() => document.querySelector('.h5-main-locked'));
-  await backToList(page);
   assert.equal(await hint(page), LINE.offline);
   assert.equal(await page.getAttribute('#h5-settings-tab-hint', 'data-main'), 'offline');
   assert.deepEqual(errors, []);
@@ -340,7 +345,6 @@ async function testChinese(browser) {
   assert.equal(await page.locator('#h5-confirm-accept').innerText(), '\u8bbe\u4e3a\u4e3b\u5f15\u64ce');
   await page.locator('#h5-confirm-accept').tap();
   await page.waitForFunction(() => document.querySelector('.h5-main-engine-name') && document.querySelector('.h5-main-engine-name').textContent === 'K01');
-  await backToList(page);
   assert.equal(await hint(page), '\u4fee\u6539\u4f1a\u4fdd\u5b58\u5728\u4e3b\u5f15\u64ce K01 \u4e0a\uff0c\u5e76\u53d1\u9001\u7ed9\u6bcf\u4e2a\u5f15\u64ce\u3002');
   await assertFits(page, '390 zh', true);
   assert.deepEqual(errors, []);

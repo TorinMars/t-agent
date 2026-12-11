@@ -73,11 +73,11 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     // plan usage of the session header (GET /api/agent-usage, docs/design/plan-usage-page.md).
     // Linked services is read when the sheet opens: an older server answers 404 and the group is not drawn. So are the linked devices, the main engine and the settings
     // sync, which decide whether the tabs at the top are drawn (here: no linked device, no tabs).
-    const calls = () => page.evaluate(() => window.calls.filter(call => !call.url.startsWith('/api/system/') && !call.url.startsWith('/api/service-links') && call.url !== '/api/device-settings/devices' && call.url !== '/api/settings-sync' && call.url !== '/api/main-engine' && !/^\/api\/attention(\?|$)/.test(call.url) && !call.url.startsWith('/api/agent-usage') && !['/api/ui-events/settings', '/api/usage-time/settings'].includes(call.url))); // the first screen reads the two usage switches (usage-track.mjs, usage-time.mjs)
+    const calls = () => page.evaluate(() => window.calls.filter(call => !call.url.startsWith('/api/system/') && !call.url.startsWith('/api/service-links') && call.url !== '/api/device-settings/devices' && call.url !== '/api/settings-sync' && call.url !== '/api/main-engine' && !/^\/api\/attention(\?|$)/.test(call.url) && !call.url.startsWith('/api/agent-usage') && !['/api/ui-events/settings', '/api/usage-time/settings'].includes(call.url) && call.url !== '/api/apps' && !call.url.startsWith('/api/usage-time/summary'))); // the rows of the home's Apps section read the apps and their use; the first screen reads the two usage switches (usage-track.mjs, usage-time.mjs)
     assert.equal(await page.locator('#h5-settings-tabs').count(), 0, 'no tabs without a linked device');
-    const GROUPS = ['Info', 'Apps', 'Sound and vibration', 'Connection', 'Account and security', 'Tencent Cloud', 'Alibaba Cloud', 'DeepSeek', 'GLM', 'Translation', 'Security', 'Claude', 'Plugin market', 'Usage data']; // this device's groups, then the shared ones (Main engine has nothing without the settings sync)
+    const GROUPS = ['New sessions', 'Translation and voice input', 'Sound and vibration', 'Engines', 'Keys and storage', 'Account and security', 'Phone and Mac apps', 'Plugins and market', 'Connection details', 'Environment', 'Usage recording', 'Version and updates']; // the group rows of the home, in the order of its sections (the page rows and the app rows are not groups)
     assert.equal((await calls()).length, 0, 'nothing is read until a group is opened');
-    assert.deepEqual(await listedTitles(page), ['Info', 'Apps', 'Sound and vibration', 'Connection', 'Account and security', 'Tencent Cloud', 'Alibaba Cloud', 'DeepSeek', 'GLM', 'Translation', 'Security', 'Claude', 'Plugin market', 'Usage data']);
+    assert.deepEqual(await listedTitles(page), GROUPS);
     // The first page: the groups as two-line rows (a 44px touch target at least), then Language and Log out, Log out last.
     const rows = await page.evaluate(() => [...document.querySelectorAll('#h5-settings .h5-settings-group-item, #h5-settings .h5-setting-row')].map(el => ({ id: el.id, height: Math.round(el.getBoundingClientRect().height), text: el.querySelector('.MuiListItemText-primary').textContent })));
     assert.deepEqual(rows.map(row => row.text), [...GROUPS, 'Language', 'Log out']);
@@ -89,7 +89,7 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     // Working directory: the effective default is shown; an unchanged default stays inherited, a new path is saved, clearing restores the default.
     // Its group "Info" reads its parts when it opens.
     await openGroup('info');
-    assert.equal(await page.locator('#h5-set-info .h5-setting-subheading').first().textContent(), 'Working directory');
+    assert.equal(await page.locator('#h5-sec-workdir .h5-setting-subheading').first().textContent(), 'Working directory');
     await page.waitForFunction(() => document.getElementById('h5-workdir').value === '/home/t/tasks');
     // Save is disabled until something in its card changed; typing the default back disables it again, so the default is never saved as a fixed path.
     assert.equal(await page.locator('#h5-workdir-save').isDisabled(), true, 'Save is disabled while nothing changed');
@@ -312,13 +312,13 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     // Unsaved edits survive leaving a group and coming back (a card with edits is not read again); a card without edits is read again; "Saved" goes at the next edit.
     await page.fill('#h5-vi-model', 'asr-edited');
     await page.fill('#h5-tr-model', 'draft-model');
-    await openGroup('connection');
+    await openGroup('connection-details');
     await openGroup('translation');
     assert.equal(await page.inputValue('#h5-vi-model'), 'asr-edited', 'voice edit kept');
     assert.equal(await page.inputValue('#h5-tr-model'), 'draft-model', 'translation edit kept');
     await page.fill('#h5-vi-model', 'asr-1');
     await page.evaluate(() => { state.vi.model = 'asr-9'; });
-    await openGroup('connection');
+    await openGroup('connection-details');
     await openGroup('translation');
     await page.waitForFunction(() => document.getElementById('h5-vi-model').value === 'asr-9');
     assert.equal(await page.inputValue('#h5-tr-model'), 'draft-model', 'the other card is still edited');
@@ -331,14 +331,14 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     await page.fill('#h5-workdir', '/tmp/draft-dir');
     await openGroup('alibaba-cloud');
     await page.fill('#h5-oss-bucket', 'draft-bucket');
-    await openGroup('connection');
+    await openGroup('connection-details');
     await openGroup('info');
     assert.equal(await page.inputValue('#h5-workdir'), '/tmp/draft-dir', 'working directory edit kept');
     await openGroup('alibaba-cloud');
     assert.equal(await page.inputValue('#h5-oss-bucket'), 'draft-bucket', 'upload edit kept');
     await openGroup('info');
     await page.fill('#h5-workdir', '/home/t/tasks');
-    await openGroup('connection');
+    await openGroup('connection-details');
     await openGroup('info');
     assert.equal(await page.locator('#h5-workdir-save').isDisabled(), true, 'an unmodified default cannot be saved as a fixed path');
     await page.fill('#h5-workdir', '/y');
@@ -422,7 +422,7 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
 
     // Let other clients connect to this one (Connection → Advanced, folded at first; until the sheet was tidied up the group "Remote service"): tokens are
     // drawn as text, a pairing code can be made, a token can be revoked. The list is read only when "Advanced" unfolds.
-    await openGroup('connection');
+    await openGroup('connection-details');
     assert.equal(await page.getAttribute('#h5-devices-advanced-toggle', 'aria-expanded'), 'false');
     assert.equal(await page.locator('#h5-token-create').isVisible(), false, 'the one-way options are folded away');
     assert.equal((await calls()).filter(call => call.url === '/api/remote-tokens').length, 0, 'nothing of Advanced is read while it is folded');
@@ -458,7 +458,7 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     assert.deepEqual((await calls()).find(call => call.url === '/auth/mode').body, { mode: 'local' });
     // The code field takes a pasted "123 456" and keeps only digits.
     await page.evaluate(() => { state.mode = 'local'; });
-    await openGroup('connection');
+    await openGroup('connection-details');
     await openGroup('account-security');
     await page.waitForFunction(() => !document.getElementById('h5-access-code-row').hidden);
     await page.fill('#h5-access-code', '12 34-56 78');

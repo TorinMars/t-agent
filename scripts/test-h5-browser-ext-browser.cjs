@@ -87,8 +87,9 @@ async function assertFits(page, label) {
       assert.equal(await page.locator('#h5-sec-browser-ext-title').textContent(), 'Browser extension');
       assert.match(await page.locator('#h5-sec-browser-ext').textContent(), /tcli browser/);
       assert.match(await page.locator('#h5-sec-browser-ext').textContent(), /Cookies, tokens and passwords are hidden/);
-      const headings = await page.locator('.h5-plugin-page[data-page="feature:browser"] .h5-setting-subheading').allTextContents();
-      assert.ok(headings.includes('Browser extension'), `the pairing is a part of the Browser extension's page: ${headings}`);
+      // The pairing is a part of this device on the app's page (AppPage.jsx), under its own heading.
+      assert.ok(await page.locator('.h5-plugin-page[data-page="app:browser"] #h5-plugin-device-title').count(), "the pairing is under This device on the Browser extension's page");
+      assert.equal(await page.locator('.h5-plugin-page[data-page="app:browser"] #h5-sec-browser-ext').count(), 1, "the pairing is a part of the Browser extension's page");
       await assertFits(page, 'empty');
 
       // The browser skill: the same choice as the Browser row of "Skills on every device" (one source of truth, saved at once on the shared route).

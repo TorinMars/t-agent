@@ -10,7 +10,7 @@ import { MacAppSection } from './MacApp.jsx';
 import { IphoneAppSection } from './IphoneApp.jsx';
 import { AndroidAppSection } from './AndroidApp.jsx';
 
-// The Apps group of a device tab ("The Apps group" in docs/design/linked-device-settings.md; the rule in "Phone apps" of "Main engine" in
+// The Phone and Mac apps group (the group "Apps" before the Settings home with an Apps section of its own; "The Apps group" in docs/design/linked-device-settings.md; the rule in "Phone apps" of "Main engine" in
 // docs/design/settings-sync.md): the Mac app (MacApp.jsx, on a macOS server), then the phone apps. The phone apps work only with the main engine, so
 // their parts (iPhone app, Android app with its skip rules and VPN cards) are drawn only while this engine serves them (it is the main one, none is
 // marked, or the server is older) and the tab is this device's. Otherwise one line says where they are set up: "The phone apps work only with <name>,
@@ -19,7 +19,7 @@ import { AndroidAppSection } from './AndroidApp.jsx';
 export function AppsGroup({ request }) {
   const [opened, setOpened] = useState(0);
   return (
-    <Group id="apps" title="Apps" request={request} onOpen={() => setOpened(count => count + 1)}>
+    <Group id="phone-mac-apps" title="Phone and Mac apps" request={request} onOpen={() => setOpened(count => count + 1)}>
       <InTab part="mac-app"><MacAppSection opened={opened} /></InTab>
       <PhoneApps opened={opened} />
     </Group>

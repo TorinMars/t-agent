@@ -11,6 +11,8 @@
 //   engines  [{ key, name, self, online, supported, status, failure }] (engineRows below), every engine that can report
 //   learn    false while English learning is turned off (state.learnEnabled)
 
+import { appById } from './apps-registry.mjs';
+
 const plain = text => text;
 const list = value => (Array.isArray(value) ? value : []);
 const str = value => (typeof value === 'string' ? value : '');
@@ -47,6 +49,8 @@ export const isFeature = id => Boolean(featureOf(id));
 export function pageTitle(id, { t = plain } = {}) {
   if (id === RULES_PAGE_ID) return { text: t('Message and call rules'), translate: true };
   if (id === APPS_PAGE_ID) return { text: t('Manage apps'), translate: true };
+  const app = typeof id === 'string' && id.startsWith('app:') ? appById(id.slice(4)) : null;
+  if (app) return { text: t(app.title), translate: true };
   const feature = featureOf(id);
   if (feature) return { text: t(feature.title), translate: true };
   if (BUILT_IN[id]) return { text: t(BUILT_IN[id].title), translate: true };
@@ -196,7 +200,7 @@ export function pageSections(entry) {
 // The page a part of settings-tabs.mjs lives in, for a deep link (`ui.actions.openSettings(<part>)`), or '' for a part of no page.
 export function pageOfPart(part) {
   if (part === 'apps-manage') return APPS_PAGE_ID;
-  for (const feature of FEATURES) if (feature.settings.includes(part) || feature.device.includes(part)) return feature.id;
+  for (const feature of FEATURES) if (feature.settings.includes(part) || feature.device.includes(part)) return feature.id === 'feature:attention' ? feature.id : feature.id.replace('feature:', 'app:'); // T-Attention keeps its page; the other features are apps now
   for (const [name, page] of Object.entries(BUILT_IN)) if (page.settings.includes(part) || page.device.includes(part)) return name;
   return '';
 }

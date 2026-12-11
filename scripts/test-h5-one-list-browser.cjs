@@ -9,7 +9,7 @@
 // status line of each session and the counts on the filter chips.
 // H5_SHOT_DIR=<dir> saves screenshots of a list with two services.
 const { chromium } = require('playwright');
-const { openGroup: openSettingsGroup, backToList, engineActions } = require('./settings-test-helper.cjs');
+const { openGroup: openSettingsGroup, engineActions } = require('./settings-test-helper.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
@@ -177,12 +177,7 @@ function tools(page, wide) {
   const openShown = async tab => {
     await page.evaluate(() => window.H5UI.actions.openSettings());
     await page.locator('#h5-settings').waitFor({ state: 'visible' });
-    await backToList(page);
-    const button = page.locator(`#h5-settings-tab-${tab}`);
-    await button.scrollIntoViewIfNeeded();
-    await button.click();
-    await page.waitForFunction(id => document.getElementById(`h5-settings-tab-${id}`).getAttribute('aria-selected') === 'true', tab);
-    await openSettingsGroup(page, 'info');
+    await openSettingsGroup(page, 'info', tab);
     await page.locator('#h5-shown-devices .h5-engine-visible').first().waitFor({ state: 'attached' });
   };
   const closeSettings = async () => { await page.evaluate(() => window.H5UI.actions.closeSettings()); await page.locator('#h5-settings').waitFor({ state: 'hidden' }); };

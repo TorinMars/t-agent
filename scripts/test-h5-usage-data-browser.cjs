@@ -116,7 +116,7 @@ const fallbackCount = (page, label) => page.evaluate(async ([url, name]) => {
 
 async function openUsageGroup(page) {
   await page.evaluate(() => window.H5UI.actions.openSettings('usage-data'));
-  await page.locator('#h5-set-usage-data').waitFor({ state: 'visible' });
+  await page.locator('#h5-set-usage-recording').waitFor({ state: 'visible' });
   await page.locator('#h5-usage-top .h5-usage-row').first().waitFor({ state: 'visible' });
   await settled(page);
 }
@@ -183,7 +183,7 @@ async function checkGroup(page, { wide }) {
       await openUsageGroup(page);
       report.push(await fallbackCount(page, 'computer: Settings > Usage data'));
       await checkGroup(page, { wide: true });
-      assert.equal(await page.locator('#h5-settings-group-usage-data').getAttribute('aria-selected'), 'true');
+      assert.equal(await page.locator('#h5-settings-group-usage-recording').getAttribute('aria-selected'), 'true');
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'usage-data-computer.png') });
       // The layout filter asks for that layout.
       await page.locator('#h5-usage-layout-phone').click();

@@ -91,15 +91,10 @@ async function openSheet(page) {
   await page.evaluate(() => window.H5UI.set({ settingsOpen: true }));
   await page.locator('#h5-settings').waitFor({ state: 'visible' });
   await settled(page);
-  // Connection (with the table) is a group of the device tabs: the tab of this device first, when the page has tabs.
-  const tab = page.locator('#h5-settings-tab-local');
-  if (await tab.count()) {
-    await tab.click();
-    await page.waitForFunction(() => document.getElementById('h5-settings-tab-local').getAttribute('aria-selected') === 'true');
-    await settled(page);
-  }
+  // The tab row is drawn inside Engines (the tab is chosen for every page that has the row); the page of Environment has none: its table is the same in every tab.
+  await openGroup(page, 'engines', 'local');
 }
-const rowNote = page => page.locator('#h5-settings-group-connection .h5-settings-group-note');
+const rowNote = page => page.locator('#h5-settings-group-environment .h5-settings-group-note');
 const table = page => page.evaluate(() => {
   const head = [...document.querySelectorAll('#h5-env-table thead th')].map(cell => cell.innerText.replace(/\s+/g, ' ').trim());
   const rows = [...document.querySelectorAll('#h5-env-table tbody tr')].map(row => [row.querySelector('th').innerText.trim(), ...[...row.querySelectorAll('td')].map(cell => `${cell.innerText.trim()}:${cell.dataset.tone}`)]);
@@ -115,7 +110,7 @@ async function testMockup(browser) {
   // Before the group is opened, its row in the list says how the machines differ.
   await rowNote(page).waitFor({ state: 'visible' });
   assert.equal(await rowNote(page).innerText(), '2 differences · 1 missing');
-  await openGroup(page, 'connection');
+  await openGroup(page, 'environment');
   await waitTable(page);
   const { head, rows } = await table(page);
   assert.deepEqual(head, ['Tool', 'K01', 'T01'], 'machines by name, whichever engine serves the page');
@@ -137,9 +132,8 @@ async function testMockup(browser) {
 
   // The same table in this device's tab and in K01's tab.
   for (const tab of ['local', '2']) {
-    await page.locator(`#h5-settings-tab-${tab}`).click();
-    await page.waitForFunction(id => document.getElementById(`h5-settings-tab-${id}`).getAttribute('aria-selected') === 'true', tab);
-    await openGroup(page, 'connection');
+    await openGroup(page, 'engines', tab);
+    await openGroup(page, 'environment');
     assert.equal(await page.locator('#h5-env-table').isVisible(), true, `the table in tab ${tab}`);
     assert.deepEqual((await table(page)).head, ['Tool', 'K01', 'T01']);
   }
@@ -169,7 +163,7 @@ async function testCannotTell(browser) {
   const reports = { '/api/environment/tools': report(), '/api/device-settings/2/environment/tools': report(), '/api/device-settings/5/environment/tools': 501, '/api/device-settings/6/environment/tools': 502 };
   const { context, page, errors } = await openPage(browser, { devices, reports });
   await openSheet(page);
-  await openGroup(page, 'connection');
+  await openGroup(page, 'environment');
   await waitTable(page);
   const { head, rows } = await table(page);
   assert.deepEqual(head, ['Tool', 'Away Offline', 'Gone Offline', 'K01', 'Old Mac Update Old Mac first', 'Refuses Update Refuses first', 'T01']);
@@ -187,7 +181,7 @@ async function testPhone(browser) {
   await openSheet(page);
   await rowNote(page).waitFor({ state: 'visible' });
   assert.equal(await rowNote(page).innerText(), '2 differences · 1 missing', 'the phone\'s group list says it too');
-  await openGroup(page, 'connection');
+  await openGroup(page, 'environment');
   await waitTable(page);
   await page.locator('#h5-sec-environment').scrollIntoViewIfNeeded();
   await settled(page);
@@ -218,7 +212,7 @@ async function testChinese(browser) {
   await openSheet(page);
   await rowNote(page).waitFor({ state: 'visible' });
   assert.equal(await rowNote(page).innerText(), '2 \u5904\u4e0d\u540c · \u7f3a\u5c11 1 \u9879');
-  await openGroup(page, 'connection');
+  await openGroup(page, 'environment');
   await waitTable(page);
   const { head, rows } = await table(page);
   assert.deepEqual(head, ['\u5de5\u5177', 'K01', 'T01']);

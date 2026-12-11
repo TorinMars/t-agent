@@ -200,7 +200,7 @@ const SCENARIOS = {
     assert.doesNotMatch(note, /works only/);
     assert.match(await text(page, '#h5-phone-apps-open-main'), /B01/);
     assert.doesNotMatch(await text(page, '#h5-phone-apps-open-main'), /Open/);
-    assert.equal(await text(page, '#h5-settings-page-title'), '\u5e94\u7528');
+    assert.equal(await text(page, '#h5-settings-page-title'), '\u624b\u673a\u4e0e Mac \u5e94\u7528');
     await context.close();
     const inApp = await open(browser, { view: 'elsewhere', reads: 0 }, { lang: 'zh', app: 'android' });
     await inApp.page.locator('#h5-app-gate-title').waitFor();

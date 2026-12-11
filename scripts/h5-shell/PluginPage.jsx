@@ -9,20 +9,15 @@ import ListItemText from '@mui/material/ListItemText';
 import Toolbar from '@mui/material/Toolbar';
 import Typography from '@mui/material/Typography';
 import { Pill, named, t } from './common.jsx';
-import { Actions, Hint, Section, SettingsCard, SubHeading } from './Form.jsx';
+import { Actions, Hint, SettingsCard, SubHeading } from './Form.jsx';
 import { Icon } from './Icons.jsx';
-import { InTab } from './DeviceTarget.jsx';
 import { ScopeLabel } from './ScopeLabel.jsx';
-import { BrowserSkillSwitch } from './WantedSkills.jsx';
-import { BrowserWorkflowsSection } from './BrowserWorkflows.jsx';
-import { BrowserSitesSection } from './BrowserSites.jsx';
-import { BrowserExtSection } from './BrowserExtSettings.jsx';
-import { GuideSection, SummarySettings } from './AttentionSettings.jsx';
-import { MailSection } from './MailSettings.jsx';
-import { LearnEnabledSection } from './LearnEnabledSettings.jsx';
 import { AppsManage } from './AppsManage.jsx';
-import { WidgetSettings } from './AttentionWidgetSettings.jsx';
-import { ListenerPage, NotifierSettings, PluginRow, RulesContent, RulesRow, VscodeBlock } from './PluginSettings.jsx';
+import { RulesContent } from './PluginSettings.jsx';
+import { Part } from './PluginParts.jsx';
+import { AppPage } from './AppPage.jsx';
+import { PageScope } from './page-scope.mjs';
+import { isAppPage } from './plugin-pages.mjs';
 import { APPS_PAGE_ID, KIND_TEXT, RULES_PAGE_ID, deviceRows, pageSections, pageTitle } from './plugin-catalog.mjs';
 
 // The page of one plugin of the Plugin market ("The plugin page" in docs/design/plugin-market.md), drawn over the Settings page: full screen on a phone,
@@ -36,84 +31,6 @@ import { APPS_PAGE_ID, KIND_TEXT, RULES_PAGE_ID, deviceRows, pageSections, pageT
 //   This device   what is set up on the engine that serves the page, named after it: the browser pairing, the Claude listener's hooks, the desktop
 //                 window's switch and preferences, the VS Code install.
 // `ctx` (PluginMarketGroup.jsx): { wide, ui, opened, entries, overview, market, engines, localName, loaded, reload, loggingIn, setLoggingIn, actions }.
-
-const notifierOf = (ctx, name) => ((ctx.overview && ctx.overview.notifiers) || []).find(item => item.name === name) || null;
-const listenerOf = (ctx, name) => ((ctx.overview && ctx.overview.listeners) || []).find(item => item.name === name) || null;
-// A card that is hidden while the part in it draws nothing visible (an older server, a part that has nothing to say).
-const QuietCard = ({ id, children }) => <SettingsCard id={id} sx={{ '&:not(:has(> :not([hidden])))': { display: 'none' } }}>{children}</SettingsCard>;
-
-// One part of a page by its id (settings-tabs.mjs PARTS; `notifier-config` and `vscode-install` are the forms of the plugin itself).
-function Part({ part, entry, ctx, onOpen }) {
-  const { ui, opened } = ctx;
-  switch (part) {
-    case 'browser-skill': return <InTab part={part}><Section id="browser-skill"><BrowserSkillSwitch opened={opened} /></Section></InTab>;
-    case 'browser-workflows': return <InTab part={part}><BrowserWorkflowsSection opened={opened} /></InTab>;
-    case 'browser-sites': return <InTab part={part}><BrowserSitesSection opened={opened} /></InTab>;
-    case 'browser-ext': return <InTab part={part}><BrowserExtSection opened={opened} /></InTab>;
-    case 'attention-guide': return <InTab part={part}><GuideSection ui={ui} opened={opened} /></InTab>;
-    case 'notifier-plugins': {
-      const notifiers = (ctx.overview && ctx.overview.notifiers) || [];
-      return (
-        <InTab part={part}>
-          <Section id="notifier-plugins" title="Notifiers" aside={<ScopeLabel id="notifier-plugins" scope="shared" />}>
-            <Hint>{t('Each one sends the reminders its own way. Open one to set it up.')}</Hint>
-            <Box id="h5-plugins-notifiers" sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-              {notifiers.map(notifier => (
-                <PluginRow key={notifier.name} kind="notifier" plugin={notifier} title={pageTitle(notifier.name, { t }).translate ? pageTitle(notifier.name, { t }).text : null} loggingIn={notifier.name === 'telegram' && ctx.loggingIn} onOpen={() => onOpen(notifier.name)} />
-              ))}
-              {!notifiers.length ? <Hint>{ctx.loaded ? t('No notifier plugins found') : t('Loading…')}</Hint> : null}
-            </Box>
-          </Section>
-        </InTab>
-      );
-    }
-    case 'notify-rules': return <InTab part={part}><Section id="notify-rules" title="Rules for all notifiers" aside={<ScopeLabel id="notify-rules" scope="shared" />}><RulesRow onOpen={() => onOpen(RULES_PAGE_ID)} /></Section></InTab>;
-    case 'attention-summary': return <InTab part={part}><SummarySettings opened={opened} /></InTab>;
-    case 'mail-accounts': return <InTab part={part}><MailSection ui={ui} opened={opened} /></InTab>;
-    case 'learn-enabled': return <InTab part={part}><LearnEnabledSection ui={ui} opened={opened} /></InTab>;
-    case 'learn-settings':
-      return (
-        <InTab part={part}>
-          <Section id="learn-settings" title="Learn settings">
-            <Hint>{t('Your level, the review plan, the coach and the voice are set on the Learn page.')}</Hint>
-            <Actions>
-              <Button id="h5-learn-settings-open" disabled={ui.get().learnEnabled === false} onClick={() => { ui.actions.closeSettings(); ui.actions.openLearn('settings'); }}>{t('Open')}</Button>
-            </Actions>
-          </Section>
-        </InTab>
-      );
-    case 'telegram':
-    case 'notifier-config': {
-      const notifier = notifierOf(ctx, entry.name);
-      const body = notifier
-        ? <NotifierSettings notifier={notifier} onChanged={ctx.reload} onLogin={ctx.setLoggingIn} onRules={() => onOpen(RULES_PAGE_ID)} />
-        : <Hint>{!ctx.loaded ? t('Loading…') : entry.installed ? t('Not installed on this device yet.') : t('This plugin was not found on this Client.')}</Hint>;
-      if (part === 'telegram') return <InTab part={part}><Section id="telegram" title="Telegram" aside={<ScopeLabel id="telegram" scope="telegram" />}>{body}</Section></InTab>;
-      return <Section id={`plugin-config-${entry.name}`} title="Notifications" aside={<ScopeLabel id="notifier-plugins" scope="shared" />}>{body}</Section>;
-    }
-    case 'widget-language': return <InTab part={part}><QuietCard id="h5-sec-widget-language"><WidgetSettings opened={opened} side="shared" bare /></QuietCard></InTab>;
-    case 'widget-enabled': return <InTab part={part}><QuietCard id="h5-sec-widget-enabled"><WidgetSettings opened={opened} side="device" bare /></QuietCard></InTab>;
-    case 'listeners': {
-      const listener = listenerOf(ctx, entry.name);
-      return (
-        <InTab part={part}>
-          <Section id="listeners" title={entry.name === 'claude' ? 'Claude hooks' : 'Login and hooks'} aside={<ScopeLabel />}>
-            {listener ? <ListenerPage listener={listener} onChanged={ctx.reload} /> : <Hint>{!ctx.loaded ? t('Loading…') : entry.installed ? t('Not installed on this device yet.') : t('This plugin was not found on this Client.')}</Hint>}
-          </Section>
-        </InTab>
-      );
-    }
-    case 'vscode-install': {
-      const extension = ((ctx.market && ctx.market.plugins) || []).find(item => item.name === entry.name && item.installed);
-      return (
-        <Section id={`plugin-vscode-${entry.name}`} title="VS Code" aside={<ScopeLabel />}>
-          {extension ? <VscodeBlock entry={extension} stamp={ctx.market} onChanged={ctx.reload} /> : <Hint>{ctx.loaded ? t('Not installed on this device yet.') : t('Loading…')}</Hint>}
-        </Section>
-      );
-    }
-    default: return null;
-  }
-}
 
 // About: what the plugin is, and what can be done with it here.
 function About({ entry, sections, ctx }) {
@@ -179,6 +96,7 @@ function EveryDevice({ entry, ctx }) {
 const SectionTitle = ({ id, children }) => <Typography id={id} variant="overline" component="h3" color="text.secondary" className="h5-plugin-section" sx={{ display: 'block', lineHeight: 2, mt: 1 }}>{children}</Typography>;
 
 export function PluginPage({ id, ctx, onBack, onOpen }) {
+  if (isAppPage(id)) return <AppPage id={id} ctx={ctx} onBack={onBack} onOpen={onOpen} />;
   const rules = id === RULES_PAGE_ID;
   const apps = id === APPS_PAGE_ID; // Manage apps: a page of its own, like the rules
   const entry = rules || apps ? null : ctx.entries.find(item => item.id === id) || null;
@@ -196,6 +114,7 @@ export function PluginPage({ id, ctx, onBack, onOpen }) {
           <Typography id={titleId} className="h5-plugin-page-title" variant="h6" component="h2" noWrap translate={title.translate ? undefined : 'no'} sx={{ flex: '1 1 auto', minWidth: 0 }}>{title.text}</Typography>
         </Toolbar>
       </AppBar>
+      <PageScope.Provider value="shared">
       <Box className="h5-plugin-page-body" sx={{ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 2, p: 2 }}>
         {rules ? <><ScopeLabel id="notify-rules" scope="shared" sx={{ alignSelf: 'flex-start' }} /><RulesContent onChanged={ctx.reload} /></> : null}
         {apps ? <AppsManage ctx={ctx} /> : null}
@@ -219,6 +138,7 @@ export function PluginPage({ id, ctx, onBack, onOpen }) {
           </>
         ) : null}
       </Box>
+      </PageScope.Provider>
     </Dialog>
   );
 }

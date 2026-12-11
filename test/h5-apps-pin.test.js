@@ -77,7 +77,7 @@ test('an app row carries what its menu needs: pinnable, can be turned off, and i
   assert.equal(by.maps.pinnable, true);
   assert.equal(by.browser.pinnable, false, 'an app with no screen cannot be pinned');
   assert.equal(by.learn.canDisable, true);
-  assert.equal(by.learn.settingsAt, 'plugin:feature:learn');
+  assert.equal(by.learn.settingsAt, 'app:learn');
   assert.equal(by.maps.settingsAt, null, 'the mind maps have no settings of their own');
   assert.equal(by.browser.settingsAt, by.browser.settingsId, 'an app with no page opens its settings');
   // The server's answer narrows what the registry allows.

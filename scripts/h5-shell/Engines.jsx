@@ -27,15 +27,15 @@ import { compareVersions } from './MacApp.jsx';
 import { WorkdirSection } from './WorkdirSettings.jsx';
 import { ClaudeCodeSection } from './ClaudeCodeSettings.jsx';
 import { EnvironmentSection } from './EnvironmentCompare.jsx';
+import { MainEngineSection } from './MainEngine.jsx';
 import { ADVANCED_SECTIONS } from './settings-target.mjs';
-import { ScopeLabel, SyncNote, refreshSettingsSync, useSyncAfterSave } from './ScopeLabel.jsx';
+import { ScopeLabel, SettingsSyncStatus, SyncNote, refreshSettingsSync, useSyncAfterSave } from './ScopeLabel.jsx';
 import { orderDevices } from './device-order.mjs';
 import { InTab, LocalOnly, refreshDeviceTargets, useDeviceTarget, useDeviceTargets } from './DeviceTarget.jsx';
 import { tierBlock, tierCaption, tierHome } from './device-target.mjs';
-import { DevicePluginsSection } from './DevicePlugins.jsx';
 import { errorLabel } from './engine-errors.mjs';
 
-// Settings "Info" and "Connection" (`DeviceGroups`, one set of data for both; until the sheet was sorted into Shared and device groups the one group "Devices", and before it
+// Settings "Engines", "Connection details" and "Environment" (`DeviceGroups`, one set of data for the three; these were the groups "Info" and "Connection" before the Settings home with four sections, "The Settings home" in docs/design/apps-and-navigation.md: Engines holds the main engine, the card of the device of the tab, the device list, linking, file access, sign-in, the working directory and Claude Code; Connection details the public address and the folded Advanced part; Environment the table of the tools. Before the sheet was sorted into Shared and device groups the one group was "Devices", and before it
 // "Engines", "Linked services", "Rules and skills sync" and "Remote service"). Info, top to bottom: the card of the device of the tab (its name, version, "Company computer", Restart,
 // Rename and Check for updates), then its "Show in task list" switch, Working directory, Public address, Claude Code and the Mac app. Connection: the device list (this machine and every
 // remote Engine this Client is connected to, linked ones included, by name), "Link a device" (ServiceLinks.jsx, the recommended way to add one), the peer file access switch
@@ -483,17 +483,17 @@ function Advanced({ open, onToggle, children }) {
 // check for updates, Restart, "Show in task list", working directory, public address, Claude Code, the Mac app) and Connection (the device list, "Link a device", file
 // access, sign-in hand-over, rules and skills sync, the environment table and the folded Advanced part). `infoRequest` and `request`: { section, seq } from
 // `ui.actions.openSettings(id)` (settings-target.mjs); a part inside "Advanced" unfolds it too.
-export function DeviceGroups({ state, ui, infoRequest = null, request = null }) {
+export function DeviceGroups({ state, ui, request = null, detailsRequest = null, envRequest = null }) {
   // The device list and "Link a device" show the same links: a change in one makes both read again.
   const [linksVersion, setLinksVersion] = useState(0);
   // A link that comes or goes also changes the tabs of the sheet (DeviceTarget.jsx) and the devices of the settings sync.
   const onLinksChanged = () => { setLinksVersion(version => version + 1); void refreshDeviceTargets(); void refreshSettingsSync(); };
   const tabDevice = useDeviceTarget().device; // the device of the tab: null for this device (or without tabs)
   const wantsAdvanced = target => Boolean(target) && ADVANCED_SECTIONS.has(target.section);
-  const [advanced, setAdvanced] = useState(() => wantsAdvanced(request));
+  const [advanced, setAdvanced] = useState(() => wantsAdvanced(detailsRequest));
   const [advancedOpened, setAdvancedOpened] = useState(0);
   const toggleAdvanced = next => { setAdvanced(next); if (next) setAdvancedOpened(count => count + 1); };
-  useEffect(() => { if (wantsAdvanced(request) && !advanced) toggleAdvanced(true); }, [request]); // eslint-disable-line react-hooks/exhaustive-deps -- only a new request unfolds it
+  useEffect(() => { if (wantsAdvanced(detailsRequest) && !advanced) toggleAdvanced(true); }, [detailsRequest]); // eslint-disable-line react-hooks/exhaustive-deps -- only a new request unfolds it
   const [servers, setServers] = useState([]);
   const [links, setLinks] = useState([]);
   const [unlinking, setUnlinking] = useState(null);
@@ -508,8 +508,10 @@ export function DeviceGroups({ state, ui, infoRequest = null, request = null }) 
   const [updating, setUpdating] = useState(null);
   const [feedback, say] = useFeedback();
   const [shownSynced, trackShown] = useSyncAfterSave('task-list-devices');
-  const [opened, setOpened] = useState(0); // goes up each time the Connection group opens: the parts below read their data again
-  const [infoOpened, setInfoOpened] = useState(0); // the same for the Info group
+  const [opened, setOpened] = useState(0); // goes up each time the Engines page opens: the parts below read their data again
+  const [infoOpened, setInfoOpened] = useState(0); // the same for the parts of the device itself (its folder, Claude Code)
+  const [detailsOpened, setDetailsOpened] = useState(0); // the same for Connection details
+  const [envOpened, setEnvOpened] = useState(0); // the same for Environment
   const { devices: linkedDevices } = useDeviceTargets(); // the linked devices with their "Company computer" flag (GET /api/device-settings/devices)
   const [localTier, setLocalTier] = useState(null); // this machine's flag (GET /api/device-tier), or null on an older server (no switch)
   const [tierShown, setTierShown] = useState({}); // device key -> the value shown while a change is saved, and after it until the group opens again
@@ -634,7 +636,7 @@ export function DeviceGroups({ state, ui, infoRequest = null, request = null }) 
     catch (error) { say(failure(error), true); }
   };
   // The remote access list is read when "Advanced" unfolds, and again each time the group opens while it is unfolded.
-  const remoteOpened = advanced ? opened + advancedOpened : 0;
+  const remoteOpened = advanced ? detailsOpened + advancedOpened : 0;
   const status = <><Feedback id="h5-engines-feedback" feedback={feedback} /><SyncNote id="h5-engines-sync" note={shownSynced} /></>;
   const localSource = (state.sources || []).find(source => source.key === 'local') || {};
   const sourceName = localSource.name || (localName ? localName.name : '');
@@ -698,18 +700,15 @@ export function DeviceGroups({ state, ui, infoRequest = null, request = null }) 
       <Feedback feedback={infoFeedback} />
     </Section>
   );
-  const environment = <InTab part="environment"><EnvironmentSection opened={opened} localName={sourceName} /></InTab>;
   return (
     <>
-      <Group id="info" title="Info" request={infoRequest} onOpen={() => { void load(); setTierShown({}); setInfoOpened(count => count + 1); }}>
-        {info}
+      <Group id="engines" title="Engines" request={request} onOpen={() => { void load(); setTierShown({}); setInfoOpened(count => count + 1); setOpened(count => count + 1); }}>
+        {/* The shared parts: the engine that holds the shared settings, and the status of their copying (only while there is a Shared tab). */}
+        <InTab part="main-engine"><MainEngineSection opened={opened} /></InTab>
+        <InTab part="settings-sync"><SettingsSyncStatus opened={opened} /></InTab>
+        {/* The device of the tab: its name and version, then the device list, linking and the other parts of the device. */}
+        <InTab part="device-info">{info}</InTab>
         {switches ? <InTab part="task-list-devices"><ShownDevices placed={placed.filter(entry => entry.key === infoKey)} localName={localName} showProps={showProps}>{status}</ShownDevices></InTab> : status}
-        <InTab part="workdir"><WorkdirSection opened={infoOpened} /></InTab>
-        <InTab part="public-address"><PublicAddress opened={infoOpened} name={sourceName} /></InTab>
-        <InTab part="claude-code"><ClaudeCodeSection opened={infoOpened} /></InTab>
-        <InTab part="device-plugins"><DevicePluginsSection ui={ui} opened={infoOpened} /></InTab>
-      </Group>
-      <Group id="connection" title="Connection" request={request} onOpen={() => { void load(); setOpened(count => count + 1); }}>
         {/* The device list: one card, one row per device (by name), each with its "more" menu. */}
         <InTab part="engine-name">
           <Section id="engine-name">
@@ -742,7 +741,11 @@ export function DeviceGroups({ state, ui, infoRequest = null, request = null }) 
         <InTab part="peer-fs"><PeerFsSwitch opened={opened} /></InTab>
         <InTab part="engine-exec"><EngineExecSwitch opened={opened} /></InTab>
         <InTab part="sign-in"><SignInSwitch opened={opened} /></InTab>
-        {environment}
+        <InTab part="workdir"><WorkdirSection opened={infoOpened} /></InTab>
+        <InTab part="claude-code"><ClaudeCodeSection opened={infoOpened} /></InTab>
+      </Group>
+      <Group id="connection-details" title="Connection details" request={detailsRequest} onOpen={() => { void load(); setDetailsOpened(count => count + 1); }}>
+        <InTab part="public-address"><PublicAddress opened={detailsOpened} name={sourceName} /></InTab>
         <InTab part="advanced">
           <Advanced open={advanced} onToggle={toggleAdvanced}>
             <LocalOnly id="h5-devices-advanced-remote">
@@ -755,6 +758,9 @@ export function DeviceGroups({ state, ui, infoRequest = null, request = null }) 
             </LocalOnly>
           </Advanced>
         </InTab>
+      </Group>
+      <Group id="environment" title="Environment" request={envRequest} onOpen={() => setEnvOpened(count => count + 1)}>
+        <InTab part="environment"><EnvironmentSection opened={envOpened} localName={sourceName} /></InTab>
       </Group>
       <ConnectDialog state={state} open={connecting} onClose={() => setConnecting(false)} onDone={created => { setConnecting(false); void changed(null); say(`${t('Connected')}: ${created && created.name ? created.name : ''}`); }} />
       <EditDialog state={state} server={editing} onClose={() => setEditing(null)} onDone={server => { setEditing(null); void changed(`remote:${server.id}`); say('Saved'); }} />

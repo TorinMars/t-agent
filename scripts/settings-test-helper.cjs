@@ -4,43 +4,57 @@
 // group opens its own full-screen page (`#h5-settings-page`), left with its back arrow. Every helper works on a Page or a Frame.
 const { settled } = require('./browser-test-wait.cjs');
 
+// The ids of the groups before the four sections (the tests still say 'info', 'tencent-cloud', ...): each opens the page of the home that holds it now
+// (settings-groups.mjs). A group with the Shared / device tab row (Engines, Account and security, Plugins and market, Connection details) opens on the tab
+// the page chooses; `tab` names another one.
+const GROUP_OF = {
+  'main-engine': 'engines', info: 'engines', connection: 'engines', 'tencent-cloud': 'keys-storage', 'alibaba-cloud': 'keys-storage', deepseek: 'keys-storage', glm: 'keys-storage',
+  security: 'account-security', account: 'account-security', claude: 'new-sessions', 'usage-data': 'usage-recording', apps: 'phone-mac-apps', keyboard: 'sound-vibration',
+};
+
+// The kind of tab an old id stood for: its group was drawn in the Shared tab or in a device's tab only. A page of the home that has the tab row opens on the tab the
+// page chooses; an old id then moves to a tab of its kind when another kind is chosen (a device tab stays as it is).
+const LEGACY_KIND = { 'main-engine': 'shared', security: 'shared', info: 'device', connection: 'device', account: 'device' };
+
 const wideLayout = target => target.evaluate(() => Boolean(document.querySelector('#h5-settings[data-layout="wide"]')));
 const groupShown = (target, id) => target.evaluate(group => {
   const node = document.getElementById(`h5-set-${group}`);
   if (!node || node.hidden) return false;
   const page = document.getElementById('h5-settings-page');
   return !page || !page.contains(node) || !page.classList.contains('MuiModal-hidden');
-}, id);
+}, GROUP_OF[id] || id);
 const pageOf = target => (typeof target.page === 'function' ? target.page() : target);
 
-// The groups of the Shared tab (settings-tabs.mjs SHARED_GROUPS); the other groups are drawn in a device tab.
-const SHARED_GROUPS = ['main-engine', 'tencent-cloud', 'alibaba-cloud', 'deepseek', 'glm', 'translation', 'security', 'claude', 'plugins', 'usage-data'];
-
-// Shows group `id` ('info', 'connection', 'translation', 'plugins', ...) and waits until it is drawn and nothing moves any more. When the page has tabs and the group
-// belongs to the other one, the tab is chosen first (Shared for a shared group, this device for a device group); `tab` names another tab to use.
+// Shows group `id` ('engines', 'translation', 'plugins', ... or an id of before the four sections) and waits until it is drawn and nothing moves any more.
 async function openGroup(target, id, tab = null) {
+  const group = GROUP_OF[id] || id;
   await target.locator('#h5-settings').waitFor({ state: 'visible' });
-  await target.locator(`#h5-settings-group-${id}`).waitFor({ state: 'visible', timeout: 1500 }).catch(() => {}); // the phone's list is under an open page
-  if (await groupShown(target, id)) return;
-  if (!(await wideLayout(target))) await backToList(target);
-  if (!(await target.locator(`#h5-settings-group-${id}`).count())) {
-    const wanted = tab || (SHARED_GROUPS.includes(id) ? 'shared' : 'local');
-    const button = target.locator(`#h5-settings-tab-${wanted}`);
+  await target.locator(`#h5-settings-group-${group}`).waitFor({ state: 'visible', timeout: 1500 }).catch(() => {}); // the phone's list is under an open page
+  if (!(await groupShown(target, group))) {
+    if (!(await wideLayout(target))) await backToList(target);
+    await target.locator(`#h5-settings-group-${group}`).scrollIntoViewIfNeeded();
+    await target.locator(`#h5-settings-group-${group}`).click();
+    await target.waitForFunction(value => {
+      const node = document.getElementById(`h5-set-${value}`);
+      if (!node || node.hidden) return false;
+      const page = document.getElementById('h5-settings-page');
+      return !page || !page.contains(node) || !page.classList.contains('MuiModal-hidden');
+    }, group);
+    await settled(pageOf(target));
+  }
+  if (!tab && LEGACY_KIND[id]) {
+    const chosen = await target.evaluate(() => { const node = document.querySelector('#h5-settings-tabs [role="tab"][aria-selected="true"]'); return node ? node.id.replace('h5-settings-tab-', '') : null; });
+    if (chosen && (LEGACY_KIND[id] === 'shared') !== (chosen === 'shared')) tab = LEGACY_KIND[id] === 'shared' ? 'shared' : 'local';
+  }
+  if (tab) {
+    const button = target.locator(`#h5-set-${group} #h5-settings-tab-${tab}`);
     if (await button.count()) {
       await button.scrollIntoViewIfNeeded();
       await button.click();
-      await target.waitForFunction(value => document.getElementById(`h5-settings-tab-${value}`).getAttribute('aria-selected') === 'true', wanted);
+      await target.waitForFunction(value => document.getElementById(`h5-settings-tab-${value}`).getAttribute('aria-selected') === 'true', tab);
       await settled(pageOf(target));
     }
   }
-  await target.locator(`#h5-settings-group-${id}`).click();
-  await target.waitForFunction(group => {
-    const node = document.getElementById(`h5-set-${group}`);
-    if (!node || node.hidden) return false;
-    const page = document.getElementById('h5-settings-page');
-    return !page || !page.contains(node) || !page.classList.contains('MuiModal-hidden');
-  }, id);
-  await settled(pageOf(target));
 }
 
 // On a phone: back from a group's page to the group list (nothing to do when the list is shown, or on a computer).
@@ -53,7 +67,7 @@ async function backToList(target) {
   await settled(pageOf(target));
 }
 
-// The groups in the group list, in order (their ids), and their titles: a group with nothing in the chosen device tab is not listed.
+// The groups in the home's list, in order (their ids), and their titles (the rows of the apps and the pages are not groups).
 const listedGroups = target => target.locator('#h5-settings-groups .h5-settings-group-item').evaluateAll(nodes => nodes.map(node => node.dataset.group));
 const listedTitles = target => target.locator('#h5-settings-groups .h5-settings-group-item .MuiListItemText-primary').allTextContents();
 
@@ -78,10 +92,20 @@ async function engineActions(target, engine) {
 }
 
 // Opens the page of a plugin of the Plugin market (PluginMarketGroup.jsx, PluginPage.jsx; "The Plugin market" in docs/design/plugin-market.md): `id` is
-// the id of its row ('feature:browser', 'feature:attention', 'feature:learn', 'telegram', 'claude', 'widget', a market plugin's name). The row is taken from
+// the id of its row ('telegram', 'claude', 'widget', a market plugin's name) or of an app ('feature:browser', 'feature:learn': the page `app:<id>`) or T-Attention ('feature:attention'). The row is taken from
 // the Installed tab, or from the Market tab for a plugin that is not installed; the page is drawn over the Settings page. Returns the page's locator.
 const pluginPage = (target, id) => target.locator(`.h5-plugin-page[data-page="${id}"]`).last();
 async function openPluginPage(target, id) {
+  // The features of the market are apps now (the page `app:<id>`, AppPage.jsx) or T-Attention's page: opened as the home's rows do, through openSettings.
+  if (id.startsWith('feature:')) {
+    const page = id === 'feature:attention' ? 'feature:attention' : `app:${id.slice('feature:'.length)}`;
+    if (!(await pluginPage(target, page).isVisible().catch(() => false))) {
+      await pageOf(target).evaluate(wanted => (typeof window.H5UI.actions.openSettings === 'function' ? window.H5UI.actions.openSettings(wanted) : window.H5UI.set({ settingsOpen: true, settingsTarget: { id: wanted, seq: Date.now() } })), id === 'feature:attention' ? 'attention' : page); // h5.js registers the action; a test page without it sets the target itself
+      await pluginPage(target, page).waitFor({ state: 'visible' });
+      await settled(pageOf(target));
+    }
+    return pluginPage(target, page);
+  }
   if (await pluginPage(target, id).isVisible().catch(() => false)) return pluginPage(target, id); // already open
   await openGroup(target, 'plugins');
   const installed = target.locator(`#h5-plugins-installed .h5-catalog-row[data-id="${id}"] .h5-catalog-open`);

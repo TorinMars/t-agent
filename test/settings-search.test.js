@@ -52,9 +52,18 @@ test('a result names its group and tab, and opens the tab that holds the part', 
   assert.equal(found.groupTitle, 'Account and security');
   assert.equal(found.tab, 'local');
   assert.equal(found.tabLabel, 'T01');
+  // Keys and storage has no tab row: the tab stays as it is and none is named.
   assert.equal(searchSettings('bucket', options)[0].tab, 'shared');
-  assert.equal(searchSettings('bucket', options)[0].tabLabel, 'Shared');
-  assert.equal(searchSettings('bucket', { ...options, tab: null })[0].tabLabel, '', 'without tabs there is no tab to name');
+  assert.equal(searchSettings('bucket', options)[0].tabLabel, '');
+  assert.equal(searchSettings('bucket', { ...options, tab: 'local' })[0].tab, 'local');
+  // A part of a group with the tab row names the tab that holds it; a part of an app is found under the app's page.
+  assert.equal(searchSettings('public address', options)[0].tabLabel, 'T01');
+  assert.equal(searchSettings('main engine', options).find(result => result.id === 'main-engine').tabLabel, 'Shared');
+  assert.equal(searchSettings('main engine', { ...options, tab: null }).find(result => result.id === 'main-engine').tabLabel, '', 'without tabs there is no tab to name');
+  const browser = searchSettings('browser extension', options).find(result => result.id === 'browser-ext');
+  assert.equal(browser.groupTitle, 'Browser extension');
+  assert.deepEqual(settingsTarget(browser.id), { group: 'app:browser', section: 'browser-ext', page: 'app:browser' });
+  assert.equal(searchSettings('check for updates', options).find(result => result.id === 'version-info').groupTitle, 'Version and updates');
   assert.deepEqual(settingsTarget(found.id), { group: 'account-security', section: 'passkeys' }, 'the result opens through openSettings');
   for (const result of searchSettings('a', options)) assert.ok(settingsTarget(result.id), result.id);
 });

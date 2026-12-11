@@ -657,12 +657,13 @@ const editLayout = page => page.evaluate(() => {
       assert.equal(await page.locator('#h5-attention-summary-provider').inputValue(), 'deepseek', 'the saved provider is shown again (an id, not a list index)');
       assert.equal(await page.locator('#h5-attention-summary-enabled').isChecked(), true, 'the saved setting is shown again');
       assert.equal(await page.locator('#h5-attention-tokens .h5-attention-token').count(), 1);
-      // Plugins: the Plugin market lists them, each row opens its page; T-Attention's page has the notifiers, one compact row each, with the rules row;
-      // no forms, steps or per-plugin reads on the lists.
+      // Plugins: Plugins and market lists them (the built-in features are apps now, with their own pages), each row opens its page; T-Attention's page has the
+      // notifiers, one compact row each, with the rules row; no forms, steps or per-plugin reads on the lists.
       await closePluginPages(page);
+      await openGroup(page, 'plugins');
       await page.locator('#h5-plugins-installed .h5-catalog-row').first().waitFor();
       assert.deepEqual(await page.locator('#h5-plugins-installed .h5-catalog-row').evaluateAll(nodes => nodes.map(node => node.dataset.id)),
-        ['feature:browser', 'feature:attention', 'feature:mail', 'feature:learn', 'claude', 'telegram', 'broken', 'hookbox'], 'an older server without the status: the overview names what is installed');
+        ['claude', 'telegram', 'broken', 'hookbox'], 'an older server without the status: the overview names what is installed');
       const attention = await openNotifierSettings(page);
       const listRow = name => attention.locator(`#h5-plugins-notifiers .h5-plugin-notifier[data-name="${name}"]`);
       const chipsOf = name => listRow(name).locator('.h5-plugin-chip').allTextContents();
@@ -1303,7 +1304,7 @@ const editLayout = page => page.evaluate(() => {
       // Settings › Plugin market on a computer: the same rows and pages.
       await openPluginSettings(page);
       assert.deepEqual(await pluginsFit(page), []);
-      assert.equal(await page.locator('#h5-plugins-installed .h5-catalog-row').count(), 8, 'the features, the built-in plugins and the others');
+      assert.equal(await page.locator('#h5-plugins-installed .h5-catalog-row').count(), 4, 'the built-in plugins and the others (the features are apps now)');
       const attentionPage = await openNotifierSettings(page);
       assert.equal(await attentionPage.locator('#h5-plugins-notifiers .h5-plugin').count(), 2, 'the notifiers');
       // On a computer the plugin's page is a dialog over the Settings page (not full screen), and the rows and Back work with the mouse.

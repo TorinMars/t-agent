@@ -219,14 +219,14 @@ module.exports = {
     },
     {
       name: 'navigation-and-dialogs',
-      sources: [H + 'BottomNav.jsx', H + 'apps-registry.mjs', H + 'apps-screens.jsx', H + 'Notice.jsx', H + 'notices-model.mjs', H + 'screen-dialogs.jsx', H + 'Engines.jsx', H + 'Header.jsx', 'public/offline.html', 'public/js/offline.js', 'services/page-*.js', 'routes/page-state.js',
+      sources: [H + 'BottomNav.jsx', H + 'apps-registry.mjs', H + 'apps-screens.jsx', H + 'Notice.jsx', H + 'notices-model.mjs', H + 'screen-dialogs.jsx', H + 'Engines.jsx', H + 'Header.jsx', H + 'CommandBar.jsx', H + 'CommandGestures.jsx', H + 'command-index.mjs', H + 'command-pull.mjs', H + 'apps-recent.mjs', H + 'screen-command.jsx', 'public/offline.html', 'public/js/offline.js', 'services/page-*.js', 'routes/page-state.js',
         'lib/access-gate.js'],
       tests: ['scripts/test-h5-bottom-nav-browser.cjs', 'scripts/test-h5-nav-rail-browser.cjs', 'scripts/test-h5-phone-header-browser.cjs', 'scripts/test-h5-notices-browser.cjs',
         'scripts/test-h5-lazy-screens-browser.cjs', 'scripts/test-h5-touch-targets-browser.cjs', 'scripts/test-h5-phone-targets-browser.cjs', 'scripts/test-h5-dialog-pattern-browser.cjs', 'scripts/test-h5-create-dialogs-browser.cjs',
         'scripts/test-h5-browser.cjs', 'scripts/test-h5-pc-browser.cjs', 'scripts/test-h5-phase2-browser.cjs', 'scripts/test-h5-phase3-browser.cjs', 'scripts/test-h5-load-browser.cjs',
         'scripts/test-h5-render-count-browser.cjs', 'scripts/test-h5-presence-browser.cjs', 'scripts/test-offline-view-browser.cjs', 'scripts/test-session-redirect-browser.cjs',
         'scripts/test-h5-updated-notice-browser.cjs', 'scripts/test-h5-cycle-browser.cjs', 'scripts/test-h5-assets-browser.cjs', 'scripts/test-h5-entry-same-browser.cjs',
-        'scripts/test-h5-link-shared-browser.cjs'],
+        'scripts/test-h5-link-shared-browser.cjs', 'scripts/test-h5-command-browser.cjs'],
     },
     {
       // The bottom sheets that follow the finger ("Bottom sheets" in docs/design/page-dialogs.md) and the sheets built on them.

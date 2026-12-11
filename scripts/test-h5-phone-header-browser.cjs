@@ -2,7 +2,7 @@
 // with an instance id and a task order (so the header shows its engine tag), one task with a running Claude session whose name is long, and plan usage
 // for Claude.
 // - 390x844 (touch): the 56px app bar holds Tasks, the names, "Plan usage" (one 48px button with Claude's bars) and More; no "Wide terminal"
-//   in the bar. The names get at least 230px; the engine tag is not shrunk and does not overlap the session name, which ends with an ellipsis; "· running"
+//   in the bar. The names get at least 182px (the Search button takes 48px); the engine tag is not shrunk and does not overlap the session name, which ends with an ellipsis; "· running"
 //   is whole. More starts with the terminal width ("Terminal width: Fit to screen" with a ›): it replaces the menu with the width choices (Fit to
 //   screen, 200, 500, 1000, 2000 columns, the current one ticked) and a Back row; a choice sizes the PTY (2000 columns reach the socket) and the screen.
 // - 320x640: nothing in the header overlaps or runs past its line.
@@ -158,8 +158,8 @@ function checkLine(g, label) {
       assert.equal(g.bar.height, 56, 'a 56px app bar');
       assert.equal(g.width, null, 'no "Wide terminal" in the phone app bar');
       assert.deepEqual(await page.evaluate(() => [...document.querySelector('.h5-header .MuiToolbar-root').children].map(node => node.id || node.className.split(' ')[0])).then(ids => ids.filter(id => /^h5-/.test(id))),
-        ['h5-open-tasks', 'h5-title-switch', 'h5-usage', 'h5-header-more'], 'Tasks, the names (a button that opens Recent sessions), Plan usage and More');
-      assert.ok(g.title.width >= 230, `the names get at least 230px (${g.title.width})`);
+        ['h5-open-tasks', 'h5-title-switch', 'h5-search', 'h5-usage', 'h5-header-more'], 'Tasks, the names (a button that opens Recent sessions), Search, Plan usage and More');
+      assert.ok(g.title.width >= 182, `the names get at least 182px (${g.title.width})`); // 230px before the Search button (48px) came into the bar
       checkLine(g, '390');
       // Plan usage: one 48px button (44px high), Claude's row centred, bars of 3 x 14px (an agent the page does not have is left out).
       assert.equal(g.usage.width, 48, `Plan usage is 48px wide (${g.usage.width})`);
@@ -266,7 +266,7 @@ function checkLine(g, label) {
       const g = await header(page);
       assert.equal(g.bar.height, 48, 'the 48px bar');
       assert.ok(g.width, '"Wide terminal" is in the bar');
-      assert.equal(await page.evaluate(() => [document.getElementById('h5-term-width').nextElementSibling.id, document.getElementById('h5-usage').nextElementSibling.id].join(' ')), 'h5-usage h5-header-more',
+      assert.equal(await page.evaluate(() => [document.getElementById('h5-term-width').nextElementSibling.id, document.getElementById('h5-search').nextElementSibling.id, document.getElementById('h5-usage').nextElementSibling.id].join(' ')), 'h5-search h5-usage h5-header-more',
         'Wide terminal, Plan usage, More');
       assert.equal(await page.locator('#h5-term-width').getAttribute('aria-pressed'), 'false');
       assert.equal(await page.locator('#h5-term-width').getAttribute('aria-label'), 'Terminal width: Fit to screen', 'its name says the current width');

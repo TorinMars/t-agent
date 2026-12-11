@@ -107,6 +107,9 @@ export const initialState = () => ({
   // "Built in step 2" in docs/design/apps-and-navigation.md.
   app: null,
   learnEnabled: true, // the shared switch "English learning" (GET /api/learn/enabled, h5.js `loadLearnEnabled`): off hides the Learn destination everywhere and closes the page; true until the first answer
+  // The search and command bar (CommandBar.jsx, "Built in step 4" in docs/design/apps-and-navigation.md): `{ seq }` while it is open, else null. `ui.actions.openCommandBar` and
+  // `closeCommandBar` (entry.jsx) are the doors: the header's search icon, Ctrl or Cmd+K and the pull down of a phone (CommandGestures.jsx).
+  commandBar: null,
   protoViewer: false, // a prototype is open in the viewer over the list (Prototypes.jsx): the back button closes it before it closes the page
   taskName: '', // empty: "Choose a task"
   sessionName: '',

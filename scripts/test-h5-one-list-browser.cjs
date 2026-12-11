@@ -844,10 +844,12 @@ async function testSearchKeys(browser, wide) {
   const hot = () => page.locator('.h5-terminal-row[data-hot="true"] .h5-terminal-name').allTextContents();
   const typed = async text => { await search.focus(); await search.fill(text); await page.locator('#h5-task-list .h5-terminal-name', { hasText: 'Remote zeta' }).waitFor(); };
   if (wide) {
-    // Cmd/Ctrl+K puts the cursor in the field.
+    // Cmd/Ctrl+K opens the search and command bar, not this field (the field is for the list; click it).
     await page.locator('body').click({ position: { x: 900, y: 400 } });
     await page.keyboard.press('ControlOrMeta+k');
-    assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), 'h5-task-search-input', `${label}: Ctrl+K focuses the search`);
+    await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'h5-command-input');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.getElementById('h5-command-input'));
   }
   assert.equal(await page.locator('#h5-task-search-keys').count(), 0, `${label}: no caption without text`);
   await typed('zeta');

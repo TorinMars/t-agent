@@ -4386,4 +4386,13 @@ I18n.add({
   "Pinned to the bar": "已固定在底部栏",
   "Pinned to the rail": "已固定在侧栏",
   "runs an older version that does not know this list yet, so it ignores this choice.": "的版本较旧，还不认识这个列表，所以会忽略这个选择。",
+  // ---- The search and command bar (CommandBar.jsx, CommandGestures.jsx; "Built in step 4" in docs/design/apps-and-navigation.md) ----
+  "Search apps, sessions, tasks and settings": "搜索应用、会话、任务和设置",
+  "Close search": "关闭搜索",
+  "Recent apps": "最近使用的应用",
+  "All apps": "全部应用",
+  "Turned off": "已关闭",
+  "Enter turns it on": "按回车键打开它",
+  "Pull down to search": "下拉搜索",
+  "Release to search": "松手开始搜索",
 });

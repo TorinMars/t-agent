@@ -11,6 +11,7 @@
 // import with the same error at once), so only a reload fetches it again. The next opening still tries (a browser that does not remember it loads it).
 import { Component, Suspense, lazy, useState } from 'react';
 import { t } from './common.jsx';
+import { isApp } from './store.mjs';
 
 const FAILED = 'This part of the page could not be loaded. Check the connection and reload the page.';
 
@@ -73,10 +74,10 @@ export const FileTreeSheet = screen(() => import('./screen-files.jsx'), 'FileTre
 export const SwitcherScreen = screen(() => import('./screen-switcher.jsx'), 'Switcher', state => Boolean(state.switcher), ui => ui.actions.closeSwitcher && ui.actions.closeSwitcher());
 // The Recent tab of the task list (TaskDrawer.jsx draws it only while the tab is chosen); nothing to close after a failed load.
 export const RecentScreen = screen(() => import('./screen-recent.jsx'), 'RecentList', () => true, () => {});
-export const LearnScreen = screen(() => import('./screen-learn.jsx'), 'LearnPage', state => Boolean(state.learnOpen), ui => ui.actions.closeLearn && ui.actions.closeLearn());
-export const PrototypesScreen = screen(() => import('./screen-prototypes.jsx'), 'PrototypesPage', state => Boolean(state.protoOpen), ui => ui.actions.closePrototypes && ui.actions.closePrototypes());
+export const LearnScreen = screen(() => import('./screen-learn.jsx'), 'LearnPage', state => isApp(state, 'learn'), ui => ui.actions.closeLearn && ui.actions.closeLearn());
+export const PrototypesScreen = screen(() => import('./screen-prototypes.jsx'), 'PrototypesPage', state => isApp(state, 'protos'), ui => ui.actions.closePrototypes && ui.actions.closePrototypes());
 // The inbox page of the Mail plugin (Mail.jsx), a dialog opened from the plugin's page or by the link /h5?mail=1; it is not a destination of the rail.
-export const MailScreen = screen(() => import('./screen-mail.jsx'), 'MailPage', state => Boolean(state.mailOpen), ui => ui.actions.closeMail && ui.actions.closeMail());
+export const MailScreen = screen(() => import('./screen-mail.jsx'), 'MailPage', state => isApp(state, 'mail'), ui => ui.actions.closeMail && ui.actions.closeMail());
 export const TaskDialogScreen = screen(() => import('./screen-task-dialog.jsx'), 'TaskDialog', state => Boolean(state.taskDialog), ui => ui.set && ui.set({ taskDialog: null }));
 // The Update dialog of UpdateButton (Update.jsx), which keeps its open state and passes `open` / `onClose`.
 export const UpdateDialogScreen = screen(() => import('./screen-update.jsx'), 'UpdateDialog', (state, props) => Boolean(props.open), (ui, props) => props.onClose());

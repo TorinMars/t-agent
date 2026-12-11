@@ -203,7 +203,13 @@ async function openPage(browser, { viewport, touch = false, speech = true, enabl
 
 const rect = (page, selector) => page.locator(selector).first().evaluate(el => { const r = el.getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height), bottom: Math.round(r.bottom) }; });
 const text = (page, selector) => page.locator(selector).first().evaluate(el => el.textContent.replace(/\s+/g, ' ').trim());
-const ui = (page, key) => page.evaluate(name => window.H5UI.get()[name], key);
+// The store keys of the page; `learnOpen` and `learnTarget` are read from `state.app` (the one open app: { id, target }).
+const ui = (page, key) => page.evaluate(name => {
+  const state = window.H5UI.get();
+  if (name === 'learnOpen') return Boolean(state.app && state.app.id === 'learn');
+  if (name === 'learnTarget') return (state.app && state.app.id === 'learn' && state.app.target) || null;
+  return state[name];
+}, key);
 const shot = async (page, name) => { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await page.waitForTimeout(350); await page.screenshot({ path: path.join(SHOTS, name) }); } };
 const waitFor = async (check, message, timeout = 5000) => {
   const end = Date.now() + timeout;

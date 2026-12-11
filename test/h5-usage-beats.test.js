@@ -27,9 +27,9 @@ test('surfaces come from the store; a session beat names its kind and engine-neu
   assert.equal(surfaceOf({}), 'other');
   assert.equal(surfaceOf({ shownTarget: shown }), 'sessions');
   assert.equal(surfaceOf({ shownTarget: shown, settingsOpen: true }), 'settings');
-  assert.equal(surfaceOf({ learnOpen: true }), 'learn');
+  assert.equal(surfaceOf({ app: { id: 'learn', target: null } }), 'learn');
   assert.equal(surfaceOf({ attention: { open: true } }), 'attention');
-  assert.equal(surfaceOf({ mindmapOpen: true }), 'mindmaps');
+  assert.equal(surfaceOf({ app: { id: 'maps', target: null } }), 'mindmaps');
   assert.equal(surfaceOf({ columns: { shown: true, tab: 'maps' } }), 'mindmaps');
   assert.equal(surfaceOf({ columns: { shown: true, tab: 'columns' } }), 'sessions');
   assert.deepEqual(neutralIds(shown, SOURCES), { task: 'inst-k|12', session: 'inst-k|12|c1' });

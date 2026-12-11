@@ -49,6 +49,7 @@ import {
   renderShift, ribLayout, settleTurn, splitShown, turnAfter, wheelContent,
 } from './mouse-ball-model.mjs';
 import { REDUCED, prefersReducedMotion as reducedMotion } from './motion.mjs';
+import { isApp } from './store.mjs';
 
 const RING_R = 29; // the dwell ring, just outside the ball
 const RING = 2 * Math.PI * RING_R;
@@ -1014,7 +1015,7 @@ const inPage = node => { const app = document.getElementById('h5-app'); return a
 
 // `state`: the store keys of App.jsx `BALL_KEYS`. With the terminal covered or replaced it draws nothing; a finger and a mouse use it alike.
 export function MouseBall({ state, ui }) {
-  const covered = Boolean(state.empty) || Boolean(state.notebook) || state.copyText !== null || Boolean(state.mindmapOpen) || Boolean(state.learnOpen);
+  const covered = Boolean(state.empty) || Boolean(state.notebook) || state.copyText !== null || isApp(state, 'maps') || isApp(state, 'learn');
   const live = !covered;
   const ball = useRef(null);
   const overlay = useRef(null);

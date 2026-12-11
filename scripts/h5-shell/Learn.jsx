@@ -54,6 +54,7 @@ import { ProgressView } from './LearnProgress.jsx';
 import { gradeIntervals } from './learn-progress.mjs';
 import { PRACTICE_FLASH_MS, PRACTICE_ROUND_MS, practiceChange, practiceClearFlash, practiceNewRound, practiceSlots, practiceStart, practiceText } from './learn-practice.mjs';
 import { cleanTyped, createComposer, hasImeText, inputSourceBridge, isImeKey, keyLetter } from './learn-input.mjs';
+import { appTarget, clearAppTarget, isApp } from './store.mjs';
 
 // The Learn page (the "Learn" destination of the navigation rail and the bottom navigation; a chunk of its own, screen-learn.jsx). English practice
 // with the person's own material: the sentences sent with "Chinese -> English" and the words looked up in the chat (the server's /api/learn, see
@@ -126,7 +127,7 @@ function ListenSlot({ ui, onClose, ...props }) {
 const LearnShown = createContext({ open: true, done: () => {} });
 const PAGE_TRANSITION = { transition: FadeThrough };
 export function LearnPage({ state, ui }) {
-  const open = Boolean(state.learnOpen);
+  const open = isApp(state, 'learn');
   const [present, done] = usePresence(open);
   const shown = useMemo(() => ({ open, done }), [open, done]);
   if (!present) return null;
@@ -275,13 +276,13 @@ function Learn({ state, ui }) {
   const common = { ui, phone, keys, speech, openTranslator, data, open, back, seriesLeave, chatBack: coachOnly ? close : back };
   // Opened with a view (ui.actions.openLearn(name), the links /h5?learn=coach | mistakes | progress …, learn-coach.mjs `screenView`): that view,
   // once; its back returns to the coach (or the home without one). A practice mode this browser cannot run opens nothing more than Learn.
-  const target = state.learnTarget;
+  const target = appTarget(state, 'learn');
   useEffect(() => {
     if (!target) return;
-    if (target.view === 'listen') { setListenResume(false); setListen('full'); ui.set({ learnTarget: null }); return; }
+    if (target.view === 'listen') { setListenResume(false); setListen('full'); clearAppTarget(ui, 'learn'); return; }
     const next = screenView(target.view, speech);
     if (next) open(next);
-    ui.set({ learnTarget: null });
+    clearAppTarget(ui, 'learn');
   }, [target && target.seq]); // eslint-disable-line react-hooks/exhaustive-deps -- once per link
   const input = useLearnInputState();
   // A practice session or series pauses Listen (its sound would cover the cards); the other Learn audio stops when Listen plays.

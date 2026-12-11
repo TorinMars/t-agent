@@ -15,11 +15,12 @@ import { measureTerminalBox, trackTerminalBox } from './terminal-box.mjs';
 import { TermMenu } from './TermMenu.jsx';
 import { PageTheme } from './PageTheme.jsx';
 import { countRender, useStore, useStoreKeys } from './use-store.mjs';
-import { shallowEqual } from './store.mjs';
+import { isApp, shallowEqual } from './store.mjs';
 // Drawn from chunks that are loaded when first opened (lazy-screens.jsx).
 import {
-  AttentionLaterMenu, AttentionPanel, CopyScreen, DesignSheet, MouseBallScreen, FileTreeSheet, LearnScreen, MailScreen, PasteScreen, PrototypesScreen, RetainScreen, SettingsDrawer, SwitcherScreen, TaskDialogScreen, StartCommandDialog,
+  AttentionLaterMenu, AttentionPanel, CopyScreen, DesignSheet, MouseBallScreen, FileTreeSheet, PasteScreen, RetainScreen, SettingsDrawer, SwitcherScreen, TaskDialogScreen, StartCommandDialog,
 } from './lazy-screens.jsx';
+import { appScreen } from './apps-screens.jsx';
 
 // A sheet or dialog that is closed when the page starts is not drawn at all until it is opened the first time (the first render of the page is
 // shorter); from then on it stays mounted, so MUI runs its closing animation and gives the focus back as usual.
@@ -57,11 +58,15 @@ const START_COMMAND_KEYS = ['startCommandDialog'];
 const NEW_TASK_KEYS = ['newTaskOpen', 'sources', 'creatingTask'];
 const NOTICE_KEYS = ['notices', 'input', 'pane'];
 const CONFIRM_KEYS = ['confirm'];
-const LEARN_KEYS = ['learnOpen', 'learnTarget', 'wide', 'pane', 'input', 'hasKeyboard'];
-const MAIL_KEYS = ['mailOpen', 'mailTarget', 'wide', 'input'];
-const PROTO_KEYS = ['protoOpen', 'protoTarget', 'wide', 'pane', 'input'];
+// The apps that open over the page, in the order they are drawn: the screen of each is found by its id (apps-screens.jsx `appScreen`), the keys are what it reads of the
+// store beside `app` (the one open app, store.mjs). A closed one stays mounted for its fade out, and each is drawn from the first time it opens.
+const OPEN_APPS = [
+  { id: 'learn', keys: ['app', 'wide', 'pane', 'input', 'hasKeyboard'] }, // beside the rail on a computer, above the bottom navigation on a phone (Learn.jsx)
+  { id: 'protos', keys: ['app', 'wide', 'pane', 'input'] }, // the same (Prototypes.jsx)
+  { id: 'mail', keys: ['app', 'wide', 'input'] }, // the inbox of the Mail plugin: a dialog over the page, full screen on a phone (Mail.jsx)
+];
 // The mouse handle and ball (MouseBall.jsx): what covers or replaces the terminal.
-const BALL_KEYS = ['empty', 'notebook', 'copyText', 'mindmapOpen', 'learnOpen', 'protoOpen'];
+const BALL_KEYS = ['empty', 'notebook', 'copyText', 'app'];
 const DOCK_KEYS = ['pane', 'wide', 'learnEnabled']; // the Listen mini bar (ListenDock.jsx) reads the rest from listen-dock.mjs
 const SWITCHER_KEYS = ['switcher']; // the open switcher reads the rest itself (Switcher.jsx), so closed it draws nothing on an activity push
 // What the page itself needs: the layout flags and which sheets and dialogs are open.
@@ -69,9 +74,9 @@ const OPEN = state => ({
   tasksModal: state.tasksOpen && !state.wide,
   folded: state.wide && state.sidebarCollapsed,
   settings: state.settingsOpen,
-  learn: state.learnOpen,
-  protos: state.protoOpen,
-  mail: state.mailOpen,
+  learn: isApp(state, 'learn'),
+  protos: isApp(state, 'protos'),
+  mail: isApp(state, 'mail'),
   menu: Boolean(state.menu),
   copy: state.copyText !== null,
   files: Boolean(state.files && state.files.open),
@@ -86,7 +91,7 @@ const OPEN = state => ({
   newTask: state.newTaskOpen,
   startCommand: Boolean(state.startCommandDialog),
   switcher: Boolean(state.switcher),
-  ball: !(state.empty || state.notebook || state.copyText !== null || state.mindmapOpen || state.learnOpen || state.protoOpen), // a terminal is shown: the mouse handle may draw (MouseBall.jsx `covered`)
+  ball: !(state.empty || state.notebook || state.copyText !== null || isApp(state, 'maps') || isApp(state, 'learn') || isApp(state, 'protos')), // a terminal is shown: the mouse handle may draw (MouseBall.jsx `covered`)
 });
 
 // The whole phone page. Every part subscribes to the slice of the store it draws (the header, the terminal area, the bottom rows, the task list and its
@@ -129,12 +134,8 @@ export function App({ ui }) {
       {/* The Listen mini player bar: on every destination while a mix is loaded and the Listen screen is not on screen (ListenDock.jsx). */}
       <Part ui={ui} keys={DOCK_KEYS} part={ListenDock} />
       <Lazy open={open.settings}><Whole ui={ui} part={SettingsDrawer} /></Lazy>
-      {/* The Learn page (Learn.jsx): beside the rail on a computer, above the bottom navigation on a phone. */}
-      <Lazy open={open.learn}><Part ui={ui} keys={LEARN_KEYS} part={LearnScreen} /></Lazy>
-      {/* The Prototypes page (Prototypes.jsx): beside the rail on a computer, above the bottom navigation on a phone. */}
-      <Lazy open={open.protos}><Part ui={ui} keys={PROTO_KEYS} part={PrototypesScreen} /></Lazy>
-      {/* The inbox of the Mail plugin (Mail.jsx): a dialog over the page, full screen on a phone. */}
-      <Lazy open={open.mail}><Part ui={ui} keys={MAIL_KEYS} part={MailScreen} /></Lazy>
+      {/* The open app: the Learn page, the Prototypes page or the inbox of Mail (`OPEN_APPS`). */}
+      {OPEN_APPS.map(({ id, keys }) => <Lazy key={id} open={open[id]}><Part ui={ui} keys={keys} part={appScreen(id)} /></Lazy>)}
       <Lazy open={open.menu}><Part ui={ui} keys={TERM_MENU_KEYS} part={TermMenu} /></Lazy>
       <Lazy open={open.copy}><Part ui={ui} keys={COPY_KEYS} part={CopyScreen} /></Lazy>
       {/* The file tree comes first: a file opened from it lies over it (a modal sheet opened after it). */}

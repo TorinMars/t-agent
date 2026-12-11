@@ -156,14 +156,14 @@ const view = page => page.evaluate(() => document.querySelector('#h5-bnav [aria-
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'bnav-attention.png') });
       // Mind maps: T-Attention goes; the map fills the screen above the bar.
       await page.locator('#h5-bnav-maps').tap();
-      await page.waitForFunction(() => window.H5UI.get().mindmapOpen && !window.H5UI.get().attention.open);
+      await page.waitForFunction(() => (window.H5UI.get().app || {}).id === 'maps' && !window.H5UI.get().attention.open);
       await page.locator('#h5-mindmap').waitFor({ state: 'visible' });
       const map = await rect(page, '#h5-mindmap');
       assert.ok(map.y <= 0.5 && Math.abs(map.y + map.h - top) <= 1, `the mind map ends at the bar (${JSON.stringify(map)})`);
       assert.equal(await view(page), 'maps');
       // Settings: the map goes; Settings ends at the bar.
       await page.locator('#h5-bnav-settings').tap();
-      await page.waitForFunction(() => window.H5UI.get().settingsOpen && !window.H5UI.get().mindmapOpen);
+      await page.waitForFunction(() => window.H5UI.get().settingsOpen && (window.H5UI.get().app || {}).id !== 'maps');
       await page.locator('#h5-settings').waitFor({ state: 'visible' });
       await page.waitForTimeout(500);
       const settings = await page.locator('#h5-settings .MuiPaper-root').first().evaluate(el => { const r = el.getBoundingClientRect(); return { bottom: Math.round(r.bottom), top: Math.round(r.top) }; });
@@ -210,7 +210,7 @@ const view = page => page.evaluate(() => document.querySelector('#h5-bnav [aria-
       await page.waitForFunction(() => document.querySelector('#h5-bnav [aria-current="page"]')?.dataset.view === 'sessions');
       await page.waitForTimeout(400);
       // Back on a destination returns to Sessions.
-      for (const [id, isOpen] of [['#h5-attention', () => window.H5UI.get().attention.open], ['#h5-bnav-settings', () => window.H5UI.get().settingsOpen], ['#h5-bnav-maps', () => window.H5UI.get().mindmapOpen]]) {
+      for (const [id, isOpen] of [['#h5-attention', () => window.H5UI.get().attention.open], ['#h5-bnav-settings', () => window.H5UI.get().settingsOpen], ['#h5-bnav-maps', () => (window.H5UI.get().app || {}).id === 'maps']]) {
         await page.locator(id).tap();
         await page.waitForFunction(isOpen);
         await page.waitForTimeout(400); // the layer's history entry is pushed

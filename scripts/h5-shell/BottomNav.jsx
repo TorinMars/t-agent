@@ -9,7 +9,7 @@ import { phoneDestinations, phoneView, railKey } from './columns.mjs';
 import { needsTotal } from './attention-browser-requests.mjs';
 import { waitingCount } from './waiting.mjs';
 import { measureTerminalBox } from './terminal-box.mjs';
-import { shallowEqual } from './store.mjs';
+import { isApp, shallowEqual } from './store.mjs';
 import { countRender, useStore } from './use-store.mjs';
 
 // The phone's bottom navigation (#h5-bnav, a nav landmark "Views"): the phone counterpart of the navigation rail (Columns.jsx `NavRail`), on the narrow
@@ -32,7 +32,7 @@ const BNAV = state => ({
   // The coach chat takes the bar's room like a keyboard does (no `data-bnav-room`): the page ends at the bottom of the window.
   osk: Boolean(state.osk || state.learnKeys || state.learnCoach), typing: state.keyboard === 'draft' || Boolean(state.softKeyboard), soft: Boolean(state.softKeyboard),
   under: Boolean(state.tasksOpen),
-  view: phoneView({ settingsOpen: state.settingsOpen, attentionOpen: Boolean(state.attention && state.attention.open), learnOpen: Boolean(state.learnOpen), protoOpen: Boolean(state.protoOpen), mindmapOpen: Boolean(state.mindmapOpen) }),
+  view: phoneView({ settingsOpen: state.settingsOpen, attentionOpen: Boolean(state.attention && state.attention.open), app: state.app }),
   // The T-Attention count, browser requests included (their cards are the first of "Needs you").
   needs: needsTotal(state.attention && state.attention.needs, state.browserRequests),
   // Sessions other than the shown one that wait for the person (waiting.mjs): the badge of Sessions (not the T-Attention count).
@@ -44,7 +44,7 @@ const BNAV = state => ({
 export function choosePhoneView(ui, view) {
   const state = ui.get();
   const attentionOpen = Boolean(state.attention && state.attention.open);
-  if (view === 'sessions' && phoneView({ settingsOpen: state.settingsOpen, attentionOpen, learnOpen: Boolean(state.learnOpen), protoOpen: Boolean(state.protoOpen), mindmapOpen: Boolean(state.mindmapOpen) }) === 'sessions') {
+  if (view === 'sessions' && phoneView({ settingsOpen: state.settingsOpen, attentionOpen, app: state.app }) === 'sessions') {
     if (!state.tasksOpen && ui.actions.openTasks) ui.actions.openTasks();
     return;
   }
@@ -52,14 +52,14 @@ export function choosePhoneView(ui, view) {
   if (view === 'settings' && !state.settingsOpen && ui.actions.settingsInApp && ui.actions.settingsInApp()) { ui.actions.openSettings(); return; }
   if (view !== 'settings' && state.settingsOpen && ui.actions.closeSettings) ui.actions.closeSettings();
   if (view !== 'attention' && attentionOpen && ui.actions.closeAttention) ui.actions.closeAttention();
-  if (view !== 'maps' && state.mindmapOpen && ui.actions.closeMindmaps) ui.actions.closeMindmaps();
-  if (view !== 'learn' && state.learnOpen && ui.actions.closeLearn) ui.actions.closeLearn();
-  if (view !== 'protos' && state.protoOpen && ui.actions.closePrototypes) ui.actions.closePrototypes();
+  if (view !== 'maps' && isApp(state, 'maps') && ui.actions.closeMindmaps) ui.actions.closeMindmaps();
+  if (view !== 'learn' && isApp(state, 'learn') && ui.actions.closeLearn) ui.actions.closeLearn();
+  if (view !== 'protos' && isApp(state, 'protos') && ui.actions.closePrototypes) ui.actions.closePrototypes();
   if (view === 'settings' && !state.settingsOpen) ui.actions.openSettings();
-  else if (view === 'learn' && !state.learnOpen) ui.actions.openLearn();
-  else if (view === 'protos' && !state.protoOpen) ui.actions.openPrototypes();
+  else if (view === 'learn' && !isApp(state, 'learn')) ui.actions.openLearn();
+  else if (view === 'protos' && !isApp(state, 'protos')) ui.actions.openPrototypes();
   else if (view === 'attention' && !attentionOpen) ui.actions.openAttention();
-  else if (view === 'maps' && !state.mindmapOpen) ui.actions.openMindmaps();
+  else if (view === 'maps' && !isApp(state, 'maps')) ui.actions.openMindmaps();
 }
 
 const ITEM_SX = current => theme => ({

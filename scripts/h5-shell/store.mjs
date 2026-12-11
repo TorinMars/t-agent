@@ -7,7 +7,7 @@
 export function createStore(initial) {
   let state = initial;
   const listeners = new Set();
-  return {
+  const store = {
     get: () => state,
     set(patch) {
       const next = typeof patch === 'function' ? patch(state) : patch;
@@ -21,8 +21,23 @@ export function createStore(initial) {
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
     share: sharePlain,
     actions: {},
+    // The one open app (`state.app`, see `initialState`). `openApp(id, target)` closes the app that is open through its own close action (`APP_CLOSE_ACTIONS`: the mind
+    // maps flush a waiting save and fade out) and then shows `id`; asked again for the open one it only takes a new `target` (none: nothing changes).
+    // `closeApp(id)` closes `id` only while it is the open one. The registered wrappers (h5.js: openLearn, openPrototypes, openMail, openMindmaps and their close twins) call these.
+    openApp(id, target = null) {
+      const open = state.app;
+      if (open && open.id === id) { if (target) store.set({ app: { id, target } }); return; }
+      const close = open && store.actions[APP_CLOSE_ACTIONS[open.id]];
+      if (close) close();
+      store.set({ app: { id, target } });
+    },
+    closeApp(id) { store.set(current => (current.app && current.app.id === id ? { app: null } : null)); },
   };
+  return store;
 }
+
+// The close action of each app that can be open (the registry's learn, protos, mail and maps), run by `openApp` for the app it replaces.
+export const APP_CLOSE_ACTIONS = { learn: 'closeLearn', protos: 'closePrototypes', mail: 'closeMail', maps: 'closeMindmaps' };
 
 // Same keys and Object.is values (one level).
 export function shallowEqual(a, b) {
@@ -62,6 +77,12 @@ export function sharePlain(before, next) {
   return same ? before : out;
 }
 
+// The open app (state.app, see `initialState`): whether it is `id`, and the target it was opened with (null when it is another app or has none).
+export const isApp = (state, id) => Boolean(state && state.app && state.app.id === id);
+export const appTarget = (state, id) => (isApp(state, id) && state.app.target) || null;
+// The app took its target (it opens on it once): clears it, and does nothing when another app is open by now.
+export const clearAppTarget = (ui, id) => ui.set(state => (isApp(state, id) && state.app.target ? { app: { id, target: null } } : null));
+
 export const initialState = () => ({
   wide: false,
   pane: null, // the pane id when this page is one column of the multi-column view (pane.mjs), else null
@@ -78,14 +99,15 @@ export const initialState = () => ({
   searchBusy: false, // the sessions of the tasks are being read for the session search (h5.js `searchTasks`)
   settingsOpen: false,
   settingsTarget: null, // { id, seq }: the group (and part) of the settings sheet to open, from ui.actions.openSettings(id) (settings-target.mjs)
-  learnOpen: false, // the Learn page (screen-learn.jsx) is open: ui.actions.openLearn() / closeLearn()
+  // The one open app of the registry (apps-registry.mjs `kind: 'app'` with a screen: learn, protos, mail, maps), or null: `{ id, target }`. Opening an app closes the one that was
+  // open (h5.js `openApp`), so two apps are never open together. `target` is what the app opens on, taken once and cleared by the app (`target: null`):
+  // learn `{ view, seq }` (ui.actions.openLearn('chat' | 'mistakes' | 'progress' | 'listen' …), the links /h5?learn=coach …), protos `{ id, screen, seq }` (the prototype and
+  // screen of ui.actions.openPrototypes({ id, screen }), the link /h5?proto=<id>&screen=<id>), mail `{ id, seq }` (the message of ui.actions.openMail({ id }), the link /h5?mail=<id>),
+  // maps none. Read it with `isApp` / `appTarget` below; the wrappers openLearn, openPrototypes, openMail and openMindmaps (and their close twins) stay the doors.
+  // "Built in step 2" in docs/design/apps-and-navigation.md.
+  app: null,
   learnEnabled: true, // the shared switch "English learning" (GET /api/learn/enabled, h5.js `loadLearnEnabled`): off hides the Learn destination everywhere and closes the page; true until the first answer
-  protoOpen: false, // the Prototypes page (screen-prototypes.jsx) is open: ui.actions.openPrototypes() / closePrototypes()
-  protoTarget: null, // { id, screen?, seq }: the prototype (and screen) to open with it, ui.actions.openPrototypes({ id, screen }) (the link /h5?proto=<id>&screen=<id>); the page clears it
   protoViewer: false, // a prototype is open in the viewer over the list (Prototypes.jsx): the back button closes it before it closes the page
-  mailOpen: false, // the inbox page (screen-mail.jsx, Mail.jsx) is open: ui.actions.openMail() / closeMail()
-  mailTarget: null, // { id, seq }: the message to open with it, ui.actions.openMail({ id }) (the link /h5?mail=<message id>); the page clears it
-  learnTarget: null, // { view, seq }: the Learn view to open with it, ui.actions.openLearn('chat' | 'mistakes' | 'progress' …) (the links /h5?learn=coach …); Learn clears it
   taskName: '', // empty: "Choose a task"
   sessionName: '',
   terminalBackend: null, // 'deepseek' or 'glm' when the current Claude session runs on that backend (the blue tag of the header), else null
@@ -118,7 +140,6 @@ export const initialState = () => ({
   learnKeys: false, // the Learn page's own keyboard (Learn.jsx `useLearnKeys`) is shown: the phone's bottom navigation steps aside
   learnCoach: false, // the English coach chat (LearnCoach.jsx `Coach`) is open on a phone: the bottom navigation steps aside, its back arrow returns
   softKeyboard: false, // touch input: the system keyboard is up (h5.js `fitViewport`: the visual viewport is much shorter); the phone's bottom navigation hides
-  mindmapOpen: false, // the full-window mind map view is shown (h5.js `openMindmaps` / `closeMindmaps`): the Mind maps destination of the phone's bottom navigation
   translating: false,
   copyText: null, // the text of the copy view while it is open
   copyStale: false, // new output arrived while the user holds a selection in the copy view

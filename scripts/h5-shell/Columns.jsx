@@ -21,7 +21,7 @@ import { UpdateButton } from './Update.jsx';
 import { SETTLE_MS } from './list-drag.jsx';
 import { useFlipX, useTabDrag } from './tab-drag.jsx';
 import { countRender, useStore, useStoreKeys } from './use-store.mjs';
-import { shallowEqual } from './store.mjs';
+import { isApp, shallowEqual } from './store.mjs';
 import { forgetPaneKeys } from './pane.mjs';
 import { onShared, readShared, writeShared } from './shared-store.mjs';
 import { localGet } from './local-keys.mjs';
@@ -817,7 +817,7 @@ const NAV = state => {
   const live = { activity: state.terminalActivity, items: state.attention && state.attention.items };
   return {
     wide: state.wide, pane: state.pane, canColumns: Boolean(columns), learn: state.learnEnabled !== false,
-    view: railView({ settingsOpen: state.settingsOpen, learnOpen: state.learnOpen, protoOpen: state.protoOpen, columns }),
+    view: railView({ settingsOpen: state.settingsOpen, app: state.app, columns }),
     attentionOpen: Boolean(state.attention && state.attention.open),
     // T-Attention's "Needs you", browser requests included.
     attentionNeeds: needsTotal(state.attention && state.attention.needs, state.browserRequests),
@@ -848,13 +848,13 @@ export function NavRail({ ui }) {
   if (state.pane) return null;
   // Settings, the Learn page and the Prototypes page go away before any other destination is shown.
   const leaveSettings = () => { if (ui.get().settingsOpen && ui.actions.closeSettings) ui.actions.closeSettings(); };
-  const leaveLearn = () => { if (ui.get().learnOpen && ui.actions.closeLearn) ui.actions.closeLearn(); };
-  const leaveProtos = () => { if (ui.get().protoOpen && ui.actions.closePrototypes) ui.actions.closePrototypes(); };
+  const leaveLearn = () => { if (isApp(ui.get(), 'learn') && ui.actions.closeLearn) ui.actions.closeLearn(); };
+  const leaveProtos = () => { if (isApp(ui.get(), 'protos') && ui.actions.closePrototypes) ui.actions.closePrototypes(); };
   const choose = item => {
     const settings = ui.get().settingsOpen;
     leaveSettings();
-    if (item.view === 'learn') { leaveProtos(); if (!ui.get().learnOpen && ui.actions.openLearn) ui.actions.openLearn(); return; }
-    if (item.view === 'protos') { leaveLearn(); if (!ui.get().protoOpen && ui.actions.openPrototypes) ui.actions.openPrototypes(); return; }
+    if (item.view === 'learn') { leaveProtos(); if (!isApp(ui.get(), 'learn') && ui.actions.openLearn) ui.actions.openLearn(); return; }
+    if (item.view === 'protos') { leaveLearn(); if (!isApp(ui.get(), 'protos') && ui.actions.openPrototypes) ui.actions.openPrototypes(); return; }
     leaveLearn();
     leaveProtos();
     if (item.view === 'attention') {

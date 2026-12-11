@@ -131,7 +131,7 @@ export function stateOf(el) {
 export function contextOf(s) {
   const columns = s.columns && s.columns.shown ? s.columns.tab || 'columns' : null;
   return {
-    view: columns === 'maps' || (!columns && s.mindmapOpen) ? 'maps' : columns ? 'columns' : 'sessions',
+    view: columns === 'maps' || (!columns && s.app && s.app.id === 'maps') ? 'maps' : columns ? 'columns' : 'sessions',
     layout: s.wide ? 'wide' : 'narrow',
     input: s.input === 'pointer' ? 'pointer' : 'touch',
     pane: Boolean(s.pane),

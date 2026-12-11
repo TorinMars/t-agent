@@ -242,7 +242,33 @@ test('apps-screens.jsx names a lazy screen of lazy-screens.jsx for each lazy ent
 test('this file of the design document lists the same ids as the registry', async () => {
   const { REGISTRY } = await registry();
   const doc = read('docs/design/apps-and-navigation.md');
-  const section = doc.slice(doc.indexOf('### Built in step 1'));
+  const section = doc.slice(doc.indexOf('### Built in step 1'), doc.indexOf('### Built in step 2'));
   assert.ok(section.length > 100, 'the step 1 section is there');
   for (const entry of REGISTRY) assert.ok(section.includes(`\`${entry.id}\``), `${entry.id} is in the table of the registry's entries`);
+});
+
+// Step 2 of "Migration": one open app. The store holds `app = { id, target }`; no app has a flag of its own again.
+test('the store has no open flag for an app: only state.app and the flags of the core screens', () => {
+  const source = read('scripts/h5-shell/store.mjs');
+  const initial = source.slice(source.indexOf('export const initialState'));
+  const flags = [...initial.matchAll(/^ {2}([a-zA-Z]+Open):/gm)].map(match => match[1]).sort();
+  assert.deepEqual(flags, ['newTaskOpen', 'settingsOpen', 'tasksOpen'], 'a new app adds no `<name>Open` flag (learnOpen, protoOpen, mindmapOpen and mailOpen are state.app)');
+  assert.match(initial, /^ {2}app: null,/m);
+  assert.doesNotMatch(initial, /^ {2}(learn|proto|mail)Target:/m, 'the target of an app is state.app.target');
+  const h5 = read('public/js/h5.js');
+  assert.doesNotMatch(h5, /\b(learnOpen|protoOpen|mindmapOpen|mailOpen|learnTarget|protoTarget|mailTarget)\b/, 'h5.js opens and closes apps through ui.openApp / ui.closeApp');
+});
+
+test('every app that opens over the page is found by its id through appScreen, and the wrappers use openApp', async () => {
+  const { appById } = await registry();
+  const app = read('scripts/h5-shell/App.jsx');
+  const ids = [...app.matchAll(/\{ id: '([a-z-]+)', keys: \[/g)].map(match => match[1]);
+  assert.deepEqual(ids, ['learn', 'protos', 'mail']);
+  for (const id of ids) assert.equal(appById(id).screen, 'lazy', `${id} has a lazy screen`);
+  const h5 = read('public/js/h5.js');
+  for (const [action, id] of [['openLearn', 'learn'], ['openPrototypes', 'protos'], ['openMail', 'mail']]) {
+    const body = h5.slice(h5.indexOf(`ui.actions.${action} =`), h5.indexOf('};', h5.indexOf(`ui.actions.${action} =`)));
+    assert.ok(body.includes(`openApp('${id}'`), `${action} opens the app '${id}'`);
+  }
+  assert.ok(h5.includes("openApp('maps')"), 'the mind maps open the app maps');
 });

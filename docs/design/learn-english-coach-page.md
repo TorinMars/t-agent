@@ -18,7 +18,7 @@ The English chat becomes ONE continuous conversation with a coach. The approved 
   "Loading…" (`#h5-learn-loading`), never a home that turns into the coach.
 - **Links into Learn** `/h5?learn=<name>`: `coach` (the coach's reminder in T-Attention) or a screen name of `screenView` (learn-coach.mjs: `mistakes`,
   `reports`, `progress`, `material`, `settings`, `how`, `review`, `practice`, `spell`, `dictation`, `fill`, `say`). `public/js/h5.js` takes it out of
-  the address at start (like `openTerminal`) and calls `ui.actions.openLearn(name)` (`LEARN_VIEWS`), which sets the store's `learnTarget`; Learn opens
+  the address at start (like `openTerminal`) and calls `ui.actions.openLearn(name)` (`LEARN_VIEWS`), which sets the target of `state.app` (`{ id: 'learn', target: { view, seq } }`); Learn opens
   that view once and clears it. Its back returns to the coach (or the home without one). A practice mode the browser cannot run opens just Learn.
 - **A company computer whose home is away** (`GET /coach` with `offline` or `home_older`): an info Alert "Your English coach is on a normal computer,
   which cannot be reached right now" (or "…needs an update first"), no starters, nothing can be sent. `translator: false` on the GET shows the
@@ -184,7 +184,7 @@ rail, the bottom navigation, a column, a link) opens her. The view with nothing 
   scrolling pane (at most 880px wide, centred); its × (`#h5-learn-back`) and Escape return to her. Her own × and Escape close Learn.
 - **The other screens** stay, without a manual entry: practice sessions (Daily review, Practice, Spell the word, Dictation, Fill the gap, Say it),
   Mistakes (with its reports), Progress, Your material, Learn settings and How learning works. They open only from her: a plan card's Start (the
-  series), a button of `open_screen` under her answer, a link (`learnTarget`), or the menu's Learn settings. Their back returns to her, never to a
+  series), a button of `open_screen` under her answer, a link (the target of `state.app`), or the menu's Learn settings. Their back returns to her, never to a
   home.
 - **A new weekly mistake report** (the summary's `new_report`, the home's line on an engine without the coach) is the same info Alert
   (`#h5-learn-new-report`, `NewReportLine`) under her newest message; View opens the report (`parent: { kind: 'chat' }`), and the notice goes once

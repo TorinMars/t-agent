@@ -447,16 +447,16 @@ export function railKey(key, index, count) {
 // (apps-registry.mjs, "The registry" in docs/design/apps-and-navigation.md): its order, ids, icons and labels, the shape { view, id, icon, label, needsColumns?, toggle? }.
 // Columns and Mind maps are tabs of the columns view; a page that cannot show that view (a framed page: `state.columns` is null) has no Columns destination and
 // opens the mind maps over the whole window. Attention is not a page: it shows or hides the T-Attention panel on the right. Learn and Prototypes are pages of
-// their own over the rest (`learnOpen`, `protoOpen`).
+// their own over the rest (the one open app, `state.app`).
 export const RAIL_DESTINATIONS = navigation('rail').map(entry => navItem(entry, 'rail'));
 // `learnEnabled`: the switch "English learning" (state.learnEnabled): off, the Learn destination is not listed and the others keep their order.
 export const railDestinations = (canShowColumns, learnEnabled = true) => RAIL_DESTINATIONS.filter(item => (canShowColumns || !item.needsColumns) && (learnEnabled || item.view !== 'learn'));
 // The destination that is the current page (`aria-current="page"`): Settings while it is open, else Learn, else Prototypes while it is open, else the tab of the
 // columns view while it is shown, else Sessions (the single view).
-export function railView({ settingsOpen = false, learnOpen = false, protoOpen = false, columns = null } = {}) {
+// `app`: the one open app of the store (`state.app`, `{ id, target }` or null).
+export function railView({ settingsOpen = false, app = null, columns = null } = {}) {
   if (settingsOpen) return 'settings';
-  if (learnOpen) return 'learn';
-  if (protoOpen) return 'protos';
+  if (app && (app.id === 'learn' || app.id === 'protos')) return app.id;
   if (columns && columns.shown) return readTab(columns.tab) === 'maps' ? 'maps' : 'columns';
   return 'sessions';
 }
@@ -470,13 +470,12 @@ export const phoneDestinations = (learnEnabled = true) => navigation('bar').map(
   .filter(item => (learnEnabled || item.view !== 'learn') && !(learnEnabled && item.view === 'protos')).map(item => ({ ...item, toggle: false }));
 // Whether the phone's task drawer has the Prototypes row in its footer: the bar is full (Learn on).
 export const drawerProtos = (learnEnabled = true) => learnEnabled !== false;
-// The destination that is shown on a phone: Settings, T-Attention, Learn, Prototypes or the mind maps while open (in that order, the one on top first), else Sessions.
-export function phoneView({ settingsOpen = false, attentionOpen = false, learnOpen = false, protoOpen = false, mindmapOpen = false } = {}) {
+// The destination that is shown on a phone: Settings, T-Attention, or the open app (Learn, Prototypes or the mind maps), else Sessions.
+// `app`: the one open app (`state.app`); Mail is a dialog over the page, not a destination, so it leaves the view as it is.
+export function phoneView({ settingsOpen = false, attentionOpen = false, app = null } = {}) {
   if (settingsOpen) return 'settings';
   if (attentionOpen) return 'attention';
-  if (learnOpen) return 'learn';
-  if (protoOpen) return 'protos';
-  if (mindmapOpen) return 'maps';
+  if (app && (app.id === 'learn' || app.id === 'protos' || app.id === 'maps')) return app.id;
   return 'sessions';
 }
 // The red badge of the "Columns" destination: the number of open columns that need the person, the same count as the bar's "N needs you" chip.

@@ -459,10 +459,11 @@ test('the page navigation rail: its destinations and the one that is the current
   assert.equal(railView({ columns: { shown: true, tab: 'maps' } }), 'maps');
   assert.equal(railView({ columns: { shown: true, tab: 'bogus' } }), 'columns');
   assert.equal(railView({ settingsOpen: true, columns: { shown: true, tab: 'maps' } }), 'settings', 'Settings is current while it is open, in either view');
-  assert.equal(railView({ learnOpen: true, columns: { shown: true, tab: 'columns' } }), 'learn', 'the Learn page is current while it is open, in either view');
-  assert.equal(railView({ settingsOpen: true, learnOpen: true }), 'settings');
-  assert.equal(railView({ protoOpen: true, columns: { shown: true, tab: 'columns' } }), 'protos', 'the Prototypes page is current while it is open');
-  assert.equal(railView({ protoOpen: true, learnOpen: true }), 'learn', 'the page opened last is on top (opening one closes the other)');
+  assert.equal(railView({ app: { id: 'learn' }, columns: { shown: true, tab: 'columns' } }), 'learn', 'the Learn page is current while it is open, in either view');
+  assert.equal(railView({ settingsOpen: true, app: { id: 'learn' } }), 'settings');
+  assert.equal(railView({ app: { id: 'protos' }, columns: { shown: true, tab: 'columns' } }), 'protos', 'the Prototypes page is current while it is open');
+  assert.equal(railView({ app: { id: 'mail' }, columns: { shown: true, tab: 'columns' } }), 'columns', 'Mail is a dialog over the page, not a destination');
+  assert.equal(railView({ app: { id: 'maps' } }), 'sessions', 'the full-window mind maps are not a destination of the rail (its Mind maps item is the columns view tab)');
 });
 
 test('the phone bottom navigation: the rail\'s destinations without Columns, then Settings, and the one that is shown', async () => {
@@ -471,14 +472,15 @@ test('the phone bottom navigation: the rail\'s destinations without Columns, the
   assert.deepEqual(phoneDestinations(false).map(item => [item.view, item.id]), [['sessions', 'h5-bnav-sessions'], ['attention', 'h5-attention'], ['maps', 'h5-bnav-maps'], ['protos', 'h5-bnav-protos'], ['settings', 'h5-bnav-settings']], 'English learning off: no Learn, Prototypes takes its place');
   assert.equal(drawerProtos(true), true, 'Learn on: the drawer carries the Prototypes row');
   assert.equal(drawerProtos(false), false, 'Learn off: Prototypes is in the bar');
-  assert.equal(phoneView({ protoOpen: true }), 'protos');
+  assert.equal(phoneView({ app: { id: 'protos' } }), 'protos');
   assert.ok(phoneDestinations().every(item => !item.toggle), 'on a phone every destination is a page');
   assert.equal(phoneView({}), 'sessions');
   assert.equal(phoneView({ attentionOpen: true }), 'attention');
-  assert.equal(phoneView({ mindmapOpen: true }), 'maps');
-  assert.equal(phoneView({ learnOpen: true, mindmapOpen: true }), 'learn');
-  assert.equal(phoneView({ attentionOpen: true, learnOpen: true }), 'attention');
-  assert.equal(phoneView({ settingsOpen: true, attentionOpen: true, mindmapOpen: true }), 'settings', 'the page on top wins');
+  assert.equal(phoneView({ app: { id: 'maps' } }), 'maps');
+  assert.equal(phoneView({ app: { id: 'learn' } }), 'learn');
+  assert.equal(phoneView({ app: { id: 'mail' } }), 'sessions', 'Mail is a dialog over the page, not a destination');
+  assert.equal(phoneView({ attentionOpen: true, app: { id: 'learn' } }), 'attention');
+  assert.equal(phoneView({ settingsOpen: true, attentionOpen: true, app: { id: 'maps' } }), 'settings', 'the page on top wins');
 });
 
 test('a terminal at a question: waiting with its kind, in the words of each table ("Two waiting kinds" in docs/design/terminals.md)', async () => {

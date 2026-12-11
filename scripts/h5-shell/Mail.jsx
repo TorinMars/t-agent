@@ -15,6 +15,7 @@ import { Pill, api, errorText, named, t } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import './mail-icons.mjs';
 import { appendPage, fullTime, listQuery, neighbour, personText, senderOf, sizeText, timeLabel, withUnread, withoutMessage } from './mail-model.mjs';
+import { appTarget, clearAppTarget, isApp } from './store.mjs';
 
 // The inbox page ("The inbox page" in docs/design/mail.md): the mail of every account the person added (Settings, Plugin market, Mail), merged, newest first,
 // with a search box, an account and folder filter, and the reading view. A dialog over the page, opened from the Mail plugin page ("Open inbox") or by the
@@ -156,7 +157,8 @@ function Reading({ summary, detail, images, onImages, onToggleRead, onArchive, b
 }
 
 export function MailPage({ state, ui }) {
-  const open = Boolean(state.mailOpen);
+  const open = isApp(state, 'mail');
+  const mailTarget = appTarget(state, 'mail');
   const wide = Boolean(state.wide);
   const touch = state.input === 'touch';
   const [status, setStatus] = useState(null); // GET /api/mail/status: { enabled, accounts, where }
@@ -233,11 +235,11 @@ export function MailPage({ state, ui }) {
   }, []);
   // A link to a message (?mail=<id>).
   useEffect(() => {
-    const target = state.mailTarget;
+    const target = mailTarget;
     if (!open || !target) return;
-    ui.set({ mailTarget: null });
+    clearAppTarget(ui, 'mail');
     if (target.id) void openMessage(target.id);
-  }, [open, state.mailTarget]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open, mailTarget]); // eslint-disable-line react-hooks/exhaustive-deps
   // The first message of the list on a computer, so the reading pane is not empty.
   useEffect(() => {
     if (open && wide && !selected && list.status === 'ready' && list.messages.length) void openMessage(list.messages[0].id);

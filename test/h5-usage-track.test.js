@@ -8,7 +8,7 @@ const { pathToFileURL } = require('node:url');
 const { parseHTML } = require('linkedom');
 
 const load = file => import(pathToFileURL(path.join(__dirname, '..', 'scripts', 'h5-shell', file)).href);
-const STATE = { wide: true, input: 'pointer', pane: null, sourceKey: 'local', columns: null, mindmapOpen: false };
+const STATE = { wide: true, input: 'pointer', pane: null, sourceKey: 'local', columns: null, app: null };
 
 // A page with the landmarks of the real one. Names a person could have typed are everywhere a careless recorder would look.
 const PAGE = `<!doctype html><body>
@@ -109,7 +109,7 @@ test('an event carries the context of the page (never a name) and the new state 
   const { eventOf, eventOfPress, contextOf } = await load('usage-recorder.mjs');
   const document = dom();
   assert.deepEqual(contextOf(STATE), { view: 'sessions', layout: 'wide', input: 'pointer', pane: false, device: 'local' });
-  assert.deepEqual(contextOf({ wide: false, input: 'touch', pane: 'p1', sourceKey: 'remote:7', columns: null, mindmapOpen: true }), { view: 'maps', layout: 'narrow', input: 'touch', pane: true, device: 'remote' });
+  assert.deepEqual(contextOf({ wide: false, input: 'touch', pane: 'p1', sourceKey: 'remote:7', columns: null, app: { id: 'maps', target: null } }), { view: 'maps', layout: 'narrow', input: 'touch', pane: true, device: 'remote' });
   assert.equal(contextOf({ ...STATE, columns: { shown: true, tab: 'columns' } }).view, 'columns');
   assert.equal(contextOf({ ...STATE, columns: { shown: true, tab: 'maps' } }).view, 'maps');
   assert.deepEqual(eventOf(document.querySelector('#p'), STATE, 1000), { at: 1000, key: 'h5-cycle', surface: 'bottom-row', view: 'sessions', layout: 'wide', input: 'pointer', pane: false, device: 'local' });

@@ -4,7 +4,7 @@ import { BOUND_LIMIT_MS, PAUSE_REASON, boundPath, boundQuestion, mergeBound, pau
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { App } from './App.jsx';
-import { createStore, initialState } from './store.mjs';
+import { createStore, initialState, isApp } from './store.mjs';
 import { addNotice, keyMatcher, makeNotice, newest, removeKeys, removeNotice } from './notices-model.mjs';
 import { createBackLayers } from './back.mjs';
 import { startAttentionFeed } from './attention-feed.mjs';
@@ -218,9 +218,9 @@ const back = paneId ? null : createBackLayers({
     // Settings on a computer is a page beside the rail, not a modal (Settings.jsx); on a phone it is a modal and found by itself.
     if (s.wide && s.settingsOpen) layers.push({ close: () => ui.actions.closeSettings() });
     // So is the Learn page on a computer (Learn.jsx); on a phone it is a modal too.
-    if (s.wide && s.learnOpen) layers.push({ close: () => ui.actions.closeLearn() });
+    if (s.wide && isApp(s, 'learn')) layers.push({ close: () => ui.actions.closeLearn() });
     // So is the Prototypes page on a computer (Prototypes.jsx): the viewer closes first, then the list; on a phone both are modals.
-    if (s.wide && s.protoOpen) { layers.push({ close: () => ui.actions.closePrototypes() }); if (s.protoViewer) layers.push({ close: () => ui.actions.closePrototypeViewer() }); }
+    if (s.wide && isApp(s, 'protos')) { layers.push({ close: () => ui.actions.closePrototypes() }); if (s.protoViewer) layers.push({ close: () => ui.actions.closePrototypeViewer() }); }
     // The session switcher (Switcher.jsx) is not a modal either; it lies over the terminal.
     if (s.switcher) layers.push({ close: () => ui.actions.closeSwitcher() });
     return layers;

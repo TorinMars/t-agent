@@ -10,6 +10,7 @@ import './back.mjs';
 import './notices-model.mjs';
 import './attention-feed.mjs';
 import './attention-browser-requests.mjs';
+import './needs-sheet-state.mjs';
 import './plan-usage-feed.mjs';
 import './pane.mjs';
 import './common.jsx';

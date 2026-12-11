@@ -162,7 +162,11 @@ const waitPins = async (page, db, want) => {
     await page.waitForTimeout(50);
   }
 };
-const waitMenu = async page => { await page.locator('#h5-app-menu').waitFor({ state: 'visible' }); await page.waitForTimeout(250); };
+const waitMenu = async page => {
+  await page.locator('#h5-app-menu').waitFor({ state: 'visible' });
+  await page.waitForFunction(() => { const menu = document.getElementById('h5-app-menu'); return menu && menu.contains(document.activeElement); }, null, { timeout: 10000 }); // the menu has the focus: its keys work
+  await page.waitForTimeout(250);
+};
 const pickItem = async (page, item) => { await page.locator(`#h5-app-menu .h5-app-menu-item[data-item="${item}"]`).click(); await page.locator('#h5-app-menu').waitFor({ state: 'detached' }); };
 
 // The phone page opens on the task list: choose the session of the first task, so the page shows a terminal.
@@ -353,6 +357,17 @@ async function wideChecks(browser) {
   const paper = await page.locator('.h5-all-apps-paper').boundingBox();
   assert.ok(Math.abs(paper.width - 720) < 2 && paper.x > 100 && paper.height < 900, `a dialog: ${JSON.stringify(paper)}`);
   assert.deepEqual(await pinnedIds(page), ['maps', 'protos', 'learn']);
+  // The Needs you sheet and All apps take turns: the shortcut of the sheet does nothing while All apps is open, and opening All apps closes the sheet.
+  await page.keyboard.press('ControlOrMeta+Shift+y');
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => Boolean(window.H5UI.get().needsOpen)), false, 'the Needs you shortcut does nothing over All apps');
+  await page.evaluate(() => window.H5UI.actions.closeAllApps());
+  await waitAllClosed(page);
+  await page.evaluate(() => window.H5UI.actions.openNeeds());
+  await page.waitForFunction(() => window.H5UI.get().needsOpen);
+  await page.evaluate(() => window.H5UI.actions.openAllApps());
+  await waitAll(page);
+  assert.equal(await page.evaluate(() => Boolean(window.H5UI.get().needsOpen)), false, 'opening All apps closes the Needs you sheet');
   assert.equal((await page.locator('#h5-all-apps-how').textContent()).trim(), 'Right click an app for its menu');
   await shot(page, 'wide-grid');
 

@@ -244,6 +244,13 @@ module.exports = {
         'scripts/test-h5-attention-browser.cjs', 'scripts/test-h5-attention-calendar-browser.cjs', 'scripts/test-h5-attention-calendar-views-browser.cjs', 'scripts/test-h5-design-outline-browser.cjs'],
     },
     {
+      // The Needs you sheet ("The Needs you sheet" in docs/design/page-attention.md): the swipe on the phone's bottom bar, the two-stop bottom sheet, the side sheet of the
+      // wide layout, the one-time tip, and the row buttons it shares with the T-Attention panel (BottomSheet.jsx and sheet-drag.mjs are in motion-and-sheets too).
+      name: 'needs-sheet',
+      sources: [H + 'NeedsSheet.jsx', H + 'NeedsList.jsx', H + 'BarGestures.jsx', H + 'needs-model.mjs', H + 'needs-sheet-state.mjs', H + 'attention-actions.jsx', H + 'screen-needs.jsx', H + 'BottomSheet.jsx', H + 'sheet-drag.mjs'],
+      tests: ['scripts/test-h5-needs-sheet-browser.cjs', 'scripts/test-h5-motion-sheets-browser.cjs', 'scripts/test-h5-bottom-nav-browser.cjs', 'scripts/test-h5-attention-browser.cjs'],
+    },
+    {
       // The page's motion ("Motion" in docs/design/page-motion.md): the list motion and the lists that use it; motion.mjs is in shellWide.
       name: 'page-motion',
       sources: [H + 'list-motion.mjs', H + 'list-motion-plan.mjs'],

@@ -294,7 +294,7 @@ function Capsule({ notice, leaving, role, onDismiss, onRun, onHold }) {
 }
 function CapsuleAction({ notice, action, onRun }) {
   return (
-    <Button className="h5-notice-action-button" data-action={action.label} size="small" color="primary" onClick={() => onRun(notice, action)} sx={{ flex: '0 0 auto', minWidth: 0, px: 1, fontWeight: 600, '&:hover': { bgcolor: 'transparent' } }}>{action.raw ? action.label : t(action.label)}</Button>
+    <Button className="h5-notice-action-button" data-action={action.label} size="small" color="primary" onClick={() => onRun(notice, action)} sx={{ flex: '0 0 auto', minWidth: 0, px: 1, fontWeight: 600, '&:hover': { bgcolor: 'transparent' }, [TOUCH]: { minWidth: 44 } }}>{action.raw ? action.label : t(action.label)}</Button>
   );
 }
 

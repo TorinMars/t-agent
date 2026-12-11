@@ -2,11 +2,6 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import ButtonBase from '@mui/material/ButtonBase';
-import Dialog from '@mui/material/Dialog';
-import DialogActions from '@mui/material/DialogActions';
-import DialogContent from '@mui/material/DialogContent';
-import DialogContentText from '@mui/material/DialogContentText';
-import DialogTitle from '@mui/material/DialogTitle';
 import Chip from '@mui/material/Chip';
 import Drawer from '@mui/material/Drawer';
 import IconButton from '@mui/material/IconButton';
@@ -24,23 +19,22 @@ import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
 import { Pill, api, deviceParts, deviceText, errorText, named, t, useShared } from './common.jsx';
 import { baseOf } from './attention-feed.mjs';
-import { needsTotal, requestKey, sendAnswer } from './attention-browser-requests.mjs';
+import { needsTotal, requestKey } from './attention-browser-requests.mjs';
 import { BrowserRequestCard } from './AttentionBrowserRequests.jsx';
 import { readShared, writeShared } from './shared-store.mjs';
 import { DeviceTag } from './TaskDrawer.jsx';
 import { shortName } from './task-order.mjs';
-import { Field } from './Form.jsx';
 import { Icon } from './Icons.jsx';
 import { AttentionGuide } from './AttentionGuide.jsx';
 import { DRAG_SX, useListDrag } from './list-drag.jsx';
 import { useListMotion } from './list-motion.mjs';
 import {
   MAX_INDENT, PRIORITY_LABELS, STATUS_LABELS, buildTree, collapseId, contextOf, engineOf, groupItems, groupOf, hasTree, homeDetail, homeGroups,
-  isShownSession, keyOf, moveLocal, overdue, parseKey, readCollapsed, rollbackItems, safeLink, sessionOf, shortTime, statusOfGroup, statusesOfGroup,
+  isShownSession, keyOf, moveLocal, overdue, parseKey, readCollapsed, safeLink, sessionOf, shortTime, statusOfGroup, statusesOfGroup,
   SCHEDULE_CAPABILITY, SNOOZE_CAPABILITY, applyChange, engineHas, isDueReminder, localInstanceOf, localStamp, needsCount, tagItem, thenOf,
   timedSections, whenChoices, whenText,
 } from './attention-model.mjs';
-import { reasonBody, rejectBody } from './attention-undo.mjs';
+import { RejectDialog, useRowActions } from './attention-actions.jsx';
 import { PickTimeDialog } from './AttentionLater.jsx';
 import {
   retryActions, scriptTerminal, targetName, rowLine, itemFrequency, pauseOn, scheduleActions,
@@ -306,28 +300,6 @@ function Node({ node, group, ctx }) {
         </Box>
       ) : null}
     </Box>
-  );
-}
-
-// The reason of a Reject ("Reject in one tap" in docs/design/page-attention.md): Reject sends at once with no reason, and the notice's "Add a reason" opens
-// this form, which adds the reason as one more note of the task ("Rejected: <reason>"). A small form in the one dialog pattern: Enter saves, Escape and
-// Cancel leave the task as it is.
-function RejectDialog({ item, onCancel, onReject }) {
-  const [reason, setReason] = useState('');
-  return (
-    <Dialog open onClose={onCancel} fullWidth maxWidth="xs" aria-labelledby="h5-attention-reject-title" id="h5-attention-reject">
-      <Box component="form" onSubmit={event => { event.preventDefault(); if (reason.trim()) onReject(reason.trim()); }}>
-        <DialogTitle id="h5-attention-reject-title">{t('Add a reason')}</DialogTitle>
-        <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-          <DialogContentText variant="body2" sx={{ color: 'text.primary' }}>{item.title}</DialogContentText>
-          <Box sx={{ mt: 1 }}><Field id="h5-attention-reject-reason" label="Reason" value={reason} onChange={event => setReason(event.target.value)} autoFocus htmlInput={{ maxLength: 400 }} /></Box>
-        </DialogContent>
-        <DialogActions>
-          <Button id="h5-attention-reject-cancel" onClick={onCancel}>{t('Cancel')}</Button>
-          <Button id="h5-attention-reject-confirm" type="submit" disabled={!reason.trim()}>{t('Save')}</Button>
-        </DialogActions>
-      </Box>
-    </Dialog>
   );
 }
 
@@ -730,23 +702,13 @@ export function AttentionPanel({ state, ui }) {
   const [adding, setAdding] = useState(false); // a phone: the add sheet (opened by the round + of the list)
   const [draftTitle, setDraftTitle] = useState(''); // what was typed in it stays while it is closed
   const [draftWhen, setDraftWhen] = useState(null);
-  const [reasoning, setReasoning] = useState(null); // the task whose Reject gets a reason added (the notice's "Add a reason")
   const [searching, setSearching] = useState(false); // the search view is open
-  const [busy, setBusy] = useState(() => new Set()); // the ids with a row button on its way (one at a time per task)
-  const busyRef = useRef(new Set());
-  // The browser requests of the listed tasks (h5.js `publishActivity`) and the answer on its way for each (one at a time per request).
+  // The browser requests of the listed tasks (h5.js `publishActivity`).
   const requests = Array.isArray(state.browserRequests) ? state.browserRequests : [];
-  const [answering, setAnswering] = useState(() => new Set());
-  const answeringRef = useRef(new Set());
-  const answerRequest = async (request, answer) => {
-    const key = requestKey(request);
-    if (answeringRef.current.has(key)) return;
-    answeringRef.current.add(key);
-    setAnswering(new Set(answeringRef.current));
-    try { await sendAnswer(ui, request, answer, { api, t }); }
-    finally { answeringRef.current.delete(key); setAnswering(new Set(answeringRef.current)); }
-  };
-  const answeringOf = request => answering.has(requestKey(request));
+  // The row buttons and the answers of browser requests, the same code as the Needs you sheet's (attention-actions.jsx). The notice of a Reject offers "Add a
+  // reason": the panel opens first when it was closed meanwhile.
+  const rows = useRowActions(ui, { onAddReason: () => { if (!(ui.get().attention && ui.get().attention.open)) ui.actions.openAttention(); } });
+  const { busy, busyRef, begin, optimistic, reasoning, setReasoning, answerRequest, answeringOf } = rows;
   const collapsedText = useShared(COLLAPSED_KEY);
   const calendar = useShared(VIEW_KEY) === 'calendar';
   const collapsed = useMemo(() => readCollapsed(collapsedText), [collapsedText]);
@@ -869,59 +831,23 @@ export function AttentionPanel({ state, ui }) {
     writeShared(COLLAPSED_KEY, JSON.stringify([...next]));
   };
   const now = () => (ui.get().attention && ui.get().attention.items) || [];
-  // A change drawn at once: `make` turns the list into the one shown until the answer; a failure puts the touched tasks back and says why.
-  const optimistic = async (make, run, failure) => {
-    const before = now();
-    const shown = make(before);
-    if (shown) ui.actions.attentionShow(shown);
-    try { return await run(); }
-    catch (error) {
-      if (shown) ui.actions.attentionShow(rollbackItems(now(), before, shown));
-      ui.notify(`${t(failure)}: ${errorText(error)}`, 'error');
-      return null;
-    }
-  };
   const move = (key, body) => optimistic(list => moveLocal(list, key, body), () => ui.actions.attentionMove(key, body), 'Could not move the task');
-  // The row buttons: Confirm (Review → Done), Reject (Review → Working, with a note), Handled (Needs you → Working, with a note). One request at a time.
-  // `key`: the item's key (ids repeat between engines); the request goes to its engine.
-  // `after(before, answer)`: what to do once the engine answered (a notice with Undo); `before` is the task as it was before the change was drawn.
-  const send = async (key, body, after = null) => {
-    if (busyRef.current.has(key)) return;
-    busyRef.current.add(key);
-    setBusy(new Set(busyRef.current));
-    const before = now().find(entry => keyOf(entry) === key) || null;
-    try {
-      const answer = await optimistic(
-        list => list.map(entry => (keyOf(entry) === key ? { ...entry, status: body.status, ...(body.attention_reason === null ? { attention_reason: null } : {}) } : entry)),
-        () => ui.actions.attentionUpdate(key, body), 'Could not update the task',
-      );
-      if (answer && before && after) after(before, answer);
-    } finally {
-      busyRef.current.delete(key);
-      setBusy(new Set(busyRef.current));
-    }
-  };
   const act = (entry, name) => {
     const key = keyOf(entry);
     if (busyRef.current.has(key)) return;
-    if (name === 'Confirm' || name === 'Mark as done') void send(key, { status: 'done' }, ui.actions.attentionAnnounceDone);
-    else if (name === 'Mark as not done') void send(key, { status: 'todo' });
-    else if (name === 'Handled') void send(key, { status: 'working', attention_reason: null, activity: { kind: 'note', text: 'Handled' } });
-    else if (name === 'Reject') void send(key, rejectBody(''), (before, answer) => ui.actions.attentionAnnounceReject(before, addReason)); // at once; the notice offers a reason and Undo
-    else if (name === 'Send now' || name === 'Run again') void runNow(entry);
+    if (rows.run(entry, name)) return; // Confirm, Reject, Handled, Mark as done, Mark as not done
+    if (name === 'Send now' || name === 'Run again') void runNow(entry);
     else if (SCHEDULE_ROUTES[name]) void changeSchedule(entry, name);
     else if (name === 'Open terminal') openScriptTerminal(entry);
     else if (name === 'View log') viewScriptLog(entry);
   };
   // Pause, Resume and Stop waiting of a row: one request at a time, the answer's item replaces the row.
   const changeSchedule = async (entry, name) => {
-    const key = keyOf(entry);
-    if (busyRef.current.has(key)) return;
-    busyRef.current.add(key);
-    setBusy(new Set(busyRef.current));
+    const end = begin(keyOf(entry));
+    if (!end) return;
     try { await scheduleCall(ui, entry, SCHEDULE_ROUTES[name]); ui.notify(t(SCHEDULE_DONE[name]), 'success'); }
     catch (error) { ui.notify(`${t(SCHEDULE_FAILED[name])}: ${errorText(error)}`, 'error'); }
-    finally { busyRef.current.delete(key); setBusy(new Set(busyRef.current)); }
+    finally { end(); }
   };
   // "View log" of a failed script that ran in the background (no terminal): the task's edit view with the log of its newest run open in the Runs section.
   const viewScriptLog = entry => { wantLog(keyOf(entry)); setEditing(keyOf(entry)); };
@@ -938,9 +864,8 @@ export function AttentionPanel({ state, ui }) {
   // the stream brings it too.
   const runNow = async entry => {
     const key = keyOf(entry);
-    if (busyRef.current.has(key)) return;
-    busyRef.current.add(key);
-    setBusy(new Set(busyRef.current));
+    const end = begin(key);
+    if (!end) return;
     const engine = engineOf(entry);
     try {
       const data = await api('POST', `${baseOf(engine)}/${encodeURIComponent(entry.id)}/run-now`, {});
@@ -953,23 +878,9 @@ export function AttentionPanel({ state, ui }) {
     } catch (error) {
       window.dispatchEvent(new CustomEvent('h5-attention-run-now', { detail: { key, run: null } })); // a refused run may still be recorded (busy)
       ui.notify(`${t(thenOf(entry).kind === 'script' ? 'Could not run the script' : 'Could not send the prompt')}: ${errorText(error)}`, 'error');
-    } finally {
-      busyRef.current.delete(key);
-      setBusy(new Set(busyRef.current));
-    }
+    } finally { end(); }
   };
-  // "Add a reason" of the Reject notice: the reason dialog (the panel opens first when it was closed meanwhile); the reason is one more note of the task.
-  const addReason = key => {
-    if (!(ui.get().attention && ui.get().attention.open)) ui.actions.openAttention();
-    setReasoning(key);
-  };
-  const reason = async text => {
-    const key = reasoning;
-    setReasoning(null);
-    if (key == null) return;
-    try { await ui.actions.attentionUpdate(key, reasonBody(text)); ui.notify(t('Reason added'), 'success'); }
-    catch (error) { ui.notify(`${t('Could not update the task')}: ${errorText(error)}`, 'error'); }
-  };
+  // The task whose Reject gets a reason ("Add a reason" of the Reject notice, attention-actions.jsx).
   const reasonItem = reasoning == null ? null : items.find(entry => keyOf(entry) === reasoning);
 
   // The header, the same on both layouts: the title in h6 and a body2 line with the counts (and "Not live" while the stream reconnects). Only the way out
@@ -1029,7 +940,7 @@ export function AttentionPanel({ state, ui }) {
         </BottomSheet>
       ) : null}
       {searching ? <AttentionSearch items={items} wide={side} tagOf={tagOf} onOpen={key => { setSearching(false); setEditing(key); }} onClose={() => setSearching(false)} /> : null}
-      {reasonItem ? <RejectDialog key={keyOf(reasonItem)} item={reasonItem} onCancel={() => setReasoning(null)} onReject={reason} /> : null}
+      {reasonItem ? <RejectDialog key={keyOf(reasonItem)} item={reasonItem} onCancel={() => setReasoning(null)} onReject={rows.submitReason} /> : null}
       {/* onLeave: the user goes to a terminal or a file from the context card; the edit view closes, and on a phone the sheet too. */}
       {item ? (
         <EditDialog

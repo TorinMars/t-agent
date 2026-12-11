@@ -83,6 +83,7 @@ function Body({ ui, wide, touch, close, chosen }) {
     const focusField = () => {
       const input = document.getElementById('h5-command-input');
       const paper = document.getElementById('h5-command');
+      if (document.getElementById('h5-app-menu')) return; // an app's menu is open (Cmd or Ctrl+P at once): it keeps the focus
       if (input && document.activeElement !== input && !(paper && paper.contains(document.activeElement))) input.focus({ preventScroll: true });
     };
     const timers = [setTimeout(focusField, 60), setTimeout(focusField, 400)];

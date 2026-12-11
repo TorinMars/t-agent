@@ -67,7 +67,7 @@ export function BarGestures({ ui }) {
       const done = g;
       g = null;
       if (!done || done.mode !== 'sheet') return;
-      event.stopPropagation();
+      // The end event is not stopped: the control under the finger gets it and lets go of its pressed state (the ripple); `touchmove` stays ours, `preventDefault` stops the click.
       if (event.cancelable) event.preventDefault(); // no click after a drag
       // A click that the browser still makes at the let-go (a quick flick, where the sheet was drawn under the finger) must not reach the sheet's scrim and close it.
       const swallow = click => { click.stopPropagation(); click.preventDefault(); };

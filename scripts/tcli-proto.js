@@ -8,6 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 const doc = require('../lib/prototype-doc');
 const compare = require('../lib/prototype-diff');
+const { appFirstLink } = require('../lib/app-first-link');
 
 const ID = /pr-[a-z0-9]{10}/;
 const FOLDER_FILES = /^(?:[^/\\]+\.html?|style\.css|screens\.json)$/i;
@@ -18,8 +19,8 @@ comments on them there, and you improve them)
 
 Usage: tcli proto <command> [options]
 
-A <prototype> is its id (pr-xxxxxxxxxx) or the
-page link tcli proto prints.
+A <prototype> is its id (pr-xxxxxxxxxx) or a link
+tcli proto prints (the app link or the page link).
 
 Design
   new --title T          a new, empty prototype
@@ -37,6 +38,10 @@ Design
     --screen S --device D --out file.png
                          your own design
   open <prototype> [--screen S]   print the link
+    --web                the plain page address (the
+                         link opens the T-Agent app
+                         on an Android phone, else the
+                         page; --web never does)
 
 History
   versions <prototype>   the kept versions (newest 30)
@@ -202,7 +207,13 @@ const DIFF_TOTAL = 5; // the total is this many times the limit of one screen
 function createProtoGroup({ parseArgs, callJson, usage, EXIT, CliError }) {
   const done = (ctx, flags, json, text) => { ctx.out(flags.json ? JSON.stringify(json, null, 2) : text); return EXIT.ok; };
   const path_ = id => `/prototypes/${encodeURIComponent(id)}`;
-  const linkWith = (prototype, screen) => (prototype.link ? `${prototype.link}${screen ? `&screen=${encodeURIComponent(screen)}` : ''}` : '');
+  // The page's own address of a prototype (and screen): `pageLink` of the server; an older server has only `link`, which is the page address too.
+  const pageLinkWith = (prototype, screen) => {
+    const page = prototype.pageLink || prototype.link;
+    return page ? `${page}${screen ? `&screen=${encodeURIComponent(screen)}` : ''}` : '';
+  };
+  // The link to give the person: app-first (`/open?to=...`: the T-Agent Android app when the phone has it, else the page), or with `web` the plain page address.
+  const linkWith = (prototype, screen, { web = false } = {}) => (web ? pageLinkWith(prototype, screen) : appFirstLink(pageLinkWith(prototype, screen)));
 
   // The one-line description of a comment for the lists.
   const commentLine = comment => `#${comment.n} [${comment.status}] ${comment.screen} (${percent(comment.x)}, ${percent(comment.y)}) ${comment.device} v${comment.version} by ${comment.author}: ${String(comment.text).replace(/\s+/g, ' ')}`;
@@ -372,12 +383,12 @@ function createProtoGroup({ parseArgs, callJson, usage, EXIT, CliError }) {
   }
 
   async function openLink(ctx, argv) {
-    const { flags, positional } = parseArgs(argv, { values: ['screen'] });
-    if (positional.length !== 1) throw usage('Usage: tcli proto open <prototype> [--screen S] [--json]');
+    const { flags, positional } = parseArgs(argv, { values: ['screen'], bools: ['web'] });
+    if (positional.length !== 1) throw usage('Usage: tcli proto open <prototype> [--screen S] [--web] [--json]');
     const id = protoIdOf(positional[0], usage);
     const prototype = await callJson(ctx.relay(), 'GET', path_(id));
     if (flags.screen !== undefined && !prototype.screens.some(screen => screen.id === flags.screen)) throw new CliError(`No screen "${flags.screen}" in ${id}: ${prototype.screens.map(screen => screen.id).join(', ') || 'no screens yet'}`, EXIT.notFound, { error: 'SCREEN_NOT_FOUND', message: `No screen "${flags.screen}"` });
-    const link = linkWith(prototype, flags.screen);
+    const link = linkWith(prototype, flags.screen, { web: Boolean(flags.web) });
     return done(ctx, flags, { id, link }, link);
   }
 
@@ -444,7 +455,7 @@ function createProtoGroup({ parseArgs, callJson, usage, EXIT, CliError }) {
     const screen = prototype.screens.find(entry => entry.id === wanted);
     if (!screen) throw new CliError(`No screen "${wanted}" in ${id}: ${prototype.screens.map(entry => entry.id).join(', ')}`, EXIT.notFound, { error: 'SCREEN_NOT_FOUND', message: `No screen "${wanted}"` });
     const chromium = typeof ctx.chromium === 'function' ? ctx.chromium() : loadChromium(); // ctx.chromium: the tests' hook
-    if (!chromium) throw noBrowser(id, linkWith(prototype, wanted));
+    if (!chromium) throw noBrowser(id, pageLinkWith(prototype, wanted));
     const size = doc.DEVICES[flags.device || prototype.device];
     const out = flags.out ? path.resolve(ctx.cwd || process.cwd(), flags.out) : path.join(os.tmpdir(), `tagent-proto-${id}-${screen.id}-${Date.now()}.png`);
     const html = doc.srcdocOf({ html: screen.html, css: prototype.css });

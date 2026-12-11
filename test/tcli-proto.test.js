@@ -133,6 +133,7 @@ test('outside a T-Agent terminal: exit 2; usage mistakes: exit 1; not found: exi
   const unreachable = await tcli(['proto', 'list'], { environment: env({ TA_HOOK_URL: 'http://127.0.0.1:1/hooks/terminal-activity?task=12&terminal=term-a' }) });
   assert.equal(unreachable.code, 4);
   assert.equal(protoIdOf('see https://x.test/h5?proto=pr-abcde12345&screen=a', msg => new Error(msg)), 'pr-abcde12345');
+  assert.equal(protoIdOf('https://x.test/open?to=%2Fh5%3Fproto%3Dpr-abcde12345%26screen%3Da', msg => new Error(msg)), 'pr-abcde12345', 'the app-first link');
   assert.deepEqual(['3', '#3', 'c3'].map(ref => commentIdOf(ref, msg => new Error(msg))), ['c3', 'c3', 'c3']);
   assert.throws(() => commentIdOf('0', msg => new Error(msg)));
   assert.throws(() => commentIdOf('x', msg => new Error(msg)));
@@ -143,10 +144,11 @@ test('new, push, pull, show, list, open: the design loop', async () => {
   assert.equal(made.code, 0, made.err);
   const prototype = json(made);
   assert.match(prototype.id, /^pr-[a-z0-9]{10}$/);
-  assert.equal(prototype.link, `https://t.example/h5?proto=${prototype.id}`);
+  assert.equal(prototype.link, `https://t.example/open?to=${encodeURIComponent(`/h5?proto=${prototype.id}`)}`, 'the app-first link');
+  assert.equal(prototype.pageLink, `https://t.example/h5?proto=${prototype.id}`, 'the plain page address stays in the answer');
   assert.deepEqual(prototype.createdBy, { instanceId: 'engine-test', taskId: 12, terminalId: 'term-a' }, 'made by this terminal, engine-neutral');
   const text = await tcli(['proto', 'new', '--title', 'Second']);
-  assert.match(text.out, /Created pr-[a-z0-9]{10}  Second  \(phone\)\nLink: https:\/\/t\.example\/h5\?proto=pr-/);
+  assert.match(text.out, /Created pr-[a-z0-9]{10}  Second  \(phone\)\nLink: https:\/\/t\.example\/open\?to=%2Fh5%3Fproto%3Dpr-/);
   const id = prototype.id;
 
   const dir = copy(SAMPLE, path.join(work, 'sample'));
@@ -171,7 +173,14 @@ test('new, push, pull, show, list, open: the design loop', async () => {
   assert.ok(Array.isArray(json(await tcli(['proto', 'list', '--json'])).prototypes));
 
   const opened = await tcli(['proto', 'open', id, '--screen', 'cart']);
-  assert.equal(opened.out.trim(), `https://t.example/h5?proto=${id}&screen=cart`);
+  assert.equal(opened.out.trim(), `https://t.example/open?to=${encodeURIComponent(`/h5?proto=${id}&screen=cart`)}`, 'app-first, the screen inside the target');
+  assert.equal((await tcli(['proto', 'open', id])).out.trim(), `https://t.example/open?to=${encodeURIComponent(`/h5?proto=${id}`)}`);
+  const web = await tcli(['proto', 'open', id, '--screen', 'cart', '--web']);
+  assert.equal(web.out.trim(), `https://t.example/h5?proto=${id}&screen=cart`, '--web: the plain page address');
+  assert.equal(json(await tcli(['proto', 'open', id, '--web', '--json'])).link, `https://t.example/h5?proto=${id}`);
+  // Both link forms name the prototype, as an argument of any command.
+  assert.match((await tcli(['proto', 'show', opened.out.trim()])).out, new RegExp(`Coffee order  \\(${id}`));
+  assert.match((await tcli(['proto', 'show', web.out.trim()])).out, new RegExp(`Coffee order  \\(${id}`));
   assert.equal((await tcli(['proto', 'open', id, '--screen', 'nope'])).code, 3);
 
   // pull writes the layout push reads; an edit and a push is version 2; --version reads an older one.
@@ -288,7 +297,7 @@ test('versions, diff and restore: the history for the agent', async () => {
 
   const restored = await tcli(['proto', 'restore', id, '1']);
   assert.equal(restored.code, 0, restored.err);
-  assert.match(restored.out, new RegExp(`^Restored version 1 of ${id} as version 4, 2 screens\nLink: https://t\\.example/h5\\?proto=${id}`));
+  assert.match(restored.out, new RegExp(`^Restored version 1 of ${id} as version 4, 2 screens\nLink: https://t\\.example/open\\?to=%2Fh5%3Fproto%3D${id}`));
   const record = await service.get(id);
   assert.equal(record.version, 4);
   assert.deepEqual(record.screens.map(screen => screen.id), ['cart', 'home']);
@@ -328,6 +337,7 @@ test('shot: a PNG of the screen when this install has Playwright and its browser
     assert.equal(error.exit, 4);
     assert.match(error.message, /tcli browser open/);
     assert.match(error.message, /tcli browser shot/);
+    assert.match(error.message, /tcli browser open "https:\/\/t\.example\/h5\?proto=pr-[a-z0-9]{10}&screen=/, 'the hint uses the plain page link, not the app-first one');
     return true;
   });
   assert.equal((await tcli(['proto', 'shot', id, '--screen', 'nope'])).code, 3);

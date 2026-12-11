@@ -92,6 +92,14 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="t-agent" android:host="pair" />
             </intent-filter>
+            <!-- The app-first link: the engine's handoff page (GET /open?to=<page path>, routes/open.js) makes Chrome on Android open this when the app is installed.
+                 Only the page path of `to` is used, on the engine the app is signed in to (OpenLink in core/). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="t-agent" android:host="open" />
+            </intent-filter>
             <!-- The "Music" shortcut of the main icon (T-Music). -->
             <meta-data
                 android:name="android.app.shortcuts"

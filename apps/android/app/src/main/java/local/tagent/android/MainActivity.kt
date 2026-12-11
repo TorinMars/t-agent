@@ -40,6 +40,7 @@ import local.tagent.android.core.NoticeTarget
 import local.tagent.android.core.NotifyPolicy
 import local.tagent.android.core.TargetDecision
 import local.tagent.android.core.OfflineInfo
+import local.tagent.android.core.OpenLink
 import local.tagent.android.core.Pairing
 import local.tagent.android.core.PairingLink
 import local.tagent.android.core.PairingParse
@@ -409,6 +410,14 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
         // The link is used once: a recreated activity must not use it again.
         intent.data = null
         val text = data.toString()
+        if (OpenLink.HOST.equals(data.host, ignoreCase = true)) {
+            // An app-first link (the engine's /open page): only its page path counts, loaded on the engine the app is signed in to, as a tap on a notice is. A link
+            // that is not a page path of the engine is ignored; with no engine signed in yet the app just stays where it is (the connect screen).
+            val path = OpenLink.pathOf(text) ?: return
+            val run = { openNotice(path) }
+            if (lockView.visibility == View.VISIBLE) deferredAction = run else run()
+            return
+        }
         if (lockView.visibility == View.VISIBLE) {
             deferredLink = text
             return

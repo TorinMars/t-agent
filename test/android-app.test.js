@@ -103,6 +103,21 @@ test('the texts of the app are resources: English in values, Chinese only in val
   assert.ok(!strings.includes('Continue on'), 'strings.xml still offers to continue on another engine');
 });
 
+test('the app-first link t-agent://open: its own intent filter, the pure path rule in core/, the same rule as the engine, used by MainActivity', () => {
+  const manifest = read(path.join(MAIN, 'AndroidManifest.xml'));
+  assert.match(manifest, /<intent-filter>\s*<action android:name="android\.intent\.action\.VIEW" \/>\s*<category android:name="android\.intent\.category\.DEFAULT" \/>\s*<category android:name="android\.intent\.category\.BROWSABLE" \/>\s*<data android:scheme="t-agent" android:host="open" \/>\s*<\/intent-filter>/);
+  const core = read(path.join(CORE, 'OpenLink.kt'));
+  assert.doesNotMatch(core, /^import android\./m, 'the rule has no android.* import: the JVM tests cover it');
+  assert.match(core, /const val MAX_PATH = 2048/);
+  const server = read(path.join(ROOT, 'lib', 'app-first-link.js'));
+  assert.match(server, /MAX_TO_LENGTH = 2048/);
+  assert.match(server, /ANDROID_PACKAGE = 'local\.tagent\.android'/);
+  assert.match(server, /ANDROID_SCHEME = 't-agent'/);
+  const activity = read(path.join(MAIN, 'java', 'local', 'tagent', 'android', 'MainActivity.kt'));
+  // Only the path of the link is used, through the same code as a tap on a notice, and after the unlock when the lock cover is up.
+  assert.match(activity, /OpenLink\.pathOf\(text\) \?: return\s+val run = \{ openNotice\(path\) \}\s+if \(lockView\.visibility == View\.VISIBLE\) deferredAction = run else run\(\)/);
+});
+
 test('AndroidManifest.xml: the pairing link, cleartext traffic, permissions, no backup', () => {
   const manifest = read(path.join(MAIN, 'AndroidManifest.xml'));
   assert.match(manifest, /<intent-filter>\s*<action android:name="android\.intent\.action\.VIEW" \/>\s*<category android:name="android\.intent\.category\.DEFAULT" \/>\s*<category android:name="android\.intent\.category\.BROWSABLE" \/>\s*<data android:scheme="t-agent" android:host="pair" \/>/);

@@ -68,6 +68,8 @@ const OPEN_APPS = [
   { id: 'learn', keys: ['app', 'wide', 'pane', 'input', 'hasKeyboard'] }, // beside the rail on a computer, above the bottom navigation on a phone (Learn.jsx)
   { id: 'protos', keys: ['app', 'wide', 'pane', 'input'] }, // the same (Prototypes.jsx)
   { id: 'mail', keys: ['app', 'wide', 'input'] }, // the inbox of the Mail plugin: a dialog over the page, full screen on a phone (Mail.jsx)
+  { id: 'usage-time', keys: ['app', 'wide', 'input'] }, // the Time view as an app: a dialog, full screen on a phone (UsageTimeApp.jsx)
+  { id: 'memories', keys: ['app', 'wide', 'input'] }, // the Memories view as an app, the same (MemoriesApp.jsx)
 ];
 // The mouse handle and ball (MouseBall.jsx): what covers or replaces the terminal.
 const BALL_KEYS = ['empty', 'notebook', 'copyText', 'app'];
@@ -83,6 +85,8 @@ const OPEN = state => ({
   learn: isApp(state, 'learn'),
   protos: isApp(state, 'protos'),
   mail: isApp(state, 'mail'),
+  'usage-time': isApp(state, 'usage-time'),
+  memories: isApp(state, 'memories'),
   menu: Boolean(state.menu),
   copy: state.copyText !== null,
   files: Boolean(state.files && state.files.open),
@@ -147,7 +151,7 @@ export function App({ ui }) {
       {/* The Listen mini player bar: on every destination while a mix is loaded and the Listen screen is not on screen (ListenDock.jsx). */}
       <Part ui={ui} keys={DOCK_KEYS} part={ListenDock} />
       <Lazy open={open.settings}><Whole ui={ui} part={SettingsDrawer} /></Lazy>
-      {/* The open app: the Learn page, the Prototypes page or the inbox of Mail (`OPEN_APPS`). */}
+      {/* The open app: the Learn page, the Prototypes page, the inbox of Mail, Usage time or Memories (`OPEN_APPS`). */}
       {OPEN_APPS.map(({ id, keys }) => <Lazy key={id} open={open[id]}><Part ui={ui} keys={keys} part={appScreen(id)} /></Lazy>)}
       <Lazy open={open.menu}><Part ui={ui} keys={TERM_MENU_KEYS} part={TermMenu} /></Lazy>
       <Lazy open={open.copy}><Part ui={ui} keys={COPY_KEYS} part={CopyScreen} /></Lazy>

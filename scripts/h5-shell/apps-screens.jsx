@@ -2,14 +2,16 @@
 // is the one place that names the screens. Each value is a screen of lazy-screens.jsx (its chunk loads when it first opens). App.jsx draws the apps that open
 // over the page (`OPEN_APPS`) through `appScreen` by the id of `state.app` ("Built in step 2" in docs/design/apps-and-navigation.md).
 import { findApp } from './apps-registry.mjs';
-import { AttentionPanel, LearnScreen, MailScreen, PrototypesScreen, SettingsDrawer } from './lazy-screens.jsx';
+import { AttentionPanel, LearnScreen, MailScreen, MemoriesScreen, PrototypesScreen, SettingsDrawer, UsageTimeScreen } from './lazy-screens.jsx';
 
 export const APP_SCREENS = {
   attention: AttentionPanel,
   learn: LearnScreen,
   mail: MailScreen,
+  memories: MemoriesScreen,
   protos: PrototypesScreen,
   settings: SettingsDrawer,
+  'usage-time': UsageTimeScreen,
 };
 
 // The lazy screen of an entry (an id, an older id or the entry itself), or null when it has none (a view of the page, the mind maps' script, a native or missing screen).

@@ -32,6 +32,15 @@ test('surfaces come from the store; a session beat names its kind and engine-neu
   assert.equal(surfaceOf({ app: { id: 'maps', target: null } }), 'mindmaps');
   assert.equal(surfaceOf({ columns: { shown: true, tab: 'maps' } }), 'mindmaps');
   assert.equal(surfaceOf({ columns: { shown: true, tab: 'columns' } }), 'sessions');
+  // The apps that open over the page are counted by the surface of their registry entry ("Built in step 9" in docs/design/apps-and-navigation.md), also over a shown session;
+  // Settings still wins, and an app that is turned off changes nothing here (recording goes on).
+  assert.equal(surfaceOf({ app: { id: 'usage-time', target: null } }), 'usage-time');
+  assert.equal(surfaceOf({ app: { id: 'memories', target: null }, shownTarget: shown }), 'memories');
+  assert.equal(surfaceOf({ app: { id: 'protos', target: null } }), 'protos');
+  assert.equal(surfaceOf({ app: { id: 'mail', target: null } }), 'mail');
+  assert.equal(surfaceOf({ app: { id: 'usage-time', target: null }, settingsOpen: true }), 'settings');
+  assert.equal(surfaceOf({ app: { id: 'not-an-app', target: null } }), 'other', 'an app the registry does not know is the page\'s other');
+  assert.equal(beatOf({ app: { id: 'memories', target: null }, shownTarget: shown, sources: SOURCES }, 7).task, null, 'a beat of an app names no task');
   assert.deepEqual(neutralIds(shown, SOURCES), { task: 'inst-k|12', session: 'inst-k|12|c1' });
   assert.deepEqual(neutralIds({ sourceKey: 'remote:9', taskId: 1, terminalId: 'x' }, SOURCES), { task: null, session: null }, 'no instance id: no ids');
   assert.deepEqual(refOfNeutral('inst-k|12|c1', SOURCES), { sourceKey: 'remote:7', taskId: '12', terminalId: 'c1' });

@@ -260,7 +260,7 @@ test('apps-screens.jsx names a lazy screen of lazy-screens.jsx for each lazy ent
   const lazyNames = new Set([...read('scripts/h5-shell/lazy-screens.jsx').matchAll(/^export const (\w+) = screen\(/gm)].map(match => match[1]));
   const imported = [...source.matchAll(/import \{([^}]+)\} from '\.\/lazy-screens\.jsx'/g)].flatMap(match => match[1].split(',').map(name => name.trim()).filter(Boolean));
   assert.ok(imported.length > 0 && imported.every(name => lazyNames.has(name)), `every import exists in lazy-screens.jsx: ${imported}`);
-  const mapped = Object.fromEntries([...source.slice(source.indexOf('export const APP_SCREENS')).split('};')[0].matchAll(/^\s+(\w+): (\w+),/gm)].map(match => [match[1], match[2]]));
+  const mapped = Object.fromEntries([...source.slice(source.indexOf('export const APP_SCREENS')).split('};')[0].matchAll(/^\s+'?([\w-]+)'?: (\w+),/gm)].map(match => [match[1], match[2]]));
   const lazyEntries = REGISTRY.filter(entry => entry.screen === 'lazy');
   assert.deepEqual(Object.keys(mapped).sort(), lazyEntries.map(entry => entry.page).sort(), 'one screen for each lazy entry, none for another');
   for (const name of Object.values(mapped)) assert.ok(imported.includes(name), `${name} is imported`);
@@ -312,12 +312,53 @@ test('every app that opens over the page is found by its id through appScreen, a
   const { appById } = await registry();
   const app = read('scripts/h5-shell/App.jsx');
   const ids = [...app.matchAll(/\{ id: '([a-z-]+)', keys: \[/g)].map(match => match[1]);
-  assert.deepEqual(ids, ['learn', 'protos', 'mail']);
+  assert.deepEqual(ids, ['learn', 'protos', 'mail', 'usage-time', 'memories']);
   for (const id of ids) assert.equal(appById(id).screen, 'lazy', `${id} has a lazy screen`);
   const h5 = read('public/js/h5.js');
-  for (const [action, id] of [['openLearn', 'learn'], ['openPrototypes', 'protos'], ['openMail', 'mail']]) {
+  for (const [action, id] of [['openLearn', 'learn'], ['openPrototypes', 'protos'], ['openMail', 'mail'], ['openUsageTime', 'usage-time'], ['openMemories', 'memories']]) {
     const body = h5.slice(h5.indexOf(`ui.actions.${action} =`), h5.indexOf('};', h5.indexOf(`ui.actions.${action} =`)));
     assert.ok(body.includes(`openApp('${id}'`), `${action} opens the app '${id}'`);
   }
   assert.ok(h5.includes("openApp('maps')"), 'the mind maps open the app maps');
+});
+
+// Step 9 of "Migration": Usage time and Memories are apps with a screen, Browser extension is the one app that is its settings page only, and the usage surfaces come from the registry.
+test('Usage time and Memories have a screen of their own and a surface; Browser extension is the one settings-only app', async () => {
+  const { REGISTRY, appById } = await registry();
+  assert.deepEqual(REGISTRY.filter(entry => entry.screen === 'none').map(entry => entry.id), ['browser'], 'only Browser extension has no screen');
+  for (const [id, page, surface] of [['usage-time', 'usage-time', 'usage-time'], ['memories', 'memories', 'memories']]) {
+    const entry = appById(id);
+    assert.deepEqual([entry.screen, entry.page, entry.surface, entry.pinnable, entry.canDisable, entry.nav], ['lazy', page, surface, true, true, { rail: 'top', bar: true, railId: `h5-nav-${id}`, barId: `h5-bnav-${id}` }], `${id}: pinnable, so an item of the bar and the rail like Mail's`);
+    assert.equal(entry.settings.page, `app:${id}`, `${id}: its header's settings action opens its page`);
+  }
+  assert.deepEqual([appById('browser').screen, appById('browser').pinnable, appById('browser').settings.page], ['none', false, 'app:browser']);
+  const { findApp } = await registry();
+  assert.equal(findApp('browser').id, 'browser');
+  // Every door of an app with a page is named once in command-index.mjs and in the store's close actions.
+  const { APP_DOORS, APP_CLOSERS } = await import('../scripts/h5-shell/command-index.mjs');
+  const { APP_CLOSE_ACTIONS } = await import('../scripts/h5-shell/store.mjs');
+  const withScreen = REGISTRY.filter(entry => entry.kind === 'app' && entry.platforms.includes('web') && entry.screen !== 'none').map(entry => entry.id).sort();
+  assert.deepEqual(Object.keys(APP_DOORS).sort(), withScreen, 'a door for each app with a screen of the page');
+  assert.deepEqual(Object.keys(APP_CLOSERS).sort(), withScreen);
+  assert.deepEqual(Object.keys(APP_CLOSE_ACTIONS).sort(), withScreen);
+});
+
+test('the usage surfaces come from the registry, in the page and on the server, with no list of their own', async () => {
+  const { REGISTRY, SURFACES } = await registry();
+  const beats = await import('../scripts/h5-shell/usage-beats.mjs');
+  const server = require('../services/usage-time.js');
+  const expected = [...new Set(REGISTRY.map(entry => entry.surface).filter(Boolean)), 'other'];
+  assert.deepEqual([...SURFACES], expected);
+  assert.deepEqual([...beats.SURFACES], expected, 'the page counts every surface of the registry');
+  assert.deepEqual([...server.SURFACES], expected, 'the server accepts every surface of the registry');
+  // Stored data keeps its names: the surfaces of before are all still there.
+  for (const name of ['sessions', 'learn', 'mindmaps', 'attention', 'settings', 'other']) assert.ok(expected.includes(name), name);
+  // No file keeps a list of its own.
+  for (const file of ['scripts/h5-shell/usage-beats.mjs', 'services/usage-time.js']) {
+    assert.doesNotMatch(read(file), /\[\s*'sessions',\s*'learn'|'mindmaps',\s*'attention'/, `${file} holds no list of surfaces`);
+  }
+  // Each app that has a surface and a screen of the page is the surface of that screen while it is open; a new app needs only its `surface`.
+  for (const entry of REGISTRY.filter(item => item.kind === 'app' && item.surface && item.platforms.includes('web') && item.screen === 'lazy')) {
+    assert.equal(beats.surfaceOf({ app: { id: entry.id, target: null } }), entry.surface, `${entry.id}: the open app is counted as its surface`);
+  }
 });

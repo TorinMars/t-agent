@@ -26,15 +26,14 @@ import { duration } from './usage-time-model.mjs';
 //   On             the shared switch (PUT /api/apps/<id> { on }; one choice for every linked engine); not for an app that cannot be turned off. Learn's switch is its
 //                  "English learning" part (the same choice, `learn-enabled`), so it keeps its id
 //   Pin            a switch with the actions of All apps (apps-actions.mjs: the Undo capsule), for an app that is on and can be pinned
-//   Settings       the app's parts (settings.parts of the registry), each keeping its `#h5-sec-<part>`; the Time view and Memories are the content of the pages of Usage
-//                  time and Memories (their recording switches are in Advanced › Usage recording)
+//   Settings       the app's parts (settings.parts of the registry), each keeping its `#h5-sec-<part>`; Usage time and Memories have a way into their app and a note on where
+//                  the settings are (the Time and Memories views are the apps themselves; the recording switches are in Advanced › Usage recording)
 //   Agent sessions its tcli group, for an app that has one (it keeps working while the app is off)
 //   This device    the parts of this device only (Browser extension: the pairing)
 //   Your use       this week and the last 30 days from `usage_time`, for an app that has a surface there and while recording is on
 //   Turn off       a text button with the Undo capsule, as All apps has it
 // `ctx` (PluginMarketGroup.jsx): { wide, ui, opened, localName, ... }.
 
-const CONTENT_TITLE = { 'usage-time': 'Time', memories: 'Memories' };
 const TCLI_NOTE = 'Agent sessions use this app with its tcli command group. It keeps working while the app is off.';
 
 export function AppPage({ id, ctx, onBack, onOpen }) {
@@ -70,7 +69,6 @@ export function AppPage({ id, ctx, onBack, onOpen }) {
   const status = row ? statusOf(row, { order }) : '';
   const parts = entry ? entry.settings.parts : [];
   const devices = entry ? entry.settings.device : [];
-  const content = entry && CONTENT_TITLE[entry.id] ? CONTENT_TITLE[entry.id] : 'Settings';
   const partCtx = useMemo(() => ({ ...ctx, onLabel: t('On') }), [ctx]);
   const switchOn = async on => {
     setBusy(true);
@@ -126,7 +124,7 @@ export function AppPage({ id, ctx, onBack, onOpen }) {
               ) : null}
               {parts.length ? (
                 <>
-                  <SectionTitle id="h5-plugin-settings-title">{t(content)}</SectionTitle>
+                  <SectionTitle id="h5-plugin-settings-title">{t('Settings')}</SectionTitle>
                   {parts.filter(part => !(entry.id === 'learn' && part === 'learn-enabled')).map(part => <Part key={part} part={part} entry={{}} ctx={partCtx} onOpen={onOpen} />)}
                 </>
               ) : null}

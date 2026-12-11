@@ -4474,4 +4474,10 @@ I18n.add({
   "Turn off {1}": "关闭 {1}",
   "These settings belong to each device. Choose a device above.": "这些设置属于每台设备。请在上方选择一台设备。",
   "These settings are shared by every device. Choose Shared above.": "这些设置由所有设备共享。请在上方选择“共享”。",
+  "The Time view shows where your time goes: each day, each task and each device.": "“时间”视图显示你的时间花在哪里：每一天、每个任务和每台设备。",
+  "The recording switches are in Settings › Advanced › Usage recording. Recording goes on when the app is off.": "记录开关在“设置 › 高级 › 使用记录”。关闭应用后，记录仍会继续。",
+  "Open Usage time": "打开使用时间",
+  "Open Memories": "打开记忆",
+  "Search your notes and events, and read the weekly digest.": "搜索你的笔记和事件，阅读每周摘要。",
+  "The weekly digest switch, Export and Clear are in the Memories app.": "每周摘要的开关、导出和清除都在“记忆”应用里。",
 });

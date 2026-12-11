@@ -23,7 +23,7 @@ import { SETTLE_MS } from './list-drag.jsx';
 import { useFlipX, useTabDrag } from './tab-drag.jsx';
 import { countRender, useStore, useStoreKeys } from './use-store.mjs';
 import { isApp, shallowEqual } from './store.mjs';
-import { APP_CLOSERS } from './app-doors.mjs';
+import { APP_CLOSERS, APP_DOORS } from './app-doors.mjs';
 import { visiblePins } from './apps-nav.mjs';
 import { forgetPaneKeys } from './pane.mjs';
 import { onShared, readShared, writeShared } from './shared-store.mjs';
@@ -861,8 +861,8 @@ export function NavRail({ ui }) {
     const settings = ui.get().settingsOpen;
     leaveSettings();
     // A pinned app that is a page of its own over the rest: the other app goes first, then this one opens (a second press while it is open does nothing).
-    const doors = { learn: 'openLearn', protos: 'openPrototypes', mail: 'openMail' };
-    if (doors[item.view]) { leaveApp(item.view); if (!isApp(ui.get(), item.view) && ui.actions[doors[item.view]]) ui.actions[doors[item.view]](); return; }
+    // (Every app with a door of app-doors.mjs but the mind maps, which are the columns view's tab: Learn, Prototypes, Mail, Usage time and Memories.)
+    if (item.view !== 'maps' && APP_DOORS[item.view]) { leaveApp(item.view); if (!isApp(ui.get(), item.view) && ui.actions[APP_DOORS[item.view]]) ui.actions[APP_DOORS[item.view]](); return; }
     leaveApp(null);
     if (item.view === 'attention') {
       const open = Boolean(ui.get().attention && ui.get().attention.open);

@@ -191,6 +191,8 @@ async function checkBeats(page, server, { touch }) {
 
 async function openGroup(page, tab) {
   // Opened afresh (the group reads its data each time it is shown).
+  if (tab === 'time' || tab === 'memories') { await showPart(page, tab); return; }
+  await closeApp(page);
   if (await page.evaluate(() => window.H5UI.get().settingsOpen)) {
     await page.evaluate(() => window.H5UI.actions.closeSettings());
     await page.waitForFunction(() => !document.querySelector('#h5-set-usage-recording') || !document.querySelector('#h5-set-usage-recording').checkVisibility());
@@ -201,17 +203,25 @@ async function openGroup(page, tab) {
   if (tab && tab !== 'buttons') await showPart(page, tab);
 }
 
-// Since step 8 the Buttons, the recording switches, the Time view and the Memories view are in three places: Advanced › Usage recording (`buttons`), the page of the app Usage
-// time (`time`) and the page of the app Memories (`memories`; "The Settings home" in docs/design/apps-and-navigation.md). Opens the place without closing Settings (what the person typed stays).
+// The app that is open (Usage time or Memories) closes, so what is under it can be reached.
+async function closeApp(page) {
+  if (await page.evaluate(() => Boolean(window.H5UI.get().app))) {
+    await page.evaluate(() => { const app = window.H5UI.get().app; window.H5UI.actions[app.id === 'memories' ? 'closeMemories' : 'closeUsageTime'](); });
+    await page.waitForFunction(() => !document.querySelector('.h5-app-sheet'));
+  }
+}
+
+// Since step 9 the Buttons and the recording switches are in Advanced › Usage recording (`buttons`), the Time view is the app Usage time (`time`) and the Memories view the app Memories
+// (`memories`): dialogs over the page ("Built in step 9" in docs/design/apps-and-navigation.md). Opens the place; an app that is open closes first.
 async function showPart(page, tab) {
+  await closeApp(page);
   if (await page.locator('.h5-app-page').count()) {
     await page.locator('.h5-app-page .h5-plugin-page-back').last().click();
     await page.waitForFunction(() => !document.querySelector('.h5-app-page'));
   }
   if (tab === 'buttons' || !tab) { await page.evaluate(() => window.H5UI.actions.openSettings('usage-data')); await page.locator('#h5-set-usage-recording').waitFor({ state: 'visible' }); } else {
-    const id = tab === 'time' ? 'app:usage-time' : 'app:memories';
-    await page.evaluate(wanted => window.H5UI.actions.openSettings(wanted), id);
-    await page.locator(`.h5-app-page[data-page="${id}"]`).waitFor({ state: 'visible' });
+    await page.evaluate(wanted => { window.H5UI.actions.closeSettings(); window.H5UI.actions[wanted === 'time' ? 'openUsageTime' : 'openMemories'](); }, tab);
+    await page.locator(tab === 'time' ? '#h5-usage-time-page' : '#h5-memories-page').waitFor({ state: 'visible' });
   }
   await settled(page);
 }
@@ -286,7 +296,7 @@ async function checkTime(page, server, { touch, wide }) {
   await wait(() => server.requests.some(r => r.path.startsWith('/api/usage-time/summary?range=today&device=inst-home&tz=')), 'the summary of today');
   await page.locator('#h5-usage-range-today[aria-pressed="true"]').waitFor();
   if (touch) {
-    const small = await page.evaluate(() => [...document.querySelectorAll('.h5-app-page[data-page="app:usage-time"] .MuiChip-root, .h5-app-page[data-page="app:usage-time"] .h5-usage-task, .h5-app-page[data-page="app:usage-time"] button.MuiButton-root')]
+    const small = await page.evaluate(() => [...document.querySelectorAll('#h5-usage-time-page .MuiChip-root, #h5-usage-time-page .h5-usage-task, #h5-usage-time-page .MuiIconButton-root, #h5-usage-time-page button.MuiButton-root')]
       .filter(el => el.getClientRects().length).map(el => el.getBoundingClientRect()).filter(box => box.height < 43.5).length);
     assert.equal(small, 0, 'touch targets of at least 44px');
   }
@@ -384,6 +394,57 @@ async function checkMemories(page, server, { touch, wide }) {
   await page.locator('.h5-memory[data-uid="e1"]').waitFor();
   assert.ok(!server.requests.some(r => r.method === 'DELETE' && r.path === '/api/usage-time?table=memories'), 'never the plain clear');
   await press(page, touch, page.locator('.h5-memory[data-uid="e1"] .h5-memory-open'));
+  await page.waitForFunction(() => !window.H5UI.get().settingsOpen && !window.H5UI.get().app);
+}
+
+// The apps Usage time and Memories as screens of their own ("Built in step 9" in docs/design/apps-and-navigation.md): one app open at a time over the page, a header with the name, a way
+// back and App settings, which opens the app's page of the Settings home; the recording switches are in Advanced.
+async function checkApps(page, server, { touch, wide }) {
+  for (const [id, open, close, pageId, title] of [['usage-time', 'openUsageTime', 'closeUsageTime', '#h5-usage-time-page', 'Usage time'], ['memories', 'openMemories', 'closeMemories', '#h5-memories-page', 'Memories']]) {
+    await page.evaluate(name => window.H5UI.actions[name](), open);
+    await page.locator(pageId).waitFor({ state: 'visible' });
+    await settled(page);
+    assert.equal(await page.evaluate(() => window.H5UI.get().app.id), id);
+    assert.equal(await page.locator(`${pageId} .h5-app-sheet-title`).textContent(), title);
+    assert.equal(await page.locator(`${pageId} .h5-app-sheet-close`).getAttribute('aria-label'), wide ? 'Close' : 'Back');
+    assert.equal(await page.locator(`#h5-${id}-settings`).getAttribute('aria-label'), 'App settings');
+    if (touch) {
+      const small = await page.evaluate(selector => [...document.querySelectorAll(`${selector} .h5-app-sheet-close, ${selector} .h5-app-sheet-settings`)].map(el => el.getBoundingClientRect()).filter(box => box.width < 43.5 || box.height < 43.5).length, pageId);
+      assert.equal(small, 0, `${id}: the header's buttons are 44px targets`);
+    }
+    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `app-${id}-${wide ? 'computer' : 'phone'}.png`) });
+    // The settings action leaves the app and opens its page of the Settings home, which holds a way back and no copy of the view.
+    await press(page, touch, page.locator(`#h5-${id}-settings`));
+    await page.locator(`.h5-app-page[data-page="app:${id}"]`).waitFor({ state: 'visible' });
+    await page.waitForFunction(() => !window.H5UI.get().app && !document.querySelector('.h5-app-sheet'));
+    assert.equal(await page.locator(`.h5-app-page[data-page="app:${id}"] #h5-${id === 'usage-time' ? 'usage-time' : 'memories'}-open`).count(), 1, 'the page has the way into the app');
+    assert.equal(await page.locator(`.h5-app-page[data-page="app:${id}"] ${id === 'usage-time' ? '#h5-usage-tiles' : '#h5-memories-list'}`).count(), 0, 'the view is not drawn twice');
+    // The way into the app from its page: Settings closes, the app opens, and Back returns to the page below it.
+    await press(page, touch, page.locator(`#h5-${id}-open`));
+    await page.locator(pageId).waitFor({ state: 'visible' });
+    await page.waitForFunction(() => !window.H5UI.get().settingsOpen);
+    await press(page, touch, page.locator(`${pageId} .h5-app-sheet-close`));
+    await page.waitForFunction(() => !window.H5UI.get().app && !document.querySelector('.h5-app-sheet'));
+  }
+  // The page's time is counted by the registry's surface of the open app, and a beat of an app names no task or session.
+  const mark = server.batches.length;
+  await page.evaluate(() => window.H5UI.actions.openMemories());
+  await page.locator('#h5-memories-page').waitFor({ state: 'visible' });
+  await page.mouse.move(310, 310);
+  await page.keyboard.press('Shift');
+  await page.clock.runFor(135000);
+  await wait(() => server.batches.length > mark, 'the beats of the open app');
+  const seen = server.batches.slice(mark).flatMap(batch => batch.beats).filter(beat => beat.surface === 'memories');
+  assert.ok(seen.length >= 6, `beats of the Memories app: ${seen.length}`);
+  assert.ok(seen.every(beat => beat.task === null && beat.session === null && beat.kind === null), 'a beat of an app names nothing');
+  await closeApp(page);
+  // The recording switches are in Advanced, and Usage time's page points to them.
+  await page.evaluate(() => window.H5UI.actions.openSettings('app:usage-time'));
+  await page.locator('.h5-app-page[data-page="app:usage-time"] #h5-usage-recording-open').waitFor({ state: 'visible' });
+  await press(page, touch, page.locator('#h5-usage-recording-open'));
+  await page.locator('#h5-set-usage-recording').waitFor({ state: 'visible' });
+  await page.locator('#h5-usage-time-enabled').waitFor({ state: 'visible' });
+  await page.evaluate(() => window.H5UI.actions.closeSettings());
   await page.waitForFunction(() => !window.H5UI.get().settingsOpen);
 }
 
@@ -454,12 +515,13 @@ async function checkRemember(page, server, { touch }) {
       await checkBeats(page, server, { touch });
       await checkRemember(page, server, { touch });
       await checkTime(page, server, { touch, wide: !touch });
-      // A session of a task opens from the Time tab and Settings closes.
+      await checkApps(page, server, { touch, wide: !touch });
+      // A session of a task opens from the Usage time app, and the app closes.
       await openGroup(page, 'time');
       await press(page, touch, page.locator('.h5-usage-task').nth(1));
       await page.locator('#h5-usage-task-sessions .h5-usage-session').first().waitFor({ state: 'visible' });
       await press(page, touch, page.locator('#h5-usage-task-sessions .h5-usage-session').first());
-      await page.waitForFunction(() => !window.H5UI.get().settingsOpen);
+      await page.waitForFunction(() => !window.H5UI.get().settingsOpen && !window.H5UI.get().app);
       await page.waitForFunction(() => window.H5UI.get().shownTarget && window.H5UI.get().shownTarget.terminalId === 'c1');
       await openGroup(page, null);
       await checkMemories(page, server, { touch, wide: !touch });

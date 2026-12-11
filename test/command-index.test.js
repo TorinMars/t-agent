@@ -38,8 +38,10 @@ test('the apps of the bar are the registry\'s apps with their on state, and an o
   assert.ok(appRows({ apps: [{ id: 'future-app', on: true }] }).every(app => app.id !== 'future-app'), 'an app the registry does not know is not listed');
   // How an app opens: a page through its door, the others through their settings.
   const byId = Object.fromEntries(rows.map(app => [app.id, app]));
-  assert.deepEqual([byId.maps.opens, byId.learn.opens, byId.protos.opens, byId.mail.opens], ['page', 'page', 'page', 'page']);
-  assert.deepEqual([byId.browser, byId['usage-time'], byId.memories].map(app => [app.opens, app.settingsId]), [['settings', 'app:browser'], ['settings', 'app:usage-time'], ['settings', 'app:memories']]);
+  assert.deepEqual([byId.maps.opens, byId.learn.opens, byId.protos.opens, byId.mail.opens, byId['usage-time'].opens, byId.memories.opens], ['page', 'page', 'page', 'page', 'page', 'page']);
+  assert.deepEqual([byId.browser].map(app => [app.opens, app.settingsId]), [['settings', 'app:browser']], 'Browser extension is the one app with no screen: its tap opens its settings page');
+  // Usage time and Memories open their own screen; their settings page is the App settings of their menu and of the header of the screen.
+  assert.deepEqual([byId['usage-time'], byId.memories].map(app => [app.settingsId, app.settingsAt]), [[null, 'app:usage-time'], [null, 'app:memories']]);
 });
 
 test('every app that opens through its settings has a Settings id the page knows', async () => {
@@ -65,7 +67,7 @@ test('a typed text finds apps by title and one line, best first; apps that are o
   const off = all.groups.at(-1).rows[0];
   assert.equal(off.id, 'usage-time');
   assert.equal(off.off, true);
-  assert.deepEqual(actionOf(off), { type: 'app', id: 'usage-time', turnOn: true, opens: 'settings', settingsId: 'app:usage-time' });
+  assert.deepEqual(actionOf(off), { type: 'app', id: 'usage-time', turnOn: true, opens: 'page', settingsId: null });
   assert.equal(actionOf(found.rows[0]).turnOn, false, 'an app that is on is only opened');
   // On apps before off apps even when the off app fits better.
   const both = searchCommands('l', { apps: appRows(appData(['learn'])) });

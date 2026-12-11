@@ -101,6 +101,7 @@ test('a page has its sections: features without Every device, built-in ones that
   }
   assert.equal(pageOfPart('workdir'), '');
   assert.deepEqual(pageTitle('rules'), { text: 'Message and call rules', translate: true });
+  assert.deepEqual(pageTitle('apps'), { text: 'Manage apps', translate: true }, 'Manage apps is a page of the group like the rules');
   assert.deepEqual(pageTitle('word-count'), { text: 'word-count', translate: false });
 });
 

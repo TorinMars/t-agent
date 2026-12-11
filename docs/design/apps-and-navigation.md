@@ -244,4 +244,22 @@ The registry, `apps-screens.jsx` and `test/apps-registry.test.js` are in; `colum
 - Defaults are `on` for every entry (nothing reads it before step 3); icons of the entries without one of their own reuse a close library icon (`globe`, `clockCircle`, `designDoc`, `play`, `shield`, `closeCircle`, `mouseBall`) until step 5 and 10 choose their own.
 - The step 1 test also checks the entry against `PARTS`, the plugin `FEATURES`, `usage-beats.mjs` `SURFACES`, the tcli groups of `scripts/tcli.js` and the areas of the test manifest.
 
-**Left for the later steps:** `hue`, `search` and `state`; the `surface` of every app (step 9); the enable switch and its server state (step 3); `apps-screens.jsx` is not imported by the page yet (step 2 opens an app by id through `appScreen`); the Kotlin cross-check of the native entries (step 10).
+**Left for the later steps:** `hue`, `search` and `state`; the `surface` of every app (step 9); `apps-screens.jsx` is not imported by the page yet (step 2 opens an app by id through `appScreen`); the Kotlin cross-check of the native entries (step 10).
+
+### Built in step 3
+
+Which apps are on, and which are pinned, are kept on the server; the bar and the rail do not read them yet (step 6).
+
+- **Service and routes** (`services/apps-enabled.js`, `routes/apps.js`): `GET /api/apps?platform=` lists the registry entries that have a screen on the platform (core ones too, always on) with `on`, `can_disable`, `pinnable`, `pinned` and `pins` (`order`, `bar` the first pin, `rail` the first three); `PUT /api/apps/:id` takes exactly one of `{ on }` or `{ pinned, replace? }`. Errors carry a code: `APP_CORE` (400, a core app cannot be turned off), `APP_UNKNOWN` (404), `APP_NOT_PINNABLE` (400), `APP_OFF` (409, pin an app that is off), `APP_PINS_FULL` (409 with `pins`, unless `replace` names the pin to drop), `VALIDATION_FAILED`.
+- **Stored** as `apps_enabled_v1` `{ apps: { <id>: { on, at, by } } }`, the settings sync group `apps-enabled` (a core group: the write goes to the main engine once one is marked; a write that names `pinned` is not core). Merge per app by the later `at` (tie: the greater `by`); without a main engine an engine that holds a newer entry sends the merge back (`aheadOfSync`); a null from a peer never clears the list. A choice equal to the registry's default writes nothing. An id this engine does not know is kept and sent on, and counts as on.
+- **Pins** are the shared page state key `h5-apps-pinned` (`{ <id>: +ms | -ms }`, `FLAT_SIGNED_MAPS` in `services/page-state-merge.js`; "Pins" in [shared-page-state.md](shared-page-state.md)). The pins in order of their time are one list: the phone bar shows the first, the rail the first three; only an app that is on, is `pinnable` and has a screen counts.
+- **Learn** is one choice in two rows: the app `learn` of `apps_enabled_v1` and `learn_enabled_v1` (the older engines' twin). A change of either, here or from the sync, writes the other (`setLearn`); an engine whose list has no `learn` entry reads the twin's "off" as an entry made at time 0, which any real choice beats. Tests: `test/apps-enabled.test.js` (also through a pair of engines, one of them older).
+- **Manage apps** is a page of the Plugin market group (`AppsManage.jsx`, `apps-manage.mjs`; part `apps-manage` of `PARTS`, page id `apps`), opened by the row "Manage apps" above the tabs, by search and by `openSettings('apps-manage')`. One row per app (not the core entries): icon, name, one line, a switch; an app pinned shows "Pinned to the bar" or "Pinned to the rail", read only (pinning is done in All apps, step 5). It locks like the other shared parts while the main engine cannot be reached, and names the linked engines that answer 404 (they ignore the list). Turning Learn off also takes Learn from the bar and the rail at once (`ui.actions.setLearnEnabled`); an app that is off keeps its data and its tcli commands.
+
+**Decided where the plan was silent (step 3):**
+
+- Manage apps sits in the Plugin market group today, because the Settings home with an Apps group does not exist yet; it moves with that step.
+- The pins live in the page state, not in `apps_enabled_v1`, so the row has one merge rule and the pin order is a time order; pin and unpin by the page waits for step 5.
+- Nothing is hidden from the bar or rail for an app that is off, except Learn (which already followed its own switch).
+- Android-only entries are stored and listed only for `platform=android`.
+- The server messages keep English texts without the app's title (the page names the app in its row).

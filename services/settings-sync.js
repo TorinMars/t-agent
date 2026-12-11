@@ -50,7 +50,7 @@ const SCOPES = Object.freeze({
   'attention-summary': 'shared', 'attention-guide': 'shared', 'notify-rules': 'shared',
   'notifier-plugins': 'shared', 'widget-language': 'shared', 'task-list-devices': 'shared', 'browser-sites': 'shared', 'browser-workflows': 'shared', 'android-skip-rules': 'shared', vpn: 'shared', 'agent-reports': 'shared', 'usage-record': 'shared',
   'usage-time-record': 'shared', 'usage-memories-digest': 'shared', 'access-alerts': 'shared', 'learn-enabled': 'shared', 'learn-voice': 'shared', 'claude-backends': 'shared', 'agent-backends': 'shared',
-  'agent-skills-wanted': 'shared', 'shared-rules': 'shared', 'plugins-installed': 'shared', 'main-engine': 'shared',
+  'agent-skills-wanted': 'shared', 'shared-rules': 'shared', 'plugins-installed': 'shared', 'apps-enabled': 'shared', 'main-engine': 'shared',
   workdir: 'device', access: 'device', authenticator: 'device', 'engine-name': 'device', 'widget-enabled': 'device', 'peer-fs': 'device', 'engine-exec': 'device',
   restart: 'device',
   telegram: 'telegram',
@@ -724,6 +724,9 @@ function defaultRegistry({ db, sessionSecret }) {
     // The plugins of the market every engine installs (services/plugins-everywhere.js): core (a change is made on the main engine), merged per plugin on
     // import while no main engine is marked (the later entry wins, a removal is a tombstone); each engine installs or removes them itself when the list arrives.
     entry('plugins-installed', () => require('./plugins-everywhere'), { core: true, aheadName: 'aheadOfSync' }),
+    // Which apps of the registry are on (services/apps-enabled.js): core like the plugins above (a change is made on the main engine), merged per app on import while
+    // no main engine is marked (the later entry wins). Its entry `learn` and the group learn-enabled are one choice, written together. The pins are the page state's.
+    entry('apps-enabled', () => require('./apps-enabled'), { core: true, aheadName: 'aheadOfSync' }),
     // Which engine holds the core groups above (services/main-engine.js). Travels with the plain rules in every round, so all engines agree on the main.
     entry('main-engine', () => require('./main-engine')),
   ];

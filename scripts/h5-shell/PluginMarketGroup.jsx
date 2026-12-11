@@ -19,7 +19,7 @@ import { setAttentionPluginPageOpener } from './attention-slots.mjs';
 import { normalizePlugins } from './plugins-model.mjs';
 import { applyUpdates, normalizeMarket, updatesSummary } from './market-model.mjs';
 import { ConfirmInstallDialog, GitUrlDialog, LinkDialog, RemoveEverywhereDialog, SourcesDialog } from './MarketDialogs.jsx';
-import { MARKET_KINDS, RULES_PAGE_ID, catalogEntries, engineRows, installedRows, listEntryFor, marketRows } from './plugin-catalog.mjs';
+import { APPS_PAGE_ID, MARKET_KINDS, RULES_PAGE_ID, catalogEntries, engineRows, installedRows, listEntryFor, marketRows } from './plugin-catalog.mjs';
 import { Chevron } from './PluginSettings.jsx';
 import { PluginPage } from './PluginPage.jsx';
 
@@ -226,6 +226,14 @@ export function PluginsGroup({ state, ui, request }) {
           {locked ? <Hint id="h5-plugins-locked">{t(main.line)}</Hint> : null}
           <Feedback id="h5-plugins-feedback" feedback={feedback} />
           <Box id="h5-plugins-panel-installed" role="tabpanel" aria-labelledby="h5-plugins-tab-installed" hidden={tab !== 'installed'} aria-busy={loading ? 'true' : 'false'} sx={{ display: tab === 'installed' ? 'flex' : 'none', flexDirection: 'column', gap: 1.5 }}>
+            <ListCard id="h5-apps-manage-card" label={t('Apps')}>
+              <ListItem disablePadding className="h5-apps-manage-row">
+                <ListItemButton id="h5-apps-manage-open" onClick={() => open(APPS_PAGE_ID)} sx={{ minHeight: 72, px: 2, gap: 1 }}>
+                  <ListItemText primary={t('Manage apps')} secondary={t('Turn Mind maps, Learn and the other apps on or off, on every device.')} slotProps={{ primary: { variant: 'body1' }, secondary: { variant: 'body2' } }} />
+                  <Chevron />
+                </ListItemButton>
+              </ListItem>
+            </ListCard>
             <Hint>{t('Installed on every device. Open a plugin for its settings and its state on each device.')}</Hint>
             {!loaded ? <Hint id="h5-plugins-loading">{t('Loading…')}</Hint> : (
               <ListCard id="h5-plugins-installed" label={t('Installed')}>

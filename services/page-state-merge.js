@@ -49,6 +49,13 @@ const TIME_MAP_CAPS = { 'ta-start-commands': 10 };
 // GONE_KEEP_MS is forgotten (a task that was never heard of is closed too), and while the value is longer than VALUE_MAX the oldest versions go first, closes
 // before opens. "List choices" in docs/design/shared-page-state.md.
 const SIGNED_TIME_MAPS = new Set(['h5-tasks-expanded']);
+// `h5-apps-pinned` is the set of apps pinned to the phone bar and the wide rail ("Server state" in docs/design/apps-and-navigation.md): a FLAT signed map
+// { <app id>: ms }, positive for an app pinned at that time and negative for one unpinned at that time. It merges like the task map above (every app takes
+// the version with the later time, a tie goes to the greater number), so two devices that pin or unpin different apps at once keep both changes, and the
+// order of the pins is the pin time. An unpin older than GONE_KEEP_MS is forgotten; a value is cut to FLAT_MAX apps (unpins first, the oldest first).
+const FLAT_SIGNED_MAPS = new Set(['h5-apps-pinned']);
+const FLAT_MAX = 64;
+const FLAT_ID = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 const MOVES_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
 const MOVES_MAX = 500;
 const COLUMN_PREFIX = 'h5-column:';
@@ -209,12 +216,26 @@ function cleanValue(value) {
   return JSON.parse(text);
 }
 const validKeyName = name => typeof name === 'string' && KEY_NAME.test(name);
-function cleanKey(raw) {
+// A flat signed map as it is kept: only well-formed app ids with a non-zero whole time (anything else is dropped); at most FLAT_MAX apps, the newest times.
+function cleanFlat(value) {
+  const out = {};
+  const entries = Object.entries(value).filter(([id, at]) => FLAT_ID.test(id) && id.length <= 40 && Number.isSafeInteger(at) && at !== 0);
+  entries.sort(([a, x], [b, y]) => (Math.abs(y) - Math.abs(x)) || (a < b ? -1 : 1)).slice(0, FLAT_MAX).sort(([a], [b]) => (a < b ? -1 : 1)).forEach(([id, at]) => { out[id] = at; });
+  return out;
+}
+// The value of a key as kept: the checked JSON, and for a flat signed map a clean one (throws for a value that is not an object, null clears it).
+function keyValue(name, raw) {
+  const value = cleanValue(raw);
+  if (!FLAT_SIGNED_MAPS.has(name) || value === null) return value;
+  if (!isObject(value)) throw Object.assign(new Error('INVALID_PAGE_STATE'), { statusCode: 400 });
+  return cleanFlat(value);
+}
+function cleanKey(raw, name) {
   if (!isObject(raw)) return null;
   const at = time(raw.at);
   if (at === null) return null;
   let value;
-  try { value = cleanValue(raw.value); } catch { return null; }
+  try { value = keyValue(name, raw.value); } catch { return null; }
   return { value, at, by: typeof raw.by === 'string' && INSTANCE.test(raw.by) ? raw.by : '' };
 }
 
@@ -232,7 +253,7 @@ function cleanState(raw) {
     if (entry && (!state.recent[recentId(entry)] || later(entry, state.recent[recentId(entry)]))) state.recent[recentId(entry)] = entry;
   }
   for (const [name, value] of Object.entries(isObject(raw.keys) ? raw.keys : {}).slice(0, KEYS_MAX * 4)) {
-    const entry = validKeyName(name) ? cleanKey(value) : null;
+    const entry = validKeyName(name) ? cleanKey(value, name) : null;
     if (entry) state.keys[name] = entry;
   }
   return withCleared(withMoves(state, moves), cleanCleared(raw.cleared));
@@ -269,7 +290,8 @@ function trim(state, now) {
   keys.sort(([a, x], [b, y]) => ((x.value === null) - (y.value === null)) || (y.at - x.at) || (a < b ? -1 : 1));
   for (const [name, entry] of keys.slice(0, KEYS_MAX)) {
     out.keys[name] = TIME_MAP_CAPS[name] ? { ...entry, value: capTimes(entry.value, TIME_MAP_CAPS[name]) }
-      : SIGNED_TIME_MAPS.has(name) ? { ...entry, value: capSigned(entry.value, now) } : entry;
+      : SIGNED_TIME_MAPS.has(name) ? { ...entry, value: capSigned(entry.value, now) }
+        : FLAT_SIGNED_MAPS.has(name) ? { ...entry, value: capFlat(entry.value, now) } : entry;
   }
   const moves = {};
   Object.entries(state.moves || {}).filter(([, move]) => move.at >= now - MOVES_KEEP_MS).sort(([a, x], [b, y]) => (y.at - x.at) || (a < b ? -1 : 1)).slice(0, MOVES_MAX)
@@ -310,6 +332,29 @@ function mergeSigned(a, b) {
   }
   return out;
 }
+// Two flat signed maps ({ <id>: ms }, negative = unpinned) merged: every id with the version of the later time. Anything that is not such a map gives way.
+const isFlat = value => isObject(value) && Object.values(value).every(at => Number.isFinite(at));
+function mergeFlat(a, b) {
+  if (!isFlat(a)) return isFlat(b) ? b : a;
+  if (!isFlat(b)) return a;
+  const out = {};
+  for (const id of [...new Set([...Object.keys(a), ...Object.keys(b)])].sort()) {
+    const left = Number.isFinite(a[id]) ? a[id] : null;
+    const right = Number.isFinite(b[id]) ? b[id] : null;
+    out[id] = left === null ? right : right === null ? left : newerSigned(left, right) >= 0 ? left : right;
+  }
+  return out;
+}
+// A flat signed map without the unpins older than GONE_KEEP_MS, cut to FLAT_MAX ids (the newest pins stay, then the newest unpins).
+function capFlat(value, now) {
+  if (!isFlat(value)) return value;
+  const all = Object.entries(value).filter(([, at]) => at > 0 || -at >= now - GONE_KEEP_MS);
+  all.sort(([a, x], [b, y]) => ((y > 0) - (x > 0)) || (Math.abs(y) - Math.abs(x)) || (a < b ? -1 : 1));
+  const out = {};
+  for (const [id, at] of all.slice(0, FLAT_MAX).sort(([a], [b]) => (a < b ? -1 : 1))) out[id] = at;
+  return out;
+}
+
 // A map of signed times without the closes older than GONE_KEEP_MS, then (closes first, the oldest first) cut while its JSON is longer than VALUE_MAX.
 function capSigned(value, now) {
   if (!isTimes(value)) return value;
@@ -366,7 +411,8 @@ function merge(local, incoming, now) {
     const mineNow = next.keys[name];
     const winner = later(entry, mineNow) ? entry : mineNow;
     next.keys[name] = TIME_MAPS.has(name) && mineNow ? { ...winner, value: mergeTimes(mineNow.value, entry.value) }
-      : SIGNED_TIME_MAPS.has(name) && mineNow ? { ...winner, value: mergeSigned(mineNow.value, entry.value) } : winner;
+      : SIGNED_TIME_MAPS.has(name) && mineNow ? { ...winner, value: mergeSigned(mineNow.value, entry.value) }
+        : FLAT_SIGNED_MAPS.has(name) && mineNow ? { ...winner, value: mergeFlat(mineNow.value, entry.value) } : winner;
   }
   const state = trim(applyClear(repoint(withCleared(withMoves({ recent: next.recent, keys: next.keys }, next.moves), cleared))), now);
   return { state, changed: stableJson(state) !== stableJson(mine) };
@@ -394,7 +440,7 @@ function changeState(body, { at, by }) {
     }
     for (const [name, value] of Object.entries(keys)) {
       if (!validKeyName(name)) throw bad();
-      state.keys[name] = { value: cleanValue(value), ...version };
+      state.keys[name] = { value: keyValue(name, value), ...version };
     }
   };
   if (body.clear !== undefined && typeof body.clear !== 'boolean') throw bad();

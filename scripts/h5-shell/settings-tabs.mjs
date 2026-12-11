@@ -90,6 +90,7 @@ export const PARTS = {
   'engine-name': ['connection', 'device'], // the device list, where each row renames its own device
   link: ['connection', 'device'],
   'peer-fs': ['connection', 'device'],
+  'engine-exec': ['connection', 'device'], // whether the main engine may run commands here, and the recent runs (EngineExec.jsx)
   'sign-in': ['connection', 'device'], // whether this device accepts sign-in hand-overs from its linked devices (SignInHandover.jsx)
   environment: ['connection', 'all'], // a table of every machine (EnvironmentCompare.jsx): the same whichever tab is chosen
   advanced: ['connection', 'device'],

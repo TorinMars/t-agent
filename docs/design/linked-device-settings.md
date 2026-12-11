@@ -11,6 +11,8 @@ The per-device parts of the settings sheet ("This device only") can be read and 
 | `GET /auth/me` | `/auth/me` (answers only `{ work_dir, effective_work_dir }`, never the account or access mode) | |
 | `PUT /auth/settings` | `/auth/settings` | `work_dir` |
 | `GET`, `PUT /peer-fs/settings` | `/api/peer-fs/settings` | `enabled` |
+| `GET`, `PUT /engine-exec/settings` | `/api/engine-exec/settings` (whether the main engine may run commands there, [engine-exec.md](engine-exec.md)) | `enabled` |
+| `GET /engine-exec/recent`, `POST /engine-exec/recent/<id>/stop` | `/api/engine-exec/recent[/<id>/stop]` (its recent runs and Stop) | none |
 | `GET /agent-skills`, `POST /agent-skills/<name>/install` | `/api/agent-skills` | none |
 | `GET`, `PUT /attention/widget/settings` | `/api/attention/widget/settings` | `enabled` only: the window language is shared |
 | `GET`, `PUT /device-tier` | `/api/device-tier` (see "Device tier" below) | `company_computer` |

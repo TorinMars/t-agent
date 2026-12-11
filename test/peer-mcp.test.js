@@ -11,14 +11,20 @@ const TOKEN = 'a'.repeat(64);
 
 // The mock relay: records each request and answers from `routes` (a function per path, or the default below).
 const seen = [];
+const bodies = []; // the body of each request, in step with `seen`
 let routes = {};
 const relay = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://relay');
   seen.push({ method: req.method, path: url.pathname, query: Object.fromEntries(url.searchParams), task: req.headers['x-t-agent-task'], terminal: req.headers['x-t-agent-terminal'], token: req.headers['x-t-agent-token'] });
-  const reply = (status, body) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); };
-  const handler = routes[url.pathname];
-  if (handler) return handler(url, reply, res);
-  reply(404, { error: 'NOT_FOUND', message: 'no such route in the mock' });
+  const chunks = [];
+  req.on('data', chunk => chunks.push(chunk));
+  req.on('end', () => {
+    bodies.push(Buffer.concat(chunks));
+    const reply = (status, body) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); };
+    const handler = routes[url.pathname];
+    if (handler) return handler(url, reply, res, req);
+    reply(404, { error: 'NOT_FOUND', message: 'no such route in the mock' });
+  });
 });
 let base;
 test.before(async () => {
@@ -31,7 +37,7 @@ test.after(() => {
   relay.closeAllConnections();
   relay.close();
 });
-test.beforeEach(() => { seen.length = 0; routes = {}; });
+test.beforeEach(() => { seen.length = 0; bodies.length = 0; routes = {}; });
 
 // One server process with a line-based client.
 function start(extraEnv = {}) {
@@ -95,16 +101,20 @@ test('initialize answers the client\'s protocol version, the server name and the
   assert.equal(mcp.stderr, '');
 });
 
-test('tools/list: four read-only tools with schemas, and a description that names other computers', async () => {
+test('tools/list: four read-only tools and two that change things, with schemas, and a description that names other computers', async () => {
   const mcp = start();
   const { result } = await mcp.request('tools/list', {});
-  assert.deepEqual(result.tools.map(tool => tool.name), ['list_engines', 'list_dir', 'read_file', 'search']);
+  assert.deepEqual(result.tools.map(tool => tool.name), ['list_engines', 'list_dir', 'read_file', 'search', 'run_command', 'write_file']);
   for (const tool of result.tools) {
-    assert.equal(tool.annotations.readOnlyHint, true, `${tool.name} is read-only`);
-    assert.equal(tool.annotations.destructiveHint, false);
+    const reads = !['run_command', 'write_file'].includes(tool.name);
+    assert.equal(tool.annotations.readOnlyHint, reads, `${tool.name} ${reads ? 'is read-only' : 'changes things'}`);
+    assert.equal(tool.annotations.destructiveHint, !reads);
     assert.equal(tool.inputSchema.type, 'object');
     assert.ok(tool.description.length > 80);
   }
+  assert.deepEqual(result.tools.find(tool => tool.name === 'run_command').inputSchema.required, ['engine', 'command']);
+  assert.deepEqual(Object.keys(result.tools.find(tool => tool.name === 'run_command').inputSchema.properties), ['engine', 'command', 'cwd', 'timeout_s']);
+  assert.deepEqual(result.tools.find(tool => tool.name === 'write_file').inputSchema.required, ['engine', 'path', 'content']);
   const byName = Object.fromEntries(result.tools.map(tool => [tool.name, tool]));
   assert.match(byName.list_engines.description, /OTHER computers/);
   assert.match(byName.list_engines.description, /K01/);
@@ -211,7 +221,7 @@ test('relay errors become isError results with a clear sentence', async () => {
   assert.match(missing.content[0].text, /"path" is required/);
   const badOffset = await mcp.call('read_file', { engine: 'K01', path: 'a', offset: -1 });
   assert.equal(badOffset.isError, true);
-  const unknownTool = await mcp.request('tools/call', { name: 'write_file', arguments: {} });
+  const unknownTool = await mcp.request('tools/call', { name: 'delete_file', arguments: {} });
   assert.equal(unknownTool.error.code, -32602);
   await mcp.close();
 });
@@ -260,6 +270,119 @@ test('malformed lines, invalid requests, unknown methods and batches', async () 
   mcp.child.stdin.write('"method":"ping"}\n');
   assert.deepEqual((await mcp.next(message => message.id === 70)).result, {});
   // Still working after all of that.
-  assert.equal((await mcp.request('tools/list')).result.tools.length, 4);
+  assert.equal((await mcp.request('tools/list')).result.tools.length, 6);
+  await mcp.close();
+});
+
+// ── run_command and write_file (the relay /api/engine-exec; "Running commands on linked engines" in docs/design/engine-exec.md) ──
+const ndjson = events => events.map(event => JSON.stringify(event)).join('\n') + '\n';
+const data = text => ({ encoding: 'base64', data: Buffer.from(text).toString('base64') });
+
+test('the instructions say that reading is read-only and that commands and writes go through run_command and write_file, recorded', async () => {
+  const mcp = start();
+  const { result } = await mcp.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } });
+  assert.match(result.instructions, /read-only/);
+  assert.match(result.instructions, /run_command and write_file/);
+  assert.match(result.instructions, /main engine/);
+  assert.match(result.instructions, /recorded on both computers/);
+  await mcp.close();
+});
+
+test('run_command posts the command to /api/engine-exec/run with the terminal\'s headers and answers the exit, stdout and stderr', async () => {
+  routes['/api/engine-exec/run'] = (url, reply, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
+    res.end(ndjson([{ type: 'started', id: 'r1', cwd: '/Users/kim/app' }, { type: 'stdout', ...data('built\n') }, { type: 'stderr', ...data('warning: x\n') }, { type: 'exit', code: 2, signal: null, ms: 1500, truncated: false, timed_out: false, stdout_bytes: 6, stderr_bytes: 11 }]));
+  };
+  const mcp = start();
+  const result = await mcp.call('run_command', { engine: 'K01', command: 'make test', cwd: '~/app', timeout_s: 30 });
+  assert.equal(result.isError, undefined);
+  assert.deepEqual(seen, [{ method: 'POST', path: '/api/engine-exec/run', query: { engine: 'K01' }, task: '7', terminal: 'term-1', token: TOKEN }]);
+  assert.deepEqual(JSON.parse(bodies[0]), { command: 'make test', cwd: '~/app', timeout_s: 30 });
+  assert.equal(result.content[0].text, ['[exit 2 on K01 in 1.5 s, in /Users/kim/app]', '[stdout]', 'built\n', '[stderr]', 'warning: x\n'].join('\n'));
+  await mcp.close();
+});
+
+test('run_command: no cwd or limit is sent unless given, a time limit and a signal are said, long output is cut with a note', async () => {
+  const long = 'x'.repeat(100 * 1024);
+  routes['/api/engine-exec/run'] = (url, reply, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
+    res.end(ndjson([{ type: 'started', id: 'r2', cwd: '/h' }, { type: 'stdout', ...data(`HEAD${long}TAIL`) }, { type: 'exit', code: null, signal: 'SIGTERM', ms: 120000, truncated: true, timed_out: true, stdout_bytes: 20000 * 1024, stderr_bytes: 0 }]));
+  };
+  const mcp = start();
+  const text = (await mcp.call('run_command', { engine: 'K01', command: 'tail -f log' })).content[0].text;
+  assert.deepEqual(JSON.parse(bodies[0]), { command: 'tail -f log' });
+  assert.match(text, /^\[stopped at the time limit of 120 s on K01 in 120 s, in \/h\]/);
+  assert.ok(text.includes('HEAD'));
+  assert.ok(text.endsWith('[note] ' + text.split('[note] ')[1]));
+  assert.ok(text.includes('TAIL'));
+  assert.match(text, /\[\.\.\. \d+ bytes cut \.\.\.\]/);
+  assert.match(text, /\[note\] Long output was cut to its start and end/);
+  assert.match(text, /longer than 8 MiB/);
+  assert.ok(text.length < 40 * 1024, 'an agent can read it');
+  await mcp.close();
+});
+
+test('run_command: the refusals are errors with a sentence for the agent', async () => {
+  const cases = [
+    [403, { error: 'ENGINE_EXEC_NOT_MAIN', message: 'Only the main engine (K01) can run commands on other engines' }, /Only a session of the main engine/],
+    [403, { error: 'ENGINE_EXEC_DISABLED', message: 'off' }, /does not let the main engine run commands/],
+    [501, { error: 'ENGINE_EXEC_UNSUPPORTED', message: 'old' }, /older T-Agent/],
+    [404, { error: 'ENGINE_NOT_FOUND', message: 'No linked engine has this id or name' }, /no linked computer with that name/],
+    [400, { error: 'CWD_NOT_FOUND', message: 'The working folder does not exist on this engine' }, /working folder does not exist/],
+    [502, { error: 'ENGINE_OFFLINE', message: 'x' }, /offline/],
+    [403, { error: 'ENGINE_EXEC_AUTH_INVALID', message: 'x' }, /did not accept this session/],
+  ];
+  const mcp = start();
+  for (const [status, body, pattern] of cases) {
+    routes['/api/engine-exec/run'] = (url, reply) => reply(status, body);
+    const result = await mcp.call('run_command', { engine: 'K01', command: 'true' });
+    assert.equal(result.isError, true, body.error);
+    assert.match(result.content[0].text, new RegExp(`^Error ${body.error}: `));
+    assert.match(result.content[0].text, pattern, body.error);
+  }
+  assert.equal((await mcp.call('run_command', { engine: 'K01' })).isError, true);
+  assert.equal((await mcp.call('run_command', { command: 'true' })).isError, true);
+  assert.match((await mcp.call('run_command', { engine: 'K01', command: 'true', timeout_s: 0 })).content[0].text, /timeout_s/);
+  routes['/api/engine-exec/run'] = (url, reply, res) => { res.writeHead(200, { 'Content-Type': 'application/x-ndjson' }); res.end(ndjson([{ type: 'started', id: 'r' }])); };
+  assert.match((await mcp.call('run_command', { engine: 'K01', command: 'true' })).content[0].text, /connection ended before the command did/);
+  await mcp.close();
+});
+
+test('write_file puts the text to /api/engine-exec/files with its size, and says where it went', async () => {
+  routes['/api/engine-exec/files'] = (url, reply) => reply(200, { path: '/Users/kim/notes/a.txt', bytes: 8, mode: 0o644 });
+  const mcp = start();
+  const result = await mcp.call('write_file', { engine: 'K01', path: '~/notes/a.txt', content: 'h\u00e9llo\n', mkdir: true });
+  assert.equal(result.isError, undefined);
+  assert.deepEqual(seen, [{ method: 'PUT', path: '/api/engine-exec/files', query: { engine: 'K01', path: '~/notes/a.txt', size: '7', mkdir: '1' }, task: '7', terminal: 'term-1', token: TOKEN }]);
+  assert.equal(bodies[0].toString('utf8'), 'h\u00e9llo\n');
+  assert.equal(result.content[0].text, 'Wrote 8 bytes to /Users/kim/notes/a.txt on K01 (mode 644).');
+  routes['/api/engine-exec/files'] = (url, reply) => reply(200, { path: '/e', bytes: 0, mode: 0o644 });
+  seen.length = 0;
+  await mcp.call('write_file', { engine: 'K01', path: '~/e', content: '' });
+  assert.deepEqual(seen[0].query, { engine: 'K01', path: '~/e', size: '0' });
+  await mcp.close();
+});
+
+test('write_file: errors have sentences, content is required and at most 1 MiB', async () => {
+  const mcp = start();
+  routes['/api/engine-exec/files'] = (url, reply) => reply(404, { error: 'NOT_FOUND', message: 'x' });
+  assert.match((await mcp.call('write_file', { engine: 'K01', path: '~/nope/a', content: 'x' })).content[0].text, /^Error NOT_FOUND: /);
+  routes['/api/engine-exec/files'] = (url, reply) => reply(403, { error: 'ENGINE_EXEC_NOT_MAIN', message: 'x' });
+  assert.equal((await mcp.call('write_file', { engine: 'K01', path: '~/a', content: 'x' })).isError, true);
+  assert.equal((await mcp.call('write_file', { engine: 'K01', path: '~/a' })).isError, true);
+  seen.length = 0;
+  const big = await mcp.call('write_file', { engine: 'K01', path: '~/a', content: 'x'.repeat(1024 * 1024 + 1) });
+  assert.equal(big.isError, true);
+  assert.match(big.content[0].text, /tcli engine put/);
+  assert.equal(seen.length, 0, 'nothing was sent');
+  await mcp.close();
+});
+
+test('without a relay address the two tools say they are not configured, like the read tools', async () => {
+  const mcp = start({ TA_PEER_URL: undefined });
+  const result = await mcp.call('run_command', { engine: 'K01', command: 'true' });
+  assert.equal(result.isError, true);
+  assert.match(result.content[0].text, /^Error NOT_CONFIGURED/);
+  assert.equal((await mcp.call('write_file', { engine: 'K01', path: '~/a', content: 'x' })).isError, true);
   await mcp.close();
 });

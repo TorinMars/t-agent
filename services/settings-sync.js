@@ -51,7 +51,7 @@ const SCOPES = Object.freeze({
   'notifier-plugins': 'shared', 'widget-language': 'shared', 'task-list-devices': 'shared', 'browser-sites': 'shared', 'browser-workflows': 'shared', 'android-skip-rules': 'shared', vpn: 'shared', 'agent-reports': 'shared', 'usage-record': 'shared',
   'usage-time-record': 'shared', 'usage-memories-digest': 'shared', 'access-alerts': 'shared', 'learn-enabled': 'shared', 'learn-voice': 'shared', 'claude-backends': 'shared', 'agent-backends': 'shared',
   'agent-skills-wanted': 'shared', 'shared-rules': 'shared', 'plugins-installed': 'shared', 'main-engine': 'shared',
-  workdir: 'device', access: 'device', authenticator: 'device', 'engine-name': 'device', 'widget-enabled': 'device', 'peer-fs': 'device',
+  workdir: 'device', access: 'device', authenticator: 'device', 'engine-name': 'device', 'widget-enabled': 'device', 'peer-fs': 'device', 'engine-exec': 'device',
   restart: 'device',
   telegram: 'telegram',
 });

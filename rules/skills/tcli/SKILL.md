@@ -31,6 +31,7 @@ ${TA_TCLI:+node} "${TA_TCLI:-tcli}" help
 - `proto`: design UI prototypes (HTML screens) the user views and comments on in T-Agent, and improve them from the comments. Read `tcli proto help author` first. `tcli proto help`
 - `attention`: the user's T-Attention task list (the `t-attention` command). Follow the t-attention skill. `tcli attention help`
 - `session`: send a message to another of the user's agent sessions (here or on a linked engine), opening it when it is not running. `tcli session help`
+- `engine`: run a command or copy a file on a linked engine, like ssh and scp (main engine only; recorded on both). `tcli engine help`
 - `report`: tell the T-Agent developers about a problem in T-Agent itself or a feature it lacks. `tcli report help`
 
 ## Rules for every group

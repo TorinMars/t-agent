@@ -136,6 +136,10 @@ app.use('/api/attention', attentionRoutes.bearer);
 // token in X-T-Agent-* headers and taken only from this machine, so it sits before the session and the gates. A request without those headers goes on.
 const peerFsRoutes = require('./routes/peer-fs');
 app.use('/api/peer-fs', peerFsRoutes.createPeerFsRelayRouter());
+// The relay of `tcli engine` and the run_command and write_file tools of `t-agent-peers` (routes/engine-exec.js, "Running commands on linked engines" in
+// docs/design/engine-exec.md): the same terminal credential and this-machine rule, before the body parsers so a copied file is streamed.
+const engineExecRoutes = require('./routes/engine-exec');
+app.use('/api/engine-exec', engineExecRoutes.createEngineExecRelayRouter());
 app.use('/api/deepseek-compat', require('./routes/deepseek-compat').createDeepSeekCompatRouter());
 // The browser extension (services/browser-bridge.js, routes/browser-ext.js): its pairing (the one-time code is the credential, this machine only) and
 // the relay of `tcli browser` (the terminal credential, this machine only) come before the session and the gates; its WebSocket is in the upgrade below.
@@ -175,7 +179,7 @@ app.use('/api/tcli', require('./routes/tcli-session').createSessionRelayRouter()
 // own bodies after the gates or the token check, with their own limits: a body this parser has read would make theirs do nothing. Every other route keeps
 // these parsers. Case-insensitive, like Express routing. VS Code in the browser (/vscode, routes/vscode-web.js, and the engine's /v1/vscode,
 // routes/vscode-web-engine.js and routes/engine-v1.js) streams its bodies through unread; /v1/vscode also reads its own settings body.
-const OWN_PARSERS = /^\/(?:api\/mindmaps|api\/prototypes|api\/remote-servers\/[^/]+\/mindmaps|v1\/mindmaps|v1\/attention|v1\/linked-services|v1\/oss\/files|vscode|v1\/vscode)(?:\/|$)/i;
+const OWN_PARSERS = /^\/(?:api\/mindmaps|api\/prototypes|api\/remote-servers\/[^/]+\/mindmaps|v1\/mindmaps|v1\/attention|v1\/linked-services|v1\/oss\/files|v1\/exec|v1\/files|vscode|v1\/vscode)(?:\/|$)/i;
 const exceptOwnParsers = parser => (req, res, next) => (OWN_PARSERS.test(req.path) ? next() : parser(req, res, next));
 app.use(exceptOwnParsers(express.json({ limit: '32mb' })));
 app.use(exceptOwnParsers(express.urlencoded({ extended: true })));
@@ -278,6 +282,8 @@ app.use('/api/tasks', require('./routes/tasks'));
 app.use('/api/fs', require('./routes/fs-read').createFsReadRouter());
 // The switch of peer file access (GET / PUT /api/peer-fs/settings), behind the login like every setting.
 app.use('/api/peer-fs', peerFsRoutes.createPeerFsSettingsRouter());
+// The switch of running commands from the main engine and the runs of this engine (GET / PUT /api/engine-exec/settings, GET /api/engine-exec/recent), behind the login.
+app.use('/api/engine-exec', engineExecRoutes.createEngineExecPageRouter());
 // The "Company computer" flag of this machine (GET / PUT /api/device-tier, routes/device-tier.js), behind the login like every setting.
 app.use('/api/device-tier', require('./routes/device-tier').createDeviceTierRouter());
 // Settings → Plugin market → Browser extension: paired browsers, pairing codes, rename and remove.

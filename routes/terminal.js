@@ -164,8 +164,9 @@ function verifyHookToken(taskId, id, token) {
 // (scripts/claude-session-hook.js) posts { session_id, source, cwd } to the hook endpoint with event=session.
 const SESSION_HOOK_SCRIPT = path.resolve(__dirname, '..', 'scripts', 'claude-session-hook.js');
 const shellQuote = value => `'${String(value).replace(/'/g, `'\\''`)}'`;
-// With peer file access on, the same settings also allow the read-only tools of the `t-agent-peers` MCP server, so reading
-// a linked engine's file does not ask each time.
+// With peer file access on, the same settings also allow the read-only tools of the `t-agent-peers` MCP server (by name), so reading
+// a linked engine's file does not ask each time. Its `run_command` and `write_file` are not on the list: Claude Code's own permission
+// prompt gates them like any command the agent types ("Running commands on linked engines" in docs/design/engine-exec.md).
 // The same settings carry the terminal activity hooks of rules/claude/settings.json (the groups whose every command posts to $TA_HOOK_URL:
 // start, stop, the questions with their waiting kind, end), so the state of a T-Agent terminal does not depend on what ~/.claude/settings.json
 // holds ("Activity hooks come with the terminal" in docs/design/terminals.md). The run state of a terminal, on this machine or on a linked Engine, therefore needs
@@ -193,7 +194,7 @@ function claudeSettings(peer = false, backendEnv = null, mdExcludes = []) {
   const command = `${shellQuote(process.execPath)} ${shellQuote(SESSION_HOOK_SCRIPT)} >/dev/null 2>&1 || true`;
   const activity = claudeActivityHooks();
   const settings = { hooks: { ...activity, SessionStart: [...(activity.SessionStart || []), { hooks: [{ type: 'command', command, timeout: 10 }] }] } };
-  if (peer) settings.permissions = { allow: [`mcp__${PEER_MCP_NAME}`] };
+  if (peer) settings.permissions = { allow: PEER_READ_TOOLS.map(tool => `mcp__${PEER_MCP_NAME}__${tool}`) };
   // The person's own ~/.claude/CLAUDE.md is not read by a session of the managed home ("Instruction files of the person" in docs/design/agent-homes.md).
   if (mdExcludes.length) settings.claudeMdExcludes = [...new Set(mdExcludes)];
   // A terminal on another backend repeats the variables that are no secret (never the key), so an `env` of the person's own Claude settings cannot send it back.
@@ -202,13 +203,14 @@ function claudeSettings(peer = false, backendEnv = null, mdExcludes = []) {
 }
 
 // Peer file access ("Peer file access" in docs/design/peer-file-access.md, MCP part): when the switch of services/peer-fs-settings.js is on and the hook endpoint
-// is known, every Claude session started here gets the read-only `t-agent-peers` MCP server (scripts/peer-mcp.js), added for
+// is known, every Claude session started here gets the `t-agent-peers` MCP server (read tools, and run_command / write_file for the main engine) (scripts/peer-mcp.js), added for
 // that process only on its command line (the person's own MCP servers and config files are not touched and still apply). The server
 // calls this Engine's relay at TA_PEER_URL with TA_PEER_TASK, TA_PEER_TERMINAL and the terminal's TA_HOOK_TOKEN. The token is only
 // ever in the environment: the command lines reference variables, so `ps` shows no secret.
 //  - Claude: `--mcp-config "$TA_MCP_CONFIG"` (a JSON string). Claude starts stdio MCP servers with its whole environment, so the
 //    TA_* variables reach the server as they are. `--mcp-config` takes several values, so it stays the last option of the line.
 const PEER_MCP_NAME = 't-agent-peers';
+const PEER_READ_TOOLS = ['list_engines', 'list_dir', 'read_file', 'search'];
 const PEER_MCP_SCRIPT = path.resolve(__dirname, '..', 'scripts', 'peer-mcp.js');
 const CLAUDE_PEER_FLAGS = '--mcp-config "$TA_MCP_CONFIG"';
 

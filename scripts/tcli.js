@@ -4,7 +4,8 @@
 // cloud key is ever in this process. Groups of commands live in GROUPS below; `oss` works on the bucket of "Image and file upload", `notify`
 // sends the user a message through the T-Attention notifiers (scripts/tcli-notify.js), `mindmap` reads and edits mind maps and their topics
 // (scripts/tcli-mindmap.js), `proto` designs UI prototypes and reads the comments on them (scripts/tcli-proto.js), `attention` runs every t-attention command (scripts/tcli-attention.js), `report` reports problems with T-Agent and missing
-// features and lists them (scripts/tcli-report.js), `session` sends a message to another session of the user (scripts/tcli-session.js).
+// features and lists them (scripts/tcli-report.js), `session` sends a message to another session of the user (scripts/tcli-session.js), `engine` runs a command or
+// copies a file on a linked engine (scripts/tcli-engine.js).
 // See "tcli (agent command line)" in docs/design/tcli.md. Node built-ins only.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -58,6 +59,11 @@ Groups
            of the user, opening it when it is
            not running
            (tcli session help)
+
+  engine   run a command or copy a file on a
+           linked engine (the main engine
+           manages the others, like ssh and scp)
+           (tcli engine help)
 
   report   report a problem in T-Agent itself
            or a missing feature; read and
@@ -461,6 +467,7 @@ GROUPS.proto = require('./tcli-proto').createProtoGroup({ ...helpers, parseArgs,
 GROUPS.attention = require('./tcli-attention').createAttentionGroup();
 GROUPS.report = require('./tcli-report').createReportGroup({ ...helpers, parseArgs, callJson });
 GROUPS.session = require('./tcli-session').createSessionGroup({ ...helpers, parseArgs, callJson });
+GROUPS.engine = require('./tcli-engine').createEngineGroup({ ...helpers, parseArgs });
 
 async function main(argv = process.argv.slice(2), { env = process.env, stdin = process.stdin, stdout = process.stdout, stderr = process.stderr, cwd = process.cwd() } = {}) {
   const out = text => stdout.write(`${text}\n`);

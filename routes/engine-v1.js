@@ -20,6 +20,7 @@ const { CAPABILITIES } = require('../lib/agent-backends');
 const { createTaskFilesRouter } = require('./task-files');
 const { createFsReadRouter } = require('./fs-read');
 const { createPeerFsEngineRouter, CAPABILITY: PEER_FS } = require('./peer-fs');
+const { createEngineExecEngineRouters, CAPABILITY: ENGINE_EXEC } = require('./engine-exec');
 const { createOssFilesEngineRouter, CAPABILITY: OSS_FILES } = require('./tcli');
 const documents = require('../services/task-documents');
 const { resolveAsset, validateMdPath } = require('../services/task-assets');
@@ -230,6 +231,9 @@ function infoHandler(req, res) {
       'files:raw',
       // peer-fs:read: GET /v1/peer-fs/info, /list, /read and /search, the read-only home folder for the sessions of linked Engines (routes/peer-fs.js).
       PEER_FS,
+      // engine:exec: POST /v1/exec (a command, answered as NDJSON lines), GET /v1/exec/info, /runs and POST /runs/:id/stop, and PUT / GET /v1/files: the main engine runs
+      // commands and copies files here (routes/engine-exec.js, "Running commands on linked engines" in docs/design/engine-exec.md).
+      ENGINE_EXEC,
       // service-links: POST /v1/service-links/join and the reverse tunnel at /v1/service-links/tunnel.
       SERVICE_LINKS,
       // linked-services: /v1/linked-services, a linked service's use of this service's translation, voice input and OSS upload. A peer without it is never used.
@@ -469,6 +473,12 @@ router.use('/fs', requireEngineAuth('files:read'), createFsReadRouter());
 router.use('/peer-fs', requireEngineAuth('files:read'), createPeerFsEngineRouter({
   tasksFor: req => visibleTo(req, tasks.listTasks(principal(req)), task => task.id),
 }));
+
+// Running commands and copying files for the main engine (routes/engine-exec.js): the terminal user's login shell and files, behind the switch of this
+// engine and the main-engine rule. server.js keeps the global body parsers off these paths: a command is JSON of its own limit, a file is streamed.
+const engineExecRouters = createEngineExecEngineRouters();
+router.use('/exec', requireEngineAuth('exec'), engineExecRouters.exec);
+router.use('/files', requireEngineAuth('exec'), engineExecRouters.files);
 
 // The objects of this service's own OSS bucket (routes/tcli.js), for `tcli oss` in a linked service's terminals: the same shapes as the local relay
 // /api/tcli/oss. A host administration operation (a service link's token has it). server.js keeps the global body parsers off this path, so an

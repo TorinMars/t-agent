@@ -355,7 +355,10 @@ test('Learn\'s switch and the app learn agree both ways: the switch of Manage ap
     assert.equal(learnEnabled.isEnabled(a.db), true);
     assert.deepEqual(heard, [], 'a value from the sync never calls the hook');
     // The apps group arrives with learn off: the twin follows.
-    apps.importFromSync({ db: a.db }, OWNER, { apps: { learn: { on: false, at: a.clock.now + 1000, by: ID_B } } });
+    // The learn-enabled paths above stamp the entry with the real clock (services/apps-enabled.js `setLearn`), not the fake one of this engine, so the peer's choice
+    // is made later than the stored entry, whatever the real time is.
+    const stored = apps.exportForSync({ db: a.db }).apps.learn;
+    apps.importFromSync({ db: a.db }, OWNER, { apps: { learn: { on: false, at: Math.max(a.clock.now, stored ? stored.at : 0) + 1000, by: ID_B } } });
     assert.equal(learnEnabled.isEnabled(a.db), false);
     assert.equal(rowOf(a.service.view(OWNER), 'learn').on, false);
     assert.deepEqual(heard, []);

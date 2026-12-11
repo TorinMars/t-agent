@@ -1,4 +1,4 @@
-// The registry of destinations and apps (scripts/h5-shell/apps-registry.mjs, apps-screens.jsx): "The registry" and "Migration" (step 1) in
+// The registry of destinations and apps (lib/apps-registry.mjs, scripts/h5-shell/apps-screens.jsx): "The registry" and "Migration" (step 1) in
 // docs/design/apps-and-navigation.md. It scans sources the way test/local-storage-keys.test.js does; the page's rail and bottom bar are built from it.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -9,7 +9,7 @@ const vm = require('node:vm');
 const ROOT = path.join(__dirname, '..');
 const SHELL = path.join(ROOT, 'scripts', 'h5-shell');
 const read = file => fs.readFileSync(path.join(ROOT, file), 'utf8');
-const registry = () => import('../scripts/h5-shell/apps-registry.mjs');
+const registry = () => import('../lib/apps-registry.mjs');
 const columns = () => import('../scripts/h5-shell/columns.mjs');
 
 // The names Icons.jsx draws: its PATHS, the PATHS added below it, its DRAWN, and the DRAWN added by mail-icons.mjs.

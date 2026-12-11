@@ -19,7 +19,7 @@ const { createAppsRouter } = require('../routes/apps');
 const ID_A = '11111111-1111-4111-8111-111111111111';
 const ID_B = '22222222-2222-4222-8222-222222222222';
 const OWNER = 'owner';
-const registry = () => import('../scripts/h5-shell/apps-registry.mjs');
+const registry = () => import('../lib/apps-registry.mjs');
 
 function memoryDb(id = null) {
   const db = new Database(':memory:');

@@ -4,6 +4,9 @@
 // cards, progress and settings are kept and are there again when it is turned on. While it is off the page hides the Learn destination, and what Learn
 // does by itself stops: the hourly checks of the weekly report, the word picking and the translation ahead of time, and the firing of the reminders the
 // English coach made in T-Attention (source `learn-coach`; the reminder keeps its schedule and its next time moves on, it just does not come to the person).
+// This row is also the older engines' twin of the app `learn` in `apps_enabled_v1` (services/apps-enabled.js, "Learn" there): one choice, written in both places
+// by `setEnabled` here and by the switch of Manage apps, and carried over from the sync of either group (`importFromSync` below), so an engine that does not
+// know the apps list keeps working.
 const { readState, writeState, isPlainObject, settingChanged } = require('./settings-sync-store');
 
 const KEY = 'learn_enabled_v1';
@@ -21,7 +24,7 @@ function isEnabled(db) {
 
 function setEnabled(db, enabled) {
   if (typeof enabled !== 'boolean') throw fault('VALIDATION_FAILED', 'enabled must be true or false', 400);
-  writeState(db, KEY, enabled ? null : { enabled: false });
+  require('./apps-enabled').setLearn(db, enabled, { told: true }); // the app `learn` of the apps list and this row
   settingChanged(GROUP);
   return enabled;
 }
@@ -35,7 +38,8 @@ function exportForSync({ db }) {
 }
 function importFromSync({ db }, owner, value) {
   if (value !== null && !(isPlainObject(value) && typeof value.enabled === 'boolean')) throw Object.assign(new Error('INVALID_SYNC_VALUE'), { statusCode: 400 });
-  writeState(db, KEY, value && value.enabled === false ? { enabled: false } : null);
+  // The app `learn` follows what arrived (a choice made on an engine that has no apps list), then this row is written.
+  require('./apps-enabled').setLearn(db, !(value && value.enabled === false));
 }
 
 // The switch of this server's database, for the pieces that run by themselves.

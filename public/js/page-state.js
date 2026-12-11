@@ -28,10 +28,12 @@
     'h5-task-list-tab', 'h5-columns', 'h5-sidebar-collapsed', 'h5-design-outline', 'h5-attention-collapsed', 'h5-attention-add-on', 'h5-attention-view', 'h5-attention-cal-view', 'h5-listen-position', 'h5-create-on', 'h5-create-start', 'new-session-backend', 'h5-mindmap-last',
     'h5-task-list-filter', 'h5-tasks-expanded',
     'ta-saved-commands-used', 'h5-mindmap-list-folded', 'word-translate', 'ta-lang', 'ta-start-commands',
+    'h5-apps-pinned',
   ];
   // Kept on the server as JSON (not as the text the browser keeps), so the server can merge it: the recency of saved commands, per command, and the
-  // recent initial commands of a new terminal (scripts/h5-shell/start-commands.mjs).
-  const JSON_KEYS = new Set(['ta-saved-commands-used', 'ta-start-commands']);
+  // recent initial commands of a new terminal (scripts/h5-shell/start-commands.mjs), and the apps pinned to the bar and the rail: a flat map { <app id>: ms },
+  // positive for a pin and negative for an unpin, merged per app by the later time (`FLAT_SIGNED_MAPS` in services/page-state-merge.js).
+  const JSON_KEYS = new Set(['ta-saved-commands-used', 'ta-start-commands', 'h5-apps-pinned']);
   const toText = shared => (shared === null || shared === undefined ? null : typeof shared === 'string' ? shared : JSON.stringify(shared));
   const fromText = (name, text) => {
     if (text === null || !JSON_KEYS.has(name)) return text;

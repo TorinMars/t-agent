@@ -54,6 +54,8 @@ const ALLOWLIST = Object.freeze([
   { method: 'PUT', path: /^\/public-address\/settings$/, body: ['address'] },
   // The plugins of this device and the outcome of its last reconcile of the plugins every device installs (routes/plugin-market.js), and Retry of one.
   { method: 'GET', path: /^\/plugin-market\/status$/, body: null },
+  // Which apps are on, as that engine reads them (routes/apps.js; the read only: Manage apps tells an engine that does not have it yet, which ignores the choice).
+  { method: 'GET', path: /^\/apps$/, body: null },
   { method: 'POST', path: /^\/plugin-market\/retry\/[a-z0-9][a-z0-9-]{0,40}$/, body: [] },
   { method: 'GET', path: /^\/environment\/tools$/, body: null, timeoutMs: 30_000 },
   { method: 'POST', path: /^\/environment\/tools$/, body: [], timeoutMs: 30_000 },
@@ -97,6 +99,7 @@ function createEngineDeviceSettingsRouter(options = {}) {
     signIn = () => require('./sign-in-handover').createSettingsRouter(),
     publicAddress = () => require('./public-address').createPublicAddressRouter(),
     pluginMarket = () => require('./plugin-market').createPluginMarketRouter({ requireAuth: pass, clientOrigin: pass }),
+    apps = () => require('./apps').createAppsRouter({ requireAuth: pass, clientOrigin: pass }),
   } = options;
   const { effectiveWorkDir, saveWorkDir } = require('../services/work-dir');
   const router = express.Router();
@@ -129,6 +132,7 @@ function createEngineDeviceSettingsRouter(options = {}) {
   router.use('/sign-in-handover', signIn());
   router.use('/public-address', publicAddress());
   router.use('/plugin-market', pluginMarket());
+  router.use('/apps', apps());
   router.use('/attention/widget/settings', (req, res, next) => {
     const target = widget();
     if (!target) return res.status(404).json({ error: 'WIDGET_UNAVAILABLE' });

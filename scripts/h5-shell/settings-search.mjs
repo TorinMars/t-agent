@@ -36,6 +36,7 @@ export const PART_INFO = {
   'engine-name': { title: 'Devices', hint: 'The machines whose tasks and terminals this page shows, by name. To add one, link it below.', keywords: ['device list', 'rename', 'engine', 'restart', 'company computer', 'update'] },
   link: { title: 'Link a device', hint: 'Linked services see and operate each other’s tasks, terminals and sessions. Generate a code on one and join with it on the other.', keywords: ['pair', 'join', 'code', 'address', 'connect two devices'] },
   'peer-fs': { title: 'Sessions can read files on linked devices', keywords: ['file access', 'peer', 'read files'] },
+  'engine-exec': { title: 'Let the main engine run commands here', keywords: ['run commands', 'ssh', 'scp', 'remote command', 'copy files', 'main engine', 'recent runs'] },
   'sign-in': { title: 'Accept sign-in from linked devices', keywords: ['sign in', 'login', 'hand-over', 'code'] },
   'public-address': { title: 'Public address', hint: 'The address links use when you reach T-Agent through a reverse proxy.', keywords: ['proxy', 'reverse proxy', 'domain', 'url', 'VS Code', 'nginx', 'origin'] },
   'shared-rules': { title: 'Shared rules', hint: 'Claude rules for every linked device.', keywords: ['rules', 'CLAUDE.md', 'Claude', 'sync'] },

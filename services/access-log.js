@@ -21,7 +21,8 @@ const ALERT_GAP_MS = HOUR;
 const FAILED_WINDOW_MS = 10 * MINUTE;
 const FAILED_LIMIT = 5;
 const MAX_IPS_PER_DEVICE = 50;
-const KINDS = Object.freeze(['login_ok', 'login_failed', 'new_device', 'new_ip', 'revoked', 'blocked']);
+const KINDS = Object.freeze(['login_ok', 'login_failed', 'new_device', 'new_ip', 'revoked', 'blocked', 'engine_exec', 'engine_copy']);
+const ACTIVITY_DETAIL_MAX = 600; // a command or a copy of a linked engine (services/engine-exec.js): one line with who, where, what and how it ended
 const DEVICE_ID = /^[A-Za-z0-9_-]{8,64}$/;
 const ALERTS_KEY = 'access_alerts_v1'; // { enabled } (settings sync group access-alerts), on by default
 const ALERTS_GROUP = 'access-alerts';
@@ -74,9 +75,15 @@ function createAccessLog({ db, now = Date.now, attention = () => null, mode = ()
   }
   startedAt();
 
-  function event(kind, { deviceId = '', ip = '', detail = '' } = {}) {
+  function event(kind, { deviceId = '', ip = '', detail = '', max = 160 } = {}) {
     if (!KINDS.includes(kind)) throw new Error(`unknown access event ${kind}`);
-    return Number(insertEvent.run(now(), deviceId || '', ip || '', kind, oneLine(detail, 160)).lastInsertRowid);
+    return Number(insertEvent.run(now(), deviceId || '', ip || '', kind, oneLine(detail, max)).lastInsertRowid);
+  }
+  // A command run on this engine for the main engine, or one sent from here, and a file copy (services/engine-exec.js, "Running commands on linked
+  // engines" in docs/design/engine-exec.md): the line says who, which engine, the command (cut), the folder, how it ended, how long and how many bytes.
+  function engineActivity({ kind, detail }) {
+    if (kind !== 'engine_exec' && kind !== 'engine_copy') throw new Error(`unknown engine activity ${kind}`);
+    return event(kind, { detail, max: ACTIVITY_DETAIL_MAX });
   }
 
   // ---- The switch "Alert me about new devices" ----
@@ -345,7 +352,7 @@ function createAccessLog({ db, now = Date.now, attention = () => null, mode = ()
   }
 
   return {
-    seen, onRequest, loginOk, loginFailed, isRevoked, devices, device, events, rename, confirm, revoke, forget, ipNote, prune, watchAttention,
+    seen, onRequest, loginOk, loginFailed, engineActivity, isRevoked, devices, device, events, rename, confirm, revoke, forget, ipNote, prune, watchAttention,
     alertsEnabled, setAlertsEnabled, startedAt, mode,
   };
 }

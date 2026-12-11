@@ -27,6 +27,11 @@ const ALLOWLIST = Object.freeze([
   { method: 'PUT', path: /^\/auth\/settings$/, body: ['work_dir'] },
   { method: 'GET', path: /^\/peer-fs\/settings$/, body: null },
   { method: 'PUT', path: /^\/peer-fs\/settings$/, body: ['enabled'] },
+  // The switch of running commands from the main engine, and the runs of that device (routes/engine-exec.js).
+  { method: 'GET', path: /^\/engine-exec\/settings$/, body: null },
+  { method: 'PUT', path: /^\/engine-exec\/settings$/, body: ['enabled'] },
+  { method: 'GET', path: /^\/engine-exec\/recent$/, body: null },
+  { method: 'POST', path: /^\/engine-exec\/recent\/[A-Za-z0-9]{1,40}\/stop$/, body: [] },
   { method: 'GET', path: /^\/agent-skills$/, body: null },
   { method: 'POST', path: new RegExp(`^/agent-skills/${SKILL_NAME}/install$`), body: [], timeoutMs: 60_000 },
   // T-Agent's own Claude Code of that device (routes/claude-code.js): its status, the install (a minute or more, in the background) and the choice of `claude`.
@@ -83,6 +88,7 @@ function createEngineDeviceSettingsRouter(options = {}) {
     db = require('../db'),
     owner = () => require('../services/single-user').ensureSingleUser(),
     peerFsSettings = () => require('./peer-fs').createPeerFsSettingsRouter(),
+    engineExecPage = () => require('./engine-exec').createEngineExecPageRouter(),
     agentSkills = () => require('./agent-skills').createAgentSkillsRouter({ requireAuth: pass, clientOrigin: pass }),
     claudeCode = () => require('./claude-code').createClaudeCodeRouter({ requireAuth: pass, clientOrigin: pass }),
     widget = () => widgetRouter,
@@ -115,6 +121,7 @@ function createEngineDeviceSettingsRouter(options = {}) {
     catch (error) { res.status(error.status || 400).json(error.body || { error: 'INVALID_WORK_DIRECTORY' }); }
   });
   router.use('/peer-fs', peerFsSettings());
+  router.use('/engine-exec', engineExecPage());
   router.use('/agent-skills', agentSkills());
   router.use('/claude-code', claudeCode());
   router.use('/device-tier', deviceTier());

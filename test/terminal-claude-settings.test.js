@@ -110,10 +110,10 @@ test('what the removed rules and skills sync left on a receiver is not injected'
   assert.equal(settings.statusLine, undefined);
 });
 
-test('with peer file access the permission holds the peer tools only', () => {
+test('with peer file access the permission holds the read-only peer tools only (run_command and write_file ask as any command does)', () => {
   setState({ role: 'receive', following: SOURCE });
   writeShared(RECEIVED);
   const settings = sessionSettings({ peer: true });
   assert.deepEqual(Object.keys(settings).sort(), ['hooks', 'permissions']);
-  assert.deepEqual(settings.permissions, { allow: ['mcp__t-agent-peers'] });
+  assert.deepEqual(settings.permissions, { allow: ['list_engines', 'list_dir', 'read_file', 'search'].map(tool => `mcp__t-agent-peers__${tool}`) });
 });

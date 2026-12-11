@@ -30,6 +30,7 @@ const IP_NOTES = {
 };
 const KINDS = {
   login_ok: 'Signed in', login_failed: 'Wrong code', new_device: 'New device', new_ip: 'New address', revoked: 'Signed out from Settings', blocked: 'Refused: signed out device',
+  engine_exec: 'Command on a linked engine', engine_copy: 'File copy to or from a linked engine',
 };
 const DAY = 86400000;
 

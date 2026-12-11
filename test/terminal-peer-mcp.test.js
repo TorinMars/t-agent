@@ -89,7 +89,8 @@ test('with the switch on a Claude terminal gets the t-agent-peers MCP server; th
   assert.ok(!expand(pty.input[0], env).includes(env.TA_HOOK_TOKEN), 'the expanded command line (what ps shows) has no token');
   const settings = JSON.parse(env.TA_CLAUDE_SETTINGS);
   assert.deepEqual(Object.keys(settings), ['hooks', 'permissions']);
-  assert.deepEqual(settings.permissions, { allow: ['mcp__t-agent-peers'] }, 'the read-only peer tools do not ask each time');
+  assert.deepEqual(settings.permissions, { allow: ['list_engines', 'list_dir', 'read_file', 'search'].map(tool => `mcp__t-agent-peers__${tool}`) },
+    'the read-only peer tools do not ask each time; run_command and write_file are left to Claude\'s own permission prompt');
   terminal.controlSession(task.id, 'delete', row.terminal_id);
 });
 

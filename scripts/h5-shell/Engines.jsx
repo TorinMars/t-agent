@@ -19,6 +19,7 @@ import { Icon } from './Icons.jsx';
 import { ServiceLinksSection, UnlinkDialog, linkEngineKey, readLinks } from './ServiceLinks.jsx';
 import { RestartButton, restartInfo } from './Restart.jsx';
 import { PeerFsSwitch } from './PeerFs.jsx';
+import { EngineExecSwitch } from './EngineExec.jsx';
 import { SignInOnButton, SignInSwitch } from './SignInHandover.jsx';
 import { PublicAddress } from './PublicAddress.jsx';
 import { RemoteAccessSection } from './RemoteAccess.jsx';
@@ -739,6 +740,7 @@ export function DeviceGroups({ state, ui, infoRequest = null, request = null }) 
         </InTab>
         <InTab part="link"><ServiceLinksSection state={state} ui={ui} version={linksVersion} opened={opened} onChanged={onLinksChanged} /></InTab>
         <InTab part="peer-fs"><PeerFsSwitch opened={opened} /></InTab>
+        <InTab part="engine-exec"><EngineExecSwitch opened={opened} /></InTab>
         <InTab part="sign-in"><SignInSwitch opened={opened} /></InTab>
         {environment}
         <InTab part="advanced">

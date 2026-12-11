@@ -16,7 +16,7 @@ Which devices use this server, from which address, and the sign-ins, so the pers
 | --- | --- |
 | `access_devices` | one per device id: `name` (derived once from the User-Agent: "iPhone · Safari", "Mac · Chrome", "T-Agent Mac App" for the app's `T-AgentApp/<version>`; the raw User-Agent is never kept), `custom_name` (Rename), `first_seen`, `last_seen`, `last_ip`, `confirmed`, `revoked_at`, `alerted_at`, `attention_id` (its open alert). The session count is read from the `sessions` table. |
 | `access_device_ips` | the addresses a device was seen from (the newest 50 per device), for the "new address" rule and the count in the list. |
-| `access_events` | `at`, `device_id`, `ip`, `kind` (`login_ok`, `login_failed`, `new_device`, `new_ip`, `revoked`, `blocked`), `detail` (a short English line). |
+| `access_events` | `at`, `device_id`, `ip`, `kind` (`login_ok`, `login_failed`, `new_device`, `new_ip`, `revoked`, `blocked`, and `engine_exec` / `engine_copy`: a command run, or a file copied, on or from a linked engine, one line each with `detail` up to 600 characters, written by `engineActivity()` of `services/access-log.js`; they have no device or address, see [engine-exec.md](engine-exec.md)), `detail` (a short English line). |
 
 **What is written.** Not every request: a device's row is touched at most once per 10 minutes for the same address (in memory), and an event only for the kinds above. Never a request body, token, code, recovery code or terminal text. Events, and addresses not seen since, are deleted after 90 days (at start and once a day, `startRetention`, the same pattern as the usage data); the devices stay until forgotten.
 

@@ -49,6 +49,7 @@ async function openPage(browser, { touch }) {
   page.on('pageerror', error => pageErrors.push(`${currentCase}: ${error.message}`));
   const server = createServer();
   await page.addInitScript(() => {
+    try { localStorage.setItem('h5-apps-pinned', JSON.stringify({ maps: 1 })); } catch { /* none */ } // Mind maps is pinned: the phone bar shows the first pin ("Built in step 6" in docs/design/apps-and-navigation.md)
     window.sockets = [];
     window.WebSocket = class {
       constructor(url) { this.url = url; this.readyState = 0; this.sent = []; window.sockets.push(this); setTimeout(() => { this.readyState = 1; this.onopen?.(); }, 0); }

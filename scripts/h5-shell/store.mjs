@@ -106,6 +106,7 @@ export const initialState = () => ({
   // maps none. Read it with `isApp` / `appTarget` below; the wrappers openLearn, openPrototypes, openMail and openMindmaps (and their close twins) stay the doors.
   // "Built in step 2" in docs/design/apps-and-navigation.md.
   app: null,
+  appPins: [], // the apps pinned to the bar and the rail, in the order of their pin time (apps-nav.mjs; the first is on the phone bar, the first three on the wide rail)
   learnEnabled: true, // the shared switch "English learning" (GET /api/learn/enabled, h5.js `loadLearnEnabled`): off hides the Learn destination everywhere and closes the page; true until the first answer
   // The search and command bar (CommandBar.jsx, "Built in step 4" in docs/design/apps-and-navigation.md): `{ seq }` while it is open, else null. `ui.actions.openCommandBar` and
   // `closeCommandBar` (entry.jsx) are the doors: the header's search icon, Ctrl or Cmd+K and the pull down of a phone (CommandGestures.jsx).

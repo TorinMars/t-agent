@@ -5,7 +5,7 @@
 
 ## The Learn page
 
-- **Destination**: "Learn" in the navigation rail after Mind maps (`#h5-nav-learn`) and in the phone's bottom navigation after Mind maps
+- **Destination**: "Learn" is an item of the navigation rail (`#h5-nav-learn`) and of the phone's bottom navigation (`#h5-bnav-learn`) only while it is pinned (the bar shows the first pin, the rail up to three; "Built in step 6" in apps-and-navigation.md; it is otherwise reached from search or All apps). Before step 6 it stood in the rail after Mind maps and in the bar after Mind maps
   (`#h5-bnav-learn`), library icon `read` (an open book). `state.app` with id `learn` (store; "Built in step 2" in `apps-and-navigation.md`), `ui.actions.openLearn()` / `closeLearn()` (h5.js);
   `railView` / `phoneView` in `columns.mjs` mark it current; any other destination (or Settings) closes it first; Sessions returns. See
   [page-navigation.md](page-navigation.md).

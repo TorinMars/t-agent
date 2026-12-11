@@ -71,7 +71,7 @@ export function startNeeds(ui, { t = text => text, pane = false, apple = false, 
     tipTimer = setTimeout(() => {
       tipTimer = 0;
       const now = ui.get();
-      if (now.needsOpen || modalOpen() || !due(now)) return; // not now: the next change looks again
+      if (now.needsOpen || modalOpen() || (now.notices && now.notices.length) || !due(now)) return; // not now (a dialog, or another notice: "The bar has changed" and this tip take turns): the next change looks again
       if (seen()) { tipShown = true; return; }
       tipShown = true;
       writeShared(NEEDS_TIP_KEY, '1');

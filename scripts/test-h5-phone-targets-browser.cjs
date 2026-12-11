@@ -242,7 +242,9 @@ async function openTerminal(page, title = 'Terminal 1') {
 }
 async function toSettings(page) { await closeTasks(page); await tap(page, '#h5-bnav-settings'); await page.locator('#h5-settings').waitFor(); await settled(page); }
 async function toAttention(page) { await closeTasks(page); await tap(page, '#h5-attention'); await page.locator('#h5-attention-sheet .h5-attention-row').first().waitFor(); await settled(page); }
-async function toLearn(page) { await closeTasks(page); await tap(page, '#h5-bnav-learn'); await page.locator('#h5-learn-due').waitFor(); await settled(page); }
+// The bar shows the first pin only ("Built in step 6" in docs/design/apps-and-navigation.md): a screen pins the app it taps.
+const pinOnBar = (page, id) => page.evaluate(app => window.H5UI.set({ appPins: [app] }), id);
+async function toLearn(page) { await closeTasks(page); await pinOnBar(page, 'learn'); await tap(page, '#h5-bnav-learn'); await page.locator('#h5-learn-due').waitFor(); await settled(page); }
 
 // Each screen starts on a fresh page and brings it to the state to measure.
 const SCREENS = [
@@ -265,8 +267,8 @@ const SCREENS = [
   ['runs of a task', async page => { await toAttention(page); await tap(page, '#h5-attention-body .h5-attention-row[data-key="local:11"] .h5-attention-open'); await page.locator('#h5-attention-runs-failed').scrollIntoViewIfNeeded(); }],
   ['calendar', async page => { await toAttention(page); await tap(page, '#h5-attention-view [data-value="calendar"]'); await page.locator('#h5-attention-calendar').waitFor(); }],
   ['New event', async page => { await toAttention(page); await tap(page, '#h5-attention-view [data-value="calendar"]'); await page.locator('#h5-attention-calendar').waitFor(); await tap(page, '[aria-label="New event"]'); await page.locator('#h5-cal-new-close').waitFor(); }],
-  ['mind map list', async page => { await closeTasks(page); await tap(page, '#h5-bnav-maps'); await page.locator('#mm-new').waitFor(); }],
-  ['a mind map', async page => { await closeTasks(page); await tap(page, '#h5-bnav-maps'); await page.locator('#mm-new').waitFor(); await page.getByText('Release plan').first().tap(); await page.locator('.mm-canvas .me-tpc').first().waitFor(); }],
+  ['mind map list', async page => { await closeTasks(page); await pinOnBar(page, 'maps'); await tap(page, '#h5-bnav-maps'); await page.locator('#mm-new').waitFor(); }],
+  ['a mind map', async page => { await closeTasks(page); await pinOnBar(page, 'maps'); await tap(page, '#h5-bnav-maps'); await page.locator('#mm-new').waitFor(); await page.getByText('Release plan').first().tap(); await page.locator('.mm-canvas .me-tpc').first().waitFor(); }],
   ['Settings', async page => toSettings(page)],
   ...['info', 'connection', 'translation', 'sound-vibration', 'alibaba-cloud', 'plugins', 'usage-data'].map(group => [`Settings ${group}`, async page => { await toSettings(page); await openGroup(page, group); }]),
   ['All apps', async page => { await closeTasks(page); await page.evaluate(() => window.H5UI.actions.openAllApps()); await page.locator('#h5-all-apps-grid .h5-all-apps-tile').first().waitFor(); await settled(page); }],

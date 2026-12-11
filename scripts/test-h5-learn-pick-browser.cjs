@@ -101,6 +101,7 @@ async function openPage(browser, { viewport, touch = false }) {
   page.on('pageerror', error => pageErrors.push(error.message));
   await page.addInitScript(() => {
     localStorage.setItem('h5-columns', JSON.stringify({ on: false }));
+    localStorage.setItem('h5-apps-pinned', JSON.stringify({ learn: 1, maps: 2, protos: 3 })); // Learn is pinned (the phone bar shows the first pin, the rail up to three; "Built in step 6" in docs/design/apps-and-navigation.md)
     window.WebSocket = class {
       constructor(url) { this.url = url; this.readyState = 0; setTimeout(() => { this.readyState = 1; this.onopen?.(); }, 0); }
       send() {}

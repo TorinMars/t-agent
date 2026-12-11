@@ -7,8 +7,9 @@
 //   mocked delivery and shows the capsule; a push from outside shows within the poll; Copy link, Delete.
 // - A hostile screen: fetch, XHR, form, top navigation, window.parent.document, an external image and a script of its own all fail, and nothing of it
 //   leaks into the page's DOM.
-// - 390x844 (touch): the phone layout (a full-screen page with its back button, the device menu, the overview, the comments sheet; every tap target of the list, the viewer and the comments at least 44px) and, with Learn on, the Prototypes row
-//   in the task drawer instead of a sixth item of the bottom bar; with Learn off the bar item.
+// - 390x844 (touch): the phone layout (a full-screen page with its back button, the device menu, the overview, the comments sheet; every tap target of the list, the viewer and the comments at least 44px). Prototypes
+//   is the pinned app of the bar (the item `#h5-bnav-protos`; no drawer row any more); not pinned it is not in the bar, and with Learn pinned first and then off the next pin takes its place
+//   ("Built in step 6" in docs/design/apps-and-navigation.md).
 // H5_SHOT_DIR=<dir> saves the screenshots (3x on the phone).
 const { chromium } = require('playwright');
 const fs = require('node:fs');
@@ -81,15 +82,16 @@ const call = async (api, method, url, body) => {
   return { status: res.status, body: text ? JSON.parse(text) : null };
 };
 
-async function openPage(browser, api, { viewport, touch = false, learn = true, reduced = false }) {
+async function openPage(browser, api, { viewport, touch = false, learn = true, reduced = false, pins = { protos: 1, maps: 2, learn: 3 } }) {
   const context = await browser.newContext({ viewport, ...(reduced ? { reducedMotion: 'reduce' } : {}), ...(touch ? { isMobile: true, hasTouch: true } : {}), ...(SHOTS ? { deviceScaleFactor: touch ? 3 : 1 } : {}) });
   const page = await context.newPage();
   page.on('pageerror', error => pageErrors.push(error.message));
   const requests = [];
   page.on('request', request => requests.push(request.url()));
-  await page.addInitScript(() => {
+  await page.addInitScript(pinned => {
     if (window.top !== window) return; // the sandboxed screens get the page's mocks too (init scripts run in every frame): they have no localStorage
     localStorage.setItem('h5-columns', JSON.stringify({ on: false }));
+    localStorage.setItem('h5-apps-pinned', JSON.stringify(pinned)); // the pinned apps: the rail shows up to three, the phone bar the first
     window.sockets = [];
     window.WebSocket = class {
       constructor(url) { this.url = url; this.readyState = 0; this.sent = []; window.sockets.push(this); setTimeout(() => { this.readyState = 1; this.onopen?.(); }, 0); }
@@ -101,7 +103,7 @@ async function openPage(browser, api, { viewport, touch = false, learn = true, r
       constructor(url) { super(); this.url = url; this.readyState = 0; setTimeout(() => { this.readyState = 1; const event = new Event('open'); this.onopen?.(event); this.dispatchEvent(event); }, 50); }
       close() { this.readyState = 2; }
     };
-  });
+  }, pins);
   await page.addInitScript(() => { // the animations of ours ("h5-motion:<kind>", motion.mjs) that the page starts, for the motion checks
     if (window.top !== window) return;
     const animate = Element.prototype.animate;
@@ -404,13 +406,15 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
       await call(api, 'POST', `/${made.id}/comments`, { screen: 'home', x: 0.4, y: 0.2, text: 'Larger title please' });
       const { context, page, requests } = await openPage(browser, api, { viewport: { width: 390, height: 844 }, touch: true, learn: true });
       await page.locator('#h5-bnav').waitFor({ state: 'visible' });
+      await page.waitForFunction(() => document.getElementById('h5-bnav-protos'));
       const bar = await page.evaluate(() => [...document.querySelectorAll('#h5-bnav a:not(#h5-bnav-needs), #h5-bnav button:not(#h5-bnav-needs)')].map(el => el.id));
-      assert.equal(bar.length, 5, 'five destinations, as MD2 allows at most');
-      assert.ok(!bar.includes('h5-bnav-protos'), 'Learn on: Prototypes is not in the bar');
+      assert.deepEqual(bar, ['h5-bnav-sessions', 'h5-attention', 'h5-bnav-protos', 'h5-bnav-settings'], 'Prototypes is the pinned app of the bar (the first pin)');
       await openDrawer(page);
-      assert.equal(await text(page, '#h5-tasks-protos'), 'Prototypes', 'the labelled row of the drawer');
+      assert.equal(await page.locator('#h5-tasks-protos, #h5-tasks-nav').count(), 0, 'no Prototypes row in the drawer any more');
       await shot(page, 'drawer-390');
-      await page.locator('#h5-tasks-protos').tap();
+      await page.evaluate(() => window.H5UI.actions.closeTasks());
+      await page.locator('#h5-tasks .MuiDrawer-paper').waitFor({ state: 'hidden' });
+      await page.locator('#h5-bnav-protos').tap();
       await page.locator(`#h5-proto-row-${made.id}`).waitFor({ state: 'visible' });
       assert.ok((await motionOf(page)).some(id => id.startsWith('h5-motion:page-in@')), 'the page fades through in on a phone');
       assert.equal(await page.evaluate(() => window.H5UI.get().tasksOpen), false, 'the drawer closed');
@@ -507,13 +511,19 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
         await calm.context.close();
       }
 
-      // Learn off: the destination is in the bar, after Mind maps.
-      const off = await openPage(browser, api, { viewport: { width: 390, height: 844 }, touch: true, learn: false });
+      // Learn pinned first: it holds the bar's place and Prototypes is not in the bar (it is in search and All apps).
+      const first = await openPage(browser, api, { viewport: { width: 390, height: 844 }, touch: true, learn: true, pins: { learn: 1, protos: 2 } });
+      await first.page.locator('#h5-bnav').waitFor({ state: 'visible' });
+      await first.page.waitForFunction(() => document.getElementById('h5-bnav-learn'));
+      assert.equal(await first.page.locator('#h5-bnav-protos').count(), 0, 'the bar has one place: the first pin');
+      await first.context.close();
+      // Learn off: its pin leaves the bar at once, and the next pin, Prototypes, is the bar's app.
+      const off = await openPage(browser, api, { viewport: { width: 390, height: 844 }, touch: true, learn: false, pins: { learn: 1, protos: 2 } });
       await off.page.locator('#h5-bnav').waitFor({ state: 'visible' });
-      await off.page.waitForFunction(() => !document.getElementById('h5-bnav-learn'));
-      assert.deepEqual(await off.page.evaluate(() => [...document.querySelectorAll('#h5-bnav a:not(#h5-bnav-needs), #h5-bnav button:not(#h5-bnav-needs)')].map(el => el.id)), ['h5-bnav-sessions', 'h5-attention', 'h5-bnav-maps', 'h5-bnav-protos', 'h5-bnav-settings']);
+      await off.page.waitForFunction(() => !document.getElementById('h5-bnav-learn') && document.getElementById('h5-bnav-protos'));
+      assert.deepEqual(await off.page.evaluate(() => [...document.querySelectorAll('#h5-bnav a:not(#h5-bnav-needs), #h5-bnav button:not(#h5-bnav-needs)')].map(el => el.id)), ['h5-bnav-sessions', 'h5-attention', 'h5-bnav-protos', 'h5-bnav-settings']);
       await openDrawer(off.page);
-      assert.equal(await off.page.locator('#h5-tasks-protos').count(), 0, 'Learn off: no drawer row');
+      assert.equal(await off.page.locator('#h5-tasks-protos').count(), 0, 'no drawer row');
       await off.page.evaluate(() => window.H5UI.actions.closeTasks());
       await off.page.locator('#h5-tasks .MuiDrawer-paper').waitFor({ state: 'hidden' });
       await off.page.locator('#h5-bnav-protos').tap();

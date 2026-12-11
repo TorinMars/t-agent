@@ -24,6 +24,7 @@ import './upload-model.mjs';
 import './waiting.mjs';
 import './Columns.jsx';
 import './apps-recent.mjs';
+import './apps-nav.mjs';
 import './lazy-screens.jsx';
 import './usage-track.mjs';
 import './usage-time.mjs';

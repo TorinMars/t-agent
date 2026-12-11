@@ -1,12 +1,12 @@
 // The page's navigation rail and session header in the single view (Columns.jsx `NavRail`, Header.jsx), and the phone's task drawer with its
 // destinations (TaskDrawer.jsx `TaskDrawer`, `DrawerNav`), in real Chromium with every route mocked. See "Navigation rail", "Page layout",
 // "Session header" and "Phone drawer" in docs/design/page-navigation.md.
-// - 1440x900: the rail at the left edge (a "Views" landmark, 72px, the whole height) with Sessions, Columns, Attention, Mind maps, then Update and
-//   Settings; the layout right of it (task list 304px, then the 48px header); `aria-current` following the view (single view, Settings, the columns
+// - 1440x900: the rail at the left edge (a "Views" landmark, 72px, the whole height) with Sessions, Columns, Attention, a divider, the pinned apps (Mind maps,
+//   Prototypes and Learn here; none without a pin), then Update and Settings; the layout right of it (task list 304px, then the 48px header); `aria-current` following the view (single view, Settings, the columns
 //   view and its Mind maps tab, back); Attention toggling the T-Attention panel with its badge; Settings closed by another destination; arrow keys,
 //   Home and End; the header's "More" menu (Refresh the page only) and no Update or columns switch in the header; the folded sidebar.
 // - 390x844 (touch): no rail; the 56px app bar with the menu button, "More" with the terminal width, Refresh the page and Update (which opens the update dialog); the drawer
-//   from the left at min(320px, 100vw - 56px) over a scrim, the page not moved, and below the list only the Prototypes row (the other destinations are in the bottom navigation, which is full with Learn on).
+//   from the left at min(320px, 100vw - 56px) over a scrim, the page not moved, and nothing below the list (the destinations are in the bottom navigation; Prototypes is reached from search, All apps or a pin).
 // H5_SHOT_DIR=<dir> saves the wide page and the open drawer.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
@@ -28,12 +28,13 @@ const ATTENTION = [
 const UPDATE = { status: 'available', local_version: '1.0.0', remote_version: '2.0.0', boot_id: 'b1', install_type: 'git', is_update_admin: true, log: [] };
 const pageErrors = [];
 
-async function openPage(browser, { viewport, touch = false }) {
+async function openPage(browser, { viewport, touch = false, pins = { maps: 1, protos: 2, learn: 3 } }) {
   const context = await browser.newContext({ viewport, ...(touch ? { isMobile: true, hasTouch: true } : {}), ...(SHOTS ? { deviceScaleFactor: 2 } : {}) });
   const page = await context.newPage();
   page.on('pageerror', error => pageErrors.push(error.message));
-  await page.addInitScript(() => {
+  await page.addInitScript(pinned => {
     localStorage.setItem('h5-columns', JSON.stringify({ on: false }));
+    if (pinned) localStorage.setItem('h5-apps-pinned', JSON.stringify(pinned)); // the pinned apps (the rail shows up to three, in the order of the pins)
     window.sockets = [];
     window.WebSocket = class {
       constructor(url) { this.url = url; this.readyState = 0; this.sent = []; window.sockets.push(this); setTimeout(() => { this.readyState = 1; this.onopen?.(); }, 0); }
@@ -45,7 +46,7 @@ async function openPage(browser, { viewport, touch = false }) {
       constructor(url) { super(); this.url = url; this.readyState = 0; setTimeout(() => { this.readyState = 1; const event = new Event('open'); this.onopen?.(event); this.dispatchEvent(event); }, 50); }
       close() { this.readyState = 2; }
     };
-  });
+  }, pins);
   await page.addInitScript(activityStreamMock);
   await page.route(`${ORIGIN}/**`, async route => {
     const url = new URL(route.request().url());
@@ -104,7 +105,8 @@ async function openTerminal(page, task, terminal, how = 'click') {
       assert.deepEqual(await rect(page, '#h5-columns-nav'), { x: 0, y: 0, w: 72, h: 900, right: 72 }, 'the rail: 72px at the left edge, the whole height');
       assert.equal(await page.evaluate(() => document.documentElement.hasAttribute('data-nav-rail')), true);
       assert.deepEqual(await nav.evaluate(el => [...el.querySelectorAll('.h5-nav-item, #h5-update')].map(node => node.id)),
-        ['h5-nav-sessions', 'h5-nav-columns', 'h5-nav-attention', 'h5-nav-maps', 'h5-nav-protos', 'h5-nav-learn', 'h5-update', 'h5-nav-settings'], 'the destinations, then Update and Settings');
+        ['h5-nav-sessions', 'h5-nav-columns', 'h5-nav-attention', 'h5-nav-maps', 'h5-nav-protos', 'h5-nav-learn', 'h5-update', 'h5-nav-settings'], 'the core, the pinned apps, then Update and Settings');
+      assert.equal(await page.locator('#h5-columns-nav .h5-nav-divider').count(), 1, 'one divider, before the pinned apps');
       for (const [id, label] of [['h5-nav-sessions', 'Sessions'], ['h5-nav-columns', 'Columns'], ['h5-nav-maps', 'Mind maps'], ['h5-nav-learn', 'Learn']]) {
         assert.equal(await page.locator(`#${id}`).getAttribute('aria-label'), label);
         assert.equal(await page.locator(`#${id} .h5-nav-label`).textContent(), label, `${label}: a caption label under the icon`);
@@ -233,6 +235,16 @@ async function openTerminal(page, task, terminal, how = 'click') {
       await context.close();
     }
 
+    // ── 1440x900 with nothing pinned: the core only, no divider ──
+    {
+      const { context, page } = await openPage(browser, { viewport: { width: 1440, height: 900 }, pins: null });
+      await page.locator('#h5-columns-nav').waitFor({ state: 'visible' });
+      assert.deepEqual(await page.locator('#h5-columns-nav').evaluate(el => [...el.querySelectorAll('.h5-nav-item, #h5-update')].map(node => node.id)),
+        ['h5-nav-sessions', 'h5-nav-columns', 'h5-nav-attention', 'h5-update', 'h5-nav-settings'], 'no pin: Sessions, Columns, Attention, then Update and Settings');
+      assert.equal(await page.locator('#h5-columns-nav .h5-nav-divider').count(), 0, 'no divider without a pinned app');
+      await context.close();
+    }
+
     // ── 390x844 (touch): no rail; the app bar; the drawer ──
     {
       const { context, page } = await openPage(browser, { viewport: { width: 390, height: 844 }, touch: true });
@@ -287,10 +299,8 @@ async function openTerminal(page, task, terminal, how = 'click') {
       assert.equal(await page.evaluate(() => document.body.classList.contains('h5-tasks-open')), true);
       assert.equal((await rect(page, '#h5-app')).x, 0, 'the page stays where it is');
       assert.equal(await page.locator('#h5-task-backdrop').evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0.32)', 'the MD2 scrim');
-      // The destinations are in the bottom navigation (scripts/test-h5-bottom-nav-browser.cjs), not below the list; with Learn on the bar is full, so
-      // Prototypes is the one row below the list (scripts/test-h5-prototypes-browser.cjs).
-      assert.deepEqual(await page.locator('#h5-tasks-nav').evaluate(el => [...el.querySelectorAll('.MuiListItemButton-root')].map(node => node.id)), ['h5-tasks-protos'],
-        'below the list only the Prototypes row (no Mind maps or Settings rows)');
+      // The destinations are in the bottom navigation (scripts/test-h5-bottom-nav-browser.cjs), not below the list, and there is no Prototypes row any more.
+      assert.equal(await page.locator('#h5-tasks-nav, #h5-tasks-protos').count(), 0, 'nothing below the list (no Prototypes, Mind maps or Settings rows)');
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'nav-drawer-phone.png') });
       await context.close();
     }

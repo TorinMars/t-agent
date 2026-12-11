@@ -115,6 +115,7 @@ async function openPage(browser, { viewport, touch = false, speech = true, enabl
   page.on('pageerror', error => pageErrors.push(error.message));
   await page.addInitScript(withSpeech => {
     localStorage.setItem('h5-columns', JSON.stringify({ on: false }));
+    localStorage.setItem('h5-apps-pinned', JSON.stringify({ learn: 1, maps: 2, protos: 3 })); // Learn is pinned (the phone bar shows the first pin, the rail up to three; "Built in step 6" in docs/design/apps-and-navigation.md)
     window.sockets = [];
     window.WebSocket = class {
       constructor(url) { this.url = url; this.readyState = 0; this.sent = []; window.sockets.push(this); setTimeout(() => { this.readyState = 1; this.onopen?.(); }, 0); }
@@ -1147,11 +1148,11 @@ async function toTerminal(page) {
     const bnavIds = page => page.locator('#h5-bnav .h5-bnav-item').evaluateAll(items => items.map(item => item.id));
     const learnRead = (mock, count) => waitFor(() => mock.requests.filter(request => request.path === '/api/learn/enabled' && request.method === 'GET').length >= count, 'the switch was read');
     {
-      // Computer, on: Learn is the last destination; off: it is gone and the others keep their order.
+      // Computer, on: Learn is a pinned destination (the pins here are Learn, Mind maps, Prototypes: the first after the divider); off: it is gone and the others keep their order.
       const on = await openPage(browser, { viewport: { width: 1440, height: 900 } });
       await learnRead(on.mock, 1);
       const withLearn = await railIds(on.page);
-      assert.equal(withLearn.at(-1), 'h5-nav-learn', 'Learn is the last page destination');
+      assert.equal(withLearn.at(-3), 'h5-nav-learn', 'Learn is the first pinned destination');
       await on.context.close();
       const { context, page, mock } = await openPage(browser, { viewport: { width: 1440, height: 900 }, enabled: false });
       await learnRead(mock, 1);
@@ -1179,12 +1180,12 @@ async function toTerminal(page) {
       await on.context.close();
     }
     {
-      // Phone, off: five destinations in their order, filling the bar; Learn is not there, Prototypes is (after Mind maps; with Learn on it is a drawer row).
+      // Phone, off: four destinations filling the bar; Learn (the first pin) is not there, the next pin, Mind maps, is.
       const { context, page, mock } = await openPage(browser, { viewport: { width: 390, height: 844 }, touch: true, enabled: false });
       await learnRead(mock, 1);
       await waitFor(async () => (await ui(page, 'learnEnabled')) === false, 'the page knows the switch is off');
       await toTerminal(page); // the bar shows once a session is shown
-      assert.deepEqual(await bnavIds(page), ['h5-bnav-sessions', 'h5-attention', 'h5-bnav-maps', 'h5-bnav-protos', 'h5-bnav-settings']);
+      assert.deepEqual(await bnavIds(page), ['h5-bnav-sessions', 'h5-attention', 'h5-bnav-maps', 'h5-bnav-settings']);
       assert.equal(await page.locator('#h5-bnav-learn').count(), 0);
       const boxes = await page.locator('#h5-bnav .h5-bnav-item').evaluateAll(items => items.map(item => { const r = item.getBoundingClientRect(); return { x: Math.round(r.x), w: Math.round(r.width), h: Math.round(r.height) }; }));
       assert.ok(boxes.every(box => box.h === 56 && box.w >= 44 && box.x >= 0 && box.x + box.w <= 391), `the items fit the bar: ${JSON.stringify(boxes)}`);

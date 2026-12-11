@@ -142,6 +142,7 @@ async function openPage(browser, base, { viewport, touch = false, url = '/h5' })
   page.on('pageerror', error => pageErrors.push(error.message));
   await page.addInitScript(() => {
     try { localStorage.setItem('h5-columns', JSON.stringify({ on: false })); } catch { /* none */ }
+    localStorage.setItem('h5-apps-pinned', JSON.stringify({ learn: 1, maps: 2, protos: 3 })); // Learn is pinned (the phone bar shows the first pin, the rail up to three; "Built in step 6" in docs/design/apps-and-navigation.md)
     // No speech output: Dictation is left out of a series (as on a browser without voices).
     Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: undefined });
   });

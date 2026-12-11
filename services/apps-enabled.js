@@ -1,6 +1,6 @@
 'use strict';
 // "Enable and pin on the server" ("Server state" and "Migration" step 3 in docs/design/apps-and-navigation.md): which apps of the registry
-// (scripts/h5-shell/apps-registry.mjs) are on, the same on every engine and every device of the person, and which are pinned to the phone bar and the wide rail.
+// (lib/apps-registry.mjs) are on, the same on every engine and every device of the person, and which are pinned to the phone bar and the wide rail.
 //
 //   Stored    system_state `apps_enabled_v1` = { apps: { <id>: { on, at, by } } } (shared; settings sync group `apps-enabled`, a core group).
 //             `on` is the person's choice, `at` when it was made (ms), `by` the engine (instance id) that made it. No entry: the registry's `default`.
@@ -31,7 +31,7 @@ const MAX_APPS = 200;
 
 const fault = (code, message, statusCode) => Object.assign(new Error(message), { code, statusCode });
 // The registry is pure ESM data with no imports; Node 24 (the minimum, install.sh) loads it with require().
-const registry = () => require('../scripts/h5-shell/apps-registry.mjs');
+const registry = () => require('../lib/apps-registry.mjs');
 
 // ---- The stored value ----
 function cleanEntry(value) {

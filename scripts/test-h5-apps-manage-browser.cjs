@@ -19,7 +19,7 @@ const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 't
 const SHOTS = process.env.H5_SHOT_DIR || '';
 if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
 
-// The registry entries of the web page (scripts/h5-shell/apps-registry.mjs) as the stub of GET /api/apps lists them.
+// The registry entries of the web page (lib/apps-registry.mjs) as the stub of GET /api/apps lists them.
 const WEB_APPS = [
   ['sessions', 'Sessions', 'Tasks and terminals', 'core', 'terminalKeyboard'], ['columns', 'Columns', 'Sessions side by side', 'core', 'columns'],
   ['attention', 'Attention', 'Tasks that need you', 'core', 'attention'], ['maps', 'Mind maps', 'Outline notes and plans', 'app', 'mindmap'],

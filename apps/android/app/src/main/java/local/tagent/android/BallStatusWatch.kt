@@ -2,8 +2,10 @@ package local.tagent.android
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import local.tagent.android.core.BallStatus
 import local.tagent.android.core.BallVpn
 import local.tagent.android.core.EngineStore
@@ -12,10 +14,12 @@ import local.tagent.android.core.StatusPart
 
 /**
  * The states behind the floating ball's status on the edge ("Status on the edge" in docs/design/android-floating-ball.md), read in this process only: the live connection
- * of the notifications (NotificationService's published state), the VPN (VpnRuntime) and the app's own switches (the engine's preferences: signed in,
- * Notifications on, the login gone, the main engine asked for). FloatBallService starts it while the ball's window exists and its switch is on, and stops
+ * of the notifications (NotificationService's published state), the VPN (VpnRuntime), the app's own switches (the engine's preferences: signed in,
+ * Notifications on, the login gone, the main engine asked for) and skipping ads (the service's own state in this process, [SkipAdsRuntime], and Android's list of
+ * the accessibility services that are switched on). FloatBallService starts it while the ball's window exists and its switch is on, and stops
  * it when the window goes. App settings › Floating ball starts one while it is shown (its Status rows).
- * No timer and no polling: it is told of each change ([NotificationService.listen], [VpnRuntime.listen], a preferences listener) and posts one [changed] per
+ * No timer and no polling: it is told of each change ([NotificationService.listen], [VpnRuntime.listen], [SkipAdsRuntime.listen], a preferences listener, a content observer on
+ * `enabled_accessibility_services`: the person switching the service in Android's settings is heard, not looked for) and posts one [changed] per
  * burst of changes on the main thread. No network, no engine call, nothing written.
  */
 class BallStatusWatch(private val context: Context, private val changed: (BallStatus?) -> Unit) {
@@ -25,6 +29,12 @@ class BallStatusWatch(private val context: Context, private val changed: (BallSt
     private val report = Runnable { if (watching) changed(current(context)) }
     private val vpnChanged: () -> Unit = { schedule() }
     private val connectionChanged: (NotifyConnection) -> Unit = { schedule() }
+    private val skipChanged: () -> Unit = { schedule() }
+
+    // Android's list of the accessibility services that are switched on: told when the person turns a service on or off in Android's settings.
+    private val servicesObserver = object : ContentObserver(main) {
+        override fun onChange(selfChange: Boolean) = schedule()
+    }
 
     // Held here: SharedPreferences keeps its listeners only weakly.
     private val prefsChanged = SharedPreferences.OnSharedPreferenceChangeListener { _, key -> if (key == null || key in KEYS) schedule() }
@@ -34,6 +44,8 @@ class BallStatusWatch(private val context: Context, private val changed: (BallSt
         watching = true
         VpnRuntime.listen(vpnChanged)
         NotificationService.listen(connectionChanged)
+        SkipAdsRuntime.listen(skipChanged)
+        context.contentResolver.registerContentObserver(Settings.Secure.getUriFor(Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES), false, servicesObserver)
         prefs.registerOnSharedPreferenceChangeListener(prefsChanged)
         changed(current(context))
     }
@@ -43,6 +55,8 @@ class BallStatusWatch(private val context: Context, private val changed: (BallSt
         watching = false
         VpnRuntime.unlisten(vpnChanged)
         NotificationService.unlisten(connectionChanged)
+        SkipAdsRuntime.unlisten(skipChanged)
+        context.contentResolver.unregisterContentObserver(servicesObserver)
         prefs.unregisterOnSharedPreferenceChangeListener(prefsChanged)
         main.removeCallbacks(report)
     }
@@ -69,7 +83,7 @@ class BallStatusWatch(private val context: Context, private val changed: (BallSt
             }
             return BallStatus.of(
                 store.engine != null && store.notificationsEnabled, store.notifyNeedsSignIn, store.mainEngineOnly != null, NotificationService.state, vpn,
-                VpnRuntime.problem,
+                VpnRuntime.problem, SkipAdsRuntime.state(context),
             )
         }
 
@@ -88,6 +102,8 @@ class BallStatusWatch(private val context: Context, private val changed: (BallSt
                 StatusPart.Kind.VPN_STARTING -> context.getString(R.string.ball_status_vpn_starting)
                 StatusPart.Kind.VPN_STOPPING -> context.getString(R.string.ball_status_vpn_stopping)
                 StatusPart.Kind.VPN_STOPPED -> context.getString(R.string.ball_status_vpn_stopped, VpnRuntime.problem ?: "")
+                StatusPart.Kind.SKIP_ON -> context.getString(R.string.ball_status_skip_on)
+                StatusPart.Kind.SKIP_NEEDS_SERVICE -> context.getString(R.string.ball_status_skip_needs_service)
             }
         }
     }

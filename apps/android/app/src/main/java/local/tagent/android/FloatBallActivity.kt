@@ -14,19 +14,24 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
 import android.widget.LinearLayout
+import com.google.android.material.checkbox.MaterialCheckBox
 import android.widget.TextView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.slider.LabelFormatter
 import com.google.android.material.slider.Slider
-import local.tagent.android.core.BallEdge
+import local.tagent.android.core.Area
 import local.tagent.android.core.BallGestures
+import local.tagent.android.core.BallPart
 import local.tagent.android.core.BallSize
 import local.tagent.android.core.BallStatus
+import local.tagent.android.core.EdgeParts
 import local.tagent.android.core.FloatBallSettings
 import local.tagent.android.core.GestureAction
 import local.tagent.android.core.GestureAssignment
 import local.tagent.android.core.GestureSlot
 import local.tagent.android.core.LastPick
+import local.tagent.android.core.LineLook
+import local.tagent.android.core.PartLook
 import local.tagent.android.core.StatusScreen
 import local.tagent.android.core.Unavailable
 import local.tagent.android.core.way
@@ -90,19 +95,42 @@ class FloatBallActivity : SettingsScreen() {
             settings.show = toggle.isChecked
             FloatBallHub.settingsChanged()
         }
+        // The status on the edge: the switch, the three parts to show (checkboxes, enabled while the switch is on), the state in words, the legend of the line and
+        // the looks of a part (working does not need words: it is the light one).
+        val partRows = mutableListOf<Pair<Row, MaterialCheckBox>>()
         switchRow(getString(R.string.settings_float_ball_edge), getString(R.string.settings_float_ball_edge_detail), settings.statusEdge) { toggle ->
             settings.statusEdge = toggle.isChecked
             FloatBallHub.settingsChanged()
+            for ((item, box) in partRows) enablePart(item, box, toggle.isChecked)
+        }
+        for (part in BallPart.values()) {
+            val (title, detail) = partWords(part)
+            val box = MaterialCheckBox(this)
+            val item = row(getString(title), getString(detail))
+            box.isChecked = settings.statusShows(part)
+            box.contentDescription = getString(title)
+            (item.view as LinearLayout).addView(box)
+            item.view.setPaddingRelative(dp(32), item.view.paddingTop, item.view.paddingEnd, item.view.paddingBottom)
+            item.view.setOnClickListener { box.performClick() }
+            box.setOnClickListener {
+                settings.setStatusShows(part, box.isChecked)
+                FloatBallHub.settingsChanged()
+            }
+            enablePart(item, box, settings.statusEdge)
+            partRows += item to box
         }
         statusBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }.also { list.addView(it) }
         buildStatus()
-        // The two colours, each with a small drawing of the ball with that ring (working does not change the look, so it has no row).
-        for ((edge, title, detail) in listOf(
-            Triple(BallEdge.ORANGE, R.string.settings_float_ball_edge_orange, R.string.settings_float_ball_edge_orange_detail),
-            Triple(BallEdge.RED, R.string.settings_float_ball_edge_red, R.string.settings_float_ball_edge_red_detail),
+        legend()
+        // What each look means, each with a small drawing of the ball with all three arcs in that look.
+        for ((look, title, detail) in listOf(
+            Triple(PartLook.WORKING, R.string.settings_float_ball_edge_on, R.string.settings_float_ball_edge_on_detail),
+            Triple(PartLook.TRYING, R.string.settings_float_ball_edge_orange, R.string.settings_float_ball_edge_orange_detail),
+            Triple(PartLook.NEEDS_YOU, R.string.settings_float_ball_edge_red, R.string.settings_float_ball_edge_red_detail),
+            Triple(PartLook.OFF, R.string.settings_float_ball_edge_off, R.string.settings_float_ball_edge_off_detail),
         )) {
             val item = row(getString(title), getString(detail))
-            item.icon.setImageDrawable(LookIcon(edge))
+            item.icon.setImageDrawable(LookIcon(EdgeParts.all(look)))
             item.icon.visibility = View.VISIBLE
         }
         gestures(settings, on && granted and AccessibilityServiceInfo.CAPABILITY_CAN_TAKE_SCREENSHOT != 0)
@@ -128,7 +156,7 @@ class FloatBallActivity : SettingsScreen() {
         section(R.string.settings_float_ball_gestures)
         val now = settings.gestures
         row(getString(R.string.settings_float_ball_summary), summary(now)).icon.apply {
-            setImageDrawable(LookIcon(BallEdge.NONE))
+            setImageDrawable(LookIcon(null))
             visibility = View.VISIBLE
         }
         for (slot in GestureSlot.entries) {
@@ -319,7 +347,8 @@ class FloatBallActivity : SettingsScreen() {
 
     /**
      * The state in words, the same as the ring: "Nothing to show" with nothing on, one row while everything works, else one row for each part that does
-     * not (the worst first), each opening the screen that explains it (Notifications, or the VPN). Each row shows the ball as that part makes it look.
+     * not (the worst first), each opening the screen that explains it (Notifications, the VPN or Skip ads). Each row shows the ball as that part makes it look.
+     * The rows tell all three parts, whichever the checkboxes show on the ball: they are information, and a tap fixes the part.
      */
     private fun buildStatus() {
         val box = statusBox ?: return
@@ -332,13 +361,13 @@ class FloatBallActivity : SettingsScreen() {
                 now.problems.isEmpty() -> {
                     val words = now.parts.joinToString(" · ") { BallStatusWatch.words(this, it) }
                     row(getString(R.string.settings_float_ball_status), getString(R.string.settings_float_ball_status_working, words)).icon.apply {
-                        setImageDrawable(LookIcon(BallEdge.NONE))
+                        setImageDrawable(LookIcon(EdgeParts.all(PartLook.WORKING)))
                         visibility = View.VISIBLE
                     }
                 }
                 else -> for (part in now.problems) {
                     val item = row(getString(R.string.settings_float_ball_status), BallStatusWatch.words(this, part)) { open(part.screen) }
-                    item.icon.setImageDrawable(LookIcon(BallEdge.of(part.level)))
+                    item.icon.setImageDrawable(LookIcon(EdgeParts.only(part.part, PartLook.of(part.level))))
                     item.icon.visibility = View.VISIBLE
                 }
             }
@@ -351,21 +380,75 @@ class FloatBallActivity : SettingsScreen() {
         when (screen) {
             StatusScreen.NOTIFICATIONS -> startActivity(forward(NotificationsActivity::class.java))
             StatusScreen.VPN -> startActivity(Intent(this, VpnActivity::class.java).putExtra(VpnActivity.EXTRA_BASE, engineBase()))
+            StatusScreen.SKIP_ADS -> startActivity(forward(SkipAdsActivity::class.java))
         }
     }
 
+    /** The name and the position of a part, for its checkbox row and the legend. */
+    private fun partWords(part: BallPart): Pair<Int, Int> = when (part) {
+        BallPart.VPN -> R.string.settings_float_ball_part_vpn to R.string.settings_float_ball_part_vpn_detail
+        BallPart.NOTIFICATIONS -> R.string.settings_float_ball_part_notifications to R.string.settings_float_ball_part_notifications_detail
+        BallPart.SKIP_ADS -> R.string.settings_float_ball_part_skip to R.string.settings_float_ball_part_skip_detail
+    }
+
+    /** A part's checkbox row follows the switch: dimmed and not tappable while the status is off. */
+    private fun enablePart(item: Row, box: MaterialCheckBox, enabled: Boolean) {
+        item.view.isEnabled = enabled
+        item.view.isClickable = enabled
+        box.isEnabled = enabled
+        item.view.alpha = if (enabled) 1f else 0.38f
+    }
+
     /**
-     * The look of the ball as a row's 24 dp icon: the ball at 3/4 size (24 dp) at its rest opacity with the ring of [edge], drawn by the ball's own
+     * The legend of the edge line: the line drawn large (3 times, all parts working) with the name of each part beside its segment, so the person sees which
+     * segment is which. Vectors drawn by the ball's own code ([BallView.drawLine]).
+     */
+    private fun legend() {
+        val scale = resources.displayMetrics.density * LEGEND_SCALE
+        val outline = LineLook.OUTLINE_DP * scale
+        val line = object : View(this) {
+            override fun onDraw(canvas: Canvas) {
+                val bar = Area(outline, outline, outline + LineLook.WIDTH_DP * scale, outline + LineLook.HEIGHT_DP * scale)
+                BallView.drawLine(context, canvas, Paint(Paint.ANTI_ALIAS_FLAG), bar, scale, EdgeParts.all(PartLook.WORKING))
+            }
+        }
+        line.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        val labels = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val segment = (LineLook.SEGMENT_DP * LEGEND_SCALE).roundToInt()
+        for ((i, part) in BallPart.values().withIndex()) {
+            val label = TextView(this).apply {
+                setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Subtitle1)
+                text = getString(partWords(part).first)
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            // The first label starts at the segment (the outline is above it), the next after a gap of 2 dp (and the two outlines) at the same scale.
+            val top = if (i == 0) (LineLook.OUTLINE_DP * LEGEND_SCALE).roundToInt() else (LineLook.GAP_DP * LEGEND_SCALE).roundToInt()
+            labels.addView(label, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(segment)).apply { topMargin = dp(top) })
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+            contentDescription = getString(R.string.settings_float_ball_legend)
+        }
+        val lineWidth = ((LineLook.WIDTH_DP + 2 * LineLook.OUTLINE_DP) * LEGEND_SCALE).roundToInt()
+        val lineHeight = ((LineLook.HEIGHT_DP + 2 * LineLook.OUTLINE_DP) * LEGEND_SCALE).roundToInt()
+        box.addView(line, LinearLayout.LayoutParams(dp(lineWidth), dp(lineHeight)).apply { marginEnd = dp(32) })
+        box.addView(labels)
+        list.addView(box)
+    }
+
+    /**
+     * The look of the ball as a row's 24 dp icon: the ball at 3/4 size (24 dp) at its rest opacity with the ring of [parts] (null: the plain ring), drawn by the ball's own
      * code ([BallView.drawBall]).
      */
-    private inner class LookIcon(private val edge: BallEdge) : Drawable() {
+    private inner class LookIcon(private val parts: EdgeParts?) : Drawable() {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val size = dp(24)
 
         override fun draw(canvas: Canvas) {
             val scale = resources.displayMetrics.density * 0.75f
             val fill = BallView.withAlpha(BallView.DISC, BallView.REST_ALPHA)
-            BallView.drawBall(this@FloatBallActivity, canvas, paint, bounds.exactCenterX(), bounds.exactCenterY(), scale, fill, edge)
+            BallView.drawBall(this@FloatBallActivity, canvas, paint, bounds.exactCenterX(), bounds.exactCenterY(), scale, fill, parts)
         }
 
         override fun getIntrinsicWidth() = size
@@ -374,5 +457,10 @@ class FloatBallActivity : SettingsScreen() {
         override fun setColorFilter(colorFilter: ColorFilter?) { paint.colorFilter = colorFilter }
         @Deprecated("Deprecated in Java")
         override fun getOpacity() = PixelFormat.TRANSLUCENT
+    }
+
+    private companion object {
+        /** The legend draws the edge line this many times larger than it is. */
+        const val LEGEND_SCALE = 3
     }
 }

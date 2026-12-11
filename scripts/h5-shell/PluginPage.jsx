@@ -18,6 +18,7 @@ import { BrowserWorkflowsSection } from './BrowserWorkflows.jsx';
 import { BrowserSitesSection } from './BrowserSites.jsx';
 import { BrowserExtSection } from './BrowserExtSettings.jsx';
 import { GuideSection, SummarySettings } from './AttentionSettings.jsx';
+import { MailSection } from './MailSettings.jsx';
 import { LearnEnabledSection } from './LearnEnabledSettings.jsx';
 import { WidgetSettings } from './AttentionWidgetSettings.jsx';
 import { ListenerPage, NotifierSettings, PluginRow, RulesContent, RulesRow, VscodeBlock } from './PluginSettings.jsx';
@@ -67,6 +68,7 @@ function Part({ part, entry, ctx, onOpen }) {
     }
     case 'notify-rules': return <InTab part={part}><Section id="notify-rules" title="Rules for all notifiers" aside={<ScopeLabel id="notify-rules" scope="shared" />}><RulesRow onOpen={() => onOpen(RULES_PAGE_ID)} /></Section></InTab>;
     case 'attention-summary': return <InTab part={part}><SummarySettings opened={opened} /></InTab>;
+    case 'mail-accounts': return <InTab part={part}><MailSection ui={ui} opened={opened} /></InTab>;
     case 'learn-enabled': return <InTab part={part}><LearnEnabledSection ui={ui} opened={opened} /></InTab>;
     case 'learn-settings':
       return (

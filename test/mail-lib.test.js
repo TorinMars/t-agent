@@ -61,7 +61,7 @@ test('what a page may see of an account never holds the code', () => {
 });
 
 test('a message id names account, folder, UIDVALIDITY and UID and survives any folder name', () => {
-  for (const folder of ['INBOX', '[Gmail]/All Mail', 'Archive.2026', '已发送']) {
+  for (const folder of ['INBOX', '[Gmail]/All Mail', 'Archive.2026', '\u5df2\u53d1\u9001']) {
     const id = ids.makeId({ account: 'ma-abcd1234', folder, uidValidity: '1710000000', uid: 4521 });
     assert.match(id, /^ma-abcd1234\.[A-Za-z0-9_-]+\.1710000000\.4521$/);
     assert.deepEqual(ids.parseId(id), { account: 'ma-abcd1234', folder, uidValidity: '1710000000', uid: 4521 });
@@ -130,5 +130,5 @@ test('the parts of a body structure: attachments, the text part, the snippet', (
   assert.equal(parse.snippetOf(html, Buffer.from('<style>p{}</style><p>Caf=C3=A9 &amp; tea</p><br>next')), 'Café & tea next');
   assert.equal(parse.snippetOf({ type: 'text/plain', encoding: 'base64', parameters: { charset: 'utf-8' } }, Buffer.from(Buffer.from('Hello base64 world').toString('base64').slice(0, 21))), 'Hello base64 wo');
   assert.equal(parse.snippetOf({ type: 'text/plain', encoding: '7bit' }, Buffer.from('x'.repeat(300))).length, 140);
-  assert.equal(parse.snippetOf({ type: 'text/plain', encoding: 'base64', parameters: { charset: 'gb2312' } }, Buffer.from(Buffer.from([0xc4, 0xe3, 0xba, 0xc3]).toString('base64'))), '你好');
+  assert.equal(parse.snippetOf({ type: 'text/plain', encoding: 'base64', parameters: { charset: 'gb2312' } }, Buffer.from(Buffer.from([0xc4, 0xe3, 0xba, 0xc3]).toString('base64'))), '\u4f60\u597d');
 });

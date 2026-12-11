@@ -32,6 +32,7 @@ Sections (`pageSections`), top to bottom:
 | --- | --- | --- |
 | Browser extension (`feature:browser`) | skill switch (`browser-skill`), workflows (`browser-workflows`), site library (`browser-sites`) | pairing (`browser-ext`) |
 | T-Attention (`feature:attention`) | setup guide (`attention-guide`), notifiers list (`notifier-plugins`, each opens its page), rules row (`notify-rules`, opens the page `rules`), AI summary (`attention-summary`) | — |
+| Mail (`feature:mail`, built in, has a switch) | the mailboxes, the switch and "Open inbox" (`mail-accounts`; see [mail.md](mail.md)) | — |
 | English learning (`feature:learn`, removable) | the switch (`learn-enabled`) and the line that opens the Learn settings (`learn-settings`) | — |
 | Desktop window (`widget`) | its notifier settings (`notifier-config`), language (`widget-language`) | the switch and preferences (`widget-enabled`; "not available" on an engine that is not a Mac) |
 | Claude listener (`claude`) | — | hooks, login, pairing (`listeners`) |

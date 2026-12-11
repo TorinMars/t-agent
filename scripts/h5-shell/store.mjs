@@ -83,6 +83,8 @@ export const initialState = () => ({
   protoOpen: false, // the Prototypes page (screen-prototypes.jsx) is open: ui.actions.openPrototypes() / closePrototypes()
   protoTarget: null, // { id, screen?, seq }: the prototype (and screen) to open with it, ui.actions.openPrototypes({ id, screen }) (the link /h5?proto=<id>&screen=<id>); the page clears it
   protoViewer: false, // a prototype is open in the viewer over the list (Prototypes.jsx): the back button closes it before it closes the page
+  mailOpen: false, // the inbox page (screen-mail.jsx, Mail.jsx) is open: ui.actions.openMail() / closeMail()
+  mailTarget: null, // { id, seq }: the message to open with it, ui.actions.openMail({ id }) (the link /h5?mail=<message id>); the page clears it
   learnTarget: null, // { view, seq }: the Learn view to open with it, ui.actions.openLearn('chat' | 'mistakes' | 'progress' …) (the links /h5?learn=coach …); Learn clears it
   taskName: '', // empty: "Choose a task"
   sessionName: '',

@@ -1095,6 +1095,15 @@
     const screen = id && typeof target.screen === 'string' && /^[a-z0-9][a-z0-9_-]{0,39}$/.test(target.screen) ? target.screen : '';
     ui.set({ protoOpen: true, learnOpen: false, ...(id ? { protoTarget: { id, screen, seq: ++protoSeq } } : {}) });
   };
+  // The inbox of the Mail plugin (scripts/h5-shell/Mail.jsx; "The inbox page" in docs/design/mail.md): a dialog, not a destination of the rail. `target`: { id }
+  // opens that message (the link /h5?mail=<message id>); Mail clears mailTarget. A column pane has no such page.
+  let mailSeq = 0;
+  ui.actions.openMail = target => {
+    if (PANE) return;
+    const id = target && typeof target === 'object' && /^ma-[a-z0-9]{8}\.[A-Za-z0-9_-]+\.\d+\.\d+$/.test(target.id) ? target.id : '';
+    ui.set({ mailOpen: true, ...(id ? { mailTarget: { id, seq: ++mailSeq } } : {}) });
+  };
+  ui.actions.closeMail = () => ui.set({ mailOpen: false, mailTarget: null });
   ui.actions.closePrototypes = () => ui.set({ protoOpen: false, protoTarget: null, protoViewer: false });
   // The open viewer closes itself (Prototypes.jsx replaces this while it is mounted: its state is the component's); the back layer of entry.jsx calls it.
   ui.actions.closePrototypeViewer = () => ui.set({ protoViewer: false });
@@ -5403,6 +5412,15 @@
       const rest = query.toString();
       try { history.replaceState(history.state, '', `${location.pathname}${rest ? `?${rest}` : ''}${location.hash}`); } catch { /* the address stays */ }
       setTimeout(() => ui.actions.openPrototypes({ id: protoId, screen: protoScreen }), 0);
+    }
+    // Or with a link to the inbox (?mail=1) or to a message of it (?mail=<message id>, ma-xxxxxxxx.<folder>.<uidvalidity>.<uid>): the Mail page opens. Taken out of the
+    // address at once, like openTerminal; a value that is not an id opens the inbox.
+    if (!PANE && query.has('mail')) {
+      const mailId = query.get('mail') || '';
+      query.delete('mail');
+      const rest = query.toString();
+      try { history.replaceState(history.state, '', `${location.pathname}${rest ? `?${rest}` : ''}${location.hash}`); } catch { /* the address stays */ }
+      setTimeout(() => ui.actions.openMail({ id: mailId }), 0);
     }
     // Or with a link to a part of Settings (?settings=android-app): the settings sheet opens on that group or part (openSettings; an id it does not know shows the
     // sheet as it is). ?settings=service is the phone apps' "Service settings" when they load the page: the sheet as it is, also inside the app. Taken out of the

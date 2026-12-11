@@ -75,6 +75,8 @@ export const SwitcherScreen = screen(() => import('./screen-switcher.jsx'), 'Swi
 export const RecentScreen = screen(() => import('./screen-recent.jsx'), 'RecentList', () => true, () => {});
 export const LearnScreen = screen(() => import('./screen-learn.jsx'), 'LearnPage', state => Boolean(state.learnOpen), ui => ui.actions.closeLearn && ui.actions.closeLearn());
 export const PrototypesScreen = screen(() => import('./screen-prototypes.jsx'), 'PrototypesPage', state => Boolean(state.protoOpen), ui => ui.actions.closePrototypes && ui.actions.closePrototypes());
+// The inbox page of the Mail plugin (Mail.jsx), a dialog opened from the plugin's page or by the link /h5?mail=1; it is not a destination of the rail.
+export const MailScreen = screen(() => import('./screen-mail.jsx'), 'MailPage', state => Boolean(state.mailOpen), ui => ui.actions.closeMail && ui.actions.closeMail());
 export const TaskDialogScreen = screen(() => import('./screen-task-dialog.jsx'), 'TaskDialog', state => Boolean(state.taskDialog), ui => ui.set && ui.set({ taskDialog: null }));
 // The Update dialog of UpdateButton (Update.jsx), which keeps its open state and passes `open` / `onClose`.
 export const UpdateDialogScreen = screen(() => import('./screen-update.jsx'), 'UpdateDialog', (state, props) => Boolean(props.open), (ui, props) => props.onClose());
@@ -131,6 +133,7 @@ const OPENERS = [
   ['#h5-tab-recent', RecentScreen],
   ['#h5-nav-learn, #h5-bnav-learn', LearnScreen],
   ['#h5-nav-protos, #h5-bnav-protos, #h5-tasks-protos', PrototypesScreen],
+  ['#h5-mail-open', MailScreen],
   ['#h5-update, #h5-header-update', UpdateDialogScreen],
   ['.h5-xterm, #h5-image, #h5-commands, #h5-more-commands, #h5-session-menu, #h5-term-menu', CopyScreen, PasteScreen, RetainScreen],
 ];

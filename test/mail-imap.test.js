@@ -17,7 +17,7 @@ test.after(async () => { for (const imap of imaps) imap.closeAll(); await Promis
 const ACCOUNT_ID = 'ma-testaaaa';
 async function setup({ messages, folders, capabilities, requireId, hang, password = 'code-1', limits, uidValidity } = {}) {
   const raw = {
-    plain: buildMessage({ from: 'Bob <bob@x.test>', to: 'ann@qq.test', subject: 'Hello 你好', text: 'Plain body 你好 see https://a.test/x', date: 'Mon, 07 Dec 2026 09:00:00 +0000' }),
+    plain: buildMessage({ from: 'Bob <bob@x.test>', to: 'ann@qq.test', subject: 'Hello \u4f60\u597d', text: 'Plain body \u4f60\u597d see https://a.test/x', date: 'Mon, 07 Dec 2026 09:00:00 +0000' }),
     html: buildMessage({ from: 'carol@x.test', to: 'ann@qq.test', subject: 'Only html', html: '<div>Only <i>html</i> mail</div><img src="https://t.test/p.png">', date: 'Tue, 08 Dec 2026 10:00:00 +0000' }),
     mixed: buildMessage({
       from: 'Dan <dan@x.test>', to: 'ann@qq.test', cc: 'eve@x.test', subject: 'Report', text: 'See the files', html: '<p>See <b>the</b> files</p><img src="cid:logo1"><script>alert(1)</script>', date: 'Wed, 09 Dec 2026 11:00:00 +0000',
@@ -97,8 +97,8 @@ test('a page of messages: newest first, sender, snippet, unread, attachments; pa
   assert.equal(html.snippet, 'Only html mail');
   assert.equal(report.date, '2026-12-09T11:00:00.000Z');
   const next = await imap.messages(account, { limit: 2, beforeUid: page.nextBeforeUid });
-  assert.deepEqual(next.messages.map(message => message.subject), ['Hello 你好']);
-  assert.equal(next.messages[0].snippet, 'Plain body 你好 see https://a.test/x');
+  assert.deepEqual(next.messages.map(message => message.subject), ['Hello \u4f60\u597d']);
+  assert.equal(next.messages[0].snippet, 'Plain body \u4f60\u597d see https://a.test/x');
   assert.equal(next.nextBeforeUid, 0);
 });
 
@@ -107,13 +107,13 @@ test('search: text, sender, subject, dates and unread, even with Chinese text', 
   const subjects = async query => (await imap.messages(account, { query })).messages.map(message => message.subject);
   assert.deepEqual(await subjects({ text: 'only' }), ['Only html']);
   assert.deepEqual(await subjects({ from: 'dan' }), ['Report']);
-  assert.deepEqual(await subjects({ subject: 'Hello' }), ['Hello 你好']);
-  assert.deepEqual(await subjects({ subject: '你好' }), ['Hello 你好']);
+  assert.deepEqual(await subjects({ subject: 'Hello' }), ['Hello \u4f60\u597d']);
+  assert.deepEqual(await subjects({ subject: '\u4f60\u597d' }), ['Hello \u4f60\u597d']);
   assert.deepEqual(await subjects({ since: '2026-12-08' }), ['Report', 'Only html']);
-  assert.deepEqual(await subjects({ before: '2026-12-08' }), ['Hello 你好']);
+  assert.deepEqual(await subjects({ before: '2026-12-08' }), ['Hello \u4f60\u597d']);
   assert.deepEqual(await subjects({ text: 'nothing like this' }), []);
   server.folder('ann@qq.test', 'INBOX').messages[1].flags.add('\\Seen');
-  assert.deepEqual(await subjects({ unread: true }), ['Report', 'Hello 你好']);
+  assert.deepEqual(await subjects({ unread: true }), ['Report', 'Hello \u4f60\u597d']);
   await assert.rejects(imap.messages(account, { query: { since: 'yesterday' } }), { code: 'MAIL_INVALID' });
   await assert.rejects(imap.messages(account, { folder: 'No/Such' }), { code: 'MAIL_NOT_FOUND' });
 });

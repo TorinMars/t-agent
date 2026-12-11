@@ -2,6 +2,7 @@
 // page only keeps the list of column ids, in order, whether the view is on and which tab of its navigation rail is shown. See "Multi-column view" in
 // docs/design/page-shell-and-columns.md.
 import { backendOf } from './agent-backend.mjs';
+import { navigation, navItem } from './apps-registry.mjs';
 
 export const STORAGE_KEY = 'h5-columns'; // { on: boolean, ids: [id, ...], tab: 'columns' | 'maps' }, one per device
 export const MAX_COLUMNS = 12;
@@ -442,17 +443,12 @@ export function railKey(key, index, count) {
   if (key === 'End') return count - 1;
   return -1;
 }
-// The destinations of the rail, top to bottom (Update and Settings sit at its bottom). Columns and Mind maps are tabs of the columns view; a page that
-// cannot show that view (a framed page: `state.columns` is null) has no Columns destination and opens the mind maps over the whole window.
-// Attention is not a page: it shows or hides the T-Attention panel on the right. Learn and Prototypes are pages of their own over the rest (`learnOpen`, `protoOpen`).
-export const RAIL_DESTINATIONS = [
-  { view: 'sessions', id: 'h5-nav-sessions', icon: 'terminalKeyboard', label: 'Sessions' },
-  { view: 'columns', id: 'h5-nav-columns', icon: 'columns', label: 'Columns', needsColumns: true },
-  { view: 'attention', id: 'h5-nav-attention', icon: 'attention', label: 'Attention', toggle: true },
-  { view: 'maps', id: 'h5-nav-maps', icon: 'mindmap', label: 'Mind maps' },
-  { view: 'protos', id: 'h5-nav-protos', icon: 'prototypes', label: 'Prototypes' },
-  { view: 'learn', id: 'h5-nav-learn', icon: 'learn', label: 'Learn' },
-];
+// The destinations of the rail, top to bottom (Update and Settings sit at its bottom). They are built from the registry of destinations and apps
+// (apps-registry.mjs, "The registry" in docs/design/apps-and-navigation.md): its order, ids, icons and labels, the shape { view, id, icon, label, needsColumns?, toggle? }.
+// Columns and Mind maps are tabs of the columns view; a page that cannot show that view (a framed page: `state.columns` is null) has no Columns destination and
+// opens the mind maps over the whole window. Attention is not a page: it shows or hides the T-Attention panel on the right. Learn and Prototypes are pages of
+// their own over the rest (`learnOpen`, `protoOpen`).
+export const RAIL_DESTINATIONS = navigation('rail').map(entry => navItem(entry, 'rail'));
 // `learnEnabled`: the switch "English learning" (state.learnEnabled): off, the Learn destination is not listed and the others keep their order.
 export const railDestinations = (canShowColumns, learnEnabled = true) => RAIL_DESTINATIONS.filter(item => (canShowColumns || !item.needsColumns) && (learnEnabled || item.view !== 'learn'));
 // The destination that is the current page (`aria-current="page"`): Settings while it is open, else Learn, else Prototypes while it is open, else the tab of the
@@ -464,15 +460,14 @@ export function railView({ settingsOpen = false, learnOpen = false, protoOpen = 
   if (columns && columns.shown) return readTab(columns.tab) === 'maps' ? 'maps' : 'columns';
   return 'sessions';
 }
-// The phone's bottom navigation (BottomNav.jsx): the same destinations without Columns (a phone has no columns view), then Settings. On a phone
-// Attention, Mind maps and Settings are pages of their own over the terminal page: one at a time, and Sessions is the terminal page itself.
-export const SETTINGS_DESTINATION = { view: 'settings', id: 'h5-bnav-settings', icon: 'setting', label: 'Settings' };
-// The ids of the bar's items; Attention keeps the page's T-Attention id (`#h5-attention`), which a phone has nowhere else.
-const PHONE_IDS = { sessions: 'h5-bnav-sessions', attention: 'h5-attention', maps: 'h5-bnav-maps', protos: 'h5-bnav-protos', learn: 'h5-bnav-learn', settings: 'h5-bnav-settings' };
+// The phone's bottom navigation (BottomNav.jsx): the registry's bar items (the rail's destinations without Columns, then Settings; a phone has no columns view).
+// On a phone Attention, Mind maps and Settings are pages of their own over the terminal page: one at a time, and Sessions is the terminal page itself.
+export const SETTINGS_DESTINATION = navItem(navigation('bar').find(entry => entry.id === 'settings'), 'bar');
 // MD2 allows three to five destinations in a bottom navigation: with Learn on the bar is full (Sessions, Attention, Mind maps, Learn, Settings), so Prototypes
 // is a labelled row in the task drawer's footer then (`TaskDrawer.jsx` `DrawerNav`, `drawerProtos`); with Learn off it is in the bar, after Mind maps.
-export const phoneDestinations = (learnEnabled = true) => [...railDestinations(false, learnEnabled), SETTINGS_DESTINATION]
-  .filter(item => !(learnEnabled && item.view === 'protos')).map(item => ({ ...item, id: PHONE_IDS[item.view], toggle: false }));
+// The ids are the bar's (Attention keeps the page's T-Attention id `#h5-attention`, which a phone has nowhere else).
+export const phoneDestinations = (learnEnabled = true) => navigation('bar').map(entry => navItem(entry, 'bar'))
+  .filter(item => (learnEnabled || item.view !== 'learn') && !(learnEnabled && item.view === 'protos')).map(item => ({ ...item, toggle: false }));
 // Whether the phone's task drawer has the Prototypes row in its footer: the bar is full (Learn on).
 export const drawerProtos = (learnEnabled = true) => learnEnabled !== false;
 // The destination that is shown on a phone: Settings, T-Attention, Learn, Prototypes or the mind maps while open (in that order, the one on top first), else Sessions.

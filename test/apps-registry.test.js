@@ -1,0 +1,248 @@
+// The registry of destinations and apps (scripts/h5-shell/apps-registry.mjs, apps-screens.jsx): "The registry" and "Migration" (step 1) in
+// docs/design/apps-and-navigation.md. It scans sources the way test/local-storage-keys.test.js does; the page's rail and bottom bar are built from it.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const ROOT = path.join(__dirname, '..');
+const SHELL = path.join(ROOT, 'scripts', 'h5-shell');
+const read = file => fs.readFileSync(path.join(ROOT, file), 'utf8');
+const registry = () => import('../scripts/h5-shell/apps-registry.mjs');
+const columns = () => import('../scripts/h5-shell/columns.mjs');
+
+// The names Icons.jsx draws: its PATHS, the PATHS added below it, its DRAWN, and the DRAWN added by mail-icons.mjs.
+function iconNames() {
+  const source = read('scripts/h5-shell/Icons.jsx');
+  const names = new Set();
+  const block = (from, to) => source.slice(source.indexOf(from), source.indexOf(to, source.indexOf(from)));
+  for (const [open, close] of [['export const PATHS = {', '\n};'], ['export const DRAWN = {', '\n};']]) {
+    for (const match of block(open, close).matchAll(/^ {2}([A-Za-z0-9]+):/gm)) names.add(match[1]);
+  }
+  for (const match of source.matchAll(/^PATHS\.([A-Za-z0-9]+) =/gm)) names.add(match[1]);
+  for (const match of read('scripts/h5-shell/mail-icons.mjs').matchAll(/^ {2}([A-Za-z0-9]+):/gm)) names.add(match[1]);
+  return names;
+}
+// The keys of the Chinese dictionaries (public/js/i18n-zh-*.js).
+function dictionary() {
+  const keys = new Set();
+  const sandbox = { I18n: { add: map => Object.keys(map).forEach(key => keys.add(key)) } };
+  sandbox.window = sandbox;
+  vm.createContext(sandbox);
+  for (const file of ['i18n-zh-ui.js', 'i18n-zh-server.js', 'i18n-zh-extra.js']) vm.runInContext(read(`public/js/${file}`), sandbox);
+  return keys;
+}
+
+// Today's lists, written out as they were before the registry (v2.251.0): the rail's top list, the phone bar with English learning on and off.
+const TODAY_RAIL = [
+  { view: 'sessions', id: 'h5-nav-sessions', icon: 'terminalKeyboard', label: 'Sessions' },
+  { view: 'columns', id: 'h5-nav-columns', icon: 'columns', label: 'Columns', needsColumns: true },
+  { view: 'attention', id: 'h5-nav-attention', icon: 'attention', label: 'Attention', toggle: true },
+  { view: 'maps', id: 'h5-nav-maps', icon: 'mindmap', label: 'Mind maps' },
+  { view: 'protos', id: 'h5-nav-protos', icon: 'prototypes', label: 'Prototypes' },
+  { view: 'learn', id: 'h5-nav-learn', icon: 'learn', label: 'Learn' },
+];
+const TODAY_PHONE_LEARN_ON = [
+  { view: 'sessions', id: 'h5-bnav-sessions', icon: 'terminalKeyboard', label: 'Sessions', toggle: false },
+  { view: 'attention', id: 'h5-attention', icon: 'attention', label: 'Attention', toggle: false },
+  { view: 'maps', id: 'h5-bnav-maps', icon: 'mindmap', label: 'Mind maps', toggle: false },
+  { view: 'learn', id: 'h5-bnav-learn', icon: 'learn', label: 'Learn', toggle: false },
+  { view: 'settings', id: 'h5-bnav-settings', icon: 'setting', label: 'Settings', toggle: false },
+];
+const TODAY_PHONE_LEARN_OFF = [
+  { view: 'sessions', id: 'h5-bnav-sessions', icon: 'terminalKeyboard', label: 'Sessions', toggle: false },
+  { view: 'attention', id: 'h5-attention', icon: 'attention', label: 'Attention', toggle: false },
+  { view: 'maps', id: 'h5-bnav-maps', icon: 'mindmap', label: 'Mind maps', toggle: false },
+  { view: 'protos', id: 'h5-bnav-protos', icon: 'prototypes', label: 'Prototypes', toggle: false },
+  { view: 'settings', id: 'h5-bnav-settings', icon: 'setting', label: 'Settings', toggle: false },
+];
+
+test('every entry is complete, and ids, aliases and DOM ids are unique', async () => {
+  const { REGISTRY, CORE, APPS, validateEntry } = await registry();
+  assert.deepEqual(REGISTRY.flatMap(validateEntry), []);
+  assert.deepEqual([...CORE, ...APPS].map(entry => entry.id).sort(), REGISTRY.map(entry => entry.id).sort(), 'core and apps are the registry');
+  assert.deepEqual(CORE.map(entry => entry.id), ['sessions', 'columns', 'attention', 'settings'], 'the core of today');
+  assert.deepEqual(APPS.map(entry => entry.id), ['maps', 'protos', 'learn', 'mail', 'browser', 'usage-time', 'memories', 'music', 'vpn', 'skip-ads', 'floating-ball']);
+  const names = [...REGISTRY.map(entry => entry.id), ...REGISTRY.flatMap(entry => entry.aliases.ids)];
+  assert.equal(new Set(names).size, names.length, 'an id or an older id names one entry');
+  const settingsIds = REGISTRY.flatMap(entry => entry.aliases.settings);
+  assert.equal(new Set(settingsIds).size, settingsIds.length, 'an id of openSettings names one entry');
+  const links = REGISTRY.flatMap(entry => entry.aliases.links);
+  assert.equal(new Set(links).size, links.length, 'a query parameter opens one entry');
+  const domIds = REGISTRY.flatMap(entry => (entry.nav ? [entry.nav.rail && entry.nav.railId, entry.nav.bar && entry.nav.barId] : [])).filter(Boolean);
+  assert.equal(new Set(domIds).size, domIds.length, 'DOM ids are unique');
+  assert.ok(Object.isFrozen(REGISTRY) && Object.isFrozen(REGISTRY[0].nav) && Object.isFrozen(REGISTRY[0].aliases.links), 'the data is frozen');
+  for (const entry of REGISTRY) assert.equal(entry.kind === 'core', !entry.canDisable, `${entry.id}: only a core entry cannot be turned off`);
+});
+
+test('validateEntry names what is wrong with an entry, and defineApps refuses it', async () => {
+  const { REGISTRY, validateEntry, defineApps } = await registry();
+  const good = JSON.parse(JSON.stringify(REGISTRY.find(entry => entry.id === 'learn')));
+  assert.deepEqual(validateEntry(good), []);
+  const broken = (change, pattern) => {
+    const entry = JSON.parse(JSON.stringify(good));
+    change(entry);
+    assert.match(validateEntry(entry).join('\n'), pattern);
+    assert.throws(() => defineApps([entry]), /not valid/);
+  };
+  broken(entry => { entry.id = 'Not Kebab'; }, /kebab-case/);
+  broken(entry => { entry.title = ''; }, /title is empty/);
+  broken(entry => { entry.kind = 'plugin'; }, /core or app/);
+  broken(entry => { entry.page = null; }, /page is a key exactly for a lazy screen/);
+  broken(entry => { entry.platforms = []; }, /platforms/);
+  broken(entry => { entry.platforms = ['android']; }, /on the web/);
+  broken(entry => { entry.kind = 'core'; }, /core entry is on/);
+  broken(entry => { entry.nav.railId = 'x'; }, /railId/);
+  broken(entry => { entry.aliases = {}; }, /aliases/);
+  broken(entry => { entry.settings = null; }, /settings is/);
+  const native = JSON.parse(JSON.stringify(REGISTRY.find(entry => entry.id === 'vpn')));
+  native.nav = { rail: 'top', bar: false, railId: 'h5-nav-vpn' };
+  assert.match(validateEntry(native).join('\n'), /on the web|has a screen of the page/, 'an Android-only app cannot be a destination of the page');
+});
+
+test('icons exist in Icons.jsx and the English text has Chinese', async () => {
+  const { REGISTRY } = await registry();
+  const icons = iconNames();
+  const zh = dictionary();
+  for (const entry of REGISTRY) {
+    assert.ok(icons.has(entry.icon), `${entry.id}: icon ${entry.icon} is in Icons.jsx`);
+    assert.ok(zh.has(entry.title), `${entry.id}: "${entry.title}" has Chinese text in public/js/i18n-zh-ui.js`);
+    assert.ok(zh.has(entry.summary), `${entry.id}: "${entry.summary}" has Chinese text in public/js/i18n-zh-ui.js`);
+  }
+});
+
+test('settings, tcli groups, usage surfaces and test areas of the entries exist', async () => {
+  const { REGISTRY } = await registry();
+  const { PARTS } = await import('../scripts/h5-shell/settings-tabs.mjs');
+  const { SETTINGS_GROUPS } = await import('../scripts/h5-shell/settings-target.mjs');
+  const { SURFACES } = await import('../scripts/h5-shell/usage-beats.mjs');
+  const { FEATURES } = await import('../scripts/h5-shell/plugin-catalog.mjs');
+  const manifest = require('../scripts/test-manifest.js');
+  const areas = new Set(manifest.areas.map(area => area.name));
+  const tcli = new Set([...read('scripts/tcli.js').matchAll(/^GROUPS\.([a-z]+) =/gm)].map(match => match[1]));
+  tcli.add('oss');
+  for (const entry of REGISTRY) {
+    const { group, page, parts, device } = entry.settings;
+    if (group) assert.ok(SETTINGS_GROUPS.includes(group), `${entry.id}: Settings group ${group}`);
+    for (const part of [...parts, ...device]) {
+      assert.ok(Object.hasOwn(PARTS, part), `${entry.id}: part ${part} is in PARTS`);
+      assert.equal(PARTS[part][0], group, `${entry.id}: part ${part} is in the group ${group}`);
+      assert.equal(PARTS[part][2] || null, page, `${entry.id}: part ${part} is drawn in the plugin page ${page}`);
+    }
+    if (page) {
+      const feature = FEATURES.find(item => item.id === page);
+      assert.ok(feature, `${entry.id}: ${page} is a feature page of the Plugin market`);
+      assert.deepEqual([parts, device], [feature.settings.filter(part => parts.includes(part)), feature.device], `${entry.id}: its parts are the feature page's`);
+      assert.ok(entry.aliases.settings.includes(page), `${entry.id}: ${page} is an alias of openSettings`);
+    }
+    if (entry.tcli) assert.ok(tcli.has(entry.tcli), `${entry.id}: tcli group ${entry.tcli}`);
+    if (entry.surface) assert.ok(SURFACES.includes(entry.surface), `${entry.id}: usage surface ${entry.surface}`);
+    if (entry.test) assert.ok(areas.has(entry.test), `${entry.id}: test area ${entry.test}`);
+  }
+});
+
+test('the deep links and old ids of today resolve to their entries', async () => {
+  const { appById, findApp, appForSettings, appForLink } = await registry();
+  assert.equal(appById('maps').title, 'Mind maps');
+  assert.equal(appById('mindmaps'), null, 'appById is exact');
+  assert.equal(findApp('mindmaps').id, 'maps');
+  assert.equal(findApp('prototypes').id, 'protos');
+  assert.equal(findApp('learn').id, 'learn');
+  assert.equal(findApp('nothing'), null);
+  assert.equal(findApp(''), null);
+  assert.equal(findApp(null), null);
+  for (const [param, id] of [['learn', 'learn'], ['proto', 'protos'], ['mail', 'mail'], ['settings', 'settings'], ['openAttention', 'attention'], ['openTerminal', 'sessions']]) {
+    assert.equal(appForLink(param).id, id, `?${param}= opens ${id}`);
+  }
+  assert.equal(appForLink('screen'), null);
+  for (const [id, app] of [['feature:learn', 'learn'], ['plugin:feature:learn', 'learn'], ['feature:browser', 'browser'], ['feature:attention', 'attention'], ['feature:mail', 'mail'], ['plugin:feature:mail', 'mail']]) {
+    assert.equal(appForSettings(id).id, app, `${id} opens the page of ${app}`);
+  }
+  assert.equal(appForSettings('claude'), null);
+  assert.equal(appForSettings(undefined), null);
+});
+
+test('platforms: a list for a platform, and Android-only entries never reach the page navigation', async () => {
+  const { REGISTRY, appsFor, navigation, navItem } = await registry();
+  const android = REGISTRY.filter(entry => !entry.platforms.includes('web'));
+  assert.deepEqual(android.map(entry => entry.id), ['music', 'vpn', 'skip-ads', 'floating-ball']);
+  assert.deepEqual(appsFor('android').map(entry => entry.id), ['music', 'vpn', 'skip-ads', 'floating-ball']);
+  assert.ok(appsFor('web').every(entry => entry.platforms.includes('web')));
+  assert.equal(appsFor('web').length + android.length, REGISTRY.length);
+  assert.deepEqual(appsFor('ios'), []);
+  const shown = ['rail', 'rail-bottom', 'bar'].flatMap(place => navigation(place).map(entry => entry.id));
+  for (const entry of android) {
+    assert.equal(entry.nav, null, `${entry.id} has no place in the navigation`);
+    assert.ok(!shown.includes(entry.id), `${entry.id} is in no list of the page`);
+  }
+  for (const entry of REGISTRY.filter(item => item.screen === 'none')) assert.ok(!shown.includes(entry.id), `${entry.id} has no screen yet, so it is in no list`);
+  assert.ok(!shown.includes('mail'), 'Mail has a screen but no item in the rail or the bar today');
+  assert.deepEqual(navigation('rail').map(entry => entry.id), ['sessions', 'columns', 'attention', 'maps', 'protos', 'learn']);
+  assert.deepEqual(navigation('rail-bottom').map(entry => entry.id), ['settings']);
+  assert.deepEqual(navigation('bar').map(entry => entry.id), ['sessions', 'attention', 'maps', 'protos', 'learn', 'settings']);
+  assert.deepEqual(navItem(navigation('rail')[2], 'rail'), { view: 'attention', id: 'h5-nav-attention', icon: 'attention', label: 'Attention', toggle: true });
+  assert.deepEqual(navItem(navigation('bar')[1], 'bar'), { view: 'attention', id: 'h5-attention', icon: 'attention', label: 'Attention' });
+});
+
+test('pinning and turning off: only apps with a page of their own can be pinned, core can do neither', async () => {
+  const { REGISTRY } = await registry();
+  for (const entry of REGISTRY) {
+    if (entry.kind === 'core') assert.deepEqual([entry.pinnable, entry.canDisable, entry.default], [false, false, 'on'], entry.id);
+    if (entry.pinnable) assert.ok(entry.kind === 'app' && entry.screen !== 'none' && entry.screen !== 'native', `${entry.id}: a pinned app opens a screen of the page`);
+  }
+});
+
+test('the rail and the phone bar built from the registry equal today\'s lists exactly', async () => {
+  const { RAIL_DESTINATIONS, railDestinations, SETTINGS_DESTINATION, phoneDestinations } = await columns();
+  assert.deepEqual(RAIL_DESTINATIONS, TODAY_RAIL);
+  assert.deepEqual(railDestinations(true), TODAY_RAIL);
+  assert.deepEqual(railDestinations(false), TODAY_RAIL.filter(item => item.view !== 'columns'));
+  assert.deepEqual(railDestinations(true, false), TODAY_RAIL.filter(item => item.view !== 'learn'));
+  assert.deepEqual(railDestinations(false, false), TODAY_RAIL.filter(item => item.view !== 'learn' && item.view !== 'columns'));
+  assert.deepEqual(SETTINGS_DESTINATION, { view: 'settings', id: 'h5-bnav-settings', icon: 'setting', label: 'Settings' });
+  assert.deepEqual(phoneDestinations(), TODAY_PHONE_LEARN_ON);
+  assert.deepEqual(phoneDestinations(true), TODAY_PHONE_LEARN_ON);
+  assert.deepEqual(phoneDestinations(false), TODAY_PHONE_LEARN_OFF);
+});
+
+test('apps-screens.jsx names a lazy screen of lazy-screens.jsx for each lazy entry, and appScreen finds it', async () => {
+  const { REGISTRY } = await registry();
+  const source = read('scripts/h5-shell/apps-screens.jsx');
+  const lazyNames = new Set([...read('scripts/h5-shell/lazy-screens.jsx').matchAll(/^export const (\w+) = screen\(/gm)].map(match => match[1]));
+  const imported = [...source.matchAll(/import \{([^}]+)\} from '\.\/lazy-screens\.jsx'/g)].flatMap(match => match[1].split(',').map(name => name.trim()).filter(Boolean));
+  assert.ok(imported.length > 0 && imported.every(name => lazyNames.has(name)), `every import exists in lazy-screens.jsx: ${imported}`);
+  const mapped = Object.fromEntries([...source.slice(source.indexOf('export const APP_SCREENS')).split('};')[0].matchAll(/^\s+(\w+): (\w+),/gm)].map(match => [match[1], match[2]]));
+  const lazyEntries = REGISTRY.filter(entry => entry.screen === 'lazy');
+  assert.deepEqual(Object.keys(mapped).sort(), lazyEntries.map(entry => entry.page).sort(), 'one screen for each lazy entry, none for another');
+  for (const name of Object.values(mapped)) assert.ok(imported.includes(name), `${name} is imported`);
+  // Run the module: its screens are replaced by markers, so the lookup itself is tested without the page.
+  const esbuild = require('esbuild');
+  const built = await esbuild.build({
+    entryPoints: [path.join(SHELL, 'apps-screens.jsx')], bundle: true, write: false, format: 'cjs', platform: 'node', logLevel: 'silent',
+    plugins: [{ name: 'stub-lazy-screens', setup(build) {
+      build.onResolve({ filter: /lazy-screens\.jsx$/ }, () => ({ path: 'lazy-screens', namespace: 'stub' }));
+      build.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: [...lazyNames].map(name => `export const ${name} = { screen: ${JSON.stringify(name)} };`).join('\n'), loader: 'js' }));
+    } }],
+  });
+  const sandbox = { module: { exports: {} } };
+  sandbox.exports = sandbox.module.exports;
+  vm.runInNewContext(built.outputFiles[0].text, sandbox);
+  const { APP_SCREENS, appScreen } = sandbox.module.exports;
+  assert.deepEqual(Object.keys(APP_SCREENS).sort(), lazyEntries.map(entry => entry.page).sort());
+  assert.equal(appScreen('learn').screen, 'LearnScreen');
+  assert.equal(appScreen('prototypes').screen, 'PrototypesScreen', 'an older id works');
+  assert.equal(appScreen(REGISTRY.find(entry => entry.id === 'mail')).screen, 'MailScreen', 'the entry itself works');
+  assert.equal(appScreen('settings').screen, 'SettingsDrawer');
+  assert.equal(appScreen('attention').screen, 'AttentionPanel');
+  for (const id of ['sessions', 'columns', 'maps', 'browser', 'music', 'nothing']) assert.equal(appScreen(id), null, `${id} has no lazy screen`);
+  assert.equal(appScreen(null), null);
+});
+
+test('this file of the design document lists the same ids as the registry', async () => {
+  const { REGISTRY } = await registry();
+  const doc = read('docs/design/apps-and-navigation.md');
+  const section = doc.slice(doc.indexOf('### Built in step 1'));
+  assert.ok(section.length > 100, 'the step 1 section is there');
+  for (const entry of REGISTRY) assert.ok(section.includes(`\`${entry.id}\``), `${entry.id} is in the table of the registry's entries`);
+});

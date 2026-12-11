@@ -2,7 +2,7 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
-**Status: Proposal (2026-12-11), layout C chosen; not built.** Nothing here is in the code yet. The layouts are prototypes: pr-qum5ltrcxl (C, Search first, the chosen one, with the Needs you sheet) and, as the record of the choice, pr-tdj8irj7hf (A, Apps launcher) and pr-cbocnj8tw2 (B, Apps in the drawer). Open them on the Prototypes page (`/h5?proto=<id>`); every screen also lays out at desktop width. Task 347 in T-Attention.
+**Status: Proposal (2026-12-11), layout C chosen; step 1 of the migration (the registry as data) is built, nothing a person sees has changed.** The rest is not in the code yet. The layouts are prototypes: pr-qum5ltrcxl (C, Search first, the chosen one, with the Needs you sheet) and, as the record of the choice, pr-tdj8irj7hf (A, Apps launcher) and pr-cbocnj8tw2 (B, Apps in the drawer). Open them on the Prototypes page (`/h5?proto=<id>`); every screen also lays out at desktop width. Task 347 in T-Attention.
 
 ## Decisions (the user, 2026-12-11)
 
@@ -147,6 +147,8 @@ export const APPS = defineApps([{
 }]);
 ```
 
+**As built in step 1** (`scripts/h5-shell/apps-registry.mjs`): the sketch above is the plan; the file differs where the plan was silent or where today's code needs it (see "Built in step 1" under Migration for the fields and entries). The new field names are `kind` (`core` or `app`; the plan's `page | native | window` is now `screen`: `view`, `lazy`, `script`, `native` or `none`), `pinnable`, `canDisable`, `nav`, and `settings` with a `group` and a `page`. `hue`, `search`, `state` and the usage-surface rename wait for the steps that read them.
+
 **Generated from it:** the rail and bar items; All apps, Manage apps and Add apps; the Recent apps and result rows of the search and command bar (with `settings-search.mjs`); the app rows of the Settings home and each app's page; `state.app` and its deep links; the lazy screens; the usage-time surfaces (replacing the list in `usage-beats.mjs`); the i18n key list.
 
 **Tests that enforce it** (`test/apps-registry.test.js`, scanning sources the way `test/local-storage-keys.test.js` and `test/server-state-keys.test.js` do):
@@ -192,7 +194,7 @@ And: platforms; default on or off (off for a niche or costly feature); tcli grou
 
 Each step is releasable alone and changes nothing a person relied on until step 6. Files are the main ones; tests are those the step touches (`npm run test:quick -- <files>`).
 
-1. **The registry as data.** New `apps-registry.mjs`, `apps-screens.jsx`, `test/apps-registry.test.js`; `columns.mjs` builds `RAIL_DESTINATIONS` and `phoneDestinations` from it. Tests: `h5-columns.test.js` and the nav browser scripts, unchanged. DOM ids (`#h5-nav-maps`, `#h5-bnav-learn`) are kept.
+1. **The registry as data (done).** New `apps-registry.mjs`, `apps-screens.jsx`, `test/apps-registry.test.js`; `columns.mjs` builds `RAIL_DESTINATIONS` and `phoneDestinations` from it. Tests: `h5-columns.test.js` and the nav browser scripts, unchanged. DOM ids (`#h5-nav-maps`, `#h5-bnav-learn`) are kept.
 2. **One open app.** `store.mjs`, `public/js/h5.js`, `BottomNav.jsx`, `Columns.jsx`, `lazy-screens.jsx`: `state.app = { id, target }` replaces `learnOpen`, `protoOpen`, `mindmapOpen`; `openLearn`, `openPrototypes`, `openMindmaps` stay as wrappers. Tests: `h5-columns.test.js` and the bottom-nav, nav-rail, Learn scripts, unchanged.
 3. **Enable and pin on the server.** New `services/apps-enabled.js` (after `learn-enabled.js`), `routes/apps.js`; `lib/server-state-keys.js` and its doc; the sync group; `page-state-merge.js` and `public/js/page-state.js` (the flat signed map); `local-keys.js`; Manage apps in Settings. Tests: new `test/apps-enabled.test.js`, `server-state-keys.test.js`, `local-storage-keys.test.js`, `settings-sync.test.js`. Bar and rail unchanged.
 4. **The search and command bar.** New `CommandBar.jsx` (lazy chunk) and `command-index.mjs` (registry, `settings-search.mjs`, sessions, tasks, Recent apps); the header icon in `Header.jsx`; the pull down beside `DrawerGestures.jsx`; Ctrl and Cmd+K. Apps are reachable by search while the bar still shows today's items. Tests: new `test/command-index.test.js`, `scripts/test-h5-command-browser.cjs`, the phone-layout script, `test/motion-rules.test.js`.
@@ -210,3 +212,36 @@ Each step is releasable alone and changes nothing a person relied on until step 
 
 1. **Should search list apps that are off?** Recommended: yes, last, marked "Off", Enter turns them on (prototype `search-apps`); it is also how a new app is found.
 2. **What does search read?** Recommended: names and titles only (apps, tasks, sessions, maps, setting words), never terminal output or note text, so the index needs no new privacy rule.
+
+### Built in step 1
+
+The registry, `apps-screens.jsx` and `test/apps-registry.test.js` are in; `columns.mjs` builds `RAIL_DESTINATIONS`, `SETTINGS_DESTINATION` and `phoneDestinations` from `navigation(place)` and `navItem(entry, place)` and keeps its exports, shapes and DOM ids; the rail, the bar, their order, labels, icons, badges and the `?learn=`, `?proto=`, `?mail=`, `?settings=` links behave as before (the test writes today's lists out and compares them). Nothing else reads the registry yet.
+
+**Fields** of an entry (all required; the header of `apps-registry.mjs` explains each): `id` (kebab-case, today's view name, so `h5-nav-<id>` and `h5-bnav-<id>` stay), `title`, `summary` (English, Chinese in `i18n-zh-ui.js`), `kind` (`core` | `app`), `icon` (a name of `Icons.jsx`), `screen` (`view` | `lazy` | `script` | `native` | `none`), `page` (the key in `apps-screens.jsx`, only for `lazy`), `platforms` (`web`, `android`, `ios`, `mac`), `default` (`on` | `off`), `pinnable`, `canDisable`, `nav` (`null`, or `{ rail: 'top' | 'bottom' | null, bar, railId, barId, needsColumns?, toggle? }`), `settings` (`{ group, page, parts, device }`: today's Settings group, plugin page and `PARTS` ids), `tcli`, `surface` (the page-time surface of today, `null` where there is none), `test` (area of `scripts/test-manifest.js`) and `aliases` (`{ ids, settings, links }`). The helpers: `defineApps`, `validateEntry`, `appById`, `findApp` (id or older id), `appForSettings`, `appForLink`, `appsFor(platform)`, `navigation('rail' | 'rail-bottom' | 'bar')` (only entries with a screen on the page), `navItem`; `apps-screens.jsx` has `APP_SCREENS` and `appScreen(idOrEntry)`.
+
+| Id | Kind | Screen (`page`) | Platforms | Nav | Pin / off | Aliases |
+| --- | --- | --- | --- | --- | --- | --- |
+| `sessions` | core | view | web | rail top, bar | no / no | link `openTerminal` |
+| `columns` | core | view | web | rail top (needs columns) | no / no | |
+| `attention` | core | lazy (`attention`) | web | rail top (toggle), bar | no / no | `feature:attention`, link `openAttention` |
+| `settings` | core | lazy (`settings`) | web | rail bottom, bar | no / no | link `settings` |
+| `maps` | app | script | web | rail top, bar | yes / yes | id `mindmaps` |
+| `protos` | app | lazy (`protos`) | web | rail top, bar (while Learn is off) | yes / yes | id `prototypes`, link `proto` |
+| `learn` | app | lazy (`learn`) | web | rail top, bar | yes / yes | `feature:learn`, link `learn` |
+| `mail` | app | lazy (`mail`) | web | none | yes / yes | `feature:mail`, link `mail` |
+| `browser` | app | none | web | none | no / yes | `feature:browser` |
+| `usage-time` | app | none | web | none | no / yes | |
+| `memories` | app | none | web | none | no / yes | |
+| `music`, `vpn`, `skip-ads`, `floating-ball` | app | native | android | none | no / yes | |
+
+**Decided where the plan was silent:**
+
+- `kind` is core or app (the plan's `page | native | window` became `screen`, with `view` for the page's own layout, `script` for the mind maps (a classic script, not a lazy chunk, opened by `ui.actions.openMindmaps`) and `none` for an app with no screen yet).
+- Columns is a core entry (it is a destination of the rail, a view of Sessions); Settings is core with a bar item and the rail's bottom place; the rail's Update button is not an entry.
+- An id is today's view name (`protos`, `maps`), with the plan's longer names as `aliases.ids`; `aliases.links` are the query parameters of `/h5?...` (`openAttention` and `openTerminal` included); `aliases.settings` are the ids `openSettings` knows (`feature:learn`, `plugin:feature:learn`).
+- `phoneDestinations(learnEnabled)` keeps its rule (Prototypes is a bar item only while Learn is off; `drawerProtos` is the other half); step 6 removes both.
+- An app can be pinned only when it opens a screen of the page; Browser extension, Usage time, Memories and the Android apps get `pinnable` when step 9 and 10 give them a screen.
+- Defaults are `on` for every entry (nothing reads it before step 3); icons of the entries without one of their own reuse a close library icon (`globe`, `clockCircle`, `designDoc`, `play`, `shield`, `closeCircle`, `mouseBall`) until step 5 and 10 choose their own.
+- The step 1 test also checks the entry against `PARTS`, the plugin `FEATURES`, `usage-beats.mjs` `SURFACES`, the tcli groups of `scripts/tcli.js` and the areas of the test manifest.
+
+**Left for the later steps:** `hue`, `search` and `state`; the `surface` of every app (step 9); the enable switch and its server state (step 3); `apps-screens.jsx` is not imported by the page yet (step 2 opens an app by id through `appScreen`); the Kotlin cross-check of the native entries (step 10).

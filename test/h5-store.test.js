@@ -95,3 +95,87 @@ test('shallowEqual compares one level with Object.is', async () => {
   assert.equal(shallowEqual(null, null), true);
   assert.equal(shallowEqual(null, {}), false);
 });
+
+// "Built in step 2" in docs/design/apps-and-navigation.md: `state.app = { id, target }` is the one open app; opening one closes the one that was open.
+// The actions are the ones h5.js registers (openLearn, closeLearn …), written here in the same shape on top of `openApp` / `closeApp`.
+async function appStore() {
+  const { createStore, initialState } = await load();
+  const ui = createStore(initialState());
+  const log = [];
+  ui.actions.openLearn = view => ui.openApp('learn', view ? { view, seq: 1 } : null);
+  ui.actions.closeLearn = () => { log.push('closeLearn'); ui.closeApp('learn'); };
+  ui.actions.openPrototypes = target => ui.openApp('protos', target ? { ...target, seq: 1 } : null);
+  ui.actions.closePrototypes = () => { log.push('closePrototypes'); ui.closeApp('protos'); };
+  ui.actions.openMail = target => ui.openApp('mail', target ? { ...target, seq: 1 } : null);
+  ui.actions.closeMail = () => { log.push('closeMail'); ui.closeApp('mail'); };
+  ui.actions.openMindmaps = () => ui.openApp('maps');
+  ui.actions.closeMindmaps = () => { log.push('closeMindmaps'); ui.closeApp('maps'); };
+  return { ui, log };
+}
+
+test('state.app starts empty and the old open flags are gone', async () => {
+  const { initialState, isApp, appTarget } = await load();
+  const state = initialState();
+  assert.equal(state.app, null);
+  for (const key of ['learnOpen', 'protoOpen', 'mindmapOpen', 'mailOpen', 'learnTarget', 'protoTarget', 'mailTarget']) assert.equal(key in state, false, `${key} is replaced by state.app`);
+  assert.equal(isApp(state, 'learn'), false);
+  assert.equal(appTarget(state, 'learn'), null);
+});
+
+test('openApp shows one app with its target, and a second one closes the first through its close action', async () => {
+  const { isApp, appTarget } = await load();
+  const { ui, log } = await appStore();
+  ui.actions.openLearn('chat');
+  assert.deepEqual(ui.get().app, { id: 'learn', target: { view: 'chat', seq: 1 } });
+  assert.equal(isApp(ui.get(), 'learn'), true);
+  assert.deepEqual(appTarget(ui.get(), 'learn'), { view: 'chat', seq: 1 });
+  assert.equal(appTarget(ui.get(), 'protos'), null, 'the target belongs to its own app');
+  ui.actions.openPrototypes({ id: 'pr-abcdefghij', screen: 'cart' });
+  assert.deepEqual(log, ['closeLearn'], 'Learn was closed by its own action');
+  assert.equal(ui.get().app.id, 'protos');
+  assert.equal(isApp(ui.get(), 'learn'), false);
+  ui.actions.openMindmaps();
+  assert.deepEqual(log, ['closeLearn', 'closePrototypes']);
+  assert.deepEqual(ui.get().app, { id: 'maps', target: null });
+  ui.actions.openMail({ id: 'ma-12345678.INBOX.1.2' });
+  assert.deepEqual(log, ['closeLearn', 'closePrototypes', 'closeMindmaps']);
+  assert.equal(ui.get().app.id, 'mail');
+  ui.actions.openLearn();
+  assert.deepEqual(log.slice(-1), ['closeMail']);
+  assert.deepEqual(ui.get().app, { id: 'learn', target: null });
+});
+
+test('opening the open app again keeps it, and only a new target replaces the old one', async () => {
+  const { ui, log } = await appStore();
+  let calls = 0;
+  ui.subscribe(() => { calls += 1; });
+  ui.actions.openLearn();
+  assert.equal(calls, 1);
+  const first = ui.get().app;
+  ui.actions.openLearn();
+  assert.equal(calls, 1, 'no target: nothing changes');
+  assert.equal(ui.get().app, first);
+  ui.actions.openLearn('listen');
+  assert.deepEqual(ui.get().app, { id: 'learn', target: { view: 'listen', seq: 1 } }, 'the Listen dock asks for a view of the open Learn');
+  assert.deepEqual(log, [], 'the open app is not closed to open it again');
+});
+
+test('closeApp closes only the open app, and clearing a target keeps the app open', async () => {
+  const { clearAppTarget } = await load();
+  const { ui } = await appStore();
+  ui.actions.openPrototypes({ id: 'pr-abcdefghij', screen: '' });
+  ui.actions.closeLearn();
+  assert.equal(ui.get().app.id, 'protos', 'closing another app does nothing');
+  clearAppTarget(ui, 'learn');
+  assert.notEqual(ui.get().app.target, null, 'a page clears only its own target');
+  clearAppTarget(ui, 'protos');
+  assert.deepEqual(ui.get().app, { id: 'protos', target: null });
+  let calls = 0;
+  ui.subscribe(() => { calls += 1; });
+  clearAppTarget(ui, 'protos');
+  assert.equal(calls, 0, 'nothing to clear: no change');
+  ui.actions.closePrototypes();
+  assert.equal(ui.get().app, null);
+  ui.actions.closePrototypes();
+  assert.equal(ui.get().app, null);
+});

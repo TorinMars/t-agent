@@ -1072,39 +1072,43 @@
     const leave = options && options.confirmed === true ? true : ui.settingsLeave ? ui.settingsLeave() : true;
     if (leave === true) close(); else void leave.then(ok => { if (ok) close(); });
   };
+  // The one open app (`state.app = { id, target }`, store.mjs `openApp` / `closeApp`; "Built in step 2" in docs/design/apps-and-navigation.md): Learn, Prototypes, Mail and the
+  // mind maps. Opening one closes the one that is open, through its own close action.
+  const openApp = (id, target) => ui.openApp(id, target);
+  const closeApp = id => ui.closeApp(id);
   // The Learn page (scripts/h5-shell/Learn.jsx, a destination of the rail and the bottom navigation; "The Learn page" in docs/design/learn-english-page.md).
   // `view` 'chat' opens it on the English coach (the link /h5?learn=coach of the coach's reminder; "Which chat opens" in docs/design/learn-english-coach-page.md).
   let learnSeq = 0;
   const LEARN_VIEWS = /^(?:chat|coach|mistakes|reports|progress|material|settings|how|review|practice|spell|dictation|fill|say|listen)$/;
   // `view`: a Learn view to open with it (learn-coach.mjs `screenView`: chat, coach, mistakes, reports, progress, material, settings, how, review,
-  // practice, spell, dictation, fill, say; and listen, the Listen player of Learn.jsx); Learn opens it once and clears learnTarget.
+  // practice, spell, dictation, fill, say; and listen, the Listen player of Learn.jsx); Learn opens it once and clears the target of `state.app`.
   // While the shared switch "English learning" is off (`learnEnabled`, "English learning switch" in docs/design/learn-english-page.md) Learn does not open, from a link, the
   // Listen bar or anywhere else: the page stays on what it shows (Sessions).
   ui.actions.openLearn = view => {
     if (ui.get().learnEnabled === false) return;
-    ui.set({ learnOpen: true, ...(typeof view === 'string' && LEARN_VIEWS.test(view) ? { learnTarget: { view, seq: ++learnSeq } } : {}) });
+    openApp('learn', typeof view === 'string' && LEARN_VIEWS.test(view) ? { view, seq: ++learnSeq } : null);
   };
-  ui.actions.closeLearn = () => ui.set({ learnOpen: false });
+  ui.actions.closeLearn = () => closeApp('learn');
   // The Prototypes page (scripts/h5-shell/Prototypes.jsx, a destination of the rail and the bottom navigation; "The page" in docs/design/prototypes.md).
-  // `target`: { id, screen? } opens that prototype in the viewer (the link /h5?proto=<id>&screen=<id>); Prototypes opens it once and clears protoTarget. A column
-  // pane has no such page. Opening it closes the Learn page, which lies in the same place.
+  // `target`: { id, screen? } opens that prototype in the viewer (the link /h5?proto=<id>&screen=<id>); Prototypes opens it once and clears the target of `state.app`. A column
+  // pane has no such page. Opening it closes the app that is open (the Learn page lies in the same place).
   let protoSeq = 0;
   ui.actions.openPrototypes = target => {
     if (PANE) return;
     const id = target && typeof target === 'object' && /^pr-[a-z0-9]{10}$/.test(target.id) ? target.id : '';
     const screen = id && typeof target.screen === 'string' && /^[a-z0-9][a-z0-9_-]{0,39}$/.test(target.screen) ? target.screen : '';
-    ui.set({ protoOpen: true, learnOpen: false, ...(id ? { protoTarget: { id, screen, seq: ++protoSeq } } : {}) });
+    openApp('protos', id ? { id, screen, seq: ++protoSeq } : null);
   };
   // The inbox of the Mail plugin (scripts/h5-shell/Mail.jsx; "The inbox page" in docs/design/mail.md): a dialog, not a destination of the rail. `target`: { id }
-  // opens that message (the link /h5?mail=<message id>); Mail clears mailTarget. A column pane has no such page.
+  // opens that message (the link /h5?mail=<message id>); Mail clears the target of `state.app`. A column pane has no such page.
   let mailSeq = 0;
   ui.actions.openMail = target => {
     if (PANE) return;
     const id = target && typeof target === 'object' && /^ma-[a-z0-9]{8}\.[A-Za-z0-9_-]+\.\d+\.\d+$/.test(target.id) ? target.id : '';
-    ui.set({ mailOpen: true, ...(id ? { mailTarget: { id, seq: ++mailSeq } } : {}) });
+    openApp('mail', id ? { id, seq: ++mailSeq } : null);
   };
-  ui.actions.closeMail = () => ui.set({ mailOpen: false, mailTarget: null });
-  ui.actions.closePrototypes = () => ui.set({ protoOpen: false, protoTarget: null, protoViewer: false });
+  ui.actions.closeMail = () => closeApp('mail');
+  ui.actions.closePrototypes = () => { closeApp('protos'); ui.set({ protoViewer: false }); };
   // The open viewer closes itself (Prototypes.jsx replaces this while it is mounted: its state is the component's); the back layer of entry.jsx calls it.
   ui.actions.closePrototypeViewer = () => ui.set({ protoViewer: false });
   // The switch is one choice for every device and engine (GET /api/learn/enabled, written by Settings → Plugin market → English learning). It is read at start, when the tab becomes
@@ -1116,7 +1120,7 @@
   ui.actions.setLearnEnabled = enabled => {
     const on = enabled !== false;
     if (ui.get().learnEnabled === on) return;
-    ui.set(on ? { learnEnabled: true } : { learnEnabled: false, learnOpen: false, learnTarget: null });
+    ui.set(state => (on ? { learnEnabled: true } : { learnEnabled: false, ...(state.app && state.app.id === 'learn' ? { app: null } : {}) }));
   };
   async function loadLearnEnabled() {
     learnEnabledAt = Date.now();
@@ -2898,7 +2902,7 @@
     };
     const fade = window.TAMotion && window.TAMotion.pageOut ? window.TAMotion.pageOut(mindmapView) : null;
     if (fade) { mindmapView.inert = true; mindmapLeaving = finish; fade.onfinish = fade.oncancel = () => { if (mindmapLeaving === finish) finish(); }; } else finish();
-    ui.set({ mindmapLayers: [], mindmapOpen: false });
+    ui.set(state => ({ mindmapLayers: [], ...(state.app && state.app.id === 'maps' ? { app: null } : {}) }));
   }
   ui.actions.closeMindmaps = () => { if (mindmap) { void mindmap.flush(); closeMindmaps(); } }; // the bottom navigation's other destinations (a waiting save is sent)
   // While the top page shows its columns, its own view would be hidden under them: the view's Mind maps tab is shown instead (Columns.jsx). A pane
@@ -2916,7 +2920,7 @@
     const list = mindmapSources();
     mindmapSourcesSent = JSON.stringify(list);
     mindmap = MindMap.mount(mindmapView, { onClose: closeMindmaps, notify: (message, kind) => tell(message, kind), onLayers: layers => ui.set({ mindmapLayers: layers }), sources: list });
-    ui.set({ mindmapOpen: true });
+    openApp('maps');
     fitMindmapView();
     if (window.TAMotion && window.TAMotion.pageIn) window.TAMotion.pageIn(mindmapView);
   }

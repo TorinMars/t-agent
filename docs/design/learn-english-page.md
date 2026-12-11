@@ -6,7 +6,7 @@
 ## The Learn page
 
 - **Destination**: "Learn" in the navigation rail after Mind maps (`#h5-nav-learn`) and in the phone's bottom navigation after Mind maps
-  (`#h5-bnav-learn`), library icon `read` (an open book). `state.learnOpen` (store), `ui.actions.openLearn()` / `closeLearn()` (h5.js);
+  (`#h5-bnav-learn`), library icon `read` (an open book). `state.app` with id `learn` (store; "Built in step 2" in `apps-and-navigation.md`), `ui.actions.openLearn()` / `closeLearn()` (h5.js);
   `railView` / `phoneView` in `columns.mjs` mark it current; any other destination (or Settings) closes it first; Sessions returns. See
   [page-navigation.md](page-navigation.md).
 - **English learning switch** (2026-12-05; Settings › Plugin market › the page "English learning" (`feature:learn`, [plugin-market.md](plugin-market.md)), `LearnEnabledSettings.jsx`, part `learn-enabled`, scope shared; Install and Remove of that plugin are this switch): one switch, on by default, that turns the whole Learn feature on or off for the person on every engine and every device. Helper text "Show Learn and its reminders on every device. Your progress is kept when it is off."

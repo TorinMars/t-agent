@@ -16,6 +16,7 @@ import { Icon } from './Icons.jsx';
 import { TOUCH } from './theme.mjs';
 import { LONG_TEXT, createTimers, durationFor, layout, newest, splitError, timeText } from './notices-model.mjs';
 import { REDUCED, prefersReducedMotion as reduced } from './motion.mjs';
+import { isApp } from './store.mjs';
 
 const slideDown = keyframes({ from: { transform: 'translateY(-140%)', opacity: 0.4 }, to: { transform: 'none', opacity: 1 } });
 const slideLeft = keyframes({ from: { transform: 'translateX(32px)', opacity: 0 }, to: { transform: 'none', opacity: 1 } });
@@ -303,7 +304,7 @@ const PILL = theme => ({ ...material(theme), pointerEvents: 'auto', alignSelf: '
 // An open layer of the page (a dialog, a menu, a sheet, the T-Attention panel, Settings, Learn): Escape belongs to it, not to a notice.
 function layerOpen(ui) {
   const state = ui.get();
-  if ((state.attention && state.attention.open) || state.settingsOpen || state.learnOpen || state.menu || state.confirm || state.taskDialog || state.switcher || state.copyText) return true;
+  if ((state.attention && state.attention.open) || state.settingsOpen || isApp(state, 'learn') || state.menu || state.confirm || state.taskDialog || state.switcher || state.copyText) return true;
   return [...document.body.children].some(el => el.classList && el.classList.contains('MuiModal-root') && !el.classList.contains('MuiModal-hidden'));
 }
 

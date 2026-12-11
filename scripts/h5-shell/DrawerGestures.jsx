@@ -47,7 +47,7 @@ const terminalPanned = () => [...document.querySelectorAll('.h5-terminal .xterm-
 // May a touch in the edge strip start the drawer now?
 function edgeAllowed(state, target) {
   if (state.wide || state.pane || state.tasksOpen) return false;
-  const view = phoneView({ settingsOpen: state.settingsOpen, attentionOpen: Boolean(state.attention && state.attention.open), learnOpen: Boolean(state.learnOpen), protoOpen: Boolean(state.protoOpen), mindmapOpen: Boolean(state.mindmapOpen) });
+  const view = phoneView({ settingsOpen: state.settingsOpen, attentionOpen: Boolean(state.attention && state.attention.open), app: state.app });
   if (view !== 'sessions') return false;
   if (document.querySelector('.MuiModal-root:not(.MuiModal-hidden), #h5-switcher')) return false; // a sheet, a dialog, a menu or the switcher is on top
   if (!(target instanceof Element) || target.closest(NO_EDGE) || scrolledSideways(target) || terminalPanned()) return false;

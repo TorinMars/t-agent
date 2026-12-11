@@ -25,10 +25,10 @@ export const isActive = (now, lastActivity, visible) => Boolean(visible) && last
 export function surfaceOf(s) {
   if (!s) return 'other';
   if (s.settingsOpen) return 'settings';
-  if (s.learnOpen) return 'learn';
+  if (s.app && s.app.id === 'learn') return 'learn';
   if (s.attention && s.attention.open) return 'attention';
   const columns = s.columns && s.columns.shown ? s.columns.tab || 'columns' : null;
-  if (columns === 'maps' || (!columns && s.mindmapOpen)) return 'mindmaps';
+  if (columns === 'maps' || (!columns && s.app && s.app.id === 'maps')) return 'mindmaps';
   if (columns) return 'sessions';
   if (s.shownTarget || s.notebook) return 'sessions';
   return 'other';

@@ -51,6 +51,7 @@ import {
   DEVICES, DEVICE_NAMES, POLL_MS, countOpen, fitScale, flowOf, frameOf, groupComments, keepFlow, linkOf, pinPlace, reviseNotice, roundFraction, sessionFor, sessionName,
   sourceKeyOf, srcdocOf, stepBack, stepTo,
 } from './prototypes-model.mjs';
+import { appTarget, clearAppTarget, isApp } from './store.mjs';
 
 // The Prototypes page ("The page" in docs/design/prototypes.md): the UI prototypes models design through `tcli proto`, shown in a device frame, clickable,
 // with the person's comments pinned on them. A destination of the navigation rail (a page right of it) and of the phone's bottom navigation or task drawer
@@ -74,7 +75,7 @@ const editedText = iso => tf('Edited {1}', agoText(iso));
 
 // A destination: it fades through in, and once closed it stays drawn (inert) for its short fade out ("The page's own motion" in docs/design/page-motion.md).
 export function PrototypesPage({ state, ui }) {
-  const shown = Boolean(state.protoOpen);
+  const shown = isApp(state, 'protos');
   const [present, done] = usePresence(shown);
   if (!present) return null;
   return <Prototypes state={state} ui={ui} shown={shown} done={done} />;
@@ -114,11 +115,11 @@ function Prototypes({ state, ui, shown, done }) {
   const list = useList();
   const { sessions, reload: reloadSessions } = useSessions();
   const [view, setView] = useState({ id: '', screen: '' }); // the prototype open in the viewer
-  const target = state.protoTarget;
+  const target = appTarget(state, 'protos');
   useEffect(() => {
     if (!target) return;
     setView({ id: target.id, screen: target.screen || '' });
-    ui.set({ protoTarget: null });
+    clearAppTarget(ui, 'protos');
   }, [target && target.seq]); // eslint-disable-line react-hooks/exhaustive-deps -- once per link
   const closeViewer = useCallback(() => { setView({ id: '', screen: '' }); void list.reload(); }, [list.reload]); // eslint-disable-line react-hooks/exhaustive-deps
   const open = Boolean(view.id);

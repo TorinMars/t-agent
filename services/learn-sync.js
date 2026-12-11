@@ -264,7 +264,9 @@ function createLearnSync(options) {
   // ---- Applying rows ----
   // Applies a page from `sender` in one transaction and returns how many rows changed something. `bump`: what changed gets new change numbers, so it
   // goes on to the other peers (false on a company computer, which passes nothing on).
-  function applyPage(payload, sender, { bump = true } = {}) {
+  // `rejects` ({ count }): filled with how many rows were not stored because they are not valid or lack what they belong to (a card, a chat), so a
+  // sender can tell "the main already holds it" from "the main could not take it" (enginePush answers it as `rejected`).
+  function applyPage(payload, sender, { bump = true, rejects = null } = {}) {
     if (!isPlainObject(payload)) throw fault('INVALID_LEARN_SYNC', 400);
     const list = key => (Array.isArray(payload[key]) ? payload[key] : []);
     if (list('cards').length + list('reviews').length + list('moves').length + list('reports').length + list('chats').length + list('convos').length
@@ -274,6 +276,7 @@ function createLearnSync(options) {
     const name = o();
     const seqFor = current => (bump ? syncStore.nextSeq(db) : current);
     let applied = 0;
+    const reject = () => { if (rejects) rejects.count += 1; };
     // The cards whose review state or answers changed here: recomputed from their answers at the end (replayTouched).
     const touched = new Set();
     const writeCard = (id, card, currentSeq) => db.prepare(`UPDATE learn_cards SET created_at = @created_at, en = @en, zh = @zh, phonetic = @phonetic, parts = @parts, tip = @tip, source = @source,
@@ -284,7 +287,7 @@ function createLearnSync(options) {
 
     function applyCard(raw) {
       const card = merge.cardFromPeer(raw, sender);
-      if (!card) return;
+      if (!card) return reject();
       syncStore.observe(db, card.content_at);
       syncStore.observe(db, card.state_at);
       syncStore.observe(db, card.picked_at);
@@ -322,7 +325,7 @@ function createLearnSync(options) {
 
     function applyMove(raw) {
       const move = merge.moveFromPeer(raw, sender);
-      if (!move) return;
+      if (!move) return reject();
       syncStore.observe(db, move.at);
       const existing = moveAt(move.kind, move.norm);
       if (existing && !merge.later(move.at, move.by, existing.at, existing.by || self)) return;
@@ -346,7 +349,7 @@ function createLearnSync(options) {
 
     function applyReview(raw) {
       const answer = merge.reviewFromPeer(raw);
-      if (!answer) return;
+      if (!answer) return reject();
       const existing = db.prepare('SELECT id, tag, expected, sync_seq FROM learn_reviews WHERE uid = ?').get(answer.uid);
       if (existing) {
         // An answer that came here through an older version lost its detail: it is filled in, never replaced (like a meaning).
@@ -358,7 +361,7 @@ function createLearnSync(options) {
         return;
       }
       const card = cardFollowing(answer.kind, answer.norm);
-      if (!card) return;
+      if (!card) return reject();
       db.prepare('INSERT INTO learn_reviews (card_id, owner, at, mode, grade, correct, answer, uid, sync_seq, expected, tag, hinted) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
         .run(card.id, name, answer.at, answer.mode, answer.grade, answer.correct, answer.answer, answer.uid, bump ? syncStore.nextSeq(db) : 0, answer.expected, answer.tag, answer.hinted);
       touched.add(card.id);
@@ -369,7 +372,7 @@ function createLearnSync(options) {
     // keeps the earlier one everywhere.
     function applyReport(raw) {
       const value = merge.reportFromPeer(raw, sender);
-      if (!value) return;
+      if (!value) return reject();
       const existing = db.prepare('SELECT created_at, by, sync_seq FROM learn_reports WHERE owner = ? AND uid = ?').get(name, value.uid);
       if (existing && !merge.reportWins(value, { created_at: existing.created_at, by: existing.by || self })) return;
       db.prepare(`INSERT INTO learn_reports (owner, uid, created_at, covers_from, covers_until, auto, lang, mistakes, answers, model, body, by, sync_seq)
@@ -385,11 +388,11 @@ function createLearnSync(options) {
     // that is older than those 20 is not kept (it changed nothing).
     function applyChat(raw) {
       const message = merge.chatFromPeer(raw, sender);
-      if (!message) return;
+      if (!message) return reject();
       syncStore.observe(db, message.at);
       if (db.prepare('SELECT 1 FROM learn_chats WHERE owner = ? AND uid = ?').get(name, message.uid)) return;
       const card = cardFollowing(message.kind, message.norm);
-      if (!card) return;
+      if (!card) return reject();
       db.prepare('INSERT INTO learn_chats (owner, uid, card_id, role, text, at, by, sync_seq) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
         .run(name, message.uid, card.id, message.role, message.text, message.at, own(message.by), bump ? syncStore.nextSeq(db) : 0);
       syncStore.pruneChats(db, card.id);
@@ -402,7 +405,7 @@ function createLearnSync(options) {
     let convosTouched = false;
     function applyConvo(raw) {
       const value = merge.convoFromPeer(raw, sender);
-      if (!value) return;
+      if (!value) return reject();
       for (const time of [value.title_at, value.journal_at, value.deleted_at, value.updated_at]) syncStore.observe(db, time);
       const local = db.prepare('SELECT * FROM learn_convos WHERE owner = ? AND uid = ?').get(name, value.uid) || null;
       const { convo, changed } = merge.mergeConvo(local, value);
@@ -430,7 +433,7 @@ function createLearnSync(options) {
     // follows it.
     function applyConvoMessage(raw) {
       const message = merge.convoMessageFromPeer(raw, sender);
-      if (!message) return;
+      if (!message) return reject();
       syncStore.observe(db, message.at);
       const existing = db.prepare('SELECT * FROM learn_convo_messages WHERE owner = ? AND uid = ?').get(name, message.uid);
       if (existing) {
@@ -444,7 +447,8 @@ function createLearnSync(options) {
         return;
       }
       const convo = db.prepare('SELECT deleted, updated_at FROM learn_convos WHERE owner = ? AND uid = ?').get(name, message.convo_uid);
-      if (!convo || convo.deleted) return;
+      if (!convo) return reject();
+      if (convo.deleted) return;
       db.prepare(`INSERT INTO learn_convo_messages (owner, uid, convo_uid, role, text, at, meta, by, sync_seq) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(name, message.uid, message.convo_uid, message.role, message.text, message.at, message.meta, own(message.by), bump ? syncStore.nextSeq(db) : 0);
       if (message.at > convo.updated_at) db.prepare('UPDATE learn_convos SET updated_at = ? WHERE owner = ? AND uid = ?').run(message.at, name, message.convo_uid);
@@ -455,7 +459,7 @@ function createLearnSync(options) {
     // A note of the coach: the newer change wins, a tombstone wins a tie (services/learn-merge.js noteWins).
     function applyNote(raw) {
       const note = merge.noteFromPeer(raw, sender);
-      if (!note) return;
+      if (!note) return reject();
       syncStore.observe(db, note.updated_at);
       const local = db.prepare('SELECT * FROM learn_coach_notes WHERE owner = ? AND uid = ?').get(name, note.uid);
       if (!merge.noteWins(note, local ? { ...local, by: local.by || self } : null)) return;
@@ -468,7 +472,7 @@ function createLearnSync(options) {
     // The rolling summary of the coach: services/learn-merge.js mergeSummary.
     function applySummary(raw) {
       const value = merge.summaryFromPeer(raw, sender);
-      if (!value) return;
+      if (!value) return reject();
       for (const at of [value.updated_at, value.reset_at, value.covers_at]) syncStore.observe(db, at);
       const local = db.prepare('SELECT * FROM learn_coach_summary WHERE owner = ?').get(name);
       const merged = merge.mergeSummary(local ? { ...local, by: local.by || self } : null, value);
@@ -482,7 +486,7 @@ function createLearnSync(options) {
     // The unfinished practice series of the coach: services/learn-series.js mergeSeries (a later series, an ended one, the further one wins).
     function applySeries(raw) {
       const value = learnSeries.seriesFromPeer(raw, sender);
-      if (!value) return;
+      if (!value) return reject();
       syncStore.observe(db, value.updated_at);
       const local = db.prepare('SELECT * FROM learn_coach_series WHERE owner = ?').get(name);
       const mine = local ? { ...local, ended: Boolean(local.ended), by: local.by || self } : null;
@@ -495,10 +499,10 @@ function createLearnSync(options) {
     }
 
     function applySettings(raw) {
-      if (!isPlainObject(raw) || !Number.isSafeInteger(raw.at) || raw.at < 0) return;
+      if (!isPlainObject(raw) || !Number.isSafeInteger(raw.at) || raw.at < 0) return reject();
       let value;
-      try { value = merge.settingsFromPeer(raw.value, STARTER_LISTS); } catch { return; }
-      if (value === null) return;
+      try { value = merge.settingsFromPeer(raw.value, STARTER_LISTS); } catch { return reject(); }
+      if (value === null) return reject();
       const by = typeof raw.by === 'string' && INSTANCE_ID.test(raw.by) ? raw.by : sender;
       syncStore.observe(db, raw.at);
       const local = settingsVersion(name);
@@ -534,9 +538,9 @@ function createLearnSync(options) {
 
     // The estimated level: the newest estimate wins (the later version, a tie to the greater instance id).
     function applyLevel(raw) {
-      if (!isPlainObject(raw) || !Number.isSafeInteger(raw.at) || raw.at < 0) return;
+      if (!isPlainObject(raw) || !Number.isSafeInteger(raw.at) || raw.at < 0) return reject();
       const value = merge.levelFromPeer(raw.value);
-      if (!value) return;
+      if (!value) return reject();
       const by = typeof raw.by === 'string' && INSTANCE_ID.test(raw.by) ? raw.by : sender;
       syncStore.observe(db, raw.at);
       const local = readState(db, learnModule.levelKey(name));
@@ -665,7 +669,8 @@ function createLearnSync(options) {
     const given = checkSender(link, body);
     const key = learnKey(peer, given.public_key);
     const payload = open(key, given.sealed, aadOf('push', given.instance_id, link.id));
-    const applied = applyPage(payload, given.instance_id, { bump: true });
+    const rejects = { count: 0 };
+    const applied = applyPage(payload, given.instance_id, { bump: true, rejects });
     const state = peerState(peer.id);
     const had = haveOf(state, given.instance_id, FULL);
     const have = int(payload.after) <= had ? Math.max(had, int(payload.next)) : had;
@@ -676,7 +681,7 @@ function createLearnSync(options) {
       && payload.cards.some(card => isPlainObject(card) && card.kind === 'sentence' && card.source === 'translation')) {
       try { picker.afterSentence(owner()); } catch { /* the hourly check picks them */ }
     }
-    return { applied, have };
+    return { applied, rejected: rejects.count, have };
   }
   // The routes a company computer calls on its home: the summary, the settings, the starter list, the wrong answers and the mistake reports live on
   // the normal machines (an analysis asked for there runs here, with this machine's translation model).
@@ -809,23 +814,42 @@ function createLearnSync(options) {
   let fullSerial = 0;
   const fullAt = new Map(); // link id -> the serial of its last complete round
 
-  // Sends this device's rows after change number `from` to a peer, a page at a time. `strict` (the check after a hand-over): every page must change nothing
-  // there, i.e. the peer already holds each row at an equal or later version by its own merge rules; false in `confirmed` when one did.
+  // Sends this device's rows after change number `from` to a peer, a page at a time. The peer answers how far it has this device's rows (`have`), and the
+  // next page starts there.
+  //
+  // `strict` (the check after a hand-over, "Learning data on the main engine" in docs/design/learn-english.md) is a different loop: it goes by this
+  // device's own page numbers and never by the peer's `have`, which is a stored position (shared with the peer's own pulls) and may run ahead of what the
+  // peer really holds, and it ends only when a page says that no rows follow. Every page must be answered with a count of 0 changed rows, i.e. the peer
+  // already holds each row at an equal or later version by its own merge rules. `confirmed` is true only when all of that happened: the pass reached the
+  // end, every answer carried the count and every count was 0. A pass that stops short (the page cap, no progress, an error) confirms nothing.
   async function pushPages({ call, key, peer, from, strict = false }) {
     const self = me();
     const mine = linkKeys.publicKey();
     let sent = from;
-    let confirmed = true;
+    if (strict) {
+      let confirmed = true;
+      let complete = false;
+      for (let pages = 0; pages < MAX_PAGES_PER_ROUND; pages += 1) {
+        const page = exportPage(sent, pageSize, { reviews: true });
+        const answer = await call(ROUTE, { method: 'PUT', body: { instance_id: self, public_key: mine, sealed: seal(key, page, aadOf('push', self, peer.id)) } });
+        // A peer that does not say how many rows it changed (an odd answer) has not confirmed anything; the pass still goes on, so that the rows arrive.
+        // A row the peer could not take (`rejected`, not valid or without its card) changes nothing there either: it is not "held" and confirms nothing.
+        if (!answer || answer.applied !== 0 || answer.rejected !== 0) confirmed = false;
+        if (!page.more) { sent = Math.max(sent, int(page.next)); complete = true; break; }
+        if (int(page.next) <= sent) break;
+        sent = int(page.next);
+      }
+      return { sent, confirmed: confirmed && complete };
+    }
     for (let pages = 0; sent < syncStore.maxSeq(db) && pages < MAX_PAGES_PER_ROUND; pages += 1) {
       const page = exportPage(sent, pageSize, { reviews: true });
       const answer = await call(ROUTE, { method: 'PUT', body: { instance_id: self, public_key: mine, sealed: seal(key, page, aadOf('push', self, peer.id)) } });
-      if (strict && int(answer && answer.applied) > 0) confirmed = false;
       const have = int(answer && answer.have);
       if (have <= sent) break;
       sent = have;
       if (!page.more) break;
     }
-    return { sent, confirmed };
+    return { sent, confirmed: true };
   }
 
   // ---- Handing the learning data over to the main engine (an engine that is not the main one) ----

@@ -147,7 +147,12 @@ async function makeNetwork(t, names, { links: pairs, capabilities = {}, company 
     app.get('/v1/info', engineAuth(), (req, res) => res.json({ engine_id: instanceId, name, capabilities: side.capabilities, company_computer: tier.isCompany() }));
     app.use('/v1/settings-sync', createEngineSettingsSyncRouter({ service: side.settingsSync, serviceLinks: linkLookup(), requireEngineAuth: engineAuth }));
     // A test can make this engine's answer to a push look like a change (`tamper`), to prove that nothing moves without the confirmation.
-    const tampered = new Proxy(side.sync, { get: (target, key) => (key === 'enginePush' ? (...args) => { const answer = target.enginePush(...args); return side.tamper ? { ...answer, applied: side.tamper } : answer; } : target[key]) });
+    // `shape` rewrites the whole answer (a main whose position runs ahead, or that answers without its counts).
+    const tampered = new Proxy(side.sync, { get: (target, key) => (key === 'enginePush' ? (...args) => {
+      const answer = target.enginePush(...args);
+      const shaped = side.shape ? side.shape(answer) : answer;
+      return side.tamper ? { ...shaped, applied: side.tamper } : shaped;
+    } : target[key]) });
     app.use('/v1/learn-sync', createEngineLearnSyncRouter({ service: () => tampered, serviceLinks: linkLookup, requireEngineAuth: engineAuth, enabled: () => true }));
     app.use('/v1/personal-home', createEnginePersonalHomeRouter({ home: () => side.home, serviceLinks: linkLookup, requireEngineAuth: engineAuth, syncEnabled: () => true }));
     const server = await new Promise(resolve => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
@@ -565,4 +570,100 @@ test('the sync off (no home): everything as before', async t => {
   const sync = createLearnSync({ db, owner: () => 'me', identity: () => ({ instance_id: 'engine-x', name: 'X' }), linkKeys: { publicKey: () => '', linkKey: () => null }, enabled: () => false });
   assert.equal(sync.mode(), 'none');
   assert.equal(sync.holdsNoData(), false);
+});
+
+// ---- The hand-over must not confirm a partial copy ("Learning data on the main engine" in docs/design/learn-english.md) ----
+// A word made of letters only (a card text cannot hold digits).
+const letters = n => { let text = ''; let rest = n; do { text = String.fromCharCode(97 + (rest % 26)) + text; rest = Math.floor(rest / 26); } while (rest > 0); return `w${text}`; };
+// An engine's learning data shaped like a real one: more cards and answers than one page each, answered round robin so that cards and answers interleave
+// in change numbers (an answer moves its card to a new number), plus a chat, a coach note and the settings.
+async function fillLearning(side, { cards = 430, answers = 620 } = {}) {
+  await noStarter(side);
+  for (let i = 0; i < cards; i += 1) side.learn.addCard('me', word(letters(i), { zh: ZH }));
+  const ids = side.db.prepare("SELECT id FROM learn_cards WHERE owner = 'me' ORDER BY id").pluck().all();
+  for (let n = 0; n < answers; n += 1) side.learn.answer('me', ids[(n * 7) % ids.length], answer(n % 5 ? 'good' : 'again'));
+  await side.page('PUT', '/settings', { daily_goal: 13 });
+  await side.page('POST', '/chats/send?one_piece=1', { chat: null, question: 'hello' });
+  side.db.prepare("INSERT INTO learn_coach_notes (owner, uid, text, until, created_at, updated_at, deleted, by, sync_seq) VALUES ('me', ?, 'keep it short', NULL, 1, 1, 0, '', ?)")
+    .run(crypto.randomUUID(), require('../services/learn-sync-store').nextSeq(side.db));
+  return ids.length;
+}
+const tableCounts = side => ({
+  cards: side.db.prepare("SELECT COUNT(*) FROM learn_cards WHERE owner = 'me'").pluck().get(),
+  reviews: side.db.prepare("SELECT COUNT(*) FROM learn_reviews WHERE owner = 'me'").pluck().get(),
+  chats: side.db.prepare("SELECT COUNT(*) FROM learn_convo_messages WHERE owner = 'me'").pluck().get(),
+  notes: side.db.prepare("SELECT COUNT(*) FROM learn_coach_notes WHERE owner = 'me'").pluck().get(),
+});
+// The sender may only remove its rows when the main holds every one of them.
+function assertNothingLost(A, B, expected) {
+  if (B.sync.leftover()) return assert.deepEqual(tableCounts(B), expected, 'B kept everything while it is not confirmed');
+  assert.deepEqual(tableCounts(A), expected, 'B removed its rows, so the main must hold all of them');
+  const backup = JSON.parse(fs.readFileSync(path.join(B.dir, 'learn-trash', B.backups()[0]), 'utf8'));
+  assert.equal(backup.tables.learn_cards.length, expected.cards);
+  assert.equal(backup.tables.learn_reviews.length, expected.reviews);
+}
+const peerKeyOf = side => require('../services/learn-sync').PEERS_KEY;
+const readPeers = side => JSON.parse(side.db.prepare('SELECT value FROM system_state WHERE key = ?').pluck().get(peerKeyOf(side)) || '{}');
+const writePeers = (side, peers) => side.db.prepare('INSERT INTO system_state (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(peerKeyOf(side), JSON.stringify(peers));
+
+test('hand-over: a main whose stored position for this engine runs ahead of what it holds does not get its copy confirmed from the first page only', async t => {
+  const { A, B } = await makeNetwork(t, ['A', 'B'], { links: [['A', 'B']] });
+  await fillLearning(B);
+  const expected = tableCounts(B);
+  assert.ok(expected.cards > 200 && expected.reviews > 400, 'more than one page in more than one table');
+  markEverywhere({ A, B }, 'A');
+  // The main believes it has all of B's rows up to B's newest number (the shared position of the pulls and the pushes of a link), but holds none.
+  const linkId = A.peers[0].id;
+  const peers = readPeers(A);
+  peers[linkId] = { ...(peers[linkId] || {}), have: { seq: require('../services/learn-sync-store').maxSeq(B.db), mode: 'full-24', instance_id: B.instanceId } };
+  writePeers(A, peers);
+  for (let i = 0; i < 5; i += 1) { await B.sync.syncAll(); assertNothingLost(A, B, expected); }
+  assert.equal(B.sync.leftover(), false, 'it is confirmed once the main has everything');
+  assertNothingLost(A, B, expected);
+});
+
+test('hand-over: the check goes by its own pages, so a main whose answered position does not move forward neither stops it nor fakes it', async t => {
+  const { A, B } = await makeNetwork(t, ['A', 'B'], { links: [['A', 'B']] });
+  await fillLearning(B);
+  const expected = tableCounts(B);
+  markEverywhere({ A, B }, 'A');
+  A.shape = answer => ({ ...answer, have: 0 });
+  for (let i = 0; i < 4 && B.sync.leftover(); i += 1) { await B.sync.syncAll(); assertNothingLost(A, B, expected); }
+  assert.equal(B.sync.leftover(), false);
+  assertNothingLost(A, B, expected);
+});
+
+test('hand-over: an answer without a count of changed rows is not a confirmation', async t => {
+  const { A, B } = await makeNetwork(t, ['A', 'B'], { links: [['A', 'B']] });
+  await fillLearning(B, { cards: 30, answers: 40 });
+  const expected = tableCounts(B);
+  markEverywhere({ A, B }, 'A');
+  A.shape = ({ have }) => ({ have });
+  for (let i = 0; i < 3; i += 1) await B.sync.syncAll();
+  assert.equal(B.sync.leftover(), true);
+  A.shape = null;
+  await B.sync.syncAll();
+  assertNothingLost(A, B, expected);
+  assert.equal(B.sync.leftover(), false);
+});
+
+test('hand-over: a row the main cannot take is never "held": the data stays and the main says how many it rejected', async t => {
+  const { A, B } = await makeNetwork(t, ['A', 'B'], { links: [['A', 'B']] });
+  await fillLearning(B, { cards: 30, answers: 40 });
+  // A note whose id is not valid: the main's checks drop it, which changes nothing there.
+  B.db.prepare("INSERT INTO learn_coach_notes (owner, uid, text, until, created_at, updated_at, deleted, by, sync_seq) VALUES ('me', 'bad', 'bad', NULL, 1, 1, 0, '', ?)")
+    .run(require('../services/learn-sync-store').nextSeq(B.db));
+  const expected = tableCounts(B);
+  markEverywhere({ A, B }, 'A');
+  for (let i = 0; i < 3; i += 1) await B.sync.syncAll();
+  assert.equal(B.sync.leftover(), true, 'not confirmed: the main did not take every row');
+  assert.deepEqual(tableCounts(B), expected, 'nothing was removed');
+  assert.deepEqual(B.backups(), []);
+  assert.equal(tableCounts(A).cards, 30, 'the rows it could take did arrive');
+  assert.ok(B.logs.some(message => message.includes('LEARN_NOT_CONFIRMED')));
+  // Without the row that cannot be taken it is confirmed.
+  B.db.prepare("DELETE FROM learn_coach_notes WHERE uid = 'bad'").run();
+  await B.sync.syncAll();
+  assert.equal(B.sync.leftover(), false);
+  assert.equal(tableCounts(A).cards, 30);
 });

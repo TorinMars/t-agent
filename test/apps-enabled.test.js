@@ -485,3 +485,133 @@ test('the main engine\'s table: a read and a write with `on` are core, a write w
   assert.deepEqual(mirror.splitWrite(mirror.coreEntry('PUT', '/api/apps/maps'), { pinned: true }), { main: null, rest: { pinned: true } }, 'a pin goes to this engine');
   assert.deepEqual(mirror.splitWrite(mirror.coreEntry('PUT', '/api/apps/maps'), { on: true }), { main: { on: true }, rest: null });
 });
+
+// ---- The first pin, from use ("Usage decides" and "Built in step 6" in docs/design/apps-and-navigation.md) ----
+
+const DAY = 24 * 60 * 60 * 1000;
+// An engine that seeds the first pin: its database has the usage time table (only the columns the seed reads).
+function seedEngine(id, { clock, recent = false } = {}) {
+  const e = engine(id, { clock });
+  e.db.exec('CREATE TABLE usage_time (uid TEXT PRIMARY KEY, start INTEGER NOT NULL, surface TEXT NOT NULL DEFAULT \'\', page_s INTEGER NOT NULL DEFAULT 0)');
+  e.service = apps.createAppsEnabled({ db: e.db, pageState: () => e.pageState, identity: () => ({ instance_id: id }), now: () => e.clock.now, seed: true });
+  e.use = (surface, seconds, daysAgo = 1) => e.db.prepare('INSERT INTO usage_time (uid, start, surface, page_s) VALUES (?, ?, ?, ?)').run(`${surface}-${daysAgo}-${Math.random()}`, e.clock.now - daysAgo * DAY, surface, seconds);
+  if (recent) e.pageState.change(OWNER, { recent: [{ instance: id, task: '1', terminal: 'c1', title: 'a session', agent: 'claude', used: e.clock.now - 1000 }] });
+  return e;
+}
+const pinsOf = e => e.pageState.read().keys['h5-apps-pinned'];
+
+test('the first pin is seeded once: the one of Mind maps, Learn and Prototypes with the most seconds in the last 30 days, Mind maps on a tie and without data', () => {
+  // No data at all: Mind maps, and the marker says the person is new.
+  const fresh = seedEngine(ID_A);
+  let view = fresh.service.view(OWNER);
+  assert.deepEqual(view.pins.order, ['maps']);
+  assert.equal(view.seeded, 'fresh', 'nothing was there before: the notice is not for this person');
+  assert.deepEqual(pinsOf(fresh), { maps: 1 }, 'the fixed seed time, so two engines that seed the same app write the same version');
+  assert.equal(fresh.pageState.read().keys['h5-apps-seeded'], 'fresh');
+  // Learn used most (30 days, any device's rows): Learn. Rows older than 30 days do not count.
+  const learner = seedEngine(ID_A, { recent: true });
+  learner.use('learn', 3000); learner.use('mindmaps', 900); learner.use('mindmaps', 99999, 40); learner.use('sessions', 99999);
+  view = learner.service.view(OWNER);
+  assert.deepEqual(view.pins.order, ['learn']);
+  assert.equal(view.pins.bar, 'learn');
+  assert.equal(view.seeded, 'migrated', 'recent sessions: this person had the old bar');
+  // Mind maps used most, and a tie (equal seconds) goes to Mind maps.
+  const mapper = seedEngine(ID_A, { recent: true });
+  mapper.use('mindmaps', 1200); mapper.use('learn', 1200);
+  assert.deepEqual(mapper.service.view(OWNER).pins.order, ['maps']);
+  // Prototypes records no usage surface yet, so it can win only through a surface the registry gives it (not today): Learn at 0 and Mind maps at 0 give Mind maps.
+  const none = seedEngine(ID_A, { recent: true });
+  none.use('sessions', 500);
+  assert.deepEqual(none.service.view(OWNER).pins.order, ['maps'], 'time in sessions says nothing about the apps');
+  // Usage rows alone also count as "had the old bar".
+  const rows = seedEngine(ID_A);
+  rows.use('sessions', 500);
+  assert.equal(rows.service.view(OWNER).seeded, 'migrated');
+});
+
+test('the seed happens once: reading again, a person\'s own pins and an unpin of everything never seed again', () => {
+  const a = seedEngine(ID_A, { recent: true });
+  a.use('learn', 100);
+  assert.deepEqual(a.service.view(OWNER).pins.order, ['learn']);
+  a.tick(1000);
+  a.use('mindmaps', 9999); // the use changes: the answer stays
+  assert.deepEqual(a.service.view(OWNER).pins.order, ['learn'], 'a second read does not choose again');
+  // Unpin everything: not seeded again (the marker, and the unpin entry that is in the map).
+  a.tick(10);
+  assert.equal(a.service.change(OWNER, 'learn', { pinned: false }).changed, true);
+  assert.deepEqual(a.service.view(OWNER).pins.order, []);
+  assert.deepEqual(a.service.view(OWNER).pins.order, [], 'still nothing: a person who unpinned everything is left alone');
+  a.tick(DAY);
+  assert.deepEqual(a.service.change(OWNER, 'maps', { pinned: true }).pins.order, ['maps'], 'their own pin works as before');
+  // A person who pinned before the bar changed (v2.255.0 had All apps): no seed, only the marker.
+  const early = seedEngine(ID_A, { recent: true });
+  early.pageState.change(OWNER, { keys: { 'h5-apps-pinned': { mail: early.clock.now } } });
+  early.use('learn', 5000);
+  const view = early.service.view(OWNER);
+  assert.deepEqual(view.pins.order, ['mail'], 'what they pinned stays the only pin');
+  assert.equal(view.seeded, 'migrated');
+  // A pin request before any read: the seed comes first, so the person's own pin is the second one and the seeded app stays first (the bar).
+  const direct = seedEngine(ID_A, { recent: true });
+  direct.use('mindmaps', 10);
+  direct.tick(10);
+  assert.deepEqual(direct.service.change(OWNER, 'mail', { pinned: true }).pins.order, ['maps', 'mail']);
+});
+
+test('Learn is a candidate only while it is on, and Mind maps or Prototypes that are off are not chosen', () => {
+  const off = seedEngine(ID_A, { recent: true });
+  off.use('learn', 9000); off.use('mindmaps', 10);
+  off.service.setEnabled('learn', false);
+  assert.deepEqual(off.service.view(OWNER).pins.order, ['maps'], 'Learn is off: the most used of the others');
+  const nothing = seedEngine(ID_A, { recent: true });
+  for (const id of ['maps', 'protos', 'learn']) nothing.service.setEnabled(id, false);
+  const view = nothing.service.view(OWNER);
+  assert.deepEqual(view.pins.order, [], 'every old app is off: nothing to pin');
+  assert.equal(view.seeded, 'migrated', 'the marker is still set, so a later turn on does not seed');
+  nothing.tick(10);
+  nothing.service.setEnabled('maps', true);
+  assert.deepEqual(nothing.service.view(OWNER).pins.order, []);
+});
+
+test('two engines of one person: the marker travels with the shared page state, so the second engine does not seed, and a race on the same app is one pin', () => {
+  const clock = { now: Date.parse('2026-12-11T08:00:00Z') };
+  const a = seedEngine(ID_A, { clock, recent: true });
+  const b = seedEngine(ID_B, { clock, recent: true });
+  a.use('learn', 4000);
+  b.use('learn', 100); b.use('mindmaps', 5000); // b has seen different rows so far (the usage sync has not come)
+  assert.deepEqual(a.service.view(OWNER).pins.order, ['learn']);
+  // The page state of a reaches b first: b sees the marker and the pin and chooses nothing.
+  b.pageState.take(a.pageState.state());
+  assert.deepEqual(b.service.view(OWNER).pins.order, ['learn'], 'the seeded pin arrived; b did not choose maps');
+  assert.equal(b.service.view(OWNER).seeded, 'migrated');
+  // Without that sync (a race): both choose. The same app is one version, so the merge keeps one pin.
+  const c = seedEngine(ID_A, { clock, recent: true });
+  const d = seedEngine(ID_B, { clock, recent: true });
+  c.use('learn', 10); d.use('learn', 20);
+  c.service.view(OWNER); d.service.view(OWNER);
+  c.pageState.take(d.pageState.state());
+  d.pageState.take(c.pageState.state());
+  assert.deepEqual(pinsOf(c), { learn: 1 });
+  assert.deepEqual(pinsOf(c), pinsOf(d));
+  assert.deepEqual(c.service.view(OWNER).pins.order, ['learn']);
+  // With a main engine marked, only that engine seeds: the others wait for the page state.
+  const e = seedEngine(ID_A, { clock, recent: true });
+  syncStore.writeState(e.db, 'main_engine_v1', { instance_id: ID_B, name: 'B' });
+  const waiting = e.service.view(OWNER);
+  assert.deepEqual(waiting.pins.order, []);
+  assert.equal(waiting.seeded, null, 'not decided on this engine');
+  assert.equal(e.pageState.read().keys['h5-apps-seeded'], undefined);
+  const main = seedEngine(ID_B, { clock, recent: true });
+  syncStore.writeState(main.db, 'main_engine_v1', { instance_id: ID_B, name: 'B' });
+  assert.deepEqual(main.service.view(OWNER).pins.order, ['maps'], 'the main engine seeds');
+  e.pageState.take(main.pageState.state());
+  assert.deepEqual(e.service.view(OWNER).pins.order, ['maps']);
+  assert.equal(e.service.view(OWNER).seeded, 'migrated');
+});
+
+test('seeding is off unless asked for (the unit tests of the rest) and a page state that cannot be read seeds nothing', () => {
+  const a = engine(ID_A);
+  assert.deepEqual(a.service.view(OWNER).pins.order, []);
+  assert.equal(a.service.view(OWNER).seeded, null);
+  const broken = apps.createAppsEnabled({ db: memoryDb(ID_A), pageState: () => { throw new Error('no page state'); }, identity: () => ({ instance_id: ID_A }), seed: true });
+  assert.deepEqual(broken.view(OWNER).pins.order, []);
+});

@@ -68,6 +68,7 @@ async function openPage(browser) {
     if (window === window.top && !sessionStorage.getItem('seeded')) {
       sessionStorage.setItem('seeded', '1');
       for (const [key, value] of Object.entries(saved)) localStorage.setItem(key, value);
+      if (!('h5-apps-pinned' in saved)) localStorage.setItem('h5-apps-pinned', JSON.stringify({ maps: 1, protos: 2, learn: 3 })); // the pinned apps are on the rail ("Built in step 6" in docs/design/apps-and-navigation.md)
     }
     if (window === window.top) {
       // T-Attention's stream: open, silent (the list read is what this test needs).

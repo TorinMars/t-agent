@@ -91,7 +91,7 @@ function Body({ ui, wide, touch, close, chosen }) {
   }, []);
   useEffect(() => {
     let alive = true;
-    api('GET', '/api/apps').then(answer => { if (alive) setData(answer); }, () => {});
+    api('GET', '/api/apps').then(answer => { if (alive) setData(answer); if (ui.actions.setAppsData) ui.actions.setAppsData(answer); }, () => {});
     return () => { alive = false; };
   }, []);
   const apps = useMemo(() => appRows(data), [data]);
@@ -120,7 +120,8 @@ function Body({ ui, wide, touch, close, chosen }) {
     if (action.type === 'app' && action.turnOn) {
       setBusy(true);
       try {
-        await api('PUT', `/api/apps/${encodeURIComponent(action.id)}`, { on: true });
+        const answer = await api('PUT', `/api/apps/${encodeURIComponent(action.id)}`, { on: true });
+        if (ui.actions.setAppsData) ui.actions.setAppsData(answer);
         if (action.id === 'learn' && ui.actions.setLearnEnabled) ui.actions.setLearnEnabled(true);
       } catch (error) {
         setBusy(false);

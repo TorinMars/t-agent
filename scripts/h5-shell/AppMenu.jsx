@@ -81,7 +81,7 @@ export function useAppActions(ui, onData) {
   const latest = useRef(onData);
   latest.current = onData;
   return useMemo(() => createAppActions({
-    api, notify: ui.notify, translate: t, describe: errorText, wide: () => Boolean(ui.get().wide), onData: answer => latest.current(answer),
+    api, notify: ui.notify, translate: t, describe: errorText, wide: () => Boolean(ui.get().wide), onData: answer => { if (ui.actions.setAppsData) ui.actions.setAppsData(answer); latest.current(answer); }, // the bar and the rail follow a pin or an unpin at once (apps-nav.mjs)
     setLearn: on => { if (ui.actions.setLearnEnabled) ui.actions.setLearnEnabled(on); },
   }), [ui]);
 }

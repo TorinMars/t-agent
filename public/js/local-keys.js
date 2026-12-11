@@ -42,6 +42,7 @@
     ['new-session-backend', 'local', 'cache-of-shared-state', 'the backend chip of the New session dialog (official, deepseek, glm): the one a session was created on last, here and on every device', false],
     ['ta-saved-commands-used', 'local', 'cache-of-shared-state', 'the recency of saved commands', false],
     ['ta-start-commands', 'local', 'cache-of-shared-state', 'the recent initial commands of a new terminal (the Recent menu of the New session dialog)', false],
+    ['h5-bar-notice', 'local', 'cache-of-shared-state', 'the one-time notice "The bar has changed" was shown (set to 1 once and never cleared, so the person sees it once, not once per device)', false],
     ['h5-apps-pinned', 'local', 'cache-of-shared-state', 'the apps pinned to the phone bar and the wide rail (a JSON map { <app id>: ms }, a negative time is an unpin; the order of the pins is the pin time): the page reads it at start, before the server answers', false],
     ['h5-apps-recent', 'local', 'cache-of-shared-state', 'when each app was opened last (a JSON map { <app id>: ms }): the Recent apps of the search and command bar; the later time per app is kept on every device', false],
     ['h5-mindmap-last', 'local', 'cache-of-shared-state', 'the map that was open last (`<engine instance id>|<map id>`): Mind maps reopens it', false],

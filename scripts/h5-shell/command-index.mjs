@@ -12,10 +12,9 @@ export const LIMITS = { sessions: 6, tasks: 6, settings: 6, recent: 4, jump: 3 }
 const plain = text => text;
 const fold = text => String(text || '').toLowerCase().normalize('NFKC');
 
-// The doors that open an app with a page (`ui.actions`): the registry's `screen` says whether it has one; this says which action.
-export const APP_DOORS = { maps: 'openMindmaps', learn: 'openLearn', protos: 'openPrototypes', mail: 'openMail', 'usage-time': 'openUsageTime', memories: 'openMemories' };
-// The actions that close the open app, for a result that must come out from under it (a session, a task).
-export const APP_CLOSERS = { maps: 'closeMindmaps', learn: 'closeLearn', protos: 'closePrototypes', mail: 'closeMail', 'usage-time': 'closeUsageTime', memories: 'closeMemories' };
+// The doors that open an app with a page (`ui.actions`) and the actions that close it: app-doors.mjs (the bar and the rail use them too, without this file's other imports).
+export { APP_DOORS, APP_CLOSERS } from './app-doors.mjs';
+import { APP_DOORS } from './app-doors.mjs';
 
 // The Settings id that opens an app's page of the Settings home (`app:<id>`, AppPage.jsx; "The Settings home" in docs/design/apps-and-navigation.md): the page of an app that has
 // settings of its own (parts, or parts of this device), else null. An app with no page of its own (Browser extension, Usage time, Memories) opens it as its door.

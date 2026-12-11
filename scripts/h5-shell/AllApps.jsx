@@ -56,7 +56,7 @@ function Body({ ui, wide, touch, close }) {
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
   useEffect(() => {
-    api('GET', '/api/apps').then(answer => { if (alive.current) setData(answer); }, () => { if (alive.current) setFailed(true); });
+    api('GET', '/api/apps').then(answer => { if (alive.current) setData(answer); if (ui.actions.setAppsData) ui.actions.setAppsData(answer); }, () => { if (alive.current) setFailed(true); });
   }, []);
   // An older engine does not have the list: every app counts as on, as by default (nothing can be pinned there: the menu's calls say so).
   const rows = useMemo(() => appRows(data), [data]);

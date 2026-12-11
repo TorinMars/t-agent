@@ -104,20 +104,25 @@ function whenVisible() {
 function announce(notice, ui) {
   const more = (Array.isArray(notice.notes) && notice.notes.length > 0) || (Array.isArray(notice.linked) && notice.linked.length > 0);
   ui.notify(tf('Updated to v{1}', notice.version), 'success', more ? { action: { label: "What's new", run: () => showDetails(notice, ui) } } : {});
+  settled(ui);
   const linked = (notice.linked || []).map(({ id, version }) => ({ id, version }));
   api('POST', '/api/system/updated-notice', { version: notice.version, linked }).then(() => { busy = false; }).catch(() => { /* shown again on the next load; busy stays set so this page does not repeat it every minute */ });
 }
 
+// The notice is shown or there is nothing to show: the notices that come after it ("New app" in apps-nav.mjs) may go on (`state.updatedNotice`, set to 'pending' by Update.jsx).
+const settled = ui => { if (ui && ui.set && ui.get && ui.get().updatedNotice === 'pending') ui.set({ updatedNotice: 'done' }); };
+
 // Called by the updater whenever update-status says there is a notice for this person.
 export async function showUpdatedNotice(ui) {
-  if (busy || window.H5Pane || window.top !== window || !ui || !ui.notify) return;
+  if (busy || window.H5Pane || window.top !== window || !ui || !ui.notify) { if (!busy) settled(ui); return; }
   busy = true;
   try {
     const notice = await api('GET', '/api/system/updated-notice');
-    if (!notice || !notice.show) { busy = false; return; }
+    if (!notice || !notice.show) { busy = false; settled(ui); return; }
     await whenVisible();
     announce(notice, ui);
   } catch {
     busy = false;
+    settled(ui);
   }
 }

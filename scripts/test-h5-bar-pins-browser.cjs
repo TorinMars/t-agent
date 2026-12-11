@@ -24,16 +24,20 @@ const TERMINALS = { 1: [{ terminal_id: 'c1', title: 'Claude: login fix', agent: 
 const WEB_APPS = [
   ['maps', 'Mind maps', 'Outline notes and plans', 'mindmap'], ['protos', 'Prototypes', 'Screens an agent drew for you to review', 'prototypes'],
   ['learn', 'Learn', 'Listen, coach, mistakes and progress for English', 'learn'], ['mail', 'Mail', 'Read your mailboxes; agents read them with tcli mail', 'mail'],
+  ['memories', 'Memories', 'Notes to remember and the weekly digest', 'designDoc'],
 ];
+// Every app of the registry that has a screen of the page or of Android: what a person who has seen them all has in `h5-apps-known`.
+const REGISTRY_IDS = ['maps', 'protos', 'learn', 'mail', 'browser', 'usage-time', 'memories', 'music', 'vpn', 'skip-ads', 'floating-ball'];
 
-async function openPage(browser, { viewport, touch = true, pins = ['learn'], seeded = null, storage = null, context: shared = null }) {
+async function openPage(browser, { viewport, touch = true, pins = ['learn'], seeded = null, storage = null, context: shared = null, known = null, off = [] }) {
   const context = shared || await browser.newContext({ viewport, ...(touch ? { isMobile: true, hasTouch: true } : {}), ...(SHOTS && touch ? { deviceScaleFactor: 3 } : {}) });
   const page = await context.newPage();
   const calls = [];
-  const db = { off: new Set(), pins: [...pins], seeded };
+  const db = { off: new Set(off), pins: [...pins], seeded };
   page.on('pageerror', error => pageErrors.push(error.message));
-  await page.addInitScript(pinned => {
+  await page.addInitScript(([pinned, seen]) => {
     localStorage.setItem('h5-columns', JSON.stringify({ on: false }));
+    if (seen && !localStorage.getItem('h5-apps-known')) localStorage.setItem('h5-apps-known', JSON.stringify(Object.fromEntries(seen.map(id => [id, 5]))));
     if (pinned && !localStorage.getItem('h5-apps-pinned')) localStorage.setItem('h5-apps-pinned', pinned);
     window.sockets = [];
     window.WebSocket = class {
@@ -46,7 +50,7 @@ async function openPage(browser, { viewport, touch = true, pins = ['learn'], see
       constructor(url) { super(); this.url = url; this.readyState = 0; setTimeout(() => { this.readyState = 1; const event = new Event('open'); this.onopen?.(event); this.dispatchEvent(event); }, 50); }
       close() { this.readyState = 2; }
     };
-  }, storage);
+  }, [storage, known]);
   await page.addInitScript(activityStreamMock);
   const active = () => db.pins.filter(id => !db.off.has(id));
   const view = () => ({
@@ -254,6 +258,53 @@ async function noticeChecks(browser) {
   await other.context.close();
 }
 
+// ── The "New app" notice ("Built in step 11" in docs/design/apps-and-navigation.md) ──
+async function newAppChecks(browser) {
+  const without = id => REGISTRY_IDS.filter(other => other !== id);
+  const banner = (page, text) => page.locator('.h5-notice-banner', { hasText: text });
+  // The registry has an app this person has not seen (Memories): one banner "New app: Memories" with Open; recorded as seen; not again after a reload.
+  const first = await openPage(browser, { viewport: { width: 390, height: 844 }, known: without('memories') });
+  await showTerminal(first.page);
+  const note = banner(first.page, 'New app: Memories');
+  await note.waitFor({ state: 'visible', timeout: 10000 });
+  assert.equal((await note.locator('.h5-notice-message').textContent()).trim(), 'Notes to remember and the weekly digest');
+  await first.page.waitForTimeout(700);
+  await shot(first.page, 'phone-new-app-notice');
+  assert.equal(await first.page.evaluate(() => Boolean(JSON.parse(localStorage.getItem('h5-apps-known')).memories)), true, 'recorded in the shared page state key when shown');
+  await note.tap(); // a tap on a banner does its one thing: Open opens the app
+  await first.page.waitForFunction(() => window.H5UI.get().app && window.H5UI.get().app.id === 'memories');
+  await first.page.evaluate(() => window.H5UI.actions.closeMemories());
+  await first.page.reload();
+  await first.page.waitForFunction(() => window.H5UI && window.H5UI.get().taskList);
+  await first.page.waitForTimeout(3800);
+  assert.equal(await banner(first.page, 'New app').count(), 0, 'once');
+  await first.context.close();
+  // A first visit (no map): every app is recorded and nothing is said.
+  const fresh = await openPage(browser, { viewport: { width: 390, height: 844 } });
+  await showTerminal(fresh.page);
+  await fresh.page.waitForTimeout(3800);
+  assert.equal(await banner(fresh.page, 'New app').count(), 0, 'a first visit says nothing');
+  assert.deepEqual(await fresh.page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('h5-apps-known'))).sort()), [...REGISTRY_IDS].sort(), 'every app is recorded');
+  await fresh.context.close();
+  // An app that is off, on a computer (a card has its actions as buttons): "Turn on" turns it on and says so. "The bar has changed" is first, never together.
+  const off = await openPage(browser, { viewport: { width: 1440, height: 900 }, touch: false, known: without('memories'), off: ['memories'], pins: ['maps'], seeded: 'migrated' });
+  await off.page.locator('#h5-columns-nav').waitFor({ state: 'visible' });
+  const bar = off.page.locator('.h5-notice-card', { hasText: 'The bar has changed' });
+  await bar.waitFor({ state: 'visible', timeout: 10000 });
+  assert.equal(await off.page.locator('.h5-notice-card', { hasText: 'New app' }).count(), 0, 'one notice at a time');
+  await off.page.evaluate(() => window.H5UI.set({ notices: [] })); // the person dismissed it
+  const turn = off.page.locator('.h5-notice-card', { hasText: 'New app: Memories' });
+  await turn.waitFor({ state: 'visible', timeout: 10000 });
+  assert.deepEqual(await turn.locator('.h5-notice-action-button').evaluateAll(nodes => nodes.map(node => node.dataset.action)), ['Turn on']);
+  await shot(off.page, 'wide-new-app-notice');
+  await turn.hover();
+  await turn.locator('.h5-notice-action-button[data-action="Turn on"]').click();
+  await off.page.locator('.h5-notice', { hasText: 'Memories turned on' }).first().waitFor({ state: 'visible' });
+  assert.equal(off.db.off.has('memories'), false);
+  assert.deepEqual(off.calls.filter(call => call.method === 'PUT').map(call => [call.path, call.body]), [['/api/apps/memories', { on: true }]]);
+  await off.context.close();
+}
+
 // ── Computer ──
 async function wideChecks(browser) {
   const { context, page, calls, db } = await openPage(browser, { viewport: { width: 1440, height: 900 }, touch: false, pins: ['maps', 'protos', 'learn', 'mail'] });
@@ -315,6 +366,7 @@ async function wideChecks(browser) {
   try {
     await phoneChecks(browser);
     await noticeChecks(browser);
+    await newAppChecks(browser);
     await wideChecks(browser);
   } finally {
     await browser.close();

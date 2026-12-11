@@ -19,6 +19,7 @@ import { appRows } from './command-index.mjs';
 import { appById } from './apps-registry.mjs';
 import { statusOf, useLines } from './settings-home-model.mjs';
 import { duration } from './usage-time-model.mjs';
+import { STALE_HINT, STALE_MARK, isStale } from './apps-usage-model.mjs';
 
 // The page of an app ("The Settings home" and "An app's page" in docs/design/apps-and-navigation.md; `app:<registry id>`), drawn over the Settings home like the page of a plugin
 // (PluginPage.jsx, the same stack: Escape and the phone's back button close it through back.mjs): full screen on a phone, a dialog on a computer. Top to bottom:
@@ -30,6 +31,7 @@ import { duration } from './usage-time-model.mjs';
 //                  the settings are (the Time and Memories views are the apps themselves; the recording switches are in Advanced › Usage recording)
 //   Agent sessions its tcli group, for an app that has one (it keeps working while the app is off)
 //   This device    the parts of this device only (Browser extension: the pairing)
+//   Not opened     "Not opened in 30 days" with a hint and a text button Turn off (apps-usage-model.mjs: the app is on, recording has covered 30 days and none was spent in it)
 //   Your use       this week and the last 30 days from `usage_time`, for an app that has a surface there and while recording is on
 //   Turn off       a text button with the Undo capsule, as All apps has it
 // `ctx` (PluginMarketGroup.jsx): { wide, ui, opened, localName, ... }.
@@ -42,6 +44,7 @@ export function AppPage({ id, ctx, onBack, onOpen }) {
   const [data, setData] = useState(null); // GET /api/apps; null until read
   const [failed, setFailed] = useState(false);
   const [use, setUse] = useState(null); // { week, month } seconds, or null (no data, or recording is off)
+  const [summary, setSummary] = useState(null); // the summary of the last 30 days, for the "Not opened in 30 days" mark
   const [busy, setBusy] = useState(false);
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
@@ -51,8 +54,8 @@ export function AppPage({ id, ctx, onBack, onOpen }) {
     if (!entry || !entry.surface) return;
     try {
       const [week, month] = await Promise.all([api('GET', '/api/usage-time/summary?range=week'), api('GET', '/api/usage-time/summary?range=30d')]);
-      if (alive.current) setUse(useLines(entry, week, month));
-    } catch { if (alive.current) setUse(null); }
+      if (alive.current) { setUse(useLines(entry, week, month)); setSummary(month); }
+    } catch { if (alive.current) { setUse(null); setSummary(null); } }
   };
   // Read each time the page opens, and again when Learn's switch (its own part) changes it.
   useEffect(() => { void load(); }, [opened]); // eslint-disable-line react-hooks/exhaustive-deps -- load only reads
@@ -103,6 +106,15 @@ export function AppPage({ id, ctx, onBack, onOpen }) {
                 </Box>
                 <Typography variant="body2" className="h5-app-about-line" color="text.secondary">{t(entry.summary)}</Typography>
               </SettingsCard>
+              {row && isStale(row, summary) ? (
+                <SettingsCard id="h5-sec-app-stale" className="h5-app-stale" data-app={entry.id}>
+                  <SubHeading id="h5-sec-app-stale-title">{t(STALE_MARK)}</SubHeading>
+                  <Hint>{t(STALE_HINT)}</Hint>
+                  <Box sx={{ display: 'flex', justifyContent: 'flex-start' }}>
+                    <Button id="h5-app-stale-off" disabled={busy || data === null} onClick={() => void switchOn(false)} aria-label={t(`Turn off ${entry.title}`)} sx={{ minHeight: 44 }}>{t('Turn off')}</Button>
+                  </Box>
+                </SettingsCard>
+              ) : null}
               {row && row.canDisable ? (
                 entry.id === 'learn' ? <Part part="learn-enabled" entry={{}} ctx={partCtx} onOpen={onOpen} /> : (
                   <SettingsCard id="h5-sec-app-on" className="h5-app-on">

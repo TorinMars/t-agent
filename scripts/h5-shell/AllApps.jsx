@@ -18,13 +18,15 @@ import { PINNED_HINT, PINNED_MARK, tilesOf } from './all-apps-model.mjs';
 import { actionOf, appRows } from './command-index.mjs';
 import { appsUrl, inAndroidApp } from './android-apps.mjs';
 import { openApp, openAppSettings } from './app-open.mjs';
+import { STALE_MARK, staleIds } from './apps-usage-model.mjs';
 
 // All apps ("Navigation (layout C)" and "Built in step 5" in docs/design/apps-and-navigation.md): the page behind the search and command bar's "All apps ›" and the row "All apps" of
 // Manage apps. The grid of the apps that are on (the registry's apps that have a screen on this platform, from GET /api/apps; the core entries are not tiles), a "Pinned" mark on
 // the pinned ones, the hint "Pinned: 1 on the phone bar, 3 on the rail" and an "Add apps" tile that lists the apps that are off (turn on with PUT /api/apps/<id> { on: true }, the
 // same call as Manage apps). A tap opens the app through its door (open-app: `openMindmaps`, `openLearn`, `openPrototypes`, `openMail`, or its settings page for an app with no
 // page of its own); touch and hold, a right click, the ⋯ button and the context key open the app's menu (AppMenu.jsx): Open, Pin to bar or rail (Unpin), App settings, Turn off.
-// Pin, unpin and turn off run at once with an Undo capsule (apps-actions.mjs). A MUI Dialog, as the search bar and Mail are: full screen on a phone (the back button and Escape
+// An app that is on and has not been opened in 30 days (and recording has covered those days: apps-usage-model.mjs) is marked "Not opened in 30 days" with a text button Turn off
+// (the suggestion; nothing is turned off by itself). Pin, unpin and turn off run at once with an Undo capsule (apps-actions.mjs). A MUI Dialog, as the search bar and Mail are: full screen on a phone (the back button and Escape
 // close it, like any dialog), a centred 720px dialog on a computer, so the page needs no room beside the rail. `state.allApps` is `{ seq }` while it is open.
 
 const WIDE_PAPER = { width: 720, maxWidth: 'calc(100% - 32px)', height: 'min(640px, calc(100dvh - 64px))', backgroundImage: 'none' };
@@ -53,15 +55,18 @@ function Body({ ui, wide, touch, close }) {
   const [failed, setFailed] = useState(false);
   const [menu, setMenu] = useState(null); // { id, anchor }: the app whose menu is open
   const [adding, setAdding] = useState(false);
+  const [summary, setSummary] = useState(null); // GET /api/usage-time/summary?range=30d, for the "Not opened in 30 days" marks; null while it is not read or when it fails
   const actions = useAppActions(ui, answer => { if (answer) { setData(answer); setFailed(false); } });
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
   useEffect(() => {
     api('GET', appsUrl()).then(answer => { if (alive.current) setData(answer); if (ui.actions.setAppsData) ui.actions.setAppsData(answer); }, () => { if (alive.current) setFailed(true); });
+    api('GET', '/api/usage-time/summary?range=30d').then(answer => { if (alive.current) setSummary(answer); }, () => {}); // no marks without it
   }, []);
   // An older engine does not have the list: every app counts as on, as by default (nothing can be pinned there: the menu's calls say so).
   const rows = useMemo(() => appRows(data, { android: inAndroidApp() }), [data]);
   const tiles = useMemo(() => tilesOf(rows), [rows]);
+  const stale = useMemo(() => staleIds(rows, summary), [rows, summary]);
   const byId = useMemo(() => new Map(rows.map(app => [app.id, app])), [rows]);
   const menuApp = menu ? byId.get(menu.id) || null : null;
 
@@ -90,7 +95,7 @@ function Body({ ui, wide, touch, close }) {
         {data === null && !failed ? <Typography id="h5-all-apps-loading" variant="body2" color="text.secondary" sx={{ p: 2 }}>{t('Loading…')}</Typography> : (
           <>
             <Box id="h5-all-apps-grid" role="list" aria-label={t('Apps')} sx={GRID}>
-              {tiles.on.map(app => <AppTile key={app.id} app={app} touch={touch} onOpen={() => openIt(app)} onMenu={anchor => setMenu({ id: app.id, anchor })} />)}
+              {tiles.on.map(app => <AppTile key={app.id} app={app} touch={touch} stale={stale.has(app.id)} onOpen={() => openIt(app)} onMenu={anchor => setMenu({ id: app.id, anchor })} onOff={() => void actions.turnOff(app)} />)}
               <PlainTile id="h5-all-apps-add" icon="add" label={t('Add apps')} badge={tiles.off.length || null} onClick={() => setAdding(true)} />
             </Box>
             <Typography id="h5-all-apps-hint" variant="body2" color="text.secondary" sx={{ px: 2, pt: 1 }}>{t(PINNED_HINT)}</Typography>
@@ -117,20 +122,25 @@ const TILE_SX = theme => ({
 const ICON_BOX = { flex: '0 0 auto', width: 56, height: 56, borderRadius: 1, bgcolor: 'action.selected', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: 'text.primary' };
 const NAME_SX = { maxWidth: '100%', overflowWrap: 'anywhere', lineHeight: 1.25, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' };
 
-// One app: its icon over its name, the Pinned mark, and the ⋯ button for a mouse and the keyboard (hidden in touch mode, where the touch and hold is the way).
-function AppTile({ app, touch, onOpen, onMenu }) {
+// One app: its icon over its name, the Pinned mark, the "Not opened in 30 days" mark with its Turn off button, and the ⋯ button for a mouse and the keyboard (hidden in touch mode,
+// where the touch and hold is the way).
+function AppTile({ app, touch, stale, onOpen, onMenu, onOff }) {
   const press = usePressMenu(element => onMenu(element));
   const wrap = useRef(null);
   return (
-    <Box ref={wrap} role="listitem" className="h5-all-apps-tile" data-id={app.id} data-pinned={app.pinned ? 'true' : 'false'} sx={{ position: 'relative', '&:hover .h5-all-apps-more, &:focus-within .h5-all-apps-more': { opacity: 1 } }}>
+    <Box ref={wrap} role="listitem" className="h5-all-apps-tile" data-id={app.id} data-pinned={app.pinned ? 'true' : 'false'} data-stale={stale ? 'true' : 'false'} sx={{ position: 'relative', display: 'flex', flexDirection: 'column', '&:hover .h5-all-apps-more, &:focus-within .h5-all-apps-more': { opacity: 1 } }}>
       <ButtonBase
-        className="h5-all-apps-open" aria-label={app.pinned ? `${t(app.title)}, ${t(PINNED_MARK)}` : t(app.title)} sx={TILE_SX} {...press.props}
+        className="h5-all-apps-open" aria-label={[t(app.title), app.pinned ? t(PINNED_MARK) : '', stale ? t(STALE_MARK) : ''].filter(Boolean).join(', ')} sx={[TILE_SX, { flex: '1 1 auto' }]} {...press.props}
         onClick={() => { if (!press.clicked()) onOpen(); }}
       >
         <Box component="span" aria-hidden="true" sx={ICON_BOX}><Icon name={app.icon} size={28} /></Box>
         <Typography component="span" variant="body2" sx={NAME_SX}>{t(app.title)}</Typography>
         {app.pinned ? <Pill className="h5-all-apps-pinned" label={t(PINNED_MARK)} tone="primary" sx={{ height: 20, fontSize: 12 }} /> : null}
+        {stale ? <Typography component="span" variant="caption" color="text.secondary" className="h5-all-apps-stale" sx={{ lineHeight: 1.25 }}>{t(STALE_MARK)}</Typography> : null}
       </ButtonBase>
+      {stale ? (
+        <Button className="h5-all-apps-stale-off" size="small" onClick={onOff} aria-label={t(`Turn off ${app.title}`)} sx={{ alignSelf: 'center', minHeight: 36, [TOUCH]: { minHeight: 44 } }}>{t('Turn off')}</Button>
+      ) : null}
       {!touch ? (
         <IconButton
           className="h5-all-apps-more" size="small" {...named(`${t(app.title)}: ${t('Actions')}`)} aria-haspopup="menu" onClick={() => onMenu(wrap.current.querySelector('.h5-all-apps-open'))}

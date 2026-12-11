@@ -40,7 +40,7 @@ function mockServer(APPS) {
     '/api/translate/config': { provider: 'deepseek', providers: { deepseek: { label: 'DeepSeek', hasApiKey: true, baseUrl: 'https://api.deepseek.com', model: 'deepseek-chat' } } },
     '/api/speech/config': { keySource: 'none', region: 'cn', regions: { cn: { label: 'China', endpoint: 'wss://cn.example/ws' } }, language: 'zh', languages: { zh: 'Chinese' }, model: 'asr-1', noiseThreshold: null, hotwords: '', vocabularyId: '', endpoint: '' },
     '/api/apps': { platform: 'web', apps: APPS, pins: { order: ['learn'], bar: 'learn', rail: ['learn'], max_bar: 1, max_rail: 3 } },
-    '/api/usage-time/summary': { enabled: true, tiles: [], days: [], tasks: [], surfaces: { learn: 5400, mindmaps: 1200, mail: 60 } },
+    '/api/usage-time/summary': { enabled: true, tiles: [], days: [], tasks: [], surfaces: { learn: 5400, mindmaps: 1200, mail: 60, 'usage-time': 0 }, data: { count: 500, first_at: Date.now() - 45 * 86400000, retention_days: 730 } }, // Usage time: no seconds in 30 days of recording ("Not opened in 30 days")
     '/api/usage-time/settings': { enabled: true },
     '/api/remote-servers': servers,
     '/api/service-links': { supported: true, links },
@@ -194,6 +194,7 @@ async function testAppPages(browser, width, height) {
   assert.equal(await learn.locator('#h5-sec-learn-settings').count(), 1, 'its settings are in the page');
   assert.match(await learn.locator('#h5-sec-app-use').textContent(), /1h 30m|90 min|1 h 30 min|1h30m/, 'Your use: 5400 seconds in the last 30 days');
   assert.equal(await learn.locator('#h5-app-turn-off').textContent(), 'Turn off Learn');
+  assert.equal(await learn.locator('#h5-sec-app-stale').count(), 0, 'Learn was opened: no mark');
   if (!wide) await assertFits(page, `${width} Learn page`);
   if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `settings-home-learn-${width}.png`) });
   await learn.locator('.h5-plugin-page-back').click();
@@ -204,11 +205,28 @@ async function testAppPages(browser, width, height) {
   assert.equal(await mail.locator('#h5-app-pin').isChecked(), false, 'Mail is not pinned');
   assert.equal(await mail.locator('#h5-sec-mail-accounts').count(), 1);
   assert.match(await mail.locator('#h5-sec-app-agent').textContent(), /tcli mail/, 'its tcli group');
+  assert.equal(await mail.locator('#h5-sec-app-stale').count(), 0, 'Mail has 60 seconds: no mark');
   await mail.locator('.h5-plugin-page-back').click();
+  await page.waitForFunction(() => !document.querySelector('.h5-app-page'));
+  // Usage time: no seconds in 30 days while recording covered 45 days: the mark "Not opened in 30 days", the hint and a Turn off button (the suggestion; nothing turns off by itself).
+  const usage = await appPage(page, '#h5-settings-app-usage-time');
+  await usage.locator('#h5-sec-app-stale').waitFor({ state: 'visible' });
+  assert.equal(await usage.locator('#h5-sec-app-stale-title').textContent(), 'Not opened in 30 days');
+  assert.match(await usage.locator('#h5-sec-app-stale').textContent(), /You can turn it off\. Its data stays/);
+  assert.equal(await usage.locator('#h5-app-stale-off').textContent(), 'Turn off');
+  assert.equal(await usage.locator('#h5-app-stale-off').getAttribute('aria-label'), 'Turn off Usage time');
+  if (!wide) await assertTouch(page, '#h5-app-stale-off', 'the Turn off suggestion');
+  assert.equal(await page.evaluate(() => window.calls.filter(call => call.method === 'PUT').length), 0, 'nothing is turned off by itself');
+  if (!wide) await assertFits(page, `${width} Usage time page`);
+  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `settings-app-stale-${width}.png`) });
+  await usage.locator('#h5-app-stale-off').click();
+  await page.waitForFunction(() => window.calls.some(call => call.method === 'PUT' && /\/api\/apps\/usage-time$/.test(call.url)));
+  await usage.locator('.h5-plugin-page-back').click();
   await page.waitForFunction(() => !document.querySelector('.h5-app-page'));
   // Browser extension has no screen: its page holds its settings and this device's pairing.
   const browserPage = await appPage(page, '#h5-settings-app-browser');
   assert.equal(await browserPage.getAttribute('data-page'), 'app:browser');
+  assert.equal(await browserPage.locator('#h5-sec-app-stale').count(), 0, 'no screen and no surface: never marked');
   assert.equal(await browserPage.locator('#h5-sec-browser-ext').count(), 1, 'the pairing part of this device');
   assert.equal(await browserPage.locator('#h5-sec-browser-skill, #h5-sec-browser-sites, #h5-sec-browser-workflows').count() >= 1, true);
   await browserPage.locator('.h5-plugin-page-back').click();

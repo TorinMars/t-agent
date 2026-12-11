@@ -4432,6 +4432,12 @@ I18n.add({
   "{1} is in search and All apps.": "{1} 可在搜索和全部应用中找到。",
   "{1} are in search and All apps.": "{1} 可在搜索和全部应用中找到。",
   "Everything else is in search and All apps.": "其他应用可在搜索和全部应用中找到。",
+  // ---- "Not opened in 30 days" and the "New app" notice (apps-usage-model.mjs, apps-nav.mjs; "Built in step 11" in docs/design/apps-and-navigation.md) ----
+  "Not opened in 30 days": "30 天未打开",
+  "You have not opened this app in 30 days. You can turn it off. Its data stays, and you can turn it on again at any time.": "你已经 30 天没有打开这个应用了。可以把它关闭，它的数据会保留，也可以随时再打开。",
+  "New app: {1}": "新应用：{1}",
+  "New apps": "新应用",
+  "{1} turned on": "{1} 已打开",
   // ---- The Settings home with four sections (scripts/h5-shell/settings-groups.mjs, Settings.jsx, AppPage.jsx, VersionUpdates.jsx) ----
   "General": "常规",
   "Account and engines": "账号与引擎",

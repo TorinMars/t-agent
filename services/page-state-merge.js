@@ -55,7 +55,8 @@ const SIGNED_TIME_MAPS = new Set(['h5-tasks-expanded']);
 // order of the pins is the pin time. An unpin older than GONE_KEEP_MS is forgotten; a value is cut to FLAT_MAX apps (unpins first, the oldest first).
 // `h5-apps-recent` ("Recent apps" in docs/design/apps-and-navigation.md) has the same shape with positive times only: { <app id>: last opened ms }, merged per app by the
 // later time, so the app opened last on any device comes first everywhere.
-const FLAT_SIGNED_MAPS = new Set(['h5-apps-pinned', 'h5-apps-recent']);
+// `h5-apps-known` ("Built in step 11" there) is the same shape with positive times: { <app id>: first seen ms }, the apps whose "New app" notice was settled; the union of two devices' maps.
+const FLAT_SIGNED_MAPS = new Set(['h5-apps-pinned', 'h5-apps-recent', 'h5-apps-known']);
 const FLAT_MAX = 64;
 const FLAT_ID = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 const MOVES_KEEP_MS = 30 * 24 * 60 * 60 * 1000;

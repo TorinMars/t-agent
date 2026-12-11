@@ -372,3 +372,36 @@ test('the usage surfaces come from the registry, in the page and on the server, 
     assert.equal(beats.surfaceOf({ app: { id: entry.id, target: null } }), entry.surface, `${entry.id}: the open app is counted as its surface`);
   }
 });
+
+// Step 11, "The gate for new features" (docs/design/apps-and-navigation.md, and the rule in AGENTS.md): a feature does not add itself to the page outside the registry.
+test('the gate: no app has a Settings group, a place on the bar or a screen outside the registry', async () => {
+  const { REGISTRY } = await registry();
+  const { RAIL_DESTINATIONS, phoneDestinations } = await columns();
+  const apps = REGISTRY.filter(entry => entry.kind === 'app');
+  const coreIds = REGISTRY.filter(entry => entry.kind === 'core').map(entry => entry.id);
+  // Question 2: no pinned place by code. The fixed lists hold the core only; the apps come from the person's pins.
+  assert.deepEqual(RAIL_DESTINATIONS.map(item => item.view).sort(), coreIds.filter(id => id !== 'settings').sort());
+  assert.deepEqual(phoneDestinations([]).map(item => item.view).sort(), ['attention', 'sessions', 'settings']);
+  for (const entry of apps) assert.equal(entry.default === 'on' || entry.default === 'off', true, `${entry.id} says whether it is on or off by default`);
+  // Question 3: the settings of an app are its own page (`app:<id>`), never a Settings group of the home.
+  const { GROUPS } = await import('../scripts/h5-shell/settings-groups.mjs');
+  const groupIds = new Set(GROUPS.map(group => group.id));
+  for (const entry of apps) {
+    assert.equal(groupIds.has(entry.id), false, `${entry.id} has no group of its own in the Settings home`);
+    if (entry.settings.parts.length || entry.settings.device.length) assert.equal(entry.settings.page, `app:${entry.id}`, `${entry.id}: its settings are its own page`);
+  }
+  // Question 1: a screen file of the page (`screen-*.jsx`) is an app's, or one of the page's own sheets and dialogs named here: a new one is classified on purpose.
+  const appChunks = new Set(REGISTRY.filter(entry => entry.screen === 'lazy').map(entry => entry.page));
+  const lazy = read('scripts/h5-shell/lazy-screens.jsx');
+  const appFiles = new Set([...lazy.matchAll(/^export const (\w+) = screen\(\(\) => import\('\.\/(screen-[\w-]+\.jsx)'\)/gm)]
+    .filter(match => ['LearnScreen', 'PrototypesScreen', 'MailScreen', 'UsageTimeScreen', 'MemoriesScreen', 'AttentionPanel', 'SettingsDrawer'].includes(match[1])).map(match => match[2]));
+  assert.ok(appChunks.size >= 7 && appFiles.size === 7, `the screen files of the registry's lazy entries are found: ${[...appFiles]}`);
+  const OF_THE_PAGE = ['screen-all-apps.jsx', 'screen-command.jsx', 'screen-design.jsx', 'screen-dialogs.jsx', 'screen-files.jsx', 'screen-learn-listen.jsx', 'screen-mouse-ball.jsx', 'screen-needs.jsx',
+    'screen-recent.jsx', 'screen-skew.jsx', 'screen-start-command.jsx', 'screen-switcher.jsx', 'screen-task-dialog.jsx', 'screen-update.jsx', 'screen-updated.jsx', 'screen-vscode.jsx', 'screen-workflow-run.jsx'];
+  const files = fs.readdirSync(SHELL).filter(name => /^screen-.*\.jsx$/.test(name));
+  const unnamed = files.filter(name => !appFiles.has(name) && !OF_THE_PAGE.includes(name));
+  assert.deepEqual(unnamed, [], 'a new screen file is an entry of the registry (a lazy `page`) or, with the user\'s decision, one of the page\'s own sheets and dialogs listed here');
+  assert.deepEqual(OF_THE_PAGE.filter(name => !files.includes(name)), [], 'the list names no file that is gone');
+  assert.match(read('AGENTS.md'), /The gate for new features/, 'the rule is in AGENTS.md');
+  assert.match(read('docs/design/apps-and-navigation.md'), /## The gate for new features/);
+});

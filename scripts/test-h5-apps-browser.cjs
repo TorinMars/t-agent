@@ -27,7 +27,17 @@ const WEB_APPS = [
   ['usage-time', 'Usage time', 'Where your time goes', 'clockCircle', false], ['memories', 'Memories', 'Notes to remember and the weekly digest', 'designDoc', false],
 ];
 
-async function openPage(browser, { viewport, touch = true, reduced = false, pins = ['learn'] }) {
+// The summary of the last 30 days that the mock engine answers ("Not opened in 30 days", apps-usage-model.mjs): recording on (or not) since `days` days, the seconds of each surface.
+const summary30 = ({ enabled = true, days = 45, surfaces = {} } = {}) => {
+  const now = Date.now();
+  return {
+    range: '30d', since: now - 29 * 86400000, until: now, enabled,
+    surfaces: { sessions: 7200, learn: 0, mindmaps: 0, protos: 0, mail: 0, 'usage-time': 0, memories: 0, other: 0, ...surfaces },
+    data: { count: 500, first_at: now - days * 86400000, retention_days: 730 },
+  };
+};
+
+async function openPage(browser, { viewport, touch = true, reduced = false, pins = ['learn'], usage = null }) {
   const context = await browser.newContext({ viewport, reducedMotion: reduced ? 'reduce' : 'no-preference', ...(touch ? { isMobile: true, hasTouch: true } : {}), ...(SHOTS && touch ? { deviceScaleFactor: 3 } : {}) });
   const page = await context.newPage();
   const calls = []; // { method, path, body } of every /api/apps request
@@ -76,6 +86,7 @@ async function openPage(browser, { viewport, touch = true, reduced = false, pins
     if (terminals && method === 'GET') return json(TERMINALS[terminals[1]] || []);
     if (/\/terminal\/(ack|control)$/.test(p)) return json({ success: true });
     if (p === '/api/learn/enabled') return json({ enabled: !db.off.has('learn') });
+    if (p === '/api/usage-time/summary') return usage ? json(usage) : json({ error: 'not mocked' }, 404);
     if (p === '/api/prototypes') return json({ prototypes: [] });
     if (p.startsWith('/api/apps')) {
       const body = request.postData() ? JSON.parse(request.postData()) : undefined;
@@ -496,12 +507,52 @@ async function wideChecks(browser) {
   await context.close();
 }
 
+// ── "Not opened in 30 days" ("Built in step 11" in docs/design/apps-and-navigation.md) ──
+async function staleChecks(browser) {
+  const marked = page => page.locator('#h5-all-apps-grid .h5-all-apps-tile[data-stale="true"]').evaluateAll(nodes => nodes.map(node => node.dataset.id));
+  const openAll = async page => { await page.evaluate(() => window.H5UI.actions.openAllApps()); await waitAll(page); };
+  // Recording has covered 45 days: the apps that are on, can be turned off and have no seconds are marked, with Turn off and Undo; nothing turns off by itself.
+  const { context, page, calls, db } = await openPage(browser, { viewport: { width: 390, height: 844 }, usage: summary30({ surfaces: { learn: 900 } }) });
+  await openAll(page);
+  await page.waitForFunction(() => document.querySelector('#h5-all-apps-grid .h5-all-apps-tile[data-stale="true"]'));
+  assert.deepEqual((await marked(page)).sort(), ['mail', 'maps', 'memories', 'protos'], 'Learn was opened, Browser extension has no screen, Usage time is off');
+  assert.equal(await page.locator('.h5-all-apps-stale').first().textContent(), 'Not opened in 30 days');
+  assert.equal(await page.locator('#h5-all-apps-grid .h5-all-apps-tile[data-id="learn"] .h5-all-apps-stale').count(), 0);
+  assert.equal(await page.locator('#h5-all-apps-grid .h5-all-apps-tile[data-id="browser"] .h5-all-apps-stale').count(), 0);
+  assert.equal(await page.locator('#h5-all-apps-grid .h5-all-apps-tile[data-id="maps"] .h5-all-apps-open').getAttribute('aria-label'), 'Mind maps, Not opened in 30 days');
+  assert.deepEqual(puts(calls), [], 'nothing is turned off by itself');
+  const button = page.locator('#h5-all-apps-grid .h5-all-apps-tile[data-id="maps"] .h5-all-apps-stale-off');
+  assert.equal(await button.textContent(), 'Turn off');
+  assert.ok((await button.boundingBox()).height >= 44, 'a 44px target on a phone');
+  await shot(page, 'phone-stale-all-apps');
+  await button.click();
+  await capsule(page, 'Mind maps turned off').waitFor({ state: 'visible' });
+  assert.deepEqual(puts(calls), [['maps', { on: false }]]);
+  assert.equal(db.off.has('maps'), true);
+  assert.equal((await tileIds(page)).includes('maps'), false, 'its tile leaves the grid (it is in Add apps now)');
+  await undo(page, 'Mind maps turned off');
+  await page.waitForFunction(() => document.querySelector('#h5-all-apps-grid .h5-all-apps-tile[data-id="maps"][data-stale="true"]'));
+  assert.equal(db.off.has('maps'), false, 'Undo turned it on again');
+  assert.deepEqual(pageErrors, [], 'no page errors');
+  await context.close();
+  // No mark: recording is off, recording is younger than 30 days, no summary (an older engine), or the answer has no usage data.
+  for (const [name, usage] of [['recording off', summary30({ enabled: false })], ['recording for 20 days', summary30({ days: 20 })], ['no answer', null], ['no data', { ...summary30(), data: null }]]) {
+    const one = await openPage(browser, { viewport: { width: 390, height: 844 }, usage });
+    await openAll(one.page);
+    await one.page.waitForTimeout(400);
+    assert.deepEqual(await marked(one.page), [], `no mark: ${name}`);
+    assert.equal(await one.page.locator('.h5-all-apps-stale-off').count(), 0, `no suggestion: ${name}`);
+    await one.context.close();
+  }
+}
+
 (async () => {
   const browser = await chromium.launch({ headless: true, ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
   try {
     await phoneChecks(browser, false);
     await phoneChecks(browser, true);
     await wideChecks(browser);
+    await staleChecks(browser);
     assert.deepEqual(pageErrors, [], 'no page errors');
     console.log('all apps ok');
   } finally {

@@ -54,14 +54,16 @@ test('the notice: its words, which apps left, and when it is due', async () => {
 });
 
 // A page state of this browser, the store of the page, a clock for the timers and an engine that answers GET /api/apps.
-function harness({ cache = null, answer = null, notice = false, learn = true } = {}) {
+function harness({ cache = null, answer = null, notice = false, learn = true, ready = true } = {}) {
   const shared = new Map(cache ? Object.entries(cache) : []);
   const listeners = new Set();
   globalThis.TAPageState = {
     store: { getItem: key => (shared.has(key) ? shared.get(key) : null), setItem: (key, value) => shared.set(key, String(value)), removeItem: key => shared.delete(key) },
     subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener); },
+    answered: () => harnessReady.value, supported: () => (harnessReady.value ? true : null),
   };
-  let state = { appPins: [], wide: false, learnEnabled: learn, notices: [] };
+  const harnessReady = { value: ready };
+  let state = { appPins: [], wide: false, learnEnabled: learn, notices: [], updatedNotice: null };
   const subscribers = new Set();
   const events = [];
   const ui = {
@@ -76,7 +78,7 @@ function harness({ cache = null, answer = null, notice = false, learn = true } =
   const api = async (method, url) => { requests.push([method, url]); if (!engine.answer) throw new Error('older engine'); return engine.answer; };
   const doc = { visibilityState: 'visible', addEventListener() {}, removeEventListener() {}, querySelector: () => null };
   const win = { addEventListener() {}, removeEventListener() {} };
-  return { ui, api, doc, win, shared, listeners, events, requests, engine, changed: () => listeners.forEach(fn => fn(['h5-apps-pinned'])) };
+  return { ui, api, doc, win, shared, listeners, events, requests, engine, ready: harnessReady, changed: () => listeners.forEach(fn => fn(['h5-apps-pinned'])) };
 }
 const answerOf = (order, extra = {}) => ({ apps: ['maps', 'protos', 'learn', 'mail'].map(id => ({ id, on: true, pinnable: true, pinned: order.includes(id) })), pins: { order, bar: order[0] || null, rail: order.slice(0, 3) }, seeded: 'fresh', ...extra });
 const tick = (ms = 0) => new Promise(resolve => setTimeout(resolve, ms));
@@ -169,7 +171,7 @@ test('the notice comes once, after the migration only, when nothing else is open
   otherNav.stop();
   // A wide page names the rail's pins, and Learn that is off is not named as left.
   const wide = harness({ answer: answerOf(['maps', 'protos'], { seeded: 'migrated' }), learn: false });
-  wide.ui.set({ wide: true });
+  wide.ui.set({ wide: true, tasksOpen: true }); // the task list is the sidebar on a wide screen and is always "open": it does not hold the notice back
   const wideNav = startAppsNav(wide.ui, { api: wide.api, t, doc: wide.doc, win: wide.win, delayMs: 20 });
   await tick(120);
   const message = wide.events.find(event => event.title);
@@ -190,4 +192,174 @@ test('the sources: the bar and the rail read the pins through the shared lists, 
   assert.match(read('public/js/page-state.js'), /'h5-bar-notice'/, 'a shared page choice');
   for (const file of ['AllApps.jsx', 'CommandBar.jsx', 'AppMenu.jsx', 'AppsManage.jsx']) assert.match(read(`scripts/h5-shell/${file}`), /setAppsData/, `${file} tells the bar about every answer of the server`);
   assert.match(read('docs/design/shared-page-state.md'), /`h5-bar-notice`/);
+});
+
+// ── The "New app" notice ("Built in step 11") ──
+test('the known map: read, merged with new ids, compared with the rows; a first visit has none', async () => {
+  const { cleanKnown, knownFromRegistry, knownWith, newApps, KNOWN_KEY } = await load('apps-nav.mjs');
+  const { REGISTRY } = await load('apps-registry.mjs');
+  assert.equal(KNOWN_KEY, 'h5-apps-known');
+  assert.deepEqual(cleanKnown({ maps: 5, 'Bad Id': 6, learn: -1, mail: 1.5 }), { maps: 5 }, 'only app ids with a positive whole time');
+  assert.deepEqual(cleanKnown(JSON.stringify({ maps: 5 })), { maps: 5 });
+  for (const bad of [null, undefined, '', 'text', '[1]', [1], 5]) assert.equal(cleanKnown(bad), null, String(bad));
+  const all = knownFromRegistry(1000);
+  assert.deepEqual(Object.keys(all).sort(), REGISTRY.filter(entry => entry.kind === 'app').map(entry => entry.id).sort(), 'every app of the registry, any platform, never a core entry');
+  assert.ok(Object.values(all).every(at => at === 1000));
+  assert.deepEqual(knownWith({ maps: 5 }, ['maps', 'mail'], 9), { maps: 5, mail: 9 }, 'an id that is known keeps its time');
+  assert.deepEqual(knownWith(null, ['mail'], 9), { mail: 9 });
+  const rows = [{ id: 'maps' }, { id: 'mail' }, { id: 'memories' }];
+  assert.deepEqual(newApps(rows, { maps: 5 }).map(row => row.id), ['mail', 'memories']);
+  assert.deepEqual(newApps(rows, null), [], 'a first visit announces nothing');
+  assert.deepEqual(newApps(rows, { maps: 1, mail: 1, memories: 1 }), []);
+});
+
+test('the words of the notice: one app (Open, or Turn on while it is off), several apps, and when it is due', async () => {
+  const { newAppNotice, newAppDue, stateReady, NEW_APP_TITLE, NEW_APPS_TITLE } = await load('apps-nav.mjs');
+  assert.equal(NEW_APP_TITLE, 'New app: {1}');
+  assert.equal(NEW_APPS_TITLE, 'New apps');
+  const memories = { id: 'memories', title: 'Memories', summary: 'Notes to remember and the weekly digest', on: true };
+  assert.deepEqual(newAppNotice([memories]), { title: 'New app: Memories', message: 'Notes to remember and the weekly digest', action: 'open', label: 'Open', id: 'memories' });
+  assert.deepEqual(newAppNotice([{ ...memories, on: false }]), { title: 'New app: Memories', message: 'Notes to remember and the weekly digest', action: 'on', label: 'Turn on', id: 'memories' });
+  const many = newAppNotice([memories, { id: 'mail', title: 'Mail', summary: 'x', on: true }], { list: titles => titles.join(' and '), translate: text => `<${text}>` });
+  assert.deepEqual(many, { title: '<New apps>', message: '<Memories> and <Mail>', action: 'all', label: '<Open All apps>', id: null });
+  assert.equal(newAppNotice([memories], { translate: text => (text === 'New app: {1}' ? 'zh-sentence {1}' : text === 'Memories' ? 'zh-title' : text) }).title, 'zh-sentence zh-title', 'the sentence and the title are translated apart');
+  assert.equal(newAppDue({ apps: [memories] }), true);
+  assert.equal(newAppDue({ apps: [] }), false);
+  for (const flag of ['done', 'pane', 'busy', 'waiting']) assert.equal(newAppDue({ apps: [memories], [flag]: true }), false, flag);
+  assert.equal(stateReady(null), true, 'a harness with no page state');
+  assert.equal(stateReady({ answered: () => false, supported: () => null }), false, 'not read yet: an empty key is not a first visit');
+  assert.equal(stateReady({ answered: () => true, supported: () => true }), true);
+  assert.equal(stateReady({ answered: () => false, supported: () => false }), true, 'an older engine keeps no page state');
+});
+
+test('a first visit records every app and says nothing; an app the map lacks is announced once, after the other notices, and recorded', async () => {
+  const { startAppsNav, KNOWN_KEY } = await load('apps-nav.mjs');
+  const { REGISTRY } = await load('apps-registry.mjs');
+  const t = text => text;
+  const everyId = REGISTRY.filter(entry => entry.kind === 'app').map(entry => entry.id).sort();
+  const notices = h => h.events.filter(event => event && event.key === 'new-app');
+  // First visit: no map. The state is not read yet: nothing is written (an empty key might still arrive).
+  const first = harness({ answer: answerOf(['maps']), ready: false });
+  const firstNav = startAppsNav(first.ui, { api: first.api, t, doc: first.doc, win: first.win, delayMs: 20 });
+  await tick(100);
+  assert.equal(first.shared.has(KNOWN_KEY), false, 'the page state was not read yet');
+  first.ready.value = true;
+  first.changed();
+  await tick(100);
+  assert.deepEqual(Object.keys(JSON.parse(first.shared.get(KNOWN_KEY))).sort(), everyId, 'every app is recorded');
+  assert.deepEqual(notices(first), [], 'and nothing is said');
+  firstNav.stop();
+  // A person who knows all but Memories and Mail (the registry gained them): one notice for the two, All apps; recorded as seen; not again.
+  const known = Object.fromEntries(everyId.filter(id => !['memories', 'mail'].includes(id)).map(id => [id, 5]));
+  const two = harness({ cache: { [KNOWN_KEY]: JSON.stringify(known) }, answer: answerOf([]) });
+  const twoNav = startAppsNav(two.ui, { api: two.api, t, doc: two.doc, win: two.win, delayMs: 20 });
+  await tick(100);
+  assert.equal(notices(two).length, 1);
+  assert.equal(notices(two)[0].title, 'New apps');
+  assert.equal(notices(two)[0].message, 'Mail and Memories', 'the names, in the registry\'s order, joined for the language');
+  assert.deepEqual(notices(two)[0].actions.map(action => action.label), ['Open All apps']);
+  notices(two)[0].actions[0].run();
+  assert.ok(two.events.includes('openAllApps'));
+  assert.deepEqual(Object.keys(JSON.parse(two.shared.get(KNOWN_KEY))).sort(), everyId, 'both are recorded when the notice is shown, so another device stays quiet');
+  two.ui.set({ notices: [] });
+  await tick(100);
+  assert.equal(notices(two).length, 1, 'once');
+  twoNav.stop();
+  // One app that is on: "New app: Memories" with Open, which opens it through its door.
+  const one = harness({ cache: { [KNOWN_KEY]: JSON.stringify(Object.fromEntries(everyId.filter(id => id !== 'memories').map(id => [id, 5]))) }, answer: answerOf([]) });
+  let opened = 0;
+  one.ui.actions.openMemories = () => { opened += 1; };
+  const oneNav = startAppsNav(one.ui, { api: one.api, t, doc: one.doc, win: one.win, delayMs: 20 });
+  await tick(100);
+  const shown = notices(one);
+  assert.equal(shown.length, 1);
+  assert.equal(shown[0].title, 'New app: Memories');
+  assert.equal(shown[0].message, 'Notes to remember and the weekly digest');
+  assert.deepEqual(shown[0].actions.map(action => action.label), ['Open']);
+  shown[0].actions[0].run();
+  assert.equal(opened, 1, 'Open opens the app');
+  oneNav.stop();
+  // The same on another device: the map came with the page state, so nothing is said there.
+  const other = harness({ cache: { [KNOWN_KEY]: one.shared.get(KNOWN_KEY) }, answer: answerOf([]) });
+  const otherNav = startAppsNav(other.ui, { api: other.api, t, doc: other.doc, win: other.win, delayMs: 20 });
+  await tick(100);
+  assert.deepEqual(notices(other), []);
+  otherNav.stop();
+  delete globalThis.TAPageState;
+});
+
+test('an app that is off gets "Turn on", which turns it on at once; the notice takes turns with the Updated capsule, the bar notice and any other notice, and a pane says nothing', async () => {
+  const { startAppsNav, KNOWN_KEY } = await load('apps-nav.mjs');
+  const { REGISTRY } = await load('apps-registry.mjs');
+  const t = text => text;
+  const everyId = REGISTRY.filter(entry => entry.kind === 'app').map(entry => entry.id);
+  const mapWithout = id => ({ [KNOWN_KEY]: JSON.stringify(Object.fromEntries(everyId.filter(other => other !== id).map(other => [other, 5]))) });
+  const notices = h => h.events.filter(event => event && event.key === 'new-app');
+  // Off: Turn on calls PUT /api/apps/<id> { on: true } and tells the person.
+  const off = harness({ cache: mapWithout('memories'), answer: { ...answerOf([]), apps: [...answerOf([]).apps, { id: 'memories', on: false, pinnable: true, pinned: false }] } });
+  const puts = [];
+  const sent = off.api;
+  off.api = async (method, url, body) => { if (method === 'PUT') { puts.push([method, url, body]); return { apps: [{ id: 'memories', on: true }], pins: { order: [] } }; } return sent(method, url, body); };
+  off.ui.notify = (text, kind) => off.events.push({ capsule: text, kind });
+  const offNav = startAppsNav(off.ui, { api: off.api, t, doc: off.doc, win: off.win, delayMs: 20 });
+  await tick(100);
+  assert.equal(notices(off)[0].title, 'New app: Memories');
+  assert.deepEqual(notices(off)[0].actions.map(action => action.label), ['Turn on']);
+  notices(off)[0].actions[0].run();
+  await tick(20);
+  assert.deepEqual(puts, [['PUT', '/api/apps/memories', { on: true }]]);
+  assert.ok(off.events.some(event => event.capsule === 'Memories turned on' && event.kind === 'success'), 'feedback in a capsule');
+  offNav.stop();
+  // The Updated capsule has not come yet (pending): wait; then another notice is up: wait; then it goes.
+  const turns = harness({ cache: mapWithout('memories'), answer: answerOf([]) });
+  turns.ui.set({ updatedNotice: 'pending' });
+  const turnsNav = startAppsNav(turns.ui, { api: turns.api, t, doc: turns.doc, win: turns.win, delayMs: 20 });
+  await tick(100);
+  assert.deepEqual(notices(turns), [], 'the Updated notice comes first');
+  turns.ui.set({ updatedNotice: 'done', notices: [{ id: 1 }] });
+  await tick(100);
+  assert.deepEqual(notices(turns), [], 'a notice is up: never together');
+  turns.ui.set({ notices: [] });
+  await tick(100);
+  assert.equal(notices(turns).length, 1, 'then it comes');
+  turnsNav.stop();
+  // After "The bar has changed": the bar notice first, this one when it is gone.
+  const bar = harness({ cache: mapWithout('memories'), answer: answerOf(['maps'], { seeded: 'migrated' }) });
+  const barNav = startAppsNav(bar.ui, { api: bar.api, t, doc: bar.doc, win: bar.win, delayMs: 20 });
+  await tick(100);
+  assert.equal(bar.events.filter(event => event.title === 'The bar has changed').length, 1);
+  assert.deepEqual(notices(bar), [], 'the bar notice is up');
+  bar.ui.set({ notices: [] });
+  await tick(100);
+  assert.equal(notices(bar).length, 1, 'after it');
+  barNav.stop();
+  // A pane never says it.
+  const pane = harness({ cache: mapWithout('memories'), answer: answerOf([]) });
+  startAppsNav(pane.ui, { api: pane.api, t, doc: pane.doc, win: pane.win, delayMs: 20, pane: true });
+  await tick(100);
+  assert.deepEqual(notices(pane), []);
+  // The Updated capsule that never settles does not hold the notice for ever.
+  delete globalThis.TAPageState;
+});
+
+test('the sources: the key is declared and merged, the Updated notice settles its flag, the notice waits for it', () => {
+  assert.match(read('public/js/local-keys.js'), /\['h5-apps-known', 'local', 'cache-of-shared-state'/);
+  assert.match(read('public/js/page-state.js'), /JSON_KEYS = new Set\(\[[^\]]*'h5-apps-known'/);
+  assert.match(read('public/js/page-state.js'), /'h5-apps-pinned', 'h5-apps-recent', 'h5-apps-known'/, 'moved to the shared page state');
+  assert.match(read('services/page-state-merge.js'), /FLAT_SIGNED_MAPS = new Set\(\[[^\]]*'h5-apps-known'/);
+  assert.match(read('docs/design/shared-page-state.md'), /`h5-apps-known`/);
+  assert.match(read('scripts/h5-shell/store.mjs'), /^ {2}updatedNotice: null,/m);
+  assert.match(read('scripts/h5-shell/Update.jsx'), /updatedNotice: 'pending'/);
+  assert.match(read('scripts/h5-shell/UpdatedNotice.jsx'), /updatedNotice: 'done'/);
+  assert.match(read('scripts/h5-shell/apps-nav.mjs'), /updatedNotice === 'pending'/);
+});
+
+test('the shared page state unites the known apps of two devices: both keep what they saw, on every side', () => {
+  const merge = require('../services/page-state-merge.js');
+  const T = 1700000000000;
+  const state = (map, at, by) => ({ recent: {}, keys: { 'h5-apps-known': { value: map, at, by } } });
+  const a = merge.merge(state({ maps: T, learn: T }, T + 10, 'inst-a'), state({ maps: T + 5, memories: T + 20 }, T + 20, 'inst-b'), T + 9000);
+  assert.deepEqual(a.state.keys['h5-apps-known'].value, { learn: T, maps: T + 5, memories: T + 20 }, 'an app one device saw and the other did not is kept');
+  const reverse = merge.merge(state({ maps: T + 5, memories: T + 20 }, T + 20, 'inst-b'), state({ maps: T, learn: T }, T + 10, 'inst-a'), T + 9000);
+  assert.deepEqual(reverse.state.keys['h5-apps-known'].value, a.state.keys['h5-apps-known'].value, 'the same on every side');
 });

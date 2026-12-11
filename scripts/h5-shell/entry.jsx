@@ -8,6 +8,7 @@ import { createStore, initialState, isApp } from './store.mjs';
 import { addNotice, keyMatcher, makeNotice, newest, removeKeys, removeNotice } from './notices-model.mjs';
 import { createBackLayers } from './back.mjs';
 import { startAttentionFeed } from './attention-feed.mjs';
+import { startNeeds } from './needs-sheet-state.mjs';
 import { startBrowserRequests } from './attention-browser-requests.mjs';
 import { startPlanUsage } from './plan-usage-feed.mjs';
 import { detectPane, paneKeyPrefix, startPane } from './pane.mjs';
@@ -202,6 +203,7 @@ ui.actions.toggleSidebar = () => {
 let commandSeq = 0;
 ui.actions.openCommandBar = options => {
   if (paneId || ui.get().commandBar) return;
+  if (ui.get().needsOpen && ui.actions.closeNeeds) ui.actions.closeNeeds(); // the Needs you sheet and the search take turns (needs-sheet-state.mjs)
   ui.set({ commandBar: { seq: ++commandSeq, how: options && options.how ? String(options.how) : 'icon' } });
 };
 ui.actions.closeCommandBar = () => { if (ui.get().commandBar) ui.set({ commandBar: null }); };
@@ -244,6 +246,8 @@ if (back) ui.subscribe(back.sync);
 // T-Attention: the list, its live stream and the reminders run from the start (the badge on the Attention button); the panel is drawn when opened.
 // A pane has no Attention button and leaves the stream and the reminders to the top page (`passive`).
 startAttentionFeed(ui, { t, api, passive: Boolean(paneId) });
+// The Needs you sheet (needs-sheet-state.mjs): its open and close actions, the shortcut Cmd or Ctrl+Shift+Y and the one-time tip "Swipe up on the bar for what needs you".
+startNeeds(ui, { t, pane: Boolean(paneId), apple: /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent || '') });
 // Browser requests that wait for the person: one event notice per request, answered from the notice or from its card in T-Attention ("Browser
 // requests" in docs/design/page-attention.md). A pane raises none: the top page does, once for all its columns.
 const tf = (template, ...values) => t(template).replace(/\{(\d)\}/g, (all, number) => String(values[Number(number) - 1]));

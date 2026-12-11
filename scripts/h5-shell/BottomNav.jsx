@@ -71,6 +71,13 @@ const ITEM_SX = current => theme => ({
 });
 const BADGE_SX = { '& .MuiBadge-badge': { typography: 'caption', fontSize: 10, fontWeight: 500, height: 16, minWidth: 16, px: 0.5, pointerEvents: 'none' } };
 
+// The hidden button that opens the Needs you sheet: out of sight (the swipe does it for a finger), a chip above the bar's right end while it has the keyboard focus.
+const NEEDS_BUTTON_SX = theme => ({
+  position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap', right: 8, bottom: 'calc(100% + 8px)',
+  '&.Mui-focusVisible': { width: 'auto', height: 44, clip: 'auto', px: 2, borderRadius: '22px', display: 'inline-flex', alignItems: 'center', typography: 'button', bgcolor: 'background.paper',
+    color: theme.palette.primary.main, boxShadow: theme.shadows[8], outline: `2px solid ${theme.palette.primary.main}` },
+});
+
 // After the draft box or the system keyboard hid it, the bar comes back this long after they went away (it goes at once): a tap that blurs the draft
 // box lands where the finger is, before the page below it moves.
 const RETURN_MS = 250;
@@ -126,7 +133,7 @@ export function BottomNav({ ui }) {
   return createPortal(
     <Box component="nav" id="h5-bnav" ref={nav} aria-label={t('Views')} onKeyDown={onKeyDown} inert={state.under || undefined} data-under={state.under ? '' : undefined}
       sx={{ position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: 1150, display: shown ? 'flex' : 'none', justifyContent: 'center',
-        boxSizing: 'border-box', height: 'calc(56px + env(safe-area-inset-bottom))', pb: 'env(safe-area-inset-bottom)', px: 'env(safe-area-inset-left)',
+        boxSizing: 'border-box', height: 'calc(56px + env(safe-area-inset-bottom))', pb: 'env(safe-area-inset-bottom)', px: 'env(safe-area-inset-left)', touchAction: 'none', // the bar never scrolls: a swipe up from it is the Needs you sheet's (BarGestures.jsx)
         bgcolor: 'background.paper', backgroundImage: overlay(1), borderTop: 1, borderColor: 'divider' }}>
       {phoneDestinations(state.learn).map(item => {
         const current = state.view === item.view;
@@ -148,6 +155,11 @@ export function BottomNav({ ui }) {
           </ButtonBase>
         );
       })}
+      {/* The way to the Needs you sheet without the swipe (BarGestures.jsx): a button for a keyboard or a screen reader, seen only while it has the focus. */}
+      <ButtonBase id="h5-bnav-needs" className="h5-bnav-needs" aria-haspopup="dialog" aria-label={state.needs ? `${t('Needs you')} (${state.needs})` : t('Needs you')} onClick={() => ui.actions.openNeeds && ui.actions.openNeeds()}
+        sx={theme => NEEDS_BUTTON_SX(theme)}>
+        {t('Needs you')}{state.needs ? ` (${state.needs})` : ''}
+      </ButtonBase>
     </Box>,
     document.body,
   );

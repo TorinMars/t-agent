@@ -67,9 +67,10 @@ test('React and highlight.js exist once among the bundles, and every chunk on di
 // screen-mouse-ball is the mouse ball of the phone terminal (MouseBall.jsx), loaded only while it is on;
 // screen-vscode is the launcher of "Open in VS Code" (VscodeLaunch.jsx), loaded when it is first chosen;
 // screen-workflow-run is the Run dialog of a browser workflow (WorkflowRun.jsx), loaded when it first opens;
+// screen-needs is the Needs you sheet (NeedsSheet.jsx), loaded when it first opens (the touch of the bottom bar asks for it);
 // screen-learn-listen is the Listen player of the Learn page (LearnListen.jsx), loaded by the Learn chunk when it first opens.
   const dynamic = new Set(files.flatMap(url => importsOf(read(url)).dynamics).map(url => url.replace(/-[A-Z0-9]{8}\.js$/, '').replace('/js/chunks/', '')));
-  assert.deepEqual([...dynamic].sort(), ['key-feedback', 'markdown-view-entry', 'passkey-hint', 'screen-attention', 'screen-command', 'screen-design', 'screen-dialogs', 'screen-files', 'screen-learn', 'screen-learn-listen', 'screen-mail', 'screen-mouse-ball', 'screen-prototypes', 'screen-recent', 'screen-settings', 'screen-skew', 'screen-start-command', 'screen-switcher', 'screen-task-dialog', 'screen-update', 'screen-updated', 'screen-vscode', 'screen-workflow-run', 'usage-recorder', 'usage-time-sender']);
+  assert.deepEqual([...dynamic].sort(), ['key-feedback', 'markdown-view-entry', 'passkey-hint', 'screen-attention', 'screen-command', 'screen-design', 'screen-dialogs', 'screen-files', 'screen-learn', 'screen-learn-listen', 'screen-mail', 'screen-mouse-ball', 'screen-needs', 'screen-prototypes', 'screen-recent', 'screen-settings', 'screen-skew', 'screen-start-command', 'screen-switcher', 'screen-task-dialog', 'screen-update', 'screen-updated', 'screen-vscode', 'screen-workflow-run', 'usage-recorder', 'usage-time-sender']);
 });
 
 test('shell-core.mjs names every module entry.jsx imports, so the first screen stays in one shared chunk', () => {

@@ -9,6 +9,7 @@ import { BottomArea, TerminalArea } from './Terminal.jsx';
 import { ColumnStrip, NavRail } from './Columns.jsx';
 import { BottomNav } from './BottomNav.jsx';
 import { DrawerGestures } from './DrawerGestures.jsx';
+import { BarGestures } from './BarGestures.jsx';
 import { CommandGestures } from './CommandGestures.jsx';
 import { ListenDock } from './ListenDock.jsx';
 import { PhoneAppGate } from './PhoneAppGate.jsx';
@@ -19,7 +20,7 @@ import { countRender, useStore, useStoreKeys } from './use-store.mjs';
 import { isApp, shallowEqual } from './store.mjs';
 // Drawn from chunks that are loaded when first opened (lazy-screens.jsx).
 import {
-  AttentionLaterMenu, AttentionPanel, CommandBarScreen, CopyScreen, DesignSheet, MouseBallScreen, FileTreeSheet, PasteScreen, RetainScreen, SettingsDrawer, SwitcherScreen, TaskDialogScreen, StartCommandDialog,
+  AttentionLaterMenu, AttentionPanel, CommandBarScreen, CopyScreen, DesignSheet, MouseBallScreen, FileTreeSheet, NeedsScreen, PasteScreen, RetainScreen, SettingsDrawer, SwitcherScreen, TaskDialogScreen, StartCommandDialog,
 } from './lazy-screens.jsx';
 import { appScreen } from './apps-screens.jsx';
 
@@ -51,6 +52,8 @@ const DESIGN_KEYS = [...SHEET_KEYS, 'shownTarget']; // the file viewer's More me
 // `attention:runs`; attention-schedule.mjs, attention-runs.mjs); browserRequests: the cards of the browser requests at the top of "Needs you".
 const ATTENTION_KEYS = ['attention', 'taskList', 'wide', 'shownTarget', 'sources', 'browserRequests'];
 const LATER_KEYS = ['attentionLater'];
+// The Needs you sheet (NeedsSheet.jsx): its open flag, the layout (a bottom sheet or a side sheet), the tasks and the sessions it can open.
+const NEEDS_KEYS = ['needsOpen', 'wide', 'attention', 'taskList', 'sources', 'browserRequests'];
 const RETAIN_KEYS = ['retainUrl'];
 const PASTE_KEYS = ['pasteSheet'];
 const TASK_DIALOG_KEYS = ['taskDialog'];
@@ -84,6 +87,7 @@ const OPEN = state => ({
   files: Boolean(state.files && state.files.open),
   design: Boolean(state.design && state.design.open),
   attention: Boolean(state.attention && state.attention.open),
+  needs: Boolean(state.needsOpen),
   later: Boolean(state.attentionLater),
   retain: state.retainUrl !== null,
   paste: Boolean(state.pasteSheet),
@@ -130,6 +134,8 @@ export function App({ ui }) {
       <TaskDrawer ui={ui} />
       {/* The finger on the Sessions drawer of a phone: the edge swipe that opens it, the drag that closes it, a touch that catches it (DrawerGestures.jsx). */}
       <DrawerGestures ui={ui} />
+      {/* The finger on the phone's bottom bar: a swipe up from it opens the Needs you sheet (BarGestures.jsx). */}
+      <BarGestures ui={ui} />
       {/* The pull down on the session header that opens the search and command bar (CommandGestures.jsx). */}
       <CommandGestures ui={ui} />
       {/* The navigation rail of the wide layout, in the single view and above the columns view (Columns.jsx). */}
@@ -147,6 +153,7 @@ export function App({ ui }) {
       <Lazy open={open.files}><Part ui={ui} keys={SHEET_KEYS} part={FileTreeSheet} /></Lazy>
       <Lazy open={open.design}><Part ui={ui} keys={DESIGN_KEYS} part={DesignSheet} /></Lazy>
       <Lazy open={open.attention}><Part ui={ui} keys={ATTENTION_KEYS} part={AttentionPanel} /></Lazy>
+      <Lazy open={open.needs}><Part ui={ui} keys={NEEDS_KEYS} part={NeedsScreen} /></Lazy>
       <Lazy open={open.later}><Part ui={ui} keys={LATER_KEYS} part={AttentionLaterMenu} /></Lazy>
       <Lazy open={open.retain}><Part ui={ui} keys={RETAIN_KEYS} part={RetainScreen} /></Lazy>
       <Lazy open={open.paste}><Part ui={ui} keys={PASTE_KEYS} part={PasteScreen} /></Lazy>

@@ -276,7 +276,8 @@ test('the store has no open flag for an app: only state.app and the flags of the
   const source = read('scripts/h5-shell/store.mjs');
   const initial = source.slice(source.indexOf('export const initialState'));
   const flags = [...initial.matchAll(/^ {2}([a-zA-Z]+Open):/gm)].map(match => match[1]).sort();
-  assert.deepEqual(flags, ['newTaskOpen', 'settingsOpen', 'tasksOpen'], 'a new app adds no `<name>Open` flag (learnOpen, protoOpen, mindmapOpen and mailOpen are state.app)');
+  // needsOpen is the Needs you sheet: a core sheet of the page (NeedsSheet.jsx), not an app.
+  assert.deepEqual(flags, ['needsOpen', 'newTaskOpen', 'settingsOpen', 'tasksOpen'], 'a new app adds no `<name>Open` flag (learnOpen, protoOpen, mindmapOpen and mailOpen are state.app)');
   assert.match(initial, /^ {2}app: null,/m);
   assert.doesNotMatch(initial, /^ {2}(learn|proto|mail)Target:/m, 'the target of an app is state.app.target');
   const h5 = read('public/js/h5.js');

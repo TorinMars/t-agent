@@ -1,5 +1,5 @@
 // The screens that open on demand: Settings (with the plugin market, engines, pairing, remote access, rule sync and the notifiers inside it), the
-// T-Attention panel, the design document and file tree sheets, the session switcher, the Learn page, the Prototypes page, the task dialogs (delete, working directory, archive,
+// T-Attention panel, the Needs you sheet, the design document and file tree sheets, the session switcher, the Learn page, the Prototypes page, the task dialogs (delete, working directory, archive,
 // visibility), the Update dialog and the terminal's dialogs (copy view, upload progress, Paste sheet, uploaded link). They are not in
 // public/js/h5-shell.js: each is a chunk of its own (scripts/build-page-bundles.js) that is imported the first time it opens, so the first screen
 // downloads and parses only what it draws.
@@ -69,6 +69,8 @@ export const SettingsDrawer = screen(() => import('./screen-settings.jsx'), 'Set
 export const AttentionPanel = screen(() => import('./screen-attention.jsx'), 'AttentionPanel', state => Boolean(state.attention && state.attention.open), ui => ui.actions.closeAttention && ui.actions.closeAttention());
 // The Later menu of a due reminder (AttentionLater.jsx), opened from a row or from the toast of the reminder, also while the panel is closed.
 export const AttentionLaterMenu = screen(() => import('./screen-attention.jsx'), 'AttentionLater', state => Boolean(state.attentionLater), ui => ui.actions.closeAttentionLater && ui.actions.closeAttentionLater());
+// The Needs you sheet (NeedsSheet.jsx): a bottom sheet on a phone, a side sheet on the wide layout; the touch of the bottom bar asks for its chunk, so the swipe finds it there.
+export const NeedsScreen = screen(() => import('./screen-needs.jsx'), 'NeedsSheet', state => Boolean(state.needsOpen), ui => ui.actions.closeNeeds && ui.actions.closeNeeds());
 export const DesignSheet = screen(() => import('./screen-design.jsx'), 'DesignSheet', state => Boolean(state.design && state.design.open), ui => ui.actions.closeDesign && ui.actions.closeDesign());
 export const FileTreeSheet = screen(() => import('./screen-files.jsx'), 'FileTreeSheet', state => Boolean(state.files && state.files.open), ui => ui.actions.closeFiles && ui.actions.closeFiles());
 // The search and command bar (CommandBar.jsx), opened by the header's search icon, Ctrl or Cmd+K and the pull down of a phone.
@@ -130,6 +132,7 @@ export function openWorkflowRun(ui, options) {
 const OPENERS = [
   ['#h5-tasks-settings, #h5-nav-settings, #h5-bnav-settings', SettingsDrawer],
   ['#h5-attention, #h5-nav-attention, #h5-bnav-attention', AttentionPanel],
+  ['#h5-bnav, #h5-nav-attention', NeedsScreen],
   ['#h5-design, #h5-commands-docs, #h5-files-design', DesignSheet],
   ['#h5-design-files', FileTreeSheet],
   ['#h5-cycle', SwitcherScreen],

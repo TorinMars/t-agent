@@ -110,6 +110,9 @@ export const initialState = () => ({
   // The search and command bar (CommandBar.jsx, "Built in step 4" in docs/design/apps-and-navigation.md): `{ seq }` while it is open, else null. `ui.actions.openCommandBar` and
   // `closeCommandBar` (entry.jsx) are the doors: the header's search icon, Ctrl or Cmd+K and the pull down of a phone (CommandGestures.jsx).
   commandBar: null,
+  // The All apps page (AllApps.jsx, "Built in step 5" in docs/design/apps-and-navigation.md): `{ seq }` while it is open, else null. `ui.actions.openAllApps` and `closeAllApps` (entry.jsx)
+  // are the doors: "All apps ›" and the tile of the search and command bar, and the row of Manage apps.
+  allApps: null,
   protoViewer: false, // a prototype is open in the viewer over the list (Prototypes.jsx): the back button closes it before it closes the page
   taskName: '', // empty: "Choose a task"
   sessionName: '',

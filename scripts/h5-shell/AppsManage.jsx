@@ -56,6 +56,7 @@ export function AppsManage({ ctx }) {
     try {
       const answer = await api('PUT', `/api/apps/${encodeURIComponent(app.id)}`, { on });
       setData(answer);
+      if (ui && ui.actions && ui.actions.setAppsData) ui.actions.setAppsData(answer); // the bar and the rail follow at once (apps-nav.mjs)
       if (app.id === 'learn' && ui && ui.actions && ui.actions.setLearnEnabled) ui.actions.setLearnEnabled(on);
       void track();
     } catch (error) { say(`${t('Failed')}: ${errorText(error)}`, true); void load(); } finally { setBusy(''); }

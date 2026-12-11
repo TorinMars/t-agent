@@ -11,6 +11,8 @@ import { needsTotal } from './attention-browser-requests.mjs';
 import { waitingCount } from './waiting.mjs';
 import { measureTerminalBox } from './terminal-box.mjs';
 import { isApp, shallowEqual } from './store.mjs';
+import { APP_CLOSERS, APP_DOORS } from './app-doors.mjs';
+import { visiblePins } from './apps-nav.mjs';
 import { countRender, useStore } from './use-store.mjs';
 
 // The phone's bottom navigation (#h5-bnav, a nav landmark "Views"): the phone counterpart of the navigation rail (Columns.jsx `NavRail`), on the narrow
@@ -18,8 +20,9 @@ import { countRender, useStore } from './use-store.mjs';
 // under MUI's modals, so the drawer, a dialog or a deeper full-screen page such as a plugin page of Settings lies over it, while the four destination
 // pages end above it and leave it free): Sessions (the terminal page), Attention (`#h5-attention` on a touch screen, `#h5-bnav-attention` with a
 // mouse, whose "More tools" menu keeps `#h5-attention`; with the red count of the T-Attention items that
-// need the person), Mind maps, Learn and Settings, each an icon over a label, the shown one in the primary colour with `aria-current="page"`. The four
-// destinations other than Sessions are pages over the terminal page that end above the bar (h5.css `html[data-bnav]`, h5.js `bottomNavSpace`); one is
+// need the person), the pinned app (the first pin, `state.appPins`: `#h5-bnav-maps`, `#h5-bnav-learn`, `#h5-bnav-protos` or `#h5-bnav-mail`; none when nothing is pinned, so three
+// items) and Settings, each an icon over a label, the shown one in the primary colour with `aria-current="page"`. The destinations other than Sessions are pages over the
+// terminal page that end above the bar (h5.css `html[data-bnav]`, h5.js `bottomNavSpace`); one is
 // open at a time, choosing another closes it, Sessions closes them all, and the back button closes the open one (back.mjs: each is a layer), which is
 // Sessions again. A second tap on Sessions while it is shown opens the Sessions drawer. The arrow keys move between the items (`railKey`).
 // The bar steps aside while it would be in the way: while the terminal's own keyboard (Osk) or the Learn page's (`state.learnKeys`) is shown, while the
@@ -29,7 +32,7 @@ import { countRender, useStore } from './use-store.mjs';
 // is set while it is shown: the page (`.h5-app`) keeps its room free at the bottom, so the terminal refits when it comes or goes.
 // See "Bottom navigation" in docs/design/page-navigation.md.
 const BNAV = state => ({
-  pane: Boolean(state.pane), narrow: !state.wide, pointer: state.input === 'pointer', learn: state.learnEnabled !== false,
+  pane: Boolean(state.pane), narrow: !state.wide, pointer: state.input === 'pointer', learn: state.learnEnabled !== false, pins: state.appPins,
   // The coach chat takes the bar's room like a keyboard does (no `data-bnav-room`): the page ends at the bottom of the window.
   osk: Boolean(state.osk || state.learnKeys || state.learnCoach), typing: state.keyboard === 'draft' || Boolean(state.softKeyboard), soft: Boolean(state.softKeyboard),
   under: Boolean(state.tasksOpen),
@@ -53,14 +56,11 @@ export function choosePhoneView(ui, view) {
   if (view === 'settings' && !state.settingsOpen && ui.actions.settingsInApp && ui.actions.settingsInApp()) { ui.actions.openSettings(); return; }
   if (view !== 'settings' && state.settingsOpen && ui.actions.closeSettings) ui.actions.closeSettings();
   if (view !== 'attention' && attentionOpen && ui.actions.closeAttention) ui.actions.closeAttention();
-  if (view !== 'maps' && isApp(state, 'maps') && ui.actions.closeMindmaps) ui.actions.closeMindmaps();
-  if (view !== 'learn' && isApp(state, 'learn') && ui.actions.closeLearn) ui.actions.closeLearn();
-  if (view !== 'protos' && isApp(state, 'protos') && ui.actions.closePrototypes) ui.actions.closePrototypes();
+  // The open app goes away before another destination is shown (a pinned app, Mail included: it is a dialog over the page).
+  if (state.app && state.app.id !== view && APP_CLOSERS[state.app.id] && ui.actions[APP_CLOSERS[state.app.id]]) ui.actions[APP_CLOSERS[state.app.id]]();
   if (view === 'settings' && !state.settingsOpen) ui.actions.openSettings();
-  else if (view === 'learn' && !isApp(state, 'learn')) ui.actions.openLearn();
-  else if (view === 'protos' && !isApp(state, 'protos')) ui.actions.openPrototypes();
   else if (view === 'attention' && !attentionOpen) ui.actions.openAttention();
-  else if (view === 'maps' && !isApp(state, 'maps')) ui.actions.openMindmaps();
+  else if (APP_DOORS[view] && !isApp(state, view) && ui.actions[APP_DOORS[view]]) ui.actions[APP_DOORS[view]]();
 }
 
 const ITEM_SX = current => theme => ({
@@ -135,7 +135,7 @@ export function BottomNav({ ui }) {
       sx={{ position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: 1150, display: shown ? 'flex' : 'none', justifyContent: 'center',
         boxSizing: 'border-box', height: 'calc(56px + env(safe-area-inset-bottom))', pb: 'env(safe-area-inset-bottom)', px: 'env(safe-area-inset-left)', touchAction: 'none', // the bar never scrolls: a swipe up from it is the Needs you sheet's (BarGestures.jsx)
         bgcolor: 'background.paper', backgroundImage: overlay(1), borderTop: 1, borderColor: 'divider' }}>
-      {phoneDestinations(state.learn).map(item => {
+      {phoneDestinations(visiblePins(state.pins, state.learn)).map(item => {
         const current = state.view === item.view;
         const attention = item.view === 'attention';
         const sessions = item.view === 'sessions';

@@ -34,29 +34,30 @@ function dictionary() {
   return keys;
 }
 
-// Today's lists, written out as they were before the registry (v2.251.0): the rail's top list, the phone bar with English learning on and off.
-const TODAY_RAIL = [
+// The lists of step 6 ("Navigation (layout C)" in docs/design/apps-and-navigation.md): the core items, always shown, and the items of the apps while they are pinned. The ids of the
+// pinned apps are the ones they have always had (v2.251.0: `#h5-nav-maps`, `#h5-bnav-learn`, ...).
+const CORE_RAIL = [
   { view: 'sessions', id: 'h5-nav-sessions', icon: 'terminalKeyboard', label: 'Sessions' },
   { view: 'columns', id: 'h5-nav-columns', icon: 'columns', label: 'Columns', needsColumns: true },
   { view: 'attention', id: 'h5-nav-attention', icon: 'attention', label: 'Attention', toggle: true },
-  { view: 'maps', id: 'h5-nav-maps', icon: 'mindmap', label: 'Mind maps' },
-  { view: 'protos', id: 'h5-nav-protos', icon: 'prototypes', label: 'Prototypes' },
-  { view: 'learn', id: 'h5-nav-learn', icon: 'learn', label: 'Learn' },
 ];
-const TODAY_PHONE_LEARN_ON = [
+const PINNED_RAIL = {
+  maps: { view: 'maps', id: 'h5-nav-maps', icon: 'mindmap', label: 'Mind maps', pinned: true },
+  protos: { view: 'protos', id: 'h5-nav-protos', icon: 'prototypes', label: 'Prototypes', pinned: true },
+  learn: { view: 'learn', id: 'h5-nav-learn', icon: 'learn', label: 'Learn', pinned: true },
+  mail: { view: 'mail', id: 'h5-nav-mail', icon: 'mail', label: 'Mail', pinned: true },
+};
+const CORE_PHONE = [
   { view: 'sessions', id: 'h5-bnav-sessions', icon: 'terminalKeyboard', label: 'Sessions', toggle: false },
   { view: 'attention', id: 'h5-attention', icon: 'attention', label: 'Attention', toggle: false },
-  { view: 'maps', id: 'h5-bnav-maps', icon: 'mindmap', label: 'Mind maps', toggle: false },
-  { view: 'learn', id: 'h5-bnav-learn', icon: 'learn', label: 'Learn', toggle: false },
-  { view: 'settings', id: 'h5-bnav-settings', icon: 'setting', label: 'Settings', toggle: false },
 ];
-const TODAY_PHONE_LEARN_OFF = [
-  { view: 'sessions', id: 'h5-bnav-sessions', icon: 'terminalKeyboard', label: 'Sessions', toggle: false },
-  { view: 'attention', id: 'h5-attention', icon: 'attention', label: 'Attention', toggle: false },
-  { view: 'maps', id: 'h5-bnav-maps', icon: 'mindmap', label: 'Mind maps', toggle: false },
-  { view: 'protos', id: 'h5-bnav-protos', icon: 'prototypes', label: 'Prototypes', toggle: false },
-  { view: 'settings', id: 'h5-bnav-settings', icon: 'setting', label: 'Settings', toggle: false },
-];
+const SETTINGS_PHONE = { view: 'settings', id: 'h5-bnav-settings', icon: 'setting', label: 'Settings', toggle: false };
+const PINNED_PHONE = {
+  maps: { view: 'maps', id: 'h5-bnav-maps', icon: 'mindmap', label: 'Mind maps', pinned: true, toggle: false },
+  protos: { view: 'protos', id: 'h5-bnav-protos', icon: 'prototypes', label: 'Prototypes', pinned: true, toggle: false },
+  learn: { view: 'learn', id: 'h5-bnav-learn', icon: 'learn', label: 'Learn', pinned: true, toggle: false },
+  mail: { view: 'mail', id: 'h5-bnav-mail', icon: 'mail', label: 'Mail', pinned: true, toggle: false },
+};
 
 test('every entry is complete, and ids, aliases and DOM ids are unique', async () => {
   const { REGISTRY, CORE, APPS, validateEntry } = await registry();
@@ -201,10 +202,10 @@ test('platforms: a list for a platform, and Android-only entries never reach the
     assert.ok(!shown.includes(entry.id), `${entry.id} is in no list of the page`);
   }
   for (const entry of REGISTRY.filter(item => item.screen === 'none')) assert.ok(!shown.includes(entry.id), `${entry.id} has no screen yet, so it is in no list`);
-  assert.ok(!shown.includes('mail'), 'Mail has a screen but no item in the rail or the bar today');
-  assert.deepEqual(navigation('rail').map(entry => entry.id), ['sessions', 'columns', 'attention', 'maps', 'protos', 'learn']);
+  assert.ok(!shown.includes('mail'), 'an app is in no fixed list: only while it is pinned (step 6)');
+  assert.deepEqual(navigation('rail').map(entry => entry.id), ['sessions', 'columns', 'attention'], 'the rail holds the core; the apps are pinned');
   assert.deepEqual(navigation('rail-bottom').map(entry => entry.id), ['settings']);
-  assert.deepEqual(navigation('bar').map(entry => entry.id), ['sessions', 'attention', 'maps', 'protos', 'learn', 'settings']);
+  assert.deepEqual(navigation('bar').map(entry => entry.id), ['sessions', 'attention', 'settings']);
   assert.deepEqual(navItem(navigation('rail')[2], 'rail'), { view: 'attention', id: 'h5-nav-attention', icon: 'attention', label: 'Attention', toggle: true });
   assert.deepEqual(navItem(navigation('bar')[1], 'bar'), { view: 'attention', id: 'h5-attention', icon: 'attention', label: 'Attention' });
 });
@@ -217,17 +218,36 @@ test('pinning and turning off: only apps with a page of their own can be pinned,
   }
 });
 
-test('the rail and the phone bar built from the registry equal today\'s lists exactly', async () => {
-  const { RAIL_DESTINATIONS, railDestinations, SETTINGS_DESTINATION, phoneDestinations } = await columns();
-  assert.deepEqual(RAIL_DESTINATIONS, TODAY_RAIL);
-  assert.deepEqual(railDestinations(true), TODAY_RAIL);
-  assert.deepEqual(railDestinations(false), TODAY_RAIL.filter(item => item.view !== 'columns'));
-  assert.deepEqual(railDestinations(true, false), TODAY_RAIL.filter(item => item.view !== 'learn'));
-  assert.deepEqual(railDestinations(false, false), TODAY_RAIL.filter(item => item.view !== 'learn' && item.view !== 'columns'));
+test('the rail and the phone bar: the core, then the pinned apps, with the ids the apps always had', async () => {
+  const { RAIL_DESTINATIONS, railDestinations, SETTINGS_DESTINATION, phoneDestinations, pinnedItems, RAIL_PINS, BAR_PINS } = await columns();
+  assert.deepEqual(RAIL_DESTINATIONS, CORE_RAIL);
+  assert.deepEqual([RAIL_PINS, BAR_PINS], [3, 1]);
+  assert.deepEqual(railDestinations(true), CORE_RAIL, 'nothing pinned: the core only');
+  assert.deepEqual(railDestinations(false), CORE_RAIL.filter(item => item.view !== 'columns'));
+  assert.deepEqual(railDestinations(true, ['maps']), [...CORE_RAIL, PINNED_RAIL.maps]);
+  assert.deepEqual(railDestinations(false, ['learn', 'maps', 'protos']), [...CORE_RAIL.filter(item => item.view !== 'columns'), PINNED_RAIL.learn, PINNED_RAIL.maps, PINNED_RAIL.protos], 'the order of the pins, three at most');
+  assert.deepEqual(railDestinations(true, ['maps', 'learn', 'protos', 'mail']).map(item => item.view), ['sessions', 'columns', 'attention', 'maps', 'learn', 'protos'], 'the rail has three places');
+  assert.deepEqual(railDestinations(true, ['mail']), [...CORE_RAIL, PINNED_RAIL.mail], 'Mail can be pinned too');
   assert.deepEqual(SETTINGS_DESTINATION, { view: 'settings', id: 'h5-bnav-settings', icon: 'setting', label: 'Settings' });
-  assert.deepEqual(phoneDestinations(), TODAY_PHONE_LEARN_ON);
-  assert.deepEqual(phoneDestinations(true), TODAY_PHONE_LEARN_ON);
-  assert.deepEqual(phoneDestinations(false), TODAY_PHONE_LEARN_OFF);
+  assert.deepEqual(phoneDestinations(), [...CORE_PHONE, SETTINGS_PHONE], 'nothing pinned: three items');
+  assert.deepEqual(phoneDestinations([]), [...CORE_PHONE, SETTINGS_PHONE]);
+  assert.deepEqual(phoneDestinations(['learn']), [...CORE_PHONE, PINNED_PHONE.learn, SETTINGS_PHONE], 'the pinned app sits between Attention and Settings');
+  assert.deepEqual(phoneDestinations(['protos', 'maps']), [...CORE_PHONE, PINNED_PHONE.protos, SETTINGS_PHONE], 'the bar has one place: the first pin');
+  assert.deepEqual(phoneDestinations(['mail']), [...CORE_PHONE, PINNED_PHONE.mail, SETTINGS_PHONE]);
+  // Ids that are no pinnable app of the page (an unknown app of a newer engine, a core entry, an Android-only app, an app with no screen) are left out; one id counts once.
+  assert.deepEqual(pinnedItems(['nope', 'settings', 'music', 'browser', 'maps', 'maps', 'learn'], 'rail', 3).map(item => item.view), ['maps', 'learn']);
+  assert.deepEqual(pinnedItems(['nope', 'music', 'maps', 'learn'], 'bar', 1).map(item => item.view), ['maps']);
+  assert.deepEqual(pinnedItems(undefined, 'bar', 1), []);
+});
+
+test('an app has an item exactly when it can be pinned, and a core entry always has one', async () => {
+  const { REGISTRY, validateEntry } = await registry();
+  for (const entry of REGISTRY) {
+    if (entry.kind === 'app') assert.equal(Boolean(entry.nav), entry.pinnable, `${entry.id}: nav (the item it shows while pinned) and pinnable go together`);
+  }
+  const mail = REGISTRY.find(entry => entry.id === 'mail');
+  assert.deepEqual(validateEntry({ ...mail, pinnable: false }), ['mail: an app with an item in the bar and the rail is pinnable']);
+  assert.deepEqual(validateEntry({ ...mail, nav: null }), ['mail: a pinnable app has the item it shows when pinned (nav)']);
 });
 
 test('apps-screens.jsx names a lazy screen of lazy-screens.jsx for each lazy entry, and appScreen finds it', async () => {

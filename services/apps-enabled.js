@@ -13,6 +13,11 @@
 //             docs/design/shared-page-state.md): { <id>: +ms (pinned) | -ms (unpinned) }, merged per app by the later time. The pins in order of their time
 //             are one list: the phone bar shows the first (`PIN_BAR_MAX` 1), the wide rail the first three (`PIN_RAIL_MAX` 3). Only an app that is on, can be
 //             pinned (`pinnable` of the registry) and has a screen of the page counts.
+//   First pin The first pin comes from use, once per person ("Usage decides" and "Built in step 6" in docs/design/apps-and-navigation.md): while the pins map of the
+//             shared page state has no entry at all and the marker `h5-apps-seeded` is missing, the one of Mind maps, Learn (when it is on) and Prototypes with the most
+//             `usage_time` page seconds of the last 30 days is pinned (Mind maps on a tie and without data), at the fixed time `SEED_AT`, in the SAME change that writes the
+//             marker (`migrated`: this person already had pages and sessions, so the old bar changes for them; `fresh`: nothing was there). The marker is a key of the shared
+//             page state, so every engine and device sees it; a person who later unpins everything is not seeded again. With a main engine marked, only the main engine seeds.
 //   Learn     `learn_enabled_v1` (services/learn-enabled.js) stays as the older engines' twin: the switch "English learning" and the app `learn` are one
 //             choice. A change of either writes the other (`setLearn` writes both rows; `learn-enabled.js` calls it), an arrival from the sync of
 //             either does the same, and an engine whose list has no `learn` entry yet takes the twin (off) as an entry made at time 0, so nothing is lost.
@@ -24,6 +29,11 @@ const PINNED_NAME = 'h5-apps-pinned';
 const LEARN = 'learn';
 const PIN_BAR_MAX = 1;
 const PIN_RAIL_MAX = 3;
+const SEEDED_NAME = 'h5-apps-seeded';
+const SEED_AT = 1; // the pin time of the seeded app: fixed, so two engines that seed the same app write the same version, and any real pin or unpin is later
+const SEED_FROM = ['maps', 'learn', 'protos']; // the apps the old bar showed, in the order that wins a tie
+const SEED_DAYS = 30;
+const DAY_MS = 24 * 60 * 60 * 1000;
 const PLATFORMS = ['web', 'android', 'ios', 'mac'];
 const ID = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 const INSTANCE_ID = /^[A-Za-z0-9-]{1,64}$/;
@@ -143,11 +153,13 @@ function setLearn(db, on, { told = false, by = selfId(db), now = Date.now() } = 
 
 // ---- The service ----
 // options: db, pageState() -> services/page-state.js (read(owner), change(owner, body)), identity() -> { instance_id }, now() -> ms.
+// `seed`: whether the first pin is seeded from use (the production service does; the unit tests of the rest switch it off).
 function createAppsEnabled({
   db,
   pageState = () => require('./page-state').getPageState(),
   identity = () => ({ instance_id: selfId(db) }),
   now = Date.now,
+  seed = false,
 } = {}) {
   const me = () => { try { return identity().instance_id || ''; } catch { return ''; } };
   const platformOf = platform => {
@@ -178,16 +190,66 @@ function createAppsEnabled({
     return { order, bar: order.slice(0, PIN_BAR_MAX)[0] || null, rail: order.slice(0, PIN_RAIL_MAX), max_bar: PIN_BAR_MAX, max_rail: PIN_RAIL_MAX };
   };
 
-  // { platform, apps: [{ id, title, summary, icon, kind, platforms, default, on, can_disable, pinnable, pinned }], pins: { order, bar, rail, max_bar, max_rail } }
-  // The entries of the registry that have a screen on the platform (the core ones too, always on), in the registry's order.
+  // ---- The first pin, from use ----
+  // The page seconds per surface since `since` (usage_time, "Usage time and memories" in docs/design/usage-time.md), every engine's rows; {} when there is no table.
+  function surfaceSeconds(since) {
+    try {
+      const rows = db.prepare('SELECT surface, SUM(page_s) AS seconds FROM usage_time WHERE start >= ? GROUP BY surface').all(since);
+      return Object.fromEntries(rows.map(row => [row.surface, Number(row.seconds) || 0]));
+    } catch { return {}; }
+  }
+  // Whether this person already had the page and sessions before the bar changed: recent sessions in the shared page state, or any usage time.
+  function hadHistory(page) {
+    if (page && Array.isArray(page.recent) && page.recent.length) return true;
+    try { return Boolean(db.prepare('SELECT 1 AS found FROM usage_time LIMIT 1').get()); } catch { return false; }
+  }
+  // The app that the first pin goes to: the one of Mind maps, Learn (when on) and Prototypes with the most seconds in the last 30 days; Mind maps on a tie or with no data.
+  function seedChoice() {
+    const seconds = surfaceSeconds(now() - SEED_DAYS * DAY_MS);
+    let best = null;
+    let bestSeconds = -1;
+    for (const id of SEED_FROM) {
+      const entry = entryOf(id);
+      if (!entry || !entry.pinnable || !isOn(db, id)) continue;
+      const used = entry.surface ? seconds[entry.surface] || 0 : 0;
+      if (used > bestSeconds) { best = entry.id; bestSeconds = used; }
+    }
+    return best;
+  }
+  // Seeds the first pin once per person and returns the marker ('migrated', 'fresh') or null (not decided on this engine). Idempotent: with the marker there, nothing happens.
+  function ensureSeeded(owner) {
+    if (!seed) return null;
+    let page;
+    try { page = pageState().read(owner); } catch { return null; }
+    const marker = page.keys[SEEDED_NAME];
+    if (marker === 'migrated' || marker === 'fresh') return marker;
+    let main = null;
+    try { main = require('./main-engine').cleanMark(readState(db, 'main_engine_v1')); } catch { main = null; }
+    if (main && main.instance_id !== me()) return null; // the main engine seeds; the shared page state brings its answer here
+    const value = hadHistory(page) ? 'migrated' : 'fresh';
+    const keys = { [SEEDED_NAME]: value };
+    const pins = page.keys[PINNED_NAME];
+    const chosen = isPlainObject(pins) && Object.keys(pins).length ? null : seedChoice();
+    if (chosen) keys[PINNED_NAME] = { [chosen]: SEED_AT };
+    try { pageState().change(owner, { keys }); } catch { return null; }
+    return value;
+  }
+
+  // { platform, apps: [{ id, title, summary, icon, kind, platforms, default, on, can_disable, pinnable, pinned }], pins: { order, bar, rail, max_bar, max_rail }, seeded }
+  // The entries of the registry that have a screen on the platform (the core ones too, always on), in the registry's order. `seeded`: 'migrated' (the person had the old bar
+  // when the first pin was seeded), 'fresh' or null (not decided: "One-time notice" in docs/design/apps-and-navigation.md).
   function view(owner, platform) {
     const name = platformOf(platform);
+    const seeded = ensureSeeded(owner) || readMarker(owner);
     const pins = pinsView(owner);
     const apps = registry().appsFor(name).map(entry => ({
       id: entry.id, title: entry.title, summary: entry.summary, icon: entry.icon, kind: entry.kind, platforms: [...entry.platforms], default: entry.default,
       on: isOn(db, entry.id), can_disable: entry.canDisable, pinnable: entry.pinnable, pinned: pins.order.includes(entry.id),
     }));
-    return { platform: name, apps, pins };
+    return { platform: name, apps, pins, seeded };
+  }
+  function readMarker(owner) {
+    try { const marker = pageState().read(owner).keys[SEEDED_NAME]; return marker === 'migrated' || marker === 'fresh' ? marker : null; } catch { return null; }
   }
 
   // Turns an app on or off for every engine. A core app cannot be turned off (400 APP_CORE). Learn's twin is written with it.
@@ -245,6 +307,7 @@ function createAppsEnabled({
   // One request of the page: { on } or { pinned, replace? } for one app. Exactly one of the two (400 VALIDATION_FAILED).
   function change(owner, id, body, platform) {
     const input = isPlainObject(body) ? body : {};
+    ensureSeeded(owner); // the first pin is there before a person's own pin or unpin, so an unpin of the seeded app is not seeded again
     const hasOn = Object.hasOwn(input, 'on');
     const hasPinned = Object.hasOwn(input, 'pinned');
     if (hasOn === hasPinned) throw fault('VALIDATION_FAILED', 'Send on (true or false) or pinned (true or false), not both and not neither', 400);
@@ -257,12 +320,12 @@ function createAppsEnabled({
 
 let shared = null;
 function getAppsEnabled() {
-  if (!shared) shared = createAppsEnabled({ db: require('../db') });
+  if (!shared) shared = createAppsEnabled({ db: require('../db'), seed: true });
   return shared;
 }
 const setAppsEnabled = service => { shared = service; };
 
 module.exports = {
   createAppsEnabled, getAppsEnabled, setAppsEnabled, exportForSync, importFromSync, aheadOfSync, setLearn, validValue, merge, isOn,
-  KEY, GROUP, PINNED_NAME, PIN_BAR_MAX, PIN_RAIL_MAX,
+  KEY, GROUP, PINNED_NAME, SEEDED_NAME, SEED_AT, PIN_BAR_MAX, PIN_RAIL_MAX,
 };

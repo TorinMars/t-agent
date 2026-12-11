@@ -4423,4 +4423,13 @@ I18n.add({
   "Pinned {1} to the rail": "已将 {1} 固定到侧栏",
   "Unpinned {1}": "已取消固定 {1}",
   "{1} turned off": "{1} 已关闭",
+  "The bar has changed": "底栏有变化",
+  "Open All apps": "打开全部应用",
+  "{1} is on the bar.": "{1} 已固定在底栏。",
+  "{1} are on the bar.": "{1} 已固定在底栏。",
+  "{1} is on the rail.": "{1} 已固定在侧栏。",
+  "{1} are on the rail.": "{1} 已固定在侧栏。",
+  "{1} is in search and All apps.": "{1} 可在搜索和全部应用中找到。",
+  "{1} are in search and All apps.": "{1} 可在搜索和全部应用中找到。",
+  "Everything else is in search and All apps.": "其他应用可在搜索和全部应用中找到。",
 });

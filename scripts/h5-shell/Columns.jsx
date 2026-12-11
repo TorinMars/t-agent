@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import ButtonBase from '@mui/material/ButtonBase';
@@ -23,6 +23,8 @@ import { SETTLE_MS } from './list-drag.jsx';
 import { useFlipX, useTabDrag } from './tab-drag.jsx';
 import { countRender, useStore, useStoreKeys } from './use-store.mjs';
 import { isApp, shallowEqual } from './store.mjs';
+import { APP_CLOSERS } from './app-doors.mjs';
+import { visiblePins } from './apps-nav.mjs';
 import { forgetPaneKeys } from './pane.mjs';
 import { onShared, readShared, writeShared } from './shared-store.mjs';
 import { localGet } from './local-keys.mjs';
@@ -817,7 +819,7 @@ const NAV = state => {
   const shown = Boolean(columns && columns.shown);
   const live = { activity: state.terminalActivity, items: state.attention && state.attention.items };
   return {
-    wide: state.wide, pane: state.pane, canColumns: Boolean(columns), learn: state.learnEnabled !== false,
+    wide: state.wide, pane: state.pane, canColumns: Boolean(columns), learn: state.learnEnabled !== false, pins: state.appPins,
     view: railView({ settingsOpen: state.settingsOpen, app: state.app, columns }),
     attentionOpen: Boolean(state.attention && state.attention.open),
     // T-Attention's "Needs you", browser requests included.
@@ -847,17 +849,21 @@ export function NavRail({ ui }) {
     return () => document.documentElement.removeAttribute('data-nav-rail');
   }, [shown]);
   if (state.pane) return null;
-  // Settings, the Learn page and the Prototypes page go away before any other destination is shown.
+  // Settings and the open app (Learn, Prototypes, Mail or the full-window mind maps) go away before any other destination is shown.
   const leaveSettings = () => { if (ui.get().settingsOpen && ui.actions.closeSettings) ui.actions.closeSettings(); };
-  const leaveLearn = () => { if (isApp(ui.get(), 'learn') && ui.actions.closeLearn) ui.actions.closeLearn(); };
-  const leaveProtos = () => { if (isApp(ui.get(), 'protos') && ui.actions.closePrototypes) ui.actions.closePrototypes(); };
+  const leaveApp = except => {
+    const open = ui.get().app;
+    // The mind maps are the columns view's tab (a destination of its own, `showView`) or, where there is no such view, the full-window view that a click on Mind maps
+    // opens; neither closes when another destination is chosen (as before), the other apps do.
+    if (open && open.id !== except && open.id !== 'maps' && APP_CLOSERS[open.id] && ui.actions[APP_CLOSERS[open.id]]) ui.actions[APP_CLOSERS[open.id]]();
+  };
   const choose = item => {
     const settings = ui.get().settingsOpen;
     leaveSettings();
-    if (item.view === 'learn') { leaveProtos(); if (!isApp(ui.get(), 'learn') && ui.actions.openLearn) ui.actions.openLearn(); return; }
-    if (item.view === 'protos') { leaveLearn(); if (!isApp(ui.get(), 'protos') && ui.actions.openPrototypes) ui.actions.openPrototypes(); return; }
-    leaveLearn();
-    leaveProtos();
+    // A pinned app that is a page of its own over the rest: the other app goes first, then this one opens (a second press while it is open does nothing).
+    const doors = { learn: 'openLearn', protos: 'openPrototypes', mail: 'openMail' };
+    if (doors[item.view]) { leaveApp(item.view); if (!isApp(ui.get(), item.view) && ui.actions[doors[item.view]]) ui.actions[doors[item.view]](); return; }
+    leaveApp(null);
     if (item.view === 'attention') {
       const open = Boolean(ui.get().attention && ui.get().attention.open);
       if (open && !settings) ui.actions.closeAttention();
@@ -888,14 +894,18 @@ export function NavRail({ ui }) {
         flexDirection: 'column', alignItems: 'center', pt: 'max(8px, env(safe-area-inset-top))', pb: 'max(8px, env(safe-area-inset-bottom))', gap: 0.5,
         bgcolor: 'background.paper', backgroundImage: overlay(1), borderRight: 1, borderColor: 'divider', overflowY: 'auto', overflowX: 'hidden',
         scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' }, color: theme.palette.text.secondary })}>
-      {railDestinations(state.canColumns, state.learn).map(item => {
-        const current = state.view === item.view;
+      {railDestinations(state.canColumns, visiblePins(state.pins, state.learn)).map((item, index, items) => {
+        // The columns view's Mind maps tab with no Mind maps item on the rail (the app is not pinned): the Columns item stands for the view.
+        const current = state.view === item.view || (item.view === 'columns' && state.view === 'maps' && !items.some(other => other.view === 'maps'));
+        const first = Boolean(item.pinned) && !items[index - 1].pinned; // the divider between the core items and the pinned apps
         const active = Boolean(item.toggle && state.attentionOpen);
         const badge = item.view === 'columns' ? state.columnsNeeds : item.view === 'attention' ? state.attentionNeeds : item.view === 'sessions' ? state.sessionsWaiting : 0;
         const label = t(item.label);
         const words = !badge ? '' : item.view === 'columns' ? needsWords(badge, '1 needs you', '{1} need you') : item.view === 'sessions' ? needsWords(badge, '1 session needs you', '{1} sessions need you') : needsWords(badge, '1 item needs you', '{1} items need you');
         return (
-          <ButtonBase key={item.view} id={item.id} className="h5-nav-item" data-view={item.view} data-tab={state.canColumns && (item.view === 'columns' || item.view === 'maps') ? item.view : undefined}
+          <Fragment key={item.view}>
+          {first ? <Divider className="h5-nav-divider" aria-hidden="true" sx={{ width: 32, flex: '0 0 auto', my: 0.5 }} /> : null}
+          <ButtonBase id={item.id} className="h5-nav-item" data-view={item.view} data-pinned={item.pinned ? '' : undefined} data-tab={state.canColumns && (item.view === 'columns' || item.view === 'maps') ? item.view : undefined}
             aria-current={current ? 'page' : undefined} aria-expanded={item.toggle ? state.attentionOpen : undefined} data-active={active ? '' : undefined}
             aria-label={words ? `${label}, ${words}` : label} onClick={() => choose(item)} sx={RAIL_ITEM_SX(current, active)}>
             <PulseBadge className="h5-nav-badge" badgeContent={badge} max={99} color="error" invisible={!badge} overlap="circular"
@@ -905,6 +915,7 @@ export function NavRail({ ui }) {
             </PulseBadge>
             <Box component="span" className="h5-nav-label" aria-hidden="true" sx={theme => ({ ...theme.typography.caption, fontWeight: 500, lineHeight: '16px', letterSpacing: '0.4px' })}>{label}</Box>
           </ButtonBase>
+          </Fragment>
         );
       })}
       <Box sx={{ flex: '1 1 auto' }} />
@@ -914,7 +925,7 @@ export function NavRail({ ui }) {
         <UpdateButton ui={ui} />
       </Box>
       <ButtonBase id="h5-nav-settings" className="h5-nav-item" data-view="settings" {...named(settingsLabel)} aria-current={settingsCurrent ? 'page' : undefined}
-        onClick={() => { leaveLearn(); leaveProtos(); if (!ui.get().settingsOpen) ui.actions.openSettings(); }}
+        onClick={() => { leaveApp(null); if (!ui.get().settingsOpen) ui.actions.openSettings(); }}
         sx={theme => ({ ...RAIL_ACTION_SX, borderRadius: '50%', color: settingsCurrent ? theme.palette.primary.main : theme.palette.text.secondary,
           backgroundColor: settingsCurrent ? alpha(theme.palette.primary.main, theme.palette.action.selectedOpacity) : 'transparent',
           '@media (hover: hover)': { '&:hover': { backgroundColor: theme.palette.action.hover } },

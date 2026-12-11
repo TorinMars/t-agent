@@ -1,11 +1,12 @@
 // The phone's bottom navigation (BottomNav.jsx, #h5-bnav), in real Chromium with every route mocked. See "Bottom navigation" in
 // docs/design/page-navigation.md.
 // - 390x844 (touch): a "Views" landmark of 56px at the bottom with Sessions, Attention (#h5-attention, its red count in the name and the badge),
-//   Mind maps and Settings; `aria-current` following the destination; each other destination (T-Attention, the full-window mind map, Settings) filling
+//   the pinned app (Mind maps here) and Settings; `aria-current` following the destination; each other destination (T-Attention, the full-window mind map, Settings) filling
 //   the screen above the bar while the bar stays usable; a destination closing the one before, Sessions closing all; the back button returning to
 //   Sessions; arrow keys; the key row (44px) and the seven tools (48px row) of Sessions; the bar hidden while the terminal keyboard (Osk) is shown,
 //   while the draft box has the focus and while the system keyboard is up, the terminal's rows growing then and coming back after; the drawer's scrim
-//   over the bar, and below the task list only the Prototypes row (Learn on: the bar is full).
+//   over the bar, and no Prototypes row below the task list (step 6: it is reached from search, All apps or a pin). The pinned app, no pin (three items), a pin
+//   from All apps shown at once, an unpin removing it, and the hidden Needs you button kept ("Built in step 6" in docs/design/apps-and-navigation.md).
 // - 1440x900: no bar (the rail is there). A pane of the multi-column view: no bar, and its drawer keeps Mind maps and Settings rows.
 // H5_SHOT_DIR=<dir> saves the terminal page and T-Attention with the bar.
 const { chromium } = require('playwright');
@@ -34,6 +35,7 @@ async function openPage(browser, { viewport, touch = false, url = '/h5' }) {
   page.on('pageerror', error => pageErrors.push(error.message));
   await page.addInitScript(() => {
     localStorage.setItem('h5-columns', JSON.stringify({ on: false }));
+    localStorage.setItem('h5-apps-pinned', JSON.stringify({ maps: 1, learn: 2, protos: 3 })); // the phone bar shows the first pin: Mind maps
     window.sockets = [];
     window.WebSocket = class {
       constructor(url) { this.url = url; this.readyState = 0; this.sent = []; window.sockets.push(this); setTimeout(() => { this.readyState = 1; this.onopen?.(); }, 0); }
@@ -110,13 +112,15 @@ const view = page => page.evaluate(() => document.querySelector('#h5-bnav [aria-
       await page.evaluate(() => window.sockets.filter(s => s.url.includes('/terminal/ws')).at(-1).onmessage?.({ data: JSON.stringify({ type: 'history', data: 'ready $ ', cols: 40, rows: 20 }) }));
       await page.waitForTimeout(400);
 
-      // The bar: a landmark at the bottom, five destinations (Learn on), Sessions current; below the task list only the Prototypes row (checked further down).
+      // The bar: a landmark at the bottom, four destinations (Mind maps is the first pin), Sessions current; nothing below the task list (checked further down).
       const nav = page.locator('#h5-bnav');
       assert.equal(await shown(page), true, 'the bar is shown on a phone');
       assert.equal(await nav.evaluate(el => [el.tagName, el.getAttribute('aria-label')].join('|')), 'NAV|Views');
       assert.deepEqual(await rect(page, '#h5-bnav'), { x: 0, y: 844 - 56, w: 390, h: 56, right: 390 }, '56px at the bottom, the whole width');
       assert.deepEqual(await nav.evaluate(el => [...el.querySelectorAll('.h5-bnav-item')].map(node => [node.id, node.querySelector('.h5-bnav-label').textContent])),
-        [['h5-bnav-sessions', 'Sessions'], ['h5-attention', 'Attention'], ['h5-bnav-maps', 'Mind maps'], ['h5-bnav-learn', 'Learn'], ['h5-bnav-settings', 'Settings']]);
+        [['h5-bnav-sessions', 'Sessions'], ['h5-attention', 'Attention'], ['h5-bnav-maps', 'Mind maps'], ['h5-bnav-settings', 'Settings']], 'Sessions, Attention, the pinned app, Settings');
+      assert.equal(await page.locator('#h5-bnav-learn, #h5-bnav-protos').count(), 0, 'only the first pin is on the bar: Learn and Prototypes are in search and All apps');
+      for (const item of await nav.locator('.h5-bnav-item').all()) assert.ok((await item.boundingBox()).height >= 44, 'every item is a 44px target at least');
       assert.equal(await page.locator('#h5-attention').count(), 1, 'one #h5-attention in the page');
       assert.equal(await view(page), 'sessions');
       assert.equal(await page.locator('#h5-bnav-sessions .h5-bnav-label').evaluate(el => getComputedStyle(el).color), 'rgb(144, 202, 249)', 'the current one in the primary colour');
@@ -268,9 +272,8 @@ const view = page => page.evaluate(() => document.querySelector('#h5-bnav [aria-
       await page.locator('#h5-tasks .MuiDrawer-paper').waitFor({ state: 'visible' });
       await page.waitForTimeout(400);
       assert.equal(await page.locator('#h5-tasks-settings, #h5-tasks-attention, #h5-tasks-mindmap').count(), 0, 'no destination rows in the drawer');
-      // With Learn on the bar is full (five destinations), so Prototypes is the one labelled row below the list; tapping it closes the drawer and opens the page.
-      assert.equal(await page.locator('#h5-tasks-nav #h5-tasks-protos').innerText(), 'Prototypes', 'the Prototypes row of the drawer');
-      assert.equal(await page.locator('#h5-tasks-nav .MuiListItemButton-root').count(), 1, 'the Prototypes row only');
+      // The drawer has no Prototypes row any more (it was the overflow of a full bar): nothing below the list.
+      assert.equal(await page.locator('#h5-tasks-nav, #h5-tasks-protos').count(), 0, 'no row below the task list');
       assert.equal(await nav.evaluate(el => el.inert), true, 'the bar is inert under the drawer');
       const hit = await page.evaluate(() => { const el = document.elementFromPoint(370, 844 - 28); return Boolean(el && el.closest('#h5-bnav')); });
       assert.equal(hit, false, 'the scrim covers the bar');

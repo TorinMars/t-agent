@@ -26,6 +26,7 @@ import { CHOICE_KEY, choiceOf, choiceStep, rowBackend, rowCaption, rowRuns, resu
 import { RECENT_MAX, editRecent, noteRecent, parseRecent, pruneRecent, recentKey } from './recent-sessions.mjs';
 import { startColumns } from './Columns.jsx';
 import { startAppsRecent } from './apps-recent.mjs';
+import { startAppsNav } from './apps-nav.mjs';
 // Settings, with the Plugin market and its plugin pages, is a chunk of its own (screen-settings.jsx), loaded when Settings first opens (lazy-screens.jsx).
 import { preloadOnIntent } from './lazy-screens.jsx';
 import { startUsageTracking } from './usage-track.mjs';
@@ -217,6 +218,9 @@ ui.actions.openAllApps = () => {
 };
 ui.actions.closeAllApps = () => { if (ui.get().allApps) ui.set({ allApps: null }); };
 if (!paneId) startAppsRecent(ui);
+// The pins of the bar and the rail, and the one-time notice "The bar has changed" (apps-nav.mjs; "Built in step 6" in docs/design/apps-and-navigation.md). The pins from the page state's cache are in
+// the store before the first render; the server's list (GET /api/apps) follows.
+startAppsNav(ui, { api, t, pane: Boolean(paneId) });
 
 // Folded or unfolded on another device: this page follows.
 onShared(() => { const collapsed = readCollapsed(); if (collapsed !== ui.get().sidebarCollapsed) ui.set({ sidebarCollapsed: collapsed }); });

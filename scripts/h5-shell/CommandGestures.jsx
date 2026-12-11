@@ -69,7 +69,7 @@ export function CommandGestures({ ui }) {
       const done = g;
       g = null;
       if (!done || done.mode !== 'pull') return;
-      event.stopPropagation();
+      // The end event is not stopped: the control under the finger gets it and lets go of its pressed state (the ripple); `touchmove` stays ours, `preventDefault` stops the click.
       if (event.cancelable) event.preventDefault(); // no click after a pull
       const velocity = velocityOf(done.samples, event.timeStamp || performance.now());
       if (lifted && releasePull({ dy: done.dy, velocity }) === 'open') { hide(); ui.actions.openCommandBar({ how: 'pull' }); } else settleBack();

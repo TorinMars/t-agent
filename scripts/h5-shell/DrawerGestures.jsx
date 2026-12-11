@@ -119,7 +119,7 @@ export function DrawerGestures({ ui }) {
       g = null;
       if (!done) return;
       if (done.mode === 'drawer' || done.mode === 'sheet') {
-        event.stopPropagation();
+        // The end event is not stopped: the control under the finger gets it and lets go of its pressed state (the ripple); `touchmove` stays ours, `preventDefault` stops the click.
         if (event.cancelable) event.preventDefault(); // no click after a drag
         const attached = done.parts || partsOf();
         const size = done.size || (attached ? attached.paper.offsetWidth : drawerWidth());

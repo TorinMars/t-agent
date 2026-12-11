@@ -191,6 +191,8 @@ async function phoneChecks(browser) {
   await page.waitForFunction(() => window.H5UI.get().needsOpen);
   await page.locator(BODY).waitFor({ state: 'visible' });
   assert.equal(await page.evaluate(() => Boolean(window.H5UI.get().commandBar)), false, 'a swipe up on the bar does not open the search');
+  // The end event is not stopped: the bar button under the finger is released, no ripple stays pressed.
+  await page.waitForFunction(() => !document.querySelector('#h5-bnav .MuiTouchRipple-child'), null, { timeout: 2000 });
   const half = await still(page);
   assert.equal(await stopOf(page), 'half');
   assert.ok(Math.abs(half - 844 * 0.56 * 0 - (844 - 0.56 * 844)) <= 2, `the half stop: the sheet is 56% of the screen (top ${half})`);

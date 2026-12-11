@@ -24,6 +24,7 @@
 //   POST   /:id/revise                (page) { target? } -> { state, target, count }
 const express = require('express');
 const { PrototypeError, LIMITS } = require('../services/prototype');
+const { appFirstLink } = require('../lib/app-first-link');
 
 // The service refuses a prototype over 4 MB; the body carries the screens as text, so JSON escaping can add a little.
 const BODY_LIMIT = LIMITS.prototypeBytes + 512 * 1024;
@@ -58,7 +59,7 @@ function reviseText({ count, title, id }) {
 // options:
 //   backend / getBackend  the backend of services/prototype-home.js (or a function that gives it, made on first use)
 //   actor                 'person' (the page, the default) or 'agent' (the tcli relay)
-//   links                 true: answers for the relay carry `link`, the page address of the prototype
+//   links                 true: answers for the relay carry `link`, the app-first link of the prototype (`/open?to=...`), and `pageLink`, its plain page address
 //   publicBase            (req) => the address the links start with (the engine's public address, else the address of the request)
 //   trustForwarded        the request comes from another engine's page or relay through the main engine: _actor of the body is the caller, /import is open
 //   page                  { messages, owner } the session messages service (services/session-messages.js) and the owner's login: turns on /sessions and /:id/revise
@@ -74,10 +75,12 @@ function createPrototypeRouter({ backend, getBackend, actor = 'person', links = 
     try { const address = require('../services/public-address').getPublicAddress().read(); if (address && address.address) return address.address; } catch { /* the address of the request */ }
     return `${req.protocol}://${req.get('host')}`;
   };
-  const linkOf = (req, id) => `${base(req)}/h5?proto=${id}`;
+  // `pageLink` is the page's own address; `link` is the app-first link (lib/app-first-link.js: opens the T-Agent Android app when the phone has it, else the page).
+  const pageLinkOf = (req, id) => `${base(req)}/h5?proto=${id}`;
   const withLink = (req, value) => {
     if (!links || !isObject(value) || typeof value.id !== 'string') return value;
-    return { ...value, link: linkOf(req, value.id) };
+    const pageLink = pageLinkOf(req, value.id);
+    return { ...value, link: appFirstLink(pageLink), pageLink };
   };
 
   // Who is calling: the author of comments and the session of a push. A forwarded request carries it in the body.

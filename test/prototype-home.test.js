@@ -137,7 +137,8 @@ test('an agent through another engine keeps its session and author (the main eng
   const made = await call(base, 'POST', '', { title: 'By agent' });
   assert.equal(made.status, 201);
   assert.deepEqual(made.body.createdBy, ME);
-  assert.equal(made.body.link, `https://t02.example/h5?proto=${made.body.id}`);
+  assert.equal(made.body.link, `https://t02.example/open?to=${encodeURIComponent(`/h5?proto=${made.body.id}`)}`, 'the app-first link, on the address of the engine the caller used');
+  assert.equal(made.body.pageLink, `https://t02.example/h5?proto=${made.body.id}`);
   const pushed = await call(base, 'PUT', `/${made.body.id}`, { screens: [{ id: 'a', html: 'x' }] });
   assert.deepEqual((await main.service.get(made.body.id)).versions[0].by, ME);
   assert.equal(pushed.body.link.endsWith(made.body.id), true);
@@ -270,7 +271,8 @@ test('restore through the page router: on the main engine, and through the main 
   const through = await call(base, 'POST', `/${id}/versions/2/restore`, {});
   assert.equal(through.status, 200);
   assert.deepEqual([through.body.version, through.body.versions.at(-1).message, through.body.versions.at(-1).by], [4, 'Restored version 2', ME]);
-  assert.equal(through.body.link, `https://t02.example/h5?proto=${id}`);
+  assert.equal(through.body.link, `https://t02.example/open?to=${encodeURIComponent(`/h5?proto=${id}`)}`);
+  assert.equal(through.body.pageLink, `https://t02.example/h5?proto=${id}`);
   const conflict = await call(side.page, 'POST', `/${id}/versions/1/restore`, { baseVersion: 1 });
   assert.deepEqual([conflict.status, conflict.body.error], [409, 'PROTOTYPE_CONFLICT'], 'the conflict comes back from the main engine');
   assert.equal((await main.service.get(id)).version, 4);

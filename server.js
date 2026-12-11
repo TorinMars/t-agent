@@ -249,6 +249,9 @@ app.use(['/api/android-notices', '/api/android-app', '/api/system/android-app'],
 // The VPN profile of the Android app (routes/vpn.js, docs/design/android-vpn.md): before the login gate because a Clash app that was given the profile address
 // comes with a token and no login; the route checks the token or the login itself and answers anything else with the gate's 404.
 app.use('/api/android-app/vpn-profile', require('./routes/vpn').createVpnProfileRouter());
+// The handoff page of app-first links (routes/open.js, "App-first links" in docs/design/open-links.md): GET /open?to=<page path of this engine>. It holds no data and needs
+// no login (the target page asks for it), so it is before the login gate; only a page path of this engine is accepted, anything else is 400.
+app.use('/open', require('./routes/open').createOpenRouter());
 // When logged out only the login entrance and machine endpoints are open; everything else returns 404.
 app.use(createLoginGate({ loginPath: config.loginPath, isAuthenticated: session => getClientAuth().authenticated(session) }));
 

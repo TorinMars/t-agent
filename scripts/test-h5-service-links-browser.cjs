@@ -111,7 +111,7 @@ async function testOldServer(browser) {
   const { context, page } = await openPage(browser, { model });
   const { openSettings, openGroup } = helpers(page, false);
   await openSettings();
-  await page.waitForFunction(() => document.querySelector('#h5-set-connection'));
+  await page.waitForFunction(() => document.querySelector('#h5-set-engines'));
   await page.waitForFunction(() => performance.getEntriesByType('resource').some(entry => entry.name.endsWith('/api/service-links') && entry.responseEnd > 0));
   assert.equal(await page.locator('#h5-sec-link').count(), 0, 'an older server shows no Link a device part');
   model.servers.push(server(7, 'Plain'));

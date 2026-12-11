@@ -75,7 +75,7 @@ function helpers(page, wide) {
   const open = async (id = 'shared-rules') => {
     await page.evaluate(target => window.H5UI.actions.openSettings(target), id);
     await page.locator('#h5-settings').waitFor({ state: 'visible' });
-    await page.waitForFunction(() => { const group = document.getElementById('h5-set-claude'); const pageNode = document.getElementById('h5-settings-page'); return group && !group.hidden && (!pageNode || !pageNode.contains(group) || !pageNode.classList.contains('MuiModal-hidden')); });
+    await page.waitForFunction(() => { const group = document.getElementById('h5-set-new-sessions'); const pageNode = document.getElementById('h5-settings-page'); return group && !group.hidden && (!pageNode || !pageNode.contains(group) || !pageNode.classList.contains('MuiModal-hidden')); });
     await settled();
   };
   const tap = async selector => { const target = page.locator(selector); await target.scrollIntoViewIfNeeded(); await settled(); await press(target); };

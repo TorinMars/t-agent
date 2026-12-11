@@ -19,9 +19,11 @@ import { setAttentionPluginPageOpener } from './attention-slots.mjs';
 import { normalizePlugins } from './plugins-model.mjs';
 import { applyUpdates, normalizeMarket, updatesSummary } from './market-model.mjs';
 import { ConfirmInstallDialog, GitUrlDialog, LinkDialog, RemoveEverywhereDialog, SourcesDialog } from './MarketDialogs.jsx';
-import { APPS_PAGE_ID, MARKET_KINDS, RULES_PAGE_ID, catalogEntries, engineRows, installedRows, listEntryFor, marketRows } from './plugin-catalog.mjs';
+import { MARKET_KINDS, RULES_PAGE_ID, catalogEntries, engineRows, installedRows, listEntryFor, marketRows } from './plugin-catalog.mjs';
 import { Chevron } from './PluginSettings.jsx';
 import { PluginPage } from './PluginPage.jsx';
+import { DevicePluginsSection } from './DevicePlugins.jsx';
+import { notePagesChanged, pageIdOf, setPluginPageOpener } from './plugin-pages.mjs';
 
 // "Plugin market" (Settings › Shared; "The Plugin market" in docs/design/plugin-market.md): two tabs, Installed (what every device has) and Market (every
 // plugin, installed or not, with Install), and the page of each plugin (PluginPage.jsx), where its settings are. A plugin is installed on every device:
@@ -69,7 +71,7 @@ const ListCard = ({ id, label, children }) => (
   </SettingsCard>
 );
 
-export function PluginsGroup({ state, ui, request }) {
+export function PluginsGroup({ state, ui, request, pageRequest = null }) {
   const [opened, setOpened] = useState(0);
   const [tab, setTab] = useState('installed');
   const [local, setLocal] = useState(undefined); // undefined: not read; null: an older server
@@ -130,13 +132,22 @@ export function PluginsGroup({ state, ui, request }) {
   }, [pages.length > 0]); // eslint-disable-line react-hooks/exhaustive-deps -- only whether a page is open
   // A page lives on top of the sheet: it cannot stay behind when the sheet closes by itself.
   useEffect(() => ui.subscribe(() => { if (!ui.get().settingsOpen) setPages(current => (current.length ? [] : current)); }), [ui]);
-  // A deep link to a part of a page, or to a page itself, opens that page (settings-target.mjs `page`).
+  // A deep link to a part of a page, or to a page itself, opens that page (settings-target.mjs `page`): the page of a plugin, of an app, T-Attention's or Manage apps. The
+  // request is the one of any group (`pageRequest`), so the pages of the Apps section and of General open through the same stack. A part of the page is brought into view.
   const placed = useRef(null);
   useEffect(() => {
-    if (!request || !request.page || placed.current === request.seq) return;
-    placed.current = request.seq;
-    setPages([request.page]);
-  }, [request]);
+    if (!pageRequest || !pageRequest.page || placed.current === pageRequest.seq) return undefined;
+    placed.current = pageRequest.seq;
+    setOpened(count => count + 1);
+    setPages([pageIdOf(pageRequest.page)]);
+    if (!pageRequest.section) return undefined;
+    const go = () => { const node = document.getElementById(`h5-sec-${pageRequest.section}`); if (node && node.scrollIntoView) node.scrollIntoView({ block: 'start' }); };
+    const first = setTimeout(go, 150);
+    const later = setTimeout(go, 600);
+    return () => { clearTimeout(first); clearTimeout(later); };
+  }, [pageRequest]);
+  // The rows of the home open a page through the same stack (plugin-pages.mjs).
+  useEffect(() => setPluginPageOpener(page => { setOpened(count => count + 1); setPages(current => [...current, page]); return true; }), []);
   // T-Attention's first-run guide opens Telegram's page (attention-slots.mjs).
   useEffect(() => setAttentionPluginPageOpener(page => {
     const id = typeof page === 'string' ? page : page && page.kind === 'rules' ? RULES_PAGE_ID : page && page.name;
@@ -147,8 +158,10 @@ export function PluginsGroup({ state, ui, request }) {
 
   const engines = useMemo(() => engineRows({ localName, devices: targets.devices || [], statuses }), [localName, targets.devices, statuses]);
   const entries = useMemo(() => catalogEntries({ local: local || null, overview, market, list, engines, learn: state.learnEnabled !== false, t }), [local, overview, market, list, engines, state.learnEnabled]);
+  // The features (T-Attention, Browser extension, Mail, Learn) are not plugins to install here: T-Attention is in General, the apps are in the Apps section.
+  const plugins = useMemo(() => entries.filter(entry => !entry.feature), [entries]);
   const open = id => setPages(current => [...current, id]);
-  const back = () => { setPages(current => current.slice(0, -1)); void load(); };
+  const back = () => { setPages(current => current.slice(0, -1)); void load(); notePagesChanged(); };
 
   // ---- Install, update and remove ----
   const share = async (name, entry) => {
@@ -210,14 +223,15 @@ export function PluginsGroup({ state, ui, request }) {
   const actions = { install: entry => void install(entry), update: entry => setConfirming({ mode: 'update', name: entry.name }), remove, retry: (entry, key) => void retry(entry, key), busy, locked, lockLine: main.line };
   const ctx = { wide: Boolean(state.wide), ui, opened, entries, overview, market, engines, localName, loaded, reload: () => void load(), loggingIn, setLoggingIn, actions };
 
-  const installedList = installedRows(entries);
-  const shown = marketRows(entries, { q: query, kind });
+  const installedList = installedRows(plugins);
+  const shown = marketRows(plugins, { q: query, kind });
   return (
-    <Group id="plugins" title="Plugin market" onOpen={() => setOpened(count => count + 1)} request={request}>
+    <>
+    <Group id="plugins" title="Plugins and market" onOpen={() => setOpened(count => count + 1)} request={request}>
       <InTab part="plugin-market">
         <Box id="h5-sec-plugin-market" sx={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0, scrollMarginTop: 24 }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, borderBottom: 1, borderColor: 'divider' }}>
-            <Tabs value={tab} onChange={(_, value) => setTab(value)} aria-label={t('Plugin market')} sx={{ flex: '1 1 auto', minHeight: 48 }}>
+            <Tabs value={tab} onChange={(_, value) => setTab(value)} aria-label={t('Plugins and market')} sx={{ flex: '1 1 auto', minHeight: 48 }}>
               <Tab value="installed" id="h5-plugins-tab-installed" aria-controls="h5-plugins-panel-installed" label={t('Installed')} />
               <Tab value="market" id="h5-plugins-tab-market" aria-controls="h5-plugins-panel-market" label={t('Market')} />
             </Tabs>
@@ -226,14 +240,6 @@ export function PluginsGroup({ state, ui, request }) {
           {locked ? <Hint id="h5-plugins-locked">{t(main.line)}</Hint> : null}
           <Feedback id="h5-plugins-feedback" feedback={feedback} />
           <Box id="h5-plugins-panel-installed" role="tabpanel" aria-labelledby="h5-plugins-tab-installed" hidden={tab !== 'installed'} aria-busy={loading ? 'true' : 'false'} sx={{ display: tab === 'installed' ? 'flex' : 'none', flexDirection: 'column', gap: 1.5 }}>
-            <ListCard id="h5-apps-manage-card" label={t('Apps')}>
-              <ListItem disablePadding className="h5-apps-manage-row">
-                <ListItemButton id="h5-apps-manage-open" onClick={() => open(APPS_PAGE_ID)} sx={{ minHeight: 72, px: 2, gap: 1 }}>
-                  <ListItemText primary={t('Manage apps')} secondary={t('Turn Mind maps, Learn and the other apps on or off, on every device.')} slotProps={{ primary: { variant: 'body1' }, secondary: { variant: 'body2' } }} />
-                  <Chevron />
-                </ListItemButton>
-              </ListItem>
-            </ListCard>
             <Hint>{t('Installed on every device. Open a plugin for its settings and its state on each device.')}</Hint>
             {!loaded ? <Hint id="h5-plugins-loading">{t('Loading…')}</Hint> : (
               <ListCard id="h5-plugins-installed" label={t('Installed')}>
@@ -244,7 +250,7 @@ export function PluginsGroup({ state, ui, request }) {
           <Box id="h5-plugins-panel-market" role="tabpanel" aria-labelledby="h5-plugins-tab-market" hidden={tab !== 'market'} sx={{ display: tab === 'market' ? 'flex' : 'none', flexDirection: 'column', gap: 1.5 }}>
             <Field id="h5-market-search" label="Search plugins" type="search" value={query} onChange={event => setQuery(event.target.value)} />
             <Box id="h5-market-kinds" role="group" aria-label={t('Kind')} sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-              {MARKET_KINDS.map(option => (
+              {MARKET_KINDS.filter(option => option.key !== 'feature').map(option => (
                 <Button
                   key={option.key || 'all'} size="small" className="h5-market-kind-filter" data-kind={option.key} aria-pressed={kind === option.key ? 'true' : 'false'}
                   variant={kind === option.key ? 'contained' : 'outlined'} onClick={() => setKind(option.key)} sx={{ borderRadius: 4, minWidth: 44, px: 1.5 }}
@@ -271,12 +277,14 @@ export function PluginsGroup({ state, ui, request }) {
           </Box>
         </Box>
       </InTab>
+      <InTab part="device-plugins"><DevicePluginsSection ui={ui} opened={opened} /></InTab>
+    </Group>
       {pages.map((id, index) => <PluginPage key={`${index}:${id}`} id={id} ctx={ctx} onBack={back} onOpen={open} />)}
       <ConfirmInstallDialog request={confirming} onClose={() => setConfirming(null)} onInstalled={(result, request) => void installed(result, request)} />
       <RemoveEverywhereDialog entry={removing} onClose={() => setRemoving(null)} onRemoved={entry => { setRemoving(null); setPages(current => current.filter(id => id !== entry.name)); say(`${entry.dev ? t('Unlinked') : t('Removed')}: ${entry.name}`); void load(); }} />
       <GitUrlDialog open={dialog === 'git'} onClose={() => setDialog('')} onContinue={url => { setDialog(''); setConfirming({ mode: 'git', url }); }} />
       <LinkDialog open={dialog === 'link'} onClose={() => setDialog('')} onLinked={result => { setDialog(''); say(`${t('Linked')}: ${(result && result.plugin && result.plugin.name) || ''} · ${t('A linked folder stays on this device.')}`); void load(); }} />
       <SourcesDialog open={dialog === 'sources'} onClose={edited => { setDialog(''); if (edited) void load(); }} />
-    </Group>
+    </>
   );
 }

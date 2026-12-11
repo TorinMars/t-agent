@@ -1,10 +1,11 @@
-import { useSyncExternalStore } from 'react';
+import { useContext, useSyncExternalStore } from 'react';
 import Box from '@mui/material/Box';
 import { api, t } from './common.jsx';
 import { localStorageOf } from './local-keys.mjs';
 import { Hint } from './Form.jsx';
 import { devicePath, normalizeDevices, ownPageText } from './device-target.mjs';
-import { deviceOfTab, partShown, readTab, resolveTab, tabScope, tabsShown, writeTab } from './settings-tabs.mjs';
+import { LOCAL_TAB, SHARED_TAB, deviceOfTab, partShown, readTab, resolveTab, tabScope, tabsShown, writeTab } from './settings-tabs.mjs';
+import { PageScope } from './page-scope.mjs';
 import { SELF_LOCKING, isCorePart, sharedState } from './main-engine.mjs';
 import { mainState, subscribe as subscribeMain } from './main-engine-store.mjs';
 
@@ -92,16 +93,25 @@ export function chooseTabChecked(tab) {
 
 export const useDeviceTargets = () => useSyncExternalStore(subscribe, () => snapshot);
 export const deviceTargets = () => snapshot; // outside React (EnvironmentCompare.jsx reads the device list when it reads the tools)
-export const useDeviceTarget = () => useSyncExternalStore(subscribe, () => snapshot.target);
+const LOCAL_TARGET = targetOf(null);
+// Inside a page without the tab row (page-scope.mjs) the target is this device, whichever tab was chosen elsewhere.
+export function useDeviceTarget() {
+  const kind = useContext(PageScope);
+  const target = useSyncExternalStore(subscribe, () => snapshot.target);
+  return kind ? LOCAL_TARGET : target;
+}
 // The chosen tab ('shared', 'local', a device id, or null without tabs), the scope of the parts it holds ('shared', 'device' or null: every part)
 // and whether there is a Shared tab.
 const tabOf = () => snapshot.tab;
 const scopeOfTab = () => snapshot.scope;
 const sharedOf = () => snapshot.shared;
 export function useSettingsTab() {
+  const kind = useContext(PageScope);
   const tab = useSyncExternalStore(subscribe, tabOf);
   const scope = useSyncExternalStore(subscribe, scopeOfTab);
   const shared = useSyncExternalStore(subscribe, sharedOf);
+  // A page without the tab row: its kind decides (with no tabs at all, or no Shared tab, every part is drawn as before).
+  if (kind && tab !== null) return { tab: kind === 'shared' && shared ? SHARED_TAB : LOCAL_TAB, scope: shared ? kind : null, shared };
   return { tab, scope, shared };
 }
 

@@ -308,7 +308,7 @@ async function testOpenSettings(browser) {
   // A per-device part from code: this device's tab, even with K01 remembered; the group opens on the part.
   await openSheet(page, { id: 'workdir', seq: 1 });
   await tabChosen('local');
-  await page.waitForFunction(() => (!document.getElementById('h5-set-info').hidden && !document.getElementById('h5-settings-page').classList.contains('MuiModal-hidden')) && document.getElementById('h5-workdir').value === '/home/t/tasks');
+  await page.waitForFunction(() => (!document.getElementById('h5-set-engines').hidden && !document.getElementById('h5-settings-page').classList.contains('MuiModal-hidden')) && document.getElementById('h5-workdir').value === '/home/t/tasks');
   assert.deepEqual(await openGroups(page), ['info']);
   // A shared part: Shared.
   await page.evaluate(() => window.H5UI.actions.openSettings('translate'));

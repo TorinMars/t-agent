@@ -223,7 +223,7 @@ async function testChooseK01(browser) {
   await page.waitForFunction(() => document.getElementById('h5-peer-fs-enabled') && document.getElementById('h5-peer-fs-enabled').checked === true);
   assert.equal(await page.locator('#h5-sec-peer-fs .h5-scope').count(), 0);
   assert.equal(await page.locator('#h5-sec-rule-sync').count(), 0, 'the removed rules sync is gone');
-  assert.equal(await page.locator('#h5-set-connection .h5-scope[data-setting="engine-name"] .h5-scope-label').innerText(), 'Device names: This device only', 'a pill that says something else stays');
+  assert.equal(await page.locator('#h5-set-engines .h5-scope[data-setting="engine-name"] .h5-scope-label').innerText(), 'Device names: This device only', 'a pill that says something else stays');
   assert.equal(await page.locator('#h5-sec-settings-sync').count(), 0, 'the sync status is in Shared');
   assert.equal(await page.locator('#h5-link-remote').innerText(), 'Open K01’s own page to change this');
   assert.equal(await page.locator('#h5-link-generate').count(), 0);
@@ -376,7 +376,7 @@ async function testCompanyComputer(browser) {
   assert.equal(await caption(), KEEPS);
   assert.deepEqual([await listPill('local'), await listPill('2'), await listPill('3'), await listPill('4')], [0, 0, 0, 1], 'only the marked machine has the pill');
   assert.equal(await page.locator('.h5-engine-row[data-engine="4"] .h5-engine-company-pill').innerText(), 'Company computer');
-  assert.equal(await page.locator('#h5-set-connection .h5-engine-company-input').count(), 0, 'the switches are in Info, not in the device list');
+  assert.equal(await page.locator('#h5-set-engines .h5-engine-company-input').count(), 0, 'the switches are in Info, not in the device list');
 
   // K01 is marked: the PUT goes through the link, the pill and the line follow, the list is read again and K01's tab says so.
   const listReads = () => page.evaluate(() => window.calls.filter(call => call.url === '/api/device-settings/devices').length);

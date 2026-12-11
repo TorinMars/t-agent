@@ -99,7 +99,7 @@ async function openSheet(page) {
     await settled(page);
   }
 }
-const rowNote = page => page.locator('#h5-settings-group-connection .h5-settings-group-note');
+const rowNote = page => page.locator('#h5-settings-group-engines .h5-settings-group-note');
 const table = page => page.evaluate(() => {
   const head = [...document.querySelectorAll('#h5-env-table thead th')].map(cell => cell.innerText.replace(/\s+/g, ' ').trim());
   const rows = [...document.querySelectorAll('#h5-env-table tbody tr')].map(row => [row.querySelector('th').innerText.trim(), ...[...row.querySelectorAll('td')].map(cell => `${cell.innerText.trim()}:${cell.dataset.tone}`)]);

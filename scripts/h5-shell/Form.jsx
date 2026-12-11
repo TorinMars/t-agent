@@ -10,6 +10,8 @@ import TextField from './TextField.jsx';
 import Typography from '@mui/material/Typography';
 import { t } from './common.jsx';
 import { groupInfo } from './settings-target.mjs';
+import { groupHolds } from './settings-tabs.mjs';
+import { PageScope } from './page-scope.mjs';
 import { registerCard } from './unsaved-cards.mjs';
 
 // The small form parts of the Settings page (Settings.jsx) and its groups (Engines.jsx, AttentionSettings.jsx, ...). One look for every group, in
@@ -125,22 +127,21 @@ function reveal(group, section) {
 let groupOpened = null;
 export const onAnyGroupOpen = listener => { groupOpened = listener; };
 
-// Which groups the chosen device tab has parts in (Settings.jsx gives `group => boolean`; settings-tabs.mjs groupShown). A group with nothing in the
-// tab stays mounted, so it keeps its state, but is hidden and left out of the group list. Without a provider every group is shown.
-export const GroupShown = createContext(null);
-// The group the page shows (Settings.jsx): { current: a group id or null (the list on a phone), wide }. Without a provider every group is shown.
+// The page the Settings page shows (Settings.jsx): { current: a group id or null (the list on a phone), wide, scope (the scope of the chosen tab: 'shared', 'device' or null),
+// tabs (the Shared / device tab row, an element: drawn at the top of a page that has per-device parts) }. Without a provider every group is shown.
 export const SettingsNav = createContext(null);
 
-// One group: a page of cards. Every group is mounted while the page is open and only the chosen one is shown, so an edit that is not saved yet is
+// One group page: a page of cards. Every group is mounted while the page is open and only the chosen one is shown, so an edit that is not saved yet is
 // kept when another group or device is chosen and the person comes back. Its data is read each time it is shown (`onOpen`): a group that is never
 // chosen reads nothing. `request`: { section, seq } from `ui.actions.openSettings(id)` (settings-target.mjs); once the group is shown the section is
 // brought into view (a new request is a new object). On a computer the group starts with its title (h5, focused when the person picks the group) and
 // its one-line description; on a phone the title is in the app bar of the group's page (Settings.jsx) and the page starts with the description.
+// A group with per-device parts draws the tab row (`nav.tabs`) above its description; one without it answers as its kind (settings-groups.mjs, page-scope.mjs) whatever tab
+// was chosen elsewhere.
 export function Group({ id, title, onOpen, request = null, children }) {
-  const shown = useContext(GroupShown);
   const nav = useContext(SettingsNav);
-  const hidden = Boolean(shown) && !shown(id);
-  const selected = !hidden && (!nav || nav.current === id);
+  const info = groupInfo(id);
+  const selected = !nav || nav.current === id;
   const wide = !nav || nav.wide;
   const node = useRef(null);
   const revealed = useRef(null);
@@ -153,12 +154,13 @@ export function Group({ id, title, onOpen, request = null, children }) {
     if (!request || !selected || revealed.current === request.seq) return undefined;
     revealed.current = request.seq;
     const go = () => reveal(node.current, request.section);
-    // Once now, and again after a part that unfolds with the request (Devices → Advanced) or the phone's page has finished moving.
+    // Once now, and again after a part that unfolds with the request (Engines → Advanced) or the phone's page has finished moving.
     const frame = requestAnimationFrame(go);
     const later = setTimeout(go, 400);
     return () => { cancelAnimationFrame(frame); clearTimeout(later); };
   }, [request, selected]);
-  const info = groupInfo(id);
+  const tabs = Boolean(info && info.tabs);
+  const empty = selected && tabs && nav && !groupHolds(id, nav.scope);
   return (
     <Box
       ref={node} component="section" id={`h5-set-${id}`} className="h5-setting-group" data-group={id} hidden={!selected}
@@ -171,7 +173,9 @@ export function Group({ id, title, onOpen, request = null, children }) {
           {info ? <Typography variant="body2" color="text.secondary" className="h5-group-description">{t(info.description)}</Typography> : null}
         </Box>
       ) : info ? <Typography variant="body2" color="text.secondary" className="h5-group-description">{t(info.description)}</Typography> : null}
-      {children}
+      {selected && tabs && nav && nav.tabs ? <Box className="h5-group-tabs" sx={{ mx: wide ? 0 : -2, mt: wide ? -1 : -1 }}>{nav.tabs}</Box> : null}
+      {empty ? <Hint id={`h5-set-${id}-empty`}>{t(nav.scope === 'shared' ? 'These settings belong to each device. Choose a device above.' : 'These settings are shared by every device. Choose Shared above.')}</Hint> : null}
+      <PageScope.Provider value={tabs ? null : (info && info.kind) || null}>{children}</PageScope.Provider>
     </Box>
   );
 }

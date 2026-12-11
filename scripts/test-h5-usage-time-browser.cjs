@@ -193,10 +193,10 @@ async function openGroup(page, tab) {
   // Opened afresh (the group reads its data each time it is shown).
   if (await page.evaluate(() => window.H5UI.get().settingsOpen)) {
     await page.evaluate(() => window.H5UI.actions.closeSettings());
-    await page.waitForFunction(() => !document.querySelector('#h5-set-usage-data') || !document.querySelector('#h5-set-usage-data').checkVisibility());
+    await page.waitForFunction(() => !document.querySelector('#h5-set-usage-recording') || !document.querySelector('#h5-set-usage-recording').checkVisibility());
   }
   await page.evaluate(() => window.H5UI.actions.openSettings('usage-data'));
-  await page.locator('#h5-set-usage-data').waitFor({ state: 'visible' });
+  await page.locator('#h5-set-usage-recording').waitFor({ state: 'visible' });
   await settled(page);
   if (tab) {
     await page.locator(`#h5-usage-tab-${tab}`).click();

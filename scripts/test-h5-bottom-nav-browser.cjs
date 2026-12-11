@@ -177,9 +177,9 @@ const view = page => page.evaluate(() => document.querySelector('#h5-bnav [aria-
       assert.equal(await activeId(page), 'h5-bnav-maps', 'the modal does not take the focus back from the bar');
       await page.keyboard.press('ArrowLeft');
       assert.equal(await activeId(page), 'h5-attention', 'the arrow keys move along the bar over Settings');
-      await page.locator('#h5-settings-group-info').focus();
+      await page.locator('#h5-settings-group-engines').focus();
       // A group's page (#h5-settings-page) ends at the bar too; back returns to the group list, then to Sessions.
-      await page.locator('#h5-settings-group-info').tap();
+      await page.locator('#h5-settings-group-engines').tap();
       await page.locator('#h5-settings-page .MuiDialog-paper').waitFor({ state: 'visible' });
       await page.waitForTimeout(500);
       const group = await page.locator('#h5-settings-page .MuiDialog-paper').evaluate(el => { const r = el.getBoundingClientRect(); return { bottom: Math.round(r.bottom), top: Math.round(r.top), left: Math.round(r.left) }; });

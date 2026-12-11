@@ -22,7 +22,7 @@ ${TA_TCLI:+node} "${TA_TCLI:-tcli}" browser help
 
 ## Before the first command
 
-1. **Is a browser connected?** Run `browser status`. Exit `4` with "No browser is connected": tell the user to pair Chrome in T-Agent (Settings → Plugin market → Browser extension), or to open Chrome if it is paired but offline. Never start a browser.
+1. **Is a browser connected?** Run `browser status`. Exit `4` with "No browser is connected": tell the user to pair Chrome in T-Agent (Settings → Browser extension), or to open Chrome if it is paired but offline. Never start a browser.
 2. **Is there a site entry already?** `site list`, `site show <host>`, `site search "<what you need>"`. If an entry describes the action, follow its steps instead of exploring again.
 
 ## Rules you never break

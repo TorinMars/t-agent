@@ -127,7 +127,7 @@ async function openSheet(page) {
   await settled(page);
   // The sheet reads only the settings sync (for the tabs), the linked devices and the main engine (for the lock of the Shared tab) when it opens; the groups read nothing until opened.
   await page.waitForFunction(() => window.calls.some(call => call.url === '/api/settings-sync'));
-  const early = await page.evaluate(() => window.calls.map(call => call.url).filter(url => !['/api/settings-sync', '/api/device-settings/devices', '/api/main-engine'].includes(url) && !url.startsWith('/api/system/') && !url.startsWith('/api/service-links') && !/^\/api\/attention(\?|$)/.test(url) && !url.startsWith('/api/agent-usage') && !['/api/ui-events/settings', '/api/usage-time/settings'].includes(url))); // the header's plan usage and the first screen's usage switches are not settings reads
+  const early = await page.evaluate(() => window.calls.map(call => call.url).filter(url => !['/api/settings-sync', '/api/device-settings/devices', '/api/main-engine'].includes(url) && !url.startsWith('/api/system/') && !url.startsWith('/api/service-links') && !/^\/api\/attention(\?|$)/.test(url) && !url.startsWith('/api/agent-usage') && !['/api/ui-events/settings', '/api/usage-time/settings'].includes(url) && url !== '/api/apps' && !url.startsWith('/api/usage-time/summary'))); // the header's plan usage, the first screen's usage switches and the rows of the home's Apps section (settings-home-model.mjs) are not settings reads
   // A computer shows the first group at once: until the tabs are known it is Info (the first group of this device), then Main engine of the Shared tab, which reads only the main engine; a phone shows the list and nothing reads.
   const shown = (await wideLayout(page)) ? ['/api/remote-servers', '/api/device-tier', '/api/sign-in-handover/peers', '/auth/me', '/api/public-address/settings', '/api/claude-code', '/api/plugin-market/status'] : [];
   assert.deepEqual(early.filter(url => !shown.includes(url)), [], 'no other group reads anything before it opens');
@@ -192,9 +192,9 @@ async function testLinkedPhone(browser) {
   assert.deepEqual(await labelsOf(page, 'alibaba-cloud'), UPLOAD);
   assert.equal(await page.locator('#h5-sec-oss .h5-scoped-heading [data-setting="oss"]').count(), 1, 'the details line sits on the heading line of the card');
   assert.equal(await page.locator('#h5-sec-oss [data-setting="oss"] .h5-scope-detail').textContent(), 'Waiting to reach K02');
-  assert.deepEqual(await page.locator('#h5-set-alibaba-cloud .h5-setting-subheading').allTextContents(), ['Alibaba Cloud OSS', 'Bailian']);
+  assert.deepEqual(await page.locator('#h5-set-keys-storage .h5-setting-subheading').allTextContents(), ['Alibaba Cloud OSS', 'Bailian']);
   await assertFits(page, '390 Alibaba Cloud');
-  if (SHOTS) { await page.evaluate(() => document.getElementById('h5-set-alibaba-cloud').scrollIntoView({ block: 'start' })); await settled(page); await page.screenshot({ path: path.join(SHOTS, 'settings-scope-alibaba-cloud-390.png') }); }
+  if (SHOTS) { await page.evaluate(() => document.getElementById('h5-set-keys-storage').scrollIntoView({ block: 'start' })); await settled(page); await page.screenshot({ path: path.join(SHOTS, 'settings-scope-alibaba-cloud-390.png') }); }
   await toggleGroup(page, 'alibaba-cloud', press);
   await toggleGroup(page, 'tencent-cloud', press);
   await page.waitForFunction(() => document.getElementById('h5-sec-cos'));
@@ -206,7 +206,7 @@ async function testLinkedPhone(browser) {
   await toggleGroup(page, 'info', press);
   await page.waitForFunction(() => document.getElementById('h5-workdir') && document.querySelectorAll('#h5-shown-devices .h5-shown-device').length === 1);
   assert.deepEqual(await labelsOf(page, 'info'), INFO); // "Show in task list" is a shared setting drawn in the device tab: its pill says so
-  assert.deepEqual(await page.locator('#h5-set-info .h5-setting-subheading').allTextContents(), ['Show in task list', 'Working directory', 'Public address', 'Claude Code', 'Plugins on this device'], 'headings keep their text');
+  assert.deepEqual(await page.locator('#h5-set-engines .h5-setting-subheading').allTextContents(), ['Show in task list', 'Working directory', 'Public address', 'Claude Code', 'Plugins on this device'], 'headings keep their text');
   assert.deepEqual(await page.locator('#h5-shown-devices .h5-engine-visible-input').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label'))), ['Show Home Mac in task list'], 'only this device\'s own switch');
   assert.equal(await page.locator('#h5-set-translation').isVisible(), false, 'Translation is a group of Shared');
   await toggleGroup(page, 'info', press);
@@ -214,7 +214,7 @@ async function testLinkedPhone(browser) {
   await toggleGroup(page, 'apps', press);
   await page.waitForFunction(() => document.getElementById('h5-android-app-moved'));
   assert.deepEqual(await labelsOf(page, 'apps'), APPS);
-  assert.deepEqual(await page.locator('#h5-set-apps .h5-setting-subheading').allTextContents(), ['iPhone app', 'Android app'], 'headings keep their text'); // the Mac app renders only on a Mac
+  assert.deepEqual(await page.locator('#h5-set-phone-mac-apps .h5-setting-subheading').allTextContents(), ['iPhone app', 'Android app'], 'headings keep their text'); // the Mac app renders only on a Mac
   assert.equal(await page.locator('#h5-sec-vpn, #h5-sec-skip-rules').count(), 0, 'the cards that moved into the app are gone');
   await toggleGroup(page, 'apps', press);
   await chooseTab(page, 'shared', press);
@@ -243,7 +243,7 @@ async function testLinkedPhone(browser) {
   // Main engine in Shared: the status line of the settings sync, with "Sync now" and its peers.
   await toggleGroup(page, 'main-engine', press);
   await page.waitForFunction(() => document.getElementById('h5-settings-sync-now'));
-  const parts = await page.evaluate(() => [...document.getElementById('h5-set-main-engine').children].filter(el => !el.hidden && el.tagName !== 'HEADER' && el.getBoundingClientRect().height > 0).map(el => el.id).filter(id => id));
+  const parts = await page.evaluate(() => [...document.getElementById('h5-set-engines').children].filter(el => !el.hidden && el.tagName !== 'HEADER' && el.getBoundingClientRect().height > 0).map(el => el.id).filter(id => id));
   assert.deepEqual(parts, ['h5-sec-settings-sync'], 'the status line is in Main engine');
   assert.deepEqual(await page.locator('.h5-settings-sync-peer').allInnerTexts(), ['K01 · Online · Synced 2 min ago', 'K02 · Offline · Synced 2 h ago · Error: REMOTE_TIMEOUT']);
   assert.deepEqual(await labelsOf(page, 'main-engine'), []);
@@ -254,13 +254,13 @@ async function testLinkedPhone(browser) {
   assert.equal(await posts(), 1);
   await page.waitForFunction(() => /K01 · Online · Synced just now/.test(document.getElementById('h5-settings-sync-peers').innerText));
   await assertFits(page, '390 Main engine');
-  if (SHOTS) { await page.evaluate(() => document.getElementById('h5-set-main-engine').scrollIntoView({ block: 'start' })); await settled(page); await page.screenshot({ path: path.join(SHOTS, 'settings-scope-main-engine-390.png') }); }
+  if (SHOTS) { await page.evaluate(() => document.getElementById('h5-set-engines').scrollIntoView({ block: 'start' })); await settled(page); await page.screenshot({ path: path.join(SHOTS, 'settings-scope-main-engine-390.png') }); }
   await toggleGroup(page, 'main-engine', press);
   // Connection in This device: the list (no switches), Link a device, the file access switch, the Environment table and Advanced, no pill.
   await chooseTab(page, 'local', press);
   await toggleGroup(page, 'connection', press);
   await page.waitForFunction(() => document.querySelector('.h5-link-row') && document.getElementById('h5-peer-fs-enabled'));
-  const own = await page.evaluate(() => [...document.getElementById('h5-set-connection').children].filter(el => !el.hidden && el.tagName !== 'HEADER' && el.getBoundingClientRect().height > 0).map(el => el.id).filter(id => id));
+  const own = await page.evaluate(() => [...document.getElementById('h5-set-engines').children].filter(el => !el.hidden && el.tagName !== 'HEADER' && el.getBoundingClientRect().height > 0).map(el => el.id).filter(id => id));
   assert.deepEqual(own, ['h5-sec-engine-name', 'h5-sec-link', 'h5-sec-peer-fs', 'h5-sec-environment', 'h5-sec-advanced']);
   assert.deepEqual(await labelsOf(page, 'connection'), []);
   assert.equal(await page.locator('#h5-engine-list .h5-engine-visible').count(), 0, 'the "Show in task list" switches are in Info');
@@ -341,7 +341,7 @@ async function testHidden(browser, sync) {
   assert.equal(await page.locator('#h5-settings-sync').evaluate(node => node.hidden), true);
   // The Connection parts in their order.
   await openSettingsGroup(page, 'connection');
-  const parts = await page.evaluate(() => [...document.getElementById('h5-set-connection').children].filter(el => !el.hidden && el.tagName !== 'HEADER' && el.getBoundingClientRect().height > 0).map(el => el.id).filter(id => id));
+  const parts = await page.evaluate(() => [...document.getElementById('h5-set-engines').children].filter(el => !el.hidden && el.tagName !== 'HEADER' && el.getBoundingClientRect().height > 0).map(el => el.id).filter(id => id));
   assert.deepEqual(parts, ['h5-sec-engine-name', 'h5-sec-link', 'h5-sec-peer-fs', 'h5-sec-environment', 'h5-sec-advanced']);
   // A save says Saved and nothing about copying.
   await openSettingsGroup(page, 'translation');
@@ -362,7 +362,7 @@ async function testDesktop(browser) {
   await page.waitForFunction(() => document.getElementById('h5-oss-agent-enabled'));
   assert.deepEqual(await labelsOf(page, 'alibaba-cloud'), UPLOAD);
   // On a wide sheet the details line is on the same line as its heading.
-  const same = await page.evaluate(() => [...document.querySelectorAll('#h5-set-alibaba-cloud .h5-scoped-heading')].filter(row => row.querySelector('.h5-scope')).every(row => {
+  const same = await page.evaluate(() => [...document.querySelectorAll('#h5-set-keys-storage .h5-scoped-heading')].filter(row => row.querySelector('.h5-scope')).every(row => {
     const heading = row.querySelector('.h5-setting-subheading').getBoundingClientRect();
     const label = row.querySelector('.h5-scope').getBoundingClientRect();
     return label.left > heading.right - 1 && Math.abs((label.top + label.bottom) / 2 - (heading.top + heading.bottom) / 2) < 6;
@@ -376,10 +376,10 @@ async function testChinese(browser) {
   const { context, page, errors, press } = await openPage(browser, { width: 390, zh: true });
   await openSheet(page);
   await toggleGroup(page, 'alibaba-cloud', press);
-  await page.waitForFunction(() => document.getElementById('h5-oss-agent-enabled') && document.querySelectorAll('#h5-set-alibaba-cloud .h5-scope').length === 1);
+  await page.waitForFunction(() => document.getElementById('h5-oss-agent-enabled') && document.querySelectorAll('#h5-set-keys-storage .h5-scope').length === 1);
   assert.deepEqual(await page.locator('#h5-settings-tabs [role="tab"]').allInnerTexts(), ['\u5171\u4eab', '\u672c\u673a']);
   assert.equal(await page.locator('#h5-settings-tab-hint').innerText(), '\u8fd9\u91cc\u7684\u4fee\u6539\u4f1a\u590d\u5236\u5230\u6240\u6709\u5173\u8054\u8bbe\u5907');
-  const texts = await page.locator('#h5-set-alibaba-cloud .h5-scope').allInnerTexts();
+  const texts = await page.locator('#h5-set-keys-storage .h5-scope').allInnerTexts();
   assert.deepEqual(texts.map(text => text.replace(/\s+/g, ' ')), ['\u7b49\u5f85\u540c\u6b65\u5230 K02']);
   await assertFits(page, 'zh Alibaba Cloud');
   await toggleGroup(page, 'alibaba-cloud', press);

@@ -1,9 +1,9 @@
-// Find a setting ("Find a setting" in docs/design/page-files-and-settings.md): the search field at the top of the Settings group list. It reads the title and the
+// Find a setting ("Find a setting" in docs/design/page-files-and-settings.md): the search field at the top of the Settings home. It reads the title and the
 // hint text of every part of the page (PARTS of settings-tabs.mjs gives each one's group and scope) in every tab, plus a short keyword list where the title
 // alone is not enough ("passkey", "2FA", "OSS", "bucket", "microphone"), in English and, with the Chinese interface language, in Chinese (`t`
 // translates the title, the hint and the keywords; the English words always match too). Pure functions, no React.
-import { GROUPS } from './settings-target.mjs';
-import { PARTS, tabForTarget, tabEntries } from './settings-tabs.mjs';
+import { groupInfo } from './settings-target.mjs';
+import { PARTS, groupHasTabs, tabForTarget, tabEntries } from './settings-tabs.mjs';
 import { pageTitle } from './plugin-catalog.mjs';
 
 // The words of every part: `title` (the heading of its card, or of its switch), `hint` (a line of its text; an existing UI text, so it has a Chinese
@@ -72,16 +72,19 @@ export const PART_INFO = {
   'usage-time': { title: 'Time', keywords: ['time spent', 'hours', 'chart', 'usage'] },
   'usage-time-record': { title: 'Record time', hint: 'Kept per day for 2 years, on your own machines.', keywords: ['time', 'tracking', 'privacy'] },
   'usage-memories': { title: 'Memories', keywords: ['notes', 'remember', 'search memories', 'events'] },
+  'version-info': { title: 'Version and updates', hint: 'The version of this service and a check for a newer one.', keywords: ['version', 'update'] },
   'usage-digest': { title: 'Write a weekly digest', keywords: ['summary', 'week', 'translation service'] },
 };
 
-const GROUP_TITLE = Object.fromEntries(GROUPS.map(group => [group.id, group.title]));
 const plain = text => text;
-// The place of a part as a result names it: its group, and for a part of a plugin's page "Plugin market › <plugin>".
+// The place of a part as a result names it: its group (a row of the Settings home, or the app whose page holds it), and for a part of a plugin's page "Plugins and market ›
+// <plugin>". A page named like its group (T-Attention, an app) is said once.
 const placeOf = (id, t) => {
   const page = PARTS[id][2];
-  const group = t(GROUP_TITLE[PARTS[id][0]]);
-  return page ? `${group} › ${pageTitle(page, { t }).text}` : group;
+  const info = groupInfo(PARTS[id][0]);
+  const group = t(info ? info.title : '');
+  const title = page ? pageTitle(page, { t }).text : '';
+  return title && title !== group ? `${group} › ${title}` : group;
 };
 const fold = text => String(text || '').toLowerCase().normalize('NFKC');
 
@@ -152,9 +155,9 @@ export function searchSettings(query, { t = plain, tab = null, shared = true, de
     const score = scoreOf(id, tokens, t);
     if (!score) return;
     const group = PARTS[id][0];
-    const opens = tabForTarget({ group, section: id }, tab, { shared });
+    const opens = tabForTarget({ group, section: id, page: PARTS[id][2] || '' }, tab, { shared });
     const title = t(PART_INFO[id].title);
-    found.push({ score, order, id, title, pieces: highlight(title, tokens), group, groupTitle: placeOf(id, t), section: id, page: PARTS[id][2] || '', tab: opens, tabLabel: opens === null ? '' : labels.get(opens) || '' });
+    found.push({ score, order, id, title, pieces: highlight(title, tokens), group, groupTitle: placeOf(id, t), section: id, page: PARTS[id][2] || '', tab: opens, tabLabel: opens === null || !groupHasTabs(group) ? '' : labels.get(opens) || '' });
   });
   found.sort((a, b) => b.score - a.score || a.order - b.order);
   return found.map(({ score, order, ...result }) => result);

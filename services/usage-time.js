@@ -461,6 +461,8 @@ function createUsageTime({ db = require('../db'), now = Date.now, identity = nul
         median_wait_s: medianOf(current.hist), learn_days: learnDays.size, days_in_range: days.length, away_working_s: awayWorking(rows),
       },
       days,
+      // Seconds on the page per surface in the range (the pages of the apps show their own: "Your use", docs/design/apps-and-navigation.md).
+      surfaces: Object.fromEntries(SURFACES.map(name => [name, sum(rows.filter(row => row.surface === name), row => row.page_s)])),
       tasks: byTask(rows).slice(0, 50),
       kinds: kindTotal ? [...kinds].map(([kind, seconds]) => ({ kind, share: Math.round((seconds / kindTotal) * 100) / 100 })).sort((a, b) => b.share - a.share || a.kind.localeCompare(b.kind)) : [],
       devices: devices(),

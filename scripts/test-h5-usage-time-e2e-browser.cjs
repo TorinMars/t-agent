@@ -165,6 +165,8 @@ const press = (page, touch, target) => { const loc = typeof target === 'string' 
 const text = loc => loc.evaluate(el => el.textContent.replace(/\s+/g, ' ').trim());
 
 async function openGroup(page, tab, touch = false) {
+  if (tab === 'time' || tab === 'memories') { await showPart(page, tab); return; }
+  await closeApp(page);
   if (await page.evaluate(() => window.H5UI.get().settingsOpen)) {
     await page.evaluate(() => window.H5UI.actions.closeSettings());
     await page.waitForFunction(() => !window.H5UI.get().settingsOpen);
@@ -174,16 +176,23 @@ async function openGroup(page, tab, touch = false) {
   await settled(page);
   if (tab && tab !== 'buttons') await showPart(page, tab);
 }
-// Since step 8 the Time and Memories views are the pages of the apps Usage time and Memories; the Buttons and the recording switches stay in Advanced › Usage recording.
+// The app that is open (Usage time or Memories) closes, so what is under it can be reached.
+async function closeApp(page) {
+  if (await page.evaluate(() => Boolean(window.H5UI.get().app))) {
+    await page.evaluate(() => { const app = window.H5UI.get().app; window.H5UI.actions[app.id === 'memories' ? 'closeMemories' : 'closeUsageTime'](); });
+    await page.waitForFunction(() => !document.querySelector('.h5-app-sheet'));
+  }
+}
+// Since step 9 the Time view and the Memories view are the apps Usage time and Memories (dialogs over the page); the Buttons and the recording switches stay in Advanced › Usage recording.
 async function showPart(page, tab) {
+  await closeApp(page);
   if (await page.locator('.h5-app-page').count()) {
     await page.locator('.h5-app-page .h5-plugin-page-back').last().click();
     await page.waitForFunction(() => !document.querySelector('.h5-app-page'));
   }
   if (tab === 'buttons' || !tab) { await page.evaluate(() => window.H5UI.actions.openSettings('usage-data')); await page.locator('#h5-set-usage-recording').waitFor({ state: 'visible' }); } else {
-    const id = tab === 'time' ? 'app:usage-time' : 'app:memories';
-    await page.evaluate(wanted => window.H5UI.actions.openSettings(wanted), id);
-    await page.locator(`.h5-app-page[data-page="${id}"]`).waitFor({ state: 'visible' });
+    await page.evaluate(wanted => { window.H5UI.actions.closeSettings(); window.H5UI.actions[wanted === 'time' ? 'openUsageTime' : 'openMemories'](); }, tab);
+    await page.locator(tab === 'time' ? '#h5-usage-time-page' : '#h5-memories-page').waitFor({ state: 'visible' });
   }
   await settled(page);
 }
@@ -251,6 +260,13 @@ async function main() {
     // The page's id form is the server's: an id with ':' (the task order's form) is refused, '|' is taken.
     answer = await api(page, 'POST', '/api/usage-time/beats', { client: 'computer', beats: [{ at: Date.now(), surface: 'sessions', kind: 'terminal', task: `${inst}:${taskId}`, session: null, seconds: 15 }] });
     assert.equal(answer.status, 400, 'a colon id is not engine-neutral for the server');
+    // The surfaces are the registry's (lib/apps-registry.mjs): the apps Usage time and Memories are counted, a name that is no app's is refused.
+    for (const surface of ['usage-time', 'memories', 'protos', 'mail']) {
+      answer = await api(page, 'POST', '/api/usage-time/beats', { client: 'computer', beats: [{ at: Date.now(), surface, kind: null, task: null, session: null, seconds: 15 }] });
+      assert.equal(answer.status, 200, `the surface ${surface} is accepted`);
+    }
+    answer = await api(page, 'POST', '/api/usage-time/beats', { client: 'computer', beats: [{ at: Date.now(), surface: 'not-an-app', kind: null, task: null, session: null, seconds: 15 }] });
+    assert.equal(answer.status, 400, 'a surface that is no app is refused');
 
     // ---- Beats ----
     await openSession(page, false, 'Time E2E', tid);
@@ -415,7 +431,7 @@ async function main() {
     await openGroup(page, 'time');
     await page.locator(`.h5-usage-task[data-task="${TASK}"]`).click();
     await page.locator(`#h5-usage-task-sessions .h5-usage-session[data-session="${SESSION}"]`).click();
-    await page.waitForFunction(() => !window.H5UI.get().settingsOpen);
+    await page.waitForFunction(() => !window.H5UI.get().settingsOpen && !window.H5UI.get().app);
     await page.waitForFunction(id => window.H5UI.get().shownTarget && window.H5UI.get().shownTarget.terminalId === id, tid);
     console.log('Time tab: tiles, days, tasks, kinds, tz, range and device chips, an older engine, sessions in place, Export: passed');
 
@@ -483,7 +499,7 @@ async function main() {
     // A click on the session note opens its session (Settings closes).
     await page.evaluate(() => window.H5UI.actions.openTasks && window.H5UI.actions.openTasks());
     await page.locator(`.h5-memory[data-uid="${sessionNote.uid}"] .h5-memory-open`).click();
-    await page.waitForFunction(() => !window.H5UI.get().settingsOpen);
+    await page.waitForFunction(() => !window.H5UI.get().settingsOpen && !window.H5UI.get().app);
     await page.waitForFunction(id => window.H5UI.get().shownTarget && window.H5UI.get().shownTarget.terminalId === id, tid);
     console.log('Remember this, events, paging and the Memories tab: passed');
 
@@ -570,7 +586,7 @@ async function main() {
     await phone.locator(`.h5-memory[data-uid="${phoneNote.uid}"]`).waitFor({ state: 'visible' });
     assert.equal(await text(phone.locator(`.h5-memory[data-uid="${phoneNote.uid}"] .h5-memory-where`)), 'Time E2E · Build shell · your note');
     await press(phone, true, phone.locator(`.h5-memory[data-uid="${phoneNote.uid}"] .h5-memory-open`));
-    await phone.waitForFunction(() => !window.H5UI.get().settingsOpen);
+    await phone.waitForFunction(() => !window.H5UI.get().settingsOpen && !window.H5UI.get().app);
     await phone.waitForFunction(id => window.H5UI.get().shownTarget && window.H5UI.get().shownTarget.terminalId === id, tid);
     console.log('phone: beats, Remember this, the Time and Memories tabs by touch: passed');
     await two.context.close();

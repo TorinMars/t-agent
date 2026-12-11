@@ -289,6 +289,47 @@ async function phoneChecks(browser, reduced) {
   await page.evaluate(() => window.H5UI.actions.closeSettings());
   await page.waitForFunction(() => !window.H5UI.get().settingsOpen && !document.querySelector('.MuiModal-root:not(.MuiModal-hidden)'), null, { timeout: 5000 });
 
+  // Usage time and Memories open their own screen over Sessions (step 9): a tap on the tile, the phone's back button returns, the header's App settings opens the app's page.
+  for (const [id, pageId] of [['usage-time', '#h5-usage-time-page'], ['memories', '#h5-memories-page']]) {
+    await page.evaluate(() => window.H5UI.actions.openAllApps());
+    await waitAll(page);
+    await page.locator(`.h5-all-apps-tile[data-id="${id}"] .h5-all-apps-open`).tap();
+    await waitAllClosed(page);
+    await page.locator(pageId).waitFor({ state: 'visible' });
+    assert.equal(await page.evaluate(() => window.H5UI.get().app.id), id, `${id}: a tap opens its screen, not its settings`);
+    assert.equal(await page.evaluate(() => window.H5UI.get().settingsOpen), false);
+    await page.waitForTimeout(300);
+    await shot(page, `phone-app-${id}${tag}`);
+    await page.goBack();
+    await page.waitForFunction(() => !window.H5UI.get().app && !document.querySelector('.h5-app-sheet'));
+    await page.evaluate(() => window.H5UI.actions.openAllApps());
+    await waitAll(page);
+    await page.locator(`.h5-all-apps-tile[data-id="${id}"] .h5-all-apps-open`).tap();
+    await waitAllClosed(page);
+    await page.locator(`#h5-${id}-settings`).tap();
+    await page.waitForFunction(want => window.H5UI.get().settingsOpen && window.H5UI.get().settingsTarget && window.H5UI.get().settingsTarget.id === want && !window.H5UI.get().app, `app:${id}`);
+    await page.evaluate(() => window.H5UI.actions.closeSettings());
+    await page.waitForFunction(() => !window.H5UI.get().settingsOpen && !document.querySelector('.MuiModal-root:not(.MuiModal-hidden)'), null, { timeout: 5000 });
+  }
+  // Turning an app off hides it from All apps and the search; the recording of time is a separate switch and is not touched (nothing is sent to the recording's settings).
+  const recordingBefore = await page.evaluate(() => window.H5UI.get().usageTimeRecording);
+  const recordingCalls = [];
+  page.on('request', request => { if (request.url().includes('/api/usage-time/settings') && request.method() !== 'GET') recordingCalls.push(request.method()); });
+  await page.evaluate(() => window.H5UI.actions.openAllApps());
+  await waitAll(page);
+  calls.length = 0;
+  await finger.hold(page.locator('.h5-all-apps-tile[data-id="usage-time"] .h5-all-apps-open'));
+  await waitMenu(page);
+  await pickItem(page, 'off');
+  await page.locator('.h5-all-apps-tile[data-id="usage-time"]').waitFor({ state: 'detached' });
+  assert.deepEqual(puts(calls), [['usage-time', { on: false }]]);
+  assert.deepEqual(recordingCalls, [], 'turning the app off leaves the recording switch alone');
+  assert.equal(await page.evaluate(() => window.H5UI.get().usageTimeRecording), recordingBefore, 'recording goes on');
+  await undo(page, 'Usage time turned off');
+  await page.locator('.h5-all-apps-tile[data-id="usage-time"]').waitFor();
+  await page.locator('#h5-all-apps-close').tap();
+  await waitAllClosed(page);
+
   // A tap opens the app through its door; the page closes. Learn's menu has "App settings".
   await page.evaluate(() => window.H5UI.actions.openAllApps());
   await waitAll(page);

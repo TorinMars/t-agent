@@ -160,7 +160,7 @@ module.exports = {
     },
     {
       name: 'usage',
-      sources: [H + 'Usage*.jsx', H + 'usage-*.mjs', H + 'PlanUsage.jsx', H + 'plan-usage*.mjs', 'services/usage-*.js', 'routes/usage-*.js', 'routes/agent-usage.js',
+      sources: [H + 'Usage*.jsx', H + 'Memories*.jsx', H + 'AppSheet.jsx', H + 'screen-usage-time.jsx', H + 'screen-memories.jsx', H + 'usage-*.mjs', H + 'PlanUsage.jsx', H + 'plan-usage*.mjs', 'services/usage-*.js', 'routes/usage-*.js', 'routes/agent-usage.js',
         'services/agent-usage.js', 'lib/claude-sdk.js', 'lib/agent-*.js', 'lib/usage-events.js', 'routes/ui-events*.js', 'services/ui-events*.js'],
       tests: ['scripts/test-h5-usage-*-browser.cjs', 'scripts/test-h5-plan-usage-browser.cjs'],
     },

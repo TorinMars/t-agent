@@ -1108,6 +1108,12 @@
     openApp('mail', id ? { id, seq: ++mailSeq } : null);
   };
   ui.actions.closeMail = () => closeApp('mail');
+  // The Usage time and Memories apps (scripts/h5-shell/UsageTimeApp.jsx, MemoriesApp.jsx; "Built in step 9" in docs/design/apps-and-navigation.md): the Time view and the Memories view, dialogs over
+  // the page with no target. They open from All apps, the search and command bar and a pin; recording of time goes on when an app is off. A column pane has no such page.
+  ui.actions.openUsageTime = () => { if (!PANE) openApp('usage-time'); };
+  ui.actions.closeUsageTime = () => closeApp('usage-time');
+  ui.actions.openMemories = () => { if (!PANE) openApp('memories'); };
+  ui.actions.closeMemories = () => closeApp('memories');
   ui.actions.closePrototypes = () => { closeApp('protos'); ui.set({ protoViewer: false }); };
   // The open viewer closes itself (Prototypes.jsx replaces this while it is mounted: its state is the component's); the back layer of entry.jsx calls it.
   ui.actions.closePrototypeViewer = () => ui.set({ protoViewer: false });

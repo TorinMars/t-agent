@@ -37,7 +37,7 @@ export function createStore(initial) {
 }
 
 // The close action of each app that can be open (the registry's learn, protos, mail and maps), run by `openApp` for the app it replaces.
-export const APP_CLOSE_ACTIONS = { learn: 'closeLearn', protos: 'closePrototypes', mail: 'closeMail', maps: 'closeMindmaps' };
+export const APP_CLOSE_ACTIONS = { learn: 'closeLearn', protos: 'closePrototypes', mail: 'closeMail', maps: 'closeMindmaps', 'usage-time': 'closeUsageTime', memories: 'closeMemories' };
 
 // Same keys and Object.is values (one level).
 export function shallowEqual(a, b) {

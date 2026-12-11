@@ -40,7 +40,7 @@ function mockServer(APPS) {
     '/api/translate/config': { provider: 'deepseek', providers: { deepseek: { label: 'DeepSeek', hasApiKey: true, baseUrl: 'https://api.deepseek.com', model: 'deepseek-chat' } } },
     '/api/speech/config': { keySource: 'none', region: 'cn', regions: { cn: { label: 'China', endpoint: 'wss://cn.example/ws' } }, language: 'zh', languages: { zh: 'Chinese' }, model: 'asr-1', noiseThreshold: null, hotwords: '', vocabularyId: '', endpoint: '' },
     '/api/apps': { platform: 'web', apps: APPS, pins: { order: ['learn'], bar: 'learn', rail: ['learn'], max_bar: 1, max_rail: 3 } },
-    '/api/usage-time/summary': { enabled: true, tiles: [], days: [], tasks: [], surfaces: { learn: 5400, maps: 1200, mail: 60 } },
+    '/api/usage-time/summary': { enabled: true, tiles: [], days: [], tasks: [], surfaces: { learn: 5400, mindmaps: 1200, mail: 60 } },
     '/api/usage-time/settings': { enabled: true },
     '/api/remote-servers': servers,
     '/api/service-links': { supported: true, links },

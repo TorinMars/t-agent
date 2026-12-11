@@ -4,6 +4,8 @@
 // a beat names comes from the store only: the surface, the kind of the shown session and engine-neutral ids of its task and session (the engine's
 // instance id with the task and terminal ids, as the shared page state names them). Never a title, a path or text.
 
+import { SURFACES as REGISTRY_SURFACES, OTHER_SURFACE, appById } from './apps-registry.mjs';
+
 export const IDLE_MS = 2 * 60 * 1000; // no activity for this long: the clock stops
 export const STEP_MS = 15 * 1000; // one beat per step while active
 export const STEP_S = 15;
@@ -13,25 +15,29 @@ export const FLUSH_MS = 2 * 60 * 1000; // a batch goes this long after its first
 // import this module and the sender chunk stays apart from it).
 export const ACTIVITY = ['keydown', 'pointerdown', 'pointermove', 'touchstart', 'wheel'];
 export const MESSAGE = 't-agent-activity';
-export const SURFACES = ['sessions', 'learn', 'mindmaps', 'attention', 'settings', 'other'];
+// The surfaces come from the registry (each entry's `surface`, then 'other'), so an app is counted without editing this file ("Usage decides" in docs/design/apps-and-navigation.md).
+export const SURFACES = REGISTRY_SURFACES;
 const KINDS = new Set(['claude', 'notebook']);
 
 // Whether the clock runs at `now`: visible, and the last activity at most IDLE_MS ago (0: none yet).
 export const isActive = (now, lastActivity, visible) => Boolean(visible) && lastActivity > 0 && now - lastActivity >= 0 && now - lastActivity <= IDLE_MS;
 
-// The part of the page the person looks at, from the store. The screens that lie over the sessions win (Settings, Learn, T-Attention); then the
+// The part of the page the person looks at, from the store. The screens that lie over the sessions win (Settings, an open app, T-Attention); then the
 // multi-column view (its Mind maps tab, else its columns); then the full-window mind map view; then a shown session; anything else (the task list
-// with no session) is `other`.
+// with no session) is `other`. An open app is named by the `surface` of its registry entry (Learn, Prototypes, Mail, Usage time, Memories); an app with no
+// surface counts as `other`. Whether an app is turned on does not matter here: recording goes on when an app is off.
+const MAPS = appById('maps');
 export function surfaceOf(s) {
-  if (!s) return 'other';
-  if (s.settingsOpen) return 'settings';
-  if (s.app && s.app.id === 'learn') return 'learn';
-  if (s.attention && s.attention.open) return 'attention';
+  if (!s) return OTHER_SURFACE;
+  if (s.settingsOpen) return appById('settings').surface;
+  const open = s.app && s.app.id !== MAPS.id ? appById(s.app.id) : null;
+  if (open && open.surface) return open.surface;
+  if (s.attention && s.attention.open) return appById('attention').surface;
   const columns = s.columns && s.columns.shown ? s.columns.tab || 'columns' : null;
-  if (columns === 'maps' || (!columns && s.app && s.app.id === 'maps')) return 'mindmaps';
-  if (columns) return 'sessions';
-  if (s.shownTarget || s.notebook) return 'sessions';
-  return 'other';
+  if (columns === 'maps' || (!columns && s.app && s.app.id === MAPS.id)) return MAPS.surface;
+  if (columns) return appById('sessions').surface;
+  if (s.shownTarget || s.notebook) return appById('sessions').surface;
+  return OTHER_SURFACE;
 }
 
 // The session shown: { target: { sourceKey, taskId, terminalId } | null, agent }. In the multi-column view it is the focused column's (its pane
@@ -60,7 +66,7 @@ export function neutralIds(target, sources) {
 // kind belong to a shown session only, so a beat in Settings or Learn names none.
 export function beatOf(s, now) {
   const surface = surfaceOf(s);
-  if (surface !== 'sessions') return { at: now, surface, kind: null, task: null, session: null, seconds: STEP_S };
+  if (surface !== appById('sessions').surface) return { at: now, surface, kind: null, task: null, session: null, seconds: STEP_S };
   const { target, agent } = shownOf(s);
   const ids = neutralIds(target, s && s.sources);
   const kind = target ? (KINDS.has(agent) ? agent : 'terminal') : null;

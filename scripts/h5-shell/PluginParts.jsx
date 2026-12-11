@@ -11,8 +11,6 @@ import { BrowserExtSection } from './BrowserExtSettings.jsx';
 import { GuideSection, SummarySettings } from './AttentionSettings.jsx';
 import { MailSection } from './MailSettings.jsx';
 import { LearnEnabledSection } from './LearnEnabledSettings.jsx';
-import { UsageTime } from './UsageTime.jsx';
-import { UsageMemories } from './UsageMemories.jsx';
 import { WidgetSettings } from './AttentionWidgetSettings.jsx';
 import { NotifierSettings, PluginRow, RulesRow, VscodeBlock, ListenerPage } from './PluginSettings.jsx';
 import { RULES_PAGE_ID, pageTitle } from './plugin-catalog.mjs';
@@ -54,9 +52,29 @@ export function Part({ part, entry, ctx, onOpen }) {
     case 'attention-summary': return <InTab part={part}><SummarySettings opened={opened} /></InTab>;
     case 'mail-accounts': return <InTab part={part}><MailSection ui={ui} opened={opened} /></InTab>;
     case 'learn-enabled': return <InTab part={part}><LearnEnabledSection ui={ui} opened={opened} label={ctx.onLabel} /></InTab>;
-    case 'usage-time': return <UsageTime ui={ui} opened={opened} shown only="view" />;
-    case 'usage-memories': return <UsageMemories ui={ui} opened={opened} shown />;
-    case 'usage-digest': return null; // drawn with the memories (UsageMemories.jsx)
+    // The Time view and the Memories view are the apps Usage time and Memories now ("Built in step 9" in docs/design/apps-and-navigation.md): their pages hold a way into the app and
+    // where the settings went (recording is in Advanced › Usage recording; the digest switch, Export and Clear are in the Memories app).
+    case 'usage-time':
+      return (
+        <Section id="usage-time">
+          <Hint>{t('The Time view shows where your time goes: each day, each task and each device.')}</Hint>
+          <Hint>{t('The recording switches are in Settings › Advanced › Usage recording. Recording goes on when the app is off.')}</Hint>
+          <Actions>
+            <Button id="h5-usage-recording-open" onClick={() => ui.actions.openSettings('usage-recording')}>{t('Usage recording')}</Button>
+            <Button id="h5-usage-time-open" variant="contained" onClick={() => { ui.actions.closeSettings(); ui.actions.openUsageTime(); }}>{t('Open Usage time')}</Button>
+          </Actions>
+        </Section>
+      );
+    case 'usage-memories':
+      return (
+        <Section id="usage-memories">
+          <Hint>{t('Search your notes and events, and read the weekly digest.')}</Hint>
+          <Actions>
+            <Button id="h5-memories-open" variant="contained" onClick={() => { ui.actions.closeSettings(); ui.actions.openMemories(); }}>{t('Open Memories')}</Button>
+          </Actions>
+        </Section>
+      );
+    case 'usage-digest': return <Section id="usage-digest"><Hint>{t('The weekly digest switch, Export and Clear are in the Memories app.')}</Hint></Section>;
     case 'learn-settings':
       return (
         <InTab part={part}>

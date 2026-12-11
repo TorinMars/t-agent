@@ -18,7 +18,10 @@ const RETENTION_DAYS = 730;
 const MAX_BEATS = 40;
 const MAX_BEAT_SECONDS = 30;
 const MAX_ROW_SECONDS = 3600;
-const SURFACES = Object.freeze(['sessions', 'learn', 'mindmaps', 'attention', 'settings', 'other']);
+// The surfaces of the page's beats are the `surface` of each entry of the apps registry, then 'other' ("Usage decides" in docs/design/apps-and-navigation.md), so a new app is counted without
+// editing this file. The registry is pure ESM data with no imports; Node 24 (the minimum, install.sh) loads it with require(), as services/apps-enabled.js does. An older linked engine
+// does not know a surface that a newer one added and skips those rows when it syncs (usage-time-sync.js), which loses only their share of the time there.
+const SURFACES = require('../lib/apps-registry.mjs').SURFACES;
 const KINDS = Object.freeze(['claude', 'terminal', 'notebook']);
 // 'codex' and 'opencode' are no longer session kinds (T-Agent has no Codex or OpenCode sessions). They are still accepted as input, because an older page, an older engine or
 // a row already stored may say it, and a refused value would stall a sync; it is stored as 'terminal' when this engine records it and read as

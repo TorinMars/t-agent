@@ -19,7 +19,7 @@ import { Icon } from './Icons.jsx';
 import { TOUCH } from './theme.mjs';
 import { useStore } from './use-store.mjs';
 import { shallowEqual } from './store.mjs';
-import { MEMORY_KINDS, digestHeading, isoWeekOf, memoryDate, memoryLook, memoryTarget, memoryWhere, openTarget, titleLookup } from './usage-time-model.mjs';
+import { MEMORY_KINDS, digestHeading, isoWeekOf, memoryDate, memoryLook, memoryTarget, leaveToSessions, memoryWhere, openTarget, titleLookup } from './usage-time-model.mjs';
 
 // The Memories tab of Settings > Usage data ("Memories tab" in docs/design/usage-time-page.md; the design's frame 2): a search and the kind chips,
 // the switch "Write a weekly digest" with what it sends, the newest digest as a card ("Open the N tasks", "Write it again"), then the timeline, newest
@@ -161,7 +161,7 @@ export function UsageMemories({ ui, opened, shown }) {
   const heading = digest ? digestHeading(digest, Date.now(), t) : null;
   const tasksCount = digest && digest.sources ? Number(digest.sources.items) || 0 : 0;
   const list = (items || []).filter(item => !(digest && kind === 'all' && item.uid === digest.uid && !query.trim()));
-  const openTasks = () => { if (ui.actions.closeSettings) ui.actions.closeSettings(); if (ui.actions.openAttention) ui.actions.openAttention(); };
+  const openTasks = () => { leaveToSessions(ui); if (ui.actions.openAttention) ui.actions.openAttention(); };
   const small = { [TOUCH]: { width: 44, height: 44 } };
   return (
     <>

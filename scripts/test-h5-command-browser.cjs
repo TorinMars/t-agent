@@ -222,27 +222,42 @@ async function phoneChecks(browser, reduced) {
   await page.keyboard.press('Escape');
   await waitClosed(page);
 
-  // Apps with no page of their own (Browser extension, Memories; Usage time is checked below) open their settings page: a tile of the grid does, and so does Enter.
+  // The app with no screen (Browser extension) opens its settings page: a tile of the grid does. Usage time and Memories open their own screen (step 9), and Back returns.
   const leaveSettings = async () => {
     await page.evaluate(() => window.H5UI.actions.closeSettings());
     await page.waitForFunction(() => !window.H5UI.get().settingsOpen && !document.querySelector('.MuiModal-root:not(.MuiModal-hidden)'), null, { timeout: 5000 });
   };
-  for (const [id, target] of [['browser', 'app:browser'], ['memories', 'app:memories']]) {
-    await icon.tap();
-    await waitOpen(page);
-    await page.locator(`.h5-command-tile[data-id="${id}"]`).tap();
-    await waitClosed(page);
-    await page.waitForFunction(want => window.H5UI.get().settingsOpen && window.H5UI.get().settingsTarget && window.H5UI.get().settingsTarget.id === want, target);
-    await page.waitForFunction(() => { const body = document.querySelector('#h5-settings-page .h5-settings-body, #h5-settings .h5-settings-body'); return body && body.textContent.trim().length > 0; }, null, { timeout: 5000 });
-    assert.equal(calls.filter(call => call.method === 'PUT').length, 0, `${id}: it is on, so nothing is turned on`);
-    await leaveSettings();
-  }
+  const leaveApp = async id => {
+    await page.locator(`#h5-${id}-page .h5-app-sheet-close`).tap();
+    await page.waitForFunction(() => !window.H5UI.get().app && !document.querySelector('.h5-app-sheet'), null, { timeout: 5000 });
+  };
+  await icon.tap();
+  await waitOpen(page);
+  await page.locator('.h5-command-tile[data-id="browser"]').tap();
+  await waitClosed(page);
+  await page.waitForFunction(want => window.H5UI.get().settingsOpen && window.H5UI.get().settingsTarget && window.H5UI.get().settingsTarget.id === want, 'app:browser');
+  await page.waitForFunction(() => { const body = document.querySelector('#h5-settings-page .h5-settings-body, #h5-settings .h5-settings-body'); return body && body.textContent.trim().length > 0; }, null, { timeout: 5000 });
+  assert.equal(calls.filter(call => call.method === 'PUT').length, 0, 'browser: it is on, so nothing is turned on');
+  await leaveSettings();
+  await icon.tap();
+  await waitOpen(page);
+  await page.locator('.h5-command-tile[data-id="memories"]').tap();
+  await waitClosed(page);
+  await page.locator('#h5-memories-page').waitFor({ state: 'visible' });
+  assert.equal(await page.evaluate(() => window.H5UI.get().app.id), 'memories', 'a tile opens the Memories app over Sessions');
+  assert.equal(await page.evaluate(() => window.H5UI.get().settingsOpen), false, 'not its settings');
+  assert.equal(calls.filter(call => call.method === 'PUT').length, 0, 'memories: it is on, so nothing is turned on');
+  await shot(page, `phone-app-memories${reduced ? '-reduced' : ''}`);
+  await leaveApp('memories');
   await icon.tap();
   await waitOpen(page);
   await page.keyboard.type('memories');
   await page.keyboard.press('Enter');
   await waitClosed(page);
-  await page.waitForFunction(() => window.H5UI.get().settingsOpen && window.H5UI.get().settingsTarget && window.H5UI.get().settingsTarget.id === 'app:memories');
+  await page.locator('#h5-memories-page').waitFor({ state: 'visible' });
+  // The header's App settings leaves the app and opens its page of the Settings home.
+  await page.locator('#h5-memories-settings').tap();
+  await page.waitForFunction(() => window.H5UI.get().settingsOpen && window.H5UI.get().settingsTarget && window.H5UI.get().settingsTarget.id === 'app:memories' && !window.H5UI.get().app);
   await leaveSettings();
 
   // Typing: an app, a session, a task, a setting.
@@ -300,11 +315,11 @@ async function phoneChecks(browser, reduced) {
   assert.equal(await selectedId(page).then(id => id), 'usage-time', 'ArrowUp from the first row wraps to the last: the off app');
   await page.keyboard.press('Enter');
   await waitClosed(page);
-  await page.waitForFunction(() => window.H5UI.get().settingsOpen && window.H5UI.get().settingsTarget && window.H5UI.get().settingsTarget.id === 'app:usage-time');
+  await page.locator('#h5-usage-time-page').waitFor({ state: 'visible' });
+  assert.equal(await page.evaluate(() => window.H5UI.get().app.id), 'usage-time', 'the app that was off is turned on and its screen opens');
   assert.deepEqual(calls.filter(call => call.method === 'PUT').map(call => [call.path, call.body]), [['/api/apps/usage-time', { on: true }]], 'the app is turned on first, with one request');
   assert.equal(db.off.has('usage-time'), false);
-  await page.evaluate(() => window.H5UI.actions.closeSettings());
-  await page.waitForFunction(() => !window.H5UI.get().settingsOpen && !document.querySelector('.MuiModal-root:not(.MuiModal-hidden)'), null, { timeout: 5000 });
+  await leaveApp('usage-time');
 
   // The pull down.
   const hint = () => page.evaluate(() => { const el = document.getElementById('h5-pull-search'); const r = el.getBoundingClientRect(); return { display: getComputedStyle(el).display, top: Math.round(r.top), bottom: Math.round(r.bottom), opacity: Number(getComputedStyle(el).opacity), text: el.textContent }; });
@@ -440,6 +455,29 @@ async function wideChecks(browser) {
   await waitClosed(page);
   await page.waitForFunction(() => !window.H5UI.get().app && document.getElementById('h5-session-name').textContent === 'Claude: login fix');
   assert.equal(await page.locator('#h5-pull-search').evaluate(el => getComputedStyle(el).display), 'none', 'the pull hint stays hidden');
+  // Memories and Usage time open their own screen (a dialog over the page on a computer); Escape and the close button return, and App settings opens the app's page.
+  await page.keyboard.press('ControlOrMeta+k');
+  await waitOpen(page);
+  await page.keyboard.type('memories');
+  await page.keyboard.press('Enter');
+  await waitClosed(page);
+  await page.locator('#h5-memories-page').waitFor({ state: 'visible' });
+  assert.equal(await page.locator('#h5-memories-page .h5-app-sheet-close').getAttribute('aria-label'), 'Close');
+  assert.equal(await page.evaluate(() => window.H5UI.get().app.id), 'memories');
+  await shot(page, 'wide-app-memories');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !window.H5UI.get().app && !document.querySelector('.h5-app-sheet'));
+  await page.keyboard.press('ControlOrMeta+k');
+  await waitOpen(page);
+  await page.keyboard.type('usage time');
+  await page.keyboard.press('ArrowUp');
+  assert.equal(await selectedId(page), 'usage-time', 'the app that is off is the last row, after the settings that match');
+  await page.keyboard.press('Enter');
+  await waitClosed(page);
+  await page.locator('#h5-usage-time-page').waitFor({ state: 'visible' });
+  await shot(page, 'wide-app-usage-time');
+  await page.locator('#h5-usage-time-settings').click();
+  await page.waitForFunction(() => window.H5UI.get().settingsOpen && window.H5UI.get().settingsTarget && window.H5UI.get().settingsTarget.id === 'app:usage-time' && !window.H5UI.get().app);
   await context.close();
 }
 

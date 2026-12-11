@@ -84,6 +84,9 @@ export const LearnScreen = screen(() => import('./screen-learn.jsx'), 'LearnPage
 export const PrototypesScreen = screen(() => import('./screen-prototypes.jsx'), 'PrototypesPage', state => isApp(state, 'protos'), ui => ui.actions.closePrototypes && ui.actions.closePrototypes());
 // The inbox page of the Mail plugin (Mail.jsx), a dialog opened from the plugin's page or by the link /h5?mail=1; it is not a destination of the rail.
 export const MailScreen = screen(() => import('./screen-mail.jsx'), 'MailPage', state => isApp(state, 'mail'), ui => ui.actions.closeMail && ui.actions.closeMail());
+// The Usage time and Memories apps (UsageTimeApp.jsx, MemoriesApp.jsx): the Time view and the Memories view full size, opened from All apps, the search and command bar or a pin.
+export const UsageTimeScreen = screen(() => import('./screen-usage-time.jsx'), 'UsageTimePage', state => isApp(state, 'usage-time'), ui => ui.actions.closeUsageTime && ui.actions.closeUsageTime());
+export const MemoriesScreen = screen(() => import('./screen-memories.jsx'), 'MemoriesPage', state => isApp(state, 'memories'), ui => ui.actions.closeMemories && ui.actions.closeMemories());
 export const TaskDialogScreen = screen(() => import('./screen-task-dialog.jsx'), 'TaskDialog', state => Boolean(state.taskDialog), ui => ui.set && ui.set({ taskDialog: null }));
 // The Update dialog of UpdateButton (Update.jsx), which keeps its open state and passes `open` / `onClose`.
 export const UpdateDialogScreen = screen(() => import('./screen-update.jsx'), 'UpdateDialog', (state, props) => Boolean(props.open), (ui, props) => props.onClose());

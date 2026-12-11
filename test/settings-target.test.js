@@ -141,3 +141,14 @@ test('the group list of the Settings page has a title, a description and a phone
   assert.equal(groupInfo('nope'), null);
   assert.equal(groupInfo('app:sessions'), null);
 });
+
+// Step 9 of "Migration": the plugin pages of the Browser extension and Learn are aliases of their app pages, and Usage time and Memories keep their parts in their own pages.
+test('feature:browser and feature:learn (the older plugin page ids) are aliases of app:browser and app:learn, in every form an old link had', async () => {
+  const { settingsTarget } = await load('settings-target.mjs');
+  for (const [old, page] of [['feature:browser', 'app:browser'], ['plugin:feature:browser', 'app:browser'], ['feature:learn', 'app:learn'], ['plugin:feature:learn', 'app:learn']]) {
+    assert.deepEqual(settingsTarget(old), { group: page, section: '', page }, old);
+    assert.deepEqual(settingsTarget(old), settingsTarget(page), `${old} opens what ${page} opens`);
+  }
+  for (const part of ['usage-time', 'usage-memories', 'usage-digest']) assert.ok(['app:usage-time', 'app:memories'].includes(settingsTarget(part).page), `${part} is in the page of its app`);
+  assert.deepEqual(settingsTarget('usage-recording'), { group: 'usage-recording', section: '' });
+});

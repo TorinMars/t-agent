@@ -1,6 +1,7 @@
 // The words and numbers of the Time and Memories tabs of Settings > Usage data (UsageTime.jsx, UsageMemories.jsx; "Usage time and memories: the page"
 // in docs/design/usage-time-page.md). Pure functions, tested in test/h5-usage-time-model.test.js. `t` translates (the page's I18n.t); every text is
 // built in English first, whole, and translated as one sentence.
+import { APP_CLOSE_ACTIONS } from './store.mjs';
 
 const plain = text => text;
 
@@ -156,10 +157,18 @@ export function memoryTarget(item, sources) {
   return refOfNeutral(item.session, sources) || refOfNeutral(item.task, sources);
 }
 
-// Opens a task or a session of an entry or a time row through the page's own actions (h5.js): the Settings page closes first. Returns whether it could.
+// Closes what lies over the sessions where Usage time and Memories are shown: the Settings page and the open app (the Usage time or Memories app, `state.app`).
+export function leaveToSessions(ui) {
+  if (!ui || !ui.actions) return;
+  if (ui.actions.closeSettings) ui.actions.closeSettings();
+  const open = typeof ui.get === 'function' ? ui.get().app : null;
+  if (open && ui.actions[APP_CLOSE_ACTIONS[open.id]]) ui.actions[APP_CLOSE_ACTIONS[open.id]]();
+}
+
+// Opens a task or a session of an entry or a time row through the page's own actions (h5.js): the Settings page and the open app close first. Returns whether it could.
 export function openTarget(ui, target) {
   if (!target || !ui || !ui.actions) return false;
-  if (ui.actions.closeSettings) ui.actions.closeSettings();
+  leaveToSessions(ui);
   const taskId = Number(target.taskId);
   if (target.terminalId && ui.actions.openTerminalLink && Number.isSafeInteger(taskId)) {
     void ui.actions.openTerminalLink({ sourceKey: target.sourceKey, taskId, terminalId: String(target.terminalId) });

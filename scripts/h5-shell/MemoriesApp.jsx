@@ -1,0 +1,14 @@
+import { AppSheet } from './AppSheet.jsx';
+import { UsageMemories } from './UsageMemories.jsx';
+import { isApp } from './store.mjs';
+
+// The Memories app ("Built in step 9" in docs/design/apps-and-navigation.md): the Memories view of UsageMemories.jsx (the search and kinds, the newest digest, the timeline, the weekly
+// digest switch, Export and Clear) full size over the page.
+export function MemoriesPage({ state, ui }) {
+  const open = isApp(state, 'memories');
+  return (
+    <AppSheet id="memories" open={open} wide={Boolean(state.wide)} ui={ui} onClose={() => ui.actions.closeMemories()}>
+      <UsageMemories ui={ui} opened={open} shown />
+    </AppSheet>
+  );
+}

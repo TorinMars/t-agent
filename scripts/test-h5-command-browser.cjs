@@ -120,6 +120,18 @@ const ui = (page, key) => page.evaluate(name => { const value = window.H5UI.get(
 const shot = async (page, name) => { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: path.join(SHOTS, `${name}.png`) }); } };
 const barOpen = page => ui(page, 'commandBar').then(Boolean);
 const waitOpen = async page => { await page.locator('#h5-command-input').waitFor({ state: 'visible' }); await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'h5-command-input'); };
+// The bar has stopped sliding in (its paper is still for two frames) and its list is scrolled to the top: the screenshots and the layout checks come after this.
+const settled = async page => {
+  await page.waitForFunction(() => {
+    const el = document.querySelector('.h5-command-paper');
+    if (!el) return false;
+    const top = el.getBoundingClientRect().top;
+    const was = window.__barTop;
+    window.__barTop = top;
+    return was === top && (!el.style.transform || el.style.transform === 'none') && !el.getAnimations().length;
+  }, null, { polling: 100, timeout: 5000 });
+  assert.equal(await page.evaluate(() => { const list = document.getElementById('h5-command-list'); return list ? list.scrollTop : 0; }), 0, 'the list starts at the top');
+};
 const waitClosed = page => page.waitForFunction(() => !window.H5UI.get().commandBar && !document.getElementById('h5-command-input'), null, { timeout: 5000 });
 const rowTitles = (page, group) => page.locator(`#h5-command-list [data-group="${group}"] .h5-command-row, #h5-command-list [data-group="${group}"] .h5-command-tile`).evaluateAll(nodes => nodes.map(node => node.dataset.id || node.querySelector('p, span')?.textContent));
 const selectedId = page => page.evaluate(() => { const el = document.querySelector('#h5-command-list [aria-selected="true"]'); return el ? el.dataset.id || el.textContent.trim() : null; });
@@ -159,13 +171,21 @@ async function phoneChecks(browser, reduced) {
   // Open by the icon: a full-screen page, the field focused, the empty state with the apps that are on.
   await icon.tap();
   await waitOpen(page);
+  await settled(page);
   const paper = await page.locator('.h5-command-paper').boundingBox();
-  assert.ok(paper.width >= 389 && paper.height >= 843, `a full-screen page: ${paper.width}x${paper.height}`);
+  assert.ok(paper.width >= 389 && paper.height >= 843 && paper.y === 0, `a full-screen page: ${JSON.stringify(paper)}`);
+  const field = await page.locator('#h5-command-input').boundingBox();
+  assert.ok(field.y >= 0 && field.y + field.height <= 80, `the field is at the top, in view: ${field.y}`);
+  const firstHeading = await page.locator('#h5-command-list [data-group] .MuiTypography-overline').first().boundingBox();
+  assert.ok(firstHeading.y >= field.y + field.height, 'the first heading is below the field, not scrolled away');
   assert.equal(await page.locator('#h5-command-input').getAttribute('placeholder'), 'Search apps, sessions, tasks and settings');
   assert.deepEqual(await groups(page), ['all'], 'no Recent apps before an app was opened');
   assert.deepEqual(await rowTitles(page, 'all'), ['maps', 'protos', 'learn', 'mail', 'browser', 'memories'], 'the apps that are on; Usage time is off and not listed');
   const tiles = await page.locator('.h5-command-tile').evaluateAll(nodes => nodes.map(node => { const r = node.getBoundingClientRect(); return r.height >= 44 && r.width >= 44; }));
   assert.ok(tiles.every(Boolean), 'every tile is a touch target');
+  // Every tile draws its icon: a path inside the svg (the Mail tile was an empty square when the mail icons were not loaded).
+  assert.deepEqual(await page.locator('.h5-command-tile').evaluateAll(nodes => nodes.filter(node => !node.querySelector('svg path, svg circle')).map(node => node.dataset.id)), [], 'no tile without an icon');
+  assert.ok(await page.locator('.h5-command-tile[data-id="mail"] svg path').count(), 'the Mail tile has its envelope');
   await shot(page, `phone-empty${reduced ? '-reduced' : ''}`);
 
   // Escape and the back button close it.
@@ -201,6 +221,29 @@ async function phoneChecks(browser, reduced) {
   assert.equal(await selectedId(page), 'memories', 'wraps to the last app');
   await page.keyboard.press('Escape');
   await waitClosed(page);
+
+  // Apps with no page of their own (Browser extension, Memories; Usage time is checked below) open their settings page: a tile of the grid does, and so does Enter.
+  const leaveSettings = async () => {
+    await page.evaluate(() => window.H5UI.actions.closeSettings());
+    await page.waitForFunction(() => !window.H5UI.get().settingsOpen && !document.querySelector('.MuiModal-root:not(.MuiModal-hidden)'), null, { timeout: 5000 });
+  };
+  for (const [id, target] of [['browser', 'plugin:feature:browser'], ['memories', 'usage-memories']]) {
+    await icon.tap();
+    await waitOpen(page);
+    await page.locator(`.h5-command-tile[data-id="${id}"]`).tap();
+    await waitClosed(page);
+    await page.waitForFunction(want => window.H5UI.get().settingsOpen && window.H5UI.get().settingsTarget && window.H5UI.get().settingsTarget.id === want, target);
+    await page.waitForFunction(() => { const body = document.querySelector('#h5-settings-page .h5-settings-body, #h5-settings .h5-settings-body'); return body && body.textContent.trim().length > 0; }, null, { timeout: 5000 });
+    assert.equal(calls.filter(call => call.method === 'PUT').length, 0, `${id}: it is on, so nothing is turned on`);
+    await leaveSettings();
+  }
+  await icon.tap();
+  await waitOpen(page);
+  await page.keyboard.type('memories');
+  await page.keyboard.press('Enter');
+  await waitClosed(page);
+  await page.waitForFunction(() => window.H5UI.get().settingsOpen && window.H5UI.get().settingsTarget && window.H5UI.get().settingsTarget.id === 'usage-memories');
+  await leaveSettings();
 
   // Typing: an app, a session, a task, a setting.
   await icon.tap();
@@ -320,6 +363,7 @@ async function wideChecks(browser) {
   // The icon opens a dialog of 640px, centred under the top edge; the field is focused.
   await page.locator('#h5-search').click();
   await waitOpen(page);
+  await settled(page);
   const paper = await page.locator('.h5-command-paper').boundingBox();
   assert.equal(Math.round(paper.width), 640);
   assert.ok(Math.abs(paper.x + paper.width / 2 - 720) < 2, 'centred');

@@ -7,6 +7,7 @@ import Typography from '@mui/material/Typography';
 import { Pill, api, errorText, t } from './common.jsx';
 import { Feedback, Hint, INPUT_INSIDE, SettingsCard, useFeedback } from './Form.jsx';
 import { Icon } from './Icons.jsx';
+import './mail-icons.mjs'; // adds the envelope icons of the Mail app to the registry's icons ("UI icons" in docs/design/page-ui-icons.md)
 import { CoreLock, deviceTargets, useDeviceTargets } from './DeviceTarget.jsx';
 import { devicePath } from './device-target.mjs';
 import { ScopeLabel, SyncNote, useSyncAfterSave } from './ScopeLabel.jsx';

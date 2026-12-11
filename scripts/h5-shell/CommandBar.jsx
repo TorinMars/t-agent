@@ -7,6 +7,7 @@ import InputBase from '@mui/material/InputBase';
 import Typography from '@mui/material/Typography';
 import { Pill, api, errorText, named, t, useShared } from './common.jsx';
 import { Icon } from './Icons.jsx';
+import './mail-icons.mjs'; // adds the envelope icons of the Mail app to the registry's icons ("UI icons" in docs/design/page-ui-icons.md)
 import { MotionFade, MotionSlide, TOUCH } from './theme.mjs';
 import { useStoreKeys } from './use-store.mjs';
 import { APPS_RECENT_KEY, cleanRecent, noteAppOpened } from './apps-recent.mjs';
@@ -153,7 +154,7 @@ function Body({ ui, wide, touch, close, chosen }) {
       <InputBase
         id="h5-command-input" autoFocus fullWidth value={text} placeholder={t('Search apps, sessions, tasks and settings')} onChange={event => { setText(event.target.value); setSelected(0); }}
         slotProps={{ input: { role: 'combobox', 'aria-label': t('Search'), 'aria-expanded': true, 'aria-controls': 'h5-command-list', 'aria-activedescendant': rows.length ? ROW_ID(active) : undefined, 'aria-autocomplete': 'list', autoComplete: 'off', autoCapitalize: 'none', spellCheck: false, enterKeyHint: 'go' } }}
-        sx={{ flex: '1 1 auto', minWidth: 0, typography: 'body1', fontSize: 18 }}
+        sx={{ flex: '1 1 auto', minWidth: 0, typography: 'body1', fontSize: 18, '& input': { textOverflow: 'ellipsis' } }}
       />
       {text ? <IconButton id="h5-command-clear" {...named(t('Clear'))} onClick={() => { setText(''); setSelected(0); const input = document.getElementById('h5-command-input'); if (input) input.focus(); }} sx={{ color: 'text.secondary' }}><Icon name="close" size={22} /></IconButton> : null}
       {wide && !text ? <Box component="kbd" aria-hidden="true" sx={{ flex: '0 0 auto', px: 1, py: 0.25, borderRadius: 1, bgcolor: 'action.selected', typography: 'caption', color: 'text.secondary', fontFamily: 'inherit' }}>Esc</Box> : null}

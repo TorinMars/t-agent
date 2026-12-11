@@ -23,18 +23,21 @@ export function settingsIdOf(entry) {
 }
 
 // The apps the bar lists, in the registry's order: the apps (not the core entries) that have a screen on the platform, each with whether it is on and pinned.
-// `data`: the answer of GET /api/apps, or null while it is not read or was refused (an older engine): then every app counts as it is by default.
-export function appRows(data, { platform = 'web' } = {}) {
+// `data`: the answer of GET /api/apps, or null while it is not read or was refused (an older engine): then every app counts as it is by default. `android`: the page runs inside
+// the Android app, so the Android-only apps (native screens) are listed after the page's own apps ("Built in step 10"); in a browser they are not there at all (hidden, not off).
+export function appRows(data, { platform = 'web', android = false } = {}) {
   const listed = new Map((data && Array.isArray(data.apps) ? data.apps : []).filter(app => app && typeof app.id === 'string').map(app => [app.id, app]));
-  return appsFor(platform).filter(entry => entry.kind === 'app').map(entry => {
+  const entries = android ? [...appsFor(platform), ...appsFor('android').filter(entry => !entry.platforms.includes(platform))] : appsFor(platform);
+  return entries.filter(entry => entry.kind === 'app').map(entry => {
     const answer = listed.get(entry.id);
     const opensPage = Object.hasOwn(APP_DOORS, entry.id);
     return {
       id: entry.id, title: entry.title, summary: entry.summary, icon: entry.icon, ids: entry.aliases.ids,
       on: answer ? answer.on !== false : entry.default === 'on', pinned: Boolean(answer && answer.pinned),
       pinnable: answer ? answer.pinnable !== false && entry.pinnable : entry.pinnable, canDisable: answer ? answer.can_disable !== false && entry.canDisable : entry.canDisable,
+      // `opens`: 'page' (a screen of the page), 'native' (the Android app's screen: `ui.actions.openNativeApp`) or 'settings' (the app's settings page).
       // `settingsId`: the Settings id of an app that has no page of its own (its tap opens it); `settingsAt`: the one of its settings, also for an app with a page ("App settings" of its menu).
-      opens: opensPage ? 'page' : 'settings', settingsId: opensPage ? null : settingsIdOf(entry), settingsAt: settingsIdOf(entry),
+      opens: opensPage ? 'page' : entry.screen === 'native' ? 'native' : 'settings', settingsId: opensPage ? null : settingsIdOf(entry), settingsAt: settingsIdOf(entry),
     };
   });
 }

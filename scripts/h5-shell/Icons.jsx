@@ -181,6 +181,10 @@ export const DRAWN = {
   // experiment icon has bubbles that blur at 18px; this one stays clear on the tiles and the 20px header.
   // Mouse ball (the ball that comes out of the mouse handle over the terminal): a mouse pointer arrow. The library has no plain pointer.
   mouseBall: 'M7 3v14l3.5-3.2 2.5 5.8 2.3-1-2.5-5.8h4.7z',
+  // T-Music (an Android-only app, apps-registry.mjs): a beamed note. The library's audio icon is a microphone (`voice`) and the player's play is `play`.
+  musicNote: 'M9 18V5.5l11-2V16 M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0z M20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',
+  // Floating ball (an Android-only app): the ball, a ring with a smaller ring inside. `mouseBall` is the page's mouse pointer, not this ball.
+  floatBall: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z M15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0z',
   notebook: 'M9 3h6 M10 3v6.2L4.8 18.4A1.8 1.8 0 0 0 6.4 21h11.2a1.8 1.8 0 0 0 1.6-2.6L14 9.2V3 M7.2 15h9.6',
   // Open in VS Code (the session header's More): "</>". The library's code icon is the boxed prompt already used for the terminal keyboard.
   code: 'M8 7l-5 5 5 5 M16 7l5 5-5 5 M13.5 4.5l-3 15',

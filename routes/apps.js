@@ -1,8 +1,8 @@
 'use strict';
 // The apps of the page: which are on and which are pinned ("Server state" and "Migration" step 3 in docs/design/apps-and-navigation.md;
 // services/apps-enabled.js). Mounted in server.js at /api/apps, behind the session and same-origin gates of /api, like every setting.
-//   GET /api/apps?platform=web|android|ios|mac -> { platform, apps: [{ id, title, summary, icon, kind, platforms, default, on, can_disable, pinnable, pinned }],
-//         pins: { order, bar, rail, max_bar, max_rail } }   the entries of the registry that have a screen on the platform (web by default), core ones always on;
+//   GET /api/apps?platform=web|android|ios|mac[,...] -> { platform, apps: [{ id, title, summary, icon, kind, platforms, default, on, can_disable, pinnable, pinned }],
+//         pins: { order, bar, rail, max_bar, max_rail } }   the entries of the registry that have a screen on the platform (web by default; several joined by commas give the union, the page of the Android app asks `web,android`), core ones always on;
 //         `pins`: the pinned apps that count, in the order of their pin time, `bar` the one of the phone bar, `rail` the (up to three) of the wide rail
 //   PUT /api/apps/:id { on: true | false }                    -> { changed, ...the same }   turn an app on or off for every engine (a core app: 400 APP_CORE)
 //   PUT /api/apps/:id { pinned: true | false, replace?: <id> } -> { changed, ...the same }   pin or unpin (the shared page state key h5-apps-pinned); pinning

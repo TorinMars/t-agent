@@ -162,9 +162,11 @@ function createAppsEnabled({
   seed = false,
 } = {}) {
   const me = () => { try { return identity().instance_id || ''; } catch { return ''; } };
+  // One platform, or several joined by commas (`web,android`: the page inside the Android app lists its own screens and the native ones in one answer); the name is echoed as sent.
   const platformOf = platform => {
     const name = platform === undefined || platform === null || platform === '' ? 'web' : platform;
-    if (!PLATFORMS.includes(name)) throw fault('VALIDATION_FAILED', 'platform must be web, android, ios or mac', 400);
+    const names = typeof name === 'string' ? name.split(',') : [];
+    if (!names.length || names.some(item => !PLATFORMS.includes(item)) || new Set(names).size !== names.length) throw fault('VALIDATION_FAILED', 'platform must be web, android, ios or mac (or several of them joined by commas)', 400);
     return name;
   };
   const known = id => {
@@ -242,7 +244,8 @@ function createAppsEnabled({
     const name = platformOf(platform);
     const seeded = ensureSeeded(owner) || readMarker(owner);
     const pins = pinsView(owner);
-    const apps = registry().appsFor(name).map(entry => ({
+    const names = name.split(',');
+    const apps = registry().REGISTRY.filter(entry => names.some(item => entry.platforms.includes(item))).map(entry => ({
       id: entry.id, title: entry.title, summary: entry.summary, icon: entry.icon, kind: entry.kind, platforms: [...entry.platforms], default: entry.default,
       on: isOn(db, entry.id), can_disable: entry.canDisable, pinnable: entry.pinnable, pinned: pins.order.includes(entry.id),
     }));

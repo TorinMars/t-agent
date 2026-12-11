@@ -16,6 +16,7 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/core/Urls.kt` | Pure. Parsing of http(s) addresses, origins, the form the app keeps addresses in, the typed address, page paths, local network or remote |
 | `app/src/main/java/local/tagent/android/core/Pairing.kt` | Pure. The pairing link `t-agent://pair?d=...` (strict checks of every field, a refusal as a `PairingError`), the countdown, the sign-in address |
 | `app/src/main/java/local/tagent/android/core/OpenLink.kt` | Pure. The app-first link `t-agent://open?to=<page path>` of the engine's handoff page (`GET /open`): the page path it carries and the rule that only a page path of the engine is used |
+| `app/src/main/java/local/tagent/android/core/AppDoors.kt` | Pure. The doors from the page's All apps and search to the native screens of the Android-only apps (T-Music, VPN, Skip ads, Floating ball): the registry id of an `openApp:<id>` message and the App settings item that holds it |
 | `app/src/main/java/local/tagent/android/core/UrlPolicy.kt` | Pure. What stays in the web view and what opens in the browser, the six page messages and who may send them, the camera and microphone rule, download names |
 | `app/src/main/java/local/tagent/android/core/EngineStore.kt` | Pure. The saved engine (name, id, addresses; the main engine, the only one the app works with), its "Sign in to the main engine" flag and the lock and update switch settings over a tiny key-value interface |
 | `app/src/main/java/local/tagent/android/core/Reachability.kt` | Pure state machine (health check, timer and clock injected): which address to use, failover, the offline state, the 5 second recheck (stopped while the app is in the background; no other engine is offered), and the texts of the view |
@@ -158,6 +159,7 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/test/java/local/tagent/android/core/PollWaitTest.kt` | The adaptive wait: growing, a cut at 100 s held for 6 hours without flapping, a silent drop, an older engine's cap, the memory per network |
 | `app/src/test/java/local/tagent/android/core/PowerReportTest.kt` | The Battery section: the record, the lines and what they leave out |
 | `app/src/test/java/local/tagent/android/core/NoticesTest.kt` | The long-poll answer (reset, bad JSON, long fields), channels, ids, back-off, tap targets, the saved seq, address order, start rules |
+| `app/src/test/java/local/tagent/android/core/AppDoorsTest.kt` | The doors to the native screens of the Android-only apps: each registry id to its App settings item, the `openApp:<id>` message body (well-formed ids, malformed bodies) and unknown ids |
 | `app/src/test/java/local/tagent/android/core/OpenLinkTest.kt` | The path rule (valid paths, `//host`, backslash, schemes, encoded forms, too long, the handoff page itself) and the reading of the link |
 | `app/src/test/java/local/tagent/android/core/AlertsTest.kt` | Whether a call rings and vibrates (ringer mode, Do Not Disturb, a blocked channel), and why notices or calls stay quiet, in order of importance |
 | `app/src/test/java/local/tagent/android/core/ApkDeltaTest.kt` | Delta updates on small zip files: a reused entry with other padding, changed, added and stored entries, the signing block, zip64 and data descriptors, out-of-bounds answers, the fallback to the whole file, a wrong hash, resume in the middle of each range |
@@ -254,6 +256,7 @@ The page finds the app by the objects the bridge puts into it (`window.tagentOpe
 | `tagentHaptic` | `light`, `medium`, `strong` | keyboard tap, virtual key, or a 30 ms vibration |
 | `tagentKeyboard` | `hide` | clears focus and hides the keyboard |
 | `tagentApp` | `settings` | shows App settings |
+| `tagentApp` | `openApp:<id>` (`music`, `vpn`, `skip-ads`, `floating-ball`) | opens that native screen at once (the page's All apps, search and Manage apps list these four inside the app); Back returns to the page. An unknown id is ignored and logged. The page sends it only when the user agent has `T-AgentApps/1` |
 | `tagentApp` | `lang:en`, `lang:zh` | the page's language: the app's native screens follow it |
 | `tagentGesture` | `x,y,width,height` (CSS pixels) or `none` | the page's mouse handle: excluded from the system's edge swipe (Back) |
 | `tagentShot` | a 32-character hex id | the page asks for the ball's picture of Send to T-Agent; the answer is its data address (the page side and the button come in a later version) |

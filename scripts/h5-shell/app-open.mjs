@@ -3,12 +3,14 @@
 import { APP_CLOSERS, APP_DOORS } from './command-index.mjs';
 import { noteAppOpened } from './apps-recent.mjs';
 
-// An app's door, or its settings page for an app with no page of its own (`action`: { id, opens, settingsId }, the shape of `actionOf` in command-index.mjs).
+// An app's door, its native screen in the Android app (`opens: 'native'`: h5.js `openNativeApp`), or its settings page for an app with no page of its own (`action`: { id, opens, settingsId },
+// the shape of `actionOf` in command-index.mjs).
 export function openApp(ui, action) {
   const state = ui.get();
   if (state.settingsOpen && ui.actions.closeSettings) ui.actions.closeSettings();
   if (state.attention && state.attention.open && ui.actions.closeAttention) ui.actions.closeAttention();
   if (action.opens === 'page' && ui.actions[APP_DOORS[action.id]]) ui.actions[APP_DOORS[action.id]]();
+  else if (action.opens === 'native' && ui.actions.openNativeApp) ui.actions.openNativeApp(action.id);
   else if (action.settingsId) ui.actions.openSettings(action.settingsId);
   noteAppOpened(action.id);
 }

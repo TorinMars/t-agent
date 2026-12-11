@@ -9,6 +9,7 @@ import { BottomArea, TerminalArea } from './Terminal.jsx';
 import { ColumnStrip, NavRail } from './Columns.jsx';
 import { BottomNav } from './BottomNav.jsx';
 import { DrawerGestures } from './DrawerGestures.jsx';
+import { CommandGestures } from './CommandGestures.jsx';
 import { ListenDock } from './ListenDock.jsx';
 import { PhoneAppGate } from './PhoneAppGate.jsx';
 import { measureTerminalBox, trackTerminalBox } from './terminal-box.mjs';
@@ -18,7 +19,7 @@ import { countRender, useStore, useStoreKeys } from './use-store.mjs';
 import { isApp, shallowEqual } from './store.mjs';
 // Drawn from chunks that are loaded when first opened (lazy-screens.jsx).
 import {
-  AttentionLaterMenu, AttentionPanel, CopyScreen, DesignSheet, MouseBallScreen, FileTreeSheet, PasteScreen, RetainScreen, SettingsDrawer, SwitcherScreen, TaskDialogScreen, StartCommandDialog,
+  AttentionLaterMenu, AttentionPanel, CommandBarScreen, CopyScreen, DesignSheet, MouseBallScreen, FileTreeSheet, PasteScreen, RetainScreen, SettingsDrawer, SwitcherScreen, TaskDialogScreen, StartCommandDialog,
 } from './lazy-screens.jsx';
 import { appScreen } from './apps-screens.jsx';
 
@@ -68,6 +69,7 @@ const OPEN_APPS = [
 // The mouse handle and ball (MouseBall.jsx): what covers or replaces the terminal.
 const BALL_KEYS = ['empty', 'notebook', 'copyText', 'app'];
 const DOCK_KEYS = ['pane', 'wide', 'learnEnabled']; // the Listen mini bar (ListenDock.jsx) reads the rest from listen-dock.mjs
+const COMMAND_KEYS = ['commandBar', 'wide', 'input']; // the open bar reads the rest itself (CommandBar.jsx)
 const SWITCHER_KEYS = ['switcher']; // the open switcher reads the rest itself (Switcher.jsx), so closed it draws nothing on an activity push
 // What the page itself needs: the layout flags and which sheets and dialogs are open.
 const OPEN = state => ({
@@ -91,6 +93,7 @@ const OPEN = state => ({
   newTask: state.newTaskOpen,
   startCommand: Boolean(state.startCommandDialog),
   switcher: Boolean(state.switcher),
+  commandBar: Boolean(state.commandBar),
   ball: !(state.empty || state.notebook || state.copyText !== null || isApp(state, 'maps') || isApp(state, 'learn') || isApp(state, 'protos')), // a terminal is shown: the mouse handle may draw (MouseBall.jsx `covered`)
 });
 
@@ -127,6 +130,8 @@ export function App({ ui }) {
       <TaskDrawer ui={ui} />
       {/* The finger on the Sessions drawer of a phone: the edge swipe that opens it, the drag that closes it, a touch that catches it (DrawerGestures.jsx). */}
       <DrawerGestures ui={ui} />
+      {/* The pull down on the session header that opens the search and command bar (CommandGestures.jsx). */}
+      <CommandGestures ui={ui} />
       {/* The navigation rail of the wide layout, in the single view and above the columns view (Columns.jsx). */}
       <NavRail ui={ui} />
       {/* Its phone counterpart: the bottom navigation of the narrow layout (BottomNav.jsx). */}
@@ -154,6 +159,8 @@ export function App({ ui }) {
       <Lazy open={open.newTask}><Part ui={ui} keys={NEW_TASK_KEYS} part={NewTaskDialog} /></Lazy>
       {/* The session switcher of the single view, over the terminal (Switcher.jsx; opened by the switch button, `#h5-cycle`). */}
       <Lazy open={open.switcher}><Part ui={ui} keys={SWITCHER_KEYS} part={SwitcherScreen} /></Lazy>
+      {/* The search and command bar (CommandBar.jsx; the header's search icon, Ctrl or Cmd+K, the pull down of a phone). */}
+      <Lazy open={open.commandBar}><Part ui={ui} keys={COMMAND_KEYS} part={CommandBarScreen} /></Lazy>
       {/* The mouse handle and ball over the terminal, in both input modes (lazy-screens.jsx `MouseBallScreen`); its chunk is asked for when the first terminal is shown, not at start. */}
       <Lazy open={open.ball}><Part ui={ui} keys={BALL_KEYS} part={MouseBallScreen} /></Lazy>
       <ColumnStrip ui={ui} />

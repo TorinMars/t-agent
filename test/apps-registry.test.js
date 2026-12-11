@@ -112,6 +112,30 @@ test('icons exist in Icons.jsx and the English text has Chinese', async () => {
   }
 });
 
+// Every place that draws a registry icon with `<Icon name={...icon}>` can draw every icon of the entries it shows: an icon that only mail-icons.mjs adds to DRAWN (the Mail
+// app's envelope) counts only where that file imports it (a chunk that does not load it draws an empty square: the Mail tile of the search and command bar once did).
+test('every registry icon resolves to a drawn icon in each place the page draws it', async () => {
+  const { REGISTRY } = await registry();
+  const base = new Set();
+  const source = read('scripts/h5-shell/Icons.jsx');
+  const block = (from, to) => source.slice(source.indexOf(from), source.indexOf(to, source.indexOf(from)));
+  for (const [open, close] of [['export const PATHS = {', '\n};'], ['export const DRAWN = {', '\n};']]) for (const match of block(open, close).matchAll(/^ {2}([A-Za-z0-9]+):/gm)) base.add(match[1]);
+  for (const match of source.matchAll(/^PATHS\.([A-Za-z0-9]+) =/gm)) base.add(match[1]);
+  const mail = new Set([...read('scripts/h5-shell/mail-icons.mjs').matchAll(/^ {2}([A-Za-z0-9]+):/gm)].map(match => match[1]));
+  const places = {
+    'CommandBar.jsx (the tiles and results of the search and command bar)': ['scripts/h5-shell/CommandBar.jsx', REGISTRY.filter(entry => entry.kind === 'app' && entry.platforms.includes('web'))],
+    'AppsManage.jsx (Manage apps)': ['scripts/h5-shell/AppsManage.jsx', REGISTRY.filter(entry => entry.kind === 'app' && entry.platforms.includes('web'))],
+    'BottomNav.jsx (the bar)': ['scripts/h5-shell/BottomNav.jsx', REGISTRY.filter(entry => entry.nav && entry.platforms.includes('web'))],
+    'Columns.jsx (the rail)': ['scripts/h5-shell/Columns.jsx', REGISTRY.filter(entry => entry.nav && entry.platforms.includes('web'))],
+  };
+  for (const [place, [file, entries]] of Object.entries(places)) {
+    const text = read(file);
+    assert.match(text, /<Icon [^>]*name=\{[^}]*icon/, `${place} draws registry icons`);
+    const known = new Set([...base, ...(/import '\.\/mail-icons\.mjs'/.test(text) ? mail : [])]);
+    for (const entry of entries) assert.ok(known.has(entry.icon), `${place}: the icon "${entry.icon}" of ${entry.id} is drawn there (import './mail-icons.mjs' for the Mail icons)`);
+  }
+});
+
 test('settings, tcli groups, usage surfaces and test areas of the entries exist', async () => {
   const { REGISTRY } = await registry();
   const { PARTS } = await import('../scripts/h5-shell/settings-tabs.mjs');

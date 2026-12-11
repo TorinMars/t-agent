@@ -71,6 +71,8 @@ export const AttentionPanel = screen(() => import('./screen-attention.jsx'), 'At
 export const AttentionLaterMenu = screen(() => import('./screen-attention.jsx'), 'AttentionLater', state => Boolean(state.attentionLater), ui => ui.actions.closeAttentionLater && ui.actions.closeAttentionLater());
 export const DesignSheet = screen(() => import('./screen-design.jsx'), 'DesignSheet', state => Boolean(state.design && state.design.open), ui => ui.actions.closeDesign && ui.actions.closeDesign());
 export const FileTreeSheet = screen(() => import('./screen-files.jsx'), 'FileTreeSheet', state => Boolean(state.files && state.files.open), ui => ui.actions.closeFiles && ui.actions.closeFiles());
+// The search and command bar (CommandBar.jsx), opened by the header's search icon, Ctrl or Cmd+K and the pull down of a phone.
+export const CommandBarScreen = screen(() => import('./screen-command.jsx'), 'CommandBar', state => Boolean(state.commandBar), ui => ui.actions.closeCommandBar && ui.actions.closeCommandBar());
 export const SwitcherScreen = screen(() => import('./screen-switcher.jsx'), 'Switcher', state => Boolean(state.switcher), ui => ui.actions.closeSwitcher && ui.actions.closeSwitcher());
 // The Recent tab of the task list (TaskDrawer.jsx draws it only while the tab is chosen); nothing to close after a failed load.
 export const RecentScreen = screen(() => import('./screen-recent.jsx'), 'RecentList', () => true, () => {});
@@ -131,6 +133,7 @@ const OPENERS = [
   ['#h5-design, #h5-commands-docs, #h5-files-design', DesignSheet],
   ['#h5-design-files', FileTreeSheet],
   ['#h5-cycle', SwitcherScreen],
+  ['#h5-search', CommandBarScreen],
   ['#h5-tab-recent', RecentScreen],
   ['#h5-nav-learn, #h5-bnav-learn', LearnScreen],
   ['#h5-nav-protos, #h5-bnav-protos, #h5-tasks-protos', PrototypesScreen],

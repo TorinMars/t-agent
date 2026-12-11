@@ -69,7 +69,7 @@ remove and the card that grew into the page. A column of the multi-column view k
 - **Keys** (a computer; the sheet holds the focus, one Tab stop): Up / Down move the selection and wrap (`moveSelection`), Home / End jump, Enter opens
   the selected row, Delete or Backspace removes it (not the current session; `selectionAfterRemove` hands the selection to the row that took its place),
   Escape closes.
-- **Shortcut** (2026-12-01, B3 of the interaction pass, h5.js next to Cmd/Ctrl+K): **Cmd+J** on Apple systems, **Ctrl+J** elsewhere opens and closes the
+- **Shortcut** (2026-12-01, B3 of the interaction pass, h5.js next to Cmd/Ctrl+K, which opens the search and command bar): **Cmd+J** on Apple systems, **Ctrl+J** elsewhere opens and closes the
   sheet of the single view, with a hardware keyboard or a pointer (`deskKeys`). Ctrl+J is the terminal's line feed, so the rule of Cmd/Ctrl+K applies:
   on other systems Ctrl+J works only while the focus is outside the terminal (`.xterm`), and **Ctrl+Shift+J** works anywhere (it is also DevTools' key
   in some browsers; the page prevents it when it gets the key). On a Mac Ctrl+J is never taken. It does nothing with a dialog, drawer or the copy view open

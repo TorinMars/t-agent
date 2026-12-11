@@ -78,6 +78,7 @@
 | Previous / next month (T-Attention calendar) | right | 4767011 | `treeChevron`, 18px, turned 180 degrees for previous |
 | New event (T-Attention calendar, the phone's floating button) | plus | (as Add) | `add`, 24px, in an MD2 `Fab` |
 | Search (T-Attention header; the search view's field, decorative) | search | 6598347 | `search`, 22px in the header, 20px in the field |
+| Search (the session header's `#h5-search`, which opens the search and command bar; the bar's field) | search | 6598347 | `search`, 22px; the pull-down hint draws it at 22px; the bar's rows use the icon of their app, `terminalKeyboard` (session), `folder` (task) and `setting` (setting) |
 | Back / Clear / Close (T-Attention search) | arrow-left / close | (as Back / Close) | `back` 22px, `close` 18px (clear) and 22px (close) |
 | Previous / next year, week, day (T-Attention calendar) | right | 4767011 | `treeChevron`, as previous / next month |
 | Reload (file tree header) | reload | 4765852 | `reload` |

@@ -4013,8 +4013,8 @@
   // A dialog, a temporary drawer (task sheet, settings, menus) or the copy view is open: keys belong to it.
   const modalOpen = () => Boolean(document.querySelector('.MuiModal-root:not(.MuiModal-hidden), dialog[open]')) || ui.get().copyText !== null || Boolean(ui.get().switcher);
   const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'NumLock', 'ScrollLock', 'Fn', 'FnLock', 'Hyper', 'Super', 'OS', 'AltGraph', 'Dead', 'Unidentified', 'Process', 'Compose']);
-  // Cmd+K (Apple) or Ctrl+K (others) focuses the session search; on a wide screen a folded sidebar comes back first. Inside the terminal, Ctrl+K stays the
-  // shell's own key (kill to the end of the line), so on other systems it works only outside the terminal.
+  // Cmd+K (Apple) or Ctrl+K (others) opens (and closes) the search and command bar; in a column of the multi-column view it still focuses the session search, and on a wide screen
+  // a folded sidebar comes back first. Inside the terminal, Ctrl+K stays the shell's own key (kill to the end of the line), so on other systems it works only outside the terminal.
   document.addEventListener('keydown', event => {
     if (mindmap || !deskKeys() || event.defaultPrevented || event.repeat || event.shiftKey || event.altKey || (event.key || '').toLowerCase() !== 'k') return; // the mind map view keeps its keys
     if (APPLE ? !(event.metaKey && !event.ctrlKey) : !(event.ctrlKey && !event.metaKey)) return;
@@ -4022,6 +4022,8 @@
     if (document.querySelector('dialog[open]') || ui.get().copyText !== null) return;
     event.preventDefault();
     event.stopPropagation();
+    // The top page: the search and command bar ("Built in step 4" in docs/design/apps-and-navigation.md; it finds apps, sessions, tasks and settings); a column keeps the task list's search.
+    if (!PANE && ui.actions.toggleCommandBar) { ui.actions.toggleCommandBar({ how: 'key' }); return; }
     ui.actions.openTasks();
     const focusSearch = (tries = 0) => {
       const box = $('h5-task-search-input');

@@ -33,6 +33,8 @@ export const BUILT_IN = Object.freeze({
   't-agent-vscode': { title: 'VS Code extension', settings: [], device: ['vscode-install'] },
 });
 export const RULES_PAGE_ID = 'rules';
+// The page "Manage apps" (AppsManage.jsx): the apps of the registry with their switches. A page of the Plugin market group like the rules, opened by its row above the tabs.
+export const APPS_PAGE_ID = 'apps';
 export const KIND_TEXT = { feature: 'Built into T-Agent', listener: 'Listener', notifier: 'Notifier', vscode: 'VS Code extension' };
 export const MARKET_KINDS = Object.freeze([
   { key: '', label: 'All' }, { key: 'feature', label: 'Features' }, { key: 'listener', label: 'Listeners' }, { key: 'notifier', label: 'Notifiers' }, { key: 'vscode', label: 'VS Code extensions' },
@@ -44,6 +46,7 @@ export const isFeature = id => Boolean(featureOf(id));
 // The title of a page: a feature's or a built-in plugin's own words (translated), else the plugin's name (not translated: `translate` false).
 export function pageTitle(id, { t = plain } = {}) {
   if (id === RULES_PAGE_ID) return { text: t('Message and call rules'), translate: true };
+  if (id === APPS_PAGE_ID) return { text: t('Manage apps'), translate: true };
   const feature = featureOf(id);
   if (feature) return { text: t(feature.title), translate: true };
   if (BUILT_IN[id]) return { text: t(BUILT_IN[id].title), translate: true };
@@ -192,6 +195,7 @@ export function pageSections(entry) {
 
 // The page a part of settings-tabs.mjs lives in, for a deep link (`ui.actions.openSettings(<part>)`), or '' for a part of no page.
 export function pageOfPart(part) {
+  if (part === 'apps-manage') return APPS_PAGE_ID;
   for (const feature of FEATURES) if (feature.settings.includes(part) || feature.device.includes(part)) return feature.id;
   for (const [name, page] of Object.entries(BUILT_IN)) if (page.settings.includes(part) || page.device.includes(part)) return name;
   return '';

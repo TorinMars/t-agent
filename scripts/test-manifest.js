@@ -144,11 +144,11 @@ module.exports = {
     },
     {
       name: 'plugins-and-tools',
-      sources: [H + 'Plugin*.jsx', H + 'plugin*.mjs', H + 'DevicePlugins.jsx', 'services/plugins-everywhere.js', 'routes/plugin-market.js', H + 'MarketDialogs.jsx', H + 'market-model.mjs', H + 'VscodeInstall.jsx', H + 'vscode-install-model.mjs', H + 'NotifierSettings.jsx', H + 'BrowserExtSettings.jsx',
+      sources: [H + 'Plugin*.jsx', H + 'plugin*.mjs', H + 'AppsManage.jsx', H + 'apps-manage.mjs', 'services/apps-enabled.js', 'routes/apps.js', H + 'DevicePlugins.jsx', 'services/plugins-everywhere.js', 'routes/plugin-market.js', H + 'MarketDialogs.jsx', H + 'market-model.mjs', H + 'VscodeInstall.jsx', H + 'vscode-install-model.mjs', H + 'NotifierSettings.jsx', H + 'BrowserExtSettings.jsx',
         H + 'browser-ext-model.mjs', H + 'BrowserSites.jsx', H + 'AgentSkillsSettings.jsx', H + 'WantedSkills.jsx', H + 'wanted-skills.mjs', H + 'ClaudeCodeSettings.jsx', H + 'SharedRules.jsx', H + 'MacApp.jsx', H + 'IphoneApp.jsx', H + 'AndroidApp.jsx', H + 'AppsGroup.jsx', H + 'PhoneAppGate.jsx', H + 'phone-apps.mjs', 'middleware/phone-apps-main-only.js', 'services/vpn.js', 'routes/vpn.js', 'services/vpn-core*.js', 'routes/vpn-engine-core.js', 'scripts/vpn-core.json', 'services/android-skip-rules.js', 'routes/android-skip-rules.js', 'lib/skip-rules*.js', 'lib/safe-fetch.js', H + 'AndroidPhones.jsx', H + 'android-phones-model.mjs', 'services/android-notices.js', 'routes/android-notices.js', 'services/engine-events.js', H + 'AppPairing.jsx', H + 'VscodeLaunch.jsx',
         H + 'screen-vscode.jsx', H + 'MouseBall.jsx', H + 'mouse-ball-model.mjs', H + 'screen-mouse-ball.jsx', 'services/browser-*.js', 'routes/browser-*.js', 'services/agent-skills.js', 'services/agent-skills-wanted.js',
         'routes/agent-skills.js', 'services/shared-rules.js', 'routes/shared-rules.js', 'routes/claude-code.js', 'lib/claude-managed.js', 'services/vscode-*.js', 'routes/vscode-*.js', 'services/mac-app-autobuild.js', 'plugins/**', 'apps/macos/**', 'apps/ios/**', 'scripts/ios-app/**', 'apps/android/**', 'scripts/android-app/**', 'services/android-apk.js', 'services/app-pairing.js', 'public/js/app-pair.js', 'public/app-pair.html'],
-      tests: ['scripts/test-h5-market-browser.cjs', 'scripts/test-h5-notifier-browser.cjs', 'scripts/test-h5-browser-ext-browser.cjs', 'scripts/test-h5-agent-skills-browser.cjs', 'scripts/test-h5-shared-rules-browser.cjs', 'scripts/test-h5-claude-code-browser.cjs',
+      tests: ['scripts/test-h5-market-browser.cjs', 'scripts/test-h5-apps-manage-browser.cjs', 'scripts/test-h5-notifier-browser.cjs', 'scripts/test-h5-browser-ext-browser.cjs', 'scripts/test-h5-agent-skills-browser.cjs', 'scripts/test-h5-shared-rules-browser.cjs', 'scripts/test-h5-claude-code-browser.cjs',
         'scripts/test-h5-mac-app-browser.cjs', 'scripts/test-h5-iphone-app-browser.cjs', 'scripts/test-h5-android-app-browser.cjs', 'scripts/test-h5-phone-apps-main-browser.cjs', 'scripts/test-h5-vscode-browser.cjs', 'scripts/test-h5-mouse-ball-browser.cjs',
         'scripts/test-h5-telegram-relay-browser.cjs'],
     },
@@ -219,14 +219,14 @@ module.exports = {
     },
     {
       name: 'navigation-and-dialogs',
-      sources: [H + 'BottomNav.jsx', H + 'apps-registry.mjs', H + 'apps-screens.jsx', H + 'Notice.jsx', H + 'notices-model.mjs', H + 'screen-dialogs.jsx', H + 'Engines.jsx', H + 'Header.jsx', 'public/offline.html', 'public/js/offline.js', 'services/page-*.js', 'routes/page-state.js',
+      sources: [H + 'BottomNav.jsx', H + 'apps-registry.mjs', 'lib/apps-registry.mjs', H + 'apps-screens.jsx', H + 'Notice.jsx', H + 'notices-model.mjs', H + 'screen-dialogs.jsx', H + 'Engines.jsx', H + 'Header.jsx', H + 'CommandBar.jsx', H + 'CommandGestures.jsx', H + 'command-index.mjs', H + 'command-pull.mjs', H + 'apps-recent.mjs', H + 'screen-command.jsx', 'public/offline.html', 'public/js/offline.js', 'services/page-*.js', 'routes/page-state.js',
         'lib/access-gate.js'],
       tests: ['scripts/test-h5-bottom-nav-browser.cjs', 'scripts/test-h5-nav-rail-browser.cjs', 'scripts/test-h5-phone-header-browser.cjs', 'scripts/test-h5-notices-browser.cjs',
         'scripts/test-h5-lazy-screens-browser.cjs', 'scripts/test-h5-touch-targets-browser.cjs', 'scripts/test-h5-phone-targets-browser.cjs', 'scripts/test-h5-dialog-pattern-browser.cjs', 'scripts/test-h5-create-dialogs-browser.cjs',
         'scripts/test-h5-browser.cjs', 'scripts/test-h5-pc-browser.cjs', 'scripts/test-h5-phase2-browser.cjs', 'scripts/test-h5-phase3-browser.cjs', 'scripts/test-h5-load-browser.cjs',
         'scripts/test-h5-render-count-browser.cjs', 'scripts/test-h5-presence-browser.cjs', 'scripts/test-offline-view-browser.cjs', 'scripts/test-session-redirect-browser.cjs',
         'scripts/test-h5-updated-notice-browser.cjs', 'scripts/test-h5-cycle-browser.cjs', 'scripts/test-h5-assets-browser.cjs', 'scripts/test-h5-entry-same-browser.cjs',
-        'scripts/test-h5-link-shared-browser.cjs'],
+        'scripts/test-h5-link-shared-browser.cjs', 'scripts/test-h5-command-browser.cjs'],
     },
     {
       // The bottom sheets that follow the finger ("Bottom sheets" in docs/design/page-dialogs.md) and the sheets built on them.

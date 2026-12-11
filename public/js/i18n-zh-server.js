@@ -1490,4 +1490,16 @@ I18n.add({
   "The mailbox is busy; try again in a moment": "邮箱正忙，请稍后再试",
   "The mail request failed": "邮件请求失败",
   "Mail accounts live on the main engine": "邮箱账号保存在主引擎上",
+  // The apps of the page (routes/apps.js, services/apps-enabled.js; "Migration" step 3 in docs/design/apps-and-navigation.md)
+  "There is no app with that id": "没有这个应用",
+  "This app is part of T-Agent and cannot be turned off": "这个应用是 T-Agent 的一部分，不能关闭",
+  "This app cannot be pinned": "这个应用不能固定",
+  "This app is off: turn it on to pin it": "这个应用已关闭，请先打开再固定",
+  "At most 3 apps can be pinned: unpin one first": "最多固定 3 个应用，请先取消固定一个",
+  "on must be true or false": "“开关”必须是开或关",
+  "pinned must be true or false": "“固定”必须是是或否",
+  "replace names the pinned app to drop, with pinned: true": "“替换”只能和“固定”一起用，并且要写明被取消固定的应用",
+  "Send on (true or false) or pinned (true or false), not both and not neither": "每次只能改“开关”或“固定”其中一项",
+  "platform must be web, android, ios or mac": "平台必须是 web、android、ios 或 mac",
+  "The apps could not be changed": "无法修改应用",
 });

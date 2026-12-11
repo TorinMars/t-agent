@@ -25,6 +25,7 @@ import { AGENTS, BACKENDS, CHOICES, backendOf, createOptions, failureText, keyMi
 import { CHOICE_KEY, choiceOf, choiceStep, rowBackend, rowCaption, rowRuns, resumeRuns, stepChoice } from './new-session-backend.mjs';
 import { RECENT_MAX, editRecent, noteRecent, parseRecent, pruneRecent, recentKey } from './recent-sessions.mjs';
 import { startColumns } from './Columns.jsx';
+import { startAppsRecent } from './apps-recent.mjs';
 // Settings, with the Plugin market and its plugin pages, is a chunk of its own (screen-settings.jsx), loaded when Settings first opens (lazy-screens.jsx).
 import { preloadOnIntent } from './lazy-screens.jsx';
 import { startUsageTracking } from './usage-track.mjs';
@@ -195,6 +196,19 @@ ui.actions.toggleSidebar = () => {
   if (collapsed && menu && (menu.rename || menu.anchor)) ui.actions.menuCancel();
   ui.set({ sidebarCollapsed: collapsed });
 };
+
+// The search and command bar (CommandBar.jsx, a lazy chunk; "Built in step 4" in docs/design/apps-and-navigation.md): `state.commandBar` is `{ seq }` while it is open. The top page
+// only: a column of the multi-column view has none (its Ctrl/Cmd+K and header are the single view's). `openCommandBar` opens it (and does nothing when it is open), `toggleCommandBar`
+// is Ctrl or Cmd+K, which closes it too. Each app that comes to the front is noted for the Recent apps of its empty state (apps-recent.mjs).
+let commandSeq = 0;
+ui.actions.openCommandBar = options => {
+  if (paneId || ui.get().commandBar) return;
+  if (ui.get().needsOpen && ui.actions.closeNeeds) ui.actions.closeNeeds(); // the Needs you sheet and the search take turns (needs-sheet-state.mjs)
+  ui.set({ commandBar: { seq: ++commandSeq, how: options && options.how ? String(options.how) : 'icon' } });
+};
+ui.actions.closeCommandBar = () => { if (ui.get().commandBar) ui.set({ commandBar: null }); };
+ui.actions.toggleCommandBar = options => { if (ui.get().commandBar) ui.actions.closeCommandBar(); else ui.actions.openCommandBar(options); };
+if (!paneId) startAppsRecent(ui);
 
 // Folded or unfolded on another device: this page follows.
 onShared(() => { const collapsed = readCollapsed(); if (collapsed !== ui.get().sidebarCollapsed) ui.set({ sidebarCollapsed: collapsed }); });

@@ -1,4 +1,4 @@
-// The registry of destinations and apps (scripts/h5-shell/apps-registry.mjs, apps-screens.jsx): "The registry" and "Migration" (step 1) in
+// The registry of destinations and apps (lib/apps-registry.mjs, scripts/h5-shell/apps-screens.jsx): "The registry" and "Migration" (step 1) in
 // docs/design/apps-and-navigation.md. It scans sources the way test/local-storage-keys.test.js does; the page's rail and bottom bar are built from it.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -9,7 +9,7 @@ const vm = require('node:vm');
 const ROOT = path.join(__dirname, '..');
 const SHELL = path.join(ROOT, 'scripts', 'h5-shell');
 const read = file => fs.readFileSync(path.join(ROOT, file), 'utf8');
-const registry = () => import('../scripts/h5-shell/apps-registry.mjs');
+const registry = () => import('../lib/apps-registry.mjs');
 const columns = () => import('../scripts/h5-shell/columns.mjs');
 
 // The names Icons.jsx draws: its PATHS, the PATHS added below it, its DRAWN, and the DRAWN added by mail-icons.mjs.
@@ -109,6 +109,30 @@ test('icons exist in Icons.jsx and the English text has Chinese', async () => {
     assert.ok(icons.has(entry.icon), `${entry.id}: icon ${entry.icon} is in Icons.jsx`);
     assert.ok(zh.has(entry.title), `${entry.id}: "${entry.title}" has Chinese text in public/js/i18n-zh-ui.js`);
     assert.ok(zh.has(entry.summary), `${entry.id}: "${entry.summary}" has Chinese text in public/js/i18n-zh-ui.js`);
+  }
+});
+
+// Every place that draws a registry icon with `<Icon name={...icon}>` can draw every icon of the entries it shows: an icon that only mail-icons.mjs adds to DRAWN (the Mail
+// app's envelope) counts only where that file imports it (a chunk that does not load it draws an empty square: the Mail tile of the search and command bar once did).
+test('every registry icon resolves to a drawn icon in each place the page draws it', async () => {
+  const { REGISTRY } = await registry();
+  const base = new Set();
+  const source = read('scripts/h5-shell/Icons.jsx');
+  const block = (from, to) => source.slice(source.indexOf(from), source.indexOf(to, source.indexOf(from)));
+  for (const [open, close] of [['export const PATHS = {', '\n};'], ['export const DRAWN = {', '\n};']]) for (const match of block(open, close).matchAll(/^ {2}([A-Za-z0-9]+):/gm)) base.add(match[1]);
+  for (const match of source.matchAll(/^PATHS\.([A-Za-z0-9]+) =/gm)) base.add(match[1]);
+  const mail = new Set([...read('scripts/h5-shell/mail-icons.mjs').matchAll(/^ {2}([A-Za-z0-9]+):/gm)].map(match => match[1]));
+  const places = {
+    'CommandBar.jsx (the tiles and results of the search and command bar)': ['scripts/h5-shell/CommandBar.jsx', REGISTRY.filter(entry => entry.kind === 'app' && entry.platforms.includes('web'))],
+    'AppsManage.jsx (Manage apps)': ['scripts/h5-shell/AppsManage.jsx', REGISTRY.filter(entry => entry.kind === 'app' && entry.platforms.includes('web'))],
+    'BottomNav.jsx (the bar)': ['scripts/h5-shell/BottomNav.jsx', REGISTRY.filter(entry => entry.nav && entry.platforms.includes('web'))],
+    'Columns.jsx (the rail)': ['scripts/h5-shell/Columns.jsx', REGISTRY.filter(entry => entry.nav && entry.platforms.includes('web'))],
+  };
+  for (const [place, [file, entries]] of Object.entries(places)) {
+    const text = read(file);
+    assert.match(text, /<Icon [^>]*name=\{[^}]*icon/, `${place} draws registry icons`);
+    const known = new Set([...base, ...(/import '\.\/mail-icons\.mjs'/.test(text) ? mail : [])]);
+    for (const entry of entries) assert.ok(known.has(entry.icon), `${place}: the icon "${entry.icon}" of ${entry.id} is drawn there (import './mail-icons.mjs' for the Mail icons)`);
   }
 });
 
@@ -252,7 +276,8 @@ test('the store has no open flag for an app: only state.app and the flags of the
   const source = read('scripts/h5-shell/store.mjs');
   const initial = source.slice(source.indexOf('export const initialState'));
   const flags = [...initial.matchAll(/^ {2}([a-zA-Z]+Open):/gm)].map(match => match[1]).sort();
-  assert.deepEqual(flags, ['newTaskOpen', 'settingsOpen', 'tasksOpen'], 'a new app adds no `<name>Open` flag (learnOpen, protoOpen, mindmapOpen and mailOpen are state.app)');
+  // needsOpen is the Needs you sheet: a core sheet of the page (NeedsSheet.jsx), not an app.
+  assert.deepEqual(flags, ['needsOpen', 'newTaskOpen', 'settingsOpen', 'tasksOpen'], 'a new app adds no `<name>Open` flag (learnOpen, protoOpen, mindmapOpen and mailOpen are state.app)');
   assert.match(initial, /^ {2}app: null,/m);
   assert.doesNotMatch(initial, /^ {2}(learn|proto|mail)Target:/m, 'the target of an app is state.app.target');
   const h5 = read('public/js/h5.js');

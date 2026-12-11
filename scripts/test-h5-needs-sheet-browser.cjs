@@ -180,10 +180,17 @@ async function phoneChecks(browser) {
   await drag(page, cdp, BAR, { x: 330, y: BAR.y }, { steps: 6 });
   assert.equal(await needsOpen(page), false, 'down and sideways on the bar open nothing');
 
+  // The two gestures of the phone do not collide: a pull down on the header (the search's) never opens the sheet, a swipe up on the bar (the sheet's) never opens the search.
+  await drag(page, cdp, { x: 195, y: 40 }, { x: 195, y: 260 });
+  await page.waitForTimeout(300);
+  assert.equal(await needsOpen(page), false, 'a pull down on the header does not open the sheet');
+  if (await page.evaluate(() => Boolean(window.H5UI.get().commandBar))) await page.evaluate(() => window.H5UI.actions.closeCommandBar());
+  await page.waitForFunction(() => !window.H5UI.get().commandBar && !document.querySelector('.MuiModal-root:not(.MuiModal-hidden)'));
   // A slow swipe up on the bar opens the sheet at its half stop.
   await drag(page, cdp, BAR, { x: 195, y: 380 });
   await page.waitForFunction(() => window.H5UI.get().needsOpen);
   await page.locator(BODY).waitFor({ state: 'visible' });
+  assert.equal(await page.evaluate(() => Boolean(window.H5UI.get().commandBar)), false, 'a swipe up on the bar does not open the search');
   const half = await still(page);
   assert.equal(await stopOf(page), 'half');
   assert.ok(Math.abs(half - 844 * 0.56 * 0 - (844 - 0.56 * 844)) <= 2, `the half stop: the sheet is 56% of the screen (top ${half})`);
@@ -454,6 +461,26 @@ async function wideChecks(browser) {
   await page.waitForFunction(() => window.H5UI.get().attention.open);
   await page.waitForFunction(() => !window.H5UI.get().needsOpen);
   await page.evaluate(() => window.H5UI.actions.closeAttention());
+  // The search and command bar (Ctrl or Cmd+K) and this sheet do not collide: each shortcut works alone, the search closes the sheet, and the sheet's shortcut leaves the open search alone.
+  await page.waitForTimeout(400);
+  const search = apple ? 'Meta+K' : 'Control+K';
+  await page.keyboard.press(search);
+  await page.waitForFunction(() => window.H5UI.get().commandBar);
+  await page.keyboard.press(combo);
+  await page.waitForTimeout(300);
+  assert.equal(await needsOpen(page), false, 'the sheet\'s shortcut does nothing over the search');
+  assert.equal(await page.evaluate(() => Boolean(window.H5UI.get().commandBar)), true, 'the search stays');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !window.H5UI.get().commandBar);
+  await page.waitForTimeout(400);
+  await page.keyboard.press(combo);
+  await page.waitForFunction(() => window.H5UI.get().needsOpen);
+  await page.locator(panel).waitFor({ state: 'visible' });
+  await page.evaluate(() => window.H5UI.actions.openCommandBar({ how: 'icon' }));
+  await page.waitForFunction(() => window.H5UI.get().commandBar && !window.H5UI.get().needsOpen);
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !window.H5UI.get().commandBar);
+  await page.waitForTimeout(400);
   // "N working" opens the page.
   await page.evaluate(() => window.H5UI.actions.openNeeds());
   await page.locator('#h5-needs-working').click();

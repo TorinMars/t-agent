@@ -15,6 +15,7 @@ import { needsTotal } from './attention-browser-requests.mjs';
 import { Pill, PulseBadge, named, t } from './common.jsx';
 import { TOUCH } from './theme.mjs';
 import { Icon } from './Icons.jsx';
+import './mail-icons.mjs'; // adds the envelope icons of the Mail app to the registry's icons ("UI icons" in docs/design/page-ui-icons.md)
 import { DeviceTag } from './TaskDrawer.jsx';
 import { BackendBadge } from './BackendBadge.jsx';
 import { UpdateButton } from './Update.jsx';

@@ -299,6 +299,8 @@ app.use('/api/bookmarks', require('./routes/bookmarks'));
 app.use('/api/agent-skills', require('./routes/agent-skills').createAgentSkillsRouter());
 // The plugins of the market installed on every linked engine (routes/plugin-market.js, services/plugins-everywhere.js).
 app.use('/api/plugin-market', require('./routes/plugin-market').createPluginMarketRouter());
+// Which apps are on and which are pinned to the bar and the rail (routes/apps.js, services/apps-enabled.js, "Migration" step 3 in docs/design/apps-and-navigation.md).
+app.use('/api/apps', require('./routes/apps').createAppsRouter());
 app.use('/api/attention/widget/settings', attentionWidgetRoutes.settings);
 app.use('/api/attention', attentionRoutes.router);
 // The same service instance as /v1/mindmaps (routes/engine-v1.js), so writes of one map run one at a time whichever path they come in by.
@@ -421,6 +423,8 @@ app.use('/api/public-address', require('./routes/public-address').createPublicAd
     ['/shared-rules', require('./routes/shared-rules').createSharedRulesRouter({ requireAuth: noAuth, clientOrigin: noAuth })],
     // The list of plugins every engine installs (its table entries in lib/main-settings-routes.js).
     ['/plugin-market', require('./routes/plugin-market').createPluginMarketRouter({ requireAuth: noAuth, clientOrigin: noAuth })],
+    // Which apps are on (its table entries in lib/main-settings-routes.js).
+    ['/apps', require('./routes/apps').createAppsRouter({ requireAuth: noAuth, clientOrigin: noAuth })],
     // The T-Attention tasks the main engine serves to the other engines' pages, commands and listeners (services/attention-main.js): the item routes of /attention.
     ['/attention-home', require('./routes/attention-home').createAttentionHomeRouter({ items: () => attentionRoutes.router, main: require('./services/attention-main').getAttentionMain() })],
     // The person's own data the main engine serves to the others' pages (services/personal-home.js): the mind maps, through the same router as /api/mindmaps.

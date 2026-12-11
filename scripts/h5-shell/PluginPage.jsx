@@ -20,9 +20,10 @@ import { BrowserExtSection } from './BrowserExtSettings.jsx';
 import { GuideSection, SummarySettings } from './AttentionSettings.jsx';
 import { MailSection } from './MailSettings.jsx';
 import { LearnEnabledSection } from './LearnEnabledSettings.jsx';
+import { AppsManage } from './AppsManage.jsx';
 import { WidgetSettings } from './AttentionWidgetSettings.jsx';
 import { ListenerPage, NotifierSettings, PluginRow, RulesContent, RulesRow, VscodeBlock } from './PluginSettings.jsx';
-import { KIND_TEXT, RULES_PAGE_ID, deviceRows, pageSections, pageTitle } from './plugin-catalog.mjs';
+import { APPS_PAGE_ID, KIND_TEXT, RULES_PAGE_ID, deviceRows, pageSections, pageTitle } from './plugin-catalog.mjs';
 
 // The page of one plugin of the Plugin market ("The plugin page" in docs/design/plugin-market.md), drawn over the Settings page: full screen on a phone,
 // a dialog on a computer, as its own modal (Escape and the phone's back button close it through back.mjs; the list keeps its tab and scroll position
@@ -179,7 +180,8 @@ const SectionTitle = ({ id, children }) => <Typography id={id} variant="overline
 
 export function PluginPage({ id, ctx, onBack, onOpen }) {
   const rules = id === RULES_PAGE_ID;
-  const entry = rules ? null : ctx.entries.find(item => item.id === id) || null;
+  const apps = id === APPS_PAGE_ID; // Manage apps: a page of its own, like the rules
+  const entry = rules || apps ? null : ctx.entries.find(item => item.id === id) || null;
   const sections = pageSections(entry);
   const title = pageTitle(id, { t });
   const titleId = `h5-plugin-page-title-${id.replace(/[^a-z0-9-]/g, '-')}`;
@@ -196,7 +198,8 @@ export function PluginPage({ id, ctx, onBack, onOpen }) {
       </AppBar>
       <Box className="h5-plugin-page-body" sx={{ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 2, p: 2 }}>
         {rules ? <><ScopeLabel id="notify-rules" scope="shared" sx={{ alignSelf: 'flex-start' }} /><RulesContent onChanged={ctx.reload} /></> : null}
-        {!rules && !entry ? <Hint>{ctx.loaded ? t('This plugin was not found on this Client.') : t('Loading…')}</Hint> : null}
+        {apps ? <AppsManage ctx={ctx} /> : null}
+        {!rules && !apps && !entry ? <Hint>{ctx.loaded ? t('This plugin was not found on this Client.') : t('Loading…')}</Hint> : null}
         {entry ? (
           <>
             <About entry={entry} sections={sections} ctx={ctx} />

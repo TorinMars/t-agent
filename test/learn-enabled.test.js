@@ -44,7 +44,8 @@ test('Learn is on by default; off stores { enabled: false } and on removes the r
   assert.equal(learnEnabled.setEnabled(db, true), true);
   assert.equal(learnEnabled.isEnabled(db), true);
   assert.equal(db.prepare('SELECT COUNT(*) FROM system_state WHERE key = ?').pluck().get(learnEnabled.KEY), 0, 'the row is gone again');
-  assert.deepEqual(heard, ['learn-enabled', 'learn-enabled']);
+  // The switch is also the app `learn` of the apps list (services/apps-enabled.js): each change tells that group too.
+  assert.deepEqual(heard, ['apps-enabled', 'learn-enabled', 'apps-enabled', 'learn-enabled']);
   for (const bad of ['no', 0, 1, null, undefined, {}]) {
     assert.throws(() => learnEnabled.setEnabled(db, bad), error => error.code === 'VALIDATION_FAILED' && error.statusCode === 400, String(bad));
   }
@@ -57,9 +58,11 @@ test('the settings sync group learn-enabled round-trips, clears and refuses a ba
   assert.equal(learnEnabled.exportForSync({ db }), null, 'on: nothing stored');
   learnEnabled.importFromSync({ db }, 'owner', { enabled: false });
   assert.equal(learnEnabled.isEnabled(db), false);
+  assert.equal(require('../services/apps-enabled').isOn(db, 'learn'), false, 'the app learn of the apps list follows (test/apps-enabled.test.js has the rest)');
   assert.deepEqual(learnEnabled.exportForSync({ db }), { enabled: false });
   learnEnabled.importFromSync({ db }, 'owner', null);
   assert.equal(learnEnabled.isEnabled(db), true);
+  assert.equal(require('../services/apps-enabled').isOn(db, 'learn'), true);
   learnEnabled.importFromSync({ db }, 'owner', { enabled: true });
   assert.equal(learnEnabled.exportForSync({ db }), null, 'an explicit on is the same as none');
   assert.throws(() => learnEnabled.importFromSync({ db }, 'owner', { enabled: 'off' }), /INVALID_SYNC_VALUE/);

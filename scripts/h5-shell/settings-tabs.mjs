@@ -43,6 +43,7 @@ export const PARTS = {
   // page and brings the part into view. A part of a page's "This device" section is about the engine that serves the page; it is drawn wherever the group
   // is, so it has the group's scope.
   'plugin-market': ['plugins', 'shared'], // the two tabs: what is installed on every device, and every plugin of the market
+  'apps-manage': ['plugins', 'shared', 'apps'], // Manage apps (AppsManage.jsx): which apps are on, one choice for every linked engine (settings sync group apps-enabled); a page opened from the row above the tabs
   'browser-skill': ['plugins', 'shared', 'feature:browser'], // the browser skill switch: the same choice as its row of "Skills on every device"
   'browser-workflows': ['plugins', 'shared', 'feature:browser'], // the steps an agent session runs again (BrowserWorkflows.jsx)
   'browser-sites': ['plugins', 'shared', 'feature:browser'],

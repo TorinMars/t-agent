@@ -16,7 +16,8 @@ const TIP_MS = 10000;
 export function startNeeds(ui, { t = text => text, pane = false, apple = false, doc = document } = {}) {
   if (pane) return { stop() {} };
   // (This sheet itself does not count: while it is closing, the person may open it again at once.)
-  const modalOpen = () => Boolean(doc.querySelector('.MuiModal-root:not(.MuiModal-hidden):not(#h5-needs-sheet), dialog[open]'));
+  // The search and command bar counts at once, before its chunk has drawn it.
+  const modalOpen = () => Boolean(ui.get().commandBar) || Boolean(doc.querySelector('.MuiModal-root:not(.MuiModal-hidden):not(#h5-needs-sheet), dialog[open]'));
   let opener = null; // the control that opened the side sheet of a wide screen: the focus goes back to it when the sheet closes
   ui.actions.openNeeds = () => {
     const state = ui.get();

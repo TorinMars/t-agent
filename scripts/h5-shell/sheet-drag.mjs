@@ -57,3 +57,42 @@ export function translateYOf(transform) {
   const y = match[1] ? values[13] : values[5];
   return Number.isFinite(y) ? y : 0;
 }
+
+// ── Two stops ("Two stops" in docs/design/page-dialogs.md): a sheet that rests at half height or at full height (the Needs you sheet) ──
+// The sheet is as tall as its full stop and sits `half` px lower at its half stop; every position is `T`, the px the sheet is below its full place:
+// 0 at the full stop, `half` at the half stop, `size` (its height) when it is gone. A finger moves T 1:1 (never above 0); the let-go picks a stop or closes.
+
+// The stop a let-go ends at, or 'close'. `offset`: T when the finger lifted; `stops`: the T of each stop, [0] for full and [half] for half (any order);
+// `size`: the sheet's height (T of a closed sheet); `velocity`: px/ms toward closing over the last moments.
+// A quick move goes to the next stop in its direction (down from the half stop: closed) when the sheet moved a little (SHEET_DRAG.flickMinPx) from a stop;
+// a slow one goes to the nearest stop, or closes when it is pulled past the lowest stop by the close distance of what shows above that stop.
+// -> the index in `stops` sorted ascending (0: full), or 'close'.
+export function releaseStops({ offset, stops, size, velocity = 0 }) {
+  const places = [...stops].sort((a, b) => a - b);
+  const lowest = places[places.length - 1];
+  const targets = [...places, size];
+  const away = Math.min(...places.map(place => Math.abs(offset - place)));
+  if (velocity >= SHEET_DRAG.flick && away >= SHEET_DRAG.flickMinPx) {
+    const next = targets.findIndex(place => place > offset + 0.5);
+    return next < 0 || next >= places.length ? 'close' : next;
+  }
+  if (velocity <= -SHEET_DRAG.flick && away >= SHEET_DRAG.flickMinPx) {
+    let before = -1;
+    places.forEach((place, index) => { if (place < offset - 0.5) before = index; });
+    return before < 0 ? 0 : before;
+  }
+  if (offset >= lowest + closeDistance(Math.max(1, size - lowest))) return 'close';
+  let best = 0;
+  places.forEach((place, index) => { if (Math.abs(offset - place) < Math.abs(offset - places[best])) best = index; });
+  return best;
+}
+
+// Where the sheet is when a finger that started on the bar (not on the sheet) has moved `risen` px up from the bottom of the screen: from closed (`size`)
+// up to the full place, 1:1.
+export const risenOffset = (size, risen) => Math.min(size, Math.max(0, size - Math.max(0, risen)));
+
+// The registry of the sheets with two stops that are open, by id: the finger that started somewhere else (the phone's bottom bar, BarGestures.jsx)
+// drives one through it. `BottomSheet.jsx` fills it while a sheet with stops is mounted.
+const controls = new Map();
+export const registerSheetControl = (id, control) => { if (id) controls.set(id, control); return () => { if (controls.get(id) === control) controls.delete(id); }; };
+export const sheetControl = id => controls.get(id) || null;

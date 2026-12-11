@@ -109,6 +109,7 @@ Every localStorage and sessionStorage key of the page and its chunks (`public/js
 | `h5-attention-collapsed` | local | cache-of-shared-state | the collapsed T-Attention parents (by instance id on the server) |
 | `h5-attention-add-on` | local | cache-of-shared-state | the engine a new T-Attention task goes to (an instance id on the server) |
 | `h5-attention-view` | local | cache-of-shared-state | the T-Attention view: the list or the calendar (`list` / `calendar`) |
+| `h5-needs-tip` | local | cache-of-shared-state | the one-time tip "Swipe up on the bar for what needs you" was shown (`1`, set once and never cleared: the person sees it once, on whichever device comes first) |
 | `h5-listen-position` | local | cache-of-shared-state | where Listen was left: `{ set, track, index, time, speed, repeat, at }` as a JSON text (the newest write wins, `mergePosition` in `learn-listen.mjs`), so "Continue · Track N, m:ss" is the same on every device; written at most every 5 s while it plays and at once on a pause |
 | `h5-attention-cal-view` | local | cache-of-shared-state | the view of the T-Attention calendar (`year` / `month` / `week` / `day`; month when unset); the chosen day is kept only while the page is loaded |
 | `h5-create-on` | local | cache-of-shared-state | the machine "Create on" starts with for a new task or mind map: the one chosen last (an instance id on the server) |

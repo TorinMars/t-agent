@@ -875,6 +875,9 @@ export function NavRail({ ui }) {
     event.preventDefault();
     buttons[next].focus();
   };
+  // A click on the red count of Attention opens the Needs you side sheet (NeedsSheet.jsx), not the T-Attention page the item itself opens; the shortcut (Cmd or
+  // Ctrl+Shift+Y) is the way for a keyboard.
+  const needsClick = event => { event.stopPropagation(); if (ui.actions.toggleNeeds) ui.actions.toggleNeeds(); };
   const needsWords = (count, one, many) => (count === 1 ? t(one) : t(many.replace('{1}', count)));
   const settingsLabel = t('Settings');
   const settingsCurrent = state.view === 'settings';
@@ -895,7 +898,8 @@ export function NavRail({ ui }) {
             aria-current={current ? 'page' : undefined} aria-expanded={item.toggle ? state.attentionOpen : undefined} data-active={active ? '' : undefined}
             aria-label={words ? `${label}, ${words}` : label} onClick={() => choose(item)} sx={RAIL_ITEM_SX(current, active)}>
             <PulseBadge className="h5-nav-badge" badgeContent={badge} max={99} color="error" invisible={!badge} overlap="circular"
-              slotProps={{ badge: { 'aria-hidden': 'true', id: item.view === 'columns' ? 'h5-nav-needs' : item.view === 'attention' ? 'h5-nav-attention-count' : item.view === 'sessions' ? 'h5-nav-waiting' : undefined } }}>
+              slotProps={{ badge: { 'aria-hidden': 'true', id: item.view === 'columns' ? 'h5-nav-needs' : item.view === 'attention' ? 'h5-nav-attention-count' : item.view === 'sessions' ? 'h5-nav-waiting' : undefined,
+                ...(item.view === 'attention' && badge ? { title: t('Needs you'), onClick: needsClick, sx: { cursor: 'pointer' } } : {}) } }}>
               <Icon name={item.icon} size={24} />
             </PulseBadge>
             <Box component="span" className="h5-nav-label" aria-hidden="true" sx={theme => ({ ...theme.typography.caption, fontWeight: 500, lineHeight: '16px', letterSpacing: '0.4px' })}>{label}</Box>

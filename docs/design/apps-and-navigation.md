@@ -70,8 +70,9 @@ Read from `scripts/h5-shell/` (`columns.mjs`, `BottomNav.jsx`, `Columns.jsx`, `T
 | 34 | Phone and Mac apps: pairing, APK | Settings | Settings, native About | Apps | none | none | settings |
 | 35 | Native Settings lists | none | 8 items Android, 3 iPhone | native | none | native | settings |
 | 36 | Agent reports | none | none | none | report | none | tool |
+| 37 | **Mail** (inbox, reading, `tcli mail`) | Plugin market › Mail › Open inbox, `?mail=1`, `?mail=<message id>` (a dialog: list and reading pane side by side) | same (a full-screen dialog, a message in a second one) | Plugin market › Mail (switch, mailboxes) | mail | mail | **app** (built: no rail or bar item today; in layout C reached from search and All apps, not pinned by default) |
 
-**Counts.** 36 features: 3 core, 6 web apps, 4 Android-only apps, 12 parts, 10 settings, 1 tool. Today: **8** rail items, **5** bar items (plus a conditional drawer row and 3 pane-only rows), **15** Settings groups with 61 parts, **8** Android and **3** iPhone settings items. Three of the six web apps are entered from the rail and bar (a store flag each), three only from Settings; their settings are in four places (none, the Plugin market, Learn's own page, Usage data).
+**Counts.** 37 features: 3 core, 7 web apps, 4 Android-only apps, 12 parts, 10 settings, 1 tool. Today: **8** rail items, **5** bar items (plus a conditional drawer row and 3 pane-only rows), **15** Settings groups with 61 parts, **8** Android and **3** iPhone settings items. Three of the six web apps are entered from the rail and bar (a store flag each), three only from Settings; their settings are in four places (none, the Plugin market, Learn's own page, Usage data).
 
 ## Navigation (layout C)
 

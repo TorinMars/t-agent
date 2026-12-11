@@ -112,7 +112,7 @@ export function UpdateButton({ ui }) {
         observe(next);
         // An engine on an older version that lacks something shared: the task list's banner ("When engines run different versions").
         if ((ui.get().versionSkew || null) !== (next.version_skew || null)) ui.set({ versionSkew: next.version_skew || null });
-        if (next.updated_notice) showUpdatedNotice(ui); // "Updated to v…" ("Notice after an update" in docs/design/update-check-and-versions.md)
+        if (next.updated_notice) { if (!ui.get().updatedNotice) ui.set({ updatedNotice: 'pending' }); showUpdatedNotice(ui); } // "Updated to v…" ("Notice after an update" in docs/design/update-check-and-versions.md)
         return next;
       } catch (error) {
         // No answer, or a gateway's error while the service is away. A refused request (signed out) is not an outage.

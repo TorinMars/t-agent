@@ -45,6 +45,7 @@
     ['h5-bar-notice', 'local', 'cache-of-shared-state', 'the one-time notice "The bar has changed" was shown (set to 1 once and never cleared, so the person sees it once, not once per device)', false],
     ['h5-apps-pinned', 'local', 'cache-of-shared-state', 'the apps pinned to the phone bar and the wide rail (a JSON map { <app id>: ms }, a negative time is an unpin; the order of the pins is the pin time): the page reads it at start, before the server answers', false],
     ['h5-apps-recent', 'local', 'cache-of-shared-state', 'when each app was opened last (a JSON map { <app id>: ms }): the Recent apps of the search and command bar; the later time per app is kept on every device', false],
+    ['h5-apps-known', 'local', 'cache-of-shared-state', 'the apps this person has seen (a JSON map { <app id>: ms first seen }): an app of the registry that is not in it is announced once by the notice "New app: <name>"; a first visit records every app without a notice; merged per app on the server, so a device never repeats the notice', false],
     ['h5-mindmap-last', 'local', 'cache-of-shared-state', 'the map that was open last (`<engine instance id>|<map id>`): Mind maps reopens it', false],
     ['h5-mindmap-views', 'local', 'hardware', "each map's zoom and position (`{ <map id>: { s, x, y, at } }`, the 60 newest): they depend on the size of this screen", false],
     ['h5-mindmap-list-folded', 'local', 'cache-of-shared-state', 'the folded list of the Mind maps tab', false],

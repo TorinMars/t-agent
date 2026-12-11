@@ -68,7 +68,7 @@ test('React and highlight.js exist once among the bundles, and every chunk on di
 // screen-workflow-run is the Run dialog of a browser workflow (WorkflowRun.jsx), loaded when it first opens;
 // screen-learn-listen is the Listen player of the Learn page (LearnListen.jsx), loaded by the Learn chunk when it first opens.
   const dynamic = new Set(files.flatMap(url => importsOf(read(url)).dynamics).map(url => url.replace(/-[A-Z0-9]{8}\.js$/, '').replace('/js/chunks/', '')));
-  assert.deepEqual([...dynamic].sort(), ['key-feedback', 'markdown-view-entry', 'passkey-hint', 'screen-attention', 'screen-design', 'screen-dialogs', 'screen-files', 'screen-learn', 'screen-learn-listen', 'screen-mouse-ball', 'screen-prototypes', 'screen-recent', 'screen-settings', 'screen-skew', 'screen-start-command', 'screen-switcher', 'screen-task-dialog', 'screen-update', 'screen-updated', 'screen-vscode', 'screen-workflow-run', 'usage-recorder', 'usage-time-sender']);
+  assert.deepEqual([...dynamic].sort(), ['key-feedback', 'markdown-view-entry', 'passkey-hint', 'screen-attention', 'screen-design', 'screen-dialogs', 'screen-files', 'screen-learn', 'screen-learn-listen', 'screen-mail', 'screen-mouse-ball', 'screen-prototypes', 'screen-recent', 'screen-settings', 'screen-skew', 'screen-start-command', 'screen-switcher', 'screen-task-dialog', 'screen-update', 'screen-updated', 'screen-vscode', 'screen-workflow-run', 'usage-recorder', 'usage-time-sender']);
 });
 
 test('shell-core.mjs names every module entry.jsx imports, so the first screen stays in one shared chunk', () => {

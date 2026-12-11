@@ -55,6 +55,7 @@ export const PARTS = {
   'widget-language': ['plugins', 'shared', 'widget'],
   'widget-enabled': ['plugins', 'shared', 'widget'], // This device: the desktop window's switch and preferences (on a Mac)
   listeners: ['plugins', 'shared', 'claude'], // This device: the Claude listener's hooks on the engine that serves the page
+  'mail-accounts': ['plugins', 'shared', 'feature:mail'], // the Mail plugin: the switch, the mailboxes, "Open inbox" (MailSettings.jsx); the mailboxes live on the main engine and are shared by every device (they are not a core setting: the mail service forwards them itself)
   'learn-enabled': ['plugins', 'shared', 'feature:learn'], // installing English learning: the switch (LearnEnabledSettings.jsx), one choice for every linked engine (settings sync group learn-enabled)
   'learn-settings': ['plugins', 'shared', 'feature:learn'], // the line that opens the Learn settings (the learning settings are shared and live in Learn)
   // Usage data (UsageData.jsx): the switch is one choice for every linked engine (settings sync group usage-record); the data is one set for the

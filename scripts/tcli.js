@@ -5,7 +5,7 @@
 // sends the user a message through the T-Attention notifiers (scripts/tcli-notify.js), `mindmap` reads and edits mind maps and their topics
 // (scripts/tcli-mindmap.js), `proto` designs UI prototypes and reads the comments on them (scripts/tcli-proto.js), `attention` runs every t-attention command (scripts/tcli-attention.js), `report` reports problems with T-Agent and missing
 // features and lists them (scripts/tcli-report.js), `session` sends a message to another session of the user (scripts/tcli-session.js), `engine` runs a command or
-// copies a file on a linked engine (scripts/tcli-engine.js).
+// copies a file on a linked engine (scripts/tcli-engine.js), `mail` reads the user's mailboxes (scripts/tcli-mail.js).
 // See "tcli (agent command line)" in docs/design/tcli.md. Node built-ins only.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -49,6 +49,11 @@ Groups
   proto    design UI prototypes the user views
            and comments on, and improve them
            (tcli proto help)
+
+  mail     read the user's mailboxes (QQ, 163,
+           Gmail ...): list, search, read, mark
+           read or unread, archive
+           (tcli mail help)
 
   attention  T-Attention tasks: every
            t-attention command (add, list,
@@ -464,6 +469,7 @@ GROUPS.browser = require('./tcli-browser').createBrowserGroup(helpers);
 GROUPS.notify = require('./tcli-notify').createNotifyGroup({ ...helpers, parseArgs, callJson });
 GROUPS.mindmap = require('./tcli-mindmap').createMindmapGroup({ ...helpers, parseArgs, callJson });
 GROUPS.proto = require('./tcli-proto').createProtoGroup({ ...helpers, parseArgs, callJson });
+GROUPS.mail = require('./tcli-mail').createMailGroup({ ...helpers, parseArgs, callJson });
 GROUPS.attention = require('./tcli-attention').createAttentionGroup();
 GROUPS.report = require('./tcli-report').createReportGroup({ ...helpers, parseArgs, callJson });
 GROUPS.session = require('./tcli-session').createSessionGroup({ ...helpers, parseArgs, callJson });

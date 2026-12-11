@@ -109,6 +109,11 @@ module.exports = {
       tests: ['scripts/test-h5-prototypes-browser.cjs', 'scripts/test-h5-prototype-versions-browser.cjs', 'scripts/test-h5-prototype-swipe-browser.cjs'],
     },
     {
+      name: 'mail',
+      sources: [H + 'Mail*.jsx', H + 'mail-*.mjs', H + 'screen-mail.jsx', 'lib/mail-*.js', 'services/mail*.js', 'routes/mail.js', 'routes/tcli-mail.js', 'scripts/tcli-mail.js', 'test-support/fake-imap.js'],
+      tests: ['scripts/test-h5-mail-browser.cjs'],
+    },
+    {
       name: 'learn-and-listen',
       sources: [H + 'Learn*.jsx', H + 'learn-*.mjs', H + 'screen-learn*.jsx', H + 'ListenDock.jsx', H + 'listen-dock.mjs', H + 'key-feedback.mjs', H + 'key-haptics.mjs', 'routes/learn*.js', 'services/learn*.js',
         'services/phonetics.js', 'services/speech.js', 'routes/speech.js', 'public/js/learn-collect.js', 'public/js/voice-*.js', 'public/js/word-translate.js'],

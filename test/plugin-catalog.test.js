@@ -27,7 +27,7 @@ const MARKET = { plugins: [
 test('the catalogue lists the built-in features, then the built-in plugins, then the market by title, with their state', async () => {
   const { catalogEntries, installedRows, marketRows } = await load('plugin-catalog.mjs');
   const entries = catalogEntries({ local: LOCAL, market: MARKET, list: LIST, learn: false });
-  assert.deepEqual(entries.map(entry => entry.id), ['feature:browser', 'feature:attention', 'feature:learn', 'claude', 'widget', 'telegram', 'my-dev', 'old-one', 'pager', 'word-count']);
+  assert.deepEqual(entries.map(entry => entry.id), ['feature:browser', 'feature:attention', 'feature:mail', 'feature:learn', 'claude', 'widget', 'telegram', 'my-dev', 'old-one', 'pager', 'word-count']);
   const by = id => entries.find(entry => entry.id === id);
   assert.equal(by('claude').title, 'Claude listener');
   assert.equal(by('claude').builtIn, true);
@@ -40,12 +40,12 @@ test('the catalogue lists the built-in features, then the built-in plugins, then
   assert.equal(by('old-one').installed, false, 'a tombstone is not installed');
   assert.equal(by('pager').installed, false);
   // The Installed tab, and the Market tab with its actions, its kind filter and its search.
-  assert.deepEqual(installedRows(entries).map(entry => entry.id), ['feature:browser', 'feature:attention', 'claude', 'widget', 'telegram', 'my-dev', 'word-count']);
+  assert.deepEqual(installedRows(entries).map(entry => entry.id), ['feature:browser', 'feature:attention', 'feature:mail', 'claude', 'widget', 'telegram', 'my-dev', 'word-count']);
   const market = marketRows(entries);
   assert.equal(market.find(entry => entry.id === 'pager').action, 'install');
   assert.equal(market.find(entry => entry.id === 'feature:learn').action, 'install');
   assert.equal(market.find(entry => entry.id === 'word-count').action, 'open');
-  assert.deepEqual(marketRows(entries, { kind: 'feature' }).map(entry => entry.id), ['feature:browser', 'feature:attention', 'feature:learn']);
+  assert.deepEqual(marketRows(entries, { kind: 'feature' }).map(entry => entry.id), ['feature:browser', 'feature:attention', 'feature:mail', 'feature:learn']);
   assert.deepEqual(marketRows(entries, { q: 'pages YOU' }).map(entry => entry.id), ['pager']);
 });
 

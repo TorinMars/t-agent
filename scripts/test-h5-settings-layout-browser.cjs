@@ -21,7 +21,7 @@ const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 // Here no device is linked, so there are no tabs: this device's groups, then the shared ones (Main engine has nothing to show without the settings sync).
 const GROUP_IDS = ['info', 'apps', 'sound-vibration', 'connection', 'account-security', 'tencent-cloud', 'alibaba-cloud', 'deepseek', 'glm', 'translation', 'security', 'claude', 'plugins', 'usage-data'];
 // The Installed tab of the Plugin market: the features built into T-Agent, the built-in plugins by title, then the market's.
-const INSTALLED = ['feature:browser', 'feature:attention', 'feature:learn', 'android', 'claude', 'widget', 'email', 'telegram', 'word-count'];
+const INSTALLED = ['feature:browser', 'feature:attention', 'feature:mail', 'feature:learn', 'android', 'claude', 'widget', 'email', 'telegram', 'word-count'];
 // Touch targets of at least 44 x 44px in touch input mode (the theme's choice).
 async function assertTouch(page, selector, label) {
   const small = await page.locator(selector).evaluateAll(nodes => nodes.filter(node => node.getBoundingClientRect().height > 0).map(node => node.getBoundingClientRect()).filter(box => box.width < 44 || box.height < 44).map(box => `${Math.round(box.width)}x${Math.round(box.height)}`));

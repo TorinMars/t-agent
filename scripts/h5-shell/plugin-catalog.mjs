@@ -20,6 +20,7 @@ const str = value => (typeof value === 'string' ? value : '');
 export const FEATURES = Object.freeze([
   { id: 'feature:browser', title: 'Browser extension', description: 'Lets agent sessions use your Chrome through tcli browser: the skill, the workflows they run again and the site library.', settings: ['browser-skill', 'browser-workflows', 'browser-sites'], device: ['browser-ext'] },
   { id: 'feature:attention', title: 'T-Attention', description: 'The list of tasks that need you: the setup guide, the notifiers that tell you, their rules and the AI summary.', settings: ['attention-guide', 'notifier-plugins', 'notify-rules', 'attention-summary'], device: [] },
+  { id: 'feature:mail', title: 'Mail', description: 'Read your QQ Mail, 163, Gmail and other mailboxes in T-Agent, and let agent sessions read them with tcli mail. Reading never marks a message read, and nothing is deleted or sent.', settings: ['mail-accounts'], device: [] },
   { id: 'feature:learn', title: 'English learning', description: 'Learn and its reminders, on every device. Your progress is kept when it is uninstalled.', settings: ['learn-enabled', 'learn-settings'], device: [], removable: true },
 ]);
 // The built-in plugins of T-Agent (plugins/ of the install) with a name a person reads, and the parts of their pages.

@@ -164,3 +164,7 @@ Anyone can publish a plugin in a Git repository; users install it from Settings 
 `repo` is an `https://` or `git@host:path` URL, `path` and `ref` are optional (default: the root and the default branch); `name` and `kind` must match the manifest. Built-in plugins are listed with `"builtIn": true` and no `repo`.
 
 **Developing**: `t-attention plugins link /path/to/folder` (or "Link local folder…" on the page) uses the folder in place; a linked notifier reloads when its files change. `t-attention plugins unlink <name>` ends it.
+
+## Features of the market that have no folder
+
+Some entries of the Plugin market are parts of T-Agent itself, with no folder here and no manifest: the Browser extension, T-Attention, English learning and **Mail**. They are listed in `scripts/h5-shell/plugin-catalog.mjs` (`FEATURES`) and their settings are drawn on their own page. Mail reads the person's QQ Mail, 163, Gmail and other IMAP mailboxes (an inbox page and `tcli mail`; read, mark read or unread and archive only); its code is `lib/mail-*.js`, `services/mail*.js`, `routes/mail.js` and `scripts/h5-shell/Mail*.jsx`, and its design is in `docs/design/mail.md`. It needs the npm packages `imapflow` and `mailparser` (pinned in `package.json`; run `npm install` after pulling).

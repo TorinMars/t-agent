@@ -49,6 +49,7 @@ export const PART_INFO = {
   listeners: { title: 'Claude listener', keywords: ['hooks', 'Claude hooks', 'plugin', 'T-Attention', 'listeners'] },
   'plugin-market': { title: 'Plugin market', hint: 'Plugins are installed on every device. Open one to see its settings and its state on each device.', keywords: ['market', 'install', 'plugin', 'installed', 'remove', 'marketplace', 'VS Code'] },
   'device-plugins': { title: 'Plugins on this device', keywords: ['plugin', 'installed', 'failed', 'market'] },
+  'mail-accounts': { title: 'Mailboxes', hint: 'Read your mailboxes in T-Agent and, through tcli mail, in agent sessions.', keywords: ['mail', 'email', 'inbox', 'QQ', '163', 'Gmail', 'IMAP', 'authorization code', 'app password', 'tcli mail'] },
   'learn-settings': { title: 'Learn settings', keywords: ['level', 'review plan', 'coach', 'voice', 'English learning'] },
   'learn-enabled': { title: 'English learning', hint: 'Show Learn and its reminders on every device. Your progress is kept when it is off.', keywords: ['learn', 'english', 'plugin', 'reminders', 'switch'] },
   'notifier-plugins': { title: 'Notifiers', keywords: ['notify', 'message', 'push', 'plugin'] },

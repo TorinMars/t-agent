@@ -167,6 +167,9 @@ app.use('/api/tcli', require('./routes/tcli-mindmap').createMindmapRelayRouter({
 // The prototype relay (routes/tcli-prototype.js, `tcli proto` in a T-Agent terminal): same credential and this-machine rule; behind the gate it is the page's own
 // prototype router over the same backend as /api/prototypes below (services/prototype-home.js: on the main engine, or through it), reads its own bodies.
 app.use('/api/tcli', require('./routes/tcli-prototype').createPrototypeRelayRouter({ getBackend: () => require('./services/prototype-home').getPrototypeBackend() }));
+// The mail relay (routes/tcli-mail.js, `tcli mail` in a T-Agent terminal): same credential and this-machine rule; behind the gate it is the page's own mail router
+// without the account management, over the same backend as /api/mail below (services/mail-home.js: on the main engine, or through it), reads its own bodies.
+app.use('/api/tcli', require('./routes/tcli-mail').createMailRelayRouter({ getBackend: () => require('./services/mail-home').getMailBackend() }));
 // The link relay (routes/open-link.js): a web link a program in a T-Agent terminal opens (the open / xdg-open / $BROWSER shims) goes to the page
 // that shows that terminal; same credential and this-machine rule.
 app.use('/api/tcli', require('./routes/open-link').createOpenLinkRelayRouter());
@@ -306,6 +309,8 @@ app.use('/api/prototypes', require('./routes/prototype').createPrototypeRouter({
   getBackend: () => require('./services/prototype-home').getPrototypeBackend(),
   page: { messages: () => require('./services/session-messages').getSessionMessages(), owner: () => require('./services/single-user').ensureSingleUser().login },
 }));
+// The mail reader (routes/mail.js): the accounts and the mail of the main engine, or through it (services/mail-home.js); the page manages the accounts.
+app.use('/api/mail', require('./routes/mail').createMailRouter({ getBackend: () => require('./services/mail-home').getMailBackend() }));
 app.use('/api/system', require('./routes/system'));
 app.use('/api/oss', require('./routes/oss').createOssRouter());
 // The site capability library the Settings "Site library" viewer reads (routes/browser-sites.js); the session check is the /api gate above.
@@ -422,11 +427,15 @@ app.use('/api/public-address', require('./routes/public-address').createPublicAd
     ['/mindmaps', require('./routes/mindmap').createMindmapRouter({ service: require('./services/mindmap').getMindmapService(), sync: mindmapSyncOf })],
     // The prototypes the main engine serves to the others' pages and tcli (services/prototype-home.js): the same router, the caller's author and session in the body.
     ['/prototypes', require('./routes/prototype').createPrototypeRouter({ getBackend: () => require('./services/prototype-home').getPrototypeBackend(), trustForwarded: true })],
+    // The mail reader the main engine serves to the others' pages and tcli (services/mail-home.js): the same router, /import hands accounts over.
+    ['/mail', require('./routes/mail').createMailRouter({ getBackend: () => require('./services/mail-home').getMailBackend(), trustForwarded: true })],
   ]));
   // What the main engine runs for another engine's page, per feature (POST /v1/personal-home; the next features register here too).
   require('./services/personal-home').getPersonalHome().register(require('./services/mindmap-sync').FEATURE, { allow: require('./services/mindmap-sync').allowsHomeRequest });
   // The prototypes (services/prototype-home.js): only the routes of routes/prototype.js.
   require('./services/personal-home').getPersonalHome().register(require('./services/prototype-home').FEATURE, { allow: require('./services/prototype-home').allowsHomeRequest });
+  // The mail reader (services/mail-home.js): only the routes of routes/mail.js; an attachment may take a while.
+  require('./services/personal-home').getPersonalHome().register(require('./services/mail-home').FEATURE, { allow: require('./services/mail-home').allowsHomeRequest, timeoutMs: require('./services/mail-home').timeoutMs });
   // The English learning data (services/learn-main.js): the same `/learn` router as the page's, only the page's own routes.
   require('./services/personal-home').getPersonalHome().register(require('./services/learn-main').FEATURE, { allow: require('./services/learn-main').allowsHomeRequest, timeoutMs: require('./services/learn-main').timeoutMs });
   // The T-Attention tasks (services/attention-main.js): only the page's own task routes.
@@ -908,6 +917,8 @@ server.listen(config.port, config.host, () => {
   if (config.mindmapSyncEnabled) require('./services/mindmap-sync').getMindmapSync().start();
   // Prototypes left on this engine go to the main engine when one is marked or comes online (services/prototype-home.js `migrate`).
   require('./services/personal-home').getPersonalHome().onChange(() => { require('./services/prototype-home').getPrototypeBackend().migrate({ force: true }).catch(() => {}); });
+  // Mail accounts left on this engine go to the main engine when one is marked or comes online (services/mail-home.js `migrate`).
+  require('./services/personal-home').getPersonalHome().onChange(() => { require('./services/mail-home').getMailBackend().migrate({ force: true }).catch(() => {}); });
   // The read copies of the linked engines' T-Attention items follow the links from here on (services/attention-copy.js); this engine's own items are
   // journaled for them from now on, and checked against the table once at this start.
   if (config.attentionCopyEnabled) require('./services/attention-copy').getAttentionCopy().start();

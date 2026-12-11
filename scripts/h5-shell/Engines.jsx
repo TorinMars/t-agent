@@ -707,7 +707,7 @@ export function DeviceGroups({ state, ui, request = null, detailsRequest = null,
         <InTab part="main-engine"><MainEngineSection opened={opened} /></InTab>
         <InTab part="settings-sync"><SettingsSyncStatus opened={opened} /></InTab>
         {/* The device of the tab: its name and version, then the device list, linking and the other parts of the device. */}
-        {info}
+        <InTab part="device-info">{info}</InTab>
         {switches ? <InTab part="task-list-devices"><ShownDevices placed={placed.filter(entry => entry.key === infoKey)} localName={localName} showProps={showProps}>{status}</ShownDevices></InTab> : status}
         {/* The device list: one card, one row per device (by name), each with its "more" menu. */}
         <InTab part="engine-name">

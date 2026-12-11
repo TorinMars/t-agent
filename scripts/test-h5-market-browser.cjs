@@ -258,8 +258,8 @@ const smallButtons = (page, selector) => page.evaluate(sel => [...document.query
     {
       const { context, page, errors, calls, db } = await openPage(browser, { viewport: { width: 390, height: 844 } });
       await openMarket(page);
-      // Installed: the built-in features, the built-in plugins by title, then the plugins of the market (the shared list and this device's linked folder).
-      assert.deepEqual(await ids(page, '#h5-plugins-installed'), ['feature:browser', 'feature:attention', 'feature:mail', 'feature:learn', 'claude', 'telegram', 'gitty', 'hookbox', 'mine']);
+      // Installed: (the built-in features are apps now, with their own pages) the built-in plugins by title, then the plugins of the market (the shared list and this device's linked folder).
+      assert.deepEqual(await ids(page, '#h5-plugins-installed'), ['claude', 'telegram', 'gitty', 'hookbox', 'mine']);
       assert.deepEqual(await chips(installedRow(page, 'telegram')), ['builtIn']);
       assert.deepEqual(await chips(installedRow(page, 'mine')), ['local'], 'a linked folder is on this device only');
       await page.waitForFunction(() => document.querySelector('#h5-plugins-installed .h5-catalog-row[data-id="hookbox"] .h5-plugin-chip[data-chip="installing"]'));
@@ -271,7 +271,7 @@ const smallButtons = (page, selector) => page.evaluate(sel => [...document.query
 
       // Market: every plugin; Install only on the ones that are not installed. The search and the kind filter work in the page.
       await chooseMarket(page, 'tap');
-      assert.deepEqual(await ids(page, '#h5-market-list'), ['feature:browser', 'feature:attention', 'feature:mail', 'feature:learn', 'claude', 'telegram', 'gitty', 'hookbox', 'mine', 'slack']);
+      assert.deepEqual(await ids(page, '#h5-market-list'), ['claude', 'telegram', 'gitty', 'hookbox', 'mine', 'slack']);
       assert.deepEqual(await page.locator('#h5-market-list .h5-catalog-install').evaluateAll(nodes => nodes.map(node => node.closest('.h5-catalog-row').dataset.id)), ['slack']);
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'h5-plugin-market-market-390.png') });
       const reads = marketReads(calls).length;
@@ -284,8 +284,7 @@ const smallButtons = (page, selector) => page.evaluate(sel => [...document.query
       await page.locator('.h5-market-kind-filter[data-kind="listener"]').tap();
       assert.equal(await page.locator('.h5-market-kind-filter[data-kind="listener"]').getAttribute('aria-pressed'), 'true');
       assert.deepEqual(await ids(page, '#h5-market-list'), ['claude', 'gitty', 'hookbox']);
-      await page.locator('.h5-market-kind-filter[data-kind="feature"]').tap();
-      assert.deepEqual(await ids(page, '#h5-market-list'), ['feature:browser', 'feature:attention', 'feature:mail', 'feature:learn']);
+      assert.equal(await page.locator('.h5-market-kind-filter[data-kind="feature"]').count(), 0, 'the built-in features are apps now: no filter for them');
       await page.locator('.h5-market-kind-filter[data-kind=""]').tap();
       assert.equal(marketReads(calls).length, reads, 'the search and the filter ask the server nothing');
 
@@ -467,8 +466,8 @@ const smallButtons = (page, selector) => page.evaluate(sel => [...document.query
       await page.locator('#h5-market-sources-close').tap();
 
       // A page opened from the Market tab: Back returns to the same tab.
-      await marketRow(page, 'feature:learn').locator('.h5-catalog-open').tap();
-      await pluginPage(page, 'feature:learn').locator('#h5-sec-learn-enabled').waitFor();
+      await marketRow(page, 'telegram').locator('.h5-catalog-open').tap();
+      await pluginPage(page, 'telegram').waitFor({ state: 'visible' });
       await closePluginPage(page);
       assert.equal(await page.locator('#h5-plugins-tab-market').getAttribute('aria-selected'), 'true');
       assert.deepEqual(errors, []);

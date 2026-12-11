@@ -100,4 +100,3 @@ export function Part({ part, entry, ctx, onOpen }) {
     default: return null;
   }
 }
-

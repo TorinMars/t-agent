@@ -107,14 +107,14 @@ async function openPage(browser, { viewport, touch = true, mainLocked = false })
   return { context, page, how, errors, calls, db };
 }
 
-// Settings › Plugin market, then the page Manage apps from its row above the tabs.
+// Settings, then the page Manage apps from its row of the Apps section.
 async function openManage(page, how) {
   await page.evaluate(() => window.H5UI.set({ settingsOpen: true }));
   await page.locator('#h5-settings').waitFor({ state: 'visible' });
-  await openSettingsGroup(page, 'plugins');
-  await page.locator('#h5-apps-manage-open').waitFor({ state: 'visible' });
-  await page.locator('#h5-apps-manage-open').scrollIntoViewIfNeeded();
-  await page.locator('#h5-apps-manage-open')[how]();
+  // Manage apps is a row of the home's Apps section (the page over the home).
+  await page.locator('#h5-settings-page-manage-apps').waitFor({ state: 'visible' });
+  await page.locator('#h5-settings-page-manage-apps').scrollIntoViewIfNeeded();
+  await page.locator('#h5-settings-page-manage-apps')[how]();
   await pluginPage(page, 'apps').waitFor({ state: 'visible' });
   await page.locator('#h5-apps-list .h5-app-row').first().waitFor();
   await settled(page);

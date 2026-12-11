@@ -4,15 +4,6 @@
 // group opens its own full-screen page (`#h5-settings-page`), left with its back arrow. Every helper works on a Page or a Frame.
 const { settled } = require('./browser-test-wait.cjs');
 
-const wideLayout = target => target.evaluate(() => Boolean(document.querySelector('#h5-settings[data-layout="wide"]')));
-const groupShown = (target, id) => target.evaluate(group => {
-  const node = document.getElementById(`h5-set-${group}`);
-  if (!node || node.hidden) return false;
-  const page = document.getElementById('h5-settings-page');
-  return !page || !page.contains(node) || !page.classList.contains('MuiModal-hidden');
-}, id);
-const pageOf = target => (typeof target.page === 'function' ? target.page() : target);
-
 // The ids of the groups before the four sections (the tests still say 'info', 'tencent-cloud', ...): each opens the page of the home that holds it now
 // (settings-groups.mjs). A group with the Shared / device tab row (Engines, Account and security, Plugins and market, Connection details) opens on the tab
 // the page chooses; `tab` names another one.
@@ -20,6 +11,15 @@ const GROUP_OF = {
   'main-engine': 'engines', info: 'engines', connection: 'engines', 'tencent-cloud': 'keys-storage', 'alibaba-cloud': 'keys-storage', deepseek: 'keys-storage', glm: 'keys-storage',
   security: 'account-security', account: 'account-security', claude: 'new-sessions', 'usage-data': 'usage-recording', apps: 'phone-mac-apps', keyboard: 'sound-vibration',
 };
+
+const wideLayout = target => target.evaluate(() => Boolean(document.querySelector('#h5-settings[data-layout="wide"]')));
+const groupShown = (target, id) => target.evaluate(group => {
+  const node = document.getElementById(`h5-set-${group}`);
+  if (!node || node.hidden) return false;
+  const page = document.getElementById('h5-settings-page');
+  return !page || !page.contains(node) || !page.classList.contains('MuiModal-hidden');
+}, GROUP_OF[id] || id);
+const pageOf = target => (typeof target.page === 'function' ? target.page() : target);
 
 // Shows group `id` ('engines', 'translation', 'plugins', ... or an id of before the four sections) and waits until it is drawn and nothing moves any more.
 async function openGroup(target, id, tab = null) {
@@ -92,7 +92,7 @@ async function openPluginPage(target, id) {
   if (id.startsWith('feature:')) {
     const page = id === 'feature:attention' ? 'feature:attention' : `app:${id.slice('feature:'.length)}`;
     if (!(await pluginPage(target, page).isVisible().catch(() => false))) {
-      await pageOf(target).evaluate(wanted => window.H5UI.actions.openSettings(wanted), id === 'feature:attention' ? 'attention' : page);
+      await pageOf(target).evaluate(wanted => (typeof window.H5UI.actions.openSettings === 'function' ? window.H5UI.actions.openSettings(wanted) : window.H5UI.set({ settingsOpen: true, settingsTarget: { id: wanted, seq: Date.now() } })), id === 'feature:attention' ? 'attention' : page); // h5.js registers the action; a test page without it sets the target itself
       await pluginPage(target, page).waitFor({ state: 'visible' });
       await settled(pageOf(target));
     }

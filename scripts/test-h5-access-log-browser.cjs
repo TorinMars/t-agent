@@ -121,7 +121,7 @@ async function openAccount(page) {
 // The alert switch is in the group Security (shared), not with the devices of Account and security.
 async function openSecurity(page) {
   await page.evaluate(() => window.H5UI.actions.openSettings('access-alerts'));
-  await page.locator('#h5-set-security').waitFor({ state: 'visible' });
+  await page.locator('#h5-set-account-security').waitFor({ state: 'visible' });
   await page.locator('#h5-access-alerts').waitFor({ state: 'visible' });
   await settled(page);
 }

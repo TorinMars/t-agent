@@ -180,10 +180,11 @@ async function settingsView(page, name) {
   await closeSheet(page);
   await page.evaluate(() => window.H5UI.actions.openSettings());
   await page.locator('#h5-settings').waitFor({ state: 'visible' });
+  await openGroup(page, 'engines'); // the Shared / device tab row is drawn inside the pages that have parts of both kinds
   await page.locator('#h5-settings-tabs [role="tab"]').first().waitFor();
   await settled(page);
   const tabs = await page.locator('#h5-settings-tabs [role="tab"]').evaluateAll(nodes => nodes.map(node => ({ label: node.querySelector('.h5-settings-tab-name').textContent, note: (node.querySelector('.h5-settings-tab-note') || {}).textContent || '' })));
-  // This device's tab: "Show in task list" (this device's own switch, in Info), the device list and the Environment table (Connection).
+  // This device's tab: "Show in task list" (this device's own switch) and the device list (Engines), then the Environment table (Environment).
   const tab = page.locator('#h5-settings-tab-local');
   await tab.scrollIntoViewIfNeeded();
   await tab.tap();
@@ -191,14 +192,14 @@ async function settingsView(page, name) {
   await openGroup(page, 'info');
   await page.locator('#h5-shown-devices .h5-engine-name').first().waitFor();
   const shown = await page.locator('#h5-shown-devices .h5-engine-name').allTextContents();
-  await openGroup(page, 'connection');
-  await page.waitForFunction(() => document.querySelectorAll('#h5-env-table thead th').length > 1 && !document.querySelector('#h5-env-check[disabled]'), null, { timeout: 10000 });
-  const environment = await page.locator('#h5-env-table thead th').allInnerTexts();
   await page.locator('#h5-engine-list .h5-engine-name').nth(2).waitFor();
   const devices = await page.locator('#h5-engine-list .h5-engine-name').allTextContents();
   const hints = await page.locator('#h5-engine-list .h5-engine-hint').allTextContents();
   await page.locator('#h5-engine-list').scrollIntoViewIfNeeded();
   await shot(page, `entry-${name}-devices.png`);
+  await openGroup(page, 'environment');
+  await page.waitForFunction(() => document.querySelectorAll('#h5-env-table thead th').length > 1 && !document.querySelector('#h5-env-check[disabled]'), null, { timeout: 10000 });
+  const environment = await page.locator('#h5-env-table thead th').allInnerTexts();
   await page.evaluate(() => window.H5UI.set({ settingsOpen: false }));
   await page.locator('#h5-settings').waitFor({ state: 'hidden' });
   return { tabs, shown, environment: environment.map(text => text.split('\n')[0].trim()), devices, hints };

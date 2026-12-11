@@ -120,7 +120,7 @@ async function cardChecks(browser, wide) {
   assert.equal(await page.locator('#h5-sec-deepseek-title').textContent(), 'DeepSeek', `${size}: the section is named`);
   assert.equal(await page.locator('.h5-backend-official').count(), 0, `${size}: no Official box (nothing to set)`);
   assert.equal(await page.locator('#h5-backend-deepseek, #h5-backend-glm').count(), 2, `${size}: two provider blocks, one in each group`);
-  assert.equal(await page.locator('#h5-set-deepseek #h5-backend-glm').count(), 0, `${size}: GLM is not in the DeepSeek group`);
+  assert.equal(await page.locator('#h5-set-keys-storage #h5-backend-glm').count(), 1, `${size}: GLM is in the same group, Keys and storage`);
 
   // DeepSeek: the translator key is in use; the two models show the defaults as placeholders; Save and Clear key are off.
   assert.equal(await source('deepseek'), 'translator', `${size}: the translator key is in use`);

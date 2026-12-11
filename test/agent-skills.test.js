@@ -399,7 +399,7 @@ test('browser SKILL.md: front matter, short, English only, the rules before the 
   for (const word of ['browser', 'site entry', 'tcli site']) assert.ok(fields.description.includes(word), word);
   assert.ok(BROWSER_SOURCE.includes(skills.TCLI_TOKEN));
   // The rules that must never be lost.
-  for (const text of ['browser status', 'No browser is connected', 'Settings → Plugin market → Browser extension', 'TAB_NOT_ALLOWED', 'TAB_NOT_SCRIPTABLE', 'TAB_AMBIGUOUS', '"T-Agent"', 'TAB_HANDED_TO_OTHER', 'SITE_NOT_ALLOWED', 'STOPPED_BY_USER', 'Never retry', '<redacted:N>', '--raw', 'Ask before anything that changes something', 'CAPTCHA', 'Never store real secrets', 'SITE_HAS_SECRET', 'snapshot', 'instead of sleeping', '--keep', 'tcli browser help <topic>']) {
+  for (const text of ['browser status', 'No browser is connected', 'Settings → Apps → Browser extension', 'TAB_NOT_ALLOWED', 'TAB_NOT_SCRIPTABLE', 'TAB_AMBIGUOUS', '"T-Agent"', 'TAB_HANDED_TO_OTHER', 'SITE_NOT_ALLOWED', 'STOPPED_BY_USER', 'Never retry', '<redacted:N>', '--raw', 'Ask before anything that changes something', 'CAPTCHA', 'Never store real secrets', 'SITE_HAS_SECRET', 'snapshot', 'instead of sleeping', '--keep', 'tcli browser help <topic>']) {
     assert.ok(BROWSER_SOURCE.includes(text), text);
   }
   // Every help topic of the command is in the table, and the skill names only commands that exist.

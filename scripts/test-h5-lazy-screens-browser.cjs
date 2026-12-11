@@ -35,8 +35,8 @@ async function openPage(browser, { viewport, touch, zh = false }) {
     };
   });
   await addShell(page);
-  // What h5.js registers (it is not loaded here): the Settings button opens the sheet.
-  await page.evaluate(() => { const ui = window.H5UI; ui.actions.openSettings = () => ui.set({ settingsOpen: true }); ui.actions.closeSettings = () => ui.set({ settingsOpen: false }); });
+  // What h5.js registers (it is not loaded here): the Settings button opens the sheet, and an id opens that place.
+  await page.evaluate(() => { const ui = window.H5UI; ui.actions.openSettings = id => ui.set(id ? { settingsOpen: true, settingsTarget: { id, seq: Date.now() } } : { settingsOpen: true }); ui.actions.closeSettings = () => ui.set({ settingsOpen: false }); });
   return { context, page, errors, chunks };
 }
 
@@ -51,7 +51,7 @@ async function openPage(browser, { viewport, touch, zh = false }) {
       await page.evaluate(() => window.H5UI.set({ settingsOpen: true }));
       await page.locator('#h5-settings').waitFor({ state: 'visible' });
       assert.ok(chunks.includes('screen-settings'), 'the Settings chunk is fetched when Settings opens');
-      assert.deepEqual(await listedTitles(page), ['Info', 'Apps', 'Sound and vibration', 'Connection', 'Account and security', 'Tencent Cloud', 'Alibaba Cloud', 'DeepSeek', 'GLM', 'Translation', 'Security', 'Claude', 'Plugin market', 'Usage data']);
+      assert.deepEqual(await listedTitles(page), ['New sessions', 'Translation and voice input', 'Sound and vibration', 'Engines', 'Keys and storage', 'Account and security', 'Phone and Mac apps', 'Plugins and market', 'Connection details', 'Environment', 'Usage recording', 'Version and updates']);
       // The Plugin market and a plugin's page are in the Settings chunk.
       const plugin = await openPluginPage(page, 'feature:attention');
       await plugin.locator('#h5-sec-attention-summary, #h5-sec-notifier-plugins').first().waitFor({ state: 'attached' });
@@ -127,8 +127,8 @@ async function openPage(browser, { viewport, touch, zh = false }) {
       const again = await openPage(browser, { viewport: { width: 390, height: 800 }, touch: true, zh: true }); // the reload
       await again.page.evaluate(() => window.H5UI.set({ settingsOpen: true }));
       await again.page.locator('#h5-settings').waitFor({ state: 'visible' });
-      assert.equal(await again.page.locator('.h5-setting-group').count(), 15); // every group, Main engine included (it is not listed without a Shared tab)
-      assert.equal(await again.page.locator('#h5-settings-groups .h5-settings-group-item').count(), 14);
+      assert.equal(await again.page.locator('.h5-setting-group').count(), 12); // every group of the home (settings-groups.mjs: the 14 entries less T-Attention and Manage apps, which are pages)
+      assert.equal(await again.page.locator('#h5-settings-groups .h5-settings-group-item').count(), 12);
       await again.context.close();
     }
 

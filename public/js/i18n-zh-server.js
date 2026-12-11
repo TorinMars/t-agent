@@ -1113,7 +1113,7 @@ I18n.add({
   "There is no paired browser with this id": "没有这个 ID 的已配对浏览器",
   "At most 20 browsers can be paired; remove one first": "最多只能配对 20 个浏览器，请先移除一个",
   "The pairing code is wrong, used or expired. Make a new one in T-Agent Settings.": "配对码错误、已使用或已过期。请在 T-Agent 设置里重新生成。",
-  "No browser with the T-Agent extension is connected. Pair one in Settings → Plugin market → Browser extension.": "没有连接装有 T-Agent 扩展的浏览器。请在“设置 → 插件市场 → 浏览器扩展”里配对。",
+  "No browser with the T-Agent extension is connected. Pair one in Settings → Apps → Browser extension.": "没有连接装有 T-Agent 扩展的浏览器。请在“设置 → 应用 → 浏览器扩展”里配对。",
   "The email server refused the login: check the address and the app password / authorization code": "邮件服务器拒绝登录：请检查邮箱地址和应用专用密码 / 授权码",
   "Email is not set up: enter the sender address and the app password or authorization code": "邮件还没有设置好：请填写发件邮箱地址和应用专用密码或授权码",
   "Security \"None\" is only allowed for an SMTP server on this computer; choose SSL/TLS or STARTTLS": "“不加密”只能用于本机上的 SMTP 服务器，请选择 SSL/TLS 或 STARTTLS",

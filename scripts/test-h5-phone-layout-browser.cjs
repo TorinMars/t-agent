@@ -250,6 +250,17 @@ async function drawerGestures(browser, reduced) {
   await finger.up();
   await waitDrawerSettled(page);
   assert.equal(await tasksOpen(page), true, 'a short pull springs back');
+  // A drag that starts on a button of the drawer lets that button go: the end event is not stopped, so no ripple stays pressed and no click comes.
+  const rowButton = page.locator('#h5-tasks .MuiButtonBase-root').first();
+  const rowAt = await rowButton.evaluate(el => { const r = el.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; });
+  await rowButton.evaluate(el => { window.rowClicks = 0; el.addEventListener('click', () => { window.rowClicks += 1; }); });
+  await finger.drag(rowAt, { x: rowAt.x - 50, y: rowAt.y }, { steps: 5, hold: 150, up: false });
+  assert.ok(await page.locator('#h5-tasks .MuiTouchRipple-child').count() > 0, 'the touch pressed the button');
+  await finger.up();
+  await waitDrawerSettled(page);
+  await page.waitForFunction(() => !document.querySelector('#h5-tasks .MuiTouchRipple-child'), null, { timeout: 2000 });
+  assert.equal(await page.evaluate(() => window.rowClicks), 0, 'a drag from a button is no click on it');
+  assert.equal(await tasksOpen(page), true);
   // A vertical drag is the list's: the drawer stays.
   await finger.drag({ x: 200, y: 400 }, { x: 205, y: 250 }, { steps: 6, hold: 100 });
   await waitDrawerSettled(page);

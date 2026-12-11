@@ -140,7 +140,7 @@ test('every registry icon resolves to a drawn icon in each place the page draws 
 test('settings, tcli groups, usage surfaces and test areas of the entries exist', async () => {
   const { REGISTRY } = await registry();
   const { PARTS } = await import('../scripts/h5-shell/settings-tabs.mjs');
-  const { SETTINGS_GROUPS } = await import('../scripts/h5-shell/settings-target.mjs');
+  const { groupInfo } = await import('../scripts/h5-shell/settings-target.mjs');
   const { SURFACES } = await import('../scripts/h5-shell/usage-beats.mjs');
   const { FEATURES } = await import('../scripts/h5-shell/plugin-catalog.mjs');
   const manifest = require('../scripts/test-manifest.js');
@@ -149,17 +149,21 @@ test('settings, tcli groups, usage surfaces and test areas of the entries exist'
   tcli.add('oss');
   for (const entry of REGISTRY) {
     const { group, page, parts, device } = entry.settings;
-    if (group) assert.ok(SETTINGS_GROUPS.includes(group), `${entry.id}: Settings group ${group}`);
+    if (group) assert.ok(groupInfo(group), `${entry.id}: Settings group ${group}`);
     for (const part of [...parts, ...device]) {
       assert.ok(Object.hasOwn(PARTS, part), `${entry.id}: part ${part} is in PARTS`);
       assert.equal(PARTS[part][0], group, `${entry.id}: part ${part} is in the group ${group}`);
-      assert.equal(PARTS[part][2] || null, page, `${entry.id}: part ${part} is drawn in the plugin page ${page}`);
     }
-    if (page) {
+    // The parts of an app are drawn in its own page of the Settings home (`app:<id>`), T-Attention's in its page (`feature:attention`); a core entry's parts, if any, in a group.
+    if (entry.kind === 'app') {
+      for (const part of [...parts, ...device]) assert.equal(PARTS[part][2], `app:${entry.id}`, `${entry.id}: part ${part} is drawn in the page of the app`);
+      assert.equal(page, parts.length || device.length ? `app:${entry.id}` : null, `${entry.id}: the page of an app that has settings`);
+    } else if (page) {
       const feature = FEATURES.find(item => item.id === page);
-      assert.ok(feature, `${entry.id}: ${page} is a feature page of the Plugin market`);
+      assert.ok(feature, `${entry.id}: ${page} is a feature page`);
       assert.deepEqual([parts, device], [feature.settings.filter(part => parts.includes(part)), feature.device], `${entry.id}: its parts are the feature page's`);
       assert.ok(entry.aliases.settings.includes(page), `${entry.id}: ${page} is an alias of openSettings`);
+      for (const part of [...parts, ...device]) assert.equal(PARTS[part][2], page, `${entry.id}: part ${part} is drawn in ${page}`);
     }
     if (entry.tcli) assert.ok(tcli.has(entry.tcli), `${entry.id}: tcli group ${entry.tcli}`);
     if (entry.surface) assert.ok(SURFACES.includes(entry.surface), `${entry.id}: usage surface ${entry.surface}`);

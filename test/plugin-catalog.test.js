@@ -94,14 +94,18 @@ test('a page has its sections: features without Every device, built-in ones that
   assert.equal(pageSections(null), null);
   // Every moved part names its page, and the page names agree with settings-tabs.mjs.
   const { PARTS } = await load('settings-tabs.mjs');
+  // The parts of the plugins are in the group Plugins and market, those of T-Attention in its page of General, those of an app in the app's page of the Settings home.
   for (const [id, [group, , page]] of Object.entries(PARTS)) {
     if (!page) continue;
-    assert.equal(group, 'plugins', id);
-    assert.equal(pageOfPart(id), page, id);
+    if (page.startsWith('app:')) { assert.equal(group, page, id); assert.ok(pageOfPart(id) === page || ['usage-time', 'usage-memories', 'usage-digest'].includes(id), id); } else if (page === 'feature:attention') { assert.equal(group, 't-attention', id); assert.equal(pageOfPart(id), page, id); } else if (page === 'apps') assert.equal(group, 'manage-apps', id);
+    else { assert.equal(group, 'plugins', id); assert.equal(pageOfPart(id), page, id); }
   }
+  assert.equal(pageOfPart('learn-enabled'), 'app:learn');
+  assert.equal(pageOfPart('browser-ext'), 'app:browser');
   assert.equal(pageOfPart('workdir'), '');
   assert.deepEqual(pageTitle('rules'), { text: 'Message and call rules', translate: true });
   assert.deepEqual(pageTitle('apps'), { text: 'Manage apps', translate: true }, 'Manage apps is a page of the group like the rules');
+  assert.deepEqual(pageTitle('app:learn'), { text: 'Learn', translate: true }, 'the page of an app has the app\'s title');
   assert.deepEqual(pageTitle('word-count'), { text: 'word-count', translate: false });
 });
 

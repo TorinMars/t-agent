@@ -193,28 +193,37 @@ async function openGroup(page, tab) {
   // Opened afresh (the group reads its data each time it is shown).
   if (await page.evaluate(() => window.H5UI.get().settingsOpen)) {
     await page.evaluate(() => window.H5UI.actions.closeSettings());
-    await page.waitForFunction(() => !document.querySelector('#h5-set-usage-data') || !document.querySelector('#h5-set-usage-data').checkVisibility());
+    await page.waitForFunction(() => !document.querySelector('#h5-set-usage-recording') || !document.querySelector('#h5-set-usage-recording').checkVisibility());
   }
   await page.evaluate(() => window.H5UI.actions.openSettings('usage-data'));
-  await page.locator('#h5-set-usage-data').waitFor({ state: 'visible' });
+  await page.locator('#h5-set-usage-recording').waitFor({ state: 'visible' });
   await settled(page);
-  if (tab) {
-    await page.locator(`#h5-usage-tab-${tab}`).click();
-    await page.locator(`#h5-usage-panel-${tab}`).waitFor({ state: 'visible' });
+  if (tab && tab !== 'buttons') await showPart(page, tab);
+}
+
+// Since step 8 the Buttons, the recording switches, the Time view and the Memories view are in three places: Advanced › Usage recording (`buttons`), the page of the app Usage
+// time (`time`) and the page of the app Memories (`memories`; "The Settings home" in docs/design/apps-and-navigation.md). Opens the place without closing Settings (what the person typed stays).
+async function showPart(page, tab) {
+  if (await page.locator('.h5-app-page').count()) {
+    await page.locator('.h5-app-page .h5-plugin-page-back').last().click();
+    await page.waitForFunction(() => !document.querySelector('.h5-app-page'));
   }
+  if (tab === 'buttons' || !tab) { await page.evaluate(() => window.H5UI.actions.openSettings('usage-data')); await page.locator('#h5-set-usage-recording').waitFor({ state: 'visible' }); } else {
+    const id = tab === 'time' ? 'app:usage-time' : 'app:memories';
+    await page.evaluate(wanted => window.H5UI.actions.openSettings(wanted), id);
+    await page.locator(`.h5-app-page[data-page="${id}"]`).waitFor({ state: 'visible' });
+  }
+  await settled(page);
 }
 
 async function checkTime(page, server, { touch, wide }) {
   await openGroup(page, 'buttons');
   // Buttons: the existing parts, unchanged.
   await page.locator('#h5-usage-top .h5-usage-row').first().waitFor({ state: 'visible' });
-  assert.deepEqual(await page.locator('#h5-usage-tabs [role="tab"]').allTextContents(), ['Buttons', 'Time', 'Memories']);
   assert.equal(await page.locator('#h5-usage-top .h5-usage-name').first().textContent(), 'Send');
   assert.equal(await page.locator('#h5-usage-data').textContent(), '10 events since 2026-11-19 · kept for 90 days · 2 KB');
-  await press(page, touch, page.locator('#h5-usage-tab-time'));
+  await showPart(page, 'time');
   await page.locator('#h5-usage-tiles .h5-usage-tile').first().waitFor({ state: 'visible' });
-  assert.equal(await page.locator('#h5-usage-tab-time').getAttribute('aria-selected'), 'true');
-  assert.equal(await page.locator('#h5-usage-panel-buttons').isHidden(), true);
   const tileText = await page.evaluate(() => [...document.querySelectorAll('#h5-usage-tiles .h5-usage-tile')].map(tile => [...tile.children].map(child => child.textContent)));
   assert.deepEqual(tileText, [
     ['On the page', '23 h 40 min', '+2 h 10 min vs last week'],
@@ -242,8 +251,6 @@ async function checkTime(page, server, { touch, wide }) {
   }
   assert.deepEqual(await page.locator('#h5-usage-legend').innerText().then(text => text.split(/\s+/).filter(Boolean)), ['Sessions', 'Learn', 'Other']);
   if (SHOTS) {
-    await page.locator('#h5-usage-tabs').scrollIntoViewIfNeeded();
-    await page.evaluate(() => document.querySelector('#h5-usage-tabs').scrollIntoView({ block: 'start' }));
     await page.screenshot({ path: path.join(SHOTS, `usage-time-${wide ? 'computer' : 'phone'}.png`) });
     if (!wide) { await page.locator('#h5-sec-usage-time-tasks').scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(SHOTS, 'usage-time-phone-2.png') }); }
   }
@@ -279,13 +286,14 @@ async function checkTime(page, server, { touch, wide }) {
   await wait(() => server.requests.some(r => r.path.startsWith('/api/usage-time/summary?range=today&device=inst-home&tz=')), 'the summary of today');
   await page.locator('#h5-usage-range-today[aria-pressed="true"]').waitFor();
   if (touch) {
-    const small = await page.evaluate(() => [...document.querySelectorAll('#h5-usage-panel-time .MuiChip-root, #h5-usage-panel-time .h5-usage-task, #h5-usage-panel-time button.MuiButton-root')]
+    const small = await page.evaluate(() => [...document.querySelectorAll('.h5-app-page[data-page="app:usage-time"] .MuiChip-root, .h5-app-page[data-page="app:usage-time"] .h5-usage-task, .h5-app-page[data-page="app:usage-time"] button.MuiButton-root')]
       .filter(el => el.getClientRects().length).map(el => el.getBoundingClientRect()).filter(box => box.height < 43.5).length);
     assert.equal(small, 0, 'touch targets of at least 44px');
   }
   const width = await page.evaluate(() => document.documentElement.scrollWidth);
   assert.ok(width <= (wide ? 1440 : 390), `no sideways scroll: ${width}`);
-  // Export and Clear.
+  // Export and Clear are in Advanced › Usage recording.
+  await showPart(page, 'buttons');
   assert.equal(await page.locator('#h5-usage-time-export').getAttribute('href'), '/api/usage-time/export?table=time&format=json');
   const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#h5-usage-time-export-csv').click()]);
   assert.match(download.suggestedFilename(), /^t-agent-time-\d{4}-\d{2}-\d{2}\.csv$/);
@@ -294,13 +302,14 @@ async function checkTime(page, server, { touch, wide }) {
   await settled(page);
   assert.deepEqual(await page.locator('#h5-usage-time-clear-dialog .MuiDialogActions-root button').allTextContents(), ['Cancel', 'Clear']);
   await press(page, touch, page.locator('#h5-usage-time-clear-confirm'));
+  await showPart(page, 'time');
   await page.locator('#h5-usage-tasks-empty').waitFor({ state: 'visible' });
   assert.ok(server.requests.some(r => r.method === 'DELETE' && r.path === '/api/usage-time?table=time'));
   server.timeCleared = false;
 }
 
 async function checkMemories(page, server, { touch, wide }) {
-  await press(page, touch, page.locator('#h5-usage-tab-memories'));
+  await showPart(page, 'memories');
   await page.locator('#h5-memories-list .h5-memory').first().waitFor({ state: 'visible' });
   // The digest card, then the list without it; each entry with its date, its kind in words and where it belongs.
   assert.equal(await page.locator('#h5-memories-digest-title').textContent(), 'This week, in short');
@@ -446,8 +455,7 @@ async function checkRemember(page, server, { touch }) {
       await checkRemember(page, server, { touch });
       await checkTime(page, server, { touch, wide: !touch });
       // A session of a task opens from the Time tab and Settings closes.
-      await openGroup(page, null);
-      await press(page, touch, page.locator('#h5-usage-tab-time'));
+      await openGroup(page, 'time');
       await press(page, touch, page.locator('.h5-usage-task').nth(1));
       await page.locator('#h5-usage-task-sessions .h5-usage-session').first().waitFor({ state: 'visible' });
       await press(page, touch, page.locator('#h5-usage-task-sessions .h5-usage-session').first());
@@ -456,8 +464,7 @@ async function checkRemember(page, server, { touch }) {
       await openGroup(page, null);
       await checkMemories(page, server, { touch, wide: !touch });
       // "Record time" off: saved, and the page stops sending.
-      await openGroup(page, null);
-      await press(page, touch, page.locator('#h5-usage-tab-time'));
+      await openGroup(page, null); // the switch of the recording is in Usage recording
       await page.locator('#h5-usage-time-enabled').waitFor();
       await page.waitForFunction(() => !document.querySelector('#h5-usage-time-enabled').disabled);
       await press(page, touch, page.locator('#h5-usage-time-enabled'));

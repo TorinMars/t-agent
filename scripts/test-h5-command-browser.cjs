@@ -227,7 +227,7 @@ async function phoneChecks(browser, reduced) {
     await page.evaluate(() => window.H5UI.actions.closeSettings());
     await page.waitForFunction(() => !window.H5UI.get().settingsOpen && !document.querySelector('.MuiModal-root:not(.MuiModal-hidden)'), null, { timeout: 5000 });
   };
-  for (const [id, target] of [['browser', 'plugin:feature:browser'], ['memories', 'usage-memories']]) {
+  for (const [id, target] of [['browser', 'app:browser'], ['memories', 'app:memories']]) {
     await icon.tap();
     await waitOpen(page);
     await page.locator(`.h5-command-tile[data-id="${id}"]`).tap();
@@ -242,7 +242,7 @@ async function phoneChecks(browser, reduced) {
   await page.keyboard.type('memories');
   await page.keyboard.press('Enter');
   await waitClosed(page);
-  await page.waitForFunction(() => window.H5UI.get().settingsOpen && window.H5UI.get().settingsTarget && window.H5UI.get().settingsTarget.id === 'usage-memories');
+  await page.waitForFunction(() => window.H5UI.get().settingsOpen && window.H5UI.get().settingsTarget && window.H5UI.get().settingsTarget.id === 'app:memories');
   await leaveSettings();
 
   // Typing: an app, a session, a task, a setting.
@@ -300,7 +300,7 @@ async function phoneChecks(browser, reduced) {
   assert.equal(await selectedId(page).then(id => id), 'usage-time', 'ArrowUp from the first row wraps to the last: the off app');
   await page.keyboard.press('Enter');
   await waitClosed(page);
-  await page.waitForFunction(() => window.H5UI.get().settingsOpen && window.H5UI.get().settingsTarget && window.H5UI.get().settingsTarget.id === 'usage-time');
+  await page.waitForFunction(() => window.H5UI.get().settingsOpen && window.H5UI.get().settingsTarget && window.H5UI.get().settingsTarget.id === 'app:usage-time');
   assert.deepEqual(calls.filter(call => call.method === 'PUT').map(call => [call.path, call.body]), [['/api/apps/usage-time', { on: true }]], 'the app is turned on first, with one request');
   assert.equal(db.off.has('usage-time'), false);
   await page.evaluate(() => window.H5UI.actions.closeSettings());
@@ -327,6 +327,25 @@ async function phoneChecks(browser, reduced) {
   assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById('h5-pull-search')).display), 'none', 'the hint is gone');
   await page.keyboard.press('Escape');
   await waitClosed(page);
+  // A pull that starts on a header button lets that button go: no ripple stays pressed and no click comes (the end event is not stopped).
+  const centre = await page.locator('#h5-search').evaluate(el => { const r = el.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; });
+  await page.evaluate(() => { window.headerClicks = 0; document.querySelector('#h5-search').addEventListener('click', () => { window.headerClicks += 1; }); });
+  const ripples = () => page.locator('.h5-header .MuiTouchRipple-child').count();
+  await finger.drag(centre, { x: centre.x, y: centre.y + 50 }, { steps: 6, hold: 220, up: false });
+  assert.ok(await ripples() > 0, `the touch pressed the button${tag}`);
+  await finger.up();
+  await page.waitForFunction(() => getComputedStyle(document.getElementById('h5-pull-search')).display === 'none', null, { timeout: 2000 });
+  await page.waitForFunction(() => !document.querySelector('.h5-header .MuiTouchRipple-child'), null, { timeout: 2000 });
+  assert.equal(await ripples(), 0, `a short pull from a header button leaves no ripple${tag}`);
+  assert.equal(await barOpen(page), false);
+  await finger.drag(centre, { x: centre.x, y: centre.y + 120 }, { steps: 12, hold: 60, up: false });
+  await finger.up();
+  await waitOpen(page);
+  await page.keyboard.press('Escape');
+  await waitClosed(page);
+  await page.waitForFunction(() => !document.querySelector('.h5-header .MuiTouchRipple-child'), null, { timeout: 2000 });
+  assert.equal(await ripples(), 0, `a pull that opens the bar leaves no ripple${tag}`);
+  assert.equal(await page.evaluate(() => window.headerClicks), 0, 'and no click on the button');
   // Never from inside the terminal, nor sideways, nor upward.
   await finger.drag({ x: 195, y: 300 }, { x: 195, y: 440 }, { steps: 12 });
   await page.waitForTimeout(150);

@@ -1221,13 +1221,13 @@ async function toTerminal(page) {
       }
     }
     {
-      // The switch in Settings → Plugin market: PUT, the page follows at once, and back.
+      // The On switch of Learn's page in Settings: PUT, the page follows at once, and back.
       const { context, page, mock } = await openPage(browser, { viewport: { width: 1440, height: 900 } });
       await page.locator('#h5-columns-nav').waitFor({ state: 'visible' });
       await page.evaluate(() => window.H5UI.actions.openSettings('learn-enabled'));
       await page.locator('#h5-learn-enabled').waitFor();
       assert.equal(await page.locator('#h5-learn-enabled').isChecked(), true, 'on by default');
-      assert.match(await text(page, '#h5-sec-learn-enabled'), /English learning.*Show Learn and its reminders on every device\. Your progress is kept when it is off\./);
+      assert.match(await text(page, '#h5-sec-learn-enabled'), /^OnShow Learn and its reminders on every device\. Your progress is kept when it is off\./);
       await page.locator('#h5-learn-enabled').click();
       await waitFor(() => mock.requests.some(request => request.method === 'PUT' && request.path === '/api/learn/enabled' && request.body.enabled === false), 'the switch was saved');
       await waitFor(async () => (await ui(page, 'learnEnabled')) === false, 'the page follows at once');

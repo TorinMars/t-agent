@@ -197,7 +197,7 @@ function createCore(deps = {}) {
     const notFound = () => new BridgeError('SESSION_NOT_FOUND', 'The session was not found', 404);
     if (!/^\d{1,12}$/.test(taskId) || !TERMINAL_ID.test(terminalId)) throw notFound();
     if (!canSee(Number(taskId))) throw notFound();
-    if (!bridge().status().connected) throw new BridgeError('BROWSER_NOT_CONNECTED', 'No browser with the T-Agent extension is connected. Pair one in Settings → Plugin market → Browser extension.', 503);
+    if (!bridge().status().connected) throw new BridgeError('BROWSER_NOT_CONNECTED', 'No browser with the T-Agent extension is connected. Pair one in Settings → Apps → Browser extension.', 503);
     const state = terminal().promptState(Number(taskId), terminalId);
     if (state === 'busy') throw new BridgeError('SESSION_BUSY', 'The session is working; the run was not sent', 409);
     if (state === 'stopped') throw new BridgeError('SESSION_NOT_RUNNING', 'The session is not running', 409);

@@ -16,9 +16,10 @@ const fold = text => String(text || '').toLowerCase().normalize('NFKC');
 export { APP_DOORS, APP_CLOSERS } from './app-doors.mjs';
 import { APP_DOORS } from './app-doors.mjs';
 
-// The Settings id that opens an app that has no page of its own (Browser extension, Usage time, Memories): the plugin page of its older id, else its first part.
+// The Settings id that opens an app's page of the Settings home (`app:<id>`, AppPage.jsx; "The Settings home" in docs/design/apps-and-navigation.md): the page of an app that has
+// settings of its own (parts, or parts of this device), else null. An app with no page of its own (Browser extension, Usage time, Memories) opens it as its door.
 export function settingsIdOf(entry) {
-  return entry.aliases.settings.find(id => id.startsWith('plugin:')) || entry.settings.parts[0] || null;
+  return entry.settings.parts.length || entry.settings.device.length ? `app:${entry.id}` : null;
 }
 
 // The apps the bar lists, in the registry's order: the apps (not the core entries) that have a screen on the platform, each with whether it is on and pinned.

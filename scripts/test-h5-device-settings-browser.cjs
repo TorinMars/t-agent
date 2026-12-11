@@ -128,6 +128,12 @@ const DEVICES = { devices: [{ id: 2, name: 'K01', online: true, supported: true 
 const PEERS = [{ name: 'K01', online: true, supported: true, last_sync_at: new Date().toISOString(), last_error: null }];
 
 // `stored`: the remembered tab; `old`: the device chosen in "Settings for" before the tabs.
+// Since step 8 the Shared / device tab row is not at the top of the sheet: it is inside Engines, Account and security, Plugins and market and Connection details.
+const { openGroup: openGroupOf } = require('./settings-test-helper.cjs');
+async function openEngines(page) {
+  await openGroupOf(page, 'engines');
+  await page.locator('#h5-settings-tabs').waitFor({ state: 'visible' });
+}
 async function openPage(browser, { width = 390, zh = false, devices = DEVICES, peers = PEERS, stored = null, old = null, brokenStorage = false, tier = null } = {}) {
   const context = await browser.newContext({ viewport: { width, height: 800 }, hasTouch: true, isMobile: true, deviceScaleFactor: SHOTS ? 3 : 1 });
   const page = await context.newPage();
@@ -157,7 +163,7 @@ async function openSheet(page) {
 }
 // Taps a tab and waits until it is the chosen one.
 async function chooseTab(page, value) {
-  await backToList(page); // the device tabs are on the group list
+  if (!(await page.locator('#h5-settings-tabs').isVisible().catch(() => false))) await openEngines(page); // the tab row is inside the page of a group that has per-device parts
   const tab = page.locator(`#h5-settings-tab-${value}`);
   await tab.scrollIntoViewIfNeeded();
   await tab.tap();
@@ -188,34 +194,35 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: pa
 async function testChooseK01(browser) {
   const { context, page, errors } = await openPage(browser);
   await openSheet(page);
-  await page.locator('#h5-settings-tabs').waitFor({ state: 'visible' });
+  await openEngines(page); // the tab row is drawn inside the pages that have per-device parts (Engines is the first of them)
   const tabs = await page.locator('#h5-settings-tabs [role="tab"]').evaluateAll(nodes => nodes.map(node => [node.dataset.tab, node.innerText.replace(/\s+/g, ' ').trim(), node.disabled || node.getAttribute('aria-disabled') === 'true']));
   assert.deepEqual(tabs, [['shared', 'Shared', false], ['2', 'K01', false], ['3', 'Old Mac Update Old Mac first', true], ['local', 'This device', false]], 'the devices by name, this one among them');
   assert.equal(await chosenTab(page), 'shared', 'Shared by default');
   await chooseTab(page, '2');
   assert.equal(await page.locator('#h5-settings-tab-hint').innerText(), 'These settings are read and saved on K01');
   assert.equal(await page.evaluate(() => localStorage.getItem('t-agent.settings-tab')), '2');
-  assert.equal(await page.locator('#h5-set-translation').isVisible(), false, 'nothing of Translation is per device');
+  assert.equal(await page.locator('#h5-set-translation').isVisible(), false, 'Translation is a page of shared settings: not shown in the page of Engines');
 
-  // Info: the working directory and the plugins are K01's; the upload settings are not in this tab.
-  await toggleGroup(page, 'info');
+  // Info (Engines): the working directory is K01's; the upload settings are in another page.
+  await openSettingsGroup(page, 'info');
   await page.waitForFunction(() => document.getElementById('h5-workdir').value === '/k01/work');
   assert.equal(await page.locator('#h5-sec-workdir .h5-scope').count(), 0, 'no pill repeats "K01 only"');
-  assert.equal(await page.locator('#h5-sec-oss').count(), 0, 'the shared upload settings are in Shared');
-  assert.equal((await callsTo(page, '/api/oss/config')).length, 0);
+  assert.equal(await page.locator('#h5-set-engines #h5-sec-oss').count(), 0, 'the upload settings are in Keys and storage, not in Engines');
   await page.locator('#h5-workdir').fill('/k01/new');
   await page.locator('#h5-workdir-save').tap();
   await page.waitForFunction(() => window.calls.some(call => call.method === 'PUT' && call.url === '/api/device-settings/2/auth/settings'));
   assert.equal((await callsTo(page, '/auth/settings')).length, 0, 'not saved on this device');
   await assertFits(page, 'Info on K01');
   // "Plugins on this device": K01's plugins of the market and their state, read through the link; a row opens the plugin's page in Shared.
+  await toggleGroup(page, 'info');
+  await toggleGroup(page, 'plugins'); // "Plugins on this device" is in Plugins and market since step 8
   await page.locator('#h5-device-plugins-line').waitFor();
   assert.equal(await page.locator('#h5-device-plugins-line').innerText(), '1 plugin installed · 1 failed to install');
   assert.deepEqual(await page.locator('#h5-device-plugins .h5-device-plugin').evaluateAll(rows => rows.map(row => [row.dataset.name, row.dataset.state])), [['word-count', 'installed'], ['pager', 'failed']]);
   assert.ok((await callsTo(page, '/api/device-settings/2/plugin-market/status')).length > 0);
-  assert.equal((await callsTo(page, '/api/plugin-market/status')).length, 0, 'not this device\'s');
+  // (Plugins and market reads this engine's own status for its Installed list whichever tab is chosen; the K01 rows above come from K01.)
   await shot(page, 'device-settings-info');
-  await toggleGroup(page, 'info');
+  await toggleGroup(page, 'plugins');
   assert.equal(await page.locator('#h5-set-agent-skills, #h5-set-plugin-management').count(), 0, 'no group of plugins in a device tab');
 
   // Devices: peer file access is K01's; linking and Advanced are changed on K01's own page; device names stay this device's.
@@ -223,17 +230,19 @@ async function testChooseK01(browser) {
   await page.waitForFunction(() => document.getElementById('h5-peer-fs-enabled') && document.getElementById('h5-peer-fs-enabled').checked === true);
   assert.equal(await page.locator('#h5-sec-peer-fs .h5-scope').count(), 0);
   assert.equal(await page.locator('#h5-sec-rule-sync').count(), 0, 'the removed rules sync is gone');
-  assert.equal(await page.locator('#h5-set-connection .h5-scope[data-setting="engine-name"] .h5-scope-label').innerText(), 'Device names: This device only', 'a pill that says something else stays');
+  assert.equal(await page.locator('#h5-set-engines .h5-scope[data-setting="engine-name"] .h5-scope-label').innerText(), 'Device names: This device only', 'a pill that says something else stays');
   assert.equal(await page.locator('#h5-sec-settings-sync').count(), 0, 'the sync status is in Shared');
   assert.equal(await page.locator('#h5-link-remote').innerText(), 'Open K01’s own page to change this');
   assert.equal(await page.locator('#h5-link-generate').count(), 0);
-  await page.locator('#h5-devices-advanced-toggle').tap();
-  await page.locator('#h5-devices-advanced-remote').waitFor({ state: 'visible' });
-  assert.equal(await page.locator('#h5-engine-connect-open').count(), 0);
   await page.locator('#h5-peer-fs-enabled').tap();
   await page.waitForFunction(() => window.calls.some(call => call.method === 'PUT' && call.url === '/api/device-settings/2/peer-fs/settings' && call.body.enabled === false));
   await page.waitForFunction(() => document.getElementById('h5-peer-fs-enabled').checked === false);
   assert.deepEqual((await callsTo(page, '/api/peer-fs/settings')), [], 'this device\'s switch is never read or written');
+  await toggleGroup(page, 'connection');
+  await openSettingsGroup(page, 'connection-details'); // Advanced is in Connection details since step 8
+  await page.locator('#h5-devices-advanced-toggle').tap();
+  await page.locator('#h5-devices-advanced-remote').waitFor({ state: 'visible' });
+  assert.equal(await page.locator('#h5-engine-connect-open').count(), 0);
   await assertFits(page, 'Devices on K01');
   await shot(page, 'device-settings-devices');
   await toggleGroup(page, 'connection');
@@ -283,17 +292,19 @@ async function testRemembered(browser) {
   // Remembered: K01's tab is chosen again on the next visit.
   let opened = await openPage(browser, { stored: '2' });
   await openSheet(opened.page);
+  await openEngines(opened.page);
   await opened.page.waitForFunction(() => document.querySelector('#h5-settings-tab-2[aria-selected="true"]'));
   await opened.context.close();
   // The device chosen in "Settings for" before the tabs is K01's tab.
   opened = await openPage(browser, { old: '2' });
   await openSheet(opened.page);
+  await openEngines(opened.page);
   await opened.page.waitForFunction(() => document.querySelector('#h5-settings-tab-2[aria-selected="true"]'));
   await opened.context.close();
   // K01 is no longer linked: back to Shared, and the choice is forgotten.
   opened = await openPage(browser, { stored: '2', devices: { devices: [{ id: 5, name: 'K05', online: true, supported: true }] } });
   await openSheet(opened.page);
-  await opened.page.locator('#h5-settings-tabs').waitFor();
+  await openEngines(opened.page);
   assert.equal(await chosenTab(opened.page), 'shared');
   assert.equal(await opened.page.evaluate(() => localStorage.getItem('t-agent.settings-tab')), null);
   assert.deepEqual(opened.errors, []);
@@ -301,7 +312,7 @@ async function testRemembered(browser) {
   // A storage that throws: the tabs still work, nothing is remembered.
   opened = await openPage(browser, { brokenStorage: true });
   await openSheet(opened.page);
-  await opened.page.locator('#h5-settings-tabs').waitFor();
+  await openEngines(opened.page);
   await chooseTab(opened.page, '2');
   await opened.page.locator('#h5-settings-tab-hint').waitFor();
   assert.deepEqual(opened.errors, []);
@@ -324,7 +335,7 @@ async function testHidden(browser, { peers, devices }, label) {
 async function testWithoutSyncPeers(browser) {
   const { context, page, errors } = await openPage(browser, { peers: [], stored: '2' });
   await openSheet(page);
-  await page.locator('#h5-settings-tabs').waitFor({ state: 'visible' });
+  await openEngines(page); // the tab row is drawn inside the pages that have per-device parts (Engines is the first of them)
   const tabs = await page.locator('#h5-settings-tabs [role="tab"]').evaluateAll(nodes => nodes.map(node => [node.dataset.tab, node.disabled || node.getAttribute('aria-disabled') === 'true']));
   assert.deepEqual(tabs, [['2', false], ['3', true], ['local', false]], 'the devices by name ("This device" of an older server after K01 and Old Mac)');
   assert.equal(await chosenTab(page), '2', 'the remembered K01 tab');
@@ -352,7 +363,7 @@ async function testCompanyComputer(browser) {
   ] };
   const { context, page, errors } = await openPage(browser, { devices, stored: 'local', tier: { local: false, servers } });
   await openSheet(page);
-  await page.locator('#h5-settings-tabs').waitFor({ state: 'visible' });
+  await openEngines(page); // the tab row is drawn inside the pages that have per-device parts (Engines is the first of them)
   // The Info group of a tab (the Connection group lists the pills of all devices).
   const infoOf = async tab => {
     await chooseTab(page, tab);
@@ -376,7 +387,7 @@ async function testCompanyComputer(browser) {
   assert.equal(await caption(), KEEPS);
   assert.deepEqual([await listPill('local'), await listPill('2'), await listPill('3'), await listPill('4')], [0, 0, 0, 1], 'only the marked machine has the pill');
   assert.equal(await page.locator('.h5-engine-row[data-engine="4"] .h5-engine-company-pill').innerText(), 'Company computer');
-  assert.equal(await page.locator('#h5-set-connection .h5-engine-company-input').count(), 0, 'the switches are in Info, not in the device list');
+  assert.equal(await page.locator('#h5-set-engines .h5-engine-row .h5-engine-company-input').count(), 0, 'the switches are in the device card, not in the device list');
 
   // K01 is marked: the PUT goes through the link, the pill and the line follow, the list is read again and K01's tab says so.
   const listReads = () => page.evaluate(() => window.calls.filter(call => call.url === '/api/device-settings/devices').length);
@@ -425,11 +436,11 @@ async function testCompanyComputer(browser) {
   await context.close();
 }
 
-// "Public address" (PublicAddress.jsx, "Public address" in docs/design/vscode-web-proxy.md): the four states of the card, drawn in Settings → Info.
+// "Public address" (PublicAddress.jsx, "Public address" in docs/design/vscode-web-proxy.md): the four states of the card, drawn in Settings → Connection details.
 async function testPublicAddress(browser) {
   const { context, page, errors } = await openPage(browser, { stored: 'local' });
   await openSheet(page);
-  await toggleGroup(page, 'info');
+  await openSettingsGroup(page, 'connection-details');
   const input = page.locator('#h5-public-address-input');
   const save = page.locator('#h5-public-address-save');
   const helper = page.locator('#h5-public-address-helper');
@@ -482,7 +493,7 @@ async function testPublicAddress(browser) {
   // K01 runs an older version: the field and Save are disabled with the reason, nothing is hidden.
   await page.evaluate(() => { window.k01Old = true; });
   await chooseTab(page, '2');
-  await openSettingsGroup(page, 'info');
+  await openSettingsGroup(page, 'connection-details');
   const older = page.locator('#h5-public-address-older');
   await older.waitFor();
   assert.equal((await older.innerText()).trim(), 'K01 runs an older version that cannot keep this setting. Update K01, then set its address here.');
@@ -496,7 +507,7 @@ async function testPublicAddress(browser) {
   await page.evaluate(() => { window.k01Old = false; });
   await chooseTab(page, 'local');
   await chooseTab(page, '2');
-  await openSettingsGroup(page, 'info');
+  await openSettingsGroup(page, 'connection-details');
   await page.waitForFunction(() => { const node = document.getElementById('h5-public-address-input'); return node && !node.disabled; });
   assert.equal(await page.locator('#h5-public-address-older').count(), 0);
   assert.equal((await helper.innerText()).trim(), 'Not set: links use the address of the page they are opened from.');
@@ -511,7 +522,7 @@ async function testPublicAddress(browser) {
   // Chinese.
   const zh = await openPage(browser, { stored: 'local', zh: true });
   await openSheet(zh.page);
-  await toggleGroup(zh.page, 'info');
+  await openSettingsGroup(zh.page, 'connection-details');
   await zh.page.locator('#h5-public-address-input').waitFor();
   assert.equal(await zh.page.locator('#h5-sec-public-address-title').innerText(), '\u516c\u5f00\u5730\u5740');
   assert.match(await zh.page.locator('#h5-public-address-helper').innerText(), /^\u94fe\u63a5\u5c06\u6253\u5f00\u4e3a http:\/\/app\.test\/vscode\//);
@@ -524,12 +535,13 @@ async function testPublicAddress(browser) {
 async function testChinese(browser) {
   const { context, page, errors } = await openPage(browser, { zh: true, stored: '2' });
   await openSheet(page);
+  await openEngines(page);
   await page.locator('#h5-settings-tab-hint').waitFor();
   assert.equal(await page.locator('#h5-settings-tabs [role="tablist"]').getAttribute('aria-label'), '\u8bbe\u7f6e\u5bf9\u8c61');
   const tabs = await page.locator('#h5-settings-tabs [role="tab"]').allInnerTexts();
   assert.deepEqual(tabs.map(text => text.replace(/\s+/g, ' ').trim()), ['\u5171\u4eab', 'K01', 'Old Mac \u8bf7\u5148\u5347\u7ea7 Old Mac', '\u672c\u673a'], 'by name; an older server without an engine name is placed by its label');
   assert.equal(await page.locator('#h5-settings-tab-hint').innerText(), '\u8fd9\u4e9b\u8bbe\u7f6e\u4f1a\u8bfb\u53d6\u5e76\u4fdd\u5b58\u5230 K01');
-  await toggleGroup(page, 'connection');
+  await openSettingsGroup(page, 'connection');
   await page.waitForFunction(() => document.getElementById('h5-link-remote'));
   assert.equal(await page.locator('#h5-link-remote').innerText(), '\u8bf7\u6253\u5f00 K01 \u81ea\u5df1\u7684\u9875\u9762\u6765\u4fee\u6539\u8fd9\u9879\u8bbe\u7f6e');
   await openSettingsGroup(page, 'info');

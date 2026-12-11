@@ -170,12 +170,22 @@ async function openGroup(page, tab, touch = false) {
     await page.waitForFunction(() => !window.H5UI.get().settingsOpen);
   }
   await page.evaluate(() => window.H5UI.actions.openSettings('usage-data'));
-  await page.locator('#h5-set-usage-data').waitFor({ state: 'visible' });
+  await page.locator('#h5-set-usage-recording').waitFor({ state: 'visible' });
   await settled(page);
-  if (tab) {
-    await press(page, touch, page.locator(`#h5-usage-tab-${tab}`));
-    await page.locator(`#h5-usage-panel-${tab}`).waitFor({ state: 'visible' });
+  if (tab && tab !== 'buttons') await showPart(page, tab);
+}
+// Since step 8 the Time and Memories views are the pages of the apps Usage time and Memories; the Buttons and the recording switches stay in Advanced › Usage recording.
+async function showPart(page, tab) {
+  if (await page.locator('.h5-app-page').count()) {
+    await page.locator('.h5-app-page .h5-plugin-page-back').last().click();
+    await page.waitForFunction(() => !document.querySelector('.h5-app-page'));
   }
+  if (tab === 'buttons' || !tab) { await page.evaluate(() => window.H5UI.actions.openSettings('usage-data')); await page.locator('#h5-set-usage-recording').waitFor({ state: 'visible' }); } else {
+    const id = tab === 'time' ? 'app:usage-time' : 'app:memories';
+    await page.evaluate(wanted => window.H5UI.actions.openSettings(wanted), id);
+    await page.locator(`.h5-app-page[data-page="${id}"]`).waitFor({ state: 'visible' });
+  }
+  await settled(page);
 }
 async function showTasks(page, touch) {
   if (touch && !(await page.locator('#h5-tasks').isVisible())) {
@@ -386,7 +396,8 @@ async function main() {
     await page.locator(`#h5-usage-task-sessions .h5-usage-session[data-session="${SESSION}"]`).waitFor({ state: 'visible' });
     assert.equal(await text(page.locator(`#h5-usage-task-sessions .h5-usage-session[data-session="${SESSION}"] .h5-usage-session-name`)), 'Build shell');
     assert.ok(one.requests.some(r => r.path.startsWith(`/api/usage-time/task?task=${encodeURIComponent(TASK)}&range=today&device=${inst}&tz=`)));
-    // Export CSV and JSON: every row of the database.
+    // Export CSV and JSON: every row of the database (in Advanced › Usage recording).
+    await showPart(page, 'buttons');
     const download = async selector => {
       const [file] = await Promise.all([page.waitForEvent('download'), page.locator(selector).click()]);
       return fs.readFileSync(await file.path(), 'utf8');
@@ -518,8 +529,8 @@ async function main() {
     await page.clock.runFor(3 * 60000);
     await page.waitForFunction(() => window.H5UI.get().usageTimeRecording === false, null, { timeout: 15000 });
     assert.equal(pageSum(server.dbPath), sumOff, 'nothing stored while off');
-    // On again from the Time tab.
-    await openGroup(page, 'time');
+    // On again from Advanced › Usage recording (the switch stays there while the app is off or on).
+    await openGroup(page, 'buttons');
     await page.waitForFunction(() => { const box = document.querySelector('#h5-usage-time-enabled'); return box && !box.disabled && !box.checked; });
     await page.locator('#h5-usage-time-enabled').click();
     await page.waitForFunction(() => window.H5UI.get().usageTimeRecording === true);
@@ -555,7 +566,7 @@ async function main() {
     await press(phone, true, phone.locator(`.h5-usage-task[data-task="${TASK}"]`));
     await phone.locator(`#h5-usage-task-sessions .h5-usage-session[data-session="${SESSION}"]`).waitFor({ state: 'visible' });
     // Memories on the phone: the note, and a tap opens the session.
-    await press(phone, true, phone.locator('#h5-usage-tab-memories'));
+    await showPart(phone, 'memories');
     await phone.locator(`.h5-memory[data-uid="${phoneNote.uid}"]`).waitFor({ state: 'visible' });
     assert.equal(await text(phone.locator(`.h5-memory[data-uid="${phoneNote.uid}"] .h5-memory-where`)), 'Time E2E · Build shell · your note');
     await press(phone, true, phone.locator(`.h5-memory[data-uid="${phoneNote.uid}"] .h5-memory-open`));
@@ -564,15 +575,17 @@ async function main() {
     console.log('phone: beats, Remember this, the Time and Memories tabs by touch: passed');
     await two.context.close();
 
-    // ---- Clear per tab ----
+    // ---- Clear per place: the time rows from Advanced › Usage recording, the memories from their page ----
+    await showPart(page, 'buttons');
     await page.locator('#h5-usage-time-clear').click();
     await page.locator('#h5-usage-time-clear-dialog').waitFor({ state: 'visible' });
     await settled(page);
     await page.locator('#h5-usage-time-clear-confirm').click();
+    await showPart(page, 'time');
     await page.locator('#h5-usage-tasks-empty').waitFor({ state: 'visible' });
     assert.equal(timeRows(server.dbPath).length, 0, 'Clear deletes every time row');
     assert.equal(await text(page.locator('#h5-usage-tiles [data-tile="page"] .h5-usage-tile-value')), '0 min');
-    await press(page, false, page.locator('#h5-usage-tab-memories'));
+    await showPart(page, 'memories');
     await page.locator('#h5-memories-list .h5-memory').first().waitFor({ state: 'visible' });
     // Clear with Undo on the real server: no question; every memory a tombstone; Undo brings them all back; Clear again stays.
     const liveMemories = () => readDb(server.dbPath, db => db.prepare('SELECT COUNT(*) FROM memories WHERE deleted = 0').pluck().get());
@@ -590,8 +603,7 @@ async function main() {
     assert.equal(liveMemories(), 0, 'cleared again');
     assert.equal(await page.locator('#h5-memories-digest').count(), 0, 'no digest card after Clear');
     // The Buttons tab still works.
-    await press(page, false, page.locator('#h5-usage-tab-buttons'));
-    await page.locator('#h5-usage-panel-buttons').waitFor({ state: 'visible' });
+    await showPart(page, 'buttons');
     await page.waitForFunction(() => { const box = document.querySelector('#h5-usage-enabled'); return box && !box.disabled; });
     const wasOn = await page.locator('#h5-usage-enabled').isChecked();
     await page.locator('#h5-usage-enabled').click();

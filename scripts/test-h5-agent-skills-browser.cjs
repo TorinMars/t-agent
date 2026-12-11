@@ -251,7 +251,7 @@ async function assertFits(page, label) {
       const { context, page, errors, tap, openGroup, settled } = await openPage(browser, { wide: true, model });
       // `openSettings('agent-skills')` opens the Claude group at Agent skills, next to "Skills on every device".
       await page.evaluate(() => window.H5UI.set({ settingsTarget: { id: 'agent-skills', seq: 1 } }));
-      await page.waitForFunction(() => !document.getElementById('h5-set-claude').hidden);
+      await page.waitForFunction(() => !document.getElementById('h5-set-new-sessions').hidden);
       await page.waitForTimeout(450); // the second look of the reveal (Form.jsx Group)
       await settled();
       await page.locator('#h5-agent-skills .h5-agent-skill').first().waitFor();

@@ -39,7 +39,7 @@ test('the apps of the bar are the registry\'s apps with their on state, and an o
   // How an app opens: a page through its door, the others through their settings.
   const byId = Object.fromEntries(rows.map(app => [app.id, app]));
   assert.deepEqual([byId.maps.opens, byId.learn.opens, byId.protos.opens, byId.mail.opens], ['page', 'page', 'page', 'page']);
-  assert.deepEqual([byId.browser, byId['usage-time'], byId.memories].map(app => [app.opens, app.settingsId]), [['settings', 'plugin:feature:browser'], ['settings', 'usage-time'], ['settings', 'usage-memories']]);
+  assert.deepEqual([byId.browser, byId['usage-time'], byId.memories].map(app => [app.opens, app.settingsId]), [['settings', 'app:browser'], ['settings', 'app:usage-time'], ['settings', 'app:memories']]);
 });
 
 test('every app that opens through its settings has a Settings id the page knows', async () => {
@@ -65,7 +65,7 @@ test('a typed text finds apps by title and one line, best first; apps that are o
   const off = all.groups.at(-1).rows[0];
   assert.equal(off.id, 'usage-time');
   assert.equal(off.off, true);
-  assert.deepEqual(actionOf(off), { type: 'app', id: 'usage-time', turnOn: true, opens: 'settings', settingsId: 'usage-time' });
+  assert.deepEqual(actionOf(off), { type: 'app', id: 'usage-time', turnOn: true, opens: 'settings', settingsId: 'app:usage-time' });
   assert.equal(actionOf(found.rows[0]).turnOn, false, 'an app that is on is only opened');
   // On apps before off apps even when the off app fits better.
   const both = searchCommands('l', { apps: appRows(appData(['learn'])) });

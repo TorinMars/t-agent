@@ -28,7 +28,7 @@ import { useStore } from './use-store.mjs';
 import { shallowEqual } from './store.mjs';
 import { KIND_LABELS, RANGES, refOfNeutral, SERIES, bars, dayName, deviceChoices, duration, kindsLine, lookedText, openTarget, taskRows, tiles, titleLookup } from './usage-time-model.mjs';
 
-// The Time tab of Settings > Usage data ("Time tab" in docs/design/usage-time-page.md; the design's frame 1): range chips (This week, Today, 30 days)
+// The Time view, the content of the page of the Usage time app (`only` "view", Settings › Apps) and, with `only` "record", the switch "Record time" with Export and Clear of Settings › Advanced › Usage recording (before the Settings home it was the Time tab of Settings > Usage data) ("Time tab" in docs/design/usage-time-page.md; the design's frame 1): range chips (This week, Today, 30 days)
 // and the device chip (All devices or one; a device whose engine lacks `usage:time` is listed as "needs an update first"), four tiles with the change
 // from the previous period, the time on the page per day as stacked bars (Sessions, Learn, Other) with the values on hover and focus and a table view,
 // the tasks with how long the person looked at them and how long the agent worked (a click shows its sessions in place, and a session opens), the
@@ -99,7 +99,7 @@ const sessionsOf = answer => {
   return [];
 };
 
-export function UsageTime({ ui, opened, shown }) {
+export function UsageTime({ ui, opened, shown, only = 'both' }) {
   const state = useStore(ui, STATE, shallowEqual);
   const [range, setRange] = useState('week');
   const [device, setDevice] = useState('all');
@@ -118,7 +118,7 @@ export function UsageTime({ ui, opened, shown }) {
     try {
       const [setting, data] = await Promise.all([
         api('GET', '/api/usage-time/settings'),
-        api('GET', `/api/usage-time/summary?range=${encodeURIComponent(nextRange)}&device=${encodeURIComponent(nextDevice)}${tzParam()}`),
+        only === 'record' ? Promise.resolve(null) : api('GET', `/api/usage-time/summary?range=${encodeURIComponent(nextRange)}&device=${encodeURIComponent(nextDevice)}${tzParam()}`),
       ]);
       if (mine !== seq.current) return;
       setRecord(Boolean(setting && setting.usage_time_record));
@@ -173,6 +173,8 @@ export function UsageTime({ ui, opened, shown }) {
   const touchChip = { height: 32, [TOUCH]: { minHeight: 44 } };
   return (
     <>
+      {only !== 'record' ? (
+        <>
       <Section id="usage-time">
         <Box id="h5-usage-time-ranges" role="group" aria-label={t('Time range')} sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
           {RANGES.map(([id, label]) => (
@@ -285,6 +287,10 @@ export function UsageTime({ ui, opened, shown }) {
         ) : <Hint id="h5-usage-tasks-empty">{t(summary ? 'No task time in this period.' : 'Loading…')}</Hint>}
         <Hint id="h5-usage-time-hint">{[t('Click a task or a day to see its sessions.'), kinds].filter(Boolean).join(' ')}</Hint>
       </Section>
+        </>
+      ) : null}
+      {only !== 'view' ? (
+        <>
       <Section id="usage-time-record">
         <SwitchRow
           inputId="h5-usage-time-enabled" label={t('Record time')} checked={Boolean(record)} disabled={record === null || busy} onChange={on => void change(on)}
@@ -311,6 +317,8 @@ export function UsageTime({ ui, opened, shown }) {
           <Button id="h5-usage-time-clear-confirm" color="error" disabled={busy} onClick={() => void clear()}>{t('Clear')}</Button>
         </DialogActions>
       </Dialog>
+        </>
+      ) : null}
     </>
   );
 }

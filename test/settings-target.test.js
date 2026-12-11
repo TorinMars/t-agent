@@ -1,79 +1,143 @@
-// Which group and part of the settings sheet `ui.actions.openSettings(id)` opens (scripts/h5-shell/settings-target.mjs), including the group ids from
-// before the sheet was sorted into Shared and device groups. The real sheet is scripts/test-h5-settings-layout-browser.cjs.
+// Which group page and part of the Settings home `ui.actions.openSettings(id)` opens (scripts/h5-shell/settings-target.mjs, settings-groups.mjs), including every id from before the
+// home had four sections and before the sheet was sorted into Shared and device groups. The real page is scripts/test-h5-settings-layout-browser.cjs and
+// scripts/test-h5-settings-home-browser.cjs.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
-const load = () => import(pathToFileURL(path.join(__dirname, '..', 'scripts', 'h5-shell', 'settings-target.mjs')).href);
+const load = file => import(pathToFileURL(path.join(__dirname, '..', 'scripts', 'h5-shell', file)).href);
 
-test('the new group ids open their group at the top', async () => {
-  const { settingsTarget, SETTINGS_GROUPS, groupsOfScope } = await load();
-  assert.deepEqual(SETTINGS_GROUPS, ['main-engine', 'tencent-cloud', 'alibaba-cloud', 'deepseek', 'glm', 'translation', 'security', 'claude', 'plugins', 'usage-data', 'info', 'apps', 'sound-vibration', 'connection', 'account-security']);
-  for (const group of SETTINGS_GROUPS) assert.deepEqual(settingsTarget(group), { group, section: '' });
-  // A tab draws the groups of its kind; without a Shared tab (null) this device's tab draws the device groups, then the shared ones.
-  assert.deepEqual(groupsOfScope('shared').map(group => group.id), SETTINGS_GROUPS.slice(0, 10));
-  assert.deepEqual(groupsOfScope('device').map(group => group.id), SETTINGS_GROUPS.slice(10));
-  assert.deepEqual(groupsOfScope(null).map(group => group.id), [...SETTINGS_GROUPS.slice(10), ...SETTINGS_GROUPS.slice(0, 10)]);
+test('the home has four sections, and every group page of it opens at its top', async () => {
+  const { settingsTarget, SETTINGS_GROUPS, GROUPS, SECTIONS } = await load('settings-target.mjs');
+  assert.deepEqual(SECTIONS.map(section => section.title), ['General', 'Account and engines', 'Apps', 'Advanced']);
+  assert.deepEqual(SETTINGS_GROUPS, [
+    'new-sessions', 'translation', 'sound-vibration', 't-attention',
+    'engines', 'keys-storage', 'account-security', 'phone-mac-apps',
+    'manage-apps', 'plugins',
+    'connection-details', 'environment', 'usage-recording', 'version-updates',
+  ]);
+  for (const group of GROUPS) {
+    const target = settingsTarget(group.id);
+    assert.deepEqual(target, group.type === 'page' ? { group: group.id, section: '', page: group.page } : { group: group.id, section: '' }, group.id);
+  }
+  // Every row names its section, in the order of the sections.
+  assert.deepEqual([...new Set(GROUPS.map(group => group.section))], SECTIONS.map(section => section.id));
 });
 
 test('the old group ids open the group and part that took their place', async () => {
-  const { settingsTarget } = await load();
+  const { settingsTarget } = await load('settings-target.mjs');
   const cases = {
     // the groups before the tabs held the parts of both tabs: each id goes to the group that holds most of it
-    'tasks-files': ['info', ''], 'voice-translate': ['translation', ''], keyboard: ['sound-vibration', ''], devices: ['connection', ''], attention: ['plugins', ''], account: ['account-security', ''],
+    'tasks-files': ['engines', 'device-info'], 'voice-translate': ['translation', ''], keyboard: ['sound-vibration', ''], devices: ['engines', ''], attention: ['t-attention', ''], account: ['account-security', ''],
     // parts keep their ids, in their new group
-    workdir: ['info', 'workdir'], oss: ['alibaba-cloud', 'oss'], cos: ['tencent-cloud', 'cos'], bailian: ['alibaba-cloud', 'bailian'],
+    workdir: ['engines', 'workdir'], oss: ['keys-storage', 'oss'], cos: ['keys-storage', 'cos'], bailian: ['keys-storage', 'bailian'],
     voice: ['translation', 'voice'], translate: ['translation', 'translate'],
-    engines: ['connection', ''], 'service-links': ['connection', 'link'], remote: ['connection', 'remote'],
-    access: ['account-security', 'access'], 'access-alerts': ['security', 'access-alerts'], 'cli-tokens': ['account-security', 'cli-tokens'],
-    'attention-skill': ['claude', 'agent-skills'], 'claude-backends': ['deepseek', ''], 'agent-backends': ['deepseek', ''], 'agent-config': ['claude', 'agent-config'],
+    engines: ['engines', ''], 'service-links': ['engines', 'link'], remote: ['connection-details', 'remote'],
+    access: ['account-security', 'access'], 'access-alerts': ['account-security', 'access-alerts'], 'cli-tokens': ['account-security', 'cli-tokens'],
+    'attention-skill': ['new-sessions', 'agent-skills'], 'claude-backends': ['keys-storage', 'deepseek'], 'agent-backends': ['keys-storage', 'deepseek'], 'agent-config': ['new-sessions', 'agent-config'],
     // the removed rules and skills sync opens the shared rules that replaced it
-    'rule-sync': ['claude', 'shared-rules'], 'shared-rules': ['claude', 'shared-rules'],
+    'rule-sync': ['new-sessions', 'shared-rules'], 'shared-rules': ['new-sessions', 'shared-rules'],
     'plugin-market': ['plugins', 'plugin-market'], 'plugin-management': ['plugins', ''],
-    // the app parts left Info for Apps ("The Apps group" in docs/design/linked-device-settings.md); their ids and deep links stay
-    'mac-app': ['apps', 'mac-app'], 'iphone-app': ['apps', 'iphone-app'], 'android-app': ['apps', 'android-app'],
+    // the groups of the home before the four sections
+    'main-engine': ['engines', 'main-engine'], 'tencent-cloud': ['keys-storage', 'cos'], 'alibaba-cloud': ['keys-storage', 'oss'], security: ['account-security', 'access-alerts'], claude: ['new-sessions', ''],
+    'usage-data': ['usage-recording', ''], info: ['engines', 'device-info'], connection: ['engines', ''], apps: ['phone-mac-apps', ''],
+    deepseek: ['keys-storage', 'deepseek'], glm: ['keys-storage', 'glm'],
+    // the app parts left Info for Apps, and Apps for Phone and Mac apps; their ids and deep links stay
+    'mac-app': ['phone-mac-apps', 'mac-app'], 'iphone-app': ['phone-mac-apps', 'iphone-app'], 'android-app': ['phone-mac-apps', 'android-app'],
     // the cards of the skip rules and the VPN subscription moved into the Android app: an old link lands on the Android app part, which says so
-    'skip-rules': ['apps', 'android-app'], vpn: ['apps', 'android-app'],
-    'key-haptics': ['sound-vibration', 'key-haptics'], reminders: ['sound-vibration', 'reminders'], 'task-list-devices': ['info', 'task-list-devices'],
-    'device-plugins': ['info', 'device-plugins'],
+    'skip-rules': ['phone-mac-apps', 'android-app'], vpn: ['phone-mac-apps', 'android-app'],
+    'key-haptics': ['sound-vibration', 'key-haptics'], reminders: ['sound-vibration', 'reminders'], 'task-list-devices': ['engines', 'task-list-devices'],
+    'device-plugins': ['plugins', 'device-plugins'], 'public-address': ['connection-details', 'public-address'], environment: ['environment', ''], connect: ['connection-details', 'connect'],
+    'usage-record': ['usage-recording', 'usage-record'], 'usage-top': ['usage-recording', 'usage-top'], 'usage-time-record': ['usage-recording', 'usage-time-record'],
   };
-  for (const [id, [group, section]] of Object.entries(cases)) assert.deepEqual(settingsTarget(id), { group, section }, id);
-  // The parts that moved into the page of a plugin of the Plugin market open that page ("The Plugin market" in docs/design/plugin-market.md).
-  const pages = {
-    'browser-skill': 'feature:browser', 'browser-workflows': 'feature:browser', 'browser-sites': 'feature:browser', 'browser-ext': 'feature:browser',
-    'attention-guide': 'feature:attention', 'notifier-plugins': 'feature:attention', 'notify-rules': 'feature:attention', 'attention-summary': 'feature:attention',
-    telegram: 'telegram', 'widget-language': 'widget', 'widget-enabled': 'widget', listeners: 'claude', 'learn-enabled': 'feature:learn', 'learn-settings': 'feature:learn',
+  for (const [id, [group, section]] of Object.entries(cases)) {
+    const target = settingsTarget(id);
+    assert.deepEqual([target.group, target.section], [group, section], id);
+  }
+  // `attention` opens T-Attention's page in General, `devices` the Engines page at its top.
+  assert.deepEqual(settingsTarget('attention'), { group: 't-attention', section: '', page: 'feature:attention' });
+});
+
+test('the parts of the apps open the page of the app; the parts of T-Attention and the plugins their pages', async () => {
+  const { settingsTarget } = await load('settings-target.mjs');
+  const apps = {
+    'browser-skill': 'app:browser', 'browser-workflows': 'app:browser', 'browser-sites': 'app:browser', 'browser-ext': 'app:browser',
+    'learn-enabled': 'app:learn', 'learn-settings': 'app:learn', 'mail-accounts': 'app:mail', 'usage-time': 'app:usage-time', 'usage-memories': 'app:memories', 'usage-digest': 'app:memories',
   };
-  for (const [id, page] of Object.entries(pages)) assert.deepEqual(settingsTarget(id), { group: 'plugins', section: id, page }, id);
+  for (const [id, page] of Object.entries(apps)) assert.deepEqual(settingsTarget(id), { group: page, section: id, page }, id);
+  for (const id of ['attention-guide', 'notifier-plugins', 'notify-rules', 'attention-summary']) assert.deepEqual(settingsTarget(id), { group: 't-attention', section: id, page: 'feature:attention' }, id);
+  const plugins = { telegram: 'telegram', 'widget-language': 'widget', 'widget-enabled': 'widget', listeners: 'claude' };
+  for (const [id, page] of Object.entries(plugins)) assert.deepEqual(settingsTarget(id), { group: 'plugins', section: id, page }, id);
+  assert.deepEqual(settingsTarget('apps-manage'), { group: 'manage-apps', section: 'apps-manage', page: 'apps' });
   assert.deepEqual(settingsTarget('plugin:word-count'), { group: 'plugins', section: '', page: 'word-count' }, 'a plugin of the market by its name');
-  assert.deepEqual(settingsTarget('plugin:feature:learn'), { group: 'plugins', section: '', page: 'feature:learn' });
+  // The older ids of an app (its registry aliases) and the id of its page open the page of the app.
+  for (const id of ['plugin:feature:learn', 'feature:learn', 'app:learn']) assert.deepEqual(settingsTarget(id), { group: 'app:learn', section: '', page: 'app:learn' }, id);
+  for (const id of ['plugin:feature:browser', 'feature:browser']) assert.deepEqual(settingsTarget(id), { group: 'app:browser', section: '', page: 'app:browser' }, id);
+  for (const id of ['plugin:feature:mail', 'feature:mail']) assert.deepEqual(settingsTarget(id), { group: 'app:mail', section: '', page: 'app:mail' }, id);
+  for (const id of ['plugin:feature:attention', 'feature:attention']) assert.deepEqual(settingsTarget(id), { group: 't-attention', section: '', page: 'feature:attention' }, id);
+  assert.deepEqual(settingsTarget('app:maps'), { group: 'app:maps', section: '', page: 'app:maps' }, 'an app without settings has a page too');
+  assert.equal(settingsTarget('app:nothing'), null);
+  assert.equal(settingsTarget('app:sessions'), null, 'a core entry is no app page');
   assert.equal(settingsTarget('plugin:Bad Name'), null);
 });
 
-test('the parts of Connection that sit in Advanced are known, and unknown ids open nothing', async () => {
-  const { settingsTarget, ADVANCED_SECTIONS } = await load();
+test('the parts of Connection details that sit in Advanced are known, and unknown ids open nothing', async () => {
+  const { settingsTarget, ADVANCED_SECTIONS } = await load('settings-target.mjs');
   assert.deepEqual([...ADVANCED_SECTIONS].sort(), ['advanced', 'connect', 'remote']);
   for (const id of ['connect', 'advanced', 'link', 'peer-fs', 'authenticator']) assert.ok(settingsTarget(id), id);
-  assert.deepEqual(settingsTarget('agent-skills'), { group: 'claude', section: 'agent-skills' });
-  assert.deepEqual(settingsTarget('browser-ext'), { group: 'plugins', section: 'browser-ext', page: 'feature:browser' });
+  assert.deepEqual(settingsTarget('agent-skills'), { group: 'new-sessions', section: 'agent-skills' });
+  assert.deepEqual(settingsTarget('browser-ext'), { group: 'app:browser', section: 'browser-ext', page: 'app:browser' });
   for (const id of ['', 'nothing', 'toString', '__proto__', null, undefined, 3, {}]) assert.equal(settingsTarget(id), null, String(id));
 });
 
+test('every id of an older Settings still resolves to a part that exists', async () => {
+  const { settingsTarget, OLD_IDS, GROUPS, groupInfo } = await load('settings-target.mjs');
+  const { PARTS } = await load('settings-tabs.mjs');
+  assert.ok(OLD_IDS.length >= 20, 'the aliases are listed');
+  // Every old group id and alias: the page it opens is a group of the home, the part (when there is one) is in that group.
+  for (const id of OLD_IDS) {
+    const target = settingsTarget(id);
+    assert.ok(target, id);
+    assert.ok(groupInfo(target.group), `${id}: ${target.group} is a page of the home`);
+    if (target.section) {
+      assert.ok(Object.hasOwn(PARTS, target.section), `${id}: ${target.section} is a part`);
+      assert.equal(PARTS[target.section][0], target.group, `${id}: the part is in ${target.group}`);
+    }
+  }
+  // The ids of the groups of the home before the four sections, and of every part, resolve.
+  for (const id of ['main-engine', 'tencent-cloud', 'alibaba-cloud', 'deepseek', 'glm', 'translation', 'security', 'claude', 'plugins', 'usage-data', 'info', 'apps', 'sound-vibration', 'connection', 'account-security']) assert.ok(settingsTarget(id), id);
+  for (const id of Object.keys(PARTS)) {
+    const target = settingsTarget(id);
+    assert.ok(target, id);
+    assert.equal(target.section, id === 'environment' ? '' : id, id); // the part Environment is also the group of its page: the group wins
+    assert.ok(groupInfo(target.group), `${id}: its group exists`);
+  }
+  // The ids that other code opens by name: the engines' own pages, the plugin pages and the app pages.
+  for (const id of ['plugin:claude', 'plugin:telegram', 'plugin:widget', 'plugin:feature:browser', 'plugin:feature:learn', 'plugin:feature:mail', 'plugin:feature:attention']) assert.ok(settingsTarget(id), id);
+  assert.ok(GROUPS.length > 0);
+});
+
 test('the group list of the Settings page has a title, a description and a phone summary for every group, translated', async () => {
-  const { GROUPS, SETTINGS_GROUPS, groupInfo } = await load();
+  const { GROUPS, SETTINGS_GROUPS, groupInfo } = await load('settings-target.mjs');
   assert.deepEqual(GROUPS.map(group => group.id), SETTINGS_GROUPS);
-  assert.deepEqual(GROUPS.map(group => group.title), ['Main engine', 'Tencent Cloud', 'Alibaba Cloud', 'DeepSeek', 'GLM', 'Translation', 'Security', 'Claude', 'Plugin market', 'Usage data', 'Info', 'Apps', 'Sound and vibration', 'Connection', 'Account and security']);
-  assert.deepEqual(GROUPS.map(group => group.tab), [...Array(10).fill('shared'), ...Array(5).fill('device')]);
-  const fs = require('node:fs');
+  assert.deepEqual(GROUPS.map(group => group.title), ['New sessions', 'Translation and voice input', 'Sound and vibration', 'T-Attention', 'Engines', 'Keys and storage', 'Account and security', 'Phone and Mac apps', 'Manage apps', 'Plugins and market', 'Connection details', 'Environment', 'Usage recording', 'Version and updates']);
   const zh = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'i18n-zh-ui.js'), 'utf8');
   for (const group of GROUPS) {
     for (const key of ['title', 'description', 'summary']) {
       assert.equal(typeof group[key], 'string');
-      assert.ok(group[key].length > 0 && group[key].length <= 100, `${group.id}.${key} is one short line`);
+      assert.ok(group[key].length > 0 && group[key].length <= 120, `${group.id}.${key} is one short line`);
       assert.ok(zh.includes(`${JSON.stringify(group[key])}:`), `${group.id}.${key} has a Chinese entry`);
     }
     assert.equal(groupInfo(group.id), group);
+    // A group that draws the tab row holds per-device parts; one that does not has a kind.
+    assert.equal(typeof group.tabs, 'boolean');
+    if (!group.tabs) assert.ok(['shared', 'device'].includes(group.kind), `${group.id} has a kind`);
   }
+  // The page of an app takes its title and line from the registry.
+  const learn = groupInfo('app:learn');
+  assert.deepEqual([learn.type, learn.page, learn.title], ['page', 'app:learn', 'Learn']);
   assert.equal(groupInfo('nope'), null);
+  assert.equal(groupInfo('app:sessions'), null);
 });

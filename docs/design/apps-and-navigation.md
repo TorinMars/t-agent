@@ -1,0 +1,211 @@
+# Apps and navigation: a small core and a registry of apps
+
+> Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
+
+**Status: Proposal (2026-12-11), layout C chosen; not built.** Nothing here is in the code yet. The layouts are prototypes: pr-qum5ltrcxl (C, Search first, the chosen one, with the Needs you sheet) and, as the record of the choice, pr-tdj8irj7hf (A, Apps launcher) and pr-cbocnj8tw2 (B, Apps in the drawer). Open them on the Prototypes page (`/h5?proto=<id>`); every screen also lays out at desktop width. Task 347 in T-Attention.
+
+## Decisions (the user, 2026-12-11)
+
+1. **Layout C.** The bar and the rail hold the core and the pinned apps. Apps are reached through the search and command bar (pull down, header icon, Ctrl or Cmd+K) and its empty state: Recent apps, then **All apps**, the grid with pin, unpin and Add apps. No Apps item in the bar.
+2. **Pins.** One pinned app on the phone bar (four items), up to three on the wide rail. Pin from All apps (touch and hold, or its menu) and from a search result's menu.
+3. **Migration of today's bar.** The one of Mind maps, Learn and Prototypes used most in the last 30 days (`usage_time`) is pinned; the others leave the bar; one notice says where they went.
+4. **Usage time is an app** (its Time view). Recording stays in Advanced and keeps running when the app is off.
+5. **No plugin apps yet.** The registry holds built-in apps only; plugin apps are a later design with a sandbox.
+6. **Swipe up from the phone bar opens T-Attention's Needs you** as a bottom sheet over the current screen ("Gestures of the phone").
+
+## Why
+
+Each new feature has asked for its own place:
+
+- **Navigation.** The rail has eight items (Sessions, Columns, Attention, Mind maps, Prototypes, Learn, Update, Settings); the phone bar is full at five (Sessions, Attention, Mind maps, Learn, Settings), so Prototypes is a drawer row while Learn is on and a bar item while it is off (`drawerProtos`), and a narrow pane has a third variant. Every page-sized feature added a store flag (`learnOpen`, `protoOpen`, `mindmapOpen`), branches in `phoneView`, `railView` and `choosePhoneView`, a rail row, a bar id and a lazy screen. MD2 allows three to five bar items.
+- **Settings.** 15 groups (10 Shared, 5 device), 61 parts in `PARTS`, a tab row, and since task 301 a Plugin market whose pages hold the settings of Browser extension, T-Attention and Learn. Settings are wherever was nearest: Learn's switch is in the Plugin market, its other settings inside Learn, Time and Memories are tabs of Usage data. The Android app has an 8-item list, the iPhone app 3.
+- **Nothing decides.** No rule says whether a feature is core or where its settings go, so each is decided again.
+
+## Core and apps (the rule)
+
+- **Core: three things, fixed.** Sessions (tasks, terminals, the header, the drawer, the bottom area, Columns, the switcher, the Docs and Files sheets), T-Attention (list, calendar, schedules, notifiers) and Settings. Only they always have a place in the bar and the rail.
+- **Everything else is an app:** a feature with a screen of its own that a person can leave out. Today Mind maps, Prototypes, Learn, Browser extension, Usage time, Memories and, on an Android phone, T-Music, VPN, Skip ads and Floating ball. An app can be turned on or off, pinned, and has one settings page.
+- **Not an app:** a part of a core feature (terminal width, VS Code, plan usage, notebooks, saved commands, task move, agent backends), a service with no screen (cloud keys, translation, the main engine, access) and a plugin with no screen (listeners, notifiers, the VS Code extension).
+- **An app is a unit of presence, a plugin a unit of installation.** "Installed means installed on every engine" (task 301) stays; "enabled" is a second flag, also the same on every engine. An app that is installed and off is hidden everywhere and keeps its data and its tcli group.
+
+## The inventory
+
+Read from `scripts/h5-shell/` (`columns.mjs`, `BottomNav.jsx`, `Columns.jsx`, `TaskDrawer.jsx`, `lazy-screens.jsx`, `settings-*.mjs`, `plugin-catalog.mjs`), `scripts/tcli.js` (9 groups), `SettingsActivity.kt` and the topic files. Chunk = lazy screen (`screen-` left out). Class: **core**, **app**, **android app**, **part** (of a core feature), **settings** (a service or setting with no screen), **tool** (tcli only).
+
+| # | Feature | Wide entry | Phone entry | Settings today | tcli | Chunk | Class |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | Sessions: tasks, header, bottom area | rail Sessions, task list | bar Sessions, drawer | Claude, Sound and vibration | session | first screen | core |
+| 2 | T-Attention: list, calendar, schedules | rail Attention (panel) | bar Attention | Plugin market › T-Attention, notifier pages | attention, notify | attention | core |
+| 3 | Settings | rail bottom | bar Settings, pane drawer row | itself | none | settings | core |
+| 4 | Columns view | rail Columns | none | none | none | none | part (Sessions) |
+| 5 | Recent sessions switcher | `#h5-cycle`, Cmd/Ctrl+J | header title | none | none | switcher | part (Sessions) |
+| 6 | Task menus: move, archive, visibility, Remember this | task rows | task rows | none | none | task-dialog | part (Sessions) |
+| 7 | Docs sheet, Files sheet, viewer | Docs tool | Docs tool | none | none | design, files | part (Sessions) |
+| 8 | Shell notebook | New session | New session | none | none | notebook-ui bundle | part (Sessions) |
+| 9 | Open in VS Code | header More | header More | Plugin market › VS Code extension | none | vscode | part (Sessions) |
+| 10 | Upload, voice, translate, saved commands, mouse handle | bottom row | tool row | Translation, Sound and vibration | none | mouse-ball, dialogs | part (Sessions) |
+| 11 | Plan usage bars | header | header | none | none | none | part (Sessions) |
+| 12 | Agent backends (DeepSeek, GLM) | New session, session menu | same | DeepSeek, GLM | none | none | part (Sessions) |
+| 13 | Update dialog | rail bottom, header More | header More | Info | none | update | part (Settings) |
+| 14 | **Mind maps** | rail (a Columns tab) | bar, pane drawer row | none | mindmap | mindmap-ui bundle | **app** |
+| 15 | **Prototypes** | rail | drawer row (bar while Learn is off) | none | proto | prototypes | **app** |
+| 16 | **Learn** (Listen, Coach, Mistakes, Progress) | rail, Listen dock | bar | Plugin market › English learning, its own settings | none | learn, learn-listen | **app** |
+| 17 | **Browser extension** (skill, workflows, sites, pairing) | Settings only | Settings only | Plugin market › Browser extension | browser, site | workflow-run | **app** |
+| 18 | **Usage time** (Time view) | Settings only | Settings only | Usage data › Time | none | usage-time-sender | **app** |
+| 19 | **Memories** (notes, weekly digest) | menus, Settings | same | Usage data › Memories | none | task-dialog | **app** |
+| 20 | Button-use recording | Settings only | Settings only | Usage data › Buttons | none | usage-recorder | settings |
+| 21 | **T-Music** | none | Android Settings › Music | native | none | native | **android app** |
+| 22 | **VPN** | none | Android Settings › VPN | native | none | native | **android app** |
+| 23 | **Skip ads** | none | Android Settings › Skip ads | native | none | native | **android app** |
+| 24 | **Floating ball** | none | Android Settings › Floating ball | native | none | native | **android app** |
+| 25 | Notifications and calls (Android) | none | Android Settings › Notifications | native, notifier `android` | notify | native | part (T-Attention) |
+| 26 | Desktop window (macOS) | Mac menu bar | none | Plugin market › Desktop window | notify | none | part (T-Attention) |
+| 27 | Telegram, email, Claude listener, VS Code extension | Settings only | Settings only | Plugin market pages | notify | none | settings |
+| 28 | Engines: devices, linking, main engine, file access, environment, access log | Settings | Settings | Info, Connection, Main engine | session | settings | settings |
+| 29 | Account: authenticator, passkeys, CLI tokens | Settings | Settings, native Account | Account and security | none | none | settings |
+| 30 | Cloud keys (COS, OSS, Bailian) | Settings | Settings | Tencent, Alibaba Cloud | oss | none | settings |
+| 31 | Claude defaults, rules, skills | Settings | Settings | Claude | none | none | settings |
+| 32 | Translation and voice input | Settings | Settings | Translation | none | none | settings |
+| 33 | Plugin market (install, remove) | Settings | Settings | Plugin market | none | none | settings |
+| 34 | Phone and Mac apps: pairing, APK | Settings | Settings, native About | Apps | none | none | settings |
+| 35 | Native Settings lists | none | 8 items Android, 3 iPhone | native | none | native | settings |
+| 36 | Agent reports | none | none | none | report | none | tool |
+
+**Counts.** 36 features: 3 core, 6 web apps, 4 Android-only apps, 12 parts, 10 settings, 1 tool. Today: **8** rail items, **5** bar items (plus a conditional drawer row and 3 pane-only rows), **15** Settings groups with 61 parts, **8** Android and **3** iPhone settings items. Three of the six web apps are entered from the rail and bar (a store flag each), three only from Settings; their settings are in four places (none, the Plugin market, Learn's own page, Usage data).
+
+## Navigation (layout C)
+
+Prototype pr-qum5ltrcxl, 17 screens at phone width (390 px) and wide (1440 px).
+
+- **The bar and the rail.** Phone: Sessions, Attention, the pinned app, Settings (four items; MD2 allows three to five). Wide rail: Sessions, Attention, a divider, up to three pinned apps, Settings at the bottom. The phone shows the first pin (earliest pin time); the rail up to three. Code never adds an item ("The gate").
+- **The search and command bar** opens from a pull down on the Sessions page (a hint "Release to search"), the search icon of the header (the phone), the field at the top of every wide page and Ctrl or Cmd+K. On a phone it fills the screen, on a computer it is a 640 px dialog. **Empty state:** Recent apps (last opened, with an All apps tile and an "All apps ›" link), Jump back to (sessions that wait or run), Suggestions (New session, New mind map). **Typing:** groups Apps, an app's own items (the maps), Sessions, Tasks and Settings (the words of `settings-search.mjs`); `>` lists commands. Enter opens the first row; a row's menu (the ⋯ button, a long press, Cmd+P) offers Open, Pin or Unpin, the app's settings and Turn off.
+- **All apps** is a page behind the search ("All apps ›") and the Settings row Manage apps: the grid of the enabled apps with a Pinned mark, the hint "Pinned: 1 on the phone bar, 3 on the rail", an Add apps tile, and a touch-and-hold (right click) menu: Open, Pin to bar or rail, the app's settings, Turn off.. Pinning onto a full place replaces the old pin with an Undo capsule ("Deleting and undo"). Add apps lists turned-off apps and the market.
+- **One-time notice** after the bar changes (step 6): "The bar has changed", names the pinned app, says where the others are, "Open All apps".
+- **Rules.** One app is open at a time over Sessions, Back returns (`back.mjs`). An app with no screen on this platform (T-Music on a Mac) is hidden there, not off (the prototype marks Android-only apps with a phone). An Android-only app opens its native screen through the `tagentApp` listener (a new `openApp` message).
+- **Risk.** Search hides what a new person has not seen; the header icon, pull down, "All apps ›", Recent apps and the notice answer it.
+
+**The record of the choice** (A and B stay as prototypes; pr-tdj8irj7hf, pr-cbocnj8tw2):
+
+| | A. Apps launcher | B. Apps in the drawer | **C. Search first (chosen)** |
+| --- | --- | --- | --- |
+| Phone bar | 5 items with an Apps item | 3 items | 4 items: core and one pinned |
+| Where apps are | An Apps page (grid) | A section in the drawer and a sheet | Search, then All apps |
+| Taps to an app (phone) | pinned 1, other 2 | 2, or 3 | pinned 1, Recent 2, typed 3 or more; wide: Cmd+K, letters, Enter |
+| Discoverability | High | Medium | Lowest for a new person; answered above |
+| MD2 fit | 5 items, the limit | 3, drawer section | 4, search pattern; an icon backs the pull down |
+
+## Gestures of the phone
+
+Each direction has one meaning, and each is a shortcut to something a button already opens.
+
+| Gesture | Meaning | Opens |
+| --- | --- | --- |
+| Pull down (Sessions page) | Global: find anything | The search and command bar |
+| Swipe from the left edge | Where: sessions and tasks | The drawer (`DrawerGestures.jsx`, as today) |
+| **Swipe up from the bottom bar** | What needs me | **Needs you**, a bottom sheet |
+
+**Needs you** (prototype screens `needs-tip`, `needs`, `needs-full`) lets the person answer or confirm without leaving the session. The Attention item of the bar still opens the full page.
+
+- **Start.** The finger must land on the bottom navigation bar itself, never in the system's home-gesture strip under it (the system owns that strip; the app cannot take it). An upward drag on the terminal still scrolls the terminal. Off under a dialog or sheet, in a pane, and on the wide layout.
+- **The sheet** is the shared `BottomSheet` (it follows the finger) with two stops: half height (the question and the first review show, the rest scrolls) and full height; a swipe down closes it. A one-time tip, "Swipe up on the bar for what needs you", teaches the gesture (shown once, remembered like the notice of step 6).
+- **Content.** Header: "Needs you" with the count (`needsCount`, the number on the Attention badge) and a line "N working" that opens the full Attention page. Rows: `waiting_user` first, then `review` (the order of `HOME_SECTIONS`), each with the one-tap actions T-Attention has today: Answer for a question, Confirm and Send back for a review, Open session for both. At the bottom one row of quick actions, New task and Voice note. Empty state: "Nothing needs you".
+- **Wide layout.** It fits as a side sheet (400 px, from the right) with the same list component: a keyboard shortcut (chosen in the build, checked against the page's shortcut list) and a click on the Attention badge of the rail open it; the rail item still opens the page.
+- **Why.** Needs you is the list a person returns to all day; today that means leaving the session. The sheet reuses existing data and the shared sheet, so it adds no setting.
+
+## The Settings home
+
+The home becomes four sections, one and a half phone screens (screen `settings` of each prototype):
+
+- **General:** New sessions (today's Claude group: defaults, shared rules, skills), Translation and voice input, Sound and vibration, T-Attention (notifiers, message rules, AI summary, setup guide).
+- **Account and engines:** Engines (the device list, linking, the main engine, file access, this device's name and version), Keys and storage (Tencent COS, Alibaba OSS and Bailian, DeepSeek, GLM), Account and security (authenticator, passkeys, devices and sign-ins, CLI tokens, access alerts), Phone and Mac apps (pairing, APK, the Mac app).
+- **Apps:** Manage apps (every app with a switch, and what is installed), then one row per enabled app (at most 5 rows, pinned first, then the most used; "All apps (n)" when there are more), the line "Android-only apps" on an Android phone's list, and Plugins and market (listeners, notifiers, the VS Code extension: the plugins without a screen).
+- **Advanced:** Connection details (public address, remote access, tunnels), Environment, Usage recording (button use and time: the switches stay here and recording does not stop when an app is off), Version and updates.
+
+**An app's page** (screen `settings-app`) is the plugin page of task 301 with the app header on top (icon, name, a status line), **On** (the shared enable switch; its data stays when it is off), **Pin**, then **Settings** (its parts, each keeping its `#h5-sec-<part>` id), **Agent sessions** (its tcli group), **Every device** and **This device** (task 301), **Your use** (this week and 30 days) and a text button **Turn off <app>**. The Shared and device tab row stays inside the group pages that have device parts.
+
+**Today's groups:** Main engine, Info and Connection go to Engines, Connection details, Environment and Version and updates; the cloud and provider groups to Keys and storage; Security to Account and security; Claude to New sessions; Apps to Phone and Mac apps; the Plugin market splits (apps' parts to app pages, the rest to Plugins and market); Usage data splits (Buttons to Advanced, Time and Memories to their apps).
+
+## The registry
+
+One pure data file (no React, so a Node test can read it) declares every app; the lazy page is looked up by id in `apps-screens.jsx`, because a bundler needs static import paths.
+
+```js
+// scripts/h5-shell/apps-registry.mjs  (pure data, no imports of screens)
+export const APPS = defineApps([{
+  id: 'maps',                  // kebab-case: URL, DOM ids (h5-nav-maps), usage surface
+  title: 'Mind maps', summary: 'Outline notes and plans',   // English; Chinese in i18n-zh-ui.js
+  icon: 'mindmap', hue: 'blue',                              // key of Icons.jsx; a theme hue
+  kind: 'page',                // page (a lazy screen) | native (an Android screen) | window
+  platforms: ['web'],          // web | android | ios | mac: where it has a screen
+  default: 'on',               // for a person who never chose
+  page: 'maps',                // key in apps-screens.jsx (lazy chunk)
+  settings: { parts: ['maps-where', 'maps-reopen', 'maps-io'], device: [] },  // ids in PARTS
+  search: [{ id: 'maps-new', title: 'New mind map', keywords: ['create'], action: 'maps:new' }],
+  tcli: 'mindmap', surface: 'mindmaps', state: [], test: 'mind-maps',
+  aliases: { settings: ['plugin:feature:learn'], links: ['learn'] },   // old ids that keep working
+}]);
+```
+
+**Generated from it:** the rail and bar items; All apps, Manage apps and Add apps; the Recent apps and result rows of the search and command bar (with `settings-search.mjs`); the app rows of the Settings home and each app's page; `state.app` and its deep links; the lazy screens; the usage-time surfaces (replacing the list in `usage-beats.mjs`); the i18n key list.
+
+**Tests that enforce it** (`test/apps-registry.test.js`, scanning sources the way `test/local-storage-keys.test.js` and `test/server-state-keys.test.js` do):
+
+1. Every field is valid and ids are unique; the icon is in `Icons.jsx`; the page key is in `apps-screens.jsx`; each settings part is in `PARTS`; the tcli group is in `scripts/tcli.js` and its skill; the test area is in `scripts/test-manifest.js`; title and summary have Chinese entries.
+2. No feature adds itself outside the registry: `RAIL_DESTINATIONS` and `PHONE_IDS` hold only core ids; `store.mjs` gains no new `<name>Open` flag or `open<Name>` action for a page (the three old ones shrink to none); `GROUPS` in `settings-target.mjs` gains no app id; a `screen-*.jsx` that neither the registry nor the core list names fails.
+3. This file lists the same app ids as the registry (as `server-state-keys.md` is kept equal to its registry).
+4. The apps with `kind: 'native'` match the items of `SettingsActivity` (read from the Kotlin source in `test/android-app.test.js`).
+
+**Server state** (rule: "One experience on every device and engine"; keys declared in `lib/server-state-keys.js`):
+
+- `apps_enabled_v1`, store `system_state`, **scope shared**: `{ apps: { <id>: { on: true | false, at, by } } }`, the settings sync group `apps-enabled` (like `plugins_installed_v1`). Merge per app: the later `at` wins (a tie: the greater `by`), so two devices changing different apps keep both; no entry means the registry's `default`; an id an older engine does not know is kept. `learn_enabled_v1` stays as the older engines' twin: written with the `learn` entry for a while, read once to seed the new key, then removed.
+- **Pinned apps and Recent apps: no new `system_state` key.** They are two keys of the shared page state (`page_state_v1:<owner>`, `shared-page-state.md`): `h5-apps-pinned`, a signed time map `{ <id>: +ms (pinned) | -ms (unpinned) }` after `h5-tasks-expanded` (`SIGNED_TIME_MAPS` in `services/page-state-merge.js`, a flat variant), so two devices pinning different apps keep both and the order is the pin time; `h5-apps-recent`, `{ <id>: last opened ms }`, the later time per app (the `TIME_MAPS` pattern, flat). Both are declared in `public/js/local-keys.js` as shared.
+- **Usage** (existing): the `usage_time` table (personal), by `surface`; the registry's `surface` is the app id, so the Time data names every app (today only `learn` and `mindmaps`).
+
+## Relation to task 301
+
+Task 301 (`plugin-market.md`, built 2026-12-10) made the Plugin market the one place for plugins: Installed and Market tabs, a page per plugin, installed on every engine. This plan keeps that and moves the boundary:
+
+- **Kept:** the page structure, `plugins_installed_v1` and its merge, the reconcile, the dialogs, `PluginPage.jsx` and the old ids; an app's page is that page with the app header.
+- **Replaced:** the three `FEATURES` pages (`feature:browser`, `feature:learn`, `feature:attention`) become app pages (Browser extension, Learn) and the T-Attention row of General, and their ids become aliases. The Market tab splits: apps are found in **Add apps**; plugins without a screen stay in **Plugins and market** with the same tabs and chips. The group `plugins` no longer holds features.
+- **Same rule, one more flag:** "Installed on every engine" gains "Enabled on every engine" ("Every linked device shows it too").
+- **Later:** plugin apps (a `kind: 'plugin'` entry) need a sandbox design (decision 5).
+
+## The gate for new features
+
+A feature is added to `docs/design/apps-and-navigation.md` and the registry in the same change, answering three questions (also a short rule in `AGENTS.md`, replacing the page-structure sentence about destinations):
+
+1. **Core or app?** Default: **app**. Core only if T-Agent is not usable without it, and the person should never be able to hide it (today: Sessions, T-Attention, Settings). A core change needs the user's decision.
+2. **A pinned place?** Default: **no**. A new feature is reached from Apps and search; the bar and the rail never gain a destination by code. The person pins; the registry only says whether pinning is allowed.
+3. **Where are its settings?** Default: **its own page** (`settings` in the registry, part ids in `PARTS`). Never a new Settings group, never General; a service with no screen goes to Account and engines or Advanced.
+
+And: platforms; default on or off (off for a niche or costly feature); tcli group and test area; text in both languages; data on the server with a shared scope.
+
+## Usage decides
+
+- An app's page and Add apps show use from `usage_time` (this week, 30 days, last opened). An app not opened in 30 days is marked "Not opened in 30 days" with a suggestion to turn it off; nothing is turned off by itself (prototype C, `apps-add`).
+- A new app gets its registry `default`; a `default: 'off'` app stays out of the bar and All apps until turned on (search lists it last, marked Off), and a one-time notice says what is new, as the Updated notice does.
+- Usage recording (Advanced) is separate from the Usage time app: turning the app off hides its view only. With recording off, no suggestion is made.
+- The first pin comes from use (decision 3): the one of Mind maps, Learn and Prototypes with most `usage_time` seconds in 30 days, Mind maps without data.
+
+## Migration
+
+Each step is releasable alone and changes nothing a person relied on until step 6. Files are the main ones; tests are those the step touches (`npm run test:quick -- <files>`).
+
+1. **The registry as data.** New `apps-registry.mjs`, `apps-screens.jsx`, `test/apps-registry.test.js`; `columns.mjs` builds `RAIL_DESTINATIONS` and `phoneDestinations` from it. Tests: `h5-columns.test.js` and the nav browser scripts, unchanged. DOM ids (`#h5-nav-maps`, `#h5-bnav-learn`) are kept.
+2. **One open app.** `store.mjs`, `public/js/h5.js`, `BottomNav.jsx`, `Columns.jsx`, `lazy-screens.jsx`: `state.app = { id, target }` replaces `learnOpen`, `protoOpen`, `mindmapOpen`; `openLearn`, `openPrototypes`, `openMindmaps` stay as wrappers. Tests: `h5-columns.test.js` and the bottom-nav, nav-rail, Learn scripts, unchanged.
+3. **Enable and pin on the server.** New `services/apps-enabled.js` (after `learn-enabled.js`), `routes/apps.js`; `lib/server-state-keys.js` and its doc; the sync group; `page-state-merge.js` and `public/js/page-state.js` (the flat signed map); `local-keys.js`; Manage apps in Settings. Tests: new `test/apps-enabled.test.js`, `server-state-keys.test.js`, `local-storage-keys.test.js`, `settings-sync.test.js`. Bar and rail unchanged.
+4. **The search and command bar.** New `CommandBar.jsx` (lazy chunk) and `command-index.mjs` (registry, `settings-search.mjs`, sessions, tasks, Recent apps); the header icon in `Header.jsx`; the pull down beside `DrawerGestures.jsx`; Ctrl and Cmd+K. Apps are reachable by search while the bar still shows today's items. Tests: new `test/command-index.test.js`, `scripts/test-h5-command-browser.cjs`, the phone-layout script, `test/motion-rules.test.js`.
+5. **All apps.** New `AllApps.jsx` (from the registry), the touch-and-hold and result menus, pin and unpin with Undo, Add apps; reached from search and Manage apps. Tests: new `test/h5-apps-pin.test.js`, `scripts/test-h5-apps-browser.cjs`, the phone-targets script (44 px).
+6. **The bar and the rail change.** `BottomNav.jsx` and the rail in `Columns.jsx` show the core and the pinned apps; the first pin is seeded from `usage_time`; the other two of Mind maps, Learn and Prototypes leave; `drawerProtos` goes; the one-time notice. Tests: `h5-columns.test.js` and the bottom-nav, nav-rail, Learn, Prototypes, phone-layout scripts, updated.
+7. **The Needs you sheet.** New `NeedsSheet.jsx` (lazy chunk) from `homeGroups`, `needsCount` and the actions of `Attention.jsx` (a shared list component, so the wide side sheet is the same code); new `BarGestures.jsx` beside `DrawerGestures.jsx` (`claimGesture` of `sheet-drag.mjs`, the bar as the only start); `BottomSheet.jsx` gets a second stop; the one-time tip. Needs only the existing T-Attention data. Tests: new `test/needs-sheet-model.test.js` and `scripts/test-h5-needs-sheet-browser.cjs` (start on the bar only, terminal scroll kept, off under a dialog, empty state), the bottom-nav, terminal-gestures and motion-sheets browser scripts, `test/motion-and-sheets.test.js`, `test/motion-rules.test.js`.
+8. **The new Settings home.** Four sections; apps' parts move to app pages (part ids unchanged); old group ids (`plugins`, `usage-data`, `claude`, `info`, `connection`, `apps`, `ALIASES`) resolve to the new place. Files: `Settings.jsx`, `SettingsGroups.jsx`, `PluginMarketGroup.jsx`, `PluginPage.jsx`, `settings-target.mjs`, `settings-tabs.mjs`, `settings-search.mjs`. Tests: `h5-settings-tabs`, `settings-target`, `settings-search`, `plugin-catalog`, `test-h5-market-browser.cjs`.
+9. **Usage time, Memories and Browser extension as apps.** `UsageData.jsx` splits (Buttons to Advanced); `feature:browser` and `feature:learn` become aliases; `usage-beats.mjs` and `services/usage-time.js` take surfaces from the registry. Tests: `h5-usage-beats`, `usage-time`, `test-h5-usage-time-browser.cjs`.
+10. **The Android-only apps.** Grid and search list T-Music, VPN, Skip ads and Floating ball on an Android phone (`openApp` to `tagentApp`); the Kotlin list is cross-checked. Files: `h5.js`, `AppSettings.kt`, `WebPage.kt`. Tests: `test/android-app.test.js`, `apps-registry.test.js`.
+11. **Usage suggestions and the gate.** "Not opened in 30 days" and the update notice; the gate in `AGENTS.md`; the three flags leave the allowed list. Tests: `apps-registry.test.js`, `agent-skills.test.js`.
+
+**Compatibility.** Links `/h5?learn=<view>`, `/h5?proto=<id>&screen=<id>` and `?settings=<id>` keep working (`aliases` in the registry); `openSettings(id)`, `openLearn`, `openPrototypes` and `openMindmaps` stay; a link to an app that is off opens it in All apps with "Turn on". tcli groups do not change and keep working while an app is off (a person who hides Mind maps may still want agents to use them). Old engines ignore `apps_enabled_v1` and show what they showed; Manage apps says so, as the market does.
+
+## Open points (with a recommendation)
+
+1. **Should search list apps that are off?** Recommended: yes, last, marked "Off", Enter turns them on (prototype `search-apps`); it is also how a new app is found.
+2. **What does search read?** Recommended: names and titles only (apps, tasks, sessions, maps, setting words), never terminal output or note text, so the index needs no new privacy rule.

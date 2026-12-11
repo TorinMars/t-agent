@@ -68,6 +68,7 @@ class SkipAdService : AccessibilityService() {
         policy = buildPolicy()
         PowerCounters.init(this)
         askForContent(false)
+        SkipAdsRuntime.connected(true)
     }
 
     override fun onInterrupt() {
@@ -80,6 +81,7 @@ class SkipAdService : AccessibilityService() {
         handler.removeCallbacks(recheckEvents)
         scanPending = false
         PowerCounters.skipAdsAsks = null
+        SkipAdsRuntime.connected(false)
         return super.onUnbind(intent)
     }
 

@@ -34,7 +34,6 @@ import android.view.animation.DecelerateInterpolator
 import androidx.core.view.ViewCompat
 import local.tagent.android.core.AppToggle
 import local.tagent.android.core.Area
-import local.tagent.android.core.BallEdge
 import local.tagent.android.core.BallSize
 import local.tagent.android.core.BallEvent
 import local.tagent.android.core.BallGestures
@@ -48,6 +47,7 @@ import local.tagent.android.core.GestureAction
 import local.tagent.android.core.GestureAssignment
 import local.tagent.android.core.GestureSlot
 import local.tagent.android.core.LastPick
+import local.tagent.android.core.EdgeParts
 import local.tagent.android.core.LineLook
 import local.tagent.android.core.LongLine
 import local.tagent.android.core.MouseGeometry
@@ -77,7 +77,7 @@ import kotlin.math.roundToInt
  * - taps: nothing. The ball follows the finger in every direction (after 10 dp); the region the finger is in decides the gesture ([SwipeRules.regionAt]), and a sign beside the ball shows what a lift would do.
  * A long press moves the ball, and the drop point becomes its home; any other gesture leaves it back at home. At the left or right screen edge it rests
  * as a thin line in a narrow window ([EdgeDock], [LineLook]; "Place" and "Look" in the design document): a touch on the line brings the ball out beside
- * the edge and every gesture is the ball's, then it goes back to the line. It stays above the on-screen keyboard and hides while the phone is locked. Its ring turns orange or red while the app's background parts do not work ([BallStatusWatch], "Status on the edge").
+ * the edge and every gesture is the ball's, then it goes back to the line. It stays above the on-screen keyboard and hides while the phone is locked. Its line and ring show whether the app's three background parts work, each in its own segment or arc ([BallStatusWatch], "Status on the edge").
  *
  * Walled off like SkipAdService (test/android-app.test.js checks this file and BallShots.kt): no network, no web view, no engine or cookies, no logs, no
  * injected gestures. It reads which windows are shown (their type and bounds: the keyboard); only while the tool is out, or for the gesture
@@ -147,6 +147,9 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
 
     /** The states behind the status on the edge, watched while the ball's window exists and its switch is on (no timer: it is told of each change). */
     private var statusWatch: BallStatusWatch? = null
+
+    /** The last status the watch reported, kept to draw again when the person changes which parts to show (the watch itself reports only on a change of a state). */
+    private var status: BallStatus? = null
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -306,8 +309,10 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
     private fun syncStatus() {
         val wanted = view != null && settings.statusEdge
         if (wanted && statusWatch == null) {
-            statusWatch = BallStatusWatch(this) { showStatus(it) }.also { it.start() }
-        } else if (!wanted) {
+            statusWatch = BallStatusWatch(this) { status = it; showStatus() }.also { it.start() }
+        } else if (wanted) {
+            showStatus() // the person may have chosen other parts to show
+        } else {
             stopStatus()
         }
     }
@@ -315,14 +320,22 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
     private fun stopStatus() {
         statusWatch?.stop()
         statusWatch = null
-        showStatus(null)
+        status = null
+        val ball = view ?: return
+        ball.parts = null // the plain look
+        ViewCompat.setStateDescription(ball, null)
     }
 
-    /** The ring's state, and for TalkBack the state in words while something is not working (the ring itself is not read). */
-    private fun showStatus(status: BallStatus?) {
+    /**
+     * The look of the line and the ring from the last status and the parts the person chose to show, and for TalkBack the shown parts that are not working,
+     * in words, the worst first (the drawing itself is not read).
+     */
+    private fun showStatus() {
         val ball = view ?: return
-        ball.edge = BallEdge.of(status)
-        ViewCompat.setStateDescription(ball, status?.problems?.firstOrNull()?.let { BallStatusWatch.words(this, it) })
+        val shown = settings.statusParts
+        ball.parts = EdgeParts.of(status, shown)
+        val words = status?.problems(shown).orEmpty().joinToString(". ") { BallStatusWatch.words(this, it) }
+        ViewCompat.setStateDescription(ball, words.ifEmpty { null })
     }
 
     private fun addBall() {

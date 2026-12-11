@@ -798,7 +798,7 @@ test('the floating ball: its own accessibility service, an overlay without SYSTE
   assert.match(ballView, /canvas\.drawCircle\(x, y, BallLook\.RADIUS_DP \* scale, paint\)/);
   // The one round rect is the line at an edge (drawLine, below); the Wheel form's drawing is gone.
   assert.doesNotMatch(ballView, /drawWheel|\bform\b/, 'no Wheel form');
-  assert.equal((ballView.match(/drawRoundRect\(/g) || []).length, 2, 'drawRoundRect only for the line: its fill and its outline');
+  assert.equal((ballView.match(/drawRoundRect\(/g) || []).length, 4, 'drawRoundRect only for the line: a segment\'s fill, an off segment\'s tint and thin line, and its outline');
   assert.doesNotMatch(ballView, /Badge|BallDot|DotColor|drawDot|\bdot\b/, 'no Wheel badge and no status dot');
   for (const icon of ['ic_ball_normal', 'ic_shot_copy', 'ic_shot_share', 'ic_shot_screenshot', 'ic_shot_expand', 'ic_shot_send', 'ic_shot_close',
     'ic_gesture_back', 'ic_gesture_home', 'ic_gesture_recents', 'ic_gesture_notifications', 'ic_gesture_quick_settings', 'ic_gesture_open_app', 'ic_gesture_lock',
@@ -966,13 +966,21 @@ test('the floating ball\'s status on the edge: in-process states through listene
   // The service watches while the ball's window exists and the switch is on, and stops with the window.
   const service = strip(read(path.join(KOTLIN, 'FloatBallService.kt')));
   assert.match(service, /val wanted = view != null && settings\.statusEdge/);
-  assert.match(service, /ball\.edge = BallEdge\.of\(status\)/);
+  assert.match(service, /ball\.parts = EdgeParts\.of\(status, shown\)/);
+  assert.match(service, /val shown = settings\.statusParts/);
+  // Skipping ads: the service reports its own state in this process (SkipAdsRuntime, kept apart from the service) and the ball's watch hears Android's list of
+  // switched-on services through a content observer, with no timer.
+  assert.match(watch, /SkipAdsRuntime\.listen\(skipChanged\)/);
+  assert.match(watch, /registerContentObserver\(Settings\.Secure\.getUriFor\(Settings\.Secure\.ENABLED_ACCESSIBILITY_SERVICES\), false, servicesObserver\)/);
+  assert.match(watch, /unregisterContentObserver\(servicesObserver\)/);
+  assert.match(read(path.join(KOTLIN, 'SkipAdService.kt')), /SkipAdsRuntime\.connected\(true\)/);
+  assert.match(read(path.join(KOTLIN, 'SkipAdService.kt')), /SkipAdsRuntime\.connected\(false\)/);
   assert.match(service, /private fun removeBall\(\) \{\s+stopStatus\(\)/);
   assert.match(service, /private fun stopStatus\(\) \{\s+statusWatch\?\.stop\(\)\s+statusWatch = null/);
   // The ring is drawn in the ball's own onDraw, the plain one while the mouse is out, with no animation at all in the view (the Wheel badge's scale-in
   // went with the badge): one redraw per change.
   const view = strip(read(path.join(KOTLIN, 'BallView.kt')));
-  assert.match(view, /if \(mouseOut\) BallEdge\.NONE else edge/);
+  assert.match(view, /if \(mouseOut\) null else parts/);
   for (const word of ['ValueAnimator', 'ObjectAnimator', 'Animator', 'postDelayed', 'postInvalidateDelayed', 'Choreographer', 'animate()', 'repeatCount', 'RepeatMode', 'INFINITE']) {
     assert.ok(!view.includes(word), `BallView.kt refers to ${word}`);
   }
@@ -982,7 +990,9 @@ test('the floating ball\'s status on the edge: in-process states through listene
   const rules = read(path.join(CORE, 'FloatBall.kt'));
   // The switch keeps the stored key of the status dot it replaced, so the person's choice survives the update.
   assert.match(rules, /const val KEY_STATUS_EDGE = "tagent\.floatball\.statusDot"/);
-  assert.match(rules, /The status\s+\* on the edge reports this phone's own connection and VPN/);
+  assert.match(rules, /The status\s+\* on the edge reports this phone's own connection, VPN and skipping ads/);
+  // The three parts of the status are chosen per device, one boolean key each, shown by default.
+  for (const key of ['statusVpn', 'statusNotify', 'statusSkip']) assert.match(rules, new RegExp(`const val KEY_STATUS_[A-Z]+ = "tagent\\.floatball\\.${key}"`));
   assert.doesNotMatch(rules, /object BallBadge|SCALE_IN_MS/);
   const colors = read(path.join(MAIN, 'res', 'values', 'colors.xml'));
   for (const name of ['ball_edge_orange', 'ball_edge_red']) assert.match(colors, new RegExp(`<color name="${name}">`));
@@ -1002,7 +1012,7 @@ test('the floating ball at an edge is a thin line: the numbers, the narrow windo
   assert.match(place, /const val SNAP_DP = 24f/);
   // The view draws it from those numbers with vectors only; the service holds the window, the touch and the Back gesture.
   const view = read(path.join(KOTLIN, 'BallView.kt'));
-  assert.match(view, /fun drawLine\(context: Context, canvas: Canvas, paint: Paint, bar: Area, scale: Float, edge: BallEdge\)/);
+  assert.match(view, /fun drawLine\(context: Context, canvas: Canvas, paint: Paint, bar: Area, scale: Float, parts: EdgeParts\?\)/);
   assert.match(view, /LineLook\.radiusPx\(scale\)/);
   const service = read(path.join(KOTLIN, 'FloatBallService.kt')).split('\n').filter(line => !/^\s*(\/\/|\/\*|\*)/.test(line)).join('\n');
   // The window is the line's narrow box at rest (so the rest of the edge stays the app's) and the ball's 48 dp one while the ball is out.

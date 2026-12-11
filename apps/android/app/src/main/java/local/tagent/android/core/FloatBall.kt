@@ -600,10 +600,10 @@ data class Dwell(val phase: Phase, val since: Long = 0L, val x: Float = 0f, val 
 }
 
 /**
- * The ball's settings on this phone: whether it shows, its home, whether its ring shows the status, and what each gesture does.
+ * The ball's settings on this phone: whether it shows, its home, whether its line and ring show the status and which of its three parts, and what each gesture does.
  * Kept per device on purpose ("One experience on every device and engine" in AGENTS.md): the accessibility service that draws it is turned on in this phone's
  * Android settings, and the home is a place on this screen, under this person's thumb; another phone has another screen and its own switch. The status
- * on the edge reports this phone's own connection and VPN, so whether to show it is about this phone too. The gestures drive this phone's system
+ * on the edge reports this phone's own connection, VPN and skipping ads, so whether to show it, and which parts, is about this phone too. The gestures drive this phone's system
  * (Back, Home, Recents, its shade, its lock) through this phone's accessibility service, which exists only on this phone: no other device or engine has
  * a ball to share them with, so they stay with the ball's other settings. The edge line's touch box and the long swipe distances ([BallSize]) are
  * lengths on this phone's screen, measured against this person's thumb and grip, and the line and its touch exist only on this phone's ball: per device too.
@@ -622,6 +622,17 @@ class FloatBallSettings(private val store: KeyValueStore) {
     var statusEdge: Boolean
         get() = store.getBoolean(KEY_STATUS_EDGE, true)
         set(value) = store.putBoolean(KEY_STATUS_EDGE, value)
+
+    /**
+     * Which parts the edge line and the ring show ("Settings" in docs/design/android-floating-ball.md; the checkboxes under "Status on the edge"): all three by
+     * default. Per device like the switch: it chooses what this phone's ball reports.
+     */
+    fun statusShows(part: BallPart): Boolean = store.getBoolean(statusKey(part), true)
+
+    fun setStatusShows(part: BallPart, shown: Boolean) = store.putBoolean(statusKey(part), shown)
+
+    /** The parts to show, as a set (empty: the plain look). */
+    val statusParts: Set<BallPart> get() = BallPart.values().filter { statusShows(it) }.toSet()
 
     /** What each gesture does ("Gestures" in docs/design/android-floating-ball.md): one key per slot (BallGestures.storeKey); unknown words take the slot's default. */
     val gestures: GestureAssignment get() = BallGestures.read { store.getString(it) }
@@ -665,6 +676,18 @@ class FloatBallSettings(private val store: KeyValueStore) {
         const val KEY_HOME = "tagent.floatball.home"
         /** The key keeps the name of the status dot it replaced (v2.236), so a person's choice survives the update. */
         const val KEY_STATUS_EDGE = "tagent.floatball.statusDot"
+
+        /** The keys of the three parts of the status (VPN, notifications, skipping ads): booleans, on when absent. */
+        const val KEY_STATUS_VPN = "tagent.floatball.statusVpn"
+        const val KEY_STATUS_NOTIFY = "tagent.floatball.statusNotify"
+        const val KEY_STATUS_SKIP = "tagent.floatball.statusSkip"
+
+        fun statusKey(part: BallPart): String = when (part) {
+            BallPart.VPN -> KEY_STATUS_VPN
+            BallPart.NOTIFICATIONS -> KEY_STATUS_NOTIFY
+            BallPart.SKIP_ADS -> KEY_STATUS_SKIP
+        }
+
         val OLD_KEYS = listOf("tagent.floatball.hinted", "tagent.floatball.hintedNormal")
     }
 }

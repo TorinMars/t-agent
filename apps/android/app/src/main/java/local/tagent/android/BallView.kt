@@ -8,13 +8,15 @@ import android.graphics.RectF
 import android.view.View
 import androidx.core.content.ContextCompat
 import local.tagent.android.core.Area
-import local.tagent.android.core.BallEdge
 import local.tagent.android.core.BallLook
+import local.tagent.android.core.EdgeParts
 import local.tagent.android.core.LineLook
+import local.tagent.android.core.PartLook
 
 /**
  * The drawing of the floating ball ("Look" in docs/design/android-floating-ball.md), after the user's first picture (2026-12-10): a slate disc with a light
- * ring just inside its edge. While the connection is not working the ring is orange or red ([edge], "Status on the edge"). All drawn as vectors on the
+ * ring just inside its edge. With the status on the ring is three banded arcs, one for each part the person shows, light, orange, red or a thin outline
+ * ([parts], "Status on the edge"). All drawn as vectors on the
  * canvas with [BallLook]'s sizes (no bitmap, sharp at every density), in a window of [WINDOW_DP] (the touch box) with the [BALL_DP] ball in its middle.
  * No marks. Touches are FloatBallService's. While the ball rests at the left or right screen edge it is a thin line instead ([lineBar], [drawLine]; "Look"
  * in the design document), in a narrow window of its own.
@@ -54,10 +56,10 @@ class BallView(context: Context) : View(context) {
         }
 
     /**
-     * The status on the ring ("Status on the edge" in docs/design/android-floating-ball.md): orange or red, NONE for the plain look. One redraw when it
-     * changes (no animation), and not shown while the mouse is out of the ball.
+     * The status on the ring and the line ("Status on the edge" in docs/design/android-floating-ball.md): the look of each part shown, null for the plain look
+     * (the status off, or no part chosen). One redraw when it changes (no animation), and not shown while the mouse is out of the ball.
      */
-    var edge = BallEdge.NONE
+    var parts: EdgeParts? = null
         set(value) {
             if (field == value) return
             field = value
@@ -66,7 +68,7 @@ class BallView(context: Context) : View(context) {
 
     /**
      * The bar of the line, in this view's coordinates ([LineLook.bar]), while the ball rests at an edge; null: the ball is drawn. The line takes the
-     * [edge]'s colour like the ball's ring. No animation: one redraw per change.
+     * [parts]' looks like the ball's ring. No animation: one redraw per change.
      */
     var lineBar: Area? = null
         set(value) {
@@ -92,7 +94,7 @@ class BallView(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         lineBar?.let {
-            drawLine(context, canvas, paint, it, density, edge)
+            drawLine(context, canvas, paint, it, density, parts)
             if (showBox) drawBox(canvas)
             return
         }
@@ -101,7 +103,7 @@ class BallView(context: Context) : View(context) {
             touched || moving -> DISC_TOUCHED
             else -> withAlpha(DISC, REST_ALPHA)
         }
-        drawBall(context, canvas, paint, width / 2f, height / 2f, density, fill, if (mouseOut) BallEdge.NONE else edge)
+        drawBall(context, canvas, paint, width / 2f, height / 2f, density, fill, if (mouseOut) null else parts)
         if (moving) {
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = BallLook.MOVE_RING_DP * density
@@ -126,45 +128,81 @@ class BallView(context: Context) : View(context) {
         const val BOX_OUTLINE_DP = 2f
 
         /**
-         * The ball at ([x], [y]), [scale] px per dp: the disc in [fill] and the ring (light, or the [edge]'s colour and width). The ring is always
-         * opaque; only [fill] may be see-through. The settings screen's drawings use it too.
+         * The ball at ([x], [y]), [scale] px per dp: the disc in [fill] and the ring: one light circle ([parts] null, the plain look) or the banded arcs of the
+         * parts shown, each in its look ([BallLook.arcs]; an arc of a part that is not shown is not drawn). The ring is always opaque but for an off
+         * arc's thin line; only [fill] may be see-through. The settings screen's drawings use it too.
          */
-        fun drawBall(context: Context, canvas: Canvas, paint: Paint, x: Float, y: Float, scale: Float, fill: Int, edge: BallEdge) {
+        fun drawBall(context: Context, canvas: Canvas, paint: Paint, x: Float, y: Float, scale: Float, fill: Int, parts: EdgeParts?) {
             paint.style = Paint.Style.FILL
             paint.color = fill
             canvas.drawCircle(x, y, BallLook.RADIUS_DP * scale, paint)
-            val width = BallLook.ringWidth(edge)
             paint.style = Paint.Style.STROKE
-            paint.strokeWidth = width * scale
-            paint.color = edgeColor(context, edge)
-            canvas.drawCircle(x, y, (BallLook.ringOuter - width / 2f) * scale, paint)
+            if (parts == null || parts.shown.isEmpty()) {
+                paint.strokeWidth = BallLook.RING_DP * scale
+                paint.color = RING
+                canvas.drawCircle(x, y, BallLook.ringRadius * scale, paint)
+            } else {
+                for (part in parts.shown) {
+                    val look = parts.look(part)
+                    val r = BallLook.arcRadius(look) * scale
+                    val oval = RectF(x - r, y - r, x + r, y + r)
+                    paint.strokeWidth = BallLook.arcWidth(look) * scale
+                    paint.color = withAlpha(lookColor(context, look), BallLook.arcAlpha(look))
+                    for (arc in BallLook.arcs(part)) canvas.drawArc(oval, arc.startDeg, arc.sweepDeg, false, paint)
+                }
+            }
             paint.style = Paint.Style.FILL
         }
 
         /**
-         * The line in [bar] (px, from [LineLook.bar]), [scale] px per dp: a round-ended bar in the light colour, or the [edge]'s orange or red, with a dark
-         * outline just outside it (stroked on the bar's grown edge, so the fill's see-through light never mixes with the dark).
+         * The line in [bar] (px, from [LineLook.bar]), [scale] px per dp: with [parts] null one round-ended bar in the light colour, else one segment for
+         * each part shown ([LineLook.segments]: 12 dp, 2 dp gaps, centred on the bar), each in its look. Every one has a dark outline just outside it (stroked
+         * on its grown edge, so a see-through fill never mixes with the dark; the outlines of two neighbours meet in the gap).
          */
-        fun drawLine(context: Context, canvas: Canvas, paint: Paint, bar: Area, scale: Float, edge: BallEdge) {
-            val rect = RectF(bar.left, bar.top, bar.right, bar.bottom)
+        fun drawLine(context: Context, canvas: Canvas, paint: Paint, bar: Area, scale: Float, parts: EdgeParts?) {
+            val shown = parts?.shown.orEmpty()
+            if (parts == null || shown.isEmpty()) {
+                drawSegment(context, canvas, paint, RectF(bar.left, bar.top, bar.right, bar.bottom), scale, PartLook.WORKING)
+                return
+            }
+            for ((rect, part) in LineLook.segments(shown.size, bar, scale).zip(shown)) {
+                drawSegment(context, canvas, paint, RectF(rect.left, rect.top, rect.right, rect.bottom), scale, parts.look(part))
+            }
+        }
+
+        /** One segment: filled in its look (an off one: the dark tint and a thin light line just inside its edge), then the dark outline outside it. */
+        private fun drawSegment(context: Context, canvas: Canvas, paint: Paint, rect: RectF, scale: Float, look: PartLook) {
             val radius = LineLook.radiusPx(scale)
             paint.style = Paint.Style.FILL
-            paint.color = withAlpha(edgeColor(context, edge), LineLook.fillAlpha(edge))
-            canvas.drawRoundRect(rect, radius, radius, paint)
+            if (look == PartLook.OFF) {
+                paint.color = withAlpha(LINE_OUTLINE, LineLook.OFF_TINT_ALPHA)
+                canvas.drawRoundRect(rect, radius, radius, paint)
+                val inner = LineLook.OFF_LINE_DP * scale / 2f
+                val line = RectF(rect)
+                line.inset(inner, inner)
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = LineLook.OFF_LINE_DP * scale
+                paint.color = withAlpha(RING, LineLook.OFF_LINE_ALPHA)
+                canvas.drawRoundRect(line, radius - inner, radius - inner, paint)
+            } else {
+                paint.color = withAlpha(lookColor(context, look), LineLook.fillAlpha(look))
+                canvas.drawRoundRect(rect, radius, radius, paint)
+            }
             val half = LineLook.OUTLINE_DP * scale / 2f
-            rect.inset(-half, -half)
+            val outline = RectF(rect)
+            outline.inset(-half, -half)
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = LineLook.OUTLINE_DP * scale
             paint.color = LINE_OUTLINE
-            canvas.drawRoundRect(rect, radius + half, radius + half, paint)
+            canvas.drawRoundRect(outline, radius + half, radius + half, paint)
             paint.style = Paint.Style.FILL
         }
 
-        /** The light ring's colour, or the state's orange or red. */
-        private fun edgeColor(context: Context, edge: BallEdge): Int = when (edge) {
-            BallEdge.NONE -> RING
-            BallEdge.ORANGE -> ContextCompat.getColor(context, R.color.ball_edge_orange)
-            BallEdge.RED -> ContextCompat.getColor(context, R.color.ball_edge_red)
+        /** The light of the ring and the line, or the state's orange or red. */
+        private fun lookColor(context: Context, look: PartLook): Int = when (look) {
+            PartLook.OFF, PartLook.WORKING -> RING
+            PartLook.TRYING -> ContextCompat.getColor(context, R.color.ball_edge_orange)
+            PartLook.NEEDS_YOU -> ContextCompat.getColor(context, R.color.ball_edge_red)
         }
 
         fun withAlpha(color: Int, alpha: Float): Int = Color.argb((alpha * 255).toInt(), Color.red(color), Color.green(color), Color.blue(color))

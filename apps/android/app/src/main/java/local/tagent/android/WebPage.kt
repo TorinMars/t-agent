@@ -61,7 +61,7 @@ import java.io.File
 
 /**
  * The one WebView of the app and everything around it: its settings, the navigation rule (the engine's own origin stays, other origins
- * open in the browser), the eight messages of the page (the bridge) and the floating ball's scripts, permissions for the microphone and camera, file choosers,
+ * open in the browser), the messages of the page (the bridge) and the floating ball's scripts, permissions for the microphone and camera, file choosers,
  * downloads and the JavaScript dialogs. The activity supplies what needs it (permission and file chooser launchers) through [Host].
  */
 class WebPage(private val activity: AppCompatActivity, private val container: FrameLayout, private val host: Host) {
@@ -75,6 +75,9 @@ class WebPage(private val activity: AppCompatActivity, private val container: Fr
 
         /** The page asked for the App settings (`tagentApp`). */
         fun onSettingsRequested()
+
+        /** The page asked for the native screen of an Android-only app (`tagentApp` `openApp:<id>`, core/AppDoors.kt); [id] is a well-formed registry id, possibly unknown to this version. */
+        fun onOpenAppRequested(id: String)
 
         /** The page told its language, the person's choice (`tagentApp` `lang:en` / `lang:zh`). */
         fun onPageLanguage(language: AppLanguage)
@@ -135,8 +138,9 @@ class WebPage(private val activity: AppCompatActivity, private val container: Fr
             builtInZoomControls = false
             displayZoomControls = false
             // T-AgentSettings/1: this app has its own Settings with "Service settings" ("The settings tree" in docs/design/android-app-settings.md), so
-            // the page's Settings button opens them (h5.js openSettings).
-            userAgentString = userAgentString + " T-AgentAndroid/" + BuildConfig.VERSION_NAME + " T-AgentSettings/1"
+            // the page's Settings button opens them (h5.js openSettings). T-AgentApps/1: the app understands `openApp:<id>` (core/AppDoors.kt), so the page's All apps and search
+            // open the native screen of an Android-only app (h5.js openNativeApp); without it the page sends `settings` instead.
+            userAgentString = userAgentString + " T-AgentAndroid/" + BuildConfig.VERSION_NAME + " T-AgentSettings/1 T-AgentApps/1"
         }
         CookieManager.getInstance().apply {
             setAcceptCookie(true)
@@ -250,7 +254,7 @@ class WebPage(private val activity: AppCompatActivity, private val container: Fr
         webView.destroy()
     }
 
-    // ---- The bridge: eight messages from the page ----
+    // ---- The bridge: the messages from the page ----
 
     private fun registerBridge(rule: String?) {
         if (rule == null || rule == bridgeRule) return
@@ -275,6 +279,7 @@ class WebPage(private val activity: AppCompatActivity, private val container: Fr
             is PageMessage.Haptic -> haptic(accepted.style)
             PageMessage.HideKeyboard -> hideKeyboard()
             PageMessage.AppSettings -> host.onSettingsRequested()
+            is PageMessage.OpenApp -> host.onOpenAppRequested(accepted.id)
             is PageMessage.Language -> host.onPageLanguage(accepted.language)
             is PageMessage.GestureArea -> setGestureArea(accepted.rect)
             // The answer goes only to this listener of this page (the engine's origin, the main frame), never to another one.

@@ -12,6 +12,7 @@ import { MotionFade, MotionSlide, TOUCH } from './theme.mjs';
 import { useStoreKeys } from './use-store.mjs';
 import { APPS_RECENT_KEY, cleanRecent, noteAppOpened } from './apps-recent.mjs';
 import { actionOf, appRows, emptyState, moveRow, searchCommands, sessionEntries } from './command-index.mjs';
+import { appsUrl, inAndroidApp } from './android-apps.mjs';
 import { openApp, openAppSettings, showSessions } from './app-open.mjs';
 import { AppMenu, useAppActions, usePressMenu } from './AppMenu.jsx';
 import { PINNED_MARK } from './all-apps-model.mjs';
@@ -91,10 +92,10 @@ function Body({ ui, wide, touch, close, chosen }) {
   }, []);
   useEffect(() => {
     let alive = true;
-    api('GET', '/api/apps').then(answer => { if (alive) setData(answer); if (ui.actions.setAppsData) ui.actions.setAppsData(answer); }, () => {});
+    api('GET', appsUrl()).then(answer => { if (alive) setData(answer); if (ui.actions.setAppsData) ui.actions.setAppsData(answer); }, () => {});
     return () => { alive = false; };
   }, []);
-  const apps = useMemo(() => appRows(data), [data]);
+  const apps = useMemo(() => appRows(data, { android: inAndroidApp() }), [data]);
   const tasks = live.taskList && Array.isArray(live.taskList.tasks) ? live.taskList.tasks : [];
   const sessions = useMemo(() => sessionEntries({ recent: live.recent, tasks }), [live.recent, live.taskList]); // eslint-disable-line react-hooks/exhaustive-deps
   const query = text.trim();
@@ -120,7 +121,7 @@ function Body({ ui, wide, touch, close, chosen }) {
     if (action.type === 'app' && action.turnOn) {
       setBusy(true);
       try {
-        const answer = await api('PUT', `/api/apps/${encodeURIComponent(action.id)}`, { on: true });
+        const answer = await api('PUT', appsUrl(`/api/apps/${encodeURIComponent(action.id)}`), { on: true });
         if (ui.actions.setAppsData) ui.actions.setAppsData(answer);
         if (action.id === 'learn' && ui.actions.setLearnEnabled) ui.actions.setLearnEnabled(true);
       } catch (error) {

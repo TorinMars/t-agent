@@ -1063,6 +1063,17 @@
     showSettings(group);
   };
   ui.actions.settingsInApp = () => Boolean(appSettingsHandler());
+  // The Android-only apps (T-Music, VPN, Skip ads, Floating ball: native screens of the Android app; All apps, search and Manage apps list them inside the app, scripts/h5-shell/android-apps.mjs):
+  // a tap posts `openApp:<registry id>` to the `tagentApp` listener and the app opens the screen. Only an app that says so in its user agent (`T-AgentApps/1`) knows the message; an older
+  // build of the app gets `settings` instead (App settings lists the same four), and a page outside the app opens the page's own Settings ("Built in step 10" in docs/design/apps-and-navigation.md).
+  const appHasApps = () => /(^|\s)T-AgentApps\/\d+/.test(String((window.navigator && window.navigator.userAgent) || ''));
+  ui.actions.openNativeApp = id => {
+    const app = typeof OpenLink !== 'undefined' ? OpenLink.appHandler(window, 'tagentApp') : null;
+    if (app && appHasApps() && typeof id === 'string' && /^[a-z][a-z0-9-]{0,31}$/.test(id)) {
+      try { app.postMessage(`openApp:${id}`); return; } catch { /* the app is gone: App settings or the page's own sheet */ }
+    }
+    ui.actions.openSettings();
+  };
   // The page's own Settings sheet, as it is: the app's "Service settings" (the apps run this in the page; ?settings=service does the same).
   ui.actions.openServiceSettings = () => showSettings(null);
   // While a settings card has edits that are not saved, "Discard changes?" is asked first (unsaved-cards.mjs through `ui.settingsLeave`); nothing is asked, and nothing waits, otherwise.

@@ -13,6 +13,7 @@ import { CoreLock, deviceTargets, useDeviceTargets } from './DeviceTarget.jsx';
 import { devicePath } from './device-target.mjs';
 import { ScopeLabel, SyncNote, useSyncAfterSave } from './ScopeLabel.jsx';
 import { appsOfList, olderEngines } from './apps-manage.mjs';
+import { appsUrl } from './android-apps.mjs';
 
 // "Manage apps" (`#h5-sec-apps-manage`, the page APPS_PAGE_ID of the Plugin market group; "Migration" step 3 in docs/design/apps-and-navigation.md): one row per app of
 // the registry that has a screen on the page, with its icon, name, one line, a switch (on or off) and, read only, whether it is pinned to the phone bar or the wide
@@ -33,7 +34,7 @@ export function AppsManage({ ctx }) {
   useEffect(() => () => { alive.current = false; }, []);
 
   const load = async () => {
-    try { const answer = await api('GET', '/api/apps'); if (alive.current) { setData(answer); setFailed(false); } }
+    try { const answer = await api('GET', appsUrl()); if (alive.current) { setData(answer); setFailed(false); } }
     catch (error) { if (alive.current) { setFailed(true); say(`${t('Failed')}: ${errorText(error)}`, true); } }
   };
   useEffect(() => { void load(); }, [opened]); // eslint-disable-line react-hooks/exhaustive-deps -- read each time the page opens
@@ -54,7 +55,7 @@ export function AppsManage({ ctx }) {
     say('');
     clearSync();
     try {
-      const answer = await api('PUT', `/api/apps/${encodeURIComponent(app.id)}`, { on });
+      const answer = await api('PUT', appsUrl(`/api/apps/${encodeURIComponent(app.id)}`), { on });
       setData(answer);
       if (ui && ui.actions && ui.actions.setAppsData) ui.actions.setAppsData(answer); // the bar and the rail follow at once (apps-nav.mjs)
       if (app.id === 'learn' && ui && ui.actions && ui.actions.setLearnEnabled) ui.actions.setLearnEnabled(on);

@@ -57,6 +57,44 @@ async function actionsFor(options, { wide = false } = {}) {
   return { actions, server, notices, seen, setWide: value => { layout = value; }, row: id => ({ id, title: id.toUpperCase() }), data: () => server.view() };
 }
 
+test('android-apps.mjs: the page knows the Android app by its listener, and the platform query follows it', async () => {
+  const { inAndroidApp, appsQuery, appsUrl } = await load('android-apps.mjs');
+  const app = { tagentApp: { postMessage() {} } };
+  assert.equal(inAndroidApp({}), false);
+  assert.equal(inAndroidApp(app), true);
+  assert.equal(inAndroidApp({ webkit: { messageHandlers: { tagentApp: { postMessage() {} } } } }), false, 'the iPhone app is not the Android app');
+  assert.equal(appsQuery({}), '');
+  assert.equal(appsQuery(app), '?platform=web,android');
+  assert.equal(appsUrl('/api/apps/vpn', app), '/api/apps/vpn?platform=web,android');
+  assert.equal(appsUrl(undefined, {}), '/api/apps');
+});
+
+test('a native app opens through ui.actions.openNativeApp, after the page that is open goes away, and is noted as opened', async () => {
+  const { openApp } = await load('app-open.mjs');
+  const calls = [];
+  const ui = { get: () => ({ settingsOpen: true, attention: { open: false } }), actions: {
+    closeSettings: () => calls.push('closeSettings'), openNativeApp: id => calls.push(`native:${id}`), openSettings: id => calls.push(`settings:${id}`), openMindmaps: () => calls.push('maps'),
+  } };
+  openApp(ui, { id: 'vpn', opens: 'native', settingsId: null });
+  openApp(ui, { id: 'maps', opens: 'page', settingsId: null });
+  assert.deepEqual(calls, ['closeSettings', 'native:vpn', 'closeSettings', 'maps']);
+  const { openApp: again } = await load('app-open.mjs');
+  const quiet = { get: () => ({}), actions: {} };
+  assert.doesNotThrow(() => again(quiet, { id: 'music', opens: 'native', settingsId: null }), 'a page without the door does nothing and does not fail');
+});
+
+test('the app actions add the platform query to every request, so the answers keep listing the Android-only apps', async () => {
+  const { createAppActions } = await load('apps-actions.mjs');
+  const { stepRequest } = await load('all-apps-model.mjs');
+  assert.equal(stepRequest({ id: 'maps', pinned: true }).path, '/api/apps/maps');
+  assert.equal(stepRequest({ id: 'maps', pinned: true }, '?platform=web,android').path, '/api/apps/maps?platform=web,android');
+  const paths = [];
+  const actions = createAppActions({ query: '?platform=web,android', api: async (method, path) => { paths.push(`${method} ${path}`); return { apps: [], pins: { order: [] } }; }, notify: () => 1 });
+  await actions.turnOn({ id: 'vpn', title: 'VPN' });
+  await actions.turnOff({ id: 'music', title: 'T-Music' });
+  assert.deepEqual(paths, ['PUT /api/apps/vpn?platform=web,android', 'PUT /api/apps/music?platform=web,android']);
+});
+
 test('the tiles are the apps that are on in the grid and the ones that are off for Add apps; core entries are never tiles', async () => {
   const { appRows } = await load('command-index.mjs');
   const { tilesOf } = await load('all-apps-model.mjs');

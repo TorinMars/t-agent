@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Log
 import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
@@ -30,6 +31,7 @@ import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import local.tagent.android.core.ShotHandoff
 import local.tagent.android.core.AddressRow
+import local.tagent.android.core.AppDoors
 import local.tagent.android.core.AppLanguage
 import local.tagent.android.core.AppSettings
 import local.tagent.android.core.AppUpdate
@@ -544,6 +546,19 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
 
     override fun onSettingsRequested() = openAppSettings(null)
 
+    /**
+     * The page's All apps, search or Manage apps opens an Android-only app (`openApp:<id>`): its native screen opens at once, and Back returns to the page. An id this
+     * version does not know (an app of a later version) is ignored and logged.
+     */
+    override fun onOpenAppRequested(id: String) {
+        val item = AppDoors.screenOf(id)
+        if (item == null) {
+            Log.w("TAgent", "The page asked to open an unknown app: $id")
+            return
+        }
+        openAppSettings(item, direct = true)
+    }
+
     /** The page's language, the person's choice: the app's own language follows it ("The Android app" in docs/design/interface-language.md). */
     override fun onPageLanguage(language: AppLanguage) = AppLocale.learn(this, language)
 
@@ -570,7 +585,7 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
     }
 
     /** App settings (its first level), and on top of it the screen of [item] when one is given. */
-    private fun openAppSettings(item: SettingsItem?) {
+    private fun openAppSettings(item: SettingsItem?, direct: Boolean = false) {
         if (lockView.visibility == View.VISIBLE) return
         val engine = controller?.target ?: store.engine
         val connected = (controller?.state as? ReachabilityState.Showing)?.url
@@ -578,7 +593,8 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
             Intent(this, SettingsActivity::class.java)
                 .putExtra(SettingsActivity.EXTRA_ENGINE, engine?.let { SavedEngine.encode(it) })
                 .putExtra(SettingsActivity.EXTRA_CONNECTED, connected)
-                .putExtra(SettingsActivity.EXTRA_OPEN, item?.name),
+                .putExtra(SettingsActivity.EXTRA_OPEN, item?.name)
+                .putExtra(SettingsActivity.EXTRA_DIRECT, direct),
         )
     }
 

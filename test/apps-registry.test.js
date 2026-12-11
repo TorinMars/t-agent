@@ -192,6 +192,16 @@ test('the deep links and old ids of today resolve to their entries', async () =>
   assert.equal(appForSettings(undefined), null);
 });
 
+test('the Android-only apps have icons of their own: a note for T-Music and a ball for the Floating ball (self-drawn, drawn on the 24 grid)', async () => {
+  const { appById } = await registry();
+  assert.deepEqual(['music', 'vpn', 'skip-ads', 'floating-ball'].map(id => appById(id).icon), ['musicNote', 'shield', 'closeCircle', 'floatBall']);
+  const icons = read('scripts/h5-shell/Icons.jsx');
+  const drawn = icons.slice(icons.indexOf('export const DRAWN'));
+  assert.match(drawn, /\n  musicNote: '/);
+  assert.match(drawn, /\n  floatBall: '/);
+  assert.match(read('docs/design/page-ui-icons.md'), /`musicNote`[\s\S]*`floatBall`/, 'both are in the mapping table of "UI icons"');
+});
+
 test('platforms: a list for a platform, and Android-only entries never reach the page navigation', async () => {
   const { REGISTRY, appsFor, navigation, navItem } = await registry();
   const android = REGISTRY.filter(entry => !entry.platforms.includes('web'));

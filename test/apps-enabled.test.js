@@ -441,6 +441,19 @@ test('GET /api/apps and PUT /api/apps/:id: the view, on and off, pins, and the e
     assert.equal(first.body.platform, 'web');
     assert.ok(first.body.apps.length >= 10);
     assert.equal((await call('GET', '/api/apps?platform=android')).body.apps.length, 4);
+    // The page inside the Android app asks for its own screens and the native ones in one answer, and a change answers the same way (built in step 10).
+    const both = await call('GET', '/api/apps?platform=web,android');
+    assert.equal(both.status, 200);
+    assert.equal(both.body.platform, 'web,android');
+    assert.deepEqual(both.body.apps.map(item => item.id), [...first.body.apps.map(item => item.id), 'music', 'vpn', 'skip-ads', 'floating-ball']);
+    assert.equal((await call('GET', '/api/apps?platform=web,tv')).status, 400);
+    assert.equal((await call('GET', '/api/apps?platform=web,web')).status, 400);
+    const offNative = await call('PUT', '/api/apps/vpn?platform=web,android', { on: false });
+    assert.equal(rowOf(offNative.body, 'vpn').on, false);
+    assert.equal(offNative.body.apps.length, both.body.apps.length, 'the answer of a change lists the same apps');
+    assert.equal(rowOf(offNative.body, 'vpn').pinnable, false);
+    assert.equal((await call('PUT', '/api/apps/vpn?platform=web,android', { pinned: true })).body.error, 'APP_NOT_PINNABLE');
+    assert.equal(rowOf((await call('PUT', '/api/apps/vpn', { on: true })).body, 'vpn'), undefined, 'a change without a platform answers for the web');
     assert.equal((await call('GET', '/api/apps?platform=tv')).status, 400);
     const off = await call('PUT', '/api/apps/maps', { on: false });
     assert.equal(off.status, 200);

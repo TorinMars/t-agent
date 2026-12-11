@@ -118,6 +118,13 @@ class UrlPolicyTest {
         assertNull(message("tagentKeyboard", "Hide"))
         assertEquals(PageMessage.AppSettings, message("tagentApp", "settings"))
         assertNull(message("tagentApp", "reset"))
+        assertEquals(PageMessage.OpenApp("vpn"), message("tagentApp", "openApp:vpn"))
+        assertEquals(PageMessage.OpenApp("floating-ball"), message("tagentApp", "openApp:floating-ball"))
+        // A well-formed id this version does not know still arrives (the app ignores it); a malformed body does not.
+        assertEquals(PageMessage.OpenApp("future-app"), message("tagentApp", "openApp:future-app"))
+        for (body in listOf("openApp:", "openApp", "openApp:VPN", "openApp:vpn ", "openApp:a/b", "OpenApp:vpn")) assertNull("openApp refused: \"$body\"", message("tagentApp", body))
+        assertNull("only the main frame of the server", message("tagentApp", "openApp:vpn", main = false))
+        assertNull("not on another listener", message("tagentOpen", "openApp:vpn"))
         assertEquals(PageMessage.Language(AppLanguage.CHINESE), message("tagentApp", "lang:zh"))
         assertEquals(PageMessage.Language(AppLanguage.ENGLISH), message("tagentApp", "lang:en"))
         for (body in listOf("lang:", "lang:fr", "lang:ZH", "lang:zh ", "lang:zh-CN", "zh")) assertNull("language refused: \"$body\"", message("tagentApp", body))

@@ -28,6 +28,9 @@ class SettingsActivity : SettingsScreen() {
 
         /** A screen to open at once on top of this one (a [SettingsItem] name): the permanent notification's "Turn off" opens Notifications. */
         const val EXTRA_OPEN = "local.tagent.android.SETTINGS_OPEN"
+
+        /** With [EXTRA_OPEN]: the screen was asked for by the page (an Android-only app of All apps); App settings closes when that screen does, so Back returns to the page. */
+        const val EXTRA_DIRECT = "local.tagent.android.SETTINGS_DIRECT"
         const val RESULT_CONNECT_ANOTHER = RESULT_FIRST_USER + 1
         const val RESULT_SIGNED_OUT = RESULT_FIRST_USER + 2
         // RESULT_FIRST_USER + 3 was "Open" on a linked engine; + 4 was "Manage rules" (the rules are edited in Skip ads now).
@@ -48,15 +51,31 @@ class SettingsActivity : SettingsScreen() {
         }
     }
 
+    /** The screen on top was asked for by the page ([EXTRA_DIRECT]), and this screen has been covered by it once. */
+    private var direct = false
+    private var covered = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) {
-            AppSettings.itemNamed(intent.getStringExtra(EXTRA_OPEN))?.let { open(it) }
+            AppSettings.itemNamed(intent.getStringExtra(EXTRA_OPEN))?.let {
+                direct = intent.getBooleanExtra(EXTRA_DIRECT, false)
+                open(it)
+            }
         }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (direct) covered = true
     }
 
     override fun onResume() {
         super.onResume()
+        if (direct && covered) {
+            finish()
+            return
+        }
         build()
     }
 

@@ -5,8 +5,9 @@ import { UNDO_MS } from './undoable-delete.mjs';
 import { fullOrder, offText, pinOrder, pinText, placeOf, planPin, planUnpin, stepRequest, undoSteps, unpinText } from './all-apps-model.mjs';
 
 // `api(method, url, body)`, `notify(text, kind, options)`, `translate(text)`, `describe(error)` (the person's text of an error), `wide()` (the layout now), `onData(answer)` (the
-// page keeps the latest answer of GET /api/apps), `setLearn(on)` (Learn is one choice in two rows: the page follows it at once).
-export function createAppActions({ api, notify, translate = text => text, describe = error => String((error && error.message) || error), wide = () => false, onData = () => {}, setLearn = () => {} }) {
+// page keeps the latest answer of GET /api/apps), `setLearn(on)` (Learn is one choice in two rows: the page follows it at once), `query` (the platform query of
+// android-apps.mjs, added to every request so the answers keep listing the Android-only apps inside the Android app).
+export function createAppActions({ query = '', api, notify, translate = text => text, describe = error => String((error && error.message) || error), wide = () => false, onData = () => {}, setLearn = () => {} }) {
   const titleIn = (data, id) => {
     const app = data && Array.isArray(data.apps) ? data.apps.find(item => item && item.id === id) : null;
     return app ? app.title : id;
@@ -18,7 +19,7 @@ export function createAppActions({ api, notify, translate = text => text, descri
   async function run(steps) {
     let answer = null;
     for (const step of steps) {
-      const { path, body } = stepRequest(step);
+      const { path, body } = stepRequest(step, query);
       answer = await api('PUT', path, body);
     }
     return answer;
@@ -26,7 +27,7 @@ export function createAppActions({ api, notify, translate = text => text, descri
   // Puts the pin list back as it was `before`, reading the list as it is now (the Undo of a pin or an unpin, also from a capsule whose page is gone).
   async function restore(before) {
     try {
-      const fresh = await api('GET', '/api/apps');
+      const fresh = await api('GET', `/api/apps${query}`);
       const answer = await run(undoSteps(pinOrder(fresh), before));
       onData(answer || fresh);
     } catch (error) { notify(`${translate('Could not undo')}: ${describe(error)}`, 'error'); }
@@ -77,7 +78,7 @@ export function createAppActions({ api, notify, translate = text => text, descri
   }
 
   async function setOn(app, on) {
-    const answer = await api('PUT', `/api/apps/${encodeURIComponent(app.id)}`, { on });
+    const answer = await api('PUT', `/api/apps/${encodeURIComponent(app.id)}${query}`, { on });
     if (app.id === 'learn') setLearn(on);
     onData(answer);
     return answer;

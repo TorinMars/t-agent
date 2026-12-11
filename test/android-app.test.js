@@ -208,6 +208,34 @@ test('choosing files: our own intent and result, the camera through a private Fi
   assert.match(read(path.join(CORE, 'FilePick.kt')), /fun types\(/);
 });
 
+test('the Android-only apps: the registry, the Kotlin doors (core/AppDoors.kt) and the page agree', () => {
+  const registry = require(path.join(ROOT, 'lib', 'apps-registry.mjs'));
+  const doors = read(path.join(CORE, 'AppDoors.kt'));
+  const pairs = [...doors.matchAll(/^\s+"([a-z][a-z0-9-]*)" to SettingsItem\.([A-Z_]+),$/gm)].map(match => [match[1], match[2]]);
+  const android = registry.appsFor('android');
+  // The same ids in the same order: adding an Android-only entry to the registry without its door (or the reverse) fails here.
+  assert.deepEqual(pairs.map(pair => pair[0]), android.map(entry => entry.id));
+  assert.deepEqual(android.map(entry => entry.id), registry.REGISTRY.filter(entry => entry.screen === 'native').map(entry => entry.id), 'every native entry is Android-only and the reverse');
+  for (const entry of android) assert.deepEqual([entry.platforms, entry.screen, entry.nav, entry.pinnable], [['android'], 'native', null, false], `${entry.id} is a native screen of the app, not on the bar or the rail`);
+  // Each door leads to an item of App settings (the screens are opened through SettingsActivity: MainActivity.onOpenAppRequested).
+  const settings = read(path.join(CORE, 'AppSettings.kt'));
+  const items = (settings.match(/enum class SettingsItem \{([^}]*)\}/) || [, ''])[1].split(',').map(name => name.trim()).filter(Boolean);
+  const listed = (settings.match(/val ITEMS: List<SettingsItem> = listOf\(([\s\S]*?)\n    \)/) || [, ''])[1].match(/SettingsItem\.([A-Z_]+)/g).map(name => name.slice('SettingsItem.'.length));
+  for (const [id, item] of pairs) {
+    assert.ok(items.includes(item) && listed.includes(item), `${id} -> ${item} is not an item of App settings`);
+    assert.match(read(path.join(KOTLIN, 'SettingsActivity.kt')), new RegExp(`SettingsItem\\.${item} ->`), `${item} has no screen in SettingsActivity`);
+  }
+  assert.equal(new Set(pairs.map(pair => pair[1])).size, pairs.length, 'two apps open the same screen');
+  // The message: the page posts `openApp:<id>` only to an app that says `T-AgentApps/1` in its user agent; the app takes the same prefix.
+  assert.match(doors, /const val PREFIX = "openApp:"/);
+  const h5 = read(path.join(ROOT, 'public', 'js', 'h5.js'));
+  assert.match(h5, /app\.postMessage\(`openApp:\$\{id\}`\)/);
+  assert.match(h5, /T-AgentApps\\\/\\d\+/);
+  assert.match(read(path.join(KOTLIN, 'MainActivity.kt')), /override fun onOpenAppRequested\(id: String\) \{\s+val item = AppDoors\.screenOf\(id\)\s+if \(item == null\) \{\s+Log\.w\([^)]*\)\s+return\s+\}\s+openAppSettings\(item, direct = true\)/);
+  assert.match(read(path.join(FOLDER, 'README.md')), /\| `tagentApp` \| `openApp:<id>` \(/);
+  assert.match(read(path.join(FOLDER, 'README.md')), /core\/AppDoors\.kt`/);
+});
+
 test('the page bridge: exactly six listeners, named as the page calls them', () => {
   const policy = read(path.join(CORE, 'UrlPolicy.kt'));
   assert.match(policy, /MESSAGE_NAMES = listOf\(MESSAGE_OPEN, MESSAGE_HAPTIC, MESSAGE_KEYBOARD, MESSAGE_APP, MESSAGE_GESTURE, MESSAGE_SHOT\)/);
@@ -929,7 +957,7 @@ test('the floating ball: its own accessibility service, an overlay without SYSTE
   assert.match(page, /fun runAppScript\(script: String, then: \(String\?\) -> Unit\) \{\s+val url = webView\.url\s+if \(url == null \|\| server\.isEmpty\(\) \|\| !Urls\.sameOrigin\(url, server\)\) \{/);
   assert.equal((page.match(/evaluateJavascript/g) || []).length, 1, 'the one script the app runs in its page: App settings\'');
   // The page sends its Settings button to the app only when the app says it has its own settings (h5.js appHasSettings).
-  assert.match(page, /" T-AgentAndroid\/" \+ BuildConfig\.VERSION_NAME \+ " T-AgentSettings\/1"/);
+  assert.match(page, /" T-AgentAndroid\/" \+ BuildConfig\.VERSION_NAME \+ " T-AgentSettings\/1 T-AgentApps\/1"/);
   assert.match(read(path.join(KOTLIN, 'MainActivity.kt')), /page\.runAppScript\(AppSettings\.SERVICE_SETTINGS_SCRIPT\)/);
   for (const file of [...CORE_FILES, ...UI_FILES].filter(name => !/WebPage\.kt$/.test(name))) {
     const code = read(file).split('\n').filter(line => !/^\s*(\/\/|\/\*|\*)/.test(line)).join('\n');

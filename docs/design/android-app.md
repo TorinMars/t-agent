@@ -144,6 +144,7 @@ The app registers six web message listeners (`WebViewCompat.addWebMessageListene
 | `tagentHaptic` | `light`, `medium`, `strong` | the keyboard tap, the virtual key, or a 30 ms vibration |
 | `tagentKeyboard` | `hide` | clears the focus and hides the input method |
 | `tagentApp` | `settings` | opens App settings (its first level; the page's own Settings is its item "Service settings") |
+| `tagentApp` | `openApp:<id>` with `<id>` one of `music`, `vpn`, `skip-ads`, `floating-ball` | opens that native screen (T-Music, VPN, Skip ads, Floating ball) at once on top of the page; Back returns to the page. The page's All apps, search and Manage apps list these four inside the app. An id this version does not know is ignored and logged. Sent only when the user agent has `T-AgentApps/1` (`core/AppDoors.kt`; "Built in step 10" in [apps-and-navigation.md](apps-and-navigation.md)) |
 | `tagentApp` | `lang:en`, `lang:zh` | the page's language, posted by `public/js/i18n.js` on each load while the person has chosen one: the app's language follows it ("The Android app" in [interface-language.md](interface-language.md)) |
 | `tagentGesture` | `none` or `x,y,width,height` (whole CSS pixels) | keeps the page's mouse handle free of the system's edge swipe ("The mouse handle in the Android app") |
 | `tagentShot` | a 32-character hex id | the page asks for the ball's picture (Send to T-Agent; the page side comes in a later version), answered with its data address |

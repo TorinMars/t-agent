@@ -262,7 +262,7 @@ function SearchResults({ ui, results, tokens, tab, onPick }) {
 // The home's list ("The Settings home" in docs/design/apps-and-navigation.md): four sections (General, Account and engines, Apps, Advanced), each under a list subheader.
 // A row is a group page of this page (`type` group: on a computer a vertical tab list's row, the chosen one in the primary colour with a bar at its left edge; on a phone a
 // two-line row that opens the group's page), or a row that opens a page over the home (T-Attention, Manage apps, an app: `page`), "All apps (n)" (All apps) or the line
-// "Android-only apps" (a note, no action yet). A row may carry a note in the warning colour under its title: the Environment row says how the machines' tools differ.
+// "Android-only apps" (inside the Android app: it opens the app's own App settings, where the four apps are set up). A row may carry a note in the warning colour under its title: the Environment row says how the machines' tools differ.
 const SUBHEADER = { bgcolor: 'transparent', color: 'text.secondary', typography: 'overline', lineHeight: '40px', px: 2, position: 'static' };
 function HomeList({ sections, current, wide, onRow }) {
   const notes = { environment: useEnvironmentSummary() };
@@ -283,14 +283,6 @@ function HomeList({ sections, current, wide, onRow }) {
           const text = rowText(row);
           const group = row.type === 'group';
           const selected = group && current === row.id;
-          const quiet = row.type === 'android';
-          if (quiet) {
-            return (
-              <Box key={row.key} id={rowId(row)} className="h5-settings-android-row" sx={{ display: 'flex', minHeight: wide ? 48 : 72, px: 2, py: 1, alignItems: 'center', color: 'text.secondary' }}>
-                <ListItemText primary={text.title} secondary={text.summary} slotProps={{ primary: { variant: wide ? 'body2' : 'body1' }, secondary: { variant: 'body2' } }} />
-              </Box>
-            );
-          }
           const common = { id: rowId(row), 'data-row': row.id || row.type, onClick: event => onRow(row, event.currentTarget) };
           if (wide) {
             return (
@@ -425,7 +417,9 @@ function SettingsPage({ state, ui, open, done }) {
   const sections = useMemo(() => homeSections({ data: home.data, usage: home.usage, android: Boolean(androidAppHandler()) }), [home.data, home.usage]);
   const onRow = row => {
     if (row.type === 'group') choose(row.id);
-    else if (row.type === 'all-apps') { if (ui.actions.openAllApps) ui.actions.openAllApps(); } else if (row.page) openPluginPage(row.page);
+    else if (row.type === 'all-apps') { if (ui.actions.openAllApps) ui.actions.openAllApps(); }
+    else if (row.type === 'android') ui.actions.openSettings(); // posts `settings` to the Android app (h5.js openSettings)
+    else if (row.page) openPluginPage(row.page);
   };
   // A newly chosen group starts at its top, and its title takes the focus when the person chose it (a screen reader reads where it is).
   useEffect(() => {

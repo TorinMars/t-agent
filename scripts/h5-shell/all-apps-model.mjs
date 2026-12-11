@@ -80,9 +80,9 @@ export function planUnpin(order, id) {
 // The steps that put the list back as it was (`before`) from the list as it is now (`now`): the Undo of a pin or an unpin.
 export const undoSteps = (now, before) => reorderSteps(now, before);
 
-// The path and body of a step: `PUT /api/apps/<id>` with { pinned } (and `replace`).
-export function stepRequest(step) {
-  return { path: `/api/apps/${encodeURIComponent(step.id)}`, body: step.replace ? { pinned: step.pinned, replace: step.replace } : { pinned: step.pinned } };
+// The path and body of a step: `PUT /api/apps/<id>` with { pinned } (and `replace`). `query`: the platform query of android-apps.mjs (the answer then lists the Android-only apps too).
+export function stepRequest(step, query = '') {
+  return { path: `/api/apps/${encodeURIComponent(step.id)}${query}`, body: step.replace ? { pinned: step.pinned, replace: step.replace } : { pinned: step.pinned } };
 }
 
 // The capsule's words (English; the page's dictionary turns the pieces into Chinese: the titles are captured and translated by themselves).

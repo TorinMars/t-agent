@@ -44,6 +44,41 @@ test('the apps of the bar are the registry\'s apps with their on state, and an o
   assert.deepEqual([byId['usage-time'], byId.memories].map(app => [app.settingsId, app.settingsAt]), [[null, 'app:usage-time'], [null, 'app:memories']]);
 });
 
+test('inside the Android app the four Android-only apps are listed, open a native screen, and cannot be pinned; in a browser they are not there', async () => {
+  const { appRows, searchCommands, actionOf, emptyState } = await load('command-index.mjs');
+  const { menuItems, tilesOf } = await load('all-apps-model.mjs');
+  const web = appRows(null);
+  assert.deepEqual(web.map(app => app.id).filter(id => ['music', 'vpn', 'skip-ads', 'floating-ball'].includes(id)), [], 'a browser lists none of them (hidden, not off)');
+  const rows = appRows(null, { android: true });
+  assert.deepEqual(rows.map(app => app.id), [...web.map(app => app.id), 'music', 'vpn', 'skip-ads', 'floating-ball'], 'the page\'s own apps first, then the native ones, in the registry order');
+  const native = rows.filter(app => app.opens === 'native');
+  assert.deepEqual(native.map(app => app.id), ['music', 'vpn', 'skip-ads', 'floating-ball']);
+  for (const app of native) {
+    assert.deepEqual([app.on, app.pinnable, app.canDisable, app.settingsId, app.settingsAt], [true, false, true, null, null], app.id);
+    assert.deepEqual(menuItems(app).map(item => item.id), ['open', 'off'], `${app.id}: Open and Turn off, no pin and no settings page`);
+    assert.deepEqual(menuItems({ ...app, on: false }).map(item => item.id), ['on']);
+    assert.deepEqual(actionOf({ kind: 'app', id: app.id, off: false, opens: app.opens, settingsId: app.settingsId }), { type: 'app', id: app.id, turnOn: false, opens: 'native', settingsId: null });
+  }
+  // The answer of the server lists them with their own on state: an app turned off is in "Turned off" of the search and in Add apps, the native feature itself keeps working.
+  const data = { apps: [{ id: 'vpn', on: false, pinnable: false, can_disable: true }, { id: 'music', on: true }] };
+  const shown = appRows(data, { android: true });
+  assert.equal(shown.find(app => app.id === 'vpn').on, false);
+  const tiles = tilesOf(shown);
+  assert.ok(tiles.off.some(app => app.id === 'vpn') && tiles.on.some(app => app.id === 'music'));
+  const found = searchCommands('vpn', { apps: shown });
+  const offGroup = found.groups.find(group => group.id === 'off');
+  assert.deepEqual(offGroup.rows.map(row => [row.id, row.off, row.opens]), [['vpn', true, 'native']], 'the app that is off is in Turned off (the Settings words about the VPN may come before)');
+  assert.ok(!found.groups.some(group => group.id === 'apps'));
+  const music = searchCommands('music', { apps: shown });
+  assert.equal(music.rows[0].id, 'music');
+  assert.equal(music.rows[0].opens, 'native');
+  assert.equal(searchCommands('floating', { apps: shown }).rows[0].id, 'floating-ball');
+  assert.equal(searchCommands('skip', { apps: shown }).rows[0].id, 'skip-ads');
+  assert.deepEqual(searchCommands('vpn', { apps: web }).rows.filter(row => row.kind === 'app'), [], 'a browser finds none of the apps');
+  assert.ok(emptyState({ apps: shown }).all.some(row => row.id === 'skip-ads' && row.opens === 'native'));
+  assert.ok(emptyState({ apps: web }).all.every(row => row.opens !== 'native'));
+});
+
 test('every app that opens through its settings has a Settings id the page knows', async () => {
   const { appRows } = await load('command-index.mjs');
   const { settingsTarget } = await load('settings-target.mjs');

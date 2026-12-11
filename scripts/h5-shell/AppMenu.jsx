@@ -6,6 +6,7 @@ import MenuItem from '@mui/material/MenuItem';
 import { api, errorText, t } from './common.jsx';
 import { menuItems } from './all-apps-model.mjs';
 import { createAppActions } from './apps-actions.mjs';
+import { appsQuery } from './android-apps.mjs';
 
 // An app's menu ("The search and command bar" and "Built in step 5" in docs/design/apps-and-navigation.md): Open, Pin to bar or rail (Unpin when it is pinned), the app's settings
 // and Turn off, from `menuItems` of all-apps-model.mjs. The same menu opens from a tile of All apps (AllApps.jsx) and from a result row of the search and command bar
@@ -81,7 +82,7 @@ export function useAppActions(ui, onData) {
   const latest = useRef(onData);
   latest.current = onData;
   return useMemo(() => createAppActions({
-    api, notify: ui.notify, translate: t, describe: errorText, wide: () => Boolean(ui.get().wide), onData: answer => { if (ui.actions.setAppsData) ui.actions.setAppsData(answer); latest.current(answer); }, // the bar and the rail follow a pin or an unpin at once (apps-nav.mjs)
+    query: appsQuery(), api, notify: ui.notify, translate: t, describe: errorText, wide: () => Boolean(ui.get().wide), onData: answer => { if (ui.actions.setAppsData) ui.actions.setAppsData(answer); latest.current(answer); }, // the bar and the rail follow a pin or an unpin at once (apps-nav.mjs)
     setLearn: on => { if (ui.actions.setLearnEnabled) ui.actions.setLearnEnabled(on); },
   }), [ui]);
 }

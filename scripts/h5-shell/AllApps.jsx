@@ -16,6 +16,7 @@ import { TOUCH } from './theme.mjs';
 import { AppMenu, useAppActions, usePressMenu } from './AppMenu.jsx';
 import { PINNED_HINT, PINNED_MARK, tilesOf } from './all-apps-model.mjs';
 import { actionOf, appRows } from './command-index.mjs';
+import { appsUrl, inAndroidApp } from './android-apps.mjs';
 import { openApp, openAppSettings } from './app-open.mjs';
 
 // All apps ("Navigation (layout C)" and "Built in step 5" in docs/design/apps-and-navigation.md): the page behind the search and command bar's "All apps ›" and the row "All apps" of
@@ -56,10 +57,10 @@ function Body({ ui, wide, touch, close }) {
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
   useEffect(() => {
-    api('GET', '/api/apps').then(answer => { if (alive.current) setData(answer); if (ui.actions.setAppsData) ui.actions.setAppsData(answer); }, () => { if (alive.current) setFailed(true); });
+    api('GET', appsUrl()).then(answer => { if (alive.current) setData(answer); if (ui.actions.setAppsData) ui.actions.setAppsData(answer); }, () => { if (alive.current) setFailed(true); });
   }, []);
   // An older engine does not have the list: every app counts as on, as by default (nothing can be pinned there: the menu's calls say so).
-  const rows = useMemo(() => appRows(data), [data]);
+  const rows = useMemo(() => appRows(data, { android: inAndroidApp() }), [data]);
   const tiles = useMemo(() => tilesOf(rows), [rows]);
   const byId = useMemo(() => new Map(rows.map(app => [app.id, app])), [rows]);
   const menuApp = menu ? byId.get(menu.id) || null : null;

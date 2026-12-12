@@ -1,7 +1,8 @@
 'use strict';
 // The routes of the VPN profile of the Android app ("Server side" in docs/design/android-vpn.md).
 //   createVpnRouter, mounted at /api/vpn behind the login (the page's session; the page's card left the page, the routes stay for older pages and tcli):
-//     GET    /config      { has_subscription, subscription_hint, update_hours, profile: { updated_at, proxies, groups, error }, token: { has_token, created_at } }
+//     GET    /config      { has_subscription, subscription_hint, update_hours, profile: { updated_at, proxies, groups, error, changes }, token: { has_token, created_at } }
+//                    (`changes`: the last 20 changes of the profile's content as counts, never a name or a server: "What changed" in docs/design/android-vpn.md)
 //     PUT    /config      { subscription_url?, update_hours? }  an empty address clears the subscription; a new address is fetched before the answer
 //     POST   /refresh     fetch the profile now (the answer is the same as GET /config; a failed fetch is in profile.error)
 //     POST   /token       a new token for the profile address of another Clash app: { token, created_at } (shown once; the old token stops working)

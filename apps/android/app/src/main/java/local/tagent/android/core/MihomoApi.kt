@@ -29,6 +29,10 @@ object MihomoApi {
     fun proxiesPath(): String = "/proxies"
     fun trafficPath(): String = "/traffic"
     fun configsPath(): String = "/configs"
+
+    /** `PUT /configs?force=false` with the config as `payload`: mihomo's own reload of a running core (the listeners and the controller are not recreated). Answers 204. */
+    fun reloadPath(): String = "/configs?force=false"
+    fun reloadBody(config: String): String = Json.write(mapOf("payload" to config))
     fun selectPath(group: String): String = "/proxies/${encode(group)}"
     fun delayPath(proxy: String): String = "/proxies/${encode(proxy)}/delay?timeout=$DELAY_TIMEOUT_MS&url=${encode(DELAY_TEST_URL)}"
     fun groupDelayPath(group: String, url: String = DELAY_TEST_URL): String = "/group/${encode(group)}/delay?timeout=$DELAY_TIMEOUT_MS&url=${encode(url)}"

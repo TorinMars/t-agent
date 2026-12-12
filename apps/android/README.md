@@ -53,6 +53,7 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/core/SkipRulesTransfer.kt` | Pure. The skip rules as Settings › Skip ads edits them: the addresses, the bodies of import and convert, the engine's view of the sets, the export file, the refusals and the LiTiaotiao summary |
 | `app/src/main/java/local/tagent/android/core/VpnEngine.kt` | Pure. The addresses of the engine's VPN routes, what an answer of the profile route means (new copy, not modified, why not), when to ask again, the failure texts |
 | `app/src/main/java/local/tagent/android/core/MihomoApi.kt` | Pure. The core's controller: paths and bodies, the proxy groups with their last delays, the delay and traffic answers, speed and byte texts |
+| `app/src/main/java/local/tagent/android/core/VpnReload.kt` | Pure. Taking a changed profile into the running core without a restart: the plan (reload, nothing to do or restart, by which top-level keys of the config differ) and the choices of the select groups to put back |
 | `app/src/main/java/local/tagent/android/core/LogTail.kt` | Pure. The last lines of the core's log (colour codes dropped, long lines cut) |
 | `app/src/main/java/local/tagent/android/core/Capture.kt` | Pure. HTTP/HTTPS capture: the settings, the core's commands and records, body previews, the JSON export |
 | `app/src/main/java/local/tagent/android/core/CaptureUid.kt` | Pure. The core's question about a connection's owner (literal addresses only) |
@@ -184,6 +185,7 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/test/java/local/tagent/android/core/SelfRouteTest.kt` | T-Agent outside on this phone: inside or not, the lists with it outside, the fallback only for the core's verdict and never twice, the remembered version |
 | `app/src/test/java/local/tagent/android/core/VpnEngineTest.kt` | What the profile route's answers mean, the refresh rule, the failure texts |
 | `app/src/test/java/local/tagent/android/core/MihomoApiTest.kt` | Groups and delays, totals, rates, byte texts, encoded paths |
+| `app/src/test/java/local/tagent/android/core/VpnReloadTest.kt` | The reload rule on real configs (nothing, reload, restart, an unreadable config), the reload config as the start config with the tun off, the choices of the groups that stay |
 | `app/src/test/java/local/tagent/android/core/LogTailTest.kt` | The log's last lines |
 | `app/src/test/java/local/tagent/android/core/CaptureTest.kt` | Capture rules and the configure payload, records, body previews (text, gzip, base64), the export, the UID questions |
 | `app/src/test/java/local/tagent/android/core/MusicLibraryTest.kt` | The short-audio filter, albums and artists, the sorts, the search (Chinese titles included) |

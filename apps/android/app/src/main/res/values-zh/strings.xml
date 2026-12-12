@@ -269,6 +269,17 @@
     <string name="vpn_subscription_engine_value">%1$d 个代理 · %2$d 个分组 · 获取于 %3$s</string>
     <string name="vpn_subscription_engine_never">还没有获取</string>
     <string name="vpn_subscription_engine_error">上次获取失败：%1$s</string>
+    <string name="vpn_subscription_changes">配置变化</string>
+    <string name="vpn_subscription_changes_none">还没有记录。你的引擎会在这里记下配置的哪些部分发生了变化。</string>
+    <string name="vpn_subscription_changes_total">已记录 %1$d 次，最新的在前</string>
+    <string name="vpn_subscription_change_line">%1$s：%2$s</string>
+    <string name="vpn_change_proxies">代理（新增 %1$d，移除 %2$d，修改 %3$d，改名 %4$d）</string>
+    <string name="vpn_change_names_only">代理（只有名称，改名 %1$d）</string>
+    <string name="vpn_change_reordered">代理（只有顺序）</string>
+    <string name="vpn_change_proxies_plain">代理</string>
+    <string name="vpn_change_groups">分组</string>
+    <string name="vpn_change_rules">规则</string>
+    <string name="vpn_change_providers">提供者</string>
     <string name="vpn_subscription_hours">更新间隔</string>
     <string name="vpn_subscription_hours_one">1 小时</string>
     <string name="vpn_subscription_hours_value">%1$d 小时</string>

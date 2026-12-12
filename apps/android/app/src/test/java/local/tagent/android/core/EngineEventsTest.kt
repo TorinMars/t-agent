@@ -103,6 +103,30 @@ class EngineEventsTest {
     }
 
     @Test
+    fun aNewProfileIsReloadedAtOnceScreenOnOrOffButTheAppListStillWaits() {
+        assertEquals(VpnApply.Decision.RELOAD, VpnApply.onNewData(vpnRunning = true, screenOn = true, what = VpnApply.Pending.PROFILE))
+        assertEquals(VpnApply.Decision.RELOAD, VpnApply.onNewData(vpnRunning = true, screenOn = false, what = VpnApply.Pending.PROFILE))
+        assertEquals("a VPN that is off has nothing to reload", VpnApply.Decision.NOTHING, VpnApply.onNewData(vpnRunning = false, screenOn = false, what = VpnApply.Pending.PROFILE))
+        assertEquals("the Builder takes the app list: a restart", VpnApply.Decision.WAIT, VpnApply.onNewData(vpnRunning = true, screenOn = true, what = VpnApply.Pending.APPS))
+        assertEquals(VpnApply.Decision.RESTART, VpnApply.onNewData(vpnRunning = true, screenOn = false, what = VpnApply.Pending.APPS))
+    }
+
+    @Test
+    fun aReloadThatFailedFollowsTheRuleOfARestart() {
+        assertEquals(VpnApply.Decision.RESTART, VpnApply.onReloadFailed(vpnRunning = true, screenOn = false))
+        assertEquals(VpnApply.Decision.WAIT, VpnApply.onReloadFailed(vpnRunning = true, screenOn = true))
+        assertEquals(VpnApply.Decision.NOTHING, VpnApply.onReloadFailed(vpnRunning = false, screenOn = true))
+    }
+
+    @Test
+    fun aReloadFinishesWhatWaitedForTheProfileOnly() {
+        assertNull(VpnApply.afterReload(null))
+        assertNull(VpnApply.afterReload(VpnApply.Pending.PROFILE))
+        assertEquals(VpnApply.Pending.APPS, VpnApply.afterReload(VpnApply.Pending.APPS))
+        assertEquals(VpnApply.Pending.APPS, VpnApply.afterReload(VpnApply.Pending.BOTH))
+    }
+
+    @Test
     fun aPendingChangeIsAppliedWhenTheScreenGoesOffOrByApplyNow() {
         assertEquals(VpnApply.Decision.RESTART, VpnApply.onScreenOff(VpnApply.Pending.PROFILE, vpnRunning = true))
         assertEquals("nothing pending", VpnApply.Decision.NOTHING, VpnApply.onScreenOff(null, vpnRunning = true))

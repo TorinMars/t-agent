@@ -8,8 +8,10 @@
 //   once the person chose one, so a person who never chose follows the default; hours_set: true marks a chosen 24, which older engines wrote as the default; apps: { mode: 'all' | 'allow' |
 //   'deny', packages }, the apps the VPN carries, chosen on the phone and sent to the engine, so every device has the same choice; engine_core: false while the
 //   switch "Test nodes and download rule sets on the main engine" is off, absent while it is on, the default: docs/design/vpn-engine-core.md).
-// - The cache: { url_hash, text, sha256, content_key, updated_at, checked_at, proxies, groups, error } (encrypted: the profile holds the keys of the proxies). `updated_at` is the
+// - The cache: { url_hash, text, sha256, content_key, updated_at, checked_at, proxies, groups, error, changes } (encrypted: the profile holds the keys of the proxies). `updated_at` is the
 //   time of the last good fetch, `checked_at` of the last attempt, `error` the last failure ({ message, at }) or null. A cache made for another address is ignored.
+//   `changes` is the last 20 changes of the content (`summarizeChange`: which sections changed and counts, never a name, a server or a key; "What changed" in
+//   docs/design/android-vpn.md).
 // - The page never gets the address or the profile: `view` gives a hint of the address (its scheme and host, and its last 4 characters), the time, the counts of
 //   proxies and groups and the last error. The address is edited in the Android app ("The subscription in the app" in docs/design/android-vpn.md), which reads it
 //   whole through `subscriptionUrl` (routes/vpn.js createVpnAppConfigRouter) to show it masked with a reveal toggle and to echo it in its edit form.
@@ -156,6 +158,97 @@ function contentKeyOf(text) {
   return sha256(canonical(kept));
 }
 
+// ---- What changed ----
+// When the content key moves, the engine keeps a small summary of the change (the last CHANGES_KEPT of them, in the cache), so that the person can see which
+// parts of the profile keep changing and decide whether a part that changes all the time should stop counting. A summary holds the names of the sections
+// that changed with their sizes before and after, and for the proxies only counts: how many were added, removed, changed (same name, other fields) and renamed
+// (the same fields except `name`), whether the change is names only, and how many changed proxies differ in each field (the field's name, such as `server`,
+// never its value). No proxy name, server, port or key is ever kept in it.
+const CHANGES_KEPT = 20;
+const FIELD_NAME = /^[A-Za-z][A-Za-z0-9_.-]{0,39}$/;
+const MAX_FIELDS = 20;
+const parseDoc = text => {
+  try { const doc = YAML.parse(text, { maxAliasCount: 100, merge: true }); return isObject(doc) ? doc : null; } catch { return null; }
+};
+const sizeOf = value => (Array.isArray(value) ? value.length : isObject(value) ? Object.keys(value).length : value === undefined || value === null ? 0 : 1);
+// The counts of the change of the `proxies` lists of two profiles (a proxy is known by its `name`).
+function proxyChanges(before, after) {
+  const index = value => {
+    const map = new Map();
+    for (const proxy of Array.isArray(value) ? value : []) if (isObject(proxy)) map.set(typeof proxy.name === 'string' ? proxy.name : '', proxy);
+    return map;
+  };
+  const olds = index(before);
+  const news = index(after);
+  const withoutName = proxy => { const { name, ...rest } = proxy; return canonical(rest); };
+  let changed = 0;
+  const fields = new Map();
+  const onlyOld = [];
+  const onlyNew = [];
+  for (const [name, proxy] of olds) {
+    const other = news.get(name);
+    if (!other) { onlyOld.push(proxy); continue; }
+    if (canonical(proxy) === canonical(other)) continue;
+    changed++;
+    for (const key of new Set([...Object.keys(proxy), ...Object.keys(other)])) {
+      if (key !== 'name' && FIELD_NAME.test(key) && canonical(proxy[key]) !== canonical(other[key])) fields.set(key, (fields.get(key) || 0) + 1);
+    }
+  }
+  for (const [name, proxy] of news) if (!olds.has(name)) onlyNew.push(proxy);
+  // A removed and an added proxy with the same fields but the name: renamed, not removed and added.
+  const pool = new Map();
+  for (const proxy of onlyOld) { const key = withoutName(proxy); pool.set(key, (pool.get(key) || 0) + 1); }
+  let renamed = 0;
+  let added = 0;
+  for (const proxy of onlyNew) {
+    const key = withoutName(proxy);
+    if (pool.get(key) > 0) { pool.set(key, pool.get(key) - 1); renamed++; } else added++;
+  }
+  const removed = onlyOld.length - renamed;
+  return {
+    added, removed, changed, renamed,
+    names_only: renamed > 0 && added === 0 && removed === 0 && changed === 0, // only the names moved: every proxy kept its server and its keys
+    reordered: renamed + added + removed + changed === 0, // the same proxies in another order
+    fields: Object.fromEntries([...fields].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, MAX_FIELDS)),
+  };
+}
+// The summary of the change from `oldText` to `newText` (both parsed like `contentKeyOf` does), made at time `at`.
+function summarizeChange(oldText, newText, at) {
+  const before = parseDoc(oldText);
+  const after = parseDoc(newText);
+  if (!before || !after) return { at, sections: [], counts: {}, unreadable: true };
+  const sections = [];
+  const counts = {};
+  for (const name of CONTENT_SECTIONS) {
+    if (canonical(before[name]) === canonical(after[name])) continue;
+    sections.push(name);
+    counts[name] = [sizeOf(before[name]), sizeOf(after[name])];
+  }
+  return { at, sections, counts, ...(sections.includes('proxies') ? { proxies: proxyChanges(before.proxies, after.proxies) } : {}) };
+}
+// What the page and the app get of a stored summary: only the known keys and numbers (a value from an older or damaged cache is cut to this shape).
+function publicChange(entry) {
+  if (!isObject(entry) || !Number.isFinite(entry.at)) return null;
+  const number = value => (Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0);
+  const sections = (Array.isArray(entry.sections) ? entry.sections : []).filter(name => CONTENT_SECTIONS.includes(name));
+  const counts = {};
+  for (const name of sections) {
+    const pair = isObject(entry.counts) ? entry.counts[name] : null;
+    counts[name] = Array.isArray(pair) ? [number(pair[0]), number(pair[1])] : [0, 0];
+  }
+  const out = { at: entry.at, sections, counts };
+  if (entry.unreadable === true) out.unreadable = true;
+  const proxies = entry.proxies;
+  if (isObject(proxies)) {
+    out.proxies = {
+      added: number(proxies.added), removed: number(proxies.removed), changed: number(proxies.changed), renamed: number(proxies.renamed),
+      names_only: proxies.names_only === true, reordered: proxies.reordered === true,
+      fields: Object.fromEntries(Object.entries(isObject(proxies.fields) ? proxies.fields : {}).filter(([key]) => FIELD_NAME.test(key)).slice(0, MAX_FIELDS).map(([key, count]) => [key, number(count)])),
+    };
+  }
+  return out;
+}
+
 // The real fetch: GET with the User-Agent of the Clash apps, redirects followed (at most 5, http and https only), at most 5 MB, 30 s for all. Resolves
 // { status, body (a Buffer) } or throws VpnError (VPN_FETCH_*).
 function fetchProfileDefault(address, { timeoutMs = LIMITS.timeoutMs, maxBytes = LIMITS.maxBytes } = {}) {
@@ -285,6 +378,7 @@ function createVpn({
         proxies: cache && cache.text ? cache.proxies : 0,
         groups: cache && cache.text ? cache.groups : [],
         error: cache && cache.error ? cache.error.message : null,
+        changes: cache && Array.isArray(cache.changes) ? cache.changes.map(publicChange).filter(Boolean) : [],
       },
       token: { has_token: Boolean(token), created_at: token ? token.created_at : null },
     };
@@ -327,20 +421,27 @@ function createVpn({
       if (result) {
         const digest = sha256(result.text);
         const key = contentKeyOf(result.text);
+        const hadCopy = Boolean(old && old.text);
+        const moved = !hadCopy || (old.content_key || contentKeyOf(old.text)) !== key;
+        // A change of the content of a copy that existed is kept as a summary ("What changed" above); the first copy is not a change.
+        const changes = old && Array.isArray(old.changes) ? old.changes.slice(-CHANGES_KEPT) : [];
+        if (hadCopy && moved) {
+          try { changes.push(summarizeChange(old.text, result.text, at)); } catch (error) { log.warn(`VPN: ${error && error.message}`); }
+        }
         writeCache(owner, {
           url_hash: sha256(address), text: result.text, sha256: digest, content_key: key, updated_at: old && old.sha256 === digest ? old.updated_at : at, checked_at: at,
-          proxies: result.proxies, groups: result.groups, error: null,
+          proxies: result.proxies, groups: result.groups, error: null, changes: changes.slice(-CHANGES_KEPT),
         });
         // The cache always holds the newest text (its SHA-256 is the ETag the app fetches with). The app is told only when the content changed: its proxies, groups,
         // rules or providers (`contentKeyOf`), not a comment, a usage line or a timestamp that some servers change on every request. No copy before, or a copy made
         // before the key existed (its key is made from its text): the key of the old text decides.
-        const hadCopy = Boolean(old && old.text);
-        if (!hadCopy || (old.content_key || contentKeyOf(old.text)) !== key) tell(owner, 'vpn-profile');
+        if (moved) tell(owner, 'vpn-profile');
       } else {
         writeCache(owner, {
           url_hash: sha256(address), text: old ? old.text : null, sha256: old ? old.sha256 : null, ...(old && old.content_key ? { content_key: old.content_key } : {}),
           updated_at: old ? old.updated_at : null, checked_at: at,
           proxies: old ? old.proxies : 0, groups: old ? old.groups : [], error: { message: failure.message.slice(0, LIMITS.errorChars), at },
+          ...(old && Array.isArray(old.changes) ? { changes: old.changes } : {}),
         });
       }
       return view(owner);
@@ -543,5 +644,5 @@ const exportForSync = ({ db, sessionSecret }, owner) => vpnFor({ db, sessionSecr
 const importFromSync = ({ db, sessionSecret }, owner, value) => vpnFor({ db, sessionSecret }).importFromSync(owner, value);
 
 module.exports = {
-  createVpn, getVpn, exportForSync, importFromSync, VpnError, inspectProfile, contentKeyOf, CONTENT_SECTIONS, checkUrl, checkApps, hintOf, APP_MODES, MAX_APPS, fetchProfileDefault, GROUP, LIMITS, UPDATE_HOURS, DEFAULT_HOURS, USER_AGENT,
+  createVpn, getVpn, exportForSync, importFromSync, VpnError, inspectProfile, contentKeyOf, summarizeChange, CHANGES_KEPT, CONTENT_SECTIONS, checkUrl, checkApps, hintOf, APP_MODES, MAX_APPS, fetchProfileDefault, GROUP, LIMITS, UPDATE_HOURS, DEFAULT_HOURS, USER_AGENT,
 };

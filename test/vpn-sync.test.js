@@ -113,7 +113,7 @@ test('a change on B reaches A; a clear travels and removes the copy on the other
   await a.vpn.save(OWNER, { subscription_url: '' });
   await a.service.syncAll();
   assert.equal(b.vpn.view(OWNER).has_subscription, false, 'the clear reached B');
-  assert.deepEqual(b.vpn.view(OWNER).profile, { updated_at: null, proxies: 0, groups: [], error: null }, 'and B dropped its copy');
+  assert.deepEqual(b.vpn.view(OWNER).profile, { updated_at: null, proxies: 0, groups: [], error: null, changes: [] }, 'and B dropped its copy');
 
 });
 

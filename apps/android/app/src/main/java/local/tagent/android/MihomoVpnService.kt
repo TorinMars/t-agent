@@ -20,6 +20,7 @@ import local.tagent.android.core.StateNotices
 import local.tagent.android.core.VpnApps
 import local.tagent.android.core.VpnConfig
 import local.tagent.android.core.VpnConfigException
+import local.tagent.android.core.VpnReload
 import local.tagent.android.core.VpnRestore
 import java.io.File
 import java.io.FileOutputStream
@@ -37,7 +38,8 @@ import java.util.concurrent.Executors
  * - Which apps are inside is the choice of [VpnApps], widened while capture is on ([VpnApps.captureScope]); T-Agent itself is one of them like any other app.
  *   The core has the app's UID, so it hands every network socket to [ProtectServer] before it connects and never loops back into the tunnel. Where that
  *   does not work on a phone (the core says so), the VPN is started once more with T-Agent outside, which is remembered for this phone ([SelfRoute]).
- * - ACTION_START starts (a no-op while it runs), ACTION_STOP stops, ACTION_RESTART sets it up again (the apps or the profile changed). The system's own start for
+ * - ACTION_START starts (a no-op while it runs), ACTION_STOP stops, ACTION_RESTART sets it up again (the apps or the profile changed), ACTION_RELOAD takes a
+ *   changed profile into the running core without a restart ([reloadProfile], [VpnReload]). The system's own start for
  *   "Always-on VPN" arrives as the action `android.net.VpnService` and starts it too, with the last saved profile.
  * - Everything runs one after another on one thread; a thread sleeps in [NativeLauncher.waitFor] until the core ends and then stops the VPN (no polling).
  *   Nothing reads the core's traffic in the background: the VPN screen reads it itself while it is shown.
@@ -56,6 +58,11 @@ class MihomoVpnService : VpnService() {
         const val ACTION_START = "local.tagent.android.vpn.START"
         const val ACTION_STOP = "local.tagent.android.vpn.STOP"
         const val ACTION_RESTART = "local.tagent.android.vpn.RESTART"
+        const val ACTION_RELOAD = "local.tagent.android.vpn.RELOAD"
+        /** On ACTION_RELOAD: when the reload cannot be made, restart at once (the person asked on the VPN screen) instead of by the rule of [VpnApplier]. */
+        const val EXTRA_RESTART_IF_FAILS = "local.tagent.android.vpn.RESTART_IF_FAILS"
+        /** How long the core has for a reload: its providers may be fetched while it applies them. */
+        private const val RELOAD_TIMEOUT_MS = 90_000
         /** On ACTION_START: the [VpnRestore.Reason] of a start that brings the VPN back without the person. */
         const val EXTRA_RESTORE = "local.tagent.android.vpn.RESTORE"
         /** How long the core has to answer `GET /version` after it starts. */
@@ -82,6 +89,22 @@ class MihomoVpnService : VpnService() {
         /** Sets the tunnel up again with the current apps, profile and mode (a no-op while the VPN is off). */
         fun restart(context: Context) {
             if (VpnRuntime.running) send(context, ACTION_RESTART, foreground = false)
+        }
+
+        /**
+         * Takes the profile as it is now into the running core without a restart (a no-op while the VPN is off). When that cannot be done, the profile is applied
+         * by a restart: by the rule of [VpnApplier] (with the screen off at once, otherwise it waits), or at once when [restartIfFails].
+         */
+        fun reload(context: Context, restartIfFails: Boolean = false) {
+            if (!VpnRuntime.running) return
+            val intent = Intent(context, MihomoVpnService::class.java).setAction(ACTION_RELOAD).putExtra(EXTRA_RESTART_IF_FAILS, restartIfFails)
+            try {
+                context.startService(intent)
+            } catch (e: IllegalStateException) {
+                VpnApplier.reloadFailed(context, restartIfFails)
+            } catch (e: SecurityException) {
+                VpnApplier.reloadFailed(context, restartIfFails)
+            }
         }
 
         /**
@@ -122,6 +145,11 @@ class MihomoVpnService : VpnService() {
                 stoppedNotice(null) // the person turned it off: an earlier "stopped" notice is over
                 restoreOver()
                 commands.execute { stopAll(null) }
+            }
+            ACTION_RELOAD -> {
+                // The service runs already (the intent is sent only while the VPN does): no foreground start, no new epoch; it goes after any start or stop in the queue.
+                val restartIfFails = intent?.getBooleanExtra(EXTRA_RESTART_IF_FAILS, false) ?: false
+                commands.execute { reloadProfile(restartIfFails) }
             }
             ACTION_RESTART -> {
                 if (!foreground()) return START_NOT_STICKY
@@ -406,6 +434,75 @@ class MihomoVpnService : VpnService() {
     }
 
     private fun lastLogLine(store: VpnStore): String = LogTail.lines(logEnd(store), 1, partialStart = true).lastOrNull()?.let { " $it" } ?: ""
+
+    // ---- Reload ----
+
+    /**
+     * A new profile reached the phone while the VPN runs ("Applying a change" in docs/design/android-vpn.md): the config it gives now is compared with the one
+     * the core runs ([VpnReload.plan]); when only the proxies, groups, rules, providers (and the mode and log level) differ, mihomo takes the new config in place
+     * (`PUT /configs`, with the tun off in it: the core opened the tunnel itself and a reload must not open a second one on the descriptor), and the choice
+     * of each group is put back. The tunnel, the controller, the protect socket and the open connections are not touched. On the commands thread.
+     * Anything else, or any error, ends in the restart rule of [VpnApplier.reloadFailed]: the running core is left as it was (mihomo parses a config before it
+     * applies any part of it, and a refused one changes nothing).
+     */
+    private fun reloadProfile(restartIfFails: Boolean) {
+        val store = VpnStore(this)
+        val reason = try { reloadNow(store) } catch (e: Exception) { "an error (${e.javaClass.simpleName})" }
+        if (reason == null) {
+            VpnApplier.reloaded()
+        } else {
+            appLog(store, "info", "The profile is applied by a restart, not in place: $reason")
+            VpnApplier.reloadFailed(this, restartIfFails)
+        }
+    }
+
+    /** Null when the new profile is in the running core (or was there already); otherwise why a reload was not made. */
+    private fun reloadNow(store: VpnStore): String? {
+        val device = tun
+        if (VpnRuntime.status != VpnRuntime.Status.ON || pid <= 0 || device == null) return "the VPN is not running"
+        val profile = store.profile ?: return "no profile"
+        val running = try { store.config.readText() } catch (e: Exception) { null }
+        // The options of the core that runs: its controller, its descriptor, the engine's tests of this run and the mirror as it is now.
+        val mirror = EngineFilesRunner.startOptions(store)
+        var inRun: Set<String> = emptySet()
+        fun options(reload: Boolean) = VpnConfig.Options(
+            controllerPort = VpnRuntime.port, secret = VpnRuntime.secret, tunFd = device.fd, mode = store.mode, detailedLog = store.detailedLog, engineTests = VpnRuntime.engineTests,
+            engineFiles = mirror.providers, engineGeo = mirror.geo, onEngineFiles = { inRun = it }, reload = reload,
+        )
+        val text = try { VpnConfig.build(profile, options(false)) } catch (e: VpnConfigException) { return "the profile cannot be used" }
+        val plan = VpnReload.plan(running, text)
+        when (plan.kind) {
+            VpnReload.Kind.NOTHING -> return null
+            VpnReload.Kind.RESTART -> return if (plan.changed == null) "the running config cannot be compared" else "these parts changed: " + plan.other.sorted().joinToString(", ")
+            VpnReload.Kind.RELOAD -> Unit
+        }
+        val payload = VpnConfig.build(profile, options(true))
+        val before = groups()
+        val answer = VpnController.call("PUT", MihomoApi.reloadPath(), MihomoApi.reloadBody(payload), timeoutMs = RELOAD_TIMEOUT_MS) ?: return "the core did not answer"
+        if (answer.status !in 200..299) return "the core refused it (status ${answer.status})"
+        // The core runs the new config: the file says so, and the providers it reads from the mirror are the new ones.
+        store.config.writeText("")
+        store.config.setReadable(false, false)
+        store.config.setReadable(true, true)
+        store.config.writeText(text)
+        VpnRuntime.engineFilesInRun = inRun
+        PowerCounters.count(VpnReload.COUNTER)
+        // mihomo restored the choices of its cache; the proxy a group was on stays the one in use when it is still a member.
+        val after = groups()
+        var kept = 0
+        if (before != null && after != null) {
+            for ((group, proxy) in VpnReload.selectionsToKeep(before, after)) {
+                val put = VpnController.call("PUT", MihomoApi.selectPath(group), MihomoApi.selectBody(proxy))
+                if (put != null && put.status in 200..299) kept++
+            }
+        }
+        appLog(store, "info", "The profile was applied to the running core without a restart (changed: ${plan.changed?.sorted()?.joinToString(", ")}; $kept choices of groups put back)")
+        VpnRuntime.notifyChanged()
+        return null
+    }
+
+    private fun groups(): List<MihomoApi.Group>? =
+        VpnController.get(MihomoApi.proxiesPath(), 8000)?.takeIf { it.status == 200 }?.let { MihomoApi.parseGroups(it.body) }
 
     // ---- Supervision and stop ----
 

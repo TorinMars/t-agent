@@ -1,4 +1,4 @@
-// The Go tests of the VPN core (apps/android/core, "The core" in docs/design/android-vpn.md), with the race detector: the capture (CA, filters, the
+// The Go tests of the VPN core (apps/android/core, "The core" in docs/design/android-vpn.md), with the race detector: the reload of a running core (./reload), the capture (CA, filters, the
 // HTTP/HTTPS/HTTP2 proxy, records, cURL, diagnostics, routing), the control socket, the UID client, the protect hook and the trust store (certs). Then a build for the phone (linux/arm64) proves that the
 // program and its mihomo still compile together. An expensive test of scripts/test-manifest.js: it runs only when the core's source or the Go toolchain changed.
 // Skipped where no Go 1.21 or newer is found (CI has none; the Android build machine has it) or when TA_SKIP_ANDROID_CORE is set.
@@ -21,7 +21,7 @@ function goRun(args, extraEnv, timeout) {
 
 test('go test -race passes for the capture, the control socket, the UID client, the protect hook and the trust store', { skip, timeout: 540000 }, () => {
   // Tests run on this machine: its own OS and architecture, with cgo for the race detector.
-  const run = goRun(['test', '-race', '-count=1', '-timeout', '240s', './capture', './control', './uid', './protect', './certs'], { GOOS: '', GOARCH: '', CGO_ENABLED: '1' }, 480000);
+  const run = goRun(['test', '-race', '-count=1', '-timeout', '240s', './capture', './control', './uid', './protect', './certs', './reload'], { GOOS: '', GOARCH: '', CGO_ENABLED: '1' }, 480000);
   assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
 });
 

@@ -267,6 +267,17 @@
     <string name="vpn_subscription_engine_value">%1$d proxies · %2$d groups · fetched %3$s</string>
     <string name="vpn_subscription_engine_never">Not fetched yet</string>
     <string name="vpn_subscription_engine_error">Last fetch failed: %1$s</string>
+    <string name="vpn_subscription_changes">Profile changes</string>
+    <string name="vpn_subscription_changes_none">None seen yet. Your engine notes here which parts of the profile change.</string>
+    <string name="vpn_subscription_changes_total">%1$d kept, newest first</string>
+    <string name="vpn_subscription_change_line">%1$s: %2$s</string>
+    <string name="vpn_change_proxies">proxies (%1$d added, %2$d removed, %3$d changed, %4$d renamed)</string>
+    <string name="vpn_change_names_only">proxies (names only, %1$d renamed)</string>
+    <string name="vpn_change_reordered">proxies (order only)</string>
+    <string name="vpn_change_proxies_plain">proxies</string>
+    <string name="vpn_change_groups">groups</string>
+    <string name="vpn_change_rules">rules</string>
+    <string name="vpn_change_providers">providers</string>
     <string name="vpn_subscription_hours">Update every</string>
     <string name="vpn_subscription_hours_one">1 hour</string>
     <string name="vpn_subscription_hours_value">%1$d hours</string>

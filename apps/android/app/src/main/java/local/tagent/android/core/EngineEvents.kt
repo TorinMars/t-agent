@@ -87,7 +87,9 @@ object EngineEvents {
 }
 
 /**
- * Applying a new profile or app list to a running VPN ("Applying a change" in docs/design/android-vpn.md). A restart of the tunnel drops every connection
+ * Applying a new profile or app list to a running VPN ("Applying a change" in docs/design/android-vpn.md). A new profile is first tried as a reload of the
+ * running core ([VpnReload]): it keeps the tunnel and the open connections, so it is done at once, screen on or off. Anything else (the app list, which the
+ * Builder of the tunnel takes, a profile that changed more than a reload takes, a reload that failed) is a restart of the tunnel, which drops every connection
  * once, so it is never done under the person's hands: with the screen off it is done at once; with the screen on it waits for the screen to go off, or for
  * "Apply now" on the VPN screen; a VPN that is off uses the new data at its next start.
  */
@@ -101,16 +103,33 @@ object VpnApply {
 
         /** Nothing to do: the VPN is off and its next start reads the new data. */
         NOTHING,
+
+        /** Take the new profile into the running core in place, at once ([VpnReload]); when that cannot be done, [onNewData] is asked again without [what]. */
+        RELOAD,
     }
 
     /** What changed, for the VPN screen's line. */
     enum class Pending { PROFILE, APPS, BOTH }
 
-    /** A new profile or app list was kept on the phone. */
-    fun onNewData(vpnRunning: Boolean, screenOn: Boolean): Decision = when {
+    /**
+     * A new profile or app list was kept on the phone. With [what] = PROFILE a running VPN reloads at once: the reload does not touch the tunnel or the open
+     * connections, so it does not wait for the screen to go off (a new connection that starts in the few milliseconds of the reload is refused once and
+     * the app tries again). Without [what], or for the app list, the rule of a restart: at once with the screen off, otherwise it waits.
+     */
+    fun onNewData(vpnRunning: Boolean, screenOn: Boolean, what: Pending? = null): Decision = when {
         !vpnRunning -> Decision.NOTHING
+        what == Pending.PROFILE -> Decision.RELOAD
         !screenOn -> Decision.RESTART
         else -> Decision.WAIT
+    }
+
+    /** The reload could not be made (more than a reload takes changed, or the core refused it): the rule of a restart. */
+    fun onReloadFailed(vpnRunning: Boolean, screenOn: Boolean): Decision = onNewData(vpnRunning, screenOn)
+
+    /** A reload took the new profile in: what was waiting for the profile is done; a waiting change of the apps still waits. */
+    fun afterReload(pending: Pending?): Pending? = when (pending) {
+        Pending.APPS, Pending.BOTH -> Pending.APPS
+        else -> null
     }
 
     /** The screen went off: a pending change of a running VPN is applied now. */

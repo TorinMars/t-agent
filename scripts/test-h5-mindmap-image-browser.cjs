@@ -150,6 +150,15 @@ const shot = async (page, name) => { if (SHOTS) { fs.mkdirSync(SHOTS, { recursiv
 const centre = box => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
 const imgOf = (page, text) => page.locator('.mm-canvas .me-tpc', { hasText: text }).first().locator('img');
 const shownSize = (page, text) => imgOf(page, text).evaluate(img => [parseFloat(img.style.width), parseFloat(img.style.height)]);
+// The picture shows this size: a drag's pointermoves reach the page a frame later than the script's last move, so wait for the final size, then assert it.
+const sizeIs = async (page, text, want, message) => {
+  await page.waitForFunction(([label, [w, h]]) => {
+    const tpc = [...document.querySelectorAll('.mm-canvas .me-tpc')].find(el => el.textContent.includes(label));
+    const img = tpc && tpc.querySelector('img');
+    return Boolean(img) && parseFloat(img.style.width) === w && parseFloat(img.style.height) === h;
+  }, [text, want], { timeout: 5000 }).catch(() => {});
+  assert.deepEqual(await shownSize(page, text), want, message);
+};
 const storedSize = (map, index) => { const image = map.data.nodeData.children[index].image; return image ? [image.width, image.height] : null; };
 const selectedText = page => page.evaluate(() => [...document.querySelectorAll('.mm-canvas .me-tpc.selected')].map(el => el.textContent.trim()));
 const toolsAre = (page, shown, message = '') => page.waitForFunction(want => document.querySelector('.mm-pic-tools').hidden === !want, shown, { timeout: 3000 })
@@ -237,7 +246,7 @@ const openPictureMap = async (page, server, onto) => {
     {
       const { context, page, server } = await openPage(browser, { touch: false, width: 1440, scale: 1 });
       const map = await openPictureMap(page, server, 'Scope');
-      assert.deepEqual(await shownSize(page, 'Scope'), [320, 214]);
+      await sizeIs(page, 'Scope', [320, 214]);
       await toolsAre(page, true, 'the topic that got the picture is selected, so its tools show');
       const removeButton = page.locator('.mm-pic-remove');
       assert.equal(await removeButton.getAttribute('aria-label'), 'Remove picture');
@@ -266,12 +275,18 @@ const openPictureMap = async (page, server, onto) => {
       await page.locator('.me-tpc', { hasText: 'Timeline' }).first().click(); // a click inside a selection keeps it; one on another topic starts a new one
       await page.locator('.me-tpc', { hasText: 'Scope' }).first().click();
       assert.deepEqual(await selectedText(page), ['Scope']);
+      await toolsAre(page, true, 'the tools show again for the one selected topic');
 
       // Resize: a drag of the handle, aspect ratio locked, live size, nothing saved until the mouse is released, one undo step.
       const natural = await imgOf(page, 'Scope').evaluate(img => [img.naturalWidth, img.naturalHeight]);
       assert.deepEqual(natural, [640, 427]);
       const scaleOf = async () => (await imgOf(page, 'Scope').boundingBox()).width / (await shownSize(page, 'Scope'))[0];
-      const grab = async () => centre(await page.locator('.mm-pic-handle').boundingBox());
+      // The handle follows the picture a frame after the picture changed (the page's position loop runs on animation frames): grab it after two frames, not at the old place.
+      const grab = async () => {
+        await page.locator('.mm-pic-handle').waitFor({ state: 'visible' });
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        return centre(await page.locator('.mm-pic-handle').boundingBox());
+      };
       const before = await mapTransform(page);
       let from = await grab();
       let k = await scaleOf();
@@ -279,7 +294,7 @@ const openPictureMap = async (page, server, onto) => {
       await page.mouse.down();
       await page.mouse.move(from.x - 80 * k, from.y - 53.5 * k, { steps: 6 });
       await page.mouse.move(from.x - 160 * k, from.y - 107 * k, { steps: 6 });
-      assert.deepEqual(await shownSize(page, 'Scope'), [160, 107], 'the picture follows the handle');
+      await sizeIs(page, 'Scope', [160, 107], 'the picture follows the handle');
       assert.equal((await sizeLabel(page)).replace(/\s/g, ''), '160×107', 'and the size is shown while it goes');
       assert.deepEqual(storedSize(map, 0), [320, 214], 'nothing is changed in the map before the release');
       assert.equal(await page.locator('.mm-pic-size').isVisible(), true);
@@ -293,7 +308,7 @@ const openPictureMap = async (page, server, onto) => {
       // One undo step, then redo.
       await page.keyboard.press('Control+z');
       await page.waitForFunction(() => parseFloat(document.querySelector('.mm-canvas .me-tpc img').style.width) === 320);
-      assert.deepEqual(await shownSize(page, 'Scope'), [320, 214], 'one undo restores the size before the drag');
+      await sizeIs(page, 'Scope', [320, 214], 'one undo restores the size before the drag');
       await page.keyboard.press('Control+y');
       await page.waitForFunction(() => parseFloat(document.querySelector('.mm-canvas .me-tpc img').style.width) === 160);
       await saved(page);
@@ -304,7 +319,7 @@ const openPictureMap = async (page, server, onto) => {
       await page.mouse.move(from.x, from.y);
       await page.mouse.down();
       await page.mouse.move(from.x + 3000, from.y + 3000, { steps: 8 });
-      assert.deepEqual(await shownSize(page, 'Scope'), [640, 427], 'never past its own pixels');
+      await sizeIs(page, 'Scope', [640, 427], 'never past its own pixels');
       await page.mouse.up();
       await saved(page);
       assert.deepEqual(storedSize(map, 0), [640, 427]);
@@ -313,7 +328,7 @@ const openPictureMap = async (page, server, onto) => {
       await page.mouse.move(from.x, from.y);
       await page.mouse.down();
       await page.mouse.move(from.x - 3000, from.y - 3000, { steps: 8 });
-      assert.deepEqual(await shownSize(page, 'Scope'), [40, 27], 'never below 40 pixels on the longer side');
+      await sizeIs(page, 'Scope', [40, 27], 'never below 40 pixels on the longer side');
       await page.mouse.up();
       await saved(page);
       assert.deepEqual(storedSize(map, 0), [40, 27]);
@@ -322,12 +337,13 @@ const openPictureMap = async (page, server, onto) => {
       await page.mouse.move(from.x, from.y);
       await page.mouse.down();
       await page.mouse.move(from.x + 200, from.y + 200, { steps: 6 });
+      await page.waitForFunction(() => parseFloat(document.querySelector('.mm-canvas .me-tpc img').style.width) > 40); // the drag reached the picture
       assert.notDeepEqual(await shownSize(page, 'Scope'), [40, 27]);
       await page.keyboard.press('Escape');
-      assert.deepEqual(await shownSize(page, 'Scope'), [40, 27], 'Escape cancels the drag');
+      await sizeIs(page, 'Scope', [40, 27], 'Escape cancels the drag');
       await page.mouse.move(from.x + 300, from.y + 300, { steps: 3 });
       await page.mouse.up();
-      assert.deepEqual(await shownSize(page, 'Scope'), [40, 27], 'and the release after it changes nothing');
+      await sizeIs(page, 'Scope', [40, 27], 'and the release after it changes nothing');
       assert.equal(await page.locator('.mm-pic-size').isVisible(), false);
       assert.deepEqual(storedSize(map, 0), [40, 27]);
       assert.equal(await page.locator('.mm-canvas').count(), 1, 'Escape did not leave the map');
@@ -345,13 +361,13 @@ const openPictureMap = async (page, server, onto) => {
       assert.equal(await page.locator('.mm-size-item[aria-checked="true"]').getAttribute('data-size'), 'medium', 'the current size is checked');
       await shot(page, 'desktop-more-size-checked.png');
       await page.locator('.mm-size-item[data-size="original"]').click();
-      assert.deepEqual(await shownSize(page, 'Scope'), [640, 427]);
+      await sizeIs(page, 'Scope', [640, 427]);
       await page.locator('#mm-more').click();
       await page.locator('.mm-size-item[data-size="small"]').click();
-      assert.deepEqual(await shownSize(page, 'Scope'), [120, 80]);
+      await sizeIs(page, 'Scope', [120, 80]);
       await page.locator('#mm-more').click();
       await page.locator('.mm-size-item[data-size="large"]').click();
-      assert.deepEqual(await shownSize(page, 'Scope'), [360, 240]);
+      await sizeIs(page, 'Scope', [360, 240]);
       await page.keyboard.press('Control+z');
       await page.waitForFunction(() => parseFloat(document.querySelector('.mm-canvas .me-tpc img').style.width) === 120);
       await page.keyboard.press('Control+z');
@@ -373,7 +389,7 @@ const openPictureMap = async (page, server, onto) => {
       await page.locator('#mm-back').click();
       await page.locator('.mm-row-open', { hasText: 'Pictures' }).first().click();
       await page.waitForFunction(() => document.querySelector('.mm-canvas .me-tpc img'));
-      assert.deepEqual(await shownSize(page, 'Scope'), kept, 'the size comes back after the map is opened again');
+      await sizeIs(page, 'Scope', kept, 'the size comes back after the map is opened again');
 
       // Remove: one click takes the picture away (the topic stays), undo brings it back, redo takes it away again.
       await page.locator('.me-tpc', { hasText: 'Scope' }).first().click();
@@ -386,7 +402,7 @@ const openPictureMap = async (page, server, onto) => {
       await toolsAre(page, false, 'the tools go with the picture');
       await page.keyboard.press('Control+z');
       await page.waitForFunction(() => document.querySelector('.mm-canvas .me-tpc img'));
-      assert.deepEqual(await shownSize(page, 'Scope'), kept, 'undo brings it back at its size');
+      await sizeIs(page, 'Scope', kept, 'undo brings it back at its size');
       await toolsAre(page, true);
       await page.keyboard.press('Control+y');
       await page.waitForFunction(() => !document.querySelector('.mm-canvas .me-tpc img'));

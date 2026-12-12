@@ -384,6 +384,7 @@ async function openSettings(page) {
       await waitFor(() => mock.posts(/\/settings$/).some(item => item.body.pick_words === false), 'the switch is saved');
       assert.deepEqual(mock.posts(/\/settings$/).at(-1).body, { pick_words: false });
       await page.locator('#h5-learn-settings-error').waitFor({ state: 'detached' });
+      await page.waitForFunction(() => document.getElementById('h5-learn-pick-words').checked === false); // the saved value reaches the switch after the answer
       assert.equal(await page.locator('#h5-learn-pick-words').isChecked(), false);
       // View: Your material on the picked words; the chip clears the filter; back returns to the settings.
       await page.locator('#h5-learn-picked-view').tap();

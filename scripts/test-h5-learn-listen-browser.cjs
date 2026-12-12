@@ -742,8 +742,10 @@ const termReady = async page => {
       await waitFor(async () => (await lastSrc(page)).includes('track=t1') || (await audioState(page)).t === 0, 'Shift+Left: the previous track');
       assert.equal(await page.locator('#h5-learn-listen-repeat').getAttribute('data-repeat'), 'all');
       await page.keyboard.press('r');
+      await page.waitForFunction(() => document.getElementById('h5-learn-listen-repeat').getAttribute('data-repeat') === 'track');
       assert.equal(await page.locator('#h5-learn-listen-repeat').getAttribute('data-repeat'), 'track');
       await page.keyboard.press('R');
+      await page.waitForFunction(() => document.getElementById('h5-learn-listen-repeat').getAttribute('data-repeat') === 'line');
       assert.equal(await page.locator('#h5-learn-listen-repeat').getAttribute('data-repeat'), 'line');
       await page.keyboard.press('Space');
       await waitFor(async () => (await audioState(page)).paused, 'Space pauses');
@@ -760,6 +762,7 @@ const termReady = async page => {
       await page.locator('#h5-learn-listen-word-popover').waitFor();
       assert.equal(await page.locator('#h5-learn-listen-word-drawer').count(), 0, 'a popover on a computer');
       assert.equal(await text(page, '#h5-learn-listen-word-title'), 'deploy');
+      await page.waitForFunction(() => document.getElementById('h5-learn-listen-word-add')?.textContent.trim() === 'In your review'); // the lookup of the word answers after the popover opens
       assert.equal(await text(page, '#h5-learn-listen-word-add'), 'In your review');
       await shot(page, 'listen-word-popover.png');
       await page.keyboard.press('Space');

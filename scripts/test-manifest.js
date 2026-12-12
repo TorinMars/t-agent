@@ -10,6 +10,10 @@ module.exports = {
   timeouts: { unit: 240, browser: 420, expensive: 600 },
   fileTimeouts: {},
 
+  // Files that have a job of their own in the Test workflow (`.github/workflows/test.yml`, job "unit go"): `--shard i/n` leaves them out of the cut,
+  // so the shards share the other files, and the workflow runs each of them by name (a test checks that the workflow names every one).
+  ownJob: ['test/android-core-go.test.js'],
+
   // Test files that run programs they just wrote (a fake `open`, a shim, a compiled binary). On macOS the system scans every new executable
   // before it first runs, and the scans queue up under parallel runs, so the runner starts at most `maxParallel` of them at the same time.
   execsFreshFiles: {
@@ -40,7 +44,7 @@ module.exports = {
     // The Go tests of the VPN core (go test -race) and its build for the phone, when a Go 1.21 or newer is found.
     {
       file: 'test/android-core-go.test.js', inputs: ['apps/android/core/**', 'scripts/android-app/build-core.js'],
-      toolchain: ['node', 'scripts/android-app/build-core.js', '--go-version'], env: ['TA_SKIP_ANDROID_CORE', 'TAGENT_GO'], timeout: 600,
+      toolchain: ['node', 'scripts/android-app/build-core.js', '--go-version'], env: ['TA_SKIP_ANDROID_CORE', 'TAGENT_GO'], timeout: 1500,
     },
     {
       file: 'test/attention-widget-swift.test.js',

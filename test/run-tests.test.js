@@ -394,16 +394,36 @@ test('shards: a run of shard 1/3, 2/3 and 3/3 runs every file once; a skipped ex
   assert.deepEqual(withSkip.unit.map(e => e.file), without.unit.map(e => e.file).filter(f => f !== 'test/f.test.js'));
 });
 
-test('shards: the committed weights are valid, and the real unit tests split into five shards of about the same weight', () => {
+test('shards: the committed weights are valid, and the real unit tests split into four shards of about the same weight, without the files that have a job of their own', () => {
   const weights = runner.loadWeights(ROOT);
   assert.ok(Object.keys(weights.files).length > 100, 'scripts/test-weights.json has the weights');
   for (const [file, seconds] of Object.entries(weights.files)) assert.ok(Number.isFinite(seconds) && seconds > 0, file);
-  const unit = select.testFiles(select.listFiles(ROOT)).unit;
-  const cut = runner.assignShards(unit, 5, weights);
+  const alone = new Set(realManifest.ownJob);
+  const unit = select.testFiles(select.listFiles(ROOT)).unit.filter(f => !alone.has(f));
+  const cut = runner.assignShards(unit, 4, weights);
   assert.equal(cut.size, unit.length);
   const total = cut.totals.reduce((a, b) => a + b, 0);
   const biggest = Math.max(...unit.map(f => weights.files[f] || 0));
-  assert.ok(Math.max(...cut.totals) <= total / 5 + biggest, `the shards of the real tests: ${cut.totals.map(Math.round).join(', ')}`);
+  assert.ok(Math.max(...cut.totals) <= total / 4 + biggest, `the shards of the real tests: ${cut.totals.map(Math.round).join(', ')}`);
+});
+
+test('ownJob: the files with a job of their own are in no shard, and the Test workflow runs each by name next to the shards and the "unit (Node 24)" summary', () => {
+  const files = new Set(select.listFiles(ROOT));
+  assert.ok(realManifest.ownJob.length > 0);
+  for (const file of realManifest.ownJob) assert.ok(files.has(file), file);
+  const plan = { unit: [{ file: 'test/a.test.js' }, { file: realManifest.ownJob[0] }], browser: [], skipped: [{ file: realManifest.ownJob[0] }] };
+  for (const index of [1, 2]) {
+    const copy = { unit: plan.unit.slice(), browser: [], skipped: plan.skipped.slice() };
+    runner.applyShard(copy, { index, count: 2 }, { default: { unit: 0.5, browser: 15 }, files: {} }, new Set(realManifest.ownJob));
+    assert.ok(!copy.unit.some(e => e.file === realManifest.ownJob[0]) && copy.skipped.length === 0, `shard ${index}/2 leaves the file with its own job out`);
+  }
+  const workflow = fs.readFileSync(path.join(ROOT, '.github/workflows/test.yml'), 'utf8');
+  for (const file of realManifest.ownJob) assert.ok(workflow.includes(`run-tests.js --quiet ${file}`), `${file} has a step of its own in the workflow`);
+  assert.match(workflow, /name: unit \(Node 24\)\n\s+needs: \[unit, go\]\n\s+if: \$\{\{ always\(\) \}\}/, 'the summary job fails unless every job passed');
+  assert.match(workflow, /SHARDS: 4\b/);
+  assert.match(workflow, /shard: \[1, 2, 3, 4\]/);
+  assert.match(workflow, /if: \$\{\{ always\(\) && steps\.cache\.outputs\.cache-hit != 'true' \}\}/, 'the Go cache is saved after a failed run too');
+  assert.ok(realManifest.expensive.find(e => e.file === realManifest.ownJob[0]).timeout >= 1500, 'a cold Go build needs more than the 600 s of the other expensive files');
 });
 
 test('scripts/test-weights.js: weights from a CI log and from the timings file, small files left out', () => {

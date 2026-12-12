@@ -19,7 +19,8 @@
 //     --jobs <n>          workers for the unit tests      (TA_TEST_JOBS;         default min(CPUs, 8), min(CPUs, 6) on macOS; 40% of the CPUs when both kinds run at once)
 //     --browser-jobs <n>  workers for the browser scripts (TA_TEST_BROWSER_JOBS; default 4; 60% of the CPUs when both kinds run at once)
 //     --shard <i>/<n>     run only shard i of n (1 <= i <= n): the files of the run are cut into n parts of about the same weight (scripts/test-weights.json), the same
-//                         way on every machine; every file is in exactly one shard (the Test workflow of GitHub runs one job per shard)
+//                         way on every machine; every file is in exactly one shard, except the `ownJob` files of the manifest, which are in none (the Test workflow of
+//                         GitHub runs one job per shard, and one for those files)
 //     --sequential        run the unit tests first and the browser scripts after them, as before the two kinds ran at the same time (TA_TEST_SEQUENTIAL=1)
 const fs = require('node:fs');
 const os = require('node:os');
@@ -546,8 +547,11 @@ function assignShards(files, count, weights) {
 }
 
 // Keeps in `plan` only the files of shard `shard.index` of `shard.count`. The cut is made over every file the plan names, the skipped expensive files
-// too (whether one is skipped depends on this machine's cache), so that two machines cut a run the same way. Returns the text for the output.
-function applyShard(plan, shard, weights) {
+// too (whether one is skipped depends on this machine's cache), so that two machines cut a run the same way. The files of `alone` (`ownJob` in the
+// manifest: they have a job of their own) are in no shard. Returns the text for the output.
+function applyShard(plan, shard, weights, alone = new Set()) {
+  for (const kind of ['unit', 'browser']) plan[kind] = plan[kind].filter(e => !alone.has(e.file));
+  plan.skipped = plan.skipped.filter(s => !alone.has(s.file));
   const everything = [...plan.unit.map(e => e.file), ...plan.browser.map(e => e.file), ...plan.skipped.map(s => s.file)];
   const shardOf = assignShards(everything, shard.count, weights);
   const mine = file => shardOf.get(file) === shard.index;
@@ -627,7 +631,7 @@ async function main(argv, { write = s => process.stdout.write(s), manifest = req
     try { bundles = await buildBundlesFor(root); } catch (err) { bundleError = String(err && err.message || err).split('\n')[0].slice(0, 200); }
   }
   try { plan = buildPlan(opts, { root, manifest, cache, files, bundles, bundleError }); } catch (err) { process.stderr.write(`${err.message}\n`); return 2; }
-  const shardLine = opts.shard ? applyShard(plan, opts.shard, loadWeights(root)) : null;
+  const shardLine = opts.shard ? applyShard(plan, opts.shard, loadWeights(root), new Set(manifest.ownJob || [])) : null;
   if (bundleError && !opts.changed) plan.notes.push(`the bundles could not be built (${bundleError}); no load records are written`);
 
   const mode = opts.files.length ? 'named files' : opts.changed ? `changed since ${opts.base}` : opts.unit ? 'unit tests' : opts.browser ? 'browser scripts' : 'all tests';

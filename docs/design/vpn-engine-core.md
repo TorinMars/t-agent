@@ -162,9 +162,11 @@ Battery (Settings › Battery) counts the engine's choices applied, the phone's 
 
 ## Limits
 
-- **A proxy on the engine's own computer.** The twin's tests and downloads leave the engine like any other program's traffic. When a proxy app there captures traffic with a TUN device (the default route through `utun*` or `tun*`), the delays describe "through that proxy", and a dead node can look alive. That cannot be fixed from here. The status reports what it sees (`services/vpn-core-host.js`: read-only, cached 10 minutes), and the screen then says "T01 runs its own proxy: its node tests may not be accurate". What it checks:
-  - macOS: `route -n get default` (TUN), `scutil --proxy` (system proxy settings) and the process names;
-  - Linux: `/proc/net/route` (TUN), the server's own `HTTP(S)_PROXY` and `ALL_PROXY` variables, and the process names. The desktop's proxy settings are not read.
+- **A proxy on the engine's own computer.** The twin's tests and downloads leave the engine like any other program's traffic. When a proxy app there captures traffic with a TUN device (the default route or split routes through `utun*` or `tun*`), the delays describe "through that proxy", and a dead node can look alive. That cannot be fixed from here. The status reports what it sees (`services/vpn-core-host.js`: read-only, cached 10 minutes), and the screen then says "T01 runs its own proxy: its node tests may not be accurate". What it checks:
+  - macOS: `route -n get 1.1.1.1` and `route -n get default` (TUN: either leaves through a tunnel interface), `scutil --proxy` (system proxy settings) and the process names;
+  - Linux: `/proc/net/route` (TUN: a default route, or the pair `0.0.0.0/1` + `128.0.0.0/1`, on a tunnel interface), the server's own `HTTP(S)_PROXY` and `ALL_PROXY` variables, and the process names. The desktop's proxy settings are not read.
+
+  Why the public address and not only `default`: many proxy apps leave the default route on the real interface and add more specific split routes. Clash Verge's TUN on macOS adds `1/8, 2/7, 4/6, 8/5, 16/4, 32/3, 64/2, 128.0/1` via its `utun` device, so `route -n get default` says `en0` while `route -n get 1.1.1.1` says `utun4` (seen on the Mac mini TM1). The probe address is numeric, so no DNS lookup is made, and `route -n get` only reads the routing table. Linux policy routing (`ip rule`) is not read.
 
   The system proxy settings alone do not carry the twin's traffic: mihomo does not read them, and the twin's environment has no proxy variables. They are reported because they show a proxy app that may also turn TUN on. Connections to 127.0.0.1 are never affected; the real run checks that.
 - **The engine's network is not the phone's.** A node fast from the engine may be slow from the phone, and the engine cannot see a block on the phone's network. Hence the starting point: the phone's core still leaves a node that fails for it.

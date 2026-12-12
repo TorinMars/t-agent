@@ -1,11 +1,12 @@
 // What each button of the long-press fan does ("The long-press fan" in docs/design/page-terminal-mouse-ball.md): the page's own actions that the bottom bar, the
 // header and the sheets already run, found by name at the moment of the lift (`ui.actions.<name>` is read then, never kept) so the fan and the bars cannot drift
-// apart. Scroll, Mouse and Move (the stay-down buttons) and Hide the handle are not here: they are the handle's own (MouseBall.jsx).
+// apart. Scroll, Mouse and Move (the stay-down buttons), Hide the handle and Study mode are not here: they are the handle's own (MouseBall.jsx).
 // `fanEnv(ui)` says which functions this page has now (the buttons of the others are left out, not greyed); `runFan(ui, id)` runs one inside the pointerup
 // of the lift, so the browser still counts the user activation (the file picker, the clipboard, the microphone).
 
-// What the page can do right now, for fan-items.mjs `fanContent`.
-export function fanEnv(ui, doc = typeof document === 'undefined' ? null : document) {
+// What the page can do right now, for fan-items.mjs `fanContent`. `options.study`: the Learn setting "Study with the handle" is on (study-session.mjs `enabled`);
+// the button also needs the Learn app itself to be on.
+export function fanEnv(ui, doc = typeof document === 'undefined' ? null : document, options = {}) {
   const state = ui.get();
   const actions = ui.actions;
   const has = name => typeof actions[name] === 'function';
@@ -21,6 +22,7 @@ export function fanEnv(ui, doc = typeof document === 'undefined' ? null : docume
     upload: Boolean(el('h5-image-picker')),
     copy: has('openCopy'),
     width: has('toggleTerminalWidth') && Boolean(state.terminalWidth),
+    study: Boolean(options.study) && state.learnEnabled !== false,
   };
 }
 

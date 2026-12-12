@@ -25,11 +25,12 @@ export const ARC_ITEMS = Object.freeze([
   { id: 'esc', label: 'Esc', note: 'Sends Escape to the terminal', group: 'input', icon: null, text: 'Esc' },
 ]);
 
-// The column of the handle's own buttons on the opposite edge, top to bottom. "Study mode" becomes its fifth button when the study feature is built
-// (the layout takes any count); it is not here now.
+// The column of the handle's own buttons on the opposite edge, top to bottom. "Study mode" (the study bubble, "The entry" in docs/design/study-spelling.md) is the
+// fifth button, shown only while the Learn setting "Study with the handle" is on (`env.study`): omitted, not greyed, like every function the page lacks.
 export const COLUMN_ITEMS = Object.freeze([
   { id: 'hide', label: 'Hide the handle', note: 'Undo, or More, Mouse handle', group: 'handle', icon: 'fanHide' },
   { id: 'move', label: 'Move the handle', note: 'Stay on it, then drag it anywhere', group: 'handle', icon: 'fanMove', stay: true },
+  { id: 'study', label: 'Study mode', note: 'Spell words with tiles while you wait', group: 'app', icon: 'learn', needs: 'study' },
   { id: 'settings', label: 'Handle settings', note: 'The handle’s options in More', group: 'handle', icon: 'setting' },
   { id: 'keyboard', label: 'Terminal keyboard', note: 'Show or hide', group: 'input', icon: 'terminalKeyboard', needs: 'touch' },
 ]);

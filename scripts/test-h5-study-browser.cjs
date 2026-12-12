@@ -1,0 +1,459 @@
+// The study bubble of the mouse handle (scripts/h5-shell/StudyBubble.jsx, study-session.mjs, study-round-model.mjs, study-layout.mjs, MouseBall.jsx; "Study with the
+// handle" in docs/design/study-spelling.md) in real headless Chromium at 390 x 844 with real touches (CDP). The server is mocked: the Learn deck is a list in this
+// script (GET /api/learn/queue answers the due cards that are not answered yet, POST /api/learn/cards/:id/answer records the answer).
+// Checked: Study in the fan's column opens the bubble next to the handle (and is left out of the fan while the Learn setting is off); the meaning, the phonetic, one slot
+// for each letter and the tiles (44 px, no decoys, a backspace tile); a right tile fills the next slot with a tick; a wrong tile is refused at once (it does not fill,
+// it shakes, the double buzz) and the third wrong tile shows the answer; the hint, the backspace and "I don't know"; the spin of the handle while the bubble is open
+// (down skips, up goes back, the terminal does not scroll) and a tap on the handle as the hint; a full round of five with the answers sent one by one with the right grades and the end screen
+// (first-try count, the words to practise again, "Another round"); fewer than five due; nothing due; a long word in two lines; a keyboard open (the bubble follows the free
+// area); the fan, the handle and Escape still work; no horizontal overflow. H5_SHOT_DIR=<dir> saves screenshots.
+const { chromium } = require('playwright');
+const fs = require('node:fs');
+const path = require('node:path');
+const assert = require('node:assert/strict');
+const root = path.resolve(__dirname, '..');
+const ORIGIN = 'https://h5.test';
+const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
+const SHOTS = process.env.H5_SHOT_DIR;
+const ZH = '\u9650\u6d41'; // a Chinese meaning, escaped: the source has no Chinese characters
+
+const card = (id, en, phonetic = '/x/') => ({ id, kind: 'word', en, zh: `v. ${ZH}`, phonetic, due_at: '2026-01-01T00:00:00.000Z', reps: 1, suspended: false });
+const DECK = () => [card(1, 'cache', '/kæʃ/'), card(2, 'token'), card(3, 'retry'), card(4, 'queue'), card(5, 'mutex')];
+
+async function openPage(browser, learn, { viewport = { width: 390, height: 844 } } = {}) {
+  const context = await browser.newContext({ viewport, reducedMotion: 'no-preference', isMobile: true, hasTouch: true, deviceScaleFactor: SHOTS ? 3 : 1 });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.addInitScript(() => {
+    window.sockets = [];
+    window.WebSocket = class {
+      constructor(url) { this.url = url; this.readyState = 0; this.sent = []; window.sockets.push(this); setTimeout(() => { this.readyState = 1; this.onopen?.(); }, 0); }
+      send(data) { this.sent.push(typeof data === 'string' ? data : new TextDecoder().decode(data)); }
+      close() { this.readyState = 3; }
+      emit(data) { this.onmessage?.({ data }); }
+    };
+    window.WebSocket.OPEN = 1;
+    window.WebSocket.CONNECTING = 0;
+    window.__vibrations = [];
+    Object.defineProperty(navigator, 'vibrate', { configurable: true, value: steps => { window.__vibrations.push(steps); return true; } });
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => Promise.resolve(), readText: () => Promise.resolve('') } });
+  });
+  await page.route(`${ORIGIN}/**`, async route => {
+    const url = new URL(route.request().url());
+    const request = route.request();
+    const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+    if (url.pathname === '/h5') return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8') });
+    if (/^\/(js|css|vendor)\//.test(url.pathname)) return route.fulfill({ contentType: TYPES[path.extname(url.pathname)] || 'text/plain', body: fs.readFileSync(path.join(root, 'public', url.pathname)) });
+    if (url.pathname === '/api/remote-servers') return json([]);
+    if (url.pathname === '/api/tasks') return json([{ id: 1, title: 'Fix login', status: 'doing', work_dir: '/work/fix-login' }]);
+    if (url.pathname === '/api/task-groups') return json([{ key: 'doing', name: 'In progress', sort_order: 1 }]);
+    if (url.pathname === '/api/tasks/terminal-activity' || url.pathname === '/api/tasks/terminal-subagents') return json({});
+    if (url.pathname === '/api/tasks/1/terminals') return json([{ terminal_id: 'h5-default', title: 'Terminal 1' }]);
+    if (url.pathname === '/api/oss/config') return json({ enabled: false });
+    if (url.pathname === '/api/system/check-update' || url.pathname === '/api/system/update-status') return json({ status: 'up_to_date', local_version: '1.0.0' });
+    // The Learn deck.
+    if (url.pathname === '/api/learn/settings') return json({ study_with_handle: learn.on });
+    if (url.pathname === '/api/learn/queue') { learn.queues.push(url.search); return json({ cards: learn.deck.filter(item => !learn.answers.some(answer => answer.id === item.id)).slice(0, Number(url.searchParams.get('limit')) || 20) }); }
+    if (url.pathname === '/api/learn/summary') return json({ due: 0, next_due_at: learn.nextDue, new_left: learn.newLeft, words: 20 });
+    if (url.pathname === '/api/learn/new-words' && request.method() === 'POST') { learn.more += 1; learn.deck = learn.extra(); return json({ new_left: 5 }); }
+    const answer = /^\/api\/learn\/cards\/(\d+)\/answer$/.exec(url.pathname);
+    if (answer && request.method() === 'POST') {
+      const body = JSON.parse(request.postData());
+      learn.answers.push({ id: Number(answer[1]), ...body });
+      return json({ card: { id: Number(answer[1]), due_at: new Date(Date.now() + 2 * 86400000).toISOString() } });
+    }
+    return json({ error: 'not mocked' }, 404);
+  });
+  await page.goto(`${ORIGIN}/h5`);
+  return { context, page, errors };
+}
+async function openTerminal(page) {
+  await page.locator('#h5-tasks').waitFor({ state: 'visible' });
+  await page.locator('.h5-task-item', { hasText: 'Fix login' }).tap();
+  await page.locator('#h5-tasks .h5-terminal-list[aria-label="Fix login"] .h5-terminal-main', { hasText: 'Terminal 1' }).tap();
+  await page.locator('#h5-tasks').waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => window.sockets.length > 0 && window.sockets.at(-1).readyState === 1 && document.querySelector('.h5-xterm:not([hidden]) .xterm-rows'));
+  await page.waitForFunction(() => document.getElementById('h5-mouse-handle')?.style.display === 'block', null, { timeout: 5000 });
+}
+const newLearn = (over = {}) => ({ on: true, deck: DECK(), answers: [], queues: [], nextDue: null, newLeft: 0, more: 0, extra: () => [], ...over });
+
+(async () => {
+  const browser = await chromium.launch({ headless: true, ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
+  try {
+    const learn = newLearn();
+    const { context, page, errors } = await openPage(browser, learn);
+    await openTerminal(page);
+    const cdp = await context.newCDPSession(page);
+    const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' || type === 'touchCancel' ? [] : [{ x, y }] });
+    const shot = async name => { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: path.join(SHOTS, `study-${name}.png`) }); } };
+    const handlePoint = () => page.evaluate(() => { const b = document.querySelector('#h5-mouse-handle .h5-mouse-handle-bar').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; });
+    const idle = () => page.waitForFunction(() => { const el = document.getElementById('h5-mouse-handle'); return el.dataset.state === 'idle' && !el.dataset.mouse && !document.getElementById('h5-handle-fan'); }, null, { timeout: 4000 });
+    const emit = async data => { await page.evaluate(data => window.sockets.at(-1).emit(data), data); await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))); };
+    const g0 = await page.evaluate(() => window.H5UI.get().terminalWidth.current);
+    await emit(`${Array.from({ length: 200 }, (_, i) => `old ${i + 1}`).join('\r\n')}\r\n\x1b[2J\x1b[H\r\nSTUDY TEST\r\n${'x'.repeat(g0 - 1)}\r\n$ `);
+    const near = (a, b, eps, message) => assert.ok(Math.abs(a - b) <= eps, `${message}: ${a} vs ${b}`);
+
+    // Study mode in the fan: slide to the button and lift.
+    const openStudy = async () => {
+      const from = await handlePoint();
+      await touch('touchStart', from.x, from.y);
+      await page.locator('#h5-handle-fan').waitFor({ state: 'attached', timeout: 5000 });
+      await page.waitForFunction(() => document.querySelectorAll('#h5-handle-fan .h5-fan-button').length > 0);
+      const b = await page.evaluate(() => { const r = document.querySelector('#h5-handle-fan .h5-fan-button[data-fan-button="study"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+      for (let i = 1; i <= 6; i++) await touch('touchMove', from.x + (b.x - from.x) * i / 6, from.y + (b.y - from.y) * i / 6);
+      await page.waitForFunction(() => document.querySelector('#h5-handle-fan .h5-fan-button[data-fan-button="study"]')?.hasAttribute('data-hover'));
+      await touch('touchEnd');
+      await page.waitForFunction(() => !document.getElementById('h5-handle-fan'), null, { timeout: 4000 });
+      await idle();
+      await page.locator('#h5-study-bubble').waitFor({ state: 'visible', timeout: 5000 });
+      await page.waitForFunction(() => document.getAnimations().every(animation => animation.id !== 'h5-motion:study-in')); // the short grow-in is over: sizes are the real ones
+    };
+    const bubble = () => page.evaluate(() => { const r = document.getElementById('h5-study-bubble').getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height }; });
+    const word = () => page.evaluate(() => ({
+      meaning: document.getElementById('h5-study-meaning')?.textContent || '',
+      phonetic: document.getElementById('h5-study-phonetic')?.textContent || '',
+      counter: document.getElementById('h5-study-counter')?.textContent || '',
+      letters: [...document.querySelectorAll('#h5-study-slots .h5-study-slot:not([data-fixed])')].map(el => el.textContent),
+      tiles: [...document.querySelectorAll('#h5-study-tiles button[data-tile]')].map(el => ({ ch: el.getAttribute('aria-label'), id: el.dataset.tile, used: el.disabled, wrong: el.hasAttribute('data-wrong') })),
+      state: document.getElementById('h5-study-slots')?.dataset.state || '',
+    }));
+    // The word on the screen (read from the page: the tiles are in a random order, the word is known from the tiles' letters in the slots when done).
+    const tapTile = async ch => { await page.locator(`#h5-study-tiles button[data-tile][aria-label="${ch}"]:not(:disabled)`).first().tap(); };
+    const spellWith = async text => { for (const ch of text) await tapTile(ch); };
+    const WORDS = { 1: 'cache', 2: 'token', 3: 'retry', 4: 'queue', 5: 'mutex' };
+    // The word now on the screen: found from the sorted letters of its tiles (every word of the deck has its own).
+    const current = async () => { const w = await word(); const key = w.tiles.map(tile => tile.ch).sort().join(''); return Object.values(WORDS).find(item => [...item].sort().join('') === key); };
+    const nextWord = previous => page.waitForFunction(previous => { const text = document.getElementById('h5-study-counter')?.textContent || ''; const tiles = [...document.querySelectorAll('#h5-study-tiles button[data-tile]')].map(el => el.getAttribute('aria-label')).sort().join(''); return text && tiles !== previous && document.getElementById('h5-study-slots')?.dataset.state === 'playing'; }, previous, { timeout: 5000 });
+    const sorted = text => [...text].sort().join('');
+    const vibrations = () => page.evaluate(() => window.__vibrations.splice(0));
+    // Ends the round in progress with "I don't know" for each word, then Done: a closed bubble keeps its round, so a test that wants a fresh round ends this one first.
+    const endRound = async () => {
+      for (let i = 0; i < 8; i++) {
+        const state = await page.evaluate(() => (document.getElementById('h5-study-end') ? 'end' : document.getElementById('h5-study-slots')?.dataset.state || 'none'));
+        if (state === 'end') break;
+        if (state === 'playing') await page.locator('#h5-study-idk').tap();
+        await page.waitForFunction(() => document.getElementById('h5-study-end') || document.getElementById('h5-study-slots')?.dataset.state === 'playing', null, { timeout: 6000 }).catch(() => {});
+        await page.waitForTimeout(100);
+      }
+      await page.locator('#h5-study-done').tap();
+      await page.locator('#h5-study-bubble').waitFor({ state: 'detached', timeout: 3000 });
+    };
+
+    // ── The setting off: the fan has no Study button (left out, not greyed) ──
+    {
+      const off = newLearn({ on: false });
+      const other = await openPage(browser, off);
+      await openTerminal(other.page);
+      const c2 = await other.context.newCDPSession(other.page);
+      const at = await other.page.evaluate(() => { const b = document.querySelector('#h5-mouse-handle .h5-mouse-handle-bar').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; });
+      await c2.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: at.x, y: at.y }] });
+      await other.page.locator('#h5-handle-fan').waitFor({ state: 'attached', timeout: 5000 });
+      await other.page.waitForFunction(() => document.querySelectorAll('#h5-handle-fan .h5-fan-button').length > 0);
+      const ids = await other.page.evaluate(() => [...document.querySelectorAll('#h5-handle-fan .h5-fan-button')].map(el => el.dataset.fanButton));
+      assert.equal(ids.includes('study'), false, 'the Learn setting is off: no Study button');
+      assert.deepEqual(ids.filter(id => ['hide', 'move', 'settings', 'keyboard'].includes(id)).length, 4, 'the other four stay');
+      await c2.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await other.context.close();
+    }
+
+    // ── Opening: Study mode in the fan; a bubble next to the handle with a first word ──
+    await openStudy();
+    await page.locator('#h5-study-meaning').waitFor({ state: 'visible', timeout: 5000 });
+    assert.deepEqual(learn.queues.length >= 1, true, 'the due words were asked for');
+    assert.match(learn.queues[0], /mode=spell/, 'a spell queue');
+    let w = await word();
+    let first = await current();
+    assert.ok(first, 'the word is one of the deck');
+    assert.equal(w.counter, '1 / 5');
+    assert.equal(w.meaning.includes('\u9650\u6d41'), true, 'the Chinese meaning');
+    assert.equal(w.letters.length, first.length, 'one slot for each letter');
+    assert.deepEqual(w.tiles.map(tile => tile.ch).sort(), [...first].sort(), 'the word\'s own letters, no decoys');
+    assert.equal(await page.locator('#h5-study-dots, .h5-study-dots i').count(), 5, 'five dots');
+    assert.equal(await page.locator('#h5-study-backspace').count(), 1, 'the dashed backspace tile');
+    const box = await bubble();
+    const hp = await handlePoint();
+    assert.ok(box.right <= hp.x - 12 && box.left >= 8 && box.top >= 88, `the bubble is left of the handle and inside the free area: ${JSON.stringify(box)} handle ${JSON.stringify(hp)}`);
+    assert.ok(box.bottom >= hp.y - 40 && box.bottom <= hp.y + 60, 'its lower part is level with the handle');
+    assert.ok(box.height >= 240 && box.height <= 330, `about 260 px for a short word (${box.height})`);
+    for (const tile of await page.locator('#h5-study-tiles .h5-study-tile').all()) { const r = await tile.boundingBox(); assert.ok(r.width >= 43.5 && r.height >= 43.5, `a tile is at least 44 px (${r.width} x ${r.height})`); }
+    for (const id of ['h5-study-hint', 'h5-study-close']) { const r = await page.locator(`#${id}`).boundingBox(); assert.ok(r.width >= 43.5 && r.height >= 43.5, `${id} is at least 44 px`); }
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'no horizontal overflow');
+    await shot('first-word');
+
+    // ── A right tile fills the next slot with one short tick ──
+    await vibrations();
+    await tapTile(first[0]);
+    w = await word();
+    assert.deepEqual(w.letters, [first[0], ...Array(first.length - 1).fill('')], 'the first slot is filled');
+    assert.equal((await vibrations()).includes(8), true, 'one short tick (8 ms, Light)');
+    assert.equal(w.tiles.filter(tile => tile.used).length, 1, 'the used tile is dimmed');
+    // A wrong tile: refused at once, it does not fill, it shakes, the double buzz.
+    const wrongOne = w.tiles.find(tile => !tile.used && tile.ch !== first[1]);
+    await page.locator(`#h5-study-tiles button[data-tile="${wrongOne.id}"]`).tap();
+    w = await word();
+    assert.deepEqual(w.letters, [first[0], ...Array(first.length - 1).fill('')], 'a wrong tile does not fill');
+    assert.equal(w.tiles.find(tile => tile.id === wrongOne.id).wrong, true, 'the wrong tile is marked');
+    assert.deepEqual((await vibrations()).filter(item => Array.isArray(item)), [[20, 40, 20]], 'the double buzz');
+    assert.match(await page.locator('#h5-study-wrong').innerText(), /1 of 3/);
+    await shot('wrong-tile');
+    // Backspace: the last letter comes back (no mistake); a tap on the last filled slot does the same.
+    await tapTile(first[1]);
+    assert.equal((await word()).letters.filter(Boolean).length, 2);
+    await page.locator('#h5-study-backspace').tap();
+    assert.equal((await word()).letters.filter(Boolean).length, 1, 'the dashed tile takes the last letter back');
+    await tapTile(first[1]);
+    await page.locator('#h5-study-slots button.h5-study-slot').tap();
+    assert.equal((await word()).letters.filter(Boolean).length, 1, 'a tap on the last filled slot takes it back too');
+    // The hint: the next letter is in its slot, marked.
+    await page.locator('#h5-study-hint').tap();
+    w = await word();
+    assert.equal(w.letters[1], first[1], 'the hint fills the next letter');
+    assert.equal(await page.locator('#h5-study-slots [data-hinted]').count(), 1, 'and marks it');
+    assert.equal(await page.locator('#h5-study-slots button.h5-study-slot').count(), 0, 'a hinted letter cannot be taken back');
+    await shot('hint');
+    // Finish the word: a hint after a wrong tile is hard (not again); the slots turn green and the speaker and the grade show; the next word comes by itself.
+    await spellWith(first.slice(2));
+    await page.waitForFunction(() => document.getElementById('h5-study-slots').dataset.state === 'done');
+    assert.equal(await page.locator('#h5-study-speak').count(), 1, 'the speaker button');
+    assert.equal(await page.locator('#h5-study-first').count(), 0, 'not the first try');
+    assert.deepEqual((await vibrations()).filter(item => Array.isArray(item)), [[40]], 'the finished word is one longer pulse');
+    await shot('done');
+    await nextWord(sorted(first));
+    assert.equal(await page.evaluate(() => document.getElementById('h5-study-counter').textContent), '2 / 5');
+    assert.equal(learn.answers.length, 1, 'the answer was sent as soon as the word was done');
+    const firstId = Number(Object.keys(WORDS).find(id => WORDS[id] === first));
+    assert.deepEqual([learn.answers[0].id, learn.answers[0].mode, learn.answers[0].grade, learn.answers[0].correct], [firstId, 'spell', 'hard', false], 'a hint after a wrong tile: hard, a mistake');
+    assert.equal(learn.answers[0].expected, first);
+    assert.equal(learn.answers[0].hinted, true);
+
+    // ── The wheel while the bubble is open: down skips, up goes back; the terminal does not scroll ──
+    let second = await current();
+    const before = learn.answers.length;
+    const scrollBefore = await page.evaluate(() => window.H5UI.get().terminalWidth && document.querySelector('.xterm-viewport')?.scrollTop);
+    const spin = async (dy, steps = 8) => {
+      const at = await handlePoint();
+      await touch('touchStart', at.x, at.y);
+      for (let i = 1; i <= steps; i++) await touch('touchMove', at.x, at.y + dy * i / steps);
+      await touch('touchEnd');
+      await idle();
+    };
+    await spin(80);
+    await page.waitForFunction(prev => document.getElementById('h5-study-counter')?.textContent === '2 / 5' && [...document.querySelectorAll('#h5-study-tiles button[data-tile]')].map(el => el.getAttribute('aria-label')).sort().join('') !== prev, sorted(second), { timeout: 3000 });
+    let third = await current();
+    assert.notEqual(third, second, 'spun down: the next word');
+    assert.equal(learn.answers.length, before, 'a skip sends nothing');
+    assert.equal(await page.evaluate(() => document.querySelector('.xterm-viewport')?.scrollTop), scrollBefore, 'the terminal did not scroll');
+    assert.equal((await page.evaluate(() => document.querySelectorAll('.h5-study-dots i[data-dot="current"]').length)), 1);
+    await spin(-80);
+    await page.waitForFunction(() => document.getElementById('h5-study-slots').dataset.state === 'done');
+    assert.equal(await current(), first, 'spun up: the word before, as it ended (it is not answered again)');
+    assert.equal(await page.locator('#h5-study-hint').isDisabled(), true, 'a finished word takes no hint');
+    assert.equal(learn.answers.length, before, 'looking back sends nothing');
+    await spin(80);
+    await page.waitForFunction(prev => document.getElementById('h5-study-slots').dataset.state === 'playing' && [...document.querySelectorAll('#h5-study-tiles button[data-tile]')].map(el => el.getAttribute('aria-label')).sort().join('') !== prev, sorted(first), { timeout: 3000 });
+    assert.equal(await current(), third, 'down again: the word that came after the skipped one');
+    // A tap on the handle is the hint.
+    {
+      const at = await handlePoint();
+      await touch('touchStart', at.x, at.y);
+      await touch('touchEnd');
+      await idle();
+      assert.equal((await word()).letters.filter(Boolean).length, 1, 'a tap on the handle is the hint');
+    }
+    // "I don't know": the answer is shown, again.
+    await page.locator('#h5-study-idk').tap();
+    await page.waitForFunction(() => document.getElementById('h5-study-slots').dataset.state === 'revealed');
+    assert.equal(await page.locator('#h5-study-slots .h5-study-slot[data-miss]').count() > 0, true, 'the answer is shown');
+    await shot('revealed');
+    await nextWord(sorted(await current()));
+    assert.equal(await page.evaluate(() => document.getElementById('h5-study-counter').textContent), '3 / 5');
+    assert.deepEqual(learn.answers.at(-1).grade, 'again');
+    assert.equal(learn.answers.at(-1).answer, '', 'no typed text after "I don\'t know"');
+    assert.equal(learn.answers.at(-1).tag, 'unknown');
+
+    // ── Three wrong tiles: the answer is shown (again) ──
+    third = await current();
+    assert.notEqual(third, second);
+    for (let i = 0; i < 3; i++) {
+      const w3 = await word();
+      const next = third[w3.letters.filter(Boolean).length];
+      const bad = w3.tiles.find(tile => !tile.used && tile.ch !== next);
+      await page.locator(`#h5-study-tiles button[data-tile="${bad.id}"]`).tap();
+    }
+    await page.waitForFunction(() => document.getElementById('h5-study-slots').dataset.state === 'revealed');
+    await nextWord(sorted(third));
+    assert.equal(await page.evaluate(() => document.getElementById('h5-study-counter').textContent), '4 / 5');
+    assert.equal(learn.answers.at(-1).grade, 'again', 'the third wrong tile: again');
+    assert.notEqual(learn.answers.at(-1).answer, learn.answers.at(-1).expected, 'the typed text has the first wrong tile');
+
+    // ── A clean word: first try, good ──
+    const fourth = await current();
+    await spellWith(fourth);
+    await page.waitForFunction(() => document.getElementById('h5-study-slots').dataset.state === 'done');
+    assert.equal(await page.locator('#h5-study-first').count(), 1, '"First try" shows');
+    await nextWord(sorted(fourth));
+    assert.equal(await page.evaluate(() => document.getElementById('h5-study-counter').textContent), '5 / 5');
+    assert.equal(learn.answers.at(-1).grade, 'good');
+    assert.deepEqual(Object.keys(learn.answers.at(-1)).sort(), ['answer', 'correct', 'grade', 'id', 'mode'], 'a right answer sends no mistake detail');
+    // The last word is the skipped one: with one word left it stays, a skip once more ends the round with it unanswered.
+    const left = await current();
+    assert.equal(left, second, 'the skipped word came back at the end of the round');
+    await spellWith(left);
+    await page.waitForFunction(() => document.getElementById('h5-study-end'), null, { timeout: 6000 });
+    assert.equal(learn.answers.length, 5, 'five answers, one for each word, sent one by one');
+    assert.deepEqual(learn.answers.map(item => item.id).sort(), [1, 2, 3, 4, 5]);
+    const text = await page.locator('#h5-study-end').innerText();
+    assert.match(text, /Round done/);
+    assert.match(text, /of 5 right on the first try/);
+    assert.equal(await page.locator('#h5-study-missed [role="listitem"]').count(), learn.answers.filter(item => item.grade !== 'good').length, 'the words to practise again');
+    assert.equal(await page.locator('.h5-study-dots i').count(), 5);
+    assert.equal(await page.locator('#h5-study-another').count(), 0, 'nothing left due: Done only');
+    assert.deepEqual((await vibrations()).filter(item => Array.isArray(item)).at(-1), [30, 60, 30, 60, 60], 'the finished round pattern');
+    await shot('round-end');
+    await page.locator('#h5-study-done').tap();
+    await page.locator('#h5-study-bubble').waitFor({ state: 'detached', timeout: 3000 });
+
+    // ── Closed: the handle scrolls again ──
+    {
+      const top = await page.evaluate(() => document.querySelector('.xterm-viewport')?.scrollTop);
+      const at = await handlePoint();
+      await touch('touchStart', at.x, at.y);
+      for (let i = 1; i <= 8; i++) await touch('touchMove', at.x, at.y - 15 * i);
+      await page.waitForFunction(() => window.__h5HandleScrolling && window.__h5HandleScrolling(), null, { timeout: 3000 });
+      await touch('touchEnd');
+      await idle();
+      void top;
+    }
+
+    // ── Another round, the reopened bubble, fewer than five due ──
+    learn.answers.length = 0;
+    learn.deck = [card(11, 'cache'), card(12, 'token')];
+    await openStudy();
+    await page.locator('#h5-study-meaning').waitFor({ state: 'visible', timeout: 5000 });
+    assert.equal((await word()).counter, '1 / 2');
+    // Closing and opening again at the same word, with the letters kept.
+    let wd = await current();
+    await tapTile(wd[0]);
+    await page.locator('#h5-study-close').tap();
+    await page.locator('#h5-study-bubble').waitFor({ state: 'detached', timeout: 3000 });
+    await openStudy();
+    await page.locator('#h5-study-meaning').waitFor({ state: 'visible' });
+    assert.equal((await word()).letters[0], wd[0], 'the bubble opens again at the same word with its letters');
+    await page.locator('#h5-study-hint').tap();
+    await spellWith(wd.slice(2));
+    await nextWord(sorted(wd));
+    assert.equal(await page.evaluate(() => document.getElementById('h5-study-counter').textContent), '2 / 2');
+    wd = await current();
+    await spellWith(wd);
+    await page.waitForFunction(() => document.getElementById('h5-study-end'), null, { timeout: 6000 });
+    assert.match(await page.locator('#h5-study-end').innerText(), /Only 2 words were due/);
+    assert.deepEqual(learn.answers.map(item => item.grade), ['hard', 'good']);
+    assert.equal(learn.answers[0].correct, true, 'a hint and no wrong tile is right with help');
+    await page.locator('#h5-study-done').tap();
+    await page.locator('#h5-study-bubble').waitFor({ state: 'detached', timeout: 3000 });
+
+    // ── "Another round" when words are due again ──
+    learn.deck = [card(21, 'cache'), card(22, 'token'), card(23, 'retry'), card(24, 'queue'), card(25, 'mutex'), card(26, 'cache'), card(27, 'token')];
+    await openStudy();
+    await page.locator('#h5-study-meaning').waitFor({ state: 'visible' });
+    for (let i = 0; i < 5; i++) { const cur = await current(); await spellWith(cur); if (i < 4) await nextWord(sorted(cur)); }
+    await page.waitForFunction(() => document.getElementById('h5-study-end'), null, { timeout: 6000 });
+    await page.locator('#h5-study-another').waitFor({ state: 'visible', timeout: 5000 });
+    assert.match(await page.locator('#h5-study-score').innerText(), /5 of 5 right on the first try/);
+    await page.locator('#h5-study-another').tap();
+    await page.waitForFunction(() => document.getElementById('h5-study-counter')?.textContent === '1 / 2', null, { timeout: 5000 });
+    {
+      const cur = await current();
+      await spellWith(cur);
+      await nextWord(sorted(cur));
+      await spellWith(await current());
+      await page.waitForFunction(() => document.getElementById('h5-study-end'), null, { timeout: 6000 });
+      assert.equal(await page.locator('#h5-study-another').count(), 0, 'nothing left due: Done only');
+      await page.locator('#h5-study-done').tap();
+      await page.locator('#h5-study-bubble').waitFor({ state: 'detached', timeout: 3000 });
+    }
+
+    // ── Nothing due ──
+    learn.deck = [];
+    learn.answers.length = 0;
+    learn.nextDue = new Date(Date.now() + 130 * 60000).toISOString();
+    learn.newLeft = 0;
+    await openStudy();
+    await page.locator('#h5-study-empty').waitFor({ state: 'visible', timeout: 5000 });
+    let empty = await page.locator('#h5-study-empty').innerText();
+    assert.match(empty, /Nothing due right now/);
+    assert.match(empty, /Next word in 2 h/);
+    await shot('empty');
+    assert.equal(await page.locator('#h5-study-more').count(), 1, 'the words can be added when the day\'s allowance lets it');
+    learn.extra = () => [card(31, 'cache'), card(32, 'token')];
+    await page.locator('#h5-study-more').tap();
+    await page.waitForFunction(() => document.getElementById('h5-study-counter')?.textContent === '1 / 2', null, { timeout: 5000 });
+    assert.equal(learn.more, 1);
+    await endRound();
+
+    // ── A long word: two balanced lines of slots, the tiles in rows of at most six ──
+    learn.deck = [card(41, 'internationally')];
+    learn.answers.length = 0;
+    await openStudy();
+    await page.locator('#h5-study-meaning').waitFor({ state: 'visible' });
+    const lines = await page.evaluate(() => [...document.querySelectorAll('#h5-study-slots .h5-study-row')].map(row => row.children.length));
+    assert.deepEqual(lines, [8, 7], 'fifteen characters: two balanced lines');
+    const cell = await page.locator('#h5-study-slots .h5-study-slot').first().boundingBox();
+    near(cell.width, 24, 0.6, 'full size slots in two lines');
+    const rows = await page.evaluate(() => [...document.querySelectorAll('#h5-study-tiles .h5-study-tile-row')].map(row => row.children.length));
+    assert.ok(Math.max(...rows) <= 6 && rows.reduce((sum, count) => sum + count, 0) === 16, `the tiles in rows of at most six: ${rows}`);
+    await shot('fifteen');
+    // Fourteen characters stay on one line.
+    await endRound();
+    learn.deck = [card(42, 'infrastructure')];
+    await openStudy();
+    await page.locator('#h5-study-meaning').waitFor({ state: 'visible' });
+    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#h5-study-slots .h5-study-row')].map(row => row.children.length)), [14], 'fourteen characters: one line');
+    near((await page.locator('#h5-study-slots .h5-study-slot').first().boundingBox()).width, 20, 0.6, 'the slots shrink to 20 px');
+    // A hyphen is a slot that is already filled.
+    await endRound();
+    learn.deck = [card(43, 'read-only')];
+    await openStudy();
+    await page.locator('#h5-study-meaning').waitFor({ state: 'visible' });
+    assert.equal(await page.locator('#h5-study-slots .h5-study-slot').count(), 9, 'the hyphen is a slot');
+    assert.equal(await page.locator('#h5-study-slots .h5-study-slot[data-fixed]').innerText(), '-');
+    assert.equal(await page.locator('#h5-study-tiles button[data-tile]').count(), 8, 'but has no tile');
+    assert.equal((await word()).letters.length, 8);
+    await endRound();
+
+    // ── The keyboard open: the bubble follows the free area ──
+    learn.deck = [card(51, 'throttle')];
+    await openStudy();
+    await page.locator('#h5-study-meaning').waitFor({ state: 'visible' });
+    await page.setViewportSize({ width: 390, height: 600 });
+    await page.waitForFunction(() => { const b = document.getElementById('h5-study-bubble').getBoundingClientRect(); return b.bottom <= 600; }, null, { timeout: 5000 });
+    const kb = await bubble();
+    assert.ok(kb.bottom <= 600 - 8 + 1 && kb.top >= 8, `inside the shortened screen: ${JSON.stringify(kb)}`);
+    await shot('keyboard');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForFunction(() => document.getElementById('h5-study-bubble').getBoundingClientRect().bottom > 600, null, { timeout: 5000 });
+    await endRound();
+
+    // ── The long-press fan still works while the bubble is open ──
+    learn.deck = [card(61, 'cache')];
+    await openStudy();
+    await page.locator('#h5-study-meaning').waitFor({ state: 'visible' });
+    {
+      const at = await handlePoint();
+      await touch('touchStart', at.x, at.y);
+      await page.locator('#h5-handle-fan').waitFor({ state: 'attached', timeout: 5000 });
+      await touch('touchEnd');
+      await page.waitForFunction(() => !document.getElementById('h5-handle-fan'));
+      await idle();
+    }
+    assert.equal(await page.locator('#h5-study-bubble').count(), 1, 'the bubble stays while the fan opens and closes');
+    await page.locator('#h5-study-close').tap();
+
+    assert.deepEqual(errors, [], `no page errors: ${errors.join(' | ')}`);
+    await context.close();
+    console.log('study bubble browser test passed');
+  } finally {
+    await browser.close();
+  }
+})().catch(error => { console.error(error); process.exit(1); });

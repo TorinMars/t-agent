@@ -1,0 +1,251 @@
+// The study session of the mouse handle's study bubble ("The session" in docs/design/study-spelling.md): everything that is not drawing. It holds the round in
+// progress (study-round-model.mjs) in memory only, reads the words from the Learn deck, sends each answer to the Learn answer endpoint as soon as its word
+// is finished, and tells its listeners when anything changed (`subscribe`, `getState`: the bubble reads it with useSyncExternalStore). The bubble can be
+// closed and opened again at the same word (`close`, `open`), and a later step can pause the round (`close`) and bring it back (`open`) without losing a
+// letter. No React and no DOM: the network, the timer, the haptics and the voice are handed in (`deps`), so node tests drive it (test/study-session.test.js).
+//
+// deps: { api(method, url, body) -> promise (the page's JSON helper), random(), setTimer / clearTimer, haptic(name), speak(text) / stopSpeaking(), tag(info) (the
+//   Learn checker's mistake tag), notify(text) (a failed answer) }
+import {
+  ROUND_SIZE, advance, backCurrent, current, currentIndex, eligible, giveUp, hint as hintWord, isFinished, newRound, pressTile, progress, resultOf, roundResult, setAnswer,
+  skipCurrent, undo as undoWord, updateCurrent,
+} from './study-round-model.mjs';
+
+export const ADVANCE_MS = 800; // a finished word stays this long, then the next one comes
+const QUEUE_URL = `/api/learn/queue?mode=spell&limit=${3 * ROUND_SIZE}`; // a few more than a round: the words too long for the bubble are left out
+const SEND_TRIES = 3;
+const REFRESH_MS = 30_000; // the Learn settings are read again after this long (a change made on another device shows at the next touch of the handle)
+
+export function createStudySession(deps) {
+  const random = deps.random || Math.random;
+  const setTimer = deps.setTimer || setTimeout;
+  const clearTimer = deps.clearTimer || clearTimeout;
+  const haptic = name => { try { if (deps.haptic) deps.haptic(name); } catch { /* the bubble works without its feel */ } };
+  const listeners = new Set();
+  // `phase`: 'idle' (nothing loaded), 'loading', 'round', 'end', 'empty', 'error'. `settings`: what the Learn settings say (null until read). `end`: { more }
+  // (null while it is looked up, then whether another round has words and the new-word cap allows it). `empty`: { nextDue (ms or null), canAddNew }.
+  let state = { open: false, anchor: null, settings: null, phase: 'idle', round: null, end: null, empty: null, error: '', speaking: '', busyMore: false };
+  let timer = 0;
+  let loads = 0;
+  let readAt = 0;
+  const sent = new Map(); // entry index -> { tries, done }
+  let sending = Promise.resolve();
+
+  const emit = patch => {
+    state = { ...state, ...patch };
+    for (const listener of [...listeners]) listener(state);
+  };
+  const stopTimer = () => { if (timer) clearTimer(timer); timer = 0; };
+
+  // ── The words ──
+  async function queue() {
+    const data = await deps.api('GET', QUEUE_URL);
+    return (data && Array.isArray(data.cards) ? data.cards : []).filter(eligible);
+  }
+  async function load() {
+    stopTimer();
+    loads += 1;
+    const mine = loads;
+    sent.clear();
+    emit({ phase: 'loading', round: null, end: null, empty: null, error: '' });
+    try {
+      const cards = await queue();
+      if (mine !== loads) return;
+      if (cards.length) { emit({ phase: 'round', round: newRound(cards, random) }); return; }
+      emit({ phase: 'empty', empty: await emptyInfo() });
+    } catch (failure) {
+      if (mine === loads) emit({ phase: 'error', error: failure && failure.message ? String(failure.message) : 'Could not load your study cards.' });
+    }
+  }
+  // Nothing is due: when the next word comes (`next_due_at` of the summary) and whether the new-word cap allows learning more now (words exist, and the
+  // server counts today's new words: the same rule as the Learn page's "5 more new words").
+  async function emptyInfo() {
+    let summary = null;
+    try { summary = await deps.api('GET', '/api/learn/summary'); } catch { /* the bubble says nothing is due, without a time */ }
+    const nextDue = summary && summary.next_due_at ? Date.parse(summary.next_due_at) : NaN;
+    return { nextDue: Number.isFinite(nextDue) ? nextDue : null, canAddNew: Boolean(summary) && typeof summary.new_left === 'number' && Number(summary.words) > 0 };
+  }
+
+  // ── The answers: one request for each finished word, at once ──
+  function send(index) {
+    const round = state.round;
+    const entry = round && round.entries[index];
+    if (!entry || !entry.answer) return Promise.resolve();
+    const record = sent.get(index) || { tries: 0, done: false };
+    sent.set(index, record);
+    if (record.done) return Promise.resolve();
+    record.tries += 1;
+    const run = async () => {
+      try {
+        const data = await deps.api('POST', `/api/learn/cards/${encodeURIComponent(entry.card.id)}/answer`, entry.answer.body);
+        record.done = true;
+        const due = data && data.card && data.card.due_at ? Date.parse(data.card.due_at) : NaN;
+        const now = state.round && state.round.entries[index];
+        if (now && now.card.id === entry.card.id) emit({ round: setAnswer(state.round, index, now.answer, due) });
+      } catch (failure) {
+        const status = failure && failure.status;
+        // A refusal the server will repeat (the card is gone, the answer is wrong) is not tried again.
+        if (record.tries >= SEND_TRIES || (Number.isInteger(status) && status >= 400 && status < 500)) {
+          record.done = true;
+          if (deps.notify) deps.notify(failure && failure.message ? String(failure.message) : 'Could not save your answer.');
+        }
+      }
+    };
+    sending = sending.then(run);
+    return sending;
+  }
+  // The answers that did not get through yet are tried again (before the next word and at the end of the round).
+  const flush = () => { const round = state.round; if (round) round.entries.forEach((entry, index) => { if (entry.answer && !(sent.get(index) || {}).done) void send(index); }); return sending; };
+
+  // ── The round ──
+  // After any change of the shown word: a word that just finished is graded and sent, and the next one is due in ADVANCE_MS.
+  function settle(before) {
+    const round = state.round;
+    const index = currentIndex(round);
+    if (index < 0) return;
+    const entry = round.entries[index];
+    if (!isFinished(entry.word) || isFinished(before) || entry.answer) return;
+    const entries = round.entries.slice();
+    entries[index] = { ...entry, answer: resultOf(entry.word, deps.tag) };
+    emit({ round: { ...round, entries } });
+    void send(index);
+    stopTimer();
+    timer = setTimer(() => { timer = 0; next(); }, ADVANCE_MS);
+  }
+  // The word shown, changed by `change`; the bubble and the haptics follow: a right tile one tick, a rejected one the double buzz, a finished word the longer pulse.
+  function act(change, feel) {
+    const round = state.round;
+    if (state.phase !== 'round' || !round || round.over) return false;
+    const before = current(round).word;
+    const nextRound = updateCurrent(round, change);
+    if (nextRound === round) return false;
+    emit({ round: nextRound });
+    const word = current(nextRound).word;
+    haptic(word.wrong > before.wrong ? 'reject' : word.status === 'done' && before.status === 'playing' ? 'word' : feel);
+    settle(before);
+    return true;
+  }
+  function next() {
+    stopTimer();
+    const round = state.round;
+    if (state.phase !== 'round' || !round) return;
+    const advanced = advance(round);
+    emit({ round: advanced });
+    if (advanced.over) finish();
+  }
+  function finish() {
+    stopTimer();
+    haptic('round');
+    emit({ phase: 'end', end: { more: null } });
+    void flush();
+    const mine = ++loads;
+    queue().then(cards => { if (mine === loads && state.phase === 'end') emit({ end: { more: cards.length > 0 } }); }, () => { if (mine === loads && state.phase === 'end') emit({ end: { more: false } }); });
+  }
+
+  const session = {
+    getState: () => state,
+    subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
+
+    // The Learn setting "Study with the handle" (and the voice the speaker uses), read from GET /api/learn/settings; nothing changes on a failure. The handle asks
+    // when a finger touches it (the long press takes 500 ms, so the answer is there when the fan opens) and never more than once in REFRESH_MS, so a page that
+    // never uses the fan reads nothing.
+    async refreshSettings() {
+      const at = Date.now();
+      if (at - readAt < REFRESH_MS) return;
+      readAt = at;
+      try {
+        const data = await deps.api('GET', '/api/learn/settings');
+        if (data && typeof data === 'object') emit({ settings: { enabled: data.study_with_handle === true, values: data } });
+      } catch { /* the setting stays as it was known */ }
+    },
+    // The Learn page saved the settings: the fan follows at once.
+    setSettings(values) { if (values && typeof values === 'object') emit({ settings: { enabled: values.study_with_handle === true, values } }); },
+    enabled: () => Boolean(state.settings && state.settings.enabled),
+
+    // The bubble: opened by the fan's Study button, closed by its close button. The round in progress stays (a reload starts a new one); opened again it carries
+    // on at the same word, and a round that was finished (or never loaded) starts fresh.
+    open() {
+      if (state.open) return;
+      emit({ open: true });
+      if (state.phase === 'round' && state.round && !state.round.over) {
+        const round = state.round;
+        if (isFinished(current(round).word)) next();
+        return;
+      }
+      if (state.phase !== 'loading') void load();
+    },
+    close() {
+      if (!state.open) return;
+      stopTimer();
+      if (deps.stopSpeaking) deps.stopSpeaking();
+      emit({ open: false, speaking: '' });
+      if (state.phase === 'end' || state.phase === 'empty' || state.phase === 'error') emit({ phase: 'idle', round: null, end: null, empty: null, error: '' });
+    },
+    toggle() { if (state.open) session.close(); else session.open(); },
+    isOpen: () => state.open,
+    // Where the handle is (the bubble sits next to it): { x, y, area } or null while there is no handle. Listeners hear only a real change.
+    setAnchor(anchor) {
+      const old = state.anchor;
+      const same = (!old && !anchor) || (old && anchor && old.x === anchor.x && old.y === anchor.y && ['left', 'top', 'right', 'bottom'].every(key => old.area[key] === anchor.area[key]));
+      if (!same) emit({ anchor });
+    },
+
+    // The words: a fresh round (the end screen's "Another round", the empty state's "5 more new words").
+    load: () => load(),
+    async moreNewWords() {
+      emit({ busyMore: true });
+      try {
+        await deps.api('POST', '/api/learn/new-words', { count: 5 });
+      } catch (failure) {
+        if (deps.notify) deps.notify(failure && failure.message ? String(failure.message) : 'Could not add new words.');
+        emit({ busyMore: false });
+        return;
+      }
+      emit({ busyMore: false });
+      await load();
+    },
+
+    // The word shown (a no-op while a word is finished, the round is over or nothing is loaded).
+    press: tileId => act(word => pressTile(word, tileId), 'tile'),
+    hint: () => act(hintWord, 'hint'),
+    undo: () => act(undoWord, 'undo'),
+    giveUp: () => act(giveUp, 'tick'),
+    // The wheel: down skips (a finished word just gives way to the next), up goes to the previous word of this round.
+    skip() {
+      const round = state.round;
+      if (state.phase !== 'round' || !round || round.over) return false;
+      stopTimer();
+      haptic('skip');
+      const wasFinished = isFinished(current(round).word);
+      const nextRound = skipCurrent(round);
+      emit({ round: nextRound });
+      if (nextRound.over) finish();
+      else if (wasFinished) void flush();
+      return true;
+    },
+    back() {
+      const round = state.round;
+      if (state.phase !== 'round' || !round || round.over) return false;
+      const nextRound = backCurrent(round);
+      if (nextRound === round) return false;
+      stopTimer();
+      haptic('skip');
+      emit({ round: nextRound });
+      // A word viewed again that was finished stays as it ended; the next word comes by the wheel (down) and not by itself.
+      return true;
+    },
+    // A word of the round read aloud (the speaker button): the same voice the Learn page uses.
+    speak(text) { if (deps.speak) deps.speak(text, state.settings && state.settings.values); },
+  };
+  return session;
+}
+
+// What the screens read of a state: the counter and dots, the result of an ended round and the word shown.
+export function viewOf(state) {
+  const round = state.round;
+  return {
+    progress: round ? progress(round) : null,
+    result: state.phase === 'end' && round ? roundResult(round) : null,
+    entry: round && !round.over ? current(round) : null,
+  };
+}

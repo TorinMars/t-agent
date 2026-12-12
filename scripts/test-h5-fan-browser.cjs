@@ -1,9 +1,9 @@
 // The long-press fan of the mouse handle (scripts/h5-shell/HandleFan.jsx, fan-model.mjs, MouseBall.jsx; "The long-press fan" in docs/design/page-terminal-mouse-ball.md) in
 // real headless Chromium at 390 x 844 with touch (real CDP touches) and at 1440 x 900 with the real mouse. The server is mocked (no data folder).
-// Checked: a long press on the handle opens the fan (13 + 4 buttons at the measured radii, 36 px buttons, the column 33 px from the left edge, the handle's own disc
+// Checked: a long press on the handle opens the fan (13 + 5 buttons at the measured radii, 36 px buttons, the column 33 px from the left edge, the handle's own disc
 // replaced by the open ring, the first three uses with a legend of every label); sliding highlights the nearest button (48 px, a tick, one pill with the name and
 // where else the function lives); lifting on a button runs the page's own action (the actions are stubbed and recorded: switcher, needs, docs, commands, draft keyboard,
-// voice, upload, paste, copy, width, Esc, terminal keyboard, handle settings); the lift on the ball or on empty space cancels with no action; Scroll, Mouse and Move are
+// voice, upload, paste, copy, width, Esc, terminal keyboard, handle settings; Study mode, the handle's own button, opens the study bubble: the Learn setting "Study with the handle" is on in this mock and left out of the fan when it is off); the lift on the ball or on empty space cancels with no action; Scroll, Mouse and Move are
 // chosen by staying 300 ms (a lift earlier closes the fan) and the same touch carries on as that tool (the terminal scrolls, the ball comes out under the finger, the
 // handle is carried and placed); Hide the handle hides it with an Undo capsule and the More menu switch brings it back; the switch "Long press shows all actions" off
 // keeps today's long press (the handle is picked up to move it); Handle settings opens the More menu where the options are; with the on-screen keyboard open
@@ -18,7 +18,7 @@ const ORIGIN = 'https://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
 const SHOTS = process.env.H5_SHOT_DIR;
 
-async function openPage(browser, { touch = true, viewport = { width: 390, height: 844 }, storage = {} } = {}) {
+async function openPage(browser, { touch = true, viewport = { width: 390, height: 844 }, storage = {}, studyOn = true } = {}) {
   const context = await browser.newContext({ viewport, reducedMotion: 'no-preference', ...(touch ? { isMobile: true, hasTouch: true } : {}), deviceScaleFactor: SHOTS ? 3 : 1 });
   const page = await context.newPage();
   const errors = [];
@@ -49,6 +49,10 @@ async function openPage(browser, { touch = true, viewport = { width: 390, height
     if (url.pathname === '/api/tasks/terminal-activity' || url.pathname === '/api/tasks/terminal-subagents') return json({});
     if (url.pathname === '/api/tasks/1/terminals') return json([{ terminal_id: 'h5-default', title: 'Terminal 1' }]);
     if (url.pathname === '/api/oss/config') return json({ enabled: false });
+    // The Learn deck of the study bubble (the Study button of the column): the setting is on (`studyOn`), nothing is due.
+    if (url.pathname === '/api/learn/settings') return json({ study_with_handle: studyOn });
+    if (url.pathname === '/api/learn/queue') return json({ cards: [] });
+    if (url.pathname === '/api/learn/summary') return json({ due: 0, next_due_at: null, new_left: 0, words: 0 });
     if (url.pathname === '/api/system/check-update' || url.pathname === '/api/system/update-status') return json({ status: 'up_to_date', local_version: '1.0.0' });
     return json({ error: 'not mocked' }, 404);
   });
@@ -82,7 +86,7 @@ const LABELS = {
   upload: 'Upload image or file', paste: 'Paste', copy: 'Copy text', width: 'Terminal width', esc: 'Esc', hide: 'Hide the handle', move: 'Move the handle', settings: 'Handle settings', keyboard: 'Terminal keyboard',
 };
 const ARC_ORDER = ['scroll', 'mouse', 'sessions', 'needs', 'docs', 'commands', 'draft', 'voice', 'upload', 'paste', 'copy', 'width', 'esc'];
-const COLUMN_ORDER = ['hide', 'move', 'settings', 'keyboard'];
+const COLUMN_ORDER = ['hide', 'move', 'study', 'settings', 'keyboard'];
 const EXPECTED = { // the action each lift runs: [name, ...args]
   sessions: ['openSwitcher'], needs: ['openNeeds'], docs: ['openDesign'], commands: ['openCommands'], draft: ['key', { action: 'draft' }], voice: ['voice'], upload: ['key', { action: 'image' }],
   paste: ['key', { action: 'paste' }], copy: ['openCopy'], width: ['toggleTerminalWidth'], esc: ['key', { key: 'Escape' }], keyboard: ['key', { action: 'keyboard' }], settings: ['openHandleSettings'],
@@ -156,7 +160,7 @@ const EXPECTED = { // the action each lift runs: [name, ...args]
     await page.evaluate(() => { window.__vibrations.length = 0; });
     await openFan(home);
     let all = await buttons();
-    assert.deepEqual(Object.keys(all).sort(), [...ARC_ORDER, ...COLUMN_ORDER].sort(), 'every function of the page is a button');
+    assert.deepEqual(Object.keys(all).sort(), [...ARC_ORDER, ...COLUMN_ORDER].sort(), 'every function of the page is a button (13 + 5 with Study mode)');
     assert.ok((await page.evaluate(() => window.__vibrations.length)) >= 1, 'a tick plays when it opens');
     assert.equal((await handleState()).state, 'fan', 'the handle is in the fan state: its disc is replaced by the open ring');
     assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('#h5-mouse-handle .h5-mouse-handle-bar')).visibility), 'hidden');
@@ -187,7 +191,7 @@ const EXPECTED = { // the action each lift runs: [name, ...args]
     assert.deepEqual([hues.scroll, hues.copy, hues.paste, hues.sessions, hues.hide], ['rgb(25, 118, 210)', 'rgb(56, 142, 60)', 'rgb(194, 138, 20)', 'rgb(0, 137, 123)', 'rgb(95, 107, 122)'], 'blue, green, amber, teal, slate');
     // The first three uses show every label for a moment.
     assert.equal(await page.locator('#h5-handle-fan .h5-fan-legend').count(), 1, 'the first use shows a legend of every button');
-    assert.equal((await page.locator('#h5-handle-fan .h5-fan-legend div').allInnerTexts()).length, 17);
+    assert.equal((await page.locator('#h5-handle-fan .h5-fan-legend div').allInnerTexts()).length, 18);
     assert.equal(await page.evaluate(() => localStorage.getItem('h5-handle-fan-opens')), '1', 'the use is counted per device');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'no horizontal overflow with the fan open');
     await shot('open-390');
@@ -217,7 +221,7 @@ const EXPECTED = { // the action each lift runs: [name, ...args]
 
     // ── Every button runs its own page action (the lifts) ──
     for (const id of [...ARC_ORDER, ...COLUMN_ORDER]) {
-      if (id === 'scroll' || id === 'mouse' || id === 'move' || id === 'hide') continue;
+      if (id === 'scroll' || id === 'mouse' || id === 'move' || id === 'hide' || id === 'study') continue;
       const start = await handlePoint();
       await openFan(start);
       await hoverOn(id, start);
@@ -225,6 +229,21 @@ const EXPECTED = { // the action each lift runs: [name, ...args]
       await fanGone();
       await idle();
       assert.deepEqual(await calls(), [EXPECTED[id]], `${LABELS[id]} runs ${EXPECTED[id][0]}`);
+    }
+
+    // ── Study mode, the handle's own button: the lift opens the study bubble next to the handle (nothing is due in this mock: the empty state) ──
+    {
+      const from = await handlePoint();
+      await openFan(from);
+      await hoverOn('study', from);
+      await touch('touchEnd');
+      await fanGone();
+      await idle();
+      await page.locator('#h5-study-bubble').waitFor({ state: 'visible', timeout: 5000 });
+      await page.locator('#h5-study-empty').waitFor({ state: 'visible', timeout: 5000 });
+      assert.deepEqual(await calls(), [], 'Study mode is not a page action');
+      await page.locator('#h5-study-close').tap();
+      await page.locator('#h5-study-bubble').waitFor({ state: 'detached', timeout: 3000 });
     }
 
     // ── Cancel: lifting on the ball or away from every button changes nothing ──
@@ -441,11 +460,11 @@ const EXPECTED = { // the action each lift runs: [name, ...args]
       const handle = await narrow.page.evaluate(() => { const b = document.querySelector('#h5-mouse-handle .h5-mouse-handle-bar').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; });
       await cdp2.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: handle.x, y: handle.y }] });
       await narrow.page.locator('#h5-handle-fan').waitFor({ state: 'attached', timeout: 5000 });
-      await narrow.page.waitForFunction(() => document.querySelectorAll('#h5-handle-fan .h5-fan-button').length === 17);
+      await narrow.page.waitForFunction(() => document.querySelectorAll('#h5-handle-fan .h5-fan-button').length === 18);
       const spots = await narrow.page.evaluate(() => [...document.querySelectorAll('#h5-handle-fan .h5-fan-button')].map(el => { const r = el.getBoundingClientRect(); return { id: el.dataset.fanButton, x: r.left + r.width / 2, y: r.top + r.height / 2 }; }));
       for (const s of spots) assert.ok(s.x >= 16 && s.x <= 320 - 14, `320 px: ${s.id} is on the screen (${s.x})`);
-      const col = spots.filter(s => ['hide', 'move', 'settings', 'keyboard'].includes(s.id));
-      const arcs = spots.filter(s => !['hide', 'move', 'settings', 'keyboard'].includes(s.id));
+      const col = spots.filter(s => ['hide', 'move', 'study', 'settings', 'keyboard'].includes(s.id));
+      const arcs = spots.filter(s => !['hide', 'move', 'study', 'settings', 'keyboard'].includes(s.id));
       assert.ok(Math.min(...arcs.map(s => s.x)) - 18 > Math.max(...col.map(s => s.x)) + 18, 'the arcs do not reach the column on a 320 px phone');
       assert.equal(await narrow.page.locator('#h5-handle-fan .h5-fan-legend').count(), 0, 'no legend after the first three uses');
       if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await narrow.page.screenshot({ path: path.join(SHOTS, 'fan-open-320.png') }); }
@@ -474,8 +493,8 @@ const EXPECTED = { // the action each lift runs: [name, ...args]
       const da = await darea();
       assert.equal(Object.keys(db).includes('draft'), false, 'a computer has no draft keyboard key');
       assert.equal(Object.keys(db).includes('keyboard'), false, 'and no terminal keyboard');
-      for (const id of ['scroll', 'mouse', 'sessions', 'needs', 'docs', 'commands', 'voice', 'upload', 'paste', 'copy', 'width', 'esc', 'hide', 'move', 'settings']) assert.ok(db[id], `${id} is there`);
-      assert.equal(Object.keys(db).length, 15, '12 + 3 buttons');
+      for (const id of ['scroll', 'mouse', 'sessions', 'needs', 'docs', 'commands', 'voice', 'upload', 'paste', 'copy', 'width', 'esc', 'hide', 'move', 'study', 'settings']) assert.ok(db[id], `${id} is there`);
+      assert.equal(Object.keys(db).length, 16, '12 + 4 buttons');
       for (const id of Object.keys(db)) { near(db[id].w, 36, 0.6, `${id} keeps 36 px on a computer`); }
       near(db.sessions.x, da.right - 74.75, 0.8, 'the same radius on a wide window');
       near(db.hide.x, da.left + 33, 0.8, 'the column is 33 px from the far edge of the terminal pane');

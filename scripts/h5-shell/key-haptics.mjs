@@ -23,6 +23,10 @@ export const durationOf = strength => STRENGTHS.find(item => item.id === normali
 // Whether a strength plays anything (the iOS switch is on for every strength but Off).
 export const hapticsOn = strength => durationOf(strength) > 0;
 
+// A strength no stronger than `most` (Medium by default): the study bubble never plays more than Medium, even when this device is set to Strong ("Haptics" in
+// docs/design/study-spelling.md).
+export const capStrength = (strength, most = 'medium') => (durationOf(strength) > durationOf(most) ? normalizeStrength(most) : normalizeStrength(strength));
+
 // The choice of this device, read at each key press (so a change in Settings applies at once). `storage`: a Storage-like object for a test.
 export function readStrength(storage = null) {
   try { return normalizeStrength(storage ? storage.getItem(HAPTICS_KEY) : localGet(HAPTICS_KEY)); } catch { return DEFAULT_STRENGTH; }

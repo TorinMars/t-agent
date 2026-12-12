@@ -229,6 +229,7 @@
     button into the translator notice. With `translator: false` the existing translator notice (`#h5-learn-level-no-translator`, Open Settings)
     stands where the button was; a level synced from another engine is still shown. An engine without the route (an older version) says the
     server's message in the card (`#h5-learn-level-error`) and the rest of the settings work.
+  - **Study with the handle** (in the Practice card after "Analyze my mistakes every week", `#h5-learn-study-with-handle`, `PUT /settings { study_with_handle }`, off by default, shown only when the server has the field; shared like the other learning settings): adds the Study button to the mouse handle's long-press fan, which opens a bubble for spelling the due words with letter tiles; its answers are real reviews ("Study spelling" in [study-spelling.md](study-spelling.md)). After a save the page tells the handle by the window event `h5-learn-settings` (`study-options.mjs`).
   - **WORDS FROM MY TRANSLATIONS** (`#h5-learn-pick-card`): the switch "Pick words from my translations" (`#h5-learn-pick-words`, `PUT /settings
     { pick_words }`, on unless the stored value is `false`; shared like the other learning settings), "Picked so far" with `#h5-learn-picked` "57
     words from 91 sentences · 12 skipped (you know them)" and "· 3 waiting" while `pending` > 0 (`pickedNote`; "—" when the counts could not be

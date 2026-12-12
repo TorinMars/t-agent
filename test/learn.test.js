@@ -20,7 +20,9 @@ const AUDIO = { audio_words: true, audio_sentences: true, audio_sentences_at: 's
   // The English coach's switches ("Views" and "Memory" in docs/design/learn-english-coach.md).
   coach_read_answers: true, coach_read_text: true, coach_memory: true, coach_economy: false, coach_engine: 'translator',
   // The voice that reads ("Bailian voice" in docs/design/learn-english-voice.md).
-  voice_engine: 'system', voice_id_bailian: 'Cindy_v3.1', voice_region: 'beijing', listen_days: 7 };
+  voice_engine: 'system', voice_id_bailian: 'Cindy_v3.1', voice_region: 'beijing', listen_days: 7,
+  // Study with the handle ("Study with the handle" in docs/design/study-spelling.md).
+  study_with_handle: false };
 const { createLearnRouter } = require('../routes/learn');
 const { STARTER_LISTS, STARTER_PER_DAY } = require('../services/learn-starter');
 const { TranslatorError } = require('../services/translator');
@@ -400,7 +402,7 @@ test('the summary and progress count words and retain previous sentence answers 
   await call('POST', `/cards/${w.id}/answer`, { mode: 'spell', grade: 'good', correct: true });
   await call('POST', `/cards/${old.id}/answer`, { mode: 'review', grade: 'hard', correct: true });
   assert.deepEqual((await call('GET', '/summary')).body, {
-    practice_kind: 'word', due: 0, new_per_day: 10, new_today: 1, new_left: 9, done_today: 2, minutes_today: 0, goal: 5, streak: 2, words: 2, sentences: 1, mistakes: 0,
+    practice_kind: 'word', due: 0, next_due_at: '2026-11-21T04:00:00.000Z', new_per_day: 10, new_today: 1, new_left: 9, done_today: 2, minutes_today: 0, goal: 5, streak: 2, words: 2, sentences: 1, mistakes: 0,
     collecting: true, starter: null, new_report: null, chats: 0,
     // Where the data is kept (services/learn-sync.js): a normal machine, nothing waiting.
     device: { company_computer: false, cache_only: false, home_name: null, home_online: null, waiting: 0, offline_copy_at: null },
@@ -440,9 +442,14 @@ test('settings: defaults, checks, and the starter list imported once with its wo
   assert.deepEqual((await call('GET', '/settings')).body, { collect: true, daily_goal: 20, starter: 'dev', ...AUDIO });
   for (const body of [{ daily_goal: 0 }, { daily_goal: 201 }, { daily_goal: 2.5 }, { collect: 'yes' }, { starter: 'medicine' }, { theme: 'dark' }, [],
     { audio_repeat: 4 }, { audio_pause: 0 }, { audio_speed: 'fast' }, { audio_words: 'on' }, { audio_sentences_at: 'never' }, { audio_stop_on_typing: 1 },
-    { new_per_day: 7 }, { new_per_day: '10' }, { new_per_day: 0 }]) {
+    { new_per_day: 7 }, { new_per_day: '10' }, { new_per_day: 0 }, { study_with_handle: 'on' }, { study_with_handle: 1 }]) {
     assert.equal((await call('PUT', '/settings', body)).status, 400, JSON.stringify(body));
   }
+  // "Study with the handle" is off by default, saved on its own and read back ("Study with the handle" in docs/design/study-spelling.md).
+  assert.equal((await call('GET', '/settings')).body.study_with_handle, false);
+  assert.equal((await call('PUT', '/settings', { study_with_handle: true })).body.study_with_handle, true);
+  assert.equal((await call('GET', '/settings')).body.study_with_handle, true);
+  assert.equal((await call('PUT', '/settings', { study_with_handle: false })).body.study_with_handle, false);
   // The audio settings are saved one at a time and read back.
   const audio = (await call('PUT', '/settings', { audio_repeat: 5, audio_pause: 1, audio_speed: 'slow', audio_sentences_at: 'after', audio_words: false, audio_stop_on_typing: false })).body;
   assert.deepEqual(audio, { collect: true, daily_goal: 20, starter: 'dev', ...AUDIO, audio_repeat: 5, audio_pause: 1, audio_speed: 'slow', audio_sentences_at: 'after', audio_words: false, audio_stop_on_typing: false });
@@ -458,6 +465,7 @@ test('settings: defaults, checks, and the starter list imported once with its wo
   assert.equal(first.starter, 'dev');
   assert.equal(first.new_today, 0, 'new today counts first answers, not imported cards');
   assert.equal(first.new_left, 10);
+  assert.equal(first.next_due_at, null, 'no learnt word is waiting: the study bubble says nothing is due and gives no time');
   assert.deepEqual((await call('POST', '/starter', { list: 'dev' })).body, { added: 0 }, 'already imported');
   clock.now = NOW + DAY;
   // Two days of starter words are due, but at most today's new words left (new_per_day 10) count.

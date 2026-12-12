@@ -1706,7 +1706,7 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
     // shows both versions, and offers the update.
     const openUpdate = async () => { await page.locator('#h5-header-more').click(); await page.locator('#h5-header-update').click(); };
     await page.locator('#h5-header-more').click();
-    assert.deepEqual(await page.locator('#h5-header-more-menu [role="menuitem"], #h5-header-more-menu [role="menuitemcheckbox"]').evaluateAll(items => items.map(el => el.id)), ['h5-term-width', 'h5-mouse-ball-program', 'h5-header-vscode', 'h5-refresh', 'h5-header-update'], 'More: Terminal width, the mouse ball switch (touch input), Open in VS Code, Refresh the page, Update; the session actions are in the row menu');
+    assert.deepEqual(await page.locator('#h5-header-more-menu [role="menuitem"], #h5-header-more-menu [role="menuitemcheckbox"]').evaluateAll(items => items.map(el => el.id)), ['h5-term-width', 'h5-mouse-ball-program', 'h5-mouse-handle-shown', 'h5-handle-fan-switch', 'h5-header-vscode', 'h5-refresh', 'h5-header-update'], 'More: Terminal width, the mouse ball switch (touch input), the two handle switches (Show the mouse handle, Long press shows all actions), Open in VS Code, Refresh the page, Update; the session actions are in the row menu');
     await page.locator('#h5-header-update').click();
     await page.locator('#h5-update-dialog [role="dialog"]').waitFor({ state: 'visible' });
     assert.equal(await page.locator('#h5-update-dialog [role="dialog"]').getAttribute('aria-modal'), 'true');

@@ -28,6 +28,7 @@ const { createRunLog } = require('../lib/attention-run-log');
 const { bootId } = require('../lib/boot-id');
 const terminalRestore = require('../lib/terminal-restore');
 const agentBackends = require('../lib/agent-backends');
+const claudeBackground = require('../lib/claude-background');
 
 // Shell notebooks (docs/design/shell-notebook.md): a task_terminals row with agent 'notebook' is a notebook, not a terminal. Its shell (the kernel) is
 // run by services/notebook-kernels.js, which registers itself here when it is first used; the feeds below then include running cells. Nothing in
@@ -769,6 +770,14 @@ function newSessionFlags(taskId, backend) {
   }
 }
 
+// A Claude session that runs in the background (`claude --bg`) is refused by `--resume`: the terminal types `claude attach <id>` for it ("Sessions that run in
+// the background" in docs/design/terminals.md). The command, or null (not a background session, or not known: the resume command is typed as before).
+function backgroundAttach(agent, sessionId) {
+  if (agent !== 'claude' || !sessionId) return null;
+  const command = claudeBackground.attachCommand(sessionId, { user: resolveTerminalUser().user });
+  return command ? ownClaude(command) : null;
+}
+
 function reopenCommand(taskId, id, workDir, peer = peerFsOn()) {
   const row = id === 'default' ? null : db.prepare('SELECT agent, agent_session_id, backend, fork_from FROM task_terminals WHERE task_id = ? AND terminal_id = ?').get(taskId, id);
   if (!row || !KNOWN_AGENTS.has(row.agent)) return null;
@@ -777,6 +786,8 @@ function reopenCommand(taskId, id, workDir, peer = peerFsOn()) {
   const typed = command => withSessionHook(row.agent, withSessionName(row.agent, command, name), peer);
   // A session that has not started yet is a new one: it gets the saved defaults. A resume (below) never does.
   if (!row.agent_session_id) return typed(`${startupCommand(row.agent)}${row.agent === 'claude' ? newSessionFlags(taskId, backend) : ''}`);
+  const attach = backgroundAttach(row.agent, row.agent_session_id);
+  if (attach) return attach;
   const exists = agentSessionExists(row.agent, workDir, sessionHome(row.agent), row.agent_session_id);
   if (exists) return typed(`${startupCommand(row.agent, row.agent_session_id)}${resumeModelFlag(row.agent, row.agent_session_id, workDir, backend)}`);
   // A fork that never got to write its own transcript (the server restarted before its first start) is copied again from its source; without the source it starts new.
@@ -1213,7 +1224,7 @@ function getOrCreateSession(ownerTaskId, workDir, dirWarning, id = 'default', op
   // The first start of a new terminal types the command made at creation, with the Official model flag of a resumed session; a later
   // start (a restart, the restore) types what reopenCommand makes from the row.
   const startup = pending
-    ? withSessionHook(pending.agent, withSessionName(pending.agent, `${pending.command}${pending.resumeId ? resumeModelFlag(pending.agent, pending.resumeId, workDir, terminalBackend(ownerTaskId, id)) : ''}`, name), peer)
+    ? (pending.resumeId && pending.command === startupCommand(pending.agent, pending.resumeId) && backgroundAttach(pending.agent, pending.resumeId)) || withSessionHook(pending.agent, withSessionName(pending.agent, `${pending.command}${pending.resumeId ? resumeModelFlag(pending.agent, pending.resumeId, workDir, terminalBackend(ownerTaskId, id)) : ''}`, name), peer)
     : reopenCommand(ownerTaskId, id, workDir, peer);
   pendingStartup.delete(taskId);
   if (startup) pty.write(`${startup}\r`);
@@ -1759,7 +1770,8 @@ function agentResumable(s, agent) {
     if (!row || !row.agent_session_id) return false;
     const task = db.prepare('SELECT id, work_dir FROM tasks WHERE id = ?').get(s.taskId);
     const dir = task && (terminalWorkDir(task, s.terminalId) || os.homedir());
-    return Boolean(dir) && fs.existsSync(dir) && agentSessionExists(agent, dir, sessionHome(agent), row.agent_session_id);
+    // A session that runs in the background is brought back by `claude attach`, whatever its transcript's place.
+    return Boolean(dir) && fs.existsSync(dir) && (agentSessionExists(agent, dir, sessionHome(agent), row.agent_session_id) || Boolean(backgroundAttach(agent, row.agent_session_id)));
   } catch { return false; }
 }
 

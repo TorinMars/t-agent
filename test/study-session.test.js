@@ -3,7 +3,9 @@
 // nothing, the end of a round and the empty state read the summary, the haptics are named for each event. Fake parts (api, timer, haptics): no browser.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 const { pathToFileURL } = require('node:url');
 
 const dir = path.join(__dirname, '..', 'scripts', 'h5-shell');
@@ -150,4 +152,19 @@ test('nothing due: the empty state has the next due time; a word that needs a se
   assert.equal(session.getState().phase, 'empty', 'still nothing in this fake deck');
   session.close();
   assert.equal(session.getState().phase, 'idle', 'a closed empty state is gone: the next opening reads the queue again');
+});
+
+// The two fallback messages of the session (shown when a failure carries no text of its own) are English literals: the page translates what is on the screen by
+// its dictionary, so each needs its Chinese entry ("Interface language" in docs/design/interface-language.md).
+test('the fallback messages of the session have Chinese text in the dictionaries', () => {
+  const root = path.join(__dirname, '..');
+  const keys = new Set();
+  const sandbox = { I18n: { add: map => Object.keys(map).forEach(key => keys.add(key)) } };
+  sandbox.window = sandbox;
+  vm.createContext(sandbox);
+  for (const file of ['i18n-zh-ui.js', 'i18n-zh-server.js', 'i18n-zh-extra.js']) vm.runInContext(fs.readFileSync(path.join(root, 'public', 'js', file), 'utf8'), sandbox);
+  const source = fs.readFileSync(path.join(dir, 'study-session.mjs'), 'utf8');
+  const literals = [...source.matchAll(/deps\.notify\([^;]*?: '([^']+)'\)/g)].map(match => match[1]);
+  assert.deepEqual(literals, ['Could not save your answer.', 'Could not add new words.']);
+  for (const text of literals) assert.ok(keys.has(text), `"${text}" has Chinese text in public/js/i18n-zh-ui.js`);
 });

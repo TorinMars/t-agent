@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
 import Checkbox from '@mui/material/Checkbox';
 import CircularProgress from '@mui/material/CircularProgress';
 import Typography from '@mui/material/Typography';
-import { api, t, Pill } from './common.jsx';
+import { api, t, tfill, Pill } from './common.jsx';
 import { errorLabel as engineErrorLabel } from './engine-errors.mjs';
 import { readLinks } from './service-links-read.mjs';
+import { checkFailureKind, checkFailureText, lastCheckedText, withinLimit } from './update-check-failure.mjs';
 
 // "Also update" in the Update dialog (Update.jsx): the connected services (the rows of /api/remote-servers) updated together with this machine.
 // Each is checked when the dialog opens (`POST /api/remote-servers/:id/check-update`, all at once, apart from this machine's check). A service with an
@@ -17,8 +19,12 @@ import { readLinks } from './service-links-read.mjs';
 // "Update all" (`startAll`) asks every engine with an update, this machine included, to update by itself under its own idle rule
 // (`POST /api/system/update-when-idle`, `POST /api/remote-servers/:id/update-when-idle`); each row then follows its engine's wait for idle sessions while the
 // dialog is open ("Update all" in docs/design/update-check-and-versions.md). The list also has this machine's row (`here`), in name order.
+// A check that fails ends the row's "Checking…" with a line that says whether GitHub could be reached from that engine, and a "Try again" button that checks that
+// engine alone (`retry`); the versions and "Update available" of its last good result stay ("A check that fails" in docs/design/update-check-and-versions.md).
+// The page also stops waiting for the answer of a check after CHECK_WAIT_MS, so no row can stay on "Checking…" for ever.
 
 const WAIT_MS = 12 * 60_000;
+const CHECK_WAIT_MS = 160_000; // a little more than the 150 s the server waits for an engine's check
 const POLL_MS = 2000;
 const IDLE_POLL_MS = 5000; // "Update all": an engine may wait for idle terminals for hours, so its row reads less often (and only while the dialog is open)
 const LOCAL = 'local';
@@ -49,8 +55,27 @@ export function classify(status) {
   if (status.status === 'local_newer') return { ...base, phase: 'unavailable', reason: 'Current version is newer' };
   if (status.status === 'updating') return { ...base, phase: 'unavailable', reason: 'Already updating' };
   if (status.status === 'restart_pending') return { ...base, phase: 'unavailable', reason: 'Service restart needed' };
+  const kind = status.status === 'failed' ? checkFailureKind(status.error) : null;
+  if (kind) return checkFailedRow(base, kind, status);
   if (status.status === 'blocked' || status.status === 'failed') return { ...base, phase: 'unavailable', reason: status.error ? statusError(status) : status.status === 'blocked' ? 'Update blocked' : 'Check failed' };
   return { ...base, phase: 'unavailable', reason: 'Check failed' };
+}
+
+// The row of an engine whose check failed. `status` is what the engine kept of its last good result, when it sent it.
+function checkFailedRow(base, kind, status) {
+  const good = (status && status.last_good_status) || '';
+  return {
+    ...base, phase: 'check_failed', kind, available: good === 'available', checkedAt: (status && status.last_checked_at) || null,
+    current: base.current || versionOf(status), target: base.target || (status && status.remote_version) || '',
+  };
+}
+// A check that ended with an error of the request: the engine's own code (a 502 with the code), or no answer in time.
+function failedCheckRow(error) {
+  const code = (error && error.message) || '';
+  const kind = checkFailureKind(code);
+  const left = error && error.data && error.data.status;
+  if (kind) return checkFailedRow({ current: '', target: '' }, kind, left);
+  return { phase: 'unavailable', reason: failedReason(error), checked: false };
 }
 
 // "Update all": the row of an engine that was asked to update when idle, from its update-status; null when it was not asked (or nothing is left).
@@ -105,18 +130,28 @@ export function useLinkedUpdates(open = true, describe = () => '') {
     const list = Array.isArray(servers) ? servers.filter(server => server && server.id !== undefined && server.id !== null) : [];
     const linked = new Set((links || []).filter(link => link.state !== 'revoked').map(link => link.remote_server_id));
     setRows(list.map(server => ({ id: server.id, name: server.name || `#${server.id}`, linked: linked.has(server.id), phase: 'checking', checked: false })));
-    await Promise.all(list.map(async server => {
-      try {
-        const status = await api('POST', `/api/remote-servers/${server.id}/check-update`, {});
-        const row = classify(status);
-        // Asked to update when idle before (here or on another device): the row shows how far it is, from the engine's own state.
-        const asked = row.phase === 'ready' ? idleProgress(status, row.target, describeRef.current) : null;
-        setRow(gen, server.id, previous => ({ ...row, ...(asked || {}), checked: row.phase === 'ready' && !asked && previous.linked }));
-        if (asked && asked.phase === 'waiting') followIdle(gen, server.id, row.target);
-      } catch (error) {
-        setRow(gen, server.id, { phase: 'unavailable', reason: failedReason(error), checked: false });
-      }
-    }));
+    await Promise.all(list.map(server => checkOne(gen, server.id)));
+  };
+
+  // One engine's check; its row ends in "ready", "unavailable" or "check_failed" whatever the answer (or the lack of it).
+  const checkOne = async (gen, id) => {
+    try {
+      const status = await withinLimit(api('POST', `/api/remote-servers/${id}/check-update`, {}), CHECK_WAIT_MS);
+      const row = classify(status);
+      // Asked to update when idle before (here or on another device): the row shows how far it is, from the engine's own state.
+      const asked = row.phase === 'ready' ? idleProgress(status, row.target, describeRef.current) : null;
+      setRow(gen, id, previous => ({ ...row, ...(asked || {}), checked: row.phase === 'ready' && !asked && previous.linked }));
+      if (asked && asked.phase === 'waiting') followIdle(gen, id, row.target);
+    } catch (error) {
+      setRow(gen, id, failedCheckRow(error));
+    }
+  };
+
+  // "Try again" of a row whose check failed: that engine alone is checked again.
+  const retry = id => {
+    const gen = generation.current;
+    setRow(gen, id, { phase: 'checking', kind: null, available: false, checked: false });
+    void checkOne(gen, id);
   };
 
   const toggle = (id, checked) => setRows(all => all.map(row => (row.id === id && row.phase === 'ready' ? { ...row, checked } : row)));
@@ -206,7 +241,7 @@ export function useLinkedUpdates(open = true, describe = () => '') {
   const selected = (rows || []).filter(row => row.phase === 'ready' && row.checked).length;
   // Engines "Update all" would ask: the other ones here (this machine is the dialog's to count).
   const updatable = (rows || []).filter(row => row.phase === 'ready' && !row.note).length;
-  return { rows, local, load, toggle, start, startAll, selected, updatable };
+  return { rows, local, load, retry, toggle, start, startAll, selected, updatable };
 }
 
 // The text of a row after "Update now".
@@ -224,6 +259,7 @@ const BOX = 44; // the checkbox and the spinner take the same room, so every nam
 
 // The pill at the right of a row (as in Settings → Connection): what the engine's version is, before anything was started.
 function pillOf(row) {
+  if (row.phase === 'check_failed') return row.available ? { tone: 'warning', label: 'Update available' } : null; // the last good result stays
   if (row.phase === 'ready') return { tone: 'warning', label: 'Update available' };
   if (row.phase === 'unavailable' && row.reason === 'Up to date') return { tone: 'success', label: 'Up to date' };
   if (row.phase === 'done') return { tone: 'success', label: 'Up to date' };
@@ -231,16 +267,20 @@ function pillOf(row) {
 }
 
 // `choose`: the checkbox of "Update now" (only while this machine has an update of its own to take the others along).
-function LinkedRow({ row, locked, choose, onToggle }) {
+function LinkedRow({ row, locked, choose, onToggle, onRetry }) {
   const inputId = `h5-update-linked-${row.id}`;
   const greyed = row.phase === 'unavailable';
   const versions = row.current && row.target && row.current !== row.target ? `${row.current} → ${row.target}` : row.current || '';
   const pill = pillOf(row);
-  const line = row.phase === 'checking' ? t('Checking…')
+  const failed = row.phase === 'check_failed';
+  // The last good result of an engine whose check failed: its versions and the time of that check.
+  const last = failed ? [versions, lastCheckedText(row.checkedAt, tfill)].filter(Boolean).join(' · ') : '';
+  const line = failed ? checkFailureText(row.kind, row.name, tfill)
+    : row.phase === 'checking' ? t('Checking…')
     : row.phase === 'ready' ? [versions, row.note ? t(row.note) : ''].filter(Boolean).join(' · ')
       : greyed ? [pill ? '' : t(row.reason), row.current].filter(Boolean).join(' · ') // the pill already says "Up to date"
         : progressText(row);
-  const tone = row.phase === 'done' ? 'success.main' : row.phase === 'failed' || row.phase === 'timeout' ? 'error' : 'text.secondary';
+  const tone = row.phase === 'done' ? 'success.main' : row.phase === 'failed' || row.phase === 'timeout' || failed ? 'error' : 'text.secondary';
   const busy = row.phase === 'checking' || row.phase === 'starting' || row.phase === 'accepted' || row.phase === 'updating' || row.phase === 'asking' || row.phase === 'waiting';
   const box = row.phase === 'ready' && choose;
   return (
@@ -259,7 +299,9 @@ function LinkedRow({ row, locked, choose, onToggle }) {
           {row.linked ? <Typography component="span" variant="caption" color={greyed ? 'text.disabled' : 'text.secondary'} sx={{ flexShrink: 0 }}>{t('Linked')}</Typography> : null}
         </Box>
         <Typography className="h5-update-linked-state" variant="body2" color={greyed ? 'text.disabled' : tone} sx={{ overflowWrap: 'anywhere' }} translate={row.phase === 'ready' && !row.note ? 'no' : undefined}>{line}</Typography>
+        {last ? <Typography className="h5-update-linked-last" variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{last}</Typography> : null}
       </Box>
+      {failed && onRetry ? <Button className="h5-update-linked-retry" size="small" onClick={() => onRetry(row.id)} sx={{ flexShrink: 0 }}>{t('Try again')}</Button> : null}
       {pill ? <Pill className="h5-update-linked-pill" tone={pill.tone} label={t(pill.label)} sx={{ flexShrink: 0, ml: 1 }} /> : null}
     </Box>
   );
@@ -271,6 +313,7 @@ function localRow(here, local) {
   const base = { id: LOCAL, name: here.name, linked: false, current: status.local_version || '', target: status.remote_version || '' };
   if (local) return { ...base, ...local };
   if (here.updating) return { ...base, phase: 'updating', message: 'Updating…' };
+  if (!here.status && here.error) return { ...base, phase: 'check_failed', kind: here.error, available: false }; // the check failed and left no state: never "Checking…" for ever
   if (!here.status) return { ...base, phase: 'checking' };
   const asked = status.status === 'available' ? idleProgress(status, base.target, here.describe || (() => '')) : null;
   if (asked) return { ...base, ...asked };
@@ -281,14 +324,14 @@ function localRow(here, local) {
 // The list in the dialog; nothing when there is no other service. `here`: { name, status, updating, describe } of this machine, drawn in name order.
 // `choose`: the rows of services with an update have the checkbox of "Update now".
 export function LinkedList({ linked, locked, here = null, choose = true }) {
-  const { rows, toggle } = linked;
+  const { rows, toggle, retry } = linked;
   if (!rows || !rows.length) return null;
   const all = here ? [...rows, localRow(here, linked.local)].sort((a, b) => String(a.name).localeCompare(String(b.name))) : rows;
   return (
     <Box id="h5-update-linked" component="section" aria-labelledby="h5-update-linked-title" sx={{ mt: 1.5, pt: 1, borderTop: 1, borderColor: 'divider' }}>
       <Typography id="h5-update-linked-title" variant="subtitle2" component="h3" sx={{ m: 0 }}>{t(here ? 'Engines' : 'Also update')}</Typography>
       <Box component="ul" aria-live="polite" sx={{ listStyle: 'none', m: 0, p: 0 }}>
-        {all.map(row => <LinkedRow key={row.id} row={row} locked={locked} choose={choose && row.id !== LOCAL} onToggle={toggle} />)}
+        {all.map(row => <LinkedRow key={row.id} row={row} locked={locked} choose={choose && row.id !== LOCAL} onToggle={toggle} onRetry={row.id === LOCAL ? null : retry} />)}
       </Box>
     </Box>
   );

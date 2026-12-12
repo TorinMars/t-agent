@@ -13,7 +13,7 @@ import MenuItem from '@mui/material/MenuItem';
 import Paper from '@mui/material/Paper';
 import Typography from '@mui/material/Typography';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
-import { DeviceName, Pill, Reveal, api, confirmAsk, deviceText, errorText, named, t } from './common.jsx';
+import { DeviceName, Pill, Reveal, api, confirmAsk, deviceText, errorText, named, t, tfill } from './common.jsx';
 import { Actions, EngineDialog, Feedback, Field, Group, Hint, Section, SubHeading, SwitchRow, digitsOnly, failure, useFeedback } from './Form.jsx';
 import { Icon } from './Icons.jsx';
 import { ServiceLinksSection, UnlinkDialog, linkEngineKey, readLinks } from './ServiceLinks.jsx';
@@ -34,6 +34,7 @@ import { orderDevices } from './device-order.mjs';
 import { InTab, LocalOnly, refreshDeviceTargets, useDeviceTarget, useDeviceTargets } from './DeviceTarget.jsx';
 import { tierBlock, tierCaption, tierHome } from './device-target.mjs';
 import { errorLabel } from './engine-errors.mjs';
+import { checkFailureKind, checkFailureText, lastCheckedText, withinLimit } from './update-check-failure.mjs';
 
 // Settings "Engines", "Connection details" and "Environment" (`DeviceGroups`, one set of data for the three; these were the groups "Info" and "Connection" before the Settings home with four sections, "The Settings home" in docs/design/apps-and-navigation.md: Engines holds the main engine, the card of the device of the tab, the device list, linking, file access, sign-in, the working directory and Claude Code; Connection details the public address and the folded Advanced part; Environment the table of the tools. Before the sheet was sorted into Shared and device groups the one group was "Devices", and before it
 // "Engines", "Linked services", "Rules and skills sync" and "Remote service"). Info, top to bottom: the card of the device of the tab (its name, version, "Company computer", Restart,
@@ -273,9 +274,15 @@ function UpdateDialog({ state, server, onClose, onUpdated }) {
     setView({ phase: 'checking' });
     setLog('');
     try {
-      const status = await api('POST', `/api/remote-servers/${server.id}/check-update`, {});
+      const status = await withinLimit(api('POST', `/api/remote-servers/${server.id}/check-update`, {}), 160_000);
       if (alive.current) setView({ phase: 'result', status });
-    } catch (error) { if (alive.current) setView({ phase: 'error', message: errorLabel(codeOf(error)) }); }
+    } catch (error) {
+      if (!alive.current) return;
+      // A check that failed says whether GitHub could be reached from that engine and keeps the last good result under it (update-check-failure.mjs).
+      const kind = checkFailureKind(codeOf(error));
+      if (kind) setView({ phase: 'error', kind, message: checkFailureText(kind, server.name, tfill), status: (error.data && error.data.status) || null });
+      else setView({ phase: 'error', message: errorLabel(codeOf(error)) });
+    }
   };
   useEffect(() => { if (server) void check(); else clearTimeout(timer.current); }, [server]);
   const wait = target => {
@@ -325,7 +332,7 @@ function UpdateDialog({ state, server, onClose, onUpdated }) {
       state={state} id="h5-engine-update" title={title} open={Boolean(server)} onClose={onClose} locked={locked}
       actions={<>
         <Button id="h5-engine-update-close" disabled={locked} onClick={onClose}>{t('Close')}</Button>
-        {['result', 'error', 'failed', 'timeout'].includes(view.phase) ? <Button id="h5-engine-update-check" onClick={() => void check()}>{t('Check again')}</Button> : null}
+        {['result', 'error', 'failed', 'timeout'].includes(view.phase) ? <Button id="h5-engine-update-check" onClick={() => void check()}>{t(view.phase === 'error' && view.kind ? 'Try again' : 'Check again')}</Button> : null}
         {view.phase === 'result' && canApply ? <Button id="h5-engine-update-apply" onClick={() => void apply()}>{t('Update now')}</Button> : null}
       </>}
     >
@@ -333,6 +340,11 @@ function UpdateDialog({ state, server, onClose, onUpdated }) {
         <Box id="h5-engine-update-state" role="status" sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}><CircularProgress size={20} /><span>{t('Asking the remote engine to check GitHub for updates…')}</span></Box>
       ) : null}
       {view.phase === 'error' ? <Typography id="h5-engine-update-state" role="alert" color="error">{t(view.message)}</Typography> : null}
+      {view.phase === 'error' && view.kind && view.status && view.status.last_checked_at ? (
+        <Typography id="h5-engine-update-last-good" variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+          {[updateVersion(view.status) !== 'Unknown' ? `${updateVersion(view.status)}${view.status.last_good_status === 'available' && view.status.remote_version ? ` → ${view.status.remote_version} · ${t('Update available')}` : ''}` : '', lastCheckedText(view.status.last_checked_at, tfill)].filter(Boolean).join(' · ')}
+        </Typography>
+      ) : null}
       {view.phase === 'result' && status ? (
         <Box id="h5-engine-update-result" sx={{ display: 'flex', flexDirection: 'column', gap: 0.75 }}>
           {/* The warning stands above "Update now": one step, no second confirmation. */}

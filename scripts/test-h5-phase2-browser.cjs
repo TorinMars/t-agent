@@ -88,6 +88,7 @@ async function openPage(browser, { viewport, touch }) {
         if (server.checkOffline) { Object.assign(row, { status: 'offline', last_error: 'REMOTE_TIMEOUT' }); return json({ error: 'REMOTE_TIMEOUT', server: row }, 502); }
         Object.assign(row, { status: 'online', last_error: null }); return json(row);
       }
+      if (rest === '/check-update' && server.checkUpdateError) return json({ error: server.checkUpdateError, status: { status: 'failed', error: server.checkUpdateError, local_version: row.remote_version, remote_version: '2.88.0', last_good_status: 'available', last_checked_at: new Date(Date.now() - 3 * 3600_000).toISOString() } }, 502);
       if (rest === '/check-update') return json({ status: 'available', local_version: row.remote_version, remote_version: '2.88.0', install_type: 'git', update_ref: 'main', remote_manifest: { release_url: 'https://github.com/o/r/releases/tag/v2.88.0' } });
       if (rest === '/apply-update') { server.remoteUpdate = [{ status: 'updating', stage: 'installing', message: 'Installing dependencies', local_version: row.remote_version, log: [{ at: 1, text: 'npm ci' }] }, 'down', { status: 'current', local_version: '2.88.0', log: [{ at: 1, text: 'npm ci' }, { at: 2, text: 'restarted' }] }]; return json({ accepted: true }, 202); }
       if (rest === '/update-status') {
@@ -303,8 +304,17 @@ async function checkEngines(page, label, touch) {
   await engineAction(page, 7, 'h5-engine-check');
   await row.locator('.h5-engine-status', { hasText: 'Online' }).waitFor();
 
-  // Update a remote Engine: check, confirm, follow the progress while it restarts, and see the new version.
+  // A check that fails says whether GitHub could be reached from that Engine (no spinner left), keeps its last good result, and Try again asks again.
+  server.checkUpdateError = 'UPDATE_CHECK_NETWORK';
   await engineAction(page, 7, 'h5-engine-update');
+  await page.locator('#h5-engine-update-state[role="alert"]').waitFor();
+  assert.equal(await page.locator('#h5-engine-update-state').textContent(), "Can't reach GitHub from Cloud box. Check the network or proxy of that computer.");
+  assert.equal(await page.locator('#h5-engine-update .MuiCircularProgress-root').count(), 0, 'no spinner left after the failure');
+  assert.match(await page.locator('#h5-engine-update-last-good').textContent(), /→ 2\.88\.0 · Update available · Last checked 3 h ago$/);
+  assert.equal(await page.locator('#h5-engine-update-check').textContent(), 'Try again');
+  server.checkUpdateError = null;
+  await page.locator('#h5-engine-update-check').click();
+  // Update a remote Engine: check, confirm, follow the progress while it restarts, and see the new version.
   await page.locator('#h5-engine-update-apply').waitFor();
   assert.equal(await page.locator('#h5-engine-update-latest').textContent(), '2.88.0');
   assert.equal(await page.locator('#h5-engine-update-install').textContent(), 'Git fast-forward update');

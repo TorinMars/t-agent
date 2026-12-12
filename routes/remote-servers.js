@@ -295,7 +295,10 @@ router.post('/:id/check-update', async (req, res) => {
     remoteUpdates.syncServerVersion(db, row.id, status);
     res.json(status);
   } catch (error) {
-    res.status(error.statusCode || 502).json({ error: safeError(error) });
+    // A check that failed on the engine (UPDATE_CHECK_NETWORK, UPDATE_CHECK_FAILED, or the code of an older engine) comes with the status it kept: the page shows
+    // its last good result next to the failure.
+    const kept = error.peerBody && error.peerBody.status && typeof error.peerBody.status === 'object' ? error.peerBody.status : null;
+    res.status(error.statusCode || 502).json({ error: safeError(error), ...(kept ? { status: kept } : {}) });
   }
 });
 

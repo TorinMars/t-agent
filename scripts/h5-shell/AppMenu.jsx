@@ -8,7 +8,7 @@ import { menuItems } from './all-apps-model.mjs';
 import { createAppActions } from './apps-actions.mjs';
 import { appsQuery } from './android-apps.mjs';
 
-// An app's menu ("The search and command bar" and "Built in step 5" in docs/design/apps-and-navigation.md): Open, Pin to bar or rail (Unpin when it is pinned), the app's settings
+// An app's menu ("The search and command bar" and "Built in step 5" in docs/design/apps-built-steps-1-5.md): Open, Pin to bar or rail (Unpin when it is pinned), the app's settings
 // and Turn off, from `menuItems` of all-apps-model.mjs. The same menu opens from a tile of All apps (AllApps.jsx) and from a result row of the search and command bar
 // (CommandBar.jsx): by touch and hold, a right click, the ⋯ button, and Cmd or Ctrl+P on the selected row. `onPick(id)` gets the item's id (open, pin, unpin, settings, off, on).
 export function AppMenu({ anchorEl, open, app, wide, onClose, onPick }) {

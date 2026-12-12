@@ -499,7 +499,7 @@ test('the main engine\'s table: a read and a write with `on` are core, a write w
   assert.deepEqual(mirror.splitWrite(mirror.coreEntry('PUT', '/api/apps/maps'), { on: true }), { main: { on: true }, rest: null });
 });
 
-// ---- The first pin, from use ("Usage decides" and "Built in step 6" in docs/design/apps-and-navigation.md) ----
+// ---- The first pin, from use ("Usage decides" and "Built in step 6" in docs/design/apps-built-steps-6-11.md) ----
 
 const DAY = 24 * 60 * 60 * 1000;
 // An engine that seeds the first pin: its database has the usage time table (only the columns the seed reads).

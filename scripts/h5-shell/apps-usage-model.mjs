@@ -1,4 +1,4 @@
-// "Not opened in 30 days" ("Usage decides" and "Built in step 11" in docs/design/apps-and-navigation.md; AllApps.jsx, AppPage.jsx): which apps the page marks and suggests to turn off.
+// "Not opened in 30 days" ("Usage decides" and "Built in step 11" in docs/design/apps-built-steps-6-11.md; AllApps.jsx, AppPage.jsx): which apps the page marks and suggests to turn off.
 // Pure: no React and no requests. The input is the rows of `appRows` (command-index.mjs) and the answer of `GET /api/usage-time/summary?range=30d`.
 //
 // An app is marked only when all of these hold, so a mark is never a guess:

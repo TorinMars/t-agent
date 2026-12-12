@@ -242,7 +242,7 @@ async function openTerminal(page, title = 'Terminal 1') {
 }
 async function toSettings(page) { await closeTasks(page); await tap(page, '#h5-bnav-settings'); await page.locator('#h5-settings').waitFor(); await settled(page); }
 async function toAttention(page) { await closeTasks(page); await tap(page, '#h5-attention'); await page.locator('#h5-attention-sheet .h5-attention-row').first().waitFor(); await settled(page); }
-// The bar shows the first pin only ("Built in step 6" in docs/design/apps-and-navigation.md): a screen pins the app it taps.
+// The bar shows the first pin only ("Built in step 6" in docs/design/apps-built-steps-6-11.md): a screen pins the app it taps.
 const pinOnBar = (page, id) => page.evaluate(app => window.H5UI.set({ appPins: [app] }), id);
 async function toLearn(page) { await closeTasks(page); await pinOnBar(page, 'learn'); await tap(page, '#h5-bnav-learn'); await page.locator('#h5-learn-due').waitFor(); await settled(page); }
 

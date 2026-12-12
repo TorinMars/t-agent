@@ -1065,7 +1065,7 @@
   ui.actions.settingsInApp = () => Boolean(appSettingsHandler());
   // The Android-only apps (T-Music, VPN, Skip ads, Floating ball: native screens of the Android app; All apps, search and Manage apps list them inside the app, scripts/h5-shell/android-apps.mjs):
   // a tap posts `openApp:<registry id>` to the `tagentApp` listener and the app opens the screen. Only an app that says so in its user agent (`T-AgentApps/1`) knows the message; an older
-  // build of the app gets `settings` instead (App settings lists the same four), and a page outside the app opens the page's own Settings ("Built in step 10" in docs/design/apps-and-navigation.md).
+  // build of the app gets `settings` instead (App settings lists the same four), and a page outside the app opens the page's own Settings ("Built in step 10" in docs/design/apps-built-steps-6-11.md).
   const appHasApps = () => /(^|\s)T-AgentApps\/\d+/.test(String((window.navigator && window.navigator.userAgent) || ''));
   ui.actions.openNativeApp = id => {
     const app = typeof OpenLink !== 'undefined' ? OpenLink.appHandler(window, 'tagentApp') : null;
@@ -1083,7 +1083,7 @@
     const leave = options && options.confirmed === true ? true : ui.settingsLeave ? ui.settingsLeave() : true;
     if (leave === true) close(); else void leave.then(ok => { if (ok) close(); });
   };
-  // The one open app (`state.app = { id, target }`, store.mjs `openApp` / `closeApp`; "Built in step 2" in docs/design/apps-and-navigation.md): Learn, Prototypes, Mail and the
+  // The one open app (`state.app = { id, target }`, store.mjs `openApp` / `closeApp`; "Built in step 2" in docs/design/apps-built-steps-1-5.md): Learn, Prototypes, Mail and the
   // mind maps. Opening one closes the one that is open, through its own close action.
   const openApp = (id, target) => ui.openApp(id, target);
   const closeApp = id => ui.closeApp(id);
@@ -1119,7 +1119,7 @@
     openApp('mail', id ? { id, seq: ++mailSeq } : null);
   };
   ui.actions.closeMail = () => closeApp('mail');
-  // The Usage time and Memories apps (scripts/h5-shell/UsageTimeApp.jsx, MemoriesApp.jsx; "Built in step 9" in docs/design/apps-and-navigation.md): the Time view and the Memories view, dialogs over
+  // The Usage time and Memories apps (scripts/h5-shell/UsageTimeApp.jsx, MemoriesApp.jsx; "Built in step 9" in docs/design/apps-built-steps-6-11.md): the Time view and the Memories view, dialogs over
   // the page with no target. They open from All apps, the search and command bar and a pin; recording of time goes on when an app is off. A column pane has no such page.
   ui.actions.openUsageTime = () => { if (!PANE) openApp('usage-time'); };
   ui.actions.closeUsageTime = () => closeApp('usage-time');
@@ -4039,7 +4039,7 @@
     if (document.querySelector('dialog[open]') || ui.get().copyText !== null) return;
     event.preventDefault();
     event.stopPropagation();
-    // The top page: the search and command bar ("Built in step 4" in docs/design/apps-and-navigation.md; it finds apps, sessions, tasks and settings); a column keeps the task list's search.
+    // The top page: the search and command bar ("Built in step 4" in docs/design/apps-built-steps-1-5.md; it finds apps, sessions, tasks and settings); a column keeps the task list's search.
     if (!PANE && ui.actions.toggleCommandBar) { ui.actions.toggleCommandBar({ how: 'key' }); return; }
     ui.actions.openTasks();
     const focusSearch = (tries = 0) => {

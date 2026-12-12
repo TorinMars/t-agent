@@ -96,7 +96,7 @@ test('shallowEqual compares one level with Object.is', async () => {
   assert.equal(shallowEqual(null, {}), false);
 });
 
-// "Built in step 2" in docs/design/apps-and-navigation.md: `state.app = { id, target }` is the one open app; opening one closes the one that was open.
+// "Built in step 2" in docs/design/apps-built-steps-1-5.md: `state.app = { id, target }` is the one open app; opening one closes the one that was open.
 // The actions are the ones h5.js registers (openLearn, closeLearn …), written here in the same shape on top of `openApp` / `closeApp`.
 async function appStore() {
   const { createStore, initialState } = await load();

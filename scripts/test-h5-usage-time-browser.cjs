@@ -212,7 +212,7 @@ async function closeApp(page) {
 }
 
 // Since step 9 the Buttons and the recording switches are in Advanced › Usage recording (`buttons`), the Time view is the app Usage time (`time`) and the Memories view the app Memories
-// (`memories`): dialogs over the page ("Built in step 9" in docs/design/apps-and-navigation.md). Opens the place; an app that is open closes first.
+// (`memories`): dialogs over the page ("Built in step 9" in docs/design/apps-built-steps-6-11.md). Opens the place; an app that is open closes first.
 async function showPart(page, tab) {
   await closeApp(page);
   if (await page.locator('.h5-app-page').count()) {
@@ -397,7 +397,7 @@ async function checkMemories(page, server, { touch, wide }) {
   await page.waitForFunction(() => !window.H5UI.get().settingsOpen && !window.H5UI.get().app);
 }
 
-// The apps Usage time and Memories as screens of their own ("Built in step 9" in docs/design/apps-and-navigation.md): one app open at a time over the page, a header with the name, a way
+// The apps Usage time and Memories as screens of their own ("Built in step 9" in docs/design/apps-built-steps-6-11.md): one app open at a time over the page, a header with the name, a way
 // back and App settings, which opens the app's page of the Settings home; the recording switches are in Advanced.
 async function checkApps(page, server, { touch, wide }) {
   for (const [id, open, close, pageId, title] of [['usage-time', 'openUsageTime', 'closeUsageTime', '#h5-usage-time-page', 'Usage time'], ['memories', 'openMemories', 'closeMemories', '#h5-memories-page', 'Memories']]) {

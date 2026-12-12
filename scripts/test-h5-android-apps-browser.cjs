@@ -1,4 +1,4 @@
-// The Android-only apps on the page ("Built in step 10" in docs/design/apps-and-navigation.md; scripts/h5-shell/android-apps.mjs, command-index.mjs, AllApps.jsx, CommandBar.jsx,
+// The Android-only apps on the page ("Built in step 10" in docs/design/apps-built-steps-6-11.md; scripts/h5-shell/android-apps.mjs, command-index.mjs, AllApps.jsx, CommandBar.jsx,
 // Settings.jsx, public/js/h5.js `openNativeApp`) in real Chromium, every route mocked (made-up apps, tasks and sessions; no engine, no data folder). The page is given the Android
 // app's `tagentApp` listener (apps/android: every message is kept in window.__posted) and the user agent of the app.
 //   - inside the app (phone 390x844, touch): the search bar and All apps list T-Music, VPN, Skip ads and Floating ball with their own icons; a tap posts `openApp:<id>` to the

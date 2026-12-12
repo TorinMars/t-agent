@@ -1,4 +1,4 @@
-// The pins of the bar and the rail, and the one-time notice "The bar has changed" ("Built in step 6" in docs/design/apps-and-navigation.md). `state.appPins` is the list of the
+// The pins of the bar and the rail, and the one-time notice "The bar has changed" ("Built in step 6" in docs/design/apps-built-steps-6-11.md). `state.appPins` is the list of the
 // pinned apps in the order of their pin time (the first is on the phone bar, the first three on the wide rail). Where it comes from, in order of trust:
 //   - at once, at start: the shared page state key `h5-apps-pinned` (a flat signed map { <app id>: ±ms }, mirrored in this browser before the server answers);
 //   - then `GET /api/apps` (`pins.order`: only the apps that are on, can be pinned and have a screen), read at start, when the page is shown again and every 60 s, and after every

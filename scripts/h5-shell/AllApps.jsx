@@ -20,7 +20,7 @@ import { appsUrl, inAndroidApp } from './android-apps.mjs';
 import { openApp, openAppSettings } from './app-open.mjs';
 import { STALE_MARK, staleIds } from './apps-usage-model.mjs';
 
-// All apps ("Navigation (layout C)" and "Built in step 5" in docs/design/apps-and-navigation.md): the page behind the search and command bar's "All apps ›" and the row "All apps" of
+// All apps ("Navigation (layout C)" and "Built in step 5" in docs/design/apps-built-steps-1-5.md): the page behind the search and command bar's "All apps ›" and the row "All apps" of
 // Manage apps. The grid of the apps that are on (the registry's apps that have a screen on this platform, from GET /api/apps; the core entries are not tiles), a "Pinned" mark on
 // the pinned ones, the hint "Pinned: 1 on the phone bar, 3 on the rail" and an "Add apps" tile that lists the apps that are off (turn on with PUT /api/apps/<id> { on: true }, the
 // same call as Manage apps). A tap opens the app through its door (open-app: `openMindmaps`, `openLearn`, `openPrototypes`, `openMail`, or its settings page for an app with no

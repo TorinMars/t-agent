@@ -74,7 +74,7 @@ async function newContext(browser, origin, { zh = false } = {}) {
   if (zh) await context.addCookies([{ name: 'ta-lang', value: 'zh', url: origin }]);
   await context.addInitScript(lang => {
     // The remembered task and terminal, so the page opens the terminal at once, and the language (i18n.js keeps it here and in the ta-lang cookie).
-    try { localStorage.setItem('h5-apps-pinned', JSON.stringify({ maps: 1 })); } catch { /* not the page origin */ } // Mind maps is pinned: the phone bar shows the first pin ("Built in step 6" in docs/design/apps-and-navigation.md)
+    try { localStorage.setItem('h5-apps-pinned', JSON.stringify({ maps: 1 })); } catch { /* not the page origin */ } // Mind maps is pinned: the phone bar shows the first pin ("Built in step 6" in docs/design/apps-built-steps-6-11.md)
     try { localStorage.setItem('h5-task:local', '1'); localStorage.setItem('h5-terminal:local:1', 'h5-default'); localStorage.setItem('ta-lang', lang); } catch { /* not the page origin */ }
     window.sockets = [];
     window.WebSocket = class {

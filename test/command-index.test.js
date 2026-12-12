@@ -1,5 +1,5 @@
 // The index of the search and command bar, Recent apps and the pull down (scripts/h5-shell/command-index.mjs, apps-recent.mjs, command-pull.mjs): "The search and command bar"
-// and "Built in step 4" in docs/design/apps-and-navigation.md. The real page is scripts/test-h5-command-browser.cjs.
+// and "Built in step 4" in docs/design/apps-built-steps-1-5.md. The real page is scripts/test-h5-command-browser.cjs.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');

@@ -1,4 +1,4 @@
-// What the app menus do ("Built in step 5" in docs/design/apps-and-navigation.md; AllApps.jsx, CommandBar.jsx): pin, unpin, turn on and turn off, each at once on the
+// What the app menus do ("Built in step 5" in docs/design/apps-built-steps-1-5.md; AllApps.jsx, CommandBar.jsx): pin, unpin, turn on and turn off, each at once on the
 // server (PUT /api/apps/<id>, the same calls as Manage apps) with a capsule that has Undo ("Deleting and undo" in docs/design/deleting-and-undo.md). The plans are the
 // pure functions of all-apps-model.mjs. Requests and the capsule are handed in, so a Node test can run it with a made-up server (test/h5-apps-pin.test.js).
 import { UNDO_MS } from './undoable-delete.mjs';

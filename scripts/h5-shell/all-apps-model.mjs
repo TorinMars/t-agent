@@ -1,4 +1,4 @@
-// The pure part of All apps and the app menus ("Built in step 5" in docs/design/apps-and-navigation.md; AllApps.jsx, AppMenu.jsx, CommandBar.jsx): which tiles the page
+// The pure part of All apps and the app menus ("Built in step 5" in docs/design/apps-built-steps-1-5.md; AllApps.jsx, AppMenu.jsx, CommandBar.jsx): which tiles the page
 // draws, the hint under the grid, the items of an app's menu, and how a pin or an unpin is carried out and put back. No React and no requests (apps-actions.mjs sends them).
 //
 // The pins are ONE list in the order of their pin time (services/apps-enabled.js): the phone bar shows the first pin, the wide rail the first three. So a pin asks

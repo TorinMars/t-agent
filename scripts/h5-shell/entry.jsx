@@ -198,7 +198,7 @@ ui.actions.toggleSidebar = () => {
   ui.set({ sidebarCollapsed: collapsed });
 };
 
-// The search and command bar (CommandBar.jsx, a lazy chunk; "Built in step 4" in docs/design/apps-and-navigation.md): `state.commandBar` is `{ seq }` while it is open. The top page
+// The search and command bar (CommandBar.jsx, a lazy chunk; "Built in step 4" in docs/design/apps-built-steps-1-5.md): `state.commandBar` is `{ seq }` while it is open. The top page
 // only: a column of the multi-column view has none (its Ctrl/Cmd+K and header are the single view's). `openCommandBar` opens it (and does nothing when it is open), `toggleCommandBar`
 // is Ctrl or Cmd+K, which closes it too. Each app that comes to the front is noted for the Recent apps of its empty state (apps-recent.mjs).
 let commandSeq = 0;
@@ -209,7 +209,7 @@ ui.actions.openCommandBar = options => {
 };
 ui.actions.closeCommandBar = () => { if (ui.get().commandBar) ui.set({ commandBar: null }); };
 ui.actions.toggleCommandBar = options => { if (ui.get().commandBar) ui.actions.closeCommandBar(); else ui.actions.openCommandBar(options); };
-// The All apps page (AllApps.jsx, a lazy chunk; "Built in step 5" in docs/design/apps-and-navigation.md): `state.allApps` is `{ seq }` while it is open; the top page only.
+// The All apps page (AllApps.jsx, a lazy chunk; "Built in step 5" in docs/design/apps-built-steps-1-5.md): `state.allApps` is `{ seq }` while it is open; the top page only.
 let allAppsSeq = 0;
 ui.actions.openAllApps = () => {
   if (paneId || ui.get().allApps) return;
@@ -218,7 +218,7 @@ ui.actions.openAllApps = () => {
 };
 ui.actions.closeAllApps = () => { if (ui.get().allApps) ui.set({ allApps: null }); };
 if (!paneId) startAppsRecent(ui);
-// The pins of the bar and the rail, and the one-time notice "The bar has changed" (apps-nav.mjs; "Built in step 6" in docs/design/apps-and-navigation.md). The pins from the page state's cache are in
+// The pins of the bar and the rail, and the one-time notice "The bar has changed" (apps-nav.mjs; "Built in step 6" in docs/design/apps-built-steps-6-11.md). The pins from the page state's cache are in
 // the store before the first render; the server's list (GET /api/apps) follows.
 startAppsNav(ui, { api, t, pane: Boolean(paneId) });
 

@@ -1,4 +1,4 @@
-// The search and command bar ("The search and command bar" and "Built in step 4" in docs/design/apps-and-navigation.md; scripts/h5-shell/CommandBar.jsx,
+// The search and command bar ("The search and command bar" and "Built in step 4" in docs/design/apps-built-steps-1-5.md; scripts/h5-shell/CommandBar.jsx,
 // command-index.mjs, CommandGestures.jsx) in real Chromium with every route mocked:
 //   - phone 390x844 (touch, real CDP touches): the header's search icon (a named 44px target) opens the bar as a full-screen page with the field focused; the empty state
 //     is the grid of the apps that are on (the app that is off is missing) and, once an app was opened, Recent apps with it first (kept as the shared key h5-apps-recent);

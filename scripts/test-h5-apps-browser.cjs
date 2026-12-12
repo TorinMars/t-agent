@@ -1,4 +1,4 @@
-// All apps with pin and unpin ("Navigation (layout C)" and "Built in step 5" in docs/design/apps-and-navigation.md; scripts/h5-shell/AllApps.jsx, AppMenu.jsx,
+// All apps with pin and unpin ("Navigation (layout C)" and "Built in step 5" in docs/design/apps-built-steps-1-5.md; scripts/h5-shell/AllApps.jsx, AppMenu.jsx,
 // all-apps-model.mjs, apps-actions.mjs, CommandBar.jsx) in real Chromium, every route mocked (made-up apps, tasks and sessions; no engine, no data folder). The mock keeps
 // the rules of services/apps-enabled.js: the pins are one list in the order of their pin time, a full list (three) refuses a pin unless `replace` names the pin to drop.
 //   - phone 390x844 (touch, real CDP touches), also with reduced motion: "All apps ›" of the search bar opens the page full screen; the grid holds the apps that are on (no core
@@ -507,7 +507,7 @@ async function wideChecks(browser) {
   await context.close();
 }
 
-// ── "Not opened in 30 days" ("Built in step 11" in docs/design/apps-and-navigation.md) ──
+// ── "Not opened in 30 days" ("Built in step 11" in docs/design/apps-built-steps-6-11.md) ──
 async function staleChecks(browser) {
   const marked = page => page.locator('#h5-all-apps-grid .h5-all-apps-tile[data-stale="true"]').evaluateAll(nodes => nodes.map(node => node.dataset.id));
   const openAll = async page => { await page.evaluate(() => window.H5UI.actions.openAllApps()); await waitAll(page); };

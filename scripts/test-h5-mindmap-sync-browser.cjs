@@ -108,7 +108,7 @@ async function openPage(browser, world, { touch = false } = {}) {
   const page = await context.newPage();
   page.on('pageerror', error => pageErrors.push(`${currentCase}: ${error.message}`));
   await page.addInitScript(() => {
-    try { localStorage.setItem('h5-apps-pinned', JSON.stringify({ maps: 1 })); } catch { /* none */ } // Mind maps is pinned: the phone bar shows the first pin ("Built in step 6" in docs/design/apps-and-navigation.md)
+    try { localStorage.setItem('h5-apps-pinned', JSON.stringify({ maps: 1 })); } catch { /* none */ } // Mind maps is pinned: the phone bar shows the first pin ("Built in step 6" in docs/design/apps-built-steps-6-11.md)
     window.WebSocket = class { constructor(url) { this.url = url; this.readyState = 0; setTimeout(() => { this.readyState = 1; this.onopen?.(); }, 0); } send() {} close() { this.readyState = 3; } };
     window.WebSocket.OPEN = 1;
     window.WebSocket.CONNECTING = 0;

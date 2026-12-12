@@ -6,7 +6,7 @@
 //   Sessions; arrow keys; the key row (44px) and the seven tools (48px row) of Sessions; the bar hidden while the terminal keyboard (Osk) is shown,
 //   while the draft box has the focus and while the system keyboard is up, the terminal's rows growing then and coming back after; the drawer's scrim
 //   over the bar, and no Prototypes row below the task list (step 6: it is reached from search, All apps or a pin). The pinned app, no pin (three items), a pin
-//   from All apps shown at once, an unpin removing it, and the hidden Needs you button kept ("Built in step 6" in docs/design/apps-and-navigation.md).
+//   from All apps shown at once, an unpin removing it, and the hidden Needs you button kept ("Built in step 6" in docs/design/apps-built-steps-6-11.md).
 // - 1440x900: no bar (the rail is there). A pane of the multi-column view: no bar, and its drawer keeps Mind maps and Settings rows.
 // H5_SHOT_DIR=<dir> saves the terminal page and T-Attention with the bar.
 const { chromium } = require('playwright');

@@ -95,7 +95,7 @@ The page part of T-Attention (branch `feat/todo-ui`; the data, API, CLI, listene
 
 ## The Needs you sheet
 
-The list of what waits for the person, one swipe away from any session (migration step 7 of [apps-and-navigation.md](apps-and-navigation.md), "Built in step 7"). Code: `NeedsSheet.jsx`, `NeedsList.jsx`, `BarGestures.jsx`, `needs-model.mjs`, `needs-sheet-state.mjs`, `attention-actions.jsx`.
+The list of what waits for the person, one swipe away from any session (migration step 7 of [apps-built-steps-6-11.md](apps-built-steps-6-11.md), "Built in step 7"). Code: `NeedsSheet.jsx`, `NeedsList.jsx`, `BarGestures.jsx`, `needs-model.mjs`, `needs-sheet-state.mjs`, `attention-actions.jsx`.
 
 - **Open.** Phone: a swipe up that starts on the bottom bar (`BarGestures.jsx`: capture-phase touch events on the document; the first upward move opens the sheet and from then on the finger places it). It never starts on the terminal or other content, nor in the strip of the system's home gesture, and it is off in a pane, on the wide layout, while a modal, sheet, menu, the task drawer, Settings or the T-Attention page is open, and while the sheet itself is open. Without a gesture: the hidden button `#h5-bnav-needs` of the bar (a chip while it has the keyboard focus). Wide: the red count of the rail's Attention item and Cmd or Ctrl+Shift+Y (the shortcut also closes it; the rail item itself opens the T-Attention page).
 - **Shape.** Phone: the shared `BottomSheet` with two stops (half and full; "Two stops" in [page-dialogs.md](page-dialogs.md)); Back, Escape and a drag down close it. Wide: a 400px right Drawer. Header: "Needs you" with the badge count (`needsTotal`: items plus browser requests) and "N working" which opens T-Attention. Footer: New task.

@@ -444,7 +444,7 @@ export function railKey(key, index, count) {
   return -1;
 }
 // The destinations of the rail, top to bottom (Update and Settings sit at its bottom). Built from the registry of destinations and apps (apps-registry.mjs, "The registry"
-// and "Built in step 6" in docs/design/apps-and-navigation.md): the core items Sessions, Columns and Attention, then the apps that are pinned (up to RAIL_PINS, in the order of
+// and "Built in step 6" in docs/design/apps-built-steps-6-11.md): the core items Sessions, Columns and Attention, then the apps that are pinned (up to RAIL_PINS, in the order of
 // their pin time), each in the shape { view, id, icon, label, needsColumns?, toggle?, pinned? } (`pinned` marks an app's item: the rail draws a divider before the first).
 // Columns and Mind maps are tabs of the columns view; a page that cannot show that view (a framed page: `state.columns` is null) has no Columns destination and
 // opens the mind maps over the whole window. Attention is not a page: it shows or hides the T-Attention panel on the right. Learn, Prototypes and Mail are pages of

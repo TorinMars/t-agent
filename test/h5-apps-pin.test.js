@@ -1,4 +1,4 @@
-// Pin, unpin and the tiles of All apps (scripts/h5-shell/all-apps-model.mjs, apps-actions.mjs, command-index.mjs): "Built in step 5" in docs/design/apps-and-navigation.md.
+// Pin, unpin and the tiles of All apps (scripts/h5-shell/all-apps-model.mjs, apps-actions.mjs, command-index.mjs): "Built in step 5" in docs/design/apps-built-steps-1-5.md.
 // The real page is scripts/test-h5-apps-browser.cjs. The fake server below keeps the rules of services/apps-enabled.js: the pins are one list in the order of their pin
 // time, at most three count, a full list refuses a pin unless `replace` names the pin to drop.
 const test = require('node:test');

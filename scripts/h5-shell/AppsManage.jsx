@@ -19,7 +19,7 @@ import { appsUrl } from './android-apps.mjs';
 // the registry that has a screen on the page, with its icon, name, one line, a switch (on or off) and, read only, whether it is pinned to the phone bar or the wide
 // rail. The choice is one choice for every linked engine and device (GET / PUT /api/apps, a core settings group kept on the main engine: it locks like the other
 // shared parts while the main engine cannot be reached; settings sync group apps-enabled). An app that is off keeps its data and its tcli commands. Pinning is
-// done in All apps (AllApps.jsx, "Built in step 5" in docs/design/apps-and-navigation.md), which the row "All apps" opens; the list only shows it. The page follows Learn's switch at once (`ui.actions.setLearnEnabled`: Learn is the same switch as
+// done in All apps (AllApps.jsx, "Built in step 5" in docs/design/apps-built-steps-1-5.md), which the row "All apps" opens; the list only shows it. The page follows Learn's switch at once (`ui.actions.setLearnEnabled`: Learn is the same switch as
 // "English learning"); the bar and the rail do not follow the other apps yet (step 6). A linked engine that does not know the list yet is named under it.
 export function AppsManage({ ctx }) {
   const { ui, opened } = ctx;

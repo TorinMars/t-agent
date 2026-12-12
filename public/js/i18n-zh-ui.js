@@ -4391,7 +4391,7 @@ I18n.add({
   "Pinned to the bar": "已固定在底部栏",
   "Pinned to the rail": "已固定在侧栏",
   "runs an older version that does not know this list yet, so it ignores this choice.": "的版本较旧，还不认识这个列表，所以会忽略这个选择。",
-  // ---- The search and command bar (CommandBar.jsx, CommandGestures.jsx; "Built in step 4" in docs/design/apps-and-navigation.md) ----
+  // ---- The search and command bar (CommandBar.jsx, CommandGestures.jsx; "Built in step 4" in docs/design/apps-built-steps-1-5.md) ----
   "Search apps, sessions, tasks and settings": "搜索应用、会话、任务和设置",
   "Close search": "关闭搜索",
   "Recent apps": "最近使用的应用",
@@ -4400,7 +4400,7 @@ I18n.add({
   "Enter turns it on": "按回车键打开它",
   "Pull down to search": "下拉搜索",
   "Release to search": "松手开始搜索",
-  // ---- All apps and the app menus (AllApps.jsx, AppMenu.jsx, CommandBar.jsx; "Built in step 5" in docs/design/apps-and-navigation.md) ----
+  // ---- All apps and the app menus (AllApps.jsx, AppMenu.jsx, CommandBar.jsx; "Built in step 5" in docs/design/apps-built-steps-1-5.md) ----
   "Close All apps": "关闭全部应用",
   "Add apps": "添加应用",
   "Pinned app": "已固定",
@@ -4432,7 +4432,7 @@ I18n.add({
   "{1} is in search and All apps.": "{1} 可在搜索和全部应用中找到。",
   "{1} are in search and All apps.": "{1} 可在搜索和全部应用中找到。",
   "Everything else is in search and All apps.": "其他应用可在搜索和全部应用中找到。",
-  // ---- "Not opened in 30 days" and the "New app" notice (apps-usage-model.mjs, apps-nav.mjs; "Built in step 11" in docs/design/apps-and-navigation.md) ----
+  // ---- "Not opened in 30 days" and the "New app" notice (apps-usage-model.mjs, apps-nav.mjs; "Built in step 11" in docs/design/apps-built-steps-6-11.md) ----
   "Not opened in 30 days": "30 天未打开",
   "You have not opened this app in 30 days. You can turn it off. Its data stays, and you can turn it on again at any time.": "你已经 30 天没有打开这个应用了。可以把它关闭，它的数据会保留，也可以随时再打开。",
   "New app: {1}": "新应用：{1}",

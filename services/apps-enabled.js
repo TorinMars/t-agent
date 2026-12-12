@@ -13,7 +13,7 @@
 //             docs/design/shared-page-state.md): { <id>: +ms (pinned) | -ms (unpinned) }, merged per app by the later time. The pins in order of their time
 //             are one list: the phone bar shows the first (`PIN_BAR_MAX` 1), the wide rail the first three (`PIN_RAIL_MAX` 3). Only an app that is on, can be
 //             pinned (`pinnable` of the registry) and has a screen of the page counts.
-//   First pin The first pin comes from use, once per person ("Usage decides" and "Built in step 6" in docs/design/apps-and-navigation.md): while the pins map of the
+//   First pin The first pin comes from use, once per person ("Usage decides" and "Built in step 6" in docs/design/apps-built-steps-6-11.md): while the pins map of the
 //             shared page state has no entry at all and the marker `h5-apps-seeded` is missing, the one of Mind maps, Learn (when it is on) and Prototypes with the most
 //             `usage_time` page seconds of the last 30 days is pinned (Mind maps on a tie and without data), at the fixed time `SEED_AT`, in the SAME change that writes the
 //             marker (`migrated`: this person already had pages and sessions, so the old bar changes for them; `fresh`: nothing was there). The marker is a key of the shared

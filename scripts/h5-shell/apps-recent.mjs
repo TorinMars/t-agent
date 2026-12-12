@@ -1,4 +1,4 @@
-// Recent apps ("Server state" and "Built in step 4" in docs/design/apps-and-navigation.md): when each app was opened last, kept in the shared page state as the key
+// Recent apps ("Server state" and "Built in step 4" in docs/design/apps-built-steps-1-5.md): when each app was opened last, kept in the shared page state as the key
 // `h5-apps-recent`, a flat map { <app id>: last opened ms }. It is the person's, the same on every device and engine (the server merges two versions per app by the
 // later time, `FLAT_SIGNED_MAPS` in services/page-state-merge.js, so two devices that open different apps at once keep both). The search and command bar lists the
 // apps opened last in its empty state. The page notes an open of an app (the one open app `state.app` changing: `startAppsRecent`) and the bar notes the apps with no

@@ -84,6 +84,14 @@ test('worker counts: unit min(CPUs, 8) (6 on macOS), browser 4; the load warning
   assert.deepEqual(runner.defaultJobs({ cpus: 16, platform: 'linux' }), { unit: 8, browser: 4 });
   assert.deepEqual(runner.defaultJobs({ cpus: 4, platform: 'linux' }), { unit: 4, browser: 4 });
   assert.deepEqual(runner.defaultJobs({ cpus: 16, platform: 'darwin' }), { unit: 6, browser: 4 });
+  // Both kinds at the same time: the CPUs are shared, 40% unit and 60% browser, never fewer than two workers of each kind.
+  assert.deepEqual(runner.defaultJobs({ cpus: 12, platform: 'darwin', overlap: true }), { unit: 5, browser: 7 });
+  assert.deepEqual(runner.defaultJobs({ cpus: 4, platform: 'linux', overlap: true }), { unit: 2, browser: 2 });
+  assert.deepEqual(runner.defaultJobs({ cpus: 1, platform: 'linux', overlap: true }), { unit: 2, browser: 2 });
+  assert.equal(runner.parseArgs(['--sequential']).sequential, true);
+  assert.equal(runner.parseArgs([]).sequential, false);
+  assert.equal(runner.parseArgs([], { TA_TEST_SEQUENTIAL: '1' }).sequential, true);
+  assert.equal(runner.parseArgs([], { TA_TEST_SEQUENTIAL: '0' }).sequential, false);
   assert.equal(runner.loadWarning({ load: 3, cpus: 8 }), null);
   assert.match(runner.loadWarning({ load: 9, cpus: 8 }), /above the 8 CPUs/);
   assert.match(runner.loadWarning({ load: 20, cpus: 8 }), /more than twice the CPU count.*unreliable/);
@@ -183,9 +191,13 @@ test('summary, counts, exit codes, quiet mode, failed files at the end with thei
   try {
     const res = await run(box, ['--jobs', '2', '--browser-jobs', '1']);
     assert.equal(res.code, 1);
-    assert.match(res.out, /Unit tests: 3 files, 2 workers/);
-    assert.match(res.out, /Browser scripts: 2 files, 1 workers/);
-    assert.ok(res.out.indexOf('Unit tests: 3 files') < res.out.indexOf('Browser scripts: 2 files'));
+    assert.match(res.out, /Unit tests: 3 files, 2 workers, and Browser scripts: 2 files, 1 workers, at the same time/);
+    const seq = await run(box, ['--jobs', '2', '--browser-jobs', '1', '--sequential']);
+    assert.equal(seq.code, 1);
+    assert.match(seq.out, /Unit tests: 3 files, 2 workers =/);
+    assert.match(seq.out, /Browser scripts: 2 files, 1 workers =/);
+    assert.ok(seq.out.indexOf('Unit tests: 3 files') < seq.out.indexOf('Browser scripts: 2 files'));
+    assert.match(seq.out, /files: 5 run, 3 passed, 2 failed, 0 skipped, 0 timed out/);
     assert.match(res.out, /files: 5 run, 3 passed, 2 failed, 0 skipped, 0 timed out/);
     assert.match(res.out, /tests: \d+ total, \d+ pass, \d+ fail/);
     assert.match(res.out, /wall time: [\d.]+ s/);
@@ -213,7 +225,7 @@ test('summary, counts, exit codes, quiet mode, failed files at the end with thei
   } finally { box.cleanup(); }
 });
 
-test('the two phases never overlap: no unit file runs while a browser script starts', async () => {
+test('--sequential: the two phases never overlap, no unit file runs while a browser script starts', async () => {
   const lock = fs.mkdtempSync(path.join(os.tmpdir(), 'ta-phase-lock-'));
   const unit = name => `const fs = require('fs'); const f = ${JSON.stringify(path.join(lock, name))}; fs.writeFileSync(f, ''); require('node:test')('u', async () => { await new Promise(r => setTimeout(r, 300)); fs.rmSync(f); });\n`;
   const box = fixture({
@@ -221,9 +233,185 @@ test('the two phases never overlap: no unit file runs while a browser script sta
     'scripts/test-b1-browser.cjs': `if (require('fs').readdirSync(${JSON.stringify(lock)}).length) { console.error('a unit file is still running'); process.exit(1); }\n`,
   });
   try {
-    const res = await run(box, ['--jobs', '2', '--quiet']);
+    const res = await run(box, ['--jobs', '2', '--quiet', '--sequential']);
     assert.equal(res.code, 0, res.out);
   } finally { box.cleanup(); fs.rmSync(lock, { recursive: true, force: true }); }
+});
+
+// A marker file per running unit file: a browser script that finds one knows that it runs beside a unit file.
+const marking = (lock, name, ms) => `const fs = require('fs'); const f = ${JSON.stringify(path.join(lock, name))}; fs.writeFileSync(f, ''); require('node:test')('u', async () => { await new Promise(r => setTimeout(r, ${ms})); fs.rmSync(f); });\n`;
+
+test('unit tests and browser scripts run at the same time by default, within the worker budget and with the slowest first', async () => {
+  const lock = fs.mkdtempSync(path.join(os.tmpdir(), 'ta-overlap-'));
+  const saw = path.join(lock, 'saw');
+  const box = fixture({
+    'test/u1.test.js': marking(lock, 'u1', 1500), 'test/u2.test.js': marking(lock, 'u2', 1500),
+    // Looks for a running unit file for up to 3 s (both start at the same time).
+    'scripts/test-b1-browser.cjs': `const fs = require('fs'); const end = Date.now() + 3000; while (Date.now() < end) { if (fs.readdirSync(${JSON.stringify(lock)}).some(n => n[0] === 'u')) { fs.writeFileSync(${JSON.stringify(saw)}, 'overlap'); break; } }\n`,
+  });
+  try {
+    const res = await run(box, ['--jobs', '2', '--browser-jobs', '1', '--quiet']);
+    assert.equal(res.code, 0, res.out);
+    assert.ok(fs.existsSync(saw), 'the browser script ran while a unit file was still running');
+  } finally { box.cleanup(); fs.rmSync(lock, { recursive: true, force: true }); }
+});
+
+test('runPools: each kind has its own workers, the browser scripts take over idle unit workers, the order is kept per kind', async () => {
+  const items = [
+    ...['u1', 'u2', 'u3', 'u4'].map(file => ({ file, kind: 'unit' })),
+    ...['b1', 'b2', 'b3', 'b4', 'b5', 'b6'].map(file => ({ file, kind: 'browser' })),
+  ];
+  const started = [];
+  const running = { unit: 0, browser: 0 };
+  const peak = { unit: 0, browser: 0, all: 0 };
+  let lateBrowserPeak = 0;
+  let unitQueueEmptyAt = null;
+  const results = await runner.runPools(items, { unit: 2, browser: 1 }, async file => {
+    const kind = file[0] === 'u' ? 'unit' : 'browser';
+    started.push(file);
+    running[kind]++;
+    peak[kind] = Math.max(peak[kind], running[kind]);
+    peak.all = Math.max(peak.all, running.unit + running.browser);
+    if (file === 'u4') unitQueueEmptyAt = started.length;
+    if (kind === 'browser' && started.includes('u4')) lateBrowserPeak = Math.max(lateBrowserPeak, running.browser);
+    await new Promise(r => setTimeout(r, kind === 'unit' ? 40 : 60));
+    running[kind]--;
+    return { file };
+  });
+  assert.equal(results.length, 10);
+  assert.ok(peak.unit <= 2, `unit peak ${peak.unit}`);
+  assert.ok(peak.all <= 3, `all peak ${peak.all}: never more than unit + browser workers`);
+  assert.deepEqual(started.filter(f => f[0] === 'u'), ['u1', 'u2', 'u3', 'u4']);
+  assert.deepEqual(started.filter(f => f[0] === 'b'), ['b1', 'b2', 'b3', 'b4', 'b5', 'b6']);
+  assert.ok(started.slice(0, 3).filter(f => f[0] === 'b').length === 1, 'a browser script starts at once, beside the two unit files');
+  assert.ok(lateBrowserPeak >= 2, `after the last unit file started the browser scripts use the idle unit workers (peak ${lateBrowserPeak}, at start ${unitQueueEmptyAt})`);
+  assert.ok(peak.browser <= 3);
+});
+
+test('runPools: an exclusive file never runs beside a browser script, and no browser script starts while one is waiting or running', async () => {
+  const items = [
+    { file: 'x1', kind: 'unit' }, { file: 'u1', kind: 'unit' }, { file: 'u2', kind: 'unit' },
+    { file: 'b1', kind: 'browser' }, { file: 'b2', kind: 'browser' },
+  ];
+  let browserRunning = 0, exclusiveRunning = 0, clash = 0, browserStartedWhileExclusive = 0;
+  const log = [];
+  await runner.runPools(items, { unit: 2, browser: 2 }, async file => {
+    const browser = file[0] === 'b';
+    const exclusive = file === 'x1';
+    if (browser) { browserRunning++; if (exclusiveRunning) browserStartedWhileExclusive++; }
+    if (exclusive) { exclusiveRunning++; if (browserRunning) clash++; }
+    log.push(`start ${file}`);
+    await new Promise(r => setTimeout(r, exclusive ? 120 : 30));
+    if (browser) browserRunning--;
+    if (exclusive) exclusiveRunning--;
+    log.push(`end ${file}`);
+    return { file };
+  }, { exclusive: new Set(['x1']) });
+  assert.equal(clash, 0);
+  assert.equal(browserStartedWhileExclusive, 0);
+  assert.ok(log.indexOf('start b1') > log.indexOf('end x1'), log.join(', '));
+  assert.ok(log.indexOf('start u1') < log.indexOf('end x1'), 'the other unit files run beside the exclusive one');
+});
+
+test('an expensive unit test and the browser scripts never run together in an overlapping run, and it starts first', async () => {
+  const lock = fs.mkdtempSync(path.join(os.tmpdir(), 'ta-exclusive-'));
+  const box = fixture({
+    'test/exp.test.js': marking(lock, 'x', 800), 'test/u1.test.js': PASS,
+    // Looks after 300 ms, while the expensive file (800 ms) would still be running if the runner had started both together.
+    'scripts/test-b1-browser.cjs': `setTimeout(() => { if (require('fs').existsSync(${JSON.stringify(path.join(lock, 'x'))})) { console.error('the expensive file is running'); process.exit(1); } }, 300);\n`,
+    'scripts/test-b2-browser.cjs': `setTimeout(() => { if (require('fs').existsSync(${JSON.stringify(path.join(lock, 'x'))})) { console.error('the expensive file is running'); process.exit(1); } }, 300);\n`,
+  });
+  const manifest = { ...emptyManifest(), expensive: [{ file: 'test/exp.test.js', inputs: [] }] };
+  try {
+    const res = await run(box, ['--jobs', '2', '--browser-jobs', '2', '--quiet', '--all'], manifest);
+    assert.equal(res.code, 0, res.out);
+    assert.match(res.out, /files: 4 run, 4 passed/);
+  } finally { box.cleanup(); fs.rmSync(lock, { recursive: true, force: true }); }
+});
+
+// ---------------------------------------------------------------- shards
+
+test('--shard: the option needs i/n with 1 <= i <= n', () => {
+  assert.deepEqual(runner.parseArgs(['--shard', '2/5']).shard, { index: 2, count: 5 });
+  assert.deepEqual(runner.parseArgs(['--shard=1/1']).shard, { index: 1, count: 1 });
+  assert.equal(runner.parseArgs([]).shard, null);
+  for (const bad of ['0/5', '6/5', '1', 'a/b', '1/0', '2/-3', '']) assert.throws(() => runner.parseArgs(['--shard', bad]), /--shard needs <i>\/<n>/, bad);
+});
+
+test('shards: every file is in exactly one shard, the cut is the same every time and the weights are balanced', () => {
+  const weights = { default: { unit: 0.5, browser: 15 }, files: { 'test/big.test.js': 90, 'test/mid-1.test.js': 30, 'test/mid-2.test.js': 30, 'test/mid-3.test.js': 25, 'scripts/test-a-browser.cjs': 60 } };
+  const files = ['test/big.test.js', 'test/mid-1.test.js', 'test/mid-2.test.js', 'test/mid-3.test.js', 'scripts/test-a-browser.cjs', 'scripts/test-b-browser.cjs'];
+  for (let i = 0; i < 40; i++) files.push(`test/small-${i}.test.js`);
+  for (const count of [1, 2, 3, 5, 6]) {
+    const cut = runner.assignShards(files, count, weights);
+    assert.equal(cut.size, files.length);
+    for (const file of files) assert.ok(cut.get(file) >= 1 && cut.get(file) <= count, file);
+    const again = runner.assignShards(files.slice().reverse(), count, weights);
+    for (const file of files) assert.equal(again.get(file), cut.get(file), 'the order of the list does not matter');
+    const total = cut.totals.reduce((a, b) => a + b, 0);
+    assert.ok(Math.max(...cut.totals) <= total / count + 90, `balanced: ${cut.totals.join(', ')}`);
+  }
+  // The heaviest file goes first and alone to shard 1: a file bigger than an even share gets a shard of its own while the others fill the rest.
+  const five = runner.assignShards(files, 5, weights);
+  assert.equal(five.get('test/big.test.js'), 1);
+  assert.ok(five.totals.slice(1).every(t => t < five.totals[0] + 1), `the others are not heavier than the shard of the big file: ${five.totals.join(', ')}`);
+  assert.ok(five.totals[0] >= 90);
+  // A file with no weight counts as the default of its kind (browser scripts are heavier than unit tests).
+  assert.equal(runner.assignShards(['scripts/test-q-browser.cjs', 'test/q.test.js'], 2, weights).get('scripts/test-q-browser.cjs'), 1);
+});
+
+test('shards: a run of shard 1/3, 2/3 and 3/3 runs every file once; a skipped expensive file does not move the others', async () => {
+  const names = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map(x => `test/${x}.test.js`);
+  const files = Object.fromEntries(names.map(name => [name, PASS]));
+  files['scripts/test-x-browser.cjs'] = 'process.exit(0);\n';
+  files['scripts/test-weights.json'] = JSON.stringify({ version: 1, default: { unit: 0.5, browser: 15 }, files: { 'test/a.test.js': 40, 'test/b.test.js': 25, 'test/c.test.js': 20 } });
+  const box = fixture(files);
+  try {
+    const seen = [];
+    for (const index of [1, 2, 3]) {
+      const res = await run(box, ['--quiet', '--shard', `${index}/3`]);
+      assert.equal(res.code, 0, res.out);
+      assert.match(res.out, new RegExp(`shard ${index}/3: \\d+ unit tests and \\d+ browser scripts, weight \\d+ s of 102 s`));
+      for (const m of res.out.matchAll(/^PASS +[\d.]+ s {2}(\S+)/gm)) seen.push(m[1]);
+    }
+    assert.deepEqual(seen.sort(), [...names, 'scripts/test-x-browser.cjs'].sort(), 'every file once');
+    const dry = await run(box, ['--dry-run', '--shard', '1/3']);
+    assert.match(dry.out, /shard 1\/3:/);
+    assert.ok(dry.out.includes('test/a.test.js') && !dry.out.includes('test/b.test.js'), dry.out);
+    // A shard with nothing in it passes.
+    const empty = await run(box, ['--quiet', 'test/a.test.js', '--shard', '2/2']);
+    assert.equal(empty.code, 0);
+    assert.match(empty.out, /Nothing to run \(named files, shard 2\/2\)/);
+  } finally { box.cleanup(); }
+
+  // The cut is made over the skipped expensive files too, so two machines (one with the hash of the last pass, one without) cut the same way.
+  const plan = (skipped) => ({ unit: names.slice(0, 5).map(file => ({ file })), browser: [], skipped: skipped.map(file => ({ file })) });
+  const weights = { default: { unit: 0.5, browser: 15 }, files: { 'test/a.test.js': 40, 'test/b.test.js': 25, 'test/c.test.js': 20, 'test/f.test.js': 33 } };
+  const withSkip = plan(['test/f.test.js']);
+  const without = { unit: [...plan([]).unit, { file: 'test/f.test.js' }], browser: [], skipped: [] };
+  runner.applyShard(withSkip, { index: 1, count: 3 }, weights);
+  runner.applyShard(without, { index: 1, count: 3 }, weights);
+  assert.deepEqual(withSkip.unit.map(e => e.file), without.unit.map(e => e.file).filter(f => f !== 'test/f.test.js'));
+});
+
+test('shards: the committed weights are valid, and the real unit tests split into five shards of about the same weight', () => {
+  const weights = runner.loadWeights(ROOT);
+  assert.ok(Object.keys(weights.files).length > 100, 'scripts/test-weights.json has the weights');
+  for (const [file, seconds] of Object.entries(weights.files)) assert.ok(Number.isFinite(seconds) && seconds > 0, file);
+  const unit = select.testFiles(select.listFiles(ROOT)).unit;
+  const cut = runner.assignShards(unit, 5, weights);
+  assert.equal(cut.size, unit.length);
+  const total = cut.totals.reduce((a, b) => a + b, 0);
+  const biggest = Math.max(...unit.map(f => weights.files[f] || 0));
+  assert.ok(Math.max(...cut.totals) <= total / 5 + biggest, `the shards of the real tests: ${cut.totals.map(Math.round).join(', ')}`);
+});
+
+test('scripts/test-weights.js: weights from a CI log and from the timings file, small files left out', () => {
+  const weights = require('../scripts/test-weights');
+  const log = ['unit shard 1\tRun tests\t2026-12-12T15:20:48.2Z PASS   354.8 s  test/android-core-go.test.js', 'x\ty\tz PASS     0.2 s  test/a.test.js', 'x\ty\tz FAIL    12.5 s  test/b.test.js', 'noise'].join('\n');
+  assert.deepEqual(weights.weightsFromLog(log), { 'test/android-core-go.test.js': 354.8, 'test/a.test.js': 0.2, 'test/b.test.js': 12.5 });
+  assert.deepEqual(weights.weightsFromTimings({ files: { 'test/a.test.js': { seconds: 3 }, 'test/b.test.js': { seconds: 'x' } } }), { 'test/a.test.js': 3 });
+  assert.deepEqual(weights.build({ 'test/b.test.js': 12.54, 'test/a.test.js': 0.2, 'test/c.test.js': 2 }).files, { 'test/b.test.js': 12.5, 'test/c.test.js': 2 });
 });
 
 test('file arguments run exactly those files; an unknown file is a usage error', async () => {

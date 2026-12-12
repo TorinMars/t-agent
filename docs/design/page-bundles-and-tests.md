@@ -65,7 +65,7 @@ The phone audit of 2026-12-10 (task 323) measured every screen of the phone layo
   - A grouped `MuiToggleButton` is at least 45px wide, because the 1px border it shares with the next one goes to that one.
   - In a `MuiDialogTitle`, an `edge="end"` icon button takes -8px instead of -12px, so the paper no longer cuts 4px off the Close button.
 - **Per control**, where one control is the exception:
-  - The buttons of the handle's radial menu (Scroll, Study, Move; opened by a long press on the mouse handle or floating ball) are 36px, and 48px under the finger: the size of the owner's reference picture (decided 2026-12-13, the project rule was changed for it). They are chosen by pressing, sliding and lifting, and the nearest button wins, so the exact edge is not a tap target.
+  - The buttons of the handle's radial menu (the long-press fan of the mouse handle or the floating ball: Scroll, Mouse, Move, Study mode and the other functions) are 36px, and 48px under the finger: the size of the owner's reference picture (decided 2026-12-13, the project rule was changed for it). They are chosen by pressing, sliding and lifting, and the nearest button wins, so the exact edge is not a tap target.
   - The keys of the page keyboard (`Osk.jsx`, also in Learn's review) own the gaps around them, so a tap between two keys types the nearer one.
   - Copy code on a code block (`markdown.css`) has a 44px `::after`, and its bar is 1px taller on each side so the card does not cut it.
   - The mind map's title field and engine choice are 44px high (`mindmap.css`).

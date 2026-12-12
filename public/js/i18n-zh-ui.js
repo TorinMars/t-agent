@@ -4560,6 +4560,8 @@ I18n.add({
   "Study with the handle": "用把手学习",
   "Adds Study to the buttons of the mouse handle. It opens a bubble next to the handle where you spell your due words with letter tiles, five words a round. Your answers are real reviews of your cards.": "在鼠标把手的按钮里加上“学习模式”。它会在把手旁边打开一个气泡，用字母块拼写到期的单词，每轮五个词。你的答案会计入这些卡片的真实复习。",
   "Study": "学习",
+  "Could not save your answer.": "无法保存你的答案。",
+  "Could not add new words.": "无法添加新单词。",
   "space": "空格",
   "Word with {1} letters": "{1} 个字母的单词",
   "Letter {1}: {2}. Take it back": "第 {1} 个字母：{2}。点按可撤回",

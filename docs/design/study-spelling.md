@@ -11,7 +11,7 @@ word. Five words make a round. The design is the owner's approved prototype `pr-
 **Step 1 (built): the study core, opened by hand.** A round of five Learn words spelled with tiles in a bubble next to the handle. **Step 2 (built, "The
 automatic mode" below):** the fan's Study button is the switch of an automatic mode: the bubble starts by itself after the agent of the shown session has worked
 for the start time, collapses at once into a chip when the agent asks or finishes, and the handle shows a progress ring (Study mode) or a due badge (Scroll mode).
-**Not built yet:** words from the person's own sessions ("Add words from this session", "Free practice" of the prototype's empty state) and the sound row.
+**Not built:** what the prototype shows and the code lacks is listed in "Not built" at the end.
 
 ## The gate for new features
 
@@ -22,14 +22,15 @@ Learn deck and the learning settings); text is in both languages; it is on the p
 
 ## The entry
 
-- (Step 2: the button is now a switch, "The automatic mode".) The fan's column of the handle's own buttons has a fifth button, **Study mode** (top to bottom: Hide the handle, Move the handle, **Study mode**, Handle
-  settings, Terminal keyboard; the teal "T-Agent's places" hue, the `learn` book icon). It is the handle's own button like Hide (not a page action: `FAN_RUN`
-  has none; `MouseBall.jsx` `fanLift` opens the session).
+- (Step 2: the button is now a switch, "The automatic mode".) The fan's column of the handle's own buttons holds, top to bottom: Hide the handle, Move the handle,
+  **Study mode**, Handle settings, Terminal keyboard (`COLUMN_ITEMS` in `fan-items.mjs`). So the column has **5 buttons** on a touch screen with the Learn setting
+  below on, **4** when Study mode is left out (the setting is off) or on a computer (no Terminal keyboard), and **3** on a computer with the setting off. Study mode is teal
+  (the "T-Agent's places" hue, the `learn` book icon). It is the handle's own button like Hide (not a page action: `FAN_RUN` has none; `MouseBall.jsx` `fanLift` runs it).
 - It is **left out of the fan, not greyed** (`fan-items.mjs`, `needs: 'study'`) while the Learn setting **Study with the handle** is off (the default) or
   the Learn app itself is off (`state.learnEnabled === false`). `fanEnv(ui, doc, { study })` takes the setting from the study session.
 - The setting is `study_with_handle` (boolean, default false) of the learning settings (`STUDY_SETTINGS` in `services/learn.js`, part of `CHECKED_SETTINGS` and
-  of `KEPT_SETTINGS`): **shared** like the other Learn settings (`system_state` key `learn_v1:<owner>`, synced over the service links with the learning
-  settings; an older peer sends none and the value is kept). The Learn settings page shows it in Practice (`SwitchRow` `h5-learn-study-with-handle`, only
+  of `KEPT_SETTINGS`): kept with the other Learn settings (`system_state` key `learn_v1:<owner>`, scope `personal` in [server-state-keys.md](server-state-keys.md), synced
+  between the person's engines by the Learn sync; an older peer sends none and the value is kept). The Learn settings page shows it in Practice (`SwitchRow` `h5-learn-study-with-handle`, only
   when the server knows the field). After a save the Learn page dispatches the window event `h5-learn-settings` (`study-options.mjs`); the handle's session
   listens, so the fan follows at once. The session reads `GET /api/learn/settings` when a finger touches the handle (at most every 30 s; the long press takes
   500 ms, so the answer is there when the fan opens), so a change made on another device shows and a page that never uses the fan reads nothing.
@@ -172,7 +173,7 @@ an iPhone's switch) every vibration step is one tick. A device that cannot vibra
 ## Kept where
 
 The round is in memory; the haptic strength is the existing device key. Browser: `h5-study-mode` (local, hardware: the fan's Study switch of this device,
-[shared-page-state.md](shared-page-state.md)). Server: `study_with_handle` and `study_start_s` (5, 15, 30 or 60, default 15) in `learn_v1:<owner>` (shared, the Learn sync
+[shared-page-state.md](shared-page-state.md)). Server: `study_with_handle` and `study_start_s` (5, 15, 30 or 60, default 15) in `learn_v1:<owner>` (scope `personal`, the Learn sync
 carries them like the other learning settings: a checked field, kept when an older peer sends none; "Learn" rows of [server-state-keys.md](server-state-keys.md)).
 
 ## Tests
@@ -188,6 +189,47 @@ long enough starts, the start time setting, a shell never starts, a question col
 close, the ring and the chip words, `placeChip`), `scripts/test-h5-study-agent-browser.cjs` (390 x 844, the activity feed mocked: the switch, the ring and the badge, the auto
 start after 5 s, the chip for a question and for a finish, the resume cases, the switch off, a shell, a reload) and the "Start after" row in `scripts/test-h5-learn-browser.cjs`.
 
+## Decisions on the prototype's questions
+
+The notes of the prototype `pr-zsavhmjl0m` end with open questions. The owner's decisions (2026-12-13) and what the code does; where the code differs the line says so.
+
+1. **The handle at the screen edge: are tap and spin enough, with no flick?** Yes. The spin is one step for each 36px of travel and a tap is the hint; there is no fling (`spinMove`
+   in `MouseBall.jsx`). The code agrees.
+2. **Stay-down buttons: one rule?** No. Scroll and Mouse are chosen by staying on the button 300 ms (`FAN.STAY_MS`, a ring fills, a tick), because the moving finger is their tool;
+   the other buttons by lifting on them. **Difference:** **Move the handle** is a stay-down button too (`stay: true` in `COLUMN_ITEMS`, `chooseStay` picks the handle up under the
+   same touch), so three buttons use the stay rule, not two.
+3. **The column: 5 or 4?** The column is 5 buttons, and Study mode is left out while the Learn setting is off, so 4; Handle settings stays. The real counts are in "The entry" above (5, 4 or 3 with a computer).
+4. **How Hide the handle comes back.** The switch "Show the mouse handle" in the header's More menu, and the Undo capsule "Handle hidden" at once after hiding (the capsule lasts 8 s,
+   `DURATIONS.feedbackAction`). The code agrees (`hideHandle` in `MouseBall.jsx`, `Header.jsx`).
+5. **First-time labels.** The first three times the fan opens (`h5-handle-fan-opens`, per device) a legend names every button with its colour for a moment (`LEGEND_MS`, 2.6 s); after
+   that only the button under the finger has its label (the pill). The code agrees.
+6. **The ring when the fan slides.** The ring goes with the fan's centre (`layoutFan` `ring`: the handle's x while docked, the fan's centre height), so it never covers a button. The code agrees.
+7. **Esc and Paste on the outer arc.** Yes: Paste is the fifth button of the outer arc and Esc its last; the other keys stay in the key row. The code agrees.
+8. **Long words.** Words of more than 15 characters are left out of the round (they stay due for the Learn page's own practice, `eligible`). Up to 14 characters the slots are on one line,
+   15 characters use two balanced lines (8 + 7). The code agrees. (The prototype's own text said "over 14 characters use two lines" and "words of any length", before this decision.)
+9. **A hint after a wrong tile.** Hard, not again (`gradeOf`). The code agrees.
+10. **The bubble's height.** About 260px for a short word, with the phonetic row kept. The code agrees.
+11. **"Another round".** No limit: it is offered while words are still due and the new-word allowance lets another queue read return words (it does not stop at the day's goal). The code agrees.
+12. **The answer mode.** The existing `spell` (the answers go to `POST /api/learn/cards/:id/answer` with `mode: 'spell'`); no new mode. The Progress views cannot tell tiles from typing.
+13. **A word skipped twice.** **Difference:** the prototype's note says it counts as "I don't know". The code (`MAX_SKIPS`, `skipCurrent`) lets the word **leave the round unanswered**: nothing is sent, the word
+    stays due, and the end screen lists it as "Skipped" under "Practise again". Nothing was changed (it is gentler on the card's schedule); change it here and in the round model if the owner wants the other rule.
+14. **The double buzz at the Strong setting.** The bubble never vibrates stronger than Medium (`capStrength`), so the buzz is not stronger than at Medium. On an iPhone the patterns are single ticks (not tried on a device).
+15. **The text of the unavailable row.** **Difference:** the prototype's "Vibrate on keys" row in the Learn settings and its "Not available on this device" are not built. The strength is the device setting "Vibration on key taps"
+    (Settings, Sound and vibration), which says "This device cannot vibrate" where the device cannot.
+
+## Not built
+
+What the prototype shows and the page does not have (a later person need not look for it):
+
+- "Add words from this session" in the empty state (words from the person's own terminal sessions).
+- "Free practice" in the empty state (practice with nothing due).
+- The sound row of the prototype; the bubble plays a word only when the speaker button is tapped.
+- The "Vibrate on keys" row and the "Not available on this device" text in the Learn settings (the device setting in Sound and vibration is used, see question 15).
+- "Skipped twice counts as I don't know" (the word leaves the round unanswered, see question 13).
+- A separate small panel at the corner of the terminal for a computer with a mouse ("On a tablet or wide screen" of the prototype): the same bubble is used on every screen, reached through the handle.
+- The automatic start in a column of the multi-column view (the switch opens the bubble by hand there).
+- The prototype's strip (A) and waiting sheet (C), which were not chosen.
+
 ## Not verified
 
 On a real phone: the feel of the tiles and the spin, the real vibration (headless Chromium only records `navigator.vibrate`; the iPhone app's and an iPhone's
@@ -195,5 +237,4 @@ switch tick for patterns are not tried), the voice of the speaker button, and th
 prototype). Step 2, on a real phone with a real agent: that the activity state (`running`, a question, `done`) behaves as the headless script's feed does (the script drives the
 page's activity feed, not a real Claude session): a flicker of `running` between two steps (covered by the 1 s grace), the moment of a finish (`done`, then seen and `idle`),
 a long question screen against the chip's place (the chip sits 120 px above the handle's default place; a taller question box could reach it), the blue disc and the ring against
-the real ball, and the feel of the tap on the handle. A column of the multi-column view has no automatic start. The prototype's "Add words from this session", "Free practice" and
-the sound row are not built.
+the real ball, and the feel of the tap on the handle. The same list is in `docs/HANDOFF.md`.

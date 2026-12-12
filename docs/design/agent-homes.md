@@ -51,6 +51,8 @@ the session hook's subagent count, task rename, and the plan usage's account fil
   `agentSessionExists` and `reopenCommand`), `listSessions` and `runningSubagents` look in each. Without it a terminal would be restarted as `claude --session-id <id>`
   and Claude would answer that the session id is already in use.
 
+A session that runs in the background (`claude --bg`) is opened with `claude attach <id>` instead of `--resume`, found by `claude agents --json` on this same home ("Sessions that run in the background" in [terminals.md](terminals.md)).
+
 ## What the managed home starts with
 
 A new managed home would be empty: no status line, no model choice and, on a source of the former rules sync, no shared rules file (the owner's report, 2026-12-04: after the change the status line and the default permission mode were gone). So the first Claude session of a home takes over, once, from the person's own home (`~/.claude` of the terminal user), in `lib/claude-home.js` `seedClaudeHome` (called by `terminalLaunch`):

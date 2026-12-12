@@ -10,8 +10,11 @@
 //   screen, which xterm forwards to the program). A new touch on the handle stops it.
 // - Sideways, to either side: the ball comes out. Under 40px of travel the handle stretches toward the finger like a bubble (a tail and a head that
 //   grows into the 52px ball); lifted then, it glides back and nothing happens. Past 40px it lets go: the ball under the finger.
-// - Held still for 500 ms: it is picked up to be moved (1.1 times larger, a primary ring on its rim) and the lift leaves it where the finger left it, kept
-//   inside the visible terminal; its place is kept per device as fractions of that area.
+// - Held still for 500 ms: the fan opens (HandleFan.jsx, fan-model.mjs; "The long-press fan" in docs/design/page-terminal-mouse-ball.md): every action of the
+//   page as round buttons around the handle and a column of the handle's own buttons on the other edge. The finger stays down and slides to a button; the lift on
+//   a button runs it, the lift anywhere else cancels; Scroll, Mouse and Move are chosen by staying on them 300 ms and the same touch carries on as that tool.
+//   With the option "Long press shows all actions" off (handle-options.mjs) the hold picks the handle up to move it instead (1.1 times larger, a primary
+//   ring on its rim); the lift leaves it where the finger left it, kept inside the visible terminal; its place is kept per device as fractions of that area.
 // - The ball (the Android floating ball's disc at 52px: slate, a light ring, empty in the middle; the notice blue with the button down): the cursor (a
 //   mouse pointer arrow, its tip the mouse position, mirrored near the right and bottom edges so it is never cut off) shows 46px left of and above it, with a
 //   dashed line between them; near the right and bottom edges that offset fades out (mouse-ball-model.mjs).
@@ -50,6 +53,11 @@ import {
 } from './mouse-ball-model.mjs';
 import { REDUCED, prefersReducedMotion as reducedMotion } from './motion.mjs';
 import { isApp } from './store.mjs';
+import { HandleFan } from './HandleFan.jsx';
+import { STAY_IDLE, hoverNext, isArmed, layoutFan, showAllLabels, stayProgress, stayStep } from './fan-model.mjs';
+import { fanContent, flatItems } from './fan-items.mjs';
+import { fanEnv, runFan } from './fan-actions.mjs';
+import { OPENS_KEY, OPTIONS_EVENT, countOpen, fanOn, handleShown, setHandleShown } from './handle-options.mjs';
 
 const RING_R = 29; // the dwell ring, just outside the ball
 const RING = 2 * Math.PI * RING_R;
@@ -91,7 +99,7 @@ function geometry(ui) {
 // The imperative part: the handle's touches (scroll, pull out, move), the stretch, the dwell clock, the selection, the scrolling, the glide back,
 // the hint.
 function control(nodes, ui) {
-  const { ball, overlay, line, cursor, ring, tail, hint, hintText, status, handle, bar, movePill } = nodes;
+  const { ball, overlay, line, cursor, ring, tail, hint, hintText, status, handle, bar, movePill, fan: fanApi } = nodes;
   let drag = null;
   let frame = 0;
   let glide = null; // { timer } while the ball glides back into the handle
@@ -271,8 +279,8 @@ function control(nodes, ui) {
     frame = requestAnimationFrame(tick);
   }
   // The finger of a sideways slide on the handle: `id` its pointer (the handle keeps the capture), `from` the touch, `at` the finger now,
-  // `side` the side of the slide ('left' or 'right'). false when there is nothing to point at.
-  function begin({ id, from, at, side = 'left' }) {
+  // `side` the side of the slide ('left' or 'right'); `immediate`: the ball comes out under the finger with no stretch (the fan's Mouse). false when there is nothing to point at.
+  function begin({ id, from, at, side = 'left', immediate = false }) {
     if (drag) return false;
     const geo = geometry(ui);
     if (!geo) return false;
@@ -287,7 +295,8 @@ function control(nodes, ui) {
     mouseState('stretch');
     ball.style.display = 'flex';
     setState('stretch');
-    stretch(at);
+    if (immediate) detach(at); // chosen from the fan: the ball is under the finger at once, with no stretch
+    else stretch(at);
     return true;
   }
   // The ball glides back into the handle (at once with reduced motion or without a shown handle to go to).
@@ -464,7 +473,7 @@ function control(nodes, ui) {
   function placeHandle() {
     if (hold && hold.moving) return handleGeometry();
     const geo = handleGeometry();
-    if (!geo) { // no terminal
+    if (!geo || !handleShown()) { // no terminal, or the handle is hidden (handle-options.mjs: the fan's Hide the handle, the switch of the More menu)
       if (handle.style.display !== 'none') { cancelHold(); handle.style.display = 'none'; }
       reportGesture('none');
       return null;
@@ -508,26 +517,127 @@ function control(nodes, ui) {
     setHandle(hold.centre, hold.area, true);
     showMovePill(hold.area, hold.centre);
   }
-  // Held still for HOLD_MS: picked up. The haptic tick comes first (on iOS it toggles a hidden switch that takes the focus for a moment).
+  // Held still for HOLD_MS: the fan opens, or (the option "Long press shows all actions" is off, or there is no fan to draw) the handle is picked up. The haptic
+  // tick comes first (on iOS it toggles a hidden switch that takes the focus for a moment).
   function pickUp() {
     if (!hold || hold.axis || drag) return;
     hold.timer = 0;
     const geo = handleGeometry();
     if (!geo) { cancelHold(); return; }
     keyTick();
+    if (fanOn() && openFan(geo)) return;
     const c = handleCentre(place, geo.area);
-    Object.assign(hold, { moving: true, area: geo.area, grab: { x: c.x - hold.last.x, y: c.y - hold.last.y } }); // no jump: the bar keeps where the finger holds it
+    startMove(hold.last, { x: c.x - hold.last.x, y: c.y - hold.last.y }, geo.area); // no jump: the bar keeps where the finger holds it
+  }
+  // The handle is picked up: it follows the finger from `grab` (the disc's centre less the finger's) inside `area`; the lift leaves it where it is.
+  function startMove(at, grab, area) {
+    Object.assign(hold, { moving: true, area, grab });
     handle.dataset.state = 'move';
-    showMovePill(geo.area);
-    moveTo(hold.last);
+    showMovePill(area);
+    moveTo(at);
     document.addEventListener('keydown', escapeHold, true);
   }
+
+  // ── The long-press fan ("The long-press fan" in docs/design/page-terminal-mouse-ball.md) ──
+  // The finger stays down on the handle's pointer (the capture), so one touch carries across the whole screen: it slides to a button (the nearest centre within
+  // reach, fan-model.mjs `hoverNext`; a tick on each button), the lift on a button runs it, the lift anywhere else cancels. Scroll, Mouse and Move are chosen by
+  // staying on them (FAN.STAY_MS, a ring fills) and the same touch carries on as that tool.
+  function openFan(geo) {
+    const api = fanApi.current;
+    if (!api) return false;
+    const content = fanContent(fanEnv(ui));
+    const items = flatItems(content);
+    const layout = layoutFan({ handle: handleCentre(place, geo.area), area: geo.area, count: content.arc.length, columnCount: content.column.length, reach: HANDLE.reach });
+    const opens = localGet(OPENS_KEY);
+    countOpen(opens);
+    hideHint();
+    hold.fan = { layout, items, hover: -1, stay: STAY_IDLE, frame: 0, armed: false };
+    handle.dataset.state = 'fan'; // the disc is hidden: the open ring of the fan stands in its place
+    api.open({ layout, items, area: geo.area, labels: showAllLabels(opens) });
+    document.addEventListener('keydown', escapeHold, true);
+    return true;
+  }
+  // The finger is at `at`: the button under it (if it changed: a tick, the pill, and the stay ring starts for a stay-down button).
+  function fanMove(at) {
+    const f = hold.fan;
+    if (!f.armed && isArmed(hold.from, at)) f.armed = true; // a finger still where it pressed is on no button (the fan may have slid under it)
+    if (!f.armed) return;
+    const next = hoverNext(f.layout, at, f.hover);
+    if (next === f.hover) return;
+    f.hover = next;
+    cancelAnimationFrame(f.frame);
+    f.frame = 0;
+    const stays = next >= 0 && f.items[next].stay;
+    f.stay = stayStep(STAY_IDLE, { type: 'over', index: stays ? next : -1, t: performance.now() });
+    fanApi.current.hover(next);
+    fanApi.current.stay(0);
+    if (next >= 0) keyTick();
+    if (stays) f.frame = requestAnimationFrame(fanStayFrame);
+  }
+  // Every frame while the finger is on a stay-down button: the ring fills; at the end the button is chosen.
+  function fanStayFrame() {
+    const f = hold && hold.fan;
+    if (!f) return;
+    f.frame = 0;
+    const now = performance.now();
+    f.stay = stayStep(f.stay, { type: 'tick', t: now });
+    if (fanApi.current) fanApi.current.stay(stayProgress(f.stay, now));
+    if (f.stay.ready) { chooseStay(f.items[f.stay.index].id); return; }
+    f.frame = requestAnimationFrame(fanStayFrame);
+  }
+  // The fan goes (a fade; at once when an action is about to run).
+  function closeFan(fade = true) {
+    const f = hold && hold.fan;
+    if (!f) return;
+    cancelAnimationFrame(f.frame);
+    hold.fan = null;
+    if (fanApi.current) fanApi.current.close({ fade });
+    if (handle.dataset.state === 'fan') handle.dataset.state = 'idle';
+  }
+  // The same touch carries on as the chosen tool: Scroll turns the wheel with the finger's next drags, Mouse brings the ball out under the finger (the dwell
+  // starts), Move picks the handle up under the finger.
+  function chooseStay(id) {
+    const at = hold.last;
+    keyTick();
+    closeFan(false);
+    if (id === 'scroll') { hold.axis = 'scroll'; startScroll(at, performance.now()); return; }
+    if (id === 'move') {
+      const geo = handleGeometry();
+      if (!geo) { cancelHold(); return; }
+      startMove(at, { x: 0, y: 0 }, geo.area);
+      return;
+    }
+    const pointer = hold.id;
+    hold = null; // the ball has the finger from here (the handle keeps the capture)
+    document.removeEventListener('keydown', escapeHold, true);
+    delete handle.dataset.touch;
+    if (!begin({ id: pointer, from: at, at, side: 'left', immediate: true })) { try { handle.releasePointerCapture(pointer); } catch { /* already released */ } }
+  }
+  // The lift of the fan's finger: a button that is not a stay-down one runs now, inside the pointerup (the file picker, the clipboard and the microphone want the
+  // user activation); a stay-down button lifted early, the ball or empty space only close the fan.
+  function fanLift(event) {
+    const f = hold.fan;
+    const index = f.armed ? hoverNext(f.layout, { x: event.clientX, y: event.clientY }, f.hover) : -1;
+    const item = index >= 0 ? f.items[index] : null;
+    const run = item && !item.stay ? item.id : null;
+    closeFan(!run);
+    endHold(true);
+    if (run === 'hide') hideHandle();
+    else if (run) runFan(ui, run);
+  }
+  // "Hide the handle": turned off like the switch "Show the mouse handle" of the More menu; a capsule offers Undo (the switch brings it back too).
+  function hideHandle() {
+    setHandleShown(false);
+    ui.notify(t('Handle hidden'), 'info', { action: { label: 'Undo', run: () => setHandleShown(true) } });
+  }
+
   // The finger off the handle (or gone): a moved handle stays where the finger left it (its place is kept) or, cancelled, goes back where it was.
   function endHold(keep) {
     const was = hold;
     hold = null;
     if (!was) return;
     clearTimeout(was.timer);
+    if (was.fan) { cancelAnimationFrame(was.fan.frame); if (fanApi.current) fanApi.current.close({ fade: true }); if (handle.dataset.state === 'fan') handle.dataset.state = 'idle'; }
     document.removeEventListener('keydown', escapeHold, true);
     try { if (handle.hasPointerCapture(was.id)) handle.releasePointerCapture(was.id); } catch { /* already released */ }
     delete handle.dataset.touch;
@@ -542,7 +652,7 @@ function control(nodes, ui) {
     placeHandle();
   }
   const cancelHold = () => endHold(false);
-  const escapeHold = event => { if (hold && hold.moving && event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancelHold(); } };
+  const escapeHold = event => { if (hold && (hold.moving || hold.fan) && event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancelHold(); } };
   // A new touch on the handle always takes over from one that is still open (its end was lost, or this is a second finger): the old one ends
   // as if cancelled (a scroll stops, a move goes back where it was), and a fling stops.
   function handleDown(event) {
@@ -562,6 +672,7 @@ function control(nodes, ui) {
     const at = { x: event.clientX, y: event.clientY };
     hold.last = at;
     if (hold.moving) { moveTo(at); return; }
+    if (hold.fan) { fanMove(at); return; }
     if (hold.timer && !heldStill(hold.from, at)) { clearTimeout(hold.timer); hold.timer = 0; } // it slides: no move
     if (hold.scroll) { scrollMove(at, event.timeStamp); return; }
     if (hold.axis) return;
@@ -576,6 +687,7 @@ function control(nodes, ui) {
   }
   const handleUp = event => {
     if (!hold || event.pointerId !== hold.id) return;
+    if (hold.fan && event.type === 'pointerup') { fanLift(event); return; }
     if (hold.scroll && event.type === 'pointerup') hold.scroll.samples = addSample(hold.scroll.samples, event.clientY, event.timeStamp); // the lift's speed counts the lift itself
     endHold(event.type === 'pointerup');
   };
@@ -869,6 +981,7 @@ function control(nodes, ui) {
   const unsubscribe = ui.subscribe ? ui.subscribe(schedulePlace) : () => {};
   const vv = window.visualViewport;
   window.addEventListener('resize', schedulePlace);
+  window.addEventListener(OPTIONS_EVENT, schedulePlace); // an option of the handle changed (hidden, shown again)
   if (vv) { vv.addEventListener('resize', schedulePlace); vv.addEventListener('scroll', schedulePlace); }
   setState('idle');
   setRing(0);
@@ -897,6 +1010,7 @@ function control(nodes, ui) {
       for (const [type, handler] of handleEvents) handle.removeEventListener(type, handler);
       unsubscribe();
       window.removeEventListener('resize', schedulePlace);
+      window.removeEventListener(OPTIONS_EVENT, schedulePlace);
       if (vv) { vv.removeEventListener('resize', schedulePlace); vv.removeEventListener('scroll', schedulePlace); }
       delete window.__h5HandleScrolling;
       delete window.__h5HandleGlide;
@@ -970,6 +1084,7 @@ const HANDLE_BOX = theme => ({
   ...discStyle(theme),
   '&[data-touch] .h5-mouse-disc, &[data-mouse] .h5-mouse-disc, &[data-state="move"] .h5-mouse-disc': { fill: theme.mouseHandle.touched, fillOpacity: 1 },
   '&[data-state="move"] .h5-mouse-disc-move': { display: 'inline' },
+  '&[data-state="fan"] .h5-mouse-handle-bar': { visibility: 'hidden' }, // the fan's open ring stands in the disc's place
 });
 const MOVE_PILL = theme => ({
   position: 'fixed', zIndex: theme.zIndex.speedDial, minHeight: 44, boxSizing: 'border-box', display: 'none', alignItems: 'center',
@@ -1029,11 +1144,12 @@ export function MouseBall({ state, ui }) {
   const handle = useRef(null);
   const bar = useRef(null);
   const movePill = useRef(null);
+  const fan = useRef(null); // HandleFan's door (open, hover, stay, close), filled when it is drawn
   useEffect(() => {
     if (!live) return undefined;
     const nodes = {
       ball: ball.current, overlay: overlay.current, line: line.current, cursor: cursor.current, ring: ring.current, tail: tail.current, hint: hint.current,
-      hintText: hintText.current, status: status.current, handle: handle.current, bar: bar.current, movePill: movePill.current,
+      hintText: hintText.current, status: status.current, handle: handle.current, bar: bar.current, movePill: movePill.current, fan,
     };
     const controller = control(nodes, ui);
     return () => controller.dispose();
@@ -1046,6 +1162,7 @@ export function MouseBall({ state, ui }) {
           <span ref={bar} className="h5-mouse-handle-bar"><Disc size={HANDLE.width} wheel moveRing /></span>
         </Box>,
       )}
+      {inPage(<HandleFan api={fan} />)}
       <Paper ref={movePill} id="h5-mouse-handle-pill" role="status" elevation={6} sx={MOVE_PILL}>{t(MOVE_TEXT)}</Paper>
       <Box component="svg" ref={overlay} className="h5-mouse-ball-overlay" aria-hidden="true" focusable="false" sx={OVERLAY}>
         <line ref={tail} className="h5-mouse-ball-tail" />

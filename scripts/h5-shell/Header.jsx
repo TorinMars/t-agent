@@ -24,6 +24,7 @@ import { waitingCount } from './waiting.mjs';
 import { shallowEqual } from './store.mjs';
 import { countRender, useStore } from './use-store.mjs';
 import { localGet, localSet } from './local-keys.mjs';
+import { fanOn, handleShown, setFanOn, setHandleShown } from './handle-options.mjs';
 import { openVscode, openWorkflowRun } from './lazy-screens.jsx';
 import { BackendBadge } from './BackendBadge.jsx';
 import { backendSwitchOpen } from './BackendSwitch.jsx';
@@ -308,12 +309,20 @@ function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, rememb
   const anchor = useRef(null);
   const [open, setOpen] = useState(false);
   const [program, setProgram] = useState(true); // the mouse ball's choice, read when the menu opens
+  const [handle, setHandle] = useState({ shown: true, fan: true }); // the mouse handle's options (handle-options.mjs), read when the menu opens
+  const readOptions = () => { setProgram(localGet(PROGRAM_KEY) !== 'off'); setHandle({ shown: handleShown(), fan: fanOn() }); };
   const [widthOpen, setWidthOpen] = useState(false);
   const label = t(notebook ? 'Notebook menu' : 'More');
   const dot = phone && updateDot;
   const widthItem = phone && !notebook && width ? width : null;
   const wideNow = Boolean(widthItem && widthItem.mode === 'wide');
   useEffect(() => { if (!widthItem && widthOpen) setWidthOpen(false); }, [widthItem, widthOpen]); // the terminal went (a notebook, no session): the list goes too
+  // The fan's "Handle settings" opens this menu, where the handle's options are (MouseBall.jsx, fan-actions.mjs).
+  useEffect(() => {
+    ui.actions.openHandleSettings = () => { readOptions(); setOpen(true); };
+    return () => { delete ui.actions.openHandleSettings; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ui]);
   // A notebook action runs once the menu has gone, so the focus the menu gives back cannot leave the restart dialog's button.
   const chosen = useRef(null);
   const afterClose = () => { const name = chosen.current; chosen.current = null; if (name) ui.actions.notebookAction(name); };
@@ -321,7 +330,7 @@ function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, rememb
     <>
       <IconButton id="h5-header-more" ref={anchor} {...named(label)} aria-haspopup="menu" aria-expanded={open || (widthOpen && Boolean(widthItem))}
         aria-controls={open ? 'h5-header-more-menu' : widthOpen && widthItem ? 'h5-term-width-menu' : undefined}
-        data-attention={dot ? 'true' : undefined} onClick={() => { setProgram(localGet(PROGRAM_KEY) !== 'off'); setOpen(true); }} sx={{ color: 'text.secondary' }}>
+        data-attention={dot ? 'true' : undefined} onClick={() => { readOptions(); setOpen(true); }} sx={{ color: 'text.secondary' }}>
         <Badge variant="dot" color="error" invisible={!dot} overlap="circular"><Icon name="taskMore" size={22} /></Badge>
       </IconButton>
       <Menu id="h5-header-more-menu" anchorEl={anchor.current} open={open} onClose={() => setOpen(false)} slotProps={{ list: { 'aria-label': label, dense: !phone }, transition: { onExited: afterClose } }}
@@ -340,6 +349,22 @@ function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, rememb
             <ListItemIcon><Icon name="mouseBall" size={20} /></ListItemIcon>
             <ListItemText primary={t('Mouse ball sends the mouse to programs')} secondary={t('Off: the page selects. On: a program with mouse reporting, such as Claude Code in full screen, selects by itself.')} />
             <Box component="span" aria-hidden="true" data-on={program || undefined} sx={SWITCH} />
+          </MenuItem>
+        ) : null}
+        {remember ? (
+          <MenuItem id="h5-mouse-handle-shown" role="menuitemcheckbox" aria-checked={handle.shown} sx={SWITCH_ROW}
+            onClick={() => { setHandleShown(!handle.shown); setHandle({ ...handle, shown: !handle.shown }); }}>
+            <ListItemIcon><Icon name="fanScroll" size={20} /></ListItemIcon>
+            <ListItemText primary={t('Show the mouse handle')} secondary={t('Off: the handle is hidden. Turn it on to bring it back.')} />
+            <Box component="span" aria-hidden="true" data-on={handle.shown || undefined} sx={SWITCH} />
+          </MenuItem>
+        ) : null}
+        {remember ? (
+          <MenuItem id="h5-handle-fan-switch" role="menuitemcheckbox" aria-checked={handle.fan} sx={SWITCH_ROW}
+            onClick={() => { setFanOn(!handle.fan); setHandle({ ...handle, fan: !handle.fan }); }}>
+            <ListItemIcon><Icon name="fanMove" size={20} /></ListItemIcon>
+            <ListItemText primary={t('Long press shows all actions')} secondary={t('Off: a long press on the handle picks it up to move it.')} />
+            <Box component="span" aria-hidden="true" data-on={handle.fan || undefined} sx={SWITCH} />
           </MenuItem>
         ) : null}
         {remember && vscode ? (

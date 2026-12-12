@@ -283,6 +283,13 @@ export function BottomArea({ ui }) {
     setMenuAt(bottom && bottom.hasAttribute('data-single') ? Math.round(anchor.getBoundingClientRect().left - bottom.getBoundingClientRect().left) : null);
     setMenu(open);
   };
+  // The saved commands list can be opened from outside the bar: the long-press fan of the mouse handle (MouseBall.jsx; fan-actions.mjs) does what the saved
+  // commands button does. On the computer row it opens above that button, elsewhere at the left.
+  useEffect(() => {
+    ui.actions.openCommands = () => onMenu(true, document.getElementById('h5-commands'));
+    return () => { delete ui.actions.openCommands; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ui]);
   // A computer (input mode 'pointer'): no function key row (a real keyboard has the keys), the draft box always shown, one row.
   const pointer = state.input === 'pointer';
   const agent = state.terminalAgent;

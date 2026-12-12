@@ -18,9 +18,10 @@ import IconButton from '@mui/material/IconButton';
 import Paper from '@mui/material/Paper';
 import Typography from '@mui/material/Typography';
 import CloseIcon from '@mui/icons-material/Close';
-import { api, t } from './common.jsx';
+import { api, t, tfill } from './common.jsx';
 import { LinkedList, useLinkedUpdates } from './LinkedUpdates.jsx';
 import { RESTART_GRACE_MS, SLOW_RESTART_MS } from './restart-wait.mjs';
+import { checkFailureKind, checkFailureText, lastCheckedText, withinLimit } from './update-check-failure.mjs';
 import { HIT_44, TOUCH } from './theme.mjs';
 
 // The texts of the updater (the same as the old desktop page's, so the Chinese dictionary keeps its translations).
@@ -57,7 +58,12 @@ function formatTime(value) {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString();
 }
-const errorText = status => `${t(errorLabel(status.error)) || t(status.message || 'Update failed')}${status.error_details ? `: ${status.error_details}` : ''}`;
+// A failed check says whether GitHub could be reached, with the name of this machine, and never the output of a command (update-check-failure.mjs).
+function errorText(status, name) {
+  const kind = checkFailureKind(status.error);
+  if (kind) return checkFailureText(kind, name, tfill);
+  return `${t(errorLabel(status.error)) || t(status.message || 'Update failed')}${status.error_details ? `: ${status.error_details}` : ''}`;
+}
 const lines = status => (Array.isArray(status.log) ? status.log.map(line => line.text).join('\n') : '');
 // What the service is waiting for after "Update all" (the codes of update_when_idle).
 // `restart`: the service waits to restart for code already on disk (update_when_idle.action 'restart'), not to install an update.
@@ -103,6 +109,8 @@ export function UpdateDialog({ ui, open, onClose, setStatus, reloadAfterRestart,
   const timer = useRef(null);
   const alive = useRef(true);
   const logNode = useRef(null);
+  const sources = (ui && ui.get && ui.get().sources) || [];
+  const hereName = (sources.find(source => source.key === 'local') || {}).name || t('This machine'); // named in the text of a failed check
   const linked = useLinkedUpdates(open, idleStateLine); // the connected services, "Also update" and "Update all" (LinkedUpdates.jsx)
   const [allStarted, setAllStarted] = useState(false); // "Update all" was pressed in this opening
   useEffect(() => () => { alive.current = false; clearInterval(timer.current); }, []);
@@ -123,7 +131,7 @@ export function UpdateDialog({ ui, open, onClose, setStatus, reloadAfterRestart,
         manual.current = false;
         clearInterval(timer.current);
         setStatus(next);
-        setView(previous => ({ ...previous, phase: 'error', message: errorText(next), dirty: next.error === 'WORKTREE_DIRTY' }));
+        setView(previous => ({ ...previous, phase: 'error', message: errorText(next, hereName), dirty: next.error === 'WORKTREE_DIRTY' }));
       } else if (next.stage === 'completed' || (next.status !== 'updating' && restarted)) {
         clearInterval(timer.current);
         setView(previous => ({ ...previous, phase: 'updating', message: 'Update complete, reloading…' }));
@@ -141,13 +149,15 @@ export function UpdateDialog({ ui, open, onClose, setStatus, reloadAfterRestart,
     setSlow(false);
     let next;
     try {
-      next = await api('POST', '/api/system/check-update', {});
+      next = await withinLimit(api('POST', '/api/system/check-update', {}), 90_000); // this machine's own limit is shorter: a check that never answers ends here
     } catch (error) {
       if (!alive.current) return;
       // A failed check answers 502 with { error, status }: show the state it left, with the error.
       const left = error.data && error.data.status;
       if (left) setStatus(left);
-      setView({ phase: 'error', message: t(errorLabel(error.message)) || error.message || 'Update failed', status: left || null });
+      // The status of a failed check keeps the last good result (versions, last_checked_at, last_good_status), so its lines stay on the page.
+      const kind = checkFailureKind(error.message);
+      setView({ phase: 'error', kind, message: kind ? checkFailureText(kind, hereName, tfill) : t(errorLabel(error.message)) || error.message || 'Update failed', status: left || null });
       return;
     }
     if (!alive.current) return;
@@ -155,7 +165,7 @@ export function UpdateDialog({ ui, open, onClose, setStatus, reloadAfterRestart,
     setForce(false);
     if (next.status === 'updating') { setView({ phase: 'updating', status: next, message: next.message || 'Updating…' }); monitor(); }
     else if (next.status === 'restart_pending') setView({ phase: 'restart', status: next });
-    else if (next.error || next.status === 'failed' || next.status === 'blocked') setView({ phase: 'error', status: next, message: errorText(next), dirty: next.error === 'WORKTREE_DIRTY' });
+    else if (next.error || next.status === 'failed' || next.status === 'blocked') setView({ phase: 'error', status: next, kind: checkFailureKind(next.error), message: errorText(next, hereName), dirty: next.error === 'WORKTREE_DIRTY' });
     else if (next.status === 'available') {
       setView({ phase: 'available', status: next });
       // A new version is announced once (notice_version, kept by the server); seeing it here counts as announced.
@@ -231,8 +241,7 @@ export function UpdateDialog({ ui, open, onClose, setStatus, reloadAfterRestart,
     const free = !active || active === document.body || active.getAttribute('role') === 'dialog' || active.id === lastFocused.current;
     if (node && free) { node.focus({ preventScroll: true }); lastFocused.current = primaryId; }
   }, [open, primaryId]);
-  const sources = (ui && ui.get && ui.get().sources) || [];
-  const here = { name: (sources.find(source => source.key === 'local') || {}).name || t('This machine'), status: shown, updating: view.phase === 'updating', describe: idleStateLine };
+  const here = { name: hereName, error: view.phase === 'error' ? view.kind || 'other' : null, status: shown, updating: view.phase === 'updating', describe: idleStateLine };
 
   return (
     <Dialog id="h5-update-dialog" open={open} onClose={close} fullWidth maxWidth="sm" aria-labelledby="h5-update-title" aria-describedby="h5-update-body">
@@ -249,9 +258,10 @@ export function UpdateDialog({ ui, open, onClose, setStatus, reloadAfterRestart,
           <Box component="dl" id="h5-update-versions" sx={{ m: 0, mb: 2, display: 'grid', gridTemplateColumns: 'auto 1fr', columnGap: 2, rowGap: 0.5, typography: 'body2', '& dt': { color: 'text.secondary' } }}>
             <Detail label="Current version" id="h5-update-current">{shown.local_version || '?'}</Detail>
             <Detail label="Latest version" id="h5-update-latest">{shown.remote_version || '?'}</Detail>
-            <Detail label="Status" id="h5-update-status">{t(statusLabel(shown.status))}</Detail>
+            <Detail label="Status" id="h5-update-status">{t(statusLabel(shown.status))}{shown.status === 'failed' && shown.last_good_status === 'available' ? ` · ${t(statusLabel('available'))}` : ''}</Detail>
             <Detail label="Install type" id="h5-update-install">{t(installLabel(shown.install_type))}</Detail>
             <Detail label="Last checked" id="h5-update-checked">{formatTime(shown.last_checked_at)}</Detail>
+            {shown.last_check_failed_at ? <Detail label="Last try failed" id="h5-update-failed-at">{formatTime(shown.last_check_failed_at)}</Detail> : null}
             {Number.isFinite(Number(shown.check_interval_seconds)) && shown.check_interval_seconds ? <Detail label="Check interval" id="h5-update-interval">{`${Number(shown.check_interval_seconds) / 60} ${t('min')}`}</Detail> : null}
             <Detail label="GitHub version source" id="h5-update-source"><Box component="code" sx={MONO}>{shown.version_url || t('Not configured')}</Box></Detail>
             {published ? <Detail label="Published" id="h5-update-published">{formatTime(published)}</Detail> : null}
@@ -301,6 +311,7 @@ export function UpdateDialog({ ui, open, onClose, setStatus, reloadAfterRestart,
           </Typography>
         ) : null}
         {view.phase === 'error' ? <Typography id="h5-update-state" role="alert" color="error">{t(view.message)}</Typography> : null}
+        {view.phase === 'error' && view.kind && shown && shown.last_checked_at ? <Typography id="h5-update-last-good" variant="body2" color="text.secondary">{lastCheckedText(shown.last_checked_at, tfill)}</Typography> : null}
         <LinkedList linked={linked} locked={view.phase === 'updating'} here={here} choose={updateHere} />
         {offerAll ? <Typography id="h5-update-all-hint" variant="body2" color="text.secondary" sx={{ mt: 1 }}>{t(updateHere && linked.updatable ? 'Update now updates this machine and the ticked engines at once. Update all lets each engine update by itself when its terminals are idle.' : 'Update all lets each engine update by itself when its terminals are idle.')}</Typography> : null}
         {log ? <Paper id="h5-update-log" component="pre" variant="outlined" ref={logNode} aria-label={t('Update log')} aria-live="off" sx={{ ...MONO, m: 0, mt: 2, p: 1, maxHeight: '30vh', overflow: 'auto', whiteSpace: 'pre-wrap' }}>{log}</Paper> : null}
@@ -309,7 +320,7 @@ export function UpdateDialog({ ui, open, onClose, setStatus, reloadAfterRestart,
       <DialogActions sx={{ flexWrap: 'wrap', rowGap: 1 }}>
         <Button id="h5-update-dismiss" disabled={view.phase === 'updating'} onClick={close}>{t('Close')}</Button>
         {view.phase === 'error' && view.dirty && admin ? <Button id="h5-update-force-retry" onClick={() => { setForce(true); setView(previous => ({ ...previous, phase: 'available', forceOffered: true })); }}>{t('Choose force update…')}</Button> : null}
-        {view.phase === 'error' || view.phase === 'restart' ? <Button id="h5-update-retry" onClick={() => void check()}>{t('Check again')}</Button> : null}
+        {view.phase === 'error' || view.phase === 'restart' ? <Button id="h5-update-retry" onClick={() => void check()}>{t(view.phase === 'error' && view.kind ? 'Try again' : 'Check again')}</Button> : null}
         {offerNow ? <Button id="h5-update-now" color={forcing ? 'warning' : 'primary'} disabled={busy} data-primary={primaryId === 'h5-update-now' ? 'true' : undefined} onClick={() => void start()}>{t(forcing ? 'Force update now' : 'Update now')}</Button> : null}
         {offerAll ? <Button id="h5-update-all" disabled={busy} data-primary={primaryId === 'h5-update-all' ? 'true' : undefined} onClick={() => void updateAll()}>{t('Update all')}</Button> : null}
       </DialogActions>

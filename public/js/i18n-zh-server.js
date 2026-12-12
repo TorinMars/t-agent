@@ -1,6 +1,8 @@
 // Chinese translations of messages that come from the server (services/, routes/, lib/): error messages, update steps, field labels.
 I18n.add({
   "TASK_ARCHIVED": "任务已归档，请先恢复",
+  "UPDATE_CHECK_NETWORK": "无法连接 GitHub。请检查这台电脑的网络或代理。",
+  "UPDATE_CHECK_FAILED": "检查更新失败",
   "TASK_NOT_FOUND": "找不到这个任务",
   "INVALID_VISIBILITY": "设备列表无效，请重新打开后再试",
   "INVALID_TASK_ORDER": "任务顺序无效，请刷新页面后再试",

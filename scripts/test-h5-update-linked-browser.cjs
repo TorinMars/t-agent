@@ -30,7 +30,7 @@ const waitFor = async (check, what, ms = 5000) => {
 const sleep = ms => new Promise(done => setTimeout(done, ms));
 
 // The world: `servers` (rows of /api/remote-servers), `links`, and per id what check-update answers (`checks`: a status, or [code, status] for an error),
-// what apply-update answers (`applies`) and the update-status a service reports after its apply (`after`). `log` lists every request in order.
+// (a third element is merged into the body: the `status` a failed check keeps), what apply-update answers (`applies`) and the update-status a service reports after its apply (`after`). `log` lists every request in order.
 function world(over = {}) {
   return {
     local: localStatus(), servers: [], links: [], checks: {}, applies: {}, after: {}, holdCheck: {}, holdApply: {}, applied: new Set(), log: [], navigations: 0,
@@ -53,7 +53,7 @@ async function serve(w, route) {
     if (method === 'PUT') { const body = JSON.parse(request.postData() || '{}'); Object.assign(w.pageKeys, body.keys || {}); }
     return json(route, { instance_id: 'self', version: Date.now(), recent: [], keys: w.pageKeys, peers: [] });
   }
-  if (pathname === '/api/system/check-update') return json(route, w.local);
+  if (pathname === '/api/system/check-update') return w.localFail ? json(route, { error: w.localFail[0], ...(w.localFail[1] ? { status: w.localFail[1] } : {}) }, 502) : json(route, w.local);
   if (pathname === '/api/system/version') return json(route, { app_version: w.local.local_version, boot_id: w.local.boot_id });
   if (pathname === '/api/system/update-notified') return json(route, {});
   if (pathname === '/api/system/apply-update') { w.local = { ...w.local, status: 'updating', stage: 'installing', message: 'Updating…' }; return json(route, { accepted: true }, 202); }
@@ -75,7 +75,7 @@ async function serve(w, route) {
     if (action === 'check-update') {
       if (w.holdCheck[id]) await w.holdCheck[id].promise;
       const answer = w.checks[id];
-      return Array.isArray(answer) ? json(route, { error: answer[0] }, answer[1]) : json(route, answer);
+      return Array.isArray(answer) ? json(route, { error: answer[0], ...(answer[2] || {}) }, answer[1]) : json(route, answer);
     }
     if (action === 'apply-update') {
       if (w.holdApply[id]) await w.holdApply[id].promise;
@@ -374,6 +374,72 @@ const SCENARIOS = {
     await sleep(700); // the wide page keeps a progress animation running
     await desk.page.screenshot({ path: path.join(SHOTS, 'skew-dialog-1440.png') });
     await desk.context.close();
+  },
+  async 'a check that fails ends "Checking…" with the reason, keeps the last good result, and Try again checks that engine alone'(browser) {
+    const kept = { status: 'failed', error: 'UPDATE_CHECK_NETWORK', local_version: '1.0.0', remote_version: '2.0.0', last_good_status: 'available', last_checked_at: new Date(Date.now() - 3 * 3600_000).toISOString(), error_details: null };
+    const w = world({
+      servers: [{ id: 7, name: 'Peer' }, { id: 8, name: 'VPS' }, { id: 9, name: 'Old' }, { id: 10, name: 'Slow' }],
+      links: [{ id: 'l1', remote_server_id: 7, state: 'online' }],
+      checks: { 7: ['UPDATE_CHECK_NETWORK', 502, { status: kept }], 8: ['UPDATE_CHECK_FAILED', 502], 9: ['GIT_FETCH_FAILED', 502], 10: ['REMOTE_TIMEOUT', 502] },
+    });
+    const { context, page } = await open(browser, w);
+    await openDialog(page);
+    for (const id of [7, 8, 9, 10]) await waitRow(page, id, 'check_failed');
+    const NET = "Can't reach GitHub from {1}. Check the network or proxy of that computer.";
+    assert.equal(await rowText(page, 7), NET.replace('{1}', 'Peer'));
+    assert.equal(await rowText(page, 9), NET.replace('{1}', 'Old'), 'an older engine reports the code of the step that failed');
+    assert.equal(await rowText(page, 8), 'Could not check for updates on VPS.');
+    assert.equal(await rowText(page, 10), 'Could not check for updates on Slow.', 'no answer in time is not "Offline"');
+    for (const id of [7, 8, 9, 10]) {
+      assert.equal(await row(page, id).locator('.MuiCircularProgress-root').count(), 0, `row ${id} has no spinner left`);
+      assert.doesNotMatch(await row(page, id).textContent(), /https?:|fatal|GIT_|UPDATE_CHECK_/, `row ${id} shows no URL, command output or code`);
+      assert.equal(await row(page, id).locator('.h5-update-linked-retry').textContent(), 'Try again');
+      assert.equal(await checkbox(page, id).count(), 0);
+    }
+    // The last good result stays: its versions, "Update available" and the time of that check.
+    assert.equal(await row(page, 7).locator('.h5-update-linked-pill').textContent(), 'Update available');
+    assert.equal(await row(page, 7).locator('.h5-update-linked-last').textContent(), '1.0.0 → 2.0.0 · Last checked 3 h ago');
+    assert.equal(await row(page, 8).locator('.h5-update-linked-pill').count(), 0, 'no last good result: no pill');
+    // Try again checks that engine alone and its row leaves the failure.
+    const checks = id => w.log.filter(entry => entry.pathname === `/api/remote-servers/${id}/check-update`).length;
+    const before8 = checks(8);
+    w.checks[7] = remote();
+    await row(page, 7).locator('.h5-update-linked-retry').tap();
+    await waitRow(page, 7, 'ready');
+    assert.equal(await rowText(page, 7), '1.0.0 → 2.0.0');
+    assert.equal(checks(7), 2);
+    assert.equal(checks(8), before8, 'the other engines were not asked again');
+    await context.close();
+  },
+  async 'when this machine cannot reach GitHub the dialog says so, with Try again, and no spinner is left'(browser) {
+    const failed = { status: 'failed', error: 'UPDATE_CHECK_NETWORK', local_version: '1.0.0', remote_version: '2.0.0', last_good_status: 'available', last_checked_at: new Date(Date.now() - 2 * 3600_000).toISOString(), last_check_failed_at: new Date().toISOString(), install_type: 'git', is_update_admin: true, error_details: null, log: [] };
+    const w = world({ localFail: ['UPDATE_CHECK_NETWORK', failed], servers: [{ id: 7, name: 'Peer' }], checks: { 7: remote() } });
+    const { context, page } = await open(browser, w);
+    await openDialog(page);
+    await page.locator('#h5-update-state[role="alert"]').waitFor();
+    assert.equal(await page.locator('#h5-update-state').textContent(), "Can't reach GitHub from This machine. Check the network or proxy of that computer.");
+    assert.equal(await page.locator('#h5-update-body .MuiCircularProgress-root').count(), 0, 'the spinner is gone');
+    assert.equal(await page.locator('#h5-update-retry').textContent(), 'Try again');
+    assert.equal(await page.locator('#h5-update-latest').textContent(), '2.0.0', 'the last good version stays');
+    assert.match(await page.locator('#h5-update-status').textContent(), /Check failed · Update available/);
+    assert.equal(await page.locator('#h5-update-last-good').textContent(), 'Last checked 2 h ago');
+    assert.equal(await page.locator('#h5-update-failed-at').count(), 1);
+    await waitRow(page, 'local', 'check_failed');
+    assert.equal(await row(page, 'local').locator('.h5-update-linked-retry').count(), 0, "this machine's retry is the dialog's button");
+    // Try again asks again; it answers this time.
+    w.localFail = null;
+    await page.locator('#h5-update-retry').tap();
+    await page.locator('#h5-update-now').waitFor();
+    assert.equal(await page.locator('#h5-update-dialog [role="alert"]').count(), 0);
+    await context.close();
+    // A failed check that left no state at all is not "Checking…" for ever either.
+    const bare = world({ localFail: ['UPDATE_CHECK_FAILED', null] });
+    const second = await open(browser, bare);
+    await openDialog(second.page);
+    await second.page.locator('#h5-update-state[role="alert"]').waitFor();
+    assert.equal(await second.page.locator('#h5-update-state').textContent(), 'Could not check for updates on This machine.');
+    assert.equal(await second.page.locator('#h5-update-body .MuiCircularProgress-root').count(), 0);
+    await second.context.close();
   },
 };
 

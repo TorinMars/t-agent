@@ -47,7 +47,8 @@ async function stageGithubArchive({ repository, ref, expectedVersion }) {
   const extractPath = path.join(temporaryRoot, 'release');
   fs.mkdirSync(extractPath);
   try {
-    await run('curl', ['-fsSL', '--retry', '2', githubArchiveUrl(repository, ref), '-o', archivePath]);
+    // A download that cannot connect, or that stays under 1 KB/s for 30 s, ends with an error instead of waiting for the 120 s limit of run().
+    await run('curl', ['-fsSL', '--retry', '2', '--connect-timeout', '15', '--speed-limit', '1000', '--speed-time', '30', githubArchiveUrl(repository, ref), '-o', archivePath]);
     await run('tar', ['-xzf', archivePath, '-C', extractPath]);
     const roots = fs.readdirSync(extractPath, { withFileTypes: true }).filter(entry => entry.isDirectory());
     if (roots.length !== 1) throw new Error('INVALID_UPDATE_ARCHIVE');

@@ -20,6 +20,7 @@ const { prepareWorkspace, trackedChanges, dirtyError } = require('../lib/git-upd
 const { createUpdateWhenIdle, RESTART_REQUIRED, DEFAULT_QUIET_MS } = require('./update-when-idle');
 const { detectSupervisor } = require('../lib/update-supervisor');
 const { createServerRestart } = require('../lib/server-restart');
+const { classifyCheckError, withDeadline } = require('../lib/update-check-error');
 
 const projectRoot = path.resolve(__dirname, '..');
 const runningCommit = (() => {
@@ -31,14 +32,26 @@ const stateKey = 'update_state';
 const MAX_RESPONSE_BYTES = 16 * 1024;
 const HTTP_TIMEOUT_MS = 10_000;
 const MAX_REDIRECTS = 3;
+// Time limits of the network steps of a check ("A check that fails" in docs/design/update-check-and-versions.md). Without them a computer that cannot reach GitHub
+// kept the page on "Checking..." for minutes. `git fetch`: the command ends after FETCH_TIMEOUT_MS, and git itself gives up when the transfer stays under 1 KB/s
+// for FETCH_LOW_SPEED_SECONDS; the check also stops waiting FETCH_GRACE_MS later even if the command does not end. A manifest request: 10 s of silence (HTTP_TIMEOUT_MS),
+// and MANIFEST_DEADLINE_MS for the whole request with its redirects.
+const FETCH_TIMEOUT_MS = 45_000;
+const FETCH_LOW_SPEED_SECONDS = 30;
+const FETCH_GRACE_MS = 5_000;
+const MANIFEST_DEADLINE_MS = 15_000;
+const CHECK_FETCH_ENV = { GIT_TERMINAL_PROMPT: '0', GIT_HTTP_LOW_SPEED_LIMIT: '1000', GIT_HTTP_LOW_SPEED_TIME: String(FETCH_LOW_SPEED_SECONDS) };
 
 function defaultState() {
   return {
     status: 'idle',
     local_version: null,
     remote_version: null,
-    last_checked_at: null,
+    last_checked_at: null, // the last check that worked; a failed try leaves it alone
+    last_check_failed_at: null, // the last check that failed since then; null after a check that worked
+    last_good_status: null, // the status of the last check that worked (available, current, ...), kept while a later check fails
     error: null,
+    error_cause: null, // a failed check: the specific code behind UPDATE_CHECK_NETWORK / UPDATE_CHECK_FAILED, for diagnosis
     error_details: null,
     notice_version: null,
     manifest_etag: null,
@@ -207,12 +220,15 @@ async function runCheck({ force = false, quiet = false } = {}) {
   const local = readLocalManifest();
   const gitInstall = installationType() === 'git';
   const url = gitInstall ? null : configuredVersionUrl();
-  saveState({ status: 'checking', stage: gitInstall ? 'fetching' : 'checking_version', error: null, error_details: null, local_version: local.app_version, message: null });
+  saveState({ status: 'checking', stage: gitInstall ? 'fetching' : 'checking_version', error: null, error_cause: null, error_details: null, local_version: local.app_version, message: null });
   let result;
   let restartRequired = true;
   let pending = { pending: false, target: null };
   if (gitInstall) {
-    await git(['fetch', config.gitRemote, `refs/heads/${config.gitBranch}:refs/remotes/${config.gitRemote}/${config.gitBranch}`], 120_000);
+    await withDeadline(
+      git(['fetch', config.gitRemote, `refs/heads/${config.gitBranch}:refs/remotes/${config.gitRemote}/${config.gitBranch}`], FETCH_TIMEOUT_MS, { env: CHECK_FETCH_ENV }),
+      FETCH_TIMEOUT_MS + FETCH_GRACE_MS,
+    );
     const target = `${config.gitRemote}/${config.gitBranch}`;
     const manifestText = await git(['show', `${target}:VERSION.json`]);
     result = { manifest: validateVersionManifest(JSON.parse(manifestText)) };
@@ -227,7 +243,7 @@ async function runCheck({ force = false, quiet = false } = {}) {
     if (!force && state.manifest_last_modified) headers['If-Modified-Since'] = state.manifest_last_modified;
     const requestUrl = new URL(url);
     if (force) requestUrl.searchParams.set('_update_check', String(Date.now()));
-    result = await requestManifest(requestUrl.toString(), headers);
+    result = await withDeadline(requestManifest(requestUrl.toString(), headers), MANIFEST_DEADLINE_MS);
   }
   const restartPending = pending.pending;
   const remote = result.notModified ? state.remote_manifest : result.manifest;
@@ -249,7 +265,10 @@ async function runCheck({ force = false, quiet = false } = {}) {
     manifest_etag: gitInstall ? null : result.etag || state.manifest_etag,
     manifest_last_modified: gitInstall ? null : result.lastModified || state.manifest_last_modified,
     last_checked_at: new Date().toISOString(),
+    last_check_failed_at: null,
+    last_good_status: status,
     error: null,
+    error_cause: null,
     error_details: null,
     version_url: url || `${config.gitRemote}/${config.gitBranch}:VERSION.json`,
     message: status === 'available' ? 'Update available'
@@ -277,22 +296,26 @@ async function check(options) {
   if (applyPromise || restartPromise) throw new Error('UPDATE_IN_PROGRESS');
   if (checkPromise) return checkPromise;
   checkPromise = runCheck({ ...options, quiet: true }).catch(error => {
-    saveState({ status: 'failed', stage: null, error: safeError(error), error_details: error.details || null, last_checked_at: new Date().toISOString(), message: 'Update check failed' });
-    throw error;
+    // One of two short codes for the page (lib/update-check-error.js). The output of the failed command stays in the service log: it is not put into the
+    // status, so the page never shows it. The last good result (versions, last_checked_at, last_good_status) stays as it was.
+    const { code, cause } = classifyCheckError(error);
+    const own = code !== 'UPDATE_CHECK_NETWORK' && code !== 'UPDATE_CHECK_FAILED';
+    saveState({ status: 'failed', stage: null, error: code, error_cause: cause, error_details: own ? error.details || null : null, last_check_failed_at: new Date().toISOString(), message: 'Update check failed' });
+    throw Object.assign(new Error(code), { cause_code: cause });
   }).finally(() => { checkPromise = null; });
   return checkPromise;
 }
 
-function execGit(args, timeout = 60_000, { quiet = false } = {}) {
+function execGit(args, timeout = 60_000, { quiet = false, env = {} } = {}) {
   return runUpdateCommand('git', args, {
     cwd: projectRoot,
-    env: { ...process.env, PATH: executablePath() },
+    env: { ...process.env, ...env, PATH: executablePath() },
     timeout,
     maxBuffer: 1024 * 1024,
   }, { stage: `git:${args[0]}`, errorCode: `GIT_${String(args[0]).toUpperCase()}_FAILED`, quiet });
 }
 // The same command with its start and end kept out of the service log (see runCheck).
-const quietGit = (args, timeout) => execGit(args, timeout, { quiet: true });
+const quietGit = (args, timeout, options) => execGit(args, timeout, { ...options, quiet: true });
 
 // npm network requests during an update: few retries and a short timeout, so an unreachable network errors within a minute or two instead of waiting the full 10 minutes.
 // Values the user already set in the environment are not overridden. The http log level prints a line for every download so the UI can see it is still moving
@@ -540,7 +563,7 @@ function markNotified(version) {
 
 function start() {
   if (!config.updateCheckEnabled || timer) return;
-  const schedule = () => check().catch(error => console.error('[update-check]', safeError(error)));
+  const schedule = () => check().catch(error => console.error('[update-check]', safeError(error) + (error.cause_code && error.cause_code !== error.message ? ` (${error.cause_code})` : '')));
   setTimeout(schedule, Math.min(config.updateCheckStartupDelayMs, config.updateCheckIntervalMs)).unref();
   timer = setInterval(schedule, config.updateCheckIntervalMs);
   timer.unref();

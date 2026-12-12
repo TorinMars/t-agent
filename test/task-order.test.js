@@ -275,15 +275,16 @@ test('a link coming online is read at once: the newer list is kept here, or ours
     assert.deepEqual(peer.calls.slice(1), ['GET', 'PUT {"order":["a:9"],"updated_at":700}']);
     assert.deepEqual([peer.order, peer.updated_at], [['a:9'], 700]);
 
-    links.emit('link-1');
-    await until(() => peer.calls.length === 4, 'the same list');
+    // The sync of the push may still wait for the answer of the peer (the request is counted when it arrives, not when it is answered), and a link that
+    // changes while its sync runs is not read twice ("One at a time per link" in services/task-order.js): under load that emit is lost. So emit again
+    // until the read arrives; an emit that finds the sync running is joined to it, and none is sent once the read has arrived.
+    await until(() => { if (peer.calls.length === 3) links.emit('link-1'); return peer.calls.length === 4; }, 'the same list');
     await settle();
     assert.equal(peer.calls.length, 4, 'the same time: nothing is sent');
 
     // An older peer without the route is read and ignored.
     peer.status = 404;
-    links.emit('link-1');
-    await until(() => peer.calls.length === 5, 'the old peer');
+    await until(() => { if (peer.calls.length === 4) links.emit('link-1'); return peer.calls.length === 5; }, 'the old peer');
     assert.deepEqual(order.get('owner'), { order: ['a:9'], updated_at: 700 });
   } finally { order.stop(); }
   assert.equal(links.listeners.size, 0, 'stop lets go of the links');

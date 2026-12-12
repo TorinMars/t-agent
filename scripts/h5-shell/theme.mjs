@@ -78,10 +78,23 @@ const NOTICES = {
 // makes the wheel's rims and tabs, the dark outline and ribs, the wheel's body. The ring and the wheel are always opaque. Read as `theme.mouseHandle`.
 const MOUSE_HANDLE = { disc: '#323946', discRest: 0.8, touched: '#3A4250', ring: '#E3E8F0', outline: '#1C2229', wheel: '#4A5462' };
 
+// The long-press fan of the mouse handle (HandleFan.jsx; "The long-press fan" in docs/design/page-terminal-mouse-ball.md): one hue per kind of button, taken
+// from the owner's reference picture and the Android ball's fan (no red): blue the handle's tools (MUI blue 700), green text and view (green 700), amber typing
+// and sending, teal T-Agent's places (teal 600), slate the handle itself (the family of the handle's disc). White icons on filled round buttons (all of them
+// with white text at 3:1 or better as large UI parts). `ring`: the ring that fills around a stay-down button, `guide`: the faint dotted arcs, `scrim`: the dimming
+// of the terminal behind the fan, `shadow`: the buttons' shadow, `pill`: the label's surface (the notice material of `theme.notices`).
+// Read as `theme.handleFan`.
+const HANDLE_FAN = {
+  tool: '#1976d2', view: '#388e3c', input: '#c28a14', app: '#00897b', handle: '#5f6b7a',
+  icon: '#fff', ring: blue[200], track: 'rgba(255, 255, 255, 0.25)', guide: 'rgba(255, 255, 255, 0.14)', scrim: 'rgba(0, 0, 0, 0.4)',
+  shadow: '0 3px 8px rgba(0, 0, 0, 0.55)', lifted: '0 4px 10px rgba(0, 0, 0, 0.6)',
+};
+
 const OPTIONS = {
   palette,
   notices: NOTICES,
   mouseHandle: MOUSE_HANDLE,
+  handleFan: HANDLE_FAN,
   components: {
     ...DIALOGS,
     MuiTypography: { variants: TEXT_COLORS },

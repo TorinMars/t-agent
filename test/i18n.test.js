@@ -143,6 +143,10 @@ test('h5 shell: every text the Material UI shell shows has a Chinese translation
   // The saved commands presets (commands.mjs): the list titles and the descriptions shown under each command.
   const presets = fs.readFileSync(path.join(dir, 'commands.mjs'), 'utf8');
   for (const match of presets.matchAll(/\b(?:title|note):\s*'((?:\\.|[^'])*)'/g)) found.add(unescape(match[1]));
+  // The long-press fan of the handle (fan-items.mjs): the label, the note and the group names of its buttons.
+  const fanItems = fs.readFileSync(path.join(dir, 'fan-items.mjs'), 'utf8');
+  for (const match of fanItems.matchAll(/\b(?:label|note):\s*'((?:\\.|[^'])*)'/g)) found.add(unescape(match[1]));
+  for (const match of fanItems.matchAll(/\b(?:tool|view|input|app|handle):\s*'([^']*)'/g)) if (/^[A-Z]/.test(match[1])) found.add(unescape(match[1]));
   // The T-Attention labels (attention-model.mjs: statuses, priorities and group titles; plugins-model.mjs: plugin chips and modes;
   // market-model.mjs: marketplace badges, kind filter and the Git URL checks).
   for (const file of ['attention-model.mjs', 'plugins-model.mjs', 'market-model.mjs']) {

@@ -45,6 +45,8 @@ async function openPage(browser, { touch = true, viewport = { width: 390, height
   const chunks = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.addInitScript(() => {
+    // The long press picks the handle up to move it when "Long press shows all actions" is off (the fan is the default and is tested in scripts/test-h5-fan-browser.cjs): the move checks below run with it off.
+    localStorage.setItem('h5-handle-fan', 'off');
     window.sockets = [];
     window.WebSocket = class {
       constructor(url) { this.url = url; this.readyState = 0; this.sent = []; window.sockets.push(this); setTimeout(() => { this.readyState = 1; this.onopen?.(); }, 0); }
@@ -996,7 +998,7 @@ const ROW2 = 'foxtrot golf hotel india juliet';
     assert.ok(Math.abs(hm.bar.y + 20 - hd.box.bottom) < 0.5, `kept above the bottom of the terminal (${hm.bar.y})`);
     await glide({ x: 100, y: hd.box.bottom + 60 }, { x: 100, y: 10 }, { steps: 8 });
     hm = await handleBox();
-    assert.ok(Math.abs(hm.bar.y - 20 - hd.box.top) < 0.5, `kept below the header (${hm.bar.y})`);
+    assert.ok(Math.abs(hm.bar.y - 20 - hd.box.top) < 0.5, `kept below the header (${hm.bar.y}, box ${JSON.stringify(hd.box)})`);
     await glide({ x: 100, y: 10 }, { x: 600, y: 300 }, { steps: 8 });
     hm = await handleBox();
     assert.ok(Math.abs(hm.bar.x + 20 - hd.box.right) < 0.5, `kept inside the right edge (${hm.bar.x})`);

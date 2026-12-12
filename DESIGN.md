@@ -477,3 +477,4 @@ One line per release, added by `scripts/release.js`. Older notes are in `git log
 > v2.261.9 Engine proxy for T-Agent's traffic and terminals through the VPN core, running background work counts as running, interrupted Claude turns continue after a restart, background sessions open with claude attach, no task list filter chips, the floating ball moves for the keyboard only when covered, and tests run in about 7 minutes with CI in 5 shards
 > v2.261.10 Give the Go test its own CI job with a cache that survives a failed run, cut the other unit tests into four shards, and fix a race in the task-order link test
 > v2.261.11 Long-press fan on the Android floating ball: 13 actions on two arcs and a column of four ball buttons on the opposite edge, sliding to choose
+> v2.261.12 Long-press fan on the page's mouse handle: 13 functions on two arcs and a column of four handle buttons on the opposite edge, with a switch to turn it off and one to hide the handle

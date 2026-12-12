@@ -6,7 +6,7 @@
 - Topics: `docs/design/*.md`, one file per area (architecture, terminals, service links, settings sync, the page split into shell and columns, task list, terminal and bottom bar, files and settings, T-Attention, UI icons, bundles and tests, and so on). Each is at most about 60 KB and can be read whole.
 - Find your area in the table of `DESIGN.md` and open only the topic files you need; do not read every file. For a term you cannot place, `grep -rn "<term>" docs/design`.
 - When you change a feature, update its topic file (not the index). A new area gets a new lower-case-kebab file with a `# ` title and the "Part of" line, and a row in the table of `DESIGN.md`. Code comments name the place as `"<heading or bold title>" in docs/design/<file>.md`.
-- Handoff notes (current state, unverified items, known limitations, things to watch out for): `docs/HANDOFF.md`. Read it before taking over.
+- Handoff notes (current state, unverified items, known limitations, things to watch out for): `docs/HANDOFF.md` (older sections in `docs/HANDOFF-archive.md`). Read it before taking over.
 
 ## Language
 

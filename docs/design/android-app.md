@@ -17,11 +17,11 @@ Notifications for T-Attention come over a live connection to the engine ("Notifi
 
 ## Building, on T01 only
 
-The user's rule for the phone apps (2026-12-06): built on T01 only. T01 has JDK 17 (`~/.local/jdk17`), the Android SDK (`~/.local/android-sdk`, platforms 34 to 36) and Gradle 8.11.1 in `~/.gradle`; no Android Studio, no account, no store.
+The user's rule for the phone apps (2026-12-06, widened 2026-12-12): built on T01 or on TM1 (the main engine), both with the same debug key. Each has JDK 17 (`~/.local/jdk17`), the Android SDK (`~/.local/android-sdk`: build-tools 34.0.0, platforms 34 to 36, NDK 27.2.12479018, CMake 3.22.1), Go 1.21 or later for the VPN core step (`~/.local/go`; the pinned version is in `apps/android/core/core.json`) and Gradle 8.11.1 in `~/.gradle`; no Android Studio, no account, no store.
 
 - `npm run build:android` (`scripts/android-app/build.js`) finds the JDK (`JAVA_HOME` if it is 17 or later, else `~/.local/jdk17`, else `java_home -v 17`) and the SDK (`ANDROID_HOME`, `ANDROID_SDK_ROOT`, `~/.local/android-sdk`, `~/Library/Android/sdk`), writes `local.properties`, runs `./gradlew --no-daemon :app:assembleRelease` and copies the APK to `apps/android/dist/t-agent.apk` with `dist/t-agent.json` (`version`, `version_code`, `built_at`, `size`, `sha256`). `--debug` builds the debug APK, `--test` runs the unit tests.
 - AGP 8.7.3, Kotlin 2.0.21, compileSdk and targetSdk 35, minSdk 26 (Android 8). The version is `app_version` of `VERSION.json`; the version code is major × 1,000,000 + minor × 1,000 + patch.
-- Signing: `apps/android/signing.properties` (git-ignored) names a release key; without it the build signs with T01's debug key (`~/.android/debug.keystore`), so every build from T01 installs over the last one. A build from another machine has another key, and Android refuses it as an update.
+- Signing: `apps/android/signing.properties` (git-ignored) names a release key; without it the build signs with the debug key in `~/.android/debug.keystore`. That key must be the same on every machine that builds (T01 and TM1 hold the same one; copy it only between the person's own machines), so every build installs over the last one. A build with another key is refused by Android as an update.
 - `dist/`, `build/`, `local.properties`, `signing.properties` and key files are git-ignored. Nothing builds by itself: the person runs the command in the install folder of the engine that should offer the app.
 
 ## Getting the app

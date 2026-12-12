@@ -137,7 +137,8 @@ async function openSheet(page) {
   await page.waitForFunction(() => window.calls.some(call => call.url === '/api/settings-sync'));
   const early = await page.evaluate(() => window.calls.map(call => call.url).filter(url => !['/api/settings-sync', '/api/device-settings/devices', '/api/main-engine'].includes(url) && !url.startsWith('/api/system/') && !url.startsWith('/api/service-links') && !/^\/api\/attention(\?|$)/.test(url) && !url.startsWith('/api/agent-usage') && !['/api/ui-events/settings', '/api/usage-time/settings'].includes(url) && url !== '/api/apps' && !url.startsWith('/api/usage-time/summary'))); // the header's plan usage, the first screen's usage switches and the rows of the home's Apps section (settings-home-model.mjs) are not settings reads
   // A computer shows the first group at once: until the tabs are known it is Info (the first group of this device), then Main engine of the Shared tab, which reads only the main engine; a phone shows the list and nothing reads.
-  const shown = (await wideLayout(page)) ? ['/api/agent-skills', '/api/agent-skills/wanted', '/api/agent-config', '/api/shared-rules', '/api/remote-servers', '/api/device-tier', '/api/sign-in-handover/peers', '/auth/me', '/api/public-address/settings', '/api/claude-code', '/api/plugin-market/status'] : [];
+  // '/api/restart-continue' is the switch "Continue interrupted sessions after a restart": a part of the New sessions group, the first group a computer shows, so it reads when its group opens.
+  const shown = (await wideLayout(page)) ? ['/api/agent-skills', '/api/agent-skills/wanted', '/api/agent-config', '/api/restart-continue', '/api/shared-rules', '/api/remote-servers', '/api/device-tier', '/api/sign-in-handover/peers', '/auth/me', '/api/public-address/settings', '/api/claude-code', '/api/plugin-market/status'] : [];
   assert.deepEqual(early.filter(url => !shown.includes(url)), [], 'no other group reads anything before it opens');
   await settled(page);
 }

@@ -100,10 +100,10 @@ class FanView(context: Context) : View(context) {
         canvas.save()
         canvas.translate(-at[0].toFloat(), -at[1].toFloat())
         canvas.drawColor(Color.argb((DIM * 255).toInt(), 0, 0, 0))
-        if (teaching) for (target in shape.targets) drawName(canvas, shape, target)
         for (target in shape.targets) drawButton(canvas, shape, target)
         over?.let { drawStay(canvas, shape.point(it)) }
         drawBall(canvas)
+        if (teaching) for (target in shape.targets) drawName(canvas, shape, target)
         over?.let { drawPill(canvas, shape, it) }
         canvas.restore()
     }
@@ -202,7 +202,7 @@ class FanView(context: Context) : View(context) {
         }
     }
 
-    // The first openings' names: a small capsule next to each button on the side away from the edge it is on, under the buttons (a neighbour covers what it overlaps).
+    // The first openings' names: a small capsule next to each button on the side away from the edge it is on, over the buttons (the inner arc's names run over the outer arc's buttons for a moment, so that every name can be read).
     private fun drawName(canvas: Canvas, shape: FanLayout, target: FanTarget) {
         val pill = pills.getOrNull(index(target)) ?: return
         val p = shape.point(target)

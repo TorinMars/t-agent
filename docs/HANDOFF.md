@@ -14,6 +14,13 @@ For the Claude / developer taking over: read `AGENTS.md` (development and releas
   - What is not verified on a real device is named under "NOT verified" in each section.
 - Archive: `docs/HANDOFF-archive.md` holds the older sections word for word (older Android floating ball, VPN, battery and notification work, the browser extension, removed backends, the MUI page round of 2026-11 and the first notes of 2026-10).
 
+## Android: the long-press fan of the floating ball (branch feat/ball-fan, 2026-12-13)
+
+- Built: a long press of the ball opens a fan of 13 actions on two arcs plus 4 ball buttons on the opposite edge, chosen by sliding and lifting; Select and capture and Place the ball are chosen by staying 300 ms. Settings: "Long press shows all actions" (default on; off keeps the old Place) and "Show gesture hints on the fan". Detail: "The long-press fan" in `docs/design/android-floating-ball.md`. Code: `core/FanGeometry.kt`, `core/FanContent.kt`, the fan states in `core/FloatBall.kt`, `FanView.kt`, `FloatBallService.kt`; tests `FanGeometryTest`, `FanContentTest`, `FanTouchTest` and an added case in `test/android-app.test.js`.
+- Run on an Android 15 emulator (headless): the fan opens, highlights, the stay ring and the hand-over to the select tool, lifting on Recent apps, the keyboard button hiding a shown keyboard. Not run: a real phone.
+- NOT verified on a real phone: the feel and timings under a finger; a cutout and the edge zone of gesture navigation; Chinese ROM overlays and haptics; the keyboard toggle on every input method (`SoftKeyboardController.setShowMode`); TalkBack; tablets and very small phones; rotation with the fan open; the first-three-openings labels (the inner arc's names run over the outer arc's buttons for a moment).
+- Pitfalls: the fan window must never take focus or touches (`FLAG_NOT_FOCUSABLE | FLAG_NOT_TOUCHABLE`); the same touch stream keeps arriving in the ball's own window; the ball's place (and so the fan's) moves above an open keyboard, so a test that long-presses where the ball was before will miss it.
+
 ## Layout C: the apps registry, pins, All apps, the new Settings home (steps 1 to 11, v2.252.1 to v2.260.0)
 
 - Why: the user wanted a small core (Sessions, Columns, Attention, Settings) and everything else as apps found by search or pinned, so a new feature never adds a button by itself. Plan, inventory and the notes of each step: the plan is in `docs/design/apps-and-navigation.md`, the notes of steps 1 to 5 in `docs/design/apps-built-steps-1-5.md` and of steps 6 to 11 in `docs/design/apps-built-steps-6-11.md` ("Built in step N"). The gate for new features is in `AGENTS.md` and in "The gate for new features" of `apps-and-navigation.md`.

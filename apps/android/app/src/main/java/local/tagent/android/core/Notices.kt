@@ -39,6 +39,8 @@ sealed class PollAnswer {
         val vpn: EngineNodes.PollInfo? = null,
         /** The person's language of the page (`lang`, "en" or "zh"); null while the person never chose, and from an older engine ([AppLanguages.decide]). */
         val language: AppLanguage? = null,
+        /** How many entries of `notices` and `events` could not be read and were left out (the Battery section's "Poll ends": [PollEnds]). */
+        val skipped: Int = 0,
     ) : PollAnswer()
 
     /** The engine started again: its seq is behind what the app saved. */
@@ -111,11 +113,14 @@ object Notices {
         if (map["reset"] == true) return PollAnswer.Reset(seq)
         val list = map["notices"] as? List<*> ?: return PollAnswer.Invalid
         val notices = ArrayList<Notice>()
-        for (entry in list.take(MAX_NOTICES)) {
+        val rawNotices = list.take(MAX_NOTICES)
+        for (entry in rawNotices) {
             notice(entry as? Map<*, *> ?: continue)?.let { notices.add(it) }
         }
-        val events = (map["events"] as? List<*>)?.take(EngineEvents.MAX_EVENTS)?.mapNotNull { EngineEvents.parseOne(it, ::wholeNumber) } ?: emptyList()
-        return PollAnswer.Notices(seq, notices, events, EngineNodes.parsePollInfo(map["vpn"]), AppLanguage.parse(map["lang"] as? String))
+        val rawEvents = (map["events"] as? List<*>)?.take(EngineEvents.MAX_EVENTS) ?: emptyList()
+        val events = rawEvents.mapNotNull { EngineEvents.parseOne(it, ::wholeNumber) }
+        val skipped = (rawNotices.size - notices.size) + (rawEvents.size - events.size)
+        return PollAnswer.Notices(seq, notices, events, EngineNodes.parsePollInfo(map["vpn"]), AppLanguage.parse(map["lang"] as? String), skipped)
     }
 
     private fun notice(map: Map<*, *>): Notice? {

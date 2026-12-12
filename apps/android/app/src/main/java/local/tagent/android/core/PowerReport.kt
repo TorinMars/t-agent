@@ -188,6 +188,21 @@ object PowerReport {
         return "Poll failures: " + (if (list.isEmpty()) "" else "$list ") + "($notCuts not taken as cuts)"
     }
 
+    /**
+     * "Poll ends: 310 held to the wait, 40 with notices, 100 with events, 5 with both, 20 with nothing the app uses, 1500 early and empty (1400 under 5 s),
+     * 3 reset, 46 network changes, 51 failures; service starts 12": why the polls of the live connection ended ([PollEnd]); one poll has one end. Counted
+     * since the counters began, so a record from before this line has fewer ends than polls. "Early and empty" is an answer with nothing in it that came
+     * back well before the wait asked.
+     */
+    fun pollEndsLine(extra: Map<String, Long>): String {
+        val n = { end: PollEnd -> extra[end.countName] ?: 0L }
+        val early = n(PollEnd.EARLY)
+        val fast = if (early > 0) " (${extra[PollEnds.EARLY_FAST] ?: 0L} under ${PollEnds.FAST_MS / 1000L} s)" else ""
+        return "Poll ends: ${n(PollEnd.HELD)} held to the wait, ${n(PollEnd.NOTICES)} with notices, ${n(PollEnd.EVENTS)} with events, ${n(PollEnd.BOTH)} with both, " +
+            "${n(PollEnd.UNUSED)} with nothing the app uses, $early early and empty$fast, ${n(PollEnd.RESET)} reset, ${n(PollEnd.NETWORK)} network changes, " +
+            "${n(PollEnd.FAILED)} failures; service starts ${extra[PollEnds.SERVICE_STARTS] ?: 0L}"
+    }
+
     fun waitLine(wait: PowerWait?): String {
         if (wait == null) return "Poll wait: the connection is off"
         val why = when (wait.reason) {
@@ -212,6 +227,7 @@ object PowerReport {
                 "Ongoing notification ${if (features.rowHidden) "hidden" else "shown"}",
             "Counting for ${duration(span)}",
             "Polls: ${counts.polls}$perHour, held $average s on average; cut ${counts.pollCuts}, network changes ${counts.networkChanges}",
+            pollEndsLine(counts.extra),
             waitLine(wait),
             failuresLine(counts.failures, counts.extra[PowerCounts.POLL_FAILS_NOT_CUT] ?: 0L),
             "Ongoing notification posts: ${counts.rowPosts}" + (if (counts.rowSkipped > 0) ", ${counts.rowSkipped} left out while hidden" else ""),

@@ -26,6 +26,8 @@ import local.tagent.android.core.Notices
 import local.tagent.android.core.NotifyConnection
 import local.tagent.android.core.NotifyPolicy
 import local.tagent.android.core.PollAnswer
+import local.tagent.android.core.PollEnd
+import local.tagent.android.core.PollEnds
 import local.tagent.android.core.PollFailure
 import local.tagent.android.core.PollOutcome
 import local.tagent.android.core.PollWait
@@ -177,11 +179,12 @@ class NotificationService : Service() {
     }
 
     /** Takes in how a poll ended; the memory of the network is written only when it changed. */
-    private fun learn(asked: Int, elapsedMs: Long, outcome: PollWait.Outcome, failure: PollFailure? = null) {
+    private fun learn(asked: Int, elapsedMs: Long, outcome: PollWait.Outcome, end: PollEnd, failure: PollFailure? = null) {
         val before = wait.memory
         val cut = wait.ended(asked, elapsedMs, outcome, System.currentTimeMillis(), failure)
         if (wait.memory != before) waitKey?.let { waits.putString(WAIT_KEY_PREFIX + it, wait.memory.encode()) }
         PowerCounters.poll(elapsedMs, cut = cut, networkChanged = outcome == PollWait.Outcome.NETWORK_CHANGED)
+        PowerCounters.pollEnded(end, elapsedMs)
         if (outcome == PollWait.Outcome.FAILED) PowerCounters.pollFailed(elapsedMs, asked, (failure ?: PollFailure.UNKNOWN).label, cut)
         PowerCounters.wait = PowerWait(wait.askS(System.currentTimeMillis()), waitKey ?: "other", wait.reason, wait.cutAtS, wait.engineCapS)
     }
@@ -202,6 +205,7 @@ class NotificationService : Service() {
         if (worker == null) {
             stopped = false
             publish(NotifyConnection.CONNECTING)
+            PowerCounters.serviceStarted()
             worker = Thread({ loop() }, "tagent-notices").also { it.start() }
         }
         return START_STICKY
@@ -312,7 +316,7 @@ class NotificationService : Service() {
             // The phone's network changed and the poll was ended for it: ask again at once on the new network (not a failure, and not a cut).
             if (networkChanged) {
                 networkChanged = false
-                learn(asked, elapsed, PollWait.Outcome.NETWORK_CHANGED)
+                learn(asked, elapsed, PollWait.Outcome.NETWORK_CHANGED, PollEnd.NETWORK)
                 continue
             }
 
@@ -335,10 +339,10 @@ class NotificationService : Service() {
                     val parsed = Notices.parse(answer?.body)
                     if (parsed == PollAnswer.Invalid) {
                         failed = true
-                        learn(asked, elapsed, PollWait.Outcome.FAILED, PollFailure.BAD_ANSWER)
+                        learn(asked, elapsed, PollWait.Outcome.FAILED, PollEnd.FAILED, PollFailure.BAD_ANSWER)
                     } else {
                         val empty = parsed is PollAnswer.Notices && parsed.notices.isEmpty() && parsed.events.isEmpty()
-                        learn(asked, elapsed, if (empty) PollWait.Outcome.EMPTY else PollWait.Outcome.NOTICES)
+                        learn(asked, elapsed, if (empty) PollWait.Outcome.EMPTY else PollWait.Outcome.NOTICES, PollEnds.of(saved, parsed, asked, elapsed))
                         failures = 0
                         cycle.succeeded()
                         store.notifyBase = base
@@ -372,7 +376,7 @@ class NotificationService : Service() {
                     failed = true
                     // Two failures in a row at about the same time, of a kind an idle time-out makes (a reset, a 504), are a cut; a 502, a read time-out and
                     // the rest are an outage and teach nothing ([PollWait]).
-                    learn(asked, elapsed, PollWait.Outcome.FAILED, answer?.let { PollFailure.http(it.status) } ?: poll.failure ?: PollFailure.UNKNOWN)
+                    learn(asked, elapsed, PollWait.Outcome.FAILED, PollEnd.FAILED, answer?.let { PollFailure.http(it.status) } ?: poll.failure ?: PollFailure.UNKNOWN)
                 }
             }
             if (failed && cycle.failed()) {

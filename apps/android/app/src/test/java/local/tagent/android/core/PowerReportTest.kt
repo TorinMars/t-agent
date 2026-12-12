@@ -43,17 +43,18 @@ class PowerReportTest {
         assertEquals("Notifications on · VPN on · Skip ads on · Floating ball off · Ongoing notification hidden", lines[0])
         assertEquals("Counting for 2 h 0 min", lines[1])
         assertEquals("Polls: 24, 12.0 an hour, held 150 s on average; cut 1, network changes 2", lines[2])
-        assertEquals("Poll wait: 90 s on vpn+cellular (cut at 100 s, held below it for 6 h)", lines[3])
-        assertEquals("Poll failures: none", lines[4])
-        assertEquals("Ongoing notification posts: 3, 4 left out while hidden", lines[5])
-        assertEquals("VPN core starts: 1, ended by itself: 0", lines[6])
-        assertEquals("Skip ads: 300 events, 12 scans, 6 scan windows; asks for window changes now", lines[7])
-        assertEquals("Page timers paused in the background: 2", lines[8])
-        assertEquals("Screen off: 1 h 30 min", lines[9])
-        assertEquals("Engine events: none", lines[10])
-        assertEquals("VPN node tests: 0 choices of the engine applied, 0 test rounds of this phone", lines[11])
-        assertEquals("VPN files from the engine: 0, 0.0 MB over wifi, 0.0 MB over cellular", lines[12])
-        assertEquals("VPN restored: 0 (boot 0, update 0, restart 0)", lines[13])
+        assertEquals("Poll ends: 0 held to the wait, 0 with notices, 0 with events, 0 with both, 0 with nothing the app uses, 0 early and empty, 0 reset, 0 network changes, 0 failures; service starts 0", lines[3])
+        assertEquals("Poll wait: 90 s on vpn+cellular (cut at 100 s, held below it for 6 h)", lines[4])
+        assertEquals("Poll failures: none", lines[5])
+        assertEquals("Ongoing notification posts: 3, 4 left out while hidden", lines[6])
+        assertEquals("VPN core starts: 1, ended by itself: 0", lines[7])
+        assertEquals("Skip ads: 300 events, 12 scans, 6 scan windows; asks for window changes now", lines[8])
+        assertEquals("Page timers paused in the background: 2", lines[9])
+        assertEquals("Screen off: 1 h 30 min", lines[10])
+        assertEquals("Engine events: none", lines[11])
+        assertEquals("VPN node tests: 0 choices of the engine applied, 0 test rounds of this phone", lines[12])
+        assertEquals("VPN files from the engine: 0, 0.0 MB over wifi, 0.0 MB over cellular", lines[13])
+        assertEquals("VPN restored: 0 (boot 0, update 0, restart 0)", lines[14])
         assertTrue(lines.none { it.contains("http") || it.contains("://") })
     }
 
@@ -126,7 +127,7 @@ class PowerReportTest {
         assertEquals("Poll failures: (3 not taken as cuts)", PowerReport.failuresLine(emptyList(), 3))
         val counts = PowerCounts(sinceMs = 0, polls = 2, failures = last, extra = mapOf(PowerCounts.POLL_FAILS_NOT_CUT to 7L))
         val lines = PowerReport.lines(counts, PowerFeatures(true, false, false, false, false), null, nowMs = hour, screenOffNowMs = 0, skipAdsEventsNow = null)
-        assertEquals("Poll failures: 41 s/25 s timeout, 33 s/55 s 502, 30 s/55 s reset (7 not taken as cuts)", lines[4])
+        assertEquals("Poll failures: 41 s/25 s timeout, 33 s/55 s 502, 30 s/55 s reset (7 not taken as cuts)", lines[5])
         assertTrue(lines.none { it.contains("http") || it.contains("://") })
         for (label in listOf(PollFailure.http(502), PollFailure.READ_TIMEOUT, PollFailure.RESET, PollFailure.CONNECT, PollFailure.BAD_ANSWER, PollFailure.UNKNOWN)) {
             assertEquals(label.label, PollFailureRecord.decode(PollFailureRecord(1, 2, label.label).encode())?.kind)
@@ -139,5 +140,29 @@ class PowerReportTest {
         assertEquals("Poll wait: 55 s on wifi (starting value)", PowerReport.waitLine(PowerWait(55, "wifi", PollWait.Reason.START, null, null)))
         assertEquals("Poll wait: 300 s on wifi (grown while polls came back on time)", PowerReport.waitLine(PowerWait(300, "wifi", PollWait.Reason.GROWN, null, null)))
         assertEquals("Poll wait: 30 s on cellular (the engine answers after 30 s)", PowerReport.waitLine(PowerWait(30, "cellular", PollWait.Reason.ENGINE_CAP, null, 30)))
+    }
+
+    @Test
+    fun thePollEndsAreNamedCountsOfTheRecordThatOlderRecordsDoNotNeed() {
+        // They are the 16th field's named counts: no new field, and a record from before this line reads with none.
+        val old = PowerCounts.decode("1,2,3,4,5,6,7,8,9,10,11,12,13,14,,nodes-applied:3")!!
+        assertEquals(
+            "Poll ends: 0 held to the wait, 0 with notices, 0 with events, 0 with both, 0 with nothing the app uses, 0 early and empty, 0 reset, 0 network changes, 0 failures; service starts 0",
+            PowerReport.pollEndsLine(old.extra),
+        )
+        val extra = PollEnd.values().associate { it.countName to (it.ordinal + 1).toLong() } + mapOf(PollEnds.EARLY_FAST to 4L, PollEnds.SERVICE_STARTS to 12L)
+        val counts = PowerCounts(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, extra = extra)
+        assertEquals(counts, PowerCounts.decode(counts.encode()))
+        assertEquals("every name fits the record", extra, PowerCounts.decode(counts.encode())?.extra)
+        assertEquals(
+            "Poll ends: 1 held to the wait, 2 with notices, 3 with events, 4 with both, 5 with nothing the app uses, 6 early and empty (4 under 5 s), 7 reset, " +
+                "8 network changes, 9 failures; service starts 12",
+            PowerReport.pollEndsLine(extra),
+        )
+        val lines = PowerReport.lines(counts, PowerFeatures(true, false, false, false, false), null, nowMs = hour, screenOffNowMs = 0, skipAdsEventsNow = null)
+        assertEquals(PowerReport.pollEndsLine(extra), lines[3])
+        assertTrue("no address, token or engine name", lines.none { it.contains("http") || it.contains("://") })
+        // Counts made before the record was read are added.
+        assertEquals(5L, PowerCounts(extra = mapOf(PollEnd.HELD.countName to 2L)).plus(PowerCounts(extra = mapOf(PollEnd.HELD.countName to 3L))).extra[PollEnd.HELD.countName])
     }
 }

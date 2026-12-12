@@ -100,6 +100,8 @@ data class PowerCounts(
         const val FILE_BYTES = "file-bytes-"
         /** Failed polls that did not make a cut (the first of two, a 502, a read time-out, a quick failure): the others are in `pollCuts`. */
         const val POLL_FAILS_NOT_CUT = "poll-fails-not-cut"
+        /** Changed profiles that the running VPN core took in place, without a restart ("Applying a change" in docs/design/android-vpn.md). */
+        const val VPN_PROFILE_RELOADS = "vpn-profile-reloads"
 
         /** `name:count|name:count` (empty: none); null when it is not that. */
         private fun pairs(text: String): Map<String, Long>? {
@@ -231,7 +233,7 @@ object PowerReport {
             waitLine(wait),
             failuresLine(counts.failures, counts.extra[PowerCounts.POLL_FAILS_NOT_CUT] ?: 0L),
             "Ongoing notification posts: ${counts.rowPosts}" + (if (counts.rowSkipped > 0) ", ${counts.rowSkipped} left out while hidden" else ""),
-            "VPN core starts: ${counts.coreStarts}, ended by itself: ${counts.coreEnded}",
+            "VPN core starts: ${counts.coreStarts}, ended by itself: ${counts.coreEnded}; profile reloads without a restart: ${counts.extra[PowerCounts.VPN_PROFILE_RELOADS] ?: 0L}",
             "Skip ads: ${counts.skipEvents} events, ${counts.skipScans} scans, ${counts.skipContentOn} scan windows" + (skipAdsEventsNow?.let { "; asks for $it now" } ?: ""),
             "Page timers paused in the background: ${counts.pagePauses}",
             "Screen off: ${duration(counts.screenOffMs + screenOffNowMs)}",

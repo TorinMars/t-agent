@@ -19,6 +19,7 @@ import local.tagent.android.core.OemHint
 import local.tagent.android.core.QuietKind
 import local.tagent.android.core.QuietReason
 import local.tagent.android.core.QuietReasons
+import local.tagent.android.core.UnreachableLine
 
 /**
  * App settings › Notifications ("Notifications" in docs/design/android-app.md, "Calls (strong alerts)" and "Why the phone stays quiet" in
@@ -59,7 +60,12 @@ class NotificationsActivity : SettingsScreen() {
         store.mainEngineOnly?.let { return getString(R.string.settings_notify_state_main_only, Words.mainEngine(this, it)) }
         return when (NotificationService.state) {
             NotifyConnection.CONNECTED -> getString(R.string.settings_notify_state_connected)
-            NotifyConnection.UNREACHABLE -> getString(R.string.settings_notify_state_unreachable, name)
+            NotifyConnection.UNREACHABLE -> {
+                val first = getString(R.string.settings_notify_state_unreachable, name)
+                // The kind of the last failed poll and how long ago, on a second line ("Why it can't reach" in docs/design/android-app.md).
+                val why = UnreachableLine.of(NotificationService.lastFailure, System.currentTimeMillis())
+                if (why == null) first else first + "\n" + Words.unreachable(this, why)
+            }
             NotifyConnection.ENGINE_TOO_OLD -> getString(R.string.settings_notify_state_too_old, name)
             NotifyConnection.MAIN_ENGINE_ONLY -> getString(R.string.settings_notify_state_main_only, Words.mainEngine(this, store.mainEngineOnly ?: name))
             NotifyConnection.OFF, NotifyConnection.CONNECTING -> getString(R.string.settings_notify_state_connecting)

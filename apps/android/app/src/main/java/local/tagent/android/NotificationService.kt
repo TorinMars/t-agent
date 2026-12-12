@@ -23,6 +23,7 @@ import local.tagent.android.core.EngineStore
 import local.tagent.android.core.NoticeLimits
 import local.tagent.android.core.NoticeSeq
 import local.tagent.android.core.Notices
+import local.tagent.android.core.LastFailure
 import local.tagent.android.core.NotifyConnection
 import local.tagent.android.core.NotifyPolicy
 import local.tagent.android.core.PollAnswer
@@ -30,6 +31,7 @@ import local.tagent.android.core.PollEnd
 import local.tagent.android.core.PollEnds
 import local.tagent.android.core.PollFailure
 import local.tagent.android.core.PollOutcome
+import local.tagent.android.core.UnreachableReason
 import local.tagent.android.core.PollWait
 import local.tagent.android.core.PowerWait
 import local.tagent.android.core.StateNotices
@@ -61,6 +63,14 @@ class NotificationService : Service() {
         var state: NotifyConnection = NotifyConnection.OFF
             private set
 
+        /**
+         * Why the last poll failed and when, for the line under "Can't reach <engine>" in App settings; kept in memory only, cleared when the connection
+         * works ([publish]). Only a kind and a status number: no address, cookie or token ([UnreachableReason]).
+         */
+        @Volatile
+        var lastFailure: LastFailure? = null
+            private set
+
         /** Called on the main thread when [state] changes (App settings shows it live). */
         var listener: ((NotifyConnection) -> Unit)? = null
 
@@ -71,7 +81,14 @@ class NotificationService : Service() {
 
         fun unlisten(watcher: (NotifyConnection) -> Unit) { watchers.remove(watcher) }
 
+        /** Takes in why a poll failed. While the screen shows "Can't reach", it is told at once (only its own listener: the state has not changed). */
+        private fun noteFailure(reason: UnreachableReason) {
+            lastFailure = LastFailure(reason, System.currentTimeMillis())
+            if (state == NotifyConnection.UNREACHABLE) main.post { listener?.invoke(state) }
+        }
+
         private fun publish(next: NotifyConnection) {
+            if (next == NotifyConnection.CONNECTED || next == NotifyConnection.OFF) lastFailure = null
             if (state == next) return
             state = next
             main.post {
@@ -293,6 +310,7 @@ class NotificationService : Service() {
                     signedOut()
                     return
                 }
+                noteFailure(UnreachableReason.NO_LOGIN)
                 if (cycle.failed()) {
                     failures += 1
                     setState(NotifyConnection.UNREACHABLE)
@@ -346,6 +364,7 @@ class NotificationService : Service() {
                     val parsed = Notices.parse(answer?.body)
                     if (parsed == PollAnswer.Invalid) {
                         failed = true
+                        noteFailure(UnreachableReason.BAD_ANSWER)
                         learn(asked, elapsed, PollWait.Outcome.FAILED, PollEnd.FAILED, PollFailure.BAD_ANSWER)
                     } else {
                         val empty = parsed is PollAnswer.Notices && parsed.notices.isEmpty() && parsed.events.isEmpty()
@@ -365,7 +384,8 @@ class NotificationService : Service() {
                     return
                 }
                 PollOutcome.NOT_FOUND -> {
-                    val info = HttpCall("GET", base.trimEnd('/') + "/api/system/android-app", cookie, agent).also { call = it }.execute()
+                    val infoCall = HttpCall("GET", base.trimEnd('/') + "/api/system/android-app", cookie, agent).also { call = it }
+                    val info = infoCall.execute()
                     call = null
                     when (PollOutcome.afterNotFound(info?.status)) {
                         PollOutcome.Resolution.SIGNED_OUT -> {
@@ -377,11 +397,15 @@ class NotificationService : Service() {
                             // Check again in a while: the engine may be updated.
                             if (!pause(5 * 60 * 1000L)) return
                         }
-                        PollOutcome.Resolution.RETRY -> failed = true
+                        PollOutcome.Resolution.RETRY -> {
+                            failed = true
+                            noteFailure(info?.let { UnreachableReason.http(it.status) } ?: infoCall.reason ?: UnreachableReason.OTHER)
+                        }
                     }
                 }
                 PollOutcome.RETRY -> {
                     failed = true
+                    noteFailure(answer?.let { UnreachableReason.http(it.status) } ?: poll.reason ?: UnreachableReason.OTHER)
                     // Two failures in a row at about the same time, of a kind an idle time-out makes (a reset, a 504), are a cut; a 502, a read time-out and
                     // the rest are an outage and teach nothing ([PollWait]).
                     learn(asked, elapsed, PollWait.Outcome.FAILED, PollEnd.FAILED, answer?.let { PollFailure.http(it.status) } ?: poll.failure ?: PollFailure.UNKNOWN)

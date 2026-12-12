@@ -22,10 +22,10 @@ test('the hits are the matching session rows of every task, in the order drawn',
   assert.equal(searchHits(tasks, 'drill')[0].task, 'remote:1|2');
 });
 
-test('a filter keeps only the tasks that have a session in that state', async () => {
-  const { searchHits } = await load('search-nav.mjs');
-  const filtered = tasks.map(task => (task.ref === 'remote:1|2' ? { ...task, running: 1 } : task));
-  assert.deepEqual(searchHits(filtered, 'oncall', 'running').map(hit => hit.row.id), ['d']);
+test('without a text every task is kept; with one, the tasks whose title or a session matches', async () => {
+  const { keepTask } = await load('search-nav.mjs');
+  assert.deepEqual(tasks.filter(task => keepTask(task, '')).length, tasks.length);
+  assert.deepEqual(tasks.filter(task => keepTask(task, 'oncall')).map(task => task.ref), ['local|1', 'remote:1|2', 'local|4']);
 });
 
 test('the first hit is highlighted; Down and Up move through the hits and wrap', async () => {

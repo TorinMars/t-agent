@@ -1,22 +1,21 @@
 // The keyboard side of the task list's search field ("Quick switcher" in docs/design/page-task-list.md): which session rows match the typed text, in the
 // order the list draws them, and how the highlight moves through them. Pure, so test/h5-search-nav.test.js can run it.
 
-// The tasks the list keeps for a text and a filter (the same rule as `Tasks` in TaskDrawer.jsx): a task whose title matches, or that has a matching session.
-// `needle` is trimmed and lower case; `filter` is 'all', 'running' or 'pending' (a count of the task's sessions in that state).
-export function keepTask(task, needle, filter) {
-  if (!needle && filter === 'all') return true;
-  if (filter !== 'all' && !task[filter]) return false;
+// The tasks the list keeps for a text (the same rule as `Tasks` in TaskDrawer.jsx): a task whose title matches, or that has a matching session.
+// `needle` is trimmed and lower case; without a text every task is kept.
+export function keepTask(task, needle) {
+  if (!needle) return true;
   const rows = (task.sessions && task.sessions.rows) || [];
-  return !needle || task.title.toLowerCase().includes(needle) || rows.some(row => row.title.toLowerCase().includes(needle));
+  return task.title.toLowerCase().includes(needle) || rows.some(row => row.title.toLowerCase().includes(needle));
 }
 
 // The session rows to move through: [{ key, task, row }] for every kept task in the order drawn, the sessions whose title matches. Empty without a text.
-export function searchHits(tasks, needle, filter = 'all') {
+export function searchHits(tasks, needle) {
   const text = String(needle || '').trim().toLowerCase();
   if (!text) return [];
   const hits = [];
   for (const task of tasks || []) {
-    if (!keepTask(task, text, filter)) continue;
+    if (!keepTask(task, text)) continue;
     for (const row of (task.sessions && task.sessions.rows) || []) {
       if (row.title.toLowerCase().includes(text)) hits.push({ key: hitKey(task.ref, row), task: task.ref, row });
     }

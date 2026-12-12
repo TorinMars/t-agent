@@ -428,10 +428,11 @@ async function engineChecks(t) {
   const showRemote = async (taskTitle, session) => {
     await openSheet();
     await press(page.locator('#h5-tasks .h5-task-item', { hasText: taskTitle }));
-    const row = page.locator('#h5-tasks .h5-terminal-row', { hasText: session }).first();
+    // The rows of the linked engine's task only: the local task is open too and has a "Claude 1" of its own, and its list reads "Loading…" until the engine answers.
+    const row = page.locator(`#h5-tasks .h5-terminal-list[aria-label="${taskTitle}"] .h5-terminal-row`, { hasText: session }).first();
     await row.waitFor(SHORT);
     await press(row.locator('.h5-terminal-main'));
-    await page.waitForFunction(name => (document.getElementById('h5-session-name') || {}).textContent === name, session, SHORT);
+    await page.waitForFunction(([name, key]) => (document.getElementById('h5-session-name') || {}).textContent === name && window.H5UI.get().sourceKey === key, [session, `remote:${taskTitle.replace(/\D+/g, '')}`], SHORT);
     if (!wide) await page.locator('#h5-tasks').waitFor({ state: 'hidden' });
     await settled(page);
   };

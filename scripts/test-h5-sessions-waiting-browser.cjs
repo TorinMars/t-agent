@@ -162,7 +162,7 @@ const termText = page => page.evaluate(() => { const t = document.querySelector(
     assert.ok(!/Connection lost|Terminal disconnected|reconnecting/i.test(text), `no status lines in the terminal output (${JSON.stringify(text)})`);
     // The failed send: the notice says Not sent, offers Reconnect, and the draft stays.
     await page.evaluate(() => { document.getElementById('h5-translate-send').click(); });
-    const notice = page.locator('.h5-notice-action');
+    const notice = page.locator('.h5-notice-action', { hasText: 'Not sent' }); // an earlier info notice may still be on screen next to it
     await notice.waitFor({ timeout: 5000 });
     assert.equal((await notice.locator('.h5-notice-message').textContent()).trim(), 'Not sent: the terminal is not connected');
     assert.equal(await page.locator('#h5-translate-input').inputValue(), 'a waiting draft', 'the draft is kept');
@@ -284,6 +284,7 @@ const termText = page => page.evaluate(() => { const t = document.querySelector(
     const claude = dialog.locator('.h5-choice-row', { hasText: 'Claude session' });
     await claude.locator('.h5-choice-earlier').tap();
     await dialog.locator('#h5-new-session-sub').waitFor();
+    await dialog.locator('.h5-choice-label', { hasText: 'Older Claude work' }).waitFor(); // the list shows "Loading…" until the earlier sessions arrive
     assert.deepEqual(await dialog.locator('.h5-choice-label').allTextContents(), ['New Claude session', 'Older Claude work', 'Back'], 'the chevron opens the earlier sessions');
     await dialog.locator('.h5-choice-label', { hasText: 'Back' }).tap();
     assert.equal(posts.length, 0, 'nothing was started by the chevron');

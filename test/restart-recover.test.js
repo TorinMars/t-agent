@@ -84,3 +84,25 @@ test('/v1/info carries the boot id of this process', () => {
   const source = fs.readFileSync(path.resolve(__dirname, '../routes/engine-v1.js'), 'utf8');
   assert.match(source, /boot_id: require\('\.\.\/lib\/boot-id'\)\.bootId/);
 });
+
+test('what a restart interrupted: shown once per boot id, when the server is done, and only while it is recent', () => {
+  const now = 1_000_000_000_000;
+  const report = (extra = {}) => ({ boot_id: 'boot-2', at: now - 1000, enabled: true, done: true, interrupted: 3, continued: 2, waiting: 1, ...extra });
+  assert.equal(R.reportState(report(), 'boot-1', now), 'show');
+  assert.equal(R.reportState(report(), 'boot-2', now), 'none', 'told already on this device');
+  assert.equal(R.reportState(report(), undefined, now), 'show');
+  assert.equal(R.reportState(report({ done: false }), 'boot-1', now), 'wait', 'a continue is still waiting to be typed');
+  assert.equal(R.reportState(report({ interrupted: 0 }), 'boot-1', now), 'none', 'no interrupted session: nothing is shown');
+  assert.equal(R.reportState(null, 'boot-1', now), 'none');
+  assert.equal(R.reportState({}, 'boot-1', now), 'none');
+  assert.equal(R.reportState(report({ at: now - R.REPORT_MAX_AGE_MS - 1 }), 'boot-1', now), 'none', 'an old restart is not announced');
+});
+
+test('the sentences of the notice: how many were interrupted, continued and wait; only the first with the switch off', () => {
+  const sentences = report => R.reportSentences({ enabled: true, ...report });
+  assert.deepEqual(sentences({ interrupted: 3, continued: 2, waiting: 1 }), ['The service restarted and interrupted 3 sessions.', '2 continued by themselves.', '1 is waiting for you.']);
+  assert.deepEqual(sentences({ interrupted: 1, continued: 1, waiting: 0 }), ['The service restarted and interrupted 1 session.', '1 continued by itself.']);
+  assert.deepEqual(sentences({ interrupted: 4, continued: 0, waiting: 4 }), ['The service restarted and interrupted 4 sessions.', '4 are waiting for you.']);
+  assert.deepEqual(sentences({ enabled: false, interrupted: 2, continued: 0, waiting: 0 }), ['The service restarted and interrupted 2 sessions.']);
+  assert.equal(R.REPORT_TITLE, 'Service restarted');
+});

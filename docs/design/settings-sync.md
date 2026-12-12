@@ -28,6 +28,7 @@ The devices joined by service links keep one set of settings: a change on any of
 | `usage-time-record` | shared | `usage_time_record_v1` (the "Record time" switch of the usage time; the rows have their own sync, [usage-time.md](usage-time.md)) |
 | `usage-memories-digest` | shared | `usage_memories_digest_v1` (the "Write a weekly digest" switch of the memories, [usage-time.md](usage-time.md)) |
 | `access-alerts` | shared | `access_alerts_v1` (the "Alert me about new devices" switch of the access log; the log itself stays on each machine, [access-log.md](access-log.md)) |
+| `restart-continue` | shared | `restart_continue_v1` (the "Continue interrupted sessions after a restart" switch in Settings → New sessions: `{ enabled: false }` while off, no row while on, so the default is on; not a core group; [terminals.md](terminals.md) "Continuing an interrupted turn") |
 | `learn-enabled` | shared | `learn_enabled_v1` (the "English learning" switch: Learn and its reminders on or off for every engine; `{ enabled: false }` while off, no row while on; [learn-english-page.md](learn-english-page.md)) |
 | `claude-backends` | shared | `claude-backends:<owner>` (encrypted; the DeepSeek key and the models of Claude terminals that run on DeepSeek, [claude-backends.md](claude-backends.md)) |
 | `agent-backends` | shared | `agent-backends:<owner>` (encrypted; the key, region and models of GLM, [claude-backends.md](claude-backends.md); the DeepSeek key stays in the group above) |

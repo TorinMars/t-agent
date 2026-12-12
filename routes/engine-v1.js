@@ -179,8 +179,12 @@ for (const route of ['service-links', 'service-link-notice']) {
 function infoHandler(req, res) {
   let version = {};
   try { version = updates.readLocalManifest(); } catch {}
+  // What the last restart of this process interrupted and did about it ("Telling the person" in docs/design/terminals.md); left out when nothing was.
+  let restartReport = null;
+  try { restartReport = terminal.restartReportView(); } catch { /* none */ }
   res.json({
     ...getEngineIdentity(),
+    ...(restartReport ? { restart_report: restartReport } : {}),
     engine_version: version.app_version || require('../package.json').version,
     // One random id per server process: a page that reads another one than before knows this engine restarted ("Sessions after a service restart" in docs/design/terminals.md).
     boot_id: require('../lib/boot-id').bootId,
@@ -224,6 +228,10 @@ function infoHandler(req, res) {
       // terminal:restore: after a service restart this engine starts the shells of the terminals that were live again by itself, with no page open
       // ("Sessions after a service restart" in docs/design/terminals.md); the terminal WebSocket's `history` message carries `boot_id` and `restored`.
       'terminal:restore',
+      // terminal:restore-continue: after such a restart an agent whose turn was cut off continues by itself (a prompt typed once it is ready), and `restart_report`
+      // of this answer and `restart_marks` of the activity feed say what was interrupted ("Continuing an interrupted turn" in docs/design/terminals.md). An older
+      // engine only brings the sessions back, so the page names it as out of step (a shared capability).
+      require('../services/restart-continue').CAPABILITY,
       'terminal:start-command', // persisted and editable ("Initial command" in docs/design/terminal-initial-command.md)
       // fs:read-any: GET /v1/fs/content and /v1/fs/image read a file at any path (read only, as the terminal user).
       'fs:read-any',

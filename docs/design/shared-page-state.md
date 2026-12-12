@@ -154,6 +154,7 @@ Every localStorage and sessionStorage key of the page and its chunks (`public/js
 | `t-agent.settings-tab`, `t-agent.settings-device` | local | browser | the device whose settings the open form edits, chosen where it is edited, so a save never goes to a machine another device picked (the second is the old name, read once) |
 | `h5-mindmap-draft:<map>` | local | browser | this browser's unsaved edits of a map (a crash copy); the saved map is on its service |
 | `h5-mindmap` | local, pane | browser | kept by mind map columns of v2.133 and v2.134: read only to drop them |
+| `h5-restart-noticed` | local | browser | the boot id of the last service restart this browser told the person about, per service (a JSON object), so the reload after an update does not tell it again: a notice is per device by nature |
 | `ta-linked-engines` | local | cache-of-shared-state | this engine's name and the web addresses of its linked engines, for the offline page's "Continue on" while this engine is down (the server keeps them too) |
 | `ta-device-id` | local | browser | a random id of this browser: it names this device in the access log of Settings → Account and security, and keeps the "Continue" hint and the drafts from offering this device its own session or text |
 | `terminal-client-id` | session, pane | browser | names this tab as one terminal client |

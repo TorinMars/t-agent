@@ -559,4 +559,11 @@ I18n.add({
   '{1} plugins installed': '已安装 {1} 个插件',
   '{1} still installing': '{1} 个正在安装',
   '{1} failed to install': '{1} 个安装失败',
+  // ---- A restart that interrupted sessions (restart-recover.js reportSentences) ----
+  'The service restarted and interrupted 1 session.': '服务已重启，打断了 1 个会话。',
+  'The service restarted and interrupted {1} sessions.': '服务已重启，打断了 {1} 个会话。',
+  '1 continued by itself.': '1 个已自动继续。',
+  '{1} continued by themselves.': '{1} 个已自动继续。',
+  '1 is waiting for you.': '1 个在等你。',
+  '{1} are waiting for you.': '{1} 个在等你。',
 });

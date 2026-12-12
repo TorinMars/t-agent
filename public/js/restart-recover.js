@@ -47,6 +47,33 @@ const TARestart = (() => {
     return [...list.filter(session => session.shown), ...list.filter(session => !session.shown)].map(session => session.key);
   }
 
+  // ---- What a restart interrupted ("Telling the person" in docs/design/terminals.md) ----
+  // `report` is `restart_report` of GET /api/system/version and GET /v1/info: { boot_id, at, enabled, done, interrupted, continued, waiting }, left out when no session was
+  // interrupted. The notice comes once per boot id and device, when the server has typed or given up every continue (`done`), and only while the report is recent
+  // (a page that is opened days later does not announce an old restart).
+  const REPORT_POLL_MS = 5000;
+  const REPORT_POLL_TRIES = 48;               // 4 minutes: the server gives an agent 3 minutes to become ready
+  const REPORT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+  const REPORT_TITLE = 'Service restarted';
+  // 'none' (nothing to say), 'wait' (the server has not finished: ask again) or 'show'. `noticed`: the boot id this device told the person about last.
+  function reportState(report, noticed, now = Date.now()) {
+    if (!report || typeof report !== 'object' || typeof report.boot_id !== 'string' || !report.boot_id || !(report.interrupted > 0)) return 'none';
+    if (report.boot_id === noticed || !(now - Number(report.at) < REPORT_MAX_AGE_MS)) return 'none';
+    return report.done ? 'show' : 'wait';
+  }
+  // The sentences of the notice, in English (the page translates each whole sentence): what was interrupted, how many continued, how many wait for the person. With the
+  // switch off (`enabled` false) only the first.
+  function reportSentences(report) {
+    const n = Number(report.interrupted) || 0;
+    const m = Number(report.continued) || 0;
+    const k = Number(report.waiting) || 0;
+    const out = [n === 1 ? 'The service restarted and interrupted 1 session.' : `The service restarted and interrupted ${n} sessions.`];
+    if (report.enabled === false) return out;
+    if (m > 0) out.push(m === 1 ? '1 continued by itself.' : `${m} continued by themselves.`);
+    if (k > 0) out.push(k === 1 ? '1 is waiting for you.' : `${k} are waiting for you.`);
+    return out;
+  }
+
   // ---- Which session opens at start ----
   // A recent entry is { sourceKey, taskId, terminalId } (the page's form of the shared list, most recently looked at first).
   const entryKey = entry => (entry ? `${entry.sourceKey}|${entry.taskId}|${entry.terminalId}` : null);
@@ -70,6 +97,6 @@ const TARestart = (() => {
     return wantedKey !== openedKey;
   }
 
-  return { FAST_MS, SLOW_MS, FAST_WINDOW_MS, GIVE_UP_MS, EXIT_WATCH_MS, SWITCH_WINDOW_MS, pollDelay, bootChanged, watched, engines, toReconnect, entryKey, chooseStart, startsFromRecent, shouldSwitch };
+  return { REPORT_POLL_MS, REPORT_POLL_TRIES, REPORT_MAX_AGE_MS, REPORT_TITLE, reportState, reportSentences, FAST_MS, SLOW_MS, FAST_WINDOW_MS, GIVE_UP_MS, EXIT_WATCH_MS, SWITCH_WINDOW_MS, pollDelay, bootChanged, watched, engines, toReconnect, entryKey, chooseStart, startsFromRecent, shouldSwitch };
 })();
 if (typeof module !== 'undefined') module.exports = TARestart;

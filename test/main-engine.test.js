@@ -343,7 +343,7 @@ test('the registry marks exactly the core groups, and the mark is a plain group'
   const core = registry.filter(entry => entry.core).map(entry => entry.key).sort();
   assert.deepEqual(core, ['access-alerts', 'agent-backends', 'agent-config', 'agent-skills-wanted', 'apps-enabled', 'attention-summary', 'claude-backends', 'learn-enabled', 'learn-voice', 'notifier-plugins', 'notify-rules', 'oss', 'oss-agent-access', 'plugins-installed', 'shared-rules', 'translate', 'voice', 'widget-language']);
   const plain = registry.filter(entry => !entry.core).map(entry => entry.key).sort();
-  assert.deepEqual(plain, ['agent-reports', 'android-skip-rules', 'attention-guide', 'browser-sites', 'browser-workflows', 'main-engine', 'task-list-devices', 'usage-memories-digest', 'usage-record', 'usage-time-record', 'vpn']);
+  assert.deepEqual(plain, ['agent-reports', 'android-skip-rules', 'attention-guide', 'browser-sites', 'browser-workflows', 'main-engine', 'restart-continue', 'task-list-devices', 'usage-memories-digest', 'usage-record', 'usage-time-record', 'vpn']);
   // Every group of the registry says what it is on the page (scope table).
   for (const entry of registry) assert.equal(require('../services/settings-sync').SCOPES[entry.key], 'shared', entry.key);
 });

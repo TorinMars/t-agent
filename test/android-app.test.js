@@ -1062,9 +1062,9 @@ test('the floating ball at an edge is a thin line: the numbers, the narrow windo
   assert.match(service, /if \(!ValueAnimator\.areAnimatorsEnabled\(\)\) return/);
   // A dropped ball snaps to the edge it is near, and rests there as the line.
   assert.match(service, /settings\.home = EdgeDock\.snap\(dropped, EdgeDock\.of\(dropped, area, placePx, ballPx, snapPx\)\)/);
-  assert.match(service, /val home = EdgeDock\.snap\(settings\.home, restDock\(area\)\)/);
-  // The keyboard: the ball and the line keep their home's fraction in the range above it, and a drop is stored from the full area.
-  assert.match(service, /BallPlace\.centreAboveKeyboard\(home, area, placePx, keyboardTop, KEYBOARD_MARGIN_DP \* density\)/);
+  assert.match(service, /val dock = restDock\(area\)\s+val home = EdgeDock\.snap\(settings\.home, dock\)/);
+  // The keyboard: the ball and the line move up only when it would cover them (the line's box is what must clear it), and a drop is stored from the full area.
+  assert.match(service, /BallPlace\.centreAboveKeyboard\(home, area, placePx, keyboardTop, KEYBOARD_MARGIN_DP \* density, extent\)/);
   assert.match(service, /BallPlace\.homeAboveKeyboard\(centreX, centreY, area, placePx, keyboardTop, KEYBOARD_MARGIN_DP \* density\)/);
   assert.match(service, /glideLine\(restCentre\(\)\.second\)/);
   // The Back gesture: the line's box is kept out of it, on Android 10 and later, a few dp tall.

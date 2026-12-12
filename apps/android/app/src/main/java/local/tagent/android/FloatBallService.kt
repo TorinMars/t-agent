@@ -422,11 +422,16 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
     /** The edge the home is at ([EdgeDock]): the line rests there. */
     private fun restDock(area: Area = area()): EdgeDock = EdgeDock.of(settings.home, area, placePx, ballPx, snapPx)
 
-    /** The ball's place at rest: its home (on the edge when it is at one), moved up in proportion while the keyboard is shown ([BallPlace.centreAboveKeyboard]). */
+    /**
+     * The ball's place at rest: its home (on the edge when it is at one), moved up to just above the keyboard only when the keyboard would cover it
+     * ([BallPlace.centreAboveKeyboard]); the line's box is what must clear the keyboard at an edge.
+     */
     private fun restCentre(): Pair<Float, Float> {
         val area = area()
-        val home = EdgeDock.snap(settings.home, restDock(area))
-        return BallPlace.centreAboveKeyboard(home, area, placePx, keyboardTop, KEYBOARD_MARGIN_DP * density)
+        val dock = restDock(area)
+        val home = EdgeDock.snap(settings.home, dock)
+        val extent = if (dock.docked) settings.size(BallSize.LINE_HEIGHT) * density else placePx
+        return BallPlace.centreAboveKeyboard(home, area, placePx, keyboardTop, KEYBOARD_MARGIN_DP * density, extent)
     }
 
     /**

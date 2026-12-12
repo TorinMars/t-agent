@@ -4,6 +4,7 @@ import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.hypot
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 // The floating ball of the app ("Floating ball" in docs/design/android-floating-ball.md): the pure rules, no android.* import, so the unit tests
@@ -442,23 +443,42 @@ object BallPlace {
         if (keyboardTop == null) area else Area(area.left, area.top, area.right, (keyboardTop - margin).coerceIn(area.top, area.bottom))
 
     /**
-     * The ball's centre at [home] with the keyboard shown: its x as without it, its height the home's vertical fraction of the shortened range
-     * ([aboveKeyboard]), so every ball moves up in proportion (one near the top hardly, one near the bottom to just above the keyboard) and not only a ball
-     * the keyboard would cover. A range shorter than the ball puts the ball at the top of the usable area. Without a keyboard it is [centre].
+     * The centre height of the thing that must clear the keyboard, [extent] px tall (the ball's touch box, or the line's box), when it would rest at
+     * [normalY] (its home's place): [normalY] itself unless the keyboard would cover it, and otherwise the place just above the keyboard
+     * ([keyboardTop] minus [margin] under its bottom edge), never higher than the top of the usable area and never lower than [normalY]. It is covered
+     * when its bottom edge (the box kept inside the area) is below that margin line; a box exactly on the line is not moved. As a function of the
+     * keyboard's top it is continuous: the place just above the keyboard is where a ball begins to be covered, so nothing jumps.
      */
-    fun centreAboveKeyboard(home: BallHome, area: Area, size: Float, keyboardTop: Float?, margin: Float): Pair<Float, Float> =
-        centre(home, area, size).first to centre(home, aboveKeyboard(area, keyboardTop, margin), size).second
+    private fun clearOfKeyboard(normalY: Float, area: Area, extent: Float, keyboardTop: Float?, margin: Float): Float {
+        if (keyboardTop == null) return normalY
+        val half = extent / 2f
+        val floor = area.top + half
+        val limit = keyboardTop - margin
+        if (max(normalY, floor) + half <= limit) return normalY
+        return min(normalY, max(floor, limit - half))
+    }
+
+    /**
+     * The ball's centre at [home] with the keyboard shown: where [centre] puts it, and only when the keyboard would cover it ([clearOfKeyboard]) moved
+     * straight up to just above the keyboard (a [margin] between, the ball's inset inside [size]); a ball the keyboard does not reach stays exactly
+     * where it is (the user, 2026-12-13, replacing the proportional rule of 2026-12-10). Its x never changes. A keyboard that leaves less room than the
+     * ball puts a covered ball at the top of the usable area. [extent] is the height that must clear the keyboard when it is not [size]: the line's box.
+     * Without a keyboard it is [centre].
+     */
+    fun centreAboveKeyboard(home: BallHome, area: Area, size: Float, keyboardTop: Float?, margin: Float, extent: Float = size): Pair<Float, Float> {
+        val (x, y) = centre(home, area, size)
+        return x to clearOfKeyboard(y, area, extent, keyboardTop, margin)
+    }
 
     /**
      * The home for a ball dropped with its centre at (x, y) while the keyboard may be shown: always as fractions of the full usable area, so the home does
-     * not depend on the keyboard. The vertical fraction is the one [centreAboveKeyboard] maps back to y (the inverse over the shortened range; the
-     * full area's when the keyboard leaves no room, so a drop never stores a made-up height).
+     * not depend on the keyboard. A drop over the keyboard stores the place just above it, where the ball is shown ([clearOfKeyboard]); any other drop
+     * stores its own place. A keyboard that leaves no room for the ball stores the drop as it is (no made-up height).
      */
     fun homeAboveKeyboard(x: Float, y: Float, area: Area, size: Float, keyboardTop: Float?, margin: Float): BallHome {
         val full = home(x, y, area, size)
-        val shortened = aboveKeyboard(area, keyboardTop, margin)
-        if (keyboardTop == null || shortened.height <= size) return full
-        return BallHome(full.x, home(x, y, shortened, size).y)
+        if (keyboardTop == null || aboveKeyboard(area, keyboardTop, margin).height <= size) return full
+        return home(x, clearOfKeyboard(y, area, size, keyboardTop, margin), area, size)
     }
 }
 

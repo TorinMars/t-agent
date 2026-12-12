@@ -30,6 +30,9 @@
 //     the release at the lift. The program selects and copies by itself; the lift marks a gesture for terminal-clipboard.js, so its OSC 52 copy
 //     that follows shows "Copied N characters" instead of the request bar.
 //   Without a press nothing happens. A cancelled touch ends everything without a copy (a program still gets the release).
+// - While the study bubble is open (the fan's Study button; study-session.mjs, StudyBubble.jsx, "The wheel and the ball" in docs/design/study-spelling.md) the
+//   wheel is the bubble's: a vertical drag on the handle spins it (down skips the word, up goes back to the previous one) instead of scrolling the terminal, and a
+//   tap on the handle is the hint. The long-press fan and the ball still work; closing the bubble gives the scroll back.
 // - Lift (or cancel): the ball glides back into the handle (220 ms; at once with reduced motion). While it is out the handle says what is out in
 //   `data-mouse` (stretch, ball, glide).
 // The handle keeps the pointer capture of the finger, so the terminal under the ball never scrolls, pans, long-presses or double-tap-selects while it
@@ -56,6 +59,8 @@ import { isApp } from './store.mjs';
 import { HandleFan } from './HandleFan.jsx';
 import { STAY_IDLE, hoverNext, isArmed, layoutFan, showAllLabels, stayProgress, stayStep } from './fan-model.mjs';
 import { fanContent, flatItems } from './fan-items.mjs';
+import { studySession } from './study-store.mjs';
+import { StudyBubble } from './StudyBubble.jsx';
 import { fanEnv, runFan } from './fan-actions.mjs';
 import { OPENS_KEY, OPTIONS_EVENT, countOpen, fanOn, handleShown, setHandleShown } from './handle-options.mjs';
 
@@ -109,6 +114,7 @@ function control(nodes, ui) {
   let hold = null; // a finger on the handle that has not pulled the ball out: { id, from, last, side, axis, timer, moving, grab, area, centre, scroll }
   let smooth = null; // the smooth scroll of the handle (a finger turns it and a fling goes on): see glideOf
   let lastTick = 0; // when the last detent tick played
+  const study = studySession(ui); // the study session of the page (its bubble is drawn by `MouseBall` below)
   const setState = (name, mode = '') => {
     ball.dataset.state = name; // idle, stretch, drag, pressed, glide
     overlay.dataset.state = name;
@@ -476,9 +482,12 @@ function control(nodes, ui) {
     if (!geo || !handleShown()) { // no terminal, or the handle is hidden (handle-options.mjs: the fan's Hide the handle, the switch of the More menu)
       if (handle.style.display !== 'none') { cancelHold(); handle.style.display = 'none'; }
       reportGesture('none');
+      study.setAnchor(null);
+      if (geo && !handleShown()) study.close(); // the handle is hidden: nothing turns the bubble's wheel any more
       return null;
     }
     const centre = handleCentre(place, geo.area);
+    study.setAnchor({ x: centre.x, y: centre.y, area: geo.area }); // the study bubble sits next to the disc, inside the same free area (a keyboard open shortens it)
     handle.dataset.side = centre.x < (geo.area.left + geo.area.right) / 2 ? 'left' : 'right'; // the side of the terminal it is nearer to
     setHandle(centre, geo.area, false);
     handle.style.display = 'block';
@@ -545,7 +554,7 @@ function control(nodes, ui) {
   function openFan(geo) {
     const api = fanApi.current;
     if (!api) return false;
-    const content = fanContent(fanEnv(ui));
+    const content = fanContent(fanEnv(ui, document, { study: study.enabled() }));
     const items = flatItems(content);
     const layout = layoutFan({ handle: handleCentre(place, geo.area), area: geo.area, count: content.arc.length, columnCount: content.column.length, reach: HANDLE.reach });
     const opens = localGet(OPENS_KEY);
@@ -623,6 +632,7 @@ function control(nodes, ui) {
     closeFan(!run);
     endHold(true);
     if (run === 'hide') hideHandle();
+    else if (run === 'study') study.open(); // "Study mode": the bubble next to the handle (study-session.mjs)
     else if (run) runFan(ui, run);
   }
   // "Hide the handle": turned off like the switch "Show the mouse handle" of the More menu; a capsule offers Undo (the switch brings it back too).
@@ -641,6 +651,7 @@ function control(nodes, ui) {
     document.removeEventListener('keydown', escapeHold, true);
     try { if (handle.hasPointerCapture(was.id)) handle.releasePointerCapture(was.id); } catch { /* already released */ }
     delete handle.dataset.touch;
+    if (was.spin) { handle.dataset.state = 'idle'; return; }
     if (was.scroll) { endScroll(was.scroll, keep); return; }
     if (!was.moving) return;
     showMovePill(null);
@@ -661,6 +672,7 @@ function control(nodes, ui) {
     event.stopPropagation();
     glideEnd();
     if (hold) cancelHold();
+    void study.refreshSettings(); // "Study with the handle" may have changed on another device: asked while the long press runs (study-session.mjs)
     const from = { x: event.clientX, y: event.clientY };
     hold = { id: event.pointerId, from, last: from, side: null, axis: null, moving: false, grab: null, area: null, centre: null, timer: setTimeout(pickUp, HOLD_MS) };
     handle.dataset.touch = ''; // a finger is on it: the disc is opaque and a touch lighter
@@ -674,11 +686,12 @@ function control(nodes, ui) {
     if (hold.moving) { moveTo(at); return; }
     if (hold.fan) { fanMove(at); return; }
     if (hold.timer && !heldStill(hold.from, at)) { clearTimeout(hold.timer); hold.timer = 0; } // it slides: no move
+    if (hold.spin) { spinMove(at); return; }
     if (hold.scroll) { scrollMove(at, event.timeStamp); return; }
     if (hold.axis) return;
     hold.axis = handleAxis(at.x - hold.from.x, at.y - hold.from.y);
     if (hold.axis === 'mouse') hold.side = slideSide(at.x - hold.from.x);
-    if (hold.axis === 'scroll') { startScroll(at, event.timeStamp); return; }
+    if (hold.axis === 'scroll') { if (study.isOpen()) startSpin(at); else startScroll(at, event.timeStamp); return; }
     if (hold.axis !== 'mouse') return;
     const { id, from, side } = hold;
     hold = null; // the ball has the finger from here (the handle keeps the capture)
@@ -688,6 +701,8 @@ function control(nodes, ui) {
   const handleUp = event => {
     if (!hold || event.pointerId !== hold.id) return;
     if (hold.fan && event.type === 'pointerup') { fanLift(event); return; }
+    // A short tap on the handle while the study bubble is open is the hint (the finger did not slide and the long press did not come).
+    if (event.type === 'pointerup' && study.isOpen() && hold.timer && !hold.axis && !hold.moving && !hold.scroll && !hold.spin) study.hint();
     if (hold.scroll && event.type === 'pointerup') hold.scroll.samples = addSample(hold.scroll.samples, event.clientY, event.timeStamp); // the lift's speed counts the lift itself
     endHold(event.type === 'pointerup');
   };
@@ -888,6 +903,21 @@ function control(nodes, ui) {
     }
     g.frame = requestAnimationFrame(glideFrame);
   }
+  // The wheel of the study bubble ("The wheel and the ball" in docs/design/study-spelling.md): the finger's travel turns it, one step for each SPIN_STEP px: down
+  // skips the word, up goes back to the previous one; the terminal does not scroll.
+  const SPIN_STEP = 36;
+  function startSpin(at) {
+    hold.spin = { last: at.y };
+    handle.dataset.state = 'scroll';
+    hideHint();
+  }
+  function spinMove(at) {
+    const spin = hold.spin;
+    const dy = at.y - spin.last;
+    if (Math.abs(dy) < SPIN_STEP) return;
+    spin.last = at.y;
+    if (dy > 0) study.skip(); else study.back();
+  }
   function startScroll(at, t) {
     const geo = handleGeometry();
     if (!geo) { cancelHold(); return; }
@@ -994,6 +1024,7 @@ function control(nodes, ui) {
   check();
   return {
     dispose() {
+      study.close();
       cancel();
       settle();
       hideHint();
@@ -1144,6 +1175,7 @@ export function MouseBall({ state, ui }) {
   const handle = useRef(null);
   const bar = useRef(null);
   const movePill = useRef(null);
+  const session = studySession(ui);
   const fan = useRef(null); // HandleFan's door (open, hover, stay, close), filled when it is drawn
   useEffect(() => {
     if (!live) return undefined;
@@ -1163,6 +1195,7 @@ export function MouseBall({ state, ui }) {
         </Box>,
       )}
       {inPage(<HandleFan api={fan} />)}
+      {inPage(<StudyBubble session={session} />)}
       <Paper ref={movePill} id="h5-mouse-handle-pill" role="status" elevation={6} sx={MOVE_PILL}>{t(MOVE_TEXT)}</Paper>
       <Box component="svg" ref={overlay} className="h5-mouse-ball-overlay" aria-hidden="true" focusable="false" sx={OVERLAY}>
         <line ref={tail} className="h5-mouse-ball-tail" />

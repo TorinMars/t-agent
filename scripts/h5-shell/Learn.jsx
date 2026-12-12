@@ -28,6 +28,7 @@ import { alpha } from '@mui/material/styles';
 import { api, errorText, named, t, useShared } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import './learn-icons.mjs';
+import { announceLearnSettings } from './study-options.mjs';
 import { NAV_WIDTH } from './columns.mjs';
 import { overlay } from './Columns.jsx';
 import { SwitchRow } from './Form.jsx';
@@ -2698,6 +2699,7 @@ function SettingsView({ frame, ui, data, openTranslator, open, focus = '' }) {
     try {
       const next = await api('PUT', '/api/learn/settings', patch);
       setSettings(next || { ...current, ...patch });
+      announceLearnSettings(next || { ...current, ...patch }); // the handle's fan follows "Study with the handle" at once
       // The page's collection hooks (public/js/learn-collect.js) stop or start collecting at once; the server checks the setting too.
       if (typeof patch.collect === 'boolean' && window.LearnCollect && typeof window.LearnCollect.set === 'function') window.LearnCollect.set(patch.collect);
       void reload();
@@ -2751,6 +2753,14 @@ function SettingsView({ frame, ui, data, openTranslator, open, focus = '' }) {
           <Divider sx={{ mx: -2 }} />
           <SwitchRow inputId="h5-learn-analysis-auto" label={t('Analyze my mistakes every week')} disabled={busy} checked={current.analysis_auto !== false} onChange={on => save({ analysis_auto: on })}
             secondary={t('When a week has at least 10 new mistakes, your translation model writes a report: the causes and what to practise. Only the words and sentences you got wrong and what you wrote are sent.')} />
+          {/* "Study with the handle" in docs/design/study-spelling.md: shown by a server whose learning settings have the field. */}
+          {typeof current.study_with_handle === 'boolean' ? (
+            <>
+              <Divider sx={{ mx: -2 }} />
+              <SwitchRow inputId="h5-learn-study-with-handle" label={t('Study with the handle')} disabled={busy} checked={current.study_with_handle === true} onChange={on => save({ study_with_handle: on })}
+                secondary={t('Adds Study to the buttons of the mouse handle. It opens a bubble next to the handle where you spell your due words with letter tiles, five words a round. Your answers are real reviews of your cards.')} />
+            </>
+          ) : null}
         </Card>
       )}
       {settings && typeof current.new_per_day === 'number' ? <NewWordsSettings current={current} busy={busy} save={save} /> : null}

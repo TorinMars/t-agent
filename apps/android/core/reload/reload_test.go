@@ -2,9 +2,9 @@
 // sends the new config to mihomo's own controller (`PUT /configs`) and the core keeps its tunnel, its controller and the choice of each group. There is no code
 // here besides the test: the reload is mihomo's, used unmodified.
 //
-// What the test runs is what main.go runs at start (parse, `hub.ApplyConfig`) and what the controller does for `PUT /configs` (parse, `executor.ApplyConfig`
+// What the test runs is what main.go runs at start (parse, `launch.Apply`, which is mihomo's `hub.ApplyConfig`) and what the controller does for `PUT /configs` (parse, `executor.ApplyConfig`
 // without force). The tun of the real core is opened by main.go (tunhook), not by mihomo, so the config of a reload says `tun.enable: false`, as main.go does
-// before its own `hub.ApplyConfig`: mihomo then opens no second tun on the descriptor (ReCreateTun of a disabled tun closes nothing and opens nothing).
+// before its own `launch.Apply`: mihomo then opens no second tun on the descriptor (ReCreateTun of a disabled tun closes nothing and opens nothing).
 package reload
 
 import (
@@ -19,9 +19,10 @@ import (
 	"testing"
 	"time"
 
+	"tagent-core/launch"
+
 	"github.com/metacubex/mihomo/config"
 	C "github.com/metacubex/mihomo/constant"
-	"github.com/metacubex/mihomo/hub"
 	"github.com/metacubex/mihomo/hub/executor"
 )
 
@@ -143,12 +144,12 @@ func TestReloadKeepsTheControllerAndTheChoiceOfAGroup(t *testing.T) {
 		t.Fatal(err)
 	}
 	port := freePort(t)
-	// Start as main.go does.
+	// Start as main.go does (launch.Apply: mihomo's hub.ApplyConfig without its data race on the log level).
 	cfg, err := executor.ParseWithBytes([]byte(profile(port, []string{"A", "B", "C"}, "a.example")))
 	if err != nil {
 		t.Fatal(err)
 	}
-	hub.ApplyConfig(cfg)
+	launch.Apply(cfg)
 	defer executor.Shutdown()
 	api := controller{t, port}
 	deadline := time.Now().Add(10 * time.Second)

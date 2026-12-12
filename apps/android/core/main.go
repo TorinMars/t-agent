@@ -28,13 +28,13 @@ import (
 	"tagent-core/capture"
 	"tagent-core/certs"
 	"tagent-core/control"
+	"tagent-core/launch"
 	"tagent-core/protect"
 	"tagent-core/tunhook"
 	"tagent-core/uid"
 
 	"github.com/metacubex/mihomo/config"
 	C "github.com/metacubex/mihomo/constant"
-	"github.com/metacubex/mihomo/hub"
 	"github.com/metacubex/mihomo/hub/executor"
 	"github.com/metacubex/mihomo/log"
 )
@@ -125,7 +125,8 @@ func run(home, configFile, controlPath, uidPath, captureDir, routing string) err
 	// The tun is opened below with the capturing tunnel, so mihomo itself does not open it.
 	tun := cfg.General.Tun
 	cfg.General.Tun.Enable = false
-	hub.ApplyConfig(cfg)
+	// mihomo's own hub.ApplyConfig, in an order without a data race on the log level (package launch).
+	launch.Apply(cfg)
 	defer executor.Shutdown()
 
 	if controlPath != "" {

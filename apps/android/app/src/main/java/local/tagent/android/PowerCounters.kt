@@ -7,6 +7,8 @@ import android.content.IntentFilter
 import android.os.PowerManager
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
+import local.tagent.android.core.PollEnd
+import local.tagent.android.core.PollEnds
 import local.tagent.android.core.PollFailureRecord
 import local.tagent.android.core.PowerCounts
 import local.tagent.android.core.PowerWait
@@ -126,6 +128,15 @@ object PowerCounters {
         }
         if (!cut) count(PowerCounts.POLL_FAILS_NOT_CUT)
     }
+
+    /** A poll of the live connection ended for [end] ("Poll ends" in the Battery section; [PollEnds]); an early empty one also says whether it came at once. */
+    fun pollEnded(end: PollEnd, elapsedMs: Long) {
+        count(end.countName)
+        if (end == PollEnd.EARLY && elapsedMs < PollEnds.FAST_MS) count(PollEnds.EARLY_FAST)
+    }
+
+    /** The live connection's worker started (a service start, or Android started it again). */
+    fun serviceStarted() { count(PollEnds.SERVICE_STARTS) }
 
     fun rowPosted() { rowPosts.incrementAndGet() }
     fun rowLeftOut() { rowSkipped.incrementAndGet() }

@@ -52,7 +52,7 @@ export function Part({ part, entry, ctx, onOpen }) {
     case 'attention-summary': return <InTab part={part}><SummarySettings opened={opened} /></InTab>;
     case 'mail-accounts': return <InTab part={part}><MailSection ui={ui} opened={opened} /></InTab>;
     case 'learn-enabled': return <InTab part={part}><LearnEnabledSection ui={ui} opened={opened} label={ctx.onLabel} /></InTab>;
-    // The Time view and the Memories view are the apps Usage time and Memories now ("Built in step 9" in docs/design/apps-and-navigation.md): their pages hold a way into the app and
+    // The Time view and the Memories view are the apps Usage time and Memories now ("Built in step 9" in docs/design/apps-built-steps-6-11.md): their pages hold a way into the app and
     // where the settings went (recording is in Advanced › Usage recording; the digest switch, Export and Clear are in the Memories app).
     case 'usage-time':
       return (

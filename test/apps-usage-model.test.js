@@ -1,4 +1,4 @@
-// "Not opened in 30 days" ("Usage decides" and "Built in step 11" in docs/design/apps-and-navigation.md; scripts/h5-shell/apps-usage-model.mjs): the rule of the mark, with made-up
+// "Not opened in 30 days" ("Usage decides" and "Built in step 11" in docs/design/apps-built-steps-6-11.md; scripts/h5-shell/apps-usage-model.mjs): the rule of the mark, with made-up
 // summaries of GET /api/usage-time/summary?range=30d, and the places that draw it.
 const test = require('node:test');
 const assert = require('node:assert/strict');

@@ -237,7 +237,7 @@ const waitAck = (url, id, from = 0) => new Promise((resolve, reject) => {
       assert.equal(await input.inputValue(), 'one\ntwo');
       await input.fill('');
 
-      // Cmd+K (Ctrl+K on other systems) opens the search and command bar (its field has the focus); Escape closes it ("Built in step 4" in docs/design/apps-and-navigation.md).
+      // Cmd+K (Ctrl+K on other systems) opens the search and command bar (its field has the focus); Escape closes it ("Built in step 4" in docs/design/apps-built-steps-1-5.md).
       await page.evaluate(() => document.activeElement.blur());
       await page.keyboard.press(process.platform === 'darwin' ? 'Meta+k' : 'Control+k');
       await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'h5-command-input');

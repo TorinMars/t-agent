@@ -299,7 +299,7 @@ test('apps-screens.jsx names a lazy screen of lazy-screens.jsx for each lazy ent
 
 test('this file of the design document lists the same ids as the registry', async () => {
   const { REGISTRY } = await registry();
-  const doc = read('docs/design/apps-and-navigation.md');
+  const doc = read('docs/design/apps-built-steps-1-5.md');
   const section = doc.slice(doc.indexOf('### Built in step 1'), doc.indexOf('### Built in step 2'));
   assert.ok(section.length > 100, 'the step 1 section is there');
   for (const entry of REGISTRY) assert.ok(section.includes(`\`${entry.id}\``), `${entry.id} is in the table of the registry's entries`);

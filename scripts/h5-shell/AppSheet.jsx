@@ -12,7 +12,7 @@ import { appById } from './apps-registry.mjs';
 import { settingsIdOf } from './command-index.mjs';
 
 // The frame of an app that is a view of existing parts: Usage time (the Time view, UsageTimeApp.jsx) and Memories (the Memories view with its digest, MemoriesApp.jsx), opened over the
-// page by `state.app` like Mail ("Built in step 9" in docs/design/apps-and-navigation.md). A MUI Dialog: full screen on a phone (a back arrow; Escape and the phone's back button close it
+// page by `state.app` like Mail ("Built in step 9" in docs/design/apps-built-steps-6-11.md). A MUI Dialog: full screen on a phone (a back arrow; Escape and the phone's back button close it
 // through back.mjs like any dialog) and a 960px dialog on a computer. Its header has the name and one action, App settings, which opens the app's page of the Settings home (`app:<id>`).
 // The settings of an app are not drawn here: the page holds the On switch, the pin, the use and a way back to this view; the recording switches are in Advanced › Usage recording.
 export function AppSheet({ id, open, wide, ui, onClose, children }) {

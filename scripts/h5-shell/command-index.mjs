@@ -1,4 +1,4 @@
-// The index of the search and command bar (CommandBar.jsx; "The search and command bar" and "Built in step 4" in docs/design/apps-and-navigation.md). Pure functions, no
+// The index of the search and command bar (CommandBar.jsx; "The search and command bar" and "Built in step 4" in docs/design/apps-built-steps-1-5.md). Pure functions, no
 // React and no requests: the bar gives them what the page knows (the apps of GET /api/apps, the task list, the recent sessions) and draws what they return.
 //
 // What is searched: NAMES AND TITLES ONLY (the plan's open point 2): the apps (title, older ids and the registry's one line), the titles of sessions and tasks, and the
@@ -143,7 +143,7 @@ export function jumpBack({ activity = {}, sessions = [], shown = null, t = plain
 }
 
 // The doors of "Suggestions": New session (the shown task gets a session; with no task shown, a new task is the way in). New mind map is not here: a mind map is made inside
-// the Mind maps view, which has no door for it ("Built in step 5" in docs/design/apps-and-navigation.md).
+// the Mind maps view, which has no door for it ("Built in step 5" in docs/design/apps-built-steps-1-5.md).
 export function suggestions({ shown = null, t = plain } = {}) {
   const make = (id, title, icon) => ({ kind: 'suggestion', key: `suggestion:${id}`, id, title: t(title), pieces: [{ text: t(title), hit: false }], icon });
   return [shown && shown.sourceKey && shown.taskId ? make('new-session', 'New session', 'add') : make('new-task', 'New task', 'add')];

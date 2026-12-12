@@ -104,14 +104,14 @@ export const initialState = () => ({
   // learn `{ view, seq }` (ui.actions.openLearn('chat' | 'mistakes' | 'progress' | 'listen' …), the links /h5?learn=coach …), protos `{ id, screen, seq }` (the prototype and
   // screen of ui.actions.openPrototypes({ id, screen }), the link /h5?proto=<id>&screen=<id>), mail `{ id, seq }` (the message of ui.actions.openMail({ id }), the link /h5?mail=<id>),
   // maps none. Read it with `isApp` / `appTarget` below; the wrappers openLearn, openPrototypes, openMail and openMindmaps (and their close twins) stay the doors.
-  // "Built in step 2" in docs/design/apps-and-navigation.md.
+  // "Built in step 2" in docs/design/apps-built-steps-1-5.md.
   app: null,
   appPins: [], // the apps pinned to the bar and the rail, in the order of their pin time (apps-nav.mjs; the first is on the phone bar, the first three on the wide rail)
   learnEnabled: true, // the shared switch "English learning" (GET /api/learn/enabled, h5.js `loadLearnEnabled`): off hides the Learn destination everywhere and closes the page; true until the first answer
-  // The search and command bar (CommandBar.jsx, "Built in step 4" in docs/design/apps-and-navigation.md): `{ seq }` while it is open, else null. `ui.actions.openCommandBar` and
+  // The search and command bar (CommandBar.jsx, "Built in step 4" in docs/design/apps-built-steps-1-5.md): `{ seq }` while it is open, else null. `ui.actions.openCommandBar` and
   // `closeCommandBar` (entry.jsx) are the doors: the header's search icon, Ctrl or Cmd+K and the pull down of a phone (CommandGestures.jsx).
   commandBar: null,
-  // The All apps page (AllApps.jsx, "Built in step 5" in docs/design/apps-and-navigation.md): `{ seq }` while it is open, else null. `ui.actions.openAllApps` and `closeAllApps` (entry.jsx)
+  // The All apps page (AllApps.jsx, "Built in step 5" in docs/design/apps-built-steps-1-5.md): `{ seq }` while it is open, else null. `ui.actions.openAllApps` and `closeAllApps` (entry.jsx)
   // are the doors: "All apps ›" and the tile of the search and command bar, and the row of Manage apps.
   allApps: null,
   protoViewer: false, // a prototype is open in the viewer over the list (Prototypes.jsx): the back button closes it before it closes the page

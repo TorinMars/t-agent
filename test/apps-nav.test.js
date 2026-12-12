@@ -1,4 +1,4 @@
-// The pins of the bar and the rail and the one-time notice ("Built in step 6" in docs/design/apps-and-navigation.md; scripts/h5-shell/apps-nav.mjs): the pure parts, and the
+// The pins of the bar and the rail and the one-time notice ("Built in step 6" in docs/design/apps-built-steps-6-11.md; scripts/h5-shell/apps-nav.mjs): the pure parts, and the
 // part that follows the shared page state and the server's list, run against a made-up store, page state and engine.
 const test = require('node:test');
 const assert = require('node:assert/strict');

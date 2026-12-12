@@ -9,7 +9,7 @@
 //   leaks into the page's DOM.
 // - 390x844 (touch): the phone layout (a full-screen page with its back button, the device menu, the overview, the comments sheet; every tap target of the list, the viewer and the comments at least 44px). Prototypes
 //   is the pinned app of the bar (the item `#h5-bnav-protos`; no drawer row any more); not pinned it is not in the bar, and with Learn pinned first and then off the next pin takes its place
-//   ("Built in step 6" in docs/design/apps-and-navigation.md).
+//   ("Built in step 6" in docs/design/apps-built-steps-6-11.md).
 // H5_SHOT_DIR=<dir> saves the screenshots (3x on the phone).
 const { chromium } = require('playwright');
 const fs = require('node:fs');

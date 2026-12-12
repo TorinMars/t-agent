@@ -1,4 +1,4 @@
-// The bar and the rail show the core and the pinned apps ("Navigation (layout C)" and "Built in step 6" in docs/design/apps-and-navigation.md; scripts/h5-shell/apps-nav.mjs,
+// The bar and the rail show the core and the pinned apps ("Navigation (layout C)" and "Built in step 6" in docs/design/apps-built-steps-6-11.md; scripts/h5-shell/apps-nav.mjs,
 // BottomNav.jsx, Columns.jsx) in real Chromium, every route mocked (made-up apps, tasks and sessions; no engine, no data folder). The mock keeps the rules of
 // services/apps-enabled.js: the pins are one list in the order of their pin time; `seeded` says whether the person had the old bar.
 //   - phone 390x844 (touch): the bar is Sessions, Attention, the pinned app (the first pin only), Settings; 44px targets; no pin: three items; the hidden Needs you button stays;
@@ -258,7 +258,7 @@ async function noticeChecks(browser) {
   await other.context.close();
 }
 
-// ── The "New app" notice ("Built in step 11" in docs/design/apps-and-navigation.md) ──
+// ── The "New app" notice ("Built in step 11" in docs/design/apps-built-steps-6-11.md) ──
 async function newAppChecks(browser) {
   const without = id => REGISTRY_IDS.filter(other => other !== id);
   const banner = (page, text) => page.locator('.h5-notice-banner', { hasText: text });

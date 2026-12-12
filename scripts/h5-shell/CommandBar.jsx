@@ -17,7 +17,7 @@ import { openApp, openAppSettings, showSessions } from './app-open.mjs';
 import { AppMenu, useAppActions, usePressMenu } from './AppMenu.jsx';
 import { PINNED_MARK } from './all-apps-model.mjs';
 
-// The search and command bar ("The search and command bar" and "Built in step 4" in docs/design/apps-and-navigation.md): one field that finds apps, sessions, tasks and
+// The search and command bar ("The search and command bar" and "Built in step 4" in docs/design/apps-built-steps-1-5.md): one field that finds apps, sessions, tasks and
 // settings by their names and titles (command-index.mjs), and, while the field is empty, the Recent apps and the grid of the apps that are on. Opened by the search icon
 // of the header, Ctrl or Cmd+K and the pull down of a phone (CommandGestures.jsx); `state.commandBar` is `{ seq }` while it is open. It is a MUI Dialog (so the back button,
 // Escape and the focus trap are the page's): on a phone a full-screen page that slides in from the top (the top sheet look), on a computer a 640px dialog under the top edge.

@@ -1,4 +1,4 @@
-// The Android-only apps on the page ("Built in step 10" in docs/design/apps-and-navigation.md): T-Music, VPN, Skip ads and Floating ball have native screens in the Android app and
+// The Android-only apps on the page ("Built in step 10" in docs/design/apps-built-steps-6-11.md): T-Music, VPN, Skip ads and Floating ball have native screens in the Android app and
 // no screen on the page, so the page lists them (All apps, search, Manage apps) only while it runs inside the app, and a tap asks the app to open the screen
 // (`ui.actions.openNativeApp` of h5.js, the `openApp:<id>` message of the `tagentApp` listener). Pure functions, no React and no requests.
 import { androidAppHandler } from './phone-apps.mjs';

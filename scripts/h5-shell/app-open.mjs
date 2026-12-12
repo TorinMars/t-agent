@@ -1,4 +1,4 @@
-// The doors from a list of apps to an app or a session (CommandBar.jsx, AllApps.jsx; "Built in step 4" and "Built in step 5" in docs/design/apps-and-navigation.md): what a
+// The doors from a list of apps to an app or a session (CommandBar.jsx, AllApps.jsx; "Built in step 4" and "Built in step 5" in docs/design/apps-built-steps-1-5.md): what a
 // tap on an app or a session does after the bar or the page has closed. The page that is open (Settings, T-Attention, the open app, the columns view) goes away first.
 import { APP_CLOSERS, APP_DOORS } from './command-index.mjs';
 import { noteAppOpened } from './apps-recent.mjs';

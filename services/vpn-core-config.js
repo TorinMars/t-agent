@@ -49,13 +49,20 @@ function readProfile(text) {
   return JSON.parse(JSON.stringify(doc));
 }
 
-// The twin's config as YAML text. `port`: the controller's port on 127.0.0.1; `secret`: the controller's secret (never logged).
-function twinConfig(text, { port, secret }) {
+// The twin's config as YAML text. `port`: the controller's port on 127.0.0.1; `secret`: the controller's secret (never logged). `proxyPort` (optional): the
+// engine proxy ("The engine proxy" in docs/design/vpn-engine-core.md) adds one inbound, a `mixed-port` (HTTP and SOCKS) on 127.0.0.1 only, with no
+// authentication; everything else stays as the twin has it. Without it the config has no inbound at all (the phone's parity).
+function twinConfig(text, { port, secret, proxyPort = null }) {
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new TypeError('port');
+  if (proxyPort !== null && (!Number.isInteger(proxyPort) || proxyPort < 1 || proxyPort > 65535 || proxyPort === port)) throw new TypeError('proxyPort');
   if (typeof secret !== 'string' || secret.length < 16) throw new TypeError('secret');
   const doc = readProfile(text);
   for (const key of DROPPED) delete doc[key];
   doc['allow-lan'] = false;
+  if (proxyPort !== null) {
+    doc['mixed-port'] = proxyPort;
+    doc['bind-address'] = '127.0.0.1';
+  }
   doc['external-controller'] = `127.0.0.1:${port}`;
   doc.secret = secret;
   doc['find-process-mode'] = 'off';

@@ -2,7 +2,8 @@
 // It downloads the pinned mihomo program of this system from GitHub into a temporary folder (checked against scripts/vpn-core.json), starts the twin
 // through services/vpn-core.js with a made-up profile whose "nodes" are tiny HTTP proxies this test runs on 127.0.0.1 (a fast one, a slow one and a
 // dead port) and whose test address and provider addresses are a local server, and checks: the delay tests and mihomo's choice (`now`) pushed as
-// `vpn-nodes`, the provider files with the hashes of what was served, no listening port but the controller, and the clean stop with its config removed.
+// `vpn-nodes`, the provider files with the hashes of what was served, no listening port but the controller, and the clean stop with its config removed;
+// then the engine proxy: the same program with the switch on is ready, listens on 127.0.0.1 only, and an HTTP request through its mixed-port reaches a local server.
 // Nothing of the person's data is used. Run: TAGENT_VPN_CORE_REAL=1 npm run test:quick -- --timeout 600 test/vpn-core-real.test.js
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -196,5 +197,38 @@ test('the real twin: download, delay tests and choice, provider files, no inboun
   note(`stopped pid ${pid}; config removed`);
   for (const line of [...logs, JSON.stringify(core.status()), ...run.output]) assert.ok(!line.includes(password), 'no node password in any log or status');
   note(`the twin's own output (kept in memory): ${run.output.length} lines${run.output.length ? `, last: ${run.output[run.output.length - 1]}` : ''}`);
+
+  // The engine proxy ("The engine proxy" in docs/design/vpn-engine-core.md): the same program, the switch on, no phone. The state goes to `ready`, the
+  // mixed-port listens on 127.0.0.1 only, and an HTTP request through it reaches the local server (the profile's rule sends 127.0.0.0/8 DIRECT).
+  const { memoryProxySetting } = require('../services/vpn-core-proxy-setting');
+  const proxyLog = [];
+  const proxyCore = createVpnCore({
+    dir, binary, log: { warn: line => proxyLog.push(String(line)), log: line => proxyLog.push(String(line)), error: line => proxyLog.push(String(line)) },
+    profile: () => ({ text: profile, sha256: sha256(profile) }),
+    owner: () => 'me',
+    enabled: () => false,
+    proxySetting: memoryProxySetting({ enabled: true }),
+    timers: { setInterval: () => null, clearInterval: () => {} },
+    kick: () => {},
+  });
+  t.after(() => proxyCore.shutdownSync());
+  for (let i = 0; i < 120 && proxyCore.proxyStatus().state !== 'ready'; i += 1) { await proxyCore.tick(); await sleep(500); }
+  const proxy = proxyCore.proxyStatus();
+  assert.equal(proxy.state, 'ready', JSON.stringify({ proxy, output: proxyCore.state.run && proxyCore.state.run.output }));
+  assert.ok(proxy.port >= 1024);
+  const proxyRun = proxyCore.state.run;
+  const proxyLsof = execFileSync('lsof', ['-nP', '-a', '-p', String(proxyRun.pid), '-i'], { encoding: 'utf8' }).trim().split('\n').slice(1);
+  const proxyListening = proxyLsof.filter(line => /\(LISTEN\)/.test(line)).map(line => line.split(/\s+/)[8]).sort();
+  assert.deepEqual(proxyListening, [`127.0.0.1:${proxyRun.port}`, `127.0.0.1:${proxy.port}`].sort(), 'only the controller and the proxy, both on 127.0.0.1');
+  const through = await new Promise((resolve, reject) => {
+    const request = http.request({ host: '127.0.0.1', port: proxy.port, method: 'GET', path: `${base}/generate_204`, headers: { Host: `127.0.0.1:${webPort}` }, timeout: 10_000 }, response => { response.resume(); resolve(response.statusCode); });
+    request.on('timeout', () => request.destroy(new Error('timeout')));
+    request.on('error', reject);
+    request.end();
+  });
+  assert.equal(through, 204, 'an HTTP request through the mixed-port reaches the local server');
+  note(`engine proxy: ready on 127.0.0.1:${proxy.port}, GET through it -> ${through}; listening ${JSON.stringify(proxyListening)}`);
+  proxyCore.stop();
+  for (const line of [...proxyLog, JSON.stringify(proxyCore.status())]) assert.ok(!line.includes(password), 'no node password in any log or status');
   console.log(`\n${report.join('\n')}\n`);
 });

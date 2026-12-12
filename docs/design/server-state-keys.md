@@ -85,6 +85,7 @@ The server keeps small pieces of state in two key / value tables: `system_state`
 | `access_log_v1` | system_state | device | when this machine's access log started (sessions signed in before it are learned without an alert); the log is this machine's own | `services/access-log.js` |
 | `single_user_id` | system_state | device | the login that owns this machine's data | `services/single-user.js` |
 | `updated_notice_v1:<owner>` | system_state | device | the update of this machine the person has not acknowledged yet; the dialog of any linked page acknowledges it here through /v1/updated-notice | `services/updated-notice.js` |
+| `vpn_engine_proxy_v1` | system_state | device | whether this engine runs its mihomo core as a local proxy for its own traffic and its terminals, and the port it listens on (127.0.0.1 only): it describes this computer's network, so each engine has its own | `services/vpn-core-proxy-setting.js` |
 | `vpn_token_v1:<owner>` | system_state | device | the hash of the token in this engine's VPN profile address (the address another Clash app subscribes to): the address names this engine, so each engine has its own token | `services/vpn.js` |
 | `task_link_visibility_v1` | system_state | device | which links may see which task of this machine (its own tasks and links) | `services/task-visibility.js` |
 | `live_terminals_v1` | system_state | device | the terminals of this machine whose shell was live, with when each was last used, so a service restart brings them back; shells exist on this machine only | `routes/terminal.js` |

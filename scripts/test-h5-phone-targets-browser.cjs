@@ -32,6 +32,9 @@ const ALLOWED = [
   { why: 'a letter key of a ten-key row', test: el => Boolean(el.closest('.h5-osk-row')) && el.hasAttribute('data-char') },
   // The topics of a mind map and their expand buttons are the map's content: their size follows the map and the zoom (a pinch makes them larger).
   { why: 'a topic of the mind map', test: el => Boolean(el.closest('.mm-canvas')) },
+  // The buttons of the handle's long-press fan are 36px (48px under the finger), the size of the owner's reference picture (2026-12-13): they are chosen by sliding and
+  // lifting, and the nearest button wins, so a finger never has to hit one ("The long-press fan" in docs/design/page-terminal-mouse-ball.md).
+  { why: 'a button of the handle radial menu', test: el => Boolean(el.closest('#h5-handle-fan')) },
 ];
 
 const AT = new Date(Date.now() - 3600000).toISOString();

@@ -300,6 +300,28 @@ function runningSubagents(transcriptPath, now = Date.now()) {
   return agentSessions.runningSubagentsIn(path.join(transcriptPath.slice(0, -'.jsonl'.length), 'subagents'), now);
 }
 
+// All the background work of this session that still runs: { subagents, shells, monitors, tasks }. The sub-agents as above; the background commands, tasks and
+// monitors from the transcript itself ("Running background work" in docs/design/attention-cli-and-listener.md, lib/agent-sessions.js). The start of the Claude
+// process (this hook runs inside it) is asked only when something is open, so a command that ended before this process started is not counted.
+function runningBackground(transcriptPath, now = Date.now(), processStartedAt = () => (agentSessions ? agentSessions.claudeProcessStartedAt(process.ppid, now) : null)) {
+  const out = { subagents: runningSubagents(transcriptPath, now), shells: 0, monitors: 0, tasks: 0 };
+  if (agentSessions && typeof transcriptPath === 'string' && transcriptPath.endsWith('.jsonl')) {
+    Object.assign(out, agentSessions.runningBackgroundIn(transcriptPath, { now, processStartedAt }));
+  }
+  return out;
+}
+
+// The timeline note of a held Stop. Sub-agents alone keep their old words; with any other kind the note names each kind and its count. Fixed text with only
+// numbers varying, so the Chinese page translates it from a few templates (public/js/i18n-zh-extra.js).
+const BACKGROUND_KINDS = [['subagents', 'sub-agents'], ['shells', 'background commands'], ['tasks', 'background tasks'], ['monitors', 'monitors']];
+function waitingNote(background) {
+  const counts = typeof background === 'number' ? { subagents: background } : (background || {});
+  const present = BACKGROUND_KINDS.filter(([key]) => counts[key] > 0);
+  if (present.length === 1 && present[0][0] === 'subagents') return `Waiting for ${counts.subagents} sub-agent${counts.subagents === 1 ? '' : 's'}`;
+  return `Waiting for background work: ${present.map(([key, label]) => `${label} ${counts[key]}`).join(', ')}`;
+}
+const backgroundTotal = background => (typeof background === 'number' ? background : BACKGROUND_KINDS.reduce((sum, [key]) => sum + (Number(background && background[key]) || 0), 0));
+
 // The questions of an AskUserQuestion call ({ questions: [{ question, header, options }] }), one line, joined; '' when there are none.
 function questionText(input) {
   const questions = input && Array.isArray(input.questions) ? input.questions : [];
@@ -321,8 +343,8 @@ function sessionInfo(event) {
 // Returns null for an event that changes nothing, else
 // {kind: 'upsert' | 'resume' | 'session-end', body, context, activity, title, transition, files}.
 // transition: the task enters waiting_user or review (then the excerpt is sent); files: run git diff.
-// subagents: the sub-agents still running at a Stop (see runningSubagents).
-function plan(event, state = null, now = new Date(), subagents = 0) {
+// background: the work still running at a Stop (see runningBackground; a number is a count of sub-agents).
+function plan(event, state = null, now = new Date(), background = 0) {
   const previous = state && state.status;
   const at = now.toISOString();
   switch (event.hook_event_name) {
@@ -384,14 +406,14 @@ function plan(event, state = null, now = new Date(), subagents = 0) {
     }
     case 'Stop': {
       const last = String(event.last_assistant_message || '').trim();
-      // Background sub-agents still run: this is not the end of the work. Claude Code wakes the session when one finishes, and the Stop
-      // after the last one goes to review, so the user is told once. The status stays working, so no notifier or page reminder fires.
-      if (subagents > 0) {
+      // Background work still runs (sub-agents, commands, tasks, monitors): this is not the end of the work. Claude Code wakes the session when one finishes,
+      // and the Stop after the last one goes to review, so the user is told once. The status stays working, so no notifier or page reminder fires.
+      if (backgroundTotal(background) > 0) {
         return {
           kind: 'upsert', title: fallbackTitle(event), transition: false, files: false,
           body: { status: 'working', attention_reason: null },
           context: { last_reply: clip(last, TEXT_MAX) || undefined, pending: null, branch: branchOf(event.cwd) || undefined },
-          activity: { kind: 'note', text: `Waiting for ${subagents} sub-agent${subagents === 1 ? '' : 's'}` },
+          activity: { kind: 'note', text: waitingNote(background) },
           state: { status: 'working', pending: null, pending_tool: null, held_stop: true },
         };
       }
@@ -451,7 +473,7 @@ function withTranscript(event, body) {
 }
 
 async function handle(event, api, deadline, state) {
-  const step = plan(event, state, new Date(), event.hook_event_name === 'Stop' ? runningSubagents(event.transcript_path) : 0);
+  const step = plan(event, state, new Date(), event.hook_event_name === 'Stop' ? runningBackground(event.transcript_path) : 0);
   if (!step) return;
   // Written before the request: a held Stop whose update fails must still count, or the review after the sub-agents would lose its notice.
   if (step.state && step.state.held_stop) writeState(event.session_id, { held_stop: true });
@@ -557,4 +579,4 @@ function main() {
 
 if (require.main === module) main();
 
-module.exports = { WAITING_TOOLS, questionText, supersededEntry, plan, runningSubagents, titleFrom, readTranscript, tagentFrom, branchOf, changedFiles, commandOf, WAITING_TYPES };
+module.exports = { WAITING_TOOLS, questionText, supersededEntry, plan, runningSubagents, runningBackground, waitingNote, titleFrom, readTranscript, tagentFrom, branchOf, changedFiles, commandOf, WAITING_TYPES };

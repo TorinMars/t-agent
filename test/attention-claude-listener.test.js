@@ -681,6 +681,97 @@ test('counting sub-agent logs is quick: 200 recent logs of 1 MiB each', () => {
   assert.equal(runningSubagents('/not/a/transcript'), 0);
 });
 
+// ---------- background commands, tasks and monitors count like sub-agents ("Running background work" in docs/design/attention-cli-and-listener.md) ----------
+const bgAt = () => new Date().toISOString();
+const bgResult = toolUseResult => ({ type: 'user', timestamp: bgAt(), message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_bg', content: 'started' }] }, toolUseResult });
+const shellStarted = id => bgResult({ stdout: '', stderr: '', interrupted: false, backgroundTaskId: id });
+const monitorStarted = (id, timeoutMs = 600000) => bgResult({ taskId: id, persistent: false, timeoutMs });
+const ended = (id, status = 'completed') => ({ type: 'queue-operation', operation: 'enqueue', timestamp: bgAt(), content: `<task-notification>\n<task-id>${id}</task-id>\n<status>${status}</status>\n<summary>invented</summary>\n</task-notification>` });
+const addRows = (logs, rows) => fs.appendFileSync(logs.transcript, rows.map(row => `${JSON.stringify(row)}\n`).join(''));
+
+test('the note of a held Stop names the kinds: the old words for sub-agents alone, counts of each kind otherwise', () => {
+  const { waitingNote } = require(HOOK);
+  assert.equal(waitingNote(1), 'Waiting for 1 sub-agent');
+  assert.equal(waitingNote(2), 'Waiting for 2 sub-agents');
+  assert.equal(waitingNote({ subagents: 3, shells: 0, monitors: 0, tasks: 0 }), 'Waiting for 3 sub-agents');
+  assert.equal(waitingNote({ subagents: 1, shells: 1, monitors: 0, tasks: 0 }), 'Waiting for background work: sub-agents 1, background commands 1');
+  assert.equal(waitingNote({ subagents: 0, shells: 0, monitors: 2, tasks: 0 }), 'Waiting for background work: monitors 2');
+  assert.equal(waitingNote({ subagents: 2, shells: 1, tasks: 4, monitors: 1 }), 'Waiting for background work: sub-agents 2, background commands 1, background tasks 4, monitors 1');
+});
+
+test('plan: a Stop is held for any kind of background work, and goes to review when there is none', () => {
+  const { plan } = require(HOOK);
+  const stop = { ...events.stop };
+  for (const background of [{ shells: 1 }, { monitors: 1 }, { tasks: 1 }, { subagents: 1 }, 2]) {
+    const step = plan(stop, null, new Date(), background);
+    assert.equal(step.body.status, 'working', JSON.stringify(background));
+    assert.equal(step.state.held_stop, true);
+    assert.equal(step.activity.kind, 'note');
+  }
+  for (const background of [0, {}, { subagents: 0, shells: 0, monitors: 0, tasks: 0 }, undefined]) assert.equal(plan(stop, null, new Date(), background).body.status, 'review');
+});
+
+test('Stop while a background command runs stays working with a note; the Stop after its notice goes to review once, without the plain-turn marker', async () => {
+  await withListener(async ({ fake, dir, item, state }) => {
+    const logs = sessionLogs();
+    addRows(logs, [shellStarted('bshell001')]);
+    await hook(dir, stopWith(logs.transcript));
+    let { body } = fake.requests.at(-1);
+    assert.deepEqual(core(body), { status: 'working', attention_reason: null, source: 'claude' });
+    assert.deepEqual(body.activity, { kind: 'note', text: 'Waiting for background work: background commands 1' });
+    assert.equal(body.excerpt, undefined);
+    assert.equal(item.status, 'working');
+    assert.equal(state().held_stop, true);
+    addRows(logs, [ended('bshell001')]);
+    await hook(dir, stopWith(logs.transcript));
+    ({ body } = fake.requests.at(-1));
+    assert.deepEqual([item.status, body.status, body.plain_turn_end], ['review', 'review', undefined]);
+    assert.ok(body.excerpt);
+    assert.equal(fake.requests.filter(r => r.method === 'PUT' && r.body.status === 'review').length, 1);
+  });
+});
+
+test('a sub-agent, a command and a monitor together: counts by kind, and the Stop goes on only after the last one ended', async () => {
+  await withListener(async ({ fake, dir, item }) => {
+    const logs = sessionLogs();
+    logs.write('a1', WORKING);
+    addRows(logs, [shellStarted('bshell001'), monitorStarted('bmonitor01')]);
+    const stop = async () => { await hook(dir, stopWith(logs.transcript)); const { body } = fake.requests.at(-1); return [item.status, body.activity.text]; };
+    assert.deepEqual(await stop(), ['working', 'Waiting for background work: sub-agents 1, background commands 1, monitors 1']);
+    logs.write('a1', FINISHED);
+    assert.deepEqual(await stop(), ['working', 'Waiting for background work: background commands 1, monitors 1']);
+    addRows(logs, [ended('bshell001', 'failed')]);
+    assert.deepEqual(await stop(), ['working', 'Waiting for background work: monitors 1']);
+    addRows(logs, [ended('bmonitor01')]);
+    assert.equal((await stop())[0], 'review');
+  });
+});
+
+test('background work that cannot be running does not hold a Stop: a stopped command, a monitor past its timeout, a start from long ago', async () => {
+  await withListener(async ({ dir, item }) => {
+    const logs = sessionLogs();
+    const longAgo = new Date(Date.now() - 13 * 3600 * 1000).toISOString();
+    const pastTimeout = new Date(Date.now() - 20 * 60 * 1000).toISOString();
+    addRows(logs, [shellStarted('bshell001'), { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'toolu_x', name: 'TaskStop', input: { task_id: 'bshell001' } }] } },
+      { ...monitorStarted('bmonitor01', 600000), timestamp: pastTimeout }, { ...shellStarted('bshell002'), timestamp: longAgo }]);
+    await hook(dir, stopWith(logs.transcript));
+    assert.equal(item.status, 'review');
+  });
+});
+
+test('counting background work in a large transcript is quick: 40 MiB of rows with no start', () => {
+  const { runningBackground } = require(HOOK);
+  const logs = sessionLogs();
+  const padding = `${JSON.stringify({ type: 'user', message: { content: 'x'.repeat(1024 * 1024) } })}\n${JSON.stringify({ type: 'api-request-blob', content: 'y'.repeat(1024 * 1024) })}\n`;
+  for (let i = 0; i < 20; i += 1) fs.appendFileSync(logs.transcript, padding);
+  addRows(logs, [shellStarted('bshell001')]);
+  const started = Date.now();
+  assert.deepEqual(runningBackground(logs.transcript, Date.now(), () => null), { subagents: 0, shells: 1, monitors: 0, tasks: 0 });
+  assert.ok(Date.now() - started < 1000, `took ${Date.now() - started} ms`);
+  assert.deepEqual(runningBackground('/no/such/place.jsonl'), { subagents: 0, shells: 0, monitors: 0, tasks: 0 });
+  assert.deepEqual(runningBackground(undefined), { subagents: 0, shells: 0, monitors: 0, tasks: 0 });
+});
+
 test('a question tool makes the task waiting_user with its words (AskUserQuestion: the question; ExitPlanMode: Review the plan), its answer brings it back', async () => {
   const fake = await fakeServer();
   const dir = dataDir();

@@ -1138,11 +1138,110 @@ function flushLive() {
     if (s.lastUsed && liveMap().has(key) && s.lastUsed > liveMap().get(key)) { liveMap().set(key, s.lastUsed); changed = true; }
   }
   if (changed) saveLive();
+  refreshTurnTimes();
+  if (turnsDirty) saveTurns();
+}
+function startLiveTimer() {
+  if (!liveTimer) { liveTimer = setInterval(flushLive, LIVE_FLUSH_MS); if (liveTimer.unref) liveTimer.unref(); }
 }
 function rememberLive(key, at) {
   liveMap().set(key, at);
   saveLive();
-  if (!liveTimer) { liveTimer = setInterval(flushLive, LIVE_FLUSH_MS); if (liveTimer.unref) liveTimer.unref(); }
+  startLiveTimer();
+}
+
+// What each live Claude terminal's agent was doing, kept in system_state `live_turns_v1` ({ "<task>:<terminal>": { state, at, continued? } }, see
+// readTurns in lib/terminal-restore.js) so a restart can continue a turn that was cut off ("Continuing an interrupted turn" in docs/design/terminals.md).
+// A sibling of live_terminals_v1, so an engine that does not know it keeps reading the older key as before. Only a change of the agent's state writes it
+// (a turn starts, ends or waits), at most once a minute (the same flush as the last-used times; the first change after a quiet minute is written at once),
+// and once more in shutdownTerminals. A crash runs no handler, so the entry the last change left is what the next start reads.
+const TURNS_KEY = 'live_turns_v1';
+let liveTurns = null; // Map key -> { state, at, continued? }; read from the database at first use
+let turnsDirty = false;
+let turnsSavedAt = 0;
+function turnMap() {
+  if (liveTurns) return liveTurns;
+  try {
+    const row = prepared('SELECT value FROM system_state WHERE key = ?').get(TURNS_KEY);
+    liveTurns = terminalRestore.readTurns(row ? row.value : null);
+  } catch { liveTurns = new Map(); }
+  return liveTurns;
+}
+function saveTurns() {
+  if (stopping && !liveTurns) return;
+  turnsDirty = false;
+  turnsSavedAt = Date.now();
+  try {
+    const map = turnMap();
+    if (!map.size) { prepared('DELETE FROM system_state WHERE key = ?').run(TURNS_KEY); return; }
+    prepared(`INSERT INTO system_state (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)
+      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`).run(TURNS_KEY, JSON.stringify(terminalRestore.writeTurns(map)));
+  } catch (error) { console.warn(`[terminal] the turns of the live terminals could not be saved: ${error.message}`); }
+}
+function turnsChanged() {
+  turnsDirty = true;
+  startLiveTimer();
+  if (Date.now() - turnsSavedAt >= LIVE_FLUSH_MS) saveTurns();
+}
+// state: 'running' | 'waiting'. A change of state starts a new entry (the earlier `continued` belonged to the earlier turn).
+function setTurn(key, state, at = Date.now()) {
+  const had = turnMap().get(key);
+  if (had && had.state === state && !had.continued) { if (at > had.at) { had.at = at; turnsDirty = true; } return; }
+  turnMap().set(key, { state, at });
+  turnsChanged();
+}
+function dropTurn(key) {
+  if (!turnMap().delete(key)) return false;
+  turnsChanged();
+  return true;
+}
+// A running turn keeps its `at` near the last output, so "cut off more than 30 minutes ago" means the agent's last sign of life.
+function refreshTurnTimes() {
+  for (const [key, entry] of turnMap()) {
+    const s = sessions.get(key);
+    if (!s || s.turnLocked || entry.state !== 'running' || !s.activity || s.activity.state() !== 'running') continue;
+    if (s.lastUsed > entry.at) { entry.at = s.lastUsed; turnsDirty = true; }
+  }
+}
+// Whether the terminal runs Claude (its row says so): only such a turn can be continued. Read once per shell.
+function turnAgent(s) {
+  if (s.turnAgentKind === undefined) {
+    try { const row = s.terminalId === 'default' ? null : prepared('SELECT agent FROM task_terminals WHERE task_id = ? AND terminal_id = ?').get(s.taskId, s.terminalId); s.turnAgentKind = row && row.agent === 'claude' ? 'claude' : null; } catch { s.turnAgentKind = null; }
+  }
+  return s.turnAgentKind;
+}
+const turnStateNow = s => terminalRestore.turnStateOf({ agent: turnAgent(s), state: s.activity ? s.activity.state() : 'idle', awaiting: Boolean(s.activity && s.activity.awaitingAnswer()) });
+// The tracker of a shell changed (called from its onChange). A turn that starts or waits is remembered at once; the end of one is dropped only after
+// FORGET_DELAY_MS and when the service still runs then and the agent is still not in a turn: the shells can die a moment before the server's own handler
+// (pm2 kills the whole process tree) and the agent's state may flip to "done" on the way, which must not forget the turn that was cut off.
+function noteTurn(s) {
+  if (!s.remember || !s.activity) return;
+  const key = sessionKey(s.taskId, s.terminalId);
+  if (s.activity.state() === 'running') { s.newTurn = true; clearRestartMark(key); }
+  if (s.turnLocked || turnHold.has(key)) return;
+  const next = turnStateNow(s);
+  if (next) { setTurn(key, next); return; }
+  if (!turnMap().has(key)) return;
+  const timer = forgetTimer.setTimer(() => {
+    if (stopping || s.turnLocked) return;
+    if (sessions.get(key) !== s || turnStateNow(s)) return;
+    dropTurn(key);
+  }, forgetTimer.delayMs);
+  if (timer && timer.unref) timer.unref();
+}
+// At the stop of the service: what is still known about each live shell is written once more. Only adds (a shell that died a moment before the server's
+// handler must not clear a turn), and adds the agents whose turn is over but whose sub-agents still work (they are cut off too).
+function refreshTurnsAtStop() {
+  const now = Date.now();
+  let subagents = {};
+  try { subagents = subagentSnapshot(null); } catch { /* the sub-agent logs could not be read */ }
+  for (const [key, s] of sessions) {
+    if (!s.remember || s.exiting || s.turnLocked || !s.activity) continue;
+    const state = turnStateNow(s) || (turnAgent(s) === 'claude' && subagents[s.taskId] && subagents[s.taskId][s.terminalId] > 0 ? 'running' : null);
+    if (state) setTurn(key, state, now);
+  }
+  refreshTurnTimes();
+  saveTurns();
 }
 // A shell that ends by itself is forgotten only if the service is still running FORGET_DELAY_MS later. A stop signal (pm2 kills the whole process tree:
 // the shells get it microseconds before the server) can end the shells before the server's handler has called markStopping(); the timer then never
@@ -1165,7 +1264,9 @@ function forgetLiveLater(key, ended) {
 // The service is stopping (called first thing by the signal handlers of server.js): the shells that end from now on stay remembered.
 function markStopping() { stopping = true; }
 function forgetLive(key) {
-  if (stopping || !liveMap().delete(key)) return;
+  if (stopping) return;
+  dropTurn(key);
+  if (!liveMap().delete(key)) return;
   saveLive();
 }
 
@@ -1237,6 +1338,9 @@ function getOrCreateSession(ownerTaskId, workDir, dirWarning, id = 'default', op
     touched: !options.restored,
     lastUsed: options.restored && options.lastUsed ? options.lastUsed : Date.now(),
     remember: options.remember !== false,
+    startedAt: Date.now(),  // when this shell started and when it last drew something: the continue of a restart waits until the resumed agent is quiet
+    lastOutputAt: 0,
+    inputs: 0,              // how many times something was typed to it (a person, a page, a program): a continue never types over that
   };
   sessions.set(taskId, s);
   if (s.remember) rememberLive(taskId, s.lastUsed);
@@ -1268,6 +1372,7 @@ function getOrCreateSession(ownerTaskId, workDir, dirWarning, id = 'default', op
     updateFlow();
   };
   pty.onData(data => {
+    s.lastOutputAt = Date.now();
     if (s.touched) s.lastUsed = Date.now();
     if (s.touched || Date.now() >= s.settleUntil) s.activity?.noteOutput();
     emit(data);
@@ -1281,6 +1386,7 @@ function getOrCreateSession(ownerTaskId, workDir, dirWarning, id = 'default', op
     activityStream.notify();
     agentRenames.poke(taskId); // a rename that waits for a permission question to be answered
     if (s.activity) turnEnd(s.activity.state()); // the plan usage bars read the agent's plan after its turn (services/agent-usage.js)
+    noteTurn(s); // a restart continues a turn that was cut off (live_turns_v1)
   });
   // Every input to this terminal is also heard by onTerminalInput (the usage time's session clocks: a wait for the person ends with it).
   const noteInput = s.activity.noteInput;
@@ -1300,6 +1406,7 @@ function getOrCreateSession(ownerTaskId, workDir, dirWarning, id = 'default', op
     s.snapshot.enqueue(() => {
       if (sessions.get(taskId) !== s) return;
       sessions.delete(taskId);
+      clearRestartMark(taskId);
       if (s.remember) forgetLiveLater(taskId, s); // the shell ended by itself (exit, a crash of the shell): forgotten after a short delay, unless the service stops
       endAttentionToken(ownerTaskId, id);
       terminalEnded(ownerTaskId, id);
@@ -1322,6 +1429,7 @@ function detachSession(taskId, id, reason) {
   if (!session) return null;
   sessions.delete(key);
   agentRenames.cancel(key);
+  clearRestartMark(key);
   endAttentionToken(taskId, id);
   terminalEnded(taskId, id);
   activityStream.notify();
@@ -1630,6 +1738,7 @@ function handleWs(ws, req, sessionUser, requestedTaskId = null, requestedTermina
     if (!s.exiting) {
       s.activity?.noteInput();
       noteTerminalInput(`local:${key}`);
+      if (terminalRestore.isTyped(str)) s.inputs += 1; // a page's own replies (focus, cursor reports) are not typing
       s.pty.write(str);
     }
   });
@@ -1842,10 +1951,15 @@ function clockSnapshot() {
 // the page API" in docs/design/browser-permissions.md). The field is left out when there is none, so an older page reads the same snapshot as
 // before. The service notifies this stream itself (notifyActivity), so a request that opens or closes reaches every stream at once.
 function activityExtra(taskIds) {
+  const extra = {};
   try {
     const requests = require('../services/browser-approvals').getBrowserApprovals().list(taskIds);
-    return requests.length ? { browser_requests: requests } : {};
-  } catch { return {}; }
+    if (requests.length) extra.browser_requests = requests;
+  } catch { /* none */ }
+  // The sessions a restart interrupted that still carry "Interrupted by a restart": { [task]: { [terminal]: outcome } } (left out when there is none).
+  const marks = restartMarkers(taskIds);
+  if (Object.keys(marks).length) extra.restart_marks = marks;
+  return extra;
 }
 // The notebook kernels tell the feeds when a cell starts or ends (services/notebook-kernels.js).
 function notifyActivity() { activityStream.notify(); }
@@ -1871,6 +1985,7 @@ function acknowledgeActivity(taskId, requestedTerminalId) {
   const id = assertTerminal(taskId, requestedTerminalId);
   const session = sessions.get(sessionKey(taskId, id));
   if (session && session.activity) session.activity.acknowledge();
+  clearRestartMark(sessionKey(taskId, id)); // the person opened the session: "Interrupted by a restart" has been seen
   return { success: true };
 }
 
@@ -1917,6 +2032,7 @@ function sendToTerminal(taskId, requestedTerminalId, text, { enterDelayMs = REPL
   const type = data => {
     s.activity?.noteInput();
     noteTerminalInput(`local:${key}`);
+    s.inputs += 1;
     s.pty.write(data);
   };
   type(`\x1b[200~${body}\x1b[201~`);
@@ -1955,6 +2071,7 @@ function sendPrompt(taskId, requestedTerminalId, text) {
   const key = sessionKey(taskId, requestedTerminalId);
   s.activity?.noteInput();
   noteTerminalInput(`local:${key}`);
+  s.inputs += 1;
   s.pty.write(`${String(text).replace(/\r\n?/g, '\n').replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '').replace(/\n/g, '\r')}\r`);
   return true;
 }
@@ -2359,18 +2476,117 @@ function restoreCheck(taskId, id) {
 
 function startRestored(entry) {
   const key = entry.key;
-  if (sessions.has(key)) return 'running'; // a page opened it first
+  const running = sessions.get(key);
+  if (running) { settleRestoredTurn(key, running); return 'running'; } // a page opened it first
   const reason = restoreCheck(entry.task, entry.id);
-  if (reason) return reason;
+  if (reason) { releaseTurn(key); dropTurn(key); return reason; }
   const task = prepared('SELECT * FROM tasks WHERE id = ?').get(entry.task);
   const { actualDir, dirWarning } = resolveStartDir(task, entry.id, key);
   const s = getOrCreateSession(entry.task, actualDir, dirWarning, entry.id, { restored: true, lastUsed: entry.lastUsed });
-  return s.startupError ? `the shell could not start: ${s.startupError.message}` : 'started';
+  if (s.startupError) { settleRestoredTurn(key, null, 'the shell could not start'); return `the shell could not start: ${s.startupError.message}`; }
+  settleRestoredTurn(key, s);
+  return 'started';
+}
+
+// Continuing an interrupted turn ("Continuing an interrupted turn" in docs/design/terminals.md). The turns remembered in live_turns_v1 are decided when
+// their terminal's shell starts: continued (the prompt of CONTINUE_TEXT is typed once the resumed agent is ready), or reported as waiting for the person.
+// `restartReport` is what the page tells the person ("Telling the person" there); it lives in memory for this process.
+let restartReport = null;
+const continues = new Map(); // key -> { handle, s }: continue prompts that wait for their agent to be ready
+const turnHold = new Set();  // keys whose remembered turn is not decided yet: the tracker of their shell does not change it meanwhile
+let continueTuning = { intervalMs: terminalRestore.CONTINUE_INTERVAL_MS, quietMs: terminalRestore.CONTINUE_QUIET_MS, minAgeMs: terminalRestore.CONTINUE_MIN_AGE_MS, pollMs: 1000, setTimer: undefined, clearTimer: undefined };
+let continueNextAt = 0; // the earliest time the next continue may be typed
+let continueDelivery = null;
+const releaseTurn = key => { turnHold.delete(key); };
+const continueEnabled = () => { try { return require('../services/restart-continue').enabledNow(); } catch { return true; } };
+
+function clearRestartMark(key) {
+  if (restartReport && restartReport.clear(key)) notifyActivity();
+}
+const restartMarkers = taskIds => (restartReport ? restartReport.markers(taskIds) : {});
+// What the person is told about the last restart of this process, or null when no session was interrupted ({ boot_id, at, enabled, done, interrupted,
+// continued, waiting }). It rides on GET /api/system/version and GET /v1/info.
+const restartReportView = () => (restartReport ? restartReport.view() : null);
+
+// The prompt delivery of services/prompt-delivery.js over this machine's terminals, with two more conditions before it types: the resumed agent has drawn
+// nothing for a moment (it is ready for input) and the last continue was typed CONTINUE_INTERVAL_MS ago at least. A shell the person typed to meanwhile, or whose
+// agent started a turn by itself, is left alone (the delivery is cancelled and the terminal is reported as not continued).
+const continueSessions = {
+  ...deliverySessions,
+  inspect(taskId, terminalId) {
+    const info = deliverySessions.inspect(taskId, terminalId);
+    const key = sessionKey(taskId, terminalId);
+    const pending = continues.get(key);
+    const s = pending && sessions.get(key) === pending.s ? pending.s : null;
+    if (!s) return info;
+    if (s.inputs > 0 || s.newTurn) { pending.used = true; pending.handle.cancel(); return { ...info, state: 'busy' }; }
+    // Claude Code refused to resume (a background session): the shell prompt is showing, and a prompt typed there would run as a command.
+    if (terminalRestore.resumeRefused(String(s.buffer).slice(-4000))) { pending.refused = true; pending.handle.cancel(); return { ...info, state: 'busy' }; }
+    if (info.state !== 'idle') return info;
+    const now = Date.now();
+    const ready = terminalRestore.continueReady({ now, startedAt: s.startedAt, lastOutputAt: s.lastOutputAt, minAgeMs: continueTuning.minAgeMs, quietMs: continueTuning.quietMs }) && now >= continueNextAt;
+    return ready ? info : { ...info, state: 'busy' };
+  },
+  send(taskId, terminalId, text) {
+    // Never type into a shell prompt: the agent must hold the foreground at this very moment.
+    const s = liveSession(taskId, terminalId);
+    if (!s || !foregroundCommand(s.pty).includes('claude')) return false;
+    continueNextAt = Date.now() + continueTuning.intervalMs;
+    return sendPrompt(taskId, terminalId, text);
+  },
+  onActivity: undefined, // the delivery asks again every continueTuning.pollMs
+};
+
+function startContinue(s, key) {
+  if (!continueDelivery) {
+    continueDelivery = require('../services/prompt-delivery').createPromptDelivery({ sessions: continueSessions, pollMs: continueTuning.pollMs, ...(continueTuning.setTimer ? { setTimer: continueTuning.setTimer, clearTimer: continueTuning.clearTimer } : {}) });
+  }
+  const pending = { handle: null, s, used: false };
+  continues.set(key, pending);
+  pending.handle = continueDelivery.start(
+    { task_id: s.taskId, terminal_id: s.terminalId, text: terminalRestore.CONTINUE_TEXT, busy_wait_min: terminalRestore.CONTINUE_WAIT_MIN, open: false },
+    { onEnd: result => finishContinue(s, key, pending, result) },
+  );
+}
+function finishContinue(s, key, pending, result) {
+  if (continues.get(key) === pending) continues.delete(key);
+  if (stopping) return; // the service stops before the prompt was typed: the turn stays remembered for the next start
+  s.turnLocked = false;
+  if (result.state === 'sent') {
+    const entry = turnMap().get(key);
+    if (entry) { entry.continued = Date.now(); turnsChanged(); } // typed: a second restart right after does not type it again
+    if (restartReport) restartReport.set(key, 'continued');
+    noteTurn(s);
+  } else {
+    dropTurn(key);
+    const reason = pending.refused ? 'the agent did not start (the shell prompt is showing)' : pending.used ? 'the session was used meanwhile' : result.reason === 'cancelled' ? 'the service stopped' : 'the agent was not ready in time';
+    if (restartReport) restartReport.set(key, 'not_continued', reason);
+    console.log(`[terminal] ${key} was not continued after the restart: ${reason}`);
+  }
+  notifyActivity();
+}
+
+// The shell of a restored terminal exists (or could not start: s is null): decide what its remembered turn does.
+function settleRestoredTurn(key, s, failure = null) {
+  releaseTurn(key);
+  const entry = turnMap().get(key);
+  if (!entry || !restartReport) return;
+  const decision = failure ? { outcome: entry.state ? 'not_continued' : null, reason: failure } : terminalRestore.decideContinue(entry, { now: Date.now(), enabled: restartReport.enabled, resumable: agentResumable(s, 'claude') });
+  if (!decision.outcome) return;
+  if (decision.outcome === 'continue' && s) {
+    restartReport.add(key, 'pending');
+    s.turnLocked = true;
+    startContinue(s, key);
+  } else {
+    restartReport.add(key, decision.outcome, decision.reason || null);
+    dropTurn(key);
+  }
+  notifyActivity();
 }
 
 // Called once by server.js when the server listens and the hook endpoint and the T-Attention terminal tokens are set. Never throws, never runs twice
 // in one process, and starts nothing itself before the next turn of the event loop. Answers { remembered, restoring, waiting, skipped, done }.
-// `options` are for tests: now, intervalMs, setTimer, clearTimer, log, limit.
+// `options` are for tests: now, intervalMs, setTimer, clearTimer, log, limit, enabled (the continue switch), continues (continueTuning).
 function restoreSessions(options = {}) {
   if (restoreSummary) return restoreSummary;
   const log = options.log || (line => console.log(line));
@@ -2378,14 +2594,30 @@ function restoreSessions(options = {}) {
   restoreSummary = empty;
   if (stopping) return restoreSummary;
   try {
+    const now = options.now ?? Date.now();
     const entries = [...liveMap()].map(([key, lastUsed]) => {
       const cut = key.indexOf(':');
       return { key, task: Number(key.slice(0, cut)), id: key.slice(cut + 1), lastUsed };
     });
-    const plan = terminalRestore.planRestore(entries, { now: options.now ?? Date.now(), check: restoreCheck, limit: options.limit });
+    const plan = terminalRestore.planRestore(entries, { now, check: restoreCheck, limit: options.limit });
     // What can never be restored is forgotten; what is over the limit stays remembered (it is tried again at the next restart, until it is 7 days old).
-    if (plan.forget.length) { for (const key of plan.forget) liveMap().delete(key); saveLive(); }
+    let pruned = false;
+    const pruneTurn = key => { if (turnMap().delete(key)) pruned = true; };
+    if (plan.forget.length) { for (const key of plan.forget) { liveMap().delete(key); pruneTurn(key); } saveLive(); }
+    // The remembered turns: only those of remembered terminals count; the terminals over the limit are reported without a shell.
+    if (options.continues) continueTuning = { ...continueTuning, ...options.continues };
+    restartReport = terminalRestore.createRestartReport({ bootId, now, enabled: options.enabled ?? continueEnabled() });
+    for (const key of [...turnMap().keys()]) if (!liveMap().has(key)) pruneTurn(key);
+    for (const entry of plan.over) {
+      const decision = terminalRestore.decideContinue(turnMap().get(entry.key), { now, enabled: restartReport.enabled, resumable: false });
+      if (!decision.outcome) continue;
+      restartReport.add(entry.key, decision.outcome, decision.reason || 'left for a page to open');
+      pruneTurn(entry.key);
+    }
+    for (const entry of plan.restore) if (turnMap().has(entry.key)) turnHold.add(entry.key);
+    if (pruned) turnsChanged();
     restoring = terminalRestore.runRestore(plan.restore, startRestored, { intervalMs: options.intervalMs, setTimer: options.setTimer, clearTimer: options.clearTimer, log: line => console.warn(line) });
+    restoring.done.then(() => { for (const key of [...turnHold]) releaseTurn(key); if (restartReport) restartReport.finish(); notifyActivity(); }, () => {});
     const skipped = Object.entries(plan.skipped).map(([reason, count]) => `${count} ${reason}`).join(', ');
     log(`[terminal] restore: ${entries.length} remembered, ${plan.restore.length} to restore (newest first, one every ${(options.intervalMs ?? terminalRestore.START_INTERVAL_MS) / 1000} s), ${plan.waiting} left for a page to open (over the limit of ${options.limit ?? terminalRestore.MAX_RESTORED})${skipped ? `, skipped: ${skipped}` : ''}`);
     restoreSummary = { remembered: entries.length, restoring: plan.restore.length, waiting: plan.waiting, skipped: plan.skipped, done: restoring.done };
@@ -2403,6 +2635,8 @@ function shutdownTerminals() {
   clearInterval(liveTimer);
   liveTimer = null;
   if (restoring) restoring.cancel();
+  for (const pending of [...continues.values()]) { try { pending.handle.cancel(); } catch { /* ended */ } }
+  try { refreshTurnsAtStop(); } catch { /* the database is closed */ }
   try { flushLive(); } catch { /* the database is closed */ }
   try {
     const live = [...sessions.values(), ...ending, ...dying];
@@ -2420,4 +2654,4 @@ function shutdownTerminals() {
   try { require('../services/background-script').getBackgroundRuns().killAll(); } catch {}
 }
 
-module.exports = { claudeBackendSettings, terminalBackend, restoreSessions, markStopping, setForgetTimer, INITIAL_COMMAND_MAX, terminalLaunch, terminalShell, onAgentTurnEnd, onActivityChanged, onTerminalInput, clockSnapshot, onTerminalEnded, runningAgents, endAttentionToken, setNotebookKernels, notifyActivity, activityExtra, isNotebookRow, offerLink, terminalWorkDir, shutdownTerminals, setHookEndpoint, setAttentionTerminals, attentionEnv, reportHook, verifyHookToken, activitySnapshot, waitingKindSnapshot, subagentSnapshot, serveActivityStream, acknowledgeActivity, controlSession, handleWs, listTerminals, createTerminal, listAgentSessions, reopenCommand, renameTerminal, patchTerminal, terminalStartCommand, terminalCwd, assertTerminal, closeTaskTerminals, liveTerminalIds, updateIdleTerminals, setTerminalOrder, forgetTerminalOrder, isTerminalForeground, isLocalTerminal, presenceSnapshot, terminalInfo, sendToTerminal, liveTerminalActivity, liveAgentSessions, interruptTerminal, promptState, sendPrompt, onTerminalDeleted, deliverySessions, terminalAgentSession, terminalSince, runScript, runBackgroundScript, liveScriptLog, scheduleEnv, scriptTaskState, removeScriptTerminal, terminalNames, agentBackendSettings, terminalBackends, switchBackend };
+module.exports = { claudeBackendSettings, terminalBackend, restoreSessions, restartReportView, markStopping, setForgetTimer, INITIAL_COMMAND_MAX, terminalLaunch, terminalShell, onAgentTurnEnd, onActivityChanged, onTerminalInput, clockSnapshot, onTerminalEnded, runningAgents, endAttentionToken, setNotebookKernels, notifyActivity, activityExtra, isNotebookRow, offerLink, terminalWorkDir, shutdownTerminals, setHookEndpoint, setAttentionTerminals, attentionEnv, reportHook, verifyHookToken, activitySnapshot, waitingKindSnapshot, subagentSnapshot, serveActivityStream, acknowledgeActivity, controlSession, handleWs, listTerminals, createTerminal, listAgentSessions, reopenCommand, renameTerminal, patchTerminal, terminalStartCommand, terminalCwd, assertTerminal, closeTaskTerminals, liveTerminalIds, updateIdleTerminals, setTerminalOrder, forgetTerminalOrder, isTerminalForeground, isLocalTerminal, presenceSnapshot, terminalInfo, sendToTerminal, liveTerminalActivity, liveAgentSessions, interruptTerminal, promptState, sendPrompt, onTerminalDeleted, deliverySessions, terminalAgentSession, terminalSince, runScript, runBackgroundScript, liveScriptLog, scheduleEnv, scriptTaskState, removeScriptTerminal, terminalNames, agentBackendSettings, terminalBackends, switchBackend };

@@ -417,7 +417,7 @@ function Sessions({ ui, taskId, sessions, menu, drag, hot }) {
         <React.Fragment key={`${row.kind}:${row.id}`}>
         {row.more && menu && menu.rename && menu.rename.task === taskId && menu.rename.kind === row.kind && menu.rename.id === row.id ? <RenameRow menu={menu} ui={ui} row={row} /> : (
         <Box
-          className="h5-terminal-row" data-hot={hot && hot === hitKey(taskId, row) ? 'true' : undefined} data-session={row.kind === 'terminal' ? row.id : undefined} data-status={row.status || undefined} data-waiting={row.waiting || undefined} data-movable={movable(row) ? 'true' : undefined} {...(movable(row) && drag ? drag.hold() : {})}
+          className="h5-terminal-row" data-hot={hot && hot === hitKey(taskId, row) ? 'true' : undefined} data-session={row.kind === 'terminal' ? row.id : undefined} data-status={row.status || undefined} data-waiting={row.waiting || undefined} data-interrupted={row.interrupted ? 'true' : undefined} data-movable={movable(row) ? 'true' : undefined} {...(movable(row) && drag ? drag.hold() : {})}
           sx={theme => ({ display: 'flex', alignItems: 'center', gap: 0.5, pr: 0.5, [TOUCH]: { gap: 1, pr: 0 }, borderRadius: 2, ...(row.current || (hot && hot === hitKey(taskId, row)) ? SELECTED_SX(theme) : HOVER_SX), ...REVEAL_SX, ...HELD_ROW_SX })}
         >
           <ListItemButton
@@ -435,11 +435,13 @@ function Sessions({ ui, taskId, sessions, menu, drag, hot }) {
                 {/* The blue tag of a Claude session on another backend (DeepSeek), after its name. */}
                 <BackendBadge backend={row.backend} />
               </Box>
-              {subtitle(row) ? (
+              {subtitle(row) || row.interrupted ? (
                 <Box component="span" className="h5-terminal-sub" title={row.otherDir ? `${t('Directory')}: ${row.otherDir}` : undefined} sx={{ typography: 'caption', lineHeight: 1.35, color: row.status ? STATE_TEXT[row.status] : 'text.secondary', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {/* What the session is, for screen readers (the tile shows it as a glyph) when the line names its state. */}
                   {row.status && row.kind === 'terminal' ? <Box component="span" sx={VISUALLY_HIDDEN}>{`${t(kindOf(row))}, `}</Box> : null}
                   {subtitle(row)}
+                  {/* A restart cut this session off and the person has not opened it since ("Telling the person" in docs/design/terminals.md). */}
+                  {row.interrupted ? <Box component="span" className="h5-terminal-interrupted" sx={{ color: 'text.secondary' }}>{subtitle(row) ? ' \u00B7 ' : ''}{t('Interrupted by a restart')}</Box> : null}
                 </Box>
               ) : null}
             </Box>

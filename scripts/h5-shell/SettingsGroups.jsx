@@ -9,6 +9,7 @@ import { VoiceSection } from './VoiceSettings.jsx';
 import { SessionDefaultsSection } from './SessionDefaults.jsx';
 import { SkillsEverywhereSection } from './WantedSkills.jsx';
 import { SharedRulesSection } from './SharedRules.jsx';
+import { RestartContinueSection } from './RestartContinueSettings.jsx';
 import { AgentSkillsSection } from './AgentSkillsSettings.jsx';
 import { Reminders } from './AttentionSettings.jsx';
 import { KeyHapticsSection } from './KeyboardSettings.jsx';
@@ -45,13 +46,14 @@ export function TranslationGroup({ request }) {
   );
 }
 
-// "New sessions" (the old Claude group): the defaults of a new session, the rules every device shares, the skills every device installs, and how they stand on the engine that
+// "New sessions" (the old Claude group): the defaults of a new session, whether an interrupted session continues after a restart, the rules every device shares, the skills every device installs, and how they stand on the engine that
 // serves the page (Agent skills, with its manual Install).
 export function NewSessionsGroup({ state, request }) {
   const [opened, setOpened] = useState(0);
   return (
     <Group id="new-sessions" title="New sessions" onOpen={() => setOpened(count => count + 1)} request={request}>
       <InTab part="agent-config"><SessionDefaultsSection opened={opened} /></InTab>
+      <InTab part="restart-continue"><RestartContinueSection opened={opened} /></InTab>
       <InTab part="shared-rules"><SharedRulesSection state={state} opened={opened} /></InTab>
       <InTab part="agent-skills-wanted"><SkillsEverywhereSection opened={opened} /></InTab>
       <InTab part="agent-skills"><AgentSkillsSection opened={opened} /></InTab>

@@ -351,6 +351,7 @@ app.use('/api/android-notices', require('./routes/android-notices').createAndroi
 app.use('/api/agent-config', require('./routes/agent-config').createClientRouter({ db: require('./db'), sessionSecret: require('./config').sessionSecret }));
 // The Claude rules shared by every linked engine (services/shared-rules.js, docs/design/shared-rules.md); a core setting of the settings sync.
 app.use('/api/shared-rules', require('./routes/shared-rules').createSharedRulesRouter());
+app.use('/api/restart-continue', require('./routes/restart-continue').createRestartContinueRouter());
 app.use('/api/remote-servers', require('./routes/remote-servers'));
 app.use('/api/task-list/hidden-devices', require('./routes/task-list-prefs').createTaskListPrefsRouter());
 // Usage data of the page (services/ui-events.js, docs/design/usage-data.md): button presses recorded here, one set with the linked normal engines

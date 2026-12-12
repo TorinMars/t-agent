@@ -4495,4 +4495,13 @@ I18n.add({
   "Open Memories": "打开记忆",
   "Search your notes and events, and read the weekly digest.": "搜索你的笔记和事件，阅读每周摘要。",
   "The weekly digest switch, Export and Clear are in the Memories app.": "每周摘要的开关、导出和清除都在“记忆”应用里。",
+  "Continue interrupted sessions after a restart": "重启后继续被打断的会话",
+  "When the service restarts in the middle of a Claude turn, the session is resumed and told to continue. Sessions that wait for your answer are not continued.": "服务在 Claude 回答到一半时重启，会话会被恢复并让它接着做。正在等你回答的会话不会自动继续。",
+  "Interrupted by a restart": "被重启打断",
+  "Service restarted": "服务已重启",
+  "Continuing interrupted sessions after a restart": "重启后继续被打断的会话",
+  "resume": "恢复",
+  "interrupted": "被打断",
+  "crash": "崩溃",
+  "continue": "继续",
 });

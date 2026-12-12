@@ -25,7 +25,10 @@ router.get('/version', (req, res) => {
   let manifest;
   try { manifest = updates.readLocalManifest(); }
   catch { return res.status(500).json({ error: 'INVALID_LOCAL_VERSION' }); }
-  res.json({ ...manifest, boot_id: updates.bootId, is_update_admin: isAdmin(req), engine_name: engineName.engineNameState(db()).name, instance_id: instanceId(), restart: updates.restartSupport() });
+  // `restart_report`: what the last restart of this process interrupted and did about it ("Telling the person" in docs/design/terminals.md); left out when nothing was.
+  let restartReport = null;
+  try { restartReport = require('./terminal').restartReportView(); } catch { /* the terminals are not loaded */ }
+  res.json({ ...manifest, boot_id: updates.bootId, is_update_admin: isAdmin(req), engine_name: engineName.engineNameState(db()).name, instance_id: instanceId(), restart: updates.restartSupport(), ...(restartReport ? { restart_report: restartReport } : {}) });
 });
 
 // The name of this Engine (services/engine-name.js), which every machine connected to it shows. Behind the session and same-origin gates of /api.

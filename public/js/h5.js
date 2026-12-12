@@ -386,6 +386,7 @@
     if (answer && typeof answer === 'object') {
       LOCAL.name = typeof answer.engine_name === 'string' ? answer.engine_name.trim() : '';
       LOCAL.instanceId = instanceIdOf(answer.instance_id);
+      if (answer.restart_report && !LOCAL.restartChecked) { LOCAL.restartChecked = true; setTimeout(() => noteRestartReport(LOCAL, answer.restart_report, 0), 1500); } // the page opened after a restart (an update reloads it)
     }
   }
   const instanceIdOf = value => (typeof value === 'string' && value.trim() ? value.trim() : null);
@@ -483,6 +484,8 @@
     return ((snap.activity[taskId] || {})[id]) === 'done' ? 'waiting' : 'idle';
   }
   const sessionKind = (from, taskId, id) => { const snap = snapshotOf(from); return snap ? waitKind(snap, taskId, id) : null; };
+  // Whether a restart interrupted the session and the person has not opened it or started its next turn yet: "Interrupted by a restart" under its name (`restart_marks` of the feed).
+  const sessionInterrupted = (from, taskId, id) => { const snap = snapshotOf(from); return Boolean(snap && snap.restart_marks && snap.restart_marks[taskId] && snap.restart_marks[taskId][id]); };
   // The states of a task's terminals that are not idle, `{ <terminal id>: 'running' | 'waiting' | 'select' | 'accept' }` (the last two: waiting at that
   // kind of question), from the activity feed (null while none is known): T-Attention's session chip reads them for a task whose sessions are not
   // listed (a folded task; `sessionOf` in attention-model.mjs).
@@ -500,7 +503,7 @@
   // shown here, from its view; "Notebook · Running" / "Notebook · Idle" from the activity feed otherwise: the feed knows only whether a cell runs).
   function sessionRow(from, item, row, current) {
     const status = sessionState(from, item.id, row.terminal_id);
-    const entry = { kind: 'terminal', id: row.terminal_id, title: row.title, agent: row.agent || null, backend: ui.backend.backendOf(row), otherDir: otherDir(row, item), current, more: true, status, waiting: sessionKind(from, item.id, row.terminal_id) };
+    const entry = { kind: 'terminal', id: row.terminal_id, title: row.title, agent: row.agent || null, backend: ui.backend.backendOf(row), otherDir: otherDir(row, item), current, more: true, status, waiting: sessionKind(from, item.id, row.terminal_id), interrupted: sessionInterrupted(from, item.id, row.terminal_id) };
     if (row.agent !== 'notebook') return entry;
     const live = notebook && notebook.key === warmKey(from, item.id, row.terminal_id) && notebook.status ? notebook.status : null;
     const running = live ? live.running : status === 'running';
@@ -3697,6 +3700,32 @@
     }
     if (hit.includes(source)) void refreshShownRows();
     if (from === LOCAL && PageState && PageState.load) void PageState.load();
+    for (const item of hit) void recheckRestartReport(item, 0);
+  }
+  // What the restart interrupted ("Telling the person" in docs/design/terminals.md): the engine's `restart_report` (GET /api/system/version, a linked engine's /v1/info through
+  // its proxy). One notice per boot id and device (the id is kept in this browser, so the reload after an update does not tell it again), once the server has typed or given up
+  // every continue; until then the page asks again every few seconds. A notice of the top page only: a column pane tells nothing.
+  const restartTimers = new Map(); // source key -> the timer of the next ask
+  const restartNoticed = () => { try { const value = JSON.parse(LocalKeys.get('h5-restart-noticed') || '{}'); return value && typeof value === 'object' ? value : {}; } catch { return {}; } };
+  function noteRestartReport(from, report, tries) {
+    if (PANE || !report) return;
+    const noticed = restartNoticed();
+    const verdict = TARestart.reportState(report, noticed[from.key], Date.now());
+    clearTimeout(restartTimers.get(from.key));
+    restartTimers.delete(from.key);
+    if (verdict === 'wait' && tries < TARestart.REPORT_POLL_TRIES) {
+      restartTimers.set(from.key, setTimeout(() => void recheckRestartReport(from, tries + 1), TARestart.REPORT_POLL_MS));
+      return;
+    }
+    if (verdict !== 'show') return;
+    LocalKeys.set('h5-restart-noticed', JSON.stringify({ ...noticed, [from.key]: report.boot_id }));
+    const where = from === LOCAL ? '' : ` \u00B7 ${from.label}`;
+    ui.notifyEvent({ title: `${tr(TARestart.REPORT_TITLE)}${where}`, message: TARestart.reportSentences(report).map(sentence => tr(sentence)).join(' '), kind: 'session', key: `restart-report:${from.key}:${report.boot_id}` });
+  }
+  async function recheckRestartReport(from, tries) {
+    if (PANE || document.visibilityState !== 'visible') return;
+    const answer = await readAlive(from === LOCAL ? '/api/system/version' : infoUrl(from));
+    if (answer && answer.restart_report) noteRestartReport(from, answer.restart_report, tries);
   }
   async function refreshShownRows() {
     const current = task;
@@ -3829,7 +3858,7 @@
     }
     showActiveCount();
   }
-  // -> [activity, subagents, waiting_kind, browser_requests]. `?kinds=1` answers { activity, waiting_kind, browser_requests? }; an older Engine answers
+  // -> [activity, subagents, waiting_kind, browser_requests, restart_marks]. `?kinds=1` answers { activity, waiting_kind, browser_requests?, restart_marks? }; an older Engine answers
   // the bare activity (task ids are numbers, so it has no "activity" key) and no kinds. The browser requests are left out when the list is empty.
   async function readActivity(from) {
     const [answer, subagents] = await Promise.all([
@@ -3837,7 +3866,7 @@
       api('GET', `${from.activityBase}/terminal-subagents`).catch(() => ({})), // an Engine older than this feature: no sub-agent information
     ]);
     const withKinds = Boolean(answer && answer.activity && typeof answer.activity === 'object');
-    return [withKinds ? answer.activity : answer, subagents, withKinds ? answer.waiting_kind : null, withKinds && Array.isArray(answer.browser_requests) ? answer.browser_requests : []];
+    return [withKinds ? answer.activity : answer, subagents, withKinds ? answer.waiting_kind : null, withKinds && Array.isArray(answer.browser_requests) ? answer.browser_requests : [], withKinds ? answer.restart_marks : null];
   }
   // A failed feed may mean that the service went away: the list is read at once (at most every few seconds), which says so.
   function checkSource(from) {
@@ -3930,6 +3959,7 @@
     const next = {
       activity: object(snap && snap.activity), subagents: object(snap && snap.subagents), waiting_kind: object(snap && snap.waiting_kind),
       browser_requests: Array.isArray(snap && snap.browser_requests) ? snap.browser_requests : [],
+      restart_marks: object(snap && snap.restart_marks), // { task: { terminal: outcome } }: the sessions that carry "Interrupted by a restart"
     };
     const changed = JSON.stringify(next) !== JSON.stringify(f.snapshot);
     f.snapshot = next;
@@ -3953,8 +3983,8 @@
     const tick = async () => {
       if (document.visibilityState !== 'visible' || f.live || feeds.get(from.key) !== f) return;
       try {
-        const [activity, subagents, kinds, requests] = await readActivity(from);
-        applyActivity(f, { activity, subagents, waiting_kind: kinds, browser_requests: requests });
+        const [activity, subagents, kinds, requests, marks] = await readActivity(from);
+        applyActivity(f, { activity, subagents, waiting_kind: kinds, browser_requests: requests, restart_marks: marks });
       } catch { checkSource(from); /* keep the last state */ }
     };
     f.poll = setInterval(() => void tick(), FALLBACK_POLL_MS);

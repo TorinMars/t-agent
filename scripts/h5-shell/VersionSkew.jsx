@@ -21,6 +21,7 @@ export const PHRASES = {
   'updated-notice': 'Update notices',
   'notify:relay': 'Notification sending',
   'environment:tools': 'Environment compare',
+  'terminal:restore-continue': 'Continuing interrupted sessions after a restart',
 };
 
 const pageState = () => (typeof globalThis.TAPageState !== 'undefined' ? globalThis.TAPageState : null);

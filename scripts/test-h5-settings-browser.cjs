@@ -186,6 +186,8 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     assert.equal(await page.isDisabled('#h5-cos-enabled'), true, 'not saved yet: it cannot be chosen');
     await page.click('#h5-cos-save');
     await page.waitForFunction(() => state.oss.providers.cos.bucket === 'images-1250000000');
+    // The server state changes before the page re-renders the card, so wait for the hint itself.
+    await page.waitForFunction(() => document.getElementById('h5-cos-secret-hint')?.textContent === 'Secret saved; leave empty to keep it.');
     assert.equal(await page.inputValue('#h5-oss-bucket'), 'b2', 'the OSS card keeps its fields');
     assert.equal(await page.locator('#h5-cos-secret-hint').textContent(), 'Secret saved; leave empty to keep it.');
     assert.equal(await page.isChecked('#h5-oss-enabled'), true, 'saving COS does not change which service uploads');
@@ -244,6 +246,8 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     await page.evaluate(() => window.restoreOpen());
     await page.click('#h5-tr-save');
     await page.waitForFunction(() => state.tr.provider === 'glm');
+    // The save ends with a reload of the card that puts the stored values back into its fields: wait for it before typing, or it wipes the typing.
+    await page.waitForFunction(() => /Translation settings saved/.test(document.getElementById('h5-tr-feedback')?.textContent || ''));
     const trPut = (await calls()).find(call => call.method === 'PUT' && call.url === '/api/translate/config');
     assert.deepEqual(trPut.body, { provider: 'glm', baseUrl: 'https://glm.example/v4', model: 'glm-4' }, 'no key is sent');
     assert.equal(await page.locator('#h5-tr-provider').inputValue(), 'glm', 'the provider in use is selected after saving');
@@ -256,6 +260,7 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     assert.equal(await page.locator('#h5-tr-save').isDisabled(), false, 'the edits can be saved');
     await page.click('#h5-tr-save');
     await page.waitForFunction(() => state.tr.review === true && state.tr.instructions === 'floating window = X\nsession = Y');
+    await page.waitForFunction(() => /Translation settings saved/.test(document.getElementById('h5-tr-feedback')?.textContent || '')); // the reload after the save is done (an edit clears the message)
     const extraPut = (await calls()).filter(call => call.method === 'PUT' && call.url === '/api/translate/config').at(-1);
     assert.deepEqual(extraPut.body, { provider: 'glm', baseUrl: 'https://glm.example/v4', model: 'glm-4', instructions: 'floating window = X\nsession = Y', review_before_send: true });
     assert.equal(await page.inputValue('#h5-tr-instructions'), 'floating window = X\nsession = Y', 'the stored glossary is echoed');

@@ -295,14 +295,19 @@ const menuGone = page => page.waitForFunction(() => !document.querySelector('#h5
       // The fill chips put their text into the input (caret in place) and send nothing.
       const input = page.locator('#h5-learn-chat-input');
       const caret = () => input.evaluate(el => [el.value, el.selectionStart, document.activeElement === el]);
+      // The page sets the text first and puts the caret and the focus in a timer after the render, so wait for the whole final state.
+      const caretIs = (value, at) => page.waitForFunction(([v, n]) => {
+        const el = document.getElementById('h5-learn-chat-input');
+        return el && el.value === v && el.selectionStart === n && el.selectionEnd === n && document.activeElement === el;
+      }, [value, at]);
       await page.locator('.h5-learn-chat-chip[data-chip="journal-review"]').tap();
-      await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'h5-learn-chat-input');
+      await caretIs('Please review my journal entry:\n', 32);
       assert.deepEqual(await caret(), ['Please review my journal entry:\n', 32, true]);
       await page.locator('.h5-learn-chat-chip[data-chip="how-say"]').tap();
-      await page.waitForFunction(() => document.getElementById('h5-learn-chat-input').value.startsWith('How do I say'));
+      await caretIs('How do I say "" in English?', 14);
       assert.deepEqual(await caret(), ['How do I say "" in English?', 14, true], 'the caret between the quotes');
       await page.locator('.h5-learn-chat-chip[data-chip="check"]').tap();
-      await page.waitForFunction(() => document.getElementById('h5-learn-chat-input').value.startsWith('Please check'));
+      await caretIs('Please check my sentence: ', 26);
       assert.deepEqual(await caret(), ['Please check my sentence: ', 26, true]);
       // Enter on a touch screen is a new line: it never sends.
       await input.evaluate(el => el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true })));
@@ -414,7 +419,8 @@ const menuGone = page => page.waitForFunction(() => !document.querySelector('#h5
       await page.locator('#h5-learn-chat-history').tap();
       await page.locator('#h5-learn-chats .h5-learn-chat-row[data-uid="c2"]').waitFor();
       await page.locator('#h5-learn-chats .h5-learn-chat-row[data-uid="c2"]').tap();
-      await page.locator('#h5-learn-chat-title').waitFor();
+      // The title element exists in the new chat already, so wait for the opened chat's name.
+      await page.waitForFunction(() => document.getElementById('h5-learn-chat-title')?.textContent.trim() === 'Scheduling words');
       assert.equal(await text(page, '#h5-learn-chat-title'), 'Scheduling words', 'back, and it opens');
 
       // An engine that cannot keep it (a company computer, an older engine): the question as before (Cancel first, Delete in the error colour);

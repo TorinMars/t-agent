@@ -133,6 +133,11 @@ const settled = async page => {
   assert.equal(await page.evaluate(() => { const list = document.getElementById('h5-command-list'); return list ? list.scrollTop : 0; }), 0, 'the list starts at the top');
 };
 const waitClosed = page => page.waitForFunction(() => !window.H5UI.get().commandBar && !document.getElementById('h5-command-input'), null, { timeout: 5000 });
+// The selected row is the one named: waits for the page to move the selection (it follows a key press and the list that the apps answer settles), then asserts.
+const expectSelected = async (page, id, message) => {
+  await page.waitForFunction(want => { const el = document.querySelector('#h5-command-list [aria-selected="true"]'); return el && (el.dataset.id || el.textContent.trim()) === want; }, id).catch(() => {});
+  assert.equal(await selectedId(page), id, message);
+};
 const rowTitles = (page, group) => page.locator(`#h5-command-list [data-group="${group}"] .h5-command-row, #h5-command-list [data-group="${group}"] .h5-command-tile`).evaluateAll(nodes => nodes.map(node => node.dataset.id || node.querySelector('p, span')?.textContent));
 const selectedId = page => page.evaluate(() => { const el = document.querySelector('#h5-command-list [aria-selected="true"]'); return el ? el.dataset.id || el.textContent.trim() : null; });
 const groups = page => page.locator('#h5-command-list .h5-command-group').evaluateAll(nodes => nodes.map(node => node.dataset.group));
@@ -193,6 +198,8 @@ async function phoneChecks(browser, reduced) {
   await waitClosed(page);
   await icon.tap();
   await waitOpen(page);
+  // The page pushes the history entry of the open bar in a timer after the bar appears (back.mjs): go back only once it exists, or back leaves the page.
+  await page.waitForFunction(() => window.history.state && window.history.state.h5Layer >= 1);
   await page.goBack();
   await waitClosed(page);
   assert.ok(await page.locator('#h5-session-name').isVisible(), `the session page is shown again${tag}`);
@@ -213,12 +220,12 @@ async function phoneChecks(browser, reduced) {
   assert.deepEqual(await groups(page), ['recent', 'all', 'suggestions']);
   assert.deepEqual(await rowTitles(page, 'recent'), ['protos'], 'Recent apps: the one opened');
   // The keyboard walks Recent then All; the first is selected, Enter opens it (the same app, through its door).
-  assert.equal(await selectedId(page), 'protos');
+  await expectSelected(page, 'protos');
   await page.keyboard.press('ArrowDown');
-  assert.equal(await selectedId(page), 'maps', 'the second row of the walk is the first of the grid');
+  await expectSelected(page, 'maps', 'the second row of the walk is the first of the grid');
   await page.keyboard.press('ArrowUp');
   await page.keyboard.press('ArrowUp');
-  assert.equal(await selectedId(page), 'new-session', 'wraps to the last row: the suggestion');
+  await expectSelected(page, 'new-session', 'wraps to the last row: the suggestion');
   await page.keyboard.press('Escape');
   await waitClosed(page);
 
@@ -303,6 +310,8 @@ async function phoneChecks(browser, reduced) {
   await icon.tap();
   await waitOpen(page);
   await page.keyboard.type('time');
+  // The bar reads GET /api/apps each time it opens and shows every app as on until the answer comes, so the off group arrives a moment after the typing.
+  await page.locator('#h5-command-list [data-group="off"]').waitFor();
   const ids = await groups(page);
   assert.equal(ids.at(-1), 'off', 'turned off: last');
   const off = page.locator('.h5-command-row[data-off="true"]');
@@ -312,7 +321,7 @@ async function phoneChecks(browser, reduced) {
   assert.ok(await off.locator('.h5-command-off').isVisible());
   await shot(page, `phone-off-app${reduced ? '-reduced' : ''}`);
   await page.keyboard.press('ArrowUp');
-  assert.equal(await selectedId(page).then(id => id), 'usage-time', 'ArrowUp from the first row wraps to the last: the off app');
+  await expectSelected(page, 'usage-time', 'ArrowUp from the first row wraps to the last: the off app');
   await page.keyboard.press('Enter');
   await waitClosed(page);
   await page.locator('#h5-usage-time-page').waitFor({ state: 'visible' });
@@ -428,11 +437,13 @@ async function wideChecks(browser) {
   await page.keyboard.press('ControlOrMeta+k');
   await waitOpen(page);
   await page.keyboard.type('l');
+  await page.waitForFunction(() => document.getElementById('h5-command-input').value === 'l' && document.querySelector('#h5-command-list [aria-selected="true"]'));
   const before = await selectedId(page);
   await page.keyboard.press('ArrowDown');
+  await page.waitForFunction(was => { const el = document.querySelector('#h5-command-list [aria-selected="true"]'); return el && (el.dataset.id || el.textContent.trim()) !== was; }, before);
   assert.notEqual(await selectedId(page), before, 'ArrowDown moves');
   await page.keyboard.press('ArrowUp');
-  assert.equal(await selectedId(page), before, 'and ArrowUp moves back');
+  await expectSelected(page, before, 'and ArrowUp moves back');
   await page.locator('#h5-command-input').fill('learn');
   await page.keyboard.press('Enter');
   await waitClosed(page);
@@ -470,8 +481,9 @@ async function wideChecks(browser) {
   await page.keyboard.press('ControlOrMeta+k');
   await waitOpen(page);
   await page.keyboard.type('usage time');
+  await page.locator('#h5-command-list [data-group="off"]').waitFor(); // the apps answer: the list is final
   await page.keyboard.press('ArrowUp');
-  assert.equal(await selectedId(page), 'usage-time', 'the app that is off is the last row, after the settings that match');
+  await expectSelected(page, 'usage-time', 'the app that is off is the last row, after the settings that match');
   await page.keyboard.press('Enter');
   await waitClosed(page);
   await page.locator('#h5-usage-time-page').waitFor({ state: 'visible' });

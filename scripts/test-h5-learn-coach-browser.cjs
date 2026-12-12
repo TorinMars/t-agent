@@ -678,7 +678,10 @@ const note = page => text(page, '#h5-learn-mode .h5-learn-subtitle-note');
       // Escape leaves a series early, back to the coach.
       await page.locator('.h5-learn-coach-card[data-id="p-spell"] .h5-learn-coach-start').last().click();
       await page.locator('#h5-learn-series').waitFor();
+      const kept = mock.seriesRequests.filter(one => one.method === 'PUT').length;
       await answer(page, mock, 'separate', touch);
+      // The page keeps the series after each answer (a request of its own, queued once the answer has rendered): Escape asks first only when it is kept.
+      await waitFor(() => mock.seriesRequests.filter(one => one.method === 'PUT').length > kept, 'the series is kept with the answer');
       await page.locator('#h5-learn-spell-input').blur();
       await page.keyboard.press('Escape');
       await page.locator('#h5-learn-series-stop').waitFor();

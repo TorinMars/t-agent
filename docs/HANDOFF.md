@@ -42,6 +42,7 @@ For the Claude / developer taking over: read `AGENTS.md` (development and releas
 - Tests known to fail only under load (run again alone first): file-tree, settings-tabs, dialog-pattern, phone-layout, usage-time-e2e, mouse-ball, sessions-waiting, attention-remote, update-manager-state, android-app.
 - Pitfalls of the move: the two bugs of v2.260.1 above; passkeys are per engine, so TM1 needs its own; a linked engine that points at the old main must be linked to TM1 again.
 - NOT verified: publishing a whole release (`node scripts/release-publish.js`, with the Android part attached) from TM1.
+- An Android emulator exists on TM1 (2026-12-12): the AVD `tagent-api35` (API 35, Google APIs, arm64) in `ANDROID_AVD_HOME=/Volumes/Data/torin/android/avd` on the external SSD, the SDK and image in `~/.local/android-sdk`. Agents start it per test session and shut it down; "Testing on the emulator" in `docs/design/android-app.md`. Only a smoke test was run (install, launch, no crash); the device lists above are not verified by it.
 
 ## Smaller releases between the motion round and layout C (v2.246.0 to v2.252.0)
 

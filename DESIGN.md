@@ -479,3 +479,4 @@ One line per release, added by `scripts/release.js`. Older notes are in `git log
 > v2.261.10 Give the Go test its own CI job with a cache that survives a failed run, cut the other unit tests into four shards, and fix a race in the task-order link test
 > v2.261.11 Long-press fan on the Android floating ball: 13 actions on two arcs and a column of four ball buttons on the opposite edge, sliding to choose
 > v2.261.12 Long-press fan on the page's mouse handle: 13 functions on two arcs and a column of four handle buttons on the opposite edge, with a switch to turn it off and one to hide the handle
+> v2.261.13 Study spelling with the handle, step 1: a Study button in the handle's fan opens a bubble with the meaning, the phonetic, blank slots and shuffled tiles, five words a round, answers sent word by word to Learn

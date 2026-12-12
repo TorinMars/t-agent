@@ -24,6 +24,27 @@ The user's rule for the phone apps (2026-12-06, widened 2026-12-12): built on T0
 - Signing: `apps/android/signing.properties` (git-ignored) names a release key; without it the build signs with the debug key in `~/.android/debug.keystore`. That key must be the same on every machine that builds (T01 and TM1 hold the same one; copy it only between the person's own machines), so every build installs over the last one. A build with another key is refused by Android as an update.
 - `dist/`, `build/`, `local.properties`, `signing.properties` and key files are git-ignored. Nothing builds by itself: the person runs the command in the install folder of the engine that should offer the app.
 
+## Testing on the emulator
+
+The Android emulator (Android Studio's, without Android Studio) lets an agent run the app without a phone. It is a smoke and behaviour test, not a replacement for the device lists ("What a phone must prove" in [android-app-delta.md](android-app-delta.md)).
+
+- **What is installed, on the machine that builds** (TM1, 2026-12-12): `emulator` 37.3.10 and the system image `system-images;android-35;google_apis;arm64-v8a` (API 35, Google APIs with the WebView, no Play Store) in the SDK `~/.local/android-sdk` (about 1.2 GB and 3.8 GB). One virtual device, `tagent-api35`: Pixel 7 profile, 1080 x 2400, 4 GB RAM, 8 GB data partition, `hw.gpu.mode=auto`, hardware keyboard on. Add it to another machine with `sdkmanager --sdk_root=<sdk> "emulator" "system-images;android-35;google_apis;<abi>"` and `avdmanager create avd -n tagent-api35 -k "system-images;android-35;google_apis;<abi>" -d pixel_7` (the ABI of the machine: `arm64-v8a` on Apple Silicon, `x86_64` elsewhere; an emulator runs only images of its own CPU).
+- **Where the device lives.** The folder of virtual devices is set by `ANDROID_AVD_HOME`. On TM1 it is `/Volumes/Data/torin/android/avd` on the external SSD (the device grows with use; about 1.2 GB at first), exported in `~/.zshrc`. A shell that does not read `~/.zshrc` (a non-interactive `zsh -lc`) does not have it: export it in the command, as below. The emulator cannot start while that volume is not mounted. The SDK and the system image stay in `~/.local/android-sdk`.
+- **Start it for one test session, headless, and wait for the boot** (it took about 20 seconds from a cold boot on TM1):
+
+  ```
+  export JAVA_HOME=$HOME/.local/jdk17/Contents/Home ANDROID_SDK_ROOT=$HOME/.local/android-sdk ANDROID_AVD_HOME=/Volumes/Data/torin/android/avd
+  export PATH=$ANDROID_SDK_ROOT/emulator:$ANDROID_SDK_ROOT/platform-tools:$PATH
+  emulator -avd tagent-api35 -no-window -no-audio -no-boot-anim -no-snapshot-save > /tmp/emulator.log 2>&1 &
+  adb wait-for-device
+  until [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; do sleep 2; done
+  ```
+
+- **Install and open the app.** `adb install -r apps/android/dist/t-agent.apk` (the release APK of `npm run build:android`) or the debug APK of `npm run build:android -- --debug`, which uses the same debug key, so one replaces the other. The package is `local.tagent.android`. Open it with `adb shell monkey -p local.tagent.android -c android.intent.category.LAUNCHER 1`; a fresh install shows the "Connect to T-Agent" screen. The emulator reaches the computer's engine at `10.0.2.2` (not tried yet; pairing from the emulator needs an engine the emulator can reach).
+- **Look and read.** Screenshot: `adb exec-out screencap -p > shot.png`. Process: `adb shell pidof local.tagent.android`. Crashes: `adb logcat -c` before the step, then `adb logcat -d | grep -i 'FATAL EXCEPTION'`. Taps and text: `adb shell input tap <x> <y>`, `input text`, `input keyevent`. Uninstall for a clean start: `adb uninstall local.tagent.android`.
+- **Shut it down; never leave it running.** The emulator is started per test session, not as a service (no PM2). At the end: `adb emu kill`, then check `pgrep -fl qemu-system; pgrep -fl emulator` shows nothing, and `adb kill-server`. Start it with the `&` inside the one command that also stops it, so a tool that ends the command cannot leave it behind. The data of the device stays between sessions; `-wipe-data` starts from a factory state.
+- **What it cannot prove.** The real makers' battery and background rules (notifications and the live connection killed in the background, the Xiaomi, Huawei, OPPO lists), a real mobile network and its switch to Wi-Fi, TalkBack on a real device and a real fingerprint or face (the emulator only fakes them), the camera for the QR scan (the emulator has a virtual scene), the feel and frame rate on a real screen, a delta update against a build installed on the person's own phone (the emulator holds only what was installed on it), and an x86 phone (TM1's image is arm64). The first smoke test of TM1 proved only: boot, install of the v2.260.1 release APK, launch, the app process alive, no `FATAL EXCEPTION`, and the "Connect to T-Agent" screen.
+
 ## Getting the app
 
 No cable and no store: the engine offers the app of its own version, from one of two places.

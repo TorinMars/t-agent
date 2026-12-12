@@ -13,6 +13,8 @@ import local.tagent.android.core.PickOutcome
 import local.tagent.android.core.PickReport
 import local.tagent.android.core.PlaylistImportException
 import local.tagent.android.core.SkipRulesTransfer
+import local.tagent.android.core.UnreachableLine
+import local.tagent.android.core.UnreachableReason
 import local.tagent.android.core.VpnApps
 import local.tagent.android.core.VpnEngine
 
@@ -76,6 +78,27 @@ object Words {
         EngineNodes.AgoUnit.MINUTES -> context.getString(R.string.ago_minutes, ago.count)
         EngineNodes.AgoUnit.HOURS -> context.getString(R.string.ago_hours, ago.count)
     }
+
+    /** The extra line under "Can't reach <engine>" in App settings › Notifications: "Last try 2 min ago: connection refused". */
+    fun unreachable(context: Context, line: UnreachableLine): String = context.getString(
+        R.string.settings_notify_unreachable_why,
+        ago(context, line.ago),
+        when (line.reason.kind) {
+            UnreachableReason.Kind.READ_TIMEOUT -> context.getString(R.string.unreachable_read_timeout)
+            UnreachableReason.Kind.CONNECT_TIMEOUT -> context.getString(R.string.unreachable_connect_timeout)
+            UnreachableReason.Kind.NO_HOST -> context.getString(R.string.unreachable_no_host)
+            UnreachableReason.Kind.REFUSED -> context.getString(R.string.unreachable_refused)
+            UnreachableReason.Kind.NO_ROUTE -> context.getString(R.string.unreachable_no_route)
+            UnreachableReason.Kind.CONNECT_FAILED -> context.getString(R.string.unreachable_connect_failed)
+            UnreachableReason.Kind.RESET -> context.getString(R.string.unreachable_reset)
+            UnreachableReason.Kind.CERTIFICATE -> context.getString(R.string.unreachable_certificate)
+            UnreachableReason.Kind.TLS -> context.getString(R.string.unreachable_tls)
+            UnreachableReason.Kind.HTTP -> context.getString(R.string.unreachable_http, line.reason.status ?: 0)
+            UnreachableReason.Kind.BAD_ANSWER -> context.getString(R.string.unreachable_bad_answer)
+            UnreachableReason.Kind.NO_LOGIN -> context.getString(R.string.unreachable_no_login)
+            UnreachableReason.Kind.OTHER -> context.getString(R.string.unreachable_other)
+        },
+    )
 
     /** The line of the engine's core on the VPN screen. */
     fun engineCore(context: Context, line: EngineNodes.CoreLine): String = when (line.state) {

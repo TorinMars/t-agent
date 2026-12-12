@@ -12,6 +12,7 @@ import local.tagent.android.core.KeyValueStore
 import local.tagent.android.core.PollFailure
 import local.tagent.android.core.ProbeResult
 import local.tagent.android.core.Scheduler
+import local.tagent.android.core.UnreachableReason
 import local.tagent.android.core.Urls
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
@@ -151,6 +152,10 @@ class HttpCall(
     @Volatile var failure: PollFailure? = null
         private set
 
+    /** The finer kind of the same failure (a refused connection, an address not found, a certificate problem); only for App settings, never in the Battery section. */
+    @Volatile var reason: UnreachableReason? = null
+        private set
+
     fun cancel() {
         cancelled = true
         connection?.disconnect()
@@ -190,6 +195,7 @@ class HttpCall(
             HttpAnswer(status, body, opened.getHeaderField("ETag"))
         } catch (e: Exception) {
             failure = PollFailure.of(e)
+            reason = UnreachableReason.of(e)
             null
         } finally {
             connection?.disconnect()

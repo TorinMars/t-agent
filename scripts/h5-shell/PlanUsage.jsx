@@ -108,8 +108,8 @@ export function PlanUsageButton({ ui, phone }) {
           '&.Mui-focusVisible': { outline: `2px solid ${theme.palette.primary.main}`, outlineOffset: -2 },
         })}>
         {groups.map(view => (
-          <Box key={view.agent} component="span" className="h5-usage-agent" data-agent={view.agent} data-state={view.state}
-            sx={{ display: 'inline-flex', alignItems: 'center', gap: phone ? '1px' : '4px', flexDirection: phone ? 'column' : 'row', opacity: view.marksOnly ? 0.6 : 1 }}>
+          <Box key={view.agent} component="span" className="h5-usage-agent" data-agent={view.agent} data-state={view.state} data-stale={view.stale ? 'true' : undefined}
+            sx={{ display: 'inline-flex', alignItems: 'center', gap: phone ? '1px' : '4px', flexDirection: phone ? 'column' : 'row', opacity: view.marksOnly ? 0.6 : view.stale ? 0.7 : 1 }}>
             <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: phone ? '3px' : '4px' }}>
               <Mark agent={view.agent} size={phone ? 10 : 14} />
               {view.marksOnly ? null : <Bars view={view} small={phone} />}
@@ -139,7 +139,7 @@ function DetailsContent({ model, busy, touch, onRefresh }) {
       </Box>
       <Box sx={{ opacity: model.offline ? 0.6 : 1 }}>
         {model.details.map(view => (
-          <Box key={view.agent} className="h5-usage-detail" data-agent={view.agent} data-state={view.state} sx={{ px: 2, pt: 1, pb: 0.5 }}>
+          <Box key={view.agent} className="h5-usage-detail" data-agent={view.agent} data-state={view.state} data-reason={view.reason || undefined} sx={{ px: 2, pt: 1, pb: 0.5 }}>
             <Typography variant="subtitle2" component="div" sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
               <Mark agent={view.agent} size={16} />
               {view.name}
@@ -163,6 +163,7 @@ function DetailsContent({ model, busy, touch, onRefresh }) {
                 </Box>
               </Box>
             ))}
+            {view.notice ? <Typography className="h5-usage-notice" variant="caption" component="div" color="warning.light" sx={{ py: 0.5 }}>{t(view.notice)}</Typography> : null}
           </Box>
         ))}
       </Box>

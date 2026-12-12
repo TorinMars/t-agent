@@ -109,6 +109,38 @@ test('not read yet: outlined bars with no fill; signed out and errors are left o
   assert.equal(agentMessage(noPlan, 'T01'), 'Claude on T01 reports no plan limits (an API key, or not signed in)');
 });
 
+test('a failed reading says why: network, signed out, other; old windows stay with a line; "no plan limits" is only for no_plan', async () => {
+  const { agentView, agentMessage, staleNotice, failureText, barsOf, usageModel, otherLines } = await load();
+  const network = agentView({ agent: 'claude', state: 'error', reason: 'network', account: null, read_at: NOW, windows: [] }, NOW);
+  assert.equal(network.inBars, false);
+  assert.equal(agentMessage(network, 'TM1'), "Claude on TM1 could not be read: it can't reach Anthropic from there (network or proxy)");
+  assert.equal(staleNotice(network), '');
+  const failed = agentView({ agent: 'claude', state: 'error', reason: 'failed', account: null, read_at: NOW, windows: [] }, NOW);
+  assert.equal(agentMessage(failed, 'TM1'), 'Could not read Claude on TM1');
+  const older = agentView({ agent: 'claude', state: 'error', account: null, read_at: NOW, windows: [] }, NOW); // an older engine sends no reason
+  assert.equal(agentMessage(older, 'TM1'), 'Could not read Claude on TM1');
+  const out = agentView({ agent: 'claude', state: 'signed_out', reason: 'signed_out', account: null, read_at: NOW, windows: [] }, NOW);
+  assert.equal(agentMessage(out, 'TM1'), 'Claude is not signed in on TM1');
+  assert.equal(failureText({ ...out, reason: 'network' }, 'TM1'), 'Claude is not signed in on TM1', 'signed out wins');
+  for (const view of [network, failed, older, out]) assert.ok(!/no plan limits/.test(agentMessage(view, 'TM1')));
+  assert.equal(agentMessage(agentView({ agent: 'claude', state: 'no_plan', account: null, read_at: NOW, windows: [] }, NOW), 'TM1'), 'Claude on TM1 reports no plan limits (an API key, or not signed in)');
+  // The old windows of the last good reading stay: in the bars, in the rows, with the line.
+  const stale = agentView({ agent: 'claude', state: 'error', reason: 'network', account: 'aaaaaaaaaaaa', read_at: NOW - 12 * MIN, windows: [win5(30, NOW + 3 * HOUR), win7(92, NOW + DAY)] }, NOW);
+  assert.deepEqual([stale.stale, stale.inBars, stale.outlined, stale.windows.length, agentMessage(stale, 'TM1')], [true, true, false, 2, '']);
+  assert.equal(barsOf(stale).length, 4);
+  assert.equal(staleNotice(stale), "The last reading failed: it can't reach Anthropic");
+  assert.equal(staleNotice({ ...stale, reason: 'failed' }), 'The last reading failed');
+  assert.equal(staleNotice({ ...stale, reason: null }), 'The last reading failed');
+  const model = usageModel({ readings: { local: { status: 'ok', answer: answer([usage('claude', { state: 'error', reason: 'network', read_at: NOW - 12 * MIN, windows: [win5(30, NOW + 3 * HOUR)] })]) } }, sources: [LOCAL], now: NOW });
+  assert.equal(model.header, 'T01 · read 12 min ago', 'the age of the last good reading');
+  assert.equal(model.details[0].notice, "The last reading failed: it can't reach Anthropic");
+  // Another engine's lines.
+  const readings = { local: { status: 'ok', answer: answer([usage('claude')]) }, 'remote:7': { status: 'ok', answer: answer([usage('claude', { state: 'error', reason: 'network', account: null })]) }, 'remote:8': { status: 'ok', answer: answer([usage('claude', { state: 'error', account: null })]) } };
+  const lines = usageModel({ readings, sources: [LOCAL, K01, K02], now: NOW }).others;
+  assert.deepEqual(lines, ["Claude on K01 could not be read: it can't reach Anthropic from there (network or proxy)", 'Could not read Claude on K02']);
+  assert.ok(otherLines);
+});
+
 test('reset texts: within a day "resets in 3 h 10 min · 18:30", later "resets Fri 09:00"', async () => {
   const { windowView, spanText, aboutText, ageText } = await load();
   assert.equal(windowView(win5(10, at(0, 18, 30)), NOW).resetText, 'resets in 3 h 10 min · 18:30');
@@ -249,8 +281,9 @@ test('every English text of the button and the details has its Chinese translati
   texts.push(states.header, ...states.details.map(view => view.message));
   const offline = usageModel({ readings: { local: readings.local, 'remote:7': { ...readings['remote:7'], status: 'offline' } }, sources: [LOCAL, K01], shownKey: 'remote:7', now: NOW + 20 * 1000 });
   texts.push(offline.header, 'K01 cannot report plan usage until it is updated.', 'Plan usage', 'Refresh', 'Refreshing…', 'Claude is not signed in on T01', 'Could not read Claude on T01');
+  texts.push("Claude on T01 could not be read: it can't reach Anthropic from there (network or proxy)", 'The last reading failed', "The last reading failed: it can't reach Anthropic");
   texts.push('read 1 day ago', 'T01 · read 1 day ago', 'T01 · read 5 days ago', 'T01 is offline · read just now', 'T01 · read 40 min ago', 'T01 · read 3 h ago');
-  const missing = texts.filter(Boolean).filter(text => I18n.t(text) === text || /[A-Za-z]{3,}/.test(I18n.t(text).replace(/\b(T01|K0\d|Claude)\b/g, '')));
+  const missing = texts.filter(Boolean).filter(text => I18n.t(text) === text || /[A-Za-z]{3,}/.test(I18n.t(text).replace(/\b(T01|K0\d|Claude|Anthropic)\b/g, '')));
   assert.deepEqual(missing, []);
   const label = buttonLabel(model.agents, text => I18n.t(text));
   assert.ok(!/left|hours|days|Plan usage|limit/.test(label), label);

@@ -40,6 +40,19 @@ const ANSWERS = {
     { agent: 'claude', state: 'not_read', account: null, read_at: null, windows: [] },
     { agent: 'codex', state: 'signed_out', account: null, read_at: now, windows: [] },
   ] }),
+  // A reading that failed because the engine could not reach Anthropic: without old windows, and with the windows of the last reading that worked.
+  network: now => ({ engine: { instance_id: T01_ID, name: 'T01' }, agents: [
+    { agent: 'claude', state: 'error', reason: 'network', account: 'aaaaaaaaaaaa', read_at: now, windows: [] },
+  ] }),
+  networkOld: now => ({ engine: { instance_id: T01_ID, name: 'T01' }, agents: [
+    { agent: 'claude', state: 'error', reason: 'network', account: 'aaaaaaaaaaaa', read_at: now - 12 * MIN, windows: windows(now - 12 * MIN, [30, 3 * HOUR + 10 * MIN + 30000], [92, 2 * DAY + 19 * HOUR]) },
+  ] }),
+  failed: now => ({ engine: { instance_id: T01_ID, name: 'T01' }, agents: [
+    { agent: 'claude', state: 'error', reason: 'failed', account: 'aaaaaaaaaaaa', read_at: now, windows: [] },
+  ] }),
+  noPlan: now => ({ engine: { instance_id: T01_ID, name: 'T01' }, agents: [
+    { agent: 'claude', state: 'no_plan', account: 'aaaaaaaaaaaa', read_at: now, windows: [] },
+  ] }),
   k01: now => ({ engine: { instance_id: K01_ID, name: 'K01' }, agents: [
     { agent: 'claude', state: 'ok', account: 'aaaaaaaaaaaa', read_at: now - MIN, windows: windows(now, [50, HOUR], [50, DAY]) },
     { agent: 'codex', state: 'ok', account: 'dddddddddddd', read_at: now - MIN, windows: windows(now, [29, 2 * HOUR], [34, 3 * DAY]) },
@@ -220,6 +233,32 @@ async function computer(browser) {
   assert.equal(await button.locator('.h5-usage-fill').count(), 0, 'outlined bars, no fill');
   assert.equal(await button.getAttribute('aria-label'), 'Plan usage: Claude not read yet');
   assert.deepEqual(await details.locator('.h5-usage-message').allTextContents(), ['Not read yet']);
+  // Why a reading failed: the network (no bars; the reason, not "no plan limits"), the network with old windows (the old bars and a line), another failure,
+  // and an account that really has no plan limits (its own sentence).
+  const detailsText = selector => details.locator(selector).allTextContents();
+  const show = async which => {
+    world.local = which;
+    await page.locator('#h5-usage-refresh').click();
+    await page.waitForFunction(() => { const button = document.getElementById('h5-usage-refresh'); return button && !button.dataset.busy; });
+  };
+  await show('network');
+  assert.deepEqual(await detailsText('.h5-usage-message'), ["Claude on T01 could not be read: it can't reach Anthropic from there (network or proxy)"]);
+  assert.equal(await details.locator('.h5-usage-detail').getAttribute('data-reason'), 'network');
+  assert.equal(await button.locator('.h5-usage-bar').count(), 0, 'no old windows: no bars');
+  await show('networkOld');
+  assert.deepEqual(await detailsText('.h5-usage-message'), []);
+  assert.equal(await details.locator('.h5-usage-row').count(), 2, 'the old windows stay');
+  assert.deepEqual(await detailsText('.h5-usage-notice'), ["The last reading failed: it can't reach Anthropic"]);
+  assert.equal(await page.locator('#h5-usage-read').textContent(), 'T01 · read 12 min ago', 'the age of the last good reading');
+  assert.equal(await button.locator('.h5-usage-bar').count(), 4, 'the old bars stay in the header');
+  assert.equal(await button.locator('.h5-usage-agent').getAttribute('data-stale'), 'true');
+  await show('failed');
+  assert.deepEqual(await detailsText('.h5-usage-message'), ['Could not read Claude on T01']);
+  await show('noPlan');
+  assert.deepEqual(await detailsText('.h5-usage-message'), ['Claude on T01 reports no plan limits (an API key, or not signed in)']);
+  world.local = 'states';
+  await page.locator('#h5-usage-refresh').click();
+  await page.waitForFunction(() => document.getElementById('h5-usage').getAttribute('aria-label') === 'Plan usage: Claude not read yet');
   // Offline: the last reading stays, dimmed, "T01 is offline · read …".
   world.local = 'ok';
   await page.locator('#h5-usage-refresh').click();

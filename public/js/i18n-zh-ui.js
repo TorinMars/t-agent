@@ -1009,6 +1009,8 @@ I18n.add({
   "Column": "栏",
   "Expand the sidebar": "展开侧边栏",
   "Plan usage": "套餐用量",
+  "The last reading failed": "上一次读取失败",
+  "The last reading failed: it can't reach Anthropic": "上一次读取失败：连不上 Anthropic",
   "Not started: the time starts with the next message": "还没开始计时：下一条消息开始算",
   "Usage": "用量",
   "Acts without asking": "不询问，直接执行",

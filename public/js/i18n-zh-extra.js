@@ -316,6 +316,7 @@ I18n.add({
   '{1} is not signed in on {2}': '{1} 在 {2} 上未登录',
   '{1} on {2} reports no plan limits (an API key, or not signed in)': '{1} 在 {2} 上没有套餐额度（使用 API key，或未登录）',
   'Could not read {1} on {2}': '无法读取 {2} 上的 {1}',
+  "{1} on {2} could not be read: it can't reach Anthropic from there (network or proxy)": '无法读取 {2} 上的 {1}：{2} 连不上 Anthropic（网络或代理问题）',
   '{1} uses the same {2} account.': '{1} 使用同一个 {2} 账号。',
   '{1} use the same {2} account.': '{1} 使用同一个 {2} 账号。',
   '{1} on {2}: another account, {3}.': '{2} 上的 {1}：另一个账号，{3}。',

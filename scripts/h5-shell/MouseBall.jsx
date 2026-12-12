@@ -59,8 +59,9 @@ import { isApp } from './store.mjs';
 import { HandleFan } from './HandleFan.jsx';
 import { STAY_IDLE, hoverNext, isArmed, layoutFan, showAllLabels, stayProgress, stayStep } from './fan-model.mjs';
 import { fanContent, flatItems } from './fan-items.mjs';
-import { studySession } from './study-store.mjs';
+import { studySession, watchStudy } from './study-store.mjs';
 import { StudyBubble } from './StudyBubble.jsx';
+import { StudyChip, StudyMark, useStudyMark } from './StudyHandle.jsx';
 import { fanEnv, runFan } from './fan-actions.mjs';
 import { OPENS_KEY, OPTIONS_EVENT, countOpen, fanOn, handleShown, setHandleShown } from './handle-options.mjs';
 
@@ -554,7 +555,7 @@ function control(nodes, ui) {
   function openFan(geo) {
     const api = fanApi.current;
     if (!api) return false;
-    const content = fanContent(fanEnv(ui, document, { study: study.enabled() }));
+    const content = fanContent(fanEnv(ui, document, { study: study.enabled(), studyOn: study.getState().mode }));
     const items = flatItems(content);
     const layout = layoutFan({ handle: handleCentre(place, geo.area), area: geo.area, count: content.arc.length, columnCount: content.column.length, reach: HANDLE.reach });
     const opens = localGet(OPENS_KEY);
@@ -632,7 +633,7 @@ function control(nodes, ui) {
     closeFan(!run);
     endHold(true);
     if (run === 'hide') hideHandle();
-    else if (run === 'study') study.open(); // "Study mode": the bubble next to the handle (study-session.mjs)
+    else if (run === 'study') study.toggleMode(); // "Study mode": the switch of the automatic mode; on, it also opens the bubble now (study-session.mjs `setMode`)
     else if (run) runFan(ui, run);
   }
   // "Hide the handle": turned off like the switch "Show the mouse handle" of the More menu; a capsule offers Undo (the switch brings it back too).
@@ -701,8 +702,12 @@ function control(nodes, ui) {
   const handleUp = event => {
     if (!hold || event.pointerId !== hold.id) return;
     if (hold.fan && event.type === 'pointerup') { fanLift(event); return; }
-    // A short tap on the handle while the study bubble is open is the hint (the finger did not slide and the long press did not come).
-    if (event.type === 'pointerup' && study.isOpen() && hold.timer && !hold.axis && !hold.moving && !hold.scroll && !hold.spin) study.hint();
+    // A short tap on the handle (the finger did not slide and the long press did not come): the hint while the study bubble is open; with Study mode on and the
+    // bubble closed (the person closed it, or it waits behind the chip) it opens the bubble, the manual way in ("The automatic mode" in docs/design/study-spelling.md).
+    if (event.type === 'pointerup' && hold.timer && !hold.axis && !hold.moving && !hold.scroll && !hold.spin) {
+      if (study.isOpen()) study.hint();
+      else if (study.enabled() && study.getState().mode) study.open();
+    }
     if (hold.scroll && event.type === 'pointerup') hold.scroll.samples = addSample(hold.scroll.samples, event.clientY, event.timeStamp); // the lift's speed counts the lift itself
     endHold(event.type === 'pointerup');
   };
@@ -1015,6 +1020,7 @@ function control(nodes, ui) {
   if (vv) { vv.addEventListener('resize', schedulePlace); vv.addEventListener('scroll', schedulePlace); }
   setState('idle');
   setRing(0);
+  const stopStudy = watchStudy(ui); // the automatic mode: the agent of the shown session decides when the bubble opens and when it gives way (study-store.mjs)
   ball.style.display = 'none';
   tail.style.display = 'none';
   hint.style.display = 'none';
@@ -1024,6 +1030,7 @@ function control(nodes, ui) {
   check();
   return {
     dispose() {
+      stopStudy();
       study.close();
       cancel();
       settle();
@@ -1116,6 +1123,11 @@ const HANDLE_BOX = theme => ({
   '&[data-touch] .h5-mouse-disc, &[data-mouse] .h5-mouse-disc, &[data-state="move"] .h5-mouse-disc': { fill: theme.mouseHandle.touched, fillOpacity: 1 },
   '&[data-state="move"] .h5-mouse-disc-move': { display: 'inline' },
   '&[data-state="fan"] .h5-mouse-handle-bar': { visibility: 'hidden' }, // the fan's open ring stands in the disc's place
+  // Study mode (the fan's Study button on): a blue-tinted disc and wheel, no light ring (the progress ring of StudyHandle.jsx takes its place).
+  '&[data-study] .h5-mouse-disc': { fill: theme.mouseHandle.study.disc, fillOpacity: 1 },
+  '&[data-study] .h5-mouse-disc-ring, &[data-study] .h5-mouse-disc-light': { display: 'none' },
+  '&[data-study] .h5-mouse-disc-body': { fill: theme.mouseHandle.study.wheel },
+  '&[data-study] .h5-mouse-disc-rib': { stroke: theme.mouseHandle.study.ring },
 });
 const MOVE_PILL = theme => ({
   position: 'fixed', zIndex: theme.zIndex.speedDial, minHeight: 44, boxSizing: 'border-box', display: 'none', alignItems: 'center',
@@ -1176,6 +1188,7 @@ export function MouseBall({ state, ui }) {
   const bar = useRef(null);
   const movePill = useRef(null);
   const session = studySession(ui);
+  const mark = useStudyMark(session); // the handle's look: Study mode tints the disc
   const fan = useRef(null); // HandleFan's door (open, hover, stay, close), filled when it is drawn
   useEffect(() => {
     if (!live) return undefined;
@@ -1190,12 +1203,13 @@ export function MouseBall({ state, ui }) {
   return (
     <>
       {inPage(
-        <Box ref={handle} id="h5-mouse-handle" role="img" aria-label={t(HANDLE_LABEL)} sx={HANDLE_BOX}>
-          <span ref={bar} className="h5-mouse-handle-bar"><Disc size={HANDLE.width} wheel moveRing /></span>
+        <Box ref={handle} id="h5-mouse-handle" role="img" aria-label={t(HANDLE_LABEL)} sx={HANDLE_BOX} data-study={mark.look === 'study' ? '' : undefined}>
+          <span ref={bar} className="h5-mouse-handle-bar"><Disc size={HANDLE.width} wheel moveRing /><StudyMark session={session} /></span>
         </Box>,
       )}
       {inPage(<HandleFan api={fan} />)}
       {inPage(<StudyBubble session={session} />)}
+      {inPage(<StudyChip session={session} />)}
       <Paper ref={movePill} id="h5-mouse-handle-pill" role="status" elevation={6} sx={MOVE_PILL}>{t(MOVE_TEXT)}</Paper>
       <Box component="svg" ref={overlay} className="h5-mouse-ball-overlay" aria-hidden="true" focusable="false" sx={OVERLAY}>
         <line ref={tail} className="h5-mouse-ball-tail" />

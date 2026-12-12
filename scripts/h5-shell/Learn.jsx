@@ -2759,6 +2759,15 @@ function SettingsView({ frame, ui, data, openTranslator, open, focus = '' }) {
               <Divider sx={{ mx: -2 }} />
               <SwitchRow inputId="h5-learn-study-with-handle" label={t('Study with the handle')} disabled={busy} checked={current.study_with_handle === true} onChange={on => save({ study_with_handle: on })}
                 secondary={t('Adds Study to the buttons of the mouse handle. It opens a bubble next to the handle where you spell your due words with letter tiles, five words a round. Your answers are real reviews of your cards.')} />
+              {/* "Start after" of the automatic mode ("The automatic mode" in docs/design/study-spelling.md): `study_start_s`, shared like the switch above. */}
+              {typeof current.study_start_s === 'number' ? (
+                <>
+                  <Divider sx={{ mx: -2 }} />
+                  <ChoiceRow id="h5-learn-study-start" label={t('Start after')} disabled={busy || current.study_with_handle !== true} value={current.study_start_s}
+                    secondary={t('How long the agent works before the study bubble opens by itself. It needs the Study button of the mouse handle switched on.')}
+                    choices={[5, 15, 30, 60].map(n => [n, tf('{1} s', n)])} onChange={next => save({ study_start_s: next })} />
+                </>
+              ) : null}
             </>
           ) : null}
         </Card>

@@ -869,7 +869,7 @@ async function toTerminal(page) {
     {
       const { context, page, mock } = await openPage(browser, { viewport: { width: 390, height: 844 }, touch: true });
       mock.translator = true;
-      mock.settings = { ...mock.settings, audio_words: true, audio_sentences: true, audio_sentences_at: 'after', audio_repeat: 2, audio_pause: 1, audio_speed: 'normal', audio_stop_on_typing: true };
+      mock.settings = { ...mock.settings, audio_words: true, audio_sentences: true, audio_sentences_at: 'after', audio_repeat: 2, audio_pause: 1, audio_speed: 'normal', audio_stop_on_typing: true, study_with_handle: false, study_start_s: 15 };
       await toTerminal(page);
       await page.locator('#h5-bnav-learn').tap();
       await page.locator('#h5-learn-due').waitFor();
@@ -993,6 +993,19 @@ async function toTerminal(page) {
       // Learn settings → Audio: each choice is saved at once.
       await page.locator('#h5-learn-settings').tap();
       await page.locator('#h5-learn-audio-card').waitFor();
+      // Study with the handle: the row "Start after" (`study_start_s`, 5, 15, 30 or 60 s) is dim while the switch is off and saved at once ("The automatic mode" in docs/design/study-spelling.md).
+      await page.locator('#h5-learn-study-start').scrollIntoViewIfNeeded();
+      assert.equal(await page.locator('#h5-learn-study-with-handle').isChecked(), false);
+      assert.deepEqual(await page.locator('#h5-learn-study-start button').evaluateAll(items => items.map(item => item.dataset.value)), ['5', '15', '30', '60']);
+      assert.equal(await page.locator('#h5-learn-study-start button[data-value="15"]').getAttribute('aria-pressed'), 'true', 'the default is 15 s');
+      assert.equal(await page.locator('#h5-learn-study-start button[data-value="30"]').isDisabled(), true, 'dim while Study with the handle is off');
+      await page.locator('#h5-learn-study-with-handle').tap();
+      await waitFor(() => mock.posts(/\/settings$/).some(item => item.body.study_with_handle === true), 'study switch saved');
+      await waitFor(async () => !(await page.locator('#h5-learn-study-start button[data-value="30"]').isDisabled()), 'the row is on with the switch');
+      await shot(page, 'learn-phone-study-settings.png');
+      await page.locator('#h5-learn-study-start button[data-value="30"]').tap();
+      await waitFor(() => mock.posts(/\/settings$/).some(item => item.body.study_start_s === 30), 'start time saved');
+      await waitFor(async () => (await page.locator('#h5-learn-study-start button[data-value="30"]').getAttribute('aria-pressed')) === 'true', '30 s shows as chosen');
       assert.equal(await page.locator('#h5-learn-audio-repeat button[data-value="2"]').getAttribute('aria-pressed'), 'true');
       assert.equal(await page.locator('#h5-learn-audio-pause button[data-value="1"]').getAttribute('aria-pressed'), 'true');
       assert.equal(await page.locator('#h5-learn-audio-when button[data-value="after"]').getAttribute('aria-pressed'), 'true');

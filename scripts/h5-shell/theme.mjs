@@ -76,7 +76,12 @@ const NOTICES = {
 // The terminal's mouse handle (MouseBall.jsx; "Look" in docs/design/page-terminal-mouse-ball.md): the colours of the Android floating ball it takes its look
 // from (BallView.kt, removed in v2.241.0): the slate disc (80% opaque at rest, opaque and a touch lighter while a finger is on it), the light ring that also
 // makes the wheel's rims and tabs, the dark outline and ribs, the wheel's body. The ring and the wheel are always opaque. Read as `theme.mouseHandle`.
-const MOUSE_HANDLE = { disc: '#323946', discRest: 0.8, touched: '#3A4250', ring: '#E3E8F0', outline: '#1C2229', wheel: '#4A5462' };
+// `study`: the look of the handle in Study mode (the fan's Study button on; "The ball" in docs/design/study-spelling.md): a blue-tinted disc and wheel, and the ring that
+// fills with the words done today (blue 200 on its faint track); `badge` is the due count of the Scroll look (the primary colour with dark text).
+const MOUSE_HANDLE = {
+  disc: '#323946', discRest: 0.8, touched: '#3A4250', ring: '#E3E8F0', outline: '#1C2229', wheel: '#4A5462',
+  study: { disc: '#2A3F5A', wheel: '#4A5E78', ring: blue[200], track: 'rgba(144, 202, 249, 0.28)', badge: blue[200], badgeText: '#0b1a2a' },
+};
 
 // The long-press fan of the mouse handle (HandleFan.jsx; "The long-press fan" in docs/design/page-terminal-mouse-ball.md): one hue per kind of button, taken
 // from the owner's reference picture and the Android ball's fan (no red): blue the handle's tools (MUI blue 700), green text and view (green 700), amber typing

@@ -73,6 +73,7 @@ export const PART_INFO = {
   'usage-time-record': { title: 'Record time', hint: 'Kept per day for 2 years, on your own machines.', keywords: ['time', 'tracking', 'privacy'] },
   'usage-memories': { title: 'Memories', keywords: ['notes', 'remember', 'search memories', 'events'] },
   'version-info': { title: 'Version and updates', hint: 'The version of this service and a check for a newer one.', keywords: ['version', 'update'] },
+  'engine-proxy': { title: 'Engine proxy', hint: 'Use the proxy for this engine and its terminals', keywords: ['proxy', 'mihomo', 'Clash', 'VPN', 'terminal', 'traffic'] },
   'usage-digest': { title: 'Write a weekly digest', keywords: ['summary', 'week', 'translation service'] },
 };
 

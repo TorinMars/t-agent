@@ -87,6 +87,8 @@ export const MailScreen = screen(() => import('./screen-mail.jsx'), 'MailPage', 
 // The Usage time and Memories apps (UsageTimeApp.jsx, MemoriesApp.jsx): the Time view and the Memories view full size, opened from All apps, the search and command bar or a pin.
 export const UsageTimeScreen = screen(() => import('./screen-usage-time.jsx'), 'UsageTimePage', state => isApp(state, 'usage-time'), ui => ui.actions.closeUsageTime && ui.actions.closeUsageTime());
 export const MemoriesScreen = screen(() => import('./screen-memories.jsx'), 'MemoriesPage', state => isApp(state, 'memories'), ui => ui.actions.closeMemories && ui.actions.closeMemories());
+// The Engine proxy app (EngineProxyApp.jsx): the switch of the proxy of this engine, a dialog opened from All apps, the search and command bar or a pin.
+export const EngineProxyScreen = screen(() => import('./screen-engine-proxy.jsx'), 'EngineProxyPage', state => isApp(state, 'engine-proxy'), ui => ui.actions.closeEngineProxy && ui.actions.closeEngineProxy());
 export const TaskDialogScreen = screen(() => import('./screen-task-dialog.jsx'), 'TaskDialog', state => Boolean(state.taskDialog), ui => ui.set && ui.set({ taskDialog: null }));
 // The Update dialog of UpdateButton (Update.jsx), which keeps its open state and passes `open` / `onClose`.
 export const UpdateDialogScreen = screen(() => import('./screen-update.jsx'), 'UpdateDialog', (state, props) => Boolean(props.open), (ui, props) => props.onClose());

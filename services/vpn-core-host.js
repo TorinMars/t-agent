@@ -2,8 +2,13 @@
 // leave this computer like any other program's: when a proxy app on it captures the traffic (a TUN device with the default route), the twin's delays
 // describe "through that proxy" and a dead node can look alive. That cannot be fixed from here, so the status says what could be seen, best effort and
 // read-only:
-//   tun            the default route goes through a tunnel interface (macOS `route -n get default`: utun*; Linux /proc/net/route: tun*, utun*, wg*,
-//                  clash*, mihomo*, Meta*, sing*): this one changes the twin's measurements;
+//   tun            the traffic to the internet goes through a tunnel interface (utun*, tun*, wg*, clash*, mihomo*, Meta*, sing*): this one changes
+//                  the twin's measurements. Many proxy apps do not take over the default route: they leave it on the real interface and add
+//                  split routes that are more specific (Clash Verge's TUN on macOS adds 1/8, 2/7, 4/6 ... 128.0/1 via its utun device, and
+//                  `route -n get default` still says en0). So the check looks at where a public address goes, not only at the default route:
+//                  macOS: the interface of `route -n get 1.1.1.1` (a numeric address: no DNS lookup, nothing is sent; the routing table is only
+//                  read) and, as a second look, of `route -n get default`; Linux: /proc/net/route, the default routes and the pair 0.0.0.0/1 +
+//                  128.0.0.0/1 on one tunnel interface (policy routing is not read);
 //   system-proxy   macOS `scutil --proxy` has an HTTP, HTTPS or SOCKS proxy or a PAC file on (mihomo does not read these settings and the twin runs
 //                  with a clean environment, so they do not carry its traffic by themselves; they show a proxy app that may also turn TUN on);
 //                  Linux: the server's own HTTP(S)_PROXY / ALL_PROXY variables (the desktop's proxy settings are not read);
@@ -16,6 +21,8 @@ const { execFileSync } = require('node:child_process');
 const PROXY_NAMES = /(^|[^a-z])(mihomo|clash|sing-box|v2ray|xray|trojan|shadowsocks|ss-local|sslocal|hysteria|tuic|naive|surge|quantumult|shadowrocket|stash)([^a-z]|$)/i;
 const TUN_NAMES = /^(utun|tun|wg|clash|mihomo|meta|sing|tailscale)/i;
 const CACHE_MS = 10 * 60 * 1000;
+// A public address to ask the routing table about (Cloudflare's resolver). `route -n get` only reads the table: no packet is sent.
+const PROBE_ADDRESS = '1.1.1.1';
 
 const runDefault = (command, args) => {
   try { return execFileSync(command, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 }); } catch { return ''; }
@@ -27,7 +34,7 @@ function systemProxyOn(scutil) {
   return /^\s*(HTTPEnable|HTTPSEnable|SOCKSEnable|ProxyAutoConfigEnable)\s*:\s*1\s*$/m.test(String(scutil || ''));
 }
 
-// macOS `route -n get default`: the interface of the default route.
+// macOS `route -n get <destination>` (default or a public address): the interface the route leaves through.
 function defaultInterfaceMac(route) {
   const match = /^\s*interface:\s*(\S+)\s*$/m.exec(String(route || ''));
   return match ? match[1] : null;
@@ -36,6 +43,19 @@ function defaultInterfaceMac(route) {
 // Linux /proc/net/route: the interfaces of the default routes (destination 00000000 and mask 00000000).
 function defaultInterfacesLinux(table) {
   return String(table || '').split('\n').slice(1).map(line => line.trim().split(/\s+/)).filter(cols => cols.length >= 8 && cols[1] === '00000000' && cols[7] === '00000000').map(cols => cols[0]);
+}
+
+// Linux /proc/net/route: the interfaces that carry both halves of the address space (0.0.0.0/1 and 128.0.0.0/1, mask 00000080, the
+// destinations 00000000 and 00000080 in the table's little-endian hex) as split routes, the way proxy apps take traffic without the default route.
+function splitInterfacesLinux(table) {
+  const halves = new Map();
+  for (const cols of String(table || '').split('\n').slice(1).map(line => line.trim().split(/\s+/))) {
+    if (cols.length < 8 || cols[7] !== '00000080') continue;
+    if (cols[1] !== '00000000' && cols[1] !== '00000080') continue;
+    if (!halves.has(cols[0])) halves.set(cols[0], new Set());
+    halves.get(cols[0]).add(cols[1]);
+  }
+  return [...halves].filter(([, set]) => set.size === 2).map(([name]) => name);
 }
 
 // The program names of a process list (one command or path per line), without our own twin's program.
@@ -58,12 +78,13 @@ function detectHostProxy({ platform = process.platform, run = runDefault, read =
   try {
     if (platform === 'darwin') {
       if (systemProxyOn(run('scutil', ['--proxy']))) kinds.add('system-proxy');
-      const iface = defaultInterfaceMac(run('route', ['-n', 'get', 'default']));
-      if (iface && TUN_NAMES.test(iface)) kinds.add('tun');
+      const interfaces = [PROBE_ADDRESS, 'default'].map(destination => defaultInterfaceMac(run('route', ['-n', 'get', destination])));
+      if (interfaces.some(iface => iface && TUN_NAMES.test(iface))) kinds.add('tun');
       processes = proxyProcesses(run('ps', ['-Ao', 'comm=']), ownPrograms);
     } else if (platform === 'linux') {
       if (['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'http_proxy', 'https_proxy', 'all_proxy'].some(name => env[name])) kinds.add('system-proxy');
-      if (defaultInterfacesLinux(read('/proc/net/route')).some(name => TUN_NAMES.test(name))) kinds.add('tun');
+      const table = read('/proc/net/route');
+      if ([...defaultInterfacesLinux(table), ...splitInterfacesLinux(table)].some(name => TUN_NAMES.test(name))) kinds.add('tun');
       let comms = '';
       try {
         for (const entry of fs.readdirSync('/proc')) {
@@ -90,4 +111,4 @@ function createHostProxyCheck(options = {}) {
   };
 }
 
-module.exports = { detectHostProxy, createHostProxyCheck, systemProxyOn, defaultInterfaceMac, defaultInterfacesLinux, proxyProcesses, CACHE_MS };
+module.exports = { detectHostProxy, createHostProxyCheck, systemProxyOn, defaultInterfaceMac, defaultInterfacesLinux, splitInterfacesLinux, proxyProcesses, CACHE_MS };

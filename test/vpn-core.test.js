@@ -630,12 +630,34 @@ test('the engine\'s own proxy: a TUN default route, system proxy settings and pr
   assert.equal(verge.detected, true);
   assert.deepEqual(verge.kinds, ['system-proxy', 'proxy-process']);
   assert.deepEqual(verge.processes, ['verge-mihomo'], 'our own twin is not a foreign proxy');
-  assert.deepEqual(calls, ['scutil --proxy', 'route -n get default', 'ps -Ao comm='], 'only read-only commands');
+  assert.deepEqual(calls, ['scutil --proxy', 'route -n get 1.1.1.1', 'route -n get default', 'ps -Ao comm='], 'only read-only commands');
 
   const tun = detectHostProxy({ platform: 'darwin', run: mac({ route: '  interface: utun4\n', scutil: '  HTTPEnable : 0\n  ProxyAutoConfigEnable : 0\n' }) });
   assert.deepEqual(tun.kinds, ['tun']);
   const clean = detectHostProxy({ platform: 'darwin', run: mac({ route: '  interface: en0\n', scutil: '  HTTPEnable : 0\n', ps: '/sbin/launchd\n/usr/bin/vim\n' }) });
   assert.deepEqual(clean, { detected: false, kinds: [], processes: [], checked_at: clean.checked_at });
+
+  // Clash Verge's TUN on macOS: the default route stays on en0, the split routes (1/8 ... 128.0/1) take a public address to utun4.
+  const routeGet = (defaultIface, probeIface) => (command, args) => {
+    if (command === 'route') return `   route to: ${args[2]}\ndestination: ${args[2] === 'default' ? 'default' : '1.0.0.0'}\n       mask: 255.0.0.0\n    gateway: ${args[2] === 'default' ? '192.168.1.1' : '198.18.0.1'}\n  interface: ${args[2] === 'default' ? defaultIface : probeIface}\n      flags: <UP,GATEWAY,DONE,STATIC>\n`;
+    return command === 'scutil' ? '  HTTPEnable : 0\n' : '';
+  };
+  const split = detectHostProxy({ platform: 'darwin', run: routeGet('en0', 'utun4') });
+  assert.deepEqual(split.kinds, ['tun'], 'default on en0, but a public address leaves through utun4');
+  const plain = detectHostProxy({ platform: 'darwin', run: routeGet('en0', 'en0') });
+  assert.equal(plain.detected, false, 'both routes on en0: no tunnel');
+
+  const header = 'Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT\n';
+  const row = (iface, dest, mask) => `${iface}\t${dest}\t00000000\t0001\t0\t0\t0\t${mask}\t0\t0\t0\n`;
+  const splitTable = header + row('eth0', '00000000', '00000000') + row('Meta', '00000000', '00000080') + row('Meta', '00000080', '00000080') + row('eth0', '0002A8C0', '00FFFFFF');
+  const linuxSplit = detectHostProxy({ platform: 'linux', env: {}, read: file => (file === '/proc/net/route' ? splitTable : ''), run: () => '' });
+  assert.deepEqual(linuxSplit.kinds, ['tun'], 'the /1 pair on a tunnel interface');
+  const halfTable = header + row('eth0', '00000000', '00000000') + row('tun0', '00000000', '00000080');
+  assert.equal(detectHostProxy({ platform: 'linux', env: {}, read: file => (file === '/proc/net/route' ? halfTable : ''), run: () => '' }).detected, false, 'one half alone does not cover the address space');
+  const plainTable = header + row('eth0', '00000000', '00000000') + row('eth0', '0002A8C0', '00FFFFFF');
+  assert.equal(detectHostProxy({ platform: 'linux', env: {}, read: file => (file === '/proc/net/route' ? plainTable : ''), run: () => '' }).detected, false, 'only eth routes');
+  const ethSplit = header + row('eth0', '00000000', '00000080') + row('eth0', '00000080', '00000080');
+  assert.equal(detectHostProxy({ platform: 'linux', env: {}, read: file => (file === '/proc/net/route' ? ethSplit : ''), run: () => '' }).detected, false, 'split routes on a normal interface are not a tunnel');
 
   const table = 'Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\nMeta\t00000000\t00000000\t0001\t0\t0\t0\t00000000\neth0\t0002A8C0\t00000000\t0001\t0\t0\t0\t00FFFFFF\n';
   const linux = detectHostProxy({ platform: 'linux', env: { HTTPS_PROXY: 'http://127.0.0.1:7890' }, read: file => (file === '/proc/net/route' ? table : ''), run: () => '' });
@@ -646,10 +668,10 @@ test('the engine\'s own proxy: a TUN default route, system proxy settings and pr
   let at = 0;
   const check = createHostProxyCheck({ platform: 'darwin', run: () => { looks += 1; return ''; }, now: () => at });
   check(); check();
-  assert.equal(looks, 3, 'one look (three commands) for two asks');
+  assert.equal(looks, 4, 'one look (four commands) for two asks');
   at += 10 * 60 * 1000;
   check();
-  assert.equal(looks, 6, 'looked again after 10 minutes');
+  assert.equal(looks, 8, 'looked again after 10 minutes');
 
   const h = harness();
   assert.equal(h.core.status().host_proxy, null, 'nothing known without a check');

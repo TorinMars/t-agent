@@ -2,6 +2,7 @@ const fs = require('fs');
 const crypto = require('crypto');
 const path = require('path');
 const https = require('https');
+const { githubRequestOptions } = require('../lib/local-proxy');
 const { execFileSync } = require('child_process');
 const { logUpdate, recentLog, clearLog, runUpdateCommand, runWithProgress } = require('../lib/update-command');
 const { requiresRestart } = require('../lib/update-impact');
@@ -155,7 +156,7 @@ function requestManifest(urlValue, headers = {}, redirects = 0) {
       ...headers,
     };
     if (config.githubToken) requestHeaders.Authorization = `Bearer ${config.githubToken}`;
-    const req = https.get(url, { headers: requestHeaders, timeout: HTTP_TIMEOUT_MS }, res => {
+    const req = https.get(url, { headers: requestHeaders, timeout: HTTP_TIMEOUT_MS, ...githubRequestOptions() }, res => {
       if ([301, 302, 303, 307, 308].includes(res.statusCode)) {
         res.resume();
         if (!res.headers.location || redirects >= MAX_REDIRECTS) return reject(new Error('TOO_MANY_REDIRECTS'));

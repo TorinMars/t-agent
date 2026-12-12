@@ -14,6 +14,7 @@ const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const https = require('node:https');
+const { githubRequestOptions } = require('../lib/local-proxy');
 const crypto = require('node:crypto');
 const apkDelta = require('./apk-delta');
 
@@ -89,7 +90,7 @@ function get(urlValue, onBody, { headers = {}, statuses = [200] } = {}, redirect
   return new Promise((resolve, reject) => {
     let url;
     try { url = checkedUrl(urlValue); } catch (error) { reject(error); return; }
-    const req = https.get(url, { headers: { 'User-Agent': 't-agent-android-app', Accept: 'application/octet-stream', ...headers }, timeout: TIMEOUT_MS }, res => {
+    const req = https.get(url, { headers: { 'User-Agent': 't-agent-android-app', Accept: 'application/octet-stream', ...headers }, timeout: TIMEOUT_MS, ...githubRequestOptions() }, res => {
       if ([301, 302, 303, 307, 308].includes(res.statusCode)) {
         res.resume();
         if (!res.headers.location || redirects >= MAX_REDIRECTS) { reject(new Error('ANDROID_APP_FETCH_REDIRECT')); return; }

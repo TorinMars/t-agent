@@ -503,6 +503,8 @@ UPDATE_CHECK_STARTUP_DELAY_SECONDS=30
 UPDATE_IDLE_QUIET_SECONDS=600
 ```
 
+If the server starts with no proxy variable (`HTTPS_PROXY`, `ALL_PROXY`, `HTTP_PROXY` or their lower-case forms) and no `NO_PROXY`, it looks for a local proxy app (Clash Verge or Clash) on `127.0.0.1` port 7897 or 7890 and uses it for GitHub and Anthropic; `TA_AUTO_PROXY=0` turns this off, and a proxy variable you set yourself always wins.
+
 For a private repository set `GITHUB_TOKEN` on the server. Never put a GitHub Token or an Engine Token into web code or Nginx configuration, or commit it to Git.
 
 ## Updates

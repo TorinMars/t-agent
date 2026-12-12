@@ -853,7 +853,8 @@ test('the floating ball: its own accessibility service, an overlay without SYSTE
   assert.match(code, /GestureAction\.SCREENSHOT -> shots\.screen\(\)/, 'the whole-screen screenshot goes through BallShots');
   // The activities it starts, the named exception: T-Agent's MainActivity for "Open T-Agent", with the launcher's intent, after the toggle said so, and
   // T-Music's screen for "Open T-Music", the same way.
-  assert.equal((code.match(/startActivity\(/g) || []).length, 2, 'two activity starts');
+  assert.equal((code.match(/startActivity\(/g) || []).length, 3, 'three activity starts: T-Agent, T-Music and the ball\'s own settings');
+  assert.match(code, /private fun openSettings\(\) \{\s+val open = Intent\(this, FloatBallActivity::class\.java\)\.addFlags\(Intent\.FLAG_ACTIVITY_NEW_TASK\)\s+try \{\s+startActivity\(open\)/);
   assert.match(code, /private fun openMusic\(\) \{\s+val music = Intent\(Intent\.ACTION_MAIN\)\.addCategory\(Intent\.CATEGORY_LAUNCHER\)\.setClass\(this, MusicActivity::class\.java\)\s+\.addFlags\(Intent\.FLAG_ACTIVITY_NEW_TASK or Intent\.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED\)\s+try \{\s+startActivity\(music\)/);
   // The media keys of the model (BallGestures.MEDIA), each as its KEYCODE_MEDIA_*, pressed and released through AudioManager; no other key.
   const mediaList = /val MEDIA: List<GestureAction> = listOf\(([^)]*)\)/.exec(gestures);
@@ -1310,4 +1311,58 @@ test('T-Music: a local player with a media session, its own launcher icon, no st
   for (const name of ['MusicLibraryTest.kt', 'MusicQueueTest.kt', 'MusicPlaylistsTest.kt', 'LyricsTest.kt', 'EmbeddedLyricsTest.kt']) {
     assert.ok(TEST_FILES.map(file => path.basename(file)).includes(name), `${name} is missing`);
   }
+});
+
+test('the floating ball\'s long-press fan: a window that takes no touch, the same touch stream, the keyboard through the accessibility service, no literals, the settings', () => {
+  const strip = text => text.split('\n').filter(line => !/^\s*(\/\/|\/\*|\*)/.test(line)).join('\n');
+  const service = strip(read(path.join(KOTLIN, 'FloatBallService.kt')));
+  const view = strip(read(path.join(KOTLIN, 'FanView.kt')));
+  const geometry = read(path.join(CORE, 'FanGeometry.kt'));
+  // The numbers of the prototype pr-j3kqiv6mny, measured on the reference picture, in dp.
+  for (const [name, value] of [['BUTTON_DP', '36f'], ['HOVER_DP', '48f'], ['ARC1_DP', '74.75f'], ['ARC_STEP_DP', '45.7f'], ['CHORD_DP', '45.1f'], ['COLUMN_X_DP', '33f'], ['COLUMN_STEP_DP', '46.2f'], ['MARGIN_DP', '8f']]) {
+    assert.match(geometry, new RegExp(`const val ${name} = ${value}`), `FanRules.${name}`);
+  }
+  assert.match(geometry, /const val STAY_MS = 300L/);
+  // The fan is drawn in a full-screen window that takes no touch and no focus, as an accessibility overlay (no SYSTEM_ALERT_WINDOW); the ball's window keeps the touch.
+  assert.match(service, /private fun openFan\(\) \{[\s\S]*?FLAG_NOT_FOCUSABLE or WindowManager\.LayoutParams\.FLAG_NOT_TOUCHABLE[\s\S]*?TYPE_ACCESSIBILITY_OVERLAY/);
+  assert.match(service, /private fun closeFan\(fade: Boolean\) \{\s+Choreographer\.getInstance\(\)\.removeFrameCallback\(fanFrame\)/);
+  assert.match(service, /is BallEvent\.FanOpen -> openFan\(\)/);
+  assert.match(service, /fan = settings\.fanOnLongPress/);
+  // A window with no touch is hidden from TalkBack; no bitmap, only vectors; the view has no touch handler.
+  assert.match(view, /IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS/);
+  assert.doesNotMatch(view, /Bitmap|BitmapFactory|ImageDecoder|onTouchEvent|setOnTouchListener/);
+  // The fan's closing and the service's end leave no window behind.
+  assert.match(service, /private fun shutDown\(\) \{\s+closeFan\(fade = false\)/);
+  assert.match(service, /private fun removeBall\(\) \{\s+stopStatus\(\)\s+closeFan\(fade = false\)/);
+  // The keyboard button uses the accessibility service's soft keyboard controller and puts the mode back when the service stops.
+  assert.match(service, /controller\?\.setShowMode\(if \(hide\) SHOW_MODE_HIDDEN else SHOW_MODE_AUTO\)/);
+  assert.match(service, /private fun restoreKeyboard\(\) \{\s+if \(!keyboardHiddenByBall\) return/);
+  // Hide the ball is the "Show the ball" switch turned off, told through the screenshot's Toast path (the service itself has no Toast).
+  assert.match(service, /settings\.show = false\s+refresh\(\)\s+shots\.tell\(R\.string\.fan_ball_hidden\)/);
+  // Every action of the fan goes through the same gate as a gesture's.
+  assert.match(service, /else -> button\.action\?\.let \{ run\(it\) \}/);
+  // Texts: English and Chinese with the same names; Kotlin has no user-facing literal for them.
+  const en = read(path.join(MAIN, 'res', 'values', 'strings.xml'));
+  const zh = read(path.join(MAIN, 'res', 'values-zh', 'strings.xml'));
+  for (const name of ['settings_float_ball_fan', 'settings_float_ball_fan_detail', 'settings_float_ball_fan_hints', 'settings_float_ball_fan_hints_detail', 'gesture_show_all_actions',
+    'fan_hide_ball', 'fan_place_ball', 'fan_ball_settings', 'fan_keyboard_show', 'fan_keyboard_hide', 'fan_stay_to_start', 'fan_stay_to_place', 'fan_ball_hidden', 'fan_keyboard_failed']) {
+    assert.ok(en.includes(`name="${name}"`), `strings.xml lacks ${name}`);
+    assert.ok(zh.includes(`name="${name}"`), `values-zh/strings.xml lacks ${name}`);
+  }
+  for (const icon of ['ic_fan_select', 'ic_fan_hide', 'ic_fan_place', 'ic_fan_settings', 'ic_fan_keyboard']) {
+    const xml = read(path.join(MAIN, 'res', 'drawable', `${icon}.xml`));
+    assert.match(xml, /android:viewportWidth="24"/);
+    assert.match(xml, /android:strokeWidth="1\.5"/);
+  }
+  for (const group of ['fan_system', 'fan_capture', 'fan_device', 'fan_app', 'fan_ball']) assert.match(read(path.join(MAIN, 'res', 'values', 'colors.xml')), new RegExp(`<color name="${group}">`));
+  // The two switches are on by default and kept per device with the ball's other settings.
+  const rules = read(path.join(CORE, 'FloatBall.kt'));
+  assert.match(rules, /const val KEY_FAN = "tagent\.floatball\.fan"/);
+  assert.match(rules, /const val KEY_FAN_HINTS = "tagent\.floatball\.fanHints"/);
+  assert.match(rules, /get\(\) = store\.getBoolean\(KEY_FAN, true\)/);
+  assert.match(rules, /get\(\) = store\.getBoolean\(KEY_FAN_HINTS, true\)/);
+  const screen = read(path.join(KOTLIN, 'FloatBallActivity.kt'));
+  assert.match(screen, /R\.string\.settings_float_ball_fan\b/);
+  assert.match(screen, /R\.string\.settings_float_ball_fan_hints\b/);
+  for (const file of ['FanGeometryTest.kt', 'FanContentTest.kt', 'FanTouchTest.kt']) assert.ok(TEST_FILES.map(f => path.basename(f)).includes(file), `${file} is missing`);
 });

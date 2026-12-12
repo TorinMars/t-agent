@@ -18,6 +18,12 @@
          stronger than the warning colour so it is told from the white ring at 32 dp) and needs the person (red 500, told from the orange at a glance). -->
     <color name="ball_edge_orange">#FF9800</color>
     <color name="ball_edge_red">#F44336</color>
+    <!-- The long-press fan's buttons by group ("The long-press fan" in docs/design/android-floating-ball.md): system navigation blue, capture green, device and media amber, T-Agent's apps teal, the ball itself slate. No red. -->
+    <color name="fan_system">#1976D2</color>
+    <color name="fan_capture">#388E3C</color>
+    <color name="fan_device">#C28A14</color>
+    <color name="fan_app">#00897B</color>
+    <color name="fan_ball">#5F6B7A</color>
     <!-- T-Music: the background of a song without a cover (the 8 dp dark surface overlay of MD2) and of its launcher icon. -->
     <color name="music_cover_empty">#2C2C2C</color>
     <color name="music_launcher_background">#1E2230</color>

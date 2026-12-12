@@ -377,7 +377,7 @@
 
     <!-- The floating ball (FloatBallService.kt, docs/design/android-floating-ball.md) -->
     <string name="float_ball_service_label">T-Agent floating ball</string>
-    <string name="float_ball_service_description">Draws the T-Agent floating ball over other apps. Its gestures perform the system actions you choose for them in T-Agent\'s settings: by default a quick sideways swipe goes Back and a long one Home, a swipe down opens recent apps and a long one the notifications, and a swipe up opens T-Agent or goes back to the app you were in. Other actions you can choose are quick settings, locking the screen, a screenshot of the whole screen, opening T-Music, and the media keys play / pause, next and previous (sent to the app that plays music, like a headset\'s buttons). When you pull the ball out sideways and hold it, it becomes a cursor that selects and captures: when you press it and let go in place, it reads the element under its cursor (its outline and text) so you can capture it or copy its text, and when you press it and drag, it takes a screenshot of the region you chose and saves it to your gallery. It reads the screen\'s elements only while this tool is out, and takes screenshots only of what you chose. It also reads which windows are shown (to stay above the keyboard). It has no network access and sends nothing anywhere.</string>
+    <string name="float_ball_service_description">Draws the T-Agent floating ball over other apps. Its gestures perform the system actions you choose for them in T-Agent\'s settings: by default a quick sideways swipe goes Back and a long one Home, a swipe down opens recent apps and a long one the notifications, and a swipe up opens T-Agent or goes back to the app you were in. Other actions you can choose are quick settings, locking the screen, a screenshot of the whole screen, opening T-Music, and the media keys play / pause, next and previous (sent to the app that plays music, like a headset\'s buttons). Holding the ball still opens a fan of all these actions; its other buttons hide the ball, place it, open its settings, and hide or show the on-screen keyboard. When you pull the ball out sideways and hold it, it becomes a cursor that selects and captures: when you press it and let go in place, it reads the element under its cursor (its outline and text) so you can capture it or copy its text, and when you press it and drag, it takes a screenshot of the region you chose and saves it to your gallery. It reads the screen\'s elements only while this tool is out, and takes screenshots only of what you chose. It also reads which windows are shown (to stay above the keyboard). It has no network access and sends nothing anywhere.</string>
     <string name="ball_shot_screenshot">Screenshot</string>
     <string name="ball_shot_copy_text">Copy text</string>
     <string name="ball_shot_expand">Expand</string>
@@ -400,7 +400,7 @@
     <string name="ball_shot_failed">Could not take the screenshot</string>
     <string name="ball_shot_save_failed">Could not save the screenshot</string>
     <string name="settings_float_ball">Floating ball</string>
-    <string name="settings_float_ball_intro">A see-through ball that floats over every app. Swipe it for Back, Home, recent apps and the notifications, or choose what each gesture does below. Hold it still to move it anywhere; where you let go is its new place. At the left or right edge of the screen it becomes a thin line, and the ball comes out when you touch the line. If sliding the line inward goes Back, turn off the back gesture on that side in the system settings, or move the ball off the edge. It moves above the keyboard while one is open.</string>
+    <string name="settings_float_ball_intro">A see-through ball that floats over every app. Swipe it for Back, Home, recent apps and the notifications, or choose what each gesture does below. Hold it still to open a fan of all actions next to it; with that turned off, holding it still moves it anywhere, and where you let go is its new place. At the left or right edge of the screen it becomes a thin line, and the ball comes out when you touch the line. If sliding the line inward goes Back, turn off the back gesture on that side in the system settings, or move the ball off the edge. It moves above the keyboard while one is open.</string>
     <string name="settings_float_ball_show">Show the ball</string>
     <string name="settings_float_ball_show_detail">Hides the ball without turning the service off.</string>
     <string name="settings_float_ball_gestures">Gestures</string>
@@ -453,6 +453,21 @@
     <string name="gesture_needs_android_9">needs Android 9</string>
     <string name="gesture_needs_android_11">needs Android 11</string>
     <string name="gesture_needs_screenshot_capability">turn the floating ball off and on in Accessibility settings to allow it</string>
+    <!-- The long-press fan ("The long-press fan" in docs/design/android-floating-ball.md): the two switches in the ball's settings, the labels of the column's buttons and what the ball says. -->
+    <string name="settings_float_ball_fan">Long press shows all actions</string>
+    <string name="settings_float_ball_fan_detail">Hold the ball still for half a second: a fan of all actions opens next to it and the ball\'s own buttons on the other edge. Slide onto a button and lift to use it. Off: a long press only places the ball, as before.</string>
+    <string name="settings_float_ball_fan_hints">Show gesture hints on the fan</string>
+    <string name="settings_float_ball_fan_hints_detail">The label of a button also tells which gesture does the same.</string>
+    <string name="gesture_show_all_actions">Show all actions</string>
+    <string name="fan_hide_ball">Hide the ball</string>
+    <string name="fan_place_ball">Place the ball</string>
+    <string name="fan_ball_settings">Ball settings</string>
+    <string name="fan_keyboard_show">Show the keyboard</string>
+    <string name="fan_keyboard_hide">Hide the keyboard</string>
+    <string name="fan_stay_to_start">Stay 300 ms on it to start</string>
+    <string name="fan_stay_to_place">Stay 300 ms on it, then drag the ball</string>
+    <string name="fan_ball_hidden">The ball is hidden. Turn it on again in App settings › Floating ball.</string>
+    <string name="fan_keyboard_failed">Could not change the keyboard</string>
     <string name="settings_float_ball_last">Last selection</string>
     <string name="settings_float_ball_last_none">None yet. After you press the select tool on something, this says what it found, to help tell us what your phone does.</string>
     <string name="settings_float_ball_capabilities">Screenshots and copying text are not allowed yet</string>

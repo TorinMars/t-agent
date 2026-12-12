@@ -155,7 +155,24 @@ class FloatBallActivity : SettingsScreen() {
     private fun gestures(settings: FloatBallSettings, canScreenshot: Boolean) {
         section(R.string.settings_float_ball_gestures)
         val now = settings.gestures
-        row(getString(R.string.settings_float_ball_summary), summary(now)).icon.apply {
+        // The long press ("The long-press fan" in the design document): the fan of all actions, or the ball's move as before; the hints are for the fan.
+        val fan = settings.fanOnLongPress
+        switchRow(getString(R.string.settings_float_ball_fan), getString(R.string.settings_float_ball_fan_detail), fan) { toggle ->
+            settings.fanOnLongPress = toggle.isChecked
+            FloatBallHub.settingsChanged()
+            build()
+        }
+        val hints = switchRow(getString(R.string.settings_float_ball_fan_hints), getString(R.string.settings_float_ball_fan_hints_detail), settings.fanHints) { toggle ->
+            settings.fanHints = toggle.isChecked
+            FloatBallHub.settingsChanged()
+        }
+        if (!fan) {
+            hints.view.alpha = 0.38f
+            hints.toggle.isEnabled = false
+            hints.view.setOnClickListener(null)
+            hints.view.isClickable = false
+        }
+        row(getString(R.string.settings_float_ball_summary), summary(now, fan)).icon.apply {
             setImageDrawable(LookIcon(null))
             visibility = View.VISIBLE
         }
@@ -166,7 +183,7 @@ class FloatBallActivity : SettingsScreen() {
             val item = row(getString(slotName(slot)), words) { choose(settings, slot, canScreenshot) }
             MouseView.iconOf(action)?.let { withIcon(item, it) }
         }
-        row(getString(R.string.gesture_slot_long_press), getString(R.string.gesture_move_ball))
+        row(getString(R.string.gesture_slot_long_press), getString(if (fan) R.string.gesture_show_all_actions else R.string.gesture_move_ball))
     }
 
     /**
@@ -304,7 +321,7 @@ class FloatBallActivity : SettingsScreen() {
     }
 
     /** What the ball does, one short line per lane or tap that does something, made from the assignment; the long press always moves it. */
-    private fun summary(a: GestureAssignment): String {
+    private fun summary(a: GestureAssignment, fan: Boolean): String {
         val lines = mutableListOf<String>()
         fun words(action: GestureAction) = getString(settingWords(action))
         fun lane(name: Int, short: GestureSlot, long: GestureSlot) {
@@ -323,21 +340,11 @@ class FloatBallActivity : SettingsScreen() {
         if (a[GestureSlot.HOLD] != GestureAction.NONE) lines += getString(R.string.gesture_slot_hold) + ": " + words(a[GestureSlot.HOLD])
         lane(R.string.gesture_lane_up, GestureSlot.UP_SHORT, GestureSlot.UP_LONG)
         lane(R.string.gesture_lane_down, GestureSlot.DOWN_SHORT, GestureSlot.DOWN_LONG)
-        lines += getString(R.string.gesture_slot_long_press) + ": " + getString(R.string.gesture_move_ball)
+        lines += getString(R.string.gesture_slot_long_press) + ": " + getString(if (fan) R.string.gesture_show_all_actions else R.string.gesture_move_ball)
         return lines.joinToString("\n")
     }
 
-    private fun slotName(slot: GestureSlot): Int = when (slot) {
-        GestureSlot.TAP -> R.string.gesture_slot_tap
-        GestureSlot.DOUBLE_TAP -> R.string.gesture_slot_double_tap
-        GestureSlot.SIDE_SHORT -> R.string.gesture_slot_side_short
-        GestureSlot.SIDE_LONG -> R.string.gesture_slot_side_long
-        GestureSlot.HOLD -> R.string.gesture_slot_hold
-        GestureSlot.UP_SHORT -> R.string.gesture_slot_up_short
-        GestureSlot.UP_LONG -> R.string.gesture_slot_up_long
-        GestureSlot.DOWN_SHORT -> R.string.gesture_slot_down_short
-        GestureSlot.DOWN_LONG -> R.string.gesture_slot_down_long
-    }
+    private fun slotName(slot: GestureSlot): Int = Words.gestureSlot(slot)
 
     private fun reasonOf(reason: Unavailable): Int = when (reason) {
         Unavailable.NEEDS_ANDROID_9 -> R.string.gesture_needs_android_9

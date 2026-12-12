@@ -42,6 +42,12 @@ import local.tagent.android.core.BallStatus
 import local.tagent.android.core.BallTouch
 import local.tagent.android.core.Dwell
 import local.tagent.android.core.EdgeDock
+import local.tagent.android.core.FanButton
+import local.tagent.android.core.FanContent
+import local.tagent.android.core.FanEffect
+import local.tagent.android.core.FanGeometry
+import local.tagent.android.core.FanRules
+import local.tagent.android.core.FanSession
 import local.tagent.android.core.FloatBallSettings
 import local.tagent.android.core.GestureAction
 import local.tagent.android.core.GestureAssignment
@@ -75,7 +81,7 @@ import kotlin.math.roundToInt
  *   drag is a region screenshot);
  * - up: open T-Agent, or back to the app before it when T-Agent is in front; down: Recents, a long one the notification shade;
  * - taps: nothing. The ball follows the finger in every direction (after 10 dp); the region the finger is in decides the gesture ([SwipeRules.regionAt]), and a sign beside the ball shows what a lift would do.
- * A long press moves the ball, and the drop point becomes its home; any other gesture leaves it back at home. At the left or right screen edge it rests
+ * A long press opens the fan of all actions ([openFan], "The long-press fan" in the design document), or with that switch off moves the ball; the drop point of a move becomes its home; any other gesture leaves it back at home. At the left or right screen edge it rests
  * as a thin line in a narrow window ([EdgeDock], [LineLook]; "Place" and "Look" in the design document): a touch on the line brings the ball out beside
  * the edge and every gesture is the ball's, then it goes back to the line. It stays above the on-screen keyboard and hides while the phone is locked. Its line and ring show whether the app's three background parts work, each in its own segment or arc ([BallStatusWatch], "Status on the edge").
  *
@@ -128,6 +134,17 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
     private var keyboardTop: Float? = null
     private var locked = false
     private var lastTickMs = 0L
+
+    /** The long-press fan while it is open: its session (the finger's highlight, the stay's clock) and its drawing in a full-screen window that takes no touch. */
+    private var fan: FanSession? = null
+    private var fanView: FanView? = null
+
+    /** The ball's button "Hide the keyboard" put the soft keyboard in its hidden mode: the service puts it back when it stops ([toggleKeyboard]). */
+    private var keyboardHiddenByBall = false
+
+    /** Placing the ball from the fan: the ball goes under the finger at once instead of keeping its offset from it. */
+    private var snapGrab = false
+    private var grabbed = false
 
     /** The gestures as they were at the touch's start (read again at each touch, so a change in App settings takes effect at the next one). */
     private var assignment = GestureAssignment.DEFAULT
@@ -201,6 +218,8 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
     }
 
     private fun shutDown() {
+        closeFan(fade = false)
+        restoreKeyboard()
         cancelMouse()
         endSwipe()
         if (::shots.isInitialized) shots.shutDown()
@@ -230,6 +249,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         // The other orientation: the tool or a swipe that is out ends (its points belong to the old screen); the home is a fraction of the screen, so the
         // ball takes the same place on the new one. The touch is cancelled too, so a lift after the turn runs nothing.
         if (::touch.isInitialized) for (e in touch.cancel(SystemClock.uptimeMillis())) act(e)
+        closeFan(fade = false)
         cancelMouse()
         endSwipe()
         if (::shots.isInitialized) shots.dismiss()
@@ -368,6 +388,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
 
     private fun removeBall() {
         stopStatus()
+        closeFan(fade = false)
         cancelMouse()
         endSwipe()
         if (::shots.isInitialized) shots.dismiss()
@@ -622,7 +643,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
     }
 
     /** A finger is on the ball or a move is under way: the keyboard and a rotation wait. */
-    private fun busy(): Boolean = view?.touched == true || view?.moving == true || mouse != null || swipe != null
+    private fun busy(): Boolean = view?.touched == true || view?.moving == true || mouse != null || swipe != null || fan != null
 
     // ---- Windows: the keyboard and the lock ----
 
@@ -686,7 +707,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
      */
     private fun plan(x: Float, y: Float): TouchPlan {
         val r = BallGestures.recognition(assignment)
-        return TouchPlan(r, SwipeRules.reach(r, x, y, screen(), density, settings.longDistances))
+        return TouchPlan(r, SwipeRules.reach(r, x, y, screen(), density, settings.longDistances), fan = settings.fanOnLongPress)
     }
 
     private val tick = Runnable {
@@ -708,10 +729,15 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
                 ball.moving = true
                 haptic(Feel.LONG)
             }
+            is BallEvent.FanOpen -> openFan()
+            is BallEvent.FanMove -> fan?.let { fanEffects(it.move(event.x, event.y, event.t)) }
+            is BallEvent.FanEnd -> endFan(event.x, event.y, event.t, event.cancelled)
             is BallEvent.Move -> {
-                if (grabX == 0f && grabY == 0f) {
-                    grabX = centreX - event.x
-                    grabY = centreY - event.y
+                if (!grabbed) {
+                    // The ball keeps its offset from the finger (a long press), or, placed from the fan, goes under the finger at once.
+                    grabbed = true
+                    grabX = if (snapGrab) 0f else centreX - event.x
+                    grabY = if (snapGrab) 0f else centreY - event.y
                 }
                 val (x, y) = BallPlace.clamp(event.x + grabX, event.y + grabY, area(), placePx)
                 moveTo(x, y)
@@ -721,6 +747,8 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
                 ball.touched = false
                 grabX = 0f
                 grabY = 0f
+                grabbed = false
+                snapGrab = false
                 if (!event.cancelled) {
                     // Dropped within EdgeDock.SNAP_DP of the left or right edge: the home snaps onto the edge, and the ball is the line from then on.
                     val area = area()
@@ -782,6 +810,221 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         swipe = null
         mouseView?.sign = null
         if (mouse == null) removeMouseView()
+    }
+
+    // ---- The long-press fan ("The long-press fan" in docs/design/android-floating-ball.md) ----
+
+    /**
+     * The long press opens the fan with the finger still down: the buttons are laid out round the ball ([FanGeometry.layout]: the arcs centred on the screen's
+     * edge at the ball's height when the ball rests as the line, else on the ball, slid along the edge into the free height), the ball follows the fan's
+     * slide, and a full-screen window that takes no touch ([FanView]) draws the dim, the buttons, the column on the opposite edge and the label of the button
+     * under the finger. The ball's own window stays as it is and keeps the touch stream (a finger that went down in a window stays with it wherever it
+     * goes, as for every swipe), so nothing is resized and nothing intercepts a touch while the fan is closed.
+     */
+    private fun openFan() {
+        if (view == null) return
+        closeFan(fade = false)
+        val area = area()
+        val fanButtons = FanContent.fan(Build.VERSION.SDK_INT, canScreenshot())
+        val columnButtons = FanContent.column(keyboardControl() != null)
+        val shape = FanGeometry.layout(centreX, centreY, restDock(area), fanButtons.size, columnButtons.size, area, keyboardTop, density)
+        val session = FanSession(shape, fanButtons, columnButtons, density)
+        val wm = manager ?: return
+        val drawing = FanView(this)
+        @Suppress("DEPRECATION")
+        val flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+            WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
+        val layout = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, flags, PixelFormat.TRANSLUCENT,
+        )
+        layout.gravity = Gravity.TOP or Gravity.START
+        layout.title = "T-Agent floating ball fan"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            layout.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+        shots.dismiss() // a selection still shown goes
+        // The ball follows the fan's slide along the edge, so its ring never covers a button; it goes home when the fan closes.
+        moveTo(centreX, centreY + shape.shiftY)
+        val keyboardShown = keyboardTop != null
+        val hints = settings.fanHints
+        val buttons = fanButtons + columnButtons
+        drawing.layout = shape
+        drawing.area = area
+        drawing.ballX = centreX
+        drawing.ballY = centreY
+        drawing.icon = buttons.map { Words.fanIcon(it) }
+        drawing.pills = buttons.map { button ->
+            val under = Words.fanStay(button)?.let { getString(it) }
+                ?: if (hints) FanContent.hint(button, assignment)?.let { getString(Words.gestureSlot(it)) } else null
+            FanView.Pill(getString(Words.fanTitle(button, FloatBallHub.inFront, keyboardShown)), under, button.group)
+        }
+        try {
+            wm.addView(drawing, layout)
+        } catch (e: Exception) {
+            goHome(animate = false)
+            return // no drawing: the fan does not open (the touch ends as a long press that does nothing)
+        }
+        fanView = drawing
+        fan = session
+        haptic(Feel.LONG)
+        // The first openings show every name for a moment.
+        val before = settings.fanOpened
+        if (FanContent.teaching(before)) {
+            settings.fanOpened = before + 1
+            drawing.teaching = true
+            handler.postDelayed(endTeaching, FanRules.LABELS_FOR_MS)
+        }
+        if (ValueAnimator.areAnimatorsEnabled()) {
+            drawing.alpha = 0f
+            drawing.animate().alpha(1f).setDuration(FAN_FADE_MS).start()
+        }
+        // The finger is on the ball, not on a button: nothing is highlighted until it slides.
+    }
+
+    private val endTeaching = Runnable { fanView?.teaching = false }
+
+    /** What the session asks for: a tick and the label as the finger comes onto a button, the stay's ring, the choice of a stay-down button, the lift's action. */
+    private fun fanEffects(effects: List<FanEffect>) {
+        for (effect in effects) when (effect) {
+            is FanEffect.Over -> {
+                if (effect.target != null) haptic(Feel.TICK)
+                fanView?.over = effect.target
+                fanView?.progress = 0f
+                Choreographer.getInstance().removeFrameCallback(fanFrame)
+                if (fan?.deadline() != null) Choreographer.getInstance().postFrameCallback(fanFrame)
+            }
+            is FanEffect.Chosen -> chooseFan(effect.button)
+            is FanEffect.Run -> {
+                closeFan(fade = true)
+                goHome(animate = true)
+                haptic(Feel.CLICK)
+                runFan(effect.button)
+            }
+            FanEffect.Cancel -> {
+                closeFan(fade = true)
+                goHome(animate = true)
+            }
+        }
+    }
+
+    /** Every frame while a stay-down button is under the finger: the ring fills, and the stay's end chooses it. */
+    private val fanFrame = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            val session = fan ?: return
+            val t = SystemClock.uptimeMillis()
+            fanView?.progress = session.progress(t)
+            fanEffects(session.tick(t))
+            if (fan === session && session.deadline() != null) Choreographer.getInstance().postFrameCallback(this)
+        }
+    }
+
+    /** The lift (or the system took the touch): a button's action runs, or the fan closes and nothing happens. */
+    private fun endFan(x: Float, y: Float, t: Long, cancelled: Boolean) {
+        val session = fan ?: return
+        fanEffects(if (cancelled) session.cancel() else session.up(x, y, t))
+        if (fan != null) closeFan(fade = true) // a session that gave nothing back
+    }
+
+    /**
+     * A stay-down button was stayed on: the fan closes and the same touch carries on, as the select tool (the ball becomes the cursor under the finger,
+     * [BallTouch.fanToTool]) or as the ball's move (the ball goes under the finger, the lift is its new home, [BallTouch.fanToMove]).
+     */
+    private fun chooseFan(button: FanButton) {
+        closeFan(fade = false)
+        val events = when (button) {
+            FanButton.SELECT -> touch.fanToTool(SystemClock.uptimeMillis())
+            FanButton.PLACE_BALL -> {
+                snapGrab = true
+                touch.fanToMove()
+            }
+            else -> emptyList()
+        }
+        for (e in events) act(e)
+        scheduleTick()
+    }
+
+    /** Closes the fan's window (a 90 ms fade, at once with the system's animations off or when [fade] is false) and forgets the session. */
+    private fun closeFan(fade: Boolean) {
+        Choreographer.getInstance().removeFrameCallback(fanFrame)
+        handler.removeCallbacks(endTeaching)
+        fan = null
+        val drawing = fanView ?: return
+        fanView = null
+        if (!fade || !ValueAnimator.areAnimatorsEnabled()) {
+            removeFanWindow(drawing)
+            return
+        }
+        drawing.animate().alpha(0f).setDuration(FAN_FADE_MS).withEndAction { removeFanWindow(drawing) }.start()
+    }
+
+    private fun removeFanWindow(drawing: FanView) {
+        try {
+            manager?.removeView(drawing)
+        } catch (e: Exception) {
+            // Already gone.
+        }
+    }
+
+    /** What a lift on a button does. The actions run through the same gate as a swipe's ([run]); the ball's own buttons are the service's. */
+    private fun runFan(button: FanButton) {
+        if (isLocked()) return
+        when (button) {
+            FanButton.HIDE_BALL -> handler.post {
+                // The "Show the ball" switch of App settings turned off; the ball says where it comes back.
+                settings.show = false
+                refresh()
+                shots.tell(R.string.fan_ball_hidden)
+            }
+            FanButton.BALL_SETTINGS -> openSettings()
+            FanButton.KEYBOARD -> toggleKeyboard()
+            FanButton.PLACE_BALL -> Unit // chosen by staying on it, not by lifting ([chooseFan])
+            else -> button.action?.let { run(it) }
+        }
+    }
+
+    /** "Ball settings": App settings' Floating ball screen. The service's third activity start (a named exception, with [openApp] and [openMusic]). */
+    private fun openSettings() {
+        val open = Intent(this, FloatBallActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            startActivity(open)
+        } catch (e: Exception) {
+            // Refused by the system: nothing happens.
+        }
+    }
+
+    /** The accessibility service's soft keyboard controller (Android 7 and later; the app's minimum is 8), null when the system gives none. */
+    private fun keyboardControl(): AccessibilityService.SoftKeyboardController? = try {
+        softKeyboardController
+    } catch (e: Exception) {
+        null
+    }
+
+    /**
+     * "Hide the keyboard" / "Show the keyboard": with a keyboard on screen the soft keyboard's show mode goes to hidden (the keyboard goes and stays away
+     * for every app), and with none on screen it goes back to automatic (the keyboard comes again when a field asks for it; a service cannot make one
+     * appear by itself). Android puts the mode back when this service stops, and so does [restoreKeyboard].
+     */
+    private fun toggleKeyboard() {
+        val controller = keyboardControl()
+        val hide = keyboardTop != null
+        val done = try {
+            controller?.setShowMode(if (hide) SHOW_MODE_HIDDEN else SHOW_MODE_AUTO) == true
+        } catch (e: Exception) {
+            false
+        }
+        if (done) keyboardHiddenByBall = hide else shots.tell(R.string.fan_keyboard_failed)
+    }
+
+    private fun restoreKeyboard() {
+        if (!keyboardHiddenByBall) return
+        keyboardHiddenByBall = false
+        try {
+            keyboardControl()?.setShowMode(SHOW_MODE_AUTO)
+        } catch (e: Exception) {
+            // The service is going away; Android restores the mode with it.
+        }
     }
 
     // ---- The actions ("Gestures" in docs/design/android-floating-ball.md) ----
@@ -1207,6 +1450,9 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
 
     private companion object {
         const val WINDOWS_DELAY_MS = 80L
+
+        /** The fan fades in and out in this time (at once with the system's animations off). */
+        const val FAN_FADE_MS = 90L
         const val RETURN_MS = 220L
 
         /** The ball comes out of the line in this time (at once with the system's animations off), from [POP_FROM] of its size. */

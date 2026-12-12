@@ -378,7 +378,7 @@
 
     <!-- The floating ball (FloatBallService.kt, docs/design/android-floating-ball.md) -->
     <string name="float_ball_service_label">T-Agent 悬浮球</string>
-    <string name="float_ball_service_description">在其他应用上方显示 T-Agent 悬浮球。它的手势会执行你在 T-Agent 设置里为它们选的系统操作：默认快速横滑是返回，长横滑是回到桌面；下滑打开最近使用的应用，长下滑打开通知；上滑打开 T-Agent，或回到你刚才所在的应用。你还可以选择快捷设置、锁屏、整屏截图、打开 T-Music，以及媒体键播放 / 暂停、下一首和上一首（像耳机按键一样发给正在播放音乐的应用）。把悬浮球向侧边拉出并按住，它会变成一个用来选取和截取的光标：按下后原地松开，它会读取光标下的元素（轮廓和文字），让你截取它或复制文字；按下后拖动，它会截取你选的区域并保存到相册。只有这个工具拉出时它才读取屏幕上的元素，也只截取你选的内容。它还会读取当前显示的窗口（以便停在键盘上方）。它没有网络权限，不会把任何东西发到别处。</string>
+    <string name="float_ball_service_description">在其他应用上方显示 T-Agent 悬浮球。它的手势会执行你在 T-Agent 设置里为它们选的系统操作：默认快速横滑是返回，长横滑是回到桌面；下滑打开最近使用的应用，长下滑打开通知；上滑打开 T-Agent，或回到你刚才所在的应用。你还可以选择快捷设置、锁屏、整屏截图、打开 T-Music，以及媒体键播放 / 暂停、下一首和上一首（像耳机按键一样发给正在播放音乐的应用）。按住悬浮球不动会展开包含所有这些操作的扇形菜单；它的其他按钮可以隐藏悬浮球、放置悬浮球、打开悬浮球设置，以及隐藏或显示屏幕键盘。把悬浮球向侧边拉出并按住，它会变成一个用来选取和截取的光标：按下后原地松开，它会读取光标下的元素（轮廓和文字），让你截取它或复制文字；按下后拖动，它会截取你选的区域并保存到相册。只有这个工具拉出时它才读取屏幕上的元素，也只截取你选的内容。它还会读取当前显示的窗口（以便停在键盘上方）。它没有网络权限，不会把任何东西发到别处。</string>
     <string name="ball_shot_screenshot">截图</string>
     <string name="ball_shot_copy_text">复制文字</string>
     <string name="ball_shot_expand">展开</string>
@@ -400,7 +400,7 @@
     <string name="ball_shot_failed">无法截图</string>
     <string name="ball_shot_save_failed">无法保存截图</string>
     <string name="settings_float_ball">悬浮球</string>
-    <string name="settings_float_ball_intro">一个浮在所有应用上方的半透明球。滑动它可以返回、回到桌面、打开最近使用的应用和通知，也可以在下面选择每个手势的作用。按住不动可以把它移到任何地方，松手的位置就是它的新位置。在屏幕左边缘或右边缘时，它会变成一条细线，触摸这条线球就会出来。如果把线向内滑会触发返回，请在系统设置里关闭那一侧的返回手势，或者把球移离边缘。键盘打开时它会移到键盘上方。</string>
+    <string name="settings_float_ball_intro">一个浮在所有应用上方的半透明球。滑动它可以返回、回到桌面、打开最近使用的应用和通知，也可以在下面选择每个手势的作用。按住不动会在它旁边展开所有操作的扇形菜单；关闭这个功能后，按住不动可以把它移到任何地方，松手的位置就是它的新位置。在屏幕左边缘或右边缘时，它会变成一条细线，触摸这条线球就会出来。如果把线向内滑会触发返回，请在系统设置里关闭那一侧的返回手势，或者把球移离边缘。键盘打开时它会移到键盘上方。</string>
     <string name="settings_float_ball_show">显示悬浮球</string>
     <string name="settings_float_ball_show_detail">隐藏悬浮球，但不关闭服务。</string>
     <string name="settings_float_ball_gestures">手势</string>
@@ -453,6 +453,21 @@
     <string name="gesture_needs_android_9">需要 Android 9</string>
     <string name="gesture_needs_android_11">需要 Android 11</string>
     <string name="gesture_needs_screenshot_capability">请在无障碍设置中把悬浮球关闭再开启来允许它</string>
+    <!-- 长按扇形菜单：设置里的两个开关、第二排按钮的名称和悬浮球的提示。 -->
+    <string name="settings_float_ball_fan">长按显示所有操作</string>
+    <string name="settings_float_ball_fan_detail">按住悬浮球不动半秒：球旁边会展开所有操作的扇形菜单，另一侧边缘出现悬浮球自己的按钮。滑到某个按钮上再松手即可使用。关闭后：长按只用来移动悬浮球，和以前一样。</string>
+    <string name="settings_float_ball_fan_hints">在扇形菜单上显示手势提示</string>
+    <string name="settings_float_ball_fan_hints_detail">按钮的名称下面也会写出可以做同样事情的手势。</string>
+    <string name="gesture_show_all_actions">显示所有操作</string>
+    <string name="fan_hide_ball">隐藏悬浮球</string>
+    <string name="fan_place_ball">放置悬浮球</string>
+    <string name="fan_ball_settings">悬浮球设置</string>
+    <string name="fan_keyboard_show">显示键盘</string>
+    <string name="fan_keyboard_hide">隐藏键盘</string>
+    <string name="fan_stay_to_start">在上面停留 300 毫秒开始</string>
+    <string name="fan_stay_to_place">在上面停留 300 毫秒，然后拖动悬浮球</string>
+    <string name="fan_ball_hidden">悬浮球已隐藏。请在应用设置 › 悬浮球里重新开启。</string>
+    <string name="fan_keyboard_failed">无法切换键盘</string>
     <string name="settings_float_ball_last">上次选取</string>
     <string name="settings_float_ball_last_none">还没有。用选取工具按一下某个东西后，这里会显示它找到了什么，方便你告诉我们手机上发生了什么。</string>
     <string name="settings_float_ball_capabilities">还不能截图和复制文字</string>

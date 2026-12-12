@@ -197,7 +197,6 @@
   "test/access-mode.test.js": 3.7,
   "test/agent-reports.test.js": 2.9,
   "test/agent-skills.test.js": 2.5,
-  "test/android-core-go.test.js": 90,
   "test/android-notices.test.js": 2.2,
   "test/apps-nav.test.js": 3.2,
   "test/attention-background-script.test.js": 18.4,

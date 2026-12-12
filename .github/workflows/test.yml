@@ -12,18 +12,18 @@ permissions:
 jobs:
   unit:
     # The unit tests are cut into SHARDS parts that run as parallel jobs (`--shard <i>/<n>` of scripts/run-tests.js cuts the files by the weights of
-    # scripts/test-weights.json, the same way in every job). Before sharding one job took about 7 minutes of test time on 4 CPUs, 5 of them for the Go test of
-    # the VPN core with a cold build cache. To change the number of shards, change the matrix and SHARDS together.
-    name: unit shard ${{ matrix.shard }}/5
+    # scripts/test-weights.json, the same way in every job). The files of `ownJob` in scripts/test-manifest.js (the Go test of the VPN core) are in no
+    # shard: they have their own job below. To change the number of shards, change the matrix and SHARDS together.
+    name: unit shard ${{ matrix.shard }}/4
     runs-on: ubuntu-latest
     # A normal shard takes about 2 minutes. Without a limit a hung test keeps the job running for GitHub's default of 6 hours (seen once on v2.209.1).
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        shard: [1, 2, 3, 4]
     env:
-      SHARDS: 5
+      SHARDS: 4
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -38,25 +38,6 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # Only the shard that has the Go test of the VPN core (test/android-core-go.test.js: go test -race and a build for the phone, about 6 minutes with a cold
-      # build cache) restores the Go module and build cache of this repository (the folder scripts/android-app/build-core.js uses), keyed by the module files.
-      - name: Does this shard run the Go test?
-        id: go
-        run: |
-          plan="$(node scripts/run-tests.js --unit --shard "${{ matrix.shard }}/${SHARDS}" --dry-run)"
-          if grep -q 'test/android-core-go.test.js' <<< "$plan"; then
-            echo "needed=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Cache the Go modules and build cache
-        if: steps.go.outputs.needed == 'true'
-        uses: actions/cache@v4
-        with:
-          path: ~/.local/gopath
-          key: go-${{ runner.os }}-${{ hashFiles('apps/android/core/go.mod', 'apps/android/core/go.sum', 'apps/android/core/core.json') }}
-          restore-keys: |
-            go-${{ runner.os }}-
-
       # Run only the unit and integration tests in test/ (`--unit`). scripts/test-*-browser.cjs needs Chromium and is run manually on a local machine.
       # Through the project's runner, as AGENTS.md asks of every test run: each file gets its own time limit and process group, so a file that hangs
       # is stopped and named in the summary instead of holding the whole job (a bare `node --test test/*.test.js` hung once on v2.209.1, in
@@ -64,15 +45,56 @@ jobs:
       - name: Run tests
         run: node scripts/run-tests.js --unit --quiet --shard "${{ matrix.shard }}/${SHARDS}"
 
-  # One check for the whole matrix: it keeps the name of the check before sharding ("unit (Node 24)") and fails when any shard failed, was cancelled or did not run.
+  go:
+    # The Go test of the VPN core (test/android-core-go.test.js: `go test -race` of its packages, a test build for linux/arm64 and the phone build of the core
+    # with mihomo and gvisor) alone in a job: with a cold Go build cache it needs 6 to 10 minutes of all 4 CPUs, which made the other files of its shard 5 to 10
+    # times slower and took it past the 600 s limit of the runner. With a warm cache it takes under a minute. It uses only Node's own modules, so no `npm ci`.
+    name: unit go
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      # The module and build cache of this repository's Go build (the folder scripts/android-app/build-core.js uses), keyed by the module files; a miss restores
+      # the newest cache of any key. It is saved after the test also when the test failed or timed out (`if: always()`), so that the next run starts warm.
+      - name: Restore the Go modules and build cache
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.local/gopath
+          key: go-${{ runner.os }}-${{ hashFiles('apps/android/core/go.mod', 'apps/android/core/go.sum', 'apps/android/core/core.json') }}
+          restore-keys: |
+            go-${{ runner.os }}-
+
+      # The time limit of this file is `timeout` of its entry in `expensive` in scripts/test-manifest.js (1500 s).
+      - name: Run the Go test
+        run: node scripts/run-tests.js --quiet test/android-core-go.test.js
+
+      - name: Save the Go modules and build cache
+        if: ${{ always() && steps.cache.outputs.cache-hit != 'true' }}
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.local/gopath
+          key: go-${{ runner.os }}-${{ hashFiles('apps/android/core/go.mod', 'apps/android/core/go.sum', 'apps/android/core/core.json') }}
+
+  # One check for the whole workflow: it keeps the name of the check before sharding ("unit (Node 24)") and fails unless every shard and the Go job passed
+  # (a failed, cancelled or skipped job fails it).
   unit-all:
     name: unit (Node 24)
-    needs: unit
+    needs: [unit, go]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Every shard passed
+      - name: Every job passed
         run: |
-          echo "shards: ${{ needs.unit.result }}"
+          echo "shards: ${{ needs.unit.result }}, go: ${{ needs.go.result }}"
           test "${{ needs.unit.result }}" = "success"
+          test "${{ needs.go.result }}" = "success"

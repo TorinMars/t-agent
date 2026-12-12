@@ -2,7 +2,7 @@
 // input.upload, input.fill, input.check and page.dialog. background.js calls runAction once it has the tab (allowed, `using` done) and hands
 // over what it owns: the page script call, the recording's item writer and the agent marks.
 import { redact, cut } from './redact.js';
-import { captures, cdp, attach, detach } from './capture.js';
+import { captures, cdp, hold, capturing } from './capture.js';
 export const ACTION_METHODS = ['input.drag', 'input.upload', 'input.fill', 'input.check', 'page.dialog'];
 // The most files one upload sets, and the most fields one fill sets.
 export const UPLOAD_MAX_FILES = 20;
@@ -14,21 +14,18 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const isTarget = t => !!t && typeof t === 'object' && !Array.isArray(t) && (typeof t.ref === 'string' || typeof t.selector === 'string' || typeof t.text === 'string' || Number.isFinite(t.x) && Number.isFinite(t.y));
 const basename = file => String(file).split(/[\\/]/).pop();
 
-// ctx: { page(method, params), recording: bool, item(kind, data) (a recording's agent item), markAgent(ms), held() (net capture or a
-// recording keeps the debugger, so a short attach must not detach it) }.
+// ctx: { page(method, params), recording: bool, item(kind, data) (a recording's agent item), markAgent(ms), brief(d) }.
 export async function runAction(method, id, p, ctx) {
   if (method === 'page.dialog') return dialog(id, p);
   if (method !== 'input.fill' && !isTarget(p.target)) fail('BAD_PARAMS', 'target is required');
-  // The debugger for the moment of the command, as page.screenshot does (Chrome's yellow bar shows briefly).
+  // The debugger for the command, as page.screenshot does: attached when the tab has none and kept after the command, detached after a quiet
+  // time (`hold` in capture.js; Chrome's yellow bar stays on meanwhile instead of coming and going with every command).
   const briefly = async fn => {
-    const temporary = !captures.has(id);
-    if (temporary) await attach(id, {
-      bodies: false
-    });
+    const h = await hold(id);
     try {
       return await fn();
     } finally {
-      if (temporary && !ctx.held()) await detach(id);
+      h.release();
     }
   };
   if (method === 'input.check') {
@@ -131,7 +128,8 @@ export async function runAction(method, id, p, ctx) {
 
 // page.dialog ("Dialogs" in docs/design/browser-extension.md): is a JavaScript dialog (alert, confirm, prompt, beforeunload) open on the tab,
 // and answer it. Without the debugger a dialog blocks the page, so no page script is used: the debugger attaches for the moment, outside
-// capture.js (so its automatic answer does not run). Chrome tells a debugger about a dialog only when it opens, and a blocked page does not
+// capture.js (so its automatic answer does not run). A short attach that capture.js keeps for the agent's commands (`kept`) is reused instead:
+// it answers no dialog by itself either, and it remembers a dialog that opened while it was attached (`s.dialog`). Chrome tells a debugger about a dialog only when it opens, and a blocked page does not
 // answer Page.enable, so: a dialog reported in the short wait gives its type and text; a page that does not answer within DIALOG_PROBE_MS is
 // blocked (by a dialog, or by a long script) and is reported as `open: true, known: false`; accept / dismiss send
 // Page.handleJavaScriptDialog in any case, which Chrome answers "No dialog is showing" (NO_DIALOG) when there is none. While net capture or a
@@ -143,18 +141,21 @@ async function dialog(id, p) {
   const action = p.action ?? 'status';
   if (!['status', 'accept', 'dismiss'].includes(action)) fail('BAD_PARAMS', 'action must be status, accept or dismiss');
   if (p.text !== undefined && (typeof p.text !== 'string' || action !== 'accept')) fail('BAD_PARAMS', 'text is a string, only with accept');
-  if (captures.has(id)) {
+  if (capturing(id)) {
     if (action === 'status') return { open: false, automatic: true };
     fail('NO_DIALOG', 'No dialog is waiting: while net capture or a recording runs, dialogs are answered at once (alert accepted, confirm and prompt dismissed)');
   }
-  let open = null;
+  const kept = captures.get(id);
+  let open = kept?.dialog || null;
   listening.set(id, (method, q) => {
     if (method === 'Page.javascriptDialogOpening') open = q;
     if (method === 'Page.javascriptDialogClosed') open = null;
   });
   const target = { tabId: id };
+  // With a kept attach the probe uses it, and the quiet time starts again when the command ends; otherwise it attaches for the moment.
+  let reuse = null;
   try {
-    try {
+    if (kept) reuse = await hold(id);else try {
       await chrome.debugger.attach(target, '1.3');
     } catch {
       fail('DEBUGGER_BUSY', 'DevTools or another debugger is attached');
@@ -176,9 +177,10 @@ async function dialog(id, p) {
         if (/no dialog/i.test(e.message)) fail('NO_DIALOG', blocked ? 'The page is blocked, but not by a dialog T-Agent can answer (a long script, or a dialog another debugger holds)' : 'No dialog is open on this tab');
         throw e;
       }
+      if (kept) delete kept.dialog;
       return { handled: accept ? 'accepted' : 'dismissed', known: !!info, ...(info || {}) };
     } finally {
-      try {
+      if (reuse) reuse.release();else try {
         await chrome.debugger.detach(target);
       } catch {/* Already detached. */}
     }

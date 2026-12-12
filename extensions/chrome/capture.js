@@ -1,4 +1,6 @@
 import { redact, cut } from './redact.js';
+// The tabs the debugger is attached to. An entry with `kept: true` is a short attach of one command (a screenshot, a drag, a wait --idle), kept
+// after the command and detached after a quiet time (hold and KEEP_QUIET_MS below); every other entry is held on purpose (net capture, a recording).
 export const captures = new Map();
 // Page JavaScript dialogs that T-Agent answered while its debugger was attached, per tab, until the next command's result reports them
 // ("Focus and dialogs" in docs/design/browser-extension.md). Kept apart from `captures`, so a short attach (shot, wait --idle) still reports them.
@@ -26,9 +28,94 @@ export function setPageListener(fn) {
 }
 // Whether the body of a request of this CDP resource type is fetched: options.body_types (lower-case names) limits it, null or absent = all.
 export const wantsBody = (options, type) => !Array.isArray(options.body_types) || options.body_types.includes(String(type || '').toLowerCase());
-export async function attach(id, options = {}) {
+// Whether net capture or a recording holds the debugger on tab `id` (a kept short attach does not count: it answers no dialog by itself and
+// is no capture).
+export const capturing = id => {
+  const s = captures.get(id);
+  return !!s && !s.kept;
+};
+
+// A short attach is kept while the agent works on the tab: Chrome shows its yellow bar ("... started debugging this browser") in every window
+// as long as a debugger is attached, so attaching and detaching around each command made the bar, and the pages under it, jump with every
+// command. The debugger stays attached after a command and is detached once no command needed it on that tab for this long ("The yellow
+// bar" in docs/design/browser-extension.md).
+export const KEEP_QUIET_MS = 30000;
+// A kept attach may run for a long time while the agent works, and nobody reads what it collects: it keeps only the latest lines.
+const KEPT_KEEP_LINES = 200;
+const keepTimers = new Map();
+let isHeld = () => false;
+// background.js tells which tabs something else holds on purpose (a recording, a manual `net start`); the quiet timer never detaches those.
+export function setHeldCheck(fn) {
+  isHeld = fn;
+}
+function clearKeepTimer(id) {
+  clearTimeout(keepTimers.get(id));
+  keepTimers.delete(id);
+}
+function scheduleKeep(id, s) {
+  clearKeepTimer(id);
+  const timer = setTimeout(() => {
+    keepTimers.delete(id);
+    if (captures.get(id) !== s || !s.kept || s.users > 0) return;
+    if (isHeld(id)) {
+      // Something holds it on purpose now: it is no short attach any more.
+      s.kept = false;
+      return;
+    }
+    void detach(id);
+  }, KEEP_QUIET_MS);
+  timer?.unref?.();
+  keepTimers.set(id, timer);
+}
+// The debugger for a command that needs it for a moment: attaches when the tab has none (a short attach, `kept`) and reuses what is attached
+// (a kept attach, or a capture). Call `release()` when the command ends: the quiet time starts then, so a long command never loses its
+// debugger, and a later command on the tab pushes the detach back again.
+export async function hold(id) {
+  let s = captures.get(id);
+  if (!s) s = await attach(id, {
+    bodies: false
+  }, true);
+  const counted = !!s.kept;
+  if (counted) {
+    s.users = (s.users || 0) + 1;
+    clearKeepTimer(id);
+  }
+  let done = false;
+  return {
+    s,
+    release() {
+      if (done) return;
+      done = true;
+      if (!counted || captures.get(id) !== s || !s.kept) return;
+      s.users = Math.max(0, s.users - 1);
+      if (s.users === 0) scheduleKeep(id, s);
+    }
+  };
+}
+// Chrome says the debugger left the tab by itself (Cancel on the bar, DevTools, the tab closed): the state goes, the next command attaches again.
+export function lost(id) {
+  clearKeepTimer(id);
+  const s = captures.get(id);
+  captures.delete(id);
+  return s;
+}
+export async function attach(id, options = {}, keep = false) {
   let s = captures.get(id);
   if (s) {
+    if (s.kept && !keep) {
+      // A net capture or a recording takes over a kept short attach: it starts clean, like a fresh attach.
+      s.kept = false;
+      s.users = 0;
+      clearKeepTimer(id);
+      s.options = {
+        bodies: true,
+        max_body_bytes: 2097152,
+        ...options
+      };
+      s.requests.clear();
+      s.console.length = 0;
+      delete s.dialog;
+    }
     Object.assign(s.options, options);
     s.options.max_body_bytes = Math.min(s.options.max_body_bytes, 2097152);
     return s;
@@ -54,7 +141,11 @@ export async function attach(id, options = {}) {
     console: [],
     lastActivity: Date.now(),
     active: 0,
-    inflight: new Set()
+    inflight: new Set(),
+    ...(keep ? {
+      kept: true,
+      users: 0
+    } : {})
   };
   captures.set(id, s);
   try {
@@ -68,6 +159,7 @@ export async function attach(id, options = {}) {
   return s;
 }
 export async function detach(id) {
+  clearKeepTimer(id);
   captures.delete(id);
   try {
     await chrome.debugger.detach({
@@ -141,7 +233,12 @@ async function handle(id, method, p) {
   // ("What a paused tab must not leak" in docs/design/browser-permissions.md). Dialogs are still answered, navigations still reported.
   if (s.muted && (method.startsWith('Network.') || method === 'Runtime.consoleAPICalled' || method === 'Runtime.exceptionThrown')) return;
   const at = Date.now();
-  if (method === 'Page.javascriptDialogOpening') {
+  // A kept short attach answers no dialog by itself (page.dialog does, as it did with no debugger); it only remembers the open one.
+  if (s.kept) {
+    if (method === 'Page.javascriptDialogOpening') s.dialog = p;
+    if (method === 'Page.javascriptDialogClosed') delete s.dialog;
+  }
+  if (method === 'Page.javascriptDialogOpening' && !s.kept) {
     const accept = dialogAnswer(p.type);
     await cdp(id, 'Page.handleJavaScriptDialog', {
       accept
@@ -183,7 +280,7 @@ async function handle(id, method, p) {
       text: p.exceptionDetails?.exception?.description || p.exceptionDetails?.text || (p.args || []).map(a => a.value === undefined ? a.description : typeof a.value === 'object' ? JSON.stringify(a.value) : String(a.value)).join(' ')
     };
     s.console.push(redact(entry));
-    if (s.console.length > 2000) s.console.shift();
+    if (s.console.length > (s.kept ? KEPT_KEEP_LINES : 2000)) s.console.shift();
     emit(id, 'console', entry);
     return;
   }
@@ -236,7 +333,7 @@ async function handle(id, method, p) {
     }
     s.requests.set(p.requestId, r);
     s.lastActivity = at;
-    if (s.requests.size > 2000) s.requests.delete(s.requests.keys().next().value);
+    if (s.requests.size > (s.kept ? KEPT_KEEP_LINES : 2000)) s.requests.delete(s.requests.keys().next().value);
     if (q.hasPostData && !q.postData) {
       try {
         const d = await cdp(id, 'Network.getRequestPostData', {

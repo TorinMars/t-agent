@@ -26,6 +26,7 @@ test('tab ownership: replaced ids, group changes, ambiguity, verified close, unm
   const groups = new Map([[600, { id: 600, windowId: 100, title: 'T-Agent' }], [700, { id: 700, windowId: 2, title: 'T-Agent' }]]);
   session.agent_window = 100;
   let nextTab = 200, nextWindow = 300, groupGetFails = false, debuggerBusy = false;
+  const allDetaches = [];
   const attached = new Set(), commands = [], ungrouped = [], blocked = new Set(), dialogTabs = new Set(), pendingClose = new Set();
   const onEvent = signal(), onDetach = signal();
   global.fetch = async () => ({ json: async () => ({ version: null }) });
@@ -97,7 +98,9 @@ test('tab ownership: replaced ids, group changes, ambiguity, verified close, unm
     debugger: {
       onEvent, onDetach,
       attach: async source => { if (debuggerBusy) throw Error('already attached'); attached.add(source.tabId); },
-      detach: async source => { attached.delete(source.tabId); },
+      detach: async source => { attached.delete(source.tabId); allDetaches.push(source.tabId); },
+      // A restarted worker finds tabs the debugger is still attached to (the stale ones: 77), and tabs another debugger holds.
+      getTargets: async () => [{ tabId: 77, attached: true }, { tabId: 78, attached: false }, { type: 'browser', attached: true }],
       sendCommand: async (source, method, p) => {
         commands.push({ tab: source.tabId, method, p });
         if (method === 'Page.enable' && pendingClose.has(source.tabId)) setImmediate(() => onEvent.fire({ tabId: source.tabId }, 'Page.javascriptDialogOpening', { type: 'beforeunload', message: 'Leave?', url: 'http://localhost/x' }));
@@ -144,7 +147,8 @@ test('tab ownership: replaced ids, group changes, ambiguity, verified close, unm
   await t.test('the hello lists the new features and the tab T-Agent lost in its own window (adopted at start)', async () => {
     const hello = socket.messages[0];
     for (const f of ['tab.replaced', 'tab.adopted', 'tab.unmanaged', 'close.verified', 'tab.released']) assert(hello.features.includes(f), f);
-    assert.equal(require('../manifest.json').version, '1.2.1');
+    assert.equal(require('../manifest.json').version, '1.2.2');
+    assert.deepEqual(allDetaches, [77], 'at start the worker lets go of a debugger it has no record of (an old worker\'s kept attach), and of nothing else');
     assert.deepEqual(hello.owned_tabs, [{ tab_id: 31 }], 'the unmanaged tab of T-Agent\'s own window is owned before the hello');
     assert.deepEqual(session.owned, [31]);
   });
@@ -514,5 +518,88 @@ test('tab ownership: replaced ids, group changes, ambiguity, verified close, unm
     assert.equal((await dispatch('tabs.list')).released.length, 20);
     assert(session.released.length <= 50);
     assert.deepEqual(session.released.filter(([id]) => id === x.tab_id), [], 'expired entries are dropped from storage.session too');
+  });
+
+  // ---- The debugger of a short command is kept while the agent works on the tab ("The yellow bar" in docs/design/browser-extension.md) ----
+  await t.test('a short debugger attach is kept for the agent\'s next commands and let go of after a quiet time', async () => {
+    const realSet = global.setTimeout, realClear = global.clearTimeout;
+    const quiet = [];
+    // The quiet timer (KEEP_QUIET_MS, 30 s) is driven by hand; every other timer is the real one.
+    global.setTimeout = (fn, ms, ...rest) => {
+      if (ms !== 30000) return realSet(fn, ms, ...rest);
+      const entry = { fn, cleared: false, fired: false };
+      quiet.push(entry);
+      return entry;
+    };
+    global.clearTimeout = handle => { if (quiet.includes(handle)) handle.cleared = true; else realClear(handle); };
+    const live = () => quiet.filter(e => !e.cleared && !e.fired);
+    const fire = async () => { const [entry] = live(); entry.fired = true; entry.fn(); await settle(); };
+    const attaches = [], detaches = [];
+    const realAttach = chrome.debugger.attach, realDetach = chrome.debugger.detach;
+    chrome.debugger.attach = async source => { attaches.push(source.tabId); return realAttach(source); };
+    chrome.debugger.detach = async source => { detaches.push(source.tabId); return realDetach(source); };
+    const shot = id => dispatch('page.screenshot', { tab_id: id });
+    try {
+      const k = await open('http://localhost/keep');
+      const id = k.tab_id;
+      // Two commands in a row: one attach, no detach, one timer waiting (the second command pushed the first back).
+      await shot(id);
+      const first = live()[0];
+      assert(first, 'the quiet timer runs after the command');
+      await shot(id);
+      assert.deepEqual(attaches, [id], 'attached once');
+      assert.deepEqual(detaches, [], 'not detached after the command');
+      assert(attached.has(id));
+      assert(first.cleared && live().length === 1 && live()[0] !== first, 'a later command pushes the timer back');
+      // A kept attach is no capture and answers no dialog by itself: page.dialog still sees it, without a second attach.
+      await assert.rejects(dispatch('net.list', { tab_id: id }), /NOT_CAPTURING/);
+      commands.length = 0;
+      onEvent.fire({ tabId: id }, 'Page.javascriptDialogOpening', { type: 'confirm', message: 'Sure?', url: 'http://localhost/keep' });
+      await settle();
+      assert(!commands.some(c => c.method === 'Page.handleJavaScriptDialog'), 'not answered automatically');
+      const status = await dispatch('page.dialog', { tab_id: id });
+      assert.deepEqual([status.open, status.known, status.type, status.message], [true, true, 'confirm', 'Sure?']);
+      assert.equal(status.automatic, undefined);
+      assert.deepEqual(attaches, [id], 'the dialog check reused the attach');
+      assert(attached.has(id) && !detaches.length, 'and left it attached');
+      assert.equal(live().length, 1, 'one timer again');
+      onEvent.fire({ tabId: id }, 'Page.javascriptDialogClosed', {});
+      await settle();
+      assert.equal((await dispatch('page.dialog', { tab_id: id })).open, false);
+      // After the quiet time nothing else holds the debugger: it goes.
+      await fire();
+      assert.deepEqual(detaches, [id]);
+      assert(!attached.has(id));
+      // A manual capture takes over a kept attach: no timer detaches it.
+      await shot(id);
+      assert.deepEqual(attaches, [id, id], 'attached again for the next command');
+      await dispatch('net.start', { tab_id: id });
+      assert.equal(live().length, 0, 'the timer is gone');
+      assert.deepEqual((await dispatch('net.list', { tab_id: id })).requests, []);
+      await dispatch('net.stop', { tab_id: id });
+      assert(!attached.has(id), 'net stop detaches');
+      // Chrome says the debugger left (Cancel on the bar, DevTools): the state and the timer go, and the next command attaches again.
+      await shot(id);
+      assert(attached.has(id) && live().length === 1);
+      attached.delete(id);
+      onDetach.fire({ tabId: id }, 'canceled_by_user');
+      await settle();
+      assert.equal(live().length, 0, 'the timer is cancelled');
+      const before = attaches.length;
+      await shot(id);
+      assert.equal(attaches.length, before + 1, 'the next command attaches again');
+      // The tab closes: the debugger goes at once, with its timer.
+      assert.equal(live().length, 1);
+      await dispatch('tabs.close', { tab_id: id });
+      await settle();
+      assert(!attached.has(id), 'detached with the tab');
+      assert.equal(live().length, 0);
+      assert(detaches.includes(id));
+    } finally {
+      global.setTimeout = realSet;
+      global.clearTimeout = realClear;
+      chrome.debugger.attach = realAttach;
+      chrome.debugger.detach = realDetach;
+    }
   });
 });

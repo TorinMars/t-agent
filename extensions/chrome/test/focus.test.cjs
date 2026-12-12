@@ -451,7 +451,11 @@ test('focus, background window, dialogs, the person\'s use and self reload', {
     assert(cap, 'Page.captureScreenshot');
     assert.equal(cap.p.clip, undefined, 'the viewport, not a clip');
     assert(!focusCalls.length, 'captureVisibleTab is not used');
-    // DevTools holds the debugger: an active tab falls back to captureVisibleTab, an inactive one fails.
+    // The shot's debugger is kept for the next command (the yellow bar stays); a tab without one: DevTools holds the debugger, so an active
+    // tab falls back to captureVisibleTab and an inactive one fails.
+    await dispatch('debug.detach', {
+      tab_id: id
+    });
     busy = true;
     try {
       await assert.rejects(dispatch('page.screenshot', {

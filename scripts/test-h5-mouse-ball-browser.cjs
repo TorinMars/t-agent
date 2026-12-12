@@ -177,6 +177,13 @@ const ROW2 = 'foxtrot golf hotel india juliet';
       return !el.dataset.mouse && el.dataset.state === 'idle' && ball.dataset.state === 'idle' && getComputedStyle(ball).display === 'none';
     }, null, { timeout: 3000 });
 
+    // Waits until the drawn disc's centre is at `want` ({ x } and/or { y }, within `tolerance`): the page handles a touch move when its main thread gets to it (under load that is
+    // after the CDP call returned), so a position is read once the last move of a glide has been applied, never after a fixed time. A timeout is left to the assertion that follows,
+    // which then names the position it found.
+    const handleAt = (want, tolerance = 0.5) => page.waitForFunction(({ want, tolerance }) => {
+      const b = document.querySelector('#h5-mouse-handle .h5-mouse-handle-bar').getBoundingClientRect();
+      return (want.x === undefined || Math.abs(b.left + b.width / 2 - want.x) < tolerance) && (want.y === undefined || Math.abs(b.top + b.height / 2 - want.y) < tolerance);
+    }, { want, tolerance }, { timeout: 5000 }).catch(() => {});
     // The mouse handle: its touch box, its drawn disc (centre, size and look) and its state, with the terminal box.
     const handleBox = () => page.evaluate(() => {
       const el = document.getElementById('h5-mouse-handle');
@@ -985,6 +992,7 @@ const ROW2 = 'foxtrot golf hotel india juliet';
     assert.equal(await pill.isVisible(), true);
     assert.equal(await pill.textContent(), 'Let go to place it here');
     await glide({ x: hd.bar.x - 2, y: hd.bar.y + 2 }, { x: 100, y: 300 }, { steps: 10 });
+    await handleAt({ x: 100 + 2, y: 300 - 2 }, 1.5);
     hm = await handleBox();
     assert.ok(Math.abs(hm.bar.x - (100 + 2)) < 1.5 && Math.abs(hm.bar.y - (300 - 2)) < 1.5, `it follows the finger (${JSON.stringify(hm.bar)})`);
     assert.equal((await gesture()).length, gestureBeforeMove, 'nothing is sent while the handle is moved');
@@ -994,20 +1002,26 @@ const ROW2 = 'foxtrot golf hotel india juliet';
     await shot('handle-move');
     // Kept inside the terminal on every side, the whole disc: not into the key row, not over the header, not past either edge.
     await glide({ x: 100, y: 300 }, { x: 100, y: hd.box.bottom + 60 }, { steps: 6 });
+    await handleAt({ y: hd.box.bottom - 20 });
     hm = await handleBox();
     assert.ok(Math.abs(hm.bar.y + 20 - hd.box.bottom) < 0.5, `kept above the bottom of the terminal (${hm.bar.y})`);
     await glide({ x: 100, y: hd.box.bottom + 60 }, { x: 100, y: 10 }, { steps: 8 });
+    await handleAt({ y: hd.box.top + 20 });
     hm = await handleBox();
     assert.ok(Math.abs(hm.bar.y - 20 - hd.box.top) < 0.5, `kept below the header (${hm.bar.y}, box ${JSON.stringify(hd.box)})`);
     await glide({ x: 100, y: 10 }, { x: 600, y: 300 }, { steps: 8 });
+    await handleAt({ x: hd.box.right - 20 });
     hm = await handleBox();
     assert.ok(Math.abs(hm.bar.x + 20 - hd.box.right) < 0.5, `kept inside the right edge (${hm.bar.x})`);
     await glide({ x: 600, y: 300 }, { x: -200, y: 300 }, { steps: 8 });
+    await handleAt({ x: hd.box.left + 20 });
     hm = await handleBox();
     assert.ok(Math.abs(hm.bar.x - 20 - hd.box.left) < 0.5, `kept inside the left edge (${hm.bar.x})`);
     await glide({ x: -200, y: 300 }, { x: 160, y: 300 }, { steps: 6 });
+    await handleAt({ x: 160 + 2, y: 300 - 2 }, 1.5);
     await touch('touchEnd');
     // Let go: it stays where the finger left it (no snap to an edge), and the place is kept for this device.
+    await page.waitForFunction(() => document.getElementById('h5-mouse-handle').dataset.state === 'idle', null, { timeout: 2000 }); // the lift is handled when the page's main thread gets to it
     assert.equal((await handleBox()).state, 'idle', 'back to rest at once: no glide to an edge');
     assert.equal(await pill.isVisible(), false, 'the pill goes');
     hd = await handleBox();

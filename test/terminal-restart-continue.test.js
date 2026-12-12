@@ -35,7 +35,7 @@ const FAST = { minAgeMs: 0, quietMs: 0, intervalMs: 150, pollMs: 15 };
 const REFUSAL = 'That session is running in the background (c1a0de00-1111-4000-8000-000000000001). Run `claude attach c1a0de00-1111-4000-8000-000000000001` to open it, or `claude stop c1a0de00-1111-4000-8000-000000000001` first.\r\n';
 
 // One "process": a fresh copy of the terminal module with its own mock shells. `foreground` names what holds the foreground of the next shells.
-function load({ foreground = 'claude' } = {}) {
+function load({ foreground = 'claude', background = false } = {}) {
   const shells = [];
   const box = { foreground };
   const mod = { exports: {} };
@@ -44,6 +44,8 @@ function load({ foreground = 'claude' } = {}) {
     setInterval, clearInterval, setTimeout, clearTimeout, Buffer,
     require(name) {
       if (name === '../lib/node-pty-runtime') return { repairSpawnHelperPermissions() {} };
+      // A Claude session that runs in the background (`claude --bg`): the listing knows it, so the terminal types `claude attach <id>`.
+      if (name === '../lib/claude-background' && background) return { ...require('../lib/claude-background'), attachCommand: () => 'claude attach c1a0de00' };
       if (name === 'node-pty') return { spawn(shell, args, options) {
         const pty = { options, input: [], wrote: [], process: box.foreground, onData(fn) { this.data = fn; }, onExit(fn) { this.exit = fn; },
           write(text) { this.input.push(text); this.wrote.push({ at: Date.now(), text }); }, pause() {}, resume() {}, resize() {}, kill() { this.exit(); } };
@@ -257,6 +259,18 @@ test('NAMED: the prompt is never typed into a shell prompt, also when Claude Cod
   const view = second.terminal.restartReportView();
   assert.deepEqual([view.interrupted, view.continued, view.waiting], [1, 0, 1], 'reported as not continued');
   assert.ok(!(stateOf(TURNS) || {})[made.key], 'and not tried again at the next restart');
+  second.terminal.shutdownTerminals();
+});
+
+test('a Claude background session opened with `claude attach` gets no continue prompt, though the agent holds the foreground', async () => {
+  const made = await firstProcess('running');
+  const { second, summary } = restart({ load: { foreground: 'claude', background: true } });
+  await summary.done;
+  await tick(200);
+  assert.ok(second.shells[0].input.some(text => text.includes('claude attach c1a0de00')), `the terminal was brought back with the attach command: ${JSON.stringify(second.shells[0].input)}`);
+  assert.equal(typed(second.shells[0]).length, 0, 'the daemon owns the turn: the restart did not cut it off');
+  assert.equal(second.terminal.restartReportView(), null, 'and it is not reported as interrupted');
+  assert.ok(!(stateOf(TURNS) || {})[made.key], 'nor remembered for the next restart');
   second.terminal.shutdownTerminals();
 });
 

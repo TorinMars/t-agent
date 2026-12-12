@@ -44,19 +44,14 @@ test('a session whose task is not listed has no task or device (h5.js drops the 
   assert.deepEqual([rows[0].taskTitle, rows[0].device, rows[0].status], ['', null, 'idle']);
 });
 
-test('search matches the session or task name; Running and Needs you keep the sessions in that state; counts', async () => {
-  const { recentRows, filterRecent, recentCounts } = await load();
+test('search matches the session or task name', async () => {
+  const { recentRows, filterRecent } = await load();
   const rows = recentRows(LIST, { tasks: TASKS, statusOf });
   const ids = list => list.map(row => row.terminalId);
-  assert.deepEqual(ids(filterRecent(rows, '', 'all')), ['c1', 'x1', 'm', 't']);
-  assert.deepEqual(ids(filterRecent(rows, 'MAIN', 'all')), ['c1', 'm'], 'any case, in the session name ("main dev", "MAIN")');
-  assert.deepEqual(ids(filterRecent(rows, ' popup ', 'all')), ['m', 't'], 'in the task name, trimmed');
-  assert.deepEqual(ids(filterRecent(rows, 'notebook', 'all')), ['x1'], 'an unnamed session by its kind');
-  assert.deepEqual(ids(filterRecent(rows, '', 'running')), ['c1']);
-  assert.deepEqual(ids(filterRecent(rows, '', 'pending')), ['m']);
-  assert.deepEqual(ids(filterRecent(rows, 'self', 'pending')), [], 'both at once');
-  assert.deepEqual(recentCounts(rows), { running: 1, pending: 1 });
-  assert.deepEqual(recentCounts([]), { running: 0, pending: 0 });
+  assert.deepEqual(ids(filterRecent(rows, '')), ['c1', 'x1', 'm', 't'], 'no text: every row, in order');
+  assert.deepEqual(ids(filterRecent(rows, 'MAIN')), ['c1', 'm'], 'any case, in the session name ("main dev", "MAIN")');
+  assert.deepEqual(ids(filterRecent(rows, ' popup ')), ['m', 't'], 'in the task name, trimmed');
+  assert.deepEqual(ids(filterRecent(rows, 'notebook')), ['x1'], 'an unnamed session by its kind');
 });
 
 test('the words for when a session was last used', async () => {

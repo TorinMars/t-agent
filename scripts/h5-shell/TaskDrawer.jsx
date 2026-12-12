@@ -508,7 +508,7 @@ export function DeviceTag({ device, unplaced, expanded }) {
 // While dragging, a copy of the row floats under the pointer, its place in the list is an empty slot of the same height, and the other rows slide out of
 // the way (transforms only: the rows are measured once when the drag starts, and nothing is laid out again per frame). Near the top or the bottom edge the
 // list scrolls. The drop asks h5.js to move the task (`reorderTask`: before the task now after the slot, or after the last one), which saves the whole
-// order; the copy settles into the slot. The rows are the ones shown, so with a search or a filter on, a task goes next to the tasks it was dropped between.
+// order; the copy settles into the slot. The rows are the ones shown, so with a search on, a task goes next to the tasks it was dropped between.
 // Every other change of the order (a menu move, a newer order from the server, a save that failed and moved back) slides the rows to their new places
 // too (FLIP, in `useListDrag`'s layout effect: each row, open or closed, slides by the difference of its own top, so rows with session lists of other
 // heights land right, and a change that comes while the last one still slides starts from where the rows are seen). `prefers-reduced-motion: reduce`
@@ -615,19 +615,18 @@ function OfflineNotes({ names }) {
   ));
 }
 
-function Tasks({ taskList, rename, searching, ui, query, filter, drag, sessionDrag, hot }) {
+function Tasks({ taskList, rename, searching, ui, query, drag, sessionDrag, hot }) {
   const { note, tasks } = taskList;
   if (note) return <Typography className="h5-list-note" color="text.secondary" sx={{ py: 3, textAlign: 'center' }}>{t(note)}</Typography>;
   const notes = <OfflineNotes key="offline-notes" names={taskList.offline} />;
   const needle = query.trim().toLowerCase();
-  const filtering = Boolean(needle) || filter !== 'all';
   // A search keeps the tasks whose name matches, or that have a matching session: h5.js reads the sessions of every task for it and opens the ones that match
-  // (`searchTasks`), so a task that was closed shows with its matching session. Running and Pending keep the tasks that have such a session, known from the feeds.
-  const keep = task => keepTask(task, needle, filter);
-  // One flat list in the shared order (h5.js `renderTasks`): no section per device and no group titles; a search or a filter keeps that order.
+  // (`searchTasks`), so a task that was closed shows with its matching session.
+  const keep = task => keepTask(task, needle);
+  // One flat list in the shared order (h5.js `renderTasks`): no section per device and no group titles; a search keeps that order.
   const shown = (tasks || []).filter(keep);
   // While the sessions are still being read, the answer is not known yet: it does not say that nothing matches.
-  if (filtering && !shown.length) return <>{notes}<Typography className="h5-list-note" color="text.secondary" sx={{ py: 3, textAlign: 'center' }}>{needle && searching ? t('Loading…') : t('No matching sessions')}</Typography></>;
+  if (needle && !shown.length) return <>{notes}<Typography className="h5-list-note" color="text.secondary" sx={{ py: 3, textAlign: 'center' }}>{needle && searching ? t('Loading…') : t('No matching sessions')}</Typography></>;
   // Every row with an engine tag (h5.js tags the rows whenever the order can be changed or more than one device is listed) starts with it: it opens and
   // closes the task, shows that it is open, and is the drag grip of a row that can be moved. Only an older server with this machine alone has no tags;
   // there the row keeps its chevron, so whether a task is open still shows.
@@ -816,22 +815,8 @@ export function NewTaskDialog({ state, ui }) {
 
 // The list reads the tasks, the Archived section and, while a session row is being renamed, the menu (only then: another menu draws no row).
 const PANEL = state => ({ taskList: state.taskList, archived: state.archived, searching: state.searchBusy, rename: state.menu && state.menu.rename ? state.menu : null });
-// The filters of the list: All, Running and Needs you (h5.js puts `running` / `pending`, counts of the task's terminals from the activity feeds, on each
-// task row). A chip names how many sessions of the listed tasks are in that state, from the same rows.
-const FILTERS = [['all', 'All', null], ['running', 'Running', 'running'], ['pending', 'Needs you', 'waiting']];
-const countOf = (tasks, key) => (tasks || []).reduce((sum, task) => sum + (Number(task[key]) || 0), 0);
-// MD2 choice chips: the chosen one is a primary tint with primary text, the others are outlined. 28px (32px on a touch screen, at least 44px wide, where
-// the `::after` reaches 6px above and below, into the row's padding, so each is a 44px target; wrapped rows keep 12px between them for that).
-const CHIP_SX = on => theme => ({
-  height: 28, borderRadius: 14, typography: 'body2', fontSize: 13, position: 'relative',
-  '& .MuiChip-label': { px: 1 }, '& .MuiChip-icon': { ml: 1, mr: -0.5 }, // tight enough for the three chips and the options button in one line of the 304px list
-  ...(on ? { bgcolor: alpha(theme.palette.primary.main, 0.16), color: 'primary.main', borderColor: 'transparent', '&:hover, &.MuiChip-clickable:hover': { bgcolor: alpha(theme.palette.primary.main, 0.24) } } : {}),
-  '&::after': { content: '""', position: 'absolute', inset: '-4px 0' },
-  [TOUCH]: { height: 32, minWidth: 44, borderRadius: 16, '& .MuiChip-label': { px: 1 }, '& .MuiChip-icon': { ml: 1 }, '&::after': { inset: '-6px 0' } },
-});
 // The two views of the list ("Recent tab" in docs/design/page-task-list.md): By task (the tasks with their sessions) and Recent (the sessions used on
 // this device, most recent first; RecentList.jsx). The choice is remembered on this device.
-const FILTER_KEY = 'h5-task-list-filter'; // the chosen filter (all, running, needs you), shared like the tab; the search text is not kept
 const TAB_KEY = 'h5-task-list-tab'; // the person's choice, the same on every device and engine (the shared page state, shared-store.mjs)
 // MD2 fixed tabs: two equal tabs over the full width, the chosen one in primary with a 2px indicator, the other in medium emphasis. Drawn on MUI's
 // ButtonBase (its ripple and focus ring) in a tablist of our own: MUI `Tabs` with `Tab` would add about 20 KB to the first screen (its scrolling code),
@@ -866,9 +851,6 @@ function Panel({ ui, wide }) {
   const state = useStore(ui, PANEL, shallowEqual);
   countRender('TaskPanel');
   const [query, setQuery] = useState('');
-  const chosen = useShared(FILTER_KEY);
-  const filter = FILTERS.some(([key]) => key === chosen) ? chosen : 'all';
-  const setFilter = key => writeShared(FILTER_KEY, key === 'all' ? null : key);
   const tab = useShared(TAB_KEY) === 'recent' ? 'recent' : 'tasks';
   const pane = useStore(ui, IN_PANE); // a pane of the multi-column view keeps no recent sessions (h5.js): no tabs there
   const skew = useStore(ui, SKEW); // an engine runs an older version (Update.jsx): the banner below the title
@@ -880,7 +862,6 @@ function Panel({ ui, wide }) {
     return () => clearTimeout(timer);
   }, [needle, ui]);
   useEffect(() => () => ui.actions.searchTasks?.(''), [ui]);
-  const [recentCount, setRecentCount] = useState(null); // { running, pending } of the Recent tab's sessions, from RecentList
   const chooseTab = value => writeShared(TAB_KEY, value === 'recent' ? value : null);
   const [options, setOptions] = useState(null); // the "List options" button while its menu is open
   const listRef = useRef(null);
@@ -890,13 +871,13 @@ function Panel({ ui, wide }) {
   const drag = useListDrag(listRef, floatRef, liveRef, ui, TASK_DRAG);
   const sessionDrag = useListDrag(listRef, floatRef, liveRef, ui, SESSION_DRAG);
   // Rows that come, go and open ("List motion" in docs/design/page-motion.md); after the drags, so a drop's own slide runs first and is left alone. A
-  // search typed, a filter or the tab chosen changes the list at once.
-  useListMotion(listRef, { rows: LIST_ROWS, key: listRowKey, quiet: `${needle}\n${filter}\n${recent}` });
+  // search typed or the tab chosen changes the list at once.
+  useListMotion(listRef, { rows: LIST_ROWS, key: listRowKey, quiet: `${needle}\n${recent}` });
   const tasks = state.taskList && state.taskList.tasks;
   // The keyboard of the search ("Quick switcher" in docs/design/page-task-list.md): the matching session rows in the order drawn, one highlighted.
   const [hotKey, setHotKey] = useState(null);
   const [searchFocused, setSearchFocused] = useState(false);
-  const hits = needle ? searchHits(tasks, needle.toLowerCase(), filter) : [];
+  const hits = needle ? searchHits(tasks, needle.toLowerCase()) : [];
   const hotAt = hotIndex(hits, hotKey);
   const hot = hotAt >= 0 ? { task: hits[hotAt].task, key: hits[hotAt].key } : null;
   useEffect(() => { setHotKey(null); }, [needle]);
@@ -920,7 +901,7 @@ function Panel({ ui, wide }) {
   const option = run => () => { setOptions(null); run(); };
   return (
     <Box sx={theme => ({ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, ...DRAG_SX(theme) })}>
-      {/* The top of the list: the title with New task at its right, the search field, then the filter chips with their counts. */}
+      {/* The top of the list: the title with New task at its right, the tabs, then the search field with the list options at its end. */}
       <Box className="h5-sheet-header" sx={{ display: 'flex', alignItems: 'center', gap: 0.5, minHeight: 48, pl: 2, pr: 1, [TOUCH]: { minHeight: 56 } }}>
         <Typography id="h5-tasks-title" variant="h6" component="h2" sx={{ flex: '1 1 auto', minWidth: 0 }}>{t('Tasks')}</Typography>
         {wide ? <Button id="h5-add-task" color="primary" size="medium" startIcon={<Icon name="add" size={18} />} aria-haspopup="dialog" onClick={() => ui.actions.openNewTask()} sx={{ flex: '0 0 auto', px: 1.25 }}>{t('New task')}</Button> : null}
@@ -929,69 +910,56 @@ function Panel({ ui, wide }) {
       {pane || !skew ? null : <VersionSkewBanner ui={ui} skew={skew} />}
       {pane ? null : <ListTabs tab={recent ? 'recent' : 'tasks'} choose={chooseTab} />}
       <Box className="h5-task-search" sx={{ px: 1.5, pt: 0.5, pb: 1 }}>
-        <TextField
-          size="small" fullWidth type="search" placeholder={t('Search sessions')} value={query} onChange={event => setQuery(event.target.value)}
-          onKeyDown={searchKey} onFocus={() => setSearchFocused(true)} onBlur={() => setSearchFocused(false)}
-          slotProps={{
-            input: {
-              inputRef: searchRef,
-              startAdornment: <InputAdornment position="start" sx={{ color: 'text.secondary', mr: 0.5 }}><Icon name="search" size={16} /></InputAdornment>,
-              endAdornment: query ? (
-                <InputAdornment position="end">
-                  <IconButton id="h5-task-search-clear" size="small" edge="end" aria-label={t('Clear search')} title={t('Clear search')} onClick={() => { setQuery(''); if (searchRef.current) searchRef.current.focus(); }} sx={{ p: 0.5 }}><Icon name="close" size={14} /></IconButton>
-                </InputAdornment>
-              ) : null,
-              sx: {
-                typography: 'body2', bgcolor: 'action.hover', '& input': { py: 1 }, '& input::-webkit-search-cancel-button': { display: 'none' },
-                '&:not(.Mui-focused):not(:hover) .MuiOutlinedInput-notchedOutline': { borderColor: 'transparent' },
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+          <TextField
+            size="small" fullWidth type="search" placeholder={t('Search sessions')} value={query} onChange={event => setQuery(event.target.value)}
+            onKeyDown={searchKey} onFocus={() => setSearchFocused(true)} onBlur={() => setSearchFocused(false)}
+            slotProps={{
+              input: {
+                inputRef: searchRef,
+                startAdornment: <InputAdornment position="start" sx={{ color: 'text.secondary', mr: 0.5 }}><Icon name="search" size={16} /></InputAdornment>,
+                endAdornment: query ? (
+                  <InputAdornment position="end">
+                    <IconButton id="h5-task-search-clear" size="small" edge="end" aria-label={t('Clear search')} title={t('Clear search')} onClick={() => { setQuery(''); if (searchRef.current) searchRef.current.focus(); }} sx={{ p: 0.5 }}><Icon name="close" size={14} /></IconButton>
+                  </InputAdornment>
+                ) : null,
+                sx: {
+                  typography: 'body2', bgcolor: 'action.hover', '& input': { py: 1 }, '& input::-webkit-search-cancel-button': { display: 'none' },
+                  '&:not(.Mui-focused):not(:hover) .MuiOutlinedInput-notchedOutline': { borderColor: 'transparent' },
+                },
               },
-            },
-            htmlInput: { id: 'h5-task-search-input', 'aria-label': t('Search sessions') },
-          }}
-        />
+              htmlInput: { id: 'h5-task-search-input', 'aria-label': t('Search sessions') },
+            }}
+          />
+          {/* The less used list actions (open or close every task's sessions) wait behind one button at the end of the search field. */}
+          <IconButton
+            id="h5-task-list-more" size="small" aria-label={t('List options')} title={t('List options')} aria-haspopup="menu" aria-expanded={options ? 'true' : undefined}
+            aria-controls={options ? 'h5-task-list-menu' : undefined} onClick={event => setOptions(event.currentTarget)} sx={{ p: 0.5 }}
+          ><Icon name="taskMore" size={20} /></IconButton>
+          <Menu
+            id="h5-task-list-menu" anchorEl={options} open={Boolean(options)} onClose={() => setOptions(null)}
+            anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+          >
+            {/* Opening and closing the tasks' session lists has nothing to do on the Recent tab. */}
+            <MenuItem id="h5-expand-all" disabled={recent} onClick={option(() => ui.actions.expandAll())} sx={{ typography: 'body2', minHeight: 36 }}>{t('Expand all')}</MenuItem>
+            <MenuItem id="h5-collapse-all" disabled={recent} onClick={option(() => ui.actions.collapseAll())} sx={{ typography: 'body2', minHeight: 36 }}>{t('Collapse all')}</MenuItem>
+          </Menu>
+        </Box>
         {!recent && showCaption({ wide, focused: searchFocused, text: query }) ? (
           <Typography id="h5-task-search-keys" variant="caption" component="p" color="text.secondary" sx={{ mt: 0.5, px: 0.5 }}>{t(SEARCH_CAPTION)}</Typography>
         ) : null}
-      </Box>
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, pl: 1.5, pr: 1, pb: 1, [TOUCH]: { gap: 0, pr: 0.5 } }}>
-        <Box className="h5-task-filters" role="group" aria-label={t('Filter')} sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.75, flex: '1 1 auto', minWidth: 0, [TOUCH]: { columnGap: 0.75, rowGap: 1.5 } }}>
-          {FILTERS.map(([key, label, look]) => {
-            const on = filter === key;
-            const count = !look ? 0 : recent ? (recentCount ? recentCount[key] : 0) : countOf(tasks, key);
-            return (
-              <Chip
-                key={key} component="button" clickable variant="outlined" data-filter={key} aria-pressed={on} onClick={() => setFilter(key)}
-                icon={look ? <Box component="span" className="h5-filter-dot" sx={{ ...DOT_SX, bgcolor: STATE_DOT[look] }} /> : undefined}
-                label={count ? `${t(label)} ${count}` : t(label)} sx={CHIP_SX(on)}
-              />
-            );
-          })}
-        </Box>
-        {/* The less used list actions (open or close every task's sessions) wait behind one button at the end of the chips. */}
-        <IconButton
-          id="h5-task-list-more" size="small" aria-label={t('List options')} title={t('List options')} aria-haspopup="menu" aria-expanded={options ? 'true' : undefined}
-          aria-controls={options ? 'h5-task-list-menu' : undefined} onClick={event => setOptions(event.currentTarget)} sx={{ p: 0.5 }}
-        ><Icon name="taskMore" size={20} /></IconButton>
-        <Menu
-          id="h5-task-list-menu" anchorEl={options} open={Boolean(options)} onClose={() => setOptions(null)}
-          anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}
-        >
-          {/* Opening and closing the tasks' session lists has nothing to do on the Recent tab. */}
-          <MenuItem id="h5-expand-all" disabled={recent} onClick={option(() => ui.actions.expandAll())} sx={{ typography: 'body2', minHeight: 36 }}>{t('Expand all')}</MenuItem>
-          <MenuItem id="h5-collapse-all" disabled={recent} onClick={option(() => ui.actions.collapseAll())} sx={{ typography: 'body2', minHeight: 36 }}>{t('Collapse all')}</MenuItem>
-        </Menu>
       </Box>
       {/* Basis 0: a long list (many open tasks) scrolls inside its own space instead of squeezing the rows below it (the settings row). Dragging, the
           rename field kept in view and the Archived section belong to the By task tab; the Recent tab is its own list. */}
       {recent ? (
         <Box id="h5-recent-list" role="tabpanel" aria-labelledby="h5-tab-recent" className="h5-recent-list" sx={{ flex: '1 1 0', minHeight: 0, overflowY: 'auto', px: 1, pb: 0.5 }}>
-          <RecentScreen ui={ui} query={query} filter={filter} rename={state.rename} onCounts={setRecentCount} />
+          <RecentScreen ui={ui} query={query} rename={state.rename} />
         </Box>
       ) : (
         <List id="h5-task-list" ref={listRef} className="h5-task-list" role="tabpanel" aria-labelledby="h5-tab-tasks" disablePadding sx={{ flex: '1 1 0', minHeight: 0, overflowY: 'auto', px: 0.5, pb: 0.5 }}>
-          <Tasks taskList={state.taskList} rename={state.rename} searching={state.searching} ui={ui} query={query} filter={filter} drag={drag} sessionDrag={sessionDrag} hot={hot} />
-          {/* Archived tasks are not searched: the entry goes away while a search or a filter is on. */}
-          {query.trim() || filter !== 'all' ? null : <ArchivedTasks archived={state.archived} ui={ui} />}
+          <Tasks taskList={state.taskList} rename={state.rename} searching={state.searching} ui={ui} query={query} drag={drag} sessionDrag={sessionDrag} hot={hot} />
+          {/* Archived tasks are not searched: the entry goes away while a search is on. */}
+          {query.trim() ? null : <ArchivedTasks archived={state.archived} ui={ui} />}
         </List>
       )}
       {/* The floating copy of a dragged row goes in here (useListDrag), and a keyboard move or a session moved is announced in the live region. */}

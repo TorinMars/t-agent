@@ -415,3 +415,127 @@ test('runningSubagents reads the sub-agents under the real path of a folder writ
   fs.writeFileSync(path.join(folder, 'agent-a1.jsonl'), jsonl([{ type: 'user', message: { content: 'go' } }, { type: 'assistant', message: { stop_reason: 'tool_use', content: [{ type: 'tool_use' }] } }]));
   assert.equal(runningSubagents(viaLink, id, home), 1);
 });
+
+// ---------- other background work: commands, tasks, monitors ("Running background work" in docs/design/attention-cli-and-listener.md) ----------
+// Rows as Claude Code writes them (the ids, times and texts are invented).
+const bgNow = Date.parse('2026-12-12T12:00:00.000Z');
+const at = minutesAgo => new Date(bgNow - minutesAgo * 60000).toISOString();
+const shellStart = (id, minutesAgo = 1) => ({ type: 'user', timestamp: at(minutesAgo), message: { content: [{ type: 'tool_result', tool_use_id: `toolu_${id}`, content: 'started' }] },
+  toolUseResult: { stdout: '', stderr: '', interrupted: false, isImage: false, noOutputExpected: false, backgroundTaskId: id } });
+const taskStart = (id, minutesAgo = 1) => ({ type: 'user', timestamp: at(minutesAgo), message: { content: [{ type: 'tool_result', tool_use_id: `toolu_${id}`, content: 'started' }] }, toolUseResult: { backgroundTaskId: id } });
+const monitorStart = (id, { minutesAgo = 1, persistent = false, timeoutMs = 600000 } = {}) => ({ type: 'user', timestamp: at(minutesAgo), message: { content: [{ type: 'tool_result', tool_use_id: `toolu_${id}`, content: 'started' }] },
+  toolUseResult: { taskId: id, timeoutMs, persistent } });
+const notice = (id, status = 'completed') => `<task-notification>\n<task-id>${id}</task-id>\n${status ? `<status>${status}</status>\n` : ''}<summary>invented summary</summary>\n</task-notification>`;
+const noticeRows = {
+  queue: (id, status) => ({ type: 'queue-operation', operation: 'enqueue', timestamp: at(0), sessionId: 's', content: notice(id, status) }),
+  attachment: (id, status) => ({ type: 'attachment', attachment: { type: 'queued_command', prompt: notice(id, status), commandMode: 'task-notification' } }),
+  user: (id, status) => ({ type: 'user', origin: { kind: 'task-notification', producer: 'session-task' }, message: { role: 'user', content: notice(id, status) } }),
+};
+const stopCall = (id, name = 'TaskStop') => ({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'toolu_stop', name, input: name === 'KillShell' ? { shell_id: id } : { task_id: id } }] } });
+const stopResult = id => ({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_stop', content: 'stopped' }] }, toolUseResult: { message: 'stopped', task_id: id, task_type: 'local_bash', command: 'invented' } });
+const transcriptOf = rows => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'background-rows-')), '11111111-2222-4333-8444-555555555555.jsonl');
+  fs.writeFileSync(file, jsonl(rows));
+  return file;
+};
+const bgCount = (rows, options = {}) => {
+  const { runningBackgroundIn } = require('../lib/agent-sessions');
+  return runningBackgroundIn(transcriptOf(rows), { now: bgNow, ...options });
+};
+
+test('a background command, task or monitor that started and has no end row is running', () => {
+  assert.deepEqual(bgCount([shellStart('bshell001'), taskStart('btask0001'), monitorStart('bmonitor01')]), { shells: 1, monitors: 1, tasks: 1 });
+  assert.deepEqual(bgCount([{ type: 'user', message: { content: 'nothing started' } }]), { shells: 0, monitors: 0, tasks: 0 });
+  assert.deepEqual(bgCount([shellStart('bshell001'), shellStart('bshell002')]), { shells: 2, monitors: 0, tasks: 0 });
+});
+
+test('a task-notification with a status ends it, in each of the three forms Claude Code writes', () => {
+  for (const [form, make] of Object.entries(noticeRows)) {
+    for (const status of ['completed', 'failed', 'stopped', 'killed']) {
+      assert.deepEqual(bgCount([shellStart('bshell001'), monitorStart('bmonitor01'), make('bshell001', status)]), { shells: 0, monitors: 1, tasks: 0 }, `${form} ${status}`);
+    }
+  }
+  assert.deepEqual(bgCount([monitorStart('bmonitor01'), shellStart('bshell001'), noticeRows.queue('bmonitor01'), noticeRows.user('bshell001')]), { shells: 0, monitors: 0, tasks: 0 });
+});
+
+test('a monitor line (a notification with an event and no status) and the end of another task do not end it', () => {
+  const event = { type: 'queue-operation', operation: 'enqueue', content: '<task-notification>\n<task-id>bmonitor01</task-id>\n<summary>invented</summary>\n<event>invented line</event>\n</task-notification>' };
+  assert.deepEqual(bgCount([monitorStart('bmonitor01'), event, event, noticeRows.queue('bsomethingelse')]), { shells: 0, monitors: 1, tasks: 0 });
+  assert.deepEqual(bgCount([monitorStart('bmonitor01'), { ...noticeRows.queue('bmonitor01'), operation: 'dequeue' }]), { shells: 0, monitors: 1, tasks: 0 }, 'only an enqueue row is the notice');
+  assert.deepEqual(bgCount([shellStart('bshell001'), { type: 'api-request-blob', content: notice('bshell001') }, { type: 'user', message: { content: notice('bshell001') } }]), { shells: 1, monitors: 0, tasks: 0 }, 'text in other rows is not a notice');
+});
+
+test('TaskStop and KillShell end it, by the call or by the result', () => {
+  assert.deepEqual(bgCount([shellStart('bshell001'), monitorStart('bmonitor01'), stopCall('bshell001')]), { shells: 0, monitors: 1, tasks: 0 });
+  assert.deepEqual(bgCount([shellStart('bshell001'), stopCall('bshell001', 'KillShell')]), { shells: 0, monitors: 0, tasks: 0 });
+  assert.deepEqual(bgCount([monitorStart('bmonitor01'), stopResult('bmonitor01')]), { shells: 0, monitors: 0, tasks: 0 });
+  assert.deepEqual(bgCount([shellStart('bshell001'), { type: 'user', message: { content: [] }, toolUseResult: { task_id: 'bshell001', retrieval_status: 'success' } }]), { shells: 1, monitors: 0, tasks: 0 }, 'a read of the output is not a stop');
+});
+
+test('a monitor that is not persistent ends at its timeout; a persistent one keeps running', () => {
+  assert.deepEqual(bgCount([monitorStart('bmonitor01', { minutesAgo: 9, timeoutMs: 600000 })]), { shells: 0, monitors: 1, tasks: 0 }, 'inside the timeout');
+  assert.deepEqual(bgCount([monitorStart('bmonitor01', { minutesAgo: 12, timeoutMs: 600000 })]), { shells: 0, monitors: 0, tasks: 0 }, 'past the timeout and the grace');
+  assert.deepEqual(bgCount([monitorStart('bmonitor01', { minutesAgo: 600, persistent: true, timeoutMs: 3600000 })], { processStartedAt: bgNow - 3 * 86400000 }), { shells: 0, monitors: 1, tasks: 0 }, 'persistent, in a process that is days old');
+});
+
+test('stale: without the process start, a start older than 12 hours is not counted; with it, what started before the process is gone', () => {
+  const rows = [shellStart('bshell001', 13 * 60), shellStart('bshell002', 11 * 60), monitorStart('bmonitor01', { minutesAgo: 13 * 60, persistent: true })];
+  assert.deepEqual(bgCount(rows), { shells: 1, monitors: 0, tasks: 0 });
+  assert.deepEqual(bgCount(rows, { processStartedAt: bgNow - 14 * 3600000 }), { shells: 2, monitors: 1, tasks: 0 }, 'a process that is older: they all run');
+  assert.deepEqual(bgCount(rows, { processStartedAt: bgNow - 5 * 3600000 }), { shells: 0, monitors: 0, tasks: 0 }, 'a process that started after them: they died with the old one');
+  assert.deepEqual(bgCount([shellStart('bshell001', 5)], { processStartedAt: () => bgNow - 6 * 60000 }), { shells: 1, monitors: 0, tasks: 0 }, 'a function is called only when needed');
+  let asked = 0;
+  bgCount([{ type: 'user', message: { content: 'nothing started' } }], { processStartedAt: () => { asked += 1; return null; } });
+  assert.equal(asked, 0, 'the process is not asked about when nothing is open');
+});
+
+test('a partial last line is not read, a whole last row without a newline is, and a file that grew is read from where it stopped', () => {
+  const { runningBackgroundIn } = require('../lib/agent-sessions');
+  const file = transcriptOf([shellStart('bshell001')]);
+  const whole = JSON.stringify(shellStart('bshell002'));
+  fs.appendFileSync(file, whole.slice(0, 40));
+  assert.equal(runningBackgroundIn(file, { now: bgNow }).shells, 1, 'a partial line');
+  fs.appendFileSync(file, whole.slice(40));
+  assert.equal(runningBackgroundIn(file, { now: bgNow }).shells, 2, 'a whole row with no newline yet');
+  const cache = new Map();
+  assert.equal(runningBackgroundIn(file, { now: bgNow, cache }).shells, 2);
+  fs.appendFileSync(file, `\n${JSON.stringify(noticeRows.queue('bshell001'))}\n`);
+  assert.equal(runningBackgroundIn(file, { now: bgNow, cache }).shells, 1, 'the new rows are added to what was read');
+  assert.equal(cache.get(file).offset, fs.statSync(file).size, 'the offset moved to the end of the last whole line');
+  fs.writeFileSync(file, jsonl([monitorStart('bmonitor01')])); // the file was replaced by a shorter one
+  assert.deepEqual(runningBackgroundIn(file, { now: bgNow, cache }), { shells: 0, monitors: 1, tasks: 0 });
+  assert.deepEqual(runningBackgroundIn(path.join(os.tmpdir(), 'no-such-transcript.jsonl'), { now: bgNow }), { shells: 0, monitors: 0, tasks: 0 });
+});
+
+test('rows split over the read chunks and long rows of other kinds are handled', () => {
+  const rows = [shellStart('bshell001'), { type: 'api-request-blob', content: 'y'.repeat(5 * 1024 * 1024) }, { type: 'user', message: { content: 'z'.repeat(5 * 1024 * 1024) } }, monitorStart('bmonitor01'), noticeRows.queue('bshell001')];
+  assert.deepEqual(bgCount(rows), { shells: 0, monitors: 1, tasks: 0 });
+});
+
+test('runningBackground adds the sub-agents and leaves commands out once Claude is gone from the terminal', () => {
+  const { runningBackground } = require('../lib/agent-sessions');
+  const { home, dir } = setup();
+  const id = '11111111-2222-4333-8444-555555555555';
+  const project = path.join(claudeRoot(home), 'projects', path.resolve(dir).replace(/[^A-Za-z0-9]/g, '-'));
+  fs.mkdirSync(path.join(project, id, 'subagents'), { recursive: true });
+  fs.writeFileSync(path.join(project, `${id}.jsonl`), jsonl([shellStart('bshell001', 0), monitorStart('bmonitor01', { minutesAgo: 0 })]));
+  fs.writeFileSync(path.join(project, id, 'subagents', 'agent-one.jsonl'), jsonl([{ type: 'user', message: { content: 'work' } }]));
+  assert.deepEqual(runningBackground(dir, id, home, bgNow), { subagents: 1, shells: 1, monitors: 1, tasks: 0, total: 3 });
+  assert.deepEqual(runningBackground(dir, id, home, bgNow, { claudeAlive: false }), { subagents: 1, shells: 0, monitors: 0, tasks: 0, total: 1 });
+  assert.deepEqual(runningBackground(dir, 'not an id', home), { subagents: 0, shells: 0, monitors: 0, tasks: 0, total: 0 });
+  assert.equal(runningBackground(dir, '99999999-2222-4333-8444-555555555555', home).total, 0, 'a session with no transcript');
+});
+
+test('the Claude process start comes from the nearest ancestor named claude', () => {
+  const { claudeProcessStartedAt } = require('../lib/agent-sessions');
+  const table = {
+    300: '  200  00:00 node /x/hook.js', 200: '  100  00:00 /bin/sh -c node /x/hook.js', 100: '   50  1-02:03:04 /Users/me/.local/bin/claude --resume abc', 50: '    1  05:00:00 claude daemon run',
+  };
+  const exec = (...args) => { const pid = args.at(-1); if (!table[pid]) throw new Error('no such process'); return `${table[pid]}\n`; };
+  assert.equal(claudeProcessStartedAt(300, 1_000_000_000, exec), 1_000_000_000 - ((24 + 2) * 3600 + 3 * 60 + 4) * 1000);
+  assert.equal(claudeProcessStartedAt(50, 1_000_000_000, exec), 1_000_000_000 - 5 * 3600 * 1000);
+  assert.equal(claudeProcessStartedAt(200, 1_000_000_000, (...args) => (args.at(-1) === '200' ? '  1  00:05 /bin/sh -c x\n' : '')), null, 'no claude among the ancestors');
+  assert.equal(claudeProcessStartedAt(300, 1, () => { throw new Error('no ps'); }), null);
+  const node = { 10: '  1  02:00 node /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js' };
+  assert.equal(claudeProcessStartedAt(10, 10_000_000, (...args) => node[args.at(-1)]), 10_000_000 - 120_000);
+});

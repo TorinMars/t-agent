@@ -162,6 +162,8 @@ I18n.add({
   "The linked engine cannot be reached": "无法连接关联服务",
   "The linked engine did not accept the token of this engine": "关联服务不接受本服务的令牌",
   "enabled must be true or false": "enabled 必须是 true 或 false",
+  "proxy_enabled must be true or false": "proxy_enabled 必须是 true 或 false",
+  "This engine cannot run the proxy": "本服务无法运行代理",
   "Running commands from the main engine is turned off on this engine": "本服务已关闭主服务的远程执行命令",
   "Only the main engine can run commands on other engines": "只有主服务可以在其他服务上执行命令",
   "An argument of the request is not valid": "请求中的参数无效",

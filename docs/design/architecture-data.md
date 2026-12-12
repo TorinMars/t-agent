@@ -89,7 +89,7 @@ Goal: the runtime data of a machine lives outside the install directory, so ever
   - **Claude Session**: a terminal whose shell types `claude --session-id <uuid>` / `claude --resume <id>` (`agent` = `claude`, `agent_session_id`). Codex terminals were removed (2026-12-04): an old `codex` row is a plain terminal.
 - **Terminal states**: `idle`, `running`, `done` (finished, not yet seen). Showing a terminal sends the ack (`POST …/terminal/ack`), which turns `done` into `idle`.
 - **Naming precedence** (`routes/terminal.js`, `lib/agent-sessions.js`): if `title_custom` = 1 the stored `title` is always shown; otherwise an agent terminal shows its session name (Claude: last `custom-title` / `ai-title`, else the first prompt, falling back to the stored `Claude N`; a plain terminal shows its `title` (`Terminal N` by default). Names are cleaned by `cleanTitle` (at most 40 characters).
-- **Sub-agents**: Claude Task / Agent tool calls. In a Claude terminal they are only counted as running from their log files (`runningSubagents`).
+- **Sub-agents**: Claude Task / Agent tool calls. In a Claude terminal they are only counted as running from their log files (`runningSubagents`). Background commands, tasks and monitors of the session count with them as running background work, read from the transcript (`runningBackground`).
 
 ## Terminal start directory (v2.88.7, schema 8)
 

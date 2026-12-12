@@ -5,8 +5,11 @@
 //   createVpnEngineCoreRouter, mounted at /api/android-app/vpn-engine-core:
 //     GET  /   the status of the VPN screen: { enabled, serves_apps, supported, has_profile, core: { state, version, percent?, error? }, twin,
 //              phone_vpn_on, error, nodes, files, host_proxy }
-//     PUT  /   { enabled: boolean } (POST too: the app has no PATCH): the switch "Test nodes and download rule sets on the main engine", shared by every
-//              engine through the vpn setting; the answer is the status. Needs X-Requested-With like the app's other writes.
+//     PUT  /   { enabled?: boolean, proxy_enabled?: boolean } (POST too: the app has no PATCH): `enabled` is the switch "Test nodes and download rule sets
+//              on the main engine", shared by every engine through the vpn setting; `proxy_enabled` is the switch of the engine proxy of this engine
+//              ("The engine proxy" in docs/design/vpn-engine-core.md, 409 VPN_PROXY_UNAVAILABLE when this engine cannot run it); the answer is the
+//              status, whose `proxy` is { available, enabled, state, port, error, since, profile, other }. Needs X-Requested-With like the app's other writes.
+//   createVpnPageEngineCoreRouter, mounted at /api/vpn/engine-core: the same two routes for the page (no main-engine gate).
 //   createVpnFilesRouter (/api/android-app/vpn-files) and createVpnFileRouter (/api/android-app/vpn-file?name=): the twin's provider files and geo
 //              databases, for the phone's mirror (services/vpn-core-files.js).
 //   createVpnNodesRouter, mounted at /api/android-app/vpn-nodes:
@@ -28,20 +31,32 @@ function sendError(res, error) {
 
 const resolve = value => (typeof value === 'function' ? value() : value);
 
+// The body of the switch: `{ enabled }` (the twin's tests; the app's) and/or `{ proxy_enabled }` (the engine proxy; the page's). A body with neither is
+// the twin's switch with no value, which is refused as before. The answer is the status, with the engine proxy in `proxy`.
+function saveEngineCore(req, core, service) {
+  const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+  const twinGiven = body.enabled !== undefined;
+  const proxyGiven = body.proxy_enabled !== undefined;
+  if (proxyGiven && typeof body.proxy_enabled !== 'boolean') throw new VpnError('VPN_PROXY_INVALID', 'proxy_enabled must be true or false');
+  const twin = resolve(core);
+  if (twinGiven || !proxyGiven) resolve(service).setEngineCore(req.session.user.login, body.enabled);
+  if (proxyGiven) {
+    try { twin.setProxyEnabled(body.proxy_enabled); } catch (error) {
+      if (error && /^VPN_PROXY_/.test(error.code || '')) throw new VpnError(error.code, error.message, error.statusCode || 400);
+      throw error;
+    }
+  }
+  twin.tick().catch(() => {});
+  return twin.status();
+}
+
 function createVpnEngineCoreRouter({ core = defaultCore, service = defaultVpn, requireAuth = require('../middleware/auth'), clientOrigin = require('../middleware/client-origin') } = {}) {
   const router = express.Router();
   router.use(clientOrigin, requireAuth, express.json({ limit: '4kb' }));
   const respond = (res, work) => Promise.resolve().then(work).then(value => res.set('Cache-Control', 'no-store').json(value)).catch(error => sendError(res, error));
   router.get('/', (req, res) => respond(res, () => resolve(core).status()));
-  const save = (req, res) => respond(res, () => {
-    const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
-    resolve(service).setEngineCore(req.session.user.login, body.enabled);
-    const twin = resolve(core);
-    twin.tick().catch(() => {});
-    return twin.status();
-  });
-  router.put('/', save);
-  router.post('/', save);
+  router.put('/', (req, res) => respond(res, () => saveEngineCore(req, core, service)));
+  router.post('/', (req, res) => respond(res, () => saveEngineCore(req, core, service)));
   router.use((error, req, res, next) => {
     if (error && error.type) return sendError(res, new VpnError('VPN_INVALID_REQUEST', 'Invalid JSON body'));
     return next(error);
@@ -89,4 +104,10 @@ function createVpnFileRouter({ core = defaultCore, requireAuth = require('../mid
   return router;
 }
 
-module.exports = { createVpnEngineCoreRouter, createVpnNodesRouter, createVpnFilesRouter, createVpnFileRouter };
+// The same status and switch for the page: GET and PUT /api/vpn/engine-core behind the page's login. Any engine answers (the page may be on an engine that
+// is not the main one: `proxy.available` is then false); unlike the app's route it has no main-engine gate.
+function createVpnPageEngineCoreRouter(options = {}) {
+  return createVpnEngineCoreRouter(options);
+}
+
+module.exports = { createVpnPageEngineCoreRouter, createVpnEngineCoreRouter, createVpnNodesRouter, createVpnFilesRouter, createVpnFileRouter };

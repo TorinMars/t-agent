@@ -11,7 +11,7 @@ const { createActivityStream } = require('../lib/terminal-activity-stream');
 const { repairSpawnHelperPermissions } = require('../lib/node-pty-runtime');
 const { utf8LocaleEnv } = require('../lib/terminal-locale');
 const { clipboardShimEnv } = require('../lib/clipboard-shims');
-const { listSessions, startupCommand, newClaudeCommand, forkClaudeCommand, runningSubagents, SESSION_ID, officialModelFlag, sessionFile } = require('../lib/agent-sessions');
+const { listSessions, startupCommand, newClaudeCommand, forkClaudeCommand, runningBackground, SESSION_ID, officialModelFlag, sessionFile } = require('../lib/agent-sessions');
 const { resolveTerminalUser, userCanEnter, terminalEnvFor } = require('../lib/terminal-user');
 const claudeManaged = require('../lib/claude-managed');
 const { claudeHome, legacyClaudeHome, withoutClaudeEnv, prepareClaudeHome, seedClaudeHome, seedClaudeMd, legacyInstructionExcludes, approveExternalIncludes } = require('../lib/claude-home');
@@ -28,6 +28,7 @@ const { createRunLog } = require('../lib/attention-run-log');
 const { bootId } = require('../lib/boot-id');
 const terminalRestore = require('../lib/terminal-restore');
 const agentBackends = require('../lib/agent-backends');
+const claudeBackground = require('../lib/claude-background');
 
 // Shell notebooks (docs/design/shell-notebook.md): a task_terminals row with agent 'notebook' is a notebook, not a terminal. Its shell (the kernel) is
 // run by services/notebook-kernels.js, which registers itself here when it is first used; the feeds below then include running cells. Nothing in
@@ -769,6 +770,14 @@ function newSessionFlags(taskId, backend) {
   }
 }
 
+// A Claude session that runs in the background (`claude --bg`) is refused by `--resume`: the terminal types `claude attach <id>` for it ("Sessions that run in
+// the background" in docs/design/terminals.md). The command, or null (not a background session, or not known: the resume command is typed as before).
+function backgroundAttach(agent, sessionId) {
+  if (agent !== 'claude' || !sessionId) return null;
+  const command = claudeBackground.attachCommand(sessionId, { user: resolveTerminalUser().user });
+  return command ? ownClaude(command) : null;
+}
+
 function reopenCommand(taskId, id, workDir, peer = peerFsOn()) {
   const row = id === 'default' ? null : db.prepare('SELECT agent, agent_session_id, backend, fork_from FROM task_terminals WHERE task_id = ? AND terminal_id = ?').get(taskId, id);
   if (!row || !KNOWN_AGENTS.has(row.agent)) return null;
@@ -777,6 +786,8 @@ function reopenCommand(taskId, id, workDir, peer = peerFsOn()) {
   const typed = command => withSessionHook(row.agent, withSessionName(row.agent, command, name), peer);
   // A session that has not started yet is a new one: it gets the saved defaults. A resume (below) never does.
   if (!row.agent_session_id) return typed(`${startupCommand(row.agent)}${row.agent === 'claude' ? newSessionFlags(taskId, backend) : ''}`);
+  const attach = backgroundAttach(row.agent, row.agent_session_id);
+  if (attach) return attach;
   const exists = agentSessionExists(row.agent, workDir, sessionHome(row.agent), row.agent_session_id);
   if (exists) return typed(`${startupCommand(row.agent, row.agent_session_id)}${resumeModelFlag(row.agent, row.agent_session_id, workDir, backend)}`);
   // A fork that never got to write its own transcript (the server restarted before its first start) is copied again from its source; without the source it starts new.
@@ -1314,7 +1325,7 @@ function getOrCreateSession(ownerTaskId, workDir, dirWarning, id = 'default', op
   // The first start of a new terminal types the command made at creation, with the Official model flag of a resumed session; a later
   // start (a restart, the restore) types what reopenCommand makes from the row.
   const startup = pending
-    ? withSessionHook(pending.agent, withSessionName(pending.agent, `${pending.command}${pending.resumeId ? resumeModelFlag(pending.agent, pending.resumeId, workDir, terminalBackend(ownerTaskId, id)) : ''}`, name), peer)
+    ? (pending.resumeId && pending.command === startupCommand(pending.agent, pending.resumeId) && backgroundAttach(pending.agent, pending.resumeId)) || withSessionHook(pending.agent, withSessionName(pending.agent, `${pending.command}${pending.resumeId ? resumeModelFlag(pending.agent, pending.resumeId, workDir, terminalBackend(ownerTaskId, id)) : ''}`, name), peer)
     : reopenCommand(ownerTaskId, id, workDir, peer);
   pendingStartup.delete(taskId);
   if (startup) pty.write(`${startup}\r`);
@@ -1843,19 +1854,38 @@ function waitingKindSnapshot(taskIds) {
   return result;
 }
 
-/** Running sub-agents of the live Claude terminals of the given tasks: { [taskId]: { [terminalId]: count } } (terminals with none are left out).
- *  Only a terminal whose shell is alive and that is bound to a Claude session (agent_session_id) can have one; see runningSubagents.
- *  The count reads the session the live shell really runs (after /clear, the cleared one), not only the binding. */
-function subagentSnapshot(taskIds, home) {
+/** Background work of the live Claude terminals of the given tasks: { [taskId]: { [terminalId]: { subagents, shells, monitors, tasks, total } } } (terminals with none
+ *  are left out). A session counts as running while it has any background work: sub-agents, background commands, background tasks and monitors
+ *  ("Running background work" in docs/design/attention-cli-and-listener.md, `runningBackground` in lib/agent-sessions.js).
+ *  Only a terminal whose shell is alive and that is bound to a Claude session (agent_session_id) can have any. The count reads the session the live shell
+ *  really runs (after /clear, the cleared one), not only the binding. Commands, tasks and monitors die with the Claude process, so they do not count once the
+ *  terminal is back at the shell prompt. */
+function backgroundSnapshot(taskIds, home) {
   const result = {};
   const wanted = taskIds ? new Set(taskIds.map(String)) : null; // null: every task (the push stream's shared refresh)
-  // The sub-agent logs live under the directory the terminal's Claude runs in (its own directory, not the task's current one).
+  // The logs live under the directory the terminal's Claude runs in (its own directory, not the task's current one).
   const rows = prepared("SELECT t.task_id, t.terminal_id, t.agent_session_id, COALESCE(t.work_dir, k.work_dir) AS work_dir FROM task_terminals t JOIN tasks k ON k.id = t.task_id WHERE t.agent = 'claude' AND t.agent_session_id IS NOT NULL").all();
   for (const row of rows) {
     const live = sessions.get(sessionKey(row.task_id, row.terminal_id));
     if ((wanted && !wanted.has(String(row.task_id))) || !live) continue;
-    const count = runningSubagents(live.startDir || row.work_dir, liveAgentSessionId(live, row.agent_session_id), home);
-    if (count) (result[row.task_id] ||= {})[row.terminal_id] = count;
+    let claudeAlive = true;
+    try {
+      const names = foregroundCommand(live.pty);
+      if (names.length && isShellForeground(names, live.shellName)) claudeAlive = false;
+    } catch { /* no process information: Claude is taken to run */ }
+    const counts = runningBackground(live.startDir || row.work_dir, liveAgentSessionId(live, row.agent_session_id), home, Date.now(), { claudeAlive });
+    if (counts.total) (result[row.task_id] ||= {})[row.terminal_id] = counts;
+  }
+  return result;
+}
+
+/** The count of each terminal that has background work, whatever its kind: { [taskId]: { [terminalId]: count } }. The name stays `subagents` for the pages and the
+ *  Android app that read `terminal-subagents` and the `subagents` of the activity stream: they only ask whether the number is above 0 ("running"). */
+function subagentSnapshot(taskIds, home) {
+  const result = {};
+  const all = backgroundSnapshot(taskIds, home);
+  for (const [taskId, terminals] of Object.entries(all)) {
+    for (const [terminalId, counts] of Object.entries(terminals)) (result[taskId] ||= {})[terminalId] = counts.total;
   }
   return result;
 }
@@ -1868,13 +1898,15 @@ function agentResumable(s, agent) {
     if (!row || !row.agent_session_id) return false;
     const task = db.prepare('SELECT id, work_dir FROM tasks WHERE id = ?').get(s.taskId);
     const dir = task && (terminalWorkDir(task, s.terminalId) || os.homedir());
-    return Boolean(dir) && fs.existsSync(dir) && agentSessionExists(agent, dir, sessionHome(agent), row.agent_session_id);
+    // A session that runs in the background is brought back by `claude attach`, whatever its transcript's place.
+    return Boolean(dir) && fs.existsSync(dir) && (agentSessionExists(agent, dir, sessionHome(agent), row.agent_session_id) || Boolean(backgroundAttach(agent, row.agent_session_id)));
   } catch { return false; }
 }
 
 // What every live terminal is doing, for lib/update-idle.js.
 function updateIdleTerminals() {
-  const subagents = subagentSnapshot(null);
+  // Only sub-agents block an update (a watcher the person leaves running would hold it for ever); the Claude process comes back after the restart anyway.
+  const background = backgroundSnapshot(null);
   const terminals = [];
   for (const s of sessions.values()) {
     if (s.exiting) continue;
@@ -1883,7 +1915,7 @@ function updateIdleTerminals() {
     const agent = (row && row.agent) || null;
     terminals.push({
       state: s.activity ? s.activity.state() : 'idle',
-      subagents: (subagents[s.taskId] && subagents[s.taskId][s.terminalId]) || 0,
+      subagents: ((background[s.taskId] || {})[s.terminalId] || {}).subagents || 0,
       awaiting: Boolean(s.activity && s.activity.awaitingAnswer()),
       foreground,
       shell: s.shellName,
@@ -2530,7 +2562,7 @@ const continueSessions = {
   send(taskId, terminalId, text) {
     // Never type into a shell prompt: the agent must hold the foreground at this very moment.
     const s = liveSession(taskId, terminalId);
-    if (!s || !foregroundCommand(s.pty).includes('claude')) return false;
+    if (!s || !foregroundCommand(s.pty).includes('claude') || runsInBackground(s)) return false;
     continueNextAt = Date.now() + continueTuning.intervalMs;
     return sendPrompt(taskId, terminalId, text);
   },
@@ -2567,10 +2599,21 @@ function finishContinue(s, key, pending, result) {
 }
 
 // The shell of a restored terminal exists (or could not start: s is null): decide what its remembered turn does.
+// Whether this terminal's Claude session runs in the background (`claude --bg`): the terminal is then at `claude attach`, and its turn belongs to Claude Code's
+// own daemon, which a restart of the service does not stop ("Continuing an interrupted turn" in docs/design/terminals.md).
+function runsInBackground(s) {
+  try {
+    const row = prepared('SELECT agent_session_id FROM task_terminals WHERE task_id = ? AND terminal_id = ?').get(s.taskId, s.terminalId);
+    return Boolean(row && row.agent_session_id && backgroundAttach('claude', row.agent_session_id));
+  } catch { return false; }
+}
+
 function settleRestoredTurn(key, s, failure = null) {
   releaseTurn(key);
   const entry = turnMap().get(key);
   if (!entry || !restartReport) return;
+  // Not cut off by the restart, so nothing is continued and nothing is reported.
+  if (s && !failure && runsInBackground(s)) { dropTurn(key); return; }
   const decision = failure ? { outcome: entry.state ? 'not_continued' : null, reason: failure } : terminalRestore.decideContinue(entry, { now: Date.now(), enabled: restartReport.enabled, resumable: agentResumable(s, 'claude') });
   if (!decision.outcome) return;
   if (decision.outcome === 'continue' && s) {
@@ -2654,4 +2697,4 @@ function shutdownTerminals() {
   try { require('../services/background-script').getBackgroundRuns().killAll(); } catch {}
 }
 
-module.exports = { claudeBackendSettings, terminalBackend, restoreSessions, restartReportView, markStopping, setForgetTimer, INITIAL_COMMAND_MAX, terminalLaunch, terminalShell, onAgentTurnEnd, onActivityChanged, onTerminalInput, clockSnapshot, onTerminalEnded, runningAgents, endAttentionToken, setNotebookKernels, notifyActivity, activityExtra, isNotebookRow, offerLink, terminalWorkDir, shutdownTerminals, setHookEndpoint, setAttentionTerminals, attentionEnv, reportHook, verifyHookToken, activitySnapshot, waitingKindSnapshot, subagentSnapshot, serveActivityStream, acknowledgeActivity, controlSession, handleWs, listTerminals, createTerminal, listAgentSessions, reopenCommand, renameTerminal, patchTerminal, terminalStartCommand, terminalCwd, assertTerminal, closeTaskTerminals, liveTerminalIds, updateIdleTerminals, setTerminalOrder, forgetTerminalOrder, isTerminalForeground, isLocalTerminal, presenceSnapshot, terminalInfo, sendToTerminal, liveTerminalActivity, liveAgentSessions, interruptTerminal, promptState, sendPrompt, onTerminalDeleted, deliverySessions, terminalAgentSession, terminalSince, runScript, runBackgroundScript, liveScriptLog, scheduleEnv, scriptTaskState, removeScriptTerminal, terminalNames, agentBackendSettings, terminalBackends, switchBackend };
+module.exports = { claudeBackendSettings, terminalBackend, restoreSessions, markStopping, setForgetTimer, INITIAL_COMMAND_MAX, terminalLaunch, terminalShell, onAgentTurnEnd, onActivityChanged, onTerminalInput, clockSnapshot, onTerminalEnded, runningAgents, endAttentionToken, setNotebookKernels, notifyActivity, activityExtra, isNotebookRow, offerLink, terminalWorkDir, shutdownTerminals, setHookEndpoint, setAttentionTerminals, attentionEnv, reportHook, verifyHookToken, activitySnapshot, waitingKindSnapshot, subagentSnapshot, backgroundSnapshot, serveActivityStream, acknowledgeActivity, controlSession, handleWs, listTerminals, createTerminal, listAgentSessions, reopenCommand, renameTerminal, patchTerminal, terminalStartCommand, terminalCwd, assertTerminal, closeTaskTerminals, liveTerminalIds, updateIdleTerminals, setTerminalOrder, forgetTerminalOrder, isTerminalForeground, isLocalTerminal, presenceSnapshot, terminalInfo, sendToTerminal, liveTerminalActivity, liveAgentSessions, interruptTerminal, promptState, sendPrompt, onTerminalDeleted, deliverySessions, terminalAgentSession, terminalSince, runScript, runBackgroundScript, liveScriptLog, scheduleEnv, scriptTaskState, removeScriptTerminal, terminalNames, agentBackendSettings, terminalBackends, switchBackend, restartReportView };

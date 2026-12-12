@@ -20,9 +20,24 @@ I18n.add({
   'Open the {1} tasks': '打开这 {1} 个任务',
   'Written from {1} events, {2} notes and {3} tasks.': '根据 {1} 个事件、{2} 条笔记和 {3} 个任务写成。',
 
-  // ---- T-Attention timeline (the Claude listener's note while sub-agents run) ----
+  // ---- T-Attention timeline (the Claude listener's note while sub-agents, background commands, tasks or monitors run) ----
   '{1}: Waiting for 1 sub-agent': '{1}：正在等待 1 个子智能体',
   '{1}: Waiting for {2} sub-agents': '{1}：正在等待 {2} 个子智能体',
+  // with any other kind of background work the note names each kind and its count (plugins/listeners/claude/hook.js waitingNote); one entry per set of kinds
+  '{1}: Waiting for background work: background commands {2}': '{1}：正在等待后台工作：后台命令 {2}',
+  '{1}: Waiting for background work: background tasks {2}': '{1}：正在等待后台工作：后台任务 {2}',
+  '{1}: Waiting for background work: monitors {2}': '{1}：正在等待后台工作：监视器 {2}',
+  '{1}: Waiting for background work: sub-agents {2}, background commands {3}': '{1}：正在等待后台工作：子智能体 {2}、后台命令 {3}',
+  '{1}: Waiting for background work: sub-agents {2}, background tasks {3}': '{1}：正在等待后台工作：子智能体 {2}、后台任务 {3}',
+  '{1}: Waiting for background work: sub-agents {2}, monitors {3}': '{1}：正在等待后台工作：子智能体 {2}、监视器 {3}',
+  '{1}: Waiting for background work: background commands {2}, background tasks {3}': '{1}：正在等待后台工作：后台命令 {2}、后台任务 {3}',
+  '{1}: Waiting for background work: background commands {2}, monitors {3}': '{1}：正在等待后台工作：后台命令 {2}、监视器 {3}',
+  '{1}: Waiting for background work: background tasks {2}, monitors {3}': '{1}：正在等待后台工作：后台任务 {2}、监视器 {3}',
+  '{1}: Waiting for background work: sub-agents {2}, background commands {3}, background tasks {4}': '{1}：正在等待后台工作：子智能体 {2}、后台命令 {3}、后台任务 {4}',
+  '{1}: Waiting for background work: sub-agents {2}, background commands {3}, monitors {4}': '{1}：正在等待后台工作：子智能体 {2}、后台命令 {3}、监视器 {4}',
+  '{1}: Waiting for background work: sub-agents {2}, background tasks {3}, monitors {4}': '{1}：正在等待后台工作：子智能体 {2}、后台任务 {3}、监视器 {4}',
+  '{1}: Waiting for background work: background commands {2}, background tasks {3}, monitors {4}': '{1}：正在等待后台工作：后台命令 {2}、后台任务 {3}、监视器 {4}',
+  '{1}: Waiting for background work: sub-agents {2}, background commands {3}, background tasks {4}, monitors {5}': '{1}：正在等待后台工作：子智能体 {2}、后台命令 {3}、后台任务 {4}、监视器 {5}',
 
   // ---- T-Attention schedules: schedule_text (services/attention-schedule.js describe); parts after " · " are translated one by one ----
   'Once on {1} at {2}': '{1} {2} 执行一次',

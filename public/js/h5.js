@@ -1128,6 +1128,9 @@
   ui.actions.closeUsageTime = () => closeApp('usage-time');
   ui.actions.openMemories = () => { if (!PANE) openApp('memories'); };
   ui.actions.closeMemories = () => closeApp('memories');
+  // The Engine proxy app (scripts/h5-shell/EngineProxyApp.jsx): the switch of the proxy of the engine the page is open on, a dialog over the page with no target. A column pane has no such page.
+  ui.actions.openEngineProxy = () => { if (!PANE) openApp('engine-proxy'); };
+  ui.actions.closeEngineProxy = () => closeApp('engine-proxy');
   ui.actions.closePrototypes = () => { closeApp('protos'); ui.set({ protoViewer: false }); };
   // The open viewer closes itself (Prototypes.jsx replaces this while it is mounted: its state is the component's); the back layer of entry.jsx calls it.
   ui.actions.closePrototypeViewer = () => ui.set({ protoViewer: false });

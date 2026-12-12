@@ -295,20 +295,15 @@ async function testActivity(browser, wide) {
   await pushActivity(page, REMOTE_STREAM, { activity: { 2: { b1: 'done' } }, subagents: {} });
   await page.waitForFunction(() => window.H5UI.get().activeCount === 2);
 
-  // Filters and search cover both services.
+  // Search covers both services.
   const search = page.locator('#h5-task-search-input');
   await search.fill('alpha');
   await t.row('local', 'Alpha').waitFor();
   await t.row('remote:7', 'Alpha').waitFor();
   assert.equal(await t.section('local').locator('.h5-task-row').count(), 1, `${label}: search keeps the matching task`);
   await search.fill('');
-  await page.locator('.h5-task-filters [data-filter="running"]').click();
   await t.row('local', 'Alpha').waitFor();
-  assert.equal(await page.locator('.h5-task[data-source="remote:7"]').count(), 0, `${label}: the remote service has nothing running`);
-  await page.locator('.h5-task-filters [data-filter="pending"]').click();
   await t.row('remote:7', 'Beta').waitFor();
-  assert.equal(await page.locator('.h5-task[data-source="local"]').count(), 0, `${label}: this machine has nothing pending`);
-  await page.locator('.h5-task-filters [data-filter="all"]').click();
 
   // The next-session button crosses services: the one running here, then the pending one there, and back.
   world.local.activity = { 1: { default: 'running' } }; world.vps.activity = { 2: { b1: 'done' } };
@@ -341,11 +336,16 @@ async function testListLook(browser, wide) {
   await pushActivity(page, LOCAL_STREAM, { activity: { 1: { default: 'running' } }, subagents: {} });
   await pushActivity(page, REMOTE_STREAM, { activity: { 2: { b1: 'done' } }, subagents: {} });
 
-  // The chips count the sessions in each state.
-  await page.waitForFunction(() => document.querySelector('.h5-task-filters [data-filter="running"]').textContent === 'Running 1');
-  assert.equal(await page.locator('.h5-task-filters [data-filter="pending"]').textContent(), 'Needs you 1', `${label}: the Needs you chip counts the waiting session`);
-  assert.equal(await page.locator('.h5-task-filters [data-filter="all"]').textContent(), 'All', `${label}: All has no count`);
-  assert.equal(await page.locator('.h5-task-filters [data-filter="all"]').getAttribute('aria-pressed'), 'true', `${label}: All is chosen`);
+  // The All / Running / Needs you chips are gone (2026-12-12): nothing is drawn between the search field and the list but the tabs' own row, and the list
+  // shows every task of both services, running or not.
+  await page.locator('#h5-task-list .h5-task[data-source="remote:7"]').first().waitFor();
+  assert.equal(await page.locator('.h5-task-filters, [data-filter], .h5-filter-dot').count(), 0, `${label}: no filter chips`);
+  assert.equal(await page.locator('#h5-tasks').getByText(/^(All|Running \d*|Needs you \d*)$/).count(), 0, `${label}: no chip texts`);
+  assert.equal(await page.locator('#h5-task-list > .h5-task').count(), await page.evaluate(() => window.H5UI.get().taskList.tasks.length), `${label}: the list shows every task`);
+  const searchBox = await page.locator('.h5-task-search').boundingBox();
+  const listBox = await page.locator('#h5-task-list').boundingBox();
+  assert.equal(Math.round(listBox.y - (searchBox.y + searchBox.height)), 0, `${label}: the list starts right under the search field, no gap where the chips were`);
+  assert.ok(await page.locator('#h5-task-list-more').isVisible(), `${label}: List options stay at the end of the search row`);
 
   // The name as typed, at most two lines with an ellipsis, the full name in `title`.
   const title = t.row('local', 'A long task').locator('.h5-task-title');
@@ -376,18 +376,15 @@ async function testListLook(browser, wide) {
   await pushActivity(page, REMOTE_STREAM, { activity: { 2: { b1: 'done' } }, subagents: { 2: { b1: 1 } }, waiting_kind: { 2: { b1: 'select' } } });
   await kindLine('select', 'Terminal, Needs selection');
   assert.deepEqual(await state('remote:7', 'b1'), { status: 'waiting', line: 'Terminal, Needs selection', color: 'rgb(255, 183, 77)', dot: 'rgb(255, 167, 38)' }, `${label}: a question to answer says Needs selection in orange, over a running sub-agent`);
-  assert.equal(await page.locator('.h5-task-filters [data-filter="pending"]').textContent(), 'Needs you 1', `${label}: it counts as Needs you`);
   await pushActivity(page, REMOTE_STREAM, { activity: { 2: { b1: 'done' } }, subagents: {}, waiting_kind: { 2: { b1: 'accept' } } });
   await kindLine('accept', 'Terminal, Needs acceptance');
   assert.equal((await state('remote:7', 'b1')).color, 'rgb(255, 183, 77)', `${label}: an approval says Needs acceptance in the same orange`);
-  assert.equal(await page.locator('.h5-task-filters [data-filter="pending"]').textContent(), 'Needs you 1', `${label}: it counts as Needs you too`);
   await pushActivity(page, REMOTE_STREAM, { activity: { 2: { b1: 'done' } }, subagents: {} }); // an older Engine: no kinds, plain Needs you
   await kindLine(null, 'Terminal, Needs you');
   await pushActivity(page, LOCAL_STREAM, { activity: {}, subagents: {} });
   await page.waitForFunction(() => document.querySelector('.h5-task[data-source="local"] .h5-terminal-row[data-session="default"]').dataset.status === 'idle');
   assert.equal((await state('local', 'default')).line, 'Terminal, Idle', `${label}: then idle`);
   assert.equal(await t.row('local', 'Alpha').locator('.h5-task-dot').count(), 0, `${label}: a task with nothing running has no dot`);
-  await page.waitForFunction(() => document.querySelector('.h5-task-filters [data-filter="running"]').textContent === 'Running');
 
   const add = t.row('local', 'Alpha').locator('.h5-task-add');
   const more = t.row('local', 'Alpha').locator('.h5-task-more');
@@ -789,25 +786,19 @@ async function testListChoices(browser, wide) {
   await t.row('local', 'Alpha').waitFor();
   assert.equal(await beta().getAttribute('aria-expanded'), 'false', `${label}: the search did not leave Beta open`);
   assert.equal(await page.locator('.h5-task[data-source="local"] .h5-terminal-name', { hasText: 'Zeta build' }).count(), 0, `${label}: its sessions go with the search`);
-  // The chosen filter survives closing the sheet; the search text does not.
-  await page.locator('.h5-task-filters [data-filter="running"]').click();
+  // The search text does not survive closing the sheet.
   await search.fill('x');
   if (!wide) { await page.locator('#h5-close-tasks').tap(); await page.locator('#h5-tasks').waitFor({ state: 'hidden' }); await t.sheet(); }
-  assert.equal(await page.locator('.h5-task-filters [data-filter="running"]').getAttribute('aria-pressed'), 'true', `${label}: the filter is kept`);
-  if (!wide) assert.equal(await page.locator('#h5-task-search-input').inputValue(), '', `${label}: the search text is not`);
+  if (!wide) assert.equal(await page.locator('#h5-task-search-input').inputValue(), '', `${label}: the search text is not kept`);
   await page.locator('#h5-task-search-input').fill('');
-  await page.locator('.h5-task-filters [data-filter="all"]').click();
   // An opened task stays open after a reload.
   await t.press(beta());
   await page.waitForFunction(() => document.querySelector('.h5-task[data-source="local"]:nth-of-type(2) .h5-task-item, .h5-task[data-source="local"] .h5-task-item') !== null);
   await page.locator('.h5-terminal-list[aria-label="Beta"] .h5-terminal-name', { hasText: 'Zeta build' }).waitFor();
-  await page.locator('.h5-task-filters [data-filter="pending"]').click();
   await page.clock.runFor(1200); // the page state is sent 800 ms after a change (a timer, run ahead on the page clock); here it stays in this browser's cache
   await page.reload();
   t = tools(page, wide);
   await t.sheet();
-  assert.equal(await page.locator('.h5-task-filters [data-filter="pending"]').getAttribute('aria-pressed'), 'true', `${label}: the filter is kept after a reload`);
-  await page.locator('.h5-task-filters [data-filter="all"]').click();
   await page.locator('.h5-terminal-list[aria-label="Beta"] .h5-terminal-name', { hasText: 'Zeta build' }).waitFor();
   assert.equal(await beta().getAttribute('aria-expanded'), 'true', `${label}: Beta is still open after a reload`);
   // Closing it is kept too.

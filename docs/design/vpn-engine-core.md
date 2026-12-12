@@ -2,7 +2,7 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
-> Code: `scripts/vpn-core.json` (the pin), `services/vpn-core-binary.js` (the download), `services/vpn-core-config.js` (the twin's config, pure), `services/vpn-core.js` (the lifecycle, the node tests, the push, warm runs), `services/vpn-core-files.js` (the files the phone mirrors), `services/vpn-core-host.js` (a proxy on the engine's computer), `routes/vpn-engine-core.js`, the `vpn` part of `routes/android-notices.js`, the switch in `services/vpn.js`; tests `test/vpn-core.test.js`, the opt-in real run `test/vpn-core-real.test.js`. The phone: `core/EngineNodes.kt` (pure, `EngineNodesTest`), `EngineNodesRunner.kt`, `core/EngineFiles.kt` (pure, `EngineFilesTest`), `EngineFilesRunner.kt`, the `engineTests` option of `core/VpnConfig.kt`, the "Main engine" section of `VpnActivity.kt`.
+> Code: `lib/engine-proxy.js` (the engine proxy's traffic rules), `services/vpn-core-proxy-setting.js` (its setting), `scripts/vpn-core.json` (the pin), `services/vpn-core-binary.js` (the download), `services/vpn-core-config.js` (the twin's config, pure), `services/vpn-core.js` (the lifecycle, the node tests, the push, warm runs), `services/vpn-core-files.js` (the files the phone mirrors), `services/vpn-core-host.js` (a proxy on the engine's computer), `routes/vpn-engine-core.js`, the `vpn` part of `routes/android-notices.js`, the switch in `services/vpn.js`; tests `test/vpn-core.test.js`, `test/vpn-engine-proxy.test.js`, `test/engine-proxy.test.js`, `test/engine-proxy-terminal.test.js`, the opt-in real run `test/vpn-core-real.test.js`. The phone: `core/EngineNodes.kt` (pure, `EngineNodesTest`), `EngineNodesRunner.kt`, `core/EngineFiles.kt` (pure, `EngineFilesTest`), `EngineFilesRunner.kt`, the `engineTests` option of `core/VpnConfig.kt`, the "Main engine" section of `VpnActivity.kt`.
 
 ## What this is
 
@@ -107,8 +107,9 @@ The config is `vpn-core/home/twin.yaml` (0600), removed when the twin stops. mih
 
 | Route or event | What |
 | --- | --- |
-| `GET /api/android-app/vpn-engine-core` | `{ enabled, serves_apps, supported, has_profile, core: { state: unsupported\|missing\|downloading\|ready\|failed, version, percent?, error? }, twin: off\|starting\|running, phone_vpn_on, error, nodes, host_proxy }` |
-| `PUT` or `POST /api/android-app/vpn-engine-core` | `{ enabled: boolean }`: the switch; the answer is the status. Needs `X-Requested-With`. |
+| `GET /api/android-app/vpn-engine-core` | `{ enabled, serves_apps, supported, has_profile, core: { state: unsupported\|missing\|downloading\|ready\|failed, version, percent?, error? }, twin: off\|starting\|running, phone_vpn_on, error, nodes, host_proxy, proxy }` |
+| `PUT` or `POST /api/android-app/vpn-engine-core` | `{ enabled?: boolean, proxy_enabled?: boolean }`: the twin's switch and/or the engine proxy's switch; the answer is the status. Needs `X-Requested-With`. |
+| `GET`, `PUT` or `POST /api/vpn/engine-core` | the same two routes for the page (login of the page, no main-engine gate); the status carries `proxy` ("The engine proxy" below) |
 | `GET /api/android-app/vpn-nodes` | `{ enabled, testing, groups, at, tested_ago_s }` |
 | `GET /api/android-app/vpn-files` | `{ files: [{ name, kind: proxy-provider\|rule-provider\|geo, key, sha256, size, source? }] }` |
 | `GET /api/android-app/vpn-file?name=` | one file of the list; `Range`, `If-Range`, the hash as the `ETag`; any other name is 404 |
@@ -136,6 +137,76 @@ The section "Main engine" (`VpnActivity.buildEngineCore`) appears only when the 
 
 Battery (Settings › Battery) counts the engine's choices applied, the phone's own test rounds, and the files mirrored with their bytes by network type (`PowerCounts.extra`).
 
+## The engine proxy
+
+The person's request (2026-12-12, T-Attention task 397): "add a proxy function with the mihomo core, so that all of T-Agent's traffic and T-Agent's terminals use this proxy". The engine runs its core as a local proxy for itself. This is the engine part; the page's card is in the page bundle.
+
+### What it is
+
+- **One core process.** The twin core of this document gets one more inbound while the switch is on: `mixed-port` (HTTP and SOCKS on one port) with `bind-address: 127.0.0.1` and `allow-lan: false`. `twinConfig(text, { port, secret, proxyPort })` adds exactly these two keys when `proxyPort` is given; without it the config is the twin's, with no inbound at all (the parity test with the phone's `VpnConfig.kt` holds for the default). The proxy config keeps everything else of the twin: `mode: rule`, the profile's proxies, groups, providers and rules, and the automatic url-test and fallback choices.
+- **Loopback only, no authentication**, like the person's own local proxy app. Any program on this computer, of any user, can use the port. Nothing but 127.0.0.1 listens (`allow-lan: false`; the real test checks the listening sockets).
+- **The core's own outgoing connections stay direct**: its environment is clean (no proxy variables) as before, so it never proxies itself. If this computer runs a TUN-mode VPN, the core's traffic goes through that VPN like any other program's; this is not detected and not changed.
+- **Only the main engine** (the one that serves the phone apps, `appsMain()`, which holds the VPN profile) with a pinned program for its system can run it. Anywhere else `proxy.available` is false and the switch is refused (409 `VPN_PROXY_UNAVAILABLE`); turning it off always works.
+
+### The setting
+
+`system_state` key `vpn_engine_proxy_v1` = `{ enabled, port }` (`services/vpn-core-proxy-setting.js`), scope **device**: it describes this computer's network, so each engine has its own and it is not synced. No row is the default: off. `port` is the port the proxy listens on; null means the default `17890` is tried first (never 7890 or 7897, which Clash apps use). When the stored or default port is busy at a start, a free port is found, used and stored; the next start tries the stored one first. A bind that fails after the check (the core logs it and goes on without the inbound) is seen in the core's output: `PROXY_PORT_BUSY`, the port is forgotten and the next start picks another.
+
+### Lifecycle
+
+The core runs whenever **the switch is on OR the twin is wanted** (a phone's VPN, a warm run). With the switch on it starts at once, even without a phone, and the existing watch keeps it alive (a core that ends or does not answer within 180 s is started again with the same growing pauses). A ready proxy whose port stops accepting connections for three ticks in a row (the process is still there) is started again too. The switch changing while the core runs restarts it with the other config: with the port to add it, without to drop it (the simpler of the two options: a restart with the twin config; the new start waits until the old process has ended, so it does not meet its own port). A new profile content key restarts it as before. With the twin's own switch (`engine_core`) off the proxy still runs; it then tests no nodes for a phone and mirrors no files.
+
+The program is downloaded on first need with the existing logic of `vpn-core-binary.js` (the download itself uses the GitHub route and the local proxy app of `lib/local-proxy.js`). A start that waits for the download is tried again when the download ends.
+
+### States
+
+The status of `GET /api/vpn/engine-core` (and of the app's route) has a field `proxy`:
+
+```json
+{ "available": true, "enabled": true, "state": "ready", "port": 17890, "error": null,
+  "since": "2026-12-12T10:00:05.000Z", "profile": true, "other": null }
+```
+
+| `state` | When | `error` |
+| --- | --- | --- |
+| `off` | the switch is off | null |
+| `starting` | on; the program is being fetched or the core is starting, but not ready | null |
+| `ready` | the core answers `GET /version` AND the port accepts a connection | null |
+| `failed` | on; the core ended, did not answer, the port was busy, the program could not be fetched | `PROXY_START_FAILED`, `PROXY_PORT_BUSY`, `PROXY_DOWNLOAD_FAILED` |
+| `no_profile` | on, but no VPN profile is cached on this engine; nothing runs | null |
+| `unsupported` | this engine cannot run the core (not the main engine, or no pinned program for its system, e.g. Windows) | `PROXY_UNSUPPORTED` when the switch is stored as on |
+
+`since` is the time of the last change of `state`; `port` is the port in use (else the stored one, else null); `profile` says whether a VPN profile is cached. `error` is a short code, never a message with a path or a secret. The status never contains the controller secret, a path or a proxy address. A new start after a failure shows `starting` again.
+
+`other` says whether **another proxy** exists on this computer, as a kind only, never its address: `null`, `'env'`, `'local_app'` or `'system'`; if several apply, in this order.
+- `env`: a proxy variable (`HTTP(S)_PROXY`, `ALL_PROXY`, either case) in the engine's own environment that neither the engine proxy nor the start-up look for a proxy app (`applyAtStartSync`, which `lib/local-proxy.js` remembers in `autoApplied()`) put there. While the engine proxy is ready the check is about the values it replaced.
+- `local_app`: `applyAtStartSync` found a proxy app, or something accepts a connection on `127.0.0.1:7897` or `:7890` now.
+- `system`: the macOS system proxy: `scutil --proxy` shows `HTTPEnable`, `HTTPSEnable`, `SOCKSEnable` or `ProxyAutoConfigEnable` as 1. Read only, 3 s limit; a failure, and every other system, give null.
+The listener and the system proxy are looked at in the background at most every 60 s (`createOtherProxy` in `lib/engine-proxy.js`; a tick starts a look, the status reads the last one). A test process looks at nothing.
+
+When another proxy exists and the person switches the engine proxy on, **the engine proxy wins** (the switch is an explicit choice) for the engine's own requests and for terminals started afterwards; the other proxy is never changed or stopped. When the engine proxy leaves `ready` (stopped, failed, switched off) exactly the previous variables are back in `process.env`: the person's own, or the ones `applyAtStartSync` set (so the engine goes back to the local proxy app). No file is ever edited.
+
+### Where the traffic goes
+
+All of it is in `lib/engine-proxy.js`, driven by the state of the core: **activated exactly while `ready`**, deactivated at any other state, at once, also when the core ends (`child.on('exit')`) and at the server's exit.
+
+1. **The environment of the process.** While ready: `HTTP_PROXY`, `HTTPS_PROXY` = `http://127.0.0.1:<port>`, `ALL_PROXY` = `socks5h://127.0.0.1:<port>`, their lower-case twins, and `NO_PROXY` / `no_proxy` = `localhost,127.0.0.1,::1,.local,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16` (the constant of `lib/local-proxy.js`). Whatever was there is saved and replaced; on leaving `ready` the saved values come back exactly (a variable that was not there is deleted). Everything started afterwards inherits it: `git` of the update check, the Claude Code query (plan usage), `curl`, `tcli`, and the shells of the terminals. The terminals' environment is built from `process.env` (`launchBase` in `routes/terminal.js`: the plain path, and `terminalEnvFor(runAs, process.env)` for the run-as-another-user path, which keeps these variables), Claude terminals included. The core itself is started with its own clean environment, and the `ssh` tunnels and links between engines are not started by the engine.
+2. **Node's own requests** ignore the variables. While ready, `http.request`, `http.get`, `https.request`, `https.get` and the global dispatcher of `fetch` (undici's `Symbol.for('undici.globalDispatcher.1')`, which Node 24's `fetch` reads) are wrapped. For each request the host is looked at (`shouldProxy(host, { own, direct })`, pure): a public name or address goes through the proxy, using the agent and the dispatcher that Node itself builds for a proxy (`http.setGlobalProxyFromEnv`, captured and taken back: HTTP is sent in absolute form, HTTPS through `CONNECT`). **Never** through the proxy: `localhost`, `*.localhost`, `*.local`, loopback, 10/8, 172.16/12, 192.168/16, 169.254/16, 100.64/10 (Tailscale and carrier-grade NAT), 0/8, multicast and broadcast, the IPv6 equivalents (`::1`, `::`, `fe80::/10`, `fc00::/7`, `ff00::/8`, mapped IPv4), a name without a dot (a computer of the local network), odd numeric forms (`2130706433`, `0x7f.1`), the addresses and name of this computer (`os.networkInterfaces()`, `os.hostname()`), and the host of every linked engine (the table `remote_servers`, read at most every 30 s). The decision is made **for each request** from the state of that moment, so the switch needs no restart of the engine and a core that is not ready makes every request direct (fail open). The wrappers are installed when the proxy becomes ready and removed when it leaves `ready`; with the switch off nothing of the process is changed.
+3. **The GitHub call sites** (`githubRequestOptions` of `lib/local-proxy.js`) hand their own `agent` over; a request with an `agent` option is never touched by the wrappers, so nothing is proxied twice. While ready the variable they read is the engine proxy's, so they use it; otherwise they behave as before (the person's variables or the local proxy app).
+4. **The local proxy app.** At start `lib/local-proxy.js` may have put the variables of a proxy app into the environment. While the engine proxy is ready it wins; when it is off or not ready the environment is exactly what it was.
+
+### What is NOT covered
+
+- **`fetch` and the agents.** Covered: the global `fetch` (undici as bundled with Node 24.24), `http` and `https` `request`/`get` without an `agent` option. **Not covered:** a request that names its own `agent` (the GitHub call sites use the proxy through the variable, as above, others stay as they are), a library that built its own agent or its own sockets (`net.connect`, `tls.connect`, raw UDP, DNS lookups, `ws` with a plain `ws://` upgrade through an HTTP forward proxy), a module that took `request` out of `http` before the proxy became ready (`const { request } = require('http')` at load time), `NODE_USE_ENV_PROXY`, and an npm `undici` package of its own (none is installed here).
+- **Programs that ignore proxy variables**: there is no TUN or system-wide capture (that needs administrator rights and is out of scope). A program that reads no proxy variable, or opens its own connections, goes direct.
+- **A terminal keeps the environment it was started with.** A shell that is already running does not get the variables when the proxy becomes ready and does not lose them when it stops (a stopped core then makes such a shell's proxied connections fail until the person unsets the variables or opens a new terminal). The page says so.
+- **A shell startup file of the person** (`~/.zshrc` and the like) that sets proxy variables runs after the engine's environment is built and wins inside that terminal. This cannot be fixed without editing the person's files, which the engine never does; it is a known limit.
+- **Another proxy of the computer** is not replaced: its address is not touched, only the variables of the engine's process while the engine proxy is ready.
+
+### Safety
+
+A core that is down must never make the engine worse than before: the in-process requests are direct whenever the state is not `ready`; terminals started while `ready` point at the port (and fail, rather than go direct, if the core dies later: see the limit above); the existing watch restarts the core; the status says `failed` or `starting`. The core's controller secret is only in the 0600 config, as before.
+
 ## Tests
 
 - `test/vpn-core.test.js` (unit tests, through the runner) covers:
@@ -158,6 +229,9 @@ Battery (Settings › Battery) counts the engine's choices applied, the phone's 
   - the clean stop, with the config removed.
 
   It ran on a macOS x64 engine for v2.237: the download took 43 s, the delays were 3 ms and 404 ms, and the dead node failed.
+- `test/vpn-engine-proxy.test.js`: the config with the mixed-port (127.0.0.1, `allow-lan` false, nothing else changed), the setting row, the states (off, starting, ready only when the core answers and the port accepts, failed after an end, `no_profile`, `unsupported`, the download failure, a busy port that moves and is stored), the traffic that follows the state, the restarts at a change of switch or profile, the status contract (no secret, path or address) and the routes of the page and the app.
+- `test/engine-proxy.test.js`: `shouldProxy` (public yes; loopback, private ranges, `.local`, link-local, IPv6 loopback no), the environment (taken over and given back exactly, with the person's variables and the start-up look's), `proxy.other` for each kind with injected probes (no real `scutil`), and requests through a stub proxy for a public name (`http`, `https`, `fetch`) and straight for a loopback server, an explicit agent untouched, no double proxying of the GitHub call sites, fail open after `deactivate`. `test/engine-proxy-terminal.test.js`: the terminals' environment while ready and after.
+- The real run also starts the proxy: the state is `ready`, only the controller and the proxy listen (both on 127.0.0.1), and an HTTP request through the mixed-port reaches a local server.
 - On the phone: the JVM tests `EngineNodesTest`, `EngineFilesTest`, `PowerReportTest`, `EngineEventsTest` and `NoticesTest`.
 
 ## Limits
@@ -169,6 +243,7 @@ Battery (Settings › Battery) counts the engine's choices applied, the phone's 
   Why the public address and not only `default`: many proxy apps leave the default route on the real interface and add more specific split routes. Clash Verge's TUN on macOS adds `1/8, 2/7, 4/6, 8/5, 16/4, 32/3, 64/2, 128.0/1` via its `utun` device, so `route -n get default` says `en0` while `route -n get 1.1.1.1` says `utun4` (seen on the Mac mini TM1). The probe address is numeric, so no DNS lookup is made, and `route -n get` only reads the routing table. Linux policy routing (`ip rule`) is not read.
 
   The system proxy settings alone do not carry the twin's traffic: mihomo does not read them, and the twin's environment has no proxy variables. They are reported because they show a proxy app that may also turn TUN on. Connections to 127.0.0.1 are never affected; the real run checks that.
+- **The engine proxy and the computer's own proxy.** See "The engine proxy": `proxy.other` reports one, the engine proxy wins while ready and gives the previous variables back; the core's own connections follow the computer's network (a TUN-mode VPN there carries them too).
 - **The engine's network is not the phone's.** A node fast from the engine may be slow from the phone, and the engine cannot see a block on the phone's network. Hence the starting point: the phone's core still leaves a node that fails for it.
 - **Device limits.** The engine connects to the nodes as one more device. A provider that limits devices may count it; the switch's text says so.
 - **Not proved on a device yet.** The app side ran only as JVM tests and an APK build; there was no device. A real engine and phone have to prove:

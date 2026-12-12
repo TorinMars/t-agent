@@ -75,7 +75,7 @@ test('an app that is off by default stays out of the grid, the bar and the empty
   const { tilesOf } = await load('all-apps-model.mjs');
   const { pinsFromAnswer } = await load('apps-nav.mjs');
   // The server computes `on` from the registry's `default` ("off" and no choice made: on false) and leaves such an app out of the pins.
-  const answer = { apps: [{ id: 'maps', on: true }, { id: 'protos', on: false }, { id: 'mail', on: true }], pins: { order: ['maps'] } };
+  const answer = { apps: [{ id: 'maps', on: true }, { id: 'protos', on: false }, { id: 'mail', on: true }, { id: 'engine-proxy', on: true }], pins: { order: ['maps'] } }; // Engine proxy is off by default too: it is on here so that Prototypes is the one app that is off
   const rows = appRows(answer);
   const tiles = tilesOf(rows);
   assert.ok(tiles.on.some(app => app.id === 'maps'));

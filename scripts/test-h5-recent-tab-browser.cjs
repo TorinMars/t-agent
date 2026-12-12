@@ -109,7 +109,6 @@ const rows = page => page.evaluate(() => [...document.querySelectorAll('#h5-rece
 })));
 const keys = async page => (await rows(page)).map(row => row.key);
 const waitKeys = (page, want) => page.waitForFunction(list => [...document.querySelectorAll('#h5-recent-list .h5-recent-row')].map(row => row.dataset.key).join() === list.join(), want, { timeout: 10000 });
-const chip = (page, key) => page.locator(`#h5-tasks .h5-task-filters [data-filter="${key}"]`);
 const ORDER = ['local|1|c1', 'remote:7|5|k1', 'local|2|d1', 'local|1|default'];
 
 (async () => {
@@ -160,14 +159,8 @@ const ORDER = ['local|1|c1', 'remote:7|5|k1', 'local|2|d1', 'local|1|default'];
       const clearBox = await page.locator('#h5-recent-clear').boundingBox();
       assert.ok(captionBox.height < 24 && Math.abs((captionBox.y + captionBox.height / 2) - (clearBox.y + clearBox.height / 2)) < 3, `the caption is one line with Clear list at its right: ${JSON.stringify([captionBox, clearBox])}`);
 
-      // The chips count the recent sessions and filter them; the search matches the session and the task.
-      await page.waitForFunction(() => document.querySelector('#h5-tasks [data-filter="running"]').textContent === 'Running 1' && document.querySelector('#h5-tasks [data-filter="pending"]').textContent === 'Needs you 1');
-      await chip(page, 'running').click();
-      await waitKeys(page, ['remote:7|5|k1']);
-      await chip(page, 'pending').click();
-      await waitKeys(page, ['local|2|d1']);
-      await chip(page, 'all').click();
-      await waitKeys(page, ORDER);
+      // The All / Running / Needs you chips are gone (2026-12-12); the search matches the session and the task.
+      assert.equal(await page.locator('#h5-tasks [data-filter], #h5-tasks .h5-task-filters').count(), 0, 'no filter chips on the Recent tab');
       await page.locator('#h5-task-search-input').fill('docs');
       await waitKeys(page, ['local|2|d1']);
       await page.locator('#h5-task-search-input').fill('fix');

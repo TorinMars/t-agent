@@ -84,6 +84,14 @@ test('worker counts: unit min(CPUs, 8) (6 on macOS), browser 4; the load warning
   assert.deepEqual(runner.defaultJobs({ cpus: 16, platform: 'linux' }), { unit: 8, browser: 4 });
   assert.deepEqual(runner.defaultJobs({ cpus: 4, platform: 'linux' }), { unit: 4, browser: 4 });
   assert.deepEqual(runner.defaultJobs({ cpus: 16, platform: 'darwin' }), { unit: 6, browser: 4 });
+  // Both kinds at the same time: the CPUs are shared, 40% unit and 60% browser, never fewer than two workers of each kind.
+  assert.deepEqual(runner.defaultJobs({ cpus: 12, platform: 'darwin', overlap: true }), { unit: 5, browser: 7 });
+  assert.deepEqual(runner.defaultJobs({ cpus: 4, platform: 'linux', overlap: true }), { unit: 2, browser: 2 });
+  assert.deepEqual(runner.defaultJobs({ cpus: 1, platform: 'linux', overlap: true }), { unit: 2, browser: 2 });
+  assert.equal(runner.parseArgs(['--sequential']).sequential, true);
+  assert.equal(runner.parseArgs([]).sequential, false);
+  assert.equal(runner.parseArgs([], { TA_TEST_SEQUENTIAL: '1' }).sequential, true);
+  assert.equal(runner.parseArgs([], { TA_TEST_SEQUENTIAL: '0' }).sequential, false);
   assert.equal(runner.loadWarning({ load: 3, cpus: 8 }), null);
   assert.match(runner.loadWarning({ load: 9, cpus: 8 }), /above the 8 CPUs/);
   assert.match(runner.loadWarning({ load: 20, cpus: 8 }), /more than twice the CPU count.*unreliable/);
@@ -183,9 +191,13 @@ test('summary, counts, exit codes, quiet mode, failed files at the end with thei
   try {
     const res = await run(box, ['--jobs', '2', '--browser-jobs', '1']);
     assert.equal(res.code, 1);
-    assert.match(res.out, /Unit tests: 3 files, 2 workers/);
-    assert.match(res.out, /Browser scripts: 2 files, 1 workers/);
-    assert.ok(res.out.indexOf('Unit tests: 3 files') < res.out.indexOf('Browser scripts: 2 files'));
+    assert.match(res.out, /Unit tests: 3 files, 2 workers, and Browser scripts: 2 files, 1 workers, at the same time/);
+    const seq = await run(box, ['--jobs', '2', '--browser-jobs', '1', '--sequential']);
+    assert.equal(seq.code, 1);
+    assert.match(seq.out, /Unit tests: 3 files, 2 workers =/);
+    assert.match(seq.out, /Browser scripts: 2 files, 1 workers =/);
+    assert.ok(seq.out.indexOf('Unit tests: 3 files') < seq.out.indexOf('Browser scripts: 2 files'));
+    assert.match(seq.out, /files: 5 run, 3 passed, 2 failed, 0 skipped, 0 timed out/);
     assert.match(res.out, /files: 5 run, 3 passed, 2 failed, 0 skipped, 0 timed out/);
     assert.match(res.out, /tests: \d+ total, \d+ pass, \d+ fail/);
     assert.match(res.out, /wall time: [\d.]+ s/);
@@ -213,7 +225,7 @@ test('summary, counts, exit codes, quiet mode, failed files at the end with thei
   } finally { box.cleanup(); }
 });
 
-test('the two phases never overlap: no unit file runs while a browser script starts', async () => {
+test('--sequential: the two phases never overlap, no unit file runs while a browser script starts', async () => {
   const lock = fs.mkdtempSync(path.join(os.tmpdir(), 'ta-phase-lock-'));
   const unit = name => `const fs = require('fs'); const f = ${JSON.stringify(path.join(lock, name))}; fs.writeFileSync(f, ''); require('node:test')('u', async () => { await new Promise(r => setTimeout(r, 300)); fs.rmSync(f); });\n`;
   const box = fixture({
@@ -221,8 +233,99 @@ test('the two phases never overlap: no unit file runs while a browser script sta
     'scripts/test-b1-browser.cjs': `if (require('fs').readdirSync(${JSON.stringify(lock)}).length) { console.error('a unit file is still running'); process.exit(1); }\n`,
   });
   try {
-    const res = await run(box, ['--jobs', '2', '--quiet']);
+    const res = await run(box, ['--jobs', '2', '--quiet', '--sequential']);
     assert.equal(res.code, 0, res.out);
+  } finally { box.cleanup(); fs.rmSync(lock, { recursive: true, force: true }); }
+});
+
+// A marker file per running unit file: a browser script that finds one knows that it runs beside a unit file.
+const marking = (lock, name, ms) => `const fs = require('fs'); const f = ${JSON.stringify(path.join(lock, name))}; fs.writeFileSync(f, ''); require('node:test')('u', async () => { await new Promise(r => setTimeout(r, ${ms})); fs.rmSync(f); });\n`;
+
+test('unit tests and browser scripts run at the same time by default, within the worker budget and with the slowest first', async () => {
+  const lock = fs.mkdtempSync(path.join(os.tmpdir(), 'ta-overlap-'));
+  const saw = path.join(lock, 'saw');
+  const box = fixture({
+    'test/u1.test.js': marking(lock, 'u1', 1500), 'test/u2.test.js': marking(lock, 'u2', 1500),
+    // Looks for a running unit file for up to 3 s (both start at the same time).
+    'scripts/test-b1-browser.cjs': `const fs = require('fs'); const end = Date.now() + 3000; while (Date.now() < end) { if (fs.readdirSync(${JSON.stringify(lock)}).some(n => n[0] === 'u')) { fs.writeFileSync(${JSON.stringify(saw)}, 'overlap'); break; } }\n`,
+  });
+  try {
+    const res = await run(box, ['--jobs', '2', '--browser-jobs', '1', '--quiet']);
+    assert.equal(res.code, 0, res.out);
+    assert.ok(fs.existsSync(saw), 'the browser script ran while a unit file was still running');
+  } finally { box.cleanup(); fs.rmSync(lock, { recursive: true, force: true }); }
+});
+
+test('runPools: each kind has its own workers, the browser scripts take over idle unit workers, the order is kept per kind', async () => {
+  const items = [
+    ...['u1', 'u2', 'u3', 'u4'].map(file => ({ file, kind: 'unit' })),
+    ...['b1', 'b2', 'b3', 'b4', 'b5', 'b6'].map(file => ({ file, kind: 'browser' })),
+  ];
+  const started = [];
+  const running = { unit: 0, browser: 0 };
+  const peak = { unit: 0, browser: 0, all: 0 };
+  let lateBrowserPeak = 0;
+  let unitQueueEmptyAt = null;
+  const results = await runner.runPools(items, { unit: 2, browser: 1 }, async file => {
+    const kind = file[0] === 'u' ? 'unit' : 'browser';
+    started.push(file);
+    running[kind]++;
+    peak[kind] = Math.max(peak[kind], running[kind]);
+    peak.all = Math.max(peak.all, running.unit + running.browser);
+    if (file === 'u4') unitQueueEmptyAt = started.length;
+    if (kind === 'browser' && started.includes('u4')) lateBrowserPeak = Math.max(lateBrowserPeak, running.browser);
+    await new Promise(r => setTimeout(r, kind === 'unit' ? 40 : 60));
+    running[kind]--;
+    return { file };
+  });
+  assert.equal(results.length, 10);
+  assert.ok(peak.unit <= 2, `unit peak ${peak.unit}`);
+  assert.ok(peak.all <= 3, `all peak ${peak.all}: never more than unit + browser workers`);
+  assert.deepEqual(started.filter(f => f[0] === 'u'), ['u1', 'u2', 'u3', 'u4']);
+  assert.deepEqual(started.filter(f => f[0] === 'b'), ['b1', 'b2', 'b3', 'b4', 'b5', 'b6']);
+  assert.ok(started.slice(0, 3).filter(f => f[0] === 'b').length === 1, 'a browser script starts at once, beside the two unit files');
+  assert.ok(lateBrowserPeak >= 2, `after the last unit file started the browser scripts use the idle unit workers (peak ${lateBrowserPeak}, at start ${unitQueueEmptyAt})`);
+  assert.ok(peak.browser <= 3);
+});
+
+test('runPools: an exclusive file never runs beside a browser script, and no browser script starts while one is waiting or running', async () => {
+  const items = [
+    { file: 'x1', kind: 'unit' }, { file: 'u1', kind: 'unit' }, { file: 'u2', kind: 'unit' },
+    { file: 'b1', kind: 'browser' }, { file: 'b2', kind: 'browser' },
+  ];
+  let browserRunning = 0, exclusiveRunning = 0, clash = 0, browserStartedWhileExclusive = 0;
+  const log = [];
+  await runner.runPools(items, { unit: 2, browser: 2 }, async file => {
+    const browser = file[0] === 'b';
+    const exclusive = file === 'x1';
+    if (browser) { browserRunning++; if (exclusiveRunning) browserStartedWhileExclusive++; }
+    if (exclusive) { exclusiveRunning++; if (browserRunning) clash++; }
+    log.push(`start ${file}`);
+    await new Promise(r => setTimeout(r, exclusive ? 120 : 30));
+    if (browser) browserRunning--;
+    if (exclusive) exclusiveRunning--;
+    log.push(`end ${file}`);
+    return { file };
+  }, { exclusive: new Set(['x1']) });
+  assert.equal(clash, 0);
+  assert.equal(browserStartedWhileExclusive, 0);
+  assert.ok(log.indexOf('start b1') > log.indexOf('end x1'), log.join(', '));
+  assert.ok(log.indexOf('start u1') < log.indexOf('end x1'), 'the other unit files run beside the exclusive one');
+});
+
+test('an expensive unit test and the browser scripts never run together in an overlapping run, and it starts first', async () => {
+  const lock = fs.mkdtempSync(path.join(os.tmpdir(), 'ta-exclusive-'));
+  const box = fixture({
+    'test/exp.test.js': marking(lock, 'x', 800), 'test/u1.test.js': PASS,
+    // Looks after 300 ms, while the expensive file (800 ms) would still be running if the runner had started both together.
+    'scripts/test-b1-browser.cjs': `setTimeout(() => { if (require('fs').existsSync(${JSON.stringify(path.join(lock, 'x'))})) { console.error('the expensive file is running'); process.exit(1); } }, 300);\n`,
+    'scripts/test-b2-browser.cjs': `setTimeout(() => { if (require('fs').existsSync(${JSON.stringify(path.join(lock, 'x'))})) { console.error('the expensive file is running'); process.exit(1); } }, 300);\n`,
+  });
+  const manifest = { ...emptyManifest(), expensive: [{ file: 'test/exp.test.js', inputs: [] }] };
+  try {
+    const res = await run(box, ['--jobs', '2', '--browser-jobs', '2', '--quiet', '--all'], manifest);
+    assert.equal(res.code, 0, res.out);
+    assert.match(res.out, /files: 4 run, 4 passed/);
   } finally { box.cleanup(); fs.rmSync(lock, { recursive: true, force: true }); }
 });
 

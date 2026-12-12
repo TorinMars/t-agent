@@ -16,8 +16,9 @@
 //     --all               ignore the input-hash skip of the expensive tests
 //     --quiet             one line per passed file
 //     --timeout <s>       one time limit for every file
-//     --jobs <n>          workers for the unit tests      (TA_TEST_JOBS;         default min(CPUs, 8), min(CPUs, 6) on macOS)
-//     --browser-jobs <n>  workers for the browser scripts (TA_TEST_BROWSER_JOBS; default 4)
+//     --jobs <n>          workers for the unit tests      (TA_TEST_JOBS;         default min(CPUs, 8), min(CPUs, 6) on macOS; 40% of the CPUs when both kinds run at once)
+//     --browser-jobs <n>  workers for the browser scripts (TA_TEST_BROWSER_JOBS; default 4; 60% of the CPUs when both kinds run at once)
+//     --sequential        run the unit tests first and the browser scripts after them, as before the two kinds ran at the same time (TA_TEST_SEQUENTIAL=1)
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -33,7 +34,7 @@ const SECURITY_SCAN_NOTE = "on macOS a freshly written executable may be waiting
 function parseArgs(argv, env = process.env) {
   const opts = {
     files: [], unit: false, browser: false, changed: false, base: 'origin/main', dryRun: false, all: false, quiet: false,
-    changedFiles: null, noLoads: false, timeout: null, jobs: null, browserJobs: null, root: null, cacheDir: null, help: false,
+    changedFiles: null, noLoads: false, sequential: false, timeout: null, jobs: null, browserJobs: null, root: null, cacheDir: null, help: false,
   };
   const number = (name, value) => {
     const n = Number(value);
@@ -55,6 +56,7 @@ function parseArgs(argv, env = process.env) {
     else if (arg === '--changed') opts.changed = true;
     else if (arg === '--dry-run') opts.dryRun = true;
     else if (arg === '--all') opts.all = true;
+    else if (arg === '--sequential') opts.sequential = true;
     else if (arg === '--quiet') opts.quiet = true;
     else if (arg === '--help' || arg === '-h') opts.help = true;
     else if (arg === '--base') opts.base = value();
@@ -74,12 +76,17 @@ function parseArgs(argv, env = process.env) {
     else if (arg.startsWith('-')) throw new Error(`unknown option ${arg}`);
     else opts.files.push(arg);
   }
+  if (env.TA_TEST_SEQUENTIAL && !/^(0|false|no)$/i.test(env.TA_TEST_SEQUENTIAL)) opts.sequential = true;
   if (opts.jobs === null && env.TA_TEST_JOBS) opts.jobs = Math.floor(number('TA_TEST_JOBS', env.TA_TEST_JOBS));
   if (opts.browserJobs === null && env.TA_TEST_BROWSER_JOBS) opts.browserJobs = Math.floor(number('TA_TEST_BROWSER_JOBS', env.TA_TEST_BROWSER_JOBS));
   return opts;
 }
 
-function defaultJobs({ cpus = os.cpus().length, platform = process.platform } = {}) {
+// The default worker counts. One kind at a time (a run of one kind, or --sequential): unit min(CPUs, 8) (6 on macOS), browser 4. With `overlap`
+// (unit tests and browser scripts at the same time) the CPUs are shared: 40% for the unit tests, 60% for the browser scripts (a browser script waits
+// for its page most of the time, 4 browser workers use about 15% of the 12 CPUs of the build machine), so that the total is the number of CPUs.
+function defaultJobs({ cpus = os.cpus().length, platform = process.platform, overlap = false } = {}) {
+  if (overlap) return { unit: Math.max(2, Math.round(cpus * 0.4)), browser: Math.max(2, Math.round(cpus * 0.6)) };
   return { unit: Math.max(1, Math.min(cpus, platform === 'darwin' ? 6 : 8)), browser: 4 };
 }
 
@@ -376,6 +383,52 @@ function runPool(files, jobs, runOne, { fresh = new Set(), maxFresh = 2 } = {}) 
   });
 }
 
+// Runs unit tests and browser scripts at the same time ("Workers" in "Test runner" of docs/design/page-bundles-and-tests.md).
+//   items       [{ file, kind: 'unit' | 'browser' }] in the order they should start (the slowest first); each kind takes the first of its own items
+//   jobs        { unit, browser }: the workers of each kind. When the unit tests are all started, the browser scripts may also use the unit workers
+//               that are idle, so at most jobs.unit + jobs.browser files run at once and a late browser script is not held back by an empty unit pool
+//   exclusive   files (the expensive ones: Swift, Gradle, installers) that never run together with a browser script. While one of them runs or has not
+//               started yet, no browser script starts, and it starts only when no browser script is running
+//   fresh       as in runPool: at most maxFresh of them at the same time
+function runPools(items, jobs, runOne, { fresh = new Set(), maxFresh = 2, exclusive = new Set() } = {}) {
+  return new Promise(resolve => {
+    const queue = items.slice();
+    const results = [];
+    const running = { unit: 0, browser: 0 };
+    let freshRunning = 0;
+    let exclusiveRunning = 0;
+    let resolved = false;
+    const queued = kind => queue.filter(i => i.kind === kind).length;
+    const limit = kind => (kind === 'browser' && !queued('unit') ? jobs.browser + Math.max(0, jobs.unit - running.unit) : jobs[kind]);
+    const startable = item => {
+      if (running[item.kind] >= limit(item.kind)) return false;
+      if (fresh.has(item.file) && freshRunning >= maxFresh) return false;
+      if (item.kind === 'browser') return exclusiveRunning === 0 && !queue.some(i => exclusive.has(i.file));
+      if (exclusive.has(item.file)) return running.browser === 0;
+      return true;
+    };
+    const pump = () => {
+      for (;;) {
+        const index = queue.findIndex(startable);
+        if (index < 0) break;
+        const [item] = queue.splice(index, 1);
+        const { file, kind } = item;
+        const isFresh = fresh.has(file);
+        const isExclusive = exclusive.has(file);
+        running[kind]++;
+        if (isFresh) freshRunning++;
+        if (isExclusive) exclusiveRunning++;
+        Promise.resolve().then(() => runOne(file)).then(
+          r => results.push(r),
+          err => results.push({ file, status: 'failed', code: null, seconds: 0, output: `runner error: ${err && err.stack || err}\n`, counts: parseCounts(''), leftovers: [] }),
+        ).then(() => { running[kind]--; if (isFresh) freshRunning--; if (isExclusive) exclusiveRunning--; pump(); });
+      }
+      if (!queue.length && !running.unit && !running.browser && !resolved) { resolved = true; resolve(results); }
+    };
+    pump();
+  });
+}
+
 // ---------------------------------------------------------------- plan
 
 function normalizeArg(root, arg) {
@@ -542,7 +595,8 @@ async function main(argv, { write = s => process.stdout.write(s), manifest = req
     return 0;
   }
 
-  const defaults = defaultJobs();
+  const overlap = !opts.sequential && plan.unit.length > 0 && plan.browser.length > 0;
+  const defaults = defaultJobs({ overlap });
   const jobs = { unit: opts.jobs || defaults.unit, browser: opts.browserJobs || defaults.browser };
   const warning = loadWarning();
   if (warning) write(`${warning}\n`);
@@ -591,22 +645,35 @@ async function main(argv, { write = s => process.stdout.write(s), manifest = req
   }, 60000);
   heartbeat.unref();
 
-  for (const kind of ['unit', 'browser']) {
-    const list = plan[kind].map(e => e.file);
-    if (!list.length) continue;
-    write(`\n===== ${kind === 'unit' ? 'Unit tests' : 'Browser scripts'}: ${list.length} files, ${jobs[kind]} workers =====\n`);
-    const phase = await runPool(orderFiles(list, cache.timings), jobs[kind], async file => {
-      running.set(file, Date.now());
-      const browserScript = select.isBrowserScript(file);
-      const loadsFile = browserScript && bundles ? path.join(loadsDir, `${loadsCount++}.json`) : null;
-      const result = await runFile({ root, file, timeoutSec: timeoutFor(file), preload: browserScript ? BROWSER_PRELOAD : null,
-        env: loadsFile ? { ...process.env, TA_TEST_LOADS_FILE: loadsFile } : process.env });
-      if (loadsFile) { result.loadedPaths = result.status === 'passed' ? readLoadsFile(loadsFile) : null; fs.rmSync(loadsFile, { force: true }); }
-      running.delete(file);
-      printResult(result, opts.quiet, write);
-      return result;
-    }, { fresh, maxFresh: manifest.execsFreshFiles.maxParallel });
-    results.push(...phase);
+  const runOne = async file => {
+    running.set(file, Date.now());
+    const browserScript = select.isBrowserScript(file);
+    const loadsFile = browserScript && bundles ? path.join(loadsDir, `${loadsCount++}.json`) : null;
+    const result = await runFile({ root, file, timeoutSec: timeoutFor(file), preload: browserScript ? BROWSER_PRELOAD : null,
+      env: loadsFile ? { ...process.env, TA_TEST_LOADS_FILE: loadsFile } : process.env });
+    if (loadsFile) { result.loadedPaths = result.status === 'passed' ? readLoadsFile(loadsFile) : null; fs.rmSync(loadsFile, { force: true }); }
+    running.delete(file);
+    printResult(result, opts.quiet, write);
+    return result;
+  };
+  const heading = { unit: 'Unit tests', browser: 'Browser scripts' };
+  const lists = { unit: orderFiles(plan.unit.map(e => e.file), cache.timings), browser: orderFiles(plan.browser.map(e => e.file), cache.timings) };
+  if (overlap) {
+    // One queue, the slowest first, but the expensive files before everything else: they must not wait behind the browser scripts, which cannot run beside them.
+    const items = [...lists.unit.map(file => ({ file, kind: 'unit' })), ...lists.browser.map(file => ({ file, kind: 'browser' }))];
+    const known = items.map(i => cache.timings.files[i.file] && Number(cache.timings.files[i.file].seconds)).filter(n => Number.isFinite(n)).sort((x, y) => x - y);
+    const median = known.length ? known[Math.floor(known.length / 2)] : 0;   // a file with no timing counts as the median, as in orderFiles
+    const estimate = file => { const t = cache.timings.files[file]; return t && Number.isFinite(Number(t.seconds)) ? Number(t.seconds) : median; };
+    const exclusive = new Set(plan.unit.map(e => e.file).filter(file => plan.expensive.has(file)));
+    items.sort((a, b) => (exclusive.has(b.file) - exclusive.has(a.file)) || estimate(b.file) - estimate(a.file) || (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
+    write(`\n===== ${heading.unit}: ${lists.unit.length} files, ${jobs.unit} workers, and ${heading.browser}: ${lists.browser.length} files, ${jobs.browser} workers, at the same time =====\n`);
+    results.push(...await runPools(items, jobs, runOne, { fresh, maxFresh: manifest.execsFreshFiles.maxParallel, exclusive }));
+  } else {
+    for (const kind of ['unit', 'browser']) {
+      if (!lists[kind].length) continue;
+      write(`\n===== ${heading[kind]}: ${lists[kind].length} files, ${jobs[kind]} workers =====\n`);
+      results.push(...await runPool(lists[kind], jobs[kind], runOne, { fresh, maxFresh: manifest.execsFreshFiles.maxParallel }));
+    }
   }
   clearInterval(heartbeat);
   if (interrupted) { if (loadsDir) fs.rmSync(loadsDir, { recursive: true, force: true }); return 130; }
@@ -658,5 +725,5 @@ if (require.main === module) {
 
 module.exports = {
   parseArgs, defaultJobs, loadWarning, loadCache, readJson, writeJson, orderFiles, hashInputs, snapshotProcesses, parseCounts, runFile, runPool,
-  buildPlan, summarize, main, recordFromLoads, bundleSources, readLoadsFile, agentFolders, changedAgentFiles,
+  runPools, buildPlan, summarize, main, recordFromLoads, bundleSources, readLoadsFile, agentFolders, changedAgentFiles,
 };

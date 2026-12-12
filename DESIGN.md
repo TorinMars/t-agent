@@ -481,3 +481,4 @@ One line per release, added by `scripts/release.js`. Older notes are in `git log
 > v2.261.12 Long-press fan on the page's mouse handle: 13 functions on two arcs and a column of four handle buttons on the opposite edge, with a switch to turn it off and one to hide the handle
 > v2.261.13 Study spelling with the handle, step 1: a Study button in the handle's fan opens a bubble with the meaning, the phonetic, blank slots and shuffled tiles, five words a round, answers sent word by word to Learn
 > v2.261.14 Study spelling with the handle, step 2: the bubble starts by itself when the agent has worked for the start time, collapses at once into a chip when the agent asks or finishes, and the handle's ring shows today's progress; two unstable tests fixed
+> v2.261.15 Study spelling close-out: the decisions on the prototype's questions, what is not built and the hand-off notes are written down, and two error messages of the study bubble get their Chinese text

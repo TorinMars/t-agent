@@ -67,6 +67,19 @@ object Subscription {
         return (head ?: "") + BULLETS + tail
     }
 
+    /**
+     * One change of the profile's content that the engine kept (services/vpn.js `summarizeChange`, "What changed" in docs/design/android-vpn.md): [sections] are
+     * the changed ones (`proxies`, `proxy-groups`, `rules`, `proxy-providers`, `rule-providers`) and, when the proxies changed, only counts of them: never a name,
+     * a server or a key.
+     */
+    data class Change(val atMs: Long, val sections: List<String>, val proxies: ProxyChange?)
+
+    /** The counts of a change of the proxies; [namesOnly]: every proxy kept its server and keys and only the names moved; [reordered]: the same proxies in another order. */
+    data class ProxyChange(val added: Int, val removed: Int, val changed: Int, val renamed: Int, val namesOnly: Boolean, val reordered: Boolean)
+
+    /** The engine keeps the last 20 (services/vpn.js `CHANGES_KEPT`); the screen shows the newest few. */
+    const val MAX_CHANGES = 20
+
     /** What the engine answers (GET, PUT, refresh, DELETE /token). */
     data class View(
         val hasSubscription: Boolean,
@@ -79,9 +92,26 @@ object Subscription {
         val error: String?,
         val tokenMade: Boolean,
         val tokenCreatedMs: Long?,
+        /** The changes of the content of the engine's copy, oldest first (empty with an older engine, which does not keep them). */
+        val changes: List<Change> = emptyList(),
     )
 
     private fun number(value: Any?): Long? = (value as? Double)?.takeIf { !it.isNaN() && it >= 0 }?.toLong()
+
+    private fun count(value: Any?): Int = number(value)?.coerceAtMost(Int.MAX_VALUE.toLong())?.toInt() ?: 0
+
+    private fun parseChange(value: Any?): Change? {
+        val map = value as? Map<*, *> ?: return null
+        val at = number(map["at"]) ?: return null
+        val sections = (map["sections"] as? List<*>)?.filterIsInstance<String>()?.filter { it in SECTIONS } ?: emptyList()
+        val proxies = (map["proxies"] as? Map<*, *>)?.let {
+            ProxyChange(count(it["added"]), count(it["removed"]), count(it["changed"]), count(it["renamed"]), it["names_only"] == true, it["reordered"] == true)
+        }
+        return Change(at, sections, proxies)
+    }
+
+    /** The sections of a profile that decide what the VPN does (services/vpn.js `CONTENT_SECTIONS`). */
+    val SECTIONS = listOf("proxies", "proxy-groups", "rules", "proxy-providers", "rule-providers")
 
     fun parseView(text: String): View? {
         val map = try {
@@ -104,6 +134,7 @@ object Subscription {
             error = (profile["error"] as? String)?.take(300),
             tokenMade = token["has_token"] == true,
             tokenCreatedMs = number(token["created_at"]),
+            changes = (profile["changes"] as? List<*>)?.mapNotNull { parseChange(it) }?.takeLast(MAX_CHANGES) ?: emptyList(),
         )
     }
 

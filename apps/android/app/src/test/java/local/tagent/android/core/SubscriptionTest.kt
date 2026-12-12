@@ -75,6 +75,27 @@ class SubscriptionTest {
     }
 
     @Test
+    fun theChangesOfTheContentAreReadAsCountsOnly() {
+        val text = """{"has_subscription":true,"update_hours":1,"profile":{"updated_at":1,"proxies":2,"groups":["A"],"error":null,"changes":[
+            {"at":1765000000000,"sections":["proxies","proxy-groups"],"counts":{"proxies":[2,2],"proxy-groups":[1,1]},
+             "proxies":{"added":0,"removed":0,"changed":0,"renamed":2,"names_only":true,"reordered":false,"fields":{}}},
+            {"at":1765003600000,"sections":["rules","other"],"counts":{"rules":[3,2]}},
+            {"at":1765007200000,"sections":["proxies"],"proxies":{"added":1,"removed":2,"changed":3,"renamed":0,"names_only":false,"reordered":false,"fields":{"server":3}}},
+            {"sections":["rules"]}, "text", null]}}"""
+        val view = Subscription.parseView(text)!!
+        assertEquals("the entries without a time or a shape are dropped", 3, view.changes.size)
+        assertEquals(listOf("proxies", "proxy-groups"), view.changes[0].sections)
+        assertEquals(Subscription.ProxyChange(0, 0, 0, 2, namesOnly = true, reordered = false), view.changes[0].proxies)
+        assertEquals("a section the app does not know is dropped", listOf("rules"), view.changes[1].sections)
+        assertNull(view.changes[1].proxies)
+        assertEquals(Subscription.ProxyChange(1, 2, 3, 0, namesOnly = false, reordered = false), view.changes[2].proxies)
+        assertEquals(1765007200000L, view.changes[2].atMs)
+        assertEquals("an older engine keeps none", emptyList<Subscription.Change>(), Subscription.parseView("""{"has_subscription":true,"profile":{"updated_at":1,"proxies":2,"groups":[],"error":null}}""")!!.changes)
+        val many = (1..25).joinToString(",") { """{"at":$it,"sections":["rules"]}""" }
+        assertEquals(Subscription.MAX_CHANGES, Subscription.parseView("""{"has_subscription":true,"profile":{"changes":[$many]}}""")!!.changes.size)
+    }
+
+    @Test
     fun bodiesTokensAndRefusals() {
         assertEquals("""{"subscription_url":"https://a.example/x","update_hours":6}""", Subscription.saveBody("https://a.example/x", 6))
         assertEquals("""{"update_hours":0}""", Subscription.saveBody(null, 0))

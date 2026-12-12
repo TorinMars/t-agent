@@ -39,6 +39,14 @@ class MihomoApiTest {
     }
 
     @Test
+    fun theReloadIsAPutOfTheConfigAsPayloadWithoutRecreatingTheListeners() {
+        assertEquals("/configs?force=false", MihomoApi.reloadPath())
+        val body = Json.parse(MihomoApi.reloadBody("proxies:\n  - { name: \"a b\", type: direct }\n")) as Map<*, *>
+        assertEquals(setOf("payload"), body.keys)
+        assertEquals("proxies:\n  - { name: \"a b\", type: direct }\n", body["payload"])
+    }
+
+    @Test
     fun brokenAnswersGiveNothing() {
         for (bad in listOf("", "x", "[]", "{}", """{"proxies":5}""")) assertEquals(emptyList<MihomoApi.Group>(), MihomoApi.parseGroups(bad))
     }

@@ -61,6 +61,12 @@ object VpnConfig {
         val engineFiles: Map<String, Pair<String, String?>> = emptyMap(),
         val engineGeo: Boolean = false,
         val onEngineFiles: ((Set<String>) -> Unit)? = null,
+        /**
+         * The config is for a core that already runs (`PUT /configs`, "Applying a change" in docs/design/android-vpn.md): its `tun` block says `enable: false`.
+         * The core opens the tun itself on the VpnService's descriptor (main.go, tunhook), so mihomo must not open a second one on it, exactly as main.go
+         * switches the tun off in its own `hub.ApplyConfig`. Everything else is the same as for a start.
+         */
+        val reload: Boolean = false,
     )
 
     /** The level of the core's log while "Detailed log" is off: warnings and errors only (the app's own `protect:` lines are written whatever the level). */
@@ -101,7 +107,7 @@ object VpnConfig {
         root["log-level"] = logLevel(root["log-level"], options.detailedLog)
         root["disable-keep-alive"] = true
         root["tun"] = linkedMapOf<Any?, Any?>(
-            "enable" to true,
+            "enable" to !options.reload,
             "stack" to STACK,
             "file-descriptor" to options.tunFd,
             "auto-route" to false,

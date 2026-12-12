@@ -1193,7 +1193,7 @@ test('events of the engine: the app knows the same topics as the engine, asks fo
   // Each topic runs the fetch its screen runs, with the address of the live connection; the rules are fetched now, the update checked now.
   const runner = read(path.join(KOTLIN, 'EngineEventRunner.kt'));
   for (const text of ['VpnSync.fetchProfile(app, base)', 'VpnSync.fetchApps(app, base)', 'SkipRulesSync.fetch(app, base, force = true)', 'updater.check(base, force = true)',
-    'PowerCounters.engineEvent(event.topic)', 'VpnApply.onNewData(VpnRuntime.running, screenOn(app))', 'PowerCounters.onScreenOff']) {
+    'PowerCounters.engineEvent(event.topic)', 'VpnApply.onNewData(VpnRuntime.running, screenOn(app), what)', 'MihomoVpnService.reload(app)', 'VpnApply.onReloadFailed(VpnRuntime.running, screenOn(app))', 'PowerCounters.onScreenOff']) {
     assert.ok(runner.includes(text), `EngineEventRunner.kt lacks ${text}`);
   }
   assert.doesNotMatch(runner, /refresh = true|fetchProfile\(app, base, true/, 'no forced refresh of the subscription: the engine just did it');

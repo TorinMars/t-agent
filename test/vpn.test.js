@@ -10,7 +10,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const express = require('express');
 const Database = require('better-sqlite3');
-const { createVpn, VpnError, fetchProfileDefault, checkUrl, hintOf, inspectProfile, LIMITS, UPDATE_HOURS, DEFAULT_HOURS, contentKeyOf, CONTENT_SECTIONS } = require('../services/vpn');
+const { createVpn, VpnError, fetchProfileDefault, checkUrl, hintOf, inspectProfile, LIMITS, UPDATE_HOURS, DEFAULT_HOURS, contentKeyOf, CONTENT_SECTIONS, summarizeChange, CHANGES_KEPT } = require('../services/vpn');
 const { createVpnRouter, createVpnAppsRouter, createVpnAppConfigRouter, createVpnProfileRouter, createLimiter } = require('../routes/vpn');
 const { createPhoneAppsMainOnly } = require('../middleware/phone-apps-main-only');
 const { decryptToken } = require('../lib/token-crypto');
@@ -80,13 +80,13 @@ test('saving: the address is stored encrypted, the page view has a hint only, an
   const stub = await provider(sends(PROFILE));
   try {
     const { db, service, changes } = make();
-    assert.deepEqual(service.view(OWNER), { has_subscription: false, subscription_hint: '', update_hours: 1, apps: { mode: 'all', count: 0 }, profile: { updated_at: null, proxies: 0, groups: [], error: null }, token: { has_token: false, created_at: null } });
+    assert.deepEqual(service.view(OWNER), { has_subscription: false, subscription_hint: '', update_hours: 1, apps: { mode: 'all', count: 0 }, profile: { updated_at: null, proxies: 0, groups: [], error: null, changes: [] }, token: { has_token: false, created_at: null } });
     const address = `${stub.base}/sub/abcdef-1234`;
     const saved = await service.save(OWNER, { subscription_url: address, update_hours: 12 });
     assert.equal(saved.has_subscription, true);
     assert.equal(saved.update_hours, 12);
     assert.equal(saved.subscription_hint, `${stub.base}/…1234`);
-    assert.deepEqual(saved.profile, { updated_at: 1_000_000, proxies: 2, groups: ['Proxy', 'Auto'], error: null });
+    assert.deepEqual(saved.profile, { updated_at: 1_000_000, proxies: 2, groups: ['Proxy', 'Auto'], error: null, changes: [] });
     assert.deepEqual(changes, ['vpn'], 'the sync is told once');
     const everything = JSON.stringify(saved);
     assert.ok(!everything.includes('abcdef') && !everything.includes('hunter2'), 'the view holds neither the address nor the profile');
@@ -118,7 +118,7 @@ test('saving: the address is stored encrypted, the page view has a hint only, an
 
     const cleared = await service.save(OWNER, { subscription_url: '' });
     assert.equal(cleared.has_subscription, false);
-    assert.deepEqual(cleared.profile, { updated_at: null, proxies: 0, groups: [], error: null });
+    assert.deepEqual(cleared.profile, { updated_at: null, proxies: 0, groups: [], error: null, changes: [] });
     assert.equal(rawRow(db, `vpn:${OWNER}`), undefined);
     assert.equal(rawRow(db, `vpn_profile_v1:${OWNER}`), undefined, 'the cached profile goes with the address');
     await assert.rejects(service.refresh(OWNER), error => error.statusCode === 404 && error.code === 'VPN_NO_SUBSCRIPTION');
@@ -938,4 +938,118 @@ test('the update of the phone (?refresh=1) takes the newest text whatever the ke
   clock.now += 60_000;
   await service.refresh(OWNER);
   assert.equal(told.length, 2, 'a node: an event');
+});
+
+// ---- What changed ("What changed" in docs/design/android-vpn.md) ----
+const SECRETS = ['made-up-1', 'made-up-2', 'made-up-3', '192.0.2.', 'HK 01', 'JP 01', 'HK 02', 'Renamed', 'nodes.example.test', 'rules.example.test', 'DOMAIN-SUFFIX'];
+const assertNoSecrets = (value, label) => {
+  const text = JSON.stringify(value);
+  for (const secret of SECRETS) assert.ok(!text.includes(secret), `${label}: "${secret}" must not be in ${text}`);
+};
+
+test('the change summary: which sections changed with their sizes; for the proxies counts only, and whether only the names moved', () => {
+  const summary = (text, at = 5) => summarizeChange(BASE, text, at);
+  assert.deepEqual(summary(BASE), { at: 5, sections: [], counts: {} }, 'no change of content: no section');
+
+  // A rule only: the section and its sizes, no proxy detail.
+  const rule = summary(BASE.replace('  - DOMAIN-SUFFIX,b.example,DIRECT\n', ''));
+  assert.deepEqual(rule, { at: 5, sections: ['rules'], counts: { rules: [3, 2] } });
+
+  // Only the names of the proxies moved (and the group that lists them): renamed, names only, nothing added or removed.
+  const renamed = summary(BASE.replaceAll('"HK 01"', '"Renamed HK 01 (3 GB left)"').replaceAll('"JP 01"', '"Renamed JP 01 (3 GB left)"'));
+  assert.deepEqual(renamed.sections, ['proxies', 'proxy-groups']);
+  assert.deepEqual(renamed.counts, { proxies: [2, 2], 'proxy-groups': [1, 1] });
+  assert.deepEqual(renamed.proxies, { added: 0, removed: 0, changed: 0, renamed: 2, names_only: true, reordered: false, fields: {} });
+
+  // A server and a password changed under the same name: changed, the fields named (not their values).
+  const moved = summary(BASE.replace('192.0.2.1', '192.0.2.77').replace('password: "made-up-1"', 'password: "made-up-3"'));
+  assert.deepEqual(moved.sections, ['proxies']);
+  assert.deepEqual(moved.proxies, { added: 0, removed: 0, changed: 1, renamed: 0, names_only: false, reordered: false, fields: { password: 1, server: 1 } });
+
+  // One removed, one added with other fields, one renamed.
+  const mixed = summary([
+    'proxies:',
+    '  - { name: "HK 02", type: ss, server: 192.0.2.40, port: 8388, cipher: aes-128-gcm, password: "made-up-3" }',
+    '  - { name: "Renamed JP", type: ss, server: 192.0.2.2, port: 8388, cipher: aes-128-gcm, password: "made-up-2" }',
+    '  - { name: "HK 03", type: ss, server: 192.0.2.41, port: 8388, cipher: aes-128-gcm, password: "made-up-3" }',
+    'proxy-groups:', '  - { name: Proxy, type: select, proxies: ["HK 02", "Renamed JP", "HK 03"] }',
+    'proxy-providers:', '  extra: { type: http, url: "https://nodes.example.test/a", path: ./extra.yaml, interval: 3600 }',
+    'rule-providers:', '  ads: { type: http, behavior: domain, url: "https://rules.example.test/ads.yaml", path: ./ads.yaml, interval: 86400 }',
+    'rules:', '  - DOMAIN-SUFFIX,a.example,Proxy', '  - DOMAIN-SUFFIX,b.example,DIRECT', '  - MATCH,Proxy', '',
+  ].join('\n'));
+  assert.deepEqual(mixed.proxies, { added: 2, removed: 1, changed: 0, renamed: 1, names_only: false, reordered: false, fields: {} });
+  assert.deepEqual(mixed.counts.proxies, [2, 3]);
+
+  // The same proxies in another order: reordered.
+  const order = summary(BASE.replace(/(  - \{ name: "HK 01".*\n)(  - \{ name: "JP 01".*\n)/, '$2$1'));
+  assert.deepEqual(order.sections, ['proxies']);
+  assert.deepEqual(order.proxies, { added: 0, removed: 0, changed: 0, renamed: 0, names_only: false, reordered: true, fields: {} });
+
+  // Providers; a section removed.
+  assert.deepEqual(summary(BASE.replace('nodes.example.test/a', 'nodes.example.test/b')).sections, ['proxy-providers']);
+  assert.deepEqual(summary(BASE.replace('rule-providers:\n  ads: { type: http, behavior: domain, url: "https://rules.example.test/ads.yaml", path: ./ads.yaml, interval: 86400 }\n', '')).counts, { 'rule-providers': [1, 0] });
+
+  // Never a name, a server, a key or a rule text.
+  for (const [label, value] of Object.entries({ rule, renamed, moved, mixed, order })) assertNoSecrets(value, label);
+
+  // Text that is not a map is a change that cannot be read.
+  assert.deepEqual(summarizeChange('a: [unclosed', BASE, 7), { at: 7, sections: [], counts: {}, unreadable: true });
+});
+
+test('the change summary is kept in the cache and shown in the view: only a change of the content, the last 20, through a failed fetch, and no secrets', async () => {
+  let body = BASE;
+  let fail = false;
+  const { service, clock, db } = make({ fetchProfile: async () => (fail ? { status: 503, body: Buffer.from('') } : { status: 200, body: Buffer.from(body) }) });
+  const cacheOf = () => JSON.parse(decryptToken(rawRow(db, `vpn_profile_v1:${OWNER}`).value, SECRET));
+  await service.save(OWNER, { subscription_url: ADDRESS });
+  assert.deepEqual(service.view(OWNER).profile.changes, [], 'the first copy is not a change');
+  assert.deepEqual(cacheOf().changes, []);
+
+  // A quiet change (comment, dns, log level) is not a change of the content.
+  body = BASE.replace('log-level: info', 'log-level: warning').replace('# generated for made-up-user', '# 3 GB left');
+  clock.now += 3600_000;
+  await service.refresh(OWNER);
+  assert.deepEqual(service.view(OWNER).profile.changes, []);
+
+  // A rename of every proxy: one record, with the time of the fetch.
+  body = BASE.replaceAll('"HK 01"', '"HK 01 (7 days left)"').replaceAll('"JP 01"', '"JP 01 (7 days left)"');
+  clock.now += 3600_000;
+  await service.refresh(OWNER);
+  let changes = service.view(OWNER).profile.changes;
+  assert.equal(changes.length, 1);
+  assert.equal(changes[0].at, clock.now);
+  assert.deepEqual(changes[0].sections, ['proxies', 'proxy-groups']);
+  assert.equal(changes[0].proxies.names_only, true);
+  assert.equal(changes[0].proxies.renamed, 2);
+  assert.deepEqual(Object.keys(cacheOf()).sort(), ['changes', 'checked_at', 'content_key', 'error', 'groups', 'proxies', 'sha256', 'text', 'updated_at', 'url_hash']);
+
+  // A failed fetch keeps the records.
+  fail = true;
+  clock.now += 3600_000;
+  await service.refresh(OWNER);
+  assert.equal(service.view(OWNER).profile.changes.length, 1, 'kept through a failure');
+  assert.equal(service.view(OWNER).profile.error !== null, true);
+  fail = false;
+
+  // 25 more changes: the last 20 stay, oldest first.
+  for (let index = 0; index < 25; index++) {
+    body = BASE.replace('  - MATCH,Proxy', `  - MATCH,Proxy\n  - DOMAIN-SUFFIX,n${index}.example,DIRECT`);
+    clock.now += 3600_000;
+    await service.refresh(OWNER);
+  }
+  changes = service.view(OWNER).profile.changes;
+  assert.equal(changes.length, CHANGES_KEPT);
+  assert.deepEqual(changes.map(entry => entry.at), [...changes.map(entry => entry.at)].sort((a, b) => a - b));
+  assert.equal(changes.at(-1).at, clock.now);
+  assertNoSecrets(service.view(OWNER), 'the view');
+
+  // A value of the cache is cut to the known shape on its way out (an old or damaged cache cannot put anything else on the page).
+  const damaged = cacheOf();
+  damaged.changes = [{ at: 1, sections: ['rules', 'secret-section'], counts: { rules: [1, 2], other: [9, 9] }, proxies: { added: 1, fields: { server: 2, 'bad key!': 1 }, leak: 'made-up-1' }, extra: 'made-up-2' }, 'text', null, { at: 'x' }];
+  syncStore.writeState(db, `vpn_profile_v1:${OWNER}`, damaged, SECRET);
+  assert.deepEqual(service.view(OWNER).profile.changes, [{
+    at: 1, sections: ['rules'], counts: { rules: [1, 2] },
+    proxies: { added: 1, removed: 0, changed: 0, renamed: 0, names_only: false, reordered: false, fields: { server: 2 } },
+  }]);
+  assertNoSecrets(service.view(OWNER).profile.changes, 'a damaged cache');
 });

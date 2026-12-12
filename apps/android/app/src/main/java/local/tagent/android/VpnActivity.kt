@@ -54,6 +54,8 @@ class VpnActivity : AppCompatActivity() {
         /** The lines of the log shown on the screen itself; View log shows the last 200. */
         private const val LOG_LINES_SHORT = 6
         private const val STATE_REVEALED = "subscription_revealed"
+        /** How many of the engine's recorded changes of the profile the screen lists. */
+        private const val SHOWN_CHANGES = 5
     }
 
     private lateinit var list: LinearLayout
@@ -513,6 +515,7 @@ class VpnActivity : AppCompatActivity() {
         val engineLine = if (fetched == null) getString(R.string.vpn_subscription_engine_never) else getString(R.string.vpn_subscription_engine_value, view.proxies, view.groups, fetched)
         val engine = row(getString(R.string.vpn_subscription_engine), engineLine + (view.error?.let { "\n" + getString(R.string.vpn_subscription_engine_error, it) } ?: ""), box)
         if (view.error != null) engine.subtitle.setTextColor(getColor(R.color.error))
+        row(getString(R.string.vpn_subscription_changes), changesText(view.changes), box)
         row(getString(R.string.vpn_subscription_hours), hoursText(view.updateHours), box) { chooseHours(view.updateHours) }
         val made = view.tokenCreatedMs?.let { getString(R.string.vpn_profile_address_made, DateUtils.formatDateTime(this, it, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH)) }
         val address = row(getString(R.string.vpn_profile_address), listOfNotNull(made, getString(R.string.vpn_profile_address_detail)).joinToString("\n"), box) { makeToken() }
@@ -522,6 +525,32 @@ class VpnActivity : AppCompatActivity() {
         if (view.tokenMade) row(getString(R.string.vpn_profile_address_remove), null, box) { removeToken() }
         val remove = row(getString(R.string.vpn_subscription_remove), null, box) { confirmRemoveSubscription() }
         remove.title.setTextColor(getColor(R.color.error))
+    }
+
+    /** The newest changes of the engine's copy of the profile, one line each (counts only: the engine keeps no name, server or key). */
+    private fun changesText(changes: List<Subscription.Change>): String {
+        if (changes.isEmpty()) return getString(R.string.vpn_subscription_changes_none)
+        val now = System.currentTimeMillis()
+        val lines = changes.takeLast(SHOWN_CHANGES).reversed().map { change ->
+            val parts = ArrayList<String>()
+            for (section in change.sections) {
+                val text = when (section) {
+                    "proxies" -> change.proxies?.let { proxyText(it) } ?: getString(R.string.vpn_change_proxies_plain)
+                    "proxy-groups" -> getString(R.string.vpn_change_groups)
+                    "rules" -> getString(R.string.vpn_change_rules)
+                    else -> getString(R.string.vpn_change_providers)
+                }
+                if (text !in parts) parts.add(text)
+            }
+            getString(R.string.vpn_subscription_change_line, DateUtils.getRelativeTimeSpanString(change.atMs, now, DateUtils.MINUTE_IN_MILLIS).toString(), parts.joinToString(", "))
+        }
+        return (listOf(getString(R.string.vpn_subscription_changes_total, changes.size)) + lines).joinToString("\n")
+    }
+
+    private fun proxyText(proxies: Subscription.ProxyChange) = when {
+        proxies.namesOnly -> getString(R.string.vpn_change_names_only, proxies.renamed)
+        proxies.reordered -> getString(R.string.vpn_change_reordered)
+        else -> getString(R.string.vpn_change_proxies, proxies.added, proxies.removed, proxies.changed, proxies.renamed)
     }
 
     private fun hoursText(hours: Int) = when (hours) {
@@ -693,7 +722,7 @@ class VpnActivity : AppCompatActivity() {
         if (VpnEngine.shouldRefresh(store.fetchedMs, System.currentTimeMillis())) update(refresh = false)
     }
 
-    /** Asks the engine for the profile: `refresh` (the Update button) makes the engine fetch the subscription first. A changed profile restarts a running VPN. */
+    /** Asks the engine for the profile: `refresh` (the Update button) makes the engine fetch the subscription first. A changed profile is taken into a running VPN in place, or restarts it. */
     private fun update(refresh: Boolean = true) {
         val address = base
         if (address == null) {
@@ -707,7 +736,8 @@ class VpnActivity : AppCompatActivity() {
         build()
         VpnSync.fetchProfile(this, address, refresh) { result ->
             updating = false
-            if (result is VpnEngine.ProfileResult.Updated && VpnRuntime.running) MihomoVpnService.restart(this)
+            // In place when the core can take it, otherwise a restart now (the person is on this screen and asked).
+            if (result is VpnEngine.ProfileResult.Updated && VpnRuntime.running) MihomoVpnService.reload(this, restartIfFails = true)
             profileNote = when (result) {
                 is VpnEngine.ProfileResult.Failed -> Words.vpnProfile(this, result.reason, store.profile != null, result.main)
                 else -> null

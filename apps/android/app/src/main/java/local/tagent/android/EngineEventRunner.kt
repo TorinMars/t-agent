@@ -44,8 +44,9 @@ object EngineEventRunner {
 }
 
 /**
- * Applies a new profile or app list to a running VPN by the rule of [VpnApply] ("Applying a change" in docs/design/android-vpn.md): at once with the screen
- * off; with the screen on it is kept pending (the VPN screen says so, with "Apply now") until the screen goes off. The screen's going off is the broadcast
+ * Applies a new profile or app list to a running VPN by the rule of [VpnApply] ("Applying a change" in docs/design/android-vpn.md): a profile is taken into
+ * the running core in place at once ([MihomoVpnService.reload]); the app list, and a profile that a reload cannot take, restart the tunnel: at once with the
+ * screen off; with the screen on it is kept pending (the VPN screen says so, with "Apply now") until the screen goes off. The screen's going off is the broadcast
  * PowerCounters already receives (no polling, no timer). A VPN that is off reads the new data at its next start, and every start clears what is pending.
  */
 object VpnApplier {
@@ -57,13 +58,40 @@ object VpnApplier {
     /** A new profile or app list was kept on the phone (an event's fetch). */
     fun newData(context: Context, what: VpnApply.Pending) {
         val app = context.applicationContext
-        when (VpnApply.onNewData(VpnRuntime.running, screenOn(app))) {
+        when (VpnApply.onNewData(VpnRuntime.running, screenOn(app), what)) {
+            // A new profile is taken into the running core in place; when that cannot be done the service comes back to [reloadFailed].
+            VpnApply.Decision.RELOAD -> MihomoVpnService.reload(app)
             VpnApply.Decision.RESTART -> restart(app)
             VpnApply.Decision.WAIT -> {
                 VpnRuntime.setPendingApply(VpnApply.merge(VpnRuntime.pendingApply, what))
                 watchScreen(app)
             }
             VpnApply.Decision.NOTHING -> VpnRuntime.setPendingApply(null)
+        }
+    }
+
+    /** The running core has the new profile (a reload): what waited for the profile is done. May be called on any thread. */
+    fun reloaded() {
+        VpnRuntime.setPendingApply(VpnApply.afterReload(VpnRuntime.pendingApply))
+    }
+
+    /**
+     * The new profile could not be taken in place: it is applied by a restart, by the rule of [VpnApply.onReloadFailed] (at once with the screen off, otherwise it
+     * waits for the screen to go off or "Apply now"), or at once when the person asked on the VPN screen ([restartNow]). May be called on any thread.
+     */
+    fun reloadFailed(context: Context, restartNow: Boolean = false) {
+        val app = context.applicationContext
+        if (restartNow) {
+            if (VpnRuntime.running) restart(app)
+            return
+        }
+        when (VpnApply.onReloadFailed(VpnRuntime.running, screenOn(app))) {
+            VpnApply.Decision.RESTART -> restart(app)
+            VpnApply.Decision.WAIT -> {
+                VpnRuntime.setPendingApply(VpnApply.merge(VpnRuntime.pendingApply, VpnApply.Pending.PROFILE))
+                watchScreen(app)
+            }
+            else -> VpnRuntime.setPendingApply(null)
         }
     }
 

@@ -34,6 +34,18 @@ sealed class BallEvent {
     /** Held still: the ball can now be moved anywhere ([Move], [Drop]). */
     object LongPress : BallEvent()
 
+    /**
+     * Held still: the fan of all actions opens ([TouchPlan.fan]; "The long-press fan" in docs/design/android-floating-ball.md) with the finger at (x, y).
+     * The same touch goes on: [FanMove] and then [FanEnd], or [BallTouch.fanToTool] / [BallTouch.fanToMove].
+     */
+    data class FanOpen(val x: Float, val y: Float) : BallEvent()
+
+    /** The finger of the open fan is at (x, y). */
+    data class FanMove(val x: Float, val y: Float, val t: Long) : BallEvent()
+
+    /** The finger of the open fan was lifted at (x, y); `cancelled`: the system took the touch away. */
+    data class FanEnd(val x: Float, val y: Float, val t: Long, val cancelled: Boolean) : BallEvent()
+
     /** The finger of the move mode is at (x, y). */
     data class Move(val x: Float, val y: Float) : BallEvent()
 
@@ -72,8 +84,11 @@ data class Reach(val left: Float?, val right: Float?, val up: Float?, val down: 
     }
 }
 
-/** What one touch needs from the assignment and the screen: the [Recognition] and the long thresholds. */
-data class TouchPlan(val recognition: Recognition, val reach: Reach)
+/**
+ * What one touch needs from the assignment and the screen: the [Recognition] and the long thresholds, and whether the long press opens the fan of all actions
+ * ([fan], the switch "Long press shows all actions") or moves the ball as before.
+ */
+data class TouchPlan(val recognition: Recognition, val reach: Reach, val fan: Boolean = false)
 
 /**
  * The swipes ("Gestures" in docs/design/android-floating-ball.md): a lift within [CANCEL_DP] of where the finger touched does nothing (the way to change
@@ -182,7 +197,9 @@ object SwipeRules {
  * - A finger that stays [Config.holdMs] in the sideways region, beyond the cancel zone, is the hold ([BallEvent.ToolStart], then [BallEvent.ToolMove]
  *   and [BallEvent.ToolEnd]): only when the hold does something ([Recognition.holdTool]); else a held sideways drag stays a swipe. Leaving the region
  *   starts the clock again.
- * - Held still for [Config.longPressMs] (within [Config.holdSlop]) is [BallEvent.LongPress], then [BallEvent.Move] and [BallEvent.Drop].
+ * - Held still for [Config.longPressMs] (within [Config.holdSlop]) is [BallEvent.LongPress], then [BallEvent.Move] and [BallEvent.Drop]; with
+ *   [TouchPlan.fan] it is [BallEvent.FanOpen] instead, then [BallEvent.FanMove] and [BallEvent.FanEnd]: the finger stays down on the fan, and a stay-down
+ *   button hands the same touch on to the tool ([fanToTool]) or to the ball's move ([fanToMove]).
  * - A tap (a lift within [Config.slop], before the long press): nothing when neither tap does something; at once when the double tap does nothing;
  *   else it waits [Config.doubleTapMs] for a second one (two: the double tap; one: the tap, told at the wait's end, or at once when the second touch
  *   turns into something else). A wait for a tap that does nothing schedules no timer.
@@ -200,7 +217,7 @@ class BallTouch(private val config: Config) {
         val holdMs: Long = SwipeRules.HOLD_MS,
     )
 
-    private enum class Phase { IDLE, DOWN, SWIPE, TOOL, MOVING }
+    private enum class Phase { IDLE, DOWN, SWIPE, TOOL, MOVING, FAN }
 
     private var phase = Phase.IDLE
     private var plan = TouchPlan(BallGestures.recognition(GestureAssignment.DEFAULT), Reach.NONE)
@@ -262,6 +279,7 @@ class BallTouch(private val config: Config) {
             Phase.SWIPE -> out += swipeMove(x, y, t)
             Phase.TOOL -> out += BallEvent.ToolMove(x, y, t)
             Phase.MOVING -> out += BallEvent.Move(x, y)
+            Phase.FAN -> out += BallEvent.FanMove(x, y, t)
             Phase.IDLE -> Unit
         }
         if (phase != Phase.IDLE) { lastX = x; lastY = y }
@@ -281,6 +299,7 @@ class BallTouch(private val config: Config) {
             }
             Phase.TOOL -> out += BallEvent.ToolEnd(x, y, t, cancelled = false)
             Phase.MOVING -> out += BallEvent.Drop(x, y, cancelled = false)
+            Phase.FAN -> out += BallEvent.FanEnd(x, y, t, cancelled = false)
             Phase.IDLE -> Unit
         }
         phase = Phase.IDLE
@@ -295,6 +314,7 @@ class BallTouch(private val config: Config) {
             Phase.SWIPE -> out += BallEvent.SwipeEnd(null, cancelled = true)
             Phase.TOOL -> out += BallEvent.ToolEnd(lastX, lastY, t, cancelled = true)
             Phase.MOVING -> out += BallEvent.Drop(lastX, lastY, cancelled = true)
+            Phase.FAN -> out += BallEvent.FanEnd(lastX, lastY, t, cancelled = true)
             else -> Unit
         }
         phase = Phase.IDLE
@@ -309,9 +329,14 @@ class BallTouch(private val config: Config) {
         when (phase) {
             Phase.DOWN -> if (still && t - downAt >= config.longPressMs) {
                 out += firstTapIfWaiting()
-                phase = Phase.MOVING
-                out += BallEvent.LongPress
-                out += BallEvent.Move(lastX, lastY)
+                if (plan.fan) {
+                    phase = Phase.FAN
+                    out += BallEvent.FanOpen(lastX, lastY)
+                } else {
+                    phase = Phase.MOVING
+                    out += BallEvent.LongPress
+                    out += BallEvent.Move(lastX, lastY)
+                }
             }
             Phase.SWIPE -> if (plan.recognition.holdTool && sidewaysSince?.let { t - it >= config.holdMs } == true) {
                 phase = Phase.TOOL
@@ -328,6 +353,26 @@ class BallTouch(private val config: Config) {
             else -> Unit
         }
         return out
+    }
+
+    /**
+     * The open fan's stay-down button "Select and capture" was chosen: the same touch is the select tool from here ([BallEvent.ToolStart], then
+     * [BallEvent.ToolMove] and [BallEvent.ToolEnd] as after "pull out and hold"). Nothing when no fan is open.
+     */
+    fun fanToTool(t: Long): List<BallEvent> {
+        if (phase != Phase.FAN) return emptyList()
+        phase = Phase.TOOL
+        return listOf(BallEvent.ToolStart(lastX, lastY), BallEvent.ToolMove(lastX, lastY, t))
+    }
+
+    /**
+     * The open fan's stay-down button "Place the ball" was chosen: the same touch is the ball's move from here ([BallEvent.LongPress], then
+     * [BallEvent.Move] and [BallEvent.Drop]); the lift ends it. Nothing when no fan is open.
+     */
+    fun fanToMove(): List<BallEvent> {
+        if (phase != Phase.FAN) return emptyList()
+        phase = Phase.MOVING
+        return listOf(BallEvent.LongPress, BallEvent.Move(lastX, lastY))
     }
 
     private fun tap(t: Long): List<BallEvent> {
@@ -684,6 +729,24 @@ class FloatBallSettings(private val store: KeyValueStore) {
         for (size in BallSize.entries) store.remove(size.key)
     }
 
+    /**
+     * The switch "Long press shows all actions" ("The long-press fan" in docs/design/android-floating-ball.md): on by default; off keeps the long press as the
+     * ball's move mode. Per device like the ball's other settings (it is how this phone's ball answers this person's thumb).
+     */
+    var fanOnLongPress: Boolean
+        get() = store.getBoolean(KEY_FAN, true)
+        set(value) = store.putBoolean(KEY_FAN, value)
+
+    /** The switch "Show gesture hints on the fan": on by default; the label of a button then also names the gesture that does the same. */
+    var fanHints: Boolean
+        get() = store.getBoolean(KEY_FAN_HINTS, true)
+        set(value) = store.putBoolean(KEY_FAN_HINTS, value)
+
+    /** How many times the fan has opened on this phone (counted up to [FanRules.TEACH_OPENINGS]): the first openings show every label for a moment. */
+    var fanOpened: Int
+        get() = store.getString(KEY_FAN_OPENED)?.toIntOrNull()?.coerceAtLeast(0) ?: 0
+        set(value) = store.putString(KEY_FAN_OPENED, value.coerceIn(0, FanRules.TEACH_OPENINGS).toString())
+
     /** The keys of the forms (v2.231 to v2.238, removed on 2026-12-10): the one-time hints of the Wheel and the Normal form. The form itself was never stored. */
     fun dropOldKeys() {
         for (key in OLD_KEYS) store.remove(key)
@@ -696,6 +759,11 @@ class FloatBallSettings(private val store: KeyValueStore) {
         const val KEY_HOME = "tagent.floatball.home"
         /** The key keeps the name of the status dot it replaced (v2.236), so a person's choice survives the update. */
         const val KEY_STATUS_EDGE = "tagent.floatball.statusDot"
+
+        /** The fan of the long press: its two switches (booleans, on when absent) and how many times it opened (whole number in text). */
+        const val KEY_FAN = "tagent.floatball.fan"
+        const val KEY_FAN_HINTS = "tagent.floatball.fanHints"
+        const val KEY_FAN_OPENED = "tagent.floatball.fanOpened"
 
         /** The keys of the three parts of the status (VPN, notifications, skipping ads): booleans, on when absent. */
         const val KEY_STATUS_VPN = "tagent.floatball.statusVpn"

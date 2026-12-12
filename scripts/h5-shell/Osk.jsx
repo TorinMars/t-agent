@@ -43,6 +43,9 @@ const feel = (key, d) => withFeel(m => m.feel(key, d));
 // Only the haptic tick, for the key row of the bottom bar (Terminal.jsx `KeyBar`) and Settings → Sound and vibration (`strength`: the one to play, else this
 // device's choice; "Vibration on key taps" in docs/design/key-haptics.md).
 export const keyTick = strength => withFeel(m => m.tick(strength));
+// A pattern of vibrations and pauses in ms (key-feedback.mjs `buzz`): the study bubble's double buzz, its finished word and finished round ("Haptics" in
+// docs/design/study-spelling.md).
+export const keyBuzz = steps => withFeel(m => m.buzz(steps));
 
 // `start`: the grid column of the first key (2 indents the row by half a key); without it the keys follow the ones before them.
 export const chars = (text, start) => Array.from(text).map((ch, index) => ({ ch, col: index === 0 ? start : undefined }));

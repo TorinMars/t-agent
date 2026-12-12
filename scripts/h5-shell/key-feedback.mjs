@@ -12,7 +12,7 @@
 // Like the screen chunks, this chunk names the modules of the first screen (shell-core.mjs), so local-keys.mjs, which key-haptics.mjs reads the
 // setting through, stays in the one shared chunk of the first screen instead of a small chunk of its own (test/page-bundles.test.js).
 import './shell-core.mjs';
-import { appHaptic, durationOf, hapticKind, normalizeStrength, readStrength } from './key-haptics.mjs';
+import { appHaptic, capStrength, durationOf, hapticKind, normalizeStrength, readStrength } from './key-haptics.mjs';
 
 let iosSwitch = null;
 function hapticSwitch() {
@@ -55,6 +55,26 @@ export function tick(strength = readStrength()) {
     label.click();
     if (had && document.activeElement !== had && typeof had.focus === 'function') had.focus({ preventScroll: true });
     return 'switch';
+  } catch { return null; }
+}
+
+// A pattern of the study bubble ("Haptics" in docs/design/study-spelling.md): `steps` are milliseconds, vibration first, then a pause, and so on (the
+// Vibration API's own pattern). Played at the device's strength but never stronger than Medium, and not at all when the strength is Off. Where the device
+// takes a pattern (Android) it is one call; where it can only tick (the iPhone app, an iPhone's switch) every vibration step is one tick at its start.
+// Answers how it was played ('vibrate', 'app', 'switch') or null.
+export function buzz(steps, strength = readStrength()) {
+  try {
+    if (!durationOf(strength) || !Array.isArray(steps) || !steps.length) return null;
+    if (kind === null) kind = hapticKind();
+    if (kind === 'vibrate') { navigator.vibrate(steps); return 'vibrate'; }
+    if (kind !== 'app' && kind !== 'switch') return null;
+    const capped = capStrength(strength);
+    let at = 0;
+    steps.forEach((ms, index) => {
+      if (index % 2 === 0) { if (at === 0) tick(capped); else setTimeout(() => tick(capped), at); }
+      at += ms;
+    });
+    return kind;
   } catch { return null; }
 }
 

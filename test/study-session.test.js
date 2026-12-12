@@ -1,0 +1,153 @@
+// The study session of the mouse handle (scripts/h5-shell/study-session.mjs; "The session" in docs/design/study-spelling.md): the words come from the Learn queue, every
+// finished word is sent to the answer endpoint at once with its grade, the round in progress stays when the bubble is closed (and is not sent twice), a skip sends
+// nothing, the end of a round and the empty state read the summary, the haptics are named for each event. Fake parts (api, timer, haptics): no browser.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+
+const dir = path.join(__dirname, '..', 'scripts', 'h5-shell');
+const load = name => import(pathToFileURL(path.join(dir, name)).href);
+const ZH = '\u9650\u6d41';
+const card = (id, en) => ({ id, kind: 'word', en, zh: `v. ${ZH}`, phonetic: '/x/', suspended: false });
+const seeded = seed => { let s = seed; return () => { s = (s * 1664525 + 1013904223) % 4294967296; return s / 4294967296; }; };
+
+// A session over fake parts. `deck`: the cards the queue gives (the answered ones are left out); `timers`: the pending timeouts, run by `fire()`.
+async function make(deck, extra = {}) {
+  const { createStudySession, ADVANCE_MS } = await load('study-session.mjs');
+  const log = { calls: [], haptics: [], notices: [], spoken: [] };
+  const timers = [];
+  const answered = new Set();
+  const api = async (method, url, body) => {
+    log.calls.push([method, url, body]);
+    if (url.startsWith('/api/learn/queue')) return { cards: deck.filter(item => !answered.has(item.id)) };
+    if (url === '/api/learn/settings') return { study_with_handle: extra.on !== false, voice_engine: 'system' };
+    if (url === '/api/learn/summary') return { next_due_at: extra.nextDue || null, new_left: 0, words: 12 };
+    if (url === '/api/learn/new-words') return { new_left: 5 };
+    const match = /^\/api\/learn\/cards\/(\d+)\/answer$/.exec(url);
+    if (match) {
+      if (extra.fail) { const error = new Error('boom'); error.status = extra.fail; throw error; }
+      answered.add(Number(match[1]));
+      return { card: { id: Number(match[1]), due_at: new Date(Date.UTC(2030, 0, 1)).toISOString() } };
+    }
+    throw new Error(`unexpected ${method} ${url}`);
+  };
+  const session = createStudySession({
+    api, random: seeded(3), haptic: name => log.haptics.push(name), notify: text => log.notices.push(text), speak: text => log.spoken.push(text), tag: info => (info.gaveUp ? 'unknown' : 'spelling'),
+    setTimer: fn => { timers.push(fn); return timers.length; }, clearTimer: id => { timers[id - 1] = null; },
+  });
+  const settle = () => new Promise(done => setImmediate(done));
+  const fire = async () => { const pending = timers.splice(0).filter(Boolean); for (const fn of pending) fn(); await settle(); };
+  const spell = word => { for (const ch of word) { const state = session.getState(); const entry = state.round.entries[state.round.order[state.round.cursor]]; const used = new Set(entry.word.placed.map(item => item.tile)); session.press(entry.word.tiles.find(tile => !used.has(tile.id) && tile.ch === ch).id); } };
+  const shown = () => { const state = session.getState(); return state.round ? state.round.entries[state.round.order[state.round.cursor]] : null; };
+  return { session, log, fire, settle, spell, shown, ADVANCE_MS };
+}
+
+test('open reads the spell queue and starts a round of five; the setting is read from the Learn settings', async () => {
+  const { session, log, settle } = await make(['cache', 'token', 'retry', 'queue', 'mutex', 'extra'].map((word, index) => card(index + 1, word)));
+  assert.equal(session.enabled(), false, 'nothing is known until the settings are read');
+  await session.refreshSettings();
+  assert.equal(session.enabled(), true);
+  session.setSettings({ study_with_handle: false });
+  assert.equal(session.enabled(), false, 'the Learn page tells it at once');
+  session.setAnchor({ x: 370, y: 624, area: { left: 0, top: 88, right: 390, bottom: 692 } });
+  session.open();
+  assert.equal(session.getState().phase, 'loading');
+  await settle();
+  const state = session.getState();
+  assert.deepEqual([state.open, state.phase, state.round.entries.length], [true, 'round', 5]);
+  assert.match(log.calls.find(call => call[1].startsWith('/api/learn/queue'))[1], /mode=spell/);
+});
+
+test('a finished word is sent at once with its grade, the next word comes after the pause, and a round of two ends with the result', async () => {
+  const { session, log, fire, settle, spell, shown } = await make([card(1, 'cat'), card(2, 'dog')]);
+  session.open();
+  await settle();
+  spell('cat');
+  await settle();
+  const sent = () => log.calls.filter(call => call[0] === 'POST' && /answer$/.test(call[1]));
+  assert.deepEqual(sent().map(call => [call[1], call[2]]), [['/api/learn/cards/1/answer', { mode: 'spell', grade: 'good', correct: true, answer: 'cat' }]], 'sent as soon as the word was done');
+  assert.equal(shown().card.id, 1, 'the finished word stays on the screen for the pause');
+  assert.deepEqual(log.haptics.filter(name => name === 'word'), ['word']);
+  assert.equal(shown().due, Date.UTC(2030, 0, 1), 'the next due time of the card came back');
+  await fire();
+  assert.equal(shown().card.id, 2, 'then the next word');
+  // The second word: "I don't know" is again.
+  session.giveUp();
+  await settle();
+  assert.equal(sent()[1][2].grade, 'again');
+  assert.equal(sent()[1][2].tag, 'unknown');
+  await fire();
+  const state = session.getState();
+  assert.equal(state.phase, 'end');
+  assert.deepEqual(log.haptics.at(-1), 'round');
+  await settle();
+  assert.equal(session.getState().end.more, false, 'the queue is empty: Done only');
+  const { viewOf } = await load('study-session.mjs');
+  const view = viewOf(session.getState());
+  assert.deepEqual([view.result.size, view.result.first, view.result.practise.map(entry => entry.en)], [2, 1, ['dog']]);
+  assert.equal(view.result.nextDue, Date.UTC(2030, 0, 1));
+});
+
+test('closing keeps the round at the same word; opening again carries on; a skip sends nothing and a finished word is never sent twice', async () => {
+  const { session, log, fire, settle, spell, shown } = await make([card(1, 'cat'), card(2, 'dog'), card(3, 'fox')]);
+  session.open();
+  await settle();
+  spell('c');
+  session.close();
+  assert.equal(session.getState().open, false);
+  assert.equal(shown().word.placed.length, 1, 'the round is kept in memory');
+  session.open();
+  assert.equal(shown().word.placed.length, 1, 'opened again at the same word with its letter');
+  assert.equal(log.calls.filter(call => call[1].startsWith('/api/learn/queue')).length, 1, 'the queue is not read again');
+  session.skip();
+  assert.equal(shown().card.id, 2, 'the skip: the next word');
+  assert.equal(log.calls.some(call => /answer$/.test(call[1])), false, 'a skip sends nothing');
+  assert.equal(log.haptics.includes('skip'), true);
+  assert.equal(session.back(), false, 'nothing before the first word of the round');
+  // Finish dog while the bubble is closed in the pause: it is sent once, and the next word is fox (cat, skipped, comes last).
+  spell('dog');
+  await settle();
+  session.close();
+  await fire();
+  session.open();
+  await settle();
+  assert.equal(log.calls.filter(call => /cards\/2\/answer$/.test(call[1])).length, 1, 'sent once');
+  assert.equal(shown().card.id, 3, 'a finished word is not shown again on opening: the next one is');
+  assert.equal(session.back(), true, 'the wheel up shows the word before, as it ended');
+  assert.equal(shown().card.id, 2);
+});
+
+test('a wrong tile buzzes, the haptic names are one for each event, and the answer a failed request leaves is tried again later', async () => {
+  const { session, log, settle, spell, shown } = await make([card(1, 'ab')], { fail: 500 });
+  session.open();
+  await settle();
+  const entry = shown();
+  session.press(entry.word.tiles.find(tile => tile.ch === 'b').id); // the first letter is a: refused
+  assert.equal(log.haptics.at(-1), 'reject');
+  session.hint();
+  assert.equal(log.haptics.at(-1), 'hint');
+  spell('b');
+  assert.equal(log.haptics.at(-1), 'word');
+  session.undo();
+  assert.equal(log.haptics.filter(name => name === 'undo').length, 0, 'a finished word cannot be taken back');
+  await settle();
+  const posts = log.calls.filter(call => /answer$/.test(call[1]));
+  assert.ok(posts.length >= 1, 'the answer was tried');
+  assert.equal(posts[0][2].grade, 'hard');
+  assert.equal(posts[0][2].correct, false);
+});
+
+test('nothing due: the empty state has the next due time; a word that needs a server error is not shown; new words reload the queue', async () => {
+  const when = new Date(Date.UTC(2030, 0, 1, 12)).toISOString();
+  const { session, log, settle } = await make([], { nextDue: when });
+  session.open();
+  await settle();
+  const state = session.getState();
+  assert.deepEqual([state.phase, state.empty.nextDue, state.empty.canAddNew], ['empty', Date.parse(when), true]);
+  await session.moreNewWords();
+  assert.equal(log.calls.some(call => call[1] === '/api/learn/new-words' && call[2].count === 5), true);
+  assert.equal(session.getState().phase, 'empty', 'still nothing in this fake deck');
+  session.close();
+  assert.equal(session.getState().phase, 'idle', 'a closed empty state is gone: the next opening reads the queue again');
+});

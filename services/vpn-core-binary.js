@@ -10,6 +10,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const https = require('node:https');
+const { githubRequestOptions } = require('../lib/local-proxy');
 const zlib = require('node:zlib');
 const crypto = require('node:crypto');
 const { pipeline } = require('node:stream/promises');
@@ -45,7 +46,7 @@ function httpsRequest(urlValue, { headers = {} } = {}, redirects = 0) {
       reject(new CoreDownloadError('VPN_CORE_FETCH_HOST', 'The download was sent to an unexpected address'));
       return;
     }
-    const req = https.get(url, { headers: { 'User-Agent': 't-agent-vpn-core', Accept: 'application/octet-stream', ...headers }, timeout: TIMEOUT_MS }, res => {
+    const req = https.get(url, { headers: { 'User-Agent': 't-agent-vpn-core', Accept: 'application/octet-stream', ...headers }, timeout: TIMEOUT_MS, ...githubRequestOptions() }, res => {
       if ([301, 302, 303, 307, 308].includes(res.statusCode)) {
         res.resume();
         if (!res.headers.location || redirects >= MAX_REDIRECTS) { reject(new CoreDownloadError('VPN_CORE_FETCH_FAILED', 'GitHub redirected too many times')); return; }

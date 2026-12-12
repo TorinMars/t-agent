@@ -288,6 +288,7 @@ function runFile({ root, file, timeoutSec, graceMs = 3000, drainMs = 1500, env =
     delete childEnv.FORCE_COLOR;
     delete childEnv.NODE_TEST_CONTEXT;   // set when this runner itself runs inside `node --test` (its own test): the child must be a top-level run
     childEnv.TA_TEST_RUNNER_PID = String(process.pid); // read by the watchdog (scripts/test-watchdog.cjs)
+    if (childEnv.TA_AUTO_PROXY === undefined) childEnv.TA_AUTO_PROXY = '0'; // a server started by a test never looks for the local proxy app of this computer (lib/local-proxy.js)
     // `preload` (browser scripts only) goes in as `--require`, not NODE_OPTIONS: NODE_OPTIONS would reach every process the script starts.
     const nodeArgs = ['--test', '--test-reporter=spec', '--require', WATCHDOG, ...(preload ? ['--require', preload] : []), file];
     const child = spawn(process.execPath, nodeArgs, { cwd: root, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: childEnv });

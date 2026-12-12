@@ -1,4 +1,7 @@
 require('dotenv').config();
+// First of all, before any child process or request: an engine started without proxy variables uses the person's local proxy app (lib/local-proxy.js,
+// "Local proxy app" in docs/design/update-check-and-versions.md). NODE_ENV=test never looks.
+if (process.env.NODE_ENV !== 'test') require('./lib/local-proxy').applyAtStartSync();
 const express = require('express');
 const compression = require('compression');
 const session = require('express-session');

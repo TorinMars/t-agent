@@ -53,6 +53,21 @@ test('the T-Attention note about running sub-agents is translated, singular and 
   assert.equal(I18n.t('\u5907\u6ce8: Waiting for 3 sub-agents'), '\u5907\u6ce8\uff1a\u6b63\u5728\u7b49\u5f85 3 \u4e2a\u5b50\u667a\u80fd\u4f53', 'the page translates the first part before the text reaches the DOM');
 });
 
+test('the T-Attention note about background work is translated for every set of kinds', () => {
+  const I18n = load('zh');
+  const { waitingNote } = require('../plugins/listeners/claude/hook.js');
+  const keys = ['subagents', 'shells', 'tasks', 'monitors'];
+  for (let mask = 1; mask < 16; mask += 1) {
+    const counts = {};
+    keys.forEach((key, index) => { counts[key] = mask & (1 << index) ? index + 1 + (mask % 3) : 0; });
+    const text = I18n.t(`Note: ${waitingNote(counts)}`);
+    assert.ok(HAN.test(text), `${waitingNote(counts)} is translated`);
+    assert.doesNotMatch(text, /[A-Za-z]/, `${waitingNote(counts)} has no English left: ${text}`);
+    for (const key of keys) if (counts[key]) assert.ok(text.includes(String(counts[key])), 'the counts are kept');
+  }
+  assert.equal(I18n.t('Note: Waiting for background work: sub-agents 2, monitors 1'), '备注：正在等待后台工作：子智能体 2、监视器 1');
+});
+
 test('a prefix piece followed by a runtime message is translated, and the message is kept', () => {
   const I18n = load('zh');
   assert.equal(I18n.t('Cannot start the microphone: boom'), '无法启动麦克风：boom');

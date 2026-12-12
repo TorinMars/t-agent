@@ -31,7 +31,7 @@ vm.runInNewContext(fs.readFileSync(terminalPath, 'utf8'), {
   require(name) {
     if (name === '../lib/node-pty-runtime') return { repairSpawnHelperPermissions() {} };
     if (name === 'node-pty') return { spawn(shell, args, options) {
-      const pty = { options, input: [], killed: false,
+      const pty = { shell, options, input: [], killed: false,
         onData(fn) { this.data = fn; }, onExit(fn) { this.exit = fn; },
         write(text) { this.input.push(text); }, pause() {}, resume() {}, resize() {},
         kill() { this.killed = true; this.exit(); },
@@ -167,6 +167,41 @@ test('/clear keeps the binding: a new shell resumes the original conversation', 
   for (const id of [original, cleared, clearedAgain]) fs.rmSync(path.join(claudeFolder, id), { recursive: true, force: true });
   terminal.controlSession(task.id, 'close', row.terminal_id);
   assert.equal(subagentsOf(row.terminal_id), 0, 'a closed shell has no sub-agents');
+  terminal.controlSession(task.id, 'delete', row.terminal_id);
+});
+
+test('a Claude terminal with a background command or a monitor counts as running; once the terminal is back at the shell prompt it does not', () => {
+  terminal.setHookEndpoint('http://127.0.0.1:9/hooks/terminal-activity');
+  const row = terminal.createTerminal(task.id, { agent: 'claude' });
+  const pty = open(task.id, row.terminal_id);
+  const id = boundSession(row.terminal_id);
+  const now = new Date().toISOString();
+  const started = (toolUseResult, extra = {}) => ({ type: 'user', timestamp: now, message: { content: [{ type: 'tool_result', content: 'started' }] }, toolUseResult, ...extra });
+  const rows = [
+    { type: 'user', message: { content: 'work' } },
+    started({ stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'bshell001' }),
+    started({ taskId: 'bmonitor01', persistent: false, timeoutMs: 600000 }),
+  ];
+  fs.mkdirSync(claudeFolder, { recursive: true });
+  fs.writeFileSync(sessionFile(id), rows.map(item => `${JSON.stringify(item)}\n`).join(''));
+  const detail = () => JSON.parse(JSON.stringify(terminal.backgroundSnapshot([task.id], home)))[task.id]?.[row.terminal_id];
+  assert.equal(subagentsOf(row.terminal_id), 2, 'a command and a monitor, no sub-agent: the number is the total of all kinds');
+  assert.deepEqual(detail(), { subagents: 0, shells: 1, monitors: 1, tasks: 0, total: 2 });
+  writeSubagent(id);
+  assert.equal(subagentsOf(row.terminal_id), 3);
+  assert.equal(detail().subagents, 1);
+
+  pty.process = 'claude';
+  assert.equal(subagentsOf(row.terminal_id), 3, 'Claude holds the foreground');
+  pty.process = path.basename(pty.shell);
+  assert.equal(subagentsOf(row.terminal_id), 1, 'the shell prompt is back: Claude and its commands are gone, the sub-agent log rule is unchanged');
+  assert.deepEqual(detail(), { subagents: 1, shells: 0, monitors: 0, tasks: 0, total: 1 });
+
+  pty.process = 'claude';
+  fs.appendFileSync(sessionFile(id), `${JSON.stringify({ type: 'queue-operation', operation: 'enqueue', timestamp: now, content: '<task-notification>\n<task-id>bshell001</task-id>\n<status>completed</status>\n</task-notification>' })}\n`);
+  assert.deepEqual(detail(), { subagents: 1, shells: 0, monitors: 1, tasks: 0, total: 2 }, 'the notice of the command is read from what was appended');
+  fs.rmSync(path.join(claudeFolder, id), { recursive: true, force: true });
+  fs.rmSync(sessionFile(id), { force: true });
   terminal.controlSession(task.id, 'delete', row.terminal_id);
 });
 

@@ -217,8 +217,8 @@ One line each for the main modules, by area. Each route file is mounted in `serv
 
 **Agent sessions and sub-agents**
 
-- `lib/agent-sessions.js` — lists Claude (`~/.claude/projects/<dir>/*.jsonl`) sessions of a directory (a request for `codex` or `opencode` answers an empty list), session names, and `runningSubagents` (Claude sub-agent logs under `<session>/subagents/agent-*.jsonl`).
-- `GET /api/tasks/terminal-subagents` (Engine `/v1/terminal-subagents`, proxy `/api/remote-servers/:id/terminal-subagents`) — read-only count of running sub-agents per Claude terminal; used by the phone "next running or pending session" button.
+- `lib/agent-sessions.js` — lists Claude (`~/.claude/projects/<dir>/*.jsonl`) sessions of a directory (a request for `codex` or `opencode` answers an empty list), session names, `runningSubagents` (Claude sub-agent logs under `<session>/subagents/agent-*.jsonl`) and `runningBackground` (that, plus the background commands, tasks and monitors in the session transcript).
+- `GET /api/tasks/terminal-subagents` (Engine `/v1/terminal-subagents`, proxy `/api/remote-servers/:id/terminal-subagents`) — read-only count of running background work (sub-agents, background commands, tasks, monitors) per Claude terminal; used by the phone "next running or pending session" button.
 
 **T-Attention** (see "T-Attention" below)
 

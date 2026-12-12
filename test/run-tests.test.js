@@ -329,6 +329,91 @@ test('an expensive unit test and the browser scripts never run together in an ov
   } finally { box.cleanup(); fs.rmSync(lock, { recursive: true, force: true }); }
 });
 
+// ---------------------------------------------------------------- shards
+
+test('--shard: the option needs i/n with 1 <= i <= n', () => {
+  assert.deepEqual(runner.parseArgs(['--shard', '2/5']).shard, { index: 2, count: 5 });
+  assert.deepEqual(runner.parseArgs(['--shard=1/1']).shard, { index: 1, count: 1 });
+  assert.equal(runner.parseArgs([]).shard, null);
+  for (const bad of ['0/5', '6/5', '1', 'a/b', '1/0', '2/-3', '']) assert.throws(() => runner.parseArgs(['--shard', bad]), /--shard needs <i>\/<n>/, bad);
+});
+
+test('shards: every file is in exactly one shard, the cut is the same every time and the weights are balanced', () => {
+  const weights = { default: { unit: 0.5, browser: 15 }, files: { 'test/big.test.js': 90, 'test/mid-1.test.js': 30, 'test/mid-2.test.js': 30, 'test/mid-3.test.js': 25, 'scripts/test-a-browser.cjs': 60 } };
+  const files = ['test/big.test.js', 'test/mid-1.test.js', 'test/mid-2.test.js', 'test/mid-3.test.js', 'scripts/test-a-browser.cjs', 'scripts/test-b-browser.cjs'];
+  for (let i = 0; i < 40; i++) files.push(`test/small-${i}.test.js`);
+  for (const count of [1, 2, 3, 5, 6]) {
+    const cut = runner.assignShards(files, count, weights);
+    assert.equal(cut.size, files.length);
+    for (const file of files) assert.ok(cut.get(file) >= 1 && cut.get(file) <= count, file);
+    const again = runner.assignShards(files.slice().reverse(), count, weights);
+    for (const file of files) assert.equal(again.get(file), cut.get(file), 'the order of the list does not matter');
+    const total = cut.totals.reduce((a, b) => a + b, 0);
+    assert.ok(Math.max(...cut.totals) <= total / count + 90, `balanced: ${cut.totals.join(', ')}`);
+  }
+  // The heaviest file goes first and alone to shard 1: a file bigger than an even share gets a shard of its own while the others fill the rest.
+  const five = runner.assignShards(files, 5, weights);
+  assert.equal(five.get('test/big.test.js'), 1);
+  assert.ok(five.totals.slice(1).every(t => t < five.totals[0] + 1), `the others are not heavier than the shard of the big file: ${five.totals.join(', ')}`);
+  assert.ok(five.totals[0] >= 90);
+  // A file with no weight counts as the default of its kind (browser scripts are heavier than unit tests).
+  assert.equal(runner.assignShards(['scripts/test-q-browser.cjs', 'test/q.test.js'], 2, weights).get('scripts/test-q-browser.cjs'), 1);
+});
+
+test('shards: a run of shard 1/3, 2/3 and 3/3 runs every file once; a skipped expensive file does not move the others', async () => {
+  const names = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map(x => `test/${x}.test.js`);
+  const files = Object.fromEntries(names.map(name => [name, PASS]));
+  files['scripts/test-x-browser.cjs'] = 'process.exit(0);\n';
+  files['scripts/test-weights.json'] = JSON.stringify({ version: 1, default: { unit: 0.5, browser: 15 }, files: { 'test/a.test.js': 40, 'test/b.test.js': 25, 'test/c.test.js': 20 } });
+  const box = fixture(files);
+  try {
+    const seen = [];
+    for (const index of [1, 2, 3]) {
+      const res = await run(box, ['--quiet', '--shard', `${index}/3`]);
+      assert.equal(res.code, 0, res.out);
+      assert.match(res.out, new RegExp(`shard ${index}/3: \\d+ unit tests and \\d+ browser scripts, weight \\d+ s of 102 s`));
+      for (const m of res.out.matchAll(/^PASS +[\d.]+ s {2}(\S+)/gm)) seen.push(m[1]);
+    }
+    assert.deepEqual(seen.sort(), [...names, 'scripts/test-x-browser.cjs'].sort(), 'every file once');
+    const dry = await run(box, ['--dry-run', '--shard', '1/3']);
+    assert.match(dry.out, /shard 1\/3:/);
+    assert.ok(dry.out.includes('test/a.test.js') && !dry.out.includes('test/b.test.js'), dry.out);
+    // A shard with nothing in it passes.
+    const empty = await run(box, ['--quiet', 'test/a.test.js', '--shard', '2/2']);
+    assert.equal(empty.code, 0);
+    assert.match(empty.out, /Nothing to run \(named files, shard 2\/2\)/);
+  } finally { box.cleanup(); }
+
+  // The cut is made over the skipped expensive files too, so two machines (one with the hash of the last pass, one without) cut the same way.
+  const plan = (skipped) => ({ unit: names.slice(0, 5).map(file => ({ file })), browser: [], skipped: skipped.map(file => ({ file })) });
+  const weights = { default: { unit: 0.5, browser: 15 }, files: { 'test/a.test.js': 40, 'test/b.test.js': 25, 'test/c.test.js': 20, 'test/f.test.js': 33 } };
+  const withSkip = plan(['test/f.test.js']);
+  const without = { unit: [...plan([]).unit, { file: 'test/f.test.js' }], browser: [], skipped: [] };
+  runner.applyShard(withSkip, { index: 1, count: 3 }, weights);
+  runner.applyShard(without, { index: 1, count: 3 }, weights);
+  assert.deepEqual(withSkip.unit.map(e => e.file), without.unit.map(e => e.file).filter(f => f !== 'test/f.test.js'));
+});
+
+test('shards: the committed weights are valid, and the real unit tests split into five shards of about the same weight', () => {
+  const weights = runner.loadWeights(ROOT);
+  assert.ok(Object.keys(weights.files).length > 100, 'scripts/test-weights.json has the weights');
+  for (const [file, seconds] of Object.entries(weights.files)) assert.ok(Number.isFinite(seconds) && seconds > 0, file);
+  const unit = select.testFiles(select.listFiles(ROOT)).unit;
+  const cut = runner.assignShards(unit, 5, weights);
+  assert.equal(cut.size, unit.length);
+  const total = cut.totals.reduce((a, b) => a + b, 0);
+  const biggest = Math.max(...unit.map(f => weights.files[f] || 0));
+  assert.ok(Math.max(...cut.totals) <= total / 5 + biggest, `the shards of the real tests: ${cut.totals.map(Math.round).join(', ')}`);
+});
+
+test('scripts/test-weights.js: weights from a CI log and from the timings file, small files left out', () => {
+  const weights = require('../scripts/test-weights');
+  const log = ['unit shard 1\tRun tests\t2026-12-12T15:20:48.2Z PASS   354.8 s  test/android-core-go.test.js', 'x\ty\tz PASS     0.2 s  test/a.test.js', 'x\ty\tz FAIL    12.5 s  test/b.test.js', 'noise'].join('\n');
+  assert.deepEqual(weights.weightsFromLog(log), { 'test/android-core-go.test.js': 354.8, 'test/a.test.js': 0.2, 'test/b.test.js': 12.5 });
+  assert.deepEqual(weights.weightsFromTimings({ files: { 'test/a.test.js': { seconds: 3 }, 'test/b.test.js': { seconds: 'x' } } }), { 'test/a.test.js': 3 });
+  assert.deepEqual(weights.build({ 'test/b.test.js': 12.54, 'test/a.test.js': 0.2, 'test/c.test.js': 2 }).files, { 'test/b.test.js': 12.5, 'test/c.test.js': 2 });
+});
+
 test('file arguments run exactly those files; an unknown file is a usage error', async () => {
   const box = fixture({ 'test/a.test.js': PASS, 'test/b.test.js': FAIL, 'scripts/test-x-browser.cjs': 'process.exit(0);\n' });
   try {

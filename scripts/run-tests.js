@@ -18,6 +18,8 @@
 //     --timeout <s>       one time limit for every file
 //     --jobs <n>          workers for the unit tests      (TA_TEST_JOBS;         default min(CPUs, 8), min(CPUs, 6) on macOS; 40% of the CPUs when both kinds run at once)
 //     --browser-jobs <n>  workers for the browser scripts (TA_TEST_BROWSER_JOBS; default 4; 60% of the CPUs when both kinds run at once)
+//     --shard <i>/<n>     run only shard i of n (1 <= i <= n): the files of the run are cut into n parts of about the same weight (scripts/test-weights.json), the same
+//                         way on every machine; every file is in exactly one shard (the Test workflow of GitHub runs one job per shard)
 //     --sequential        run the unit tests first and the browser scripts after them, as before the two kinds ran at the same time (TA_TEST_SEQUENTIAL=1)
 const fs = require('node:fs');
 const os = require('node:os');
@@ -34,7 +36,7 @@ const SECURITY_SCAN_NOTE = "on macOS a freshly written executable may be waiting
 function parseArgs(argv, env = process.env) {
   const opts = {
     files: [], unit: false, browser: false, changed: false, base: 'origin/main', dryRun: false, all: false, quiet: false,
-    changedFiles: null, noLoads: false, sequential: false, timeout: null, jobs: null, browserJobs: null, root: null, cacheDir: null, help: false,
+    changedFiles: null, noLoads: false, sequential: false, shard: null, timeout: null, jobs: null, browserJobs: null, root: null, cacheDir: null, help: false,
   };
   const number = (name, value) => {
     const n = Number(value);
@@ -57,6 +59,12 @@ function parseArgs(argv, env = process.env) {
     else if (arg === '--dry-run') opts.dryRun = true;
     else if (arg === '--all') opts.all = true;
     else if (arg === '--sequential') opts.sequential = true;
+    else if (arg === '--shard') {
+      const text = value();
+      const m = /^(\d+)\/(\d+)$/.exec(text);
+      if (!m || Number(m[1]) < 1 || Number(m[2]) < 1 || Number(m[1]) > Number(m[2])) throw new Error(`--shard needs <i>/<n> with 1 <= i <= n, got "${text}"`);
+      opts.shard = { index: Number(m[1]), count: Number(m[2]) };
+    }
     else if (arg === '--quiet') opts.quiet = true;
     else if (arg === '--help' || arg === '-h') opts.help = true;
     else if (arg === '--base') opts.base = value();
@@ -508,6 +516,48 @@ function buildPlan(opts, { root, manifest, cache, files, bundles = null, bundleE
   return plan;
 }
 
+// ---------------------------------------------------------------- shards
+
+// The committed weights (scripts/test-weights.json, written by scripts/test-weights.js): { default: { unit, browser }, files: { path: seconds } }.
+function loadWeights(root) {
+  try {
+    const data = JSON.parse(fs.readFileSync(path.join(root, 'scripts', 'test-weights.json'), 'utf8'));
+    return { default: { unit: 0.5, browser: 15, ...(data.default || {}) }, files: data.files && typeof data.files === 'object' ? data.files : {} };
+  } catch { return { default: { unit: 0.5, browser: 15 }, files: {} }; }
+}
+
+// Cuts `files` into `count` shards of about the same total weight: the heaviest file first, each to the shard with the smallest total so far (a tie goes to
+// the lowest number). Depends only on the list and the weights, never on this machine's timings, so every machine that is given the same list makes the
+// same cut. Returns Map(file -> shard number 1..count).
+function assignShards(files, count, weights) {
+  const weight = file => {
+    const known = weights.files[file];
+    return Number.isFinite(Number(known)) ? Number(known) : select.isBrowserScript(file) ? weights.default.browser : weights.default.unit;
+  };
+  const totals = Array(count).fill(0);
+  const shardOf = new Map();
+  for (const file of files.slice().sort((a, b) => weight(b) - weight(a) || (a < b ? -1 : a > b ? 1 : 0))) {
+    const shard = totals.indexOf(Math.min(...totals));
+    totals[shard] += weight(file);
+    shardOf.set(file, shard + 1);
+  }
+  shardOf.totals = totals;
+  return shardOf;
+}
+
+// Keeps in `plan` only the files of shard `shard.index` of `shard.count`. The cut is made over every file the plan names, the skipped expensive files
+// too (whether one is skipped depends on this machine's cache), so that two machines cut a run the same way. Returns the text for the output.
+function applyShard(plan, shard, weights) {
+  const everything = [...plan.unit.map(e => e.file), ...plan.browser.map(e => e.file), ...plan.skipped.map(s => s.file)];
+  const shardOf = assignShards(everything, shard.count, weights);
+  const mine = file => shardOf.get(file) === shard.index;
+  plan.unit = plan.unit.filter(e => mine(e.file));
+  plan.browser = plan.browser.filter(e => mine(e.file));
+  plan.skipped = plan.skipped.filter(s => mine(s.file));
+  const total = shardOf.totals.reduce((a, b) => a + b, 0);
+  return `shard ${shard.index}/${shard.count}: ${plan.unit.length} unit tests and ${plan.browser.length} browser scripts, weight ${Math.round(shardOf.totals[shard.index - 1])} s of ${Math.round(total)} s`;
+}
+
 // ---------------------------------------------------------------- output
 
 const rerunCommand = file => `node scripts/run-tests.js ${file}`;
@@ -577,11 +627,13 @@ async function main(argv, { write = s => process.stdout.write(s), manifest = req
     try { bundles = await buildBundlesFor(root); } catch (err) { bundleError = String(err && err.message || err).split('\n')[0].slice(0, 200); }
   }
   try { plan = buildPlan(opts, { root, manifest, cache, files, bundles, bundleError }); } catch (err) { process.stderr.write(`${err.message}\n`); return 2; }
+  const shardLine = opts.shard ? applyShard(plan, opts.shard, loadWeights(root)) : null;
   if (bundleError && !opts.changed) plan.notes.push(`the bundles could not be built (${bundleError}); no load records are written`);
 
   const mode = opts.files.length ? 'named files' : opts.changed ? `changed since ${opts.base}` : opts.unit ? 'unit tests' : opts.browser ? 'browser scripts' : 'all tests';
   if (opts.dryRun) {
     write(`Dry run (${mode}): nothing is run.\n`);
+    if (shardLine) write(`${shardLine}\n`);
     if (plan.changed) write(`Changed files (${plan.changed.length}): ${plan.changed.join(', ') || 'none'}\n`);
     for (const kind of ['unit', 'browser']) if (plan.full[kind]) write(`FULL RUN of the ${kind} ${kind === 'unit' ? 'tests' : 'scripts'}: ${plan.full[kind]}\n`);
     for (const note of plan.notes) write(`note: ${note}\n`);
@@ -602,7 +654,8 @@ async function main(argv, { write = s => process.stdout.write(s), manifest = req
   if (warning) write(`${warning}\n`);
   for (const s of plan.skipped) write(`skipped: ${s.file}: inputs unchanged since it last passed (${s.at})\n`);
   if (opts.changed) for (const note of plan.notes.filter(n => /^(load records|conservative mode)/.test(n))) write(`note: ${note}\n`);
-  if (!plan.unit.length && !plan.browser.length) { write(`Nothing to run (${mode}).\n`); return 0; }
+  if (shardLine) write(`${shardLine}\n`);
+  if (!plan.unit.length && !plan.browser.length) { write(`Nothing to run (${mode}${shardLine ? `, ${shardLine.split(':')[0]}` : ''}).\n`); return 0; }
 
   const fresh = new Set(manifest.execsFreshFiles.files);
   const timeoutFor = file => {
@@ -725,5 +778,5 @@ if (require.main === module) {
 
 module.exports = {
   parseArgs, defaultJobs, loadWarning, loadCache, readJson, writeJson, orderFiles, hashInputs, snapshotProcesses, parseCounts, runFile, runPool,
-  runPools, buildPlan, summarize, main, recordFromLoads, bundleSources, readLoadsFile, agentFolders, changedAgentFiles,
+  runPools, loadWeights, assignShards, applyShard, buildPlan, summarize, main, recordFromLoads, bundleSources, readLoadsFile, agentFolders, changedAgentFiles,
 };

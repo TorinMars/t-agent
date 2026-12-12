@@ -309,6 +309,12 @@ async function makeHistory(api) {
       assert.equal(await page.locator('#h5-proto-compare-go').isDisabled(), true, 'two different versions');
       await page.locator('#h5-proto-compare-a').selectOption('2');
       await shot(page, 'compare-dialog-1440');
+      // Record what the screens report to the page (the page's own listener, added when the compare view mounts, runs after this one for the same message,
+      // so a report seen here from a later task on has been handled): the sync of the other way round needs the page to know where the other frame is.
+      await page.evaluate(() => {
+        window.__protoMetas = [];
+        window.addEventListener('message', event => { if (event.data && event.data.type === 'tagent-proto-meta') window.__protoMetas.push({ source: event.source, scrollY: event.data.scrollY }); });
+      });
       await page.locator('#h5-proto-compare-go').click();
       await page.locator('iframe.h5-proto-compare-screen[data-side="a"]').waitFor({ state: 'visible' });
       assert.match(await text(page, '#h5-proto-compare-subtitle'), /Version 2 and version 3/);
@@ -335,6 +341,9 @@ async function makeHistory(api) {
       for (let i = 0; i < 40 && other < 1; i += 1) { other = await compareFrame(page, 'b').locator('body').evaluate(() => window.scrollY); if (other < 1) await page.waitForTimeout(100); }
       const aNow = await compareFrame(page, 'a').locator('body').evaluate(() => window.scrollY);
       assert.ok(other > 100 && Math.abs(other - aNow) <= 4, `the other frame followed: a ${aNow}, b ${other}`);
+      // The page takes a scroll of the other way round as a change only against the last position it was told of that frame, and a frame tells it from the next
+      // animation frame after it scrolled: wait until the page has been told that b is down, else the move back to the top could be merged into that report.
+      await page.waitForFunction(() => { const frame = document.querySelector('iframe.h5-proto-compare-screen[data-side="b"]'); return Boolean(frame) && window.__protoMetas.some(meta => meta.source === frame.contentWindow && meta.scrollY > 100); });
       await compareFrame(page, 'b').locator('body').evaluate(() => window.scrollTo(0, 0));
       for (let i = 0; i < 40 && (await compareFrame(page, 'a').locator('body').evaluate(() => window.scrollY)) > 1; i += 1) await page.waitForTimeout(100);
       assert.ok((await compareFrame(page, 'a').locator('body').evaluate(() => window.scrollY)) <= 1, 'and the other way round');
@@ -500,7 +509,10 @@ async function makeHistory(api) {
       await touch('touchStart', startX, y);
       const targetX = box.x + box.width * 0.2;
       for (let i = 1; i <= 8; i += 1) { await touch('touchMove', startX + ((targetX - startX) * i) / 8, y); await page.waitForTimeout(16); }
-      const mid = Number(await page.locator('#h5-proto-slider-handle').getAttribute('aria-valuenow'));
+      // The value is drawn by the page after the last move (React renders it a moment later), so wait for the divider to arrive instead of reading it at once.
+      const sliderNow = () => page.locator('#h5-proto-slider-handle').getAttribute('aria-valuenow').then(Number);
+      await page.waitForFunction(() => Math.abs(Number(document.getElementById('h5-proto-slider-handle').getAttribute('aria-valuenow')) - 20) <= 3, null, { timeout: 5000 }).catch(() => {});
+      const mid = await sliderNow();
       assert.ok(Math.abs(mid - 20) <= 3, `the divider follows the finger while it is down${reduced ? ' (reduced motion)' : ''}: ${mid}`);
       await shot(page, `compare-slider-390${suffix}`);
       await touch('touchEnd');
@@ -508,7 +520,8 @@ async function makeHistory(api) {
       assert.equal(await page.locator('#h5-proto-slider-handle').evaluate(el => getComputedStyle(el).transitionDuration), '0s', 'the divider has no transition');
       await page.locator('#h5-proto-slider-handle').focus();
       await page.keyboard.press('ArrowRight');
-      assert.ok(Math.abs(Number(await page.locator('#h5-proto-slider-handle').getAttribute('aria-valuenow')) - mid - 5) <= 3);
+      await page.waitForFunction(from => Number(document.getElementById('h5-proto-slider-handle').getAttribute('aria-valuenow')) !== from, mid, { timeout: 5000 }).catch(() => {});
+      assert.ok(Math.abs((await sliderNow()) - mid - 5) <= 3);
       // Chips and the restore.
       await page.locator('.h5-proto-compare-chip[data-screen="cart"]').tap();
       await page.waitForFunction(() => document.querySelectorAll('iframe.h5-proto-compare-screen').length === 1);

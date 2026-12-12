@@ -123,16 +123,23 @@ function fingers(page, context) {
   };
 }
 
-// A quick swipe: touch events made in the page in one go (a few ms apart, as a real flick on a 60 Hz screen), since the DevTools protocol takes tens of
-// milliseconds for each move and can not make a flick.
-const flick = (page, from, to, steps = 4) => page.evaluate(([a, b, n]) => {
+// A quick swipe: touch events made in the page in one task, since the DevTools protocol takes tens of milliseconds for each move and can not make a flick.
+// The drawer measures the speed of the finger from the `timeStamp` of the events, and events made in one task get the same stamp (or stamps a few
+// microseconds apart) on a fast machine, so the speed would depend on the machine. Each event is given a time `ms` after the one before: a flick of 4 moves
+// 8 ms apart (about 60 Hz), the same on every run.
+const flick = (page, from, to, steps = 4, ms = 8) => page.evaluate(([a, b, n, gap]) => {
   const target = document.elementFromPoint(a.x, a.y);
+  const base = performance.now();
   const touch = (x, y) => new Touch({ identifier: 7, target, clientX: x, clientY: y });
-  const fire = (type, list) => target.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, touches: list, targetTouches: list, changedTouches: list }));
-  fire('touchstart', [touch(a.x, a.y)]);
-  for (let i = 1; i <= n; i += 1) fire('touchmove', [touch(a.x + ((b.x - a.x) * i) / n, a.y + ((b.y - a.y) * i) / n)]);
-  fire('touchend', []);
-}, [from, to, steps]);
+  const fire = (type, list, at) => {
+    const event = new TouchEvent(type, { bubbles: true, cancelable: true, touches: list, targetTouches: list, changedTouches: list });
+    Object.defineProperty(event, 'timeStamp', { value: base + at });
+    target.dispatchEvent(event);
+  };
+  fire('touchstart', [touch(a.x, a.y)], 0);
+  for (let i = 1; i <= n; i += 1) fire('touchmove', [touch(a.x + ((b.x - a.x) * i) / n, a.y + ((b.y - a.y) * i) / n)], i * gap);
+  fire('touchend', [], n * gap);
+}, [from, to, steps, ms]);
 
 const ui = (page, key) => page.evaluate(name => { const value = window.H5UI.get()[name]; return value && typeof value === 'object' ? JSON.parse(JSON.stringify(value)) : value; }, key);
 const paperBox = page => page.evaluate(() => { const el = document.querySelector('#h5-tasks > .MuiDrawer-paper'); if (!el) return null; const r = el.getBoundingClientRect(); return { x: Math.round(r.x * 10) / 10, w: Math.round(r.width), right: Math.round(r.right * 10) / 10, y: Math.round(r.y), h: Math.round(r.height), transition: el.style.transition, transform: el.style.transform }; });

@@ -27,7 +27,7 @@ const WEB_APPS = [
   ['memories', 'Memories', 'Notes to remember and the weekly digest', 'designDoc'],
 ];
 // Every app of the registry that has a screen of the page or of Android: what a person who has seen them all has in `h5-apps-known`.
-const REGISTRY_IDS = ['maps', 'protos', 'learn', 'mail', 'browser', 'usage-time', 'memories', 'music', 'vpn', 'skip-ads', 'floating-ball'];
+const REGISTRY_IDS = ['maps', 'protos', 'learn', 'mail', 'browser', 'usage-time', 'memories', 'engine-proxy', 'music', 'vpn', 'skip-ads', 'floating-ball'];
 
 async function openPage(browser, { viewport, touch = true, pins = ['learn'], seeded = null, storage = null, context: shared = null, known = null, off = [] }) {
   const context = shared || await browser.newContext({ viewport, ...(touch ? { isMobile: true, hasTouch: true } : {}), ...(SHOTS && touch ? { deviceScaleFactor: 3 } : {}) });

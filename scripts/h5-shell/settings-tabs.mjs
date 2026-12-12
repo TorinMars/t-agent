@@ -88,6 +88,8 @@ export const PARTS = {
   'usage-time': ['app:usage-time', 'all', 'app:usage-time'],
   'usage-memories': ['app:memories', 'all', 'app:memories'],
   'usage-digest': ['app:memories', 'all', 'app:memories'], // "Write a weekly digest": one choice for every linked engine
+  // The Engine proxy app (EngineProxy.jsx): the switch of the engine the page is open on, drawn the same in every tab; a page of an app has no tab row, so it always addresses this engine.
+  'engine-proxy': ['app:engine-proxy', 'all', 'app:engine-proxy'],
   // Plugins and market (PluginMarketGroup.jsx, "The Plugin market" in docs/design/plugin-market.md): the plugins without a screen, installed on every device. The third entry names
   // the page of the plugin a part is drawn in (plugin-catalog.mjs).
   'plugin-market': ['plugins', 'shared'], // the two tabs: what is installed on every device, and every plugin of the market

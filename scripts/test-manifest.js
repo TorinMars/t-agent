@@ -165,6 +165,11 @@ module.exports = {
       tests: ['scripts/test-h5-usage-*-browser.cjs', 'scripts/test-h5-plan-usage-browser.cjs'],
     },
     {
+      name: 'engine-proxy',
+      sources: [H + 'EngineProxy*.jsx', H + 'engine-proxy*.mjs', H + 'screen-engine-proxy.jsx'],
+      tests: ['scripts/test-h5-engine-proxy-browser.cjs'],
+    },
+    {
       name: 'mind-maps',
       sources: ['scripts/mindmap/**', 'public/js/mindmap*.js', 'routes/mindmap*.js', 'services/mindmap*.js'],
       tests: ['scripts/test-h5-mindmap*-browser.cjs'],

@@ -23,6 +23,7 @@ The registry, `apps-screens.jsx` and `test/apps-registry.test.js` are in; `colum
 | `browser` | app | none | web | none | no / yes | `feature:browser` |
 | `usage-time` | app | none | web | none | no / yes | |
 | `memories` | app | none | web | none | no / yes | |
+| `engine-proxy` | app | lazy (`engine-proxy`) | web | rail top, bar (while pinned) | yes / yes | |
 | `music`, `vpn`, `skip-ads`, `floating-ball` | app | native | android | none | no / yes | |
 
 **Decided where the plan was silent:**

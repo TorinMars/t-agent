@@ -64,7 +64,7 @@ test('every entry is complete, and ids, aliases and DOM ids are unique', async (
   assert.deepEqual(REGISTRY.flatMap(validateEntry), []);
   assert.deepEqual([...CORE, ...APPS].map(entry => entry.id).sort(), REGISTRY.map(entry => entry.id).sort(), 'core and apps are the registry');
   assert.deepEqual(CORE.map(entry => entry.id), ['sessions', 'columns', 'attention', 'settings'], 'the core of today');
-  assert.deepEqual(APPS.map(entry => entry.id), ['maps', 'protos', 'learn', 'mail', 'browser', 'usage-time', 'memories', 'music', 'vpn', 'skip-ads', 'floating-ball']);
+  assert.deepEqual(APPS.map(entry => entry.id), ['maps', 'protos', 'learn', 'mail', 'browser', 'usage-time', 'memories', 'engine-proxy', 'music', 'vpn', 'skip-ads', 'floating-ball']);
   const names = [...REGISTRY.map(entry => entry.id), ...REGISTRY.flatMap(entry => entry.aliases.ids)];
   assert.equal(new Set(names).size, names.length, 'an id or an older id names one entry');
   const settingsIds = REGISTRY.flatMap(entry => entry.aliases.settings);
@@ -322,10 +322,10 @@ test('every app that opens over the page is found by its id through appScreen, a
   const { appById } = await registry();
   const app = read('scripts/h5-shell/App.jsx');
   const ids = [...app.matchAll(/\{ id: '([a-z-]+)', keys: \[/g)].map(match => match[1]);
-  assert.deepEqual(ids, ['learn', 'protos', 'mail', 'usage-time', 'memories']);
+  assert.deepEqual(ids, ['learn', 'protos', 'mail', 'usage-time', 'memories', 'engine-proxy']);
   for (const id of ids) assert.equal(appById(id).screen, 'lazy', `${id} has a lazy screen`);
   const h5 = read('public/js/h5.js');
-  for (const [action, id] of [['openLearn', 'learn'], ['openPrototypes', 'protos'], ['openMail', 'mail'], ['openUsageTime', 'usage-time'], ['openMemories', 'memories']]) {
+  for (const [action, id] of [['openLearn', 'learn'], ['openPrototypes', 'protos'], ['openMail', 'mail'], ['openUsageTime', 'usage-time'], ['openMemories', 'memories'], ['openEngineProxy', 'engine-proxy']]) {
     const body = h5.slice(h5.indexOf(`ui.actions.${action} =`), h5.indexOf('};', h5.indexOf(`ui.actions.${action} =`)));
     assert.ok(body.includes(`openApp('${id}'`), `${action} opens the app '${id}'`);
   }
@@ -351,6 +351,22 @@ test('Usage time and Memories have a screen of their own and a surface; Browser 
   assert.deepEqual(Object.keys(APP_DOORS).sort(), withScreen, 'a door for each app with a screen of the page');
   assert.deepEqual(Object.keys(APP_CLOSERS).sort(), withScreen);
   assert.deepEqual(Object.keys(APP_CLOSE_ACTIONS).sort(), withScreen);
+});
+
+// "The gate for new features" answered for Engine proxy (docs/design/apps-and-navigation.md): an app, no pinned place by code, its settings on its own page, off until turned on.
+test('Engine proxy: an app of the page, off by default, pinnable by the person, its one part in its own page, no tcli group', async () => {
+  const { appById, REGISTRY } = await registry();
+  const entry = appById('engine-proxy');
+  assert.deepEqual([entry.kind, entry.screen, entry.page, entry.platforms, entry.default, entry.pinnable, entry.canDisable], ['app', 'lazy', 'engine-proxy', ['web'], 'off', true, true]);
+  assert.deepEqual([entry.tcli, entry.surface, entry.test], [null, null, 'engine-proxy'], 'no tcli group; no page-time surface; its own test area');
+  assert.deepEqual(entry.settings, { group: 'app:engine-proxy', page: 'app:engine-proxy', parts: ['engine-proxy'], device: [] });
+  assert.equal(REGISTRY.filter(item => item.platforms.includes('web') && item.id !== 'engine-proxy').every(item => item.default === 'on'), true, 'the other apps of the page stay on by default');
+  const { RAIL_DESTINATIONS, phoneDestinations } = await columns();
+  assert.equal(RAIL_DESTINATIONS.some(item => item.view === 'engine-proxy'), false, 'the rail gains no destination by code');
+  assert.equal(phoneDestinations([]).some(item => item.view === 'engine-proxy'), false, 'nor the bar');
+  const { PARTS } = await import('../scripts/h5-shell/settings-tabs.mjs');
+  assert.deepEqual(PARTS['engine-proxy'], ['app:engine-proxy', 'all', 'app:engine-proxy']);
+  assert.match(read('docs/design/apps-and-navigation.md'), /### Engine proxy/, 'the answers are in the design document');
 });
 
 test('the usage surfaces come from the registry, in the page and on the server, with no list of their own', async () => {
@@ -394,8 +410,8 @@ test('the gate: no app has a Settings group, a place on the bar or a screen outs
   const appChunks = new Set(REGISTRY.filter(entry => entry.screen === 'lazy').map(entry => entry.page));
   const lazy = read('scripts/h5-shell/lazy-screens.jsx');
   const appFiles = new Set([...lazy.matchAll(/^export const (\w+) = screen\(\(\) => import\('\.\/(screen-[\w-]+\.jsx)'\)/gm)]
-    .filter(match => ['LearnScreen', 'PrototypesScreen', 'MailScreen', 'UsageTimeScreen', 'MemoriesScreen', 'AttentionPanel', 'SettingsDrawer'].includes(match[1])).map(match => match[2]));
-  assert.ok(appChunks.size >= 7 && appFiles.size === 7, `the screen files of the registry's lazy entries are found: ${[...appFiles]}`);
+    .filter(match => ['LearnScreen', 'PrototypesScreen', 'MailScreen', 'UsageTimeScreen', 'MemoriesScreen', 'EngineProxyScreen', 'AttentionPanel', 'SettingsDrawer'].includes(match[1])).map(match => match[2]));
+  assert.ok(appChunks.size >= 8 && appFiles.size === 8, `the screen files of the registry's lazy entries are found: ${[...appFiles]}`);
   const OF_THE_PAGE = ['screen-all-apps.jsx', 'screen-command.jsx', 'screen-design.jsx', 'screen-dialogs.jsx', 'screen-files.jsx', 'screen-learn-listen.jsx', 'screen-mouse-ball.jsx', 'screen-needs.jsx',
     'screen-recent.jsx', 'screen-skew.jsx', 'screen-start-command.jsx', 'screen-switcher.jsx', 'screen-task-dialog.jsx', 'screen-update.jsx', 'screen-updated.jsx', 'screen-vscode.jsx', 'screen-workflow-run.jsx'];
   const files = fs.readdirSync(SHELL).filter(name => /^screen-.*\.jsx$/.test(name));

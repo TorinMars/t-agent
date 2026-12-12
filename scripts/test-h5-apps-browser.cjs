@@ -25,6 +25,7 @@ const WEB_APPS = [
   ['maps', 'Mind maps', 'Outline notes and plans', 'mindmap', true], ['protos', 'Prototypes', 'Screens an agent drew for you to review', 'prototypes', true], ['learn', 'Learn', 'Listen, coach, mistakes and progress for English', 'learn', true],
   ['mail', 'Mail', 'Read your mailboxes; agents read them with tcli mail', 'mail', true], ['browser', 'Browser extension', 'Lets agent sessions use your Chrome', 'globe', false],
   ['usage-time', 'Usage time', 'Where your time goes', 'clockCircle', false], ['memories', 'Memories', 'Notes to remember and the weekly digest', 'designDoc', false],
+  ['engine-proxy', 'Engine proxy', 'Send this engine\u2019s traffic and its terminals through a proxy', 'desktop', true],
 ];
 
 // The summary of the last 30 days that the mock engine answers ("Not opened in 30 days", apps-usage-model.mjs): recording on (or not) since `days` days, the seconds of each surface.
@@ -221,7 +222,7 @@ async function phoneChecks(browser, reduced) {
   const paper = await page.locator('.h5-all-apps-paper').boundingBox();
   assert.ok(paper.width >= 389 && paper.height >= 843 && paper.y === 0, `a full-screen page: ${JSON.stringify(paper)}`);
   assert.equal((await page.locator('#h5-all-apps-title').textContent()).trim(), 'All apps');
-  assert.deepEqual(await tileIds(page), ['maps', 'protos', 'learn', 'mail', 'browser', 'memories'], 'the apps that are on, no core entry; Usage time is off');
+  assert.deepEqual(await tileIds(page), ['maps', 'protos', 'learn', 'mail', 'browser', 'memories', 'engine-proxy'], 'the apps that are on, no core entry; Usage time is off');
   assert.ok(await page.locator('#h5-all-apps-add').isVisible(), 'the Add apps tile');
   assert.deepEqual(await pinnedIds(page), ['learn']);
   assert.equal((await page.locator('#h5-all-apps-hint').textContent()).trim(), 'Pinned: 1 on the phone bar, 3 on the rail');

@@ -180,6 +180,11 @@ class NotificationService : Service() {
 
     /** Takes in how a poll ended; the memory of the network is written only when it changed. */
     private fun learn(asked: Int, elapsedMs: Long, outcome: PollWait.Outcome, end: PollEnd, failure: PollFailure? = null) {
+        if (asked == PollWait.IMMEDIATE_S) {
+            // The immediate poll (see [PollWait.askedWhen]) teaches nothing and is not a "Poll end"; only a failure of it is kept for the Battery section.
+            if (outcome == PollWait.Outcome.FAILED) PowerCounters.pollFailed(elapsedMs, asked, (failure ?: PollFailure.UNKNOWN).label, false)
+            return
+        }
         val before = wait.memory
         val cut = wait.ended(asked, elapsedMs, outcome, System.currentTimeMillis(), failure)
         if (wait.memory != before) waitKey?.let { waits.putString(WAIT_KEY_PREFIX + it, wait.memory.encode()) }
@@ -298,7 +303,9 @@ class NotificationService : Service() {
 
             val saved = store.notifySeq
             val learning = waitForNetwork()
-            val asked = learning.askS(System.currentTimeMillis())
+            // Not connected yet (a start, or after a failure): ask once for an answer at once, so the state turns to connected without waiting for a held poll.
+            val immediate = state != NotifyConnection.CONNECTED
+            val asked = PollWait.askedWhen(!immediate, learning.askS(System.currentTimeMillis()))
             networkChanged = false
             val started = SystemClock.elapsedRealtime()
             val poll = HttpCall(
@@ -349,7 +356,8 @@ class NotificationService : Service() {
                         setState(NotifyConnection.CONNECTED)
                         val shown = handle(saved, parsed, engine.urls, base)
                         // An engine that answers at once with nothing (it ignores `wait`) is not asked again in a tight loop.
-                        if (!shown && !pause(Backoff.pauseAfterEmpty(elapsed))) return
+                        // The immediate poll is empty at once by design: the held poll that follows it needs no pause (it is the only one of its period).
+                        if (!shown && !immediate && !pause(Backoff.pauseAfterEmpty(elapsed))) return
                     }
                 }
                 PollOutcome.SIGNED_OUT -> {

@@ -294,4 +294,39 @@ class PollWaitTest {
         assertEquals("vpn+other", PollWait.networkKey(vpn = true, wifi = false, cellular = false, ethernet = false))
         assertEquals("ethernet", PollWait.networkKey(vpn = false, wifi = false, cellular = false, ethernet = true))
     }
+
+    @Test
+    fun notConnectedAsksForAnImmediateAnswerAndConnectedAsksTheLearntWait() {
+        assertEquals(0, PollWait.askedWhen(connected = false, learntS = 300))
+        assertEquals(0, PollWait.askedWhen(connected = false, learntS = 55))
+        assertEquals(300, PollWait.askedWhen(connected = true, learntS = 300))
+        assertEquals(55, PollWait.askedWhen(connected = true, learntS = 55))
+    }
+
+    @Test
+    fun theImmediatePollDoesNotChangeWhatWasLearnt() {
+        val wait = PollWait()
+        run(wait, 12, cutS = null)
+        val before = wait.memory
+        val askedBefore = wait.askS(0)
+        // An empty answer at once, a failure and a network change of the immediate poll: nothing moves (no growth, no cut, no engine cap).
+        repeat(10) {
+            assertFalse(wait.ended(PollWait.IMMEDIATE_S, 30, PollWait.Outcome.EMPTY, 0))
+            assertFalse(wait.ended(PollWait.IMMEDIATE_S, 25_000, PollWait.Outcome.FAILED, 0, PollFailure.RESET))
+            assertFalse(wait.ended(PollWait.IMMEDIATE_S, 25_000, PollWait.Outcome.FAILED, 0, PollFailure.RESET))
+            wait.ended(PollWait.IMMEDIATE_S, 30, PollWait.Outcome.NETWORK_CHANGED, 0)
+        }
+        assertEquals(before, wait.memory)
+        assertEquals(askedBefore, wait.askS(0))
+        assertNull(wait.engineCapS)
+    }
+
+    @Test
+    fun theImmediatePollDoesNotTurnTwoFailuresIntoACut() {
+        val wait = PollWait()
+        // A held failure, then an immediate one, then a held failure at the same time: the immediate one must not be counted or reset the evidence.
+        assertFalse(wait.ended(55, 30_000, PollWait.Outcome.FAILED, 0, PollFailure.RESET))
+        assertFalse(wait.ended(PollWait.IMMEDIATE_S, 30, PollWait.Outcome.EMPTY, 0))
+        assertTrue(wait.ended(55, 30_000, PollWait.Outcome.FAILED, 0, PollFailure.RESET))
+    }
 }

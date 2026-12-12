@@ -103,6 +103,7 @@ class PollWait(memory: Memory? = null) {
      * not known, which never counts as a cut). True when this poll made a cut (the wait went down).
      */
     fun ended(askedS: Int, elapsedMs: Long, outcome: Outcome, nowMs: Long, failure: PollFailure? = null): Boolean {
+        if (askedS == IMMEDIATE_S) return false // the first poll of a not-connected period ([askedWhen]) says nothing about how long a held poll lasts
         val elapsedS = (elapsedMs / 1000L).toInt()
         if (outcome != Outcome.FAILED) forgetPending()
         when (outcome) {
@@ -171,6 +172,16 @@ class PollWait(memory: Memory? = null) {
     }
 
     companion object {
+        /** The wait asked by the immediate poll: the engine answers at once. */
+        const val IMMEDIATE_S = 0
+
+        /**
+         * The wait to ask for the next poll: [IMMEDIATE_S] while the connection is not [connected] (after a start, or after a failure), so the first answer
+         * comes at once and the state turns to connected within a second; then [learntS] (the wait [askS] gives). Only one poll is immediate: its answer
+         * makes the connection connected.
+         */
+        fun askedWhen(connected: Boolean, learntS: Int): Int = if (connected) learntS else IMMEDIATE_S
+
         /** The steps of the wait, in seconds: 25 s was the fixed wait before; 300 s is the most the app asks (the engine allows 600). */
         val STEPS = listOf(25, 55, 90, 120, 180, 240, 300)
         const val MIN_S = 25

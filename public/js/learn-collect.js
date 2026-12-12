@@ -9,9 +9,14 @@ const LearnCollect = (() => {
   const seen = new Set(); // what this page load already sent
   // true: send the card. A switch that could not be read is unknown, not off: it is sent and the server decides (tried again to read at the next card).
   const unknown = () => { collecting = null; return true; };
-  const on = () => collecting || (collecting = fetch('/api/learn/settings', { headers })
+  // The one read of the learning settings of this page load, shared: the handle's study code (study-store.mjs, only with Study mode on) takes the whole settings from
+  // it, so the page never asks twice. A failed read is dropped, so the next use asks again.
+  let read = null;
+  const settings = () => read || (read = fetch('/api/learn/settings', { headers })
     .then(response => (response.ok ? response.json() : null))
-    .then(settings => (settings && typeof settings === 'object' ? settings.collect !== false : unknown()), unknown));
+    .then(value => { if (!value || typeof value !== 'object') read = null; return value && typeof value === 'object' ? value : null; }, () => { read = null; return null; }));
+  const on = () => collecting || (collecting = settings()
+    .then(value => (value ? value.collect !== false : unknown()), unknown));
   function add(card) {
     const key = `${card.kind}|${card.en.toLowerCase()}`;
     if (seen.has(key)) return;
@@ -34,6 +39,8 @@ const LearnCollect = (() => {
       if (/^[A-Za-z][A-Za-z'-]{0,39}$/.test(text)) add({ kind: 'word', en: text, zh: String(zh || '').trim().slice(0, 500), source: 'lookup', ...(ipa ? { phonetic: ipa } : {}) });
     },
     set(value) { collecting = Promise.resolve(Boolean(value)); },
+    // The learning settings (an object), or null when they could not be read; read once per page load and shared with the study bubble of the mouse handle.
+    settings,
   };
 })();
 if (typeof window !== 'undefined') window.LearnCollect = LearnCollect;

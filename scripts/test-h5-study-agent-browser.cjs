@@ -18,7 +18,7 @@ const ZH = '\u9650\u6d41';
 
 const card = (id, en) => ({ id, kind: 'word', en, zh: `v. ${ZH}`, phonetic: '/x/', due_at: '2026-01-01T00:00:00.000Z', reps: 1, suspended: false });
 const DECK = () => ['cache', 'token', 'retry', 'queue', 'mutex'].map((word, index) => card(index + 1, word));
-const newLearn = (over = {}) => ({ activity: null, on: true, start: 5, deck: DECK(), answers: [], summary: { due: 7, done_today: 4, goal: 10, next_due_at: null, new_left: 0, words: 20 }, ...over });
+const newLearn = (over = {}) => ({ activity: null, reads: { settings: 0, summary: 0 }, on: true, start: 5, deck: DECK(), answers: [], summary: { due: 7, done_today: 4, goal: 10, next_due_at: null, new_left: 0, words: 20 }, ...over });
 
 async function openPage(browser, learn) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'no-preference', isMobile: true, hasTouch: true, deviceScaleFactor: SHOTS ? 3 : 1 });
@@ -58,6 +58,8 @@ async function openPage(browser, learn) {
     if (url.pathname === '/api/tasks/1/terminals') return json([{ terminal_id: 'h5-default', title: 'Terminal 1', ...(learn.shell ? {} : { agent: 'claude' }) }]);
     if (url.pathname === '/api/oss/config') return json({ enabled: false });
     if (url.pathname === '/api/system/check-update' || url.pathname === '/api/system/update-status') return json({ status: 'up_to_date', local_version: '1.0.0' });
+    if (url.pathname === '/api/learn/settings') learn.reads.settings += 1;
+    if (url.pathname === '/api/learn/summary') learn.reads.summary += 1;
     if (url.pathname === '/api/learn/settings') return json({ study_with_handle: learn.on, study_start_s: learn.start });
     if (url.pathname === '/api/learn/queue') return json({ cards: learn.deck.filter(item => !learn.answers.some(answer => answer.id === item.id)) });
     if (url.pathname === '/api/learn/summary') return json(learn.summary);
@@ -130,7 +132,12 @@ async function openTerminal(page) {
     const mode = () => page.evaluate(() => document.getElementById('h5-mouse-handle').hasAttribute('data-study'));
 
     // ── Before Study mode: Scroll look, the due badge, no ring ──
+    // With Study mode off the page asks nothing of the Learn API until a finger touches the handle (step 1's rule); then the badge appears.
+    await page.waitForTimeout(500);
+    assert.deepEqual(learn.reads, { settings: 0, summary: 0 }, 'nothing is read at the page load');
+    await tapHandle();
     await page.waitForFunction(() => document.getElementById('h5-study-badge'), null, { timeout: 5000 });
+    assert.equal(learn.reads.settings, 1, 'one read of the settings, at the touch');
     assert.equal((await page.locator('#h5-study-badge').innerText()).trim(), '7', 'the badge says how many words are due');
     assert.equal(await page.locator('#h5-study-ring').count(), 0, 'no ring in Scroll mode');
     assert.equal(await mode(), false);
@@ -287,7 +294,9 @@ async function openTerminal(page) {
       const p = await openPage(browser, done);
       await openTerminal(p.page);
       await p.page.waitForFunction(() => document.getElementById('h5-mouse-handle').style.display === 'block');
-      await p.page.waitForTimeout(500);
+      const hp = await p.page.evaluate(() => { const b = document.querySelector('#h5-mouse-handle .h5-mouse-handle-bar').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; }); await p.page.touchscreen.tap(hp.x, hp.y);
+      await p.page.waitForFunction(() => true);
+      await p.page.waitForTimeout(800);
       assert.equal(await p.page.locator('#h5-study-badge').count(), 0, 'nothing due: no badge');
       await p.context.close();
     }
@@ -295,7 +304,8 @@ async function openTerminal(page) {
       const off = newLearn({ on: false });
       const p = await openPage(browser, off);
       await openTerminal(p.page);
-      await p.page.waitForTimeout(500);
+      const hp = await p.page.evaluate(() => { const b = document.querySelector('#h5-mouse-handle .h5-mouse-handle-bar').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; }); await p.page.touchscreen.tap(hp.x, hp.y);
+      await p.page.waitForTimeout(800);
       assert.equal(await p.page.locator('#h5-study-badge, #h5-study-ring').count(), 0, 'the Learn setting is off: no badge, no ring');
       await p.context.close();
     }
@@ -322,6 +332,7 @@ async function openTerminal(page) {
       await p.page.reload();
       await openTerminal(p.page);
       await p.page.waitForFunction(() => document.getElementById('h5-study-ring'), null, { timeout: 5000 });
+      assert.equal(again.reads.settings, 1, 'a reload with Study mode on reads the settings once');
       again.activity = 'running'; await p.page.evaluate(() => { const visibility = value => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => value }); document.dispatchEvent(new Event('visibilitychange')); }; visibility('hidden'); visibility('visible'); });
       await p.page.locator('#h5-study-bubble').waitFor({ state: 'visible', timeout: 15000 });
       await p.context.close();

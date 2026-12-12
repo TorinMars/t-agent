@@ -44,6 +44,7 @@ export function studySession(ui) {
   if (session) return session;
   session = createStudySession({
     api, random: Math.random, haptic: playHaptic, speak: say, stopSpeaking: () => { if (voice) voice.cancel(); },
+    sharedSettings: () => (typeof window !== 'undefined' && window.LearnCollect && typeof window.LearnCollect.settings === 'function' ? window.LearnCollect.settings() : api('GET', '/api/learn/settings')),
     readMode: studyMode, writeMode: setStudyMode, // the fan's Study switch, kept per device (handle-options.mjs)
     tag: info => mistakeTag({ mode: info.mode, expected: info.expected, answer: info.answer, gaveUp: info.gaveUp }),
     notify: text => { if (host && typeof host.notify === 'function') host.notify(text, 'error'); },
@@ -57,7 +58,8 @@ export function studySession(ui) {
 // The automatic mode ("The automatic mode" in docs/design/study-spelling.md): while the handle is on the screen, the agent of the shown session is read from the
 // page's own state (`agentOf`: the same terminal activity and T-Attention items as the session header's dot and the Needs you look, nothing is asked of the server
 // again) and the controller opens the bubble after the start time, or collapses it into its chip when the agent asks or finishes. A page whose handle is not
-// drawn watches nothing. The Learn settings are read once here (the badge and the ring need to know whether Study is on); the summary follows when it is.
+// drawn watches nothing. With Study mode on (this device's choice) the Learn settings are read once at the start, through the page's one shared read (learn-collect.js
+// `settings`, so the page never asks twice), and the summary follows when Study is on; with it off nothing is read until a finger touches the handle (step 1's rule).
 // Returns the function that stops it.
 const WATCHED = ['shownTarget', 'terminalAgent', 'terminalActivity', 'attention', 'notebook', 'pane', 'learnEnabled'];
 export function watchStudy(ui) {
@@ -76,6 +78,6 @@ export function watchStudy(ui) {
   };
   const off = ui.subscribe ? ui.subscribe(read) : () => {};
   read();
-  if (ui.get().learnEnabled !== false) void session.refreshSettings();
+  if (session.getState().mode && ui.get().learnEnabled !== false) void session.refreshSettings(true);
   return () => { off(); auto.stop(); };
 }

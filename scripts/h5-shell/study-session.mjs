@@ -174,12 +174,13 @@ export function createStudySession(deps) {
     // The Learn setting "Study with the handle" (and the voice the speaker uses), read from GET /api/learn/settings; nothing changes on a failure. The handle asks
     // when a finger touches it (the long press takes 500 ms, so the answer is there when the fan opens) and never more than once in REFRESH_MS, so a page that
     // never uses the fan reads nothing.
-    async refreshSettings() {
+    // `shared`: the first read of a page load goes through `deps.sharedSettings` (the page's one read of the settings, learn-collect.js), so Study adds no request of its own.
+    async refreshSettings(shared = false) {
       const at = Date.now();
       if (at - readAt < REFRESH_MS) return;
       readAt = at;
       try {
-        const data = await deps.api('GET', '/api/learn/settings');
+        const data = shared && deps.sharedSettings ? await deps.sharedSettings() : await deps.api('GET', '/api/learn/settings');
         if (data && typeof data === 'object') {
           emit({ settings: { enabled: data.study_with_handle === true, values: data } });
           if (data.study_with_handle === true) void refreshToday();

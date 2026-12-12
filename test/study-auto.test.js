@@ -333,3 +333,18 @@ test('placeChip: on the handle\'s side, 120 px above the disc, below it near the
   assert.ok(placeChip({ handle: { x: 370, y: 690 }, area }).top <= 692 - 8 - 44);
   assert.ok(placeChip({ handle: { x: 200, y: 100 }, area }).top >= 96);
 });
+
+test('the first read of the settings at a page load goes through the shared read and adds no request of its own', async () => {
+  const { createStudySession } = await load('study-session.mjs');
+  const calls = [];
+  let shared = 0;
+  const api = async (method, url) => { calls.push(url); if (url === '/api/learn/settings') return { study_with_handle: true, study_start_s: 30 }; if (url === '/api/learn/summary') return { due: 3, done_today: 1, goal: 20 }; throw new Error(url); };
+  const session = createStudySession({ api, sharedSettings: async () => { shared += 1; return { study_with_handle: true, study_start_s: 60 }; }, readMode: () => true, writeMode: () => {} });
+  await session.refreshSettings(true);
+  assert.equal(shared, 1);
+  assert.deepEqual(calls.filter(url => url === '/api/learn/settings'), [], 'no request of its own for the settings');
+  assert.equal(session.getState().settings.values.study_start_s, 60, 'the value of the shared read');
+  assert.equal(session.enabled(), true);
+  await session.refreshSettings(true);
+  assert.equal(shared, 1, 'within 30 s nothing is read again');
+});

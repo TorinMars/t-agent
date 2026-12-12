@@ -15,6 +15,7 @@ import local.tagent.android.core.Json
 import local.tagent.android.core.LogTail
 import local.tagent.android.core.MihomoApi
 import local.tagent.android.core.Notices
+import local.tagent.android.core.PowerCounts
 import local.tagent.android.core.SelfRoute
 import local.tagent.android.core.StateNotices
 import local.tagent.android.core.VpnApps
@@ -486,7 +487,7 @@ class MihomoVpnService : VpnService() {
         store.config.setReadable(true, true)
         store.config.writeText(text)
         VpnRuntime.engineFilesInRun = inRun
-        PowerCounters.count(VpnReload.COUNTER)
+        PowerCounters.count(PowerCounts.VPN_PROFILE_RELOADS)
         // mihomo restored the choices of its cache; the proxy a group was on stays the one in use when it is still a member.
         val after = groups()
         var kept = 0

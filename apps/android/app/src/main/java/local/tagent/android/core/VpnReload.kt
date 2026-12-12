@@ -13,9 +13,6 @@ import org.snakeyaml.engine.v2.api.LoadSettings
  * to put back afterwards ([selectionsToKeep]). The calls are made by MihomoVpnService.
  */
 object VpnReload {
-    /** The name of the count of the reloads (PowerCounters.count): beside the core starts, so the Battery report can show how many restarts a reload saved. */
-    const val COUNTER = "vpn-profile-reloads"
-
     /**
      * The keys of the config that a reload may change: the five sections of the profile that decide what the VPN does (the same as `CONTENT_SECTIONS` of
      * services/vpn.js, which is what makes the engine send an event), and the two the phone sets itself and sends to a running core anyway (the mode and the

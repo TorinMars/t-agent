@@ -47,7 +47,7 @@ class PowerReportTest {
         assertEquals("Poll wait: 90 s on vpn+cellular (cut at 100 s, held below it for 6 h)", lines[4])
         assertEquals("Poll failures: none", lines[5])
         assertEquals("Ongoing notification posts: 3, 4 left out while hidden", lines[6])
-        assertEquals("VPN core starts: 1, ended by itself: 0", lines[7])
+        assertEquals("VPN core starts: 1, ended by itself: 0; profile reloads without a restart: 0", lines[7])
         assertEquals("Skip ads: 300 events, 12 scans, 6 scan windows; asks for window changes now", lines[8])
         assertEquals("Page timers paused in the background: 2", lines[9])
         assertEquals("Screen off: 1 h 30 min", lines[10])
@@ -132,6 +132,20 @@ class PowerReportTest {
         for (label in listOf(PollFailure.http(502), PollFailure.READ_TIMEOUT, PollFailure.RESET, PollFailure.CONNECT, PollFailure.BAD_ANSWER, PollFailure.UNKNOWN)) {
             assertEquals(label.label, PollFailureRecord.decode(PollFailureRecord(1, 2, label.label).encode())?.kind)
         }
+    }
+
+    @Test
+    fun theProfileReloadsAreShownBesideTheCoreStartsAndOlderRecordsReadZero() {
+        val features = PowerFeatures(true, true, false, false, false)
+        val line = { counts: PowerCounts -> PowerReport.lines(counts, features, null, nowMs = hour, screenOffNowMs = 0, skipAdsEventsNow = null)[7] }
+        assertEquals("the name is part of the record, keep it", "vpn-profile-reloads", PowerCounts.VPN_PROFILE_RELOADS)
+        assertEquals("VPN core starts: 27, ended by itself: 0; profile reloads without a restart: 5",
+            line(PowerCounts(coreStarts = 27, extra = mapOf(PowerCounts.VPN_PROFILE_RELOADS to 5L))))
+        val old = PowerCounts.decode("1,2,3,4,5,6,7,8,9,10,11,12,13,14,a:1,nodes-applied:3") ?: error("old record")
+        assertEquals("VPN core starts: 8, ended by itself: 9; profile reloads without a restart: 0", line(old))
+        val record = PowerCounts(coreStarts = 2, extra = mapOf(PowerCounts.VPN_PROFILE_RELOADS to 5L))
+        assertEquals(5L, PowerCounts.decode(record.encode())?.extra?.get(PowerCounts.VPN_PROFILE_RELOADS))
+        assertEquals("a reset starts from zero", "VPN core starts: 0, ended by itself: 0; profile reloads without a restart: 0", line(PowerCounts(sinceMs = 0)))
     }
 
     @Test

@@ -152,9 +152,4 @@ class VpnReloadTest {
         // A group that became another type is not set either.
         assertEquals(emptyMap<String, String>(), VpnReload.selectionsToKeep(listOf(group("Auto", "Selector", "two", "one", "two")), listOf(group("Auto", "URLTest", "one", "one", "two"))))
     }
-
-    @Test
-    fun theCounterNameIsStable() {
-        assertEquals("vpn-profile-reloads", VpnReload.COUNTER)
-    }
 }

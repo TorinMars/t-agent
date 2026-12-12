@@ -231,7 +231,7 @@ function createCoreBinary({ dir = null, pin = readPin(), platform = process.plat
 
   function stop() { if (state.cancelRetry) { state.cancelRetry(); state.cancelRetry = null; } }
 
-  return { ensure, ready, status, stop, supported: Boolean(asset), get path() { return target; }, asset, version: pin.version };
+  return { ensure, ready, status, stop, supported: Boolean(asset), canDownload: Boolean(asset && dir), get path() { return target; }, asset, version: pin.version };
 }
 
 module.exports = { createCoreBinary, downloadCore, assetFor, readPin, httpsRequest, CoreDownloadError, ASSET_HOSTS, PIN_FILE, RETRY_FIRST_MS, RETRY_MAX_MS };

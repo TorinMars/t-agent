@@ -14,6 +14,11 @@
 // is started again after a growing pause; the server's exit kills it (shutdownSync); a twin left by an earlier process (its pid file, checked against
 // the process's command) is killed at start.
 //
+// The engine proxy ("The engine proxy" in docs/design/vpn-engine-core.md): while its switch is on (system_state `vpn_engine_proxy_v1`) the same process
+// also has a `mixed-port` on 127.0.0.1, so it runs whenever the switch is on OR the twin is wanted. A switch that changes while it runs restarts it with
+// the other config. Once the core answers and the port accepts a connection the state is `ready`, and then (and only then) the engine's own requests and
+// its children go through the proxy (lib/engine-proxy.js); any other state puts everything back. The status field `proxy` is the page's contract.
+//
 // The push (`decidePush`): a test round never wakes the phone by itself; only a choice that differs from the one last sent is pushed, at most once per
 // PUSH_GAP_MS unless the node sent before is dead now.
 const fs = require('node:fs');
@@ -23,6 +28,7 @@ const http = require('node:http');
 const net = require('node:net');
 const { twinConfig, readProfile, testedGroups } = require('./vpn-core-config');
 const { listFiles, fileOf } = require('./vpn-core-files');
+const { memoryProxySetting, createProxySetting, DEFAULT_PORT: PROXY_DEFAULT_PORT } = require('./vpn-core-proxy-setting');
 
 const LIMITS = Object.freeze({
   tickMs: 15_000,
@@ -39,6 +45,7 @@ const LIMITS = Object.freeze({
   warmPhoneMs: 7 * 24 * 60 * 60 * 1000, // only while a phone's VPN was seen this recently
   filesGapMs: 10 * 60 * 1000, // the event vpn-files at most this often
   dataMaxBytes: 3500, // the event's data is at most 4 KB (services/android-notices.js); larger choices are fetched by the app
+  proxyReadyMisses: 3, // ticks in a row in which a ready proxy's port does not accept a connection before the core is started again
   outputLines: 20,
   outputChars: 300,
 });
@@ -95,6 +102,28 @@ function freePortDefault() {
   });
 }
 
+// Whether nothing listens on 127.0.0.1:<port> (a probe that binds it and lets it go).
+function portFreeDefault(port) {
+  return new Promise(resolve => {
+    const server = net.createServer();
+    server.unref();
+    server.once('error', () => resolve(false));
+    server.listen(port, '127.0.0.1', () => server.close(() => resolve(true)));
+  });
+}
+
+// Whether 127.0.0.1:<port> accepts a connection.
+function portAcceptsDefault(port, ms = 1000) {
+  return new Promise(resolve => {
+    const socket = net.connect({ host: '127.0.0.1', port });
+    let done = false;
+    const finish = result => { if (done) return; done = true; clearTimeout(timer); socket.destroy(); resolve(result); };
+    const timer = setTimeout(() => finish(false), ms);
+    socket.once('connect', () => finish(true));
+    socket.once('error', () => finish(false));
+  });
+}
+
 function spawnDefault(binary, args, options) {
   return require('node:child_process').spawn(binary, args, options);
 }
@@ -134,6 +163,12 @@ function createVpnCore({
   log = console,
   kick = fn => setImmediate(fn), // runs a tick soon after a phone's VPN shows up (tests pass their own)
   hostProxy = () => null, // services/vpn-core-host.js: whether this computer runs a proxy of its own (the status says so)
+  proxySetting = memoryProxySetting(), // services/vpn-core-proxy-setting.js: { read() -> { enabled, port }, write(patch) }
+  engineProxy = null, // lib/engine-proxy.js: { activate(port), deactivate() }; null: the traffic of this process is not changed
+  otherProxy = null, // lib/engine-proxy.js createOtherProxy: { kind(), refresh() }: another proxy on this computer (the status says which kind)
+  portFree = portFreeDefault,
+  portAccepts = portAcceptsDefault,
+  later = (fn, ms) => { const timer = setTimeout(fn, ms); if (timer.unref) timer.unref(); return timer; }, // the quick follow-up ticks of a starting proxy
 } = {}) {
   const home = path.join(dir, FILES.home);
   const configPath = path.join(home, FILES.config);
@@ -158,6 +193,13 @@ function createVpnCore({
     fileCache: new Map(), // path -> { stamp, sha256 }
     filesSig: null, // the list last told to the phones (names and hashes), and when
     filesSentAt: 0,
+    proxyError: null, // { code, at }: why the engine proxy is not ready (PROXY_START_FAILED, PROXY_PORT_BUSY)
+    proxyState: null, // the state last seen, with its time (the status's `since`)
+    proxySince: null,
+    proxyApplied: null, // the port the engine's traffic goes through now, or null
+    proxyWasOn: false, // the switch as the last look saw it (a new switch clears an old error)
+    proxyMisses: 0,
+    stopping: null, // the run that was told to stop, until it has ended
   };
 
   const outputLine = text => String(text).replace(/\s+/g, ' ').trim().slice(0, LIMITS.outputChars);
@@ -207,18 +249,40 @@ function createVpnCore({
     removeFiles();
   }
 
-  async function startTwin() {
+  // The port of the proxy: the stored one, else the default; another free one (and stored) when that is busy. null when no port could be found.
+  async function chooseProxyPort(controllerPort) {
+    const setting = proxySetting.read();
+    const wanted = setting.port || PROXY_DEFAULT_PORT;
+    if (wanted !== controllerPort && await portFree(wanted)) return wanted;
+    for (let tries = 0; tries < 5; tries += 1) {
+      const port = await freePort();
+      if (port !== controllerPort && port >= 1024) { proxySetting.write({ port }); return port; }
+    }
+    return null;
+  }
+
+  async function startTwin(withProxy = false) {
     const copy = profileNow();
     if (!copy || !copy.text) return;
     let groups;
     let text;
     const secret = crypto.randomBytes(32).toString('hex');
     const port = await freePort();
+    let proxyPort = null;
+    if (withProxy) {
+      proxyPort = await chooseProxyPort(port);
+      if (proxyPort === null) {
+        state.proxyError = { code: 'PROXY_PORT_BUSY', at: now() };
+        scheduleRestart();
+        return;
+      }
+    }
     try {
       groups = testedGroups(readProfile(copy.text));
-      text = twinConfig(copy.text, { port, secret });
+      text = twinConfig(copy.text, { port, secret, ...(proxyPort ? { proxyPort } : {}) });
     } catch (error) {
       state.error = { message: error.message || 'The profile could not be read', at: now() };
+      state.proxyError = { code: 'PROXY_START_FAILED', at: now() };
       state.restartAt = now() + LIMITS.restartMaxMs;
       return;
     }
@@ -234,10 +298,11 @@ function createVpnCore({
     } catch (error) {
       fs.rmSync(configPath, { force: true });
       state.error = { message: 'The core could not be started', at: now() };
+      state.proxyError = { code: 'PROXY_START_FAILED', at: now() };
       scheduleRestart();
       return;
     }
-    const run = { child, pid: child.pid, port, secret, sha: contentOf(copy), startedAt: now(), ready: false, exited: false, output: [] };
+    const run = { child, pid: child.pid, port, proxyPort, proxyReady: false, secret, sha: contentOf(copy), startedAt: now(), ready: false, exited: false, output: [] };
     const keep = chunk => {
       for (const line of String(chunk).split(/\r?\n/)) {
         const clean = outputLine(line);
@@ -252,20 +317,38 @@ function createVpnCore({
     child.on('exit', code => {
       run.exited = true;
       run.code = code;
+      if (state.stopping === run) state.stopping = null;
+      if (state.run !== run && proxySetting.read().enabled) kick(() => { tick().catch(() => {}); }); // a start that waited for this one to end
       if (state.run === run) {
+        if (run.proxyPort) state.proxyError = { code: busyIn(run) ? 'PROXY_PORT_BUSY' : 'PROXY_START_FAILED', at: now() };
         state.run = null;
         fs.rmSync(configPath, { force: true });
         fs.rmSync(pidPath, { force: true });
         state.error = { message: `The core stopped (code ${code === null ? 'signal' : code})${lastOutput(run) ? `: ${lastOutput(run)}` : ''}`, at: now() };
         if (now() - run.startedAt >= LIMITS.stableMs) state.restartPauseMs = LIMITS.restartFirstMs;
         scheduleRestart();
+        syncProxy();
       }
     });
     state.run = run;
+    state.proxyError = null; // a new start is `starting` again; its own failure sets the error again
     state.groups = groups;
     state.lastTested = new Map();
     if (run.pid) writePid(run.pid);
+    if (proxyPort) followUp(run);
   }
+
+  // A starting proxy is looked at again soon, not at the next 15 s tick: the core answers within a second or two.
+  function followUp(run, tries = 0) {
+    if (tries > 240) return;
+    later(() => {
+      if (state.run !== run || run.exited || (run.ready && run.proxyReady)) return;
+      tick().catch(() => {}).then(() => followUp(run, tries + 1));
+    }, LIMITS.readyPollMs);
+  }
+
+  // mihomo logs a failed bind of an inbound and goes on without it.
+  const busyIn = run => run.output.some(line => /address already in use|only one usage of each socket|bind: |permission denied/i.test(line));
 
   function scheduleRestart() {
     state.restartAt = now() + state.restartPauseMs;
@@ -278,10 +361,12 @@ function createVpnCore({
     state.run = null;
     fs.rmSync(configPath, { force: true });
     fs.rmSync(pidPath, { force: true });
-    if (!run || run.exited) return;
+    if (!run || run.exited) { syncProxy(); return; }
+    state.stopping = run;
     try { run.child.kill('SIGTERM'); } catch { /* gone */ }
     const timer = setTimeout(() => { if (!run.exited) { try { run.child.kill('SIGKILL'); } catch { /* gone */ } } }, 3000);
     if (timer.unref) timer.unref();
+    syncProxy();
   }
 
   // The server is exiting: no waiting is possible, the twin is killed at once.
@@ -291,17 +376,35 @@ function createVpnCore({
     state.run = null;
     if (run && !run.exited) { try { run.child.kill('SIGKILL'); } catch { /* gone */ } }
     try { removeFiles(); } catch { /* the next start removes them */ }
+    if (engineProxy) { try { engineProxy.deactivate(); } catch { /* the process is ending */ } }
   }
 
   async function waitReady(run) {
-    const call = await controller(run, 'GET', '/version', { timeoutMs: 2000 });
-    if (call && call.status === 200) {
-      run.ready = true;
-      state.error = null;
-      return true;
+    if (!run.ready) {
+      const call = await controller(run, 'GET', '/version', { timeoutMs: 2000 });
+      if (call && call.status === 200) { run.ready = true; state.error = null; }
     }
+    if (run.ready && run.proxyPort && !run.proxyReady) {
+      if (busyIn(run)) {
+        // The port was taken between the look and the start: another one is chosen at the next start.
+        state.proxyError = { code: 'PROXY_PORT_BUSY', at: now() };
+        proxySetting.write({ port: null });
+        stopTwin();
+        state.restartAt = 0;
+        return false;
+      }
+      if (await portAccepts(run.proxyPort)) {
+        run.proxyReady = true;
+        state.proxyMisses = 0;
+        state.proxyError = null;
+        const stored = proxySetting.read();
+        if (stored.port !== run.proxyPort && run.proxyPort !== PROXY_DEFAULT_PORT) proxySetting.write({ port: run.proxyPort });
+      }
+    }
+    if (run.ready && (!run.proxyPort || run.proxyReady)) return true;
     if (now() - run.startedAt > LIMITS.readyMs) {
       state.error = { message: `The core did not answer${lastOutput(run) ? `: ${lastOutput(run)}` : ''}`, at: now() };
+      if (run.proxyPort) state.proxyError = { code: 'PROXY_START_FAILED', at: now() };
       stopTwin();
       scheduleRestart();
     }
@@ -358,7 +461,7 @@ function createVpnCore({
   async function tick() {
     if (state.busy) return;
     state.busy = true;
-    try { await step(); } finally { state.busy = false; }
+    try { await step(); } finally { state.busy = false; syncProxy(); }
   }
 
   // A warm run: after a profile change and once a day, the twin runs for LIMITS.warmMs without a phone, so the provider files and geo databases are
@@ -397,18 +500,27 @@ function createVpnCore({
 
   async function step() {
     const copy = profileNow();
-    const allowed = servesNow() && enabledNow() && binary.supported && copy && copy.text;
+    const capable = Boolean(servesNow() && binary.supported && copy && copy.text);
+    const twinOn = capable && enabledNow();
+    const proxyOn = capable && proxySetting.read().enabled === true;
+    if (otherProxy) { try { otherProxy.refresh().catch(() => {}); } catch { /* the look is optional */ } }
     // A run for a phone counts as a warm run of its profile (its downloads are fresh).
-    if (allowed && phoneWanted() && state.run && state.run.ready) { state.warmSha = contentOf(copy); state.warmAt = now(); }
-    if (!allowed || !(phoneWanted() || warmWanted(copy))) {
+    if (twinOn && phoneWanted() && state.run && state.run.ready) { state.warmSha = contentOf(copy); state.warmAt = now(); }
+    if (!(twinOn && (phoneWanted() || warmWanted(copy))) && !proxyOn) {
       if (state.run) stopTwin();
       return;
     }
     if (!state.run) {
       if (now() < state.restartAt) return;
+      // A start with a port of its own waits for the run that was told to stop: it may still hold the port.
+      if (proxyOn && state.stopping && !state.stopping.exited) return;
       // The program first: downloaded on demand (its status says how far), checked once per process.
-      if (!(await binary.ready())) { binary.ensure(); return; }
-      await startTwin();
+      if (!(await binary.ready())) {
+        const download = binary.ensure();
+        if (proxyOn && download && typeof download.then === 'function') download.then(() => kick(() => { tick().catch(() => {}); }), () => {});
+        return;
+      }
+      await startTwin(proxyOn);
       return;
     }
     const run = state.run;
@@ -417,9 +529,93 @@ function createVpnCore({
       state.restartAt = 0;
       return;
     }
-    if (!run.ready && !(await waitReady(run))) return;
-    if (phoneOn()) await testRound(run);
+    if (Boolean(run.proxyPort) !== proxyOn) { // the switch changed: the core starts again with or without the proxy port
+      stopTwin();
+      state.restartAt = 0;
+      kick(() => { tick().catch(() => {}); });
+      return;
+    }
+    if ((!run.ready || (run.proxyPort && !run.proxyReady)) && !(await waitReady(run))) return;
+    if (run.proxyPort) await watchProxy(run);
+    if (state.run !== run) return;
+    if (phoneOn() && twinOn) await testRound(run);
     checkFiles();
+  }
+
+  // A proxy that was ready and stops accepting connections for a few ticks in a row is started again (the process is still there, so no exit tells).
+  async function watchProxy(run) {
+    if (await portAccepts(run.proxyPort)) { state.proxyMisses = 0; return; }
+    state.proxyMisses += 1;
+    if (state.proxyMisses < LIMITS.proxyReadyMisses) return;
+    state.proxyMisses = 0;
+    state.proxyError = { code: 'PROXY_START_FAILED', at: now() };
+    state.error = { message: 'The proxy port stopped answering', at: now() };
+    run.proxyReady = false;
+    stopTwin();
+    scheduleRestart();
+  }
+
+  // ---- The engine proxy ----
+  // The state of the proxy as the page sees it, from what is known now ("States" in docs/design/vpn-engine-core.md).
+  function proxyView() {
+    const setting = proxySetting.read();
+    const copy = profileNow();
+    const profile = Boolean(copy && copy.text);
+    const available = Boolean(servesNow() && binary.supported);
+    if (setting.enabled !== state.proxyWasOn) { state.proxyWasOn = setting.enabled; state.proxyError = null; state.proxyMisses = 0; }
+    let view = 'off';
+    let error = null;
+    const run = state.run;
+    if (!available) { view = 'unsupported'; if (setting.enabled) error = 'PROXY_UNSUPPORTED'; }
+    else if (!setting.enabled) view = 'off';
+    else if (!profile) view = 'no_profile';
+    else if (run && run.proxyPort && run.ready && run.proxyReady) view = 'ready';
+    else {
+      const download = binary.status();
+      if (!run && (download.state === 'failed' || (download.state === 'missing' && binary.canDownload === false))) { view = 'failed'; error = 'PROXY_DOWNLOAD_FAILED'; }
+      else if (state.proxyError) { view = 'failed'; error = state.proxyError.code; }
+      else view = 'starting';
+    }
+    return { state: view, error, port: run && run.proxyPort ? run.proxyPort : setting.port, enabled: setting.enabled, available, profile };
+  }
+
+  // Looks at the state and, when it changed, records its time and tells lib/engine-proxy.js: the variables and the routers are on exactly while `ready`.
+  function syncProxy() {
+    let view;
+    try { view = proxyView(); } catch (error) { log.warn(`VPN core: ${error && error.message}`); return null; }
+    if (view.state !== state.proxyState) { state.proxyState = view.state; state.proxySince = now(); }
+    const port = view.state === 'ready' ? state.run.proxyPort : null;
+    if (port !== state.proxyApplied && engineProxy) {
+      state.proxyApplied = port;
+      try { if (port) engineProxy.activate(port); else engineProxy.deactivate(); } catch (error) { log.warn(`VPN core: the engine proxy could not be switched: ${error && error.message}`); }
+    }
+    return view;
+  }
+
+  // The `proxy` object of the status: { available, enabled, state, port, error, since, profile, other, terminals }. No address, path or secret.
+  function proxyStatus() {
+    const view = syncProxy() || proxyView();
+    return {
+      available: view.available,
+      enabled: view.enabled,
+      state: view.state,
+      port: view.port,
+      error: view.error,
+      since: state.proxySince === null ? null : new Date(state.proxySince).toISOString(),
+      profile: view.profile,
+      other: otherProxy ? (() => { try { return otherProxy.kind() || null; } catch { return null; } })() : null,
+    };
+  }
+
+  // The switch of the page. Turning it on needs an engine that can run the core; turning it off always works. Returns the new proxy status.
+  function setProxyEnabled(on) {
+    if (typeof on !== 'boolean') throw Object.assign(new Error('proxy_enabled must be true or false'), { code: 'VPN_PROXY_INVALID', statusCode: 400 });
+    if (on && !(servesNow() && binary.supported)) throw Object.assign(new Error('This engine cannot run the proxy'), { code: 'VPN_PROXY_UNAVAILABLE', statusCode: 409 });
+    proxySetting.write({ enabled: on });
+    if (on) state.restartAt = 0;
+    const view = proxyStatus();
+    kick(() => { tick().catch(() => {}); });
+    return view;
   }
 
   function start() {
@@ -471,13 +667,14 @@ function createVpnCore({
       nodes: nodes(),
       files: files().length,
       host_proxy: (() => { try { return hostProxy() || null; } catch { return null; } })(),
+      proxy: proxyStatus(),
     };
   }
 
   // One file of the list by its name, with its full path; null for any other name.
   const file = name => (typeof name === 'string' && name ? fileOf({ home, files: files(), name }) : null);
 
-  return { start, stop, shutdownSync, tick, phoneVpn, nodes, pollInfo, status, testing, decidePush, files, file, get state() { return state; }, paths: { home, configPath, pidPath } };
+  return { start, stop, shutdownSync, tick, setProxyEnabled, proxyStatus, phoneVpn, nodes, pollInfo, status, testing, decidePush, files, file, get state() { return state; }, paths: { home, configPath, pidPath } };
 }
 
 // ---- The engine's own instance ----
@@ -493,9 +690,15 @@ function sharedVpnCore() {
   const download = config.updateCheckEnabled && !dataHome.runningTests();
   const binary = createCoreBinary({ dir: download ? dir : null });
   const { createHostProxyCheck } = require('./vpn-core-host');
+  const engineProxy = require('../lib/engine-proxy');
+  const proxy = engineProxy.sharedEngineProxy();
   shared = createVpnCore({
     dir,
     binary,
+    // The engine proxy (lib/engine-proxy.js): its switch is a device setting; a test process never changes its own traffic or looks at this computer.
+    proxySetting: createProxySetting({ db: require('../db') }),
+    engineProxy: dataHome.runningTests() ? null : proxy,
+    otherProxy: dataHome.runningTests() ? null : engineProxy.createOtherProxy({ engine: proxy }),
     // Read-only and cached for 10 minutes; a test process does not look at its computer.
     hostProxy: dataHome.runningTests() ? () => null : createHostProxyCheck({ ownPrograms: () => [binary.path] }),
     profile: () => vpn().cachedProfile(vpn().owner()),

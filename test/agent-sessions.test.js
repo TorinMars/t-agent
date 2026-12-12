@@ -348,3 +348,70 @@ test('officialModelFlag and sessionFile know nothing of Codex any more', () => {
   assert.equal(officialModelFlag('codex', file), '');
   assert.equal(sessionFile('codex', dir, home, 'bbbbbbbb-0001'), null);
 });
+
+// "Reading and resuming sessions" in docs/design/agent-homes.md: Claude Code names the project folder after the REAL path of its working directory, so a task
+// folder written through a symbolic link finds its transcripts under the real path's name.
+function linked() {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'agent-sessions-link-'))); // /var -> /private/var on macOS: the real side is resolved
+  const home = path.join(base, 'home');
+  const real = path.join(base, 'volume', 'work', 'proj');
+  fs.mkdirSync(real, { recursive: true });
+  fs.mkdirSync(home);
+  fs.symlinkSync(path.join(base, 'volume'), path.join(base, 'alias'));
+  const viaLink = path.join(base, 'alias', 'work', 'proj');
+  assert.notEqual(viaLink, real);
+  return { home, real, viaLink, base };
+}
+
+test('sessionFile finds a transcript kept under the real path when the folder is written through a symbolic link', () => {
+  const { home, real, viaLink } = linked();
+  const id = 'aaaaaaaa-0101';
+  const folder = claudeFolder(home, real);
+  fs.mkdirSync(folder, { recursive: true });
+  const file = path.join(folder, `${id}.jsonl`);
+  fs.writeFileSync(file, jsonl([{ type: 'user', message: { content: 'hello' } }]));
+  assert.equal(sessionFile('claude', real, home, id), file);
+  assert.equal(sessionFile('claude', viaLink, home, id), file, 'the link path finds the real path\'s transcript');
+  assert.equal(sessionFile('claude', viaLink, home, 'aaaaaaaa-0102'), null, 'an id without a file is not found');
+  assert.deepEqual(listSessions('claude', viaLink, home).map(row => row.id), [id], 'the list reads the same folder');
+});
+
+test('sessionFile still finds a transcript kept under the name of the link path, and lists each session once', () => {
+  const { home, real, viaLink } = linked();
+  const old = 'aaaaaaaa-0201';
+  const both = 'aaaaaaaa-0202';
+  const linkFolder = claudeFolder(home, viaLink);
+  const realFolder = claudeFolder(home, real);
+  fs.mkdirSync(linkFolder, { recursive: true });
+  fs.mkdirSync(realFolder, { recursive: true });
+  fs.writeFileSync(path.join(linkFolder, `${old}.jsonl`), jsonl([{ type: 'user', message: { content: 'old' } }]));
+  fs.writeFileSync(path.join(linkFolder, `${both}.jsonl`), jsonl([{ type: 'user', message: { content: 'link copy' } }]));
+  fs.writeFileSync(path.join(realFolder, `${both}.jsonl`), jsonl([{ type: 'user', message: { content: 'real copy' } }]));
+  assert.equal(sessionFile('claude', viaLink, home, old), path.join(linkFolder, `${old}.jsonl`));
+  assert.equal(sessionFile('claude', viaLink, home, both), path.join(realFolder, `${both}.jsonl`), 'the real path wins');
+  assert.deepEqual(listSessions('claude', viaLink, home).map(row => row.id).sort(), [old, both].sort());
+});
+
+test('sessionFile imports a legacy transcript of the real path for a folder written through a link; a missing folder uses its own name', () => {
+  const { home, real, viaLink, base } = linked();
+  const id = 'aaaaaaaa-0301';
+  const legacy = path.join(home, '.claude', 'projects', real.replace(/[^A-Za-z0-9]/g, '-'), `${id}.jsonl`);
+  fs.mkdirSync(path.dirname(legacy), { recursive: true });
+  fs.writeFileSync(legacy, jsonl([{ type: 'user', message: { content: 'before' } }]));
+  assert.equal(sessionFile('claude', viaLink, home, id), path.join(claudeFolder(home, real), `${id}.jsonl`));
+  const gone = path.join(base, 'alias', 'work', 'gone');
+  const goneFolder = claudeFolder(home, gone);
+  fs.mkdirSync(goneFolder, { recursive: true });
+  fs.writeFileSync(path.join(goneFolder, 'aaaaaaaa-0302.jsonl'), jsonl([{ type: 'user', message: { content: 'x' } }]));
+  assert.equal(sessionFile('claude', gone, home, 'aaaaaaaa-0302'), path.join(goneFolder, 'aaaaaaaa-0302.jsonl'));
+});
+
+test('runningSubagents reads the sub-agents under the real path of a folder written through a link', () => {
+  const { runningSubagents } = require('../lib/agent-sessions');
+  const { home, real, viaLink } = linked();
+  const id = 'aaaaaaaa-0401';
+  const folder = path.join(claudeFolder(home, real), id, 'subagents');
+  fs.mkdirSync(folder, { recursive: true });
+  fs.writeFileSync(path.join(folder, 'agent-a1.jsonl'), jsonl([{ type: 'user', message: { content: 'go' } }, { type: 'assistant', message: { stop_reason: 'tool_use', content: [{ type: 'tool_use' }] } }]));
+  assert.equal(runningSubagents(viaLink, id, home), 1);
+});

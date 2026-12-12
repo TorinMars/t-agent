@@ -80,9 +80,9 @@ The layout (`h5-columns`: on, the column ids, the rail tab) is shared, and so is
 
 ## List choices
 
-The task list keeps two choices in the shared page state: the filter (`h5-task-list-filter`: `running` or `pending`; `all` is the cleared key) and the tasks whose sessions are listed (`h5-tasks-expanded`). The search text is not kept; it empties when the list closes.
+The task list keeps one choice in the shared page state besides the tab: the tasks whose sessions are listed (`h5-tasks-expanded`). The search text is not kept; it empties when the list closes.
 
-- **The filter** is a plain key like the tab (`useShared` and `writeShared` in `TaskDrawer.jsx`), so the phone's sheet, which unmounts when it closes, opens with the same filter and every device shows the one chosen last.
+- **The removed filter.** The All / Running / Needs you filter of the list (`h5-task-list-filter`) was removed on 2026-12-12 (rarely used). The key is no longer declared (not in `MOVED` of `public/js/page-state.js`, not in `public/js/local-keys.js`), so the page neither reads nor writes it. A value already stored on the server stays there unread (the server accepts any well-formed key name, so an older page that still writes it is not refused): no migration, nothing deletes the person's data. A copy in a browser's own storage is left alone too.
 - **The expanded tasks** are drawn by h5.js (`expanded`, a set of task refs `<source key>|<task id>`) and kept through the codec `TASK_REFS` in `public/js/page-state.js`: shared, the value is `{ <instance id>: { <task id>: ms } }`, a positive time for a task opened then and a negative one for a task closed then (`SIGNED_TIME_MAPS` in `services/page-state-merge.js`). The merge takes the later time per task, so two devices that open or close different tasks at the same time keep both changes (a whole-key later-wins rule would lose one); closes older than 30 days are forgotten and a value over `VALUE_MAX` loses its oldest versions first (closes before opens). A task of an engine this page does not list is kept as it was.
 - **On the page**: `renderTasks` writes the set when it changed (`persistExpanded`), and every change of the key (another device, the first read) is applied (`followExpanded`): the lists that opened are read like a tap would (`loadPeek`), the ones that closed go. The first time, the task that was shown is added to what was kept. A pane of the multi-column view keeps its own lists, as for the tab. Without an instance id (an older Engine) the choice stays in this browser until the page knows its devices, as for the other keys that name devices.
 
@@ -116,7 +116,6 @@ Every localStorage and sessionStorage key of the page and its chunks (`public/js
 | --- | --- | --- | --- |
 | `h5-recent-sessions` | local | cache-of-shared-state | the Recent list kept before the shared page state: imported once, then removed |
 | `h5-task-list-tab` | local | cache-of-shared-state | the chosen tab of the task list |
-| `h5-task-list-filter` | local | cache-of-shared-state | the chosen filter of the task list (all, running, needs you); the search text is not kept |
 | `h5-tasks-expanded` | local | cache-of-shared-state | the tasks whose sessions are listed in the task list (by instance id on the server, merged per task; "List choices" below) |
 | `h5-columns` | local | cache-of-shared-state | the multi-column layout (the session of each column, `h5-column:<pane id>`, is kept on the server only) |
 | `h5-sidebar-collapsed` | local, pane | cache-of-shared-state | the folded task sidebar; a column's own copy stays in this browser |

@@ -128,15 +128,14 @@ function instrument() {
       assert.equal(same.commits, 0, `the same snapshot pushed again commits nothing: ${JSON.stringify(same)}`);
       assert.equal(count(search, 'TaskRow'), 0, `typing in the task search draws no row while the rows stay: ${JSON.stringify(search)}`);
       for (const name of ['TaskRow', 'Header', 'TerminalArea', 'ColumnStrip', 'App']) assert.equal(count(draft, name), 0, `typing in the draft box does not draw ${name}: ${JSON.stringify(draft)}`);
-      // The filters still see the pushed state: Running keeps Task 05 alone.
-      await page.locator('#h5-tasks .h5-task-filters button', { hasText: 'Running' }).click();
-      await page.waitForFunction(() => [...document.querySelectorAll('#h5-tasks .h5-task-title')].map(node => node.textContent).join() === 'Task 05');
+      // The list still sees the pushed state: the row of Task 05 has the running dot, then Task 07 too (every task stays listed; the filter chips are gone).
+      await page.waitForFunction(() => [...document.querySelectorAll('#h5-tasks .h5-task-dot[data-state="running"]')].length === 1);
       await push({ activity: { 5: { default: 'running' }, 7: { c7: 'running' } }, subagents: {} });
-      await page.waitForFunction(() => [...document.querySelectorAll('#h5-tasks .h5-task-title')].map(node => node.textContent).join() === 'Task 05,Task 07');
+      await page.waitForFunction(() => [...document.querySelectorAll('#h5-tasks .h5-task-dot[data-state="running"]')].length === 2);
+      assert.equal(await page.locator('#h5-tasks .h5-task-title').count(), 20, 'every task stays listed');
 
       // (d) The Recent tab ("Recent tab" in docs/design/page-task-list.md): two sessions shown, then one pushed change of one of them draws its row
       // alone (and no task row: the By task list is not drawn on Recent).
-      await page.locator('#h5-tasks .h5-task-filters button', { hasText: 'All' }).click();
       await page.evaluate(() => window.H5UI.actions.openRow('local|2', { kind: 'terminal', id: 'default' }));
       await page.waitForFunction(() => (window.H5UI.get().shownTarget || {}).taskId === 2);
       await page.evaluate(() => window.H5UI.actions.openRow('local|1', { kind: 'terminal', id: 'c1' }));

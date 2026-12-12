@@ -1,5 +1,5 @@
 // The rows of the "Recent" tab of the task list ("Recent tab" in docs/design/page-task-list.md): the recent sessions of the switcher
-// (recent-sessions.mjs) with their task, device, state and the time they were last used, and what the search field and the filter chips keep. Pure
+// (recent-sessions.mjs) with their task, device, state and the time they were last used, and what the search field keeps. Pure
 // functions, used only by the tab's lazy chunk (RecentList.jsx), so the first screen does not carry them.
 import { recentKey, recentTaskRef, switcherCards } from './recent-sessions.mjs';
 import { backendOf } from './agent-backend.mjs';
@@ -22,19 +22,11 @@ export function recentRows(list, { shown = null, tasks = [], statusOf = () => 'i
   });
 }
 
-// The rows a search and a filter chip keep: the search matches the session's name or its task's name (any case); `running` keeps the running sessions,
-// `pending` the ones that need the person, `all` every row. Order is kept.
-export function filterRecent(rows, query = '', filter = 'all') {
+// The rows a search keeps: it matches the session's name or its task's name (any case). Order is kept.
+export function filterRecent(rows, query = '') {
   const needle = String(query || '').trim().toLowerCase();
-  const state = filter === 'running' ? 'running' : filter === 'pending' ? 'waiting' : null;
-  return (Array.isArray(rows) ? rows : []).filter(row => (!state || row.status === state)
-    && (!needle || row.name.toLowerCase().includes(needle) || row.taskTitle.toLowerCase().includes(needle)));
+  return (Array.isArray(rows) ? rows : []).filter(row => !needle || row.name.toLowerCase().includes(needle) || row.taskTitle.toLowerCase().includes(needle));
 }
-
-// How many rows are in each state, for the counts of the filter chips in the tab.
-export const recentCounts = rows => (Array.isArray(rows) ? rows : []).reduce((sum, row) => ({
-  running: sum.running + (row.status === 'running' ? 1 : 0), pending: sum.pending + (row.status === 'waiting' ? 1 : 0),
-}), { running: 0, pending: 0 });
 
 // When a session was last used, in English pieces the page translates: { count, word } for "2 min ago" (count 2, word 'min ago'), "1 h ago", "2 days
 // ago", or { count: 0, word } for "just now" and "yesterday" (the saved commands' steps, command-recency.mjs `usedLabel`); null without a time.

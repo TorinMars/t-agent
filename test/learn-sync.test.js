@@ -367,6 +367,9 @@ const setOnline = (side, peerName, online) => { side.peers.find(peer => peer.nam
 const cardsOf = side => side.db.prepare("SELECT * FROM learn_cards WHERE owner = 'me' ORDER BY kind, norm").all();
 const reviewsOf = side => side.db.prepare("SELECT r.uid, c.kind, c.norm, r.grade FROM learn_reviews r JOIN learn_cards c ON c.id = r.card_id WHERE r.owner = 'me' ORDER BY r.uid").all();
 const view = side => cardsOf(side).map(card => ({ kind: card.kind, norm: card.norm, en: card.en, zh: card.zh, suspended: card.suspended, due_at: card.due_at, reps: card.reps, ease: card.ease, interval_days: card.interval_days }));
+// The time of an answer given `seconds` ago. A card's state is the replay of its answers by time (a tie goes by their random uids), so answers
+// that one test gives in a row get distinct times of their own; two answers in the same millisecond would replay in another order than they were given.
+const secondsAgo = seconds => Date.now() - seconds * 1000;
 const noStarter = side => side.page('PUT', '/learn/settings', { starter: null });
 const word = (en, extra = {}) => ({ kind: 'word', en, source: 'manual', ...extra });
 const sentence = en => ({ kind: 'sentence', en, source: 'manual', zh: ZH });
@@ -436,7 +439,7 @@ test('a chain A–B–C reaches C; a large set goes in pages; an older peer with
   const words = Array.from({ length: 40 }, (_, index) => `word${'abcdefghijklmnopqrstuvwxyz'[index % 26]}${'abcdefghij'[Math.floor(index / 26)]}`);
   for (const en of words) await A.page('POST', '/learn/cards', word(en));
   const first = cardsOf(A)[0];
-  for (let index = 0; index < 10; index += 1) await A.page('POST', `/learn/cards/${first.id}/answer`, { mode: 'review', grade: index % 2 ? 'good' : 'again', correct: index % 2 === 1 });
+  for (let index = 0; index < 10; index += 1) await A.page('POST', `/learn/cards/${first.id}/answer`, { mode: 'review', grade: index % 2 ? 'good' : 'again', correct: index % 2 === 1, at: secondsAgo(20 - index) });
   A.requests.length = 0;
   await A.sync.syncAll();
   assert.ok(A.requests.filter(entry => entry === 'PUT /v1/learn-sync').length >= 6, `in pages: ${A.requests.join(', ')}`);
@@ -532,7 +535,7 @@ test('a company computer: its history is handed over once, answers go to the hom
   await noStarter(K);
   // K was a normal machine with its own history before it was marked.
   const old = (await K.page('POST', '/learn/cards', word('latency'))).body.card;
-  for (const grade of ['good', 'again']) await K.page('POST', `/learn/cards/${old.id}/answer`, { mode: 'review', grade, correct: grade === 'good' });
+  for (const grade of ['good', 'again']) await K.page('POST', `/learn/cards/${old.id}/answer`, { mode: 'review', grade, correct: grade === 'good', at: secondsAgo(grade === 'good' ? 20 : 10) });
   await T.page('POST', '/learn/cards', word('timeout', { zh: ZH }));
   const onT = cardsOf(T)[0];
   await T.page('POST', `/learn/cards/${onT.id}/answer`, { mode: 'review', grade: 'good', correct: true });
@@ -609,7 +612,7 @@ test('the level and the words from translations: a company computer reads and ch
   await noStarter(K);
   for (const en of ['merge', 'branch', 'commit', 'rebase', 'release']) {
     const made = (await T.page('POST', '/learn/cards', word(en, { zh: ZH }))).body.card;
-    for (const correct of [true, false]) await T.page('POST', `/learn/cards/${made.id}/answer`, { mode: 'spell', grade: correct ? 'good' : 'again', correct });
+    for (const correct of [true, false]) await T.page('POST', `/learn/cards/${made.id}/answer`, { mode: 'spell', grade: correct ? 'good' : 'again', correct, at: secondsAgo(correct ? 20 : 10) });
   }
   K.tier.setCompany(true);
   await T.sync.syncAll();

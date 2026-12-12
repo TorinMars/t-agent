@@ -133,7 +133,8 @@ function helpers(page, server, wide, label) {
     await press(page.locator('.h5-task-item', { hasText: title }));
     await press(page.locator(`#h5-tasks .h5-terminal-list[aria-label="${title}"] .h5-terminal-main`).first());
     await page.waitForFunction(name => document.getElementById('h5-task-name').textContent === name, title);
-    await page.waitForFunction(task_ => window.taskSockets(task_).length > 0, id, { timeout: 3000 });
+    // A socket of the stub above opens in a timer of its own: wait until it has left CONNECTING, so "connected" is read in its final state.
+    await page.waitForFunction(task_ => window.taskSockets(task_).length > 0 && window.taskSockets(task_).every(socket => socket.readyState !== 0), id, { timeout: 3000 });
     if (!wide) await page.locator('#h5-tasks').waitFor({ state: 'hidden' });
   };
   const menuItems = page.locator('#h5-session-menu-actions [role="menuitem"]'); // the "⋯" of a task opens a menu under it (TermMenu.jsx `SessionPopup`)

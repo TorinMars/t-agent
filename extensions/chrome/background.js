@@ -1,6 +1,6 @@
 import { redact, cut, redactUrl } from './redact.js';
 import { pageAction, installRecorder } from './page.js';
-import { captures, dialogs, cdp, attach, detach, setCaptureEmitter, setPageListener, summary, detail, matches, takeDialogs } from './capture.js';
+import { captures, dialogs, cdp, attach, detach, hold, capturing, lost, setHeldCheck, setCaptureEmitter, setPageListener, summary, detail, matches, takeDialogs } from './capture.js';
 import { runAction, ACTION_METHODS } from './actions.js';
 import { FRAME, frameWorthy, framePicture } from './frames.js';
 import { DOWNLOAD_METHODS, noteCommand, runDownload, initDownloads } from './downloads.js';
@@ -351,7 +351,7 @@ async function closeVerified(id) {
     await closeTab(id);
     if (!(await stillOpen(id, CLOSE_CHECK_MS))) return;
     let accepted = false;
-    if (!captures.has(id)) try {
+    if (!capturing(id)) try {
       // Chrome tells a debugger about a dialog only when it opens, so an open beforeunload prompt is answered directly (page.dialog accept).
       await runAction('page.dialog', id, {
         action: 'accept'
@@ -424,7 +424,7 @@ async function tabInfo(t) {
     ...(kept.has(t.id) ? {
       keep: true
     } : {}),
-    capturing: captures.has(t.id),
+    capturing: capturing(t.id),
     recording_id: recordings.get(t.id)?.id || null
   };
 }
@@ -644,6 +644,26 @@ setCaptureEmitter((id, kind, data) => {
   }
   item(id, kind, data);
 });
+// What keeps the debugger on a tab for good: a recording, or a net capture the person started. The quiet timer of a kept short attach leaves such a tab alone.
+setHeldCheck(id => recordings.has(id) || !!captures.get(id)?.manual);
+// A stopped service worker leaves no timer behind, but Chrome may keep the debugger attached to the tabs it had (the yellow bar stays), and this
+// worker has no record of them: at start it lets go of every tab it does not track. A tab that another debugger (DevTools) holds is not ours,
+// so the detach only fails there. Recordings and captures live in memory, so none of them survives a restart.
+async function letGoOfStaleDebuggers() {
+  let targets = [];
+  try {
+    targets = await chrome.debugger.getTargets();
+  } catch {/* No such API call (tests), or no permission. */}
+  for (const t of targets) {
+    if (!t.attached || !Number.isInteger(t.tabId) || captures.has(t.tabId)) continue;
+    try {
+      await chrome.debugger.detach({
+        tabId: t.tabId
+      });
+    } catch {/* Not ours. */}
+  }
+}
+void letGoOfStaleDebuggers();
 // A recorded tab committed a new document (or reached DOMContentLoaded): the page recorder goes in at once, so the DOM changes and the
 // person's actions of the first load are recorded too. installRecorder is a no-op when it already runs for this recording.
 setPageListener((id, event, url) => {
@@ -806,7 +826,7 @@ async function startRecording(id, p, url, {
 } = {}) {
   if (recordings.has(id)) fail('BAD_PARAMS', 'Recording already running');
   const o = recordOptions(p);
-  const fresh = !captures.has(id);
+  const fresh = !capturing(id);
   // A capture that `net start` runs keeps its own body rules; the recording's filters then apply to its items only (shapeNetwork).
   await attach(id, {
     bodies: o.bodies,
@@ -928,7 +948,7 @@ function join(sourceId, id, url) {
     try {
       await attach(id, {
         bodies: r.options.bodies,
-        ...(!captures.has(id) ? {
+        ...(!capturing(id) ? {
           body_types: r.types ? [...r.types] : null,
           ...(r.maxBody !== null ? {
             max_body_bytes: r.maxBody
@@ -1713,7 +1733,7 @@ async function run(method, p, meta) {
           title: now.title,
           active: now.active,
           how: 'group',
-          capturing: captures.has(now.id),
+          capturing: capturing(now.id),
           recording_id: r.id
         };
       }
@@ -1882,8 +1902,7 @@ async function run(method, p, meta) {
     recording: recordings.has(id),
     item: (kind, data) => item(id, kind, data),
     brief,
-    markAgent: ms => markAgent(id, ms),
-    held: () => recordings.has(id) || !!captures.get(id)?.manual
+    markAgent: ms => markAgent(id, ms)
   });
   if (method === 'tabs.close') {
     // T-Agent's own closing (the bridge, when the agent's turn ended or the terminal closed): only an owned tab that is not kept, never a
@@ -1962,7 +1981,7 @@ async function run(method, p, meta) {
     // The script runs in the page itself: on a handed tab its first statement checks the page's own `location` against the handover's sites.
     const guard = gate.guardOf(id);
     try {
-      if (captures.has(id)) {
+      if (capturing(id)) {
         const r = await cdp(id, 'Runtime.evaluate', {
           expression: guard ? `(function(){if(!(${GUARD_TEST})(${JSON.stringify(guard.keys)}))throw new Error('SITE_NOT_ALLOWED: The page is on another site than this handover covers');return (0,eval)(${JSON.stringify(p.expression)});})()` : p.expression,
           awaitPromise: p.await_promise ?? true,
@@ -2079,7 +2098,7 @@ async function run(method, p, meta) {
   }
   if (method === 'net.stop') {
     const s = captures.get(id);
-    if (!s) fail('NOT_CAPTURING', 'Capture is not running');
+    if (!s || s.kept) fail('NOT_CAPTURING', 'Capture is not running');
     const count = s.requests.size;
     s.manual = false;
     if (!recordings.has(id)) await detach(id);
@@ -2089,7 +2108,7 @@ async function run(method, p, meta) {
   }
   if (method === 'net.list' || method === 'net.get' || method === 'page.console') {
     const s = captures.get(id);
-    if (!s) fail('NOT_CAPTURING', 'Start capture first');
+    if (!s || s.kept) fail('NOT_CAPTURING', 'Start capture first');
     if (method === 'page.console') {
       // --level and --pattern (case-insensitive) filter before the limit; `warn` is CDP's `warning`.
       const levels = p.levels ? new Set(p.levels.map(l => l === 'warn' ? 'warning' : l)) : null;
@@ -2129,10 +2148,8 @@ async function run(method, p, meta) {
   }
   if (method === 'page.wait') {
     if (!p.selector && !p.text && !p.url_includes && p.network_idle_ms === undefined) fail('BAD_PARAMS', 'Supply a wait condition');
-    const temporary = p.network_idle_ms !== undefined && !captures.has(id);
-    if (temporary) await attach(id, {
-      bodies: false
-    });
+    // The idle wait needs the debugger: it is held for the wait and kept after it (hold in capture.js).
+    const held = p.network_idle_ms !== undefined ? await hold(id) : null;
     try {
       const start = Date.now(),
         timeout = Math.min(p.timeout_ms ?? 15000, 120000);
@@ -2150,7 +2167,7 @@ async function run(method, p, meta) {
       }
       fail('TIMEOUT', 'Wait timed out');
     } finally {
-      if (temporary && !recordings.has(id) && !captures.get(id)?.manual) await detach(id);
+      held?.release();
     }
   }
   if (method === 'page.screenshot') {
@@ -2171,7 +2188,7 @@ async function run(method, p, meta) {
       await paint(id);
     }
   }
-  if (captures.has(id) && ['input.click', 'input.hover', 'input.type', 'input.press', 'input.scroll'].includes(method)) {
+  if (capturing(id) && ['input.click', 'input.hover', 'input.type', 'input.press', 'input.scroll'].includes(method)) {
     const rec = recordings.has(id);
     if (!rec) return cdpInput(id, method, p, false, meta);
     await markAgent(id, 10000);
@@ -2208,12 +2225,9 @@ async function screenshot(id, t, p, meta = null) {
       width: Math.round(v.width * v.device_scale_factor),
       height: Math.round(v.height * v.device_scale_factor)
     };
-    let temporary = false;
+    let held;
     try {
-      temporary = !captures.has(id);
-      if (temporary) await attach(id, {
-        bodies: false
-      });
+      held = await hold(id);
     } catch (e) {
       if (!/DEBUGGER_BUSY/.test(e.message) || !(await chrome.tabs.get(id)).active) throw e;
       const data = await chrome.tabs.captureVisibleTab(t.windowId, {
@@ -2242,13 +2256,10 @@ async function screenshot(id, t, p, meta = null) {
         ...size
       };
     } finally {
-      if (temporary && !recordings.has(id) && !captures.get(id)?.manual) await detach(id);
+      held.release();
     }
   }
-  const temporary = !captures.has(id);
-  if (temporary) await attach(id, {
-    bodies: false
-  });
+  const held = await hold(id);
   try {
     let clip;
     if (p.target) {
@@ -2293,7 +2304,7 @@ async function screenshot(id, t, p, meta = null) {
       height: Math.round(clip.height * clip.scale)
     };
   } finally {
-    if (temporary && !recordings.has(id) && !captures.get(id)?.manual) await detach(id);
+    held.release();
   }
 }
 // Mouse and keyboard through the debugger (trusted events). `rec`: the tab is recording, so the agent item is written before the input.
@@ -2838,6 +2849,11 @@ function moveRecording(from, to) {
 async function moveCapture(from, to, r) {
   const old = captures.get(from);
   if (!old) return;
+  // A kept short attach is not carried over: the next command on the new id attaches again.
+  if (old.kept) {
+    await detach(from);
+    return;
+  }
   captures.delete(from);
   try {
     await chrome.debugger.detach({
@@ -3106,8 +3122,8 @@ chrome.tabs.onActivated?.addListener(({
   })().catch(() => {});
 });
 chrome.debugger.onDetach.addListener((source, reason) => {
-  const s = captures.get(source.tabId);
-  captures.delete(source.tabId);
+  // Also a kept short attach: the person pressed Cancel on the bar or opened DevTools; the next command attaches again.
+  const s = lost(source.tabId);
   if (s) void stopRecord(source.tabId, reason === 'target_closed' ? 'tab closed' : 'debugger detached');
 });
 // ---- The gate's hooks: overlay, requests to the server, the panel ("The gate: session, site, stop" in docs/design/browser-permissions.md) ----
@@ -3323,6 +3339,7 @@ async function checkHandovers() {
 const controlled = id => handed.has(id) || owned.has(id) || gate.tabIds().includes(id);
 async function stopLoading(id) {
   try {
+    // A kept short attach is used as it is; otherwise the debugger attaches for the moment (no Network.enable: a page that hangs while it loads).
     if (captures.has(id)) {
       await cdp(id, 'Page.stopLoading');
       return;

@@ -117,7 +117,7 @@ const shot = async (page, name) => { if (SHOTS) { await page.waitForTimeout(500)
 const noteText = (page, text) => page.waitForFunction(wanted => [...document.querySelectorAll('*')].some(el => el.children.length === 0 && (el.textContent || '').includes(wanted)), text, { timeout: 25000 });
 
 // Real touches through the DevTools protocol: one finger, a drag in steps (`gap` ms apart) and a hold before the lift so the speed at the lift is zero (a slow drag
-// is judged by its distance), or no hold and a short gap for a flick.
+// is judged by its distance). A flick is not sent this way: see `scriptedSwipe`.
 function fingers(page, context) {
   let cdp = null;
   const send = async (type, x, y) => {
@@ -128,14 +128,6 @@ function fingers(page, context) {
     down: (x, y) => send('touchStart', x, y),
     move: (x, y) => send('touchMove', x, y),
     up: () => send('touchEnd'),
-    // A flick: the moves and the lift are sent at once, so the finger is fast whatever the speed of the protocol.
-    async flick(from, to, steps = 3) {
-      await send('touchStart', from.x, from.y);
-      const moves = [];
-      for (let i = 1; i <= steps; i += 1) moves.push(send('touchMove', from.x + ((to.x - from.x) * i) / steps, from.y + ((to.y - from.y) * i) / steps));
-      moves.push(send('touchEnd'));
-      await Promise.all(moves);
-    },
     async drag(from, to, { steps = 8, gap = 30, hold = 150, up = true } = {}) {
       await send('touchStart', from.x, from.y);
       for (let i = 1; i <= steps; i += 1) {
@@ -146,6 +138,30 @@ function fingers(page, context) {
       if (up) await send('touchEnd');
     },
   };
+}
+
+// A touch scripted inside the screen's frame with the time of every event set by the script. The speed of a swipe is measured by the screen's bridge from the
+// `timeStamp` of its touch events, and a headless DevTools touch move takes 35 to 70 ms (more on a busy machine), so a flick sent through the protocol is
+// only as fast as the machine is idle. Here the events are made in one task and each one is given a time `ms` after the one before, so the speed is the same
+// on every run. `rest` is the time between the last move and the lift (a rest of more than the bridge's window lets the speed fall to zero).
+async function scriptedSwipe(page, { from, dx, steps = 3, ms = 8, rest = 0 }) {
+  await swipeReady(page);
+  const frame = page.frameLocator('iframe.h5-proto-screen').locator('html');
+  await frame.evaluate((root, { x, y, dx, steps, ms, rest }) => {
+    const doc = root.ownerDocument;
+    const target = doc.elementFromPoint(x, y) || doc.body;
+    const base = performance.now();
+    const fire = (type, px, at) => {
+      const touch = new Touch({ identifier: 41, target, clientX: px, clientY: y, screenX: px, screenY: y });
+      const list = type === 'touchend' ? [] : [touch];
+      const event = new TouchEvent(type, { bubbles: true, cancelable: true, touches: list, targetTouches: list, changedTouches: [touch] });
+      Object.defineProperty(event, 'timeStamp', { value: base + at });
+      target.dispatchEvent(event);
+    };
+    fire('touchstart', x, 0);
+    for (let i = 1; i <= steps; i += 1) fire('touchmove', x + (dx * i) / steps, i * ms);
+    fire('touchend', x + dx, steps * ms + rest);
+  }, { x: from.x, y: from.y, dx, steps, ms, rest });
 }
 
 // Three screens: One (a link to Two), Two (a box that scrolls sideways, a range input, a text field) and Three. Each has its name in an <h1>.
@@ -165,6 +181,17 @@ const screenName = page => page.locator('iframe.h5-proto-screen').getAttribute('
 const waitScreen = (page, name, timeout = 10000) => page.waitForFunction(wanted => { const f = document.querySelector('iframe.h5-proto-screen'); return f && f.title === wanted; }, name, { timeout });
 const moved = page => page.locator('.h5-proto-swipe').evaluate(el => { const m = new DOMMatrix(getComputedStyle(el).transform); return { x: Math.round(m.m41 * 10) / 10, opacity: Number(getComputedStyle(el).opacity), phase: el.getAttribute('data-swipe') }; });
 const settled = async (page, what) => { await page.waitForFunction(() => { const el = document.querySelector('.h5-proto-swipe'); return el && !el.hasAttribute('data-swipe') && getComputedStyle(el).transform === 'none' && el.getAnimations().length === 0; }, null, { timeout: 5000 }).catch(async () => { throw new Error(`${what}: the frame did not settle: ${JSON.stringify(await moved(page))}`); }); };
+// The page tells every screen it loads whether a swipe is on (a `tagent-proto-mode` message after its load); the bridge then sets `touch-action` on the screen's
+// root. A touch that comes before that message is not seen as a swipe, which a busy machine turns into a flake: wait for it before every touch in the screen.
+const swipeReady = async page => {
+  const on = await page.frameLocator('iframe.h5-proto-screen').locator('html').evaluate(root => new Promise(resolve => {
+    const ready = () => root.style.touchAction === 'pan-y pinch-zoom';
+    if (ready()) return resolve(true);
+    const timer = setInterval(() => { if (ready()) { clearInterval(timer); resolve(true); } }, 20);
+    setTimeout(() => { clearInterval(timer); resolve(false); }, 8000);
+  }));
+  assert.equal(on, true, 'the screen got the mode of the page (a swipe is on)');
+};
 async function openProto(page, id) {
   await page.evaluate(proto => window.H5UI.actions.openPrototypes({ id: proto }), id);
   await page.locator('iframe.h5-proto-screen').waitFor({ state: 'visible', timeout: 20000 });
@@ -172,7 +199,8 @@ async function openProto(page, id) {
   await page.waitForTimeout(400); // the bridge has got the mode of the page
 }
 // A swipe inside the screen (`dx`: negative to the left) from a point of the screen (a fraction of its box).
-async function swipeIn(page, fingersOf, dx, { at = [0.5, 0.85], ...options } = {}) {
+async function swipeIn(page, fingersOf, dx, { at = [0.5, 0.85], ready = true, ...options } = {}) { // `ready: false` where the swipe is off (comment mode)
+  if (ready) await swipeReady(page);
   const box = await page.locator('iframe.h5-proto-screen').boundingBox();
   const from = { x: box.x + box.width * at[0], y: box.y + box.height * at[1] };
   await fingersOf.drag(from, { x: from.x + dx, y: from.y }, options);
@@ -237,11 +265,18 @@ async function swipeIn(page, fingersOf, dx, { at = [0.5, 0.85], ...options } = {
       await page.waitForTimeout(500);
       assert.equal(await screenName(page), 'One', 'a drag of 30px springs back');
       await settled(page, 'after the short drag');
-      { const box = await page.locator('iframe.h5-proto-screen').boundingBox(); await finger.flick({ x: box.x + box.width / 2, y: box.y + box.height * 0.85 }, { x: box.x + box.width / 2 - 60, y: box.y + box.height * 0.85 }); } // a flick: 60px (less than 25% of the width), fast
+      // The same 60px (less than 25% of the width) slowly (12 steps 40ms apart, then a rest) springs back; fast (3 steps 8ms apart, the lift at once) it goes.
+      const flickFrom = async () => { const box = await page.locator('iframe.h5-proto-screen').boundingBox(); return { x: box.width / 2, y: box.height * 0.85 }; };
+      await scriptedSwipe(page, { from: await flickFrom(), dx: -60, steps: 12, ms: 40, rest: 200 });
+      await page.waitForTimeout(500);
+      assert.equal(await screenName(page), 'One', 'a slow drag of 60px springs back');
+      await settled(page, 'after the slow drag of 60px');
+      await scriptedSwipe(page, { from: await flickFrom(), dx: -60, steps: 3, ms: 8 });
       await waitScreen(page, 'Two');
       await settled(page, 'after a flick');
 
       // 4. Two has a box that scrolls sideways, a range input and a text field: a drag that starts in them is theirs.
+      await swipeReady(page);
       const strip = page.frameLocator('iframe.h5-proto-screen').locator('#strip');
       const stripBox = await strip.boundingBox();
       await finger.drag({ x: stripBox.x + stripBox.width * 0.85, y: stripBox.y + 30 }, { x: stripBox.x + stripBox.width * 0.15, y: stripBox.y + 30 }, { gap: 25, hold: 100 });
@@ -285,7 +320,7 @@ async function swipeIn(page, fingersOf, dx, { at = [0.5, 0.85], ...options } = {
       // 7. Comment mode: the swipe is off (a tap places a pin).
       await page.locator('#h5-proto-comment').tap();
       await page.waitForTimeout(400);
-      await swipeIn(page, finger, -150);
+      await swipeIn(page, finger, -150, { ready: false });
       await page.waitForTimeout(500);
       assert.equal(await screenName(page), 'Two', 'in comment mode a swipe in the screen does nothing');
       assert.equal((await moved(page)).x, 0);

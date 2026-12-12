@@ -170,6 +170,20 @@ test('a new Claude session is typed with the defaults; a resume, a started sessi
   terminal.closeTaskTerminals(made.id);
 });
 
+test('a terminal whose folder is written through a symbolic link resumes: the transcript is under the real path', () => {
+  const made = tasks.createTask('link-owner', { title: 'defaults link' });
+  const alias = fs.mkdtempSync(path.join(root, 'alias-'));
+  const link = path.join(alias, 'folder');
+  fs.symlinkSync(made.work_dir, link);
+  const fresh = terminal.createTerminal(made.id, { agent: 'claude' });
+  const id = db.prepare('SELECT agent_session_id FROM task_terminals WHERE terminal_id = ?').get(fresh.terminal_id).agent_session_id;
+  assert.equal(terminal.reopenCommand(made.id, fresh.terminal_id, link), `claude --session-id ${id}${HOOK}`, 'no transcript yet: a new session');
+  fs.mkdirSync(claudeFolder(made), { recursive: true }); // Claude names the project after the real path
+  fs.writeFileSync(path.join(claudeFolder(made), `${id}.jsonl`), `${JSON.stringify({ type: 'user', message: { content: 'hello' } })}\n`);
+  assert.equal(terminal.reopenCommand(made.id, fresh.terminal_id, link), `claude --resume ${id}${HOOK}`);
+  terminal.closeTaskTerminals(made.id);
+});
+
 test('nothing saved: the command of a new session is what it always was', () => {
   const made = tasks.createTask('quiet-owner', { title: 'defaults none' });
   const row = terminal.createTerminal(made.id, { agent: 'claude' });

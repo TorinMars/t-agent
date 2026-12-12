@@ -45,6 +45,11 @@ the session hook's subagent count, task rename, and the plan usage's account fil
 - **A session from before the change is imported on resume.** When a terminal row or a task names a session that is not in the managed home but exists in the
   legacy home (`~/.claude/projects/<project>/<id>.jsonl`), `lib/agent-sessions.js` copies that one file into the managed home (0600, atomic write) and resumes
   from there. The legacy file is left where it is. So an existing session of a task continues to open; only the list does not know about it beforehand.
+- **The project folder is named after the real path.** Claude Code resolves its working directory to the real path before it names the project, so a task
+  folder written through a symbolic link (`/Users/me/Data` -> `/Volumes/Data`) has its transcripts under the name of the real path. `claudeProjectNames(dir)`
+  in `lib/agent-sessions.js` gives the real path's name first, then the name of the path as given (older records, a folder that is gone); `sessionFile` (so
+  `agentSessionExists` and `reopenCommand`), `listSessions` and `runningSubagents` look in each. Without it a terminal would be restarted as `claude --session-id <id>`
+  and Claude would answer that the session id is already in use.
 
 ## What the managed home starts with
 

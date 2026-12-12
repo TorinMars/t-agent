@@ -2,9 +2,13 @@ package local.tagent.android
 
 import android.content.Context
 import local.tagent.android.core.Capture
+import local.tagent.android.core.FanButton
+import local.tagent.android.core.FanGroup
+import local.tagent.android.core.GestureSlot
 import local.tagent.android.core.EngineNodes
 import local.tagent.android.core.FetchFailure
 import local.tagent.android.core.FetchReason
+import local.tagent.android.core.GestureAction
 import local.tagent.android.core.ImportProblem
 import local.tagent.android.core.MainEngineOnly
 import local.tagent.android.core.Notices
@@ -201,6 +205,58 @@ object Words {
             Notices.PublicText.MESSAGE -> R.string.notify_public_message
         },
     )
+
+    /** The name of a gesture (the settings' rows, and the hint on a fan button's label). */
+    fun gestureSlot(slot: GestureSlot): Int = when (slot) {
+        GestureSlot.TAP -> R.string.gesture_slot_tap
+        GestureSlot.DOUBLE_TAP -> R.string.gesture_slot_double_tap
+        GestureSlot.SIDE_SHORT -> R.string.gesture_slot_side_short
+        GestureSlot.SIDE_LONG -> R.string.gesture_slot_side_long
+        GestureSlot.HOLD -> R.string.gesture_slot_hold
+        GestureSlot.UP_SHORT -> R.string.gesture_slot_up_short
+        GestureSlot.UP_LONG -> R.string.gesture_slot_up_long
+        GestureSlot.DOWN_SHORT -> R.string.gesture_slot_down_short
+        GestureSlot.DOWN_LONG -> R.string.gesture_slot_down_long
+    }
+
+    /**
+     * The name of a button of the long-press fan ("The long-press fan" in docs/design/android-floating-ball.md): an action's own words (T-Agent's says it goes
+     * back to the previous app while T-Agent is in front, as the drag sign does), the ball's buttons', and the keyboard's by what it would do now.
+     */
+    fun fanTitle(button: FanButton, appInFront: Boolean, keyboardShown: Boolean): Int = when (button) {
+        FanButton.OPEN_APP -> if (appInFront) R.string.gesture_back_to_app else R.string.gesture_open_app
+        FanButton.HIDE_BALL -> R.string.fan_hide_ball
+        FanButton.PLACE_BALL -> R.string.fan_place_ball
+        FanButton.BALL_SETTINGS -> R.string.fan_ball_settings
+        FanButton.KEYBOARD -> if (keyboardShown) R.string.fan_keyboard_hide else R.string.fan_keyboard_show
+        else -> MouseView.wordsOf(button.action ?: GestureAction.NONE)
+    }
+
+    /** What a button of the fan says under its name when no gesture does the same: how a stay-down button is chosen; null for the others. */
+    fun fanStay(button: FanButton): Int? = when (button) {
+        FanButton.SELECT -> R.string.fan_stay_to_start
+        FanButton.PLACE_BALL -> R.string.fan_stay_to_place
+        else -> null
+    }
+
+    /** The icon of a button of the fan: the action's own (the drag sign's) or the fan's own. */
+    fun fanIcon(button: FanButton): Int = when (button) {
+        FanButton.SELECT -> R.drawable.ic_fan_select
+        FanButton.HIDE_BALL -> R.drawable.ic_fan_hide
+        FanButton.PLACE_BALL -> R.drawable.ic_fan_place
+        FanButton.BALL_SETTINGS -> R.drawable.ic_fan_settings
+        FanButton.KEYBOARD -> R.drawable.ic_fan_keyboard
+        else -> MouseView.iconOf(button.action ?: GestureAction.NONE) ?: R.drawable.ic_gesture_home
+    }
+
+    /** The colour of a group of fan buttons. */
+    fun fanColour(group: FanGroup): Int = when (group) {
+        FanGroup.SYSTEM -> R.color.fan_system
+        FanGroup.CAPTURE -> R.color.fan_capture
+        FanGroup.DEVICE -> R.color.fan_device
+        FanGroup.APP -> R.color.fan_app
+        FanGroup.BALL -> R.color.fan_ball
+    }
 
     /** The second line of "Last selection" (App settings › Floating ball): the result, then the time, the app and what the read cost. Copy keeps English. */
     fun pickSummary(context: Context, report: PickReport): String {

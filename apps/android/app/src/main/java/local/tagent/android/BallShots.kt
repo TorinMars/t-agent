@@ -803,7 +803,8 @@ class BallShots(private val service: AccessibilityService, private val handler: 
         }
     }
 
-    private fun tell(message: Int) {
+    /** A short message (a Toast, as the screenshot's refusals); the service tells the fan's "The ball is hidden" through it too. */
+    fun tell(message: Int) {
         Toast.makeText(service, message, Toast.LENGTH_SHORT).show()
     }
 

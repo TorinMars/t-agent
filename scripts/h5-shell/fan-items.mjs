@@ -1,0 +1,52 @@
+// What the long-press fan of the mouse handle holds ("The long-press fan" in docs/design/page-terminal-mouse-ball.md): the fixed order of its buttons, their
+// names, the line under the name (where else the function lives), the colour group and the icon, and which of them this page has now. Pure (no React, no DOM):
+// `fanContent(env)` takes what the page can do (`env`, built by fan-actions.mjs `fanEnv`) and returns the buttons of the two arcs and of the column. A function
+// the page, the engine or the device does not have is left out, never greyed. English; the page translates the words (public/js/i18n-zh-ui.js).
+//
+// Groups (the colours are `theme.handleFan` in theme.mjs, one hue per kind, no red): tool = the handle's tools (blue), view = text and view (green),
+// input = typing and sending (amber), app = T-Agent's places (teal), handle = the handle itself (slate).
+//   stay: a button that works with the moving finger (Scroll, Mouse, Move): chosen by staying on it 300 ms, then the same touch carries on as that tool.
+//   Everything else is chosen by lifting the finger on it.
+
+// The buttons of the arcs, in their fixed order: the first five fill the inner arc, the next eight the outer one. `needs` names what the page must have.
+export const ARC_ITEMS = Object.freeze([
+  { id: 'scroll', label: 'Scroll', note: 'Stay on it, then drag up or down', group: 'tool', icon: 'fanScroll', stay: true },
+  { id: 'mouse', label: 'Mouse', note: 'Stay on it: the ball comes out', group: 'tool', icon: 'mouseBall', stay: true },
+  { id: 'sessions', label: 'Recent sessions', note: 'Also in the tools row', group: 'app', icon: 'cycleSessions', needs: 'sessions' },
+  { id: 'needs', label: 'Needs you', note: 'What is waiting for you', group: 'app', icon: 'attention', needs: 'needs' },
+  { id: 'docs', label: 'Docs and files', note: 'Also in the tools row', group: 'app', icon: 'designDoc', needs: 'docs' },
+  { id: 'commands', label: 'Saved commands', note: 'Also in the tools row', group: 'input', icon: 'commands', needs: 'commands' },
+  { id: 'draft', label: 'Draft keyboard', note: 'Also in the tools row', group: 'input', icon: 'draftKeyboard', needs: 'touch' },
+  { id: 'voice', label: 'Voice input', note: 'Also in the tools row', group: 'input', icon: 'voice', needs: 'voice' },
+  { id: 'upload', label: 'Upload image or file', note: 'Also in the tools row', group: 'input', icon: 'image', needs: 'upload' },
+  { id: 'paste', label: 'Paste', note: 'Sends the clipboard', group: 'input', icon: 'paste' },
+  { id: 'copy', label: 'Copy text', note: 'Opens the copy view', group: 'view', icon: 'copy', needs: 'copy' },
+  { id: 'width', label: 'Terminal width', note: 'Fit to screen or Wide', group: 'view', icon: 'columnWidth', needs: 'width' },
+  { id: 'esc', label: 'Esc', note: 'Sends Escape to the terminal', group: 'input', icon: null, text: 'Esc' },
+]);
+
+// The column of the handle's own buttons on the opposite edge, top to bottom. "Study mode" becomes its fifth button when the study feature is built
+// (the layout takes any count); it is not here now.
+export const COLUMN_ITEMS = Object.freeze([
+  { id: 'hide', label: 'Hide the handle', note: 'Undo, or More, Mouse handle', group: 'handle', icon: 'fanHide' },
+  { id: 'move', label: 'Move the handle', note: 'Stay on it, then drag it anywhere', group: 'handle', icon: 'fanMove', stay: true },
+  { id: 'settings', label: 'Handle settings', note: 'The handle’s options in More', group: 'handle', icon: 'setting' },
+  { id: 'keyboard', label: 'Terminal keyboard', note: 'Show or hide', group: 'input', icon: 'terminalKeyboard', needs: 'touch' },
+]);
+
+export const GROUP_NAMES = Object.freeze({
+  tool: 'The handle’s tools', view: 'Text and view', input: 'Typing and sending', app: 'T-Agent places', handle: 'The handle itself',
+});
+
+// The buttons this page has now. `env`: { touch, sessions, needs, docs, commands, voice, upload, copy, width } (booleans; a missing one counts as absent,
+// except that a missing `touch` counts as a computer). Returns { arc, column }, each a list of the item records above, in order.
+export function fanContent(env = {}) {
+  const has = item => !item.needs || Boolean(env[item.needs]);
+  return { arc: ARC_ITEMS.filter(has), column: COLUMN_ITEMS.filter(has) };
+}
+
+// The text the pill shows under the name of a button: a stay-down button says how it is chosen, the others where else the function lives.
+export const noteOf = item => item.note;
+
+// The one list of the buttons the layout draws: the arcs then the column (the same order as `layoutFan(...).points`).
+export const flatItems = content => [...content.arc, ...content.column];

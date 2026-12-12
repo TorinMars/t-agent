@@ -92,6 +92,12 @@ const PICK_SETTINGS = {
 const SCHEDULE_SETTINGS = {
   desired_retention: { default: review.DEFAULT_RETENTION, check: value => review.RETENTIONS.includes(value) },
 };
+// Study with the handle ("Study with the handle" in docs/design/study-spelling.md): whether the long-press fan of the page's mouse handle offers the
+// Study button (spelling with letter tiles in a bubble next to the handle; its answers are real reviews of these cards). Off by default. Shared like the
+// other settings, so every device and linked engine has the same choice; an older peer sends none, so it is kept (KEPT_SETTINGS).
+const STUDY_SETTINGS = {
+  study_with_handle: { default: false, check: value => typeof value === 'boolean' },
+};
 // New words a day ("New words a day" in docs/design/learn-review-fsrs.md): how many never answered cards the queues give a day.
 const NEW_PER_DAY = Object.freeze([5, 10, 15, 20, 30]);
 const PACE_SETTINGS = {
@@ -109,11 +115,11 @@ const COACH_SETTINGS = {
   // person chooses) or Claude with the person's own Claude sign-in on the computer that keeps the coach.
   coach_engine: { default: 'translator', check: value => value === 'translator' || value === 'claude' },
 };
-// The fields checked by a rule (REPORT_SETTINGS, PICK_SETTINGS, SCHEDULE_SETTINGS, PACE_SETTINGS, COACH_SETTINGS and VOICE_SETTINGS), read, saved and merged the same way.
-const CHECKED_SETTINGS = { ...REPORT_SETTINGS, ...PICK_SETTINGS, ...SCHEDULE_SETTINGS, ...PACE_SETTINGS, ...COACH_SETTINGS, ...VOICE_SETTINGS, ...LISTEN_SETTINGS };
+// The fields checked by a rule (REPORT_SETTINGS, PICK_SETTINGS, SCHEDULE_SETTINGS, PACE_SETTINGS, COACH_SETTINGS, VOICE_SETTINGS, LISTEN_SETTINGS and STUDY_SETTINGS), read, saved and merged the same way.
+const CHECKED_SETTINGS = { ...REPORT_SETTINGS, ...PICK_SETTINGS, ...SCHEDULE_SETTINGS, ...PACE_SETTINGS, ...COACH_SETTINGS, ...VOICE_SETTINGS, ...LISTEN_SETTINGS, ...STUDY_SETTINGS };
 // The settings an older peer does not send: when its settings win, the value here stays (services/learn-sync.js applySettings). The coach switches
 // are kept too, so a privacy choice is never reset by an older engine.
-const KEPT_SETTINGS = ['desired_retention', 'new_per_day', ...Object.keys(COACH_SETTINGS), ...Object.keys(VOICE_SETTINGS), ...Object.keys(LISTEN_SETTINGS)];
+const KEPT_SETTINGS = ['desired_retention', 'new_per_day', ...Object.keys(COACH_SETTINGS), ...Object.keys(VOICE_SETTINGS), ...Object.keys(LISTEN_SETTINGS), ...Object.keys(STUDY_SETTINGS)];
 // The new words added for one day with "5 more new words" (POST /new-words): { day: 'YYYY-MM-DD' in the server's time zone, count }. Kept with the
 // settings, so the settings sync carries it; it merges by mergeExtraNew (the later day, on the same day the larger count). PUT /settings does not
 // change it (a page that sends the settings back as they are is not refused).
@@ -665,9 +671,12 @@ function createLearn({
     // The streak needs one moment per stretch of 15 minutes at most (every time zone offset is a multiple of 15 minutes), not every answer.
     const quarter = 15 * 60 * 1000;
     const stretches = db.prepare(`SELECT DISTINCT (r.at / ${quarter}) * ${quarter} ${wordAnswers} AND r.at >= @from`).pluck().all({ owner, from: at - 400 * review.DAY });
+    // When the next learnt word comes due (milliseconds, null when none is waiting): the study bubble's "Nothing due right now".
+    const nextDue = db.prepare(`SELECT MIN(due_at) FROM learn_cards WHERE owner = @owner AND kind = 'word' AND ${visible} AND reps > 0 AND due_at > @now`).pluck().get(params);
     return {
       practice_kind: 'word',
       due: count(`SELECT COUNT(*) FROM learn_cards WHERE owner = @owner AND kind = 'word' AND ${visible} AND reps > 0 AND due_at <= @now`) + Math.min(newWords.new_left, dueNew),
+      next_due_at: Number.isFinite(nextDue) ? iso(nextDue) : null,
       ...newWords,
       done_today: review.countToday(recentReviews, at, timeZone),
       minutes_today: studyMinutes(recentReviews.filter(time => review.dayKey(time, timeZone) === today)),
@@ -1124,7 +1133,7 @@ function sharedLearn() {
 
 module.exports = {
   createLearn, sharedLearn, translatorLookup, LearnError, checkEnglish, codeLike, wordForm, normalize, settingsKey, settingsVersionKey, levelKey, levelJson, FROM_TRANSLATION,
-  retiredVoice, MODES, SENTENCE_MODES, KINDS, SOURCES, DEFAULT_SETTINGS, AUDIO_SETTINGS, REPORT_SETTINGS, PICK_SETTINGS, SCHEDULE_SETTINGS, PACE_SETTINGS, COACH_SETTINGS, VOICE_SETTINGS, LISTEN_SETTINGS, CHECKED_SETTINGS, KEPT_SETTINGS,
+  retiredVoice, MODES, SENTENCE_MODES, KINDS, SOURCES, DEFAULT_SETTINGS, AUDIO_SETTINGS, REPORT_SETTINGS, PICK_SETTINGS, SCHEDULE_SETTINGS, PACE_SETTINGS, COACH_SETTINGS, VOICE_SETTINGS, LISTEN_SETTINGS, STUDY_SETTINGS, CHECKED_SETTINGS, KEPT_SETTINGS,
   MISTAKE_TAGS, MAX_EXPECTED, NEW_PER_DAY, MAX_NEW_WORDS, cleanExtraNew, mergeExtraNew, studyMinutes, checkParts, storedParts, checkTip, parseSpelling, SPELLING_SYSTEM,
   LEECH_MISSED, PARTS_JOIN,
   LEVELS, MAX_CONTEXT, MAX_PICK_CONTEXT, MAX_LEVEL_LABEL, MAX_LEVEL_REASON, MAX_ZH, WORD, collapse, PREFILL_BATCH,

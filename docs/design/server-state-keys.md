@@ -59,7 +59,7 @@ The server keeps small pieces of state in two key / value tables: `system_state`
 | `page_state_v1:<owner>` | system_state | shared | the shared page state sync | `services/page-state.js` |
 | `task_order_v1` | system_state | shared | the shared task order sync, last writer wins | `services/task-order.js` |
 | `telegram_sender` | system_state | shared | the Telegram sender choice, sent to every linked device (`PUT /v1/attention/notify-relay/sender`), newest wins | `services/attention-relay.js` |
-| `learn_v1:<owner>` | system_state | personal | the Learn sync: the learning settings | `services/learn.js` |
+| `learn_v1:<owner>` | system_state | personal | the Learn sync: the learning settings (including `study_with_handle`, "Study with the handle" in [study-spelling.md](study-spelling.md)) | `services/learn.js` |
 | `learn_v1_sync:<owner>` | system_state | personal | the Learn sync: the version clock of the learning settings | `services/learn.js` |
 | `learn_level_v1:<owner>` | system_state | personal | the Learn sync: the estimated English level with its version clock (the newest estimate wins; a company computer keeps a read-only copy) | `services/learn.js` |
 | `ui_usage_clear_v1` | system_state | personal | the usage data sync (`services/ui-events-sync.js`): the last Clear of the merged usage data, which every engine applies | `services/ui-events.js` |

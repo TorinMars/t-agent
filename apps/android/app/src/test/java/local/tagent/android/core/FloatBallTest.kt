@@ -488,41 +488,130 @@ class FloatBallTest {
     }
 
     @Test
-    fun theBallNeverCoversTheKeyboardAndMovesUpInProportion() {
+    fun theBallMovesOnlyWhenTheKeyboardWouldCoverIt() {
         val size = 150f
         val margin = 24f
-        val keyboard = 1400f
+        val keyboard = 1400f // the margin line is 1376; a ball is covered when its centre is below 1376 - 75 = 1301
         val short = BallPlace.aboveKeyboard(screen, keyboard, margin)
         assertEquals("the range ends a margin above the keyboard", Area(0f, 100f, 1080f, 1376f), short)
         assertEquals("no keyboard: the area itself", screen, BallPlace.aboveKeyboard(screen, null, margin))
-        // No keyboard: the home's place, as before.
+        // No keyboard: the home's place.
         for (y in listOf(0f, 0.5f, 1f)) {
             val home = BallHome(0.5f, y)
             assertEquals(BallPlace.centre(home, screen, size), BallPlace.centreAboveKeyboard(home, screen, size, null, margin))
         }
-        // The top: the same place; the middle: moved up by half the shortening; the bottom: just above the keyboard (a margin between).
-        val top = BallPlace.centreAboveKeyboard(BallHome(0.5f, 0f), screen, size, keyboard, margin)
-        assertEquals(100f + 75f, top.second, 0.01f)
-        val middle = BallPlace.centreAboveKeyboard(BallHome(0.5f, 0.5f), screen, size, keyboard, margin)
-        assertEquals(100f + 75f + 0.5f * (1276f - 150f), middle.second, 0.01f)
-        assertTrue("the middle ball moved up too", middle.second < BallPlace.centre(BallHome(0.5f, 0.5f), screen, size).second - 100f)
-        val bottom = BallPlace.centreAboveKeyboard(BallHome(0.5f, 1f), screen, size, keyboard, margin)
-        assertEquals("its bottom is a margin above the keyboard", keyboard - margin - 75f, bottom.second, 0.01f)
-        // The order of the homes is kept, and the x does not change.
-        assertTrue(top.second < middle.second && middle.second < bottom.second)
-        assertEquals(BallPlace.centre(BallHome(0.3f, 0.5f), screen, size).first, BallPlace.centreAboveKeyboard(BallHome(0.3f, 0.5f), screen, size, keyboard, margin).first, 0f)
-        // A keyboard that leaves less room than the ball: the top of the usable area (never above it).
+        // Not covered: exactly where the home puts it, for several homes and keyboards (no proportional move).
+        for (y in listOf(0f, 0.1f, 0.3f, 0.5f, 0.54f)) {
+            val home = BallHome(0.3f, y)
+            val normal = BallPlace.centre(home, screen, size)
+            assertTrue("the case is a ball the keyboard does not reach", normal.second + size / 2f <= 1376f)
+            assertEquals("home $y stays", normal, BallPlace.centreAboveKeyboard(home, screen, size, keyboard, margin))
+            assertEquals(normal, BallPlace.centreAboveKeyboard(home, screen, size, 1600f, margin))
+            assertEquals(normal, BallPlace.centreAboveKeyboard(home, screen, size, 2000f, margin))
+        }
+        // Covered: straight up to just above the keyboard (a margin between, the ball's inset inside its box), the x unchanged.
+        for (y in listOf(0.6f, 0.62f, 0.8f, 1f)) {
+            val home = BallHome(0.3f, y)
+            val normal = BallPlace.centre(home, screen, size)
+            val moved = BallPlace.centreAboveKeyboard(home, screen, size, keyboard, margin)
+            assertEquals("its bottom is a margin above the keyboard", keyboard - margin - 75f, moved.second, 0.01f)
+            assertEquals(normal.first, moved.first, 0f)
+            assertTrue(moved.second < normal.second)
+        }
+        // A home that is not covered by a short keyboard is covered by a taller one, and lands above the taller one.
+        val home = BallHome(0.5f, 0.62f)
+        val normal = BallPlace.centre(home, screen, size)
+        assertEquals(normal, BallPlace.centreAboveKeyboard(home, screen, size, 1600f, margin))
+        assertEquals(1000f - margin - 75f, BallPlace.centreAboveKeyboard(home, screen, size, 1000f, margin).second, 0.01f)
+        // A keyboard that leaves less room than the ball: a covered ball is at the top of the usable area (never above it); one already there stays.
         for (y in listOf(0f, 0.5f, 1f)) {
             assertEquals(175f, BallPlace.centreAboveKeyboard(BallHome(0.5f, y), screen, size, 120f, margin).second, 0.01f)
             assertEquals(175f, BallPlace.centreAboveKeyboard(BallHome(0.5f, y), screen, size, 250f, margin).second, 0.01f)
         }
-        // The line: the left or right edge at the same heights (its x is the edge's, the keyboard changes only the height).
-        for (home in listOf(BallHome(0f, 0.62f), BallHome(1f, 0.62f))) {
-            val (x0, y0) = BallPlace.centre(home, screen, size)
-            val (x1, y1) = BallPlace.centreAboveKeyboard(home, screen, size, keyboard, margin)
-            assertEquals(x0, x1, 0f)
-            assertEquals(100f + 75f + 0.62f * (1276f - 150f), y1, 0.01f)
-            assertTrue(y1 < y0)
+        // An area shorter than the ball: its place is the top of the area plus half the ball, and a keyboard changes nothing.
+        val tiny = Area(0f, 0f, 500f, 100f)
+        assertEquals(BallPlace.centre(BallHome(0.5f, 0.5f), tiny, size), BallPlace.centreAboveKeyboard(BallHome(0.5f, 0.5f), tiny, size, 60f, margin))
+    }
+
+    @Test
+    fun aBallExactlyOnTheMarginLineIsNotMoved() {
+        // Numbers that are exact in a float: a 100 px ball centred at 1000 in an area from 0 to 2000 (home 0.5), bottom edge at 1050.
+        val area = Area(0f, 0f, 1000f, 2000f)
+        val size = 100f
+        val margin = 24f
+        val home = BallHome(0.5f, 0.5f)
+        assertEquals(1000f, BallPlace.centre(home, area, size).second, 0f)
+        // The keyboard's top is exactly a margin below the ball's bottom edge: not moved.
+        assertEquals(1000f, BallPlace.centreAboveKeyboard(home, area, size, 1074f, margin).second, 0f)
+        // One pixel higher: covered by one pixel, so it moves up by one pixel.
+        assertEquals(999f, BallPlace.centreAboveKeyboard(home, area, size, 1073f, margin).second, 0f)
+    }
+
+    @Test
+    fun theKeyboardHeightMovesABallContinuouslyAndNeverOneItDoesNotReach() {
+        val size = 150f
+        val margin = 24f
+        for (y in listOf(0f, 0.25f, 0.5f, 0.62f, 0.9f, 1f)) {
+            val home = BallHome(0.4f, y)
+            val normal = BallPlace.centre(home, screen, size).second
+            var previous: Float? = null
+            // A keyboard growing from 0 dp to the whole screen, 1 px at a time (its top falls from 2300 to 100 and below).
+            var top = 2300f
+            while (top >= 0f) {
+                val placed = BallPlace.centreAboveKeyboard(home, screen, size, top, margin).second
+                val reaches = normal + size / 2f > top - margin
+                if (!reaches) assertEquals("home $y, keyboard top $top: not covered, not moved", normal, placed, 0f)
+                assertTrue("never lower than home", placed <= normal)
+                assertTrue("never above the top of the area", placed >= 175f - 0.001f)
+                if (previous != null) {
+                    assertTrue("the ball only goes up as the keyboard grows", placed <= previous + 0.001f)
+                    assertTrue("no jump: at most the pixel the keyboard grew", previous - placed <= 1.001f)
+                }
+                previous = placed
+                top -= 1f
+            }
+        }
+    }
+
+    @Test
+    fun aKeyboardWhoseHeightChangesMovesTheBallAndReturnsItHome() {
+        val size = 150f
+        val margin = 24f
+        val home = BallHome(0.5f, 0.62f) // centre 1446, bottom edge 1521
+        val normal = BallPlace.centre(home, screen, size).second
+        // Closed: home. Opens low (suggestion strip only): not reached, home. Grows: lands above it. Shrinks: back to home. Closes: home.
+        assertEquals(normal, BallPlace.centreAboveKeyboard(home, screen, size, null, margin).second, 0f)
+        val low = normal + size / 2f + margin + 40f
+        assertEquals(normal, BallPlace.centreAboveKeyboard(home, screen, size, low, margin).second, 0f)
+        val tall = normal + 80f
+        assertEquals(tall - margin - size / 2f, BallPlace.centreAboveKeyboard(home, screen, size, tall, margin).second, 0.01f)
+        val taller = normal - 200f
+        assertEquals("it follows the keyboard while it grows", taller - margin - size / 2f, BallPlace.centreAboveKeyboard(home, screen, size, taller, margin).second, 0.01f)
+        assertEquals("a shorter keyboard again: home", normal, BallPlace.centreAboveKeyboard(home, screen, size, low, margin).second, 0f)
+        assertEquals(normal, BallPlace.centreAboveKeyboard(home, screen, size, null, margin).second, 0f)
+        // The home itself is a value: nothing above changed it.
+        assertEquals(BallHome(0.5f, 0.62f), home)
+    }
+
+    @Test
+    fun theLineClearsTheKeyboardWithItsBox() {
+        val size = 150f
+        val margin = 24f
+        val box = 400f // the line's box, 400 px tall here
+        for (x in listOf(0f, 1f)) {
+            val home = BallHome(x, 0.62f)
+            val normal = BallPlace.centre(home, screen, size)
+            // Not covered by the box: stays (the ball's own box would be 75 px, the line's is 200 px below its centre).
+            val keyboardTop = normal.second + box / 2f + margin + 10f
+            assertEquals("at the edge $x it stays", normal, BallPlace.centreAboveKeyboard(home, screen, size, keyboardTop, margin, box))
+            // The same keyboard does not reach the ball's box, and a slightly taller one reaches the line's box first.
+            val reaching = normal.second + box / 2f + margin - 10f
+            val lifted = BallPlace.centreAboveKeyboard(home, screen, size, reaching, margin, box)
+            assertEquals(normal.first, lifted.first, 0f)
+            assertEquals("the box's bottom is a margin above the keyboard", reaching - margin - box / 2f, lifted.second, 0.01f)
+            assertEquals("the ball's box is not reached by it", normal, BallPlace.centreAboveKeyboard(home, screen, size, reaching, margin))
+            // A keyboard that leaves less room than the box: the box at the top of the area.
+            assertEquals(100f + box / 2f, BallPlace.centreAboveKeyboard(home, screen, size, 300f, margin, box).second, 0.01f)
         }
     }
 
@@ -531,17 +620,24 @@ class FloatBallTest {
         val size = 150f
         val margin = 24f
         val keyboard = 1400f
-        // Dropped where the keyboard's mapping puts a home: the same home comes back, whatever the keyboard.
-        for (home in listOf(BallHome(0f, 0f), BallHome(0f, 0.62f), BallHome(0.4f, 0.5f), BallHome(1f, 1f))) {
+        // Where the ball is shown, it is dropped: the same home comes back, whatever the keyboard, for a covered ball too.
+        for (home in listOf(BallHome(0f, 0f), BallHome(0f, 0.3f), BallHome(0.4f, 0.5f))) {
             val (x, y) = BallPlace.centreAboveKeyboard(home, screen, size, keyboard, margin)
             val back = BallPlace.homeAboveKeyboard(x, y, screen, size, keyboard, margin)
             assertEquals(home.x, back.x, 0.001f)
             assertEquals(home.y, back.y, 0.001f)
         }
+        // A covered home is shown above the keyboard; dropped there it keeps that place, which is a home that is not covered.
+        val (cx, cy) = BallPlace.centreAboveKeyboard(BallHome(1f, 1f), screen, size, keyboard, margin)
+        val stored = BallPlace.homeAboveKeyboard(cx, cy, screen, size, keyboard, margin)
+        assertEquals(BallPlace.centre(stored, screen, size).second, cy, 0.01f)
+        assertEquals(BallPlace.centreAboveKeyboard(stored, screen, size, keyboard, margin).second, cy, 0.01f)
         // Without a keyboard: the plain home of the full area.
         assertEquals(BallPlace.home(300f, 1200f, screen, size), BallPlace.homeAboveKeyboard(300f, 1200f, screen, size, null, margin))
-        // Dropped over the keyboard: the lowest home, not more.
-        assertEquals(1f, BallPlace.homeAboveKeyboard(500f, 2200f, screen, size, keyboard, margin).y, 0f)
+        // Not covered: the plain home too.
+        assertEquals(BallPlace.home(300f, 1200f, screen, size), BallPlace.homeAboveKeyboard(300f, 1200f, screen, size, keyboard, margin))
+        // Dropped over the keyboard: the place just above it, not the covered one.
+        assertEquals(BallPlace.home(500f, 1301f, screen, size), BallPlace.homeAboveKeyboard(500f, 2200f, screen, size, keyboard, margin))
         // A keyboard with no room for the ball: the full area's fraction is kept (no made-up height).
         assertEquals(BallPlace.home(500f, 1200f, screen, size), BallPlace.homeAboveKeyboard(500f, 1200f, screen, size, 200f, margin))
     }

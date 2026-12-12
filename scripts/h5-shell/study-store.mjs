@@ -5,6 +5,8 @@ import { mistakeTag } from './learn-grade.mjs';
 import { keyBuzz, keyTick } from './Osk.jsx';
 import { capStrength, readStrength } from './key-haptics.mjs';
 import { createStudySession } from './study-session.mjs';
+import { agentOf, createStudyAuto } from './study-auto.mjs';
+import { setStudyMode, studyMode } from './handle-options.mjs';
 import { isSpeaking, speakOnce, stopSpeaking } from './learn-speech.mjs';
 import { createServerVoice, createVoiceEngine, voiceOptions } from './learn-voice.mjs';
 import { LEARN_SETTINGS_EVENT } from './study-options.mjs';
@@ -42,6 +44,7 @@ export function studySession(ui) {
   if (session) return session;
   session = createStudySession({
     api, random: Math.random, haptic: playHaptic, speak: say, stopSpeaking: () => { if (voice) voice.cancel(); },
+    readMode: studyMode, writeMode: setStudyMode, // the fan's Study switch, kept per device (handle-options.mjs)
     tag: info => mistakeTag({ mode: info.mode, expected: info.expected, answer: info.answer, gaveUp: info.gaveUp }),
     notify: text => { if (host && typeof host.notify === 'function') host.notify(text, 'error'); },
   });
@@ -49,4 +52,30 @@ export function studySession(ui) {
     window.addEventListener(LEARN_SETTINGS_EVENT, event => session.setSettings(event.detail));
   }
   return session;
+}
+
+// The automatic mode ("The automatic mode" in docs/design/study-spelling.md): while the handle is on the screen, the agent of the shown session is read from the
+// page's own state (`agentOf`: the same terminal activity and T-Attention items as the session header's dot and the Needs you look, nothing is asked of the server
+// again) and the controller opens the bubble after the start time, or collapses it into its chip when the agent asks or finishes. A page whose handle is not
+// drawn watches nothing. The Learn settings are read once here (the badge and the ring need to know whether Study is on); the summary follows when it is.
+// Returns the function that stops it.
+const WATCHED = ['shownTarget', 'terminalAgent', 'terminalActivity', 'attention', 'notebook', 'pane', 'learnEnabled'];
+export function watchStudy(ui) {
+  const session = studySession(ui);
+  const auto = createStudyAuto({ session });
+  const seen = {};
+  let first = true;
+  const read = () => {
+    const state = ui.get();
+    if (!first && WATCHED.every(key => seen[key] === state[key])) return;
+    first = false;
+    for (const key of WATCHED) seen[key] = state[key];
+    const shown = state.shownTarget;
+    // A column of the multi-column view does not hold the terminal activity (the top page does): no automatic start there, the fan's switch still opens it by hand.
+    auto.update({ target: shown ? `${shown.sourceKey}|${shown.taskId}|${shown.terminalId}` : '', agent: state.pane || state.learnEnabled === false ? 'none' : agentOf(state) });
+  };
+  const off = ui.subscribe ? ui.subscribe(read) : () => {};
+  read();
+  if (ui.get().learnEnabled !== false) void session.refreshSettings();
+  return () => { off(); auto.stop(); };
 }

@@ -5,7 +5,7 @@
 // of the lift, so the browser still counts the user activation (the file picker, the clipboard, the microphone).
 
 // What the page can do right now, for fan-items.mjs `fanContent`. `options.study`: the Learn setting "Study with the handle" is on (study-session.mjs `enabled`);
-// the button also needs the Learn app itself to be on.
+// the button also needs the Learn app itself to be on. `options.studyOn`: the button is switched on (the automatic mode).
 export function fanEnv(ui, doc = typeof document === 'undefined' ? null : document, options = {}) {
   const state = ui.get();
   const actions = ui.actions;
@@ -23,6 +23,7 @@ export function fanEnv(ui, doc = typeof document === 'undefined' ? null : docume
     copy: has('openCopy'),
     width: has('toggleTerminalWidth') && Boolean(state.terminalWidth),
     study: Boolean(options.study) && state.learnEnabled !== false,
+    studyOn: Boolean(options.studyOn), // the fan's Study button is switched on (study-session.mjs `mode`)
   };
 }
 

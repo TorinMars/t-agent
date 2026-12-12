@@ -75,3 +75,17 @@ export function placeBubble({ handle, area, size, radius = 20 }) {
   const top = Math.min(area.bottom - edge - height, handle.y + radius + near);
   return { left, top, width, height, tail: { side: 'top', at: Math.max(16, Math.min(width - 16, handle.x - left)) } };
 }
+
+// The chip that stands for a collapsed bubble ("The chip" in docs/design/study-spelling.md): 44 px tall (a touch target), on the handle's side of the free area, with its
+// bottom CHIP.ABOVE px above the disc's centre (the prototype: the chip sits above the question box that the handle's place shows at the foot of the terminal,
+// never over it). Near the top of the area, where there is no room above, it goes below the disc. `handle` { x, y } the disc's centre, `area` the free area.
+// Returns { side: 'left' | 'right', top }: the chip is `edge` px from that side of the area.
+export const CHIP = Object.freeze({ HEIGHT: 44, ABOVE: 120, EDGE: 8 });
+export function placeChip({ handle, area }) {
+  const side = handle.x > (area.left + area.right) / 2 ? 'right' : 'left';
+  const least = area.top + CHIP.EDGE;
+  const most = Math.max(least, area.bottom - CHIP.EDGE - CHIP.HEIGHT);
+  const above = handle.y - CHIP.ABOVE - CHIP.HEIGHT;
+  const top = above >= least ? above : handle.y + 36;
+  return { side, top: Math.max(least, Math.min(most, top)) };
+}

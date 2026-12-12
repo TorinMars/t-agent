@@ -226,6 +226,11 @@ test('the content: the fixed order, 13 + 5, and what the page, the engine or the
   assert.deepEqual(flatItems(full).map(i => i.id).length, 18);
   // Study mode is left out (not greyed) while the Learn setting is off; the other four stay.
   assert.deepEqual(fanContent({ ...all, study: false }).column.map(i => i.id), ['hide', 'move', 'settings', 'keyboard']);
+  // The Study button is the switch of the automatic mode: marked `on` with its note while it is switched on, the same record as before while it is off.
+  const off = fanContent(all).column.find(i => i.id === 'study');
+  assert.equal(off.on, undefined);
+  const on = fanContent({ ...all, studyOn: true }).column.find(i => i.id === 'study');
+  assert.deepEqual([on.on, on.note, on.label, on.icon], [true, 'On. Tap to switch it off', 'Study mode', 'learn']);
   // The stay-down buttons are Scroll, Mouse and Move only.
   assert.deepEqual([...ARC_ITEMS, ...COLUMN_ITEMS].filter(i => i.stay).map(i => i.id), ['scroll', 'mouse', 'move']);
   // Groups: the five hues, no other.
@@ -251,8 +256,9 @@ test('the actions: each button runs the page\'s own action, read at the lift, an
   const voice = { disabled: false, click: () => calls.push('voice') };
   const doc = { getElementById: id => (id === 'h5-voice' ? voice : id === 'h5-image-picker' ? {} : null), documentElement: { hasAttribute: () => false } };
   const env = fanEnv(ui, doc);
-  assert.deepEqual(env, { touch: true, sessions: true, needs: true, docs: true, commands: true, voice: true, upload: true, copy: true, width: true, study: false });
+  assert.deepEqual(env, { touch: true, sessions: true, needs: true, docs: true, commands: true, voice: true, upload: true, copy: true, width: true, study: false, studyOn: false });
   assert.equal(fanEnv(ui, doc, { study: true }).study, true, 'Study mode: the Learn setting is on');
+  assert.equal(fanEnv(ui, doc, { study: true, studyOn: true }).studyOn, true, 'Study mode: the button is switched on');
   assert.equal(fanEnv({ actions, get: () => ({ input: 'touch', learnEnabled: false }) }, doc, { study: true }).study, false, 'the Learn app is off: no Study mode');
   assert.equal(runFan(ui, 'study', doc), false, 'Study mode is the handle\'s own button (MouseBall.jsx), not a page action');
   for (const id of Object.keys(FAN_RUN)) assert.equal(runFan(ui, id, doc), true, id);

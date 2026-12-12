@@ -40,6 +40,7 @@ const BOX = theme => ({
     ...theme.typography.caption, fontWeight: 600, lineHeight: 1,
   },
   '& .h5-fan-button[data-hover]': { zIndex: 3 },
+  '& .h5-fan-button[data-on]': { outline: `2px solid ${theme.palette.primary.main}`, outlineOffset: 2 }, // a switch that is on (Study mode)
   ...Object.fromEntries(GROUPS.map(group => [`& .h5-fan-button[data-group="${group}"]`, { bgcolor: theme.handleFan[group] }])),
   '& .h5-fan-ring': { position: 'absolute', overflow: 'visible' },
   '& .h5-fan-stay': { position: 'absolute', width: FAN.RING, height: FAN.RING, overflow: 'visible', transform: 'rotate(-90deg)', zIndex: 4 },
@@ -197,7 +198,7 @@ export function HandleFan({ api }) {
         if (!point) return null;
         const hovered = index === hover;
         return (
-          <div key={it.id} className="h5-fan-button" data-fan-button={it.id} data-group={it.group} data-hover={hovered ? '' : undefined} data-index={index}
+          <div key={it.id} className="h5-fan-button" data-fan-button={it.id} data-group={it.group} data-hover={hovered ? '' : undefined} data-on={it.on ? '' : undefined} data-index={index}
             style={{ left: point.x - FAN.BTN / 2, top: point.y - FAN.BTN / 2, transform: hovered ? `scale(${FAN.HOVER / FAN.BTN})` : undefined }}>
             {it.icon ? <Icon name={it.icon} size={18} /> : <span>{it.text}</span>}
           </div>

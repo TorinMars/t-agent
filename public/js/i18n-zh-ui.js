@@ -4577,4 +4577,11 @@ I18n.add({
   "Another round": "再来一轮",
   "Next word in {1}": "下一个词 {1}后到期",
   "Nothing due right now": "现在没有到期的词",
+  "On. Tap to switch it off": "已开启。点按可关闭",
+  "Agent needs you": "智能体需要你",
+  "Agent finished": "智能体已完成",
+  "Agent working": "智能体正在工作",
+  "Round paused at {1} / {2}": "这一轮已暂停在 {1} / {2}",
+  "Start after": "开始前等待",
+  "How long the agent works before the study bubble opens by itself. It needs the Study button of the mouse handle switched on.": "智能体工作多久后，学习气泡会自动打开。需要先打开鼠标把手上的“学习模式”按钮。",
 });

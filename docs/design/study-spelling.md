@@ -8,9 +8,10 @@ The owner's idea (2026-12-13): while the agent works, study English on the termi
 phonetic of a word from the Learn deck, one blank slot for each letter, and the word's own letters as tiles in a random order. Tapping the tiles spells the
 word. Five words make a round. The design is the owner's approved prototype `pr-zsavhmjl0m` ("Study English while waiting", version 7).
 
-**Step 1 (built): the study core, opened by hand.** The fan's Study button opens the bubble; everything in this file is that step. **Step 2 (not
-built):** the bubble starts by itself after the agent has worked a while, collapses when the agent needs the person or finishes, and the ball shows a progress
-ring. Step 2 only needs the seams named under "Seams for step 2"; none of it is in the code.
+**Step 1 (built): the study core, opened by hand.** A round of five Learn words spelled with tiles in a bubble next to the handle. **Step 2 (built, "The
+automatic mode" below):** the fan's Study button is the switch of an automatic mode: the bubble starts by itself after the agent of the shown session has worked
+for the start time, collapses at once into a chip when the agent asks or finishes, and the handle shows a progress ring (Study mode) or a due badge (Scroll mode).
+**Not built yet:** words from the person's own sessions ("Add words from this session", "Free practice" of the prototype's empty state) and the sound row.
 
 ## The gate for new features
 
@@ -21,7 +22,7 @@ Learn deck and the learning settings); text is in both languages; it is on the p
 
 ## The entry
 
-- The fan's column of the handle's own buttons has a fifth button, **Study mode** (top to bottom: Hide the handle, Move the handle, **Study mode**, Handle
+- (Step 2: the button is now a switch, "The automatic mode".) The fan's column of the handle's own buttons has a fifth button, **Study mode** (top to bottom: Hide the handle, Move the handle, **Study mode**, Handle
   settings, Terminal keyboard; the teal "T-Agent's places" hue, the `learn` book icon). It is the handle's own button like Hide (not a page action: `FAN_RUN`
   has none; `MouseBall.jsx` `fanLift` opens the session).
 - It is **left out of the fan, not greyed** (`fan-items.mjs`, `needs: 'study'`) while the Learn setting **Study with the handle** is off (the default) or
@@ -101,6 +102,54 @@ with no room above). Placement is `placeBubble` in `study-layout.mjs` (pure; `te
 word, up goes back; a tap on the handle (a short touch, no slide, before the long press) is the **hint**. Closing the bubble gives the scroll back. The long-press
 fan, the ball and Escape work as before; Hiding the handle closes the bubble.
 
+## The automatic mode (step 2)
+
+The owner's rule: the agent comes first. Everything below is `study-auto.mjs` (pure) with its controller, `study-store.mjs` `watchStudy` (the page's parts),
+`study-session.mjs` (`mode`, `paused`, `pause`, `clearPause`, `today`), `StudyHandle.jsx` (the ring, the badge and the chip) and `MouseBall.jsx`.
+
+- **The switch.** The fan's **Study mode** button turns the automatic mode on and off (`session.toggleMode`). On: the outline of its fan button, the note "On. Tap to
+  switch it off", the handle in Study mode (below), and the bubble opens now by hand, as in step 1. Off: the bubble and the chip go and the handle is in Scroll mode.
+  The choice is **per device**: the local key `h5-study-mode` (`on`, category hardware, `handle-options.mjs` `studyMode`); it only counts while the shared Learn
+  setting "Study with the handle" is on. A tap on the handle (a short touch, no slide, before the long press) is the **manual way in**: while Study mode is on and the
+  bubble is closed (the person closed it, or it waits behind the chip) it opens the bubble; while the bubble is open the same tap is still the hint.
+- **When it starts.** The agent of the shown session has been working for the **start time**, the Learn setting `study_start_s` (5, 15, 30 or 60 seconds, 15 by
+  default; row "Start after" under "Study with the handle" in Learn settings, dim while that switch is off). The bubble then opens at the word it had (or loads a new
+  round). A session with no agent (a plain shell, a notebook), an agent at rest, the switch off or the Learn setting off never starts it.
+- **What "working" is.** The page's own state, nothing is asked of the server again: `agentOf(state)` reads `columnStatus` (`columns.mjs`) on the shown session
+  (`state.shownTarget`, the terminal activity `state.terminalActivity` that the page's activity feed fills, and the T-Attention items), the same state as the session
+  header's dot and the Needs you look: `running` is **working**; a question (`select` / `accept`) or a waiting T-Attention task is **asks**; `done` is **finished**; else
+  **idle**; `none` when `state.terminalAgent` is empty or `notebook`, there is no terminal or the page is a column of the multi-column view (a column does not hold the
+  activity; the top page does, so there the automatic start does nothing and the fan's switch opens the bubble by hand). `watchStudy(ui)` runs while the handle is on the
+  screen and follows the store; the one new request of the page is the Learn settings read once when the handle appears (and the summary when Study is on).
+- **The agent comes first.** When the agent starts to ask or finishes while the bubble is up, it **collapses at once (no fade)** into the chip; the round stays at the
+  same word with its letters (`session.pause(reason)` keeps `round`, `end` and `empty`), nothing is lost because each answer was sent when its word was finished. A
+  finish is "not working" for more than `FINISH_GRACE_MS` (1 s: a flicker between two steps is no finish) or the explicit finished state; a question that goes away
+  without work (Esc) turns an "asks" chip into "finished". Only a **change** pauses: a bubble the person opens afterwards (a tap on the chip, the handle or the fan) stays up.
+- **When it comes back.** After the agent has worked for the start time again (a new stretch of work), at the same word, or on a tap of the chip. After a finish the agent
+  has stopped, so time alone does nothing: only the chip, or a **new turn** of work (working again for the start time) brings it back; until then the chip stays (it says
+  "Agent working"). If the person closes the bubble themselves it does not reopen by itself during that turn (the stretch of work); the next turn may start it again.
+  The model, the grace and these rules are `autoStep` (`test/study-auto.test.js`).
+
+### The chip
+
+`StudyChip` in `StudyHandle.jsx`: a small button on the handle's side, 44 px tall (a touch target), on the notice material, with a dot (orange for a question, green for a
+finish, blue while the agent works again), the title **Agent needs you** / **Agent finished** / **Agent working** and the line **Round paused at 2 / 5** (the counter of
+the round; none for an end screen or the empty state). It appears and goes at once. It sits 120 px above the disc's centre on the handle's side (`placeChip` in
+`study-layout.mjs`, the prototype's `d1` / `d3`: above the question box at the foot of the terminal), below the disc near the top, always inside the free area, so the header,
+the key row and the on-screen keyboard are never covered. A tap opens the bubble at the same word. The header, the banner and the terminal keep the normal Needs you look.
+
+### The ball
+
+- **Study mode** (switch on): the disc and the wheel are tinted blue (`theme.mouseHandle.study`) and the light ring is replaced by a ring that fills clockwise from the
+  top with **the words done today over the Learn daily goal**: `done_today / goal` of `GET /api/learn/summary` (the same two numbers as "Today" on the Learn page; `goal` is
+  the setting "Daily goal", 20 by default), full when nothing is due any more after some words. `ringOf` in `study-auto.mjs`.
+- **Scroll mode** (switch off, Learn setting on): the usual light ring and a small badge at the disc's upper left (its upper right for a handle at the left edge) with
+  `due` of the summary (the due words; hidden at 0, at most 99). Nothing at all while the Learn setting is off.
+- The summary is read when the settings are known to say Study is on, after each answer that was saved, and when a finger touches the handle (at most every 30 s).
+  Nothing here animates (the ring and the badge change at once).
+- The prototype's empty state ("Nothing due right now", the next word's time, "5 more new words", Close) is the one of step 1; the prototype's "Add words from this
+  session" and "Free practice" are not built.
+
 ## Haptics
 
 The same device setting as the keys, "Vibrate on keys" (Settings, Sound and vibration: `h5-key-haptics`), nothing new to set. `key-haptics.mjs` `capStrength` caps
@@ -109,7 +158,7 @@ strength). A refused tile: the double buzz 20, 40, 20ms with the shake. A finish
 `key-feedback.mjs` `buzz(steps)` (Osk.jsx `keyBuzz`): one `navigator.vibrate(pattern)` where the device takes a pattern; where it can only tick (the iPhone app,
 an iPhone's switch) every vibration step is one tick. A device that cannot vibrate plays nothing and Settings keeps saying "This device cannot vibrate".
 
-## Structure and the seams for step 2
+## Structure
 
 - `study-round-model.mjs`: **pure, plain data**: a word (`newWord`, `pressTile`, `hint`, `undo`, `giveUp`, `gradeOf`, `resultOf`) and a round (`newRound`,
   `skipCurrent`, `backCurrent`, `advance`, `progress`, `roundResult`). Every function returns a new state; the whole round can be put aside and brought back.
@@ -117,14 +166,14 @@ an iPhone's switch) every vibration step is one tick. A device that cannot vibra
   reads the queue, sends each answer, plays the haptics, keeps the timer of the pause, and tells its listeners (`subscribe`, `getState`); the network, timer,
   haptics and voice are handed in, so `test/study-session.test.js` drives it without a browser. `study-store.mjs`: the page's one session with the real parts.
   `StudyBubble.jsx` only draws a state.
-- **Seams**: `open()` / `close()` keep the round (step 2 pauses and resumes by closing and opening, with the same word and its letters); `setAnchor` gives the
-  handle's place (the ball's progress ring would read the same state); `getState().round` has the counters; nothing in the session knows what opened it, so an
-  automatic start only calls `open()`. Nothing of step 2 (the trigger, the collapse on "needs you" or "finished", the ring, the sentence-source words) is built.
+- Step 2 uses the seams of step 1: `open()` keeps the round, `setAnchor` gives the handle's place, `getState().round` has the counters. `study-auto.mjs`: `agentOf`,
+  `autoStep` (pure), `createStudyAuto` (the controller with its one timer), `ringOf`, `chipWords`, `startMsOf`. Nothing in the session knows what opened it.
 
 ## Kept where
 
-Nothing new in the browser (no `local-keys` entry): the round is in memory, the haptic strength is the existing device key, the handle's place and options are the
-existing ones. The server: `study_with_handle` in `learn_v1:<owner>` (shared; "Learn" rows of [server-state-keys.md](server-state-keys.md)).
+The round is in memory; the haptic strength is the existing device key. Browser: `h5-study-mode` (local, hardware: the fan's Study switch of this device,
+[shared-page-state.md](shared-page-state.md)). Server: `study_with_handle` and `study_start_s` (5, 15, 30 or 60, default 15) in `learn_v1:<owner>` (shared, the Learn sync
+carries them like the other learning settings: a checked field, kept when an older peer sends none; "Learn" rows of [server-state-keys.md](server-state-keys.md)).
 
 ## Tests
 
@@ -134,10 +183,17 @@ the grading table; skip and back; backspace; the round's counters and result; th
 `test/fan-model.test.js` (the fifth column button, left out when the setting is off), `test/learn.test.js` (the setting, `next_due_at`) and
 `scripts/test-h5-study-browser.cjs` (390 x 844 with real touches and a mocked Learn API: opening from the fan, spelling, the wrong tile and the third wrong, hint,
 backspace, "I don't know", the spin and the tap on the handle, a full round of five with the answers one by one and the end screen, fewer than five, nothing due,
-the 15 and 14 character words, a hyphen, the keyboard open, the setting off; screenshots with `H5_SHOT_DIR`). `scripts/test-h5-fan-browser.cjs` covers the 13 + 5 buttons.
+the 15 and 14 character words, a hyphen, the keyboard open, the setting off; screenshots with `H5_SHOT_DIR`). `scripts/test-h5-fan-browser.cjs` covers the 13 + 5 buttons. Step 2: `test/study-auto.test.js` (the start timer and the pause / resume state machine over the real session with a fake clock: working
+long enough starts, the start time setting, a shell never starts, a question collapses at once, resume after working again, a finish needs the chip or a new turn, the person's own
+close, the ring and the chip words, `placeChip`), `scripts/test-h5-study-agent-browser.cjs` (390 x 844, the activity feed mocked: the switch, the ring and the badge, the auto
+start after 5 s, the chip for a question and for a finish, the resume cases, the switch off, a shell, a reload) and the "Start after" row in `scripts/test-h5-learn-browser.cjs`.
 
 ## Not verified
 
 On a real phone: the feel of the tiles and the spin, the real vibration (headless Chromium only records `navigator.vibrate`; the iPhone app's and an iPhone's
 switch tick for patterns are not tried), the voice of the speaker button, and the look against a real screen (judged on 390 x 844 screenshots against the
-prototype). The prototype's other screens (the empty state's "Add words from this session" and "Free practice", the "Start after 15s" settings) belong to step 2.
+prototype). Step 2, on a real phone with a real agent: that the activity state (`running`, a question, `done`) behaves as the headless script's feed does (the script drives the
+page's activity feed, not a real Claude session): a flicker of `running` between two steps (covered by the 1 s grace), the moment of a finish (`done`, then seen and `idle`),
+a long question screen against the chip's place (the chip sits 120 px above the handle's default place; a taller question box could reach it), the blue disc and the ring against
+the real ball, and the feel of the tap on the handle. A column of the multi-column view has no automatic start. The prototype's "Add words from this session", "Free practice" and
+the sound row are not built.

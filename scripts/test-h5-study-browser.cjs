@@ -97,6 +97,14 @@ const newLearn = (over = {}) => ({ on: true, deck: DECK(), answers: [], queues: 
     // Study mode in the fan: slide to the button and lift.
     const openStudy = async () => {
       const from = await handlePoint();
+      // Since step 2 the fan's Study button is the switch of the automatic mode: with Study mode already on, the way back into a closed bubble is a tap on the handle.
+      if (await page.evaluate(() => document.getElementById('h5-mouse-handle').hasAttribute('data-study'))) {
+        await touch('touchStart', from.x, from.y);
+        await touch('touchEnd');
+        await page.locator('#h5-study-bubble').waitFor({ state: 'visible', timeout: 5000 });
+        await page.waitForFunction(() => document.getAnimations().every(animation => animation.id !== 'h5-motion:study-in'));
+        return;
+      }
       await touch('touchStart', from.x, from.y);
       await page.locator('#h5-handle-fan').waitFor({ state: 'attached', timeout: 5000 });
       await page.waitForFunction(() => document.querySelectorAll('#h5-handle-fan .h5-fan-button').length > 0);

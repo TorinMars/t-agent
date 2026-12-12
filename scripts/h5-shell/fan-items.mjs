@@ -26,7 +26,8 @@ export const ARC_ITEMS = Object.freeze([
 ]);
 
 // The column of the handle's own buttons on the opposite edge, top to bottom. "Study mode" (the study bubble, "The entry" in docs/design/study-spelling.md) is the
-// fifth button, shown only while the Learn setting "Study with the handle" is on (`env.study`): omitted, not greyed, like every function the page lacks.
+// fifth button, shown only while the Learn setting "Study with the handle" is on (`env.study`): omitted, not greyed, like every function the page lacks. Since step 2 it
+// is the on/off switch of the automatic mode ("The automatic mode" in the same file): `env.studyOn` marks it `on` and says so in its note.
 export const COLUMN_ITEMS = Object.freeze([
   { id: 'hide', label: 'Hide the handle', note: 'Undo, or More, Mouse handle', group: 'handle', icon: 'fanHide' },
   { id: 'move', label: 'Move the handle', note: 'Stay on it, then drag it anywhere', group: 'handle', icon: 'fanMove', stay: true },
@@ -43,8 +44,10 @@ export const GROUP_NAMES = Object.freeze({
 // except that a missing `touch` counts as a computer). Returns { arc, column }, each a list of the item records above, in order.
 export function fanContent(env = {}) {
   const has = item => !item.needs || Boolean(env[item.needs]);
-  return { arc: ARC_ITEMS.filter(has), column: COLUMN_ITEMS.filter(has) };
+  const state = item => (item.id === 'study' && env.studyOn ? { ...item, on: true, note: STUDY_ON_NOTE } : item);
+  return { arc: ARC_ITEMS.filter(has), column: COLUMN_ITEMS.filter(has).map(state) };
 }
+export const STUDY_ON_NOTE = 'On. Tap to switch it off';
 
 // The text the pill shows under the name of a button: a stay-down button says how it is chosen, the others where else the function lives.
 export const noteOf = item => item.note;

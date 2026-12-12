@@ -3,9 +3,12 @@
 // is finished, and tells its listeners when anything changed (`subscribe`, `getState`: the bubble reads it with useSyncExternalStore). The bubble can be
 // closed and opened again at the same word (`close`, `open`), and a later step can pause the round (`close`) and bring it back (`open`) without losing a
 // letter. No React and no DOM: the network, the timer, the haptics and the voice are handed in (`deps`), so node tests drive it (test/study-session.test.js).
+// Step 2 ("The automatic mode" in the same file): `mode` is the fan's Study switch (kept per device through `deps.readMode` / `deps.writeMode`), `pause(reason)`
+// collapses the bubble into its chip (the round stays), `agent` is what the agent of the shown session does (set by study-auto.mjs's controller, for the chip's words)
+// and `today` the day's numbers of the Learn summary (the ring and the badge of the handle).
 //
 // deps: { api(method, url, body) -> promise (the page's JSON helper), random(), setTimer / clearTimer, haptic(name), speak(text) / stopSpeaking(), tag(info) (the
-//   Learn checker's mistake tag), notify(text) (a failed answer) }
+//   Learn checker's mistake tag), notify(text) (a failed answer), readMode() -> boolean, writeMode(on) }
 import {
   ROUND_SIZE, advance, backCurrent, current, currentIndex, eligible, giveUp, hint as hintWord, isFinished, newRound, pressTile, progress, resultOf, roundResult, setAnswer,
   skipCurrent, undo as undoWord, updateCurrent,
@@ -24,10 +27,16 @@ export function createStudySession(deps) {
   const listeners = new Set();
   // `phase`: 'idle' (nothing loaded), 'loading', 'round', 'end', 'empty', 'error'. `settings`: what the Learn settings say (null until read). `end`: { more }
   // (null while it is looked up, then whether another round has words and the new-word cap allows it). `empty`: { nextDue (ms or null), canAddNew }.
-  let state = { open: false, anchor: null, settings: null, phase: 'idle', round: null, end: null, empty: null, error: '', speaking: '', busyMore: false };
+  // `mode`: the fan's Study switch (the automatic mode is on). `paused`: null, or 'asks' / 'finished' while the bubble is collapsed into its chip because the agent
+  // asks or finished (the round stays). `agent`: 'none' | 'working' | 'asks' | 'finished' | 'idle'. `today`: { done, goal, due } of the Learn summary, null until read.
+  let state = {
+    open: false, anchor: null, settings: null, phase: 'idle', round: null, end: null, empty: null, error: '', speaking: '', busyMore: false,
+    mode: Boolean(deps.readMode && deps.readMode()), paused: null, agent: 'none', today: null,
+  };
   let timer = 0;
   let loads = 0;
   let readAt = 0;
+  let todayAt = 0;
   const sent = new Map(); // entry index -> { tries, done }
   let sending = Promise.resolve();
 
@@ -82,6 +91,7 @@ export function createStudySession(deps) {
         const due = data && data.card && data.card.due_at ? Date.parse(data.card.due_at) : NaN;
         const now = state.round && state.round.entries[index];
         if (now && now.card.id === entry.card.id) emit({ round: setAnswer(state.round, index, now.answer, due) });
+        void refreshToday(true); // one more word done today: the ring of the handle
       } catch (failure) {
         const status = failure && failure.status;
         // A refusal the server will repeat (the card is gone, the answer is wrong) is not tried again.
@@ -93,6 +103,21 @@ export function createStudySession(deps) {
     };
     sending = sending.then(run);
     return sending;
+  }
+  // The day's numbers of the Learn summary (the same `done_today`, `goal` and `due` the Learn page shows): the handle's ring fills with done / goal and its badge says
+  // how many words are due. Read at the start, after each answer and when a finger touches the handle (at most every REFRESH_MS, except after an answer).
+  async function refreshToday(force = false) {
+    const at = Date.now();
+    if (!force && at - todayAt < REFRESH_MS) return;
+    todayAt = at;
+    try {
+      const data = await deps.api('GET', '/api/learn/summary');
+      if (!data || typeof data !== 'object') return;
+      const goal = Number(data.goal);
+      const today = { done: Math.max(0, Number(data.done_today) || 0), goal: Number.isFinite(goal) && goal >= 1 ? goal : 20, due: Math.max(0, Number(data.due) || 0) };
+      const old = state.today;
+      if (!old || old.done !== today.done || old.goal !== today.goal || old.due !== today.due) emit({ today });
+    } catch { /* the ring and the badge keep what they showed */ }
   }
   // The answers that did not get through yet are tried again (before the next word and at the end of the round).
   const flush = () => { const round = state.round; if (round) round.entries.forEach((entry, index) => { if (entry.answer && !(sent.get(index) || {}).done) void send(index); }); return sending; };
@@ -155,32 +180,71 @@ export function createStudySession(deps) {
       readAt = at;
       try {
         const data = await deps.api('GET', '/api/learn/settings');
-        if (data && typeof data === 'object') emit({ settings: { enabled: data.study_with_handle === true, values: data } });
+        if (data && typeof data === 'object') {
+          emit({ settings: { enabled: data.study_with_handle === true, values: data } });
+          if (data.study_with_handle === true) void refreshToday();
+        }
       } catch { /* the setting stays as it was known */ }
     },
     // The Learn page saved the settings: the fan follows at once.
-    setSettings(values) { if (values && typeof values === 'object') emit({ settings: { enabled: values.study_with_handle === true, values } }); },
+    setSettings(values) {
+      if (!values || typeof values !== 'object') return;
+      emit({ settings: { enabled: values.study_with_handle === true, values } });
+      if (values.study_with_handle === true) void refreshToday();
+    },
+    refreshToday: force => refreshToday(force === true),
     enabled: () => Boolean(state.settings && state.settings.enabled),
 
     // The bubble: opened by the fan's Study button, closed by its close button. The round in progress stays (a reload starts a new one); opened again it carries
     // on at the same word, and a round that was finished (or never loaded) starts fresh.
     open() {
       if (state.open) return;
-      emit({ open: true });
+      const resumed = state.paused;
+      emit({ open: true, paused: null });
       if (state.phase === 'round' && state.round && !state.round.over) {
         const round = state.round;
         if (isFinished(current(round).word)) next();
         return;
       }
+      if (resumed && (state.phase === 'end' || state.phase === 'empty')) return; // the end screen the person left is still there
       if (state.phase !== 'loading') void load();
     },
     close() {
       if (!state.open) return;
       stopTimer();
       if (deps.stopSpeaking) deps.stopSpeaking();
-      emit({ open: false, speaking: '' });
+      emit({ open: false, speaking: '', paused: null });
       if (state.phase === 'end' || state.phase === 'empty' || state.phase === 'error') emit({ phase: 'idle', round: null, end: null, empty: null, error: '' });
     },
+    // The agent asks or finished: the bubble collapses at once (no fade) into its chip. The round stays as it is (the word with its letters), the answers were sent
+    // word by word. A bubble that is not up and has no chip is left alone. `open()` brings it back, `clearPause()` drops the chip.
+    pause(reason) {
+      if (reason !== 'asks' && reason !== 'finished') return;
+      if (!state.open && !state.paused) return;
+      if (!state.open) { if (state.paused !== reason) emit({ paused: reason }); return; }
+      stopTimer();
+      if (deps.stopSpeaking) deps.stopSpeaking();
+      emit({ open: false, speaking: '', paused: reason });
+    },
+    clearPause() {
+      if (!state.paused) return;
+      emit({ paused: null });
+      if (state.phase === 'end' || state.phase === 'empty' || state.phase === 'error') emit({ phase: 'idle', round: null, end: null, empty: null, error: '' });
+    },
+    isPaused: () => state.paused,
+    // The fan's Study switch ("The automatic mode"): on, the bubble opens now (by hand, as in step 1) and by itself after the agent has worked for the start time;
+    // off, the bubble and the chip go. Kept per device.
+    setMode(on) {
+      const mode = Boolean(on);
+      if (mode === state.mode) { if (mode && !state.open) session.open(); return; }
+      if (deps.writeMode) { try { deps.writeMode(mode); } catch { /* the choice stays for this page */ } }
+      emit({ mode });
+      if (mode) session.open();
+      else { session.clearPause(); session.close(); }
+    },
+    toggleMode() { session.setMode(!state.mode); },
+    // What the agent of the shown session does ('none', 'working', 'asks', 'finished', 'idle'): the chip's words follow it.
+    setAgent(agent) { if (agent !== state.agent) emit({ agent }); },
     toggle() { if (state.open) session.close(); else session.open(); },
     isOpen: () => state.open,
     // Where the handle is (the bubble sits next to it): { x, y, area } or null while there is no handle. Listeners hear only a real change.

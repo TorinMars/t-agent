@@ -27,6 +27,7 @@
     ['h5-mouse-handle-shown', 'local', 'hardware', 'whether the mouse handle is drawn on this screen (`off` hides it: the fan\'s Hide the handle and the More menu switch write it; absent is shown): a choice about the touch behaviour of this device', false],
     ['h5-handle-fan', 'local', 'hardware', 'whether a long press on the mouse handle opens the fan of all its actions (`off`: it picks the handle up to move it, as before; absent is on): a choice about the touch behaviour of this device', false],
     ['h5-handle-fan-opens', 'local', 'hardware', 'how many times the handle\'s fan opened on this device: the first three show every label for a moment, a hint about the gesture of this touch screen', false],
+    ['h5-study-mode', 'local', 'hardware', 'whether the fan\'s Study button is switched on for the mouse handle of this device (`on`: the study bubble opens by itself after the agent has worked for the start time, and the handle\'s ring shows the day\'s progress; absent is off): an explicit choice for the touch screen of this device, only used while the shared Learn setting "Study with the handle" is on', false],
     ['h5-sidebar-collapsed', 'local', 'cache-of-shared-state', 'the folded task sidebar (a column keeps its own, which stays in this browser)', true],
     ['h5-recent-sessions', 'local', 'cache-of-shared-state', 'the Recent list kept before the shared page state: read once to import it, then removed', false],
     ['h5-task-list-tab', 'local', 'cache-of-shared-state', 'the chosen tab of the task list', false],

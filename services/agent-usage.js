@@ -42,6 +42,12 @@ function defaultBusyAgents() {
 // A failed plan limits reading that says the agent is not logged in (Claude Code: "Not logged in", "Invalid API key · Please run /login").
 const SIGNED_OUT = /not (logged|signed) in|log ?in required|run \/?login|authenticat|unauthori[sz]ed|invalid api key|\b401\b/i;
 const signedOutError = error => SIGNED_OUT.test(String((error && error.message) || error || ''));
+// Why a reading failed, as a short code of the answer ('network': the engine could not reach Anthropic, 'signed_out', 'failed': anything else). The
+// adapter's error says it with `code` (lib/claude-sdk.js `loadLimits`: USAGE_NETWORK / USAGE_SIGNED_OUT / USAGE_FAILED); an error without a code is
+// signed out when its message says so, else 'failed'. Never the message itself: it may hold detail.
+const REASONS = new Set(['network', 'signed_out', 'failed']);
+const REASON_OF_CODE = { USAGE_NETWORK: 'network', USAGE_SIGNED_OUT: 'signed_out', USAGE_FAILED: 'failed' };
+const failureReason = error => REASON_OF_CODE[error && error.code] || (signedOutError(error) ? 'signed_out' : 'failed');
 
 const LIMITS_TTL_MS = 60 * 1000; // a reading younger than this is not made again unless it is forced
 const clipText = (value, length) => (value.length > length ? `${value.slice(0, length - 1)}…` : value);
@@ -52,9 +58,10 @@ const cleanLimits = list => (Array.isArray(list) ? list : []).slice(0, 8).map(en
   .map(entry => ({ ...entry, usedPercent: Math.min(100, Math.round(entry.usedPercent * 10) / 10) }));
 
 // The plan limits of an account, read through `adapters[agent].loadLimits()` (default: Claude, lib/claude-sdk.js): the last values seen per agent and the
-// reading that is under way. `state`: 'ok' after a reading that worked, 'signed_out' / 'error' after one that failed (the old limits are kept).
+// reading that is under way. `state`: 'ok' after a reading that worked, 'signed_out' / 'error' after one that failed (the old limits are kept, with
+// `goodAt`, the time of the last reading that worked); `reason` ('network' | 'signed_out' | 'failed', null after a reading that worked) says why.
 function createLimitsReader({ adapters = { claude: { loadLimits: () => require('../lib/claude-sdk').loadLimits() } } } = {}) {
-  const agentLimits = new Map(); // agent -> { limits, at, state }
+  const agentLimits = new Map(); // agent -> { limits, at, state, reason, goodAt }
   const refreshing = new Map(); // agent -> promise
 
   // Reads the plan limits again when the last reading is old. `force` skips the wait; it resolves to false when the reading failed.
@@ -64,10 +71,13 @@ function createLimitsReader({ adapters = { claude: { loadLimits: () => require('
     if (!adapter || !adapter.loadLimits || refreshing.has(agent) || (!force && known && Date.now() - known.at < maxAgeMs)) return refreshing.get(agent) || Promise.resolve(true);
     const job = (async () => {
       try {
-        agentLimits.set(agent, { limits: cleanLimits(await adapter.loadLimits()), at: Date.now(), state: 'ok' });
+        const limits = cleanLimits(await adapter.loadLimits());
+        const at = Date.now();
+        agentLimits.set(agent, { limits, at, state: 'ok', reason: null, goodAt: at });
         return true;
-      } catch (error) { // try again after the interval
-        agentLimits.set(agent, { limits: (known && known.limits) || [], at: Date.now(), state: signedOutError(error) ? 'signed_out' : 'error' });
+      } catch (error) { // try again after the interval; the windows of the last reading that worked stay
+        const reason = failureReason(error);
+        agentLimits.set(agent, { limits: (known && known.limits) || [], at: Date.now(), state: reason === 'signed_out' ? 'signed_out' : 'error', reason, goodAt: (known && known.goodAt) || null });
         return false;
       } finally { refreshing.delete(agent); }
     })();
@@ -75,14 +85,14 @@ function createLimitsReader({ adapters = { claude: { loadLimits: () => require('
     return job;
   }
 
-  // The last reading of an agent: { supported, reading, last } (`reading`: one is under way; `last`: { limits, at, state }, null when none was made yet;
+  // The last reading of an agent: { supported, reading, last } (`reading`: one is under way; `last`: { limits, at, state, reason, goodAt }, null when none was made yet;
   // `supported`: the agent's plan limits can be read at all).
   function limitsReading(agent) {
     const adapter = adapters[agent];
     const known = agentLimits.get(agent);
     return {
       supported: Boolean(adapter && adapter.loadLimits), reading: refreshing.has(agent),
-      last: known ? { limits: known.limits.map(entry => ({ ...entry })), at: known.at, state: known.state || 'ok' } : null,
+      last: known ? { limits: known.limits.map(entry => ({ ...entry })), at: known.at, state: known.state || 'ok', reason: known.reason || null, goodAt: known.goodAt || null } : null,
     };
   }
 
@@ -149,16 +159,20 @@ function cleanUsage(usage) {
   if (!usage || !AGENTS.includes(usage.agent)) return null;
   const known = STATES.has(usage.state) ? usage.state : 'error';
   const readAt = Number(usage.read_at);
-  const windows = known === 'ok' && Array.isArray(usage.windows) ? usage.windows.map(cleanWindow).filter(Boolean) : [];
+  // The windows of a failed reading ('error') are the last ones that worked: the page draws them as old, with the reason ("States and reasons" in
+  // docs/design/plan-usage.md). A signed-out agent has none.
+  const windows = (known === 'ok' || known === 'error') && Array.isArray(usage.windows) ? usage.windows.map(cleanWindow).filter(Boolean) : [];
   // A reading that worked but has no 5-hour or 7-day window: the agent has no plan limits there (an API key, or Claude signed out, whose usage
   // call answers without limits). It is `no_plan`, so the page leaves it out of the bars instead of waiting for a reading ("States" in
   // docs/design/plan-usage.md).
   const state = known === 'ok' && !windows.length ? 'no_plan' : known;
+  const reason = (state === 'error' || state === 'signed_out') && REASONS.has(usage.reason) ? usage.reason : null;
   return {
     agent: usage.agent, state,
     account: typeof usage.account === 'string' && /^[0-9a-f]{12}$/.test(usage.account) ? usage.account : null,
     read_at: usage.read_at !== null && Number.isFinite(readAt) ? readAt : null,
     windows,
+    ...(reason ? { reason } : {}), // optional: an older page ignores it, an older engine does not send it
   };
 }
 function cleanAnswer(answer) {
@@ -227,7 +241,9 @@ function createAgentUsage({
     if (!last) return { agent, state: 'not_read', account: hash, read_at: null, windows: [] };
     // A reading that failed with no login in the agent's files is a signed-out agent, whatever the message said.
     const state = last.state === 'error' && !hash ? 'signed_out' : last.state;
-    return cleanUsage({ agent, state, account: hash, read_at: last.at, windows: last.limits });
+    // After a failure `read_at` is the time of the last reading that worked when there is one (its windows are the ones answered), else of the failed one.
+    const old = state === 'error' && last.goodAt && last.limits.length;
+    return cleanUsage({ agent, state, account: hash, read_at: old ? last.goodAt : last.at, windows: state === 'ok' || old ? last.limits : [], reason: state === 'signed_out' ? 'signed_out' : last.reason });
   }
 
   function answer(agents) {

@@ -183,6 +183,70 @@ test('account hash: 12 hex of the id in the terminal user\'s files; no email, ra
   assert.equal(account('claude'), null);
 });
 
+test('reasons: a failed reading says why (network, signed_out, failed), keeps the old windows and the age of the last good reading', async () => {
+  const coded = (code, message = 'detail that stays in the log') => Object.assign(new Error(message), { code });
+  let outcome = () => windows(40, 60);
+  const claude = fakeAgent(() => outcome());
+  const { usage, reader } = setup({ claude, refreshGapMs: 0 });
+  const good = (await usage.refresh()).agents[0];
+  assert.equal(good.state, 'ok');
+  assert.equal('reason' in good, false, 'no reason after a reading that worked');
+  const goodAt = good.read_at;
+  await new Promise(resolve => setTimeout(resolve, 5));
+  // The network failed: state error, reason network, the windows and the time of the reading that worked.
+  outcome = () => { throw coded('USAGE_NETWORK'); };
+  const reads = claude.reads;
+  const failed = (await usage.refresh()).agents[0];
+  assert.equal(claude.reads, reads + 1, 'Refresh reads again at once');
+  assert.deepEqual([failed.state, failed.reason, failed.read_at, failed.windows.map(entry => [entry.id, entry.usedPercent])], ['error', 'network', goodAt, [['5h', 40], ['7d', 60]]]);
+  assert.ok(reader.limitsReading('claude').last.at > goodAt, 'the failed attempt is the last reading (the schedule counts from it)');
+  assert.doesNotMatch(JSON.stringify(failed), /detail that stays/, 'the message never reaches the answer');
+  // Another reason on a fresh agent; an error with no code and a message about the login is signed out, without windows.
+  const other = (await setup({ claude: fakeAgent(() => { throw coded('USAGE_FAILED'); }) }).usage.refresh()).agents[0];
+  assert.deepEqual([other.state, other.reason, other.windows.length], ['error', 'failed', 0]);
+  const out = (await setup({ claude: fakeAgent(() => { throw coded('USAGE_SIGNED_OUT'); }) }).usage.refresh()).agents[0];
+  assert.deepEqual([out.state, out.reason, out.windows.length], ['signed_out', 'signed_out', 0]);
+  const message = (await setup({ claude: fakeAgent(() => { throw new Error('Not logged in · Please run /login'); }) }).usage.refresh()).agents[0];
+  assert.deepEqual([message.state, message.reason], ['signed_out', 'signed_out']);
+  const plain = (await setup({ claude: fakeAgent(() => { throw new Error('exit code 1'); }) }).usage.refresh()).agents[0];
+  assert.deepEqual([plain.state, plain.reason], ['error', 'failed']);
+  // No login in the files: signed out whatever failed.
+  const noLogin = (await setup({ claude: fakeAgent(() => { throw coded('USAGE_NETWORK'); }), accounts: {} }).usage.refresh()).agents[0];
+  assert.deepEqual([noLogin.state, noLogin.reason], ['signed_out', 'signed_out']);
+  // A reading that works again clears the reason.
+  outcome = () => windows(50, 70);
+  const again = (await usage.refresh()).agents[0];
+  assert.deepEqual([again.state, 'reason' in again, again.windows[0].usedPercent], ['ok', false, 50]);
+});
+
+test('reasons: a failure with no earlier reading has no windows; the old windows survive a second failure; a reading that works clears them', async () => {
+  const coded = code => Object.assign(new Error('x'), { code });
+  const steps = [() => { throw coded('USAGE_NETWORK'); }, () => windows(10, 20), () => { throw coded('USAGE_NETWORK'); }, () => { throw coded('USAGE_FAILED'); }, () => windows(11, 21)];
+  const claude = fakeAgent(() => steps.shift()());
+  const reader = createLimitsReader({ adapters: { claude: claude.adapter } });
+  const states = [];
+  for (let i = 0; i < 5; i++) {
+    await reader.refreshLimits('claude', { force: true });
+    const { last } = reader.limitsReading('claude');
+    states.push([last.state, last.reason, last.limits.length, Boolean(last.goodAt)]);
+  }
+  assert.deepEqual(states, [['error', 'network', 0, false], ['ok', null, 2, true], ['error', 'network', 2, true], ['error', 'failed', 2, true], ['ok', null, 2, true]]);
+});
+
+test('reasons: cleanAnswer keeps a known reason and the old windows of an error, and drops the rest', () => {
+  const answer = cleanAnswer({
+    engine: { instance_id: 'k01', name: 'K01' },
+    agents: [{ agent: 'claude', state: 'error', reason: 'network', account: 'cccccccccccc', read_at: 5, windows: [{ id: '5h', usedPercent: 10, resetsAt: 9 }] }],
+  });
+  assert.deepEqual(answer.agents, [{ agent: 'claude', state: 'error', reason: 'network', account: 'cccccccccccc', read_at: 5, windows: [{ id: '5h', label: '5h', usedPercent: 10, resetsAt: 9 }] }]);
+  const entry = state => cleanAnswer({ engine: {}, agents: [{ agent: 'claude', state, reason, account: null, read_at: 5, windows: [{ id: '5h', usedPercent: 10, resetsAt: 9 }] }] }).agents[0];
+  let reason = 'weird';
+  assert.equal('reason' in entry('error'), false, 'an unknown reason is dropped');
+  reason = 'network';
+  assert.equal('reason' in entry('ok'), false, 'a reading that worked has no reason');
+  assert.equal(entry('signed_out').windows.length, 0, 'a signed-out agent has no windows');
+});
+
 test('cleanAnswer keeps only the known fields of another engine\'s answer', () => {
   const answer = cleanAnswer({
     engine: { instance_id: 'k01', name: 'K01', email: 'x@y' },

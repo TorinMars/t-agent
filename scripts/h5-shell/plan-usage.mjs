@@ -120,18 +120,21 @@ export function windowView(entry, now, readAt = now) {
 }
 
 // ── One agent ──
-// { agent, name, state, account, readAt, windows (state ok: the 5-hour then the 7-day window), inBars (ok or not_read: drawn in the header),
-//   outlined (not_read: bars without fill), figure (the number in the header button, `figureOf`) }.
+// { agent, name, state, reason, account, readAt, windows (state ok: the 5-hour then the 7-day window; state error: the old ones of the last reading that
+//   worked, `stale`), inBars (ok or not_read, or an error with old windows: drawn in the header), outlined (not_read: bars without fill), stale,
+//   figure (the number in the header button, `figureOf`) }. `reason` ('network' | 'signed_out' | 'failed' | null) says why a reading failed.
 export function agentView(usage, now) {
   const agent = usage && usage.agent;
   const state = ['ok', 'not_read', 'signed_out', 'no_plan', 'error'].includes(usage && usage.state) ? usage.state : 'error';
   const readAt = Number(usage && usage.read_at) || null;
-  const entries = state === 'ok' && Array.isArray(usage.windows) ? usage.windows.filter(entry => entry && WINDOW_IDS.includes(entry.id || entry.label)) : [];
+  const reason = (state === 'error' || state === 'signed_out') && ['network', 'signed_out', 'failed'].includes(usage && usage.reason) ? usage.reason : null;
+  const entries = (state === 'ok' || state === 'error') && Array.isArray(usage.windows) ? usage.windows.filter(entry => entry && WINDOW_IDS.includes(entry.id || entry.label)) : [];
   entries.sort((a, b) => WINDOW_IDS.indexOf(a.id || a.label) - WINDOW_IDS.indexOf(b.id || b.label));
   const windows = entries.map(entry => windowView(entry, now, readAt || now));
-  const inBars = state === 'not_read' || (state === 'ok' && windows.length > 0);
+  const stale = state === 'error' && windows.length > 0;
+  const inBars = state === 'not_read' || ((state === 'ok' || stale) && windows.length > 0);
   return {
-    agent, name: AGENT_NAMES[agent] || String(agent || ''), state, account: (usage && usage.account) || null, readAt, windows, inBars,
+    agent, name: AGENT_NAMES[agent] || String(agent || ''), state, reason, account: (usage && usage.account) || null, readAt, windows, inBars, stale,
     outlined: state === 'not_read' || (state === 'ok' && !windows.length),
     figure: figureOf(windows),
   };
@@ -206,17 +209,29 @@ export function usageModel({ readings = {}, sources = [], shownKey = 'local', no
     : readAt ? `${name} · ${ageText(readAt, now)}` : `${name} · not read yet`;
   return {
     key, name, offline, agents, inBars: agents.filter(view => view.inBars), header, olderNote,
-    details: agents.map(view => ({ ...view, message: agentMessage(view, name) })),
+    details: agents.map(view => ({ ...view, message: agentMessage(view, name), notice: staleNotice(view) })),
     others: otherLines({ shown: { key, agents }, readings, engines, now }),
   };
 }
-// The line of an agent that has no rows in the details.
+// Why a reading failed, in one line about an engine ("States and reasons" in docs/design/plan-usage.md). `reason`: 'network' (the engine could not reach
+// Anthropic), 'signed_out', anything else (also an answer of an older engine, which has no reason).
+export function failureText(view, engine) {
+  if (view.state === 'signed_out' || view.reason === 'signed_out') return `${view.name} is not signed in on ${engine}`;
+  if (view.reason === 'network') return `${view.name} on ${engine} could not be read: it can't reach Anthropic from there (network or proxy)`;
+  return `Could not read ${view.name} on ${engine}`;
+}
+// The line of an agent that has no rows in the details. "No plan limits" is only for an account that has none (an API key, a third-party provider): a
+// reading that failed says why instead (`failureText`).
 export function agentMessage(view, engine) {
   if (view.state === 'not_read' || (view.state === 'ok' && !view.windows.length)) return 'Not read yet';
-  if (view.state === 'signed_out') return `${view.name} is not signed in on ${engine}`;
   if (view.state === 'no_plan') return `${view.name} on ${engine} reports no plan limits (an API key, or not signed in)`;
-  if (view.state === 'error') return `Could not read ${view.name} on ${engine}`;
+  if (view.state === 'signed_out' || (view.state === 'error' && !view.stale)) return failureText(view, engine);
   return '';
+}
+// The line under the old windows of an agent whose last reading failed.
+export function staleNotice(view) {
+  if (!view.stale) return '';
+  return view.reason === 'network' ? "The last reading failed: it can't reach Anthropic" : 'The last reading failed';
 }
 const windowsText = view => view.windows.map(win => `${win.label} ${win.left}% left`).join(', ');
 
@@ -249,8 +264,7 @@ export function otherLines({ shown, readings = {}, engines = [], now = Date.now(
     for (const item of entries) {
       if (same.includes(item)) continue;
       const { view } = item;
-      if (view.state === 'signed_out') { lines.push(`${name} is not signed in on ${item.engine.name}`); continue; }
-      if (view.state === 'error') { lines.push(`Could not read ${name} on ${item.engine.name}`); continue; }
+      if (view.state === 'signed_out' || (view.state === 'error' && !view.stale)) { lines.push(failureText(view, item.engine.name)); continue; }
       const group = view.account ? `a:${view.account}` : `e:${item.engine.key}`;
       if (!groups.has(group)) groups.set(group, []);
       groups.get(group).push(item);

@@ -301,8 +301,10 @@ async function testPhone(browser) {
   db.failPatch = true;
   await page.evaluate(() => window.H5UI.clearNotices()); // an error stays until it is closed
   await row(page, 4).locator('.h5-attention-action[data-action="confirm"]').tap();
-  await notice(page).filter({ hasText: 'Could not update the task' }).waitFor();
-  assert.match(await notice(page).textContent(), /The database is locked/);
+  // Read the error notice itself: an earlier notice may still be leaving (it keeps a copy in the page for a moment).
+  const failed = notice(page).filter({ hasText: 'Could not update the task' });
+  await failed.waitFor();
+  assert.match(await failed.textContent(), /The database is locked/);
   await page.waitForFunction(sheet => document.querySelector(`${sheet} .h5-attention-group[data-group="needs_you"] .h5-attention-row[data-id="4"]`), SHEET);
   db.failPatch = false;
 

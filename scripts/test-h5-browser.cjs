@@ -31,6 +31,8 @@ const translateRequests = []; // the texts the phone page sent to /api/translate
 const innerWidthOf = viewport => viewport.width;
 
 // A tap on a task only opens the list of its sessions; going to one is a tap on that session.
+// The names of the terminal rows of the task list as they are now: a row that went (or was renamed) leaves a copy for a moment (`data-motion-ghost`), which is not a row.
+const terminalNames = page => page.evaluate(() => [...document.querySelectorAll('#h5-tasks .h5-terminal-main .h5-terminal-name')].filter(node => !node.closest('[data-motion-ghost]')).map(node => node.textContent));
 async function openTask(page, title, how = 'tap') {
   await page.locator('.h5-task-item', { hasText: title })[how]();
   await page.locator(`#h5-tasks .h5-terminal-list[aria-label="${title}"] .h5-terminal-main`).first()[how]();
@@ -1414,7 +1416,7 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
 
     // A new terminal is a phone terminal and gets its own connection.
     await page.locator('#h5-open-tasks').tap();
-    assert.deepEqual(await page.locator('#h5-tasks .h5-terminal-main .h5-terminal-name').allTextContents(), ['Terminal 1'], 'the selected task lists its terminals under it');
+    assert.deepEqual(await terminalNames(page), ['Terminal 1'], 'the selected task lists its terminals under it');
     assert.equal(await page.locator('#h5-tasks .h5-terminal-main[aria-current="true"] .h5-terminal-name').textContent(), 'Terminal 1');
     assert.equal(await page.locator('#h5-terminal-tabs').count(), 0, 'there is no tab strip above the terminal any more');
     // A task has no selected look: the open task's row is painted like the others (the current session row below it still is).
@@ -1646,7 +1648,7 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
 
     // Terminal actions: the "⋯" on a terminal row opens rename / reopen / restart / delete.
     await page.locator('#h5-open-tasks').tap();
-    assert.deepEqual(await page.locator('#h5-tasks .h5-terminal-main .h5-terminal-name').allTextContents(), ['Terminal 1', 'Terminal 2']);
+    assert.deepEqual(await terminalNames(page), ['Terminal 1', 'Terminal 2']);
     const more = page.locator('#h5-tasks .h5-terminal-row').nth(1).locator('.h5-terminal-more');
     await more.tap();
     await page.locator('#h5-session-menu').waitFor({ state: 'visible' });
@@ -1655,7 +1657,7 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
     await page.locator('#h5-term-rename-input').fill('Build logs');
     await page.locator('#h5-term-rename button').tap(); // the field is in place of the row (the popup closed at "Rename"); Save does not blur it
     await page.locator('#h5-term-rename').waitFor({ state: 'detached' });
-    assert.deepEqual(await page.locator('#h5-tasks .h5-terminal-main .h5-terminal-name').allTextContents(), ['Terminal 1', 'Build logs']);
+    assert.deepEqual(await terminalNames(page), ['Terminal 1', 'Build logs']);
     assert.ok(calls.includes('PATCH /api/tasks/1/terminals/h5-second'));
     // The first terminal can be deleted too.
     await page.locator('#h5-tasks .h5-terminal-row').nth(0).locator('.h5-terminal-more').tap();

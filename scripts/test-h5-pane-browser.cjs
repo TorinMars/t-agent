@@ -152,6 +152,8 @@ const socketClient = url => new URL(url).searchParams.get('clientId');
     await b.locator('#h5-tasks .h5-terminal-main', { hasText: 'Term 3' }).click();
     await b.waitForFunction(() => window.sockets.length === 1);
     assert.equal(socketTerminal(await b.evaluate(() => window.sockets[0].url)), 't3');
+    // The remembered terminal is written a moment after the socket opens: wait for it.
+    await page.waitForFunction(() => localStorage.getItem('pane:b:h5-terminal:local:2') === 't3');
     const stored = await page.evaluate(() => Object.fromEntries(Object.keys(localStorage).sort().map(key => [key, localStorage.getItem(key)])));
     assert.equal(stored['pane:b:h5-task:local'], '2');
     assert.equal(stored['pane:b:h5-terminal:local:2'], 't3');

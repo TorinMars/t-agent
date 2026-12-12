@@ -80,6 +80,10 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     await addShell(page);
     await page.evaluate(() => window.H5UI.set({ settingsOpen: true }));
     await page.locator('#h5-settings').waitFor({ state: 'visible' });
+    // A save is over when its request was sent, the page read the rules again and put them in the form, and the Save button is free again (that is the end of `save()`):
+    // the "Saved" line of an earlier save stays until the form is edited, so the line alone does not tell, and an edit made before the form is refilled is lost.
+    const savedTimes = n => page.waitForFunction(count => window.calls.filter(call => call.url === '/api/attention-notify/config' && call.method === 'PUT').length === count
+      && /Saved/.test(document.querySelector('#h5-notify-feedback').textContent) && !document.querySelector('#h5-notify-save').disabled, n);
     const notifyCalls = () => page.evaluate(() => window.calls.filter(call => call.url.startsWith('/api/attention-notify')));
     assert.equal((await notifyCalls()).length, 0, 'nothing is read before the group opens');
     // The notifiers are listed in T-Attention's page of the Plugin market; each opens its own page on top of it.
@@ -185,7 +189,7 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     await page.fill('#h5-notify-public-url', 'https://t.example.com');
     await page.locator('#h5-notify-agent-messages').uncheck();
     await page.locator('#h5-notify-save').click();
-    await page.waitForFunction(() => /Saved/.test(document.querySelector('#h5-notify-feedback').textContent));
+    await savedTimes(1);
     const saved = (await notifyCalls()).filter(call => call.url === '/api/attention-notify/config' && call.method === 'PUT').at(-1).body;
     assert.deepEqual(saved.statuses, ['waiting_user', 'failed']);
     assert.equal(saved.modes.telegram.waiting_user, 'call');
@@ -211,16 +215,14 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     assert.equal(saved.modes.android.waiting_user, 'message');
     await page.selectOption('#h5-notify-mode-android-waiting_user', 'call');
     await page.locator('#h5-notify-save').click();
-    await page.waitForFunction(() => window.calls.filter(call => call.url === '/api/attention-notify/config' && call.method === 'PUT').length === 2);
-    await page.waitForFunction(() => /Saved/.test(document.querySelector('#h5-notify-feedback').textContent));
+    await savedTimes(2);
     const androidCall = (await notifyCalls()).filter(call => call.url === '/api/attention-notify/config' && call.method === 'PUT').at(-1).body;
     assert.equal(androidCall.modes.android.waiting_user, 'call');
     await page.selectOption('#h5-notify-mode-android-waiting_user', 'message');
     // Saving again without touching anything keeps the delay and the quiet hours echoed from the rules.
     await page.selectOption('#h5-notify-mode-email-failed', 'off');
     await page.locator('#h5-notify-save').click();
-    await page.waitForFunction(() => window.calls.filter(call => call.url === '/api/attention-notify/config' && call.method === 'PUT').length === 3);
-    await page.waitForFunction(() => /Saved/.test(document.querySelector('#h5-notify-feedback').textContent));
+    await savedTimes(3);
     const again = (await notifyCalls()).filter(call => call.url === '/api/attention-notify/config' && call.method === 'PUT').at(-1).body;
     assert.equal(again.callDelayMinutes, '5');
     assert.deepEqual([again.quietHours.enabled, again.quietHours.start, again.quietHours.end], [true, '23:00', '08:00']);

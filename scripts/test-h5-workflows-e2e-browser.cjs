@@ -354,6 +354,8 @@ async function main() {
     assert.ok(rowText.includes('Export the weekly report') && rowText.includes('acme.example'), `Settings lists the workflow: ${rowText}`);
     await page.locator('#h5-browser-workflows .h5-workflow-row').first().click();
     await page.locator('#h5-workflow-dialog').waitFor(WAIT);
+    // The dialog shows "Loading…" until the workflow arrives: wait for its steps, and let the assertion below report what it holds if they never come.
+    await page.waitForFunction(() => /search_reports/.test((document.getElementById('h5-workflow-dialog') || {}).textContent || ''), null, WAIT).catch(() => {});
     const dialogText = await page.locator('#h5-workflow-dialog').textContent();
     assert.ok(/search_reports/.test(dialogText), `the dialog shows the steps and inputs: ${dialogText.slice(0, 300)}`);
     await page.keyboard.press('Escape');

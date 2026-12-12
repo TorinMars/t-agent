@@ -201,6 +201,7 @@ async function run(browser, wide) {
 
   // ── The session, nothing bound: as before, no question ──
   server.bound = 'none'; server.paused.length = 0; server.controls.length = 0;
+  await page.evaluate(() => window.H5UI.clearNotices()); // the notice of the step before must not answer for this one
   await deleteSession('Gamma', 'Terminal 1');
   await page.waitForFunction(() => /Session deleted/.test((window.H5UI.get().notice || {}).message || ''));
   assert.equal(await confirmBox(page).count() === 0 || !(await confirmBox(page).isVisible()), true, `${label}: no question`);
@@ -220,6 +221,7 @@ async function run(browser, wide) {
     assert.deepEqual(server.controls, [], `${label} ${how}: Cancel sends nothing`);
   }
   server.bound = 'fail';
+  await page.evaluate(() => window.H5UI.clearNotices()); // the notice of the earlier delete must not answer for this one
   await deleteSession('Beta', 'Terminal 2');
   await confirmBox(page).waitFor();
   await act(page.locator('#h5-confirm-accept'));

@@ -136,7 +136,7 @@ const quiet = page => page.waitForFunction(() => {
   const bar = document.getElementById('h5-bnav');
   return bar && Math.round(bar.getBoundingClientRect().bottom) === window.innerHeight && !document.querySelector('.MuiModal-root:not(.MuiModal-hidden), #h5-switcher, dialog[open]');
 });
-async function touch(cdp, type, point) { await cdp.send('Input.dispatchTouchEvent', { type, touchPoints: point ? [{ x: point.x, y: point.y }] : [] }); }
+async function touch(cdp, type, point, timestamp) { await cdp.send('Input.dispatchTouchEvent', { type, touchPoints: point ? [{ x: point.x, y: point.y }] : [], ...(timestamp ? { timestamp } : {}) }); }
 // One finger from `from` to `to`; `pause`: a still moment before the let-go (a slow drag has no flick).
 async function drag(page, cdp, from, to, { steps = 14, pause = 160, end = true, wait = true } = {}) {
   if (wait && from.y >= 788) await quiet(page);
@@ -149,14 +149,19 @@ async function drag(page, cdp, from, to, { steps = 14, pause = 160, end = true, 
   if (end) await touch(cdp, 'touchEnd');
 }
 // A quick flick: the events are sent one after the other without waiting for each answer, so they reach the page a few milliseconds apart (a finger's speed;
-// the awaited moves of `drag` are tens of milliseconds apart and never fast enough for a flick).
+// the awaited moves of `drag` are tens of milliseconds apart and never fast enough for a flick). Each event carries its own time (`FLICK_STEP_MS` apart, from now), so
+// the page measures the speed from those times and not from when the browser happened to hand the events over (a few arrive together, with one time, and then
+// the speed would be 0 and a flick would be taken for a slow short drag).
+const FLICK_STEP_MS = 8;
 async function flick(page, cdp, from, to, steps = 5) {
   await quiet(page);
-  await touch(cdp, 'touchStart', from);
+  const t0 = Date.now() / 1000;
+  const at = index => t0 + (index * FLICK_STEP_MS) / 1000;
+  await touch(cdp, 'touchStart', from, at(0));
   const moves = [];
-  for (let i = 1; i <= steps; i += 1) moves.push(touch(cdp, 'touchMove', { x: from.x + ((to.x - from.x) * i) / steps, y: from.y + ((to.y - from.y) * i) / steps }));
+  for (let i = 1; i <= steps; i += 1) moves.push(touch(cdp, 'touchMove', { x: from.x + ((to.x - from.x) * i) / steps, y: from.y + ((to.y - from.y) * i) / steps }, at(i)));
   await Promise.all(moves);
-  await touch(cdp, 'touchEnd');
+  await touch(cdp, 'touchEnd', null, at(steps + 1));
 }
 const BAR = { x: 195, y: 844 - 28 };
 const closeSheet = async page => { await page.evaluate(() => window.H5UI.actions.closeNeeds()); await page.waitForFunction(() => !window.H5UI.get().needsOpen); await page.waitForFunction(() => !document.querySelector('#h5-needs-sheet [data-sheet-body]')); };

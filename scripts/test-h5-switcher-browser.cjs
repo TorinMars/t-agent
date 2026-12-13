@@ -29,8 +29,9 @@ const ACTIVITY = { 2: { d1: 'done' } };
 const REMOTE_ACTIVITY = { 5: { k1: 'running' } };
 const GROUPS = [{ key: 'doing', name: 'In progress', sort_order: 1 }];
 
-async function openPage(browser, viewport, { touch }) {
-  const context = await browser.newContext({ viewport, ...(touch ? { isMobile: true, hasTouch: true } : {}), ...(SHOTS ? { deviceScaleFactor: touch ? 3 : 1 } : {}) });
+async function openPage(browser, viewport, { touch, reducedMotion = false }) {
+  // Reduced motion is set when the context is made, before the page loads: switching it on a page that has a drawer sliding in leaves that drawer half closed.
+  const context = await browser.newContext({ viewport, ...(reducedMotion ? { reducedMotion: 'reduce' } : {}), ...(touch ? { isMobile: true, hasTouch: true } : {}), ...(SHOTS ? { deviceScaleFactor: touch ? 3 : 1 } : {}) });
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -98,6 +99,9 @@ async function visitAll(page) {
 const switcher = page => page.locator('#h5-switcher');
 const waitClosed = page => page.waitForFunction(() => !document.getElementById('h5-switcher') && !window.H5UI.get().switcher);
 const settled = page => page.waitForTimeout(400); // the 225ms rise
+// The page took its sheet's history entry back off (back.mjs: `history.go(-1)` after the sheet is gone, a moment later): a reload or a navigation started before
+// that traversal ends is aborted (net::ERR_ABORTED).
+const historySettled = page => page.waitForFunction(() => !(history.state && history.state.h5Layer));
 const WARNING = 'rgb(255, 167, 38)'; // the dark theme's warning.main (orange 400)
 // The rows of the sheet, first to last: key, selected, current, status, name, when, device tag, task, state, remove button, box.
 const rows = page => page.evaluate(() => [...document.querySelectorAll('#h5-switcher .h5-recent-row')].map(row => {
@@ -265,6 +269,7 @@ async function touchSwipe(page, cdp, from, to, steps = 12) {
       const stored = await page.evaluate(() => window.TAPageState.recent().map(entry => `${entry.instance}|${entry.task}|${entry.terminal}`));
       assert.deepEqual(stored, ['~local|2|d1', '~local|1|c1', '~remote:7|5|k1', '~local|1|default']);
       assert.equal(await page.evaluate(() => localStorage.getItem('h5-recent-sessions')), null, 'the old per-browser key is not written');
+      await historySettled(page);
       await page.reload();
       await page.waitForFunction(() => window.H5UI.get().recent.length === 4, null, { timeout: 15000 });
       await waitShown(page, 'Write docs', 'd1');
@@ -352,8 +357,7 @@ async function touchSwipe(page, cdp, from, to, steps = 12) {
 
     // ── Reduced motion: no slide, the short fade ("Motion" in docs/design/page-motion.md) ──
     {
-      const { context, page, errors } = await openPage(browser, { width: 390, height: 844 }, { touch: true });
-      await page.emulateMedia({ reducedMotion: 'reduce' });
+      const { context, page, errors } = await openPage(browser, { width: 390, height: 844 }, { touch: true, reducedMotion: true });
       await page.locator('#h5-tasks').waitFor({ state: 'visible' });
       await page.evaluate(() => window.H5UI.actions.closeTasks());
       await visitAll(page);

@@ -5,5 +5,5 @@
     <string name="fan_place_line">Place the line</string>
     <string name="fan_stay_to_place_line">Stay 300 ms on it, then drag the line</string>
     <string name="fan_line_hidden">The line is hidden. Turn it on again in App settings › Floating ball.</string>
-    <string name="line_migrated">The ball is now a line at the edge. Pull it sideways for Back. Long press for all actions.</string>
+    <string name="line_migrated">The ball is now a line at the edge. Pull it sideways for Back.</string>
 </resources>

@@ -344,7 +344,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         if (view == null || busy()) return
         val (x, y) = measureStart()
         if (mouseView == null) showMouseView()
-        mouseView?.measure = LongLine.at(way, settings.size(size), x, y, screen(), density)
+        mouseView?.measure = LongLine.at(way, line.pullDistances.of(way), x, y, screen(), density)
     }
 
     /** Takes the measuring line away (a touch on the line, the dialog closing, the line hidden); the drawing window goes when nothing else needs it. */

@@ -5,5 +5,5 @@
     <string name="fan_place_line">放置悬浮线</string>
     <string name="fan_stay_to_place_line">在上面停留 300 毫秒，然后拖动悬浮线</string>
     <string name="fan_line_hidden">悬浮线已隐藏。请在应用设置 › 悬浮球里重新开启。</string>
-    <string name="line_migrated">悬浮球现在是屏幕边缘的一条线。向侧面拉动是返回，长按可显示全部操作。</string>
+    <string name="line_migrated">悬浮球现在是屏幕边缘的一条线。向侧面拉动是返回。</string>
 </resources>

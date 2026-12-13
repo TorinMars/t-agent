@@ -836,7 +836,7 @@ test('the floating ball: its own accessibility service, an overlay without SYSTE
   assert.match(ballView, /canvas\.drawCircle\(x, y, BallLook\.RADIUS_DP \* scale, paint\)/);
   // The one round rect is the line at an edge (drawLine, below); the Wheel form's drawing is gone.
   assert.doesNotMatch(ballView, /drawWheel|\bform\b/, 'no Wheel form');
-  assert.equal((ballView.match(/drawRoundRect\(/g) || []).length, 4, 'drawRoundRect only for the line: a segment\'s fill, an off segment\'s tint and thin line, and its outline');
+  assert.equal((ballView.match(/drawRoundRect\(/g) || []).length, 5, 'drawRoundRect only for the line: a segment\'s fill, an off segment\'s tint and thin line, its outline, and the outline of a line picked up');
   assert.doesNotMatch(ballView, /Badge|BallDot|DotColor|drawDot|\bdot\b/, 'no Wheel badge and no status dot');
   for (const icon of ['ic_ball_normal', 'ic_shot_copy', 'ic_shot_share', 'ic_shot_screenshot', 'ic_shot_expand', 'ic_shot_send', 'ic_shot_close',
     'ic_gesture_back', 'ic_gesture_home', 'ic_gesture_recents', 'ic_gesture_notifications', 'ic_gesture_quick_settings', 'ic_gesture_open_app', 'ic_gesture_lock',
@@ -876,7 +876,7 @@ test('the floating ball: its own accessibility service, an overlay without SYSTE
   assert.match(code, /audio\.dispatchMediaKeyEvent\(KeyEvent\(KeyEvent\.ACTION_DOWN, code\)\)\s+audio\.dispatchMediaKeyEvent\(KeyEvent\(KeyEvent\.ACTION_UP, code\)\)/);
   assert.equal((code.match(/dispatchMediaKeyEvent\(/g) || []).length, 2, 'no other key');
   assert.match(code, /private fun openApp\(\) \{\s+when \(AppToggle\.of\(FloatBallHub\.inFront, isLocked\(\)\)\) \{[\s\S]*?val open = Intent\(Intent\.ACTION_MAIN\)\.addCategory\(Intent\.CATEGORY_LAUNCHER\)\.setClass\(this, MainActivity::class\.java\)\s+\.addFlags\(Intent\.FLAG_ACTIVITY_NEW_TASK or Intent\.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED\)\s+try \{\s+startActivity\(open\)/);
-  assert.match(code, /FloatBallSettings\(PrefsStore\(this, FloatBallSettings\.PREFS\)\)/, 'its settings are in a file of their own');
+  assert.match(code, /val store = PrefsStore\(this, FloatBallSettings\.PREFS\)\s+settings = FloatBallSettings\(store\)\s+line = LineSettings\(store\)/, 'its settings are in a file of their own');
   for (const word of ['HttpCall', 'HttpURLConnection', 'java.net', 'Socket', 'WebView', 'WebPage', 'evaluateJavascript', 'CookieManager', 'JavascriptInterface', 'Live.',
     'SkipRulesSync', 'NotificationService', 'Notifier', 'EngineStore', 'SavedEngine', 'sendBroadcast', 'startService', 'ContentResolver',
     'Settings.Secure', 'ClipboardManager', 'SecretStore', 'AppLock', 'rootInActiveWindow', 'getRoot', '.root', 'AccessibilityNodeInfo', 'findAccessibilityNodeInfos', 'takeScreenshot',
@@ -1005,7 +1005,7 @@ test('the floating ball\'s status on the edge: in-process states through listene
   // The service watches while the ball's window exists and the switch is on, and stops with the window.
   const service = strip(read(path.join(KOTLIN, 'FloatBallService.kt')));
   assert.match(service, /val wanted = view != null && settings\.statusEdge/);
-  assert.match(service, /ball\.parts = EdgeParts\.of\(status, shown\)/);
+  assert.match(service, /edgeParts = EdgeParts\.of\(status, shown\)\s+line\.parts = edgeParts/);
   assert.match(service, /val shown = settings\.statusParts/);
   // Skipping ads: the service reports its own state in this process (SkipAdsRuntime, kept apart from the service) and the ball's watch hears Android's list of
   // switched-on services through a content observer, with no timer.
@@ -1014,7 +1014,7 @@ test('the floating ball\'s status on the edge: in-process states through listene
   assert.match(watch, /unregisterContentObserver\(servicesObserver\)/);
   assert.match(read(path.join(KOTLIN, 'SkipAdService.kt')), /SkipAdsRuntime\.connected\(true\)/);
   assert.match(read(path.join(KOTLIN, 'SkipAdService.kt')), /SkipAdsRuntime\.connected\(false\)/);
-  assert.match(service, /private fun removeBall\(\) \{\s+stopStatus\(\)/);
+  assert.match(service, /private fun removeLine\(\) \{\s+stopStatus\(\)/);
   assert.match(service, /private fun stopStatus\(\) \{\s+statusWatch\?\.stop\(\)\s+statusWatch = null/);
   // The ring is drawn in the ball's own onDraw, the plain one while the mouse is out, with no animation at all in the view (the Wheel badge's scale-in
   // went with the badge): one redraw per change.
@@ -1039,47 +1039,55 @@ test('the floating ball\'s status on the edge: in-process states through listene
   assert.doesNotMatch(read(path.join(CORE, 'BallStatus.kt')), /DotColor|object BallDot/);
 });
 
-test('the floating ball at an edge is a thin line: the numbers, the narrow window, the touch that brings the ball out and the Back gesture', () => {
+test('the floating ball is a thin line at an edge: the numbers, the narrow window, the pull that touches only the line, the ball only for the fan and the tool, and the Back gesture', () => {
   const look = read(path.join(CORE, 'BallLook.kt'));
-  const place = read(path.join(CORE, 'FloatBall.kt'));
-  // The user's numbers (2026-12-10): a 4 x 40 dp bar 2 dp from the edge, a 1 dp outline, the 16 x 64 dp touch box, the 24 dp rule.
+  // The user's numbers (2026-12-10): a 4 x 40 dp bar 2 dp from the edge, a 1 dp outline, the 16 x 64 dp touch box.
   for (const [name, value] of [['WIDTH_DP', '4f'], ['HEIGHT_DP', '40f'], ['INSET_DP', '2f'], ['OUTLINE_DP', '1f'], ['BOX_WIDTH_DP', '16f'], ['BOX_HEIGHT_DP', '64f'], ['FILL_ALPHA', '0.85f'], ['EXCLUSION_LIMIT_DP', '200f']]) {
     assert.match(look, new RegExp(`const val ${name} = ${value}`), `LineLook.${name}`);
   }
   assert.match(look, /const val LIGHT_RGB = 0xE3E8F0/);
   assert.match(look, /const val OUTLINE_RGB = 0x1C2229/);
-  assert.match(place, /const val SNAP_DP = 24f/);
+  // The free ball is gone: no old touch machine, no dock of a free ball, no pop-out.
+  const rules = read(path.join(CORE, 'FloatBall.kt'));
+  assert.doesNotMatch(rules, /class BallTouch|sealed class BallEvent|data class TouchPlan|SNAP_DP|fun snap\(/);
   // The view draws it from those numbers with vectors only; the service holds the window, the touch and the Back gesture.
   const view = read(path.join(KOTLIN, 'BallView.kt'));
   assert.match(view, /fun drawLine\(context: Context, canvas: Canvas, paint: Paint, bar: Area, scale: Float, parts: EdgeParts\?\)/);
   assert.match(view, /LineLook\.radiusPx\(scale\)/);
   const service = read(path.join(KOTLIN, 'FloatBallService.kt')).split('\n').filter(line => !/^\s*(\/\/|\/\*|\*)/.test(line)).join('\n');
-  // The window is the line's narrow box at rest (so the rest of the edge stays the app's) and the ball's 48 dp one while the ball is out.
+  assert.doesNotMatch(service, /BallTouch|BallEvent|EdgeDock\.of|EdgeDock\.snap|popOut|goHome|snapGrab|Swipe\b|MouseView\.Sign/);
+  // The window is the line's narrow box at rest (so the rest of the edge stays the app's); the ball's 48 dp window is a second one that takes no touch.
   assert.match(service, /return Area\(raw\.left\.roundToInt\(\)/);
-  assert.match(service, /val box = lineBoxAt\(dock, y\)/);
-  // The touch box and the long distances are the ones chosen in App settings, read when the window is placed and at each touch.
-  assert.match(service, /LineLook\.box\(dock, y, area\(\), density, settings\.size\(BallSize\.LINE_WIDTH\)\.toFloat\(\), settings\.size\(BallSize\.LINE_HEIGHT\)\.toFloat\(\)\)/);
-  assert.match(service, /SwipeRules\.reach\(r, x, y, screen\(\), density, settings\.longDistances\)/);
-  assert.match(service, /if \(view != null && lineDock\.docked && !busy\(\)\) applyRest\(\)/);
+  assert.match(service, /val box = lineBoxAt\(edge, y\)/);
   assert.match(service, /layout\.width = box\.width\.roundToInt\(\)/);
-  assert.match(service, /layout\.width = windowPx/);
-  // A touch on the line brings the ball out before the gesture reads it, in the same window; the points stay the raw screen ones.
-  assert.match(service, /MotionEvent\.ACTION_DOWN -> \{\s+animator\?\.cancel\(\)\s+handler\.removeCallbacks\(settle\)\s+if \(lineDock\.docked\) popOut\(ball\)/);
-  assert.match(service, /touch\.down\(event\.rawX, event\.rawY, t, plan\(event\.rawX, event\.rawY\)\)/);
+  assert.match(service, /WindowManager\.LayoutParams\(windowPx, windowPx, WindowManager\.LayoutParams\.TYPE_ACCESSIBILITY_OVERLAY/);
+  assert.match(service, /private fun showBall\([^)]*\) \{[\s\S]*?FLAG_NOT_TOUCHABLE/);
+  // The touch box, the inset and the long pulls are the ones chosen in App settings, read when the window is placed and at each touch.
+  assert.match(service, /LinePlace\.box\(edge, y, area\(\), density, line\.inset\.toFloat\(\), settings\.size\(BallSize\.LINE_WIDTH\)\.toFloat\(\), settings\.size\(BallSize\.LINE_HEIGHT\)\.toFloat\(\)\)/);
+  assert.match(service, /LinePlan\.of\(assignment, x, y, screen\(\), density, line\.pullDistances, lineEdge, fan = settings\.fanOnLongPress\)/);
+  assert.match(service, /LongLine\.at\(way, line\.pullDistances\.of\(way\), x, y, screen\(\), density\)/);
+  assert.match(service, /if \(view != null && !busy\(\)\) placeLine\(animate = false\)/);
+  // A touch on the line is the line's pull; the points stay the raw screen ones, so a window change does not offset a gesture.
+  assert.match(service, /touch\.down\(event\.rawX, event\.rawY, t, now\)/);
   const onTouch = /private fun onTouch\(event: MotionEvent\) \{[\s\S]*?\n    \}\n/.exec(service);
   assert.ok(onTouch, 'onTouch is there');
   assert.doesNotMatch(onTouch[0], /event\.x\b|event\.y\b|getX\(|getY\(/, 'every point is a raw screen point, so a window change does not offset a gesture');
+  // The lens is a window of its own that takes no touch; the haptics are the rules' and no other.
+  assert.match(service, /private fun startPull\(\) \{[\s\S]*?FLAG_NOT_TOUCHABLE[\s\S]*?TYPE_ACCESSIBILITY_OVERLAY/);
+  assert.match(service, /is LineEvent\.StageChanged -> \{\s+haptic\(event\.haptic\)/);
+  assert.match(service, /LineWire\.spec\(lineEdge, region, event\.stage/);
+  assert.match(service, /private fun ballFor\(x: Float, y: Float\)/);
   // The animation of the ball coming out is the service's (BallView has none) and waits for nothing when the system's animations are off.
   assert.match(service, /if \(!ValueAnimator\.areAnimatorsEnabled\(\)\) return/);
-  // A dropped ball snaps to the edge it is near, and rests there as the line.
-  assert.match(service, /settings\.home = EdgeDock\.snap\(dropped, EdgeDock\.of\(dropped, area, placePx, ballPx, snapPx\)\)/);
-  assert.match(service, /val dock = restDock\(area\)\s+val home = EdgeDock\.snap\(settings\.home, dock\)/);
-  // The keyboard: the ball and the line move up only when it would cover them (the line's box is what must clear it), and a drop is stored from the full area.
-  assert.match(service, /BallPlace\.centreAboveKeyboard\(home, area, placePx, keyboardTop, KEYBOARD_MARGIN_DP \* density, extent\)/);
-  assert.match(service, /BallPlace\.homeAboveKeyboard\(centreX, centreY, area, placePx, keyboardTop, KEYBOARD_MARGIN_DP \* density\)/);
-  assert.match(service, /glideLine\(restCentre\(\)\.second\)/);
+  // Place the line: dropped at its edge and height, stored as the line's home; the hand-over from the fan keeps the edge for a while.
+  assert.match(service, /line\.home = LinePlace\.dropped\(shown, y, area\(\), placePx, keyboardTop, KEYBOARD_MARGIN_DP \* density\)/);
+  assert.match(service, /PlaceHandover\(lastRawX, lastRawY, lineEdge, PlaceHandover\.RELEASE_DP \* density\)/);
+  // The migration of a free ball is told once, in the service's own way of telling.
+  assert.match(service, /if \(!line\.migrationNoticeDue\) return\s+line\.clearMigrationNotice\(\)\s+handler\.postDelayed\(\{ shots\.tell\(R\.string\.line_migrated\) \}/);
+  // The keyboard: the line moves up only when it would cover its box, with a glide.
+  assert.match(service, /LinePlace\.centreY\(home, area\(\), placePx, boxHeightPx, keyboardTop, KEYBOARD_MARGIN_DP \* density\)/);
   // The Back gesture: the line's box is kept out of it, on Android 10 and later, a few dp tall.
-  assert.match(service, /if \(Build\.VERSION\.SDK_INT < Build\.VERSION_CODES\.Q\) return\s+ball\.systemGestureExclusionRects = /);
+  assert.match(service, /if \(Build\.VERSION\.SDK_INT < Build\.VERSION_CODES\.Q\) return\s+bar\.systemGestureExclusionRects = /);
   assert.match(service, /TYPE_ACCESSIBILITY_OVERLAY/);
   assert.match(service, /FLAG_NOT_TOUCH_MODAL/);
   // The sentence for a ROM that ignores the exclusion is in the settings text, and the design document records it under "Limits".
@@ -1336,28 +1344,35 @@ test('the floating ball\'s long-press fan: a window that takes no touch, the sam
   // The fan is drawn in a full-screen window that takes no touch and no focus, as an accessibility overlay (no SYSTEM_ALERT_WINDOW); the ball's window keeps the touch.
   assert.match(service, /private fun openFan\(\) \{[\s\S]*?FLAG_NOT_FOCUSABLE or WindowManager\.LayoutParams\.FLAG_NOT_TOUCHABLE[\s\S]*?TYPE_ACCESSIBILITY_OVERLAY/);
   assert.match(service, /private fun closeFan\(fade: Boolean\) \{\s+Choreographer\.getInstance\(\)\.removeFrameCallback\(fanFrame\)/);
-  assert.match(service, /is BallEvent\.FanOpen -> openFan\(\)/);
+  assert.match(service, /is LineEvent\.FanOpen -> openFan\(\)/);
   assert.match(service, /fan = settings\.fanOnLongPress/);
   // A window with no touch is hidden from TalkBack; no bitmap, only vectors; the view has no touch handler.
   assert.match(view, /IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS/);
   assert.doesNotMatch(view, /Bitmap|BitmapFactory|ImageDecoder|onTouchEvent|setOnTouchListener/);
   // The fan's closing and the service's end leave no window behind.
   assert.match(service, /private fun shutDown\(\) \{\s+closeFan\(fade = false\)/);
-  assert.match(service, /private fun removeBall\(\) \{\s+stopStatus\(\)\s+closeFan\(fade = false\)/);
+  assert.match(service, /private fun removeLine\(\) \{\s+stopStatus\(\)\s+closeFan\(fade = false\)/);
   // The keyboard button uses the accessibility service's soft keyboard controller and puts the mode back when the service stops.
   assert.match(service, /controller\?\.setShowMode\(if \(hide\) SHOW_MODE_HIDDEN else SHOW_MODE_AUTO\)/);
   assert.match(service, /private fun restoreKeyboard\(\) \{\s+if \(!keyboardHiddenByBall\) return/);
-  // Hide the ball is the "Show the ball" switch turned off, told through the screenshot's Toast path (the service itself has no Toast).
-  assert.match(service, /settings\.show = false\s+refresh\(\)\s+shots\.tell\(R\.string\.fan_ball_hidden\)/);
+  // Hide the line is the "Show the ball" switch turned off, told through the screenshot's Toast path (the service itself has no Toast).
+  assert.match(service, /settings\.show = false\s+refresh\(\)\s+shots\.tell\(R\.string\.fan_line_hidden\)/);
   // Every action of the fan goes through the same gate as a gesture's.
   assert.match(service, /else -> button\.action\?\.let \{ run\(it\) \}/);
   // Texts: English and Chinese with the same names; Kotlin has no user-facing literal for them.
   const en = read(path.join(MAIN, 'res', 'values', 'strings.xml'));
   const zh = read(path.join(MAIN, 'res', 'values-zh', 'strings.xml'));
   for (const name of ['settings_float_ball_fan', 'settings_float_ball_fan_detail', 'settings_float_ball_fan_hints', 'settings_float_ball_fan_hints_detail', 'gesture_show_all_actions',
-    'fan_hide_ball', 'fan_place_ball', 'fan_ball_settings', 'fan_keyboard_show', 'fan_keyboard_hide', 'fan_stay_to_start', 'fan_stay_to_place', 'fan_ball_hidden', 'fan_keyboard_failed']) {
+    'fan_ball_settings', 'fan_keyboard_show', 'fan_keyboard_hide', 'fan_stay_to_start', 'fan_keyboard_failed']) {
     assert.ok(en.includes(`name="${name}"`), `strings.xml lacks ${name}`);
     assert.ok(zh.includes(`name="${name}"`), `values-zh/strings.xml lacks ${name}`);
+  }
+  // The line's own texts are in their own files (the fan's Hide and Place the line, the migration notice).
+  const lineEn = read(path.join(MAIN, 'res', 'values', 'strings_line.xml'));
+  const lineZh = read(path.join(MAIN, 'res', 'values-zh', 'strings_line.xml'));
+  for (const name of ['fan_hide_line', 'fan_place_line', 'fan_stay_to_place_line', 'fan_line_hidden', 'line_migrated']) {
+    assert.ok(lineEn.includes(`name="${name}"`), `strings_line.xml lacks ${name}`);
+    assert.ok(lineZh.includes(`name="${name}"`), `values-zh/strings_line.xml lacks ${name}`);
   }
   for (const icon of ['ic_fan_select', 'ic_fan_hide', 'ic_fan_place', 'ic_fan_settings', 'ic_fan_keyboard']) {
     const xml = read(path.join(MAIN, 'res', 'drawable', `${icon}.xml`));

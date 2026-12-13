@@ -7,6 +7,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FloatBallTest {
+    private val screen = Area(0f, 100f, 1080f, 2300f)
+
     // ---- The regions and the swipes ----
 
     /** The finger at [degrees] (0 right, 90 down, screen y down) and 100 px from the touch. */
@@ -429,7 +431,6 @@ class FloatBallTest {
     private val d = 2.75f
     private val phone = Area(0f, 66f, 1080f, 2250f)
     private val placePx = 40f * d
-    private val ballPx = 32f * d
     /** The home of a ball dropped with its centre at (x, y), as the service stores it. */
     private fun dropped(x: Float, y: Float = 1200f) = BallPlace.home(x, y, phone, placePx)
 }

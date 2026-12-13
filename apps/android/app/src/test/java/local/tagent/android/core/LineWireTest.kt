@@ -60,7 +60,9 @@ class LineWireTest {
         val up = LineWire.spec(LineEdge.RIGHT, Region.UP, PullStage.ARMED, 30f, 500f, null, LensMark.Chevron, LensMark.None, 0f)!!
         assertEquals(500f - LensLook.AHEAD_DP, up.centreY, 0.001f)
         assertEquals(LensSide.RIGHT, up.side)
-        assertEquals(LensWay.UP, up.markWay)
+        // The armed Back chevron points inward whatever the way; the early arrow turns to point along the pull.
+        assertEquals(LensWay.SIDEWAYS, up.markWay)
+        assertEquals(LensWay.UP, LineWire.spec(LineEdge.RIGHT, Region.UP, PullStage.EARLY, 15f, 500f, null, LensMark.Chevron, LensMark.None, 0f)!!.markWay)
         val down = LineWire.spec(LineEdge.LEFT, Region.DOWN, PullStage.ARMED, 30f, 500f, null, LensMark.Chevron, LensMark.None, 0f)!!
         assertEquals(500f + LensLook.AHEAD_DP, down.centreY, 0.001f)
     }

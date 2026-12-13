@@ -41,7 +41,7 @@ function walk(dir) {
 
 test('the sources: core files import no android or androidx, the screens are outside core', () => {
   const names = CORE_FILES.map(file => path.basename(file));
-  for (const expected of ['Pairing.kt', 'Urls.kt', 'UrlPolicy.kt', 'EngineStore.kt', 'Reachability.kt', 'LockPolicy.kt', 'VersionCompare.kt', 'Json.kt', 'Notices.kt', 'Calls.kt', 'FilePick.kt', 'SkipAd.kt', 'SkipRules.kt', 'SkipAdStats.kt', 'FloatBall.kt', 'BallShot.kt', 'VpnConfig.kt', 'VpnApps.kt', 'AppListTransfer.kt', 'VpnEngine.kt', 'MihomoApi.kt', 'LogTail.kt', 'Capture.kt', 'CaptureUid.kt']) {
+  for (const expected of ['Pairing.kt', 'Urls.kt', 'UrlPolicy.kt', 'EngineStore.kt', 'Reachability.kt', 'LockPolicy.kt', 'VersionCompare.kt', 'Json.kt', 'Notices.kt', 'Calls.kt', 'FilePick.kt', 'SkipAd.kt', 'SkipRules.kt', 'SkipAdStats.kt', 'FloatBall.kt', 'BallShot.kt', 'VpnConfig.kt', 'VpnApps.kt', 'AppListTransfer.kt', 'VpnEngine.kt', 'MihomoApi.kt', 'LogTail.kt', 'Capture.kt', 'CaptureUid.kt', 'SpeechMessages.kt', 'SpeechController.kt']) {
     assert.ok(names.includes(expected), `${expected} is missing from core/: ${names.join(' ')}`);
   }
   for (const file of CORE_FILES) {
@@ -52,7 +52,7 @@ test('the sources: core files import no android or androidx, the screens are out
     assert.match(code, /^package local\.tagent\.android\.core$/m, `${path.basename(file)} has the wrong package`);
   }
   const uiNames = UI_FILES.map(file => path.basename(file));
-  for (const expected of ['MainActivity.kt', 'WebPage.kt', 'ScanActivity.kt', 'SettingsScreen.kt', 'SettingsActivity.kt', 'NotificationsActivity.kt', 'SkipAdsActivity.kt', 'FloatBallActivity.kt', 'AccountActivity.kt', 'AboutActivity.kt', 'AppLock.kt', 'Downloads.kt', 'Platform.kt', 'Updater.kt', 'NotificationService.kt', 'Notifier.kt', 'CallRinger.kt', 'IncomingCallActivity.kt', 'BootReceiver.kt', 'SkipAdService.kt', 'SkipRulesFile.kt', 'SkipRulesSync.kt', 'FloatBallService.kt', 'FloatBallHub.kt', 'BallView.kt', 'MouseView.kt', 'BallShots.kt', 'MihomoVpnService.kt', 'VpnActivity.kt', 'AppsActivity.kt', 'VpnTile.kt', 'VpnStore.kt', 'VpnRuntime.kt', 'VpnSync.kt', 'VpnController.kt', 'NativeLauncher.kt', 'OpenSourceActivity.kt', 'CaptureActivity.kt', 'CaptureRecordActivity.kt', 'CaptureClient.kt', 'CaptureStore.kt', 'UidServer.kt']) {
+  for (const expected of ['MainActivity.kt', 'WebPage.kt', 'ScanActivity.kt', 'SettingsScreen.kt', 'SettingsActivity.kt', 'NotificationsActivity.kt', 'SkipAdsActivity.kt', 'FloatBallActivity.kt', 'AccountActivity.kt', 'AboutActivity.kt', 'AppLock.kt', 'Downloads.kt', 'Platform.kt', 'Updater.kt', 'NotificationService.kt', 'Notifier.kt', 'CallRinger.kt', 'IncomingCallActivity.kt', 'BootReceiver.kt', 'SkipAdService.kt', 'SkipRulesFile.kt', 'SkipRulesSync.kt', 'FloatBallService.kt', 'FloatBallHub.kt', 'BallView.kt', 'MouseView.kt', 'BallShots.kt', 'MihomoVpnService.kt', 'VpnActivity.kt', 'AppsActivity.kt', 'VpnTile.kt', 'VpnStore.kt', 'VpnRuntime.kt', 'VpnSync.kt', 'VpnController.kt', 'NativeLauncher.kt', 'OpenSourceActivity.kt', 'CaptureActivity.kt', 'CaptureRecordActivity.kt', 'CaptureClient.kt', 'CaptureStore.kt', 'UidServer.kt', 'SpeechBridge.kt']) {
     assert.ok(uiNames.includes(expected), `${expected} is missing`);
   }
   // The unit tests exercise the pure files only.
@@ -236,15 +236,15 @@ test('the Android-only apps: the registry, the Kotlin doors (core/AppDoors.kt) a
   assert.match(read(path.join(FOLDER, 'README.md')), /core\/AppDoors\.kt`/);
 });
 
-test('the page bridge: exactly six listeners, named as the page calls them', () => {
+test('the page bridge: exactly seven listeners, named as the page calls them', () => {
   const policy = read(path.join(CORE, 'UrlPolicy.kt'));
-  assert.match(policy, /MESSAGE_NAMES = listOf\(MESSAGE_OPEN, MESSAGE_HAPTIC, MESSAGE_KEYBOARD, MESSAGE_APP, MESSAGE_GESTURE, MESSAGE_SHOT\)/);
-  for (const [constant, name] of [['MESSAGE_OPEN', 'tagentOpen'], ['MESSAGE_HAPTIC', 'tagentHaptic'], ['MESSAGE_KEYBOARD', 'tagentKeyboard'], ['MESSAGE_APP', 'tagentApp'], ['MESSAGE_GESTURE', 'tagentGesture'], ['MESSAGE_SHOT', 'tagentShot']]) {
+  assert.match(policy, /MESSAGE_NAMES = listOf\(MESSAGE_OPEN, MESSAGE_HAPTIC, MESSAGE_KEYBOARD, MESSAGE_APP, MESSAGE_GESTURE, MESSAGE_SHOT, MESSAGE_SPEECH\)/);
+  for (const [constant, name] of [['MESSAGE_OPEN', 'tagentOpen'], ['MESSAGE_HAPTIC', 'tagentHaptic'], ['MESSAGE_KEYBOARD', 'tagentKeyboard'], ['MESSAGE_APP', 'tagentApp'], ['MESSAGE_GESTURE', 'tagentGesture'], ['MESSAGE_SHOT', 'tagentShot'], ['MESSAGE_SPEECH', 'tagentSpeech']]) {
     assert.ok(policy.includes(`const val ${constant} = "${name}"`), `${constant} is not ${name}`);
   }
   // No other tagent* name is defined anywhere in the Kotlin code.
   const all = [...CORE_FILES, ...UI_FILES].map(read).join('\n');
-  assert.deepEqual([...new Set(all.match(/"tagent[A-Z][A-Za-z]*"/g))].sort(), ['"tagentApp"', '"tagentGesture"', '"tagentHaptic"', '"tagentKeyboard"', '"tagentOpen"', '"tagentShot"']);
+  assert.deepEqual([...new Set(all.match(/"tagent[A-Z][A-Za-z]*"/g))].sort(), ['"tagentApp"', '"tagentGesture"', '"tagentHaptic"', '"tagentKeyboard"', '"tagentOpen"', '"tagentShot"', '"tagentSpeech"']);
   const page = read(path.join(KOTLIN, 'WebPage.kt'));
   assert.match(page, /WebViewFeature\.WEB_MESSAGE_LISTENER/);
   assert.match(page, /addWebMessageListener\(webView, name, setOf\(rule\)\)/);
@@ -260,6 +260,7 @@ test('the page bridge: exactly six listeners, named as the page calls them', () 
   // The floating ball's bridge (tagentBall, tagentCopy) was removed on 2026-12-10: no row for it.
   assert.doesNotMatch(read(path.join(FOLDER, 'README.md')), /\| `tagent(Ball|Copy)` \|/);
   assert.match(read(path.join(FOLDER, 'README.md')), /\| `tagentShot` \|/);
+  assert.match(read(path.join(FOLDER, 'README.md')), /\| `tagentSpeech` \|/);
   // The handle's place leaves the system's edge swipe (Android 10+), and Back is held back for a touch that began on it.
   assert.match(page, /systemGestureExclusionRects/);
   const activity = read(path.join(KOTLIN, 'MainActivity.kt'));
@@ -1390,4 +1391,40 @@ test('the floating ball\'s long-press fan: a window that takes no touch, the sam
   assert.match(screen, /R\.string\.settings_float_ball_fan\b/);
   assert.match(screen, /R\.string\.settings_float_ball_fan_hints\b/);
   for (const file of ['FanGeometryTest.kt', 'FanContentTest.kt', 'FanTouchTest.kt']) assert.ok(TEST_FILES.map(f => path.basename(f)).includes(file), `${file} is missing`);
+});
+
+test('the phone\'s own voice for the page: the tagentSpeech listener, the engine query, no new permission, a lazy engine, audio focus, no spoken text in the log', () => {
+  const manifest = read(path.join(MAIN, 'AndroidManifest.xml'));
+  const code = manifest.replace(/<!--[\s\S]*?-->/g, '');
+  // The engines are found through a package query (Android 11 and later), and nothing else was added for it: no permission, no service of ours.
+  assert.match(code, /<queries>[\s\S]*<action android:name="android\.intent\.action\.TTS_SERVICE" \/>[\s\S]*<\/queries>/);
+  assert.doesNotMatch(code, /QUERY_ALL_PACKAGES/);
+  assert.equal([...code.matchAll(/<uses-permission/g)].length, 20, 'the phone\'s own voice needs no permission');
+  // The listener is registered like the others: the same restricted origin rule, never addJavascriptInterface.
+  const page = read(path.join(KOTLIN, 'WebPage.kt'));
+  assert.doesNotMatch(page, /addJavascriptInterface/);
+  assert.match(page, /addWebMessageListener\(webView, name, setOf\(rule\)\)/);
+  assert.match(page, /is PageMessage\.Speech -> speech\(\)\.onCommand\(accepted\.command, reply\)/);
+  assert.match(page, /speechBridge\?\.destroy\(\)/);
+  assert.match(page, /speechBridge\?\.pageChanged\(\)/);
+  const policy = read(path.join(CORE, 'UrlPolicy.kt'));
+  assert.match(policy, /MESSAGE_SPEECH -> SpeechMessages\.parse\(body\)\?\.let \{ PageMessage\.Speech\(it\) \}/);
+  // The engine is made lazily (at a question of the page, never at the app's start), is let go at the end and speaks on the media stream with ducking focus.
+  const bridge = read(path.join(KOTLIN, 'SpeechBridge.kt'));
+  assert.doesNotMatch(read(path.join(KOTLIN, 'TAgentApp.kt')) + read(path.join(KOTLIN, 'MainActivity.kt')), /SpeechBridge|TextToSpeech/);
+  assert.match(bridge, /TextToSpeech\(context\)/);
+  assert.match(bridge, /engine\?\.shutdown\(\)/);
+  assert.match(bridge, /USAGE_MEDIA/);
+  assert.match(bridge, /AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK/);
+  assert.match(bridge, /abandonAudioFocusRequest/);
+  assert.match(bridge, /com\.android\.settings\.TTS_SETTINGS/);
+  assert.match(bridge, /Settings\.ACTION_SETTINGS/);
+  assert.match(bridge, /const val TAG = "TAgentSpeech"/);
+  // The log lines name the length of the text, never the text.
+  const controller = read(path.join(CORE, 'SpeechController.kt'));
+  assert.match(controller, /length=\$\{command\.text\.length\}/);
+  assert.doesNotMatch(controller, /driver\.log\([^)]*\.text[^.l]/);
+  // The README says what it is and names the new files.
+  const readme = read(path.join(FOLDER, 'README.md'));
+  for (const name of ['SpeechBridge.kt', 'core/SpeechMessages.kt', 'core/SpeechController.kt', 'SpeechMessagesTest.kt', 'SpeechControllerTest.kt']) assert.ok(readme.includes(name), `README.md does not name ${name}`);
 });

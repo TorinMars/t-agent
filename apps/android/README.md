@@ -17,7 +17,7 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/core/Pairing.kt` | Pure. The pairing link `t-agent://pair?d=...` (strict checks of every field, a refusal as a `PairingError`), the countdown, the sign-in address |
 | `app/src/main/java/local/tagent/android/core/OpenLink.kt` | Pure. The app-first link `t-agent://open?to=<page path>` of the engine's handoff page (`GET /open`): the page path it carries and the rule that only a page path of the engine is used |
 | `app/src/main/java/local/tagent/android/core/AppDoors.kt` | Pure. The doors from the page's All apps and search to the native screens of the Android-only apps (T-Music, VPN, Skip ads, Floating ball): the registry id of an `openApp:<id>` message and the App settings item that holds it |
-| `app/src/main/java/local/tagent/android/core/UrlPolicy.kt` | Pure. What stays in the web view and what opens in the browser, the six page messages and who may send them, the camera and microphone rule, download names |
+| `app/src/main/java/local/tagent/android/core/UrlPolicy.kt` | Pure. What stays in the web view and what opens in the browser, the seven page messages and who may send them, the camera and microphone rule, download names |
 | `app/src/main/java/local/tagent/android/core/EngineStore.kt` | Pure. The saved engine (name, id, addresses; the main engine, the only one the app works with), its "Sign in to the main engine" flag and the lock and update switch settings over a tiny key-value interface |
 | `app/src/main/java/local/tagent/android/core/Reachability.kt` | Pure state machine (health check, timer and clock injected): which address to use, failover, the offline state, the 5 second recheck (stopped while the app is in the background; no other engine is offered), and the texts of the view |
 | `app/src/main/java/local/tagent/android/core/LockPolicy.kt` | Pure. The 5 minute rule of the app lock |
@@ -65,6 +65,8 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/core/MihomoApi.kt` | Pure. The core's controller: paths and bodies, the proxy groups with their last delays, the delay and traffic answers, speed and byte texts |
 | `app/src/main/java/local/tagent/android/core/VpnReload.kt` | Pure. Taking a changed profile into the running core without a restart: the plan (reload, nothing to do or restart, by which top-level keys of the config differ) and the choices of the select groups to put back |
 | `app/src/main/java/local/tagent/android/core/LogTail.kt` | Pure. The last lines of the core's log (colour codes dropped, long lines cut) |
+| `app/src/main/java/local/tagent/android/core/SpeechMessages.kt` | Pure. The page's reading aloud with the phone's engine: the messages of `tagentSpeech` (read and written), the English language to use (en-US, en-GB, the other one as a fallback), the speech rate, the status decision (`no-engine`, `no-english`, `init-failed`) |
+| `app/src/main/java/local/tagent/android/core/SpeechController.kt` | Pure. The state of the reading aloud over a `SpeechDriver`: the engine made at the first question, the ids (a new reading replaces the old one, each id gets one end or error), the questions waiting for the engine, the start timeout, the log lines |
 | `app/src/main/java/local/tagent/android/core/Capture.kt` | Pure. HTTP/HTTPS capture: the settings, the core's commands and records, body previews, the JSON export |
 | `app/src/main/java/local/tagent/android/core/CaptureUid.kt` | Pure. The core's question about a connection's owner (literal addresses only) |
 | `app/src/main/java/local/tagent/android/core/CoreProtect.kt` | Pure. The rules of the protect socket: only the core's UID and pid are answered, the answer byte, why a request is refused, the core's exit code for "no answer" |
@@ -81,7 +83,7 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/TAgentApp.kt` | The Application: applies the remembered language at start (before Android 13) and follows the system's per-app screen (13 and later) |
 | `app/src/main/java/local/tagent/android/AppLocale.kt` | The language of the native screens: kept in the prefs file `tagent.language`, applied as the per-app language, `texts()` for notifications and the tile, `wrap()` for the services before Android 13, the refresh of channels, the ongoing row and the tile |
 | `app/src/main/java/local/tagent/android/Words.kt` | The words of the kinds the core returns (pairing refusals, update fetch errors, the VPN's engine lines, the skip-rule conversion summary, T-Music's import refusals, ...), from the string resources |
-| `app/src/main/java/local/tagent/android/WebPage.kt` | The `WebView`: settings, navigation rule, the six bridge listeners, microphone and camera, file chooser (its own intent, several files, the camera, the clip of the answer), downloads, JavaScript dialogs, new windows |
+| `app/src/main/java/local/tagent/android/WebPage.kt` | The `WebView`: settings, navigation rule, the seven bridge listeners, microphone and camera, file chooser (its own intent, several files, the camera, the clip of the answer), downloads, JavaScript dialogs, new windows |
 | `app/src/main/java/local/tagent/android/ScanActivity.kt` | The camera scan screen with the found-engine card and the live countdown (also shows a link from another app, without the camera) |
 | `app/src/main/java/local/tagent/android/SettingsScreen.kt` | The base of every App settings screen: the top app bar with Up, the MD2 rows (icon, switch, text button, progress), the one-field dialog, the call to the engine with the login cookie |
 | `app/src/main/java/local/tagent/android/SettingsActivity.kt` | App settings, the first level: VPN, Skip ads, Floating ball, Music, Notifications, Account and security, Service settings, About, each with its state in one line |
@@ -147,6 +149,7 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/MusicLibrarySource.kt` | The library read from MediaStore (on a worker), the permission, and the content observer while a music screen is shown |
 | `app/src/main/java/local/tagent/android/MusicArt.kt` | The covers: read from MediaStore on two threads, kept in a small memory cache |
 | `app/src/main/java/local/tagent/android/MusicPlaylistStore.kt` | The playlists and favourites file of this phone (`files/music/playlists.json`, atomic writes) |
+| `app/src/main/java/local/tagent/android/SpeechBridge.kt` | The Android half of the page's reading aloud (`tagentSpeech`): the `TextToSpeech` engine (lazy, one for the WebView, let go in `WebPage.destroy`), the media stream with transient audio focus that lets other sound duck, the phone's text-to-speech settings screen, the log (tag `TAgentSpeech`, no spoken text) |
 | `app/src/main/java/local/tagent/android/LyricsFinder.kt` | Finds a song's lyrics: a `.lrc` file in a folder the person granted, else the song file's own tag; the folder grants |
 | `app/src/main/java/local/tagent/android/Platform.kt` | SharedPreferences adapter, the real health check, timer, small GET and the cancellable `HttpCall`, edge to edge setup |
 | `app/src/test/java/local/tagent/android/core/TestSupport.kt` | Pairing link builders and a fake clock, timers and health answers |
@@ -156,6 +159,8 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/test/java/local/tagent/android/core/JsonTest.kt` | JSON reader and writer checks |
 | `app/src/test/java/local/tagent/android/core/UrlsTest.kt` | Address, origin and typed address checks |
 | `app/src/test/java/local/tagent/android/core/PairingTest.kt` | Every field of the pairing link, good and bad |
+| `app/src/test/java/local/tagent/android/core/SpeechMessagesTest.kt` | The messages of the reading aloud (good and malformed), the language choice and fallback, the rate clamp, the status decision, the answers |
+| `app/src/test/java/local/tagent/android/core/SpeechControllerTest.kt` | The reading aloud with a fake engine: lazy start, questions during the start, no engine or no English voice, the ids and the one end of each, stop, replace, shutdown, the start timeout, no text in the log |
 | `app/src/test/java/local/tagent/android/core/UrlPolicyTest.kt` | The navigation table, the page messages, download names |
 | `app/src/test/java/local/tagent/android/core/AppLanguageTest.kt` | The language decision: the person's choice, none, the engine not reachable, a change, the system's per-app screen; words, tags and the page's message |
 | `app/src/test/java/local/tagent/android/core/AppSettingsTest.kt` | The first level of App settings: the order of its items and the line under each in every state |
@@ -286,8 +291,9 @@ The page finds the app by the objects the bridge puts into it (`window.tagentOpe
 | `tagentApp` | `lang:en`, `lang:zh` | the page's language: the app's native screens follow it |
 | `tagentGesture` | `x,y,width,height` (CSS pixels) or `none` | the page's mouse handle: excluded from the system's edge swipe (Back) |
 | `tagentShot` | a 32-character hex id | the page asks for the ball's picture of Send to T-Agent; the answer is its data address (the page side and the button come in a later version) |
+| `tagentSpeech` | a JSON command: `{"type":"status"}`, `{"type":"speak","id","text","lang","rate"}`, `{"type":"stop"}`, `{"type":"settings"}` | the page reads aloud with the phone's own text-to-speech engine (Android's WebView has no `speechSynthesis`); the answers (`status`, then `start`, `end` and `error` events with the reading's id) come back on this listener as JSON text. The contract is in `docs/design/learn-english-voice.md` |
 
-Nothing goes the other way: the app runs no script in the page but App settings' fixed one (`AppSettings.SERVICE_SETTINGS_SCRIPT`). The floating ball's bridge of v2.231 to v2.238 (`tagentBall`, `tagentCopy`, `window.TAMouse`) was removed with its Wheel form. Details: `docs/design/android-floating-ball.md`.
+Only the picture of `tagentShot` and the answers of `tagentSpeech` go the other way, as messages on their own listener: the app runs no script in the page but App settings' fixed one (`AppSettings.SERVICE_SETTINGS_SCRIPT`). The floating ball's bridge of v2.231 to v2.238 (`tagentBall`, `tagentCopy`, `window.TAMouse`) was removed with its Wheel form. Details: `docs/design/android-floating-ball.md`.
 
 The app takes a message only from the main frame of the server's own origin and only with these exact bodies. The web view's user agent ends with `T-AgentAndroid/<version>`.
 

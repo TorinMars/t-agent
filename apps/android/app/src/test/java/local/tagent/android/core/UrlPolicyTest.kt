@@ -71,7 +71,7 @@ class UrlPolicyTest {
 
     @Test
     fun bridgeNamesAreExact() {
-        assertEquals(listOf("tagentOpen", "tagentHaptic", "tagentKeyboard", "tagentApp", "tagentGesture", "tagentShot"), UrlPolicy.MESSAGE_NAMES)
+        assertEquals(listOf("tagentOpen", "tagentHaptic", "tagentKeyboard", "tagentApp", "tagentGesture", "tagentShot", "tagentSpeech"), UrlPolicy.MESSAGE_NAMES)
     }
 
     @Test
@@ -86,6 +86,19 @@ class UrlPolicyTest {
         for (body in listOf("", "0123", id.uppercase(), "$id ", "../etc", "${id}0")) assertNull("shot refused: \"$body\"", message("tagentShot", body))
         assertNull(message("tagentShot", id, main = false))
         assertNull(message("tagentShot", id, origin = "https://evil.example.com"))
+    }
+
+    @Test
+    fun speechMessage() {
+        assertEquals(PageMessage.Speech(SpeechCommand.Status), message("tagentSpeech", """{"type":"status"}"""))
+        assertEquals(PageMessage.Speech(SpeechCommand.Stop), message("tagentSpeech", """{"type":"stop"}"""))
+        assertEquals(PageMessage.Speech(SpeechCommand.Speak("n1", "hello", "en-US", 1.0)), message("tagentSpeech", """{"type":"speak","id":"n1","text":"hello","lang":"en-US","rate":1}"""))
+        // Only the main frame of the engine's own origin may talk, and only with a well-formed command.
+        val status = """{"type":"status"}"""
+        assertNull(message("tagentSpeech", status, main = false))
+        assertNull(message("tagentSpeech", status, origin = "https://evil.example.com"))
+        assertNull(message("tagentSpeech", null))
+        for (body in listOf("", "status", "{}", """{"type":"open"}""", "[1]")) assertNull("speech refused: $body", message("tagentSpeech", body))
     }
 
     @Test

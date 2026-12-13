@@ -37,6 +37,7 @@ export function createStudySession(deps) {
   let loads = 0;
   let readAt = 0;
   let todayAt = 0;
+  let choosing = false; // the setting is being saved by `choose`
   const sent = new Map(); // entry index -> { tries, done }
   let sending = Promise.resolve();
 
@@ -195,6 +196,32 @@ export function createStudySession(deps) {
     },
     refreshToday: force => refreshToday(force === true),
     enabled: () => Boolean(state.settings && state.settings.enabled),
+    // The fan offers its Study button whenever the learning settings are known and have the field (an older server has none: the button is left out, not greyed), whether the
+    // setting is on or off ("The entry" in docs/design/study-spelling.md).
+    available: () => Boolean(state.settings && state.settings.values && typeof state.settings.values.study_with_handle === 'boolean'),
+    // The fan's Study button was chosen. With the setting on it is the switch of the automatic mode (`toggleMode`). With the setting off the first choice turns the setting on
+    // (`deps.saveSetting({ study_with_handle: true })`: PUT /api/learn/settings, the save of the Learn settings), then the automatic mode on and the bubble open now. Answers
+    // 'toggled', 'enabled' (the setting was turned on now: the caller says so in a capsule), 'failed' (the save did not work: the error is shown, nothing opens) or 'none'
+    // (the button should not have been there, or a save is running).
+    async choose() {
+      if (!session.available() || choosing) return 'none';
+      if (state.settings.enabled) { session.toggleMode(); return 'toggled'; }
+      choosing = true;
+      try {
+        let next = null;
+        try {
+          next = deps.saveSetting ? await deps.saveSetting({ study_with_handle: true }) : null;
+        } catch (failure) {
+          if (deps.notify) deps.notify(failure && failure.message ? String(failure.message) : 'Could not turn on Study with the handle.');
+          return 'failed';
+        }
+        session.setSettings(next && typeof next === 'object' && next.study_with_handle === true ? next : { ...(state.settings.values || {}), study_with_handle: true });
+        session.setMode(true);
+        return 'enabled';
+      } finally {
+        choosing = false;
+      }
+    },
 
     // The bubble: opened by the fan's Study button, closed by its close button. The round in progress stays (a reload starts a new one); opened again it carries
     // on at the same word, and a round that was finished (or never loaded) starts fresh.

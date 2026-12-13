@@ -4,8 +4,8 @@
 // `fanEnv(ui)` says which functions this page has now (the buttons of the others are left out, not greyed); `runFan(ui, id)` runs one inside the pointerup
 // of the lift, so the browser still counts the user activation (the file picker, the clipboard, the microphone).
 
-// What the page can do right now, for fan-items.mjs `fanContent`. `options.study`: the Learn setting "Study with the handle" is on (study-session.mjs `enabled`);
-// the button also needs the Learn app itself to be on. `options.studyOn`: the button is switched on (the automatic mode).
+// What the page can do right now, for fan-items.mjs `fanContent`. `options.study`: the Learn settings are known and have the field "Study with the handle", on or off (study-session.mjs `available`);
+// the button also needs the Learn app itself to be on. `options.studyOn`: the button is switched on (the setting is on and the automatic mode too).
 export function fanEnv(ui, doc = typeof document === 'undefined' ? null : document, options = {}) {
   const state = ui.get();
   const actions = ui.actions;

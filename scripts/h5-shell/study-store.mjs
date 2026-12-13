@@ -9,7 +9,7 @@ import { agentOf, createStudyAuto } from './study-auto.mjs';
 import { setStudyMode, studyMode } from './handle-options.mjs';
 import { isSpeaking, speakOnce, stopSpeaking } from './learn-speech.mjs';
 import { createServerVoice, createVoiceEngine, voiceOptions } from './learn-voice.mjs';
-import { LEARN_SETTINGS_EVENT } from './study-options.mjs';
+import { LEARN_SETTINGS_EVENT, announceLearnSettings } from './study-options.mjs';
 
 // The haptics of the bubble: one tick for a right tile, a hint, a taken-back letter and a skip; the double buzz for a refused tile; a longer pulse for a finished
 // word and a pattern for a finished round. Never stronger than Medium; a device that cannot vibrate plays nothing.
@@ -46,6 +46,8 @@ export function studySession(ui) {
     api, random: Math.random, haptic: playHaptic, speak: say, stopSpeaking: () => { if (voice) voice.cancel(); },
     sharedSettings: () => (typeof window !== 'undefined' && window.LearnCollect && typeof window.LearnCollect.settings === 'function' ? window.LearnCollect.settings() : api('GET', '/api/learn/settings')),
     readMode: studyMode, writeMode: setStudyMode, // the fan's Study switch, kept per device (handle-options.mjs)
+    // The first choice of the Study button with the setting off turns it on: the same save as the Learn settings (Learn.jsx `save`), announced so the page follows.
+    saveSetting: async patch => { const next = await api('PUT', '/api/learn/settings', patch); if (next && typeof next === 'object') announceLearnSettings(next); return next; },
     tag: info => mistakeTag({ mode: info.mode, expected: info.expected, answer: info.answer, gaveUp: info.gaveUp }),
     notify: text => { if (host && typeof host.notify === 'function') host.notify(text, 'error'); },
   });

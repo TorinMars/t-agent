@@ -555,7 +555,7 @@ function control(nodes, ui) {
   function openFan(geo) {
     const api = fanApi.current;
     if (!api) return false;
-    const content = fanContent(fanEnv(ui, document, { study: study.enabled(), studyOn: study.getState().mode }));
+    const content = fanContent(fanEnv(ui, document, { study: study.available(), studyOn: study.enabled() && study.getState().mode }));
     const items = flatItems(content);
     const layout = layoutFan({ handle: handleCentre(place, geo.area), area: geo.area, count: content.arc.length, columnCount: content.column.length, reach: HANDLE.reach });
     const opens = localGet(OPENS_KEY);
@@ -633,8 +633,15 @@ function control(nodes, ui) {
     closeFan(!run);
     endHold(true);
     if (run === 'hide') hideHandle();
-    else if (run === 'study') study.toggleMode(); // "Study mode": the switch of the automatic mode; on, it also opens the bubble now (study-session.mjs `setMode`)
+    else if (run === 'study') chooseStudy();
     else if (run) runFan(ui, run);
+  }
+  // "Study mode": the switch of the automatic mode; on, it also opens the bubble now (study-session.mjs `setMode`). With the Learn setting "Study with the handle" off, the first
+  // choice turns the setting on and says so in a capsule with the way to the Learn settings ("The entry" in docs/design/study-spelling.md); a failed save shows the error.
+  function chooseStudy() {
+    void study.choose().then(result => {
+      if (result === 'enabled') ui.notify(t('Study with the handle is on'), 'success', { action: { label: 'Learn settings', run: () => ui.actions.openLearn('settings-study') } });
+    });
   }
   // "Hide the handle": turned off like the switch "Show the mouse handle" of the More menu; a capsule offers Undo (the switch brings it back too).
   function hideHandle() {

@@ -811,10 +811,20 @@ test('the floating ball: its own accessibility service, an overlay without SYSTE
     /reads the screen\\'s elements only while this tool is out, and takes screenshots only of what you chose/,
     /no network access and sends nothing anywhere/]) assert.match(description[1], words);
   assert.doesNotMatch(description[1], /Wheel|swipe gesture|performs a tap|drag along the path/, 'no word of the forms or an injected gesture');
-  for (const name of ['settings_float_ball', 'settings_float_ball_intro', 'settings_float_ball_show', 'settings_float_ball_gestures',
-    'settings_float_ball_reset', 'settings_float_ball_capabilities', 'float_ball_service_label', 'gesture_slot_long_press', 'gesture_move_ball']) {
+  for (const name of ['settings_float_ball', 'settings_float_line_intro', 'settings_float_ball_show', 'settings_float_ball_gestures',
+    'settings_float_ball_reset', 'settings_float_ball_capabilities', 'float_ball_service_label', 'gesture_slot_long_press', 'settings_float_line_place']) {
     assert.ok(strings.includes(`name="${name}"`), `strings.xml lacks ${name}`);
   }
+  // The settings page of the line ("Settings page (2026-12-13)" in docs/design/android-floating-ball.md): the rows of the older ball that no longer apply are gone,
+  // the page reads and writes the line through LineSettings and LinePage, and its drawings are the line and the lens, not the ball.
+  for (const gone of ['settings_float_ball_intro', 'settings_float_ball_long_left', 'settings_float_ball_long_right', 'gesture_move_ball']) {
+    assert.ok(!strings.includes(`name="${gone}"`), `strings.xml still has ${gone}`);
+  }
+  const linePage = read(path.join(KOTLIN, 'FloatBallActivity.kt'));
+  assert.match(linePage, /for \(size in LinePage\.SIZES\)/);
+  assert.match(linePage, /LinePage\.resetSizes\(settings, line\)/);
+  assert.match(linePage, /LinePage\.pullOutNote\(hold, chosen\)/);
+  assert.doesNotMatch(linePage, /BallSize\.|BallView\.drawBall/, 'the page speaks PageSize and draws the line and the lens, not the ball');
   for (const gone of ['float_ball_wheel', 'float_ball_normal', 'float_ball_wheel_hint', 'float_ball_normal_hint', 'settings_float_ball_forms', 'settings_float_ball_wheel_detail']) {
     assert.ok(!strings.includes(`name="${gone}"`), `strings.xml still has ${gone}`);
   }
@@ -1074,7 +1084,7 @@ test('the floating ball at an edge is a thin line: the numbers, the narrow windo
   assert.match(service, /FLAG_NOT_TOUCH_MODAL/);
   // The sentence for a ROM that ignores the exclusion is in the settings text, and the design document records it under "Limits".
   const strings = read(path.join(MAIN, 'res', 'values', 'strings.xml'));
-  assert.match(strings, /If sliding the line inward goes Back, turn off the back gesture on that side in the system settings, or move the ball off the edge\./);
+  assert.match(strings, /If pulling it goes Back by itself, turn off the back gesture on that side in the system settings, or move the line away from the edge with \\"Line inset\\" below\./);
   const doc = read(path.join(ROOT, 'docs', 'design', 'android-floating-ball.md'));
   assert.match(doc, /honours it for a `TYPE_ACCESSIBILITY_OVERLAY` window/, 'the document says what the AOSP source shows');
   assert.match(doc, /### Limits[\s\S]*setSystemGestureExclusionRects[\s\S]*may ignore it/);

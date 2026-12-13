@@ -400,9 +400,9 @@
     <string name="ball_shot_failed">Could not take the screenshot</string>
     <string name="ball_shot_save_failed">Could not save the screenshot</string>
     <string name="settings_float_ball">Floating ball</string>
-    <string name="settings_float_ball_intro">A see-through ball that floats over every app. Swipe it for Back, Home, recent apps and the notifications, or choose what each gesture does below. Hold it still to open a fan of all actions next to it; with that turned off, holding it still moves it anywhere, and where you let go is its new place. At the left or right edge of the screen it becomes a thin line, and the ball comes out when you touch the line. If sliding the line inward goes Back, turn off the back gesture on that side in the system settings, or move the ball off the edge. It moves above the keyboard while one is open.</string>
-    <string name="settings_float_ball_show">Show the ball</string>
-    <string name="settings_float_ball_show_detail">Hides the ball without turning the service off.</string>
+    <string name="settings_float_ball_show">Show the line</string>
+    <string name="settings_float_ball_show_detail">Hides the line without turning the service off.</string>
+    <string name="settings_float_line_intro">The line floats at the left or right edge of the screen, over every app. Pull it sideways, up or down: a Back-style arrow comes out, and lifting does what you chose below. Keep pulling without lifting and the ball comes out, for select and capture. Hold the line still to open a fan of all actions or to place it. If pulling it goes Back by itself, turn off the back gesture on that side in the system settings, or move the line away from the edge with \"Line inset\" below. It moves above the keyboard while one is open.</string>
     <string name="settings_float_ball_gestures">Gestures</string>
     <string name="settings_float_ball_summary">What the ball does</string>
     <string name="settings_float_ball_reset">Reset to defaults</string>
@@ -410,12 +410,17 @@
     <string name="settings_float_ball_size_value">%1$d dp</string>
     <string name="settings_float_ball_size_default">Default</string>
     <string name="settings_float_ball_near_edge">Here near the edge: %1$d dp</string>
-    <string name="settings_float_ball_line_width">Edge line touch width</string>
-    <string name="settings_float_ball_line_height">Edge line touch height</string>
-    <string name="settings_float_ball_long_left">Long swipe left distance</string>
-    <string name="settings_float_ball_long_right">Long swipe right distance</string>
-    <string name="settings_float_ball_long_up">Long swipe up distance</string>
-    <string name="settings_float_ball_long_down">Long swipe down distance</string>
+    <string name="settings_float_ball_line_width">Line touch width</string>
+    <string name="settings_float_ball_line_height">Line touch height</string>
+    <string name="settings_float_line_inset">Line inset</string>
+    <string name="settings_float_line_inset_help">For a phone whose system ignores the Back-gesture exclusion: move the line away from the edge, so the system\'s Back gesture does not take your touch.</string>
+    <string name="settings_float_ball_long_up">Long pull up</string>
+    <string name="settings_float_ball_long_down">Long pull down</string>
+    <string name="settings_float_line_long_side">Long pull sideways</string>
+    <string name="settings_float_line_pull_out">The ball comes out at %1$d dp</string>
+    <string name="settings_float_line_place">Place the line</string>
+    <string name="settings_float_line_hold_pulls_out">Keep pulling past the long pull and hold: the ball comes out.</string>
+    <string name="settings_float_line_hold_none">No pull-out stage: the long pull is the last stage.</string>
     <string name="gesture_slot_tap">Tap</string>
     <string name="gesture_slot_double_tap">Double tap</string>
     <string name="gesture_slot_side_short">Swipe sideways</string>
@@ -426,7 +431,6 @@
     <string name="gesture_slot_down_short">Swipe down</string>
     <string name="gesture_slot_down_long">Swipe down, long</string>
     <string name="gesture_slot_long_press">Hold still</string>
-    <string name="gesture_move_ball">Move the ball</string>
     <string name="gesture_lane_side">Swipe sideways</string>
     <string name="gesture_lane_up">Swipe up</string>
     <string name="gesture_lane_down">Swipe down</string>
@@ -455,7 +459,7 @@
     <string name="gesture_needs_screenshot_capability">turn the floating ball off and on in Accessibility settings to allow it</string>
     <!-- The long-press fan ("The long-press fan" in docs/design/android-floating-ball.md): the two switches in the ball's settings, the labels of the column's buttons and what the ball says. -->
     <string name="settings_float_ball_fan">Long press shows all actions</string>
-    <string name="settings_float_ball_fan_detail">Hold the ball still for half a second: a fan of all actions opens next to it and the ball\'s own buttons on the other edge. Slide onto a button and lift to use it. Off: a long press only places the ball, as before.</string>
+    <string name="settings_float_ball_fan_detail">Hold the line still for half a second: a fan of all actions opens next to it. Slide onto a button and lift to use it. Off: a long press places the line.</string>
     <string name="settings_float_ball_fan_hints">Show gesture hints on the fan</string>
     <string name="settings_float_ball_fan_hints_detail">The label of a button also tells which gesture does the same.</string>
     <string name="gesture_show_all_actions">Show all actions</string>

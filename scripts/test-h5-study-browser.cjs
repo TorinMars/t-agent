@@ -11,7 +11,10 @@
 // speaker button from the first moment of a word; the word read 3 times with a pause when it appears and stopped by a tile, the hint, "I don't know" and Next word; a tap on
 // the speaker reads 3 times and a tap while it reads stops it; a refused automatic reading shows "Tap to play"; a device with no speechSynthesis (the Android app's WebView)
 // reads with the server's Bailian voice (one status request, the shared setting untouched, asked only at the first reading); nothing that can read: the speaker is disabled with
-// its reason and one line; the Learn setting study_autoread off; the counter and the disabled "I don't know". H5_SHOT_DIR=<dir> saves screenshots.
+// its reason and one line; the Learn setting study_autoread off; the counter and the disabled "I don't know". The Android app's own text-to-speech (a fake `window.tagentSpeech`, no
+// speechSynthesis; "The phone's own voice" in docs/design/learn-english-voice.md): the word read 3 times through the bridge (asked at the first word, never at the page load, the
+// server not asked at all), a tile stops it ({type:'stop'}), the speaker reads again; a phone with no English voice uses the server voice when it is ready, else the speaker is
+// disabled with the phone's reason. H5_SHOT_DIR=<dir> saves screenshots.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -35,9 +38,35 @@ function wav() {
   head.writeUInt32LE(48000, 28); head.writeUInt16LE(2, 32); head.writeUInt16LE(16, 34); head.write('data', 36, 'latin1'); head.writeUInt32LE(data.length, 40);
   return Buffer.concat([head, data]);
 }
+// The Android app's bridge (SpeechBridge.kt) as the page sees it: `window.tagentSpeech`. Records what the page posts (with the time), answers a status after config.statusMs
+// and reads each speak for config.readMs ms (start at once, end after; a new speak or a stop ends the old one with an error, as the app does).
+function nativeBridge(config) {
+  let reading = null;
+  let timer = 0;
+  const door = {
+    posted: [], onmessage: null,
+    postMessage(text) {
+      const message = JSON.parse(text);
+      door.posted.push({ ...message, at: performance.now() });
+      const say = out => setTimeout(() => { if (door.onmessage) door.onmessage({ data: JSON.stringify(out) }); }, 0);
+      const interrupt = () => { clearTimeout(timer); if (reading) say({ type: 'event', id: reading, event: 'error', code: 'interrupted' }); reading = null; };
+      if (message.type === 'status') setTimeout(() => say(config.status), config.statusMs || 0);
+      if (message.type === 'speak') {
+        interrupt();
+        reading = message.id;
+        say({ type: 'event', id: message.id, event: 'start', code: '' });
+        timer = setTimeout(() => { reading = null; say({ type: 'event', id: message.id, event: 'end', code: '' }); }, config.readMs || 60);
+      }
+      if (message.type === 'stop') interrupt();
+    },
+  };
+  window.tagentSpeech = door;
+}
+const NATIVE_OK = { type: 'status', available: true, reason: null, voice: 'en-us-x-tpf-local' };
+const NATIVE_NO_ENGLISH = { type: 'status', available: false, reason: 'no-english', voice: '' };
 const DECK = () => [card(1, 'cache', '/kæʃ/'), card(2, 'token'), card(3, 'retry'), card(4, 'queue'), card(5, 'mutex')];
 
-async function openPage(browser, learn, { viewport = { width: 390, height: 844 }, speech = 'stub' } = {}) {
+async function openPage(browser, learn, { viewport = { width: 390, height: 844 }, speech = 'stub', native = null } = {}) {
   const context = await browser.newContext({ viewport, reducedMotion: 'no-preference', isMobile: true, hasTouch: true, deviceScaleFactor: SHOTS ? 3 : 1 });
   const page = await context.newPage();
   const errors = [];
@@ -87,6 +116,7 @@ async function openPage(browser, learn, { viewport = { width: 390, height: 844 }
     Object.defineProperty(navigator, 'vibrate', { configurable: true, value: steps => { window.__vibrations.push(steps); return true; } });
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => Promise.resolve(), readText: () => Promise.resolve('') } });
   }, speech);
+  if (native) await page.addInitScript(nativeBridge, native);
   await page.route(`${ORIGIN}/**`, async route => {
     const url = new URL(route.request().url());
     const request = route.request();
@@ -727,6 +757,7 @@ const newLearn = (over = {}) => ({ statusCalls: 0, speech: [], speechStatus: REA
         ...opened, learn: mine, errors: opened.errors,
         spoken: () => opened.page.evaluate(() => window.__spoken.map(item => ({ text: item.text, at: item.at }))),
         played: () => opened.page.evaluate(() => window.__played.filter(item => item.src.startsWith('blob:'))),
+        posted: type => opened.page.evaluate(kind => (window.tagentSpeech ? window.tagentSpeech.posted.filter(item => item.type === kind) : []), type),
         speaker: opened.page.locator('#h5-study-speak'),
         shot: async name => { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await opened.page.screenshot({ path: path.join(SHOTS, `study-${name}.png`) }); } },
         word: () => opened.page.evaluate(() => [...document.querySelectorAll('#h5-study-tiles button[data-tile]')].map(el => el.getAttribute('aria-label')).sort().join('')),
@@ -903,6 +934,64 @@ const newLearn = (over = {}) => ({ statusCalls: 0, speech: [], speechStatus: REA
       assert.equal(await t.speaker.isDisabled(), true);
       assert.equal(await t.speaker.getAttribute('aria-label'), reason);
       assert.equal(t.learn.statusCalls, 1, 'one status request');
+      assert.deepEqual(t.errors, [], `no page errors: ${t.errors.join(' | ')}`);
+      await t.context.close();
+    }
+
+    // 5. The Android app's own text-to-speech (a fake bridge, no speechSynthesis): the word reads 3 times through it, the server is never asked, a tile stops it, the speaker reads again.
+    {
+      const t = await studyPage({}, { speech: 'none', native: { status: NATIVE_OK } });
+      assert.deepEqual([(await t.posted('status')).length, (await t.posted('speak')).length], [0, 0], 'nothing of the speech is asked at a page load');
+      await t.open();
+      await t.speaker.waitFor({ state: 'visible' });
+      await waitFor(async () => (await t.posted('speak')).length === 3, 'the word is read 3 times through the bridge');
+      const says = await t.posted('speak');
+      assert.ok(says[1].at - says[0].at >= 1000 && says[2].at - says[1].at >= 1000, 'with the pause between the readings');
+      const word = WORD_OF(await t.word());
+      assert.deepEqual(says.map(item => [item.text, item.lang, item.rate]), [[word, 'en-US', 1], [word, 'en-US', 1], [word, 'en-US', 1]]);
+      assert.equal((await t.posted('status')).length, 1, 'the phone is asked once, at the first word');
+      assert.deepEqual([t.learn.statusCalls, t.learn.speech.length, (await t.played()).length, (await t.spoken()).length], [0, 0, 0, 0], 'the server and the browser are not used');
+      assert.equal(await t.speaker.isDisabled(), false);
+      await t.page.waitForTimeout(1400);
+      assert.equal((await t.posted('speak')).length, 3, 'no fourth reading');
+      await t.shot('speaker-native-voice');
+      // A tap on the speaker reads; a tile stops it ({type:'stop'}); the speaker reads again.
+      await t.speaker.tap();
+      await waitFor(async () => (await t.posted('speak')).length === 4, 'the speaker reads');
+      await t.page.locator('#h5-study-tiles button[data-tile]').first().tap();
+      await waitFor(async () => (await t.posted('stop')).length >= 1, 'a tile sends stop');
+      await t.page.waitForTimeout(1400);
+      assert.equal((await t.posted('speak')).length, 4, 'no reading after the tile');
+      assert.equal(await t.speaker.getAttribute('aria-label'), 'Hear it');
+      await t.speaker.tap();
+      await waitFor(async () => (await t.posted('speak')).length === 5, 'the speaker reads again');
+      assert.equal((await t.posted('status')).length, 1, 'still one status question');
+      assert.deepEqual(t.errors, [], `no page errors: ${t.errors.join(' | ')}`);
+      await t.context.close();
+    }
+
+    // 6. A phone with no English voice and the server's voice ready: the server voice reads (the bridge is asked once, never to speak).
+    {
+      const t = await studyPage({}, { speech: 'none', native: { status: NATIVE_NO_ENGLISH } });
+      await t.open();
+      await t.speaker.waitFor({ state: 'visible' });
+      await waitFor(async () => (await t.played()).length === 3, 'the word reads 3 times with the server voice', 8000);
+      assert.deepEqual([(await t.posted('status')).length, (await t.posted('speak')).length, t.learn.statusCalls], [1, 0, 1]);
+      await t.context.close();
+    }
+
+    // 7. A phone with no English voice and no server voice: the speaker is disabled with the phone's reason, the line under it says so once.
+    {
+      const t = await studyPage({ speechStatus: NO_KEY }, { speech: 'none', native: { status: NATIVE_NO_ENGLISH } });
+      await t.open();
+      await t.speaker.waitFor({ state: 'visible' });
+      const reason = 'This phone has no English voice. Install one in Android settings, Text-to-speech.';
+      await waitFor(async () => (await t.speaker.getAttribute('aria-label')) === reason, 'the reason is the name of the speaker');
+      assert.equal(await t.speaker.isDisabled(), true);
+      assert.equal((await t.page.locator('#h5-study-voice-note').innerText()).trim(), reason);
+      await t.page.waitForTimeout(1200);
+      assert.deepEqual([(await t.posted('speak')).length, (await t.played()).length], [0, 0], 'nothing reads');
+      await t.shot('speaker-native-no-english');
       assert.deepEqual(t.errors, [], `no page errors: ${t.errors.join(' | ')}`);
       await t.context.close();
     }

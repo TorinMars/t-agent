@@ -9,7 +9,9 @@
 //   at the normal and the slow rate, an article hint); Fill the gap; Say it; Mistakes; Your material (search, kind, edit meaning, suspend); Learn
 //   settings (collect with window.LearnCollect, daily goal, starter list); Escape; Sessions closing the page; the empty states (no cards, nothing due);
 //   a browser without speech output or voice input (no Dictation, no Say it, no Hear it; in Review a sentence is Fill the gap, one without a content
-//   word gets its longest word as the gap, one without any word "no word to fill in" with Skip).
+//   word gets its longest word as the gap, one without any word "no word to fill in" with Skip); the Android app's WebView (no speechSynthesis, a fake `window.tagentSpeech`
+//   bridge with an English voice, "The phone's own voice" in docs/design/learn-english-voice.md): Dictation and Hear it are there and read through the bridge (rate 1, the slow rate
+//   0.7, en-US), asked once at the Learn page and never at the page load.
 //   The shared switch "English learning" off (GET /api/learn/enabled answers { enabled: false }): no Learn destination on the rail or the bottom navigation, the
 //   others in their order, ui.actions.openLearn and a link /h5?learn=coach stay on Sessions, an open Learn page closes when the switch goes off (here, through
 //   Settings → Plugin market → English learning, or on another device on the next read) and comes back when it is on ("English learning switch" in docs/design/learn-english-page.md).
@@ -129,7 +131,24 @@ async function openPage(browser, { viewport, touch = false, speech = true, enabl
     };
     // Speech output that records what it reads, or none at all; no voice input in the second case either.
     window.spoken = [];
-    if (withSpeech) {
+    if (withSpeech === 'native') {
+      // The Android app: no speechSynthesis, but the app's bridge (SpeechBridge.kt): an answer to the status, each reading starts at once and ends after 60 ms.
+      window.tagentSpeech = {
+        posted: [], onmessage: null,
+        postMessage(text) {
+          const message = JSON.parse(text);
+          window.tagentSpeech.posted.push(message);
+          const say = out => setTimeout(() => window.tagentSpeech.onmessage && window.tagentSpeech.onmessage({ data: JSON.stringify(out) }), 0);
+          if (message.type === 'status') say({ type: 'status', available: true, reason: null, voice: 'en-us-x-tpf-local' });
+          if (message.type === 'speak') {
+            window.spoken.push({ text: message.text, rate: message.rate, lang: message.lang });
+            say({ type: 'event', id: message.id, event: 'start', code: '' });
+            setTimeout(() => say({ type: 'event', id: message.id, event: 'end', code: '' }), 60);
+          }
+        },
+      };
+    }
+    if (withSpeech === true) {
       // A reading starts at once and ends after window.speechMs (60 ms); window.refuseSpeech answers 'not-allowed' like iOS before the first tap.
       window.speechMs = 60;
       window.spokenAt = [];
@@ -563,6 +582,32 @@ async function toTerminal(page) {
       await waitFor(() => mock.posts(/\/starter$/).length === 1, 'the starter list');
       assert.deepEqual(mock.posts(/\/starter$/)[0].body, { list: 'dev' });
       await page.locator('#h5-learn-start').waitFor();
+      await context.close();
+    }
+
+    // ── The Android app: no speechSynthesis, the app's own text-to-speech through the bridge: Dictation and Hear it are there ──
+    {
+      const { context, page } = await openPage(browser, { viewport: { width: 1440, height: 900 }, speech: 'native' });
+      assert.deepEqual(await page.evaluate(() => window.tagentSpeech.posted), [], 'nothing is asked of the phone at the page load');
+      await page.locator('#h5-nav-learn').click();
+      await page.locator('#h5-learn-mode-dictation').waitFor();
+      assert.equal(await page.evaluate(() => window.tagentSpeech.posted.filter(item => item.type === 'status').length), 1, 'the phone is asked once, when Learn opens');
+      await page.locator('#h5-learn-mode-spell').click();
+      await page.locator('#h5-learn-meaning').waitFor();
+      await page.locator('#h5-learn-hear').waitFor();
+      await page.locator('#h5-learn-hear').click();
+      assert.deepEqual(await page.evaluate(() => window.spoken.at(-1)), { text: 'expire', rate: 1, lang: 'en-US' }, 'Hear it reads through the bridge');
+      assert.equal(await page.evaluate(() => window.tagentSpeech.posted.filter(item => item.type === 'status').length), 1, 'still one status question');
+      await context.close();
+    }
+    {
+      const { context, page } = await openPage(browser, { viewport: { width: 1440, height: 900 }, speech: 'native' });
+      await page.locator('#h5-nav-learn').click();
+      await page.locator('#h5-learn-mode-dictation').click();
+      await page.locator('#h5-learn-dictation-input').waitFor();
+      await waitFor(() => page.evaluate(() => window.spoken.some(item => item.text === 'Please fix the login redirect loop after the session cookie expires.' && item.rate === 1 && item.lang === 'en-US')), 'Dictation reads on start through the bridge');
+      await page.locator('#h5-learn-slow').click();
+      assert.equal(await page.evaluate(() => window.spoken.at(-1).rate), 0.7, 'Slowly is rate 0.7');
       await context.close();
     }
 

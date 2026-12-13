@@ -38,9 +38,9 @@ import { useLeaveWith, usePageMotion, usePresence } from './motion.mjs';
 import { BACKSPACE, Keyboard, SHIFT, chars, rowsFor } from './Osk.jsx';
 import { AUTO_CHECK_MS, alignSpelling, diffWords, hintText, mistakeTag, nearMiss, normWord, partsOf, spellCheck, spellingNote, spellingPattern, suggestedGrade, typedInFull } from './learn-grade.mjs';
 import { BUILD_HIDDEN, availableModes, builtAnswer, exerciseFor, exerciseKey, gapFor, goalProgress, hintTile, levelNote, gapLayout, maskedContext, minutesFor, modeOf, pickedNote, sentenceGap, slotLayout, tilesFor } from './learn-model.mjs';
-import { attachVoice, canSpeak, isSpeaking, speakOnce, stopSpeaking, voiceWay } from './learn-speech.mjs';
+import { attachVoice, canSpeak, isSpeaking, nativeSpeech, onSpeechStatus, openVoiceSettings, speakOnce, speechStatus, stopSpeaking, voiceWay, whenKnown } from './learn-speech.mjs';
 import { audioOptions, autoPlays, beginMixedPlayback, createPlayer, studyReadings } from './learn-audio.mjs';
-import { BAILIAN_VOICES, SERVER_ENGINES, TRY_TEXT, createVoiceEngine, downOf, fetchVoiceStatus, pickVoiceWay, sharedServerVoice, voiceNoticeText, voiceOptions, voiceState, voiceStatusOfPage } from './learn-voice.mjs';
+import { BAILIAN_VOICES, NATIVE_FIXABLE, SERVER_ENGINES, TRY_TEXT, createVoiceEngine, downOf, fetchVoiceStatus, pickVoiceWay, sharedServerVoice, voiceNoticeText, voiceOptions, voiceState, voiceStatusOfPage } from './learn-voice.mjs';
 import { BailianKey } from './BailianSettings.jsx';
 import { emitVoiceStatus, onVoiceStatus } from './bailian-status.mjs';
 import { MistakesView, NewReportLine, ReportView, ReportsView } from './LearnMistakes.jsx';
@@ -170,7 +170,9 @@ let voiceNoticeShown = false;
 function voiceNotice(ui, reason) {
   if (voiceNoticeShown || !ui || typeof ui.notify !== 'function') return;
   voiceNoticeShown = true;
-  ui.notify(t(voiceNoticeText(reason, canSpeak())), 'info');
+  // The phone's own voice cannot read (the Android app): a button to Android's text-to-speech settings where there is something to set.
+  const fixable = NATIVE_FIXABLE.includes(reason) && nativeSpeech();
+  ui.notify(t(voiceNoticeText(reason, canSpeak())), 'info', fixable ? { action: { label: 'Open settings', run: () => { openVoiceSettings(); } } } : {});
 }
 // The status a Bailian key save answered, handed to every useVoiceStatus of the page (the settings and the page's own player).
 // A key saved in Settings (BailianSettings.jsx) comes through the same channel (bailian-status.mjs), so a player that was down for the missing key reads again.
@@ -207,6 +209,17 @@ function useVoiceStatus(engine, again = 0) {
 function useSpeech(settings, ui) {
   const [tts, setTts] = useState(canSpeak);
   const [voice] = useState(voiceWay);
+  // The Android app's own text-to-speech (learn-speech.mjs): its status is asked at the first use, here, and awaited once before the voice is decided; a change of it
+  // (an engine that failed, a voice installed since) follows. A browser has none: nothing is asked.
+  const [nativeKnown, setNativeKnown] = useState(() => !speechStatus().pending);
+  const [, setNativeTick] = useState(0);
+  useEffect(() => {
+    if (!nativeSpeech()) return undefined;
+    let live = true;
+    void whenKnown().then(() => { if (live) { setTts(canSpeak()); setNativeKnown(true); } });
+    const off = onSpeechStatus(() => { if (live) { setTts(canSpeak()); setNativeTick(n => n + 1); } });
+    return () => { live = false; off(); };
+  }, []);
   useEffect(() => {
     const speech = window.speechSynthesis;
     const stopAll = () => { stopSpeaking(); if (serverVoice) serverVoice.stop(); };
@@ -223,10 +236,10 @@ function useSpeech(settings, ui) {
   const [pageStatus, setPageStatus] = useState(() => voiceStatusOfPage().known());
   useEffect(() => onVoiceStatus(next => setPageStatus(voiceState(next))), []);
   const loaded = Boolean(settings);
-  useEffect(() => { if (!tts && loaded && !wantsServer) void voiceStatusOfPage().ask().then(setPageStatus); }, [tts, loaded, wantsServer]);
-  const way = pickVoiceWay({ chosen, device: tts, status: wantsServer ? voiceStatus : pageStatus, audio: Boolean(getServerVoice()) });
+  useEffect(() => { if (!tts && loaded && !wantsServer && nativeKnown) void voiceStatusOfPage().ask().then(setPageStatus); }, [tts, loaded, wantsServer, nativeKnown]);
+  const way = pickVoiceWay({ chosen, device: tts, status: wantsServer ? voiceStatus : pageStatus, audio: Boolean(getServerVoice()), deviceReason: speechStatus().reason });
   // Chosen but unable (no key, an engine without it), or nothing can read at all: said once.
-  useEffect(() => { if (loaded && way.notice) voiceNotice(ui, way.reason); }, [loaded, way.notice, way.reason]); // eslint-disable-line react-hooks/exhaustive-deps -- once the state is known
+  useEffect(() => { if (loaded && nativeKnown && way.notice) voiceNotice(ui, way.reason); }, [loaded, nativeKnown, way.notice, way.reason]); // eslint-disable-line react-hooks/exhaustive-deps -- once the state is known
   const server = way.engine === 'bailian';
   return { tts: tts || server, voice: Boolean(voice), engine: server ? 'bailian' : 'system', bailianVoice: chosen.bailianVoice, region: chosen.region, way };
 }
@@ -2954,7 +2967,7 @@ function VoiceChoice({ current, busy, save }) {
       <Typography variant="body1" id="h5-learn-voice-label" sx={{ mb: 0.5 }}>{t('Voice')}</Typography>
       <RadioGroup aria-labelledby="h5-learn-voice-label" name="h5-learn-voice-engine" value={chosen.engine}
         onChange={event => { if (event.target.value !== chosen.engine) { setTryFailed(''); save({ voice_engine: event.target.value }); } }}>
-        {option('system', "This device's voices", 'The voices of this browser, in American English when it has one.')}
+        {option('system', "This device's voices", nativeSpeech() ? "This phone's own voice (Android text-to-speech), in American English when it has one." : 'The voices of this browser, in American English when it has one.')}
         {chosen.bailian ? option('bailian', 'Bailian (Alibaba)', "Alibaba Cloud's own American and British voices, with a Bailian API key; each word or sentence is made once and kept on the server.") : null}
       </RadioGroup>
       {bailian ? (

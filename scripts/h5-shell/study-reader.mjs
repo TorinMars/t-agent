@@ -5,7 +5,9 @@
 // Pure: everything of the page is handed in, so test/study-session.test.js and test/study-reader.test.js run it with fakes.
 //
 // deps: { device() -> boolean (the device can read aloud: canSpeak), system: { speakOnce, cancel, speaking }, server: createServerVoice or null,
-//   status: { known() -> voiceState, ask() -> promise of voiceState } (createVoiceStatus), beginMix() -> release (optional), setTimer / clearTimer (optional) }
+//   status: { known() -> voiceState, ask() -> promise of voiceState } (createVoiceStatus), beginMix() -> release (optional), setTimer / clearTimer (optional),
+//   and, for the Android app's own text-to-speech (learn-speech.mjs; "Which voice reads" in docs/design/study-spelling.md): pending() -> boolean (its status is awaited),
+//   whenKnown() -> promise (resolves when it is known, at most 2 s), deviceReason() -> why the phone cannot read ('no-engine', 'no-english', 'init-failed') or null }
 import { createPlayer } from './learn-audio.mjs';
 import { createVoiceEngine, pickVoiceWay, voiceNoticeText, voiceOptions } from './learn-voice.mjs';
 
@@ -36,7 +38,9 @@ export function createStudyReader(deps) {
   // asked whether its voice can read, once per page load, only by a device that cannot read).
   function peek(values) {
     chosen = voiceOptions(values);
-    way = pickVoiceWay({ chosen, device: Boolean(deps.device()), status: deps.status.known(), audio: Boolean(deps.server) });
+    // The phone's own voice has not answered yet: wait for it before deciding (`ask` below), so the first word does not find "cannot read" only because the answer is late.
+    if (deps.pending && deps.pending()) { way = { engine: 'none', ask: true, can: null, reason: null }; return { can: null, pending: true, ask: true, reason: null, text: '' }; }
+    way = pickVoiceWay({ chosen, device: Boolean(deps.device()), status: deps.status.known(), audio: Boolean(deps.server), deviceReason: deps.deviceReason ? deps.deviceReason() : null });
     return { can: way.can, pending: way.ask && way.can !== true, ask: way.ask, reason: way.reason, text: way.can === false ? voiceNoticeText(way.reason, false) : '' };
   }
   return {
@@ -45,6 +49,11 @@ export function createStudyReader(deps) {
     async ask(values) {
       const first = peek(values);
       if (!first.ask) return first;
+      if (first.pending && deps.whenKnown) {
+        try { await deps.whenKnown(); } catch { /* the answer below says it cannot */ }
+        const second = peek(values);
+        if (!second.ask || second.can === true) return second;
+      }
       try { await deps.status.ask(); } catch { /* the answer below says it cannot */ }
       return peek(values);
     },

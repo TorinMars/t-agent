@@ -7,7 +7,7 @@ import { capStrength, readStrength } from './key-haptics.mjs';
 import { createStudySession } from './study-session.mjs';
 import { agentOf, createStudyAuto } from './study-auto.mjs';
 import { setStudyMode, studyMode } from './handle-options.mjs';
-import { canSpeak, isSpeaking, speakOnce, stopSpeaking } from './learn-speech.mjs';
+import { canSpeak, isSpeaking, speakOnce, speechStatus, stopSpeaking, whenKnown } from './learn-speech.mjs';
 import { beginMixedPlayback } from './learn-audio.mjs';
 import { sharedServerVoice, voiceStatusOfPage } from './learn-voice.mjs';
 import { createStudyReader } from './study-reader.mjs';
@@ -24,11 +24,13 @@ const playHaptic = name => {
 let session = null;
 let host = null; // { notify } of the page's ui, given by the handle
 // The word read aloud ("The speaker and the reading aloud" in docs/design/study-spelling.md): through the Learn page's own player and voices (study-reader.mjs): this
-// device's voice, else the server's Bailian voice (learn-voice.mjs `pickVoiceWay`, shared with the Learn page: the Android app's WebView has no speechSynthesis).
+// device's voice, else the server's Bailian voice (learn-voice.mjs `pickVoiceWay`, shared with the Learn page: the Android app's WebView has no speechSynthesis, so its device voice is the phone's own text-to-speech).
 // Made at the first use, so a page that never reads asks the server nothing.
 function makeReader() {
   return createStudyReader({
     device: canSpeak, system: { speakOnce, cancel: stopSpeaking, speaking: isSpeaking }, server: sharedServerVoice(), status: voiceStatusOfPage(), beginMix: beginMixedPlayback,
+    // The Android app's own text-to-speech: its status is asked at the first word (never at load) and awaited once before the voice is decided.
+    pending: () => speechStatus().pending, whenKnown, deviceReason: () => speechStatus().reason,
   });
 }
 const lazyReader = () => {

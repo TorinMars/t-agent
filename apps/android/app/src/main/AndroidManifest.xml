@@ -54,6 +54,10 @@
         <intent>
             <action android:name="android.view.InputMethod" />
         </intent>
+        <!-- The text-to-speech engines of the phone: the page reads aloud with them (SpeechBridge, "The phone's own voice" in docs/design/android-app.md). -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
     </queries>
 
     <uses-feature android:name="android.hardware.camera" android:required="false" />

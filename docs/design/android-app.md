@@ -159,7 +159,7 @@ Kotlin, Android Views (no Compose), Material Components for Android in an MD2 th
 
 ## The page and the app
 
-The app registers six web message listeners (`WebViewCompat.addWebMessageListener`) with the server's origin as the only allowed origin; WebView puts each on the window under its name. The page finds a handler by name in WebKit's message handlers or on the window (`OpenLink.appHandler` in `public/js/open-link.js`, `appHaptic` in `key-haptics.mjs`), so one page serves the Mac, iPhone and Android apps.
+The app registers seven web message listeners (`WebViewCompat.addWebMessageListener`) with the server's origin as the only allowed origin; WebView puts each on the window under its name. The page finds a handler by name in WebKit's message handlers or on the window (`OpenLink.appHandler` in `public/js/open-link.js`, `appHaptic` in `key-haptics.mjs`), so one page serves the Mac, iPhone and Android apps.
 
 | Listener | Body | The app |
 | --- | --- | --- |
@@ -171,8 +171,9 @@ The app registers six web message listeners (`WebViewCompat.addWebMessageListene
 | `tagentApp` | `lang:en`, `lang:zh` | the page's language, posted by `public/js/i18n.js` on each load while the person has chosen one: the app's language follows it ("The Android app" in [interface-language.md](interface-language.md)) |
 | `tagentGesture` | `none` or `x,y,width,height` (whole CSS pixels) | keeps the page's mouse handle free of the system's edge swipe ("The mouse handle in the Android app") |
 | `tagentShot` | a 32-character hex id | the page asks for the ball's picture (Send to T-Agent; the page side comes in a later version), answered with its data address |
+| `tagentSpeech` | `{type:'status'}` / `{type:'speak', id, text, lang, rate}` / `{type:'stop'}` / `{type:'settings'}` | the phone's own text-to-speech; answers `{type:'status', ...}` and `{type:'event', id, event, code}` on the window ("The phone's own text-to-speech" below) |
 
-The app takes a message only from the main frame of the server's origin and only with these bodies (`UrlPolicy.pageMessage`; for `tagentGesture` the body must parse with `GestureRect.parse`: four whole numbers, each side 1 to 400). The page side: `hapticKind` is `app` (checked before the Vibration API), a send that closes the keyboard posts `hide`, the client kind is `android` ("Android app") for drafts and "Last viewed on" ([continue-and-drafts.md](continue-and-drafts.md)), the access log names the device "T-Agent Android App" and the login history "Signed in by the Android app with a pairing code".
+The app takes a message only from the main frame of the server's origin and only with these bodies (`UrlPolicy.pageMessage`; for `tagentGesture` the body must parse with `GestureRect.parse`: four whole numbers, each side 1 to 400; for `tagentSpeech` with `SpeechMessages.parse`). Only the picture of `tagentShot` and the answers of `tagentSpeech` go the other way, back to the page, over the listener's reply proxy; every other listener is one-way, page to app. The page side: `hapticKind` is `app` (checked before the Vibration API), a send that closes the keyboard posts `hide`, the client kind is `android` ("Android app") for drafts and "Last viewed on" ([continue-and-drafts.md](continue-and-drafts.md)), the access log names the device "T-Agent Android App" and the login history "Signed in by the Android app with a pairing code".
 
 ## Skipping splash ads and pop-ups
 
@@ -207,6 +208,33 @@ The page's upload button is `<input type="file" multiple>` (Terminal.jsx, `h5-im
 - **The answer** (`FilePick.result`): every address of the `ClipData` and `data.data`, without repeats and in the picker's order; for the camera, its file when the result is OK and the file is not empty; a cancel or nothing chosen answers `null`. The page's callback is answered exactly once (`Pick`); an older open chooser is answered `null` when a new one starts, and the page's `destroy` answers it too. The files are `content://` addresses: the grant of the picker's answer belongs to the activity, and the WebView reads them in the same process.
 - **Never silent.** When no app can answer, or the intent fails, the page gets `null` and a Toast says "No app can pick files."
 - **Limits.** The page's own check (the terminal must be connected, at most nine files per batch, 10 MiB for an image and 100 MiB for another file) stays in `h5.js`. If the system ends the app while the camera or picker is open (low memory), the page is reloaded and the callback is gone: the photo is lost and the next tap works. The activity keeps its state through turning the phone (`configChanges`), so that is not a case. Not run on a phone: the intents, the several answers of real galleries and the camera apps are unverified on a device.
+
+## The phone's own text-to-speech (2026-12-13)
+
+Android System WebView has no `window.speechSynthesis`, so the page inside the app could not read Learn's words aloud without the server's Bailian voice. The phone itself almost always has its own
+text-to-speech engine, so a small bridge, `tagentSpeech` ("The page and the app" above), lets the page use it with no network and no key. The page side is "The phone's own voice" in
+[learn-english-voice.md](learn-english-voice.md); this section is the Android side.
+
+- **Pure core, thin Android.** `core/SpeechMessages.kt` (no android import, JVM-tested in `SpeechMessagesTest.kt`) parses and writes the JSON messages, picks a locale (`en-US` first, `en-GB` next) and a
+  rate (`slow` → 0.7, clamped 0.5–2.0), and decides the status (`available`, `reason`, `voice`) from plain booleans. `core/SpeechController.kt` (also pure, `SpeechControllerTest.kt`) is the state machine
+  over a `SpeechDriver` interface: it creates the engine lazily, queues commands while it starts, answers every waiting `speak` once it is ready or once it fails, guarantees exactly one `event` per
+  reading id (a new `speak` ends the old one first), and gives up a start that never answers after 8 seconds. `SpeechBridge.kt` is the only Android-dependent file: it implements `SpeechDriver` with a real
+  `TextToSpeech`, `AudioFocusRequest` and the settings intent, and nothing else in the app references `TextToSpeech` directly.
+- **Lazy, one per WebView.** `WebPage.speech()` creates the bridge only at the first `tagentSpeech` message (`status` or `speak`), not when the page loads. `pageChanged()` (the WebView's `rebuild()` and
+  `Client.onPageStarted`, a new page) stops whatever was reading without closing the engine, so the next word on the new page still reads at once; `wentToBackground()` stops reading; `destroy()` shuts the
+  engine down and drops the bridge, so the next page in a reused WebView creates it again.
+- **Audio focus.** Each `speak` requests `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK` with `AudioAttributes(USAGE_MEDIA, CONTENT_TYPE_SPEECH)` and abandons it when the reading ends, errors or is stopped, so other
+  audio (T-Music, a call) ducks instead of being cut, and nothing is held once nothing is reading.
+- **Package visibility.** Android 11+ hides other apps' packages unless the manifest declares an interest; a new `<queries>` entry for `android.intent.action.TTS_SERVICE` lets the app see the phone's
+  installed engines (`com.google.android.tts` and the like) without `QUERY_ALL_PACKAGES`. No new permission is declared; the engine itself asks none beyond what Android's text-to-speech API already needs.
+- **Logging never carries spoken text.** Every status, speak and event is logged under the tag `TAgentSpeech`, naming only the text's length, never its characters (`test/android-app.test.js` checks the
+  log line's shape).
+- **Verified on an Android 15 emulator** (`tagent-api35`, the debug build, `com.google.android.tts` present): `status` answered `available=true reason= voice=en-US-language` once an English voice was
+  installed in the engine's own settings; a real `speak` from the Learn page's dictation screen (Tap to play) produced `speak id=… lang=en-US rate=1.0` then `event … start` and `event … end` in logcat
+  (confirmed again at `rate=0.7` for Slowly); with the engine's package disabled (`pm disable-user com.google.android.tts`) and the app restarted, `status` answered `available=false reason=no-engine`
+  and the Learn page correctly hid Hear it and the phonetic, matching the page-side design. **Not verified**: real sound through the emulator's speaker (`-no-audio`), a phone with no engine at all
+  rather than a disabled one, a Chinese-market phone's own engine (no Google Play on it), the study bubble's three readings and its tile-stop against the real bridge (covered instead by
+  `scripts/test-h5-study-browser.cjs` with a fake `window.tagentSpeech`), and audio focus actually ducking music while T-Music plays.
 
 ## Limits
 

@@ -4604,4 +4604,8 @@ I18n.add({
   "This device cannot read aloud, and the Bailian key is missing or wrong. Check it in Settings.": "本设备不能朗读，而且百炼的密钥缺失或不对。请在设置里检查。",
   "This device cannot read aloud, and this engine has no Bailian voice.": "本设备不能朗读，而且这个引擎没有百炼声音。",
   "This device cannot read aloud, and the Bailian voice is not available right now.": "本设备不能朗读，而且百炼声音现在不可用。",
+  "This phone has no English voice. Install one in Android settings, Text-to-speech.": "这部手机没有英语声音。请在安卓设置的“文字转语音”里安装一个。",
+  "This phone has no text-to-speech engine.": "这部手机没有文字转语音引擎。",
+  "This phone's text-to-speech did not start. Check Android settings, Text-to-speech.": "这部手机的文字转语音没有启动。请检查安卓设置里的“文字转语音”。",
+  "This phone's own voice (Android text-to-speech), in American English when it has one.": "这部手机自带的声音（安卓的文字转语音），有美式英语时用美式英语。",
 });

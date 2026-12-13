@@ -417,13 +417,32 @@ old chat page (the list, a conversation, journal frames, the meta line, company 
   without an en-US voice the utterance keeps only its language and the browser picks. `canSpeak()` (any English voice, or none listed yet) decides
   whether Hear it, Play / Slow and the Dictation mode are shown at all. The transcriptions are American IPA too (see "Phonetic transcription" in
   learn-english.md), and the Ask tutor is told to use American spelling, usage and pronunciation. Tests: `test/h5-learn-speech.test.js`.
-  **A device with no speechSynthesis** (the Android app's WebView; found on an Android 15 emulator with WebView 124) made `canSpeak()` false, and Hear it, the phonetic and the automatic plays were
-  hidden with no reason shown. Now `useSpeech` (Learn.jsx) asks `pickVoiceWay` of `learn-voice.mjs`: when this device cannot read and the server's Bailian voice is ready, **the server voice reads for this
-  device** (`tts: true`, so Hear it, Hear the sentence, Slowly, Dictation and the phonetic are back), with the saved voice and region, **without changing the shared setting `voice_engine`**; the
-  server is asked once per page load (`GET /api/learn/speech/status`), and only by a device that cannot read. When nothing can read (no key, an engine without the voice) the page says it once, with
-  the existing notice mechanism (`voiceNotice`): "This device cannot read aloud, and the Bailian key is missing or wrong. Check it in Settings." and the like (`voiceNoticeText`); the old
-  notice "Bailian key missing or wrong. This device's voice reads for now." is used only when this device does have a voice. The study bubble follows the same rule ("The speaker and the reading aloud"
-  in [study-spelling.md](study-spelling.md)). Tests: `test/h5-learn-voice.test.js`, `scripts/test-h5-learn-voice-browser.cjs` (a page with no `speechSynthesis`).
+  **A device with no speechSynthesis**: Android System WebView, the engine of the Android app, has no `window.speechSynthesis` and no
+  `SpeechSynthesisUtterance` (found on an Android 15 emulator with WebView 124), so the browser voice is never available there. Two other voices can
+  still read for it: the Android app's own text-to-speech bridge (below) when the phone has an English voice, else the server's Bailian voice when it
+  is ready. `useSpeech` (Learn.jsx) asks `pickVoiceWay` of `learn-voice.mjs`: when this device cannot read with the browser and a device voice (native
+  or Bailian) can, **that voice reads for this device** (`tts: true`, so Hear it, Hear the sentence, Slowly, Dictation and the phonetic are back),
+  **without changing the shared setting `voice_engine`**. When nothing can read, the page says it once, with the existing notice mechanism
+  (`voiceNotice`): "This device cannot read aloud, and the Bailian voice is not available right now." and the like (`voiceNoticeText`); a reason that
+  can be fixed by the person (`no-english`, `init-failed`: "This phone has no English voice..." / "...did not start...") carries an "Open settings"
+  action that opens the phone's own text-to-speech settings. The old notice "Bailian key missing or wrong. This device's voice reads for now." is
+  used only when this device does have a voice. The study bubble follows the same rule ("The speaker and the reading aloud" in
+  [study-spelling.md](study-spelling.md)). Tests: `test/h5-learn-voice.test.js`, `scripts/test-h5-learn-voice-browser.cjs` (a page with no
+  `speechSynthesis`).
+- **The Android app's own voice** (`android.speech.tts.TextToSpeech`, 2026-12-13; "The phone's own voice" in [learn-english-voice.md](learn-english-voice.md)):
+  the app's WebView has no browser voice, but the phone itself usually has one. A new bridge, `window.tagentSpeech` (`SpeechBridge.kt` over
+  `apps/android/app/src/main/java/local/tagent/android/core/SpeechController.kt` / `SpeechMessages.kt`, "The page↔app bridge" in
+  [android-app.md](android-app.md)), lets the page ask the phone to read with no network and no key. `learn-speech.mjs` treats it as this device's
+  voice whenever `window.speechSynthesis` is missing: `canSpeak()`, `speak`, `speakOnce`, `isSpeaking` and `stopSpeaking` all route to it the same
+  way they route to `speechSynthesis` on a browser, and Slow maps to the bridge's `rate`. The bridge's status (available or not, and why) is asked
+  once per page load at the first use, not at page load, cached, and re-asked after a failure on a return to the page or a re-tap; a `whenKnown()`
+  promise lets the voice-deciding code (`useSpeech`, `study-reader.mjs`) wait once for the answer instead of deciding "cannot read" before the phone
+  has answered. The order is now: this device's own voice (native first, then browser `speechSynthesis`) → the server's Bailian voice → nothing,
+  with a reason. An older APK with no bridge, and every other device, behave exactly as before. Learn settings' voice choice names the phone's own
+  voice in the app instead of listing nothing (`VoiceChoice` in Learn.jsx). Tests: `test/h5-learn-speech.test.js` (a fake bridge),
+  `test/android-app.test.js` (the bridge's wiring), the Kotlin unit tests of `SpeechMessagesTest.kt` / `SpeechControllerTest.kt`,
+  `scripts/test-h5-learn-browser.cjs`, `scripts/test-h5-learn-voice-browser.cjs`, `scripts/test-h5-study-browser.cjs` (a fake `window.tagentSpeech`,
+  no `speechSynthesis`). Verified on an Android 15 emulator: see "The page↔app bridge" in [android-app.md](android-app.md).
 - Say it hears the person in one of two ways, decided when the page opens (`voiceWay`): the page's own voice input (`window.VoiceInput.attach`
   with the box and the microphone, click to start and stop, the text typed into the box) while it is turned on in Settings; else the browser's
   `SpeechRecognition` / `webkitSpeechRecognition` in en-US (one phrase per press, the text replaces the box). When the server has no speech

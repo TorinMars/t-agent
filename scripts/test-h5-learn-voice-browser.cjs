@@ -13,6 +13,10 @@
 // - A device that cannot read aloud (no speechSynthesis, like the Android app's WebView): with the setting "This device's voices" and the server's Bailian voice ready,
 //   Hear it and the card's automatic play use the server voice for this device (one status request, the shared setting untouched); with no key, or an engine without
 //   the voice, the page says once that this device cannot read aloud (and never that this device's voice reads).
+// - The Android app's own text-to-speech (`window.tagentSpeech`, "The phone's own voice" in docs/design/learn-english-voice.md; a fake bridge here, no speechSynthesis): with an English
+//   voice the card reads through the bridge (no status request to the server, no server audio, Hear it shown, the rate and the language sent); a phone with no English voice
+//   falls back to the server voice when it is ready, else the notice says so with the "Open settings" button (which sends {type:'settings'}); no engine: its own notice; a bridge that
+//   never answers counts as not available after 2 s; an older app (no bridge) is the case above.
 // H5_SHOT_DIR=<dir> saves voice-*.png.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
@@ -49,6 +53,32 @@ function wav() {
   return Buffer.concat([head, data]);
 }
 const pageErrors = [];
+// The Android app's bridge (SpeechBridge.kt) as the page sees it: `window.tagentSpeech`. Records what the page posts (window.tagentSpeech.posted), answers a status after
+// config.statusMs (never when config.silent) and reads each speak for config.readMs ms (start at once, end after; a new speak or a stop ends the old one with an error).
+function nativeBridge(config) {
+  let reading = null;
+  let timer = 0;
+  const door = {
+    posted: [], onmessage: null,
+    postMessage(text) {
+      const message = JSON.parse(text);
+      door.posted.push(message);
+      const say = out => setTimeout(() => { if (door.onmessage) door.onmessage({ data: JSON.stringify(out) }); }, 0);
+      const interrupt = () => { clearTimeout(timer); if (reading) say({ type: 'event', id: reading, event: 'error', code: 'interrupted' }); reading = null; };
+      if (message.type === 'status' && !config.silent) setTimeout(() => say(config.status), config.statusMs || 0);
+      if (message.type === 'speak') {
+        interrupt();
+        reading = message.id;
+        say({ type: 'event', id: message.id, event: 'start', code: '' });
+        timer = setTimeout(() => { reading = null; say({ type: 'event', id: message.id, event: 'end', code: '' }); }, config.readMs || 60);
+      }
+      if (message.type === 'stop') interrupt();
+    },
+  };
+  window.tagentSpeech = door;
+}
+const NATIVE_OK = { type: 'status', available: true, reason: null, voice: 'en-us-x-tpf-local' };
+const nativeSays = (page, type) => page.evaluate(kind => window.tagentSpeech.posted.filter(item => item.type === kind), type);
 
 function learnMock(options = {}) {
   const mock = { settings: { ...SETTINGS, ...(options.settings || {}) }, status: options.status || READY, speechStatus: 200, requests: [], speech: [] };
@@ -120,6 +150,7 @@ async function openPage(browser, options = {}) {
   });
   // The Android app's WebView has no speechSynthesis and no SpeechSynthesisUtterance ("Speech" in docs/design/learn-english-voice.md).
   if (options.noSpeech) await page.addInitScript(() => { for (const name of ['speechSynthesis', 'SpeechSynthesisUtterance']) Object.defineProperty(window, name, { configurable: true, value: undefined }); });
+  if (options.native) await page.addInitScript(nativeBridge, options.native);
   await page.addInitScript(activityStreamMock);
   await page.route(`${ORIGIN}/**`, async route => {
     const url = new URL(route.request().url());
@@ -375,6 +406,83 @@ async function toLearn(page) {
       assert.equal(mock.requests.filter(item => item.path === '/api/learn/speech/status').length, 1, 'still one status request');
       assert.equal(await notice(page), '', 'no notice: it works');
       await shot(page, 'voice-no-device-voice-server.png');
+      await context.close();
+    }
+    // ── The Android app's own text-to-speech: the page's device voice through the bridge ──
+    {
+      // An English voice: the card reads through the bridge; the server is not asked at all.
+      const { context, page, mock } = await openPage(browser, { noSpeech: true, native: { status: NATIVE_OK } });
+      await toLearn(page);
+      assert.equal((await nativeSays(page, 'status')).length, 1, 'the status of the phone is asked once');
+      await page.locator('#h5-learn-mode-spell').tap();
+      await page.locator('#h5-learn-meaning').waitFor();
+      await page.locator('#h5-learn-hear').waitFor({ timeout: 4000 });
+      await waitFor(async () => (await nativeSays(page, 'speak')).length === 2, 'the card reads by itself, twice (the Learn repeat), through the bridge', 4000);
+      assert.deepEqual((await nativeSays(page, 'speak')).map(item => [item.text, item.lang, item.rate]), [['expire', 'en-US', 1], ['expire', 'en-US', 1]]);
+      await page.locator('#h5-learn-hear').tap();
+      await waitFor(async () => (await nativeSays(page, 'speak')).length === 3, 'Hear it reads through the bridge');
+      assert.equal(mock.requests.filter(item => item.path === '/api/learn/speech/status').length, 0, 'no request to the server for a phone that can read');
+      assert.equal(mock.speech.length, 0, 'no server audio');
+      assert.equal((await played(page)).length, 0);
+      assert.deepEqual(await spokenBySystem(page), []);
+      assert.equal(await notice(page), '', 'no notice: it works');
+      assert.equal((await nativeSays(page, 'status')).length, 1, 'still one status question');
+      await shot(page, 'voice-native.png');
+      await context.close();
+    }
+    {
+      // No English voice, the server voice ready: the server voice reads, with no notice; no key: the notice with its button.
+      const { context, page, mock } = await openPage(browser, { noSpeech: true, native: { status: { type: 'status', available: false, reason: 'no-english', voice: '' } } });
+      await toLearn(page);
+      await page.locator('#h5-learn-mode-spell').tap();
+      await page.locator('#h5-learn-meaning').waitFor();
+      await page.locator('#h5-learn-hear').waitFor({ timeout: 4000 });
+      await waitFor(async () => (await played(page)).length === 2, 'the server voice reads for a phone without an English voice', 4000);
+      assert.equal((await nativeSays(page, 'speak')).length, 0);
+      assert.equal(mock.requests.filter(item => item.path === '/api/learn/speech/status').length, 1);
+      assert.equal(await notice(page), '');
+      await context.close();
+    }
+    for (const [name, reason, expected, button] of [
+      ['no English voice', 'no-english', 'This phone has no English voice. Install one in Android settings, Text-to-speech.', true],
+      ['no engine', 'no-engine', 'This phone has no text-to-speech engine.', false],
+    ]) {
+      const { context, page } = await openPage(browser, { noSpeech: true, status: bailianNoKey, native: { status: { type: 'status', available: false, reason, voice: '' } } });
+      await toLearn(page);
+      await waitFor(async () => (await notice(page)) !== '', `the notice (${name})`);
+      assert.equal(await notice(page), expected, name);
+      assert.equal(await page.locator('.h5-notice-action-button[data-action="Open settings"]').count(), button ? 1 : 0, `the settings button (${name})`);
+      if (button) {
+        await page.locator('.h5-notice-action-button[data-action="Open settings"]').first().tap();
+        await waitFor(async () => (await nativeSays(page, 'settings')).length === 1, 'the button opens the phone\'s text-to-speech settings');
+      }
+      await page.locator('#h5-learn-mode-spell').tap();
+      await page.locator('#h5-learn-meaning').waitFor();
+      await page.waitForTimeout(300);
+      assert.equal(await page.locator('#h5-learn-hear').count(), 0, `no Hear it when nothing can read (${name})`);
+      assert.equal((await nativeSays(page, 'speak')).length, 0);
+      await context.close();
+    }
+    {
+      // A bridge that never answers: after 2 s it counts as not available and the server voice reads.
+      const { context, page } = await openPage(browser, { noSpeech: true, native: { silent: true } });
+      await toLearn(page);
+      // The first card of a session is read by itself only when the voice is known when it appears: wait for the 2 s limit and the server's status first.
+      await page.waitForTimeout(2500);
+      assert.equal((await nativeSays(page, 'status')).length, 1, 'asked once');
+      await page.locator('#h5-learn-mode-spell').tap();
+      await page.locator('#h5-learn-meaning').waitFor();
+      await page.locator('#h5-learn-hear').waitFor({ timeout: 6000 });
+      await waitFor(async () => (await played(page)).length === 2, 'the server voice reads when the bridge is silent', 6000);
+      await context.close();
+    }
+    {
+      // The voice settings name the phone's own voice.
+      const { context, page } = await openPage(browser, { noSpeech: true, native: { status: NATIVE_OK } });
+      await toLearn(page);
+      await page.locator('#h5-learn-settings').tap();
+      await page.locator('#h5-learn-audio-card').waitFor();
+      assert.match(await text(page, '#h5-learn-voice'), /This phone's own voice \(Android text-to-speech\)/);
       await context.close();
     }
     // No key (or an older engine): the page says once that this device cannot read aloud, and does not claim that this device's voice reads.

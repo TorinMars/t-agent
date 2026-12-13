@@ -161,6 +161,7 @@ class WebPage(private val activity: AppCompatActivity, private val container: Fr
         val again = webView.url ?: lastLoaded
         container.removeView(webView)
         webView.destroy()
+        speechBridge?.pageChanged()
         gestureArea = null // the new page reports its handle again
         create()
         again?.let { webView.loadUrl(it) }
@@ -228,6 +229,7 @@ class WebPage(private val activity: AppCompatActivity, private val container: Fr
      * when hidden, so those run first. The notification connection is native and goes on.
      */
     fun wentToBackground() {
+        speechBridge?.stop()
         main.removeCallbacks(pauseTimersLater)
         main.postDelayed(pauseTimersLater, TIMERS_GRACE_MS)
     }
@@ -250,6 +252,8 @@ class WebPage(private val activity: AppCompatActivity, private val container: Fr
         }
         openPick?.answer(null)
         openPick = null
+        speechBridge?.destroy()
+        speechBridge = null
         container.removeView(webView)
         webView.destroy()
     }
@@ -272,6 +276,10 @@ class WebPage(private val activity: AppCompatActivity, private val container: Fr
         bridgeRule = rule
     }
 
+    /** The page's reading aloud with the phone's engine; made at the first question of the page (the engine itself later still). */
+    private var speechBridge: SpeechBridge? = null
+    private fun speech(): SpeechBridge = speechBridge ?: SpeechBridge(activity.applicationContext).also { speechBridge = it }
+
     private fun onPageMessage(name: String, message: WebMessageCompat, sourceOrigin: Uri, isMainFrame: Boolean, reply: JavaScriptReplyProxy) {
         val accepted = UrlPolicy.pageMessage(name, message.data, isMainFrame, sourceOrigin.toString(), server) ?: return
         when (accepted) {
@@ -284,6 +292,8 @@ class WebPage(private val activity: AppCompatActivity, private val container: Fr
             is PageMessage.GestureArea -> setGestureArea(accepted.rect)
             // The answer goes only to this listener of this page (the engine's origin, the main frame), never to another one.
             is PageMessage.Shot -> host.onShotRequest(accepted.id) { data -> reply.postMessage(data) }
+            // The phone's own voice for the page (SpeechBridge); the events go back on this listener's reply.
+            is PageMessage.Speech -> speech().onCommand(accepted.command, reply)
         }
     }
 
@@ -414,6 +424,7 @@ class WebPage(private val activity: AppCompatActivity, private val container: Fr
 
         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
             failedMainFrame = false
+            speechBridge?.pageChanged() // a new page: what the old one was reading stops
         }
 
         override fun onPageFinished(view: WebView, url: String?) {

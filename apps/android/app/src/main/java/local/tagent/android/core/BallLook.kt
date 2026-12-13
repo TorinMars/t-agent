@@ -72,9 +72,6 @@ object BallLook {
     /** The gap between two arcs, in degrees (about 2 dp at the ring's middle radius). */
     const val ARC_GAP_DEG = 8f
 
-    /** The move mode's primary ring: centred on the rim, so it covers the band and leaves the light ring visible. */
-    const val MOVE_RING_DP = 2f
-
     /** The ring's outer radius. */
     val ringOuter: Float get() = RADIUS_DP - BAND_DP
 
@@ -116,9 +113,6 @@ object BallLook {
 
     /** The arc's opacity: only the off line is see-through. */
     fun arcAlpha(look: PartLook): Float = if (look == PartLook.OFF) ARC_OFF_ALPHA else 1f
-
-    /** How far the ball's drawing reaches from its centre at [scale] (1, or BallView.MOVE_SCALE while it is moved): the move ring is the outermost part. */
-    fun reach(scale: Float, moving: Boolean): Float = (if (moving) RADIUS_DP + MOVE_RING_DP / 2f else RADIUS_DP) * scale
 }
 
 /**

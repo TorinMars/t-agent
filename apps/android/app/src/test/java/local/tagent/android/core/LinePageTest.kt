@@ -45,20 +45,16 @@ class LinePageTest {
         assertEquals(listOf(PageSize.LONG_SIDE, PageSize.LONG_UP, PageSize.LONG_DOWN), LinePage.SIZES.filter { it.isPull })
         assertEquals(Region.UP, PageSize.LONG_UP.way)
         assertEquals(Region.DOWN, PageSize.LONG_DOWN.way)
-        assertEquals("sideways is measured as the way into the screen from the right edge in the running ball's terms", Region.RIGHT, PageSize.LONG_SIDE.way)
+        assertEquals("sideways is measured as the way into the screen from the right edge (the service turns it to the way into the screen from its own edge)", Region.RIGHT, PageSize.LONG_SIDE.way)
         assertNull(PageSize.INSET.way)
         assertNull(PageSize.LINE_WIDTH.way)
         assertNull(PageSize.LINE_HEIGHT.way)
     }
 
     @Test
-    fun theRunningBallIsToldTheBoxForTheBoxAndTheInsetAndALineForAPull() {
-        assertEquals(BallSize.LINE_WIDTH, PageSize.LINE_WIDTH.measure)
-        assertEquals(BallSize.LINE_HEIGHT, PageSize.LINE_HEIGHT.measure)
-        assertEquals("the inset moves the box, so its dialog outlines the box", BallSize.LINE_WIDTH, PageSize.INSET.measure)
-        assertEquals(BallSize.LONG_UP, PageSize.LONG_UP.measure)
-        assertEquals(BallSize.LONG_DOWN, PageSize.LONG_DOWN.measure)
-        for (size in LinePage.SIZES) assertEquals("only a pull has a measuring line", size.isPull, size.measure.way != null)
+    fun theRunningLineIsToldTheBoxForTheBoxAndTheInsetAndALineForAPull() {
+        for (size in LinePage.SIZES) assertEquals("only a pull has a measuring line", size.isPull, size.way != null)
+        assertNull("the inset moves the box, so its dialog outlines the box", PageSize.INSET.way)
     }
 
     // ---- Reading and writing ----

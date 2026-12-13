@@ -121,16 +121,12 @@ class BallLookTest {
 
     @Test
     fun nothingIsCutInTheWindowOrAtEitherScreenEdge() {
-        // BallView: a 32 dp ball in a 48 dp window, 4 dp in from an edge at rest, 1.1 times larger while it is moved. The drawing is round and centred,
-        // so the left, right, top and bottom are the same: nothing reaches past the window or the screen's edge.
+        // BallView: a 32 dp ball in a 48 dp window, 4 dp in from an edge at rest. The drawing is round and centred, so the left, right, top and bottom
+        // are the same: nothing reaches past the window or the screen's edge.
         val halfWindow = 48f / 2f
         val toScreenEdge = 32f / 2f + 4f
-        for (moving in listOf(false, true)) for (scale in listOf(1f, 1.1f)) {
-            val reach = BallLook.reach(scale, moving)
-            assertTrue("inside the window: $reach at $scale moving=$moving", reach <= halfWindow)
-            assertTrue("not cut at a screen edge: $reach at $scale moving=$moving", reach <= toScreenEdge)
-        }
-        assertEquals(18.7f, BallLook.reach(1.1f, true), 0.001f)
+        assertTrue("inside the window", BallLook.RADIUS_DP <= halfWindow)
+        assertTrue("not cut at a screen edge", BallLook.RADIUS_DP <= toScreenEdge)
     }
 
     @Test

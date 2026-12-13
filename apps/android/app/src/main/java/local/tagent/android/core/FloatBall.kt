@@ -7,13 +7,14 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-// The floating ball of the app ("Floating ball" in docs/design/android-floating-ball.md): the pure rules, no android.* import, so the unit tests
-// (FloatBallTest.kt) run them. FloatBallService.kt draws the ball, feeds it the touches and carries out what these rules decide.
+// The floating line of the app ("Floating ball" in docs/design/android-floating-ball.md): the pure rules shared by the line, the ball that comes out of it
+// and the select tool, no android.* import, so the unit tests (FloatBallTest.kt) run them. FloatBallService.kt draws them, feeds them the touches and
+// carries out what the rules decide.
 // Points and sizes are in screen pixels unless a name says dp; times are in milliseconds.
 
 /**
  * The region the finger is in, seen from where it touched ("Gestures" in docs/design/android-floating-ball.md): four 90 degree sectors with their borders on
- * the diagonals. The ball follows the finger in every direction; the region of the finger decides the gesture ([SwipeRules.regionAt]). [LEFT] and [RIGHT]
+ * the diagonals. The region of the finger decides the gesture ([SwipeRules.regionAt]); from a line only the way into the screen counts sideways. [LEFT] and [RIGHT]
  * are together the sideways region ([sideways]: one slot pair, [Reach] per way). [dirX] and [dirY] are the unit vector of the region's own direction
  * (screen y points down); [centre] is its direction in degrees (0 right, 90 down, 180 left, -90 up).
  */
@@ -27,8 +28,9 @@ enum class Region(val dirX: Float, val dirY: Float, val centre: Double) {
 }
 
 /**
- * The long thresholds of one touch, in px of travel from the touch along each way; null where that way has one action only ([Recognition]: its short
- * and long slots hold the same action), so there is no threshold and no tick. [SwipeRules.longAt] makes them from the room the finger has.
+ * The long thresholds of one touch, in px of travel from the touch along each way (left and right come from the one sideways distance); null where that
+ * way has one action only ([Recognition]: its short and long slots hold the same action), so there is no threshold and no tick. [SwipeRules.longAt] makes
+ * them from the room the finger has.
  */
 data class Reach(val left: Float?, val right: Float?, val up: Float?, val down: Float?) {
     companion object {
@@ -37,15 +39,15 @@ data class Reach(val left: Float?, val right: Float?, val up: Float?, val down: 
 }
 
 /**
- * The swipes ("Gestures" in docs/design/android-floating-ball.md): a lift within [CANCEL_DP] of where the finger touched does nothing (the way to change
- * one's mind); further, the region the finger is in at the lift ([regionAt]) decides the slot, short, or long at that region's long threshold along its own
- * direction. The hold: a finger that stays in the sideways region for [HOLD_MS] is the hold's slot.
+ * The numbers the pulls from the line share ("Gestures" in docs/design/android-floating-ball.md): the early circle [CANCEL_DP], the long threshold made
+ * from the room the finger has ([reach], [longAt]), the region of the finger ([regionAt]) and the time a finger is kept at the pull-out distance
+ * ([HOLD_MS]). The stages and what a lift runs are [LineTouch]'s.
  */
 object SwipeRules {
-    /** dp from the touch inside which a lift does nothing: the page handle's axis distance (MouseRules.AXIS_SLOP). */
+    /** dp from the touch inside which the pull has not started: nothing shows and a lift does nothing (the page handle's axis distance, MouseRules.AXIS_SLOP). */
     const val CANCEL_DP = MouseRules.AXIS_SLOP
 
-    /** dp of travel of a long swipe, when the way has room for it (the default of [BallSize.LONG_LEFT] and its kin). */
+    /** dp of travel of a long pull, when the way has room for it (the default of [LineSize.LONG_SIDE] and its kin). */
     const val LONG_DP = 72f
 
     /** The long threshold stays this far inside the screen's edge, so a finger reaches it before the glass ends. */
@@ -54,7 +56,7 @@ object SwipeRules {
     /** The shortest long threshold, so a short swipe always has room before it. */
     const val MIN_LONG_DP = 32f
 
-    /** ms the finger stays in the sideways region: a lift before is a swipe, a finger still there is the hold. */
+    /** ms the finger is kept at the pull-out distance before the ball comes out ([PullRules.RING_MS]): a lift before is the long pull. */
     const val HOLD_MS = 300L
 
     /** Half the width of a region: its borders are the diagonals. */
@@ -65,21 +67,21 @@ object SwipeRules {
 
     /**
      * The long threshold, in px, for a way with [room] px between the finger and the screen's edge, at [density] px per dp: the chosen distance
-     * ([baseDp], [LONG_DP] unless the person set another, [BallSize.LONG_LEFT] and its kin), shortened where the room is less so the finger reaches it
+     * ([baseDp], [LONG_DP] unless the person set another, [LineSize.LONG_SIDE] and its kin), shortened where the room is less so the finger reaches it
      * [EDGE_SPARE_DP] before the glass ends, never under [MIN_LONG_DP].
      */
     fun longAt(room: Float, density: Float, baseDp: Float = LONG_DP): Float =
         (room - EDGE_SPARE_DP * density).coerceIn(MIN_LONG_DP * density, maxOf(MIN_LONG_DP, baseDp) * density)
 
     /**
-     * The long thresholds of one touch at (x, y) on [screen]: each way's [longAt] from the room it has and the distance chosen for it ([longs]), none
-     * where that way has one action only ([Recognition]: the sideways ways share one pair of slots).
+     * The long thresholds of one touch at (x, y) on [screen]: each way's [longAt] from the room it has and the distance chosen for it ([longs]; left and
+     * right share the sideways one), none where that way has one action only ([Recognition]: the sideways ways share one pair of slots).
      */
-    fun reach(recognition: Recognition, x: Float, y: Float, screen: Area, density: Float, longs: LongDistances): Reach {
+    fun reach(recognition: Recognition, x: Float, y: Float, screen: Area, density: Float, longs: PullDistances): Reach {
         fun long(split: Boolean, way: Region, dp: Int): Float? = if (split) longAt(roomAt(way, x, y, screen), density, dp.toFloat()) else null
         return Reach(
-            left = long(recognition.sideSplit, Region.LEFT, longs.left),
-            right = long(recognition.sideSplit, Region.RIGHT, longs.right),
+            left = long(recognition.sideSplit, Region.LEFT, longs.sideways),
+            right = long(recognition.sideSplit, Region.RIGHT, longs.sideways),
             up = long(recognition.upSplit, Region.UP, longs.up),
             down = long(recognition.downSplit, Region.DOWN, longs.down),
         )
@@ -106,30 +108,6 @@ object SwipeRules {
         }
         return if (abs(dx) > abs(dy)) (if (dx < 0f) Region.LEFT else Region.RIGHT) else (if (dy < 0f) Region.UP else Region.DOWN)
     }
-
-    /** The slot a lift at (dx, dy) from the touch runs in [region]; null for no region, and inside [cancel] px of the touch. */
-    fun slotAt(region: Region?, dx: Float, dy: Float, cancel: Float, reach: Reach): GestureSlot? {
-        if (region == null || hypot(dx, dy) < cancel) return null
-        val along = dx * region.dirX + dy * region.dirY // the distance along the region's own direction
-        val long = when (region) {
-            Region.LEFT -> reach.left
-            Region.RIGHT -> reach.right
-            Region.UP -> reach.up
-            Region.DOWN -> reach.down
-        }
-        val isLong = long != null && along >= long
-        return when (region) {
-            Region.LEFT, Region.RIGHT -> if (isLong) GestureSlot.SIDE_LONG else GestureSlot.SIDE_SHORT
-            Region.UP -> if (isLong) GestureSlot.UP_LONG else GestureSlot.UP_SHORT
-            Region.DOWN -> if (isLong) GestureSlot.DOWN_LONG else GestureSlot.DOWN_SHORT
-        }
-    }
-
-    /** One light tick when the long threshold is crossed either way: the slot went from short to long or back, in the same way. */
-    fun crossed(before: GestureSlot?, after: GestureSlot?): Boolean = before != null && after != null && before.pair == after
-
-    /** One light tick when the finger crosses a border and the slot changes with it, so the finger feels the border (leaving or entering the cancel zone is none). */
-    fun borderCrossed(before: GestureSlot?, after: GestureSlot?): Boolean = before != null && after != null && before != after && before.pair != after
 }
 
 /** A rectangle of the screen, in px. */
@@ -139,15 +117,16 @@ data class Area(val left: Float, val top: Float, val right: Float, val bottom: F
 }
 
 /**
- * The ball's home: where it rests and goes back to after every gesture, as fractions (0 to 1) of the room its centre has on the screen, so it keeps its
- * place in the other orientation. Kept per phone (FloatBallSettings).
+ * The stored text of the line's home, from the time the ball was free: fractions (0 to 1) of the room its centre has on the screen, so it keeps its
+ * place in the other orientation. [LineHome] reads and writes it (x is 0 for the left edge and 1 for the right one; an older app reads it as a ball at
+ * that edge) and migrates the x of a free ball.
  */
 data class BallHome(val x: Float, val y: Float) {
     fun encode(): String = "${round3(x)},${round3(y)}"
 
     companion object {
         /**
-         * The left edge at 62% of the height ("Place" in docs/design/android-floating-ball.md): clear of the page's mouse handle, which rests on the
+         * The left edge at 62% of the height ("The line" in docs/design/android-floating-ball.md): clear of the page's mouse handle, which rests on the
          * terminal's right edge and travels up and down it (on a phone whose usable height is under about 744 dp the right edge at 62% touched the
          * handle's touch box). Until task 320 it was the right edge; a home the person chose is stored and never changed.
          */
@@ -351,18 +330,13 @@ data class Dwell(val phase: Phase, val since: Long = 0L, val x: Float = 0f, val 
  * Android settings, and the home is a place on this screen, under this person's thumb; another phone has another screen and its own switch. The status
  * on the edge reports this phone's own connection, VPN and skipping ads, so whether to show it, and which parts, is about this phone too. The gestures drive this phone's system
  * (Back, Home, Recents, its shade, its lock) through this phone's accessibility service, which exists only on this phone: no other device or engine has
- * a ball to share them with, so they stay with the ball's other settings. The edge line's touch box and the long swipe distances ([BallSize]) are
- * lengths on this phone's screen, measured against this person's thumb and grip, and the line and its touch exist only on this phone's ball: per device too.
+ * a ball to share them with, so they stay with the ball's other settings. The line's touch box ([BallSize]) and the lengths of [LineSettings] are
+ * lengths on this phone's screen, measured against this person's thumb and grip, and the line and its touch exist only on this phone: per device too.
  */
 class FloatBallSettings(private val store: KeyValueStore) {
     var show: Boolean
         get() = store.getBoolean(KEY_SHOW, true)
         set(value) = store.putBoolean(KEY_SHOW, value)
-
-    var home: BallHome
-        get() = BallHome.parse(store.getString(KEY_HOME))
-        set(value) = store.putString(KEY_HOME, value.encode())
-
 
     /** The switch "Status on the edge" ("Status on the edge" in docs/design/android-floating-ball.md): on by default. */
     var statusEdge: Boolean
@@ -401,18 +375,14 @@ class FloatBallSettings(private val store: KeyValueStore) {
         if (value == size.default) store.remove(size.key) else store.putString(size.key, value.toString())
     }
 
-    /** The long distances of the four ways, read at each touch. */
-    val longDistances: LongDistances
-        get() = LongDistances(size(BallSize.LONG_LEFT), size(BallSize.LONG_RIGHT), size(BallSize.LONG_UP), size(BallSize.LONG_DOWN))
-
-    /** "Reset to defaults" of the touch box and the distances. */
+    /** "Reset to defaults" of the line's touch box ([LineSettings.resetSizes] resets the inset and the pulls). */
     fun resetSizes() {
         for (size in BallSize.entries) store.remove(size.key)
     }
 
     /**
-     * The switch "Long press shows all actions" ("The long-press fan" in docs/design/android-floating-ball.md): on by default; off keeps the long press as the
-     * ball's move mode. Per device like the ball's other settings (it is how this phone's ball answers this person's thumb).
+     * The switch "Long press shows all actions" ("The long-press fan" in docs/design/android-floating-ball.md): on by default; off makes the long press Place
+     * the line. Per device like the line's other settings (it is how this phone's line answers this person's thumb).
      */
     var fanOnLongPress: Boolean
         get() = store.getBoolean(KEY_FAN, true)

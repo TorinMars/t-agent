@@ -63,51 +63,6 @@ class FloatBallTest {
     }
 
     @Test
-    fun theSlotFollowsTheRegionAndTheDistanceAlongItsOwnDirection() {
-        val r = Reach(left = 144f, right = 144f, up = 100f, down = 144f)
-        assertEquals(GestureSlot.SIDE_SHORT, SwipeRules.slotAt(Region.RIGHT, 143f, 0f, 20f, r))
-        assertEquals(GestureSlot.SIDE_LONG, SwipeRules.slotAt(Region.RIGHT, 144f, 0f, 20f, r))
-        assertEquals("either way", GestureSlot.SIDE_LONG, SwipeRules.slotAt(Region.LEFT, -150f, 0f, 20f, r))
-        assertEquals(GestureSlot.SIDE_SHORT, SwipeRules.slotAt(Region.LEFT, -143f, 0f, 20f, r))
-        assertEquals(GestureSlot.DOWN_SHORT, SwipeRules.slotAt(Region.DOWN, 0f, 143f, 20f, r))
-        assertEquals(GestureSlot.DOWN_LONG, SwipeRules.slotAt(Region.DOWN, 0f, 144f, 20f, r))
-        assertEquals(GestureSlot.UP_SHORT, SwipeRules.slotAt(Region.UP, 0f, -99f, 20f, r))
-        assertEquals(GestureSlot.UP_LONG, SwipeRules.slotAt(Region.UP, 0f, -100f, 20f, r))
-        // Along the region's own direction: the other axis does not count, however far the finger is.
-        assertEquals(GestureSlot.SIDE_LONG, SwipeRules.slotAt(Region.RIGHT, 150f, 100f, 20f, r))
-        assertEquals(GestureSlot.SIDE_SHORT, SwipeRules.slotAt(Region.RIGHT, 100f, 100f, 20f, r))
-        assertEquals(GestureSlot.UP_LONG, SwipeRules.slotAt(Region.UP, 80f, -110f, 20f, r))
-        assertEquals(GestureSlot.UP_SHORT, SwipeRules.slotAt(Region.UP, 90f, -90f, 20f, r))
-        // Inside the cancel zone (a circle round the touch), and with no region: nothing.
-        assertNull(SwipeRules.slotAt(Region.RIGHT, 14f, 14f, 20f, r))
-        assertNull(SwipeRules.slotAt(Region.RIGHT, 19f, 0f, 20f, r))
-        assertEquals(GestureSlot.SIDE_SHORT, SwipeRules.slotAt(Region.RIGHT, 20f, 0f, 20f, Reach.NONE))
-        assertNull(SwipeRules.slotAt(null, 500f, 0f, 20f, r))
-        // A way with one action has no threshold.
-        assertEquals(GestureSlot.SIDE_SHORT, SwipeRules.slotAt(Region.RIGHT, 5000f, 0f, 20f, Reach.NONE))
-        assertEquals(GestureSlot.UP_SHORT, SwipeRules.slotAt(Region.UP, 0f, -5000f, 20f, Reach.NONE))
-    }
-
-    @Test
-    fun crossingTheLongThresholdEitherWayIsOneTick() {
-        assertTrue(SwipeRules.crossed(GestureSlot.SIDE_SHORT, GestureSlot.SIDE_LONG))
-        assertTrue(SwipeRules.crossed(GestureSlot.DOWN_LONG, GestureSlot.DOWN_SHORT))
-        assertFalse("leaving the cancel zone is no tick", SwipeRules.crossed(null, GestureSlot.SIDE_SHORT))
-        assertFalse(SwipeRules.crossed(GestureSlot.SIDE_SHORT, GestureSlot.SIDE_SHORT))
-        assertFalse("up and down are not the same way", SwipeRules.crossed(GestureSlot.UP_SHORT, GestureSlot.DOWN_SHORT))
-    }
-
-    @Test
-    fun crossingABorderThatChangesTheSlotIsOneTick() {
-        assertTrue(SwipeRules.borderCrossed(GestureSlot.UP_SHORT, GestureSlot.SIDE_SHORT))
-        assertTrue(SwipeRules.borderCrossed(GestureSlot.SIDE_LONG, GestureSlot.DOWN_SHORT))
-        assertFalse("the same slot: the region changed but the slot did not (left to right)", SwipeRules.borderCrossed(GestureSlot.SIDE_SHORT, GestureSlot.SIDE_SHORT))
-        assertFalse("short to long is the other tick", SwipeRules.borderCrossed(GestureSlot.SIDE_SHORT, GestureSlot.SIDE_LONG))
-        assertFalse("leaving the cancel zone", SwipeRules.borderCrossed(null, GestureSlot.UP_SHORT))
-        assertFalse("coming back into it", SwipeRules.borderCrossed(GestureSlot.UP_SHORT, null))
-    }
-
-    @Test
     fun theLongThresholdFollowsTheRoomToTheEdge() {
         val density = 2.75f
         assertEquals("plenty of room", 72f * density, SwipeRules.longAt(1000f, density), 0.01f)
@@ -362,12 +317,9 @@ class FloatBallTest {
         val store = MemoryStore()
         val settings = FloatBallSettings(store)
         assertTrue("shown by default", settings.show)
-        assertEquals(BallHome.DEFAULT, settings.home)
         settings.show = false
-        settings.home = BallHome(0.1f, 0.9f)
         val again = FloatBallSettings(store)
         assertFalse(again.show)
-        assertEquals(BallHome(0.1f, 0.9f), again.home)
         assertTrue("the status on the edge is on by default", again.statusEdge)
         again.statusEdge = false
         assertFalse(FloatBallSettings(store).statusEdge)
@@ -398,11 +350,8 @@ class FloatBallTest {
     }
 
     @Test
-    fun theDefaultHomeIsTheLeftEdgeAndAChosenHomeIsKept() {
+    fun theDefaultHomeIsTheLeftEdgeAtSixtyTwoPercent() {
         assertEquals(BallHome(0f, 0.62f), BallHome.DEFAULT)
-        val store = MemoryStore()
-        store.putString(FloatBallSettings.KEY_HOME, "1.0,0.62") // a person who moved it to the old default's place
-        assertEquals(BallHome(1f, 0.62f), FloatBallSettings(store).home)
     }
 
     @Test
@@ -425,7 +374,7 @@ class FloatBallTest {
         assertEquals(GestureAssignment.DEFAULT, FloatBallSettings(store).gestures)
     }
 
-    // ---- The edge and the line ("Place" and "Look" in docs/design/android-floating-ball.md) ----
+    // ---- The home and the line ("The line" and "Look" in docs/design/android-floating-ball.md) ----
 
     // A 392 dp wide phone at 2.75x: the area without the bars, the 32 dp ball in its 40 dp room, the 24 dp limit.
     private val d = 2.75f

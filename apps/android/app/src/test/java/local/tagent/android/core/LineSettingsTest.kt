@@ -67,8 +67,8 @@ class LineSettingsTest {
         assertEquals("0.0,0.25", store.getString(FloatBallSettings.KEY_HOME))
         assertEquals(LineHome(LineEdge.LEFT, 0.25f), s.home)
         assertFalse(s.migrationNoticeDue)
-        // The ball's own settings read the same text.
-        assertEquals(BallHome(0f, 0.25f), FloatBallSettings(store).home)
+        // An older app reads the same text as a ball at that edge.
+        assertEquals(BallHome(0f, 0.25f), BallHome.parse(store.getString(FloatBallSettings.KEY_HOME)))
     }
 
     // ---- The inset ----
@@ -107,34 +107,31 @@ class LineSettingsTest {
         assertEquals(PullDistances(72, 72, 72), s.pullDistances)
         assertEquals(PullDistances.DEFAULT, s.pullDistances)
         assertEquals("tagent.floatball.longSide", LineSize.LONG_SIDE.key)
-        assertEquals("the existing keys", BallSize.LONG_UP.key, LineSize.LONG_UP.key)
-        assertEquals(BallSize.LONG_DOWN.key, LineSize.LONG_DOWN.key)
-        assertEquals(LongDistances(72, 72, 72, 72), s.pullDistances.toLong())
+        assertEquals("the keys of the free ball's distances", "tagent.floatball.longUp", LineSize.LONG_UP.key)
+        assertEquals("tagent.floatball.longDown", LineSize.LONG_DOWN.key)
         assertEquals(72, s.pullDistances.of(Region.LEFT))
     }
 
     @Test
     fun upAndDownKeepTheirStoredValuesAndAreClamped() {
-        val (s, store) = settings(BallSize.LONG_UP.key to "96", BallSize.LONG_DOWN.key to "500")
+        val (s, store) = settings(LineSize.LONG_UP.key to "96", LineSize.LONG_DOWN.key to "500")
         assertEquals(PullDistances(72, 96, 160), s.pullDistances)
         s.setSize(LineSize.LONG_UP, 20)
         s.setSize(LineSize.LONG_DOWN, 100)
-        assertEquals("32", store.getString(BallSize.LONG_UP.key))
-        assertEquals("on the step of 8 from 32: 100 is 104", "104", store.getString(BallSize.LONG_DOWN.key))
+        assertEquals("32", store.getString(LineSize.LONG_UP.key))
+        assertEquals("on the step of 8 from 32: 100 is 104", "104", store.getString(LineSize.LONG_DOWN.key))
         assertEquals(PullDistances(72, 32, 104), s.pullDistances)
         assertEquals(104, s.pullDistances.of(Region.DOWN))
         assertEquals(32, s.pullDistances.of(Region.UP))
-        // The ball's own reading of the same keys agrees.
-        assertEquals(32, FloatBallSettings(store).size(BallSize.LONG_UP))
     }
 
     @Test
     fun sidewaysIsTheLargerOfTheTwoOldKeysAndTheOldKeysGo() {
-        val (s, store) = settings(BallSize.LONG_LEFT.key to "40", BallSize.LONG_RIGHT.key to "104")
+        val (s, store) = settings(LineSettings.OLD_LONG_LEFT to "40", LineSettings.OLD_LONG_RIGHT to "104")
         assertEquals(104, s.size(LineSize.LONG_SIDE))
         assertEquals("104", store.getString(LineSize.LONG_SIDE.key))
-        assertNull(store.getString(BallSize.LONG_LEFT.key))
-        assertNull(store.getString(BallSize.LONG_RIGHT.key))
+        assertNull(store.getString(LineSettings.OLD_LONG_LEFT))
+        assertNull(store.getString(LineSettings.OLD_LONG_RIGHT))
         // Read again: the same, and the new key is the truth.
         assertEquals(PullDistances(104, 72, 72), s.pullDistances)
         s.setSize(LineSize.LONG_SIDE, 48)
@@ -144,37 +141,37 @@ class LineSettingsTest {
     @Test
     fun anOldKeyThatIsNotStoredCountsAsItsDefaultAndAGarbageOneToo() {
         // Only the left stored, below the default: the larger is the unstored right's default.
-        val (a, aStore) = settings(BallSize.LONG_LEFT.key to "40")
+        val (a, aStore) = settings(LineSettings.OLD_LONG_LEFT to "40")
         assertEquals(72, a.size(LineSize.LONG_SIDE))
         assertNull("the default is no key", aStore.getString(LineSize.LONG_SIDE.key))
-        assertNull(aStore.getString(BallSize.LONG_LEFT.key))
+        assertNull(aStore.getString(LineSettings.OLD_LONG_LEFT))
         // Only the right stored, above it.
-        val (b, _) = settings(BallSize.LONG_RIGHT.key to "128")
+        val (b, _) = settings(LineSettings.OLD_LONG_RIGHT to "128")
         assertEquals(128, b.size(LineSize.LONG_SIDE))
         // Out of range and garbage.
-        val (c, _) = settings(BallSize.LONG_LEFT.key to "9999", BallSize.LONG_RIGHT.key to "x")
+        val (c, _) = settings(LineSettings.OLD_LONG_LEFT to "9999", LineSettings.OLD_LONG_RIGHT to "x")
         assertEquals(160, c.size(LineSize.LONG_SIDE))
-        val (e, _) = settings(BallSize.LONG_LEFT.key to "nonsense", BallSize.LONG_RIGHT.key to "")
+        val (e, _) = settings(LineSettings.OLD_LONG_LEFT to "nonsense", LineSettings.OLD_LONG_RIGHT to "")
         assertEquals(72, e.size(LineSize.LONG_SIDE))
     }
 
     @Test
     fun aStoredNewValueWinsOverOldKeys() {
-        val (s, store) = settings(LineSize.LONG_SIDE.key to "56", BallSize.LONG_LEFT.key to "150", BallSize.LONG_RIGHT.key to "150")
+        val (s, store) = settings(LineSize.LONG_SIDE.key to "56", LineSettings.OLD_LONG_LEFT to "150", LineSettings.OLD_LONG_RIGHT to "150")
         assertEquals(56, s.size(LineSize.LONG_SIDE))
-        assertEquals("the old keys are left alone", "150", store.getString(BallSize.LONG_LEFT.key))
+        assertEquals("the old keys are left alone", "150", store.getString(LineSettings.OLD_LONG_LEFT))
     }
 
     @Test
     fun resetPutsEveryValueBackAndTheOldSidewaysKeysCannotComeBack() {
         val (s, store) = settings(
-            LineSize.INSET.key to "10", LineSize.LONG_SIDE.key to "96", BallSize.LONG_UP.key to "40", BallSize.LONG_DOWN.key to "40",
-            BallSize.LONG_LEFT.key to "150",
+            LineSize.INSET.key to "10", LineSize.LONG_SIDE.key to "96", LineSize.LONG_UP.key to "40", LineSize.LONG_DOWN.key to "40",
+            LineSettings.OLD_LONG_LEFT to "150",
         )
         s.resetSizes()
         assertEquals(0, s.inset)
         assertEquals(PullDistances.DEFAULT, s.pullDistances)
-        assertNull(store.getString(BallSize.LONG_LEFT.key))
+        assertNull(store.getString(LineSettings.OLD_LONG_LEFT))
     }
 
     @Test

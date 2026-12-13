@@ -14,12 +14,12 @@ import local.tagent.android.core.LineLook
 import local.tagent.android.core.PartLook
 
 /**
- * The drawing of the floating ball ("Look" in docs/design/android-floating-ball.md), after the user's first picture (2026-12-10): a slate disc with a light
- * ring just inside its edge. With the status on the ring is three banded arcs, one for each part the person shows, light, orange, red or a thin outline
- * ([parts], "Status on the edge"). All drawn as vectors on the
- * canvas with [BallLook]'s sizes (no bitmap, sharp at every density), in a window of [WINDOW_DP] (the touch box) with the [BALL_DP] ball in its middle.
- * No marks. Touches are FloatBallService's. While the ball rests at the left or right screen edge it is a thin line instead ([lineBar], [drawLine]; "Look"
- * in the design document), in a narrow window of its own.
+ * The drawing of the line and of the ball that comes out of it ("Look" in docs/design/android-floating-ball.md). The line ([lineBar], [drawLine]) is a thin
+ * bar at the left or right screen edge in a narrow window of its own, one segment for each part the person shows. The ball, drawn while the fan or the
+ * select tool is out, is a slate disc with a light ring just inside its edge (the user's first picture, 2026-12-10); with the status on, the ring is three
+ * banded arcs, one for each part shown, light, orange, red or a thin outline ([parts], "Status on the edge"). All drawn as vectors on the canvas with
+ * [BallLook]'s sizes (no bitmap, sharp at every density), the ball in a window of [WINDOW_DP] with the [BALL_DP] ball in its middle. No marks. Touches are
+ * FloatBallService's.
  */
 class BallView(context: Context) : View(context) {
     private val density = resources.displayMetrics.density
@@ -39,19 +39,8 @@ class BallView(context: Context) : View(context) {
             invalidate()
         }
 
-    /** The ball or the line is being moved to a new home ("Place the line"): the ball is larger, with a primary ring on its rim; the line has a primary outline. */
+    /** The line is being moved to a new home ("Place the line"): it has a primary outline. */
     var moving = false
-        set(value) {
-            field = value
-            if (lineBar == null) {
-                scaleX = if (value) MOVE_SCALE else 1f
-                scaleY = if (value) MOVE_SCALE else 1f
-            }
-            invalidate()
-        }
-
-    /** A finger is on the ball: the disc is opaque and a touch lighter, so the person sees it took the touch. */
-    var touched = false
         set(value) {
             field = value
             invalidate()
@@ -101,19 +90,8 @@ class BallView(context: Context) : View(context) {
             if (showBox) drawBox(canvas)
             return
         }
-        val fill = when {
-            buttonDown -> ContextCompat.getColor(context, R.color.notice)
-            touched || moving -> DISC_TOUCHED
-            else -> withAlpha(DISC, REST_ALPHA)
-        }
+        val fill = if (buttonDown) ContextCompat.getColor(context, R.color.notice) else withAlpha(DISC, REST_ALPHA)
         drawBall(context, canvas, paint, width / 2f, height / 2f, density, fill, if (mouseOut) null else parts)
-        if (moving) {
-            paint.style = Paint.Style.STROKE
-            paint.strokeWidth = BallLook.MOVE_RING_DP * density
-            paint.color = ContextCompat.getColor(context, R.color.primary)
-            canvas.drawCircle(width / 2f, height / 2f, BallLook.RADIUS_DP * density, paint)
-            paint.style = Paint.Style.FILL
-        }
     }
 
     /** The line picked up to be placed: a 2 dp primary outline round its bar (and its own dark outline), the way the ball has its primary ring. */
@@ -148,9 +126,9 @@ class BallView(context: Context) : View(context) {
         /**
          * The ball at ([x], [y]), [scale] px per dp: the disc in [fill] and the ring: one light circle ([parts] null, the plain look) or the banded arcs of the
          * parts shown, each in its look ([BallLook.arcs]; an arc of a part that is not shown is not drawn). The ring is always opaque but for an off
-         * arc's thin line; only [fill] may be see-through. The settings screen's drawings use it too.
+         * arc's thin line; only [fill] may be see-through.
          */
-        fun drawBall(context: Context, canvas: Canvas, paint: Paint, x: Float, y: Float, scale: Float, fill: Int, parts: EdgeParts?) {
+        private fun drawBall(context: Context, canvas: Canvas, paint: Paint, x: Float, y: Float, scale: Float, fill: Int, parts: EdgeParts?) {
             paint.style = Paint.Style.FILL
             paint.color = fill
             canvas.drawCircle(x, y, BallLook.RADIUS_DP * scale, paint)
@@ -228,19 +206,17 @@ class BallView(context: Context) : View(context) {
         /** The ball: 32 dp, the size of the reference ball the person asked for (8% of a 392 dp wide phone). */
         const val BALL_DP = 32f
 
-        /** Its window, the touch box (at least 48 dp, centred on the ball), with room for the move mode's larger ball. */
+        /** Its window (48 dp, centred on the ball): the ball takes no touch, the line's own window does. */
         const val WINDOW_DP = 48f
 
-        /** A home at an edge keeps the ball this far in from it. */
+        /** The ball that comes out of the line keeps this far in from the edge. */
         const val EDGE_INSET_DP = 4f
-        const val MOVE_SCALE = 1.1f
 
         /**
          * The disc: the pictures' blue-grey slate, 80% opaque at rest so the app behind shows a little through it (the person asked for a see-through ball
-         * before), opaque and a touch lighter while a finger is on it.
+         * before).
          */
         val DISC = Color.parseColor("#323946")
-        val DISC_TOUCHED = Color.parseColor("#3A4250")
         const val REST_ALPHA = 0.8f
 
         /** The light ring: the picture's near-white. */

@@ -3,7 +3,7 @@ package local.tagent.android.core
 import kotlin.math.roundToInt
 
 // The rules of the settings page "Floating ball" for the line ("Settings page (2026-12-13)" in docs/design/android-floating-ball.md): which adjustable lengths
-// the page lists and in which order, where each one is kept, what the floating ball is told while its dialog is open, and the two sentences that depend on
+// the page lists and in which order, where each one is kept, what the running line is told while its dialog is open, and the two sentences that depend on
 // the assignment. Pure, no android.* import, so LinePageTest runs them; FloatBallActivity only draws what is decided here.
 
 /**
@@ -11,21 +11,18 @@ import kotlin.math.roundToInt
  * [FloatBallSettings] ([BallSize]); the inset and the three long pulls are the line's own ([LineSettings], [LineSize]); the page reads and writes each through
  * [read] and [write], so it never repeats a key or a migration.
  */
-enum class PageSize(private val line: LineSize?, private val ball: BallSize?, val measure: BallSize) {
+enum class PageSize(private val line: LineSize?, private val ball: BallSize?) {
     /** The line's touch box across (from the screen's edge) and along the edge. */
-    LINE_WIDTH(null, BallSize.LINE_WIDTH, BallSize.LINE_WIDTH),
-    LINE_HEIGHT(null, BallSize.LINE_HEIGHT, BallSize.LINE_HEIGHT),
+    LINE_WIDTH(null, BallSize.LINE_WIDTH),
+    LINE_HEIGHT(null, BallSize.LINE_HEIGHT),
 
-    /** How far inside the screen's edge the line sits. It is measured like the box: the running ball outlines the touch box while its dialog is open. */
-    INSET(LineSize.INSET, null, BallSize.LINE_WIDTH),
+    /** How far inside the screen's edge the line sits. It is measured like the box: the running line outlines the touch box while its dialog is open. */
+    INSET(LineSize.INSET, null),
 
-    /**
-     * The long pull sideways, one value for both edges. The running ball still speaks [BallSize] (FloatBallHub): the way into the screen from the right
-     * edge's line, [BallSize.LONG_RIGHT], stands for it there until the service asks for the pull distances itself ([LineSettings.pullDistances]).
-     */
-    LONG_SIDE(LineSize.LONG_SIDE, null, BallSize.LONG_RIGHT),
-    LONG_UP(LineSize.LONG_UP, null, BallSize.LONG_UP),
-    LONG_DOWN(LineSize.LONG_DOWN, null, BallSize.LONG_DOWN);
+    /** The long pull sideways, one value for both edges; the running line measures it into the screen from its own edge ([FloatBallHub.showMeasure]). */
+    LONG_SIDE(LineSize.LONG_SIDE, null),
+    LONG_UP(LineSize.LONG_UP, null),
+    LONG_DOWN(LineSize.LONG_DOWN, null);
 
     val default: Int get() = line?.default ?: ball!!.default
     val min: Int get() = line?.min ?: ball!!.min
@@ -35,8 +32,17 @@ enum class PageSize(private val line: LineSize?, private val ball: BallSize?, va
     /** One of the three long pulls (its dialog shows the measuring line and the pull-out note). */
     val isPull: Boolean get() = this == LONG_SIDE || this == LONG_UP || this == LONG_DOWN
 
-    /** The direction a long pull measures in the running ball's terms ([BallSize.way]); null for the box and the inset. */
-    val way: Region? get() = if (isPull) measure.way else null
+    /**
+     * The direction a long pull measures: [Region.RIGHT] stands for the sideways pull (it goes into the screen from whichever edge the line is at, which the
+     * running line decides), up and down as they are; null for the box and the inset.
+     */
+    val way: Region?
+        get() = when (this) {
+            LONG_SIDE -> Region.RIGHT
+            LONG_UP -> Region.UP
+            LONG_DOWN -> Region.DOWN
+            else -> null
+        }
 
     /** The stored value made valid, read through the owner of its key. */
     fun read(floatBall: FloatBallSettings, lineSettings: LineSettings): Int =

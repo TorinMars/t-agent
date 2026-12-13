@@ -221,7 +221,7 @@ object Words {
 
     /**
      * The name of a button of the long-press fan ("The long-press fan" in docs/design/android-floating-ball.md): an action's own words (T-Agent's says it goes
-     * back to the previous app while T-Agent is in front, as the drag sign does), the ball's buttons', and the keyboard's by what it would do now.
+     * back to the previous app while T-Agent is in front, as the lens's mark does), the ball's buttons', and the keyboard's by what it would do now.
      */
     fun fanTitle(button: FanButton, appInFront: Boolean, keyboardShown: Boolean): Int = when (button) {
         FanButton.OPEN_APP -> if (appInFront) R.string.gesture_back_to_app else R.string.gesture_open_app
@@ -239,7 +239,7 @@ object Words {
         else -> null
     }
 
-    /** The icon of a button of the fan: the action's own (the drag sign's) or the fan's own. */
+    /** The icon of a button of the fan: the action's own (the lens mark's) or the fan's own. */
     fun fanIcon(button: FanButton): Int = when (button) {
         FanButton.SELECT -> R.drawable.ic_fan_select
         FanButton.HIDE_LINE -> R.drawable.ic_fan_hide

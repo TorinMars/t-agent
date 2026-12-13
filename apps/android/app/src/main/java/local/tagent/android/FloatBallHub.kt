@@ -4,50 +4,50 @@ import android.app.Activity
 import android.app.Application
 import android.os.Bundle
 import android.os.SystemClock
-import local.tagent.android.core.BallSize
+import local.tagent.android.core.PageSize
 import local.tagent.android.core.ShotHandoff
 import java.lang.ref.WeakReference
 
 /**
- * What the floating ball (FloatBallService, an accessibility service) shares with the rest of the app, in one process. Main thread only. The ball and
+ * What the floating line (FloatBallService, an accessibility service) shares with the rest of the app, in one process. Main thread only. The ball and
  * the page do not talk to each other (the bridge of v2.231 to v2.238 was removed on 2026-12-10: "The page's own mouse ball" in
  * docs/design/android-floating-ball.md).
  *
- * - App settings tells the running ball that its settings changed ([settingsChanged]): the switch, the status, the gestures.
+ * - App settings tells the running line that its settings changed ([settingsChanged]): the switch, the status, the gestures.
  * - Which of the app's activities is in front ([inFront]), for the ball's "Open T-Agent" ([back] goes to the app before it).
  * - "Send to T-Agent" of the ball's screenshot: the picture waits behind a single-use id until the page asks for it (`tagentShot`), only while the
  *   engine's page is in front ([pageInFront]).
  */
 object FloatBallHub {
     interface Listener {
-        /** App settings changed the ball's settings ("Show the ball", the status on the edge, the gestures). */
+        /** App settings changed the ball's settings ("Show the line", the status on the edge, the gestures). */
         fun settingsChanged()
 
         /**
-         * App settings is choosing [size] (its dialog is open) or no longer (null): the ball shows what the size measures, the outline of the line's touch
-         * box for the box's width and height, a line of the long swipe's length from the ball for a long distance (the ball comes out of the line for it).
+         * App settings is choosing [size] (its dialog is open) or no longer (null): the line shows what the size measures, the outline of its touch box
+         * for the box's width and height and the inset, a line of the long pull's length from the line for a long pull.
          */
-        fun showMeasure(size: BallSize?)
+        fun showMeasure(size: PageSize?)
 
-        /** The long swipe's threshold in whole dp for the distance [dp] of [size] where the ball is now; null: no ball is shown, or [size] is not a distance. */
-        fun reachDp(size: BallSize, dp: Int): Int?
+        /** The long pull's threshold in whole dp for the distance [dp] of [size] where the line is now; null: no line is shown, or [size] is not a pull. */
+        fun reachDp(size: PageSize, dp: Int): Int?
     }
 
-    /** The ball, while the service runs and draws it. */
+    /** The service, while it runs and draws the line. */
     var listener: Listener? = null
 
-    /** App settings changed the ball's settings: the running ball reads them again. */
+    /** App settings changed the ball's settings: the running line reads them again. */
     fun settingsChanged() {
         listener?.settingsChanged()
     }
 
-    /** The dialog of a size is open ([size]) or closed (null): the running ball shows what it measures ([Listener.showMeasure]). */
-    fun showMeasure(size: BallSize?) {
+    /** The dialog of a size is open ([size]) or closed (null): the running line shows what it measures ([Listener.showMeasure]). */
+    fun showMeasure(size: PageSize?) {
         listener?.showMeasure(size)
     }
 
-    /** What a long swipe of the distance [dp] needs where the ball is ([Listener.reachDp]); null when it cannot tell. */
-    fun reachDp(size: BallSize, dp: Int): Int? = listener?.reachDp(size, dp)
+    /** What a long pull of the distance [dp] needs where the line is ([Listener.reachDp]); null when it cannot tell. */
+    fun reachDp(size: PageSize, dp: Int): Int? = listener?.reachDp(size, dp)
 
     // ---- T-Agent in front ("Open T-Agent" in "Gestures", docs/design/android-floating-ball.md) ----
 

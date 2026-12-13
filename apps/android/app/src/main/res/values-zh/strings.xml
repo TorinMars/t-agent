@@ -404,7 +404,7 @@
     <string name="settings_float_ball_show_detail">隐藏悬浮线，但不关闭服务。</string>
     <string name="settings_float_line_intro">悬浮线浮在所有应用上方，位于屏幕左边缘或右边缘。向侧面、向上或向下拉它：会出现返回样式的箭头，松手就执行你在下面选的操作。一直拉着不松手，球就会出来，用来选取和截取。按住悬浮线不动，可以打开所有操作的扇形菜单，或者放置它。如果拉它会自己触发返回，请在系统设置里关闭那一侧的返回手势，或者用下面的“悬浮线边距”把线移离边缘。键盘打开时它会移到键盘上方。</string>
     <string name="settings_float_ball_gestures">手势</string>
-    <string name="settings_float_ball_summary">悬浮球的作用</string>
+    <string name="settings_float_ball_summary">悬浮线的作用</string>
     <string name="settings_float_ball_reset">恢复默认</string>
     <string name="settings_float_ball_sizes">触控与距离</string>
     <string name="settings_float_ball_size_value">%1$d dp</string>
@@ -463,14 +463,10 @@
     <string name="settings_float_ball_fan_hints">在扇形菜单上显示手势提示</string>
     <string name="settings_float_ball_fan_hints_detail">按钮的名称下面也会写出可以做同样事情的手势。</string>
     <string name="gesture_show_all_actions">显示所有操作</string>
-    <string name="fan_hide_ball">隐藏悬浮球</string>
-    <string name="fan_place_ball">放置悬浮球</string>
     <string name="fan_ball_settings">悬浮球设置</string>
     <string name="fan_keyboard_show">显示键盘</string>
     <string name="fan_keyboard_hide">隐藏键盘</string>
     <string name="fan_stay_to_start">在上面停留 300 毫秒开始</string>
-    <string name="fan_stay_to_place">在上面停留 300 毫秒，然后拖动悬浮球</string>
-    <string name="fan_ball_hidden">悬浮球已隐藏。请在应用设置 › 悬浮球里重新开启。</string>
     <string name="fan_keyboard_failed">无法切换键盘</string>
     <string name="settings_float_ball_last">上次选取</string>
     <string name="settings_float_ball_last_none">还没有。用选取工具按一下某个东西后，这里会显示它找到了什么，方便你告诉我们手机上发生了什么。</string>

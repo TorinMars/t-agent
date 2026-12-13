@@ -7,7 +7,7 @@ import kotlin.math.roundToInt
 // (whether it honours the Back-gesture exclusion), the distances this person's thumb on this screen, and the home a place on this screen; none is about the
 // person's work, so none is synced ("One experience on every device and engine" in AGENTS.md). Pure, no android.* import (LineSettingsTest.kt).
 
-/** One adjustable length of the line, in dp: its stored key, default, range and step ([BallSize]'s way, so a slider never meets a value it cannot show). */
+/** One adjustable length of the line, in dp: its stored key, default, range and step (so a slider never meets a value it cannot show). */
 enum class LineSize(val key: String, val default: Int, val min: Int, val max: Int, val step: Int) {
     /**
      * How far inside the screen's edge the line and its touch box sit, for a phone whose system ignores the Back-gesture exclusion: 0 (at the edge,
@@ -18,9 +18,9 @@ enum class LineSize(val key: String, val default: Int, val min: Int, val max: In
     /** The long pull sideways, one value for the left and the right line (only the way into the screen counts from a line); replaces `longLeft` and `longRight`. */
     LONG_SIDE("tagent.floatball.longSide", 72, 32, 160, 8),
 
-    /** The long pull up and down: the keys the four-way distances already had ([BallSize.LONG_UP], [BallSize.LONG_DOWN]), so a stored value is kept. */
-    LONG_UP(BallSize.LONG_UP.key, 72, 32, 160, 8),
-    LONG_DOWN(BallSize.LONG_DOWN.key, 72, 32, 160, 8);
+    /** The long pull up and down: the keys of the free ball's four-way distances, so a stored value is kept. */
+    LONG_UP("tagent.floatball.longUp", 72, 32, 160, 8),
+    LONG_DOWN("tagent.floatball.longDown", 72, 32, 160, 8);
 
     /** [dp] made valid: inside the range, on the step. */
     fun fit(dp: Int): Int = min + ((dp.coerceIn(min, max) - min).toFloat() / step).roundToInt() * step
@@ -31,9 +31,6 @@ enum class LineSize(val key: String, val default: Int, val min: Int, val max: In
 
 /** The long-pull distances of the three ways, in dp. */
 data class PullDistances(val sideways: Int, val up: Int, val down: Int) {
-    /** The four-way form [SwipeRules.reach] takes: left and right share the sideways distance. */
-    fun toLong(): LongDistances = LongDistances(sideways, sideways, up, down)
-
     /** The distance of [way] (left and right are the sideways one). */
     fun of(way: Region): Int = when (way) {
         Region.LEFT, Region.RIGHT -> sideways
@@ -97,8 +94,8 @@ class LineSettings(private val store: KeyValueStore) {
     /** "Reset to defaults" of the inset and the distances (the old left and right keys go too, so they cannot come back as the sideways value). */
     fun resetSizes() {
         for (size in LineSize.entries) store.remove(size.key)
-        store.remove(BallSize.LONG_LEFT.key)
-        store.remove(BallSize.LONG_RIGHT.key)
+        store.remove(OLD_LONG_LEFT)
+        store.remove(OLD_LONG_RIGHT)
     }
 
     /**
@@ -108,16 +105,23 @@ class LineSettings(private val store: KeyValueStore) {
      */
     private fun migrateSideways() {
         if (store.getString(LineSize.LONG_SIDE.key) != null) return
-        val left = store.getString(BallSize.LONG_LEFT.key)
-        val right = store.getString(BallSize.LONG_RIGHT.key)
+        val left = store.getString(OLD_LONG_LEFT)
+        val right = store.getString(OLD_LONG_RIGHT)
         if (left == null && right == null) return
-        setSize(LineSize.LONG_SIDE, maxOf(BallSize.LONG_LEFT.parse(left), BallSize.LONG_RIGHT.parse(right)))
-        store.remove(BallSize.LONG_LEFT.key)
-        store.remove(BallSize.LONG_RIGHT.key)
+        setSize(LineSize.LONG_SIDE, maxOf(LineSize.LONG_SIDE.parse(left), LineSize.LONG_SIDE.parse(right)))
+        store.remove(OLD_LONG_LEFT)
+        store.remove(OLD_LONG_RIGHT)
     }
 
     companion object {
         /** Set (true) when a free ball was snapped to an edge and its one-time notice is not shown yet; absent otherwise. */
         const val KEY_MIGRATED = "tagent.floatball.lineMigrated"
+
+        /**
+         * The keys of the free ball's long swipe to the left and to the right, read only to migrate them into [LineSize.LONG_SIDE] and then removed. A
+         * stored one is made valid with the sideways pull's range and step, which were theirs (32 to 160, step 8, default 72).
+         */
+        const val OLD_LONG_LEFT = "tagent.floatball.longLeft"
+        const val OLD_LONG_RIGHT = "tagent.floatball.longRight"
     }
 }

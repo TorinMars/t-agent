@@ -107,6 +107,9 @@ export function gradeOf(state) {
   return state.wrong > 0 || state.hinted ? 'hard' : 'good';
 }
 export const firstTry = state => state.status === 'done' && state.wrong === 0 && !state.hinted;
+// A word that waits for the person's tap before the next one comes: the answer was shown (the third wrong tile, "I don't know"), so it can be read in peace
+// ("The round" in docs/design/study-spelling.md). A word finished right (also after one or two wrong tiles) moves on by itself after ADVANCE_MS.
+export const needsTap = state => Boolean(state) && state.status === 'revealed';
 
 // What the person typed, for the answer record of a word that went wrong: the word with its first wrong tile in the place it was tried ("" after
 // "I don't know"). A word with no wrong tile is the word itself.
@@ -187,7 +190,8 @@ export function setAnswer(round, index, answer, due = null) {
 }
 
 // The wheel spun down. A word still to be played is skipped: it goes to the end of the round, nothing is sent, the counter and the dots do not change; skipped
-// MAX_SKIPS times it leaves the round unanswered (it stays due). A finished word (shown while the next one is about to come) just gives way to the next.
+// MAX_SKIPS times it leaves the round unanswered (it stays due). A finished word (a right one shown while the next is about to come, or a revealed one that waits
+// for the tap) is never skipped: spinning down is the same as "Next word" and just gives way to the next.
 export function skipCurrent(round) {
   const index = currentIndex(round);
   if (index < 0) return round;

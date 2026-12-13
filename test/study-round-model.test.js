@@ -277,3 +277,23 @@ test('the place of the bubble: beside the handle on the free side, inside the vi
   const tall = placeBubble({ handle: { x: 370, y: 300 }, area: keyboard, size: { width: 322, height: 700 } });
   assert.ok(tall.height <= 420 - 88 - 16 && tall.top >= 96);
 });
+
+test('needsTap: only a word whose answer was shown waits for the person; a right word (also after wrong tiles) and a word in play do not; skipping never skips an answered word', async () => {
+  const model = await load('study-round-model.mjs');
+  const fresh = () => model.newWord(card('throttle'), seeded(4));
+  assert.equal(model.needsTap(null), false, 'no word, no wait');
+  assert.equal(model.needsTap(fresh()), false, 'a word in play');
+  assert.equal(model.needsTap(model.giveUp(fresh())), true, '"I don\'t know" shows the answer');
+  let wrong = fresh();
+  for (let i = 0; i < model.MAX_WRONG; i += 1) { assert.equal(model.needsTap(wrong), false); wrong = model.pressTile(wrong, wrongTile(wrong, 't').id); }
+  assert.deepEqual([wrong.status, model.needsTap(wrong)], ['revealed', true], 'the third wrong tile shows the answer');
+  assert.equal(model.needsTap(spell(model, fresh(), 'throttle')), false, 'a word finished right moves on by itself');
+  let rough = model.pressTile(fresh(), wrongTile(fresh(), 't').id);
+  rough = spell(model, rough, 'throttle');
+  assert.deepEqual([rough.status, rough.wrong, model.needsTap(rough)], ['done', 1, false], 'done after a wrong tile stays automatic');
+  // The wheel down on a revealed word is "next", never a skip.
+  let round = model.newRound(['cat', 'dog'].map(word => card(word)), seeded(21));
+  round = model.updateCurrent(round, model.giveUp);
+  const skipped = model.skipCurrent(round);
+  assert.deepEqual([model.current(skipped).card.id, skipped.entries[0].skips, skipped.entries[0].left, skipped.order], ['dog', 0, false, [0, 1]], 'moved on: no skip counted, order kept');
+});

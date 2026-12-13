@@ -10,11 +10,11 @@
 // deps: { api(method, url, body) -> promise (the page's JSON helper), random(), setTimer / clearTimer, haptic(name), speak(text) / stopSpeaking(), tag(info) (the
 //   Learn checker's mistake tag), notify(text) (a failed answer), readMode() -> boolean, writeMode(on) }
 import {
-  ROUND_SIZE, advance, backCurrent, current, currentIndex, eligible, giveUp, hint as hintWord, isFinished, newRound, pressTile, progress, resultOf, roundResult, setAnswer,
+  ROUND_SIZE, advance, backCurrent, current, currentIndex, eligible, giveUp, hint as hintWord, isFinished, needsTap, newRound, pressTile, progress, resultOf, roundResult, setAnswer,
   skipCurrent, undo as undoWord, updateCurrent,
 } from './study-round-model.mjs';
 
-export const ADVANCE_MS = 800; // a finished word stays this long, then the next one comes
+export const ADVANCE_MS = 800; // a word finished right stays this long, then the next one comes; a revealed word (needsTap) waits for the tap instead
 const QUEUE_URL = `/api/learn/queue?mode=spell&limit=${3 * ROUND_SIZE}`; // a few more than a round: the words too long for the bubble are left out
 const SEND_TRIES = 3;
 const REFRESH_MS = 30_000; // the Learn settings are read again after this long (a change made on another device shows at the next touch of the handle)
@@ -125,7 +125,8 @@ export function createStudySession(deps) {
   const flush = () => { const round = state.round; if (round) round.entries.forEach((entry, index) => { if (entry.answer && !(sent.get(index) || {}).done) void send(index); }); return sending; };
 
   // ── The round ──
-  // After any change of the shown word: a word that just finished is graded and sent, and the next one is due in ADVANCE_MS.
+  // After any change of the shown word: a word that just finished is graded and sent. A word finished right: the next one is due in ADVANCE_MS. A revealed word
+  // (needsTap: the answer is shown) starts no timer: the "Next word" button (`next`) or the wheel down moves on.
   function settle(before) {
     const round = state.round;
     const index = currentIndex(round);
@@ -137,6 +138,7 @@ export function createStudySession(deps) {
     emit({ round: { ...round, entries } });
     void send(index);
     stopTimer();
+    if (needsTap(entry.word)) return;
     timer = setTimer(() => { timer = 0; next(); }, ADVANCE_MS);
   }
   // The word shown, changed by `change`; the bubble and the haptics follow: a right tile one tick, a rejected one the double buzz, a finished word the longer pulse.
@@ -241,7 +243,8 @@ export function createStudySession(deps) {
       emit({ open: true, paused: null });
       if (state.phase === 'round' && state.round && !state.round.over) {
         const round = state.round;
-        if (isFinished(current(round).word)) next();
+        const word = current(round).word;
+        if (isFinished(word) && !needsTap(word)) next(); // a right word whose pause ran out while the bubble was closed; a revealed word waits for the tap
         return;
       }
       if (resumed && (state.phase === 'end' || state.phase === 'empty')) return; // the end screen the person left is still there
@@ -312,6 +315,15 @@ export function createStudySession(deps) {
     hint: () => act(hintWord, 'hint'),
     undo: () => act(undoWord, 'undo'),
     giveUp: () => act(giveUp, 'tick'),
+    // The "Next word" button ("See result" on the last word): a finished word, a revealed one above all (it waits for this tap), gives way to the next one at once, one
+    // tick. A word still to be played is not moved by it (a no-op); the answer of a finished word was sent when it finished.
+    nextWord() {
+      const round = state.round;
+      if (state.phase !== 'round' || !round || round.over || !isFinished(current(round).word)) return false;
+      haptic('tick');
+      next();
+      return true;
+    },
     // The wheel: down skips (a finished word just gives way to the next), up goes to the previous word of this round.
     skip() {
       const round = state.round;

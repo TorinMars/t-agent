@@ -14,7 +14,7 @@ import './learn-icons.mjs';
 import { intervalParts } from './learn-progress.mjs';
 import { DURATION, EASING, play } from './motion.mjs';
 import { BUBBLE, TILE, bubbleHeight, placeBubble, slotLayout, tileRows } from './study-layout.mjs';
-import { MAX_WRONG, ROUND_SIZE, firstTry, gradeOf, isFinished, lettersLeft, meaningOf, canUndo } from './study-round-model.mjs';
+import { MAX_WRONG, ROUND_SIZE, advance, firstTry, gradeOf, isFinished, lettersLeft, meaningOf, canUndo, needsTap } from './study-round-model.mjs';
 import { viewOf } from './study-session.mjs';
 
 const spanText = ms => { const parts = intervalParts(ms); return parts ? tfill(parts[0], parts[1]) : ''; };
@@ -125,6 +125,16 @@ function Tiles({ word, session, wrongRef }) {
   );
 }
 
+// The place of the tiles once the answer is shown (the third wrong tile, "I don't know"): the "Next word" button ("See result" on the last word), a full-width 44 px
+// contained button directly under the status row. The tiles are gone (the answer is in the slots), so the bubble gets as short as the button leaves it (its bottom stays
+// by the handle). It stays until it is tapped ("The round" in docs/design/study-spelling.md).
+function NextButton({ last, session }) {
+  const label = last ? t('See result') : t('Next word');
+  return (
+    <Button id="h5-study-next-word" variant="contained" fullWidth aria-label={label} onClick={() => session.nextWord()} sx={{ display: 'flex', minHeight: 44, height: 44, touchAction: 'manipulation' }}>{label}</Button>
+  );
+}
+
 // The word being played: the header's dots belong to the bubble; this is the meaning, the phonetic, the slots, the message and the tiles.
 function WordView({ state, view, session }) {
   const entry = view.entry;
@@ -158,7 +168,7 @@ function WordView({ state, view, session }) {
           <Typography id="h5-study-wrong" variant="caption" color="error.light">{tfill(t('Not that letter · {1} of {2} tries'), entry.word.wrong, MAX_WRONG)}</Typography>
         ) : null}
       </Box>
-      <Tiles word={word} session={session} wrongRef={wrongRef} />
+      {needsTap(entry.word) ? <NextButton last={advance(state.round).over} session={session} /> : <Tiles word={word} session={session} wrongRef={wrongRef} />}
     </>
   );
 }

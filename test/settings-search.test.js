@@ -119,3 +119,19 @@ test('an address and a code pasted together are split, and Copy makes a line tha
   assert.equal(linkLine('http://192.168.1.20:14002', '482 916'), 'http://192.168.1.20:14002 482916');
   assert.deepEqual(parseLinkPaste(linkLine('http://[::1]:14002', '000123')), { address: 'http://[::1]:14002', code: '000123' });
 });
+
+test('the study switch of the Learn settings is found by study, spelling, handle, bubble and wait, in English and Chinese', async () => {
+  const { searchSettings } = await load('settings-search.mjs');
+  const ids = (query, options) => searchSettings(query, options).map(result => result.id);
+  for (const word of ['study', 'Study', 'spelling', 'spell', 'handle', 'mouse handle', 'bubble', 'wait', 'waiting', 'study with the handle']) {
+    assert.ok(ids(word).includes('learn-settings'), `"${word}" finds the Learn settings`);
+  }
+  const found = searchSettings('study')[0];
+  assert.equal(found.id, 'learn-settings');
+  assert.equal(found.title, 'Learn settings');
+  assert.equal(found.groupTitle, 'Learn', 'a part of an app is found under the app’s page');
+  // The Chinese layer: the keywords are translated, and a Chinese word finds the same part.
+  const zh = { 'Learn settings': '\u5b66\u4e60\u8bbe\u7f6e', study: '\u5b66\u4e60', handle: '\u628a\u624b', bubble: '\u6c14\u6ce1', waiting: '\u7b49\u5f85' };
+  const t = text => zh[text] || text;
+  for (const word of ['\u5b66\u4e60', '\u628a\u624b', '\u6c14\u6ce1', '\u7b49\u5f85']) assert.ok(ids(word, { t }).includes('learn-settings'), `${word} finds the Learn settings`);
+});

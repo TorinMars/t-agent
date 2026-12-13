@@ -53,6 +53,13 @@ async function openPage(browser, learn, { viewport = { width: 390, height: 844 }
     if (url.pathname === '/api/oss/config') return json({ enabled: false });
     if (url.pathname === '/api/system/check-update' || url.pathname === '/api/system/update-status') return json({ status: 'up_to_date', local_version: '1.0.0' });
     // The Learn deck.
+    if (url.pathname === '/api/learn/settings' && request.method() === 'PUT') {
+      const body = JSON.parse(request.postData());
+      learn.puts.push(body);
+      if (learn.putFail) return json({ error: 'Learning settings are kept on a normal computer, which cannot be reached right now' }, 503);
+      if (typeof body.study_with_handle === 'boolean') learn.on = body.study_with_handle;
+      return json({ study_with_handle: learn.on });
+    }
     if (url.pathname === '/api/learn/settings') return json({ study_with_handle: learn.on });
     if (url.pathname === '/api/learn/queue') { learn.queues.push(url.search); return json({ cards: learn.deck.filter(item => !learn.answers.some(answer => answer.id === item.id)).slice(0, Number(url.searchParams.get('limit')) || 20) }); }
     if (url.pathname === '/api/learn/summary') return json({ due: 0, next_due_at: learn.nextDue, new_left: learn.newLeft, words: 20 });
@@ -76,7 +83,7 @@ async function openTerminal(page) {
   await page.waitForFunction(() => window.sockets.length > 0 && window.sockets.at(-1).readyState === 1 && document.querySelector('.h5-xterm:not([hidden]) .xterm-rows'));
   await page.waitForFunction(() => document.getElementById('h5-mouse-handle')?.style.display === 'block', null, { timeout: 5000 });
 }
-const newLearn = (over = {}) => ({ on: true, deck: DECK(), answers: [], queues: [], nextDue: null, newLeft: 0, more: 0, extra: () => [], ...over });
+const newLearn = (over = {}) => ({ on: true, puts: [], putFail: false, deck: DECK(), answers: [], queues: [], nextDue: null, newLeft: 0, more: 0, extra: () => [], ...over });
 
 (async () => {
   const browser = await chromium.launch({ headless: true, ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
@@ -148,20 +155,78 @@ const newLearn = (over = {}) => ({ on: true, deck: DECK(), answers: [], queues: 
       await page.locator('#h5-study-bubble').waitFor({ state: 'detached', timeout: 3000 });
     };
 
-    // ── The setting off: the fan has no Study button (left out, not greyed) ──
+    // ── The setting off: the fan still has the Study button; the first choice saves the setting, switches the mode on, opens the bubble and says so in a capsule ──
     {
       const off = newLearn({ on: false });
       const other = await openPage(browser, off);
       await openTerminal(other.page);
       const c2 = await other.context.newCDPSession(other.page);
-      const at = await other.page.evaluate(() => { const b = document.querySelector('#h5-mouse-handle .h5-mouse-handle-bar').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; });
-      await c2.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: at.x, y: at.y }] });
-      await other.page.locator('#h5-handle-fan').waitFor({ state: 'attached', timeout: 5000 });
-      await other.page.waitForFunction(() => document.querySelectorAll('#h5-handle-fan .h5-fan-button').length > 0);
-      const ids = await other.page.evaluate(() => [...document.querySelectorAll('#h5-handle-fan .h5-fan-button')].map(el => el.dataset.fanButton));
-      assert.equal(ids.includes('study'), false, 'the Learn setting is off: no Study button');
-      assert.deepEqual(ids.filter(id => ['hide', 'move', 'settings', 'keyboard'].includes(id)).length, 4, 'the other four stay');
-      await c2.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      const send = (type, x, y) => c2.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' || type === 'touchCancel' ? [] : [{ x, y }] });
+      const at = () => other.page.evaluate(() => { const b = document.querySelector('#h5-mouse-handle .h5-mouse-handle-bar').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; });
+      const fanButtons = () => other.page.evaluate(() => [...document.querySelectorAll('#h5-handle-fan .h5-fan-button')].map(el => el.dataset.fanButton));
+      const press = async lift => {
+        const from = await at();
+        await send('touchStart', from.x, from.y);
+        await other.page.locator('#h5-handle-fan').waitFor({ state: 'attached', timeout: 5000 });
+        await other.page.waitForFunction(() => document.querySelectorAll('#h5-handle-fan .h5-fan-button').length > 0);
+        const ids = await fanButtons();
+        if (!lift) return ids;
+        const b = await other.page.evaluate(() => { const r = document.querySelector('#h5-handle-fan .h5-fan-button[data-fan-button="study"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+        for (let i = 1; i <= 6; i++) await send('touchMove', from.x + (b.x - from.x) * i / 6, from.y + (b.y - from.y) * i / 6);
+        await other.page.waitForFunction(() => document.querySelector('#h5-handle-fan .h5-fan-button[data-fan-button="study"]')?.hasAttribute('data-hover'));
+        if (SHOTS && !off.on) { fs.mkdirSync(SHOTS, { recursive: true }); await other.page.screenshot({ path: path.join(SHOTS, 'study-fan-setting-off.png') }); } // the setting is still off here
+        await send('touchEnd');
+        await other.page.waitForFunction(() => !document.getElementById('h5-handle-fan'), null, { timeout: 4000 });
+        return ids;
+      };
+      // The fan of a page whose setting is off has the button, with the other four of the column; nothing is switched on yet.
+      let ids = await press(false);
+      assert.equal(ids.includes('study'), true, 'the Learn setting is off: the Study button is in the fan');
+      assert.deepEqual(ids.filter(id => ['hide', 'move', 'study', 'settings', 'keyboard'].includes(id)).length, 5, 'the whole column of five');
+      assert.equal(await other.page.locator('#h5-handle-fan .h5-fan-button[data-fan-button="study"]').getAttribute('data-on'), null, 'it is not marked on');
+      await send('touchEnd');
+      await other.page.waitForFunction(() => !document.getElementById('h5-handle-fan'), null, { timeout: 4000 });
+      assert.deepEqual(off.puts, [], 'opening the fan saves nothing');
+      // Failing save (an older or unreachable server): an error capsule, no bubble, no capsule saying it is on, the setting and the mode stay off.
+      off.putFail = true;
+      await press(true);
+      const failed = other.page.locator('.h5-notice-capsule', { hasText: 'Learning settings are kept on a normal computer' });
+      await failed.waitFor({ state: 'visible', timeout: 5000 });
+      assert.deepEqual(off.puts, [{ study_with_handle: true }], 'the one save was tried');
+      assert.equal(await other.page.locator('#h5-study-bubble').count(), 0, 'a failed save opens no bubble');
+      assert.equal(await other.page.locator('.h5-notice-capsule', { hasText: 'Study with the handle is on' }).count(), 0, 'and does not say it is on');
+      assert.equal(await other.page.evaluate(() => localStorage.getItem('h5-study-mode')), null, 'the mode is not switched on');
+      assert.equal(await other.page.evaluate(() => document.getElementById('h5-mouse-handle').hasAttribute('data-study')), false, 'the handle stays in Scroll mode');
+      await failed.locator('button[aria-label="Close"], .h5-notice-close').first().click().catch(() => {});
+      // A working save: the setting goes on (the shared Learn setting), the mode and the bubble follow at once, and the capsule offers the way to the Learn settings.
+      off.putFail = false;
+      off.puts.length = 0;
+      await press(true);
+      await other.page.locator('#h5-study-bubble').waitFor({ state: 'visible', timeout: 5000 });
+      assert.deepEqual(off.puts, [{ study_with_handle: true }], 'the first choice saves study_with_handle: true');
+      assert.equal(off.on, true);
+      assert.equal(await other.page.evaluate(() => localStorage.getItem('h5-study-mode')), 'on', 'the automatic mode is on (this device)');
+      assert.equal(await other.page.evaluate(() => document.getElementById('h5-mouse-handle').hasAttribute('data-study')), true, 'the handle is in Study mode');
+      const capsule = other.page.locator('.h5-notice-capsule', { hasText: 'Study with the handle is on' });
+      await capsule.waitFor({ state: 'visible', timeout: 5000 });
+      assert.equal(await capsule.locator('[data-action="Learn settings"]').count(), 1, 'the capsule has the action Learn settings');
+      assert.equal(await capsule.locator('[data-action="Undo"]').count(), 0, 'and no Undo');
+      await other.page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running' || animation.effect?.getTiming().iterations === Infinity), null, { timeout: 5000 }).catch(() => {});
+      await other.page.waitForTimeout(500);
+      if (SHOTS) await other.page.screenshot({ path: path.join(SHOTS, 'study-capsule-first-choice.png') });
+      // Its action opens the Learn settings at the study card (the door of the page is recorded here; the real Learn page is in test-h5-learn-browser.cjs).
+      await other.page.evaluate(() => { window.__learnDoor = []; window.H5UI.actions.openLearn = view => window.__learnDoor.push(view); });
+      await capsule.locator('[data-action="Learn settings"]').click();
+      assert.deepEqual(await other.page.evaluate(() => window.__learnDoor), ['settings-study']);
+      // With the setting on the button behaves as before: the switch of the automatic mode (no second save, no capsule).
+      await other.page.locator('#h5-study-close').tap();
+      await other.page.locator('#h5-study-bubble').waitFor({ state: 'detached', timeout: 3000 });
+      await other.page.locator('.h5-notice-capsule', { hasText: 'Study with the handle is on' }).waitFor({ state: 'detached', timeout: 10000 }).catch(() => {});
+      off.puts.length = 0;
+      ids = await press(true); // the mode is on: this lift switches it off
+      assert.equal(await other.page.evaluate(() => localStorage.getItem('h5-study-mode')), null, 'the second choice switches the mode off');
+      assert.deepEqual(off.puts, [], 'nothing is saved again while the setting is on');
+      assert.equal(await other.page.locator('.h5-notice-capsule', { hasText: 'Study with the handle is on' }).count(), 0, 'and no capsule');
       await other.context.close();
     }
 

@@ -993,6 +993,16 @@ async function toTerminal(page) {
       // Learn settings → Audio: each choice is saved at once.
       await page.locator('#h5-learn-settings').tap();
       await page.locator('#h5-learn-audio-card').waitFor();
+      // "Study while you wait": the two study rows have their own card with its own title, under the level and above Practice; the Practice card no longer holds them.
+      assert.equal(await page.locator('#h5-learn-study-title').textContent(), 'Study while you wait');
+      assert.equal(await page.locator('#h5-learn-study-card #h5-learn-study-with-handle').count(), 1, 'the switch is in the study card');
+      assert.equal(await page.locator('#h5-learn-study-card #h5-learn-study-start').count(), 1, 'and the start time');
+      assert.equal(await page.locator('#h5-learn-settings-card #h5-learn-study-with-handle, #h5-learn-settings-card #h5-learn-study-start').count(), 0, 'the Practice card has neither');
+      assert.deepEqual(await page.evaluate(() => {
+        const at = id => document.getElementById(id).getBoundingClientRect().top + window.scrollY;
+        const practice = [...document.querySelectorAll('h3')].find(el => el.textContent === 'Practice');
+        return [at('h5-learn-level-card') < at('h5-learn-study-title'), at('h5-learn-study-title') < practice.getBoundingClientRect().top + window.scrollY, at('h5-learn-study-card') < at('h5-learn-settings-card')];
+      }), [true, true, true], 'the study card is under the level block and above Practice');
       // Study with the handle: the row "Start after" (`study_start_s`, 5, 15, 30 or 60 s) is dim while the switch is off and saved at once ("The automatic mode" in docs/design/study-spelling.md).
       await page.locator('#h5-learn-study-start').scrollIntoViewIfNeeded();
       assert.equal(await page.locator('#h5-learn-study-with-handle').isChecked(), false);
@@ -1026,6 +1036,13 @@ async function toTerminal(page) {
       await page.locator('#h5-learn-audio-sentences').tap();
       await waitFor(async () => await page.locator('#h5-learn-audio-when button[data-value="start"]').isDisabled(), 'the choice is off with the sentences');
       await page.locator('#h5-learn-audio-sentences').tap();
+      await page.locator('#h5-learn-back').tap();
+      await page.locator('#h5-learn-mode').waitFor({ state: 'hidden' });
+      // The capsule of the fan's Study button opens the Learn settings at the study card (the link name 'settings-study'): its title is brought to the top of the page.
+      await page.evaluate(() => window.H5UI.actions.openLearn('settings-study'));
+      await page.locator('#h5-learn-study-card').waitFor();
+      await waitFor(async () => page.evaluate(() => { const r = document.getElementById('h5-learn-study-title').getBoundingClientRect(); return r.top >= 0 && r.top < 160; }), 'the study card is brought into view');
+      await shot(page, 'learn-phone-study-card.png');
       await page.locator('#h5-learn-back').tap();
       await page.locator('#h5-learn-mode').waitFor({ state: 'hidden' });
       // "When the card appears" and Slow: Fill the gap now plays at the start, slowly.

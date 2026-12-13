@@ -3,7 +3,7 @@
 // Checked: a long press on the handle opens the fan (13 + 5 buttons at the measured radii, 36 px buttons, the column 33 px from the left edge, the handle's own disc
 // replaced by the open ring, the first three uses with a legend of every label); sliding highlights the nearest button (48 px, a tick, one pill with the name and
 // where else the function lives); lifting on a button runs the page's own action (the actions are stubbed and recorded: switcher, needs, docs, commands, draft keyboard,
-// voice, upload, paste, copy, width, Esc, terminal keyboard, handle settings; Study mode, the handle's own button, opens the study bubble: the Learn setting "Study with the handle" is on in this mock and left out of the fan when it is off); the lift on the ball or on empty space cancels with no action; Scroll, Mouse and Move are
+// voice, upload, paste, copy, width, Esc, terminal keyboard, handle settings; Study mode, the handle's own button, opens the study bubble: the Learn setting "Study with the handle" is on in this mock; with it off the button is still in the fan, and it is left out only when the Learn app is off or an older server has no such setting); the lift on the ball or on empty space cancels with no action; Scroll, Mouse and Move are
 // chosen by staying 300 ms (a lift earlier closes the fan) and the same touch carries on as that tool (the terminal scrolls, the ball comes out under the finger, the
 // handle is carried and placed); Hide the handle hides it with an Undo capsule and the More menu switch brings it back; the switch "Long press shows all actions" off
 // keeps today's long press (the handle is picked up to move it); Handle settings opens the More menu where the options are; with the on-screen keyboard open
@@ -18,7 +18,7 @@ const ORIGIN = 'https://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
 const SHOTS = process.env.H5_SHOT_DIR;
 
-async function openPage(browser, { touch = true, viewport = { width: 390, height: 844 }, storage = {}, studyOn = true } = {}) {
+async function openPage(browser, { touch = true, viewport = { width: 390, height: 844 }, storage = {}, studyOn = true, learnOn = true, noStudyField = false } = {}) {
   const context = await browser.newContext({ viewport, reducedMotion: 'no-preference', ...(touch ? { isMobile: true, hasTouch: true } : {}), deviceScaleFactor: SHOTS ? 3 : 1 });
   const page = await context.newPage();
   const errors = [];
@@ -50,7 +50,9 @@ async function openPage(browser, { touch = true, viewport = { width: 390, height
     if (url.pathname === '/api/tasks/1/terminals') return json([{ terminal_id: 'h5-default', title: 'Terminal 1' }]);
     if (url.pathname === '/api/oss/config') return json({ enabled: false });
     // The Learn deck of the study bubble (the Study button of the column): the setting is on (`studyOn`), nothing is due.
-    if (url.pathname === '/api/learn/settings') return json({ study_with_handle: studyOn });
+    // The Learn app on or off (`learnOn`); an older server has no `study_with_handle` in its settings (`noStudyField`).
+    if (url.pathname === '/api/learn/enabled') return json({ enabled: learnOn });
+    if (url.pathname === '/api/learn/settings') return json(noStudyField ? { collect: true } : { study_with_handle: studyOn });
     if (url.pathname === '/api/learn/queue') return json({ cards: [] });
     if (url.pathname === '/api/learn/summary') return json({ due: 0, next_due_at: null, new_left: 0, words: 0 });
     if (url.pathname === '/api/system/check-update' || url.pathname === '/api/system/update-status') return json({ status: 'up_to_date', local_version: '1.0.0' });
@@ -451,6 +453,28 @@ const EXPECTED = { // the action each lift runs: [name, ...args]
 
     assert.deepEqual(errors, [], 'no page errors on the phone');
     await context.close();
+
+    // ════════ The Study button does not depend on the Learn setting ════════
+    {
+      // [options, whether the button is in the fan]: the setting off (the first choice switches it on), the Learn app off, a server without the setting.
+      for (const [options, present, why] of [[{ studyOn: false }, true, 'the setting is off: the button is in the fan'], [{ studyOn: true }, true, 'the setting is on'], [{ learnOn: false }, false, 'the Learn app is off: no button'], [{ noStudyField: true }, false, 'a server without the setting: no button']]) {
+        const phone = await openPage(browser, { storage: { 'h5-handle-fan-opens': '3' }, ...options });
+        await openTerminal(phone.page);
+        if (options.learnOn === false) await phone.page.waitForFunction(() => window.H5UI.get().learnEnabled === false);
+        const c3 = await phone.context.newCDPSession(phone.page);
+        const at = await phone.page.evaluate(() => { const b = document.querySelector('#h5-mouse-handle .h5-mouse-handle-bar').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; });
+        await c3.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: at.x, y: at.y }] });
+        await phone.page.locator('#h5-handle-fan').waitFor({ state: 'attached', timeout: 5000 });
+        await phone.page.waitForFunction(() => document.querySelectorAll('#h5-handle-fan .h5-fan-button').length > 0);
+        const ids = await phone.page.evaluate(() => [...document.querySelectorAll('#h5-handle-fan .h5-fan-button')].map(el => el.dataset.fanButton));
+        assert.equal(ids.includes('study'), present, why);
+        assert.equal(ids.length, present ? 18 : 17, `${why}: 13 + ${present ? 5 : 4} buttons`);
+        assert.deepEqual(ids.filter(id => ['hide', 'move', 'settings', 'keyboard'].includes(id)).length, 4, 'the other four of the column stay');
+        await c3.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        assert.deepEqual(phone.errors, []);
+        await phone.context.close();
+      }
+    }
 
     // ════════ A narrow phone: 320 px ════════
     {

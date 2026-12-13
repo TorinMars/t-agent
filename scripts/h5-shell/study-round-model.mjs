@@ -45,12 +45,13 @@ export function meaningOf(zh) {
 // ── One word ──
 // { card, word, slots, tiles, placed: [{ tile, hinted }] (the letters in the slots, in order), wrong (wrong tiles so far), firstWrong ({ index, ch } of the first
 //   wrong tile: the letter slot it was tried in and the letter), shake (counts the rejected tiles: a change makes the bubble shake that tile), rejected (the
-//   tile id of the last rejected tile, until the next accepted one), hinted, gaveUp, status: 'playing' | 'done' | 'revealed' }
+//   tile id of the last rejected tile, until the next accepted one), hinted, gaveUp, status: 'playing' | 'done' | 'revealed',
+//   isNew (a new word: the card was never answered, `reps` 0 or missing; the same rule as `is_new` of the Learn practice cards; a review word otherwise) }
 export function newWord(card, random = Math.random) {
   const word = String(card.en).trim();
   const slots = slotsOf(word);
   return {
-    card, word, slots, tiles: tilesOf(word, random), placed: [], wrong: 0, firstWrong: null, shake: 0, rejected: null, hinted: false, gaveUp: false, status: 'playing',
+    card, word, slots, tiles: tilesOf(word, random), placed: [], wrong: 0, firstWrong: null, shake: 0, rejected: null, hinted: false, gaveUp: false, status: 'playing', isNew: !(Number(card.reps) > 0),
   };
 }
 

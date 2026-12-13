@@ -88,6 +88,10 @@ sent with a mistake is the word with its first wrong letter in the place it was 
   handle; `aria-label` the same; one tick; "See result" on the last word of the round: `NextButton` in `StudyBubble.jsx`, `session.nextWord()`). The answer stays in the slots, the
   grade chip and the speaker button stay. The answer was sent when the word finished, so the wait changes nothing there. (A word done after one or two wrong tiles stays
   automatic; making it wait too is a possible later change in `settle` of `study-session.mjs`.) There is no sleep in the tests: they wait for the state.
+- **New or review tag.** Each word shows a small outlined chip on the meaning line, after the part of speech: "New word" (primary hue) when the card was never answered
+  (`reps` is 0 or missing: the rule of `is_new` of the Learn practice cards; `isNew` of the word state in `newWord`), "Review word" (quiet grey) otherwise. Never red or green
+  (those mean wrong and right here); it is part of the meaning's text for the screen reader. Not on the end screen. (The texts are "New word" / "Review word" because the
+  dictionary's "Review" already means a code review.)
 - **Skipping** (the wheel spun down): the word goes to the end of the round, nothing is sent, the counter and the dots do not change; a word skipped twice leaves
   the round unanswered (it stays due; the end screen lists it as "Skipped" under "Practise again"). A word that is already answered (a right word in its pause, a
   revealed word that waits for the tap) is never skipped: the wheel down is the same as "Next word" and moves on (`skipCurrent`). **Back** (the wheel spun up): the previous word of this round,

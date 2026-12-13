@@ -150,6 +150,8 @@ function WordView({ state, view, session }) {
       <Box sx={{ mt: 1 }}>
         <Typography id="h5-study-meaning" variant="h6" component="div" sx={{ lineHeight: '28px' }}>
           {meaning.text}{meaning.pos ? <Typography component="span" variant="caption" color="text.secondary" sx={{ ml: 1 }}>{meaning.pos}</Typography> : null}
+          <Chip id="h5-study-tag" size="small" variant="outlined" color={entry.word.isNew ? 'primary' : 'default'} data-kind={entry.word.isNew ? 'new' : 'review'} label={entry.word.isNew ? t('New word') : t('Review word')}
+            sx={theme => ({ ml: 1, height: 20, verticalAlign: 'middle', whiteSpace: 'nowrap', '& .MuiChip-label': { px: 0.75, ...theme.typography.caption, lineHeight: '18px' }, ...(entry.word.isNew ? {} : { color: 'text.secondary', borderColor: 'divider' }) })} />
         </Typography>
         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', minHeight: 32 }}>
           <Typography id="h5-study-phonetic" variant="body2" color="text.secondary" sx={{ fontFamily: 'inherit' }}>{entry.card.phonetic}</Typography>

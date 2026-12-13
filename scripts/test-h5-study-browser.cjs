@@ -18,7 +18,8 @@ const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 't
 const SHOTS = process.env.H5_SHOT_DIR;
 const ZH = '\u9650\u6d41'; // a Chinese meaning, escaped: the source has no Chinese characters
 
-const card = (id, en, phonetic = '/x/') => ({ id, kind: 'word', en, zh: `v. ${ZH}`, phonetic, due_at: '2026-01-01T00:00:00.000Z', reps: 1, suspended: false });
+// `reps`: how many times the card was answered (0 or null = no field: a new word, more: a review word, the tag of the bubble)
+const card = (id, en, phonetic = '/x/', reps = 1) => ({ id, kind: 'word', en, zh: `v. ${ZH}`, phonetic, due_at: '2026-01-01T00:00:00.000Z', ...(reps === null ? {} : { reps }), suspended: false });
 const DECK = () => [card(1, 'cache', '/kæʃ/'), card(2, 'token'), card(3, 'retry'), card(4, 'queue'), card(5, 'mutex')];
 
 async function openPage(browser, learn, { viewport = { width: 390, height: 844 } } = {}) {
@@ -315,6 +316,8 @@ const newLearn = (over = {}) => ({ on: true, puts: [], putFail: false, deck: DEC
     assert.ok(first, 'the word is one of the deck');
     assert.equal(w.counter, '1 / 5');
     assert.equal(w.meaning.includes('\u9650\u6d41'), true, 'the Chinese meaning');
+    assert.equal(await page.locator('#h5-study-tag').innerText(), 'Review word', 'an answered card (reps 1) is a review word');
+    assert.equal(await page.locator('#h5-study-meaning').evaluate(el => el.textContent.includes('Review word')), true, 'the tag is read with the meaning');
     assert.equal(w.letters.length, first.length, 'one slot for each letter');
     assert.deepEqual(w.tiles.map(tile => tile.ch).sort(), [...first].sort(), 'the word\'s own letters, no decoys');
     assert.equal(await page.locator('#h5-study-dots, .h5-study-dots i').count(), 5, 'five dots');
@@ -497,10 +500,20 @@ const newLearn = (over = {}) => ({ on: true, puts: [], putFail: false, deck: DEC
 
     // ── Another round, the reopened bubble, fewer than five due ──
     learn.answers.length = 0;
-    learn.deck = [card(11, 'cache'), card(12, 'token')];
+    learn.deck = [card(11, 'cache', '/x/', 0), card(12, 'token', '/x/', null)]; // reps 0 and no reps at all: new words
     await openStudy();
     await page.locator('#h5-study-meaning').waitFor({ state: 'visible', timeout: 5000 });
     assert.equal((await word()).counter, '1 / 2');
+    assert.equal(await page.locator('#h5-study-tag').innerText(), 'New word', 'reps 0: a new word');
+    {
+      // On the part-of-speech line: one line, not larger than the part of speech, and in neither of the colours of right and wrong.
+      const tag = await page.locator('#h5-study-tag').boundingBox();
+      const meaning = await page.locator('#h5-study-meaning').boundingBox();
+      assert.ok(tag.height <= 24 && tag.y >= meaning.y - 1 && tag.y + tag.height <= meaning.y + meaning.height + 1, `the tag stays on the meaning line (${JSON.stringify(tag)} in ${JSON.stringify(meaning)})`);
+      assert.equal(await page.locator('#h5-study-tag').getAttribute('data-kind'), 'new');
+      assert.ok(meaning.height <= 32, `the meaning keeps one line (${meaning.height})`);
+      await shot('new-word-tag');
+    }
     // Closing and opening again at the same word, with the letters kept.
     let wd = await current();
     await tapTile(wd[0]);
@@ -513,6 +526,7 @@ const newLearn = (over = {}) => ({ on: true, puts: [], putFail: false, deck: DEC
     await spellWith(wd.slice(2));
     await nextWord(sorted(wd));
     assert.equal(await page.evaluate(() => document.getElementById('h5-study-counter').textContent), '2 / 2');
+    assert.equal(await page.locator('#h5-study-tag').innerText(), 'New word', 'a card without reps is a new word too');
     wd = await current();
     await spellWith(wd);
     await page.waitForFunction(() => document.getElementById('h5-study-end'), null, { timeout: 6000 });

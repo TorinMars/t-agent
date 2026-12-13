@@ -4578,6 +4578,8 @@ I18n.add({
   "Next card due in {1}": "下一张卡片 {1}后到期",
   "Another round": "再来一轮",
   "See result": "查看结果",
+  "New word": "新词",
+  "Review word": "复习词",
   "Next word in {1}": "下一个词 {1}后到期",
   "Nothing due right now": "现在没有到期的词",
   "On. Tap to switch it off": "已开启。点按可关闭",

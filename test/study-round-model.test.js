@@ -297,3 +297,19 @@ test('needsTap: only a word whose answer was shown waits for the person; a right
   const skipped = model.skipCurrent(round);
   assert.deepEqual([model.current(skipped).card.id, skipped.entries[0].skips, skipped.entries[0].left, skipped.order], ['dog', 0, false, [0, 1]], 'moved on: no skip counted, order kept');
 });
+
+test('isNew: a word never answered (reps 0 or missing) is new, an answered one (reps above 0) is a review word; the tag stays with the word through the round', async () => {
+  const model = await load('study-round-model.mjs');
+  const make = extra => model.newWord({ ...card('cat'), ...extra }, seeded(5));
+  assert.equal(make({ reps: 0 }).isNew, true, 'reps 0');
+  assert.equal(make({}).isNew, true, 'no reps field');
+  assert.equal(make({ reps: null }).isNew, true, 'reps null');
+  assert.equal(make({ reps: 1 }).isNew, false, 'reps 1');
+  assert.equal(make({ reps: 7 }).isNew, false, 'reps 7');
+  // The flag is part of the word's state: playing, finishing and putting the round aside keep it.
+  let round = model.newRound([{ ...card('cat'), reps: 0 }, { ...card('dog'), reps: 3 }], seeded(6));
+  assert.deepEqual(round.entries.map(entry => entry.word.isNew), [true, false]);
+  round = model.updateCurrent(round, model.giveUp);
+  assert.equal(model.current(round).word.isNew, true, 'kept after the answer is shown');
+  assert.deepEqual(JSON.parse(JSON.stringify(round)).entries.map(entry => entry.word.isNew), [true, false], 'plain data');
+});

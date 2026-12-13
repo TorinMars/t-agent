@@ -484,3 +484,4 @@ One line per release, added by `scripts/release.js`. Older notes are in `git log
 > v2.261.15 Study spelling close-out: the decisions on the prototype's questions, what is not built and the hand-off notes are written down, and two error messages of the study bubble get their Chinese text
 > v2.261.16 The Study button is always in the handle's fan: choosing it with the Learn setting off switches it on and opens the bubble; the study switch has its own card in the Learn settings and the Settings search finds it
 > v2.261.17 Study bubble: a word whose answer was shown waits for the Next word tap instead of moving on by itself, and each word is tagged New word or Review word
+> v2.261.18 Study bubble: the speaker shows from the start and each word reads 3 times when it appears, a device without speech synthesis (the Android app) uses the server voice, the bubble sits at a fixed place that a long press moves, plus a stable vpn-core download test

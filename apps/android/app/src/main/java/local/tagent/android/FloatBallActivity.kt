@@ -6,6 +6,7 @@ import android.content.Intent
 import android.graphics.Canvas
 import android.graphics.ColorFilter
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.drawable.Drawable
 import android.os.Build
@@ -22,7 +23,6 @@ import com.google.android.material.slider.Slider
 import local.tagent.android.core.Area
 import local.tagent.android.core.BallGestures
 import local.tagent.android.core.BallPart
-import local.tagent.android.core.BallSize
 import local.tagent.android.core.BallStatus
 import local.tagent.android.core.EdgeParts
 import local.tagent.android.core.FloatBallSettings
@@ -30,7 +30,12 @@ import local.tagent.android.core.GestureAction
 import local.tagent.android.core.GestureAssignment
 import local.tagent.android.core.GestureSlot
 import local.tagent.android.core.LastPick
+import local.tagent.android.core.LensLook
+import local.tagent.android.core.LensSide
+import local.tagent.android.core.LinePage
 import local.tagent.android.core.LineLook
+import local.tagent.android.core.LineSettings
+import local.tagent.android.core.PageSize
 import local.tagent.android.core.PartLook
 import local.tagent.android.core.StatusScreen
 import local.tagent.android.core.Unavailable
@@ -38,12 +43,13 @@ import local.tagent.android.core.way
 import kotlin.math.roundToInt
 
 /**
- * App settings › Floating ball ("Settings" in docs/design/android-floating-ball.md): what the ball is, the state of its accessibility service with "Open
- * settings", the Android 13 hint, the capabilities the tool's screenshots need, "Show the ball", the status on the edge (its switch, the state in words
- * and its two colours), the gestures (a summary made from the assignment, one row per slot with a single-choice dialog, the long press as a fixed row),
- * "Touch and distances" (the edge line's touch box and the long swipe's distances, a slider dialog each; "Reset to defaults"), and what the tool's last
- * selection found ("Last selection"). Built again whenever the screen comes back (the person turns the service on in Android's settings) and after each
- * change of a gesture; the state in words follows each change while the screen is shown ([BallStatusWatch]).
+ * App settings › Floating ball ("Settings page (2026-12-13)" in docs/design/android-floating-ball.md): what the line is, the state of its accessibility
+ * service with "Open settings", the Android 13 hint, the capabilities the tool's screenshots need, "Show the line", the status on the edge (its switch, the
+ * state in words and its two colours, drawn as pieces of the line), the gestures (a summary made from the assignment with a small lens, one row per slot
+ * with a single-choice dialog, the long press as a fixed row), "Touch and distances" (the line's touch box, its inset and the three long pulls, a slider
+ * dialog each; "Reset to defaults"), and what the tool's last selection found ("Last selection"). Everything it reads and writes of the line goes through
+ * [LineSettings] and [LinePage] (the migrations of the older keys are theirs). Built again whenever the screen comes back (the person turns the service on in
+ * Android's settings) and after each change of a gesture; the state in words follows each change while the screen is shown ([BallStatusWatch]).
  */
 class FloatBallActivity : SettingsScreen() {
     override val screenTitle = R.string.settings_float_ball
@@ -67,7 +73,7 @@ class FloatBallActivity : SettingsScreen() {
 
     private fun build() {
         list.removeAllViews()
-        row(getString(R.string.settings_float_ball_intro), null)
+        row(getString(R.string.settings_float_line_intro), null)
         val on = accessibilityServiceOn(FloatBallService::class.java.name)
         val granted = if (on) AccessibilityState.capabilities(this, FloatBallService::class.java.name) ?: 0 else 0
         actionRow(getString(R.string.settings_skip_state), getString(if (on) R.string.settings_skip_state_on else R.string.settings_skip_state_off), R.string.settings_skip_open) {
@@ -91,6 +97,7 @@ class FloatBallActivity : SettingsScreen() {
             }
         }
         val settings = FloatBallSettings(PrefsStore(this, FloatBallSettings.PREFS))
+        val line = LineSettings(PrefsStore(this, FloatBallSettings.PREFS))
         switchRow(getString(R.string.settings_float_ball_show), getString(R.string.settings_float_ball_show_detail), settings.show) { toggle ->
             settings.show = toggle.isChecked
             FloatBallHub.settingsChanged()
@@ -122,7 +129,7 @@ class FloatBallActivity : SettingsScreen() {
         statusBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }.also { list.addView(it) }
         buildStatus()
         legend()
-        // What each look means, each with a small drawing of the ball with all three arcs in that look.
+        // What each look means, each with a small drawing of the line with all three segments in that look.
         for ((look, title, detail) in listOf(
             Triple(PartLook.WORKING, R.string.settings_float_ball_edge_on, R.string.settings_float_ball_edge_on_detail),
             Triple(PartLook.TRYING, R.string.settings_float_ball_edge_orange, R.string.settings_float_ball_edge_orange_detail),
@@ -130,11 +137,11 @@ class FloatBallActivity : SettingsScreen() {
             Triple(PartLook.OFF, R.string.settings_float_ball_edge_off, R.string.settings_float_ball_edge_off_detail),
         )) {
             val item = row(getString(title), getString(detail))
-            item.icon.setImageDrawable(LookIcon(EdgeParts.all(look)))
+            item.icon.setImageDrawable(LineIcon(EdgeParts.all(look)))
             item.icon.visibility = View.VISIBLE
         }
         gestures(settings, on && granted and AccessibilityServiceInfo.CAPABILITY_CAN_TAKE_SCREENSHOT != 0)
-        sizes(settings)
+        sizes(settings, line)
         // What the last press of the select tool found and what its read cost ("Last selection" in the design document): in this
         // process's memory only, numbers and the app's package, never the screen's text. Copy puts it on the clipboard for a bug report.
         val last = LastPick.report
@@ -148,9 +155,10 @@ class FloatBallActivity : SettingsScreen() {
     }
 
     /**
-     * The gestures ("Gestures" in docs/design/android-floating-ball.md): what the ball does now in short lines (made from the assignment), one row per
-     * slot (the gesture, and its action or why this phone cannot do it), the long press as a fixed row, and "Reset to defaults". A change takes effect at
-     * the ball's next touch (the service reads the assignment at each one) and is told to the running ball.
+     * The gestures ("Gestures" in docs/design/android-floating-ball.md): what the line does now in short lines (made from the assignment, with a small
+     * lens), one row per slot (the gesture, and its action or why this phone cannot do it; "Pull out and hold" also says what it does or that with None there
+     * is no pull-out stage), the long press as a fixed row, and "Reset to defaults". A change takes effect at the line's next touch (the service reads the
+     * assignment at each one) and is told to the running ball.
      */
     private fun gestures(settings: FloatBallSettings, canScreenshot: Boolean) {
         section(R.string.settings_float_ball_gestures)
@@ -173,45 +181,55 @@ class FloatBallActivity : SettingsScreen() {
             hints.view.isClickable = false
         }
         row(getString(R.string.settings_float_ball_summary), summary(now, fan)).icon.apply {
-            setImageDrawable(LookIcon(null))
+            setImageDrawable(LensIcon())
             visibility = View.VISIBLE
         }
         for (slot in GestureSlot.entries) {
             val action = now[slot]
             val why = BallGestures.unavailable(action, Build.VERSION.SDK_INT, canScreenshot)
-            val words = getString(settingWords(action)) + (why?.let { " · " + getString(reasonOf(it)) } ?: "")
+            var words = getString(settingWords(action)) + (why?.let { " · " + getString(reasonOf(it)) } ?: "")
+            if (slot == GestureSlot.HOLD) words += "\n" + getString(holdHelp(action))
             val item = row(getString(slotName(slot)), words) { choose(settings, slot, canScreenshot) }
             MouseView.iconOf(action)?.let { withIcon(item, it) }
         }
-        row(getString(R.string.gesture_slot_long_press), getString(if (fan) R.string.gesture_show_all_actions else R.string.gesture_move_ball))
+        row(getString(R.string.gesture_slot_long_press), getString(if (fan) R.string.gesture_show_all_actions else R.string.settings_float_line_place))
+    }
+
+    /** What "Pull out and hold" says under its action: the ball comes out after the long pull, or with None there is no pull-out stage ([LinePage.holdHelp]). */
+    private fun holdHelp(action: GestureAction): Int = when (LinePage.holdHelp(action)) {
+        LinePage.HoldHelp.PULLS_OUT -> R.string.settings_float_line_hold_pulls_out
+        LinePage.HoldHelp.NO_PULL_OUT -> R.string.settings_float_line_hold_none
     }
 
     /**
-     * "Touch and distances" ("Settings" in docs/design/android-floating-ball.md): the edge line's touch box (width and height) and the long swipe's
-     * distance in each way, one row each with its value, a slider dialog, and "Reset to defaults" (the gestures' too). A change takes effect at the ball's
-     * next touch (the line's box at once) and is told to the running ball.
+     * "Touch and distances" ("Settings page (2026-12-13)" in docs/design/android-floating-ball.md): the line's touch box (width and height), its inset and
+     * the long pull in each of the three ways ([LinePage.SIZES]), one row each with its value, a slider dialog, and "Reset to defaults" (the gestures' too).
+     * A change takes effect at the line's next touch (the box and the inset at once) and is told to the running ball.
      */
-    private fun sizes(settings: FloatBallSettings) {
+    private fun sizes(settings: FloatBallSettings, line: LineSettings) {
         section(R.string.settings_float_ball_sizes)
-        for (size in BallSize.entries) {
-            row(getString(sizeName(size)), getString(R.string.settings_float_ball_size_value, settings.size(size))) { chooseSize(settings, size) }
+        for (size in LinePage.SIZES) {
+            var words = getString(R.string.settings_float_ball_size_value, size.read(settings, line))
+            if (size == PageSize.INSET) words += "\n" + getString(R.string.settings_float_line_inset_help)
+            row(getString(sizeName(size)), words) { chooseSize(settings, line, size) }
         }
         row(getString(R.string.settings_float_ball_reset), null) {
             settings.resetGestures()
-            settings.resetSizes()
+            LinePage.resetSizes(settings, line)
             FloatBallHub.settingsChanged()
             build()
         }
     }
 
     /**
-     * The dialog of one size (MD2: title, the value, a slider with the size's range and step, "Default" at the start, Cancel and OK at the end). OK stores the
+     * The dialog of one size (MD2: title, the value, a slider with the size's range and step, "Default" at the start, Cancel and OK). OK stores the
      * value and tells the running ball. While the dialog is open the ball shows what the size measures ([FloatBallHub.showMeasure]): the outline of the
-     * line's touch box, or for a long distance a line of the swipe's length from the ball, which comes out of the line for it; it follows the slider
-     * (the value is stored as it moves and put back at Cancel), so the person sees what they choose. Where the screen's edge is near, a long distance
-     * says how much a swipe from the ball really needs.
+     * line's touch box (also for the inset), or for a long pull a line of its length from the line; it follows the slider (the value is stored as it
+     * moves and put back at Cancel), so the person sees what they choose. Under the slider: for a long pull how much a pull really needs where the screen's
+     * edge is near, and where the ball comes out (a note, not a setting: [LinePage.pullOutNote], none while "Pull out and hold" is None); for the inset
+     * what it is for.
      */
-    private fun chooseSize(settings: FloatBallSettings, size: BallSize) {
+    private fun chooseSize(settings: FloatBallSettings, line: LineSettings, size: PageSize) {
         val value = TextView(this).apply {
             setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Headline6)
             gravity = Gravity.CENTER_HORIZONTAL
@@ -220,30 +238,41 @@ class FloatBallActivity : SettingsScreen() {
             valueFrom = size.min.toFloat()
             valueTo = size.max.toFloat()
             stepSize = size.step.toFloat()
-            this.value = settings.size(size).toFloat()
+            this.value = size.read(settings, line).toFloat()
             labelBehavior = LabelFormatter.LABEL_GONE
             contentDescription = getString(sizeName(size))
         }
-        // Under the slider: what a swipe from the ball needs where the screen's edge shortens the distance (only for a long distance, only while the ball is shown).
+        // Under the slider: what a pull needs where the screen's edge shortens the distance (only for a long pull, only while the line is shown).
         val near = TextView(this).apply {
             setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Body2)
             gravity = Gravity.CENTER_HORIZONTAL
-            visibility = if (size.way != null && FloatBallHub.reachDp(size, size.default) != null) View.INVISIBLE else View.GONE
+            visibility = if (size.isPull && FloatBallHub.reachDp(size.measure, size.default) != null) View.INVISIBLE else View.GONE
+        }
+        // Where the ball comes out (a long pull) or what the inset is for: plain supporting text.
+        val hold = settings.gestures[GestureSlot.HOLD]
+        val support = TextView(this).apply {
+            setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Body2)
+            gravity = Gravity.CENTER_HORIZONTAL
+            visibility = if (size.isPull && LinePage.pullOutNote(hold, size.default) == null || !size.isPull && size != PageSize.INSET) View.GONE else View.VISIBLE
+            if (size == PageSize.INSET) text = getString(R.string.settings_float_line_inset_help)
         }
         fun show() {
             val chosen = slider.value.roundToInt()
             value.text = getString(R.string.settings_float_ball_size_value, chosen)
-            val needed = FloatBallHub.reachDp(size, chosen)
+            if (size.isPull) {
+                LinePage.pullOutNote(hold, chosen)?.let { support.text = getString(R.string.settings_float_line_pull_out, it) }
+            }
             if (near.visibility != View.GONE) {
+                val needed = FloatBallHub.reachDp(size.measure, chosen)
                 val shortened = needed != null && needed < chosen
                 near.text = if (shortened) getString(R.string.settings_float_ball_near_edge, needed) else ""
                 near.visibility = if (shortened) View.VISIBLE else View.INVISIBLE
             }
         }
-        val original = settings.size(size)
+        val original = size.read(settings, line)
         var confirmed = false
         slider.addOnChangeListener { _, _, _ ->
-            settings.setSize(size, slider.value.roundToInt())
+            size.write(settings, line, slider.value.roundToInt())
             FloatBallHub.settingsChanged()
             show()
         }
@@ -254,6 +283,7 @@ class FloatBallActivity : SettingsScreen() {
             addView(value)
             addView(slider)
             addView(near)
+            addView(support)
         }
         val dialog = MaterialAlertDialogBuilder(this)
             .setTitle(sizeName(size))
@@ -262,16 +292,16 @@ class FloatBallActivity : SettingsScreen() {
             .setNegativeButton(R.string.cancel, null)
             .setPositiveButton(R.string.ok) { _, _ ->
                 confirmed = true
-                settings.setSize(size, slider.value.roundToInt())
+                size.write(settings, line, slider.value.roundToInt())
                 FloatBallHub.settingsChanged()
                 build()
             }
             .create()
-        FloatBallHub.showMeasure(size)
+        FloatBallHub.showMeasure(size.measure)
         dialog.setOnDismissListener {
             FloatBallHub.showMeasure(null)
             if (!confirmed) {
-                settings.setSize(size, original)
+                size.write(settings, line, original)
                 FloatBallHub.settingsChanged()
             }
         }
@@ -280,13 +310,13 @@ class FloatBallActivity : SettingsScreen() {
         dialog.getButton(DialogInterface.BUTTON_NEUTRAL).setOnClickListener { slider.value = size.default.toFloat() }
     }
 
-    private fun sizeName(size: BallSize): Int = when (size) {
-        BallSize.LINE_WIDTH -> R.string.settings_float_ball_line_width
-        BallSize.LINE_HEIGHT -> R.string.settings_float_ball_line_height
-        BallSize.LONG_LEFT -> R.string.settings_float_ball_long_left
-        BallSize.LONG_RIGHT -> R.string.settings_float_ball_long_right
-        BallSize.LONG_UP -> R.string.settings_float_ball_long_up
-        BallSize.LONG_DOWN -> R.string.settings_float_ball_long_down
+    private fun sizeName(size: PageSize): Int = when (size) {
+        PageSize.LINE_WIDTH -> R.string.settings_float_ball_line_width
+        PageSize.LINE_HEIGHT -> R.string.settings_float_ball_line_height
+        PageSize.INSET -> R.string.settings_float_line_inset
+        PageSize.LONG_SIDE -> R.string.settings_float_line_long_side
+        PageSize.LONG_UP -> R.string.settings_float_ball_long_up
+        PageSize.LONG_DOWN -> R.string.settings_float_ball_long_down
     }
 
     /** The single-choice dialog of a slot: its actions, those this phone cannot do disabled with the reason; a choice takes effect at once. */
@@ -340,7 +370,7 @@ class FloatBallActivity : SettingsScreen() {
         if (a[GestureSlot.HOLD] != GestureAction.NONE) lines += getString(R.string.gesture_slot_hold) + ": " + words(a[GestureSlot.HOLD])
         lane(R.string.gesture_lane_up, GestureSlot.UP_SHORT, GestureSlot.UP_LONG)
         lane(R.string.gesture_lane_down, GestureSlot.DOWN_SHORT, GestureSlot.DOWN_LONG)
-        lines += getString(R.string.gesture_slot_long_press) + ": " + getString(if (fan) R.string.gesture_show_all_actions else R.string.gesture_move_ball)
+        lines += getString(R.string.gesture_slot_long_press) + ": " + getString(if (fan) R.string.gesture_show_all_actions else R.string.settings_float_line_place)
         return lines.joinToString("\n")
     }
 
@@ -368,13 +398,13 @@ class FloatBallActivity : SettingsScreen() {
                 now.problems.isEmpty() -> {
                     val words = now.parts.joinToString(" · ") { BallStatusWatch.words(this, it) }
                     row(getString(R.string.settings_float_ball_status), getString(R.string.settings_float_ball_status_working, words)).icon.apply {
-                        setImageDrawable(LookIcon(EdgeParts.all(PartLook.WORKING)))
+                        setImageDrawable(LineIcon(EdgeParts.all(PartLook.WORKING)))
                         visibility = View.VISIBLE
                     }
                 }
                 else -> for (part in now.problems) {
                     val item = row(getString(R.string.settings_float_ball_status), BallStatusWatch.words(this, part)) { open(part.screen) }
-                    item.icon.setImageDrawable(LookIcon(EdgeParts.only(part.part, PartLook.of(part.level))))
+                    item.icon.setImageDrawable(LineIcon(EdgeParts.only(part.part, PartLook.of(part.level))))
                     item.icon.visibility = View.VISIBLE
                 }
             }
@@ -445,17 +475,21 @@ class FloatBallActivity : SettingsScreen() {
     }
 
     /**
-     * The look of the ball as a row's 24 dp icon: the ball at 3/4 size (24 dp) at its rest opacity with the ring of [parts] (null: the plain ring), drawn by the ball's own
-     * code ([BallView.drawBall]).
+     * The line as a row's 24 dp icon: the line with the segments of [parts] (null: the plain bar), its height fitted to the icon, drawn by the line's own code
+     * ([BallView.drawLine]).
      */
-    private inner class LookIcon(private val parts: EdgeParts?) : Drawable() {
+    private inner class LineIcon(private val parts: EdgeParts?) : Drawable() {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val size = dp(24)
 
         override fun draw(canvas: Canvas) {
-            val scale = resources.displayMetrics.density * 0.75f
-            val fill = BallView.withAlpha(BallView.DISC, BallView.REST_ALPHA)
-            BallView.drawBall(this@FloatBallActivity, canvas, paint, bounds.exactCenterX(), bounds.exactCenterY(), scale, fill, parts)
+            // px per dp such that the bar and its two outlines fill the icon's height.
+            val scale = bounds.height() / (LineLook.HEIGHT_DP + 2 * LineLook.OUTLINE_DP)
+            val w = LineLook.WIDTH_DP * scale
+            val h = LineLook.HEIGHT_DP * scale
+            val left = bounds.exactCenterX() - w / 2f
+            val top = bounds.exactCenterY() - h / 2f
+            BallView.drawLine(this@FloatBallActivity, canvas, paint, Area(left, top, left + w, top + h), scale, parts)
         }
 
         override fun getIntrinsicWidth() = size
@@ -466,8 +500,61 @@ class FloatBallActivity : SettingsScreen() {
         override fun getOpacity() = PixelFormat.TRANSLUCENT
     }
 
+    /**
+     * The Back lens as a row's 24 dp icon: the lens of the armed stage at the left edge of the icon (the bell of [LensLook.profile] drawn flatter and a
+     * little shallower so it reads at this size, [LENS_SCALE_X] across and [LENS_SCALE_Y] along the edge) with the white Back chevron on it ([LensLook.chevron]).
+     */
+    private inner class LensIcon : Drawable() {
+        private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = LensLook.FILL }
+        private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            color = LensLook.WHITE
+        }
+        private val lens = Path()
+        private val chevron = Path()
+        private val size = dp(24)
+
+        override fun draw(canvas: Canvas) {
+            val density = resources.displayMetrics.density
+            val half = bounds.height() / density / 2f
+            // The lens in the icon's own dp: x from the icon's left edge, y from its middle; the bell is cut at the icon's top and bottom.
+            val points = LensLook.profile(LensSide.LEFT, 0f, 0f, LensLook.PEAK_DP, LensLook.SIGMA_DP, -half / LENS_SCALE_Y, half / LENS_SCALE_Y)
+            lens.reset()
+            var i = 0
+            while (i < points.size) {
+                val x = bounds.left + points[i] * LENS_SCALE_X * density
+                val y = bounds.exactCenterY() + points[i + 1] * LENS_SCALE_Y * density
+                if (i == 0) lens.moveTo(x, y) else lens.lineTo(x, y)
+                i += 2
+            }
+            lens.close()
+            canvas.drawPath(lens, fill)
+            val c = LensLook.chevron(LensSide.LEFT, 0f, 0f, LensLook.PEAK_DP * LENS_SCALE_X, scale = LENS_CHEVRON_SCALE)
+            chevron.reset()
+            chevron.moveTo(bounds.left + c[0] * density, bounds.exactCenterY() + c[1] * density)
+            chevron.lineTo(bounds.left + c[2] * density, bounds.exactCenterY() + c[3] * density)
+            chevron.lineTo(bounds.left + c[4] * density, bounds.exactCenterY() + c[5] * density)
+            stroke.strokeWidth = LensLook.CHEVRON_STROKE_DP * LENS_CHEVRON_SCALE * density
+            canvas.drawPath(chevron, stroke)
+        }
+
+        override fun getIntrinsicWidth() = size
+        override fun getIntrinsicHeight() = size
+        override fun setAlpha(alpha: Int) { fill.alpha = alpha; stroke.alpha = alpha }
+        override fun setColorFilter(colorFilter: ColorFilter?) { fill.colorFilter = colorFilter; stroke.colorFilter = colorFilter }
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity() = PixelFormat.TRANSLUCENT
+    }
+
     private companion object {
         /** The legend draws the edge line this many times larger than it is. */
         const val LEGEND_SCALE = 3
+
+        /** The small lens drawing squeezes the lens to fit a 24 dp icon: its depth and its height (along the edge) are this fraction of the real lens; the chevron is this big. */
+        const val LENS_SCALE_X = 0.45f
+        const val LENS_SCALE_Y = 0.125f
+        const val LENS_CHEVRON_SCALE = 0.5f
     }
 }

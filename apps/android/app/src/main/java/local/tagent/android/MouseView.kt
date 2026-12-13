@@ -231,7 +231,7 @@ class RegionLook(context: Context) {
 }
 
 /**
- * The look of the element under the cursor ("Hover, lock, card" in docs/design/android-floating-ball.md): the hover is a 1.5 dp primary outline; the
+ * The look of the element under the cursor ("The select-and-capture tool" in docs/design/android-floating-ball.md): the hover is a 1.5 dp primary outline; the
  * locked element is a low tint of primary with a 2 dp edge and, at its top-right corner, a 20 dp badge in the notice colour telling its kind ("A" for
  * text, a picture glyph for an element without text).
  */

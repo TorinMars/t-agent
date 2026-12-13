@@ -224,7 +224,7 @@ test('the content: the fixed order, 13 + 5, and what the page, the engine or the
   assert.equal(ARC_ITEMS.length, 13);
   assert.equal(COLUMN_ITEMS.length, 5, 'five buttons: Study mode is the third');
   assert.deepEqual(flatItems(full).map(i => i.id).length, 18);
-  // Study mode is left out (not greyed) while the Learn setting is off; the other four stay.
+  // Study mode is left out (not greyed) only while the Learn app is off or its settings lack the field (`study` false); with the setting off it is there (the first choice switches it on).
   assert.deepEqual(fanContent({ ...all, study: false }).column.map(i => i.id), ['hide', 'move', 'settings', 'keyboard']);
   // The Study button is the switch of the automatic mode: marked `on` with its note while it is switched on, the same record as before while it is off.
   const off = fanContent(all).column.find(i => i.id === 'study');
@@ -257,7 +257,7 @@ test('the actions: each button runs the page\'s own action, read at the lift, an
   const doc = { getElementById: id => (id === 'h5-voice' ? voice : id === 'h5-image-picker' ? {} : null), documentElement: { hasAttribute: () => false } };
   const env = fanEnv(ui, doc);
   assert.deepEqual(env, { touch: true, sessions: true, needs: true, docs: true, commands: true, voice: true, upload: true, copy: true, width: true, study: false, studyOn: false });
-  assert.equal(fanEnv(ui, doc, { study: true }).study, true, 'Study mode: the Learn setting is on');
+  assert.equal(fanEnv(ui, doc, { study: true }).study, true, 'Study mode: the learning settings have the field (the setting itself may be off)');
   assert.equal(fanEnv(ui, doc, { study: true, studyOn: true }).studyOn, true, 'Study mode: the button is switched on');
   assert.equal(fanEnv({ actions, get: () => ({ input: 'touch', learnEnabled: false }) }, doc, { study: true }).study, false, 'the Learn app is off: no Study mode');
   assert.equal(runFan(ui, 'study', doc), false, 'Study mode is the handle\'s own button (MouseBall.jsx), not a page action');

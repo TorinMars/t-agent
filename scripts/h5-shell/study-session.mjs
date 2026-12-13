@@ -36,7 +36,9 @@ export function createStudySession(deps) {
   let timer = 0;
   let loads = 0;
   let readAt = 0;
+  let reading = null; // the read of the settings that is running (a promise), or null
   let todayAt = 0;
+  let choosing = false; // the setting is being saved by `choose`
   const sent = new Map(); // entry index -> { tries, done }
   let sending = Promise.resolve();
 
@@ -175,17 +177,23 @@ export function createStudySession(deps) {
     // when a finger touches it (the long press takes 500 ms, so the answer is there when the fan opens) and never more than once in REFRESH_MS, so a page that
     // never uses the fan reads nothing.
     // `shared`: the first read of a page load goes through `deps.sharedSettings` (the page's one read of the settings, learn-collect.js), so Study adds no request of its own.
-    async refreshSettings(shared = false) {
+    // A read that is running is shared: a second caller (the fan's Study button chosen before the answer is there, `choose`) waits for it instead of asking again.
+    // `force`: read now even within REFRESH_MS (only `choose` with nothing known after a failed read).
+    refreshSettings(shared = false, force = false) {
+      if (reading) return reading;
       const at = Date.now();
-      if (at - readAt < REFRESH_MS) return;
+      if (!force && at - readAt < REFRESH_MS) return Promise.resolve();
       readAt = at;
-      try {
-        const data = shared && deps.sharedSettings ? await deps.sharedSettings() : await deps.api('GET', '/api/learn/settings');
-        if (data && typeof data === 'object') {
-          emit({ settings: { enabled: data.study_with_handle === true, values: data } });
-          if (data.study_with_handle === true) void refreshToday();
-        }
-      } catch { /* the setting stays as it was known */ }
+      reading = (async () => {
+        try {
+          const data = shared && deps.sharedSettings ? await deps.sharedSettings() : await deps.api('GET', '/api/learn/settings');
+          if (data && typeof data === 'object') {
+            emit({ settings: { enabled: data.study_with_handle === true, values: data } });
+            if (data.study_with_handle === true) void refreshToday();
+          }
+        } catch { /* the setting stays as it was known */ }
+      })().finally(() => { reading = null; });
+      return reading;
     },
     // The Learn page saved the settings: the fan follows at once.
     setSettings(values) {
@@ -195,6 +203,35 @@ export function createStudySession(deps) {
     },
     refreshToday: force => refreshToday(force === true),
     enabled: () => Boolean(state.settings && state.settings.enabled),
+    // The fan offers its Study button while the Learn settings are not known yet (the first long press after a page load: the read is still running or failed; optimistic)
+    // and after they were answered with the field, whether the setting is on or off. Only a server that answered without the field (an older one) has none: the button is
+    // left out, not greyed ("The entry" in docs/design/study-spelling.md).
+    available: () => !state.settings || Boolean(state.settings.values && typeof state.settings.values.study_with_handle === 'boolean'),
+    // The fan's Study button was chosen. Settings not known yet: it first waits for the read (the touch's own, or one of its own when that failed). The field missing or the
+    // read failed: the error, nothing opens. With the setting on it is the switch of the automatic mode (`toggleMode`). With the setting off the first choice turns the setting on
+    // (`deps.saveSetting({ study_with_handle: true })`: PUT /api/learn/settings, the save of the Learn settings), then the automatic mode on and the bubble open now. Answers
+    // 'toggled', 'enabled' (the setting was turned on now: the caller says so in a capsule), 'failed' (the error is shown, nothing opens) or 'none' (a save is running).
+    async choose() {
+      if (choosing) return 'none';
+      choosing = true;
+      const fail = message => { if (deps.notify) deps.notify(message ? String(message) : 'Could not turn on Study with the handle.'); return 'failed'; };
+      try {
+        if (!state.settings) await session.refreshSettings(false, true);
+        if (!session.available() || !state.settings) return fail('');
+        if (state.settings.enabled) { session.toggleMode(); return 'toggled'; }
+        let next = null;
+        try {
+          next = deps.saveSetting ? await deps.saveSetting({ study_with_handle: true }) : null;
+        } catch (failure) {
+          return fail(failure && failure.message);
+        }
+        session.setSettings(next && typeof next === 'object' && next.study_with_handle === true ? next : { ...(state.settings.values || {}), study_with_handle: true });
+        session.setMode(true);
+        return 'enabled';
+      } finally {
+        choosing = false;
+      }
+    },
 
     // The bubble: opened by the fan's Study button, closed by its close button. The round in progress stays (a reload starts a new one); opened again it carries
     // on at the same word, and a round that was finished (or never loaded) starts fresh.

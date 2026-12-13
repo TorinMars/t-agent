@@ -26,7 +26,7 @@ export const ARC_ITEMS = Object.freeze([
 ]);
 
 // The column of the handle's own buttons on the opposite edge, top to bottom. "Study mode" (the study bubble, "The entry" in docs/design/study-spelling.md) is the
-// fifth button, shown only while the Learn setting "Study with the handle" is on (`env.study`): omitted, not greyed, like every function the page lacks. Since step 2 it
+// fifth button, always there while the Learn app is on and its settings have the field "Study with the handle" (`env.study`; on or off: the first choice switches the setting on); omitted, not greyed, like every function the page lacks, when not. Since step 2 it
 // is the on/off switch of the automatic mode ("The automatic mode" in the same file): `env.studyOn` marks it `on` and says so in its note.
 export const COLUMN_ITEMS = Object.freeze([
   { id: 'hide', label: 'Hide the handle', note: 'Undo, or More, Mouse handle', group: 'handle', icon: 'fanHide' },

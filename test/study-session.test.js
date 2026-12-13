@@ -20,10 +20,15 @@ async function make(deck, extra = {}) {
   const log = { calls: [], haptics: [], notices: [], spoken: [] };
   const timers = [];
   const answered = new Set();
+  const modeKept = { on: Boolean(extra.mode) };
   const api = async (method, url, body) => {
     log.calls.push([method, url, body]);
     if (url.startsWith('/api/learn/queue')) return { cards: deck.filter(item => !answered.has(item.id)) };
-    if (url === '/api/learn/settings') return { study_with_handle: extra.on !== false, voice_engine: 'system' };
+    if (url === '/api/learn/settings') {
+      if (extra.settingsFail) throw new Error('offline');
+      if (extra.settingsGate) await extra.settingsGate;
+      return extra.noField ? { voice_engine: 'system' } : { study_with_handle: extra.on !== false, voice_engine: 'system' };
+    }
     if (url === '/api/learn/summary') return { next_due_at: extra.nextDue || null, new_left: 0, words: 12 };
     if (url === '/api/learn/new-words') return { new_left: 5 };
     const match = /^\/api\/learn\/cards\/(\d+)\/answer$/.exec(url);
@@ -37,12 +42,14 @@ async function make(deck, extra = {}) {
   const session = createStudySession({
     api, random: seeded(3), haptic: name => log.haptics.push(name), notify: text => log.notices.push(text), speak: text => log.spoken.push(text), tag: info => (info.gaveUp ? 'unknown' : 'spelling'),
     setTimer: fn => { timers.push(fn); return timers.length; }, clearTimer: id => { timers[id - 1] = null; },
+    readMode: () => modeKept.on, writeMode: on => { modeKept.on = on; },
+    saveSetting: extra.saveSetting ? async patch => extra.saveSetting(patch, log) : undefined,
   });
   const settle = () => new Promise(done => setImmediate(done));
   const fire = async () => { const pending = timers.splice(0).filter(Boolean); for (const fn of pending) fn(); await settle(); };
   const spell = word => { for (const ch of word) { const state = session.getState(); const entry = state.round.entries[state.round.order[state.round.cursor]]; const used = new Set(entry.word.placed.map(item => item.tile)); session.press(entry.word.tiles.find(tile => !used.has(tile.id) && tile.ch === ch).id); } };
   const shown = () => { const state = session.getState(); return state.round ? state.round.entries[state.round.order[state.round.cursor]] : null; };
-  return { session, log, fire, settle, spell, shown, ADVANCE_MS };
+  return { session, log, fire, settle, spell, shown, ADVANCE_MS, modeKept };
 }
 
 test('open reads the spell queue and starts a round of five; the setting is read from the Learn settings', async () => {
@@ -165,6 +172,82 @@ test('the fallback messages of the session have Chinese text in the dictionaries
   for (const file of ['i18n-zh-ui.js', 'i18n-zh-server.js', 'i18n-zh-extra.js']) vm.runInContext(fs.readFileSync(path.join(root, 'public', 'js', file), 'utf8'), sandbox);
   const source = fs.readFileSync(path.join(dir, 'study-session.mjs'), 'utf8');
   const literals = [...source.matchAll(/deps\.notify\([^;]*?: '([^']+)'\)/g)].map(match => match[1]);
-  assert.deepEqual(literals, ['Could not save your answer.', 'Could not add new words.']);
+  assert.deepEqual(literals, ['Could not save your answer.', 'Could not turn on Study with the handle.', 'Could not add new words.']);
   for (const text of literals) assert.ok(keys.has(text), `"${text}" has Chinese text in public/js/i18n-zh-ui.js`);
+});
+
+test('the Study button is offered while the learning settings have the field, on or off; the first choice with the setting off saves it, switches the mode on and opens the bubble', async () => {
+  const deck = ['cache', 'token', 'retry', 'queue', 'mutex'].map((word, index) => card(index + 1, word));
+  const saved = [];
+  const { session, log, settle, modeKept } = await make(deck, { saveSetting: patch => { saved.push(patch); return { study_with_handle: true, study_start_s: 15 }; } });
+  assert.equal(session.available(), true, 'nothing is known until the settings are read: the button is offered (optimistic)');
+  session.setSettings({ voice_engine: 'system' });
+  assert.equal(session.available(), false, 'a server that answered without the field (an older one): no button');
+  session.setSettings({ study_with_handle: false, study_start_s: 15 });
+  assert.deepEqual([session.available(), session.enabled()], [true, false], 'the setting is off and the button is there');
+  assert.equal(await session.choose(), 'enabled');
+  assert.deepEqual(saved, [{ study_with_handle: true }], 'one save of the shared Learn setting');
+  assert.deepEqual([session.enabled(), session.getState().mode, session.getState().open, modeKept.on], [true, true, true, true]);
+  await settle();
+  assert.equal(session.getState().phase, 'round');
+  assert.deepEqual(log.notices, []);
+  // With the setting on the same button is the switch of the automatic mode: nothing is saved again.
+  assert.equal(await session.choose(), 'toggled');
+  assert.deepEqual([session.getState().mode, session.getState().open, saved.length], [false, false, 1]);
+  assert.equal(await session.choose(), 'toggled');
+  assert.deepEqual([session.getState().mode, session.getState().open, saved.length], [true, true, 1]);
+});
+
+test('a failed save of the setting shows the error and opens nothing', async () => {
+  const { session, log } = await make([], { saveSetting: () => { throw new Error('Learning settings are kept on a normal computer'); } });
+  session.setSettings({ study_with_handle: false });
+  assert.equal(await session.choose(), 'failed');
+  assert.deepEqual(log.notices, ['Learning settings are kept on a normal computer']);
+  assert.deepEqual([session.enabled(), session.getState().mode, session.getState().open], [false, false, false]);
+  // A save that throws without a message says so in its own words.
+  const quiet = await make([], { saveSetting: () => { throw new Error(''); } });
+  quiet.session.setSettings({ study_with_handle: false });
+  assert.equal(await quiet.session.choose(), 'failed');
+  assert.deepEqual(quiet.log.notices, ['Could not turn on Study with the handle.']);
+  // A second choice while a save is running does nothing.
+  let release;
+  const slow = await make([], { saveSetting: () => new Promise(done => { release = () => done({ study_with_handle: true }); }) });
+  slow.session.setSettings({ study_with_handle: false });
+  const first = slow.session.choose();
+  assert.equal(await slow.session.choose(), 'none');
+  release();
+  assert.equal(await first, 'enabled');
+});
+
+test('the settings not known yet: the button is offered; choosing waits for the read (the touch\'s own), then goes on or says it cannot', async () => {
+  // The answer arrives late; the button is chosen before it: one read only, then the first choice saves the setting.
+  let open;
+  const gate = new Promise(done => { open = done; });
+  const saved = [];
+  const late = await make([], { on: false, settingsGate: gate, saveSetting: patch => { saved.push(patch); return { study_with_handle: true }; } });
+  assert.equal(late.session.available(), true);
+  const touch = late.session.refreshSettings(); // the touch of the handle
+  const choice = late.session.choose();
+  await late.settle();
+  assert.deepEqual(saved, [], 'nothing is saved while the answer is awaited');
+  open();
+  await touch;
+  assert.equal(await choice, 'enabled');
+  assert.equal(late.log.calls.filter(call => call[1] === '/api/learn/settings').length, 1, 'the touch\'s read is the only read');
+  assert.deepEqual([saved, late.session.getState().mode, late.session.getState().open], [[{ study_with_handle: true }], true, true]);
+  // A server that answers without the field: the error and nothing opens; after the answer the button is gone.
+  const old = await make([], { noField: true, saveSetting: () => { throw new Error('must not save'); } });
+  assert.equal(old.session.available(), true);
+  assert.equal(await old.session.choose(), 'failed');
+  assert.deepEqual(old.log.notices, ['Could not turn on Study with the handle.']);
+  assert.deepEqual([old.session.available(), old.session.getState().open, old.session.getState().mode], [false, false, false]);
+  // A read that fails (offline): the error, no bubble, the button stays offered.
+  const down = await make([], { settingsFail: true, saveSetting: () => { throw new Error('must not save'); } });
+  assert.equal(await down.session.choose(), 'failed');
+  assert.deepEqual(down.log.notices, ['Could not turn on Study with the handle.']);
+  assert.deepEqual([down.session.available(), down.session.getState().open], [true, false]);
+  // The setting is on when the answer comes: the same choice is the switch of the automatic mode, nothing is saved.
+  const on = await make(['cache', 'token', 'retry', 'queue', 'mutex'].map((word, index) => card(index + 1, word)), { on: true, saveSetting: () => { throw new Error('must not save'); } });
+  assert.equal(await on.session.choose(), 'toggled');
+  assert.deepEqual([on.session.getState().mode, on.session.getState().open], [true, true]);
 });

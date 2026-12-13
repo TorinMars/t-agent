@@ -52,7 +52,7 @@ export const PART_INFO = {
   'apps-manage': { title: 'Manage apps', hint: 'Apps you turn off keep their data, and agent sessions can still use them with tcli. The same choice applies on every linked device.', keywords: ['apps', 'turn off', 'turn on', 'hide', 'pin', 'Mind maps', 'Prototypes', 'Learn', 'Mail'] },
   'device-plugins': { title: 'Plugins on this device', keywords: ['plugin', 'installed', 'failed', 'market'] },
   'mail-accounts': { title: 'Mailboxes', hint: 'Read your mailboxes in T-Agent and, through tcli mail, in agent sessions.', keywords: ['mail', 'email', 'inbox', 'QQ', '163', 'Gmail', 'IMAP', 'authorization code', 'app password', 'tcli mail'] },
-  'learn-settings': { title: 'Learn settings', keywords: ['level', 'review plan', 'coach', 'voice', 'English learning'] },
+  'learn-settings': { title: 'Learn settings', keywords: ['level', 'review plan', 'coach', 'voice', 'English learning', 'study', 'study with the handle', 'spell', 'spelling', 'handle', 'mouse handle', 'bubble', 'wait', 'waiting'] },
   'learn-enabled': { title: 'English learning', hint: 'Show Learn and its reminders on every device. Your progress is kept when it is off.', keywords: ['learn', 'english', 'plugin', 'reminders', 'switch'] },
   'notifier-plugins': { title: 'Notifiers', keywords: ['notify', 'message', 'push', 'plugin'] },
   telegram: { title: 'Telegram', keywords: ['bot', 'chat', 'call', 'notify', 'login'] },

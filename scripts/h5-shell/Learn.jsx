@@ -281,7 +281,7 @@ function Learn({ state, ui }) {
   useEffect(() => {
     if (!target) return;
     if (target.view === 'listen') { setListenResume(false); setListen('full'); clearAppTarget(ui, 'learn'); return; }
-    const next = screenView(target.view, speech);
+    const next = target.view === 'settings-study' ? { kind: 'settings', focus: 'study' } : screenView(target.view, speech); // 'settings-study': the fan's capsule, the study rows of Learn settings
     if (next) open(next);
     clearAppTarget(ui, 'learn');
   }, [target && target.seq]); // eslint-disable-line react-hooks/exhaustive-deps -- once per link
@@ -2684,6 +2684,13 @@ function SettingsView({ frame, ui, data, openTranslator, open, focus = '' }) {
     const row = document.getElementById('h5-learn-voice') || document.getElementById('h5-learn-audio-card');
     if (row) { shownVoice.current = true; row.scrollIntoView({ block: 'start' }); }
   }, [focus, settings]);
+  // Opened from the fan's Study button (its capsule "Learn settings", focus 'study'): the card "Study while you wait" in view once it is drawn.
+  const shownStudy = useRef(false);
+  useEffect(() => {
+    if (focus !== 'study' || shownStudy.current) return;
+    const title = document.getElementById('h5-learn-study-title');
+    if (title) { shownStudy.current = true; title.scrollIntoView({ block: 'start' }); }
+  }, [focus, settings]);
   // The last failed change, in view until the next change works (on a company computer whose home cannot be reached the server answers 503 with
   // its reason; a toast alone would be easy to miss). The controls show the stored values again.
   const [failed, setFailed] = useState('');
@@ -2734,6 +2741,26 @@ function SettingsView({ frame, ui, data, openTranslator, open, focus = '' }) {
       {failed ? <Alert severity="error" id="h5-learn-settings-error" role="alert">{failed}</Alert> : null}
       <LevelSettings current={current} settings={settings} busy={busy} save={save} fail={fail} clearFailed={() => setFailed('')} openTranslator={openTranslator}
         openPicked={() => open({ kind: 'material', source: 'translation', parent: { kind: 'settings' } })} />
+      {/* "Study while you wait": the settings of the study bubble of the mouse handle ("Study with the handle" in docs/design/study-spelling.md), their own card under the
+          level (it was the end of the Practice card, where nobody found it). Shown by a server whose learning settings have the field. */}
+      {settings && typeof current.study_with_handle === 'boolean' ? (
+        <>
+          <Typography id="h5-learn-study-title" variant="overline" component="h3" color="text.secondary" sx={SECTION_SX}>{t('Study while you wait')}</Typography>
+          <Card id="h5-learn-study-card" sx={{ px: 2, py: 1 }}>
+            <SwitchRow inputId="h5-learn-study-with-handle" label={t('Study with the handle')} disabled={busy} checked={current.study_with_handle === true} onChange={on => save({ study_with_handle: on })}
+              secondary={t('The Study button of the mouse handle opens a bubble next to it where you spell your due words with letter tiles, five words a round. Your answers are real reviews of your cards. Choosing Study on the handle switches this on.')} />
+            {/* "Start after" of the automatic mode ("The automatic mode" in docs/design/study-spelling.md): `study_start_s`, shared like the switch above. */}
+            {typeof current.study_start_s === 'number' ? (
+              <>
+                <Divider sx={{ mx: -2 }} />
+                <ChoiceRow id="h5-learn-study-start" label={t('Start after')} disabled={busy || current.study_with_handle !== true} value={current.study_start_s}
+                  secondary={t('How long the agent works before the study bubble opens by itself. It needs the Study button of the mouse handle switched on.')}
+                  choices={[5, 15, 30, 60].map(n => [n, tf('{1} s', n)])} onChange={next => save({ study_start_s: next })} />
+              </>
+            ) : null}
+          </Card>
+        </>
+      ) : null}
       <Typography variant="overline" component="h3" color="text.secondary" sx={SECTION_SX}>{t('Practice')}</Typography>
       {!settings ? <Typography variant="body2" color="text.secondary">{t('Loading…')}</Typography> : (
         <Card id="h5-learn-settings-card" sx={{ px: 2, py: 1 }}>
@@ -2753,23 +2780,6 @@ function SettingsView({ frame, ui, data, openTranslator, open, focus = '' }) {
           <Divider sx={{ mx: -2 }} />
           <SwitchRow inputId="h5-learn-analysis-auto" label={t('Analyze my mistakes every week')} disabled={busy} checked={current.analysis_auto !== false} onChange={on => save({ analysis_auto: on })}
             secondary={t('When a week has at least 10 new mistakes, your translation model writes a report: the causes and what to practise. Only the words and sentences you got wrong and what you wrote are sent.')} />
-          {/* "Study with the handle" in docs/design/study-spelling.md: shown by a server whose learning settings have the field. */}
-          {typeof current.study_with_handle === 'boolean' ? (
-            <>
-              <Divider sx={{ mx: -2 }} />
-              <SwitchRow inputId="h5-learn-study-with-handle" label={t('Study with the handle')} disabled={busy} checked={current.study_with_handle === true} onChange={on => save({ study_with_handle: on })}
-                secondary={t('Adds Study to the buttons of the mouse handle. It opens a bubble next to the handle where you spell your due words with letter tiles, five words a round. Your answers are real reviews of your cards.')} />
-              {/* "Start after" of the automatic mode ("The automatic mode" in docs/design/study-spelling.md): `study_start_s`, shared like the switch above. */}
-              {typeof current.study_start_s === 'number' ? (
-                <>
-                  <Divider sx={{ mx: -2 }} />
-                  <ChoiceRow id="h5-learn-study-start" label={t('Start after')} disabled={busy || current.study_with_handle !== true} value={current.study_start_s}
-                    secondary={t('How long the agent works before the study bubble opens by itself. It needs the Study button of the mouse handle switched on.')}
-                    choices={[5, 15, 30, 60].map(n => [n, tf('{1} s', n)])} onChange={next => save({ study_start_s: next })} />
-                </>
-              ) : null}
-            </>
-          ) : null}
         </Card>
       )}
       {settings && typeof current.new_per_day === 'number' ? <NewWordsSettings current={current} busy={busy} save={save} /> : null}

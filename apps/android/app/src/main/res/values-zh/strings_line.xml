@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 悬浮线：悬浮球只以屏幕边缘的一条线停靠。 -->
+    <string name="fan_hide_line">隐藏悬浮线</string>
+    <string name="fan_place_line">放置悬浮线</string>
+    <string name="fan_stay_to_place_line">在上面停留 300 毫秒，然后拖动悬浮线</string>
+    <string name="fan_line_hidden">悬浮线已隐藏。请在应用设置 › 悬浮球里重新开启。</string>
+    <string name="line_migrated">悬浮球现在是屏幕边缘的一条线。向侧面拉动是返回。</string>
+</resources>

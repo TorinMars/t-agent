@@ -26,9 +26,9 @@ enum class FanButton(val action: GestureAction?, val group: FanGroup, val stayDo
     MEDIA_PLAY_PAUSE(GestureAction.MEDIA_PLAY_PAUSE, FanGroup.DEVICE),
     MEDIA_NEXT(GestureAction.MEDIA_NEXT, FanGroup.DEVICE),
 
-    /** The column on the opposite edge: the ball itself, and the on-screen keyboard. */
-    HIDE_BALL(null, FanGroup.BALL),
-    PLACE_BALL(null, FanGroup.BALL, stayDown = true),
+    /** The column on the opposite edge: the line itself (hide it, place it), the ball's settings and the on-screen keyboard. */
+    HIDE_LINE(null, FanGroup.BALL),
+    PLACE_LINE(null, FanGroup.BALL, stayDown = true),
     BALL_SETTINGS(null, FanGroup.BALL),
     KEYBOARD(null, FanGroup.DEVICE),
 }
@@ -42,7 +42,7 @@ object FanContent {
     )
 
     /** The column's buttons, top to bottom. */
-    val COLUMN_ORDER: List<FanButton> = listOf(FanButton.HIDE_BALL, FanButton.PLACE_BALL, FanButton.BALL_SETTINGS, FanButton.KEYBOARD)
+    val COLUMN_ORDER: List<FanButton> = listOf(FanButton.HIDE_LINE, FanButton.PLACE_LINE, FanButton.BALL_SETTINGS, FanButton.KEYBOARD)
 
     /**
      * The fan's buttons on Android [api] with the screenshot capability granted or not: the actions this phone cannot do are left out, not greyed

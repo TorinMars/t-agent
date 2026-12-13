@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The floating line ("The pull from the line (rules)" in docs/design/android-floating-ball.md): the ball rests only as a line at an edge. -->
+    <string name="fan_hide_line">Hide the line</string>
+    <string name="fan_place_line">Place the line</string>
+    <string name="fan_stay_to_place_line">Stay 300 ms on it, then drag the line</string>
+    <string name="fan_line_hidden">The line is hidden. Turn it on again in App settings › Floating ball.</string>
+    <string name="line_migrated">The ball is now a line at the edge. Pull it sideways for Back.</string>
+</resources>

@@ -227,18 +227,16 @@ class BallSizesTest {
 
     @Test
     fun aTouchWithTheChosenDistancesDecidesTheSlotAtTheLift() {
-        val longs = LongDistances(left = 40, right = 120, up = 72, down = 72)
-        val plan = TouchPlan(all, SwipeRules.reach(all, 540f, 1200f, screen, d, longs))
+        val plan = LinePlan.of(GestureAssignment.DEFAULT, 540f, 1200f, screen, d, PullDistances(sideways = 120, up = 72, down = 72), LineEdge.LEFT)
         fun lift(dx: Float): GestureSlot? {
-            val t = BallTouch(BallTouch.Config(slop = 16f, axis = 20f, holdSlop = 12f))
+            val t = LineTouch(LineTouch.Config(density = d))
             t.down(540f, 1200f, 0, plan)
             t.move(540f + dx / 2f, 1200f, 20)
             t.move(540f + dx, 1200f, 40)
-            return t.up(540f + dx, 1200f, 60).filterIsInstance<BallEvent.SwipeEnd>().single().slot
+            return t.up(540f + dx, 1200f, 60).filterIsInstance<LineEvent.PullEnd>().single().slot
         }
-        assertEquals("left: long from 40 dp", GestureSlot.SIDE_LONG, lift(-45f * d))
-        assertEquals("right: 45 dp is still short", GestureSlot.SIDE_SHORT, lift(45f * d))
-        assertEquals("right: long from 120 dp", GestureSlot.SIDE_LONG, lift(125f * d))
+        assertEquals("sideways: 45 dp is still short", GestureSlot.SIDE_SHORT, lift(45f * d))
+        assertEquals("sideways: long from 120 dp", GestureSlot.SIDE_LONG, lift(125f * d))
     }
 
     // ---- The measuring line of a long distance ----

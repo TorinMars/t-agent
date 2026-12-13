@@ -432,6 +432,8 @@ class BallShots(private val service: AccessibilityService, private val handler: 
 
     fun shutDown() {
         dismiss()
+        // The service stops through onUnbind and then onDestroy: the second call finds the worker already stopped.
+        if (worker.isShutdown) return
         reads = false
         worker.execute { cache(false) }
         worker.shutdown()

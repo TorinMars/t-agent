@@ -110,8 +110,10 @@ function fakeAsset(bytes = crypto.randomBytes(200_000)) {
     asset: { file: 'mihomo-test.gz', size: gz.length, sha256: sha(gz), binary_size: bytes.length, binary_sha256: sha(bytes) },
   };
 }
-// A fake GitHub: answers ranges; `cutAt` breaks the first answer off after that many bytes.
-function fakeGithub(body, { cutAt = null, ignoreRange = false, status = null } = {}) {
+// A fake GitHub: answers ranges; `cutAt` breaks the first answer off after that many bytes. A break that comes while the download is still opening and
+// filling its part file loses what had not reached the disk (as a real reset does), so with `onDisk` (how many bytes of this download are on the disk)
+// the connection is broken only after the first `cutAt` bytes are there: the test waits for that state instead of racing the file system.
+function fakeGithub(body, { cutAt = null, ignoreRange = false, status = null, onDisk = null } = {}) {
   const calls = [];
   const request = async (url, { headers = {} } = {}) => {
     calls.push({ url, headers });
@@ -122,7 +124,9 @@ function fakeGithub(body, { cutAt = null, ignoreRange = false, status = null } =
     const slice = body.subarray(start);
     if (cutAt !== null && calls.length === 1) {
       stream.write(slice.subarray(0, cutAt));
-      setImmediate(() => stream.destroy(new Error('connection reset')));
+      const reset = () => stream.destroy(new Error('connection reset'));
+      const waitForDisk = () => (onDisk() >= cutAt ? reset() : setTimeout(waitForDisk, 1));
+      if (onDisk) waitForDisk(); else setImmediate(reset);
     } else stream.end(slice);
     return { status: start ? 206 : 200, headers: { etag: '"v1"', ...(start ? { 'content-range': `bytes ${start}-${body.length - 1}/${body.length}` } : { 'content-length': String(body.length) }) }, body: stream };
   };
@@ -133,9 +137,10 @@ test('the download: resumed after a break, checked by both hashes, installed 075
   const dir = fs.mkdtempSync(path.join(root, 'dl-'));
   const { bytes, gz, asset } = fakeAsset();
   const target = path.join(dir, 'mihomo-test');
-  const github = fakeGithub(gz, { cutAt: 50_000 });
+  const partFile = path.join(dir, `${asset.file}.part`);
+  const github = fakeGithub(gz, { cutAt: 50_000, onDisk: () => { try { return fs.statSync(partFile).size; } catch { return 0; } } });
   await assert.rejects(downloadCore({ url: 'https://github.com/x/y', asset, dir, target, request: github.request }), { code: 'VPN_CORE_FETCH_FAILED' });
-  assert.equal(fs.statSync(path.join(dir, `${asset.file}.part`)).size, 50_000, 'what came is kept');
+  assert.equal(fs.statSync(partFile).size, 50_000, 'what came is kept');
   assert.ok(!fs.existsSync(target));
   await downloadCore({ url: 'https://github.com/x/y', asset, dir, target, request: github.request });
   assert.equal(github.calls[1].headers.Range, 'bytes=50000-', 'the second attempt asks for the rest');

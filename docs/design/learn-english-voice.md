@@ -119,18 +119,45 @@ on a real iPhone are untested.
 
 ## The server voice for a device that cannot read (2026-12-13)
 
-Android System WebView, the engine of the Android app, has **no `window.speechSynthesis` and no `SpeechSynthesisUtterance`**, so `canSpeak()` is false there and the page could not read aloud, whatever the
-setting said; the server's Bailian audio (an `HTMLAudioElement`, also the automatic plays: the app's WebView has `mediaPlaybackRequiresUserGesture` off) does work in it. So the choice is made **for each
-device**, without changing the shared setting:
+Android System WebView, the engine of the Android app, has **no `window.speechSynthesis` and no `SpeechSynthesisUtterance`**, so `canSpeak()` of the browser voice is false there; the server's Bailian audio
+(an `HTMLAudioElement`, also the automatic plays: the app's WebView has `mediaPlaybackRequiresUserGesture` off) does work in it, and so does the app's own text-to-speech bridge (below). So the choice is
+made **for each device**, without changing the shared setting:
 
-- `pickVoiceWay({ chosen, device, status, audio })` in `learn-voice.mjs` is the one rule (the Learn page's `useSpeech` and the study bubble's `study-reader.mjs` both call it): this device's voice when it can
-  read (the chosen Bailian voice when it is chosen and not known to be unable); when it cannot read, the Bailian voice when `GET /api/learn/speech/status` says it is ready (the setting `voice_engine` may
-  be 'system'; the person's saved `voice_id_bailian` and `voice_region` are used, else `Cindy_v3.1` and Beijing); else nothing, with a reason (`no_key`, `unsupported`, `failed`).
+- `pickVoiceWay({ chosen, device, status, audio, deviceReason })` in `learn-voice.mjs` is the one rule (the Learn page's `useSpeech` and the study bubble's `study-reader.mjs` both call it): this device's
+  voice when it can read (the native bridge or the browser; the chosen Bailian voice when it is chosen and not known to be unable); when it cannot read, the Bailian voice when `GET
+  /api/learn/speech/status` says it is ready (the setting `voice_engine` may be 'system'; the person's saved `voice_id_bailian` and `voice_region` are used, else `Cindy_v3.1` and Beijing); else nothing,
+  with a reason (`no_key`, `unsupported`, `failed`, or the phone's own `no-engine` / `no-english` / `init-failed` when there is no server key either).
 - The status is asked **once per page load** (`createVoiceStatus`, `voiceStatusOfPage`), **only by a device that cannot read**, at the first need (the Learn page once its settings are known, the study bubble at its
   first word), and it is updated when a key is saved or removed in Settings (`bailian-status.mjs`). A device with a voice never asks. The shared setting is never written by this.
 - One audio player for the page (`sharedServerVoice`): the audio of a text is fetched once and shared by the Learn page and the study bubble.
 - When nothing can read: `voiceNoticeText(reason, false)` says that this device cannot read aloud and why; the old notices ("...This device's voice reads for now.") are only for a device that has a voice.
 Tests: `test/h5-learn-voice.test.js` (`pickVoiceWay`, `voiceNoticeText`, `createVoiceStatus`), `scripts/test-h5-learn-voice-browser.cjs` (a page with no `speechSynthesis`).
+
+## The phone's own voice (2026-12-13)
+
+The Android app's WebView has no browser voice, but the phone running it almost always has its own (`android.speech.tts.TextToSpeech`), with no network and no key needed. A bridge named `tagentSpeech`
+(`SpeechBridge.kt`, "The page↔app bridge" in [android-app.md](android-app.md)) lets the page use it exactly like a browser's `speechSynthesis`:
+
+- `learn-speech.mjs` treats `window.tagentSpeech` as this device's voice whenever `window.speechSynthesis` is missing. `canSpeak()`, `speak`, `speakOnce`, `isSpeaking` and `stopSpeaking` delegate to a
+  `createNativeVoice` object the same way they already delegate to the browser voice; Slow maps to the bridge's `rate` (0.7). Messages are JSON: `{type:'status'}` / `{type:'speak', id, text, lang,
+  rate}` / `{type:'stop'}` / `{type:'settings'}` out, `{type:'status', available, reason, voice}` / `{type:'event', id, event, code}` back. A new `speak` ends whatever the bridge was reading before it
+  (one `event` per id); `stopSpeaking` sends `{type:'stop'}`.
+- The bridge's status is asked once per page load, **at the first use, not at page load** (so a page that must add no request at load stays so), cached, and re-asked after a failure on `visibilitychange`
+  or a re-tap (`NATIVE_ASK_MS = 2000`: a status that never answers counts as "not available" after 2 s, but a late answer still updates the cache). `whenKnown()` is a promise the voice-deciding code
+  (`useSpeech` in Learn.jsx, `study-reader.mjs` / `study-store.mjs`) awaits once before its first decision, so the very first word does not read as "cannot read" while the phone is still starting its
+  engine.
+- `reason` is one of `no-engine` (the phone has no text-to-speech engine at all), `no-english` (an engine is there but no English voice is installed or usable) or `init-failed` (the engine did not start).
+  `available` is true only once an English voice actually works (`en-US` preferred, `en-GB` as a fallback). `NATIVE_FIXABLE = ['no-english', 'init-failed']` marks the two reasons where the person can do
+  something: the voice notice then offers "Open settings", which posts `{type:'settings'}` and opens the phone's own text-to-speech settings screen (`com.android.settings.TTS_SETTINGS`, falling back to
+  `Settings.ACTION_SETTINGS`).
+- Order of voices for a device with no browser voice: the native bridge first, then the server's Bailian voice, then nothing with a reason. A saved choice of `'bailian'` still wins over the native voice.
+  An older APK (no `tagentSpeech`) or a normal browser behave exactly as before this change.
+- Learn settings' voice choice (`VoiceChoice` in Learn.jsx) shows "This phone's own voice (Android text-to-speech), in American English when it has one." for the `'system'` option inside the app,
+  instead of a list of browser voices (there is none to list).
+- Tests: `test/h5-learn-speech.test.js` (`createNativeVoice` with a fake bridge: nothing asked until first use, the 2 s timeout, reasons, refresh, visibilitychange, speak/stop routing, a new reading
+  dropping the old one's callbacks), `test/h5-learn-voice.test.js` (`pickVoiceWay` and `voiceNoticeText` with a device reason), `test/study-reader.test.js` (waiting on `whenKnown()`),
+  `scripts/test-h5-learn-browser.cjs`, `scripts/test-h5-learn-voice-browser.cjs`, `scripts/test-h5-study-browser.cjs` (a fake `window.tagentSpeech`, no `speechSynthesis`, in real Chromium). The Android
+  side (`SpeechBridge.kt`, `SpeechController.kt`, `SpeechMessages.kt`) and its verification on a real emulator are "The page↔app bridge" in [android-app.md](android-app.md).
 
 ## One key per provider (2026-12)
 

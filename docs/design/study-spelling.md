@@ -179,15 +179,18 @@ The owner's requests (2026-12-13): "The Android APK has no pronunciation; the bu
   `learn_v1:<owner>` in [server-state-keys.md](server-state-keys.md), the Learn sync's merge, text in `public/js/i18n-zh-ui.js`. A page that does not know the field yet (settings not read, an older
   server) reads by itself (the default); with the switch off the speaker still works.
 - **Which voice reads** is the Learn page's rule, one function: `pickVoiceWay` in `learn-voice.mjs` ("Speech" in [learn-english-page.md](learn-english-page.md), "The server voice for a device that
-  cannot read" in [learn-english-voice.md](learn-english-voice.md)). This device's voice when it can read (`canSpeak()`); else, when the server's Bailian voice is ready, **the server voice for this
-  device only**, with the person's saved voice and region (else `Cindy_v3.1`, Beijing) and without changing the shared setting `voice_engine` (the Android app's WebView has no `speechSynthesis`).
+  cannot read" and "The phone's own voice" in [learn-english-voice.md](learn-english-voice.md)). This device's voice when it can read (`canSpeak()`, which now also covers the Android app's own
+  text-to-speech bridge, `window.tagentSpeech`, when the browser has none); else, when the server's Bailian voice is ready, **the server voice for this device only**, with the person's saved voice
+  and region (else `Cindy_v3.1`, Beijing) and without changing the shared setting `voice_engine`. The bubble's `deps.pending()` / `deps.whenKnown()` (`study-reader.mjs`, wired from `study-store.mjs`)
+  wait once for the Android bridge's status before the first word is judged "cannot read", so a word shown right after the page opens is not misjudged while the phone's engine is still starting.
   The server is asked (`GET /api/learn/speech/status`, `createVoiceStatus`) **once per page load, only by a device that cannot read, and at the first need** (the first word shown, not at the page
   load; with Study mode off nothing is asked), and the audio is the Learn page's cache (`sharedServerVoice`: one audio element for the page, an audio fetched once).
 - **When nothing can read** (no voice on this device, and the server has no key, an engine without the voice, or it cannot be reached): the speaker is **shown disabled** with its reason as its
   `aria-label` and `title`, a one-line note under it says it the first time (`#h5-study-voice-note`, for the word where it was found; later words keep the disabled speaker without the line), and
   nothing reads by itself. The words come from `voiceNoticeText`: "This device cannot read aloud. Choose the Bailian voice in Learn settings." (nothing more to say), "...and the Bailian key
-  is missing or wrong. Check it in Settings.", "...and this engine has no Bailian voice.", "...and the Bailian voice is not available right now." While the server's answer is awaited the speaker is
-  disabled with no reason yet.
+  is missing or wrong. Check it in Settings.", "...and this engine has no Bailian voice.", "...and the Bailian voice is not available right now." In the Android app, when the phone's own voice is
+  the reason, the words are the phone's own: "This phone has no text-to-speech engine.", "This phone has no English voice. Install one in Android settings, Text-to-speech.", "This phone's
+  text-to-speech did not start. Check Android settings, Text-to-speech." While the server's answer is awaited the speaker is disabled with no reason yet.
 - **The disabled button.** "I don't know" after a reveal is grey (the theme: `MuiButton` in `theme.mjs` gives every disabled button the disabled colour and drops a ripple a tap left on it).
 
 ## The wheel and the ball while the bubble is open

@@ -38,8 +38,8 @@ data class LineHome(val edge: LineEdge, val y: Float) {
 
         /**
          * Reads a stored home "x,y" ([BallHome]'s text): an x below [MIDDLE] is the left edge, else the right edge, the height kept. A missing or damaged
-         * text is [DEFAULT] (not a free ball). A free ball is a stored x strictly between 0 and 1: an older app stores 0 or 1 whenever the ball rested
-         * within 24 dp of an edge ([EdgeDock.snap]), so only a ball that really was in the middle has one; that is the person for whom the one-time
+         * text is [DEFAULT] (not a free ball). A free ball is a stored x strictly between 0 and 1: an older app stored 0 or 1 whenever the ball rested
+         * within 24 dp of an edge (it snapped there), so only a ball that really was in the middle has one; that is the person for whom the one-time
          * notice is due.
          */
         fun migrate(text: String?): LineMigration {

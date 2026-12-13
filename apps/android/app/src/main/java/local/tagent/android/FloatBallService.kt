@@ -68,6 +68,7 @@ import local.tagent.android.core.MouseGeometry
 import local.tagent.android.core.MouseRules
 import local.tagent.android.core.NodeKind
 import local.tagent.android.core.NodeRead
+import local.tagent.android.core.PageSize
 import local.tagent.android.core.PickReport
 import local.tagent.android.core.PlaceHandover
 import local.tagent.android.core.PressPick
@@ -75,7 +76,6 @@ import local.tagent.android.core.PullRules
 import local.tagent.android.core.PullStage
 import local.tagent.android.core.Region
 import local.tagent.android.core.RegionRules
-import local.tagent.android.core.way
 import java.time.LocalDateTime
 import kotlin.math.hypot
 import kotlin.math.min
@@ -138,7 +138,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
     private var growAnimator: ValueAnimator? = null
 
     /** The size App settings is choosing now (its dialog is open), null when none: what the line shows for it ([showMeasure]). */
-    private var measuring: BallSize? = null
+    private var measuring: PageSize? = null
 
     /** The top of the on-screen keyboard, or null when none is shown. */
     private var keyboardTop: Float? = null
@@ -306,13 +306,13 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
      * App settings shows what a size measures while its dialog is open, and hides it after: the outline of the line's touch box, or for a long distance a
      * line from the line's place toward the way, as long as the threshold ([drawMeasure]). One state, [measuring].
      */
-    override fun showMeasure(size: BallSize?) {
+    override fun showMeasure(size: PageSize?) {
         measuring = size
         view?.showBox = size != null && size.way == null
         if (size?.way != null) drawMeasure() else clearMeasureLine()
     }
 
-    override fun reachDp(size: BallSize, dp: Int): Int? {
+    override fun reachDp(size: PageSize, dp: Int): Int? {
         val way = measureWay(size) ?: return null
         if (view == null || !::settings.isInitialized) return null
         val (x, y) = measureStart()
@@ -323,7 +323,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
      * The way a long distance measures from the line: a sideways pull goes only into the screen (away from the line's edge), so "left" and "right" both
      * measure that way; up and down as they are.
      */
-    private fun measureWay(size: BallSize): Region? {
+    private fun measureWay(size: PageSize): Region? {
         val way = size.way ?: return null
         return if (way.sideways) (if (lineEdge == LineEdge.LEFT) Region.RIGHT else Region.LEFT) else way
     }
@@ -714,7 +714,6 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
                 animator?.cancel()
                 if (measuring != null) mouseView?.measure = null // no measuring line under a real touch
                 touching = true
-                bar.touched = true
                 downY = event.rawY
                 assignment = settings.gestures
                 val now = plan(event.rawX, event.rawY)
@@ -723,12 +722,10 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
             }
             MotionEvent.ACTION_MOVE -> touch.move(event.rawX, event.rawY, t)
             MotionEvent.ACTION_UP -> {
-                bar.touched = false
                 // A lift at a deadline (the ring's end, the long press): the clock decides first, so a held pull is the tool and not a lift.
                 touch.tick(t) + touch.up(event.rawX, event.rawY, t)
             }
             MotionEvent.ACTION_CANCEL -> {
-                bar.touched = false
                 touch.cancel(t)
             }
             else -> emptyList() // a second finger on the line changes nothing

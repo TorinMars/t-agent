@@ -39,7 +39,6 @@ import local.tagent.android.core.PageSize
 import local.tagent.android.core.PartLook
 import local.tagent.android.core.StatusScreen
 import local.tagent.android.core.Unavailable
-import local.tagent.android.core.way
 import kotlin.math.roundToInt
 
 /**
@@ -246,7 +245,7 @@ class FloatBallActivity : SettingsScreen() {
         val near = TextView(this).apply {
             setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Body2)
             gravity = Gravity.CENTER_HORIZONTAL
-            visibility = if (size.isPull && FloatBallHub.reachDp(size.measure, size.default) != null) View.INVISIBLE else View.GONE
+            visibility = if (size.isPull && FloatBallHub.reachDp(size, size.default) != null) View.INVISIBLE else View.GONE
         }
         // Where the ball comes out (a long pull) or what the inset is for: plain supporting text.
         val hold = settings.gestures[GestureSlot.HOLD]
@@ -263,7 +262,7 @@ class FloatBallActivity : SettingsScreen() {
                 LinePage.pullOutNote(hold, chosen)?.let { support.text = getString(R.string.settings_float_line_pull_out, it) }
             }
             if (near.visibility != View.GONE) {
-                val needed = FloatBallHub.reachDp(size.measure, chosen)
+                val needed = FloatBallHub.reachDp(size, chosen)
                 val shortened = needed != null && needed < chosen
                 near.text = if (shortened) getString(R.string.settings_float_ball_near_edge, needed) else ""
                 near.visibility = if (shortened) View.VISIBLE else View.INVISIBLE
@@ -297,7 +296,7 @@ class FloatBallActivity : SettingsScreen() {
                 build()
             }
             .create()
-        FloatBallHub.showMeasure(size.measure)
+        FloatBallHub.showMeasure(size)
         dialog.setOnDismissListener {
             FloatBallHub.showMeasure(null)
             if (!confirmed) {
@@ -343,14 +342,14 @@ class FloatBallActivity : SettingsScreen() {
             .show()
     }
 
-    /** An action's name in Settings: the drag sign's words, but "Open T-Agent" says both of its ways here, and "Open T-Music" says what it does. */
+    /** An action's name in Settings: the lens mark's words, but "Open T-Agent" says both of its ways here, and "Open T-Music" says what it does. */
     private fun settingWords(action: GestureAction): Int = when (action) {
         GestureAction.OPEN_APP -> R.string.gesture_open_app_setting
         GestureAction.OPEN_MUSIC -> R.string.gesture_open_music_setting
         else -> MouseView.wordsOf(action)
     }
 
-    /** What the ball does, one short line per lane or tap that does something, made from the assignment; the long press always moves it. */
+    /** What the line does, one short line per lane or tap that does something, made from the assignment; the long press always moves it. */
     private fun summary(a: GestureAssignment, fan: Boolean): String {
         val lines = mutableListOf<String>()
         fun words(action: GestureAction) = getString(settingWords(action))

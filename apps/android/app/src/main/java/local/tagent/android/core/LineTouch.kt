@@ -108,7 +108,7 @@ data class LinePlan(
          */
         fun of(assignment: GestureAssignment, x: Float, y: Float, area: Area, density: Float, distances: PullDistances, dock: LineEdge, fan: Boolean = false): LinePlan {
             val recognition = BallGestures.recognition(assignment)
-            val reach = SwipeRules.reach(recognition, x, y, area, density, distances.toLong())
+            val reach = SwipeRules.reach(recognition, x, y, area, density, distances)
             fun out(way: Region): Float? =
                 if (recognition.holdTool) PullRules.pullOutAt(SwipeRules.roomAt(way, x, y, area), density, distances.of(way)) else null
             return LinePlan(

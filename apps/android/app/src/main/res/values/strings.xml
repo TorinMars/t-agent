@@ -404,7 +404,7 @@
     <string name="settings_float_ball_show_detail">Hides the line without turning the service off.</string>
     <string name="settings_float_line_intro">The line floats at the left or right edge of the screen, over every app. Pull it sideways, up or down: a Back-style arrow comes out, and lifting does what you chose below. Keep pulling without lifting and the ball comes out, for select and capture. Hold the line still to open a fan of all actions or to place it. If pulling it goes Back by itself, turn off the back gesture on that side in the system settings, or move the line away from the edge with \"Line inset\" below. It moves above the keyboard while one is open.</string>
     <string name="settings_float_ball_gestures">Gestures</string>
-    <string name="settings_float_ball_summary">What the ball does</string>
+    <string name="settings_float_ball_summary">What the line does</string>
     <string name="settings_float_ball_reset">Reset to defaults</string>
     <string name="settings_float_ball_sizes">Touch and distances</string>
     <string name="settings_float_ball_size_value">%1$d dp</string>
@@ -463,14 +463,10 @@
     <string name="settings_float_ball_fan_hints">Show gesture hints on the fan</string>
     <string name="settings_float_ball_fan_hints_detail">The label of a button also tells which gesture does the same.</string>
     <string name="gesture_show_all_actions">Show all actions</string>
-    <string name="fan_hide_ball">Hide the ball</string>
-    <string name="fan_place_ball">Place the ball</string>
     <string name="fan_ball_settings">Ball settings</string>
     <string name="fan_keyboard_show">Show the keyboard</string>
     <string name="fan_keyboard_hide">Hide the keyboard</string>
     <string name="fan_stay_to_start">Stay 300 ms on it to start</string>
-    <string name="fan_stay_to_place">Stay 300 ms on it, then drag the ball</string>
-    <string name="fan_ball_hidden">The ball is hidden. Turn it on again in App settings › Floating ball.</string>
     <string name="fan_keyboard_failed">Could not change the keyboard</string>
     <string name="settings_float_ball_last">Last selection</string>
     <string name="settings_float_ball_last_none">None yet. After you press the select tool on something, this says what it found, to help tell us what your phone does.</string>

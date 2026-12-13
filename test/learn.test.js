@@ -451,7 +451,8 @@ test('settings: defaults, checks, and the starter list imported once with its wo
   assert.equal((await call('PUT', '/settings', { study_with_handle: true })).body.study_with_handle, true);
   assert.equal((await call('GET', '/settings')).body.study_with_handle, true);
   assert.equal((await call('PUT', '/settings', { study_with_handle: false })).body.study_with_handle, false);
-  // "Start after" of the automatic mode: 15 s by default, one of 5, 15, 30 or 60 ("The automatic mode" in docs/design/study-spelling.md).
+  // `study_start_s` is no longer used by the page (the bubble opens by hand only, "Opening the bubble: by hand only" in docs/design/study-spelling.md) but the server still accepts
+  // and stores it, so that a sync with an older page or peer loses nothing: 15 by default, one of 5, 15, 30 or 60.
   assert.equal((await call('GET', '/settings')).body.study_start_s, 15);
   for (const seconds of [5, 30, 60, 15]) assert.equal((await call('PUT', '/settings', { study_start_s: seconds })).body.study_start_s, seconds);
   // The audio settings are saved one at a time and read back.

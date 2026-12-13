@@ -1,6 +1,6 @@
-// The automatic mode of the study bubble (scripts/h5-shell/study-auto.mjs; "The automatic mode" in docs/design/study-spelling.md): the pure step (when the bubble
-// opens by itself, when it gives way to the agent), the agent's state read from the page's own state, and the controller over the real study session with a fake
-// clock. No browser.
+// The agent's side of the study bubble (scripts/h5-shell/study-auto.mjs; "Opening the bubble: by hand only" and "The agent comes first" in docs/design/study-spelling.md):
+// the pure step (when the bubble gives way to the agent; it never opens by itself), the agent's state read from the page's own state, and the controller over the real
+// study session with a fake clock. No browser.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
@@ -13,7 +13,7 @@ const card = (id, en) => ({ id, kind: 'word', en, zh: `v. ${ZH}`, phonetic: '/x/
 const seeded = seed => { let s = seed; return () => { s = (s * 1664525 + 1013904223) % 4294967296; return s / 4294967296; }; };
 
 // A study session over fake parts and a clock: `advance(ms)` moves the clock and runs the timers that are due.
-async function make({ values = { study_with_handle: true, study_start_s: 15 }, mode = true, deck = ['cache', 'token', 'retry', 'queue', 'mutex'] } = {}) {
+async function make({ values = { study_with_handle: true }, mode = true, deck = ['cache', 'token', 'retry', 'queue', 'mutex'] } = {}) {
   const { createStudySession } = await load('study-session.mjs');
   const { createStudyAuto } = await load('study-auto.mjs');
   let clock = 1_000_000;
@@ -73,66 +73,67 @@ test('agentOf reads the page state: working, asks, finished, idle, and none for 
   assert.equal(agentOf({ ...state('running'), terminalActivity: waiting, attention: { items: [item] } }), 'asks', 'a T-Attention task of the session that waits for the person');
 });
 
-test('the start time setting: the choices, the default and an unknown value', async () => {
-  const { startMsOf, START_CHOICES, DEFAULT_START_S } = await load('study-auto.mjs');
-  assert.deepEqual([...START_CHOICES], [5, 15, 30, 60]);
-  assert.equal(DEFAULT_START_S, 15);
-  assert.equal(startMsOf({ study_start_s: 30 }), 30_000);
-  assert.equal(startMsOf({ study_start_s: 5 }), 5_000);
-  assert.equal(startMsOf({ study_start_s: 7 }), 15_000);
-  assert.equal(startMsOf({}), 15_000);
-  assert.equal(startMsOf(null), 15_000);
+// The person's hand opens the bubble the way the page does (the fan's Study choice, a tap on the handle, a tap on the chip): through the session.
+const handOpen = async w => { w.session.open(); await w.settle(); await w.settle(); };
+
+test('nothing opens the bubble by itself: not time, not the agent working, asking, finishing or resting, not a new turn', async () => {
+  for (const kind of ['working', 'asks', 'finished', 'idle', 'none']) {
+    const w = await make();
+    await w.agent(kind);
+    await w.advance(600_000);
+    assert.deepEqual([w.state().open, w.state().paused], [false, null], `${kind}: closed, no chip`);
+    assert.equal(w.calls.filter(call => call[1].startsWith('/api/learn/queue')).length, 0, `${kind}: no round was even read`);
+  }
+  const turns = await make();
+  await turns.agent('working');
+  await turns.advance(300_000);
+  await turns.agent('asks');
+  await turns.agent('working');
+  await turns.advance(300_000);
+  await turns.agent('finished');
+  await turns.agent('idle');
+  await turns.agent('working');
+  await turns.advance(300_000);
+  assert.equal(turns.state().open, false, 'new turns of work do not open it either');
+  const settings = await make({ values: { study_with_handle: true, study_start_s: 5 } });
+  await settings.agent('working');
+  await settings.advance(600_000);
+  assert.equal(settings.state().open, false, 'the kept field study_start_s is ignored');
 });
 
-test('working long enough starts the bubble, and a shorter time does not', async () => {
+test('the controller never asks the session to open: only a hand does, and the tap on the handle opens with one tick', async () => {
   const w = await make();
+  const opened = [];
+  const real = w.session.open;
+  w.session.open = (...args) => { opened.push(args); return real(...args); };
   await w.agent('working');
-  await w.advance(14_000);
-  assert.equal(w.state().open, false, 'not yet');
-  await w.advance(1_000);
-  assert.equal(w.state().open, true, 'after the start time');
-  assert.equal(w.state().phase === 'loading' || w.state().phase === 'round', true);
-  await w.settle();
-  assert.equal(w.state().phase, 'round');
-});
-
-test('the start time is the Learn setting: 5 s starts sooner, 30 s later', async () => {
-  const fast = await make({ values: { study_with_handle: true, study_start_s: 5 } });
-  await fast.agent('working');
-  await fast.advance(5_000);
-  assert.equal(fast.state().open, true);
-  const slow = await make({ values: { study_with_handle: true, study_start_s: 30 } });
-  await slow.agent('working');
-  await slow.advance(29_000);
-  assert.equal(slow.state().open, false);
-  await slow.advance(1_000);
-  assert.equal(slow.state().open, true);
-});
-
-test('a plain shell never starts it, nor does an agent at rest, nor the switch off, nor the Learn setting off', async () => {
-  const shell = await make();
-  await shell.agent('none');
-  await shell.advance(120_000);
-  assert.equal(shell.state().open, false);
-  const idle = await make();
-  await idle.agent('idle');
-  await idle.advance(120_000);
-  assert.equal(idle.state().open, false);
-  const off = await make({ mode: false });
-  await off.agent('working');
-  await off.advance(120_000);
-  assert.equal(off.state().open, false, 'the fan\'s Study switch is off');
-  const unset = await make({ values: { study_with_handle: false } });
-  await unset.agent('working');
-  await unset.advance(120_000);
-  assert.equal(unset.state().open, false, 'the Learn setting is off');
+  await w.advance(300_000);
+  await w.agent('asks');
+  await w.agent('working');
+  await w.advance(300_000);
+  assert.deepEqual(opened, [], 'no call of open from the controller');
+  const ticks = [];
+  const { createStudySession } = await load('study-session.mjs');
+  const make2 = (mode, settings) => {
+    const session = createStudySession({ api: async url => (url === '/api/learn/settings' ? settings : { cards: [] }), random: seeded(1), setTimer: () => 0, clearTimer: () => {}, haptic: name => ticks.push(name),
+      readMode: () => mode, writeMode: () => {} });
+    session.setSettings(settings);
+    return session;
+  };
+  const on = make2(true, { study_with_handle: true });
+  assert.equal(on.openByTap(), true);
+  assert.deepEqual([on.getState().open, ticks], [true, ['tick']], 'one tick');
+  assert.equal(on.openByTap(), false, 'open already: the tap is the hint, not this');
+  ticks.length = 0;
+  assert.equal(make2(false, { study_with_handle: true }).openByTap(), false, 'Study mode off: a tap does nothing');
+  assert.equal(make2(true, { study_with_handle: false }).openByTap(), false, 'the Learn setting off: a tap does nothing');
+  assert.deepEqual(ticks, []);
 });
 
 test('the agent asking collapses the bubble at once and the round stays at the same word', async () => {
   const w = await make();
   await w.agent('working');
-  await w.advance(15_000);
-  await w.settle();
+  await handOpen(w);
   const entry = () => w.state().round.entries[w.state().round.order[w.state().round.cursor]];
   const first = entry();
   w.session.press(first.word.tiles[0].id); // a letter placed (right or not, the word keeps it)
@@ -145,31 +146,30 @@ test('the agent asking collapses the bubble at once and the round stays at the s
   assert.equal(w.state().agent, 'asks');
 });
 
-test('after a question the bubble returns when the agent has worked for the start time again, at the same word', async () => {
+test('after a question the chip stays: time and the agent working again do not bring the bubble back, only a tap on the chip, at the same word', async () => {
   const w = await make();
   await w.agent('working');
-  await w.advance(15_000);
-  await w.settle();
+  await handOpen(w);
   const id = w.state().round.entries[0].card.id;
   await w.agent('asks');
   assert.equal(w.state().open, false);
   await w.advance(60_000);
   assert.equal(w.state().open, false, 'still waiting for the person: nothing reopens it');
   await w.agent('working');
-  await w.advance(14_000);
-  assert.equal(w.state().open, false);
-  assert.equal(w.state().paused, 'asks', 'the chip stays meanwhile');
-  await w.advance(1_000);
+  await w.advance(600_000);
+  assert.deepEqual([w.state().open, w.state().paused], [false, 'asks'], 'the agent has worked again for ten minutes: the chip stays');
+  assert.equal(w.state().agent, 'working', 'the chip says "Agent working"');
+  w.session.open(); // the tap on the chip
   assert.deepEqual([w.state().open, w.state().paused], [true, null]);
   assert.equal(w.state().round.entries[0].card.id, id);
+  await w.settle();
   assert.equal(w.calls.filter(call => call[1].startsWith('/api/learn/queue')).length, 1, 'the round was not read again');
 });
 
 test('a tap on the chip (open) brings it back at once, also while the agent is still asking', async () => {
   const w = await make();
   await w.agent('working');
-  await w.advance(15_000);
-  await w.settle();
+  await handOpen(w);
   await w.agent('asks');
   w.session.open();
   assert.deepEqual([w.state().open, w.state().paused], [true, null]);
@@ -180,8 +180,7 @@ test('a tap on the chip (open) brings it back at once, also while the agent is s
 test('a finish collapses it into the finished chip, and only the chip (not time) brings it back', async () => {
   const w = await make();
   await w.agent('working');
-  await w.advance(15_000);
-  await w.settle();
+  await handOpen(w);
   await w.agent('finished');
   assert.deepEqual([w.state().open, w.state().paused], [false, 'finished']);
   await w.agent('idle');
@@ -194,8 +193,7 @@ test('a finish collapses it into the finished chip, and only the chip (not time)
 test('a finish seen as "not working" after a short grace also pauses, and a flicker inside a stretch does not', async () => {
   const w = await make();
   await w.agent('working');
-  await w.advance(15_000);
-  await w.settle();
+  await handOpen(w);
   await w.agent('idle'); // a flicker
   await w.advance(400);
   assert.equal(w.state().open, true);
@@ -207,37 +205,33 @@ test('a finish seen as "not working" after a short grace also pauses, and a flic
   assert.deepEqual([w.state().open, w.state().paused], [false, 'finished']);
 });
 
-test('after a finish a new turn of work starts it again after the start time', async () => {
+test('after a finish a new turn of work does not bring the bubble back; the chip stays until a tap', async () => {
   const w = await make();
   await w.agent('working');
-  await w.advance(15_000);
-  await w.settle();
+  await handOpen(w);
   await w.agent('finished');
   await w.agent('idle');
   await w.agent('working');
-  await w.advance(14_000);
-  assert.equal(w.state().open, false);
-  assert.equal(w.state().paused, 'finished');
-  await w.advance(1_000);
-  assert.equal(w.state().open, true);
+  await w.advance(600_000);
+  assert.deepEqual([w.state().open, w.state().paused], [false, 'finished']);
+  w.session.open();
+  assert.deepEqual([w.state().open, w.state().paused], [true, null]);
 });
 
 test('a question that went away without work (Esc) turns the chip into the finished one', async () => {
   const w = await make();
   await w.agent('working');
-  await w.advance(15_000);
-  await w.settle();
+  await handOpen(w);
   await w.agent('asks');
   assert.equal(w.state().paused, 'asks');
   await w.agent('idle');
   assert.equal(w.state().paused, 'finished');
 });
 
-test('a bubble the person closes does not reopen during that turn, and may start again in the next turn', async () => {
+test('a bubble the person closes stays closed, in the same turn and in the next ones', async () => {
   const w = await make();
   await w.agent('working');
-  await w.advance(15_000);
-  await w.settle();
+  await handOpen(w);
   w.session.close();
   await w.settle();
   await w.advance(120_000);
@@ -245,16 +239,14 @@ test('a bubble the person closes does not reopen during that turn, and may start
   assert.equal(w.state().paused, null, 'no chip: the person closed it');
   await w.agent('asks');
   await w.agent('working');
-  await w.advance(14_000);
-  assert.equal(w.state().open, false);
-  await w.advance(1_000);
-  assert.equal(w.state().open, true, 'the next turn');
+  await w.advance(600_000);
+  assert.deepEqual([w.state().open, w.state().paused], [false, null], 'the next turn: still closed, no chip');
 });
 
 test('the agent asking while no bubble is up leaves no chip', async () => {
   const w = await make();
   await w.agent('working');
-  await w.advance(5_000);
+  await w.advance(30_000);
   await w.agent('asks');
   assert.deepEqual([w.state().open, w.state().paused], [false, null]);
   await w.advance(30_000);
@@ -264,16 +256,14 @@ test('the agent asking while no bubble is up leaves no chip', async () => {
 test('switching to a shell (no agent) drops the chip; the switch off drops it too', async () => {
   const w = await make();
   await w.agent('working');
-  await w.advance(15_000);
-  await w.settle();
+  await handOpen(w);
   await w.agent('asks');
   assert.equal(w.state().paused, 'asks');
   await w.agent('none', 'local|2|b');
   assert.equal(w.state().paused, null);
   const v = await make();
   await v.agent('working');
-  await v.advance(15_000);
-  await v.settle();
+  await handOpen(v);
   await v.agent('finished');
   assert.equal(v.state().paused, 'finished');
   v.session.setMode(false);
@@ -284,8 +274,7 @@ test('switching to a shell (no agent) drops the chip; the switch off drops it to
 test('pause keeps an end screen and the empty state, and open shows them again', async () => {
   const w = await make({ deck: [] });
   await w.agent('working');
-  await w.advance(15_000);
-  await w.settle();
+  await handOpen(w);
   await w.settle();
   assert.equal(w.state().phase, 'empty');
   await w.agent('asks');

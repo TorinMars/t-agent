@@ -308,7 +308,7 @@ test('the Study button is offered while the learning settings have the field, on
   await settle();
   assert.equal(session.getState().phase, 'round');
   assert.deepEqual(log.notices, []);
-  // With the setting on the same button is the switch of the automatic mode: nothing is saved again.
+  // With the setting on the same button is the switch of Study mode: nothing is saved again.
   assert.equal(await session.choose(), 'toggled');
   assert.deepEqual([session.getState().mode, session.getState().open, saved.length], [false, false, 1]);
   assert.equal(await session.choose(), 'toggled');
@@ -363,7 +363,7 @@ test('the settings not known yet: the button is offered; choosing waits for the 
   assert.equal(await down.session.choose(), 'failed');
   assert.deepEqual(down.log.notices, ['Could not turn on Study with the handle.']);
   assert.deepEqual([down.session.available(), down.session.getState().open], [true, false]);
-  // The setting is on when the answer comes: the same choice is the switch of the automatic mode, nothing is saved.
+  // The setting is on when the answer comes: the same choice is the switch of Study mode, nothing is saved.
   const on = await make(['cache', 'token', 'retry', 'queue', 'mutex'].map((word, index) => card(index + 1, word)), { on: true, saveSetting: () => { throw new Error('must not save'); } });
   assert.equal(await on.session.choose(), 'toggled');
   assert.deepEqual([on.session.getState().mode, on.session.getState().open], [true, true]);

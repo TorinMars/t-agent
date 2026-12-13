@@ -155,11 +155,14 @@ const newLearn = (over = {}) => ({ statusCalls: 0, speech: [], speechStatus: REA
     // Study mode in the fan: slide to the button and lift.
     const openStudy = async () => {
       const from = await handlePoint();
-      // Since step 2 the fan's Study button is the switch of the automatic mode: with Study mode already on, the way back into a closed bubble is a tap on the handle.
+      // Since step 2 the fan's Study button is the switch of Study mode: with Study mode already on, the way back into a closed bubble is a tap on the handle (one of the three
+      // hand ways in, "Opening the bubble: by hand only" in docs/design/study-spelling.md), with one tick.
       if (await page.evaluate(() => document.getElementById('h5-mouse-handle').hasAttribute('data-study'))) {
+        await page.evaluate(() => window.__vibrations.splice(0));
         await touch('touchStart', from.x, from.y);
         await touch('touchEnd');
         await page.locator('#h5-study-bubble').waitFor({ state: 'visible', timeout: 5000 });
+        assert.equal((await page.evaluate(() => window.__vibrations.splice(0))).includes(8), true, 'the tap on the handle that opens the bubble is one tick');
         await page.waitForFunction(() => document.getAnimations().every(animation => animation.id !== 'h5-motion:study-in'));
         return;
       }
@@ -275,7 +278,7 @@ const newLearn = (over = {}) => ({ statusCalls: 0, speech: [], speechStatus: REA
       await other.page.locator('#h5-study-bubble').waitFor({ state: 'visible', timeout: 5000 });
       assert.deepEqual(off.puts, [{ study_with_handle: true }], 'the first choice saves study_with_handle: true');
       assert.equal(off.on, true);
-      assert.equal(await other.page.evaluate(() => localStorage.getItem('h5-study-mode')), 'on', 'the automatic mode is on (this device)');
+      assert.equal(await other.page.evaluate(() => localStorage.getItem('h5-study-mode')), 'on', 'Study mode is on (this device)');
       assert.equal(await other.page.evaluate(() => document.getElementById('h5-mouse-handle').hasAttribute('data-study')), true, 'the handle is in Study mode');
       const capsule = other.page.locator('.h5-notice-capsule', { hasText: 'Study with the handle is on' });
       await capsule.waitFor({ state: 'visible', timeout: 5000 });
@@ -288,7 +291,7 @@ const newLearn = (over = {}) => ({ statusCalls: 0, speech: [], speechStatus: REA
       await other.page.evaluate(() => { window.__learnDoor = []; window.H5UI.actions.openLearn = view => window.__learnDoor.push(view); });
       await capsule.locator('[data-action="Learn settings"]').click();
       assert.deepEqual(await other.page.evaluate(() => window.__learnDoor), ['settings-study']);
-      // With the setting on the button behaves as before: the switch of the automatic mode (no second save, no capsule).
+      // With the setting on the button behaves as before: the switch of Study mode (no second save, no capsule).
       await other.page.locator('#h5-study-close').tap();
       await other.page.locator('#h5-study-bubble').waitFor({ state: 'detached', timeout: 3000 });
       await other.page.locator('.h5-notice-capsule', { hasText: 'Study with the handle is on' }).waitFor({ state: 'detached', timeout: 10000 }).catch(() => {});

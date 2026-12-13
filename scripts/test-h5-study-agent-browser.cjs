@@ -1,11 +1,13 @@
 // The study bubble works together with the agent (scripts/h5-shell/study-auto.mjs, study-store.mjs `watchStudy`, StudyHandle.jsx, MouseBall.jsx;
-// "The automatic mode" in docs/design/study-spelling.md) in real headless Chromium at 390 x 844 with real touches (CDP). The Learn API is mocked; the agent's state is
-// the page's own (`terminalActivity` of the store, as the other browser scripts drive it) on a session whose terminal is an agent (`agent: 'claude'`).
-// Checked: the fan's Study button is the switch of the automatic mode (the handle turns blue with its ring, the bubble opens now); the bubble opens by itself after the
-// start time (the Learn setting `study_start_s`, 5 s here) and never for a shell; a question collapses it at once into the chip "Agent needs you" with "Round paused at
-// N / M", the word keeps its letters and the key row is not covered; a tap on the chip and the agent working again bring it back at the same word; a finish gives the
-// chip "Agent finished" that only a tap (or a new turn) brings back; a bubble the person closes stays closed for that turn; the ring fills with the day's words over the
-// Learn daily goal; the due badge in Scroll mode and no badge for nothing due or the setting off; the handle's tap opens a closed bubble. H5_SHOT_DIR=<dir> saves screenshots.
+// "Opening the bubble: by hand only" and "The agent comes first" in docs/design/study-spelling.md) in real headless Chromium at 390 x 844 with real touches (CDP). The Learn
+// API is mocked; the agent's state is the page's own (`terminalActivity` of the store, as the other browser scripts drive it) on a session whose terminal is an agent
+// (`agent: 'claude'`).
+// Checked: the fan's Study button is the switch of Study mode (the handle turns blue with its ring, the bubble opens now); with Study mode on, the bubble closed and the
+// agent working for a long time (the mocked settings still carry the old `study_start_s` of 5 s, which is ignored) the bubble stays closed and no chip shows; a short tap on
+// the handle opens it with one tick (and while it is open the tap is the hint); a question collapses it at once into the chip "Agent needs you" with "Round paused at
+// N / M", the word keeps its letters and the key row is not covered; time and the agent working again do not bring it back, a tap on the chip does, at the same word; a
+// finish gives the chip "Agent finished" that only a tap brings back (a new turn does not); a bubble the person closes stays closed; the ring fills with the day's words
+// over the Learn daily goal; the due badge in Scroll mode and no badge for nothing due or the setting off; a shell never collapses or opens anything. H5_SHOT_DIR=<dir> saves screenshots.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -35,7 +37,8 @@ async function openPage(browser, learn) {
     };
     window.WebSocket.OPEN = 1;
     window.WebSocket.CONNECTING = 0;
-    Object.defineProperty(navigator, 'vibrate', { configurable: true, value: () => true });
+    window.__vibrations = [];
+    Object.defineProperty(navigator, 'vibrate', { configurable: true, value: steps => { window.__vibrations.push(steps); return true; } });
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => Promise.resolve(), readText: () => Promise.resolve('') } });
   });
   await page.route(`${ORIGIN}/**`, async route => {
@@ -172,31 +175,39 @@ async function openTerminal(page) {
     await shot('study-mode-bubble-ring');
     assert.equal(await page.evaluate(() => localStorage.getItem('h5-study-mode')), 'on', 'the choice is kept for this device');
 
-    // The person closes it, and the agent starts to work: after the start time (5 s) it opens by itself; closed again, it stays closed for the rest of that turn.
+    // The person closes it, and the agent works for a long time: the bubble stays closed (the old start time of 5 s is ignored), and no chip shows.
     await page.locator('#h5-study-close').tap();
     await bubbleGone();
     assert.equal(await chip(), null);
     await activity('running');
-    await page.waitForTimeout(3000);
-    assert.equal(await page.locator('#h5-study-bubble').count(), 0, 'not before the start time');
+    await page.waitForTimeout(8000);
+    assert.equal(await page.locator('#h5-study-bubble').count(), 0, 'the agent has worked for 8 s with Study mode on: nothing opens by itself');
+    assert.equal(await chip(), null, 'no chip for a bubble the person closed');
+    assert.equal(await mode(), true, 'Study mode is still on: the blue disc and the ring');
+    assert.equal(await page.locator('#h5-study-ring').count(), 1);
+    await shot('study-mode-closed');
+    // A short tap on the handle opens it, with one tick.
+    await page.evaluate(() => window.__vibrations.splice(0));
+    await tapHandle();
     await bubbleUp();
     await page.locator('#h5-study-meaning').waitFor({ state: 'visible', timeout: 5000 });
     assert.equal(await meaning(), '1 / 5');
-    await shot('auto-open');
+    assert.deepEqual(await page.evaluate(() => window.__vibrations.splice(0).filter(item => !Array.isArray(item))), [8], 'one tick (8 ms, Light) from the tap on the handle');
+    await shot('tap-open');
     await page.waitForFunction(() => document.getAnimations().every(animation => animation.id !== 'h5-motion:study-in'));
-    await page.locator('#h5-study-close').tap();
-    await bubbleGone();
-    await page.waitForTimeout(6500);
-    assert.equal(await page.locator('#h5-study-bubble').count(), 0, 'a bubble the person closed does not reopen in that turn');
-    assert.equal(await chip(), null, 'no chip for a bubble the person closed');
-    // A tap on the handle is the manual way back in.
+    // While it is open a tap on the handle is the hint, not an opening.
     await tapHandle();
-    await bubbleUp();
+    await page.waitForFunction(() => document.querySelectorAll('#h5-study-slots .h5-study-slot:not([data-fixed])').length > 0);
+    assert.equal(await page.locator('#h5-study-bubble').count(), 1);
     await page.locator('#h5-study-close').tap();
     await bubbleGone();
-    // The next turn starts it again after the start time: a question ends the turn, working again begins a new one.
+    // The agent asks and works again with the bubble closed: no chip, nothing opens; a tap on the handle still opens it.
     await activity('select');
     await activity('running');
+    await page.waitForTimeout(7000);
+    assert.equal(await page.locator('#h5-study-bubble').count(), 0, 'a new turn of work does not open it either');
+    assert.equal(await chip(), null);
+    await tapHandle();
     await bubbleUp();
     await page.locator('#h5-study-meaning').waitFor({ state: 'visible', timeout: 5000 });
 
@@ -228,18 +239,22 @@ async function openTerminal(page) {
     assert.equal(await letters(), before, 'the same word with its letters');
     assert.equal(await meaning(), '1 / 5');
 
-    // ── Asks again; the person answers and the agent works again: the chip stays, then the bubble returns after the start time ──
+    // ── Asks again; the person answers and the agent works again: the chip stays as long as it takes, only a tap brings the bubble back ──
     await activity('running'); // the person answered: the agent works again (the bubble stays up)
     await activity('accept');
     await page.waitForFunction(() => !document.getElementById('h5-study-bubble') && document.getElementById('h5-study-chip'), null, { timeout: 500 });
     await activity('running');
     await page.waitForFunction(() => document.getElementById('h5-study-chip')?.dataset.agent === 'working', null, { timeout: 2000 });
     assert.match((await chip()).text, /Agent working/);
+    await page.waitForTimeout(8000);
+    assert.equal(await page.locator('#h5-study-bubble').count(), 0, 'the agent has worked again for 8 s: the bubble does not come back by itself');
+    assert.match((await chip()).text, /Agent working/, 'the chip stays');
+    await page.locator('#h5-study-chip').tap();
     await bubbleUp();
     assert.equal(await chip(), null, 'the chip goes with the bubble');
     assert.equal(await letters(), before, 'at the same word with its letters');
 
-    // ── The agent finishes: the finished chip, and only a tap (not time) brings it back ──
+    // ── The agent finishes: the finished chip, and only a tap (not time, not a new turn) brings it back ──
     await activity('done');
     await page.waitForFunction(() => !document.getElementById('h5-study-bubble') && document.getElementById('h5-study-chip')?.dataset.reason === 'finished', null, { timeout: 500 });
     c = await chip();
@@ -250,20 +265,30 @@ async function openTerminal(page) {
     await page.waitForTimeout(6500);
     assert.equal(await page.locator('#h5-study-bubble').count(), 0, 'the agent has stopped: it does not reopen by itself');
     assert.equal((await chip()).reason, 'finished');
+    // A new turn of work after a finish does not bring it back either.
+    await activity('running');
+    await page.waitForTimeout(7000);
+    assert.equal(await page.locator('#h5-study-bubble').count(), 0, 'a new turn of work does not reopen it');
+    assert.equal((await chip()).reason, 'finished', 'the chip stays until a tap');
     await page.locator('#h5-study-chip').tap();
     await bubbleUp();
     assert.equal(await letters(), before);
-    // A new turn of work after a finish starts it again (the chip stays meanwhile).
-    await activity('done');
-    await page.waitForFunction(() => document.getElementById('h5-study-chip'), null, { timeout: 500 });
-    await activity(null);
+    // The person closes it: it stays closed (no chip) whatever the agent does.
+    await page.locator('#h5-study-close').tap();
+    await bubbleGone();
+    await activity('select');
     await activity('running');
+    await page.waitForTimeout(7000);
+    assert.equal(await page.locator('#h5-study-bubble').count(), 0, 'a bubble the person closed stays closed');
+    assert.equal(await chip(), null);
+    // The tap on the handle opens it again, and the question puts the chip back.
+    await tapHandle();
     await bubbleUp();
-    assert.equal(await letters(), before);
+    assert.equal(await letters(), before, 'the round was kept');
+    await activity('select');
+    await page.waitForFunction(() => !document.getElementById('h5-study-bubble') && document.getElementById('h5-study-chip'), null, { timeout: 500 });
 
     // The switch off: the bubble and the chip go, the handle is back in Scroll mode with its badge.
-    await activity('select');
-    await page.waitForFunction(() => document.getElementById('h5-study-chip'), null, { timeout: 500 });
     {
       const from = await handlePoint();
       await touch('touchStart', from.x, from.y);
@@ -284,6 +309,9 @@ async function openTerminal(page) {
     await activity('running');
     await page.waitForTimeout(6500);
     assert.equal(await page.locator('#h5-study-bubble').count(), 0, 'with the switch off the agent working starts nothing');
+    await tapHandle();
+    await page.waitForTimeout(500);
+    assert.equal(await page.locator('#h5-study-bubble').count(), 0, 'with Study mode off a tap on the handle opens nothing');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'no horizontal overflow');
     assert.deepEqual(errors, [], `page errors: ${errors.join('; ')}`);
     await context.close();
@@ -310,7 +338,7 @@ async function openTerminal(page) {
       await p.context.close();
     }
     {
-      // A plain shell never starts it, even with Study mode on and the activity running.
+      // A plain shell: nothing opens by itself, even with Study mode on and the activity running.
       const shell = newLearn({ shell: true });
       const p = await openPage(browser, shell);
       await p.page.addInitScript(() => localStorage.setItem('h5-study-mode', 'on'));
@@ -321,11 +349,11 @@ async function openTerminal(page) {
       shell.activity = 'running'; await p.page.evaluate(() => { const visibility = value => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => value }); document.dispatchEvent(new Event('visibilitychange')); }; visibility('hidden'); visibility('visible'); });
       await p.page.waitForFunction(() => { const state = window.H5UI.get(); const t = state.shownTarget; return t && state.terminalActivity?.[t.sourceKey]?.[t.taskId]?.[t.terminalId] === 'running'; }, null, { timeout: 5000 });
       await p.page.waitForTimeout(6500);
-      assert.equal(await p.page.locator('#h5-study-bubble').count(), 0, 'a shell session never starts study');
+      assert.equal(await p.page.locator('#h5-study-bubble').count(), 0, 'a shell session opens no study bubble by itself');
       await p.context.close();
     }
     {
-      // A reload with Study mode on and an agent working starts it after the start time.
+      // A reload with Study mode on and an agent working opens nothing by itself; the tap on the handle does.
       const again = newLearn();
       const p = await openPage(browser, again);
       await p.page.addInitScript(() => localStorage.setItem('h5-study-mode', 'on'));
@@ -334,6 +362,9 @@ async function openTerminal(page) {
       await p.page.waitForFunction(() => document.getElementById('h5-study-ring'), null, { timeout: 5000 });
       assert.equal(again.reads.settings, 1, 'a reload with Study mode on reads the settings once');
       again.activity = 'running'; await p.page.evaluate(() => { const visibility = value => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => value }); document.dispatchEvent(new Event('visibilitychange')); }; visibility('hidden'); visibility('visible'); });
+      await p.page.waitForTimeout(7000);
+      assert.equal(await p.page.locator('#h5-study-bubble').count(), 0, 'after a reload the agent working opens nothing');
+      const hp = await p.page.evaluate(() => { const b = document.querySelector('#h5-mouse-handle .h5-mouse-handle-bar').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; }); await p.page.touchscreen.tap(hp.x, hp.y);
       await p.page.locator('#h5-study-bubble').waitFor({ state: 'visible', timeout: 15000 });
       await p.context.close();
     }

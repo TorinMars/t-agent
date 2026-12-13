@@ -2746,16 +2746,7 @@ function SettingsView({ frame, ui, data, openTranslator, open, focus = '' }) {
           <Typography id="h5-learn-study-title" variant="overline" component="h3" color="text.secondary" sx={SECTION_SX}>{t('Study while you wait')}</Typography>
           <Card id="h5-learn-study-card" sx={{ px: 2, py: 1 }}>
             <SwitchRow inputId="h5-learn-study-with-handle" label={t('Study with the handle')} disabled={busy} checked={current.study_with_handle === true} onChange={on => save({ study_with_handle: on })}
-              secondary={t('The Study button of the mouse handle opens a bubble next to it where you spell your due words with letter tiles, five words a round. Your answers are real reviews of your cards. Choosing Study on the handle switches this on.')} />
-            {/* "Start after" of the automatic mode ("The automatic mode" in docs/design/study-spelling.md): `study_start_s`, shared like the switch above. */}
-            {typeof current.study_start_s === 'number' ? (
-              <>
-                <Divider sx={{ mx: -2 }} />
-                <ChoiceRow id="h5-learn-study-start" label={t('Start after')} disabled={busy || current.study_with_handle !== true} value={current.study_start_s}
-                  secondary={t('How long the agent works before the study bubble opens by itself. It needs the Study button of the mouse handle switched on.')}
-                  choices={[5, 15, 30, 60].map(n => [n, tf('{1} s', n)])} onChange={next => save({ study_start_s: next })} />
-              </>
-            ) : null}
+              secondary={t('The Study button of the mouse handle opens a bubble next to it where you spell your due words with letter tiles, five words a round. Your answers are real reviews of your cards. Choosing Study on the handle switches this on. With Study mode on, tap the handle to open the bubble; it never opens by itself.')} />
             {/* "Read the word aloud when it appears" ("The speaker and the reading aloud" in docs/design/study-spelling.md): `study_autoread`, shared; the bubble's speaker works either way. */}
             {typeof current.study_autoread === 'boolean' ? (
               <>

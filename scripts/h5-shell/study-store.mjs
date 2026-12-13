@@ -70,11 +70,11 @@ export function studySession(ui) {
   return session;
 }
 
-// The automatic mode ("The automatic mode" in docs/design/study-spelling.md): while the handle is on the screen, the agent of the shown session is read from the
+// The agent comes first ("The agent comes first" in docs/design/study-spelling.md): while the handle is on the screen, the agent of the shown session is read from the
 // page's own state (`agentOf`: the same terminal activity and T-Attention items as the session header's dot and the Needs you look, nothing is asked of the server
-// again) and the controller opens the bubble after the start time, or collapses it into its chip when the agent asks or finishes. A page whose handle is not
-// drawn watches nothing. With Study mode on (this device's choice) the Learn settings are read once at the start, through the page's one shared read (learn-collect.js
-// `settings`, so the page never asks twice), and the summary follows when Study is on; with it off nothing is read until a finger touches the handle (step 1's rule).
+// again) and the controller collapses the bubble into its chip when the agent asks or finishes. It never opens the bubble: that is a hand action ("Opening the
+// bubble: by hand only"). A page whose handle is not drawn watches nothing. With Study mode on (this device's choice) the Learn settings are read once at the start, through the page's one shared read (learn-collect.js
+// `settings`, so the page never asks twice), and the summary follows when Study is on (the ring needs it); with it off nothing is read until a finger touches the handle (step 1's rule).
 // Returns the function that stops it.
 const WATCHED = ['shownTarget', 'terminalAgent', 'terminalActivity', 'attention', 'notebook', 'pane', 'learnEnabled'];
 export function watchStudy(ui) {
@@ -88,7 +88,7 @@ export function watchStudy(ui) {
     first = false;
     for (const key of WATCHED) seen[key] = state[key];
     const shown = state.shownTarget;
-    // A column of the multi-column view does not hold the terminal activity (the top page does): no automatic start there, the fan's switch still opens it by hand.
+    // A column of the multi-column view does not hold the terminal activity (the top page does): the bubble does not collapse there when the agent asks.
     auto.update({ target: shown ? `${shown.sourceKey}|${shown.taskId}|${shown.terminalId}` : '', agent: state.pane || state.learnEnabled === false ? 'none' : agentOf(state) });
   };
   const off = ui.subscribe ? ui.subscribe(read) : () => {};

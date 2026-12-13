@@ -636,7 +636,7 @@ function control(nodes, ui) {
     else if (run === 'study') chooseStudy();
     else if (run) runFan(ui, run);
   }
-  // "Study mode": the switch of the automatic mode; on, it also opens the bubble now (study-session.mjs `setMode`). With the Learn setting "Study with the handle" off, the first
+  // "Study mode": the switch of the mode; on, it also opens the bubble now (study-session.mjs `setMode`). With the Learn setting "Study with the handle" off, the first
   // choice turns the setting on and says so in a capsule with the way to the Learn settings ("The entry" in docs/design/study-spelling.md); a failed save shows the error.
   function chooseStudy() {
     void study.choose().then(result => {
@@ -710,10 +710,10 @@ function control(nodes, ui) {
     if (!hold || event.pointerId !== hold.id) return;
     if (hold.fan && event.type === 'pointerup') { fanLift(event); return; }
     // A short tap on the handle (the finger did not slide and the long press did not come): the hint while the study bubble is open; with Study mode on and the
-    // bubble closed (the person closed it, or it waits behind the chip) it opens the bubble, the manual way in ("The automatic mode" in docs/design/study-spelling.md).
+    // bubble closed (the person closed it, or it waits behind the chip) it opens the bubble with one tick, one of the three hand ways in ("Opening the bubble: by hand only" in docs/design/study-spelling.md).
     if (event.type === 'pointerup' && hold.timer && !hold.axis && !hold.moving && !hold.scroll && !hold.spin) {
       if (study.isOpen()) study.hint();
-      else if (study.enabled() && study.getState().mode) study.open();
+      else study.openByTap();
     }
     if (hold.scroll && event.type === 'pointerup') hold.scroll.samples = addSample(hold.scroll.samples, event.clientY, event.timeStamp); // the lift's speed counts the lift itself
     endHold(event.type === 'pointerup');
@@ -1027,7 +1027,7 @@ function control(nodes, ui) {
   if (vv) { vv.addEventListener('resize', schedulePlace); vv.addEventListener('scroll', schedulePlace); }
   setState('idle');
   setRing(0);
-  const stopStudy = watchStudy(ui); // the automatic mode: the agent of the shown session decides when the bubble opens and when it gives way (study-store.mjs)
+  const stopStudy = watchStudy(ui); // the agent comes first: the bubble gives way to the agent of the shown session, it never opens by itself (study-store.mjs)
   ball.style.display = 'none';
   tail.style.display = 'none';
   hint.style.display = 'none';

@@ -103,7 +103,11 @@ const OPTIONS = {
   components: {
     ...DIALOGS,
     MuiTypography: { variants: TEXT_COLORS },
-    MuiButton: { defaultProps: { disableElevation: true }, styleOverrides: { root: { textTransform: 'none', borderRadius: 8, fontWeight: 500, letterSpacing: 0, [TOUCH]: { minHeight: 44 } } } },
+    // A disabled button is grey whatever its colour was (the study bubble's "I don't know" after a reveal looked blue), and a ripple a tap left on it is gone at once.
+    MuiButton: {
+      defaultProps: { disableElevation: true },
+      styleOverrides: { root: { textTransform: 'none', borderRadius: 8, fontWeight: 500, letterSpacing: 0, [TOUCH]: { minHeight: 44 }, '&.Mui-disabled': { color: base.palette.action.disabled, '& .MuiTouchRipple-root': { display: 'none' } } } },
+    },
     MuiIconButton: { styleOverrides: { root: FINGER } },
     MuiToggleButton: { styleOverrides: { root: { textTransform: 'none', borderRadius: 8, ...FINGER } } },
     // A grouped toggle button lies 1px over the one before it (the shared border), so the one before keeps 43px: 45px leaves each 44px.

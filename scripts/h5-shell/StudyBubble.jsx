@@ -139,6 +139,22 @@ function NextButton({ last, session }) {
   );
 }
 
+// The speaker: from the moment the word is shown (not only when it is finished). A tap reads the word 3 times, a tap while it reads stops it ("Playing 1 of 3");
+// "Tap to play" when the browser refused the automatic reading; disabled with its reason as its name when nothing can read aloud (`voice`, study-session.mjs).
+function Speaker({ state, word, session }) {
+  const { voice, reading } = state;
+  const mine = reading.text === word;
+  const playing = mine && reading.playing;
+  if (voice.can !== false && mine && reading.blocked) {
+    return <Button id="h5-study-speak" size="small" variant="outlined" startIcon={<Icon name="learnSound" size={20} />} onClick={() => session.speak()} sx={{ minWidth: 0, whiteSpace: 'nowrap' }}>{t('Tap to play')}</Button>;
+  }
+  const name = voice.can === false ? t(voice.text) : playing ? tfill(t('Playing {1} of {2}'), reading.index, reading.total) : t('Hear it');
+  return (
+    <IconButton id="h5-study-speak" size="small" disabled={voice.can !== true} data-playing={playing ? 'true' : undefined} aria-label={name} title={name} onClick={() => session.speak()}
+      sx={theme => ({ color: 'primary.main', ...(playing ? { bgcolor: alpha(theme.palette.primary.main, 0.16) } : {}) })}><Icon name="learnSound" size={22} /></IconButton>
+  );
+}
+
 // The word being played: the header's dots belong to the bubble; this is the meaning, the phonetic, the slots, the message and the tiles.
 function WordView({ state, view, session }) {
   const entry = view.entry;
@@ -164,9 +180,9 @@ function WordView({ state, view, session }) {
       </Box>
       <Box sx={{ my: 1 }}><Slots word={word} /></Box>
       <Box sx={{ minHeight: 32, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 1, mb: 0.5 }} role="status" aria-live="polite">
+        <Speaker state={state} word={entry.word.word} session={session} />
         {finished ? (
           <>
-            <IconButton id="h5-study-speak" size="small" aria-label={t('Hear it')} title={t('Hear it')} onClick={() => session.speak(entry.word.word)} sx={{ color: 'primary.main' }}><Icon name="learnSound" size={22} /></IconButton>
             {firstTry(entry.word) ? <Chip id="h5-study-first" size="small" color="success" label={t('First try')} /> : null}
             {grade ? <Chip id="h5-study-grade" size="small" variant="outlined" color={GRADE_COLOR[grade]} label={`${t(GRADE_TEXT[grade])}${due && due > 0 ? ` · ${tfill(t('Back in {1}'), spanText(due))}` : ''}`} /> : null}
           </>
@@ -174,6 +190,7 @@ function WordView({ state, view, session }) {
           <Typography id="h5-study-wrong" variant="caption" color="error.light">{tfill(t('Not that letter · {1} of {2} tries'), entry.word.wrong, MAX_WRONG)}</Typography>
         ) : null}
       </Box>
+      {state.voice.note && state.voice.text ? <Typography id="h5-study-voice-note" variant="caption" color="text.secondary" component="div" sx={{ textAlign: 'center', mb: 0.5 }}>{t(state.voice.text)}</Typography> : null}
       {needsTap(entry.word) ? <NextButton last={advance(state.round).over} session={session} /> : <Tiles word={word} session={session} wrongRef={wrongRef} />}
     </>
   );

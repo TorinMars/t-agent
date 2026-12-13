@@ -10,6 +10,9 @@
 //   plays at once from the loaded audio, Play slowly asks Bailian for slow speech (speed=slow) and plays it at rate 1, nothing is read by
 //   speechSynthesis; the autoplay-refused "Tap to play" works the same.
 // - Fallback: the speech route failing (503): the card is read by this device's voice and one notice says so.
+// - A device that cannot read aloud (no speechSynthesis, like the Android app's WebView): with the setting "This device's voices" and the server's Bailian voice ready,
+//   Hear it and the card's automatic play use the server voice for this device (one status request, the shared setting untouched); with no key, or an engine without
+//   the voice, the page says once that this device cannot read aloud (and never that this device's voice reads).
 // H5_SHOT_DIR=<dir> saves voice-*.png.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
@@ -115,6 +118,8 @@ async function openPage(browser, options = {}) {
       pause() { this.paused = true; clearTimeout(this.timer); }
     };
   });
+  // The Android app's WebView has no speechSynthesis and no SpeechSynthesisUtterance ("Speech" in docs/design/learn-english-voice.md).
+  if (options.noSpeech) await page.addInitScript(() => { for (const name of ['speechSynthesis', 'SpeechSynthesisUtterance']) Object.defineProperty(window, name, { configurable: true, value: undefined }); });
   await page.addInitScript(activityStreamMock);
   await page.route(`${ORIGIN}/**`, async route => {
     const url = new URL(route.request().url());
@@ -352,6 +357,52 @@ async function toLearn(page) {
       assert.equal((await played(page)).length, 0);
       assert.ok(mock.spoken('expire').length >= 1);
       await shot(page, 'voice-fallback.png');
+      await context.close();
+    }
+    // ── A device that cannot read aloud (no speechSynthesis): the server's voice reads for this device, without changing the setting ──
+    {
+      const { context, page, mock } = await openPage(browser, { noSpeech: true });
+      await toLearn(page);
+      assert.equal(mock.requests.filter(item => item.path === '/api/learn/speech/status').length, 1, 'the server is asked once, by a device that cannot read');
+      await page.locator('#h5-learn-mode-spell').tap();
+      await page.locator('#h5-learn-meaning').waitFor();
+      await page.locator('#h5-learn-hear').waitFor({ timeout: 4000 });
+      await waitFor(async () => (await played(page)).length === 2, 'the card plays by itself, twice (the Learn repeat), with the server voice', 4000);
+      assert.deepEqual(mock.spoken('expire').map(item => [item.engine, item.voice, item.region]), [['bailian', 'Cindy_v3.1', 'beijing']], "the person's saved voice (the default here), the audio asked once");
+      await page.locator('#h5-learn-hear').tap();
+      await waitFor(async () => (await played(page)).length === 3, 'Hear it plays');
+      assert.deepEqual(mock.puts(), [], 'the shared setting voice_engine is not changed');
+      assert.equal(mock.requests.filter(item => item.path === '/api/learn/speech/status').length, 1, 'still one status request');
+      assert.equal(await notice(page), '', 'no notice: it works');
+      await shot(page, 'voice-no-device-voice-server.png');
+      await context.close();
+    }
+    // No key (or an older engine): the page says once that this device cannot read aloud, and does not claim that this device's voice reads.
+    for (const [name, status, settings, expected] of [
+      ['no key', bailianNoKey, {}, 'This device cannot read aloud, and the Bailian key is missing or wrong. Check it in Settings.'],
+      ['no key with Bailian chosen', bailianNoKey, { voice_engine: 'bailian' }, 'This device cannot read aloud, and the Bailian key is missing or wrong. Check it in Settings.'],
+      ['an engine without the voice', 404, {}, 'This device cannot read aloud, and this engine has no Bailian voice.'],
+    ]) {
+      const { context, page, mock } = await openPage(browser, { noSpeech: true, status, settings });
+      await toLearn(page);
+      await waitFor(async () => (await notice(page)) !== '', `the notice (${name})`);
+      assert.equal(await notice(page), expected, name);
+      assert.doesNotMatch(await notice(page), /voice reads/);
+      await page.locator('#h5-learn-mode-spell').tap();
+      await page.locator('#h5-learn-meaning').waitFor();
+      await page.waitForTimeout(300);
+      assert.equal(await page.locator('#h5-learn-hear').count(), 0, 'no Hear it when nothing can read');
+      assert.equal((await played(page)).length, 0);
+      assert.equal(mock.requests.filter(item => item.path === '/api/learn/speech/status').length, 1, `one status request (${name})`);
+      if (name === 'no key') await shot(page, 'voice-no-device-voice-none.png');
+      await context.close();
+    }
+    // With this device's voice the notice of a chosen Bailian voice that cannot read is the old one (this device's voice reads instead).
+    {
+      const { context, page } = await openPage(browser, { status: bailianNoKey, settings: { voice_engine: 'bailian' } });
+      await toLearn(page);
+      await waitFor(async () => (await notice(page)) !== '', 'the notice');
+      assert.equal(await notice(page), "Bailian key missing or wrong. This device's voice reads for now.");
       await context.close();
     }
   } finally {

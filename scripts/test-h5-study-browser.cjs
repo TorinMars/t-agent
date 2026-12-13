@@ -7,7 +7,11 @@
 // (the "Next word" button, "See result" on the last word, 44 px, the wheel down is the same; a right word still moves on by itself); the spin of the handle while the bubble is open
 // (down skips, up goes back, the terminal does not scroll) and a tap on the handle as the hint; a full round of five with the answers sent one by one with the right grades and the end screen
 // (first-try count, the words to practise again, "Another round"); fewer than five due; nothing due; a long word in two lines; a keyboard open (the bubble follows the free
-// area); the fan, the handle and Escape still work; no horizontal overflow. H5_SHOT_DIR=<dir> saves screenshots.
+// area); the fan, the handle and Escape still work; no horizontal overflow. The speaker and the reading aloud ("The speaker and the reading aloud" in the same doc): the
+// speaker button from the first moment of a word; the word read 3 times with a pause when it appears and stopped by a tile, the hint, "I don't know" and Next word; a tap on
+// the speaker reads 3 times and a tap while it reads stops it; a refused automatic reading shows "Tap to play"; a device with no speechSynthesis (the Android app's WebView)
+// reads with the server's Bailian voice (one status request, the shared setting untouched, asked only at the first reading); nothing that can read: the speaker is disabled with
+// its reason and one line; the Learn setting study_autoread off; the counter and the disabled "I don't know". H5_SHOT_DIR=<dir> saves screenshots.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -20,14 +24,56 @@ const ZH = '\u9650\u6d41'; // a Chinese meaning, escaped: the source has no Chin
 
 // `reps`: how many times the card was answered (0 or null = no field: a new word, more: a review word, the tag of the bubble)
 const card = (id, en, phonetic = '/x/', reps = 1) => ({ id, kind: 'word', en, zh: `v. ${ZH}`, phonetic, due_at: '2026-01-01T00:00:00.000Z', ...(reps === null ? {} : { reps }), suspended: false });
+const READY = { bailian: { ready: true, reason: null, has_key: true, workspace: 'llm-browser', voices: [], regions: ['beijing', 'singapore'] } };
+const NO_KEY = { bailian: { ready: false, reason: 'no_key', has_key: false, workspace: '', voices: [], regions: ['beijing', 'singapore'] } };
+// A WAV header and two samples of silence.
+function wav() {
+  const data = Buffer.alloc(4);
+  const head = Buffer.alloc(44);
+  head.write('RIFF', 0, 'latin1'); head.writeUInt32LE(36 + data.length, 4); head.write('WAVE', 8, 'latin1');
+  head.write('fmt ', 12, 'latin1'); head.writeUInt32LE(16, 16); head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22); head.writeUInt32LE(24000, 24);
+  head.writeUInt32LE(48000, 28); head.writeUInt16LE(2, 32); head.writeUInt16LE(16, 34); head.write('data', 36, 'latin1'); head.writeUInt32LE(data.length, 40);
+  return Buffer.concat([head, data]);
+}
 const DECK = () => [card(1, 'cache', '/kæʃ/'), card(2, 'token'), card(3, 'retry'), card(4, 'queue'), card(5, 'mutex')];
 
-async function openPage(browser, learn, { viewport = { width: 390, height: 844 } } = {}) {
+async function openPage(browser, learn, { viewport = { width: 390, height: 844 }, speech = 'stub' } = {}) {
   const context = await browser.newContext({ viewport, reducedMotion: 'no-preference', isMobile: true, hasTouch: true, deviceScaleFactor: SHOTS ? 3 : 1 });
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.addInitScript(() => {
+  await page.addInitScript(mode => {
+    // This device's voice ('stub': it records what it reads, `__refuse` makes the first play fail like a browser that wants a tap) or none at all ('none': no speechSynthesis and
+    // no SpeechSynthesisUtterance, like the Android app's WebView). The audio element is a recording stand-in that ends 120 ms after it starts.
+    window.__spoken = [];
+    window.__refuse = false;
+    for (const name of ['speechSynthesis', 'SpeechSynthesisUtterance']) Object.defineProperty(window, name, { configurable: true, value: undefined });
+    if (mode === 'stub') {
+      Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: {
+        speak(u) {
+          window.__spoken.push({ text: u.text, at: performance.now() });
+          if (window.__refuse) { setTimeout(() => u.onerror && u.onerror({ error: 'not-allowed' }), 0); return; }
+          setTimeout(() => u.onstart && u.onstart(), 0);
+          setTimeout(() => u.onend && u.onend(), 60);
+        },
+        cancel() {}, getVoices: () => [{ lang: 'en-US', name: 'Test', localService: true }], addEventListener() {}, removeEventListener() {}, speaking: false, pending: false,
+      } });
+      Object.defineProperty(window, 'SpeechSynthesisUtterance', { configurable: true, value: class { constructor(text) { this.text = text; } } });
+    }
+    window.__played = [];
+    window.Audio = class {
+      constructor() { this.src = ''; this.paused = true; this.ended = false; this.playbackRate = 1; this.defaultPlaybackRate = 1; this.timer = null; }
+      play() {
+        window.__played.push({ src: this.src, at: performance.now() });
+        this.paused = false; this.ended = false;
+        clearTimeout(this.timer);
+        const silent = this.src.startsWith('data:');
+        setTimeout(() => { if (!this.paused && this.onplaying) this.onplaying(); }, 0);
+        this.timer = setTimeout(() => { if (this.paused) return; this.paused = true; this.ended = true; if (this.onended) this.onended(); }, silent ? 5 : 120);
+        return Promise.resolve();
+      }
+      pause() { this.paused = true; clearTimeout(this.timer); }
+    };
     window.sockets = [];
     window.WebSocket = class {
       constructor(url) { this.url = url; this.readyState = 0; this.sent = []; window.sockets.push(this); setTimeout(() => { this.readyState = 1; this.onopen?.(); }, 0); }
@@ -40,7 +86,7 @@ async function openPage(browser, learn, { viewport = { width: 390, height: 844 }
     window.__vibrations = [];
     Object.defineProperty(navigator, 'vibrate', { configurable: true, value: steps => { window.__vibrations.push(steps); return true; } });
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => Promise.resolve(), readText: () => Promise.resolve('') } });
-  });
+  }, speech);
   await page.route(`${ORIGIN}/**`, async route => {
     const url = new URL(route.request().url());
     const request = route.request();
@@ -62,7 +108,10 @@ async function openPage(browser, learn, { viewport = { width: 390, height: 844 }
       if (typeof body.study_with_handle === 'boolean') learn.on = body.study_with_handle;
       return json({ study_with_handle: learn.on });
     }
-    if (url.pathname === '/api/learn/settings') { if (learn.hold) await learn.hold; return json(learn.noField ? { collect: true } : { study_with_handle: learn.on }); }
+    if (url.pathname === '/api/learn/settings') { if (learn.hold) await learn.hold; return json(learn.noField ? { collect: true } : { study_with_handle: learn.on, ...(learn.autoread === undefined ? {} : { study_autoread: learn.autoread }) }); }
+    // The server's Bailian voice: its status (asked once) and a tiny WAV for any text.
+    if (url.pathname === '/api/learn/speech/status') { learn.statusCalls += 1; return json(learn.speechStatus); }
+    if (url.pathname === '/api/learn/speech') { learn.speech.push(url.search); return route.fulfill({ status: 200, contentType: 'audio/wav', body: wav() }); }
     if (url.pathname === '/api/learn/queue') { learn.queues.push(url.search); return json({ cards: learn.deck.filter(item => !learn.answers.some(answer => answer.id === item.id)).slice(0, Number(url.searchParams.get('limit')) || 20) }); }
     if (url.pathname === '/api/learn/summary') return json({ due: 0, next_due_at: learn.nextDue, new_left: learn.newLeft, words: 20 });
     if (url.pathname === '/api/learn/new-words' && request.method() === 'POST') { learn.more += 1; learn.deck = learn.extra(); return json({ new_left: 5 }); }
@@ -85,7 +134,7 @@ async function openTerminal(page) {
   await page.waitForFunction(() => window.sockets.length > 0 && window.sockets.at(-1).readyState === 1 && document.querySelector('.h5-xterm:not([hidden]) .xterm-rows'));
   await page.waitForFunction(() => document.getElementById('h5-mouse-handle')?.style.display === 'block', null, { timeout: 5000 });
 }
-const newLearn = (over = {}) => ({ on: true, puts: [], putFail: false, deck: DECK(), answers: [], queues: [], nextDue: null, newLeft: 0, more: 0, extra: () => [], ...over });
+const newLearn = (over = {}) => ({ statusCalls: 0, speech: [], speechStatus: READY, on: true, puts: [], putFail: false, deck: DECK(), answers: [], queues: [], nextDue: null, newLeft: 0, more: 0, extra: () => [], ...over });
 
 (async () => {
   const browser = await chromium.launch({ headless: true, ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
@@ -657,6 +706,203 @@ const newLearn = (over = {}) => ({ on: true, puts: [], putFail: false, deck: DEC
     }
     assert.equal(await page.locator('#h5-study-bubble').count(), 1, 'the bubble stays while the fan opens and closes');
     await page.locator('#h5-study-close').tap();
+
+
+    // ── The speaker and the reading aloud ("The speaker and the reading aloud" in docs/design/study-spelling.md) ──
+    const waitFor = async (check, message, timeout = 6000) => {
+      const end = Date.now() + timeout;
+      for (;;) { if (await check()) return; if (Date.now() > end) throw new Error(`timed out: ${message}`); await new Promise(resolve => setTimeout(resolve, 50)); }
+    };
+    // A page of its own with the bubble open at the first word (the fan's Study button), and the helpers to look at it.
+    const studyPage = async (over = {}, options = {}) => {
+      const mine = newLearn(over);
+      const opened = await openPage(browser, mine, options);
+      await openTerminal(opened.page);
+      const c = await opened.context.newCDPSession(opened.page);
+      const send = (type, x, y) => c.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' || type === 'touchCancel' ? [] : [{ x, y }] });
+      const tools = {
+        ...opened, learn: mine, errors: opened.errors,
+        spoken: () => opened.page.evaluate(() => window.__spoken.map(item => ({ text: item.text, at: item.at }))),
+        played: () => opened.page.evaluate(() => window.__played.filter(item => item.src.startsWith('blob:'))),
+        speaker: opened.page.locator('#h5-study-speak'),
+        shot: async name => { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await opened.page.screenshot({ path: path.join(SHOTS, `study-${name}.png`) }); } },
+        word: () => opened.page.evaluate(() => [...document.querySelectorAll('#h5-study-tiles button[data-tile]')].map(el => el.getAttribute('aria-label')).sort().join('')),
+        open: async () => {
+          const at = () => opened.page.evaluate(() => { const b = document.querySelector('#h5-mouse-handle .h5-mouse-handle-bar').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; });
+          const from = await at();
+          await send('touchStart', from.x, from.y);
+          await opened.page.locator('#h5-handle-fan').waitFor({ state: 'attached', timeout: 5000 });
+          await opened.page.waitForFunction(() => document.querySelectorAll('#h5-handle-fan .h5-fan-button').length > 0);
+          const b = await opened.page.evaluate(() => { const r = document.querySelector('#h5-handle-fan .h5-fan-button[data-fan-button="study"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+          for (let i = 1; i <= 6; i++) await send('touchMove', from.x + (b.x - from.x) * i / 6, from.y + (b.y - from.y) * i / 6);
+          await opened.page.waitForFunction(() => document.querySelector('#h5-handle-fan .h5-fan-button[data-fan-button="study"]')?.hasAttribute('data-hover'));
+          await send('touchEnd');
+          await opened.page.waitForFunction(() => !document.getElementById('h5-handle-fan'), null, { timeout: 4000 });
+          await opened.page.locator('#h5-study-bubble').waitFor({ state: 'visible', timeout: 5000 });
+          await opened.page.waitForFunction(() => document.getAnimations().every(animation => animation.id !== 'h5-motion:study-in'));
+        },
+      };
+      return tools;
+    };
+    const WORD_OF = sortedLetters => Object.values(WORDS).find(item => sorted(item) === sortedLetters);
+    const sayTexts = list => list.map(item => item.text);
+
+    // 1. This device can read: the speaker is there from the first moment, the word reads 3 times with a pause, and each interaction stops it.
+    {
+      const t = await studyPage();
+      assert.equal(t.learn.statusCalls + t.learn.speech.length, 0, 'nothing of the speech is asked at a page load');
+      await t.open();
+      await t.speaker.waitFor({ state: 'visible' });
+      assert.equal(await t.speaker.isDisabled(), false, 'the speaker works from the first moment, before any letter');
+      assert.match(await t.speaker.getAttribute('aria-label'), /^(Hear it|Playing [123] of 3)$/, 'named Hear it, or Playing 1 of 3 while the word reads by itself');
+      const r = await t.speaker.boundingBox();
+      assert.ok(r.width >= 43.5 && r.height >= 43.5, `the speaker is at least 44 px (${r.width} x ${r.height})`);
+      const first = WORD_OF(await t.word());
+      await waitFor(async () => (await t.spoken()).length === 3, 'the word is read 3 times when it appears');
+      let said = await t.spoken();
+      assert.deepEqual(sayTexts(said), [first, first, first], 'the word, 3 times');
+      assert.ok(said[1].at - said[0].at >= 1000 && said[2].at - said[1].at >= 1000, `a pause of about a second between the readings (${Math.round(said[1].at - said[0].at)}, ${Math.round(said[2].at - said[1].at)} ms)`);
+      await t.page.waitForTimeout(1400);
+      assert.equal((await t.spoken()).length, 3, 'no fourth reading');
+      assert.equal(t.learn.statusCalls + t.learn.speech.length, 0, 'a device that can read never asks the server');
+      await t.shot('speaker-from-start');
+      // A tap on the speaker reads 3 times; a tap while it reads stops it.
+      await t.speaker.tap();
+      await waitFor(async () => (await t.speaker.getAttribute('aria-label')) === 'Playing 1 of 3', 'Playing 1 of 3 while it reads');
+      assert.equal(await t.speaker.getAttribute('data-playing'), 'true');
+      await t.speaker.tap();
+      await waitFor(async () => (await t.speaker.getAttribute('aria-label')) === 'Hear it', 'a tap while it reads stops it');
+      const stopped = (await t.spoken()).length;
+      await t.page.waitForTimeout(1300);
+      assert.equal((await t.spoken()).length, stopped, 'nothing more after the stop');
+      // A tile stops the reading at once.
+      await t.speaker.tap();
+      await waitFor(async () => (await t.spoken()).length === stopped + 1, 'the first reading');
+      await t.page.locator('#h5-study-tiles button[data-tile]').first().tap();
+      assert.equal(await t.speaker.getAttribute('aria-label'), 'Hear it', 'a tile tap stops the reading at once');
+      await t.page.waitForTimeout(1300);
+      assert.equal((await t.spoken()).length, stopped + 1, 'no reading after the tile');
+      // The hint stops it too.
+      await t.speaker.tap();
+      await waitFor(async () => (await t.spoken()).length === stopped + 2, 'a reading');
+      await t.page.locator('#h5-study-hint').tap();
+      await t.page.waitForTimeout(1300);
+      assert.equal((await t.spoken()).length, stopped + 2, 'the hint stops the reading');
+      // "I don't know": the answer waits for the tap. The counter still says 1 / 5 and its dot has its result; the button looks off (grey, not blue); the speaker works.
+      await t.speaker.tap();
+      await waitFor(async () => (await t.spoken()).length === stopped + 3, 'a reading');
+      await t.page.locator('#h5-study-idk').tap();
+      await t.page.locator('#h5-study-next-word').waitFor({ state: 'visible' });
+      assert.equal(await t.speaker.getAttribute('aria-label'), 'Hear it', "\"I don't know\" stops the reading");
+      assert.equal(await t.page.locator('#h5-study-counter').innerText(), '1 / 5', 'the counter still shows the word on the screen');
+      assert.deepEqual(await t.page.evaluate(() => [...document.querySelectorAll('.h5-study-dots i')].map(el => el.dataset.dot)), ['again', 'pending', 'pending', 'pending', 'pending'], 'its dot has its result, the next is not current yet');
+      await t.page.waitForTimeout(1200);
+      assert.equal(await t.page.locator('#h5-study-counter').innerText(), '1 / 5', 'nothing moves it');
+      const grey = await t.page.locator('#h5-study-idk').evaluate(el => { const [r, g, b] = getComputedStyle(el).color.match(/[\d.]+/g).map(Number); return { r, g, b }; });
+      assert.ok(Math.abs(grey.r - grey.b) < 30 && Math.abs(grey.g - grey.b) < 30, `the disabled button is grey, not blue (${JSON.stringify(grey)})`);
+      await t.shot('revealed-counter');
+      const before = (await t.spoken()).length;
+      await t.page.locator('#h5-study-next-word').tap();
+      await waitFor(async () => (await t.spoken()).length === before + 1, 'the next word reads when it appears');
+      assert.equal(await t.page.locator('#h5-study-counter').innerText(), '2 / 5');
+      assert.equal((await t.spoken()).at(-1).text, WORD_OF(await t.word()), 'the new word, not the old one');
+      assert.deepEqual(await t.page.evaluate(() => [...document.querySelectorAll('.h5-study-dots i')].map(el => el.dataset.dot)), ['again', 'current', 'pending', 'pending', 'pending']);
+      // Closing stops the reading; the bubble opened again at the same unfinished word reads it again.
+      const open = (await t.spoken()).length;
+      await t.page.locator('#h5-study-close').tap();
+      await t.page.waitForTimeout(1300);
+      assert.equal((await t.spoken()).length, open, 'closing stops the reading');
+      assert.deepEqual(t.errors, [], `no page errors: ${t.errors.join(' | ')}`);
+      await t.context.close();
+    }
+
+    // 1b. The Learn setting study_autoread off: nothing by itself, the speaker still reads.
+    {
+      const t = await studyPage({ autoread: false });
+      await t.open();
+      await t.speaker.waitFor({ state: 'visible' });
+      await t.page.waitForTimeout(1500);
+      assert.equal((await t.spoken()).length, 0, 'nothing is read by itself');
+      await t.speaker.tap();
+      await waitFor(async () => (await t.spoken()).length === 3, 'the speaker reads 3 times');
+      await t.context.close();
+    }
+
+    // 2. A browser that refuses the automatic reading: "Tap to play" on the speaker, and the tap reads.
+    {
+      const t = await studyPage();
+      await t.page.evaluate(() => { window.__refuse = true; });
+      await t.open();
+      await waitFor(async () => (await t.speaker.innerText()).trim() === 'Tap to play', 'Tap to play on the speaker');
+      assert.equal((await t.spoken()).length, 1, 'the automatic reading was tried once');
+      await t.shot('tap-to-play');
+      await t.page.evaluate(() => { window.__refuse = false; });
+      await t.speaker.tap();
+      await waitFor(async () => (await t.spoken()).length === 4, 'the tap reads 3 times');
+      assert.equal(await t.page.locator('#h5-study-speak').innerText(), '', 'the button is the speaker again');
+      await t.context.close();
+    }
+
+    // 3. No speechSynthesis (the Android app's WebView) and the server's Bailian voice is ready: the server voice reads for this device, the setting is untouched, and the
+    //    server is asked once, at the first reading, never at the page load.
+    {
+      const t = await studyPage({}, { speech: 'none' });
+      assert.equal(t.learn.statusCalls, 0, 'a page load asks nothing');
+      await t.open();
+      await t.speaker.waitFor({ state: 'visible' });
+      await waitFor(async () => (await t.played()).length >= 1, 'the server audio plays', 6000);
+      await waitFor(async () => (await t.played()).length === 3, 'the word reads 3 times with the server voice');
+      const plays = await t.played();
+      assert.ok(plays[1].at - plays[0].at >= 1000 && plays[2].at - plays[1].at >= 1000, 'with the pause between the readings');
+      assert.equal(plays[0].src, plays[1].src, 'the same audio, fetched once');
+      assert.equal(t.learn.statusCalls, 1, 'one status request');
+      assert.equal(t.learn.speech.length, 1, 'one audio request');
+      const asked = new URLSearchParams(t.learn.speech[0]);
+      assert.deepEqual([asked.get('text'), asked.get('engine'), asked.get('voice'), asked.get('region')], [WORD_OF(await t.word()), 'bailian', 'Cindy_v3.1', 'beijing'], 'the default voice and region (the person had saved none)');
+      assert.deepEqual(t.learn.puts, [], 'the shared setting voice_engine is not changed');
+      assert.equal(await t.speaker.isDisabled(), false);
+      await t.shot('speaker-server-voice');
+      // A tile stops it: tap the speaker, then a tile after the first reading.
+      await t.page.waitForTimeout(1400);
+      const count = (await t.played()).length;
+      await t.speaker.tap();
+      await waitFor(async () => (await t.played()).length === count + 1, 'a reading');
+      await t.page.locator('#h5-study-tiles button[data-tile]').first().tap();
+      await t.page.waitForTimeout(1400);
+      assert.equal((await t.played()).length, count + 1, 'a tile stops the server voice too');
+      assert.equal(t.learn.statusCalls, 1, 'still one status request');
+      assert.deepEqual(await t.spoken(), [], 'no device voice');
+      assert.deepEqual(t.errors, [], `no page errors: ${t.errors.join(' | ')}`);
+      await t.context.close();
+    }
+
+    // 4. Nothing can read (no device voice, the server has no key): the speaker is disabled with its reason, one line says so the first time, nothing reads by itself.
+    {
+      const t = await studyPage({ speechStatus: NO_KEY }, { speech: 'none' });
+      await t.open();
+      await t.speaker.waitFor({ state: 'visible' });
+      const reason = 'This device cannot read aloud, and the Bailian key is missing or wrong. Check it in Settings.';
+      await waitFor(async () => (await t.speaker.getAttribute('aria-label')) === reason, 'the reason is the name of the speaker');
+      assert.equal(await t.speaker.isDisabled(), true, 'the speaker is disabled');
+      assert.equal(await t.speaker.getAttribute('title'), reason);
+      assert.equal((await t.page.locator('#h5-study-voice-note').innerText()).trim(), reason, 'a line under the speaker says it the first time');
+      const note = await t.page.locator('#h5-study-voice-note').boundingBox();
+      const bubbleBox = await t.page.locator('#h5-study-bubble').boundingBox();
+      assert.ok(note.x >= bubbleBox.x && note.x + note.width <= bubbleBox.x + bubbleBox.width, 'the line is inside the bubble');
+      await t.page.waitForTimeout(1200);
+      assert.deepEqual([(await t.played()).length, (await t.spoken()).length, t.learn.statusCalls, t.learn.speech.length], [0, 0, 1, 0], 'nothing read, one status request, no audio asked');
+      await t.shot('speaker-disabled');
+      // The next word: the speaker keeps its reason, the line is not shown again.
+      await t.page.locator('#h5-study-idk').tap();
+      await t.page.locator('#h5-study-next-word').tap();
+      await t.page.waitForFunction(() => document.getElementById('h5-study-counter')?.textContent === '2 / 5');
+      assert.equal(await t.page.locator('#h5-study-voice-note').count(), 0, 'the line shows once');
+      assert.equal(await t.speaker.isDisabled(), true);
+      assert.equal(await t.speaker.getAttribute('aria-label'), reason);
+      assert.equal(t.learn.statusCalls, 1, 'one status request');
+      assert.deepEqual(t.errors, [], `no page errors: ${t.errors.join(' | ')}`);
+      await t.context.close();
+    }
 
     assert.deepEqual(errors, [], `no page errors: ${errors.join(' | ')}`);
     await context.close();

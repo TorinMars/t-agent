@@ -4599,5 +4599,11 @@ I18n.add({
   "wait": "等待",
   "waiting": "等待",
   "Start after": "开始前等待",
+  "Read the word aloud when it appears": "单词出现时自动朗读",
+  "The study bubble reads each word 3 times when it appears. The speaker button in the bubble reads it again.": "学习气泡在单词出现时朗读 3 遍。气泡里的喇叭按钮可以再读一次。",
+  "This device cannot read aloud. Choose the Bailian voice in Learn settings.": "本设备不能朗读。请在学习设置里选择百炼声音。",
+  "This device cannot read aloud, and the Bailian key is missing or wrong. Check it in Settings.": "本设备不能朗读，而且百炼的密钥缺失或不对。请在设置里检查。",
+  "This device cannot read aloud, and this engine has no Bailian voice.": "本设备不能朗读，而且这个引擎没有百炼声音。",
+  "This device cannot read aloud, and the Bailian voice is not available right now.": "本设备不能朗读，而且百炼声音现在不可用。",
   "How long the agent works before the study bubble opens by itself. It needs the Study button of the mouse handle switched on.": "智能体工作多久后，学习气泡会自动打开。需要先打开鼠标把手上的“学习模式”按钮。",
 });

@@ -7,8 +7,9 @@
 // collapses the bubble into its chip (the round stays), `agent` is what the agent of the shown session does (set by study-auto.mjs's controller, for the chip's words)
 // and `today` the day's numbers of the Learn summary (the ring and the badge of the handle).
 //
-// deps: { api(method, url, body) -> promise (the page's JSON helper), random(), setTimer / clearTimer, haptic(name), speak(text) / stopSpeaking(), tag(info) (the
-//   Learn checker's mistake tag), notify(text) (a failed answer), readMode() -> boolean, writeMode(on) }
+// deps: { api(method, url, body) -> promise (the page's JSON helper), random(), setTimer / clearTimer, haptic(name), reader (study-reader.mjs: the word read aloud;
+//   `peek(values)`, `ask(values)`, `play(text, { auto })`, `stop()`, `state()`, `subscribe(fn)`; none = the bubble never reads), tag(info) (the Learn checker's mistake
+//   tag), notify(text) (a failed answer), readMode() -> boolean, writeMode(on) }
 import {
   ROUND_SIZE, advance, backCurrent, current, currentIndex, eligible, giveUp, hint as hintWord, isFinished, needsTap, newRound, pressTile, progress, resultOf, roundResult, setAnswer,
   skipCurrent, undo as undoWord, updateCurrent,
@@ -30,8 +31,12 @@ export function createStudySession(deps) {
   // `mode`: the fan's Study switch (the automatic mode is on). `paused`: null, or 'asks' / 'finished' while the bubble is collapsed into its chip because the agent
   // asks or finished (the round stays). `agent`: 'none' | 'working' | 'asks' | 'finished' | 'idle'. `today`: { done, goal, due } of the Learn summary, null until read.
   let state = {
-    open: false, anchor: null, settings: null, phase: 'idle', round: null, end: null, empty: null, error: '', speaking: '', busyMore: false,
+    open: false, anchor: null, settings: null, phase: 'idle', round: null, end: null, empty: null, error: '', busyMore: false,
     mode: Boolean(deps.readMode && deps.readMode()), paused: null, agent: 'none', today: null,
+    // The speaker ("The speaker and the reading aloud" in docs/design/study-spelling.md). `voice`: { can, text, note }: whether anything can read the word (true; null while
+    // the server is asked whether its voice can; false: nothing can, `text` says why for the speaker's name and `note` shows it as a line the first time). `reading`:
+    // what the player of the word is doing: { playing, text, index, total, blocked } ("Playing 1 of 3", "Tap to play" after a refused automatic play).
+    voice: { can: true, text: '', note: false }, reading: { playing: false, text: '', index: 0, total: 0, blocked: false },
   };
   let timer = 0;
   let loads = 0;
@@ -42,11 +47,54 @@ export function createStudySession(deps) {
   const sent = new Map(); // entry index -> { tries, done }
   let sending = Promise.resolve();
 
+  let shownKey = ''; // the word on the screen (its card id), '' when none: a change reads the new word aloud and stops the old one
+  let noteGiven = false; // the line about a voice that cannot read is shown once, for the word it was found on (`noteKey`)
+  let noteKey = '';
+  let readRun = 0; // a reading being prepared (the server asked) is dropped when this moves on
   const emit = patch => {
     state = { ...state, ...patch };
     for (const listener of [...listeners]) listener(state);
+    const key = shownCard() ? String(shownCard().card.id) : '';
+    if (key !== shownKey) { shownKey = key; shown(); }
   };
   const stopTimer = () => { if (timer) clearTimer(timer); timer = 0; };
+
+  // ── The word read aloud: 3 times when it appears (the Learn setting study_autoread), and when the speaker is tapped ──
+  const reader = deps.reader || null;
+  if (reader) reader.subscribe(reading => emit({ reading }));
+  const shownCard = () => (state.open && state.phase === 'round' && state.round && !state.round.over ? current(state.round) : null);
+  const values = () => (state.settings && state.settings.values) || null;
+  const autoRead = () => { const set = values(); return !set || set.study_autoread !== false; };
+  function stopReading() { readRun += 1; if (reader) reader.stop(); }
+  // What the speaker can do now (`peek` of the reader); the line under it is given once, for the word it was found on.
+  function setVoice(answer) {
+    const can = answer.can === false ? false : answer.can === null ? null : true;
+    if (can === false && !noteGiven && shownKey) { noteGiven = true; noteKey = shownKey; }
+    const next = { can, text: can === false ? answer.text || '' : '', note: can === false && Boolean(shownKey) && noteKey === shownKey };
+    const old = state.voice;
+    if (old.can !== next.can || old.text !== next.text || old.note !== next.note) emit({ voice: next });
+    return answer;
+  }
+  // A word appeared (or the bubble came back at it): stop the old reading, look whether anything can read, and read the word when it is still to be played.
+  async function prepare(auto) {
+    const entry = shownCard();
+    if (!reader || !entry) return;
+    const mine = readRun;
+    let answer = setVoice(reader.peek(values()));
+    if (answer.ask && answer.can !== true) {
+      answer = await reader.ask(values());
+      if (mine !== readRun) return;
+      answer = setVoice(answer);
+    }
+    const again = shownCard();
+    if (!auto || !answer.can || !again || again.card.id !== entry.card.id || again.word.status !== 'playing') return;
+    reader.play(again.word.word, { auto: true });
+  }
+  function shown() {
+    stopReading();
+    if (!shownCard()) return;
+    void prepare(autoRead());
+  }
 
   // ── The words ──
   async function queue() {
@@ -148,6 +196,7 @@ export function createStudySession(deps) {
     const before = current(round).word;
     const nextRound = updateCurrent(round, change);
     if (nextRound === round) return false;
+    stopReading();
     emit({ round: nextRound });
     const word = current(nextRound).word;
     haptic(word.wrong > before.wrong ? 'reject' : word.status === 'done' && before.status === 'playing' ? 'word' : feel);
@@ -253,8 +302,7 @@ export function createStudySession(deps) {
     close() {
       if (!state.open) return;
       stopTimer();
-      if (deps.stopSpeaking) deps.stopSpeaking();
-      emit({ open: false, speaking: '', paused: null });
+      emit({ open: false, paused: null });
       if (state.phase === 'end' || state.phase === 'empty' || state.phase === 'error') emit({ phase: 'idle', round: null, end: null, empty: null, error: '' });
     },
     // The agent asks or finished: the bubble collapses at once (no fade) into its chip. The round stays as it is (the word with its letters), the answers were sent
@@ -264,8 +312,7 @@ export function createStudySession(deps) {
       if (!state.open && !state.paused) return;
       if (!state.open) { if (state.paused !== reason) emit({ paused: reason }); return; }
       stopTimer();
-      if (deps.stopSpeaking) deps.stopSpeaking();
-      emit({ open: false, speaking: '', paused: reason });
+      emit({ open: false, paused: reason });
     },
     clearPause() {
       if (!state.paused) return;
@@ -348,8 +395,22 @@ export function createStudySession(deps) {
       // A word viewed again that was finished stays as it ended; the next word comes by the wheel (down) and not by itself.
       return true;
     },
-    // A word of the round read aloud (the speaker button): the same voice the Learn page uses.
-    speak(text) { if (deps.speak) deps.speak(text, state.settings && state.settings.values); },
+    // The speaker button: reads the word on the screen 3 times; a tap while it reads stops it. The play starts inside the tap (a browser lets sound start only then);
+    // nothing happens while nothing can read (the button is disabled). The voice is the Learn page's (this device's, else the server's Bailian one).
+    speak() {
+      const entry = shownCard();
+      if (!reader || !entry) return false;
+      const word = entry.word.word;
+      const reading = reader.state();
+      if (reading.playing && reading.text === word) { stopReading(); return true; }
+      readRun += 1;
+      const answer = setVoice(reader.peek(values()));
+      if (!answer.can) return false;
+      reader.play(word);
+      return true;
+    },
+    // The page went to the background: whatever is being read stops.
+    stopReading,
   };
   return session;
 }

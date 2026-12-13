@@ -17,7 +17,7 @@ const seeded = seed => { let s = seed; return () => { s = (s * 1664525 + 1013904
 // A session over fake parts. `deck`: the cards the queue gives (the answered ones are left out); `timers`: the pending timeouts, run by `fire()`.
 async function make(deck, extra = {}) {
   const { createStudySession, ADVANCE_MS } = await load('study-session.mjs');
-  const log = { calls: [], haptics: [], notices: [], spoken: [] };
+  const log = { calls: [], haptics: [], notices: [] };
   const timers = [];
   const answered = new Set();
   const modeKept = { on: Boolean(extra.mode) };
@@ -40,7 +40,7 @@ async function make(deck, extra = {}) {
     throw new Error(`unexpected ${method} ${url}`);
   };
   const session = createStudySession({
-    api, random: seeded(3), haptic: name => log.haptics.push(name), notify: text => log.notices.push(text), speak: text => log.spoken.push(text), tag: info => (info.gaveUp ? 'unknown' : 'spelling'),
+    api, random: seeded(3), haptic: name => log.haptics.push(name), notify: text => log.notices.push(text), reader: extra.reader, tag: info => (info.gaveUp ? 'unknown' : 'spelling'),
     setTimer: fn => { timers.push(fn); return timers.length; }, clearTimer: id => { timers[id - 1] = null; },
     readMode: () => modeKept.on, writeMode: on => { modeKept.on = on; },
     saveSetting: extra.saveSetting ? async patch => extra.saveSetting(patch, log) : undefined,
@@ -367,4 +367,197 @@ test('the settings not known yet: the button is offered; choosing waits for the 
   const on = await make(['cache', 'token', 'retry', 'queue', 'mutex'].map((word, index) => card(index + 1, word)), { on: true, saveSetting: () => { throw new Error('must not save'); } });
   assert.equal(await on.session.choose(), 'toggled');
   assert.deepEqual([on.session.getState().mode, on.session.getState().open], [true, true]);
+});
+
+// ── The speaker and the reading aloud ("The speaker and the reading aloud" in docs/design/study-spelling.md) ──
+// The real reader (study-reader.mjs, the Learn page's player) over fake voices and a fake clock; `gap()` fires the one-second pause between two readings.
+async function voiceRig({ device = true, answer = { ready: true, reason: null, hasKey: true, workspace: '' }, refuse = false } = {}) {
+  const { createStudyReader } = await load('study-reader.mjs');
+  const timers = new Map();
+  let id = 0;
+  const system = {
+    said: [], cancels: 0, current: null,
+    speakOnce(text, options) { system.said.push(text); system.current = options; if (refuse) options.onError('not-allowed'); else options.onStart(); return true; },
+    cancel() { system.cancels += 1; }, speaking: () => false,
+    end() { const options = system.current; system.current = null; if (options) options.onEnd(); },
+  };
+  const server = { said: [], speakOnce(text, options) { server.said.push(text); server.current = options; options.onStart(); return true; }, stop() {}, speaking: () => false, preload() {}, end() { const o = server.current; server.current = null; if (o) o.onEnd(); } };
+  let known = { ready: null, reason: null, hasKey: false, workspace: '' };
+  const status = { asked: 0, known: () => known, async ask() { status.asked += 1; known = answer; return known; } };
+  const reader = createStudyReader({
+    device: () => device, system, server, status,
+    setTimer: (fn, ms) => { id += 1; timers.set(id, { fn, ms }); return id; }, clearTimer: key => { timers.delete(key); },
+  });
+  const gap = () => { for (const [key, item] of [...timers]) if (item.ms === 1000) { timers.delete(key); item.fn(); } };
+  const reading = () => { const state = reader.state(); return state.playing ? `${state.text} ${state.index}/${state.total}` : state.blocked ? `blocked ${state.text}` : 'idle'; };
+  return { reader, system, server, status, gap, reading };
+}
+const DECK = ['cache', 'token', 'retry', 'queue', 'mutex'].map((word, index) => card(index + 1, word));
+
+test('the word is read 3 times when it appears, each next word too; the bubble reads nothing while it is closed', async () => {
+  const rig = await voiceRig();
+  const { session, settle, fire, spell } = await make(DECK, { reader: rig.reader });
+  assert.equal(rig.system.said.length, 0, 'nothing is read before the bubble shows a word');
+  session.open();
+  await settle();
+  const first = session.getState().round.entries[0].word.word;
+  assert.deepEqual(rig.system.said, [first], 'the first word of the round reads at once');
+  assert.equal(rig.reading(), `${first} 1/3`);
+  rig.system.end(); rig.gap(); rig.system.end(); rig.gap(); rig.system.end();
+  assert.deepEqual(rig.system.said, [first, first, first], '3 readings with the pause between');
+  assert.equal(rig.reading(), 'idle');
+  // The word is spelled right: it is finished (no reading of its own), then the next word comes and is read.
+  spell(first);
+  await settle();
+  await fire();
+  const second = session.getState().round.entries[session.getState().round.order[session.getState().round.cursor]].word.word;
+  assert.notEqual(second, first);
+  assert.equal(rig.system.said.at(-1), second, 'the next word is read when it appears');
+});
+
+test('the reading stops at once at a tile, the hint, I do not know, Next word, the wheel, closing, the chip and the end of the round, and the next word starts a new one', async () => {
+  const rig = await voiceRig();
+  const { session, settle, shown, fire } = await make(DECK, { reader: rig.reader });
+  session.open();
+  await settle();
+  const idle = () => assert.equal(rig.reading(), 'idle');
+  // A tile.
+  assert.match(rig.reading(), / 1\/3$/);
+  session.press(shown().word.tiles[0].id);
+  idle();
+  // The hint stops the reading of a word shown again (the wheel up and down to bring it back).
+  session.skip();
+  assert.match(rig.reading(), / 1\/3$/, 'the next word reads');
+  session.hint();
+  idle();
+  // Spin: skip.
+  session.skip();
+  assert.match(rig.reading(), / 1\/3$/);
+  // I don't know, then Next word.
+  session.giveUp();
+  idle();
+  session.nextWord();
+  assert.match(rig.reading(), / 1\/3$/, 'the word after the tap reads');
+  // The wheel up: back at the finished word, it is shown as it ended and nothing reads; the wheel down gives way to the next word, which reads.
+  const before = rig.system.said.length;
+  assert.equal(session.back(), true);
+  idle();
+  assert.equal(rig.system.said.length, before, 'a finished word is not read by itself');
+  session.skip();
+  assert.match(rig.reading(), / 1\/3$/);
+  // Close: stops; opening at the same unfinished word reads again; the chip (pause) stops too.
+  session.close();
+  idle();
+  session.open();
+  assert.match(rig.reading(), / 1\/3$/, 'the bubble coming back at an unfinished word reads it');
+  session.pause('asks');
+  idle();
+  session.open();
+  assert.match(rig.reading(), / 1\/3$/);
+  // The round ends: nothing reads on the end screen.
+  while (session.getState().phase === 'round') session.skip();
+  await settle();
+  idle();
+  assert.equal(rig.system.said.filter(Boolean).length > 6, true);
+  await fire();
+});
+
+test('the page in the background stops the reading; a revealed word that waits for the tap is not read when the bubble opens again', async () => {
+  const rig = await voiceRig();
+  const { session, settle } = await make(DECK, { reader: rig.reader });
+  session.open();
+  await settle();
+  assert.match(rig.reading(), / 1\/3$/);
+  session.stopReading();
+  assert.equal(rig.reading(), 'idle');
+  session.giveUp();
+  session.close();
+  const said = rig.system.said.length;
+  session.open();
+  assert.equal(rig.system.said.length, said, 'the answer is shown: no automatic reading');
+});
+
+test('the Learn setting study_autoread off: no automatic reading, the speaker still reads 3 times and a tap while it reads stops it', async () => {
+  const rig = await voiceRig();
+  const { session, settle } = await make(DECK, { reader: rig.reader });
+  session.setSettings({ study_with_handle: true, study_autoread: false });
+  session.open();
+  await settle();
+  assert.equal(rig.system.said.length, 0, 'nothing by itself');
+  assert.equal(session.getState().voice.can, true);
+  assert.equal(session.speak(), true);
+  assert.match(rig.reading(), / 1\/3$/);
+  assert.equal(session.speak(), true, 'a tap while it reads');
+  assert.equal(rig.reading(), 'idle', 'stops it');
+  session.speak();
+  rig.system.end(); rig.gap(); rig.system.end(); rig.gap(); rig.system.end();
+  assert.equal(rig.system.said.length, 4, '3 readings of the second tap, 1 of the first');
+});
+
+test('a refused automatic reading gives "Tap to play" on the speaker; a tap plays', async () => {
+  const rig = await voiceRig({ refuse: true });
+  const { session, settle } = await make(DECK, { reader: rig.reader });
+  session.open();
+  await settle();
+  const word = session.getState().round.entries[0].word.word;
+  assert.deepEqual([session.getState().reading.blocked, session.getState().reading.text], [true, word]);
+  rig.system.speakOnce = (text, options) => { rig.system.said.push(text); options.onStart(); return true; };
+  session.speak();
+  assert.deepEqual([session.getState().reading.blocked, session.getState().reading.playing], [false, true]);
+});
+
+test('this device cannot read and the server voice is ready: the server voice reads, one status request, asked only at the first reading', async () => {
+  const rig = await voiceRig({ device: false });
+  const { session, settle, log } = await make(DECK, { reader: rig.reader });
+  assert.equal(rig.status.asked, 0, 'nothing is asked while no word is shown');
+  session.open();
+  await settle();
+  assert.equal(rig.status.asked, 1);
+  assert.equal(session.getState().voice.can, true);
+  assert.equal(rig.server.said.length, 1, 'the server voice reads the word');
+  assert.equal(rig.system.said.length, 0);
+  session.skip();
+  await settle();
+  assert.equal(rig.status.asked, 1, 'still one request');
+  assert.equal(log.calls.some(call => /speech/.test(call[1])), false, 'the session itself asks nothing of the speech routes');
+});
+
+test('nothing can read: the speaker is disabled with its reason, the line shows once for one word, and nothing reads by itself', async () => {
+  const rig = await voiceRig({ device: false, answer: { ready: false, reason: 'no_key', hasKey: false, workspace: '' } });
+  const { session, settle } = await make(DECK, { reader: rig.reader });
+  session.open();
+  await settle();
+  const voice = session.getState().voice;
+  assert.deepEqual([voice.can, voice.note], [false, true]);
+  assert.match(voice.text, /^This device cannot read aloud, and the Bailian key is missing or wrong/);
+  assert.equal(session.speak(), false, 'a tap does nothing');
+  assert.equal(rig.system.said.length + rig.server.said.length, 0);
+  session.skip();
+  await settle();
+  assert.deepEqual([session.getState().voice.can, session.getState().voice.note], [false, false], 'the line is given once; the speaker keeps its reason');
+});
+
+test('the counter shows the number of the word on the screen while a finished word waits for the tap, and the next one counts after it', async () => {
+  const { session, settle, shown, fire, spell } = await make(DECK);
+  const { viewOf } = await load('study-session.mjs');
+  session.open();
+  await settle();
+  assert.deepEqual([viewOf(session.getState()).progress.position, viewOf(session.getState()).progress.total], [1, 5]);
+  session.giveUp();
+  await settle();
+  const waiting = viewOf(session.getState()).progress;
+  assert.equal(waiting.position, 1, 'the revealed first word still says 1');
+  assert.deepEqual(waiting.dots.map(dot => dot.state), ['done', 'pending', 'pending', 'pending', 'pending'], 'its dot has its result, the next is not current yet');
+  await fire();
+  assert.equal(viewOf(session.getState()).progress.position, 1, 'no timer moves it');
+  session.nextWord();
+  const next = viewOf(session.getState()).progress;
+  assert.equal(next.position, 2);
+  assert.equal(next.dots[1].state, 'current');
+  // A right word in its pause counts the same way.
+  spell(shown().word.word);
+  await settle();
+  assert.equal(viewOf(session.getState()).progress.position, 2);
+  await fire();
+  assert.equal(viewOf(session.getState()).progress.position, 3);
 });

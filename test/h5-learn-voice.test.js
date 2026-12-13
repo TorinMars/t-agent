@@ -281,3 +281,57 @@ test('the player waits for the audio to load before it watches for a refusal or 
   advance(START_MS + 10);
   assert.equal(player.state().blocked, true);
 });
+
+// ── The per-device fallback: the one rule of the Learn page and the study bubble ("Speech" in docs/design/learn-english-voice.md) ──
+const statusOf = (ready, reason = null) => ({ ready, reason: ready ? null : reason, hasKey: false, workspace: '' });
+const SYSTEM = { engine: 'system', bailian: true, bailianVoice: 'Cindy_v3.1', region: 'beijing' };
+const BAILIAN = { ...SYSTEM, engine: 'bailian' };
+
+test('pickVoiceWay: the device reads when it can; a device that cannot uses the server voice when it is ready, else nothing, with the reason', async () => {
+  const { pickVoiceWay } = await load();
+  const pick = (chosen, device, status, audio = true) => pickVoiceWay({ chosen, device, status, audio });
+  // This device can read: its voice, whatever the server says; the chosen server voice stays while it may read.
+  assert.deepEqual(pick(SYSTEM, true, statusOf(null)), { engine: 'system', fallback: false, ask: false, can: true, reason: null, notice: false });
+  assert.deepEqual(pick(SYSTEM, true, statusOf(true)).engine, 'system', 'a ready server voice is not used when the setting says this device');
+  assert.deepEqual(pick(BAILIAN, true, statusOf(null)), { engine: 'bailian', fallback: false, ask: false, can: true, reason: null, notice: false });
+  assert.deepEqual(pick(BAILIAN, true, statusOf(false, 'no_key')), { engine: 'system', fallback: false, ask: false, can: true, reason: 'no_key', notice: true }, 'chosen but unable: this device reads, said once');
+  // This device cannot read (the Android app's WebView has no speechSynthesis).
+  assert.deepEqual(pick(SYSTEM, false, statusOf(true)), { engine: 'bailian', fallback: true, ask: false, can: true, reason: null, notice: false }, 'the server voice for this device only');
+  assert.deepEqual(pick(SYSTEM, false, statusOf(null)), { engine: 'none', fallback: false, ask: true, can: null, reason: null, notice: false }, 'the server is to be asked once');
+  assert.deepEqual(pick(SYSTEM, false, statusOf(false, 'no_key')), { engine: 'none', fallback: false, ask: false, can: false, reason: 'no_key', notice: true });
+  assert.deepEqual(pick(SYSTEM, false, statusOf(false, 'unsupported')).reason, 'unsupported');
+  assert.deepEqual(pick(BAILIAN, false, statusOf(null)), { engine: 'bailian', fallback: false, ask: true, can: true, reason: null, notice: false }, 'a chosen server voice is tried while its state is unknown');
+  assert.deepEqual(pick(BAILIAN, false, statusOf(false, 'failed')).can, false);
+  assert.deepEqual(pick(SYSTEM, false, statusOf(true), false), { engine: 'none', fallback: false, ask: false, can: false, reason: 'failed', notice: true }, 'no audio element: nothing');
+});
+
+test('voiceNoticeText: says that this device has no voice when it has none, and keeps the old words when it has one', async () => {
+  const { voiceNoticeText } = await load();
+  assert.equal(voiceNoticeText(409, true), "Bailian key missing or wrong. This device's voice reads for now.");
+  assert.equal(voiceNoticeText('unsupported', true), "This engine has no Bailian voice yet. This device's voice reads instead.");
+  assert.equal(voiceNoticeText('failed', true), "The Bailian voice is not available right now. This device's voice reads instead.");
+  for (const reason of [409, 'no_key', 404, 'unsupported', 'home_older', 'failed', 'device']) assert.match(voiceNoticeText(reason, false), /^This device cannot read aloud/);
+  assert.equal(voiceNoticeText('device', false), 'This device cannot read aloud. Choose the Bailian voice in Learn settings.');
+  assert.match(voiceNoticeText('no_key', false), /key is missing or wrong/);
+  assert.doesNotMatch(voiceNoticeText('no_key', false), /voice reads/, 'never claims that this device reads');
+});
+
+test('createVoiceStatus: the server is asked once, the shared setting is not touched, a saved key updates what is known', async () => {
+  const { createVoiceStatus } = await load();
+  const { emitVoiceStatus } = await import('../scripts/h5-shell/bailian-status.mjs');
+  const calls = [];
+  const fetchImpl = async url => { calls.push(url); return { ok: true, status: 200, json: async () => ({ bailian: { ready: true, has_key: true, workspace: '' } }) }; };
+  const status = createVoiceStatus({ fetchImpl });
+  assert.equal(status.known().ready, null, 'nothing asked yet');
+  const [one, two] = await Promise.all([status.ask(), status.ask()]);
+  assert.deepEqual([one.ready, two.ready, status.known().ready], [true, true, true]);
+  await status.ask();
+  assert.deepEqual(calls, ['/api/learn/speech/status'], 'one request, however often it is wanted');
+  emitVoiceStatus({ bailian: { ready: false, reason: 'no_key', has_key: false } });
+  assert.deepEqual([status.known().ready, status.known().reason], [false, 'no_key'], 'a key saved or removed in Settings');
+  status.dispose();
+  // A failure is a state too (ready false, 'failed'); it is not asked again.
+  const failing = createVoiceStatus({ fetchImpl: async () => { throw new TypeError('offline'); } });
+  assert.deepEqual([(await failing.ask()).ready, failing.known().reason], [false, 'failed']);
+  failing.dispose();
+});

@@ -7,8 +7,10 @@ import { capStrength, readStrength } from './key-haptics.mjs';
 import { createStudySession } from './study-session.mjs';
 import { agentOf, createStudyAuto } from './study-auto.mjs';
 import { setStudyMode, studyMode } from './handle-options.mjs';
-import { isSpeaking, speakOnce, stopSpeaking } from './learn-speech.mjs';
-import { createServerVoice, createVoiceEngine, voiceOptions } from './learn-voice.mjs';
+import { canSpeak, isSpeaking, speakOnce, stopSpeaking } from './learn-speech.mjs';
+import { beginMixedPlayback } from './learn-audio.mjs';
+import { sharedServerVoice, voiceStatusOfPage } from './learn-voice.mjs';
+import { createStudyReader } from './study-reader.mjs';
 import { LEARN_SETTINGS_EVENT, announceLearnSettings } from './study-options.mjs';
 
 // The haptics of the bubble: one tick for a right tile, a hint, a taken-back letter and a skip; the double buzz for a refused tile; a longer pulse for a finished
@@ -21,29 +23,37 @@ const playHaptic = name => {
 
 let session = null;
 let host = null; // { notify } of the page's ui, given by the handle
-let voice = null;
-let server = null;
-// The word read aloud with the voice the Learn settings chose (this device's voices, or the server's), only when the speaker button is tapped.
-function say(text, values) {
-  if (!voice) {
-    if (typeof window !== 'undefined' && typeof window.Audio === 'function' && typeof URL.createObjectURL === 'function') {
-      server = createServerVoice({ fetchImpl: (...args) => window.fetch(...args), makeAudio: () => new window.Audio(), createUrl: blob => URL.createObjectURL(blob), revokeUrl: url => URL.revokeObjectURL(url) });
-    }
-    voice = createVoiceEngine({
-      system: { speakOnce, cancel: stopSpeaking, speaking: isSpeaking }, server,
-      choice: () => { const options = voiceOptions(session && session.getState().settings && session.getState().settings.values); return { engine: options.engine, bailianVoice: options.bailianVoice, region: options.region, slow: false }; },
-    });
-  }
-  voice.cancel();
-  voice.speakOnce(text, {});
+// The word read aloud ("The speaker and the reading aloud" in docs/design/study-spelling.md): through the Learn page's own player and voices (study-reader.mjs): this
+// device's voice, else the server's Bailian voice (learn-voice.mjs `pickVoiceWay`, shared with the Learn page: the Android app's WebView has no speechSynthesis).
+// Made at the first use, so a page that never reads asks the server nothing.
+function makeReader() {
+  return createStudyReader({
+    device: canSpeak, system: { speakOnce, cancel: stopSpeaking, speaking: isSpeaking }, server: sharedServerVoice(), status: voiceStatusOfPage(), beginMix: beginMixedPlayback,
+  });
 }
+const lazyReader = () => {
+  let reader = null;
+  const listeners = new Set();
+  let last = { playing: false, text: '', index: 0, total: 0, blocked: false };
+  const real = () => {
+    if (!reader) {
+      reader = makeReader();
+      reader.subscribe(next => { last = next; for (const listener of [...listeners]) listener(next); });
+    }
+    return reader;
+  };
+  return {
+    peek: values => real().peek(values), ask: values => real().ask(values), play: (text, options) => real().play(text, options),
+    stop: () => { if (reader) reader.stop(); }, state: () => last, subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener); },
+  };
+};
 
 // The session; `ui` is the page's (for the notice of a failed answer).
 export function studySession(ui) {
   if (ui) host = ui;
   if (session) return session;
   session = createStudySession({
-    api, random: Math.random, haptic: playHaptic, speak: say, stopSpeaking: () => { if (voice) voice.cancel(); },
+    api, random: Math.random, haptic: playHaptic, reader: lazyReader(),
     sharedSettings: () => (typeof window !== 'undefined' && window.LearnCollect && typeof window.LearnCollect.settings === 'function' ? window.LearnCollect.settings() : api('GET', '/api/learn/settings')),
     readMode: studyMode, writeMode: setStudyMode, // the fan's Study switch, kept per device (handle-options.mjs)
     // The first choice of the Study button with the setting off turns it on: the same save as the Learn settings (Learn.jsx `save`), announced so the page follows.
@@ -53,6 +63,9 @@ export function studySession(ui) {
   });
   if (typeof window !== 'undefined') {
     window.addEventListener(LEARN_SETTINGS_EVENT, event => session.setSettings(event.detail));
+    // The page went to the background: whatever is being read stops (the bubble reads again when it is on the screen at a new word).
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') session.stopReading(); });
+    window.addEventListener('pagehide', () => session.stopReading());
   }
   return session;
 }

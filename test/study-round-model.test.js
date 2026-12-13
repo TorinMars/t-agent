@@ -291,3 +291,25 @@ test('isNew: a word never answered (reps 0 or missing) is new, an answered one (
   assert.equal(model.current(round).word.isNew, true, 'kept after the answer is shown');
   assert.deepEqual(JSON.parse(JSON.stringify(round)).entries.map(entry => entry.word.isNew), [true, false], 'plain data');
 });
+
+test('the counter says the number of the word on the screen while a finished word is still shown; the next one counts after it moved on', async () => {
+  const model = await load('study-round-model.mjs');
+  let round = model.newRound(['cat', 'dog', 'fox'].map(word => card(word)), seeded(10));
+  const position = () => model.progress(round).position;
+  assert.equal(position(), 1);
+  round = model.updateCurrent(round, model.giveUp);
+  assert.equal(position(), 1, 'a revealed word waiting for the tap still says 1');
+  assert.deepEqual(model.progress(round).dots.map(dot => dot.state), ['done', 'pending', 'pending'], 'its dot has its result; the next one is not current yet');
+  assert.equal(model.progress(round).dots[0].grade, 'again');
+  round = model.advance(round);
+  assert.equal(position(), 2);
+  assert.deepEqual(model.progress(round).dots.map(dot => dot.state), ['done', 'current', 'pending']);
+  round = model.updateCurrent(round, word => spell(model, word, model.current(round).word.word));
+  assert.equal(position(), 2, 'a right word in its pause says its own number');
+  round = model.advance(round);
+  round = model.updateCurrent(round, model.giveUp);
+  assert.equal(position(), 3, 'the last word, revealed: 3 of 3');
+  round = model.advance(round);
+  assert.equal(round.over, true);
+  assert.equal(position(), 3, 'the end of the round never counts past the total');
+});

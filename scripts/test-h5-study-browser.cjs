@@ -60,7 +60,7 @@ async function openPage(browser, learn, { viewport = { width: 390, height: 844 }
       if (typeof body.study_with_handle === 'boolean') learn.on = body.study_with_handle;
       return json({ study_with_handle: learn.on });
     }
-    if (url.pathname === '/api/learn/settings') return json({ study_with_handle: learn.on });
+    if (url.pathname === '/api/learn/settings') { if (learn.hold) await learn.hold; return json(learn.noField ? { collect: true } : { study_with_handle: learn.on }); }
     if (url.pathname === '/api/learn/queue') { learn.queues.push(url.search); return json({ cards: learn.deck.filter(item => !learn.answers.some(answer => answer.id === item.id)).slice(0, Number(url.searchParams.get('limit')) || 20) }); }
     if (url.pathname === '/api/learn/summary') return json({ due: 0, next_due_at: learn.nextDue, new_left: learn.newLeft, words: 20 });
     if (url.pathname === '/api/learn/new-words' && request.method() === 'POST') { learn.more += 1; learn.deck = learn.extra(); return json({ new_left: 5 }); }
@@ -228,6 +228,61 @@ const newLearn = (over = {}) => ({ on: true, puts: [], putFail: false, deck: DEC
       assert.deepEqual(off.puts, [], 'nothing is saved again while the setting is on');
       assert.equal(await other.page.locator('.h5-notice-capsule', { hasText: 'Study with the handle is on' }).count(), 0, 'and no capsule');
       await other.context.close();
+    }
+
+    // ── The settings not known yet (the first long press after a page load, the answer late): the button is in the fan; choosing it waits for the answer ──
+    {
+      const press = async (other, c2, { lift, hold = null }) => {
+        const send = (type, x, y) => c2.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' || type === 'touchCancel' ? [] : [{ x, y }] });
+        const from = await other.page.evaluate(() => { const b = document.querySelector('#h5-mouse-handle .h5-mouse-handle-bar').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; });
+        await send('touchStart', from.x, from.y);
+        await other.page.locator('#h5-handle-fan').waitFor({ state: 'attached', timeout: 5000 });
+        await other.page.waitForFunction(() => document.querySelectorAll('#h5-handle-fan .h5-fan-button').length > 0);
+        const ids = await other.page.evaluate(() => [...document.querySelectorAll('#h5-handle-fan .h5-fan-button')].map(el => el.dataset.fanButton));
+        if (!lift) { await send('touchEnd'); await other.page.waitForFunction(() => !document.getElementById('h5-handle-fan'), null, { timeout: 4000 }); return ids; }
+        const b = await other.page.evaluate(() => { const r = document.querySelector('#h5-handle-fan .h5-fan-button[data-fan-button="study"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+        for (let i = 1; i <= 6; i++) await send('touchMove', from.x + (b.x - from.x) * i / 6, from.y + (b.y - from.y) * i / 6);
+        await other.page.waitForFunction(() => document.querySelector('#h5-handle-fan .h5-fan-button[data-fan-button="study"]')?.hasAttribute('data-hover'));
+        await send('touchEnd');
+        await other.page.waitForFunction(() => !document.getElementById('h5-handle-fan'), null, { timeout: 4000 });
+        return ids;
+      };
+      const gated = () => { let release; const hold = new Promise(done => { release = done; }); return { hold, release }; };
+      // A late answer with the field (the setting off): the fan is open and has the button, the lift comes before the answer, the answer then lets the choice go on.
+      {
+        const g = gated();
+        const late = newLearn({ on: false, hold: g.hold });
+        const other = await openPage(browser, late);
+        await openTerminal(other.page);
+        const c2 = await other.context.newCDPSession(other.page);
+        const ids = await press(other, c2, { lift: true });
+        assert.equal(ids.includes('study'), true, 'the answer is not there yet: the button is offered');
+        await other.page.waitForTimeout(300);
+        assert.deepEqual(late.puts, [], 'nothing is saved before the settings answer');
+        assert.equal(await other.page.locator('#h5-study-bubble').count(), 0, 'and no bubble yet');
+        g.release();
+        await other.page.locator('#h5-study-bubble').waitFor({ state: 'visible', timeout: 5000 });
+        assert.deepEqual(late.puts, [{ study_with_handle: true }], 'then the first choice saves the setting');
+        await other.page.locator('.h5-notice-capsule', { hasText: 'Study with the handle is on' }).waitFor({ state: 'visible', timeout: 5000 });
+        await other.context.close();
+      }
+      // A server that answers without the field: a choice before the answer ends with the error capsule and nothing opens; after the answer the fan has no button.
+      {
+        const g = gated();
+        const old = newLearn({ on: false, noField: true, hold: g.hold });
+        const other = await openPage(browser, old);
+        await openTerminal(other.page);
+        const c2 = await other.context.newCDPSession(other.page);
+        const ids = await press(other, c2, { lift: true });
+        assert.equal(ids.includes('study'), true, 'before the answer the button is offered');
+        g.release();
+        await other.page.locator('.h5-notice-capsule', { hasText: 'Could not turn on Study with the handle.' }).waitFor({ state: 'visible', timeout: 5000 });
+        assert.deepEqual(old.puts, [], 'nothing is saved');
+        assert.equal(await other.page.locator('#h5-study-bubble').count(), 0, 'no bubble');
+        assert.equal(await other.page.evaluate(() => localStorage.getItem('h5-study-mode')), null, 'the mode stays off');
+        assert.equal((await press(other, c2, { lift: false })).includes('study'), false, 'after the answer without the field the button is left out');
+        await other.context.close();
+      }
     }
 
     // ── Opening: Study mode in the fan; a bubble next to the handle with a first word ──

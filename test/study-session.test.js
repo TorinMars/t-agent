@@ -24,7 +24,11 @@ async function make(deck, extra = {}) {
   const api = async (method, url, body) => {
     log.calls.push([method, url, body]);
     if (url.startsWith('/api/learn/queue')) return { cards: deck.filter(item => !answered.has(item.id)) };
-    if (url === '/api/learn/settings') return { study_with_handle: extra.on !== false, voice_engine: 'system' };
+    if (url === '/api/learn/settings') {
+      if (extra.settingsFail) throw new Error('offline');
+      if (extra.settingsGate) await extra.settingsGate;
+      return extra.noField ? { voice_engine: 'system' } : { study_with_handle: extra.on !== false, voice_engine: 'system' };
+    }
     if (url === '/api/learn/summary') return { next_due_at: extra.nextDue || null, new_left: 0, words: 12 };
     if (url === '/api/learn/new-words') return { new_left: 5 };
     const match = /^\/api\/learn\/cards\/(\d+)\/answer$/.exec(url);
@@ -176,10 +180,9 @@ test('the Study button is offered while the learning settings have the field, on
   const deck = ['cache', 'token', 'retry', 'queue', 'mutex'].map((word, index) => card(index + 1, word));
   const saved = [];
   const { session, log, settle, modeKept } = await make(deck, { saveSetting: patch => { saved.push(patch); return { study_with_handle: true, study_start_s: 15 }; } });
-  assert.equal(session.available(), false, 'nothing is known until the settings are read: no button');
-  assert.equal(await session.choose(), 'none');
+  assert.equal(session.available(), true, 'nothing is known until the settings are read: the button is offered (optimistic)');
   session.setSettings({ voice_engine: 'system' });
-  assert.equal(session.available(), false, 'an older server has no such field: no button');
+  assert.equal(session.available(), false, 'a server that answered without the field (an older one): no button');
   session.setSettings({ study_with_handle: false, study_start_s: 15 });
   assert.deepEqual([session.available(), session.enabled()], [true, false], 'the setting is off and the button is there');
   assert.equal(await session.choose(), 'enabled');
@@ -214,4 +217,37 @@ test('a failed save of the setting shows the error and opens nothing', async () 
   assert.equal(await slow.session.choose(), 'none');
   release();
   assert.equal(await first, 'enabled');
+});
+
+test('the settings not known yet: the button is offered; choosing waits for the read (the touch\'s own), then goes on or says it cannot', async () => {
+  // The answer arrives late; the button is chosen before it: one read only, then the first choice saves the setting.
+  let open;
+  const gate = new Promise(done => { open = done; });
+  const saved = [];
+  const late = await make([], { on: false, settingsGate: gate, saveSetting: patch => { saved.push(patch); return { study_with_handle: true }; } });
+  assert.equal(late.session.available(), true);
+  const touch = late.session.refreshSettings(); // the touch of the handle
+  const choice = late.session.choose();
+  await late.settle();
+  assert.deepEqual(saved, [], 'nothing is saved while the answer is awaited');
+  open();
+  await touch;
+  assert.equal(await choice, 'enabled');
+  assert.equal(late.log.calls.filter(call => call[1] === '/api/learn/settings').length, 1, 'the touch\'s read is the only read');
+  assert.deepEqual([saved, late.session.getState().mode, late.session.getState().open], [[{ study_with_handle: true }], true, true]);
+  // A server that answers without the field: the error and nothing opens; after the answer the button is gone.
+  const old = await make([], { noField: true, saveSetting: () => { throw new Error('must not save'); } });
+  assert.equal(old.session.available(), true);
+  assert.equal(await old.session.choose(), 'failed');
+  assert.deepEqual(old.log.notices, ['Could not turn on Study with the handle.']);
+  assert.deepEqual([old.session.available(), old.session.getState().open, old.session.getState().mode], [false, false, false]);
+  // A read that fails (offline): the error, no bubble, the button stays offered.
+  const down = await make([], { settingsFail: true, saveSetting: () => { throw new Error('must not save'); } });
+  assert.equal(await down.session.choose(), 'failed');
+  assert.deepEqual(down.log.notices, ['Could not turn on Study with the handle.']);
+  assert.deepEqual([down.session.available(), down.session.getState().open], [true, false]);
+  // The setting is on when the answer comes: the same choice is the switch of the automatic mode, nothing is saved.
+  const on = await make(['cache', 'token', 'retry', 'queue', 'mutex'].map((word, index) => card(index + 1, word)), { on: true, saveSetting: () => { throw new Error('must not save'); } });
+  assert.equal(await on.session.choose(), 'toggled');
+  assert.deepEqual([on.session.getState().mode, on.session.getState().open], [true, true]);
 });

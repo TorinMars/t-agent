@@ -161,7 +161,7 @@ test('h5 shell: every text the Material UI shell shows has a Chinese translation
 });
 
 const ANDROID_RES = 'apps/android/app/src/main/res';
-const ANDROID_ZH_FILES = [`${ANDROID_RES}/values-zh/strings.xml`, `${ANDROID_RES}/values-zh/strings_music.xml`];
+const ANDROID_ZH_FILES = [`${ANDROID_RES}/values-zh/strings.xml`, `${ANDROID_RES}/values-zh/strings_music.xml`, `${ANDROID_RES}/values-zh/strings_line.xml`];
 
 // The project source is English. Chinese text may only appear in the translation dictionaries and in a few fixtures that
 // exist precisely to prove that Chinese user content (translator input, terminal output, file names) is handled.

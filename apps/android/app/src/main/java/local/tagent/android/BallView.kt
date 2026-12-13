@@ -39,12 +39,14 @@ class BallView(context: Context) : View(context) {
             invalidate()
         }
 
-    /** The ball is being moved to a new home: larger, with a primary ring on its rim. */
+    /** The ball or the line is being moved to a new home ("Place the line"): the ball is larger, with a primary ring on its rim; the line has a primary outline. */
     var moving = false
         set(value) {
             field = value
-            scaleX = if (value) MOVE_SCALE else 1f
-            scaleY = if (value) MOVE_SCALE else 1f
+            if (lineBar == null) {
+                scaleX = if (value) MOVE_SCALE else 1f
+                scaleY = if (value) MOVE_SCALE else 1f
+            }
             invalidate()
         }
 
@@ -95,6 +97,7 @@ class BallView(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         lineBar?.let {
             drawLine(context, canvas, paint, it, density, parts)
+            if (moving) drawPickedUp(canvas, it)
             if (showBox) drawBox(canvas)
             return
         }
@@ -113,6 +116,17 @@ class BallView(context: Context) : View(context) {
         }
     }
 
+    /** The line picked up to be placed: a 2 dp primary outline round its bar (and its own dark outline), the way the ball has its primary ring. */
+    private fun drawPickedUp(canvas: Canvas, bar: Area) {
+        val grow = (LineLook.OUTLINE_DP + PICKED_GAP_DP + PICKED_OUTLINE_DP / 2f) * density
+        val rect = RectF(bar.left - grow, bar.top - grow, bar.right + grow, bar.bottom + grow)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = PICKED_OUTLINE_DP * density
+        paint.color = ContextCompat.getColor(context, R.color.primary)
+        canvas.drawRoundRect(rect, rect.width() / 2f, rect.width() / 2f, paint)
+        paint.style = Paint.Style.FILL
+    }
+
     /** The outline of the touch box (the whole view): the primary colour, 2 dp, inside the view's bounds. */
     private fun drawBox(canvas: Canvas) {
         val stroke = BOX_OUTLINE_DP * density
@@ -126,6 +140,10 @@ class BallView(context: Context) : View(context) {
     companion object {
         /** The width of the touch box's outline while a size is chosen ([showBox]). */
         const val BOX_OUTLINE_DP = 2f
+
+        /** The line picked up ([moving]): its primary outline, and the gap between that and the line's own dark outline. */
+        const val PICKED_OUTLINE_DP = 2f
+        const val PICKED_GAP_DP = 1f
 
         /**
          * The ball at ([x], [y]), [scale] px per dp: the disc in [fill] and the ring: one light circle ([parts] null, the plain look) or the banded arcs of the

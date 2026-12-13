@@ -18,7 +18,7 @@ class FanContentTest {
             FanContent.fan(35, true),
         )
         assertEquals(13, FanContent.fan(35, true).size)
-        assertEquals(listOf(FanButton.HIDE_BALL, FanButton.PLACE_BALL, FanButton.BALL_SETTINGS, FanButton.KEYBOARD), FanContent.column(true))
+        assertEquals(listOf(FanButton.HIDE_LINE, FanButton.PLACE_LINE, FanButton.BALL_SETTINGS, FanButton.KEYBOARD), FanContent.column(true))
     }
 
     @Test
@@ -46,14 +46,14 @@ class FanContentTest {
 
     @Test
     fun theKeyboardButtonIsLeftOutWhereTheServiceHasNoKeyboardControl() {
-        assertEquals(listOf(FanButton.HIDE_BALL, FanButton.PLACE_BALL, FanButton.BALL_SETTINGS), FanContent.column(false))
+        assertEquals(listOf(FanButton.HIDE_LINE, FanButton.PLACE_LINE, FanButton.BALL_SETTINGS), FanContent.column(false))
     }
 
     @Test
     fun onlyTheSelectToolAndPlacingTheBallNeedTheFingerToStayDown() {
-        assertEquals(setOf(FanButton.SELECT, FanButton.PLACE_BALL), FanButton.entries.filter { it.stayDown }.toSet())
+        assertEquals(setOf(FanButton.SELECT, FanButton.PLACE_LINE), FanButton.entries.filter { it.stayDown }.toSet())
         assertEquals(FanGroup.CAPTURE, FanButton.SELECT.group)
-        assertEquals(FanGroup.BALL, FanButton.HIDE_BALL.group)
+        assertEquals(FanGroup.BALL, FanButton.HIDE_LINE.group)
         assertEquals(FanGroup.APP, FanButton.OPEN_MUSIC.group)
         assertEquals(FanGroup.DEVICE, FanButton.KEYBOARD.group)
     }
@@ -68,7 +68,7 @@ class FanContentTest {
         assertEquals(GestureSlot.UP_SHORT, FanContent.hint(FanButton.OPEN_APP, d))
         assertEquals(GestureSlot.HOLD, FanContent.hint(FanButton.SELECT, d))
         assertNull(FanContent.hint(FanButton.QUICK_SETTINGS, d))
-        assertNull("the ball's own buttons have none", FanContent.hint(FanButton.HIDE_BALL, d))
+        assertNull("the ball's own buttons have none", FanContent.hint(FanButton.HIDE_LINE, d))
         // It follows the person's assignment.
         val mine = d.with(GestureSlot.TAP, GestureAction.QUICK_SETTINGS).with(GestureSlot.SIDE_SHORT, GestureAction.NONE)
             .with(GestureSlot.SIDE_LONG, GestureAction.NONE).with(GestureSlot.UP_LONG, GestureAction.HOME)
@@ -153,9 +153,9 @@ class FanContentTest {
     @Test
     fun aLiftAtTheStaysEndCountsTheStayFirstAndAnEarlierLiftJustCloses() {
         val s = session()
-        val (x, y) = centreOf(s, FanButton.PLACE_BALL)
+        val (x, y) = centreOf(s, FanButton.PLACE_LINE)
         s.move(x, y, 0)
-        assertEquals(listOf<FanEffect>(FanEffect.Chosen(FanButton.PLACE_BALL)), s.up(x, y, 300))
+        assertEquals(listOf<FanEffect>(FanEffect.Chosen(FanButton.PLACE_LINE)), s.up(x, y, 300))
         val early = session()
         val (ex, ey) = centreOf(early, FanButton.SELECT)
         early.move(ex, ey, 0)

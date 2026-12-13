@@ -225,8 +225,8 @@ object Words {
      */
     fun fanTitle(button: FanButton, appInFront: Boolean, keyboardShown: Boolean): Int = when (button) {
         FanButton.OPEN_APP -> if (appInFront) R.string.gesture_back_to_app else R.string.gesture_open_app
-        FanButton.HIDE_BALL -> R.string.fan_hide_ball
-        FanButton.PLACE_BALL -> R.string.fan_place_ball
+        FanButton.HIDE_LINE -> R.string.fan_hide_line
+        FanButton.PLACE_LINE -> R.string.fan_place_line
         FanButton.BALL_SETTINGS -> R.string.fan_ball_settings
         FanButton.KEYBOARD -> if (keyboardShown) R.string.fan_keyboard_hide else R.string.fan_keyboard_show
         else -> MouseView.wordsOf(button.action ?: GestureAction.NONE)
@@ -235,15 +235,15 @@ object Words {
     /** What a button of the fan says under its name when no gesture does the same: how a stay-down button is chosen; null for the others. */
     fun fanStay(button: FanButton): Int? = when (button) {
         FanButton.SELECT -> R.string.fan_stay_to_start
-        FanButton.PLACE_BALL -> R.string.fan_stay_to_place
+        FanButton.PLACE_LINE -> R.string.fan_stay_to_place_line
         else -> null
     }
 
     /** The icon of a button of the fan: the action's own (the drag sign's) or the fan's own. */
     fun fanIcon(button: FanButton): Int = when (button) {
         FanButton.SELECT -> R.drawable.ic_fan_select
-        FanButton.HIDE_BALL -> R.drawable.ic_fan_hide
-        FanButton.PLACE_BALL -> R.drawable.ic_fan_place
+        FanButton.HIDE_LINE -> R.drawable.ic_fan_hide
+        FanButton.PLACE_LINE -> R.drawable.ic_fan_place
         FanButton.BALL_SETTINGS -> R.drawable.ic_fan_settings
         FanButton.KEYBOARD -> R.drawable.ic_fan_keyboard
         else -> MouseView.iconOf(button.action ?: GestureAction.NONE) ?: R.drawable.ic_gesture_home

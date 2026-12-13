@@ -16,8 +16,8 @@ import local.tagent.android.core.NodeKind
 import kotlin.math.hypot
 
 /**
- * The drawings around the floating ball, in a full-screen window that takes no touches (FloatBallService adds it only while a swipe or the tool is out).
- * During a swipe: the sign of what a lift would do ([sign], "The drag sign" in docs/design/android-floating-ball.md). While the hold's select-and-capture
+ * The drawings around the floating ball, in a full-screen window that takes no touches (FloatBallService adds it only while the tool is out or a long
+ * distance is being chosen; the pull's own drawing is the lens, [LensView]). While the select-and-capture
  * tool is out ("The select-and-capture tool"): the page's mouse ball cursor (a plus [CURSOR_ARM_DP] * 2 = 11 dp across centred on the mouse
  * position, a white core over a black outline, primary blue while the button is down; one shape with MouseBall.jsx), the dashed line from the cursor to the ball's edge, the ring that fills around the ball while
  * it is held still; the element under the cursor (the hover outline, then the locked highlight with its kind badge: [NodeLook]) and the region from the
@@ -60,15 +60,6 @@ class MouseView(context: Context) : View(context) {
         moveTo(0f, -arm)
         lineTo(0f, arm)
     }
-    private val signFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = BallView.withAlpha(BallView.SURFACE, SIGN_ALPHA)
-    }
-    private val signEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 1f * density
-        color = BallView.EDGE
-    }
     private val measureStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = MEASURE_STROKE_DP * density
@@ -87,7 +78,7 @@ class MouseView(context: Context) : View(context) {
     var cursorX = 0f
     var cursorY = 0f
 
-    /** How visible the cursor and the line are: 0 during a swipe, 1 while the tool is out. */
+    /** How visible the cursor and the line are: 0 before the tool is out, 1 while it is. */
     var opacity = 0f
 
     /** The ring's fill (0 to 1). */
@@ -105,15 +96,6 @@ class MouseView(context: Context) : View(context) {
     /** The element locked by the press, and its kind (the highlight and the badge); it goes when the drag starts a region. */
     var locked: Pair<Area, NodeKind>? = null
 
-    /** During a swipe: the action a lift would run, beside the ball in the drag's way; null: none (the lift does nothing). */
-    var sign: Sign? = null
-        set(value) {
-            if (field == value) return
-            field = value
-            contentDescription = value?.let { context.getString(it.words) }
-            invalidate()
-        }
-
     /** While App settings is choosing a long swipe's distance: the line from the ball to the threshold ("Touch and distances"); null: none. */
     var measure: MeasureLine? = null
         set(value) {
@@ -121,9 +103,6 @@ class MouseView(context: Context) : View(context) {
             field = value
             invalidate()
         }
-
-    /** The sign's centre in screen px, the action's icon and its words (the content description: "Back", "Home", ...). */
-    data class Sign(val x: Float, val y: Float, val icon: Int, val words: Int)
 
     override fun onDraw(canvas: Canvas) {
         getLocationOnScreen(at)
@@ -133,7 +112,6 @@ class MouseView(context: Context) : View(context) {
         hover?.let { node.outline(canvas, it) }
         locked?.let { (box, kind) -> node.highlight(canvas, box, kind) }
         selection?.let { region.draw(canvas, it) }
-        sign?.let { drawSign(canvas, it) }
         measure?.let { drawMeasure(canvas, it) }
         if (opacity > 0f) {
             val alpha = (opacity * 255).toInt().coerceIn(0, 255)
@@ -169,30 +147,12 @@ class MouseView(context: Context) : View(context) {
         canvas.drawCircle(m.startX, m.startY, MEASURE_DOT_DP * density, measureDot)
     }
 
-    // The sign: a 28 dp disc of the card's surface with its hairline edge, and the action's 18 dp icon in the light ink.
-    private fun drawSign(canvas: Canvas, sign: Sign) {
-        val r = SIGN_DP / 2f * density
-        canvas.drawCircle(sign.x, sign.y, r, signFill)
-        canvas.drawCircle(sign.x, sign.y, r - 0.5f * density, signEdge)
-        val icon = ContextCompat.getDrawable(context, sign.icon)?.mutate() ?: return
-        val half = (SIGN_ICON_DP / 2f * density).toInt()
-        icon.setBounds((sign.x - half).toInt(), (sign.y - half).toInt(), (sign.x + half).toInt(), (sign.y + half).toInt())
-        icon.setTint(BallView.INK)
-        icon.draw(canvas)
-    }
-
     companion object {
-        /** The sign's disc and icon, and how far its centre is from the ball's centre along the drag (the ball's radius, a 6 dp gap, the disc's radius). */
-        const val SIGN_DP = 28f
-        const val SIGN_ICON_DP = 18f
-        const val SIGN_GAP_DP = 36f
-        const val SIGN_ALPHA = 0.92f
-
         /** The measuring line's width and the radius of the dot at its start ([measure]). */
         const val MEASURE_STROKE_DP = 2f
         const val MEASURE_DOT_DP = 3f
 
-        /** The icon of each action's sign (self-drawn 24 dp vectors, outlined, 1.5 stroke); null for None and the tool (no sign). */
+        /** The icon of each action (self-drawn 24 dp vectors, outlined, 1.5 stroke): on the lens, in the fan and in the settings; null for None and the tool (no icon). */
         fun iconOf(action: GestureAction): Int? = when (action) {
             GestureAction.NONE, GestureAction.SELECT -> null
             GestureAction.BACK -> R.drawable.ic_gesture_back
@@ -209,7 +169,7 @@ class MouseView(context: Context) : View(context) {
             GestureAction.MEDIA_PREVIOUS -> R.drawable.ic_music_previous
         }
 
-        /** The words of each action (the sign's content description, the settings' rows). */
+        /** The words of each action (the fan's labels, the settings' rows). */
         fun wordsOf(action: GestureAction): Int = when (action) {
             GestureAction.NONE -> R.string.gesture_none
             GestureAction.BACK -> R.string.gesture_back

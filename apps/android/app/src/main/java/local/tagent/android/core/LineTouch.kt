@@ -28,6 +28,15 @@ object PullRules {
     /** Going back under a stage's distance stays in the stage until this much under it, so a finger on a threshold does not flicker (back under 16 dp from ARMED is NONE). */
     const val BACK_DP = 8f
 
+    /** ms a first tap waits for a second one (the double tap). */
+    const val DOUBLE_TAP_MS = 250L
+
+    /** ms a finger stays still (within [MouseRules.HOLD_SLOP]) before the long press opens the fan or starts Place the line. */
+    const val LONG_PRESS_MS = 500L
+
+    /** dp a finger may move and still be a tap. */
+    const val SLOP_DP = 8f
+
     /** The pull-out's least distance: far enough that an ordinary long pull (72 dp) is never mistaken for it. */
     const val PULL_OUT_DP = 120f
 
@@ -165,7 +174,7 @@ sealed class LineEvent {
 }
 
 /**
- * The gestures of one finger on the line, as a state machine over the touch events and a clock, driven like [BallTouch]: the caller feeds [down] (with the
+ * The gestures of one finger on the line, as a state machine over the touch events and a clock, driven by the service: the caller feeds [down] (with the
  * [LinePlan] of this touch), [move], [up] and [cancel] with the event times, and calls [tick] at [deadline] (a Handler). Time is injected, points are raw
  * screen points (the window of the line changes size under the finger, the points do not).
  *
@@ -176,18 +185,18 @@ sealed class LineEvent {
  *   when the hold does something and the way has room, [LinePlan.pullOut]). A lift during the ring runs the long slot.
  * - Held still for [Config.longPressMs] (within [Config.holdSlop]) is the fan ([LinePlan.fan]) or "Place the line"; [fanToTool] and [fanToPlace] hand an open
  *   fan's touch over.
- * - A tap and a double tap as [BallTouch]: nothing when neither does something; at once when the double tap does nothing; else it waits for a second one.
+ * - A tap and a double tap as the ball had them: nothing when neither does something; at once when the double tap does nothing; else it waits for a second one.
  */
 class LineTouch(private val config: Config) {
-    /** [density] px per dp; every distance is made from [PullRules] and [MouseRules] by it. The times are the ball's ([BallTouch]). */
+    /** [density] px per dp; every distance is made from [PullRules] and [MouseRules] by it. The times are [PullRules]'. */
     data class Config(
         val density: Float = 1f,
-        val doubleTapMs: Long = BallTouch.DOUBLE_TAP_MS,
-        val longPressMs: Long = BallTouch.LONG_PRESS_MS,
+        val doubleTapMs: Long = PullRules.DOUBLE_TAP_MS,
+        val longPressMs: Long = PullRules.LONG_PRESS_MS,
         val ringMs: Long = PullRules.RING_MS,
     ) {
         /** px a finger may move and still be a tap. */
-        val slop: Float get() = BallTouch.SLOP_DP * density
+        val slop: Float get() = PullRules.SLOP_DP * density
 
         /** px of travel that start a pull, and the circle inside which a lift does nothing. */
         val axis: Float get() = PullRules.EARLY_DP * density

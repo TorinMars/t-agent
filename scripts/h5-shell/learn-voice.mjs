@@ -234,16 +234,20 @@ export function createVoiceEngine({ system, server, choice, onNotice = () => {} 
 // (an HTMLAudioElement), so the page uses it for THIS device when the device cannot read and the server says the voice is ready, without changing the shared setting
 // `voice_engine`. Both the Learn page (Learn.jsx `useSpeech`) and the study bubble (study-reader.mjs) decide here, so there is one rule.
 //
-// `pickVoiceWay({ chosen, device, status, audio })`: `chosen` is voiceOptions(settings), `device` whether the device can read (canSpeak()), `status` is voiceState(...)
+// In the Android app the device voice is the phone's own text-to-speech engine (learn-speech.mjs, "The phone's own voice" in docs/design/learn-english-voice.md): `device` is true
+// when it can read; when it cannot, `deviceReason` ('no-engine', 'no-english', 'init-failed') says why, and when nothing reads at all that is the reason the person is told
+// (it is the one they can act on), else the server's.
+//
+// `pickVoiceWay({ chosen, device, status, audio, deviceReason })`: `chosen` is voiceOptions(settings), `device` whether the device can read (canSpeak()), `status` is voiceState(...)
 // of GET /api/learn/speech/status (`ready: null` while it is not known), `audio` whether an audio element can be made. Answers { engine, fallback, ask, can, reason }:
 // `engine` 'system' (this device reads), 'bailian' (the server voice; `fallback` when the setting said system) or 'none'; `ask`: the status is needed and not known
 // (ask it once, `createVoiceStatus`); `can`: false when nothing reads (then `reason` says why: 'no_key', 'unsupported', 'failed', or 'device' when there is nothing
 // more to say) and null while the status is awaited with nothing else to read; `notice`: say it once (the chosen server voice was not ready and this device reads instead, or nothing can read).
-export function pickVoiceWay({ chosen, device, status, audio = true }) {
+export function pickVoiceWay({ chosen, device, status, audio = true, deviceReason = null }) {
   const wants = SERVER_ENGINES.includes(chosen && chosen.engine);
   const state = status || { ready: null, reason: null };
   const serverOk = audio && state.ready !== false;
-  const reason = state.reason || (audio ? 'device' : 'failed');
+  const reason = (!device && deviceReason) || state.reason || (audio ? 'device' : 'failed');
   if (device) {
     if (wants && serverOk) return { engine: chosen.engine, fallback: false, ask: false, can: true, reason: null, notice: false };
     return { engine: 'system', fallback: false, ask: false, can: true, reason: wants ? reason : null, notice: wants };
@@ -255,9 +259,15 @@ export function pickVoiceWay({ chosen, device, status, audio = true }) {
   if (state.ready === null && audio) return { engine: 'none', fallback: false, ask: true, can: null, reason: null, notice: false };
   return { engine: 'none', fallback: false, ask: false, can: false, reason, notice: true };
 }
+// The reasons of the phone's own voice, for a notice with the action that opens Android's settings (`openVoiceSettings`): 'no-english' and 'init-failed' only (no engine: nothing to open).
+export const NATIVE_FIXABLE = ['no-english', 'init-failed'];
 // The words for the notice or the disabled speaker when this device cannot read aloud and the server voice cannot either (`reason` of pickVoiceWay), and the
 // notice of a chosen Bailian voice that could not read (`device`: this device reads instead, or it cannot either). English; the page translates them.
 export function voiceNoticeText(reason, device = true) {
+  // The phone's own voice cannot read (the Android app): what the person can do about it.
+  if (reason === 'no-english') return 'This phone has no English voice. Install one in Android settings, Text-to-speech.';
+  if (reason === 'no-engine') return 'This phone has no text-to-speech engine.';
+  if (reason === 'init-failed') return "This phone's text-to-speech did not start. Check Android settings, Text-to-speech.";
   const older = reason === 404 || reason === 'unsupported' || reason === 'home_older';
   const key = reason === 409 || reason === 'no_key';
   if (device) {

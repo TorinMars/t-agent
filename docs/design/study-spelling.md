@@ -4,11 +4,11 @@
 > [page-terminal-mouse-ball.md](page-terminal-mouse-ball.md); the Learn deck, its queue, its answers and its settings are in [learn-english.md](learn-english.md)
 > and [learn-english-page.md](learn-english-page.md); the haptics are in [key-haptics.md](key-haptics.md).
 
-The owner's idea (2026-12-13): while the agent works, study English on the terminal page. A bubble next to the mouse handle shows the Chinese meaning and the
+The owner's idea (2026-12-13): while the agent works, study English on the terminal page. A bubble at a fixed place of the terminal, opened from the mouse handle, shows the Chinese meaning and the
 phonetic of a word from the Learn deck, one blank slot for each letter, and the word's own letters as tiles in a random order. Tapping the tiles spells the
 word. Five words make a round. The design is the owner's approved prototype `pr-zsavhmjl0m` ("Study English while waiting", version 7).
 
-**Step 1 (built): the study core, opened by hand.** A round of five Learn words spelled with tiles in a bubble next to the handle. **Step 2 (built, "The
+**Step 1 (built): the study core, opened by hand.** A round of five Learn words spelled with tiles in a bubble at a fixed place of the terminal (a long press moves it, "The place of the bubble"). **Step 2 (built, "The
 automatic mode" below):** the fan's Study button is the switch of an automatic mode: the bubble starts by itself after the agent of the shown session has worked
 for the start time, collapses at once into a chip when the agent asks or finishes, and the handle shows a progress ring (Study mode) or a due badge (Scroll mode).
 **Not built:** what the prototype shows and the code lacks is listed in "Not built" at the end.
@@ -84,8 +84,7 @@ sent with a mistake is the word with its first wrong letter in the place it was 
   or the server's: `createVoiceEngine`), "First try" when it applies, its grade and when it is due again. **A word finished right** (first try, with a hint, or after one
   or two wrong tiles: status `done`) moves on by itself: about 0.8 s later (`ADVANCE_MS`) the next word comes. **A word whose answer was shown** (status `revealed`: the
   third wrong tile or "I don't know"; `needsTap` in `study-round-model.mjs`) **waits for the person** (the owner's request, 2026-12-13, so the answer can be read): no timer
-  runs. In the place of the tiles the bubble shows a full-width contained button "Next word" (44 px high; the tiles are gone, so the bubble is shorter, its bottom stays by the
-  handle; `aria-label` the same; one tick; "See result" on the last word of the round: `NextButton` in `StudyBubble.jsx`, `session.nextWord()`). The answer stays in the slots, the
+  runs. In the place of the tiles the bubble shows a full-width contained button "Next word" (44 px high; the tiles are gone, so the bubble is shorter and keeps its place by the stored fractions; `aria-label` the same; one tick; "See result" on the last word of the round: `NextButton` in `StudyBubble.jsx`, `session.nextWord()`). The answer stays in the slots, the
   grade chip and the speaker button stay. The answer was sent when the word finished, so the wait changes nothing there. (A word done after one or two wrong tiles stays
   automatic; making it wait too is a possible later change in `settle` of `study-session.mjs`.) There is no sleep in the tests: they wait for the state.
 - **New or review tag.** Each word shows a small outlined chip on the meaning line, after the part of speech: "New word" (primary hue) when the card was never answered
@@ -107,10 +106,11 @@ sent with a mistake is the word with its first wrong letter in the place it was 
 ## The bubble
 
 `StudyBubble.jsx` (in the mouse ball's chunk): `role="dialog"` named "Study", on the notice material (`theme.notices`: surface, blur, border, shadow, the 16px
-card radius), 322px wide with 12px padding (the 390px phone of the prototype), a small tail pointing at the handle's disc. About 260px tall for a short word.
-It sits beside the handle on the side with more room, its lower part level with the disc, inside the free area of the handle (the visible terminal above the
-bottom bar and the on-screen keyboard, so it follows the keyboard like the handle and the fan); where the area is too narrow it goes above the handle (below,
-with no room above). Placement is `placeBubble` in `study-layout.mjs` (pure; `test/study-round-model.test.js`).
+card radius), 322px wide with 12px padding (the 390px phone of the prototype), with **no tail** (it points at nothing: since 2026-12-13 the bubble does not follow the
+handle). About 260px tall for a short word. It has a **fixed place** in the free area (the visible terminal under the header, above the bottom bar and the on-screen keyboard,
+the same area as the handle and the fan, so it follows the keyboard), and a long press moves it: "The place of the bubble" below. Its z-index is one below the handle's: a
+bubble moved over the handle never covers it. The place and the move are `study-place.mjs` (pure; `test/study-place.test.js`) and `usePlace` in `StudyBubble.jsx`; the sizes are
+`study-layout.mjs` (`test/study-round-model.test.js`).
 
 - Header: the dots and the counter at the left, the hint (lightbulb, `learnHint`) and Close at the right. Then the meaning (large, with its part of speech), the
   phonetic and **I don't know**, the slots, a line for the message (the speaker and the grade, or "Not that letter · 1 of 3 tries"), the tiles.
@@ -122,6 +122,41 @@ with no room above). Placement is `placeBubble` in `study-layout.mjs` (pure; `te
   o", "Letter 4: empty"); the last filled slot is a button that takes the letter back.
 - Motion: the bubble grows in with a short fade (`play`, kind `study-in`, MD2 durations through `motion.mjs`; with reduced motion only a fade), the wrong tile
   shakes once; nothing loops, the page's global reduced-motion rule applies.
+
+## The place of the bubble
+
+The owner's rule (2026-12-13): "The popup's position is fixed; a long press can move it." The bubble does **not** follow the handle any more (the handle's own place only decides
+the chip and the ring: `setAnchor` still carries the handle's centre and the free area).
+
+- **The free box** is the `area` that the handle already uses (`handleGeometry` in `MouseBall.jsx`: `#h5-terminal` inside the visual viewport, cut at the top of the bottom bar, so the
+  bubble is under the header, never over the key row and above the on-screen keyboard when it is open) less an 8 px margin on every side (`freeBox` in `study-place.mjs`). At 390 x 844 that
+  is x 8 to 382 and y 64 to 686 (the terminal starts at 56 px under the header; the 120 px of the chip is its own rule). The bubble is cut to the box (a 320 px wide screen gives a bubble of 304 px).
+- **The default place** is horizontally centred and against the top of the free box (`DEFAULT_PLACE` = `{ x: 0.5, y: 0 }`): at 390 px wide, left 34 px, top 64 px. Everything stays reachable from
+  there, the handle at the right edge included (the bubble ends 34 px before the edge).
+- **The move.** A press on a quiet part of the bubble (the header with the dots and the counter, the meaning and phonetic area, the slots, the empty padding) that is held `PLACE.HOLD_MS` = 500 ms
+  still within `PLACE.SLOP` = 6 px **lifts** it: one tick (`keyTick`, capped at Medium like the other bubble haptics), a raised look (`data-lifted`: the lifted notice shadow `theme.notices.lifted`,
+  and a 1.02 scale through `play` of `motion.mjs`, kind `study-lift`, transform only; with reduced motion no scale and no animation, the shadow still shows), pointer capture, and the bubble follows the
+  finger with the touch's offset inside the bubble kept, clamped so the whole bubble stays in the free box (no snapping). The bubble is placed with the CSS `translate`. Letting go (or a cancelled touch)
+  **saves the place**. While it is carried the taps are ignored (the capture sends them nowhere, `onClickCapture` stops a click) and the terminal below gets nothing. A finger that moves more than 6 px
+  before 500 ms is not a press for a move (nothing happens). **What never starts a move** (`CONTROLS` in `study-place.mjs`: a `button`, a link, a field, a `role="button"`, `data-no-move`): the tiles, the backspace
+  tile, the taken-back last slot, the speaker, the lightbulb, the close button, I don't know, Next word, Practise again, Done, Another round; a normal tap there works as before. The move is on the bubble and the
+  handle's long press (the fan) is on the handle: two different elements, so they never clash (the handle is drawn above the bubble).
+- **Kept as fractions.** The bubble's top-left is kept as `{ x, y }`, each 0 to 1 of the range it can move in (the free box less the bubble's own size): `placeOf` turns it into pixels with the bubble's
+  measured size, `clampMove` turns a finger position into the clamped place and the fractions. So a rotation, another height and a taller bubble (a 15-letter word, about 400 px: two lines of slots and
+  three rows of tiles) all give a place that fits and is inside the box; a bubble kept at the bottom ends at the bottom whatever its height. Where a range is 0 (a bubble as wide as the box) the fraction that was
+  kept stays. A stored place that no longer fits (a smaller screen) is clamped, never lost off screen; damaged text is the default place (`parsePlace`).
+- **The key** `h5-study-place` (`public/js/local-keys.js`, area `local`, category `hardware`, listed in [shared-page-state.md](shared-page-state.md)): **per device**, because the best place depends on this screen and
+  the hand that holds it, as for `h5-mouse-handle` (a place for the thumb). Absent is the default place. There is **no setting** for it. Only a move writes it.
+- **Reset.** Two quick taps on the header (`PLACE.TAP_MS` = 350 ms, `PLACE.TAP_PX` = 24 px, not on a button) put the bubble back to the default place and clear the key (`isDoubleTap`).
+- **The keyboard.** With the on-screen keyboard open the free box is shorter: a bubble that no longer fits is clamped into it (it moves up above the keyboard) and returns to its stored place when the keyboard closes,
+  because the fractions are not rewritten by the clamping (only a drag writes them). A bubble taller than the free box (a very short screen) keeps its top at the top of the box (its lower part is cut by the box, as before).
+  The default place is at the top, so a keyboard changes nothing for it.
+- **Accessibility.** The status line of the bubble stays `role="status"` with `aria-live="polite"`. Moving by a long press is a finger gesture and **has no keyboard way**; nothing needs it, because the default place keeps
+  everything reachable (it is the place of every new device) and the move is only a comfort. Reduced motion is respected (no scale, no animation).
+- Tests: `test/study-place.test.js` (the default place, the fractions both ways, the clamp for a tall bubble and for a 320 px screen, the keyboard clamp not changing what is stored, a stored place out of range, the reset),
+  `scripts/test-h5-study-place-browser.cjs` (the default place without a tail, the handle moved and the bubble staying, the lift with its tick and look, the drag by the finger's travel, the saved fractions, the clamp at the
+  corners, a reload, tiles and buttons never moving it while a tap still works, the double tap reset and a slow pair that does not reset, the keyboard open and the place coming back with the stored text unchanged, a 15-letter
+  bubble inside the box at both corners with the handle above it, 320 px wide, reduced motion).
 
 ## The wheel and the ball while the bubble is open
 
@@ -189,28 +224,28 @@ an iPhone's switch) every vibration step is one tick. A device that cannot vibra
 
 - `study-round-model.mjs`: **pure, plain data**: a word (`newWord`, `pressTile`, `hint`, `undo`, `giveUp`, `gradeOf`, `resultOf`) and a round (`newRound`,
   `skipCurrent`, `backCurrent`, `advance`, `progress`, `roundResult`). Every function returns a new state; the whole round can be put aside and brought back.
-- `study-layout.mjs`: pure sizes and the place of the bubble. `study-session.mjs` (`createStudySession(deps)`): the one object that holds the round in memory,
+- `study-layout.mjs`: pure sizes of the bubble and the place of the chip. `study-place.mjs`: the fixed place, the fractions and the clamp of the bubble ("The place of the bubble"). `study-session.mjs` (`createStudySession(deps)`): the one object that holds the round in memory,
   reads the queue, sends each answer, plays the haptics, keeps the timer of the pause, and tells its listeners (`subscribe`, `getState`); the network, timer,
   haptics and voice are handed in, so `test/study-session.test.js` drives it without a browser. `study-store.mjs`: the page's one session with the real parts.
   `StudyBubble.jsx` only draws a state.
-- Step 2 uses the seams of step 1: `open()` keeps the round, `setAnchor` gives the handle's place, `getState().round` has the counters. `study-auto.mjs`: `agentOf`,
+- Step 2 uses the seams of step 1: `open()` keeps the round, `setAnchor` gives the handle's place (for the chip) and the free area (for the bubble), `getState().round` has the counters. `study-auto.mjs`: `agentOf`,
   `autoStep` (pure), `createStudyAuto` (the controller with its one timer), `ringOf`, `chipWords`, `startMsOf`. Nothing in the session knows what opened it.
 
 ## Kept where
 
-The round is in memory; the haptic strength is the existing device key. Browser: `h5-study-mode` (local, hardware: the fan's Study switch of this device,
-[shared-page-state.md](shared-page-state.md)). Server: `study_with_handle` and `study_start_s` (5, 15, 30 or 60, default 15) in `learn_v1:<owner>` (scope `personal`, the Learn sync
+The round is in memory; the haptic strength is the existing device key. Browser: `h5-study-mode` (local, hardware: the fan's Study switch of this device) and `h5-study-place` (local, hardware: where the bubble sits on this screen, as two fractions; "The place of the bubble"),
+both in [shared-page-state.md](shared-page-state.md). Server: `study_with_handle` and `study_start_s` (5, 15, 30 or 60, default 15) in `learn_v1:<owner>` (scope `personal`, the Learn sync
 carries them like the other learning settings: a checked field, kept when an older peer sends none; "Learn" rows of [server-state-keys.md](server-state-keys.md)).
 
 ## Tests
 
 `test/study-round-model.test.js` (tiles with hyphen, apostrophe, space, repeated letters and unicode; accepting and refusing tiles; the third wrong tile; the hint and
-the grading table; skip and back; backspace; the round's counters and result; the slot sizes and the 15-character split; the tile rows; the place of the bubble),
+the grading table; skip and back; backspace; the round's counters and result; the slot sizes and the 15-character split; the tile rows; the height of the bubble), `test/study-place.test.js` and `scripts/test-h5-study-place-browser.cjs` ("The place of the bubble"),
 `test/study-session.test.js` (the queue, the answer sent at once with its grade, the kept round, a skip sends nothing, the empty state, the haptic names),
 `test/fan-model.test.js` (the fifth column button, left out only when `study` is false: the Learn app off or no field in the settings), `test/learn.test.js` (the setting, `next_due_at`) and
 `scripts/test-h5-study-browser.cjs` (390 x 844 with real touches and a mocked Learn API: opening from the fan, spelling, the wrong tile and the third wrong, hint,
 backspace, "I don't know", the spin and the tap on the handle, a full round of five with the answers one by one and the end screen, fewer than five, nothing due,
-the 15 and 14 character words, a hyphen, the keyboard open, the setting off (the button is there; the first choice saves the setting, switches the mode on, opens the bubble and shows the capsule with its action; a failed save opens nothing and shows the error; with the setting on nothing is saved again; the settings answer arriving late while the fan is open: the button is there and choosing it waits, then saves; a server that answers without the field: a choice before the answer ends in the error capsule and the next fan has no button); screenshots with `H5_SHOT_DIR`). `scripts/test-h5-fan-browser.cjs` covers the 13 + 5 buttons, the button in the fan with the setting off and its absence with the Learn app off or a server without the field. Step 2: `test/study-auto.test.js` (the start timer and the pause / resume state machine over the real session with a fake clock: working
+the 15 and 14 character words, a hyphen, the keyboard open (the bubble at its default place, centred at the top, clear of the handle), the setting off (the button is there; the first choice saves the setting, switches the mode on, opens the bubble and shows the capsule with its action; a failed save opens nothing and shows the error; with the setting on nothing is saved again; the settings answer arriving late while the fan is open: the button is there and choosing it waits, then saves; a server that answers without the field: a choice before the answer ends in the error capsule and the next fan has no button); screenshots with `H5_SHOT_DIR`). `scripts/test-h5-fan-browser.cjs` covers the 13 + 5 buttons, the button in the fan with the setting off and its absence with the Learn app off or a server without the field. Step 2: `test/study-auto.test.js` (the start timer and the pause / resume state machine over the real session with a fake clock: working
 long enough starts, the start time setting, a shell never starts, a question collapses at once, resume after working again, a finish needs the chip or a new turn, the person's own
 close, the ring and the chip words, `placeChip`), `scripts/test-h5-study-agent-browser.cjs` (390 x 844, the activity feed mocked: the switch, the ring and the badge, the auto
 start after 5 s, the chip for a question and for a finish, the resume cases, the switch off, a shell, a reload) and the "Start after" row, the card "Study while you wait" (its place under the level, the Practice card without these rows, the deep link `settings-study`) in `scripts/test-h5-learn-browser.cjs`; the search words in `test/settings-search.test.js`; `session.choose` in `test/study-session.test.js`.
@@ -258,7 +293,7 @@ What the prototype shows and the page does not have (a later person need not loo
 
 ## Not verified
 
-On a real phone: the feel of the tiles and the spin, the real vibration (headless Chromium only records `navigator.vibrate`; the iPhone app's and an iPhone's
+On a real phone: the feel of the 500 ms long press that lifts the bubble and of the drag (the lift's tick and the raised look were checked in headless Chromium only), the feel of the tiles and the spin, the real vibration (headless Chromium only records `navigator.vibrate`; the iPhone app's and an iPhone's
 switch tick for patterns are not tried), the voice of the speaker button, and the look against a real screen (judged on 390 x 844 screenshots against the
 prototype). Step 2, on a real phone with a real agent: that the activity state (`running`, a question, `done`) behaves as the headless script's feed does (the script drives the
 page's activity feed, not a real Claude session): a flicker of `running` between two steps (covered by the 1 s grace), the moment of a finish (`done`, then seen and `idle`),

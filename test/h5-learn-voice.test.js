@@ -335,3 +335,26 @@ test('createVoiceStatus: the server is asked once, the shared setting is not tou
   assert.deepEqual([(await failing.ask()).ready, failing.known().reason], [false, 'failed']);
   failing.dispose();
 });
+
+test('pickVoiceWay with the phone\'s own voice: its reason is the one told when nothing reads, and a server voice still takes over', async () => {
+  const { pickVoiceWay } = await load();
+  const pick = (chosen, device, status, deviceReason, audio = true) => pickVoiceWay({ chosen, device, status, audio, deviceReason });
+  // The phone reads: its voice, as any device voice (the person's saved Bailian choice still wins when it may read).
+  assert.deepEqual(pick(SYSTEM, true, statusOf(null), null), { engine: 'system', fallback: false, ask: false, can: true, reason: null, notice: false });
+  assert.equal(pick(BAILIAN, true, statusOf(true), null).engine, 'bailian');
+  // The phone cannot read: the server voice when it is ready, as before.
+  assert.deepEqual(pick(SYSTEM, false, statusOf(true), 'no-english'), { engine: 'bailian', fallback: true, ask: false, can: true, reason: null, notice: false });
+  assert.deepEqual(pick(SYSTEM, false, statusOf(null), 'no-english'), { engine: 'none', fallback: false, ask: true, can: null, reason: null, notice: false });
+  // Nothing reads: the phone's reason (the one the person can act on) comes before the server's.
+  assert.deepEqual(pick(SYSTEM, false, statusOf(false, 'no_key'), 'no-english'), { engine: 'none', fallback: false, ask: false, can: false, reason: 'no-english', notice: true });
+  assert.equal(pick(SYSTEM, false, statusOf(false, 'unsupported'), 'no-engine').reason, 'no-engine');
+  assert.equal(pick(SYSTEM, false, statusOf(false, 'no_key'), 'init-failed', false).reason, 'init-failed');
+  assert.equal(pick(SYSTEM, false, statusOf(false, 'no_key'), null).reason, 'no_key', 'without the phone\'s reason: the server\'s');
+});
+
+test('voiceNoticeText: the words for a phone without an English voice, without an engine, or whose engine did not start', async () => {
+  const { voiceNoticeText } = await load();
+  assert.equal(voiceNoticeText('no-english', false), 'This phone has no English voice. Install one in Android settings, Text-to-speech.');
+  assert.equal(voiceNoticeText('no-engine', false), 'This phone has no text-to-speech engine.');
+  assert.match(voiceNoticeText('init-failed', false), /^This phone's text-to-speech did not start\./);
+});

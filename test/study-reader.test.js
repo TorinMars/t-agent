@@ -140,3 +140,45 @@ test('nothing can read: no play, a reason in plain words, and a device with a vo
   const bare = createStudyReader({ device: () => false, system: fakeSystem(), server: null, status: fakeStatus(READY) });
   assert.equal(bare.peek(null).can, false);
 });
+
+// The Android app's own text-to-speech: its status is asked at the first word and awaited once before the voice is decided (learn-speech.mjs createNativeVoice).
+test('the phone\'s own voice: the first word waits for its status instead of finding "cannot read"; then the word is read with it', async () => {
+  const { createStudyReader } = await load('study-reader.mjs');
+  let known = false;
+  let reason = null;
+  let waits = 0;
+  const system = fakeSystem();
+  const status = fakeStatus(READY);
+  const reader = createStudyReader({
+    device: () => known && !reason, system, server: null, status, pending: () => !known, deviceReason: () => reason,
+    whenKnown: async () => { waits += 1; known = true; }, setTimer: clock().setTimer, clearTimer: clock().clearTimer,
+  });
+  assert.deepEqual(reader.peek(null), { can: null, pending: true, ask: true, reason: null, text: '' });
+  const answer = await reader.ask(null);
+  assert.equal(answer.can, true);
+  assert.equal(waits, 1);
+  assert.equal(status.asked, 0, 'the server is not asked when the phone reads');
+  reader.play('apple');
+  assert.deepEqual(system.said, ['apple']);
+});
+
+test('the phone\'s own voice: without an English voice the server voice reads when it is ready, else the reason of the phone is said', async () => {
+  const { createStudyReader } = await load('study-reader.mjs');
+  const make = async answer => {
+    const status = fakeStatus(answer);
+    let known = false;
+    const reader = createStudyReader({
+      device: () => false, system: fakeSystem(), server: fakeServer(), status, pending: () => !known, deviceReason: () => 'no-english',
+      whenKnown: async () => { known = true; }, setTimer: clock().setTimer, clearTimer: clock().clearTimer,
+    });
+    return { reader, status };
+  };
+  const ready = await make(READY);
+  const viaServer = await ready.reader.ask(null);
+  assert.equal(viaServer.can, true);
+  assert.equal(ready.status.asked, 1, 'the server is asked once the phone has said it cannot read');
+  const none = await make(NO_KEY);
+  const told = await none.reader.ask(null);
+  assert.equal(told.can, false);
+  assert.equal(told.text, 'This phone has no English voice. Install one in Android settings, Text-to-speech.');
+});

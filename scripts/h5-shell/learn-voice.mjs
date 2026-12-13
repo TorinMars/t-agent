@@ -11,7 +11,7 @@
 //   device's voice instead and calls `onNotice(reason)`; the page shows one short notice per page load. No key (409) and no route (404) stay for
 //   the page load: later plays use this device's voice at once.
 import { coreFetch } from './core-fetch.mjs';
-
+import { emitVoiceStatus, onVoiceStatus } from './bailian-status.mjs';
 
 export const SPEECH_URL = '/api/learn/speech';
 export const STATUS_URL = '/api/learn/speech/status';
@@ -228,3 +228,87 @@ export function createVoiceEngine({ system, server, choice, onNotice = () => {} 
     preload(text) { const now = serverNow(); if (now) server.preload(text, now, Boolean(now.slow)); },
   };
 }
+
+// ── The server voice for this device when it cannot read aloud ("Speech" in docs/design/learn-english-voice.md) ──
+// Android System WebView (the Android app) has no speechSynthesis, so `canSpeak()` of learn-speech.mjs is false there. The server's Bailian voice plays in it
+// (an HTMLAudioElement), so the page uses it for THIS device when the device cannot read and the server says the voice is ready, without changing the shared setting
+// `voice_engine`. Both the Learn page (Learn.jsx `useSpeech`) and the study bubble (study-reader.mjs) decide here, so there is one rule.
+//
+// `pickVoiceWay({ chosen, device, status, audio })`: `chosen` is voiceOptions(settings), `device` whether the device can read (canSpeak()), `status` is voiceState(...)
+// of GET /api/learn/speech/status (`ready: null` while it is not known), `audio` whether an audio element can be made. Answers { engine, fallback, ask, can, reason }:
+// `engine` 'system' (this device reads), 'bailian' (the server voice; `fallback` when the setting said system) or 'none'; `ask`: the status is needed and not known
+// (ask it once, `createVoiceStatus`); `can`: false when nothing reads (then `reason` says why: 'no_key', 'unsupported', 'failed', or 'device' when there is nothing
+// more to say) and null while the status is awaited with nothing else to read; `notice`: say it once (the chosen server voice was not ready and this device reads instead, or nothing can read).
+export function pickVoiceWay({ chosen, device, status, audio = true }) {
+  const wants = SERVER_ENGINES.includes(chosen && chosen.engine);
+  const state = status || { ready: null, reason: null };
+  const serverOk = audio && state.ready !== false;
+  const reason = state.reason || (audio ? 'device' : 'failed');
+  if (device) {
+    if (wants && serverOk) return { engine: chosen.engine, fallback: false, ask: false, can: true, reason: null, notice: false };
+    return { engine: 'system', fallback: false, ask: false, can: true, reason: wants ? reason : null, notice: wants };
+  }
+  // This device cannot read.
+  if (audio && state.ready === true) return { engine: 'bailian', fallback: !wants, ask: false, can: true, reason: null, notice: false };
+  // The chosen server voice is not known to be unable yet: the page tries it, as before (the Learn page asks for the status of a chosen server voice itself).
+  if (wants && audio && state.ready === null) return { engine: chosen.engine, fallback: false, ask: true, can: true, reason: null, notice: false };
+  if (state.ready === null && audio) return { engine: 'none', fallback: false, ask: true, can: null, reason: null, notice: false };
+  return { engine: 'none', fallback: false, ask: false, can: false, reason, notice: true };
+}
+// The words for the notice or the disabled speaker when this device cannot read aloud and the server voice cannot either (`reason` of pickVoiceWay), and the
+// notice of a chosen Bailian voice that could not read (`device`: this device reads instead, or it cannot either). English; the page translates them.
+export function voiceNoticeText(reason, device = true) {
+  const older = reason === 404 || reason === 'unsupported' || reason === 'home_older';
+  const key = reason === 409 || reason === 'no_key';
+  if (device) {
+    return key ? "Bailian key missing or wrong. This device's voice reads for now."
+      : older ? "This engine has no Bailian voice yet. This device's voice reads instead."
+        : "The Bailian voice is not available right now. This device's voice reads instead.";
+  }
+  if (key) return 'This device cannot read aloud, and the Bailian key is missing or wrong. Check it in Settings.';
+  if (older) return 'This device cannot read aloud, and this engine has no Bailian voice.';
+  if (reason === 'device' || !reason) return 'This device cannot read aloud. Choose the Bailian voice in Learn settings.';
+  return 'This device cannot read aloud, and the Bailian voice is not available right now.';
+}
+// The state the server voice is in as a player knows it: 404 (no route), 409 (no key) or null (it may read).
+export const downOf = state => (state.reason === 'unsupported' || state.reason === 'home_older' ? 404 : state.reason === 'no_key' ? 409 : null);
+
+// The page's one player of the server audio: the Learn page and the study bubble read through it, so an audio is fetched once and one element is unlocked.
+let sharedVoice = null;
+export function sharedServerVoice() {
+  if (sharedVoice) return sharedVoice;
+  if (typeof window === 'undefined' || typeof window.Audio !== 'function' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return null;
+  sharedVoice = createServerVoice({
+    fetchImpl: (...args) => window.fetch(...args), makeAudio: () => new window.Audio(),
+    createUrl: blob => URL.createObjectURL(blob), revokeUrl: url => URL.revokeObjectURL(url),
+  });
+  return sharedVoice;
+}
+
+// What the server said of its Bailian voice, kept for the fallback: asked ONCE per page load (and only when this device cannot read, so a device with a voice
+// never asks), and updated when a key is saved (bailian-status.mjs). `known()` is the voiceState (ready null until it is known); `ask()` asks once and resolves
+// with the voiceState; the answer is also announced (`emitVoiceStatus`) so the Learn page's player learns that a voice that is down may read again.
+export function createVoiceStatus({ fetchImpl, announce = true } = {}) {
+  let status = null;
+  let asking = null;
+  const own = fetchImpl ? () => fetchVoiceStatus(fetchImpl) : () => fetchVoiceStatus();
+  const unlisten = onVoiceStatus(next => { status = next; });
+  return {
+    known: () => voiceState(status),
+    ask() {
+      if (status) return Promise.resolve(voiceState(status));
+      if (!asking) {
+        asking = own().then(next => {
+          status = next;
+          if (announce) emitVoiceStatus(next);
+          return voiceState(next);
+        });
+      }
+      return asking;
+    },
+    dispose: unlisten,
+  };
+}
+// The one of the page.
+let pageStatus = null;
+export const voiceStatusOfPage = () => pageStatus || (pageStatus = createVoiceStatus());

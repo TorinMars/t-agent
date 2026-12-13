@@ -40,7 +40,7 @@ import { AUTO_CHECK_MS, alignSpelling, diffWords, hintText, mistakeTag, nearMiss
 import { BUILD_HIDDEN, availableModes, builtAnswer, exerciseFor, exerciseKey, gapFor, goalProgress, hintTile, levelNote, gapLayout, maskedContext, minutesFor, modeOf, pickedNote, sentenceGap, slotLayout, tilesFor } from './learn-model.mjs';
 import { attachVoice, canSpeak, isSpeaking, speakOnce, stopSpeaking, voiceWay } from './learn-speech.mjs';
 import { audioOptions, autoPlays, beginMixedPlayback, createPlayer, studyReadings } from './learn-audio.mjs';
-import { BAILIAN_VOICES, SERVER_ENGINES, TRY_TEXT, createServerVoice, createVoiceEngine, fetchVoiceStatus, voiceOptions, voiceState } from './learn-voice.mjs';
+import { BAILIAN_VOICES, SERVER_ENGINES, TRY_TEXT, createVoiceEngine, downOf, fetchVoiceStatus, pickVoiceWay, sharedServerVoice, voiceNoticeText, voiceOptions, voiceState, voiceStatusOfPage } from './learn-voice.mjs';
 import { BailianKey } from './BailianSettings.jsx';
 import { emitVoiceStatus, onVoiceStatus } from './bailian-status.mjs';
 import { MistakesView, NewReportLine, ReportView, ReportsView } from './LearnMistakes.jsx';
@@ -158,30 +158,20 @@ function useLearnData() {
 }
 
 // ── The server voice ("Bailian voice" in docs/design/learn-english-voice.md; learn-voice.mjs) ──
-// One player of the server's audio for the page (one audio element, unlocked by the first tap on iOS, and the audio of each text fetched once).
+// One player of the server's audio for the page (one audio element, unlocked by the first tap on iOS, and the audio of each text fetched once); the study bubble
+// reads through the same one (`sharedServerVoice`).
 let serverVoice = null;
 function getServerVoice() {
-  if (serverVoice) return serverVoice;
-  if (typeof window === 'undefined' || typeof window.Audio !== 'function' || typeof URL.createObjectURL !== 'function') return null;
-  serverVoice = createServerVoice({
-    fetchImpl: (...args) => window.fetch(...args), makeAudio: () => new window.Audio(),
-    createUrl: blob => URL.createObjectURL(blob), revokeUrl: url => URL.revokeObjectURL(url),
-  });
+  if (!serverVoice) serverVoice = sharedServerVoice();
   return serverVoice;
 }
-// A server voice could not read: one short notice per page load (this device's voice read instead).
+// A server voice could not read, or nothing can read aloud: one short notice per page load (this device's voice read instead when it has one).
 let voiceNoticeShown = false;
 function voiceNotice(ui, reason) {
   if (voiceNoticeShown || !ui || typeof ui.notify !== 'function') return;
   voiceNoticeShown = true;
-  const older = reason === 404 || reason === 'unsupported' || reason === 'home_older';
-  const text = reason === 409 || reason === 'no_key' ? "Bailian key missing or wrong. This device's voice reads for now."
-    : older ? "This engine has no Bailian voice yet. This device's voice reads instead."
-      : "The Bailian voice is not available right now. This device's voice reads instead.";
-  ui.notify(t(text), 'info');
+  ui.notify(t(voiceNoticeText(reason, canSpeak())), 'info');
 }
-// What the status says for the player of one engine: 404 (no route, an older home), 409 (no key) or null (it may read).
-const downOf = state => (state.reason === 'unsupported' || state.reason === 'home_older' ? 404 : state.reason === 'no_key' ? 409 : null);
 // The status a Bailian key save answered, handed to every useVoiceStatus of the page (the settings and the page's own player).
 // A key saved in Settings (BailianSettings.jsx) comes through the same channel (bailian-status.mjs), so a player that was down for the missing key reads again.
 function voiceStatusChanged(next) {
@@ -227,10 +217,18 @@ function useSpeech(settings, ui) {
   }, []);
   const chosen = voiceOptions(settings);
   const voiceStatus = useVoiceStatus(chosen.engine);
-  const server = SERVER_ENGINES.includes(chosen.engine) && voiceStatus.ready !== false && Boolean(getServerVoice());
-  // Chosen but unable (no key, an engine without it): said once, and this device's voices read.
-  useEffect(() => { if (SERVER_ENGINES.includes(chosen.engine) && voiceStatus.ready === false) voiceNotice(ui, voiceStatus.reason); }, [chosen.engine, voiceStatus.ready, voiceStatus.reason]); // eslint-disable-line react-hooks/exhaustive-deps -- once the state is known
-  return { tts: tts || server, voice: Boolean(voice), engine: server ? chosen.engine : 'system', bailianVoice: chosen.bailianVoice, region: chosen.region };
+  // A device that cannot read aloud (the Android app's WebView has no speechSynthesis) uses the server's Bailian voice when it is ready, without changing the shared
+  // setting (`pickVoiceWay`, learn-voice.mjs: the one rule the study bubble follows too). The server is asked once per page load, and only by a device that cannot read.
+  const wantsServer = SERVER_ENGINES.includes(chosen.engine);
+  const [pageStatus, setPageStatus] = useState(() => voiceStatusOfPage().known());
+  useEffect(() => onVoiceStatus(next => setPageStatus(voiceState(next))), []);
+  const loaded = Boolean(settings);
+  useEffect(() => { if (!tts && loaded && !wantsServer) void voiceStatusOfPage().ask().then(setPageStatus); }, [tts, loaded, wantsServer]);
+  const way = pickVoiceWay({ chosen, device: tts, status: wantsServer ? voiceStatus : pageStatus, audio: Boolean(getServerVoice()) });
+  // Chosen but unable (no key, an engine without it), or nothing can read at all: said once.
+  useEffect(() => { if (loaded && way.notice) voiceNotice(ui, way.reason); }, [loaded, way.notice, way.reason]); // eslint-disable-line react-hooks/exhaustive-deps -- once the state is known
+  const server = way.engine === 'bailian';
+  return { tts: tts || server, voice: Boolean(voice), engine: server ? 'bailian' : 'system', bailianVoice: chosen.bailianVoice, region: chosen.region, way };
 }
 
 function Learn({ state, ui }) {
@@ -2756,6 +2754,14 @@ function SettingsView({ frame, ui, data, openTranslator, open, focus = '' }) {
                 <ChoiceRow id="h5-learn-study-start" label={t('Start after')} disabled={busy || current.study_with_handle !== true} value={current.study_start_s}
                   secondary={t('How long the agent works before the study bubble opens by itself. It needs the Study button of the mouse handle switched on.')}
                   choices={[5, 15, 30, 60].map(n => [n, tf('{1} s', n)])} onChange={next => save({ study_start_s: next })} />
+              </>
+            ) : null}
+            {/* "Read the word aloud when it appears" ("The speaker and the reading aloud" in docs/design/study-spelling.md): `study_autoread`, shared; the bubble's speaker works either way. */}
+            {typeof current.study_autoread === 'boolean' ? (
+              <>
+                <Divider sx={{ mx: -2 }} />
+                <SwitchRow inputId="h5-learn-study-autoread" label={t('Read the word aloud when it appears')} disabled={busy} checked={current.study_autoread === true} onChange={on => save({ study_autoread: on })}
+                  secondary={t('The study bubble reads each word 3 times when it appears. The speaker button in the bubble reads it again.')} />
               </>
             ) : null}
           </Card>

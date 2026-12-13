@@ -117,6 +117,21 @@ v2.169.0; a card's repeat with one request per text, Hear it, Play slowly as Bai
 real cost are unknown; whether `dashscope.aliyuncs.com` would also serve this model is not documented and not tried; autoplay and the silent unlock
 on a real iPhone are untested.
 
+## The server voice for a device that cannot read (2026-12-13)
+
+Android System WebView, the engine of the Android app, has **no `window.speechSynthesis` and no `SpeechSynthesisUtterance`**, so `canSpeak()` is false there and the page could not read aloud, whatever the
+setting said; the server's Bailian audio (an `HTMLAudioElement`, also the automatic plays: the app's WebView has `mediaPlaybackRequiresUserGesture` off) does work in it. So the choice is made **for each
+device**, without changing the shared setting:
+
+- `pickVoiceWay({ chosen, device, status, audio })` in `learn-voice.mjs` is the one rule (the Learn page's `useSpeech` and the study bubble's `study-reader.mjs` both call it): this device's voice when it can
+  read (the chosen Bailian voice when it is chosen and not known to be unable); when it cannot read, the Bailian voice when `GET /api/learn/speech/status` says it is ready (the setting `voice_engine` may
+  be 'system'; the person's saved `voice_id_bailian` and `voice_region` are used, else `Cindy_v3.1` and Beijing); else nothing, with a reason (`no_key`, `unsupported`, `failed`).
+- The status is asked **once per page load** (`createVoiceStatus`, `voiceStatusOfPage`), **only by a device that cannot read**, at the first need (the Learn page once its settings are known, the study bubble at its
+  first word), and it is updated when a key is saved or removed in Settings (`bailian-status.mjs`). A device with a voice never asks. The shared setting is never written by this.
+- One audio player for the page (`sharedServerVoice`): the audio of a text is fetched once and shared by the Learn page and the study bubble.
+- When nothing can read: `voiceNoticeText(reason, false)` says that this device cannot read aloud and why; the old notices ("...This device's voice reads for now.") are only for a device that has a voice.
+Tests: `test/h5-learn-voice.test.js` (`pickVoiceWay`, `voiceNoticeText`, `createVoiceStatus`), `scripts/test-h5-learn-voice-browser.cjs` (a page with no `speechSynthesis`).
+
 ## One key per provider (2026-12)
 
 The Bailian key is the one key of Alibaba Cloud: the voice input (`services/speech.js`) uses it too ("One key per provider" in [settings-sync.md](settings-sync.md)). A key that was typed for the voice input first is copied into `learn-voice:<owner>` with an empty workspace id; the status then says `has_key: true`, `ready: false` until the workspace id is entered. Removing the key here also empties the voice input's old copy.

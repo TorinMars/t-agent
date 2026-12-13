@@ -1,4 +1,4 @@
-// The study bubble of the mouse handle ("The bubble" in docs/design/study-spelling.md): next to the handle, on the notice material, the Chinese meaning and the
+// The study bubble of the mouse handle ("The bubble" in docs/design/study-spelling.md): at a fixed place of the terminal (not following the handle; a long press moves it), on the notice material, the Chinese meaning and the
 // phonetic of a word, one slot for each letter and the word's own letters as tiles in a random order. It only draws what study-session.mjs holds (the round,
 // the answers, the haptics are there), so it can be closed and opened again at the same word. Part of the mouse ball's chunk (MouseBall.jsx).
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
@@ -12,8 +12,12 @@ import { t, tfill } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import './learn-icons.mjs';
 import { intervalParts } from './learn-progress.mjs';
-import { DURATION, EASING, play } from './motion.mjs';
-import { BUBBLE, TILE, bubbleHeight, placeBubble, slotLayout, tileRows } from './study-layout.mjs';
+import { DURATION, EASING, play, prefersReducedMotion } from './motion.mjs';
+import { keyTick } from './Osk.jsx';
+import { capStrength, readStrength } from './key-haptics.mjs';
+import { localGet, localSet } from './local-keys.mjs';
+import { BUBBLE, TILE, bubbleHeight, slotLayout, tileRows } from './study-layout.mjs';
+import { CONTROLS, PLACE, PLACE_KEY, clampMove, isDoubleTap, parsePlace, placeOf, placeText } from './study-place.mjs';
 import { MAX_WRONG, ROUND_SIZE, advance, firstTry, gradeOf, isFinished, lettersLeft, meaningOf, canUndo, needsTap } from './study-round-model.mjs';
 import { viewOf } from './study-session.mjs';
 
@@ -224,16 +228,98 @@ function EmptyView({ state, session }) {
   );
 }
 
+// Fixed at the top left of the screen and put in place with `translate` (the bubble is moved by a finger: transform only). Its z-index is one below the handle's (2): a
+// bubble moved over the handle never covers it, so the handle (the wheel, the hint tap, the long press) is always reachable. A finger on a quiet part of it never
+// scrolls the page below (`touch-action: none`), and its text is not selected by the long press.
 const BUBBLE_SX = theme => ({
-  position: 'fixed', zIndex: 2, boxSizing: 'border-box', p: `${BUBBLE.PAD}px`, borderRadius: `${theme.notices.radius.card}px`, color: 'text.primary',
+  position: 'fixed', left: 0, top: 0, zIndex: 1, boxSizing: 'border-box', p: `${BUBBLE.PAD}px`, borderRadius: `${theme.notices.radius.card}px`, color: 'text.primary',
   bgcolor: theme.notices.surface, backdropFilter: theme.notices.blur, WebkitBackdropFilter: theme.notices.blur, border: `1px solid ${theme.notices.border}`, boxShadow: theme.notices.shadow,
-  // The tail points at the handle: a small square turned 45 degrees on the side of the handle.
-  '& .h5-study-tail': { position: 'absolute', width: BUBBLE.TAIL, height: BUBBLE.TAIL, bgcolor: theme.notices.solid, border: `1px solid ${theme.notices.border}`, transform: 'rotate(45deg)', pointerEvents: 'none' },
-  '& .h5-study-tail[data-side="right"]': { right: -BUBBLE.TAIL / 2 - 1, borderLeft: 'none', borderBottom: 'none' },
-  '& .h5-study-tail[data-side="left"]': { left: -BUBBLE.TAIL / 2 - 1, borderRight: 'none', borderTop: 'none' },
-  '& .h5-study-tail[data-side="bottom"]': { bottom: -BUBBLE.TAIL / 2 - 1, borderLeft: 'none', borderTop: 'none' },
-  '& .h5-study-tail[data-side="top"]': { top: -BUBBLE.TAIL / 2 - 1, borderRight: 'none', borderBottom: 'none' },
+  touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none',
+  '&[data-lifted]': { boxShadow: theme.notices.lifted },
 });
+
+// The place of the bubble and the long press that moves it ("The place of the bubble" in docs/design/study-spelling.md). The place is the fractions of
+// study-place.mjs: stored on this device (`h5-study-place`), turned into pixels at each drawing from the free box, the bubble's real size and the keyboard, so a keyboard that
+// shrinks the box moves the bubble up without touching what was stored; only a drag writes it. A press held PLACE.HOLD_MS within PLACE.SLOP on a quiet part (not a button
+// or a tile) lifts the bubble (one tick, a raised look) and the finger carries it; two quick taps on the header put it back. Moving is a finger gesture without a keyboard
+// way: the default place keeps everything reachable.
+const LIFT_MS = 100;
+function usePlace({ root, area, size }) {
+  const [stored, setStored] = useState(() => parsePlace(localGet(PLACE_KEY)));
+  const [drag, setDrag] = useState(null); // { left, top } while a finger carries the bubble
+  const press = useRef(null); // the finger on the bubble: { id, x0, y0, dx, dy, header, timer, lifted, moved, last }
+  const taps = useRef(null); // the last tap on the header: { at, x, y }
+  const now = useRef({});
+  const place = drag ? { left: drag.left, top: drag.top, width: placeOf({ area, size, place: stored }).width } : placeOf({ area, size, place: stored });
+  now.current = { area, size, stored, place };
+  const end = useCallback(save => {
+    const p = press.current;
+    if (!p) return;
+    press.current = null;
+    clearTimeout(p.timer);
+    if (!p.lifted) return;
+    if (save && p.last) { localSet(PLACE_KEY, placeText(p.last)); setStored({ x: p.last.x, y: p.last.y }); }
+    setDrag(null);
+    try { if (root.current && root.current.hasPointerCapture(p.id)) root.current.releasePointerCapture(p.id); } catch { /* the pointer is gone */ }
+  }, [root]);
+  useEffect(() => () => { const p = press.current; if (p) clearTimeout(p.timer); }, []);
+  const lift = () => {
+    const p = press.current;
+    if (!p || !root.current) return;
+    p.lifted = true;
+    const at = now.current.place;
+    p.dx = p.x0 - at.left;
+    p.dy = p.y0 - at.top;
+    p.last = clampMove({ area: now.current.area, size: now.current.size, left: at.left, top: at.top, keep: now.current.stored });
+    try { root.current.setPointerCapture(p.id); } catch { /* the pointer is gone */ }
+    keyTick(capStrength(readStrength()));
+    root.current.setAttribute('data-lifted', '');
+    // The raised look: a 1.02 scale (transform only, through motion.mjs; with reduced motion none, the stronger shadow still shows).
+    if (!prefersReducedMotion()) { root.current.style.scale = String(PLACE.LIFT_SCALE); play(root.current, 'study-lift', [{ scale: '1' }, { scale: String(PLACE.LIFT_SCALE) }], { duration: LIFT_MS, easing: EASING.decelerate }); }
+    setDrag({ left: at.left, top: at.top });
+  };
+  const settle = () => { if (root.current) { root.current.removeAttribute('data-lifted'); root.current.style.scale = ''; } };
+  const handlers = {
+    onPointerDown(event) {
+      if (press.current || (event.pointerType === 'mouse' && event.button !== 0)) return;
+      if (event.target.closest && event.target.closest(CONTROLS)) return; // a button or a tile: a normal tap, never a move
+      const box = root.current.getBoundingClientRect();
+      press.current = { id: event.pointerId, x0: event.clientX, y0: event.clientY, dx: 0, dy: 0, header: event.clientY - box.top <= BUBBLE.PAD + BUBBLE.HEAD, timer: setTimeout(lift, PLACE.HOLD_MS), lifted: false, moved: false, last: null };
+    },
+    onPointerMove(event) {
+      const p = press.current;
+      if (!p || event.pointerId !== p.id) return;
+      if (!p.lifted) {
+        if (!p.moved && Math.hypot(event.clientX - p.x0, event.clientY - p.y0) > PLACE.SLOP) { p.moved = true; clearTimeout(p.timer); }
+        return;
+      }
+      const to = clampMove({ area: now.current.area, size: now.current.size, left: event.clientX - p.dx, top: event.clientY - p.dy, keep: now.current.stored });
+      p.last = to;
+      setDrag({ left: to.left, top: to.top });
+      event.preventDefault();
+    },
+    onPointerUp(event) {
+      const p = press.current;
+      if (!p || event.pointerId !== p.id) return;
+      if (p.lifted) { end(true); settle(); return; }
+      end(false);
+      if (p.moved || !p.header) { taps.current = null; return; }
+      const tap = { at: Date.now(), x: event.clientX, y: event.clientY };
+      if (isDoubleTap(taps.current, tap)) { taps.current = null; localSet(PLACE_KEY, null); setStored(null); } else taps.current = tap;
+    },
+    onPointerCancel(event) {
+      const p = press.current;
+      if (!p || event.pointerId !== p.id) return;
+      const wasLifted = p.lifted;
+      end(true);
+      if (wasLifted) settle();
+    },
+    onContextMenu(event) { if (press.current) event.preventDefault(); },
+    // The tap that a finished move would leave behind is not a tap on anything.
+    onClickCapture(event) { if (press.current && press.current.lifted) { event.preventDefault(); event.stopPropagation(); } },
+  };
+  return { place, lifted: Boolean(drag), handlers };
+}
 
 function Bubble({ state, session }) {
   const view = viewOf(state);
@@ -241,10 +327,11 @@ function Bubble({ state, session }) {
   const [height, setHeight] = useState(0);
   const word = view.entry ? view.entry.word : null;
   const estimate = bubbleHeight({ letters: word ? word.tiles.length : 8, lines: word ? slotLayout(word.slots.length).rows.length : 1 });
-  const place = placeBubble({ handle: { x: state.anchor.x, y: state.anchor.y }, area: state.anchor.area, size: { width: BUBBLE.WIDTH, height: height || estimate } });
-  // The real height (the words differ in tile rows and lines, and the end screen is another height): measured after each drawing.
+  const { place, handlers } = usePlace({ root, area: state.anchor.area, size: { width: BUBBLE.WIDTH, height: height || estimate } });
+  // The real height (the words differ in tile rows and lines, and the end screen is another height): measured after each drawing. (`offsetHeight` is the layout
+  // height: the raised look's scale does not change it.)
   useLayoutEffect(() => {
-    const now = root.current ? Math.ceil(root.current.getBoundingClientRect().height) : 0;
+    const now = root.current ? root.current.offsetHeight : 0;
     if (now && now !== height) setHeight(now);
   });
   // The bubble comes in with a short fade and a small growth; it goes at once (with reduced motion only the fade).
@@ -254,8 +341,7 @@ function Bubble({ state, session }) {
   const playing = state.phase === 'round' && view.entry && !isFinished(view.entry.word) && lettersLeft(view.entry.word) > 0;
   return (
     <Box ref={root} id="h5-study-bubble" role="dialog" aria-label={t('Study')} data-phase={state.phase} sx={BUBBLE_SX}
-      style={{ left: place.left, top: place.top, width: place.width, transformOrigin: place.tail ? `${place.tail.side === 'right' ? '100%' : place.tail.side === 'left' ? '0' : '50%'} 100%` : undefined }}>
-      {place.tail ? <i className="h5-study-tail" data-side={place.tail.side} style={place.tail.side === 'left' || place.tail.side === 'right' ? { top: place.tail.at - BUBBLE.TAIL / 2 } : { left: place.tail.at - BUBBLE.TAIL / 2 }} /> : null}
+      style={{ translate: `${place.left}px ${place.top}px`, width: place.width }} {...handlers}>
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', minHeight: BUBBLE.HEAD }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
           {view.progress && view.progress.total > 0 && state.phase === 'round' ? (

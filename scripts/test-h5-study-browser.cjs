@@ -1,7 +1,7 @@
 // The study bubble of the mouse handle (scripts/h5-shell/StudyBubble.jsx, study-session.mjs, study-round-model.mjs, study-layout.mjs, MouseBall.jsx; "Study with the
 // handle" in docs/design/study-spelling.md) in real headless Chromium at 390 x 844 with real touches (CDP). The server is mocked: the Learn deck is a list in this
 // script (GET /api/learn/queue answers the due cards that are not answered yet, POST /api/learn/cards/:id/answer records the answer).
-// Checked: Study in the fan's column opens the bubble next to the handle (and is left out of the fan while the Learn setting is off); the meaning, the phonetic, one slot
+// Checked: Study in the fan's column opens the bubble at its fixed place (centred at the top, not beside the handle) (and is left out of the fan while the Learn setting is off); the meaning, the phonetic, one slot
 // for each letter and the tiles (44 px, no decoys, a backspace tile); a right tile fills the next slot with a tick; a wrong tile is refused at once (it does not fill,
 // it shakes, the double buzz) and the third wrong tile shows the answer; the hint, the backspace and "I don't know"; a word whose answer was shown waits for the tap
 // (the "Next word" button, "See result" on the last word, 44 px, the wheel down is the same; a right word still moves on by itself); the spin of the handle while the bubble is open
@@ -306,7 +306,7 @@ const newLearn = (over = {}) => ({ on: true, puts: [], putFail: false, deck: DEC
       }
     }
 
-    // ── Opening: Study mode in the fan; a bubble next to the handle with a first word ──
+    // ── Opening: Study mode in the fan; a bubble at its fixed place with a first word ──
     await openStudy();
     await page.locator('#h5-study-meaning').waitFor({ state: 'visible', timeout: 5000 });
     assert.deepEqual(learn.queues.length >= 1, true, 'the due words were asked for');
@@ -324,8 +324,11 @@ const newLearn = (over = {}) => ({ on: true, puts: [], putFail: false, deck: DEC
     assert.equal(await page.locator('#h5-study-backspace').count(), 1, 'the dashed backspace tile');
     const box = await bubble();
     const hp = await handlePoint();
-    assert.ok(box.right <= hp.x - 12 && box.left >= 8 && box.top >= 88, `the bubble is left of the handle and inside the free area: ${JSON.stringify(box)} handle ${JSON.stringify(hp)}`);
-    assert.ok(box.bottom >= hp.y - 40 && box.bottom <= hp.y + 60, 'its lower part is level with the handle');
+    // The bubble has a fixed place (not beside the handle; scripts/test-h5-study-place-browser.cjs covers the move): centred, against the top of the visible terminal.
+    const top = await page.evaluate(() => document.getElementById('h5-terminal').getBoundingClientRect().top);
+    near(box.left + box.width / 2, 195, 0.6, 'the bubble is horizontally centred');
+    near(box.top, top + 8, 0.6, 'against the top of the free area');
+    assert.ok(box.bottom < hp.y - 20, `it is clear of the handle: ${JSON.stringify(box)} handle ${JSON.stringify(hp)}`);
     assert.ok(box.height >= 240 && box.height <= 330, `about 260 px for a short word (${box.height})`);
     for (const tile of await page.locator('#h5-study-tiles .h5-study-tile').all()) { const r = await tile.boundingBox(); assert.ok(r.width >= 43.5 && r.height >= 43.5, `a tile is at least 44 px (${r.width} x ${r.height})`); }
     for (const id of ['h5-study-hint', 'h5-study-close']) { const r = await page.locator(`#${id}`).boundingBox(); assert.ok(r.width >= 43.5 && r.height >= 43.5, `${id} is at least 44 px`); }
@@ -624,17 +627,20 @@ const newLearn = (over = {}) => ({ on: true, puts: [], putFail: false, deck: DEC
     assert.equal((await word()).letters.length, 8);
     await endRound();
 
-    // ── The keyboard open: the bubble follows the free area ──
+    // ── The keyboard open: the free area shrinks; the bubble at its default place (the top) stays where it is, inside the shortened screen (a bubble moved low goes above the keyboard: scripts/test-h5-study-place-browser.cjs) ──
     learn.deck = [card(51, 'throttle')];
     await openStudy();
     await page.locator('#h5-study-meaning').waitFor({ state: 'visible' });
+    const calm = await bubble();
     await page.setViewportSize({ width: 390, height: 600 });
-    await page.waitForFunction(() => { const b = document.getElementById('h5-study-bubble').getBoundingClientRect(); return b.bottom <= 600; }, null, { timeout: 5000 });
+    await page.waitForFunction(() => window.visualViewport.height === 600 && document.getElementById('h5-bottom').getBoundingClientRect().bottom <= 600, null, { timeout: 5000 });
     const kb = await bubble();
     assert.ok(kb.bottom <= 600 - 8 + 1 && kb.top >= 8, `inside the shortened screen: ${JSON.stringify(kb)}`);
+    near(kb.top, calm.top, 0.6, 'at the top, as before');
     await shot('keyboard');
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.waitForFunction(() => document.getElementById('h5-study-bubble').getBoundingClientRect().bottom > 600, null, { timeout: 5000 });
+    await page.waitForFunction(() => window.visualViewport.height === 844, null, { timeout: 5000 });
+    near((await bubble()).top, calm.top, 0.6, 'and again after the keyboard closes');
     await endRound();
 
     // ── The long-press fan still works while the bubble is open ──

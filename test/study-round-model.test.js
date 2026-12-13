@@ -1,6 +1,6 @@
 // The study round of the mouse handle's study bubble (scripts/h5-shell/study-round-model.mjs, study-layout.mjs; "The round" and "How an answer counts" in
 // docs/design/study-spelling.md): the tiles of a word (hyphen, apostrophe, space, repeated letters, unicode), accepting and refusing tiles, the third wrong tile,
-// the hint, the grading table, skipping and going back, the backspace, the counter and the end result, the slot sizes and the place of the bubble. The real page
+// the hint, the grading table, skipping and going back, the backspace, the counter and the end result, the slot sizes and the height of the bubble. The real page
 // is scripts/test-h5-study-browser.cjs.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -249,33 +249,11 @@ test('the slot sizes: the gap shrinks first (4, 2, 1), then 24 / 19 up to 11 cha
   for (const count of [1, 6, 7, 12, 13, 21]) assert.ok(tileRows(count).tile >= TILE.HEIGHT && Math.max(...tileRows(count).rows) <= 6, `${count} tiles`);
 });
 
-test('the place of the bubble: beside the handle on the free side, inside the visible terminal, above or below it where the area is too narrow', async () => {
-  const { placeBubble, bubbleHeight, BUBBLE } = await load('study-layout.mjs');
-  const AREA = { left: 0, top: 88, right: 390, bottom: 692 };
+test('the height of the bubble: about 260 px for a short word, taller with more tile rows', async () => {
+  const { bubbleHeight, BUBBLE } = await load('study-layout.mjs');
   const size = { width: BUBBLE.WIDTH, height: bubbleHeight({ letters: 8 }) };
   assert.ok(size.height >= 250 && size.height <= 275, `about 260 px for a short word: ${size.height}`);
-  const right = placeBubble({ handle: { x: 370, y: 624 }, area: AREA, size });
-  assert.ok(right.left >= 8 && right.left + right.width <= 354 - 6, 'left of the handle at the right edge');
-  assert.ok(right.top + right.height <= 692 - 8 && right.top >= 88 + 8, 'inside the visible terminal');
-  assert.equal(right.tail.side, 'right');
-  assert.ok(right.top + right.tail.at >= 624 - 24 && right.top + right.tail.at <= 624 + 24, 'the pointer is at the handle\'s height');
-  const left = placeBubble({ handle: { x: 20, y: 300 }, area: AREA, size });
-  assert.equal(left.tail.side, 'left');
-  assert.ok(left.left >= 20 + 16, 'right of a handle at the left edge');
-  // The on-screen keyboard open: the area ends higher and the bubble follows it.
-  const keyboard = { left: 0, top: 88, right: 390, bottom: 420 };
-  const raised = placeBubble({ handle: { x: 370, y: 352 }, area: keyboard, size });
-  assert.ok(raised.top + raised.height <= 420 - 8, `above the keyboard: ${raised.top + raised.height}`);
-  // A handle in the middle: no room at either side, so the bubble is above it (or below, with no room above).
-  const middle = placeBubble({ handle: { x: 200, y: 600 }, area: AREA, size });
-  assert.equal(middle.tail.side, 'bottom');
-  assert.ok(middle.top + middle.height <= 600 - 20, 'above the handle');
-  const low = placeBubble({ handle: { x: 200, y: 120 }, area: AREA, size });
-  assert.equal(low.tail.side, 'top');
-  assert.ok(low.top >= 120 + 20, 'below the handle where there is no room above');
-  // A tall bubble (a long word) in a short area is cut to the area.
-  const tall = placeBubble({ handle: { x: 370, y: 300 }, area: keyboard, size: { width: 322, height: 700 } });
-  assert.ok(tall.height <= 420 - 88 - 16 && tall.top >= 96);
+  assert.ok(bubbleHeight({ letters: 15, lines: 2 }) > bubbleHeight({ letters: 8 }), 'a 15-letter word is taller (two lines of slots, three rows of tiles)');
 });
 
 test('needsTap: only a word whose answer was shown waits for the person; a right word (also after wrong tiles) and a word in play do not; skipping never skips an answered word', async () => {

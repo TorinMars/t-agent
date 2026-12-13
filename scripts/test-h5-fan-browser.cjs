@@ -233,7 +233,7 @@ const EXPECTED = { // the action each lift runs: [name, ...args]
       assert.deepEqual(await calls(), [EXPECTED[id]], `${LABELS[id]} runs ${EXPECTED[id][0]}`);
     }
 
-    // ── Study mode, the handle's own button: the lift opens the study bubble next to the handle (nothing is due in this mock: the empty state) ──
+    // ── Study mode, the handle's own button: the lift opens the study bubble (at its fixed place; nothing is due in this mock: the empty state) ──
     {
       const from = await handlePoint();
       await openFan(from);

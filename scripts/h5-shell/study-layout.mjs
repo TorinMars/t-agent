@@ -1,9 +1,8 @@
-// The sizes and the place of the study bubble ("The bubble" and "One line for a word" in docs/design/study-spelling.md). Pure: no React, no DOM
+// The sizes of the study bubble and the place of its chip ("The bubble" and "One line for a word" in docs/design/study-spelling.md; the bubble's own place is study-place.mjs). Pure: no React, no DOM
 // (test/study-layout.test.js). Numbers come from the owner's prototype (390 px wide phone): the bubble is 322 px wide with 12 px of padding, so its content is 298 px.
 
 export const BUBBLE = Object.freeze({
-  WIDTH: 322, PAD: 12, EDGE: 8, // the bubble's width, its inner padding and its least gap to the edge of the free area
-  TAIL: 11, TAIL_GAP: 6, // the tail's size and how far the bubble's side is from the handle's disc
+  WIDTH: 322, PAD: 12, // the bubble's width and its inner padding
   HEAD: 32, // the header row (the dots, the counter, the lightbulb and the close button)
 });
 const INNER = BUBBLE.WIDTH - 2 * BUBBLE.PAD;
@@ -43,37 +42,6 @@ export function tileRows(count, width = INNER) {
 export function bubbleHeight({ letters, lines = 1 }) {
   const tiles = tileRows(letters + 1);
   return 8 + BUBBLE.HEAD + 32 + 22 + 10 + lines * SLOT_HEIGHT + (lines - 1) * 6 + 10 + tiles.rows.length * TILE.HEIGHT + (tiles.rows.length - 1) * TILE.GAP + 12;
-}
-
-// Where the bubble goes: beside the handle's disc, on the side with more room, inside the free `area` (the visible terminal above the bottom bar and the
-// on-screen keyboard). `handle` { x, y } the disc's centre, `size` { width, height } the bubble. Returns { left, top, width, tail } where `tail` says where its
-// pointer is: { side: 'left' | 'right' | 'top' | 'bottom', at } (`at` the offset along the bubble's side) or null when the handle is covered by nothing and no
-// pointer is wanted.
-//   - Beside: the bubble's near side is TAIL_GAP + the disc's radius + the tail from the disc. Its bottom is a little below the disc's height (the disc is
-//     near the bubble's lower corner, as in the prototype), kept inside the area.
-//   - When the area is too narrow to keep the bubble clear of the disc on either side (a handle moved to the middle of a phone), the bubble goes above the disc,
-//     or below it where there is no room above, and the pointer is on its bottom (top) side.
-export function placeBubble({ handle, area, size, radius = 20 }) {
-  const edge = BUBBLE.EDGE;
-  const room = area.right - area.left - 2 * edge;
-  const width = Math.min(size.width, Math.max(0, room));
-  const height = Math.min(size.height, Math.max(0, area.bottom - area.top - 2 * edge));
-  const clampY = y => Math.max(area.top + edge, Math.min(area.bottom - edge - height, y));
-  const near = radius + BUBBLE.TAIL_GAP + BUBBLE.TAIL / 2;
-  const onRight = handle.x > (area.left + area.right) / 2;
-  // Room beside the disc on its inner side.
-  const innerRoom = onRight ? handle.x - near - (area.left + edge) : (area.right - edge) - (handle.x + near);
-  if (innerRoom >= width) {
-    const left = onRight ? handle.x - near - width : handle.x + near;
-    const top = clampY(handle.y + 27 - height);
-    return { left, top, width, height, tail: { side: onRight ? 'right' : 'left', at: Math.max(16, Math.min(height - 16, handle.y - top)) } };
-  }
-  // Above or below the disc, as far from the area's edges as the width allows, centred toward the disc.
-  const left = Math.max(area.left + edge, Math.min(area.right - edge - width, handle.x - width / 2));
-  const above = handle.y - radius - near - height;
-  if (above >= area.top + edge) return { left, top: above, width, height, tail: { side: 'bottom', at: Math.max(16, Math.min(width - 16, handle.x - left)) } };
-  const top = Math.min(area.bottom - edge - height, handle.y + radius + near);
-  return { left, top, width, height, tail: { side: 'top', at: Math.max(16, Math.min(width - 16, handle.x - left)) } };
 }
 
 // The chip that stands for a collapsed bubble ("The chip" in docs/design/study-spelling.md): 44 px tall (a touch target), on the handle's side of the free area, with its

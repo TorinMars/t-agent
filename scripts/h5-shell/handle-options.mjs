@@ -4,7 +4,7 @@
 //   SHOWN_KEY  `off` hides the handle (absent: shown). A hidden handle also hides its fan; the switch "Show the mouse handle" brings it back, as does the
 //              Undo of the capsule that "Hide the handle" shows.
 //   FAN_KEY    `off`: a long press picks the handle up to move it, as before the fan (absent: a long press opens the fan, "Long press shows all actions").
-//   STUDY_KEY  `on`: the fan's Study button is switched on (the study bubble opens by itself while the agent works; "The automatic mode" in
+//   STUDY_KEY  `on`: the fan's Study button is switched on (Study mode: the handle's blue disc and ring, and a tap on the handle opens the bubble; "Opening the bubble: by hand only" in
 //              docs/design/study-spelling.md); absent: off. Only used while the Learn setting "Study with the handle" is on.
 //   OPENS_KEY  how many times the fan has opened on this device: the first three show every label for a moment.
 import { localGet, localSet } from './local-keys.mjs';

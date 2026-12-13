@@ -94,9 +94,9 @@ const SCHEDULE_SETTINGS = {
 };
 // Study with the handle ("Study with the handle" in docs/design/study-spelling.md): whether the long-press fan of the page's mouse handle offers the
 // Study button (spelling with letter tiles in a bubble next to the handle; its answers are real reviews of these cards). Off by default. `study_start_s`
-// ("Start after", "The automatic mode" in the same file): how many seconds the agent of the shown session works before the bubble opens by itself
-// (the fan's Study button switched on); one of STUDY_START_CHOICES, 15 by default. Shared like the other settings, so every device and linked engine has
-// the same choice; an older peer sends none, so it is kept (KEPT_SETTINGS). `study_autoread` ("The speaker and the reading aloud" in the same file): whether the
+// (once "Start after": the seconds the agent worked before the bubble opened by itself): no longer used since 2026-12-13, the bubble opens by hand only ("Opening the
+// bubble: by hand only" in the same file). The field is still accepted and stored (one of STUDY_START_CHOICES, 15 by default) so that a sync with an older page or peer
+// loses nothing; nothing reads it. Shared like the other settings; an older peer sends none, so it is kept (KEPT_SETTINGS). `study_autoread` ("The speaker and the reading aloud" in the same file): whether the
 // study bubble reads a word aloud 3 times when it appears (on by default; the speaker button always works).
 const STUDY_START_CHOICES = Object.freeze([5, 15, 30, 60]);
 const STUDY_SETTINGS = {

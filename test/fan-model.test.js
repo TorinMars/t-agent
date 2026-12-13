@@ -226,7 +226,7 @@ test('the content: the fixed order, 13 + 5, and what the page, the engine or the
   assert.deepEqual(flatItems(full).map(i => i.id).length, 18);
   // Study mode is left out (not greyed) only while the Learn app is off or its settings lack the field (`study` false); with the setting off it is there (the first choice switches it on).
   assert.deepEqual(fanContent({ ...all, study: false }).column.map(i => i.id), ['hide', 'move', 'settings', 'keyboard']);
-  // The Study button is the switch of the automatic mode: marked `on` with its note while it is switched on, the same record as before while it is off.
+  // The Study button is the switch of Study mode: marked `on` with its note while it is switched on, the same record as before while it is off.
   const off = fanContent(all).column.find(i => i.id === 'study');
   assert.equal(off.on, undefined);
   const on = fanContent({ ...all, studyOn: true }).column.find(i => i.id === 'study');

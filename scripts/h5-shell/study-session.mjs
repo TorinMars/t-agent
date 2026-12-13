@@ -3,7 +3,7 @@
 // is finished, and tells its listeners when anything changed (`subscribe`, `getState`: the bubble reads it with useSyncExternalStore). The bubble can be
 // closed and opened again at the same word (`close`, `open`), and a later step can pause the round (`close`) and bring it back (`open`) without losing a
 // letter. No React and no DOM: the network, the timer, the haptics and the voice are handed in (`deps`), so node tests drive it (test/study-session.test.js).
-// Step 2 ("The automatic mode" in the same file): `mode` is the fan's Study switch (kept per device through `deps.readMode` / `deps.writeMode`), `pause(reason)`
+// Step 2 ("The agent comes first" in the same file): `mode` is the fan's Study switch (kept per device through `deps.readMode` / `deps.writeMode`), `pause(reason)`
 // collapses the bubble into its chip (the round stays), `agent` is what the agent of the shown session does (set by study-auto.mjs's controller, for the chip's words)
 // and `today` the day's numbers of the Learn summary (the ring and the badge of the handle).
 //
@@ -28,7 +28,7 @@ export function createStudySession(deps) {
   const listeners = new Set();
   // `phase`: 'idle' (nothing loaded), 'loading', 'round', 'end', 'empty', 'error'. `settings`: what the Learn settings say (null until read). `end`: { more }
   // (null while it is looked up, then whether another round has words and the new-word cap allows it). `empty`: { nextDue (ms or null), canAddNew }.
-  // `mode`: the fan's Study switch (the automatic mode is on). `paused`: null, or 'asks' / 'finished' while the bubble is collapsed into its chip because the agent
+  // `mode`: the fan's Study switch (Study mode is on). `paused`: null, or 'asks' / 'finished' while the bubble is collapsed into its chip because the agent
   // asks or finished (the round stays). `agent`: 'none' | 'working' | 'asks' | 'finished' | 'idle'. `today`: { done, goal, due } of the Learn summary, null until read.
   let state = {
     open: false, anchor: null, settings: null, phase: 'idle', round: null, end: null, empty: null, error: '', busyMore: false,
@@ -259,8 +259,8 @@ export function createStudySession(deps) {
     // left out, not greyed ("The entry" in docs/design/study-spelling.md).
     available: () => !state.settings || Boolean(state.settings.values && typeof state.settings.values.study_with_handle === 'boolean'),
     // The fan's Study button was chosen. Settings not known yet: it first waits for the read (the touch's own, or one of its own when that failed). The field missing or the
-    // read failed: the error, nothing opens. With the setting on it is the switch of the automatic mode (`toggleMode`). With the setting off the first choice turns the setting on
-    // (`deps.saveSetting({ study_with_handle: true })`: PUT /api/learn/settings, the save of the Learn settings), then the automatic mode on and the bubble open now. Answers
+    // read failed: the error, nothing opens. With the setting on it is the switch of Study mode (`toggleMode`). With the setting off the first choice turns the setting on
+    // (`deps.saveSetting({ study_with_handle: true })`: PUT /api/learn/settings, the save of the Learn settings), then Study mode on and the bubble open now. Answers
     // 'toggled', 'enabled' (the setting was turned on now: the caller says so in a capsule), 'failed' (the error is shown, nothing opens) or 'none' (a save is running).
     async choose() {
       if (choosing) return 'none';
@@ -320,8 +320,8 @@ export function createStudySession(deps) {
       if (state.phase === 'end' || state.phase === 'empty' || state.phase === 'error') emit({ phase: 'idle', round: null, end: null, empty: null, error: '' });
     },
     isPaused: () => state.paused,
-    // The fan's Study switch ("The automatic mode"): on, the bubble opens now (by hand, as in step 1) and by itself after the agent has worked for the start time;
-    // off, the bubble and the chip go. Kept per device.
+    // The fan's Study switch ("Opening the bubble: by hand only" in docs/design/study-spelling.md): on, the bubble opens now (the choice is a hand action); off, the
+    // bubble and the chip go. Kept per device.
     setMode(on) {
       const mode = Boolean(on);
       if (mode === state.mode) { if (mode && !state.open) session.open(); return; }
@@ -333,6 +333,14 @@ export function createStudySession(deps) {
     toggleMode() { session.setMode(!state.mode); },
     // What the agent of the shown session does ('none', 'working', 'asks', 'finished', 'idle'): the chip's words follow it.
     setAgent(agent) { if (agent !== state.agent) emit({ agent }); },
+    // A short tap on the handle with Study mode on and the bubble closed: the bubble opens (at the same word when a round is kept) with one tick. Nothing else
+    // opens it but the fan's Study button, the chip's tap and this: no timer and no state of the agent ever does.
+    openByTap() {
+      if (state.open || !state.mode || !session.enabled()) return false;
+      haptic('tick');
+      session.open();
+      return true;
+    },
     toggle() { if (state.open) session.close(); else session.open(); },
     isOpen: () => state.open,
     // Where the handle is (the bubble sits next to it): { x, y, area } or null while there is no handle. Listeners hear only a real change.

@@ -993,29 +993,26 @@ async function toTerminal(page) {
       // Learn settings → Audio: each choice is saved at once.
       await page.locator('#h5-learn-settings').tap();
       await page.locator('#h5-learn-audio-card').waitFor();
-      // "Study while you wait": the two study rows have their own card with its own title, under the level and above Practice; the Practice card no longer holds them.
+      // "Study while you wait": the study rows have their own card with its own title, under the level and above Practice; the Practice card no longer holds them. The mocked server still
+      // sends the old field `study_start_s` (kept for older pages): the page shows no row for it ("Opening the bubble: by hand only" in docs/design/study-spelling.md).
       assert.equal(await page.locator('#h5-learn-study-title').textContent(), 'Study while you wait');
       assert.equal(await page.locator('#h5-learn-study-card #h5-learn-study-with-handle').count(), 1, 'the switch is in the study card');
-      assert.equal(await page.locator('#h5-learn-study-card #h5-learn-study-start').count(), 1, 'and the start time');
+      assert.equal(await page.locator('#h5-learn-study-card #h5-learn-study-start').count(), 0, 'the row "Start after" is gone: the bubble never starts by itself');
+      assert.doesNotMatch(await page.locator('#h5-learn-study-card').innerText(), /Start after|How long the agent works/, 'no text about a start time in the card');
       assert.equal(await page.locator('#h5-learn-settings-card #h5-learn-study-with-handle, #h5-learn-settings-card #h5-learn-study-start').count(), 0, 'the Practice card has neither');
       assert.deepEqual(await page.evaluate(() => {
         const at = id => document.getElementById(id).getBoundingClientRect().top + window.scrollY;
         const practice = [...document.querySelectorAll('h3')].find(el => el.textContent === 'Practice');
         return [at('h5-learn-level-card') < at('h5-learn-study-title'), at('h5-learn-study-title') < practice.getBoundingClientRect().top + window.scrollY, at('h5-learn-study-card') < at('h5-learn-settings-card')];
       }), [true, true, true], 'the study card is under the level block and above Practice');
-      // Study with the handle: the row "Start after" (`study_start_s`, 5, 15, 30 or 60 s) is dim while the switch is off and saved at once ("The automatic mode" in docs/design/study-spelling.md).
-      await page.locator('#h5-learn-study-start').scrollIntoViewIfNeeded();
+      // Study with the handle: the switch is saved at once, and the card says how the bubble opens (by hand only).
+      await page.locator('#h5-learn-study-with-handle').scrollIntoViewIfNeeded();
       assert.equal(await page.locator('#h5-learn-study-with-handle').isChecked(), false);
-      assert.deepEqual(await page.locator('#h5-learn-study-start button').evaluateAll(items => items.map(item => item.dataset.value)), ['5', '15', '30', '60']);
-      assert.equal(await page.locator('#h5-learn-study-start button[data-value="15"]').getAttribute('aria-pressed'), 'true', 'the default is 15 s');
-      assert.equal(await page.locator('#h5-learn-study-start button[data-value="30"]').isDisabled(), true, 'dim while Study with the handle is off');
+      assert.match(await page.locator('#h5-learn-study-card').innerText(), /With Study mode on, tap the handle to open the bubble; it never opens by itself\./);
       await page.locator('#h5-learn-study-with-handle').tap();
       await waitFor(() => mock.posts(/\/settings$/).some(item => item.body.study_with_handle === true), 'study switch saved');
-      await waitFor(async () => !(await page.locator('#h5-learn-study-start button[data-value="30"]').isDisabled()), 'the row is on with the switch');
+      assert.equal(mock.posts(/\/settings$/).some(item => 'study_start_s' in item.body), false, 'the page never sends the old start time');
       await shot(page, 'learn-phone-study-settings.png');
-      await page.locator('#h5-learn-study-start button[data-value="30"]').tap();
-      await waitFor(() => mock.posts(/\/settings$/).some(item => item.body.study_start_s === 30), 'start time saved');
-      await waitFor(async () => (await page.locator('#h5-learn-study-start button[data-value="30"]').getAttribute('aria-pressed')) === 'true', '30 s shows as chosen');
       // The speaking switch of the bubble (`study_autoread`, on by default): in the same card, saved at once.
       assert.equal(await page.locator('#h5-learn-study-card #h5-learn-study-autoread').count(), 1, 'the switch "Read the word aloud when it appears" is in the study card');
       assert.equal(await page.locator('#h5-learn-study-autoread').isChecked(), true, 'on by default');

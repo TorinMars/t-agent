@@ -3,7 +3,8 @@
 // script (GET /api/learn/queue answers the due cards that are not answered yet, POST /api/learn/cards/:id/answer records the answer).
 // Checked: Study in the fan's column opens the bubble next to the handle (and is left out of the fan while the Learn setting is off); the meaning, the phonetic, one slot
 // for each letter and the tiles (44 px, no decoys, a backspace tile); a right tile fills the next slot with a tick; a wrong tile is refused at once (it does not fill,
-// it shakes, the double buzz) and the third wrong tile shows the answer; the hint, the backspace and "I don't know"; the spin of the handle while the bubble is open
+// it shakes, the double buzz) and the third wrong tile shows the answer; the hint, the backspace and "I don't know"; a word whose answer was shown waits for the tap
+// (the "Next word" button, "See result" on the last word, 44 px, the wheel down is the same; a right word still moves on by itself); the spin of the handle while the bubble is open
 // (down skips, up goes back, the terminal does not scroll) and a tap on the handle as the hint; a full round of five with the answers sent one by one with the right grades and the end screen
 // (first-try count, the words to practise again, "Another round"); fewer than five due; nothing due; a long word in two lines; a keyboard open (the bubble follows the free
 // area); the fan, the handle and Escape still work; no horizontal overflow. H5_SHOT_DIR=<dir> saves screenshots.
@@ -17,7 +18,8 @@ const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 't
 const SHOTS = process.env.H5_SHOT_DIR;
 const ZH = '\u9650\u6d41'; // a Chinese meaning, escaped: the source has no Chinese characters
 
-const card = (id, en, phonetic = '/x/') => ({ id, kind: 'word', en, zh: `v. ${ZH}`, phonetic, due_at: '2026-01-01T00:00:00.000Z', reps: 1, suspended: false });
+// `reps`: how many times the card was answered (0 or null = no field: a new word, more: a review word, the tag of the bubble)
+const card = (id, en, phonetic = '/x/', reps = 1) => ({ id, kind: 'word', en, zh: `v. ${ZH}`, phonetic, due_at: '2026-01-01T00:00:00.000Z', ...(reps === null ? {} : { reps }), suspended: false });
 const DECK = () => [card(1, 'cache', '/kæʃ/'), card(2, 'token'), card(3, 'retry'), card(4, 'queue'), card(5, 'mutex')];
 
 async function openPage(browser, learn, { viewport = { width: 390, height: 844 } } = {}) {
@@ -148,11 +150,30 @@ const newLearn = (over = {}) => ({ on: true, puts: [], putFail: false, deck: DEC
         const state = await page.evaluate(() => (document.getElementById('h5-study-end') ? 'end' : document.getElementById('h5-study-slots')?.dataset.state || 'none'));
         if (state === 'end') break;
         if (state === 'playing') await page.locator('#h5-study-idk').tap();
-        await page.waitForFunction(() => document.getElementById('h5-study-end') || document.getElementById('h5-study-slots')?.dataset.state === 'playing', null, { timeout: 6000 }).catch(() => {});
+        else if (state === 'revealed') await page.locator('#h5-study-next-word').tap(); // a word whose answer is shown waits for this tap
+        await page.waitForFunction(() => document.getElementById('h5-study-end') || document.getElementById('h5-study-slots')?.dataset.state === 'playing' || document.getElementById('h5-study-slots')?.dataset.state === 'revealed', null, { timeout: 6000 }).catch(() => {});
         await page.waitForTimeout(100);
       }
       await page.locator('#h5-study-done').tap();
       await page.locator('#h5-study-bubble').waitFor({ state: 'detached', timeout: 3000 });
+    };
+
+    // A word whose answer was shown waits: the button has the label, is at least 44 px high, and after a pause longer than ADVANCE_MS (800 ms, once) the same word is
+    // still there with its answer in the slots (the state is asserted, not a clock).
+    const nextButton = page.locator('#h5-study-next-word');
+    const assertWaiting = async label => {
+      await nextButton.waitFor({ state: 'visible', timeout: 3000 });
+      assert.equal((await nextButton.innerText()).trim(), label, `the button says "${label}"`);
+      assert.equal(await nextButton.getAttribute('aria-label'), label, 'its aria-label is the same');
+      const r = await nextButton.boundingBox();
+      assert.ok(r.height >= 43.5 && r.width >= 43.5, `the ${label} button is at least 44 px (${r.width} x ${r.height})`);
+      assert.equal(await page.locator('#h5-study-tiles').count(), 0, 'the tiles give their place to the button');
+      assert.equal(await page.locator('#h5-study-idk').isDisabled(), true, '"I don\'t know" is off');
+      const shown = await word();
+      await page.waitForTimeout(1200); // longer than ADVANCE_MS: a right word would have moved on by now
+      const later = await word();
+      assert.deepEqual([later.state, later.counter, later.letters], ['revealed', shown.counter, shown.letters], 'the same word with its answer, nothing moved on by itself');
+      assert.equal(await nextButton.count(), 1, 'the button is still there');
     };
 
     // ── The setting off: the fan still has the Study button; the first choice saves the setting, switches the mode on, opens the bubble and says so in a capsule ──
@@ -295,6 +316,8 @@ const newLearn = (over = {}) => ({ on: true, puts: [], putFail: false, deck: DEC
     assert.ok(first, 'the word is one of the deck');
     assert.equal(w.counter, '1 / 5');
     assert.equal(w.meaning.includes('\u9650\u6d41'), true, 'the Chinese meaning');
+    assert.equal(await page.locator('#h5-study-tag').innerText(), 'Review word', 'an answered card (reps 1) is a review word');
+    assert.equal(await page.locator('#h5-study-meaning').evaluate(el => el.textContent.includes('Review word')), true, 'the tag is read with the meaning');
     assert.equal(w.letters.length, first.length, 'one slot for each letter');
     assert.deepEqual(w.tiles.map(tile => tile.ch).sort(), [...first].sort(), 'the word\'s own letters, no decoys');
     assert.equal(await page.locator('#h5-study-dots, .h5-study-dots i').count(), 5, 'five dots');
@@ -389,13 +412,29 @@ const newLearn = (over = {}) => ({ on: true, puts: [], putFail: false, deck: DEC
       await idle();
       assert.equal((await word()).letters.filter(Boolean).length, 1, 'a tap on the handle is the hint');
     }
-    // "I don't know": the answer is shown, again.
+    // "I don't know": the answer is shown, again, and the word waits for the tap on "Next word" (it does not move on by itself).
+    const idkWord = await current();
     await page.locator('#h5-study-idk').tap();
     await page.waitForFunction(() => document.getElementById('h5-study-slots').dataset.state === 'revealed');
     assert.equal(await page.locator('#h5-study-slots .h5-study-slot[data-miss]').count() > 0, true, 'the answer is shown');
     await shot('revealed');
-    await nextWord(sorted(await current()));
+    await assertWaiting('Next word');
+    assert.equal(learn.answers.at(-1).grade, 'again', 'the answer was sent when the word finished, before the tap');
+    const sentBefore = learn.answers.length;
+    {
+      // A tap on the handle (the hint) does nothing on a revealed word.
+      const at = await handlePoint();
+      await touch('touchStart', at.x, at.y);
+      await touch('touchEnd');
+      await idle();
+      assert.equal((await word()).state, 'revealed', 'the tap on the handle changed nothing');
+    }
+    await vibrations();
+    await nextButton.tap();
+    assert.equal((await vibrations()).includes(8), true, 'the tap on the button is one tick');
+    await nextWord(sorted(idkWord));
     assert.equal(await page.evaluate(() => document.getElementById('h5-study-counter').textContent), '3 / 5');
+    assert.equal(learn.answers.length, sentBefore, 'the tap sends nothing more');
     assert.deepEqual(learn.answers.at(-1).grade, 'again');
     assert.equal(learn.answers.at(-1).answer, '', 'no typed text after "I don\'t know"');
     assert.equal(learn.answers.at(-1).tag, 'unknown');
@@ -410,8 +449,12 @@ const newLearn = (over = {}) => ({ on: true, puts: [], putFail: false, deck: DEC
       await page.locator(`#h5-study-tiles button[data-tile="${bad.id}"]`).tap();
     }
     await page.waitForFunction(() => document.getElementById('h5-study-slots').dataset.state === 'revealed');
+    await assertWaiting('Next word');
+    const sentRevealed = learn.answers.length;
+    await spin(80); // the wheel down on a revealed word is "Next word": it moves on and counts no skip
     await nextWord(sorted(third));
     assert.equal(await page.evaluate(() => document.getElementById('h5-study-counter').textContent), '4 / 5');
+    assert.equal(learn.answers.length, sentRevealed, 'the wheel sends nothing more');
     assert.equal(learn.answers.at(-1).grade, 'again', 'the third wrong tile: again');
     assert.notEqual(learn.answers.at(-1).answer, learn.answers.at(-1).expected, 'the typed text has the first wrong tile');
 
@@ -420,7 +463,8 @@ const newLearn = (over = {}) => ({ on: true, puts: [], putFail: false, deck: DEC
     await spellWith(fourth);
     await page.waitForFunction(() => document.getElementById('h5-study-slots').dataset.state === 'done');
     assert.equal(await page.locator('#h5-study-first').count(), 1, '"First try" shows');
-    await nextWord(sorted(fourth));
+    assert.equal(await page.locator('#h5-study-next-word').count(), 0, 'a right word has no button');
+    await nextWord(sorted(fourth)); // a right word moves on by itself
     assert.equal(await page.evaluate(() => document.getElementById('h5-study-counter').textContent), '5 / 5');
     assert.equal(learn.answers.at(-1).grade, 'good');
     assert.deepEqual(Object.keys(learn.answers.at(-1)).sort(), ['answer', 'correct', 'grade', 'id', 'mode'], 'a right answer sends no mistake detail');
@@ -456,10 +500,20 @@ const newLearn = (over = {}) => ({ on: true, puts: [], putFail: false, deck: DEC
 
     // ── Another round, the reopened bubble, fewer than five due ──
     learn.answers.length = 0;
-    learn.deck = [card(11, 'cache'), card(12, 'token')];
+    learn.deck = [card(11, 'cache', '/x/', 0), card(12, 'token', '/x/', null)]; // reps 0 and no reps at all: new words
     await openStudy();
     await page.locator('#h5-study-meaning').waitFor({ state: 'visible', timeout: 5000 });
     assert.equal((await word()).counter, '1 / 2');
+    assert.equal(await page.locator('#h5-study-tag').innerText(), 'New word', 'reps 0: a new word');
+    {
+      // On the part-of-speech line: one line, not larger than the part of speech, and in neither of the colours of right and wrong.
+      const tag = await page.locator('#h5-study-tag').boundingBox();
+      const meaning = await page.locator('#h5-study-meaning').boundingBox();
+      assert.ok(tag.height <= 24 && tag.y >= meaning.y - 1 && tag.y + tag.height <= meaning.y + meaning.height + 1, `the tag stays on the meaning line (${JSON.stringify(tag)} in ${JSON.stringify(meaning)})`);
+      assert.equal(await page.locator('#h5-study-tag').getAttribute('data-kind'), 'new');
+      assert.ok(meaning.height <= 32, `the meaning keeps one line (${meaning.height})`);
+      await shot('new-word-tag');
+    }
     // Closing and opening again at the same word, with the letters kept.
     let wd = await current();
     await tapTile(wd[0]);
@@ -472,6 +526,7 @@ const newLearn = (over = {}) => ({ on: true, puts: [], putFail: false, deck: DEC
     await spellWith(wd.slice(2));
     await nextWord(sorted(wd));
     assert.equal(await page.evaluate(() => document.getElementById('h5-study-counter').textContent), '2 / 2');
+    assert.equal(await page.locator('#h5-study-tag').innerText(), 'New word', 'a card without reps is a new word too');
     wd = await current();
     await spellWith(wd);
     await page.waitForFunction(() => document.getElementById('h5-study-end'), null, { timeout: 6000 });
@@ -495,7 +550,13 @@ const newLearn = (over = {}) => ({ on: true, puts: [], putFail: false, deck: DEC
       const cur = await current();
       await spellWith(cur);
       await nextWord(sorted(cur));
-      await spellWith(await current());
+      // The last word with "I don't know": "See result" instead of "Next word"; the end screen comes only after the tap.
+      await page.locator('#h5-study-idk').tap();
+      await page.waitForFunction(() => document.getElementById('h5-study-slots').dataset.state === 'revealed');
+      await assertWaiting('See result');
+      await shot('revealed-last');
+      assert.equal(await page.locator('#h5-study-end').count(), 0, 'the round does not end by itself');
+      await nextButton.tap();
       await page.waitForFunction(() => document.getElementById('h5-study-end'), null, { timeout: 6000 });
       assert.equal(await page.locator('#h5-study-another').count(), 0, 'nothing left due: Done only');
       await page.locator('#h5-study-done').tap();
@@ -532,6 +593,19 @@ const newLearn = (over = {}) => ({ on: true, puts: [], putFail: false, deck: DEC
     const rows = await page.evaluate(() => [...document.querySelectorAll('#h5-study-tiles .h5-study-tile-row')].map(row => row.children.length));
     assert.ok(Math.max(...rows) <= 6 && rows.reduce((sum, count) => sum + count, 0) === 16, `the tiles in rows of at most six: ${rows}`);
     await shot('fifteen');
+    // Revealed: the two-line answer stays, the button takes the place of the three rows of tiles, directly under the status row, inside the bubble.
+    {
+      await page.locator('#h5-study-idk').tap();
+      await page.waitForFunction(() => document.getElementById('h5-study-slots').dataset.state === 'revealed');
+      await assertWaiting('See result');
+      assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#h5-study-slots .h5-study-row')].map(row => row.children.length)), [8, 7], 'the answer in two lines');
+      assert.equal(await page.locator('#h5-study-slots .h5-study-slot[data-miss]').count(), 15, 'all fifteen letters shown');
+      await page.waitForFunction(() => { const b = document.getElementById('h5-study-bubble').getBoundingClientRect(); const n = document.getElementById('h5-study-next-word').getBoundingClientRect(); return b.bottom - n.bottom < 20; });
+      const b = await bubble();
+      const r = await nextButton.boundingBox();
+      assert.ok(r.x >= b.left && r.x + r.width <= b.right && r.y + r.height <= b.bottom && r.y >= b.top, 'the button is inside the bubble');
+      await shot('fifteen-revealed');
+    }
     // Fourteen characters stay on one line.
     await endRound();
     learn.deck = [card(42, 'infrastructure')];

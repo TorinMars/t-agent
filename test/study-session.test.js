@@ -87,6 +87,9 @@ test('a finished word is sent at once with its grade, the next word comes after 
   assert.equal(sent()[1][2].grade, 'again');
   assert.equal(sent()[1][2].tag, 'unknown');
   await fire();
+  assert.equal(session.getState().phase, 'round', 'the revealed word waits for the tap: it does not end the round by itself');
+  assert.equal(shown().card.id, 2);
+  session.nextWord();
   const state = session.getState();
   assert.equal(state.phase, 'end');
   assert.deepEqual(log.haptics.at(-1), 'round');
@@ -125,6 +128,120 @@ test('closing keeps the round at the same word; opening again carries on; a skip
   assert.equal(shown().card.id, 3, 'a finished word is not shown again on opening: the next one is');
   assert.equal(session.back(), true, 'the wheel up shows the word before, as it ended');
   assert.equal(shown().card.id, 2);
+});
+
+// A word whose answer was shown (the third wrong tile, "I don't know") waits for the person: no timer, the "Next word" button (session.nextWord) or the wheel down moves on.
+test('a revealed word starts no timer and waits for the tap, after "I don\'t know" and after the third wrong tile; a right word still moves on after ADVANCE_MS', async () => {
+  const { session, log, fire, settle, spell, shown, ADVANCE_MS } = await make([card(1, 'cat'), card(2, 'dog'), card(3, 'fox')]);
+  assert.equal(ADVANCE_MS, 800, 'a right word keeps its pause');
+  session.open();
+  await settle();
+  const sent = () => log.calls.filter(call => call[0] === 'POST' && /answer$/.test(call[1]));
+  // "I don't know": the answer is shown, sent once, and nothing is scheduled however long it takes.
+  session.giveUp();
+  await settle();
+  assert.equal(shown().word.status, 'revealed');
+  assert.equal(sent().length, 1);
+  await fire();
+  await fire();
+  assert.deepEqual([shown().card.id, session.getState().round.cursor], [1, 0], 'no advance by itself, also after the timers ran');
+  assert.equal(session.hint(), false, 'a tap on the handle (the hint) does nothing on a revealed word');
+  assert.equal(session.press(shown().word.tiles[0].id), false, 'no tile is taken');
+  assert.equal(session.getState().round.entries[0].word.status, 'revealed');
+  // The button: the next word, one tick, no second answer.
+  log.haptics.length = 0;
+  assert.equal(session.nextWord(), true);
+  assert.equal(shown().card.id, 2);
+  assert.deepEqual(log.haptics, ['tick']);
+  assert.equal(sent().length, 1, 'the answer is not sent again');
+  assert.equal(session.nextWord(), false, 'a word in play is not moved by the button');
+  // The third wrong tile: the same wait.
+  const word = shown().word;
+  for (let i = 0; i < 3; i += 1) { const entry = shown(); const bad = entry.word.tiles.find(tile => tile.ch !== 'd' && !entry.word.placed.some(item => item.tile === tile.id)); session.press(bad.id); }
+  await settle();
+  assert.equal(shown().word.status, 'revealed');
+  assert.equal(shown().word.word, word.word);
+  await fire();
+  assert.equal(shown().card.id, 2, 'the third wrong tile: the answer waits too');
+  assert.equal(sent()[1][2].grade, 'again');
+  session.nextWord();
+  assert.equal(shown().card.id, 3);
+  // A right word moves on by itself after the pause (a timer of ADVANCE_MS is set), the answer already sent.
+  spell('fox');
+  await settle();
+  assert.equal(shown().card.id, 3, 'the finished word stays for the pause');
+  await fire();
+  assert.equal(session.getState().phase, 'end', 'then the round goes on by itself: it was the last word');
+  assert.equal(sent().length, 3);
+});
+
+test('a timer of ADVANCE_MS is set for a right word and for none after the answer was shown (the delay itself)', async () => {
+  const { createStudySession, ADVANCE_MS } = await load('study-session.mjs');
+  const delays = [];
+  const api = async (method, url) => (url.startsWith('/api/learn/queue') ? { cards: [card(1, 'cat'), card(2, 'dog')] } : url === '/api/learn/summary' ? {} : { card: { id: 1 } });
+  const session = createStudySession({ api, random: seeded(3), setTimer: (fn, ms) => { delays.push(ms); return delays.length; }, clearTimer: () => {} });
+  session.open();
+  await new Promise(done => setImmediate(done));
+  const state = () => session.getState().round.entries[session.getState().round.order[session.getState().round.cursor]];
+  for (const ch of 'cat') { const entry = state(); const used = new Set(entry.word.placed.map(item => item.tile)); session.press(entry.word.tiles.find(tile => !used.has(tile.id) && tile.ch === ch).id); }
+  assert.deepEqual(delays, [ADVANCE_MS], 'a right word: one timer of 800 ms');
+  session.nextWord();
+  session.giveUp();
+  assert.deepEqual(delays, [ADVANCE_MS], 'a revealed word: no new timer');
+});
+
+test('the wheel down on a revealed word is the same as "Next word": it moves on, counts no skip and sends nothing more; the wheel up still goes back', async () => {
+  const { session, log, settle, shown } = await make([card(1, 'cat'), card(2, 'dog')]);
+  session.open();
+  await settle();
+  session.giveUp();
+  await settle();
+  const posts = () => log.calls.filter(call => /answer$/.test(call[1])).length;
+  assert.equal(posts(), 1);
+  assert.equal(session.skip(), true);
+  const entry = session.getState().round.entries[0];
+  assert.deepEqual([shown().card.id, entry.skips, entry.left, entry.word.status], [2, 0, false, 'revealed'], 'the next word; the revealed word was not skipped');
+  assert.equal(posts(), 1, 'no second answer');
+  assert.equal(session.back(), true, 'the wheel up: the word before, as it ended, with its answer');
+  assert.deepEqual([shown().card.id, shown().word.status], [1, 'revealed']);
+  await settle();
+  assert.equal(session.getState().round.cursor, 0, 'it waits there: no timer moves it');
+  // On the last word the wheel down ends the round.
+  session.skip();
+  session.giveUp();
+  await settle();
+  assert.equal(session.getState().round.cursor, 1);
+  assert.equal(session.skip(), true);
+  assert.equal(session.getState().phase, 'end');
+  assert.equal(log.calls.filter(call => /answer$/.test(call[1])).length, 2);
+});
+
+test('a revealed word comes back with its answer after the bubble was closed and opened again (the chip), never advances by itself, and its answer is sent once; a right word does move on', async () => {
+  const { session, log, fire, settle, spell, shown } = await make([card(1, 'cat'), card(2, 'dog'), card(3, 'fox')]);
+  session.open();
+  await settle();
+  session.giveUp();
+  await settle();
+  session.pause('asks'); // collapsed into the chip
+  assert.deepEqual([session.getState().open, session.getState().paused], [false, 'asks']);
+  await fire();
+  session.open(); // the chip tapped
+  await fire();
+  assert.deepEqual([session.getState().open, shown().card.id, shown().word.status], [true, 1, 'revealed'], 'the same word, the answer shown, not advanced');
+  session.close();
+  session.open();
+  await fire();
+  assert.equal(shown().card.id, 1, 'closed and opened by hand: the same');
+  assert.equal(log.calls.filter(call => /cards\/1\/answer$/.test(call[1])).length, 1, 'the answer is sent once');
+  session.nextWord();
+  assert.equal(shown().card.id, 2);
+  // A right word whose pause ran out while the bubble was closed moves on at opening (as before).
+  spell('dog');
+  await settle();
+  session.close();
+  session.open();
+  assert.equal(shown().card.id, 3, 'a right word moves on');
+  assert.equal(log.calls.filter(call => /cards\/2\/answer$/.test(call[1])).length, 1);
 });
 
 test('a wrong tile buzzes, the haptic names are one for each event, and the answer a failed request leaves is tried again later', async () => {

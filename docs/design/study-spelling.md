@@ -81,17 +81,28 @@ sent with a mistake is the word with its first wrong letter in the place it was 
 - Five words (fewer when fewer are due: the end screen says "Only N words were due"). The header has five dots (the word being played in the primary colour,
   a finished word green, amber or red for good, hard, again; a word that left the round is an outline) and the counter "2 / 5" (the words finished plus one).
 - A finished word shows its slots in green, the speaker button (the word is read only when it is tapped, with the voice the Learn settings chose, this device's
-  or the server's: `createVoiceEngine`), "First try" when it applies, its grade and when it is due again; about 0.8 s later (`ADVANCE_MS`) the next word comes.
-  There is no sleep in the tests: they wait for the state.
+  or the server's: `createVoiceEngine`), "First try" when it applies, its grade and when it is due again. **A word finished right** (first try, with a hint, or after one
+  or two wrong tiles: status `done`) moves on by itself: about 0.8 s later (`ADVANCE_MS`) the next word comes. **A word whose answer was shown** (status `revealed`: the
+  third wrong tile or "I don't know"; `needsTap` in `study-round-model.mjs`) **waits for the person** (the owner's request, 2026-12-13, so the answer can be read): no timer
+  runs. In the place of the tiles the bubble shows a full-width contained button "Next word" (44 px high; the tiles are gone, so the bubble is shorter, its bottom stays by the
+  handle; `aria-label` the same; one tick; "See result" on the last word of the round: `NextButton` in `StudyBubble.jsx`, `session.nextWord()`). The answer stays in the slots, the
+  grade chip and the speaker button stay. The answer was sent when the word finished, so the wait changes nothing there. (A word done after one or two wrong tiles stays
+  automatic; making it wait too is a possible later change in `settle` of `study-session.mjs`.) There is no sleep in the tests: they wait for the state.
+- **New or review tag.** Each word shows a small outlined chip on the meaning line, after the part of speech: "New word" (primary hue) when the card was never answered
+  (`reps` is 0 or missing: the rule of `is_new` of the Learn practice cards; `isNew` of the word state in `newWord`), "Review word" (quiet grey) otherwise. Never red or green
+  (those mean wrong and right here); it is part of the meaning's text for the screen reader. Not on the end screen. (The texts are "New word" / "Review word" because the
+  dictionary's "Review" already means a code review.)
 - **Skipping** (the wheel spun down): the word goes to the end of the round, nothing is sent, the counter and the dots do not change; a word skipped twice leaves
-  the round unanswered (it stays due; the end screen lists it as "Skipped" under "Practise again"). **Back** (the wheel spun up): the previous word of this round,
+  the round unanswered (it stays due; the end screen lists it as "Skipped" under "Practise again"). A word that is already answered (a right word in its pause, a
+  revealed word that waits for the tap) is never skipped: the wheel down is the same as "Next word" and moves on (`skipCurrent`). **Back** (the wheel spun up): the previous word of this round,
   to look at it or to carry on with one that is not finished; a finished word is shown as it ended and never answered again.
 - **The end screen**: "Round done", "N of M right on the first try", the dots by result, "Practise again" (the words that were not good, with the grade and
   "hint", and the skipped ones), "Next card due in ...", **Done** and, while words are still due and the allowance lets it (a new queue read), **Another round**
   (unlimited). **Nothing due** (the empty state): "Nothing due right now", "Next word in ...", and "5 more new words" (the Learn page's own rule: `POST
   /api/learn/new-words`, offered when the server counts the allowance and the deck has words) with Close.
 - The round is **in memory only**: a reload starts a fresh one (the answers sent are safe). Closing the bubble keeps the round; opening it again carries on at the
-  same word with its letters (a finished one moves on); a closed end or empty state is dropped.
+  same word with its letters (a right word whose pause ran out moves on; a revealed word stays, with its answer and the "Next word" button, and never moves by itself, also
+  after the pause and resume of step 2); a closed end or empty state is dropped.
 
 ## The bubble
 
@@ -115,7 +126,7 @@ with no room above). Placement is `placeBubble` in `study-layout.mjs` (pure; `te
 ## The wheel and the ball while the bubble is open
 
 (`MouseBall.jsx`.) A vertical drag on the handle **spins the bubble's wheel instead of scrolling the terminal**: one step for each 36px of travel, down skips the
-word, up goes back; a tap on the handle (a short touch, no slide, before the long press) is the **hint**. Closing the bubble gives the scroll back. The long-press
+word (on an answered word, a revealed one included: the next word, the same as the "Next word" button), up goes back; a tap on the handle (a short touch, no slide, before the long press) is the **hint** (it does nothing on a finished word). Closing the bubble gives the scroll back. The long-press
 fan, the ball and Escape work as before; Hiding the handle closes the bubble.
 
 ## The automatic mode (step 2)
@@ -169,7 +180,7 @@ the key row and the on-screen keyboard are never covered. A tap opens the bubble
 ## Haptics
 
 The same device setting as the keys, "Vibrate on keys" (Settings, Sound and vibration: `h5-key-haptics`), nothing new to set. `key-haptics.mjs` `capStrength` caps
-the strength at Medium for the bubble even when the device is set to Strong. A right tile, the hint, a taken-back letter and a skip: one tick (`tick`: 8/15ms by
+the strength at Medium for the bubble even when the device is set to Strong. A right tile, the hint, a taken-back letter, a skip and the "Next word" button: one tick (`tick`: 8/15ms by
 strength). A refused tile: the double buzz 20, 40, 20ms with the shake. A finished word: one 40ms pulse. A finished round: 30, 60, 30, 60, 60ms. Patterns go through
 `key-feedback.mjs` `buzz(steps)` (Osk.jsx `keyBuzz`): one `navigator.vibrate(pattern)` where the device takes a pattern; where it can only tick (the iPhone app,
 an iPhone's switch) every vibration step is one tick. A device that cannot vibrate plays nothing and Settings keeps saying "This device cannot vibrate".

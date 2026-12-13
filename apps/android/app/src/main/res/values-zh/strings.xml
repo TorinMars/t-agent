@@ -400,9 +400,9 @@
     <string name="ball_shot_failed">无法截图</string>
     <string name="ball_shot_save_failed">无法保存截图</string>
     <string name="settings_float_ball">悬浮球</string>
-    <string name="settings_float_ball_intro">一个浮在所有应用上方的半透明球。滑动它可以返回、回到桌面、打开最近使用的应用和通知，也可以在下面选择每个手势的作用。按住不动会在它旁边展开所有操作的扇形菜单；关闭这个功能后，按住不动可以把它移到任何地方，松手的位置就是它的新位置。在屏幕左边缘或右边缘时，它会变成一条细线，触摸这条线球就会出来。如果把线向内滑会触发返回，请在系统设置里关闭那一侧的返回手势，或者把球移离边缘。键盘打开时它会移到键盘上方。</string>
-    <string name="settings_float_ball_show">显示悬浮球</string>
-    <string name="settings_float_ball_show_detail">隐藏悬浮球，但不关闭服务。</string>
+    <string name="settings_float_ball_show">显示悬浮线</string>
+    <string name="settings_float_ball_show_detail">隐藏悬浮线，但不关闭服务。</string>
+    <string name="settings_float_line_intro">悬浮线浮在所有应用上方，位于屏幕左边缘或右边缘。向侧面、向上或向下拉它：会出现返回样式的箭头，松手就执行你在下面选的操作。一直拉着不松手，球就会出来，用来选取和截取。按住悬浮线不动，可以打开所有操作的扇形菜单，或者放置它。如果拉它会自己触发返回，请在系统设置里关闭那一侧的返回手势，或者用下面的“悬浮线边距”把线移离边缘。键盘打开时它会移到键盘上方。</string>
     <string name="settings_float_ball_gestures">手势</string>
     <string name="settings_float_ball_summary">悬浮球的作用</string>
     <string name="settings_float_ball_reset">恢复默认</string>
@@ -410,12 +410,17 @@
     <string name="settings_float_ball_size_value">%1$d dp</string>
     <string name="settings_float_ball_size_default">默认</string>
     <string name="settings_float_ball_near_edge">此处靠近屏幕边缘：%1$d dp</string>
-    <string name="settings_float_ball_line_width">边线触控宽度</string>
-    <string name="settings_float_ball_line_height">边线触控高度</string>
-    <string name="settings_float_ball_long_left">向左长滑距离</string>
-    <string name="settings_float_ball_long_right">向右长滑距离</string>
-    <string name="settings_float_ball_long_up">向上长滑距离</string>
-    <string name="settings_float_ball_long_down">向下长滑距离</string>
+    <string name="settings_float_ball_line_width">悬浮线触控宽度</string>
+    <string name="settings_float_ball_line_height">悬浮线触控高度</string>
+    <string name="settings_float_line_inset">悬浮线边距</string>
+    <string name="settings_float_line_inset_help">用于系统不遵守返回手势排除区的手机：把悬浮线移离边缘，这样系统的返回手势就不会抢走你的触摸。</string>
+    <string name="settings_float_ball_long_up">向上长拉距离</string>
+    <string name="settings_float_ball_long_down">向下长拉距离</string>
+    <string name="settings_float_line_long_side">向侧面长拉距离</string>
+    <string name="settings_float_line_pull_out">拉到 %1$d dp 时球会出来</string>
+    <string name="settings_float_line_place">放置悬浮线</string>
+    <string name="settings_float_line_hold_pulls_out">拉过长拉距离后继续拉着不松手：球会出来。</string>
+    <string name="settings_float_line_hold_none">没有拉出阶段：长拉就是最后一个阶段。</string>
     <string name="gesture_slot_tap">点按</string>
     <string name="gesture_slot_double_tap">双击</string>
     <string name="gesture_slot_side_short">横滑</string>
@@ -426,7 +431,6 @@
     <string name="gesture_slot_down_short">下滑</string>
     <string name="gesture_slot_down_long">长下滑</string>
     <string name="gesture_slot_long_press">按住不动</string>
-    <string name="gesture_move_ball">移动悬浮球</string>
     <string name="gesture_lane_side">横滑</string>
     <string name="gesture_lane_up">上滑</string>
     <string name="gesture_lane_down">下滑</string>
@@ -455,7 +459,7 @@
     <string name="gesture_needs_screenshot_capability">请在无障碍设置中把悬浮球关闭再开启来允许它</string>
     <!-- 长按扇形菜单：设置里的两个开关、第二排按钮的名称和悬浮球的提示。 -->
     <string name="settings_float_ball_fan">长按显示所有操作</string>
-    <string name="settings_float_ball_fan_detail">按住悬浮球不动半秒：球旁边会展开所有操作的扇形菜单，另一侧边缘出现悬浮球自己的按钮。滑到某个按钮上再松手即可使用。关闭后：长按只用来移动悬浮球，和以前一样。</string>
+    <string name="settings_float_ball_fan_detail">按住悬浮线不动半秒：它旁边会展开所有操作的扇形菜单。滑到某个按钮上再松手即可使用。关闭后：长按用来放置悬浮线。</string>
     <string name="settings_float_ball_fan_hints">在扇形菜单上显示手势提示</string>
     <string name="settings_float_ball_fan_hints_detail">按钮的名称下面也会写出可以做同样事情的手势。</string>
     <string name="gesture_show_all_actions">显示所有操作</string>

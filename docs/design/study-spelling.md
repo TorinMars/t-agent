@@ -79,9 +79,10 @@ sent with a mistake is the word with its first wrong letter in the place it was 
 ## The round
 
 - Five words (fewer when fewer are due: the end screen says "Only N words were due"). The header has five dots (the word being played in the primary colour,
-  a finished word green, amber or red for good, hard, again; a word that left the round is an outline) and the counter "2 / 5" (the words finished plus one).
-- A finished word shows its slots in green, the speaker button (the word is read only when it is tapped, with the voice the Learn settings chose, this device's
-  or the server's: `createVoiceEngine`), "First try" when it applies, its grade and when it is due again. **A word finished right** (first try, with a hint, or after one
+  a finished word green, amber or red for good, hard, again; a word that left the round is an outline) and the counter "2 / 5" (the words finished plus one). **While a finished
+  word is still on the screen** (a right one in its pause of 0.8 s, or a revealed one waiting for the "Next word" tap) **the counter shows that word's own number** and the dots show its
+  result, the next one becomes 'current' (and the counter counts it) only after the word moved on (`progress` in `study-round-model.mjs`: `position` is the words settled, not plus one, while a settled word is shown).
+- A finished word shows its slots in green, the speaker button (it is there from the moment the word is shown: "The speaker and the reading aloud" below), "First try" when it applies, its grade and when it is due again. **A word finished right** (first try, with a hint, or after one
   or two wrong tiles: status `done`) moves on by itself: about 0.8 s later (`ADVANCE_MS`) the next word comes. **A word whose answer was shown** (status `revealed`: the
   third wrong tile or "I don't know"; `needsTap` in `study-round-model.mjs`) **waits for the person** (the owner's request, 2026-12-13, so the answer can be read): no timer
   runs. In the place of the tiles the bubble shows a full-width contained button "Next word" (44 px high; the tiles are gone, so the bubble is shorter, its bottom stays by the
@@ -122,6 +123,39 @@ with no room above). Placement is `placeBubble` in `study-layout.mjs` (pure; `te
   o", "Letter 4: empty"); the last filled slot is a button that takes the letter back.
 - Motion: the bubble grows in with a short fade (`play`, kind `study-in`, MD2 durations through `motion.mjs`; with reduced motion only a fade), the wrong tile
   shakes once; nothing loops, the page's global reduced-motion rule applies.
+
+## The speaker and the reading aloud
+
+The owner's requests (2026-12-13): "The Android APK has no pronunciation; the bubble must show the speaker too" and "after the word is shown, it reads itself 3 times".
+
+- **The speaker button** (`#h5-study-speak`, `Speaker` in `StudyBubble.jsx`) is in the status row **from the moment a word is shown**, before any letter, and stays on the finished word beside the
+  grade. A tap reads the word **3 times** with a pause of about a second (`READ_TIMES`, `READ_PAUSE_MS` of `study-reader.mjs`); a tap **while it reads stops it** (its name is "Playing 1 of 3"
+  while it does, "Hear it" otherwise; the play starts inside the tap, as a browser wants). When the browser **refused the automatic reading** (a browser that wants a tap first) the speaker
+  becomes the outlined button "Tap to play" (the Learn page's own state `blocked` of `createPlayer`); the tap plays.
+- **The automatic reading.** When a word is shown (the first word of a round, the next word, a word returned to by the wheel up, the bubble coming back from the chip or after Close at a word still to be
+  played) it is read 3 times; a finished word (right, or its answer shown) is not read by itself, its speaker is for that. The code is the one of the Learn page: `createPlayer` of
+  `learn-audio.mjs` (repeat, "Playing 1 of 3", the refusal check, the wait for the audio to load) over `createVoiceEngine` of `learn-voice.mjs`, put together in `study-reader.mjs`; the session
+  (`study-session.mjs`) starts it when the shown word changes (`shown`, one place for every way a word can appear) and stops it before anything else happens. **What stops it at once** (no
+  overlap with the next word): a tile (also a refused one) or the backspace, the hint, "I don't know", Next word, the wheel (skip and back), Close, the collapse into the chip, the end of the
+  round, and the page going to the background (`visibilitychange` hidden and `pagehide` in `study-store.mjs`, `session.stopReading()`). A reading that was still waiting for the server's answer
+  when the word changed is dropped (`readRun`).
+- **The switch** is a new shared Learn setting **`study_autoread`** (boolean, default **true**), shown in the card "Study while you wait" as the switch "Read the word aloud when it appears"
+  (`#h5-learn-study-autoread`, its own row under "Start after"). Why not the Learn page's existing setting: `audio_words` ("Play words automatically") is a switch of the cards of the Learn
+  practice (words by kind, with `audio_repeat` of 2 and the Learn page's pause); the bubble is used while waiting for an agent, often in company, with the owner's own repeat of 3, so it has
+  its own switch next to the other two study settings. It is kept like them: `STUDY_SETTINGS` in `services/learn.js` (a checked field, kept when an older peer sends none, part of `KEPT_SETTINGS`),
+  `learn_v1:<owner>` in [server-state-keys.md](server-state-keys.md), the Learn sync's merge, text in `public/js/i18n-zh-ui.js`. A page that does not know the field yet (settings not read, an older
+  server) reads by itself (the default); with the switch off the speaker still works.
+- **Which voice reads** is the Learn page's rule, one function: `pickVoiceWay` in `learn-voice.mjs` ("Speech" in [learn-english-page.md](learn-english-page.md), "The server voice for a device that
+  cannot read" in [learn-english-voice.md](learn-english-voice.md)). This device's voice when it can read (`canSpeak()`); else, when the server's Bailian voice is ready, **the server voice for this
+  device only**, with the person's saved voice and region (else `Cindy_v3.1`, Beijing) and without changing the shared setting `voice_engine` (the Android app's WebView has no `speechSynthesis`).
+  The server is asked (`GET /api/learn/speech/status`, `createVoiceStatus`) **once per page load, only by a device that cannot read, and at the first need** (the first word shown, not at the page
+  load; with Study mode off nothing is asked), and the audio is the Learn page's cache (`sharedServerVoice`: one audio element for the page, an audio fetched once).
+- **When nothing can read** (no voice on this device, and the server has no key, an engine without the voice, or it cannot be reached): the speaker is **shown disabled** with its reason as its
+  `aria-label` and `title`, a one-line note under it says it the first time (`#h5-study-voice-note`, for the word where it was found; later words keep the disabled speaker without the line), and
+  nothing reads by itself. The words come from `voiceNoticeText`: "This device cannot read aloud. Choose the Bailian voice in Learn settings." (nothing more to say), "...and the Bailian key
+  is missing or wrong. Check it in Settings.", "...and this engine has no Bailian voice.", "...and the Bailian voice is not available right now." While the server's answer is awaited the speaker is
+  disabled with no reason yet.
+- **The disabled button.** "I don't know" after a reveal is grey (the theme: `MuiButton` in `theme.mjs` gives every disabled button the disabled colour and drops a ripple a tap left on it).
 
 ## The wheel and the ball while the bubble is open
 
@@ -199,18 +233,18 @@ an iPhone's switch) every vibration step is one tick. A device that cannot vibra
 ## Kept where
 
 The round is in memory; the haptic strength is the existing device key. Browser: `h5-study-mode` (local, hardware: the fan's Study switch of this device,
-[shared-page-state.md](shared-page-state.md)). Server: `study_with_handle` and `study_start_s` (5, 15, 30 or 60, default 15) in `learn_v1:<owner>` (scope `personal`, the Learn sync
+[shared-page-state.md](shared-page-state.md)). Server: `study_with_handle`, `study_start_s` (5, 15, 30 or 60, default 15) and `study_autoread` (boolean, default true) in `learn_v1:<owner>` (scope `personal`, the Learn sync
 carries them like the other learning settings: a checked field, kept when an older peer sends none; "Learn" rows of [server-state-keys.md](server-state-keys.md)).
 
 ## Tests
 
 `test/study-round-model.test.js` (tiles with hyphen, apostrophe, space, repeated letters and unicode; accepting and refusing tiles; the third wrong tile; the hint and
 the grading table; skip and back; backspace; the round's counters and result; the slot sizes and the 15-character split; the tile rows; the place of the bubble),
-`test/study-session.test.js` (the queue, the answer sent at once with its grade, the kept round, a skip sends nothing, the empty state, the haptic names),
+`test/study-session.test.js` (the queue, the answer sent at once with its grade, the kept round, a skip sends nothing, the empty state, the haptic names; the reading: 3 readings at each shown word, everything that stops it, the switch `study_autoread`, "Tap to play", the server voice for a device that cannot read with one status request, the disabled speaker with its reason, the counter of a finished word), `test/study-reader.test.js` (the 3 readings with the pause, stop, the refusal, the fallback, the reasons), `test/h5-learn-voice.test.js` (`pickVoiceWay`, `voiceNoticeText`, `createVoiceStatus`),
 `test/fan-model.test.js` (the fifth column button, left out only when `study` is false: the Learn app off or no field in the settings), `test/learn.test.js` (the setting, `next_due_at`) and
 `scripts/test-h5-study-browser.cjs` (390 x 844 with real touches and a mocked Learn API: opening from the fan, spelling, the wrong tile and the third wrong, hint,
 backspace, "I don't know", the spin and the tap on the handle, a full round of five with the answers one by one and the end screen, fewer than five, nothing due,
-the 15 and 14 character words, a hyphen, the keyboard open, the setting off (the button is there; the first choice saves the setting, switches the mode on, opens the bubble and shows the capsule with its action; a failed save opens nothing and shows the error; with the setting on nothing is saved again; the settings answer arriving late while the fan is open: the button is there and choosing it waits, then saves; a server that answers without the field: a choice before the answer ends in the error capsule and the next fan has no button); screenshots with `H5_SHOT_DIR`). `scripts/test-h5-fan-browser.cjs` covers the 13 + 5 buttons, the button in the fan with the setting off and its absence with the Learn app off or a server without the field. Step 2: `test/study-auto.test.js` (the start timer and the pause / resume state machine over the real session with a fake clock: working
+the 15 and 14 character words, a hyphen, the keyboard open, the setting off (the button is there; the first choice saves the setting, switches the mode on, opens the bubble and shows the capsule with its action; a failed save opens nothing and shows the error; with the setting on nothing is saved again; the settings answer arriving late while the fan is open: the button is there and choosing it waits, then saves; a server that answers without the field: a choice before the answer ends in the error capsule and the next fan has no button); the speaker and the reading aloud: with a stubbed `speechSynthesis` (3 readings with the pause, each interaction stops them, the speaker's names, "Tap to play", the setting off), with no `speechSynthesis` and a stubbed `/api/learn/speech*` (the server audio plays 3 times, one status request, none at the page load, the setting untouched) and with no key (the disabled speaker with its reason and its line, shown once), the counter of a revealed word and the grey "I don't know"; screenshots with `H5_SHOT_DIR`). `scripts/test-h5-fan-browser.cjs` covers the 13 + 5 buttons, the button in the fan with the setting off and its absence with the Learn app off or a server without the field. Step 2: `test/study-auto.test.js` (the start timer and the pause / resume state machine over the real session with a fake clock: working
 long enough starts, the start time setting, a shell never starts, a question collapses at once, resume after working again, a finish needs the chip or a new turn, the person's own
 close, the ring and the chip words, `placeChip`), `scripts/test-h5-study-agent-browser.cjs` (390 x 844, the activity feed mocked: the switch, the ring and the badge, the auto
 start after 5 s, the chip for a question and for a finish, the resume cases, the switch off, a shell, a reload) and the "Start after" row, the card "Study while you wait" (its place under the level, the Practice card without these rows, the deep link `settings-study`) in `scripts/test-h5-learn-browser.cjs`; the search words in `test/settings-search.test.js`; `session.choose` in `test/study-session.test.js`.
@@ -249,7 +283,7 @@ What the prototype shows and the page does not have (a later person need not loo
 
 - "Add words from this session" in the empty state (words from the person's own terminal sessions).
 - "Free practice" in the empty state (practice with nothing due).
-- The sound row of the prototype; the bubble plays a word only when the speaker button is tapped.
+- The sound row of the prototype: the bubble has its own switch "Read the word aloud when it appears" and the speaker instead ("The speaker and the reading aloud").
 - The "Vibrate on keys" row and the "Not available on this device" text in the Learn settings (the device setting in Sound and vibration is used, see question 15).
 - "Skipped twice counts as I don't know" (the word leaves the round unanswered, see question 13).
 - A separate small panel at the corner of the terminal for a computer with a mouse ("On a tablet or wide screen" of the prototype): the same bubble is used on every screen, reached through the handle.
@@ -259,7 +293,7 @@ What the prototype shows and the page does not have (a later person need not loo
 ## Not verified
 
 On a real phone: the feel of the tiles and the spin, the real vibration (headless Chromium only records `navigator.vibrate`; the iPhone app's and an iPhone's
-switch tick for patterns are not tried), the voice of the speaker button, and the look against a real screen (judged on 390 x 844 screenshots against the
+switch tick for patterns are not tried), the voice of the speaker button and the automatic reading (a real phone's sound; the Android emulator is silent; the real `/api/learn/speech` audio inside the Android app's WebView; whether a real WebView lets the automatic play start without a tap, `mediaPlaybackRequiresUserGesture` was false there), and the look against a real screen (judged on 390 x 844 screenshots against the
 prototype). Step 2, on a real phone with a real agent: that the activity state (`running`, a question, `done`) behaves as the headless script's feed does (the script drives the
 page's activity feed, not a real Claude session): a flicker of `running` between two steps (covered by the 1 s grace), the moment of a finish (`done`, then seen and `idle`),
 a long question screen against the chip's place (the chip sits 120 px above the handle's default place; a taller question box could reach it), the blue disc and the ring against

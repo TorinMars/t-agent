@@ -22,7 +22,7 @@ const AUDIO = { audio_words: true, audio_sentences: true, audio_sentences_at: 's
   // The voice that reads ("Bailian voice" in docs/design/learn-english-voice.md).
   voice_engine: 'system', voice_id_bailian: 'Cindy_v3.1', voice_region: 'beijing', listen_days: 7,
   // Study with the handle ("Study with the handle" in docs/design/study-spelling.md).
-  study_with_handle: false, study_start_s: 15 };
+  study_with_handle: false, study_start_s: 15, study_autoread: true };
 const { createLearnRouter } = require('../routes/learn');
 const { STARTER_LISTS, STARTER_PER_DAY } = require('../services/learn-starter');
 const { TranslatorError } = require('../services/translator');

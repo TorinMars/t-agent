@@ -221,14 +221,17 @@ export function advance(round) {
   return moveTo(round, pickNext(round, round.cursor + 1));
 }
 
-// The counter and the dots: `position` is the word being played (the words finished or left, plus one), `total` the words the round had at the start; one dot
-// per word in the order the words were given: 'done' (finished; with its grade and `first`), 'left', 'current' or 'pending'.
+// The counter and the dots: `position` is the word on the screen (the words finished or left, plus one; while a finished word is still shown, a right one in its pause
+// or a revealed one waiting for the "Next word" tap, its own number: the next one counts only after it moved on), `total` the words the round had at the start; one dot
+// per word in the order the words were given: 'done' (finished; with its grade and `first`), 'left', 'current' or 'pending' (the next word is not 'current' before the tap).
 export function progress(round) {
   const total = round.entries.length;
   const done = round.entries.filter(settled).length;
   const here = currentIndex(round);
+  const shown = here >= 0 ? round.entries[here] : null;
+  const holding = Boolean(shown && !shown.left && settled(shown)); // a finished word is still on the screen
   return {
-    position: Math.min(total, done + 1), total, done,
+    position: Math.max(1, Math.min(total, holding ? done : done + 1)), total, done,
     dots: round.entries.map((entry, index) => {
       if (entry.left) return { state: 'left', grade: null };
       if (entry.word.status !== 'playing') return { state: 'done', grade: gradeOf(entry.word), first: firstTry(entry.word) };

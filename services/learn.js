@@ -96,11 +96,13 @@ const SCHEDULE_SETTINGS = {
 // Study button (spelling with letter tiles in a bubble next to the handle; its answers are real reviews of these cards). Off by default. `study_start_s`
 // ("Start after", "The automatic mode" in the same file): how many seconds the agent of the shown session works before the bubble opens by itself
 // (the fan's Study button switched on); one of STUDY_START_CHOICES, 15 by default. Shared like the other settings, so every device and linked engine has
-// the same choice; an older peer sends none, so it is kept (KEPT_SETTINGS).
+// the same choice; an older peer sends none, so it is kept (KEPT_SETTINGS). `study_autoread` ("The speaker and the reading aloud" in the same file): whether the
+// study bubble reads a word aloud 3 times when it appears (on by default; the speaker button always works).
 const STUDY_START_CHOICES = Object.freeze([5, 15, 30, 60]);
 const STUDY_SETTINGS = {
   study_with_handle: { default: false, check: value => typeof value === 'boolean' },
   study_start_s: { default: 15, check: value => STUDY_START_CHOICES.includes(value) },
+  study_autoread: { default: true, check: value => typeof value === 'boolean' },
 };
 // New words a day ("New words a day" in docs/design/learn-review-fsrs.md): how many never answered cards the queues give a day.
 const NEW_PER_DAY = Object.freeze([5, 10, 15, 20, 30]);

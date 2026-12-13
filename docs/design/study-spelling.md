@@ -17,21 +17,34 @@ for the start time, collapses at once into a chip when the agent asks or finishe
 
 (The three questions of "The gate for new features" in [apps-and-navigation.md](apps-and-navigation.md).) (1) Core or app? Neither: it is a function of the
 **Learn app** and of the **handle**, not a new destination, so `lib/apps-registry.mjs` does not change. (2) A pinned place? No: it has no destination. (3) Where
-is its setting? In **Learn settings**, Practice (the Learn app's own page), as the switch "Study with the handle". Data is on the server with a shared scope (the
+is its setting? In **Learn settings** (the Learn app's own page), as the switch "Study with the handle" in its own card "Study while you wait", under the level and above Practice (it was the end of the Practice card until 2026-12-13, where nobody found it). Data is on the server with a shared scope (the
 Learn deck and the learning settings); text is in both languages; it is on the phone and the computer page.
 
 ## The entry
 
 - (Step 2: the button is now a switch, "The automatic mode".) The fan's column of the handle's own buttons holds, top to bottom: Hide the handle, Move the handle,
-  **Study mode**, Handle settings, Terminal keyboard (`COLUMN_ITEMS` in `fan-items.mjs`). So the column has **5 buttons** on a touch screen with the Learn setting
-  below on, **4** when Study mode is left out (the setting is off) or on a computer (no Terminal keyboard), and **3** on a computer with the setting off. Study mode is teal
-  (the "T-Agent's places" hue, the `learn` book icon). It is the handle's own button like Hide (not a page action: `FAN_RUN` has none; `MouseBall.jsx` `fanLift` runs it).
-- It is **left out of the fan, not greyed** (`fan-items.mjs`, `needs: 'study'`) while the Learn setting **Study with the handle** is off (the default) or
-  the Learn app itself is off (`state.learnEnabled === false`). `fanEnv(ui, doc, { study })` takes the setting from the study session.
+  **Study mode**, Handle settings, Terminal keyboard (`COLUMN_ITEMS` in `fan-items.mjs`). So the column has **5 buttons** on a touch screen and **4** on a computer (no
+  Terminal keyboard). Study mode is teal (the "T-Agent's places" hue, the `learn` book icon). It is the handle's own button like Hide (not a page action: `FAN_RUN` has
+  none; `MouseBall.jsx` `fanLift` runs it).
+- **The button is always in the fan** (the owner's wish, 2026-12-13: one long press, slide to Study, lift; nobody has to hunt for a switch). It is **left out, not greyed**
+  (`fan-items.mjs`, `needs: 'study'`) only when the Learn app itself is off (`state.learnEnabled === false`) or the server's learning settings do not have the field
+  `study_with_handle` (an older server; `session.available()`), and it does not depend on the value of the setting. `fanEnv(ui, doc, { study, studyOn })` takes `study` from
+  `session.available()` and `studyOn` from `session.enabled() && mode` (the button is marked on only while the setting and the automatic mode are both on).
+- **The first choice with the setting off turns it on.** `session.choose()` (called by `MouseBall.jsx` `chooseStudy`): with the Learn setting **Study with the handle** on, the
+  button is the on/off switch of the automatic mode as before (`toggleMode`). With the setting **off**, the lift on the button saves it, `PUT /api/learn/settings
+  { study_with_handle: true }` (`saveSetting` of `study-store.mjs`: the same save as the Learn settings, announced with `announceLearnSettings` so the session and the fan follow at
+  once), then switches the automatic mode on (`h5-study-mode`) and opens the bubble now, and one feedback capsule says "Study with the handle is on" with the action "Learn
+  settings" (no Undo; "Floating notices" in [toast.md](toast.md)). The action runs `ui.actions.openLearn('settings-study')`: the Learn settings with the card "Study while you wait" brought to
+  the top (`focus: 'study'` of the settings view; the link name `settings-study` is also accepted by `/h5?learn=`). A save that fails (offline, an older server, a company
+  computer whose home cannot be reached) shows the page's usual error capsule with the server's words ("Could not turn on Study with the handle." when it has none), opens no bubble,
+  switches nothing on and shows no capsule saying it is on; the next lift tries again. A second lift while a save runs does nothing.
+  A limit: the session reads the settings when a finger touches the handle (the long press takes 500 ms) and nothing reads them at a page load while Study mode is off, so on a
+  very slow first touch the fan can open before the answer is there and then has no Study button until the next long press.
 - The setting is `study_with_handle` (boolean, default false) of the learning settings (`STUDY_SETTINGS` in `services/learn.js`, part of `CHECKED_SETTINGS` and
   of `KEPT_SETTINGS`): kept with the other Learn settings (`system_state` key `learn_v1:<owner>`, scope `personal` in [server-state-keys.md](server-state-keys.md), synced
-  between the person's engines by the Learn sync; an older peer sends none and the value is kept). The Learn settings page shows it in Practice (`SwitchRow` `h5-learn-study-with-handle`, only
-  when the server knows the field). After a save the Learn page dispatches the window event `h5-learn-settings` (`study-options.mjs`); the handle's session
+  between the person's engines by the Learn sync; an older peer sends none and the value is kept). The Learn settings page shows it in the card "Study while you wait" (`#h5-learn-study-card`,
+  its overline title `#h5-learn-study-title`, directly under the Level block and above Practice; `SwitchRow` `h5-learn-study-with-handle` and `ChoiceRow` `h5-learn-study-start`, only
+  when the server knows the field). The global Settings search finds the Learn settings by the words study, spelling, spell, handle, mouse handle, bubble, wait and waiting (`PART_INFO['learn-settings']` in `settings-search.mjs`, with their Chinese words). After a save the Learn page dispatches the window event `h5-learn-settings` (`study-options.mjs`); the handle's session
   listens, so the fan follows at once. The session reads `GET /api/learn/settings` when a finger touches the handle (at most every 30 s; the long press takes
   500 ms, so the answer is there when the fan opens), so a change made on another device shows and a page that never uses the fan reads nothing.
 
@@ -108,7 +121,7 @@ fan, the ball and Escape work as before; Hiding the handle closes the bubble.
 The owner's rule: the agent comes first. Everything below is `study-auto.mjs` (pure) with its controller, `study-store.mjs` `watchStudy` (the page's parts),
 `study-session.mjs` (`mode`, `paused`, `pause`, `clearPause`, `today`), `StudyHandle.jsx` (the ring, the badge and the chip) and `MouseBall.jsx`.
 
-- **The switch.** The fan's **Study mode** button turns the automatic mode on and off (`session.toggleMode`). On: the outline of its fan button, the note "On. Tap to
+- **The switch.** The fan's **Study mode** button turns the automatic mode on and off (`session.choose` → `toggleMode`; with the Learn setting off the first choice also turns the setting on, "The entry"). On: the outline of its fan button, the note "On. Tap to
   switch it off", the handle in Study mode (below), and the bubble opens now by hand, as in step 1. Off: the bubble and the chip go and the handle is in Scroll mode.
   The choice is **per device**: the local key `h5-study-mode` (`on`, category hardware, `handle-options.mjs` `studyMode`); it only counts while the shared Learn
   setting "Study with the handle" is on. A tap on the handle (a short touch, no slide, before the long press) is the **manual way in**: while Study mode is on and the
@@ -181,13 +194,13 @@ carries them like the other learning settings: a checked field, kept when an old
 `test/study-round-model.test.js` (tiles with hyphen, apostrophe, space, repeated letters and unicode; accepting and refusing tiles; the third wrong tile; the hint and
 the grading table; skip and back; backspace; the round's counters and result; the slot sizes and the 15-character split; the tile rows; the place of the bubble),
 `test/study-session.test.js` (the queue, the answer sent at once with its grade, the kept round, a skip sends nothing, the empty state, the haptic names),
-`test/fan-model.test.js` (the fifth column button, left out when the setting is off), `test/learn.test.js` (the setting, `next_due_at`) and
+`test/fan-model.test.js` (the fifth column button, left out only when `study` is false: the Learn app off or no field in the settings), `test/learn.test.js` (the setting, `next_due_at`) and
 `scripts/test-h5-study-browser.cjs` (390 x 844 with real touches and a mocked Learn API: opening from the fan, spelling, the wrong tile and the third wrong, hint,
 backspace, "I don't know", the spin and the tap on the handle, a full round of five with the answers one by one and the end screen, fewer than five, nothing due,
-the 15 and 14 character words, a hyphen, the keyboard open, the setting off; screenshots with `H5_SHOT_DIR`). `scripts/test-h5-fan-browser.cjs` covers the 13 + 5 buttons. Step 2: `test/study-auto.test.js` (the start timer and the pause / resume state machine over the real session with a fake clock: working
+the 15 and 14 character words, a hyphen, the keyboard open, the setting off (the button is there; the first choice saves the setting, switches the mode on, opens the bubble and shows the capsule with its action; a failed save opens nothing and shows the error; with the setting on nothing is saved again); screenshots with `H5_SHOT_DIR`). `scripts/test-h5-fan-browser.cjs` covers the 13 + 5 buttons, the button in the fan with the setting off and its absence with the Learn app off or a server without the field. Step 2: `test/study-auto.test.js` (the start timer and the pause / resume state machine over the real session with a fake clock: working
 long enough starts, the start time setting, a shell never starts, a question collapses at once, resume after working again, a finish needs the chip or a new turn, the person's own
 close, the ring and the chip words, `placeChip`), `scripts/test-h5-study-agent-browser.cjs` (390 x 844, the activity feed mocked: the switch, the ring and the badge, the auto
-start after 5 s, the chip for a question and for a finish, the resume cases, the switch off, a shell, a reload) and the "Start after" row in `scripts/test-h5-learn-browser.cjs`.
+start after 5 s, the chip for a question and for a finish, the resume cases, the switch off, a shell, a reload) and the "Start after" row, the card "Study while you wait" (its place under the level, the Practice card without these rows, the deep link `settings-study`) in `scripts/test-h5-learn-browser.cjs`; the search words in `test/settings-search.test.js`; `session.choose` in `test/study-session.test.js`.
 
 ## Decisions on the prototype's questions
 
@@ -198,7 +211,7 @@ The notes of the prototype `pr-zsavhmjl0m` end with open questions. The owner's 
 2. **Stay-down buttons: one rule?** No. Scroll and Mouse are chosen by staying on the button 300 ms (`FAN.STAY_MS`, a ring fills, a tick), because the moving finger is their tool;
    the other buttons by lifting on them. **Difference:** **Move the handle** is a stay-down button too (`stay: true` in `COLUMN_ITEMS`, `chooseStay` picks the handle up under the
    same touch), so three buttons use the stay rule, not two.
-3. **The column: 5 or 4?** The column is 5 buttons, and Study mode is left out while the Learn setting is off, so 4; Handle settings stays. The real counts are in "The entry" above (5, 4 or 3 with a computer).
+3. **The column: 5 or 4?** The column is 5 buttons; Study mode is in it whenever the Learn app is on (the first choice switches the setting on; changed 2026-12-13, it was left out while the setting was off); Handle settings stays. The real counts are in "The entry" above (5 on a touch screen, 4 on a computer).
 4. **How Hide the handle comes back.** The switch "Show the mouse handle" in the header's More menu, and the Undo capsule "Handle hidden" at once after hiding (the capsule lasts 8 s,
    `DURATIONS.feedbackAction`). The code agrees (`hideHandle` in `MouseBall.jsx`, `Header.jsx`).
 5. **First-time labels.** The first three times the fan opens (`h5-handle-fan-opens`, per device) a legend names every button with its colour for a moment (`LEGEND_MS`, 2.6 s); after

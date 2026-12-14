@@ -311,7 +311,7 @@ const waitAck = (url, id, from = 0) => new Promise((resolve, reject) => {
         assert.deepEqual(activity, { 1: {} }, 'the server cleared the pending state');
         const push = snapshot => page.waitForFunction(snap => window.activityStream.push('/api/tasks/terminal-activity/stream', snap), snapshot);
         await push({ activity, subagents: {} }); // the server pushes the cleared state
-        await page.evaluate(() => window.H5UI.actions.nextActiveSession()); // a column's "Next running or pending session" (the single view has the switcher)
+        await page.evaluate(() => window.H5UI.actions.nextActiveSession()); // the action "Next running or pending session" (no button calls it; the single view has the switcher)
         await toast(page, 'No running or pending sessions');
         // The shown terminal finishes while it is on screen: the pushed 'done' makes the page ack it again by itself.
         const again = acks.length;

@@ -202,7 +202,6 @@ async function openPhone(browser, reducedMotion) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion, ...(SHOTS ? { deviceScaleFactor: 2 } : {}) });
   const page = await context.newPage();
   page.on('pageerror', error => pageErrors.push(error.message));
-  await page.addInitScript(() => { localStorage.setItem('h5-columns', JSON.stringify({ on: false })); });
   await page.addInitScript(instrument);
   await page.addInitScript(activityStreamMock);
   await page.route(`${ORIGIN}/**`, serve);

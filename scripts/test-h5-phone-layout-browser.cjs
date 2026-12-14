@@ -47,7 +47,6 @@ async function openPage(browser, { viewport = { width: 390, height: 844 }, touch
   page.on('pageerror', error => pageErrors.push(error.message));
   const attention = { items: ATTENTION_ITEMS.map(item => ({ ...item })), created: [] };
   await page.addInitScript(values => {
-    localStorage.setItem('h5-columns', JSON.stringify({ on: false }));
     for (const [key, value] of Object.entries(values)) localStorage.setItem(key, value);
     window.sockets = [];
     window.WebSocket = class {

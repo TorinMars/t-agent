@@ -49,7 +49,6 @@ test('the notice: its words, which apps left, and when it is due', async () => {
   assert.equal(noticeDue({ seeded: 'fresh' }), false, 'a fresh install had no old bar');
   assert.equal(noticeDue({ seeded: null }), false, 'not decided yet');
   assert.equal(noticeDue({ seeded: 'migrated', seen: true }), false);
-  assert.equal(noticeDue({ seeded: 'migrated', pane: true }), false);
   assert.equal(noticeDue({ seeded: 'migrated', busy: true }), false);
 });
 
@@ -123,15 +122,6 @@ test('another device pins: the page state\'s key changes, the page reads the ser
   nav.stop();
 });
 
-test('a pane has no pins and no notice', async () => {
-  const { startAppsNav } = await load('apps-nav.mjs');
-  const h = harness({ cache: { 'h5-apps-pinned': JSON.stringify({ maps: 5 }) }, answer: answerOf(['maps']) });
-  startAppsNav(h.ui, { api: h.api, doc: h.doc, win: h.win, pane: true });
-  await tick(5);
-  assert.deepEqual(h.ui.get().appPins, []);
-  assert.deepEqual(h.requests, []);
-});
-
 test('the notice comes once, after the migration only, when nothing else is open, and the other devices stay quiet through the shared key', async () => {
   const { startAppsNav, BAR_NOTICE_KEY } = await load('apps-nav.mjs');
   assert.equal(BAR_NOTICE_KEY, 'h5-bar-notice');
@@ -186,7 +176,7 @@ test('the sources: the bar and the rail read the pins through the shared lists, 
   assert.match(read('scripts/h5-shell/NavRail.jsx'), /railDestinations\(visiblePins\(state\.pins, state\.learn\)\)/);
   assert.doesNotMatch(read('scripts/h5-shell/TaskDrawer.jsx'), /h5-tasks-protos|drawerProtos/, 'the drawer has no Prototypes row any more');
   assert.doesNotMatch(read('scripts/h5-shell/nav-model.mjs'), /drawerProtos/);
-  assert.match(read('scripts/h5-shell/entry.jsx'), /startAppsNav\(ui, \{ api, t, pane: Boolean\(paneId\) \}\)/);
+  assert.match(read('scripts/h5-shell/entry.jsx'), /startAppsNav\(ui, \{ api, t \}\)/);
   assert.match(read('scripts/h5-shell/shell-core.mjs'), /import '\.\/apps-nav\.mjs';/);
   assert.match(read('public/js/local-keys.js'), /\['h5-bar-notice', 'local', 'cache-of-shared-state'/);
   assert.match(read('public/js/page-state.js'), /'h5-bar-notice'/, 'a shared page choice');
@@ -225,7 +215,7 @@ test('the words of the notice: one app (Open, or Turn on while it is off), sever
   assert.equal(newAppNotice([memories], { translate: text => (text === 'New app: {1}' ? 'zh-sentence {1}' : text === 'Memories' ? 'zh-title' : text) }).title, 'zh-sentence zh-title', 'the sentence and the title are translated apart');
   assert.equal(newAppDue({ apps: [memories] }), true);
   assert.equal(newAppDue({ apps: [] }), false);
-  for (const flag of ['done', 'pane', 'busy', 'waiting']) assert.equal(newAppDue({ apps: [memories], [flag]: true }), false, flag);
+  for (const flag of ['done', 'busy', 'waiting']) assert.equal(newAppDue({ apps: [memories], [flag]: true }), false, flag);
   assert.equal(stateReady(null), true, 'a harness with no page state');
   assert.equal(stateReady({ answered: () => false, supported: () => null }), false, 'not read yet: an empty key is not a first visit');
   assert.equal(stateReady({ answered: () => true, supported: () => true }), true);
@@ -288,7 +278,7 @@ test('a first visit records every app and says nothing; an app the map lacks is 
   delete globalThis.TAPageState;
 });
 
-test('an app that is off gets "Turn on", which turns it on at once; the notice takes turns with the Updated capsule, the bar notice and any other notice, and a pane says nothing', async () => {
+test('an app that is off gets "Turn on", which turns it on at once; the notice takes turns with the Updated capsule, the bar notice and any other notice', async () => {
   const { startAppsNav, KNOWN_KEY } = await load('apps-nav.mjs');
   const { REGISTRY } = await load('apps-registry.mjs');
   const t = text => text;
@@ -333,11 +323,6 @@ test('an app that is off gets "Turn on", which turns it on at once; the notice t
   await tick(100);
   assert.equal(notices(bar).length, 1, 'after it');
   barNav.stop();
-  // A pane never says it.
-  const pane = harness({ cache: mapWithout('memories'), answer: answerOf([]) });
-  startAppsNav(pane.ui, { api: pane.api, t, doc: pane.doc, win: pane.win, delayMs: 20, pane: true });
-  await tick(100);
-  assert.deepEqual(notices(pane), []);
   // The Updated capsule that never settles does not hold the notice for ever.
   delete globalThis.TAPageState;
 });

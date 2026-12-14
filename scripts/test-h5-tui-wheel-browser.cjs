@@ -12,7 +12,6 @@
 // - Touch screen with a mouse (1280 x 800, touch input mode): a wheel over the handle reaches the terminal under it (the old wheel strip once took it and
 //   nothing was sent); a finger's pull on the handle sends its wheel reports at the middle of the visible terminal, not at the handle's x (the program's
 //   last columns: the sidebar, so the old strip's spring never scrolled such a program on a wide terminal).
-// - Columns view (1440 x 900, one column): a wheel inside the pane names the column under the pointer.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -81,7 +80,7 @@ const REMEMBERED = { 'h5-task:local': String(task.id), [`h5-terminal:local:${tas
 const errors = [];
 let server; let browser; let wss;
 
-// A page (or a column's frame) whose xterm instances are kept in window.__testTerms.
+// A page whose xterm instances are kept in window.__testTerms.
 async function newPage(contextOptions, storage = REMEMBERED) {
   const context = await browser.newContext(contextOptions);
   await context.addInitScript(saved => {

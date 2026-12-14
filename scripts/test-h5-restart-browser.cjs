@@ -1,6 +1,6 @@
 // "Restart T-Agent" on the "This machine" row of Settings → Connection (scripts/h5-shell/Restart.jsx) in real Chromium at 390px, with the API mocked: the
 // confirmation, `POST /api/system/restart { confirm: true }`, no reload while the old process still answers, the reload once another boot_id answers,
-// "Refresh now" when it takes long, the disabled button with its reason, no button on an older server or in a pane of the multi-column view, and the
+// "Refresh now" when it takes long, the disabled button with its reason, no button on an older server, and the
 // error texts. H5_SHOT_DIR=<dir> saves a screenshot of the confirmation.
 const { chromium } = require('playwright');
 const { openGroup } = require('./settings-test-helper.cjs');
@@ -34,7 +34,6 @@ async function serve(w, route) {
   const request = route.request();
   const { pathname } = new URL(request.url());
   const method = request.method();
-  if (pathname === '/top') return route.fulfill({ contentType: 'text/html', body: `<!doctype html><iframe id="pane-a" src="${ORIGIN}/h5?pane=a" style="width:480px;height:900px"></iframe>` });
   if (pathname === '/h5') { if (request.isNavigationRequest() && request.frame() === request.frame().page().mainFrame()) w.navigations += 1; return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8') }); }
   if (/^\/(js|css|vendor)\//.test(pathname)) return route.fulfill({ contentType: TYPES[path.extname(pathname)] || 'text/plain', body: fs.readFileSync(path.join(root, 'public', pathname)) });
   if (pathname === '/api/system/version') {
@@ -83,7 +82,7 @@ async function open(browser, w, { at = '/h5', width = 390 } = {}) {
   await page.goto(`${ORIGIN}${at}`);
   return { context, page };
 }
-// Opens Settings → Connection in `frame` (the page, or a pane's frame) and waits for the row of this machine.
+// Opens Settings → Connection in `frame` (the page) and waits for the row of this machine.
 async function openEngines(frame) {
   await frame.locator('#h5-app').waitFor();
   await frame.evaluate(() => window.H5UI.actions.openSettings());
@@ -176,18 +175,6 @@ const SCENARIOS = {
     }
     await sleep(1200);
     assert.equal(w.navigations, 1, 'no reload after a refused restart');
-    await context.close();
-  },
-  async 'not offered in a pane of the multi-column view'(browser) {
-    const w = world();
-    const { context, page } = await open(browser, w, { at: '/top', width: 1200 });
-    await page.waitForFunction(() => true);
-    let frame = null;
-    await waitFor(() => (frame = page.frames().find(item => item.url().includes('pane=a'))), 'the pane frame');
-    await frame.waitForFunction(() => Boolean(window.H5Pane));
-    await openEngines(frame);
-    await frame.locator('#h5-sec-device-info .h5-info-device').waitFor();
-    assert.equal(await frame.locator('#h5-restart').count(), 0);
     await context.close();
   },
 };

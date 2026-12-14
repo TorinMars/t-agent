@@ -42,7 +42,6 @@ async function openPage(browser, mode) {
   const db = { off: new Set() };
   page.on('pageerror', error => pageErrors.push(error.message));
   await page.addInitScript(inApp => {
-    localStorage.setItem('h5-columns', JSON.stringify({ on: false }));
     window.sockets = [];
     window.WebSocket = class {
       constructor(url) { this.url = url; this.readyState = 0; this.sent = []; window.sockets.push(this); setTimeout(() => { this.readyState = 1; this.onopen?.(); }, 0); }

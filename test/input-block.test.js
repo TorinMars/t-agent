@@ -17,10 +17,10 @@ const handleAt = (side, bottomFromArea) => {
 
 test('the mode is on only for a computer, the single view, a Claude session, an area of 560px or more and the switch on', async () => {
   const { inputBlockOn } = await load();
-  const base = { input: 'pointer', pane: null, agent: 'claude', width: 800, enabled: true };
+  const base = { input: 'pointer', agent: 'claude', width: 800, enabled: true };
   assert.equal(inputBlockOn(base), true);
   const bad = [
-    { input: 'touch' }, { input: undefined }, { pane: { id: 'a' } }, { pane: true }, { agent: null }, { agent: 'notebook' }, { agent: 'codex' }, { agent: '' },
+    { input: 'touch' }, { input: undefined }, { agent: null }, { agent: 'notebook' }, { agent: 'codex' }, { agent: '' },
     { width: 559 }, { width: 0 }, { width: undefined }, { width: NaN }, { enabled: false },
   ];
   for (const change of bad) assert.equal(inputBlockOn({ ...base, ...change }), false, JSON.stringify(change));
@@ -28,8 +28,8 @@ test('the mode is on only for a computer, the single view, a Claude session, an 
   assert.equal(inputBlockOn({ ...base, enabled: undefined }), true, 'a switch never set is on');
   assert.equal(inputBlockOn(), false);
   // Every combination of the four conditions: on only when all hold.
-  for (const input of ['pointer', 'touch']) for (const pane of [null, 'a']) for (const agent of ['claude', null]) for (const width of [540, 560]) for (const enabled of [true, false]) {
-    assert.equal(inputBlockOn({ input, pane, agent, width, enabled }), input === 'pointer' && !pane && agent === 'claude' && width >= 560 && enabled, JSON.stringify({ input, pane, agent, width, enabled }));
+  for (const input of ['pointer', 'touch']) for (const agent of ['claude', null]) for (const width of [540, 560]) for (const enabled of [true, false]) {
+    assert.equal(inputBlockOn({ input, agent, width, enabled }), input === 'pointer' && agent === 'claude' && width >= 560 && enabled, JSON.stringify({ input, agent, width, enabled }));
   }
 });
 

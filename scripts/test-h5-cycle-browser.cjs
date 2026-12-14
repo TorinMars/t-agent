@@ -1,4 +1,4 @@
-// Phone page (/h5), "Next running or pending session" (`ui.actions.nextActiveSession`, the item of a column's "More tools"; the single view's switch
+// Phone page (/h5), "Next running or pending session" (`ui.actions.nextActiveSession`, an action no button calls any more: it was the item of a column's "More tools" in the removed multi-column view; the single view's switch
 // button #h5-cycle opens the session switcher instead, scripts/test-h5-switcher-browser.cjs) in real Chromium with mocked sessions:
 // it cycles through the running and pending-acceptance terminal sessions in task sheet order and wraps, skips idle terminals and chats,
 // counts an idle Claude terminal with a running sub-agent as running, shows a toast when there is nothing to go to, and row 2 fits at 320 and 360px.

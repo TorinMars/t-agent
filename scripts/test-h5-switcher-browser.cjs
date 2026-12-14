@@ -5,8 +5,8 @@
 // a row, Enter switch; a tap on the scrim, a swipe down, Back and Escape close without switching. The x of a row removes it from the list (Undo in a
 // snackbar), "Clear list" empties it. The phone sheet is as wide as the screen and at most 60% of its height, then the list scrolls; the computer sheet is
 // 560px wide, centred on the terminal area, with the keys Up / Down (wrapping), Home / End, Enter, Delete and Escape and a line that names them; Cmd+J (Ctrl+J
-// outside the terminal on other systems, Ctrl+Shift+J anywhere) opens and closes it and does nothing with a dialog open. Reduced motion: no slide. A pane has
-// no sheet. A session of another engine (K01) is a row too, and the list is remembered (the shared page state; here, without a server for it, in this browser).
+// outside the terminal on other systems, Ctrl+Shift+J anywhere) opens and closes it and does nothing with a dialog open. Reduced motion: no slide.
+// A session of another engine (K01) is a row too, and the list is remembered (the shared page state; here, without a server for it, in this browser).
 // H5_SHOT_DIR=<dir> saves screenshots there.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
@@ -58,7 +58,6 @@ async function openPage(browser, viewport, { touch, reducedMotion = false }) {
     const method = route.request().method();
     const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
     if (p === '/h5') return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8') });
-    if (p === '/frame') return route.fulfill({ contentType: 'text/html', body: '<!doctype html><iframe id="pane" src="/h5?pane=k3x9" style="width:600px;height:800px"></iframe>' });
     if (/^\/(js|css|vendor)\//.test(p)) return route.fulfill({ contentType: TYPES[path.extname(p)] || 'text/plain', body: fs.readFileSync(path.join(root, 'public', p)) });
     if (p === '/api/remote-servers') return json([{ id: 7, name: 'K01', status: 'online', base_url: 'http://10.0.0.7:14002', enabled: true }]);
     if (p === '/api/tasks' && method === 'GET') return json(TASKS);
@@ -538,22 +537,6 @@ async function touchSwipe(page, cdp, from, to, steps = 12) {
       await context.close();
     }
 
-    // ── A pane of the multi-column view: no sheet ──
-    {
-      const { context, page, errors } = await openPage(browser, { width: 1440, height: 900 }, { touch: false });
-      await page.goto(`${ORIGIN}/frame`);
-      const frame = await (await page.waitForSelector('#pane')).contentFrame();
-      await frame.waitForFunction(() => window.H5UI && window.H5UI.get().pane === 'k3x9' && document.getElementById('h5-bottom'));
-      assert.equal(await frame.locator('#h5-cycle').count(), 0, 'a column has its own "Next running or pending session" in More tools, no switch button');
-      await frame.evaluate(() => window.H5UI.actions.openSwitcher && window.H5UI.actions.openSwitcher());
-      await frame.locator('body').press(`${process.platform === 'darwin' ? 'Meta' : 'Control+Shift'}+j`);
-      await page.waitForTimeout(200);
-      assert.equal(await frame.evaluate(() => window.H5UI.get().switcher), null, 'it does not open in a pane');
-      assert.equal(await frame.locator('#h5-switcher').count(), 0);
-      assert.deepEqual(await frame.evaluate(() => window.H5UI.get().recent), [], 'a pane keeps no recent sessions');
-      assert.deepEqual(errors, []);
-      await context.close();
-    }
     console.log('Recent sessions sheet: phone (place above the tool row, scrim, rows, selection, second press, tap a row, next session row, Back / scrim / swipe down / Escape, remove with Undo, Clear list, 60% height and scroll), reduced motion, computer (560px, key line, Up / Down wrap, Home / End, Delete, Enter, x, Cmd/Ctrl+J, dialog guard, wide window, narrow row) and pane passed.');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

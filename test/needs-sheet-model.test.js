@@ -55,13 +55,12 @@ test('rowButtons: T-Attention\'s own actions, Open session only when the session
 
 test('the swipe on the bottom bar starts on the bar only', async () => {
   const { barSwipeMayStart, onBarArea } = await load('needs-model.mjs');
-  const ok = { wide: false, pane: false, narrow: true, barShown: true, onBar: true, modalOpen: false, needsOpen: false };
+  const ok = { wide: false, narrow: true, barShown: true, onBar: true, modalOpen: false, needsOpen: false };
   assert.equal(barSwipeMayStart(ok), true);
   assert.equal(barSwipeMayStart({ ...ok, onBar: false }), false, 'the terminal and the rest of the page never start it');
   assert.equal(barSwipeMayStart({ ...ok, modalOpen: true }), false, 'a dialog, a sheet or a menu is open');
   assert.equal(barSwipeMayStart({ ...ok, needsOpen: true }), false, 'the sheet is open already');
   assert.equal(barSwipeMayStart({ ...ok, wide: true, narrow: false }), false, 'the wide layout has a side sheet instead');
-  assert.equal(barSwipeMayStart({ ...ok, pane: true }), false, 'a pane of the columns view');
   assert.equal(barSwipeMayStart({ ...ok, barShown: false }), false, 'a keyboard is up: no bar');
   assert.equal(barSwipeMayStart({}), false, 'nothing is assumed');
   // The bar's rect with a 34px strip of the system's home gesture at its bottom.
@@ -90,13 +89,12 @@ test('the keyboard shortcut is Cmd or Ctrl+Shift+Y', async () => {
 
 test('the tip is due once, on a phone, when something needs the person', async () => {
   const { needsTipDue } = await load('needs-model.mjs');
-  const base = { seen: false, count: 3, narrow: true, touch: true, pane: false };
+  const base = { seen: false, count: 3, narrow: true, touch: true };
   assert.equal(needsTipDue(base), true);
   assert.equal(needsTipDue({ ...base, seen: true }), false, 'shown before');
   assert.equal(needsTipDue({ ...base, count: 0 }), false, 'nothing to swipe for');
   assert.equal(needsTipDue({ ...base, narrow: false }), false, 'a computer has the shortcut and the badge');
   assert.equal(needsTipDue({ ...base, touch: false }), false);
-  assert.equal(needsTipDue({ ...base, pane: true }), false);
   assert.equal(needsTipDue(), false);
 });
 
@@ -249,7 +247,7 @@ test('the tip is shown once per person, after something needs them, never over a
   assert.equal(ui.notices.length, 1, 'once');
 });
 
-test('the tip is not shown to a person who saw it on another device, on a computer or in a pane', async t => {
+test('the tip is not shown to a person who saw it on another device, or on a computer', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const attention = { open: false, status: 'ready', items: [], needs: 2, live: true, focus: null };
   const seen = await startedNeeds(t, { state: { attention } });
@@ -260,12 +258,6 @@ test('the tip is not shown to a person who saw it on another device, on a comput
   const wide = await startedNeeds(t, { state: { attention, wide: true, input: 'pointer' } });
   t.mock.timers.tick(5000);
   assert.deepEqual(wide.ui.notices, []);
-  const { createStore, initialState } = await load('store.mjs');
-  const { startNeeds } = await load('needs-sheet-state.mjs');
-  const ui = createStore({ ...initialState(), input: 'touch', attention });
-  const pane = startNeeds(ui, { pane: true, doc: fakeDoc() });
-  assert.equal(ui.actions.openNeeds, undefined, 'a pane has no sheet: the top page has it');
-  pane.stop();
 });
 
 test('the wiring: the sheet is a lazy chunk, the bar and the rail open it, the key is declared and the Chinese text is there', () => {

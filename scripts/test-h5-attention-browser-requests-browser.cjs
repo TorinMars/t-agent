@@ -51,7 +51,6 @@ async function openPage(browser, { viewport, touch = true, zh = false }) {
   const page = await context.newPage();
   page.on('pageerror', error => pageErrors.push(error.message));
   await page.addInitScript(({ chinese }) => {
-    localStorage.setItem('h5-columns', JSON.stringify({ on: false }));
     localStorage.setItem('h5-input-block', 'off'); // the card of the session is tested above the classic bottom bar; the input block's own layout is in test-h5-input-block-browser.cjs
     window.sockets = [];
     window.WebSocket = class {

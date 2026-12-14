@@ -7,7 +7,7 @@
 //   while the draft box has the focus and while the system keyboard is up, the terminal's rows growing then and coming back after; the drawer's scrim
 //   over the bar, and no Prototypes row below the task list (step 6: it is reached from search, All apps or a pin). The pinned app, no pin (three items), a pin
 //   from All apps shown at once, an unpin removing it, and the hidden Needs you button kept ("Built in step 6" in docs/design/apps-built-steps-6-11.md).
-// - 1440x900: no bar (the rail is there). A pane of the multi-column view: no bar, and its drawer keeps Mind maps and Settings rows.
+// - 1440x900: no bar (the rail is there).
 // H5_SHOT_DIR=<dir> saves the terminal page and T-Attention with the bar.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
@@ -34,7 +34,6 @@ async function openPage(browser, { viewport, touch = false, url = '/h5' }) {
   const page = await context.newPage();
   page.on('pageerror', error => pageErrors.push(error.message));
   await page.addInitScript(() => {
-    localStorage.setItem('h5-columns', JSON.stringify({ on: false }));
     localStorage.setItem('h5-apps-pinned', JSON.stringify({ maps: 1, learn: 2, protos: 3 })); // the phone bar shows the first pin: Mind maps
     window.sockets = [];
     window.WebSocket = class {
@@ -54,7 +53,6 @@ async function openPage(browser, { viewport, touch = false, url = '/h5' }) {
     const p = url.pathname;
     const method = route.request().method();
     const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
-    if (p === '/parent') return route.fulfill({ contentType: 'text/html', body: '<!doctype html><iframe id="pane" src="/h5?pane=abc1" style="width:390px;height:844px;border:0"></iframe>' });
     if (p === '/h5') return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8') });
     if (/^\/(js|css|vendor)\//.test(p)) {
       const file = path.join(root, 'public', p);
@@ -290,20 +288,6 @@ const view = page => page.evaluate(() => document.querySelector('#h5-bnav [aria-
       assert.equal(await shown(page), false, 'no bar on the wide layout');
       assert.equal(await page.locator('#h5-attention').count(), 1, 'one #h5-attention (the More tools item)');
       assert.equal(await page.locator('#h5-bnav #h5-attention').count(), 0);
-      await context.close();
-    }
-
-    // ── A pane of the multi-column view: no bar; its drawer keeps Mind maps and Settings ──
-    {
-      const { context, page } = await openPage(browser, { viewport: { width: 400, height: 860 }, touch: true, url: '/parent' });
-      const frame = page.frameLocator('#pane');
-      await frame.locator('#h5-app').waitFor({ state: 'visible' });
-      await page.waitForTimeout(800);
-      assert.equal(await frame.locator('#h5-bnav').count(), 0, 'no bar in a pane');
-      if (!(await frame.locator('#h5-tasks').isVisible())) await frame.locator('#h5-open-tasks').tap().catch(() => {});
-      await frame.locator('#h5-tasks-settings').waitFor({ state: 'visible', timeout: 8000 });
-      assert.equal(await frame.locator('#h5-tasks-mindmap').count(), 1);
-      assert.equal(await frame.locator('#h5-tasks-attention').count(), 0, 'a pane has no T-Attention');
       await context.close();
     }
   } finally {

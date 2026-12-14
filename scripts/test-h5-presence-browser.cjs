@@ -71,7 +71,7 @@ async function openPage(browser, { viewport, phone, query = '' }) {
   return { context, page };
 }
 
-// In the page (or a pane frame): the index of the newest socket of a terminal, waiting until it is open.
+// In the page: the index of the newest socket of a terminal, waiting until it is open.
 const socketFor = (target, id) => target.waitForFunction(want => {
   const index = window.sockets.map(socket => new URL(socket.url, location.href).searchParams.get('terminalId')).lastIndexOf(want);
   return index >= 0 && window.sockets[index].readyState === 1 ? { index } : false;

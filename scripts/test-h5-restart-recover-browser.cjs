@@ -6,7 +6,7 @@
 // fresh; a terminal closed with 1000 comes back after the boot id changed, not when the boot id is the same, not one the person deleted; a hidden tab
 // does not poll and tries at once when shown. Part 3: a fresh page opens the top of the shared Recent list although the browser's own keys name another
 // session; falls back when that session is gone or its engine is offline; obeys ?openTerminal=; switches once when the server's list differs and never
-// after a keypress; a column pane keeps its own session.
+// after a keypress.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -68,7 +68,6 @@ async function openPage(browser, world, { url = '/h5', seed = null, cache = null
     const p = u.pathname;
     const method = route.request().method();
     const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
-    if (p === '/host') return route.fulfill({ contentType: 'text/html', body: '<!doctype html><iframe id="f" src="/h5?pane=a1" style="width:360px;height:700px"></iframe>' });
     if (p === '/h5') return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8') });
     if (/^\/(js|css|vendor)\//.test(p)) return route.fulfill({ contentType: TYPES[path.extname(p)] || 'text/plain', body: fs.readFileSync(path.join(root, 'public', p)) });
     if (!p.startsWith('/api/')) return route.fulfill({ status: 404, body: '' });
@@ -293,16 +292,6 @@ async function twoTerminals(browser, world) {
       await until(() => world.stateReads > 0, 'the server answered');
       await wait(2500);
       assert.equal(await shown(page), '1|a', 'a keypress ends the one switch');
-      await context.close();
-    }
-    // 3h: a column pane keeps its own session.
-    {
-      const world = newWorld({ recent: recentTop });
-      const { context, page } = await openPage(browser, world, { url: '/host', seed: { 'pane:a1:h5-task:local': '2', 'pane:a1:h5-terminal:local:2': 'c' }, cache: cacheOf(recentTop) });
-      const frame = await until(() => page.frames().find(item => item.url().endsWith('/h5?pane=a1')), 'the pane frame');
-      await frame.waitForFunction(() => { const el = document.querySelector('.h5-xterm:not([hidden])'); return el && el.dataset.taskId === '2' && el.dataset.terminalId === 'c'; }, null, { timeout: 15000 });
-      await wait(7000);
-      assert.equal(await frame.evaluate(() => document.querySelector('.h5-xterm:not([hidden])').dataset.terminalId), 'c');
       await context.close();
     }
 

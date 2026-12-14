@@ -235,7 +235,7 @@ test('the content: the fixed order, 13 + 5, and what the page, the engine or the
   assert.deepEqual([...ARC_ITEMS, ...COLUMN_ITEMS].filter(i => i.stay).map(i => i.id), ['scroll', 'mouse', 'move']);
   // Groups: the five hues, no other.
   assert.deepEqual([...new Set([...ARC_ITEMS, ...COLUMN_ITEMS].map(i => i.group))].sort(), ['app', 'handle', 'input', 'tool', 'view']);
-  // A computer: no draft keyboard key and no terminal keyboard (no on-screen keyboard); a pane: no Recent sessions; no voice: no Voice input.
+  // A computer: no draft keyboard key and no terminal keyboard (no on-screen keyboard); no voice: no Voice input.
   const computer = fanContent({ ...all, touch: false });
   assert.equal(computer.arc.some(i => i.id === 'draft'), false);
   assert.deepEqual(computer.column.map(i => i.id), ['hide', 'move', 'study', 'settings']);
@@ -252,7 +252,7 @@ test('the actions: each button runs the page\'s own action, read at the lift, an
     key: item => calls.push(`key:${JSON.stringify(item)}`), openCopy: () => calls.push('copy'), toggleTerminalWidth: () => calls.push('width'),
     openHandleSettings: () => calls.push('settings'),
   };
-  const ui = { actions, get: () => ({ input: 'touch', pane: null, terminalWidth: { mode: 'fit' } }) };
+  const ui = { actions, get: () => ({ input: 'touch', terminalWidth: { mode: 'fit' } }) };
   const voice = { disabled: false, click: () => calls.push('voice') };
   const doc = { getElementById: id => (id === 'h5-voice' ? voice : id === 'h5-image-picker' ? {} : null), documentElement: { hasAttribute: () => false } };
   const env = fanEnv(ui, doc);
@@ -264,8 +264,7 @@ test('the actions: each button runs the page\'s own action, read at the lift, an
   for (const id of Object.keys(FAN_RUN)) assert.equal(runFan(ui, id, doc), true, id);
   assert.deepEqual(calls, ['switcher', 'needs', 'docs', 'commands', 'key:{"action":"draft"}', 'voice', 'key:{"action":"image"}', 'key:{"action":"paste"}', 'copy', 'width', 'key:{"key":"Escape"}', 'key:{"action":"keyboard"}', 'settings']);
   assert.equal(runFan(ui, 'scroll', doc), false, 'the handle\'s own buttons are not page actions');
-  // Left out: a pane has no Recent sessions, a computer has no touch keys, voice turned off or missing, no picker, a missing action.
-  assert.equal(fanEnv({ actions, get: () => ({ input: 'touch', pane: 'p1' }) }, doc).sessions, false);
+  // Left out: a computer has no touch keys, voice turned off or missing, no picker, a missing action.
   assert.equal(fanEnv({ actions, get: () => ({ input: 'pointer' }) }, doc).touch, false);
   assert.equal(fanEnv(ui, { ...doc, documentElement: { hasAttribute: name => name === 'data-voice-off' } }).voice, false);
   assert.equal(fanEnv(ui, { ...doc, getElementById: () => null }).upload, false);

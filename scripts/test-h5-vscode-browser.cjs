@@ -41,7 +41,6 @@ async function openPage(browser, { viewport, touch = false, macApp = false }) {
   const popups = [];
   context.on('page', popup => { if (popup !== page) popups.push(popup); });
   await page.addInitScript(macApp => {
-    localStorage.setItem('h5-columns', JSON.stringify({ on: false }));
     window.sockets = [];
     window.WebSocket = class {
       constructor(url) { this.url = url; this.readyState = 0; this.sent = []; window.sockets.push(this); setTimeout(() => { this.readyState = 1; this.onopen?.(); }, 0); }

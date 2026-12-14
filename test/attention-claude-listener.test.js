@@ -52,8 +52,23 @@ function spawnAndFeed(command, args, env, input) {
   });
 }
 
+// The hook asks `ps` for the start of its nearest ancestor named `claude` (claudeProcessStartedAt in lib/agent-sessions.js) to tell whether a background
+// command can still run. Run from inside a Claude session the real answer depends on how long that session has been open, so the hook always gets a `ps` of
+// ours first in its PATH: by default one that finds no ancestor (the 12 hour limit then applies), or, with `claudeStartedAgo` ("00:05" or "1-02:03:04" as ps
+// prints a running time), one that reports a `claude` ancestor of that age.
+function fakePsDir(name, script) {
+  const dir = path.join(tmp, `ps-${name}`);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'ps'), script, { mode: 0o755 });
+  return dir;
+}
+const NO_CLAUDE_PS = fakePsDir('none', '#!/bin/sh\nexit 1\n');
+const claudePs = elapsed => fakePsDir(`claude-${elapsed.replace(/\W/g, '_')}`, `#!/bin/sh\necho "1 ${elapsed} claude"\n`);
+
 function hook(dir, input, env = {}) {
-  return spawnAndFeed(process.execPath, [HOOK], { PATH: process.env.PATH, HOME: path.join(tmp, 'no-home'), TAGENT_HOME: dir, ...env }, input);
+  const { claudeStartedAgo, ...rest } = env;
+  const psDir = claudeStartedAgo ? claudePs(claudeStartedAgo) : NO_CLAUDE_PS;
+  return spawnAndFeed(process.execPath, [HOOK], { PATH: `${psDir}${path.delimiter}${process.env.PATH}`, HOME: path.join(tmp, 'no-home'), TAGENT_HOME: dir, ...rest }, input);
 }
 
 const ref = `/api/attention/by-ref/${encodeURIComponent(`claude:${SESSION}`)}`;
@@ -756,6 +771,18 @@ test('background work that cannot be running does not hold a Stop: a stopped com
       { ...monitorStarted('bmonitor01', 600000), timestamp: pastTimeout }, { ...shellStarted('bshell002'), timestamp: longAgo }]);
     await hook(dir, stopWith(logs.transcript));
     assert.equal(item.status, 'review');
+  });
+});
+
+test('with a Claude process among the ancestors, a command started before it is finished and one started after it still runs', async () => {
+  await withListener(async ({ dir, item }) => {
+    const logs = sessionLogs();
+    const before = new Date(Date.now() - 3600 * 1000).toISOString();
+    addRows(logs, [{ ...shellStarted('bshell001'), timestamp: before }]);
+    await hook(dir, stopWith(logs.transcript), { claudeStartedAgo: '00:30' }); // Claude started 30 s ago: the command died with the old one
+    assert.equal(item.status, 'review');
+    await hook(dir, stopWith(logs.transcript), { claudeStartedAgo: '1-00:00:00' }); // Claude started a day ago: the command of an hour ago runs
+    assert.equal(item.status, 'working');
   });
 });
 

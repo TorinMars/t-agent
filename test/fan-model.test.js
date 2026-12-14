@@ -252,7 +252,7 @@ test('the actions: each button runs the page\'s own action, read at the lift, an
     key: item => calls.push(`key:${JSON.stringify(item)}`), openCopy: () => calls.push('copy'), toggleTerminalWidth: () => calls.push('width'),
     openHandleSettings: () => calls.push('settings'),
   };
-  const ui = { actions, get: () => ({ input: 'touch', pane: null, columns: null, terminalWidth: { mode: 'fit' } }) };
+  const ui = { actions, get: () => ({ input: 'touch', pane: null, terminalWidth: { mode: 'fit' } }) };
   const voice = { disabled: false, click: () => calls.push('voice') };
   const doc = { getElementById: id => (id === 'h5-voice' ? voice : id === 'h5-image-picker' ? {} : null), documentElement: { hasAttribute: () => false } };
   const env = fanEnv(ui, doc);
@@ -266,7 +266,6 @@ test('the actions: each button runs the page\'s own action, read at the lift, an
   assert.equal(runFan(ui, 'scroll', doc), false, 'the handle\'s own buttons are not page actions');
   // Left out: a pane has no Recent sessions, a computer has no touch keys, voice turned off or missing, no picker, a missing action.
   assert.equal(fanEnv({ actions, get: () => ({ input: 'touch', pane: 'p1' }) }, doc).sessions, false);
-  assert.equal(fanEnv({ actions, get: () => ({ input: 'touch', columns: { shown: true } }) }, doc).sessions, false);
   assert.equal(fanEnv({ actions, get: () => ({ input: 'pointer' }) }, doc).touch, false);
   assert.equal(fanEnv(ui, { ...doc, documentElement: { hasAttribute: name => name === 'data-voice-off' } }).voice, false);
   assert.equal(fanEnv(ui, { ...doc, getElementById: () => null }).upload, false);

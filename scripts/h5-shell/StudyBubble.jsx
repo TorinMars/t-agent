@@ -18,7 +18,7 @@ import { capStrength, readStrength } from './key-haptics.mjs';
 import { localGet, localSet } from './local-keys.mjs';
 import { BUBBLE, TILE, bubbleHeight, slotLayout, tileRows } from './study-layout.mjs';
 import { CONTROLS, PLACE, PLACE_KEY, clampMove, dragStarts, holdBroken, isDoubleTap, isMousePointer, parsePlace, placeOf, placeText } from './study-place.mjs';
-import { keyAction, targetKind } from './study-keys.mjs';
+import { isOpenShortcut, keyAction, tabTarget, targetKind } from './study-keys.mjs';
 import { MAX_WRONG, ROUND_SIZE, advance, firstTry, gradeOf, isFinished, lettersLeft, meaningOf, canUndo, needsTap } from './study-round-model.mjs';
 import { viewOf } from './study-session.mjs';
 
@@ -79,7 +79,7 @@ function Slots({ word }) {
           {row.map(cell => {
             const props = { className: 'h5-study-slot', key: cell.key, 'data-fixed': cell.fixed ? '' : undefined, 'data-active': cell.active ? '' : undefined, 'data-miss': cell.miss ? '' : undefined, 'data-hinted': cell.hinted ? '' : undefined };
             if (cell.last && canUndo(word)) {
-              return <button type="button" {...props} role="listitem" aria-label={tfill(t('Letter {1}: {2}. Take it back'), cell.index + 1, cell.ch)} onClick={word.onUndo}>{cell.ch}</button>;
+              return <button type="button" {...props} role="listitem" tabIndex={word.kbd ? -1 : undefined} aria-label={tfill(t('Letter {1}: {2}. Take it back'), cell.index + 1, cell.ch)} onClick={word.onUndo}>{cell.ch}</button>;
             }
             const label = cell.fixed ? cell.label : cell.ch ? tfill(t('Letter {1}: {2}'), cell.index + 1, cell.ch) : tfill(t('Letter {1}: empty'), cell.index + 1);
             return <span {...props} role="listitem" aria-label={label}>{cell.ch}</span>;
@@ -91,7 +91,8 @@ function Slots({ word }) {
 }
 
 // The tiles: the word's own letters in a random order, at least 44 x 44 px, in rows of at most six; a used tile is dimmed; the dashed tile takes the last letter back.
-function Tiles({ word, session, wrongRef }) {
+// On a computer (`kbd`) the tiles are not tab stops: the letters are typed, and the tiles stay clickable ("The physical keyboard" in docs/design/study-spelling.md).
+function Tiles({ word, session, wrongRef, kbd }) {
   const used = new Set(word.placed.map(item => item.tile));
   const { rows, tile } = tileRows(word.tiles.length + 1);
   const finished = isFinished(word);
@@ -115,11 +116,11 @@ function Tiles({ word, session, wrongRef }) {
         <Box key={rowIndex} className="h5-study-tile-row" role="presentation">
           {row.map(entry => (entry.back
             ? (
-              <button key="back" type="button" id="h5-study-backspace" className="h5-study-tile" data-back="" disabled={!canUndo(word)} aria-label={t('Backspace')} title={t('Backspace')} onClick={() => session.undo()}>
+              <button key="back" type="button" id="h5-study-backspace" className="h5-study-tile" data-back="" tabIndex={kbd ? -1 : undefined} disabled={!canUndo(word)} aria-label={t('Backspace')} title={t('Backspace')} onClick={() => session.undo()}>
                 <Icon name="keyBackspace" size={22} />
               </button>
             ) : (
-              <button key={entry.item.id} type="button" className="h5-study-tile" data-tile={entry.item.id} data-wrong={word.rejected === entry.item.id ? '' : undefined}
+              <button key={entry.item.id} type="button" className="h5-study-tile" tabIndex={kbd ? -1 : undefined} data-tile={entry.item.id} data-wrong={word.rejected === entry.item.id ? '' : undefined}
                 ref={word.rejected === entry.item.id ? wrongRef : undefined} disabled={finished || used.has(entry.item.id)} aria-label={entry.item.ch} onClick={() => session.press(entry.item.id)}>
                 {entry.item.ch}
               </button>
@@ -157,9 +158,9 @@ function Speaker({ state, word, session }) {
 }
 
 // The word being played: the header's dots belong to the bubble; this is the meaning, the phonetic, the slots, the message and the tiles.
-function WordView({ state, view, session }) {
+function WordView({ state, view, session, kbd }) {
   const entry = view.entry;
-  const word = { ...entry.word, onUndo: () => session.undo() };
+  const word = { ...entry.word, onUndo: () => session.undo(), kbd };
   const meaning = meaningOf(entry.card.zh);
   const finished = isFinished(entry.word);
   const grade = gradeOf(entry.word);
@@ -193,7 +194,7 @@ function WordView({ state, view, session }) {
         ) : null}
       </Box>
       {state.voice.note && state.voice.text ? <Typography id="h5-study-voice-note" variant="caption" color="text.secondary" component="div" sx={{ textAlign: 'center', mb: 0.5 }}>{t(state.voice.text)}</Typography> : null}
-      {needsTap(entry.word) ? <NextButton last={advance(state.round).over} session={session} /> : <Tiles word={word} session={session} wrongRef={wrongRef} />}
+      {needsTap(entry.word) ? <NextButton last={advance(state.round).over} session={session} /> : <Tiles word={word} session={session} wrongRef={wrongRef} kbd={kbd} />}
     </>
   );
 }
@@ -257,6 +258,8 @@ const BUBBLE_SX = theme => ({
   // A mouse sees the hand that can move the bubble (the quiet parts; the buttons keep their own cursor) and the closed hand while it carries it.
   '@media (pointer: fine)': { cursor: 'grab', '&[data-lifted], &[data-lifted] *': { cursor: 'grabbing' } },
   '&[data-lifted]': { boxShadow: theme.notices.lifted },
+  // The keyboard focus (MD2: 2px, primary) on the buttons of the bubble: only for a key press, never for a click or a touch ("The physical keyboard" in docs/design/study-spelling.md).
+  '& button:focus-visible, & [role="button"]:focus-visible': { outline: `2px solid ${theme.palette.primary.main}`, outlineOffset: 2 },
 });
 
 // The place of the bubble and how it is moved ("The place of the bubble" in docs/design/study-spelling.md). The place is the fractions of study-place.mjs: stored on this device
@@ -413,18 +416,44 @@ function Bubble({ state, session, touch, focusBack }) {
     const active = document.activeElement;
     if (!active || active === document.body || active === document.documentElement || (node.contains(active) && active.disabled)) node.focus({ preventScroll: true });
   });
+  // Where the focus should be inside the bubble when what it shows changes: the primary action of the end screen ("Another round", else "Done"), "Next word" of a revealed
+  // word, else the bubble itself. It moves only a focus that is inside the bubble or lost (a button that went, a new word): the terminal that the person clicked keeps it.
+  const wantKey = `${state.phase}|${view.entry ? view.entry.card.id : ''}|${view.entry && needsTap(view.entry.word) ? 'tap' : ''}|${state.end ? String(state.end.more) : ''}`;
+  useLayoutEffect(() => {
+    const node = root.current;
+    if (touch || !node) return;
+    const active = document.activeElement;
+    const lost = !active || active === document.body || active === document.documentElement;
+    if (!lost && !node.contains(active)) return;
+    // The end screen: "Another round" once it is offered; "Done" when it is not; while the queue is still being read (`more` is null) the bubble itself, so an Enter
+    // that comes at once presses nothing.
+    const again = state.phase === 'end' && state.end && state.end.more !== null ? node.querySelector('#h5-study-another:not(:disabled)') || node.querySelector('#h5-study-done:not(:disabled)') : null;
+    const tap = state.phase === 'round' && view.entry && needsTap(view.entry.word) ? node.querySelector('#h5-study-next-word') : null;
+    const target = again || tap || node;
+    if (active !== target) target.focus({ preventScroll: true });
+  }, [wantKey, touch]); // eslint-disable-line react-hooks/exhaustive-deps
   const onKeyDown = event => {
     if (touch) return;
     const now = session.getState();
     const shown = viewOf(now).entry;
     const act = keyAction(
-      { key: event.key, keyCode: event.keyCode, ctrlKey: event.ctrlKey, metaKey: event.metaKey, altKey: event.altKey, isComposing: event.nativeEvent ? event.nativeEvent.isComposing : false, repeat: event.repeat },
+      { key: event.key, keyCode: event.keyCode, ctrlKey: event.ctrlKey, metaKey: event.metaKey, altKey: event.altKey, shiftKey: event.shiftKey, isComposing: event.nativeEvent ? event.nativeEvent.isComposing : false, repeat: event.repeat },
       { phase: now.phase, word: shown ? shown.word : null, target: targetKind(event.target, root.current) },
     );
     if (!act) return;
     event.preventDefault();
     event.stopPropagation();
-    if (act.type === 'char') session.type(act.ch);
+    if (act.type === 'tab') {
+      // A small focus loop, like a dialog: among the buttons that are tab stops (not disabled, the tiles are not), wrapping at the ends.
+      const stops = Array.from(root.current.querySelectorAll('button, [href], input, select, textarea')).filter(node => !node.disabled && node.tabIndex >= 0 && node.id);
+      const id = tabTarget(stops.map(node => node.id), document.activeElement && root.current.contains(document.activeElement) ? document.activeElement.id : null, act.back);
+      const to = id ? stops.find(node => node.id === id) : null;
+      if (to) to.focus({ preventScroll: true });
+      return;
+    }
+    if (act.type === 'skip') session.skip();
+    else if (act.type === 'back') session.back();
+    else if (act.type === 'char') session.type(act.ch);
     else if (act.type === 'undo') session.undo();
     else if (act.type === 'next') session.nextWord();
     else if (act.type === 'close') session.close();
@@ -455,12 +484,12 @@ function Bubble({ state, session, touch, focusBack }) {
       {state.phase === 'error' ? (
         <Box id="h5-study-error" role="alert" sx={{ py: 1 }}>
           <Typography variant="body2" color="error.light">{t(state.error)}</Typography>
-          <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1, mt: 1 }}><Button onClick={close}>{t('Close')}</Button><Button variant="contained" onClick={() => void session.load()}>{t('Try again')}</Button></Box>
+          <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1, mt: 1 }}><Button id="h5-study-error-close" onClick={close}>{t('Close')}</Button><Button id="h5-study-retry" variant="contained" onClick={() => void session.load()}>{t('Try again')}</Button></Box>
         </Box>
       ) : null}
       {state.phase === 'empty' ? <EmptyView state={state} session={session} /> : null}
       {state.phase === 'end' && view.result ? <EndView state={state} view={view} session={session} /> : null}
-      {state.phase === 'round' && view.entry ? <WordView state={state} view={view} session={session} /> : null}
+      {state.phase === 'round' && view.entry ? <WordView state={state} view={view} session={session} kbd={!touch} /> : null}
     </Box>
   );
 }
@@ -469,6 +498,30 @@ function Bubble({ state, session, touch, focusBack }) {
 // `touch`: the page's input mode is touch (state.input of the store; nothing takes the focus then). `focusBack`: gives the focus to the terminal when there is nowhere else to return it.
 export function StudyBubble({ session, touch = true, focusBack }) {
   const state = useSyncExternalStore(session.subscribe, session.getState);
+  // The open shortcut ("The open shortcut" in docs/design/study-spelling.md), on a computer with Study mode on: it opens the closed bubble or takes it out of its chip (the same two
+  // hand actions as a tap on the handle and on the chip), and with the bubble open it brings the focus back into it. Capture phase on the window, so it also works with the focus in the
+  // terminal; the terminal never sees the key. With Study mode off nothing is taken.
+  useEffect(() => {
+    if (touch) return undefined;
+    // The key's release must not reach the terminal either: xterm takes the focus back on a key up, and the bubble that this key opens may not be drawn yet.
+    let up = false;
+    const onUp = event => { if (up && event.key.toLowerCase() === 's') { up = false; event.stopPropagation(); } };
+    const onKey = event => {
+      if (!isOpenShortcut(event)) return;
+      const now = session.getState();
+      if (!now.mode || !session.enabled()) return;
+      event.preventDefault();
+      event.stopPropagation();
+      up = true;
+      if (event.repeat) return;
+      if (now.open) { const node = document.getElementById('h5-study-bubble'); if (node && !node.contains(document.activeElement)) node.focus({ preventScroll: true }); }
+      else if (now.paused) session.open();
+      else session.openByTap();
+    };
+    window.addEventListener('keydown', onKey, true);
+    window.addEventListener('keyup', onUp, true);
+    return () => { window.removeEventListener('keydown', onKey, true); window.removeEventListener('keyup', onUp, true); };
+  }, [session, touch]);
   if (!state.open || !state.anchor) return null;
   return <Bubble state={state} session={session} touch={touch} focusBack={focusBack} />;
 }

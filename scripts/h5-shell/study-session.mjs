@@ -135,6 +135,7 @@ export function createStudySession(deps) {
     if (record.done) return Promise.resolve();
     record.tries += 1;
     const run = async () => {
+      if (record.done) return; // an earlier run of the chain sent it while this one waited (the end of the round tries again every answer that is not confirmed yet: Enter right after the last letter)
       try {
         const data = await deps.api('POST', `/api/learn/cards/${encodeURIComponent(entry.card.id)}/answer`, entry.answer.body);
         record.done = true;
@@ -215,9 +216,9 @@ export function createStudySession(deps) {
     stopTimer();
     haptic('round');
     emit({ phase: 'end', end: { more: null } });
-    void flush();
     const mine = ++loads;
-    queue().then(cards => { if (mine === loads && state.phase === 'end') emit({ end: { more: cards.length > 0 } }); }, () => { if (mine === loads && state.phase === 'end') emit({ end: { more: false } }); });
+    // The queue is read after the answers that are on their way were saved: a word that was answered a moment ago must not come back as "more" (Enter right after the last letter).
+    flush().then(() => queue()).then(cards => { if (mine === loads && state.phase === 'end') emit({ end: { more: cards.length > 0 } }); }, () => { if (mine === loads && state.phase === 'end') emit({ end: { more: false } }); });
   }
 
   const session = {

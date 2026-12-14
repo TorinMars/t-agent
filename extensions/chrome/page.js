@@ -782,8 +782,29 @@ export async function pageAction(method, p) {
       return d;
     }
     if (method === 'page.wait.check') {
-      if (p.selector && [...document.querySelectorAll(p.selector)].some(visible)) return 'selector';
-      if (p.text && document.body.innerText.includes(p.text)) return 'text';
+      // The same places as the snapshot: the document, open shadow roots and same-origin iframes (`deep`). The text of a document is its
+      // `innerText` (rendered: hidden text is not part of it; shadow DOM is not either, so each shadow root is read on its own), with the
+      // whitespace of the snapshot's `flat` (a no-break space or a line break in a page, a space in the command) and without zero-width
+      // characters, which editors put into empty lines.
+      const norm = t => String(t ?? '').replace(/[\u200b-\u200d\u2060\ufeff]/g, '').replace(/\s+/g, ' ').trim();
+      const want = p.text ? norm(p.text) : '';
+      if (!p.selector && want && norm(document.body?.innerText).includes(want)) return 'text';
+      const roots = [document];
+      if (p.selector || p.text) for (const e of deep(document)) {
+        if (e.shadowRoot) roots.push(e.shadowRoot);
+        if ((e.localName === 'iframe' || e.localName === 'frame') && visible(e)) {
+          let d = null;
+          try {
+            d = e.contentDocument;
+          } catch {/* Cross-origin. */}
+          if (d?.documentElement) roots.push(d);
+        }
+      }
+      if (p.selector && roots.some(r => [...r.querySelectorAll(p.selector)].some(visible))) return 'selector';
+      // A shadow root has no innerText, and the innerText of its host leaves it out: its text is that of its visible elements (an element that is not
+      // rendered gives its textContent, so it is skipped).
+      const textOf = r => r.nodeType === 9 ? (r.body || r.documentElement).innerText : [...r.childNodes].map(n => n.nodeType === 3 ? n.textContent : n.nodeType === 1 && visible(n) ? n.innerText ?? n.textContent : '').join(' ');
+      if (want && roots.some(r => norm(textOf(r)).includes(want))) return 'text';
       if (p.url_includes && location.href.includes(p.url_includes)) return 'url';
       return null;
     }

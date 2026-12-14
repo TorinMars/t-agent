@@ -18,6 +18,8 @@ const { checkUploadFiles, MAX_FILE_BYTES } = require('../services/browser-upload
 const CLI = path.resolve(__dirname, '../scripts/tcli.js');
 const TOKEN = 'e'.repeat(64);
 const NEW_METHODS = ['input.drag', 'input.upload', 'input.fill', 'input.check', 'page.dialog'];
+// 1.5.0: shot --scale alone, wait --idle-ignore.
+const LATER_FEATURES = ['shot.region', 'wait.idle_ignore'];
 const NEW_FEATURES = ['input.drag', 'input.upload', 'input.fill', 'input.check', 'page.dialog', 'shot.zoom', 'shot.annotate', 'snapshot.filter', 'snapshot.diff', 'snapshot.frames', 'snapshot.stable_refs', 'console.filter'];
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
 const work = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'browser-actions-')));
@@ -25,6 +27,8 @@ let env;
 let ext;
 let old;
 let oldId;
+let mid;
+let midId;
 let behaviour = {};
 
 function handler(method, params) {
@@ -55,12 +59,17 @@ test.before(async () => {
   oldId = older.browser_id;
   // Extension 1.0.7: neither the new methods nor the new features.
   old = await fakeExtension(env.wsUrl, older.token, { handler, version: '1.0.7', methods: METHODS.filter(m => !NEW_METHODS.includes(m)), features: [...FEATURES, 'open.window', 'record.tabs'] });
+  // Extension 1.0.8 to 1.4.x: the features of 1.0.8, not those of 1.5.0.
+  const middle = env.bridge.pair({ code: env.bridge.createPairCode().code, name: 'Middle Chrome' });
+  midId = middle.browser_id;
+  mid = await fakeExtension(env.wsUrl, middle.token, { handler, version: '1.4.0', features: [...FEATURES, 'open.window', 'record.tabs', ...NEW_FEATURES] });
   const { token } = env.bridge.pair({ code: env.bridge.createPairCode().code, name: 'New Chrome' });
-  ext = await fakeExtension(env.wsUrl, token, { handler, version: '1.0.8', features: [...FEATURES, 'open.window', 'record.tabs', ...NEW_FEATURES] });
+  ext = await fakeExtension(env.wsUrl, token, { handler, version: '1.0.8', features: [...FEATURES, 'open.window', 'record.tabs', ...NEW_FEATURES, ...LATER_FEATURES] });
 });
 test.after(async () => {
   ext.close();
   old.close();
+  mid.close();
   await env.close();
   fs.rmSync(work, { recursive: true, force: true });
 });
@@ -92,6 +101,18 @@ test('the bridge sends the new methods, and refuses them and their options for a
     await assert.rejects(env.bridge.command(method, { browser_id: oldId, ...params }), error => error.code === 'UNKNOWN_METHOD' && error.message.includes(flag) && /reload it in chrome:\/\/extensions/.test(error.message), flag);
   }
   assert.equal(old.commands.length, 0, 'nothing reached the older extension');
+  // 1.5.0: these options need features that an extension of 1.0.8 to 1.4.x does not list (it has shot.zoom, so --scale with a region still works).
+  for (const [method, params, flag] of [
+    ['page.wait', { network_idle_ms: 500, idle_ignore: 'poll' }, 'wait --idle-ignore'], ['page.wait', { network_idle_ms: 500, idle_long_ms: 1000 }, 'wait --idle-long'],
+    ['page.screenshot', { scale: 1 }, 'shot --scale without --zoom or --target'], ['page.screenshot', { full_page: true, scale: 1 }, 'shot --scale without --zoom or --target'],
+  ]) {
+    await assert.rejects(env.bridge.command(method, { browser_id: midId, ...params }), error => error.code === 'UNKNOWN_METHOD' && error.message.includes(flag) && /version 1\.4\.0/.test(error.message) && /reload it in chrome:\/\/extensions/.test(error.message), flag);
+  }
+  assert.equal(mid.commands.length, 0, 'nothing reached the middle extension');
+  await env.bridge.command('page.screenshot', { browser_id: midId, zoom: { x: 0, y: 0, w: 5, h: 5 }, scale: 1 });
+  await env.bridge.command('page.screenshot', { browser_id: midId, target: { ref: 'e1' }, scale: 1 });
+  await env.bridge.command('page.wait', { browser_id: midId, network_idle_ms: 500 });
+  assert.equal(mid.commands.length, 3, 'what that extension can do still goes through');
   await env.bridge.command('page.snapshot', { browser_id: oldId });
   assert.equal(old.commands.length, 1, 'a plain snapshot still works there');
   await env.bridge.command('page.snapshot', { filter: 'interactive', diff: true });
@@ -226,7 +247,28 @@ test('tcli browser snapshot --filter / --diff, shot --zoom / --annotate, console
   r = await run(['shot', '--annotate', '-o', 'a.png']);
   assert.deepEqual(last().params, { annotate: true });
   assert.match(r.out, /with 12 refs drawn/);
-  for (const bad of [['--zoom', '1,2,3'], ['--zoom', '0,0,0,5'], ['--zoom', '0,0,5,5', '--full'], ['--scale', '2'], ['--zoom', '0,0,5,5', '--scale', '9']]) assert.equal((await run(['shot', ...bad, '-o', 'x.png'])).code, 1, bad.join(' '));
+  for (const bad of [['--zoom', '1,2,3'], ['--zoom', '0,0,0,5'], ['--zoom', '0,0,5,5', '--full'], ['--zoom', '0,0,5,5', '--scale', '9'], ['--scale', '0'], ['--clip', '0,0,5,5', '--zoom', '0,0,5,5'], ['--clip', '0,0,5,5', '--selector', '#a'], ['--selector', '#a', '--target', 'e1'], ['--selector', '#a', '--full'], ['--clip', '1,2,3']]) assert.equal((await run(['shot', ...bad, '-o', 'x.png'])).code, 1, bad.join(' '));
+  assert.match((await run(['shot', '--clip', '1,2,3', '-o', 'x.png'])).err, /--clip is x,y,w,h/);
+  // shot --clip is --zoom (the same param); --scale alone is the viewport; --selector is a CSS selector, a ref, or the other target forms.
+  r = await run(['shot', '--clip', '10,20,200,100', '--scale', '1', '-o', 'c.png']);
+  assert.equal(r.code, 0, r.err);
+  assert.deepEqual(last().params, { zoom: { x: 10, y: 20, w: 200, h: 100 }, scale: 1 });
+  r = await run(['shot', '--scale', '1', '-o', 'v.png']);
+  assert.equal(r.code, 0, r.err);
+  assert.deepEqual(last().params, { scale: 1 });
+  r = await run(['shot', '--full', '--scale', '0.5', '-o', 'f.png']);
+  assert.deepEqual(last().params, { full_page: true, scale: 0.5 });
+  for (const [flag, want] of [['#save', { selector: '#save' }], ['button.primary', { selector: 'button.primary' }], ['e12', { ref: 'e12' }], ['css:#x', { selector: '#x' }], ['text:Save', { text: 'Save' }]]) {
+    r = await run(['shot', '--selector', flag, '--scale', '1', '-o', 's.png', '--force']);
+    assert.equal(r.code, 0, r.err);
+    assert.deepEqual(last().params, { target: want, scale: 1 }, flag);
+  }
+  // The answer says where the picture lies, so a place of it can be clicked.
+  behaviour['page.screenshot'] = () => ({ data_base64: PNG.toString('base64'), mime: 'image/png', width: 200, height: 100, region: { x: 10, y: 20, w: 200, h: 100 }, scale: 1 });
+  r = await run(['shot', '--clip', '10,20,200,100', '--scale', '1', '-o', 'w.png']);
+  assert.match(r.out, /at 10,20 in the viewport, scale 1: click x,y = 10 \+ px\/1, 20 \+ py\/1/);
+  assert.equal(JSON.parse((await run(['shot', '--clip', '10,20,200,100', '--scale', '1', '-o', 'w2.png', '--force', '--json'])).out).scale, 1);
+  delete behaviour['page.screenshot'];
 
   const before = Date.now();
   r = await run(['console', '--level', 'warn,error', '--pattern', 'beta|gamma', '--since', '5000']);

@@ -1,0 +1,6 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Wait frame</title></head>
+<body contenteditable="true" style="margin:0;min-height:60px"><p id="first">Frame start</p><script>
+  // The frame of the hidden copy holds a text that nothing else holds.
+  if (location.search === '?hidden') document.getElementById('first').textContent = 'Only in the hidden frame';
+  window.set = html => { document.body.innerHTML = html; };
+</script></body></html>

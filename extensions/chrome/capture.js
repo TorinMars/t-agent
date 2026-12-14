@@ -140,8 +140,11 @@ export async function attach(id, options = {}, keep = false) {
     requests: new Map(),
     console: [],
     lastActivity: Date.now(),
+    startedAt: Date.now(),
     active: 0,
     inflight: new Set(),
+    // Each request the page started, for wait --idle (idleState below): { url, type, start, end? }, the newest TRAFFIC_KEEP.
+    traffic: new Map(),
     ...(keep ? {
       kept: true,
       users: 0
@@ -220,6 +223,46 @@ export function detail(r, body = true, raw = false) {
   }
   return d;
 }
+// wait --idle ("Waiting for the network" in docs/design/browser-extension.md): what counts as network activity. Not counted, so a page with a
+// WebSocket, an event stream or a long poll can still become idle: WebSocket and EventSource connections (their frames never were activity),
+// a request that has been open, or took, longer than `longMs` (long polling), and a request whose URL matches `ignore` (a RegExp: analytics,
+// polling). `active`: counted requests still open; `last`: the time of the last start or end of a counted request (the start of the capture
+// when there was none); `long` / `ignored`: the open requests left out for each reason.
+export const TRAFFIC_KEEP = 500;
+export const IDLE_LONG_MS = 10000;
+export function idleState(s, now, {
+  longMs = IDLE_LONG_MS,
+  ignore = null
+} = {}) {
+  let active = 0,
+    last = s.startedAt ?? s.lastActivity ?? now,
+    long = 0,
+    ignored = 0;
+  const open = [];
+  for (const e of s.traffic?.values() || []) {
+    const kept = e.end === undefined;
+    if (e.type === 'EventSource' || e.type === 'WebSocket' || ignore && ignore.test(e.url)) {
+      if (kept) ignored++;
+      continue;
+    }
+    if (longMs > 0 && (e.end ?? now) - e.start > longMs) {
+      if (kept) long++;
+      continue;
+    }
+    if (kept) {
+      active++;
+      open.push(e);
+    } else last = Math.max(last, e.end);
+    last = Math.max(last, e.start);
+  }
+  return {
+    active,
+    last,
+    long,
+    ignored,
+    open
+  };
+}
 export function matches(r, p = {}) {
   return (!p.url_includes || r.url.includes(p.url_includes)) && (!p.types || p.types.includes(r.type)) && (!p.since || r.at >= p.since);
 }
@@ -286,6 +329,12 @@ async function handle(id, method, p) {
   }
   if (method === 'Network.requestWillBeSent' || method === 'Network.webSocketCreated') {
     if (method === 'Network.requestWillBeSent') {
+      (s.traffic ||= new Map()).set(p.requestId, {
+        url: String(p.request?.url || ''),
+        type: p.type || '',
+        start: at
+      });
+      while (s.traffic.size > TRAFFIC_KEEP) s.traffic.delete(s.traffic.keys().next().value);
       s.inflight.add(p.requestId);
       s.active = s.inflight.size;
       s.lastActivity = at;
@@ -350,6 +399,8 @@ async function handle(id, method, p) {
     return;
   }
   if (method === 'Network.loadingFinished' || method === 'Network.loadingFailed') {
+    const seen = s.traffic?.get(p.requestId);
+    if (seen) seen.end = at;
     s.inflight.delete(p.requestId);
     s.active = s.inflight.size;
     s.lastActivity = at;

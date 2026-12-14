@@ -5,6 +5,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
+const vm = require('node:vm');
 const { hintFor } = require('../lib/browser-error-hints');
 
 const DEFAULT_TIMEOUT_MS = 30_000;
@@ -697,12 +698,21 @@ function createBrowserGroup(h) {
       return { target: target(positional[0]), values: positional.slice(1) };
     }, () => 'Selected'),
     eval: {
-      values: ['file'], bools: ['no-await'],
+      values: ['file', 'arg'], bools: ['no-await'],
       async run(ctx, flags, positional) {
-        if ((flags.file && positional.length) || (!flags.file && positional.length !== 1)) throw usage('Usage: tcli browser eval <js> | --file f.js [--no-await]');
+        if ((flags.file && positional.length) || (!flags.file && positional.length !== 1)) throw usage('Usage: tcli browser eval <js> | --file f.js [--arg <json>] [--no-await]');
         let expression = positional[0];
         if (flags.file) {
           try { expression = fs.readFileSync(path.resolve(ctx.cwd, flags.file), 'utf8'); } catch (error) { throw usage(`Cannot read ${flags.file}: ${error.message}`); }
+        }
+        // --arg <json>: the script (the file, or the expression) is a function, such as (arg) => {...}, and is called with the parsed JSON;
+        // its return value is the result. Without --arg the script is run as it is. The JSON and the syntax are checked before anything is sent.
+        if (flags.arg !== undefined) {
+          let arg;
+          try { arg = JSON.parse(String(flags.arg)); } catch (error) { throw usage(`--arg is not valid JSON: ${error.message}`); }
+          const source = expression.replace(/(?:\s|;)+$/, '');
+          expression = `(function (f) { if (typeof f !== 'function') throw new Error('eval --arg: the script must be a function such as (arg) => { ... }'); return f(${JSON.stringify(arg)}); })(\n${source}\n)`;
+          try { new vm.Script(expression); } catch (error) { throw usage(`With --arg the script must be a function expression such as (arg) => { ... }: ${error.message}`); }
         }
         const answer = await cmd(ctx, 'page.eval', prune({ ...common(flags), expression, await_promise: flags['no-await'] ? false : undefined }), { timeoutMs: timeoutOf(flags) });
         if (flags.json) { ctx.out(JSON.stringify(answer, null, 2)); return EXIT.ok; }
@@ -713,35 +723,56 @@ function createBrowserGroup(h) {
       },
     },
     wait: {
-      values: ['selector', 'text', 'url', 'idle'],
+      values: ['selector', 'text', 'url', 'idle', 'idle-ignore', 'idle-long'],
       async run(ctx, flags, positional) {
-        none(positional, 'tcli browser wait [--selector S|--text T|--url U|--idle MS] [--timeout MS]');
-        const params = prune({ ...common(flags), selector: flags.selector, text: flags.text, url_includes: flags.url, network_idle_ms: wholeNumber(flags.idle, '--idle', { min: 1 }), timeout_ms: timeoutOf(flags) });
+        none(positional, 'tcli browser wait [--selector S|--text T|--url U|--idle MS [--idle-ignore RE] [--idle-long MS]] [--timeout MS]');
+        // --idle-ignore RE: requests whose URL matches are not network activity (analytics, polling). --idle-long MS: a request open longer is
+        // not either (10000 by default; 0 counts every request).
+        if (flags['idle-ignore'] !== undefined) {
+          if (flags.idle === undefined) throw usage('--idle-ignore needs --idle');
+          const source = String(flags['idle-ignore']);
+          if (!source || source.length > 500) throw usage('--idle-ignore is a regular expression of at most 500 characters');
+          try { new RegExp(source, 'i'); } catch (error) { throw usage(`--idle-ignore is not a regular expression: ${error.message}`); }
+        }
+        if (flags['idle-long'] !== undefined && flags.idle === undefined) throw usage('--idle-long needs --idle');
+        const params = prune({ ...common(flags), selector: flags.selector, text: flags.text, url_includes: flags.url, network_idle_ms: wholeNumber(flags.idle, '--idle', { min: 1 }), idle_ignore: flags['idle-ignore'], idle_long_ms: wholeNumber(flags['idle-long'], '--idle-long'), timeout_ms: timeoutOf(flags) });
         if (!['selector', 'text', 'url_includes', 'network_idle_ms'].some(name => name in params)) throw usage('wait needs --selector, --text, --url or --idle');
         const answer = await cmd(ctx, 'page.wait', params);
-        return print(ctx, flags, answer, result => `Matched: ${result && result.matched ? result.matched : 'yes'}`);
+        const left = answer && answer.left_out;
+        return print(ctx, flags, answer, result => `Matched: ${result && result.matched ? result.matched : 'yes'}${left ? ` (left out: ${[left.long ? `${left.long} long-lived` : '', left.ignored ? `${left.ignored} event stream, WebSocket or ignored` : ''].filter(Boolean).join(', ')})` : ''}`);
       },
     },
     shot: {
-      values: ['output', 'target', 'quality', 'format', 'zoom', 'scale'], bools: ['full', 'jpeg', 'force', 'annotate'],
+      values: ['output', 'target', 'selector', 'quality', 'format', 'zoom', 'clip', 'scale'], bools: ['full', 'jpeg', 'force', 'annotate'],
       async run(ctx, flags, positional) {
-        none(positional, 'tcli browser shot [--full] [--zoom x,y,w,h [--scale N]] [--annotate] [-o file.png]');
+        none(positional, 'tcli browser shot [--full] [--selector S] [--clip x,y,w,h] [--scale N] [--annotate] [-o file.png]');
         const format = flags.jpeg ? 'jpeg' : flags.format;
         if (format !== undefined && !['png', 'jpeg'].includes(format)) throw usage('--format is png or jpeg');
+        // --clip is --zoom under another name; --selector is --target that also takes a plain CSS selector.
+        if (flags.zoom !== undefined && flags.clip !== undefined) throw usage('--zoom and --clip are the same: use one');
+        if (flags.target !== undefined && flags.selector !== undefined) throw usage('--target and --selector are the same: use one');
+        const region = flags.clip !== undefined ? flags.clip : flags.zoom;
+        const regionFlag = flags.clip !== undefined ? '--clip' : '--zoom';
         let zoom;
-        if (flags.zoom !== undefined) {
-          const parts = String(flags.zoom).split(',').map(Number);
-          if (parts.length !== 4 || parts.some(n => !Number.isFinite(n)) || parts[2] <= 0 || parts[3] <= 0) throw usage('--zoom is x,y,w,h in viewport pixels, such as 0,0,400,300');
-          if (flags.full || flags.target) throw usage('--zoom takes neither --full nor --target');
+        if (region !== undefined) {
+          const parts = String(region).split(',').map(Number);
+          if (parts.length !== 4 || parts.some(n => !Number.isFinite(n)) || parts[2] <= 0 || parts[3] <= 0) throw usage(`${regionFlag} is x,y,w,h in viewport pixels, such as 0,0,400,300`);
+          if (flags.full || flags.target !== undefined || flags.selector !== undefined) throw usage(`${regionFlag} takes neither --full nor --target / --selector`);
           zoom = { x: parts[0], y: parts[1], w: parts[2], h: parts[3] };
         }
+        let element;
+        if (flags.selector !== undefined) {
+          const text = String(flags.selector);
+          if (!text) throw usage('--selector needs a CSS selector or a ref such as e12');
+          element = /^(e\d+|css:.+|text:.+)$/.test(text) ? target(text) : { selector: text };
+        } else if (flags.target) element = target(flags.target);
+        if (element && flags.full) throw usage('--full takes no --target / --selector');
         let scale;
         if (flags.scale !== undefined) {
           scale = Number(flags.scale);
           if (!Number.isFinite(scale) || scale < 0.1 || scale > 4) throw usage('--scale is 0.1 to 4');
-          if (!zoom && !flags.target) throw usage('--scale needs --zoom or --target');
         }
-        const params = prune({ ...common(flags), full_page: flags.full ? true : undefined, target: flags.target ? target(flags.target) : undefined, zoom, scale, annotate: flags.annotate ? true : undefined, format, quality: wholeNumber(flags.quality, '--quality', { min: 0 }) });
+        const params = prune({ ...common(flags), full_page: flags.full ? true : undefined, target: element, zoom, scale, annotate: flags.annotate ? true : undefined, format, quality: wholeNumber(flags.quality, '--quality', { min: 0 }) });
         const toStdout = flags.output === '-';
         let file = null;
         if (!toStdout) {
@@ -757,7 +788,9 @@ function createBrowserGroup(h) {
         const { data_base64: _data, ...rest } = answer;
         const result = { ...rest, file, size: bytes.length };
         if (flags.annotate && answer.annotated === 0) ctx.stderr.write('tcli: no refs were drawn: take a snapshot first (shot --annotate draws the refs of the last one)\n');
-        return print(ctx, flags, result, () => `Saved ${file} (${answer.width}x${answer.height}, ${humanSize(bytes.length)})${answer.truncated ? ' (cut at the size limit)' : ''}${Number.isFinite(answer.annotated) ? ` with ${answer.annotated} refs drawn` : ''}`);
+        // Where the picture lies in the viewport: a place (px, py) of it is x + px / scale, y + py / scale for click x,y.
+        const where = answer.region && Number.isFinite(answer.scale) ? `\n  at ${answer.region.x},${answer.region.y} in the viewport, scale ${answer.scale}: click x,y = ${answer.region.x} + px/${answer.scale}, ${answer.region.y} + py/${answer.scale}` : '';
+        return print(ctx, flags, result, () => `Saved ${file} (${answer.width}x${answer.height}, ${humanSize(bytes.length)})${answer.truncated ? ' (cut at the size limit)' : ''}${Number.isFinite(answer.annotated) ? ` with ${answer.annotated} refs drawn` : ''}${where}`);
       },
     },
     console: {

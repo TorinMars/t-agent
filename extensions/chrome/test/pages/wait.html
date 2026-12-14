@@ -1,0 +1,33 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Wait and shot</title>
+<style>body{margin:0;font:16px sans-serif}iframe{display:block;width:500px;height:100px;border:1px solid #888}#box{position:absolute;left:300px;top:260px;width:10px;height:10px;background:#f00}</style></head>
+<body>
+<!-- An editor-like page: text in the body, in a same-origin iframe (the input target of a custom-drawn editor), in an open shadow root and in a hidden
+     frame. A red box at a known place of the viewport (shot, click). The page also keeps connections and polls when the test asks (window.start). -->
+<p id="top">Top level words</p>
+<iframe id="editor" class="office-iframe-textinputeventtarget" src="/wait-frame.html"></iframe>
+<iframe id="hiddenframe" src="/wait-frame.html?hidden" style="display:none"></iframe>
+<div id="host"></div>
+<div id="box"></div>
+<script>
+  window.__clicks = [];
+  document.getElementById('box').addEventListener('click', event => window.__clicks.push([event.clientX, event.clientY]));
+  const root = document.getElementById('host').attachShadow({ mode: 'open' });
+  root.innerHTML = '<p class="inner">Shadow words</p><div id="deep"></div>';
+  window.shadowAdd = html => { root.getElementById('deep').innerHTML = html; };
+  // Network the page keeps: a WebSocket with a frame every 50 ms, an event stream, a request that never ends, a poll every 300 ms and one slow request.
+  const open = { sources: [], timers: [] };
+  window.start = what => {
+    for (const name of what.split(',')) {
+      if (name === 'ws') {
+        const ws = new WebSocket(`ws://${location.host}/chat`);
+        ws.onmessage = () => {};
+        open.sources.push(ws);
+      }
+      if (name === 'sse') open.sources.push(new EventSource('/events'));
+      if (name === 'hold') fetch('/hold').catch(() => {});
+      if (name === 'poll') open.timers.push(setInterval(() => fetch('/poll').catch(() => {}), 300));
+      if (name === 'slow') fetch('/slow').catch(() => {});
+    }
+  };
+</script>
+</body></html>

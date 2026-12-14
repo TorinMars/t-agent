@@ -23,14 +23,14 @@ const card = (id, en, phonetic = '/x/') => ({ id, kind: 'word', en, zh: `v. ${ZH
 const near = (a, b, eps, message) => assert.ok(Math.abs(a - b) <= eps, `${message}: ${a} vs ${b}`);
 const inside = (free, b, message) => assert.ok(b.left >= free.left - 0.5 && b.top >= free.top - 0.5 && b.right <= free.right + 0.5 && b.bottom <= free.bottom + 0.5, `${message}: ${JSON.stringify(b)} in ${JSON.stringify(free)}`);
 
-async function openPage(browser, learn, { desktop }) {
+async function openPage(browser, learn, { desktop, mode = 'on', agent = false }) {
   const context = await browser.newContext(desktop
     ? { viewport: { width: 1280, height: 800 }, deviceScaleFactor: SHOTS ? 2 : 1, reducedMotion: 'no-preference' } // named here: the shake and the raised look are checked, so the runner's default of reduced motion is not wanted
     : { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1, reducedMotion: 'no-preference' });
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.addInitScript(() => {
+  await page.addInitScript(mode => {
     window.sockets = [];
     window.WebSocket = class {
       constructor(url) { this.url = url; this.readyState = 0; this.sent = []; window.sockets.push(this); setTimeout(() => { this.readyState = 1; this.onopen?.(); }, 0); }
@@ -52,9 +52,16 @@ async function openPage(browser, learn, { desktop }) {
     Object.defineProperty(navigator, 'maxTouchPoints', { configurable: true, get: () => 1 });
     Object.defineProperty(navigator, 'vibrate', { configurable: true, value: steps => { window.__vibrations.push(steps); return true; } });
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => Promise.resolve(), readText: () => Promise.resolve('') } });
-    localStorage.setItem('h5-study-mode', 'on');
+    if (mode === 'on') localStorage.setItem('h5-study-mode', 'on');
     localStorage.setItem('h5-handle-fan', 'off');
-  });
+    // This device's voice, a stand-in that records what it reads (the speaker button): each reading lasts 40 ms.
+    window.__spoken = [];
+    Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: {
+      speak(u) { window.__spoken.push(u.text); setTimeout(() => u.onstart && u.onstart(), 0); setTimeout(() => u.onend && u.onend(), 40); },
+      cancel() {}, getVoices: () => [{ lang: 'en-US', name: 'Test', localService: true }], addEventListener() {}, removeEventListener() {}, speaking: false, pending: false,
+    } });
+    Object.defineProperty(window, 'SpeechSynthesisUtterance', { configurable: true, value: class { constructor(text) { this.text = text; } } });
+  }, mode);
   await page.route(`${ORIGIN}/**`, async route => {
     const url = new URL(route.request().url());
     const request = route.request();
@@ -64,11 +71,18 @@ async function openPage(browser, learn, { desktop }) {
     if (url.pathname === '/api/remote-servers') return json([]);
     if (url.pathname === '/api/tasks') return json([{ id: 1, title: 'Fix login', status: 'doing', work_dir: '/work/fix-login' }]);
     if (url.pathname === '/api/task-groups') return json([{ key: 'doing', name: 'In progress', sort_order: 1 }]);
-    if (url.pathname === '/api/tasks/terminal-activity' || url.pathname === '/api/tasks/terminal-subagents') return json({});
-    if (url.pathname === '/api/tasks/1/terminals') return json([{ terminal_id: 'h5-default', title: 'Terminal 1' }]);
+    // The terminal activity feed: `learn.activity` is the state of the shown session ('select' is a question of the agent; null is at rest). Only for a page with an agent session.
+    if (url.pathname === '/api/tasks/terminal-activity') {
+      const kind = learn.activity;
+      if (!kind) return json({ activity: {}, waiting_kind: {} });
+      return json({ activity: { 1: { 'h5-default': kind === 'running' ? 'running' : 'done' } }, waiting_kind: kind === 'select' || kind === 'accept' ? { 1: { 'h5-default': kind } } : {} });
+    }
+    if (url.pathname === '/api/tasks/terminal-subagents') return json({});
+    if (url.pathname === '/api/tasks/1/terminals') return json([{ terminal_id: 'h5-default', title: 'Terminal 1', ...(agent ? { agent: 'claude' } : {}) }]);
     if (url.pathname === '/api/oss/config') return json({ enabled: false });
     if (url.pathname === '/api/system/check-update' || url.pathname === '/api/system/update-status') return json({ status: 'up_to_date', local_version: '1.0.0' });
     if (url.pathname === '/api/learn/settings') return json({ study_with_handle: true, study_autoread: false });
+    if (url.pathname === '/api/learn/queue') learn.reads = (learn.reads || 0) + 1;
     if (url.pathname === '/api/learn/queue') return json({ cards: learn.deck.filter(item => !learn.answers.some(answer => answer.id === item.id)).slice(0, Number(url.searchParams.get('limit')) || 20) });
     if (url.pathname === '/api/learn/summary') return json({ due: 0, next_due_at: null, new_left: 0, words: 20, done_today: 0, goal: 20 });
     const answer = /^\/api\/learn\/cards\/(\d+)\/answer$/.exec(url.pathname);
@@ -223,7 +237,7 @@ const fire = (page, init) => page.evaluate(init => {
     // Keys that are not the bubble's are left alone: nothing is cancelled and nothing is counted.
     const triesNow = (await s.word()).tries;
     for (const init of [
-      { key: 'r', ctrlKey: true }, { key: 'l', metaKey: true }, { key: 'a', altKey: true }, { key: 'Tab' }, { key: 'ArrowLeft' }, { key: 'ArrowDown' }, { key: 'F5' }, { key: 'Shift' },
+      { key: 'r', ctrlKey: true }, { key: 'l', metaKey: true }, { key: 'a', altKey: true }, { key: 'Tab', ctrlKey: true }, { key: 'ArrowLeft', metaKey: true }, { key: 'ArrowRight', shiftKey: true }, { key: 'ArrowDown' }, { key: 'F5' }, { key: 'Shift' },
       { key: 'c', isComposing: true }, { key: 'Process', keyCode: 229 }, { key: 'Backspace', ctrlKey: true },
     ]) assert.equal(await fire(page, init), true, `not taken (it goes on to the page): ${JSON.stringify(init)}`);
     word = await s.word();
@@ -237,7 +251,7 @@ const fire = (page, init) => page.evaluate(init => {
     assert.equal(word.slots, 'cache');
     assert.equal(word.next, true, 'the Next word button is there');
     await s.shot('revealed');
-    assert.equal(await s.focus(), 'bubble', 'the focus is back on the bubble: the tile that held it is gone');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'h5-study-next-word', 'the focus is on "Next word": the tile that held it is gone and Enter works at once');
     // Letters while the answer is shown do nothing and do not reach the terminal.
     await page.keyboard.press('q');
     assert.equal((await s.word()).state, 'revealed');
@@ -286,7 +300,7 @@ const fire = (page, init) => page.evaluate(init => {
     await page.locator('#h5-study-idk').focus();
     await page.keyboard.press('Space');
     assert.equal((await s.word()).state, 'revealed', 'Space on "I don\'t know" pressed it');
-    assert.equal(await s.focus(), 'bubble', 'its button went: the focus stays with the bubble');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'h5-study-next-word', 'its button went: the focus goes to "Next word"');
     await page.locator('#h5-study-next-word').focus();
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => document.getElementById('h5-study-counter')?.textContent === '4 / 5');
@@ -331,6 +345,249 @@ const fire = (page, init) => page.evaluate(init => {
     assert.equal(await s.focus(), 'bubble');
     assert.deepEqual(s.errors, [], 'no page errors');
     await s.context.close();
+
+    // ═══════════════ The whole flow on the keyboard: Tab, the arrows, the end screen, the open shortcut ═══════════════
+    {
+      const words = ['go', 'be', 'up', 'is', 'at', 'on', 'to', 'we', 'he', 'me'];
+      const flow = { deck: words.map((en, index) => card(index + 1, en, `/${en}/`)), answers: [], reads: 0, activity: null };
+      const k = await session(browser, flow, { desktop: true, agent: true });
+      const kp = k.page;
+      const activeId = () => kp.evaluate(() => document.activeElement && (document.activeElement.id || document.activeElement.tagName));
+      const phonetic = () => kp.evaluate(() => document.getElementById('h5-study-phonetic') ? document.getElementById('h5-study-phonetic').textContent : '');
+      const counter = async () => (await k.word()).counter;
+      const typed0 = await k.typed();
+      const stays = async message => { assert.ok(['bubble', 'inside'].includes(await k.focus()), `${message}: the focus is in the bubble (${await k.focus()})`); assert.equal(await k.typed(), typed0, `${message}: nothing went to the terminal`); };
+      // Presses what is left of the word on the screen (the hint may have given a letter) with the keyboard.
+      const spell = async () => {
+        const en = (await phonetic()).replace(/\//g, '');
+        const have = (await k.word()).slots.length;
+        for (const ch of en.slice(have)) await kp.keyboard.press(ch);
+      };
+      await k.openByMouse();
+      assert.equal(await k.focus(), 'bubble');
+
+      // ── The tiles are not tab stops, and stay clickable ──
+      assert.equal(await kp.evaluate(() => [...document.querySelectorAll('#h5-study-tiles button')].every(node => node.tabIndex === -1)), true, 'no tile and no backspace tile is a tab stop on a computer');
+      await kp.locator('#h5-study-tiles .h5-study-tile:not([data-back])', { hasText: /^g$/ }).click();
+      assert.equal((await k.word()).slots, 'g', 'a click on a tile still presses it');
+      assert.equal(await kp.evaluate(() => document.querySelector('#h5-study-slots button.h5-study-slot').tabIndex), -1, 'the slot that takes a letter back is no tab stop either');
+      await stays('after a tile click');
+      await kp.keyboard.press('o');
+      assert.equal((await k.word()).state, 'done');
+      await kp.keyboard.press('Enter');
+      await kp.waitForFunction(() => document.getElementById('h5-study-counter')?.textContent === '2 / 5');
+      assert.equal(await phonetic(), '/be/');
+
+      // ── Tab and Shift+Tab: the hint, "I don't know", the speaker, the close button, and round again; the focus never leaves ──
+      {
+        const seen = [];
+        for (let i = 0; i < 9; i += 1) { await kp.keyboard.press('Tab'); seen.push(await activeId()); await stays(`Tab ${i + 1}`); }
+        assert.deepEqual(seen, ['h5-study-hint', 'h5-study-idk', 'h5-study-speak', 'h5-study-close', 'h5-study-hint', 'h5-study-idk', 'h5-study-speak', 'h5-study-close', 'h5-study-hint'], 'the order, wrapping');
+        const back = [];
+        for (let i = 0; i < 5; i += 1) { await kp.keyboard.press('Shift+Tab'); back.push(await activeId()); await stays(`Shift+Tab ${i + 1}`); }
+        assert.deepEqual(back, ['h5-study-close', 'h5-study-speak', 'h5-study-idk', 'h5-study-hint', 'h5-study-close'], 'backwards, wrapping');
+        assert.equal(await kp.evaluate(() => getComputedStyle(document.activeElement).outlineStyle), 'solid', 'a focus ring on the close button');
+        await k.shot('focus-close');
+      }
+
+      // ── Enter and Space press the focused button once: the hint, the speaker ──
+      await kp.locator('#h5-study-bubble').focus();
+      await kp.keyboard.press('Tab'); // the hint
+      assert.equal(await activeId(), 'h5-study-hint');
+      await kp.keyboard.press('Enter');
+      assert.equal((await k.word()).slots, 'b', 'Enter pressed the hint once');
+      assert.equal(await activeId(), 'h5-study-hint', 'the button keeps the focus');
+      await k.shot('hint-focused');
+      const readOnce = async how => {
+        await kp.evaluate(() => { window.__spoken.length = 0; });
+        await how();
+        await kp.waitForFunction(() => /^Playing/.test(document.getElementById('h5-study-speak').getAttribute('aria-label')), null, { timeout: 5000 });
+        await kp.waitForFunction(() => document.getElementById('h5-study-speak').getAttribute('aria-label') === 'Hear it', null, { timeout: 8000 });
+        return kp.evaluate(() => window.__spoken.length);
+      };
+      const clicked = await readOnce(() => kp.locator('#h5-study-speak').click());
+      assert.ok(clicked >= 1, 'a click reads the word');
+      await kp.locator('#h5-study-speak').focus();
+      assert.equal(await readOnce(() => kp.keyboard.press('Enter')), clicked, 'Enter on the speaker reads once, like a click');
+      assert.equal(await readOnce(() => kp.keyboard.press('Space')), clicked, 'Space on the speaker reads once, like a click');
+      await kp.keyboard.press('e');
+      assert.equal((await k.word()).state, 'done');
+      await kp.keyboard.press('Enter');
+      await kp.waitForFunction(() => document.getElementById('h5-study-counter')?.textContent === '3 / 5');
+      assert.equal(await phonetic(), '/up/');
+
+      // ── "I don't know" with Space: the answer is shown, the focus goes to "Next word", Enter moves on once ──
+      await kp.locator('#h5-study-idk').focus();
+      await kp.keyboard.press('Space');
+      assert.equal((await k.word()).state, 'revealed');
+      assert.equal(await activeId(), 'h5-study-next-word');
+      await k.shot('next-word-focused');
+      await kp.keyboard.press('Tab');
+      assert.equal(await activeId(), 'h5-study-speak', 'after "Next word" the order wraps to the first stop that is on (the hint and "I don\'t know" are off for a revealed word)');
+      await kp.keyboard.press('Shift+Tab');
+      assert.equal(await activeId(), 'h5-study-next-word');
+      await kp.keyboard.press('Enter');
+      await kp.waitForFunction(() => document.getElementById('h5-study-counter')?.textContent === '4 / 5');
+      await kp.waitForTimeout(150);
+      assert.equal(await counter(), '4 / 5', 'Enter pressed "Next word" once, not twice');
+      assert.equal(await phonetic(), '/is/');
+      assert.equal(await k.focus(), 'bubble', 'a new word: the focus is on the bubble itself');
+      assert.equal(flow.answers.length, 3);
+
+      // ── The arrows are the wheel's: left goes back, right goes on (skips); a held key is one step; nothing is sent ──
+      await kp.keyboard.press('ArrowLeft');
+      assert.equal(await phonetic(), '/up/', 'back to the previous word, shown as it ended');
+      assert.equal((await k.word()).state, 'revealed');
+      assert.equal(await activeId(), 'h5-study-next-word', 'a revealed word has its "Next word" button focused');
+      await kp.keyboard.press('ArrowRight');
+      assert.equal(await phonetic(), '/is/', 'on a finished word right is "Next word"');
+      await kp.locator('#h5-study-idk').focus();
+      await kp.keyboard.press('ArrowRight'); // skip is, with the focus on a button
+      assert.equal(await phonetic(), '/at/', '"is" went to the end of the round');
+      assert.equal(await counter(), '4 / 5', 'the counter does not change');
+      assert.equal(flow.answers.length, 3, 'a skip sends nothing');
+      await kp.keyboard.down('ArrowRight');
+      await kp.keyboard.down('ArrowRight');
+      await kp.keyboard.down('ArrowRight');
+      await kp.keyboard.up('ArrowRight');
+      assert.equal(await phonetic(), '/is/', 'a held arrow is one skip: "at" went to the end and "is" is back (a second skip would have sent it away)');
+      assert.equal(await counter(), '4 / 5');
+      await stays('the arrows');
+      // Modifiers: Shift+Arrow and Ctrl+Arrow are not the bubble's.
+      assert.equal(await fire(kp, { key: 'ArrowRight', shiftKey: true }), true);
+      assert.equal(await fire(kp, { key: 'ArrowLeft', ctrlKey: true }), true);
+      assert.equal(await phonetic(), '/is/');
+
+      // ── The rest of the round, spelled and moved on with Enter; the last Enter shows the end screen ──
+      for (let guard = 0; guard < 8 && !(await kp.locator('#h5-study-end').count()); guard += 1) {
+        await spell();
+        await kp.keyboard.press('Enter');
+        await kp.waitForFunction(() => document.getElementById('h5-study-end') || document.getElementById('h5-study-meaning'));
+      }
+      await kp.locator('#h5-study-end').waitFor({ state: 'visible', timeout: 5000 });
+      for (let wait = 0; wait < 40 && flow.answers.length < 5; wait += 1) await kp.waitForTimeout(50); // the last answer is sent as the end screen shows
+      assert.equal(flow.answers.length, 5, `five answers, one for each word: ${JSON.stringify(flow.answers.map(item => [item.id, item.grade, item.answer]))}`);
+
+      // ── The end screen: the focus is on "Another round" at once; Tab and Shift+Tab visit its buttons and wrap ──
+      await kp.waitForFunction(() => document.activeElement && document.activeElement.id === 'h5-study-another', null, { timeout: 5000 });
+      await stays('the end screen');
+      assert.equal(await kp.locator('#h5-study-missed button').count(), 0, '"Practise again" is a list, not a row of buttons: no tab stop');
+      assert.match(await kp.locator('#h5-study-missed').textContent(), /be/, 'the hinted word is in the list');
+      assert.equal(await kp.evaluate(() => getComputedStyle(document.activeElement).outlineStyle), 'solid', 'a focus ring on the primary action');
+      await k.steady();
+      await k.shot('end-screen');
+      const around = [];
+      for (const key of ['Tab', 'Tab', 'Tab', 'Shift+Tab', 'Shift+Tab', 'Tab']) { await kp.keyboard.press(key); around.push(await activeId()); await stays(key); }
+      assert.deepEqual(around, ['h5-study-close', 'h5-study-done', 'h5-study-another', 'h5-study-done', 'h5-study-close', 'h5-study-done'], 'Done, Another round, the close button, wrapping');
+      await kp.keyboard.press('Tab');
+      assert.equal(await activeId(), 'h5-study-another');
+
+      // ── Enter on "Another round" starts the next round: one read of the queue, the first word, the focus on the bubble ──
+      const reads = flow.reads;
+      await kp.keyboard.press('Enter');
+      await kp.waitForFunction(() => document.getElementById('h5-study-counter')?.textContent === '1 / 5', null, { timeout: 5000 });
+      await kp.waitForTimeout(200);
+      assert.equal(flow.reads, reads + 1, 'the queue was read once');
+      assert.equal(await k.focus(), 'bubble');
+      assert.equal(await phonetic(), '/on/', 'the next five words');
+      await stays('the second round');
+
+      // ── The second round with nothing more due: the focus is on "Done" and Enter closes ──
+      for (let guard = 0; guard < 8 && !(await kp.locator('#h5-study-end').count()); guard += 1) {
+        await spell();
+        await kp.keyboard.press('Enter');
+        await kp.waitForFunction(() => document.getElementById('h5-study-end') || document.getElementById('h5-study-meaning'));
+      }
+      await kp.waitForFunction(() => document.activeElement && document.activeElement.id === 'h5-study-done', null, { timeout: 5000 });
+      assert.equal(await kp.locator('#h5-study-another').count(), 0, 'no more words due: no "Another round"');
+      const two = [];
+      for (const key of ['Tab', 'Tab', 'Shift+Tab']) { await kp.keyboard.press(key); two.push(await activeId()); }
+      assert.deepEqual(two, ['h5-study-close', 'h5-study-done', 'h5-study-close']);
+      await kp.keyboard.press('Tab');
+      await k.shot('end-screen-done');
+      await kp.keyboard.press('Enter');
+      await kp.locator('#h5-study-bubble').waitFor({ state: 'detached' });
+      assert.equal(await k.focus(), 'terminal', 'Done gives the focus back to the terminal');
+      assert.equal(flow.answers.length, 10);
+
+      // ── The open shortcut (Ctrl+Shift+S): with Study mode on it opens the closed bubble, from the terminal ──
+      assert.equal(await kp.locator('#h5-study-bubble').count(), 0);
+      await kp.keyboard.press('Control+Shift+S');
+      await kp.locator('#h5-study-empty').waitFor({ state: 'visible', timeout: 5000 }); // every word is answered: nothing is due
+      assert.equal(await k.focus(), 'bubble', 'opened with the focus in it');
+      assert.equal(await k.typed(), typed0, 'the terminal did not get the key');
+      assert.equal(await kp.locator('#h5-study-bubble').count(), 1);
+      // With the bubble open and the focus in the terminal, the shortcut brings the focus back into the bubble (it does not open a second one or close it).
+      const spot = await kp.evaluate(() => { const r = document.querySelector('.h5-xterm:not([hidden]) .xterm-screen').getBoundingClientRect(); return { x: r.left + 60, y: r.top + r.height - 60 }; });
+      await kp.mouse.click(spot.x, spot.y);
+      assert.equal(await k.focus(), 'terminal');
+      await kp.keyboard.press('Control+Shift+S');
+      assert.equal(await k.focus(), 'bubble');
+      assert.equal(await kp.locator('#h5-study-bubble').count(), 1);
+      assert.equal(await k.typed(), typed0);
+      // A held shortcut does nothing more; plain Ctrl+S and Ctrl+Shift+D are the terminal's and the page's.
+      await kp.keyboard.press('Escape');
+      await kp.locator('#h5-study-bubble').waitFor({ state: 'detached' });
+      await kp.keyboard.press('Control+s');
+      assert.equal(await kp.locator('#h5-study-bubble').count(), 0, 'Ctrl+S does not open it');
+      await kp.keyboard.press('Control+Shift+D');
+      assert.equal(await kp.locator('#h5-study-bubble').count(), 0);
+      await kp.keyboard.press('Meta+Shift+S');
+      assert.equal(await kp.locator('#h5-study-bubble').count(), 0, 'with Meta it is not ours');
+      // On the page's body (no focus) it works too.
+      await kp.evaluate(() => document.activeElement.blur());
+      await kp.keyboard.press('Control+Shift+S');
+      await kp.locator('#h5-study-empty').waitFor({ state: 'visible', timeout: 5000 });
+      await kp.keyboard.press('Escape');
+      await kp.locator('#h5-study-bubble').waitFor({ state: 'detached' });
+
+      // ── The chip: when the agent asks, the bubble collapses into the chip and the shortcut takes it out again, at the same word ──
+      flow.deck = words.map((en, index) => card(index + 11, en, `/${en}/`));
+      await kp.waitForFunction(() => document.activeElement && document.activeElement.closest('.xterm'), null, { timeout: 5000 }); // the page gave the terminal its focus back
+      await kp.keyboard.press('Control+Shift+S');
+      await kp.locator('#h5-study-meaning').waitFor({ state: 'visible', timeout: 5000 });
+      await kp.keyboard.press('g');
+      assert.equal((await k.word()).slots, 'g');
+      flow.activity = 'select';
+      await kp.evaluate(() => {
+        const visibility = value => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => value }); document.dispatchEvent(new Event('visibilitychange')); };
+        visibility('hidden');
+        visibility('visible');
+      });
+      await kp.waitForFunction(() => !document.getElementById('h5-study-bubble') && document.getElementById('h5-study-chip'), null, { timeout: 5000 });
+      assert.equal(await k.focus(), 'terminal', 'collapsed: the focus is back in the terminal');
+      await kp.keyboard.press('Control+Shift+S');
+      await kp.locator('#h5-study-bubble').waitFor({ state: 'visible', timeout: 5000 });
+      assert.equal(await kp.locator('#h5-study-chip').count(), 0, 'the chip goes with it');
+      assert.equal(await k.focus(), 'bubble');
+      assert.equal((await k.word()).slots, 'g', 'the same word with its letter');
+      // The close button with Enter and with Space: it closes once and the focus goes back to the terminal.
+      await kp.locator('#h5-study-close').focus();
+      await kp.keyboard.press('Enter');
+      await kp.locator('#h5-study-bubble').waitFor({ state: 'detached' });
+      await kp.waitForFunction(() => document.activeElement && document.activeElement.closest('.xterm'), null, { timeout: 5000 });
+      await kp.keyboard.press('Control+Shift+S');
+      await kp.locator('#h5-study-meaning').waitFor({ state: 'visible', timeout: 5000 });
+      await kp.locator('#h5-study-close').focus();
+      await kp.keyboard.press('Space');
+      await kp.locator('#h5-study-bubble').waitFor({ state: 'detached' });
+      assert.equal(await k.typed(), `${typed0}\u0013`, 'only the plain Ctrl+S reached the terminal (it is the terminal\'s: Claude Code stashes the prompt with it); Ctrl+Shift+S, the arrows and the Tab keys did not');
+      assert.deepEqual(k.errors, [], 'no page errors');
+      await k.context.close();
+    }
+
+    // ── Study mode off: the shortcut is not taken ──
+    {
+      const off = await session(browser, { deck: [card(1, 'cache')], answers: [], reads: 0 }, { desktop: true, mode: 'off' });
+      assert.equal(await off.page.evaluate(() => localStorage.getItem('h5-study-mode')), null);
+      await off.page.waitForFunction(() => document.getElementById('h5-mouse-handle'));
+      await off.page.keyboard.press('Control+Shift+S');
+      await off.page.waitForTimeout(300);
+      assert.equal(await off.page.locator('#h5-study-bubble').count(), 0, 'Study mode is off: nothing opens');
+      assert.equal(await off.focus(), 'terminal', 'and the focus stays in the terminal');
+      assert.deepEqual(off.errors, []);
+      await off.context.close();
+    }
 
     // ═══════════════ The mouse drag, on a computer ═══════════════
     const learn2 = { deck: [card(1, 'cache', '/kaesh/'), card(2, 'token'), card(3, 'retry'), card(4, 'queue'), card(5, 'mutex')], answers: [] };
@@ -556,6 +813,12 @@ const fire = (page, init) => page.evaluate(init => {
     assert.equal(await tp.evaluate(() => document.activeElement === document.getElementById('h5-study-bubble')), false);
     await tp.keyboard.press('c'); // a hardware key on a touch screen is not the bubble's
     assert.equal((await t.word()).slots, '');
+    assert.equal(await tp.evaluate(() => document.querySelector('#h5-study-tiles .h5-study-tile').hasAttribute('tabindex')), false, 'on a touch screen the tiles keep their own tab order (no tabindex)');
+    assert.equal(await tp.evaluate(() => document.getElementById('h5-study-bubble').getAttribute('tabindex')), '-1');
+    await tp.keyboard.press('Tab'); // not the bubble's: the page moves the focus as it always did, inside the bubble nothing is trapped
+    await tp.keyboard.press('ArrowRight');
+    assert.match(await t.focus(), /^(none|other:|terminal|inside)/);
+    assert.equal((await t.word()).counter, '1 / 5', 'the arrow skipped nothing on a touch screen');
     const touch = (type, x, y) => t.cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
     const tfree = await t.free();
     const tbox = await t.bubble();
@@ -576,6 +839,12 @@ const fire = (page, init) => page.evaluate(init => {
     inside(tfree, tmoved, 'inside the free box');
     assert.ok(await t.stored(), 'saved');
     assert.ok(!['bubble', 'inside'].includes(await t.focus()), 'still no focus taken by the bubble (the page itself sent the hardware key to the terminal)');
+    // The open shortcut is a computer's: on a touch screen it opens nothing.
+    await tp.locator('#h5-study-close').tap();
+    await tp.locator('#h5-study-bubble').waitFor({ state: 'detached' });
+    await tp.keyboard.press('Control+Shift+S');
+    await tp.waitForTimeout(300);
+    assert.equal(await tp.locator('#h5-study-bubble').count(), 0, 'no open shortcut on a touch screen');
     assert.deepEqual(t.errors, [], 'no page errors');
     await t.context.close();
     console.log('study keys and mouse drag browser test passed');

@@ -144,7 +144,7 @@ test('keyAction: Escape collapses the bubble in every phase and on any part of i
   assert.deepEqual(keyAction(key('Escape'), { phase: 'round', word, target: 'control' }), { type: 'close' });
 });
 
-test('keyAction: never taken: Ctrl, Meta and Alt chords, input-method composition, Tab, arrows, function keys, Shift on its own', async () => {
+test('keyAction: never taken: Ctrl, Meta and Alt chords, input-method composition, other arrows, function keys, Shift on its own', async () => {
   const { keyAction } = await load('study-keys.mjs');
   const model = await load('study-round-model.mjs');
   const word = model.newWord(card('cache'), seeded(1));
@@ -155,10 +155,102 @@ test('keyAction: never taken: Ctrl, Meta and Alt chords, input-method compositio
   assert.equal(keyAction(key('Backspace', { ctrlKey: true }), ctx), null);
   assert.equal(keyAction(key('Enter', { metaKey: true }), { ...ctx, word: model.giveUp(word) }), null);
   assert.equal(keyAction(key('Escape', { altKey: true }), ctx), null);
+  assert.equal(keyAction(key('Tab', { ctrlKey: true }), ctx), null, 'Ctrl+Tab is the browser\'s tab switch');
+  assert.equal(keyAction(key('Tab', { altKey: true }), ctx), null);
+  assert.equal(keyAction(key('Tab', { metaKey: true }), ctx), null);
+  assert.equal(keyAction(key('ArrowRight', { ctrlKey: true }), ctx), null);
+  assert.equal(keyAction(key('ArrowLeft', { metaKey: true }), ctx), null, 'Cmd+Left is the browser\'s back');
+  assert.equal(keyAction(key('ArrowLeft', { altKey: true }), ctx), null);
+  assert.equal(keyAction(key('ArrowRight', { shiftKey: true }), ctx), null, 'Shift+Arrow selects');
+  assert.equal(keyAction(key('Tab', { isComposing: true }), ctx), null);
+  assert.equal(keyAction(key('ArrowRight', { isComposing: true }), ctx), null, 'the arrows choose a candidate while an input method composes');
+  assert.equal(keyAction({ key: 'ArrowLeft', keyCode: 229 }, ctx), null);
   assert.equal(keyAction(key('c', { isComposing: true }), ctx), null, 'a composition is running');
   assert.equal(keyAction({ key: 'Process', keyCode: 229 }, ctx), null);
   assert.equal(keyAction({ key: 'c', keyCode: 229 }, ctx), null, 'keyCode 229 is the input method');
-  for (const name of ['Tab', 'ArrowLeft', 'ArrowDown', 'Home', 'PageUp', 'F5', 'F12', 'Shift', 'Control', 'CapsLock', 'Dead', 'Delete']) assert.equal(keyAction(key(name), ctx), null, name);
+  for (const name of ['ArrowDown', 'ArrowUp', 'Home', 'PageUp', 'F5', 'F12', 'Shift', 'Control', 'CapsLock', 'Dead', 'Delete']) assert.equal(keyAction(key(name), ctx), null, name);
+});
+
+test('keyAction: Tab and Shift+Tab move the focus in every phase and on every part (a held Tab keeps moving)', async () => {
+  const { keyAction } = await load('study-keys.mjs');
+  const model = await load('study-round-model.mjs');
+  const word = model.newWord(card('cache'), seeded(1));
+  for (const [phase, w] of [['round', word], ['round', model.giveUp(word)], ['end', null], ['empty', null], ['loading', null], ['error', null]]) {
+    for (const target of ['container', 'control', 'next']) {
+      assert.deepEqual(keyAction(key('Tab'), { phase, word: w, target }), { type: 'tab', back: false }, `${phase} ${target}`);
+      assert.deepEqual(keyAction(key('Tab', { shiftKey: true }), { phase, word: w, target }), { type: 'tab', back: true }, `${phase} ${target} shift`);
+    }
+  }
+  assert.deepEqual(keyAction(key('Tab', { repeat: true }), { phase: 'end', word: null, target: 'control' }), { type: 'tab', back: false });
+});
+
+test('keyAction: ArrowRight skips and ArrowLeft goes back while a word is shown, on the bubble and on any button, never in the other phases', async () => {
+  const { keyAction } = await load('study-keys.mjs');
+  const model = await load('study-round-model.mjs');
+  const playing = model.newWord(card('cache'), seeded(1));
+  const revealed = model.giveUp(playing);
+  for (const word of [playing, revealed]) {
+    for (const target of ['container', 'control', 'next']) {
+      assert.deepEqual(keyAction(key('ArrowRight'), { phase: 'round', word, target }), { type: 'skip' }, `right ${target}`);
+      assert.deepEqual(keyAction(key('ArrowLeft'), { phase: 'round', word, target }), { type: 'back' }, `left ${target}`);
+    }
+  }
+  assert.deepEqual(keyAction(key('ArrowRight', { repeat: true }), { phase: 'round', word: playing }), { type: 'swallow' }, 'a held arrow skips once');
+  assert.deepEqual(keyAction(key('ArrowLeft', { repeat: true }), { phase: 'round', word: playing }), { type: 'swallow' });
+  for (const phase of ['end', 'empty', 'loading', 'error']) {
+    assert.equal(keyAction(key('ArrowRight'), { phase, word: null }), null, phase);
+    assert.equal(keyAction(key('ArrowLeft'), { phase, word: null }), null, phase);
+  }
+});
+
+test('keyAction: a held Enter or Space on a button does nothing (it must not press the button that the focus just moved to)', async () => {
+  const { keyAction } = await load('study-keys.mjs');
+  const model = await load('study-round-model.mjs');
+  const playing = model.newWord(card('cache'), seeded(1));
+  for (const target of ['control', 'next']) {
+    assert.deepEqual(keyAction(key('Enter', { repeat: true }), { phase: 'end', word: null, target }), { type: 'swallow' }, target);
+    assert.deepEqual(keyAction(key(' ', { repeat: true }), { phase: 'round', word: playing, target }), { type: 'swallow' }, target);
+  }
+  assert.equal(keyAction(key('Enter'), { phase: 'end', word: null, target: 'control' }), null, 'a single Enter is the button\'s own');
+  assert.equal(keyAction(key(' '), { phase: 'end', word: null, target: 'control' }), null);
+  assert.equal(keyAction(key(' '), { phase: 'round', word: model.giveUp(playing), target: 'next' }), null, 'Space on Next word presses the button once, by itself');
+});
+
+test('orderStops and tabTarget: the order of the tab stops, wrapping at both ends', async () => {
+  const { orderStops, tabTarget } = await load('study-keys.mjs');
+  // The DOM order while spelling: the header (hint, close) comes first.
+  assert.deepEqual(orderStops(['h5-study-hint', 'h5-study-close', 'h5-study-idk', 'h5-study-speak']), ['h5-study-hint', 'h5-study-idk', 'h5-study-speak', 'h5-study-close']);
+  assert.deepEqual(orderStops(['h5-study-close', 'h5-study-speak', 'h5-study-next-word']), ['h5-study-speak', 'h5-study-close', 'h5-study-next-word'], 'Next word after the close button');
+  assert.deepEqual(orderStops(['h5-study-close', 'h5-study-done', 'h5-study-another']), ['h5-study-done', 'h5-study-another', 'h5-study-close'], 'the end screen');
+  assert.deepEqual(orderStops(['h5-study-close', 'h5-study-more', 'h5-study-close-empty']), ['h5-study-more', 'h5-study-close-empty', 'h5-study-close']);
+  assert.deepEqual(orderStops(['h5-study-close', 'x2', 'x1']), ['x2', 'x1', 'h5-study-close'], 'unknown stops keep their DOM order, before the close button');
+  assert.deepEqual(orderStops([]), []);
+  const spelling = ['h5-study-hint', 'h5-study-close', 'h5-study-idk', 'h5-study-speak'];
+  assert.equal(tabTarget(spelling, null, false), 'h5-study-hint', 'from the bubble itself: the first');
+  assert.equal(tabTarget(spelling, null, true), 'h5-study-close', 'Shift+Tab from the bubble: the last');
+  assert.equal(tabTarget(spelling, 'h5-study-hint', false), 'h5-study-idk');
+  assert.equal(tabTarget(spelling, 'h5-study-speak', false), 'h5-study-close');
+  assert.equal(tabTarget(spelling, 'h5-study-close', false), 'h5-study-hint', 'wraps at the end');
+  assert.equal(tabTarget(spelling, 'h5-study-hint', true), 'h5-study-close', 'wraps at the start');
+  assert.equal(tabTarget(spelling, 'h5-study-close', true), 'h5-study-speak');
+  assert.equal(tabTarget(spelling, 'a-tile-that-is-no-stop', false), 'h5-study-hint');
+  assert.equal(tabTarget(['h5-study-close'], 'h5-study-close', false), 'h5-study-close', 'one stop keeps the focus');
+  assert.equal(tabTarget([], null, false), null);
+});
+
+test('isOpenShortcut: Ctrl+Shift+S and nothing else (no Meta, no Alt, no composition, case and layout of the letter ignored)', async () => {
+  const { isOpenShortcut, OPEN_SHORTCUT } = await load('study-keys.mjs');
+  assert.equal(OPEN_SHORTCUT, 'Ctrl+Shift+S');
+  assert.equal(isOpenShortcut(key('S', { ctrlKey: true, shiftKey: true })), true);
+  assert.equal(isOpenShortcut(key('s', { ctrlKey: true, shiftKey: true })), true, 'Caps Lock');
+  assert.equal(isOpenShortcut(key('s', { ctrlKey: true })), false, 'Ctrl+S is the terminal\'s (Claude Code stashes the prompt with it)');
+  assert.equal(isOpenShortcut(key('S', { shiftKey: true })), false);
+  assert.equal(isOpenShortcut(key('S', { ctrlKey: true, shiftKey: true, metaKey: true })), false);
+  assert.equal(isOpenShortcut(key('S', { ctrlKey: true, shiftKey: true, altKey: true })), false);
+  assert.equal(isOpenShortcut(key('D', { ctrlKey: true, shiftKey: true })), false);
+  assert.equal(isOpenShortcut(key('S', { ctrlKey: true, shiftKey: true, isComposing: true })), false);
+  assert.equal(isOpenShortcut({ key: 'Process', keyCode: 229, ctrlKey: true, shiftKey: true }), false);
+  assert.equal(isOpenShortcut(null), false);
 });
 
 test('keyAction: a held key repeats and does nothing more (it is still the bubble\'s: it must not reach the terminal)', async () => {
@@ -235,4 +327,32 @@ test('the session: `type` presses like a tile (one tick, the buzz for a wrong on
   assert.equal(current().word.word, 'no');
   assert.equal(timers.filter(Boolean).length, 0, 'the pause timer was cancelled');
   assert.ok(ADVANCE_MS > 0);
+});
+
+test('the session: the end of the round never sends an answer again that is still on its way (Enter right after the last letter)', async () => {
+  const { createStudySession } = await load('study-session.mjs');
+  const posts = [];
+  const gates = [];
+  const session = createStudySession({
+    api: async (method, url, body) => {
+      if (url.startsWith('/api/learn/queue')) return { cards: ['go', 'to'].map((en, index) => card(en, index + 1)) };
+      if (url === '/api/learn/summary') return { due: 0, goal: 20, done_today: 0 };
+      posts.push(url);
+      await new Promise(done => gates.push(done)); // the answer takes its time
+      return { card: { id: 1, due_at: new Date(Date.UTC(2030, 0, 1)).toISOString() } };
+    },
+    random: seeded(3), haptic: () => {}, tag: () => 'spelling', setTimer: () => 1, clearTimer: () => {}, readMode: () => true, writeMode: () => {},
+  });
+  session.setAnchor({ x: 0, y: 0, area: { left: 0, top: 0, right: 400, bottom: 800 } });
+  session.open();
+  const tick = () => new Promise(done => setImmediate(done));
+  await tick();
+  for (const ch of 'go') session.type(ch);
+  assert.equal(session.nextWord(), true);
+  for (const ch of 'to') session.type(ch);
+  assert.equal(session.nextWord(), true, 'the round is over: the end screen');
+  assert.equal(session.getState().phase, 'end');
+  await tick();
+  for (let i = 0; i < 6; i += 1) { gates.splice(0).forEach(done => done()); await tick(); }
+  assert.deepEqual(posts.slice().sort(), ['/api/learn/cards/1/answer', '/api/learn/cards/2/answer'], 'each word was sent once');
 });

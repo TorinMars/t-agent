@@ -47,3 +47,20 @@ export function subscribeHandle(listener) {
   handleListeners.add(listener);
   return () => { handleListeners.delete(listener); };
 }
+
+// The open box's vertical range { bottom, top } as distances in px from the bottom of the terminal area, or null while the box is not open (a collapsed block is 20px
+// wide on the left edge and has its own gutter). `useBlockPlace` (Terminal.jsx) publishes it wherever it places the box; the browser request card of the session
+// (`SessionRequest`) reads it to stay clear of the box (`requestBottom` in input-block.mjs).
+let range = null;
+const rangeListeners = new Set();
+export const boxRange = () => range;
+export function setBoxRange(next) {
+  const same = (!next && !range) || (next && range && next.bottom === range.bottom && next.top === range.top);
+  if (same) return;
+  range = next ? { bottom: next.bottom, top: next.top } : null;
+  for (const listener of [...rangeListeners]) listener();
+}
+export function subscribeRange(listener) {
+  rangeListeners.add(listener);
+  return () => { rangeListeners.delete(listener); };
+}

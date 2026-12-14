@@ -145,3 +145,24 @@ test('the shortcut is Ctrl+; and nothing else', async () => {
   for (const change of [{ ctrlKey: false }, { altKey: true }, { metaKey: true }, { shiftKey: true }, { repeat: true }, { isComposing: true }, { key: 'a', code: 'KeyA' }]) assert.equal(isOpenShortcut(key(change)), false, JSON.stringify(change));
   assert.equal(isOpenShortcut(null), false);
 });
+
+test('the browser request card keeps clear of the open box: at the bottom, under a box dragged up, above it, or on top in a window too short for both', async () => {
+  const { requestPlace, REQUEST_GAP } = await load();
+  assert.equal(REQUEST_GAP, 8);
+  // No open box (a collapsed block, the classic bar, a column): the card keeps 8px from the bottom and is not on top.
+  assert.deepEqual(requestPlace({ areaHeight: 600, cardHeight: 150, box: null }), { bottom: 8, over: false });
+  assert.deepEqual(requestPlace({ areaHeight: 600, cardHeight: 0, box: { bottom: 96, top: 152 } }), { bottom: 8, over: false }, 'a card not measured yet changes nothing');
+  // The box at its default place (96px, 56px high): the card is above it, 8px clear.
+  assert.deepEqual(requestPlace({ areaHeight: 600, cardHeight: 150, box: { bottom: 96, top: 152 } }), { bottom: 160, over: false });
+  // The box grown by a draft: the card follows its top.
+  assert.deepEqual(requestPlace({ areaHeight: 600, cardHeight: 150, box: { bottom: 96, top: 300 } }), { bottom: 308, over: false });
+  // The box dragged up so that the card fits under it with 8px on both sides (166px): the card stays at the bottom; one px less room puts it above.
+  assert.deepEqual(requestPlace({ areaHeight: 800, cardHeight: 150, box: { bottom: 166, top: 222 } }), { bottom: 8, over: false });
+  assert.deepEqual(requestPlace({ areaHeight: 800, cardHeight: 150, box: { bottom: 165, top: 221 } }), { bottom: 229, over: false });
+  // Above fits exactly (top + 8 + card + 8 = area): still above.
+  assert.deepEqual(requestPlace({ areaHeight: 380, cardHeight: 150, box: { bottom: 96, top: 214 } }), { bottom: 222, over: false });
+  // A window too short for both: the card goes as high as the area allows and is the layer on top.
+  assert.deepEqual(requestPlace({ areaHeight: 282, cardHeight: 150, box: { bottom: 96, top: 152 } }), { bottom: 124, over: true });
+  // Not even the card fits in the area: it stays 8px from the bottom, on top.
+  assert.deepEqual(requestPlace({ areaHeight: 120, cardHeight: 150, box: { bottom: 0, top: 56 } }), { bottom: 8, over: true });
+});

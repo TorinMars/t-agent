@@ -18,7 +18,6 @@ The messages of the page (`ui.notify`, `ui.notifyEvent`) follow the platform's n
 - `ui.get().notices`: every live notice, oldest first; `ui.get().notice`: the newest (for readers of the old single notice). A record: `{ id, shape: 'event' | 'feedback', type: 'info' | 'success' | 'warning' | 'error', message, actions: [{ label, run }], action (the first), ms, at, lead, detail, close }` and for an event `title`, `kind`, `time`, `open`. `ui.notify` returns the id; `ui.dismissNotice(id)` takes one back (the VS Code launcher's "Starting…"); `ui.clearNotices()`. A record also has `key` (see "Notices that go away by themselves").
 - Joining the list (`addNotice`): a newer feedback replaces an older one (so the same text restarts its timer); an error is replaced only by a newer error, and another feedback never takes an error away; an event with the same title, text and kind replaces the earlier one; at most 30 events are kept.
 - `window.notify` and `window.Toast` (older scripts) call `ui.notify` and are feedback. `public/js/toast.js` is only the fallback before the shell has drawn (it is loaded by `h5.html` alone and has no styles of its own); it was left as it is.
-- A column pane draws no notice: its `ui.notify` posts `notice` (and `notice-gone`) to the top page, which draws it (one place); a tap on an action posts `notice-action` back and runs the function in the pane (`pane.mjs`, `columns.mjs` `readNotice`, `Columns.jsx`). An event with `open` from a pane is shown without `open`.
 
 ### Notices that go away by themselves
 

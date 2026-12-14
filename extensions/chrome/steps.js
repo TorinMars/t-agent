@@ -42,6 +42,7 @@ export function stepOf(method, p, info) {
     case 'net.list': case 'net.get': return { key: 'net.read', args: {} };
     case 'input.click': return named('input.click');
     case 'input.type': return named('input.type');
+    case 'input.paste': return named('input.paste');
     case 'input.hover': return named('input.hover');
     case 'input.select': return named('input.select');
     case 'input.drag': return named('input.drag');
@@ -90,6 +91,8 @@ const NOW = {
   'input.click.plain': () => 'Clicking on the page',
   'input.type': a => `Typing into ${quoted(a.name)}`,
   'input.type.plain': () => 'Typing',
+  'input.paste': a => `Pasting into ${quoted(a.name)}`,
+  'input.paste.plain': () => 'Pasting',
   'input.press.named': a => `Pressing ${a.key === 'Up' || a.key === 'Down' || a.key === 'Left' || a.key === 'Right' ? a.key + ' arrow' : a.key}`,
   'input.press.other': () => 'Pressing a key',
   'input.hover': a => `Pointing at ${quoted(a.name)}`,
@@ -127,6 +130,8 @@ const IMPERATIVE = {
   'input.click.plain': () => 'Click on the page',
   'input.type': a => `Type into ${quoted(a.name)}`,
   'input.type.plain': () => 'Type',
+  'input.paste': a => `Paste into ${quoted(a.name)}`,
+  'input.paste.plain': () => 'Paste',
   'input.press.named': a => `Press ${a.key === 'Up' || a.key === 'Down' || a.key === 'Left' || a.key === 'Right' ? a.key + ' arrow' : a.key}`,
   'input.press.other': () => 'Press a key',
   'input.hover': a => `Point at ${quoted(a.name)}`,

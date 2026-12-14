@@ -8,7 +8,7 @@ export const KINDS = Object.freeze(['own_page', 'frame', 'secret', 'pay', 'delet
 // Kinds no rule and no mode ever covers: they ask every time and have no "Always allow".
 export const NEVER_ALWAYS = Object.freeze(['secret', 'own_page', 'frame']);
 // Commands whose target is inspected in the page before they run.
-export const INSPECTED = Object.freeze(['input.click', 'input.type', 'input.press', 'input.fill', 'input.check', 'input.select', 'input.upload', 'input.drag']);
+export const INSPECTED = Object.freeze(['input.click', 'input.type', 'input.paste', 'input.press', 'input.fill', 'input.check', 'input.select', 'input.upload', 'input.drag']);
 
 // The kinds wordKind can answer, strongest first (the same order as in KINDS).
 const WORD_KINDS = Object.freeze(['pay', 'delete', 'send', 'download']);
@@ -18,6 +18,8 @@ const TARGET_KEYS = Object.freeze(['tag', 'role', 'name', 'context', 'place', 'h
 const VERBS = Object.freeze({
   'input.click': 'click',
   'input.type': 'type',
+  // A paste writes text into the page as typing does: the same verb, so the person's question, rules and messages stay the ones of typing.
+  'input.paste': 'type',
   'input.press': 'press',
   'input.fill': 'fill',
   'input.check': 'check',
@@ -246,12 +248,14 @@ export function classify(method, p, seen, ctx) {
     return risk('secret', 'secret', { n: Number.isFinite(seen.fields) ? seen.fields : 0 });
   }
 
-  // 8. Typing: a secret field asks; `submit: true` is Enter in that field.
+  // 8. Typing: a secret field asks; `submit: true` is Enter in that field, and so is a line break typed key by key (`keys: true`).
   if (method === 'input.type') {
     if (seen.secret) return risk('secret', 'secret');
-    if (p.submit === true) return enterRule(seen);
+    if (p.submit === true || (p.keys === true && /[\r\n]/.test(String(p.text ?? '')))) return enterRule(seen);
     return null;
   }
+  // A paste writes text like typing does; into a secret field it asks. It sends nothing by itself.
+  if (method === 'input.paste') return seen.secret ? risk('secret', 'secret') : null;
 
   // 9. A secret select; a checkbox or switch whose label says pay, delete or send; a drop onto Delete.
   if (method === 'input.select') return seen.secret ? risk('secret', 'secret') : null;

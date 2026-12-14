@@ -256,6 +256,26 @@ test('classify: secret fields, checks, drags, keys and clicks', async () => {
   assert.equal(typed.action.verb, 'type');
   assert.equal(typed.action.why, 'form');
 
+  // type --keys: a line break in the text is Enter key by key, judged as Enter in that field (a message box sends)
+  const box = () => seenOf({ tag: 'textarea', role: 'textbox', name: 'Message', text: null, is_submit: false, button_like: false });
+  assert.equal(classify('input.type', { keys: true, text: 'one\ntwo' }, box(), CTX).kind, 'send');
+  assert.equal(classify('input.type', { keys: true, text: 'one\r\ntwo' }, box(), CTX).action.why, 'enter');
+  assert.equal(classify('input.type', { keys: true, text: 'one line' }, box(), CTX), null);
+  assert.equal(classify('input.type', { text: 'one\ntwo' }, box(), CTX), null, 'the whole text inserted at once is not an Enter');
+  assert.equal(classify('input.type', { keys: true, focused: true, text: 'x' }, seenOf({ tag: 'input', role: 'textbox', secret: true }), CTX).kind, 'secret');
+  // input.paste: written like typing (the verb is type), secret in a secret field, nothing else asks
+  const pasteSecret = classify('input.paste', { text: 'x' }, seenOf({ tag: 'input', role: 'textbox', secret: true }), CTX);
+  assert.equal(pasteSecret.kind, 'secret');
+  assert.equal(pasteSecret.can_always, false);
+  assert.equal(pasteSecret.action.verb, 'type');
+  assert.equal(classify('input.paste', { text: 'x' }, seenOf({ tag: 'input', role: 'textbox', secret: false }), CTX), null);
+  assert.equal(classify('input.paste', { html: '<b>x</b>' }, box(), CTX), null);
+  assert.equal(classify('input.paste', { text: 'x' }, null, CTX), null);
+  assert.equal(classify('input.paste', { text: 'x' }, { found: false }, CTX), null);
+  assert.equal(classify('input.paste', { text: 'x' }, seenOf({ tag: 'body', editable: true }), { ...CTX, url: 'http://127.0.0.1:3000/', ownOrigins: ['http://127.0.0.1:3000'] }).kind, 'own_page');
+  const { INSPECTED } = await import('../risk.js');
+  assert.equal(INSPECTED.includes('input.paste'), true);
+
   // input.select and input.check
   assert.equal(classify('input.select', {}, seenOf({ tag: 'select', role: 'combobox', secret: true }), CTX).kind, 'secret');
   assert.equal(classify('input.select', {}, seenOf({ tag: 'select', role: 'combobox', secret: false }), CTX), null);
@@ -502,6 +522,32 @@ test('inspectTarget and __tagentRisk.check in Chromium', { timeout: 180000 }, as
   await page.evaluate(() => document.querySelector('#invoice-form').setAttribute('action', '/other'));
   assert.match(await check({ ref: actionTarget.ref, fp: actionTarget.fp, asked: true }, {}), /^TARGET_CHANGED: /);
   assert.match(await check({ ref: actionTarget.ref, fp: actionTarget.fp, asked: false }, {}), /^REF_NOT_FOUND: /);
+
+  // type --focused and a paste without a target are judged on the element that has the focus, a press too
+  await page.focus('#password');
+  assert.equal((await inspect('input.type', { focused: true, text: 'x' })).secret, true);
+  assert.equal((await inspect('input.paste', { text: 'x' })).secret, true);
+  assert.equal((await inspect('input.paste', { text: 'x', target: { selector: '#message' } })).secret, false, 'a target is judged by itself');
+  await page.focus('#message');
+  const onFocus = await inspect('input.type', { focused: true, text: 'x' });
+  assert.deepEqual([onFocus.tag, onFocus.secret, onFocus.name], ['textarea', false, 'Message']);
+  assert.equal((await inspect('input.type', { text: 'x', target: { selector: '#password' } })).secret, true, 'without focused the target counts');
+
+  // An editor with no name of its own is named by its text: typing must not change its fingerprint (type --keys --submit checks it again)
+  await page.evaluate(() => {
+    const editor = document.createElement('div');
+    editor.id = 'editor';
+    editor.contentEditable = 'true';
+    editor.textContent = 'Draft';
+    document.body.appendChild(editor);
+    editor.focus();
+  });
+  const editor = await inspect('input.type', { focused: true, text: 'x' });
+  assert.equal(editor.editable, true);
+  assert.equal(editor.name, 'Draft');
+  await page.evaluate(() => { document.getElementById('editor').textContent = 'Draft with much more text typed into it'; });
+  assert.equal(await check({ ref: editor.ref, fp: editor.fp, focus: true, asked: true }, {}), null, 'the same editor after typing');
+  await page.evaluate(() => document.getElementById('editor').remove());
 
   // focus: true after the focus moved
   const focusedTarget = await inspect('input.type', { target: { selector: '#message' } });

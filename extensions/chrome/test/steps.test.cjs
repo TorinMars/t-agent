@@ -44,6 +44,15 @@ test('input.click, with and without a name', async () => {
   assert.equal(await text('input.click', {}, { name: '   ' }), 'Clicking on the page');
 });
 
+test('input.paste is a paste, never with the pasted text', async () => {
+  assert.equal(await text('input.paste', { text: 'hunter2' }, { name: 'Editor' }), `Pasting into ${L}Editor${R}`);
+  assert.equal(await text('input.paste', { html: '<b>x</b>' }), 'Pasting');
+  const { stepOf, stepImperative } = await import('../steps.js');
+  assert.equal(stepImperative(stepOf('input.paste', { text: 'x' }, { name: 'Editor' })), `Paste into ${L}Editor${R}`);
+  assert.equal(stepImperative(stepOf('input.paste', { text: 'x' })), 'Paste');
+  assert.equal(await text('input.type', { text: 'x', focused: true, keys: true }), 'Typing');
+});
+
 test('input.type never shows the typed text', async () => {
   assert.equal(await text('input.type', { text: 'hunter2' }, { name: 'Password' }), `Typing into ${L}Password${R}`);
   assert.equal(await text('input.type', { text: 'hunter2' }), 'Typing');

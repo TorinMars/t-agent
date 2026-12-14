@@ -4,12 +4,23 @@
 // Loaded by scripts/tcli.js, which hands over its HTTP and error helpers. Node built-ins only.
 const fs = require('node:fs');
 const path = require('node:path');
+const os = require('node:os');
 const { hintFor } = require('../lib/browser-error-hints');
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 const HTTP_EXTRA_MS = 15_000; // the relay answers a timeout itself; this only guards against a T-Agent that stopped answering
 const BODY_PREVIEW = 4000;
 const UPLOAD_MAX_BYTES = 100 * 1024 * 1024; // the limit of services/browser-upload.js, checked there again
+const PASTE_MAX_BYTES = 1024 * 1024; // the text and html of one paste (the extension checks it again)
+// Files `paste --file` never reads: the folders and names of services/browser-upload.js, which `upload` is checked against.
+const SECRET_DIRS = ['.ssh', '.aws', '.gnupg', '.kube', '.docker', path.join('.config', 'gh'), '.tagent'];
+const SECRET_NAME = /^(\.env(\..*)?|id_(rsa|dsa|ecdsa|ed25519)(_sk)?|.*\.(pem|p12|pfx)|\.netrc|\.npmrc|\.pypirc|credentials(\.json)?)$/i;
+function credentialFile(file) {
+  const home = (() => { try { return fs.realpathSync(os.homedir()); } catch { return os.homedir(); } })();
+  const inside = path.relative(home, file);
+  const secretDir = !inside.startsWith('..') && !path.isAbsolute(inside) && SECRET_DIRS.some(dir => inside === dir || inside.startsWith(`${dir}${path.sep}`));
+  return secretDir || SECRET_NAME.test(path.basename(file));
+}
 const SINCE_EPOCH = 1e11; // console --since below this is a duration (ms back from now), above an epoch time
 const CONSOLE_LEVELS = ['error', 'warn', 'warning', 'log', 'info', 'debug', 'dialog'];
 
@@ -62,9 +73,9 @@ Commands                                   help topic
   back | forward | reload | activate <tab> tabs
   snapshot | query <selector>              read
   eval <js> | shot | console               read
-  click | type | press | hover | scroll    actions
-  select | fill | check | drag | upload    actions
-  wait | dialog                            actions
+  click | type | press | paste | hover     actions
+  scroll | select | fill | check | drag    actions
+  upload | wait | dialog                   actions
   net start|stop|list|get                  network
   fetch <url>                              network
   record start|stop|list|show|items        record
@@ -325,7 +336,18 @@ function createBrowserGroup(h) {
     if (element.in_viewport === false) parts.push('(off screen)');
     if (element.frame) parts.push('(in frame)');
     if (element.shadow) parts.push('(in shadow DOM)');
+    // The element that has the focus, also inside a same-origin frame (extension 1.3.0).
+    if (element.focused) parts.push('*focused');
     return parts.join(' ');
+  }
+  // The lines a snapshot adds when the page has a focused element: the element when the element list does not hold it (the extension names it
+  // in `focus` only then), and the caret or selection.
+  function focusLines(result) {
+    const lines = [];
+    if (result.focus) lines.push(`focus (not in the element list): ${elementLine(result.focus)}`);
+    const caret = result.caret;
+    if (caret && typeof caret.ref === 'string') lines.push(`${Number.isInteger(caret.end) ? 'selection' : 'caret'} in ${caret.ref} ${quote(oneLine(caret.text, 40))}@${caret.offset}${Number.isInteger(caret.end) ? `-${caret.end}` : ''}`);
+    return lines;
   }
   // snapshot --diff: + added, - removed, ~ changed (with what it was).
   function diffLines(diff) {
@@ -333,7 +355,7 @@ function createBrowserGroup(h) {
     for (const element of diff.added || []) lines.push(`+ ${elementLine(element)}`);
     for (const element of diff.removed || []) lines.push(`- ${elementLine(element)}`);
     for (const element of diff.changed || []) {
-      const was = Object.entries(element.was || {}).map(([key, value]) => `${key}=${value === null ? '-' : quote(oneLine(value, 60))}`).join(' ');
+      const was = Object.entries(element.was || {}).map(([key, value]) => (key === 'focused' ? (value ? 'focused' : 'not focused') : `${key}=${value === null ? '-' : quote(oneLine(value, 60))}`)).join(' ');
       lines.push(`~ ${elementLine(element)}  (was ${was})`);
     }
     return lines;
@@ -563,12 +585,12 @@ function createBrowserGroup(h) {
           if (result.diff && result.diff.base) {
             const d = result.diff;
             const lines = diffLines(d);
-            return [head, `${(d.added || []).length} added, ${(d.removed || []).length} removed, ${(d.changed || []).length} changed, ${d.same || 0} the same`, ...lines, ...tail].join('\n');
+            return [head, `${(d.added || []).length} added, ${(d.removed || []).length} removed, ${(d.changed || []).length} changed, ${d.same || 0} the same`, ...lines, ...focusLines(result), ...tail].join('\n');
           }
           const note = result.diff ? ['(no earlier snapshot of this page to compare with: the whole snapshot)'] : [];
           const elements = result.elements || [];
           const viewport = result.viewport ? ` · viewport ${result.viewport.w || result.viewport.width}x${result.viewport.h || result.viewport.height}` : '';
-          return [head, ...note, `${elements.length} elements${viewport}`, ...elements.map(elementLine), ...tail].join('\n');
+          return [head, ...note, `${elements.length} elements${viewport}`, ...elements.map(elementLine), ...focusLines(result), ...tail].join('\n');
         });
       },
     },
@@ -581,25 +603,72 @@ function createBrowserGroup(h) {
       },
     },
     click: {
-      values: ['button', 'count', 'modifiers'], bools: ['right', 'middle', 'double'],
+      values: ['button', 'count', 'modifiers', 'expect-text'], bools: ['right', 'middle', 'double'],
       async run(ctx, flags, positional) {
-        if (positional.length !== 1) throw usage('Usage: tcli browser click <target> [--right|--middle] [--double] [--modifiers Shift,Meta]');
+        if (positional.length !== 1) throw usage('Usage: tcli browser click <target> [--right|--middle] [--double] [--modifiers Shift,Meta] [--expect-text T]');
         const button = flags.right ? 'right' : flags.middle ? 'middle' : flags.button;
         if (button !== undefined && !['left', 'right', 'middle'].includes(button)) throw usage('--button is left, right or middle');
         const count = flags.double ? 2 : wholeNumber(flags.count, '--count', { min: 1 });
-        const answer = await cmd(ctx, 'input.click', prune({ ...common(flags), target: target(positional[0]), button, count, modifiers: modifiers(flags.modifiers) }), { timeoutMs: timeoutOf(flags) });
+        const where = target(positional[0]);
+        // --expect-text: the click at x,y happens only when the text at that point contains T (EXPECT_MISMATCH otherwise).
+        if (flags['expect-text'] !== undefined && (!flags['expect-text'] || !Number.isFinite(where.x))) throw usage('--expect-text T goes with a click at x,y: tcli browser click 120,340 --expect-text Save');
+        const answer = await cmd(ctx, 'input.click', prune({ ...common(flags), target: where, button, count, modifiers: modifiers(flags.modifiers), expect_text: flags['expect-text'] }), { timeoutMs: timeoutOf(flags) });
         return print(ctx, flags, answer, result => {
           const clicked = result && result.clicked;
-          return clicked ? `Clicked ${clicked.ref ? `${clicked.ref} ` : ''}${clicked.tag || ''}${clicked.name ? ` ${quote(oneLine(clicked.name, 80))}` : ''}` : 'Clicked';
+          // At x,y the line says what was at the point when the mouse went down (the page may have scrolled since the snapshot).
+          const label = clicked && (clicked.name || clicked.text);
+          return clicked ? `Clicked ${clicked.ref ? `${clicked.ref} ` : ''}${clicked.tag || ''}${label ? ` ${quote(oneLine(label, 80))}` : ''}` : 'Clicked';
         });
       },
     },
     type: {
-      bools: ['clear', 'submit'],
+      bools: ['clear', 'submit', 'keys', 'focused'],
       async run(ctx, flags, positional) {
-        if (positional.length !== 2) throw usage('Usage: tcli browser type <target> <text> [--clear] [--submit]');
-        const answer = await cmd(ctx, 'input.type', prune({ ...common(flags), target: target(positional[0]), text: positional[1], clear: flags.clear ? true : undefined, submit: flags.submit ? true : undefined }), { timeoutMs: timeoutOf(flags) });
-        return print(ctx, flags, answer, () => `Typed ${[...positional[1]].length} characters into ${positional[0]}${flags.submit ? ' and submitted' : ''}`);
+        const usageLine = 'Usage: tcli browser type <target> <text> [--clear] [--submit] [--keys]  |  tcli browser type [--focused] <text> [--clear] [--submit] [--keys]';
+        if (positional.length < 1 || positional.length > 2) throw usage(usageLine);
+        // One argument is the text, typed into the element that has the focus. --focused says so on purpose: only with it may the text look like a
+        // target, because a lone `type e12` is far more likely a forgotten text than the text "e12".
+        const focused = flags.focused || positional.length === 1;
+        if (flags.focused && positional.length !== 1) throw usage('--focused takes the text only, no target');
+        if (!flags.focused && positional.length === 1) {
+          let looksLikeTarget = true;
+          try { target(positional[0]); } catch { looksLikeTarget = false; }
+          if (looksLikeTarget) throw usage(`"${positional[0]}" looks like a target, and the text is missing: tcli browser type <target> <text>; add --focused to type this text into the focused element`);
+        }
+        const text = positional[positional.length - 1];
+        const answer = await cmd(ctx, 'input.type', prune({ ...common(flags), target: focused ? undefined : target(positional[0]), focused: focused ? true : undefined, text, clear: flags.clear ? true : undefined, submit: flags.submit ? true : undefined, keys: flags.keys ? true : undefined }), { timeoutMs: timeoutOf(flags) });
+        return print(ctx, flags, answer, () => `Typed ${[...text].length} characters${flags.keys ? ' key by key' : ''} into ${focused ? 'the focused element' : positional[0]}${flags.submit ? ' and submitted' : ''}`);
+      },
+    },
+    paste: {
+      values: ['text', 'html', 'file', 'target'],
+      async run(ctx, flags, positional) {
+        const usageLine = 'tcli browser paste --text T | --html H | --file F [--target T]  (the page\'s paste handler gets a paste event; default target: the focused element)';
+        none(positional, usageLine);
+        let text = flags.text;
+        let html = flags.html;
+        if (flags.file !== undefined) {
+          const file = path.resolve(ctx.cwd, flags.file);
+          let real;
+          let stat;
+          try { real = fs.realpathSync(file); stat = fs.statSync(real); } catch { throw usage(`${flags.file} does not exist`); }
+          if (!stat.isFile()) throw usage(`${flags.file} is not a file`);
+          if (stat.size > PASTE_MAX_BYTES) throw usage(`${flags.file} is larger than 1 MiB`);
+          if (credentialFile(real) || credentialFile(file)) throw usage(`${flags.file} looks like a credential; T-Agent does not paste it into a website`);
+          const content = fs.readFileSync(real, 'utf8');
+          // A .html file is pasted as html, any other file as text.
+          if (/\.html?$/i.test(file)) { if (html !== undefined) throw usage('--file F.html and --html both give the html'); html = content; }
+          else { if (text !== undefined) throw usage('--file and --text both give the text'); text = content; }
+        }
+        if (text === undefined && html === undefined) throw usage(`Usage: ${usageLine}`);
+        if (Buffer.byteLength(text || '') + Buffer.byteLength(html || '') > PASTE_MAX_BYTES) throw usage('The paste is larger than 1 MiB');
+        const answer = await cmd(ctx, 'input.paste', prune({ ...common(flags), target: flags.target !== undefined ? target(flags.target) : undefined, text, html }), { timeoutMs: timeoutOf(flags) });
+        return print(ctx, flags, answer, result => {
+          const what = [text !== undefined ? `${[...text].length} characters of text` : '', html !== undefined ? `${[...html].length} characters of html` : ''].filter(Boolean).join(' and ');
+          const into = result && result.target ? `${result.target.ref ? `${result.target.ref} ` : ''}${result.target.tag || ''}${result.target.name ? ` ${quote(oneLine(result.target.name, 60))}` : ''}` : (flags.target || 'the focused element');
+          if (result && result.handled === false) return `Sent a paste event with ${what} to ${into}, but the page did not handle it (no preventDefault): a paste event from a script does not run the browser's own paste, so nothing was inserted. Use type --focused to write the text`;
+          return `Pasted ${what} into ${into}: the page handled the paste`;
+        });
       },
     },
     press: {

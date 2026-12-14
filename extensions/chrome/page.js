@@ -168,6 +168,24 @@ export async function pageAction(method, p) {
       }
       return e;
     };
+    // The element that has the focus, inside open shadow roots and same-origin iframes (the body of the page when nothing has it).
+    const activeDeep = () => {
+      let e = document.activeElement;
+      for (let n = 0; e && n < 10; n++) {
+        let inner = e.shadowRoot?.activeElement;
+        if (!inner && (e.localName === 'iframe' || e.localName === 'frame')) try {
+          inner = e.contentDocument?.activeElement;
+        } catch {/* Cross-origin. */}
+        if (!inner || inner === e) break;
+        e = inner;
+      }
+      return e || null;
+    };
+    // The same, null when only a page or a frame has it: a body that is no editor is no focus.
+    const focusedElement = () => {
+      const e = activeDeep();
+      return e && (e.localName === 'body' || e === e.ownerDocument?.documentElement) && !e.isContentEditable ? null : e;
+    };
     const visible = e => !!(e.getClientRects().length && style(e).visibility !== 'hidden' && style(e).display !== 'none');
     const selector = e => {
       const root = rootOf(e);
@@ -235,6 +253,59 @@ export async function pageAction(method, p) {
       if (inShadow(e)) d.shadow = true;
       return d;
     };
+    // The caret or the selection inside the element that has the focus, when it sits in a text node or in a text field: { ref, text (the start of
+    // the text), offset, end? }. Nothing for a secret field.
+    const caretOf = e => {
+      if (!e || secret(e) || e.type === 'password') return null;
+      const flat = text => String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, 40);
+      if (e.localName === 'input' || e.localName === 'textarea') {
+        let start = null,
+          end = null;
+        try {
+          start = e.selectionStart;
+          end = e.selectionEnd;
+        } catch {/* An input type without a selection. */}
+        return typeof start === 'number' ? {
+          ref: refOf(e),
+          text: flat(e.value),
+          offset: start,
+          ...(end !== start ? {
+            end
+          } : {})
+        } : null;
+      }
+      const selection = e.ownerDocument?.defaultView?.getSelection?.();
+      const node = selection?.anchorNode;
+      if (!selection || !node || node.nodeType !== 3 || !(e === node || e.contains(node)) || !node.parentElement) return null;
+      const same = selection.focusNode === node && selection.focusOffset !== selection.anchorOffset;
+      return {
+        ref: refOf(node.parentElement),
+        text: flat(node.data),
+        offset: selection.anchorOffset,
+        ...(same ? {
+          end: selection.focusOffset
+        } : {})
+      };
+    };
+    // What is at a point of the viewport now (the click at x,y reports it), and `expect`: when the text there does not contain it (whitespace
+    // collapsed, any case), EXPECT_MISMATCH and nothing is clicked.
+    const hitInfo = (x, y, expect) => {
+      const e = elementAt(x, y);
+      if (!e) fail('ELEMENT_NOT_FOUND', `Nothing is at ${x},${y}`);
+      const flat = text => String(text ?? '').replace(/\s+/g, ' ').trim();
+      const hidden = secret(e) || e.type === 'password';
+      const own = hidden ? [] : [e.innerText ?? e.textContent, e.getAttribute?.('aria-label'), e.getAttribute?.('title'), e.getAttribute?.('alt'), 'value' in e ? e.value : ''].map(flat).filter(Boolean);
+      // A span inside a button: the text of the control it is part of counts too.
+      const control = e.closest?.('a[href],button,[role=button],[role=link],[role=menuitem],[role=tab],[role=option],label,summary');
+      const outer = control && control !== e && !hidden ? [control.innerText ?? control.textContent, control.getAttribute('aria-label')].map(flat).filter(Boolean) : [];
+      const d = describe(e);
+      const text = (own[0] || '').slice(0, 200);
+      if (expect !== undefined && ![...own, ...outer].some(t => t.toLowerCase().includes(flat(expect).toLowerCase()))) fail('EXPECT_MISMATCH', `The element at ${x},${y} is ${d.tag}${d.name ? ` ${JSON.stringify(flat(d.name).slice(0, 80))}` : ''}${text ? ` with the text ${JSON.stringify(text.slice(0, 120))}` : ' without text'}, not ${JSON.stringify(flat(expect).slice(0, 80))}; nothing was clicked`);
+      return {
+        ...d,
+        text
+      };
+    };
     const target = (t, {
       scroll = true
     } = {}) => {
@@ -245,7 +316,8 @@ export async function pageAction(method, p) {
       } else if (t?.selector) e = deepQuery(t.selector);else if (t?.text) e = deep(document).filter(n => n.localName !== 'head' && visible(n)).find(n => (n.innerText || '').trim() === t.text && ![...n.children].some(c => (c.innerText || '').trim() === t.text));else if (Number.isFinite(t?.x) && Number.isFinite(t?.y)) e = elementAt(t.x, t.y);
       if (!e) fail('ELEMENT_NOT_FOUND', 'No matching element');
       if (!visible(e) || e.disabled) fail('ELEMENT_NOT_INTERACTABLE', 'Element is hidden or disabled');
-      if (scroll) e.scrollIntoView({
+      // A point is a place of the viewport: scrolling would put something else under it.
+      if (scroll && !(Number.isFinite(t?.x) && Number.isFinite(t?.y))) e.scrollIntoView({
         block: 'center',
         inline: 'nearest'
       });
@@ -402,10 +474,13 @@ export async function pageAction(method, p) {
       const nodes = method === 'page.query' ? [...document.querySelectorAll(p.selector)].slice(0, p.all ? Math.min(p.limit ?? 50, 1000) : 1) : deep(root).filter(p.filter === 'interactive' ? e => e.matches(INTERACTIVE) : e => e.matches('a,button,input,textarea,select,[role],main,nav,header,footer,section,article,h1,h2,h3,p,li,label,summary,dialog,form,[contenteditable]') || [...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim()));
       if (method === 'page.snapshot' && root !== document) nodes.unshift(root);
       const elements = [];
+      // The element that has the focus is marked `focused` (seen through same-origin iframes), and the caret in it is reported.
+      const focus = method === 'page.snapshot' || method === 'page.query' ? focusedElement() : null;
       let size = 0,
         truncated = false;
       for (const e of nodes.filter(visible)) {
         const d = describe(e);
+        if (e === focus) d.focused = true;
         size += new TextEncoder().encode(JSON.stringify(d)).length;
         if (size > limit) {
           truncated = true;
@@ -416,9 +491,15 @@ export async function pageAction(method, p) {
       if (method === 'page.query') return {
         elements
       };
+      // Focus outside the list (cut by --filter or the limit, or not an element the outline lists): the answer names it.
+      const outside = focus && !elements.some(d => d.focused) && visible(focus) ? {
+        ...describe(focus),
+        focused: true
+      } : null;
+      const caret = focus ? caretOf(focus) : null;
       // snapshot --diff: what was added, removed or changed since the last snapshot of this document with the same --selector and --filter
       // (same ref = same node, so a changed element is one whose name, text, value or state changed). Without one, the whole snapshot.
-      const FIELDS = ['tag', 'role', 'name', 'text', 'value', 'checked', 'disabled', 'href'];
+      const FIELDS = ['tag', 'role', 'name', 'text', 'value', 'checked', 'disabled', 'href', 'focused'];
       const short = d => Object.fromEntries(FIELDS.filter(k => d[k] !== undefined).map(k => [k, k === 'text' ? String(d.text).slice(0, 300) : d[k]]));
       const key = `${p.selector || ''}|${p.filter || ''}`;
       if (!(state.prev instanceof Map)) state.prev = new Map();
@@ -438,13 +519,24 @@ export async function pageAction(method, p) {
         },
         truncated
       };
+      // `focus` (an element the list does not hold) and `caret` are in the answer only when the page has a focused element.
+      const where = {
+        ...(outside ? {
+          focus: outside
+        } : {}),
+        ...(caret ? {
+          caret
+        } : {})
+      };
       if (!p.diff) return {
         ...out,
-        elements
+        elements,
+        ...where
       };
       if (!before) return {
         ...out,
         elements,
+        ...where,
         diff: {
           base: false
         }
@@ -472,6 +564,7 @@ export async function pageAction(method, p) {
       }));
       return {
         ...out,
+        ...where,
         diff: {
           base: true,
           added,
@@ -678,8 +771,9 @@ export async function pageAction(method, p) {
       return {};
     }
     if (method === 'resolve') {
-      const e = target(p.target);
-      if (p.focus !== false) e.focus();
+      const e = p.focused ? focusedElement() : target(p.target);
+      if (!e) fail('ELEMENT_NOT_FOUND', 'Nothing has the focus');
+      if (p.focus !== false && !p.focused) e.focus();
       if (p.editable && (e.readOnly || !('value' in e) && !e.isContentEditable)) fail('ELEMENT_NOT_INTERACTABLE', 'Element is not editable');
       const d = describe(e);
       if (e.type === 'password' || secret(e)) d.sensitive = true;
@@ -692,6 +786,45 @@ export async function pageAction(method, p) {
       if (p.text && document.body.innerText.includes(p.text)) return 'text';
       if (p.url_includes && location.href.includes(p.url_includes)) return 'url';
       return null;
+    }
+    // Whether the focus is in an editor that is not a form field (a contentEditable): a key press needs real key events there.
+    if (method === 'focus.editable') {
+      const e = focusedElement();
+      return {
+        editable: !!e && e.isContentEditable === true && !('value' in e)
+      };
+    }
+    if (method === 'point.hit') return hitInfo(p.x, p.y, p.expect_text);
+    // input.paste: a `paste` event whose clipboard data holds the text and / or the html, on the target (focused first) or on the element that
+    // has the focus. It runs the page's own paste handler; the browser's default paste (the real clipboard) is not run for such an event, so
+    // `handled` says whether the page took it (preventDefault).
+    if (method === 'input.paste') {
+      let e;
+      if (p.target) {
+        e = target(p.target);
+        e.focus();
+      } else e = activeDeep();
+      if (!e) fail('ELEMENT_NOT_FOUND', 'Nothing has the focus');
+      const data = new DataTransfer();
+      if (p.text !== undefined) data.setData('text/plain', p.text);
+      if (p.html !== undefined) data.setData('text/html', p.html);
+      const event = new ClipboardEvent('paste', {
+        clipboardData: data,
+        bubbles: true,
+        cancelable: true,
+        composed: true
+      });
+      e.dispatchEvent(event);
+      const d = describe(e);
+      return {
+        handled: event.defaultPrevented,
+        target: {
+          ref: d.ref,
+          tag: d.tag,
+          name: d.name
+        },
+        types: [...data.types]
+      };
     }
     if (method === 'input.press') {
       // The focused element, inside shadow roots and same-origin iframes.
@@ -751,6 +884,7 @@ export async function pageAction(method, p) {
       return {};
     }
     const e = target(p.target);
+    if (method === 'input.click' && p.expect_text !== undefined && Number.isFinite(p.target?.x) && Number.isFinite(p.target?.y)) hitInfo(p.target.x, p.target.y, p.expect_text);
     if (method !== 'input.hover') e.focus();
     const d = describe(e),
       r = e.getBoundingClientRect(),

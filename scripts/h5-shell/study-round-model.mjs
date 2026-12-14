@@ -78,6 +78,23 @@ export function pressTile(state, tileId) {
   return wrong >= MAX_WRONG ? { ...next, status: 'revealed' } : next;
 }
 
+// The physical keyboard ("The physical keyboard" in docs/design/study-spelling.md): a typed character is the tap on the first unused tile that holds it (case
+// ignored), so it is graded exactly like that tap. A character with no unused tile (not in the word, or all of them used) is a wrong try just like a refused tile,
+// only there is no tile to shake. Returns the same state for a finished word or an empty character.
+const sameChar = (a, b) => String(a).normalize('NFC').toLowerCase() === String(b).normalize('NFC').toLowerCase();
+export function tileForChar(state, ch) {
+  const used = usedTiles(state);
+  return state.tiles.find(item => !used.has(item.id) && sameChar(item.ch, ch)) || null;
+}
+export function pressChar(state, ch) {
+  if (state.status !== 'playing' || !ch) return state;
+  const tile = tileForChar(state, ch);
+  if (tile) return pressTile(state, tile.id);
+  const wrong = state.wrong + 1;
+  const next = { ...state, wrong, shake: state.shake + 1, rejected: null, firstWrong: state.firstWrong || { index: state.placed.length, ch: lower(ch).normalize('NFC') } };
+  return wrong >= MAX_WRONG ? { ...next, status: 'revealed' } : next;
+}
+
 // The hint (the lightbulb, a tap on the ball): the next letter goes into its slot, taken from an unused tile of that letter; it counts as help.
 export function hint(state) {
   if (state.status !== 'playing' || lettersLeft(state) === 0) return state;

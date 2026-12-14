@@ -73,7 +73,7 @@ const OPEN_APPS = [
   { id: 'engine-proxy', keys: ['app', 'wide', 'input'] }, // the switch of this engine's proxy as an app, the same (EngineProxyApp.jsx)
 ];
 // The mouse handle and ball (MouseBall.jsx): what covers or replaces the terminal.
-const BALL_KEYS = ['empty', 'notebook', 'copyText', 'app'];
+const BALL_KEYS = ['empty', 'notebook', 'copyText', 'app', 'input']; // input: the study bubble takes the keyboard focus only on a computer (StudyBubble.jsx)
 const DOCK_KEYS = ['pane', 'wide', 'learnEnabled']; // the Listen mini bar (ListenDock.jsx) reads the rest from listen-dock.mjs
 const COMMAND_KEYS = ['commandBar', 'wide', 'input']; // the open bar reads the rest itself (CommandBar.jsx)
 const ALL_APPS_KEYS = ['allApps', 'wide', 'input']; // the open page reads the rest itself (AllApps.jsx)

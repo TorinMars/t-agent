@@ -9,6 +9,7 @@ export const PLACE = Object.freeze({
   EDGE: 8, // the least gap between the bubble and the edge of the free box
   HOLD_MS: 500, // a press held this long, still within SLOP, lifts the bubble
   SLOP: 6, // px the finger may wander during the hold
+  DRAG_PX: 4, // a mouse or a pen: the press moves the bubble once the pointer has travelled this far with the button held (no hold)
   TAP_MS: 350, TAP_PX: 24, // two taps on the header this close in time and place reset the place
   LIFT_SCALE: 1.02,
 });
@@ -69,6 +70,13 @@ export function clampMove({ area, size, left, top, keep = null }) {
 
 // Two taps on the header close enough in time and in place: the reset gesture. `before` { at, x, y } the first tap or null, `now` the second.
 export const isDoubleTap = (before, now) => Boolean(before) && now.at - before.at <= PLACE.TAP_MS && Math.hypot(now.x - before.x, now.y - before.y) <= PLACE.TAP_PX;
+
+// How a move starts ("The place of the bubble" in docs/design/study-spelling.md). A mouse or a pen (a pointer that can drag with a button held) moves the bubble as soon as it has
+// travelled PLACE.DRAG_PX; a finger (touch, and any other pointer) keeps the long press: held PLACE.HOLD_MS within PLACE.SLOP.
+export const isMousePointer = type => type === 'mouse' || type === 'pen';
+export const startOf = type => (isMousePointer(type) ? { how: 'drag', distance: PLACE.DRAG_PX } : { how: 'hold', ms: PLACE.HOLD_MS, slop: PLACE.SLOP });
+export const dragStarts = (type, dx, dy) => isMousePointer(type) && Math.hypot(dx, dy) >= PLACE.DRAG_PX;
+export const holdBroken = (type, dx, dy) => !isMousePointer(type) && Math.hypot(dx, dy) > PLACE.SLOP;
 
 // A press on these never starts a move: a normal tap works there.
 export const CONTROLS = 'button, a, input, select, textarea, [role="button"], [data-no-move]';

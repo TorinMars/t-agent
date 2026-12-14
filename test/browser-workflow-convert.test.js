@@ -324,3 +324,112 @@ test('the same recording gives the same draft', async () => {
   const b = await convert(example(), { name: 'x' });
   assert.deepEqual(a, b);
 });
+
+// ── Marks, text typed into an editor and the warning about missing input (extension 1.4.0) ──
+const editor = { tag: 'body', role: '', name: '', text: '', selector: '#editor-body', frame: { url: `${HOME}/frame`, selector: '#editor' } };
+const chunk = (r, text, gap = 200) => r.add('input', { target: editor, text, editable: true, input_type: 'insertText' }, gap);
+
+test('a mark starts a new step: nothing is merged across it, and its text is the title (note) of the next step', async () => {
+  const r = recording();
+  const q = r.field('Title');
+  r.add('click', { target: r.btn('New document', '#new'), button: 'left' }, 500);
+  r.add('mark', { source: 'agent', text: 'Fill the form' }, 300);
+  r.add('click', { target: q, button: 'left' }, 300);
+  r.add('input', { target: q, value: 'Plan' }, 200);
+  r.add('input', { target: q, value: 'Plan A' }, 100);
+  r.add('mark', { source: 'user', text: 'Same field again' }, 100);
+  r.add('input', { target: q, value: 'Plan B' }, 100);
+  r.add('click', { target: r.btn('Save', '#save'), button: 'left' }, 500);
+  const { draft } = await convert(r, { name: 'x' });
+  assert.deepEqual(draft.steps.map(s => s.do), ['go', 'click', 'type', 'type', 'click']);
+  assert.equal(draft.steps[1].note, undefined);
+  assert.equal(draft.steps[2].note, 'Fill the form', 'the click that opened the field was dropped and its title moved to the typing');
+  assert.equal(draft.steps[3].note, 'Same field again', 'typing after a mark is a step of its own');
+  assert.equal(draft.steps[4].note, undefined);
+  assert.equal(validateWorkflow({ ...draft, id: undefined }).problems.length, 0);
+  // Without the mark the two typings are one step.
+  const plain = recording();
+  plain.add('click', { target: q, button: 'left' }, 300);
+  plain.add('input', { target: q, value: 'Plan A' }, 100);
+  plain.add('input', { target: q, value: 'Plan B' }, 100);
+  assert.deepEqual((await convert(plain)).draft.steps.map(s => s.do), ['go', 'type']);
+});
+
+test('marks count whoever made them, in any tab, and a mark longer than 200 characters is cut', async () => {
+  const r = recording();
+  r.add('click', { target: r.btn('Open', '#open') }, 300);
+  r.add('mark', { source: 'user', tab: 9, tab_id: 9, text: `  ${'m'.repeat(250)} ` }, 100);
+  r.add('click', { target: r.btn('Next', '#next') }, 300);
+  const user = (await convert(r, { source: 'user' })).draft;
+  assert.equal(user.steps.at(-1).note, 'm'.repeat(200));
+  const agent = (await convert(r, { source: 'agent' }).catch(error => error));
+  assert.equal(agent.code, 'WORKFLOW_RECORDING_EMPTY', 'a mark alone makes no step');
+  // A mark that is the last item changes nothing.
+  const tail = recording();
+  tail.add('click', { target: tail.btn('Open', '#open') }, 300);
+  tail.add('mark', { source: 'agent', text: 'Done' }, 100);
+  assert.deepEqual((await convert(tail)).draft.steps.map(s => s.note), [undefined, undefined]);
+});
+
+test('text typed into an editor is added up into one type step that does not clear the field', async () => {
+  const r = recording();
+  r.add('click', { target: editor, button: 'left' }, 500);
+  chunk(r, 'Hello ');
+  chunk(r, 'world');
+  r.add('input', { target: editor, text: '\u4f60\u597d', editable: true, composition: true, input_type: 'insertCompositionText' }, 300);
+  r.add('key', { key: 'Enter', modifiers: [] }, 300);
+  const { draft } = await convert(r, { name: 'x' });
+  const type = draft.steps.find(s => s.do === 'type');
+  assert.match(type.text, /^{{[a-z_0-9]+}}$/);
+  assert.equal(draft.vars.find(v => v.kind === 'text').default, 'Hello world\u4f60\u597d');
+  assert.equal(type.clear, false, 'an editor holds a document: never cleared');
+  assert.equal(type.submit, true, 'Enter right after typing');
+  assert.equal(draft.steps.filter(s => s.do === 'type').length, 1);
+  assert.equal(draft.steps.some(s => s.do === 'click'), false, 'the click that put the caret there is part of the typing');
+});
+
+test('warning NO_TEXT_INPUT: clicks and a saving request or changed text, but no input, key or paste item at all', async () => {
+  const noInput = () => {
+    const r = recording();
+    r.add('click', { target: r.btn('Save', '#save') }, 500);
+    return r;
+  };
+  const warn = result => result.warnings.filter(w => w.code === 'NO_TEXT_INPUT');
+  const sentence = 'the replay will click but will not type text';
+  // A POST to the page's own origin.
+  const post = noInput();
+  post.add('request', { method: 'POST', url: 'https://acme.example/api/save', req_id: 'r1' });
+  assert.equal(warn(await convert(post)).length, 1);
+  assert.ok(warn(await convert(post))[0].message.includes(sentence));
+  for (const method of ['PUT', 'PATCH']) {
+    const other = noInput();
+    other.add('request', { method, url: 'https://acme.example/api/save', req_id: 'r1' });
+    assert.equal(warn(await convert(other)).length, 1, method);
+  }
+  // Not a read, and not another site.
+  const get = noInput();
+  get.add('request', { method: 'GET', url: 'https://acme.example/api/list', req_id: 'r1' });
+  assert.equal(warn(await convert(get)).length, 0);
+  const elsewhere = noInput();
+  elsewhere.add('request', { method: 'POST', url: 'https://metrics.example/collect', req_id: 'r1' });
+  assert.equal(warn(await convert(elsewhere)).length, 0);
+  // Changed text in the DOM.
+  const text = noInput();
+  text.add('dom', { summary: { added: 0, removed: 0, attrs: 0, text: 3 }, appeared: [] }, 600);
+  assert.equal(warn(await convert(text)).length, 1);
+  const noText = noInput();
+  noText.add('dom', { summary: { added: 2, removed: 0, attrs: 1 }, appeared: [] }, 600);
+  assert.equal(warn(await convert(noText)).length, 0, 'no text changed');
+  // Any input, key or paste item makes it quiet.
+  for (const [kind, data] of [['input', { target: { tag: 'body', selector: 'body' }, text: 'x', editable: true }], ['key', { key: 'Backspace', modifiers: [] }], ['paste', { text: 'x', target: { tag: 'body', selector: 'body' } }]]) {
+    const typed = noInput();
+    typed.add('request', { method: 'POST', url: 'https://acme.example/api/save', req_id: 'r1' });
+    typed.add(kind, data, 300);
+    assert.equal(warn(await convert(typed)).length, 0, kind);
+  }
+  // No click: nothing to warn about.
+  const onlyNav = recording();
+  onlyNav.add('nav', { from: HOME, to: 'https://acme.example/next', transition: 'navigation' }, 500);
+  onlyNav.add('request', { method: 'POST', url: 'https://acme.example/api/save', req_id: 'r1' });
+  assert.equal(warn(await convert(onlyNav)).length, 0);
+});

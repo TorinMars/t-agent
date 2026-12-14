@@ -1,0 +1,27 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Recording editor</title>
+<style>body{margin:8px}iframe{display:block;width:600px;height:140px;border:1px solid #888;margin-bottom:8px}[role=menu]{border:1px solid #444;padding:4px;width:160px}</style></head>
+<body>
+<!-- An online editor for the recording tests: the input target is a contentEditable body in a same-origin iframe, there at the start (#editor) or added later (#late). -->
+<iframe id="editor" class="office-iframe-textinputeventtarget" src="/record-editor-frame.html" title="Editor"></iframe>
+<iframe id="fields" src="/record-editor-fields.html" title="Fields" style="height:40px"></iframe>
+<button id="add-editor" type="button">Add editor</button>
+<div id="slot"></div>
+<div id="menu-slot"></div>
+<script>
+  document.getElementById('add-editor').addEventListener('click', () => {
+    const frame = document.createElement('iframe');
+    frame.id = 'late';
+    frame.className = 'office-iframe-textinputeventtarget';
+    frame.title = 'Late editor';
+    frame.src = '/record-editor-frame.html?draw=1';
+    document.getElementById('slot').append(frame);
+  });
+  // A menu that opens by itself (called by the test, so no click or key of the person comes with it).
+  window.openMenu = () => {
+    const menu = document.createElement('div');
+    menu.setAttribute('role', 'menu');
+    menu.innerHTML = '<div role="menuitem">Bold</div><div role="menuitem">Italic</div>';
+    document.getElementById('menu-slot').replaceChildren(menu);
+  };
+</script>
+</body></html>

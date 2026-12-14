@@ -7,7 +7,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const readline = require('node:readline');
-const { parseItemFilter, filterLines, parseRequestOptions, mergeRequests, QueryError } = require('../lib/browser-recording-query');
+const { parseItemFilter, filterLines, parseRequestOptions, mergeRequests, decodePostData, DECODE_MAX_BYTES, QueryError } = require('../lib/browser-recording-query');
 const { buildReplayHtml } = require('../lib/browser-recording-replay');
 
 const OPEN_TIMEOUT_MS = 45_000; // until the answer starts; reading it has no time limit
@@ -115,11 +115,28 @@ function createRecordCommands({ send, readJson, failureOf, networkFailure, CliEr
     return `${tab}${pad(entry.req_id, 8)} ${pad(entry.method || '', 6)} ${pad(status, 4, true)} ${pad(entry.type || '', 9)} ${pad(size, 7, true)} ${pad(duration, 7, true)}${body}${marks.length ? ` (${marks.join(', ')})` : ''}  ${entry.url || ''}`;
   }
 
+  // The decoded body under its request line (with --decode): the JSON, indented.
+  const decodedLines = entry => (entry.request && entry.request.post_data_decoded !== undefined
+    ? JSON.stringify(entry.request.post_data_decoded, null, 2).split('\n').map(line => `    ${line}`)
+    : []);
   const REQUEST_FILTERS = ['type', 'url', 'status', 'tab', 'limit', 'offset'];
+  // --decode: the body each request sent, as fields and values (a form, JSON, JSON inside a field), in `request.post_data_decoded`.
+  function decodeRequests(list, maxBytes) {
+    for (const entry of list) {
+      const decoded = entry.request && typeof entry.request === 'object' ? decodePostData(entry.request, maxBytes) : undefined;
+      if (decoded !== undefined) entry.request = { ...entry.request, post_data_decoded: decoded };
+    }
+  }
   const requests = {
-    values: ['output', ...REQUEST_FILTERS], bools: ['all', 'force'],
+    values: ['output', 'max-body', ...REQUEST_FILTERS], bools: ['all', 'force', 'decode'],
     async run(ctx, flags, positional) {
-      if (positional.length !== 1) throw usage('Usage: tcli browser record requests <id> [--all] [--type T] [--url U] [--status S] [--tab T] [--limit N] [--offset N] [-o file.jsonl] [--json]');
+      if (positional.length !== 1) throw usage('Usage: tcli browser record requests <id> [--all] [--type T] [--url U] [--status S] [--tab T] [--limit N] [--offset N] [--decode [--max-body N]] [-o file.jsonl] [--json]');
+      if (flags['max-body'] !== undefined && !flags.decode) throw usage('--max-body needs --decode (it cuts each long string of the decoded body)');
+      let maxBody = DECODE_MAX_BYTES;
+      if (flags['max-body'] !== undefined) {
+        if (!/^\d+$/.test(String(flags['max-body']))) throw usage('--max-body must be a whole number of bytes');
+        maxBody = Number(flags['max-body']);
+      }
       const query = { ...Object.fromEntries(REQUEST_FILTERS.map(name => [name, flags[name]])), all: flags.all ? true : undefined };
       const options = checked(() => parseRequestOptions(query));
       const file = outputFile(ctx, flags);
@@ -136,6 +153,7 @@ function createRecordCommands({ send, readJson, failureOf, networkFailure, CliEr
         result = await mergeRequests(linesOf(await open(ctx, `/browser/recordings/${id}/items`)), options);
       }
       if (options.tab !== null) result.requests = result.requests.filter(entry => entry.tab_id === options.tab); // a T-Agent before --tab
+      if (flags.decode) decodeRequests(result.requests, maxBody);
       const jsonLines = result.requests.map(entry => JSON.stringify(entry));
       if (file) {
         const size = await toFile(file, target => writeLines(target, jsonLines));
@@ -144,7 +162,7 @@ function createRecordCommands({ send, readJson, failureOf, networkFailure, CliEr
       }
       if (flags.json) { await writeLines(ctx.stdout, jsonLines); return EXIT.ok; }
       const withTab = new Set(result.requests.map(entry => entry.tab_id)).size > 1;
-      const lines = result.requests.length ? result.requests.map(entry => requestText(entry, { withTab })) : ['No requests match (the recording may have none: record start without --no-network)'];
+      const lines = result.requests.length ? result.requests.flatMap(entry => [requestText(entry, { withTab }), ...decodedLines(entry)]) : ['No requests match (the recording may have none: record start without --no-network)'];
       if (result.left_out) lines.push(`(${result.left_out} static files left out: --all keeps them)`);
       if (result.requests.length) lines.push('Headers and bodies: --json or -o file.jsonl');
       ctx.out(lines.join('\n'));
@@ -166,7 +184,7 @@ function createRecordCommands({ send, readJson, failureOf, networkFailure, CliEr
 
   // record export <id> --html file (or -o file.html): the pictures of a recording made with --frames and the action each follows, in one
   // self-contained page ("Pictures of a recording" in docs/design/browser-extension.md). GIF is not built in (it would need a JPEG decoder).
-  const STEP_KINDS = 'frame,click,input,change,submit,key,hover,scroll,nav';
+  const STEP_KINDS = 'frame,click,input,change,submit,key,paste,mark,dom,hover,scroll,nav';
   const exportRecording = {
     values: ['output', 'html', 'gif'], bools: ['force'],
     async run(ctx, flags, positional) {

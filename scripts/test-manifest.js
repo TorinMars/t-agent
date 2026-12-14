@@ -4,6 +4,7 @@
 // Paths are repository paths with "/"; globs know `*` (not across "/"), `**`, `?` and `{a,b}`.
 
 const H = 'scripts/h5-shell/';
+const T = 'extensions/chrome/test/';
 
 module.exports = {
   // Time limits in seconds, by kind of file. `--timeout <s>` overrides them all; `fileTimeouts` and `expensive[].timeout` name one file.
@@ -65,6 +66,28 @@ module.exports = {
     { globs: ['db/schema.sql', 'db/index.js'], kinds: ['unit', 'browser'], reason: 'the database changed' },
     { globs: ['server.js'], kinds: ['unit', 'browser'], reason: 'the server entry changed' },
     { globs: ['scripts/run-tests.js', 'scripts/test-manifest.js', 'scripts/test-select.js', 'scripts/test-watchdog.cjs'], kinds: ['unit', 'browser'], reason: 'the test runner itself changed' },
+  ],
+
+  // The tests of the Chrome extension, `extensions/chrome/test/*.test.cjs`. They are not unit tests of test/ (the runner takes them by name:
+  // `npm run test:quick -- extensions/chrome/test/<file>.test.cjs`), so `test:changed` selects them here: a changed test file selects itself, and a
+  // changed source file selects the tests listed for it (`sources` and `tests` are globs). A source of the extension that a test of test/ names or
+  // requires is selected through that test as for any file; list here the ones only these tests reach.
+  extensionTests: [
+    { name: 'keys', sources: ['extensions/chrome/keys.js'], tests: [T + 'keys.test.cjs', T + 'input-real.test.cjs'] },
+    { name: 'frames', sources: ['extensions/chrome/frames.js'], tests: [T + 'frames.test.cjs'] },
+    { name: 'actions', sources: ['extensions/chrome/actions.js'], tests: [T + 'actions.test.cjs', T + 'dialog.test.cjs'] },
+    { name: 'capture', sources: ['extensions/chrome/capture.js'], tests: [T + 'worker.test.cjs', T + 'gate.test.cjs'] },
+    { name: 'downloads', sources: ['extensions/chrome/downloads.js'], tests: [T + 'downloads.test.cjs'] },
+    { name: 'gate', sources: ['extensions/chrome/gate.js', 'extensions/chrome/wire.js'], tests: [T + 'gate.test.cjs', T + 'gate-approvals.test.cjs'] },
+    { name: 'panel', sources: ['extensions/chrome/{sidepanel,popup,options}.{js,html}', 'extensions/chrome/{sidepanel,ui}.css'], tests: [T + 'sidepanel.test.cjs'] },
+    { name: 'overlay', sources: ['extensions/chrome/overlay.js'], tests: [T + 'overlay.test.cjs'] },
+    { name: 'site', sources: ['extensions/chrome/site.js', 'extensions/chrome/psl-data.js'], tests: [T + 'site.test.cjs'] },
+    { name: 'steps', sources: ['extensions/chrome/steps.js'], tests: [T + 'steps.test.cjs'] },
+    { name: 'risk', sources: ['extensions/chrome/risk*.js'], tests: [T + 'risk.test.cjs', T + 'approvals.test.cjs'] },
+    { name: 'redact', sources: ['extensions/chrome/redact-vectors.json'], tests: [T + 'redact.test.cjs'] },
+    { name: 'page recorder', sources: ['extensions/chrome/page.js'], tests: [T + 'page.test.cjs', T + 'input-real.test.cjs', T + 'record-input-real.test.cjs', T + 'record-window.test.cjs'] },
+    { name: 'worker', sources: ['extensions/chrome/background.js'], tests: [T + 'worker.test.cjs', T + 'frames.test.cjs', T + 'record-input-real.test.cjs', T + 'record-window.test.cjs'] },
+    { name: 'fixture pages', sources: ['extensions/chrome/test/pages/**'], tests: [T + 'extension.test.cjs', T + 'actions.test.cjs', T + 'input-real.test.cjs', T + 'record-input-real.test.cjs', T + 'risk.test.cjs'] },
   ],
 
   // Changed files that no test can be affected by.

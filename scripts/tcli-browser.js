@@ -79,6 +79,7 @@ Commands                                   help topic
   net start|stop|list|get                  network
   fetch <url>                              network
   record start|stop|list|show|items        record
+  record mark "<text>"                     record
   record requests|export|rm                record
   download wait|list|get                   downloads
   workflow list|show|make|save|rm          workflow
@@ -978,6 +979,15 @@ function createBrowserGroup(h) {
       async run(ctx, flags, positional) {
         if (positional.length !== 1) throw usage('Usage: tcli browser record show <id>');
         return print(ctx, flags, await request(ctx.relay(), 'GET', `/browser/recordings/${encodeURIComponent(positional[0])}`), summaryText);
+      },
+    },
+    mark: {
+      async run(ctx, flags, positional) {
+        if (positional.length !== 1) throw usage('Usage: tcli browser record mark "<text>" [--tab T]');
+        const text = String(positional[0]).replace(/\s+/g, ' ').trim();
+        if (!text) throw usage('A mark needs a text: tcli browser record mark "<text>"');
+        if ([...text].length > 200) throw usage('A mark is at most 200 characters');
+        return print(ctx, flags, await cmd(ctx, 'record.mark', { ...common(flags), text }, { timeoutMs: timeoutOf(flags) }), answer => `Marked ${answer.recording_id} (item ${answer.seq}): ${oneLine(answer.text, 80)}`);
       },
     },
     items: records.items,

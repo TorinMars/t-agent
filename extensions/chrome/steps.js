@@ -35,7 +35,7 @@ export function stepOf(method, p, info) {
       if (p.action === 'back' || p.action === 'forward' || p.action === 'reload') return { key: 'tabs.navigate.' + p.action, args: {} };
       return { key: 'tabs.navigate.go', args: { site: site(p.url) } };
     case 'tabs.close': case 'tabs.activate': case 'page.wait': case 'page.screenshot': case 'page.console': case 'page.eval':
-    case 'input.scroll': case 'record.start': case 'record.stop': case 'net.start': case 'net.stop': case 'downloads.list':
+    case 'input.scroll': case 'record.start': case 'record.stop': case 'record.mark': case 'net.start': case 'net.stop': case 'downloads.list':
     case 'downloads.wait': case 'tabs.list': case 'tabs.reveal': case 'debug.detach':
       return { key: method, args: {} };
     case 'page.snapshot': case 'page.query': return { key: 'page.read', args: {} };
@@ -87,6 +87,7 @@ const NOW = {
   'net.read': () => 'Reading the network log',
   'record.start': () => 'Starting a recording',
   'record.stop': () => 'Stopping the recording',
+  'record.mark': () => 'Marking the recording',
   'input.click': a => `Clicking ${quoted(a.name)}`,
   'input.click.plain': () => 'Clicking on the page',
   'input.type': a => `Typing into ${quoted(a.name)}`,

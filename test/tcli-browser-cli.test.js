@@ -939,3 +939,104 @@ test('snapshot marks the focused element and says where the caret is; without a 
     assert.equal(JSON.parse((await on(['snapshot', '--json'])).out).elements.length, 0);
   } finally { fake.close(); }
 });
+
+// Extension 1.4.0 ("Marks" and "Recording keyboard input" in docs/design/browser-extension.md): record mark, and record requests --decode.
+test('record mark: one line for the recording of the terminal\'s tab; the checks run before anything is sent; an older extension is told to update', async () => {
+  const { fake, browserId } = await newExtension('Mark Chrome', { features: [...FEATURES, 'snapshot.diff', ...NEW_FEATURES, 'record.input', 'record.mark'] });
+  try {
+    const on = args => run([...args, '--browser', browserId]);
+    const sent = () => fake.commands.at(-1);
+    behaviour['record.mark'] = params => ({ recording_id: 'rec_kz9_abcd', tab_id: 11, seq: 12, at: 1, text: params.text });
+    const marked = await on(['record', 'mark', '  Open  the\n menu ', '--tab', '11']);
+    assert.equal(marked.code, 0, marked.err);
+    assert.equal(marked.out.trim(), 'Marked rec_kz9_abcd (item 12): Open the menu');
+    assert.deepEqual(sent().params, { tab_id: 11, text: 'Open the menu' });
+    assert.equal(JSON.parse((await on(['record', 'mark', 'x', '--json'])).out).seq, 12);
+    // Chinese text goes through unchanged.
+    await on(['record', 'mark', '\u70b9\u51fb\u4fdd\u5b58']);
+    assert.equal(sent().params.text, '\u70b9\u51fb\u4fdd\u5b58');
+    const count = fake.commands.length;
+    for (const args of [['record', 'mark'], ['record', 'mark', ''], ['record', 'mark', '   '], ['record', 'mark', 'a', 'b'], ['record', 'mark', 'x'.repeat(201)]]) {
+      const bad = await on(args);
+      assert.equal(bad.code, 1, args.join(' '));
+      assert.match(bad.err, /record mark|at most 200/);
+    }
+    assert.equal((await on(['record', 'mark', 'x'.repeat(200)])).code, 0);
+    assert.equal(fake.commands.length, count + 1, 'the refused marks sent nothing');
+    assert.match((await run(['help', 'record'])).out, /record mark "<text>"/);
+  } finally { delete behaviour['record.mark']; fake.close(); }
+  const old = await newExtension('Old Chrome', { features: FEATURES, methods: require('../services/browser-bridge').METHODS.filter(method => method !== 'record.mark') });
+  try {
+    const refused = await run(['record', 'mark', 'x', '--browser', old.browserId]);
+    assert.equal(refused.code, 1);
+    assert.match(refused.err, /does not support record\.mark; update it/);
+    assert.equal(old.fake.commands.length, 0);
+  } finally { old.fake.close(); }
+});
+
+test('record requests --decode: forms, JSON and JSON in a field become fields; long strings are cut; what cannot be read stays', async () => {
+  const { fake: source } = await newExtension('Decode Chrome');
+  test.after(() => source.close());
+  const mb = JSON.stringify({ doc: { id: 7, body: JSON.stringify({ ops: [{ insert: 'Hello' }], deep: JSON.stringify({ level: 3 }) }) } });
+  const form = `mb=${encodeURIComponent(mb)}&sl=${encodeURIComponent('[1,2]')}&name=${encodeURIComponent('Plan \u4f60\u597d')}&name=second`;
+  source.event('record.items', { recording_id: 'rec_dec_abcd', items: [
+    { seq: 1, at: 1000, kind: 'request', tab_id: 11, req_id: 'd1', method: 'POST', url: 'https://docs.test/save', type: 'XHR', status: 0 },
+    { seq: 2, at: 1010, kind: 'response', tab_id: 11, req_id: 'd1', method: 'POST', url: 'https://docs.test/save', type: 'XHR', status: 200,
+      request: { headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' }, post_data: form }, response: { headers: {}, body: '{}' } },
+    { seq: 3, at: 1020, kind: 'request', tab_id: 11, req_id: 'd2', method: 'POST', url: 'https://docs.test/json', type: 'Fetch', status: 0 },
+    { seq: 4, at: 1030, kind: 'response', tab_id: 11, req_id: 'd2', method: 'POST', url: 'https://docs.test/json', type: 'Fetch', status: 200,
+      request: { headers: { 'content-type': 'application/json' }, post_data: JSON.stringify({ list: [JSON.stringify({ a: 1 }), 'plain'], long: 'z'.repeat(50), token: 'secret-value-here' }) }, response: { headers: {}, body: '{}' } },
+    { seq: 5, at: 1040, kind: 'request', tab_id: 11, req_id: 'd3', method: 'POST', url: 'https://docs.test/raw', type: 'XHR', status: 0 },
+    { seq: 6, at: 1050, kind: 'response', tab_id: 11, req_id: 'd3', method: 'POST', url: 'https://docs.test/raw', type: 'XHR', status: 200,
+      request: { headers: { 'content-type': 'text/plain' }, post_data: 'just some words, not a form' }, response: { headers: {}, body: '{}' } },
+    { seq: 7, at: 1060, kind: 'request', tab_id: 11, req_id: 'd4', method: 'POST', url: 'https://docs.test/cut', type: 'XHR', status: 0 },
+    { seq: 8, at: 1070, kind: 'response', tab_id: 11, req_id: 'd4', method: 'POST', url: 'https://docs.test/cut', type: 'XHR', status: 200,
+      request: { headers: { 'content-type': 'application/json' }, post_data: '{"a":"half of a documen', post_data_truncated: true }, response: { headers: {}, body: '{}' } },
+  ] });
+  await new Promise(resolve => setTimeout(resolve, 50));
+  const json = async extra => {
+    const result = await run(['record', 'requests', 'rec_dec_abcd', '--json', ...extra]);
+    assert.equal(result.code, 0, result.err);
+    return result.out.trim().split('\n').map(line => JSON.parse(line));
+  };
+  const plain = await json([]);
+  assert.equal(plain[0].request.post_data_decoded, undefined, 'without --decode nothing is added');
+  const decoded = await json(['--decode']);
+  assert.equal(decoded[0].request.post_data, form, 'post_data stays next to it');
+  assert.deepEqual(decoded[0].request.post_data_decoded, {
+    mb: { doc: { id: 7, body: { ops: [{ insert: 'Hello' }], deep: { level: 3 } } } },
+    sl: [1, 2],
+    name: ['Plan \u4f60\u597d', 'second'],
+  });
+  assert.deepEqual(decoded[1].request.post_data_decoded, { list: [{ a: 1 }, 'plain'], long: 'z'.repeat(50), token: '<redacted:17>' }, 'a secret key is hidden again');
+  assert.equal(decoded[2].request.post_data_decoded, undefined, 'plain text stays as it is');
+  assert.equal(decoded[2].request.post_data, 'just some words, not a form');
+  assert.equal(decoded[3].request.post_data_decoded, undefined, 'a body cut by the recording cannot be parsed and stays');
+  // --max-body cuts every long string, in bytes.
+  const cut = await json(['--decode', '--max-body', '10']);
+  assert.equal(cut[1].request.post_data_decoded.long, `${'z'.repeat(10)}… (50 bytes)`);
+  assert.equal(cut[0].request.post_data_decoded.mb.doc.body.ops[0].insert, 'Hello');
+  // The depth stops at 4 levels: a JSON string inside is then plain text.
+  const nested = [1, 2, 3, 4, 5].reduce(inner => JSON.stringify({ n: inner }), 'end');
+  source.event('record.items', { recording_id: 'rec_dec_abcd', items: [
+    { seq: 9, at: 1080, kind: 'response', tab_id: 11, req_id: 'd5', method: 'POST', url: 'https://docs.test/deep', type: 'XHR', status: 200, request: { headers: { 'content-type': 'application/json' }, post_data: nested }, response: { headers: {}, body: '{}' } },
+  ] });
+  await new Promise(resolve => setTimeout(resolve, 50));
+  const deep = (await json(['--decode', '--url', '/deep'])).at(-1).request.post_data_decoded;
+  assert.equal(typeof deep.n.n.n.n, 'string', 'the fifth level is text');
+  // Human output: the decoded body under its line. A file keeps the field too.
+  const human = (await run(['record', 'requests', 'rec_dec_abcd', '--decode', '--url', '/save'])).out;
+  assert.match(human, /^r?d1\s+POST\s+200 XHR/m);
+  assert.match(human, /\n {6}"mb": \{/);
+  assert.match(human, /"insert": "Hello"/);
+  const saved = await run(['record', 'requests', 'rec_dec_abcd', '--decode', '--url', '/save', '-o', 'decoded.jsonl']);
+  assert.equal(saved.code, 0, saved.err);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(work, 'decoded.jsonl'), 'utf8')).request.post_data_decoded.sl[1], 2);
+  // Checks.
+  assert.equal((await run(['record', 'requests', 'rec_dec_abcd', '--max-body', '5'])).code, 1, '--max-body needs --decode');
+  assert.equal((await run(['record', 'requests', 'rec_dec_abcd', '--decode', '--max-body', 'ten'])).code, 1);
+  // The same against an older T-Agent that has no requests route.
+  const current = await json(['--decode']);
+  olderServer = true;
+  try { assert.deepEqual(await json(['--decode']), current, 'tcli merges and decodes itself when T-Agent cannot'); } finally { olderServer = false; }
+});

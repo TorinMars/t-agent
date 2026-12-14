@@ -35,7 +35,7 @@ const AGENTS = ['claude'];
 // Commands that never read or act on a page: they may come without a session (the bridge's tab care, the desktop window, the tab list).
 const SESSIONLESS = new Set(['tabs.reveal', 'tabs.list']);
 // Commands that only read (they never wait in the queue). Everything else acts and takes the tab's queue ("The checks of a command" in docs/design/browser-permissions.md).
-const READS = new Set(['page.snapshot', 'page.query', 'page.wait', 'page.screenshot', 'page.console', 'net.start', 'net.stop', 'net.list', 'net.get', 'record.start', 'record.stop', 'debug.detach', 'tabs.activate', 'downloads.list', 'downloads.wait']);
+const READS = new Set(['page.snapshot', 'page.query', 'page.wait', 'page.screenshot', 'page.console', 'net.start', 'net.stop', 'net.list', 'net.get', 'record.start', 'record.stop', 'record.mark', 'debug.detach', 'tabs.activate', 'downloads.list', 'downloads.wait']);
 export const isRead = (method, p = {}) => READS.has(method) || method === 'page.dialog' && (p.action === undefined || p.action === 'status');
 // T-Agent's own tab care and the desktop window need no session.
 export const isSessionless = (method, p = {}) => SESSIONLESS.has(method) || method === 'tabs.close' && p.auto === true;

@@ -291,3 +291,16 @@ test('runPrompt: only changed inputs, POSIX quoting, double quotes removed from 
   const { service } = store();
   assert.equal(service.runPrompt(workflow, {}), runPrompt(workflow, {}));
 });
+
+test('warnings: a short list of sentences is kept, an empty one is not stored, a long or odd one is refused', () => {
+  const sentence = 'This recording has clicks and a request that saves something, but no typing, key or paste: the replay will click but will not type text';
+  assert.deepEqual(validateWorkflow({ ...EXAMPLE, warnings: [sentence] }).workflow.warnings, [sentence]);
+  for (const empty of [undefined, []]) {
+    const { workflow, problems } = validateWorkflow({ ...EXAMPLE, warnings: empty });
+    assert.deepEqual(problems, []);
+    assert.equal('warnings' in workflow, false, 'no field when there is no warning');
+  }
+  assert.ok(validateWorkflow({ ...EXAMPLE, warnings: ['x'.repeat(301)] }).problems.some(item => item.field === 'warnings[0]'));
+  assert.ok(validateWorkflow({ ...EXAMPLE, warnings: ['a', 'b', 'c', 'd', 'e', 'f'] }).problems.some(item => item.field === 'warnings'));
+  assert.ok(validateWorkflow({ ...EXAMPLE, warnings: 'text' }).problems.some(item => item.field === 'warnings'));
+});

@@ -677,6 +677,28 @@ test('selection: tests that name the file by path or base name, but not as the t
   assert.deepEqual(pick(['public/js/loader.js']).unit, ['test/reads-base.test.js'], 'myloader.js does not name loader.js');
 });
 
+test('selection: the tests of the Chrome extension are selected by the file they test, and a changed one selects itself', () => {
+  const T = 'extensions/chrome/test/';
+  const files = ['extensions/chrome/keys.js', 'extensions/chrome/page.js', 'extensions/chrome/orphan.js', `${T}keys.test.cjs`, `${T}page.test.cjs`, `${T}input-real.test.cjs`];
+  const manifest = {
+    ...emptyManifest(),
+    extensionTests: [
+      { name: 'keys', sources: ['extensions/chrome/keys.js'], tests: [`${T}keys.test.cjs`, `${T}input-real.test.cjs`] },
+      { name: 'page', sources: ['extensions/chrome/page.js'], tests: [`${T}page.test.cjs`] },
+    ],
+  };
+  const pickExt = changed => select.selectChanged({ files, changed, manifest, readText: () => '' });
+  const keys = pickExt(['extensions/chrome/keys.js']);
+  assert.deepEqual([...keys.unit.keys()].sort(), [`${T}input-real.test.cjs`, `${T}keys.test.cjs`]);
+  assert.equal(keys.full.unit, null, 'no FULL RUN for a file the manifest names');
+  assert.match(keys.unit.get(`${T}keys.test.cjs`)[0], /extension tests keys: extensions\/chrome\/keys\.js/);
+  assert.deepEqual([...pickExt([`${T}page.test.cjs`]).unit.keys()], [`${T}page.test.cjs`]);
+  assert.deepEqual([...pickExt([`${T}gone.test.cjs`]).unit.keys()], [], 'a deleted test selects nothing');
+  assert.notEqual(pickExt(['extensions/chrome/orphan.js']).full.unit, null, 'a source that no test reaches is still a FULL RUN');
+  const dead = select.checkAreaCoverage({ files, manifest: { ...manifest, extensionTests: [{ name: 'x', sources: ['extensions/chrome/nothing.js'], tests: [`${T}nothing.test.cjs`] }] } });
+  assert.deepEqual(dead.deadGlobs, ['x extension tests: extensions/chrome/test/nothing.test.cjs', 'x extension sources: extensions/chrome/nothing.js']);
+});
+
 test('selection: an area selects its browser scripts, shell-wide selects all of them', () => {
   const a = pick(['scripts/h5-shell/Attention.jsx']);
   assert.deepEqual(a.browser, ['scripts/test-h5-attention-browser.cjs', 'scripts/test-h5-attention-calendar-browser.cjs']);

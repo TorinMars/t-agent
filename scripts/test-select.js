@@ -55,6 +55,8 @@ function listFiles(root) {
 
 const isUnitTest = rel => /^test\/[^/]+\.test\.js$/.test(rel);
 const isBrowserScript = rel => /^scripts\/test-[^/]+-browser\.cjs$/.test(rel);
+// A test of the Chrome extension (`manifest.extensionTests`): run by name, selected as a unit test.
+const isExtensionTest = rel => /^extensions\/chrome\/test\/[^/]+\.test\.cjs$/.test(rel);
 function testFiles(files) {
   return { unit: files.filter(isUnitTest).sort(), browser: files.filter(isBrowserScript).sort() };
 }
@@ -157,6 +159,10 @@ function selectChanged({ files, changed, manifest, readText, loads = null }) {
       if (fileSet.has(file)) add(kindOf(file), file, 'the test file itself changed');
       continue;
     }
+    if (isExtensionTest(file)) {
+      if (fileSet.has(file)) add('unit', file, 'the test file itself changed');
+      continue;
+    }
     const full = manifest.fullRun.find(rule => matchesAny(file, rule.globs));
     if (full) {
       for (const kind of full.kinds) fullRun(kind, `${file}: ${full.reason}`);
@@ -203,6 +209,13 @@ function selectChanged({ files, changed, manifest, readText, loads = null }) {
       }
       if (manifest.expensive.some(entry => matchesAny(file, entry.inputs))) covered = true;
     }
+    if (!isDoc) {
+      for (const entry of manifest.extensionTests || []) {
+        if (!matchesAny(file, entry.sources)) continue;
+        covered = true;
+        for (const test of files) if (isExtensionTest(test) && matchesAny(test, entry.tests)) add('unit', test, `extension tests ${entry.name}: ${file}`);
+      }
+    }
     if (!covered && !isDoc) {
       const page = manifest.pageRoots.some(prefix => file.startsWith(prefix));
       const reason = `${file}: no test reaches it and no area covers it`;
@@ -228,6 +241,10 @@ function checkAreaCoverage({ files, manifest }) {
     for (const glob of area.sources) if (!files.some(file => matchesGlob(file, glob))) deadGlobs.push(`${area.name} sources: ${glob}`);
   }
   for (const glob of manifest.shellWide) if (!files.some(file => matchesGlob(file, glob))) deadGlobs.push(`shell-wide: ${glob}`);
+  for (const entry of manifest.extensionTests || []) {
+    for (const glob of entry.tests) if (!files.some(file => isExtensionTest(file) && matchesGlob(file, glob))) deadGlobs.push(`${entry.name} extension tests: ${glob}`);
+    for (const glob of entry.sources) if (!files.some(file => matchesGlob(file, glob))) deadGlobs.push(`${entry.name} extension sources: ${glob}`);
+  }
   return { uncoveredScripts, uncoveredSources, deadGlobs };
 }
 

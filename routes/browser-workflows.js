@@ -15,7 +15,7 @@ const { WorkflowError, WORKFLOW_ID, RUN_ID, VAR_NAME, LIMITS } = require('../lib
 const { BridgeError } = require('../services/browser-bridge');
 
 const BODY_LIMIT = '64kb'; // a workflow is at most 32 KiB; the rest is room for the envelope
-const RECORDING_KINDS = 'click,input,change,submit,key,nav';
+const RECORDING_KINDS = 'click,input,change,submit,key,nav,mark,paste,request,dom';
 const ACTION_KINDS = ['click', 'input', 'change', 'key', 'submit'];
 const SOURCES = ['user', 'agent', 'all'];
 const RECORDINGS_LIMIT = 50;
@@ -106,6 +106,9 @@ function createCore(deps = {}) {
       source: converted.draft.source || { recording_id: id, engine: engine().name.slice(0, 60), at: Number.isFinite(started) ? started : Date.now() },
     };
     const warnings = Array.isArray(converted.warnings) ? converted.warnings : [];
+    // The warnings that stay with the workflow (`workflow show` repeats them): what a replay will not do.
+    const kept = warnings.filter(item => item && item.code === 'NO_TEXT_INPUT' && typeof item.message === 'string').map(item => item.message.slice(0, 300));
+    if (kept.length) draft.warnings = kept;
     const stats = converted.stats || {};
     if (dry) return { saved: false, workflow: { ...draft, id: null }, texts: texts(draft), warnings, stats, name: suggested };
     const { workflow } = workflows().save(draft, { by: by() });

@@ -137,7 +137,7 @@ export function openWorkflowRun(ui, options) {
 // `pointerdown` a finger (about 100 ms before the click), `focusin` the keyboard. The terminal's dialogs open from the terminal itself (a long press
 // opens the copy view, a pasted or dropped file the upload), the image button, the saved commands (Paste text) and the session menus (Copy text).
 const OPENERS = [
-  ['#h5-tasks-settings, #h5-nav-settings, #h5-bnav-settings', SettingsDrawer],
+  ['#h5-nav-settings, #h5-bnav-settings', SettingsDrawer],
   ['#h5-attention, #h5-nav-attention, #h5-bnav-attention', AttentionPanel],
   ['#h5-bnav, #h5-nav-attention', NeedsScreen],
   ['#h5-design, #h5-commands-docs, #h5-files-design', DesignSheet],

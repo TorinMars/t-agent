@@ -39,11 +39,7 @@
   // Kept in this browser (docs/design/shared-page-state.md, "Key audit"): `source`, `task:<source>` and `terminal:<source>:<task>` say which session this
   // window opens at start (they decide the first requests before any answer, and the session last looked at anywhere is the top of the shared Recent
   // list), the terminal width (the screen's size) and its one-time hint (this device's gesture). The person's own choices are the shared page state's.
-  // In a pane of the multi-column view (scripts/h5-shell/pane.mjs) what this view shows is kept per pane (`pane:<id>:h5-...`); the keys in SHARED_KEYS stay
-  // one for the device. See "Pane mode" in docs/design/page-shell-and-columns.md for the list.
-  const PANE = window.H5Pane || null;
-  const SHARED_KEYS = new Set(['terminal-width-noted']);
-  const storeKey = key => (PANE && !SHARED_KEYS.has(key) ? PANE.key(`h5-${key}`) : `h5-${key}`);
+  const storeKey = key => `h5-${key}`;
   // Through the registry of browser storage (public/js/local-keys.js), where each of these keys is declared with its reason.
   const LocalKeys = window.TALocalKeys || { get: () => null, set: () => false };
   const store = {
@@ -577,7 +573,7 @@
   // that match no task shown here (a hidden or offline device, a task not visible here) are kept in their places when a new order is saved.
   // An older server answers 404: then the list keeps today's order (each device after the other) and offers no sorting.
   const ORDER_URL = '/api/task-order';
-  const ORDER_POLL_MS = 30000; // while the list is shown and the page visible; in a pane of the multi-column view every read is at most this often
+  const ORDER_POLL_MS = 30000; // while the list is shown and the page visible
   // `known`: an order was read (sorting is offered only then: a save is the whole order, and one made without it would drop the keys of other devices).
   // `seq`: raised by each move, so a read that was on its way meanwhile is dropped. `deferred`: an answer that came during a drag, applied when it ends.
   const taskOrder = { supported: false, known: false, order: [], updatedAt: null, seq: 0, saving: 0, readAt: 0, pending: null, dragging: false, deferred: null };
@@ -598,7 +594,6 @@
   // is applied at once, also under an open menu (its actions look at the order when they run); during a drag it waits for the drop.
   function loadOrder() {
     if (taskOrder.pending) return taskOrder.pending;
-    if (PANE && taskOrder.readAt && Date.now() - taskOrder.readAt < ORDER_POLL_MS) return Promise.resolve();
     const seq = taskOrder.seq;
     taskOrder.readAt = Date.now();
     const pending = taskOrder.pending = (async () => {
@@ -899,9 +894,9 @@
   }
   // The lists the person opened are a list choice of the shared page state (`h5-tasks-expanded`, "List choices" in docs/design/shared-page-state.md): the same on every
   // device and after a reload. `persistExpanded` writes the set when it changed (called by `renderTasks`); `followExpanded` takes what the state says, the first time,
-  // the shown task's list (opened by `selectTask`) is kept besides, and a change made elsewhere afterwards is taken as it is. A pane of the multi-column view keeps its own.
+  // the shown task's list (opened by `selectTask`) is kept besides, and a change made elsewhere afterwards is taken as it is.
   const EXPANDED_KEY = 'h5-tasks-expanded';
-  const sharesExpanded = Boolean(PageState && !PANE);
+  const sharesExpanded = Boolean(PageState);
   let expandedSig = null; // what the state and this page agree on; null until the first read
   let expandedAnswered = false; // the server's state was read (not only this browser's copy of it) and taken
   const signatureOf = refs => JSON.stringify([...refs].sort());
@@ -1103,32 +1098,30 @@
   };
   ui.actions.closeLearn = () => closeApp('learn');
   // The Prototypes page (scripts/h5-shell/Prototypes.jsx, a destination of the rail and the bottom navigation; "The page" in docs/design/prototypes.md).
-  // `target`: { id, screen? } opens that prototype in the viewer (the link /h5?proto=<id>&screen=<id>); Prototypes opens it once and clears the target of `state.app`. A column
-  // pane has no such page. Opening it closes the app that is open (the Learn page lies in the same place).
+  // `target`: { id, screen? } opens that prototype in the viewer (the link /h5?proto=<id>&screen=<id>); Prototypes opens it once and clears the target of `state.app`.
+  // Opening it closes the app that is open (the Learn page lies in the same place).
   let protoSeq = 0;
   ui.actions.openPrototypes = target => {
-    if (PANE) return;
     const id = target && typeof target === 'object' && /^pr-[a-z0-9]{10}$/.test(target.id) ? target.id : '';
     const screen = id && typeof target.screen === 'string' && /^[a-z0-9][a-z0-9_-]{0,39}$/.test(target.screen) ? target.screen : '';
     openApp('protos', id ? { id, screen, seq: ++protoSeq } : null);
   };
   // The inbox of the Mail plugin (scripts/h5-shell/Mail.jsx; "The inbox page" in docs/design/mail.md): a dialog, not a destination of the rail. `target`: { id }
-  // opens that message (the link /h5?mail=<message id>); Mail clears the target of `state.app`. A column pane has no such page.
+  // opens that message (the link /h5?mail=<message id>); Mail clears the target of `state.app`.
   let mailSeq = 0;
   ui.actions.openMail = target => {
-    if (PANE) return;
     const id = target && typeof target === 'object' && /^ma-[a-z0-9]{8}\.[A-Za-z0-9_-]+\.\d+\.\d+$/.test(target.id) ? target.id : '';
     openApp('mail', id ? { id, seq: ++mailSeq } : null);
   };
   ui.actions.closeMail = () => closeApp('mail');
   // The Usage time and Memories apps (scripts/h5-shell/UsageTimeApp.jsx, MemoriesApp.jsx; "Built in step 9" in docs/design/apps-built-steps-6-11.md): the Time view and the Memories view, dialogs over
-  // the page with no target. They open from All apps, the search and command bar and a pin; recording of time goes on when an app is off. A column pane has no such page.
-  ui.actions.openUsageTime = () => { if (!PANE) openApp('usage-time'); };
+  // the page with no target. They open from All apps, the search and command bar and a pin; recording of time goes on when an app is off.
+  ui.actions.openUsageTime = () => openApp('usage-time');
   ui.actions.closeUsageTime = () => closeApp('usage-time');
-  ui.actions.openMemories = () => { if (!PANE) openApp('memories'); };
+  ui.actions.openMemories = () => openApp('memories');
   ui.actions.closeMemories = () => closeApp('memories');
-  // The Engine proxy app (scripts/h5-shell/EngineProxyApp.jsx): the switch of the proxy of the engine the page is open on, a dialog over the page with no target. A column pane has no such page.
-  ui.actions.openEngineProxy = () => { if (!PANE) openApp('engine-proxy'); };
+  // The Engine proxy app (scripts/h5-shell/EngineProxyApp.jsx): the switch of the proxy of the engine the page is open on, a dialog over the page with no target.
+  ui.actions.openEngineProxy = () => openApp('engine-proxy');
   ui.actions.closeEngineProxy = () => closeApp('engine-proxy');
   ui.actions.closePrototypes = () => { closeApp('protos'); ui.set({ protoViewer: false }); };
   // The open viewer closes itself (Prototypes.jsx replaces this while it is mounted: its state is the component's); the back layer of entry.jsx calls it.
@@ -1152,9 +1145,9 @@
     } catch { /* keeps what was known */ }
   }
   ui.actions.loadLearnEnabled = loadLearnEnabled;
-  const learnEnabledFirst = PANE ? Promise.resolve() : loadLearnEnabled();
-  const learnEnabledLater = () => { if (!PANE && document.visibilityState === 'visible' && Date.now() - learnEnabledAt >= LEARN_ENABLED_GAP_MS) void loadLearnEnabled(); };
-  setInterval(() => { if (!PANE && document.visibilityState === 'visible') void loadLearnEnabled(); }, LEARN_ENABLED_POLL_MS);
+  const learnEnabledFirst = loadLearnEnabled();
+  const learnEnabledLater = () => { if (document.visibilityState === 'visible' && Date.now() - learnEnabledAt >= LEARN_ENABLED_GAP_MS) void loadLearnEnabled(); };
+  setInterval(() => { if (document.visibilityState === 'visible') void loadLearnEnabled(); }, LEARN_ENABLED_POLL_MS);
   document.addEventListener('visibilitychange', learnEnabledLater);
   window.addEventListener('focus', learnEnabledLater);
   ui.actions.toggleTask = ref => { const hit = resolveRef(ref); if (hit) toggleTask(hit.from, hit.item); };
@@ -1173,11 +1166,11 @@
       }
       return;
     }
-    // `row.known`: the terminals of that task, when the caller has just read them (the next-session button).
+    // `row.known`: the terminals of that task, when the caller has just read them (the next-session action).
     if (row.kind === 'terminal') selectTask(from, item, { terminal: row.id, known: row.known });
     else selectTask(from, item);
   };
-  // ── Next running or pending session (row 2, `#h5-cycle`) ──
+  // ── Next running or pending session (row 2, `ui.actions.nextActiveSession`) ──
   // Goes to the next terminal session of any service in the list, in task sheet order (the tasks in the shared list order, then the terminals of each task), that is running or pending acceptance,
   // wrapping around after the last one. Only terminal sessions count: plain shells ("Terminal") and Claude terminals ("Session").
   // Running: the server's terminal activity state is 'running', or the terminal is a live Claude session with a running sub-agent (`terminal-subagents`).
@@ -1239,8 +1232,7 @@
   // ── Recent sessions: the session switcher (`#h5-cycle`, Switcher.jsx; "Session switcher" in docs/design/session-switcher.md) ──
   // The terminal sessions this page showed, most recently shown first (scripts/h5-shell/recent-sessions.mjs, through `ui.recent`), noted whenever the
   // shown terminal changes by any path (`noteShown`, from `renderSessionName`) and kept in the shared page state, the same on every device and engine. `state.recent` is the list without the
-  // sessions that are gone (their task left the list, or the terminal is not among the task's known terminals). A pane keeps none: the switcher is
-  // the single view's.
+  // sessions that are gone (their task left the list, or the terminal is not among the task's known terminals).
   let switcherSeq = 0;
   // The sessions of the tasks whose list this page holds, with when that list was asked: { '<source key>|<task id>': { ids, at } }.
   function knownTerminals() {
@@ -1268,7 +1260,6 @@
   const sharedEntry = entry => (PageState ? PageState.toShared(entry, pageSources()) : null);
   // `listChanged`: called because the task list was drawn again, so it matches what the devices answered (only then is anything forgotten).
   function publishRecent(listChanged = false) {
-    if (PANE) return;
     if (PageState) recentList = PageState.recentForPage(PageState.recent(), pageSources());
     const have = new Set(recentList.map(ui.recent.key));
     for (const key of [...recentSeen.keys()]) if (!have.has(key)) recentSeen.delete(key);
@@ -1325,12 +1316,12 @@
   }
   // The list this browser kept before the shared page state, sent once (its order kept: an entry without a time gets a small one), then removed.
   function importOldRecent() {
-    if (PANE || !PageState) return;
+    if (!PageState) return;
     const old = ui.recent.parse(store.get(RECENT_STORE));
     if (old.length) PageState.importRecent(old.map((entry, index) => sharedEntry({ ...entry, lastUsed: entry.lastUsed || old.length - index })).filter(Boolean));
     store.set(RECENT_STORE, null);
   }
-  if (PageState && !PANE) PageState.subscribe(what => { if (!what || what.includes('recent') || what.includes('sources')) publishRecent(); });
+  if (PageState) PageState.subscribe(what => { if (!what || what.includes('recent') || what.includes('sources')) publishRecent(); });
   let recentTaskList = null;
   ui.subscribe(() => { const list = ui.get().taskList; if (list !== recentTaskList) { recentTaskList = list; publishRecent(true); } });
   // The `backend` of the Recent entry of a session shown by its row: the tag it has, else (it went back to Official: its entry still names a backend) the explicit
@@ -1341,7 +1332,6 @@
   function noteShown(target, row) {
     // Only a terminal of the task's list: while another task's list loads, the terminal id is still the one left (not a session of this task).
     if (!target || !row) return;
-    if (PANE) { noteColumn(target); return; }
     // The session opened at start from the cached Recent list is not noted until the server's list has answered (or the person did something): noted at once, it
     // would stamp it newer than the server's first entry and the page could never switch to it ("Which session opens at start").
     // A second, different session shown while the first is still held was not the start's choice (a link, a script, another path than a tap): that counts as the
@@ -1368,7 +1358,7 @@
   // Once on entry (and when the page comes back after 5 minutes or more hidden), after the task list and a fresh shared state are known: when the
   // session last looked at anywhere (the shared Recent list past what this page itself came to) is another one than this device shows, was looked at
   // on another device in the last 12 hours and still exists, a notice offers it ("Open"). It never switches by itself and goes after 10 s.
-  let hintDone = Boolean(PANE) || !drafts;
+  let hintDone = !drafts;
   let hintFresh = Boolean(PageState && PageState.answered && PageState.answered()); // a state read or pushed since the page opened (or came back), not only the cache
   const HINT_START = Date.now();
   function maybeHint() {
@@ -1402,35 +1392,8 @@
       hintDone = false; hintFresh = false; // the read that coming back starts decides
     });
   }
-  // A column of the multi-column view shows the same session on every device: the pane keeps it in the shared page state as `h5-column:<pane id>`
-  // ({ instance, task, terminal } as JSON), and opens what another device chose there, at start and when it changes ("Columns" in
-  // docs/design/shared-page-state.md). Its own pane keys stay the cache of this browser.
-  const COLUMN_KEY = PANE && PageState ? `h5-column:${PANE.id}` : null;
-  let columnShown = null; // the value this pane showed last (its own or one it followed)
-  function noteColumn(target) {
-    const from = COLUMN_KEY && target && sources.find(item => item.key === target.sourceKey);
-    if (!from || !from.instanceId) return;
-    const first = columnShown === null; // what the pane brought back by itself at start: kept only when no device chose one (the import rule)
-    columnShown = JSON.stringify({ instance: from.instanceId, task: String(target.taskId), terminal: String(target.terminalId) });
-    if (PageState.get(COLUMN_KEY) === columnShown) return;
-    if (first) PageState.importKey(COLUMN_KEY, columnShown); else PageState.set(COLUMN_KEY, columnShown);
-  }
-  function followColumn() {
-    if (!COLUMN_KEY || !listReady) return null;
-    const text = PageState.get(COLUMN_KEY);
-    if (typeof text !== 'string' || text === columnShown) return null;
-    let wanted = null;
-    try { wanted = JSON.parse(text); } catch { return null; }
-    const from = wanted && listedSources().find(item => item.instanceId && item.instanceId === wanted.instance);
-    if (!from) return null;
-    columnShown = text;
-    if (task && source === from && String(task.id) === String(wanted.task) && String(terminalId) === String(wanted.terminal)) return null;
-    return ui.actions.paneOpen({ sourceKey: from.key, taskId: Number(wanted.task), terminalId: String(wanted.terminal) });
-  }
-  if (COLUMN_KEY) PageState.subscribe(what => { if (!what || what.includes(COLUMN_KEY)) void followColumn(); });
   // A session renamed (`title`) or deleted (null) from a menu: its entry follows at once, also when its task's terminals are not known to the page.
   function changeRecent(target, terminal, title) {
-    if (PANE) return;
     const key = ui.recent.key({ sourceKey: target.from.key, taskId: String(target.taskId), terminalId: String(terminal) });
     const next = ui.recent.edit(recentList, key, title);
     if (next === recentList) return;
@@ -1455,7 +1418,7 @@
   const undoRecent = (message, removed) => ui.notify(message, 'info', { action: { label: 'Undo', run: () => PageState.noteRecent(removed) } });
   // `keys`: this page's keys of the entries to remove (a row of the Recent tab, a card of the switcher). True when one went.
   ui.actions.removeRecent = keys => {
-    if (PANE || !PageState) return false;
+    if (!PageState) return false;
     const current = shownKey();
     const byKey = sharedByKey();
     const removed = (Array.isArray(keys) ? keys : [keys]).filter(key => key !== current).map(key => byKey.get(key)).filter(Boolean);
@@ -1466,7 +1429,7 @@
   };
   // "Clear list": every entry but the shown session, also the ones this page cannot name (another engine's tasks it does not see).
   ui.actions.clearRecent = () => {
-    if (PANE || !PageState) return false;
+    if (!PageState) return false;
     const current = shownKey();
     const keep = current ? [sharedByKey().get(current)].filter(Boolean) : [];
     const removed = PageState.recent().filter(entry => !keep.includes(entry));
@@ -1494,8 +1457,8 @@
     if (anchor && anchor.isConnected && !ui.get().menu) openOtherMenu(from, item, row, entry, anchor, { recent: true });
   };
   ui.actions.openSwitcher = () => {
-    if (PANE || ui.get().switcher) return;
-    // The keyboards close first (as the next-session button did): the switcher covers the key row and the draft box.
+    if (ui.get().switcher) return;
+    // The keyboards close first: the switcher covers the key row and the draft box.
     if (document.activeElement && document.activeElement !== document.body && typeof document.activeElement.blur === 'function') document.activeElement.blur();
     setOsk(false);
     publishRecent();
@@ -2463,7 +2426,7 @@
   function hideDeleted(target, wasCurrent) {
     const { row } = target;
     const key = ui.recent.key({ sourceKey: target.from.key, taskId: String(target.taskId), terminalId: String(row.terminal_id) });
-    const recentEntry = PANE ? null : sharedEntry(recentList.find(item => ui.recent.key(item) === key));
+    const recentEntry = sharedEntry(recentList.find(item => ui.recent.key(item) === key));
     changeRecent(target, row.terminal_id, null);
     const undo = { recentEntry, at: -1, opened: null };
     if (!isSelected(target)) { showPeekChange(target, 'terminal'); return undo; }
@@ -2641,7 +2604,6 @@
   ui.actions.backendSwitchAddKey = id => { const now = ui.get().backendSwitch; if (!now || now.busy) return; ui.set({ backendSwitch: null }); closeTasks(); ui.actions.openSettings(id === 'glm' ? 'glm' : 'deepseek'); };
   // The tag of the session in the Recent list follows the switch (the explicit 'official' clears it on every device); the session's own entry only.
   function changeRecentBackend(target, terminal, backend) {
-    if (PANE) return;
     const key = ui.recent.key({ sourceKey: target.from.key, taskId: String(target.taskId), terminalId: String(terminal) });
     const old = recentList.find(entry => ui.recent.key(entry) === key);
     const value = backend || 'official';
@@ -2748,7 +2710,7 @@
     if (ui.get().terminalAgent !== agent) ui.set({ terminalAgent: agent });
     const backend = (current && ui.backend.backendOf(current)) || null; // the API a Claude terminal runs on ('deepseek' or 'glm'): the header's blue tag, a button that opens Switch backend
     if (ui.get().terminalBackend !== backend) ui.set({ terminalBackend: backend });
-    // The terminal shown: a pane of the multi-column view tells the top page, whose column header, rail tile and badge show its state.
+    // The terminal shown.
     const target = task && terminalId ? { sourceKey: source.key, taskId: task.id, terminalId: String(terminalId) } : null;
     const shownBefore = ui.get().shownTarget || null;
     if (JSON.stringify(shownBefore) !== JSON.stringify(target)) ui.set({ shownTarget: target });
@@ -2926,10 +2888,8 @@
     ui.set(state => ({ mindmapLayers: [], ...(state.app && state.app.id === 'maps' ? { app: null } : {}) }));
   }
   ui.actions.closeMindmaps = () => { if (mindmap) { void mindmap.flush(); closeMindmaps(); } }; // the bottom navigation's other destinations (a waiting save is sent)
-  // A pane shows no mind map: it asks its parent window (the parent of a pane is gone with the multi-column view; pane mode goes next).
   function openMindmaps() {
     if (mindmap) return;
-    if (PANE) { PANE.post('mindmaps'); return; }
     if (!isWide()) closeTasks();
     if (mindmapLeaving) mindmapLeaving(); // the last view's fade out ends now
     mindmapView.inert = false;
@@ -2953,7 +2913,7 @@
   const notebookHost = $('h5-notebook');
   const notebookApi = { get: url => api('GET', url), post: (url, body) => api('POST', url, body) };
   function fitNotebookView() {
-    const header = PANE ? null : document.querySelector('.h5-header');
+    const header = document.querySelector('.h5-header');
     const top = header ? header.getBoundingClientRect().bottom : 0;
     const viewport = window.visualViewport;
     const visible = viewport ? viewport.offsetTop + viewport.height : window.innerHeight;
@@ -2979,7 +2939,7 @@
     notebook = mine;
     mine.view = Notebook.mount(notebookHost, {
       api: notebookApi, base: `${from.tasksBase}/${current.id}/notebooks/${encodeURIComponent(row.terminal_id)}`, notebookId: row.terminal_id,
-      title: row.title, taskTitle: current.title, embedded: Boolean(PANE), active: true,
+      title: row.title, taskTitle: current.title, active: true,
       notify: (message, kind) => tell(message, kind || 'error'),
       onTitle: title => {
         const entry = isShown(from, current.id) ? terminals.find(item => item.terminal_id === row.terminal_id) : null;
@@ -3020,7 +2980,7 @@
     if (!isShown(from, current.id)) return;
     try { await createTerminal({}); } catch (error) { tell(`Could not create the terminal: ${error.message}`, 'error'); }
   }
-  // Rename of the session shown (the notebook's menu, a column's header): the task sheet opens with the name field in place of its row.
+  // Rename of the session shown (the notebook's menu): the task sheet opens with the name field in place of its row.
   function renameShown() {
     const row = task && terminalId ? terminals.find(entry => entry.terminal_id === terminalId) || null : null;
     if (!row) return false;
@@ -3214,18 +3174,12 @@
   // the last PRESENCE_IDLE_MS. The T-Attention notifiers send nothing for a session in the foreground. It is sent once after every (re)connect (with the
   // history snapshot) and then only when the value changes: a terminal shown or hidden, visibilitychange, the idle timer
   // running out, activity after it ran out. Only to a server that speaks the binary protocol: an old text-protocol server would type it into the shell.
-  // In the multi-column view each pane is a page of its own with its own sockets and visibility; the activity is shared by the top page and all
-  // its panes (one record on the top window, `__tAgentActivity`), so using one column keeps every visible column in the foreground.
   // A page that is left (pagehide: the app switched, the tab closed or put in the page cache) says false at once, even where the browser still
   // reports it visible; the server also stops believing a "true" from a socket that went quiet (a frozen page sends no pings, lib/terminal-presence.js).
   const PRESENCE_IDLE_MS = 5 * 60 * 1000;
   let pageLeft = false;
-  const activity = (() => {
-    if (PANE) { try { const shared = window.top.__tAgentActivity; if (shared && shared.listeners) return shared; } catch { /* no shared record: own one */ } }
-    const own = { at: Date.now(), listeners: new Set() };
-    if (!PANE) window.__tAgentActivity = own;
-    return own;
-  })();
+  const activity = { at: Date.now(), listeners: new Set() };
+  window.__tAgentActivity = activity;
   const activeNow = () => Date.now() - activity.at < PRESENCE_IDLE_MS;
   function noteActivity() {
     const now = Date.now();
@@ -3350,9 +3304,8 @@
   }
   // With a keyboard (a computer, or a tablet with a hardware keyboard) the terminal that was just shown takes the focus, so typing goes there at once;
   // not when the person is typing somewhere else or a dialog is open. On a touch screen without a keyboard nothing is focused (no on-screen keyboard).
-  // A pane of the multi-column view waits until the person used it (pane.mjs `engaged`): every column would take the focus as it loads.
   function focusTerminalSoon(s) {
-    if (!deskKeys() || (PANE && !PANE.engaged())) return;
+    if (!deskKeys()) return;
     setTimeout(() => {
       if (session !== s || s.disposed || modalOpen() || editing(document.activeElement)) return;
       s.term.focus();
@@ -3617,7 +3570,7 @@
   // While a terminal of an engine is disconnected the page asks that engine whether it is back (this machine: GET /api/system/version; a linked engine:
   // GET {activityBase}/info, the proxy's live read of its /v1/info, which carries `boot_id` too) every 2 s for the first minute and then every 5 s, for at most
   // 10 minutes, only while the page is visible (shown again, it asks at once). The first answer reconnects every disconnected terminal of that engine at once
-  // (the shown one first; each pane of the multi-column view is a page of its own and does the same for its terminals). A terminal closed with 1000 / 1008
+  // (the shown one first). A terminal closed with 1000 / 1008
   // (what a shutdown sends) comes back only when the `boot_id` is another one than this page saw last: the service restarted. The `boot_id` is also in the
   // `history` message of every connection, so an engine that has no `boot_id` in its info is found out there. A restart also reads again what the page
   // keeps from the engine (task list, the open lists, the activity feed). The ordinary backoff of `open` / `closed` goes on beside it.
@@ -3667,11 +3620,11 @@
   }
   // What the restart interrupted ("Telling the person" in docs/design/terminals.md): the engine's `restart_report` (GET /api/system/version, a linked engine's /v1/info through
   // its proxy). One notice per boot id and device (the id is kept in this browser, so the reload after an update does not tell it again), once the server has typed or given up
-  // every continue; until then the page asks again every few seconds. A notice of the top page only: a column pane tells nothing.
+  // every continue; until then the page asks again every few seconds.
   const restartTimers = new Map(); // source key -> the timer of the next ask
   const restartNoticed = () => { try { const value = JSON.parse(LocalKeys.get('h5-restart-noticed') || '{}'); return value && typeof value === 'object' ? value : {}; } catch { return {}; } };
   function noteRestartReport(from, report, tries) {
-    if (PANE || !report) return;
+    if (!report) return;
     const noticed = restartNoticed();
     const verdict = TARestart.reportState(report, noticed[from.key], Date.now());
     clearTimeout(restartTimers.get(from.key));
@@ -3686,7 +3639,7 @@
     ui.notifyEvent({ title: `${tr(TARestart.REPORT_TITLE)}${where}`, message: TARestart.reportSentences(report).map(sentence => tr(sentence)).join(' '), kind: 'session', key: `restart-report:${from.key}:${report.boot_id}` });
   }
   async function recheckRestartReport(from, tries) {
-    if (PANE || document.visibilityState !== 'visible') return;
+    if (document.visibilityState !== 'visible') return;
     const answer = await readAlive(from === LOCAL ? '/api/system/version' : infoUrl(from));
     if (answer && answer.restart_report) noteRestartReport(from, answer.restart_report, tries);
   }
@@ -3764,13 +3717,13 @@
 
   // ── Terminal activity push (`GET {activityBase}/terminal-activity/stream`, server-sent events read with fetch) ──
   // The server sends `event: activity` with { activity, subagents } (the answers of the two polling endpoints) on connect and on every change
-  // (lib/terminal-activity-stream.js). It drives the count on #h5-cycle, the next-session button and the "done" ack of the shown terminal.
+  // (lib/terminal-activity-stream.js). It drives the session states, the Recent sessions switcher and the "done" ack of the shown terminal.
   // fetch, not EventSource, so the status is seen: 404 / 405 / 501 means an Engine older than the stream (also through the remote proxy), and the page then
   // polls slowly instead (FALLBACK_POLL_MS). Other failures reconnect with a backoff (1 s doubling to 30 s), polling slowly meanwhile. A stream that is
   // silent for STALL_MS (the server sends a comment every 20 s) is taken as dead. The stream is closed while the page is hidden and opened again, with a
   // fresh snapshot, when it is shown: nothing on a hidden page needs the state, and phones drop background connections anyway. Each tab has its own stream.
   // This machine's stream asks for `?state=1`: the shared page state rides on it (`event: page-state`, given to TAPageState.pushed), so a change made
-  // on another device or engine shows here in about a second ("The page push" in docs/design/shared-page-state.md); a pane opens no stream.
+  // on another device or engine shows here in about a second ("The page push" in docs/design/shared-page-state.md).
   const FALLBACK_POLL_MS = 30000;
   const STALL_MS = 50000;
   // One feed per listed service with its own backoff (`feeds`, by source key), none for a service that is hidden or offline. Every stream is a long-lived fetch to this
@@ -3778,9 +3731,7 @@
   // every FALLBACK_POLL_MS, so normal requests are never blocked. WebSockets do not count against that limit; T-Attention has one stream of its own, so 2 stay free.
   const MAX_STREAMS = 3;
   const MAX_STREAMS_H2 = 16; // one connection carries them all
-  // A pane of the multi-column view opens none: several panes would use up the connections, so each one polls (only while it is visible).
   const streamLimit = () => {
-    if (PANE) return 0;
     const nav = performance.getEntriesByType('navigation')[0];
     return /^h[23]/.test((nav && nav.nextHopProtocol) || '') ? MAX_STREAMS_H2 : MAX_STREAMS;
   };
@@ -3874,9 +3825,8 @@
   }
   // The running ('running', also a running sub-agent), waiting ('select' / 'accept': at that kind of question) and finished-not-seen ('done') terminals of
   // every listed service, for the session header, the Recent list and the switcher (session-state.mjs
-  // `columnStatus`): `state.terminalActivity` = { sourceKey: { taskId: { terminalId: state } } }. Only the top page, which keeps the feeds; set only when it changed.
+  // `columnStatus`): `state.terminalActivity` = { sourceKey: { taskId: { terminalId: state } } }. Set only when it changed.
   function publishActivity() {
-    if (PANE) return;
     const all = {};
     for (const from of listedSources()) {
       const snap = snapshotOf(from);
@@ -4023,7 +3973,7 @@
   // A dialog, a temporary drawer (task sheet, settings, menus) or the copy view is open: keys belong to it.
   const modalOpen = () => Boolean(document.querySelector('.MuiModal-root:not(.MuiModal-hidden), dialog[open]')) || ui.get().copyText !== null || Boolean(ui.get().switcher);
   const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'NumLock', 'ScrollLock', 'Fn', 'FnLock', 'Hyper', 'Super', 'OS', 'AltGraph', 'Dead', 'Unidentified', 'Process', 'Compose']);
-  // Cmd+K (Apple) or Ctrl+K (others) opens (and closes) the search and command bar; in a column of the multi-column view it still focuses the session search, and on a wide screen
+  // Cmd+K (Apple) or Ctrl+K (others) opens (and closes) the search and command bar. Without the bar (a page that did not load it) it focuses the session search, and on a wide screen
   // a folded sidebar comes back first. Inside the terminal, Ctrl+K stays the shell's own key (kill to the end of the line), so on other systems it works only outside the terminal.
   document.addEventListener('keydown', event => {
     if (mindmap || !deskKeys() || event.defaultPrevented || event.repeat || event.shiftKey || event.altKey || (event.key || '').toLowerCase() !== 'k') return; // the mind map view keeps its keys
@@ -4032,8 +3982,8 @@
     if (document.querySelector('dialog[open]') || ui.get().copyText !== null) return;
     event.preventDefault();
     event.stopPropagation();
-    // The top page: the search and command bar ("Built in step 4" in docs/design/apps-built-steps-1-5.md; it finds apps, sessions, tasks and settings); a column keeps the task list's search.
-    if (!PANE && ui.actions.toggleCommandBar) { ui.actions.toggleCommandBar({ how: 'key' }); return; }
+    // The top page: the search and command bar ("Built in step 4" in docs/design/apps-built-steps-1-5.md; it finds apps, sessions, tasks and settings).
+    if (ui.actions.toggleCommandBar) { ui.actions.toggleCommandBar({ how: 'key' }); return; }
     ui.actions.openTasks();
     const focusSearch = (tries = 0) => {
       const box = $('h5-task-search-input');
@@ -4050,7 +4000,6 @@
     const inTerminal = Boolean(document.activeElement && document.activeElement.closest && document.activeElement.closest('.xterm'));
     if (!APPLE && !event.shiftKey && inTerminal) return;
     if (document.querySelector('.MuiModal-root:not(.MuiModal-hidden), dialog[open]') || ui.get().copyText !== null) return;
-    if (!ui.get().switcher && PANE) return;
     event.preventDefault();
     event.stopPropagation();
     if (ui.get().switcher) ui.actions.closeSwitcher(); else ui.actions.openSwitcher();
@@ -4237,11 +4186,6 @@
     while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
     return lines.join('\n');
   }
-  // The last non-empty lines of the terminal shown, for the peek card of this column's tile in the top page's rail (pane.mjs `peek`).
-  ui.actions.paneTail = count => {
-    if (!session || session.disposed || !session.term) return [];
-    return bufferText(session.term).split('\n').filter(line => line.trim()).slice(-count);
-  };
   let copyWatch = null; // { term, listener, timer }: refreshes the open copy view when new output arrives
   function stopCopyWatch() {
     if (!copyWatch) return;
@@ -4506,7 +4450,7 @@
     return true;
   };
   // "Insert path into terminal" of the file viewer: puts the text into the draft box at the caret (a space is added where it would touch a word), sends nothing,
-  // closes nothing. In a column the box is the column's own. Returns whether it went in: there has to be a session shown.
+  // closes nothing. Returns whether it went in: there has to be a session shown.
   ui.actions.insertIntoDraft = text => {
     if (!session || session.disposed || !text) return false;
     const input = translateInput;
@@ -4554,19 +4498,10 @@
   const TRANSLATE_MAX_VIEWPORT_FRACTION = 0.5;
   const PHONE_MAX_LINES = 4;
   let oneLineInput = 0;
-  // A column of the multi-column view has the compact bottom area (Terminal.jsx CompactBottom): one row whose draft box is always shown and grows
-  // upward over the terminal, like a computer's. A column that is not the focused one keeps its box on one line (a window that lost the focus keeps
-  // its active element, so the focus alone cannot tell), and the box's text on one line is published for the "Draft" tag (`draftPeek`).
-  const COMPACT_ROW = Boolean(PANE);
-  const restingColumn = () => COMPACT_ROW && !ui.get().paneFocused;
-  const draftLine = text => String(text).replace(/\s+/g, ' ').trim().slice(0, 300);
   function publishDraft() {
     // Whether the box holds text, for the small dot on the Draft keyboard key while the touch draft box is hidden (Terminal.jsx).
     const held = Boolean(translateInput.value && translateInput.value.trim());
     if (Boolean(ui.get().draftHeld) !== held) ui.set({ draftHeld: held });
-    if (!COMPACT_ROW) return;
-    const line = draftLine(translateInput.value);
-    if (ui.get().draftPeek !== line) ui.set({ draftPeek: line });
   }
   function autosize() {
     const input = translateInput;
@@ -4576,14 +4511,14 @@
     oneLineInput = input.offsetHeight; // rows=1 with no height set: the one-line box (the resting line that a computer's layout keeps room for)
     // One line while the box is empty, or while it has no focus (keyboard dismissed): the text stays in the box, clipped to the first line, and is shown in full again on focus.
     // A pressed bar button (data-hold) keeps the current size so the button does not move under the finger.
-    const resting = restingColumn() || (document.activeElement !== input && !translateForm.hasAttribute('data-hold'));
+    const resting = document.activeElement !== input && !translateForm.hasAttribute('data-hold');
     if (!input.value || resting) { if (resting) input.scrollTop = 0; syncBar(); return; } // the natural height of rows=1
     const style = getComputedStyle(input);
     const lineHeight = parseFloat(style.lineHeight) || (parseFloat(style.fontSize) || 15) * 1.4375;
     const padding = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
     const border = (parseFloat(style.borderTopWidth) || 0) + (parseFloat(style.borderBottomWidth) || 0);
     const visible = window.visualViewport ? window.visualViewport.height : window.innerHeight;
-    const phoneBox = !pointerMode() && !COMPACT_ROW;
+    const phoneBox = !pointerMode();
     const fitLines = Math.max(2, Math.floor((visible * TRANSLATE_MAX_VIEWPORT_FRACTION - padding) / lineHeight));
     const maxLines = phoneBox ? Math.min(PHONE_MAX_LINES, fitLines) : fitLines; // a phone on its side keeps the half-viewport cap too
     const cap = Math.round(lineHeight * maxLines + padding); // scrollHeight includes the padding
@@ -4721,13 +4656,12 @@
       if (drafts) drafts.sent(draftId); // a sent draft is cleared on every device
       // Sent: the focus stays in the box, on a computer and on a touch screen (the user's rule, 2026-11-19), so the next message can be typed at once; on a
       // touch screen the on-screen keyboard stays open and the box stays shown. The bar buttons keep the box's focus on press (mousedown is cancelled), and
-      // the focus is put back here in case something else took it. A column the person left while its translation ran does not take the focus back
-      // (restingColumn: not the focused column): its box is blurred instead.
+      // the focus is put back here in case something else took it.
       // Exception (the user's rules, 2026-11-28 and 2026-12-06): on a touch screen with its on-screen keyboard up, a send that finished closes the keyboard
       // (the box is blurred, so a third-party keyboard goes down too), both translate-and-send and the send arrow. A computer and a hardware keyboard
       // keep the focus.
       const closeKeyboard = !hardwareEnter();
-      if (target === session && !target.disposed && !restingColumn() && !closeKeyboard) {
+      if (target === session && !target.disposed && !closeKeyboard) {
         if (document.activeElement !== translateInput) translateInput.focus({ preventScroll: true });
       } else if (document.activeElement === translateInput) {
         translateInput.blur();
@@ -4832,7 +4766,7 @@
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') drafts.flush(); });
     window.addEventListener('pagehide', () => drafts.flush());
     // The top page clears drafts older than 7 days (and the oldest beyond 20) once the server's state is read.
-    let swept = Boolean(PANE);
+    let swept = false;
     const sweep = () => { if (!swept && PageState.answered && PageState.answered()) { swept = true; drafts.sweep(); } };
     PageState.subscribe(() => { drafts.changed(); sweep(); });
     sweep();
@@ -4862,10 +4796,9 @@
     const height = barOuterHeight();
     // Touch: the whole box covers the terminal (it is hidden at rest). Computer: the box is always shown and its resting line has its own room in the
     // layout, so only the growth beyond one line covers the terminal (the terminal is moved for it, never resized while typing).
-    // A column (COMPACT_ROW) is like a computer in both input modes: its row has its own fixed room, only the growth covers the terminal.
     // The input block on the left edge (`data-block`, Terminal.jsx): the bar floats over the terminal and keeps no room in the layout, and the terminal is never moved for it:
     // the box and the block cover what they cover, the terminal does not change ("The input block on the left edge" in docs/design/page-terminal-and-bottom-bar.md).
-    const overlap = bottomArea.hasAttribute('data-block') ? 0 : pointerMode() || COMPACT_ROW ? Math.max(0, translateInput.offsetHeight - oneLineInput) : height;
+    const overlap = bottomArea.hasAttribute('data-block') ? 0 : pointerMode() ? Math.max(0, translateInput.offsetHeight - oneLineInput) : height;
     const extra = Math.max(0, overlap);
     if (overlap !== barOverlap) bottomArea.style.setProperty('--h5-bar-extra', `${overlap}px`);
     barOverlap = overlap;
@@ -4881,7 +4814,7 @@
       movingTimer = setTimeout(() => { if (el) el.classList.remove('h5-bar-moving'); }, FLIP_MS + 60);
     }
     holdTerminalSize();
-    if (motion && delta && bottomArea.animate && !COMPACT_ROW && !pointerMode()) { // a column's or the computer row's box grows out of its row, which a clip of the row would hide
+    if (motion && delta && bottomArea.animate && !pointerMode()) { // the computer row's box grows out of its row, which a clip of the row would hide
       const grow = delta > 0;
       const d = Math.abs(delta);
       const frames = grow ? [{ clipPath: `inset(${d}px 0 0 0)` }, { clipPath: 'inset(0)' }] : [{ boxShadow: `0 -${d}px 0 0 var(--h5-bg)` }, { boxShadow: '0 0 0 0 var(--h5-bg)' }];
@@ -4927,16 +4860,6 @@
   // Focus decides the box height (autosize): expand on focus, collapse to one line on blur, then switch the bar layout.
   translateForm.addEventListener('focusin', () => { autosize(); relayoutBar(); });
   translateForm.addEventListener('focusout', () => { autosize(); relayoutBar(); });
-  // A column that stops (or starts) being the focused one: its draft box goes back to one line (or shows its text again while it has the focus).
-  if (COMPACT_ROW) {
-    let wasFocused = ui.get().paneFocused;
-    ui.subscribe(() => {
-      const now = ui.get().paneFocused;
-      if (now === wasFocused) return;
-      wasFocused = now;
-      autosize();
-    });
-  }
 
   // ── Image and file upload: the browser uploads to OSS and the link is typed into the terminal without Enter ──
   // The file input covers the upload button (Terminal.jsx), so a tap opens the picker natively, inside the user's own gesture: iOS WebKit (the Home Screen
@@ -5262,9 +5185,9 @@
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
   if (/^#handover=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
   // The offline page's "Continue on <engine>" needs this engine's name and the linked engines' addresses while this one is down: kept from
-  // /api/sign-in-handover/peers in `ta-linked-engines`, a little after the start (the top page only). An engine the answer has no address for keeps
+  // /api/sign-in-handover/peers in `ta-linked-engines`, a little after the start. An engine the answer has no address for keeps
   // the addresses known before. "The page while its engine is down" in docs/design/failover-and-one-login.md.
-  if (!PANE) setTimeout(() => api('GET', '/api/sign-in-handover/peers').then(answer => {
+  setTimeout(() => api('GET', '/api/sign-in-handover/peers').then(answer => {
     if (!answer || !Array.isArray(answer.peers)) return;
     let before = [];
     try { before = (JSON.parse(LocalKeys.get('ta-linked-engines') || '{}') || {}).peers || []; } catch { /* written again below */ }
@@ -5290,7 +5213,7 @@
   // ── Which session opens at start ("Which session opens at start" in docs/design/shared-page-state.md; decisions in public/js/restart-recover.js) ──
   // A fresh load, a reload and the Mac or Home Screen app starting open the first session of the shared Recent list that still exists (the session looked at
   // last on any device), else the next, else the one this window showed last (`h5-source`, `h5-task:*`, `h5-terminal:*:*`, still written as before), else
-  // the fallback. A link (`?openTerminal=`) and a pane keep their own target. The first requests cannot
+  // the fallback. A link (`?openTerminal=`) keeps its own target. The first requests cannot
   // wait for the server, so the choice is made from this browser's cached copy of the list; when the server's list answers and its first usable entry is
   // another session, the page switches to it once, only while the person has done nothing and the page is a few seconds old. After that it never jumps.
   const START_AT = Date.now();
@@ -5337,7 +5260,7 @@
     }
     resolveStart();
   }
-  if (PageState && !PANE) {
+  if (PageState) {
     PageState.subscribe(() => evaluateStart());
     for (const type of ['keydown', 'pointerdown', 'touchstart', 'mousedown', 'input']) {
       document.addEventListener(type, () => { startInteracted = true; resolveStart(); }, { capture: true, passive: true });
@@ -5349,53 +5272,17 @@
   const REMEMBER_WAIT_MS = 5000;
   let markListsKnown = null;
   const listsKnown = new Promise(resolve => { markListsKnown = resolve; }); // the services and what is hidden are known
-  // The multi-column view asks a pane to show a task and terminal (scripts/h5-shell/pane.mjs): a terminal as a tap on that row of the list does, on the named
-  // service; a task alone is selected. An unknown service or task is ignored quietly.
   // The desktop window's Open session reaches an open page through its T-Attention stream (attention-feed.mjs, `open-terminal`): the top page shows that
-  // terminal in place, as the `?openTerminal=` link does (openTerminalFromLink: the task selected on its service and the terminal shown, or the focused
-  // column while the multi-column view is shown), without a reload. A terminal that is not there any more says so, like the link.
-  if (!PANE) {
-    ui.actions.openTerminalLink = async ({ sourceKey, taskId, terminalId }) => {
-      startInteracted = true; // asked for by the person elsewhere (the desktop window): the page never moves away from it by itself
-      resolveStart();
-      await listsKnown;
-      const ok = /^(local|remote:[1-9]\d*)$/.test(String(sourceKey)) && Number.isSafeInteger(taskId) && taskId > 0 && /^[A-Za-z0-9_-]{1,64}$/.test(String(terminalId))
-        && await openTerminalFromLink({ sourceKey, taskId, terminalId }).catch(() => false);
-      if (!ok) tell('That terminal is not available any more');
-      return Boolean(ok);
-    };
-  }
-  if (PANE) {
-    ui.actions.paneOpen = async ({ sourceKey, taskId, terminalId = null }) => {
-      await listsKnown;
-      const from = sources.find(item => item.key === sourceKey && (item === LOCAL || item.label));
-      if (!from) return false;
-      if (from.status !== 'ready' || !findTask(from, taskId)) await loadSource(from);
-      const item = from.status === 'ready' ? findTask(from, taskId) : null;
-      if (!item) return false;
-      if (terminalId) ui.actions.openRow(taskRef(from, item.id), { kind: 'terminal', id: String(terminalId) });
-      else if (isShown(from, item.id)) closeTasks();
-      else selectTask(from, item);
-      return true;
-    };
-    // The actions of the column's header (drawn by the top page in place of this page's header; pane.mjs `runAction`). The task sheet: the drawer
-    // under 900px, the sidebar from there; `toggle` (the header's "Project · session" button) hides a sheet that is shown.
-    ui.actions.paneTasks = ({ toggle = false } = {}) => {
-      const shown = isWide() ? !ui.get().sidebarCollapsed : ui.get().tasksOpen;
-      if (toggle && shown) { if (isWide()) ui.actions.toggleSidebar(); else closeTasks(); return; }
-      ui.actions.openTasks();
-    };
-    // The terminal shown (none with no task): Rename and Restart act on it as its row's menu does.
-    const shownRow = () => (task && terminalId ? terminals.find(entry => entry.terminal_id === terminalId) || null : null);
-    // Rename: the task sheet opens with the name field in place of the session's row (the field the row's menu shows).
-    ui.actions.paneRename = () => renameShown();
-    // Restart in the working directory, with the row menu's confirmation.
-    ui.actions.paneRestart = () => {
-      const row = shownRow();
-      if (!row) return false;
-      return restartTerminal({ from: source, taskId: task.id, row });
-    };
-  }
+  // terminal in place, as the `?openTerminal=` link does (openTerminalFromLink: the task selected on its service and the terminal shown), without a reload. A terminal that is not there any more says so, like the link.
+  ui.actions.openTerminalLink = async ({ sourceKey, taskId, terminalId }) => {
+    startInteracted = true; // asked for by the person elsewhere (the desktop window): the page never moves away from it by itself
+    resolveStart();
+    await listsKnown;
+    const ok = /^(local|remote:[1-9]\d*)$/.test(String(sourceKey)) && Number.isSafeInteger(taskId) && taskId > 0 && /^[A-Za-z0-9_-]{1,64}$/.test(String(terminalId))
+      && await openTerminalFromLink({ sourceKey, taskId, terminalId }).catch(() => false);
+    if (!ok) tell('That terminal is not available any more');
+    return Boolean(ok);
+  };
   (async () => {
     // Or with a link to a terminal (openTerminalFromLink). It is taken out of the address at once, so a reload shows the page as usual and does not open it again.
     const query = new URLSearchParams(location.search);
@@ -5410,7 +5297,7 @@
     // T-Attention panel opens with that task's edit view once the lists are known (`openAttention({ item })`; Attention.jsx waits for a task that is not
     // listed yet, and a task that is not there, or a value that is not a key, leaves the panel shown). Taken out of the address at once, like openTerminal;
     // the page goes on underneath as without it.
-    const attentionAsked = !PANE && query.has('openAttention');
+    const attentionAsked = query.has('openAttention');
     const attentionLink = /^(local|remote:[1-9]\d{0,14}):[1-9]\d{0,14}$/.exec(query.get('openAttention') || '');
     if (query.has('openAttention')) {
       query.delete('openAttention');
@@ -5429,7 +5316,7 @@
     }
     // Or with a link to a prototype (?proto=pr-xxxxxxxxxx&screen=cart, the link `tcli proto` prints): the Prototypes page opens on it. Taken out of the address at
     // once, like openTerminal; an id that is not one opens the list.
-    if (!PANE && query.has('proto')) {
+    if (query.has('proto')) {
       const protoId = query.get('proto') || '';
       const protoScreen = query.get('screen') || '';
       query.delete('proto');
@@ -5440,7 +5327,7 @@
     }
     // Or with a link to the inbox (?mail=1) or to a message of it (?mail=<message id>, ma-xxxxxxxx.<folder>.<uidvalidity>.<uid>): the Mail page opens. Taken out of the
     // address at once, like openTerminal; a value that is not an id opens the inbox.
-    if (!PANE && query.has('mail')) {
+    if (query.has('mail')) {
       const mailId = query.get('mail') || '';
       query.delete('mail');
       const rest = query.toString();
@@ -5455,13 +5342,13 @@
       query.delete('settings');
       const rest = query.toString();
       try { history.replaceState(history.state, '', `${location.pathname}${rest ? `?${rest}` : ''}${location.hash}`); } catch { /* the address stays */ }
-      if (!PANE && settingsId === 'service') setTimeout(() => ui.actions.openServiceSettings(), 0);
-      else if (!PANE && /^[a-z][a-z0-9-]{0,39}$/.test(settingsId)) setTimeout(() => ui.actions.openSettings(settingsId), 0);
+      if (settingsId === 'service') setTimeout(() => ui.actions.openServiceSettings(), 0);
+      else if (/^[a-z][a-z0-9-]{0,39}$/.test(settingsId)) setTimeout(() => ui.actions.openSettings(settingsId), 0);
     }
     // The session to open: the first of the cached shared Recent list (the server's list may change it once, `evaluateStart`), else what this window showed
     // last. The remembered service is assumed until the list of services says otherwise: its tasks are asked for at the same time as that list. Its object is put
     // in `sources` so that loadSources keeps it; without a name it is not listed yet.
-    const useRecent = Boolean(PageState && typeof TARestart !== 'undefined') && TARestart.startsFromRecent({ deepLink: terminalAsked, pane: Boolean(PANE) });
+    const useRecent = Boolean(PageState && typeof TARestart !== 'undefined') && TARestart.startsFromRecent({ deepLink: terminalAsked });
     const cachedStart = useRecent ? TARestart.chooseStart({ recent: PageState.recentForPage(PageState.recent(), PageState.knownSources()) }) : null;
     const picked = cachedStart ? cachedStart.entry : null;
     const remembered = /^remote:(\d+)$/.exec(picked ? picked.sourceKey : store.get('source') || '');
@@ -5500,8 +5387,6 @@
         reads.get(sources.find(item => item.key === sourceKey)) || null).catch(() => false);
       if (!linked) tell('That terminal is not available any more');
     }
-    // A pane opens the session its column shows on the other devices (the shared page state), before its own remembered one.
-    if (!linked && PANE) linked = Boolean(await followColumn());
     // The first usable session of the Recent list (the session last looked at anywhere); else the remembered service and task when it is listed and answers in time;
     // else the remembered task of another listed service; else no task and the list.
     const listed = listedSources();

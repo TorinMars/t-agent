@@ -2,7 +2,7 @@
 // that slide down from the top and capsules, on a computer (pointer input) cards at the top right and capsules at the top centre. Drawn at start, unlike the
 // dialogs of Dialogs.jsx, which are a chunk of their own. The rules (shapes, timings, gestures, keys, the store) are in "In-app notices" in docs/design/toast.md;
 // the list logic and the timers are in notices-model.mjs. It never takes the focus, never closes the on-screen keyboard, and lets every tap beside its own
-// surface through to the page (`pointer-events` only on the notices themselves). A column pane draws none: its notices go to the top page (pane.mjs).
+// surface through to the page (`pointer-events` only on the notices themselves).
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Box from '@mui/material/Box';
@@ -48,7 +48,7 @@ const useNow = active => {
     setNow(Date.now());
     const timer = setInterval(() => setNow(Date.now()), 20000);
     return () => clearInterval(timer);
-  }, [active]);
+  }, []);
   return now;
 };
 const BAR = 'var(--h5-notice-bar, 0px)'; // the bottom of the top full-screen layer's bar, set on the container (useLayerBar)
@@ -350,10 +350,9 @@ function noticeHost() {
 // of them (a layer's content mounts a moment after its root), the size of the bar and its paper (ResizeObserver), the end of a transition or animation
 // (a layer that slides in), and the window size. Every change is measured at once, in the observer callback, before the next paint, and written to the
 // container's custom property. Without these observers the old poll (250 ms) is the fallback. Returns the bar bottom for the `data-below-bar` mark.
-function useLayerBar(active) {
+function useLayerBar() {
   const [bottom, setBottom] = useState(0);
   useEffect(() => {
-    if (!active) { setBottom(0); return undefined; }
     const target = noticeHost();
     const modalObservers = new Map(); // a modal root of <body> -> the observer of what changes inside it
     let watched = null; // the bar and its paper that the ResizeObserver follows
@@ -412,7 +411,7 @@ function useLayerBar(active) {
 export function Notice({ state, ui }) {
   const list = state.notices || [];
   const touch = state.input === 'touch';
-  const barBottom = useLayerBar(!state.pane); // always, so a notice that appears over a layer already starts below its bar
+  const barBottom = useLayerBar(); // always, so a notice that appears over a layer already starts below its bar
   const mode = touch ? 'touch' : 'pointer';
   const modeRef = useRef(mode);
   modeRef.current = mode;
@@ -485,7 +484,7 @@ export function Notice({ state, ui }) {
     return () => document.removeEventListener('keydown', onKey);
   });
 
-  if (state.pane || !list.length) return null;
+  if (!list.length) return null;
   const isLeaving = id => leaving.has(id);
   const capsules = shape.capsules.map(notice => <CapsuleHost key={notice.id} notice={notice} leaving={isLeaving(notice.id)} claim={claim} onDismiss={dismiss} onRun={run} onHold={hold} />);
   const root = { position: 'fixed', zIndex: theme => theme.zIndex.snackbar, pointerEvents: 'none', display: 'flex', flexDirection: 'column' };

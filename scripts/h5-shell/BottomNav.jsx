@@ -16,7 +16,7 @@ import { visiblePins } from './apps-nav.mjs';
 import { countRender, useStore } from './use-store.mjs';
 
 // The phone's bottom navigation (#h5-bnav, a nav landmark "Views"): the phone counterpart of the navigation rail (NavRail.jsx), on the narrow
-// layout only and never in a pane. An MD2 bottom navigation bar, 56px plus the bottom safe-area inset, fixed at the bottom of the window (z-index 1150:
+// layout only. An MD2 bottom navigation bar, 56px plus the bottom safe-area inset, fixed at the bottom of the window (z-index 1150:
 // under MUI's modals, so the drawer, a dialog or a deeper full-screen page such as a plugin page of Settings lies over it, while the four destination
 // pages end above it and leave it free): Sessions (the terminal page), Attention (`#h5-attention` on a touch screen, `#h5-bnav-attention` with a
 // mouse, whose "More tools" menu keeps `#h5-attention`; with the red count of the T-Attention items that
@@ -32,7 +32,7 @@ import { countRender, useStore } from './use-store.mjs';
 // is set while it is shown: the page (`.h5-app`) keeps its room free at the bottom, so the terminal refits when it comes or goes.
 // See "Bottom navigation" in docs/design/page-navigation.md.
 const BNAV = state => ({
-  pane: Boolean(state.pane), narrow: !state.wide, pointer: state.input === 'pointer', learn: state.learnEnabled !== false, pins: state.appPins,
+  narrow: !state.wide, pointer: state.input === 'pointer', learn: state.learnEnabled !== false, pins: state.appPins,
   // The coach chat takes the bar's room like a keyboard does (no `data-bnav-room`): the page ends at the bottom of the window.
   osk: Boolean(state.osk || state.learnKeys || state.learnCoach), typing: state.keyboard === 'draft' || Boolean(state.softKeyboard), soft: Boolean(state.softKeyboard),
   under: Boolean(state.tasksOpen),
@@ -90,7 +90,7 @@ export function BottomNav({ ui }) {
     const timer = setTimeout(() => setReturning(false), RETURN_MS);
     return () => clearTimeout(timer);
   }, [state.typing]);
-  const phone = !state.pane && state.narrow;
+  const phone = state.narrow;
   const shown = phone && !state.osk && !state.typing && !returning;
   // Away for typing (the draft box, and the moment after it or the system keyboard) while no system keyboard is up: the page keeps the bar's room
   // (`data-bnav-room`), so the terminal keeps its size and its PTY is not resized for one message. With the system keyboard up the room is not kept
@@ -120,7 +120,6 @@ export function BottomNav({ ui }) {
     el.addEventListener('focusin', keep);
     return () => { watch.disconnect(); el.removeEventListener('focusin', keep); };
   }, [exposed]);
-  if (state.pane) return null;
   const onKeyDown = event => {
     const buttons = [...event.currentTarget.querySelectorAll('.h5-bnav-item')];
     const at = buttons.indexOf(document.activeElement);

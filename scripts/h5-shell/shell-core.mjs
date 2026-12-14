@@ -12,7 +12,6 @@ import './attention-feed.mjs';
 import './attention-browser-requests.mjs';
 import './needs-sheet-state.mjs';
 import './plan-usage-feed.mjs';
-import './pane.mjs';
 import './common.jsx';
 import './shared-store.mjs';
 import './local-keys.mjs';

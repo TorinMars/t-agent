@@ -14,7 +14,7 @@ export function fanEnv(ui, doc = typeof document === 'undefined' ? null : docume
   const voice = el('h5-voice');
   return {
     touch: state.input !== 'pointer', // the on-screen keyboards and the draft keyboard key are for touch screens
-    sessions: has('openSwitcher') && !state.pane,
+    sessions: has('openSwitcher'),
     needs: has('openNeeds'),
     docs: has('openDesign'),
     commands: has('openCommands'),

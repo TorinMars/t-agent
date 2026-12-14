@@ -84,8 +84,8 @@ const TARestart = (() => {
     for (const entry of Array.isArray(own) ? own : []) if (entry && usable(entry)) return { entry, via: 'own' };
     return null;
   }
-  // Whether this start applies the rule: not for a deep link (`?openTerminal=`) and a pane (they keep their own target).
-  const startsFromRecent = ({ deepLink = false, pane = false } = {}) => !deepLink && !pane;
+  // Whether this start applies the rule: not for a deep link (`?openTerminal=`), which keeps its own target.
+  const startsFromRecent = ({ deepLink = false } = {}) => !deepLink;
 
   // The one switch after the server's list answers. The page opened what its cached copy of the list said; when the server's first usable entry
   // is another session it switches, once, only while the person has done nothing (no key, no tap, no typed draft) and the page is still new.

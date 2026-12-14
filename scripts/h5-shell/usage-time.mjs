@@ -2,30 +2,16 @@
 // (`state.usageTimeRecording`: null until GET /api/usage-time/settings answered, then true or false; the Settings tab Time sets it) and loads the
 // beat sender (usage-time-sender.mjs, a chunk of its own) only while it is on. It keeps the time of the last activity until then, so the sender
 // starts with it.
-// - A column of the multi-column view (a pane) sends nothing: it tells its top page that the person is active in it (`t-agent-activity`, at most
-//   every 5 s), and the top page beats for the focused column. A page framed by anything else (an embed) does nothing at all.
-// The same two as usage-beats.mjs `ACTIVITY` and `MESSAGE` (test/h5-usage-beats.test.js checks it); not imported, so the sender chunk stays its own.
+// - A page that is framed (an embed) does nothing at all.
+// The same as usage-beats.mjs `ACTIVITY` (test/h5-usage-beats.test.js checks it); not imported, so the sender chunk stays its own.
 export const ACTIVITY = ['keydown', 'pointerdown', 'pointermove', 'touchstart', 'wheel'];
-export const MESSAGE = 't-agent-activity';
 
 export function startUsageTime(ui, { doc = document, win = window, url = '/api/usage-time', now = () => Date.now(), load = () => import('./usage-time-sender.mjs') } = {}) {
   const framed = (() => { try { return win.top !== win; } catch { return true; } })();
-  const pane = Boolean(ui.get().pane);
-  if (framed && !pane) return null; // an embed: nothing is measured
-  const listen = fn => { for (const type of ACTIVITY) doc.addEventListener(type, fn, { capture: true, passive: true }); };
-  if (pane) {
-    let told = 0;
-    listen(() => {
-      const at = now();
-      if (at - told < 5000) return;
-      told = at;
-      try { win.parent.postMessage({ type: MESSAGE }, win.location.origin); } catch { /* the top page went away */ }
-    });
-    return { pane: true };
-  }
+  if (framed) return null; // an embed: nothing is measured
   let last = 0;
   let early = true; // until the sender is there
-  listen(() => { if (early) last = now(); });
+  for (const type of ACTIVITY) doc.addEventListener(type, () => { if (early) last = now(); }, { capture: true, passive: true });
   let loading = null;
   const start = () => {
     if (loading) return loading;
@@ -42,5 +28,5 @@ export function startUsageTime(ui, { doc = document, win = window, url = '/api/u
   };
   doc.addEventListener('visibilitychange', () => { if (doc.visibilityState === 'visible' && now() - checked > 600000) read(); });
   win.setTimeout(read, 1500);
-  return { pane: false, start };
+  return { start };
 }

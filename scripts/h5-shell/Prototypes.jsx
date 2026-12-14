@@ -170,7 +170,7 @@ function Prototypes({ state, ui, shown, done }) {
   }
   return (
     <Box id="h5-protos" data-surface="prototypes" role="region" aria-label={t('Prototypes')} data-layout="wide"
-      sx={{ position: 'fixed', top: 0, right: 0, bottom: 0, left: state.pane ? 0 : NAV_WIDTH, zIndex: 1255, display: 'flex', flexDirection: 'column', bgcolor: 'background.default', color: 'text.primary' }}>
+      sx={{ position: 'fixed', top: 0, right: 0, bottom: 0, left: NAV_WIDTH, zIndex: 1255, display: 'flex', flexDirection: 'column', bgcolor: 'background.default', color: 'text.primary' }}>
       {listPage}
       {open ? <Box id="h5-proto-viewer" data-surface="prototypes:viewer" sx={{ position: 'absolute', inset: 0, zIndex: 2, display: 'flex', flexDirection: 'column', bgcolor: 'background.default' }}>{viewer}</Box> : null}
     </Box>

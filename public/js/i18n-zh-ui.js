@@ -1059,9 +1059,8 @@ I18n.add({
   "Translate to English and send": "翻译成英文并发送",
   "Send as typed, without translating": "按原文发送，不翻译",
   "Send as is": "按原文发送",
-  // The compact bottom area of a column of the multi-column view
+  // The bottom area's More tools menu
   "More tools": "更多工具",
-  "Draft": "草稿",
   // Drafts that follow their session (continue-drafts.js, the caption above the draft box)
   "Draft from your phone": "来自你手机的草稿",
   "Draft from your computer": "来自你电脑的草稿",

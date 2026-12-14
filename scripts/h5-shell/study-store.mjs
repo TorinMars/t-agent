@@ -78,7 +78,7 @@ export function studySession(ui) {
 // bubble: by hand only"). A page whose handle is not drawn watches nothing. With Study mode on (this device's choice) the Learn settings are read once at the start, through the page's one shared read (learn-collect.js
 // `settings`, so the page never asks twice), and the summary follows when Study is on (the ring needs it); with it off nothing is read until a finger touches the handle (step 1's rule).
 // Returns the function that stops it.
-const WATCHED = ['shownTarget', 'terminalAgent', 'terminalActivity', 'attention', 'notebook', 'pane', 'learnEnabled'];
+const WATCHED = ['shownTarget', 'terminalAgent', 'terminalActivity', 'attention', 'notebook', 'learnEnabled'];
 export function watchStudy(ui) {
   const session = studySession(ui);
   const auto = createStudyAuto({ session });
@@ -90,8 +90,7 @@ export function watchStudy(ui) {
     first = false;
     for (const key of WATCHED) seen[key] = state[key];
     const shown = state.shownTarget;
-    // A column of the multi-column view does not hold the terminal activity (the top page does): the bubble does not collapse there when the agent asks.
-    auto.update({ target: shown ? `${shown.sourceKey}|${shown.taskId}|${shown.terminalId}` : '', agent: state.pane || state.learnEnabled === false ? 'none' : agentOf(state) });
+    auto.update({ target: shown ? `${shown.sourceKey}|${shown.taskId}|${shown.terminalId}` : '', agent: state.learnEnabled === false ? 'none' : agentOf(state) });
   };
   const off = ui.subscribe ? ui.subscribe(read) : () => {};
   read();

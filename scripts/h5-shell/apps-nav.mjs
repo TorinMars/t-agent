@@ -66,8 +66,8 @@ export function goneApps(shownPins, on = () => true) {
 }
 // Whether the notice is due: the server decided that this person had the old bar (`seeded: 'migrated'`), it was not shown yet (on any device), this is the top page, and
 // nothing else is in the way (a dialog, the drawer, a sheet, another notice).
-export function noticeDue({ seeded = null, seen = false, pane = false, busy = false } = {}) {
-  return seeded === 'migrated' && !seen && !pane && !busy;
+export function noticeDue({ seeded = null, seen = false, busy = false } = {}) {
+  return seeded === 'migrated' && !seen && !busy;
 }
 
 // ── The "New app" notice ──
@@ -114,8 +114,8 @@ export function stateReady(page = globalThis.TAPageState) {
   try { return Boolean((page.answered && page.answered()) || (page.supported && page.supported() === false)); } catch { return true; }
 }
 // Whether the notice is due: apps are new, none was announced in this page yet, and nothing is in the way. `waiting`: another notice comes first (the one above, the Updated capsule).
-export function newAppDue({ apps = [], done = false, pane = false, busy = false, waiting = false } = {}) {
-  return apps.length > 0 && !done && !pane && !busy && !waiting;
+export function newAppDue({ apps = [], done = false, busy = false, waiting = false } = {}) {
+  return apps.length > 0 && !done && !busy && !waiting;
 }
 
 // "Mind maps and Learn" in the language of the page (the titles are translated first).
@@ -125,9 +125,8 @@ export function listOf(titles, lang = typeof I18n !== 'undefined' ? I18n.get() :
 const titleOf = id => (appById(id) || { title: id }).title;
 
 // ── The page ──
-// `api`: the page's request function; `t`: the translator; `pane`: this page is a column (no bar, no notice); `doc`: the document (the open dialogs are looked up in it).
-export function startAppsNav(ui, { api, t = text => text, pane = false, doc = document, win = window, delayMs = 2500 } = {}) {
-  if (pane) return { stop() {} };
+// `api`: the page's request function; `t`: the translator; `doc`: the document (the open dialogs are looked up in it).
+export function startAppsNav(ui, { api, t = text => text, doc = document, win = window, delayMs = 2500 } = {}) {
   const POLL_MS = 60000;
   const GAP_MS = 3000;
   const SETTLE_MS = 400;

@@ -142,14 +142,14 @@ html[data-listen-bar] #h5-attention-sheet > .h5-attention-panel[role="complement
 
 /* Responsive layout ("Page layout" in docs/design/page-navigation.md).
    - Phone (under 900px): the page fills the window; the task list slides over it (a Material UI temporary drawer).
-   - Wide (900px and up, a computer or a landscape tablet), left to right: the navigation rail (72px; not in a pane), the task list as a permanent
+   - Wide (900px and up, a computer or a landscape tablet), left to right: the navigation rail (72px), the task list as a permanent
      sidebar (304px, foldable), then the header, the terminal or chat and the bottom row; the touch keys and draft box are limited to 960px (the computer row spans the width). h5.js
      (`isWide`) and the shell use the same breakpoint. */
 @media (min-width: 900px) {
   html[data-nav-rail] { --h5-nav-width: 72px; }
   .h5-app { inset: 0 0 auto calc(var(--h5-nav-width) + var(--h5-sidebar-width)); width: auto; }
   .h5-notebook { left: calc(var(--h5-nav-width) + var(--h5-sidebar-width)); width: auto; }
-  /* The mind maps over the whole window (a page without the columns view) leave the rail visible. `!important`: mindmap.js puts the view's
+  /* The mind maps over the whole window leave the rail visible. `!important`: mindmap.js puts the view's
      position (left: 0) in its style attribute when it mounts. */
   html[data-nav-rail] #h5-mindmap { left: var(--h5-nav-width) !important; }
   .h5-bottom:not([data-single]) { width: 100%; max-width: 960px; margin-inline: auto; } /* the computer's one row spans the whole width */

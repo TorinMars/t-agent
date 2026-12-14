@@ -107,7 +107,7 @@ export function surfaceOf(el) {
   const portal = portalSurface(el, '.MuiMenu-root,.MuiPopover-root', 'menu') || portalSurface(el, '.MuiDialog-root', 'dialog');
   if (portal) return portal;
   if (el.closest('#h5-tasks')) return 'task-list';
-  if (el.closest('#h5-bottom')) return el.closest('#h5-actions') && !el.closest('[data-single],[data-compact]') ? 'tool-row' : 'bottom-row';
+  if (el.closest('#h5-bottom')) return el.closest('#h5-actions') && !el.closest('[data-single]') ? 'tool-row' : 'bottom-row';
   if (el.closest('.h5-header')) return 'header';
   if (el.closest('.MuiSnackbar-root')) return 'notice';
   if (el.closest('#h5-terminal')) return 'terminal'; // the terminal area: its copy and open-link bars, the empty state, the mouse handle and ball
@@ -125,14 +125,14 @@ export function stateOf(el) {
   return null;
 }
 
-// The context of the page at the moment of the event, from the store (no DOM): the view, the layout, the input mode, pane or not, and whether the
+// The context of the page at the moment of the event, from the store (no DOM): the view, the layout, the input mode, and whether the
 // shown session is on this machine or on another one (never its name).
 export function contextOf(s) {
   return {
     view: s.app && s.app.id === 'maps' ? 'maps' : 'sessions',
     layout: s.wide ? 'wide' : 'narrow',
     input: s.input === 'pointer' ? 'pointer' : 'touch',
-    pane: Boolean(s.pane),
+    pane: false, // the server's rows still carry the field (the page was once one pane of a multi-column view); nothing is a pane any more
     device: !s.sourceKey || s.sourceKey === 'local' ? 'local' : 'remote',
   };
 }

@@ -5,17 +5,16 @@ import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { App } from './App.jsx';
 import { createStore, initialState, isApp } from './store.mjs';
-import { addNotice, keyMatcher, makeNotice, newest, removeKeys, removeNotice } from './notices-model.mjs';
+import { addNotice, makeNotice, newest, removeKeys, removeNotice } from './notices-model.mjs';
 import { createBackLayers } from './back.mjs';
 import { startAttentionFeed } from './attention-feed.mjs';
 import { startNeeds } from './needs-sheet-state.mjs';
 import { startBrowserRequests } from './attention-browser-requests.mjs';
 import { startPlanUsage } from './plan-usage-feed.mjs';
-import { detectPane, paneKeyPrefix, startPane } from './pane.mjs';
 import { api, errorText, t } from './common.jsx';
 import { createUndoableDeletes } from './undoable-delete.mjs';
 import { onShared, readShared, writeShared } from './shared-store.mjs';
-import { localGet, localSet } from './local-keys.mjs';
+import { localForget, localGet, localSet } from './local-keys.mjs';
 import { RAW_KINDS, kindOf } from './file-kinds.mjs';
 import { arrangeTasks, mergeOrder, moveKey, sameOrder, stepTarget } from './task-order.mjs';
 import { orderDevices } from './device-order.mjs';
@@ -41,15 +40,11 @@ const wideQuery = window.matchMedia('(min-width: 900px)');
 const fineQuery = window.matchMedia('(hover: hover) and (pointer: fine)');
 const coarseQuery = window.matchMedia('(any-pointer: coarse)');
 const inputMode = () => (fineQuery.matches && !coarseQuery.matches ? 'pointer' : 'touch');
-// Pane mode (pane.mjs): this page is one column of the multi-column view. Decided once, before anything is read from storage.
-const paneId = detectPane(window);
-// The layout of this view: per pane (a pane key stays in this browser); the top page's is the person's, the same on every device and engine (the
-// shared page state, shared-store.mjs).
-const SIDEBAR_KEY = `${paneId ? paneKeyPrefix(paneId) : ''}h5-sidebar-collapsed`;
+// The layout of this view is the person's, the same on every device and engine (the shared page state, shared-store.mjs).
+const SIDEBAR_KEY = 'h5-sidebar-collapsed';
 const readCollapsed = () => readShared(SIDEBAR_KEY) === '1';
 
-const ui = createStore({ ...initialState(), wide: wideQuery.matches, input: inputMode(), sidebarCollapsed: readCollapsed(), pane: paneId });
-if (paneId) startPane(ui, paneId);
+const ui = createStore({ ...initialState(), wide: wideQuery.matches, input: inputMode(), sidebarCollapsed: readCollapsed() });
 ui.media = { wideQuery, inputMode };
 // The kind of a file (file-kinds.mjs), for h5.js: it decides how the file sheet reads a file (text, image or raw bytes).
 ui.fileKinds = { kindOf, isRaw: kind => RAW_KINDS.has(kind) };
@@ -68,8 +63,6 @@ ui.recent = { max: RECENT_MAX, key: recentKey, note: noteRecent, prune: pruneRec
 // the create and resume bodies, the refusals.
 ui.backend = { AGENTS, BACKENDS, CHOICES, CHOICE_KEY, backendOf, choiceOf, choiceStep, createOptions, failureText, keyMissingBackend, pairRuns, readChoice: () => choiceOf(readShared(CHOICE_KEY)), resumeOptions, resumeRuns, rowBackend, rowCaption, rowRuns, stepChoice, writeChoice: choice => writeShared(CHOICE_KEY, choice) };
 let notices = 0;
-const paneNoticeKeys = new Map(); // a pane's keyed notices that the top page shows: id -> key (`ui.dismissNotices` in a pane)
-const paneNotices = new Map(); // a pane's notices that the top page shows: id -> the actions to run when the top page asks
 // A notice of the page ("In-app notices" in docs/design/toast.md). `ui.notify(message, type, options)` is FEEDBACK by default (the answer to what the person
 // just did): a capsule. With `options.event` ({ title, kind, time, open }) it is an EVENT (something that happened elsewhere): a banner on a phone, a
 // card on a computer; `ui.notifyEvent({ title, message, ... })` is the same call spelled for an event. Returns the id of the notice (0 for an empty one).
@@ -79,28 +72,20 @@ const paneNotices = new Map(); // a pane's notices that the top page shows: id -
 // `key`: a string naming the CONDITION the notice describes (a state that can end, e.g. `terminal-offline:<instance>|<task>|<terminal>`). A new notice with the key
 // of a live one replaces it (one copy, its timer restarted), and `ui.dismissNotices(match)` takes back every live notice whose key matches: `match` is a key
 // (exact) or a function of the key (`key => key.startsWith('terminal-offline:')`); it returns how many went. Use it when the condition has ended, never for
-// the error of an action the person took. In a pane both go through the top page (the same ids as `ui.dismissNotice`).
+// the error of an action the person took.
 ui.notify = (message, type = 'info', options = {}) => {
   const record = makeNotice(++notices, message, type, options);
   if (!record) return 0;
-  if (paneId) { forwardNotice(record); return record.id; } // the notices belong to the top page, not to a column
   const list = addNotice(ui.get().notices || [], record);
   ui.set({ notices: list, notice: newest(list) });
   return record.id;
 };
 ui.notifyEvent = ({ title, message = '', type = 'info', kind, time, open, ...options } = {}) => ui.notify(message, type, { ...options, event: { title, kind, time, open } });
 ui.dismissNotice = id => {
-  if (paneId) { if (paneNotices.delete(id)) window.H5Pane.post('notice-gone', { noticeId: id }); return; }
   const list = removeNotice(ui.get().notices || [], id);
   if (list !== (ui.get().notices || [])) ui.set({ notices: list, notice: newest(list) });
 };
 ui.dismissNotices = match => {
-  if (paneId) {
-    const test = keyMatcher(match);
-    const gone = [...paneNoticeKeys].filter(([, key]) => test(key)).map(([id]) => id);
-    for (const id of gone) { paneNoticeKeys.delete(id); paneNotices.delete(id); window.H5Pane.post('notice-gone', { noticeId: id }); }
-    return gone.length;
-  }
   const before = ui.get().notices || [];
   const list = removeKeys(before, match);
   if (list === before) return 0;
@@ -108,14 +93,6 @@ ui.dismissNotices = match => {
   return before.length - list.length;
 };
 ui.clearNotices = () => ui.set({ notices: [], notice: null });
-// In a column the notice is sent to the top page (pane.mjs `notice`), which shows it; a tap on one of its actions comes back as `notice-action`.
-function forwardNotice(record) {
-  if (record.actions.length) { paneNotices.set(record.id, record.actions); if (paneNotices.size > 40) paneNotices.delete(paneNotices.keys().next().value); }
-  if (record.key) { paneNoticeKeys.set(record.id, record.key); if (paneNoticeKeys.size > 40) paneNoticeKeys.delete(paneNoticeKeys.keys().next().value); }
-  const { id, message, type, ms, lead, detail, close, key } = record;
-  window.H5Pane.post('notice', { notice: { id, message, type, ms, lead, detail, close, key, labels: record.actions.map(action => action.label), ...(record.shape === 'event' ? { event: { title: record.title, kind: record.kind } } : null) } });
-}
-ui.paneNoticeAction = (id, index) => { const actions = paneNotices.get(id); const action = actions && actions[index]; if (action) action.run(); };
 // The one confirm dialog (Confirm.jsx): `await ui.confirm({ title, body, confirmLabel, cancelLabel, destructive })` is true when confirmed and false when
 // cancelled (Cancel, Escape, a press outside); with `extraLabel` a third button answers 'extra'. `body`: a string or a list of lines, already translated; a line that is user content (a name, an address)
 // is `{ raw: 'text', lead: 'Task' }`: never translated, with the optional words `lead` before it. A new question answers the open one with false.
@@ -153,6 +130,8 @@ ui.settingsLeave = (options = {}) => leaveSettings({ ...options, t, confirm: ui.
 window.H5UI = ui;
 // Voice input turned off (voice-input.js owns the setting, but runs after the first paint can happen): the microphone button must not show and then vanish.
 if (localGet('voice-enabled') === '0') document.documentElement.setAttribute('data-voice-off', ''); // storage blocked: on
+// The multi-column view is gone: the keys it kept for each column (`pane:<id>:...`) are forgotten, once per browser (the marker `h5-pane-keys-purged`).
+if (localGet('h5-pane-keys-purged') !== '1') { localForget('pane:'); localSet('h5-pane-keys-purged', '1'); }
 // The floating notices of every script of the page (voice input, chat, uploads) go through the shell.
 window.notify = (message, type) => ui.notify(message, type);
 window.Toast = { show: (message, options = {}) => ui.notify(message, options.type), error: message => ui.notify(message, 'error'), success: message => ui.notify(message, 'success') };
@@ -197,29 +176,29 @@ ui.actions.toggleSidebar = () => {
   ui.set({ sidebarCollapsed: collapsed });
 };
 
-// The search and command bar (CommandBar.jsx, a lazy chunk; "Built in step 4" in docs/design/apps-built-steps-1-5.md): `state.commandBar` is `{ seq }` while it is open. The top page
-// only: a column of the multi-column view has none (its Ctrl/Cmd+K and header are the single view's). `openCommandBar` opens it (and does nothing when it is open), `toggleCommandBar`
+// The search and command bar (CommandBar.jsx, a lazy chunk; "Built in step 4" in docs/design/apps-built-steps-1-5.md): `state.commandBar` is `{ seq }` while it is open.
+// `openCommandBar` opens it (and does nothing when it is open), `toggleCommandBar`
 // is Ctrl or Cmd+K, which closes it too. Each app that comes to the front is noted for the Recent apps of its empty state (apps-recent.mjs).
 let commandSeq = 0;
 ui.actions.openCommandBar = options => {
-  if (paneId || ui.get().commandBar) return;
+  if (ui.get().commandBar) return;
   if (ui.get().needsOpen && ui.actions.closeNeeds) ui.actions.closeNeeds(); // the Needs you sheet and the search take turns (needs-sheet-state.mjs)
   ui.set({ commandBar: { seq: ++commandSeq, how: options && options.how ? String(options.how) : 'icon' } });
 };
 ui.actions.closeCommandBar = () => { if (ui.get().commandBar) ui.set({ commandBar: null }); };
 ui.actions.toggleCommandBar = options => { if (ui.get().commandBar) ui.actions.closeCommandBar(); else ui.actions.openCommandBar(options); };
-// The All apps page (AllApps.jsx, a lazy chunk; "Built in step 5" in docs/design/apps-built-steps-1-5.md): `state.allApps` is `{ seq }` while it is open; the top page only.
+// The All apps page (AllApps.jsx, a lazy chunk; "Built in step 5" in docs/design/apps-built-steps-1-5.md): `state.allApps` is `{ seq }` while it is open.
 let allAppsSeq = 0;
 ui.actions.openAllApps = () => {
-  if (paneId || ui.get().allApps) return;
+  if (ui.get().allApps) return;
   if (ui.get().needsOpen && ui.actions.closeNeeds) ui.actions.closeNeeds(); // the Needs you sheet and All apps take turns (needs-sheet-state.mjs)
   ui.set({ allApps: { seq: ++allAppsSeq } });
 };
 ui.actions.closeAllApps = () => { if (ui.get().allApps) ui.set({ allApps: null }); };
-if (!paneId) startAppsRecent(ui);
+startAppsRecent(ui);
 // The pins of the bar and the rail, and the one-time notice "The bar has changed" (apps-nav.mjs; "Built in step 6" in docs/design/apps-built-steps-6-11.md). The pins from the page state's cache are in
 // the store before the first render; the server's list (GET /api/apps) follows.
-startAppsNav(ui, { api, t, pane: Boolean(paneId) });
+startAppsNav(ui, { api, t });
 
 // Folded or unfolded on another device: this page follows.
 onShared(() => { const collapsed = readCollapsed(); if (collapsed !== ui.get().sidebarCollapsed) ui.set({ sidebarCollapsed: collapsed }); });
@@ -228,9 +207,8 @@ const root = createRoot(document.getElementById('h5-root'));
 flushSync(() => root.render(<App ui={ui} />));
 
 // The back button closes the open sheet, dialog or menu (scripts/h5-shell/back.mjs). The panel beside the terminal on a wide screen (T-Attention) is not a
-// modal, so it is named here; the modals are found by themselves. Not in a pane: a frame's history entries are joined with the top page's, so a pane's
-// `history.go` could move another column or the top page; there Escape and the close buttons close what is open.
-const back = paneId ? null : createBackLayers({
+// modal, so it is named here; the modals are found by themselves.
+const back = createBackLayers({
   extra: () => {
     const s = ui.get();
     const layers = [];
@@ -248,23 +226,21 @@ const back = paneId ? null : createBackLayers({
     return layers;
   },
 });
-if (back) ui.subscribe(back.sync);
+ui.subscribe(back.sync);
 
 // T-Attention: the list, its live stream and the reminders run from the start (the badge on the Attention button); the panel is drawn when opened.
-// A pane has no Attention button and leaves the stream and the reminders to the top page (`passive`).
-startAttentionFeed(ui, { t, api, passive: Boolean(paneId) });
+startAttentionFeed(ui, { t, api });
 // The Needs you sheet (needs-sheet-state.mjs): its open and close actions, the shortcut Cmd or Ctrl+Shift+Y and the one-time tip "Swipe up on the bar for what needs you".
-startNeeds(ui, { t, pane: Boolean(paneId), apple: /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent || '') });
+startNeeds(ui, { t, apple: /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent || '') });
 // Browser requests that wait for the person: one event notice per request, answered from the notice or from its card in T-Attention ("Browser
-// requests" in docs/design/page-attention.md). A pane raises none: the top page does, once for all its columns.
+// requests" in docs/design/page-attention.md)..
 const tf = (template, ...values) => t(template).replace(/\{(\d)\}/g, (all, number) => String(values[Number(number) - 1]));
-startBrowserRequests(ui, { api, t, tf, passive: Boolean(paneId) });
+startBrowserRequests(ui, { api, t, tf });
 
-// Plan usage in the session header (plan-usage-feed.mjs): the readings of the shown engine, polled while the page is visible. A pane has no session
-// header of its own (the top page draws the column headers), so it reads nothing.
-if (!paneId) startPlanUsage(ui, { api });
+// Plan usage in the session header (plan-usage-feed.mjs): the readings of the shown engine, polled while the page is visible.
+startPlanUsage(ui, { api });
 // "Sign in faster next time": only after a sign-in with a code (the login page's one-time marker); the part that decides loads on that visit only.
-if (!paneId && localGet('ta-code-login', 'session')) {
+if (localGet('ta-code-login', 'session')) {
   setTimeout(() => { import('./passkey-hint.mjs').then(hint => hint.offerPasskey({ ui, keys: { get: localGet, set: localSet }, request: api })).catch(() => {}); }, 1500);
 }
 
@@ -272,8 +248,8 @@ if (!paneId && localGet('ta-code-login', 'session')) {
 preloadOnIntent(document);
 
 // Usage data (usage-track.mjs, "Usage data" in docs/design/usage-data.md): which buttons are pressed, sent in batches to this server while the
-// switch in Settings > Usage data is on. A pane records its own presses (its document is its own).
+// switch in Settings > Usage data is on.
 startUsageTracking(ui);
 // Page time (usage-time.mjs, "Page time" in docs/design/usage-time-page.md): 15-second beats while the page is visible and in use, sent in batches while
-// the switch "Record time" is on. A pane only tells its top page that the person is active in it.
+// the switch "Record time" is on.
 startUsageTime(ui);

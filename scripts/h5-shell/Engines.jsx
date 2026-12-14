@@ -50,7 +50,7 @@ import { checkFailureKind, checkFailureText, lastCheckedText, withinLimit } from
 // Every device has its own engine name, and "Rename" changes it: this machine through `/api/system/engine-name`, a remote row (linked ones too) through
 // `PUT /api/remote-servers/:id/name`, which renames that engine itself, or only the row here when the engine is too old (`name_source: 'local'`). A server
 // without these routes shows no Rename for this machine, and the remote rows keep the name field of "Edit connection" (no `can_rename`).
-// "Restart T-Agent" is on the row of this machine (Restart.jsx), from the `restart` field of `/api/system/version`; not in a pane of the multi-column view.
+// "Restart T-Agent" is on the row of this machine (Restart.jsx), from the `restart` field of `/api/system/version`.
 // With the tabs of the sheet (SettingsTabs.jsx) both groups belong to the device tabs: Info draws the switch of that device only (the data is the one list for all linked devices),
 // Connection the device list without the switches. The "Settings sync" status line is in the Main engine group (SettingsGroups.jsx).
 // "Company computer" ("Device tier" in docs/design/linked-device-settings.md) is a switch in the row of this machine and of each linked device, in
@@ -626,7 +626,7 @@ export function DeviceGroups({ state, ui, request = null, detailsRequest = null,
     await changed(null);
     ui.notify(t('Saved'), 'success'); // a message of its own, not a line at the bottom of the list
   };
-  const restartHere = Boolean(localRestart) && !state.pane; // a pane leaves restarts to the top page, as it does updates
+  const restartHere = Boolean(localRestart);
   // Remove with Undo ("Deleting and undo" in docs/design/deleting-and-undo.md): a plain connection goes at once and this engine keeps it for Undo; a
   // service link keeps its own dialog (it is undone on both engines), and an engine without the route gets the question as before.
   const remove = async server => {

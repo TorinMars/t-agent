@@ -60,13 +60,13 @@ const TASK_DIALOG_KEYS = ['taskDialog'];
 const NEW_SESSION_KEYS = ['menu', 'input']; // input: the name field takes the focus only with a keyboard (not in touch input mode)
 const START_COMMAND_KEYS = ['startCommandDialog'];
 const NEW_TASK_KEYS = ['newTaskOpen', 'sources', 'creatingTask'];
-const NOTICE_KEYS = ['notices', 'input', 'pane'];
+const NOTICE_KEYS = ['notices', 'input'];
 const CONFIRM_KEYS = ['confirm'];
 // The apps that open over the page, in the order they are drawn: the screen of each is found by its id (apps-screens.jsx `appScreen`), the keys are what it reads of the
 // store beside `app` (the one open app, store.mjs). A closed one stays mounted for its fade out, and each is drawn from the first time it opens.
 const OPEN_APPS = [
-  { id: 'learn', keys: ['app', 'wide', 'pane', 'input', 'hasKeyboard'] }, // beside the rail on a computer, above the bottom navigation on a phone (Learn.jsx)
-  { id: 'protos', keys: ['app', 'wide', 'pane', 'input'] }, // the same (Prototypes.jsx)
+  { id: 'learn', keys: ['app', 'wide', 'input', 'hasKeyboard'] }, // beside the rail on a computer, above the bottom navigation on a phone (Learn.jsx)
+  { id: 'protos', keys: ['app', 'wide', 'input'] }, // the same (Prototypes.jsx)
   { id: 'mail', keys: ['app', 'wide', 'input'] }, // the inbox of the Mail plugin: a dialog over the page, full screen on a phone (Mail.jsx)
   { id: 'usage-time', keys: ['app', 'wide', 'input'] }, // the Time view as an app: a dialog, full screen on a phone (UsageTimeApp.jsx)
   { id: 'memories', keys: ['app', 'wide', 'input'] }, // the Memories view as an app, the same (MemoriesApp.jsx)
@@ -74,7 +74,7 @@ const OPEN_APPS = [
 ];
 // The mouse handle and ball (MouseBall.jsx): what covers or replaces the terminal.
 const BALL_KEYS = ['empty', 'notebook', 'copyText', 'app', 'input']; // input: the study bubble takes the keyboard focus only on a computer (StudyBubble.jsx)
-const DOCK_KEYS = ['pane', 'wide', 'learnEnabled']; // the Listen mini bar (ListenDock.jsx) reads the rest from listen-dock.mjs
+const DOCK_KEYS = ['wide', 'learnEnabled']; // the Listen mini bar (ListenDock.jsx) reads the rest from listen-dock.mjs
 const COMMAND_KEYS = ['commandBar', 'wide', 'input']; // the open bar reads the rest itself (CommandBar.jsx)
 const ALL_APPS_KEYS = ['allApps', 'wide', 'input']; // the open page reads the rest itself (AllApps.jsx)
 const SWITCHER_KEYS = ['switcher']; // the open switcher reads the rest itself (Switcher.jsx), so closed it draws nothing on an activity push

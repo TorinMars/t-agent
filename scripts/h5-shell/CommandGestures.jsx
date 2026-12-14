@@ -16,12 +16,12 @@ import { t } from './common.jsx';
 // the numbers and the claim of a sheet's drag (sheet-drag.mjs `claimGesture`: the first 6px decide, a sideways or upward move stays the page's) and moves only `transform` and
 // `opacity`, nothing runs while nothing moves.
 // Where it starts: ONLY on the session header (`.h5-header` of the Sessions page), never inside the terminal (its scroll is its own) and never on the task list or another page. It is off
-// on the wide layout (the header's search icon and Ctrl/Cmd+K are there), in a pane, while the drawer, a dialog, a sheet, the switcher or the bar itself is open, while the keyboard is up,
+// on the wide layout (the header's search icon and Ctrl/Cmd+K are there), while the drawer, a dialog, a sheet, the switcher or the bar itself is open, while the keyboard is up,
 // when another page (Settings, T-Attention, an app) is shown, while a row of the task list is lifted, and on the mouse handle and ball.
 const NO_START = '#h5-mouse-handle, #h5-mouse-ball, [data-no-edge-swipe]';
 
 function allowed(state, target) {
-  if (state.wide || state.pane || state.tasksOpen || state.commandBar || state.softKeyboard || state.input === 'pointer') return false;
+  if (state.wide || state.tasksOpen || state.commandBar || state.softKeyboard || state.input === 'pointer') return false;
   if (phoneView({ settingsOpen: state.settingsOpen, attentionOpen: Boolean(state.attention && state.attention.open), app: state.app }) !== 'sessions') return false;
   if (document.querySelector('.MuiModal-root:not(.MuiModal-hidden), #h5-switcher')) return false;
   if (document.body.classList.contains('h5-task-float-lifted')) return false;

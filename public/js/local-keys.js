@@ -12,8 +12,8 @@
 // A classic script, the first of the page (h5.html, login.html); `window.TALocalKeys`. Every access is guarded: private mode or blocked storage only
 // loses what would have been kept.
 (function (global) {
-  // [key, area, category, reason, pane]. `*` in a key stands for any text; `pane`: a column of the multi-column view keeps its own copy under
-  // `pane:<id>:<key>` (scripts/h5-shell/pane.mjs).
+  // [key, area, category, reason, pane]. `*` in a key stands for any text; `pane`: the multi-column view (removed) kept a copy of the key per column under
+  // `pane:<id>:<key>`; the flag stays so that `forget('pane:')` can still remove the old copies.
   const KEYS = [
     ['h5-source', 'local', 'browser', 'the service of the session this window showed last: the fallback of the start (the first of the shared Recent list opens first), and the first requests when the cached Recent list is empty', true],
     ['h5-task:*', 'local', 'browser', 'the task this window showed last on that service: the fallback of the start when no session of the shared Recent list exists', true],
@@ -67,6 +67,7 @@
     ['t-agent.settings-device', 'local', 'browser', 'the same choice as kept before the Settings tabs: read once, then removed', false],
     ['h5-mindmap-draft:*', 'local', 'browser', 'the unsaved edits of a map in this browser (the saved map is on its service)', false],
     ['h5-mindmap', 'local', 'browser', 'kept by mind map columns of v2.133 and v2.134: read only to drop them', true],
+    ['h5-pane-keys-purged', 'local', 'browser', 'the keys the removed multi-column view kept for each column (`pane:<id>:...`) were forgotten in this browser once: the marker keeps the cleanup from running again', false],
     ['h5-restart-noticed', 'local', 'browser', 'the boot id of the last service restart this browser told the person about, per service (a JSON object), so the reload after an update does not tell it again: a notice is per device by nature', false],
     ['ta-linked-engines', 'local', 'cache-of-shared-state', 'this engine\'s name and the web addresses of its linked engines, for the offline page\'s "Continue on" while this engine is down (the server keeps them too)', false],
     ['ta-device-id', 'local', 'browser', 'a random id of this browser: it names this device in the access log of Settings → Account and security, and keeps the "Continue" hint and the drafts from offering this device its own session or text', false],

@@ -356,7 +356,7 @@ function Learn({ state, ui }) {
       </Dialog>
     ) : (
       <Box id="h5-learn" data-surface="learn" role="region" aria-label={t('Learn English')} data-layout="wide"
-        sx={{ position: 'fixed', top: 0, right: 0, bottom: 0, left: state.pane ? 0 : NAV_WIDTH, zIndex: 1255, bgcolor: 'background.default', color: 'text.primary', p: 3 }}>
+        sx={{ position: 'fixed', top: 0, right: 0, bottom: 0, left: NAV_WIDTH, zIndex: 1255, bgcolor: 'background.default', color: 'text.primary', p: 3 }}>
         <Typography id="h5-learn-loading" variant="body2" color="text.secondary">{t('Loading…')}</Typography>
       </Box>
     );
@@ -370,7 +370,7 @@ function Learn({ state, ui }) {
       <LearnInput.Provider value={input}>
       {listenNode}
       <Box ref={root} id="h5-learn" data-surface="learn" role="region" aria-label={t('Learn English')} data-layout="wide" data-coach="only"
-        sx={{ position: 'fixed', top: 0, right: 'var(--h5-learn-side, 0px)', bottom: 'var(--h5-listen-bar, 0px)', left: state.pane ? 0 : NAV_WIDTH, zIndex: 1255, display: 'flex', bgcolor: 'background.default', color: 'text.primary' }}>
+        sx={{ position: 'fixed', top: 0, right: 'var(--h5-learn-side, 0px)', bottom: 'var(--h5-listen-bar, 0px)', left: NAV_WIDTH, zIndex: 1255, display: 'flex', bgcolor: 'background.default', color: 'text.primary' }}>
         {chat ? (
           <Box className="h5-learn-pane" sx={{ flex: '1 1 auto', minWidth: 0, minHeight: 0, display: 'flex' }}>
             {shown.kind === 'oldchat' ? <ChatView key={shown.seq} view={shown} readOnly {...common} />
@@ -395,7 +395,7 @@ function Learn({ state, ui }) {
       <LearnInput.Provider value={input}>
       {listenNode}
       <Box ref={root} id="h5-learn" data-surface="learn" role="region" aria-labelledby="h5-learn-title" data-layout="wide"
-        sx={{ position: 'fixed', top: 0, right: 'var(--h5-learn-side, 0px)', bottom: 'var(--h5-listen-bar, 0px)', left: state.pane ? 0 : NAV_WIDTH, zIndex: 1255, display: 'flex', bgcolor: 'background.default', color: 'text.primary' }}>
+        sx={{ position: 'fixed', top: 0, right: 'var(--h5-learn-side, 0px)', bottom: 'var(--h5-listen-bar, 0px)', left: NAV_WIDTH, zIndex: 1255, display: 'flex', bgcolor: 'background.default', color: 'text.primary' }}>
         <Box className="h5-learn-home" sx={{ flex: '0 0 420px', width: 420, boxSizing: 'border-box', overflowY: 'auto', p: 3, display: 'flex', flexDirection: 'column', gap: 1.5, borderRight: 1, borderColor: 'divider', '& > *': { flexShrink: 0 } }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
             <Typography id="h5-learn-title" variant="h5" component="h1" tabIndex={-1} sx={{ flex: '1 1 auto', outline: 'none' }}>{t('Learn English')}</Typography>

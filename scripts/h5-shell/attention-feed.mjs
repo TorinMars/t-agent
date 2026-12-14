@@ -10,8 +10,6 @@
 // Reminders: a change that moves a task INTO waiting_user, failed or review gives a toast (not for a plain Claude turn end, showsNotice) and a short
 // sound made with WebAudio (no audio file; on by default, off in Settings). A change this page made itself (the user's own tap here) gives none.
 // There are no system (browser / OS) notifications: reminders away from the page come from the server's notifiers (Telegram, services/attention-notify.js).
-// `passive` (a pane of the multi-column view, pane.mjs): no stream, no reminders and no reads of its own; the actions stay (Settings uses them) and the
-// list is read when the panel is opened. The top page follows the stream and reminds once for all its columns.
 // The top page opens this machine's stream with `?tab=1`: the server then counts it as an open page of this machine (services/page-channel.js) that
 // the desktop window's Open session can switch in place. Its first event is `hello` { stream }; the page reports when it is seen (shown or focused) with
 // POST /api/attention/stream/seen { stream }, and `open-terminal` { engine, task_id, terminal_id } shows that terminal as the `?openTerminal=` link does
@@ -85,8 +83,8 @@ export function playSound() {
 const HIDDEN_CLOSE_MS = 60000;
 const inAndroidApp = () => typeof navigator !== 'undefined' && /T-AgentAndroid\//.test(String(navigator.userAgent || ''));
 
-export function startAttentionFeed(ui, { t = text => text, api, EventSourceImpl, passive = false, hiddenCloseMs = HIDDEN_CLOSE_MS, androidApp = inAndroidApp() } = {}) {
-  const ES = passive ? null : EventSourceImpl || (typeof EventSource === 'undefined' ? null : EventSource);
+export function startAttentionFeed(ui, { t = text => text, api, EventSourceImpl, hiddenCloseMs = HIDDEN_CLOSE_MS, androidApp = inAndroidApp() } = {}) {
+  const ES = EventSourceImpl || (typeof EventSource === 'undefined' ? null : EventSource);
   const own = new Map(); // item key -> time until which a 'user' change of it is this page's own
   let entries = new Map(); // engine key -> its entry, in the order of the list (the one order of devices, by name)
   const unsupported = new Map(); // engine key -> its capabilities when it answered 501: left out until they change
@@ -172,10 +170,10 @@ export function startAttentionFeed(ui, { t = text => text, api, EventSourceImpl,
   let pageStream = null;
   const isTopPage = () => { try { return typeof window !== 'undefined' && window.top === window; } catch { return false; } };
   const reportSeen = () => {
-    if (passive || !pageStream) return;
+    if (!pageStream) return;
     Promise.resolve().then(() => api('POST', `${BASE}/stream/seen`, { stream: pageStream })).catch(() => { /* an older server, or offline */ });
   };
-  if (!passive && typeof window !== 'undefined' && window.addEventListener) window.addEventListener('focus', reportSeen);
+  if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('focus', reportSeen);
 
   const make = info => ({ ...info, base: baseOf(info.key), query: info.key === 'local' ? `${LIST_QUERY}&copies=1` : LIST_QUERY, status: 'idle', loaded: false, error: null, host: null, live: false, es: null, retry: 0, timer: 0, loadTimer: 0, loadRetry: 0, readSeq: 0, loadedAt: 0 });
   // An engine without T-Attention (501 ATTENTION_REMOTE_UNSUPPORTED from the proxy) is not an error: it is left out without a word.
@@ -237,7 +235,7 @@ export function startAttentionFeed(ui, { t = text => text, api, EventSourceImpl,
     }
   }
   function scheduleLoad(entry) {
-    if (passive || entry.loadTimer || !alive(entry)) return;
+    if (entry.loadTimer || !alive(entry)) return;
     const wait = RETRY_MS[Math.min(entry.loadRetry, RETRY_MS.length - 1)];
     entry.loadRetry += 1;
     entry.loadTimer = setTimeout(() => { entry.loadTimer = 0; if (alive(entry)) void load(entry); }, wait);
@@ -263,7 +261,7 @@ export function startAttentionFeed(ui, { t = text => text, api, EventSourceImpl,
   function remind(change, entry) {
     const note = reminderFor(change);
     // A copy change that is history when it arrives (made more than a minute before: a device back online) is shown without a reminder.
-    if (passive || !note || isOwn(change) || change.quiet === true) return;
+    if (!note || isOwn(change) || change.quiet === true) return;
     // With more than one engine every item names its engine, this machine's too, so a reminder reads the same on every engine's page: "<Status>:
     // <title> (K01) — <reason>".
     const engines = entries.size + copyEngines.size;
@@ -297,7 +295,7 @@ export function startAttentionFeed(ui, { t = text => text, api, EventSourceImpl,
       return;
     }
     // A change queued here while its owner was offline that the owner had changed meanwhile: the owner's change stays, the page says so.
-    if (Array.isArray(change.dropped_now) && change.dropped_now.length && !passive) notifyEvent({ title: t(`Not sent to ${engineName(engineOf(change.item))}`), message: `${change.item.title} — ${t('it was changed there in the meantime')}`, type: 'warning', kind: 'device', open: () => ui.actions.openAttention({ item: keyOf(change.item) }) });
+    if (Array.isArray(change.dropped_now) && change.dropped_now.length) notifyEvent({ title: t(`Not sent to ${engineName(engineOf(change.item))}`), message: `${change.item.title} — ${t('it was changed there in the meantime')}`, type: 'warning', kind: 'device', open: () => ui.actions.openAttention({ item: keyOf(change.item) }) });
     // An update sent without `previous` is compared with the copy the page had (so a change of the order alone is never a reminder).
     const known = change.kind === 'updated' && !change.previous ? (current().items || []).find(item => keyOf(item) === keyOf(change.item)) : null;
     patch({ items: applyChange(current().items || [], change) });
@@ -363,7 +361,6 @@ export function startAttentionFeed(ui, { t = text => text, api, EventSourceImpl,
     if (entries.get(entry.key) === entry) { const next = new Map(entries); next.delete(entry.key); entries = next; }
   }
   const start = entry => {
-    if (passive) { if (current().open) void load(entry); return; }
     void load(entry);
     connect(entry);
   };
@@ -433,7 +430,6 @@ export function startAttentionFeed(ui, { t = text => text, api, EventSourceImpl,
   }
   // The page shown again: read the lists (the phone may have slept) and connect at once where the stream is gone.
   document.addEventListener('visibilitychange', () => {
-    if (passive) return;
     clearTimeout(hiddenTimer);
     hiddenTimer = 0;
     if (document.visibilityState !== 'visible') {

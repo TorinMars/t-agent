@@ -5,8 +5,8 @@
 // - Keys: the person-level localStorage keys (MOVED below) are kept on the server under the same names. The browser's own key stays as a cache:
 //   every value the server gives is written into it (a mirror), so the scripts that read it at start still find the last value at once, and a change
 //   is written to it and sent to the server (`TAPageState.store`, a localStorage-like object, or `set`). Two keys name devices and tasks and are
-//   translated between this page's source keys (`local`, `remote:<n>`) and engine instance ids (CODECS). `h5-column:<pane id>` is the session a
-//   column shows (h5.js, already in instance ids).
+//   translated between this page's source keys (`local`, `remote:<n>`) and engine instance ids (CODECS). The key
+//   `h5-column:<pane id>` was the session of a column of the removed multi-column view (older engines still write it; this page no longer reads or writes it).
 // - Recent sessions: entries in instance ids (`recent()`, `noteRecent()`); `recentForPage` / `toShared` map them to this page's sources and back.
 //   A device whose instance id is not known (an older Engine) is named `~<source key>` and its entries stay in this browser only. "Clear list"
 //   (`clearRecent(keep)`) sends the clear mark (`clear: true`) with the entries that stay; until the server took it, only those are shown.
@@ -14,8 +14,8 @@
 //   again), and sent with keepalive when the page is hidden. An answer replaces the state; changes made meanwhile stay on top.
 // - Following other devices: the server pushes the new state to the top page after every change on any device or linked engine (`pushed`, from
 //   this engine's activity stream that h5.js keeps open while the page is visible: "The page push" in docs/design/shared-page-state.md). The light
-//   read stays as the fallback: at start, when the tab becomes visible or gets the focus (at most every 3 s) and every 60 s while visible. A pane of
-//   the multi-column view and other tabs follow the cache through `storage` events (no requests or streams of their own). Every answer has the
+//   read stays as the fallback: at start, when the tab becomes visible or gets the focus (at most every 3 s) and every 60 s while visible. Other
+//   tabs follow the cache through `storage` events (no requests or streams of their own). Every answer has the
 //   `version` of the server's state: an older one than this page took (a read that crossed a push) is not applied.
 // - Before this feature each browser kept its own values: once per browser they are sent as an import (version time 0, so a value set since on
 //   any device wins), the recent list by h5.js (`importRecent`).
@@ -201,7 +201,6 @@
   const keysOf = root.TALocalKeys || { get: () => null, set: () => false };
   const local = { get: key => keysOf.get(key), set: (key, value) => keysOf.set(key, value) };
   const readJson = key => { try { return JSON.parse(local.get(key) || 'null'); } catch { return null; } };
-  const PANE = (() => { try { return new URLSearchParams(location.search).has('pane') && root.top !== root; } catch { return false; } })();
 
   const empty = () => ({ recent: {}, keys: {} });
   let state = { recent: [], keys: {} }; // the last answer of the server
@@ -217,9 +216,9 @@
     const cache = readJson(CACHE_KEY);
     if (!cache || cache.v !== 1) return;
     if (cache.state && Array.isArray(cache.state.recent) && cache.state.keys && typeof cache.state.keys === 'object') state = cache.state;
-    // The changes a page of this browser had not sent yet are sent by the next top page (a pane of the columns view leaves them to it).
-    if (!PANE && cache.pending && cache.pending.recent && cache.pending.keys) pending = cache.pending;
-    if (!PANE && cache.imports && cache.imports.recent && cache.imports.keys) imports = cache.imports;
+    // The changes a page of this browser had not sent yet are sent by the next page that loads.
+    if (cache.pending && cache.pending.recent && cache.pending.keys) pending = cache.pending;
+    if (cache.imports && cache.imports.recent && cache.imports.keys) imports = cache.imports;
     if (cache.local && typeof cache.local === 'object') localRecent = cache.local;
     if (Array.isArray(cache.sources)) sources = cache.sources;
     if (typeof cache.supported === 'boolean') supported = cache.supported;
@@ -270,7 +269,7 @@
   function applyLanguage() {
     const wanted = value('ta-lang');
     const i18n = root.I18n;
-    if (PANE || !i18n || typeof i18n.set !== 'function' || (wanted !== 'en' && wanted !== 'zh') || (typeof i18n.get === 'function' && i18n.get() === wanted)) return;
+    if (!i18n || typeof i18n.set !== 'function' || (wanted !== 'en' && wanted !== 'zh') || (typeof i18n.get === 'function' && i18n.get() === wanted)) return;
     if (local.get('ta-lang') !== wanted) return;
     if (keysOf.get('ta-lang-applied', 'session') === wanted || !keysOf.set('ta-lang-applied', wanted, 'session')) return;
     applyingLang = true;
@@ -319,7 +318,7 @@
   // The page push (h5.js, `event: page-state` of this engine's activity stream): the JSON of the answer a read would give, or {"read":true} for a
   // state too large to push (then it is read). The changes this page has not sent yet stay on top, as with a read.
   function pushed(text) {
-    if (PANE || supported === false) return false;
+    if (supported === false) return false;
     let answer = null;
     try { answer = typeof text === 'string' ? JSON.parse(text) : text; } catch { return false; }
     if (answer && answer.read === true) { load(); return true; }
@@ -393,7 +392,7 @@
     setItem(name, text) {
       const str = text === null || text === undefined ? null : String(text);
       if (!name.startsWith(COLUMN_PREFIX)) local.set(name, str); // a column's session is kept on the server only
-      if (!MOVED.includes(name) && !name.startsWith(COLUMN_PREFIX)) { emit([name]); return; } // any other key stays in this browser (a pane's own keys)
+      if (!MOVED.includes(name) && !name.startsWith(COLUMN_PREFIX)) { emit([name]); return; } // any other key stays in this browser
       if (CODECS[name]) {
         if (!canCode(sources)) { emit([name]); return; } // stays in this browser until the page knows its devices
         set(name, CODECS[name].encode(str, sources, value(name)));
@@ -497,14 +496,12 @@
     emit(null);
   });
   root.addEventListener('pagehide', () => { if (dirty()) send({ keepalive: true }); });
-  if (!PANE) {
-    const visible = () => typeof document === 'undefined' || document.visibilityState === 'visible';
-    const again = () => { if (visible() && Date.now() - readAt >= READ_GAP_MS) load(); };
-    document.addEventListener('visibilitychange', () => { if (visible()) again(); else if (dirty()) send({ keepalive: true }); });
-    root.addEventListener('focus', again);
-    setInterval(() => { if (visible() && supported !== false) load(); }, POLL_MS);
-    load();
-  }
+  const visible = () => typeof document === 'undefined' || document.visibilityState === 'visible';
+  const again = () => { if (visible() && Date.now() - readAt >= READ_GAP_MS) load(); };
+  document.addEventListener('visibilitychange', () => { if (visible()) again(); else if (dirty()) send({ keepalive: true }); });
+  root.addEventListener('focus', again);
+  setInterval(() => { if (visible() && supported !== false) load(); }, POLL_MS);
+  load();
 
   root.TAPageState = {
     ...pure, store, get: value, set, importKey, recent, noteRecent, clearRecent, importRecent, setSources, load, send, pushed,

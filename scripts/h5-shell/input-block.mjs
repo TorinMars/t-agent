@@ -17,10 +17,10 @@ export const BLOCK = Object.freeze({
   NARROW: 720, // below this area width Saved commands and Docs go into the More menu (the box is the area less the handle's inset)
 });
 
-// Is the block mode on? All of these must hold: a computer (input mode 'pointer'), the single view (not a column), a Claude session shown, a terminal area of at
+// Is the block mode on? All of these must hold: a computer (input mode 'pointer'), a Claude session shown, a terminal area of at
 // least MIN_AREA px, and the device switch not off. Anything else keeps today's bottom bar.
-export function inputBlockOn({ input, pane, agent, width, enabled = true } = {}) {
-  return input === 'pointer' && !pane && agent === 'claude' && Number.isFinite(width) && width >= BLOCK.MIN_AREA && enabled !== false;
+export function inputBlockOn({ input, agent, width, enabled = true } = {}) {
+  return input === 'pointer' && agent === 'claude' && Number.isFinite(width) && width >= BLOCK.MIN_AREA && enabled !== false;
 }
 
 // The stored distance: a whole number of px (0 or more), else the default.

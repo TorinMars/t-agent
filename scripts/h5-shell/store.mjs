@@ -85,11 +85,7 @@ export const clearAppTarget = (ui, id) => ui.set(state => (isApp(state, id) && s
 
 export const initialState = () => ({
   wide: false,
-  pane: null, // the pane id when this page is one column of the multi-column view (pane.mjs), else null
-  paneEngaged: false, // a pane only: the person pressed a pointer or a key in it; until then nothing in it takes the focus by itself
-  paneFocused: false, // a pane only: this column is the focused one of the multi-column view (pane.mjs), so its compact bottom area shows its tools
   draftNote: null, // where the draft box's text came from: { kind: 'took' | 'offer', text } (h5.js "Drafts that follow their session"), drawn above the box
-  draftPeek: '', // a pane only: the draft box's text on one line (h5.js `autosize`), shown with a "Draft" tag while the column is not the focused one
   // How the page is used, decided by media queries (never by the user agent; entry.jsx keeps it current):
   // 'pointer' = a mouse or trackpad and no touch screen (a computer), 'touch' = everything else (phones, tablets, an iPad with a trackpad).
   input: 'touch',
@@ -172,18 +168,15 @@ export const initialState = () => ({
   attention: { open: false, status: 'idle', items: null, needs: 0, live: false, focus: null },
   // The browser requests that wait for the person, published by h5.js `publishActivity` from every listed source's activity snapshot (oldest first;
   // each with `source`, `engine_name` and `answer_base`): the cards at the top of "Needs you" and their notices ("Browser requests" in
-  // docs/design/page-attention.md; attention-browser-requests.mjs). Empty on a pane, which keeps no feeds.
+  // docs/design/page-attention.md; attention-browser-requests.mjs).
   browserRequests: [],
-  // A column of the multi-column view: the top page's `browserRequests`, sent by Columns.jsx, read only by the card above the terminal (Terminal.jsx
-  // `SessionRequest`), so a pane's own counts stay as they are. Empty on the top page.
-  paneBrowserRequests: [],
   attentionLater: null, // the Later menu of a due reminder: { key, x, y, align, nonce } (AttentionLater.jsx)
   // Plan usage (plan-usage-feed.mjs, PlanUsage.jsx): the last reading of each engine { status: 'ok' | 'offline' | 'missing', answer, fetchedAt }, by
   // its key; `open`: the details are shown; `refreshing`: a Refresh is on its way.
   planUsage: { readings: {}, open: false, refreshing: false },
   updatedNotice: null, // the "Updated to v…" capsule: 'pending' from the update status that announces it until it is shown or known to be nothing, then 'done' (the "New app" notice of apps-nav.mjs comes after it)
-  updateDot: false, // the header updater (Update.jsx `UpdateButton`) sees an update or a needed restart: the red dot of the multi-column bar's Update button
-  activeCount: 0, // running or pending terminal sessions of the listed services (the count of a column's "Next running or pending session"; h5.js `showActiveCount`)
+  updateDot: false, // the header updater (Update.jsx `UpdateButton`) sees an update or a needed restart: the red dot of the Update button
+  activeCount: 0, // running or pending terminal sessions of the listed services (h5.js `showActiveCount`; the action `ui.actions.nextActiveSession` goes through the same set; no screen shows it since the compact bottom area of a column is gone)
   // The Recent sessions sheet (Switcher.jsx, docs/design/session-switcher.md): `recent` the sessions shown on this device, most recent first, without the ones
   // that are gone ({ sourceKey, taskId, terminalId, title, agent }; h5.js "Recent sessions"); `switcher` null while closed, else { seq, press (counts the
   // presses of the switch button while open) }.

@@ -28,8 +28,8 @@ import { REPEAT_DELAY_MS, REPEAT_EVERY_MS, TerminalKeyboard, keyTick } from './O
 import { TOUCH } from './theme.mjs';
 import { columnStatus } from './columns.mjs';
 import { EASING, play } from './motion.mjs';
-import { BLOCK, SHORTCUT_LABEL, bottomText, dragBottom, dragStarts, inputBlockOn, isOpenShortcut, parseBottom, rightInset, shownBottom } from './input-block.mjs';
-import { blockEnabled, blockOpen, handleBox, setBlockOpen, subscribe as subscribeBlock, subscribeHandle } from './input-block-state.mjs';
+import { BLOCK, SHORTCUT_LABEL, bottomText, dragBottom, dragStarts, inputBlockOn, isOpenShortcut, parseBottom, requestPlace, rightInset, shownBottom } from './input-block.mjs';
+import { blockEnabled, blockOpen, boxRange, handleBox, setBlockOpen, setBoxRange, subscribe as subscribeBlock, subscribeHandle, subscribeRange } from './input-block-state.mjs';
 import { localGet, localSet } from './local-keys.mjs';
 import { shallowEqual } from './store.mjs';
 import { countRender, useStore, useStoreKeys } from './use-store.mjs';
@@ -95,11 +95,35 @@ function LostBanner({ link, ui }) {
 // (AttentionBrowserRequests.jsx), at the bottom of the terminal, over the agent's output and under the copy and link bars at the top; the oldest
 // request first, with how many more wait after it. The top page reads `browserRequests`; a column of the multi-column view gets the top page's list
 // from Columns.jsx as `paneBrowserRequests` (a pane keeps no feeds). The answer is the person's click, through the page's own answer route.
+// With the input block on the left edge (`#h5-bottom[data-block]`, "The input block on the left edge" in docs/design/page-terminal-and-bottom-bar.md) the bar floats over
+// the terminal and reserves nothing, so the card keeps clear of it by itself: 32px from the left edge (the block is 20px wide, the terminal's gutter 24px; h5.css), and
+// above (or under) the open box (`useRequestPlace`, `requestPlace` in input-block.mjs), never behind it.
 const REQUEST_SPOT = { position: 'absolute', left: 8, right: 8, bottom: 8, mx: 'auto', maxWidth: 560, zIndex: 3, display: 'flex', flexDirection: 'column', gap: 0.5 };
+// Writes the card's bottom (and its layer, when the window leaves no room beside the box) straight to the element: it follows a dragged or growing box and a card that
+// changes height without drawing React again. Only an open input box has any effect; otherwise `bottom` stays 8px as in the style above.
+function useRequestPlace(spot, on) {
+  useLayoutEffect(() => {
+    const node = spot.current;
+    const area = node && node.parentElement;
+    if (!on || !node || !area) return undefined;
+    const place = () => {
+      const { bottom, over } = requestPlace({ areaHeight: area.clientHeight, cardHeight: node.offsetHeight, box: boxRange() });
+      node.style.bottom = `${bottom}px`;
+      node.style.zIndex = over ? '4' : '';
+    };
+    place();
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(place) : null;
+    if (observer) { observer.observe(node); observer.observe(area); }
+    const stop = subscribeRange(place);
+    return () => { if (observer) observer.disconnect(); stop(); node.style.bottom = ''; node.style.zIndex = ''; };
+  }, [spot, on]);
+}
 function SessionRequest({ state, ui }) {
   const [busy, setBusy] = useState(null);
+  const spot = useRef(null);
   const all = [...(state.browserRequests || []), ...(state.paneBrowserRequests || [])];
   const mine = requestsOfSession(all, state.shownTarget);
+  useRequestPlace(spot, mine.length > 0);
   if (!mine.length) return null;
   const request = mine[0];
   const key = requestKey(request);
@@ -109,7 +133,7 @@ function SessionRequest({ state, ui }) {
     try { await sendAnswer(ui, request, value, { api, t }); } finally { setBusy(null); }
   };
   return (
-    <Box className="h5-session-request" id="h5-session-request" sx={REQUEST_SPOT} onMouseDown={event => event.preventDefault()}>
+    <Box ref={spot} className="h5-session-request" id="h5-session-request" sx={REQUEST_SPOT} onMouseDown={event => event.preventDefault()}>
       <BrowserRequestCard key={key} request={request} busy={busy === key} onAnswer={value => { void answer(value); }} />
       {mine.length > 1 ? (
         <Typography className="h5-session-request-more" variant="caption" component="div" sx={{ alignSelf: 'center', px: 1, borderRadius: 1, bgcolor: 'background.paper', color: 'text.secondary' }}>
@@ -318,11 +342,13 @@ function useBlockPlace(root, on, mode) {
     node.style.left = `${Math.round(area.left - app.left)}px`;
     node.style.bottom = `${Math.round(app.bottom - area.bottom + bottom)}px`;
     node.style.right = open ? `${Math.round(app.right - area.right + rightInset({ area, handle, bottom, height }))}px` : 'auto';
+    setBoxRange(open ? { bottom: Math.round(bottom), top: Math.round(bottom + height) } : null); // the browser request card keeps clear of the open box
   }, [root]);
   useLayoutEffect(() => {
     const node = root.current;
     if (!on || !node) {
       if (node) for (const name of ['left', 'right', 'bottom']) node.style.removeProperty(name);
+      setBoxRange(null);
       return undefined;
     }
     apply();
@@ -330,7 +356,7 @@ function useBlockPlace(root, on, mode) {
     if (observer) { observer.observe(node); const area = document.getElementById('h5-terminal'); if (area) observer.observe(area); }
     window.addEventListener('resize', apply);
     const stop = subscribeHandle(apply);
-    return () => { if (observer) observer.disconnect(); window.removeEventListener('resize', apply); stop(); };
+    return () => { if (observer) observer.disconnect(); window.removeEventListener('resize', apply); stop(); setBoxRange(null); };
   }, [on, mode, apply, root]);
   const settle = () => { document.documentElement.style.userSelect = ''; if (root.current) root.current.removeAttribute('data-dragging'); };
   const finish = useCallback(save => {

@@ -51,6 +51,8 @@ body { -webkit-text-size-adjust: 100%; }
 .h5-terminal .h5-xterm { position: absolute; inset: 4px 4px 2px; }
 /* The input block on the left edge (Terminal.jsx; "The input block on the left edge" in docs/design/page-terminal-and-bottom-bar.md): the bottom area is taken out of the layout, so the terminal has the whole height, and keeps a 24px gutter on its left so the block never hides a column of text. Both change the size once, when the mode turns on or off. */
 .h5-app:has(#h5-bottom[data-block]) .h5-terminal .h5-xterm { left: 24px; }
+/* The browser request card of the session keeps 32px from the left edge (the block is 20px wide), so a narrow area never puts the card over the block. */
+.h5-app:has(#h5-bottom[data-block]) .h5-terminal .h5-session-request { left: 32px; }
 /* While the translate bar grows over the terminal (or shrinks back) the terminal is moved with a transform, never resized. h5.js adds the class only for the length of the move. */
 .h5-terminal .h5-xterm.h5-bar-moving { transition: transform .18s cubic-bezier(.2, .7, .2, 1); will-change: transform; }
 @media (prefers-reduced-motion: reduce) { .h5-terminal .h5-xterm.h5-bar-moving { transition: none; will-change: auto; } }

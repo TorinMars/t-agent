@@ -90,6 +90,8 @@ async function until(check, message, ms = WAIT.timeout) {
 
 async function openPage(browser, base, url = '/h5', viewport = { width: 1440, height: 900 }) {
   const context = await browser.newContext({ viewport });
+  // This script reaches the Recent sessions button (#h5-cycle) of the classic bottom bar row of a Claude terminal, not the input block ("The input block on the left edge" in docs/design/page-terminal-and-bottom-bar.md).
+  await context.addInitScript(() => { localStorage.setItem('h5-input-block', 'off'); });
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));

@@ -89,6 +89,20 @@ export function shownBottom(wanted, { area, handle = null, height = BLOCK.HEIGHT
   return clampBottom(avoidHandle(bottom, { area, handle, height, previous }), height, area);
 }
 
+// Where the browser request card of the session shown sits (Terminal.jsx `SessionRequest`): `bottom`, the distance in px from the bottom of the terminal area to the
+// card's bottom edge. By default 8px. While the input box is open (`box`: { bottom, top } of its vertical range, from the area's bottom) the card never covers the
+// box and the box never covers the card: under the box when the card fits there (the box was dragged up), else above it, else (a window too short for both) as high as
+// the area allows, and then the card is the layer on top (`over`), because a request waits for the person. Collapsed, the block is on the left edge and the card
+// keeps 32px from it (CSS), so only the open box needs room.
+export const REQUEST_GAP = 8;
+export function requestPlace({ areaHeight, cardHeight, box = null }) {
+  if (!box || !(cardHeight > 0)) return { bottom: REQUEST_GAP, over: false };
+  if (box.bottom >= REQUEST_GAP + cardHeight + REQUEST_GAP) return { bottom: REQUEST_GAP, over: false };
+  const above = box.top + REQUEST_GAP;
+  if (above + cardHeight + REQUEST_GAP <= areaHeight) return { bottom: above, over: false };
+  return { bottom: Math.max(REQUEST_GAP, areaHeight - REQUEST_GAP - cardHeight), over: true };
+}
+
 // The shortcut that opens the box (and focuses its field) while the focus is in the terminal: Ctrl+; (Control only, on every system). Why: a terminal program never
 // receives it (xterm sends nothing for it), Claude Code has no key on it, Chrome and the systems do not claim it, and unlike Alt+letter on a Mac it types no character.
 export const SHORTCUT_LABEL = 'Ctrl+;';

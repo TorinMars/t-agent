@@ -36,6 +36,7 @@ async function openPage(browser, viewport, { touch, reducedMotion = false }) {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.addInitScript(() => {
+    localStorage.setItem('h5-input-block', 'off'); // this script tests the classic bottom bar row of a Claude terminal, not the input block ("The input block on the left edge" in docs/design/page-terminal-and-bottom-bar.md)
     window.sockets = [];
     // Every terminal answers its history at once: a prompt line naming it, so its card can show it.
     window.FakeSocket = class {

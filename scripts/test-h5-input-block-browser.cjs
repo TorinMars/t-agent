@@ -7,11 +7,13 @@
 // of less than 4px is a click), the distance is stored on this device and survives a reload, a shorter window clamps only what is shown, Escape puts a drag back; the mouse
 // handle on the right at the same height gives the box a 56px right inset (none at another height), on the left edge the block stays 8px clear of it; Claude's question folds
 // an open box and does not open it again; the shortcut Ctrl+; opens it; a shell terminal, a touch screen, a column, a 540px window and the switch turned off keep today's
-// bottom bar; no PTY resize while the box opens, types, folds and drags (only the mode turning on does one). H5_SHOT_DIR=<dir> saves screenshots.
+// bottom bar; the browser request card of the session shown stays clear of the block and the box (collapsed, open, a three-line draft, a growing box, the box dragged up, a
+// short window) with its buttons clickable; no PTY resize while the box opens, types, folds and drags (only the mode turning on does one). H5_SHOT_DIR=<dir> saves screenshots.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
+const { activityStreamMock } = require('./h5-activity-stream-mock.cjs');
 const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
@@ -21,7 +23,9 @@ const near = (a, b, eps, message) => assert.ok(Math.abs(a - b) <= eps, `${messag
 const pageErrors = [];
 
 // The terminals of the one task: a Claude session and a plain shell. `server.question` is the state of the Claude session: null, 'select' or 'accept'.
-async function openPage(browser, server, { viewport = { width: 1280, height: 720 }, touch = false, storage = {}, reduced = false, terminal = 'Claude 1', columns = false } = {}) {
+// `requests`: the page's pushed activity stream (scripts/h5-activity-stream-mock.cjs) and the engine's identity, for the browser request card of the session shown;
+// `server.answers` lists the answers posted to /api/browser-approvals/<id>/answer.
+async function openPage(browser, server, { viewport = { width: 1280, height: 720 }, touch = false, storage = {}, reduced = false, terminal = 'Claude 1', columns = false, requests = false } = {}) {
   const context = await browser.newContext({ viewport, deviceScaleFactor: SHOTS ? 2 : 1, reducedMotion: reduced ? 'reduce' : 'no-preference', ...(touch ? { isMobile: true, hasTouch: true } : {}) });
   const page = await context.newPage();
   page.on('pageerror', error => pageErrors.push(error.message));
@@ -41,12 +45,15 @@ async function openPage(browser, server, { viewport = { width: 1280, height: 720
     window.WebSocket.CONNECTING = 0;
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => Promise.resolve(), readText: () => Promise.resolve('') } });
   }, storage);
+  if (requests) await page.addInitScript(activityStreamMock);
   await context.route(`${ORIGIN}/**`, async route => {
     const url = new URL(route.request().url());
     const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
     if (url.pathname === '/h5') return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8') });
     if (/^\/(js|css|vendor)\//.test(url.pathname)) return route.fulfill({ contentType: TYPES[path.extname(url.pathname)] || 'text/plain', body: fs.readFileSync(path.join(root, 'public', url.pathname)) });
     if (url.pathname === '/api/remote-servers') return json([]);
+    if (requests && url.pathname === '/api/system/version') return json({ engine_name: 'T01', instance_id: 'inst-t01' });
+    if (requests && url.pathname.startsWith('/api/browser-approvals/') && route.request().method() === 'POST') { server.answers.push(url.pathname.split('/')[3]); return json({ id: url.pathname.split('/')[3], outcome: 'allowed', scope: 'once', by: 'page', won: true }); }
     if (url.pathname === '/api/tasks') return json([{ id: 1, title: 'Fix login', status: 'doing', work_dir: '/work/fix-login' }]);
     if (url.pathname === '/api/task-groups') return json([{ key: 'doing', name: 'In progress', sort_order: 1 }]);
     if (url.pathname === '/api/tasks/terminal-activity') {
@@ -123,6 +130,56 @@ const reload = async (page, terminal = 'Claude 1') => {
   await page.evaluate(() => window.sockets.at(-1).emit(JSON.stringify({ type: 'history', data: 'ready $ ', cols: 80, rows: 24 })));
   await page.waitForTimeout(400);
 };
+
+
+// The browser request card of the session shown: pushes requests of the Claude session to the page's activity stream and checks where the card sits against the bar.
+// `check(label, bottom, { overlap })`: pushes a fresh request, then asserts the card is inside the terminal area, (without `overlap`) does not meet the bar, that the middle of
+// each of its buttons (and, without `overlap`, of each control of the bar) hits that element, that its bottom edge is `bottom`px from the area's bottom when given, and
+// answers it with a real click on Allow once.
+const STREAM = '/api/tasks/terminal-activity/stream';
+function cardKit(page, server) {
+  let serial = 0;
+  const request = () => ({
+    id: `ap_card_${++serial}`, engine_id: 'inst-t01', kind: 'action', risk: 'send', task_id: '1', terminal_id: 'claude',
+    session: { name: 'claude-1', task_title: 'Fix login', agent: 'claude' }, action: { verb: 'click', name: 'Send invoice', n: null, http_method: null, why: 'text' },
+    site: 'acme.example', to_site: null, cause: null, created_at: Date.now(), expires_at: Date.now() + 300000, answers: ['deny', 'allow_once', 'allow_always'],
+  });
+  const push = list => page.waitForFunction(([path, requests]) => window.activityStream && window.activityStream.push(path, { activity: {}, subagents: {}, waiting_kind: {}, browser_requests: requests }), [STREAM, list], { timeout: 8000 });
+  const meet = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5;
+  async function check(label, bottom = null, { overlap = false } = {}) {
+    await push([request()]);
+    await page.locator('#h5-session-request .h5-browser-request').waitFor({ timeout: 8000 });
+    await page.waitForTimeout(250);
+    const seen = await page.evaluate(() => {
+      const r = node => { const b = node.getBoundingClientRect(); return { left: b.left, top: b.top, right: b.right, bottom: b.bottom }; };
+      const hits = node => { const b = node.getBoundingClientRect(); const top = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return Boolean(top && (top === node || node.contains(top))); };
+      const spot = document.getElementById('h5-session-request');
+      const bar = document.getElementById('h5-bottom');
+      const buttons = [...spot.querySelectorAll('.h5-browser-request-button')];
+      const inside = bar.getBoundingClientRect();
+      const controls = [...bar.querySelectorAll('button, label, textarea')].filter(node => { const b = node.getBoundingClientRect(); return b.width > 0 && b.height > 0 && getComputedStyle(node).visibility !== 'hidden' && b.left >= inside.left - 1 && b.right <= inside.right + 1 && b.top >= inside.top - 1 && b.bottom <= inside.bottom + 1; }); // what is really drawn in the block or box
+      return { area: r(document.getElementById('h5-terminal')), card: r(spot), bar: r(bar), mode: bar.getAttribute('data-block'), buttons: buttons.length, buttonsHit: buttons.every(hits), controls: controls.length, controlsHit: controls.every(hits), missed: controls.filter(node => !hits(node)).map(node => node.id || node.className), over: spot.style.zIndex };
+    });
+    const where = JSON.stringify(seen);
+    assert.ok(seen.card.left >= seen.area.left - 0.5 && seen.card.right <= seen.area.right + 0.5 && seen.card.top >= seen.area.top - 0.5 && seen.card.bottom <= seen.area.bottom + 0.5, `${label}: the card is inside the terminal area ${where}`);
+    assert.equal(seen.buttons, 3, `${label}: the card has its three buttons`);
+    assert.ok(seen.buttonsHit, `${label}: the middle of every button of the card hits that button ${where}`);
+    if (!overlap) {
+      assert.ok(!meet(seen.card, seen.bar), `${label}: the card and the ${seen.mode} bar do not overlap ${where}`);
+      assert.ok(seen.controlsHit && seen.controls > 0, `${label}: the middle of every control of the bar hits that control (${seen.controls}) ${where}`);
+    }
+    if (bottom !== null) near(seen.area.bottom - seen.card.bottom, bottom, 0.5, `${label}: the card's bottom edge`);
+    await shot(page, `request-${label.replace(/\W+/g, '-')}`);
+    const before = server.answers.length;
+    await page.locator('#h5-session-request .h5-browser-request-button[data-answer="allow_once"]').click();
+    await page.waitForTimeout(150);
+    assert.equal(server.answers.length, before + 1, `${label}: a real click on Allow once posts one answer`);
+    await push([]);
+    await page.locator('#h5-session-request').waitFor({ state: 'detached', timeout: 5000 });
+    return seen;
+  }
+  return { request, push, check };
+}
 
 (async () => {
   const browser = await chromium.launch({ headless: true, ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
@@ -495,6 +552,74 @@ const reload = async (page, terminal = 'Claude 1') => {
       await page.waitForTimeout(600);
       assert.equal((await place(page)).mode, 'collapsed', 'it does not open again by itself');
       await context.close();
+    }
+
+    // ── The browser request card of the session shown (Terminal.jsx `SessionRequest`) stays fully visible and usable beside the block and the box ──
+    // Collapsed, open at one line, open with a three-line draft, a card shown while the box grows, and the box dragged up: the card is inside the terminal area, no part of it
+    // is under the block or the box, no control of the bar is under it (a point in the middle of each button hits that button) and a real click on "Allow once" posts its answer.
+    {
+      const server = { translations: [], question: null, answers: [] };
+      const { context, page } = await openPage(browser, server, { requests: true });
+      const card = cardKit(page, server);
+      await claudeOn(page);
+      // Collapsed: the card keeps 8px from the bottom and 32px from the left edge (the block is 20px wide).
+      const collapsed = await card.check('collapsed', 8);
+      assert.equal(collapsed.mode, 'collapsed');
+      near(collapsed.card.left - collapsed.area.left, Math.max(32, (collapsed.area.right - collapsed.area.left - 560) / 2 + 12), 20, 'collapsed: the card keeps clear of the block on the left');
+      // Open at one line: the box (56px, 96px from the bottom) is full width; the card sits above it.
+      await page.locator('#h5-input-block-show').click();
+      await modeIs(page, 'open');
+      await settle(page);
+      const open = await card.check('open');
+      assert.ok(open.card.bottom <= open.bar.top + 0.5, 'open: the card is above the box');
+      // Open with three lines: the box grows upward and the card is above its new top (an answer to a request moves the focus to the terminal: back into the field first).
+      await page.locator('#h5-translate-input').click();
+      await page.keyboard.type('line one');
+      await page.keyboard.press('Shift+Enter');
+      await page.keyboard.type('line two');
+      await page.keyboard.press('Shift+Enter');
+      await page.keyboard.type('line three');
+      await page.waitForTimeout(150);
+      const three = await card.check('three lines');
+      assert.ok(three.bar.top < open.bar.top - 30, 'the box did grow');
+      assert.ok(three.card.bottom <= three.bar.top + 0.5, 'three lines: the card is above the grown box');
+      // A card that is already shown follows a box that grows under it.
+      await card.push([card.request()]);
+      await page.locator('#h5-session-request .h5-browser-request').waitFor({ timeout: 8000 });
+      await page.locator('#h5-translate-input').click();
+      await page.keyboard.press('Shift+Enter');
+      await page.keyboard.type('line four');
+      await page.waitForTimeout(250);
+      const grown = await page.evaluate(() => ({ cardBottom: document.getElementById('h5-session-request').getBoundingClientRect().bottom, barTop: document.getElementById('h5-bottom').getBoundingClientRect().top }));
+      assert.ok(grown.cardBottom <= grown.barTop + 0.5, `a card already shown follows the growing box (${JSON.stringify(grown)})`);
+      await card.push([]);
+      await page.locator('#h5-session-request').waitFor({ state: 'detached', timeout: 5000 });
+      // Folded again: the card is back at the bottom.
+      await page.keyboard.press('Escape');
+      await modeIs(page, 'collapsed');
+      await settle(page);
+      await card.check('collapsed again', 8);
+      await context.close();
+      // The box 400px from the bottom: the card has room under it and stays at the bottom, where it was.
+      const highServer = { translations: [], question: null, answers: [] };
+      const high = await openPage(browser, highServer, { requests: true, storage: { [PLACE]: '400' } });
+      await claudeOn(high.page);
+      await high.page.locator('#h5-input-block-show').click();
+      await modeIs(high.page, 'open');
+      await settle(high.page);
+      const under = await cardKit(high.page, highServer).check('open and high', 8);
+      assert.ok(under.card.top >= under.bar.bottom + 0.5, 'open and high: the card is under the box');
+      await high.context.close();
+      // A window too short for the card and the box: the card is on top, inside the area, its buttons work (the box's own controls are then partly under it).
+      const shortServer = { translations: [], question: null, answers: [] };
+      const short = await openPage(browser, shortServer, { requests: true, viewport: { width: 1280, height: 330 } });
+      await claudeOn(short.page);
+      await short.page.locator('#h5-input-block-show').click();
+      await modeIs(short.page, 'open');
+      await settle(short.page);
+      const tight = await cardKit(short.page, shortServer).check('short window', null, { overlap: true });
+      assert.equal(tight.over, '4', 'a short window: the card is the layer on top');
+      await short.context.close();
     }
 
     // ── The saved commands list and the More menu open in a sensible place; a command keeps the box open with the focus in the field ──

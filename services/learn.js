@@ -97,12 +97,15 @@ const SCHEDULE_SETTINGS = {
 // (once "Start after": the seconds the agent worked before the bubble opened by itself): no longer used since 2026-12-13, the bubble opens by hand only ("Opening the
 // bubble: by hand only" in the same file). The field is still accepted and stored (one of STUDY_START_CHOICES, 15 by default) so that a sync with an older page or peer
 // loses nothing; nothing reads it. Shared like the other settings; an older peer sends none, so it is kept (KEPT_SETTINGS). `study_autoread` ("The speaker and the reading aloud" in the same file): whether the
-// study bubble reads a word aloud 3 times when it appears (on by default; the speaker button always works).
+// study bubble reads a word aloud 3 times when it appears (on by default; the speaker button always works). `study_sentence` ("Spelling inside a sentence" in the same
+// file): whether the bubble shows a word that has an example sentence inside that sentence, with the word taken out as a gap (on by default; a word with no usable
+// sentence is spelled alone either way).
 const STUDY_START_CHOICES = Object.freeze([5, 15, 30, 60]);
 const STUDY_SETTINGS = {
   study_with_handle: { default: false, check: value => typeof value === 'boolean' },
   study_start_s: { default: 15, check: value => STUDY_START_CHOICES.includes(value) },
   study_autoread: { default: true, check: value => typeof value === 'boolean' },
+  study_sentence: { default: true, check: value => typeof value === 'boolean' },
 };
 // New words a day ("New words a day" in docs/design/learn-review-fsrs.md): how many never answered cards the queues give a day.
 const NEW_PER_DAY = Object.freeze([5, 10, 15, 20, 30]);

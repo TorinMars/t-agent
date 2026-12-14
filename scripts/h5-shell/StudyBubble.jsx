@@ -1,7 +1,7 @@
 // The study bubble of the mouse handle ("The bubble" in docs/design/study-spelling.md): at a fixed place of the terminal (not following the handle; a long press moves it), on the notice material, the Chinese meaning and the
 // phonetic of a word, one slot for each letter and the word's own letters as tiles in a random order. It only draws what study-session.mjs holds (the round,
 // the answers, the haptics are there), so it can be closed and opened again at the same word. Part of the mouse ball's chunk (MouseBall.jsx).
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Chip from '@mui/material/Chip';
@@ -16,13 +16,15 @@ import { DURATION, EASING, play, prefersReducedMotion } from './motion.mjs';
 import { keyTick } from './Osk.jsx';
 import { capStrength, readStrength } from './key-haptics.mjs';
 import { localGet, localSet } from './local-keys.mjs';
-import { BUBBLE, TILE, bubbleHeight, slotLayout, tileRows } from './study-layout.mjs';
+import { BUBBLE, TILE, bubbleHeight, slotLayout, textLines, tileRows } from './study-layout.mjs';
 import { CONTROLS, PLACE, PLACE_KEY, clampMove, dragStarts, holdBroken, isDoubleTap, isMousePointer, parsePlace, placeOf, placeText } from './study-place.mjs';
 import { isOpenShortcut, keyAction, tabTarget, targetKind } from './study-keys.mjs';
 import { MAX_WRONG, ROUND_SIZE, advance, firstTry, gradeOf, isFinished, lettersLeft, meaningOf, canUndo, needsTap } from './study-round-model.mjs';
+import { sentenceText, sentenceView } from './study-sentence.mjs';
 import { viewOf } from './study-session.mjs';
 
 const spanText = ms => { const parts = intervalParts(ms); return parts ? tfill(parts[0], parts[1]) : ''; };
+const INLINE_WIDTH = 290;
 const GRADE_TEXT = { good: 'Good', hard: 'Hard', again: 'Again' };
 const GRADE_COLOR = { good: 'success', hard: 'warning', again: 'error' };
 
@@ -43,23 +45,27 @@ function Dots({ dots }) {
 }
 
 // The slots of the word, on one line (two balanced lines for a long one): a letter once it is placed, the hyphen, apostrophe or space already in place; green
-// when the word is done, red where the answer is shown.
-function Slots({ word }) {
-  const layout = slotLayout(word.slots.length);
+// when the word is done, red where the answer is shown. In a sentence (`inline`, "Spelling inside a sentence" in docs/design/study-spelling.md) they are the gap of the
+// sentence: one block that the line never breaks in the middle (it moves to the next line as a whole), named a gap of N letters, and once the word is finished its letters
+// are shown as the sentence writes them (a capital at the start of the sentence).
+function Slots({ word, inline = false }) {
+  const layout = slotLayout(word.slots.length, inline ? INLINE_WIDTH : undefined); // in a sentence a little room is left for the punctuation that sticks to the gap
+  const cased = inline && word.sentence && isFinished(word) ? [...word.sentence.word] : null;
   let letter = -1;
   const cells = word.slots.map((slot, index) => {
     if (slot.fixed) return { key: index, ch: slot.ch, fixed: true, label: slot.ch === ' ' ? t('space') : slot.ch };
     letter += 1;
     const placed = word.placed[letter];
-    const shown = placed ? word.tiles.find(tile => tile.id === placed.tile).ch : word.status === 'revealed' ? slot.ch.toLowerCase() : '';
+    const own = cased && cased[index] ? cased[index] : null;
+    const shown = placed ? (own || word.tiles.find(tile => tile.id === placed.tile).ch) : word.status === 'revealed' ? (own || slot.ch.toLowerCase()) : '';
     return { key: index, ch: shown, index: letter, miss: !placed && word.status === 'revealed', hinted: Boolean(placed && placed.hinted), active: !isFinished(word) && letter === word.placed.length, last: placed && letter === word.placed.length - 1 };
   });
   let at = 0;
   const lines = layout.rows.map(count => { const row = cells.slice(at, at + count); at += count; return row; });
   return (
-    <Box id="h5-study-slots" role="list" aria-label={tfill(t('Word with {1} letters'), word.slots.filter(slot => !slot.fixed).length)} data-state={word.status}
+    <Box id="h5-study-slots" role="list" aria-label={tfill(inline ? t('Gap with {1} letters') : t('Word with {1} letters'), word.slots.filter(slot => !slot.fixed).length)} data-state={word.status}
       sx={theme => ({
-        display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px', '--h5-slot': `${layout.slot}px`, '--h5-slot-font': `${layout.font}px`, '--h5-slot-gap': `${layout.gap}px`,
+        display: inline ? 'inline-flex' : 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px', verticalAlign: inline ? 'middle' : undefined, '--h5-slot': `${layout.slot}px`, '--h5-slot-font': `${layout.font}px`, '--h5-slot-gap': `${layout.gap}px`,
         '& .h5-study-row': { display: 'flex', justifyContent: 'center', gap: 'var(--h5-slot-gap)' },
         '& .h5-study-slot': {
           width: 'var(--h5-slot)', height: layout.height, boxSizing: 'border-box', display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: '4px', p: 0,
@@ -157,10 +163,27 @@ function Speaker({ state, word, session }) {
   );
 }
 
-// The word being played: the header's dots belong to the bubble; this is the meaning, the phonetic, the slots, the message and the tiles.
+// The sentence of a word spelled inside it: the text before the gap, the slots as the gap, the text after it. The punctuation stuck to the gap (an opening quote, the full stop)
+// is in one nowrap block with the slots, so a line never breaks between them. The word is not written anywhere before the answer: the screen reader reads the gap as "Gap with
+// N letters" ("Spelling inside a sentence" in docs/design/study-spelling.md).
+function SentenceLine({ shape, word }) {
+  return (
+    <Typography id="h5-study-sentence" component="p" variant="body1" lang="en" translate="no" data-cut={shape.cut.start || shape.cut.end ? '' : undefined}
+      sx={{ my: 1, lineHeight: 1.6, overflowWrap: 'break-word', textAlign: 'left' }}>
+      {shape.head}
+      <Box component="span" className="h5-study-gap" sx={{ display: 'inline-block', whiteSpace: 'nowrap', verticalAlign: 'middle', maxWidth: '100%' }}>
+        {shape.tail}<Slots word={word} inline />{shape.lead}
+      </Box>
+      {shape.rest}
+    </Typography>
+  );
+}
+
+// The word being played: the header's dots belong to the bubble; this is the meaning, the phonetic, the slots (or the sentence with the slots as its gap), the message and the tiles.
 function WordView({ state, view, session, kbd }) {
   const entry = view.entry;
   const word = { ...entry.word, onUndo: () => session.undo(), kbd };
+  const shape = useMemo(() => sentenceView(entry.word.sentence), [entry.word.sentence]);
   const meaning = meaningOf(entry.card.zh);
   const finished = isFinished(entry.word);
   const grade = gradeOf(entry.word);
@@ -181,7 +204,7 @@ function WordView({ state, view, session, kbd }) {
           <Button id="h5-study-idk" size="small" disabled={finished} onClick={() => session.giveUp()} sx={{ minWidth: 0 }}>{t("I don't know")}</Button>
         </Box>
       </Box>
-      <Box sx={{ my: 1 }}><Slots word={word} /></Box>
+      {shape ? <SentenceLine shape={shape} word={word} /> : <Box sx={{ my: 1 }}><Slots word={word} /></Box>}
       <Box sx={{ minHeight: 32, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 1, mb: 0.5 }} role="status" aria-live="polite">
         <Speaker state={state} word={entry.word.word} session={session} />
         {finished ? (
@@ -378,7 +401,8 @@ function Bubble({ state, session, touch, focusBack }) {
   const root = useRef(null);
   const [height, setHeight] = useState(0);
   const word = view.entry ? view.entry.word : null;
-  const estimate = bubbleHeight({ letters: word ? word.tiles.length : 8, lines: word ? slotLayout(word.slots.length).rows.length : 1 });
+  const shape = word ? sentenceView(word.sentence) : null;
+  const estimate = bubbleHeight({ letters: word ? word.tiles.length : 8, lines: word ? slotLayout(word.slots.length).rows.length : 1, text: shape ? textLines(sentenceText(shape).length) : 0 });
   const { place, handlers } = usePlace({ root, area: state.anchor.area, size: { width: BUBBLE.WIDTH, height: height || estimate } });
   // The real height (the words differ in tile rows and lines, and the end screen is another height): measured after each drawing. (`offsetHeight` is the layout
   // height: the raised look's scale does not change it.)

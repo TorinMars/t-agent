@@ -37,11 +37,16 @@ export function tileRows(count, width = INNER) {
   return { rows: sizes, tile };
 }
 
+// The lines the text of a sentence (the characters before and after its gap) takes in the bubble's 298 px at the body size: about 38 characters a line.
+export const SENTENCE_LINE = Object.freeze({ CHARS: 38, HEIGHT: 26 });
+export const textLines = count => Math.max(0, Math.ceil(Math.max(0, Math.floor(count)) / SENTENCE_LINE.CHARS));
+
 // The height of a bubble that plays a word of `letters` tiles on `lines` lines of slots: the padding, the header, the meaning, the phonetic row, the slots and
-// the tiles (with the backspace tile). Used to place the bubble before it is measured.
-export function bubbleHeight({ letters, lines = 1 }) {
+// the tiles (with the backspace tile). `text`: the lines of a sentence around the gap (the slots are then a part of the sentence; the lines of text are added). Used to place
+// the bubble before it is measured.
+export function bubbleHeight({ letters, lines = 1, text = 0 }) {
   const tiles = tileRows(letters + 1);
-  return 8 + BUBBLE.HEAD + 32 + 22 + 10 + lines * SLOT_HEIGHT + (lines - 1) * 6 + 10 + tiles.rows.length * TILE.HEIGHT + (tiles.rows.length - 1) * TILE.GAP + 12;
+  return 8 + BUBBLE.HEAD + 32 + 22 + 10 + lines * SLOT_HEIGHT + (lines - 1) * 6 + text * SENTENCE_LINE.HEIGHT + 10 + tiles.rows.length * TILE.HEIGHT + (tiles.rows.length - 1) * TILE.GAP + 12;
 }
 
 // The chip that stands for a collapsed bubble ("The chip" in docs/design/study-spelling.md): 44 px tall (a touch target), on the handle's side of the free area, with its

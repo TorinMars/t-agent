@@ -14,6 +14,11 @@ For the Claude / developer taking over: read `AGENTS.md` (development and releas
   - What is not verified on a real device is named under "NOT verified" in each section.
 - Archive: `docs/HANDOFF-archive.md` holds the older sections word for word (older Android floating ball, VPN, battery and notification work, the browser extension, removed backends, the MUI page round of 2026-11 and the first notes of 2026-10).
 
+## Spelling inside a sentence in the study bubble (2026-12-14, branch `feat/study-sentence`)
+
+- What: the study bubble shows a word that has a usable example sentence (`card.context` with the word exactly once: the rule of Learn's Fill the gap, `contextGap`) as the sentence with the slots as its gap; the word is written nowhere before the answer. A word without one is spelled alone as before. New shared Learn setting `study_sentence` (default true, switch "Spell inside a sentence" in the card "Study while you wait"). The answer is sent as `fill` when a sentence was shown, `spell` otherwise (a label only: scheduling does not read the mode). No server change besides the setting: the spell queue already carries `context`. A long sentence is cut around the gap (110 characters). "Spelling inside a sentence" in `docs/design/study-spelling.md`.
+- NOT verified: a real phone and a real Chrome (only headless Chromium at 390 x 844 touch and 1280 x 800 pointer, judged on screenshots); how many of the owner's real words have a usable sentence (until "A sentence for every word" has written them, many words are spelled alone, by design); a 320 px phone with a long sentence; VoiceOver and TalkBack reading of the gap ("Gap with N letters"); the real feel of a 15-letter gap (two rows) inside a sentence.
+
 ## Input block on the left edge (2026-12-14, branch `feat/input-block`)
 
 - What: on a computer, in a Claude terminal, the bottom bar is a 20 x 56px block on the terminal's left edge that opens to a full-width box ("The input block on the left edge" in `docs/design/page-terminal-and-bottom-bar.md`; switch in the header's More menu, shortcut Ctrl+;). Proved by `test/input-block.test.js` and `scripts/test-h5-input-block-browser.cjs` (mocked Claude terminal, real Chromium, mouse).

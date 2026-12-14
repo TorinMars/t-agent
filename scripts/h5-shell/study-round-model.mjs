@@ -46,12 +46,15 @@ export function meaningOf(zh) {
 // { card, word, slots, tiles, placed: [{ tile, hinted }] (the letters in the slots, in order), wrong (wrong tiles so far), firstWrong ({ index, ch } of the first
 //   wrong tile: the letter slot it was tried in and the letter), shake (counts the rejected tiles: a change makes the bubble shake that tile), rejected (the
 //   tile id of the last rejected tile, until the next accepted one), hinted, gaveUp, status: 'playing' | 'done' | 'revealed',
-//   isNew (a new word: the card was never answered, `reps` 0 or missing; the same rule as `is_new` of the Learn practice cards; a review word otherwise) }
-export function newWord(card, random = Math.random) {
+//   isNew (a new word: the card was never answered, `reps` 0 or missing; the same rule as `is_new` of the Learn practice cards; a review word otherwise),
+//   sentence ({ before, word, after } when the word is spelled inside its example sentence, `study-sentence.mjs`; null when it is spelled alone: the bubble's setting is off or
+//   the card has no usable sentence; it is fixed when the word is made, so the answer's mode says what the bubble showed) }
+export function newWord(card, random = Math.random, sentence = null) {
   const word = String(card.en).trim();
   const slots = slotsOf(word);
   return {
     card, word, slots, tiles: tilesOf(word, random), placed: [], wrong: 0, firstWrong: null, shake: 0, rejected: null, hinted: false, gaveUp: false, status: 'playing', isNew: !(Number(card.reps) > 0),
+    sentence: sentence || null,
   };
 }
 
@@ -142,18 +145,21 @@ export function typedText(state) {
   }).join('');
 }
 
-// The result of a finished word as the answer endpoint wants it (POST /api/learn/cards/:id/answer, mode spell, graded like the Learn page's Spell practice:
-// a word done after wrong tiles is hard but counted as a mistake, like "Almost"), or null while it is being played. `tag` is the first mistake tag of the
-// Learn page's checker (learn-grade.mjs mistakeTag), handed in so this module stays free of it.
+// The result of a finished word as the answer endpoint wants it (POST /api/learn/cards/:id/answer, graded like the Learn page's Spell practice:
+// a word done after wrong tiles is hard but counted as a mistake, like "Almost"), or null while it is being played. The mode is `spell` for a word spelled alone and `fill`
+// (the Learn page's Fill the gap, which sends the same for a word asked inside its sentence) for a word spelled inside a sentence; a wrong answer's `expected` is then the gap
+// word as written in the sentence, as Fill the gap sends it. `tag` is the first mistake tag of the Learn page's checker (learn-grade.mjs mistakeTag), handed in so this
+// module stays free of it.
 export function resultOf(state, tagFor = () => 'spelling') {
   const grade = gradeOf(state);
   if (!grade) return null;
   const correct = grade === 'good' || (state.status === 'done' && state.wrong === 0);
   const answer = typedText(state);
-  const body = { mode: 'spell', grade, correct, answer };
+  const mode = state.sentence ? 'fill' : 'spell';
+  const body = { mode, grade, correct, answer };
   if (!correct) {
-    body.expected = state.word;
-    body.tag = tagFor({ mode: 'spell', expected: state.word, answer, gaveUp: state.gaveUp });
+    body.expected = state.sentence ? state.sentence.word : state.word;
+    body.tag = tagFor({ mode, expected: body.expected, answer, gaveUp: state.gaveUp });
     body.hinted = Boolean(state.hinted && !state.gaveUp);
   }
   return { grade, correct, first: firstTry(state), wrong: state.wrong, hinted: state.hinted, gaveUp: state.gaveUp, body };
@@ -163,10 +169,11 @@ export function resultOf(state, tagFor = () => 'spelling') {
 // { entries: [{ card, word (a word state), skips, left (it left the round unanswered), answer ({ grade, first, hinted, wrong, ... } once finished), due (the
 //   card's next due time in ms, once the answer came back) }], order: [entry index...] (the order the words come in: a skipped word goes to the end),
 //   cursor (index into `order` of the word shown), over (no word is left to play) }
-// Up to ROUND_SIZE eligible cards of `cards`, in the order given (due first, then new).
-export function newRound(cards, random = Math.random, size = ROUND_SIZE) {
+// Up to ROUND_SIZE eligible cards of `cards`, in the order given (due first, then new). `sentenceOf(card)`: the sentence a word is spelled inside (study-sentence.mjs
+// `sentenceFor`), or null; without it every word is spelled alone.
+export function newRound(cards, random = Math.random, size = ROUND_SIZE, sentenceOf = null) {
   const picked = (Array.isArray(cards) ? cards : []).filter(eligible).slice(0, size);
-  const entries = picked.map(card => ({ card, word: newWord(card, random), skips: 0, left: false, answer: null, due: null }));
+  const entries = picked.map(card => ({ card, word: newWord(card, random, sentenceOf ? sentenceOf(card) : null), skips: 0, left: false, answer: null, due: null }));
   return { entries, order: entries.map((_, index) => index), cursor: 0, over: entries.length === 0 };
 }
 

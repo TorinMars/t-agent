@@ -8,7 +8,7 @@
 //    ("pause"). The round keeps its word and its letters. It comes back only on a tap of the chip (or by hand in another way): no time and no state of the agent
 //    brings it back, whether the agent asked or finished and whether it works again or not.
 //  - A session without an agent (a plain shell, a notebook) never pauses anything, and its chip goes.
-import { columnStatus } from './columns.mjs';
+import { columnStatus } from './session-state.mjs';
 
 export const FINISH_GRACE_MS = 1000; // the agent must stay not working this long before it counts as finished (a flicker between two steps is no finish)
 

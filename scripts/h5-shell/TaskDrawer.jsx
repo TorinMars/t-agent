@@ -26,7 +26,7 @@ import useMediaQuery from '@mui/material/useMediaQuery';
 import { DialogError, DomIcon, api, deviceParts, deviceText, t, terminalMark, useShared } from './common.jsx';
 import { writeShared } from './shared-store.mjs';
 import { shortName, tagColor } from './task-order.mjs';
-import { stateWord } from './columns.mjs';
+import { stateWord } from './session-state.mjs';
 import { TOUCH } from './theme.mjs';
 import { Icon } from './Icons.jsx';
 import { BackendBadge } from './BackendBadge.jsx';

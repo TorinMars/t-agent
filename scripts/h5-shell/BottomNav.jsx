@@ -5,8 +5,8 @@ import ButtonBase from '@mui/material/ButtonBase';
 import { PulseBadge, t } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import './mail-icons.mjs'; // adds the envelope icons of the Mail app to the registry's icons ("UI icons" in docs/design/page-ui-icons.md)
-import { overlay } from './Columns.jsx';
-import { phoneDestinations, phoneView, railKey } from './columns.mjs';
+import { overlay } from './overlay.mjs';
+import { phoneDestinations, phoneView, railKey } from './nav-model.mjs';
 import { needsTotal } from './attention-browser-requests.mjs';
 import { waitingCount } from './waiting.mjs';
 import { measureTerminalBox } from './terminal-box.mjs';

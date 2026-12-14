@@ -9,7 +9,7 @@ import IconButton from '@mui/material/IconButton';
 import ListItemButton from '@mui/material/ListItemButton';
 import { alpha } from '@mui/material/styles';
 import { t } from './common.jsx';
-import { stateWord } from './columns.mjs';
+import { stateWord } from './session-state.mjs';
 import { Icon } from './Icons.jsx';
 import { BackendBadge } from './BackendBadge.jsx';
 import { recentWhen } from './recent-rows.mjs';

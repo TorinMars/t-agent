@@ -24,10 +24,9 @@ test('only a top-level page without any pane parameter offers the view', async (
 });
 
 test('a column is at least a quarter of the strip and never narrower than 340px', async () => {
-  const { minColumnWidth, MIN_COLUMN_WIDTH, VISIBLE_COLUMNS, NAV_WIDTH, stripWidthOf } = await load();
+  const { minColumnWidth, MIN_COLUMN_WIDTH, VISIBLE_COLUMNS, stripWidthOf } = await load();
   assert.equal(MIN_COLUMN_WIDTH, 340);
   assert.equal(VISIBLE_COLUMNS, 4);
-  assert.equal(NAV_WIDTH, 72);
   assert.equal(stripWidthOf(1440), 1368, 'the window less the navigation rail');
   assert.equal(stripWidthOf(undefined), 0);
   assert.equal(minColumnWidth(1368), 342, 'a 1440px window: four columns of 342px fit beside the rail');
@@ -363,23 +362,6 @@ test('Cmd/Ctrl+Shift+Enter maximizes or restores; Alt or an IME composition does
   assert.equal(maximizeKey({ key: 'Enter', ctrlKey: true, shiftKey: true, keyCode: 229 }), false);
 });
 
-test('the state of a rail tile: running, needs you (with the count and the question), or idle', async () => {
-  const { columnStatus, columnName } = await load();
-  const info = { title: 'Re-render', target: { sourceKey: 'local', taskId: 4, terminalId: 'default' }, agent: 'claude' };
-  assert.deepEqual(columnStatus(info, {}), { state: 'idle', kind: null, count: 0, question: '' });
-  assert.equal(columnStatus(info, { activity: { local: { 4: { default: 'running' } } } }).state, 'running');
-  assert.equal(columnStatus(info, { activity: { local: { 4: { default: 'done' } } } }).state, 'waiting', 'finished and not seen yet');
-  assert.equal(columnStatus(info, { activity: { local: { 4: { other: 'running' } } } }).state, 'idle', 'another terminal of the task');
-  const item = (id, extra) => ({ id, status: 'waiting_user', engine: 'local', context: { tagent: { task_id: 4, terminal_id: 'default' }, pending: { text: `Q${id}` } }, ...extra });
-  const items = [item(1, { updated_at: '2026-01-01' }), item(2, { updated_at: '2026-02-01' }), item(3, { status: 'working' }), item(4, { engine: 'remote:2' }),
-    { id: 5, status: 'waiting_user', engine: 'local', context: JSON.stringify({ tagent: { task_id: 4, terminal_id: 'default' } }), attention_reason: 'Allow edit?', updated_at: '2025-01-01' }];
-  const status = columnStatus(info, { activity: { local: { 4: { default: 'running' } } }, items });
-  assert.deepEqual(status, { state: 'waiting', kind: null, count: 3, question: 'Q2' }, 'needs you wins over running; the newest question');
-  assert.deepEqual(columnStatus({ title: 'No terminal' }, { items }), { state: 'idle', kind: null, count: 0, question: '' }, 'a column with no terminal');
-  assert.equal(columnName(info), 'Re-render');
-  assert.equal(columnName({ title: '', map: { title: 'Plan', screen: 'editor' } }), '', 'a map is never a column name any more');
-  assert.equal(columnName(null), '');
-});
 
 test('pane title messages carry whether the task sheet is shown and the terminal width, for the column header', async () => {
   const { readPaneMessage, readWidth } = await load();
@@ -423,84 +405,4 @@ test('the column header names its column and the bar sums up the states', async 
   assert.deepEqual(summarize([], () => ({ state: 'idle' })), { running: 0, waiting: 0, first: null });
   assert.equal(listState({ state: 'waiting' }, true), 'focused');
   assert.equal(LIST_WORDS[listState({ state: 'waiting' }, false)], 'needs you');
-});
-
-test('the navigation rail: the arrow keys move between its destinations, the badge counts the columns that need the person', async () => {
-  const { railKey, needsCount, summarize } = await load();
-  assert.equal(railKey('ArrowDown', 0, 2), 1);
-  assert.equal(railKey('ArrowDown', 1, 2), 0, 'wraps');
-  assert.equal(railKey('ArrowUp', 0, 2), 1, 'wraps the other way');
-  assert.equal(railKey('ArrowRight', 0, 2), 1);
-  assert.equal(railKey('ArrowLeft', 1, 2), 0);
-  assert.equal(railKey('Home', 1, 2), 0);
-  assert.equal(railKey('End', 0, 2), 1);
-  for (const key of ['Enter', ' ', 'Tab', 'Escape', 'a']) assert.equal(railKey(key, 0, 2), -1, `${key} is not a move (Enter and Space open, Tab leaves)`);
-  assert.equal(railKey('ArrowDown', 0, 0), -1);
-  const states = { a: 'running', b: 'waiting', c: 'idle', d: 'waiting' };
-  const statusOf = id => ({ state: states[id] });
-  assert.equal(needsCount(['a', 'b', 'c', 'd'], statusOf), 2);
-  assert.equal(needsCount(['a', 'b', 'c', 'd'], statusOf), summarize(['a', 'b', 'c', 'd'], statusOf).waiting, 'the same count as the "N need you" chip');
-  assert.equal(needsCount(['a', 'c'], statusOf), 0);
-});
-
-test('the page navigation rail: its destinations and the one that is the current page', async () => {
-  const { railDestinations, railView, NAV_WIDTH } = await load();
-  assert.equal(NAV_WIDTH, 72);
-  assert.deepEqual(railDestinations(true).map(item => item.id), ['h5-nav-sessions', 'h5-nav-columns', 'h5-nav-attention'], 'nothing pinned: the core only');
-  assert.deepEqual(railDestinations(false).map(item => item.id), ['h5-nav-sessions', 'h5-nav-attention'], 'no Columns where the view cannot be shown');
-  assert.equal(railDestinations(true).find(item => item.view === 'attention').toggle, true, 'Attention toggles a panel, it is not a page');
-  assert.deepEqual(railDestinations(true, ['maps', 'protos', 'learn']).map(item => item.id), ['h5-nav-sessions', 'h5-nav-columns', 'h5-nav-attention', 'h5-nav-maps', 'h5-nav-protos', 'h5-nav-learn'], 'three pinned apps follow the core, in the order of the pins');
-  assert.deepEqual(railDestinations(false, ['learn']).map(item => item.id), ['h5-nav-sessions', 'h5-nav-attention', 'h5-nav-learn']);
-  assert.deepEqual(railDestinations(true, ['maps', 'protos', 'learn', 'mail']).map(item => item.view), ['sessions', 'columns', 'attention', 'maps', 'protos', 'learn'], 'at most three pinned apps');
-  assert.ok(railDestinations(true, ['maps']).filter(item => item.pinned).every(item => item.view === 'maps'), 'a pinned item is marked, the rail draws a divider before the first');
-  assert.deepEqual(railDestinations(true, []), railDestinations(true), 'no pins is the default');
-  assert.equal(railView({}), 'sessions');
-  assert.equal(railView({ columns: null }), 'sessions', 'a framed page has no columns view');
-  assert.equal(railView({ columns: { shown: false, tab: 'maps' } }), 'sessions', 'the view is off (or the screen is narrow)');
-  assert.equal(railView({ columns: { shown: true, tab: 'columns' } }), 'columns');
-  assert.equal(railView({ columns: { shown: true, tab: 'maps' } }), 'maps');
-  assert.equal(railView({ columns: { shown: true, tab: 'bogus' } }), 'columns');
-  assert.equal(railView({ settingsOpen: true, columns: { shown: true, tab: 'maps' } }), 'settings', 'Settings is current while it is open, in either view');
-  assert.equal(railView({ app: { id: 'learn' }, columns: { shown: true, tab: 'columns' } }), 'learn', 'the Learn page is current while it is open, in either view');
-  assert.equal(railView({ settingsOpen: true, app: { id: 'learn' } }), 'settings');
-  assert.equal(railView({ app: { id: 'protos' }, columns: { shown: true, tab: 'columns' } }), 'protos', 'the Prototypes page is current while it is open');
-  assert.equal(railView({ app: { id: 'mail' }, columns: { shown: true, tab: 'columns' } }), 'columns', 'Mail is a dialog over the page, not a destination');
-  assert.equal(railView({ app: { id: 'maps' } }), 'sessions', 'the full-window mind maps are not a destination of the rail (its Mind maps item is the columns view tab)');
-});
-
-test('the phone bottom navigation: the rail\'s destinations without Columns, then Settings, and the one that is shown', async () => {
-  const { phoneDestinations, phoneView } = await load();
-  assert.deepEqual(phoneDestinations().map(item => [item.view, item.id]), [['sessions', 'h5-bnav-sessions'], ['attention', 'h5-attention'], ['settings', 'h5-bnav-settings']], 'nothing pinned: three destinations');
-  assert.deepEqual(phoneDestinations(['maps']).map(item => [item.view, item.id]), [['sessions', 'h5-bnav-sessions'], ['attention', 'h5-attention'], ['maps', 'h5-bnav-maps'], ['settings', 'h5-bnav-settings']], 'the pinned app: four destinations');
-  assert.deepEqual(phoneDestinations(['learn', 'maps']).map(item => item.id), ['h5-bnav-sessions', 'h5-attention', 'h5-bnav-learn', 'h5-bnav-settings'], 'the bar shows the first pin only');
-  assert.deepEqual(phoneDestinations(['protos']).map(item => item.id), ['h5-bnav-sessions', 'h5-attention', 'h5-bnav-protos', 'h5-bnav-settings'], 'Prototypes is no longer a row of the task drawer: it is in the bar while pinned');
-  assert.equal(phoneView({ app: { id: 'protos' } }), 'protos');
-  assert.ok(phoneDestinations().every(item => !item.toggle), 'on a phone every destination is a page');
-  assert.equal(phoneView({}), 'sessions');
-  assert.equal(phoneView({ attentionOpen: true }), 'attention');
-  assert.equal(phoneView({ app: { id: 'maps' } }), 'maps');
-  assert.equal(phoneView({ app: { id: 'learn' } }), 'learn');
-  assert.equal(phoneView({ app: { id: 'mail' } }), 'sessions', 'Mail is a dialog over the page, not a destination');
-  assert.equal(phoneView({ attentionOpen: true, app: { id: 'learn' } }), 'attention');
-  assert.equal(phoneView({ settingsOpen: true, attentionOpen: true, app: { id: 'maps' } }), 'settings', 'the page on top wins');
-});
-
-test('a terminal at a question: waiting with its kind, in the words of each table ("Two waiting kinds" in docs/design/terminals.md)', async () => {
-  const { columnStatus, stateWord, STATE_WORDS, LIST_WORDS, WAITING_WORDS } = await load();
-  const info = { target: { sourceKey: 'remote:7', taskId: 4, terminalId: 'c1' } };
-  for (const kind of ['select', 'accept']) {
-    assert.deepEqual(columnStatus(info, { activity: { 'remote:7': { 4: { c1: kind } } } }), { state: 'waiting', kind, count: 0, question: '' });
-  }
-  assert.equal(columnStatus(info, { activity: { 'remote:7': { 4: { c1: 'done' } } } }).kind, null, 'a finished turn: plain needs you');
-  assert.equal(columnStatus(info, { activity: { 'remote:7': { 4: { c1: 'running' } } } }).kind, null);
-  assert.deepEqual(WAITING_WORDS, { select: 'Needs selection', accept: 'Needs acceptance' });
-  const TASK_WORDS = { running: 'Running', waiting: 'Needs you', idle: 'Idle' }; // TaskDrawer.jsx STATE_WORDS
-  assert.equal(stateWord(TASK_WORDS, 'waiting', 'select'), 'Needs selection');
-  assert.equal(stateWord(TASK_WORDS, 'waiting', 'accept'), 'Needs acceptance');
-  assert.equal(stateWord(TASK_WORDS, 'waiting', null), 'Needs you');
-  assert.equal(stateWord(TASK_WORDS, 'running', 'select'), 'Running', 'a kind only names a wait');
-  assert.equal(stateWord(STATE_WORDS, 'waiting', 'select'), 'needs selection', 'lower case in the labels');
-  assert.equal(stateWord(LIST_WORDS, 'waiting', 'accept'), 'needs acceptance');
-  assert.equal(stateWord(LIST_WORDS, 'focused', 'accept'), 'focused');
-  assert.equal(stateWord(STATE_WORDS, 'idle', undefined), 'idle');
 });

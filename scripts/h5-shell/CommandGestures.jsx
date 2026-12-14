@@ -6,7 +6,7 @@ import Typography from '@mui/material/Typography';
 import { SPRING_EASING, SPRING_MS, prefersReducedMotion } from './motion.mjs';
 import { velocityOf } from './sheet-drag.mjs';
 import { PULL, claimPull, pullArmed, pullShown, releasePull } from './command-pull.mjs';
-import { phoneView } from './columns.mjs';
+import { phoneView } from './nav-model.mjs';
 import { Icon } from './Icons.jsx';
 import { t } from './common.jsx';
 

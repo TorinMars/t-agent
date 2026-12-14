@@ -9,7 +9,7 @@ import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
 import { errorText, named, t } from './common.jsx';
 import { Icon } from './Icons.jsx';
-import { overlay } from './Columns.jsx';
+import { overlay } from './overlay.mjs';
 import { BottomSheet } from './BottomSheet.jsx';
 import { Fmt, TranslatorNotice, tf } from './Learn.jsx';
 import { ASK_QUESTION_MAX, askCaption, askChips, askKind, askState, boldParts, mergeMessages, ndjsonLines, textLang } from './learn-model.mjs';

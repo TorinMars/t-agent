@@ -119,6 +119,7 @@ module.exports = {
     H + 'App.jsx', H + 'Confirm.jsx', H + 'waiting.mjs', H + 'store.mjs', H + 'use-store.mjs', H + 'shared-store.mjs', H + 'shell-core.mjs', H + 'theme.mjs', H + 'Form.jsx',
     H + 'Icons.jsx', H + 'TextField.jsx', H + 'common.jsx', H + 'agent-mark.mjs', H + 'entry.jsx', H + 'lazy-screens.jsx', H + 'local-keys.mjs', H + 'Dialogs.jsx',
     H + 'Header.jsx', H + 'pane.mjs', H + 'back.mjs', H + 'zoom.mjs', H + 'list-drag.jsx', H + 'tab-drag.jsx', H + 'motion.mjs', H + 'PageTheme.jsx', H + 'undoable-delete.mjs',
+    H + 'overlay.mjs', H + 'StateDot.jsx', H + 'session-state.mjs',
   ],
 
   // Areas: source globs -> the browser scripts they can affect.
@@ -251,7 +252,7 @@ module.exports = {
     },
     {
       name: 'navigation-and-dialogs',
-      sources: [H + 'BottomNav.jsx', H + 'apps-registry.mjs', 'lib/apps-registry.mjs', H + 'apps-screens.jsx', H + 'Notice.jsx', H + 'notices-model.mjs', H + 'screen-dialogs.jsx', H + 'Engines.jsx', H + 'Header.jsx', H + 'CommandBar.jsx', H + 'CommandGestures.jsx', H + 'command-index.mjs', H + 'command-pull.mjs', H + 'apps-recent.mjs', H + 'apps-nav.mjs', H + 'apps-usage-model.mjs', H + 'app-doors.mjs', H + 'screen-command.jsx', H + 'AllApps.jsx', H + 'AppMenu.jsx', H + 'all-apps-model.mjs', H + 'apps-actions.mjs', H + 'app-open.mjs', H + 'android-apps.mjs', H + 'screen-all-apps.jsx', 'public/offline.html', 'public/js/offline.js', 'services/page-*.js', 'routes/page-state.js',
+      sources: [H + 'BottomNav.jsx', H + 'NavRail.jsx', H + 'nav-model.mjs', H + 'apps-registry.mjs', 'lib/apps-registry.mjs', H + 'apps-screens.jsx', H + 'Notice.jsx', H + 'notices-model.mjs', H + 'screen-dialogs.jsx', H + 'Engines.jsx', H + 'Header.jsx', H + 'CommandBar.jsx', H + 'CommandGestures.jsx', H + 'command-index.mjs', H + 'command-pull.mjs', H + 'apps-recent.mjs', H + 'apps-nav.mjs', H + 'apps-usage-model.mjs', H + 'app-doors.mjs', H + 'screen-command.jsx', H + 'AllApps.jsx', H + 'AppMenu.jsx', H + 'all-apps-model.mjs', H + 'apps-actions.mjs', H + 'app-open.mjs', H + 'android-apps.mjs', H + 'screen-all-apps.jsx', 'public/offline.html', 'public/js/offline.js', 'services/page-*.js', 'routes/page-state.js',
         'lib/access-gate.js'],
       tests: ['scripts/test-h5-bottom-nav-browser.cjs', 'scripts/test-h5-nav-rail-browser.cjs', 'scripts/test-h5-phone-header-browser.cjs', 'scripts/test-h5-notices-browser.cjs',
         'scripts/test-h5-lazy-screens-browser.cjs', 'scripts/test-h5-touch-targets-browser.cjs', 'scripts/test-h5-phone-targets-browser.cjs', 'scripts/test-h5-dialog-pattern-browser.cjs', 'scripts/test-h5-create-dialogs-browser.cjs',

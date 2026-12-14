@@ -183,9 +183,9 @@ test('the notice comes once, after the migration only, when nothing else is open
 test('the sources: the bar and the rail read the pins through the shared lists, keys are declared, the drawer has no Prototypes row, the start is in the first-screen bundle', () => {
   const bar = read('scripts/h5-shell/BottomNav.jsx');
   assert.match(bar, /phoneDestinations\(visiblePins\(state\.pins, state\.learn\)\)/);
-  assert.match(read('scripts/h5-shell/Columns.jsx'), /railDestinations\(state\.canColumns, visiblePins\(state\.pins, state\.learn\)\)/);
+  assert.match(read('scripts/h5-shell/NavRail.jsx'), /railDestinations\(state\.canColumns, visiblePins\(state\.pins, state\.learn\)\)/);
   assert.doesNotMatch(read('scripts/h5-shell/TaskDrawer.jsx'), /h5-tasks-protos|drawerProtos/, 'the drawer has no Prototypes row any more');
-  assert.doesNotMatch(read('scripts/h5-shell/columns.mjs'), /drawerProtos/);
+  assert.doesNotMatch(read('scripts/h5-shell/nav-model.mjs'), /drawerProtos/);
   assert.match(read('scripts/h5-shell/entry.jsx'), /startAppsNav\(ui, \{ api, t, pane: Boolean\(paneId\) \}\)/);
   assert.match(read('scripts/h5-shell/shell-core.mjs'), /import '\.\/apps-nav\.mjs';/);
   assert.match(read('public/js/local-keys.js'), /\['h5-bar-notice', 'local', 'cache-of-shared-state'/);

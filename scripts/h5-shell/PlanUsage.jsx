@@ -7,7 +7,7 @@ import Popover from '@mui/material/Popover';
 import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
 import { DomIcon, t, terminalMark } from './common.jsx';
-import { overlay } from './Columns.jsx';
+import { overlay } from './overlay.mjs';
 import { TOUCH } from './theme.mjs';
 import { BottomSheet } from './BottomSheet.jsx';
 import { barsOf, buttonLabel, shownKeyOf, usageModel } from './plan-usage.mjs';

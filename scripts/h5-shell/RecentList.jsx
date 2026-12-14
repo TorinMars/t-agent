@@ -10,7 +10,7 @@ import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Typography from '@mui/material/Typography';
 import { t } from './common.jsx';
-import { columnStatus } from './columns.mjs';
+import { columnStatus } from './session-state.mjs';
 import { filterRecent, recentRows } from './recent-rows.mjs';
 import { NextWaiting, RecentRow, useMinute, whenText } from './RecentRow.jsx';
 import { nextWaitingRow } from './waiting.mjs';

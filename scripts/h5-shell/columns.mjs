@@ -2,13 +2,10 @@
 // page only keeps the list of column ids, in order, whether the view is on and which tab of its navigation rail is shown. See "Multi-column view" in
 // docs/design/page-shell-and-columns.md.
 import { backendOf } from './agent-backend.mjs';
-import { navigation, navItem, pinnedItem } from './apps-registry.mjs';
+import { NAV_WIDTH } from './nav-model.mjs';
 
 export const STORAGE_KEY = 'h5-columns'; // { on: boolean, ids: [id, ...], tab: 'columns' | 'maps' }, one per device
 export const MAX_COLUMNS = 12;
-// The navigation rail of the page (NAV_WIDTH px on the left, full height, wide layout only, in the single view and in the columns view alike):
-// Sessions, Columns, Attention and Mind maps, then Update and Settings at the bottom. The tab of the columns view is remembered with the layout.
-export const NAV_WIDTH = 72; // px
 export const TABS = ['columns', 'maps'];
 export const readTab = value => (TABS.includes(value) ? value : 'columns');
 // The width of a column: up to VISIBLE_COLUMNS columns share the strip's visible width evenly; with more, each one is a quarter of that width and the
@@ -358,49 +355,6 @@ export const maximizeKey = ({ key, ctrlKey = false, metaKey = false, shiftKey = 
   key === 'Enter' && shiftKey && !altKey && (ctrlKey || metaKey) && !isComposing && keyCode !== 229
 );
 
-// The state of a column's tile: 'running' (green: the terminal runs, or a sub-agent of it), 'waiting' (orange: the terminal waits at a question, a
-// T-Attention task of that terminal waits for the person, or the terminal finished and was not seen yet), 'idle' (grey: anything else, a column with
-// no terminal). `kind` names the question the terminal waits at, 'select' or 'accept' ("Two waiting kinds" in docs/design/terminals.md), else null.
-// `activity` is the top page's terminal activity, { sourceKey: { taskId: { terminalId: 'running' | 'select' | 'accept' | 'done' } } } (h5.js
-// `terminalActivity`); `items` the T-Attention items of the top page (`state.attention.items`, tagged with their engine). `count` is the number of items
-// that need the person, and `question` the pending text of the newest of them ('' when none).
-export function columnStatus(info, { activity, items } = {}) {
-  const target = info ? info.target : null;
-  if (!target) return { state: 'idle', kind: null, count: 0, question: '' };
-  const needs = (Array.isArray(items) ? items : []).filter(item => item && item.status === 'waiting_user' && (item.engine || 'local') === target.sourceKey && matchesTarget(item, target));
-  needs.sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')));
-  const ran = ((((activity || {})[target.sourceKey] || {})[target.taskId]) || {})[target.terminalId];
-  const kind = WAITING_WORDS[ran] ? ran : null;
-  const state = needs.length || kind || ran === 'done' ? 'waiting' : ran === 'running' ? 'running' : 'idle';
-  return { state, kind, count: needs.length, question: needs.length ? pendingText(needs[0]) : '' };
-}
-const contextOfItem = item => {
-  const raw = item && item.context;
-  if (!raw) return {};
-  if (typeof raw === 'object') return raw;
-  try { const value = JSON.parse(raw); return value && typeof value === 'object' ? value : {}; } catch { return {}; }
-};
-const matchesTarget = (item, target) => {
-  const tagent = contextOfItem(item).tagent;
-  return Boolean(tagent && String(tagent.task_id) === String(target.taskId) && String(tagent.terminal_id) === target.terminalId);
-};
-const pendingText = item => {
-  const pending = contextOfItem(item).pending;
-  const text = pending && pending.text ? String(pending.text) : item.attention_reason ? String(item.attention_reason) : '';
-  return text.trim().slice(0, 400);
-};
-// The English words of a tile's state (the page translates them): the label of the tile is "<name>, <agent> <state>".
-export const STATE_WORDS = { running: 'running', waiting: 'needs you', idle: 'idle' };
-// A wait at a question says which kind it is, in the same colour: "Needs selection" (the agent asks the person to choose or enter something) or
-// "Needs acceptance" (it waits for an approval); "Needs you" stays for a finished turn not seen yet and a T-Attention task.
-export const WAITING_WORDS = { select: 'Needs selection', accept: 'Needs acceptance' };
-// The words of a state from one of the word tables (capitalized like TaskDrawer.jsx `STATE_WORDS`, or lower case like the ones here), with the kind.
-export const stateWord = (words, state, kind) => {
-  const named = state === 'waiting' && WAITING_WORDS[kind];
-  if (!named) return words[state];
-  return words.waiting === 'needs you' ? named.toLowerCase() : named;
-};
-export const AGENT_NAMES = { claude: 'Claude', notebook: 'Notebook' };
 // The short name of a column for its tile and peek: the task, else '' (the caller says "Column N").
 export const columnName = info => (info && info.title) || '';
 
@@ -432,66 +386,5 @@ export function summarize(ids, statusOf) {
   return { running, waiting, first };
 }
 
-// ── The navigation rail ──
-// The arrow keys move the focus between the rail's destinations (Up / Left: the previous, Down / Right: the next, wrapping; Home / End: the first and
-// the last); Tab reaches each of them and Enter or Space opens one (they are buttons). Returns the index to focus, or -1 for another key.
-export function railKey(key, index, count) {
-  if (!(count > 0)) return -1;
-  if (key === 'ArrowDown' || key === 'ArrowRight') return (index + 1) % count;
-  if (key === 'ArrowUp' || key === 'ArrowLeft') return (index - 1 + count) % count;
-  if (key === 'Home') return 0;
-  if (key === 'End') return count - 1;
-  return -1;
-}
-// The destinations of the rail, top to bottom (Update and Settings sit at its bottom). Built from the registry of destinations and apps (apps-registry.mjs, "The registry"
-// and "Built in step 6" in docs/design/apps-built-steps-6-11.md): the core items Sessions, Columns and Attention, then the apps that are pinned (up to RAIL_PINS, in the order of
-// their pin time), each in the shape { view, id, icon, label, needsColumns?, toggle?, pinned? } (`pinned` marks an app's item: the rail draws a divider before the first).
-// Columns and Mind maps are tabs of the columns view; a page that cannot show that view (a framed page: `state.columns` is null) has no Columns destination and
-// opens the mind maps over the whole window. Attention is not a page: it shows or hides the T-Attention panel on the right. Learn, Prototypes and Mail are pages of
-// their own over the rest (the one open app, `state.app`). Mind maps, Learn, Prototypes and Mail are on the rail only while pinned.
-export const RAIL_DESTINATIONS = navigation('rail').map(entry => navItem(entry, 'rail'));
-export const RAIL_PINS = 3;
-export const BAR_PINS = 1;
-// The pinned apps that have an item in `place` ('bar' or 'rail'), in the order of the list `pins` (the ids in the order of their pin time), at most `limit`; an id that is no
-// pinnable app of the page is skipped.
-export function pinnedItems(pins, place, limit) {
-  const out = [];
-  for (const id of Array.isArray(pins) ? pins : []) {
-    const item = pinnedItem(id, place);
-    if (item && !out.some(other => other.view === item.view)) out.push(item);
-    if (out.length >= limit) break;
-  }
-  return out;
-}
-// `pins`: the ids of the pinned apps in the order of their pin time (`state.appPins`; the apps that are off are not in it).
-export const railDestinations = (canShowColumns, pins = []) => [...RAIL_DESTINATIONS.filter(item => canShowColumns || !item.needsColumns), ...pinnedItems(pins, 'rail', RAIL_PINS)];
-// The destination that is the current page (`aria-current="page"`): Settings while it is open, else Learn, else Prototypes while it is open, else the tab of the
-// columns view while it is shown, else Sessions (the single view).
-// `app`: the one open app of the store (`state.app`, `{ id, target }` or null).
-export function railView({ settingsOpen = false, app = null, columns = null } = {}) {
-  if (settingsOpen) return 'settings';
-  if (app && (app.id === 'learn' || app.id === 'protos')) return app.id;
-  if (columns && columns.shown) return readTab(columns.tab) === 'maps' ? 'maps' : 'columns';
-  return 'sessions';
-}
-// The phone's bottom navigation (BottomNav.jsx): Sessions, Attention, the pinned app (the first pin; nothing when no app is pinned) and Settings: four items, three without a
-// pin (MD2 allows three to five; "Navigation (layout C)" in docs/design/apps-and-navigation.md). A phone has no columns view. On a phone Attention, the pinned app and
-// Settings are pages of their own over the terminal page: one at a time, and Sessions is the terminal page itself. Mind maps, Learn, Prototypes and Mail are reached from the
-// search, All apps or a pin; the task drawer has no Prototypes row any more. The ids are the bar's (Attention keeps the page's T-Attention id `#h5-attention`, which a phone
-// has nowhere else; a pinned app keeps the id it always had: `#h5-bnav-maps`, `#h5-bnav-learn`, `#h5-bnav-protos`).
-export const SETTINGS_DESTINATION = navItem(navigation('bar').find(entry => entry.id === 'settings'), 'bar');
-// `pins`: the ids of the pinned apps in the order of their pin time (`state.appPins`).
-export const phoneDestinations = (pins = []) => {
-  const core = navigation('bar').map(entry => navItem(entry, 'bar'));
-  return [...core.filter(item => item.view !== 'settings'), ...pinnedItems(pins, 'bar', BAR_PINS), ...core.filter(item => item.view === 'settings')].map(item => ({ ...item, toggle: false }));
-};
-// The destination that is shown on a phone: Settings, T-Attention, or the open app (Learn, Prototypes or the mind maps), else Sessions.
-// `app`: the one open app (`state.app`); Mail is a dialog over the page, not a destination, so it leaves the view as it is (a pinned Mail is never the current item).
-export function phoneView({ settingsOpen = false, attentionOpen = false, app = null } = {}) {
-  if (settingsOpen) return 'settings';
-  if (attentionOpen) return 'attention';
-  if (app && (app.id === 'learn' || app.id === 'protos' || app.id === 'maps')) return app.id;
-  return 'sessions';
-}
 // The red badge of the "Columns" destination: the number of open columns that need the person, the same count as the bar's "N needs you" chip.
 export const needsCount = (ids, statusOf) => summarize(ids, statusOf).waiting;

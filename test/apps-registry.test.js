@@ -10,7 +10,7 @@ const ROOT = path.join(__dirname, '..');
 const SHELL = path.join(ROOT, 'scripts', 'h5-shell');
 const read = file => fs.readFileSync(path.join(ROOT, file), 'utf8');
 const registry = () => import('../lib/apps-registry.mjs');
-const columns = () => import('../scripts/h5-shell/columns.mjs');
+const navModel = () => import('../scripts/h5-shell/nav-model.mjs');
 
 // The names Icons.jsx draws: its PATHS, the PATHS added below it, its DRAWN, and the DRAWN added by mail-icons.mjs.
 function iconNames() {
@@ -127,7 +127,7 @@ test('every registry icon resolves to a drawn icon in each place the page draws 
     'CommandBar.jsx (the tiles and results of the search and command bar)': ['scripts/h5-shell/CommandBar.jsx', REGISTRY.filter(entry => entry.kind === 'app' && entry.platforms.includes('web'))],
     'AppsManage.jsx (Manage apps)': ['scripts/h5-shell/AppsManage.jsx', REGISTRY.filter(entry => entry.kind === 'app' && entry.platforms.includes('web'))],
     'BottomNav.jsx (the bar)': ['scripts/h5-shell/BottomNav.jsx', REGISTRY.filter(entry => entry.nav && entry.platforms.includes('web'))],
-    'Columns.jsx (the rail)': ['scripts/h5-shell/Columns.jsx', REGISTRY.filter(entry => entry.nav && entry.platforms.includes('web'))],
+    'NavRail.jsx (the rail)': ['scripts/h5-shell/NavRail.jsx', REGISTRY.filter(entry => entry.nav && entry.platforms.includes('web'))],
   };
   for (const [place, [file, entries]] of Object.entries(places)) {
     const text = read(file);
@@ -233,7 +233,7 @@ test('pinning and turning off: only apps with a page of their own can be pinned,
 });
 
 test('the rail and the phone bar: the core, then the pinned apps, with the ids the apps always had', async () => {
-  const { RAIL_DESTINATIONS, railDestinations, SETTINGS_DESTINATION, phoneDestinations, pinnedItems, RAIL_PINS, BAR_PINS } = await columns();
+  const { RAIL_DESTINATIONS, railDestinations, SETTINGS_DESTINATION, phoneDestinations, pinnedItems, RAIL_PINS, BAR_PINS } = await navModel();
   assert.deepEqual(RAIL_DESTINATIONS, CORE_RAIL);
   assert.deepEqual([RAIL_PINS, BAR_PINS], [3, 1]);
   assert.deepEqual(railDestinations(true), CORE_RAIL, 'nothing pinned: the core only');
@@ -361,7 +361,7 @@ test('Engine proxy: an app of the page, off by default, pinnable by the person, 
   assert.deepEqual([entry.tcli, entry.surface, entry.test], [null, null, 'engine-proxy'], 'no tcli group; no page-time surface; its own test area');
   assert.deepEqual(entry.settings, { group: 'app:engine-proxy', page: 'app:engine-proxy', parts: ['engine-proxy'], device: [] });
   assert.equal(REGISTRY.filter(item => item.platforms.includes('web') && item.id !== 'engine-proxy').every(item => item.default === 'on'), true, 'the other apps of the page stay on by default');
-  const { RAIL_DESTINATIONS, phoneDestinations } = await columns();
+  const { RAIL_DESTINATIONS, phoneDestinations } = await navModel();
   assert.equal(RAIL_DESTINATIONS.some(item => item.view === 'engine-proxy'), false, 'the rail gains no destination by code');
   assert.equal(phoneDestinations([]).some(item => item.view === 'engine-proxy'), false, 'nor the bar');
   const { PARTS } = await import('../scripts/h5-shell/settings-tabs.mjs');
@@ -392,7 +392,7 @@ test('the usage surfaces come from the registry, in the page and on the server, 
 // Step 11, "The gate for new features" (docs/design/apps-and-navigation.md, and the rule in AGENTS.md): a feature does not add itself to the page outside the registry.
 test('the gate: no app has a Settings group, a place on the bar or a screen outside the registry', async () => {
   const { REGISTRY } = await registry();
-  const { RAIL_DESTINATIONS, phoneDestinations } = await columns();
+  const { RAIL_DESTINATIONS, phoneDestinations } = await navModel();
   const apps = REGISTRY.filter(entry => entry.kind === 'app');
   const coreIds = REGISTRY.filter(entry => entry.kind === 'core').map(entry => entry.id);
   // Question 2: no pinned place by code. The fixed lists hold the core only; the apps come from the person's pins.

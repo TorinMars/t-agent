@@ -1,8 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import Badge from '@mui/material/Badge';
 import { alpha } from '@mui/material/styles';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
+import ButtonBase from '@mui/material/ButtonBase';
 import Divider from '@mui/material/Divider';
 import IconButton from '@mui/material/IconButton';
 import ListItemIcon from '@mui/material/ListItemIcon';
@@ -25,6 +26,11 @@ import { commandsFor } from './commands.mjs';
 import { orderCommands, recordUse, usedLabel, usesFor } from './command-recency.mjs';
 import { REPEAT_DELAY_MS, REPEAT_EVERY_MS, TerminalKeyboard, keyTick } from './Osk.jsx';
 import { TOUCH } from './theme.mjs';
+import { columnStatus } from './columns.mjs';
+import { EASING, play } from './motion.mjs';
+import { BLOCK, SHORTCUT_LABEL, bottomText, dragBottom, dragStarts, inputBlockOn, isOpenShortcut, parseBottom, rightInset, shownBottom } from './input-block.mjs';
+import { blockEnabled, blockOpen, handleBox, setBlockOpen, subscribe as subscribeBlock, subscribeHandle } from './input-block-state.mjs';
+import { localGet, localSet } from './local-keys.mjs';
 import { shallowEqual } from './store.mjs';
 import { countRender, useStore, useStoreKeys } from './use-store.mjs';
 
@@ -224,6 +230,8 @@ const BOTTOM = state => ({
   // T-Attention's count, browser requests included (the same number as the Attention button).
   attentionNeeds: needsTotal(state.attention && state.attention.needs, state.browserRequests), attentionOpen: Boolean(state.attention && state.attention.open),
   designOpen: Boolean(state.design && state.design.open), switcherOpen: Boolean(state.switcher),
+  // The question the shown terminal waits at ('select' or 'accept', else ''): an open input block folds away for it (see `InputBlock` below).
+  question: columnStatus({ target: state.shownTarget }, { activity: state.terminalActivity }).kind || '',
 });
 // The upload row (the page is not locked while a file goes up: "Upload without locking the page" in docs/design/upload-oss.md): a slim row above the draft
 // box with a file icon, the name (cut in the middle), a progress bar, "3.1 of 7.4 MB" and Cancel, which aborts the request (h5.js `ui.actions.cancelUpload`).
@@ -256,11 +264,263 @@ function UploadRow({ ui }) {
 const BAR_SURFACE = { flex: '0 0 auto', position: 'relative', zIndex: 3, borderTop: 1, borderColor: 'divider', boxShadow: 'none' };
 // The computer row: 56px (plus the divider), the controls on its bottom line, so a draft of several lines grows upward out of it over the terminal.
 const SINGLE_ROW = { boxSizing: 'border-box', height: 57, display: 'flex', alignItems: 'flex-end', gap: 0.5, px: 1.5, pb: 1 };
+// ── The input block on the left edge ("The input block on the left edge" in docs/design/page-terminal-and-bottom-bar.md) ──
+// On a computer, in a Claude terminal, the same `#h5-bottom` tree (nothing is remounted: h5.js and voice-input.js hold its elements) is restyled with `data-block`
+// ('collapsed': a 20 x 56px block on the left edge; 'open': the input box from there to the right edge). It is taken out of the page layout (`position: absolute`), so the
+// terminal keeps the whole height and opening, collapsing, typing and dragging never resize it; only the mode itself does (inputBlockOn, input-block.mjs).
+// The place is ONE number, the distance in px from the terminal area's bottom (the stored value stays; the shown one is clamped to the area and kept off the mouse handle).
+// Its left, right and bottom are written straight to the element (`apply`), so a drag costs no React drawing.
+
+// The width of the terminal area (#h5-terminal), whole px, 0 until measured: the mode needs at least BLOCK.MIN_AREA of it.
+function useAreaWidth() {
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const node = document.getElementById('h5-terminal');
+    if (!node) return undefined;
+    const read = () => setWidth(Math.round(node.getBoundingClientRect().width));
+    read();
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(read) : null;
+    if (observer) observer.observe(node);
+    window.addEventListener('resize', read);
+    return () => { if (observer) observer.disconnect(); window.removeEventListener('resize', read); };
+  }, []);
+  return width;
+}
+// The terminal area and the page's box in page coordinates, or null while they are not drawn.
+function readBoxes() {
+  const area = document.getElementById('h5-terminal');
+  const app = document.getElementById('h5-app');
+  if (!area || !app) return null;
+  const a = area.getBoundingClientRect();
+  const p = app.getBoundingClientRect();
+  return { area: { left: a.left, top: a.top, right: a.right, bottom: a.bottom }, app: { left: p.left, right: p.right, bottom: p.bottom } };
+}
+const PLACE_KEY = 'h5-input-block-place'; // per device (public/js/local-keys.js): the distance in px from the terminal area's bottom, one integer
+const focusBox = () => { const input = document.getElementById('h5-translate-input'); if (input) input.focus({ preventScroll: true }); };
+
+function useBlockPlace(root, on, mode) {
+  const stored = useRef(null);
+  if (stored.current === null) stored.current = parseBottom(localGet(PLACE_KEY));
+  const shown = useRef(stored.current); // the distance drawn now
+  const drag = useRef(null); // { shown } while a pointer carries it
+  const press = useRef(null); // { id, x0, y0, start, dragging }
+  const quiet = useRef({ on: false, timer: 0 }); // the click that ends a drag presses nothing
+  const apply = useCallback(() => {
+    const node = root.current;
+    const boxes = readBoxes();
+    if (!node || !boxes) return;
+    const { area, app } = boxes;
+    const height = node.offsetHeight || BLOCK.HEIGHT;
+    const handle = handleBox();
+    const bottom = drag.current ? drag.current.shown : shownBottom(stored.current, { area, handle, height, previous: shown.current });
+    shown.current = bottom;
+    const open = node.getAttribute('data-block') === 'open';
+    node.style.left = `${Math.round(area.left - app.left)}px`;
+    node.style.bottom = `${Math.round(app.bottom - area.bottom + bottom)}px`;
+    node.style.right = open ? `${Math.round(app.right - area.right + rightInset({ area, handle, bottom, height }))}px` : 'auto';
+  }, [root]);
+  useLayoutEffect(() => {
+    const node = root.current;
+    if (!on || !node) {
+      if (node) for (const name of ['left', 'right', 'bottom']) node.style.removeProperty(name);
+      return undefined;
+    }
+    apply();
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(apply) : null;
+    if (observer) { observer.observe(node); const area = document.getElementById('h5-terminal'); if (area) observer.observe(area); }
+    window.addEventListener('resize', apply);
+    const stop = subscribeHandle(apply);
+    return () => { if (observer) observer.disconnect(); window.removeEventListener('resize', apply); stop(); };
+  }, [on, mode, apply, root]);
+  const settle = () => { document.documentElement.style.userSelect = ''; if (root.current) root.current.removeAttribute('data-dragging'); };
+  const finish = useCallback(save => {
+    const p = press.current;
+    if (!p) return;
+    press.current = null;
+    document.removeEventListener('keydown', escapeRef.current, true);
+    if (!p.dragging) return;
+    if (save && drag.current) { stored.current = drag.current.shown; localSet(PLACE_KEY, bottomText(stored.current)); }
+    drag.current = null;
+    settle();
+    apply();
+    quiet.current.on = true;
+    clearTimeout(quiet.current.timer);
+    quiet.current.timer = setTimeout(() => { quiet.current.on = false; }, 100);
+  }, [apply]); // eslint-disable-line react-hooks/exhaustive-deps -- settle and escapeRef are stable
+  // Escape while a pointer carries it: it goes back to where the press began and nothing is stored. The key is the drag's: it collapses nothing.
+  const escapeRef = useRef(null);
+  escapeRef.current = event => {
+    if (event.key !== 'Escape' || !press.current || !press.current.dragging) return;
+    event.preventDefault();
+    event.stopPropagation();
+    finish(false);
+  };
+  const onEscape = useRef(event => escapeRef.current(event)).current;
+  useEffect(() => () => { clearTimeout(quiet.current.timer); document.removeEventListener('keydown', onEscape, true); document.documentElement.style.userSelect = ''; }, [onEscape]);
+  const handlers = {
+    onPointerDown(event) {
+      if (press.current || event.button !== 0) return;
+      press.current = { id: event.pointerId, x0: event.clientX, y0: event.clientY, start: shown.current, dragging: false };
+      try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* the pointer is gone */ } // the pointer keeps following when it leaves the 20px block
+    },
+    onPointerMove(event) {
+      const p = press.current;
+      const node = root.current;
+      if (!p || !node || event.pointerId !== p.id) return;
+      if (!p.dragging) {
+        if (!dragStarts(event.clientX - p.x0, event.clientY - p.y0)) return;
+        p.dragging = true;
+        node.setAttribute('data-dragging', '');
+        document.documentElement.style.userSelect = 'none'; // the drag selects no text of the page
+        document.addEventListener('keydown', onEscape, true);
+      }
+      if (event.pointerType === 'mouse' && event.buttons === 0) { finish(true); return; } // the button was let go where no pointerup reached us
+      const boxes = readBoxes();
+      if (!boxes) return;
+      const wanted = dragBottom(p.start, p.y0, event.clientY);
+      drag.current = { shown: shownBottom(wanted, { area: boxes.area, handle: handleBox(), height: node.offsetHeight || BLOCK.HEIGHT, previous: drag.current ? drag.current.shown : shown.current }) };
+      apply();
+      event.preventDefault();
+    },
+    onPointerUp(event) { if (press.current && event.pointerId === press.current.id) finish(true); },
+    onPointerCancel(event) { if (press.current && event.pointerId === press.current.id) finish(true); },
+    onClickCapture(event) { if ((press.current && press.current.dragging) || quiet.current.on) { event.preventDefault(); event.stopPropagation(); quiet.current.on = false; } },
+  };
+  return handlers;
+}
+
+// The slide and fade of the box from and to the block (motion.mjs: transform and opacity, MD2 standard curve, about 200 ms; reduced motion: no slide, a short fade in and
+// gone at once). The collapse keeps `data-block="open"` for the length of the exit (`exiting`), then the block is there.
+const SLIDE = 24;
+const OPEN_MS = 200;
+const CLOSE_MS = 150;
+function useBlockMotion(root, on, open) {
+  const [exiting, setExiting] = useState(false);
+  const was = useRef(false);
+  useLayoutEffect(() => {
+    const node = root.current;
+    const before = was.current;
+    was.current = on && open;
+    if (!on || !node) { setExiting(false); return; }
+    if (open && !before) {
+      play(node, 'input-block-open', [{ opacity: 0, transform: `translateX(-${SLIDE}px)` }, { opacity: 1, transform: 'none' }], { duration: OPEN_MS, easing: EASING.standard });
+      focusBox();
+    } else if (!open && before) {
+      const animation = play(node, 'input-block-close', [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: `translateX(-${SLIDE}px)` }], { duration: CLOSE_MS, easing: EASING.standard, exit: true });
+      if (!animation) return;
+      setExiting(true);
+      const done = () => { node.setAttribute('data-block', 'collapsed'); setExiting(false); };
+      animation.addEventListener('finish', done, { once: true });
+      animation.addEventListener('cancel', done, { once: true });
+    }
+  }, [on, open, root]);
+  return exiting;
+}
+
+// What the block and the box add to `#h5-bottom`: the show button (the whole block while collapsed), the collapse button and the drag strip (open only), and the dot of
+// an unsent draft. Which of them is drawn is decided by CSS on `data-block`; the drag is `handlers` (a press that moves more than BLOCK.DRAG_PX).
+function InputBlockControls({ state, open, handlers, onShow, onCollapse }) {
+  const kept = state.draftHeld;
+  const shortcut = ` (${SHORTCUT_LABEL})`;
+  const show = t(kept ? 'Show the input box (draft kept)' : 'Show the input box');
+  return (
+    <>
+      <ButtonBase
+        className="h5-ib-show" id="h5-input-block-show" aria-label={t('Show the input box')} title={show + shortcut} aria-expanded={open} aria-controls="h5-translate"
+        onClick={onShow} {...handlers} sx={IB_SHOW}
+      >
+        <Icon name="treeChevron" size={16} />
+        {kept ? <Box component="span" className="h5-ib-dot" aria-hidden="true" sx={IB_DOT} /> : null}
+      </ButtonBase>
+      <IconButton className="h5-ib-collapse" id="h5-input-block-collapse" {...named(t('Collapse the input box'))} onClick={onCollapse} sx={IB_COLLAPSE}>
+        <Icon name="chevronLeft" size={18} />
+      </IconButton>
+      <Box className="h5-ib-grip" id="h5-input-block-grip" aria-hidden="true" onMouseDown={event => event.preventDefault()} {...handlers} sx={IB_GRIP}><Icon name="grip" size={24} /></Box>
+    </>
+  );
+}
+const IB_FINE = { '@media (pointer: fine)': { cursor: 'grab' } };
+const IB_SHOW = {
+  position: 'relative', flex: '0 0 auto', width: BLOCK.WIDTH, height: BLOCK.HEIGHT, borderRadius: '0 8px 8px 0', color: 'text.primary', touchAction: 'none', ...IB_FINE,
+  '&:hover': { bgcolor: 'action.hover' },
+};
+const IB_DOT = { position: 'absolute', top: 6, right: 2, width: 8, height: 8, borderRadius: '50%', bgcolor: 'primary.main', pointerEvents: 'none' };
+const IB_COLLAPSE = { flex: '0 0 auto', width: 40, height: 40, color: 'text.primary', mb: 0 };
+// The drag strip: 16px wide, the full height of the box (the box's 8px padding is taken back), six dots in `text.disabled`.
+const IB_GRIP = { alignSelf: 'stretch', flex: '0 0 16px', width: 16, my: -1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'text.disabled', overflow: 'visible', touchAction: 'none', ...IB_FINE };
+// `#h5-bottom` in block mode (data-block): out of the page layout, bottom-anchored (its left, right and bottom are written by `useBlockPlace`), the bar's surface with a
+// 1dp (block) or 2dp (open box) elevation. The draft box and the tools are hidden with CSS while collapsed (no height, never `display: none` on the field, so it can take
+// the focus when it opens); the controls of the other state are `display: none`.
+const BLOCK_SURFACE = theme => ({
+  position: 'absolute', zIndex: 3, borderTop: 0, display: 'flex', alignItems: 'flex-end', gap: 0.5, boxSizing: 'border-box', overflow: 'visible',
+  '&[data-dragging], &[data-dragging] *': { '@media (pointer: fine)': { cursor: 'grabbing' } },
+  '&[data-block="collapsed"]': {
+    width: BLOCK.WIDTH, height: BLOCK.HEIGHT, p: 0, borderRadius: '0 8px 8px 0', boxShadow: theme.shadows[1],
+    '& #h5-translate': { width: 0, minWidth: 0, flex: '0 0 0', ...COLLAPSED }, '& #h5-actions, & .h5-ib-collapse, & .h5-ib-grip': { display: 'none' },
+    '& #h5-upload-row': { right: 'auto', width: 360, maxWidth: 'calc(100vw - 32px)' },
+  },
+  '&[data-block="open"]': {
+    width: 'auto', minHeight: BLOCK.HEIGHT, pt: 1, pb: 1, pl: 0, pr: 1.5, borderRadius: 0, boxShadow: theme.shadows[2],
+    '& .h5-ib-show': { display: 'none' },
+    // The draft field on the band: a fainter tint over the band's own surface (the prototype's #353535 on #232323), the 2px primary ring while it has the focus.
+    '& #h5-translate': { bgcolor: alpha(theme.palette.text.primary, 0.1), backgroundImage: 'none', ml: 0 },
+  },
+});
 export function BottomArea({ ui }) {
   const state = useStore(ui, BOTTOM, shallowEqual);
   countRender('BottomArea');
   const [menu, setMenu] = useState(false); // the saved commands list (and Paste text) is open
   const [menuAt, setMenuAt] = useState(null); // where the list opens: the left edge of the button that opened it (computer row), else the left side
+  // The input block on the left edge (above): the mode, the open box and the motion between them.
+  const root = useRef(null);
+  const areaWidth = useAreaWidth();
+  const enabled = useSyncExternalStore(subscribeBlock, blockEnabled, () => true);
+  const open = useSyncExternalStore(subscribeBlock, blockOpen, () => false);
+  const block = inputBlockOn({ input: state.input, pane: state.pane, agent: state.terminalAgent, width: areaWidth, enabled });
+  const boxOpen = block && open;
+  const exiting = useBlockMotion(root, block, boxOpen);
+  const mode = block ? (boxOpen || exiting ? 'open' : 'collapsed') : undefined;
+  const handlers = useBlockPlace(root, block, mode);
+  // The box folds: the focus goes to the terminal (the box's own controls are hidden with it).
+  const closeBox = useCallback(() => {
+    setBlockOpen(false);
+    const active = document.activeElement;
+    if (active && active.blur && root.current && root.current.contains(active)) active.blur();
+    if (ui.actions.focusTerminal) ui.actions.focusTerminal();
+  }, [ui]);
+  // Not in block mode (another session, a column, the switch, a narrow area): the box is closed, so the next time it starts as the block. A question of Claude's (a
+  // permission or a choice list) folds an open box at once, so the options are fully visible; it does not open again by itself.
+  useEffect(() => { if (!block) setBlockOpen(false); }, [block]);
+  const openRef = useRef(boxOpen);
+  openRef.current = boxOpen;
+  useEffect(() => { if (block && state.question && openRef.current) closeBox(); }, [block, state.question, closeBox]);
+  // h5.js folds the box with Esc in the draft field (it also moves the focus to the terminal there).
+  useEffect(() => {
+    ui.actions.collapseInputBlock = () => setBlockOpen(false);
+    return () => { delete ui.actions.collapseInputBlock; };
+  }, [ui]);
+  // The shortcut that opens the box from the terminal (Ctrl+;, input-block.mjs): capture phase, only while the mode is on and the focus is in the terminal, the bar or nowhere.
+  useEffect(() => {
+    if (!block) return undefined;
+    const key = event => {
+      if (!isOpenShortcut(event)) return;
+      const target = event.target;
+      const here = target === document.body || target === document.documentElement || Boolean(target && target.closest && target.closest('#h5-terminal, #h5-bottom'));
+      if (!here) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (blockOpen()) focusBox(); else setBlockOpen(true);
+    };
+    window.addEventListener('keydown', key, true);
+    return () => window.removeEventListener('keydown', key, true);
+  }, [block]);
+  // Esc on a control of the open box (the field's Esc is h5.js's, which also keeps the review rule) folds it. An Esc heard through a menu's portal is not the box's.
+  const boxKey = block ? event => {
+    if (event.key !== 'Escape' || event.isComposing || !boxOpen || event.defaultPrevented) return;
+    if (!event.currentTarget.contains(event.target) || event.target.id === 'h5-translate-input') return;
+    event.preventDefault();
+    closeBox();
+  } : undefined;
   // A column of the multi-column view (pane mode) has the compact bottom area: one row (see CompactBottom). It is decided once, before the first render.
   const compact = Boolean(state.pane);
   useEffect(() => {
@@ -276,7 +536,9 @@ export function BottomArea({ ui }) {
   }, [menu]);
   // A column that is no longer the focused one closes its list: a press in another column is in another window, which the listener above never hears.
   useEffect(() => { if (compact && !state.paneFocused) setMenu(false); }, [compact, state.paneFocused]);
-  const run = action => { setMenu(false); action(); };
+  useEffect(() => { if (block && !boxOpen) setMenu(false); }, [block, boxOpen]); // the saved commands list belongs to the open box
+  // Sending a saved command from the open box keeps the focus in its field.
+  const run = action => { setMenu(false); action(); if (block) focusBox(); };
   // Opens or closes the list. On the computer row it opens above the button that opened it (`anchor`), like an MD2 menu.
   const onMenu = (open, anchor) => {
     const bottom = anchor && anchor.closest && anchor.closest('#h5-bottom');
@@ -322,14 +584,16 @@ export function BottomArea({ ui }) {
   if (compact) return <CompactBottom state={state} ui={ui} list={list} onMenu={setMenu} pointer={pointer} />;
   return (
     <Paper
-      square elevation={1} className="h5-bottom" id="h5-bottom" data-single={pointer ? '' : undefined} data-focused={pointer ? '' : undefined} data-typing={typing ? '' : undefined}
-      sx={pointer ? { ...BAR_SURFACE, ...SINGLE_ROW } : { ...BAR_SURFACE, marginTop: 'calc(var(--h5-bar-extra, 0px) * -1)', pb: state.softKeyboard ? 0 : 'env(safe-area-inset-bottom)', ...DRAFT_ON, ...TYPING_HIDES_ROWS }}
+      ref={root} square elevation={block && mode === 'open' ? 2 : 1} className="h5-bottom" id="h5-bottom" data-single={pointer ? '' : undefined} data-focused={pointer ? '' : undefined} data-typing={typing ? '' : undefined}
+      data-block={mode} onKeyDown={boxKey}
+      sx={block ? [BAR_SURFACE, BLOCK_SURFACE] : pointer ? { ...BAR_SURFACE, ...SINGLE_ROW } : { ...BAR_SURFACE, marginTop: 'calc(var(--h5-bar-extra, 0px) * -1)', pb: state.softKeyboard ? 0 : 'env(safe-area-inset-bottom)', ...DRAFT_ON, ...TYPING_HIDES_ROWS }}
     >
       {list}
       <UploadRow ui={ui} />
+      {block ? <InputBlockControls state={state} open={boxOpen} handlers={handlers} onShow={() => setBlockOpen(true)} onCollapse={closeBox} /> : null}
       <TranslateBar state={state} pointer={pointer} single={pointer} ui={ui} />
       {pointer ? null : <KeyBar state={state} ui={ui} />}
-      <CompactTools state={state} ui={ui} onMenu={onMenu} menu={menu} pointer={pointer} mode={pointer ? 'single' : 'phone'} />
+      <CompactTools state={state} ui={ui} onMenu={onMenu} menu={menu} pointer={pointer} mode={pointer ? 'single' : 'phone'} narrowBy={block ? areaWidth < BLOCK.NARROW : null} />
       {state.osk && !pointer ? <TerminalKeyboard ui={ui} /> : null}
     </Paper>
   );
@@ -480,12 +744,14 @@ function useNarrowRow(on) {
   }, [on]);
   return [ref, narrow];
 }
-function CompactTools({ state, ui, onMenu, menu = false, pointer, mode = 'column' }) {
+function CompactTools({ state, ui, onMenu, menu = false, pointer, mode = 'column', narrowBy = null }) {
   const column = mode === 'column';
   const single = mode === 'single';
   const phone = mode === 'phone';
   const [anchor, setAnchor] = useState(null);
-  const [ref, narrow] = useNarrowRow(single);
+  // The input block's box has the area's width less the handle's room, so its Saved commands and Docs follow the area's width (`narrowBy`), not a measure of itself.
+  const [ref, measured] = useNarrowRow(single && narrowBy === null);
+  const narrow = narrowBy === null ? measured : narrowBy;
   useEffect(() => { if (column && !state.paneFocused) setAnchor(null); }, [column, state.paneFocused]);
   useEffect(() => { if (phone) setAnchor(null); }, [phone]);
   const close = () => setAnchor(null);

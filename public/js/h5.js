@@ -4843,7 +4843,13 @@
       return;
     }
     // With a keyboard, Escape leaves the draft box for the terminal (the text stays in the box).
-    if (event.key === 'Escape' && deskKeys() && !event.isComposing && session && !session.disposed) { event.preventDefault(); session.term.focus(); return; }
+    // In the input block's open box (Terminal.jsx) the same Escape also folds the box into the block (the first Escape of the saved commands list only closes the list).
+    if (event.key === 'Escape' && deskKeys() && !event.isComposing && session && !session.disposed) {
+      event.preventDefault();
+      session.term.focus();
+      if (ui.actions.collapseInputBlock) ui.actions.collapseInputBlock();
+      return;
+    }
     if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229 || event.shiftKey) return;
     if (event.metaKey || event.ctrlKey) { event.preventDefault(); insertNewline(); return; }
     if (!event.altKey && !hardwareEnter()) return; // the on-screen Return: the browser's new line
@@ -4897,7 +4903,9 @@
     // Touch: the whole box covers the terminal (it is hidden at rest). Computer: the box is always shown and its resting line has its own room in the
     // layout, so only the growth beyond one line covers the terminal (the terminal is moved for it, never resized while typing).
     // A column (COMPACT_ROW) is like a computer in both input modes: its row has its own fixed room, only the growth covers the terminal.
-    const overlap = pointerMode() || COMPACT_ROW ? Math.max(0, translateInput.offsetHeight - oneLineInput) : height;
+    // The input block on the left edge (`data-block`, Terminal.jsx): the bar floats over the terminal and keeps no room in the layout, and the terminal is never moved for it:
+    // the box and the block cover what they cover, the terminal does not change ("The input block on the left edge" in docs/design/page-terminal-and-bottom-bar.md).
+    const overlap = bottomArea.hasAttribute('data-block') ? 0 : pointerMode() || COMPACT_ROW ? Math.max(0, translateInput.offsetHeight - oneLineInput) : height;
     const extra = Math.max(0, overlap);
     if (overlap !== barOverlap) bottomArea.style.setProperty('--h5-bar-extra', `${overlap}px`);
     barOverlap = overlap;
@@ -4926,6 +4934,8 @@
     if (records.some(record => record.attributeName === 'data-hold')) autosize(); // the press ended: a box that lost focus meanwhile collapses now
     relayoutBar();
   }).observe(translateForm, { attributes: true, subtree: true, attributeFilter: ['class', 'data-hold'] });
+  // The bar becomes the input block (or the open box, or the bottom bar again): the box's height, the overlap and the terminal's shift are measured again.
+  new MutationObserver(() => { autosize(); relayoutBar(); }).observe(bottomArea, { attributes: true, attributeFilter: ['data-block'] });
   // The bar size also changes when the window turns or the font loads: keep the overlap and the measured layout current (no animation).
   new ResizeObserver(() => { if (!flips.length) syncBar(false); }).observe(translateForm);
   autosize(); // the first height (and the first syncBar) once the bar state exists

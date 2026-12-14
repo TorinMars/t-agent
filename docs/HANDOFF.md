@@ -14,6 +14,11 @@ For the Claude / developer taking over: read `AGENTS.md` (development and releas
   - What is not verified on a real device is named under "NOT verified" in each section.
 - Archive: `docs/HANDOFF-archive.md` holds the older sections word for word (older Android floating ball, VPN, battery and notification work, the browser extension, removed backends, the MUI page round of 2026-11 and the first notes of 2026-10).
 
+## Input block on the left edge (2026-12-14, branch `feat/input-block`)
+
+- What: on a computer, in a Claude terminal, the bottom bar is a 20 x 56px block on the terminal's left edge that opens to a full-width box ("The input block on the left edge" in `docs/design/page-terminal-and-bottom-bar.md`; switch in the header's More menu, shortcut Ctrl+;). Proved by `test/input-block.test.js` and `scripts/test-h5-input-block-browser.cjs` (mocked Claude terminal, real Chromium, mouse).
+- NOT verified: a real Claude Code session, a real mouse on a Retina screen, the real feel of the drag, the shortcut on a Mac and a Windows keyboard layout, the light theme. A first load may do one extra PTY resize when the agent becomes known after the terminal opens.
+
 ## Android app's own text-to-speech (2026-12-13, branch `feat/android-tts`)
 
 - Why: the owner: "Add the Android native reading aloud to the APK." Android System WebView has no `window.speechSynthesis`, so Learn's Hear it, the phonetic and the automatic plays, and the study

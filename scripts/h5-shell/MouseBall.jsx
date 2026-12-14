@@ -64,6 +64,7 @@ import { StudyBubble } from './StudyBubble.jsx';
 import { StudyChip, StudyMark, useStudyMark } from './StudyHandle.jsx';
 import { fanEnv, runFan } from './fan-actions.mjs';
 import { OPENS_KEY, OPTIONS_EVENT, countOpen, fanOn, handleShown, setHandleShown } from './handle-options.mjs';
+import { setHandleBox } from './input-block-state.mjs';
 
 const RING_R = 29; // the dwell ring, just outside the ball
 const RING = 2 * Math.PI * RING_R;
@@ -446,6 +447,7 @@ function control(nodes, ui) {
   function setHandle(c, area, moving) {
     const left = Math.max(area.left, Math.min(area.right - HANDLE.hitWidth, c.x - HANDLE.hitWidth / 2));
     const top = c.y - HANDLE.hitHeight / 2;
+    setHandleBox({ left, top, right: left + HANDLE.hitWidth, bottom: top + HANDLE.hitHeight }); // the input block keeps clear of it (input-block.mjs)
     if (!moving) reportGesture(gestureArea({ left, top, viewWidth: document.documentElement.clientWidth }));
     handle.style.transform = `translate(${left}px, ${top}px)`;
     bar.style.left = `${c.x - HANDLE.width / 2 - left}px`;
@@ -471,6 +473,7 @@ function control(nodes, ui) {
     const geo = geometry(ui);
     const bottom = document.getElementById('h5-bottom');
     if (!geo || !bottom) return geo;
+    if (bottom.hasAttribute('data-block')) return geo; // the input block floats over the terminal and reserves nothing: the handle keeps the whole area
     const top = bottom.getBoundingClientRect().top;
     if (top >= geo.area.bottom || top - geo.area.top < HANDLE.hitHeight) return geo;
     return { ...geo, area: { ...geo.area, bottom: top } };
@@ -482,6 +485,7 @@ function control(nodes, ui) {
     const geo = handleGeometry();
     if (!geo || !handleShown()) { // no terminal, or the handle is hidden (handle-options.mjs: the fan's Hide the handle, the switch of the More menu)
       if (handle.style.display !== 'none') { cancelHold(); handle.style.display = 'none'; }
+      setHandleBox(null);
       reportGesture('none');
       study.setAnchor(null);
       if (geo && !handleShown()) study.close(); // the handle is hidden: nothing turns the bubble's wheel any more

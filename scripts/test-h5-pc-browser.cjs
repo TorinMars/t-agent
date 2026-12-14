@@ -332,7 +332,10 @@ const waitAck = (url, id, from = 0) => new Promise((resolve, reject) => {
       activity = {};
       const { context, page } = await openPage(browser, { viewport: { width: 1440, height: 900 } });
       await page.locator('#h5-tasks').waitFor({ state: 'visible' });
+      // In a Claude terminal on a computer the input bar is the block on the left edge ("The input block on the left edge" in docs/design/page-terminal-and-bottom-bar.md): open its box first.
+      const reveal = async () => { const show = page.locator('#h5-input-block-show'); if (await show.isVisible()) { await show.click(); await page.locator('#h5-commands').waitFor({ state: 'visible' }); } };
       const menu = async () => {
+        await reveal();
         await page.locator('#h5-commands').click();
         await page.locator('.h5-add-menu').waitFor();
         const out = await page.evaluate(() => ({

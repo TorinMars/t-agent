@@ -49,6 +49,8 @@ body { -webkit-text-size-adjust: 100%; }
 /* The terminal: the xterm element is put in by h5.js. */
 .h5-terminal { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; background: var(--h5-bg); }
 .h5-terminal .h5-xterm { position: absolute; inset: 4px 4px 2px; }
+/* The input block on the left edge (Terminal.jsx; "The input block on the left edge" in docs/design/page-terminal-and-bottom-bar.md): the bottom area is taken out of the layout, so the terminal has the whole height, and keeps a 24px gutter on its left so the block never hides a column of text. Both change the size once, when the mode turns on or off. */
+.h5-app:has(#h5-bottom[data-block]) .h5-terminal .h5-xterm { left: 24px; }
 /* While the translate bar grows over the terminal (or shrinks back) the terminal is moved with a transform, never resized. h5.js adds the class only for the length of the move. */
 .h5-terminal .h5-xterm.h5-bar-moving { transition: transform .18s cubic-bezier(.2, .7, .2, 1); will-change: transform; }
 @media (prefers-reduced-motion: reduce) { .h5-terminal .h5-xterm.h5-bar-moving { transition: none; will-change: auto; } }
@@ -96,6 +98,7 @@ html[data-voice-off] .h5-voice { display: none !important; }
 html[data-bnav], html[data-bnav-room] { --h5-bnav-space: calc(56px + env(safe-area-inset-bottom)); }
 html[data-bnav] .h5-app, html[data-bnav-room] .h5-app { padding-bottom: var(--h5-bnav-space); }
 html[data-bnav] #h5-bottom, html[data-bnav-room] #h5-bottom { padding-bottom: 0 !important; }
+html[data-bnav] #h5-bottom[data-block="open"], html[data-bnav-room] #h5-bottom[data-block="open"] { padding-bottom: 8px !important; }
 html[data-bnav] #h5-attention-sheet, html[data-bnav] #h5-settings, html[data-bnav] #h5-settings-page { bottom: var(--h5-bnav-space) !important; transform: translateZ(0); }
 html[data-bnav] #h5-attention-sheet > .MuiDrawer-paper { max-height: 100%; padding-bottom: 0 !important; }
 /* The Listen mini player bar (ListenDock.jsx, #h5-listen-dock; `html[data-listen-bar]` and `--h5-listen-bar`, its height, while it is shown): on a phone it sits

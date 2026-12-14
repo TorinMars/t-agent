@@ -1,0 +1,147 @@
+// The rules of the input block on the left edge (scripts/h5-shell/input-block.mjs; "The input block on the left edge" in docs/design/page-terminal-and-bottom-bar.md): when
+// the mode is on (every combination of its inputs), the stored distance and its bad values, the clamp for a tall box and a short window, the stored value kept while only
+// the shown one is clamped, a drag, the mouse handle's right inset and its left-edge clearance, and the shortcut. The real page is scripts/test-h5-input-block-browser.cjs.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+
+const load = () => import(pathToFileURL(path.join(__dirname, '..', 'scripts', 'h5-shell', 'input-block.mjs')).href);
+// A terminal area of 1000 x 600 at (300, 100) in page coordinates; the handle's touch box is 44 x 56.
+const AREA = { left: 300, top: 100, right: 1300, bottom: 700 };
+const handleAt = (side, bottomFromArea) => {
+  const bottom = AREA.bottom - bottomFromArea;
+  const left = side === 'right' ? AREA.right - 44 : AREA.left;
+  return { left, right: left + 44, top: bottom - 56, bottom };
+};
+
+test('the mode is on only for a computer, the single view, a Claude session, an area of 560px or more and the switch on', async () => {
+  const { inputBlockOn } = await load();
+  const base = { input: 'pointer', pane: null, agent: 'claude', width: 800, enabled: true };
+  assert.equal(inputBlockOn(base), true);
+  const bad = [
+    { input: 'touch' }, { input: undefined }, { pane: { id: 'a' } }, { pane: true }, { agent: null }, { agent: 'notebook' }, { agent: 'codex' }, { agent: '' },
+    { width: 559 }, { width: 0 }, { width: undefined }, { width: NaN }, { enabled: false },
+  ];
+  for (const change of bad) assert.equal(inputBlockOn({ ...base, ...change }), false, JSON.stringify(change));
+  assert.equal(inputBlockOn({ ...base, width: 560 }), true, '560px is enough');
+  assert.equal(inputBlockOn({ ...base, enabled: undefined }), true, 'a switch never set is on');
+  assert.equal(inputBlockOn(), false);
+  // Every combination of the four conditions: on only when all hold.
+  for (const input of ['pointer', 'touch']) for (const pane of [null, 'a']) for (const agent of ['claude', null]) for (const width of [540, 560]) for (const enabled of [true, false]) {
+    assert.equal(inputBlockOn({ input, pane, agent, width, enabled }), input === 'pointer' && !pane && agent === 'claude' && width >= 560 && enabled, JSON.stringify({ input, pane, agent, width, enabled }));
+  }
+});
+
+test('the stored distance is one whole number; anything else is 96', async () => {
+  const { parseBottom, bottomText, BLOCK } = await load();
+  assert.equal(BLOCK.DEFAULT_BOTTOM, 96);
+  assert.equal(parseBottom('176'), 176);
+  assert.equal(parseBottom('0'), 0);
+  assert.equal(parseBottom(' 40 '), 40);
+  for (const bad of [null, undefined, '', 'abc', '-5', '12.5', '1e3', '99999999', '{"x":1}', 5, NaN]) assert.equal(parseBottom(bad), 96, String(bad));
+  assert.equal(bottomText(176.4), '176');
+  assert.equal(bottomText(-3), '0');
+  assert.equal(parseBottom(bottomText(250)), 250);
+});
+
+test('the clamp keeps the bottom edge in the area and the top of a tall box inside it', async () => {
+  const { clampBottom } = await load();
+  assert.equal(clampBottom(96, 56, AREA), 96);
+  assert.equal(clampBottom(-20, 56, AREA), 0, 'not below the bottom');
+  assert.equal(clampBottom(900, 56, AREA), 544, 'the top of a 56px box stays at the top of the 600px area');
+  assert.equal(clampBottom(300, 200, AREA), 300);
+  assert.equal(clampBottom(500, 200, AREA), 400, 'a tall box (200px) stops lower');
+  assert.equal(clampBottom(100, 700, AREA), 0, 'a box taller than the area sits at the bottom');
+  // A short window: only the shown value is clamped, the stored one is the caller's and unchanged.
+  const short = { ...AREA, bottom: 100 + 300 };
+  assert.equal(clampBottom(400, 56, short), 244);
+  assert.equal(clampBottom(400, 56, AREA), 400, 'a taller window shows the stored distance again');
+});
+
+test('shownBottom clamps without changing what it was given, and a drag stores what is shown', async () => {
+  const { shownBottom, dragBottom, dragStarts } = await load();
+  const stored = 400;
+  const short = { ...AREA, bottom: 100 + 300 };
+  assert.equal(shownBottom(stored, { area: short, height: 56 }), 244);
+  assert.equal(stored, 400);
+  assert.equal(shownBottom(stored, { area: AREA, height: 56 }), 400, 'it returns');
+  // Moving the pointer down lowers the box; up raises it.
+  assert.equal(dragBottom(176, 500, 550), 126);
+  assert.equal(dragBottom(176, 500, 420), 256);
+  assert.equal(shownBottom(dragBottom(176, 500, 900), { area: AREA, height: 56 }), 0, 'dragged below: the bottom of the area');
+  assert.equal(shownBottom(dragBottom(176, 500, -900), { area: AREA, height: 56 }), 544, 'dragged above: the top of the area');
+  // A drag stores the shown value: in a short window, from 244, 20px down.
+  assert.equal(shownBottom(dragBottom(244, 300, 320), { area: short, height: 56 }), 224);
+  // 4px or less is a click, more is a drag.
+  assert.equal(dragStarts(0, 4), false);
+  assert.equal(dragStarts(2, 3), false);
+  assert.equal(dragStarts(1, 3), false);
+  assert.equal(dragStarts(3, 3), true, 'the distance is the straight line: 4.2px');
+  assert.equal(dragStarts(0, 5), true);
+  assert.equal(dragStarts(60, 0), true, 'sideways travel counts too: the press is a drag, and the move is vertical only');
+});
+
+test('the handle on the right gives the box a 56px inset only while the vertical ranges overlap by at least 1px', async () => {
+  const { rightInset, handleSide, overlap } = await load();
+  const handle = handleAt('right', 40); // its box is 40..96 above the area's bottom
+  assert.equal(handleSide(AREA, handle), 'right');
+  // The default box (96..152) touches it at 96: no overlap.
+  assert.equal(rightInset({ area: AREA, handle, bottom: 96, height: 56 }), 0);
+  assert.equal(rightInset({ area: AREA, handle, bottom: 95, height: 56 }), 56, '1px of overlap');
+  assert.equal(rightInset({ area: AREA, handle, bottom: 60, height: 56 }), 56);
+  assert.equal(rightInset({ area: AREA, handle, bottom: 0, height: 56 }), 56, 'the box covers the handle\'s lower part');
+  assert.equal(rightInset({ area: AREA, handle, bottom: 0, height: 40 }), 0, 'a box of 40px under 40px: none');
+  assert.equal(rightInset({ area: AREA, handle, bottom: 0, height: 41 }), 56);
+  assert.equal(rightInset({ area: AREA, handle, bottom: 200, height: 56 }), 0, 'a box far above');
+  assert.equal(rightInset({ area: AREA, handle, bottom: 60, height: 200 }), 56, 'a tall box that grows over the handle');
+  assert.equal(rightInset({ area: AREA, handle: null, bottom: 60, height: 56 }), 0, 'no handle');
+  assert.equal(rightInset({ area: AREA, handle: handleAt('left', 40), bottom: 60, height: 56 }), 0, 'a handle on the left needs no inset on the right');
+  assert.equal(overlap(0, 10, 10, 20), 0);
+  assert.equal(overlap(0, 11, 10, 20), 1);
+});
+
+test('with the handle on the left edge the block stays 8px clear of its touch box', async () => {
+  const { shownBottom, handleSide, forbidden, BLOCK } = await load();
+  const handle = handleAt('left', 200); // its box is 200..256 above the bottom
+  assert.equal(handleSide(AREA, handle), 'left');
+  assert.equal(handleSide(AREA, { left: 600, right: 644, top: 300, bottom: 356 }), null, 'a handle in the middle is not handled');
+  assert.equal(handleSide(AREA, null), null);
+  const zone = forbidden({ area: AREA, handle, height: 56 });
+  assert.deepEqual(zone, { lo: 200 - 8 - 56, hi: 256 + 8 });
+  const clear = bottom => { const edge = AREA.bottom - bottom; const top = edge - 56; return edge <= handle.top - BLOCK.HANDLE_GAP + 0.001 || top >= handle.bottom + BLOCK.HANDLE_GAP - 0.001; };
+  // A stored place in the zone is moved out, to the side the block was on (`previous`), else the nearer end; the stored value itself is the caller's.
+  for (let wanted = 0; wanted <= 544; wanted += 7) {
+    for (const previous of [null, 0, 100, 400, 544]) assert.ok(clear(shownBottom(wanted, { area: AREA, handle, height: 56, previous })), `${wanted} from ${previous}`);
+  }
+  assert.equal(shownBottom(220, { area: AREA, handle, height: 56, previous: 100 }), zone.lo, 'coming from below: under the handle');
+  assert.equal(shownBottom(220, { area: AREA, handle, height: 56, previous: 400 }), zone.hi, 'coming from above: over the handle');
+  assert.equal(shownBottom(150, { area: AREA, handle, height: 56 }), zone.lo, 'no side known: the nearer end');
+  assert.equal(shownBottom(250, { area: AREA, handle, height: 56 }), zone.hi);
+  assert.equal(shownBottom(400, { area: AREA, handle, height: 56 }), 400, 'outside the zone: unchanged');
+  // Dragging across jumps over the handle, never into its zone.
+  let previous = 100;
+  const seen = [];
+  for (let wanted = 100; wanted <= 400; wanted += 10) { previous = shownBottom(wanted, { area: AREA, handle, height: 56, previous }); seen.push(previous); }
+  assert.ok(seen.every(clear), 'never inside');
+  assert.equal(seen.at(-1), 400, 'and past it the block follows again');
+  // A taller (growing) box has a wider zone: 150px high, it must clear the handle with its whole height.
+  const tall = shownBottom(150, { area: AREA, handle, height: 150, previous: 0 });
+  assert.ok(AREA.bottom - tall - 150 >= handle.bottom + 8 || AREA.bottom - tall <= handle.top - 8, `a 150px box at ${tall}`);
+  // No room above (the handle near the top): the block goes below, and the other way round.
+  const high = handleAt('left', 560); // 560..616 above the bottom, the area is 600 high
+  assert.equal(shownBottom(560, { area: AREA, handle: high, height: 56, previous: null }), forbidden({ area: AREA, handle: high, height: 56 }).lo);
+  const low = handleAt('left', 0); // touching the bottom
+  assert.equal(shownBottom(10, { area: AREA, handle: low, height: 56, previous: null }), forbidden({ area: AREA, handle: low, height: 56 }).hi, 'no room below: over the handle');
+});
+
+test('the shortcut is Ctrl+; and nothing else', async () => {
+  const { isOpenShortcut, SHORTCUT_LABEL } = await load();
+  assert.equal(SHORTCUT_LABEL, 'Ctrl+;');
+  const key = (extra = {}) => ({ key: ';', code: 'Semicolon', ctrlKey: true, altKey: false, metaKey: false, shiftKey: false, repeat: false, isComposing: false, ...extra });
+  assert.equal(isOpenShortcut(key()), true);
+  assert.equal(isOpenShortcut(key({ key: ';', code: 'KeyQ' })), true, 'the character counts on any layout');
+  assert.equal(isOpenShortcut(key({ key: 'ö', code: 'Semicolon' })), true, 'and so does the physical key');
+  for (const change of [{ ctrlKey: false }, { altKey: true }, { metaKey: true }, { shiftKey: true }, { repeat: true }, { isComposing: true }, { key: 'a', code: 'KeyA' }]) assert.equal(isOpenShortcut(key(change)), false, JSON.stringify(change));
+  assert.equal(isOpenShortcut(null), false);
+});

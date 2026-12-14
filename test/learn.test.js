@@ -22,7 +22,7 @@ const AUDIO = { audio_words: true, audio_sentences: true, audio_sentences_at: 's
   // The voice that reads ("Bailian voice" in docs/design/learn-english-voice.md).
   voice_engine: 'system', voice_id_bailian: 'Cindy_v3.1', voice_region: 'beijing', listen_days: 7,
   // Study with the handle ("Study with the handle" in docs/design/study-spelling.md).
-  study_with_handle: false, study_start_s: 15, study_autoread: true };
+  study_with_handle: false, study_start_s: 15, study_autoread: true, study_sentence: true };
 const { createLearnRouter } = require('../routes/learn');
 const { STARTER_LISTS, STARTER_PER_DAY } = require('../services/learn-starter');
 const { TranslatorError } = require('../services/translator');
@@ -443,7 +443,7 @@ test('settings: defaults, checks, and the starter list imported once with its wo
   for (const body of [{ daily_goal: 0 }, { daily_goal: 201 }, { daily_goal: 2.5 }, { collect: 'yes' }, { starter: 'medicine' }, { theme: 'dark' }, [],
     { audio_repeat: 4 }, { audio_pause: 0 }, { audio_speed: 'fast' }, { audio_words: 'on' }, { audio_sentences_at: 'never' }, { audio_stop_on_typing: 1 },
     { new_per_day: 7 }, { new_per_day: '10' }, { new_per_day: 0 }, { study_with_handle: 'on' }, { study_with_handle: 1 },
-    { study_start_s: 10 }, { study_start_s: '15' }, { study_start_s: 0 }, { study_start_s: 61 }]) {
+    { study_start_s: 10 }, { study_start_s: '15' }, { study_start_s: 0 }, { study_start_s: 61 }, { study_sentence: 'on' }, { study_sentence: 0 }, { study_sentence: null }]) {
     assert.equal((await call('PUT', '/settings', body)).status, 400, JSON.stringify(body));
   }
   // "Study with the handle" is off by default, saved on its own and read back ("Study with the handle" in docs/design/study-spelling.md).
@@ -455,6 +455,11 @@ test('settings: defaults, checks, and the starter list imported once with its wo
   // and stores it, so that a sync with an older page or peer loses nothing: 15 by default, one of 5, 15, 30 or 60.
   assert.equal((await call('GET', '/settings')).body.study_start_s, 15);
   for (const seconds of [5, 30, 60, 15]) assert.equal((await call('PUT', '/settings', { study_start_s: seconds })).body.study_start_s, seconds);
+  // `study_sentence` (spelling inside a sentence, "Spelling inside a sentence" in docs/design/study-spelling.md): on by default, a boolean, saved on its own and read back.
+  assert.equal((await call('GET', '/settings')).body.study_sentence, true);
+  assert.equal((await call('PUT', '/settings', { study_sentence: false })).body.study_sentence, false);
+  assert.equal((await call('GET', '/settings')).body.study_sentence, false);
+  assert.equal((await call('PUT', '/settings', { study_sentence: true })).body.study_sentence, true);
   // The audio settings are saved one at a time and read back.
   const audio = (await call('PUT', '/settings', { audio_repeat: 5, audio_pause: 1, audio_speed: 'slow', audio_sentences_at: 'after', audio_words: false, audio_stop_on_typing: false })).body;
   assert.deepEqual(audio, { collect: true, daily_goal: 20, starter: 'dev', ...AUDIO, audio_repeat: 5, audio_pause: 1, audio_speed: 'slow', audio_sentences_at: 'after', audio_words: false, audio_stop_on_typing: false });

@@ -14,6 +14,7 @@ import {
   ROUND_SIZE, advance, backCurrent, current, currentIndex, eligible, giveUp, hint as hintWord, isFinished, needsTap, newRound, pressTile, progress, resultOf, roundResult, setAnswer,
   skipCurrent, undo as undoWord, updateCurrent, pressChar,
 } from './study-round-model.mjs';
+import { sentenceFor } from './study-sentence.mjs';
 
 export const ADVANCE_MS = 800; // a word finished right stays this long, then the next one comes; a revealed word (needsTap) waits for the tap instead
 const QUEUE_URL = `/api/learn/queue?mode=spell&limit=${3 * ROUND_SIZE}`; // a few more than a round: the words too long for the bubble are left out
@@ -65,6 +66,9 @@ export function createStudySession(deps) {
   const shownCard = () => (state.open && state.phase === 'round' && state.round && !state.round.over ? current(state.round) : null);
   const values = () => (state.settings && state.settings.values) || null;
   const autoRead = () => { const set = values(); return !set || set.study_autoread !== false; };
+  // The Learn setting `study_sentence` ("Spelling inside a sentence" in docs/design/study-spelling.md): a word with a usable example sentence is spelled inside it. On by default (also
+  // while the settings are not read yet, and for a server that does not know the field); it is read when a round is made, so a round in progress keeps its look.
+  const inSentence = () => { const set = values(); return !set || set.study_sentence !== false; };
   function stopReading() { readRun += 1; if (reader) reader.stop(); }
   // What the speaker can do now (`peek` of the reader); the line under it is given once, for the word it was found on.
   function setVoice(answer) {
@@ -110,7 +114,7 @@ export function createStudySession(deps) {
     try {
       const cards = await queue();
       if (mine !== loads) return;
-      if (cards.length) { emit({ phase: 'round', round: newRound(cards, random) }); return; }
+      if (cards.length) { emit({ phase: 'round', round: newRound(cards, random, ROUND_SIZE, inSentence() ? sentenceFor : null) }); return; }
       emit({ phase: 'empty', empty: await emptyInfo() });
     } catch (failure) {
       if (mine === loads) emit({ phase: 'error', error: failure && failure.message ? String(failure.message) : 'Could not load your study cards.' });

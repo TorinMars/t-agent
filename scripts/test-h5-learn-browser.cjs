@@ -914,7 +914,7 @@ async function toTerminal(page) {
     {
       const { context, page, mock } = await openPage(browser, { viewport: { width: 390, height: 844 }, touch: true });
       mock.translator = true;
-      mock.settings = { ...mock.settings, audio_words: true, audio_sentences: true, audio_sentences_at: 'after', audio_repeat: 2, audio_pause: 1, audio_speed: 'normal', audio_stop_on_typing: true, study_with_handle: false, study_start_s: 15, study_autoread: true };
+      mock.settings = { ...mock.settings, audio_words: true, audio_sentences: true, audio_sentences_at: 'after', audio_repeat: 2, audio_pause: 1, audio_speed: 'normal', audio_stop_on_typing: true, study_with_handle: false, study_start_s: 15, study_autoread: true, study_sentence: true };
       await toTerminal(page);
       await page.locator('#h5-bnav-learn').tap();
       await page.locator('#h5-learn-due').waitFor();
@@ -1063,6 +1063,14 @@ async function toTerminal(page) {
       assert.equal(await page.locator('#h5-learn-study-autoread').isChecked(), true, 'on by default');
       await page.locator('#h5-learn-study-autoread').tap();
       await waitFor(() => mock.posts(/\/settings$/).some(item => item.body.study_autoread === false), 'the reading switch saved');
+      // The sentence switch of the bubble (`study_sentence`, on by default; "Spelling inside a sentence" in docs/design/study-spelling.md): in the same card under the reading switch,
+      // with its helper line, saved at once.
+      assert.equal(await page.locator('#h5-learn-study-card #h5-learn-study-sentence').count(), 1, 'the switch "Spell inside a sentence" is in the study card');
+      assert.equal(await page.locator('#h5-learn-study-sentence').isChecked(), true, 'on by default');
+      assert.match(await page.locator('#h5-learn-study-card').innerText(), /Spell inside a sentence[\s\S]*Shows an example sentence with a gap\. Words without a sentence are spelled alone\./);
+      assert.deepEqual(await page.evaluate(() => { const at = id => document.getElementById(id).getBoundingClientRect().top; return [at('h5-learn-study-autoread') < at('h5-learn-study-sentence')]; }), [true], 'under the reading switch');
+      await page.locator('#h5-learn-study-sentence').tap();
+      await waitFor(() => mock.posts(/\/settings$/).some(item => item.body.study_sentence === false), 'the sentence switch saved');
       assert.equal(await page.locator('#h5-learn-audio-repeat button[data-value="2"]').getAttribute('aria-pressed'), 'true');
       assert.equal(await page.locator('#h5-learn-audio-pause button[data-value="1"]').getAttribute('aria-pressed'), 'true');
       assert.equal(await page.locator('#h5-learn-audio-when button[data-value="after"]').getAttribute('aria-pressed'), 'true');

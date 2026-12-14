@@ -2768,6 +2768,14 @@ function SettingsView({ frame, ui, data, openTranslator, open, focus = '' }) {
                   secondary={t('The study bubble reads each word 3 times when it appears. The speaker button in the bubble reads it again.')} />
               </>
             ) : null}
+            {/* "Spell inside a sentence" ("Spelling inside a sentence" in docs/design/study-spelling.md): `study_sentence`, shared; on by default. */}
+            {typeof current.study_sentence === 'boolean' ? (
+              <>
+                <Divider sx={{ mx: -2 }} />
+                <SwitchRow inputId="h5-learn-study-sentence" label={t('Spell inside a sentence')} disabled={busy} checked={current.study_sentence === true} onChange={on => save({ study_sentence: on })}
+                  secondary={t('Shows an example sentence with a gap. Words without a sentence are spelled alone.')} />
+              </>
+            ) : null}
           </Card>
         </>
       ) : null}

@@ -64,8 +64,23 @@ Targets
 
 Commands
   click <target>           --right --middle --double --modifiers Shift,Meta (or --button left|right|middle, --count N)
-  type <target> <text>     --clear empties the field first; --submit submits it
-  press <key>              Enter, Tab, Escape, ArrowDown, a ... --modifiers Shift,Meta
+                           click x,y --expect-text T: clicks only when the text at that point contains T (any case),
+                           else EXPECT_MISMATCH says what is there and nothing is clicked. The answer names the
+                           element that was at the point when the mouse went down.
+  type <target> <text>     --clear empties the field first; --submit submits it; --keys sends one key press per
+                           character (a line break is Enter; Chinese and other characters that no key makes go as
+                           an input-method composition). Without --keys the text is inserted at once.
+  type --focused <text>    writes to the element that has the focus now (also inside a same-origin iframe), without
+                           focusing a target first; use it for a custom editor that keeps its own caret: click into
+                           it, then type --focused --keys <text>. "type <text>" with one argument is the same.
+  press <key>              Enter, Tab, Escape, ArrowDown, a ... --modifiers Shift,Meta. A real key event with its
+                           code and text; on a Mac the editing shortcuts (Meta+A, Meta+Z, Meta+Shift+Z, Meta+C, X, V)
+                           do their editing too. A key press and --keys use the debugger (Chrome's yellow bar).
+  paste --text T | --html H | --file F [--target T]
+                           sends a paste event whose clipboard data holds text/plain and/or text/html to the focused
+                           element (or --target; also inside a same-origin iframe). --file is text, or html for
+                           .html. It answers whether the page handled it (preventDefault); the browser's own paste
+                           does not run for such an event, so a plain field takes the text with type instead.
   hover <target>
   scroll [target]          --dy N (600) --dx N
   select <target> <value...>      choose an option of a select
@@ -96,7 +111,7 @@ Page dialogs (alert, confirm, prompt, "leave this page?")
   confirm agrees to something for the person: ask them first, as for any change.
 
 Ask first
-  click, type, select, fill, check, drag and upload act as the person. Ask before anything that sends, posts, buys,
+  click, type, paste, select, fill, check, drag and upload act as the person. Ask before anything that sends, posts, buys,
   pays, books, deletes, changes settings or accepts terms.
 `;
 
@@ -108,6 +123,9 @@ const READ = `tcli browser help read: reading a page
     --filter interactive   only what you can click or type in
     --diff                 only what was added (+), removed (-) or changed (~) since the last snapshot
     --max-bytes N          size limit (200000); a cut answer says so: narrow it with --selector
+    *focused               after a line: the element that has the focus (also inside a same-origin iframe); a line
+                           "caret in e5 "text start"@12" (or "selection ...@3-9") says where the caret sits in its
+                           text. An extension older than 1.3.0 marks nothing.
   query <selector>         the elements matching a CSS selector; --all [--limit N] gives every match (50)
   eval <js>                run JavaScript in the page (--file f.js; --no-await does not await a promise). The
                            value is cut at 1 MiB.
@@ -347,7 +365,7 @@ When a run stops
 
 const TOPIC_LIST = [
   ['tabs', 'which tabs you may use, open / close / go, focus and lifetime', TABS],
-  ['actions', 'click, type, press, select, fill, check, drag, upload, wait, dialogs, targets and refs', ACTIONS],
+  ['actions', 'click, type, press, paste, select, fill, check, drag, upload, wait, dialogs, targets and refs', ACTIONS],
   ['read', 'snapshot, query, eval, shot, console, the working loop', READ],
   ['network', 'net capture, fetch in the page, finding a site\'s API', NETWORK],
   ['record', 'recordings: start, options, reading them, export', RECORD],
@@ -395,6 +413,7 @@ const MEANINGS = {
   ACTION_TIMEOUT: [1, 'The person did not answer in 5 minutes; nothing was done (help panel)'],
   WAITING_FOR_USER: [1, 'A question to the person is open for this tab'],
   TARGET_CHANGED: [1, 'The page changed while the person was deciding; nothing was done'],
+  EXPECT_MISMATCH: [1, 'click x,y --expect-text: the text at that point is another; nothing was clicked'],
   UNSUPPORTED: [null, 'The side panel\'s own message when this T-Agent is older than the extension'],
   DOWNLOAD_NOT_FOUND: [3, 'No such download of your session'],
   DOWNLOAD_NOT_READY: [1, 'The download is not complete (still in progress, or it failed)'],

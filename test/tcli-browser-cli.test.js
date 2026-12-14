@@ -763,3 +763,179 @@ test('status when nothing is connected: exit 4 and how to pair', async () => {
   assert.equal(tabs.code, 4);
   assert.match(tabs.err, /BROWSER_NOT_CONNECTED/);
 });
+
+// Extension 1.3.0 ("Keys, typing, pasting and focus" in docs/design/browser-extension.md): type --keys / --focused, paste, click --expect-text and the
+// focus in a snapshot. `newExtension` is a fake extension of that version (its hello lists the features); `features: FEATURES` makes it an older one.
+const NEW_FEATURES = ['input.keys', 'input.focused', 'input.paste', 'snapshot.focus', 'click.expect'];
+async function newExtension(name, options = {}) {
+  const { token, browser_id: browserId } = env.bridge.pair({ code: env.bridge.createPairCode().code, name });
+  const fake = await fakeExtension(env.wsUrl, token, { handler, features: [...FEATURES, 'snapshot.diff', ...NEW_FEATURES], ...options });
+  return { fake, browserId };
+}
+
+test('type --focused, type with one argument and --keys: the params, the guard against a forgotten text, the output', async () => {
+  const { fake, browserId } = await newExtension('New Chrome');
+  try {
+    const on = args => run([...args, '--browser', browserId]);
+    const sent = () => fake.commands.at(-1);
+    const focusedAnswer = await on(['type', '--focused', 'Hello world', '--keys']);
+    assert.equal(focusedAnswer.code, 0, focusedAnswer.err);
+    assert.equal(focusedAnswer.out.trim(), 'Typed 11 characters key by key into the focused element');
+    assert.deepEqual(sent().params, { focused: true, text: 'Hello world', keys: true });
+    // One argument that is not a target: the text, for the focused element.
+    assert.equal((await on(['type', 'plain words', '--clear', '--submit'])).out.trim(), 'Typed 11 characters into the focused element and submitted');
+    assert.deepEqual(sent().params, { focused: true, text: 'plain words', clear: true, submit: true });
+    // A target and a text, with --keys.
+    await on(['type', 'e2', 'red shoes', '--keys']);
+    assert.deepEqual(sent().params, { target: { ref: 'e2' }, text: 'red shoes', keys: true });
+    // A lone ref is a forgotten text: refused, nothing sent; --focused says it is the text.
+    const count = fake.commands.length;
+    const forgotten = await on(['type', 'e12']);
+    assert.equal(forgotten.code, 1);
+    assert.match(forgotten.err, /looks like a target.*--focused/);
+    assert.equal(fake.commands.length, count, 'nothing was sent');
+    await on(['type', '--focused', 'e12']);
+    assert.deepEqual(sent().params, { focused: true, text: 'e12' });
+    assert.equal((await on(['type', '--focused', 'e2', 'text'])).code, 1, '--focused takes no target');
+    assert.equal((await on(['type'])).code, 1);
+    // Chinese text goes through unchanged.
+    await on(['type', '--focused', '\u4f60\u597d', '--keys']);
+    assert.equal(sent().params.text, '\u4f60\u597d');
+  } finally { fake.close(); }
+});
+
+test('an extension before 1.3.0 is told to update for --keys, --focused, --expect-text and paste', async () => {
+  const { fake, browserId } = await newExtension('Old Chrome', { features: FEATURES, methods: require('../services/browser-bridge').METHODS.filter(method => method !== 'input.paste') });
+  try {
+    const old = args => run([...args, '--browser', browserId]);
+    const keys = await old(['type', 'e2', 'x', '--keys']);
+    assert.equal(keys.code, 1);
+    assert.match(keys.err, /older than this command .*does not support type --keys\): reload it in chrome:\/\/extensions/);
+    assert.match((await old(['type', '--focused', 'x'])).err, /does not support type --focused/);
+    assert.match((await old(['click', '10,20', '--expect-text', 'Save'])).err, /does not support click --expect-text/);
+    const paste = await old(['paste', '--text', 'x']);
+    assert.equal(paste.code, 1);
+    assert.match(paste.err, /does not support input\.paste; update it/);
+    assert.match(paste.err, /hint: /);
+    assert.equal(fake.commands.length, 0, 'nothing reached the extension');
+    // What the old extension does know still works.
+    assert.equal((await old(['type', 'e2', 'x'])).code, 0);
+  } finally { fake.close(); }
+});
+
+test('paste: text, html and --file, the target, what the answer says, and what is refused before anything is sent', async () => {
+  const { fake, browserId } = await newExtension('Paste Chrome');
+  try {
+    const on = args => run([...args, '--browser', browserId]);
+    const sent = () => fake.commands.at(-1);
+    const own = newOwn(fake, () => ({ handled: true, target: { ref: 'e9', tag: 'body', name: 'Editor' }, types: ['text/plain', 'text/html'] }));
+    const answer = await on(['paste', '--text', 'a b', '--html', '<b>a b</b>']);
+    assert.equal(answer.code, 0, answer.err);
+    assert.deepEqual(sent().params, { text: 'a b', html: '<b>a b</b>' });
+    assert.match(answer.out, /^Pasted 3 characters of text and 10 characters of html into e9 body "Editor": the page handled the paste/);
+    await on(['paste', '--text', 'x', '--target', 'css:#box']);
+    assert.deepEqual(sent().params, { target: { selector: '#box' }, text: 'x' });
+    // --file: text for any file, html for .html.
+    fs.writeFileSync(path.join(work, 'note.txt'), 'line one\nline two');
+    fs.writeFileSync(path.join(work, 'page.html'), '<p>\u4f60\u597d</p>');
+    await on(['paste', '--file', 'note.txt']);
+    assert.deepEqual(sent().params, { text: 'line one\nline two' });
+    await on(['paste', '--file', 'page.html']);
+    assert.deepEqual(sent().params, { html: '<p>\u4f60\u597d</p>' });
+    await on(['paste', '--file', 'page.html', '--text', 'plain']);
+    assert.deepEqual(sent().params, { text: 'plain', html: '<p>\u4f60\u597d</p>' });
+    // An answer that says the page did not handle it says what that means.
+    own.set(() => ({ handled: false, target: { ref: 'e9', tag: 'body' }, types: ['text/plain'] }));
+    const unhandled = await on(['paste', '--text', 'x']);
+    assert.equal(unhandled.code, 0);
+    assert.match(unhandled.out, /the page did not handle it .*nothing was inserted.*type --focused/);
+    assert.equal(JSON.parse((await on(['paste', '--text', 'x', '--json'])).out).handled, false);
+    // Refused before anything is sent.
+    const count = fake.commands.length;
+    fs.writeFileSync(path.join(work, '.env'), 'TOKEN=secret');
+    fs.writeFileSync(path.join(work, 'big.txt'), 'x'.repeat(1024 * 1024 + 1));
+    for (const args of [['paste'], ['paste', 'extra'], ['paste', '--file', 'missing.txt'], ['paste', '--file', '.env'], ['paste', '--file', 'big.txt'], ['paste', '--file', 'note.txt', '--text', 'x'], ['paste', '--html', 'x', '--file', 'page.html']]) {
+      const refused = await on(args);
+      assert.equal(refused.code, 1, args.join(' '));
+      assert.equal(refused.out, '');
+    }
+    assert.match((await on(['paste', '--file', '.env'])).err, /looks like a credential/);
+    assert.equal(fake.commands.length, count, 'nothing was sent');
+  } finally { fake.close(); }
+});
+
+// A handler for one fake extension that the test can swap.
+function newOwn(fake, first) {
+  let current = first;
+  fake.ws.removeAllListeners('message');
+  fake.ws.on('message', data => {
+    const message = JSON.parse(data.toString());
+    if (message.type !== 'cmd') return;
+    fake.commands.push(message);
+    let result;
+    try { result = current(message.method, message.params); } catch (error) {
+      fake.ws.send(JSON.stringify({ type: 'result', id: message.id, ok: false, error: { code: error.code || 'INTERNAL', message: error.message } }));
+      return;
+    }
+    fake.ws.send(JSON.stringify({ type: 'result', id: message.id, ok: true, result }));
+  });
+  return { set: next => { current = next; } };
+}
+
+test('click x,y --expect-text: sent with the point only, EXPECT_MISMATCH is a usage-class error with a hint, the line names what was hit', async () => {
+  const { fake, browserId } = await newExtension('Expect Chrome');
+  try {
+    const own = newOwn(fake, (method, params) => ({ clicked: { ref: 'e5', tag: 'span', name: '', text: 'Save draft' } }));
+    const on = args => run([...args, '--browser', browserId]);
+    const answer = await on(['click', '120,340', '--expect-text', 'Save']);
+    assert.equal(answer.code, 0, answer.err);
+    assert.equal(answer.out.trim(), 'Clicked e5 span "Save draft"');
+    assert.deepEqual(fake.commands.at(-1).params, { target: { x: 120, y: 340 }, expect_text: 'Save' });
+    own.set(() => { throw Object.assign(new Error('The element at 120,340 is button "Cancel" with the text "Cancel", not "Save"; nothing was clicked'), { code: 'EXPECT_MISMATCH' }); });
+    const mismatch = await on(['click', '120,340', '--expect-text', 'Save']);
+    assert.equal(mismatch.code, 1);
+    assert.equal(mismatch.out, '');
+    assert.match(mismatch.err, /The element at 120,340 is button "Cancel".*\(EXPECT_MISMATCH\)/);
+    assert.match(mismatch.err, /hint: Nothing was clicked/);
+    const json = JSON.parse((await on(['click', '120,340', '--expect-text', 'Save', '--json'])).err || '{}');
+    assert.equal(json.error, 'EXPECT_MISMATCH');
+    // Only with a point; and a text is needed.
+    const count = fake.commands.length;
+    assert.equal((await on(['click', 'e5', '--expect-text', 'Save'])).code, 1);
+    assert.equal((await on(['click', '1,2', '--expect-text', ''])).code, 1);
+    assert.equal(fake.commands.length, count);
+  } finally { fake.close(); }
+});
+
+test('snapshot marks the focused element and says where the caret is; without a focus the output is what it was', async () => {
+  const { fake, browserId } = await newExtension('Focus Chrome');
+  try {
+    const base = { url: 'https://docs.test/', title: 'Doc', viewport: { width: 1280, height: 800 }, truncated: false };
+    const editor = { ref: 'e4', tag: 'body', role: 'textbox', name: 'Editor', frame: 1, focused: true, rect: { x: 0, y: 0, w: 10, h: 10 }, in_viewport: true };
+    const own = newOwn(fake, () => ({ ...base, elements: ELEMENTS.slice(0, 1).concat([editor]), caret: { ref: 'e5', text: 'Start of the text', offset: 5 } }));
+    const on = args => run([...args, '--browser', browserId]);
+    const focused = await on(['snapshot']);
+    assert.deepEqual(focused.out.trim().split('\n'), [
+      'Doc  https://docs.test/',
+      '2 elements · viewport 1280x800',
+      'e1 link "Docs" -> https://shop.test/docs',
+      'e4 textbox "Editor" (in frame) *focused',
+      'caret in e5 "Start of the text"@5',
+    ]);
+    // A selection, and a focused element that the list does not hold.
+    own.set(() => ({ ...base, elements: ELEMENTS.slice(0, 1), focus: editor, caret: { ref: 'e5', text: 'Start', offset: 2, end: 4 } }));
+    assert.deepEqual((await on(['snapshot'])).out.trim().split('\n').slice(3), ['focus (not in the element list): e4 textbox "Editor" (in frame) *focused', 'selection in e5 "Start"@2-4']);
+    // Without a focus: exactly the earlier lines.
+    own.set(() => ({ ...base, elements: ELEMENTS.slice(0, 1) }));
+    assert.deepEqual((await on(['snapshot'])).out.trim().split('\n'), ['Doc  https://docs.test/', '1 elements · viewport 1280x800', 'e1 link "Docs" -> https://shop.test/docs']);
+    // --diff: the focus move shows as a change, and the caret line follows.
+    own.set(() => ({ ...base, elements: [], diff: { base: true, added: [], removed: [], changed: [{ ...editor, was: { focused: null } }, { ...ELEMENTS[1], was: { focused: true } }], same: 3 }, caret: { ref: 'e5', text: 'Start', offset: 0 } }));
+    assert.deepEqual((await on(['snapshot', '--diff'])).out.trim().split('\n').slice(1), [
+      '0 added, 0 removed, 2 changed, 3 the same',
+      '~ e4 textbox "Editor" (in frame) *focused  (was not focused)',
+      '~ e2 textbox "Search" type=text value="shoes"  (was focused)',
+      'caret in e5 "Start"@0',
+    ]);
+    assert.equal(JSON.parse((await on(['snapshot', '--json'])).out).elements.length, 0);
+  } finally { fake.close(); }
+});

@@ -1,0 +1,21 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Editor</title>
+<style>body{margin:0}iframe{display:block;width:600px;height:200px;border:1px solid #888}.block{height:100px;border-bottom:1px solid #ccc}</style></head>
+<body>
+<!-- A custom-drawn online editor: its input target is a contentEditable body in a same-origin iframe. -->
+<iframe id="editor" class="office-iframe-textinputeventtarget" src="/input-frame.html" title="Editor"></iframe>
+<input id="plain" aria-label="Plain field">
+<input id="secret" type="password" aria-label="Password">
+<div id="blocks"></div>
+<script>
+  window.__clicks = [];
+  const blocks = document.getElementById('blocks');
+  for (let n = 0; n < 40; n++) {
+    const block = document.createElement('div');
+    block.className = 'block';
+    block.id = 'b' + n;
+    block.textContent = 'Block ' + n;
+    block.addEventListener('click', () => window.__clicks.push(n));
+    blocks.append(block);
+  }
+</script>
+</body></html>

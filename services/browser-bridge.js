@@ -94,6 +94,8 @@ const METHODS = Object.freeze([
   'input.drag', 'input.upload', 'input.fill', 'input.check', 'page.dialog',
   // Added in extension 1.1.0 ("Downloads" in docs/design/browser-downloads.md): the session's downloads.
   'downloads.list', 'downloads.wait',
+  // Added in extension 1.3.0 ("Keys, typing, pasting and focus" in docs/design/browser-extension.md).
+  'input.paste',
 ]);
 // Options newer than the method itself: param -> [the feature the extension must list in its hello, the tcli flag]. An extension before
 // 1.0.4 sends no `features` and would ignore these params silently, so command() refuses them with UNKNOWN_METHOD and a message to reload
@@ -111,6 +113,9 @@ const PARAM_FEATURES = Object.freeze({
   'page.snapshot': { filter: ['snapshot.filter', 'snapshot --filter'], diff: ['snapshot.diff', 'snapshot --diff'] },
   'page.screenshot': { zoom: ['shot.zoom', 'shot --zoom'], scale: ['shot.zoom', 'shot --scale'], annotate: ['shot.annotate', 'shot --annotate'] },
   'page.console': { pattern: ['console.filter', 'console --pattern'], levels: ['console.filter', 'console --level'] },
+  // 1.3.0.
+  'input.type': { keys: ['input.keys', 'type --keys'], focused: ['input.focused', 'type --focused'] },
+  'input.click': { expect_text: ['click.expect', 'click --expect-text'] },
 });
 // Methods that take no tab (or make one): a terminal's last tab is never put into them.
 const NO_TAB_METHODS = new Set(['tabs.list', 'tabs.open', 'tabs.reveal', 'downloads.list', 'downloads.wait']);
@@ -127,6 +132,8 @@ const EXTENSION_STATUS = {
   TAB_HANDED_TO_OTHER: 403, SITE_NOT_ALLOWED: 403, STOPPED_BY_USER: 409, DOWNLOAD_NOT_FOUND: 404, DOWNLOAD_NOT_READY: 409,
   // 1.2.0 ("Wire: approvals" in docs/design/browser-permissions.md): a risky action the person refused, did not answer, or that could not wait.
   ACTION_DENIED: 403, ACTION_TIMEOUT: 408, WAITING_FOR_USER: 409, TARGET_CHANGED: 409,
+  // 1.3.0: click x,y --expect-text found other text at the point; nothing was clicked.
+  EXPECT_MISMATCH: 409,
   ELEMENT_NOT_INTERACTABLE: 409, DEBUGGER_BUSY: 409, NOT_CAPTURING: 409, NO_DIALOG: 409, BAD_PARAMS: 400, UNKNOWN_METHOD: 400, EVAL_FAILED: 422, TIMEOUT: 504, INTERNAL: 502,
 };
 

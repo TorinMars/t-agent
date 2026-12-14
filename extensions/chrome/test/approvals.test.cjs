@@ -38,7 +38,8 @@ const seenFor = (method, p) => {
     const fields = Array.isArray(p?.fields) ? p.fields : [];
     return { found: true, fields: fields.length, secret: fields.some(f => f?.target?.ref === 'password' || f?.target?.selector === '#password') };
   }
-  if (method === 'input.press') return SEEN.message;
+  // A key press, type --focused and a paste without a target are judged on the element that has the focus.
+  if (method === 'input.press' || (method === 'input.type' && p?.focused === true) || (method === 'input.paste' && !p?.target)) return SEEN.message;
   const target = method === 'input.drag' ? p?.to : p?.target;
   const key = target?.ref || target?.selector;
   if (key && SEEN[key]) return SEEN[key];
@@ -568,6 +569,30 @@ test('a risky action holds its command until the person answers', { timeout: 120
     const focus = keys.findIndex(e => e.kind === 'script' && e.method === 'viewport' && e.guard?.focus === true);
     const keyDown = keys.findIndex(e => e.kind === 'cdp' && e.method === 'Input.dispatchKeyEvent' && e.q?.type === 'keyDown');
     assert(focus >= 0 && keyDown > focus);
+    // type --focused --keys: judged and bound on the focus, the page focuses nothing, the keys are real key events, one per character.
+    const beforeKeys = log.length;
+    assert.equal((await cmd('input.type', { tab_id: 11, focused: true, keys: true, text: 'Hi' }, A)).ok, true);
+    const typed = log.slice(beforeKeys);
+    assert(inspections.some(i => i.method === 'input.type' && i.params.focused === true), 'the focused element was inspected');
+    assert(typed.some(e => e.kind === 'script' && e.method === 'resolve' && e.params.focused === true && e.params.focus === false && e.guard?.focus === true), 'looked up, not focused, bound to the focus');
+    assert.deepEqual(typed.filter(e => e.kind === 'cdp' && e.method === 'Input.dispatchKeyEvent' && e.q.type === 'keyDown').map(e => e.q.text), ['H', 'i']);
+    assert.equal(typed.some(e => e.kind === 'cdp' && e.method === 'Input.insertText'), false, 'no text inserted at once');
+    // A line break typed key by key is Enter in a message box: it asks, as a press of Enter does.
+    const lines = await ask('input.type', { tab_id: 11, focused: true, keys: true, text: 'a\nb' }, A, { rules: [] });
+    assert.equal(lines.approval.risk, 'send');
+    assert.deepEqual(await answer(lines.approval.id, 'deny'), { ok: true, won: true });
+    assert.equal(code(await waitResult(lines.id)), 'ACTION_DENIED');
+    // A paste asks only for a secret field; it is bound to the field (or, without a target, to the focus).
+    const secretPaste = await ask('input.paste', { tab_id: 11, target: { selector: '#password' }, text: 'x' }, A, { rules: [] });
+    assert.equal(secretPaste.approval.risk, 'secret');
+    assert.equal(secretPaste.approval.action.verb, 'type');
+    assert.equal((await answer(secretPaste.approval.id, 'allow_once')).ok, true);
+    assert.equal((await waitResult(secretPaste.id)).ok, true);
+    assert(scripts.some(e => e.method === 'input.paste' && e.guard?.ref === 'password'), 'the paste was guarded by the field');
+    const beforePaste = scripts.length;
+    assert.equal((await cmd('input.paste', { tab_id: 11, text: 'x' }, A)).ok, true);
+    assert(scripts.slice(beforePaste).some(e => e.method === 'input.paste' && e.guard?.focus === true && e.guard?.ref === 'message'), 'without a target the paste is bound to the focus');
+    assert.equal(code(await cmd('input.paste', { tab_id: 11 }, A)), 'BAD_PARAMS');
     await cmd('net.stop', { tab_id: 11 }, A);
   });
 

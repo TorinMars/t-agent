@@ -285,7 +285,8 @@ export function inspectTarget(method, p) {
       rect,
       // The fingerprint of the control: two inspections of the same control build the same string, and a change of its text, its kind,
       // its address or its form shows as a difference. The guard compares it in the same page.
-      fp: [tag, role, type || '', String(name || '').toLowerCase(), href || '', form ? form.action || '' : '', form ? form.method || '' : ''].join('|'),
+      // An editable region with no name of its own is named by its text, which typing changes: its fingerprint leaves the name out.
+      fp: [tag, role, type || '', control.isContentEditable === true && name === cut(control.innerText || '', 80) ? '' : String(name || '').toLowerCase(), href || '', form ? form.action || '' : '', form ? form.method || '' : ''].join('|'),
     };
   };
   // The fingerprint guard ("The fingerprint" in docs/design/browser-permissions.md): null to go on, else the error pageAction answers.
@@ -333,8 +334,10 @@ export function inspectTarget(method, p) {
     }
     return { found: true, fields: p.fields.length, secret };
   }
-  // input.press is judged on the focused element, input.drag on the drop target, everything else on the command's target.
-  const hit = method === 'input.press' ? focused() : method === 'input.drag' ? resolve(p && p.to) : resolve(p && p.target);
+  // input.press is judged on the focused element (so are type --focused and a paste without a target), input.drag on the drop target,
+  // everything else on the command's target.
+  const onFocus = method === 'input.press' || (method === 'input.type' && !!p && p.focused === true) || (method === 'input.paste' && !(p && p.target));
+  const hit = onFocus ? focused() : method === 'input.drag' ? resolve(p && p.to) : resolve(p && p.target);
   if (!hit) return { found: false };
   return { found: true, ref: refOf(hit), ...describe(hit) };
 }

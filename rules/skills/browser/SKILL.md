@@ -63,7 +63,7 @@ To remember a task or do a recorded one again, make a workflow (`workflow make <
 | Topic | Read it when |
 |---|---|
 | `tabs` | you open, close or switch tabs, or `--tab` gives trouble |
-| `actions` | you click, type, press, select, fill, check, drag, upload, wait or meet a dialog; targets, refs |
+| `actions` | you click, type, press, paste, select, fill, check, drag, upload, wait or meet a dialog; targets, refs |
 | `read` | you snapshot, query, `eval`, take a `shot` or read the `console` |
 | `network` | you capture requests (`net`), call `fetch`, or look for a site's API |
 | `record` | you record a session (`--record`, `--frames`), read or export one |
@@ -78,7 +78,7 @@ To remember a task or do a recorded one again, make a workflow (`workflow make <
 
 - `status`, `tabs`, `open`, `close`, `go`, `back`, `forward`, `reload`, `activate`: tabs.
 - `snapshot`, `query`, `eval`, `shot`, `console`: read the page.
-- `click`, `type`, `press`, `hover`, `scroll`, `select`, `fill`, `check`, `drag`, `upload`, `wait`, `dialog`: act on it.
+- `click`, `type`, `press`, `paste`, `hover`, `scroll`, `select`, `fill`, `check`, `drag`, `upload`, `wait`, `dialog`: act on it.
 - `net start|stop|list|get`, `fetch`: requests. `record start|stop|list|show|items|requests|export|rm`: recordings.
 - `download wait|list|get`: downloaded files. `workflow list|show|make|save|rm|run|runs|schema`: recorded tasks. `tcli site list|show|save|edit|rm|search|schema`: the library.
 

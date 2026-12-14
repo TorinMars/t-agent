@@ -259,7 +259,7 @@ test('worker protocol, tab policy and capture lifecycle without network', {
     assert.equal(socket.messages[0].version, require('../manifest.json').version, 'hello carries the manifest version');
     assert.deepEqual(socket.messages[0].methods, methods);
     assert.deepEqual(socket.messages[0].features, features, 'hello lists the features of options newer than their method');
-    assert.equal(methods.length, 33);
+    assert.equal(methods.length, 34);
     intervals.find(i => i.ms === 20000).fn();
     assert.equal(socket.messages.at(-1).type, 'ping');
     assert.equal((await dispatch('tabs.list')).tabs[0].how, 'handed');
@@ -626,6 +626,34 @@ test('worker protocol, tab policy and capture lifecycle without network', {
       const text = JSON.stringify(itemsOf(r.recording_id));
       assert(!text.includes('never-in-a-recording'));
       assert(text.includes('<redacted:20>'));
+    } finally {
+      chrome.scripting.executeScript = exec;
+    }
+  });
+  await t.test('a paste and a typing into the focus are recorded as input items; a secret is kept as its length only', async () => {
+    const exec = chrome.scripting.executeScript;
+    let sensitive = false;
+    chrome.scripting.executeScript = async p => {
+      if (p.func.name === 'pageAction' && p.args[0] === 'resolve' && p.args[1].focused) return [{ result: { ok: true, result: { ref: 'e2', tag: 'body', name: 'Editor', sensitive, rect: { x: 0, y: 0, w: 10, h: 10 } } } }];
+      if (p.func.name === 'pageAction' && p.args[0] === 'input.paste') return [{ result: { ok: true, result: { handled: true, target: { ref: 'e2', tag: 'body', name: 'Editor' }, types: ['text/plain'] } } }];
+      return exec(p);
+    };
+    try {
+      const r = await dispatch('record.start', { tab_id: 11 });
+      commands.length = 0;
+      assert.equal((await dispatch('input.paste', { tab_id: 11, text: 'pasted words', html: '<b>x</b>' })).handled, true);
+      await dispatch('input.type', { tab_id: 11, focused: true, keys: true, text: 'Hi' });
+      sensitive = true;
+      await dispatch('input.paste', { tab_id: 11, text: 'never-in-a-recording' });
+      await dispatch('record.stop', { recording_id: r.recording_id });
+      const agent = itemsOf(r.recording_id).filter(i => i.source === 'agent');
+      assert.deepEqual(agent.map(i => `${i.kind} ${i.command}`), ['input input.paste', 'input input.type', 'input input.paste']);
+      assert.deepEqual([agent[0].value, agent[0].html_length, agent[0].paste, agent[0].target.name], ['pasted words', 8, true, 'Editor']);
+      assert.equal(agent[2].value, '<redacted:20>');
+      assert(!JSON.stringify(itemsOf(r.recording_id)).includes('never-in-a-recording'));
+      // The typing went out as key events of the debugger: one keyDown with the text of each character, no text inserted at once.
+      assert.deepEqual(commands.filter(c => c.method === 'Input.dispatchKeyEvent' && c.p.type === 'keyDown').map(c => c.p.text), ['H', 'i']);
+      assert.equal(commands.some(c => c.method === 'Input.insertText'), false);
     } finally {
       chrome.scripting.executeScript = exec;
     }

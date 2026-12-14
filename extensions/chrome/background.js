@@ -9,6 +9,7 @@ import { classify, INSPECTED } from './risk.js';
 import { inspectTarget } from './risk-page.js';
 import { siteOf } from './site.js';
 import { stepOf, stepText, stepImperative } from './steps.js';
+import { keyParams, typingSteps, isMac } from './keys.js';
 import { paintOverlay } from './overlay.js';
 import { FEATURE, MSG, REQ, EVENT, PANEL, PILL, CROSSING_ANSWERS, APPROVAL_ANSWERS, OPTIONS, MODES } from './wire.js';
 // Features beyond the method names, sent in the hello: the bridge refuses a new option that an older extension would silently ignore
@@ -30,11 +31,13 @@ import { FEATURE, MSG, REQ, EVENT, PANEL, PILL, CROSSING_ANSWERS, APPROVAL_ANSWE
 // 1.2.0 ("The gate: questions, rules, modes" in docs/design/browser-permissions.md): `approval` (risky actions wait for the person).
 // 1.2.1 ("Tab ownership" in docs/design/browser-extension.md): `tab.released`: a tab the person used is remembered for 10 minutes (`released`), tab.used carries
 // host and since_command_ms, a command that targets it answers TAB_RELEASED, and tabs.list lists it in `released`.
+// 1.3.0 ("Keys, typing, pasting and focus" in docs/design/browser-extension.md): `input.keys` (type --keys), `input.focused` (type --focused),
+// `input.paste` (the method), `snapshot.focus` (the focused element is marked) and `click.expect` (click x,y --expect-text).
 // 1.0.9 ("Tab ownership" in docs/design/browser-extension.md): tab.replaced (chrome.tabs.onReplaced moves everything a tab id carries to the new id),
 // a group change releases a tab only when it really left the "T-Agent" group, TAB_AMBIGUOUS instead of a guess when no tab is named, a close that is
 // checked (TAB_NOT_CLOSED), tab.adopted (an unmanaged tab in T-Agent's own window is adopted) and `unmanaged` in the tabs.list answer.
-export const features = ['open.record', 'record.types', 'record.max_body', 'record.agent_actions', 'record.dom_text', 'open.keep', 'close.auto', 'shot.inactive', 'dialog.answer', 'tab.used', 'reload', 'open.window', 'record.tabs', 'input.drag', 'input.upload', 'input.fill', 'input.check', 'page.dialog', 'shot.zoom', 'shot.annotate', 'snapshot.filter', 'snapshot.diff', 'snapshot.frames', 'snapshot.stable_refs', 'console.filter', 'record.frames', 'tab.replaced', 'tab.adopted', 'tab.unmanaged', 'close.verified', 'tab.released', FEATURE.SESSION_BIND, FEATURE.EXT_REQ, FEATURE.TAB_STATE, FEATURE.APPROVAL, ...(DOWNLOAD_METHODS.length ? ['downloads'] : [])];
-export const methods = ['tabs.list', 'tabs.open', 'tabs.close', 'tabs.navigate', 'tabs.activate', 'page.snapshot', 'page.query', 'input.click', 'input.type', 'input.press', 'input.hover', 'input.scroll', 'input.select', 'page.eval', 'page.wait', 'page.screenshot', 'page.console', 'net.start', 'net.stop', 'net.list', 'net.get', 'page.fetch', 'record.start', 'record.stop', 'debug.detach', 'tabs.reveal', ...ACTION_METHODS, ...DOWNLOAD_METHODS];
+export const features = ['open.record', 'record.types', 'record.max_body', 'record.agent_actions', 'record.dom_text', 'open.keep', 'close.auto', 'shot.inactive', 'dialog.answer', 'tab.used', 'reload', 'open.window', 'record.tabs', 'input.drag', 'input.upload', 'input.fill', 'input.check', 'page.dialog', 'shot.zoom', 'shot.annotate', 'snapshot.filter', 'snapshot.diff', 'snapshot.frames', 'snapshot.stable_refs', 'console.filter', 'record.frames', 'tab.replaced', 'tab.adopted', 'tab.unmanaged', 'close.verified', 'tab.released', 'input.keys', 'input.focused', 'input.paste', 'snapshot.focus', 'click.expect', FEATURE.SESSION_BIND, FEATURE.EXT_REQ, FEATURE.TAB_STATE, FEATURE.APPROVAL, ...(DOWNLOAD_METHODS.length ? ['downloads'] : [])];
+export const methods = ['tabs.list', 'tabs.open', 'tabs.close', 'tabs.navigate', 'tabs.activate', 'page.snapshot', 'page.query', 'input.click', 'input.type', 'input.press', 'input.hover', 'input.scroll', 'input.select', 'page.eval', 'page.wait', 'page.screenshot', 'page.console', 'net.start', 'net.stop', 'net.list', 'net.get', 'page.fetch', 'record.start', 'record.stop', 'debug.detach', 'tabs.reveal', 'input.paste', ...ACTION_METHODS, ...DOWNLOAD_METHODS];
 const recordings = new Map(),
   owned = new Set(),
   handed = new Set(),
@@ -452,7 +455,7 @@ async function pageCall(id, method, p = {}, meta = null) {
     if (!r.result?.ok) throw new Error(r.result?.error || 'INTERNAL: Page script returned no result');
     return r.result.result;
   } catch (e) {
-    if (/^(REF_NOT_FOUND|ELEMENT_NOT_FOUND|ELEMENT_NOT_INTERACTABLE|UNKNOWN_METHOD|BAD_PARAMS|SITE_NOT_ALLOWED|STOPPED_BY_USER|TARGET_CHANGED):/.test(e.message)) throw e;
+    if (/^(REF_NOT_FOUND|ELEMENT_NOT_FOUND|ELEMENT_NOT_INTERACTABLE|UNKNOWN_METHOD|BAD_PARAMS|SITE_NOT_ALLOWED|STOPPED_BY_USER|TARGET_CHANGED|EXPECT_MISMATCH):/.test(e.message)) throw e;
     throw new Error(`BAD_PARAMS: ${e.message}`);
   }
 }
@@ -1080,6 +1083,7 @@ const AGENT_KINDS = {
   'input.click': 'click',
   'input.type': 'input',
   'input.press': 'key',
+  'input.paste': 'input',
   'input.select': 'change',
   'input.hover': 'hover',
   'input.scroll': 'scroll'
@@ -1135,6 +1139,14 @@ function agentItem(id, method, p, target) {
     } : {})
   });
   // A printable key without Control or Meta may be a character of a password: kept as its length only, like typed text in a secret field.
+  // A paste is a typed value too: its text (its html is only counted), redacted for a secret field.
+  if (method === 'input.paste') Object.assign(data, {
+    value: hidden(target) ? `<redacted:${String(p.text ?? '').length}>` : String(p.text ?? ''),
+    paste: true,
+    ...(typeof p.html === 'string' ? {
+      html_length: p.html.length
+    } : {})
+  });
   if (method === 'input.press') data.key = p.key.length === 1 && !(p.modifiers || []).some(m => m === 'Control' || m === 'Meta') ? '<redacted:1>' : p.key;
   if (method === 'input.select') data.values = hidden(target) ? p.values.map(v => `<redacted:${String(v).length}>`) : p.values;
   if (method === 'input.scroll') Object.assign(data, {
@@ -1473,7 +1485,7 @@ async function siteGuard(id, meta) {
 }
 // ---- The question about a risky action ("Holding a command" in docs/design/browser-permissions.md) ----
 // The commands whose element is bound to the question by a fingerprint (gate.js keeps the guard; page.js checks it before acting).
-const BOUND = ['input.click', 'input.type', 'input.check', 'input.select', 'input.upload', 'input.press'];
+const BOUND = ['input.click', 'input.type', 'input.paste', 'input.check', 'input.select', 'input.upload', 'input.press'];
 // The page inspector of risk-page.js, run in the page's isolated world. `{ found: false }` when it cannot run: the command then fails by itself.
 async function inspect(id, method, p, meta) {
   meta?.check?.();
@@ -1538,7 +1550,7 @@ const TIMEOUT_NOUNS = {
 const stepVerb = step => {
   const key = String(step?.key || '');
   if (key.startsWith('input.click')) return 'click';
-  if (key.startsWith('input.type')) return 'type';
+  if (key.startsWith('input.type') || key.startsWith('input.paste')) return 'type';
   if (key.startsWith('input.press')) return 'press';
   if (key === 'input.fill') return 'fill';
   if (key.startsWith('input.check') || key.startsWith('input.uncheck')) return 'check';
@@ -1604,6 +1616,20 @@ async function run(method, p, meta) {
   for (const key of ['max_bytes', 'max_body_bytes', 'limit', 'timeout_ms', 'network_idle_ms']) if (p[key] !== undefined && (!Number.isInteger(p[key]) || p[key] < 0)) fail('BAD_PARAMS', `${key} must be a non-negative integer`);
   if (method === 'input.type' && typeof p.text !== 'string') fail('BAD_PARAMS', 'text must be a string');
   if (method === 'input.press' && (typeof p.key !== 'string' || !p.key)) fail('BAD_PARAMS', 'key is required');
+  if (method === 'input.type') {
+    if (p.keys !== undefined && typeof p.keys !== 'boolean') fail('BAD_PARAMS', 'keys must be true or false');
+    if (p.focused !== undefined && typeof p.focused !== 'boolean') fail('BAD_PARAMS', 'focused must be true or false');
+    if (p.focused === true && p.target) fail('BAD_PARAMS', 'focused takes no target');
+  }
+  if (method === 'input.paste') {
+    if (p.text !== undefined && typeof p.text !== 'string' || p.html !== undefined && typeof p.html !== 'string') fail('BAD_PARAMS', 'text and html must be strings');
+    if (p.text === undefined && p.html === undefined) fail('BAD_PARAMS', 'text or html is required');
+    if (String(p.text ?? '').length + String(p.html ?? '').length > 1048576) fail('BAD_PARAMS', 'The paste is larger than 1 MiB');
+  }
+  if (p.expect_text !== undefined) {
+    if (method !== 'input.click' || typeof p.expect_text !== 'string' || !p.expect_text) fail('BAD_PARAMS', 'expect_text is a non-empty string for a click');
+    if (!Number.isFinite(p.target?.x) || !Number.isFinite(p.target?.y)) fail('BAD_PARAMS', 'expect_text goes with a click at x,y');
+  }
   if (method === 'input.select' && !Array.isArray(p.values)) fail('BAD_PARAMS', 'values must be an array');
   if (method === 'page.query' && typeof p.selector !== 'string') fail('BAD_PARAMS', 'selector is required');
   if (p.mode && !['outline', 'text', 'html'].includes(p.mode)) fail('BAD_PARAMS', 'Unknown snapshot mode');
@@ -1856,7 +1882,8 @@ async function run(method, p, meta) {
         ref: seen.ref,
         fp: seen.fp,
         asked: false,
-        ...(method === 'input.press' ? {
+        // The focused element is the target of a key press, of type --focused and of a paste without a target.
+        ...(method === 'input.press' || method === 'input.type' && p.focused === true || method === 'input.paste' && !p.target ? {
           focus: true
         } : {})
       };
@@ -2188,14 +2215,25 @@ async function run(method, p, meta) {
       await paint(id);
     }
   }
-  if (capturing(id) && ['input.click', 'input.hover', 'input.type', 'input.press', 'input.scroll'].includes(method)) {
-    const rec = recordings.has(id);
-    if (!rec) return cdpInput(id, method, p, false, meta);
-    await markAgent(id, 10000);
+  // type --keys and type --focused need real (trusted) keys and the focus as it is, so they take the debugger for the command even without a
+  // capture (a kept short attach, as drag and upload do).
+  let trusted = method === 'input.type' && (p.keys === true || p.focused === true);
+  // A key press into an editor (a contentEditable) needs a real key event too: a script's event edits nothing there. A form field is still
+  // handled in the page, which keeps the debugger (and Chrome's yellow bar) away from ordinary forms.
+  if (method === 'input.press' && !capturing(id)) trusted = await page(id, 'focus.editable').then(r => r.editable === true, () => false);
+  if (capturing(id) && ['input.click', 'input.hover', 'input.type', 'input.press', 'input.scroll'].includes(method) || trusted) {
+    const held = !capturing(id) ? await hold(id) : null;
     try {
-      return await cdpInput(id, method, p, true, meta);
+      const rec = recordings.has(id);
+      if (!rec) return await cdpInput(id, method, p, false, meta);
+      await markAgent(id, 10000);
+      try {
+        return await cdpInput(id, method, p, true, meta);
+      } finally {
+        await markAgent(id, 150);
+      }
     } finally {
-      await markAgent(id, 150);
+      held?.release();
     }
   }
   // The page path (input.select, and input without a debugger). In a recording the target is resolved first, so the agent item comes
@@ -2203,6 +2241,10 @@ async function run(method, p, meta) {
   if (recordings.has(id) && AGENT_KINDS[method]) {
     const d = p.target ? await page(id, 'resolve', {
       target: p.target,
+      focus: false,
+      record_target: true
+    }) : method === 'input.paste' ? await page(id, 'resolve', {
+      focused: true,
       focus: false,
       record_target: true
     }) : null;
@@ -2316,36 +2358,23 @@ async function cdpInput(id, method, p, rec = false, meta = null) {
     if (meta?.guard?.fp) await pageCall(id, 'viewport', {}, meta);
     await siteGuard(id, meta);
     if (rec) agentItem(id, method, p);
-    await cdp(id, 'Input.dispatchKeyEvent', {
-      type: 'keyDown',
-      key: p.key,
-      modifiers: modifiers(p),
-      windowsVirtualKeyCode: {
-        Enter: 13,
-        Tab: 9,
-        Escape: 27,
-        ArrowLeft: 37,
-        ArrowUp: 38,
-        ArrowRight: 39,
-        ArrowDown: 40
-      }[p.key] || p.key.toUpperCase().charCodeAt(0),
-      ...(p.key === 'Enter' ? {
-        text: '\r'
-      } : {})
-    });
-    await cdp(id, 'Input.dispatchKeyEvent', {
-      type: 'keyUp',
-      key: p.key,
-      modifiers: modifiers(p)
-    });
+    // The key as a keyboard sends it: `code`, the character as `text` and `unmodifiedText`, and on macOS the editing shortcuts as `commands`
+    // ("Keys, typing, pasting and focus" in docs/design/browser-extension.md).
+    const key = keyParams(p.key, p.modifiers);
+    await cdp(id, 'Input.dispatchKeyEvent', key.down);
+    await cdp(id, 'Input.dispatchKeyEvent', key.up);
     return {};
   }
+  // type --focused writes to the element that has the focus already: it is looked up, not focused again (the page's own focus call would skip
+  // the caret logic of an editor).
+  const onFocus = method === 'input.type' && p.focused === true;
   const d = await page(id, 'resolve', {
     ...p,
-    focus: method === 'input.type',
+    focus: method === 'input.type' && !onFocus,
     editable: method === 'input.type',
+    focused: onFocus || undefined,
     record_target: rec || undefined,
-    target: p.target || {
+    target: onFocus ? undefined : p.target || {
       x: 10,
       y: 10
     }
@@ -2381,14 +2410,28 @@ async function cdpInput(id, method, p, rec = false, meta = null) {
     }
   }
   await siteGuard(id, meta);
+  // A click at x,y reports what is at that point now, right before the mouse events, and does not click when --expect-text is not found there.
+  const point = method === 'input.click' && Number.isFinite(p.target?.x) && Number.isFinite(p.target?.y);
+  const hit = point ? await page(id, 'point.hit', {
+    x,
+    y,
+    expect_text: p.expect_text
+  }) : null;
   if (method === 'input.type') {
-    if (p.clear) await page(id, 'input.type', {
+    if (p.clear && onFocus) {
+      // Nothing to resolve: select everything and delete it, as a person does.
+      for (const key of [keyParams('a', [isMac() ? 'Meta' : 'Control']), keyParams('Backspace')]) {
+        await cdp(id, 'Input.dispatchKeyEvent', key.down);
+        await cdp(id, 'Input.dispatchKeyEvent', key.up);
+      }
+    } else if (p.clear) await page(id, 'input.type', {
       ...p,
       text: '',
       clear: true,
       submit: false
     });
-    await cdp(id, 'Input.insertText', {
+    // --keys: one key press per character (an input-method composition for the characters no key makes), else the whole text at once.
+    if (p.keys === true) for (const [name, params] of typingSteps(p.text)) await cdp(id, name, params);else await cdp(id, 'Input.insertText', {
       text: p.text
     });
     if (p.submit) await cdpInput(id, 'input.press', {
@@ -2429,9 +2472,12 @@ async function cdpInput(id, method, p, rec = false, meta = null) {
   if (pointer && painted.has(id)) await paint(id);
   return method === 'input.click' ? {
     clicked: {
-      ref: d.ref,
-      tag: d.tag,
-      name: d.name
+      ref: (hit || d).ref,
+      tag: (hit || d).tag,
+      name: (hit || d).name,
+      ...(hit ? {
+        text: hit.text
+      } : {})
     }
   } : {};
 }
@@ -2599,7 +2645,7 @@ async function connect() {
         } : {})
       }, m.method === 'net.get' && m.params?.raw === true);
     } catch (e) {
-      const match = e.message.match(/(TAB_NOT_ALLOWED|TAB_HANDED_TO_OTHER|SITE_NOT_ALLOWED|STOPPED_BY_USER|ACTION_DENIED|ACTION_TIMEOUT|WAITING_FOR_USER|TARGET_CHANGED|DOWNLOAD_NOT_FOUND|DOWNLOAD_NOT_READY|TAB_NOT_FOUND|TAB_RELEASED|TAB_NOT_SCRIPTABLE|TAB_AMBIGUOUS|TAB_NOT_CLOSED|REF_NOT_FOUND|ELEMENT_NOT_FOUND|ELEMENT_NOT_INTERACTABLE|TIMEOUT|EVAL_FAILED|DEBUGGER_BUSY|NOT_CAPTURING|NO_DIALOG|REQUEST_NOT_FOUND|BAD_PARAMS|UNKNOWN_METHOD|INTERNAL):\s*(.*)/s);
+      const match = e.message.match(/(TAB_NOT_ALLOWED|TAB_HANDED_TO_OTHER|SITE_NOT_ALLOWED|STOPPED_BY_USER|ACTION_DENIED|ACTION_TIMEOUT|WAITING_FOR_USER|TARGET_CHANGED|EXPECT_MISMATCH|DOWNLOAD_NOT_FOUND|DOWNLOAD_NOT_READY|TAB_NOT_FOUND|TAB_RELEASED|TAB_NOT_SCRIPTABLE|TAB_AMBIGUOUS|TAB_NOT_CLOSED|REF_NOT_FOUND|ELEMENT_NOT_FOUND|ELEMENT_NOT_INTERACTABLE|TIMEOUT|EVAL_FAILED|DEBUGGER_BUSY|NOT_CAPTURING|NO_DIALOG|REQUEST_NOT_FOUND|BAD_PARAMS|UNKNOWN_METHOD|INTERNAL):\s*(.*)/s);
       send({
         type: 'result',
         id: m.id,

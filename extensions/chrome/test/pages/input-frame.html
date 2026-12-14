@@ -1,0 +1,23 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Editor frame</title></head>
+<body contenteditable="true" style="margin:0;min-height:150px"><p>Start</p>
+<script>
+  // Everything the editor sees is kept in window.__log (event name and detail), and a paste is kept when the page decides to handle it.
+  window.__log = [];
+  window.__pasted = [];
+  window.__handlePaste = false;
+  for (const type of ['keydown', 'keypress', 'keyup', 'beforeinput', 'input', 'compositionstart', 'compositionupdate', 'compositionend']) {
+    document.addEventListener(type, event => window.__log.push(type + ':' + (event.key || event.data || event.inputType || '') + (event.code ? '/' + event.code : '')), true);
+  }
+  document.addEventListener('paste', event => {
+    if (!window.__handlePaste) return;
+    event.preventDefault();
+    window.__pasted.push({ text: event.clipboardData.getData('text/plain'), html: event.clipboardData.getData('text/html') });
+  });
+  // The caret goes to the end of the first paragraph, as an editor that keeps its own caret does.
+  const range = document.createRange();
+  range.setStart(document.body.firstElementChild.firstChild, 5);
+  range.collapse(true);
+  getSelection().removeAllRanges();
+  getSelection().addRange(range);
+  document.body.focus();
+</script></body></html>

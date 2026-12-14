@@ -17,7 +17,8 @@ import { keyTick } from './Osk.jsx';
 import { capStrength, readStrength } from './key-haptics.mjs';
 import { localGet, localSet } from './local-keys.mjs';
 import { BUBBLE, TILE, bubbleHeight, slotLayout, tileRows } from './study-layout.mjs';
-import { CONTROLS, PLACE, PLACE_KEY, clampMove, isDoubleTap, parsePlace, placeOf, placeText } from './study-place.mjs';
+import { CONTROLS, PLACE, PLACE_KEY, clampMove, dragStarts, holdBroken, isDoubleTap, isMousePointer, parsePlace, placeOf, placeText } from './study-place.mjs';
+import { keyAction, targetKind } from './study-keys.mjs';
 import { MAX_WRONG, ROUND_SIZE, advance, firstTry, gradeOf, isFinished, lettersLeft, meaningOf, canUndo, needsTap } from './study-round-model.mjs';
 import { viewOf } from './study-session.mjs';
 
@@ -163,7 +164,8 @@ function WordView({ state, view, session }) {
   const finished = isFinished(entry.word);
   const grade = gradeOf(entry.word);
   const wrongRef = useRef(null);
-  useEffect(() => { if (entry.word.shake && wrongRef.current) play(wrongRef.current, 'study-shake', [{ translate: '0 0' }, { translate: '-6px 0' }, { translate: '6px 0' }, { translate: '-4px 0' }, { translate: '0 0' }], { duration: 240 }); }, [entry.word.shake]);
+  // A wrong letter typed with no tile to take (the physical keyboard) shakes the slots instead of a tile.
+  useEffect(() => { const target = wrongRef.current || (entry.word.rejected === null ? document.getElementById('h5-study-slots') : null); if (entry.word.shake && target) play(target, 'study-shake', [{ translate: '0 0' }, { translate: '-6px 0' }, { translate: '6px 0' }, { translate: '-4px 0' }, { translate: '0 0' }], { duration: 240 }); }, [entry.word.shake]);
   const due = entry.due ? entry.due - Date.now() : null;
   return (
     <>
@@ -251,35 +253,53 @@ function EmptyView({ state, session }) {
 const BUBBLE_SX = theme => ({
   position: 'fixed', left: 0, top: 0, zIndex: 1, boxSizing: 'border-box', p: `${BUBBLE.PAD}px`, borderRadius: `${theme.notices.radius.card}px`, color: 'text.primary',
   bgcolor: theme.notices.surface, backdropFilter: theme.notices.blur, WebkitBackdropFilter: theme.notices.blur, border: `1px solid ${theme.notices.border}`, boxShadow: theme.notices.shadow,
-  touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none',
+  touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none', outline: 'none', '&:focus, &:focus-visible': { outline: 'none' },
+  // A mouse sees the hand that can move the bubble (the quiet parts; the buttons keep their own cursor) and the closed hand while it carries it.
+  '@media (pointer: fine)': { cursor: 'grab', '&[data-lifted], &[data-lifted] *': { cursor: 'grabbing' } },
   '&[data-lifted]': { boxShadow: theme.notices.lifted },
 });
 
-// The place of the bubble and the long press that moves it ("The place of the bubble" in docs/design/study-spelling.md). The place is the fractions of
-// study-place.mjs: stored on this device (`h5-study-place`), turned into pixels at each drawing from the free box, the bubble's real size and the keyboard, so a keyboard that
-// shrinks the box moves the bubble up without touching what was stored; only a drag writes it. A press held PLACE.HOLD_MS within PLACE.SLOP on a quiet part (not a button
-// or a tile) lifts the bubble (one tick, a raised look) and the finger carries it; two quick taps on the header put it back. Moving is a finger gesture without a keyboard
-// way: the default place keeps everything reachable.
+// The place of the bubble and how it is moved ("The place of the bubble" in docs/design/study-spelling.md). The place is the fractions of study-place.mjs: stored on this device
+// (`h5-study-place`), turned into pixels at each drawing from the free box, the bubble's real size and the keyboard, so a keyboard that shrinks the box moves the bubble up without
+// touching what was stored; only a move writes it. A FINGER presses a quiet part (not a button or a tile) and holds it PLACE.HOLD_MS within PLACE.SLOP: the bubble lifts (one tick,
+// a raised look) and the finger carries it. A MOUSE or a pen lifts it as soon as it has travelled PLACE.DRAG_PX with the button held (no hold, no tick); the pointer keeps the capture
+// while it leaves the bubble, Escape puts the bubble back where the drag began (nothing stored), the page's text is not selected meanwhile, and the click that ends a drag presses
+// nothing. Two quick taps (or a double click) on the header put it back. Moving has no keyboard way: the default place keeps everything reachable.
 const LIFT_MS = 100;
 function usePlace({ root, area, size }) {
   const [stored, setStored] = useState(() => parsePlace(localGet(PLACE_KEY)));
-  const [drag, setDrag] = useState(null); // { left, top } while a finger carries the bubble
-  const press = useRef(null); // the finger on the bubble: { id, x0, y0, dx, dy, header, timer, lifted, moved, last }
+  const [drag, setDrag] = useState(null); // { left, top } while a pointer carries the bubble
+  const press = useRef(null); // the pointer on the bubble: { id, type, x0, y0, dx, dy, header, timer, lifted, moved, last }
   const taps = useRef(null); // the last tap on the header: { at, x, y }
+  const quiet = useRef({ on: false, timer: 0 }); // the click that follows a mouse drag is dropped once (a timer clears the flag when no click comes)
   const now = useRef({});
   const place = drag ? { left: drag.left, top: drag.top, width: placeOf({ area, size, place: stored }).width } : placeOf({ area, size, place: stored });
   now.current = { area, size, stored, place };
+  const escapeRef = useRef(null);
+  const onEscape = useRef(event => escapeRef.current(event)).current; // one stable function to add to the document and to remove again
+  const settle = () => { if (root.current) { root.current.removeAttribute('data-lifted'); root.current.style.scale = ''; } document.documentElement.style.userSelect = ''; };
   const end = useCallback(save => {
     const p = press.current;
     if (!p) return;
     press.current = null;
     clearTimeout(p.timer);
+    try { if (root.current && root.current.hasPointerCapture(p.id)) root.current.releasePointerCapture(p.id); } catch { /* the pointer is gone */ }
     if (!p.lifted) return;
+    document.removeEventListener('keydown', onEscape, true);
     if (save && p.last) { localSet(PLACE_KEY, placeText(p.last)); setStored({ x: p.last.x, y: p.last.y }); }
     setDrag(null);
-    try { if (root.current && root.current.hasPointerCapture(p.id)) root.current.releasePointerCapture(p.id); } catch { /* the pointer is gone */ }
-  }, [root]);
-  useEffect(() => () => { const p = press.current; if (p) clearTimeout(p.timer); }, []);
+    if (isMousePointer(p.type)) { quiet.current.on = true; clearTimeout(quiet.current.timer); quiet.current.timer = setTimeout(() => { quiet.current.on = false; }, 100); }
+  }, [root, onEscape]);
+  // Escape while a mouse carries the bubble: it goes back to where the drag began and nothing is stored. The key is the drag's: it never collapses the bubble.
+  escapeRef.current = event => {
+    const p = press.current;
+    if (event.key !== 'Escape' || !p || !p.lifted) return;
+    event.preventDefault();
+    event.stopPropagation();
+    end(false);
+    settle();
+  };
+  useEffect(() => () => { const p = press.current; if (p) clearTimeout(p.timer); clearTimeout(quiet.current.timer); document.removeEventListener('keydown', onEscape, true); document.documentElement.style.userSelect = ''; }, [onEscape]);
   const lift = () => {
     const p = press.current;
     if (!p || !root.current) return;
@@ -289,27 +309,37 @@ function usePlace({ root, area, size }) {
     p.dy = p.y0 - at.top;
     p.last = clampMove({ area: now.current.area, size: now.current.size, left: at.left, top: at.top, keep: now.current.stored });
     try { root.current.setPointerCapture(p.id); } catch { /* the pointer is gone */ }
-    keyTick(capStrength(readStrength()));
+    if (!isMousePointer(p.type)) keyTick(capStrength(readStrength()));
     root.current.setAttribute('data-lifted', '');
+    document.documentElement.style.userSelect = 'none'; // the drag selects no text of the page
+    document.addEventListener('keydown', onEscape, true);
     // The raised look: a 1.02 scale (transform only, through motion.mjs; with reduced motion none, the stronger shadow still shows).
     if (!prefersReducedMotion()) { root.current.style.scale = String(PLACE.LIFT_SCALE); play(root.current, 'study-lift', [{ scale: '1' }, { scale: String(PLACE.LIFT_SCALE) }], { duration: LIFT_MS, easing: EASING.decelerate }); }
     setDrag({ left: at.left, top: at.top });
   };
-  const settle = () => { if (root.current) { root.current.removeAttribute('data-lifted'); root.current.style.scale = ''; } };
   const handlers = {
     onPointerDown(event) {
-      if (press.current || (event.pointerType === 'mouse' && event.button !== 0)) return;
+      if (press.current || (isMousePointer(event.pointerType) && event.button !== 0)) return;
       if (event.target.closest && event.target.closest(CONTROLS)) return; // a button or a tile: a normal tap, never a move
       const box = root.current.getBoundingClientRect();
-      press.current = { id: event.pointerId, x0: event.clientX, y0: event.clientY, dx: 0, dy: 0, header: event.clientY - box.top <= BUBBLE.PAD + BUBBLE.HEAD, timer: setTimeout(lift, PLACE.HOLD_MS), lifted: false, moved: false, last: null };
+      const mouse = isMousePointer(event.pointerType);
+      press.current = { id: event.pointerId, type: event.pointerType, x0: event.clientX, y0: event.clientY, dx: 0, dy: 0, header: event.clientY - box.top <= BUBBLE.PAD + BUBBLE.HEAD, timer: mouse ? 0 : setTimeout(lift, PLACE.HOLD_MS), lifted: false, moved: false, last: null };
+      // A mouse keeps following when it leaves the bubble: the capture starts with the press (a press on a control returned above, so a click on a tile is untouched).
+      if (mouse) { try { root.current.setPointerCapture(event.pointerId); } catch { /* the pointer is gone */ } }
     },
     onPointerMove(event) {
       const p = press.current;
       if (!p || event.pointerId !== p.id) return;
       if (!p.lifted) {
-        if (!p.moved && Math.hypot(event.clientX - p.x0, event.clientY - p.y0) > PLACE.SLOP) { p.moved = true; clearTimeout(p.timer); }
-        return;
+        const dx = event.clientX - p.x0;
+        const dy = event.clientY - p.y0;
+        if (dragStarts(p.type, dx, dy)) lift();
+        else {
+          if (!p.moved && holdBroken(p.type, dx, dy)) { p.moved = true; clearTimeout(p.timer); }
+          return;
+        }
       }
+      if (isMousePointer(p.type) && event.buttons === 0) { end(true); settle(); return; } // the button was let go where no pointerup reached us
       const to = clampMove({ area: now.current.area, size: now.current.size, left: event.clientX - p.dx, top: event.clientY - p.dy, keep: now.current.stored });
       p.last = to;
       setDrag({ left: to.left, top: to.top });
@@ -332,13 +362,15 @@ function usePlace({ root, area, size }) {
       if (wasLifted) settle();
     },
     onContextMenu(event) { if (press.current) event.preventDefault(); },
-    // The tap that a finished move would leave behind is not a tap on anything.
-    onClickCapture(event) { if (press.current && press.current.lifted) { event.preventDefault(); event.stopPropagation(); } },
+    // The tap that a finished move would leave behind is not a tap on anything (a mouse drag ends with a click).
+    onClickCapture(event) {
+      if ((press.current && press.current.lifted) || quiet.current.on) { event.preventDefault(); event.stopPropagation(); quiet.current.on = false; }
+    },
   };
   return { place, lifted: Boolean(drag), handlers };
 }
 
-function Bubble({ state, session }) {
+function Bubble({ state, session, touch, focusBack }) {
   const view = viewOf(state);
   const root = useRef(null);
   const [height, setHeight] = useState(0);
@@ -353,12 +385,56 @@ function Bubble({ state, session }) {
   });
   // The bubble comes in with a short fade and a small growth; it goes at once (with reduced motion only the fade).
   useEffect(() => { play(root.current, 'study-in', [{ opacity: 0, scale: '0.96' }, { opacity: 1, scale: '1' }], { duration: DURATION.arrive, easing: EASING.decelerate }); }, []);
+  // The physical keyboard ("The physical keyboard" in docs/design/study-spelling.md), on a computer only (a touch screen takes no focus: that would open the on-screen keyboard).
+  // The bubble takes the focus when it opens and when the word it shows changes (only when the focus is lost or already inside: a person who clicked the terminal keeps it),
+  // and gives it back to where it was when it goes. The keys are the keydown of this container: nothing listens on the window or the document.
+  const before = useRef(null);
+  const giveBack = useRef(focusBack);
+  giveBack.current = focusBack;
+  useLayoutEffect(() => {
+    if (touch) return undefined;
+    const node = root.current;
+    before.current = document.activeElement;
+    if (node) node.focus({ preventScroll: true });
+    return () => {
+      const active = document.activeElement;
+      if (active && active !== document.body && node && !node.contains(active)) return; // the focus is somewhere else already (the terminal): leave it there
+      const back = before.current;
+      before.current = null;
+      if (back && back !== document.body && back.isConnected && !(node && node.contains(back)) && typeof back.focus === 'function') back.focus({ preventScroll: true });
+      else if (giveBack.current) giveBack.current();
+    };
+  }, [touch]);
+  // After each drawing: a focus that was lost (a tile that was pressed is dimmed and disabled, the tiles are replaced by "Next word", a new word) comes back to the bubble. A focus that
+  // is somewhere else (the person clicked the terminal) is left alone, so a new word never takes the keyboard from the terminal.
+  useEffect(() => {
+    const node = root.current;
+    if (touch || !node) return;
+    const active = document.activeElement;
+    if (!active || active === document.body || active === document.documentElement || (node.contains(active) && active.disabled)) node.focus({ preventScroll: true });
+  });
+  const onKeyDown = event => {
+    if (touch) return;
+    const now = session.getState();
+    const shown = viewOf(now).entry;
+    const act = keyAction(
+      { key: event.key, keyCode: event.keyCode, ctrlKey: event.ctrlKey, metaKey: event.metaKey, altKey: event.altKey, isComposing: event.nativeEvent ? event.nativeEvent.isComposing : false, repeat: event.repeat },
+      { phase: now.phase, word: shown ? shown.word : null, target: targetKind(event.target, root.current) },
+    );
+    if (!act) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (act.type === 'char') session.type(act.ch);
+    else if (act.type === 'undo') session.undo();
+    else if (act.type === 'next') session.nextWord();
+    else if (act.type === 'close') session.close();
+  };
   const hint = useCallback(() => session.hint(), [session]);
   const close = useCallback(() => session.close(), [session]);
   const playing = state.phase === 'round' && view.entry && !isFinished(view.entry.word) && lettersLeft(view.entry.word) > 0;
   return (
     <Box ref={root} id="h5-study-bubble" role="dialog" aria-label={t('Study')} data-phase={state.phase} sx={BUBBLE_SX}
-      style={{ translate: `${place.left}px ${place.top}px`, width: place.width }} {...handlers}>
+      tabIndex={-1} onKeyDown={onKeyDown} style={{ translate: `${place.left}px ${place.top}px`, width: place.width }} {...handlers}>
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', minHeight: BUBBLE.HEAD }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
           {view.progress && view.progress.total > 0 && state.phase === 'round' ? (
@@ -390,8 +466,9 @@ function Bubble({ state, session }) {
 }
 
 // `session`: the page's study session (study-store.mjs). Nothing is drawn while the bubble is closed or the handle is not on the screen.
-export function StudyBubble({ session }) {
+// `touch`: the page's input mode is touch (state.input of the store; nothing takes the focus then). `focusBack`: gives the focus to the terminal when there is nowhere else to return it.
+export function StudyBubble({ session, touch = true, focusBack }) {
   const state = useSyncExternalStore(session.subscribe, session.getState);
   if (!state.open || !state.anchor) return null;
-  return <Bubble state={state} session={session} />;
+  return <Bubble state={state} session={session} touch={touch} focusBack={focusBack} />;
 }

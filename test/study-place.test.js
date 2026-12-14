@@ -128,3 +128,26 @@ test('the layout file no longer places the bubble beside the handle (no tail, no
   assert.equal('TAIL' in layoutModule.BUBBLE, false);
   assert.equal(typeof layoutModule.placeChip, 'function', 'the chip keeps its place above the handle');
 });
+
+test('how a move starts: a mouse or a pen drags after 4 px with no hold, a finger keeps the 500 ms long press within 6 px', async () => {
+  const { PLACE, isMousePointer, startOf, dragStarts, holdBroken, clampMove } = await load();
+  assert.equal(PLACE.DRAG_PX, 4);
+  assert.deepEqual([isMousePointer('mouse'), isMousePointer('pen'), isMousePointer('touch'), isMousePointer(''), isMousePointer(undefined)], [true, true, false, false, false]);
+  assert.deepEqual(startOf('mouse'), { how: 'drag', distance: 4 });
+  assert.deepEqual(startOf('pen'), { how: 'drag', distance: 4 });
+  assert.deepEqual(startOf('touch'), { how: 'hold', ms: 500, slop: 6 }, 'a finger is exactly as before');
+  // The mouse starts at 4 px of travel in any direction (the hypotenuse), not before.
+  assert.equal(dragStarts('mouse', 3, 0), false);
+  assert.equal(dragStarts('mouse', 0, -3.9), false);
+  assert.equal(dragStarts('mouse', 4, 0), true);
+  assert.equal(dragStarts('mouse', 3, 3), true, '4.24 px');
+  assert.equal(dragStarts('pen', 0, 5), true);
+  assert.equal(dragStarts('touch', 40, 40), false, 'a finger never starts by travel: it needs the hold');
+  // The finger's hold is broken by wandering more than 6 px; the mouse has no hold to break.
+  assert.equal(holdBroken('touch', 6, 0), false);
+  assert.equal(holdBroken('touch', 4, 5), true);
+  assert.equal(holdBroken('mouse', 50, 50), false);
+  // The clamp is the existing one: a drag past the free box ends at its edge.
+  const out = clampMove({ area: AREA, size: SHORT, left: 9000, top: -9000 });
+  assert.deepEqual([out.x, out.y, out.left, out.top], [1, 0, 390 - 8 - 322, 96]);
+});

@@ -12,7 +12,7 @@
 //   tag), notify(text) (a failed answer), readMode() -> boolean, writeMode(on) }
 import {
   ROUND_SIZE, advance, backCurrent, current, currentIndex, eligible, giveUp, hint as hintWord, isFinished, needsTap, newRound, pressTile, progress, resultOf, roundResult, setAnswer,
-  skipCurrent, undo as undoWord, updateCurrent,
+  skipCurrent, undo as undoWord, updateCurrent, pressChar,
 } from './study-round-model.mjs';
 
 export const ADVANCE_MS = 800; // a word finished right stays this long, then the next one comes; a revealed word (needsTap) waits for the tap instead
@@ -367,6 +367,9 @@ export function createStudySession(deps) {
 
     // The word shown (a no-op while a word is finished, the round is over or nothing is loaded).
     press: tileId => act(word => pressTile(word, tileId), 'tile'),
+    // A character of the physical keyboard ("The physical keyboard" in docs/design/study-spelling.md): the same as a tap on the first unused tile with that letter, or a wrong try
+    // when there is none.
+    type: ch => act(word => pressChar(word, ch), 'tile'),
     hint: () => act(hintWord, 'hint'),
     undo: () => act(undoWord, 'undo'),
     giveUp: () => act(giveUp, 'tick'),

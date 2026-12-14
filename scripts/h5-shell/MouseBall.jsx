@@ -1178,7 +1178,7 @@ const HANDLE_LABEL = 'Mouse handle, drag to scroll';
 // The handle goes into the page's own layer (#h5-app, drawn by App.jsx before this chunk loads), or here when there is none.
 const inPage = node => { const app = document.getElementById('h5-app'); return app ? createPortal(node, app) : node; };
 
-// `state`: the store keys of App.jsx `BALL_KEYS`. With the terminal covered or replaced it draws nothing; a finger and a mouse use it alike.
+// `state`: the store keys of App.jsx `BALL_KEYS` (`input` too: the study bubble takes the keyboard focus only on a computer). With the terminal covered or replaced it draws nothing; a finger and a mouse use it alike.
 export function MouseBall({ state, ui }) {
   const covered = Boolean(state.empty) || Boolean(state.notebook) || state.copyText !== null || isApp(state, 'maps') || isApp(state, 'learn');
   const live = !covered;
@@ -1215,7 +1215,7 @@ export function MouseBall({ state, ui }) {
         </Box>,
       )}
       {inPage(<HandleFan api={fan} />)}
-      {inPage(<StudyBubble session={session} />)}
+      {inPage(<StudyBubble session={session} touch={state.input !== 'pointer'} focusBack={() => { if (ui.actions && ui.actions.focusTerminal) ui.actions.focusTerminal(); }} />)}
       {inPage(<StudyChip session={session} />)}
       <Paper ref={movePill} id="h5-mouse-handle-pill" role="status" elevation={6} sx={MOVE_PILL}>{t(MOVE_TEXT)}</Paper>
       <Box component="svg" ref={overlay} className="h5-mouse-ball-overlay" aria-hidden="true" focusable="false" sx={OVERLAY}>

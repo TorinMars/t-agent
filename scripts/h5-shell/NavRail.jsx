@@ -25,9 +25,9 @@ import { overlay } from './overlay.mjs';
 // Settings (current while Settings is open). The current page is in the primary colour with a 3px indicator and `aria-current="page"`; choosing any
 // destination while Settings is open closes Settings first. Each destination is a Tab stop; the arrow keys and Home / End move between them
 // (`railKey`); Enter or Space opens one. The element stays mounted on a narrow screen, hidden (`display: none`), so the updater inside it keeps its one
-// poll across a resize; a pane has no rail. See "Navigation rail" in docs/design/page-navigation.md.
+// poll across a resize. See "Navigation rail" in docs/design/page-navigation.md.
 const NAV = state => ({
-    wide: state.wide, pane: state.pane, learn: state.learnEnabled !== false, pins: state.appPins,
+    wide: state.wide, learn: state.learnEnabled !== false, pins: state.appPins,
     view: railView({ settingsOpen: state.settingsOpen, app: state.app }),
     attentionOpen: Boolean(state.attention && state.attention.open),
     // T-Attention's "Needs you", browser requests included.
@@ -47,13 +47,12 @@ const RAIL_ACTION_SX = { flex: '0 0 auto', width: 48, height: 48, color: 'text.s
 export function NavRail({ ui }) {
   const state = useStore(ui, NAV, shallowEqual);
   countRender('NavRail');
-  const shown = state.wide && !state.pane;
+  const shown = state.wide;
   useLayoutEffect(() => {
     document.documentElement.toggleAttribute('data-nav-rail', shown);
     measureTerminalBox(); // the page moved right by the rail's width, in the same frame
     return () => document.documentElement.removeAttribute('data-nav-rail');
   }, [shown]);
-  if (state.pane) return null;
   // Settings and the open app (Learn, Prototypes, Mail, the mind maps ...) go away before any other destination is shown.
   const leaveSettings = () => { if (ui.get().settingsOpen && ui.actions.closeSettings) ui.actions.closeSettings(); };
   const leaveApp = except => {

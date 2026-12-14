@@ -76,7 +76,6 @@ Confirmed on the artboard `NotebookFold.dc.html` (2026-11-23).
 
 - Edit mode (focus in an editor): Shift+Enter runs and goes to the next cell (a new code cell at the end), Cmd/Ctrl+Enter runs in place, Cmd/Ctrl+Shift+Enter runs all, Esc goes to command mode.
 - Command mode (focus on the cell): Enter edits (and opens a folded cell), A / B add a code cell above / below, D D deletes, M makes it text, Y code, Z folds or opens a long cell, Up / Down (and K / J) move the selection; Shift+Enter, Cmd/Ctrl+Enter and Cmd/Ctrl+Shift+Enter as above.
-- In a column of the multi-column view Cmd/Ctrl+Shift+Enter keeps maximizing the column (pane.mjs takes it first); Run all is the toolbar button there.
 
 ## Text cells
 

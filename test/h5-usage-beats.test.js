@@ -1,6 +1,6 @@
 // Page time ("Page time" in docs/design/usage-time-page.md): the rules of scripts/h5-shell/usage-beats.mjs (the idle cutoff, 15-second steps, the
 // surface and the engine-neutral ids from the store, batching, the owner tab) and the beat sender usage-time.mjs with a fake clock, document and
-// window (visible only, the switch, batches of at most 40, the beacon on hide, a pane only tells its top page, an embed does nothing). The real page
+// window (visible only, the switch, batches of at most 40, the beacon on hide, an embed does nothing). The real page
 // is scripts/test-h5-usage-time-browser.cjs.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -54,7 +54,6 @@ test('the first screen and the sender agree on what counts as activity', async (
   const beats = await load('usage-beats.mjs');
   const first = await load('usage-time.mjs');
   assert.deepEqual(first.ACTIVITY, beats.ACTIVITY);
-  assert.equal(first.MESSAGE, beats.MESSAGE);
 });
 
 test('batches hold at most 40 beats and go when full or 2 minutes after the first', async () => {
@@ -84,7 +83,7 @@ test('of several tabs only the one with the newest activity counts', async () =>
 });
 
 // A fake page: a document that dispatches events, a window with a clock the test moves.
-function fakePage({ framed = false, pane = null, recording = true } = {}) {
+function fakePage({ framed = false, recording = true } = {}) {
   let clock = 1_000_000;
   const listeners = {};
   const on = (map, type, fn) => { (map[type] = map[type] || []).push(fn); };
@@ -95,7 +94,6 @@ function fakePage({ framed = false, pane = null, recording = true } = {}) {
   const timeouts = [];
   const posts = [];
   const beacons = [];
-  const parentPosts = [];
   const win = {
     location: { origin: 'http://h5.test' },
     navigator: { userAgent: 'Mozilla/5.0 (Macintosh)', sendBeacon: (url, blob) => { beacons.push({ url, blob }); return true; } },
@@ -107,15 +105,14 @@ function fakePage({ framed = false, pane = null, recording = true } = {}) {
       posts.push({ url, body: JSON.parse(options.body) });
       return { ok: true, status: 200, json: async () => ({ ok: true }) };
     },
-    parent: { postMessage: (data, origin) => parentPosts.push({ data, origin }) },
   };
   win.top = framed ? {} : win;
-  let state = { pane, usageTimeRecording: null, shownTarget: { sourceKey: 'local', taskId: 4, terminalId: 'c1' }, terminalAgent: 'claude', sources: SOURCES };
+  let state = { usageTimeRecording: null, shownTarget: { sourceKey: 'local', taskId: 4, terminalId: 'c1' }, terminalAgent: 'claude', sources: SOURCES };
   const subs = new Set();
   const ui = { get: () => state, set: patch => { state = { ...state, ...patch }; for (const fn of subs) fn(); }, subscribe: fn => { subs.add(fn); return () => subs.delete(fn); } };
   const step = (ms = 15000) => { clock += ms; for (const fn of intervals) fn(); };
   return {
-    doc, win, ui, posts, beacons, parentPosts, intervals, timeouts, step, now: () => clock,
+    doc, win, ui, posts, beacons, intervals, timeouts, step, now: () => clock,
     act: (type = 'pointerdown') => fire(listeners, type),
     hide: () => { doc.visibilityState = 'hidden'; fire(listeners, 'visibilitychange'); },
     show: () => { doc.visibilityState = 'visible'; fire(listeners, 'visibilitychange'); },
@@ -196,7 +193,7 @@ test('a long stretch is sent in requests of at most 40 beats', async () => {
   assert.equal(sizes.reduce((a, b) => a + b, 0) + sender.queued(), 45);
 });
 
-test('a refused batch turns the switch off; off loads nothing; a pane only tells its top page; an embed does nothing', async () => {
+test('a refused batch turns the switch off; off loads nothing; an embed does nothing', async () => {
   const page = fakePage();
   page.win.fetch = async url => (url.endsWith('/settings')
     ? { ok: true, status: 200, json: async () => ({ usage_time_record: true }) }
@@ -215,19 +212,7 @@ test('a refused batch turns the switch off; off loads nothing; a pane only tells
   await off.readSwitch();
   assert.equal(off.ui.get().usageTimeRecording, false);
   assert.equal(off.intervals.length, 0, 'switch off: the sender is never loaded');
-  assert.equal(idle.pane, false);
-
-  const pane = fakePage({ framed: true, pane: 'p1' });
-  const sent = startUsageTime(pane.ui, { doc: pane.doc, win: pane.win, now: pane.now });
-  assert.deepEqual(sent, { pane: true });
-  assert.equal(pane.intervals.length, 0, 'no clock in a pane');
-  pane.act('keydown');
-  pane.act('keydown');
-  assert.equal(pane.parentPosts.length, 1, 'at most every 5 s');
-  assert.deepEqual(pane.parentPosts[0], { data: { type: 't-agent-activity' }, origin: 'http://h5.test' });
-  pane.advance(6000);
-  pane.act('wheel');
-  assert.equal(pane.parentPosts.length, 2);
+  assert.equal(typeof idle.start, 'function');
 
   const embed = fakePage({ framed: true });
   assert.equal(startUsageTime(embed.ui, { doc: embed.doc, win: embed.win, now: embed.now }), null);

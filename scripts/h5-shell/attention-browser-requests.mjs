@@ -196,11 +196,10 @@ export async function sendAnswer(ui, request, answer, { api, t = identity } = {}
 }
 
 // Raises one event notice per new browser request and takes it back when the request leaves the snapshot (answered, refused, expired, resolved in
-// the side panel). A request of the session on screen (the single view's `shownTarget`, not while the multi-column view is shown) has the card above
+// the side panel). A request of the session on screen (the single view's `shownTarget`) has the card above
 // its terminal instead (Terminal.jsx `SessionRequest`): it raises no notice, its notice goes when its session is opened, and it gets one when the
-// person leaves that session unanswered. A pane draws no notice and raises none (`passive`). Returns a function that stops it.
-export function startBrowserRequests(ui, { api, t = identity, tf = identityTf, passive = false } = {}) {
-  if (passive) return () => {};
+// person leaves that session unanswered. Returns a function that stops it.
+export function startBrowserRequests(ui, { api, t = identity, tf = identityTf } = {}) {
   const raised = new Set();
   const sync = () => {
     const state = ui.get();

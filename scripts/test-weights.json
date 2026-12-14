@@ -118,7 +118,6 @@
   "scripts/test-h5-open-link-browser.cjs": 5.1,
   "scripts/test-h5-open-terminal-link-browser.cjs": 6.3,
   "scripts/test-h5-osk-browser.cjs": 6,
-  "scripts/test-h5-pane-browser.cjs": 3.5,
   "scripts/test-h5-passkey-browser.cjs": 15.6,
   "scripts/test-h5-paste-browser.cjs": 8.1,
   "scripts/test-h5-pc-browser.cjs": 16.1,

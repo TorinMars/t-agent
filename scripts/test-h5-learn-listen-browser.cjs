@@ -106,7 +106,6 @@ async function openPage(browser, { viewport = { width: 390, height: 844 }, touch
   const mock = learnMock(options);
   page.on('pageerror', error => pageErrors.push(error.message));
   await page.addInitScript(() => {
-    localStorage.setItem('h5-columns', JSON.stringify({ on: false }));
     localStorage.setItem('h5-apps-pinned', JSON.stringify({ learn: 1, maps: 2, protos: 3 })); // Learn is pinned (the phone bar shows the first pin, the rail up to three; "Built in step 6" in docs/design/apps-built-steps-6-11.md)
     window.sockets = [];
     window.WebSocket = class {

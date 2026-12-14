@@ -7,7 +7,6 @@ import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogContentText from '@mui/material/DialogContentText';
 import DialogTitle from '@mui/material/DialogTitle';
-import Divider from '@mui/material/Divider';
 import InputAdornment from '@mui/material/InputAdornment';
 import Drawer from '@mui/material/Drawer';
 import IconButton from '@mui/material/IconButton';
@@ -852,9 +851,8 @@ function Panel({ ui, wide }) {
   countRender('TaskPanel');
   const [query, setQuery] = useState('');
   const tab = useShared(TAB_KEY) === 'recent' ? 'recent' : 'tasks';
-  const pane = useStore(ui, IN_PANE); // a pane of the multi-column view keeps no recent sessions (h5.js): no tabs there
   const skew = useStore(ui, SKEW); // an engine runs an older version (Update.jsx): the banner below the title
-  const recent = tab === 'recent' && !pane;
+  const recent = tab === 'recent';
   // The text typed in the search (the action is optional: a page that does not load h5.js has no session search): h5.js reads the sessions of every task for it (also of the closed ones) once the typing paused, and lets them go when the search ends.
   const needle = recent ? '' : query.trim();
   useEffect(() => {
@@ -907,8 +905,8 @@ function Panel({ ui, wide }) {
         {wide ? <Button id="h5-add-task" color="primary" size="medium" startIcon={<Icon name="add" size={18} />} aria-haspopup="dialog" onClick={() => ui.actions.openNewTask()} sx={{ flex: '0 0 auto', px: 1.25 }}>{t('New task')}</Button> : null}
         {wide ? null : <IconButton id="h5-close-tasks" aria-label={t('Close')} title={t('Close')} onClick={() => ui.actions.closeTasks()}><Icon name="close" size={20} /></IconButton>}
       </Box>
-      {pane || !skew ? null : <VersionSkewBanner ui={ui} skew={skew} />}
-      {pane ? null : <ListTabs tab={recent ? 'recent' : 'tasks'} choose={chooseTab} />}
+      {skew ? <VersionSkewBanner ui={ui} skew={skew} /> : null}
+      <ListTabs tab={recent ? 'recent' : 'tasks'} choose={chooseTab} />
       <Box className="h5-task-search" sx={{ px: 1.5, pt: 0.5, pb: 1 }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
           <TextField
@@ -965,8 +963,6 @@ function Panel({ ui, wide }) {
       {/* The floating copy of a dragged row goes in here (useListDrag), and a keyboard move or a session moved is announced in the live region. */}
       <Box ref={floatRef} className="h5-task-float-host" />
       <Box id="h5-task-order-live" ref={liveRef} aria-live="assertive" aria-atomic="true" sx={VISUALLY_HIDDEN} />
-      {/* Below the list: in a narrow pane the other destinations of the page, on a phone with Learn on the Prototypes row (DrawerNav). A phone has its bottom navigation, the wide layout the rail. */}
-      {wide ? null : <DrawerNav ui={ui} />}
       {/* A phone: New task is the one button pinned at the bottom of the drawer, where the thumb is (the wide layout keeps it beside the title). */}
       {wide ? null : <NewTaskBar ui={ui} />}
     </Box>
@@ -984,41 +980,11 @@ function NewTaskBar({ ui }) {
   );
 }
 
-// The other destinations of the page below the task list of a narrow pane of the multi-column view ("Phone drawer" in docs/design/page-navigation.md):
-// a phone has them in its bottom navigation (BottomNav.jsx) and the wide layout in the navigation rail (NavRail.jsx), but a pane has neither.
-// Labelled MD2 list rows with an icon: Mind maps (the top page shows its Mind maps tab) and Settings (a pane has no T-Attention). Choosing one closes
-// the drawer first, as an MD2 modal navigation drawer does.
-// Only a pane has these rows. A phone's drawer has no Prototypes row any more (step 6 of "Navigation (layout C)" in docs/design/apps-and-navigation.md): Prototypes is reached
-// from the search, All apps or a pin.
-const IN_PANE = state => Boolean(state.pane); // a pane of the multi-column view (a boolean: the panel and the footer read it)
-const DRAWER_NAV = state => ({ pane: Boolean(state.pane) });
 const SKEW = state => state.versionSkew || null;
-const NAV_ROW_SX = { minHeight: 48, [TOUCH]: { minHeight: 48 }, px: 2, gap: 0, '& .MuiListItemIcon-root': { minWidth: 40, color: 'text.secondary' } };
-function DrawerNav({ ui }) {
-  const { pane } = useStore(ui, DRAWER_NAV, shallowEqual);
-  if (!pane) return null;
-  const go = open => () => { ui.actions.closeTasks(); open(); };
-  const text = { slotProps: { primary: { variant: 'subtitle2', noWrap: true } } };
-  return (
-    <>
-      <Divider />
-      <List component="nav" id="h5-tasks-nav" aria-label={t('Views')} disablePadding sx={{ py: 0.5, flex: '0 0 auto' }}>
-        <ListItemButton id="h5-tasks-mindmap" onClick={go(() => ui.actions.openMindmaps())} sx={NAV_ROW_SX}>
-          <ListItemIcon><Icon name="mindmap" size={24} /></ListItemIcon>
-          <ListItemText primary={t('Mind maps')} {...text} />
-        </ListItemButton>
-        <ListItemButton id="h5-tasks-settings" aria-haspopup="dialog" onClick={go(() => ui.actions.openSettings())} sx={NAV_ROW_SX}>
-          <ListItemIcon><Icon name="setting" size={24} /></ListItemIcon>
-          <ListItemText primary={t('Settings')} {...text} />
-        </ListItemButton>
-      </List>
-    </>
-  );
-}
 
 // The drawer container. A phone: an MD2 modal navigation drawer from the left (min(320px, 100vw - 56px) wide, over a 32% scrim; the page under it
 // stays where it is). A wide screen (a computer, a landscape tablet): a permanent sidebar of 304px right of the navigation rail.
-const DRAWER_KEYS = ['wide', 'sidebarCollapsed', 'tasksOpen', 'pane', 'paneEngaged'];
+const DRAWER_KEYS = ['wide', 'sidebarCollapsed', 'tasksOpen'];
 const SURFACE = `linear-gradient(${alpha('#fff', Number(getOverlayAlpha(1)))}, ${alpha('#fff', Number(getOverlayAlpha(1)))})`; // MD2 dark surface at 1dp, as the rail and the header
 export function TaskDrawer({ ui }) {
   const state = useStoreKeys(ui, DRAWER_KEYS);
@@ -1042,8 +1008,7 @@ export function TaskDrawer({ ui }) {
     <Drawer
       id="h5-tasks" open={state.tasksOpen} onClose={() => ui.actions.closeTasks()}
       slotProps={{ paper, backdrop: { id: 'h5-task-backdrop', sx: { bgcolor: 'rgba(0, 0, 0, 0.32)' } } }}
-      // A pane of the multi-column view opens on this sheet; it must not pull the focus into its frame before the person used it (pane.mjs).
-      ModalProps={{ 'aria-labelledby': 'h5-tasks-title', disableAutoFocus: Boolean(state.pane && !state.paneEngaged) }}
+      ModalProps={{ 'aria-labelledby': 'h5-tasks-title' }}
     >
       <Panel ui={ui} wide={state.wide} />
     </Drawer>

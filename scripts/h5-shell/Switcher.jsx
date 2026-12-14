@@ -8,7 +8,7 @@
 // selected row, and a line at the bottom names the keys.
 // It is not a MUI modal (no focus trap over the whole page, no full-screen backdrop): the sheet and its scrim cover the terminal area only, so the tool
 // row with the pressed switch button stays visible and reachable (a touch screen: everything above `#h5-actions`; a computer: above `#h5-bottom`).
-// The single view's only: a pane never opens it (h5.js). The list is h5.js's (`state.recent`, recent-sessions.mjs).
+// The list is h5.js's (`state.recent`, recent-sessions.mjs).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Box from '@mui/material/Box';

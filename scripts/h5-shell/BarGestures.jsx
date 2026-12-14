@@ -9,7 +9,7 @@ import { NEEDS_STOPS, barSwipeMayStart, onBarArea } from './needs-model.mjs';
 //
 // The bar is the only start (`barSwipeMayStart`, needs-model.mjs): the finger must land on the bar's own area, never on the strip of the system's home
 // gesture under it (the bar's bottom padding: the system owns that strip), and never on the terminal or any other content, so an upward drag there scrolls
-// as it always did. It is off on the wide layout and in a pane, while the bar is not drawn (a keyboard is up), while the Needs you sheet is open, and under any
+// as it always did. It is off on the wide layout, while the bar is not drawn (a keyboard is up), while the Needs you sheet is open, and under any
 // dialog, sheet, menu, the task drawer or a page that is a modal (T-Attention, Settings).
 // The first move that is upward opens the sheet (`ui.actions.openNeeds`; its chunk is asked for when a finger touches the bar, lazy-screens.jsx); from then
 // on the finger puts the sheet where it is (`sheetControl`, BottomSheet.jsx `stops`), and the let-go picks half, full or closed by the position and the
@@ -25,14 +25,14 @@ export function BarGestures({ ui }) {
       g = null;
       if (event.touches.length !== 1) return;
       const state = ui.get();
-      if (state.wide || state.pane || !ui.actions.openNeeds) return;
+      if (state.wide || !ui.actions.openNeeds) return;
       const nav = document.getElementById('h5-bnav');
       const target = event.target;
       if (!nav || !(target instanceof Element) || !nav.contains(target)) return;
       const touch = event.touches[0];
       const style = getComputedStyle(nav);
       const onBar = onBarArea(nav.getBoundingClientRect(), parseFloat(style.paddingBottom) || 0, { x: touch.clientX, y: touch.clientY });
-      if (!barSwipeMayStart({ wide: state.wide, pane: Boolean(state.pane), narrow: !state.wide, barShown: style.display !== 'none', onBar, modalOpen: modalOpen() || Boolean(state.commandBar) || Boolean(state.allApps), needsOpen: Boolean(state.needsOpen) })) return;
+      if (!barSwipeMayStart({ wide: state.wide, narrow: !state.wide, barShown: style.display !== 'none', onBar, modalOpen: modalOpen() || Boolean(state.commandBar) || Boolean(state.allApps), needsOpen: Boolean(state.needsOpen) })) return;
       g = { id: touch.identifier, x0: touch.clientX, y0: touch.clientY, mode: null, began: false, risen: 0, samples: [] };
     };
     // The sheet where the finger is, once its chunk has drawn it (before that the finger's place is kept and used as soon as it is there).

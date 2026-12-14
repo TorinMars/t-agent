@@ -42,7 +42,6 @@ async function openPage(browser, { viewport, touch = false, items = freshItems()
   const db = { items };
   page.on('pageerror', error => pageErrors.push(error.message));
   await page.addInitScript(() => {
-    if (!sessionStorage.getItem('needs-test-init')) { sessionStorage.setItem('needs-test-init', '1'); localStorage.setItem('h5-columns', JSON.stringify({ on: false })); }
     window.sockets = [];
     window.WebSocket = class {
       constructor(url) { this.url = url; this.readyState = 0; this.sent = []; window.sockets.push(this); setTimeout(() => { this.readyState = 1; this.onopen?.(); }, 0); }

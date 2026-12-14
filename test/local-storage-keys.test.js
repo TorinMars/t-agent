@@ -91,7 +91,7 @@ const CALLS = [
 const SERVER_ONLY = 'h5-column:';
 // Wrappers that pass on a key their caller chose (the caller is checked): the file and the argument.
 const WRAPPERS = new Set([
-  'public/js/h5.js storeKey(key', 'scripts/h5-shell/attention-feed.mjs key', 'scripts/h5-shell/pane.mjs key', 'public/js/page-state.js key', 'public/js/page-state.js name', 'public/js/terminal-owner.js key',
+  'public/js/h5.js storeKey(key', 'scripts/h5-shell/attention-feed.mjs key', 'public/js/page-state.js key', 'public/js/page-state.js name',
   'scripts/h5-shell/local-keys.mjs key', 'scripts/h5-shell/shared-store.mjs key', 'scripts/h5-shell/common.jsx key', 'scripts/h5-shell/local-keys.mjs prefix',
 ]);
 

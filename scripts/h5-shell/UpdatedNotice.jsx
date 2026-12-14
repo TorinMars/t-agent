@@ -2,7 +2,7 @@
 // A chunk of its own (screen-updated.jsx), loaded only when the updater's read of /api/system/update-status says `updated_notice` (Update.jsx, through
 // lazy-screens.jsx `showUpdatedNotice`), so the first screen carries one call for it.
 //
-// - It asks GET /api/system/updated-notice and shows nothing when the answer says no. Only the top page (never a pane of the multi-column view).
+// - It asks GET /api/system/updated-notice and shows nothing when the answer says no. Only the top page.
 // - It is a capsule (ui.notify, "In-app notices" in docs/design/toast.md): it needs no press, closes by itself and never takes the focus, so it does not
 //   wait for a dialog, a key or the terminal; it waits only while the page is hidden (a capsule nobody could see would be lost). It counts as seen when
 //   it is shown (POST /api/system/updated-notice with the version and the linked lines): nothing is lost when the person does not look.
@@ -114,7 +114,7 @@ const settled = ui => { if (ui && ui.set && ui.get && ui.get().updatedNotice ===
 
 // Called by the updater whenever update-status says there is a notice for this person.
 export async function showUpdatedNotice(ui) {
-  if (busy || window.H5Pane || window.top !== window || !ui || !ui.notify) { if (!busy) settled(ui); return; }
+  if (busy || window.top !== window || !ui || !ui.notify) { if (!busy) settled(ui); return; }
   busy = true;
   try {
     const notice = await api('GET', '/api/system/updated-notice');

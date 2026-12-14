@@ -14,8 +14,7 @@ import { watchRestart } from './restart-wait.mjs';
 // "Restart T-Agent" on the "This machine" row of Settings → Info (Engines.jsx). `restart` is the `restart` field of `GET /api/system/version`
 // ({ supported, reason }): without it (an older server) there is no button; with `supported: false` the button is disabled and says why. A confirmation,
 // then `POST /api/system/restart { confirm: true }` (202 { accepted, boot_id }), then `/api/system/version` every second until another `boot_id` answers,
-// and the page reloads (restart-wait.mjs, the same rule as the manual update in Update.jsx; "Refresh now" after 20 s). A pane of the multi-column view
-// does not draw it: the top page owns updates and restarts.
+// and the page reloads (restart-wait.mjs, the same rule as the manual update in Update.jsx; "Refresh now" after 20 s).
 
 const ERRORS = {
   UPDATE_ADMIN_REQUIRED: 'Only the update administrator can restart T-Agent',

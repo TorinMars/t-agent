@@ -322,8 +322,7 @@ function HomeList({ sections, current, wide, onRow }) {
 // also holds the stack of the pages that open over the home); Usage recording (UsageData.jsx); Version and updates (VersionUpdates.jsx). Every group stays mounted while the page is
 // open, so edits survive a change of group or device tab; each reads its data when it is shown. The Shared / device tab row is drawn inside the groups that have per-device parts
 // (`nav.tabs`, Form.jsx).
-// - Computer (`state.wide`): the page fills the window to the right of the navigation rail (left NAV_WIDTH, no backdrop: the rail stays usable;
-//   a column of the multi-column view has no rail and starts at its left edge). Left, a 280px pane: the title, the search, the home's list as a vertical tab list under its four
+// - Computer (`state.wide`): the page fills the window to the right of the navigation rail (left NAV_WIDTH, no backdrop: the rail stays usable). Left, a 280px pane: the title, the search, the home's list as a vertical tab list under its four
 //   subheaders, Language, Log out and the version. Right, the chosen group as cards in a column of at most 720px. Escape (and the back button, entry.jsx) closes it; the focus goes
 //   back to the button that opened it.
 // - Phone: a full-screen page (a modal, so back.mjs closes it on the back button) with a 56px app bar and a back arrow: the search, the home's list as two-line rows, the quick
@@ -473,7 +472,7 @@ function WidePage({ state, ui, list, current, close, pane, search, open, done, c
   return (
     <Box
       ref={root} id="h5-settings" role="region" aria-labelledby="h5-settings-title" className="h5-settings-page" data-layout="wide"
-      sx={theme => ({ position: 'fixed', top: 0, right: 0, bottom: 'var(--h5-listen-bar, 0px)', left: state.pane ? 0 : NAV_WIDTH, zIndex: theme.zIndex.drawer + 1, display: 'flex', bgcolor: 'background.default', color: 'text.primary' })}
+      sx={theme => ({ position: 'fixed', top: 0, right: 0, bottom: 'var(--h5-listen-bar, 0px)', left: NAV_WIDTH, zIndex: theme.zIndex.drawer + 1, display: 'flex', bgcolor: 'background.default', color: 'text.primary' })}
     >
       <Box component="nav" aria-label={t('Settings')} className="h5-settings-list" sx={{ flex: '0 0 280px', width: 280, display: 'flex', flexDirection: 'column', minHeight: 0, overflowY: 'auto', borderRight: 1, borderColor: 'divider', bgcolor: 'background.paper' }}>
         <Toolbar disableGutters sx={{ minHeight: 56, px: 2, gap: 1, justifyContent: 'space-between', flexShrink: 0 }}>

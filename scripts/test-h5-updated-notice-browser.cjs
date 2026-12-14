@@ -2,8 +2,7 @@
 // API mocked: a feedback capsule ("In-app notices" in docs/design/toast.md) shown on load when the update status says so (a phone, 390 x 844 touch, and a
 // computer, 1440 x 900). It has no OK and no dialog, needs no press, counts as seen when shown (the acknowledgement is posted at once, with the linked
 // line), and closes by itself. "What's new" (only when there are notes or linked engines) opens the details: title, the line with the engine and the time,
-// the linked engine's line, the release notes newest first in the primary colour, one Close button. Nothing when the API says no, nothing in a pane of the
-// multi-column view; the Chinese UI. H5_SHOT_DIR=<dir> saves screenshots.
+// the linked engine's line, the release notes newest first in the primary colour, one Close button. Nothing when the API says no, the Chinese UI. H5_SHOT_DIR=<dir> saves screenshots.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -26,7 +25,7 @@ const NOTICE = {
 };
 // `due`: updated_notice of update-status; `notice`: the GET answer. Acknowledging turns both off, as the server does.
 function world(over = {}) {
-  return { due: true, notice: NOTICE, gets: 0, posts: [], paneGets: 0, presses: 0, ...over };
+  return { due: true, notice: NOTICE, gets: 0, posts: [], presses: 0, ...over };
 }
 const json = (route, body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
@@ -34,7 +33,6 @@ async function serve(w, route) {
   const request = route.request();
   const { pathname } = new URL(request.url());
   const method = request.method();
-  if (pathname === '/top') return route.fulfill({ contentType: 'text/html', body: `<!doctype html><iframe id="pane-a" src="${ORIGIN}/h5?pane=a" style="width:480px;height:900px"></iframe>` });
   if (pathname === '/h5') return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8') });
   if (/^\/(js|css|vendor)\//.test(pathname)) return route.fulfill({ contentType: TYPES[path.extname(pathname)] || 'text/plain', body: fs.readFileSync(path.join(root, 'public', pathname)) });
   if (pathname === '/api/system/updated-notice') {
@@ -44,7 +42,7 @@ async function serve(w, route) {
       w.notice = { show: false };
       return json(route, { acknowledged: true, linked: [{ id: 'link-k01', acknowledged: true }] });
     }
-    if (request.frame() !== request.frame().page().mainFrame()) w.paneGets += 1; else w.gets += 1;
+    w.gets += 1;
     return json(route, w.notice);
   }
   if (pathname === '/api/system/version') return json(route, { app_version: '2.144.0', boot_id: 'boot-a', engine_name: 'T01' });
@@ -228,19 +226,6 @@ const SCENARIOS = {
     assert.equal(await capsule(second.page).count(), 0);
     assert.equal(gone.posts.length, 0);
     await second.context.close();
-  },
-  async 'nothing in a pane of the multi-column view'(browser) {
-    const w = world();
-    const { context, page } = await open(browser, w, { at: '/top', phone: false });
-    let frame = null;
-    for (let i = 0; i < 200 && !frame; i += 1) { frame = page.frames().find(item => item.url().includes('pane=a')); if (!frame) await sleep(20); }
-    assert.ok(frame, 'the pane frame');
-    await frame.waitForFunction(() => Boolean(window.H5Pane));
-    await frame.locator('#h5-app').waitFor();
-    await sleep(1500);
-    assert.equal(w.paneGets, 0);
-    assert.equal(await frame.locator('#h5-updated-dialog').count(), 0);
-    await context.close();
   },
   async 'the Chinese UI'(browser) {
     const w = world();

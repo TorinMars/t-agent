@@ -39,7 +39,7 @@ const HEADER = state => {
   const shown = state.taskList && Array.isArray(state.taskList.tasks) ? state.taskList.tasks.find(row => row.selected && row.device) : null;
   return {
     wide: state.wide, sidebarCollapsed: state.sidebarCollapsed, tasksOpen: state.tasksOpen, taskName: state.taskName, sourceLabel: state.sourceLabel,
-    sessionName: state.sessionName, terminalWidth: state.terminalWidth, pane: state.pane, tag: shown ? shown.device : null,
+    sessionName: state.sessionName, terminalWidth: state.terminalWidth, tag: shown ? shown.device : null,
     hasTarget: Boolean(state.shownTarget), agent: state.terminalAgent || '', backend: state.terminalBackend || null, updateDot: Boolean(state.updateDot), notebook: state.notebook,
     waiting: waitingCount(state.terminalActivity, state.shownTarget), typing: state.keyboard === 'draft' && Boolean(state.softKeyboard), touch: state.input === 'touch', vscodeOff: vscodeKnownOff(state),
     backendSwitch: backendSwitchOpen(state), // the blue tag opens the Switch backend dialog (BackendSwitch.jsx)
@@ -97,9 +97,6 @@ function InputBlockRow({ ui, remember }) {
 export function Header({ ui }) {
   const state = useStore(ui, HEADER, shallowEqual);
   countRender('Header');
-  // A column of the multi-column view: the top page draws the column's header and acts on this page by messages
-  // (pane.mjs), so the page's own header would only say the same things twice.
-  if (state.pane) return null;
   const wide = state.wide;
   const docked = wide && !state.sidebarCollapsed; // the permanent sidebar is shown, so the task name opens nothing
   const fold = state.sidebarCollapsed ? 'Expand the sidebar' : 'Collapse the sidebar';

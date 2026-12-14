@@ -51,7 +51,6 @@ async function openPage(browser, { viewport, touch, reduced = false }) {
     window.WebSocket.OPEN = 1; window.WebSocket.CONNECTING = 0;
     window.EventSource = class extends EventTarget { constructor(url) { super(); this.url = url; setTimeout(() => { const e = new Event('open'); this.onopen?.(e); this.dispatchEvent(e); }, 20); } close() {} };
     window.Notification = class { close() {} }; window.Notification.permission = 'denied';
-    try { localStorage.setItem('h5-columns', JSON.stringify({ on: false })); } catch { /* none */ }
   });
   await page.addInitScript(activityStreamMock);
   await page.route(`${ORIGIN}/**`, serve);

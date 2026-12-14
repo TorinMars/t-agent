@@ -22,10 +22,9 @@ export const BAR_PHONE = 64;
 export const BAR_WIDE = 56;
 export function ListenDock({ state, ui }) {
   const value = useDock();
-  const pane = Boolean(state.pane);
   const phone = !state.wide;
   const learnOn = state.learnEnabled !== false;
-  const shown = !pane && learnOn && barShown(value);
+  const shown = learnOn && barShown(value);
   const height = phone ? BAR_PHONE : BAR_WIDE;
   // English learning was turned off (here or on another device): the mix stops and its bar goes.
   useEffect(() => { if (!learnOn && value.loaded) dock.close(); }, [learnOn, value.loaded]);

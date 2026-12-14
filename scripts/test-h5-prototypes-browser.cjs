@@ -90,7 +90,6 @@ async function openPage(browser, api, { viewport, touch = false, learn = true, r
   page.on('request', request => requests.push(request.url()));
   await page.addInitScript(pinned => {
     if (window.top !== window) return; // the sandboxed screens get the page's mocks too (init scripts run in every frame): they have no localStorage
-    localStorage.setItem('h5-columns', JSON.stringify({ on: false }));
     localStorage.setItem('h5-apps-pinned', JSON.stringify(pinned)); // the pinned apps: the rail shows up to three, the phone bar the first
     window.sockets = [];
     window.WebSocket = class {

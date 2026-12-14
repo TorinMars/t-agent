@@ -14,7 +14,7 @@ import { phoneView } from './nav-model.mjs';
 // where the finger left it. A finger that lands on a drawer that is closing opens it again at once and holds it, so it can be taken either way.
 //
 // Where the edge swipe does not start (the touch stays the page's): off the Sessions page (another destination is open), under any modal or sheet,
-// in a pane of the multi-column view, on the wide layout, on the mouse handle or the ball, on something that scrolls sideways and is not at its start,
+// on the wide layout, on the mouse handle or the ball, on something that scrolls sideways and is not at its start,
 // and on a terminal that is panned sideways (its own pan goes back). It starts in a strip a little inside the edge (`EDGE` in drag-model.mjs): the
 // first 24px are the system's back swipe.
 
@@ -46,7 +46,7 @@ const terminalPanned = () => [...document.querySelectorAll('.h5-terminal .xterm-
 
 // May a touch in the edge strip start the drawer now?
 function edgeAllowed(state, target) {
-  if (state.wide || state.pane || state.tasksOpen) return false;
+  if (state.wide || state.tasksOpen) return false;
   const view = phoneView({ settingsOpen: state.settingsOpen, attentionOpen: Boolean(state.attention && state.attention.open), app: state.app });
   if (view !== 'sessions') return false;
   if (document.querySelector('.MuiModal-root:not(.MuiModal-hidden), #h5-switcher')) return false; // a sheet, a dialog, a menu or the switcher is on top
@@ -138,7 +138,7 @@ export function DrawerGestures({ ui }) {
       g = null;
       if (event.touches.length !== 1) return;
       const state = ui.get();
-      if (state.wide || state.pane) return;
+      if (state.wide) return;
       const touch = event.touches[0];
       const target = event.target;
       const parts = partsOf();

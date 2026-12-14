@@ -4,7 +4,7 @@
 // (the English coach: `COACH_DRAFT`). Used by the English coach (scripts/h5-shell/LearnCoach.jsx).
 // Behaviour: the text is restored when the box mounts (after leaving, a reload, another device), written at once and then at most every 2 s while
 // typing, cleared on send (an empty box), and a draft from another device is put in an empty box; a box with its own text keeps it (the terminal's
-// caption and "Use the draft" offer are not drawn here). Without the shared page state (a harness, a pane) nothing is kept.
+// caption and "Use the draft" offer are not drawn here). Without the shared page state (a harness) nothing is kept.
 import { useCallback, useEffect, useRef } from 'react';
 
 export const COACH_DRAFT = Object.freeze({ instance: 'learn-coach', task: 'coach', terminal: 'coach' });

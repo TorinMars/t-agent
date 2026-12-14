@@ -1,5 +1,4 @@
-// The readings of "Plan usage" ("Plan usage: the page" in docs/design/plan-usage-page.md), started once by entry.jsx on the top page (a pane of the
-// multi-column view has no session header of its own). It keeps `state.planUsage` = { readings: { [engine key]: { status, answer, fetchedAt } },
+// The readings of "Plan usage" ("Plan usage: the page" in docs/design/plan-usage-page.md), started once by entry.jsx on the top page. It keeps `state.planUsage` = { readings: { [engine key]: { status, answer, fetchedAt } },
 // open, refreshing } and registers the actions of the details (PlanUsage.jsx).
 // When it reads (`GET {base}/agent-usage`, which answers the server's last reading at once):
 // - the engine of the shown session (this machine when none; plan-usage.mjs `shownKeyOf`) every 5 minutes while the page is visible, every 60 s while

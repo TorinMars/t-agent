@@ -131,7 +131,6 @@ async function openPage(browser, base, { viewport, touch = false }) {
   // Page time on Playwright's clock (it also flows by itself); the server keeps its real clock, so the page's clock runs ahead as the test jumps.
   await page.clock.install({ time: Date.now() });
   await page.addInitScript(() => {
-    try { localStorage.setItem('h5-columns', JSON.stringify({ on: false })); } catch { /* none */ }
     // The tab's visibility, set by the test (headless Chromium is always visible).
     window.__hidden = false;
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (window.__hidden ? 'hidden' : 'visible') });

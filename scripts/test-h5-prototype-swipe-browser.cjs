@@ -59,7 +59,6 @@ async function openPage(browser, api, { viewport, touch = false, learn = true, r
   page.on('request', request => requests.push(request.url()));
   await page.addInitScript(() => {
     if (window.top !== window) return; // the sandboxed screens get the page's mocks too (init scripts run in every frame): they have no localStorage
-    localStorage.setItem('h5-columns', JSON.stringify({ on: false }));
     window.sockets = [];
     window.WebSocket = class {
       constructor(url) { this.url = url; this.readyState = 0; this.sent = []; window.sockets.push(this); setTimeout(() => { this.readyState = 1; this.onopen?.(); }, 0); }

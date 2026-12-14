@@ -12,9 +12,8 @@ export const TIP_TEXT = 'Swipe up on the bar for what needs you';
 const TIP_DELAY_MS = 1500; // after the first count: the page has settled
 const TIP_MS = 10000;
 
-// `t`: the translator; `pane`: this page is a column of the multi-column view (no sheet, no tip, no shortcut: the top page has them); `apple`: Cmd instead of Ctrl.
-export function startNeeds(ui, { t = text => text, pane = false, apple = false, doc = document } = {}) {
-  if (pane) return { stop() {} };
+// `t`: the translator; `apple`: Cmd instead of Ctrl.
+export function startNeeds(ui, { t = text => text, apple = false, doc = document } = {}) {
   // (This sheet itself does not count: while it is closing, the person may open it again at once.)
   // The search and command bar and the All apps page count at once, before their chunks have drawn them.
   const modalOpen = () => Boolean(ui.get().commandBar) || Boolean(ui.get().allApps) || Boolean(doc.querySelector('.MuiModal-root:not(.MuiModal-hidden):not(#h5-needs-sheet), dialog[open]'));
@@ -63,7 +62,7 @@ export function startNeeds(ui, { t = text => text, pane = false, apple = false, 
   let tipTimer = 0;
   let tipShown = false;
   const count = s => needsTotal(s.attention && s.attention.needs, s.browserRequests);
-  const due = s => needsTipDue({ seen: false, count: count(s), narrow: !s.wide, touch: s.input === 'touch', pane });
+  const due = s => needsTipDue({ seen: false, count: count(s), narrow: !s.wide, touch: s.input === 'touch' });
   const seen = () => readShared(NEEDS_TIP_KEY) === '1';
   const maybeTip = () => {
     if (tipShown || tipTimer || !due(ui.get())) return; // the cheap checks first: this runs on every change of the page

@@ -257,7 +257,7 @@ async function openTerminal(page, task, terminal, how = 'click') {
       await page.locator('#h5-columns-nav').waitFor({ state: 'visible' });
       await page.locator('#h5-tasks').waitFor({ state: 'visible' });
       assert.deepEqual(await current(page), ['h5-nav-sessions'], 'the old layout lands on Sessions');
-      assert.equal(await page.locator('#h5-nav-columns, #h5-columns, #h5-columns iframe').count(), 0, 'no Columns item, no strip, no pane frame');
+      assert.equal(await page.locator('#h5-nav-columns, #h5-columns, #h5-columns iframe').count(), 0, 'no Columns item, no strip');
       assert.equal(await page.locator('#h5-mindmap').isVisible(), false, 'its Mind maps tab does not open the map');
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'nav-rail-stored-columns.png') });
       assert.equal(page.frames().length, 1, 'no iframe of the page');

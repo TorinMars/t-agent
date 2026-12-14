@@ -53,8 +53,8 @@ export function rowButtons(row, { session = false } = {}) {
 // May a touch that lands now start the swipe on the bottom bar? `onBar`: the finger is on the bar itself (its item, not the strip of the system's home gesture
 // under it); `modalOpen`: a dialog, a sheet, a menu, the drawer or a page that is a modal is open; `barShown`: the bar is drawn (not while a keyboard is up).
 // The terminal and every other part of the page never start it, so a swipe up there scrolls the terminal as before.
-export function barSwipeMayStart({ wide = false, pane = false, narrow = true, barShown = true, onBar = false, modalOpen = false, needsOpen = false } = {}) {
-  return Boolean(narrow) && !wide && !pane && Boolean(barShown) && Boolean(onBar) && !modalOpen && !needsOpen;
+export function barSwipeMayStart({ wide = false, narrow = true, barShown = true, onBar = false, modalOpen = false, needsOpen = false } = {}) {
+  return Boolean(narrow) && !wide && Boolean(barShown) && Boolean(onBar) && !modalOpen && !needsOpen;
 }
 
 // Is a touch inside the bar and above the strip of the system's home gesture? `bar`: the bar's rect, `inset`: its bottom padding (the safe-area inset),
@@ -72,8 +72,8 @@ export function isNeedsShortcut(event, apple) {
   return key === 'y' || (event.code === 'KeyY' && !/^[a-z]$/.test(key)); // another layout: the key in the place of Y
 }
 
-// The one-time tip "Swipe up on the bar for what needs you": on a phone (touch input, the narrow layout, not a pane) once something needs the person and
+// The one-time tip "Swipe up on the bar for what needs you": on a phone (touch input, the narrow layout) once something needs the person and
 // the tip was never shown to this person (the shared key `h5-needs-tip`).
-export function needsTipDue({ seen = false, count = 0, narrow = false, touch = false, pane = false } = {}) {
-  return !seen && count > 0 && Boolean(narrow) && Boolean(touch) && !pane;
+export function needsTipDue({ seen = false, count = 0, narrow = false, touch = false } = {}) {
+  return !seen && count > 0 && Boolean(narrow) && Boolean(touch);
 }

@@ -36,7 +36,7 @@ import { countRender, useStore, useStoreKeys } from './use-store.mjs';
 
 // The terminal area. h5.js puts the xterm element in after these; React draws only the note and the copy bars (the mouse handle, which also
 // scrolls, is drawn by the mouse ball's chunk, MouseBall.jsx).
-const TERMINAL_KEYS = ['empty', 'emptyCreate', 'clipboard', 'openLink', 'link', 'shownTarget', 'browserRequests', 'paneBrowserRequests'];
+const TERMINAL_KEYS = ['empty', 'emptyCreate', 'clipboard', 'openLink', 'link', 'shownTarget', 'browserRequests'];
 export function TerminalArea({ ui }) {
   const state = useStoreKeys(ui, TERMINAL_KEYS);
   countRender('TerminalArea');
@@ -65,7 +65,7 @@ export function TerminalArea({ ui }) {
 // The lost connection of the shown session (h5.js `syncLink`: `state.link` = { sourceKey, taskId, terminalId, retryAt } while it is down; `retryAt` is the
 // time of the next try, null when none is planned). A banner over the top of the terminal on the header's 1dp surface replaces the status lines that were
 // written into the output: "Disconnected. Reconnecting in N s" (counting down; "Disconnected." alone with no retry planned) and the text button
-// "Reconnect now", which tries at once. It goes when the connection is back. In the multi-column view each column's page draws its own.
+// "Reconnect now", which tries at once. It goes when the connection is back.
 const linkLost = (link, target) => Boolean(link && target && link.sourceKey === target.sourceKey && String(link.taskId) === String(target.taskId) && String(link.terminalId) === String(target.terminalId));
 function LostBanner({ link, ui }) {
   const [now, setNow] = useState(() => Date.now());
@@ -93,8 +93,7 @@ function LostBanner({ link, ui }) {
 // The browser request of the session shown ("Browser requests" in docs/design/page-attention.md): a risky action of this session's browser work waits
 // for the person, so it is answered where the person is looking, without opening T-Attention or the extension. The same card as in "Needs you"
 // (AttentionBrowserRequests.jsx), at the bottom of the terminal, over the agent's output and under the copy and link bars at the top; the oldest
-// request first, with how many more wait after it. The top page reads `browserRequests`; a column of the multi-column view gets the top page's list
-// from Columns.jsx as `paneBrowserRequests` (a pane keeps no feeds). The answer is the person's click, through the page's own answer route.
+// request first, with how many more wait after it. The page reads `browserRequests`. The answer is the person's click, through the page's own answer route.
 // With the input block on the left edge (`#h5-bottom[data-block]`, "The input block on the left edge" in docs/design/page-terminal-and-bottom-bar.md) the bar floats over
 // the terminal and reserves nothing, so the card keeps clear of it by itself: 32px from the left edge (the block is 20px wide, the terminal's gutter 24px; h5.css), and
 // above (or under) the open box (`useRequestPlace`, `requestPlace` in input-block.mjs), never behind it.
@@ -121,8 +120,7 @@ function useRequestPlace(spot, on) {
 function SessionRequest({ state, ui }) {
   const [busy, setBusy] = useState(null);
   const spot = useRef(null);
-  const all = [...(state.browserRequests || []), ...(state.paneBrowserRequests || [])];
-  const mine = requestsOfSession(all, state.shownTarget);
+  const mine = requestsOfSession(state.browserRequests || [], state.shownTarget);
   useRequestPlace(spot, mine.length > 0);
   if (!mine.length) return null;
   const request = mine[0];
@@ -232,8 +230,7 @@ const CLIPBOARD_COPY = {
 const CLIPBOARD_CANCEL = { color: 'notice.contrastText', px: 1.5, '&:hover': { bgcolor: theme => alpha(theme.palette.notice.contrastText, 0.14) }, ...FOCUS_RING };
 
 
-// The bottom area ("Bottom bar" in docs/design/page-terminal-and-bottom-bar.md). Three layouts, one component tree:
-// - a column of the multi-column view (pane mode): CompactBottom, one row (decided once, before the first render);
+// The bottom area ("Bottom bar" in docs/design/page-terminal-and-bottom-bar.md). Two layouts, one component tree:
 // - the single view on a computer (input mode 'pointer'): ONE 56px row, the draft box, Upload, Voice, Saved commands, Docs, Recent sessions, "More tools" and Send
 //   (`#h5-bottom[data-single]`; CompactTools in its 'single' mode);
 // - the single view on a touch screen: the draft box (hidden by default), row 1 the function keys, row 2 the eight tools (CompactTools in its
@@ -250,7 +247,7 @@ const TYPING_HIDES_ROWS = { '&[data-typing] #h5-keys, &[data-typing] #h5-actions
 const BOTTOM = state => ({
   input: state.input, terminalAgent: state.terminalAgent, translating: state.translating, osk: state.osk, mods: state.mods, keyboard: state.keyboard,
   softKeyboard: Boolean(state.softKeyboard), draftHeld: Boolean(state.draftHeld),
-  activeCount: state.pane ? state.activeCount : 0, pane: state.pane, wide: state.wide, paneFocused: Boolean(state.paneFocused), // the count: a column's only
+  wide: state.wide,
   // T-Attention's count, browser requests included (the same number as the Attention button).
   attentionNeeds: needsTotal(state.attention && state.attention.needs, state.browserRequests), attentionOpen: Boolean(state.attention && state.attention.open),
   designOpen: Boolean(state.design && state.design.open), switcherOpen: Boolean(state.switcher),
@@ -502,7 +499,7 @@ export function BottomArea({ ui }) {
   const areaWidth = useAreaWidth();
   const enabled = useSyncExternalStore(subscribeBlock, blockEnabled, () => true);
   const open = useSyncExternalStore(subscribeBlock, blockOpen, () => false);
-  const block = inputBlockOn({ input: state.input, pane: state.pane, agent: state.terminalAgent, width: areaWidth, enabled });
+  const block = inputBlockOn({ input: state.input, agent: state.terminalAgent, width: areaWidth, enabled });
   const boxOpen = block && open;
   const exiting = useBlockMotion(root, block, boxOpen);
   const mode = block ? (boxOpen || exiting ? 'open' : 'collapsed') : undefined;
@@ -514,7 +511,7 @@ export function BottomArea({ ui }) {
     if (active && active.blur && root.current && root.current.contains(active)) active.blur();
     if (ui.actions.focusTerminal) ui.actions.focusTerminal();
   }, [ui]);
-  // Not in block mode (another session, a column, the switch, a narrow area): the box is closed, so the next time it starts as the block. A question of Claude's (a
+  // Not in block mode (another session, the switch, a narrow area): the box is closed, so the next time it starts as the block. A question of Claude's (a
   // permission or a choice list) folds an open box at once, so the options are fully visible; it does not open again by itself.
   useEffect(() => { if (!block) setBlockOpen(false); }, [block]);
   const openRef = useRef(boxOpen);
@@ -547,8 +544,6 @@ export function BottomArea({ ui }) {
     event.preventDefault();
     closeBox();
   } : undefined;
-  // A column of the multi-column view (pane mode) has the compact bottom area: one row (see CompactBottom). It is decided once, before the first render.
-  const compact = Boolean(state.pane);
   useEffect(() => {
     if (!menu) return undefined;
     // A tap outside the menu (and outside the saved commands button) or Escape closes it. Escape is caught in the capture phase: on a computer the
@@ -560,8 +555,6 @@ export function BottomArea({ ui }) {
     window.addEventListener('keydown', escape, true);
     return () => { document.removeEventListener('pointerdown', away, true); window.removeEventListener('keydown', escape, true); };
   }, [menu]);
-  // A column that is no longer the focused one closes its list: a press in another column is in another window, which the listener above never hears.
-  useEffect(() => { if (compact && !state.paneFocused) setMenu(false); }, [compact, state.paneFocused]);
   useEffect(() => { if (block && !boxOpen) setMenu(false); }, [block, boxOpen]); // the saved commands list belongs to the open box
   // Sending a saved command from the open box keeps the focus in its field.
   const run = action => { setMenu(false); action(); if (block) focusBox(); };
@@ -603,14 +596,13 @@ export function BottomArea({ ui }) {
     // and closes the list, like a command.
     ...(presets.keys ? [{ head: true, label: 'Keys' }, ...presets.keys.map(({ label, send, note }) => ({ label, note, mono: true, keyRow: true, track: 'h5-add-menu-key', detail: label, run: () => run(() => ui.actions.key({ send })) }))] : []),
   ];
-  const list = menu ? <CommandsList rows={rows} at={menuAt} fill={!compact && !pointer} /> : null;
+  const list = menu ? <CommandsList rows={rows} at={menuAt} fill={!pointer} /> : null;
   // Typing in the draft box with the phone's own keyboard up (the user's rule, 2026-11-20): the function key row and the tools row step aside, so only
   // the draft box and its send actions sit above the keyboard. They are hidden with CSS, never unmounted (h5.js and voice-input.js hold their elements).
   const typing = !pointer && state.keyboard === 'draft' && state.softKeyboard;
-  if (compact) return <CompactBottom state={state} ui={ui} list={list} onMenu={setMenu} pointer={pointer} />;
   return (
     <Paper
-      ref={root} square elevation={block && mode === 'open' ? 2 : 1} className="h5-bottom" id="h5-bottom" data-single={pointer ? '' : undefined} data-focused={pointer ? '' : undefined} data-typing={typing ? '' : undefined}
+      ref={root} square elevation={block && mode === 'open' ? 2 : 1} className="h5-bottom" id="h5-bottom" data-single={pointer ? '' : undefined} data-typing={typing ? '' : undefined}
       data-block={mode} onKeyDown={boxKey}
       sx={block ? [BAR_SURFACE, BLOCK_SURFACE] : pointer ? { ...BAR_SURFACE, ...SINGLE_ROW } : { ...BAR_SURFACE, marginTop: 'calc(var(--h5-bar-extra, 0px) * -1)', pb: state.softKeyboard ? 0 : 'env(safe-area-inset-bottom)', ...DRAFT_ON, ...TYPING_HIDES_ROWS }}
     >
@@ -691,52 +683,11 @@ function CommandsList({ rows, at = null, fill = false }) {
   );
 }
 
-// The bottom area of a column of the multi-column view (pane mode; "Compact bottom area of a column" in docs/design/page-terminal-and-bottom-bar.md):
-// ONE row, 52px high (56px in touch input mode), the same in every column whether it is the focused one or not, so the terminal is never resized when
-// the focus moves between columns. The focused column (`state.paneFocused`, told by the top page, pane.mjs) shows the draft box, Upload image or file,
-// Voice input, "More tools" (a menu with every tool that has no button of its own here) and Translate and send. Any other column shows only the quiet
-// draft box (its placeholder, or a "Draft" tag and the first line of an unsent draft); the buttons stay mounted and are hidden with CSS, because
-// h5.js and voice-input.js hold the DOM nodes of the voice button, the file input and the send button from the start. They stay shown while voice
-// is recording or a translation runs, so those states are never hidden.
-// The draft box grows upward over the terminal for a draft of several lines (the row is `align-items: flex-end` with a fixed height, so the box
-// overflows above it); the layout never changes: h5.js moves the terminal by the growth (`--h5-bar-extra`), it does not resize it.
-// In touch input mode the terminal's own keys (row 1) and on-screen keyboard come from "More tools" > Terminal keyboard, above and below the row;
-// they take room in the layout like the keyboard of the normal page (one refit when shown and one when hidden, never on a focus change).
-const COMPACT_TOOLS_ON = {
-  '&[data-focused] .h5-row-tools, &:has(.h5-voice.listening) .h5-row-tools, &:has(#h5-translate.translating) .h5-row-tools': { display: 'flex' },
-};
-function CompactBottom({ state, ui, list, onMenu, pointer }) {
-  const focused = state.paneFocused;
-  const keys = !pointer && state.osk; // touch: the function keys and the on-screen keyboard, shown from the menu
-  return (
-    <Box
-      className="h5-bottom h5-compact" id="h5-bottom" data-compact="" data-focused={focused ? '' : undefined}
-      sx={{ flex: '0 0 auto', position: 'relative', zIndex: 3, bgcolor: 'var(--h5-bg)', borderTop: 1, borderColor: 'divider', ...COMPACT_TOOLS_ON }}
-    >
-      {list}
-      <UploadRow ui={ui} />
-      {keys ? <KeyBar state={state} ui={ui} /> : null}
-      <Box
-        className="h5-row" id="h5-row"
-        sx={{ boxSizing: 'border-box', height: 52, display: 'flex', alignItems: 'flex-end', gap: 0.5, px: 1, pb: 1, [TOUCH]: { height: 56, pb: '6px' } }}
-      >
-        <TranslateBar state={state} pointer={pointer} compact ui={ui} />
-        <CompactTools state={state} ui={ui} onMenu={onMenu} pointer={pointer} />
-      </Box>
-      {keys ? <TerminalKeyboard ui={ui} /> : null}
-    </Box>
-  );
-}
-
-// The tools of the bottom area, one component for its three layouts (`mode`):
-// - 'column' (a column's row): Upload, Voice, "More tools", Send. More holds Saved commands (the same list), Docs, Next running or pending session (with
-//   its count, which the "More tools" button also shows as a badge), Send as typed without translating (the form's submit, as Option+Enter), and in
-//   touch input mode Terminal keyboard.
-// - 'single' (the single view on a computer, which is wider than a column, so more tools have a button): Upload, Voice, Saved commands, Docs, Recent
+// The tools of the bottom area, one component for its two layouts (`mode`, required):
+// - 'single' (the single view on a computer): Upload, Voice, Saved commands, Docs, Recent
 //   sessions (`#h5-cycle`, the session switcher), "More tools" and Send. More holds T-Attention (`#h5-attention`, with its "Needs you" count) and Send as
 //   typed (`#h5-translate-send`): the ids of the buttons they replace. The menu stays mounted (hidden while closed), so those ids are always in the
-//   page. When the area is narrower than SINGLE_NARROW px, Saved commands and Docs go into More too (`#h5-more-commands`, `#h5-more-docs`), as in a
-//   column; Recent sessions stays a button. "More tools" carries no badge here: the rail and the bottom navigation show the T-Attention count.
+//   page. When the area is narrower than SINGLE_NARROW px, Saved commands and Docs go into More too (`#h5-more-commands`, `#h5-more-docs`); Recent sessions stays a button. "More tools" carries no badge here: the rail and the bottom navigation show the T-Attention count.
 // - 'phone' (touch input): seven tools as flat 44px icon buttons that share the width of a 48px row: terminal keyboard, draft keyboard, upload, saved
 //   commands, voice, Docs and Recent sessions (seven fit from 320px). The set never changes with the state (the send buttons are in the draft box). The
 //   active tool is drawn in the primary colour. T-Attention is not among them: on a phone it is a destination of the bottom navigation (BottomNav.jsx,
@@ -748,12 +699,11 @@ function CompactBottom({ state, ui, list, onMenu, pointer }) {
 // A chosen menu item runs after the menu closed, so the focus the menu gives back to its button does not take it from where the action put it
 // (a sent message focuses the terminal on a computer).
 const SINGLE_NARROW = 560;
-const COMPACT_ICON = { flex: '0 0 auto', width: 36, height: 36, p: 0, color: 'text.secondary', '&:hover': { color: 'text.primary' }, [TOUCH]: { width: 44, height: 44 } };
+const TOOL_ICON = { flex: '0 0 auto', width: 36, height: 36, p: 0, color: 'text.secondary', '&:hover': { color: 'text.primary' }, [TOUCH]: { width: 44, height: 44 } };
 const SELECTED_TOOL = theme => ({ color: theme.palette.primary.main, backgroundColor: alpha(theme.palette.primary.main, theme.palette.action.selectedOpacity) });
 const ACTIVE = '&[aria-pressed="true"], &[aria-expanded="true"]';
-const SINGLE_ICON = { ...COMPACT_ICON, width: 40, height: 40, [ACTIVE]: SELECTED_TOOL };
+const SINGLE_ICON = { ...TOOL_ICON, width: 40, height: 40, [ACTIVE]: SELECTED_TOOL };
 const PHONE_TOOL = { flex: '1 1 0', minWidth: 0, height: 44, p: 0, borderRadius: 2, color: 'text.primary', [ACTIVE]: SELECTED_TOOL, '& .MuiTouchRipple-root': { borderRadius: 2 } };
-const BADGE = { '& .MuiBadge-badge': { typography: 'caption', fontSize: 10, fontWeight: 500, height: 16, minWidth: 16, px: 0.5, pointerEvents: 'none' } };
 const COUNT_PILL = { ml: 2, height: 20, px: 0.75, typography: 'caption' };
 // The width of the computer row, read while it is shown (the menu needs to know, so CSS alone cannot do it).
 function useNarrowRow(on) {
@@ -770,30 +720,25 @@ function useNarrowRow(on) {
   }, [on]);
   return [ref, narrow];
 }
-function CompactTools({ state, ui, onMenu, menu = false, pointer, mode = 'column', narrowBy = null }) {
-  const column = mode === 'column';
+function CompactTools({ state, ui, onMenu, menu = false, pointer, mode, narrowBy = null }) {
   const single = mode === 'single';
   const phone = mode === 'phone';
   const [anchor, setAnchor] = useState(null);
   // The input block's box has the area's width less the handle's room, so its Saved commands and Docs follow the area's width (`narrowBy`), not a measure of itself.
   const [ref, measured] = useNarrowRow(single && narrowBy === null);
   const narrow = narrowBy === null ? measured : narrowBy;
-  useEffect(() => { if (column && !state.paneFocused) setAnchor(null); }, [column, state.paneFocused]);
   useEffect(() => { if (phone) setAnchor(null); }, [phone]);
   const close = () => setAnchor(null);
   const choose = action => () => { close(); setTimeout(action, 0); };
-  const active = column ? Number(state.activeCount) || 0 : 0;
   const needs = single ? state.attentionNeeds : 0;
-  // A column's "More tools" button counts the running or pending sessions its "Next running or pending session" goes through.
-  const more = t('More tools') + (active ? ` (${active})` : '');
-  const cycle = t('Next running or pending session') + (active ? ` (${active})` : '');
+  const more = t('More tools');
   const attention = t('Attention') + (needs ? ` (${needs})` : '');
   const recent = t('Recent sessions');
   const switcherOpen = Boolean(state.switcherOpen);
   const image = t('Upload image or file');
   const commands = t('Saved commands');
   const docs = t('Docs');
-  const look = phone ? PHONE_TOOL : single ? SINGLE_ICON : COMPACT_ICON;
+  const look = phone ? PHONE_TOOL : SINGLE_ICON;
   const size = phone ? 24 : 20;
   const item = { sx: { minHeight: 40, [TOUCH]: { minHeight: 48 } } };
   // The keyboard keys exist only on touch screens. Terminal keyboard shows and hides the terminal's own on-screen keyboard (Osk.jsx, never the system
@@ -821,7 +766,7 @@ function CompactTools({ state, ui, onMenu, menu = false, pointer, mode = 'column
     ><Icon name="designDoc" size={size} /></IconButton>
   );
   const menuItems = [];
-  if (column || narrow) {
+  if (narrow) {
     menuItems.push(
       <MenuItem key="commands" {...item} id="h5-more-commands" aria-haspopup="menu" onClick={choose(() => onMenu(true, single ? anchor : null))}>
         <ListItemIcon><Icon name="commands" size={20} /></ListItemIcon><ListItemText>{commands}</ListItemText>
@@ -840,38 +785,22 @@ function CompactTools({ state, ui, onMenu, menu = false, pointer, mode = 'column
       </MenuItem>,
     );
   }
-  if (column) {
-    menuItems.push(
-      <MenuItem key="cycle" {...item} id="h5-more-cycle" data-action="cycle" aria-label={cycle} onClick={choose(() => ui.actions.nextActiveSession())}>
-        <ListItemIcon><Icon name="cycleSessions" size={20} /></ListItemIcon><ListItemText>{t('Next running or pending session')}</ListItemText>
-        {active ? <Pill className="h5-more-count" label={active > 99 ? '99+' : String(active)} tone="primary" filled aria-hidden="true" sx={COUNT_PILL} /> : null}
-      </MenuItem>,
-    );
-  }
   menuItems.push(
     <Divider key="divider" />,
     <MenuItem
-      key="send" {...item} id={single ? 'h5-translate-send' : 'h5-more-send'} disabled={state.translating} title={single ? t('Send as typed, without translating') + SEND_KEYS : undefined}
+      key="send" {...item} id="h5-translate-send" disabled={state.translating} title={t('Send as typed, without translating') + SEND_KEYS}
       onClick={choose(() => { const form = document.getElementById('h5-translate'); if (form && form.requestSubmit) form.requestSubmit(); })}
     >
       <ListItemIcon><Icon name="send" size={20} /></ListItemIcon><ListItemText>{t('Send as typed, without translating')}</ListItemText>
       <Box component="span" aria-hidden="true" sx={{ ml: 3, color: 'text.secondary', typography: 'body2' }}>{SEND_KEYS.trim().replace(/^\(|\)$/g, '')}</Box>
     </MenuItem>,
   );
-  if (column && !pointer) {
-    menuItems.push(
-      <MenuItem key="keyboard" {...item} id="h5-more-keyboard" role="menuitemcheckbox" aria-checked={Boolean(state.osk)} selected={Boolean(state.osk)} onClick={choose(() => ui.actions.key({ action: 'keyboard' }))}>
-        <ListItemIcon><Icon name="terminalKeyboard" size={20} /></ListItemIcon><ListItemText>{t('Terminal keyboard')}</ListItemText>
-      </MenuItem>,
-    );
-  }
   return (
     <Box
-      ref={ref} className={column ? 'h5-row-tools' : `h5-actions h5-tools-${mode}`} id="h5-actions" role="toolbar" aria-label={t('Input')}
+      ref={ref} className={`h5-actions h5-tools-${mode}`} id="h5-actions" role="toolbar" aria-label={t('Input')}
       onMouseDown={event => { if (event.target.closest('button, label')) event.preventDefault(); }}
-      sx={column ? { display: 'none', alignItems: 'center', gap: 0.5, flex: '0 0 auto' }
-        : single ? { display: 'flex', alignItems: 'center', gap: 0.5, flex: '0 0 auto' }
-          : { display: 'flex', alignItems: 'center', px: 0.5, py: 0.25, borderTop: 1, borderColor: 'divider' }}
+      sx={single ? { display: 'flex', alignItems: 'center', gap: 0.5, flex: '0 0 auto' }
+        : { display: 'flex', alignItems: 'center', px: 0.5, py: 0.25, borderTop: 1, borderColor: 'divider' }}
     >
       {phone ? keyboard('keyboard', 'terminal', 'Terminal keyboard') : null}
       {phone ? keyboard('draft', 'draft', 'Draft keyboard') : null}
@@ -891,26 +820,23 @@ function CompactTools({ state, ui, onMenu, menu = false, pointer, mode = 'column
       {single && !narrow ? commandsButton : null}
       {phone || (single && !narrow) ? docsButton : null}
       {/* Recent sessions: the session switcher (Switcher.jsx); a press while it is open switches to its selected row. */}
-      {column ? null : (
-        <IconButton
-          id="h5-cycle" data-action="cycle" sx={look} {...named(recent)} aria-haspopup="dialog" aria-expanded={switcherOpen ? 'true' : 'false'}
-          aria-controls={switcherOpen ? 'h5-switcher' : undefined} onClick={() => ui.actions.pressSwitcher()}
-        ><Icon name="cycleSessions" size={size} /></IconButton>
-      )}
+      <IconButton
+        id="h5-cycle" data-action="cycle" sx={look} {...named(recent)} aria-haspopup="dialog" aria-expanded={switcherOpen ? 'true' : 'false'}
+        aria-controls={switcherOpen ? 'h5-switcher' : undefined} onClick={() => ui.actions.pressSwitcher()}
+      ><Icon name="cycleSessions" size={size} /></IconButton>
       {phone ? null : (
         <IconButton
           id="h5-more" data-action="more" sx={look} {...named(more)} aria-haspopup="menu" aria-expanded={anchor ? 'true' : 'false'} aria-controls={anchor ? 'h5-more-menu' : undefined}
           onClick={event => setAnchor(anchor ? null : event.currentTarget)}
         >
-          {column ? <Badge className="h5-more-badge" badgeContent={active} max={99} color="primary" invisible={!active} overlap="rectangular" sx={BADGE}><Icon name="taskMore" size={20} /></Badge> : <Icon name="taskMore" size={20} />}
+          <Icon name="taskMore" size={20} />
         </IconButton>
       )}
       {phone ? null : (
         <Button
           id="h5-translate-button" type="button" variant="contained" disabled={state.translating} title={t('Translate to English and send') + TRANSLATE_KEYS} aria-label={t('Translate and send')}
           startIcon={<Icon name="send" size={16} />}
-          sx={single ? { flex: '0 0 auto', height: 40, minWidth: 0, px: 2.5, ml: 0.5, [TOUCH]: { height: 44 } }
-            : { flex: '0 0 auto', height: 36, minWidth: 0, px: 1.5, borderRadius: '18px', fontSize: 13, [TOUCH]: { height: 44, borderRadius: '22px' } }}
+          sx={{ flex: '0 0 auto', height: 40, minWidth: 0, px: 2.5, ml: 0.5, [TOUCH]: { height: 44 } }}
         >{t('Send')}</Button>
       )}
       {phone ? null : (
@@ -924,22 +850,9 @@ function CompactTools({ state, ui, onMenu, menu = false, pointer, mode = 'column
   );
 }
 
-// The "Draft" tag and the first line of an unsent draft, over the draft box of a column that is not the focused one (the draft itself stays in the
-// textarea; h5.js publishes its one-line form as `state.draftPeek` in pane mode). A press goes through to the textarea.
-function DraftPeek({ ui }) {
-  const text = useStore(ui, state => (state.paneFocused ? '' : state.draftPeek || ''));
-  if (!text) return null;
-  return (
-    <Box className="h5-draft-peek" id="h5-draft-peek" aria-hidden="true" sx={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', gap: 1, px: 1.5, pointerEvents: 'none', overflow: 'hidden' }}>
-      <Pill className="h5-draft-tag" label={t('Draft')} tone="primary" sx={{ flex: '0 0 auto', height: 18, px: 0.75, borderRadius: 1, fontSize: 11, fontWeight: 500 }} />
-      <Box component="span" className="h5-draft-peek-text" translate="no" sx={{ flex: '1 1 auto', minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', color: 'text.secondary', typography: 'body2' }}>{text}</Box>
-    </Box>
-  );
-}
-
 // Where the box's draft came from (`state.draftNote`, h5.js "Drafts that follow their session"; docs/design/continue-and-drafts.md): "Draft from your
 // computer · 5 min ago" over a draft taken from another device, or the text button "Use the draft from your computer" when this box kept its own text.
-// Touch: the first line of the shown box (hidden with it). A row (a computer, a column): just above the box, over the terminal's last line, like the
+// Touch: the first line of the shown box (hidden with it). A row (a computer): just above the box, over the terminal's last line, like the
 // box growing upward.
 function DraftNote({ ui, row }) {
   const note = useStore(ui, state => state.draftNote || null);
@@ -967,7 +880,7 @@ function DraftNote({ ui, row }) {
 // only, no timer); the text stays in the textarea. Only the CSS changes, so the textarea is never remounted.
 // The box reserves nothing in the page layout there: all of its height is `--h5-bar-extra`, set by h5.js on `#h5-bottom`, pulled back by a negative top
 // margin, so it grows upward OVER the terminal and the terminal box never changes size (no fit, no PTY resize); h5.js moves the terminal instead.
-// Computer (`single`) and a column (`compact`): the box is always shown in the row and grows upward out of it (`COMPACT_BOX`).
+// Computer (`single`): the box is always shown in the row and grows upward out of it (`SINGLE_BOX`).
 const COLLAPSED = { maxHeight: 0, overflow: 'hidden', m: 0, p: 0, border: 0 };
 const SHOWN = { maxHeight: 'none', overflow: 'visible', px: 1, py: 1 };
 const DRAFT_ON = {
@@ -977,27 +890,24 @@ const DRAFT_ON = {
 };
 // The draft box takes anything: no length cap, no character filter, and it stays editable while a translation runs (only the send buttons wait).
 // The keyboard settings are the platform defaults (Enter is a new line), so the user's own keyboard, IME, autocorrect and dictation work as usual.
-export function TranslateBar({ state, pointer = false, compact = false, single = false, ui = null }) {
-  const row = compact || single;
+export function TranslateBar({ state, pointer = false, single = false, ui = null }) {
+  const row = single;
   const input = (
     <OutlinedInput
       id="h5-translate-input" className={`h5-translate-input${state.translating ? ' translating' : ''}`} fullWidth size="small" inputComponent="textarea"
       placeholder={t('Chinese → English, then send')}
       inputProps={{ rows: 1, enterKeyHint: 'enter', 'aria-label': t('Chinese input, translated to English and sent to the terminal'), style: { resize: 'none' } }}
-      sx={single ? SINGLE_INPUT : compact ? COMPACT_INPUT : PHONE_INPUT}
+      sx={single ? SINGLE_INPUT : PHONE_INPUT}
     />
   );
   return (
     <Box
       component="form" className={`h5-translate${state.translating ? ' translating' : ''}`} id="h5-translate" autoComplete="off"
       onMouseDown={event => { if (event.target.closest('button')) event.preventDefault(); }}
-      // A column: the focus coming into the draft box (a click, Tab) makes it the focused column at once (pane.mjs `paneUse`).
-      onFocus={compact && ui && ui.actions.paneUse ? () => ui.actions.paneUse() : undefined}
-      sx={single ? SINGLE_BOX : compact ? COMPACT_BOX : { position: 'relative', ...COLLAPSED }}
+      sx={single ? SINGLE_BOX : { position: 'relative', ...COLLAPSED }}
     >
       {ui ? <DraftNote ui={ui} row={row} /> : null}
       <DraftRow state={state} input={input} row={row} />
-      {compact && ui ? <DraftPeek ui={ui} /> : null}
     </Box>
   );
 }
@@ -1005,7 +915,7 @@ export function TranslateBar({ state, pointer = false, compact = false, single =
 // field of several lines grows upward and the buttons do not move: a secondary "Send as is" (a 44px icon button; the form's submit, as Option/Alt+Enter)
 // and the primary "Send" (translate, then send; Enter from a hardware keyboard). The actions are hidden with the box (`display: none` until `DRAFT_ON`,
 // so they are never tabbed to while hidden).
-// A row of its own (`row`: a computer, a column) has its send actions elsewhere; the wrapper is still there (`display: contents`), so a change of the
+// A row of its own (`row`: a computer) has its send actions elsewhere; the wrapper is still there (`display: contents`), so a change of the
 // input mode never remounts the textarea that h5.js and voice-input.js hold.
 function DraftRow({ state, input, row }) {
   return (
@@ -1035,25 +945,12 @@ const PHONE_INPUT = {
   '& textarea': { px: 1.5, py: '10px', lineHeight: '24px' },
   '&:not(.Mui-focused) fieldset': { borderColor: 'transparent' },
 };
-// The draft box of a column (CompactBottom): a 36px pill (44px in touch input mode) that takes the free width of the row; a 2px primary ring while
-// it has the focus. In a column that is not the focused one it is quieter (a fainter surface and hint), and an unsent draft shows as DraftPeek.
-// It grows upward from the row's bottom line with its text (h5.js `autosize`), over the terminal.
-const COMPACT_BOX = {
-  position: 'relative', flex: '1 1 auto', minWidth: 0, alignSelf: 'flex-end', display: 'flex', flexDirection: 'column', borderRadius: '18px', [TOUCH]: { borderRadius: '22px' },
-  bgcolor: 'action.hover', '&:focus-within': { boxShadow: theme => `0 0 0 2px ${theme.palette.primary.main}` },
-  '#h5-bottom:not([data-focused]) &': { bgcolor: theme => alpha(theme.palette.text.primary, 0.05) },
-  '#h5-bottom:not([data-focused]) & textarea::placeholder': { color: 'text.disabled', opacity: 1 },
-  '&:has(.h5-draft-peek) textarea': { opacity: 0 }, // the draft is drawn by DraftPeek instead
-};
-const COMPACT_INPUT = {
-  alignItems: 'flex-end', p: 0, fontSize: 14, bgcolor: 'transparent', borderRadius: 'inherit', minHeight: 36, [TOUCH]: { minHeight: 44 },
-  '& textarea': { px: 1.5, py: '8px', height: '20px', lineHeight: '20px', [TOUCH]: { py: '12px' } },
-  '& fieldset': { borderColor: 'transparent' }, '&:hover fieldset, &.Mui-focused fieldset': { borderColor: 'transparent' },
-};
-// The draft box of the computer row: the column's box at the row's 40px with 8px corners (the theme's), body2 text. Its surface is opaque (the hover
-// overlay over the paper colour), so a draft of several lines that grows over the terminal and the row's divider hides what is under it.
+// The draft box of the computer row: 40px high with 8px corners (the theme's), body2 text, a 2px primary ring while it has the focus. It grows upward from the
+// row's bottom line with its text (h5.js `autosize`), over the terminal. Its surface is opaque (the hover overlay over the paper colour), so a draft of several
+// lines that grows over the terminal and the row's divider hides what is under it.
 const SINGLE_BOX = {
-  ...COMPACT_BOX, borderRadius: 2, [TOUCH]: { borderRadius: 2 },
+  position: 'relative', flex: '1 1 auto', minWidth: 0, alignSelf: 'flex-end', display: 'flex', flexDirection: 'column', borderRadius: 2, [TOUCH]: { borderRadius: 2 },
+  '&:focus-within': { boxShadow: theme => `0 0 0 2px ${theme.palette.primary.main}` },
   bgcolor: 'background.paper', backgroundImage: theme => { const tint = alpha(theme.palette.text.primary, 0.05 + theme.palette.action.hoverOpacity); return `linear-gradient(${tint}, ${tint})`; },
 };
 const SINGLE_INPUT = {

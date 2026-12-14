@@ -62,10 +62,9 @@ test('which session opens at start: the first usable recent entry, else the next
   assert.deepEqual(R.chooseStart({ own }), { entry: own[0], via: 'own' }, 'an empty list falls back at once');
 });
 
-test('the rule applies to a plain start only: a deep link and a pane keep their own target', () => {
+test('the rule applies to a plain start only: a deep link keeps its own target', () => {
   assert.equal(R.startsFromRecent({}), true);
   assert.equal(R.startsFromRecent({ deepLink: true }), false);
-  assert.equal(R.startsFromRecent({ pane: true }), false);
 });
 
 test('the one switch: when the server\'s first entry differs, only before any key or tap, within the window, once', () => {

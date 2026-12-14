@@ -4,7 +4,7 @@
 // hidden or left. No text is read: the beat names the surface, the kind of the shown session and engine-neutral ids.
 // - Several tabs: only the one with the newest activity beats (a BroadcastChannel carries each tab's last activity), and never a hidden one.
 // - A batch the server refuses (the switch was turned off elsewhere) turns `state.usageTimeRecording` off; while it is off nothing is queued or sent.
-import { ACTIVITY, MESSAGE, STEP_MS, beatOf, clientOf, flushDue, isActive, isOwner, takeBatch } from './usage-beats.mjs';
+import { ACTIVITY, STEP_MS, beatOf, clientOf, flushDue, isActive, isOwner, takeBatch } from './usage-beats.mjs';
 
 const CHANNEL = 't-agent-usage-time';
 
@@ -12,9 +12,6 @@ export function startSender(ui, { doc = document, win = window, url = '/api/usag
   let last = before;
   const hear = () => { last = now(); };
   for (const type of ACTIVITY) doc.addEventListener(type, hear, { capture: true, passive: true });
-  win.addEventListener('message', event => {
-    if (event.origin === win.location.origin && event.data && event.data.type === MESSAGE) hear();
-  });
   // The other tabs of this browser: their newest activity, so only one tab counts.
   const id = `${now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
   const others = {};

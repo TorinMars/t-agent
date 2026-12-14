@@ -36,7 +36,6 @@ async function openPage(browser, { viewport, touch = true, pins = ['learn'], see
   const db = { off: new Set(off), pins: [...pins], seeded };
   page.on('pageerror', error => pageErrors.push(error.message));
   await page.addInitScript(([pinned, seen]) => {
-    localStorage.setItem('h5-columns', JSON.stringify({ on: false }));
     if (seen && !localStorage.getItem('h5-apps-known')) localStorage.setItem('h5-apps-known', JSON.stringify(Object.fromEntries(seen.map(id => [id, 5]))));
     if (pinned && !localStorage.getItem('h5-apps-pinned')) localStorage.setItem('h5-apps-pinned', pinned);
     window.sockets = [];

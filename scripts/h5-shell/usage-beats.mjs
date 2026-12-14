@@ -11,10 +11,8 @@ export const STEP_MS = 15 * 1000; // one beat per step while active
 export const STEP_S = 15;
 export const BATCH_MAX = 40; // beats in one request at most (the server refuses more)
 export const FLUSH_MS = 2 * 60 * 1000; // a batch goes this long after its first beat (8 beats), or at once when it is full
-// The events that count as activity, and the message a pane sends its top page (usage-time.mjs keeps the same two, so the first screen does not
-// import this module and the sender chunk stays apart from it).
+// The events that count as activity (usage-time.mjs keeps the same list, so the first screen does not import this module and the sender chunk stays apart from it).
 export const ACTIVITY = ['keydown', 'pointerdown', 'pointermove', 'touchstart', 'wheel'];
-export const MESSAGE = 't-agent-activity';
 // The surfaces come from the registry (each entry's `surface`, then 'other'), so an app is counted without editing this file ("Usage decides" in docs/design/apps-and-navigation.md).
 export const SURFACES = REGISTRY_SURFACES;
 const KINDS = new Set(['claude', 'notebook']);

@@ -241,13 +241,39 @@ test('--sequential: the two phases never overlap, no unit file runs while a brow
 // A marker file per running unit file: a browser script that finds one knows that it runs beside a unit file.
 const marking = (lock, name, ms) => `const fs = require('fs'); const f = ${JSON.stringify(path.join(lock, name))}; fs.writeFileSync(f, ''); require('node:test')('u', async () => { await new Promise(r => setTimeout(r, ${ms})); fs.rmSync(f); });\n`;
 
+// Fixtures that prove an overlap with files instead of time windows (a loaded machine starts a process late, so a fixed
+// window can be over before the other process starts). The generous bound only turns a run that never overlaps into a
+// failure with a message, instead of a hang.
+const HANDSHAKE_MS = 20000;
+// A unit file: writes its marker, stays alive until the browser script has written `saw`, then removes its marker.
+const handshakeUnit = (lock, name) => `const fs = require('fs'); const path = require('path'); const lock = ${JSON.stringify(lock)};
+fs.writeFileSync(path.join(lock, ${JSON.stringify(name)}), '');
+require('node:test')('u', async () => {
+  const end = Date.now() + ${HANDSHAKE_MS};
+  while (!fs.existsSync(path.join(lock, 'saw'))) {
+    if (Date.now() > end) throw new Error('the browser script never ran beside this unit file');
+    await new Promise(r => setTimeout(r, 20));
+  }
+  fs.rmSync(path.join(lock, ${JSON.stringify(name)}));
+});\n`;
+// A browser script: waits until the markers of all the named unit files exist (they are alive at that moment), then writes `saw`.
+const handshakeBrowser = (lock, names) => `const fs = require('fs'); const path = require('path'); const lock = ${JSON.stringify(lock)};
+(async () => {
+  const end = Date.now() + ${HANDSHAKE_MS};
+  while (!${JSON.stringify(names)}.every(n => fs.existsSync(path.join(lock, n)))) {
+    if (Date.now() > end) { console.error('the unit files never ran beside the browser script'); process.exit(1); }
+    await new Promise(r => setTimeout(r, 20));
+  }
+  fs.writeFileSync(path.join(lock, 'saw'), 'overlap');
+})();\n`;
+
 test('unit tests and browser scripts run at the same time by default, within the worker budget and with the slowest first', async () => {
   const lock = fs.mkdtempSync(path.join(os.tmpdir(), 'ta-overlap-'));
   const saw = path.join(lock, 'saw');
   const box = fixture({
-    'test/u1.test.js': marking(lock, 'u1', 1500), 'test/u2.test.js': marking(lock, 'u2', 1500),
-    // Looks for a running unit file for up to 3 s (both start at the same time).
-    'scripts/test-b1-browser.cjs': `const fs = require('fs'); const end = Date.now() + 3000; while (Date.now() < end) { if (fs.readdirSync(${JSON.stringify(lock)}).some(n => n[0] === 'u')) { fs.writeFileSync(${JSON.stringify(saw)}, 'overlap'); break; } }\n`,
+    // Both unit files and the browser script are alive together (2 unit workers and 1 browser worker): each waits for the others by markers.
+    'test/u1.test.js': handshakeUnit(lock, 'u1'), 'test/u2.test.js': handshakeUnit(lock, 'u2'),
+    'scripts/test-b1-browser.cjs': handshakeBrowser(lock, ['u1', 'u2']),
   });
   try {
     const res = await run(box, ['--jobs', '2', '--browser-jobs', '1', '--quiet']);

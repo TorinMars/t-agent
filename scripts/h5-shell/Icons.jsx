@@ -197,6 +197,8 @@ export const DRAWN = {
   fanScroll: 'M9 4h6a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z M7 9h10 M7 12h10 M7 15h10',
   fanHide: 'M3 12s3.5-6 9-6c1.3 0 2.5.3 3.5.8 M21 12s-3.5 6-9 6c-1.3 0-2.5-.3-3.5-.8 M4 4l16 16 M9.7 10.2a3 3 0 0 0 4.1 4.1',
   fanMove: 'M12 3v18 M3 12h18 M9 6l3-3 3 3 M9 18l3 3 3-3 M6 9l-3 3 3 3 M18 9l3 3-3 3',
+  // The drag strip of the input block's open box (Terminal.jsx `InputBlockControls`): six dots in two columns. The library has no grip.
+  grip: 'M9 6.5h.01 M15 6.5h.01 M9 12h.01 M15 12h.01 M9 17.5h.01 M15 17.5h.01',
 };
 
 export function Icon({ name, size = 24 }) {

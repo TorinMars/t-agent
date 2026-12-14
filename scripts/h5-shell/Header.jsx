@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import AppBar from '@mui/material/AppBar';
 import Badge from '@mui/material/Badge';
 import { usePulse } from './motion.mjs';
@@ -25,6 +25,7 @@ import { shallowEqual } from './store.mjs';
 import { countRender, useStore } from './use-store.mjs';
 import { localGet, localSet } from './local-keys.mjs';
 import { fanOn, handleShown, setFanOn, setHandleShown } from './handle-options.mjs';
+import { blockEnabled, setBlockEnabled, subscribe as subscribeBlock } from './input-block-state.mjs';
 import { openVscode, openWorkflowRun } from './lazy-screens.jsx';
 import { BackendBadge } from './BackendBadge.jsx';
 import { backendSwitchOpen } from './BackendSwitch.jsx';
@@ -59,6 +60,22 @@ function WorkflowRunRow({ ui, remember, onChosen }) {
     <MenuItem id="h5-header-workflow" aria-haspopup="dialog" onClick={() => { onChosen(); openWorkflowRun(ui, { session: ui.get().shownTarget }); }} sx={{ minHeight: 44 }}>
       <ListItemIcon><Icon name="play" size={20} /></ListItemIcon>
       <ListItemText>{t('Run browser workflow…')}</ListItemText>
+    </MenuItem>
+  );
+}
+
+// "Input block on the left edge" (`#h5-input-block`), a switch in its row next to the mouse ball's: this device's choice (browser storage `h5-input-block`, input-block-state.mjs)
+// whether a Claude terminal on a computer has the draft input bar as a small block on the left edge instead of the bar at the bottom ("The input block on the left edge"
+// in docs/design/page-terminal-and-bottom-bar.md). Shown while a terminal is shown and the input is a mouse (the block exists only there); a tap flips it and the menu stays.
+function InputBlockRow({ ui, remember }) {
+  const pointer = useStore(ui, state => state.input === 'pointer');
+  const on = useSyncExternalStore(subscribeBlock, blockEnabled, () => true);
+  if (!remember || !pointer) return null;
+  return (
+    <MenuItem id="h5-input-block" role="menuitemcheckbox" aria-checked={on} sx={SWITCH_ROW} onClick={() => setBlockEnabled(!on)}>
+      <ListItemIcon><Icon name="treeChevron" size={20} /></ListItemIcon>
+      <ListItemText primary={t('Input block on the left edge')} secondary={t('Off: the input bar stays at the bottom. On: in a Claude terminal it is a small block on the left edge.')} />
+      <Box component="span" aria-hidden="true" data-on={on || undefined} sx={SWITCH} />
     </MenuItem>
   );
 }
@@ -351,6 +368,7 @@ function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, rememb
             <Box component="span" aria-hidden="true" data-on={program || undefined} sx={SWITCH} />
           </MenuItem>
         ) : null}
+        <InputBlockRow ui={ui} remember={remember} />
         {remember ? (
           <MenuItem id="h5-mouse-handle-shown" role="menuitemcheckbox" aria-checked={handle.shown} sx={SWITCH_ROW}
             onClick={() => { setHandleShown(!handle.shown); setHandle({ ...handle, shown: !handle.shown }); }}>

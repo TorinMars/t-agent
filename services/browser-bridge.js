@@ -96,6 +96,8 @@ const METHODS = Object.freeze([
   'downloads.list', 'downloads.wait',
   // Added in extension 1.3.0 ("Keys, typing, pasting and focus" in docs/design/browser-extension.md).
   'input.paste',
+  // Added in extension 1.4.0 ("Marks" in docs/design/browser-extension.md): a line in the running recording of a tab.
+  'record.mark',
 ]);
 // Options newer than the method itself: param -> [the feature the extension must list in its hello, the tcli flag]. An extension before
 // 1.0.4 sends no `features` and would ignore these params silently, so command() refuses them with UNKNOWN_METHOD and a message to reload
@@ -735,7 +737,7 @@ function createBrowserBridge({
     // A command of a terminal that names no tab goes to the tab that terminal used last (that the care still has), not to whatever the extension
     // would pick ("Tab ownership" in docs/design/browser-extension.md). Only when the terminal has none is no tab sent.
     const terminal = context && context.task_id !== undefined && context.task_id !== null && context.terminal_id ? context : null;
-    const implicit = !NO_TAB_METHODS.has(method) && rest.tab_id === undefined && !(method === 'record.stop' && rest.recording_id !== undefined) && conn.features.has('close.auto');
+    const implicit = !NO_TAB_METHODS.has(method) && rest.tab_id === undefined && !((method === 'record.stop' || method === 'record.mark') && rest.recording_id !== undefined) && conn.features.has('close.auto');
     let prior = implicit && terminal ? care.lastTabOf(conn.browserId, terminal) : null;
     // The terminal's last tab was let go of because the person used it a moment ago: the extension names that (TAB_RELEASED) instead of "no tab".
     if (prior === null && implicit && terminal && conn.features.has('tab.released')) {

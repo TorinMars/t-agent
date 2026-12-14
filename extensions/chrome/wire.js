@@ -66,6 +66,7 @@ export const PANEL = Object.freeze({
   MODE: 'panel.mode', // 1.2.0
   ANSWER: 'panel.answer', // 1.2.0
   REVEAL: 'panel.reveal', // 1.2.0
+  MARK: 'panel.mark', // 1.4.0
 });
 export const PILL = Object.freeze({ STOP: 'pill.stop', RESUME: 'pill.resume', REVIEW: 'pill.review' });
 export const CROSSING_ANSWERS = Object.freeze(['take_back', 'go_back', 'allow_once', 'allow_handover']);

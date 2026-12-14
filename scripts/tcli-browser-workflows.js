@@ -74,7 +74,9 @@ function createWorkflowCommands(h, tools, deps = {}) {
     const marks = [];
     if (step.submit || step.submits) marks.push('submits the form');
     if (step.expect_url) marks.push(`then the page is ${oneLine(step.expect_url, 100)}`);
-    return `${String(index + 1).padStart(2)} ${oneLine((texts && texts[index]) || step.do, 160)}${marks.length ? `  (${marks.join('; ')})` : ''}`;
+    // The title a mark gave the step (`note`; a manual step's note is its instruction and is in its sentence).
+    const title = step.note && step.do !== 'manual' ? `[${oneLine(step.note, 60)}] ` : '';
+    return `${String(index + 1).padStart(2)} ${title}${oneLine((texts && texts[index]) || step.do, 160)}${marks.length ? `  (${marks.join('; ')})` : ''}`;
   });
 
   // ── list, show, make, save, rm, runs ──
@@ -104,6 +106,7 @@ function createWorkflowCommands(h, tools, deps = {}) {
       ];
       if (workflow.description) lines.push(oneLine(workflow.description, 300));
       lines.push('Steps:', ...stepRows(workflow, answer.texts));
+      for (const warning of workflow.warnings || []) lines.push(`Warning: ${oneLine(warning, 300)}`);
       lines.push(workflow.vars && workflow.vars.length ? `Inputs: ${inputsText(workflow.vars)}` : 'Inputs: none');
       lines.push(runs.length ? 'Last runs:' : 'Last runs: none yet', ...runs.slice(0, 3).map(run => `  ${runLine(run)}`));
       ctx.out(lines.join('\n'));

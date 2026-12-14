@@ -52,7 +52,7 @@ function h(tag, props, ...kids) {
 
 // ---------- state ----------
 let state = null, port = null, windowId = null, lastJson = '';
-const ui = { list: false, override: null, overrideId: null, search: '', selected: null, error: null, busy: false, asked: false, interrupted: new Set(), tabId: null, mode: null, modeChange: false, answerBusy: null, tick: null };
+const ui = { list: false, override: null, overrideId: null, search: '', selected: null, error: null, busy: false, asked: false, interrupted: new Set(), tabId: null, mode: null, modeChange: false, answerBusy: null, tick: null, marking: null, markText: '', marked: null };
 
 function errText(res) {
   const e = res && res.error;
@@ -571,12 +571,38 @@ function siteNames(tab) {
   return els;
 }
 
+// While the tab records ("Marks" in docs/design/browser-extension.md): a button that asks for one line and adds it to the recording as a mark.
+function markCard(tab) {
+  const id = tab.tab_id;
+  if (!ui.marking || ui.marking !== id) {
+    return card('', h('div', { class: 'row' }, h('span', { class: 'grow' }, h('b', null, 'Recording'), ' ', h('span', { class: 'muted' }, ui.marked ? `Marked: ${ui.marked}` : 'A mark names the step you are about to do.')),
+      btn('Mark this step', 'outline', () => { ui.marking = id; ui.marked = null; render(); const box = document.getElementById('mark-text'); if (box) box.focus(); }, { fid: 'mark' })));
+  }
+  const field = h('input', { type: 'text', id: 'mark-text', 'data-fid': 'mark-text', maxlength: '200', placeholder: 'What is the next step?', 'aria-label': 'Name of the step', autocomplete: 'off', value: ui.markText || '',
+    on: {
+      input: e => { ui.markText = e.target.value; },
+      keydown: e => { if (e.key === 'Enter') { e.preventDefault(); submitMark(id); } else if (e.key === 'Escape') { ui.marking = null; ui.markText = ''; render(); } },
+    } });
+  return card('', h('div', { class: 'hl' }, 'Mark this step'), field,
+    h('div', { class: 'buttons', style: 'margin-top:8px' }, btn('Cancel', 'outline', () => { ui.marking = null; ui.markText = ''; render(); }, { fid: 'mark-cancel' }),
+      btn('Add mark', 'primary', () => submitMark(id), { fid: 'mark-add' })));
+}
+async function submitMark(id) {
+  const text = String(ui.markText || '').trim();
+  if (!text) return;
+  const res = await send({ type: PANEL.MARK, tab_id: id, text });
+  if (res.error) return;
+  ui.marked = text.slice(0, 60);
+  ui.marking = null;
+  ui.markText = '';
+  render();
+}
 function tabView(tab) {
   if (!tab) return [h('div', { class: 'empty' }, h('div', { class: 'big' }, 'No page is open in this window'), h('div', { class: 'intro' }, 'Open a page to hand it to an agent session.'))];
   if (tab.crossing) return crossingView(tab);
   if (tab.approval) return approvalView(tab);
-  if (tab.kind === 'yours') return yoursView(tab);
-  return handedView(tab);
+  const out = tab.kind === 'yours' ? yoursView(tab) : handedView(tab);
+  return tab.recording ? [out[0], markCard(tab), ...out.slice(1)] : out;
 }
 
 // ---------- A5: all tabs ----------

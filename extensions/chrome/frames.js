@@ -12,15 +12,22 @@ export const FRAME = {
   maxBytes: 512 * 1024, // one picture (the server refuses larger ones)
   totalBytes: 50 * 1024 * 1024, // all pictures of a recording
   delayMs: 400, // after an action, for the page to react
+  menuGapMs: 400, // a picture because a menu or dialog appeared comes at most this often
   navDelayMs: 700, // after an address change
   settleMs: 5000, // waiting at most this long for the command to end and the page to load
   timeoutMs: 3000, // a tab that draws no picture in this time is skipped
   pad: 4, // CSS pixels around each masked part
 };
 
-// Whether an item gets a picture after it: every action of a tcli command (source 'agent'), every address change, and the person's clicks and
-// form submits (their typing would make far too many pictures; the click or submit after it shows the result).
-export const frameWorthy = (kind, data) => kind !== 'frame' && kind !== 'tab' && (data?.source === 'agent' || kind === 'nav' || data?.source === 'user' && (kind === 'click' || kind === 'submit'));
+// A DOM change item that lists a menu, a listbox, a menu item or a dialog (by the kind the page recorder gave it, or its role or tag): the
+// picture shows what the person can choose from. Not the first item of a document (`initial`: what the page showed when the recorder started).
+const MENU_ROLE = /^(menu|menubar|menuitem|menuitemcheckbox|menuitemradio|listbox|option|dialog|alertdialog)$/;
+export const menuAppeared = data => !data?.initial && Array.isArray(data?.appeared) && data.appeared.some(a => a && (a.type === 'menu' || a.type === 'dialog' || MENU_ROLE.test(String(a.role || '')) || a.tag === 'menu' || a.tag === 'dialog'));
+
+// Whether an item gets a picture after it: every action of a tcli command (source 'agent'), every address change, the person's clicks and
+// form submits (their typing would make far too many pictures; the click or submit after it shows the result), and a DOM change in which a
+// menu, listbox or dialog appeared (menuAppeared; background.js limits those to one picture per FRAME.menuGapMs).
+export const frameWorthy = (kind, data) => kind !== 'frame' && kind !== 'tab' && (data?.source === 'agent' || kind === 'nav' || data?.source === 'user' && (kind === 'click' || kind === 'submit') || kind === 'dom' && menuAppeared(data));
 
 // Runs in every frame of the tab (chrome.scripting, isolated world; self-contained because it is serialised). The viewport rectangles of what
 // the redaction treats as secret: password fields, fields whose name, id or autocomplete names a secret (the key rule of redact.js), payment

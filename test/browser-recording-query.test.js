@@ -3,7 +3,7 @@
 // per req_id, a request without a response, a response without a request, redirect hops, static files left out, --all and --type, WebSocket frames).
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { parseItemFilter, itemMatches, filterLines, parseRequestOptions, mergeRequests, QueryError } = require('../lib/browser-recording-query');
+const { parseItemFilter, itemMatches, filterLines, parseRequestOptions, mergeRequests, decodePostData, DECODE_MAX_BYTES, QueryError } = require('../lib/browser-recording-query');
 
 const ITEMS = [
   { seq: 1, kind: 'nav', url: 'https://shop.test/' },
@@ -138,4 +138,41 @@ test('mergeRequests: a second response without its request item becomes its own 
   assert.deepEqual(requests.map(entry => [entry.url, entry.status, entry.missing]), [['https://a.test/1', 301, undefined], ['https://a.test/2', 200, 'request']]);
   assert.equal(requests[0].source, 'agent');
   assert.equal(requests[0].redirected_to, 'https://a.test/2');
+});
+
+// --decode of `record requests` ("Reading recordings" in docs/design/tcli.md).
+const bodyOf = (post_data, type) => ({ headers: type ? { 'Content-Type': type } : {}, post_data });
+
+test('decodePostData: a form becomes fields (a repeated name a list), JSON is parsed, a field that is JSON is parsed too', () => {
+  const form = `a=1&b=${encodeURIComponent('two words')}&b=${encodeURIComponent('\u4f60\u597d')}&j=${encodeURIComponent('{"k":[1,{"m":"x"}]}')}`;
+  assert.deepEqual(decodePostData(bodyOf(form, 'application/x-www-form-urlencoded; charset=UTF-8')), { a: '1', b: ['two words', '\u4f60\u597d'], j: { k: [1, { m: 'x' }] } });
+  assert.deepEqual(decodePostData(bodyOf('{"a":1,"b":[true,null,"s"]}', 'application/json')), { a: 1, b: [true, null, 's'] });
+  assert.deepEqual(decodePostData(bodyOf('[1,2]', 'text/plain')), [1, 2], 'a body that looks like JSON is read whatever the type says');
+  assert.deepEqual(decodePostData(bodyOf('x=1&y=2')), { x: '1', y: '2' }, 'and one that looks like a form');
+  assert.deepEqual(decodePostData({ headers: { 'CONTENT-TYPE': 'application/json' }, post_data: '{"a":"b"}' }), { a: 'b' }, 'header names in any case');
+});
+
+test('decodePostData: nested JSON strings stop at depth 4, plain strings that only look like JSON stay', () => {
+  const wrap = inner => JSON.stringify({ n: inner });
+  const deep = wrap(wrap(wrap(wrap(wrap('end')))));
+  const value = decodePostData(bodyOf(deep, 'application/json'));
+  assert.equal(typeof value.n.n.n.n, 'string', 'the fifth object stays text');
+  assert.deepEqual(JSON.parse(value.n.n.n.n), { n: 'end' });
+  assert.deepEqual(decodePostData(bodyOf('{"a":"{not json","b":"[1,"}', 'application/json')), { a: '{not json', b: '[1,' });
+});
+
+test('decodePostData: every long string is cut by bytes, the default limit holds, a cut does not split a character', () => {
+  const long = 'z'.repeat(60);
+  assert.deepEqual(decodePostData(bodyOf(JSON.stringify({ long, short: 'ok' }), 'application/json'), 10), { long: `${'z'.repeat(10)}\u2026 (60 bytes)`, short: 'ok' });
+  const cut = decodePostData(bodyOf(JSON.stringify({ t: '\u4f60'.repeat(10) }), 'application/json'), 7).t;
+  assert.equal(cut, `\u4f60\u4f60\u2026 (30 bytes)`, '7 bytes hold two 3-byte characters');
+  assert.equal(DECODE_MAX_BYTES, 2000);
+  assert.equal(decodePostData(bodyOf(JSON.stringify({ t: 'q'.repeat(3000) }), 'application/json')).t, `${'q'.repeat(2000)}\u2026 (3000 bytes)`);
+});
+
+test('decodePostData: a body that cannot be read, an empty one or none gives undefined; a secret key is hidden once more', () => {
+  for (const request of [bodyOf('just some words', 'text/plain'), bodyOf('{"a":', 'application/json'), bodyOf('   ', 'application/json'), bodyOf('', ''), { headers: {} }, {}, null, bodyOf('a=1&b=2 x=3', 'text/plain')]) assert.equal(decodePostData(request), undefined, JSON.stringify(request));
+  const hidden = decodePostData(bodyOf(JSON.stringify({ user: 'ann', api_key: 'k-1234567' }), 'application/json'));
+  assert.equal(hidden.user, 'ann');
+  assert.ok(!JSON.stringify(hidden).includes('k-1234567'));
 });

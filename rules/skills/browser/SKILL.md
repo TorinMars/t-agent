@@ -18,7 +18,7 @@ ${TA_TCLI:+node} "${TA_TCLI:-tcli}" browser help
 ```
 
 - Inside a T-Agent terminal `TA_TCLI` is set. Outside one the call is refused (exit `2`): tell the user.
-- Shell variables do not survive between calls: write the full command each time. `127`: not found; say so once.
+- Shell variables do not survive between calls: write the full command. `127`: not found; say so once.
 
 ## Before the first command
 
@@ -47,8 +47,8 @@ ${TA_TCLI:+node} "${TA_TCLI:-tcli}" browser help
 1. `browser snapshot` (one line per element: `e12 button "Sign in"`), then act on refs: `click e12`, `type e7 'red shoes' --submit`.
 2. After a change to the page, `snapshot` again (`--diff` shows what changed). `REF_NOT_FOUND`: the ref is stale, take a new snapshot.
 3. When content loads late, `wait` (`--text`, `--selector`, `--idle 1000`) instead of sleeping.
-4. Prefer `snapshot --text` or `--selector` over `--html` (large). `shot` when layout matters.
-5. To learn a site's API, record the task done once, read the XHR / Fetch requests, then call them with `fetch` from the page (it carries the user's cookies). Read a recording in parts (`record requests`, `record items --kind ...`).
+4. Prefer `snapshot --text` or `--selector` over `--html`. `shot` when layout matters.
+5. To learn a site's API, record the task done once, read the XHR / Fetch requests, then call them with `fetch` from the page (it carries the user's cookies). Read a recording in parts (`record requests --decode`, `record items --kind ...`).
 
 ## Write it down: the site entry
 
@@ -66,7 +66,7 @@ To remember a task or do a recorded one again, make a workflow (`workflow make <
 | `actions` | you click, type, press, paste, select, fill, check, drag, upload, wait or meet a dialog; targets, refs |
 | `read` | you snapshot, query, `eval`, take a `shot` or read the `console` |
 | `network` | you capture requests (`net`), call `fetch`, or look for a site's API |
-| `record` | you record a session (`--record`, `--frames`), read or export one |
+| `record` | you record a session (`--record`, `--frames`, `mark`), read or export one |
 | `downloads` | a click starts a download |
 | `workflow` | you make or run a workflow, or a run stops |
 | `panel` | pages handed over, Stop, Take back, a site question |
@@ -79,7 +79,7 @@ To remember a task or do a recorded one again, make a workflow (`workflow make <
 - `status`, `tabs`, `open`, `close`, `go`, `back`, `forward`, `reload`, `activate`: tabs.
 - `snapshot`, `query`, `eval`, `shot`, `console`: read the page.
 - `click`, `type`, `press`, `paste`, `hover`, `scroll`, `select`, `fill`, `check`, `drag`, `upload`, `wait`, `dialog`: act on it.
-- `net start|stop|list|get`, `fetch`: requests. `record start|stop|list|show|items|requests|export|rm`: recordings.
+- `net start|stop|list|get`, `fetch`: requests. `record start|stop|mark|list|show|items|requests|export|rm`: recordings.
 - `download wait|list|get`: downloaded files. `workflow list|show|make|save|rm|run|runs|schema`: recorded tasks. `tcli site list|show|save|edit|rm|search|schema`: the library.
 
 A `<target>` is a ref (`e12`), `css:<selector>`, `text:<visible text>` or `x,y`. Every command takes `--tab T`, `--browser B`, `--timeout MS`, `--json`.

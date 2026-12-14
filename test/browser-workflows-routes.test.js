@@ -229,7 +229,7 @@ test('relay: make saves, dry_run saves nothing, and the converter gets the right
   assert.deepEqual(dry.body.texts, ['T:go']);
   assert.deepEqual(dry.body.warnings, [{ code: 'OTHER_TABS', message: 'x' }]);
   assert.equal(store.calls.filter(entry => entry[0] === 'save').length, 0);
-  assert.deepEqual(seen.lines.map(item => item.kind), ['nav', 'click', 'input'], 'only the kinds that make steps, in order');
+  assert.deepEqual(seen.lines.map(item => item.kind), ['nav', 'click', 'input', 'request'], 'the kinds that make steps and the ones it reads for its notes (marks, pastes, requests, text changes), in order');
   assert.deepEqual([seen.options.source, seen.options.mainTab], ['all', 5]);
 
   const made = await call(base, 'POST', '/api/tcli/browser/workflows/make', { body: { recording_id: recordingId, name: 'My export', description: 'D', source: 'user' } });
@@ -241,6 +241,28 @@ test('relay: make saves, dry_run saves nothing, and the converter gets the right
   assert.equal(made.body.workflow.source.engine, 'T01');
   assert.equal(seen.options.source, 'user');
   assert.equal(store.calls.filter(entry => entry[0] === 'save').length, 1);
+});
+
+test('relay: marks, pastes, requests and DOM items reach the converter, and the warning about missing input is kept with the workflow', async () => {
+  const warning = { code: 'NO_TEXT_INPUT', message: 'This recording has clicks and a request that saves something, but no typing, key or paste: the replay will click but will not type text' };
+  const { store, deps, recordings, recordingId, seen } = setup({ convertResult: {
+    draft: { name: '', description: '', site: 'acme.example', start_url: 'https://acme.example/', vars: [], steps: [{ id: 's1', do: 'go', url: 'https://acme.example/' }] },
+    warnings: [warning, { code: 'OTHER_TABS', message: 'x' }], stats: {},
+  } });
+  recordings.append(recordingId, [
+    { seq: 5, at: 5, kind: 'mark', tab_id: 5, url: 'https://acme.example/reports', text: 'Open the menu', source: 'agent' },
+    { seq: 6, at: 6, kind: 'paste', tab_id: 5, url: 'https://acme.example/reports', text: 'x' },
+    { seq: 7, at: 7, kind: 'dom', tab_id: 5, url: 'https://acme.example/reports', summary: { added: 1, removed: 0, attrs: 0, text: 2 }, appeared: [] },
+    { seq: 8, at: 8, kind: 'console', tab_id: 5, url: 'https://acme.example/reports' },
+  ]);
+  const base = await relayApp(deps);
+  const made = await call(base, 'POST', '/api/tcli/browser/workflows/make', { body: { recording_id: recordingId, name: 'With warning' } });
+  assert.equal(made.status, 200);
+  assert.deepEqual(seen.lines.map(item => item.kind), ['nav', 'click', 'input', 'request', 'mark', 'paste', 'dom'], 'a console item is not read');
+  assert.deepEqual(made.body.workflow.warnings, [warning.message], 'only this warning stays with the workflow');
+  assert.deepEqual(made.body.warnings.map(item => item.code), ['NO_TEXT_INPUT', 'OTHER_TABS'], 'and every warning is in the answer');
+  const saved = store.calls.filter(entry => entry[0] === 'save').at(-1);
+  assert.deepEqual(saved[1].warnings, [warning.message]);
 });
 
 test('relay: make errors pass through (recording, source, converter, empty draft)', async () => {

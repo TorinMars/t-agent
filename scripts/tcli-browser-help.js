@@ -174,6 +174,10 @@ const RECORD = `tcli browser help record: recordings and reading them
 
 A recording keeps clicks, input, navigation, network and DOM changes. It is kept in T-Agent for 14 days. Actions of
 your own commands have source "agent"; the person's have source "user".
+The person's keyboard is kept too, also inside same-origin iframes (an online editor's input frame, also one added
+later): keys (key, code, modifiers), typed text (an input item with text and editable: true; a run of characters is one
+item), text an input method committed (composition: true), and pastes (kind paste, with its text). Passwords and fields
+named like a secret are never kept. Frames of another origin are outside the recording. Extension 1.4.0 or newer.
 
 Start and stop
   open <url> --record      record from the first load (the page recorder starts before the page loads, so there
@@ -184,6 +188,11 @@ Start and stop
                            T-Agent's usual window behind. After the recording a tab the person used stays theirs;
                            an unused one closes like your other tabs, with its window.
   record start             on a tab that is already open: records from now on (no new window)
+  record mark "<text>"     add a line to the running recording of the terminal's tab (--tab T): "Open the menu",
+                           one line, at most 200 characters. Mark the steps while you teach or watch a task; the
+                           person can also press "Mark this step" in the side panel. A mark is an item of kind mark
+                           (record items --kind mark); workflow make starts a new step at each mark and uses its text
+                           as the title of that step. Extension 1.4.0 or newer.
   record stop [id]         record list | record show <id>
   record rm <id> --yes     delete one for good (ask first, as for any delete)
   Options of record start and open --record:
@@ -192,7 +201,8 @@ Start and stop
     --drop-other-types     and no items for the other types (needs --types)
     --max-body N           cut bodies at N bytes (body_truncated: true, body_bytes = the size before the cut)
     --frames               a small picture after each of your actions and after each click, form submit and page
-                           change of the person (at most 200 by default; --max-frames N, up to 500); password and other
+                           change of the person, and when a menu, listbox or dialog appears (at most 200 by default,
+                           one per 400 ms for menus; --max-frames N, up to 500); password and other
                            secret fields are painted black first, and a picture that cannot be masked is skipped
   Keep recordings small: scripts and styles are most of the size. With --types the other requests stay in the
   recording without bodies (body_omitted: "type").
@@ -207,17 +217,22 @@ Reading one (never read a whole recording: it is large; ask for the part you nee
   record requests <id>     one line per request with its response: r7 POST 201 Fetch 1.2 KB 31ms https://...
     --url U | /regex/i  --status 4xx,5xx  --type XHR,Fetch  --tab T  --limit N  --offset N
     --all                  keep static files (Script, Stylesheet, Image, Font, Media), which are left out
+    --decode               read each request body as fields and values: a form (application/x-www-form-urlencoded)
+                           or JSON body is parsed, and so is a field that is itself a JSON string (up to 4 levels).
+                           Under each line, and in --json as request.post_data_decoded next to post_data. Each
+                           long string is cut at --max-body N bytes (2000 by default). A body that cannot be parsed stays as it is.
     --json | -o file       JSON lines with headers and bodies (secrets redacted)
     "(no response)": the recording ended first; "(request not recorded)": it started before the recording.
   record items <id>        every item as JSON lines (-o file.jsonl to save)
-    --kind K               net (request, response, ws), tab, click, input, change, submit, key, nav, dom,
-                           console, recorder, ... (comma list)
+    --kind K               net (request, response, ws), tab, click, input, change, submit, key, paste, mark, nav,
+                           dom, console, recorder, frame ... (comma list)
     --type T  --source agent|user  --tab T  --url U | /regex/i  --status S (200, 4xx, 400-499)  --limit N  --offset N
   Which to use: record requests for the APIs of a site; record items --kind click,input,submit,nav (--source user for
   what the person did) for the steps of an action; --kind dom,console for what the page showed or complained about.
   A click or input item has nearest: the closest meaningful element (tag, role, aria_label, title, alt, name, text,
-  selector). A dom item lists in appeared the dialogs, alerts, toasts, headings, buttons and links that showed up
-  (texts redacted, at most 20).
+  selector). A dom item lists in appeared the dialogs, menus (menu, listbox, menu items), alerts, toasts, headings,
+  buttons and links that showed up (texts redacted, at most 20); summary.text counts changes of text.
+  An input of an editor has editable: true and text (what was typed); target.frame says which iframe (url, selector).
   record export <id> --html file.html     a replay page of a recording made with --frames: every picture, each step
                            and its time, Previous / Next and the arrow keys; works offline. Share it only with the
                            person. There is no GIF export. --force replaces an existing file.
@@ -329,6 +344,10 @@ Make and keep
     --description D        a sentence for people
     --source user|agent|all   whose actions to use (all)
     --dry-run              show what would be made, save nothing
+  A mark of the recording (record mark) starts a new step and its text is that step's title (shown as [title] in the
+  step list). A recording with clicks and a request that saves something (or changed text) but no typing, key or paste
+  gives the warning "the replay will click but will not type text": it is printed, kept with the workflow and shown by
+  workflow show. Typing into an editor is a type step that adds to the text and does not clear the field first.
   workflow list [--site S]   one line per workflow
   workflow show <id>       the steps in words, the inputs, the last runs; --json is the stored document
   workflow save <file.json>   save a document (an id that exists replaces it); workflow schema prints the format

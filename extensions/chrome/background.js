@@ -33,11 +33,14 @@ import { FEATURE, MSG, REQ, EVENT, PANEL, PILL, CROSSING_ANSWERS, APPROVAL_ANSWE
 // host and since_command_ms, a command that targets it answers TAB_RELEASED, and tabs.list lists it in `released`.
 // 1.3.0 ("Keys, typing, pasting and focus" in docs/design/browser-extension.md): `input.keys` (type --keys), `input.focused` (type --focused),
 // `input.paste` (the method), `snapshot.focus` (the focused element is marked) and `click.expect` (click x,y --expect-text).
+// 1.4.0 ("Recording keyboard input" and "Marks" in docs/design/browser-extension.md): `record.input` (the page recorder also listens inside
+// same-origin iframes and records keys, typed text, pastes and input-method text), `record.mark` (the method: a line the person or the agent
+// adds to a recording) and `record.menu_frames` (a picture of a recording also when a menu, listbox or dialog appears).
 // 1.0.9 ("Tab ownership" in docs/design/browser-extension.md): tab.replaced (chrome.tabs.onReplaced moves everything a tab id carries to the new id),
 // a group change releases a tab only when it really left the "T-Agent" group, TAB_AMBIGUOUS instead of a guess when no tab is named, a close that is
 // checked (TAB_NOT_CLOSED), tab.adopted (an unmanaged tab in T-Agent's own window is adopted) and `unmanaged` in the tabs.list answer.
-export const features = ['open.record', 'record.types', 'record.max_body', 'record.agent_actions', 'record.dom_text', 'open.keep', 'close.auto', 'shot.inactive', 'dialog.answer', 'tab.used', 'reload', 'open.window', 'record.tabs', 'input.drag', 'input.upload', 'input.fill', 'input.check', 'page.dialog', 'shot.zoom', 'shot.annotate', 'snapshot.filter', 'snapshot.diff', 'snapshot.frames', 'snapshot.stable_refs', 'console.filter', 'record.frames', 'tab.replaced', 'tab.adopted', 'tab.unmanaged', 'close.verified', 'tab.released', 'input.keys', 'input.focused', 'input.paste', 'snapshot.focus', 'click.expect', FEATURE.SESSION_BIND, FEATURE.EXT_REQ, FEATURE.TAB_STATE, FEATURE.APPROVAL, ...(DOWNLOAD_METHODS.length ? ['downloads'] : [])];
-export const methods = ['tabs.list', 'tabs.open', 'tabs.close', 'tabs.navigate', 'tabs.activate', 'page.snapshot', 'page.query', 'input.click', 'input.type', 'input.press', 'input.hover', 'input.scroll', 'input.select', 'page.eval', 'page.wait', 'page.screenshot', 'page.console', 'net.start', 'net.stop', 'net.list', 'net.get', 'page.fetch', 'record.start', 'record.stop', 'debug.detach', 'tabs.reveal', 'input.paste', ...ACTION_METHODS, ...DOWNLOAD_METHODS];
+export const features = ['open.record', 'record.types', 'record.max_body', 'record.agent_actions', 'record.dom_text', 'open.keep', 'close.auto', 'shot.inactive', 'dialog.answer', 'tab.used', 'reload', 'open.window', 'record.tabs', 'input.drag', 'input.upload', 'input.fill', 'input.check', 'page.dialog', 'shot.zoom', 'shot.annotate', 'snapshot.filter', 'snapshot.diff', 'snapshot.frames', 'snapshot.stable_refs', 'console.filter', 'record.frames', 'tab.replaced', 'tab.adopted', 'tab.unmanaged', 'close.verified', 'tab.released', 'input.keys', 'input.focused', 'input.paste', 'snapshot.focus', 'click.expect', 'record.input', 'record.mark', 'record.menu_frames', FEATURE.SESSION_BIND, FEATURE.EXT_REQ, FEATURE.TAB_STATE, FEATURE.APPROVAL, ...(DOWNLOAD_METHODS.length ? ['downloads'] : [])];
+export const methods = ['tabs.list', 'tabs.open', 'tabs.close', 'tabs.navigate', 'tabs.activate', 'page.snapshot', 'page.query', 'input.click', 'input.type', 'input.press', 'input.hover', 'input.scroll', 'input.select', 'page.eval', 'page.wait', 'page.screenshot', 'page.console', 'net.start', 'net.stop', 'net.list', 'net.get', 'page.fetch', 'record.start', 'record.stop', 'debug.detach', 'tabs.reveal', 'input.paste', 'record.mark', ...ACTION_METHODS, ...DOWNLOAD_METHODS];
 const recordings = new Map(),
   owned = new Set(),
   handed = new Set(),
@@ -478,11 +481,21 @@ async function badge(id) {
     tabId: id,
     color
   }).catch(() => {});
+  // The panel shows "Mark this step" while its tab records.
+  broadcast();
 }
 // The address a recorded tab shows now: r.url for the tab the recording started in, r.tabs for the tabs it opened.
 const urlOf = (r, id) => id === r.main ? r.url : r.tabs.get(id)?.url;
 function setUrl(r, id, url) {
   if (id === r.main) r.url = url;else if (r.tabs.has(id)) r.tabs.get(id).url = url;
+}
+// The text of a mark: one line, at most MARK_MAX characters ("Marks" in docs/design/browser-extension.md).
+const MARK_MAX = 200;
+function markText(value) {
+  const text = typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '';
+  if (!text) fail('BAD_PARAMS', 'A mark needs a text');
+  if ([...text].length > MARK_MAX) fail('BAD_PARAMS', `A mark is at most ${MARK_MAX} characters`);
+  return text;
 }
 function item(id, kind, data) {
   const r = recordings.get(id);
@@ -510,6 +523,9 @@ function item(id, kind, data) {
 // clicks gets one picture. One picture at a time per recording (f.chain); `final` (the recording stops) takes the waiting ones at once.
 function frameAfter(id, r, seq, kind) {
   const f = r.frames;
+  // A menu or dialog that appeared: no picture when one is already waiting for this tab (it will show the menu too) or was taken a moment
+  // ago; the pictures of actions are not limited this way.
+  if (kind === 'dom' && (f.pending.has(id) || Date.now() - (f.lastAt || 0) < FRAME.menuGapMs)) return;
   clearTimeout(f.pending.get(id)?.timer);
   const entry = {
     seq,
@@ -553,6 +569,7 @@ function takeFrame(id, r, entry) {
       return;
     }
     if (!shot.skipped) {
+      f.lastAt = Date.now();
       f.count++;
       f.bytes += shot.bytes;
     }
@@ -1830,7 +1847,7 @@ async function run(method, p, meta) {
     };
   }
   if (DOWNLOAD_METHODS.includes(method)) return runDownload(method, p, { session: meta.session || null });
-  if (method === 'record.stop' && p.recording_id) {
+  if ((method === 'record.stop' || method === 'record.mark') && p.recording_id) {
     const r = [...recordings.values()].find(v => v.id === p.recording_id);
     if (!r) fail('NOT_CAPTURING', 'Recording not found');
     p = {
@@ -2167,6 +2184,15 @@ async function run(method, p, meta) {
     });
     if (!r) fail('NOT_CAPTURING', 'Recording not running');
     return r;
+  }
+  if (method === 'record.mark') {
+    // A line in the recording of this tab (also a tab the recorded page opened), "Marks" in docs/design/browser-extension.md.
+    const r = recordings.get(id);
+    if (!r) fail('NOT_CAPTURING', 'Recording not running');
+    const mark = markText(p.text);
+    const at = Date.now();
+    item(id, 'mark', { source: 'agent', text: mark, at });
+    return { recording_id: r.id, tab_id: id, seq: r.count, at, text: mark };
   }
   if (method === 'debug.detach') {
     await stopRecord(id, 'detached');
@@ -3533,7 +3559,9 @@ async function tabView(t) {
     owned: kind === 'owned' ? {
       window: ownerWindow(t.windowId),
       keep: kept.has(id)
-    } : null
+    } : null,
+    // A running recording of this tab (also a tab the recorded page opened): the panel offers "Mark this step".
+    recording: recordings.has(id)
   };
 }
 async function panelState(windowId) {
@@ -3678,6 +3706,21 @@ async function panelMessage(m, sender) {
           session_key: h.session.key,
           site: h.sites[0].key,
           mode: h.mode
+        });
+        return {
+          ok: true
+        };
+      }
+    case PANEL.MARK:
+      {
+        // "Marks" in docs/design/browser-extension.md: a line the person adds to the recording of this tab.
+        needTab();
+        const r = recordings.get(id);
+        if (!r) fail('NOT_CAPTURING', 'This tab is not being recorded');
+        item(id, 'mark', {
+          source: 'user',
+          text: markText(m.text),
+          at: Date.now()
         });
         return {
           ok: true

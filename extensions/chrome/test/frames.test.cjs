@@ -354,6 +354,62 @@ test('pictures of a recording in the worker (mocked Chrome)', {
     assert.equal(frames.length, 1);
     assert(frames[0].data_base64);
   });
+  await t.test('a picture when a menu, listbox, menu item or dialog appears: not for other DOM items, not for the first item of a document, at most one per 400 ms', async () => {
+    const r = await dispatch('record.start', {
+      tab_id: 11,
+      frames: true,
+      max_frames: 3
+    });
+    let at = 0;
+    const dom = (appeared, extra = {}) => runtime({
+      type: 'record.item',
+      recording_id: r.recording_id,
+      item: {
+        at: Date.now() + ++at,
+        kind: 'dom',
+        url: 'http://localhost/login',
+        summary: {
+          added: 1,
+          removed: 0,
+          attrs: 0
+        },
+        appeared,
+        ...extra
+      }
+    }, tabs.get(11));
+    const before = shots.length;
+    await dom([{ type: 'heading', tag: 'h1', text: 'Orders' }, { type: 'button', tag: 'button', text: 'Save' }]);
+    await dom([{ type: 'menu', tag: 'div', role: 'menu', text: 'Bold Italic' }], { initial: true });
+    await sleep(700);
+    assert.equal(shots.length, before, 'a heading and a button, or a menu of the first listing, take no picture');
+    // A menu, then a dialog 100 ms later: one picture, for the first (the second is covered by it).
+    await dom([{ type: 'menu', tag: 'div', role: 'menu', text: 'Bold Italic' }]);
+    await sleep(100);
+    await dom([{ type: 'dialog', tag: 'dialog', text: 'Confirm' }]);
+    await sleep(700);
+    assert.equal(shots.length, before + 1, 'one picture for two items 100 ms apart');
+    // 400 ms after the picture: the role alone counts (a list box of a framework, a menu item), and so does the tag.
+    for (const appeared of [[{ type: 'link', tag: 'a', role: 'menuitem', text: 'Copy' }], [{ type: 'button', tag: 'div', role: 'listbox', text: 'Red Green' }]]) {
+      await sleep(450);
+      await dom(appeared);
+      await sleep(700);
+    }
+    assert.equal(shots.length, before + 3, 'the picture limit of the recording is counted too (max_frames 3)');
+    await sleep(450);
+    await dom([{ type: 'menu', tag: 'menu', text: 'Past the limit' }]);
+    await dom([]);
+    await sleep(700);
+    await dispatch('record.stop', {
+      recording_id: r.recording_id
+    });
+    const items = itemsOf(r.recording_id);
+    const doms = items.filter(i => i.kind === 'dom');
+    const frames = items.filter(i => i.kind === 'frame');
+    assert.deepEqual(frames.slice(0, 3).map(f => f.for_seq), [doms[2].seq, doms[4].seq, doms[5].seq]);
+    assert(frames.slice(0, 3).every(f => f.data_base64), 'real pictures');
+    assert.equal(frames[3].skipped, 'limit', 'the fourth is refused by max_frames, and noted once');
+    assert.equal(frames.length, 4);
+  });
   const skippedWith = async change => {
     const undo = change();
     try {

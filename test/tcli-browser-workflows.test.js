@@ -145,6 +145,25 @@ test('show: steps in words with marks, inputs, the last runs; --json is the stor
   assert.match(noRuns.out, /Last runs: none yet/, 'a server without the runs route still shows the workflow');
 });
 
+test('a step with a title from a mark shows it in brackets, and a stored warning is shown by show and by make', async () => {
+  const warning = 'This recording has clicks and a request that saves something, but no typing, key or paste: the replay will click but will not type text';
+  const titled = { ...WORKFLOW, warnings: [warning], steps: WORKFLOW.steps.map((step, i) => (i === 1 ? { ...step, note: 'Fill the search' } : step)) };
+  const { exec } = setup({ routes: { [GET]: { workflow: titled, texts: TEXTS }, [`${GET}/runs`]: { runs: [] }, 'POST /browser/workflows/make': { saved: true, workflow: titled, texts: TEXTS, stats: {}, warnings: [{ code: 'NO_TEXT_INPUT', message: warning }] } } });
+  const shown = (await exec('show', [WORKFLOW.id])).out.split('\n');
+  assert.ok(shown.includes(' 2 [Fill the search] Type {search} into "Search reports"'));
+  assert.ok(shown.includes(' 1 Go to acme.example/reports'), 'a step without a title is as before');
+  assert.ok(shown.includes(`Warning: ${warning}`));
+  assert.ok(shown.indexOf(`Warning: ${warning}`) > shown.indexOf(' 4 Click "Export report"'), 'after the steps');
+  assert.deepEqual(JSON.parse((await exec('show', [WORKFLOW.id, '--json'])).out).warnings, [warning]);
+  const made = (await exec('make', ['rec_a_b', '--name', 'N'])).out;
+  assert.match(made, /^Note: .*the replay will click but will not type text$/m);
+  assert.match(made, /^ 2 \[Fill the search\] Type /m);
+  // A manual step keeps its note as its sentence: no title in brackets.
+  const manual = { ...WORKFLOW, steps: [{ id: 's1', do: 'go', url: 'https://acme.example/reports' }, { id: 's2', do: 'manual', target: target('textbox', 'Code'), note: 'Type the code' }] };
+  const row = (await setup({ routes: { [GET]: { workflow: manual, texts: ['Go to acme.example/reports', 'You fill "Code" yourself'] }, [`${GET}/runs`]: { runs: [] } } }).exec('show', [WORKFLOW.id])).out;
+  assert.match(row, /^ 2 You fill "Code" yourself$/m);
+});
+
 test('make: the saved text with the left out line, --dry-run, the request', async () => {
   const answer = {
     saved: true, workflow: WORKFLOW, texts: TEXTS, stats: {},

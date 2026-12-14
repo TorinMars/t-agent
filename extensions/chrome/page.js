@@ -970,7 +970,9 @@ export function installRecorder(recordingId, options = {}) {
     lastURL = location.href,
     added = 0,
     removed = 0,
-    attrs = 0;
+    attrs = 0,
+    texts = 0,
+    frameAdded = false;
   const secret = /(token|secret|session|passw|pwd|api[-_]?key|auth|signature|csrf|xsrf|cookie|ticket|code_verifier)/i;
   const safe = e => e.type === 'password';
   const sensitive = e => safe(e) || secret.test(`${e.name || ''} ${e.id || ''} ${e.autocomplete || ''}`);
@@ -981,21 +983,23 @@ export function installRecorder(recordingId, options = {}) {
   // innerText is undefined on SVG elements; textContent then.
   const textOf = (e, max = 2000) => safe(e) ? '' : flat(e.innerText ?? e.textContent, max);
   const selector = e => {
+    // The element's own document: an element inside a same-origin iframe is found again in that frame.
+    const doc = e.ownerDocument || document;
     if (e.id) return `#${CSS.escape(e.id)}`;
     for (const k of ['data-testid', 'data-test', 'data-qa', 'data-cy', 'aria-label', 'name', 'title']) if (e.getAttribute(k)) {
       const s = `${e.localName}[${k}=${JSON.stringify(e.getAttribute(k))}]`;
       try {
-        if (document.querySelectorAll(s).length === 1) return s;
+        if (doc.querySelectorAll(s).length === 1) return s;
       } catch {/* Not a valid selector. */}
     }
     const parts = [];
     for (let n = e; n && n.nodeType === 1; n = n.parentElement) {
       parts.unshift(`${n.localName}:nth-of-type(${[...(n.parentElement?.children || [n])].filter(x => x.localName === n.localName).indexOf(n) + 1})`);
-      if (document.querySelectorAll(parts.join(' > ')).length === 1) break;
+      if (doc.querySelectorAll(parts.join(' > ')).length === 1) break;
     }
     return parts.join(' > ');
   };
-  const labelledBy = e => (e.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean).map(id => document.getElementById(id)?.textContent || '').join(' ');
+  const labelledBy = e => (e.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean).map(id => (e.ownerDocument || document).getElementById(id)?.textContent || '').join(' ');
   const svgTitle = e => e.localName === 'svg' ? [...e.children].find(c => c.localName === 'title')?.textContent || '' : '';
   const IMPLICIT = {
     button: 'button',
@@ -1087,68 +1091,257 @@ export function installRecorder(recordingId, options = {}) {
     if (sensitive(e)) d.sensitive = true;
     const n = nearest(e);
     if (n) d.nearest = n;
+    // An element of a same-origin iframe: its selector is the frame's own, and `frame` says which frame (the address and the iframe's
+    // selector in its parent), so the target can be told from the top page's.
+    if ((e.ownerDocument || document) !== document) {
+      const view = e.ownerDocument.defaultView;
+      try {
+        d.frame = {
+          url: String(e.ownerDocument.location.href).slice(0, 500),
+          ...(view?.frameElement ? {
+            selector: selector(view.frameElement)
+          } : {})
+        };
+      } catch {
+        d.frame = {};
+      }
+    }
     return d;
   };
-  const send = (kind, data) => chrome.runtime.sendMessage({
-    type: 'record.item',
-    recording_id: recordingId,
-    item: {
-      seq: ++seq,
-      at: Date.now(),
-      kind,
-      url: location.href,
-      ...data
-    }
-  }).catch(() => {});
+  const send = (kind, data, flush = true) => {
+    // Typed text that waits to be sent as one item goes first, so the items stay in the order of what the person did.
+    if (flush) flushTyping();
+    return chrome.runtime.sendMessage({
+      type: 'record.item',
+      recording_id: recordingId,
+      item: {
+        seq: ++seq,
+        at: Date.now(),
+        kind,
+        url: location.href,
+        ...data
+      }
+    }).catch(() => {});
+  };
   // A tcli command is acting on the page (pageAction, or the debugger's input between background.js's agentWindow marks): its events are
   // recorded by background.js with source 'agent', so they are left out here.
   const agentActing = () => (globalThis.__tagentAgentBusy || 0) > 0 || Date.now() < (globalThis.__tagentAgentUntil || 0);
-  for (const type of ['click', 'input', 'change', 'submit', 'keydown']) {
-    const fn = event => {
-      const e = event.target;
-      if (!(e instanceof Element) || safe(e) || agentActing()) return;
-      // T-Agent's own pill and annotation boxes are not the page: a click on Stop is not something the person did on the site.
-      if (e.hasAttribute('data-tagent-overlay') || e.closest('[data-tagent-overlay]')) return;
-      const source = {
-        source: 'user',
-        ...(event.isTrusted ? {} : {
-          synthetic: true
+  // Keyboard, typing, pasting and input-method text ("Recording keyboard input" in docs/design/browser-extension.md). A custom editor takes its
+  // input in a contentEditable element (often inside a same-origin iframe) and draws the text itself, so the person's typing shows as
+  // `beforeinput` / `composition` events and keys, not as a field's value. `editable` marks the items about such an element; their `text` is
+  // what was typed (one item for a run of characters, at most TYPING_MAX), not the element's whole content.
+  const TYPING_MAX = 500,
+    TYPING_IDLE_MS = 400,
+    TEXT_MAX = 2000;
+  const NAMED_KEYS = /^(Enter|Escape|Tab|ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Backspace|Delete|Home|End|PageUp|PageDown|F\d{1,2})$/;
+  const MODIFIER_KEYS = new Set(['Control', 'Meta', 'Shift', 'Alt', 'AltGraph', 'CapsLock']);
+  const editableHost = e => !!e.isContentEditable && !['input', 'textarea', 'select'].includes(e.localName);
+  let typing = null,
+    lastText = 0;
+  function flushTyping() {
+    if (!typing) return;
+    const t = typing;
+    typing = null;
+    clearTimeout(t.timer);
+    send('input', {
+      ...t.source,
+      at: t.at,
+      target: info(t.element),
+      text: t.text,
+      editable: true,
+      input_type: 'insertText'
+    }, false);
+  }
+  function typed(element, source, text) {
+    if (typing && (typing.element !== element || typing.text.length >= TYPING_MAX)) flushTyping();
+    if (!typing) typing = {
+      element,
+      source,
+      text: '',
+      at: Date.now(),
+      timer: 0
+    };
+    typing.text += text;
+    clearTimeout(typing.timer);
+    typing.timer = setTimeout(flushTyping, TYPING_IDLE_MS);
+  }
+  const DOC_EVENTS = ['click', 'input', 'change', 'submit', 'keydown', 'beforeinput', 'paste', 'compositionend'];
+  const handler = type => event => {
+    const e = event.target;
+    // `nodeType`, not `instanceof Element`: an element of an iframe is an Element of the iframe's own window.
+    if (!e || e.nodeType !== 1 || safe(e) || agentActing()) return;
+    // T-Agent's own pill and annotation boxes are not the page: a click on Stop is not something the person did on the site.
+    if (e.hasAttribute('data-tagent-overlay') || e.closest('[data-tagent-overlay]')) return;
+    const source = {
+      source: 'user',
+      ...(event.isTrusted ? {} : {
+        synthetic: true
+      })
+    };
+    const secretTarget = sensitive(e);
+    if (type === 'keydown') {
+      // A key of an input method (key 'Process', keyCode 229) is recorded by its compositionend, with the text it made.
+      if (event.isComposing || event.keyCode === 229 || MODIFIER_KEYS.has(event.key)) return;
+      const printable = [...String(event.key)].length === 1;
+      const chord = event.ctrlKey || event.metaKey;
+      if (!NAMED_KEYS.test(event.key) && !chord) {
+        // A printable key is recorded by the text it types. A custom editor may draw the text without a `beforeinput` or `input` event: then
+        // the key itself is the record (`fallback`), judged a moment later.
+        if (printable && editableHost(e) && !secretTarget && !event.altKey) {
+          const pressed = Date.now();
+          const modifiers = ['Shift'].filter(() => event.shiftKey);
+          setTimeout(() => {
+            if (lastText < pressed) send('key', {
+              ...source,
+              key: event.key,
+              code: event.code,
+              modifiers,
+              fallback: true,
+              target: info(e)
+            });
+          }, 80);
+        }
+        return;
+      }
+      send('key', {
+        ...source,
+        key: event.key,
+        code: event.code,
+        modifiers: ['Control', 'Meta', 'Shift', 'Alt'].filter((_, i) => [event.ctrlKey, event.metaKey, event.shiftKey, event.altKey][i]),
+        ...(secretTarget ? {} : {
+          target: info(e)
         })
-      };
-      if (type === 'keydown') {
-        if (!['Enter', 'Escape', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key) && !event.ctrlKey && !event.metaKey) return;
-        send('key', {
+      });
+      return;
+    }
+    if (type === 'beforeinput') {
+      // Only for a contentEditable host (a field's `input` event carries its value). Text typed (not by an input method: its
+      // compositionend says it, and not a paste: the `paste` item does).
+      if (!editableHost(e)) return;
+      lastText = lastBeforeInput = Date.now();
+      if (event.isComposing || event.inputType === 'insertCompositionText' || typeof event.data !== 'string' || !event.data || !/^insert(Text|ReplacementText)$/.test(event.inputType)) return;
+      if (secretTarget) {
+        flushTyping();
+        send('input', {
           ...source,
-          key: event.key,
-          modifiers: ['Control', 'Meta', 'Shift', 'Alt'].filter((_, i) => [event.ctrlKey, event.metaKey, event.shiftKey, event.altKey][i])
+          target: info(e),
+          text: `<redacted:${event.data.length}>`,
+          editable: true,
+          input_type: event.inputType
         });
         return;
       }
-      const data = {
+      typed(e, source, event.data);
+      return;
+    }
+    if (type === 'compositionend') {
+      if (!editableHost(e) || typeof event.data !== 'string' || !event.data) return;
+      lastText = Date.now();
+      const text = secretTarget ? `<redacted:${event.data.length}>` : event.data.slice(0, TEXT_MAX);
+      send('input', {
         ...source,
-        target: info(e)
-      };
-      if (type === 'click') data.button = ['left', 'middle', 'right'][event.button];
-      if (type === 'input') data.value = secret.test(`${e.name} ${e.id} ${e.autocomplete}`) ? `<redacted:${String(e.value ?? '').length}>` : e.value ?? e.textContent;
-      if (type === 'submit' || type === 'change') {
-        data.fields = {};
-        for (const f of e.elements || [e]) if (f.name && !safe(f)) data.fields[f.name] = secret.test(`${f.name} ${f.id} ${f.autocomplete}`) ? `<redacted:${String(f.value ?? '').length}>` : f.value;
-      }
-      send(type, data);
+        target: info(e),
+        text,
+        editable: true,
+        composition: true,
+        input_type: 'insertCompositionText',
+        ...(!secretTarget && event.data.length > TEXT_MAX ? {
+          truncated: true
+        } : {})
+      });
+      return;
+    }
+    if (type === 'paste') {
+      let text = '',
+        html = false;
+      try {
+        text = event.clipboardData?.getData('text/plain') || '';
+        html = !!event.clipboardData?.getData('text/html');
+      } catch {/* No clipboard data. */}
+      lastText = Date.now();
+      send('paste', {
+        ...source,
+        target: info(e),
+        text: secretTarget ? `<redacted:${text.length}>` : text.slice(0, TEXT_MAX),
+        chars: text.length,
+        ...(html ? {
+          html: true
+        } : {}),
+        ...(!secretTarget && text.length > TEXT_MAX ? {
+          truncated: true
+        } : {})
+      });
+      return;
+    }
+    if (type === 'input') {
+      lastText = Date.now();
+      // The `beforeinput` of a contentEditable host (and the compositionend) already said what was typed; its `input` event would only
+      // repeat it as the element's whole content.
+      if (editableHost(e) && (event.isComposing || Date.now() - lastBeforeInput < 100)) return;
+    }
+    const data = {
+      ...source,
+      target: info(e)
     };
-    document.addEventListener(type, fn, true);
-    listeners.push([type, fn]);
+    if (type === 'click') data.button = ['left', 'middle', 'right'][event.button];
+    if (type === 'input') data.value = secret.test(`${e.name} ${e.id} ${e.autocomplete}`) ? `<redacted:${String(e.value ?? '').length}>` : e.value ?? textOf(e, TEXT_MAX);
+    if (type === 'submit' || type === 'change') {
+      data.fields = {};
+      for (const f of e.elements || [e]) if (f.name && !safe(f)) data.fields[f.name] = secret.test(`${f.name} ${f.id} ${f.autocomplete}`) ? `<redacted:${String(f.value ?? '').length}>` : f.value;
+    }
+    send(type, data);
+  };
+  const handlers = Object.fromEntries(DOC_EVENTS.map(type => [type, handler(type)]));
+  let lastBeforeInput = 0;
+  // The document and every same-origin iframe in it, also the ones added or reloaded later: `load` of the iframe, the DOM observer (below)
+  // and the 500 ms timer all look again. A frame of another origin has no document to the page recorder and stays outside.
+  const watched = new WeakSet(),
+    loaders = new WeakSet();
+  const watchDocument = doc => {
+    if (!doc || watched.has(doc)) return;
+    watched.add(doc);
+    for (const type of DOC_EVENTS) {
+      doc.addEventListener(type, handlers[type], true);
+      listeners.push([doc, type, handlers[type]]);
+    }
+    observer?.observe(doc, observed);
+  };
+  function watchFrames(root = document, depth = 0) {
+    if (depth > 4) return;
+    let frames;
+    try {
+      frames = root.querySelectorAll('iframe,frame');
+    } catch {
+      return;
+    }
+    for (const frame of frames) {
+      if (!loaders.has(frame)) {
+        loaders.add(frame);
+        const again = () => watchFrames(document);
+        frame.addEventListener('load', again, true);
+        listeners.push([frame, 'load', again]);
+      }
+      let doc = null;
+      try {
+        doc = frame.contentDocument;
+      } catch {/* Another origin. */}
+      if (doc) {
+        watchDocument(doc);
+        watchFrames(doc, depth + 1);
+      }
+    }
   }
-  // What appeared, for the DOM change items: dialogs, alerts and live regions, toast-like notices, headings, buttons and links among the
+  // What appeared, for the DOM change items: dialogs, menus and listboxes (and their items), alerts and live regions, toast-like notices, headings, buttons and links among the
   // added nodes, a dialog or notice that was shown (an attribute change), and text put into a live region or alert. At most PER_KIND
   // candidates of each kind and SCAN_BUDGET checked nodes per item; MAX_ENTRIES entries of MAX_TEXT characters each (the rest is counted in
   // `appeared_more`). The texts are redacted by background.js like every other item.
   const DIALOG = 'dialog,[role=dialog],[role=alertdialog]';
   const ALERT = '[role=alert],[role=status],[aria-live]:not([aria-live="off"]),output';
   const NOTICE = '[class*=toast i],[class*=snackbar i],[class*=notification i],[class*=notice i],[class*=message i],[class*=alert i],[class*=error i],[class*=modal i]';
-  const KINDS = [['dialog', DIALOG], ['alert', ALERT], ['notice', NOTICE], ['heading', 'h1,h2,h3,h4,h5,h6,[role=heading]'], ['button', 'button,[role=button],input[type=button],input[type=submit]'], ['link', 'a[href],[role=link]']];
+  const MENU = 'menu,[role=menu],[role=menubar],[role=listbox],[role=menuitem],[role=menuitemcheckbox],[role=menuitemradio],[role=option]';
+  const KINDS = [['dialog', DIALOG], ['menu', MENU], ['alert', ALERT], ['notice', NOTICE], ['heading', 'h1,h2,h3,h4,h5,h6,[role=heading]'], ['button', 'button,[role=button],input[type=button],input[type=submit]'], ['link', 'a[href],[role=link]']];
   const ANY = KINDS.map(k => k[1]).join(',');
-  const SHOWN = `${DIALOG},${ALERT},${NOTICE}`;
+  const SHOWN = `${DIALOG},${MENU},${ALERT},${NOTICE}`;
   const MAX_ENTRIES = 20,
     MAX_TEXT = 120,
     PER_KIND = 20,
@@ -1221,17 +1414,28 @@ export function installRecorder(recordingId, options = {}) {
   }
   // The overlay of shot --annotate is T-Agent's own, not the page's.
   const overlay = n => n?.nodeType === 1 && !!(n.hasAttribute?.('data-tagent-overlay') || n.closest?.('[data-tagent-overlay]'));
+  const observed = {
+    subtree: true,
+    childList: true,
+    attributes: true,
+    characterData: true
+  };
   const observer = options.dom === false ? null : new MutationObserver(records => {
     for (const r of records) {
       if (overlay(r.target) || r.type === 'childList' && [...r.addedNodes, ...r.removedNodes].some(overlay)) continue;
       if (r.type === 'childList') {
         added += r.addedNodes.length;
         removed += r.removedNodes.length;
-        for (const n of r.addedNodes) scan(n);
+        for (const n of r.addedNodes) {
+          scan(n);
+          if (n.nodeType === 3) texts++;
+          else if (n.nodeType === 1 && (n.localName === 'iframe' || n.localName === 'frame' || n.querySelector?.('iframe,frame'))) frameAdded = true;
+        }
         const host = r.target.nodeType === 1 ? r.target : r.target.parentElement;
         const live = host?.closest?.(`${ALERT},${DIALOG}`);
         if (live) consider(live);
       } else if (r.type === 'characterData') {
+        texts++;
         const live = r.target.parentElement?.closest?.(ALERT);
         if (live) consider(live);
       } else if (r.type === 'attributes') {
@@ -1239,14 +1443,15 @@ export function installRecorder(recordingId, options = {}) {
         if (r.target.matches?.(SHOWN)) consider(r.target);
       }
     }
+    if (frameAdded) {
+      frameAdded = false;
+      watchFrames();
+    }
   });
-  // The document itself, not documentElement: at document start there may be no <html> element yet.
-  observer?.observe(document, {
-    subtree: true,
-    childList: true,
-    attributes: true,
-    characterData: true
-  });
+  // The document itself, not documentElement: at document start there may be no <html> element yet. The documents of same-origin iframes are
+  // observed too (watchDocument), so a menu or text that appears in an editor's frame is recorded as well.
+  watchDocument(document);
+  watchFrames();
   // What the document already shows when the recorder starts (on a fast page the HTML is parsed before it gets in): the first DOM item
   // lists it too, with `initial: true`.
   let initial = !!observer;
@@ -1261,14 +1466,19 @@ export function installRecorder(recordingId, options = {}) {
       lastURL = location.href;
       globalThis.__tagentPage?.refs.clear();
     }
+    // Frames added or reloaded since the last look (an iframe's `load` and the observer look at once; this is the net).
+    watchFrames();
     if (!observer) return;
     const { out, more } = appeared();
-    if (added || removed || attrs || out.length) {
+    if (added || removed || attrs || texts || out.length) {
       send('dom', {
         summary: {
           added,
           removed,
-          attrs
+          attrs,
+          ...(texts ? {
+            text: texts
+          } : {})
         },
         appeared: out,
         ...(more ? {
@@ -1278,7 +1488,7 @@ export function installRecorder(recordingId, options = {}) {
           initial: true
         } : {})
       });
-      added = removed = attrs = 0;
+      added = removed = attrs = texts = 0;
       initial = false;
     }
   }, 500);
@@ -1288,7 +1498,8 @@ export function installRecorder(recordingId, options = {}) {
     stop() {
       observer?.disconnect();
       clearInterval(timer);
-      for (const [t, f] of listeners) document.removeEventListener(t, f, true);
+      flushTyping();
+      for (const [target, t, f] of listeners) target.removeEventListener(t, f, true);
       delete globalThis.__tagentRecorder;
     }
   };

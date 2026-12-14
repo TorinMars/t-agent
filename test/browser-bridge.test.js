@@ -800,3 +800,22 @@ test('a scheduled script is one session of its schedule: the same key on every r
     assert.equal(ext.commands.length, 2);
   } finally { await close(); }
 });
+
+test('record.mark: a method of extension 1.4.0; by recording id it needs no tab (the terminal\'s last tab is not added); an older extension is told to update', async () => {
+  assert.ok(require('../services/browser-bridge').METHODS.includes('record.mark'));
+  const { bridge, wsUrl, close } = await bridgeServer();
+  try {
+    const { token } = pairOnce(bridge);
+    const ext = await fakeExtension(wsUrl, token, { features: [...FEATURES, 'close.auto', 'record.input', 'record.mark'], handler: () => ({}) });
+    await bridge.command('record.mark', { recording_id: 'rec_kz1abc_x7q2', text: 'Open the menu' }, { context: { task_id: 12, terminal_id: 'term-a' } });
+    assert.deepEqual(ext.commands.at(-1).params, { recording_id: 'rec_kz1abc_x7q2', text: 'Open the menu' }, 'no tab_id was added next to the recording id');
+    await bridge.command('record.mark', { tab_id: 7, text: 'x' });
+    assert.deepEqual(ext.commands.at(-1).params, { tab_id: 7, text: 'x' });
+    ext.close();
+    const { token: oldToken } = pairOnce(bridge);
+    const old = await fakeExtension(wsUrl, oldToken, { methods: require('../services/browser-bridge').METHODS.filter(method => method !== 'record.mark'), handler: () => ({}) });
+    await assert.rejects(bridge.command('record.mark', { tab_id: 7, text: 'x' }), error => error.code === 'UNKNOWN_METHOD' && /does not support record\.mark/.test(error.message));
+    assert.equal(old.commands.length, 0, 'the older extension never saw it');
+    old.close();
+  } finally { await close(); }
+});

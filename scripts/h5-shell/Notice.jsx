@@ -48,7 +48,7 @@ const useNow = active => {
     setNow(Date.now());
     const timer = setInterval(() => setNow(Date.now()), 20000);
     return () => clearInterval(timer);
-  }, []);
+  }, [active]);
   return now;
 };
 const BAR = 'var(--h5-notice-bar, 0px)'; // the bottom of the top full-screen layer's bar, set on the container (useLayerBar)
@@ -404,7 +404,7 @@ function useLayerBar() {
       window.removeEventListener('resize', measure);
       target.style.setProperty('--h5-notice-bar', '0px');
     };
-  }, [active]);
+  }, []);
   return bottom;
 }
 

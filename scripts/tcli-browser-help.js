@@ -94,7 +94,12 @@ Commands
                            person named or you made for this task; T-Agent refuses credentials (SSH keys, .env
                            files) and files over 100 MiB
   wait                     until one of --selector S | --text T | --url U | --idle MS (network idle), with
-                           --timeout MS. Wait instead of sleeping.
+                           --timeout MS. Wait instead of sleeping. --text and --selector look where snapshot
+                           does (shadow DOM, same-origin iframes); the text matches with whitespace collapsed.
+    --idle MS              no network activity for MS. Not activity: WebSocket, event streams and a request open
+                           for more than 10 s (long polling). --idle-ignore RE leaves out requests whose URL
+                           matches (analytics, polling); --idle-long MS changes the 10 s (0: every request counts).
+                           A timeout names the requests that were open.
   dialog [status]          is an alert / confirm / prompt blocking the page?
   dialog accept [--text T] answer it (--text answers a prompt); dialog dismiss closes it
 
@@ -129,12 +134,20 @@ const READ = `tcli browser help read: reading a page
   query <selector>         the elements matching a CSS selector; --all [--limit N] gives every match (50)
   eval <js>                run JavaScript in the page (--file f.js; --no-await does not await a promise). The
                            value is cut at 1 MiB.
+    --arg '<json>'         then the script (file or <js>) is a function, such as (arg) => { ... }, called with the
+                           parsed JSON; its return value is the result. Bad JSON or a script that is no function
+                           fails before anything is sent. Without --arg the script runs as it is.
   shot [-o file.png]       a screenshot; the tab need not be active. -o - writes to stdout. An existing file
                            needs --force.
     --full                 the whole page
-    --target T             one element
+    --selector S           one element: a CSS selector, or a ref such as e12 (--target T: the same, with css:S)
     --jpeg | --format F  --quality N
-    --zoom x,y,w,h         a part of the viewport, enlarged (--scale N, 0.1 to 4; default 2)
+    --clip x,y,w,h         a part of the viewport, in CSS pixels (--zoom: the same; one not inside the viewport is an
+                           error). Default scale 2.
+    --scale N              the size of the picture in CSS pixels per pixel, 0.1 to 4. Without --clip or --selector
+                           it is the viewport: --scale 1 makes a picture whose pixels are CSS pixels (a viewport
+                           shot is otherwise at the device pixel ratio, 2 on a Retina screen), so a place (px,py)
+                           in it is click px,py. For a part, shot prints where it lies: click x,y = x + px/scale.
     --annotate             the refs of the last snapshot drawn on it (take a snapshot first)
   console                  console lines and uncaught errors. They are collected while net capture or a recording
                            runs, and for uncaught errors.

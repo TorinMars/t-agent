@@ -118,6 +118,9 @@ const PARAM_FEATURES = Object.freeze({
   // 1.3.0.
   'input.type': { keys: ['input.keys', 'type --keys'], focused: ['input.focused', 'type --focused'] },
   'input.click': { expect_text: ['click.expect', 'click --expect-text'] },
+  // 1.5.0 ("Pictures of a region, waiting, and scripts with an argument" in docs/design/browser-extension.md). `scale` alone (the viewport or the whole page at
+  // a scale) has its own check in command().
+  'page.wait': { idle_ignore: ['wait.idle_ignore', 'wait --idle-ignore'], idle_long_ms: ['wait.idle_ignore', 'wait --idle-long'] },
 });
 // Methods that take no tab (or make one): a terminal's last tab is never put into them.
 const NO_TAB_METHODS = new Set(['tabs.list', 'tabs.open', 'tabs.reveal', 'downloads.list', 'downloads.wait']);
@@ -719,6 +722,10 @@ function createBrowserBridge({
       if (value !== undefined && !conn.features.has(feature)) {
         return Promise.reject(new BridgeError('UNKNOWN_METHOD', `The extension is older than this command (version ${conn.version || '?'} does not support ${flag}): reload it in chrome://extensions`, 400));
       }
+    }
+    // shot --scale without --zoom or --target: an extension before 1.5.0 answers "scale needs zoom or target", which says nothing of the version.
+    if (method === 'page.screenshot' && rest.scale !== undefined && rest.zoom === undefined && rest.target === undefined && !conn.features.has('shot.region')) {
+      return Promise.reject(new BridgeError('UNKNOWN_METHOD', `The extension is older than this command (version ${conn.version || '?'} does not support shot --scale without --zoom or --target): reload it in chrome://extensions`, 400));
     }
     // input.upload: only real files within the limits, never a credential ("Upload" in docs/design/browser-extension.md).
     if (method === 'input.upload') {

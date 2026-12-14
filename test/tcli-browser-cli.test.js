@@ -75,7 +75,7 @@ test.before(async () => {
   env = await bridgeServer({ app, db, bridgeOptions: { recordings } });
   holder.bridge = env.bridge;
   const { token } = env.bridge.pair({ code: env.bridge.createPairCode().code, name: 'Work Chrome' });
-  ext = await fakeExtension(env.wsUrl, token, { handler, features: [...FEATURES, 'open.window', 'record.tabs'] });
+  ext = await fakeExtension(env.wsUrl, token, { handler, features: [...FEATURES, 'open.window', 'record.tabs', 'wait.idle_ignore', 'shot.region'] });
 });
 test.after(async () => {
   ext.close();
@@ -236,6 +236,55 @@ test('snapshot outline and text, click by ref, type, press, eval, wait', async (
   assert.equal((await run(['wait', '--selector', '#done', '--timeout', '5000'])).out.trim(), 'Matched: selector');
   assert.deepEqual(last().params, { selector: '#done', timeout_ms: 5000 });
   assert.equal((await run(['wait'])).code, 1);
+});
+
+test('eval --arg calls the script as a function with the parsed JSON, and checks both before anything is sent', async () => {
+  const vm = require('node:vm');
+  fs.writeFileSync(path.join(work, 'fn.js'), '// doubles the items\n(arg) => arg.items.map(x => x * 2);\n');
+  let r = await run(['eval', '--file', 'fn.js', '--arg', '{"items":[1,2,3]}']);
+  assert.equal(r.code, 0, r.err);
+  const { expression } = last().params;
+  assert.deepEqual(JSON.parse(JSON.stringify(vm.runInNewContext(expression))), [2, 4, 6], 'the page runs the expression: the function gets the parsed JSON');
+  assert.equal(last().params.await_promise, undefined);
+  // An inline function, a function with a name, an async one, a quote and a line break in the JSON.
+  r = await run(['eval', '(a) => a.t', '--arg', '{"t":"it\'s\\nok\\u2028"}']);
+  assert.equal(r.code, 0, r.err);
+  assert.equal(vm.runInNewContext(last().params.expression), 'it\'s\nok\u2028');
+  fs.writeFileSync(path.join(work, 'fn2.js'), 'async function named(a) { return a === null ? "null" : a; }');
+  await run(['eval', '--file', 'fn2.js', '--arg', 'null']);
+  assert.equal(await vm.runInNewContext(last().params.expression), 'null');
+  // Without --arg a file is a plain script, unchanged.
+  fs.writeFileSync(path.join(work, 'plain.js'), 'const x = 2;\nx * 3');
+  await run(['eval', '--file', 'plain.js']);
+  assert.equal(last().params.expression, 'const x = 2;\nx * 3');
+  // A script that is no function is told so by the page (here: the expression itself).
+  await run(['eval', '42', '--arg', '1']);
+  assert.throws(() => vm.runInNewContext(last().params.expression), /must be a function/);
+  // Bad JSON and a script that cannot be a function expression fail at once, nothing sent.
+  const count = ext.commands.length;
+  for (const [args, message] of [[['eval', '(a) => a', '--arg', '{bad'], /--arg is not valid JSON/], [['eval', '--file', 'plain.js', '--arg', '1'], /must be a function expression/], [['eval', '(a) =>', '--arg', '1'], /must be a function expression/]]) {
+    r = await run(args);
+    assert.equal(r.code, 1, args.join(' '));
+    assert.match(r.err, message);
+  }
+  assert.equal(ext.commands.length, count, 'no command was sent');
+});
+
+test('wait --idle-ignore and --idle-long (1.5.0) are sent with --idle only, checked before anything is sent', async () => {
+  let r = await run(['wait', '--idle', '1000', '--idle-ignore', 'poll|analytics', '--idle-long', '3000', '--timeout', '9000']);
+  assert.equal(r.code, 0, r.err);
+  assert.deepEqual(last().params, { network_idle_ms: 1000, idle_ignore: 'poll|analytics', idle_long_ms: 3000, timeout_ms: 9000 });
+  await run(['wait', '--idle', '1000', '--idle-long', '0']);
+  assert.equal(last().params.idle_long_ms, 0);
+  behaviour['page.wait'] = () => ({ matched: 'network_idle', left_out: { long: 1, ignored: 2 } });
+  r = await run(['wait', '--idle', '500']);
+  assert.match(r.out.trim(), /^Matched: network_idle \(left out: 1 long-lived, 2 event stream, WebSocket or ignored\)$/);
+  delete behaviour['page.wait'];
+  const count = ext.commands.length;
+  for (const args of [['wait', '--text', 'x', '--idle-ignore', 'a'], ['wait', '--idle', '500', '--idle-ignore', '('], ['wait', '--idle', '500', '--idle-ignore', ''], ['wait', '--text', 'x', '--idle-long', '5'], ['wait', '--idle', '500', '--idle-long', '-1']]) {
+    assert.equal((await run(args)).code, 1, args.join(' '));
+  }
+  assert.equal(ext.commands.length, count, 'no command was sent');
 });
 
 test('shot writes the file (and -o - writes the bytes to stdout); console', async () => {

@@ -72,7 +72,7 @@ test('an editor in a same-origin iframe: press, type --keys, type --focused, pas
   assert.equal(hello?.protocol, 1);
   for (const feature of ['input.keys', 'input.focused', 'input.paste', 'snapshot.focus', 'click.expect']) assert(hello.features.includes(feature), `the hello lists ${feature}`);
   assert(hello.methods.includes('input.paste'));
-  assert.equal(hello.version, '1.4.0');
+  assert.equal(hello.version, '1.5.0');
   const mac = /mac/i.test(await setup.evaluate(() => navigator.platform));
   const primary = mac ? 'Meta' : 'Control';
 

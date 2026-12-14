@@ -1,6 +1,6 @@
 import { redact, cut, redactUrl } from './redact.js';
 import { pageAction, installRecorder } from './page.js';
-import { captures, dialogs, cdp, attach, detach, hold, capturing, lost, setHeldCheck, setCaptureEmitter, setPageListener, summary, detail, matches, takeDialogs } from './capture.js';
+import { captures, dialogs, cdp, attach, detach, hold, capturing, lost, setHeldCheck, setCaptureEmitter, setPageListener, summary, detail, matches, takeDialogs, idleState, IDLE_LONG_MS } from './capture.js';
 import { runAction, ACTION_METHODS } from './actions.js';
 import { FRAME, frameWorthy, framePicture } from './frames.js';
 import { DOWNLOAD_METHODS, noteCommand, runDownload, initDownloads } from './downloads.js';
@@ -36,10 +36,13 @@ import { FEATURE, MSG, REQ, EVENT, PANEL, PILL, CROSSING_ANSWERS, APPROVAL_ANSWE
 // 1.4.0 ("Recording keyboard input" and "Marks" in docs/design/browser-extension.md): `record.input` (the page recorder also listens inside
 // same-origin iframes and records keys, typed text, pastes and input-method text), `record.mark` (the method: a line the person or the agent
 // adds to a recording) and `record.menu_frames` (a picture of a recording also when a menu, listbox or dialog appears).
+// 1.5.0 ("Pictures of a region, waiting, and scripts with an argument (1.5.0)" in docs/design/browser-extension.md): `shot.region` (shot --scale alone,
+// a region outside the viewport refused, `region` and `scale` in the answer) and `wait.idle_ignore` (wait --idle leaves out event streams, WebSocket and
+// long-lived requests, and the requests --idle-ignore names; wait --text and --selector look into shadow roots and same-origin iframes).
 // 1.0.9 ("Tab ownership" in docs/design/browser-extension.md): tab.replaced (chrome.tabs.onReplaced moves everything a tab id carries to the new id),
 // a group change releases a tab only when it really left the "T-Agent" group, TAB_AMBIGUOUS instead of a guess when no tab is named, a close that is
 // checked (TAB_NOT_CLOSED), tab.adopted (an unmanaged tab in T-Agent's own window is adopted) and `unmanaged` in the tabs.list answer.
-export const features = ['open.record', 'record.types', 'record.max_body', 'record.agent_actions', 'record.dom_text', 'open.keep', 'close.auto', 'shot.inactive', 'dialog.answer', 'tab.used', 'reload', 'open.window', 'record.tabs', 'input.drag', 'input.upload', 'input.fill', 'input.check', 'page.dialog', 'shot.zoom', 'shot.annotate', 'snapshot.filter', 'snapshot.diff', 'snapshot.frames', 'snapshot.stable_refs', 'console.filter', 'record.frames', 'tab.replaced', 'tab.adopted', 'tab.unmanaged', 'close.verified', 'tab.released', 'input.keys', 'input.focused', 'input.paste', 'snapshot.focus', 'click.expect', 'record.input', 'record.mark', 'record.menu_frames', FEATURE.SESSION_BIND, FEATURE.EXT_REQ, FEATURE.TAB_STATE, FEATURE.APPROVAL, ...(DOWNLOAD_METHODS.length ? ['downloads'] : [])];
+export const features = ['open.record', 'record.types', 'record.max_body', 'record.agent_actions', 'record.dom_text', 'open.keep', 'close.auto', 'shot.inactive', 'dialog.answer', 'tab.used', 'reload', 'open.window', 'record.tabs', 'input.drag', 'input.upload', 'input.fill', 'input.check', 'page.dialog', 'shot.zoom', 'shot.annotate', 'snapshot.filter', 'snapshot.diff', 'snapshot.frames', 'snapshot.stable_refs', 'console.filter', 'record.frames', 'tab.replaced', 'tab.adopted', 'tab.unmanaged', 'close.verified', 'tab.released', 'input.keys', 'input.focused', 'input.paste', 'snapshot.focus', 'click.expect', 'record.input', 'record.mark', 'record.menu_frames', 'shot.region', 'wait.idle_ignore', FEATURE.SESSION_BIND, FEATURE.EXT_REQ, FEATURE.TAB_STATE, FEATURE.APPROVAL, ...(DOWNLOAD_METHODS.length ? ['downloads'] : [])];
 export const methods = ['tabs.list', 'tabs.open', 'tabs.close', 'tabs.navigate', 'tabs.activate', 'page.snapshot', 'page.query', 'input.click', 'input.type', 'input.press', 'input.hover', 'input.scroll', 'input.select', 'page.eval', 'page.wait', 'page.screenshot', 'page.console', 'net.start', 'net.stop', 'net.list', 'net.get', 'page.fetch', 'record.start', 'record.stop', 'debug.detach', 'tabs.reveal', 'input.paste', 'record.mark', ...ACTION_METHODS, ...DOWNLOAD_METHODS];
 const recordings = new Map(),
   owned = new Set(),
@@ -1630,7 +1633,7 @@ async function run(method, p, meta) {
   const page = (i, m, q) => pageCall(i, m, q, meta);
   const check = () => meta.check?.();
   const cdp = cdpFor(meta);
-  for (const key of ['max_bytes', 'max_body_bytes', 'limit', 'timeout_ms', 'network_idle_ms']) if (p[key] !== undefined && (!Number.isInteger(p[key]) || p[key] < 0)) fail('BAD_PARAMS', `${key} must be a non-negative integer`);
+  for (const key of ['max_bytes', 'max_body_bytes', 'limit', 'timeout_ms', 'network_idle_ms', 'idle_long_ms']) if (p[key] !== undefined && (!Number.isInteger(p[key]) || p[key] < 0)) fail('BAD_PARAMS', `${key} must be a non-negative integer`);
   if (method === 'input.type' && typeof p.text !== 'string') fail('BAD_PARAMS', 'text must be a string');
   if (method === 'input.press' && (typeof p.key !== 'string' || !p.key)) fail('BAD_PARAMS', 'key is required');
   if (method === 'input.type') {
@@ -1669,6 +1672,14 @@ async function run(method, p, meta) {
       }
     }
   }
+  if (method === 'page.wait' && p.idle_ignore !== undefined) {
+    if (typeof p.idle_ignore !== 'string' || !p.idle_ignore || p.idle_ignore.length > 500) fail('BAD_PARAMS', 'idle_ignore must be a regular expression of at most 500 characters');
+    try {
+      new RegExp(p.idle_ignore, 'i');
+    } catch (e) {
+      fail('BAD_PARAMS', `idle_ignore is not a regular expression: ${e.message}`);
+    }
+  }
   if (method === 'page.screenshot') {
     if (p.zoom !== undefined) {
       const z = p.zoom;
@@ -1676,7 +1687,6 @@ async function run(method, p, meta) {
       if (p.full_page || p.target) fail('BAD_PARAMS', 'zoom takes neither full_page nor target');
     }
     if (p.scale !== undefined && (!Number.isFinite(p.scale) || p.scale < 0.1 || p.scale > 4)) fail('BAD_PARAMS', 'scale must be 0.1 to 4');
-    if (p.scale !== undefined && !p.zoom && !p.target) fail('BAD_PARAMS', 'scale needs zoom or target');
     if (p.annotate !== undefined && typeof p.annotate !== 'boolean') fail('BAD_PARAMS', 'annotate must be true or false');
   }
   if (method === 'tabs.list') {
@@ -2206,6 +2216,12 @@ async function run(method, p, meta) {
     try {
       const start = Date.now(),
         timeout = Math.min(p.timeout_ms ?? 15000, 120000);
+      // wait --idle: WebSocket, event stream and long-lived requests, and the requests --idle-ignore names, are not network activity.
+      const idle = {
+        longMs: p.idle_long_ms ?? IDLE_LONG_MS,
+        ignore: p.idle_ignore ? new RegExp(p.idle_ignore, 'i') : null
+      };
+      let state = null;
       while (Date.now() - start < timeout) {
         check();
         const matched = await page(id, 'page.wait.check', p);
@@ -2213,12 +2229,21 @@ async function run(method, p, meta) {
           matched
         };
         const s = captures.get(id);
-        if (p.network_idle_ms !== undefined && s && !s.active && Date.now() - s.lastActivity >= p.network_idle_ms) return {
-          matched: 'network_idle'
+        state = p.network_idle_ms !== undefined && s ? idleState(s, Date.now(), idle) : null;
+        if (state && !state.active && Date.now() - state.last >= p.network_idle_ms) return {
+          matched: 'network_idle',
+          ...(state.long || state.ignored ? {
+            left_out: {
+              long: state.long,
+              ignored: state.ignored
+            }
+          } : {})
         };
         await new Promise(r => setTimeout(r, 100));
       }
-      fail('TIMEOUT', 'Wait timed out');
+      // The answer says what kept the network from being idle, so the caller can leave it out (--idle-ignore).
+      const busy = state?.open.slice(0, 3).map(e => `${e.type === 'Fetch' || e.type === 'XHR' ? '' : `${e.type || 'request'} `}${redactUrl(e.url).slice(0, 100)}`);
+      fail('TIMEOUT', busy?.length ? `Wait timed out (the network was not idle: ${state.active} request${state.active === 1 ? ' was' : 's were'} open, such as ${busy.join(', ')}; --idle-ignore RE leaves such requests out)` : 'Wait timed out');
     } finally {
       held?.release();
     }
@@ -2284,7 +2309,12 @@ async function screenshot(id, t, p, meta = null) {
   const cdp = cdpFor(meta);
   const format = p.format || 'png';
   if (!['png', 'jpeg'].includes(format)) fail('BAD_PARAMS', 'Unsupported screenshot format');
-  if (!p.full_page && !p.target && !p.zoom) {
+  // shot --clip x,y,w,h (the `zoom` param) is a region of the viewport: one that is not wholly inside it is refused, with the size to use.
+  // shot --scale N alone is the viewport itself at that scale (1 = CSS pixels, so a place of the picture is a place for click x,y). Both read
+  // the viewport once the debugger is attached: Chrome's yellow bar takes some of its height.
+  const zoom = p.zoom;
+  const viewportScale = !zoom && !p.full_page && !p.target && p.scale !== undefined;
+  if (!p.full_page && !p.target && !zoom && !viewportScale) {
     // The visible area through the debugger, so the tab need not be active or its window in front (nothing is brought forward). Only when the
     // debugger cannot attach (DevTools is open on the tab) and the tab is the active one of its window does captureVisibleTab take it.
     const v = await page(id, 'viewport');
@@ -2321,7 +2351,8 @@ async function screenshot(id, t, p, meta = null) {
       })]).finally(() => clearTimeout(timer));
       return {
         data_base64: r.data,
-        ...size
+        ...size,
+        ...imageSize(r.data, format)
       };
     } finally {
       held.release();
@@ -2329,38 +2360,66 @@ async function screenshot(id, t, p, meta = null) {
   }
   const held = await hold(id);
   try {
-    let clip;
+    let clip, region, zoomed = zoom, wanted;
+    // Chrome multiplies a clip's scale by the device pixel ratio of the screen (a clip of 40x40 at scale 1 is 80x80 pixels on a Retina screen), so
+    // the scale asked for is divided by it: a picture is the region in CSS pixels times the scale, as the answer says.
+    const v = await page(id, 'viewport');
+    const dsf = v.device_scale_factor > 0 ? v.device_scale_factor : 1;
+    if (zoom || viewportScale) {
+      if (!zoom) zoomed = {
+        x: 0,
+        y: 0,
+        w: v.width,
+        h: v.height
+      };
+      else if (zoom.x < 0 || zoom.y < 0 || zoom.x + zoom.w > v.width + 0.5 || zoom.y + zoom.h > v.height + 0.5) fail('BAD_PARAMS', `The region ${zoom.x},${zoom.y},${zoom.w},${zoom.h} is outside the viewport (${v.width}x${v.height} CSS pixels): scroll the page, give a region inside it, or use --full`);
+    }
     if (p.target) {
       const d = await page(id, 'resolve', p);
       const m = await cdp(id, 'Page.getLayoutMetrics');
+      wanted = p.scale ?? 1;
       clip = {
         x: d.rect.x + m.cssLayoutViewport.pageX,
         y: d.rect.y + m.cssLayoutViewport.pageY,
         width: d.rect.w,
-        height: d.rect.h,
-        scale: p.scale ?? 1
+        height: d.rect.h
       };
-    } else if (p.zoom) {
+      region = {
+        x: d.rect.x,
+        y: d.rect.y,
+        w: d.rect.w,
+        h: d.rect.h
+      };
+    } else if (zoomed) {
       // shot --zoom x,y,w,h: that part of the viewport (CSS pixels, like x,y targets) at `scale` (2 by default).
       const m = await cdp(id, 'Page.getLayoutMetrics');
+      wanted = p.scale ?? 2;
       clip = {
-        x: p.zoom.x + m.cssLayoutViewport.pageX,
-        y: p.zoom.y + m.cssLayoutViewport.pageY,
-        width: p.zoom.w,
-        height: p.zoom.h,
-        scale: p.scale ?? 2
+        x: zoomed.x + m.cssLayoutViewport.pageX,
+        y: zoomed.y + m.cssLayoutViewport.pageY,
+        width: zoomed.w,
+        height: zoomed.h
+      };
+      region = {
+        x: zoomed.x,
+        y: zoomed.y,
+        w: zoomed.w,
+        h: zoomed.h
       };
     } else {
       const m = await cdp(id, 'Page.getLayoutMetrics');
+      wanted = p.scale ?? 1;
       clip = {
-        ...m.cssContentSize,
-        scale: 1
+        ...m.cssContentSize
       };
     }
     const r = await cdp(id, 'Page.captureScreenshot', {
       format,
       captureBeyondViewport: true,
-      clip,
+      clip: {
+        ...clip,
+        scale: wanted / dsf
+      },
       ...(p.quality !== undefined ? {
         quality: p.quality
       } : {})
@@ -2368,12 +2427,44 @@ async function screenshot(id, t, p, meta = null) {
     return {
       data_base64: r.data,
       mime: `image/${format}`,
-      width: Math.round(clip.width * clip.scale),
-      height: Math.round(clip.height * clip.scale)
+      // The size of the picture as it is (the header), else as asked.
+      width: Math.round(clip.width * wanted),
+      height: Math.round(clip.height * wanted),
+      ...imageSize(r.data, format),
+      // Where the picture lies in the viewport (CSS pixels) and its scale: a place (px, py) of the picture is x + px / scale, y + py / scale
+      // for click x,y. Not for the whole page, which has no such place.
+      ...(region ? {
+        region,
+        scale: wanted
+      } : {})
     };
   } finally {
     held.release();
   }
+}
+// The width and height of a picture from its header (a PNG's IHDR, a JPEG's start-of-frame marker), `{}` when it cannot be read: the size a
+// screenshot reports is the size of the bitmap, whatever the page's device pixel ratio or Chrome's yellow bar did to the viewport meanwhile.
+function imageSize(base64, format) {
+  try {
+    const bytes = Uint8Array.from(atob(base64.slice(0, 65536)), c => c.charCodeAt(0));
+    if (format === 'png') {
+      const view = new DataView(bytes.buffer);
+      return bytes[1] === 0x50 && view.getUint32(16) > 0 ? {
+        width: view.getUint32(16),
+        height: view.getUint32(20)
+      } : {};
+    }
+    for (let i = 2; i + 9 < bytes.length;) {
+      if (bytes[i] !== 0xff) return {};
+      const marker = bytes[i + 1];
+      if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) return {
+        height: bytes[i + 5] * 256 + bytes[i + 6],
+        width: bytes[i + 7] * 256 + bytes[i + 8]
+      };
+      i += 2 + bytes[i + 2] * 256 + bytes[i + 3];
+    }
+  } catch {/* The size as asked. */}
+  return {};
 }
 // Mouse and keyboard through the debugger (trusted events). `rec`: the tab is recording, so the agent item is written before the input.
 async function cdpInput(id, method, p, rec = false, meta = null) {

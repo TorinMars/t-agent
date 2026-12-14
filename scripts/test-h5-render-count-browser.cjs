@@ -1,8 +1,8 @@
 // How much of the phone page (/h5) React draws again, in real Chromium with mocked routes and a pushed terminal activity stream (see "Page store"
 // in docs/design/page-shell-and-columns.md): the page is given `window.__h5RenderCounts` before it loads, so the shell's components count their renders (use-store.mjs
 // `countRender`), and a minimal React DevTools hook counts the commits. On a computer (1280x800, the permanent sidebar) with 20 tasks, one of them open
-// with its sessions: one pushed activity change of one task's terminal draws that task's row again and no other row, not the header, the terminal area
-// or the column strip; the same snapshot pushed again commits nothing; typing in the task search field draws no task row while the shown rows stay the
+// with its sessions: one pushed activity change of one task's terminal draws that task's row again and no other row, not the header or the terminal area;
+// the same snapshot pushed again commits nothing; typing in the task search field draws no task row while the shown rows stay the
 // same; typing in the draft box draws no row and no header. The numbers are printed (H5_RENDER_REPORT=1 prints them without the checks).
 const { chromium } = require('playwright');
 const fs = require('node:fs');
@@ -123,11 +123,11 @@ function instrument() {
     console.log(`Render counts (20 task rows): ${JSON.stringify(report)}`);
     if (!REPORT_ONLY) {
       assert.equal(count(activity, 'TaskRow'), 1, `one activity push draws only the row of its task: ${JSON.stringify(activity)}`);
-      for (const name of ['Header', 'TerminalArea', 'ColumnStrip']) assert.equal(count(activity, name), 0, `one activity push does not draw ${name}: ${JSON.stringify(activity)}`);
+      for (const name of ['Header', 'TerminalArea']) assert.equal(count(activity, name), 0, `one activity push does not draw ${name}: ${JSON.stringify(activity)}`);
       assert.ok(count(activity, 'App') === 0, `the page root is not drawn again for an activity push: ${JSON.stringify(activity)}`);
       assert.equal(same.commits, 0, `the same snapshot pushed again commits nothing: ${JSON.stringify(same)}`);
       assert.equal(count(search, 'TaskRow'), 0, `typing in the task search draws no row while the rows stay: ${JSON.stringify(search)}`);
-      for (const name of ['TaskRow', 'Header', 'TerminalArea', 'ColumnStrip', 'App']) assert.equal(count(draft, name), 0, `typing in the draft box does not draw ${name}: ${JSON.stringify(draft)}`);
+      for (const name of ['TaskRow', 'Header', 'TerminalArea', 'App']) assert.equal(count(draft, name), 0, `typing in the draft box does not draw ${name}: ${JSON.stringify(draft)}`);
       // The list still sees the pushed state: the row of Task 05 has the running dot, then Task 07 too (every task stays listed; the filter chips are gone).
       await page.waitForFunction(() => [...document.querySelectorAll('#h5-tasks .h5-task-dot[data-state="running"]')].length === 1);
       await push({ activity: { 5: { default: 'running' }, 7: { c7: 'running' } }, subagents: {} });
@@ -152,7 +152,7 @@ function instrument() {
       console.log(`Render counts on the Recent tab: ${JSON.stringify(recentPush)}`);
       assert.equal(count(recentPush, 'RecentRow'), 1, `one activity push draws one row of the Recent tab: ${JSON.stringify(recentPush)}`);
       assert.equal(count(recentPush, 'TaskRow'), 0, `no task row is drawn on the Recent tab: ${JSON.stringify(recentPush)}`);
-      for (const name of ['Header', 'TerminalArea', 'ColumnStrip', 'App']) assert.equal(count(recentPush, name), 0, `the Recent tab's push does not draw ${name}: ${JSON.stringify(recentPush)}`);
+      for (const name of ['Header', 'TerminalArea', 'App']) assert.equal(count(recentPush, name), 0, `the Recent tab's push does not draw ${name}: ${JSON.stringify(recentPush)}`);
       await page.evaluate(() => { try { localStorage.removeItem('h5-task-list-tab'); } catch { /* none */ } });
     }
     await context.close();

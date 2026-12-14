@@ -70,7 +70,7 @@ test('with nothing chosen every app is on from the registry\'s default, core app
     assert.equal(item.pinned, false);
     assert.equal(item.title, entry.title);
   }
-  for (const core of ['sessions', 'columns', 'attention', 'settings']) assert.deepEqual([rowOf(view, core).on, rowOf(view, core).can_disable, rowOf(view, core).pinnable], [true, false, false], core);
+  for (const core of ['sessions', 'attention', 'settings']) assert.deepEqual([rowOf(view, core).on, rowOf(view, core).can_disable, rowOf(view, core).pinnable], [true, false, false], core);
   assert.deepEqual(view.pins, { order: [], bar: null, rail: [], max_bar: 1, max_rail: 3 });
   // Android-only apps are stored but listed only for Android.
   assert.equal(rowOf(view, 'music'), undefined, 'not on the web');

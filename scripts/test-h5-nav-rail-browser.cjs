@@ -1,9 +1,9 @@
-// The page's navigation rail and session header in the single view (Columns.jsx `NavRail`, Header.jsx), and the phone's task drawer with its
+// The page's navigation rail and session header in the single view (NavRail.jsx, Header.jsx), and the phone's task drawer with its
 // destinations (TaskDrawer.jsx `TaskDrawer`, `DrawerNav`), in real Chromium with every route mocked. See "Navigation rail", "Page layout",
 // "Session header" and "Phone drawer" in docs/design/page-navigation.md.
-// - 1440x900: the rail at the left edge (a "Views" landmark, 72px, the whole height) with Sessions, Columns, Attention, a divider, the pinned apps (Mind maps,
-//   Prototypes and Learn here; none without a pin), then Update and Settings; the layout right of it (task list 304px, then the 48px header); `aria-current` following the view (single view, Settings, the columns
-//   view and its Mind maps tab, back); Attention toggling the T-Attention panel with its badge; Settings closed by another destination; arrow keys,
+// - 1440x900: the rail at the left edge (a "Views" landmark, 72px, the whole height) with Sessions, Attention, a divider, the pinned apps (Mind maps,
+//   Prototypes and Learn here; none without a pin), then Update and Settings; the layout right of it (task list 304px, then the 48px header); `aria-current` following the view (single view, Settings, the full-window
+//   mind maps, back); Attention toggling the T-Attention panel with its badge; Settings closed by another destination; arrow keys,
 //   Home and End; the header's "More" menu (Refresh the page only) and no Update or columns switch in the header; the folded sidebar.
 // - 390x844 (touch): no rail; the 56px app bar with the menu button, "More" with the terminal width, Refresh the page and Update (which opens the update dialog); the drawer
 //   from the left at min(320px, 100vw - 56px) over a scrim, the page not moved, and nothing below the list (the destinations are in the bottom navigation; Prototypes is reached from search, All apps or a pin).
@@ -28,12 +28,12 @@ const ATTENTION = [
 const UPDATE = { status: 'available', local_version: '1.0.0', remote_version: '2.0.0', boot_id: 'b1', install_type: 'git', is_update_admin: true, log: [] };
 const pageErrors = [];
 
-async function openPage(browser, { viewport, touch = false, pins = { maps: 1, protos: 2, learn: 3 } }) {
+async function openPage(browser, { viewport, touch = false, pins = { maps: 1, protos: 2, learn: 3 }, stored = null }) {
   const context = await browser.newContext({ viewport, ...(touch ? { isMobile: true, hasTouch: true } : {}), ...(SHOTS ? { deviceScaleFactor: 2 } : {}) });
   const page = await context.newPage();
   page.on('pageerror', error => pageErrors.push(error.message));
-  await page.addInitScript(pinned => {
-    localStorage.setItem('h5-columns', JSON.stringify({ on: false }));
+  await page.addInitScript(({ pinned, stored }) => {
+    for (const [key, value] of Object.entries(stored || {})) localStorage.setItem(key, value);
     if (pinned) localStorage.setItem('h5-apps-pinned', JSON.stringify(pinned)); // the pinned apps (the rail shows up to three, in the order of the pins)
     window.sockets = [];
     window.WebSocket = class {
@@ -46,7 +46,7 @@ async function openPage(browser, { viewport, touch = false, pins = { maps: 1, pr
       constructor(url) { super(); this.url = url; this.readyState = 0; setTimeout(() => { this.readyState = 1; const event = new Event('open'); this.onopen?.(event); this.dispatchEvent(event); }, 50); }
       close() { this.readyState = 2; }
     };
-  }, pins);
+  }, { pinned: pins, stored });
   await page.addInitScript(activityStreamMock);
   await page.route(`${ORIGIN}/**`, async route => {
     const url = new URL(route.request().url());
@@ -105,9 +105,9 @@ async function openTerminal(page, task, terminal, how = 'click') {
       assert.deepEqual(await rect(page, '#h5-columns-nav'), { x: 0, y: 0, w: 72, h: 900, right: 72 }, 'the rail: 72px at the left edge, the whole height');
       assert.equal(await page.evaluate(() => document.documentElement.hasAttribute('data-nav-rail')), true);
       assert.deepEqual(await nav.evaluate(el => [...el.querySelectorAll('.h5-nav-item, #h5-update')].map(node => node.id)),
-        ['h5-nav-sessions', 'h5-nav-columns', 'h5-nav-attention', 'h5-nav-maps', 'h5-nav-protos', 'h5-nav-learn', 'h5-update', 'h5-nav-settings'], 'the core, the pinned apps, then Update and Settings');
+        ['h5-nav-sessions', 'h5-nav-attention', 'h5-nav-maps', 'h5-nav-protos', 'h5-nav-learn', 'h5-update', 'h5-nav-settings'], 'the core, the pinned apps, then Update and Settings');
       assert.equal(await page.locator('#h5-columns-nav .h5-nav-divider').count(), 1, 'one divider, before the pinned apps');
-      for (const [id, label] of [['h5-nav-sessions', 'Sessions'], ['h5-nav-columns', 'Columns'], ['h5-nav-maps', 'Mind maps'], ['h5-nav-learn', 'Learn']]) {
+      for (const [id, label] of [['h5-nav-sessions', 'Sessions'], ['h5-nav-maps', 'Mind maps'], ['h5-nav-learn', 'Learn']]) {
         assert.equal(await page.locator(`#${id}`).getAttribute('aria-label'), label);
         assert.equal(await page.locator(`#${id} .h5-nav-label`).textContent(), label, `${label}: a caption label under the icon`);
         assert.equal((await rect(page, `#${id}`)).h, 56, `${label}: 56px tall`);
@@ -158,7 +158,7 @@ async function openTerminal(page, task, terminal, how = 'click') {
       // Attention: a red badge with the items that need the person; it shows and hides the panel and is active while it is open.
       await page.waitForFunction(() => document.getElementById('h5-nav-attention-count') && document.getElementById('h5-nav-attention-count').textContent === '1', null, { timeout: 8000 });
       assert.equal(await page.locator('#h5-nav-attention').getAttribute('aria-label'), 'Attention, 1 item needs you');
-      assert.equal(await page.locator('#h5-nav-attention-count').evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(244, 67, 54)', 'red, like the Columns badge');
+      assert.equal(await page.locator('#h5-nav-attention-count').evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(244, 67, 54)', 'red');
       assert.equal(await page.locator('#h5-nav-attention').getAttribute('aria-expanded'), 'false');
       await page.locator('#h5-nav-attention').click();
       await page.locator('#h5-attention-sheet .h5-attention-panel').waitFor({ state: 'visible' });
@@ -190,9 +190,9 @@ async function openTerminal(page, task, terminal, how = 'click') {
       // Keyboard: arrows move between the destinations (Settings included, Update skipped), wrapping; Home and End.
       await page.locator('#h5-nav-sessions').focus();
       await page.keyboard.press('ArrowDown');
-      assert.equal(await activeId(page), 'h5-nav-columns');
-      await page.keyboard.press('ArrowRight');
       assert.equal(await activeId(page), 'h5-nav-attention');
+      await page.keyboard.press('ArrowRight');
+      assert.equal(await activeId(page), 'h5-nav-maps');
       await page.keyboard.press('End');
       assert.equal(await activeId(page), 'h5-nav-settings');
       await page.keyboard.press('ArrowDown');
@@ -213,25 +213,31 @@ async function openTerminal(page, task, terminal, how = 'click') {
       await page.locator('#h5-sidebar-toggle').click();
       await page.waitForFunction(() => Math.round(document.getElementById('h5-app').getBoundingClientRect().left) === 376);
 
-      // The columns view: the same rail above it, `aria-current` on its tab; Sessions brings the single view back.
-      await page.locator('#h5-nav-columns').click();
-      await page.locator('#h5-columns').waitFor({ state: 'visible' });
-      assert.equal((await rect(page, '#h5-columns')).x, 72, 'the view starts right of the rail');
+      // The Mind maps destination opens the full-window map right of the rail (it is the current page); Sessions closes it again; a second press while it is open does nothing.
+      await page.locator('#h5-nav-maps').click();
+      await page.locator('#h5-mindmap').waitFor({ state: 'visible' });
+      await page.waitForFunction(() => window.H5UI.get().app && window.H5UI.get().app.id === 'maps');
+      await page.waitForFunction(() => Math.round(document.getElementById('h5-mindmap').getBoundingClientRect().left) === 72, null, { timeout: 5000 }); // after its fade in
+      assert.equal((await rect(page, '#h5-mindmap')).x, 72, 'the map starts right of the rail');
+      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'nav-rail-maps.png') });
       assert.equal(await nav.isVisible(), true, 'the rail stays');
-      assert.deepEqual(await current(page), ['h5-nav-columns']);
-      await page.locator('#h5-nav-maps').click();
-      await page.waitForFunction(() => window.H5UI.get().columns.tab === 'maps');
       assert.deepEqual(await current(page), ['h5-nav-maps']);
+      await page.locator('#h5-nav-maps').click();
+      assert.deepEqual(await current(page), ['h5-nav-maps'], 'a second press does nothing');
+      assert.equal(await page.locator('#h5-mindmap').isVisible(), true);
       await page.locator('#h5-nav-sessions').click();
-      await page.locator('#h5-columns').waitFor({ state: 'detached' });
+      await page.locator('#h5-mindmap').waitFor({ state: 'hidden' });
+      await page.waitForFunction(() => !window.H5UI.get().app);
       assert.deepEqual(await current(page), ['h5-nav-sessions']);
-      assert.equal((await ui(page, 'columns')).enabled, false);
-      // The Mind maps destination from the single view enters the columns view on its Mind maps tab.
+      // Another destination closes the map too (Settings opens over the single view).
       await page.locator('#h5-nav-maps').click();
-      await page.waitForFunction(() => window.H5UI.get().columns.shown && window.H5UI.get().columns.tab === 'maps');
-      assert.deepEqual(await current(page), ['h5-nav-maps']);
+      await page.locator('#h5-mindmap').waitFor({ state: 'visible' });
+      await page.locator('#h5-nav-settings').click();
+      await page.waitForFunction(() => window.H5UI.get().settingsOpen);
+      await page.locator('#h5-mindmap').waitFor({ state: 'hidden' });
+      assert.deepEqual(await current(page), ['h5-nav-settings']);
       await page.locator('#h5-nav-sessions').click();
-      await page.locator('#h5-columns').waitFor({ state: 'detached' });
+      await page.waitForFunction(() => !window.H5UI.get().settingsOpen);
       await context.close();
     }
 
@@ -240,8 +246,21 @@ async function openTerminal(page, task, terminal, how = 'click') {
       const { context, page } = await openPage(browser, { viewport: { width: 1440, height: 900 }, pins: null });
       await page.locator('#h5-columns-nav').waitFor({ state: 'visible' });
       assert.deepEqual(await page.locator('#h5-columns-nav').evaluate(el => [...el.querySelectorAll('.h5-nav-item, #h5-update')].map(node => node.id)),
-        ['h5-nav-sessions', 'h5-nav-columns', 'h5-nav-attention', 'h5-update', 'h5-nav-settings'], 'no pin: Sessions, Columns, Attention, then Update and Settings');
+        ['h5-nav-sessions', 'h5-nav-attention', 'h5-update', 'h5-nav-settings'], 'no pin: Sessions, Attention, then Update and Settings');
       assert.equal(await page.locator('#h5-columns-nav .h5-nav-divider').count(), 0, 'no divider without a pinned app');
+      await context.close();
+    }
+
+    // ── A layout that the removed columns view stored (on, with columns): the page opens the single view, the rail has no Columns item ──
+    {
+      const { context, page } = await openPage(browser, { viewport: { width: 1440, height: 900 }, stored: { 'h5-columns': JSON.stringify({ on: true, ids: ['abc', 'def'], tab: 'maps' }) } });
+      await page.locator('#h5-columns-nav').waitFor({ state: 'visible' });
+      await page.locator('#h5-tasks').waitFor({ state: 'visible' });
+      assert.deepEqual(await current(page), ['h5-nav-sessions'], 'the old layout lands on Sessions');
+      assert.equal(await page.locator('#h5-nav-columns, #h5-columns, #h5-columns iframe').count(), 0, 'no Columns item, no strip, no pane frame');
+      assert.equal(await page.locator('#h5-mindmap').isVisible(), false, 'its Mind maps tab does not open the map');
+      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'nav-rail-stored-columns.png') });
+      assert.equal(page.frames().length, 1, 'no iframe of the page');
       await context.close();
     }
 

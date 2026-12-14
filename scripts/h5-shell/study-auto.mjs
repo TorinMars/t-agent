@@ -12,7 +12,7 @@ import { columnStatus } from './session-state.mjs';
 
 export const FINISH_GRACE_MS = 1000; // the agent must stay not working this long before it counts as finished (a flicker between two steps is no finish)
 
-// What the agent of the shown session is doing, from the page's own state (the same state as the session header's dot and the Needs you look, columns.mjs
+// What the agent of the shown session is doing, from the page's own state (the same state as the session header's dot and the Needs you look, session-state.mjs
 // `columnStatus`): 'none' (no terminal, a plain shell or a notebook: study never starts), 'working', 'asks' (a question, a permission or a T-Attention task
 // waits for the person), 'finished' (finished and not seen yet) or 'idle' (an agent at rest). `state` is the page's store state.
 export function agentOf(state) {

@@ -30,5 +30,4 @@ export function showSessions(ui) {
   if (state.settingsOpen && ui.actions.closeSettings) ui.actions.closeSettings();
   if (state.attention && state.attention.open && ui.actions.closeAttention) ui.actions.closeAttention();
   if (state.app && ui.actions[APP_CLOSERS[state.app.id]]) ui.actions[APP_CLOSERS[state.app.id]]();
-  if (state.columns && state.columns.shown && ui.actions.showView) ui.actions.showView('sessions');
 }

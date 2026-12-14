@@ -21,7 +21,7 @@ if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
 
 // The registry entries of the web page (lib/apps-registry.mjs) as the stub of GET /api/apps lists them.
 const WEB_APPS = [
-  ['sessions', 'Sessions', 'Tasks and terminals', 'core', 'terminalKeyboard'], ['columns', 'Columns', 'Sessions side by side', 'core', 'columns'],
+  ['sessions', 'Sessions', 'Tasks and terminals', 'core', 'terminalKeyboard'],
   ['attention', 'Attention', 'Tasks that need you', 'core', 'attention'], ['maps', 'Mind maps', 'Outline notes and plans', 'app', 'mindmap'],
   ['protos', 'Prototypes', 'Screens an agent drew for you to review', 'app', 'prototypes'], ['learn', 'Learn', 'Listen, coach, mistakes and progress for English', 'app', 'learn'],
   ['settings', 'Settings', 'Devices, accounts, keys and plugins', 'core', 'setting'], ['mail', 'Mail', 'Read your mailboxes; agents read them with tcli mail', 'app', 'mail'],

@@ -80,7 +80,7 @@ export function identityOf(el) {
 // end of <body>, so they never lie inside another surface.
 const SURFACES = [
   ['#h5-switcher', 'switcher'], ['#h5-columns-nav', 'rail'], ['#h5-bnav', 'bottom-nav'], ['.h5-add-menu', 'menu:commands'], ['#h5-keys', 'key-row'],
-  ['#h5-osk', 'keyboard'], ['#h5-attention-sheet', 'attention'], ['#h5-design-sheet', 'design'], ['#h5-files-sheet', 'files'], ['#h5-mindmap,#h5-columns-maps-view', 'maps'],
+  ['#h5-osk', 'keyboard'], ['#h5-attention-sheet', 'attention'], ['#h5-design-sheet', 'design'], ['#h5-files-sheet', 'files'], ['#h5-mindmap', 'maps'],
   ['#h5-term-menu,#h5-session-menu', 'task-menu'],
   ['#h5-notebook', 'notebook'], ['.h5-notices', 'notice'],
 ];
@@ -109,7 +109,6 @@ export function surfaceOf(el) {
   if (el.closest('#h5-tasks')) return 'task-list';
   if (el.closest('#h5-bottom')) return el.closest('#h5-actions') && !el.closest('[data-single],[data-compact]') ? 'tool-row' : 'bottom-row';
   if (el.closest('.h5-header')) return 'header';
-  if (el.closest('#h5-columns')) return 'columns';
   if (el.closest('.MuiSnackbar-root')) return 'notice';
   if (el.closest('#h5-terminal')) return 'terminal'; // the terminal area: its copy and open-link bars, the empty state, the mouse handle and ball
   return 'page';
@@ -129,9 +128,8 @@ export function stateOf(el) {
 // The context of the page at the moment of the event, from the store (no DOM): the view, the layout, the input mode, pane or not, and whether the
 // shown session is on this machine or on another one (never its name).
 export function contextOf(s) {
-  const columns = s.columns && s.columns.shown ? s.columns.tab || 'columns' : null;
   return {
-    view: columns === 'maps' || (!columns && s.app && s.app.id === 'maps') ? 'maps' : columns ? 'columns' : 'sessions',
+    view: s.app && s.app.id === 'maps' ? 'maps' : 'sessions',
     layout: s.wide ? 'wide' : 'narrow',
     input: s.input === 'pointer' ? 'pointer' : 'touch',
     pane: Boolean(s.pane),

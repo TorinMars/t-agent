@@ -82,7 +82,7 @@ function InputBlockRow({ ui, remember }) {
 }
 
 // The session header ("Session header" in docs/design/page-navigation.md).
-// Computer (wide layout): a dense 48px bar that reads like a column header (Columns.jsx `ColumnHeader`): the sidebar fold toggle, the state dot of the
+// Computer (wide layout): a dense 48px bar that reads like a column header: the sidebar fold toggle, the state dot of the
 // session shown, its device tag and "task · session" on one line cut with an ellipsis (a click unfolds a folded sidebar), the agent and its state; at
 // the right "Wide terminal", "Plan usage" (PlanUsage.jsx) and "More" (Refresh the page). Update is in the navigation rail there.
 // Phone: a 56px MD2 top app bar: the menu button (opens the task drawer), the task name over a status line (dot, device tag, session, state), "Plan
@@ -97,7 +97,7 @@ function InputBlockRow({ ui, remember }) {
 export function Header({ ui }) {
   const state = useStore(ui, HEADER, shallowEqual);
   countRender('Header');
-  // A column of the multi-column view: the top page draws the column's header (Columns.jsx `ColumnHeader`) and acts on this page by messages
+  // A column of the multi-column view: the top page draws the column's header and acts on this page by messages
   // (pane.mjs), so the page's own header would only say the same things twice.
   if (state.pane) return null;
   const wide = state.wide;
@@ -277,7 +277,7 @@ function KernelChip({ kernel }) {
 }
 const NOTEBOOK_ITEMS = [['rename', 'Rename', 'edit'], ['download', 'Download .ipynb', 'download'], ['clear', 'Clear outputs', 'close'], ['stop-shell', 'Stop shell', 'stopSquare'], ['restart', 'Restart shell', 'reload']];
 
-// The parts that show the live state of the session (running / needs you / idle, Columns.jsx `useShownState`) subscribe to it themselves, so an
+// The parts that show the live state of the session (running / needs you / idle, StateDot.jsx `useShownState`) subscribe to it themselves, so an
 // activity push draws them only when that state changes and never the header.
 const becameWaiting = (now, before) => now === 'waiting' && before !== 'waiting';
 function StateDot({ ui }) {

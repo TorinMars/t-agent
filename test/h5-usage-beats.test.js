@@ -30,8 +30,6 @@ test('surfaces come from the store; a session beat names its kind and engine-neu
   assert.equal(surfaceOf({ app: { id: 'learn', target: null } }), 'learn');
   assert.equal(surfaceOf({ attention: { open: true } }), 'attention');
   assert.equal(surfaceOf({ app: { id: 'maps', target: null } }), 'mindmaps');
-  assert.equal(surfaceOf({ columns: { shown: true, tab: 'maps' } }), 'mindmaps');
-  assert.equal(surfaceOf({ columns: { shown: true, tab: 'columns' } }), 'sessions');
   // The apps that open over the page are counted by the surface of their registry entry ("Built in step 9" in docs/design/apps-built-steps-6-11.md), also over a shown session;
   // Settings still wins, and an app that is turned off changes nothing here (recording goes on).
   assert.equal(surfaceOf({ app: { id: 'usage-time', target: null } }), 'usage-time');
@@ -50,9 +48,6 @@ test('surfaces come from the store; a session beat names its kind and engine-neu
   assert.equal(beatOf({ shownTarget: shown, terminalAgent: null, sources: SOURCES }, 5).kind, 'terminal');
   assert.equal(beatOf({ shownTarget: shown, notebook: { path: 'a.tnb' }, sources: SOURCES }, 5).kind, 'notebook');
   assert.deepEqual(beatOf({ shownTarget: shown, settingsOpen: true, sources: SOURCES }, 5), { at: 5, surface: 'settings', kind: null, task: null, session: null, seconds: 15 });
-  // The multi-column view: the focused column's session.
-  const columns = { shown: true, tab: 'columns', focus: 'p2', titles: { p1: { target: { sourceKey: 'local', taskId: 1, terminalId: 'a' } }, p2: { target: { sourceKey: 'local', taskId: 2, terminalId: 'b' }, agent: 'claude' } } };
-  assert.deepEqual(beatOf({ columns, sources: SOURCES }, 9), { at: 9, surface: 'sessions', kind: 'claude', task: 'inst-a|2', session: 'inst-a|2|b', seconds: 15 });
 });
 
 test('the first screen and the sender agree on what counts as activity', async () => {

@@ -204,8 +204,7 @@ export function startBrowserRequests(ui, { api, t = identity, tf = identityTf, p
   const raised = new Set();
   const sync = () => {
     const state = ui.get();
-    const shown = state.columns && state.columns.shown ? null : state.shownTarget;
-    const onScreen = new Set(requestsOfSession(state.browserRequests, shown).map(requestKey));
+    const onScreen = new Set(requestsOfSession(state.browserRequests, state.shownTarget).map(requestKey));
     const requests = (Array.isArray(state.browserRequests) ? state.browserRequests : []).filter(request => !onScreen.has(requestKey(request)));
     const live = new Set(requests.map(requestKey));
     for (const key of [...raised]) {

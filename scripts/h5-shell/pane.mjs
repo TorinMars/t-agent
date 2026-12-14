@@ -25,7 +25,7 @@
 // - the page takes no focus by itself until the person pressed a pointer or a key in this pane (`H5Pane.engaged()`): otherwise every column would pull the
 //   focus into its frame as it loads.
 import { localForget } from './local-keys.mjs';
-import { PEEK_LINES, columnMove, columnStep, deviceOfRow, maximizeKey, readAction, readDevice, sidewaysDelta } from './columns.mjs';
+import { PEEK_LINES, columnMove, columnStep, deviceOfRow, maximizeKey, readAction, readDevice, sidewaysDelta } from './pane-messages.mjs';
 
 export const PANE_ID = /^[a-z0-9]{1,16}$/;
 export const PANE_MESSAGE = 't-agent-pane';

@@ -23,7 +23,7 @@ const KINDS = new Set(['claude', 'notebook']);
 export const isActive = (now, lastActivity, visible) => Boolean(visible) && lastActivity > 0 && now - lastActivity >= 0 && now - lastActivity <= IDLE_MS;
 
 // The part of the page the person looks at, from the store. The screens that lie over the sessions win (Settings, an open app, T-Attention); then the
-// multi-column view (its Mind maps tab, else its columns); then the full-window mind map view; then a shown session; anything else (the task list
+// full-window mind map view; then a shown session; anything else (the task list
 // with no session) is `other`. An open app is named by the `surface` of its registry entry (Learn, Prototypes, Mail, Usage time, Memories); an app with no
 // surface counts as `other`. Whether an app is turned on does not matter here: recording goes on when an app is off.
 const MAPS = appById('maps');
@@ -33,20 +33,13 @@ export function surfaceOf(s) {
   const open = s.app && s.app.id !== MAPS.id ? appById(s.app.id) : null;
   if (open && open.surface) return open.surface;
   if (s.attention && s.attention.open) return appById('attention').surface;
-  const columns = s.columns && s.columns.shown ? s.columns.tab || 'columns' : null;
-  if (columns === 'maps' || (!columns && s.app && s.app.id === MAPS.id)) return MAPS.surface;
-  if (columns) return appById('sessions').surface;
+  if (s.app && s.app.id === MAPS.id) return MAPS.surface;
   if (s.shownTarget || s.notebook) return appById('sessions').surface;
   return OTHER_SURFACE;
 }
 
-// The session shown: { target: { sourceKey, taskId, terminalId } | null, agent }. In the multi-column view it is the focused column's (its pane
-// reports it to the top page, Columns.jsx `titles`); otherwise the page's own (h5.js `shownTarget`, `terminalAgent`, `notebook`).
+// The session shown: { target: { sourceKey, taskId, terminalId } | null, agent }, the page's own (h5.js `shownTarget`, `terminalAgent`, `notebook`).
 export function shownOf(s) {
-  if (s && s.columns && s.columns.shown && (s.columns.tab || 'columns') === 'columns') {
-    const info = s.columns.focus && s.columns.titles ? s.columns.titles[s.columns.focus] : null;
-    return { target: (info && info.target) || null, agent: (info && info.agent) || null };
-  }
   return { target: (s && s.shownTarget) || null, agent: s && s.notebook ? 'notebook' : (s && s.terminalAgent) || null };
 }
 

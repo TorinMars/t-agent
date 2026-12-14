@@ -14,7 +14,7 @@ import Toolbar from '@mui/material/Toolbar';
 import Typography from '@mui/material/Typography';
 import { api, confirmAsk, named, t } from './common.jsx';
 import { Icon } from './Icons.jsx';
-import { NAV_WIDTH } from './columns.mjs';
+import { NAV_WIDTH } from './nav-model.mjs';
 import { DeviceGroups } from './Engines.jsx';
 import { AppsGroup } from './AppsGroup.jsx';
 import { Actions, Feedback, Field, Group, Hint, Section, SettingsNav, SwitchRow, digitsOnly, failure, useFeedback } from './Form.jsx';

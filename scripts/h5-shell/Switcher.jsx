@@ -18,7 +18,7 @@ import Paper from '@mui/material/Paper';
 import Slide from '@mui/material/Slide';
 import Typography from '@mui/material/Typography';
 import { t } from './common.jsx';
-import { columnStatus } from './columns.mjs';
+import { columnStatus } from './session-state.mjs';
 import { NextWaiting, RecentRow, useMinute, whenText } from './RecentRow.jsx';
 import { recentRows } from './recent-rows.mjs';
 import { moveSelection, recentKey, removableAt, selectionAfterRemove, startIndex } from './recent-sessions.mjs';

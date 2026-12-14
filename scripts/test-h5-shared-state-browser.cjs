@@ -3,10 +3,9 @@
 // their sync; here one in-memory state through the real merge rules, services/page-state-merge.js). Each lists the other engine under its own
 // source key (T01: K01 is remote:7; K01: T01 is remote:3). Proven: the old per-browser list is imported once and its key removed; the Recent list
 // made on T01 shows on K01 in the same order under K01's own keys (switcher and Recent tab); the task list tab chosen on the phone follows on the
-// computer when it gets the focus again; tap to translate turned on on the computer is on on the phone; a delete on K01 leaves T01's list; the
-// columns turned on on T01, with a session in its first column, are the same columns on a computer of K01, whose first column shows that session.
+// computer when it gets the focus again; tap to translate turned on on the computer is on on the phone; a delete on K01 leaves T01's list.
 // Then the page push ("The page push" in docs/design/shared-page-state.md): each page's stream of its own engine (`?state=1`, the activity stream
-// mock) gets `event: page-state` after every change, as the server sends it; the columns turned off on T01, the task list tab chosen on the phone
+// mock) gets `event: page-state` after every change, as the server sends it; the task list tab chosen on the phone
 // and a session shown there follow on the other pages within 2 s, without the focus, a read or a reload. Remove from Recent on the phone of K01 leaves
 // the list of T01 and its Undo puts the entry back there; Clear list on T01 empties the phone's list but T01's shown session, and Undo refills it.
 const { chromium } = require('playwright');
@@ -169,35 +168,15 @@ async function refocus(page) {
     await refocus(t01.page);
     await t01.page.waitForFunction(() => window.H5UI.get().recent.map(entry => `${entry.sourceKey}|${entry.taskId}|${entry.terminalId}`).join() === 'remote:7|5|k1,local|1|c1,local|1|default', null, { timeout: 10000 });
 
-    // ── Columns: the layout and the session of a column made on T01 are the same on a computer of K01 ──
-    await t01.page.evaluate(() => window.H5UI.actions.toggleColumns());
-    await t01.page.waitForFunction(() => window.H5UI.get().columns.shown && window.H5UI.get().columns.ids.length >= 2, null, { timeout: 10000 });
-    const ids = await t01.page.evaluate(() => window.H5UI.get().columns.ids);
-    await until(() => { const raw = merge.pageView(shared).keys['h5-columns']; return raw && JSON.parse(raw).on === true && JSON.parse(raw).ids.join() === ids.join(); }, 'the layout in the shared state');
-    const paneOf = (page, id) => page.frames().find(frame => frame.url().endsWith(`/h5?pane=${id}`));
-    await until(() => paneOf(t01.page, ids[0]), 'the first column of T01');
-    const first = paneOf(t01.page, ids[0]);
-    await first.waitForFunction(() => window.H5UI && (window.H5UI.get().taskList.tasks || []).length === 3, null, { timeout: 15000 });
-    await first.evaluate(() => window.H5UI.actions.openRow('remote:7|5', { kind: 'terminal', id: 'k1' }));
-    await until(() => { const raw = merge.pageView(shared).keys[`h5-column:${ids[0]}`]; return raw && JSON.parse(raw).instance === K && JSON.parse(raw).terminal === 'k1'; }, 'the column\'s session in the shared state');
+    // A computer of K01 (a third page: it follows the pushes below).
     const k01pc = await openPage(browser, { origin: 'http://k01.test', own: K, other: T, otherId: 3, otherName: 'T01', viewport: { width: 1440, height: 900 }, touch: false });
-    await k01pc.page.waitForFunction(want => { const columns = window.H5UI.get().columns; return columns && columns.shown && columns.ids.join() === want.join(); }, ids, { timeout: 10000 });
-    await until(() => paneOf(k01pc.page, ids[0]), 'the first column of K01');
-    const mirrored = paneOf(k01pc.page, ids[0]);
-    // A pane has no header of its own: the shown terminal and its target say what it shows (K01 names its own session `local`).
-    await mirrored.waitForFunction(() => { const shown = window.H5UI.get().shownTarget; return document.querySelector('.h5-xterm:not([hidden])')?.dataset.terminalId === 'k1' && shown && shown.sourceKey === 'local' && String(shown.taskId) === '5'; }, null, { timeout: 15000 });
     // ── The page push: the stream of this engine asks for the state; from here on every change is pushed to every open page ──
     assert.ok(await t01.page.evaluate(url => window.activityStream.opens.some((path, i) => path === url && window.activityStream.queries[i] === '?state=1'), STREAM), 'T01 asks for the state on its own stream');
     assert.ok(await t01.page.evaluate(() => window.activityStream.opens.every((path, i) => path.startsWith('/api/tasks/') || window.activityStream.queries[i] === '')), 'not on another engine\'s stream');
-    assert.ok(await first.evaluate(() => !window.activityStream || window.activityStream.opens.length === 0), 'a column opens no stream');
     live.on = true;
     live.pages = [{ page: t01.page, own: T }, { page: k01.page, own: K }, { page: k01pc.page, own: K }];
     const getsFrom = origin => gets.filter(item => item === origin).length;
-    // T01 turns the columns off: the computer of K01 follows at once.
     let since = Date.now();
-    await t01.page.evaluate(() => window.H5UI.actions.toggleColumns());
-    await k01pc.page.waitForFunction(() => !window.H5UI.get().columns.shown, null, { timeout: 2000 });
-    console.log(`  columns off on T01 -> the computer of K01: ${Date.now() - since} ms`);
     assert.deepEqual(k01pc.errors, [], 'no page errors on the computer of K01');
     await k01pc.context.close();
     live.pages = live.pages.filter(item => item.page !== k01pc.page);
@@ -249,7 +228,7 @@ async function refocus(page) {
     assert.deepEqual(k01.errors, [], 'no page errors on K01');
     await t01.context.close();
     await k01.context.close();
-    console.log('Shared page state: the old list imported once, the same Recent list on two engines under their own source keys, the chosen tab and tap to translate followed on focus, a delete travels, the columns and the session of a column on a computer of the other engine, and the page push (columns, the tab and the Recent list followed live within 2 s), Remove from Recent and Clear list with Undo across engines: passed.');
+    console.log('Shared page state: the old list imported once, the same Recent list on two engines under their own source keys, the chosen tab and tap to translate followed on focus, a delete travels, and the page push (the tab and the Recent list followed live within 2 s), Remove from Recent and Clear list with Undo across engines: passed.');
   } finally {
     await browser.close();
   }

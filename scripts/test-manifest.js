@@ -118,7 +118,8 @@ module.exports = {
     'scripts/h5-activity-stream-mock.cjs',
     H + 'App.jsx', H + 'Confirm.jsx', H + 'waiting.mjs', H + 'store.mjs', H + 'use-store.mjs', H + 'shared-store.mjs', H + 'shell-core.mjs', H + 'theme.mjs', H + 'Form.jsx',
     H + 'Icons.jsx', H + 'TextField.jsx', H + 'common.jsx', H + 'agent-mark.mjs', H + 'entry.jsx', H + 'lazy-screens.jsx', H + 'local-keys.mjs', H + 'Dialogs.jsx',
-    H + 'Header.jsx', H + 'pane.mjs', H + 'back.mjs', H + 'zoom.mjs', H + 'list-drag.jsx', H + 'tab-drag.jsx', H + 'motion.mjs', H + 'PageTheme.jsx', H + 'undoable-delete.mjs',
+    H + 'Header.jsx', H + 'pane.mjs', H + 'pane-messages.mjs', H + 'back.mjs', H + 'zoom.mjs', H + 'list-drag.jsx', H + 'motion.mjs', H + 'PageTheme.jsx', H + 'undoable-delete.mjs',
+    H + 'overlay.mjs', H + 'StateDot.jsx', H + 'session-state.mjs',
   ],
 
   // Areas: source globs -> the browser scripts they can affect.
@@ -223,7 +224,7 @@ module.exports = {
         'scripts/test-h5-warm-terminals-browser.cjs', 'scripts/test-h5-compact-draft-browser.cjs', 'scripts/test-h5-claude-backend-browser.cjs', 'scripts/test-h5-deepseek-recent-e2e-browser.cjs', 'scripts/test-h5-continue-drafts-browser.cjs',
         'scripts/test-h5-initial-command-browser.cjs', 'scripts/test-h5-translate-append-browser.cjs', 'scripts/test-h5-translate-review-browser.cjs', 'scripts/test-h5-peek-after-switch-browser.cjs',
         'scripts/test-h5-viewport-collapse-browser.cjs', 'scripts/test-h5-open-link-browser.cjs', 'scripts/test-h5-open-terminal-link-browser.cjs',
-        'scripts/test-h5-file-links-browser.cjs', 'scripts/test-h5-presence-browser.cjs', 'scripts/test-h5-pane-composer-browser.cjs', 'scripts/test-h5-voice-toggle-browser.cjs',
+        'scripts/test-h5-file-links-browser.cjs', 'scripts/test-h5-presence-browser.cjs', 'scripts/test-h5-pane-browser.cjs', 'scripts/test-h5-voice-toggle-browser.cjs',
         'scripts/test-voice-keep-mic-browser.cjs', 'scripts/test-word-translate-browser.cjs', 'scripts/test-h5-mouse-ball-browser.cjs', 'scripts/test-h5-fan-browser.cjs', 'scripts/test-h5-input-block-browser.cjs', 'scripts/test-h5-study-browser.cjs', 'scripts/test-h5-study-place-browser.cjs', 'scripts/test-h5-study-keys-browser.cjs', 'scripts/test-h5-study-agent-browser.cjs', 'scripts/test-h5-study-sentence-browser.cjs', 'scripts/test-h5-key-haptics-browser.cjs',
         'scripts/test-h5-no-default-terminal-browser.cjs', 'scripts/test-h5-restart-recover-browser.cjs', 'scripts/test-h5-restart-report-browser.cjs'],
     },
@@ -238,11 +239,6 @@ module.exports = {
         'scripts/test-h5-shared-state-browser.cjs', 'scripts/test-h5-recent-stale-list-e2e-browser.cjs', 'scripts/test-h5-design-outline-browser.cjs'],
     },
     {
-      name: 'columns',
-      sources: [H + 'Columns.jsx', H + 'columns.mjs'],
-      tests: ['scripts/test-h5-columns*-browser.cjs', 'scripts/test-h5-pane*-browser.cjs', 'scripts/test-h5-render-count-browser.cjs', 'scripts/test-h5-cycle-browser.cjs'],
-    },
-    {
       name: 'viewers-and-files',
       sources: [H + 'FileTree.jsx', H + 'scroll-memory.mjs', H + 'viewer-nav.mjs', H + 'FileViewers.jsx', H + 'ImageViewer.jsx', H + 'file-*.mjs', H + 'screen-files.jsx', H + 'Design.jsx', H + 'screen-design.jsx', H + 'outline.mjs',
         'public/js/markdown-view.js', 'scripts/markdown-view-entry.js', 'routes/task-files.js', 'routes/fs-read.js', 'services/file-*.js',
@@ -251,7 +247,7 @@ module.exports = {
     },
     {
       name: 'navigation-and-dialogs',
-      sources: [H + 'BottomNav.jsx', H + 'apps-registry.mjs', 'lib/apps-registry.mjs', H + 'apps-screens.jsx', H + 'Notice.jsx', H + 'notices-model.mjs', H + 'screen-dialogs.jsx', H + 'Engines.jsx', H + 'Header.jsx', H + 'CommandBar.jsx', H + 'CommandGestures.jsx', H + 'command-index.mjs', H + 'command-pull.mjs', H + 'apps-recent.mjs', H + 'apps-nav.mjs', H + 'apps-usage-model.mjs', H + 'app-doors.mjs', H + 'screen-command.jsx', H + 'AllApps.jsx', H + 'AppMenu.jsx', H + 'all-apps-model.mjs', H + 'apps-actions.mjs', H + 'app-open.mjs', H + 'android-apps.mjs', H + 'screen-all-apps.jsx', 'public/offline.html', 'public/js/offline.js', 'services/page-*.js', 'routes/page-state.js',
+      sources: [H + 'BottomNav.jsx', H + 'NavRail.jsx', H + 'nav-model.mjs', H + 'apps-registry.mjs', 'lib/apps-registry.mjs', H + 'apps-screens.jsx', H + 'Notice.jsx', H + 'notices-model.mjs', H + 'screen-dialogs.jsx', H + 'Engines.jsx', H + 'Header.jsx', H + 'CommandBar.jsx', H + 'CommandGestures.jsx', H + 'command-index.mjs', H + 'command-pull.mjs', H + 'apps-recent.mjs', H + 'apps-nav.mjs', H + 'apps-usage-model.mjs', H + 'app-doors.mjs', H + 'screen-command.jsx', H + 'AllApps.jsx', H + 'AppMenu.jsx', H + 'all-apps-model.mjs', H + 'apps-actions.mjs', H + 'app-open.mjs', H + 'android-apps.mjs', H + 'screen-all-apps.jsx', 'public/offline.html', 'public/js/offline.js', 'services/page-*.js', 'routes/page-state.js',
         'lib/access-gate.js'],
       tests: ['scripts/test-h5-bottom-nav-browser.cjs', 'scripts/test-h5-nav-rail-browser.cjs', 'scripts/test-h5-phone-header-browser.cjs', 'scripts/test-h5-notices-browser.cjs',
         'scripts/test-h5-lazy-screens-browser.cjs', 'scripts/test-h5-touch-targets-browser.cjs', 'scripts/test-h5-phone-targets-browser.cjs', 'scripts/test-h5-dialog-pattern-browser.cjs', 'scripts/test-h5-create-dialogs-browser.cjs',

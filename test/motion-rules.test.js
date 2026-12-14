@@ -16,7 +16,6 @@ const LOOPS = [
 ];
 const HEAVY = [
   ['scripts/h5-shell/list-drag.jsx', 'box-shadow ${SETTLE_MS}ms', 'the one dragged row settling: its lift shadow goes as it lands (an MD2 elevation change of a single row, once)'],
-  ['scripts/h5-shell/Columns.jsx', 'box-shadow ${SETTLE_MS}ms', 'the one dragged column header settling: its lift shadow goes as it lands (an MD2 elevation change, once)'],
   ['public/css/h5.css', '.vo-meter i', 'the microphone level bars follow the voice while recording (direct feedback, 3px wide), not an animation of ours'],
 ];
 

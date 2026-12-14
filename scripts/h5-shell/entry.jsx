@@ -24,7 +24,6 @@ import { createUploadQueue } from './upload-model.mjs';
 import { AGENTS, BACKENDS, CHOICES, backendOf, createOptions, failureText, keyMissingBackend, pairRuns, resumeOptions } from './agent-backend.mjs';
 import { CHOICE_KEY, choiceOf, choiceStep, rowBackend, rowCaption, rowRuns, resumeRuns, stepChoice } from './new-session-backend.mjs';
 import { RECENT_MAX, editRecent, noteRecent, parseRecent, pruneRecent, recentKey } from './recent-sessions.mjs';
-import { startColumns } from './Columns.jsx';
 import { startAppsRecent } from './apps-recent.mjs';
 import { startAppsNav } from './apps-nav.mjs';
 // Settings, with the Plugin market and its plugin pages, is a chunk of its own (screen-settings.jsx), loaded when Settings first opens (lazy-screens.jsx).
@@ -224,10 +223,6 @@ startAppsNav(ui, { api, t, pane: Boolean(paneId) });
 
 // Folded or unfolded on another device: this page follows.
 onShared(() => { const collapsed = readCollapsed(); if (collapsed !== ui.get().sidebarCollapsed) ui.set({ sidebarCollapsed: collapsed }); });
-
-// The multi-column view (Columns.jsx): its remembered state is read before the first render, so a restored strip is drawn at once and h5.js finds
-// `columns.shown` when it starts (it then opens no terminal socket of its own).
-startColumns(ui);
 
 const root = createRoot(document.getElementById('h5-root'));
 flushSync(() => root.render(<App ui={ui} />));

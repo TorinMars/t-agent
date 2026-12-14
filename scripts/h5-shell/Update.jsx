@@ -26,7 +26,6 @@ function pageBusy(ui) {
   for (const modal of document.querySelectorAll('.MuiModal-root:not(.MuiModal-hidden), dialog[open]')) if (modal.id !== 'h5-update-dialog') return true;
   const mindmap = document.getElementById('h5-mindmap');
   if (mindmap && !mindmap.hidden) return true; // a reload would close the open map, and an edit that is still being saved
-  if (state.columns && state.columns.shown && state.columns.tab === 'maps') return true; // the Mind maps tab of the multi-column view: the same
   const draft = document.getElementById('h5-translate-input');
   if (draft && draft.value) return true;
   const active = document.activeElement;

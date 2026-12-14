@@ -269,23 +269,6 @@ async function mousePull(page, dy) {
       await context.close();
     }
 
-    // ── Columns view: a wheel inside a column ──
-    {
-      const storage = { ...REMEMBERED, 'h5-columns': JSON.stringify({ on: true, ids: ['s1'] }), 'pane:s1:h5-task:local': String(task.id), [`pane:s1:h5-terminal:local:${task.id}`]: 'default' };
-      const { context, page } = await newPage({ viewport: { width: 1440, height: 900 } }, storage);
-      await page.waitForFunction(() => document.querySelector('#h5-columns iframe[data-pane-id="s1"]')?.contentWindow?.__testTerms?.length > 0, null, { timeout: 30000 });
-      const frame = page.frames().find(item => item.url().endsWith('/h5?pane=s1'));
-      await tuiShown(frame);
-      const offset = await page.locator('#h5-columns iframe[data-pane-id="s1"]').boundingBox();
-      let st = await status(frame);
-      const row = Math.round(st.rows / 2);
-      for (const col of [3, Math.round(st.cols / 2), st.cols - 1]) {
-        const point = cellPoint(st, col, row);
-        st = await wheelAt(page, frame, point.x, point.y, { dx: offset.x, dy: offset.y });
-        assert.deepEqual([st.button, st.col, st.row], [65, col, row], `columns view: a wheel over column ${col} of ${st.cols} reaches that cell`);
-      }
-      await context.close();
-    }
     assert.deepEqual(errors, [], 'no page errors');
     console.log('h5 TUI wheel browser test passed');
   } finally {

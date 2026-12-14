@@ -26,7 +26,7 @@ import useMediaQuery from '@mui/material/useMediaQuery';
 import { DialogError, DomIcon, api, deviceParts, deviceText, t, terminalMark, useShared } from './common.jsx';
 import { writeShared } from './shared-store.mjs';
 import { shortName, tagColor } from './task-order.mjs';
-import { stateWord } from './columns.mjs';
+import { stateWord } from './session-state.mjs';
 import { TOUCH } from './theme.mjs';
 import { Icon } from './Icons.jsx';
 import { BackendBadge } from './BackendBadge.jsx';
@@ -49,7 +49,7 @@ const CLAUDE_COLOR = '#d97757'; // Claude's own colour for its sparkle, on the s
 // The sessions under a task are its terminals. Every session row has "⋯" actions, under the selected task or any other.
 const AGENT_NAMES = { claude: 'Claude' };
 
-// The live state of a session (h5.js `sessionState`, from the pushed terminal activity): its words and the colours of the column headers (Columns.jsx
+// The live state of a session (h5.js `sessionState`, from the pushed terminal activity): its words and the colours of the column headers (StateDot.jsx
 // `STATE_COLORS`: green running, orange needs you, grey idle). The dot takes the main shade; the status line the light one, which reads better as text.
 export const STATE_WORDS = { running: 'Running', waiting: 'Needs you', idle: 'Idle' };
 export const STATE_DOT = { running: 'success.main', waiting: 'warning.main', idle: 'text.disabled' };
@@ -985,7 +985,7 @@ function NewTaskBar({ ui }) {
 }
 
 // The other destinations of the page below the task list of a narrow pane of the multi-column view ("Phone drawer" in docs/design/page-navigation.md):
-// a phone has them in its bottom navigation (BottomNav.jsx) and the wide layout in the navigation rail (Columns.jsx `NavRail`), but a pane has neither.
+// a phone has them in its bottom navigation (BottomNav.jsx) and the wide layout in the navigation rail (NavRail.jsx), but a pane has neither.
 // Labelled MD2 list rows with an icon: Mind maps (the top page shows its Mind maps tab) and Settings (a pane has no T-Attention). Choosing one closes
 // the drawer first, as an MD2 modal navigation drawer does.
 // Only a pane has these rows. A phone's drawer has no Prototypes row any more (step 6 of "Navigation (layout C)" in docs/design/apps-and-navigation.md): Prototypes is reached

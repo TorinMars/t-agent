@@ -6,7 +6,7 @@
 // focus goes to the terminal, Esc in the terminal does not fold it; the draft is kept (a dot on the block); the block and the box's strip drag up and down only (a press
 // of less than 4px is a click), the distance is stored on this device and survives a reload, a shorter window clamps only what is shown, Escape puts a drag back; the mouse
 // handle on the right at the same height gives the box a 56px right inset (none at another height), on the left edge the block stays 8px clear of it; Claude's question folds
-// an open box and does not open it again; the shortcut Ctrl+; opens it; a shell terminal, a touch screen, a column, a 540px window and the switch turned off keep today's
+// an open box and does not open it again; the shortcut Ctrl+; opens it; a shell terminal, a touch screen, a pane, a 540px window and the switch turned off keep today's
 // bottom bar; the browser request card of the session shown stays clear of the block and the box (collapsed, open, a three-line draft, a growing box, the box dragged up, a
 // short window) with its buttons clickable; no PTY resize while the box opens, types, folds and drags (only the mode turning on does one). H5_SHOT_DIR=<dir> saves screenshots.
 const { chromium } = require('playwright');
@@ -50,6 +50,7 @@ async function openPage(browser, server, { viewport = { width: 1280, height: 720
     const url = new URL(route.request().url());
     const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
     if (url.pathname === '/h5') return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8') });
+    if (url.pathname === '/host') return route.fulfill({ contentType: 'text/html', body: '<!doctype html><iframe src="/h5?pane=a" style="width:480px;height:900px;border:0"></iframe>' }); // a pane frame, as a parent page frames it
     if (/^\/(js|css|vendor)\//.test(url.pathname)) return route.fulfill({ contentType: TYPES[path.extname(url.pathname)] || 'text/plain', body: fs.readFileSync(path.join(root, 'public', url.pathname)) });
     if (url.pathname === '/api/remote-servers') return json([]);
     if (requests && url.pathname === '/api/system/version') return json({ engine_name: 'T01', instance_id: 'inst-t01' });
@@ -68,7 +69,7 @@ async function openPage(browser, server, { viewport = { width: 1280, height: 720
     if (url.pathname === '/api/system/check-update' || url.pathname === '/api/system/update-status') return json({ status: 'up_to_date', local_version: '1.0.0' });
     return json({ error: 'not mocked' }, 404);
   });
-  await page.goto(columns ? `${ORIGIN}/h5` : `${ORIGIN}/h5`);
+  await page.goto(columns ? `${ORIGIN}/host` : `${ORIGIN}/h5`);
   if (columns) return { context, page };
   await page.locator('#h5-tasks').waitFor({ state: 'visible' });
   if (touch) {
@@ -737,20 +738,19 @@ function cardKit(page, server) {
       await off.context.close();
     }
 
-    // ── A column of the multi-column view keeps its compact bottom row ──
+    // ── A pane (the page in a frame of another page, `/h5?pane=<id>`) keeps its compact bottom row ──
     {
       const server = { translations: [], question: null };
-      const ids = ['a', 'b'];
-      const storage = { 'h5-columns': JSON.stringify({ on: true, ids }), 'pane:a:h5-task:local': '1', 'pane:a:h5-terminal:local:1': 'claude', 'pane:b:h5-task:local': '1', 'pane:b:h5-terminal:local:1': 'shell' };
+      const storage = { 'pane:a:h5-task:local': '1', 'pane:a:h5-terminal:local:1': 'claude' };
       const { context, page } = await openPage(browser, server, { viewport: { width: 1440, height: 900 }, storage, columns: true });
       const frame = () => page.frames().find(item => item.url().endsWith('/h5?pane=a'));
-      await page.waitForFunction(() => document.querySelectorAll('iframe').length >= 2, null, { timeout: 10000 });
+      await page.waitForFunction(() => document.querySelectorAll('iframe').length >= 1, null, { timeout: 10000 });
       await page.waitForTimeout(2500);
       const f = frame();
-      assert.ok(f, 'the first column is a pane');
+      assert.ok(f, 'the frame is a pane');
       const state = await f.evaluate(() => ({ compact: document.getElementById('h5-bottom').hasAttribute('data-compact'), block: document.getElementById('h5-bottom').hasAttribute('data-block'), agent: window.H5UI.get().terminalAgent, input: window.H5UI.get().input }));
-      assert.equal(state.compact, true, 'a column has its compact row');
-      assert.equal(state.block, false, 'a column never has the block');
+      assert.equal(state.compact, true, 'a pane has its compact row');
+      assert.equal(state.block, false, 'a pane never has the block');
       await context.close();
     }
 

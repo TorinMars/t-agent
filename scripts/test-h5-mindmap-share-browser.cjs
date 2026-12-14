@@ -134,7 +134,7 @@ function tools(page, touch) {
   const openView = async () => {
     // A phone: Mind maps in the bottom navigation (the drawer, open at the start, lies over it: closed first).
     if (touch && await page.locator('#h5-tasks').isVisible().catch(() => false)) { await page.locator('#h5-close-tasks').tap(); await page.locator('#h5-tasks').waitFor({ state: 'hidden' }); }
-    // A computer: the full-window view (the rail's Mind maps opens the columns view's tab, test-h5-columns-rail-browser.cjs).
+    // A computer: the full-window view (the rail's Mind maps opens it too, test-h5-nav-rail-browser.cjs).
     if (touch) await press(page.locator('#h5-bnav-maps')); else await page.evaluate(() => window.H5UI.actions.openMindmaps());
     await page.locator('#mm-new').waitFor();
   };

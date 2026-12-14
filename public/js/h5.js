@@ -124,7 +124,6 @@
   let listReady = false; // both the services and what is hidden are known: until then the list says "Loading…", so a hidden device never flashes by
   let mindmap = null; // the open mind map view (see "Mind maps" below); here because publishSources tells it when the services change
   let mindmapSourcesSent = '';
-  let mindmapTab = null; // the Mind maps tab of the multi-column view: { view, sent } (see "Mind maps" below)
   // The sources of the list, in list order. At least one device always stays visible. A source without a name is the remembered one, assumed before the list of services has answered.
   function listedSources() {
     const named = sources.filter(item => item === LOCAL || item.label);
@@ -635,7 +634,7 @@
     await loadSources();
     if (sources.map(from => from.instanceId).join('\n') !== before) renderTasks();
   }, ID_RETRY_MS);
-  const orderShown = () => listReady && document.visibilityState === 'visible' && !columnsShown() && (isWide() ? !ui.get().sidebarCollapsed : Boolean(ui.get().tasksOpen));
+  const orderShown = () => listReady && document.visibilityState === 'visible' && (isWide() ? !ui.get().sidebarCollapsed : Boolean(ui.get().tasksOpen));
   setInterval(() => { if (orderShown()) void loadOrder(); }, ORDER_POLL_MS);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && listReady) void loadOrder(); });
   // Saves the whole new order once (the keys this page does not show stay in their places; the server also keeps any key a PUT leaves out, and its answer
@@ -1373,7 +1372,7 @@
   let hintFresh = Boolean(PageState && PageState.answered && PageState.answered()); // a state read or pushed since the page opened (or came back), not only the cache
   const HINT_START = Date.now();
   function maybeHint() {
-    if (hintDone || !listReady || !hintFresh || columnsShown()) return;
+    if (hintDone || !listReady || !hintFresh) return;
     const shown = ui.get().shownTarget || null;
     if (!shown && Date.now() - HINT_START < 4000) { setTimeout(maybeHint, 4100 - (Date.now() - HINT_START)); return; } // let the page open its own first
     hintDone = true;
@@ -1495,7 +1494,7 @@
     if (anchor && anchor.isConnected && !ui.get().menu) openOtherMenu(from, item, row, entry, anchor, { recent: true });
   };
   ui.actions.openSwitcher = () => {
-    if (PANE || columnsShown() || ui.get().switcher) return;
+    if (PANE || ui.get().switcher) return;
     // The keyboards close first (as the next-session button did): the switcher covers the key row and the draft box.
     if (document.activeElement && document.activeElement !== document.body && typeof document.activeElement.blur === 'function') document.activeElement.blur();
     setOsk(false);
@@ -2885,7 +2884,6 @@
     const text = JSON.stringify(list);
     // `publishSources` runs on every selection; a view hears only of a real change
     if (mindmap && text !== mindmapSourcesSent) { mindmapSourcesSent = text; mindmap.setSources(list); }
-    if (mindmapTab && text !== mindmapTab.sent) { mindmapTab.sent = text; mindmapTab.view.setSources(list); }
   }
   // The phone's bottom navigation (BottomNav.jsx, `html[data-bnav]` while it is shown): the full-window views end above it.
   const bottomNavSpace = () => {
@@ -2928,12 +2926,10 @@
     ui.set(state => ({ mindmapLayers: [], ...(state.app && state.app.id === 'maps' ? { app: null } : {}) }));
   }
   ui.actions.closeMindmaps = () => { if (mindmap) { void mindmap.flush(); closeMindmaps(); } }; // the bottom navigation's other destinations (a waiting save is sent)
-  // While the top page shows its columns, its own view would be hidden under them: the view's Mind maps tab is shown instead (Columns.jsx). A pane
-  // shows no mind map: it asks the top page for that tab.
+  // A pane shows no mind map: it asks its parent window (the parent of a pane is gone with the multi-column view; pane mode goes next).
   function openMindmaps() {
     if (mindmap) return;
     if (PANE) { PANE.post('mindmaps'); return; }
-    if (columnsShown() && ui.actions.showColumnsTab) { ui.actions.showColumnsTab('maps'); return; }
     if (!isWide()) closeTasks();
     if (mindmapLeaving) mindmapLeaving(); // the last view's fade out ends now
     mindmapView.inert = false;
@@ -2948,29 +2944,6 @@
     if (window.TAMotion && window.TAMotion.pageIn) window.TAMotion.pageIn(mindmapView);
   }
   ui.actions.openMindmaps = openMindmaps;
-  // The Mind maps tab of the multi-column view (Columns.jsx `MapsTab`): the same view, mounted inside the tab's area right of the navigation rail
-  // (`split`: the list of maps beside the open map) instead of over the whole window. It is mounted the first time the tab is shown and stays while the
-  // view is shown, hidden when the Columns tab is (the open map and the list keep their state); `setActive` tells it whether its keys are its own.
-  // The full-window view of the normal page, if it is still open under the strip, is closed first: one editor at a time.
-  ui.actions.mountMindmapTab = (host, active = true) => {
-    if (!host || mindmapTab) return;
-    if (mindmap) { void mindmap.flush(); closeMindmaps(); }
-    const list = mindmapSources();
-    mindmapTab = { sent: JSON.stringify(list), view: null };
-    mindmapTab.view = MindMap.mount(host, { embedded: true, active, onClose: () => {}, notify: (message, kind) => tell(message, kind), sources: list });
-  };
-  ui.actions.unmountMindmapTab = () => {
-    if (!mindmapTab) return;
-    const { view } = mindmapTab;
-    mindmapTab = null;
-    void view.flush({ keepalive: true }); // the request starts at once; the draft stays on this device anyway
-    view.destroy();
-  };
-  ui.actions.setMindmapTabActive = on => { if (mindmapTab) mindmapTab.view.setActive(on); };
-  // A page that starts on the Mind maps tab drew the tab's element before this script ran: it is mounted now.
-  const waitingTab = document.getElementById('h5-columns-maps-view');
-  if (waitingTab) ui.actions.mountMindmapTab(waitingTab, Boolean(ui.get().columns && ui.get().columns.tab === 'maps'));
-
   // The phone's bottom navigation appeared or went away (BottomNav.jsx): the full-window views that end above it fit again (the terminal refits by itself:
   // its box changed size).
   ui.actions.fitAboveBottomNav = () => { if (mindmap) fitMindmapView(); if (notebook) fitNotebookView(); };
@@ -3296,7 +3269,7 @@
 
   function connect() {
     hideShown();
-    if (!task || !terminalId || columnsShown()) { closeNotebook(); return; } // the multi-column view shows its own columns: this page opens no terminal (see below)
+    if (!task || !terminalId) { closeNotebook(); return; }
     // A shell notebook has no terminal socket: its view is mounted over the terminal area instead (`showNotebook`).
     const shownRow = terminals.find(row => row.terminal_id === terminalId);
     if (shownRow && shownRow.agent === 'notebook') { showNotebook(shownRow); return; }
@@ -3592,19 +3565,6 @@
     if (s) disposeSession(s);
     closeNotebook();
   }
-  // ── Multi-column view (scripts/h5-shell/Columns.jsx) ──
-  // While the column strip of a wide screen is shown, every column is an iframe of this page in pane mode, with its own terminals. This page's own
-  // terminal is hidden under the strip, so it holds no socket: the warm terminals and an early socket are closed, `connect` opens nothing, and
-  // going back connects the task and terminal that were shown before (they stay selected). The feed, notices, notifications and updates go on here.
-  function columnsShown() { return Boolean(ui.get().columns && ui.get().columns.shown); }
-  let columnsParked = columnsShown();
-  ui.subscribe(() => {
-    const shown = columnsShown();
-    if (shown === columnsParked) return;
-    columnsParked = shown;
-    if (shown) { ui.actions.closeSwitcher(); dropEarlySocket(); closeWarm(); closeNotebook(); return; }
-    setTimeout(() => { if (!columnsShown()) connect(); }, 0); // after the shell has drawn the page again, so the terminal box has its size
-  });
   function disposeSession(s) {
     if (s.disposed) return;
     if (session === s) { session = null; dropOffline(); }
@@ -3913,7 +3873,7 @@
     publishActivity();
   }
   // The running ('running', also a running sub-agent), waiting ('select' / 'accept': at that kind of question) and finished-not-seen ('done') terminals of
-  // every listed service, for the rail of a maximized column, the column headers, the session header, the Recent list and the switcher (columns.mjs
+  // every listed service, for the session header, the Recent list and the switcher (session-state.mjs
   // `columnStatus`): `state.terminalActivity` = { sourceKey: { taskId: { terminalId: state } } }. Only the top page, which keeps the feeds; set only when it changed.
   function publishActivity() {
     if (PANE) return;
@@ -4090,7 +4050,7 @@
     const inTerminal = Boolean(document.activeElement && document.activeElement.closest && document.activeElement.closest('.xterm'));
     if (!APPLE && !event.shiftKey && inTerminal) return;
     if (document.querySelector('.MuiModal-root:not(.MuiModal-hidden), dialog[open]') || ui.get().copyText !== null) return;
-    if (!ui.get().switcher && (PANE || columnsShown())) return;
+    if (!ui.get().switcher && PANE) return;
     event.preventDefault();
     event.stopPropagation();
     if (ui.get().switcher) ui.actions.closeSwitcher(); else ui.actions.openSwitcher();
@@ -5282,7 +5242,7 @@
   }
 
   // ── A link to a terminal (`?openTerminal=<engine>:<task id>:<terminal id>`, engine `local` or `remote:<id>`; the T-Attention desktop window opens it): that
-  // task is selected on that service and that terminal is shown, or, while the multi-column view is shown, it opens in the focused column. `pending`: the read of
+  // task is selected on that service and that terminal is shown. `pending`: the read of
   // that service's tasks already on its way. Resolves to whether it went there; a service, task or terminal that is not there any more is false.
   async function openTerminalFromLink({ sourceKey, taskId, terminalId }, pending = null) {
     const from = sources.find(item => item.key === sourceKey && (item === LOCAL || item.label));
@@ -5293,7 +5253,6 @@
     if (!item) return false;
     const rows = await api('GET', `${from.tasksBase}/${item.id}/terminals`).catch(() => null);
     if (!Array.isArray(rows) || !rows.some(row => row.terminal_id === terminalId)) return false;
-    if (columnsShown()) return Boolean(ui.actions.openInColumn && ui.actions.openInColumn({ sourceKey: from.key, taskId: item.id, terminalId }));
     if (isShown(from, item.id)) { const entry = terminals.find(row => row.terminal_id === terminalId); if (entry) switchTerminal(entry); closeTasks(); return true; }
     selectTask(from, item, { terminal: terminalId });
     return true;
@@ -5331,7 +5290,7 @@
   // ── Which session opens at start ("Which session opens at start" in docs/design/shared-page-state.md; decisions in public/js/restart-recover.js) ──
   // A fresh load, a reload and the Mac or Home Screen app starting open the first session of the shared Recent list that still exists (the session looked at
   // last on any device), else the next, else the one this window showed last (`h5-source`, `h5-task:*`, `h5-terminal:*:*`, still written as before), else
-  // the fallback. A link (`?openTerminal=`), a pane and a page opened in the columns view keep their own target. The first requests cannot
+  // the fallback. A link (`?openTerminal=`) and a pane keep their own target. The first requests cannot
   // wait for the server, so the choice is made from this browser's cached copy of the list; when the server's list answers and its first usable entry is
   // another session, the page switches to it once, only while the person has done nothing and the page is a few seconds old. After that it never jumps.
   const START_AT = Date.now();
@@ -5502,7 +5461,7 @@
     // The session to open: the first of the cached shared Recent list (the server's list may change it once, `evaluateStart`), else what this window showed
     // last. The remembered service is assumed until the list of services says otherwise: its tasks are asked for at the same time as that list. Its object is put
     // in `sources` so that loadSources keeps it; without a name it is not listed yet.
-    const useRecent = Boolean(PageState && typeof TARestart !== 'undefined') && TARestart.startsFromRecent({ deepLink: terminalAsked, pane: Boolean(PANE), columns: columnsShown() });
+    const useRecent = Boolean(PageState && typeof TARestart !== 'undefined') && TARestart.startsFromRecent({ deepLink: terminalAsked, pane: Boolean(PANE) });
     const cachedStart = useRecent ? TARestart.chooseStart({ recent: PageState.recentForPage(PageState.recent(), PageState.knownSources()) }) : null;
     const picked = cachedStart ? cachedStart.entry : null;
     const remembered = /^remote:(\d+)$/.exec(picked ? picked.sourceKey : store.get('source') || '');
@@ -5514,7 +5473,7 @@
       prefetch(`${assumed.tasksBase}/${savedId}/terminals`);
       if (assumed.key !== 'local') prefetch(infoUrl(assumed));
       const savedTerminal = picked ? picked.terminalId : store.get(`terminal:${assumed.key}:${savedId}`);
-      if (savedTerminal && !columnsShown()) openEarlySocket(assumed, savedId, savedTerminal);
+      if (savedTerminal) openEarlySocket(assumed, savedId, savedTerminal);
     }
     renderTasks(); // "Loading…"
     // A phone with nothing to bring back opens on the task sheet at once; that does not wait for the lists.
@@ -5543,15 +5502,13 @@
     }
     // A pane opens the session its column shows on the other devices (the shared page state), before its own remembered one.
     if (!linked && PANE) linked = Boolean(await followColumn());
-    // Sent to a column, the hidden normal view still brings back its remembered task.
-    const shownByLink = linked && !columnsShown();
     // The first usable session of the Recent list (the session last looked at anywhere); else the remembered service and task when it is listed and answers in time;
     // else the remembered task of another listed service; else no task and the list.
     const listed = listedSources();
     const ownFrom = listed.find(from => from.key === (store.get('source') || 'local')) || LOCAL;
     const tried = [assumed, ownFrom, LOCAL, ...listed].filter((from, index, all) => listed.includes(from) && all.indexOf(from) === index);
-    if (!shownByLink) await Promise.race([Promise.all(tried.slice(0, 2).map(from => reads.get(from))), new Promise(resolve => setTimeout(resolve, REMEMBER_WAIT_MS))]);
-    if (!task && !shownByLink) { // nothing was opened by hand meanwhile
+    if (!linked) await Promise.race([Promise.all(tried.slice(0, 2).map(from => reads.get(from))), new Promise(resolve => setTimeout(resolve, REMEMBER_WAIT_MS))]);
+    if (!task && !linked) { // nothing was opened by hand meanwhile
       const own = [ownFrom, LOCAL, ...listed].filter((from, index, all) => listed.includes(from) && all.indexOf(from) === index)
         .map(from => ({ sourceKey: from.key, taskId: Number(store.get(`task:${from.key}`)), terminalId: null }));
       const choice = TARestart.chooseStart({ recent: useRecent ? PageState.recentForPage(PageState.recent(), pageSources()) : [], own, usable: startUsable });

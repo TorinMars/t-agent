@@ -54,7 +54,7 @@ const EXPORTED = new Map();
 for (const file of sources()) {
   for (const [, name, value] of fs.readFileSync(path.join(ROOT, file), 'utf8').matchAll(/export const ([A-Z_]+) = '([^']*)'/g)) EXPORTED.set(name, value);
 }
-const BUILDERS = { DRAFT_KEY: ['h5-mindmap-draft:*'], legacyMapKeyOf: ['pane:*:h5-mindmap'] };
+const BUILDERS = { DRAFT_KEY: ['h5-mindmap-draft:*'] };
 function patternsOf(arg, text) {
   const value = arg.trim();
   let match = /^'([^']*)'$/.exec(value) || /^"([^"]*)"$/.exec(value);
@@ -67,7 +67,7 @@ function patternsOf(arg, text) {
   if (match) {
     const defined = new RegExp(`(?:const|let)\\s+${match[1]}\\s*=\\s*(['"\`])([^'"\`]*?(?:\\$\\{[^}]*\\}[^'"\`]*?)*)\\1`).exec(text);
     if (defined) return [defined[2].replace(/\$\{[^}]*\}/g, '*')];
-    if (EXPORTED.has(match[1])) return [EXPORTED.get(match[1])]; // a constant another module exports (STORAGE_KEY of columns.mjs)
+    if (EXPORTED.has(match[1])) return [EXPORTED.get(match[1])]; // a constant another module exports (such as STORAGE_KEY of a module)
   }
   return null;
 }

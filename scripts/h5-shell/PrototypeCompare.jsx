@@ -12,7 +12,7 @@ import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
 import { api, errorText, named, t } from './common.jsx';
 import { Icon } from './Icons.jsx';
-import { overlay } from './Columns.jsx';
+import { overlay } from './overlay.mjs';
 import { TOUCH } from './theme.mjs';
 import { DeviceFrame, useSize } from './PrototypeFrame.jsx';
 import { tf } from './prototype-words.mjs';

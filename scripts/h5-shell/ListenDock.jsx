@@ -8,7 +8,7 @@ import Paper from '@mui/material/Paper';
 import Typography from '@mui/material/Typography';
 import { named, t } from './common.jsx';
 import { Icon } from './Icons.jsx';
-import { NAV_WIDTH } from './columns.mjs';
+import { NAV_WIDTH } from './nav-model.mjs';
 import { choosePhoneView } from './BottomNav.jsx';
 import { barShown, dock, useDock } from './listen-dock.mjs';
 

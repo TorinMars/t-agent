@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { SPRING_EASING, SPRING_MS, prefersReducedMotion } from './motion.mjs';
 import { claimGesture, velocityOf } from './sheet-drag.mjs';
 import { claimEdge, drawerOffset, inEdge, releaseDrawer, translateXOf } from './drag-model.mjs';
-import { phoneView } from './columns.mjs';
+import { phoneView } from './nav-model.mjs';
 
 // The finger on the Sessions drawer of a phone ("The Sessions drawer follows the finger" in docs/design/page-navigation.md): a swipe from the left
 // edge pulls it out, a swipe to the left pushes it away, and a finger that lands while it opens or closes takes it over where it is. It is the

@@ -47,7 +47,7 @@ test('nothing is marked unless recording covered the 30 days', async () => {
 test('core apps, apps that cannot be turned off, apps that are off and apps without a screen or a surface are never marked', async () => {
   const { isStale } = await load('apps-usage-model.mjs');
   const answer = summary();
-  for (const core of ['sessions', 'columns', 'attention', 'settings']) assert.equal(isStale(row(core), answer, NOW), false, `${core} is core`);
+  for (const core of ['sessions', 'attention', 'settings']) assert.equal(isStale(row(core), answer, NOW), false, `${core} is core`);
   assert.equal(isStale(row('maps', { canDisable: false }), answer, NOW), false, 'cannot be turned off');
   assert.equal(isStale(row('maps', { on: false }), answer, NOW), false, 'already off');
   assert.equal(isStale(row('browser'), answer, NOW), false, 'Browser extension has no screen and no surface');

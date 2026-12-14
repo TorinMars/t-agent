@@ -8,11 +8,11 @@ const { pathToFileURL } = require('node:url');
 const { parseHTML } = require('linkedom');
 
 const load = file => import(pathToFileURL(path.join(__dirname, '..', 'scripts', 'h5-shell', file)).href);
-const STATE = { wide: true, input: 'pointer', pane: null, sourceKey: 'local', columns: null, app: null };
+const STATE = { wide: true, input: 'pointer', pane: null, sourceKey: 'local', app: null };
 
 // A page with the landmarks of the real one. Names a person could have typed are everywhere a careless recorder would look.
 const PAGE = `<!doctype html><body>
-  <nav id="h5-columns-nav"><button id="h5-nav-columns" class="h5-nav-item" data-view="columns" aria-label="Columns">Columns</button></nav>
+  <nav id="h5-columns-nav"><button id="h5-nav-sessions" class="h5-nav-item" data-view="sessions" aria-label="Sessions">Sessions</button></nav>
   <header class="h5-header"><button id="h5-term-width" aria-label="Wide terminal"></button><button id="h5-task-name" title="Secret launch plan">Secret launch plan</button></header>
   <nav id="h5-tasks"><div class="h5-task-list">
     <div class="h5-task"><button class="MuiButtonBase-root h5-task-item" title="Acme merger"><span class="h5-task-title">Acme merger</span></button>
@@ -87,7 +87,7 @@ test('the surface is one of a small fixed set, from the closest known container'
   const { surfaceOf } = await load('usage-recorder.mjs');
   const document = dom();
   const at = selector => surfaceOf(document.querySelector(selector));
-  assert.equal(at('#h5-nav-columns'), 'rail');
+  assert.equal(at('#h5-nav-sessions'), 'rail');
   assert.equal(at('#h5-term-width'), 'header');
   assert.equal(at('.h5-task-item'), 'task-list');
   assert.equal(at('#h5-cycle'), 'bottom-row', 'the one row of a computer');
@@ -109,9 +109,7 @@ test('an event carries the context of the page (never a name) and the new state 
   const { eventOf, eventOfPress, contextOf } = await load('usage-recorder.mjs');
   const document = dom();
   assert.deepEqual(contextOf(STATE), { view: 'sessions', layout: 'wide', input: 'pointer', pane: false, device: 'local' });
-  assert.deepEqual(contextOf({ wide: false, input: 'touch', pane: 'p1', sourceKey: 'remote:7', columns: null, app: { id: 'maps', target: null } }), { view: 'maps', layout: 'narrow', input: 'touch', pane: true, device: 'remote' });
-  assert.equal(contextOf({ ...STATE, columns: { shown: true, tab: 'columns' } }).view, 'columns');
-  assert.equal(contextOf({ ...STATE, columns: { shown: true, tab: 'maps' } }).view, 'maps');
+  assert.deepEqual(contextOf({ wide: false, input: 'touch', pane: 'p1', sourceKey: 'remote:7', app: { id: 'maps', target: null } }), { view: 'maps', layout: 'narrow', input: 'touch', pane: true, device: 'remote' });
   assert.deepEqual(eventOf(document.querySelector('#p'), STATE, 1000), { at: 1000, key: 'h5-cycle', surface: 'bottom-row', view: 'sessions', layout: 'wide', input: 'pointer', pane: false, device: 'local' });
   const input = document.getElementById('h5-usage-enabled');
   input.checked = true; // the browser has flipped it before the capture listener runs

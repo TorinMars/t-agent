@@ -1,7 +1,7 @@
 // Foreground presence of the page's terminals (public/js/h5.js, `{ type: 'presence', foreground }` binary control frames), in Chromium with mocked
 // sockets and the Playwright clock: the shown terminal says true after its history snapshot, switching terminals flips both, a hidden page says false,
 // five minutes without the person using the page says false and the next key says true, a reconnect says it again, nothing is sent to an old
-// text-protocol server, and in the multi-column view every visible pane with a terminal is in the foreground while the person uses any column.
+// text-protocol server.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -162,49 +162,7 @@ async function pick(page, name) {
       await context.close();
     }
 
-    // ── The multi-column view: each pane reports for its own terminal; the activity of any column counts for all ──
-    {
-      const { context, page } = await openPage(browser, { viewport: { width: 1440, height: 900 }, phone: false });
-      await page.locator('#h5-nav-columns').waitFor();
-      await page.locator('#h5-nav-columns').click();
-      // First use at 1440px: four columns (floor(1440 / 360); columns.mjs defaultCount). The first two are used below.
-      await page.waitForFunction(() => document.querySelectorAll('#h5-columns iframe').length === 4
-        && [...document.querySelectorAll('#h5-columns iframe')].every(el => el.contentDocument && el.contentDocument.getElementById('h5-app') && el.contentWindow.H5Pane));
-      const ids = await page.evaluate(() => [...document.querySelectorAll('#h5-columns iframe')].map(el => el.dataset.paneId));
-      const frame = id => page.frames().find(item => item.url().endsWith(`/h5?pane=${id}`));
-      // The first two columns open a terminal each (as the top page's open request does).
-      await page.evaluate(([a, b]) => {
-        const post = (id, terminalId) => document.querySelector(`#h5-columns iframe[data-pane-id="${id}"]`).contentWindow.postMessage({ type: 't-agent-pane', event: 'open', sourceKey: 'local', taskId: 1, terminalId }, location.origin);
-        post(a, 't1');
-        post(b, 't2');
-      }, ids);
-      const left = frame(ids[0]);
-      const right = frame(ids[1]);
-      const leftSocket = await socketFor(left, 't1');
-      const rightSocket = await socketFor(right, 't2');
-      await left.evaluate(i => window.sockets[i].history(), leftSocket);
-      await right.evaluate(i => window.sockets[i].history(), rightSocket);
-      await expectPresence(left, leftSocket, [true], 'a visible pane with its terminal is in the foreground');
-      await expectPresence(right, rightSocket, [true]);
-      assert.equal(await page.evaluate(() => window.sockets.filter(socket => socket.readyState === 1 && socket.url.includes('/terminal/ws')).length), 0, 'the top page holds no terminal socket');
-      // Nobody uses the page for five minutes: both columns go to the background.
-      await idleFor(page, IDLE_MS + 1000);
-      await expectPresence(left, leftSocket, [true, false]);
-      await expectPresence(right, rightSocket, [true, false]);
-      // A key in the left column: the right one (visible beside it) is in the foreground again too.
-      await left.evaluate(() => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift', bubbles: true })));
-      await expectPresence(left, leftSocket, [true, false, true]);
-      await expectPresence(right, rightSocket, [true, false, true], 'the activity of one column counts for every column');
-      // Idle again, then a press on the top page's own bar: the columns follow.
-      await idleFor(page, IDLE_MS + 1000);
-      await expectPresence(right, rightSocket, [true, false, true, false]);
-      await page.evaluate(() => document.getElementById('h5-columns-bar').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
-      await expectPresence(right, rightSocket, [true, false, true, false, true], 'activity on the top page counts for the columns');
-      await expectPresence(left, leftSocket, [true, false, true, false, true]);
-      await context.close();
-    }
-
     assert.deepEqual(pageErrors, [], 'no browser runtime errors');
-    console.log('Terminal presence: snapshot, switch, hidden page, pagehide, five-minute idle and activity, reconnect, old server, columns with shared activity passed.');
+    console.log('Terminal presence: snapshot, switch, hidden page, pagehide, five-minute idle and activity, reconnect, old server passed.');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

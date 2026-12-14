@@ -276,7 +276,7 @@ test('the wiring: the sheet is a lazy chunk, the bar and the rail open it, the k
   assert.match(read('scripts/h5-shell/App.jsx'), /<BarGestures ui=\{ui\} \/>/);
   assert.match(read('scripts/h5-shell/App.jsx'), /part=\{NeedsScreen\}/);
   assert.match(read('scripts/h5-shell/entry.jsx'), /startNeeds\(ui,/);
-  assert.match(read('scripts/h5-shell/Columns.jsx'), /needsClick/, 'a click on the badge of the rail opens it');
+  assert.match(read('scripts/h5-shell/NavRail.jsx'), /needsClick/, 'a click on the badge of the rail opens it');
   assert.match(read('scripts/h5-shell/BottomNav.jsx'), /id="h5-bnav-needs"/, 'a button for the one who cannot swipe');
   assert.match(read('public/js/local-keys.js'), /'h5-needs-tip', 'local', 'cache-of-shared-state'/);
   assert.match(read('public/js/page-state.js'), /'h5-needs-tip'/, 'a shared page choice');

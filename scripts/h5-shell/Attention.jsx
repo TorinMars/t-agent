@@ -107,7 +107,7 @@ function RowLink({ item }) {
 // session's name and its live state dot (the task list's colours). Drawn inside the row's button, so the row's own accessible name tells what a tap does.
 const STATE_DOT = { running: 'success.main', waiting: 'warning.main', idle: 'text.disabled' };
 const STATE_LABEL = { running: 'Running', waiting: 'Needs you', idle: 'Idle' };
-const WAIT_LABEL = { select: 'Needs selection', accept: 'Needs acceptance' }; // a session at a question (columns.mjs WAITING_WORDS)
+const WAIT_LABEL = { select: 'Needs selection', accept: 'Needs acceptance' }; // a session at a question (session-state.mjs WAITING_WORDS)
 const AGENT_NAME = { claude: 'Claude', notebook: 'Notebook' };
 const sessionName = session => session.title || AGENT_NAME[session.agent] || t('Session');
 function SessionChip({ session, shown }) {

@@ -10,7 +10,7 @@ const ROOT = path.join(__dirname, '..');
 const SHELL = path.join(ROOT, 'scripts', 'h5-shell');
 const read = file => fs.readFileSync(path.join(ROOT, file), 'utf8');
 const registry = () => import('../lib/apps-registry.mjs');
-const columns = () => import('../scripts/h5-shell/columns.mjs');
+const navModel = () => import('../scripts/h5-shell/nav-model.mjs');
 
 // The names Icons.jsx draws: its PATHS, the PATHS added below it, its DRAWN, and the DRAWN added by mail-icons.mjs.
 function iconNames() {
@@ -38,7 +38,6 @@ function dictionary() {
 // pinned apps are the ones they have always had (v2.251.0: `#h5-nav-maps`, `#h5-bnav-learn`, ...).
 const CORE_RAIL = [
   { view: 'sessions', id: 'h5-nav-sessions', icon: 'terminalKeyboard', label: 'Sessions' },
-  { view: 'columns', id: 'h5-nav-columns', icon: 'columns', label: 'Columns', needsColumns: true },
   { view: 'attention', id: 'h5-nav-attention', icon: 'attention', label: 'Attention', toggle: true },
 ];
 const PINNED_RAIL = {
@@ -63,7 +62,7 @@ test('every entry is complete, and ids, aliases and DOM ids are unique', async (
   const { REGISTRY, CORE, APPS, validateEntry } = await registry();
   assert.deepEqual(REGISTRY.flatMap(validateEntry), []);
   assert.deepEqual([...CORE, ...APPS].map(entry => entry.id).sort(), REGISTRY.map(entry => entry.id).sort(), 'core and apps are the registry');
-  assert.deepEqual(CORE.map(entry => entry.id), ['sessions', 'columns', 'attention', 'settings'], 'the core of today');
+  assert.deepEqual(CORE.map(entry => entry.id), ['sessions', 'attention', 'settings'], 'the core of today');
   assert.deepEqual(APPS.map(entry => entry.id), ['maps', 'protos', 'learn', 'mail', 'browser', 'usage-time', 'memories', 'engine-proxy', 'music', 'vpn', 'skip-ads', 'floating-ball']);
   const names = [...REGISTRY.map(entry => entry.id), ...REGISTRY.flatMap(entry => entry.aliases.ids)];
   assert.equal(new Set(names).size, names.length, 'an id or an older id names one entry');
@@ -127,7 +126,7 @@ test('every registry icon resolves to a drawn icon in each place the page draws 
     'CommandBar.jsx (the tiles and results of the search and command bar)': ['scripts/h5-shell/CommandBar.jsx', REGISTRY.filter(entry => entry.kind === 'app' && entry.platforms.includes('web'))],
     'AppsManage.jsx (Manage apps)': ['scripts/h5-shell/AppsManage.jsx', REGISTRY.filter(entry => entry.kind === 'app' && entry.platforms.includes('web'))],
     'BottomNav.jsx (the bar)': ['scripts/h5-shell/BottomNav.jsx', REGISTRY.filter(entry => entry.nav && entry.platforms.includes('web'))],
-    'Columns.jsx (the rail)': ['scripts/h5-shell/Columns.jsx', REGISTRY.filter(entry => entry.nav && entry.platforms.includes('web'))],
+    'NavRail.jsx (the rail)': ['scripts/h5-shell/NavRail.jsx', REGISTRY.filter(entry => entry.nav && entry.platforms.includes('web'))],
   };
   for (const [place, [file, entries]] of Object.entries(places)) {
     const text = read(file);
@@ -217,10 +216,10 @@ test('platforms: a list for a platform, and Android-only entries never reach the
   }
   for (const entry of REGISTRY.filter(item => item.screen === 'none')) assert.ok(!shown.includes(entry.id), `${entry.id} has no screen yet, so it is in no list`);
   assert.ok(!shown.includes('mail'), 'an app is in no fixed list: only while it is pinned (step 6)');
-  assert.deepEqual(navigation('rail').map(entry => entry.id), ['sessions', 'columns', 'attention'], 'the rail holds the core; the apps are pinned');
+  assert.deepEqual(navigation('rail').map(entry => entry.id), ['sessions', 'attention'], 'the rail holds the core; the apps are pinned');
   assert.deepEqual(navigation('rail-bottom').map(entry => entry.id), ['settings']);
   assert.deepEqual(navigation('bar').map(entry => entry.id), ['sessions', 'attention', 'settings']);
-  assert.deepEqual(navItem(navigation('rail')[2], 'rail'), { view: 'attention', id: 'h5-nav-attention', icon: 'attention', label: 'Attention', toggle: true });
+  assert.deepEqual(navItem(navigation('rail')[1], 'rail'), { view: 'attention', id: 'h5-nav-attention', icon: 'attention', label: 'Attention', toggle: true });
   assert.deepEqual(navItem(navigation('bar')[1], 'bar'), { view: 'attention', id: 'h5-attention', icon: 'attention', label: 'Attention' });
 });
 
@@ -233,15 +232,14 @@ test('pinning and turning off: only apps with a page of their own can be pinned,
 });
 
 test('the rail and the phone bar: the core, then the pinned apps, with the ids the apps always had', async () => {
-  const { RAIL_DESTINATIONS, railDestinations, SETTINGS_DESTINATION, phoneDestinations, pinnedItems, RAIL_PINS, BAR_PINS } = await columns();
+  const { RAIL_DESTINATIONS, railDestinations, SETTINGS_DESTINATION, phoneDestinations, pinnedItems, RAIL_PINS, BAR_PINS } = await navModel();
   assert.deepEqual(RAIL_DESTINATIONS, CORE_RAIL);
   assert.deepEqual([RAIL_PINS, BAR_PINS], [3, 1]);
-  assert.deepEqual(railDestinations(true), CORE_RAIL, 'nothing pinned: the core only');
-  assert.deepEqual(railDestinations(false), CORE_RAIL.filter(item => item.view !== 'columns'));
-  assert.deepEqual(railDestinations(true, ['maps']), [...CORE_RAIL, PINNED_RAIL.maps]);
-  assert.deepEqual(railDestinations(false, ['learn', 'maps', 'protos']), [...CORE_RAIL.filter(item => item.view !== 'columns'), PINNED_RAIL.learn, PINNED_RAIL.maps, PINNED_RAIL.protos], 'the order of the pins, three at most');
-  assert.deepEqual(railDestinations(true, ['maps', 'learn', 'protos', 'mail']).map(item => item.view), ['sessions', 'columns', 'attention', 'maps', 'learn', 'protos'], 'the rail has three places');
-  assert.deepEqual(railDestinations(true, ['mail']), [...CORE_RAIL, PINNED_RAIL.mail], 'Mail can be pinned too');
+  assert.deepEqual(railDestinations(), CORE_RAIL, 'nothing pinned: the core only');
+  assert.deepEqual(railDestinations(['maps']), [...CORE_RAIL, PINNED_RAIL.maps]);
+  assert.deepEqual(railDestinations(['learn', 'maps', 'protos']), [...CORE_RAIL, PINNED_RAIL.learn, PINNED_RAIL.maps, PINNED_RAIL.protos], 'the order of the pins, three at most');
+  assert.deepEqual(railDestinations(['maps', 'learn', 'protos', 'mail']).map(item => item.view), ['sessions', 'attention', 'maps', 'learn', 'protos'], 'the rail has three places');
+  assert.deepEqual(railDestinations(['mail']), [...CORE_RAIL, PINNED_RAIL.mail], 'Mail can be pinned too');
   assert.deepEqual(SETTINGS_DESTINATION, { view: 'settings', id: 'h5-bnav-settings', icon: 'setting', label: 'Settings' });
   assert.deepEqual(phoneDestinations(), [...CORE_PHONE, SETTINGS_PHONE], 'nothing pinned: three items');
   assert.deepEqual(phoneDestinations([]), [...CORE_PHONE, SETTINGS_PHONE]);
@@ -293,7 +291,7 @@ test('apps-screens.jsx names a lazy screen of lazy-screens.jsx for each lazy ent
   assert.equal(appScreen(REGISTRY.find(entry => entry.id === 'mail')).screen, 'MailScreen', 'the entry itself works');
   assert.equal(appScreen('settings').screen, 'SettingsDrawer');
   assert.equal(appScreen('attention').screen, 'AttentionPanel');
-  for (const id of ['sessions', 'columns', 'maps', 'browser', 'music', 'nothing']) assert.equal(appScreen(id), null, `${id} has no lazy screen`);
+  for (const id of ['sessions', 'maps', 'browser', 'music', 'nothing']) assert.equal(appScreen(id), null, `${id} has no lazy screen`);
   assert.equal(appScreen(null), null);
 });
 
@@ -361,7 +359,7 @@ test('Engine proxy: an app of the page, off by default, pinnable by the person, 
   assert.deepEqual([entry.tcli, entry.surface, entry.test], [null, null, 'engine-proxy'], 'no tcli group; no page-time surface; its own test area');
   assert.deepEqual(entry.settings, { group: 'app:engine-proxy', page: 'app:engine-proxy', parts: ['engine-proxy'], device: [] });
   assert.equal(REGISTRY.filter(item => item.platforms.includes('web') && item.id !== 'engine-proxy').every(item => item.default === 'on'), true, 'the other apps of the page stay on by default');
-  const { RAIL_DESTINATIONS, phoneDestinations } = await columns();
+  const { RAIL_DESTINATIONS, phoneDestinations } = await navModel();
   assert.equal(RAIL_DESTINATIONS.some(item => item.view === 'engine-proxy'), false, 'the rail gains no destination by code');
   assert.equal(phoneDestinations([]).some(item => item.view === 'engine-proxy'), false, 'nor the bar');
   const { PARTS } = await import('../scripts/h5-shell/settings-tabs.mjs');
@@ -392,7 +390,7 @@ test('the usage surfaces come from the registry, in the page and on the server, 
 // Step 11, "The gate for new features" (docs/design/apps-and-navigation.md, and the rule in AGENTS.md): a feature does not add itself to the page outside the registry.
 test('the gate: no app has a Settings group, a place on the bar or a screen outside the registry', async () => {
   const { REGISTRY } = await registry();
-  const { RAIL_DESTINATIONS, phoneDestinations } = await columns();
+  const { RAIL_DESTINATIONS, phoneDestinations } = await navModel();
   const apps = REGISTRY.filter(entry => entry.kind === 'app');
   const coreIds = REGISTRY.filter(entry => entry.kind === 'core').map(entry => entry.id);
   // Question 2: no pinned place by code. The fixed lists hold the core only; the apps come from the person's pins.

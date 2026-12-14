@@ -268,10 +268,6 @@ test('a notice is raised for each new request, kept while it changes, and taken 
   state = { ...state, shownTarget: { sourceKey: 'local', taskId: 21, terminalId: 'term-b' } };
   for (const listener of listeners) listener();
   assert.equal(notices.has(requestKey(here)), false, 'taken back when the session is opened again');
-  // While the multi-column view is shown, the single view's session is not on screen: the notice is raised.
-  state = { ...state, columns: { shown: true } };
-  for (const listener of listeners) listener();
-  assert.equal(notices.has(requestKey(here)), true);
   stop();
   assert.equal(listeners.size, 0);
 });

@@ -22,7 +22,7 @@ import './device-order.mjs';
 import './recent-sessions.mjs';
 import './upload-model.mjs';
 import './waiting.mjs';
-import './Columns.jsx';
+import './NavRail.jsx';
 import './apps-recent.mjs';
 import './apps-nav.mjs';
 import './lazy-screens.jsx';

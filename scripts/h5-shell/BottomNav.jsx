@@ -5,8 +5,8 @@ import ButtonBase from '@mui/material/ButtonBase';
 import { PulseBadge, t } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import './mail-icons.mjs'; // adds the envelope icons of the Mail app to the registry's icons ("UI icons" in docs/design/page-ui-icons.md)
-import { overlay } from './Columns.jsx';
-import { phoneDestinations, phoneView, railKey } from './columns.mjs';
+import { overlay } from './overlay.mjs';
+import { phoneDestinations, phoneView, railKey } from './nav-model.mjs';
 import { needsTotal } from './attention-browser-requests.mjs';
 import { waitingCount } from './waiting.mjs';
 import { measureTerminalBox } from './terminal-box.mjs';
@@ -15,7 +15,7 @@ import { APP_CLOSERS, APP_DOORS } from './app-doors.mjs';
 import { visiblePins } from './apps-nav.mjs';
 import { countRender, useStore } from './use-store.mjs';
 
-// The phone's bottom navigation (#h5-bnav, a nav landmark "Views"): the phone counterpart of the navigation rail (Columns.jsx `NavRail`), on the narrow
+// The phone's bottom navigation (#h5-bnav, a nav landmark "Views"): the phone counterpart of the navigation rail (NavRail.jsx), on the narrow
 // layout only and never in a pane. An MD2 bottom navigation bar, 56px plus the bottom safe-area inset, fixed at the bottom of the window (z-index 1150:
 // under MUI's modals, so the drawer, a dialog or a deeper full-screen page such as a plugin page of Settings lies over it, while the four destination
 // pages end above it and leave it free): Sessions (the terminal page), Attention (`#h5-attention` on a touch screen, `#h5-bnav-attention` with a

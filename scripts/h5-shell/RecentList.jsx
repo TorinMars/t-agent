@@ -10,7 +10,7 @@ import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Typography from '@mui/material/Typography';
 import { t } from './common.jsx';
-import { columnStatus } from './columns.mjs';
+import { columnStatus } from './session-state.mjs';
 import { filterRecent, recentRows } from './recent-rows.mjs';
 import { NextWaiting, RecentRow, useMinute, whenText } from './RecentRow.jsx';
 import { nextWaitingRow } from './waiting.mjs';
@@ -24,7 +24,7 @@ const RECENT_MOTION = quiet => ({ rows: '.h5-recent-row[data-key]', key: el => e
 const RECENT = state => ({ recent: state.recent, shownTarget: state.shownTarget, taskList: state.taskList, activity: state.terminalActivity, attention: state.attention, waitSince: state.waitSince, waitNames: state.waitNames });
 
 // The tab's list: its caption, the rows the search keeps, or why there are none. Every recent session gets its task, device and state;
-// the state is the header's and the switcher's rule (columns.mjs `columnStatus`: the activity feeds and the T-Attention items), so it follows the pushed
+// the state is the header's and the switcher's rule (session-state.mjs `columnStatus`: the activity feeds and the T-Attention items), so it follows the pushed
 // activity with no request. `rename`: the menu while a session row is being renamed (its rename field takes the place of that row).
 export function RecentList({ ui, query, rename }) {
   const state = useStore(ui, RECENT, shallowEqual);

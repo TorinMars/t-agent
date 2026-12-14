@@ -1,11 +1,11 @@
 // The bar and the rail show the core and the pinned apps ("Navigation (layout C)" and "Built in step 6" in docs/design/apps-built-steps-6-11.md; scripts/h5-shell/apps-nav.mjs,
-// BottomNav.jsx, Columns.jsx) in real Chromium, every route mocked (made-up apps, tasks and sessions; no engine, no data folder). The mock keeps the rules of
+// BottomNav.jsx, NavRail.jsx) in real Chromium, every route mocked (made-up apps, tasks and sessions; no engine, no data folder). The mock keeps the rules of
 // services/apps-enabled.js: the pins are one list in the order of their pin time; `seeded` says whether the person had the old bar.
 //   - phone 390x844 (touch): the bar is Sessions, Attention, the pinned app (the first pin only), Settings; 44px targets; no pin: three items; the hidden Needs you button stays;
 //     a pin from All apps is on the bar at once (no new read of the list) and an unpin takes it away; the pinned app opens its page and is the current item; Back is unchanged; the
 //     one-time notice "The bar has changed" (the person had the old bar): once, names the pinned app, "Open All apps" opens the page, not again after a reload, never for a fresh
 //     install; the drawer has no Prototypes row.
-//   - computer 1440x900 (mouse): the rail is Sessions, Columns, Attention, a divider, up to three pinned apps in the order of their pins, Update, Settings; the ids of Mind maps,
+//   - computer 1440x900 (mouse): the rail is Sessions, Attention, a divider, up to three pinned apps in the order of their pins, Update, Settings; the ids of Mind maps,
 //     Learn and Prototypes are the same as before; a fourth pin does not show; a pin from All apps shows at once, an unpin removes it; a pinned Mail is an item too.
 // H5_SHOT_DIR=<dir> saves screenshots (phones at 3x): the bar with a pin and without, the notice, the rail.
 const { chromium } = require('playwright');
@@ -311,11 +311,11 @@ async function wideChecks(browser) {
   await page.locator('#h5-columns-nav').waitFor({ state: 'visible' });
   await page.waitForFunction(() => document.getElementById('h5-nav-learn'));
   // Core, a divider, three pins (the fourth does not show) in the order of their pins, Update and Settings; the ids are the ones the apps always had.
-  assert.deepEqual(await railItems(page), ['h5-nav-sessions', 'h5-nav-columns', 'h5-nav-attention', 'h5-nav-maps', 'h5-nav-protos', 'h5-nav-learn', 'h5-nav-settings']);
+  assert.deepEqual(await railItems(page), ['h5-nav-sessions', 'h5-nav-attention', 'h5-nav-maps', 'h5-nav-protos', 'h5-nav-learn', 'h5-nav-settings']);
   assert.equal(await page.locator('#h5-nav-mail').count(), 0, 'the rail has three places');
   assert.equal(await page.locator('#h5-columns-nav .h5-nav-divider').count(), 1, 'one divider, before the pinned apps');
   const order = await page.locator('#h5-columns-nav .h5-nav-item, #h5-columns-nav .h5-nav-divider').evaluateAll(nodes => nodes.map(node => (node.classList.contains('h5-nav-divider') ? 'divider' : node.id)));
-  assert.deepEqual(order.slice(0, 7), ['h5-nav-sessions', 'h5-nav-columns', 'h5-nav-attention', 'divider', 'h5-nav-maps', 'h5-nav-protos', 'h5-nav-learn']);
+  assert.deepEqual(order.slice(0, 6), ['h5-nav-sessions', 'h5-nav-attention', 'divider', 'h5-nav-maps', 'h5-nav-protos', 'h5-nav-learn']);
   assert.equal(await page.locator('#h5-nav-settings').count(), 1, 'Settings stays at the bottom');
   const lastBox = await page.locator('#h5-nav-settings').boundingBox();
   assert.ok(lastBox.y > 800, 'at the bottom of the rail');
@@ -334,7 +334,7 @@ async function wideChecks(browser) {
   await waitMenu(page);
   await pickItem(page, 'unpin');
   await page.waitForFunction(() => !document.getElementById('h5-nav-protos'));
-  assert.deepEqual(await railItems(page), ['h5-nav-sessions', 'h5-nav-columns', 'h5-nav-attention', 'h5-nav-maps', 'h5-nav-learn', 'h5-nav-mail', 'h5-nav-settings'], 'the pin that did not show comes in');
+  assert.deepEqual(await railItems(page), ['h5-nav-sessions', 'h5-nav-attention', 'h5-nav-maps', 'h5-nav-learn', 'h5-nav-mail', 'h5-nav-settings'], 'the pin that did not show comes in');
   assert.equal(getCalls(calls), reads);
   // Unpin everything: the core only, no divider.
   for (const id of ['mail', 'maps', 'learn']) {
@@ -343,10 +343,10 @@ async function wideChecks(browser) {
     await pickItem(page, 'unpin');
   }
   await page.waitForFunction(() => !document.querySelector('#h5-columns-nav [data-pinned]'));
-  assert.deepEqual(await railItems(page), ['h5-nav-sessions', 'h5-nav-columns', 'h5-nav-attention', 'h5-nav-settings']);
+  assert.deepEqual(await railItems(page), ['h5-nav-sessions', 'h5-nav-attention', 'h5-nav-settings']);
   assert.equal(await page.locator('#h5-columns-nav .h5-nav-divider').count(), 0, 'no divider without a pin');
   await shot(page, 'wide-rail-no-pin');
-  // Pin from the menu ("Pin to rail"): it appears at once, in the order of the pins; Mind maps opens the columns view's tab.
+  // Pin from the menu ("Pin to rail"): it appears at once, in the order of the pins; Mind maps opens the full-window map.
   await page.locator('.h5-all-apps-tile[data-id="maps"] .h5-all-apps-open').click({ button: 'right' });
   await waitMenu(page);
   await pickItem(page, 'pin');
@@ -354,9 +354,10 @@ async function wideChecks(browser) {
   await page.evaluate(() => window.H5UI.actions.closeAllApps());
   await waitAllClosed(page);
   assert.deepEqual(db.pins, ['maps']);
-  assert.deepEqual(await railItems(page), ['h5-nav-sessions', 'h5-nav-columns', 'h5-nav-attention', 'h5-nav-maps', 'h5-nav-settings']);
+  assert.deepEqual(await railItems(page), ['h5-nav-sessions', 'h5-nav-attention', 'h5-nav-maps', 'h5-nav-settings']);
   await page.locator('#h5-nav-maps').click();
-  await page.waitForFunction(() => window.H5UI.get().columns && window.H5UI.get().columns.shown && window.H5UI.get().columns.tab === 'maps');
+  await page.waitForFunction(() => window.H5UI.get().app && window.H5UI.get().app.id === 'maps');
+  await page.locator('#h5-mindmap').waitFor({ state: 'visible' });
   assert.equal(await page.locator('#h5-nav-maps').getAttribute('aria-current'), 'page');
   await context.close();
 }

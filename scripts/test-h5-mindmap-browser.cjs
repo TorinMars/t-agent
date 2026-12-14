@@ -120,8 +120,7 @@ const openView = async (page, touch) => {
     if (await page.locator('#h5-tasks').isVisible().catch(() => false)) { await page.locator('#h5-close-tasks').tap(); await page.locator('#h5-tasks').waitFor({ state: 'hidden' }); }
     await page.locator('#h5-bnav-maps').tap();
   } else {
-    // The full-window view (a computer's Mind maps destination in the navigation rail opens the columns view's tab instead, see
-    // test-h5-columns-rail-browser.cjs; this view is what a page without the columns view shows).
+    // The full-window view (also what a computer's Mind maps destination in the navigation rail opens, see test-h5-nav-rail-browser.cjs).
     await page.evaluate(() => window.H5UI.actions.openMindmaps());
   }
   // The list shows #mm-new; a map that is reopened (the last one, see "Mind maps reopens the map left open") shows its editor instead, and the

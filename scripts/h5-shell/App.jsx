@@ -6,7 +6,7 @@ import { Header } from './Header.jsx';
 import { BACKEND_SWITCH_KEYS, BackendSwitchDialog } from './BackendSwitch.jsx';
 import { NewSessionDialog, NewTaskDialog, TaskDrawer } from './TaskDrawer.jsx';
 import { BottomArea, TerminalArea } from './Terminal.jsx';
-import { ColumnStrip, NavRail } from './Columns.jsx';
+import { NavRail } from './NavRail.jsx';
 import { BottomNav } from './BottomNav.jsx';
 import { DrawerGestures } from './DrawerGestures.jsx';
 import { BarGestures } from './BarGestures.jsx';
@@ -110,7 +110,7 @@ const OPEN = state => ({
 });
 
 // The whole phone page. Every part subscribes to the slice of the store it draws (the header, the terminal area, the bottom rows, the task list and its
-// rows, the column strip read theirs themselves; the sheets and dialogs through `Part`), so a change is drawn only where it shows (see "Page store" in
+// rows read theirs themselves; the sheets and dialogs through `Part`), so a change is drawn only where it shows (see "Page store" in
 // docs/design/page-shell-and-columns.md). The image picker is a plain element of h5.html, outside of React.
 export function App({ ui }) {
   const open = useStore(ui, OPEN, shallowEqual);
@@ -146,7 +146,7 @@ export function App({ ui }) {
       <BarGestures ui={ui} />
       {/* The pull down on the session header that opens the search and command bar (CommandGestures.jsx). */}
       <CommandGestures ui={ui} />
-      {/* The navigation rail of the wide layout, in the single view and above the columns view (Columns.jsx). */}
+      {/* The navigation rail of the wide layout, (NavRail.jsx). */}
       <NavRail ui={ui} />
       {/* Its phone counterpart: the bottom navigation of the narrow layout (BottomNav.jsx). */}
       <BottomNav ui={ui} />
@@ -180,7 +180,6 @@ export function App({ ui }) {
       <Lazy open={open.allApps}><Part ui={ui} keys={ALL_APPS_KEYS} part={AllAppsScreen} /></Lazy>
       {/* The mouse handle and ball over the terminal, in both input modes (lazy-screens.jsx `MouseBallScreen`); its chunk is asked for when the first terminal is shown, not at start. */}
       <Lazy open={open.ball}><Part ui={ui} keys={BALL_KEYS} part={MouseBallScreen} /></Lazy>
-      <ColumnStrip ui={ui} />
       <Part ui={ui} keys={CONFIRM_KEYS} part={ConfirmDialog} />
       <Part ui={ui} keys={NOTICE_KEYS} part={Notice} />
       {/* Inside a phone app signed in to an engine that is not the main one: a screen over everything (PhoneAppGate.jsx). */}

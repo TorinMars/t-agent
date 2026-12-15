@@ -1,7 +1,7 @@
 // The switch "English learning" (services/learn-enabled.js; "English learning switch" in docs/design/learn-english-page.md): the stored value and its
 // settings sync group, GET / PUT /api/learn/enabled, and the T-Attention reminders of the English coach that do not fire while it is off. The background
 // jobs of Learn (the weekly report, the word picking, the translation ahead of time) are tested next to their own service (learn-mistakes, learn-pick
-// and learn-prefill tests); the page without Learn is tested in scripts/test-h5-learn-browser.cjs and test/h5-columns.test.js.
+// and learn-prefill tests); the page without Learn is tested in scripts/test-h5-learn-browser.cjs and test/nav-model.test.js.
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');

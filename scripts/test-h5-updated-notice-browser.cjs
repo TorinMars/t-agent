@@ -60,7 +60,7 @@ async function serve(w, route) {
   return json(route, { error: 'not mocked' }, 404);
 }
 
-async function open(browser, w, { at = '/h5', phone = true, zh = false, hidden = false } = {}) {
+async function open(browser, w, { phone = true, zh = false, hidden = false } = {}) {
   const context = await browser.newContext(phone
     ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, timezoneId: 'Asia/Taipei' }
     : { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, timezoneId: 'Asia/Taipei' });
@@ -84,7 +84,7 @@ async function open(browser, w, { at = '/h5', phone = true, zh = false, hidden =
   // Every press the person makes (a click, a tap, a key), to say how many the flow took.
   await page.exposeFunction('countPress', () => { w.presses += 1; });
   await page.addInitScript(() => { for (const type of ['click', 'keydown']) document.addEventListener(type, () => window.countPress(), true); });
-  await page.goto(`${ORIGIN}${at}`);
+  await page.goto(`${ORIGIN}/h5`);
   return { context, page };
 }
 const dialog = page => page.locator('#h5-updated-dialog [role="dialog"]');

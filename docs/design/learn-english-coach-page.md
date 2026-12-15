@@ -174,7 +174,7 @@ against a stub without the coach route.
 
 When the engine has the coach (`coachOnly` in `Learn` of `scripts/h5-shell/Learn.jsx`), the Learn page is ONLY the coach, on a phone and a computer:
 no home (no today card, practice modes, Mistakes, Ask card, Your material, Learn settings or How learning works buttons). Every way into Learn (the
-rail, the bottom navigation, a column, a link) opens her. The view with nothing else open is `COACH_HOME` (`{ kind: 'chat' }`).
+rail, the bottom navigation, a link) opens her. The view with nothing else open is `COACH_HOME` (`{ kind: 'chat' }`).
 
 - **Phone**: she is the full-screen page (`#h5-learn[data-coach="only"]`, `CoachLearnPhone`; where the home is without her), and a screen she
   opens slides in over her as a second modal (`#h5-learn-mode`), so one back press (back.mjs) closes one layer: a screen returns to her

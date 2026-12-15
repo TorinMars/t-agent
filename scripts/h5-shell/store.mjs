@@ -177,7 +177,6 @@ export const initialState = () => ({
   planUsage: { readings: {}, open: false, refreshing: false },
   updatedNotice: null, // the "Updated to v…" capsule: 'pending' from the update status that announces it until it is shown or known to be nothing, then 'done' (the "New app" notice of apps-nav.mjs comes after it)
   updateDot: false, // the header updater (Update.jsx `UpdateButton`) sees an update or a needed restart: the red dot of the Update button
-  activeCount: 0, // running or pending terminal sessions of the listed services (h5.js `showActiveCount`; the action `ui.actions.nextActiveSession` goes through the same set; no screen shows it since the compact bottom area of a column is gone)
   // The Recent sessions sheet (Switcher.jsx, docs/design/session-switcher.md): `recent` the sessions shown on this device, most recent first, without the ones
   // that are gone ({ sourceKey, taskId, terminalId, title, agent }; h5.js "Recent sessions"); `switcher` null while closed, else { seq, press (counts the
   // presses of the switch button while open) }.

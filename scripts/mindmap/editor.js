@@ -205,11 +205,9 @@ export async function createEditor(host, doc, handlers) {
     return true;
   }
 
-  // Keys. The listener is on the document, in the capture phase, so that nothing under the view (the terminal) sees them. `handlers.owns(event)`
-  // false: the key is not the map's (the Mind maps tab is hidden, or the key is on another part of the page, such as the navigation rail).
-  const ownsEvent = event => !handlers.owns || handlers.owns(event);
+  // Keys. The listener is on the document, in the capture phase, so that nothing under the view (the terminal) sees them.
   function onKeydown(event) {
-    if (disposed || handlers.isBlocked() || !ownsEvent(event)) return;
+    if (disposed || handlers.isBlocked()) return;
     // While the handle of a picture is dragged, Escape puts the old size back and no other key does anything.
     if (pictureTools && pictureTools.dragging()) {
       event.preventDefault();
@@ -280,7 +278,7 @@ export async function createEditor(host, doc, handlers) {
     return (t2 && t2.matches && t2.matches(TEXT_FIELD)) || isEditing();
   };
   function onCopy(event) {
-    if (disposed || handlers.isBlocked() || !ownsEvent(event) || isTextTarget(event) || !selection().length || !event.clipboardData) return;
+    if (disposed || handlers.isBlocked() || isTextTarget(event) || !selection().length || !event.clipboardData) return;
     for (const [type, value] of Object.entries(clipboardPayload(copiedNodes()))) {
       try { event.clipboardData.setData(type, value); } catch { /* a browser that refuses our own type still gets text and HTML */ }
     }
@@ -341,7 +339,7 @@ export async function createEditor(host, doc, handlers) {
     await resizePicture(tpc, { width: choice.width, height: choice.height });
   }
   function onPaste(event) {
-    if (disposed || handlers.isBlocked() || !ownsEvent(event) || isTextTarget(event) || !event.clipboardData) return;
+    if (disposed || handlers.isBlocked() || isTextTarget(event) || !event.clipboardData) return;
     const data = event.clipboardData;
     const get = type => { try { return data.getData(type) || ''; } catch { return ''; } };
     const forms = { custom: get(CLIPBOARD_TYPE), html: get('text/html'), text: get('text/plain') };

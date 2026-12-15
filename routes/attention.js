@@ -23,13 +23,6 @@ function pageOrigin(req) {
   const protocol = req.protocol === 'https' ? 'https' : req.protocol === 'http' ? 'http' : null;
   return protocol && PAGE_HOST.test(host) ? `${protocol}://${host.toLowerCase()}` : null;
 }
-// Whether the page that opened the stream is a column of the multi-column view (`/h5?pane=`): its Referer has a `pane` parameter.
-function fromPane(req) {
-  const referer = req.get('referer');
-  if (!referer) return false;
-  try { return new URL(referer).searchParams.has('pane'); } catch { return false; }
-}
-
 const TOKEN_PATH = /^\/tokens(?:\/|$)/i;
 const BEARER = /^Bearer[ \t]+(\S+)[ \t]*$/i;
 
@@ -301,13 +294,13 @@ function createAttentionRoutes({ service, summary = null, plugins = null, instal
 
   // Server-sent events: `event: change` with { kind, item, previous, event } for every change, a comment line every heartbeatMs.
   // A token's stream ends when the token is revoked.
-  // `?tab=1` from a top-level page of this machine (the browser session, fromThisMachine, a Referer without `pane`): the stream is also a page of
+  // `?tab=1` from a top-level page of this machine (the browser session, fromThisMachine): the stream is also a page of
   // services/page-channel.js. Its first event is `hello` { stream: <id> }, and it may get `open-terminal` { engine, task_id, terminal_id } (the desktop
   // window's Open session) and `open-item` { key } (a click on a task of the desktop window: that task's details); the page reports when it is seen
   // with POST /stream/seen. Any other stream is only the change stream.
   router.get('/stream', (req, res) => {
     const tokenId = req.attentionAuth.kind === 'token' ? req.attentionAuth.id : null;
-    const isPage = tokenId === null && req.attentionAuth.kind === 'session' && req.query.tab === '1' && Boolean(isLocal(req)) && !fromPane(req);
+    const isPage = tokenId === null && req.attentionAuth.kind === 'session' && req.query.tab === '1' && Boolean(isLocal(req));
     let pageId = null;
     // `copies=1` (the page): the changes of the copies come on the same stream (their own bus, which no notifier follows), and `kind: 'owners'` when
     // an owner goes offline or comes back.

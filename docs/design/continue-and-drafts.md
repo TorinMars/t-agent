@@ -15,9 +15,9 @@ Code: `public/js/continue-drafts.js` (`window.TAContinue`: the pure rules and th
 
 ## The continue hint
 
-- When: once after the page opened, and again when it comes back after 5 minutes or more hidden; only after the task list is known and the shared state was read or pushed since then (`TAPageState.answered()`, then the next answer), and after the page opened its own session (or 4 s without one). Not in a column pane, not while the columns view is shown.
+- When: once after the page opened, and again when it comes back after 5 minutes or more hidden; only after the task list is known and the shared state was read or pushed since then (`TAPageState.answered()`, then the next answer), and after the page opened its own session (or 4 s without one).
 - Which session: the session last looked at anywhere before this page came, that is the first of the shared Recent list, where an entry this page noted since it opened counts as it was before that (`notedHere`, the entry from before the note).
-- Since the start rule of 2026-12-01 ("Which session opens at start" in [shared-page-state.md](shared-page-state.md)) a page without a link opens that session itself, so on entry the hint is offered only where the start does not choose: a page that opened on a link (`?openTerminal=`), in the columns view, or after the 6 s of the start window; and when the page comes back after 5 minutes hidden. `scripts/test-h5-continue-drafts-browser.cjs` starts its phones on a link for that reason.
+- Since the start rule of 2026-12-01 ("Which session opens at start" in [shared-page-state.md](shared-page-state.md)) a page without a link opens that session itself, so on entry the hint is offered only where the start does not choose: a page that opened on a link (`?openTerminal=`) or after the 6 s of the start window; and when the page comes back after 5 minutes hidden. `scripts/test-h5-continue-drafts-browser.cjs` starts its phones on a link for that reason.
 - Not offered when that session is the one this device shows (it opened it anyway), is gone (not in the page's pruned Recent list), was last looked at more than 12 hours ago, on this same device (its `device`), or by a page that did not say where (no `client`).
 - Look: an event notice of `ui.notifyEvent` ("In-app notices" in [toast.md](toast.md)): a banner on a phone, a card on a computer, with the session icon tile, the title "Continue · <session name>" (the task's title when the session has no name), the text "Last viewed on your <client> · <relative time>" and the action "Open" (on a phone it is in the opened banner's action list). It goes after 10 s (`HINT_MS`); a tap or click, or Open, switches to the session the way the switcher does (`ui.actions.openRow`); nothing switches by itself. A swipe up (phone) or the close button (computer) closes it without switching. Clicking away does not close it.
 
@@ -32,14 +32,14 @@ Code: `public/js/continue-drafts.js` (`window.TAContinue`: the pure rules and th
   - the box has the focus: nothing changes; it is decided again when the box loses the focus.
   - this browser's own write coming back changes nothing.
 - **Sent or emptied elsewhere**: a box that holds exactly the draft that was cleared, and does not have the focus, is emptied; text the box kept while another draft won stays.
-- **Caption** (`DraftNote`, `#h5-draft-note`, `state.draftNote` `{ kind: 'took' | 'offer', text }`): caption type in `text.secondary`, the offer as a small primary text button `#h5-draft-use` (44px in touch input mode). On a touch screen it is the first line of the draft box and is shown and hidden with it (the box is hidden until it has the focus, as before); on a computer and in a column it sits just above the box, over the terminal's last line, on the paper colour, like the box growing upward. The translate-and-send rules, the focus rules and the phone layout are unchanged.
+- **Caption** (`DraftNote`, `#h5-draft-note`, `state.draftNote` `{ kind: 'took' | 'offer', text }`): caption type in `text.secondary`, the offer as a small primary text button `#h5-draft-use` (44px in touch input mode). On a touch screen it is the first line of the draft box and is shown and hidden with it (the box is hidden until it has the focus, as before); on a computer it sits just above the box, over the terminal's last line, on the paper colour, like the box growing upward. The translate-and-send rules, the focus rules and the phone layout are unchanged.
 
 ## Drafts of the coach
 
 The unsent reply of the English coach (`#h5-learn-coach-input`) follows the same rules and uses the
 same shared page state keys (`ta-draft:<hash>`; nothing new is declared in `public/js/local-keys.js` or `lib/server-state-keys.js`). The hook
 `useSharedDraft` in `scripts/h5-shell/shared-draft.mjs` wraps the page's own `TAContinue.createDrafts` for a React box; it does
-nothing without `TAContinue` and `TAPageState` (a harness, a pane).
+nothing without `TAContinue` and `TAPageState` (a harness).
 - The place is an engine-neutral `{ instance, task, terminal }`: the coach is `{ instance: 'learn-coach', task: 'coach', terminal: 'coach' }` (one coach for the person, the same on every
   engine).
 - Restored when the box mounts (a screen that replaced the coach, Learn closed, a reload, another device), written at once and then at most

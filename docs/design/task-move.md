@@ -89,8 +89,8 @@ finished moves go after 30 days.
 ## After the move
 
 - **The moved record**: the source writes `{ from: { instance, task }, to: { instance, task }, title }` into the shared page state (`moves`, see
-  [shared-page-state.md](shared-page-state.md)), kept 30 days. Every merge re-points the Recent entries, the column sessions (`h5-column:<pane>`) and
-  the drafts (`ta-draft:<hash>`, re-keyed) of the old identity, on every engine alike, so links, columns and "Continue" open the task at its new place.
+  [shared-page-state.md](shared-page-state.md)), kept 30 days. Every merge re-points the Recent entries, the old column sessions (`h5-column:<pane>`, kept for older peers) and
+  the drafts (`ta-draft:<hash>`, re-keyed) of the old identity, on every engine alike, so links and "Continue" open the task at its new place.
 - **The shared task order**: the key `<source>:<id>` is replaced by `<target>:<new id>` where it stands.
 - **T-Attention**: the source's items whose `context.tagent.task_id` is the task get `tagent.moved_to = { instance, task_id, terminal_id }`
   (task_id stays, so a page without the lookup offers the resume command instead of opening another task with the same id); `attention-model.mjs`

@@ -1,5 +1,5 @@
 // How much of the phone page (/h5) React draws again, in real Chromium with mocked routes and a pushed terminal activity stream (see "Page store"
-// in docs/design/page-shell-and-columns.md): the page is given `window.__h5RenderCounts` before it loads, so the shell's components count their renders (use-store.mjs
+// in docs/design/page-shell.md): the page is given `window.__h5RenderCounts` before it loads, so the shell's components count their renders (use-store.mjs
 // `countRender`), and a minimal React DevTools hook counts the commits. On a computer (1280x800, the permanent sidebar) with 20 tasks, one of them open
 // with its sessions: one pushed activity change of one task's terminal draws that task's row again and no other row, not the header or the terminal area;
 // the same snapshot pushed again commits nothing; typing in the task search field draws no task row while the shown rows stay the
@@ -71,7 +71,7 @@ function instrument() {
     await page.waitForFunction(() => document.querySelectorAll('#h5-tasks .h5-task[data-movable="true"]').length === 20);
     await page.waitForFunction(url => window.activityStream.open(url), STREAM);
     const push = snapshot => page.waitForFunction(([url, snap]) => window.activityStream.push(url, snap), [STREAM, snapshot]);
-    const activeIs = count => page.waitForFunction(want => window.H5UI.get().activeCount === want, count); // the push has been taken in
+    const activeIs = count => page.waitForFunction(want => Object.keys(window.H5UI.get().terminalActivity).length === want, count); // the push has been taken in
     // Two frames and a pause: whatever the change drew has been committed.
     const settle = () => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 150)))));
     const reset = () => page.evaluate(() => { for (const key of Object.keys(window.__h5RenderCounts)) delete window.__h5RenderCounts[key]; window.__h5Commits = 0; });

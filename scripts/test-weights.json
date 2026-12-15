@@ -56,7 +56,6 @@
   "scripts/test-h5-compact-draft-browser.cjs": 3.4,
   "scripts/test-h5-continue-drafts-browser.cjs": 27.3,
   "scripts/test-h5-create-dialogs-browser.cjs": 45.1,
-  "scripts/test-h5-cycle-browser.cjs": 7.3,
   "scripts/test-h5-deepseek-recent-e2e-browser.cjs": 5.5,
   "scripts/test-h5-design-outline-browser.cjs": 19.4,
   "scripts/test-h5-device-settings-browser.cjs": 17,

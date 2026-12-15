@@ -116,15 +116,14 @@ test('only a top-level page of this machine counts, and the page seen last gets 
   const plain = await openStream(url);
   const forwarded = await openStream(`${url}?tab=1`, { 'X-Forwarded-For': '203.0.113.9' });
   const token = await openStream(`${url}?tab=1`, { 'X-Test-Token': '1' });
-  const pane = await openStream(`${url}?tab=1`, { Referer: `${world.pageBase}/h5?pane=2` });
   const first = await openStream(`${url}?tab=1`, { Referer: `${world.pageBase}/` });
   await until(() => first.events.some(e => e.event === 'hello'));
   world.tick();
   const second = await openStream(`${url}?tab=1`);
   await until(() => second.events.some(e => e.event === 'hello'));
-  for (const other of [plain, forwarded, token, pane]) assert.equal(other.status, 200);
+  for (const other of [plain, forwarded, token]) assert.equal(other.status, 200);
   assert.equal(world.pages.size(), 2, 'only the two local top-level tab streams are pages');
-  for (const other of [plain, forwarded, token, pane]) assert.equal(other.events.some(e => e.event === 'hello'), false);
+  for (const other of [plain, forwarded, token]) assert.equal(other.events.some(e => e.event === 'hello'), false);
   const firstId = first.events.find(e => e.event === 'hello').data.stream;
   assert.match(firstId, /^[A-Za-z0-9_-]{8,64}$/);
 
@@ -145,7 +144,7 @@ test('only a top-level page of this machine counts, and the page seen last gets 
   assert.deepEqual(opened(first), [{ engine: 'remote:7', task_id: '3', terminal_id: 'a_b-1' }]);
   await new Promise(resolve => setTimeout(resolve, 50));
   assert.equal(opened(second).length, 1, 'the other page is not told');
-  for (const other of [plain, forwarded, token, pane]) assert.deepEqual(opened(other), []);
+  for (const other of [plain, forwarded, token]) assert.deepEqual(opened(other), []);
 
   // seen: a token is refused; an unknown id is no page.
   assert.equal((await call('POST', `${url}/seen`, { stream: firstId }, { 'X-Test-Token': '1' })).status, 403);
@@ -159,7 +158,7 @@ test('only a top-level page of this machine counts, and the page seen last gets 
   calls.length = 0;
   assert.deepEqual((await world.open(TARGET)).body, { delivered: 0, focused: false });
   assert.deepEqual(calls, []);
-  for (const other of [plain, forwarded, token, pane]) other.close();
+  for (const other of [plain, forwarded, token]) other.close();
 });
 
 test('the tab comes forward only when the extension says so; an older or missing extension is focused false', async () => {
@@ -183,9 +182,9 @@ test('the tab comes forward only when the extension says so; an older or missing
 });
 
 // The T-Agent macOS app shows the page in a WKWebView on the loopback URL of app.json. Its EventSource sends what Safari sends: a
-// Safari-like User-Agent without "Safari", maybe no Referer (or the page's own, without `pane`), an Accept of text/event-stream, and no
+// Safari-like User-Agent without "Safari", maybe no Referer (or the page's own), an Accept of text/event-stream, and no
 // Origin or Sec-Fetch headers on a same-origin GET. The page channel keys only on the session, tab=1, the loopback socket without
-// forwarding headers, and a Referer without `pane`, so such a page counts like a browser tab and gets the open-terminal event.
+// forwarding headers, so such a page counts like a browser tab and gets the open-terminal event.
 test('a page inside the T-Agent app (WKWebView on the loopback URL) counts as a local top-level page', async () => {
   const world = await setUp({ bridge: { command: async () => ({ focused: false }) } });
   const webKit = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)';

@@ -977,12 +977,6 @@ I18n.add({
   "Columns": "多栏",
   "1 item needs you": "1 项需要你",
   "{1} items need you": "{1} 项需要你",
-  "Hide the map list": "收起导图列表",
-  "Show the map list": "展开导图列表",
-  "Search mind maps": "搜索思维导图",
-  "No maps match": "没有匹配的导图",
-  "Open a mind map from the list, or create one.": "从列表中打开一个思维导图，或者新建一个。",
-  "Maximize": "最大化",
   "running": "运行中",
   "needs you": "需要你",
   "needs selection": "需要选择",
@@ -1122,9 +1116,6 @@ I18n.add({
   "Showing the first {1} of {2} rows": "显示前 {1} 行，共 {2} 行",
   // Next running or pending session (phone, row 2)
   "Next running or pending session": "下一个运行中或待验收的会话",
-  "No running or pending sessions": "没有运行中或待验收的会话",
-  "This is the only running or pending session": "这是唯一一个运行中或待验收的会话",
-  "Could not read the session states: {1}": "读取会话状态失败：{1}",
   // Session switcher (the switch button, docs/design/session-switcher.md)
   "Recent sessions": "最近的会话",
   "Current": "当前",
@@ -4368,7 +4359,6 @@ I18n.add({
   "tcli mail": "tcli mail",
   // The registry of destinations and apps (scripts/h5-shell/apps-registry.mjs): the titles and the one-line summaries.
   "Tasks and terminals": "任务和终端",
-  "Sessions side by side": "并排的会话",
   "Tasks that need you": "需要你处理的任务",
   "Outline notes and plans": "提纲式的笔记和计划",
   "Screens an agent drew for you to review": "智能体画给你审阅的界面",

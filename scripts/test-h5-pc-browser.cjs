@@ -2,8 +2,7 @@
 // touch mode at phone size for comparison. Checks: no key row, the wheel strip (16px, beside the terminal), no keyboard buttons, the draft box always shown, 13px terminal font,
 // native titles on icon buttons, Escape closing the saved commands menu from the terminal; Enter translates and sends, Alt+Enter sends as typed, Cmd/Ctrl+Enter is a new line, and after a send the focus stays in the draft box;
 // typing with nothing focused reaches the terminal, Escape in the draft box goes back to it, Cmd/Ctrl+K focuses the session search; a shorter window does
-// NOT pin the terminal (it was taken for the on-screen keyboard); the terminal "done" acknowledgement (local and remote Engine) and the next-session
-// button seeing it idle; folding the sidebar (remembered) (refitting the terminal) and the design document as the sheet that slides down from the top (no refit).
+// NOT pin the terminal (it was taken for the on-screen keyboard); the terminal "done" acknowledgement (local and remote Engine); folding the sidebar (remembered) (refitting the terminal) and the design document as the sheet that slides down from the top (no refit).
 // H5_SHOT_DIR=<dir> saves screenshots there (PC 1440x900: sidebar open, folded, design panel; phone 390x844).
 const { chromium } = require('playwright');
 const fs = require('node:fs');
@@ -91,7 +90,6 @@ async function history(page, cols = 80, rows = 24) {
   await page.evaluate(([c, r]) => window.sockets.at(-1).emit(JSON.stringify({ type: 'history', data: 'ready $ ', cols: c, rows: r })), [cols, rows]);
   await page.waitForTimeout(350); // the replay unpauses input after two frames or 300 ms
 }
-async function toast(page, text) { await page.locator('.h5-notice', { hasText: text }).waitFor({ timeout: 5000 }); }
 const waitAck = (url, id, from = 0) => new Promise((resolve, reject) => {
   const started = Date.now();
   const check = () => {
@@ -302,7 +300,7 @@ const waitAck = (url, id, from = 0) => new Promise((resolve, reject) => {
       await page.locator('.h5-design-panel').waitFor({ state: 'hidden' });
       assert.deepEqual(await page.locator('#h5-app').boundingBox(), app, `${label}: closed, the page is as it was`);
 
-      // Acknowledgement (once): showing a Pending terminal acks it; the next-session action (a column's) then finds nothing pending.
+      // Acknowledgement (once): showing a Pending terminal acks it.
       if (viewport.width === 1440) {
         activity = { 1: { p1: 'done' } };
         const from = acks.length;
@@ -311,8 +309,6 @@ const waitAck = (url, id, from = 0) => new Promise((resolve, reject) => {
         assert.deepEqual(activity, { 1: {} }, 'the server cleared the pending state');
         const push = snapshot => page.waitForFunction(snap => window.activityStream.push('/api/tasks/terminal-activity/stream', snap), snapshot);
         await push({ activity, subagents: {} }); // the server pushes the cleared state
-        await page.evaluate(() => window.H5UI.actions.nextActiveSession()); // the action "Next running or pending session" (no button calls it; the single view has the switcher)
-        await toast(page, 'No running or pending sessions');
         // The shown terminal finishes while it is on screen: the pushed 'done' makes the page ack it again by itself.
         const again = acks.length;
         activity = { 1: { p1: 'done' } };

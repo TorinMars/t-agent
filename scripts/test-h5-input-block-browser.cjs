@@ -35,6 +35,13 @@ async function openPage(browser, server, { viewport = { width: 1280, height: 720
       for (const [key, value] of Object.entries(saved)) localStorage.setItem(key, value);
     }
     window.sockets = [];
+    // The page's xterm instances (`window.terms`), so a test can change a terminal's font size like the page does when its input mode changes.
+    let TerminalClass;
+    Object.defineProperty(window, 'Terminal', {
+      configurable: true,
+      get: () => TerminalClass,
+      set: value => { TerminalClass = class extends value { constructor(options) { super(options); (window.terms ||= []).push(this); } }; },
+    });
     window.WebSocket = class {
       constructor(url) { this.url = url; this.readyState = 0; this.sent = []; window.sockets.push(this); setTimeout(() => { if (this.readyState === 0) { this.readyState = 1; this.onopen?.(); } }, 0); }
       send(data) { this.sent.push(typeof data === 'string' ? data : new TextDecoder().decode(data)); }
@@ -118,6 +125,8 @@ async function dragFrom(page, from, dy, { steps = 8 } = {}) {
   await page.mouse.move(from.x, from.y + dy, { steps });
   await page.mouse.up();
 }
+// The terminal's real row height (what Claude Code's own three-row prompt box is built from): the height of a row of the shown xterm.
+const cellOf = page => page.evaluate(() => document.querySelector('.h5-xterm:not([hidden]) .xterm-rows > div').getBoundingClientRect().height);
 const centre = r => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
 const reload = async (page, terminal = 'Claude 1') => {
   await page.reload();
@@ -234,7 +243,9 @@ function cardKit(page, server) {
       const open = await place(page);
       near(open.b.left, open.a.left, 0.5, 'the open box starts at the block');
       near(open.b.right, open.a.right, 0.5, 'and goes to the right edge of the terminal area');
-      near(open.b.height, 56, 0.5, 'it is 56px high at one line');
+      const cell = await cellOf(page);
+      assert.ok(cell > 8 && cell < 40, `the terminal's row height is measured (${cell}px)`);
+      near(open.b.height, Math.max(3 * cell, 40), 0.5, `it is as high as Claude's prompt box, three terminal rows (3 x ${cell}px), at one line`);
       near(open.bottom, 96, 0.5, 'its bottom edge is where the block\'s was');
       assert.equal(await focusOf(page), 'field', 'the box takes the focus when it opens');
       const parts = await page.evaluate(() => {
@@ -247,11 +258,14 @@ function cardKit(page, server) {
           placeholder: document.getElementById('h5-translate-input').placeholder, elevation: getComputedStyle(document.getElementById('h5-bottom')).boxShadow };
       });
       assert.equal(parts.show.display, 'none', 'the block button is gone while open');
-      near(parts.collapse.width, 40, 0.5, 'the collapse button is 40px');
+      near(parts.collapse.width, parts.collapse.height, 0.5, 'the collapse button is square');
       near(parts.grip.width, 16, 0.5, 'the drag strip is 16px wide');
-      near(parts.grip.height, 56, 0.5, 'and the full height of the box');
+      near(parts.grip.height, open.b.height, 0.5, 'and the full height of the box');
       assert.ok(parts.collapse.right <= parts.grip.left + 0.5 && parts.grip.right <= parts.field.left + 5, 'the collapse button, the strip and the field in that order');
-      near(parts.field.height, 40, 0.5, 'the draft field is 40px high');
+      assert.ok(parts.field.height >= 32 && parts.field.height <= 40, `the draft field is between 32 and 40px high (${parts.field.height})`);
+      near(parts.field.top - open.b.top, open.b.bottom - parts.field.bottom, 0.5, 'the field is centred in the box at one line');
+      near(parts.collapse.height, parts.field.height, 0.5, 'the collapse button is as high as the field');
+      near(parts.send.height, parts.field.height, 0.5, 'Send is as high as the field');
       assert.ok(parts.send.left > parts.field.right && parts.send.right <= open.b.right, 'Send is the last control, inside the box');
       assert.deepEqual(parts.names, ['h5-image', 'h5-voice', 'h5-commands', 'h5-design', 'h5-cycle', 'h5-more', 'h5-translate-button'], 'today\'s icon buttons in today\'s order, then Send');
       assert.equal(parts.placeholder, 'Chinese → English, then send', 'today\'s placeholder');
@@ -295,7 +309,7 @@ function cardKit(page, server) {
       const grip3 = await rect(page, '#h5-input-block-grip');
       near(grip3.height, three.b.height, 0.5, 'the drag strip stays the full height of the box');
       const collapseBottom = (await rect(page, '#h5-input-block-collapse')).bottom;
-      near(collapseBottom, three.b.bottom - 8, 0.5, 'the collapse button stays on the bottom line');
+      near(collapseBottom, three.b.bottom - (one.b.height - parts.field.height) / 2, 0.5, 'the collapse button stays on the bottom line');
       await shot(page, 'expanded-text');
       assert.equal((await resizesOf(page)).length, before, 'typing and growing send no resize');
 
@@ -341,6 +355,91 @@ function cardKit(page, server) {
       await settle(page);
       await page.evaluate(() => { document.getElementById('h5-translate-input').value = ''; document.getElementById('h5-translate-input').dispatchEvent(new Event('input', { bubbles: true })); });
       assert.equal((await resizesOf(page)).length, before, 'no resize through all of this');
+      await context.close();
+    }
+
+    // ── The height of the box: three terminal rows, like Claude Code's own prompt box; it follows the font size; nothing resizes the terminal for it ──
+    {
+      const server = { translations: [], question: null };
+      const { context, page } = await openPage(browser, server);
+      await claudeOn(page);
+      await modeIs(page, 'collapsed');
+      const sendFont = size => page.evaluate(value => { window.terms.at(-1).options.fontSize = value; }, size);
+      const boxNow = () => page.evaluate(() => {
+        const bar = document.getElementById('h5-bottom');
+        const field = document.getElementById('h5-translate').getBoundingClientRect();
+        const style = getComputedStyle(bar);
+        return { height: bar.getBoundingClientRect().height, bottom: bar.getBoundingClientRect().bottom, field: field.height, pad: parseFloat(style.paddingTop), padBottom: parseFloat(style.paddingBottom) };
+      });
+      // A Claude-like prompt in the real terminal: a top rule, the "❯" row and a bottom rule (three rows), once in the last three rows and once higher up.
+      const drawPrompt = (rowFrom) => page.evaluate(first => {
+        const term = window.terms.at(-1);
+        const rule = '\u2500'.repeat(term.cols - 2);
+        term.write(`\x1b[${first};1H${rule}\x1b[${first + 1};1H\u276f \x1b[2mTry "fix lint errors"\x1b[0m\x1b[${first + 2};1H${rule}`);
+      }, rowFrom);
+      const rows = await page.evaluate(() => window.terms.at(-1).rows);
+      await drawPrompt(rows - 2);
+      await drawPrompt(rows - 12);
+      await page.waitForTimeout(200);
+      // Put the box on the last three rows: its distance from the area's bottom is the screen's bottom edge's.
+      const gap = await page.evaluate(() => document.getElementById('h5-terminal').getBoundingClientRect().bottom - document.querySelector('.h5-xterm:not([hidden]) .xterm-screen').getBoundingClientRect().bottom);
+      await page.evaluate(([key, value]) => localStorage.setItem(key, value), [PLACE, String(Math.round(gap))]);
+      await reload(page);
+      await drawPrompt(rows - 2);
+      await drawPrompt(rows - 12);
+      await claudeOn(page);
+      const before = (await resizesOf(page)).length;
+      await page.locator('#h5-input-block-show').click();
+      await modeIs(page, 'open');
+      await settle(page);
+      const lastRows = await page.evaluate(count => { const list = [...document.querySelectorAll('.h5-xterm:not([hidden]) .xterm-rows > div')]; const a = list[list.length - 3].getBoundingClientRect(); const b = list[list.length - 1].getBoundingClientRect(); return { top: a.top, bottom: b.bottom, height: b.bottom - a.top }; });
+      const cell = await cellOf(page);
+      const one = await place(page);
+      near(one.b.height, lastRows.height, 0.5, `the box is exactly as high as the three rows of a Claude prompt (${lastRows.height}px)`);
+      near(one.b.top, lastRows.top, 1.5, 'and it covers those three rows from the top rule to the bottom rule');
+      near(one.b.bottom, lastRows.bottom, 1.5, 'to the bottom rule');
+      await shot(page, 'height-3-rows');
+      assert.equal((await resizesOf(page)).length, before, 'opening the box does not resize the terminal');
+      // Two font sizes and the default: the box follows the cell height at the next measure, keeps its bottom edge, and the input block adds no resize message.
+      const bottomEdge = (await boxNow()).bottom;
+      for (const size of [9, 22, 13]) {
+        await sendFont(size);
+        await page.waitForFunction(([want, edge]) => {
+          const row = document.querySelector('.h5-xterm:not([hidden]) .xterm-rows > div');
+          const bar = document.getElementById('h5-bottom');
+          return row && Math.abs(bar.getBoundingClientRect().height - Math.max(3 * row.getBoundingClientRect().height, 40)) < 0.6 && Math.abs(bar.getBoundingClientRect().bottom - edge) < 0.6;
+        }, [size, bottomEdge], { timeout: 4000 });
+        const c = await cellOf(page);
+        const now = await boxNow();
+        near(now.height, Math.max(3 * c, 40), 0.5, `font ${size}px: the box is three rows of ${c}px (at least 40px)`);
+        assert.ok(now.field >= 32 && now.field <= 40, `font ${size}px: the field stays between 32 and 40px (${now.field})`);
+        near(now.pad, now.padBottom, 0.01, `font ${size}px: the same room above and below the field`);
+        near(now.height, now.field + 2 * now.pad, 0.5, `font ${size}px: the box is the field and its room`);
+        near(now.bottom, bottomEdge, 0.5, `font ${size}px: the bottom edge does not move`);
+        if (size === 9) assert.ok(3 * c < 40 && now.height === 40, `font 9px: three rows (${3 * c}px) are lower than the controls need, so the box is 40px`);
+        if (size === 22) { assert.ok(3 * c > 56, 'font 22px: three rows are higher than today\'s 56px'); near(now.field, 40, 0.01, 'font 22px: the field is 40px'); }
+        assert.equal((await resizesOf(page)).length, before, `font ${size}px: the box measuring again sends no resize`);
+        await page.locator('#h5-input-block-collapse').hover();
+      }
+      // A draft of several lines adds its growth on top of the three rows, the bottom edge stays; a very long one stops at half of the page's height.
+      await page.locator('#h5-translate-input').focus();
+      const base = await boxNow();
+      for (let i = 0; i < 3; i++) { await page.keyboard.type(`line ${i}`); if (i < 2) await page.keyboard.press('Shift+Enter'); }
+      await page.waitForTimeout(100);
+      const grown = await boxNow();
+      near(grown.height, grown.field + 2 * grown.pad, 0.5, 'a three-line draft: the box is the field and its room');
+      assert.ok(grown.field > base.field + 20, `the field grows with the lines (${base.field} -> ${grown.field})`);
+      near(grown.pad, base.pad, 0.01, 'the room above and below the field stays');
+      near(grown.bottom, bottomEdge, 0.5, 'the bottom edge stays while the draft grows');
+      for (let i = 0; i < 60; i++) await page.keyboard.press('Shift+Enter');
+      await page.waitForTimeout(150);
+      const capped = await boxNow();
+      assert.ok(capped.field <= 720 * 0.5 + 0.5, `the field stops at half of the window's height (${capped.field}px)`);
+      assert.ok(capped.field > 300, 'and it does reach it');
+      near(capped.bottom, bottomEdge, 0.5, 'the bottom edge stays at the cap');
+      assert.equal((await resizesOf(page)).length, before, 'growing sends no resize');
+      // While the fallback is in force (no measure yet) the box is today's 56px: the pure rule is in test/input-block.test.js.
+      await page.evaluate(() => { const input = document.getElementById('h5-translate-input'); input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true })); });
       await context.close();
     }
 

@@ -28,7 +28,7 @@ import { REPEAT_DELAY_MS, REPEAT_EVERY_MS, TerminalKeyboard, keyTick } from './O
 import { TOUCH } from './theme.mjs';
 import { columnStatus } from './session-state.mjs';
 import { EASING, play } from './motion.mjs';
-import { BLOCK, SHORTCUT_LABEL, bottomText, dragBottom, dragStarts, inputBlockOn, isOpenShortcut, parseBottom, requestPlace, rightInset, shownBottom } from './input-block.mjs';
+import { BLOCK, SHORTCUT_LABEL, boxSize, bottomText, dragBottom, dragStarts, inputBlockOn, isOpenShortcut, parseBottom, requestPlace, rightInset, shownBottom } from './input-block.mjs';
 import { blockEnabled, blockOpen, boxRange, handleBox, setBlockOpen, setBoxRange, subscribe as subscribeBlock, subscribeHandle, subscribeRange } from './input-block-state.mjs';
 import { localGet, localSet } from './local-keys.mjs';
 import { shallowEqual } from './store.mjs';
@@ -245,7 +245,7 @@ const CLIPBOARD_CANCEL = { color: 'notice.contrastText', px: 1.5, '&:hover': { b
 // draft row sits flush on the keyboard and the freed height goes to the terminal ("Draft box" in docs/design/page-terminal-and-bottom-bar.md).
 const TYPING_HIDES_ROWS = { '&[data-typing] #h5-keys, &[data-typing] #h5-actions': { display: 'none' } };
 const BOTTOM = state => ({
-  input: state.input, terminalAgent: state.terminalAgent, translating: state.translating, osk: state.osk, mods: state.mods, keyboard: state.keyboard,
+  input: state.input, terminalAgent: state.terminalAgent, terminalCell: state.terminalCell, translating: state.translating, osk: state.osk, mods: state.mods, keyboard: state.keyboard,
   softKeyboard: Boolean(state.softKeyboard), draftHeld: Boolean(state.draftHeld),
   wide: state.wide,
   // T-Attention's count, browser requests included (the same number as the Attention button).
@@ -469,8 +469,8 @@ const IB_SHOW = {
 };
 const IB_DOT = { position: 'absolute', top: 6, right: 2, width: 8, height: 8, borderRadius: '50%', bgcolor: 'primary.main', pointerEvents: 'none' };
 const IB_COLLAPSE = { flex: '0 0 auto', width: 40, height: 40, color: 'text.primary', mb: 0 };
-// The drag strip: 16px wide, the full height of the box (the box's 8px padding is taken back), six dots in `text.disabled`.
-const IB_GRIP = { alignSelf: 'stretch', flex: '0 0 16px', width: 16, my: -1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'text.disabled', overflow: 'visible', touchAction: 'none', ...IB_FINE };
+// The drag strip: 16px wide, the full height of the box (the box's vertical padding, `--h5-ib-pad`, is taken back), six dots in `text.disabled`.
+const IB_GRIP = { alignSelf: 'stretch', flex: '0 0 16px', width: 16, my: 'calc(var(--h5-ib-pad, 8px) * -1)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'text.disabled', overflow: 'visible', touchAction: 'none', ...IB_FINE };
 // `#h5-bottom` in block mode (data-block): out of the page layout, bottom-anchored (its left, right and bottom are written by `useBlockPlace`), the bar's surface with a
 // 1dp (block) or 2dp (open box) elevation. The draft box and the tools are hidden with CSS while collapsed (no height, never `display: none` on the field, so it can take
 // the focus when it opens); the controls of the other state are `display: none`.
@@ -483,8 +483,14 @@ const BLOCK_SURFACE = theme => ({
     '& #h5-upload-row': { right: 'auto', width: 360, maxWidth: 'calc(100vw - 32px)' },
   },
   '&[data-block="open"]': {
-    width: 'auto', minHeight: BLOCK.HEIGHT, pt: 1, pb: 1, pl: 0, pr: 1.5, borderRadius: 0, boxShadow: theme.shadows[2],
+    // The height at one line is three terminal rows (`boxSize`, input-block.mjs): BottomArea writes `--h5-ib-box` (that height), `--h5-ib-pad` (the space above and below the
+    // field) and `--h5-ib-ctl` (the field's height, and the size of the buttons beside it) on the element; the fallbacks are today's 56, 8 and 40px.
+    width: 'auto', minHeight: 'var(--h5-ib-box, 56px)', pt: 'var(--h5-ib-pad, 8px)', pb: 'var(--h5-ib-pad, 8px)', pl: 0, pr: 1.5, borderRadius: 0, boxShadow: theme.shadows[2],
     '& .h5-ib-show': { display: 'none' },
+    '& .h5-translate-input': { minHeight: 'var(--h5-ib-ctl, 40px)' },
+    '& .h5-translate-input textarea': { py: 'calc((var(--h5-ib-ctl, 40px) - 20px) / 2)' },
+    '& .h5-ib-collapse, & #h5-actions .MuiIconButton-root': { width: 'var(--h5-ib-ctl, 40px)', height: 'var(--h5-ib-ctl, 40px)' },
+    '& #h5-actions .MuiButton-root': { height: 'var(--h5-ib-ctl, 40px)' },
     // The draft field on the band: a fainter tint over the band's own surface (the prototype's #353535 on #232323), the 2px primary ring while it has the focus.
     '& #h5-translate': { bgcolor: alpha(theme.palette.text.primary, 0.1), backgroundImage: 'none', ml: 0 },
   },
@@ -504,6 +510,9 @@ export function BottomArea({ ui }) {
   const exiting = useBlockMotion(root, block, boxOpen);
   const mode = block ? (boxOpen || exiting ? 'open' : 'collapsed') : undefined;
   const handlers = useBlockPlace(root, block, mode);
+  // The open box is three terminal rows high at one line (the cell height is measured by h5.js and follows the font size): the variables of `BLOCK_SURFACE`.
+  const size = boxSize(state.terminalCell);
+  const sizeVars = block ? { '--h5-ib-box': `${size.height}px`, '--h5-ib-pad': `${size.pad}px`, '--h5-ib-ctl': `${size.field}px` } : undefined;
   // The box folds: the focus goes to the terminal (the box's own controls are hidden with it).
   const closeBox = useCallback(() => {
     setBlockOpen(false);
@@ -603,7 +612,7 @@ export function BottomArea({ ui }) {
   return (
     <Paper
       ref={root} square elevation={block && mode === 'open' ? 2 : 1} className="h5-bottom" id="h5-bottom" data-single={pointer ? '' : undefined} data-typing={typing ? '' : undefined}
-      data-block={mode} onKeyDown={boxKey}
+      data-block={mode} onKeyDown={boxKey} style={sizeVars}
       sx={block ? [BAR_SURFACE, BLOCK_SURFACE] : pointer ? { ...BAR_SURFACE, ...SINGLE_ROW } : { ...BAR_SURFACE, marginTop: 'calc(var(--h5-bar-extra, 0px) * -1)', pb: state.softKeyboard ? 0 : 'env(safe-area-inset-bottom)', ...DRAFT_ON, ...TYPING_HIDES_ROWS }}
     >
       {list}

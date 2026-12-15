@@ -31,6 +31,7 @@ For the Claude / developer taking over: read `AGENTS.md` (development and releas
 
 - What: on a computer, in a Claude terminal, the bottom bar is a 20 x 56px block on the terminal's left edge that opens to a full-width box ("The input block on the left edge" in `docs/design/page-terminal-and-bottom-bar.md`; switch in the header's More menu, shortcut Ctrl+;). Proved by `test/input-block.test.js` and `scripts/test-h5-input-block-browser.cjs` (mocked Claude terminal, real Chromium, mouse).
 - NOT verified: a real Claude Code session, a real mouse on a Retina screen, the real feel of the drag, the shortcut on a Mac and a Windows keyboard layout, the light theme. A first load may do one extra PTY resize when the agent becomes known after the terminal opens.
+- Height (2026-12-15, branch `feat/input-height`): the open box at one line is three terminal rows high (3 x the cell height, h5.js `publishCell` to `state.terminalCell`, `boxSize` in `input-block.mjs`), like Claude Code's own prompt box; 40px at the least (small fonts), 56px while the cell is not measured. NOT verified: a real Claude Code session (its prompt box is taller when its draft wraps; ours then matches only the empty and one-line prompt), a real Retina screen.
 
 ## Android app's own text-to-speech (2026-12-13, branch `feat/android-tts`)
 

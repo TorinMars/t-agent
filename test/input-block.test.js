@@ -166,3 +166,51 @@ test('the browser request card keeps clear of the open box: at the bottom, under
   // Not even the card fits in the area: it stays 8px from the bottom, on top.
   assert.deepEqual(requestPlace({ areaHeight: 120, cardHeight: 150, box: { bottom: 0, top: 56 } }), { bottom: 8, over: true });
 });
+
+test('the open box is three terminal rows high at one line, the controls keep their room, and the fallback is 56px', async () => {
+  const { boxSize, BOX } = await load();
+  // Three rows of the measured cell height (13px text: 15px cell; 17px cell; 20px cell). The field fills the box less 4px above and below, between 32 and 40px.
+  assert.deepEqual(boxSize(15), { height: 45, field: 37, pad: 4, rows: true });
+  assert.deepEqual(boxSize(17), { height: 51, field: 40, pad: 5.5, rows: true });
+  assert.deepEqual(boxSize(20), { height: 60, field: 40, pad: 10, rows: true });
+  assert.equal(boxSize(17.5).height, 52.5, 'a fractional cell height is kept as it is (three rows, exactly)');
+  // The box is always the field and the room around it, and never lower than the controls need (32px field + 2 x 4px).
+  for (const cell of [8, 10, 12, 13.33, 14, 15, 16, 18, 19, 24, 30, 40]) {
+    const size = boxSize(cell);
+    assert.ok(Math.abs(size.height - (size.field + 2 * size.pad)) < 1e-9, `cell ${cell}: height is field + 2 x pad`);
+    assert.ok(size.field >= BOX.FIELD_MIN && size.field <= BOX.FIELD_MAX, `cell ${cell}: the field stays between 32 and 40px`);
+    assert.ok(size.pad >= BOX.PAD_MIN, `cell ${cell}: at least 4px above and below`);
+    assert.ok(size.height >= BOX.FIELD_MIN + 2 * BOX.PAD_MIN, `cell ${cell}: not lower than the controls need`);
+    assert.equal(size.height, Math.max(3 * cell, 40), `cell ${cell}: the larger of three rows and the controls' minimum`);
+    assert.equal(size.rows, 3 * cell >= 40, `cell ${cell}: rows says whether the three rows decide`);
+  }
+  // A small font: three rows are lower than the controls need, so the larger of the two (40px) is used.
+  assert.deepEqual(boxSize(10), { height: 40, field: 32, pad: 4, rows: false });
+  assert.deepEqual(boxSize(13), { height: 40, field: 32, pad: 4, rows: false });
+  // Not measured (hidden terminal, no number): today's 56px box with a 40px field and 8px around it.
+  for (const bad of [0, -1, NaN, Infinity, undefined, null, '15', {}]) assert.deepEqual(boxSize(bad), { height: 56, field: 40, pad: 8, rows: false }, `fallback for ${String(bad)}`);
+  // A draft of several lines adds what its field grows by to the height at one line (the field's height plus the same room), so a box's top is always field + 2 x pad
+  // above its bottom edge; the position is the distance of the bottom edge, so a taller box changes only how far its top reaches: the clamp keeps it inside the area.
+  const { clampBottom, shownBottom } = await load();
+  const size = boxSize(15);
+  const grown = size.height + (160 - size.field);
+  assert.equal(grown, 45 + 123);
+  assert.equal(clampBottom(96, size.height, AREA), 96, 'a box of three rows fits at the default place');
+  assert.equal(clampBottom(500, grown, AREA), 600 - grown, 'a grown box is kept inside the top of the area');
+  assert.equal(shownBottom(96, { area: AREA, height: size.height }), 96);
+  assert.equal(shownBottom(590, { area: AREA, height: size.height }), 600 - 45, 'the top of the lower box is kept inside the area too');
+});
+
+test('the request card and the right inset follow the height of the box', async () => {
+  const { requestPlace, rightInset, boxSize, REQUEST_GAP } = await load();
+  const h = boxSize(15).height;
+  // The card sits above a box of three rows 8px over its top edge, under it when the box was dragged up far enough.
+  assert.deepEqual(requestPlace({ areaHeight: 600, cardHeight: 100, box: { bottom: 96, top: 96 + h } }), { bottom: 96 + h + REQUEST_GAP, over: false });
+  assert.deepEqual(requestPlace({ areaHeight: 600, cardHeight: 100, box: { bottom: 130, top: 130 + h } }), { bottom: REQUEST_GAP, over: false });
+  // The handle on the right at the box's height: the inset applies while the vertical ranges share a pixel, whatever the box's height.
+  const handle = handleAt('right', 96);
+  assert.equal(rightInset({ area: AREA, handle, bottom: 96, height: h }), 56);
+  assert.equal(rightInset({ area: AREA, handle, bottom: 96 + 56 + 10, height: h }), 0);
+  assert.equal(rightInset({ area: AREA, handle, bottom: 96 + 56 - 1, height: h }), 56, 'one shared pixel is enough');
+  assert.equal(rightInset({ area: AREA, handle, bottom: 96 + 56 - 0.5, height: h }), 0, 'half a pixel is not');
+});

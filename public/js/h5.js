@@ -3114,10 +3114,21 @@
       TerminalProtocol.send(s.ws, { type: 'resize', cols: s.term.cols, rows: s.term.rows });
     }
   }
+  // The shown terminal's cell height in CSS px (the drawn screen's height over its rows) goes to `state.terminalCell`, which keeps the last measure while the terminal is hidden (0 until the first one): the input block's open box
+  // is three of these high, like Claude Code's own prompt box ("The input block on the left edge" in docs/design/page-terminal-and-bottom-bar.md). It is measured when the
+  // terminal is fitted (a new session, another one shown, a font size change, the input mode) and when the drawn screen changes size (`s.cellObserver`), never by a timer.
+  function publishCell(s) {
+    if (s.disposed || s !== session) return;
+    const screen = s.el.querySelector('.xterm-screen');
+    const high = screen && !s.el.hidden ? screen.getBoundingClientRect().height : 0;
+    const cell = high > 0 && s.term.rows > 0 ? high / s.term.rows : 0;
+    if (cell > 0 && ui.get().terminalCell !== cell) ui.set({ terminalCell: cell });
+  }
   function refit(s) { // a hidden one has no size
     if (s.disposed || s !== session || !usableBox(s)) return;
     TerminalViewport.fit(s.term, s.fit, s.el, wideMin());
     layoutWide(s);
+    publishCell(s);
     if (s.sizeUnsent && !s.paused) sendResize(s); // refused while the box was collapsed, and the fit changed nothing that would send it
   }
 
@@ -3296,6 +3307,8 @@
     });
     s.observer = new ResizeObserver(() => refit(s));
     s.observer.observe(el);
+    const screen = el.querySelector('.xterm-screen');
+    if (screen) { s.cellObserver = new ResizeObserver(() => publishCell(s)); s.cellObserver.observe(screen); }
     holdTerminalSize();
     refit(s);
     open(s);
@@ -3529,6 +3542,7 @@
     s.imePairs?.dispose();
     s.heartbeat?.stop();
     s.observer?.disconnect();
+    s.cellObserver?.disconnect();
     s.clipboard?.dispose();
     if (s.ws) { const ws = s.ws; s.ws = null; try { ws.close(); } catch { /* already closed */ } }
     disposeTerm(s.term);

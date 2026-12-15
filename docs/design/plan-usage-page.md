@@ -22,7 +22,7 @@ The Claude plan windows (5 hours and 7 days) as four thin bars in the session he
 
 ## When the page reads (`scripts/h5-shell/plan-usage-feed.mjs`)
 
-- Started by `entry.jsx` on the top page only (a pane of the columns view has no session header of its own). Requests go through `api` (`common.jsx`): `/api/agent-usage` for this machine, `/api/remote-servers/:id/agent-usage` for a service.
+- Started by `entry.jsx`. Requests go through `api` (`common.jsx`): `/api/agent-usage` for this machine, `/api/remote-servers/:id/agent-usage` for a service.
 - Every 5 minutes (`POLL_MS`) while the page is visible (`document.visibilityState`); every 60 s (`RUNNING_POLL_MS`) while a Claude session of the shown engine runs (the server reads every minute then). The schedule is looked at every 15 s; nothing is asked when nothing is due.
 - About 10 s (`TURN_DELAY_MS`) after a Claude session of the shown engine stops running (a turn ended), at most one such extra read in 30 s (`TURN_GAP_MS`). Running sessions come from the page's pushed terminal activity (`state.terminalActivity`, `runningSessions` in `plan-usage.mjs`): a session the task list names as another kind (a notebook running a cell, a plain shell) does not count; one it does not list (a folded task) does, since only agents report running there. A run that starts while the last read is older than 60 s reads at once.
 - At once when the page is shown again (`visibilitychange`) and the last read is older than 60 s (`VISIBLE_STALE_MS`), and when another engine's task is shown (unless that engine was read in the last 60 s).

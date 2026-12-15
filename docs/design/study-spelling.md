@@ -250,8 +250,7 @@ The owner's rule (2026-12-13): "The English study bubble does not pop up by itse
 - **What "working" is.** The page's own state, nothing is asked of the server again: `agentOf(state)` reads `columnStatus` (`session-state.mjs`) on the shown session
   (`state.shownTarget`, the terminal activity `state.terminalActivity` that the page's activity feed fills, and the T-Attention items), the same state as the session
   header's dot and the Needs you look: `running` is **working**; a question (`select` / `accept`) or a waiting T-Attention task is **asks**; `done` is **finished**; else
-  **idle**; `none` when `state.terminalAgent` is empty or `notebook`, there is no terminal or the page is a column of the multi-column view (a column does not hold the
-  activity; the top page does, so there the bubble does not collapse when the agent asks; the three hand ways work). `watchStudy(ui)` runs while the handle is on the
+  **idle**; `none` when `state.terminalAgent` is empty or `notebook`, there is no terminal. `watchStudy(ui)` runs while the handle is on the
   screen and follows the store; Study adds no request of its own at a page load. With Study mode off (the device's choice) nothing is read until a finger touches the handle (the settings, and the summary when Study is on). With Study mode on, the handle reads the settings once at the start, through the page's one shared read (`LearnCollect.settings()` in `public/js/learn-collect.js`, the same `GET /api/learn/settings` that the collect switch and the Learn part use), so the page still asks once; the summary (`GET /api/learn/summary`) follows when the settings say Study is on, and again after each answer. The Learn page's own read feeds the session by its event. So the badge in Scroll mode appears after the first touch of the handle (or after the Learn page was opened), the ring is ready at a reload.
 - **The agent comes first.** While the bubble is OPEN and the agent starts to ask or finishes, it **collapses at once (no fade)** into the chip; the round stays at the
   same word with its letters (`session.pause(reason)` keeps `round`, `end` and `empty`), nothing is lost because each answer was sent when its word was finished. A
@@ -353,7 +352,6 @@ What the prototype shows and the page does not have (a later person need not loo
 - The "Vibrate on keys" row and the "Not available on this device" text in the Learn settings (the device setting in Sound and vibration is used, see question 15).
 - "Skipped twice counts as I don't know" (the word leaves the round unanswered, see question 13).
 - A separate small panel at the corner of the terminal for a computer with a mouse ("On a tablet or wide screen" of the prototype): the same bubble is used on every screen, reached through the handle.
-- The collapse into the chip in a column of the multi-column view (a column does not hold the agent's state; the hand ways work there).
 - The prototype's strip (A) and waiting sheet (C), which were not chosen.
 
 ## Not verified

@@ -21,10 +21,10 @@ A shell notebook is a session of a task after Claude and New Terminal: cells of 
 
 `Notebook.mount(host, options)` (and `NotebookUI.mount`) returns `{ destroy(), flush(), setActive(on), action(name) }`. The contract's options: `api` (`{ get, post }`, errors with `.status` and the code as `.message`), `base` (`{tasksBase}/:id/notebooks/:tid`), `notebookId`, `title`, `notify(message, kind)`, `onTitle(title)`, `embedded`. The page adds:
 
-- `embedded: true` (a column of the multi-column view, which has no page header): the view draws its own header (flask, title, "task · path · Saved", the shell's chip, a menu). Otherwise the page header shows the notebook.
+- `embedded: true` (no caller passes it since the multi-column view was removed): the view draws its own header (flask, title, "task · path · Saved", the shell's chip, a menu). Otherwise the page header shows the notebook.
 - `onStatus({ path, saved, live, kernel: { text, tone }, line, running })`: the header and the task list follow it.
 - `onOpenTerminal()`: "Open in a terminal" of a full-screen cell; h5.js makes a New Terminal in the same task (`createTerminal({})`).
-- `onRename()`: the menu's Rename; h5.js opens the task sheet with the name field on the row (`renameShown`, also the column header's Rename).
+- `onRename()`: the menu's Rename; h5.js opens the task sheet with the name field on the row (`renameShown`).
 - `onGone()`: the stream ended and `GET {base}` answered 404 (the row was deleted elsewhere); h5.js reads the terminals again, which closes the view.
 - `taskTitle`, `active`.
 - `action(name)`: `rename`, `download`, `clear`, `stop-shell`, `restart` (asks first), `run-all`.
@@ -32,7 +32,7 @@ A shell notebook is a session of a task after Claude and New Terminal: cells of 
 ## Over the terminal area
 
 - A row with `agent === 'notebook'` has no terminal socket: `connect()` calls `showNotebook(row)` instead, which mounts the view in `#h5-notebook` (fixed, like the chat: from the bottom of the page header to the bottom of the visual viewport, above the phone's bottom navigation, `fitNotebookView`; left of it the rail and the sidebar on a wide screen). An early socket opened for a remembered notebook row is dropped.
-- It is not kept warm: another row, another task (`loadTerminals`), no terminal (`showNoTerminal`), Delete or Restart of the row (`disconnect`) and the multi-column view being shown unmount it; `destroy` still sends what was typed.
+- It is not kept warm: another row, another task (`loadTerminals`), no terminal (`showNoTerminal`), Delete or Restart of the row (`disconnect`) unmount it; `destroy` still sends what was typed.
 - The bottom bar, the terminal keyboard, the saved commands and the mouse handle lie under the view (the handle is not drawn while a notebook is shown); "Copy text" is not offered (no terminal session); the header has no Wide terminal button.
 - A notebook whose cell finished while it is shown is acknowledged (`ackNotebook`, `POST …/terminal/ack`), so the activity feed does not keep it as "needs you".
 
@@ -46,7 +46,7 @@ A shell notebook is a session of a task after Claude and New Terminal: cells of 
 
 ## Task list line
 
-`sessionRow` in h5.js: a notebook row's second line is `line`: "Notebook · Running cell 3" / "Notebook · Idle" / "Notebook · Shell stopped" from the view while it is shown here, else "Notebook · Running" / "Notebook · Idle" from the activity feed (it knows only whether a cell runs). Its dot is green while running, grey otherwise ("needs you" is not shown for a notebook). The kind's name is "Shell notebook" (`kindOf` in TaskDrawer.jsx and Switcher.jsx, Recent's `KIND_NAMES`, `recent-rows.mjs`); `AGENT_NAMES.notebook = 'Notebook'` (column and session headers). `'notebook'` is in the agent sets of `columns.mjs`, `recent-sessions.mjs` and `services/page-state-merge.js`, so the shared Recent list keeps the kind.
+`sessionRow` in h5.js: a notebook row's second line is `line`: "Notebook · Running cell 3" / "Notebook · Idle" / "Notebook · Shell stopped" from the view while it is shown here, else "Notebook · Running" / "Notebook · Idle" from the activity feed (it knows only whether a cell runs). Its dot is green while running, grey otherwise ("needs you" is not shown for a notebook). The kind's name is "Shell notebook" (`kindOf` in TaskDrawer.jsx and Switcher.jsx, Recent's `KIND_NAMES`, `recent-rows.mjs`); `AGENT_NAMES.notebook = 'Notebook'` (session headers). `'notebook'` is in the agent sets of `session-state.mjs`, `recent-sessions.mjs` and `services/page-state-merge.js`, so the shared Recent list keeps the kind.
 
 ## The view
 

@@ -68,8 +68,7 @@ End to end: `scripts/test-h5-deepseek-recent-e2e-browser.cjs` (the real server a
   `BACKEND_MISMATCH` and `CLAUDE_BACKEND_UNSUPPORTED` have their own failure lines under the choices.
 - **Resume.** The earlier Claude sessions (`agent-sessions`) include DeepSeek ones; their rows say "DeepSeek · <time>" and a tap sends `session_id` with the listed `backend`
   (`resumeOptions`); an Anthropic session sends none. A terminal that is opened again from the task list, the Recent list or the switcher is the same terminal row, so the server keeps its backend.
-- **The blue tag.** `BackendBadge` ("DeepSeek", the theme's `info` colours) after the engine tag in the session header (phone and computer), the column header (the pane sends `backend` in its
-  `title` message, `columns.mjs`), the session rows of the task list, the Recent tab rows and the Recent sessions sheet. It is read from the terminal's `backend` (`sessionRow`, state key
+- **The blue tag.** `BackendBadge` ("DeepSeek", the theme's `info` colours) after the engine tag in the session header (phone and computer), the session rows of the task list, the Recent tab rows and the Recent sessions sheet. It is read from the terminal's `backend` (`sessionRow`, state key
   `terminalBackend`). The Recent entries carry it too (`backend`, only for agent `claude` and a known backend): `recent-sessions.mjs`, `public/js/page-state.js`, and on the server
   `services/page-state-merge.js` (`backendOn`; an older engine drops the unknown field, so the tag is simply missing there). Anthropic sessions have no tag.
 - **Settings.** (Replaced by the card "Agent backends", `#h5-sec-agent-backends`; see "Settings page" in agent-backends.md. What follows is the older card.) "Claude backends" card (`#h5-sec-claude-backends`, part `claude-backends` in the DeepSeek group, scope shared; found by Settings search): an Anthropic row ("Today's login,

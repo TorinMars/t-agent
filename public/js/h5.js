@@ -423,7 +423,7 @@
       from.groups = Array.isArray(groupRows) && groupRows.length ? groupRows : DEFAULT_GROUPS;
       for (const row of gone) taskGone(from, row.id);
       renderTasks();
-      showActiveCount();
+      publishActivity();
       if (back) { publishSources(); syncFeeds(); } // it came back without a reload: its feed too, and what it can do is read again below
       if (from.key !== 'local' && !Array.isArray(from.capabilities)) {
         readInfo(from).catch(() => { /* an older or offline Engine: no archive UI */ }).finally(() => { showArchived(); if (archives(from)) refreshArchived(); });
@@ -438,7 +438,7 @@
       const last = error.data && error.data.last_known;
       if (!from.tasks.length && last && Array.isArray(last.tasks)) { from.tasks = last.tasks; from.lastKnown = last.at || true; }
       renderTasks();
-      showActiveCount();
+      publishActivity();
       publishSources();
       syncFeeds();
       return false;
@@ -823,8 +823,7 @@
     } catch { /* refused (low battery, power saver): not worth telling the person */ }
   }
 
-  // from, item: the task and its service (`item` null: no task is shown). target: where to go in the task, { terminal: id }; without one, the task opens on its terminal. `target.known`: the terminals of that task just read elsewhere (the next-session button), used like
-  // the list already shown under its row (see `loadTerminals`). stay: the task sheet of a phone stays open (the "+" of a task that was not selected opens the New session
+  // from, item: the task and its service (`item` null: no task is shown). target: where to go in the task, { terminal: id }; without one, the task opens on its terminal. stay: the task sheet of a phone stays open (the "+" of a task that was not selected opens the New session
   // dialog over the sheet). remember: false for a fallback at page load, so the service that was remembered is tried again on the next one.
   function selectTask(from, item, target = null, { stay = false, remember = true } = {}) {
     const next = item ? from : LOCAL;
@@ -840,8 +839,8 @@
     const ref = item ? taskRef(next, item.id) : null;
     // What is already listed under its row (a task that was expanded, or selected before) is carried over to `terminals`, so its sessions and count stay on screen.
     const peek = item ? peeks.get(ref) : null;
-    const known = target && Array.isArray(target.known) ? target.known : peek && peek.status === 'ready' ? peek.terminals : null;
-    const knownAt = peek && known === peek.terminals ? peek.at || 0 : 0; // when the carried list was read (rows handed over by a caller: not known)
+    const known = peek && peek.status === 'ready' ? peek.terminals : null;
+    const knownAt = peek && known === peek.terminals ? peek.at || 0 : 0; // when the carried list was read
     if (item) { peeks.delete(ref); expanded.add(ref); } // the other open lists stay open
     // The New session dialog acts on the selected task, so it cannot stay open for another one (the "+" of a task lands here too, and then opens its own).
     const menu = ui.get().menu;
@@ -1166,68 +1165,8 @@
       }
       return;
     }
-    // `row.known`: the terminals of that task, when the caller has just read them (the next-session action).
-    if (row.kind === 'terminal') selectTask(from, item, { terminal: row.id, known: row.known });
+    if (row.kind === 'terminal') selectTask(from, item, { terminal: row.id });
     else selectTask(from, item);
-  };
-  // ── Next running or pending session (row 2, `ui.actions.nextActiveSession`) ──
-  // Goes to the next terminal session of any service in the list, in task sheet order (the tasks in the shared list order, then the terminals of each task), that is running or pending acceptance,
-  // wrapping around after the last one. Only terminal sessions count: plain shells ("Terminal") and Claude terminals ("Session").
-  // Running: the server's terminal activity state is 'running', or the terminal is a live Claude session with a running sub-agent (`terminal-subagents`).
-  // Pending acceptance: the activity state is 'done' (finished, not yet seen; showing the terminal clears it, see the terminal done acknowledgement below).
-  // Both come from the pushed snapshot while the activity stream is live (see "Terminal activity push" below), else they are read fresh on the tap.
-  // Every service in the list is walked, in list order; one that cannot be read adds nothing.
-  let cycling = false;
-  async function activeOf(from) {
-    const f = feeds.get(from.key);
-    const pushed = f && f.live && f.snapshot;
-    const [activity, subagents] = pushed ? [pushed.activity, pushed.subagents] : await readActivity(from);
-    const stateOf = (taskId, id) => {
-      const state = ((activity || {})[taskId] || {})[id];
-      if (state === 'running' || Number(((subagents || {})[taskId] || {})[id]) > 0) return 'running';
-      return state === 'done' ? 'pending' : null;
-    };
-    const order = groupedTasks(from).flatMap(entry => entry.members)
-      .filter(item => Object.keys((activity || {})[item.id] || {}).length || Object.keys((subagents || {})[item.id] || {}).length);
-    // The terminal order of a task as the task sheet lists it: the open task's own list, else a fresh read of that task's terminals.
-    const lists = await Promise.all(order.map(item => (isShown(from, item.id) && terminals.length
-      ? terminals : api('GET', `${from.tasksBase}/${item.id}/terminals`).catch(() => []))));
-    const out = [];
-    order.forEach((item, index) => {
-      const rows = Array.isArray(lists[index]) ? lists[index] : [];
-      for (const row of rows) {
-        const state = stateOf(item.id, row.terminal_id);
-        if (state) out.push({ from, taskId: item.id, terminalId: row.terminal_id, state, rows });
-      }
-    });
-    return out;
-  }
-  async function activeSessions() {
-    const answers = await Promise.all(listedSources().filter(from => from.status !== 'offline').map(from => activeOf(from).then(list => ({ list }), error => ({ error }))));
-    if (answers.length && answers.every(answer => answer.error)) throw answers[0].error;
-    // In list order (the shared order across devices); the terminals of one task stay in their order (a stable sort).
-    const place = new Map(orderedTasks().map((row, index) => [taskRef(row.from, row.item.id), index]));
-    const at = entry => { const index = place.get(taskRef(entry.from, entry.taskId)); return index === undefined ? Infinity : index; };
-    return answers.flatMap(answer => answer.list || []).sort((a, b) => at(a) - at(b));
-  }
-  ui.actions.nextActiveSession = async () => {
-    // Close the on-screen keyboard first (as the design document button does); the terminal is not resized.
-    if (document.activeElement && document.activeElement !== document.body && typeof document.activeElement.blur === 'function') document.activeElement.blur();
-    if (cycling) return;
-    cycling = true;
-    const shown = task;
-    try {
-      const list = await activeSessions();
-      if (task !== shown) return;
-      if (!list.length) { tell('No running or pending sessions'); return; }
-      const here = list.findIndex(entry => isShown(entry.from, entry.taskId) && entry.terminalId === terminalId);
-      if (here >= 0 && list.length === 1) { tell('This is the only running or pending session'); return; }
-      const next = list[(here + 1) % list.length]; // not in the list (here = -1): the first one
-      // The same path as a tap in the task sheet. The list of that task was just read, so its terminal is shown at once (a copy: `terminals` is changed in place).
-      ui.actions.openRow(taskRef(next.from, next.taskId), { kind: 'terminal', id: next.terminalId, known: next.rows.map(row => ({ ...row })) });
-    } catch (error) {
-      tell(`Could not read the session states: ${error.message}`, 'error');
-    } finally { cycling = false; }
   };
   // ── Recent sessions: the session switcher (`#h5-cycle`, Switcher.jsx; "Session switcher" in docs/design/session-switcher.md) ──
   // The terminal sessions this page showed, most recently shown first (scripts/h5-shell/recent-sessions.mjs, through `ui.recent`), noted whenever the
@@ -1775,7 +1714,7 @@
     if (s.disposed || !Array.isArray(list) || list.some(row => row.id === id)) return;
     taskGone(from, id);
     renderTasks();
-    showActiveCount();
+    publishActivity();
   }
   // ── Which linked machines can see a task of this machine (`GET` and `PUT /api/tasks/:id/visibility`). Only the owner of a task decides, so never on another service's task ──
   let hasLinks = false; // this machine has a service link that is not over: from `GET /api/service-links` (at start, and each time the list or a task menu opens)
@@ -2054,7 +1993,7 @@
     if (archived.rows) archived.rows = archived.rows.filter(row => !hiddenDevices.has(row.from.key));
     publishSources();
     syncFeeds();
-    showActiveCount();
+    publishActivity();
     renderTasks();
     for (const from of sources) if (before.has(from.key) && !hiddenDevices.has(from.key)) void loadSource(from); // shown again: its list is read
     if (archived.open) void loadArchived();
@@ -3755,7 +3694,7 @@
       stopFeed(f);
       feeds.delete(key);
     }
-    if (document.visibilityState !== 'visible') { for (const f of feeds.values()) stopFeed(f); showActiveCount(); return; }
+    if (document.visibilityState !== 'visible') { for (const f of feeds.values()) stopFeed(f); publishActivity(); return; }
     const online = listed.filter(from => from.status !== 'offline');
     const order = [LOCAL, source, ...online].filter((from, index, all) => online.includes(from) && all.indexOf(from) === index);
     const max = streamLimit();
@@ -3770,7 +3709,7 @@
       f.wanted = wanted;
       if (stream) void connectFeed(f); else startFallbackPoll(f);
     }
-    showActiveCount();
+    publishActivity();
   }
   // -> [activity, subagents, waiting_kind, browser_requests, restart_marks]. `?kinds=1` answers { activity, waiting_kind, browser_requests?, restart_marks? }; an older Engine answers
   // the bare activity (task ids are numbers, so it has no "activity" key) and no kinds. The browser requests are left out when the list is empty.
@@ -3805,23 +3744,6 @@
       else if (states[id] === 'done') pending += 1;
     }
     return { running, pending };
-  }
-  // Running (a running state or a running sub-agent) and pending ('done') terminals of the listed tasks of every listed service: the same set the next-session button goes through.
-  function showActiveCount() {
-    let count = 0;
-    for (const from of listedSources()) {
-      const snap = snapshotOf(from);
-      if (!snap) continue;
-      const listed = new Set(from.tasks.map(item => String(item.id)));
-      for (const taskId of new Set([...Object.keys(snap.activity), ...Object.keys(snap.subagents)])) {
-        if (!listed.has(taskId)) continue;
-        const states = snap.activity[taskId] || {};
-        const subs = snap.subagents[taskId] || {};
-        for (const id of new Set([...Object.keys(states), ...Object.keys(subs)])) if (states[id] === 'running' || states[id] === 'done' || Number(subs[id]) > 0) count += 1;
-      }
-    }
-    ui.set({ activeCount: count });
-    publishActivity();
   }
   // The running ('running', also a running sub-agent), waiting ('select' / 'accept': at that kind of question) and finished-not-seen ('done') terminals of
   // every listed service, for the session header, the Recent list and the switcher (session-state.mjs
@@ -3876,7 +3798,7 @@
     };
     const changed = JSON.stringify(next) !== JSON.stringify(f.snapshot);
     f.snapshot = next;
-    showActiveCount();
+    publishActivity();
     if (changed) renderTasks(); // the Running and Pending filters
     // The shown terminal finished while the person is looking at it: it is seen (a question stays until it is answered; the server keeps it).
     const s = shownTerminal();

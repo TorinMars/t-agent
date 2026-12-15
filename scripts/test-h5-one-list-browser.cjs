@@ -1,6 +1,6 @@
 // The page without an Engine switch: the tasks of this machine and of every connected service are in ONE list, in real Chromium at phone and computer size with the routes mocked.
 // Two services with the SAME task ids and titles, in one flat list (no section per service: each row has its device tag and `data-source`): each has its own rows; opening a task on each reaches that service's `tasksBase` and socket; expanding one leaves its twin
-// closed; the actions of a row hit that row's service, whichever task is shown. Running counts add up, the next-session button crosses services, search finds both. An offline service
+// closed; the actions of a row hit that row's service, whichever task is shown. Running counts add up, search finds both. An offline service
 // adds no rows (or keeps the rows it had, with a muted tag), does not disturb the others and comes back on its own. New task with "Create on". A remembered remote task, and a fallback when it is offline or hidden.
 // One service looks as it did. The Archived section across services. "Show in task list": hiding removes rows, counts and feeds, the last switch is disabled, it survives a reload.
 // The header names the device of the shown task with the same engine tag as its row in the list (the DeviceTag pill, closed look), on this machine too,
@@ -293,7 +293,7 @@ async function testActivity(browser, wide) {
   await page.waitForFunction(([a, b]) => window.activityStream.open(a) && window.activityStream.open(b), [LOCAL_STREAM, REMOTE_STREAM]);
   await pushActivity(page, LOCAL_STREAM, { activity: { 1: { default: 'running' } }, subagents: {} });
   await pushActivity(page, REMOTE_STREAM, { activity: { 2: { b1: 'done' } }, subagents: {} });
-  await page.waitForFunction(() => window.H5UI.get().activeCount === 2);
+  await page.waitForFunction(() => Object.keys(window.H5UI.get().terminalActivity).length === 2);
 
   // Search covers both services.
   const search = page.locator('#h5-task-search-input');
@@ -305,17 +305,6 @@ async function testActivity(browser, wide) {
   await t.row('local', 'Alpha').waitFor();
   await t.row('remote:7', 'Beta').waitFor();
 
-  // The next-session button crosses services: the one running here, then the pending one there, and back.
-  world.local.activity = { 1: { default: 'running' } }; world.vps.activity = { 2: { b1: 'done' } };
-  await page.evaluate(() => window.H5UI.actions.nextActiveSession());
-  await page.waitForFunction(() => document.getElementById('h5-task-name').textContent === 'Alpha');
-  await t.waitSocket('/terminal/ws');
-  await page.evaluate(() => window.H5UI.actions.nextActiveSession());
-  await page.waitForFunction(() => document.getElementById('h5-task-name').textContent === 'Beta' && document.getElementById('h5-task-service')?.textContent === 'VPS');
-  await t.waitSocket('/api/remote-servers/7/terminal/ws');
-  await page.evaluate(() => window.H5UI.actions.nextActiveSession());
-  await page.waitForFunction(() => document.getElementById('h5-task-name').textContent === 'Alpha');
-  await t.waitSocket('/terminal/ws');
   assert.deepEqual(world.pageErrors, [], `${label}: no page errors`);
   await context.close();
 }
@@ -574,7 +563,7 @@ async function testHidden(browser, wide) {
   await page.waitForFunction(([a, b]) => window.activityStream.open(a) && window.activityStream.open(b), [LOCAL_STREAM, REMOTE_STREAM]);
   await pushActivity(page, LOCAL_STREAM, { activity: { 1: { default: 'running' } }, subagents: {} });
   await pushActivity(page, REMOTE_STREAM, { activity: { 2: { b1: 'running' } }, subagents: {} });
-  await page.waitForFunction(() => window.H5UI.get().activeCount === 2);
+  await page.waitForFunction(() => Object.keys(window.H5UI.get().terminalActivity).length === 2);
   await t.openTask('remote:7', 'Alpha');
   await t.waitSocket('/api/remote-servers/7/terminal/ws');
   const opened = await page.evaluate(() => window.sockets.filter(item => item.readyState === 1).length);
@@ -603,7 +592,7 @@ async function testHidden(browser, wide) {
   await t.row('local', 'Alpha').waitFor();
   assert.equal(await page.locator('.h5-task[data-source="remote:7"]').count(), 0, `${label}: its rows are gone`);
   assert.equal(await page.locator('.h5-device-tag').count(), 0, `${label}: this machine alone has no tags`);
-  await page.waitForFunction(() => window.H5UI.get().activeCount === 1);
+  await page.waitForFunction(() => Object.keys(window.H5UI.get().terminalActivity).length === 1);
   await page.waitForFunction(url => !window.activityStream.open(url), REMOTE_STREAM);
   assert.equal(await t.service(), 'VPS', `${label}: the task keeps being shown`);
   assert.equal(await page.locator('#h5-task-service .h5-device-tag').count(), 0, `${label}: its device is not in the list: named in plain text, no tag`);
@@ -616,9 +605,7 @@ async function testHidden(browser, wide) {
   await page.waitForFunction(() => document.querySelectorAll('.h5-archived-row').length === 1);
   assert.equal(await page.locator('.h5-archived-service').count(), 0, `${label}: its archived rows are left out`);
   assert.ok(!world.reads.includes('/api/remote-servers/7/tasks?archived=1'), `${label}: and its archive is not read`);
-  await page.evaluate(() => window.H5UI.actions.nextActiveSession());
-  await page.waitForTimeout(150);
-  assert.equal(await t.shownName(), 'Alpha', `${label}: the next-session button leaves it out too`);
+  await t.openTask('local', 'Alpha');
   // Opening Alpha closes the phone's task sheet, and once its exit animation ends the page takes the sheet's history entry back off (back.mjs,
   // history.go). Wait for that: a reload sent while that history.go is pending is aborted (net::ERR_ABORTED).
   if (!wide) await page.locator('#h5-tasks').waitFor({ state: 'hidden' });
@@ -659,7 +646,7 @@ async function testHidden(browser, wide) {
   await page.waitForFunction(url => window.activityStream.open(url), REMOTE_STREAM);
   await pushActivity(page, REMOTE_STREAM, { activity: { 2: { b1: 'running' } }, subagents: {} });
   await pushActivity(page, LOCAL_STREAM, { activity: { 1: { default: 'running' } }, subagents: {} });
-  await page.waitForFunction(() => window.H5UI.get().activeCount === 2);
+  await page.waitForFunction(() => Object.keys(window.H5UI.get().terminalActivity).length === 2);
 
   // Hiding this machine, the service remains alone: no tags, only its rows.
   await t.openShown('local');

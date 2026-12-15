@@ -6,8 +6,7 @@ The switch button (`#h5-cycle`, the `cycleSessions` icon) of the single view ope
 sheet that rises from the bottom (2026-12-01, mockup `RecentSheet.dc.html`; the owner: "After the recent sessions button is clicked, the recent sessions
 panel should pop up from the bottom; no need to make it in the form of stacked task cards, a list style is fine"). It replaced the stack of cards of
 a phone (`SwitcherPhone.dc.html`) and the row of cards of a wide area (`SwitcherWideB.dc.html`), with their preview lines, sideways swipe, swipe up to
-remove and the card that grew into the page. A column of the multi-column view keeps the "Next running or pending session" action in its "More tools"
-(`#h5-more-cycle`, `ui.actions.nextActiveSession`; see "Next running or pending session" in [page-terminal-and-bottom-bar.md](page-terminal-and-bottom-bar.md)).
+remove and the card that grew into the page.
 
 ## Session switcher
 
@@ -23,7 +22,7 @@ remove and the card that grew into the page. A column of the multi-column view k
   terminal, and each page maps it to its own source keys ("Recent sessions" in [shared-page-state.md](shared-page-state.md); the old per-browser
   `h5-recent-sessions` is imported once and removed). `state.recent` is the list without the sessions that are gone: the task is not in
   `state.taskList`, or the terminals of its task are known (the selected task, an expanded one) and it is not among them. Only sessions gone for sure
-  become tombstones (see there); an offline device keeps its sessions. A pane keeps none and never opens the switcher.
+  become tombstones (see there); an offline device keeps its sessions.
 - **Opening** (`ui.actions.pressSwitcher`): the first press opens it (`openSwitcher`: the focused input is blurred and the terminal's own keyboard closed
   first; `state.switcher` is `{ seq, press }`, nothing else is handed over); a press while it is open counts in `state.switcher.press` and switches to the
   selected row, so two quick presses go to the previous session and two more come back. The button has no count and no badge; it is `aria-haspopup="dialog"`
@@ -64,7 +63,7 @@ remove and the card that grew into the page. A column of the multi-column view k
   computer the terminal takes it as after any switch.
 - **Closing without switching**: a tap or click on the scrim, Escape, the back button (`entry.jsx` names it as a back layer of back.mjs), or on a touch
   screen a swipe down on the handle and title (or anywhere on the sheet when the list does not scroll): more than 80px, or a quick flick; a shorter swipe
-  springs back. The focus returns to the button. A change of the shown session by another path, or the columns view, closes it too. While it is open
+  springs back. The focus returns to the button. A change of the shown session by another path closes it too. While it is open
   h5.js sends no typed key to the terminal (`modalOpen`).
 - **Keys** (a computer; the sheet holds the focus, one Tab stop): Up / Down move the selection and wrap (`moveSelection`), Home / End jump, Enter opens
   the selected row, Delete or Backspace removes it (not the current session; `selectionAfterRemove` hands the selection to the row that took its place),
@@ -73,7 +72,7 @@ remove and the card that grew into the page. A column of the multi-column view k
   sheet of the single view, with a hardware keyboard or a pointer (`deskKeys`). Ctrl+J is the terminal's line feed, so the rule of Cmd/Ctrl+K applies:
   on other systems Ctrl+J works only while the focus is outside the terminal (`.xterm`), and **Ctrl+Shift+J** works anywhere (it is also DevTools' key
   in some browsers; the page prevents it when it gets the key). On a Mac Ctrl+J is never taken. It does nothing with a dialog, drawer or the copy view open
-  (the sheet itself is not one: the key closes it), in a pane, in the multi-column view or in the mind map view.
+  (the sheet itself is not one: the key closes it), or in the mind map view.
 - **Remove from Recent** (2026-11-20, mockup `RecentRemove.dc.html`): only the list changes (h5.js `removeRecent`, the snackbar's Undo puts the row back in
   its place; "Remove from Recent and Clear list" in [shared-page-state.md](shared-page-state.md)). The rows are the ones of the opening still in
   `state.recent`, so Undo or a change on another device shows at once. The x of a row, Delete / Backspace on the selected row, and "Clear list" do it.
@@ -83,4 +82,4 @@ remove and the card that grew into the page. A column of the multi-column view k
   above the tool row, 8px corners, scrim, handle, rows and their order, no remove on the current row, 44px targets, selection and focus, the waiting row, a
   second press, a tap on a row, Back, scrim, swipe down and a short swipe, Escape, remove with Undo, Clear list with Undo, a short screen: 60% and scroll;
   reduced motion; computer 1440x900: 560px centred, above the bottom row, the key line, Up / Down with wrap, Home / End, Delete and Backspace, Enter, the x,
-  Cmd/Ctrl+J and its guards, 1920x1080, the narrow row; no sheet in a pane).
+  Cmd/Ctrl+J and its guards, 1920x1080, the narrow row).

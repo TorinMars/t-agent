@@ -234,7 +234,7 @@ module.exports = {
         H + 'Switcher.jsx', H + 'screen-switcher.jsx', H + 'screen-recent.jsx', H + 'screen-task-dialog.jsx', H + 'DeviceTarget.jsx', 'routes/task*.js', 'services/task-*.js', 'services/engine-tasks.js',
         'lib/task-*.js', 'lib/agent-sessions.js', 'services/linked-last-tasks.js'],
       tests: ['scripts/test-h5-task-*-browser.cjs', 'scripts/test-h5-recent-tab-browser.cjs', 'scripts/test-h5-session-*-browser.cjs', 'scripts/test-h5-sessions-*-browser.cjs', 'scripts/test-h5-switcher-browser.cjs',
-        'scripts/test-h5-one-list-browser.cjs', 'scripts/test-h5-new-session-*-browser.cjs', 'scripts/test-h5-no-default-terminal-browser.cjs', 'scripts/test-h5-cycle-browser.cjs',
+        'scripts/test-h5-one-list-browser.cjs', 'scripts/test-h5-new-session-*-browser.cjs', 'scripts/test-h5-no-default-terminal-browser.cjs',
         'scripts/test-h5-continue-drafts-browser.cjs', 'scripts/test-h5-create-dialogs-browser.cjs', 'scripts/test-h5-offline-rows-browser.cjs',
         'scripts/test-h5-shared-state-browser.cjs', 'scripts/test-h5-recent-stale-list-e2e-browser.cjs', 'scripts/test-h5-design-outline-browser.cjs'],
     },
@@ -253,7 +253,7 @@ module.exports = {
         'scripts/test-h5-lazy-screens-browser.cjs', 'scripts/test-h5-touch-targets-browser.cjs', 'scripts/test-h5-phone-targets-browser.cjs', 'scripts/test-h5-dialog-pattern-browser.cjs', 'scripts/test-h5-create-dialogs-browser.cjs',
         'scripts/test-h5-browser.cjs', 'scripts/test-h5-pc-browser.cjs', 'scripts/test-h5-phase2-browser.cjs', 'scripts/test-h5-phase3-browser.cjs', 'scripts/test-h5-load-browser.cjs',
         'scripts/test-h5-render-count-browser.cjs', 'scripts/test-h5-presence-browser.cjs', 'scripts/test-offline-view-browser.cjs', 'scripts/test-session-redirect-browser.cjs',
-        'scripts/test-h5-updated-notice-browser.cjs', 'scripts/test-h5-cycle-browser.cjs', 'scripts/test-h5-assets-browser.cjs', 'scripts/test-h5-entry-same-browser.cjs',
+        'scripts/test-h5-updated-notice-browser.cjs', 'scripts/test-h5-assets-browser.cjs', 'scripts/test-h5-entry-same-browser.cjs',
         'scripts/test-h5-link-shared-browser.cjs', 'scripts/test-h5-command-browser.cjs', 'scripts/test-h5-apps-browser.cjs', 'scripts/test-h5-android-apps-browser.cjs', 'scripts/test-h5-bar-pins-browser.cjs'],
     },
     {

@@ -60,7 +60,7 @@ async function serve(w, route) {
   return json(route, { error: 'not mocked' }, 404);
 }
 
-async function open(browser, w, { at = '/h5', width = 390 } = {}) {
+async function open(browser, w, { width = 390 } = {}) {
   const context = await browser.newContext({ viewport: { width, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true });
   const page = await context.newPage();
   page.on('pageerror', error => pageErrors.push(error.message));
@@ -79,7 +79,7 @@ async function open(browser, w, { at = '/h5', width = 390 } = {}) {
   });
   await page.addInitScript(activityStreamMock);
   await page.route(`${ORIGIN}/**`, route => serve(w, route));
-  await page.goto(`${ORIGIN}${at}`);
+  await page.goto(`${ORIGIN}/h5`);
   return { context, page };
 }
 // Opens Settings → Connection in `frame` (the page) and waits for the row of this machine.

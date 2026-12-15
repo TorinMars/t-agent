@@ -27,10 +27,6 @@ const OFFLINE_CODES = new Set(['REMOTE_OFFLINE', 'REMOTE_CONNECTION_FAILED']);
 const DRAFT_MAX = 1500000; // characters; a larger map is not kept in the browser (a retry still has it in memory)
 const KEEPALIVE_MAX = 60000; // bytes the browser allows in a request that outlives the page
 const FLUSH_WAIT_MS = 3000;
-// '1': the list of the Mind maps tab is folded away. The person's choice, the same on every device and engine (the shared page state, shared-store.mjs).
-const FOLD_KEY = 'h5-mindmap-list-folded';
-const readFolded = () => readShared(FOLD_KEY) === '1';
-const writeFolded = on => writeShared(FOLD_KEY, on ? '1' : null);
 // The machine "Create on" starts with: the one a task or map was last made on (a source key here; the shared page state keeps the instance id), the
 // same on every device and engine ("Create on" in docs/design/entry-symmetry.md).
 const CREATE_ON_KEY = 'h5-create-on';
@@ -203,12 +199,7 @@ function download(content, name, type = 'application/vnd.xmind.workbook') {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 
-// `split`: the Mind maps tab of the multi-column view (see "Mind maps tab" in docs/design/mind-maps.md). The list of maps (search, New map, the maps of
-// every service) stays on the left, about 280px, and the open map fills the rest; a button in the map's bar folds the list away (remembered per
-// device, FOLD_KEY). There is no Close and no Back to the list: the navigation rail of the view is the way out. Escape in the editor (no topic edited,
-// no dialog) moves the keyboard to the open map's row. The view takes keys only while its tab is shown (`active`, `setActive`) and only those meant
-// for it (on its own elements, or on the page's body), since the rail and the columns' headers are on the same page.
-export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}, sources: given, split = false, active: activeGiven = true }) {
+export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}, sources: given }) {
   let disposed = false;
   let screen = 'list';
   let current = null; // { id, src, title, editor, saver, ... } the open map and the service it is on
@@ -227,29 +218,11 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
   let createOn = null; // "Create on": the service chosen in this view; null: the one chosen last time (CREATE_ON_KEY), else the first
   let importTarget = null;
   let dialog = null; // the open dialog: { close }
-  let active = split ? activeGiven !== false : true;
-  let listFolded = split && readFolded();
-  let query = ''; // the search of the split list
   const say = (text, kind) => notify(text, kind);
-  // Whether a key or clipboard event is the view's: always in the full-window view; in the tab only while it is shown and the event is on its own
-  // elements (or on nothing in particular: the page's body).
-  const owns = event => {
-    if (!split) return true;
-    if (!active) return false;
-    const target = event && event.target;
-    return !target || target === document.body || target === document.documentElement || root.contains(target);
-  };
-
   root.replaceChildren();
   root.classList.add('mm');
-  root.classList.toggle('mm-split', split);
-  if (split) {
-    root.setAttribute('role', 'region');
-    root.removeAttribute('aria-modal');
-  } else {
-    root.setAttribute('role', 'dialog');
-    root.setAttribute('aria-modal', 'true');
-  }
+  root.setAttribute('role', 'dialog');
+  root.setAttribute('aria-modal', 'true');
   root.setAttribute('aria-label', tr('Mind maps'));
 
   // ── Layers for the back gesture: closing the view, leaving the editor, closing a dialog ──
@@ -280,7 +253,6 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     };
     const dismiss = () => { close(); if (onDismiss) onDismiss(); };
     function onKey(e) {
-      if (!owns(e) && !box.contains(e.target)) return;
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); dismiss(); return; }
       if (menu && (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End')) {
         const items = [...box.querySelectorAll('.mm-menu-item')].filter(n => !n.disabled);
@@ -364,18 +336,13 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
   const createSelect = el('select', { id: 'mm-create-on', class: 'mm-select', 'aria-label': tr('Create on'), onChange: () => { createOn = createSelect.value; } });
   const createRow = el('label', { class: 'mm-on', hidden: true }, el('span', { class: 'mm-on-label', text: tr('Create on') }), createSelect);
   let createSig = '';
-  // The search of the split list: the maps whose title contains the text (any case), on every service.
-  const searchInput = split ? el('input', { id: 'mm-search', class: 'mm-search-input', type: 'search', placeholder: tr('Search'), 'aria-label': tr('Search mind maps'),
-    autocomplete: 'off', spellcheck: 'false', onInput: () => { query = searchInput.value.trim().toLowerCase(); renderList(); },
-    onKeydown: e => { if (e.key === 'Escape' && searchInput.value && !e.isComposing) { e.preventDefault(); e.stopPropagation(); searchInput.value = ''; query = ''; renderList(); } } }) : null;
-  const searchRow = split ? el('label', { class: 'mm-search' }, iconNode('search', 16), searchInput) : null;
-  const listView = el('section', { class: 'mm-view mm-list', ...(split ? { id: 'mm-list', 'aria-label': tr('Mind maps') } : {}) },
+  const listView = el('section', { class: 'mm-view mm-list' },
     el('header', { class: 'mm-top' },
-      split ? null : iconButton('close', 'Close', () => closeAll(), { id: 'mm-close' }),
+      iconButton('close', 'Close', () => closeAll(), { id: 'mm-close' }),
       el('h1', { class: 'mm-heading', text: tr('Mind maps') }),
       importButton,
       iconButton('add', 'New map', () => { void createMap(); }, { id: 'mm-new' })),
-    searchRow, createRow, rows, fileInput, el('div', { class: 'mm-drop', 'aria-hidden': 'true' }, el('span', { text: tr('Drop a file here to import') })));
+    createRow, rows, fileInput, el('div', { class: 'mm-drop', 'aria-hidden': 'true' }, el('span', { text: tr('Drop a file here to import') })));
   // A file dropped on the list is imported, as with From a file.
   const hasFiles = e => Boolean(e.dataTransfer && [...(e.dataTransfer.types || [])].includes('Files'));
   listView.addEventListener('dragover', e => { if (!hasFiles(e) || dialog) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; listView.dataset.drop = '1'; });
@@ -467,9 +434,9 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     renderList();
     return Promise.all(listedSources().map(src => loadSource(src)));
   }
-  // The list is read again when it comes into view (the page visible again, the Mind maps tab shown again), so a map made elsewhere shows up then.
+  // The list is read again when it comes into view (the page visible again), so a map made elsewhere shows up then.
   const refreshList = () => { if (!disposed && listShown()) void loadList(); };
-  // A map made here (New map, an import, a new copy) is in the list at once, the open one marked in the split view, and a list read in the background
+  // A map made here (New map, an import, a new copy) is in the list at once, and a list read in the background
   // confirms it (and adds what only the service knows, such as "edited on"). The read is newer than any read started before the map was made, so an
   // answer from before the create is ignored ("List after a create" in docs/design/mind-maps.md).
   function addCreated(src, created) {
@@ -512,7 +479,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     const ref = `${src.key}|${map.id}`;
     const tag = !tagged ? null : src.local && syncOn() ? editedTag(map) : tagOf(src);
     return el('div', { class: 'mm-row', role: 'listitem', 'data-source': src.key, 'data-id': map.id, 'data-ref': ref },
-      el('button', { type: 'button', class: 'mm-row-open', 'data-part': 'open', onClick: () => { void openFromList(src, map.id); } },
+      el('button', { type: 'button', class: 'mm-row-open', 'data-part': 'open', onClick: () => { void openMap(src, map.id); } },
         el('span', { class: 'mm-row-title', translate: 'no', text: map.title || tr('Untitled map') }),
         el('span', { class: 'mm-row-line' }, tag, el('span', { class: 'mm-row-meta', translate: 'no', text: meta }))),
       iconButton('draftKeyboard', 'Rename', () => renameMap(src, map), { 'data-part': 'rename' }),
@@ -538,7 +505,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     const tagged = shown.length > 1 || (syncOn() && Array.isArray(syncInfo.engines) && syncInfo.engines.length > 1);
     const rank = new Map(shown.map((src, index) => [src.key, index]));
     const all = shown.filter(src => listOf(src).status === 'ready').flatMap(src => listOf(src).maps.map(map => ({ src, map })));
-    const maps = (query ? all.filter(({ map }) => String(map.title || tr('Untitled map')).toLowerCase().includes(query)) : all)
+    const maps = all
       .sort((a, b) => editedAt(b.map) - editedAt(a.map) || rank.get(a.src.key) - rank.get(b.src.key) || String(a.map.id).localeCompare(String(b.map.id)));
     const waiting = shown.filter(src => listOf(src).status !== 'ready');
     const parts = [];
@@ -557,7 +524,6 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     if (maps.length) parts.push(el('div', { class: 'mm-section-rows', role: 'list' }, ...maps.map(({ src, map }) => mapRow(src, map, tagged))));
     else if (mainAway && !waiting.length) { /* the banner says it */ }
     else if (waiting.length === shown.length && waiting.every(src => listOf(src).status === 'loading')) parts.push(note(tr('Loading...')));
-    else if (query && all.length) parts.push(note(tr('No maps match')));
     else if (!waiting.length || !all.length) parts.push(note(tr(waiting.length ? 'No mind maps' : 'No mind maps yet. Create one or import a file.')));
     for (const src of waiting) {
       const list = listOf(src);
@@ -568,25 +534,10 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
       parts.push(list.status === 'error' ? el('div', { class: 'mm-source-error' }, line, retry(src)) : line);
     }
     rows.replaceChildren(...parts);
-    markCurrent();
     if (focus) {
       const row = [...rows.querySelectorAll('.mm-row')].find(node => node.dataset.ref === focus[0]);
       const button = row && row.querySelector(`[data-part="${focus[1]}"]`);
       if (button) button.focus();
-    }
-  }
-  // The split list marks the row of the open map (and keeps its title in step with the editor's).
-  function markCurrent() {
-    if (!split) return;
-    const ref = current ? `${current.src.key}|${current.id}` : '';
-    for (const row of rows.querySelectorAll('.mm-row')) {
-      const open = row.querySelector('.mm-row-open');
-      row.toggleAttribute('data-current', row.dataset.ref === ref);
-      if (row.dataset.ref === ref) {
-        open.setAttribute('aria-current', 'true');
-        const title = row.querySelector('.mm-row-title');
-        if (title && current.title && title.textContent !== current.title) title.textContent = current.title;
-      } else open.removeAttribute('aria-current');
     }
   }
 
@@ -608,22 +559,8 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     renderList();
   }
 
-  // The split view keeps one map open: before another one is shown, the open one is left (its edits saved, a short wait only). False when it is still
-  // leaving (a second click meanwhile).
-  async function makeRoom() {
-    if (!split || !current) return true;
-    await leaveEditor({ silent: true });
-    return !current;
-  }
-  async function openFromList(src, id) {
-    if (split && current && current.src.key === src.key && current.id === id) { if (current.editor) current.editor.focus(); return; }
-    if (!(await makeRoom())) return;
-    await openMap(src, id);
-  }
-
   async function createMap() {
     const src = createTarget();
-    if (!(await makeRoom())) return;
     try {
       const title = tr('Untitled map');
       const created = await call('POST', src.base, { title });
@@ -633,17 +570,6 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     } catch (error) { say(messageFor(error, src), 'error'); }
   }
   function renameMap(src, map) {
-    // The open map of the split view is renamed through its editor, which saves the title with the map (a rename of its own would raise the revision
-    // under the editor's save).
-    if (split && current && current.src.key === src.key && current.id === map.id) {
-      promptDialog(tr('Rename map'), current.title || '', tr('Rename'), value => {
-        const title = value.trim();
-        if (!title || !current || current.id !== map.id) return;
-        titleField.value = title;
-        commitTitle();
-      });
-      return;
-    }
     promptDialog(tr('Rename map'), map.title || '', tr('Rename'), async value => {
       const title = value.trim();
       if (!title || title === map.title) return;
@@ -658,8 +584,6 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
   }
   function deleteMap(src, map) {
     confirmDialog(tr('Delete map'), `${tr('Delete this map? This cannot be undone.')} ${map.title || ''}`, tr('Delete'), async () => {
-      // The open map of the split view is closed first, without saving it again.
-      if (split && current && current.src.key === src.key && current.id === map.id) await returnToList(true);
       try {
         await call('DELETE', `${src.base}/${encodeURIComponent(map.id)}`);
         clearDraft(src.key, map.id);
@@ -678,7 +602,6 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
   // A file from From a file or a drop: .xmind, FreeMind, OPML, Markdown or outline text, told apart by content as well as by name.
   async function importPicked(file, src) {
     if (file.size > XMIND_LIMITS.file) { say(tr('This file is too large'), 'error'); return; }
-    if (!(await makeRoom())) return;
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
       const { doc, lost, title } = importFile({ name: file.name, bytes, parseXml });
@@ -710,7 +633,6 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     try { found = forms && topicsFromClipboard(forms, { parseHtml }); } catch (error) { say(messageFor(error, src), 'error'); return; }
     // The page may not read the clipboard (http, or the browser asks first and was refused): the person pastes into the text box instead.
     if (!found) { openTextImport(forms ? 'The clipboard has no topics or outline in it. Paste one here.' : 'The clipboard cannot be read here. Paste the outline into the box.'); return; }
-    if (!(await makeRoom())) return;
     try { await createFromDoc(src, clipTitle(firstRootTitle(found.nodes)), docFromNodes(found.nodes, tr('Imported map')), null); } catch (error) { say(messageFor(error, src), 'error'); }
   }
   // New map from text: an outline typed or pasted, with a live count of what the map will be.
@@ -727,7 +649,6 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
         const madeName = clipTitle(name);
         close();
         void (async () => {
-          if (!(await makeRoom())) return;
           try { await createFromDoc(src, madeName, made, null); } catch (error) { say(messageFor(error, src), 'error'); }
         })();
       } }]);
@@ -781,48 +702,21 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     barButton('fit', 'fitWindow', 'Fit map', () => act('fit')));
   const exportButton = iconButton('export', 'Export', () => openExport(), { id: 'mm-export', 'aria-haspopup': 'menu' });
   const moreButton = iconButton('taskMore', 'More', () => openMore(), { id: 'mm-more' });
-  // The split view: fold the list away or bring it back (`aria-expanded`: whether the list is shown).
-  const foldButton = split ? iconButton('sidebarFold', 'Hide the map list', () => setFolded(!listFolded), { id: 'mm-list-toggle', 'aria-controls': 'mm-list' }) : null;
-  const emptyNote = split ? el('p', { class: 'mm-empty', text: tr('Open a mind map from the list, or create one.') }) : null;
   // "A newer version was saved on <engine>", with Reload, while the open map has edits of its own that are not saved (without them it reloads by itself).
   const newerText = el('span', { class: 'mm-newer-text' });
   const newerBar = el('div', { id: 'mm-newer', class: 'mm-newer', role: 'status', hidden: true }, newerText,
     el('button', { type: 'button', id: 'mm-newer-reload', class: 'mm-text-btn', text: tr('Reload the newer version'), onClick: () => { if (current) void reloadMap(current); } }));
   const editorView = el('section', { class: 'mm-view mm-editor', hidden: true },
     el('header', { class: 'mm-top' },
-      split ? null : iconButton('back', 'Back to the list', () => { void leaveEditor(); }, { id: 'mm-back' }),
-      titleField, statusNode, emptyNote ? el('span', { class: 'mm-top-gap' }) : null, foldButton, exportButton, moreButton),
-    newerBar, emptyNote, canvas, bar);
+      iconButton('back', 'Back to the list', () => { void leaveEditor(); }, { id: 'mm-back' }),
+      titleField, statusNode, exportButton, moreButton),
+    newerBar, canvas, bar);
   root.append(listView, editorView);
 
-  // What is shown: the list or the editor (the full-window view), or the list beside the editor (split; the editor says how to start while no map is
-  // open, and the list can be folded away).
+  // What is shown: the list or the editor.
   function layout() {
-    if (!split) {
-      listView.hidden = screen === 'editor';
-      editorView.hidden = screen !== 'editor';
-      return;
-    }
-    listView.hidden = listFolded;
-    editorView.hidden = false;
-    editorView.toggleAttribute('data-empty', !current);
-    const label = tr(listFolded ? 'Show the map list' : 'Hide the map list');
-    foldButton.setAttribute('aria-label', label);
-    foldButton.title = label;
-    foldButton.setAttribute('aria-expanded', listFolded ? 'false' : 'true');
-    foldButton.firstChild.firstChild.setAttribute('d', PATHS[listFolded ? 'sidebarUnfold' : 'sidebarFold']);
-    markCurrent();
-  }
-  function setFolded(on) {
-    listFolded = Boolean(on);
-    writeFolded(listFolded);
-    layout();
-  }
-  // Escape in the split editor: the keyboard goes to the open map's row (the map stays open), when the list is shown.
-  function focusList() {
-    if (listFolded) return;
-    const row = rows.querySelector('.mm-row-open[aria-current="true"]') || rows.querySelector('.mm-row-open');
-    (row || searchInput).focus();
+    listView.hidden = screen === 'editor';
+    editorView.hidden = screen !== 'editor';
   }
   layout();
 
@@ -928,8 +822,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
         onSelection: () => { if (state === current) updateBar(); },
         onSaveNow: () => { if (state.saver) void state.saver.flush(); },
         onOpenInfo: kind => openInfo(state, kind),
-        onBack: () => { if (split) focusList(); else void leaveEditor(); },
-        owns,
+        onBack: () => { void leaveEditor(); },
         isBlocked: () => Boolean(dialog),
         notify: text => say(text, 'error'),
         info: text => say(text, 'success'),
@@ -976,7 +869,6 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     if (state !== current) return;
     if (document.activeElement !== titleField) titleField.value = title;
     patchListed(state);
-    markCurrent();
   }
 
   function commitTitle() {
@@ -987,7 +879,6 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     current.title = value;
     if (current.saver) current.saver.touch();
     patchListed(current);
-    markCurrent();
   }
 
   // The copy goes to the service of the original.
@@ -1059,7 +950,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
   }
   let pollTimer = null;
   let polls = 0;
-  const listShown = () => (split ? !listFolded && active : screen === 'list');
+  const listShown = () => screen === 'list';
   function schedulePoll() {
     if (disposed) return;
     pollTimer = setTimeout(async () => {
@@ -1176,8 +1067,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     (row || root.querySelector('#mm-new')).focus();
   }
 
-  // `silent`: another map follows at once in the split view (the list is read again, the keyboard stays where it is).
-  async function leaveEditor({ thenClose = false, silent = false } = {}) {
+  async function leaveEditor({ thenClose = false } = {}) {
     const state = current;
     if (!state || state.leaving) return;
     state.leaving = true;
@@ -1188,7 +1078,6 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
       if (state.saver.dirty && state.saver.state !== 'conflict') say(tr('Not saved yet. Your changes stay on this device and come back when you open this map again.'), 'warning');
     }
     if (thenClose) { await returnToList(true); pushLayers(); if (dialog) dialog.close(); onClose(); return; }
-    if (silent) { await returnToList(true); void loadList(); return; }
     await returnToList();
   }
 
@@ -1215,7 +1104,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
   const onPageHide = () => { rememberCurrentView(); if (current && current.saver) void current.saver.flush({ keepalive: true }); };
   const onOnline = () => { if (current && current.saver) current.saver.wake(); };
   const onListKey = e => {
-    if (split || dialog || screen !== 'list') return; // the tab has no Close: its rail is the way out
+    if (dialog || screen !== 'list') return;
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose(); }
   };
   document.addEventListener('visibilitychange', onVisibility);
@@ -1226,22 +1115,12 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
   pushLayers();
   void loadList();
   schedulePoll();
-  if (!split) root.querySelector('#mm-new').focus(); // the tab leaves the keyboard on its rail
+  root.querySelector('#mm-new').focus();
 
   return {
     get busy() { return Boolean(current && current.saver && current.saver.dirty); },
     flush: options => (current && current.saver ? current.saver.flush(options) : Promise.resolve()),
     setSources: list => { if (!disposed) setSources(list); },
-    // The tab is shown or hidden: hidden, a topic being edited is committed and the map is saved now; the open map and the list stay as they are.
-    setActive: on => {
-      const was = active;
-      active = Boolean(on);
-      if (active && !was) refreshList(); // the tab shown again: a map made elsewhere meanwhile shows up
-      if (active || !current) return;
-      rememberCurrentView();
-      if (current.editor) current.editor.finishEdit();
-      if (current.saver) void current.saver.flush();
-    },
     destroy() {
       disposed = true;
       if (pollTimer) clearTimeout(pollTimer);

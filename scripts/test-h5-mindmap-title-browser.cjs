@@ -1,6 +1,6 @@
 // A new map is in the list at once, and the title follows the root topic ("List after a create" and "The title follows the root topic" in
 // docs/design/mind-maps.md), in real Chromium with /api/mindmaps mocked here:
-// - the split view (the Mind maps tab's layout, mounted with `embedded`) at 1440px: New map puts its row in the list at once, marked as the open map,
+// - the full-window view on a computer (1440px): New map puts its row in the list at once (the list is behind the editor then),
 //   while every list read is held back (so the row cannot come from a read, and nothing waits for the 10 s poll); the held read then confirms it;
 //   an import from text does the same;
 // - typing a new root topic into a map whose title was the root's text changes the title field and the row, and the saved title; after a reload the
@@ -102,25 +102,13 @@ async function openPage(browser, world, { touch = false } = {}) {
     await page.evaluate(() => { const show = window.notify; window.notices = []; window.notify = (message, type) => { window.notices.push(String(message)); return show(message, type); }; });
   };
   await load();
-  // The split view of the Mind maps tab: the same view, mounted `embedded` in an element of its own over the page.
-  const mountSplit = async () => {
-    await page.evaluate(sources => {
-      const frame = document.createElement('div'); // the tab's area: the view fills it (`position: absolute; inset: 0`)
-      frame.style.cssText = 'position:fixed;inset:0;z-index:3000';
-      const host = document.createElement('div');
-      host.id = 'test-split';
-      frame.append(host);
-      document.body.append(frame);
-      window.testView = MindMap.mount(host, { embedded: true, active: true, onClose() {}, notify: (message, kind) => window.notify(message, kind), sources });
-    }, [{ key: 'local', label: SELF.name, base: '/api/mindmaps', online: true, instanceId: SELF.instance_id }]);
-    await page.locator('#test-split #mm-new').waitFor();
-  };
   const openView = async () => {
     if (touch && await page.locator('#h5-tasks').isVisible().catch(() => false)) { await page.locator('#h5-close-tasks').tap(); await page.locator('#h5-tasks').waitFor({ state: 'hidden' }); }
     if (touch) await page.locator('#h5-bnav-maps').tap(); else await page.evaluate(() => window.H5UI.actions.openMindmaps());
     await page.locator('#mm-new').waitFor();
   };
   const rowOf = id => page.locator(`.mm-row[data-id="${id}"]`);
+  const rowIn = (id, timeout) => rowOf(id).waitFor({ state: 'attached', timeout }); // the row of the list that is behind the open editor
   const rowTitle = id => rowOf(id).locator('.mm-row-title').textContent();
   const titleValue = () => page.locator('.mm-title').inputValue();
   const newestId = () => [...world.maps.keys()].at(-1);
@@ -141,29 +129,27 @@ async function openPage(browser, world, { touch = false } = {}) {
     for (let i = 0; i < 80 && world.maps.get(id).title !== title; i += 1) await page.waitForTimeout(100);
     return world.maps.get(id).title;
   };
-  return { context, page, load, mountSplit, openView, rowOf, rowTitle, titleValue, newestId, typeRoot, saved, waitSaved };
+  return { context, page, load, openView, rowOf, rowIn, rowTitle, titleValue, newestId, typeRoot, saved, waitSaved };
 }
 
-async function splitCase(browser) {
+async function computerCase(browser) {
   const world = makeWorld();
   world.make('Old map', doc('Old map'), 30);
   const t = await openPage(browser, world);
   const { page } = t;
-  await t.mountSplit();
+  await t.openView();
   await t.rowOf([...world.maps.keys()][0]).waitFor({ timeout: 5000 });
 
-  // New map: the row is there at once and marked, with every list read held back.
+  // New map: the row is there at once, with every list read held back.
   let release = world.hold();
   const readsBefore = world.listReads;
   const started = Date.now();
   await page.locator('#mm-new').click();
   await page.locator('.mm-canvas .me-tpc').first().waitFor({ timeout: 5000 });
   const id = t.newestId();
-  await t.rowOf(id).waitFor({ timeout: 2000 });
+  await t.rowIn(id, 2000);
   check(Date.now() - started < 5000, `the row appeared in ${Date.now() - started} ms`);
   check(world.listReads === readsBefore, 'no list read answered before the row was there');
-  check(await t.rowOf(id).getAttribute('data-current') !== null, 'the new row is marked as the open map');
-  check(await t.rowOf(id).locator('.mm-row-open').getAttribute('aria-current') === 'true', 'its button is aria-current');
   check(await t.rowTitle(id) === 'Untitled map', `the row's title: ${await t.rowTitle(id)}`);
   check(await page.locator('.mm-note', { hasText: 'Loading...' }).count() === 0, 'no "Loading..." flash');
   release();
@@ -172,12 +158,10 @@ async function splitCase(browser) {
   check(world.listReads > readsBefore, 'a list read confirms it');
   await page.waitForTimeout(200);
   check(await t.rowOf(id).count() === 1, 'still there after the read');
-  check(await t.rowOf(id).getAttribute('data-current') !== null, 'still marked after the read');
 
   // The root topic's new text renames the map (its title was the root's text).
   await t.typeRoot('Q1 launch');
   check(await t.titleValue() === 'Q1 launch', `the title field follows: ${await t.titleValue()}`);
-  check(await t.rowTitle(id) === 'Q1 launch', `the row follows: ${await t.rowTitle(id)}`);
   await t.saved();
   check(await t.waitSaved(id, 'Q1 launch') === 'Q1 launch', `the saved title: ${world.maps.get(id).title}`);
   check(world.maps.get(id).data.nodeData.topic === 'Q1 launch', 'the saved root');
@@ -195,10 +179,8 @@ async function splitCase(browser) {
   // A title of the person's own stays when the root changes.
   await page.locator('.mm-title').fill('My own name');
   await page.locator('.mm-title').press('Enter');
-  check(await t.rowTitle(id) === 'My own name', `the row has the typed title: ${await t.rowTitle(id)}`);
   await t.typeRoot('Q2 launch');
   check(await t.titleValue() === 'My own name', `not linked: the title stays: ${await t.titleValue()}`);
-  check(await t.rowTitle(id) === 'My own name', 'the row stays');
   await t.saved();
   check(await t.waitSaved(id, 'My own name') === 'My own name', `saved title: ${world.maps.get(id).title}`);
   for (let i = 0; i < 50 && world.maps.get(id).data.nodeData.topic !== 'Q2 launch'; i += 1) await page.waitForTimeout(100);
@@ -214,21 +196,21 @@ async function splitCase(browser) {
 
   // Import from text: the new map's row is there at once too.
   release = world.hold();
+  await page.locator('#mm-back').click();
+  await page.locator('#mm-import').waitFor();
+  check(await t.rowTitle(id) === 'Q3 launch', `back in the list, the row has the title: ${await t.rowTitle(id)}`);
   await page.locator('#mm-import').click();
   await page.locator('#mm-import-text').click();
   await page.locator('#mm-import-text-input').fill('# Imported plan\n- One\n- Two');
   await page.locator('.mm-btn-primary', { hasText: 'Create map' }).click();
-  await page.locator('.mm-row-title', { hasText: 'Imported plan' }).waitFor({ timeout: 3000 });
-  const imported = t.newestId();
-  await page.waitForFunction(ref => document.querySelector(`.mm-row[data-id="${ref}"]`)?.hasAttribute('data-current'), imported, { timeout: 5000 }).catch(() => {});
-  check(await t.rowOf(imported).getAttribute('data-current') !== null, 'the imported map is marked as the open one');
+  await page.locator('.mm-row-title', { hasText: 'Imported plan' }).waitFor({ state: 'attached', timeout: 3000 });
   check(await t.rowOf(id).count() === 1, 'the first map is still listed');
   release();
 
   // After a reload the list has the new title (from the service).
   await t.load();
-  await t.mountSplit();
-  await t.rowOf(id).waitFor({ timeout: 5000 });
+  await t.openView();
+  await t.rowIn(id, 5000);
   check(await t.rowTitle(id) === 'Q3 launch', `after a reload: ${await t.rowTitle(id)}`);
   await t.context.close();
 }
@@ -259,7 +241,7 @@ async function phoneCase(browser) {
 }
 
 const CASES = {
-  'computer, split view: a new map is listed at once; the title follows the root while they are the same': splitCase,
+  'computer: a new map is listed at once; the title follows the root while they are the same': computerCase,
   'phone: create, type a root, go back: the list shows the name': phoneCase,
 };
 

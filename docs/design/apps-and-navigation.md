@@ -17,7 +17,7 @@
 
 Each new feature has asked for its own place:
 
-- **Navigation.** The rail had eight items (Sessions, Columns, Attention, Mind maps, Prototypes, Learn, Update, Settings; the multi-column view behind Columns has been removed, see "Multi-column view removed" in [HANDOFF.md](../HANDOFF.md)); the phone bar is full at five (Sessions, Attention, Mind maps, Learn, Settings), so Prototypes is a drawer row while Learn is on and a bar item while it is off (`drawerProtos`), and a narrow pane has a third variant. Every page-sized feature added a store flag (`learnOpen`, `protoOpen`, `mindmapOpen`), branches in `phoneView`, `railView` and `choosePhoneView`, a rail row, a bar id and a lazy screen. MD2 allows three to five bar items.
+- **Navigation.** The rail had eight items (Sessions, Columns, Attention, Mind maps, Prototypes, Learn, Update, Settings; the Columns item and its multi-column view have been removed since, see "Multi-column view removed" in [HANDOFF.md](../HANDOFF.md)); the phone bar is full at five (Sessions, Attention, Mind maps, Learn, Settings), so Prototypes is a drawer row while Learn is on and a bar item while it is off (`drawerProtos`). Every page-sized feature added a store flag (`learnOpen`, `protoOpen`, `mindmapOpen`), branches in `phoneView`, `railView` and `choosePhoneView`, a rail row, a bar id and a lazy screen. MD2 allows three to five bar items.
 - **Settings.** 15 groups (10 Shared, 5 device), 61 parts in `PARTS`, a tab row, and since task 301 a Plugin market whose pages hold the settings of Browser extension, T-Attention and Learn. Settings are wherever was nearest: Learn's switch is in the Plugin market, its other settings inside Learn, Time and Memories are tabs of Usage data. The Android app has an 8-item list, the iPhone app 3.
 - **Nothing decides.** No rule says whether a feature is core or where its settings go, so each is decided again.
 
@@ -36,7 +36,7 @@ Read from `scripts/h5-shell/` (`nav-model.mjs`, `BottomNav.jsx`, `NavRail.jsx`, 
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | Sessions: tasks, header, bottom area | rail Sessions, task list | bar Sessions, drawer | Claude, Sound and vibration | session | first screen | core |
 | 2 | T-Attention: list, calendar, schedules | rail Attention (panel) | bar Attention | Plugin market › T-Attention, notifier pages | attention, notify | attention | core |
-| 3 | Settings | rail bottom | bar Settings, pane drawer row | itself | none | settings | core |
+| 3 | Settings | rail bottom | bar Settings | itself | none | settings | core |
 | 4 | ~~Columns view~~ (removed: the page has one view of Sessions) | none | none | none | none | none | removed |
 | 5 | Recent sessions switcher | `#h5-cycle`, Cmd/Ctrl+J | header title | none | none | switcher | part (Sessions) |
 | 6 | Task menus: move, archive, visibility, Remember this | task rows | task rows | none | none | task-dialog | part (Sessions) |
@@ -47,7 +47,7 @@ Read from `scripts/h5-shell/` (`nav-model.mjs`, `BottomNav.jsx`, `NavRail.jsx`, 
 | 11 | Plan usage bars | header | header | none | none | none | part (Sessions) |
 | 12 | Agent backends (DeepSeek, GLM) | New session, session menu | same | DeepSeek, GLM | none | none | part (Sessions) |
 | 13 | Update dialog | rail bottom, header More | header More | Info | none | update | part (Settings) |
-| 14 | **Mind maps** | rail (the full-window map) | bar, pane drawer row | none | mindmap | mindmap-ui bundle | **app** |
+| 14 | **Mind maps** | rail (the full-window map) | bar | none | mindmap | mindmap-ui bundle | **app** |
 | 15 | **Prototypes** | rail | drawer row (bar while Learn is off) | none | proto | prototypes | **app** |
 | 16 | **Learn** (Listen, Coach, Mistakes, Progress) | rail, Listen dock | bar | Plugin market › English learning, its own settings | none | learn, learn-listen | **app** |
 | 17 | **Browser extension** (skill, workflows, sites, pairing) | All apps and search open its settings page (no screen of its own) | same | Plugin market › Browser extension | browser, site | workflow-run | **app** |
@@ -72,7 +72,7 @@ Read from `scripts/h5-shell/` (`nav-model.mjs`, `BottomNav.jsx`, `NavRail.jsx`, 
 | 36 | Agent reports | none | none | none | report | none | tool |
 | 37 | **Mail** (inbox, reading, `tcli mail`) | Plugin market › Mail › Open inbox, `?mail=1`, `?mail=<message id>` (a dialog: list and reading pane side by side) | same (a full-screen dialog, a message in a second one) | Plugin market › Mail (switch, mailboxes) | mail | mail | **app** (built: no rail or bar item today; in layout C reached from search and All apps, not pinned by default) |
 
-**Counts.** 37 features: 3 core, 7 web apps, 4 Android-only apps, 12 parts, 10 settings, 1 tool. Today: **8** rail items, **5** bar items (plus a conditional drawer row and 3 pane-only rows), **15** Settings groups with 61 parts, **8** Android and **3** iPhone settings items. Three of the six web apps are entered from the rail and bar (a store flag each), three only from Settings; their settings are in four places (none, the Plugin market, Learn's own page, Usage data).
+**Counts.** 37 features: 3 core, 7 web apps, 4 Android-only apps, 12 parts, 10 settings, 1 tool. Today: **8** rail items, **5** bar items (plus a conditional drawer row), **15** Settings groups with 61 parts, **8** Android and **3** iPhone settings items. Three of the six web apps are entered from the rail and bar (a store flag each), three only from Settings; their settings are in four places (none, the Plugin market, Learn's own page, Usage data).
 
 ## Navigation (layout C)
 
@@ -107,7 +107,7 @@ Each direction has one meaning, and each is a shortcut to something a button alr
 
 **Needs you** (prototype screens `needs-tip`, `needs`, `needs-full`) lets the person answer or confirm without leaving the session. The Attention item of the bar still opens the full page.
 
-- **Start.** The finger must land on the bottom navigation bar itself, never in the system's home-gesture strip under it (the system owns that strip; the app cannot take it). An upward drag on the terminal still scrolls the terminal. Off under a dialog or sheet, in a pane, and on the wide layout.
+- **Start.** The finger must land on the bottom navigation bar itself, never in the system's home-gesture strip under it (the system owns that strip; the app cannot take it). An upward drag on the terminal still scrolls the terminal. Off under a dialog or sheet and on the wide layout.
 - **The sheet** is the shared `BottomSheet` (it follows the finger) with two stops: half height (the question and the first review show, the rest scrolls) and full height; a swipe down closes it. A one-time tip, "Swipe up on the bar for what needs you", teaches the gesture (shown once, remembered like the notice of step 6).
 - **Content.** Header: "Needs you" with the count (`needsCount`, the number on the Attention badge) and a line "N working" that opens the full Attention page. Rows: `waiting_user` first, then `review` (the order of `HOME_SECTIONS`), each with the one-tap actions T-Attention has today: Answer for a question, Confirm and Send back for a review, Open session for both. At the bottom one row of quick actions, New task and Voice note. Empty state: "Nothing needs you".
 - **Wide layout.** It fits as a side sheet (400 px, from the right) with the same list component: a keyboard shortcut (chosen in the build, checked against the page's shortcut list) and a click on the Attention badge of the rail open it; the rail item still opens the page.

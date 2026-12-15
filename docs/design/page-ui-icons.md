@@ -67,7 +67,7 @@
 | Fit map (mind map bar) | fullscreen | 4767015 | `fitWindow` |
 | Import (mind map list) | Import | 4765960 | `Import` |
 | Export (mind map editor) | export | 4765958 | `export` |
-| Recent sessions (the switch button `#h5-cycle`, the Recent sessions sheet; also a column's "Next running or pending session") | swap | 4767044 | `cycleSessions` in `Icons.jsx`; two opposite arrows for "switch between"; also inline (16px, primary) in the switcher's hint |
+| Recent sessions (the switch button `#h5-cycle`, the Recent sessions sheet) | swap | 4767044 | `cycleSessions` in `Icons.jsx`; two opposite arrows for "switch between"; also inline (16px, primary) in the switcher's hint |
 | "Switch backend…" in the session row's menu | swap | 4767044 | `swap` in `Icons.jsx` (the same path as `cycleSessions`) |
 | Close (design document sheet) | close | 4767096 | |
 | Close (full-screen picture viewer) | close | 4767096 | the same icon as the sheet's Close |
@@ -132,24 +132,12 @@
 | Shell notebook: a cell that ended with exit 0 | check | not looked up | `check` (Ant Design CheckOutlined), 14px in the success colour |
 | Shell notebook: Restart shell, menu items Rename / Download .ipynb / Clear outputs | reload, edit, download, close | as listed above | the existing `reload`, `edit`, `download`, `close`; + Code, + Text, + Cell and Clear outputs are text labels |
 | Terminal width switch (header, Fit / Wide) | column-width | not looked up (Ant Design `ColumnWidthOutlined`, the same outline as in collection 9402) | `columnWidth` in `Icons.jsx`, 22px |
-| Add column ("+ Column", multi-column view bar) | plus | 7834345 | `add`, 14px, the start icon of the text button |
-| Close column (header of each column) | close | 4767096 | `close`, 14px |
 | Remove from Recent (the x of a row of the Recent sessions sheet, `.h5-recent-remove`) | close | 4767096 | `close`, 18px; 32px button with a pointer, 44px on touch |
-| Drag grip (header of each column, pointer input only, decorative) | holder | not looked up (Ant Design `HolderOutlined`, the same outline as in collection 9402) | `holder` in `Icons.jsx`, 14px |
-| Opens a menu or sheet below ("Project · session ▾" of a column header, "N columns ▾" of the bar; decorative) | down | not looked up (Ant Design `DownOutlined`, the same icon as in collection 9402) | `down` in `Icons.jsx`, 12px |
+| Opens a menu or sheet below (decorative) | down | not looked up (Ant Design `DownOutlined`, the same icon as in collection 9402) | `down` in `Icons.jsx`, 12px |
 | Show all / Show less of a folded notebook cell (scripts/notebook/view.js; decorative, the button has its text) | down | not looked up (Ant Design `DownOutlined`, the same icon as in collection 9402) | `down` in `Icons.jsx`, 14px, turned up for Show less |
-| Column actions ("⋯" of a column header) | ellipsis | 4767094 | `taskMore`, 18px |
-| More tools ("⋯" of the compact bottom area of a column, `#h5-more`) | ellipsis | 4767094 | `taskMore`, 20px; its menu items reuse the row 2 icons at 20px: `commands`, `designDoc`, `cycleSessions`, `send`, `terminalKeyboard` |
-| Upload image or file, Voice input, Translate and send (compact bottom area of a column) | image / audio / send | 4766917 / 5756281 / 9230696 | the row 2 icons at 20px (send at 16px as the start icon of the contained "Send" button; no "Aa" mark there, its name says it translates) |
-| Terminal width (column header) | column-width | not looked up (Ant Design `ColumnWidthOutlined`) | `columnWidth`, 18px |
-| Maximize / Restore a column (column header) | expand / compress | not looked up (Ant Design `ExpandOutlined` / `CompressOutlined`) | `maximize` / `restore`, 16px; `fullscreen` is already the mind map's Fit map |
-| Restore the columns (top of the maximize rail) | compress | not looked up (Ant Design `CompressOutlined`, the same outline as in collection 9402) | `restore` in `Icons.jsx`, 20px in the rail |
 | Sessions destination (navigation rail, `#h5-nav-sessions`) | code library | 4765970 | `terminalKeyboard`, 24px: the same "code" icon as the terminal keyboard button, read as a terminal |
-| Columns destination (navigation rail) | project | 4765975 | `columns`, 24px; a board with three columns |
 | Attention destination (navigation rail, `#h5-nav-attention`) | carry out | 4766856 | `attention`, 24px, the same icon as the bottom area's Attention |
 | Mind maps destination (navigation rail) | apartment | 5756280 | `mindmap`, 24px, the same icon as the mind map entry |
-| Hide / show the map list (Mind maps tab, the map's bar) | outdent / indent | 4767051 / 4767050 | `sidebarFold` / `sidebarUnfold`, the same icons as the page's sidebar fold |
-| Search mind maps (Mind maps tab, in the search field; decorative) | search | 6598347 | `search` in `Icons.jsx`, 16px |
 | Remember this (formerly in the session header's More menu, now only the row menus; the icon stays in `Icons.jsx`) | star (Ant Design StarOutlined) | @ant-design/icons-svg 4.4.2 `outlined/star` | `star` in `Icons.jsx`, 20px |
 | All apps (the tile "All apps" of the search bar's empty state, the row "All apps" of Manage apps; the page's "Add apps" tile uses `add`) | appstore (as Prototypes) | — | `prototypes` in `Icons.jsx`, 26px in the bar's tile, 20px in the Manage apps row; the tiles' "⋯" button (a mouse and the keyboard; hidden in touch mode) uses `taskMore`, 18px |
 | Prototypes destination (rail `#h5-nav-protos`, bar `#h5-bnav-protos`, each while pinned) / Overview (the viewer's More menu) | appstore (Ant Design's AppstoreOutlined; iconfont.cn id not looked up) | — | `prototypes` in `Icons.jsx`, 24px; `overview` in `prototype-icons.mjs` is the same path |

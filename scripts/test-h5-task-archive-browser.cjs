@@ -217,7 +217,7 @@ async function run(browser, wide) {
   assert.equal(await page.locator('#h5-task-name').textContent(), 'Alpha');
   assert.deepEqual(await h.socketState(1), [1]);
 
-  // ── Archiving the shown task: its socket closes, the page goes to the empty state, nothing reconnects, and the next session skips it ──
+  // ── Archiving the shown task: its socket closes, the page goes to the empty state, and nothing reconnects ──
   await h.askArchive('Alpha');
   await h.confirm();
   await h.gone('Alpha');
@@ -225,10 +225,6 @@ async function run(browser, wide) {
   await page.locator('#h5-empty', { hasText: 'Choose a task to open its phone terminal' }).waitFor();
   assert.deepEqual(await h.socketState(1), [3], `${label}: the socket of the shown task is closed`);
   assert.equal(await page.locator('.h5-xterm').count(), 0, `${label}: no terminal is left`);
-  server.activity = { 1: { default: 'running' } };
-  await page.evaluate(() => window.H5UI.actions.nextActiveSession());
-  await page.waitForTimeout(150);
-  assert.equal(await page.evaluate(() => window.taskSockets(1).length), 1, `${label}: the next session button skips an archived task`);
 
   // ── It is in the section, which was already read and so is kept right; Delete uses the delete dialog ──
   await h.sheet();

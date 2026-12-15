@@ -22,7 +22,7 @@ variables, functions and `source`d environments carry over from cell to cell. Th
     the folder (also through a symbolic link: real paths are compared), that is not `.ipynb` or that is missing: 400 `INVALID_NOTEBOOK_PATH`.
     A notebook row of the task that already has this file is answered instead of a second row, so two shells never write one file.
   - The answer is the terminal row plus `agent: 'notebook'` and `notebook` (the path).
-- `GET …/terminals` lists the row with `agent: 'notebook'` and `notebook: '<path>'` (`withNotebooks`). Rename, order, Recent, columns and the
+- `GET …/terminals` lists the row with `agent: 'notebook'` and `notebook: '<path>'` (`withNotebooks`). Rename, order, Recent and the
   switcher use the terminal paths unchanged; the session-binding code of agent terminals (`withAgentSessions`, `reopenCommand`, `bindReportedSession`, the agent rename) never sees a notebook row.
 - `GET …/agent-sessions?agent=notebook` -> `[{ id: 'notebooks/x.ipynb', title: 'x', updated_at: <ms> }]`: the `.ipynb` files directly in
   `<folder>/notebooks/` and in `<folder>`, newest first, at most 200, links that lead out of the folder left out (`listNotebookFiles`).

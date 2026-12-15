@@ -46,7 +46,7 @@ The user's request of 2026-12-10, after a review of Apple's guidance: prefer Und
 | Remove a VPN subscription (Android app) | `VpnActivity.kt` | Question | Its address carries a token. |
 | Discard changes (Settings cards, shared rules, the T-Attention edit view) | `unsaved-cards.mjs`, `SharedRules.jsx`, the edit view | Question | Not a deletion: the draft is the form's state, and keeping drafts is another feature. "Keep editing" is the safe answer. |
 | Stop here? (a Learn practice) | `Learn.jsx` | Question | Not a deletion: it ends the series. |
-| Clear the Recent list, remove from Recent, close a column, move a calendar event, done / skip / Later / reject of a T-Attention task, a coach note or proposal | | Undo (each its own, older) | See "The older undos" below. |
+| Clear the Recent list, remove from Recent, move a calendar event, done / skip / Later / reject of a T-Attention task, a coach note or proposal | | Undo (each its own, older) | See "The older undos" below. |
 
 ## The server: one mechanism
 
@@ -87,7 +87,7 @@ The user's request of 2026-12-10, after a review of Apple's guidance: prefer Und
 
 ### The older undos
 
-- **Moved onto the shared constant**: closing a column (`Columns.jsx`) and the memory's Undo (`UsageMemories.jsx`, which now uses the server mechanism instead of holding the delete back in the page) use `UNDO_MS` of `undoable-delete.mjs`.
+- **Moved onto the shared constant**: the memory's Undo (`UsageMemories.jsx`, which now uses the server mechanism instead of holding the delete back in the page) uses `UNDO_MS` of `undoable-delete.mjs`.
 - **Left as they are** (follow-ups): the session delete (`h5.js`, its own server mark because the process must stay alive while marked; the same 8 s), the Recent list (shared page state with its own clear mark), the calendar move and done / skip / Later / reject of T-Attention (a PATCH or `/restore` of the task's earlier state, not a deletion), the Learn coach's notes and proposals (their own server tokens with a 10 s window).
 
 ## What two devices must prove

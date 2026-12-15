@@ -4,7 +4,7 @@
 
 ## In-app notices
 
-The messages of the page (`ui.notify`, `ui.notifyEvent`) follow the platform's notification look, not the MD2 snackbar: iOS-like banners and capsules on a phone, cards at the top right on a computer (the user's request, 2026-12-01; recorded in "Material Theming choices" of `AGENTS.md`). The code is `scripts/h5-shell/Notice.jsx` (drawn at start, the part of the page with the `notices`, `input` and `pane` keys), the list logic and the timers are in `scripts/h5-shell/notices-model.mjs` (pure, tested in `test/notices-model.test.js`), and the material is `theme.notices` in `scripts/h5-shell/theme.mjs`. Test: `scripts/test-h5-notices-browser.cjs`.
+The messages of the page (`ui.notify`, `ui.notifyEvent`) follow the platform's notification look, not the MD2 snackbar: iOS-like banners and capsules on a phone, cards at the top right on a computer (the user's request, 2026-12-01; recorded in "Material Theming choices" of `AGENTS.md`). The code is `scripts/h5-shell/Notice.jsx` (drawn at start, the part of the page with the `notices` and `input` keys), the list logic and the timers are in `scripts/h5-shell/notices-model.mjs` (pure, tested in `test/notices-model.test.js`), and the material is `theme.notices` in `scripts/h5-shell/theme.mjs`. Test: `scripts/test-h5-notices-browser.cjs`.
 
 ### Two shapes
 
@@ -24,7 +24,7 @@ The messages of the page (`ui.notify`, `ui.notifyEvent`) follow the platform's n
 An error stays until the person closes it, which is right for the error of an action they took (a failed save). A notice that describes a STATE that then ends ("Not sent: the terminal is not connected") must not outlive it. A call may carry `key` (a string, at most 200 characters, naming the condition: `terminal-offline:<engine instance id>|<task>|<terminal>`):
 
 - A new notice with the key of a live one replaces it (any shape or type), so a repeated condition is one notice.
-- `ui.dismissNotices(match)` takes back every live notice whose key matches and returns how many went; `match` is a key (exact) or a function of the key (`key => key.startsWith('terminal-offline:')`). A notice without a key never matches. It is immediate (no exit animation). In a column pane it posts `notice-gone` for each matching id it sent (`notice` carries the key too, `columns.mjs` `readNotice`), so the top page takes them back.
+- `ui.dismissNotices(match)` takes back every live notice whose key matches and returns how many went; `match` is a key (exact) or a function of the key (`key => key.startsWith('terminal-offline:')`). A notice without a key never matches. It is immediate (no exit animation).
 - Pure logic: `removeKeys` / `keyMatcher` in `notices-model.mjs`, tested in `test/notices-model.test.js`.
 - Never key the error of an action the person took.
 

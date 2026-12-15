@@ -27,7 +27,7 @@ test('the page navigation rail: its destinations and the one that is the current
   assert.deepEqual(railDestinations(['maps', 'protos', 'learn', 'mail']).map(item => item.view), ['sessions', 'attention', 'maps', 'protos', 'learn'], 'at most three pinned apps');
   assert.ok(railDestinations(['maps']).filter(item => item.pinned).every(item => item.view === 'maps'), 'a pinned item is marked, the rail draws a divider before the first');
   assert.deepEqual(railDestinations([]), railDestinations(), 'no pins is the default');
-  assert.ok(railDestinations(['maps', 'protos', 'learn']).every(item => item.view !== 'columns' && !('needsColumns' in item)), 'there is no Columns destination');
+  assert.ok(railDestinations(['maps', 'protos', 'learn']).every(item => item.view !== 'columns'), 'there is no Columns destination');
   assert.equal(railView({}), 'sessions');
   assert.equal(railView({ settingsOpen: true }), 'settings');
   assert.equal(railView({ app: { id: 'learn' } }), 'learn', 'the Learn page is current while it is open');

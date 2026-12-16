@@ -11,6 +11,7 @@ import { BottomNav } from './BottomNav.jsx';
 import { DrawerGestures } from './DrawerGestures.jsx';
 import { BarGestures } from './BarGestures.jsx';
 import { CommandGestures } from './CommandGestures.jsx';
+import { MindmapLayer } from './MindmapLayer.jsx';
 import { ListenDock } from './ListenDock.jsx';
 import { PhoneAppGate } from './PhoneAppGate.jsx';
 import { measureTerminalBox, trackTerminalBox } from './terminal-box.mjs';
@@ -20,7 +21,7 @@ import { countRender, useStore, useStoreKeys } from './use-store.mjs';
 import { isApp, shallowEqual } from './store.mjs';
 // Drawn from chunks that are loaded when first opened (lazy-screens.jsx).
 import {
-  AllAppsScreen, AttentionLaterMenu, AttentionPanel, CommandBarScreen, CopyScreen, DesignSheet, MouseBallScreen, FileTreeSheet, NeedsScreen, PasteScreen, RetainScreen, SettingsDrawer, SwitcherScreen, TaskDialogScreen, StartCommandDialog,
+  AllAppsScreen, AttentionLaterMenu, AttentionPanel, CommandBarScreen, CopyScreen, DesignSheet, MouseBallScreen, FileTreeSheet, LayerLauncherScreen, NeedsScreen, PasteScreen, RetainScreen, SettingsDrawer, SwitcherScreen, TaskDialogScreen, StartCommandDialog,
 } from './lazy-screens.jsx';
 import { appScreen } from './apps-screens.jsx';
 
@@ -73,6 +74,8 @@ const OPEN_APPS = [
   { id: 'engine-proxy', keys: ['app', 'wide', 'input'] }, // the switch of this engine's proxy as an app, the same (EngineProxyApp.jsx)
 ];
 // The mouse handle and ball (MouseBall.jsx): what covers or replaces the terminal.
+const MAP_KEYS = ['app', 'wide'];
+const LAUNCHER_KEYS = ['layerLauncher', 'wide', 'learnEnabled', 'lastLayer'];
 const BALL_KEYS = ['empty', 'notebook', 'copyText', 'app', 'input']; // input: the study bubble takes the keyboard focus only on a computer (StudyBubble.jsx)
 const DOCK_KEYS = ['wide', 'learnEnabled']; // the Listen mini bar (ListenDock.jsx) reads the rest from listen-dock.mjs
 const COMMAND_KEYS = ['commandBar', 'wide', 'input']; // the open bar reads the rest itself (CommandBar.jsx)
@@ -83,6 +86,7 @@ const OPEN = state => ({
   tasksModal: state.tasksOpen && !state.wide,
   folded: state.wide && state.sidebarCollapsed,
   settings: state.settingsOpen,
+  launcher: Boolean(state.layerLauncher),
   learn: isApp(state, 'learn'),
   protos: isApp(state, 'protos'),
   mail: isApp(state, 'mail'),
@@ -152,6 +156,10 @@ export function App({ ui }) {
       <BottomNav ui={ui} />
       {/* The Listen mini player bar: on every destination while a mix is loaded and the Listen screen is not on screen (ListenDock.jsx). */}
       <Part ui={ui} keys={DOCK_KEYS} part={ListenDock} />
+      {/* The scrim and the grip of the mind maps layer (its box is a plain element of h5.html, placed by h5.js): MindmapLayer.jsx. */}
+      <Part ui={ui} keys={MAP_KEYS} part={MindmapLayer} />
+      {/* The layers launcher, a small top sheet with the four layers (LayerLauncher.jsx); Settings, Prototypes and Learn are layers (TopLayer.jsx). */}
+      <Lazy open={open.launcher}><Part ui={ui} keys={LAUNCHER_KEYS} part={LayerLauncherScreen} /></Lazy>
       <Lazy open={open.settings}><Whole ui={ui} part={SettingsDrawer} /></Lazy>
       {/* The open app: the Learn page, the Prototypes page, the inbox of Mail, Usage time, Memories or Engine proxy (`OPEN_APPS`). */}
       {OPEN_APPS.map(({ id, keys }) => <Lazy key={id} open={open[id]}><Part ui={ui} keys={keys} part={appScreen(id)} /></Lazy>)}

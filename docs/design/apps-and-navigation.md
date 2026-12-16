@@ -183,6 +183,10 @@ A feature is added to `docs/design/apps-and-navigation.md` and the registry in t
 
 And: platforms; default on or off (off for a niche or costly feature); tcli group and test area; text in both languages; data on the server with a shared scope.
 
+### Layers (the gate, answered)
+
+The layer presentation (2026-12-16; "The layers" in [page-navigation.md](page-navigation.md)): (1) **Core or app?** unchanged: Settings is core, Prototypes, Mind maps and Learn are apps; only their presentation changed. (2) **A pinned place?** no new one: the registry field `presentation: 'layer'` says an entry opens as a top layer; the pins, the rail and the bar are as before (the header's Layers button and the pull tab are ways in, not destinations). (3) **Settings?** each keeps its own page. Platforms, defaults, tcli group and test area are unchanged; the new strings ("Layers", "Used last", the launcher note) have Chinese text in `public/js/i18n-zh-ui.js`.
+
 ### Engine proxy (the gate, answered)
 
 The Engine proxy (T-Attention task 398; the engine side is "The VPN's twin core on the main engine" in [vpn-engine-core.md](vpn-engine-core.md)) lets the computer an engine runs on use its mihomo core as a local proxy: while the person switches it on, the engine's own requests and the terminals it starts go through it. It is a feature of that computer, so it lives in the page, not in the Android app.

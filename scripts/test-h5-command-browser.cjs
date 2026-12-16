@@ -295,7 +295,7 @@ async function phoneChecks(browser, reduced) {
 
   // The Settings page is left (its header is under it, so the bar was opened from Settings by a result); a task result opens that task's session list on the Sessions page.
   await page.evaluate(() => window.H5UI.actions.closeSettings());
-  await page.waitForFunction(() => !window.H5UI.get().settingsOpen && !document.getElementById('h5-settings-page') || !document.querySelector('#h5-settings-page .MuiDialog-paper'));
+  await page.waitForFunction(() => !window.H5UI.get().settingsOpen && !document.getElementById('h5-settings-page') || !document.querySelector('#h5-settings-page[data-open]'));
   await page.waitForTimeout(500);
   await icon.tap();
   await waitOpen(page);

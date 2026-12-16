@@ -2777,6 +2777,7 @@
 
   // ── Mind maps (public/js/mindmap.js): a full-window view over the terminal, independent of the tasks; the terminal stays connected underneath ──
   const mindmapView = $('h5-mindmap');
+  const MAP_GRIP = 24; // px: the grip strip under the mind map layer (MindmapLayer.jsx)
   // The services whose maps the view lists: the same ones, in the same order, as the task list (a device hidden from the list is left out). Until the
   // services and what is hidden are known, none: the view says "Loading…", so a hidden device's maps never flash by.
   const mindmapSources = () => (listReady ? listedSources() : []).map(from => ({ key: from.key, label: sourceName(from), base: from.mindmapBase, online: from.status !== 'offline', instanceId: from.instanceId || null }));
@@ -2801,11 +2802,19 @@
     const visible = viewport ? offset + viewport.height : window.innerHeight;
     const typing = pointerMode() || keyboardOpen || raisesKeyboard(document.activeElement);
     const bottom = (typing ? visible : Math.max(visible, window.innerHeight)) - bottomNavSpace();
+    // The mind maps are a top layer ("The layers" in docs/design/page-navigation.md): at most 88% of the window high, less when the keyboard or the bottom navigation takes room, and a grip
+    // strip under it (MindmapLayer.jsx; `--h5-map-height` is the box's height, the grip lies right under it).
+    const room = Math.max(0, bottom - offset);
+    const grip = isWide() ? 0 : MAP_GRIP; // a computer has the close button and Escape, no grip
+    // While the keyboard is open the view takes the whole visible room (the bar and the edited topic stay above it), without the grip.
+    const keys = !pointerMode() && keyboardOpen;
+    const height = keys ? room : Math.max(0, Math.min(room - grip, Math.round(window.innerHeight * 0.88) - grip));
     mindmapView.style.top = `${offset}px`;
-    mindmapView.style.height = `${Math.max(0, bottom - offset)}px`;
+    mindmapView.style.height = `${height}px`;
+    document.documentElement.style.setProperty('--h5-map-height', `${height}px`);
     mindmapView.toggleAttribute('data-keyboard', !pointerMode() && keyboardOpen);
   }
-  // A destination ("The page's own motion" in docs/design/page-motion.md): the view fades through in, and once closed it fades out quickly, inert, before it
+  // A top layer ("The layers" in docs/design/page-motion.md): the view slides down from the top, and once closed it slides back up quickly, inert, before it
   // is taken away (the state has changed at once). `mindmapLeaving` ends that fade at once when the view opens again meanwhile.
   let mindmapLeaving = null;
   function closeMindmaps() {
@@ -2820,9 +2829,10 @@
       if (mindmap) return; // opened again meanwhile: the view is the new one's
       mindmapView.inert = false;
       mindmapView.hidden = true;
-      mindmapView.style.height = mindmapView.style.top = '';
+      mindmapView.style.height = mindmapView.style.top = mindmapView.style.transform = mindmapView.style.transition = '';
+      document.documentElement.style.removeProperty('--h5-map-height');
     };
-    const fade = window.TAMotion && window.TAMotion.pageOut ? window.TAMotion.pageOut(mindmapView) : null;
+    const fade = window.TAMotion && window.TAMotion.layerOut ? window.TAMotion.layerOut(mindmapView) : null;
     if (fade) { mindmapView.inert = true; mindmapLeaving = finish; fade.onfinish = fade.oncancel = () => { if (mindmapLeaving === finish) finish(); }; } else finish();
     ui.set(state => ({ mindmapLayers: [], ...(state.app && state.app.id === 'maps' ? { app: null } : {}) }));
   }
@@ -2840,7 +2850,7 @@
     mindmap = MindMap.mount(mindmapView, { onClose: closeMindmaps, notify: (message, kind) => tell(message, kind), onLayers: layers => ui.set({ mindmapLayers: layers }), sources: list });
     openApp('maps');
     fitMindmapView();
-    if (window.TAMotion && window.TAMotion.pageIn) window.TAMotion.pageIn(mindmapView);
+    if (window.TAMotion && window.TAMotion.layerIn) window.TAMotion.layerIn(mindmapView);
   }
   ui.actions.openMindmaps = openMindmaps;
   // The phone's bottom navigation appeared or went away (BottomNav.jsx): the full-window views that end above it fit again (the terminal refits by itself:

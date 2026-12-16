@@ -66,6 +66,8 @@ function screen(load, name, isOpen, close) {
 }
 
 export const SettingsDrawer = screen(() => import('./screen-settings.jsx'), 'SettingsDrawer', state => Boolean(state.settingsOpen), ui => ui.actions.closeSettings && ui.actions.closeSettings());
+// The layers launcher (LayerLauncher.jsx): the header's Layers button and the pull tab open it.
+export const LayerLauncherScreen = screen(() => import('./screen-layers.jsx'), 'LayerLauncher', state => Boolean(state.layerLauncher), ui => ui.actions.closeLayers && ui.actions.closeLayers());
 export const AttentionPanel = screen(() => import('./screen-attention.jsx'), 'AttentionPanel', state => Boolean(state.attention && state.attention.open), ui => ui.actions.closeAttention && ui.actions.closeAttention());
 // The Later menu of a due reminder (AttentionLater.jsx), opened from a row or from the toast of the reminder, also while the panel is closed.
 export const AttentionLaterMenu = screen(() => import('./screen-attention.jsx'), 'AttentionLater', state => Boolean(state.attentionLater), ui => ui.actions.closeAttentionLater && ui.actions.closeAttentionLater());
@@ -137,6 +139,7 @@ export function openWorkflowRun(ui, options) {
 // `pointerdown` a finger (about 100 ms before the click), `focusin` the keyboard. The terminal's dialogs open from the terminal itself (a long press
 // opens the copy view, a pasted or dropped file the upload), the image button, the saved commands (Paste text) and the session menus (Copy text).
 const OPENERS = [
+  ['#h5-layers, #h5-pull-tab', LayerLauncherScreen],
   ['#h5-nav-settings, #h5-bnav-settings', SettingsDrawer],
   ['#h5-attention, #h5-nav-attention, #h5-bnav-attention', AttentionPanel],
   ['#h5-bnav, #h5-nav-attention', NeedsScreen],

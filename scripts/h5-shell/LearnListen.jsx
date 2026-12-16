@@ -49,7 +49,8 @@ const PAPER = { backgroundImage: 'none', bgcolor: 'background.default' };
 const KIND_LABELS = { story: 'Story', dialogue: 'Dialogue' };
 const REPEAT_LABELS = { off: 'Repeat: off', all: 'Repeat all', track: 'Repeat this track', line: 'Repeat this line' };
 const CHIP_SX = theme => ({ height: 20, typography: 'caption', fontWeight: 'fontWeightMedium', color: 'primary.main', bgcolor: alpha(theme.palette.primary.main, 0.12), '& .MuiChip-label': { px: 1 } });
-const modalAbove = () => [...document.body.children].some(el => el.classList && el.classList.contains('MuiModal-root') && !el.classList.contains('MuiModal-hidden'));
+// (the Learn layer itself is a modal, and the player is inside it: it does not count)
+const modalAbove = () => [...document.body.children].some(el => el.classList && el.classList.contains('MuiModal-root') && !el.classList.contains('MuiModal-hidden') && el.id !== 'h5-learn');
 // Something the person types in: the keys of the player (Space, arrows, R) leave it alone.
 const typing = el => Boolean(el) && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName));
 

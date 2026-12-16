@@ -1,8 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import AppBar from '@mui/material/AppBar';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import Dialog from '@mui/material/Dialog';
 import Divider from '@mui/material/Divider';
 import IconButton from '@mui/material/IconButton';
 import List from '@mui/material/List';
@@ -10,11 +8,9 @@ import ListItem from '@mui/material/ListItem';
 import ListItemButton from '@mui/material/ListItemButton';
 import ListItemText from '@mui/material/ListItemText';
 import TextField from './TextField.jsx';
-import Toolbar from '@mui/material/Toolbar';
 import Typography from '@mui/material/Typography';
 import { api, confirmAsk, named, t } from './common.jsx';
 import { Icon } from './Icons.jsx';
-import { NAV_WIDTH } from './nav-model.mjs';
 import { DeviceGroups } from './Engines.jsx';
 import { AppsGroup } from './AppsGroup.jsx';
 import { Actions, Feedback, Field, Group, Hint, Section, SettingsNav, SwitchRow, digitsOnly, failure, useFeedback } from './Form.jsx';
@@ -39,8 +35,9 @@ import { androidAppHandler } from './phone-apps.mjs';
 import { onPagesChanged, openPluginPage } from './plugin-pages.mjs';
 import ListSubheader from '@mui/material/ListSubheader';
 import { refreshEnvironment, useEnvironmentSummary } from './EnvironmentCompare.jsx';
-import { FadeThrough, MotionSlide } from './theme.mjs';
-import { useLeaveWith, usePageMotion, usePresence } from './motion.mjs';
+import { usePresence } from './motion.mjs';
+import { LayerSub, TopLayer } from './TopLayer.jsx';
+import { SHEET_HEADER_SX } from './top-sheet.jsx';
 
 // The address this page was opened at, to come back to after a login or a switch: `/` or `/h5` (an iPhone Home Screen app starts at /h5).
 const pagePath = () => (/^\/h5(\/|$)/.test(location.pathname) ? '/h5' : '/');
@@ -322,12 +319,12 @@ function HomeList({ sections, current, wide, onRow }) {
 // also holds the stack of the pages that open over the home); Usage recording (UsageData.jsx); Version and updates (VersionUpdates.jsx). Every group stays mounted while the page is
 // open, so edits survive a change of group or device tab; each reads its data when it is shown. The Shared / device tab row is drawn inside the groups that have per-device parts
 // (`nav.tabs`, Form.jsx).
-// - Computer (`state.wide`): the page fills the window to the right of the navigation rail (left NAV_WIDTH, no backdrop: the rail stays usable). Left, a 280px pane: the title, the search, the home's list as a vertical tab list under its four
-//   subheaders, Language, Log out and the version. Right, the chosen group as cards in a column of at most 720px. Escape (and the back button, entry.jsx) closes it; the focus goes
-//   back to the button that opened it.
-// - Phone: a full-screen page (a modal, so back.mjs closes it on the back button) with a 56px app bar and a back arrow: the search, the home's list as two-line rows, the quick
-//   switches, Language, Log out and the version. A group opens its own full-screen page over it (a second modal, kept mounted), whose back arrow, Escape and the phone's back
-//   button return to the list.
+// It is a layer (TopLayer.jsx, "The layers" in docs/design/page-navigation.md): pulled down from the top over the session page, which stays as it is under it.
+// - Computer (`state.wide`): a top sheet centred over the page, up to 840px wide, right of the rail (the rail stays usable), with a title row (title, close button). Left, a 248px pane: the search,
+//   the home's list as a vertical tab list under its four subheaders, Language, Log out and the version. Right, the chosen group as cards in a column of at most 720px. Escape, the close button and a
+//   click beside it close it; the focus goes back to the button that opened it.
+// - Phone: an 88dvh top sheet over the full width with the title row, a close button and a grip: the search, the home's list as two-line rows, the quick switches, Language, Log out and the
+//   version. A group opens as a sub-page that slides in inside the sheet (a back arrow in its own header), and Escape and the phone's back button return to the list first, then close the layer.
 export function SettingsDrawer({ state, ui }) {
   // A target is used once: the page opened again later (the gear, or `settingsOpen` set directly) starts without it.
   useEffect(() => { if (!state.settingsOpen && state.settingsTarget) ui.set({ settingsTarget: null }); }, [state.settingsOpen]); // eslint-disable-line react-hooks/exhaustive-deps -- only a closed page drops it
@@ -450,44 +447,27 @@ function SettingsPage({ state, ui, open, done }) {
 
 function WidePage({ state, ui, list, current, close, pane, search, open, done, children }) {
   const root = useRef(null);
-  usePageMotion(open, 'h5-settings', done);
-  // The focus moves into the page (the chosen group of the list) and goes back to the button that opened it when the page closes.
+  // The focus moves into the page (the chosen group of the list) and goes back to the button that opened it when the layer closes (the layer's own focus return does the second).
   useEffect(() => {
-    const opener = document.activeElement;
     const tabNode = root.current && root.current.querySelector('.h5-settings-group-item[tabindex="0"]');
     if (tabNode && !root.current.contains(document.activeElement)) tabNode.focus({ preventScroll: true });
-    return () => { if (opener && opener.isConnected && typeof opener.focus === 'function') setTimeout(() => opener.focus({ preventScroll: true }), 0); };
   }, []);
-  // Escape closes the page wherever the focus is (also on the rail), unless something above it (a dialog, a menu) takes it first.
-  useEffect(() => {
-    const onKey = event => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
-      if ([...document.body.children].some(el => el.classList && el.classList.contains('MuiModal-root') && !el.classList.contains('MuiModal-hidden'))) return;
-      event.preventDefault();
-      close();
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- close reads the store
+  // The layer (TopLayer.jsx): a top sheet centred over the session area, up to 840px wide, the rail still usable. Two panes keep the group pages in it (a sub-page is not a layer in a layer);
+  // Escape and a click beside it close it (back.mjs too).
   return (
-    <Box
-      ref={root} id="h5-settings" role="region" aria-labelledby="h5-settings-title" className="h5-settings-page" data-layout="wide"
-      sx={theme => ({ position: 'fixed', top: 0, right: 0, bottom: 'var(--h5-listen-bar, 0px)', left: NAV_WIDTH, zIndex: theme.zIndex.drawer + 1, display: 'flex', bgcolor: 'background.default', color: 'text.primary' })}
-    >
-      <Box component="nav" aria-label={t('Settings')} className="h5-settings-list" sx={{ flex: '0 0 280px', width: 280, display: 'flex', flexDirection: 'column', minHeight: 0, overflowY: 'auto', borderRight: 1, borderColor: 'divider', bgcolor: 'background.paper' }}>
-        <Toolbar disableGutters sx={{ minHeight: 56, px: 2, gap: 1, justifyContent: 'space-between', flexShrink: 0 }}>
-          <Typography id="h5-settings-title" variant="h6" component="h1">{t('Settings')}</Typography>
-          <IconButton id="h5-close-settings" edge="end" onClick={close} {...named(t('Close'))}><Icon name="close" size={20} /></IconButton>
-        </Toolbar>
-        <SettingsSearch query={search.query} setQuery={search.setQuery} />
-        {search.tokens.length ? <SearchResults ui={ui} results={search.results} tokens={search.tokens} tab={search.tab} onPick={search.pick} /> : list}
-        <Box sx={{ flex: '1 1 auto' }} />
-        <PageFooter ui={ui} />
+    <TopLayer id="h5-settings" surface="settings" open={open} wide onClose={close} onExited={done} title={t('Settings')} titleId="h5-settings-title" closeId="h5-close-settings" paperClassName="h5-settings-page">
+      <Box ref={root} role="region" aria-labelledby="h5-settings-title" className="h5-settings-layout" data-layout="wide" sx={{ flex: '1 1 auto', minHeight: 0, display: 'flex' }}>
+        <Box component="nav" aria-label={t('Settings')} className="h5-settings-list" sx={{ flex: '0 0 248px', width: 248, display: 'flex', flexDirection: 'column', minHeight: 0, overflowY: 'auto', borderRight: 1, borderColor: 'divider' }}>
+          <SettingsSearch query={search.query} setQuery={search.setQuery} />
+          {search.tokens.length ? <SearchResults ui={ui} results={search.results} tokens={search.tokens} tab={search.tab} onPick={search.pick} /> : list}
+          <Box sx={{ flex: '1 1 auto' }} />
+          <PageFooter ui={ui} />
+        </Box>
+        <Box ref={pane} className="h5-settings-body" sx={{ flex: '1 1 auto', minWidth: 0, overflowY: 'auto', px: 3, py: 2 }}>
+          <Box sx={{ maxWidth: 720 }}>{children}</Box>
+        </Box>
       </Box>
-      <Box ref={pane} className="h5-settings-body" sx={{ flex: '1 1 auto', minWidth: 0, overflowY: 'auto', px: 4, py: 3 }}>
-        <Box sx={{ maxWidth: 720 }}>{children}</Box>
-      </Box>
-    </Box>
+    </TopLayer>
   );
 }
 
@@ -495,48 +475,37 @@ const AppTitle = ({ id, children, focusable = false }) => (
   <Typography id={id} variant="h6" component="h1" noWrap tabIndex={focusable ? -1 : undefined} sx={{ flex: '1 1 auto', minWidth: 0, outline: 'none' }}>{children}</Typography>
 );
 
-const LEAVE_WITH = ['h5-settings-page']; // a group's page over the list fades out with Settings
 function PhonePage({ state, ui, list, current, back, close, pane, search, open, done, children }) {
-  useLeaveWith(open, LEAVE_WITH);
   const info = current ? groupInfo(current) : null;
   // The title of the group's page is what was last shown, so it does not go blank while the page slides away.
   const lastTitle = useRef('');
   if (info) lastTitle.current = info.title;
   const entered = () => { const title = document.getElementById('h5-settings-page-title'); if (title) title.focus({ preventScroll: true }); };
+  // The layer (TopLayer.jsx): a top sheet with the list; a group opens as a sub-page that slides in inside it (LayerSub), with its own back arrow. Escape and the system's Back
+  // go one step: the group first, then the layer.
+  const sub = (
+    <LayerSub id="h5-settings-page" surface="settings:group" open={Boolean(current)} keepMounted onEntered={entered} labelledBy="h5-settings-page-title">
+      <Box className="h5-layer-bar" sx={SHEET_HEADER_SX}>
+        <IconButton id="h5-settings-back" onClick={back} {...named(t('Back'))}><Icon name="back" size={22} /></IconButton>
+        <AppTitle id="h5-settings-page-title" focusable>{lastTitle.current ? t(lastTitle.current) : ''}</AppTitle>
+      </Box>
+      <Box ref={pane} className="h5-settings-body" sx={{ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', p: 2, pb: 4 }}>{children}</Box>
+    </LayerSub>
+  );
   return (
-    <>
-      <Dialog id="h5-settings" open={open} fullScreen onClose={close} aria-labelledby="h5-settings-title" slots={{ transition: FadeThrough }}
-        slotProps={{ transition: { onExited: done }, paper: { className: 'h5-sheet-panel h5-settings-page', 'data-layout': 'phone', sx: { backgroundImage: 'none' } } }}>
-        <AppBar position="static" color="default" enableColorOnDark elevation={0} className="h5-sheet-header" sx={{ borderBottom: 1, borderColor: 'divider' }}>
-          <Toolbar disableGutters sx={{ minHeight: 56, px: 0.5, gap: 0.5 }}>
-            <IconButton id="h5-close-settings" onClick={close} {...named(t('Close'))}><Icon name="back" size={22} /></IconButton>
-            <AppTitle id="h5-settings-title">{t('Settings')}</AppTitle>
-          </Toolbar>
-        </AppBar>
-        <Box className="h5-settings-list" sx={{ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>
-          <SettingsSearch query={search.query} setQuery={search.setQuery} />
-          {search.tokens.length ? <SearchResults ui={ui} results={search.results} tokens={search.tokens} tab={search.tab} onPick={search.pick} /> : (
-            <>
-              {list}
-              <QuickSwitches ui={ui} />
-            </>
-          )}
-          <Box sx={{ flex: '1 1 auto', minHeight: 16 }} />
-          <PageFooter ui={ui} />
-        </Box>
-      </Dialog>
-      <Dialog
-        id="h5-settings-page" open={Boolean(current)} keepMounted fullScreen onClose={back} aria-labelledby="h5-settings-page-title"
-        slots={{ transition: MotionSlide }} slotProps={{ transition: { direction: 'left', onEntered: entered }, paper: { className: 'h5-sheet-panel', sx: { backgroundImage: 'none', bgcolor: 'background.default' } } }}
-      >
-        <AppBar position="static" color="default" enableColorOnDark elevation={0} className="h5-sheet-header" sx={{ borderBottom: 1, borderColor: 'divider' }}>
-          <Toolbar disableGutters sx={{ minHeight: 56, px: 0.5, gap: 0.5 }}>
-            <IconButton id="h5-settings-back" onClick={back} {...named(t('Back'))}><Icon name="back" size={22} /></IconButton>
-            <AppTitle id="h5-settings-page-title" focusable>{lastTitle.current ? t(lastTitle.current) : ''}</AppTitle>
-          </Toolbar>
-        </AppBar>
-        <Box ref={pane} className="h5-settings-body" sx={{ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', p: 2, pb: 4 }}>{children}</Box>
-      </Dialog>
-    </>
+    <TopLayer id="h5-settings" surface="settings" open={open} onClose={close} onStep={current ? back : undefined} onExited={done} title={t('Settings')} titleId="h5-settings-title" closeId="h5-close-settings"
+      paperClassName="h5-settings-page" sub={sub}>
+      <Box className="h5-settings-list" data-layout="phone" sx={{ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>
+        <SettingsSearch query={search.query} setQuery={search.setQuery} />
+        {search.tokens.length ? <SearchResults ui={ui} results={search.results} tokens={search.tokens} tab={search.tab} onPick={search.pick} /> : (
+          <>
+            {list}
+            <QuickSwitches ui={ui} />
+          </>
+        )}
+        <Box sx={{ flex: '1 1 auto', minHeight: 16 }} />
+        <PageFooter ui={ui} />
+      </Box>
+    </TopLayer>
   );
 }

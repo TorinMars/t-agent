@@ -585,7 +585,8 @@ const menuGone = page => page.waitForFunction(() => !document.querySelector('#h5
       assert.equal(Math.round(list.width), 260, 'a 260px chats list');
       const pane = await page.locator('#h5-learn .h5-learn-pane').boundingBox();
       assert.ok(Math.abs(list.x - pane.x) <= 1, 'the list at the start of the right pane');
-      assert.ok(Math.abs(list.height - 900) <= 1, 'the list fills the height');
+      const layerBox = await page.locator('#h5-learn .h5-layer').boundingBox();
+      assert.ok(Math.abs(list.height - (layerBox.height - 56)) <= 2, `the list fills the layer under its title row (${list.height}, ${layerBox.height})`);
       assert.equal(await text(page, '#h5-learn-chats h2'), 'Chats');
       assert.equal(await text(page, '#h5-learn-chat-new'), 'New chat');
       assert.equal(await page.locator('#h5-learn-chat-new svg').count(), 1, 'the plus icon');
@@ -599,7 +600,8 @@ const menuGone = page => page.waitForFunction(() => !document.querySelector('#h5
       await waitText(page, '#h5-learn-view-title', 'Scheduling words');
       assert.equal(await page.locator('#h5-learn-chats .h5-learn-chat-row[aria-current="true"]').getAttribute('data-uid'), 'c2');
       const inputBox = await page.locator('#h5-learn-chat-input').boundingBox();
-      assert.ok(inputBox.y + inputBox.height > 820, 'the input at the bottom of the pane');
+      const layerNow = await page.locator('#h5-learn .h5-layer').boundingBox();
+      assert.ok(inputBox.y + inputBox.height > layerNow.y + layerNow.height - 90, 'the input at the bottom of the pane');
       // Shift+Enter is a new line, Enter sends.
       await page.locator('#h5-learn-chat-input').click();
       await page.keyboard.type('Why "were"?');

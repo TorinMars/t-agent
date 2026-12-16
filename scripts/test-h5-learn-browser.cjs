@@ -558,6 +558,7 @@ async function toTerminal(page) {
       await page.locator('#h5-learn').waitFor();
       await page.locator('#h5-nav-sessions').click();
       await waitFor(async () => !(await ui(page, 'learnOpen')), 'Sessions closes Learn');
+      await page.locator('#h5-learn').waitFor({ state: 'detached' }); // after its slide up
       assert.equal(await page.locator('#h5-learn').count(), 0);
       assert.equal(await page.locator('#h5-nav-sessions').getAttribute('aria-current'), 'page');
 
@@ -572,6 +573,7 @@ async function toTerminal(page) {
       assert.equal(await text(page, '#h5-learn-view-title'), 'Practice');
       assert.deepEqual(mock.requests.slice(freePracticeRequests).filter(item => item.search.includes('mode=')).map(item => item.search), ['?mode=spell&limit=20&extra=practice']);
       await page.locator('#h5-nav-sessions').click();
+      await page.locator('#h5-learn').waitFor({ state: 'detached' });
       mock.summary = { ...SUMMARY, due: 0, words: 0, sentences: 0, mistakes: 0, starter: null };
       await learn.click();
       await page.locator('#h5-learn-empty').waitFor();
@@ -734,9 +736,9 @@ async function toTerminal(page) {
       await item.tap();
       await page.locator('#h5-learn .h5-learn-home').waitFor({ state: 'visible' });
       assert.equal(await item.getAttribute('aria-current'), 'page');
-      const paper = await rect(page, '#h5-learn .MuiDialog-paper');
+      const paper = await rect(page, '#h5-learn .h5-layer');
       assert.equal(paper.y, 0);
-      assert.equal(paper.bottom, 844 - 56, 'the page ends at the bottom navigation');
+      assert.ok(Math.abs(paper.bottom - Math.round(844 * 0.88)) <= 2 && paper.bottom <= 844 - 56, 'the layer is 88% high and ends above the bottom navigation');
       assert.equal(await page.locator('#h5-bnav').evaluate(el => getComputedStyle(el).display), 'flex', 'the bar stays');
       await page.locator('#h5-learn-due').waitFor();
 
@@ -765,7 +767,7 @@ async function toTerminal(page) {
       assert.equal(await ui(page, 'learnKeys'), true);
       await page.waitForTimeout(100);
       const keyboard = await rect(page, '#h5-learn-keys');
-      assert.equal((await rect(page, '#h5-learn-mode .MuiDialog-paper')).bottom, 844, 'the page reaches the bottom of the screen');
+      assert.equal((await rect(page, '#h5-learn .h5-layer')).bottom, 844, 'the layer fills the screen while its keyboard is open');
       assert.ok(keyboard.bottom <= 844 && keyboard.bottom >= 844 - 16, `the keyboard sits at the bottom (${keyboard.bottom})`);
       const check = await rect(page, '#h5-learn-check');
       assert.ok(check.bottom <= keyboard.y && check.bottom > keyboard.y - 80, `Check is right above the keyboard (${check.bottom}, ${keyboard.y})`);
@@ -1291,6 +1293,7 @@ async function toTerminal(page) {
         await page.clock.fastForward(61000); // the page reads the switch every minute while it is visible: another device turned it off
         await waitFor(async () => (await ui(page, 'learnEnabled')) === false, 'the change of another device is read');
         assert.equal(await ui(page, 'learnOpen'), false, 'the open Learn page closed');
+        await page.clock.runFor(400); // its slide up
         assert.equal(await page.locator('#h5-learn').count(), 0);
         assert.equal(await page.locator(nav).count(), 0, 'its destination is gone');
         assert.equal((await ids(page)).includes('h5-bnav-learn') || (await ids(page)).includes('h5-nav-learn'), false);

@@ -22,7 +22,10 @@ export function createBackLayers({ win = window, doc = document, extra = () => [
   function closeModal(el) {
     closing.add(el);
     const KeyboardEventImpl = win.KeyboardEvent || win.Event;
-    el.dispatchEvent(new KeyboardEventImpl('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+    const press = new KeyboardEventImpl('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true });
+    el.dispatchEvent(press);
+    // A layer that took the key as a step inside itself (a sub-page went back: TopLayer.jsx `onStep` sets `h5Step`) stays open: it is not closing, and the history keeps its entry.
+    if (press.h5Step) { closing.delete(el); return; }
     // A modal that does not close on Escape is a layer again (it gets a new entry, so the next back press does not leave the page).
     win.setTimeout(() => { if (closing.has(el) && el.isConnected && !el.classList.contains('MuiModal-hidden')) { closing.delete(el); sync(); } }, closeTimeoutMs);
   }

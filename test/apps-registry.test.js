@@ -410,7 +410,7 @@ test('the gate: no app has a Settings group, a place on the bar or a screen outs
   const appFiles = new Set([...lazy.matchAll(/^export const (\w+) = screen\(\(\) => import\('\.\/(screen-[\w-]+\.jsx)'\)/gm)]
     .filter(match => ['LearnScreen', 'PrototypesScreen', 'MailScreen', 'UsageTimeScreen', 'MemoriesScreen', 'EngineProxyScreen', 'AttentionPanel', 'SettingsDrawer'].includes(match[1])).map(match => match[2]));
   assert.ok(appChunks.size >= 8 && appFiles.size === 8, `the screen files of the registry's lazy entries are found: ${[...appFiles]}`);
-  const OF_THE_PAGE = ['screen-all-apps.jsx', 'screen-command.jsx', 'screen-design.jsx', 'screen-dialogs.jsx', 'screen-files.jsx', 'screen-learn-listen.jsx', 'screen-mouse-ball.jsx', 'screen-needs.jsx',
+  const OF_THE_PAGE = ['screen-all-apps.jsx', 'screen-command.jsx', 'screen-design.jsx', 'screen-dialogs.jsx', 'screen-files.jsx', 'screen-layers.jsx', 'screen-learn-listen.jsx', 'screen-mouse-ball.jsx', 'screen-needs.jsx',
     'screen-recent.jsx', 'screen-skew.jsx', 'screen-start-command.jsx', 'screen-switcher.jsx', 'screen-task-dialog.jsx', 'screen-update.jsx', 'screen-updated.jsx', 'screen-vscode.jsx', 'screen-workflow-run.jsx'];
   const files = fs.readdirSync(SHELL).filter(name => /^screen-.*\.jsx$/.test(name));
   const unnamed = files.filter(name => !appFiles.has(name) && !OF_THE_PAGE.includes(name));
@@ -418,4 +418,21 @@ test('the gate: no app has a Settings group, a place on the bar or a screen outs
   assert.deepEqual(OF_THE_PAGE.filter(name => !files.includes(name)), [], 'the list names no file that is gone');
   assert.match(read('AGENTS.md'), /The gate for new features/, 'the rule is in AGENTS.md');
   assert.match(read('docs/design/apps-and-navigation.md'), /## The gate for new features/);
+});
+
+test('the layers: Settings, Mind maps, Prototypes and Learn have `presentation: layer`, nothing else does, and a layer is no new kind of destination', async () => {
+  const { REGISTRY, LAYERS, isLayer, presentationOf, validateEntry } = await registry();
+  assert.deepEqual(REGISTRY.filter(entry => entry.presentation === 'layer').map(entry => entry.id).sort(), ['learn', 'maps', 'protos', 'settings']);
+  assert.deepEqual(LAYERS.map(entry => entry.id).sort(), ['learn', 'maps', 'protos', 'settings']);
+  assert.equal(isLayer('settings'), true);
+  assert.equal(isLayer('mail'), false);
+  assert.equal(presentationOf(REGISTRY.find(entry => entry.id === 'attention')), 'page', 'Attention stays a page');
+  assert.equal(presentationOf(REGISTRY.find(entry => entry.id === 'sessions')), 'page');
+  // A layer has a screen of the page, and the field is checked.
+  const sample = REGISTRY.find(entry => entry.id === 'learn');
+  assert.deepEqual(validateEntry({ ...sample, presentation: 'sheet' }).filter(text => /presentation/.test(text)).length, 1);
+  assert.deepEqual(validateEntry({ ...sample, screen: 'none', page: null, nav: null, pinnable: false }).filter(text => /layer has a screen/.test(text)).length, 1);
+  // The pins and the Settings groups did not change: the layer is a way an app is shown.
+  const { phoneDestinations } = await navModel();
+  assert.deepEqual(phoneDestinations([]).map(item => item.view), ['sessions', 'attention', 'settings']);
 });

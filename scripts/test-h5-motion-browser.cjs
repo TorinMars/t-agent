@@ -282,7 +282,8 @@ const summary = result => `${result.label}: ${result.made} frames (${result.anim
         assert.deepEqual(heavy, [], `no layout, shadow or filter animation during ${animation.during}: ${JSON.stringify(animation)}`);
       }
       const played = label => run.results.find(result => result.label === label).animations.filter(ours).map(animation => animation.id.slice('h5-motion:'.length));
-      assert.ok(played('destination-in').includes('page-in'), `Settings fades through in: ${played('destination-in')}`);
+      // Settings is a top layer: it slides down with MUI's Drawer (a CSS transition of `transform`, not one of ours).
+      assert.ok(all.some(animation => animation.during === 'destination-in' && animation.props.includes('transform')), 'Settings slides down as a top layer (transform)');
       assert.ok(played('list-remove').includes('row-exit') && played('list-remove').includes('row-move'), `a removed row fades out and the rows below move up: ${played('list-remove')}`);
       assert.ok(played('expand').includes('row-enter') && played('expand').includes('row-move'), `opened sessions fade in and the tasks below move down: ${played('expand')}`);
       assert.ok(played('collapse').includes('row-exit') && played('collapse').includes('row-move'), `closed sessions fade out and the tasks below move up: ${played('collapse')}`);

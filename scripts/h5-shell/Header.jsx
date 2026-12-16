@@ -30,6 +30,7 @@ import { blockEnabled, setBlockEnabled, subscribe as subscribeBlock } from './in
 import { openVscode, openWorkflowRun } from './lazy-screens.jsx';
 import { BackendBadge } from './BackendBadge.jsx';
 import { backendSwitchOpen } from './BackendSwitch.jsx';
+import { PullTab } from './LayerPullTab.jsx';
 
 // The device of the shown task, as the task list tags it: its row's own engine tag (h5.js tags the rows whenever the order can be changed or more than one
 // device is listed), drawn by the same DeviceTag in its closed look. Without a tag (one device and no sorting, or a task its list does not show) the
@@ -118,7 +119,7 @@ export function Header({ ui }) {
   const collapsed = !wide && state.typing;
   return (
     <AppBar position="static" color="default" elevation={0} className="h5-header" data-layout={wide ? 'wide' : 'phone'} data-collapsed={collapsed ? '' : undefined}
-      sx={{ flex: '0 0 auto', bgcolor: 'background.paper', backgroundImage: overlay(1), borderBottom: 1, borderColor: 'divider', ...(collapsed ? COLLAPSED_HEADER : null) }}>
+      sx={{ flex: '0 0 auto', position: 'relative', zIndex: 3, bgcolor: 'background.paper', backgroundImage: overlay(1), borderBottom: 1, borderColor: 'divider', ...(collapsed ? COLLAPSED_HEADER : null) }}>
       {/* 47px + the 1px line = 48px on a computer and on a collapsed phone header; 55px + 1px = 56px on a phone (the skeleton in h5.html has the same heights). */}
       <Toolbar variant="dense" disableGutters sx={{ minHeight: wide || collapsed ? 47 : 55, px: wide ? 1 : 0.5, gap: wide ? 1 : 0.5 }}>
         {wide ? (
@@ -181,16 +182,18 @@ export function Header({ ui }) {
         ) : null}
         {wide && state.terminalWidth ? <WidthButton width={state.terminalWidth} ui={ui} /> : null}
         <SearchButton ui={ui} />
+        <LayersButton ui={ui} />
         <PlanUsageButton ui={ui} phone={!wide} />
         <MoreMenu ui={ui} phone={!wide} updateDot={state.updateDot} width={wide ? null : state.terminalWidth} remember={state.hasTarget} vscode={!state.vscodeOff} />
       </Toolbar>
+      {!wide && state.touch ? <PullTab ui={ui} /> : null}
     </AppBar>
   );
 }
 
 const WAITING_BADGE_SX = { '& .MuiBadge-badge': { typography: 'caption', fontSize: 10, fontWeight: 500, height: 16, minWidth: 16, px: 0.5, pointerEvents: 'none' } };
 // The collapsed phone header keeps Plan usage mounted (its details may be anchored to it) and only hides it; the search icon goes with it (it is back when the keyboard is).
-const COLLAPSED_HEADER = { '& #h5-usage, & #h5-search': { display: 'none' } };
+const COLLAPSED_HEADER = { '& #h5-usage, & #h5-search, & #h5-layers, & #h5-pull-tab': { display: 'none' } };
 
 // "Search" (`#h5-search`): opens the search and command bar (CommandBar.jsx; "The search and command bar" in docs/design/apps-and-navigation.md), which finds apps, sessions, tasks and
 // settings. The other ways in are Ctrl or Cmd+K and, on a phone, the pull down on this header (CommandGestures.jsx). No column of the multi-column view has one. On a phone narrower than
@@ -200,6 +203,17 @@ function SearchButton({ ui }) {
   return (
     <IconButton id="h5-search" {...named(label)} aria-haspopup="dialog" onClick={() => ui.actions.openCommandBar && ui.actions.openCommandBar({ how: 'icon' })} sx={{ color: 'text.secondary', '@media (max-width: 359.98px)': { display: 'none' } }}>
       <Icon name="search" size={22} />
+    </IconButton>
+  );
+}
+
+// "Layers" (`#h5-layers`): opens the launcher, a small top sheet with the four layers (Settings, Prototypes, Mind maps, Learn; LayerLauncher.jsx, "The layers" in docs/design/page-navigation.md).
+// Phone and computer; on a phone narrower than 360px it steps aside like the search icon (the pull tab and the bar's items are the other ways).
+function LayersButton({ ui }) {
+  const label = t('Layers');
+  return (
+    <IconButton id="h5-layers" {...named(label)} aria-haspopup="dialog" onClick={() => ui.actions.openLayers && ui.actions.openLayers()} sx={{ color: 'text.secondary', '@media (max-width: 359.98px)': { display: 'none' } }}>
+      <Icon name="layers" size={22} />
     </IconButton>
   );
 }
@@ -214,7 +228,7 @@ function NotebookHeader({ ui, state, wide, docked, fold, device }) {
   const mark = <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', color: 'text.secondary', flex: '0 0 auto' }}><Icon name="notebook" size={20} /></Box>;
   return (
     <AppBar position="static" color="default" elevation={0} className="h5-header h5-header-notebook" data-layout={wide ? 'wide' : 'phone'}
-      sx={{ flex: '0 0 auto', bgcolor: 'background.paper', backgroundImage: overlay(1), borderBottom: 1, borderColor: 'divider' }}>
+      sx={{ flex: '0 0 auto', position: 'relative', zIndex: 3, bgcolor: 'background.paper', backgroundImage: overlay(1), borderBottom: 1, borderColor: 'divider' }}>
       <Toolbar variant="dense" disableGutters sx={{ minHeight: wide ? 47 : 55, px: wide ? 1 : 0.5, gap: wide ? 1 : 0.5 }}>
         {wide ? (
           <IconButton id="h5-sidebar-toggle" {...named(t(fold))} aria-expanded={!state.sidebarCollapsed} aria-controls="h5-tasks" onClick={() => ui.actions.toggleSidebar()} sx={{ color: 'text.secondary' }}>
@@ -252,9 +266,11 @@ function NotebookHeader({ ui, state, wide, docked, fold, device }) {
         {wide ? <Box sx={{ flex: '1 1 auto' }} /> : null}
         {wide && kernel ? <KernelChip kernel={kernel} /> : null}
         <SearchButton ui={ui} />
+        <LayersButton ui={ui} />
         <PlanUsageButton ui={ui} phone={!wide} />
         <MoreMenu ui={ui} phone={!wide} updateDot={state.updateDot} notebook />
       </Toolbar>
+      {!wide && state.touch ? <PullTab ui={ui} /> : null}
     </AppBar>
   );
 }

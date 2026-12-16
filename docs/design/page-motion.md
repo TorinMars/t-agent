@@ -77,6 +77,8 @@ Kept as they were: MUI's ripple (a CSS animation of transform and opacity, on th
 
 **Not proven here** (a real phone): that the fade through and the list slides look smooth at 60 Hz (and 120 Hz on a ProMotion iPhone) on a mid-range Android phone and an older iPhone, in Safari, the Home Screen app and the Android app's web view; that the battery and the GPU stay quiet on an idle page (Safari's Web Inspector timeline, Android's GPU rendering profile); that iOS Safari promotes the Web Animations of transform to its compositor as Chromium does; that a badge pulse or a row's slide is never seen while the page is in the background.
 
+**Top layers** ("The layers" in [page-navigation.md](page-navigation.md)): the Drawer slides with MUI's own transform transition (the theme's durations); the mind map layer, which is a plain element, uses `layerIn` (225 ms, decelerate) and `layerOut` (195 ms, accelerate, inert while it goes) of `motion.mjs`, transform and opacity only. A swipe up on a layer's grip follows the finger; reduced motion uses the existing mechanism (the global rule and the theme's setting).
+
 ## Follow the finger: the drawer, the calendar and the image viewer
 
 Phase of the phone layout pass (2026-12-10), after the bottom sheets ("Bottom sheets" in [page-dialogs.md](page-dialogs.md)). Four more surfaces follow the finger on a phone (the table below; the prototype's frame was added with the swipe between screens), built on the numbers of a sheet (`sheet-drag.mjs`: the same slop of 6px, the same distance, the same flick speed), so every surface lets go alike. The pure decisions are in `scripts/h5-shell/drag-model.mjs` (`test/phone-follow.test.js`); the touching is in `DrawerGestures.jsx`, `CalendarPager.jsx` and `ImageViewer.jsx`.

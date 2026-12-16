@@ -161,15 +161,15 @@ const view = page => page.evaluate(() => document.querySelector('#h5-bnav [aria-
       await page.waitForFunction(() => (window.H5UI.get().app || {}).id === 'maps' && !window.H5UI.get().attention.open);
       await page.locator('#h5-mindmap').waitFor({ state: 'visible' });
       const map = await rect(page, '#h5-mindmap');
-      assert.ok(map.y <= 0.5 && Math.abs(map.y + map.h - top) <= 1, `the mind map ends at the bar (${JSON.stringify(map)})`);
+      assert.ok(map.y <= 0.5 && map.y + map.h < top && map.h + 24 <= Math.round(844 * 0.88) + 2, `the mind map is a top layer above the bar (${JSON.stringify(map)})`);
       assert.equal(await view(page), 'maps');
       // Settings: the map goes; Settings ends at the bar.
       await page.locator('#h5-bnav-settings').tap();
       await page.waitForFunction(() => window.H5UI.get().settingsOpen && (window.H5UI.get().app || {}).id !== 'maps');
       await page.locator('#h5-settings').waitFor({ state: 'visible' });
       await page.waitForTimeout(500);
-      const settings = await page.locator('#h5-settings .MuiPaper-root').first().evaluate(el => { const r = el.getBoundingClientRect(); return { bottom: Math.round(r.bottom), top: Math.round(r.top) }; });
-      assert.ok(Math.abs(settings.bottom - top) <= 1 && settings.top >= 0, `Settings ends at the bar (${JSON.stringify(settings)})`);
+      const settings = await page.locator('#h5-settings .h5-layer').first().evaluate(el => { const r = el.getBoundingClientRect(); return { bottom: Math.round(r.bottom), top: Math.round(r.top) }; });
+      assert.ok(settings.bottom < top && settings.top >= 0 && Math.abs(settings.bottom - Math.round(844 * 0.88)) <= 2, `Settings is a top layer above the bar (${JSON.stringify(settings)})`);
       assert.equal(await page.locator('#h5-mindmap').isVisible(), false);
       assert.equal(await view(page), 'settings');
       // Over the Settings modal the bar stays usable: not hidden from assistive technology, and a focus that comes into it stays there.
@@ -182,14 +182,14 @@ const view = page => page.evaluate(() => document.querySelector('#h5-bnav [aria-
       await page.locator('#h5-settings-group-engines').focus();
       // A group's page (#h5-settings-page) ends at the bar too; back returns to the group list, then to Sessions.
       await page.locator('#h5-settings-group-engines').tap();
-      await page.locator('#h5-settings-page .MuiDialog-paper').waitFor({ state: 'visible' });
+      await page.locator('#h5-settings-page[data-open]').waitFor({ state: 'visible' });
       await page.waitForTimeout(500);
-      const group = await page.locator('#h5-settings-page .MuiDialog-paper').evaluate(el => { const r = el.getBoundingClientRect(); return { bottom: Math.round(r.bottom), top: Math.round(r.top), left: Math.round(r.left) }; });
-      assert.ok(Math.abs(group.bottom - top) <= 1 && group.top >= 0 && group.left === 0, `a group's page ends at the bar (${JSON.stringify(group)})`);
+      const group = await page.locator('#h5-settings-page').evaluate(el => { const r = el.getBoundingClientRect(); return { bottom: Math.round(r.bottom), top: Math.round(r.top), left: Math.round(r.left) }; });
+      assert.ok(group.bottom < top && group.top >= 0 && group.left === 0, `a group's page lies inside the layer above the bar (${JSON.stringify(group)})`);
       assert.equal(await shown(page), true, 'the bar stays over a group page');
       await page.waitForTimeout(300);
       await page.evaluate(() => history.back());
-      await page.waitForFunction(() => document.getElementById('h5-settings-page').classList.contains('MuiModal-hidden'));
+      await page.waitForFunction(() => !document.getElementById('h5-settings-page').hasAttribute('data-open'));
       assert.equal(await page.evaluate(() => window.H5UI.get().settingsOpen), true, 'back from a group page returns to the group list');
       await page.waitForTimeout(300);
       await page.evaluate(() => history.back());

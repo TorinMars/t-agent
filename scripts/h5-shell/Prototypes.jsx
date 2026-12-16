@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AppBar from '@mui/material/AppBar';
 import Alert from '@mui/material/Alert';
 import Badge from '@mui/material/Badge';
@@ -33,10 +33,10 @@ import { alpha } from '@mui/material/styles';
 import { PulseBadge, api, errorText, named, t } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import './prototype-icons.mjs';
-import { NAV_WIDTH } from './nav-model.mjs';
+import { LayerSub, TopLayer } from './TopLayer.jsx';
 import { overlay } from './overlay.mjs';
 import TextField from './TextField.jsx';
-import { FadeThrough, TOUCH } from './theme.mjs';
+import { TOUCH } from './theme.mjs';
 import { BottomSheet } from './BottomSheet.jsx';
 import { DeviceFrame, useSize } from './PrototypeFrame.jsx';
 import { useScreenSwipe } from './PrototypeSwipe.jsx';
@@ -44,7 +44,7 @@ import { keyStep, neighbourOf, readKey, swipeAllowed, usesArrows } from './proto
 import { agoText, screensText, tf } from './prototype-words.mjs';
 import { CompareView } from './PrototypeCompare.jsx';
 import { ComparePicker, VersionsPanel } from './PrototypeVersions.jsx';
-import { useReducedMotion, usePageMotion, usePresence, pageIn } from './motion.mjs';
+import { useReducedMotion, usePresence } from './motion.mjs';
 import { useListMotion } from './list-motion.mjs';
 import { copyText } from './copy-text.mjs';
 import {
@@ -61,9 +61,7 @@ import { appTarget, clearAppTarget, isApp } from './store.mjs';
 // tells the page (a link to another screen, a click in comment mode) is read from `message` events that come from that iframe's window and from nothing else.
 // Nothing of a screen is ever put into this page's own DOM.
 
-// A phone page: from the top of the window to the bottom navigation, like the Learn page.
-const PHONE_ROOT = { top: 0, bottom: 'auto', height: 'calc(var(--h5-height, 100dvh) - var(--h5-bnav-space, 0px))', transform: 'translateZ(0)' };
-const PAPER = { backgroundImage: 'none', bgcolor: 'background.default' };
+// The page is a layer (TopLayer.jsx, "The layers" in docs/design/page-navigation.md): the list is its body and a prototype's viewer its sub-page.
 const LIST_POLL_MS = 15000;
 const SHEET_Z = 1400; // a bottom sheet over the full-screen dialog of the viewer (a Drawer is 1200, a Dialog 1300)
 const PANEL_WIDTH = 360;
@@ -111,7 +109,6 @@ function useSessions() {
 
 function Prototypes({ state, ui, shown, done }) {
   const phone = !state.wide;
-  usePageMotion(shown, 'h5-protos', done, { enabled: !phone }); // a phone's page is a MUI modal: FadeThrough does it
   const list = useList();
   const { sessions, reload: reloadSessions } = useSessions();
   const [view, setView] = useState({ id: '', screen: '' }); // the prototype open in the viewer
@@ -126,30 +123,12 @@ function Prototypes({ state, ui, shown, done }) {
   // What the viewer takes back first (the compare view, an older version) before Back or Escape closes it: it sets this to a function that returns true when it did.
   const stepBackRef = useRef(null);
   const backOrClose = useCallback(() => { if (stepBackRef.current && stepBackRef.current()) return; closeViewer(); }, [closeViewer]);
-  // The viewer of a computer fades in over the list when it is opened from it (not with the page, which fades itself).
-  const settled = useRef(false);
-  useLayoutEffect(() => {
-    const el = !phone && open && settled.current ? document.getElementById('h5-proto-viewer') : null;
-    if (el) pageIn(el, { scale: false });
-    settled.current = true;
-  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps -- a computer's viewer only
   useEffect(() => {
     ui.set({ protoViewer: open });
     ui.actions.closePrototypeViewer = () => backOrClose();
     return () => { ui.set({ protoViewer: false }); ui.actions.closePrototypeViewer = () => ui.set({ protoViewer: false }); };
   }, [open, backOrClose]); // eslint-disable-line react-hooks/exhaustive-deps -- ui is one object
   const closePage = () => ui.actions.closePrototypes();
-  // Escape on a computer: the open viewer closes, then the page (a menu, a dialog or a popover open on top takes the key first).
-  useEffect(() => {
-    if (phone || !shown) return undefined;
-    const onKey = event => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
-      if ([...document.body.children].some(el => el.classList && el.classList.contains('MuiModal-root') && !el.classList.contains('MuiModal-hidden'))) return;
-      if (open) backOrClose(); else closePage();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [phone, shown, open, backOrClose]); // eslint-disable-line react-hooks/exhaustive-deps
   const openMadeIn = session => {
     const key = sourceKeyOf(session.instance_id, state.sources);
     if (!key || !ui.actions.openTerminalLink) { ui.notify(t('That session is not available here'), 'warning'); return; }
@@ -160,20 +139,16 @@ function Prototypes({ state, ui, shown, done }) {
   const viewer = open ? (
     <Viewer key={view.id} id={view.id} startScreen={view.screen} ui={ui} state={state} phone={phone} sessions={sessions} reloadSessions={reloadSessions} onClose={closeViewer} onMadeIn={openMadeIn} stepBackRef={stepBackRef} />
   ) : null;
-  if (phone) {
-    return (
-      <>
-        <Dialog id="h5-protos" data-surface="prototypes" open={shown} fullScreen onClose={closePage} aria-label={t('Prototypes')} sx={PHONE_ROOT} slots={{ transition: FadeThrough }} slotProps={{ transition: { onExited: done }, paper: { sx: PAPER } }}>{listPage}</Dialog>
-        {open ? <Dialog id="h5-proto-viewer" data-surface="prototypes:viewer" open={shown} fullScreen onClose={backOrClose} aria-label={t('Prototype')} slotProps={{ paper: { sx: PAPER } }}>{viewer}</Dialog> : null}
-      </>
-    );
-  }
+  // The viewer is the layer's sub-page (LayerSub): it slides in over the list inside the sheet, and keeps what it showed while it slides out again.
+  const lastViewer = useRef(null);
+  if (viewer) lastViewer.current = viewer;
+  const sub = (
+    <LayerSub id="h5-proto-viewer" surface="prototypes:viewer" open={open} label={t('Prototype')} onExited={() => { lastViewer.current = null; }}>{lastViewer.current}</LayerSub>
+  );
   return (
-    <Box id="h5-protos" data-surface="prototypes" role="region" aria-label={t('Prototypes')} data-layout="wide"
-      sx={{ position: 'fixed', top: 0, right: 0, bottom: 0, left: NAV_WIDTH, zIndex: 1255, display: 'flex', flexDirection: 'column', bgcolor: 'background.default', color: 'text.primary' }}>
+    <TopLayer id="h5-protos" surface="prototypes" open={shown} wide={!phone} onClose={closePage} onStep={open ? backOrClose : undefined} onExited={done} title={t('Prototypes')} titleId="h5-protos-title" closeId="h5-protos-close" sub={sub}>
       {listPage}
-      {open ? <Box id="h5-proto-viewer" data-surface="prototypes:viewer" sx={{ position: 'absolute', inset: 0, zIndex: 2, display: 'flex', flexDirection: 'column', bgcolor: 'background.default' }}>{viewer}</Box> : null}
-    </Box>
+    </TopLayer>
   );
 }
 
@@ -186,12 +161,6 @@ function ProtoList({ ui, state, list, sessions, phone, onOpen, onClose, onMadeIn
   const engines = Array.isArray(state.sources) ? state.sources.filter(source => source && source.label !== undefined).length : 0;
   return (
     <>
-      <AppBar position="static" color="inherit" elevation={0} sx={{ backgroundImage: overlay(1), borderBottom: 1, borderColor: 'divider', flex: '0 0 auto' }}>
-        <Toolbar sx={{ gap: 1, minHeight: phone ? 56 : 48, [TOUCH]: { minHeight: 56 } }}>
-          <IconButton id="h5-protos-close" edge="start" onClick={onClose} {...named(phone ? t('Back') : t('Close'))}><Icon name={phone ? 'back' : 'close'} size={22} /></IconButton>
-          <Typography id="h5-protos-title" variant="h6" component="h1" noWrap sx={{ flex: 1 }}>{t('Prototypes')}</Typography>
-        </Toolbar>
-      </AppBar>
       <Box id="h5-protos-scroll" sx={{ flex: '1 1 auto', overflowY: 'auto', WebkitOverflowScrolling: 'touch' }}>
         <Box sx={{ maxWidth: 720, mx: 'auto', py: 1 }}>
           {error ? (

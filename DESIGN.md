@@ -504,3 +504,4 @@ One line per release, added by `scripts/release.js`. Older notes are in `git log
 > v2.265.0 The handle's fan buttons can be chosen (Customize buttons, shared by all devices) and the resting handle fades after 3 seconds (option Fade when idle)
 > v2.265.1 Mind maps layer fills the width right of the rail on a computer and refits on a window resize; a session made from the handle's fan replaces the current one in Recent
 > v2.265.2 Links in mind map node text are clickable (markdown links and web addresses); a new session without a name is called <task name> <date>
+> v2.265.3 Mind map topic text renders inline markdown (bold, italic, strikethrough, code, links)

@@ -304,13 +304,14 @@ function createBrowserGroup(h) {
     return [`${n} more tab${n === 1 ? '' : 's'} in a T-Agent group ${n === 1 ? 'is' : 'are'} not under T-Agent's control (the person may have moved ${n === 1 ? 'it' : 'them'}): ${shown}${n > 10 ? ` … and ${n - 10} more` : ''}`];
   }
 
-  // Tabs T-Agent let go of in the last 10 minutes because the person used them ("Tab ownership" in docs/design/browser-extension.md): they are not
-  // in the list above and commands on them answer TAB_RELEASED.
+  // Tabs T-Agent let go of in the last 10 minutes because the person took control of them (the cover's button, extension 1.6.0) or used them (an older
+  // extension) ("Tab ownership" and "Cover and Take control" in docs/design/browser-extension.md): they are not in the list above and commands on
+  // them answer TAB_RELEASED.
   function releasedLines(list) {
     if (!Array.isArray(list) || !list.length) return [];
     const n = list.length;
     const shown = list.map(tab => `${tab.tab_id} ${tab.url_host || '-'} (${tab.how || '?'}, ${Number.isFinite(tab.ago_s) ? tab.ago_s : '?'}s ago)`).join(', ');
-    return [`${n} tab${n === 1 ? ' was' : 's were'} released because the person used ${n === 1 ? 'it' : 'them'}: ${shown}`];
+    return [`${n} tab${n === 1 ? ' was' : 's were'} released because the person took control of ${n === 1 ? 'it' : 'them'} or used ${n === 1 ? 'it' : 'them'}: ${shown}`];
   }
 
   // A recent event of the status: `tab.used tab 861457501 how=activated host=passwords.google.com since_command=2300ms`.
@@ -392,6 +393,10 @@ function createBrowserGroup(h) {
       lines.push(`  connected since ${when(active.connected_at)} · paired ${when(active.created_at)}${Number.isFinite(active.methods) ? ` · ${active.methods} methods` : ''}`);
       if (answer.extension_version && active.version && olderVersion(active.version, answer.extension_version)) {
         lines.push(`  T-Agent has extension ${answer.extension_version}: it reloads itself from 1.0.5 on; reload it once in chrome://extensions if it stays at ${active.version}`);
+      }
+      // An extension before 1.6.0 has no cover: the person's use of a tab still releases it ("Cover and Take control" in docs/design/browser-extension.md).
+      if (Array.isArray(active.features) && active.features.length && !active.features.includes('tab.cover')) {
+        lines.push(`  This extension has no tab cover (it needs extension 1.6.0 or newer): a tab the person uses is still let go of (TAB_RELEASED). Reload the extension in chrome://extensions`);
       }
     } else lines.push('No browser is connected.');
     for (const browser of browsers.filter(item => !item.active)) {

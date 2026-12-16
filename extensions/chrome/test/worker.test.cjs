@@ -272,7 +272,7 @@ test('worker protocol, tab policy and capture lifecycle without network', {
       }
     });
     assert.equal(socket.messages.at(-1).error.code, 'TAB_NOT_ALLOWED');
-    assert.equal(injections.length, 0);
+    assert.equal(injections.filter(i => i.func.name !== 'paintCover').length, 0, 'no page is read (the cover of a handed tab is T-Agent\'s own script)');
     await assert.rejects(dispatch('page.snapshot', {
       tab_id: 13
     }), /TAB_NOT_SCRIPTABLE/);
@@ -706,7 +706,7 @@ test('worker protocol, tab policy and capture lifecycle without network', {
       assert.equal((await dispatch('tabs.reveal', { origin: 'http://127.0.0.1:3000' })).tab_id, 32, 'the front tab first');
       assert.deepEqual(await dispatch('tabs.reveal', { origin: 'http://localhost:4000' }), { focused: false });
       for (const origin of ['http://127.0.0.1:3000/', 'file:///tmp', 'chrome://settings', 42, undefined]) await assert.rejects(dispatch('tabs.reveal', { origin }), /BAD_PARAMS/);
-      assert.equal(injections.filter(i => [31, 32, 33].includes(i.target?.tabId)).length, 0, 'no page is read');
+      assert.equal(injections.filter(i => [31, 32, 33].includes(i.target?.tabId) && i.func.name !== 'paintCover').length, 0, 'no page is read');
     } finally {
       chrome.windows.update = realUpdate;
       for (const id of [31, 32, 33, 34]) tabs.delete(id);

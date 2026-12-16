@@ -46,9 +46,14 @@ Focus and lifetime
     the others work on a background tab), so nothing you do takes their focus.
   - Your tabs close by themselves 2 minutes after your turn ends (if you did not use them since), when your terminal
     closes, or after 30 minutes unused. Use open --keep for a page the person should find afterwards.
-  - A tab the person clicks, types in or brings to the front becomes theirs: it leaves the group and you can no
-    longer use it (TAB_RELEASED, which says how and when; TAB_NOT_ALLOWED with an older extension). "tabs" lists the
-    tabs let go of in the last 10 minutes. Open the page again (the login is shared), or ask them to hand that tab over.
+  - The person cannot take a tab away from you by using it: a tab you control (one you opened, or one they handed
+    over) carries a cover that keeps their clicks, keys and scrolling from reaching the page while you work, and
+    showing the page is not a release. Your own commands (click, type, press, scroll, shot, eval) work as always.
+    The tab becomes theirs only when they press "Take control" on the cover, or drag the tab out of the T-Agent
+    group (or press Take back in the side panel). Then you can no longer use it (TAB_RELEASED, which says how and
+    when; TAB_NOT_ALLOWED and the old automatic release with an extension before 1.6.0: "status" says so). "tabs"
+    lists the tabs let go of in the last 10 minutes. Open the page again (the login is shared), or ask them to hand
+    that tab over.
   - If Chrome replaces a tab's number (a prerendered page, a discarded tab coming back), T-Agent follows it: the tab
     stays yours under its new number. Take it from "tabs" when --tab says TAB_NOT_FOUND.
   - Close the tabs you opened when you are done; the rest close by themselves.
@@ -424,7 +429,7 @@ const MEANINGS = {
   TAB_NOT_ALLOWED: [2, 'Not a T-Agent tab (help tabs)'],
   TAB_NOT_SCRIPTABLE: [2, 'chrome:// pages, the Chrome Web Store and extension pages cannot be driven'],
   TAB_NOT_FOUND: [3, 'The tab number is gone'],
-  TAB_RELEASED: [1, 'The person used this tab, so T-Agent let go of it (help tabs)'],
+  TAB_RELEASED: [1, 'The person took control of this tab (or used it), so T-Agent let go of it (help tabs)'],
   TAB_AMBIGUOUS: [1, 'Several T-Agent tabs are open and no tab was named'],
   TAB_NOT_CLOSED: [1, 'The page stayed open after close (it may ask to confirm leaving)'],
   REF_NOT_FOUND: [3, 'The ref is stale: the page changed since the last snapshot'],

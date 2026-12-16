@@ -206,7 +206,7 @@ test('page actions of extension 1.0.8 in local headless Chromium', { timeout: 12
     const marked = await ok('page.screenshot', { tab_id: tabId, annotate: true });
     assert(marked.annotated > 5, `annotated ${marked.annotated}`);
     assert.notEqual(marked.data_base64, plain.data_base64, 'the labels are in the picture');
-    assert.equal(await evaluate('document.querySelector("[data-tagent-overlay]")'), null, 'the overlay is gone');
+    assert.equal(await evaluate('document.querySelector("[data-tagent-overlay=\\"\\"]")'), null, 'the annotation overlay is gone (the cover of a handed tab is not one)');
     assert.equal((await cmd('page.screenshot', { tab_id: tabId, zoom: { x: 0, y: 0, w: 0, h: 5 } })).error.code, 'BAD_PARAMS');
   });
 

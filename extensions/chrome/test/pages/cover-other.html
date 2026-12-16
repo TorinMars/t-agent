@@ -1,0 +1,7 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Other page</title></head>
+<body style="margin:0;height:2000px"><button id="o" style="position:absolute;left:40px;top:40px;width:200px;height:60px">Other</button>
+<script>
+  window.__seen = [];
+  document.addEventListener('click', e => window.__seen.push([e.type, e.isTrusted]), true);
+  document.addEventListener('pointerdown', e => window.__seen.push([e.type, e.isTrusted]), true);
+</script></body></html>

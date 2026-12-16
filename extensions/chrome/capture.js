@@ -13,9 +13,17 @@ export function takeDialogs(id) {
   dialogs.delete(id);
   return list || [];
 }
-export const cdp = (id, method, params = {}) => chrome.debugger.sendCommand({
+const send = (id, method, params) => chrome.debugger.sendCommand({
   tabId: id
 }, method, params);
+// The input commands of T-Agent (Input.dispatchMouseEvent, Input.dispatchKeyEvent, Input.insertText, ...) run inside the hook background.js sets: it opens
+// the cover's "agent window" in the tab before the first one and closes it a moment after the last one ("Cover and Take control" in
+// docs/design/browser-extension.md), so the cover stops the person's input and not T-Agent's own.
+let inputHook = null;
+export function setInputHook(fn) {
+  inputHook = fn;
+}
+export const cdp = (id, method, params = {}) => inputHook && /^Input\./.test(method) ? inputHook(id, () => send(id, method, params)) : send(id, method, params);
 let emit = () => {},
   onPage = () => {};
 export function setCaptureEmitter(fn) {

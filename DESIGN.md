@@ -499,3 +499,4 @@ One line per release, added by `scripts/release.js`. Older notes are in `git log
 > v2.261.30 Input box is as high as three terminal rows (the height of Claude's own prompt box); multi-column view removed, step 3: dead code, icons, old Mind maps split mode and the docs (page-shell-and-columns.md is now page-shell.md)
 > v2.262.0 The engine proxy can carry the whole computer: a system proxy mode and a TUN mode (the computer's VPN) on macOS, with the TUN core run from a root-owned, hash-checked copy
 > v2.262.1 Fix the TUN preparation test on Linux: the script's tool paths can be passed in
+> v2.263.0 Paste an image into the text box to upload it and fill in its link; the handle's long-press fan has a New session button in place of Upload

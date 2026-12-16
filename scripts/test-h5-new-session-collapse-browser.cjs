@@ -3,6 +3,7 @@
 // cannot be used while it is open: a tap on a task row only closes the dialog (it collapses nothing and selects nothing). A name typed into a dialog that was
 // closed is not kept, a Claude list that arrives after its dialog was closed does not replace the choices of a dialog opened again, the "+" of a collapsed task
 // expands it, and the rename field still goes away with its task. Every case runs on a fresh page and all of them are reported.
+const TODAY = (() => { const now = new Date(); const two = value => String(value).padStart(2, '0'); return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`; })(); // a session made without a name is called "<task> <today>"
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -143,7 +144,7 @@ const CASES = [
     await t.press(t.choices.filter({ hasText: 'New Terminal' }));
     await t.gone('after New Terminal');
     await t.shown('Remote one');
-    assert.deepEqual(t.server.posts, [['/api/remote-servers/7/tasks/1/terminals', {}]], 'on the remote service, not Alpha (id 1 too)');
+    assert.deepEqual(t.server.posts, [['/api/remote-servers/7/tasks/1/terminals', { title: `Remote one ${TODAY}` }]], 'on the remote service, not Alpha (id 1 too)');
   }],
   ['a Claude list that arrives after its dialog was closed does not replace a dialog opened again', async t => {
     let release;

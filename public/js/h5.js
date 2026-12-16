@@ -2175,7 +2175,7 @@
     const owner = menu && menu.rename ? menu.rename.task : null;
     if (owner != null && (ref === null || ref === owner)) closeTerminalMenu();
   }
-  // The typed name, as the server will keep it (an empty name: the default "Terminal N" / "Claude N").
+  // The typed name, as the server will keep it (an empty name: `ui.sessionName.defaultName` of the task in `startSession`, else the server's "Terminal N" / "Claude N").
   const takeName = () => newName.replace(/\s+/g, ' ').trim();
   // items: [label, run, kind, create, quick, disabled, look]; kind 'danger' is drawn as a warning, 'raw' is a name that is not translated; create: Enter in the name field runs it;
   // quick: the item is a choice of the keyboard list (`pick` in the state), and Enter on it runs `quick` instead of `run`; look (the New session dialog only):
@@ -2687,7 +2687,9 @@
   function showSessionMenu(sub, items, { same = false, chips = false } = {}) {
     const hit = resolveRef(menuTask);
     if (!same) menuList += 1;
-    const extra = { sub, taskTitle: hit ? hit.item.title : '', service: hit ? serviceOf(hit.from) : null, busy: false, error: '', startCommand: startCommandState(hit ? hit.from : source), list: menuList, backend: chips ? chosenBackend() : null };
+    // defaultName: the name a session made now gets when none is typed (the field's hint); none for the notebook list (its name is a file name) and for a task without a name.
+    const defaultName = sub === 'Shell notebook' || !hit ? '' : ui.sessionName.defaultName(hit.item.title);
+    const extra = { sub, taskTitle: hit ? hit.item.title : '', defaultName, service: hit ? serviceOf(hit.from) : null, busy: false, error: '', startCommand: startCommandState(hit ? hit.from : source), list: menuList, backend: chips ? chosenBackend() : null };
     showMenu(tr(sub || 'New session'), items, { naming: true, extra });
   }
   // Whether the task's Engine can persist a start command (capability `terminal:start-command`; this machine always can): { on, note }. An older Engine
@@ -2745,7 +2747,9 @@
   async function startSession(options) {
     const menu = ui.get().menu;
     if (!menu || !menu.naming || menu.busy) return;
-    const title = takeName();
+    // No name typed: a new session is named "<task name> <date>" ("The default name of a new session" in docs/design/page-task-list.md); the server keeps it like a typed name. An earlier session continued, a fork and a notebook keep their own names.
+    const taskHit = resolveRef(menuTask);
+    const title = takeName() || (ui.sessionName.takesDefault(options) ? ui.sessionName.defaultName(taskHit ? taskHit.item.title : '') : '');
     const command = options.agent ? '' : newCommand.trim(); // only a plain terminal runs an initial command
     const run = (creating += 1);
     const patchMenu = patch => ui.set(state => ({ menu: state.menu && { ...state.menu, ...patch } }));

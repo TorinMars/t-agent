@@ -18,6 +18,7 @@ const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
 const CHOICES = ['Claude session', 'New Terminal', 'Shell notebook'];
+const TODAY = (() => { const now = new Date(); const two = value => String(value).padStart(2, '0'); return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`; })(); // a session made without a name is called "<task> <today>"
 const TASKS = [{ id: 1, title: 'Alpha', status: 'doing' }, { id: 2, title: 'Beta', status: 'doing' }];
 const SHORT = { timeout: 2000 };
 
@@ -138,7 +139,7 @@ async function openPage(browser, apple) {
       assert.equal((await highlighted()).active, (await highlighted()).on[0], `${label}: aria-activedescendant names the highlighted option`);
       const sentBefore = await page.evaluate(() => window.sent.length);
       await page.keyboard.press('Enter');
-      await created({ agent: 'claude' }, 'Enter makes a new Claude session with the default name');
+      await created({ agent: 'claude', title: `Alpha ${TODAY}` }, 'Enter makes a new Claude session with the default name');
       assert.deepEqual(await page.evaluate(n => window.sent.slice(n).filter(data => data.includes('\r')), sentBefore), [], `${label}: the Enter is not sent to the terminal`);
 
       // A held key opens it once: a repeat with the dialog closed opens nothing (and is still kept from the browser).
@@ -158,7 +159,7 @@ async function openPage(browser, apple) {
       assert.deepEqual((await highlighted()).text, ['Claude sessionDeepSeek'], `${label}: Claude session stays highlighted and wears the tag`);
       assert.equal(await activeId(), 'h5-new-name-input', `${label}: the focus stays in the field`);
       await page.keyboard.press('Enter');
-      await created({ agent: 'claude', backend: 'deepseek' }, 'Right then Enter makes a new Claude session on DeepSeek');
+      await created({ agent: 'claude', backend: 'deepseek', title: `Alpha ${TODAY}` }, 'Right then Enter makes a new Claude session on DeepSeek');
       // The chip is remembered after a create: the next opening would start on DeepSeek; back to Official for the rest of the flow.
       await page.evaluate(() => window.TAPageState.store.removeItem('new-session-backend'));
 
@@ -263,7 +264,7 @@ async function openPage(browser, apple) {
       assert.equal(await page.locator('#h5-new-session-keys').count(), 0, `${label}: no keyboard hint in a sub-list`);
       await nameField.focus();
       await page.keyboard.press('Enter');
-      await created({ agent: 'claude' }, 'Enter in the sub-list runs New Claude session');
+      await created({ agent: 'claude', title: `Alpha ${TODAY}` }, 'Enter in the sub-list runs New Claude session');
 
       // Another dialog open (New task): the key opens nothing and is left alone.
       await page.locator('#h5-add-task').click();

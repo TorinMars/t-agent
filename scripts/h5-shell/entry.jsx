@@ -21,6 +21,7 @@ import { orderDevices } from './device-order.mjs';
 import { trackWaiting } from './waiting.mjs';
 import { createUploadQueue, imageFilesOf } from './upload-model.mjs';
 import { AGENTS, BACKENDS, CHOICES, backendOf, createOptions, failureText, keyMissingBackend, pairRuns, resumeOptions } from './agent-backend.mjs';
+import { defaultSessionName, sessionName, takesDefault } from './session-default-name.mjs';
 import { CHOICE_KEY, choiceOf, choiceStep, rowBackend, rowCaption, rowRuns, resumeRuns, stepChoice } from './new-session-backend.mjs';
 import { RECENT_MAX, editRecent, noteRecent, parseRecent, pruneRecent, recentKey, replacedEntry } from './recent-sessions.mjs';
 import { startAppsRecent } from './apps-recent.mjs';
@@ -64,6 +65,8 @@ ui.recent = { max: RECENT_MAX, key: recentKey, note: noteRecent, prune: pruneRec
 // Claude sessions on another backend (agent-backend.mjs, new-session-backend.mjs; "Agent backends" in docs/design/agent-backends.md), for h5.js: the New session chips and rows,
 // the create and resume bodies, the refusals.
 ui.backend = { AGENTS, BACKENDS, CHOICES, CHOICE_KEY, backendOf, choiceOf, choiceStep, createOptions, failureText, keyMissingBackend, pairRuns, readChoice: () => choiceOf(readShared(CHOICE_KEY)), resumeOptions, resumeRuns, rowBackend, rowCaption, rowRuns, stepChoice, writeChoice: choice => writeShared(CHOICE_KEY, choice) };
+// The default name of a new session (session-default-name.mjs; "The default name of a new session" in docs/design/page-task-list.md), for h5.js `startSession` and the New session dialog's hint.
+ui.sessionName = { defaultName: defaultSessionName, pick: sessionName, takesDefault };
 let notices = 0;
 // A notice of the page ("In-app notices" in docs/design/toast.md). `ui.notify(message, type, options)` is FEEDBACK by default (the answer to what the person
 // just did): a capsule. With `options.event` ({ title, kind, time, open }) it is an EVENT (something that happened elsewhere): a banner on a phone, a

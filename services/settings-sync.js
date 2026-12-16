@@ -286,7 +286,7 @@ function createSettingsSync(options) {
     // A group merged per entry (`ahead`): when this device holds an entry that the peer's value lacks or has older, the merge is a new version of
     // its own, so it goes back to the peer (and on) instead of waiting for the next local change.
     let ahead = false;
-    if (!restamp && value !== null && typeof byKey.get(key).ahead === 'function') {
+    if (!restamp && typeof byKey.get(key).ahead === 'function') {
       try { ahead = Boolean(byKey.get(key).ahead(owner(), value)); } catch { ahead = false; }
     }
     const meta = readMeta();
@@ -697,8 +697,9 @@ function defaultRegistry({ db, sessionSecret }) {
     // peer is a no-op. The phone fetches the merged rules from its engine.
     entry('android-skip-rules', () => require('./android-skip-rules')),
     // The subscription of the Android app's VPN (services/vpn.js): the address and the update interval, encrypted like the translator's keys. The newer value wins
-    // as a whole; each engine fetches the profile on its own, so the profile is not in it.
-    entry('vpn', () => require('./vpn'), { secret: true }),
+    // as a whole, except the added subscriptions, which are merged per entry (newest edit wins, a deletion is a tombstone; an engine that holds a newer entry sends
+    // the merge back: `aheadOfSync`); each engine fetches the profile on its own, so the profile is not in it.
+    entry('vpn', () => require('./vpn'), { secret: true, aheadName: 'aheadOfSync' }),
     // The agent reports (services/agent-reports.js, `tcli report`): problems with T-Agent and missing features that agents report from any engine. The whole
     // set travels as one value and is merged per report on import (newest wins, a removal beats an older edit); a null from a peer is a no-op.
     entry('agent-reports', () => require('./agent-reports'), { aheadName: 'aheadOfSync' }),

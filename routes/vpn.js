@@ -7,6 +7,11 @@
 //     POST   /refresh     fetch the profile now (the answer is the same as GET /config; a failed fetch is in profile.error)
 //     POST   /token       a new token for the profile address of another Clash app: { token, created_at } (shown once; the old token stops working)
 //     DELETE /token       removes the token
+//     GET    /subscriptions           { subscriptions: [{ id, name, default, has_url, hint, update_hours, profile: { updated_at, proxies, groups, error } }], max }: the default first
+//     POST   /subscriptions       { name, url, update_hours? } -> the new subscription's view (VPN_SUBSCRIPTION_LIMIT 409 at 20, VPN_SUBSCRIPTION_NAME_INVALID, VPN_URL_INVALID)
+//     PUT    /subscriptions/:id   { name?, url?, update_hours? } -> the view (the default cannot be renamed: 409 VPN_SUBSCRIPTION_DEFAULT; 404 VPN_SUBSCRIPTION_NOT_FOUND)
+//     DELETE /subscriptions/:id   -> the list (the default cannot be deleted: 409 VPN_SUBSCRIPTION_DEFAULT)
+//     POST   /subscriptions/:id/refresh   fetch that subscription now -> its view ("Several subscriptions" in docs/design/android-vpn.md)
 //   The address and the profile never go to the page; `apps` is { mode, count } (the list itself is edited on the phone: createVpnAppsRouter below).
 //   createVpnProfileRouter, mounted at /api/android-app/vpn-profile BEFORE the login gate of server.js (it does its own checks):
 //     GET ?token=<64 hex>   the profile of this engine, for a Clash app that was given this address
@@ -38,6 +43,12 @@ function createVpnRouter({ service = defaultService, requireAuth = require('../m
   router.post('/refresh', (req, res) => respond(res, () => vpn().refresh(owner(req))));
   router.post('/token', (req, res) => respond(res, () => vpn().makeToken(owner(req))));
   router.delete('/token', (req, res) => respond(res, () => vpn().removeToken(owner(req))));
+  // The subscriptions of the shared list. The answers carry a hint of each address (its scheme, host and last 4 characters), never the address.
+  router.get('/subscriptions', (req, res) => respond(res, () => vpn().list(owner(req))));
+  router.post('/subscriptions', (req, res) => respond(res, () => vpn().addSubscription(owner(req), req.body)));
+  router.put('/subscriptions/:id', (req, res) => respond(res, () => vpn().updateSubscription(owner(req), String(req.params.id), req.body)));
+  router.delete('/subscriptions/:id', (req, res) => respond(res, () => vpn().removeSubscription(owner(req), String(req.params.id))));
+  router.post('/subscriptions/:id/refresh', (req, res) => respond(res, () => vpn().refreshSubscription(owner(req), String(req.params.id))));
   router.use((error, req, res, next) => { // a body the JSON parser refused
     if (error && error.type) return sendError(res, new VpnError('VPN_INVALID_REQUEST', 'Invalid JSON body'));
     return next(error);

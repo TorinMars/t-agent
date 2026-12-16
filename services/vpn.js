@@ -4,11 +4,12 @@
 // services/settings-sync.js (group `vpn`, encrypted in transit). Each engine fetches the profile itself from that address and keeps its own copy (`vpn_profile_v1:<owner>`,
 // a cache, never synced); the Android app, and any other Clash app that is given the profile address, fetch the profile from their engine.
 //
-// - The stored value: { subscription_url, update_hours?, hours_set?, apps, engine_core? } (update_hours: 0 = manual, 1 (default), 6, 12, 24 or 48, kept only
+// - The stored value: { subscription_url, update_hours?, hours_set?, apps, engine_core?, subscriptions?, subscriptions_gone? } (subscription_url is the DEFAULT subscription;
+//   `subscriptions` are the added ones and `subscriptions_gone` the tombstones of deleted ones, merged per id by the sync: "Several subscriptions" in docs/design/android-vpn.md;update_hours: 0 = manual, 1 (default), 6, 12, 24 or 48, kept only
 //   once the person chose one, so a person who never chose follows the default; hours_set: true marks a chosen 24, which older engines wrote as the default; apps: { mode: 'all' | 'allow' |
 //   'deny', packages }, the apps the VPN carries, chosen on the phone and sent to the engine, so every device has the same choice; engine_core: false while the
 //   switch "Test nodes and download rule sets on the main engine" is off, absent while it is on, the default: docs/design/vpn-engine-core.md).
-// - The cache: { url_hash, text, sha256, content_key, updated_at, checked_at, proxies, groups, error, changes } (encrypted: the profile holds the keys of the proxies). `updated_at` is the
+// - The cache (`vpn_profile_v1:<owner>` for the default, `vpn_profile_v1:<owner>:<id>` for an added subscription): { url_hash, text, sha256, content_key, updated_at, checked_at, proxies, groups, error, changes } (encrypted: the profile holds the keys of the proxies). `updated_at` is the
 //   time of the last good fetch, `checked_at` of the last attempt, `error` the last failure ({ message, at }) or null. A cache made for another address is ignored.
 //   `changes` is the last 20 changes of the content (`summarizeChange`: which sections changed and counts, never a name, a server or a key; "What changed" in
 //   docs/design/android-vpn.md).
@@ -51,6 +52,20 @@ const MAX_APPS = 500;
 const PACKAGE = /^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+$/;
 const DEFAULT_APPS = Object.freeze({ mode: 'all', packages: Object.freeze([]) });
 const USER_AGENT = 'clash.meta';
+// Several subscriptions ("Several subscriptions" in docs/design/android-vpn.md): the single `subscription_url` of the value is the DEFAULT subscription (id `default`, name
+// "Default": the one the Android app and the twin core use); the others are `subscriptions` entries { id, name, url, update_hours?, hours_set?, at, by } and, for a deleted
+// one, `subscriptions_gone[id]` = { at, by } (a tombstone). The two lists are merged per entry id by the settings sync (`mergeSubscriptions`).
+const DEFAULT_ID = 'default';
+const DEFAULT_NAME = 'Default';
+const SUB_ID = /^[a-z0-9][a-z0-9-]{1,23}$/;
+const INSTANCE_ID = /^[A-Za-z0-9-]{1,64}$/;
+const SUB = Object.freeze({
+  max: 20, // the default and the added ones together, when a person adds one
+  maxSynced: 50, // what a value from a peer may hold (two devices may add at the same time)
+  nameChars: 60,
+  goneMax: 100,
+  goneMaxAgeMs: 90 * 24 * 3600_000,
+});
 
 class VpnError extends Error {
   constructor(code, message, statusCode = 400) { super(message); this.name = 'VpnError'; this.code = code; this.statusCode = statusCode; }
@@ -58,6 +73,7 @@ class VpnError extends Error {
 
 const stateKey = owner => `vpn:${owner}`;
 const cacheKey = owner => `vpn_profile_v1:${owner}`;
+const subCacheKey = (owner, id) => `vpn_profile_v1:${owner}:${id}`;
 const tokenKey = owner => `vpn_token_v1:${owner}`;
 const sha256 = value => crypto.createHash('sha256').update(value).digest('hex');
 const isObject = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -117,6 +133,66 @@ function checkHours(value) {
   if (typeof hours !== 'number' || !UPDATE_HOURS.includes(hours)) throw new VpnError('VPN_HOURS_INVALID', 'Update every must be 1, 6, 12, 24 or 48 hours, or 0 for manual updates');
   return hours;
 }
+
+// ---- The subscriptions ----
+// The checked name of a subscription: free text on one line, 1 to SUB.nameChars characters. Throws VpnError VPN_SUBSCRIPTION_NAME_INVALID.
+function checkName(value) {
+  const text = typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '';
+  if (!text) throw new VpnError('VPN_SUBSCRIPTION_NAME_INVALID', 'Enter a name for the subscription');
+  if ([...text].length > SUB.nameChars) throw new VpnError('VPN_SUBSCRIPTION_NAME_INVALID', `The name is too long (at most ${SUB.nameChars} characters)`);
+  if (/[\x00-\x1f\x7f]/.test(text)) throw new VpnError('VPN_SUBSCRIPTION_NAME_INVALID', 'The name contains invalid characters');
+  return text;
+}
+const byOf = value => (typeof value === 'string' && INSTANCE_ID.test(value) ? value : '');
+// One stored or synced entry, cleaned; null when it is not a valid entry.
+function cleanSub(raw) {
+  if (!isObject(raw) || typeof raw.id !== 'string' || !SUB_ID.test(raw.id) || raw.id === DEFAULT_ID) return null;
+  if (!Number.isSafeInteger(raw.at) || raw.at < 0) return null;
+  let name;
+  let url;
+  try { name = checkName(raw.name); url = checkUrl(raw.url); } catch { return null; }
+  const hours = hoursOf(raw);
+  return { id: raw.id, name, url, ...(hours.hours_chosen ? { update_hours: hours.update_hours, ...(hours.update_hours === LEGACY_DEFAULT_HOURS ? { hours_set: true } : {}) } : {}), at: raw.at, by: byOf(raw.by) };
+}
+// The lists of a value, or null when a list is damaged: { subscriptions: [entry] sorted by id, gone: { id: { at, by } } }.
+function cleanSubscriptions(rawList, rawGone, { limit = SUB.maxSynced } = {}) {
+  if (rawList !== undefined && !Array.isArray(rawList)) return null;
+  if (rawGone !== undefined && !isObject(rawGone)) return null;
+  const list = rawList || [];
+  if (list.length > limit) return null;
+  const seen = new Map();
+  for (const raw of list) {
+    const entry = cleanSub(raw);
+    if (!entry) return null;
+    if (!seen.has(entry.id) || subNewer(entry, seen.get(entry.id))) seen.set(entry.id, entry);
+  }
+  const gone = {};
+  for (const [id, mark] of Object.entries(rawGone || {})) {
+    if (!SUB_ID.test(id) || id === DEFAULT_ID || !isObject(mark) || !Number.isSafeInteger(mark.at) || mark.at < 0) return null;
+    gone[id] = { at: mark.at, by: byOf(mark.by) };
+  }
+  return { subscriptions: [...seen.values()].sort((a, b) => (a.id < b.id ? -1 : 1)), gone };
+}
+// Whether a beats b (b may be missing): the later `at`, a tie goes to the greater `by`.
+const subNewer = (a, b) => !b || a.at > b.at || (a.at === b.at && String(a.by) > String(b.by));
+// The two sets merged per entry id. The newest edit of an entry wins; an entry that only one side has is kept (an add is never lost); a deleted entry leaves
+// a tombstone with a time, which wins over an entry that is not later than it, and loses to a later edit of the same entry. Tombstones older than
+// SUB.goneMaxAgeMs (and beyond SUB.goneMax) are dropped. Pure: both arguments and the result are { subscriptions, gone } as `cleanSubscriptions` makes them.
+function mergeSubscriptions(a, b, { now = Date.now() } = {}) {
+  const entries = new Map();
+  for (const entry of [...a.subscriptions, ...b.subscriptions]) if (subNewer(entry, entries.get(entry.id))) entries.set(entry.id, entry);
+  const gone = {};
+  for (const source of [a.gone, b.gone]) for (const [id, mark] of Object.entries(source)) if (subNewer(mark, gone[id])) gone[id] = mark;
+  for (const id of Object.keys(gone)) {
+    const entry = entries.get(id);
+    if (entry && entry.at > gone[id].at) delete gone[id]; // edited after the deletion: the entry stays
+    else if (entry) entries.delete(id); // a deletion that is not older than the entry wins
+  }
+  const cutoff = now - SUB.goneMaxAgeMs;
+  const kept = Object.entries(gone).filter(([, mark]) => mark.at >= cutoff).sort((x, y) => y[1].at - x[1].at).slice(0, SUB.goneMax);
+  return { subscriptions: [...entries.values()].sort((x, y) => (x.id < y.id ? -1 : 1)), gone: Object.fromEntries(kept.sort((x, y) => (x[0] < y[0] ? -1 : 1))) };
+}
+const sameSubscriptions = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 // ---- The profile ----
 // Reads a fetched profile: { proxies, groups } of a Clash profile, or throws VpnError VPN_NOT_CLASH. A Clash profile is a YAML (or JSON) map with
@@ -306,7 +382,9 @@ function fetchProfileDefault(address, { timeoutMs = LIMITS.timeoutMs, maxBytes =
 const inflightByDb = new WeakMap();
 // options: db, sessionSecret, now (a clock in ms), fetchProfile(address) -> { status, body }, settingChanged (the sync is told after a local change),
 // owner() (the login this engine's profile belongs to, for the timer and for the app's token), event(owner, topic) (tells the Android app that the
-// profile it fetches, `vpn-profile`, or the apps, `vpn-apps`, changed: services/engine-events.js; made after the save, here or by the sync).
+// profile it fetches, `vpn-profile`, or the apps, `vpn-apps`, changed: services/engine-events.js; made after the save, here or by the sync),
+// usedIds() (the ids of the added subscriptions that something on this computer uses now: the timer fetches those and the default; services/vpn-core.js's
+// engine proxy chooses one), newId() (a new subscription id), selfId() (the instance id of this engine, for the times of the entries).
 function createVpn({
   db = require('../db'),
   sessionSecret = require('../config').sessionSecret,
@@ -316,33 +394,51 @@ function createVpn({
   owner: ownerOf = () => require('./single-user').ensureSingleUser(db).login,
   log = console,
   event = (name, topic) => require('./engine-events').emit(topic, { owner: name }),
+  usedIds = () => {
+    try {
+      const setting = require('./vpn-core-proxy-setting').createProxySetting({ db }).read();
+      return setting.enabled && setting.subscription !== DEFAULT_ID ? [setting.subscription] : [];
+    } catch { return []; }
+  },
+  newId = () => crypto.randomBytes(5).toString('hex'),
+  selfId = () => {
+    try {
+      const row = db.prepare("SELECT value FROM engine_identity WHERE key = 'instance_id'").get();
+      return row && INSTANCE_ID.test(row.value) ? row.value : '';
+    } catch { return ''; }
+  },
 } = {}) {
   const tell = (name, topic) => { try { event(name, topic); } catch (error) { log.warn(`VPN: ${error && error.message}`); } };
-  // the fetch that is running for an owner and an address; shared by every service on the same database (the sync adapters make their own).
+  // the fetch that is running for an owner, a subscription and an address; shared by every service on the same database (the sync adapters make their own).
   if (!inflightByDb.has(db)) inflightByDb.set(db, new Map());
   const inflight = inflightByDb.get(db);
 
-  // The stored value, with defaults: { subscription_url ('' when none), update_hours, apps }. The row exists while there is an address or an apps choice.
+  // The stored value, with defaults: { subscription_url ('' when none), update_hours, apps, subscriptions, subscriptions_gone }. The row exists while there is an address, an apps choice or a subscription.
   const readValue = owner => {
     const value = syncStore.readState(db, stateKey(owner), sessionSecret);
-    if (!isObject(value)) return { subscription_url: '', ...hoursOf(null), apps: appsOf(null), engine_core: true };
+    if (!isObject(value)) return { subscription_url: '', ...hoursOf(null), apps: appsOf(null), engine_core: true, subscriptions: [], gone: {} };
+    const lists = cleanSubscriptions(value.subscriptions, value.subscriptions_gone, { limit: Infinity }) || { subscriptions: [], gone: {} };
     return {
       subscription_url: typeof value.subscription_url === 'string' ? value.subscription_url : '',
       ...hoursOf(value),
       apps: appsOf(value.apps),
       engine_core: value.engine_core !== false,
+      ...lists,
     };
   };
   // The stored value; `engine_core` is written only while it is off (the default is on), so a value without it is the value an older engine wrote. The same goes
   // for the interval: `update_hours` is written only once the person chose one (and `hours_set` beside a chosen 24), so a default follows later changes of the default.
+  // The lists of subscriptions are written only while they are not empty.
   const stored = value => ({
     subscription_url: value.subscription_url,
     ...(value.hours_chosen ? { update_hours: value.update_hours, ...(value.update_hours === LEGACY_DEFAULT_HOURS ? { hours_set: true } : {}) } : {}),
     apps: value.apps,
     ...(value.engine_core === false ? { engine_core: false } : {}),
+    ...(value.subscriptions.length ? { subscriptions: value.subscriptions } : {}),
+    ...(Object.keys(value.gone).length ? { subscriptions_gone: value.gone } : {}),
   });
   const writeValue = (owner, value) => {
-    const empty = !value.subscription_url && isDefaultApps(value.apps) && value.engine_core !== false;
+    const empty = !value.subscription_url && isDefaultApps(value.apps) && value.engine_core !== false && !value.subscriptions.length && !Object.keys(value.gone).length;
     syncStore.writeState(db, stateKey(owner), empty ? null : stored(value), sessionSecret);
   };
   // The subscription part, or null while there is no address.
@@ -350,13 +446,23 @@ function createVpn({
     const value = readValue(owner);
     return value.subscription_url ? value : null;
   };
-  const readCache = owner => {
-    const config = readConfig(owner);
-    const value = syncStore.readState(db, cacheKey(owner), sessionSecret);
-    if (!config || !isObject(value) || value.url_hash !== sha256(config.subscription_url)) return null; // made for another address: ignored
+  // One subscription as { id, name, url, update_hours, hours_chosen } (the default from the single address), or null.
+  const targetOf = (owner, id) => {
+    const value = readValue(owner);
+    if (id === DEFAULT_ID) return value.subscription_url ? { id, name: DEFAULT_NAME, url: value.subscription_url, update_hours: value.update_hours, hours_chosen: value.hours_chosen } : null;
+    const entry = value.subscriptions.find(item => item.id === id);
+    if (!entry) return null;
+    const hours = hoursOf(entry);
+    return { id, name: entry.name, url: entry.url, update_hours: hours.update_hours, hours_chosen: hours.hours_chosen };
+  };
+  // The cache of the default keeps its key (the Android flow and the twin read it); an added subscription has `:<id>` after it.
+  const readCache = (owner, id = DEFAULT_ID) => {
+    const config = targetOf(owner, id);
+    const value = id === DEFAULT_ID ? syncStore.readState(db, cacheKey(owner), sessionSecret) : syncStore.readState(db, subCacheKey(owner, id), sessionSecret);
+    if (!config || !isObject(value) || value.url_hash !== sha256(config.url)) return null; // made for another address: ignored
     return value;
   };
-  const writeCache = (owner, value) => syncStore.writeState(db, cacheKey(owner), value, sessionSecret);
+  const writeCache = (owner, id, value) => (id === DEFAULT_ID ? syncStore.writeState(db, cacheKey(owner), value, sessionSecret) : syncStore.writeState(db, subCacheKey(owner, id), value, sessionSecret));
 
   const tokenInfo = owner => {
     const value = syncStore.readState(db, tokenKey(owner));
@@ -391,15 +497,20 @@ function createVpn({
   };
 
   // ---- Fetching ----
-  // One fetch of the profile; the answer is kept (a failure keeps the last good copy and notes the error). Several callers share one fetch.
-  function refresh(owner, { force = false } = {}) {
-    const config = readConfig(owner);
-    if (!config) return Promise.reject(new VpnError('VPN_NO_SUBSCRIPTION', 'No subscription is set. Enter its address in the Android app: Settings › VPN.', 404));
-    const address = config.subscription_url;
-    const slot = `${owner}\0${sha256(address)}`; // a fetch for another address is another fetch
+  // One fetch of the profile of subscription `id`; the answer is kept (a failure keeps the last good copy and notes the error). Several callers share one fetch.
+  // Resolves when the cache is written (a new content of the default is told to the phone; the other subscriptions have no phone).
+  function fetchInto(owner, id, { force = false } = {}) {
+    const config = targetOf(owner, id);
+    if (!config) {
+      return Promise.reject(id === DEFAULT_ID
+        ? new VpnError('VPN_NO_SUBSCRIPTION', 'No subscription is set. Enter its address in the Android app: Settings › VPN.', 404)
+        : new VpnError('VPN_SUBSCRIPTION_NOT_FOUND', 'No such subscription', 404));
+    }
+    const address = config.url;
+    const slot = `${owner}\0${id}\0${sha256(address)}`; // a fetch for another address is another fetch
     if (inflight.has(slot)) return inflight.get(slot);
-    const before = readCache(owner);
-    if (force && before && now() - (before.checked_at || 0) < LIMITS.forceGapMs) return Promise.resolve(view(owner));
+    const before = readCache(owner, id);
+    if (force && before && now() - (before.checked_at || 0) < LIMITS.forceGapMs) return Promise.resolve();
     const run = (async () => {
       let result = null;
       let failure = null;
@@ -414,10 +525,10 @@ function createVpn({
         failure = error instanceof VpnError ? error : new VpnError('VPN_FETCH_FAILED', 'The subscription address could not be reached', 502);
       }
       // The address may have changed while the fetch ran: the result is then for an address that is no longer set.
-      const current = readConfig(owner);
-      if (!current || current.subscription_url !== address) return view(owner);
+      const current = targetOf(owner, id);
+      if (!current || current.url !== address) return;
       const at = now();
-      const old = readCache(owner);
+      const old = readCache(owner, id);
       if (result) {
         const digest = sha256(result.text);
         const key = contentKeyOf(result.text);
@@ -428,27 +539,28 @@ function createVpn({
         if (hadCopy && moved) {
           try { changes.push(summarizeChange(old.text, result.text, at)); } catch (error) { log.warn(`VPN: ${error && error.message}`); }
         }
-        writeCache(owner, {
+        writeCache(owner, id, {
           url_hash: sha256(address), text: result.text, sha256: digest, content_key: key, updated_at: old && old.sha256 === digest ? old.updated_at : at, checked_at: at,
           proxies: result.proxies, groups: result.groups, error: null, changes: changes.slice(-CHANGES_KEPT),
         });
         // The cache always holds the newest text (its SHA-256 is the ETag the app fetches with). The app is told only when the content changed: its proxies, groups,
         // rules or providers (`contentKeyOf`), not a comment, a usage line or a timestamp that some servers change on every request. No copy before, or a copy made
-        // before the key existed (its key is made from its text): the key of the old text decides.
-        if (moved) tell(owner, 'vpn-profile');
+        // before the key existed (its key is made from its text): the key of the old text decides. Only the default is the phone's.
+        if (moved && id === DEFAULT_ID) tell(owner, 'vpn-profile');
       } else {
-        writeCache(owner, {
+        writeCache(owner, id, {
           url_hash: sha256(address), text: old ? old.text : null, sha256: old ? old.sha256 : null, ...(old && old.content_key ? { content_key: old.content_key } : {}),
           updated_at: old ? old.updated_at : null, checked_at: at,
           proxies: old ? old.proxies : 0, groups: old ? old.groups : [], error: { message: failure.message.slice(0, LIMITS.errorChars), at },
           ...(old && Array.isArray(old.changes) ? { changes: old.changes } : {}),
         });
       }
-      return view(owner);
     })().finally(() => inflight.delete(slot));
     inflight.set(slot, run);
     return run;
   }
+  // The default subscription's fetch; the answer is the view.
+  const refresh = (owner, options = {}) => fetchInto(owner, DEFAULT_ID, options).then(() => view(owner));
 
   // ---- Saving ----
   // { subscription_url?, update_hours? }: an empty address clears the subscription (and the cached profile); a new address is fetched at once. The answer is the
@@ -467,7 +579,7 @@ function createVpn({
     const hours = chosen ? checkHours(input.update_hours) : (current ? current.update_hours : DEFAULT_HOURS);
     const hoursChosen = chosen || Boolean(current && current.hours_chosen);
     if (!address) {
-      if (current) { writeValue(owner, { ...value, subscription_url: '' }); writeCache(owner, null); settingChanged(GROUP); tell(owner, 'vpn-profile'); }
+      if (current) { writeValue(owner, { ...value, subscription_url: '' }); writeCache(owner, DEFAULT_ID, null); settingChanged(GROUP); tell(owner, 'vpn-profile'); }
       return view(owner);
     }
     const changedUrl = !current || current.subscription_url !== address;
@@ -477,6 +589,115 @@ function createVpn({
     }
     if (changedUrl) await refresh(owner);
     return view(owner);
+  }
+
+  // ---- Several subscriptions ----
+  // What the page shows of one subscription: the name, a hint of the address (never the address), the interval and the counts of its cached profile.
+  function subscriptionView(owner, id) {
+    const config = targetOf(owner, id);
+    if (!config) return null;
+    const cache = readCache(owner, id);
+    return {
+      id, name: config.name, default: id === DEFAULT_ID, has_url: true, hint: hintOf(config.url), update_hours: config.update_hours,
+      profile: { updated_at: cache && cache.text ? cache.updated_at : null, proxies: cache && cache.text ? cache.proxies : 0, groups: cache && cache.text && Array.isArray(cache.groups) ? cache.groups.length : 0, error: cache && cache.error ? cache.error.message : null },
+    };
+  }
+  // The list for the page: the default first (also while it has no address: `has_url` false), then the others by name.
+  function list(owner) {
+    const value = readValue(owner);
+    const first = subscriptionView(owner, DEFAULT_ID) || {
+      id: DEFAULT_ID, name: DEFAULT_NAME, default: true, has_url: false, hint: '', update_hours: DEFAULT_HOURS,
+      profile: { updated_at: null, proxies: 0, groups: 0, error: null },
+    };
+    const others = value.subscriptions.map(entry => subscriptionView(owner, entry.id)).sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1));
+    return { subscriptions: [first, ...others], max: SUB.max };
+  }
+  // The time of a change of an entry: later than its old one, so the change wins at every device.
+  const stampOf = old => Math.max(now(), old ? old.at + 1 : 0);
+  const freshId = value => {
+    for (let tries = 0; tries < 20; tries += 1) {
+      const id = String(newId());
+      if (SUB_ID.test(id) && id !== DEFAULT_ID && !value.subscriptions.some(item => item.id === id) && !value.gone[id]) return id;
+    }
+    throw new VpnError('VPN_SUBSCRIPTION_FAILED', 'A subscription could not be added', 500);
+  };
+  // { name, url, update_hours? } -> the view of the new subscription; its profile is fetched at once (a failed fetch is in `profile.error`, the entry is kept).
+  async function addSubscription(owner, body) {
+    const input = isObject(body) ? body : {};
+    const value = readValue(owner);
+    if (value.subscriptions.length + 1 >= SUB.max) throw new VpnError('VPN_SUBSCRIPTION_LIMIT', `At most ${SUB.max} subscriptions can be kept`, 409);
+    const name = checkName(input.name);
+    if (typeof input.url !== 'string') throw new VpnError('VPN_URL_INVALID', 'The subscription address must be text');
+    const url = checkUrl(input.url);
+    const chosen = input.update_hours !== undefined;
+    const hours = chosen ? checkHours(input.update_hours) : DEFAULT_HOURS;
+    const id = freshId(value);
+    const entry = { id, name, url, ...(chosen ? { update_hours: hours, ...(hours === LEGACY_DEFAULT_HOURS ? { hours_set: true } : {}) } : {}), at: stampOf(null), by: selfId() };
+    writeValue(owner, { ...value, subscriptions: [...value.subscriptions, entry].sort((a, b) => (a.id < b.id ? -1 : 1)) });
+    settingChanged(GROUP);
+    await fetchInto(owner, id);
+    return subscriptionView(owner, id);
+  }
+  // { name?, url?, update_hours? } -> the view. The default cannot be renamed (VPN_SUBSCRIPTION_DEFAULT); its address and interval are saved as `save` does.
+  async function updateSubscription(owner, id, body) {
+    const input = isObject(body) ? body : {};
+    if (id === DEFAULT_ID) {
+      if (input.name !== undefined) throw new VpnError('VPN_SUBSCRIPTION_DEFAULT', 'The default subscription cannot be renamed', 409);
+      await save(owner, { ...(input.url !== undefined ? { subscription_url: checkUrl(input.url) } : {}), ...(input.update_hours !== undefined ? { update_hours: input.update_hours } : {}) });
+      return subscriptionView(owner, id) || list(owner).subscriptions[0];
+    }
+    const value = readValue(owner);
+    const old = value.subscriptions.find(item => item.id === id);
+    if (!old) throw new VpnError('VPN_SUBSCRIPTION_NOT_FOUND', 'No such subscription', 404);
+    const name = input.name !== undefined ? checkName(input.name) : old.name;
+    let url = old.url;
+    if (input.url !== undefined) {
+      if (typeof input.url !== 'string') throw new VpnError('VPN_URL_INVALID', 'The subscription address must be text');
+      url = checkUrl(input.url);
+    }
+    const had = hoursOf(old);
+    const chosen = input.update_hours !== undefined;
+    const hours = chosen ? checkHours(input.update_hours) : had.update_hours;
+    const hoursChosen = chosen || had.hours_chosen;
+    const next = { id, name, url, ...(hoursChosen ? { update_hours: hours, ...(hours === LEGACY_DEFAULT_HOURS ? { hours_set: true } : {}) } : {}), at: old.at, by: old.by };
+    if (JSON.stringify(next) !== JSON.stringify(old)) {
+      next.at = stampOf(old);
+      next.by = selfId();
+      writeValue(owner, { ...value, subscriptions: value.subscriptions.map(item => (item.id === id ? next : item)) });
+      settingChanged(GROUP);
+    }
+    if (url !== old.url) await fetchInto(owner, id);
+    return subscriptionView(owner, id);
+  }
+  // Deletes a subscription: a tombstone with a time goes to the other devices; its cached profile is dropped. The default is never deleted here.
+  function removeSubscription(owner, id) {
+    if (id === DEFAULT_ID) throw new VpnError('VPN_SUBSCRIPTION_DEFAULT', 'The default subscription cannot be deleted here. Remove its address in the Android app.', 409);
+    const value = readValue(owner);
+    const old = value.subscriptions.find(item => item.id === id);
+    if (!old) throw new VpnError('VPN_SUBSCRIPTION_NOT_FOUND', 'No such subscription', 404);
+    const merged = mergeSubscriptions({ subscriptions: value.subscriptions, gone: value.gone }, { subscriptions: [], gone: { [id]: { at: stampOf(old), by: selfId() } } }, { now: now() });
+    writeValue(owner, { ...value, ...merged });
+    writeCache(owner, id, null);
+    settingChanged(GROUP);
+    return list(owner);
+  }
+  // "Update now" of one subscription: the answer is its view; a failure is in `profile.error`.
+  const refreshSubscription = (owner, id, options = {}) => fetchInto(owner, id, { force: options.force !== false }).then(() => subscriptionView(owner, id));
+  // What the engine proxy needs of a subscription: { id, name, copy: { text, sha256, content_key } | null, failed, proxies, groups }, or null when there is none
+  // (never set, or deleted). Never fetches.
+  function subscriptionState(owner, id) {
+    const config = targetOf(owner, id);
+    if (!config) return null;
+    const cache = readCache(owner, id);
+    return {
+      id, name: config.name, copy: cachedProfile(owner, id), failed: Boolean(cache && cache.error && !cache.text),
+      proxies: cache && cache.text ? cache.proxies : 0, groups: cache && cache.text && Array.isArray(cache.groups) ? cache.groups.length : 0,
+    };
+  }
+  // The engine needs the profile of a subscription that was never tried: one fetch, not forced; the timer takes over the retries.
+  function ensureProfile(owner, id) {
+    if (!targetOf(owner, id) || readCache(owner, id)) return Promise.resolve(false);
+    return fetchInto(owner, id).then(() => true, () => false);
   }
 
   // ---- The apps the VPN carries (set from the phone) ----
@@ -506,16 +727,18 @@ function createVpn({
     }
     return on;
   }
-  // The engine's copy of the profile, { text, sha256, content_key }, or null: never fetches (the twin follows the content the phone gets: it restarts when the
-  // key changes, not for a changed comment). A copy cached before the key existed gets its key from its text (kept for the last text, so a tick does not parse again).
-  let lastKey = { sha: null, key: null };
-  function cachedProfile(owner) {
-    const cache = readCache(owner);
+  // The engine's copy of the profile of subscription `id` (the default unless told), { text, sha256, content_key }, or null: never fetches (the twin follows the
+  // content the phone gets: it restarts when the key changes, not for a changed comment). A copy cached before the key existed gets its key from its text (kept
+  // for the last text of each subscription, so a tick does not parse again).
+  const lastKeys = new Map();
+  function cachedProfile(owner, id = DEFAULT_ID) {
+    const cache = readCache(owner, id);
     if (!cache || !cache.text) return null;
     let key = cache.content_key;
     if (!key) {
-      if (lastKey.sha !== cache.sha256) lastKey = { sha: cache.sha256, key: contentKeyOf(cache.text) };
-      key = lastKey.key;
+      const last = lastKeys.get(id);
+      if (!last || last.sha !== cache.sha256) lastKeys.set(id, { sha: cache.sha256, key: contentKeyOf(cache.text) });
+      key = lastKeys.get(id).key;
     }
     return { text: cache.text, sha256: cache.sha256, content_key: key };
   }
@@ -525,7 +748,7 @@ function createVpn({
 
   // ---- For the app ----
   // The profile for a phone or another Clash app: { text, sha256 } of the cached copy; with `refresh` the engine asks the address first. Throws VpnError 404 when no
-  // subscription is set, 502 (with the last error) when there is no copy.
+  // subscription is set, 502 (with the last error) when there is no copy. Always the default subscription.
   async function profile(owner, { refresh: ask = false } = {}) {
     const config = readConfig(owner);
     if (!config) throw new VpnError('VPN_NO_SUBSCRIPTION', 'No subscription is set. Enter its address in the Android app: Settings › VPN.', 404);
@@ -563,17 +786,28 @@ function createVpn({
 
   // ---- The timer ----
   // Fetches the profile when it is due: every `update_hours` (not at all for 0), and an hour after a failure at the latest. The check of a tick allows
-  // `LIMITS.dueSlackMs` for the time the last fetch took; a retry after a failure never comes sooner than the hour.
-  async function refreshDue() {
-    const name = ownerOf();
-    const config = readConfig(name);
+  // `LIMITS.dueSlackMs` for the time the last fetch took; a retry after a failure never comes sooner than the hour. The default is always looked at; of the
+  // added subscriptions only the ones in use on this computer (`usedIds`, the engine proxy's choice): the others are fetched on demand only.
+  async function refreshDueOne(name, id) {
+    const config = targetOf(name, id);
     if (!config || config.update_hours === 0) return false;
-    const cache = readCache(name);
+    const cache = readCache(name, id);
     const failed = Boolean(cache && cache.error);
     const hours = failed ? Math.min(config.update_hours, LIMITS.retryHours) : config.update_hours;
     if (cache && cache.checked_at && now() - cache.checked_at < hours * 3600_000 - (failed ? 0 : LIMITS.dueSlackMs)) return false;
-    await refresh(name);
+    await fetchInto(name, id);
     return true;
+  }
+  async function refreshDue() {
+    const name = ownerOf();
+    let any = await refreshDueOne(name, DEFAULT_ID);
+    let used = [];
+    try { used = usedIds(); } catch { used = []; }
+    for (const id of used) {
+      if (id === DEFAULT_ID) continue;
+      try { if (await refreshDueOne(name, id)) any = true; } catch (error) { log.warn(`VPN: the scheduled update of a subscription failed: ${error && error.message}`); }
+    }
+    return any;
   }
   let interval = null;
   let first = null;
@@ -592,20 +826,24 @@ function createVpn({
   }
 
   // ---- The settings sync ----
-  // The whole value: { subscription_url, update_hours? (a chosen one), hours_set?, apps, engine_core? }, or null while there is neither an address nor an apps choice and the switch is on.
+  // The whole value: { subscription_url, update_hours? (a chosen one), hours_set?, apps, engine_core?, subscriptions?, subscriptions_gone? }, or null while there is
+  // nothing in it (no address, the default apps choice, the switch on, no subscription and no tombstone).
   function exportForSync(name) {
     const value = readValue(name);
-    return !value.subscription_url && isDefaultApps(value.apps) && value.engine_core ? null : stored(value);
+    return !value.subscription_url && isDefaultApps(value.apps) && value.engine_core && !value.subscriptions.length && !Object.keys(value.gone).length ? null : stored(value);
   }
-  // A value from a peer, or null (everything was cleared). The engine fetches the profile on its own.
+  const listsOf = value => ({ subscriptions: value.subscriptions, gone: value.gone });
+  // A value from a peer, or null (everything was cleared). The engine fetches the profile on its own. The default part (address, interval, apps, the switch)
+  // is the peer's as a whole (the sync took it because it is newer); the added subscriptions are merged per entry with this engine's own, so none is lost
+  // ("Several subscriptions" in docs/design/settings-sync.md). A null clears the default part but keeps the subscriptions.
   function importFromSync(name, value) {
     const refused = () => Object.assign(new Error('INVALID_SYNC_VALUE'), { statusCode: 400 });
+    const mine = readValue(name);
     if (value === null || value === undefined) {
-      const before = readValue(name);
-      writeValue(name, { subscription_url: '', ...hoursOf(null), apps: appsOf(null), engine_core: true });
-      writeCache(name, null);
-      if (before.subscription_url) tell(name, 'vpn-profile');
-      if (!isDefaultApps(before.apps)) tell(name, 'vpn-apps');
+      writeValue(name, { subscription_url: '', ...hoursOf(null), apps: appsOf(null), engine_core: true, ...listsOf(mine) });
+      writeCache(name, DEFAULT_ID, null);
+      if (mine.subscription_url) tell(name, 'vpn-profile');
+      if (!isDefaultApps(mine.apps)) tell(name, 'vpn-apps');
       return;
     }
     if (!isObject(value) || typeof value.subscription_url !== 'string') throw refused();
@@ -615,16 +853,31 @@ function createVpn({
     if (value.apps !== undefined) { try { apps = checkApps(value.apps); } catch { throw refused(); } }
     const hours = hoursOf(value);
     if (value.engine_core !== undefined && typeof value.engine_core !== 'boolean') throw refused();
+    const incoming = cleanSubscriptions(value.subscriptions, value.subscriptions_gone);
+    if (!incoming) throw refused();
+    const merged = mergeSubscriptions(listsOf(mine), incoming, { now: now() });
     const old = readConfig(name);
-    const oldApps = readValue(name).apps;
-    writeValue(name, { subscription_url: address, ...hours, apps, engine_core: value.engine_core !== false });
+    const oldApps = mine.apps;
+    writeValue(name, { subscription_url: address, ...hours, apps, engine_core: value.engine_core !== false, ...merged });
+    for (const entry of mine.subscriptions) if (!merged.subscriptions.some(item => item.id === entry.id)) writeCache(name, entry.id, null); // deleted elsewhere
     if (JSON.stringify(oldApps) !== JSON.stringify(apps)) tell(name, 'vpn-apps');
-    if (!address) { writeCache(name, null); if (old) tell(name, 'vpn-profile'); }
+    if (!address) { writeCache(name, DEFAULT_ID, null); if (old) tell(name, 'vpn-profile'); }
     // A new address: the fetch tells the app when it brings the profile.
     else if (!old || old.subscription_url !== address) setImmediate(() => { refresh(name).catch(() => {}); });
   }
+  // After an import: whether this engine holds a subscription or a deletion that the peer's value lacks or has older (so the merge is a new version of its own
+  // and goes back to the peer). `value` may be null (a peer that cleared everything).
+  function aheadOfSync(name, value) {
+    const incoming = isObject(value) ? cleanSubscriptions(value.subscriptions, value.subscriptions_gone) : { subscriptions: [], gone: {} };
+    if (!incoming) return false;
+    return !sameSubscriptions(incoming, mergeSubscriptions(listsOf(readValue(name)), incoming, { now: now() }));
+  }
 
-  return { view, subscriptionUrl, save, getApps, saveApps, engineCoreEnabled, setEngineCore, cachedProfile, refresh: refreshNow, profile, makeToken, removeToken, checkToken, refreshDue, start, stop, exportForSync, importFromSync, owner: ownerOf };
+  return {
+    view, subscriptionUrl, save, getApps, saveApps, engineCoreEnabled, setEngineCore, cachedProfile, refresh: refreshNow, profile, makeToken, removeToken, checkToken, refreshDue, start, stop,
+    exportForSync, importFromSync, aheadOfSync, owner: ownerOf,
+    list, addSubscription, updateSubscription, removeSubscription, refreshSubscription, subscriptionState, ensureProfile,
+  };
 }
 
 // ---- Shared instance and the settings-sync adapters ----
@@ -642,7 +895,8 @@ function vpnFor({ db, sessionSecret }) {
 }
 const exportForSync = ({ db, sessionSecret }, owner) => vpnFor({ db, sessionSecret }).exportForSync(owner);
 const importFromSync = ({ db, sessionSecret }, owner, value) => vpnFor({ db, sessionSecret }).importFromSync(owner, value);
+const aheadOfSync = ({ db, sessionSecret }, owner, value) => vpnFor({ db, sessionSecret }).aheadOfSync(owner, value);
 
 module.exports = {
-  createVpn, getVpn, exportForSync, importFromSync, VpnError, inspectProfile, contentKeyOf, summarizeChange, CHANGES_KEPT, CONTENT_SECTIONS, checkUrl, checkApps, hintOf, APP_MODES, MAX_APPS, fetchProfileDefault, GROUP, LIMITS, UPDATE_HOURS, DEFAULT_HOURS, USER_AGENT,
+  createVpn, getVpn, exportForSync, importFromSync, aheadOfSync, VpnError, mergeSubscriptions, cleanSubscriptions, checkName, DEFAULT_ID, SUB, inspectProfile, contentKeyOf, summarizeChange, CHANGES_KEPT, CONTENT_SECTIONS, checkUrl, checkApps, hintOf, APP_MODES, MAX_APPS, fetchProfileDefault, GROUP, LIMITS, UPDATE_HOURS, DEFAULT_HOURS, USER_AGENT,
 };

@@ -5,10 +5,11 @@
 //   createVpnEngineCoreRouter, mounted at /api/android-app/vpn-engine-core:
 //     GET  /   the status of the VPN screen: { enabled, serves_apps, supported, has_profile, core: { state, version, percent?, error? }, twin,
 //              phone_vpn_on, error, nodes, files, host_proxy }
-//     PUT  /   { enabled?: boolean, proxy_enabled?: boolean, proxy_mode?: 'process' | 'system' | 'tun', force?: boolean } (POST too: the app has no PATCH): `enabled` is the switch "Test nodes and download rule sets
+//     PUT  /   { enabled?: boolean, proxy_enabled?: boolean, proxy_mode?: 'process' | 'system' | 'tun', proxy_subscription?: <id>, force?: boolean } (POST too: the app has no PATCH): `enabled` is the switch "Test nodes and download rule sets
 //              on the main engine", shared by every engine through the vpn setting; `proxy_enabled` is the switch of the engine proxy of this engine
 //              ("The engine proxy" in docs/design/vpn-engine-core.md, 409 VPN_PROXY_UNAVAILABLE when this engine cannot run it); the answer is the
-//              status, whose `proxy` is { available, enabled, state, port, error, since, profile, other, mode, system_proxy, tun }
+//              status, whose `proxy` is { available, enabled, state, port, error, since, profile, subscription: { id, name, proxies, groups }, twin_paused, other, mode, system_proxy, tun }
+//              (`proxy_subscription`: the subscription of the shared list this engine's proxy starts with, "The chosen subscription" in docs/design/vpn-engine-core.md; 404 VPN_SUBSCRIPTION_NOT_FOUND)
 //              (`proxy_mode`: the computer-wide modes, "The three modes" in docs/design/vpn-engine-core.md: 409 VPN_PROXY_MODE_UNAVAILABLE, SYSTEM_PROXY_IN_USE
 //              (kept unless `force`), SYSTEM_PROXY_AUTH, TUN_IN_USE). Needs X-Requested-With like the app's other writes.
 //   createVpnPageEngineCoreRouter, mounted at /api/vpn/engine-core: the same two routes for the page (no main-engine gate).
@@ -39,15 +40,17 @@ function saveEngineCore(req, core, service) {
   const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
   const twinGiven = body.enabled !== undefined;
   const modeGiven = body.proxy_mode !== undefined;
-  const proxyGiven = body.proxy_enabled !== undefined || modeGiven;
+  const subscriptionGiven = body.proxy_subscription !== undefined;
+  const proxyGiven = body.proxy_enabled !== undefined || modeGiven || subscriptionGiven;
   if (body.proxy_enabled !== undefined && typeof body.proxy_enabled !== 'boolean') throw new VpnError('VPN_PROXY_INVALID', 'proxy_enabled must be true or false');
   if (modeGiven && !['process', 'system', 'tun'].includes(body.proxy_mode)) throw new VpnError('VPN_PROXY_INVALID', 'proxy_mode must be process, system or tun');
+  if (subscriptionGiven && typeof body.proxy_subscription !== 'string') throw new VpnError('VPN_PROXY_INVALID', 'proxy_subscription must be the id of a subscription');
   if (body.force !== undefined && typeof body.force !== 'boolean') throw new VpnError('VPN_PROXY_INVALID', 'force must be true or false');
   const twin = resolve(core);
   if (twinGiven || !proxyGiven) resolve(service).setEngineCore(req.session.user.login, body.enabled);
   if (proxyGiven) {
-    try { twin.setProxy({ enabled: body.proxy_enabled, mode: body.proxy_mode, force: body.force === true }); } catch (error) {
-      if (error && /^(VPN_PROXY_|SYSTEM_PROXY_|TUN_)/.test(error.code || '')) throw new VpnError(error.code, error.message, error.statusCode || 400);
+    try { twin.setProxy({ enabled: body.proxy_enabled, mode: body.proxy_mode, force: body.force === true, subscription: body.proxy_subscription }); } catch (error) {
+      if (error && /^(VPN_PROXY_|VPN_SUBSCRIPTION_|SYSTEM_PROXY_|TUN_)/.test(error.code || '')) throw new VpnError(error.code, error.message, error.statusCode || 400);
       throw error;
     }
   }

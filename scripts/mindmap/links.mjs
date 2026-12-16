@@ -1,15 +1,14 @@
-// Web links in the text of a topic ("Links in topic text" in docs/design/mind-maps.md). Display only: the stored topic text stays what the person typed (the
-// editor, the export, the search and the sync all use that raw text); the view draws the parts below instead. Pure parsing here, no state.
+// Web links in the text of a topic ("Inline markdown in topic text" in docs/design/mind-maps.md). Display only: the stored topic text stays what the person typed
+// (the editor, the export, the search and the sync all use that raw text). Pure parsing here, no state; markdown.mjs builds the whole inline view on top of it.
 //   parseLinks(text) -> [{ text } | { link: true, label, url, bare }]  (a markdown link `[label](url)` or a bare address; only http: and https:)
-//   topicHtml(text)  -> the HTML the library puts in the topic: every piece of the text escaped by the DOM serializer, the links as <a> elements.
-import { escapeHtml } from './doc.mjs';
+//   validUrl, trimBare, markdownTarget, linkLabel: the pieces markdown.mjs shares; linkOf: the link under a click.
 
 const MAX_URL = 2048; // the same limit as the topic's own link field (`safeLink` in doc.mjs)
-const MAX_LABEL = 500;
+export const MAX_LABEL = 500;
 export const BARE_LIMIT = 48; // characters of a bare address shown on the page; the full address is the link and its tooltip
 
 // A bare address stops at the first character that is not plain ASCII URL text, so the Chinese text written right after it stays text.
-const BARE = "https?:\\/\\/[A-Za-z0-9\\-._~:/?#@!$&'()*+,;=%\\[\\]]+";
+export const BARE = "https?:\\/\\/[A-Za-z0-9\\-._~:/?#@!$&'()*+,;=%\\[\\]]+";
 const FINDER = new RegExp(`\\[([^\\[\\]\\n]{1,${MAX_LABEL}})\\]\\(|${BARE}`, 'gi');
 const TRAILING = /[.,;:!?'"]$/;
 
@@ -22,7 +21,7 @@ export function validUrl(value) {
 const count = (text, ch) => { let n = 0; for (const c of text) if (c === ch) n += 1; return n; };
 
 // The end of a bare address: the closing brackets and the punctuation of the sentence around it are not part of it.
-function trimBare(url) {
+export function trimBare(url) {
   let end = url;
   for (;;) {
     if (TRAILING.test(end)) { end = end.slice(0, -1); continue; }
@@ -34,7 +33,7 @@ function trimBare(url) {
 
 // The address of `[label](address)` starting after the "(" at `from`: up to the matching ")" (an address may hold balanced brackets, as Wikipedia's do),
 // with no space inside. Answers the address and the index after the ")", or null.
-function markdownTarget(text, from) {
+export function markdownTarget(text, from) {
   let depth = 1;
   for (let i = from; i < text.length; i += 1) {
     const ch = text[i];
@@ -87,27 +86,6 @@ export function linkLabel(part) {
   if (!part.bare) return part.label;
   const shown = part.url.replace(/^https?:\/\//i, '');
   return shown.length > BARE_LIMIT ? `${shown.slice(0, BARE_LIMIT - 1)}…` : shown;
-}
-
-// The HTML of a topic's text for the library's `markdown` option, which it sets as the element's HTML. The links are built as elements, so the label
-// and the address are escaped by the serializer; text without a link is escaped as before.
-export function topicHtml(text, doc = (typeof document !== 'undefined' ? document : null)) {
-  const parts = parseLinks(text);
-  if (!doc || !hasLinks(parts)) return escapeHtml(text);
-  const holder = doc.createElement('div');
-  for (const part of parts) {
-    if (!part.link) { holder.append(doc.createTextNode(part.text)); continue; }
-    const anchor = doc.createElement('a');
-    anchor.className = 'mm-link';
-    anchor.href = part.url;
-    anchor.target = '_blank';
-    anchor.rel = 'noopener noreferrer';
-    anchor.title = part.url;
-    anchor.setAttribute('tabindex', '-1'); // the keys of the map keep their meaning; the link is for the pointer
-    anchor.textContent = linkLabel(part);
-    holder.append(anchor);
-  }
-  return holder.innerHTML;
 }
 
 // A link of a clicked element (the view's click handler and the touch gestures), or null.

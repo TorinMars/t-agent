@@ -8,7 +8,8 @@ import { CLIPBOARD_TYPE, clipboardPayload, topicsFromClipboard } from './clipboa
 import { parseTransform, transformOf } from './view-memory.mjs';
 import { IMAGE, ImageError, compressImage, imageChars, pictureSizes } from './image.mjs';
 import { attachPictureTools, naturalSize } from './picture-tools.js';
-import { linkOf, topicHtml } from './links.mjs';
+import { linkOf } from './links.mjs';
+import { topicHtml } from './markdown.mjs';
 
 const APPLE = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent || '');
 const TEXT_FIELD = 'input, textarea, select, [contenteditable]';
@@ -37,8 +38,8 @@ export async function createEditor(host, doc, handlers) {
     // A drag with the left button on empty canvas selects the topics it covers (the user's choice, 2026-11-20); the map moves with a scroll or two
     // fingers on a trackpad, Space and a drag, or a drag with the right button (the library pans with the other button). "Mouse" in docs/design/mind-maps.md.
     mouseSelectionButton: 0,
-    // Every text the library would draw as HTML goes through this. A topic's text shows its web links as links ("Links in topic text" in docs/design/mind-maps.md);
-    // the stored text stays as typed and the editor opens on it. The labels of arrows and summaries are escaped only.
+    // Every text the library would draw as HTML goes through this. A topic's text shows its inline markdown (bold, italic, strikethrough, code, links) as formatted text
+    // ("Inline markdown in topic text" in docs/design/mind-maps.md); the stored text stays as typed and the editor opens on it. The labels of arrows and summaries are escaped only.
     markdown: (text, item) => (item && typeof item.topic === 'string' ? topicHtml(text) : escapeHtml(text)),
   });
   await mind.init({ nodeData: doc.nodeData, arrows: doc.arrows, summaries: doc.summaries, direction: RIGHT_ONLY, theme: THEME });

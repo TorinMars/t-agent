@@ -15,9 +15,9 @@ test('an answer without a proxy (an older engine) is an engine with nothing to o
     assert.deepEqual([proxy.state, proxy.available, proxy.enabled, isUnavailable(proxy)], ['unsupported', false, false, true]);
   }
   const proxy = normalizeProxy({ supported: true, proxy: { available: true, enabled: true, state: 'bogus', port: 70000, error: 'SOMETHING', since: 5, profile: 'yes' } });
-  assert.deepEqual(proxy, { available: true, enabled: true, state: 'off', port: null, error: null, since: null, profile: false, other: null });
+  assert.deepEqual(proxy, { available: true, enabled: true, state: 'off', port: null, error: null, since: null, profile: false, other: null, mode: 'process', systemProxy: { state: 'unsupported', error: null }, tun: { state: 'unsupported', error: null } });
   assert.deepEqual(normalizeProxy({ proxy: { available: true, enabled: true, state: 'ready', port: 41080, error: null, since: '2026-12-12T09:59:00.000Z', profile: true } }),
-    { available: true, enabled: true, state: 'ready', port: 41080, error: null, since: '2026-12-12T09:59:00.000Z', profile: true, other: null });
+    { available: true, enabled: true, state: 'ready', port: 41080, error: null, since: '2026-12-12T09:59:00.000Z', profile: true, other: null, mode: 'process', systemProxy: { state: 'unsupported', error: null }, tun: { state: 'unsupported', error: null } });
 });
 
 test('another proxy of the computer: a known kind gives one sentence, a missing or unknown kind none', async () => {
@@ -71,4 +71,41 @@ test('the page asks again every 5 s while the proxy is starting and every 30 s o
   assert.equal(pollDelay(status('starting', { enabled: true })), 5000);
   for (const state of ['off', 'ready', 'failed', 'no_profile', 'unsupported']) assert.equal(pollDelay(status(state)), 30000, state);
   assert.equal(pollDelay(null), 30000);
+});
+
+test('the modes: an older engine sends none (no choice shown); a known mode and its parts are kept, anything else falls back', async () => {
+  const { normalizeProxy, modeAvailable, showModes, MODES } = await load();
+  assert.deepEqual(MODES, ['process', 'system', 'tun']);
+  const old = normalizeProxy({ proxy: status('ready', { enabled: true }) });
+  assert.equal(old.mode, 'process');
+  assert.equal(showModes(old), false, 'the engine has neither the system proxy nor the VPN mode');
+  assert.equal(modeAvailable(old, 'process'), true);
+  assert.equal(modeAvailable(old, 'tun'), false);
+  const mac = normalizeProxy({ proxy: status('ready', { enabled: true, mode: 'tun', system_proxy: { state: 'off', error: null }, tun: { state: 'ready', error: null } }) });
+  assert.equal(mac.mode, 'tun');
+  assert.equal(showModes(mac), true);
+  assert.deepEqual([modeAvailable(mac, 'system'), modeAvailable(mac, 'tun')], [true, true]);
+  const bad = normalizeProxy({ proxy: status('ready', { enabled: true, mode: 'vpn', system_proxy: { state: 'weird', error: '/etc/passwd' }, tun: 'x' }) });
+  assert.equal(bad.mode, 'process');
+  assert.deepEqual(bad.systemProxy, { state: 'off', error: null });
+  assert.deepEqual(bad.tun, { state: 'unsupported', error: null });
+  assert.equal(showModes(normalizeProxy({ proxy: status('unsupported', { available: false, tun: { state: 'off' } }) })), false, 'an engine with no proxy shows nothing');
+});
+
+test('the line of the chosen mode: the system proxy on, the TUN starting and ready, each error; nothing for the process mode or a switch that is off', async () => {
+  const { normalizeProxy, modeLine, MODE_ERROR_TEXT, pollDelay } = await load();
+  const make = (mode, part, extra = {}) => normalizeProxy({ proxy: status('ready', { enabled: true, mode, system_proxy: { state: 'off' }, tun: { state: 'off' }, ...part, ...extra }) });
+  assert.deepEqual(modeLine(null), { kind: 'none', text: '', error: false });
+  assert.equal(modeLine(make('process', {})).kind, 'none');
+  assert.equal(modeLine(make('system', { system_proxy: { state: 'on' } }, { enabled: false })).kind, 'none');
+  assert.equal(modeLine(make('system', { system_proxy: { state: 'on' } })).text, 'The network proxy settings of this computer point at the proxy.');
+  assert.equal(modeLine(make('tun', { tun: { state: 'starting' } })).text, 'Starting the VPN (TUN): macOS may ask for your administrator password.');
+  assert.equal(modeLine(make('tun', { tun: { state: 'ready' } })).text, 'The VPN (TUN) is on: the traffic of this computer goes through the proxy rules.');
+  assert.equal(pollDelay(make('tun', { tun: { state: 'starting' } })), 5000, 'asked again soon while the prompt waits');
+  assert.equal(pollDelay(make('tun', { tun: { state: 'ready' } })), 30000);
+  assert.deepEqual(Object.keys(MODE_ERROR_TEXT).sort(), ['SYSTEM_PROXY_FAILED', 'SYSTEM_PROXY_RESTORE_FAILED', 'TUN_IN_USE', 'TUN_NOT_AUTHORIZED', 'TUN_START_FAILED', 'TUN_STOP_FAILED']);
+  for (const [error, text] of Object.entries(MODE_ERROR_TEXT)) {
+    const part = error.startsWith('TUN') ? { tun: { state: 'failed', error } } : { system_proxy: { state: 'failed', error } };
+    assert.deepEqual(modeLine(make(error.startsWith('TUN') ? 'tun' : 'system', part)), { kind: 'text', text, error: true }, error);
+  }
 });

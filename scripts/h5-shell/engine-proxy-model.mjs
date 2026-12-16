@@ -1,6 +1,7 @@
 // The Engine proxy app, as pure functions (no React, no fetch): what the engine answers, the line under the switch and how often the page asks again ("Engine proxy" in
 // docs/design/apps-and-navigation.md). The route is the twin status of the VPN core on the engine the page is open on: GET /api/vpn/engine-core answers `proxy`, PUT
-// /api/vpn/engine-core { proxy_enabled } answers the same status.
+// /api/vpn/engine-core { proxy_enabled, proxy_mode, force } answers the same status. The three modes ("The three modes" in docs/design/vpn-engine-core.md): this engine and its
+// terminals only (`process`), the network proxy settings of the computer (`system`), a virtual network device that carries all traffic (`tun`, the computer's "VPN" mode).
 
 export const ENGINE_CORE_URL = '/api/vpn/engine-core';
 // While the proxy is starting the page asks again every 5 s, otherwise every 30 s; it asks nothing while the page is hidden.
@@ -12,6 +13,9 @@ const STATES = ['off', 'starting', 'ready', 'failed', 'no_profile', 'unsupported
 const OTHERS = ['env', 'local_app', 'system'];
 export const OTHER_KIND_TEXT = { env: 'environment variables', local_app: 'a proxy app', system: 'the system proxy' };
 const ERRORS = ['PROXY_UNSUPPORTED', 'PROXY_DOWNLOAD_FAILED', 'PROXY_START_FAILED', 'PROXY_PORT_BUSY'];
+export const MODES = ['process', 'system', 'tun'];
+const MODE_STATES = ['off', 'starting', 'on', 'ready', 'failed', 'unsupported'];
+const MODE_ERRORS = ['SYSTEM_PROXY_FAILED', 'SYSTEM_PROXY_RESTORE_FAILED', 'TUN_NOT_AUTHORIZED', 'TUN_START_FAILED', 'TUN_STOP_FAILED', 'TUN_IN_USE'];
 
 // The English text of each error of a failed start (the Chinese is in public/js/i18n-zh-ui.js).
 export const ERROR_TEXT = {
@@ -20,6 +24,28 @@ export const ERROR_TEXT = {
   PROXY_START_FAILED: 'Could not start the proxy',
   PROXY_PORT_BUSY: 'The port is in use',
 };
+export const MODE_ERROR_TEXT = {
+  SYSTEM_PROXY_FAILED: 'Could not change the network proxy settings of this computer',
+  SYSTEM_PROXY_RESTORE_FAILED: 'Could not put the previous network proxy settings back',
+  TUN_NOT_AUTHORIZED: 'The administrator password was not entered, so the VPN (TUN) was not started',
+  TUN_START_FAILED: 'Could not start the VPN (TUN)',
+  TUN_STOP_FAILED: 'Could not stop the VPN (TUN)',
+  TUN_IN_USE: 'Another VPN or tunnel already carries the traffic of this computer',
+};
+export const MODE_LABEL = { process: 'This engine and its terminals only', system: 'System proxy', tun: 'VPN (TUN)' };
+export const MODE_HELP = {
+  process: 'Only this engine and the programs it starts use the proxy.',
+  system: 'Sets the network proxy of this computer (HTTP, HTTPS and SOCKS) for every network service, so programs that follow the system proxy use it. The previous settings are put back when you turn this off, change the mode or the proxy stops.',
+  tun: 'Sends all traffic of this computer through the proxy rules with a virtual network device (TUN). A real macOS VPN needs Apple permissions that T-Agent does not have, so this is how the VPN mode works.',
+};
+export const MODE_TITLE = 'How this computer uses the proxy';
+export const TUN_WARNING = 'macOS asks for your administrator password when the VPN (TUN) starts and when it stops. It may disturb other VPN apps. Connections to linked engines, tunnels and the local network stay outside the tunnel.';
+export const SYSTEM_ON_TEXT = 'The network proxy settings of this computer point at the proxy.';
+export const TUN_STARTING_TEXT = 'Starting the VPN (TUN): macOS may ask for your administrator password.';
+export const TUN_READY_TEXT = 'The VPN (TUN) is on: the traffic of this computer goes through the proxy rules.';
+export const IN_USE_TITLE = 'Replace the network proxy?';
+export const IN_USE_BODY = 'This computer already has a network proxy set (maybe by another proxy app). If you continue, it is replaced while this is on and put back when you turn this off.';
+export const IN_USE_CONFIRM = 'Replace';
 export const NO_PROFILE_TEXT = 'Set up your VPN profile in the Android app first: the proxy uses it.';
 export const UNSUPPORTED_TEXT = 'Not available on this engine.';
 export const STARTING_TEXT = 'Starting…';
@@ -31,7 +57,7 @@ export const PROFILE_NOTE = 'It uses the profile of your VPN and runs only on th
 // The status of the answer of the route, or `{ ...unsupported }` for an engine that sends no `proxy` (an older version, or a route it does not have).
 export function normalizeProxy(answer) {
   const proxy = answer && typeof answer === 'object' && answer.proxy && typeof answer.proxy === 'object' ? answer.proxy : null;
-  if (!proxy) return { available: false, enabled: false, state: 'unsupported', port: null, error: null, since: null, profile: false, other: null };
+  if (!proxy) return { available: false, enabled: false, state: 'unsupported', port: null, error: null, since: null, profile: false, other: null, mode: 'process', systemProxy: modeState(null), tun: modeState(null) };
   const port = Number.isInteger(proxy.port) && proxy.port > 0 && proxy.port < 65536 ? proxy.port : null;
   return {
     available: proxy.available === true,
@@ -42,7 +68,32 @@ export function normalizeProxy(answer) {
     since: typeof proxy.since === 'string' ? proxy.since : null,
     profile: proxy.profile === true,
     other: OTHERS.includes(proxy.other) ? proxy.other : null, // an older engine sends none
+    mode: MODES.includes(proxy.mode) ? proxy.mode : 'process',
+    systemProxy: modeState(proxy.system_proxy), // an older engine sends none: its modes are unsupported
+    tun: modeState(proxy.tun),
   };
+}
+
+function modeState(value) {
+  if (!value || typeof value !== 'object') return { state: 'unsupported', error: null };
+  return { state: MODE_STATES.includes(value.state) ? value.state : 'off', error: MODE_ERRORS.includes(value.error) ? value.error : null };
+}
+
+// Which modes this engine offers: `process` always; `system` and `tun` only where the engine says they are not unsupported (macOS on the main engine).
+export const modeAvailable = (proxy, mode) => mode === 'process' || (Boolean(proxy) && proxy.available && (mode === 'system' ? proxy.systemProxy.state : proxy.tun.state) !== 'unsupported');
+export const showModes = proxy => Boolean(proxy) && !isUnavailable(proxy) && (modeAvailable(proxy, 'system') || modeAvailable(proxy, 'tun'));
+
+// The line about the mode that is chosen: { kind: 'none' | 'text', text: English text, error: whether it is drawn as an error }.
+export function modeLine(proxy) {
+  const none = { kind: 'none', text: '', error: false };
+  if (!proxy || !proxy.enabled) return none;
+  const part = proxy.mode === 'system' ? proxy.systemProxy : proxy.mode === 'tun' ? proxy.tun : null;
+  if (!part) return none;
+  if (part.state === 'failed') return { kind: 'text', text: MODE_ERROR_TEXT[part.error] || (proxy.mode === 'tun' ? MODE_ERROR_TEXT.TUN_START_FAILED : MODE_ERROR_TEXT.SYSTEM_PROXY_FAILED), error: true };
+  if (proxy.mode === 'system' && part.state === 'on') return { kind: 'text', text: SYSTEM_ON_TEXT, error: false };
+  if (proxy.mode === 'tun' && part.state === 'starting') return { kind: 'text', text: TUN_STARTING_TEXT, error: false };
+  if (proxy.mode === 'tun' && part.state === 'ready') return { kind: 'text', text: TUN_READY_TEXT, error: false };
+  return none;
 }
 
 // Whether the engine has nothing to offer: it says so itself (`unsupported`), or it says the proxy is not available and no start failed.
@@ -69,7 +120,7 @@ export function statusLine(proxy) {
 }
 
 // The wait before the next read of the status.
-export const pollDelay = proxy => (proxy && proxy.state === 'starting' ? POLL_STARTING_MS : POLL_IDLE_MS);
+export const pollDelay = proxy => (proxy && (proxy.state === 'starting' || (proxy.enabled && proxy.mode === 'tun' && proxy.tun.state === 'starting')) ? POLL_STARTING_MS : POLL_IDLE_MS);
 
 // The line about another proxy of this computer, as English text with the kind in it (the page translates both), or '' when there is none.
 export const otherLine = proxy => (proxy && OTHERS.includes(proxy.other) ? `This computer already uses a proxy (${OTHER_KIND_TEXT[proxy.other]}). While this is on, T-Agent and new terminals use the engine proxy instead; the other proxy is not changed.` : '');

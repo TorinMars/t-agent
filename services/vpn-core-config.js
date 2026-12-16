@@ -52,7 +52,13 @@ function readProfile(text) {
 // The twin's config as YAML text. `port`: the controller's port on 127.0.0.1; `secret`: the controller's secret (never logged). `proxyPort` (optional): the
 // engine proxy ("The engine proxy" in docs/design/vpn-engine-core.md) adds one inbound, a `mixed-port` (HTTP and SOCKS) on 127.0.0.1 only, with no
 // authentication; everything else stays as the twin has it. Without it the config has no inbound at all (the phone's parity).
-function twinConfig(text, { port, secret, proxyPort = null }) {
+//
+// TUN mode ("The three modes" in docs/design/vpn-engine-core.md): `tun` = { cidrs, hosts, stack } adds a `tun` section, so the traffic of the whole computer
+// goes through the core's rules. `cidrs` (addresses of linked engines, tunnel servers, the connections of `ssh`) and the private ranges are put in
+// `route-exclude-address` (they never enter the device) and in rules before the profile's own (DIRECT); `hosts` are DIRECT by rule and answer with their
+// real address (`fake-ip-filter`). The core's own connections use the real interface (`auto-detect-interface`). `interfaceName` (the non-root twin that
+// runs next to a TUN) binds the twin's own connections to the real interface, so its node tests do not enter the tunnel.
+function twinConfig(text, { port, secret, proxyPort = null, tun = null, interfaceName = null }) {
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new TypeError('port');
   if (proxyPort !== null && (!Number.isInteger(proxyPort) || proxyPort < 1 || proxyPort > 65535 || proxyPort === port)) throw new TypeError('proxyPort');
   if (typeof secret !== 'string' || secret.length < 16) throw new TypeError('secret');
@@ -63,6 +69,7 @@ function twinConfig(text, { port, secret, proxyPort = null }) {
     doc['mixed-port'] = proxyPort;
     doc['bind-address'] = '127.0.0.1';
   }
+  if (typeof interfaceName === 'string' && /^[A-Za-z0-9._-]{1,16}$/.test(interfaceName)) doc['interface-name'] = interfaceName;
   doc['external-controller'] = `127.0.0.1:${port}`;
   doc.secret = secret;
   doc['find-process-mode'] = 'off';
@@ -85,7 +92,38 @@ function twinConfig(text, { port, secret, proxyPort = null }) {
       if (own === undefined || own === null || (Array.isArray(own) && own.length === 0) || (typeof own === 'string' && own.trim() === '')) doc.dns[key] = value;
     }
   }
+  if (tun) applyTun(doc, tun);
   return YAML.stringify(doc);
+}
+
+// Ranges that never enter the tunnel: loopback, the local networks, link-local and carrier-grade NAT (Tailscale and the like), and the multicast range.
+const TUN_PRIVATE_RANGES = Object.freeze(['127.0.0.0/8', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '169.254.0.0/16', '100.64.0.0/10', '224.0.0.0/4']);
+const CIDR = /^(\d{1,3}\.){3}\d{1,3}(\/\d{1,2})?$/;
+const HOST = /^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$/;
+
+function applyTun(doc, { cidrs = [], hosts = [], stack = 'mixed' }) {
+  const direct = [...new Set(cidrs.filter(value => typeof value === 'string' && CIDR.test(value)).map(value => (value.includes('/') ? value : `${value}/32`)))].filter(value => !TUN_PRIVATE_RANGES.includes(value));
+  const names = [...new Set(hosts.filter(value => typeof value === 'string' && HOST.test(value) && !CIDR.test(value)).map(value => value.toLowerCase()))];
+  const excluded = [...TUN_PRIVATE_RANGES, ...direct];
+  doc.tun = {
+    enable: true,
+    stack: stack === 'gvisor' ? 'gvisor' : 'mixed',
+    'auto-route': true,
+    'auto-detect-interface': true,
+    'strict-route': false,
+    'dns-hijack': ['any:53', 'tcp://any:53'],
+    'route-exclude-address': excluded,
+  };
+  const rules = Array.isArray(doc.rules) ? doc.rules : [];
+  doc.rules = [
+    ...excluded.map(range => `IP-CIDR,${range},DIRECT,no-resolve`),
+    ...names.map(name => `DOMAIN,${name},DIRECT`),
+    ...rules,
+  ];
+  if (names.length && isObject(doc.dns)) {
+    const filter = Array.isArray(doc.dns['fake-ip-filter']) ? doc.dns['fake-ip-filter'] : [];
+    doc.dns['fake-ip-filter'] = [...new Set([...filter, ...names])];
+  }
 }
 
 // The groups the engine tests: [{ name, type, url, interval (s), timeout (ms) }] in the profile's order. `interval` is the group's own (300 s when unset,
@@ -119,4 +157,4 @@ function testedGroups(doc) {
   return out;
 }
 
-module.exports = { twinConfig, readProfile, testedGroups, defaultDns, DROPPED, TESTED_TYPES, DEFAULT_TEST_URL, DEFAULT_TIMEOUT_MS, DEFAULT_INTERVAL_S, MIN_INTERVAL_S, TwinConfigError };
+module.exports = { twinConfig, TUN_PRIVATE_RANGES, readProfile, testedGroups, defaultDns, DROPPED, TESTED_TYPES, DEFAULT_TEST_URL, DEFAULT_TIMEOUT_MS, DEFAULT_INTERVAL_S, MIN_INTERVAL_S, TwinConfigError };

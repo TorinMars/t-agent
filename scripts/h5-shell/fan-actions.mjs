@@ -4,6 +4,9 @@
 // `fanEnv(ui)` says which functions this page has now (the buttons of the others are left out, not greyed); `runFan(ui, id)` runs one inside the pointerup
 // of the lift, so the browser still counts the user activation (the file picker, the clipboard, the microphone).
 
+// The reference of the task the page shows (`sourceKey|taskId`, as CommandBar.jsx builds it for its New session suggestion), or null.
+const shownTask = state => (state.shownTarget && state.shownTarget.sourceKey && state.shownTarget.taskId ? `${state.shownTarget.sourceKey}|${state.shownTarget.taskId}` : null);
+
 // What the page can do right now, for fan-items.mjs `fanContent`. `options.study`: the Learn settings are known and have the field "Study with the handle", on or off (study-session.mjs `available`);
 // the button also needs the Learn app itself to be on. `options.studyOn`: the button is switched on (the setting is on and Study mode too).
 export function fanEnv(ui, doc = typeof document === 'undefined' ? null : document, options = {}) {
@@ -16,10 +19,10 @@ export function fanEnv(ui, doc = typeof document === 'undefined' ? null : docume
     touch: state.input !== 'pointer', // the on-screen keyboards and the draft keyboard key are for touch screens
     sessions: has('openSwitcher'),
     needs: has('openNeeds'),
+    newSession: has('addSession') && Boolean(shownTask(state)), // a task is shown: the New session dialog of its "+" (h5.js `addSession`)
     docs: has('openDesign'),
     commands: has('openCommands'),
     voice: Boolean(voice) && !voice.disabled && !(doc && doc.documentElement.hasAttribute('data-voice-off')),
-    upload: Boolean(el('h5-image-picker')),
     copy: has('openCopy'),
     width: has('toggleTerminalWidth') && Boolean(state.terminalWidth),
     study: Boolean(options.study) && state.learnEnabled !== false,
@@ -31,11 +34,11 @@ export function fanEnv(ui, doc = typeof document === 'undefined' ? null : docume
 export const FAN_RUN = Object.freeze({
   sessions: ui => ui.actions.openSwitcher(), // the switcher of the Recent sessions button (`#h5-cycle`)
   needs: ui => ui.actions.openNeeds(), // the Needs you sheet of the bottom navigation
+  newSession: ui => { const ref = shownTask(ui.get()); if (ref) ui.actions.addSession(ref); }, // the New session dialog of the shown task, as the "+" of its row
   docs: ui => ui.actions.openDesign(), // the Docs button (`#h5-design`)
   commands: ui => ui.actions.openCommands(), // the Saved commands list (`#h5-commands`; Terminal.jsx registers it)
   draft: ui => ui.actions.key({ action: 'draft' }), // the draft keyboard key
   voice: (ui, doc) => { const button = doc.getElementById('h5-voice'); if (button) button.click(); }, // a click without a pointer toggles, as for a keyboard
-  upload: ui => ui.actions.key({ action: 'image' }), // the file picker of the Upload button
   paste: ui => ui.actions.key({ action: 'paste' }), // "Paste text" of the saved commands list
   copy: ui => ui.actions.openCopy(), // the copy view ("Copy text" of the session menu)
   width: ui => ui.actions.toggleTerminalWidth(), // Fit to screen and Wide

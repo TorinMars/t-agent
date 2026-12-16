@@ -7,6 +7,8 @@
 // 560px wide, centred on the terminal area, with the keys Up / Down (wrapping), Home / End, Enter, Delete and Escape and a line that names them; Cmd+J (Ctrl+J
 // outside the terminal on other systems, Ctrl+Shift+J anywhere) opens and closes it and does nothing with a dialog open. Reduced motion: no slide.
 // A session of another engine (K01) is a row too, and the list is remembered (the shared page state; here, without a server for it, in this browser).
+// A session made through the fan's New session (`addSession(ref, { replaceCurrent: true })`) takes the shown session's place in the list: the old entry is
+// forgotten (a tombstone in the shared page state), the new one is first, and a failed or cancelled creation, or the "+" of a row, removes nothing.
 // H5_SHOT_DIR=<dir> saves screenshots there.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
@@ -28,6 +30,8 @@ const REMOTE_TERMINALS = { 5: [{ terminal_id: 'k1', title: 'Build shell' }] };
 const ACTIVITY = { 2: { d1: 'done' } };
 const REMOTE_ACTIVITY = { 5: { k1: 'running' } };
 const GROUPS = [{ key: 'doing', name: 'In progress', sort_order: 1 }];
+let made = 0; // the terminals the mocked server made (POST), n1, n2, ...
+let failNext = false; // the next POST fails
 
 async function openPage(browser, viewport, { touch, reducedMotion = false }) {
   // Reduced motion is set when the context is made, before the page loads: switching it on a page that has a drawer sliding in leaves that drawer half closed.
@@ -68,6 +72,12 @@ async function openPage(browser, viewport, { touch, reducedMotion = false }) {
     if (/terminal-subagents$/.test(p)) return json({});
     if (/\/terminal\/ack$/.test(p)) return json({ success: true });
     const local = p.match(/^\/api\/tasks\/(\d+)\/terminals$/);
+    if (local && method === 'POST') {
+      if (failNext) { failNext = false; return json({ error: 'boom' }, 500); }
+      const row = { terminal_id: `n${(made += 1)}`, title: `Made ${made}` };
+      TERMINALS[local[1]].push(row);
+      return json(row, 201);
+    }
     if (local && method === 'GET') return json(TERMINALS[local[1]] || []);
     const remote = p.match(/^\/api\/remote-servers\/7\/tasks\/(\d+)\/terminals$/);
     if (remote && method === 'GET') return json(REMOTE_TERMINALS[remote[1]] || []);
@@ -534,6 +544,55 @@ async function touchSwipe(page, cdp, from, to, steps = 12) {
       await page.keyboard.press('Escape');
       await waitClosed(page);
       assert.deepEqual(errors, [], 'no page errors on the computer');
+      await context.close();
+    }
+
+    // ── A session made through the fan replaces the shown one in Recent ("Recent sessions (h5.js)" in docs/design/shared-page-state.md) ──
+    {
+      const { context, page, errors } = await openPage(browser, { width: 390, height: 844 }, { touch: true });
+      await visitAll(page); // shown: Fix login / Claude work; the list: c1, k1, d1, default
+      const recentKeys = () => page.evaluate(() => window.H5UI.get().recent.map(entry => `${entry.sourceKey}|${entry.taskId}|${entry.terminalId}`));
+      const sharedKeys = () => page.evaluate(() => window.TAPageState.recent().map(entry => `${entry.instance}|${entry.task}|${entry.terminal}`));
+      const makeTerminal = async fan => {
+        await page.evaluate(replace => window.H5UI.actions.addSession('local|1', replace ? { replaceCurrent: true } : undefined), fan);
+        await page.locator('#h5-new-session').waitFor();
+        await page.locator('#h5-new-session #h5-term-menu-actions button', { hasText: 'New Terminal' }).click();
+      };
+      const waitMade = async id => { await waitShown(page, 'Fix login', id); await page.waitForFunction(() => !document.getElementById('h5-new-session')); };
+      // The "+" of a row: the session shown before stays in the list.
+      await makeTerminal(false);
+      await waitMade('n1');
+      await page.waitForFunction(() => window.H5UI.get().recent.length === 5);
+      assert.deepEqual(await recentKeys(), ['local|1|n1', 'local|1|c1', 'remote:7|5|k1', 'local|2|d1', 'local|1|default'], 'the "+" keeps the old session under the new one');
+      // The fan, but the creation fails: nothing is removed, and the dialog says so.
+      failNext = true;
+      await makeTerminal(true);
+      await page.waitForFunction(() => /Could not create the terminal/.test((document.getElementById('h5-new-session') || {}).textContent || ''));
+      assert.deepEqual(await recentKeys(), ['local|1|n1', 'local|1|c1', 'remote:7|5|k1', 'local|2|d1', 'local|1|default'], 'a failed creation removes nothing');
+      // The dialog is closed without a session; the marker of the fan does not stay: the next "+" removes nothing either.
+      await page.locator('#h5-term-menu-cancel').click();
+      await page.locator('#h5-new-session').waitFor({ state: 'detached' });
+      await makeTerminal(false);
+      await waitMade('n2');
+      await page.waitForFunction(() => window.H5UI.get().recent.length === 6);
+      assert.deepEqual(await recentKeys(), ['local|1|n2', 'local|1|n1', 'local|1|c1', 'remote:7|5|k1', 'local|2|d1', 'local|1|default'], 'a cancelled fan creation leaves nothing behind');
+      // The fan: the session shown at the press (n2) goes, the new one (n3) is first, the rest stays.
+      await makeTerminal(true);
+      await waitMade('n3');
+      await page.waitForFunction(() => !window.H5UI.get().recent.some(entry => entry.terminalId === 'n2'));
+      assert.deepEqual(await recentKeys(), ['local|1|n3', 'local|1|n1', 'local|1|c1', 'remote:7|5|k1', 'local|2|d1', 'local|1|default'], 'the fan replaces the shown session');
+      assert.equal((await sharedKeys()).includes('~local|1|n2'), false, 'it is gone from the shared page state too');
+      assert.equal((await sharedKeys())[0], '~local|1|n3');
+      assert.ok(TERMINALS[1].some(row => row.terminal_id === 'n2'), 'the session itself stays in its task');
+      // It stays gone after a reload (the tombstone is kept), and the session can be opened from its task.
+      await historySettled(page);
+      await page.reload();
+      await page.waitForFunction(() => window.H5UI.get().recent.length === 5, null, { timeout: 15000 });
+      assert.equal((await recentKeys()).includes('local|1|n2'), false);
+      await page.evaluate(() => window.H5UI.actions.openRow('local|1', { kind: 'terminal', id: 'n2' }));
+      await waitShown(page, 'Fix login', 'n2');
+      await page.waitForFunction(() => window.H5UI.get().recent[0] && window.H5UI.get().recent[0].terminalId === 'n2');
+      assert.deepEqual(errors, [], 'no page errors');
       await context.close();
     }
 

@@ -222,8 +222,8 @@ const EXPECTED = { // the action each lift runs: [name, ...args]
     assert.deepEqual(await calls(), [['openCommands']], 'the lift on Saved commands ran the page\'s saved commands action');
 
     // ── Every button runs its own page action (the lifts) ──
-    // New session: the New session dialog of the shown task, asked once with its reference (`sourceKey|taskId`).
-    EXPECTED.newSession = ['addSession', await page.evaluate(() => { const t = window.H5UI.get().shownTarget; return `${t.sourceKey}|${t.taskId}`; })];
+    // New session: the New session dialog of the shown task, asked once with its reference (`sourceKey|taskId`) and `replaceCurrent`: the session made replaces the shown one in Recent.
+    EXPECTED.newSession = ['addSession', await page.evaluate(() => { const t = window.H5UI.get().shownTarget; return `${t.sourceKey}|${t.taskId}`; }), { replaceCurrent: true }];
     for (const id of [...ARC_ORDER, ...COLUMN_ORDER]) {
       if (id === 'scroll' || id === 'mouse' || id === 'move' || id === 'hide' || id === 'study' || id === 'customize') continue; // customize: its own block below
       const start = await handlePoint();

@@ -180,3 +180,24 @@ test('going back to Official is a change of the entry, so the tag goes away', as
   assert.notEqual(back, glm);
   assert.equal(back[0].backend, 'official');
 });
+
+test('replacedEntry names the entry a session made through the fan replaces, and nothing when there is nothing to take out', async () => {
+  const { noteRecent, recentKey, replacedEntry } = await load();
+  let list = [];
+  list = noteRecent(list, entry('local', 1, 'default'));
+  list = noteRecent(list, entry('remote:7', 5, 'k1'));
+  list = noteRecent(list, entry('local', 1, 'c1', { agent: 'claude' })); // shown at the press
+  const old = recentKey(entry('local', 1, 'c1'));
+  const made = entry('local', 1, 'n1');
+  const after = noteRecent(list, made); // the new session shown: first
+  assert.deepEqual(replacedEntry(after, old, recentKey(made)), after[1], 'the entry shown at the press goes');
+  assert.equal(replacedEntry(after, old, recentKey(made)).terminalId, 'c1');
+  assert.equal(replacedEntry(list, old, recentKey(made)), null, 'the new session is not in the list yet: nothing is taken out');
+  assert.equal(replacedEntry(after, old, old), null, 'the same session (an existing notebook file answers its own row): nothing');
+  assert.equal(replacedEntry(after, null, recentKey(made)), null, 'no session was shown at the press');
+  assert.equal(replacedEntry(after, recentKey(entry('local', 9, 'x')), recentKey(made)), null, 'the old one is not in the list');
+  assert.equal(replacedEntry(after, old, null), null);
+  assert.equal(replacedEntry(null, old, recentKey(made)), null, 'no list');
+  // The rest of the list keeps its order once the entry is forgotten.
+  assert.deepEqual(after.filter(item => item !== replacedEntry(after, old, recentKey(made))).map(item => item.terminalId), ['n1', 'k1', 'default']);
+});

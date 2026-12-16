@@ -20,7 +20,7 @@ const { twinConfig, TUN_PRIVATE_RANGES } = require('../services/vpn-core-config'
 const { createVpnCore } = require('../services/vpn-core');
 const { memoryProxySetting, createProxySetting } = require('../services/vpn-core-proxy-setting');
 const { createSystemProxy, EXCLUSIONS } = require('../services/vpn-core-system-proxy');
-const { createTunCore, collectExcludes, startScript, stopScript } = require('../services/vpn-core-tun');
+const { createTunCore, collectExcludes, startScript, prepareScript, stopScript } = require('../services/vpn-core-tun');
 const { tunActiveMac, physicalInterfaceMac } = require('../services/vpn-core-host');
 const { createVpnEngineCoreRouter } = require('../routes/vpn-engine-core');
 
@@ -222,14 +222,16 @@ test('the system proxy: a run that ended without restoring is put back at the ne
 // ---- The TUN core ----
 function tunHarness({ platform = 'darwin', active = false, answer } = {}) {
   const dir = fs.mkdtempSync(path.join(root, 'tun-'));
-  const binary = { supported: true, path: path.join(dir, 'mihomo-1.19.34') };
+  const rootDir = path.join(dir, 'root-owned');
+  const binary = { supported: true, path: path.join(dir, 'mihomo-1.19.34'), asset: { binary_sha256: 'a'.repeat(64), binary_size: 1234 } };
+  const program = path.join(rootDir, 'mihomo-1.19.34');
   const world = { alive: new Map(), prompts: [], result: answer || { ok: true, stdout: '77001', cancelled: false }, version: true, active };
   const tun = createTunCore({
-    dir, binary, platform, serverPid: 4242,
+    dir, binary, rootDir, platform, serverPid: 4242,
     privileged: async script => {
       world.prompts.push(script);
       const result = typeof world.result === 'function' ? world.result(script) : world.result;
-      if (result.ok && /^cd /.test(script)) world.alive.set(Number(result.stdout), `${binary.path} -d ${path.join(dir, 'tun-home')} -f ${path.join(dir, 'tun-home', 'tun.yaml')}`);
+      if (result.ok && /echo \$C$/.test(script) && /^\d+$/.test(result.stdout)) world.alive.set(Number(result.stdout), `${program} -d ${path.join(rootDir, 'home')} -f ${path.join(rootDir, 'home', 'tun.yaml')}`);
       if (result.ok && /^C=/.test(script)) world.alive.delete(Number(/^C=(\d+)/.exec(script)[1]));
       return result;
     },
@@ -241,7 +243,7 @@ function tunHarness({ platform = 'darwin', active = false, answer } = {}) {
     later: fn => setImmediate(fn),
     log: { warn: () => {} },
   });
-  return { tun, dir, world, binary, config: path.join(dir, 'tun-home', 'tun.yaml') };
+  return { tun, dir, world, binary, rootDir, program, config: path.join(rootDir, 'home', 'tun.yaml'), stage: path.join(dir, 'tun-stage.yaml') };
 }
 const profile = { text: PROFILE };
 
@@ -259,11 +261,16 @@ test('the TUN core: starts through the administrator prompt once, with a root co
   assert.deepEqual(h.tun.status(), { state: 'ready', error: null });
   assert.equal(h.world.prompts.length, 1);
   const script = h.world.prompts[0];
-  assert.ok(script.includes(`'${h.binary.path}' -d '${path.join(h.dir, 'tun-home')}' -f '${h.config}'`), 'our own program, folder and config');
+  assert.ok(script.includes(`'${h.program}' -d '${path.join(h.rootDir, 'home')}' -f '${h.config}'`), 'the root-owned copy of the program, its folder and config');
+  assert.ok(!script.includes(`nohup '${h.binary.path}'`), 'the user-writable original is never the program that runs');
+  assert.ok(script.includes(`/bin/cp '${h.binary.path}' '${h.program}.new'`), 'the pinned program is copied into the root-owned folder');
+  assert.ok(script.includes(`'${'a'.repeat(64)}'`) && script.includes("'1234'"), 'its SHA-256 and size are checked there');
+  assert.ok(script.indexOf('TUN_CORE_VERIFY_FAILED') < script.indexOf('nohup'), 'the check comes before the core starts');
   assert.ok(script.includes('kill -0 4242'), 'a watch ends the core when this server is gone');
   assert.ok(/echo \$C$/.test(script));
   assert.ok(!/password/i.test(script));
-  assert.equal(fs.existsSync(h.config), false, 'the config (with credentials) is removed once the core answers');
+  assert.equal(fs.existsSync(h.stage), false, 'the staged config (with credentials) is removed once the core answers');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(h.dir, 'tun.pid'), 'utf8')).binary, h.program);
   assert.equal(JSON.parse(fs.readFileSync(path.join(h.dir, 'tun.pid'), 'utf8')).pid, 77001);
   assert.equal(h.tun.ready, true);
   h.tun.sync({ wanted: true, canStart: true, profile });
@@ -276,12 +283,13 @@ test('the TUN core: the config it writes before the prompt has the tun section, 
   const h = tunHarness();
   let seen = null;
   const original = h.world.result;
-  h.world.result = script => { seen = { text: fs.readFileSync(h.config, 'utf8'), mode: fs.statSync(h.config).mode & 0o777 }; return original; };
+  h.world.result = script => { seen = { text: fs.readFileSync(h.stage, 'utf8'), mode: fs.statSync(h.stage).mode & 0o777, sha: [...script.matchAll(/!= '([0-9a-f]{64})'/g)].pop()[1] }; return original; };
   h.tun.request();
   h.tun.sync({ wanted: true, profile });
   await h.tun.idle();
   const doc = YAML.parse(seen.text);
   assert.equal(seen.mode, 0o600);
+  assert.equal(seen.sha, require('node:crypto').createHash('sha256').update(seen.text).digest('hex'), 'the script checks the config root copies against what we wrote');
   assert.equal(doc.tun.enable, true);
   assert.ok(doc.tun['route-exclude-address'].includes('203.0.113.7/32'));
   assert.ok(doc.tun['route-exclude-address'].includes('100.64.0.0/10'));
@@ -296,7 +304,7 @@ test('the TUN core: a cancelled prompt is failed with TUN_NOT_AUTHORIZED, change
   await h.tun.idle();
   assert.deepEqual(h.tun.status(), { state: 'failed', error: 'TUN_NOT_AUTHORIZED' });
   assert.equal(h.tun.running, false);
-  assert.equal(fs.existsSync(h.config), false);
+  assert.equal(fs.existsSync(h.stage), false);
   for (let i = 0; i < 3; i += 1) { h.tun.sync({ wanted: true, profile }); await h.tun.idle(); }
   assert.equal(h.world.prompts.length, 1, 'one prompt per request');
   h.world.result = { ok: false, stdout: '', cancelled: false };
@@ -318,7 +326,7 @@ test('the TUN core: stopping goes through the prompt only for our own command; a
   assert.equal(h.world.prompts.length, 2);
   const stop = h.world.prompts[1];
   assert.match(stop, /^C=77001; if \[ "\$\(ps -o command= -p \$C\)" = '/);
-  assert.ok(stop.includes(`'${h.binary.path} -d ${path.join(h.dir, 'tun-home')} -f ${h.config}'`), 'compares the exact command line');
+  assert.ok(stop.includes(`'${h.program} -d ${path.join(h.rootDir, 'home')} -f ${h.config}'`), 'compares the exact command line');
   assert.deepEqual(h.tun.status(), { state: 'off', error: null });
   assert.equal(fs.existsSync(path.join(h.dir, 'tun.pid')), false);
 
@@ -358,7 +366,7 @@ test('the TUN core: refused while another tunnel carries the traffic; unsupporte
 
   const h = tunHarness();
   fs.mkdirSync(h.dir, { recursive: true });
-  const program = h.binary.path;
+  const program = h.program;
   fs.writeFileSync(path.join(h.dir, 'tun.pid'), JSON.stringify({ pid: 88001, binary: program, port: 45700 }));
   assert.equal(h.tun.adopt(), false, 'no process: the file is removed');
   assert.equal(fs.existsSync(path.join(h.dir, 'tun.pid')), false);
@@ -366,17 +374,71 @@ test('the TUN core: refused while another tunnel carries the traffic; unsupporte
   h.world.alive.set(88001, 'something else entirely');
   assert.equal(h.tun.adopt(), false, 'a foreign command is not adopted');
   fs.writeFileSync(path.join(h.dir, 'tun.pid'), JSON.stringify({ pid: 88001, binary: program, port: 45700 }));
-  h.world.alive.set(88001, `${program} -d ${path.join(h.dir, 'tun-home')} -f ${h.config}`);
+  h.world.alive.set(88001, `${program} -d ${path.join(h.rootDir, 'home')} -f ${h.config}`);
   assert.equal(h.tun.adopt(), true);
   assert.deepEqual(h.tun.status(), { state: 'ready', error: null });
+  fs.writeFileSync(path.join(h.dir, 'tun.pid'), JSON.stringify({ pid: 88002, binary: '/tmp/evil/mihomo-1.0.0' }));
+  fs.writeFileSync(path.join(h.dir, 'tun.pid'), JSON.stringify({ pid: 88003, binary: path.join(h.dir, 'mihomo-1.19.34') })); // the user-writable original is not ours either
+  const original = tunHarness();
+  original.world.alive.set(88003, `${path.join(original.dir, 'mihomo-1.19.34')} -d ${path.join(original.rootDir, 'home')} -f ${original.config}`);
+  fs.writeFileSync(path.join(original.dir, 'tun.pid'), JSON.stringify({ pid: 88003, binary: path.join(original.dir, 'mihomo-1.19.34') }));
+  assert.equal(original.tun.adopt(), false, 'only the root-owned copy is adopted');
   fs.writeFileSync(path.join(h.dir, 'tun.pid'), JSON.stringify({ pid: 88002, binary: '/tmp/evil/mihomo-1.0.0' }));
   const other = tunHarness();
   other.world.alive.set(88002, '/tmp/evil/mihomo-1.0.0 -d x -f y');
   assert.equal(other.tun.adopt(), false, 'not a program of this folder');
 });
 
+test('the TUN core: a program that fails the check as root ends with TUN_CORE_VERIFY_FAILED and nothing runs; a start without a pinned program is refused', async () => {
+  const h = tunHarness({ answer: { ok: true, stdout: 'TUN_CORE_VERIFY_FAILED', cancelled: false } });
+  h.tun.request();
+  h.tun.sync({ wanted: true, profile });
+  await h.tun.idle();
+  assert.deepEqual(h.tun.status(), { state: 'failed', error: 'TUN_CORE_VERIFY_FAILED' });
+  assert.equal(h.tun.running, false);
+  assert.equal(fs.existsSync(h.stage), false);
+  assert.equal(fs.existsSync(path.join(h.dir, 'tun.pid')), false);
+  assert.equal(h.world.prompts.length, 1);
+  const bare = tunHarness();
+  delete bare.binary.asset;
+  bare.tun.request();
+  bare.tun.sync({ wanted: true, profile });
+  await bare.tun.idle();
+  assert.deepEqual(bare.tun.status(), { state: 'failed', error: 'TUN_START_FAILED' });
+  assert.equal(bare.world.prompts.length, 0, 'no prompt without a pin to check against');
+});
+
+test('the root preparation script: copies the program and config into the root folder, keeps only a copy that matches its pin, and stops on a mismatch', () => {
+  const { execFileSync } = require('node:child_process');
+  const base = fs.mkdtempSync(path.join(root, 'prep-'));
+  const me = `${process.getuid()}:${process.getgid()}`;
+  const body = Buffer.from('#!/bin/sh\nexit 0\n');
+  const text = 'mixed-port: 1\n';
+  const sha = value => require('node:crypto').createHash('sha256').update(value).digest('hex');
+  const source = path.join(base, 'src');
+  const stage = path.join(base, 'stage.yaml');
+  const rootDir = path.join(base, 'tun-core');
+  const make = (binarySha, configSha) => prepareScript({ source, program: path.join(rootDir, 'mihomo-1.0.0'), rootDir, home: path.join(rootDir, 'home'), config: path.join(rootDir, 'home', 'tun.yaml'), stage, binarySha, binarySize: body.length, configSha, owner: me });
+  const run = script => execFileSync('/bin/sh', ['-c', script], { encoding: 'utf8' }).trim();
+  fs.writeFileSync(source, body);
+  fs.writeFileSync(stage, text, { mode: 0o600 });
+  assert.equal(run(make('0'.repeat(64), sha(text))), 'TUN_CORE_VERIFY_FAILED', 'a program that differs from the pin');
+  assert.equal(fs.existsSync(path.join(rootDir, 'mihomo-1.0.0')), false, 'and no copy is left to run');
+  assert.equal(fs.existsSync(path.join(rootDir, 'mihomo-1.0.0.new')), false);
+  assert.equal(run(make(sha(body), '0'.repeat(64))), 'TUN_CORE_VERIFY_FAILED', 'a config that differs from what we wrote');
+  assert.equal(fs.existsSync(path.join(rootDir, 'home', 'tun.yaml')), false);
+  fs.writeFileSync(stage, text, { mode: 0o600 });
+  assert.equal(run(make(sha(body), sha(text))), '');
+  assert.equal(fs.statSync(path.join(rootDir, 'mihomo-1.0.0')).mode & 0o777, 0o755);
+  assert.equal(fs.statSync(rootDir).mode & 0o777, 0o755);
+  assert.equal(fs.statSync(path.join(rootDir, 'home')).mode & 0o777, 0o700);
+  assert.equal(fs.statSync(path.join(rootDir, 'home', 'tun.yaml')).mode & 0o777, 0o600);
+  assert.equal(fs.readFileSync(path.join(rootDir, 'home', 'tun.yaml'), 'utf8'), text);
+  assert.equal(fs.existsSync(stage), false, 'the staged config is removed');
+});
+
 test('the scripts quote their arguments', () => {
-  const script = startScript({ binary: "/p/it's/mihomo-1.0.0", home: '/h o/me', config: '/h o/me/c.yaml', serverPid: 7 });
+  const script = startScript({ source: '/s/src', program: "/p/it's/mihomo-1.0.0", rootDir: '/r', home: '/h o/me', config: '/h o/me/c.yaml', stage: '/s/stage', binarySha: 'x', binarySize: 1, configSha: 'y', serverPid: 7 });
   assert.ok(script.includes(`'/p/it'\\''s/mihomo-1.0.0'`));
   assert.ok(script.includes("'/h o/me'"));
   assert.match(stopScript({ pid: '12; reboot', command: 'x' }), /^C=NaN|^C=/);
@@ -401,13 +463,13 @@ function lifecycle({ setting = {}, withSystem = true, withTun = true, network, t
     return child;
   };
   const controller = async (run, method, urlPath) => (urlPath === '/version' && world.version ? { status: 200, json: {} } : (urlPath === '/version' ? null : { status: 404, json: null }));
-  const binary = { supported: true, canDownload: true, path: path.join(dir, 'mihomo-1.19.34'), ready: async () => true, ensure: () => null, status: () => ({ state: 'ready', version: '1.19.34' }) };
+  const binary = { supported: true, canDownload: true, path: path.join(dir, 'mihomo-1.19.34'), asset: { binary_sha256: 'b'.repeat(64), binary_size: 99 }, ready: async () => true, ensure: () => null, status: () => ({ state: 'ready', version: '1.19.34' }) };
   const fake = network || fakeNetwork();
   const systemProxy = withSystem ? createSystemProxy({ dir, run: fake.run, platform: 'darwin' }) : null;
   const tunCore = withTun ? createTunCore({
-    dir, binary, platform: 'darwin', serverPid: 4242,
-    privileged: async script => { world.prompts.push(script); if (/^cd /.test(script)) { tunCore.__alive = true; return { ok: true, stdout: '77001', cancelled: false }; } tunCore.__alive = false; return { ok: true, stdout: '', cancelled: false }; },
-    commandOf: pid => (pid === 77001 && tunCore.__alive ? `${binary.path} -d ${path.join(dir, 'tun-home')} -f ${path.join(dir, 'tun-home', 'tun.yaml')}` : null),
+    dir, binary, rootDir: path.join(dir, 'root-owned'), platform: 'darwin', serverPid: 4242,
+    privileged: async script => { world.prompts.push(script); if (/echo \$C$/.test(script)) { tunCore.__alive = true; return { ok: true, stdout: '77001', cancelled: false }; } tunCore.__alive = false; return { ok: true, stdout: '', cancelled: false }; },
+    commandOf: pid => (pid === 77001 && tunCore.__alive ? `${path.join(dir, 'root-owned', 'mihomo-1.19.34')} -d ${path.join(dir, 'root-owned', 'home')} -f ${path.join(dir, 'root-owned', 'home', 'tun.yaml')}` : null),
     freePort: async () => 45900, controller, excludes: async () => ({ cidrs: [], hosts: [] }), tunActive: () => world.active, later: fn => setImmediate(fn), log: { warn: () => {} }, ...tunOptions,
   }) : null;
   const proxySetting = memoryProxySetting(setting);

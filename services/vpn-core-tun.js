@@ -5,24 +5,62 @@
 // is started, and later stopped, through macOS's own administrator prompt (`osascript` `do shell script ... with administrator privileges`), and only
 // when the person has explicitly turned the mode on (or off). One attempt per request: a cancelled prompt or a failed start is `failed` and is not
 // tried again until the person asks again.
-//   files:  <dir>/tun.pid (our own pid file), <dir>/tun-home/ (the core's folder; what root writes there stays root's), tun-home/tun.yaml (0600, removed
-//           when the core answers).
+//   files:  <dir>/tun.pid (our own pid file), <dir>/tun-stage.yaml (0600, the config before root copies it, removed by the start script).
+//   root:   /Library/Application Support/T-Agent/tun-core/ (root:wheel 0755) holds mihomo-<version> (the pinned program copied there and checked by SHA-256 as
+//           root; only that copy runs) and home/ (root:wheel 0700, the core's folder with tun.yaml 0600 copied there and checked), all written by the one prompt.
 //   safety: a shell watch started with the core ends it when this server's process is gone (nobody is asked at that moment); the core is only ever signalled
 //           by pid after its command line was compared with the exact command we started (never by the name "mihomo").
-//   status: { state: 'off' | 'starting' | 'ready' | 'failed' | 'unsupported', error: null | 'TUN_IN_USE' | 'TUN_NOT_AUTHORIZED' | 'TUN_START_FAILED' | 'TUN_STOP_FAILED' }
+//   status: { state: 'off' | 'starting' | 'ready' | 'failed' | 'unsupported', error: null | 'TUN_IN_USE' | 'TUN_NOT_AUTHORIZED' | 'TUN_START_FAILED' | 'TUN_CORE_VERIFY_FAILED' | 'TUN_STOP_FAILED' }
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { twinConfig } = require('./vpn-core-config');
 
+// Where the root core's program, folder and config live: root-owned, so a program of the person cannot change what runs as root.
+const ROOT_DIR = '/Library/Application Support/T-Agent/tun-core';
 const READY_MS = 60_000;
 const READY_POLL_MS = 500;
 
 const shQuote = value => `'${String(value).replace(/'/g, `'\\''`)}'`;
 const asQuote = value => `"${String(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
 
+// The part of the start that runs as root before the core: makes the root-owned folder, copies the pinned program and the config into it from the files of ours,
+// and checks both there (the program's size and SHA-256 against the pin, the config's SHA-256 against the text we wrote). The copies, not the user-writable
+// originals, are what runs. A mismatch prints TUN_CORE_VERIFY_FAILED and ends without starting anything. `owner` is `root:wheel` (a test passes its own).
+function prepareScript({ source, program, rootDir, home, config, stage, binarySha, binarySize, configSha, owner = 'root:wheel' }) {
+  const q = shQuote;
+  const verify = (file, size, sha) => `if [ "$(/usr/bin/stat -f %z ${q(file)})" != ${q(size)} ] || [ "$(/usr/bin/shasum -a 256 ${q(file)} | /usr/bin/cut -d' ' -f1)" != ${q(sha)} ]; then /bin/rm -f ${q(file)}; echo TUN_CORE_VERIFY_FAILED; exit 0; fi`;
+  const configTemp = `${config}.new`;
+  const programTemp = `${program}.new`;
+  return [
+    'set -e',
+    'umask 022',
+    `/bin/mkdir -p ${q(rootDir)}`,
+    `if [ -L ${q(rootDir)} ]; then echo TUN_CORE_VERIFY_FAILED; exit 0; fi`,
+    `/usr/sbin/chown ${owner} ${q(rootDir)}`,
+    `/bin/chmod 755 ${q(rootDir)}`,
+    `/bin/rm -f ${q(programTemp)}`,
+    `/bin/cp ${q(source)} ${q(programTemp)}`,
+    `/usr/sbin/chown ${owner} ${q(programTemp)}`,
+    `/bin/chmod 755 ${q(programTemp)}`,
+    verify(programTemp, binarySize, binarySha),
+    `/bin/mv -f ${q(programTemp)} ${q(program)}`,
+    `if [ -L ${q(home)} ]; then echo TUN_CORE_VERIFY_FAILED; exit 0; fi`,
+    `/bin/mkdir -p ${q(home)}`,
+    `/usr/sbin/chown ${owner} ${q(home)}`,
+    `/bin/chmod 700 ${q(home)}`,
+    `/bin/rm -f ${q(configTemp)}`,
+    `/bin/cp ${q(stage)} ${q(configTemp)}`,
+    `/usr/sbin/chown ${owner} ${q(configTemp)}`,
+    `/bin/chmod 600 ${q(configTemp)}`,
+    `if [ "$(/usr/bin/shasum -a 256 ${q(configTemp)} | /usr/bin/cut -d' ' -f1)" != ${q(configSha)} ]; then /bin/rm -f ${q(configTemp)}; echo TUN_CORE_VERIFY_FAILED; exit 0; fi`,
+    `/bin/mv -f ${q(configTemp)} ${q(config)}`,
+    `/bin/rm -f ${q(stage)}`,
+  ].join('; ');
+}
+
 // The shell script that starts the core detached and prints its pid. A watch ends the core when `serverPid` is gone, after comparing the command line.
-function startScript({ binary, home, config, serverPid }) {
+function launchScript({ binary, home, config, serverPid }) {
   const command = [binary, '-d', home, '-f', config].join(' ');
   return [
     `cd ${shQuote(home)}`,
@@ -30,6 +68,11 @@ function startScript({ binary, home, config, serverPid }) {
     `( while kill -0 ${Number(serverPid)} 2>/dev/null && kill -0 $C 2>/dev/null; do sleep 2; done; if [ "$(ps -o command= -p $C)" = ${shQuote(command)} ]; then kill $C; fi ) >/dev/null 2>&1 </dev/null &`,
     'echo $C',
   ].join('; ');
+}
+
+// The whole start: prepare (as root, one prompt), then launch the root-owned copy.
+function startScript(options) {
+  return `${prepareScript(options)}; ${launchScript({ binary: options.program, home: options.home, config: options.config, serverPid: options.serverPid })}`;
 }
 
 // The shell script that stops the core with this pid, only when its command line is exactly ours.
@@ -79,20 +122,22 @@ async function collectExcludes({ db, run = () => '', resolve4 = async () => [] }
 }
 
 function createTunCore({
-  dir, binary, now = Date.now, platform = process.platform, serverPid = process.pid, privileged = privilegedDefault, commandOf = () => null,
+  dir, binary, rootDir = ROOT_DIR, owner = 'root:wheel', now = Date.now, platform = process.platform, serverPid = process.pid, privileged = privilegedDefault, commandOf = () => null,
   freePort, controller, excludes = async () => ({ cidrs: [], hosts: [] }), tunActive = () => false, later = (fn, ms) => setTimeout(fn, ms), log = console,
 } = {}) {
-  const home = path.join(dir, 'tun-home');
+  const home = path.join(rootDir, 'home');
   const configPath = path.join(home, 'tun.yaml');
+  const stagePath = path.join(dir, 'tun-stage.yaml'); // ours, 0600: the config before root copies it; removed by the start script
+  const programPath = binary && binary.path ? path.join(rootDir, path.basename(binary.path)) : null;
   const pidPath = path.join(dir, 'tun.pid');
   const state = { state: 'off', error: null, run: null, attempted: false, busy: null };
   const supported = () => platform === 'darwin' && Boolean(binary && binary.supported);
   const commandFor = program => [program, '-d', home, '-f', configPath].join(' ');
-  // A program of ours: a file `mihomo-<version>` directly in this core's folder (the same rule as the twin's, services/vpn-core.js).
-  const ourProgram = file => typeof file === 'string' && path.dirname(file) === path.resolve(dir) && /^mihomo-[0-9]{1,4}(\.[0-9]{1,4}){2}$/.test(path.basename(file));
+  // A program of ours: the root-owned copy `mihomo-<version>` directly in the root folder.
+  const ourProgram = file => typeof file === 'string' && path.dirname(file) === path.resolve(rootDir) && /^mihomo-[0-9]{1,4}(\.[0-9]{1,4}){2}$/.test(path.basename(file));
 
   const fail = code => { state.state = 'failed'; state.error = code; };
-  const removeConfig = () => { try { fs.rmSync(configPath, { force: true }); } catch { /* removed at the next start */ } };
+  const removeConfig = () => { try { fs.rmSync(stagePath, { force: true }); } catch { /* removed at the next start */ } };
   const removePid = () => { try { fs.rmSync(pidPath, { force: true }); } catch { /* removed at the next start */ } };
 
   // Called by the request that turns the mode on or off: the next tick may try once.
@@ -144,20 +189,29 @@ function createTunCore({
       port = await freePort();
       text = twinConfig(profile.text, { port, secret, tun: await excludes() });
     } catch { fail('TUN_START_FAILED'); return; }
-    fs.mkdirSync(home, { recursive: true, mode: 0o700 });
-    fs.writeFileSync(configPath, '', { mode: 0o600 });
-    fs.chmodSync(configPath, 0o600);
-    fs.writeFileSync(configPath, text, { mode: 0o600 });
-    const result = await privileged(startScript({ binary: binary.path, home, config: configPath, serverPid }));
-    const pid = result && result.ok ? Number.parseInt(String(result.stdout).split('\n').pop(), 10) : NaN;
+    const asset = binary.asset;
+    if (!asset || !programPath || !binary.path) { fail('TUN_START_FAILED'); return; }
+    try {
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      fs.writeFileSync(stagePath, '', { mode: 0o600 });
+      fs.chmodSync(stagePath, 0o600);
+      fs.writeFileSync(stagePath, text, { mode: 0o600 });
+    } catch { fail('TUN_START_FAILED'); return; }
+    const result = await privileged(startScript({
+      source: binary.path, program: programPath, rootDir, home, config: configPath, stage: stagePath, owner, serverPid,
+      binarySha: asset.binary_sha256, binarySize: asset.binary_size, configSha: crypto.createHash('sha256').update(text).digest('hex'),
+    }));
+    const last = result && result.ok ? String(result.stdout).split('\n').pop().trim() : '';
+    const pid = Number.parseInt(last, 10);
+    if (last === 'TUN_CORE_VERIFY_FAILED') { removeConfig(); fail('TUN_CORE_VERIFY_FAILED'); return; }
     if (!Number.isInteger(pid) || pid < 2) {
       removeConfig();
       fail(result && result.cancelled ? 'TUN_NOT_AUTHORIZED' : 'TUN_START_FAILED');
       return;
     }
-    const run = { pid, program: binary.path, port, secret, startedAt: now(), ready: false };
+    const run = { pid, program: programPath, port, secret, startedAt: now(), ready: false };
     state.run = run;
-    try { fs.writeFileSync(pidPath, `${JSON.stringify({ pid, binary: binary.path, port })}\n`, { mode: 0o600 }); } catch { /* the watch of the shell still ends it */ }
+    try { fs.writeFileSync(pidPath, `${JSON.stringify({ pid, binary: programPath, port })}\n`, { mode: 0o600 }); } catch { /* the watch of the shell still ends it */ }
     if (!(await waitReady(run)) && state.run === run) {
       await stopRun(run);
       if (state.state === 'off') fail('TUN_START_FAILED');
@@ -204,7 +258,7 @@ function createTunCore({
 
   const status = () => ({ state: supported() ? state.state : 'unsupported', error: supported() ? state.error : null });
 
-  return { status, supported, request, check, adopt, sync, idle: () => state.busy || Promise.resolve(), get running() { return Boolean(state.run); }, get ready() { return Boolean(state.run && state.run.ready); }, paths: { home, configPath, pidPath } };
+  return { status, supported, request, check, adopt, sync, idle: () => state.busy || Promise.resolve(), get running() { return Boolean(state.run); }, get ready() { return Boolean(state.run && state.run.ready); }, paths: { home, configPath, pidPath, stagePath, programPath, rootDir } };
 }
 
-module.exports = { createTunCore, collectExcludes, startScript, stopScript, privilegedDefault, shQuote, asQuote };
+module.exports = { createTunCore, collectExcludes, startScript, prepareScript, launchScript, ROOT_DIR, stopScript, privilegedDefault, shQuote, asQuote };

@@ -1125,7 +1125,8 @@ I18n.add({
   // ---- Browser extension ----
   "BROWSER_NOT_CONNECTED": "没有连接装有 T-Agent 扩展的浏览器",
   "BROWSER_TIMEOUT": "浏览器没有及时响应",
-  "TAB_RELEASED": "你用过这个标签页，T-Agent 已放手",
+  "TAB_RELEASED": "你接管或用过这个标签页，T-Agent 已放手",
+  "The person took control of this tab, so T-Agent let go of it": "用户接管了这个标签页，所以 T-Agent 放手了",
   "The person used this tab ({1}, {2}s ago), so T-Agent let go of it": "用户用过这个标签页（{1}，{2} 秒前），所以 T-Agent 放手了",
   "Open a new tab with tcli browser open <url>, or ask the person to hand the tab over with the extension button.": "用 tcli browser open <url> 打开一个新标签页，或请用户用扩展按钮把这个标签页交出来。",
   "BROWSER_NOT_FOUND": "没有这个已配对的浏览器",

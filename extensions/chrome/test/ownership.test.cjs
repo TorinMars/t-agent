@@ -26,7 +26,7 @@ test('tab ownership: replaced ids, group changes, ambiguity, verified close, unm
   const groups = new Map([[600, { id: 600, windowId: 100, title: 'T-Agent' }], [700, { id: 700, windowId: 2, title: 'T-Agent' }]]);
   session.agent_window = 100;
   let nextTab = 200, nextWindow = 300, groupGetFails = false, debuggerBusy = false;
-  const allDetaches = [];
+  const allDetaches = [], injected = [];
   const attached = new Set(), commands = [], ungrouped = [], blocked = new Set(), dialogTabs = new Set(), pendingClose = new Set();
   const onEvent = signal(), onDetach = signal();
   global.fetch = async () => ({ json: async () => ({ version: null }) });
@@ -51,7 +51,7 @@ test('tab ownership: replaced ids, group changes, ambiguity, verified close, unm
       get: async (id, p) => { const w = windows.get(id); if (!w) throw Error('No window'); return { ...w, ...(p?.populate ? { tabs: [...tabs.values()].filter(x => x.windowId === id) } : {}) }; },
       update: async (id, p) => { if (p.focused) for (const w of windows.values()) w.focused = w.id === id; },
     },
-    webNavigation: { onCreatedNavigationTarget: signal() },
+    webNavigation: { onCreatedNavigationTarget: signal(), onCommitted: signal() },
     webRequest: { onBeforeRequest: wrSignal(), onCompleted: wrSignal(), onErrorOccurred: wrSignal() },
     tabs: {
       onCreated: signal(), onRemoved: signal(), onUpdated: signal(), onActivated: signal(), onDetached: signal(), onReplaced: signal(),
@@ -87,6 +87,7 @@ test('tab ownership: replaced ids, group changes, ambiguity, verified close, unm
     },
     scripting: {
       executeScript: async p => {
+        injected.push(p);
         if (p.func.name === 'pageAction') {
           const [method] = p.args;
           const result = method === 'viewport' ? { width: 800, height: 600, device_scale_factor: 2 } : { ref: 'e1', tag: 'button', name: 'Go', rect: { x: 0, y: 0, w: 10, h: 10 }, title: 'T', url: 'http://localhost/x', elements: [] };
@@ -127,7 +128,7 @@ test('tab ownership: replaced ids, group changes, ambiguity, verified close, unm
   const realInterval = global.setInterval;
   global.setInterval = (fn, ms) => realInterval(fn, ms).unref();
   t.after(() => { global.setInterval = realInterval; global.WebSocket = previousSocket; delete global.chrome; delete global.fetch; });
-  const { dispatch, userUsed } = await import('../background.js');
+  const { dispatch, userUsed, takeControl } = await import('../background.js');
   for (let i = 0; i < 40 && !Socket.latest; i++) await tick();
   const socket = Socket.latest;
   socket.open();
@@ -147,7 +148,8 @@ test('tab ownership: replaced ids, group changes, ambiguity, verified close, unm
   await t.test('the hello lists the new features and the tab T-Agent lost in its own window (adopted at start)', async () => {
     const hello = socket.messages[0];
     for (const f of ['tab.replaced', 'tab.adopted', 'tab.unmanaged', 'close.verified', 'tab.released']) assert(hello.features.includes(f), f);
-    assert.equal(require('../manifest.json').version, '1.5.0');
+    assert.equal(require('../manifest.json').version, '1.6.0');
+    assert(hello.features.includes('tab.cover'), 'the cover is a feature of 1.6.0');
     assert.deepEqual(allDetaches, [77], 'at start the worker lets go of a debugger it has no record of (an old worker\'s kept attach), and of nothing else');
     assert.deepEqual(hello.owned_tabs, [{ tab_id: 31 }], 'the unmanaged tab of T-Agent\'s own window is owned before the hello');
     assert.deepEqual(session.owned, [31]);
@@ -417,7 +419,7 @@ test('tab ownership: replaced ids, group changes, ambiguity, verified close, unm
     assert(events('tab.closed').some(e => e.tab_id === x.tab_id));
   });
   // ---- Released tabs (extension 1.2.1, feature tab.released): "Tab ownership" in docs/design/browser-extension.md ----
-  await t.test('a tab the person used: tab.used says how, where and when; commands answer TAB_RELEASED; tabs.list lists it for 10 minutes; a closed tab is TAB_NOT_FOUND', async () => {
+  await t.test('a tab the person took control of: tab.used says how, where and when; commands answer TAB_RELEASED; tabs.list lists it for 10 minutes; a closed tab is TAB_NOT_FOUND', async () => {
     const realNow = Date.now;
     let skew = 0;
     Date.now = () => realNow() + skew;
@@ -439,10 +441,12 @@ test('tab ownership: replaced ids, group changes, ambiguity, verified close, unm
     const x = await open('http://localhost:3000/secret/path?q=1');
     await dispatch('page.snapshot', { tab_id: x.tab_id });
     skew += 2300;
-    assert.equal(await userUsed(x.tab_id, 'activated'), true);
+    assert.equal(await userUsed(x.tab_id, 'activated'), false, 'using a tab releases nothing any more');
+    assert(session.owned.includes(x.tab_id));
+    assert.equal(await takeControl(x.tab_id), true);
     const used = events('tab.used').at(-1);
     assert.equal(used.tab_id, x.tab_id);
-    assert.equal(used.how, 'activated');
+    assert.equal(used.how, 'take-control');
     assert.equal(used.host, 'localhost', 'the host name only: no port, path or query');
     assert(used.since_command_ms >= 2300 && used.since_command_ms < 2600, `since_command_ms ${used.since_command_ms}`);
     assert(!JSON.stringify(used).includes('secret'));
@@ -451,10 +455,10 @@ test('tab ownership: replaced ids, group changes, ambiguity, verified close, unm
     let answer = await answerOf({ tab_id: x.tab_id });
     assert.equal(answer.ok, false);
     assert.equal(answer.error.code, 'TAB_RELEASED');
-    assert.match(answer.error.message, /^The person used this tab \(activated, 3\ds ago\), so T-Agent let go of it$/);
+    assert.equal(answer.error.message, 'The person took control of this tab, so T-Agent let go of it');
     // T3: tabs.list has it, newest first.
     let list = (await dispatch('tabs.list')).released;
-    assert.deepEqual(list.map(e => [e.tab_id, e.url_host, e.how]), [[x.tab_id, 'localhost', 'activated']]);
+    assert.deepEqual(list.map(e => [e.tab_id, e.url_host, e.how]), [[x.tab_id, 'localhost', 'take-control']]);
     assert(list[0].ago_s >= 30 && list[0].ago_s <= 33);
     assert(session.released.some(([id]) => id === x.tab_id), 'kept in storage.session');
     // T5 (extension side): a command that names no tab and finds none: the released tab is the reason.
@@ -464,8 +468,8 @@ test('tab ownership: replaced ids, group changes, ambiguity, verified close, unm
     // T2: input and a taken-out-of-the-group release.
     const y = await open('http://localhost/y');
     skew += 1500;
-    assert.equal(await userUsed(y.tab_id, 'input'), true);
-    assert.equal(events('tab.used').at(-1).how, 'input');
+    assert.equal(await takeControl(y.tab_id), true);
+    assert.equal(events('tab.used').at(-1).how, 'take-control');
     const z = await open('http://localhost/z');
     tabs.get(z.tab_id).groupId = -1;
     chrome.tabs.onUpdated.fire(z.tab_id, { groupId: -1 }, { ...tabs.get(z.tab_id), url: '' });
@@ -478,7 +482,7 @@ test('tab ownership: replaced ids, group changes, ambiguity, verified close, unm
     // A moved id keeps the memory (onReplaced), also when onRemoved of the old id came first.
     const w = await open('http://localhost/w');
     skew += 1500;
-    await userUsed(w.tab_id, 'activated');
+    await takeControl(w.tab_id);
     const w2 = replace(w.tab_id);
     chrome.tabs.onReplaced.fire(w2, w.tab_id);
     await settle();
@@ -486,7 +490,7 @@ test('tab ownership: replaced ids, group changes, ambiguity, verified close, unm
     assert.equal((await answerOf({ tab_id: w.tab_id })).error.code, 'TAB_NOT_FOUND', 'the old id is gone');
     const v = await open('http://localhost/v');
     skew += 1500;
-    await userUsed(v.tab_id, 'activated');
+    await takeControl(v.tab_id);
     const v2 = replace(v.tab_id);
     chrome.tabs.onRemoved.fire(v.tab_id, { windowId: 100 });
     await settle();
@@ -513,11 +517,84 @@ test('tab ownership: replaced ids, group changes, ambiguity, verified close, unm
     for (let n = 0; n < 24; n++) {
       const tab = await open(`http://localhost/m${n}`);
       skew += 1100;
-      await userUsed(tab.tab_id, 'activated');
+      await takeControl(tab.tab_id);
     }
     assert.equal((await dispatch('tabs.list')).released.length, 20);
     assert(session.released.length <= 50);
     assert.deepEqual(session.released.filter(([id]) => id === x.tab_id), [], 'expired entries are dropped from storage.session too');
+  });
+
+  // ---- The cover ("Cover and Take control" in docs/design/browser-extension.md) ----
+  await t.test('the cover follows ownership: owned and handed tabs, new documents and frames, replaced ids, Take control and Take back, no cover where it cannot be', async () => {
+    const covers = id => injected.filter(i => i.func.name === 'paintCover' && i.target.tabId === id).map(i => ({ state: i.args[0], target: i.target, immediate: i.injectImmediately === true }));
+    const message = (m, tab, extra = {}) => new Promise(resolve => chrome.runtime.onMessage.listeners[0](m, { id: chrome.runtime.id, ...(tab ? { tab } : {}), ...extra }, resolve));
+    // An owned tab: every frame gets the cover (the pill is drawn in the top one by the script itself).
+    const c = (await open('http://localhost/cover')).tab_id;
+    await settle();
+    assert.deepEqual(covers(c).filter(x => x.state.on === true).map(x => x.target), [{ tabId: c, allFrames: true }], 'one cover call for the owned tab, in every frame');
+    assert(session.covered.includes(c));
+    assert(injected.filter(i => i.func.name === 'paintCover').every(i => i.injectImmediately === true), 'always at once: without it Chrome waits for a slow page to load');
+    // A new document of the tab: injected at the commit, before the page's scripts (injectImmediately); an iframe's document gets its own call; a page
+    // that cannot be scripted and a tab T-Agent does not control get nothing.
+    const before = covers(c).length;
+    chrome.webNavigation.onCommitted.fire({ tabId: c, frameId: 0, url: 'http://localhost/cover2' });
+    chrome.webNavigation.onCommitted.fire({ tabId: c, frameId: 7, url: 'http://localhost/frame' });
+    chrome.webNavigation.onCommitted.fire({ tabId: c, frameId: 0, url: 'chrome://settings' });
+    chrome.webNavigation.onCommitted.fire({ tabId: 41, frameId: 0, url: 'http://localhost/41' });
+    await settle();
+    assert.deepEqual(covers(c).slice(before).map(x => [x.target.frameIds, x.immediate, x.state.on]), [[[0], true, true], [[7], true, true]]);
+    assert.deepEqual(covers(41), [], 'a tab T-Agent does not control never has a cover');
+    // The person's own tab, handed over: covered too ("including the tabs the person handed over"); Take back removes the cover.
+    tabs.set(12, page(12, 1, { url: 'http://localhost/person2' }));
+    await new Promise(resolve => chrome.runtime.onMessage.listeners[0]({ type: 'handover', tab_id: 12 }, { id: chrome.runtime.id }, resolve));
+    await settle();
+    assert(covers(12).some(x => x.state.on === true && x.target.allFrames), 'a handed tab is covered');
+    await new Promise(resolve => chrome.runtime.onMessage.listeners[0]({ type: 'takeback', tab_id: 12 }, { id: chrome.runtime.id }, resolve));
+    await settle();
+    assert.equal(covers(12).at(-1).state.on, false, 'Take back removes the cover');
+    assert(!session.covered.includes(11));
+    // Handed over again: the cover is back; Take control of a handed tab lets it go like Take back does, with tab.released and tab.used.
+    await new Promise(resolve => chrome.runtime.onMessage.listeners[0]({ type: 'handover', tab_id: 12 }, { id: chrome.runtime.id }, resolve));
+    await settle();
+    assert.equal(covers(12).at(-1).state.on, true, 'handed again: covered again');
+    await message({ type: 'cover.take' }, tabs.get(12));
+    await settle();
+    assert.equal(covers(12).at(-1).state.on, false);
+    assert.deepEqual(events('tab.released').at(-1), { tab_id: 12 });
+    assert.equal(events('tab.used').at(-1).how, 'take-control');
+    assert.equal((await dispatch('page.snapshot', { tab_id: 12 }).catch(e => e.message)).slice(0, 13), 'TAB_RELEASED:', 'the next command on it is told why');
+    // Only the top frame of the sender's own tab counts, and only a controlled tab.
+    await message({ type: 'cover.take' }, tabs.get(c), { frameId: 7 });
+    assert(session.owned.includes(c), 'a message from an iframe is ignored');
+    await message({ type: 'cover.take' }, tabs.get(41));
+    assert(!session.owned.includes(41));
+    // A replaced tab id: the cover goes onto the new id.
+    const next = replace(c);
+    chrome.tabs.onReplaced.fire(next, c);
+    await settle();
+    assert(covers(next).some(x => x.state.on === true), 'the new id is covered');
+    assert(session.covered.includes(next) && !session.covered.includes(c));
+    // An owned tab at a page that cannot be scripted has no cover (the web store, chrome://).
+    const store = await open('http://localhost/store');
+    await settle();
+    tabs.get(store.tab_id).url = 'https://chromewebstore.google.com/detail/x';
+    const n = covers(store.tab_id).length;
+    chrome.webNavigation.onCommitted.fire({ tabId: store.tab_id, frameId: 0, url: 'https://chromewebstore.google.com/detail/x' });
+    await settle();
+    assert.equal(covers(store.tab_id).length, n, 'nothing is injected in a page that cannot be scripted');
+    // The click point: the pill moves away from it (top frame only), and the screenshot hides the pill and shows it again.
+    injected.length = 0;
+    await dispatch('input.click', { tab_id: next, target: { x: 700, y: 560 } });
+    assert(covers(next).some(x => x.state.avoid && x.state.avoid.x === 700 && x.state.avoid.y === 560 && x.target.frameIds?.[0] === 0), 'the pill is told the click point');
+    injected.length = 0;
+    await dispatch('page.screenshot', { tab_id: next });
+    assert.deepEqual(covers(next).filter(x => typeof x.state.hidden === 'boolean').map(x => x.state.hidden), [true, false]);
+    // Closing the tab forgets it.
+    await dispatch('tabs.close', { tab_id: next });
+    await settle();
+    assert(!session.covered.includes(next));
+    dropTab(store.tab_id);
+    await settle();
   });
 
   // ---- The debugger of a short command is kept while the agent works on the tab ("The yellow bar" in docs/design/browser-extension.md) ----

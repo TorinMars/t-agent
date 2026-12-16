@@ -76,7 +76,7 @@ test('keyboard input in same-origin iframes is recorded; marks; pictures when a 
   assert.equal(hello?.protocol, 1);
   for (const feature of ['record.input', 'record.mark', 'record.menu_frames']) assert(hello.features.includes(feature), `the hello lists ${feature}`);
   assert(hello.methods.includes('record.mark'));
-  assert.equal(hello.version, '1.5.0');
+  assert.equal(hello.version, '1.6.0');
 
   const cmd = (method, params) => new Promise((resolve, reject) => {
     const id = `c_${++seq}`;

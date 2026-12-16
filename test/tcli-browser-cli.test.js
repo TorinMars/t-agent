@@ -616,20 +616,45 @@ test('tab.used keeps its reason: status --verbose prints how, host and the time 
   assert.deepEqual([used.event, used.how, used.host, used.since_command_ms], ['tab.used', 'activated', 'passwords.google.com', 2300]);
 });
 
-test('tabs: the tabs T-Agent let go of because the person used them are listed after the tabs, in --json too; nothing is printed when there are none', async () => {
+test('tab.used with how take-control: status --verbose prints it, and a bridge that does not know a how drops it', async () => {
+  ext.event('tab.used', { tab_id: 861457601, how: 'take-control', host: 'shop.test', since_command_ms: 900 });
+  ext.event('tab.used', { tab_id: 861457602, how: 'something-new', host: 'shop.test', since_command_ms: 1 });
+  const { waitFor } = require('./helpers/fake-browser-ext');
+  await waitFor(() => env.bridge.status().browsers[0].recent_events.some(event => event.tab_id === 861457602));
+  const text = (await run(['status', '--verbose'])).out;
+  assert.match(text, / tab\.used tab 861457601 how=take-control host=shop\.test since_command=900ms\n/);
+  assert.match(text, / tab\.used tab 861457602 host=shop\.test since_command=1ms\n/, 'an unknown how is not passed on');
+});
+
+test('status says when the extension has no tab cover (before 1.6.0) and nothing when it has one', async () => {
+  const { token } = env.bridge.pair({ code: env.bridge.createPairCode().code, name: 'Cover Chrome' });
+  const withCover = await fakeExtension(env.wsUrl, token, { features: [...FEATURES, 'close.auto', 'tab.released', 'tab.cover'], version: '1.6.0' });
+  try {
+    const text = (await run(['status'])).out;
+    assert.match(text, /^Connected: Cover Chrome .* extension 1\.6\.0/);
+    assert.doesNotMatch(text, /no tab cover/);
+  } finally { withCover.close(); }
+  const { waitFor } = require('./helpers/fake-browser-ext');
+  await waitFor(() => env.bridge.status().browsers.find(browser => browser.active)?.name === 'Work Chrome');
+  const old = (await run(['status'])).out;
+  assert.match(old, /^Connected: Work Chrome/);
+  assert.match(old, /This extension has no tab cover \(it needs extension 1\.6\.0 or newer\): a tab the person uses is still let go of \(TAB_RELEASED\)\. Reload the extension in chrome:\/\/extensions/);
+});
+
+test('tabs: the tabs T-Agent let go of because the person took control of them or used them are listed after the tabs, in --json too; nothing is printed when there are none', async () => {
   behaviour['tabs.list'] = () => ({
     tabs: [{ tab_id: 11, window_id: 1, url: 'https://shop.test/', title: 'Shop', active: true, how: 'group' }],
-    released: [{ tab_id: 861457501, url_host: 'passwords.google.com', how: 'activated', ago_s: 41 }, { tab_id: 861457502, url_host: null, how: 'input', ago_s: 3 }],
+    released: [{ tab_id: 861457501, url_host: 'passwords.google.com', how: 'take-control', ago_s: 41 }, { tab_id: 861457502, url_host: null, how: 'input', ago_s: 3 }],
     unmanaged: [],
   });
   const lines = (await run(['tabs'])).out.trim().split('\n');
-  assert.equal(lines.at(-1), '2 tabs were released because the person used them: 861457501 passwords.google.com (activated, 41s ago), 861457502 - (input, 3s ago)');
+  assert.equal(lines.at(-1), '2 tabs were released because the person took control of them or used them: 861457501 passwords.google.com (take-control, 41s ago), 861457502 - (input, 3s ago)');
   const json = JSON.parse((await run(['tabs', '--json'])).out);
   assert.deepEqual(json.released.map(tab => tab.tab_id), [861457501, 861457502]);
   behaviour['tabs.list'] = () => ({ tabs: [], released: [{ tab_id: 7, url_host: 'a.test', how: 'ungrouped', ago_s: 0 }] });
   const one = (await run(['tabs'])).out.trim().split('\n');
   assert.match(one[0], /^No tabs T-Agent may use/);
-  assert.equal(one[1], '1 tab was released because the person used it: 7 a.test (ungrouped, 0s ago)');
+  assert.equal(one[1], '1 tab was released because the person took control of it or used it: 7 a.test (ungrouped, 0s ago)');
   behaviour['tabs.list'] = () => ({ tabs: [{ tab_id: 11, url: 'https://shop.test/', title: 'Shop', active: true, how: 'group' }], released: [] });
   assert.doesNotMatch((await run(['tabs'])).out, /released/);
   behaviour['tabs.list'] = () => ({ tabs: [{ tab_id: 11, url: 'https://shop.test/', title: 'Shop', active: true, how: 'group' }] });
@@ -637,7 +662,7 @@ test('tabs: the tabs T-Agent let go of because the person used them are listed a
 });
 
 test('TAB_RELEASED: exit code 1, the message with how and seconds, a hint that does not say the tab is gone, in --json too', async () => {
-  const message = 'The person used this tab (activated, 12s ago), so T-Agent let go of it';
+  const message = 'The person took control of this tab, so T-Agent let go of it';
   behaviour['page.snapshot'] = () => { throw Object.assign(new Error(message), { code: 'TAB_RELEASED' }); };
   const failed = await run(['snapshot', '--tab', '861457501']);
   assert.equal(failed.code, 1);

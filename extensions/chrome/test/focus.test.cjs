@@ -322,7 +322,7 @@ test('focus, background window, dialogs, the person\'s use and self reload', {
     const hello = socket.messages[0];
     assert.equal(hello.install_type, 'development');
     assert.deepEqual(hello.owned_tabs, []);
-    for (const f of ['open.keep', 'close.auto', 'shot.inactive', 'dialog.answer', 'tab.used', 'reload']) assert(hello.features.includes(f), f);
+    for (const f of ['open.keep', 'close.auto', 'shot.inactive', 'dialog.answer', 'tab.used', 'reload', 'tab.cover']) assert(hello.features.includes(f), f);
   });
   await t.test('tabs open in one T-Agent window, created without the focus and reused', async () => {
     first = (await dispatch('tabs.open', {
@@ -516,9 +516,15 @@ test('focus, background window, dialogs, the person\'s use and self reload', {
     });
     assert(!focusCalls.length);
   });
-  await t.test('the person activating or using a T-Agent tab releases it; Chrome\'s own activation does not', async () => {
+  // The cover calls of a tab, in order: [{ on?, agent_ms?, frames }].
+  const coverCalls = id => injections.filter(i => i.func.name === 'paintCover' && i.target.tabId === id).map(i => ({ ...i.args[0], all: i.target.allFrames === true, frameIds: i.target.frameIds, immediate: i.injectImmediately === true }));
+  await t.test('the person activating or using a T-Agent tab releases nothing; Chrome\'s own activation is not even noted; Take control releases it', async () => {
     const a = first.tab_id,
       b = second.tab_id;
+    // Both tabs carry the cover (owned tabs): every frame, the pill in the top one.
+    assert(coverCalls(a).some(c => c.on === true && c.all), 'the cover is on the page of an owned tab');
+    assert(coverCalls(b).some(c => c.on === true && c.all));
+    assert(session.covered.includes(a) && session.covered.includes(b), 'the worker remembers which pages carry it');
     // In a window without the focus (Chrome picked it after a close): nothing.
     chrome.tabs.onActivated.fire({
       tabId: a,
@@ -526,6 +532,7 @@ test('focus, background window, dialogs, the person\'s use and self reload', {
     });
     await delay(350);
     assert(session.owned.includes(a));
+    assert.equal(events('tab.touched').length, 0, 'Chrome\'s own choice is not noted');
     // In the focused window, a moment after a tab of it closed: still Chrome's choice.
     windows.get(100).focused = true;
     chrome.tabs.onRemoved.fire(999, {
@@ -538,35 +545,39 @@ test('focus, background window, dialogs, the person\'s use and self reload', {
     await delay(350);
     assert(session.owned.includes(a));
     await delay(1200);
-    // The person clicks the tab in the window they are in (the agent's last command on it ended more than a minute ago).
+    // The person clicks the tab in the window they are in (the agent's last command on it ended more than a minute ago): nothing is released.
     skew += 61000;
     chrome.tabs.onActivated.fire({
       tabId: a,
       windowId: 100
     });
     await delay(350);
-    assert(!session.owned.includes(a), 'released');
-    assert(ungrouped.includes(a), 'ungrouped, left where it is');
-    assert(tabs.has(a), 'never closed');
-    assert.deepEqual(events('tab.used').at(-1), {
+    assert(session.owned.includes(a), 'still T-Agent\'s');
+    assert(!ungrouped.includes(a));
+    assert.equal(events('tab.used').length, 0, 'no tab.used for an activation');
+    assert.deepEqual(events('tab.touched').at(-1), {
       tab_id: a,
-      how: 'activated',
-      host: 'localhost',
-      since_command_ms: events('tab.used').at(-1).since_command_ms
+      how: 'activated'
     });
-    assert(Number.isInteger(events('tab.used').at(-1).since_command_ms) && events('tab.used').at(-1).since_command_ms >= 0, 'the time since the last command on it');
-    await assert.rejects(dispatch('page.snapshot', {
+    assert.equal((await dispatch('page.snapshot', {
       tab_id: a
-    }), /TAB_RELEASED: The person used this tab \(activated, \d+s ago\), so T-Agent let go of it/);
+    })).ref, 'e1', 'the next command works');
     windows.get(100).focused = false;
-    // Trusted input inside a command (CDP input) is the command's own; the person's input afterwards releases the tab.
+    // The watcher of the person's input reports; it releases nothing (a tab that is not recorded).
     await delay(1100);
     const watch = injections.filter(i => i.func.name === 'userWatch');
     assert(watch.some(i => i.target.tabId === b), 'the page watches for the person\'s input');
+    await runtime({
+      type: 'user.input',
+      kind: 'keydown'
+    }, tabs.get(b));
+    assert(session.owned.includes(b), 'input releases nothing');
+    assert.equal(events('tab.used').length, 0);
+    // The agent's own input: the agent window opens before the first Input call and closes a moment after the last one.
+    const log = [];
     const realSend = chrome.debugger.sendCommand;
-    let during;
     chrome.debugger.sendCommand = async (source, method, p) => {
-      if (method === 'Input.dispatchKeyEvent' && during === undefined) during = await userUsed(b, 'input');
+      if (method === 'Input.dispatchKeyEvent') log.push(coverCalls(b).at(-1));
       return realSend(source, method, p);
     };
     await dispatch('net.start', {
@@ -580,21 +591,12 @@ test('focus, background window, dialogs, the person\'s use and self reload', {
     } finally {
       chrome.debugger.sendCommand = realSend;
     }
-    assert.equal(during, false);
-    assert(session.owned.includes(b));
-    await delay(1100);
-    await runtime({
-      type: 'user.input',
-      kind: 'keydown'
-    }, tabs.get(b));
-    assert(!session.owned.includes(b));
-    assert.deepEqual(events('tab.used').at(-1), {
-      tab_id: b,
-      how: 'input',
-      host: 'localhost',
-      since_command_ms: events('tab.used').at(-1).since_command_ms
-    });
-    // A recorded tab the person uses stays T-Agent's but is kept (never closed automatically).
+    assert.equal(log.length, 2, 'key down and key up');
+    assert(log.every(c => c.agent_ms > 0 && c.all), 'the window is open when the key events are sent');
+    await delay(200);
+    assert.equal(coverCalls(b).at(-1).agent_ms, 0, 'and closed a moment after the last one');
+    assert.equal(coverCalls(b).filter(c => c.agent_ms > 0).length, 1, 'one opening for the two key events');
+    // A recorded tab the person uses stays T-Agent's but is kept (never closed automatically), and has no cover.
     const r = await dispatch('tabs.open', {
       url: 'http://localhost/rec',
       record: {}
@@ -613,16 +615,59 @@ test('focus, background window, dialogs, the person\'s use and self reload', {
       since_command_ms: events('tab.used').at(-1).since_command_ms,
       kept: true
     });
+    assert(!coverCalls(r.tab.tab_id).some(c => c.on === true), 'a recorded tab has no cover: the person acts there on purpose');
     await dispatch('record.stop', {
       recording_id: r.recording_id
     });
+    await delay(50);
+    assert(coverCalls(r.tab.tab_id).some(c => c.on === true), 'it is covered again after the recording');
     await assert.rejects(dispatch('tabs.close', {
       tab_id: r.tab.tab_id,
       auto: true
     }), /TAB_NOT_ALLOWED/);
+    // Take control: a click on the cover's button (a message of the page's isolated world) lets the tab go, the cover goes, the next command is told.
+    const calls = coverCalls(a).length;
+    await runtime({
+      type: 'cover.take'
+    }, tabs.get(a));
+    await delay(50);
+    assert(!session.owned.includes(a), 'released');
+    assert(ungrouped.includes(a), 'ungrouped, left where it is');
+    assert(tabs.has(a), 'never closed');
+    assert.deepEqual(events('tab.used').at(-1), {
+      tab_id: a,
+      how: 'take-control',
+      host: 'localhost',
+      since_command_ms: events('tab.used').at(-1).since_command_ms
+    });
+    assert(Number.isInteger(events('tab.used').at(-1).since_command_ms) && events('tab.used').at(-1).since_command_ms >= 0, 'the time since the last command on it');
+    assert.equal(coverCalls(a).slice(calls).some(c => c.on === false && c.all), true, 'the cover is taken from the page');
+    assert(!session.covered.includes(a));
+    await assert.rejects(dispatch('page.snapshot', {
+      tab_id: a
+    }), /TAB_RELEASED: The person took control of this tab, so T-Agent let go of it$/);
+    // A message from a page that is not the tab's own frame, from another extension or for a tab T-Agent does not control does nothing.
+    await runtime({
+      type: 'cover.take'
+    }, tabs.get(11));
+    assert.equal(events('tab.used').filter(e => e.how === 'take-control').length, 1);
+    chrome.runtime.onMessage.listeners[0]({
+      type: 'cover.take'
+    }, {
+      id: 'someone-else',
+      tab: tabs.get(b)
+    }, () => {});
+    await delay(50);
+    assert(session.owned.includes(b), 'another extension cannot release a tab');
+    await runtime({
+      type: 'cover.take'
+    }, tabs.get(b));
+    await delay(50);
+    assert(!session.owned.includes(b));
+    assert.equal(events('tab.used').at(-1).how, 'take-control');
     assert(!focusCalls.length);
   });
-  await t.test('an activation while the agent uses the tab (a command runs, it ended less than a minute ago, the page loads) only touches it; later it releases; input always releases', async () => {
+  await t.test('an activation never releases a tab, with or without the agent\'s guard; input never releases it; only Take control does', async () => {
     windows.get(100).focused = true;
     const touched = () => events('tab.touched');
     const activate = async id => {
@@ -638,7 +683,8 @@ test('focus, background window, dialogs, the person\'s use and self reload', {
     skew += 5000;
     const a = await open('http://localhost/guard-a');
     skew += 2000; // T-Agent's own activation of a new tab is quiet for 1.5 s
-    // (1) A command is running on the tab: the activation is only noted.
+    const usedBefore = events('tab.used').length;
+    // (1) A command is running on the tab, (2) it ended a moment ago, (3) the page loads, (4) the guard is over: always noted, never released.
     let release;
     const realSend = chrome.debugger.sendCommand;
     chrome.debugger.sendCommand = async (source, method, p) => {
@@ -656,55 +702,54 @@ test('focus, background window, dialogs, the person\'s use and self reload', {
     });
     for (let i = 0; i < 40 && !release; i++) await delay(10);
     assert(release, 'the command is running on the tab');
-    const usedBefore = events('tab.used').length;
+    const touchedBefore = touched().length;
     await activate(a);
-    assert.deepEqual(touched().at(-1), {
-      tab_id: a,
-      how: 'activated'
-    });
-    assert(session.owned.includes(a) && events('tab.used').length === usedBefore, 'still T-Agent\'s');
+    assert.equal(touched().length, touchedBefore + 1);
     release();
     await running;
     chrome.debugger.sendCommand = realSend;
-    // (2) The command ended a moment ago: still the agent's time.
-    const touchedBefore = touched().length;
     skew += 1100;
     await activate(a);
-    assert.equal(touched().length, touchedBefore + 1);
-    assert(session.owned.includes(a) && events('tab.used').length === usedBefore);
-    // The activations inside the guard are not counted: when it ends nothing happens by itself, the person must activate again.
-    skew += 61000;
-    await delay(350);
-    assert(session.owned.includes(a) && events('tab.used').length === usedBefore, 'no release without a new activation');
-    // (3) The page is still loading: only touched, though the minute is over.
     tabs.get(a).status = 'loading';
     await activate(a);
-    assert.equal(touched().length, touchedBefore + 2);
-    assert(session.owned.includes(a) && events('tab.used').length === usedBefore);
-    // T8: after the grace, and loaded, the activation releases it as before.
     tabs.get(a).status = 'complete';
+    skew += 61000;
     await activate(a);
-    assert.equal(touched().length, touchedBefore + 2, 'not touched any more');
-    assert(!session.owned.includes(a), 'released');
-    const used = events('tab.used').at(-1);
-    assert.deepEqual([used.tab_id, used.how, used.host], [a, 'activated', 'localhost']);
-    assert(used.since_command_ms >= 61000, `since_command_ms ${used.since_command_ms}`);
-    // T9: the person's click or key inside the minute releases at once; the next command is told why.
+    assert.equal(touched().length, touchedBefore + 4);
+    assert(session.owned.includes(a) && events('tab.used').length === usedBefore, 'activations release nothing, after the old guard too');
+    // The person's click or key inside the minute, and after it, releases nothing either; the commands go on working.
+    for (const kind of ['pointerdown', 'keydown']) {
+      await delay(1100);
+      await runtime({
+        type: 'user.input',
+        kind
+      }, tabs.get(a));
+    }
+    assert(session.owned.includes(a) && events('tab.used').length === usedBefore, 'input releases nothing');
+    assert.equal((await dispatch('page.snapshot', {
+      tab_id: a
+    })).ref, 'e1');
+    // Taking the tab out of T-Agent's group still releases it (the person's own act), and Take control does with how take-control.
     const b = await open('http://localhost/guard-b');
     await dispatch('page.snapshot', {
       tab_id: b
     });
-    await delay(1100);
     await runtime({
-      type: 'user.input',
-      kind: 'pointerdown'
+      type: 'cover.take'
     }, tabs.get(b));
+    await delay(50);
     assert(!session.owned.includes(b), 'input is not covered by the guard');
-    assert.equal(events('tab.used').at(-1).how, 'input');
+    assert.equal(events('tab.used').at(-1).how, 'take-control');
     assert(events('tab.used').at(-1).since_command_ms < 60000);
     await assert.rejects(dispatch('page.snapshot', {
       tab_id: b
-    }), /TAB_RELEASED: The person used this tab \(input, \d+s ago\), so T-Agent let go of it/);
+    }), /TAB_RELEASED: The person took control of this tab, so T-Agent let go of it$/);
+    // The cover is taken from the page of a tab that T-Agent closes itself.
+    await dispatch('tabs.close', {
+      tab_id: a
+    });
+    await delay(50);
+    assert(!session.covered.includes(a));
     windows.get(100).focused = false;
     skew += 61000;
   });

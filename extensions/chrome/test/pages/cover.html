@@ -1,0 +1,36 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Cover fixture</title>
+<style>
+  body{margin:0;height:3000px;font:16px sans-serif}
+  #b{position:absolute;left:40px;top:40px;width:200px;height:60px}
+  #t{position:absolute;left:40px;top:140px;width:300px;height:40px}
+  #link{position:absolute;left:40px;top:220px}
+  #frame{position:absolute;left:400px;top:40px;width:300px;height:160px;border:1px solid #888}
+  #under{position:fixed;right:20px;bottom:20px;width:140px;height:44px}
+</style></head>
+<body>
+<button id="b">Press me</button>
+<input id="t" aria-label="Name">
+<a id="link" href="/cover-other">Next page</a>
+<iframe id="frame" src="/cover-frame" title="Frame"></iframe>
+<button id="under">Under the pill</button>
+<script>
+  // What reached the page, in the page's own world: [type, isTrusted, target id]. The listeners are on the document in the capture phase, where
+  // frameworks and scripts put theirs (a listener a page puts on the WINDOW in the capture phase before the cover is there runs first: "Cover and Take
+  // control" in docs/design/browser-extension.md names that limit).
+  window.__seen = [];
+  window.__counts = { b: 0, under: 0, link: 0, text: '' };
+  for (const type of ['pointerdown', 'mousedown', 'mouseup', 'click', 'keydown', 'keyup', 'wheel', 'contextmenu', 'touchstart']) {
+    document.addEventListener(type, e => window.__seen.push([e.type, e.isTrusted, (e.target && (e.target.id || e.target.tagName)) || '']), true);
+  }
+  document.getElementById('b').addEventListener('click', () => window.__counts.b++);
+  document.getElementById('under').addEventListener('click', () => window.__counts.under++);
+  document.getElementById('link').addEventListener('click', () => window.__counts.link++);
+  document.getElementById('t').addEventListener('input', e => { window.__counts.text = e.target.value; });
+  // The cover's host is in this page's DOM (its shadow root is closed): its display is watched for the moment of a screenshot.
+  window.__host = [];
+  new MutationObserver(() => {
+    const host = document.querySelector('[data-tagent-overlay="cover"]');
+    if (host) window.__host.push(host.style.display || 'block');
+  }).observe(document.documentElement, { attributes: true, subtree: true, attributeFilter: ['style'] });
+</script>
+</body></html>

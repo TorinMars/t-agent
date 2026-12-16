@@ -120,7 +120,7 @@ test('shot --clip / --scale / --selector, wait --text / --selector in frames and
   await setup.evaluate(async url => chrome.storage.local.set({ token: 'tab_local-fixture-only', server_url: url, name: 'Fixture' }), base);
   for (let n = 0; n < 100 && !hello; n++) await delay(50);
   assert.equal(hello?.protocol, 1);
-  assert.equal(hello.version, '1.5.0');
+  assert.equal(hello.version, '1.6.0');
   for (const feature of ['shot.zoom', 'shot.region', 'wait.idle_ignore']) assert(hello.features.includes(feature), `the hello lists ${feature}`);
 
   const cmd = (method, params, timeoutMs = 30000) => new Promise((resolve, reject) => {

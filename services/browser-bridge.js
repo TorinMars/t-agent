@@ -70,7 +70,8 @@ const REQ_RATE_WINDOW_MS = 10_000;
 const REQ_CODES = Object.freeze({ UNKNOWN: 'UNKNOWN_REQUEST', RATE_LIMITED: 'RATE_LIMITED', TOO_LARGE: 'REQUEST_TOO_LARGE', BAD_PARAMS: 'BAD_PARAMS', INTERNAL: 'INTERNAL' });
 const TAB_STATES = new Set(['working', 'idle', 'waiting', 'paused', 'stopped']);
 // How the person used a T-Agent tab (the `how` of tab.used), and a host name as the extension reports it (no path, query or port).
-const TAB_USED_HOW = new Set(['activated', 'input', 'ungrouped']);
+// 'take-control' (extension 1.6.0, feature tab.cover): the person pressed Take control on the cover; activated and input are the old automatic release.
+const TAB_USED_HOW = new Set(['activated', 'input', 'ungrouped', 'take-control']);
 const HOST_NAME = /^[A-Za-z0-9.\-_:[\]]{1,253}$/;
 const MAX_TAB_STATES = 500;
 const MAX_SESSION_TIMES = 500;

@@ -1,6 +1,6 @@
 import { redact, cut, redactUrl } from './redact.js';
 import { pageAction, installRecorder } from './page.js';
-import { captures, dialogs, cdp, attach, detach, hold, capturing, lost, setHeldCheck, setCaptureEmitter, setPageListener, summary, detail, matches, takeDialogs, idleState, IDLE_LONG_MS } from './capture.js';
+import { captures, dialogs, cdp, attach, detach, hold, capturing, lost, setHeldCheck, setCaptureEmitter, setPageListener, setInputHook, summary, detail, matches, takeDialogs, idleState, IDLE_LONG_MS } from './capture.js';
 import { runAction, ACTION_METHODS } from './actions.js';
 import { FRAME, frameWorthy, framePicture } from './frames.js';
 import { DOWNLOAD_METHODS, noteCommand, runDownload, initDownloads } from './downloads.js';
@@ -11,6 +11,7 @@ import { siteOf } from './site.js';
 import { stepOf, stepText, stepImperative } from './steps.js';
 import { keyParams, typingSteps, isMac } from './keys.js';
 import { paintOverlay } from './overlay.js';
+import { paintCover } from './cover.js';
 import { FEATURE, MSG, REQ, EVENT, PANEL, PILL, CROSSING_ANSWERS, APPROVAL_ANSWERS, OPTIONS, MODES } from './wire.js';
 // Features beyond the method names, sent in the hello: the bridge refuses a new option that an older extension would silently ignore
 // (PARAM_FEATURES in services/browser-bridge.js). 1.0.4: `tabs.open` with `record`, record type filters and a body size limit, agent
@@ -42,7 +43,11 @@ import { FEATURE, MSG, REQ, EVENT, PANEL, PILL, CROSSING_ANSWERS, APPROVAL_ANSWE
 // 1.0.9 ("Tab ownership" in docs/design/browser-extension.md): tab.replaced (chrome.tabs.onReplaced moves everything a tab id carries to the new id),
 // a group change releases a tab only when it really left the "T-Agent" group, TAB_AMBIGUOUS instead of a guess when no tab is named, a close that is
 // checked (TAB_NOT_CLOSED), tab.adopted (an unmanaged tab in T-Agent's own window is adopted) and `unmanaged` in the tabs.list answer.
-export const features = ['open.record', 'record.types', 'record.max_body', 'record.agent_actions', 'record.dom_text', 'open.keep', 'close.auto', 'shot.inactive', 'dialog.answer', 'tab.used', 'reload', 'open.window', 'record.tabs', 'input.drag', 'input.upload', 'input.fill', 'input.check', 'page.dialog', 'shot.zoom', 'shot.annotate', 'snapshot.filter', 'snapshot.diff', 'snapshot.frames', 'snapshot.stable_refs', 'console.filter', 'record.frames', 'tab.replaced', 'tab.adopted', 'tab.unmanaged', 'close.verified', 'tab.released', 'input.keys', 'input.focused', 'input.paste', 'snapshot.focus', 'click.expect', 'record.input', 'record.mark', 'record.menu_frames', 'shot.region', 'wait.idle_ignore', FEATURE.SESSION_BIND, FEATURE.EXT_REQ, FEATURE.TAB_STATE, FEATURE.APPROVAL, ...(DOWNLOAD_METHODS.length ? ['downloads'] : [])];
+// 1.6.0 ("Cover and Take control" in docs/design/browser-extension.md): `tab.cover`. The person can no longer take a tab away from T-Agent by using
+// it: activating, clicking, typing or scrolling in a tab T-Agent controls releases nothing. A cover over the page (cover.js) stops the person's
+// input from reaching it, and its "Take control" button (a trusted click) is the one way to let the tab go (tab.used `how: 'take-control'`, then
+// TAB_RELEASED), besides taking the tab out of T-Agent's group and Take back in the side panel.
+export const features = ['open.record', 'record.types', 'record.max_body', 'record.agent_actions', 'record.dom_text', 'open.keep', 'close.auto', 'shot.inactive', 'dialog.answer', 'tab.used', 'reload', 'open.window', 'record.tabs', 'input.drag', 'input.upload', 'input.fill', 'input.check', 'page.dialog', 'shot.zoom', 'shot.annotate', 'snapshot.filter', 'snapshot.diff', 'snapshot.frames', 'snapshot.stable_refs', 'console.filter', 'record.frames', 'tab.replaced', 'tab.adopted', 'tab.unmanaged', 'close.verified', 'tab.released', 'tab.cover', 'input.keys', 'input.focused', 'input.paste', 'snapshot.focus', 'click.expect', 'record.input', 'record.mark', 'record.menu_frames', 'shot.region', 'wait.idle_ignore', FEATURE.SESSION_BIND, FEATURE.EXT_REQ, FEATURE.TAB_STATE, FEATURE.APPROVAL, ...(DOWNLOAD_METHODS.length ? ['downloads'] : [])];
 export const methods = ['tabs.list', 'tabs.open', 'tabs.close', 'tabs.navigate', 'tabs.activate', 'page.snapshot', 'page.query', 'input.click', 'input.type', 'input.press', 'input.hover', 'input.scroll', 'input.select', 'page.eval', 'page.wait', 'page.screenshot', 'page.console', 'net.start', 'net.stop', 'net.list', 'net.get', 'page.fetch', 'record.start', 'record.stop', 'debug.detach', 'tabs.reveal', 'input.paste', 'record.mark', ...ACTION_METHODS, ...DOWNLOAD_METHODS];
 const recordings = new Map(),
   owned = new Set(),
@@ -71,6 +76,9 @@ const recordings = new Map(),
   goneReleased = new Map(),
   // Tab id -> when the last command on it ended (the `since_command_ms` of tab.used).
   lastCommandAt = new Map(),
+  // Tabs whose pages carry the cover now ("Cover and Take control" in docs/design/browser-extension.md). Kept in storage.session (`covered`), so a
+  // restarted worker still knows which pages to take the cover from.
+  coverOn = new Set(),
   // Tab id -> what T-Agent knew of a tab that onRemoved dropped a moment ago, for an onReplaced that arrives after it.
   gone = new Map();
 let lastTab,
@@ -90,7 +98,7 @@ const RELEASED_MEMORY_MS = 10 * 60000,
   RELEASED_MAX = 50,
   RELEASED_LISTED = 20;
 const ready = (async () => {
-  const s = await chrome.storage.session.get(['handed', 'owned', 'kept', 'joined', 'agent_window', 'own_windows', 'blocked', 'handovers', 'stops', 'owners', 'activity', 'released']);
+  const s = await chrome.storage.session.get(['handed', 'owned', 'kept', 'joined', 'agent_window', 'own_windows', 'blocked', 'handovers', 'stops', 'owners', 'activity', 'released', 'covered']);
   // chrome.storage.session is cleared when the extension reloads itself (the bridge's `reload`): the state written just before it comes back.
   let saved = null;
   try {
@@ -105,21 +113,28 @@ const ready = (async () => {
   agentWindowId = Number.isInteger(s.agent_window) ? s.agent_window : Number.isInteger(fresh.agent_window) ? fresh.agent_window : null;
   for (const id of [...(s.own_windows || []), ...(fresh.own_windows || [])]) if (Number.isInteger(id)) ownWindows.add(id);
   blocked = !!s.blocked;
+  for (const id of s.covered || []) if (Number.isInteger(id)) coverOn.add(id);
   for (const [id, entry] of [...(s.released || []), ...(fresh.released || [])]) if (Number.isInteger(id) && entry && Number.isFinite(entry.at)) released.set(id, entry);
   pruneReleased();
   gate.restore(s, fresh);
 })();
-const persist = () => chrome.storage.session.set({
-  released: releasedState(),
-  handed: [...handed],
-  owned: [...owned],
-  kept: [...kept],
-  joined: [...joined],
-  agent_window: agentWindowId,
-  own_windows: [...ownWindows],
-  blocked,
-  ...gate.snapshot()
-});
+const persist = () => {
+  const done = chrome.storage.session.set({
+    released: releasedState(),
+    handed: [...handed],
+    owned: [...owned],
+    kept: [...kept],
+    joined: [...joined],
+    agent_window: agentWindowId,
+    own_windows: [...ownWindows],
+    covered: [...coverOn],
+    blocked,
+    ...gate.snapshot()
+  });
+  // Every change of who owns a tab goes through here: the cover follows it ("Cover and Take control").
+  coverSweep();
+  return done;
+};
 const quiet = (id, ms = 1500) => quietUntil.set(id, Date.now() + ms);
 // ---- Released tabs ("Tab ownership" in docs/design/browser-extension.md) ----
 function pruneReleased() {
@@ -144,7 +159,7 @@ function releasedOfSession(session) {
   for (const [id, entry] of released) if (entry.session === key && !owned.has(id) && !handed.has(id) && (!best || entry.at >= best.at)) best = entry;
   return best;
 }
-const releasedError = entry => new Error(`TAB_RELEASED: The person used this tab (${entry.how}, ${Math.max(0, Math.round((Date.now() - entry.at) / 1000))}s ago), so T-Agent let go of it`);
+const releasedError = entry => new Error(`TAB_RELEASED: ${entry.how === 'take-control' ? 'The person took control of this tab' : `The person used this tab (${entry.how}, ${Math.max(0, Math.round((Date.now() - entry.at) / 1000))}s ago)`}, so T-Agent let go of it`);
 const sinceCommand = id => lastCommandAt.has(id) ? Math.max(0, Date.now() - lastCommandAt.get(id)) : null;
 // The host name of a tab's address (never the path or query), or null.
 async function hostOfTab(id) {
@@ -179,6 +194,154 @@ function moveReleased(from, to) {
   released.set(to, entry);
   return true;
 }
+// ---- The cover ("Cover and Take control" in docs/design/browser-extension.md, extension 1.6.0) ----
+// A page of a tab T-Agent controls (owned, handed, kept, joined; not one that is recorded: the person acts there on purpose, and not one that is not
+// scriptable) carries the cover of cover.js: the person's own mouse, touch, wheel and key input does not reach the page, and its button "Take control"
+// is the way to let the tab go. T-Agent's own input (CDP Input.dispatch*) goes through setInputHook below, which opens the cover's "agent window" in the
+// tab for the time of the call, so the same events pass for T-Agent.
+const COVER_WINDOW_MS = 2000,
+  COVER_LINGER_MS = 80,
+  coverChain = new Map(),
+  coverWindows = new Map();
+// The pages that carry the cover, written at once (a restarted worker must know which pages to take it from).
+const persistCovered = () => void chrome.storage.session.set({
+  covered: [...coverOn]
+}).catch(() => {});
+const coverWanted = id => (owned.has(id) || handed.has(id)) && !recordings.has(id);
+// Runs paintCover in a tab: every frame (default), the top frame (`top`) or one frame. Always `injectImmediately`: without it Chrome waits for the
+// page to finish loading, and the cover (and a command that waits for it) would hang on a slow page, as the page recorder's install notes.
+async function coverRun(id, state, {
+  top = false,
+  frameId = null
+} = {}) {
+  try {
+    await chrome.scripting.executeScript({
+      target: frameId !== null ? {
+        tabId: id,
+        frameIds: [frameId]
+      } : top ? {
+        tabId: id,
+        frameIds: [0]
+      } : {
+        tabId: id,
+        allFrames: true
+      },
+      func: paintCover,
+      args: [state],
+      injectImmediately: true
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+async function coverApply(id, force) {
+  await ready;
+  if (!coverWanted(id)) {
+    if (!coverOn.has(id) && !force) return;
+    coverOn.delete(id);
+    coverWindows.delete(id);
+    await coverRun(id, {
+      on: false
+    });
+    persistCovered();
+    return;
+  }
+  if (coverOn.has(id) && !force) return;
+  let t;
+  try {
+    t = await chrome.tabs.get(id);
+  } catch {
+    coverOn.delete(id);
+    return;
+  }
+  // A page that cannot be scripted (chrome://, the web store) has no cover.
+  if (!scriptable(t.url || t.pendingUrl)) {
+    coverOn.delete(id);
+    return;
+  }
+  if (await coverRun(id, {
+    on: true
+  })) {
+    if (!coverOn.has(id)) {
+      coverOn.add(id);
+      persistCovered();
+    }
+  }
+}
+// One sync of a tab at a time (the cover follows ownership, which can flip quickly); `force` paints again even when the tab is known to carry it.
+function coverSync(id, {
+  force = false
+} = {}) {
+  const run = (coverChain.get(id) || Promise.resolve()).then(() => coverApply(id, force)).catch(() => {});
+  coverChain.set(id, run);
+  void run.then(() => coverChain.get(id) === run && coverChain.delete(id));
+  return run;
+}
+// Every tab whose cover is not what its ownership says (called by persist, which every ownership change goes through).
+function coverSweep() {
+  for (const id of new Set([...owned, ...handed, ...coverOn])) if (coverWanted(id) !== coverOn.has(id)) void coverSync(id);
+}
+// The worker (re)started or the extension reloaded: every tab it controls gets the cover again (a page of the old extension instance has dead listeners
+// that take themselves away at the person's first event).
+void ready.then(() => {
+  for (const id of new Set([...owned, ...handed, ...coverOn])) void coverSync(id, {
+    force: true
+  });
+}).catch(() => {});
+// The agent window ("Cover and Take control"): opened before the first Input call of a command, closed COVER_LINGER_MS after the last one.
+async function coverOpenWindow(id) {
+  if (!coverOn.has(id)) return;
+  const w = coverWindows.get(id);
+  if (w) {
+    clearTimeout(w.timer);
+    w.timer = null;
+    if (w.until - Date.now() > COVER_WINDOW_MS / 2) return;
+  }
+  coverWindows.set(id, {
+    until: Date.now() + COVER_WINDOW_MS,
+    timer: null
+  });
+  await coverRun(id, {
+    agent_ms: COVER_WINDOW_MS
+  });
+}
+function coverCloseWindow(id) {
+  const w = coverWindows.get(id);
+  if (!w) return;
+  clearTimeout(w.timer);
+  w.timer = setTimeout(() => {
+    if (coverWindows.get(id) !== w) return;
+    coverWindows.delete(id);
+    void coverRun(id, {
+      agent_ms: 0
+    });
+  }, COVER_LINGER_MS);
+  w.timer.unref?.();
+}
+setInputHook(async (id, run) => {
+  await coverOpenWindow(id);
+  try {
+    return await run();
+  } finally {
+    coverCloseWindow(id);
+  }
+});
+// The pill moves out of the way of the point a command is about to click (so a target under it is reached, not refused as T-Agent's own control).
+const coverAvoid = (id, point) => coverOn.has(id) && Number.isFinite(point?.x) && Number.isFinite(point?.y) ? coverRun(id, {
+  avoid: {
+    x: point.x,
+    y: point.y
+  }
+}, {
+  top: true
+}) : Promise.resolve();
+// Hidden for the moment of a screenshot, like the overlay.
+const coverHide = (id, hidden) => coverOn.has(id) ? coverRun(id, {
+  hidden
+}, {
+  top: true
+}) : Promise.resolve();
 const fail = (code, message) => {
   throw new Error(`${code}: ${message}`);
 };
@@ -714,6 +877,8 @@ async function untrack(id) {
   } catch {/* Navigated or closed. */}
   if (!captures.get(id)?.manual) await detach(id);
   await badge(id);
+  // A tab that left its recording is covered again (a recorded tab has no cover).
+  void coverSync(id);
 }
 // Stops the recording that tab `id` is in. A tab the recorded page opened only leaves the recording (it closed, went to a page that
 // cannot be recorded, the debugger left it): the recording goes on in its other tabs. `all: true` (record.stop) stops it in every tab.
@@ -899,6 +1064,9 @@ async function startRecording(id, p, url, {
     }
   };
   recordings.set(id, r);
+  // A recorded tab has no cover: the person acts in the page on purpose. The cover is gone before the start is answered, so what the person types
+  // first is recorded ("Early actions" in docs/design/browser-recording.md).
+  await coverSync(id);
   watchEarly();
   r.timer = setInterval(() => flush(r), 1000);
   if (inject) try {
@@ -937,6 +1105,7 @@ function join(sourceId, id, url) {
   // Synchronous up to here, so the two events of the same new tab join it once.
   r.opened++;
   recordings.set(id, r);
+  void coverSync(id);
   r.tabs.set(id, {
     url: url || 'about:blank',
     opener: sourceId,
@@ -1301,44 +1470,58 @@ async function show(id, windowId) {
     focused: true
   });
 }
-// The person used a T-Agent tab (activated it in a window they are in, clicked or typed in it): it leaves T-Agent's care. It is ungrouped and
-// no longer owned, and stays where it is; the bridge forgets it, so it is never closed. A recorded tab stays owned (the person's actions are what
-// a recording is for) but is kept: never closed automatically. Inside a command's own input (CDP events are trusted too) nothing happens.
+// The person used a T-Agent tab (activated it, or clicked or typed in it). Since extension 1.6.0 that releases nothing ("Cover and Take control" in
+// docs/design/browser-extension.md): the person cannot take a tab away from T-Agent by using it, and the cover keeps their input from the page. The
+// one exception is a recorded tab (the person's actions are what a recording is for, and it has no cover): it stays T-Agent's but becomes kept, never
+// closed automatically (`tab.used { kept: true }`). Inside a command's own input (CDP events are trusted too) nothing happens.
 export async function userUsed(id, how) {
   await ready;
   if (!owned.has(id) || handed.has(id) || grouping.has(id)) return false;
   if (busy.get(id) || Date.now() < (calmUntil.get(id) || 0)) return false;
-  // What the event tells: when the person used it and how long after the agent's last command (the reason a tab was let go of).
+  if (!recordings.has(id) || kept.has(id)) return false;
   const since = sinceCommand(id);
-  if (recordings.has(id)) {
-    if (kept.has(id)) return false;
-    kept.add(id);
-    const host = await hostOfTab(id);
-    await persist();
-    event('tab.used', {
-      tab_id: id,
-      how,
-      host,
-      since_command_ms: since,
-      kept: true
-    });
-    return true;
-  }
-  owned.delete(id);
-  joined.delete(id);
-  kept.delete(id);
-  const entry = rememberReleased(id, how, gate.ownerOf(id)?.key ?? null);
-  entry.host = await hostOfTab(id);
+  kept.add(id);
+  const host = await hostOfTab(id);
   await persist();
-  await detach(id);
-  if (lastTab === id) lastTab = undefined;
-  try {
-    await chrome.tabs.ungroup(id);
-  } catch {/* Closed or already outside the group. */}
   event('tab.used', {
     tab_id: id,
     how,
-    host: entry.host,
+    host,
+    since_command_ms: since,
+    kept: true
+  });
+  return true;
+}
+// The person pressed "Take control" on the cover of a tab (cover.js, a trusted click): the one way to let a tab of T-Agent go, besides taking it out of
+// its group or window and Take back in the side panel. The tab is no longer T-Agent's, the cover goes, the tab is remembered as released for 10 minutes
+// (`how: 'take-control'`) and the next command on it answers TAB_RELEASED. A running command on the tab ends with its error.
+export async function takeControl(id) {
+  await ready;
+  if (!Number.isInteger(id) || !owned.has(id) && !handed.has(id) || grouping.has(id)) return false;
+  const since = sinceCommand(id);
+  const session = gate.ownerOf(id)?.key ?? null;
+  const host = await hostOfTab(id);
+  coverWindows.delete(id);
+  if (handed.has(id)) await takeBack(id, 'cover');
+  else {
+    await stopRecord(id, 'tab released');
+    owned.delete(id);
+    joined.delete(id);
+    kept.delete(id);
+    await detach(id);
+    if (lastTab === id) lastTab = undefined;
+    try {
+      await chrome.tabs.ungroup(id);
+    } catch {/* Closed or already outside the group. */}
+  }
+  const entry = rememberReleased(id, 'take-control', session);
+  entry.host = host;
+  await persist();
+  await badge(id);
+  event('tab.used', {
+    tab_id: id,
+    how: 'take-control',
+    host,
     since_command_ms: since
   });
   return true;
@@ -1873,6 +2056,8 @@ async function run(method, p, meta) {
   using(meta, t);
   noteCommand(id, method, meta.session || null);
   gate.attach(meta, id);
+  // The cover's pill moves out of the way of a click point named by x,y before the gate or the page look at what is there.
+  if (method.startsWith('input.')) await coverAvoid(id, p.target);
   {
     const queued = gate.conn.on && !isRead(method, p) && !isSessionless(method, p);
     gate.begin(meta, id, method, p, queued && gate.slotBusy(id));
@@ -2254,6 +2439,7 @@ async function run(method, p, meta) {
     // The overlay is not part of the picture.
     hiddenOverlay.add(id);
     await paint(id);
+    await coverHide(id, true);
     try {
       const r = await screenshot(id, t, p, meta);
       return marks ? {
@@ -2264,6 +2450,7 @@ async function run(method, p, meta) {
       if (marks) await page(id, 'annotate.clear').catch(() => {});
       hiddenOverlay.delete(id);
       await paint(id);
+      await coverHide(id, false);
     }
   }
   // type --keys and type --focused need real (trusted) keys and the focus as it is, so they take the debugger for the command even without a
@@ -2499,6 +2686,10 @@ async function cdpInput(id, method, p, rec = false, meta = null) {
   if (rec) agentItem(id, method, p, p.target ? brief(d) : undefined);
   const x = p.target?.x ?? d.rect.x + d.rect.w / 2,
     y = p.target?.y ?? d.rect.y + d.rect.h / 2;
+  await coverAvoid(id, {
+    x,
+    y
+  });
   // The pill (T-Agent's own control) moves away from a click or a hover on its place, and no input lands on it.
   const pointer = method === 'input.click' || method === 'input.hover';
   if (painted.has(id)) {
@@ -2843,6 +3034,11 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
       if (Number.isInteger(sender.tab?.id)) await userUsed(sender.tab.id, 'input');
       return {};
     }
+    // The cover's "Take control" button (cover.js runs in the page's isolated world, so `sender.tab` is set): only for the sender's own tab.
+    if (m.type === 'cover.take') {
+      if (sender.id === chrome.runtime.id && Number.isInteger(sender.tab?.id) && !(sender.frameId > 0)) await takeControl(sender.tab.id);
+      return {};
+    }
     // The pill of the overlay (the page's isolated world, so `sender.tab` is set): only these three, and only for its own tab.
     if (Object.values(PILL).includes(m.type)) return pillMessage(m, sender);
     if (!sender.url?.startsWith(`chrome-extension://${chrome.runtime.id}/`) && sender.tab) return {};
@@ -2930,6 +3126,8 @@ chrome.tabs.onRemoved.addListener((id, info) => {
     lastCommandAt.delete(id);
     gate.forget(id, new Error('TAB_NOT_FOUND: Tab no longer exists'));
     painted.delete(id);
+    coverOn.delete(id);
+    coverWindows.delete(id);
     await stopRecord(id, 'tab closed');
     await detach(id);
     owned.delete(id);
@@ -3073,7 +3271,12 @@ async function replaceTab(addedTabId, removedTabId) {
   });
   await moveCapture(removedTabId, addedTabId, r);
   await badge(addedTabId);
-  // The new document has no page recorder and no input watcher yet.
+  // The new document has no page recorder, no input watcher and no cover yet.
+  coverOn.delete(removedTabId);
+  coverWindows.delete(removedTabId);
+  void coverSync(addedTabId, {
+    force: true
+  });
   if (r && recordings.get(addedTabId) === r) await install(addedTabId, true).catch(() => {});
   void watchUser(addedTabId);
 }
@@ -3091,6 +3294,29 @@ chrome.webNavigation?.onCommitted?.addListener(d => {
     gate.committed(d.tabId, d.url);
     gate.settle(d.tabId, d.url);
     await persist();
+  })().catch(() => {});
+});
+// The cover goes onto every new document of a controlled tab as early as Chrome lets an extension: at the commit, before the page's own scripts run
+// (injectImmediately), so there is no moment when the person's input reaches the new page. Frames of the page (an iframe commits its own document) get
+// their listeners too; only the top frame draws the pill.
+chrome.webNavigation?.onCommitted?.addListener(d => {
+  void (async () => {
+    await ready;
+    if (!coverWanted(d.tabId) || !scriptable(d.url)) return;
+    if (d.frameId === 0) {
+      // A new document: the old agent window is over with it.
+      const w = coverWindows.get(d.tabId);
+      if (w) clearTimeout(w.timer);
+      coverWindows.delete(d.tabId);
+    }
+    if (await coverRun(d.tabId, {
+      on: true
+    }, {
+      frameId: d.frameId
+    }) && d.frameId === 0 && !coverOn.has(d.tabId)) {
+      coverOn.add(d.tabId);
+      persistCovered();
+    }
   })().catch(() => {});
 });
 // Tabs of a "T-Agent" group that are in none of the sets ("Unmanaged tabs" in docs/design/browser-extension.md): the person's drag took the tab
@@ -3234,6 +3460,10 @@ chrome.tabs.onUpdated.addListener((id, change, tab) => {
         await page(id, 'invalidate');
       } catch {/* A new document is loading. */}
     }
+    // The cover is checked again on the finished document (idempotent; it covers a document the earlier injection missed).
+    if (change.status === 'complete') void coverSync(id, {
+      force: true
+    });
     if (change.status === 'complete') try {
       await allowed(tab);
       await install(id, false, 'complete');
@@ -3246,8 +3476,9 @@ chrome.tabs.onDetached?.addListener((id, info) => removedAt.set(info.oldWindowId
 // (quietUntil) and not when Chrome picked it because a tab of that window closed or moved out a moment ago.
 const ACTIVATION_SETTLE_MS = 300;
 // An activation of a T-Agent tab that the agent is using is not the person's use ("Focus and closing" in docs/design/browser-extension.md): a command
-// is running on it, the last one ended less than AGENT_GRACE_MS ago, or the page is still loading. Then only `tab.touched` is sent and the tab stays
-// T-Agent's. Nothing is counted: after the guard the person has to activate the tab again. Input (click, key) is never guarded this way.
+// is running on it, the last one ended less than AGENT_GRACE_MS ago, or the page is still loading. Since extension 1.6.0 an activation releases nothing
+// at all (the cover keeps the tab T-Agent's: "Cover and Take control"); the guard only decides, for a recorded tab, whether the activation is the
+// person's (the tab becomes kept) or the agent's own.
 const AGENT_GRACE_MS = 60000;
 async function agentGuard(id) {
   if (busy.get(id)) return true;
@@ -3274,14 +3505,15 @@ chrome.tabs.onActivated?.addListener(({
       return;
     }
     if (!w.focused || !owned.has(tabId) || handed.has(tabId)) return;
-    if (await agentGuard(tabId)) {
-      event('tab.touched', {
-        tab_id: tabId,
-        how: 'activated'
-      });
+    // Since extension 1.6.0 the person's activation releases nothing: a recorded tab becomes kept, every other tab only reports `tab.touched`.
+    if (recordings.has(tabId) && !await agentGuard(tabId)) {
+      await userUsed(tabId, 'activated');
       return;
     }
-    await userUsed(tabId, 'activated');
+    event('tab.touched', {
+      tab_id: tabId,
+      how: 'activated'
+    });
   })().catch(() => {});
 });
 chrome.debugger.onDetach.addListener((source, reason) => {

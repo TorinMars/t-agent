@@ -568,13 +568,16 @@ test('tab.used keeps how, host and since_command_ms (bad values dropped); the ca
     ext.event('tab.used', { tab_id: 7, how: 'ungrouped', host: 'a.test/path?q=1', since_command_ms: -5 });
     ext.event('tab.used', { tab_id: 8, how: 'bogus', host: 42, since_command_ms: 'soon', surprise: { nested: true } });
     ext.event('tab.used', { tab_id: 9, how: 'input', host: 'rec.test', since_command_ms: 10, kept: true });
-    await waitFor(() => recent().length === 5);
+    // Extension 1.6.0: the person pressed Take control on the cover.
+    ext.event('tab.used', { tab_id: 10, how: 'take-control', host: 'shop.test', since_command_ms: 1200 });
+    await waitFor(() => recent().length === 6);
     const byTab = Object.fromEntries(recent().map(event => [event.tab_id, event]));
     assert.deepEqual([byTab[5].how, byTab[5].host, byTab[5].since_command_ms], ['activated', 'passwords.google.com', 2300]);
     assert.deepEqual([byTab[6].how, byTab[6].host, byTab[6].since_command_ms], ['input', 'a.test', null]);
     assert.deepEqual([byTab[7].how, byTab[7].host, byTab[7].since_command_ms], ['ungrouped', undefined, undefined], 'a path or query is not a host; a negative time is dropped');
     assert.deepEqual([byTab[8].how, byTab[8].host, byTab[8].since_command_ms, byTab[8].surprise], [undefined, undefined, undefined, undefined], 'unknown values and fields are dropped');
     assert.equal(byTab[9].kept, true);
+    assert.deepEqual([byTab[10].how, byTab[10].host, byTab[10].since_command_ms], ['take-control', 'shop.test', 1200]);
     ext.close();
   } finally { await close(); }
 });
@@ -584,19 +587,19 @@ test('a command on a tab the person used: the terminal\'s last tab is named to t
   const { bridge, wsUrl, close } = await bridgeServer({ bridgeOptions: { tabCareOptions: { now: clock.now, setTimer: clock.setTimer, clearTimer: clock.clearTimer } } });
   try {
     const { token } = bridge.pair({ code: bridge.createPairCode().code, name: 'Chrome' });
-    const released = new Set();
+    const released = new Map();
     let next = 40;
     // The extension's answers: a released tab (named, or the one it would find) is TAB_RELEASED, a tab it does not know is TAB_NOT_FOUND.
     const handler = (method, params) => {
       if (method === 'tabs.open') return { tab: { tab_id: next++, url: params.url, how: 'group' } };
-      if (params.tab_id !== undefined && released.has(params.tab_id)) throw Object.assign(new Error('The person used this tab (activated, 4s ago), so T-Agent let go of it'), { code: 'TAB_RELEASED' });
+      if (params.tab_id !== undefined && released.has(params.tab_id)) throw Object.assign(new Error(released.get(params.tab_id) || 'The person used this tab (activated, 4s ago), so T-Agent let go of it'), { code: 'TAB_RELEASED' });
       if (params.tab_id === undefined) throw Object.assign(new Error('No controllable tab'), { code: 'TAB_NOT_FOUND' });
       return { ok: true, tab: { tab_id: params.tab_id, how: 'group' } };
     };
     const ext = await fakeExtension(wsUrl, token, { handler, features: [...FEATURES, 'close.auto', 'tab.released'], version: '1.2.1' });
     const used = (await bridge.command('tabs.open', { url: 'https://a.test/' }, { context: A })).tab.tab_id;
     const closedTab = (await bridge.command('tabs.open', { url: 'https://b.test/' }, { context: B })).tab.tab_id;
-    released.add(used);
+    released.set(used, null);
     ext.event('tab.used', { tab_id: used, how: 'activated', host: 'a.test', since_command_ms: 900 });
     ext.event('tab.closed', { tab_id: closedTab });
     await waitFor(() => bridge.tabCare().tabs.length === 0);
@@ -618,9 +621,13 @@ test('a command on a tab the person used: the terminal\'s last tab is named to t
     await bridge.command('page.snapshot', { tab_id: used }, { context: A });
     assert.equal(bridge.tabCare().tabs.some(tab => tab.tab_id === used), true);
     // 10 minutes later the bridge no longer names a released tab (the extension forgot it as well).
-    released.add(used);
-    ext.event('tab.used', { tab_id: used, how: 'input', host: 'a.test', since_command_ms: 5 });
+    released.set(used, 'The person took control of this tab, so T-Agent let go of it');
+    ext.event('tab.used', { tab_id: used, how: 'take-control', host: 'a.test', since_command_ms: 5 });
     await waitFor(() => !bridge.tabCare().tabs.some(tab => tab.tab_id === used));
+    // Take control: the terminal's next command without --tab is named to the extension, which answers with the take-control text.
+    const took = await bridge.command('page.snapshot', {}, { context: A }).then(() => null, error => error);
+    assert.equal(ext.commands.at(-1).params.tab_id, used);
+    assert.deepEqual([took.code, took.status, took.message], ['TAB_RELEASED', 409, 'The person took control of this tab, so T-Agent let go of it']);
     clock.advance(10 * MIN + 1000);
     await bridge.command('page.snapshot', {}, { context: A }).catch(() => {});
     assert.equal(ext.commands.at(-1).params.tab_id, undefined);

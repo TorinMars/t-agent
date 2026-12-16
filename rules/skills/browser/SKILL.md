@@ -27,7 +27,7 @@ ${TA_TCLI:+node} "${TA_TCLI:-tcli}" browser help
 
 ## Rules you never break
 
-**Tabs.** You may use only tabs T-Agent opened itself (`browser open`, in the "T-Agent" tab group of T-Agent's own window) and tabs the user handed over. Every other tab answers `TAB_NOT_ALLOWED`; `chrome://` pages `TAB_NOT_SCRIPTABLE`. Never get around this: ask the user to hand the page over. A tab the user clicks, types in or brings to the front becomes theirs: it answers `TAB_RELEASED`, not "gone" (`tabs` lists them). Never retry it: open a new tab or ask the user. With several tabs pass `--tab T` (`TAB_AMBIGUOUS`); when stderr says `Using tab 12 · <url>`, check it is the page you meant.
+**Tabs.** You may use only tabs T-Agent opened itself (`browser open`, in the "T-Agent" tab group of T-Agent's own window) and tabs the user handed over. Every other tab answers `TAB_NOT_ALLOWED`; `chrome://` pages `TAB_NOT_SCRIPTABLE`. Never get around this: ask the user to hand the page over. Using a tab never takes it; only "Take control" or dragging it out of the group does: `TAB_RELEASED`, not "gone" (`tabs` lists them). Never retry it: open a new tab or ask. With several tabs pass `--tab T` (`TAB_AMBIGUOUS`); when stderr says `Using tab 12 · <url>`, check it is the page you meant.
 
 **The user's focus.** Work on background tabs; do not `activate` a tab unless the user asked to see the page. Your tabs close by themselves 2 minutes after your turn ends; use `open --keep` when the user should find the page afterwards, and tell them.
 

@@ -1,6 +1,7 @@
 // Finger and pen gestures on the map. The library's own touch handling starts a topic drag only after a long press, so these gestures are handled here and the
 // library never sees a touch pointer: a tap selects, a tap on the selected topic or a double tap edits, a drag on a topic moves it, one finger on empty canvas pans,
 // two fingers pinch. A mouse is left to the library.
+import { linkOf } from './links.mjs';
 const MOVE_THRESHOLD = 8; // px before a press counts as a drag
 const DOUBLE_TAP_MS = 320;
 const EDGE = 40; // px from the canvas edge where a dragged topic scrolls the map
@@ -103,7 +104,7 @@ export function attachTouch(mind, { editing, finishEdit, requestEdit, onDragEnd 
     }
     if (mode !== 'idle') return;
     const topic = topicOf(e.target);
-    press = { id: e.pointerId, start: point(e), last: point(e), topic, selectedBefore: Boolean(topic && mind.currentNodes.includes(topic)) };
+    press = { id: e.pointerId, start: point(e), last: point(e), topic, link: Boolean(linkOf(e.target)), selectedBefore: Boolean(topic && mind.currentNodes.includes(topic)) };
     mode = 'press';
   }
 
@@ -142,9 +143,11 @@ export function attachTouch(mind, { editing, finishEdit, requestEdit, onDragEnd 
   }
 
   function tap() {
-    const { topic, selectedBefore, last } = press;
+    const { topic, selectedBefore, last, link } = press;
     reset();
     if (editing()) { finishEdit(); return; }
+    // A tap on a link in the text opens the link (the click that follows, in editor.js) and selects or edits nothing.
+    if (link) { lastTap = { time: 0, id: null }; return; }
     if (!topic || !topic.nodeObj) { mind.clearSelection(); return; }
     // A tap on the picture of a topic selects it, like a click with a mouse (the library does not edit on a click outside the text either): the text is edited
     // by a tap on the text, and the picture has its own tools while its topic is selected ("Pictures on topics" in docs/design/mind-maps.md).

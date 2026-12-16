@@ -412,13 +412,16 @@ test('the root preparation script: copies the program and config into the root f
   const { execFileSync } = require('node:child_process');
   const base = fs.mkdtempSync(path.join(root, 'prep-'));
   const me = `${process.getuid()}:${process.getgid()}`;
+  // Portable tools: the macOS paths of the real script do not exist on Linux; chown is a no-op because the owner is the current user.
+  const has = name => require('node:child_process').spawnSync('/bin/sh', ['-c', `command -v ${name}`]).status === 0;
+  const tools = { sha256: has('sha256sum') ? 'sha256sum' : 'shasum -a 256', size: process.platform === 'darwin' ? 'stat -f %z' : 'stat -c %s', chown: 'true' };
   const body = Buffer.from('#!/bin/sh\nexit 0\n');
   const text = 'mixed-port: 1\n';
   const sha = value => require('node:crypto').createHash('sha256').update(value).digest('hex');
   const source = path.join(base, 'src');
   const stage = path.join(base, 'stage.yaml');
   const rootDir = path.join(base, 'tun-core');
-  const make = (binarySha, configSha) => prepareScript({ source, program: path.join(rootDir, 'mihomo-1.0.0'), rootDir, home: path.join(rootDir, 'home'), config: path.join(rootDir, 'home', 'tun.yaml'), stage, binarySha, binarySize: body.length, configSha, owner: me });
+  const make = (binarySha, configSha) => prepareScript({ source, program: path.join(rootDir, 'mihomo-1.0.0'), rootDir, home: path.join(rootDir, 'home'), config: path.join(rootDir, 'home', 'tun.yaml'), stage, binarySha, binarySize: body.length, configSha, owner: me, tools });
   const run = script => execFileSync('/bin/sh', ['-c', script], { encoding: 'utf8' }).trim();
   fs.writeFileSync(source, body);
   fs.writeFileSync(stage, text, { mode: 0o600 });

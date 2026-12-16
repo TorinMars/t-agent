@@ -57,8 +57,11 @@ import {
 import { REDUCED, prefersReducedMotion as reducedMotion } from './motion.mjs';
 import { isApp } from './store.mjs';
 import { HandleFan } from './HandleFan.jsx';
+import { FanButtons } from './FanButtons.jsx';
 import { STAY_IDLE, hoverNext, isArmed, layoutFan, showAllLabels, stayProgress, stayStep } from './fan-model.mjs';
 import { fanContent, flatItems } from './fan-items.mjs';
+import { LAYOUT_KEY, parseLayout } from './fan-layout.mjs';
+import { readShared } from './shared-store.mjs';
 import { studySession, watchStudy } from './study-store.mjs';
 import { StudyBubble } from './StudyBubble.jsx';
 import { StudyChip, StudyMark, useStudyMark } from './StudyHandle.jsx';
@@ -559,7 +562,7 @@ function control(nodes, ui) {
   function openFan(geo) {
     const api = fanApi.current;
     if (!api) return false;
-    const content = fanContent(fanEnv(ui, document, { study: study.available(), studyOn: study.enabled() && study.getState().mode }));
+    const content = fanContent(fanEnv(ui, document, { study: study.available(), studyOn: study.enabled() && study.getState().mode }), parseLayout(readShared(LAYOUT_KEY))); // the person's own order of the arcs (the shared page state)
     const items = flatItems(content);
     const layout = layoutFan({ handle: handleCentre(place, geo.area), area: geo.area, count: content.arc.length, columnCount: content.column.length, reach: HANDLE.reach });
     const opens = localGet(OPENS_KEY);
@@ -1219,6 +1222,7 @@ export function MouseBall({ state, ui }) {
         </Box>,
       )}
       {inPage(<HandleFan api={fan} />)}
+      <FanButtons ui={ui} />
       {inPage(<StudyBubble session={session} touch={state.input !== 'pointer'} focusBack={() => { if (ui.actions && ui.actions.focusTerminal) ui.actions.focusTerminal(); }} />)}
       {inPage(<StudyChip session={session} />)}
       <Paper ref={movePill} id="h5-mouse-handle-pill" role="status" elevation={6} sx={MOVE_PILL}>{t(MOVE_TEXT)}</Paper>

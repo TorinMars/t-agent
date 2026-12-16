@@ -17,13 +17,21 @@ export const ARC_ITEMS = Object.freeze([
   { id: 'newSession', label: 'New session', note: 'Starts a session in this task', group: 'app', icon: 'add', needs: 'newSession' },
   { id: 'docs', label: 'Docs and files', note: 'Also in the tools row', group: 'app', icon: 'designDoc', needs: 'docs' },
   { id: 'commands', label: 'Saved commands', note: 'Also in the tools row', group: 'input', icon: 'commands', needs: 'commands' },
-  { id: 'draft', label: 'Draft keyboard', note: 'Also in the tools row', group: 'input', icon: 'draftKeyboard', needs: 'touch' },
+  { id: 'customize', label: 'Customize buttons', note: 'Choose what each button does', group: 'handle', icon: 'edit' },
   { id: 'voice', label: 'Voice input', note: 'Also in the tools row', group: 'input', icon: 'voice', needs: 'voice' },
   { id: 'paste', label: 'Paste', note: 'Sends the clipboard', group: 'input', icon: 'paste' },
   { id: 'copy', label: 'Copy text', note: 'Opens the copy view', group: 'view', icon: 'copy', needs: 'copy' },
   { id: 'width', label: 'Terminal width', note: 'Fit to screen or Wide', group: 'view', icon: 'columnWidth', needs: 'width' },
   { id: 'esc', label: 'Esc', note: 'Sends Escape to the terminal', group: 'input', icon: null, text: 'Esc' },
 ]);
+
+// The functions that are not in a slot of the default fan but can be put in one ("Customizable buttons" in docs/design/page-terminal-mouse-ball.md).
+export const EXTRA_ITEMS = Object.freeze([
+  { id: 'draft', label: 'Draft keyboard', note: 'Also in the tools row', group: 'input', icon: 'draftKeyboard', needs: 'touch' },
+]);
+// Every function a slot of the arcs can run: the default ones in their default order, then the others. A function can be in one slot only.
+export const FUNCTION_ITEMS = Object.freeze([...ARC_ITEMS, ...EXTRA_ITEMS]);
+export const itemById = id => FUNCTION_ITEMS.find(item => item.id === id) || null;
 
 // The column of the handle's own buttons on the opposite edge, top to bottom. "Study mode" (the study bubble, "The entry" in docs/design/study-spelling.md) is the
 // fifth button, always there while the Learn app is on and its settings have the field "Study with the handle" (`env.study`; on or off: the first choice switches the setting on); omitted, not greyed, like every function the page lacks, when not. Since step 2 it
@@ -41,11 +49,14 @@ export const GROUP_NAMES = Object.freeze({
 });
 
 // The buttons this page has now. `env`: { touch, sessions, needs, newSession, docs, commands, voice, copy, width } (booleans; a missing one counts as absent,
-// except that a missing `touch` counts as a computer). Returns { arc, column }, each a list of the item records above, in order.
-export function fanContent(env = {}) {
+// except that a missing `touch` counts as a computer). `layout`: the person's own order of the arcs, a list of function ids (fan-layout.mjs `parseLayout`;
+// absent: the default order, `ARC_ITEMS`); the arcs hold what is in it that this page has, in its order, so a function the page lacks is left out and the
+// buttons after it move up. Returns { arc, column }, each a list of the item records above, in order.
+export function fanContent(env = {}, layout = null) {
   const has = item => !item.needs || Boolean(env[item.needs]);
+  const slots = Array.isArray(layout) ? layout.map(itemById).filter(Boolean) : ARC_ITEMS;
   const state = item => (item.id === 'study' && env.studyOn ? { ...item, on: true, note: STUDY_ON_NOTE } : item);
-  return { arc: ARC_ITEMS.filter(has), column: COLUMN_ITEMS.filter(has).map(state) };
+  return { arc: slots.filter(has), column: COLUMN_ITEMS.filter(has).map(state) };
 }
 export const STUDY_ON_NOTE = 'On. Tap to switch it off';
 

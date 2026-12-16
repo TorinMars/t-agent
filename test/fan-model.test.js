@@ -219,7 +219,7 @@ test('the content: the fixed order, 13 + 5, and what the page, the engine or the
   const { fanContent, flatItems, ARC_ITEMS, COLUMN_ITEMS } = await load('fan-items.mjs');
   const all = { touch: true, sessions: true, needs: true, newSession: true, docs: true, commands: true, voice: true, copy: true, width: true, study: true };
   const full = fanContent(all);
-  assert.deepEqual(full.arc.map(i => i.id), ['scroll', 'mouse', 'sessions', 'needs', 'newSession', 'docs', 'commands', 'draft', 'voice', 'paste', 'copy', 'width', 'esc']);
+  assert.deepEqual(full.arc.map(i => i.id), ['scroll', 'mouse', 'sessions', 'needs', 'newSession', 'docs', 'commands', 'customize', 'voice', 'paste', 'copy', 'width', 'esc']);
   assert.deepEqual(full.column.map(i => i.id), ['hide', 'move', 'study', 'settings', 'keyboard']);
   assert.equal(ARC_ITEMS.length, 13);
   const noTask = fanContent({ ...all, newSession: false }).arc.map(i => i.id);
@@ -239,12 +239,13 @@ test('the content: the fixed order, 13 + 5, and what the page, the engine or the
   assert.deepEqual([...ARC_ITEMS, ...COLUMN_ITEMS].filter(i => i.stay).map(i => i.id), ['scroll', 'mouse', 'move']);
   // Groups: the five hues, no other.
   assert.deepEqual([...new Set([...ARC_ITEMS, ...COLUMN_ITEMS].map(i => i.group))].sort(), ['app', 'handle', 'input', 'tool', 'view']);
-  // A computer: no draft keyboard key and no terminal keyboard (no on-screen keyboard); no voice: no Voice input.
+  // A computer: no terminal keyboard (no on-screen keyboard) and, when a slot holds it, no draft keyboard key; no voice: no Voice input.
   const computer = fanContent({ ...all, touch: false });
   assert.equal(computer.arc.some(i => i.id === 'draft'), false);
+  assert.equal(computer.arc.some(i => i.id === 'customize'), true, 'Customize buttons needs nothing: it is always there');
   assert.deepEqual(computer.column.map(i => i.id), ['hide', 'move', 'study', 'settings']);
   assert.equal(fanContent({ ...all, sessions: false, voice: false }).arc.length, 11);
-  assert.equal(fanContent({}).arc.map(i => i.id).join(), 'scroll,mouse,paste,esc', 'with nothing known: only what needs no page function');
+  assert.equal(fanContent({}).arc.map(i => i.id).join(), 'scroll,mouse,customize,paste,esc', 'with nothing known: only what needs no page function');
   for (const item of [...ARC_ITEMS, ...COLUMN_ITEMS]) assert.ok(item.label && item.note && item.group, `${item.id} has a name, a line and a group`);
 });
 
@@ -254,7 +255,7 @@ test('the actions: each button runs the page\'s own action, read at the lift, an
   const actions = {
     openSwitcher: () => calls.push('switcher'), openNeeds: () => calls.push('needs'), openDesign: () => calls.push('docs'), openCommands: () => calls.push('commands'),
     key: item => calls.push(`key:${JSON.stringify(item)}`), openCopy: () => calls.push('copy'), toggleTerminalWidth: () => calls.push('width'),
-    openHandleSettings: () => calls.push('settings'), addSession: ref => calls.push(`new:${ref}`),
+    openHandleSettings: () => calls.push('settings'), openFanButtons: () => calls.push('fan buttons'), addSession: ref => calls.push(`new:${ref}`),
   };
   const ui = { actions, get: () => ({ input: 'touch', terminalWidth: { mode: 'fit' }, shownTarget: { sourceKey: 'local', taskId: 7, terminalId: 3 } }) };
   const voice = { disabled: false, click: () => calls.push('voice') };
@@ -266,7 +267,7 @@ test('the actions: each button runs the page\'s own action, read at the lift, an
   assert.equal(fanEnv({ actions, get: () => ({ input: 'touch', learnEnabled: false }) }, doc, { study: true }).study, false, 'the Learn app is off: no Study mode');
   assert.equal(runFan(ui, 'study', doc), false, 'Study mode is the handle\'s own button (MouseBall.jsx), not a page action');
   for (const id of Object.keys(FAN_RUN)) assert.equal(runFan(ui, id, doc), true, id);
-  assert.deepEqual(calls, ['switcher', 'needs', 'new:local|7', 'docs', 'commands', 'key:{"action":"draft"}', 'voice', 'key:{"action":"paste"}', 'copy', 'width', 'key:{"key":"Escape"}', 'key:{"action":"keyboard"}', 'settings']);
+  assert.deepEqual(calls, ['switcher', 'needs', 'new:local|7', 'docs', 'commands', 'key:{"action":"draft"}', 'voice', 'key:{"action":"paste"}', 'copy', 'width', 'key:{"key":"Escape"}', 'key:{"action":"keyboard"}', 'fan buttons', 'settings']);
   assert.equal(fanEnv({ actions, get: () => ({ input: 'touch' }) }, doc).newSession, false, 'no shown task: no New session');
   assert.equal(fanEnv({ actions: {}, get: () => ({ input: 'touch', shownTarget: { sourceKey: 'local', taskId: 7 } }) }, doc).newSession, false, 'no addSession: no New session');
   assert.equal(runFan(ui, 'scroll', doc), false, 'the handle\'s own buttons are not page actions');

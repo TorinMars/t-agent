@@ -43,6 +43,7 @@
     ['h5-needs-tip', 'local', 'cache-of-shared-state', 'the one-time tip "Swipe up on the bar for what needs you" was shown: set to 1 once and never cleared, so the person sees it once, not once per device', false],
     ['h5-listen-position', 'local', 'cache-of-shared-state', 'where Listen was left: the mix, track, time, speed and repeat mode (a JSON text; the newest write wins), so Continue is the same on every device', false],
     ['h5-attention-cal-view', 'local', 'cache-of-shared-state', 'the view of the T-Attention calendar: year, month, week or day', false],
+    ['h5-fan-layout', 'local', 'cache-of-shared-state', 'which function each of the 13 slots of the mouse handle\'s fan runs (a JSON list of function ids, the inner arc then the outer arc; absent is the default fan): what the person chose for their buttons, the same on every device and engine; the newest edit wins as a whole ("Customizable buttons" in docs/design/page-terminal-mouse-ball.md)', false],
     ['h5-create-on', 'local', 'cache-of-shared-state', 'the machine "Create on" starts with (new task, new mind map): the one chosen last', false],
     ['h5-create-start', 'local', 'cache-of-shared-state', 'the kind of session "Start with" of the New task dialog starts with (claude, terminal, none): the one chosen last', false],
     ['new-session-backend', 'local', 'cache-of-shared-state', 'the backend chip of the New session dialog (official, deepseek, glm): the one a session was created on last, here and on every device', false],

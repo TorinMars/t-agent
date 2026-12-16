@@ -181,6 +181,17 @@ const pasteEvent = (page, selector, { text, file }) => page.evaluate(({ selector
       await pasteEvent(page, '.h5-xterm:not([hidden]) textarea', { text: 'echo native-paste' });
       await page.waitForTimeout(150);
       assert.equal(await pasted(page, 'echo native-paste'), 1, `${label}: a native paste in the terminal is pasted once`);
+
+      // The text box: an image pasted into it goes through the upload path and the box text stays when the upload cannot run (OSS is off here);
+      // a text paste is left to the browser (not prevented, no upload).
+      await page.evaluate(() => { const box = document.getElementById('h5-translate-input'); box.value = 'hello'; box.setSelectionRange(5, 5); });
+      const beforeBox = counts.ossConfig;
+      assert.equal(await pasteEvent(page, '#h5-translate-input', { text: 'plain text' }), false, `${label}: a text paste into the box is not taken over`);
+      assert.equal(counts.ossConfig, beforeBox, `${label}: a text paste starts no upload`);
+      assert.equal(await pasteEvent(page, '#h5-translate-input', { file: 'box.png' }), true, `${label}: an image pasted into the box is taken over`);
+      await page.waitForFunction(() => document.body.textContent.includes('Image and file upload is not set up'));
+      assert.equal(counts.ossConfig, beforeBox + 1, `${label}: an image pasted into the box goes through the upload path`);
+      assert.equal(await page.evaluate(() => document.getElementById('h5-translate-input').value), 'hello', `${label}: a failed upload leaves the box text unchanged`);
       await context.close();
     }
   } finally {

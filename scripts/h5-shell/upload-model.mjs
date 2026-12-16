@@ -28,6 +28,15 @@ export function rowLabel({ name, count }) {
   return count && count.total > 1 ? `${count.index} of ${count.total} · ${cut}` : cut;
 }
 
+// The images of a paste or a drop into the text box: the files of type image/* of a DataTransfer (items first, as a paste has them; `files` for a drop
+// whose items are not given). Text and other files give an empty list, so the box keeps its own paste for them.
+export function imageFilesOf(data) {
+  if (!data) return [];
+  const fromItems = [...(data.items || [])].filter(entry => entry && entry.kind === 'file' && /^image\//i.test(entry.type || '')).map(entry => entry.getAsFile()).filter(Boolean);
+  if (fromItems.length) return fromItems;
+  return [...(data.files || [])].filter(file => file && /^image\//i.test(file.type || ''));
+}
+
 // One upload at a time: a batch started while another runs waits behind it. `run(job, signal)` does one job and may throw; `onChange({ running, waiting })` is called when
 // the picture changes. `cancel()` aborts the running job only (the waiting ones start after it).
 export function createUploadQueue({ run, onChange = () => {}, controller = () => new AbortController() }) {

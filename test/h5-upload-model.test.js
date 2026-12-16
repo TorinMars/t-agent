@@ -68,3 +68,15 @@ test('cancel aborts the running job only; the waiting one still runs', async () 
   assert.deepEqual(log, ['one:aborted', 'two:ok']);
   assert.equal(queue.cancel(), false, 'nothing runs: nothing to cancel');
 });
+
+test('images of a paste or a drop are picked out; text and other files leave an empty list', async () => {
+  const { imageFilesOf } = await load('upload-model.mjs');
+  const image = { name: 'a.png', type: 'image/png' };
+  const item = (kind, type, file) => ({ kind, type, getAsFile: () => file || null });
+  assert.deepEqual(imageFilesOf(null), []);
+  assert.deepEqual(imageFilesOf({ items: [item('string', 'text/plain')] }), []);
+  assert.deepEqual(imageFilesOf({ items: [item('file', 'application/pdf', { name: 'a.pdf', type: 'application/pdf' })] }), []);
+  assert.deepEqual(imageFilesOf({ items: [item('string', 'text/plain'), item('file', 'image/png', image)] }), [image]);
+  assert.deepEqual(imageFilesOf({ files: [image, { name: 'b.txt', type: 'text/plain' }] }), [image]);
+  assert.deepEqual(imageFilesOf({ items: [], files: [] }), []);
+});

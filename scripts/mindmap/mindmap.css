@@ -111,6 +111,12 @@ html[data-input="touch"] .mm-select { min-height: 44px; }
 .mm-key-row kbd { padding: 2px 6px; font: inherit; background: #1e1e1e; border-radius: 4px; }
 .mm-loading { margin: 40px; text-align: center; color: rgba(255, 255, 255, .7); font-size: 14px; }
 
+/* A web link in a topic's text (links.mjs): the library lets no pointer through to the text, so the link takes its own; the colour is the map's accent (white on the
+   blue root). On touch input the hit area grows above and below the line (inline padding does not change the layout) to a finger's size. */
+.mm-canvas .me-tpc a.mm-link { color: #90caf9; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; pointer-events: auto; -webkit-touch-callout: none; }
+.mm-canvas .me-root > .me-tpc a.mm-link { color: #fff; }
+@media (pointer: coarse) { .mm-canvas .me-tpc a.mm-link { padding: 12px 0; } }
+
 /* A picture on a topic (image.mjs): its size is set by the library from `image.width` and `image.height`; the corners match the topic's. */
 .mm-canvas .me-tpc img { display: block; max-width: none; border-radius: 6px; margin: 2px auto 4px; object-fit: contain; }
 

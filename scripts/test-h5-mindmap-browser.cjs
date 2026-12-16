@@ -1048,6 +1048,105 @@ const CASES = {
     await context.close();
   },
 
+  // Web links in a topic's text (scripts/mindmap/links.mjs, "Links in topic text" in docs/design/mind-maps.md): drawn as links, the stored text and the editor keep the raw text.
+  async 'computer: links in the text of a topic'(browser) {
+    const { context, page, server } = await openPage(browser, { touch: false });
+    const RAW = 'Mix [\u770b\u677f\u94fe\u63a5](https://www.example.com/board) end';
+    const PNG = 'https://t-agent-1252039904.cos.ap-beijing.myqcloud.com/terminal-images/2026-12-16/a3496e23-beb5-4d72-9cb9-acddf6b819a5.png';
+    const BAD = 'Bad [x](javascript:alert(1)) plain';
+    const map = server.make('Links', { nodeData: { id: 'r', topic: 'Root', children: [
+      { id: 'a', topic: '[\u770b\u677f\u94fe\u63a5](https://www.example.com/board)', children: [] },
+      { id: 'b', topic: PNG, children: [] },
+      { id: 'c', topic: RAW, children: [] },
+      { id: 'd', topic: BAD, children: [] },
+      { id: 'e', topic: 'Plain text only', children: [] },
+    ] }, arrows: [], summaries: [], direction: 1 });
+    await openView(page, false);
+    await page.locator('.mm-row-open').first().click();
+    await page.locator('.me-tpc').nth(5).waitFor();
+    await settled(page);
+    await page.evaluate(() => { window.__opened = []; window.open = (...args) => { window.__opened.push(args); return null; }; });
+    if (SHOT_DIR) await page.screenshot({ path: path.join(SHOT_DIR, 'links.png') });
+
+    const anchors = await page.evaluate(() => [...document.querySelectorAll('.mm-canvas .me-tpc a.mm-link')].map(a => ({ text: a.textContent, href: a.getAttribute('href'), target: a.target, rel: a.rel, title: a.title })));
+    check(anchors.length === 3, `three topics show a link (the bad scheme and the plain text do not): ${JSON.stringify(anchors)}`);
+    check(anchors[0] && anchors[0].text === '\u770b\u677f\u94fe\u63a5' && anchors[0].href === 'https://www.example.com/board' && anchors[0].target === '_blank' && anchors[0].rel === 'noopener noreferrer', `a markdown link: label, address, new tab, rel: ${JSON.stringify(anchors[0])}`);
+    check(anchors[1] && anchors[1].href === PNG && anchors[1].text.endsWith('\u2026') && anchors[1].text.length <= 48 && anchors[1].title === PNG, `a long bare address: whole address as the link, short text with an ellipsis: ${JSON.stringify(anchors[1])}`);
+    const text = label => page.evaluate(l => [...document.querySelectorAll('.mm-canvas .me-tpc')].find(el => el.textContent.startsWith(l))?.textContent, label);
+    check((await text('Plain')) === 'Plain text only', 'a plain text topic is unchanged');
+    check((await text('Bad')) === BAD, `a bad scheme stays plain text: ${await text('Bad')}`);
+    check(await page.evaluate(() => { const el = [...document.querySelectorAll('.mm-canvas .me-tpc')].find(n => n.textContent.startsWith('Plain')); return el.querySelector('a') === null; }), 'a plain topic has no anchor');
+    const oneLine = await page.evaluate(() => { const a = document.querySelectorAll('.mm-canvas .me-tpc a.mm-link')[1]; return a.getClientRects().length; });
+    check(oneLine === 1, `the long address is one line (${oneLine} boxes)`);
+    const color = await page.evaluate(() => getComputedStyle(document.querySelector('.mm-canvas .me-tpc a.mm-link')).color);
+    check(color === 'rgb(144, 202, 249)', `the link is in the accent colour: ${color}`);
+
+    // A click on the link opens it and neither selects nor edits the topic.
+    await page.locator('.mm-canvas a.mm-link').first().click();
+    const opened = await page.evaluate(() => window.__opened);
+    check(opened.length === 1 && opened[0][0] === 'https://www.example.com/board' && opened[0][1] === '_blank' && /noopener/.test(opened[0][2] || ''), `the link was opened in a new tab: ${JSON.stringify(opened)}`);
+    check((await selected(page)).length === 0 && !(await editing(page)), 'a click on the link selects and edits nothing');
+    await page.waitForTimeout(500);
+    await page.locator('.mm-canvas a.mm-link').first().dblclick();
+    check((await page.evaluate(() => window.__opened.length)) === 2 && !(await editing(page)), 'a double click on the link opens it once and does not edit');
+    await page.evaluate(() => { window.__opened = []; });
+
+    // A click on the rest of the topic keeps its behaviour: it selects, and F2 edits with the raw text.
+    const box = await page.locator('.mm-canvas .me-tpc').filter({ hasText: 'Mix' }).boundingBox();
+    await page.mouse.click(box.x + 3, box.y + box.height / 2);
+    check((await selected(page)).length === 1 && (await selected(page))[0].startsWith('Mix'), `a click beside the link selects the topic: ${await selected(page)}`);
+    check((await page.evaluate(() => window.__opened.length)) === 0, 'and opens nothing');
+    await page.keyboard.press('F2'); // the mouse edits with the keys (Space, F2, Enter): "Mouse" in docs/design/mind-maps.md
+    await page.locator('#input-box').waitFor();
+    check((await page.locator('#input-box').textContent()) === RAW, `the editor shows the raw text: ${await page.locator('#input-box').textContent()}`);
+    await page.evaluate(() => getSelection().collapseToEnd()); // the editor opens with its text selected
+    await page.keyboard.type(' more');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => !document.querySelector('#input-box'));
+    await waitSaved(page);
+    const saved = server.maps.get(map.id).data.nodeData.children.map(node => node.topic);
+    check(saved.includes(`${RAW} more`), `the saved text is the raw markdown: ${JSON.stringify(saved)}`);
+    check(saved.includes('[\u770b\u677f\u94fe\u63a5](https://www.example.com/board)') && saved.includes(PNG) && saved.includes(BAD), 'the other topics are saved as typed');
+    check((await page.locator('.mm-canvas .me-tpc a.mm-link').count()) === 3, 'the edited topic still shows its link');
+    // Undo returns the raw text and the link is drawn again.
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+z' : 'Control+z');
+    await page.waitForFunction(raw => [...document.querySelectorAll('.mm-canvas .me-tpc')].some(el => el.nodeObj && el.nodeObj.topic === raw), RAW);
+    check((await page.locator('.mm-canvas .me-tpc a.mm-link').count()) === 3, 'after undo the link is drawn again');
+    await context.close();
+  },
+
+  async 'phone: links in the text of a topic'(browser) {
+    const { context, page, server } = await openPage(browser, { touch: true });
+    server.make('Links', { nodeData: { id: 'r', topic: 'Root', children: [
+      { id: 'a', topic: 'Board [\u770b\u677f](https://www.example.com/board)', children: [] },
+      { id: 'b', topic: 'Other', children: [] },
+    ] }, arrows: [], summaries: [], direction: 1 });
+    await openView(page, true);
+    await page.locator('.mm-row-open').first().tap();
+    await page.locator('.me-tpc').nth(2).waitFor();
+    await settled(page);
+    await page.evaluate(() => { window.__opened = []; window.open = (...args) => { window.__opened.push(args); return null; }; });
+    await page.locator('.mm-canvas a.mm-link').tap();
+    const opened = await page.evaluate(() => window.__opened);
+    check(opened.length === 1 && opened[0][0] === 'https://www.example.com/board', `a tap on the link opens it: ${JSON.stringify(opened)}`);
+    check((await selected(page)).length === 0 && !(await editing(page)), 'a tap on the link selects and edits nothing');
+    await page.waitForTimeout(DOUBLE_TAP_GAP);
+    await page.locator('.mm-canvas a.mm-link').tap();
+    await page.waitForTimeout(DOUBLE_TAP_GAP);
+    check((await selected(page)).length === 0 && !(await editing(page)), 'a second tap on the link still selects and edits nothing');
+    // A tap on the text beside the link selects the topic (a second tap edits it, on the raw text).
+    const box = await page.locator('.mm-canvas .me-tpc').filter({ hasText: 'Board' }).boundingBox();
+    await page.touchscreen.tap(box.x + 4, box.y + box.height / 2);
+    await page.waitForFunction(() => document.querySelector('.me-tpc.selected'));
+    check((await selected(page))[0].startsWith('Board'), `a tap beside the link selects the topic: ${await selected(page)}`);
+    await page.waitForTimeout(DOUBLE_TAP_GAP);
+    await page.touchscreen.tap(box.x + 4, box.y + box.height / 2);
+    await page.locator('#input-box').waitFor();
+    check((await page.locator('#input-box').textContent()) === 'Board [\u770b\u677f](https://www.example.com/board)', 'the editor shows the raw text');
+    check((await page.evaluate(() => window.__opened.length)) === 1, 'no other link was opened');
+    await context.close();
+  },
+
   async 'phone: gestures on the canvas, and the back gesture'(browser) {
     const { context, page, server } = await openPage(browser, { touch: true });
     const map = server.make('Touch map', { nodeData: { id: 'r', topic: 'Root', children: [{ id: 'a', topic: 'Alpha', children: [{ id: 'a1', topic: 'Leaf', children: [] }] }, { id: 'b', topic: 'Beta', children: [] }] }, arrows: [], summaries: [], direction: 1 });

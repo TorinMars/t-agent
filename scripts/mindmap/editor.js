@@ -8,6 +8,7 @@ import { CLIPBOARD_TYPE, clipboardPayload, topicsFromClipboard } from './clipboa
 import { parseTransform, transformOf } from './view-memory.mjs';
 import { IMAGE, ImageError, compressImage, imageChars, pictureSizes } from './image.mjs';
 import { attachPictureTools, naturalSize } from './picture-tools.js';
+import { linkOf, topicHtml } from './links.mjs';
 
 const APPLE = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent || '');
 const TEXT_FIELD = 'input, textarea, select, [contenteditable]';
@@ -36,7 +37,9 @@ export async function createEditor(host, doc, handlers) {
     // A drag with the left button on empty canvas selects the topics it covers (the user's choice, 2026-11-20); the map moves with a scroll or two
     // fingers on a trackpad, Space and a drag, or a drag with the right button (the library pans with the other button). "Mouse" in docs/design/mind-maps.md.
     mouseSelectionButton: 0,
-    markdown: text => escapeHtml(text), // every text the library would draw as HTML goes through this
+    // Every text the library would draw as HTML goes through this. A topic's text shows its web links as links ("Links in topic text" in docs/design/mind-maps.md);
+    // the stored text stays as typed and the editor opens on it. The labels of arrows and summaries are escaped only.
+    markdown: (text, item) => (item && typeof item.topic === 'string' ? topicHtml(text) : escapeHtml(text)),
   });
   await mind.init({ nodeData: doc.nodeData, arrows: doc.arrows, summaries: doc.summaries, direction: RIGHT_ONLY, theme: THEME });
   if (!mind.container) throw new Error('The editor could not start');
@@ -385,6 +388,19 @@ export async function createEditor(host, doc, handlers) {
   document.addEventListener('copy', onCopy, true);
   document.addEventListener('cut', onCopy, true);
   document.addEventListener('paste', onPaste, true);
+  // A click on a link in a topic opens it (the page's own way of opening a link, `OpenLink`: the Mac, iPhone and Android apps have their own handler) and
+  // selects or edits nothing: the library takes no part in a press on the link. A press that panned the map is not a click on the link.
+  const onLinkClick = event => {
+    const link = linkOf(event.target);
+    if (!link || !mind.container.contains(link)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.detail > 1 || (mind.panHelper && mind.panHelper.moved)) return; // the second click of a double click opens nothing more
+    const url = link.getAttribute('href');
+    if (typeof OpenLink !== 'undefined' && OpenLink.open(url)) return; // eslint-disable-line no-undef
+    window.open(url, '_blank', 'noopener,noreferrer');
+  };
+  mind.container.addEventListener('click', onLinkClick, true);
   const detachTouch = attachTouch(mind, { editing: isEditing, finishEdit, requestEdit: tpc => editTopic(tpc), onDragEnd: () => handlers.onSelection() });
 
   // The on-screen keyboard shrinks the canvas: the topic being edited stays in view.
@@ -427,6 +443,7 @@ export async function createEditor(host, doc, handlers) {
       disposed = true;
       observer.disconnect();
       detachTouch();
+      mind.container.removeEventListener('click', onLinkClick, true);
       if (pictureTools) pictureTools.destroy();
       unhistory();
       document.removeEventListener('keydown', onKeydown, true);

@@ -14,11 +14,11 @@ export const ARC_ITEMS = Object.freeze([
   { id: 'mouse', label: 'Mouse', note: 'Stay on it: the ball comes out', group: 'tool', icon: 'mouseBall', stay: true },
   { id: 'sessions', label: 'Recent sessions', note: 'Also in the tools row', group: 'app', icon: 'cycleSessions', needs: 'sessions' },
   { id: 'needs', label: 'Needs you', note: 'What is waiting for you', group: 'app', icon: 'attention', needs: 'needs' },
+  { id: 'newSession', label: 'New session', note: 'Starts a session in this task', group: 'app', icon: 'add', needs: 'newSession' },
   { id: 'docs', label: 'Docs and files', note: 'Also in the tools row', group: 'app', icon: 'designDoc', needs: 'docs' },
   { id: 'commands', label: 'Saved commands', note: 'Also in the tools row', group: 'input', icon: 'commands', needs: 'commands' },
   { id: 'draft', label: 'Draft keyboard', note: 'Also in the tools row', group: 'input', icon: 'draftKeyboard', needs: 'touch' },
   { id: 'voice', label: 'Voice input', note: 'Also in the tools row', group: 'input', icon: 'voice', needs: 'voice' },
-  { id: 'upload', label: 'Upload image or file', note: 'Also in the tools row', group: 'input', icon: 'image', needs: 'upload' },
   { id: 'paste', label: 'Paste', note: 'Sends the clipboard', group: 'input', icon: 'paste' },
   { id: 'copy', label: 'Copy text', note: 'Opens the copy view', group: 'view', icon: 'copy', needs: 'copy' },
   { id: 'width', label: 'Terminal width', note: 'Fit to screen or Wide', group: 'view', icon: 'columnWidth', needs: 'width' },
@@ -40,7 +40,7 @@ export const GROUP_NAMES = Object.freeze({
   tool: 'The handle’s tools', view: 'Text and view', input: 'Typing and sending', app: 'T-Agent places', handle: 'The handle itself',
 });
 
-// The buttons this page has now. `env`: { touch, sessions, needs, docs, commands, voice, upload, copy, width } (booleans; a missing one counts as absent,
+// The buttons this page has now. `env`: { touch, sessions, needs, newSession, docs, commands, voice, copy, width } (booleans; a missing one counts as absent,
 // except that a missing `touch` counts as a computer). Returns { arc, column }, each a list of the item records above, in order.
 export function fanContent(env = {}) {
   const has = item => !item.needs || Boolean(env[item.needs]);

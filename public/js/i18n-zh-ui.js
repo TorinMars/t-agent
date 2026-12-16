@@ -2046,6 +2046,7 @@ I18n.add({
   "Also in the tools row": "工具栏里也有",
   "What is waiting for you": "等你处理的事项",
   "Sends the clipboard": "发送剪贴板内容",
+  "Starts a session in this task": "在当前任务中新建会话",
   "Opens the copy view": "打开复制视图",
   "Fit to screen or Wide": "适应屏幕或加宽",
   "Sends Escape to the terminal": "向终端发送 Escape",

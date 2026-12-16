@@ -55,7 +55,10 @@ async function open(browser, world, viewport) {
       if (method === 'PUT') {
         const body = JSON.parse(request.postData());
         if (world.putError) return json(route, { error: world.putError }, 500);
-        world.proxy = body.proxy_enabled ? proxy('starting') : proxy('off');
+        if (body.proxy_mode) {
+          if (world.inUse && !body.force) return json(route, { error: 'SYSTEM_PROXY_IN_USE', message: 'Another network proxy is set' }, 409);
+          world.proxy = { ...world.proxy, mode: body.proxy_mode };
+        } else world.proxy = { ...(body.proxy_enabled ? proxy('starting') : proxy('off')), ...(world.proxy.mode ? { mode: world.proxy.mode, system_proxy: world.proxy.system_proxy, tun: world.proxy.tun } : {}) };
       }
       return json(route, twin(world));
     }
@@ -272,6 +275,30 @@ async function computer(browser) {
     await settled(page);
     await page.screenshot({ path: path.join(SHOTS, 'engine-proxy-1440-other.png') });
   }
+
+  // The three modes (macOS main engine): the choice shows only when the engine sends the parts; a change sends { proxy_mode }; another network proxy asks first and sends { force: true }.
+  assert.equal(await page.locator('#h5-engine-proxy-modes').count(), 0, 'an engine without the parts shows no choice');
+  world.proxy = proxy('ready', { mode: 'process', system_proxy: { state: 'off', error: null }, tun: { state: 'off', error: null } });
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await page.locator('#h5-engine-proxy-modes').waitFor();
+  assert.deepEqual(await page.locator('#h5-engine-proxy-modes [data-mode]').evaluateAll(nodes => nodes.map(node => node.dataset.mode)), ['process', 'system', 'tun']);
+  assert.equal(await page.locator('#h5-engine-proxy-tun-warning').count(), 0);
+  const putsBefore = puts(world).length;
+  await page.locator('#h5-engine-proxy-modes [data-mode="tun"] input').click();
+  await waitUntil(() => puts(world).length === putsBefore + 1, 'the PUT of the mode');
+  assert.deepEqual(puts(world).at(-1).body, { proxy_mode: 'tun' });
+  await page.locator('#h5-engine-proxy-tun-warning').waitFor();
+  assert.match(await page.locator('#h5-engine-proxy-tun-warning').innerText(), /administrator password/);
+  world.inUse = true;
+  world.proxy = { ...world.proxy, mode: 'process' };
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await page.waitForFunction(() => document.querySelector('#h5-engine-proxy-modes [data-mode="process"] input').checked);
+  await page.locator('#h5-engine-proxy-modes [data-mode="system"] input').click();
+  await page.getByRole('button', { name: 'Replace' }).click();
+  await waitUntil(() => puts(world).some(call => call.body && call.body.force === true), 'the request sent again with force');
+  assert.deepEqual(puts(world).at(-1).body, { proxy_mode: 'system', force: true });
+  world.inUse = false;
+  world.proxy = proxy('off');
 
   // The page of the app in Settings holds the same switch (the part `engine-proxy`).
   await closeApp(page);

@@ -60,7 +60,7 @@ test('the setting: system_state vpn_engine_proxy_v1, off by default, no row whil
   const db = new Database(':memory:');
   db.exec('CREATE TABLE system_state (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT)');
   const setting = createProxySetting({ db });
-  assert.deepEqual(setting.read(), { enabled: false, port: null });
+  assert.deepEqual(setting.read(), { enabled: false, port: null, mode: 'process' });
   assert.equal(STATE_KEY, 'vpn_engine_proxy_v1');
   assert.equal(DEFAULT_PORT, 17890);
   assert.notEqual(DEFAULT_PORT, 7890);
@@ -68,13 +68,13 @@ test('the setting: system_state vpn_engine_proxy_v1, off by default, no row whil
   setting.write({ enabled: true });
   assert.deepEqual(JSON.parse(db.prepare('SELECT value FROM system_state WHERE key = ?').get(STATE_KEY).value), { enabled: true, port: null });
   setting.write({ port: 20001 });
-  assert.deepEqual(setting.read(), { enabled: true, port: 20001 });
+  assert.deepEqual(setting.read(), { enabled: true, port: 20001, mode: 'process' });
   setting.write({ enabled: false, port: null });
   assert.equal(db.prepare('SELECT 1 FROM system_state WHERE key = ?').get(STATE_KEY), undefined);
   assert.throws(() => setting.write({ enabled: 1 }), TypeError);
   assert.throws(() => setting.write({ port: 80 }), TypeError, 'not a privileged port');
   db.prepare('INSERT INTO system_state (key, value) VALUES (?, ?)').run(STATE_KEY, '{ not json');
-  assert.deepEqual(setting.read(), { enabled: false, port: null }, 'a damaged row is the default');
+  assert.deepEqual(setting.read(), { enabled: false, port: null, mode: 'process' }, 'a damaged row is the default');
   db.close();
 });
 
@@ -137,7 +137,7 @@ test('the states: off, starting, ready (the core answers and the port accepts), 
   const h = harness();
   await h.core.tick();
   let proxy = h.core.proxyStatus();
-  assert.deepEqual({ ...proxy, since: typeof proxy.since }, { available: true, enabled: false, state: 'off', port: null, error: null, since: 'string', profile: true, other: null });
+  assert.deepEqual({ ...proxy, since: typeof proxy.since }, { available: true, enabled: false, state: 'off', port: null, error: null, since: 'string', profile: true, other: null, mode: 'process', system_proxy: { state: 'unsupported', error: null }, tun: { state: 'unsupported', error: null } });
   assert.equal(h.spawned.length, 0, 'the switch off and no phone: nothing runs');
 
   h.core.setProxyEnabled(true);
@@ -330,7 +330,7 @@ test('the status: the contract of the page, no secret, path or address; `other` 
   await h.core.tick();
   h.other.value = 'env';
   const status = h.core.status();
-  assert.deepEqual(Object.keys(status.proxy).sort(), ['available', 'enabled', 'error', 'other', 'port', 'profile', 'since', 'state']);
+  assert.deepEqual(Object.keys(status.proxy).sort(), ['available', 'enabled', 'error', 'mode', 'other', 'port', 'profile', 'since', 'state', 'system_proxy', 'tun']);
   assert.equal(status.proxy.other, 'env');
   assert.equal(typeof status.proxy.available, 'boolean');
   assert.match(status.proxy.since, /^\d{4}-\d\d-\d\dT/);

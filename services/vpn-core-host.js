@@ -101,6 +101,18 @@ function detectHostProxy({ platform = process.platform, run = runDefault, read =
   return { detected: kinds.size > 0, kinds: order.filter(kind => kinds.has(kind)), processes: processes.slice(0, 5), checked_at: new Date(now()).toISOString() };
 }
 
+// macOS: whether a public address (or the default route) leaves through a tunnel device now, i.e. another TUN is active ("The three modes" in
+// docs/design/vpn-engine-core.md: the TUN mode is refused then). Read only, like detectHostProxy.
+function tunActiveMac(run = runDefault) {
+  return [PROBE_ADDRESS, 'default'].some(destination => { const iface = defaultInterfaceMac(run('route', ['-n', 'get', destination])); return Boolean(iface && TUN_NAMES.test(iface)); });
+}
+
+// macOS: the real interface of the default route (en0 and the like), or null when the default route leaves through a tunnel device or is unknown.
+function physicalInterfaceMac(run = runDefault) {
+  const iface = defaultInterfaceMac(run('route', ['-n', 'get', 'default']));
+  return iface && !TUN_NAMES.test(iface) ? iface : null;
+}
+
 // A cached look (at most one every 10 minutes): the status route is asked by the VPN screen.
 function createHostProxyCheck(options = {}) {
   const now = options.now || Date.now;
@@ -111,4 +123,4 @@ function createHostProxyCheck(options = {}) {
   };
 }
 
-module.exports = { detectHostProxy, createHostProxyCheck, systemProxyOn, defaultInterfaceMac, defaultInterfacesLinux, splitInterfacesLinux, proxyProcesses, CACHE_MS };
+module.exports = { tunActiveMac, physicalInterfaceMac, detectHostProxy, createHostProxyCheck, systemProxyOn, defaultInterfaceMac, defaultInterfacesLinux, splitInterfacesLinux, proxyProcesses, CACHE_MS };

@@ -28,7 +28,7 @@ const http = require('node:http');
 const net = require('node:net');
 const { twinConfig, readProfile, testedGroups } = require('./vpn-core-config');
 const { listFiles, fileOf } = require('./vpn-core-files');
-const { memoryProxySetting, createProxySetting, DEFAULT_PORT: PROXY_DEFAULT_PORT } = require('./vpn-core-proxy-setting');
+const { memoryProxySetting, createProxySetting, DEFAULT_PORT: PROXY_DEFAULT_PORT, MODES } = require('./vpn-core-proxy-setting');
 
 const LIMITS = Object.freeze({
   tickMs: 15_000,
@@ -168,6 +168,9 @@ function createVpnCore({
   otherProxy = null, // lib/engine-proxy.js createOtherProxy: { kind(), refresh() }: another proxy on this computer (the status says which kind)
   portFree = portFreeDefault,
   portAccepts = portAcceptsDefault,
+  systemProxy = null, // services/vpn-core-system-proxy.js: the computer's network proxy settings (null: the mode is unavailable)
+  tun = null, // services/vpn-core-tun.js: the core as root with a tun device (null: the mode is unavailable)
+  physicalInterface = () => null, // the real interface of the default route (services/vpn-core-host.js), for the twin that runs next to a TUN
   later = (fn, ms) => { const timer = setTimeout(fn, ms); if (timer.unref) timer.unref(); return timer; }, // the quick follow-up ticks of a starting proxy
 } = {}) {
   const home = path.join(dir, FILES.home);
@@ -200,6 +203,8 @@ function createVpnCore({
     proxyWasOn: false, // the switch as the last look saw it (a new switch clears an old error)
     proxyMisses: 0,
     stopping: null, // the run that was told to stop, until it has ended
+    systemError: null, // SYSTEM_PROXY_FAILED and the like: why the system proxy mode is not applied (cleared by the next request)
+    physical: null, // the last real interface seen: a twin next to a TUN binds its connections to it
   };
 
   const outputLine = text => String(text).replace(/\s+/g, ' ').trim().slice(0, LIMITS.outputChars);
@@ -209,6 +214,13 @@ function createVpnCore({
   const enabledNow = () => { try { return Boolean(enabled()); } catch { return false; } };
   const profileNow = () => { try { return profile() || null; } catch { return null; } };
   const ownerNow = () => { try { return owner(); } catch { return null; } };
+  // The mode of the engine proxy; a mode this engine cannot run counts as 'process'.
+  const modeNow = () => {
+    const mode = proxySetting.read().mode || 'process';
+    if (mode === 'system') return systemProxy && systemProxy.supported() ? 'system' : 'process';
+    if (mode === 'tun') return tun && tun.supported() ? 'tun' : 'process';
+    return 'process';
+  };
 
   // ---- The phone ----
   // A poll of a phone whose VPN is on (at its start and at its end): the twin starts (or keeps running).
@@ -279,7 +291,9 @@ function createVpnCore({
     }
     try {
       groups = testedGroups(readProfile(copy.text));
-      text = twinConfig(copy.text, { port, secret, ...(proxyPort ? { proxyPort } : {}) });
+      const tunMode = modeNow() === 'tun';
+      if (tunMode) { try { state.physical = physicalInterface() || state.physical; } catch { /* the last one stays */ } }
+      text = twinConfig(copy.text, { port, secret, ...(proxyPort ? { proxyPort } : {}), ...(tunMode && state.physical ? { interfaceName: state.physical } : {}) });
     } catch (error) {
       state.error = { message: error.message || 'The profile could not be read', at: now() };
       state.proxyError = { code: 'PROXY_START_FAILED', at: now() };
@@ -302,7 +316,7 @@ function createVpnCore({
       scheduleRestart();
       return;
     }
-    const run = { child, pid: child.pid, port, proxyPort, proxyReady: false, secret, sha: contentOf(copy), startedAt: now(), ready: false, exited: false, output: [] };
+    const run = { child, pid: child.pid, port, proxyPort, tunMode: modeNow() === 'tun', proxyReady: false, secret, sha: contentOf(copy), startedAt: now(), ready: false, exited: false, output: [] };
     const keep = chunk => {
       for (const line of String(chunk).split(/\r?\n/)) {
         const clean = outputLine(line);
@@ -377,6 +391,7 @@ function createVpnCore({
     if (run && !run.exited) { try { run.child.kill('SIGKILL'); } catch { /* gone */ } }
     try { removeFiles(); } catch { /* the next start removes them */ }
     if (engineProxy) { try { engineProxy.deactivate(); } catch { /* the process is ending */ } }
+    if (systemProxy) { try { systemProxy.restore(); } catch { /* the next start restores it from the saved file */ } }
   }
 
   async function waitReady(run) {
@@ -461,7 +476,7 @@ function createVpnCore({
   async function tick() {
     if (state.busy) return;
     state.busy = true;
-    try { await step(); } finally { state.busy = false; syncProxy(); }
+    try { await step(); } finally { state.busy = false; settleModes(syncProxy()); }
   }
 
   // A warm run: after a profile change and once a day, the twin runs for LIMITS.warmMs without a phone, so the provider files and geo databases are
@@ -535,6 +550,12 @@ function createVpnCore({
       kick(() => { tick().catch(() => {}); });
       return;
     }
+    if (run.proxyPort && run.tunMode !== (modeNow() === 'tun')) { // next to a TUN the twin binds to the real interface; the other way round it does not
+      stopTwin();
+      state.restartAt = 0;
+      kick(() => { tick().catch(() => {}); });
+      return;
+    }
     if ((!run.ready || (run.proxyPort && !run.proxyReady)) && !(await waitReady(run))) return;
     if (run.proxyPort) await watchProxy(run);
     if (state.run !== run) return;
@@ -584,12 +605,34 @@ function createVpnCore({
     let view;
     try { view = proxyView(); } catch (error) { log.warn(`VPN core: ${error && error.message}`); return null; }
     if (view.state !== state.proxyState) { state.proxyState = view.state; state.proxySince = now(); }
-    const port = view.state === 'ready' ? state.run.proxyPort : null;
+    // The engine's own traffic follows the proxy in the process and system modes; with a TUN the tunnel carries it.
+    const port = view.state === 'ready' && modeNow() !== 'tun' ? state.run.proxyPort : null;
+    if (systemProxy && systemProxy.applied !== null && !(view.state === 'ready' && modeNow() === 'system')) {
+      try { systemProxy.restore(); } catch (error) { state.systemError = { code: 'SYSTEM_PROXY_RESTORE_FAILED' }; log.warn(`VPN core: ${error && error.message}`); }
+    }
     if (port !== state.proxyApplied && engineProxy) {
       state.proxyApplied = port;
       try { if (port) engineProxy.activate(port); else engineProxy.deactivate(); } catch (error) { log.warn(`VPN core: the engine proxy could not be switched: ${error && error.message}`); }
     }
     return view;
+  }
+
+  // After a tick: the system proxy settings are applied while the core is ready, and the TUN core is started or stopped (in the background).
+  function settleModes(view) {
+    if (!view) return;
+    const mode = modeNow();
+    const on = view.enabled && view.state === 'ready';
+    if (systemProxy && mode === 'system' && on && !state.systemError && systemProxy.applied !== state.run.proxyPort) {
+      try { systemProxy.apply(state.run.proxyPort); } catch (error) { state.systemError = { code: (error && error.code) || 'SYSTEM_PROXY_FAILED' }; log.warn(`VPN core: ${error && error.message}`); }
+    }
+    if (tun) tun.sync({ wanted: view.enabled && mode === 'tun' && view.profile && view.available, canStart: on, profile: profileNow() });
+  }
+
+  function systemView() {
+    if (!systemProxy || !systemProxy.supported()) return { state: 'unsupported', error: null };
+    if (state.systemError) return { state: 'failed', error: state.systemError.code };
+    if (systemProxy.applied !== null) return { state: 'on', error: null };
+    return { state: proxySetting.read().enabled && modeNow() === 'system' ? 'starting' : 'off', error: null };
   }
 
   // The `proxy` object of the status: { available, enabled, state, port, error, since, profile, other, terminals }. No address, path or secret.
@@ -604,23 +647,60 @@ function createVpnCore({
       since: state.proxySince === null ? null : new Date(state.proxySince).toISOString(),
       profile: view.profile,
       other: otherProxy ? (() => { try { return otherProxy.kind() || null; } catch { return null; } })() : null,
+      mode: modeNow(),
+      system_proxy: systemView(),
+      tun: tun ? tun.status() : { state: 'unsupported', error: null },
     };
   }
 
-  // The switch of the page. Turning it on needs an engine that can run the core; turning it off always works. Returns the new proxy status.
-  function setProxyEnabled(on) {
-    if (typeof on !== 'boolean') throw Object.assign(new Error('proxy_enabled must be true or false'), { code: 'VPN_PROXY_INVALID', statusCode: 400 });
-    if (on && !(servesNow() && binary.supported)) throw Object.assign(new Error('This engine cannot run the proxy'), { code: 'VPN_PROXY_UNAVAILABLE', statusCode: 409 });
-    proxySetting.write({ enabled: on });
-    if (on) state.restartAt = 0;
+  // The switch and the mode of the page. Turning the engine proxy on needs an engine that can run the core; turning it off always works. A mode other than
+  // 'process' needs the system it is made for (409 VPN_PROXY_MODE_UNAVAILABLE), and when it is being turned on, no other proxy in the way: another network
+  // proxy setting is kept unless `force` (409 SYSTEM_PROXY_IN_USE; one with a user name is never replaced, SYSTEM_PROXY_AUTH), another tunnel is never
+  // joined (409 TUN_IN_USE). Returns the new proxy status.
+  const refuse = (code, message) => Object.assign(new Error(message), { code, statusCode: 409 });
+  function setProxy({ enabled: on, mode, force = false }) {
+    if (on !== undefined && typeof on !== 'boolean') throw Object.assign(new Error('proxy_enabled must be true or false'), { code: 'VPN_PROXY_INVALID', statusCode: 400 });
+    if (mode !== undefined && !MODES.includes(mode)) throw Object.assign(new Error('proxy_mode must be process, system or tun'), { code: 'VPN_PROXY_INVALID', statusCode: 400 });
+    if (typeof force !== 'boolean') throw Object.assign(new Error('force must be true or false'), { code: 'VPN_PROXY_INVALID', statusCode: 400 });
+    const before = proxySetting.read();
+    const next = { enabled: on === undefined ? before.enabled : on, mode: mode === undefined ? before.mode : mode };
+    if (next.enabled && !(servesNow() && binary.supported)) throw refuse('VPN_PROXY_UNAVAILABLE', 'This engine cannot run the proxy');
+    if (next.mode === 'system' && !(systemProxy && systemProxy.supported())) throw refuse('VPN_PROXY_MODE_UNAVAILABLE', 'The system proxy mode is only available on macOS');
+    if (next.mode === 'tun' && !tun) throw refuse('VPN_PROXY_MODE_UNAVAILABLE', 'The TUN mode is only available on macOS');
+    const turningOn = next.enabled && next.mode !== 'process' && !(before.enabled && before.mode === next.mode);
+    if (turningOn && next.mode === 'system' && systemProxy.applied === null) {
+      let seen;
+      try { seen = systemProxy.inspect(); } catch { throw refuse('SYSTEM_PROXY_FAILED', 'The network settings could not be read'); }
+      if (seen.auth) throw refuse('SYSTEM_PROXY_AUTH', 'A network proxy with a password is set and cannot be restored');
+      if (seen.inUse && !force) throw refuse('SYSTEM_PROXY_IN_USE', 'Another network proxy is set');
+    }
+    if (turningOn && next.mode === 'tun') {
+      const problem = tun.check();
+      if (problem === 'TUN_IN_USE') throw refuse('TUN_IN_USE', 'Another tunnel already carries the traffic');
+      if (problem) throw refuse('VPN_PROXY_MODE_UNAVAILABLE', 'The TUN mode is only available on macOS');
+    }
+    proxySetting.write(next);
+    state.systemError = null;
+    if (tun && (next.mode === 'tun' || before.mode === 'tun')) tun.request();
+    if (next.enabled) state.restartAt = 0;
     const view = proxyStatus();
     kick(() => { tick().catch(() => {}); });
     return view;
   }
+  const setProxyEnabled = on => setProxy({ enabled: on });
+  const setProxyMode = (mode, options = {}) => setProxy({ mode, force: options.force === true });
 
   function start() {
     if (state.interval) return;
     try { cleanStray(); } catch (error) { log.warn(`VPN core: ${error && error.message}`); }
+    // Network proxy settings left by a run that ended without restoring them are put back; they are applied again once the core is ready. A TUN core of
+    // an earlier run is taken over; without one the stored TUN mode cannot be on (it is only ever started by a request), so it is stored as 'process'.
+    if (systemProxy) { try { systemProxy.recover(); } catch (error) { log.warn(`VPN core: ${error && error.message}`); } }
+    if (tun) {
+      let adopted = false;
+      try { adopted = tun.adopt(); } catch (error) { log.warn(`VPN core: ${error && error.message}`); }
+      if (!adopted && proxySetting.read().mode === 'tun') proxySetting.write({ mode: 'process' });
+    }
     state.interval = timers.setInterval(() => { tick().catch(error => log.warn(`VPN core: ${error && error.message}`)); }, LIMITS.tickMs);
     if (state.interval && state.interval.unref) state.interval.unref();
   }
@@ -674,7 +754,7 @@ function createVpnCore({
   // One file of the list by its name, with its full path; null for any other name.
   const file = name => (typeof name === 'string' && name ? fileOf({ home, files: files(), name }) : null);
 
-  return { start, stop, shutdownSync, tick, setProxyEnabled, proxyStatus, phoneVpn, nodes, pollInfo, status, testing, decidePush, files, file, get state() { return state; }, paths: { home, configPath, pidPath } };
+  return { start, stop, shutdownSync, tick, setProxyEnabled, setProxyMode, setProxy, proxyStatus, phoneVpn, nodes, pollInfo, status, testing, decidePush, files, file, get state() { return state; }, paths: { home, configPath, pidPath } };
 }
 
 // ---- The engine's own instance ----
@@ -701,6 +781,22 @@ function sharedVpnCore() {
     otherProxy: dataHome.runningTests() ? null : engineProxy.createOtherProxy({ engine: proxy }),
     // Read-only and cached for 10 minutes; a test process does not look at its computer.
     hostProxy: dataHome.runningTests() ? () => null : createHostProxyCheck({ ownPrograms: () => [binary.path] }),
+    // The computer-wide modes (macOS, never in a test process): the network proxy settings, and the core with a tun device.
+    ...(dataHome.runningTests() || process.platform !== 'darwin' ? {} : (() => {
+      const host = require('./vpn-core-host');
+      const { createSystemProxy } = require('./vpn-core-system-proxy');
+      const { createTunCore, collectExcludes } = require('./vpn-core-tun');
+      const run = (command, args) => { try { return require('node:child_process').execFileSync(command, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 }); } catch { return ''; } };
+      return {
+        systemProxy: createSystemProxy({ dir }),
+        physicalInterface: () => host.physicalInterfaceMac(),
+        tun: createTunCore({
+          dir, binary, freePort: freePortDefault, controller: controllerCall, commandOf,
+          tunActive: () => host.tunActiveMac(),
+          excludes: () => collectExcludes({ db: require('../db'), run, resolve4: name => require('node:dns').promises.resolve4(name) }),
+        }),
+      };
+    })()),
     profile: () => vpn().cachedProfile(vpn().owner()),
     owner: () => vpn().owner(),
     enabled: () => vpn().engineCoreEnabled(vpn().owner()),

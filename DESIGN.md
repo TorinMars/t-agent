@@ -498,3 +498,4 @@ One line per release, added by `scripts/release.js`. Older notes are in `git log
 > v2.261.29 Multi-column view removed, step 2: pane mode is gone (the page no longer runs as a column; the compact bottom area, the Next session menu item and the column notices are removed; old browser keys of columns are cleared once)
 > v2.261.30 Input box is as high as three terminal rows (the height of Claude's own prompt box); multi-column view removed, step 3: dead code, icons, old Mind maps split mode and the docs (page-shell-and-columns.md is now page-shell.md)
 > v2.262.0 The engine proxy can carry the whole computer: a system proxy mode and a TUN mode (the computer's VPN) on macOS, with the TUN core run from a root-owned, hash-checked copy
+> v2.262.1 Fix the TUN preparation test on Linux: the script's tool paths can be passed in

@@ -37,14 +37,16 @@ const ORIGIN = 'https://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
 const SHOTS = process.env.H5_SHOT_DIR;
 
-async function openPage(browser, { touch = true, viewport = { width: 390, height: 844 } } = {}) {
+async function openPage(browser, { touch = true, viewport = { width: 390, height: 844 }, fade = false } = {}) {
   // The ball's glide back into the handle is checked with the motion on: it names `reducedMotion`, so the runner's preload (reduced motion for every browser script) leaves it alone.
   const context = await browser.newContext({ viewport, reducedMotion: 'no-preference', ...(touch ? { isMobile: true, hasTouch: true } : {}), deviceScaleFactor: SHOTS ? 3 : 1 });
   const page = await context.newPage();
   const errors = [];
   const chunks = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.addInitScript(() => {
+  await page.addInitScript(fadeOn => {
+    // The idle fade ("Fade when idle") is off for the checks below, which read the disc's look; its own block turns it on.
+    if (!fadeOn) localStorage.setItem('h5-handle-fade', 'off');
     // The long press picks the handle up to move it when "Long press shows all actions" is off (the fan is the default and is tested in scripts/test-h5-fan-browser.cjs): the move checks below run with it off.
     localStorage.setItem('h5-handle-fan', 'off');
     window.sockets = [];
@@ -76,7 +78,7 @@ async function openPage(browser, { touch = true, viewport = { width: 390, height
     } });
     const exec = document.execCommand.bind(document);
     document.execCommand = (command, ...rest) => (command === 'copy' && window.refuse ? false : exec(command, ...rest));
-  });
+  }, fade);
   await page.route(`${ORIGIN}/**`, async route => {
     const url = new URL(route.request().url());
     const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
@@ -1426,6 +1428,53 @@ const ROW2 = 'foxtrot golf hotel india juliet';
       if (SHOTS) await p.screenshot({ path: path.join(SHOTS, 'mouse-ball-pc.png') });
       assert.deepEqual(pc.errors, [], 'no page errors');
       await pc.context.close();
+    }
+
+    // ── The idle fade: untouched for 3 seconds the resting disc goes to 35%, a touch brings it back at once, the option off keeps it full ──
+    {
+      const idle = await openPage(browser, { fade: true });
+      const ip = idle.page;
+      await openTerminal(ip);
+      const icdp = await idle.context.newCDPSession(ip);
+      const itouch = (type, x, y) => icdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' || type === 'touchCancel' ? [] : [{ x, y }] });
+      await ip.evaluate(data => window.sockets.at(-1).emit(data), `\x1b[H\x1b[2J\r\nIDLE FADE\r\n${ROW1}\r\n$ `);
+      await ip.waitForFunction(() => document.getElementById('h5-mouse-handle')?.style.display === 'block');
+      const look = () => ip.evaluate(() => {
+        const el = document.getElementById('h5-mouse-handle');
+        const b = el.querySelector('.h5-mouse-handle-bar').getBoundingClientRect();
+        return { faded: el.hasAttribute('data-idle'), opacity: Number(getComputedStyle(el).opacity), pointer: getComputedStyle(el).pointerEvents, x: b.left + b.width / 2, y: b.top + b.height / 2, ours: document.getAnimations().filter(a => a.id === 'h5-motion:handle-idle').length };
+      });
+      const settled = value => ip.waitForFunction(value => { const el = document.getElementById('h5-mouse-handle'); return Math.abs(Number(getComputedStyle(el).opacity) - value) < 0.01 && !document.getAnimations().some(a => a.id === 'h5-motion:handle-idle'); }, value, { timeout: 4000 });
+      let now = await look();
+      assert.equal(now.opacity, 1, 'full opacity when it comes into view');
+      await ip.waitForFunction(() => document.getElementById('h5-mouse-handle').hasAttribute('data-idle'), null, { timeout: 8000 }); // 3 seconds untouched
+      await settled(0.35);
+      now = await look();
+      assert.deepEqual([now.faded, now.opacity, now.pointer], [true, 0.35, 'auto'], 'faded to 35%, and it still takes touches (opacity only)');
+      // A touch restores it at once (the attribute at the touch, the short fade-in after), and a finger held on it keeps it full beyond the 3 seconds.
+      await itouch('touchStart', now.x, now.y);
+      assert.equal(await ip.evaluate(() => document.getElementById('h5-mouse-handle').hasAttribute('data-idle')), false, 'a touch restores at once');
+      await settled(1);
+      await ip.waitForTimeout(3600);
+      assert.equal((await look()).faded, false, 'held by a finger: it does not fade');
+      await itouch('touchEnd');
+      await ip.waitForFunction(() => document.getElementById('h5-mouse-handle').dataset.state === 'idle' && !document.getElementById('h5-mouse-handle').dataset.touch, null, { timeout: 4000 });
+      await ip.waitForFunction(() => document.getElementById('h5-mouse-handle').hasAttribute('data-idle'), null, { timeout: 8000 }); // the wait began again at the lift
+      await settled(0.35);
+      // The option off (the More menu switch writes it and announces it): back to full at once, and it never fades.
+      await ip.evaluate(() => { localStorage.setItem('h5-handle-fade', 'off'); window.dispatchEvent(new Event('h5-handle-options')); });
+      assert.equal((await look()).faded, false, 'switched off: restored at once');
+      await settled(1);
+      await ip.waitForTimeout(3600);
+      assert.equal((await look()).faded, false, 'the option off keeps it full');
+      // On again: it fades after the wait. With reduced motion the change is at once, with no animation of ours.
+      await ip.emulateMedia({ reducedMotion: 'reduce' });
+      await ip.evaluate(() => { localStorage.removeItem('h5-handle-fade'); window.dispatchEvent(new Event('h5-handle-options')); });
+      await ip.waitForFunction(() => document.getElementById('h5-mouse-handle').hasAttribute('data-idle'), null, { timeout: 8000 });
+      now = await look();
+      assert.deepEqual([now.opacity, now.ours], [0.35, 0], 'reduced motion: faded at once, nothing animated');
+      assert.deepEqual(idle.errors, [], 'no page errors');
+      await idle.context.close();
     }
     console.log('h5 mouse ball browser test passed');
   } finally {

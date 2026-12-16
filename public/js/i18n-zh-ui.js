@@ -2068,6 +2068,7 @@ I18n.add({
   "Long press shows all actions": "长按显示全部操作",
   "Off: a long press on the handle picks it up to move it.": "关闭：长按手柄会拿起它来移动。",
   "Handle hidden": "手柄已隐藏",
+  "Off: the handle stays fully visible. On: it fades after 3 seconds untouched.": "关闭：手柄始终完整显示。打开：3 秒不碰就会变淡。",
   "Customize buttons": "自定义按钮",
   "Choose what each button does": "选择每个按钮的功能",
   "Fan buttons": "扇形按钮",

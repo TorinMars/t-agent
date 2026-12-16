@@ -25,7 +25,7 @@ import { waitingCount } from './waiting.mjs';
 import { shallowEqual } from './store.mjs';
 import { countRender, useStore } from './use-store.mjs';
 import { localGet, localSet } from './local-keys.mjs';
-import { fanOn, handleShown, setFanOn, setHandleShown } from './handle-options.mjs';
+import { fadeIdle, fanOn, handleShown, setFadeIdle, setFanOn, setHandleShown } from './handle-options.mjs';
 import { blockEnabled, setBlockEnabled, subscribe as subscribeBlock } from './input-block-state.mjs';
 import { openVscode, openWorkflowRun } from './lazy-screens.jsx';
 import { BackendBadge } from './BackendBadge.jsx';
@@ -324,8 +324,8 @@ function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, rememb
   const anchor = useRef(null);
   const [open, setOpen] = useState(false);
   const [program, setProgram] = useState(true); // the mouse ball's choice, read when the menu opens
-  const [handle, setHandle] = useState({ shown: true, fan: true }); // the mouse handle's options (handle-options.mjs), read when the menu opens
-  const readOptions = () => { setProgram(localGet(PROGRAM_KEY) !== 'off'); setHandle({ shown: handleShown(), fan: fanOn() }); };
+  const [handle, setHandle] = useState({ shown: true, fan: true, fade: true }); // the mouse handle's options (handle-options.mjs), read when the menu opens
+  const readOptions = () => { setProgram(localGet(PROGRAM_KEY) !== 'off'); setHandle({ shown: handleShown(), fan: fanOn(), fade: fadeIdle() }); };
   const [widthOpen, setWidthOpen] = useState(false);
   const label = t(notebook ? 'Notebook menu' : 'More');
   const dot = phone && updateDot;
@@ -381,6 +381,14 @@ function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, rememb
             <ListItemIcon><Icon name="fanMove" size={20} /></ListItemIcon>
             <ListItemText primary={t('Long press shows all actions')} secondary={t('Off: a long press on the handle picks it up to move it.')} />
             <Box component="span" aria-hidden="true" data-on={handle.fan || undefined} sx={SWITCH} />
+          </MenuItem>
+        ) : null}
+        {remember ? (
+          <MenuItem id="h5-handle-fade-switch" role="menuitemcheckbox" aria-checked={handle.fade} sx={SWITCH_ROW}
+            onClick={() => { setFadeIdle(!handle.fade); setHandle({ ...handle, fade: !handle.fade }); }}>
+            <ListItemIcon><Icon name="fanHide" size={20} /></ListItemIcon>
+            <ListItemText primary={t('Fade when idle')} secondary={t('Off: the handle stays fully visible. On: it fades after 3 seconds untouched.')} />
+            <Box component="span" aria-hidden="true" data-on={handle.fade || undefined} sx={SWITCH} />
           </MenuItem>
         ) : null}
         {remember && vscode ? (

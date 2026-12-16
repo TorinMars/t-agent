@@ -54,7 +54,7 @@ import {
   joinSelection, parsePlace, placeFor, pointerFlip, programReports, scrollSpeed, scrollStep, selectionRange, serializePlace, slideSide, stretchProgress, stretchShape,
   renderShift, ribLayout, settleTurn, splitShown, turnAfter, wheelContent,
 } from './mouse-ball-model.mjs';
-import { REDUCED, prefersReducedMotion as reducedMotion } from './motion.mjs';
+import { DURATION, EASING, REDUCED, isOurs, play, prefersReducedMotion as reducedMotion } from './motion.mjs';
 import { isApp } from './store.mjs';
 import { HandleFan } from './HandleFan.jsx';
 import { FanButtons } from './FanButtons.jsx';
@@ -66,7 +66,8 @@ import { studySession, watchStudy } from './study-store.mjs';
 import { StudyBubble } from './StudyBubble.jsx';
 import { StudyChip, StudyMark, useStudyMark } from './StudyHandle.jsx';
 import { fanEnv, runFan } from './fan-actions.mjs';
-import { OPENS_KEY, OPTIONS_EVENT, countOpen, fanOn, handleShown, setHandleShown } from './handle-options.mjs';
+import { OPENS_KEY, OPTIONS_EVENT, countOpen, fadeIdle, fanOn, handleShown, setHandleShown } from './handle-options.mjs';
+import { IDLE_OPACITY, createIdleFade } from './idle-fade.mjs';
 import { setHandleBox } from './input-block-state.mjs';
 
 const RING_R = 29; // the dwell ring, just outside the ball
@@ -481,6 +482,26 @@ function control(nodes, ui) {
     if (top >= geo.area.bottom || top - geo.area.top < HANDLE.hitHeight) return geo;
     return { ...geo, area: { ...geo.area, bottom: top } };
   }
+  // The idle fade ("The handle fades when idle" in docs/design/page-terminal-mouse-ball.md; the state machine is idle-fade.mjs): the resting disc goes to IDLE_OPACITY
+  // after 3 seconds untouched, and any touch brings it back. `data-idle` holds the faded opacity (CSS); the short fade is one `play` of ours (opacity only; none with reduced
+  // motion: the change is at once). One timer, cleared by any activity, none while the page is hidden. Only the resting disc: the fan, the ball and the study bubble are
+  // other elements and never fade. A faded handle takes touches as before (no pointer-events change).
+  const idle = createIdleFade({
+    set: (fn, ms) => setTimeout(fn, ms), clear: id => clearTimeout(id), enabled: fadeIdle(),
+    onChange: faded => {
+      if (faded) handle.setAttribute('data-idle', ''); else handle.removeAttribute('data-idle');
+      if (typeof handle.getAnimations === 'function') handle.getAnimations().filter(animation => isOurs(animation, 'handle-idle')).forEach(animation => animation.cancel()); // the one that still runs gives way
+      play(handle, 'handle-idle', faded ? [{ opacity: 1 }, { opacity: IDLE_OPACITY }] : [{ opacity: IDLE_OPACITY }, { opacity: 1 }], { duration: faded ? DURATION.dim : DURATION.arrive, easing: faded ? EASING.accelerate : EASING.decelerate, exit: true });
+    },
+  });
+  // Something holds the handle: a finger on it (`data-touch`), a scroll, a move, the fan (`data-state` is not 'idle'), the ball out (`data-mouse`) or the study bubble.
+  const syncIdle = () => idle.setBusy(handle.dataset.state !== 'idle' || 'touch' in handle.dataset || 'mouse' in handle.dataset || study.isOpen());
+  const idleWatch = typeof MutationObserver === 'function' ? new MutationObserver(syncIdle) : null;
+  if (idleWatch) idleWatch.observe(handle, { attributes: true, attributeFilter: ['data-state', 'data-touch', 'data-mouse'] });
+  const stopIdleStudy = study.subscribe ? study.subscribe(syncIdle) : () => {};
+  const idleOptions = () => idle.setEnabled(fadeIdle());
+  const idleHidden = () => idle.setHidden(document.hidden);
+
   // The handle at its place in the shown terminal (it follows the terminal's size, the bottom bar and the on-screen keyboard); hidden while no
   // terminal is shown.
   function placeHandle() {
@@ -498,7 +519,7 @@ function control(nodes, ui) {
     study.setAnchor({ x: centre.x, y: centre.y, area: geo.area }); // the study bubble sits next to the disc, inside the same free area (a keyboard open shortens it)
     handle.dataset.side = centre.x < (geo.area.left + geo.area.right) / 2 ? 'left' : 'right'; // the side of the terminal it is nearer to
     setHandle(centre, geo.area, false);
-    handle.style.display = 'block';
+    if (handle.style.display !== 'block') { handle.style.display = 'block'; idle.activity(); } // a handle that comes into view starts at full opacity
     return geo;
   }
   let placing = 0;
@@ -691,6 +712,7 @@ function control(nodes, ui) {
     const from = { x: event.clientX, y: event.clientY };
     hold = { id: event.pointerId, from, last: from, side: null, axis: null, moving: false, grab: null, area: null, centre: null, timer: setTimeout(pickUp, HOLD_MS) };
     handle.dataset.touch = ''; // a finger is on it: the disc is opaque and a touch lighter
+    idle.setBusy(true); // and fully visible at once (the observer below keeps it so while anything holds the handle)
     try { handle.setPointerCapture(event.pointerId); } catch { /* the pointer is gone already */ }
   }
   function handleMove(event) {
@@ -1031,6 +1053,9 @@ function control(nodes, ui) {
   const vv = window.visualViewport;
   window.addEventListener('resize', schedulePlace);
   window.addEventListener(OPTIONS_EVENT, schedulePlace); // an option of the handle changed (hidden, shown again)
+  window.addEventListener(OPTIONS_EVENT, idleOptions); // "Fade when idle"
+  document.addEventListener('visibilitychange', idleHidden);
+  idleHidden();
   if (vv) { vv.addEventListener('resize', schedulePlace); vv.addEventListener('scroll', schedulePlace); }
   setState('idle');
   setRing(0);
@@ -1063,6 +1088,11 @@ function control(nodes, ui) {
       unsubscribe();
       window.removeEventListener('resize', schedulePlace);
       window.removeEventListener(OPTIONS_EVENT, schedulePlace);
+      window.removeEventListener(OPTIONS_EVENT, idleOptions);
+      document.removeEventListener('visibilitychange', idleHidden);
+      if (idleWatch) idleWatch.disconnect();
+      stopIdleStudy();
+      idle.dispose();
       if (vv) { vv.removeEventListener('resize', schedulePlace); vv.removeEventListener('scroll', schedulePlace); }
       delete window.__h5HandleScrolling;
       delete window.__h5HandleGlide;
@@ -1137,6 +1167,7 @@ const HANDLE_BOX = theme => ({
   '&[data-touch] .h5-mouse-disc, &[data-mouse] .h5-mouse-disc, &[data-state="move"] .h5-mouse-disc': { fill: theme.mouseHandle.touched, fillOpacity: 1 },
   '&[data-state="move"] .h5-mouse-disc-move': { display: 'inline' },
   '&[data-state="fan"] .h5-mouse-handle-bar': { visibility: 'hidden' }, // the fan's open ring stands in the disc's place
+  '&[data-idle]': { opacity: IDLE_OPACITY }, // untouched for a while: idle-fade.mjs (opacity only: the handle takes touches as before)
   // Study mode (the fan's Study button on): a blue-tinted disc and wheel, no light ring (the progress ring of StudyHandle.jsx takes its place).
   '&[data-study] .h5-mouse-disc': { fill: theme.mouseHandle.study.disc, fillOpacity: 1 },
   '&[data-study] .h5-mouse-disc-ring, &[data-study] .h5-mouse-disc-light': { display: 'none' },

@@ -1,14 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
 import CircularProgress from '@mui/material/CircularProgress';
+import Dialog from '@mui/material/Dialog';
+import DialogActions from '@mui/material/DialogActions';
+import DialogContent from '@mui/material/DialogContent';
+import DialogContentText from '@mui/material/DialogContentText';
+import DialogTitle from '@mui/material/DialogTitle';
 import FormControlLabel from '@mui/material/FormControlLabel';
+import IconButton from '@mui/material/IconButton';
 import Radio from '@mui/material/Radio';
 import RadioGroup from '@mui/material/RadioGroup';
+import TextField from './TextField.jsx';
 import Typography from '@mui/material/Typography';
-import { api, confirmAsk, errorText, t } from './common.jsx';
+import { DialogError, api, confirmAsk, errorText, named, t, tfill } from './common.jsx';
+import { Icon } from './Icons.jsx';
 import { Hint, Section, SwitchRow } from './Form.jsx';
 import { ScopeLabel } from './ScopeLabel.jsx';
-import { ENGINE_CORE_URL, EXPLANATION, IN_USE_BODY, IN_USE_CONFIRM, IN_USE_TITLE, MODES, MODE_HELP, MODE_LABEL, MODE_TITLE, PROFILE_NOTE, SWITCH_LABEL, TUN_WARNING, UNREADABLE_TEXT, modeAvailable, modeLine, normalizeProxy, otherLine, pollDelay, showModes, statusLine, switchDisabled } from './engine-proxy-model.mjs';
+import { ENGINE_CORE_URL, EXPLANATION, SUBSCRIPTIONS_MANAGE, SUBSCRIPTIONS_URL, SUBSCRIPTION_HELP, SUBSCRIPTION_LABEL, SUBSCRIPTION_NAME_MAX, SUBSCRIPTION_PAUSED, normalizeSubscriptions, subscriptionChoices, subscriptionRowText, IN_USE_BODY, IN_USE_CONFIRM, IN_USE_TITLE, MODES, MODE_HELP, MODE_LABEL, MODE_TITLE, PROFILE_NOTE, SWITCH_LABEL, TUN_WARNING, UNREADABLE_TEXT, isUnavailable, modeAvailable, modeLine, normalizeProxy, otherLine, pollDelay, showModes, statusLine, switchDisabled } from './engine-proxy-model.mjs';
 
 // The switch of the Engine proxy app ("Engine proxy" in docs/design/apps-and-navigation.md): the engine the page is open on runs its mihomo core as a local proxy, and while this
 // switch is on the engine's own requests and the programs it starts (the terminals) go through it. The page addresses only this engine: the settings pages of the apps have no tab row,
@@ -100,6 +109,145 @@ function ModeChoice({ proxy, busy, change }) {
   );
 }
 
+// The shared list of subscriptions ("Several subscriptions" in docs/design/android-vpn.md), read while the app is shown and again when the chosen one changes; `reload`
+// is called after a change of the list.
+function useSubscriptions(active, proxy) {
+  const [state, setState] = useState(null); // { list, max } once read
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  const reload = useCallback(async () => {
+    try {
+      const answer = normalizeSubscriptions(await api('GET', SUBSCRIPTIONS_URL));
+      if (alive.current) setState(answer);
+    } catch { /* an engine without the route keeps the select with the chosen one only */ }
+  }, []);
+  const key = proxy ? `${proxy.subscription.id}:${proxy.subscription.name}` : '';
+  useEffect(() => { if (active && key) void reload(); }, [active, key, reload]);
+  return { list: state ? state.list : null, max: state ? state.max : 20, reload };
+}
+
+// The form of one subscription: the name and the address. The address is never shown again (the page only has a hint of it), so an edit leaves it empty to keep it.
+function SubscriptionForm({ entry, onClose, onSaved }) {
+  const adding = !entry;
+  const [name, setName] = useState(entry ? entry.name : '');
+  const [url, setUrl] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const isDefault = Boolean(entry && entry.isDefault);
+  const submit = async event => {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      if (adding) await api('POST', SUBSCRIPTIONS_URL, { name, url });
+      else {
+        const body = {};
+        if (!isDefault && name !== entry.name) body.name = name;
+        if (url.trim()) body.url = url.trim();
+        if (Object.keys(body).length) await api('PUT', `${SUBSCRIPTIONS_URL}/${entry.id}`, body);
+      }
+      onSaved();
+    } catch (failure) { setError(errorText(failure)); setBusy(false); }
+  };
+  const missing = adding ? !name.trim() || !url.trim() : isDefault && !url.trim();
+  return (
+    <Dialog id="h5-subscription-form-dialog" open onClose={busy ? undefined : onClose} fullWidth maxWidth="sm" aria-labelledby="h5-subscription-form-title">
+      <Box component="form" id="h5-subscription-form" autoComplete="off" onSubmit={submit}>
+        <DialogTitle id="h5-subscription-form-title">{adding ? t('Add subscription') : t('Edit subscription')}</DialogTitle>
+        <DialogContent>
+          <TextField
+            id="h5-subscription-name" autoFocus={!isDefault} fullWidth size="small" label={t('Name')} value={name} disabled={isDefault} onChange={event => setName(event.target.value.replace(/[\r\n]/g, ' '))}
+            sx={{ mt: 1 }} slotProps={{ inputLabel: { shrink: true }, htmlInput: { maxLength: SUBSCRIPTION_NAME_MAX, enterKeyHint: 'next' } }}
+          />
+          <TextField
+            id="h5-subscription-url" autoFocus={isDefault} fullWidth size="small" label={adding || isDefault ? t('Address') : t('New address')} value={url} onChange={event => setUrl(event.target.value)}
+            helperText={entry && entry.hint ? `${t('Now')}: ${entry.hint}${isDefault ? '' : ` (${t('leave empty to keep it')})`}` : null} sx={{ mt: 2 }}
+            slotProps={{ inputLabel: { shrink: true }, htmlInput: { inputMode: 'url', autoCapitalize: 'off', spellCheck: false, enterKeyHint: 'done', maxLength: 2048 } }}
+          />
+          {error ? <DialogError id="h5-subscription-error">{error}</DialogError> : null}
+        </DialogContent>
+        <DialogActions>
+          <Button id="h5-subscription-cancel" onClick={onClose} disabled={busy}>{t('Cancel')}</Button>
+          <Button id="h5-subscription-save" type="submit" variant="contained" disabled={busy || missing}>{adding ? t('Add') : t('Save')}</Button>
+        </DialogActions>
+      </Box>
+    </Dialog>
+  );
+}
+
+// The dialog "Manage subscriptions": the list (name, a hint of the address, the count of nodes or the last error), add, edit, update now and delete. A deletion asks first:
+// the address of a subscription cannot be put back ("Deleting and undo" in docs/design/deleting-and-undo.md). The default cannot be deleted here.
+function SubscriptionsDialog({ list, max, reload, onClose, ui }) {
+  const [form, setForm] = useState(null); // null, 'add' or the entry being edited
+  const [working, setWorking] = useState('');
+  const entries = list || [];
+  const run = async (id, work, failure) => {
+    setWorking(id);
+    try { await work(); await reload(); } catch (error) { ui.notify(`${t(failure)}: ${errorText(error)}`, 'error'); } finally { setWorking(''); }
+  };
+  const remove = async entry => {
+    const ok = await confirmAsk({ title: t('Delete subscription?'), body: [tfill('{1} is removed on every device. Its address cannot be put back. Engines that use it stop their proxy until you choose another subscription.', entry.name)], confirmLabel: t('Delete'), destructive: true });
+    if (ok) await run(entry.id, () => api('DELETE', `${SUBSCRIPTIONS_URL}/${entry.id}`), 'Could not delete the subscription');
+  };
+  return (
+    <>
+      <Dialog id="h5-subscriptions-dialog" open onClose={onClose} fullWidth maxWidth="sm" aria-labelledby="h5-subscriptions-title">
+        <DialogTitle id="h5-subscriptions-title">{t(SUBSCRIPTIONS_MANAGE)}</DialogTitle>
+        <DialogContent dividers sx={{ px: 0, py: 0 }}>
+          <DialogContentText variant="body2" sx={{ px: 3, py: 1.5 }}>{t('The list is shared by all your engines. Each engine chooses its own subscription for its proxy; the Android app uses the default one.')}</DialogContentText>
+          <Box component="ul" id="h5-subscriptions-list" sx={{ listStyle: 'none', m: 0, p: 0 }}>
+            {entries.map(entry => {
+              const row = subscriptionRowText(entry);
+              return (
+                <Box component="li" key={entry.id} className="h5-subscription-row" data-id={entry.id} sx={{ display: 'flex', alignItems: 'center', gap: 0.5, px: 3, minHeight: 56, borderTop: 1, borderColor: 'divider' }}>
+                  <Box sx={{ flex: '1 1 auto', minWidth: 0, py: 1 }}>
+                    <Typography variant="body1" className="h5-subscription-name" sx={{ overflowWrap: 'anywhere' }}>{entry.name}</Typography>
+                    <Typography variant="body2" className="h5-subscription-detail" color={row.error ? 'error' : 'text.secondary'} sx={{ overflowWrap: 'anywhere' }}>
+                      {[row.hint, row.n === null ? t(row.template) : tfill(row.template, row.n)].filter(Boolean).join(' \u00B7 ')}
+                    </Typography>
+                  </Box>
+                  <IconButton className="h5-subscription-refresh" disabled={working === entry.id || !entry.hasUrl} onClick={() => void run(entry.id, () => api('POST', `${SUBSCRIPTIONS_URL}/${entry.id}/refresh`), 'Could not update the subscription')} {...named(t('Update now'))}><Icon name="reload" size={20} /></IconButton>
+                  <IconButton className="h5-subscription-edit" disabled={working === entry.id} onClick={() => setForm(entry)} {...named(t('Edit'))}><Icon name="edit" size={20} /></IconButton>
+                  {entry.isDefault ? <Box aria-hidden="true" sx={{ flex: '0 0 40px' }} /> : <IconButton className="h5-subscription-delete" disabled={working === entry.id} onClick={() => void remove(entry)} {...named(t('Delete'))}><Icon name="delete" size={20} /></IconButton>}
+                </Box>
+              );
+            })}
+          </Box>
+        </DialogContent>
+        <DialogActions>
+          <Button id="h5-subscription-add" onClick={() => setForm('add')} disabled={entries.length >= max} sx={{ mr: 'auto' }}>{t('Add subscription')}</Button>
+          <Button id="h5-subscriptions-close" onClick={onClose}>{t('Close')}</Button>
+        </DialogActions>
+      </Dialog>
+      {form ? <SubscriptionForm entry={form === 'add' ? null : form} onClose={() => setForm(null)} onSaved={() => { setForm(null); void reload(); }} /> : null}
+    </>
+  );
+}
+
+// The choice of the subscription this engine's proxy starts with, and the door to the list. Not drawn on an engine that has no proxy.
+function SubscriptionChoice({ proxy, busy, change, ui, active }) {
+  const { list, max, reload } = useSubscriptions(active, proxy);
+  const [open, setOpen] = useState(false);
+  const choices = subscriptionChoices(list, proxy);
+  return (
+    <Box id="h5-engine-proxy-subscription-box" sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+      <TextField
+        id="h5-engine-proxy-subscription" select size="small" fullWidth label={t(SUBSCRIPTION_LABEL)} value={choices.value} disabled={busy} error={choices.missing}
+        onChange={event => void change({ proxy_subscription: event.target.value })} helperText={t(SUBSCRIPTION_HELP)}
+        slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}
+      >
+        {choices.options.map(option => <option key={option.id} value={option.id} disabled={option.disabled}>{option.disabled ? t(option.label) : option.label}</option>)}
+      </TextField>
+      {proxy.twinPaused ? <Hint id="h5-engine-proxy-paused">{t(SUBSCRIPTION_PAUSED)}</Hint> : null}
+      <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
+        <Button id="h5-engine-proxy-subscriptions-manage" size="small" onClick={() => setOpen(true)}>{t(SUBSCRIPTIONS_MANAGE)}</Button>
+      </Box>
+      {open ? <SubscriptionsDialog list={list} max={max} reload={reload} ui={ui} onClose={() => { setOpen(false); void reload(); }} /> : null}
+    </Box>
+  );
+}
+
 export function EngineProxyPanel({ ui, active }) {
   const { proxy, unreadable, busy, change } = useEngineProxy(active, ui);
   const line = statusLine(proxy);
@@ -116,6 +264,7 @@ export function EngineProxyPanel({ ui, active }) {
           <Typography component="span" variant="body2" className="h5-engine-proxy-status-text" color={line.error ? 'error' : 'text.secondary'} sx={{ overflowWrap: 'anywhere' }}>{t(line.text)}</Typography>
         ) : (!proxy ? <Typography component="span" variant="body2" color="text.secondary">{t(unreadable ? UNREADABLE_TEXT : 'Loading…')}</Typography> : null)}
       </Box>
+      {proxy && !isUnavailable(proxy) ? <SubscriptionChoice proxy={proxy} busy={busy} change={change} ui={ui} active={active} /> : null}
       {proxy && showModes(proxy) ? <ModeChoice proxy={proxy} busy={busy} change={change} /> : null}
       {proxy && unreadable ? <Hint id="h5-engine-proxy-unreadable">{t(UNREADABLE_TEXT)}</Hint> : null}
       <Hint id="h5-engine-proxy-about">{t(EXPLANATION)}</Hint>

@@ -4405,6 +4405,9 @@ I18n.add({
   "Turned off": "已关闭",
   "Enter turns it on": "按回车键打开它",
   "Pull down to search": "下拉搜索",
+  "Layers": "浮层",
+  "Used last": "上次用过",
+  "Apps you turn off in Settings are not listed.": "在设置中关闭的应用不会列出。",
   "Release to search": "松手开始搜索",
   // ---- All apps and the app menus (AllApps.jsx, AppMenu.jsx, CommandBar.jsx; "Built in step 5" in docs/design/apps-built-steps-1-5.md) ----
   "Close All apps": "关闭全部应用",

@@ -105,14 +105,14 @@ const shownGroup = page => page.evaluate(() => {
   const node = [...document.querySelectorAll('.h5-setting-group')].find(el => !el.hidden);
   if (!node) return null;
   const pageNode = document.getElementById('h5-settings-page');
-  if (pageNode && pageNode.contains(node) && pageNode.classList.contains('MuiModal-hidden')) return null;
+  if (pageNode && pageNode.contains(node) && !pageNode.hasAttribute('data-open')) return null;
   return node.dataset.group;
 });
 
 // Nothing on the page is wider than the screen, and every visible button, row and switch label is at least 44px high (touch).
 async function assertFits(page, label) {
   const result = await page.evaluate(() => {
-    const surfaces = [...document.querySelectorAll('#h5-settings .h5-settings-page, #h5-settings-page:not(.MuiModal-hidden) .MuiDialog-paper')];
+    const surfaces = [...document.querySelectorAll('#h5-settings .h5-settings-page, #h5-settings-page[data-open]')];
     const inner = document.documentElement.clientWidth;
     const visible = el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'; };
     const all = surfaces.flatMap(surface => [...surface.querySelectorAll('*')]);

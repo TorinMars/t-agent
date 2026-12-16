@@ -169,7 +169,7 @@ const labelsOf = (page, id) => page.locator(id.startsWith('plugin:') ? `.h5-plug
 
 async function assertFits(page, label) {
   const result = await page.evaluate(() => {
-    const sheet = document.querySelector('#h5-settings-page:not(.MuiModal-hidden) .MuiDialog-paper') || document.querySelector('#h5-settings .MuiDialog-paper') || document.getElementById('h5-settings');
+    const sheet = document.querySelector('#h5-settings-page[data-open]') || document.querySelector('#h5-settings .h5-layer') || document.getElementById('h5-settings');
     const inner = document.documentElement.clientWidth;
     const visible = el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'; };
     const clipped = el => Boolean(el.parentElement && el.parentElement.closest('.MuiTabs-scroller')); // a tab scrolled out of the tab row

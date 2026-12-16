@@ -32,6 +32,8 @@ import { startUsageTime } from './usage-time.mjs';
 import { leaveSettings } from './unsaved-cards.mjs';
 import { errorCode as backendErrorCode, failureText as backendFailure, keyMissingBackend as backendKeyMissing, switchRuns, forkRuns, forkDefault } from './agent-backend.mjs';
 import { switchView } from './backend-switch.mjs';
+import { openLayer as openLayerOf } from './layers-model.mjs';
+import { onSubsChange, openSubs } from './layer-subs.mjs';
 
 // One breakpoint for the shell and for h5.js (which reads it from `H5UI.media.wideQuery`), so the two can never disagree.
 const wideQuery = window.matchMedia('(min-width: 900px)');
@@ -195,6 +197,23 @@ ui.actions.openAllApps = () => {
   ui.set({ allApps: { seq: ++allAppsSeq } });
 };
 ui.actions.closeAllApps = () => { if (ui.get().allApps) ui.set({ allApps: null }); };
+// The layers launcher (LayerLauncher.jsx, the header's Layers button and the pull tab; "The layers" in docs/design/page-navigation.md): `state.layerLauncher`. It takes turns with the Needs you
+// sheet, the search bar and All apps, and is not opened over a layer (one at a time). `state.lastLayer` is the layer open last (the pull tab opens it again); in memory only.
+ui.actions.openLayers = () => {
+  const state = ui.get();
+  if (state.layerLauncher || openLayerOf(state)) return;
+  if (state.needsOpen && ui.actions.closeNeeds) ui.actions.closeNeeds();
+  if (state.commandBar) ui.actions.closeCommandBar();
+  if (state.allApps) ui.actions.closeAllApps();
+  ui.set({ layerLauncher: true });
+};
+ui.actions.closeLayers = () => { if (ui.get().layerLauncher) ui.set({ layerLauncher: false }); };
+ui.subscribe(() => {
+  const state = ui.get();
+  const open = openLayerOf(state);
+  if (open && open !== state.lastLayer) ui.set({ lastLayer: open });
+  if (open && state.layerLauncher) ui.set({ layerLauncher: false });
+});
 startAppsRecent(ui);
 // The pins of the bar and the rail, and the one-time notice "The bar has changed" (apps-nav.mjs; "Built in step 6" in docs/design/apps-built-steps-6-11.md). The pins from the page state's cache are in
 // the store before the first render; the server's list (GET /api/apps) follows.
@@ -215,18 +234,16 @@ const back = createBackLayers({
     if (s.wide && s.attention && s.attention.open) layers.push({ close: () => ui.actions.closeAttention() });
     // The mind map view (view -> editor -> dialog): a back press goes from the editor to the list before it leaves the view. It lies over everything else.
     for (const close of s.mindmapLayers || []) layers.push({ close });
-    // Settings on a computer is a page beside the rail, not a modal (Settings.jsx); on a phone it is a modal and found by itself.
-    if (s.wide && s.settingsOpen) layers.push({ close: () => ui.actions.closeSettings() });
-    // So is the Learn page on a computer (Learn.jsx); on a phone it is a modal too.
-    if (s.wide && isApp(s, 'learn')) layers.push({ close: () => ui.actions.closeLearn() });
-    // So is the Prototypes page on a computer (Prototypes.jsx): the viewer closes first, then the list; on a phone both are modals.
-    if (s.wide && isApp(s, 'protos')) { layers.push({ close: () => ui.actions.closePrototypes() }); if (s.protoViewer) layers.push({ close: () => ui.actions.closePrototypeViewer() }); }
+    // Settings, Prototypes and Learn are layers (TopLayer.jsx, a modal drawer found by itself): the group, the viewer or the mode inside goes first through the layer's `onStep` (Escape). Each open
+    // sub-page counts as a step of its own (layer-subs.mjs), so the history keeps an entry for it and a quick second Back press does not leave the page.
+    for (let i = 0; i < openSubs(); i += 1) layers.push({ close: () => {} });
     // The session switcher (Switcher.jsx) is not a modal either; it lies over the terminal.
     if (s.switcher) layers.push({ close: () => ui.actions.closeSwitcher() });
     return layers;
   },
 });
 ui.subscribe(back.sync);
+onSubsChange(back.sync);
 
 // T-Attention: the list, its live stream and the reminders run from the start (the badge on the Attention button); the panel is drawn when opened.
 startAttentionFeed(ui, { t, api });

@@ -147,7 +147,7 @@ const chosenTab = page => page.evaluate(() => document.querySelector('#h5-settin
 const openGroup = (page, id) => openSettingsGroup(page, id);
 async function assertFits(page, label) {
   const result = await page.evaluate(() => {
-    const sheet = document.querySelector('#h5-settings-page:not(.MuiModal-hidden) .MuiDialog-paper') || document.querySelector('#h5-settings .MuiDialog-paper');
+    const sheet = document.querySelector('#h5-settings-page[data-open]') || document.querySelector('#h5-settings .h5-layer');
     const inner = document.documentElement.clientWidth;
     const visible = el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden' && getComputedStyle(el).opacity !== '0'; };
     const clipped = el => Boolean(el.parentElement && el.parentElement.closest('.MuiTabs-scroller'));
@@ -242,7 +242,7 @@ async function testRememberedDisabled(browser) {
 
 async function testOpenSettings(browser) {
   const { context, page, errors } = await openPage(browser, { stored: '2' });
-  const groupOpen = id => page.waitForFunction(group => !document.getElementById(`h5-set-${group}`).hidden && !document.getElementById('h5-settings-page').classList.contains('MuiModal-hidden'), id);
+  const groupOpen = id => page.waitForFunction(group => !document.getElementById(`h5-set-${group}`).hidden && document.getElementById('h5-settings-page').hasAttribute('data-open'), id);
   const tabChosen = value => page.waitForFunction(id => document.getElementById(`h5-settings-tab-${id}`).getAttribute('aria-selected') === 'true', value);
   // A per-device part from code: this device's tab, even with K01 remembered; the page opens on the part.
   await openSheet(page, { id: 'workdir', seq: 1 });

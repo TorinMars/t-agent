@@ -12,6 +12,8 @@ import { UpdateButton } from './Update.jsx';
 import { countRender, useStore } from './use-store.mjs';
 import { isApp, shallowEqual } from './store.mjs';
 import { APP_CLOSERS, APP_DOORS } from './app-doors.mjs';
+import { LAYER_IDS } from './layers-model.mjs';
+import { chooseLayer } from './layers-actions.mjs';
 import { visiblePins } from './apps-nav.mjs';
 import { measureTerminalBox } from './terminal-box.mjs';
 import { NAV_WIDTH, railDestinations, railKey, railView } from './nav-model.mjs';
@@ -60,6 +62,8 @@ export function NavRail({ ui }) {
     if (open && open.id !== except && APP_CLOSERS[open.id] && ui.actions[APP_CLOSERS[open.id]]) ui.actions[APP_CLOSERS[open.id]]();
   };
   const choose = item => {
+    // Mind maps, Prototypes and Learn are layers over the session page (layers-actions.mjs): a tap opens one, or closes it when it is the open one.
+    if (LAYER_IDS.includes(item.view)) { chooseLayer(ui, item.view); return; }
     const settings = ui.get().settingsOpen;
     leaveSettings();
     // A pinned app that is a page of its own over the rest: the other app goes first, then this one opens (a second press while it is open does nothing).
@@ -124,7 +128,7 @@ export function NavRail({ ui }) {
         <UpdateButton ui={ui} />
       </Box>
       <ButtonBase id="h5-nav-settings" className="h5-nav-item" data-view="settings" {...named(settingsLabel)} aria-current={settingsCurrent ? 'page' : undefined}
-        onClick={() => { leaveApp(null); if (!ui.get().settingsOpen) ui.actions.openSettings(); }}
+        onClick={() => chooseLayer(ui, 'settings')}
         sx={theme => ({ ...RAIL_ACTION_SX, borderRadius: '50%', color: settingsCurrent ? theme.palette.primary.main : theme.palette.text.secondary,
           backgroundColor: settingsCurrent ? alpha(theme.palette.primary.main, theme.palette.action.selectedOpacity) : 'transparent',
           '@media (hover: hover)': { '&:hover': { backgroundColor: theme.palette.action.hover } },

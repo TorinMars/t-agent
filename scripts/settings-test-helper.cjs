@@ -1,7 +1,7 @@
 // The one way the headless browser scripts (scripts/test-*-browser.cjs) move around the Settings page (scripts/h5-shell/Settings.jsx, "Settings page"
 // in docs/design/page-files-and-settings.md). Not a test itself: the name stays outside the `test-*-browser.cjs` pattern of npm test.
 // On a computer (`#h5-settings[data-layout="wide"]`) a group is chosen in the group list at the left; on a phone the list is the first page and a
-// group opens its own full-screen page (`#h5-settings-page`), left with its back arrow. Every helper works on a Page or a Frame.
+// group opens its own page (`#h5-settings-page`, a sub-page that slides in inside the layer: `data-open` while it is open), left with its back arrow. Every helper works on a Page or a Frame.
 const { settled } = require('./browser-test-wait.cjs');
 
 // The ids of the groups before the four sections (the tests still say 'info', 'tencent-cloud', ...): each opens the page of the home that holds it now
@@ -21,7 +21,7 @@ const groupShown = (target, id) => target.evaluate(group => {
   const node = document.getElementById(`h5-set-${group}`);
   if (!node || node.hidden) return false;
   const page = document.getElementById('h5-settings-page');
-  return !page || !page.contains(node) || !page.classList.contains('MuiModal-hidden');
+  return !page || !page.contains(node) || page.hasAttribute('data-open');
 }, GROUP_OF[id] || id);
 const pageOf = target => (typeof target.page === 'function' ? target.page() : target);
 
@@ -38,7 +38,7 @@ async function openGroup(target, id, tab = null) {
       const node = document.getElementById(`h5-set-${value}`);
       if (!node || node.hidden) return false;
       const page = document.getElementById('h5-settings-page');
-      return !page || !page.contains(node) || !page.classList.contains('MuiModal-hidden');
+      return !page || !page.contains(node) || page.hasAttribute('data-open');
     }, group);
     await settled(pageOf(target));
   }
@@ -60,10 +60,10 @@ async function openGroup(target, id, tab = null) {
 // On a phone: back from a group's page to the group list (nothing to do when the list is shown, or on a computer).
 async function backToList(target) {
   if (await wideLayout(target)) return;
-  const open = await target.evaluate(() => { const page = document.getElementById('h5-settings-page'); return Boolean(page && !page.classList.contains('MuiModal-hidden')); });
+  const open = await target.evaluate(() => { const page = document.getElementById('h5-settings-page'); return Boolean(page && page.hasAttribute('data-open')); });
   if (!open) return;
   await target.locator('#h5-settings-back').click();
-  await target.waitForFunction(() => { const page = document.getElementById('h5-settings-page'); return !page || page.classList.contains('MuiModal-hidden'); });
+  await target.waitForFunction(() => { const page = document.getElementById('h5-settings-page'); return !page || !page.hasAttribute('data-open'); });
   await settled(pageOf(target));
 }
 

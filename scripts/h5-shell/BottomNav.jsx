@@ -12,6 +12,8 @@ import { waitingCount } from './waiting.mjs';
 import { measureTerminalBox } from './terminal-box.mjs';
 import { isApp, shallowEqual } from './store.mjs';
 import { APP_CLOSERS, APP_DOORS } from './app-doors.mjs';
+import { LAYER_IDS } from './layers-model.mjs';
+import { chooseLayer } from './layers-actions.mjs';
 import { visiblePins } from './apps-nav.mjs';
 import { countRender, useStore } from './use-store.mjs';
 
@@ -54,6 +56,8 @@ export function choosePhoneView(ui, view) {
   }
   // Inside the phone apps Settings is the app's native screen: the page stays as it is under it (h5.js openSettings).
   if (view === 'settings' && !state.settingsOpen && ui.actions.settingsInApp && ui.actions.settingsInApp()) { ui.actions.openSettings(); return; }
+  // Settings and the apps that are layers (Mind maps, Prototypes, Learn) open over the session page, or close when they are the open one (layers-actions.mjs).
+  if (LAYER_IDS.includes(view)) { chooseLayer(ui, view); return; }
   if (view !== 'settings' && state.settingsOpen && ui.actions.closeSettings) ui.actions.closeSettings();
   if (view !== 'attention' && attentionOpen && ui.actions.closeAttention) ui.actions.closeAttention();
   // The open app goes away before another destination is shown (a pinned app, Mail included: it is a dialog over the page).

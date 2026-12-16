@@ -29,12 +29,12 @@ import { api, errorText, named, t, useShared } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import './learn-icons.mjs';
 import { announceLearnSettings } from './study-options.mjs';
-import { NAV_WIDTH } from './nav-model.mjs';
 import { overlay } from './overlay.mjs';
 import { SwitchRow } from './Form.jsx';
 import TextField from './TextField.jsx';
-import { FadeThrough, MotionSlide, TOUCH } from './theme.mjs';
-import { useLeaveWith, usePageMotion, usePresence } from './motion.mjs';
+import { TOUCH } from './theme.mjs';
+import { LayerSub, TopLayer } from './TopLayer.jsx';
+import { usePresence } from './motion.mjs';
 import { BACKSPACE, Keyboard, SHIFT, chars, rowsFor } from './Osk.jsx';
 import { AUTO_CHECK_MS, alignSpelling, diffWords, hintText, mistakeTag, nearMiss, normWord, partsOf, spellCheck, spellingNote, spellingPattern, suggestedGrade, typedInFull } from './learn-grade.mjs';
 import { BUILD_HIDDEN, availableModes, builtAnswer, exerciseFor, exerciseKey, gapFor, goalProgress, hintTile, levelNote, gapLayout, maskedContext, minutesFor, modeOf, pickedNote, sentenceGap, slotLayout, tilesFor } from './learn-model.mjs';
@@ -44,7 +44,7 @@ import { BAILIAN_VOICES, NATIVE_FIXABLE, SERVER_ENGINES, TRY_TEXT, createVoiceEn
 import { BailianKey } from './BailianSettings.jsx';
 import { emitVoiceStatus, onVoiceStatus } from './bailian-status.mjs';
 import { MistakesView, NewReportLine, ReportView, ReportsView } from './LearnMistakes.jsx';
-import { ASK_WIDTH, AskPanel } from './LearnAsk.jsx';
+import { AskPanel } from './LearnAsk.jsx';
 import { POSITION_KEY, continueParts, decodePosition } from './learn-listen.mjs';
 import { dock, useDock } from './listen-dock.mjs';
 import { ChatView, EarlierChats } from './LearnChat.jsx';
@@ -96,13 +96,9 @@ export const shortDate = iso => {
   const date = new Date(iso);
   return Number.isNaN(date.getTime()) ? '' : `${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 };
-// A phone page: from the top of the window to the bottom navigation, or to the top of the system keyboard while it is up (the bar is away then).
-// While the Listen mini bar is up (`--h5-listen-bar`, set by ListenDock.jsx) the pages end above it.
-const PHONE_ROOT = { top: 0, bottom: 'auto', height: 'calc(var(--h5-height, 100dvh) - var(--h5-bnav-space, 0px) - var(--h5-listen-bar, 0px))', transform: 'translateZ(0)' };
-const PAPER = { backgroundImage: 'none', bgcolor: 'background.default' };
+// The page is a layer (TopLayer.jsx, "The layers" in docs/design/page-navigation.md): the home is its body and a mode its sub-page (LayerSub). The layer ends above the bottom navigation and the Listen mini bar (`--h5-listen-bar`, set by ListenDock.jsx).
 // The view Learn shows with the coach while no other is open: the coach herself.
 const COACH_HOME = { kind: 'chat', seq: 0 };
-const modalOpen = () => [...document.body.children].some(el => el.classList && el.classList.contains('MuiModal-root') && !el.classList.contains('MuiModal-hidden') && el.id !== 'h5-learn' && el.id !== 'h5-learn-mode');
 
 // ── Listen, the recent-words radio ("Listen" in docs/design/learn-english-page.md) ──
 // Its screen is a chunk of its own (screen-learn-listen.jsx), loaded when it first opens. The player (the sound, the Media Session) lives in that
@@ -126,7 +122,6 @@ function ListenSlot({ ui, onClose, ...props }) {
 // A destination: it fades through in, and once closed it stays drawn (inert) for its short fade out ("The page's own motion" in docs/design/page-motion.md).
 // `LearnShown` tells the page whether it is still open and how to say its fade out ended.
 const LearnShown = createContext({ open: true, done: () => {} });
-const PAGE_TRANSITION = { transition: FadeThrough };
 export function LearnPage({ state, ui }) {
   const open = isApp(state, 'learn');
   const [present, done] = usePresence(open);
@@ -247,7 +242,6 @@ function useSpeech(settings, ui) {
 function Learn({ state, ui }) {
   const phone = !state.wide;
   const page = useContext(LearnShown);
-  usePageMotion(page.open, 'h5-learn', page.done, { enabled: !phone });
   const keys = state.input === 'pointer' || Boolean(state.hasKeyboard);
   const data = useLearnData();
   const speech = useSpeech(data.settings, ui);
@@ -328,61 +322,39 @@ function Learn({ state, ui }) {
       openVoiceSettings={() => { backToListen.current = 'sent'; setListen(null); open({ kind: 'settings', focus: 'voice' }); }} />
   ) : null;
 
-  // Computer: Escape closes the open mode, then the page (unless something above takes it); the focus goes into the page and back to the opener.
+  // Escape and the system's Back go one step: the open mode first, then the layer (TopLayer `onStep`; back.mjs sends Escape to the layer). The layer's own focus trap takes the focus in and gives it back.
   const root = useRef(null);
-  useEffect(() => {
-    if (phone) return undefined;
-    const opener = document.activeElement;
-    const title = document.getElementById('h5-learn-title');
-    if (title && root.current && !root.current.contains(document.activeElement)) title.focus({ preventScroll: true });
-    const onKey = event => {
-      if (event.key !== 'Escape' || event.defaultPrevented || modalOpen()) return;
-      event.preventDefault();
-      if (viewRef.current) leaveView(); else close();
-    };
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      if (opener && opener.isConnected && typeof opener.focus === 'function') setTimeout(() => opener.focus({ preventScroll: true }), 0);
-    };
-  }, [phone]); // eslint-disable-line react-hooks/exhaustive-deps -- close and back read the store and the ref
 
   if (coachSupport === null) {
     // One request decides between the coach and the home: a quiet "Loading…" until it answers (no home that turns into the coach).
-    return phone ? (
-      <Dialog id="h5-learn-mode" data-surface="learn" open={page.open} fullScreen onClose={close} aria-label={t('Learn English')} sx={PHONE_ROOT} slots={PAGE_TRANSITION}
-        slotProps={{ transition: { onExited: page.done }, paper: { className: 'h5-learn-mode-page', sx: PAPER } }}>
+    return (
+      <TopLayer id="h5-learn" surface="learn" open={page.open} wide={!phone} onClose={close} onExited={page.done} bar={false} label={t('Learn English')}>
         <Typography id="h5-learn-loading" variant="body2" color="text.secondary" sx={{ p: 3 }}>{t('Loading…')}</Typography>
-      </Dialog>
-    ) : (
-      <Box id="h5-learn" data-surface="learn" role="region" aria-label={t('Learn English')} data-layout="wide"
-        sx={{ position: 'fixed', top: 0, right: 0, bottom: 0, left: NAV_WIDTH, zIndex: 1255, bgcolor: 'background.default', color: 'text.primary', p: 3 }}>
-        <Typography id="h5-learn-loading" variant="body2" color="text.secondary">{t('Loading…')}</Typography>
-      </Box>
+      </TopLayer>
     );
   }
   if (coachOnly) {
     if (phone) return <LearnInput.Provider value={input}>{listenNode}<CoachLearnPhone {...common} view={shown} leave={leaveView} close={close} /></LearnInput.Provider>;
-    // Computer: the coach fills the page right of the rail; a screen she opens takes its place (in the pane of a mode, at most 880px wide) until
-    // its back (×) returns to her.
+    // Computer: the coach fills the layer; a screen she opens takes its place (in the pane of a mode, at most 880px wide) until its back (x) returns to her.
     const chat = shown.kind === 'chat' || shown.kind === 'chats' || shown.kind === 'oldchat';
     return (
       <LearnInput.Provider value={input}>
       {listenNode}
-      <Box ref={root} id="h5-learn" data-surface="learn" role="region" aria-label={t('Learn English')} data-layout="wide" data-coach="only"
-        sx={{ position: 'fixed', top: 0, right: 'var(--h5-learn-side, 0px)', bottom: 'var(--h5-listen-bar, 0px)', left: NAV_WIDTH, zIndex: 1255, display: 'flex', bgcolor: 'background.default', color: 'text.primary' }}>
-        {chat ? (
-          <Box className="h5-learn-pane" sx={{ flex: '1 1 auto', minWidth: 0, minHeight: 0, display: 'flex' }}>
-            {shown.kind === 'oldchat' ? <ChatView key={shown.seq} view={shown} readOnly {...common} />
-              : shown.kind === 'chats' ? <ChatView key={shown.seq} view={shown.parent || { kind: 'chat' }} {...common} />
-                : <CoachView key={shown.seq} view={shown} {...common} back={close} />}
-          </Box>
-        ) : (
-          <Box className="h5-learn-pane" sx={{ flex: '1 1 auto', minWidth: 0, overflowY: 'auto', px: 4, py: 3, '@media (min-width: 1200px)': { '&:has(#h5-learn-ask[data-layout="side"])': { pr: `${ASK_WIDTH + 32}px` } } }}>
-            <Box data-surface="learn:mode" sx={{ maxWidth: 880, mx: 'auto' }}><ViewBody key={shown.seq} view={shown} {...common} /></Box>
-          </Box>
-        )}
-      </Box>
+      <TopLayer id="h5-learn" surface="learn" open={page.open} wide onClose={close} onStep={shown.kind !== 'chat' ? leaveView : undefined} onExited={page.done} bar={false} label={t('Learn English')} paperClassName="h5-learn-page" rootProps={{ 'data-coach': 'only' }}>
+        <Box ref={root} role="region" aria-label={t('Learn English')} data-layout="wide" data-coach="only" sx={{ flex: '1 1 auto', minHeight: 0, display: 'flex' }}>
+          {chat ? (
+            <Box className="h5-learn-pane" sx={{ flex: '1 1 auto', minWidth: 0, minHeight: 0, display: 'flex' }}>
+              {shown.kind === 'oldchat' ? <ChatView key={shown.seq} view={shown} readOnly {...common} />
+                : shown.kind === 'chats' ? <ChatView key={shown.seq} view={shown.parent || { kind: 'chat' }} {...common} />
+                  : <CoachView key={shown.seq} view={shown} {...common} back={close} />}
+            </Box>
+          ) : (
+            <Box className="h5-learn-pane" sx={{ flex: '1 1 auto', minWidth: 0, overflowY: 'auto', px: 3, py: 2 }}>
+              <Box data-surface="learn:mode" sx={{ maxWidth: 880, mx: 'auto' }}><ViewBody key={shown.seq} view={shown} {...common} /></Box>
+            </Box>
+          )}
+        </Box>
+      </TopLayer>
       </LearnInput.Provider>
     );
   }
@@ -394,30 +366,27 @@ function Learn({ state, ui }) {
     return (
       <LearnInput.Provider value={input}>
       {listenNode}
-      <Box ref={root} id="h5-learn" data-surface="learn" role="region" aria-labelledby="h5-learn-title" data-layout="wide"
-        sx={{ position: 'fixed', top: 0, right: 'var(--h5-learn-side, 0px)', bottom: 'var(--h5-listen-bar, 0px)', left: NAV_WIDTH, zIndex: 1255, display: 'flex', bgcolor: 'background.default', color: 'text.primary' }}>
-        <Box className="h5-learn-home" sx={{ flex: '0 0 420px', width: 420, boxSizing: 'border-box', overflowY: 'auto', p: 3, display: 'flex', flexDirection: 'column', gap: 1.5, borderRight: 1, borderColor: 'divider', '& > *': { flexShrink: 0 } }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            <Typography id="h5-learn-title" variant="h5" component="h1" tabIndex={-1} sx={{ flex: '1 1 auto', outline: 'none' }}>{t('Learn English')}</Typography>
-            <IconButton id="h5-learn-close" edge="end" onClick={close} {...named(t('Close'))}><Icon name="close" size={20} /></IconButton>
+      <TopLayer id="h5-learn" surface="learn" open={page.open} wide onClose={close} onStep={view ? leaveView : undefined} onExited={page.done} title={t('Learn English')} titleId="h5-learn-title" closeId="h5-learn-close" paperClassName="h5-learn-page">
+        <Box ref={root} role="region" aria-labelledby="h5-learn-title" data-layout="wide" sx={{ flex: '1 1 auto', minHeight: 0, display: 'flex' }}>
+          <Box className="h5-learn-home" sx={{ flex: '0 0 320px', width: 320, boxSizing: 'border-box', overflowY: 'auto', p: 2, display: 'flex', flexDirection: 'column', gap: 1.5, borderRight: 1, borderColor: 'divider', '& > *': { flexShrink: 0 } }}>
+            {home}
           </Box>
-          {home}
-        </Box>
-        {/* The Ask side panel (LearnAsk.jsx) lies at the right of the window; on a window wide enough the card makes room for it, else the panel covers its right part. */}
-        {chat ? (
-          <Box className="h5-learn-pane" sx={{ flex: '1 1 auto', minWidth: 0, minHeight: 0, display: 'flex' }}>
-            {view.kind === 'oldchat' ? <ChatView key={view.seq} view={view} readOnly {...common} />
-              : view.kind === 'chats' ? <ChatView key={view.seq} view={view.parent || { kind: 'chat' }} {...common} />
-                : <CoachView key={view.seq} view={view} {...common} />}
-          </Box>
-        ) : (
-          <Box className="h5-learn-pane" sx={{ flex: '1 1 auto', minWidth: 0, overflowY: 'auto', px: 4, py: 3, '@media (min-width: 1200px)': { '&:has(#h5-learn-ask[data-layout="side"])': { pr: `${ASK_WIDTH + 32}px` } } }}>
-            <Box data-surface="learn:mode" sx={{ maxWidth: 880 }}>
-              {view ? <ViewBody key={view.seq} view={view} {...common} /> : <HowView frame={{ phone: false, title: t('How learning works') }} />}
+          {/* The Ask side panel (LearnAsk.jsx) lies at the right of the window and covers the right part of the layer while it is open. */}
+          {chat ? (
+            <Box className="h5-learn-pane" sx={{ flex: '1 1 auto', minWidth: 0, minHeight: 0, display: 'flex' }}>
+              {view.kind === 'oldchat' ? <ChatView key={view.seq} view={view} readOnly {...common} />
+                : view.kind === 'chats' ? <ChatView key={view.seq} view={view.parent || { kind: 'chat' }} {...common} />
+                  : <CoachView key={view.seq} view={view} {...common} />}
             </Box>
-          </Box>
-        )}
-      </Box>
+          ) : (
+            <Box className="h5-learn-pane" sx={{ flex: '1 1 auto', minWidth: 0, overflowY: 'auto', px: 3, py: 2 }}>
+              <Box data-surface="learn:mode" sx={{ maxWidth: 880 }}>
+                {view ? <ViewBody key={view.seq} view={view} {...common} /> : <HowView frame={{ phone: false, title: t('How learning works') }} />}
+              </Box>
+            </Box>
+          )}
+        </Box>
+      </TopLayer>
       </LearnInput.Provider>
     );
   }
@@ -513,55 +482,43 @@ function ImeNotice({ onOk, field }) {
   );
 }
 
-// The phone with the coach: the coach is the full-screen page (`#h5-learn`, where the home is without her) and a screen she opens slides in over
-// her (`#h5-learn-mode`, like a mode over the home), so each is a modal of its own and one back press closes one (back.mjs). Back (and Escape) on her closes Learn, on a screen
-// it goes through `leave` back to her. She stays drawn under a screen; a view of hers with a practice result (a new `seq`) draws her again.
+// The phone with the coach: the coach fills the layer (`#h5-learn`, where the home is without her) and a screen she opens slides in over her inside it
+// (`#h5-learn-mode`, a `LayerSub`), and one back press closes one (back.mjs, `onStep`). Back (and Escape) on her closes Learn, on a screen it goes through `leave` back to her. She stays drawn under a screen; a view of hers with a practice result (a new `seq`) draws her again.
 function CoachLearnPhone({ view, back, leave, close, ...common }) {
   const page = useContext(LearnShown);
-  useLeaveWith(page.open, LEAVE_WITH);
   const chat = useRef(COACH_HOME);
   if (view.kind === 'chat') chat.current = view;
   const screen = view.kind === 'chat' ? null : view;
   const last = useRef(null);
   if (screen) last.current = screen;
+  const sub = (
+    <LayerSub id="h5-learn-mode" surface="learn:mode" open={Boolean(screen)} labelledBy="h5-learn-view-title" className="h5-learn-mode-page" onExited={() => { last.current = null; }}>
+      {last.current ? <ViewBody key={last.current.seq} view={last.current} back={back} {...common} /> : null}
+    </LayerSub>
+  );
   return (
-    <>
-      <Dialog id="h5-learn" data-surface="learn" open={page.open} fullScreen onClose={close} aria-labelledby="h5-learn-coach-title" data-coach="only" sx={PHONE_ROOT}
-        slots={PAGE_TRANSITION} slotProps={{ transition: { onExited: page.done }, paper: { className: 'h5-learn-page', sx: PAPER } }}>
+    <TopLayer id="h5-learn" surface="learn" open={page.open} onClose={close} onStep={screen ? leave : undefined} onExited={page.done} bar={false} label={t('Learn English')} paperClassName="h5-learn-page" rootProps={{ 'data-coach': 'only' }} sub={sub}>
+      <Box data-coach="only" aria-labelledby="h5-learn-coach-title" sx={{ flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column' }}>
         <ViewBody key={chat.current.seq} view={chat.current} back={back} covered={Boolean(screen)} {...common} />
-      </Dialog>
-      <Dialog id="h5-learn-mode" data-surface="learn:mode" open={Boolean(screen)} fullScreen onClose={leave} aria-labelledby="h5-learn-view-title" sx={PHONE_ROOT}
-        slots={{ transition: MotionSlide }} slotProps={{ transition: { direction: 'left', onExited: () => { last.current = null; } }, paper: { className: 'h5-learn-mode-page', sx: PAPER } }}>
-        {last.current ? <ViewBody key={last.current.seq} view={last.current} back={back} {...common} /> : null}
-      </Dialog>
-    </>
+      </Box>
+    </TopLayer>
   );
 }
 
-const LEAVE_WITH = ['h5-learn-mode']; // a mode's page over the home fades out with Learn
 function PhoneLearn({ view, close, home, back, leave, ...common }) {
   const page = useContext(LearnShown);
-  useLeaveWith(page.open, LEAVE_WITH);
   const last = useRef(null);
   if (view) last.current = view;
   // Back (and Escape) on Earlier chats returns to the chat it was opened from, a series to the coach (`leaveView` of Learn); others to the home.
+  const sub = (
+    <LayerSub id="h5-learn-mode" surface="learn:mode" open={Boolean(view)} labelledBy="h5-learn-view-title" className="h5-learn-mode-page" onExited={() => { last.current = null; }}>
+      {last.current ? <ViewBody key={last.current.seq} view={last.current} back={back} {...common} /> : null}
+    </LayerSub>
+  );
   return (
-    <>
-      <Dialog id="h5-learn" data-surface="learn" open={page.open} fullScreen onClose={close} aria-labelledby="h5-learn-title" sx={PHONE_ROOT} slots={PAGE_TRANSITION}
-        slotProps={{ transition: { onExited: page.done }, paper: { className: 'h5-learn-page', sx: PAPER } }}>
-        <AppBar position="static" color="default" enableColorOnDark elevation={0} sx={{ borderBottom: 1, borderColor: 'divider', flexShrink: 0 }}>
-          <Toolbar disableGutters sx={{ minHeight: 56, px: 0.5, gap: 0.5 }}>
-            <IconButton id="h5-learn-close" onClick={close} {...named(t('Back'))}><Icon name="back" size={22} /></IconButton>
-            <Typography id="h5-learn-title" variant="h6" component="h1" noWrap sx={{ flex: '1 1 auto', minWidth: 0 }}>{t('Learn English')}</Typography>
-          </Toolbar>
-        </AppBar>
-        <Box className="h5-learn-home" sx={{ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', p: 2, display: 'flex', flexDirection: 'column', gap: 1.5, '& > *': { flexShrink: 0 } }}>{home}</Box>
-      </Dialog>
-      <Dialog id="h5-learn-mode" data-surface="learn:mode" open={Boolean(view)} fullScreen onClose={leave} aria-labelledby="h5-learn-view-title" sx={PHONE_ROOT}
-        slots={{ transition: MotionSlide }} slotProps={{ transition: { direction: 'left', onExited: () => { last.current = null; } }, paper: { className: 'h5-learn-mode-page', sx: PAPER } }}>
-        {last.current ? <ViewBody key={last.current.seq} view={last.current} back={back} {...common} /> : null}
-      </Dialog>
-    </>
+    <TopLayer id="h5-learn" surface="learn" open={page.open} onClose={close} onStep={view ? leave : undefined} onExited={page.done} title={t('Learn English')} titleId="h5-learn-title" closeId="h5-learn-close" paperClassName="h5-learn-page" sub={sub}>
+      <Box className="h5-learn-home" sx={{ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', p: 2, display: 'flex', flexDirection: 'column', gap: 1.5, '& > *': { flexShrink: 0 } }}>{home}</Box>
+    </TopLayer>
   );
 }
 
@@ -1709,7 +1666,8 @@ function useLearnKeys({ ui, keys, field, change, letters = false, atStart = true
   useEffect(() => {
     if (!shown) return undefined;
     ui.set({ learnKeys: true });
-    return () => ui.set({ learnKeys: false });
+    document.documentElement.setAttribute('data-learn-keys', '');
+    return () => { ui.set({ learnKeys: false }); document.documentElement.removeAttribute('data-learn-keys'); };
   }, [shown, ui]);
   // The caret after a key: put back once React has drawn the new value.
   const caret = useRef(null);

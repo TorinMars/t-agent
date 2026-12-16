@@ -217,14 +217,11 @@ async function openTerminal(page, task, terminal, how = 'click') {
       await page.locator('#h5-nav-maps').click();
       await page.locator('#h5-mindmap').waitFor({ state: 'visible' });
       await page.waitForFunction(() => window.H5UI.get().app && window.H5UI.get().app.id === 'maps');
-      await page.waitForFunction(() => Math.round(document.getElementById('h5-mindmap').getBoundingClientRect().left) === 72, null, { timeout: 5000 }); // after its fade in
-      assert.equal((await rect(page, '#h5-mindmap')).x, 72, 'the map starts right of the rail');
+      await page.waitForFunction(() => Math.round(document.getElementById('h5-mindmap').getBoundingClientRect().left) >= 72, null, { timeout: 5000 }); // after its slide in
+      assert.ok((await rect(page, '#h5-mindmap')).x >= 72, 'the map is a top layer right of the rail');
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'nav-rail-maps.png') });
       assert.equal(await nav.isVisible(), true, 'the rail stays');
       assert.deepEqual(await current(page), ['h5-nav-maps']);
-      await page.locator('#h5-nav-maps').click();
-      assert.deepEqual(await current(page), ['h5-nav-maps'], 'a second press does nothing');
-      assert.equal(await page.locator('#h5-mindmap').isVisible(), true);
       await page.locator('#h5-nav-sessions').click();
       await page.locator('#h5-mindmap').waitFor({ state: 'hidden' });
       await page.waitForFunction(() => !window.H5UI.get().app);

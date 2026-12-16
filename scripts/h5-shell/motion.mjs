@@ -84,6 +84,8 @@ export const DURATION = {
   arrive: 150, // content that arrives after a placeholder was seen: a fade
   pageIn: 210, // a destination page that comes (MD2 fade through: the incoming part, from 92%)
   pageOut: 90, // a destination page that goes (MD2 fade through: the outgoing part)
+  layerIn: 225, // a top layer that is pulled down (MD2: a sheet enters with the decelerate curve)
+  layerOut: 195, // a top layer that goes back up (the accelerate curve)
 };
 export const PAGE_SCALE = 0.92; // MD2 fade through: the incoming page grows from 92%
 export const ROW_SHIFT_PX = 4; // a row that comes starts this far above its place
@@ -149,6 +151,14 @@ export function pageIn(el, { scale = true } = {}) {
   const frames = scale ? [{ opacity: 0, transform: `scale(${PAGE_SCALE})` }, { opacity: 1, transform: 'none' }] : [{ opacity: 0 }, { opacity: 1 }];
   return play(el, 'page-in', frames, { duration: DURATION.pageIn, easing: EASING.decelerate });
 }
+// A top layer drawn as a plain element (the mind map's, "The layers" in docs/design/page-motion.md): it slides down from above its place and fades in with it (only
+// `transform` and `opacity`), and goes back up the same way. With reduce motion only the fade is left (`play`).
+export function layerIn(el) {
+  return play(el, 'layer-in', [{ transform: 'translateY(-100%)', opacity: 0.6 }, { transform: 'none', opacity: 1 }], { duration: DURATION.layerIn, easing: EASING.decelerate });
+}
+export function layerOut(el) {
+  return play(el, 'layer-out', [{ transform: 'none', opacity: 1 }, { transform: 'translateY(-100%)', opacity: 0.6 }], { duration: DURATION.layerOut, easing: EASING.accelerate, exit: true });
+}
 export function pageOut(el) {
   return play(el, 'page-out', [{ opacity: 1 }, { opacity: 0 }], { duration: DURATION.pageOut, easing: EASING.accelerate, exit: true });
 }
@@ -205,4 +215,4 @@ export function useLeaveWith(open, ids) {
 
 // The plain scripts of the page (public/js/h5.js) ask through `window.TAMotion`: the shell module runs before them (h5.html). `pageIn` / `pageOut`
 // give the full-window mind map the destinations' motion.
-if (typeof window !== 'undefined') window.TAMotion = { reduced: prefersReducedMotion, subscribe: subscribeReducedMotion, pageIn, pageOut };
+if (typeof window !== 'undefined') window.TAMotion = { reduced: prefersReducedMotion, subscribe: subscribeReducedMotion, pageIn, pageOut, layerIn, layerOut };

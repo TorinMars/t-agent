@@ -186,12 +186,10 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
       assert.match(await text(page, '#h5-protos-empty'), /No prototypes yet\. Ask an agent in a session to design one with tcli proto\./);
       assert.equal(await page.locator('#h5-nav-protos').getAttribute('aria-current'), 'page', 'the rail shows Prototypes as the page');
       await shot(page, 'list-empty-1440');
-      assert.ok((await motionOf(page)).includes('h5-motion:page-in@h5-protos'), 'the page fades through in');
+      assert.equal(await page.locator('#h5-protos').getAttribute('data-layer'), 'prototypes', 'Prototypes is a top layer over the session page');
       await page.locator('#h5-protos-close').click();
-      // It goes with a short fade, inert while it fades, and is taken away after it.
-      assert.equal(await page.evaluate(() => { const el = document.getElementById('h5-protos'); return el ? el.inert : 'gone'; }), true, 'the page that goes is inert');
+      // It goes up with its slide and is taken away after it.
       await page.locator('#h5-protos').waitFor({ state: 'detached' });
-      assert.ok((await motionOf(page)).includes('h5-motion:page-out@h5-protos'), 'the page fades out');
 
       // A prototype made through the API: the list shows it.
       const made = (await call(api, 'POST', '', { title: 'Corner Coffee', description: 'Order a coffee', device: 'phone', createdBy: ME })).body;
@@ -358,10 +356,10 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
         const second = (await call(api, 'POST', '', { title: 'Beta', device: 'tablet' })).body;
         await page.locator(`#h5-proto-row-${second.id}`).waitFor({ state: 'visible', timeout: 20000 });
         assert.ok((await motionOf(page)).includes('h5-motion:row-enter@'), 'a prototype that appears comes with a fade');
-        // A viewer on a computer fades in over the list.
+        // A viewer on a computer slides in inside the layer.
         await page.locator(`#h5-proto-row-${second.id}`).click();
         await page.locator('#h5-proto-viewer').waitFor({ state: 'visible' });
-        assert.ok((await motionOf(page)).includes('h5-motion:page-in@h5-proto-viewer'), 'the viewer fades in');
+        assert.equal(await page.locator('#h5-proto-viewer').getAttribute('data-sub'), '', 'the viewer is a sub-page of the layer');
         await call(api, 'DELETE', `/${first.id}`);
         await call(api, 'DELETE', `/${second.id}`);
         await page.goto(`${ORIGIN}/h5`);
@@ -415,7 +413,7 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
       await page.locator('#h5-tasks .MuiDrawer-paper').waitFor({ state: 'hidden' });
       await page.locator('#h5-bnav-protos').tap();
       await page.locator(`#h5-proto-row-${made.id}`).waitFor({ state: 'visible' });
-      assert.ok((await motionOf(page)).some(id => id.startsWith('h5-motion:page-in@')), 'the page fades through in on a phone');
+      assert.equal(await page.locator('#h5-protos').getAttribute('data-layer'), 'prototypes', 'Prototypes is a top layer on a phone');
       assert.equal(await page.evaluate(() => window.H5UI.get().tasksOpen), false, 'the drawer closed');
       assert.match(await text(page, `#h5-proto-row-${made.id}`), /1 open comment|Corner Coffee/);
       assert.equal(await page.locator('.h5-proto-count').count(), 1, 'the open-comment badge');
@@ -425,8 +423,9 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
       await assertTargets(page, '.h5-proto-row > [role="button"], .h5-proto-row > a', 'the rows of the list');
       await page.locator(`#h5-proto-row-${made.id}`).tap();
       await page.locator('iframe.h5-proto-screen').waitFor({ state: 'visible' });
+      await page.waitForFunction(() => document.querySelector('iframe.h5-proto-screen').getBoundingClientRect().left < 100); // after the slide in
       const frameRect = await rect(page, 'iframe.h5-proto-screen');
-      assert.ok(frameRect.w <= 390 && frameRect.w >= 300, `the phone frame fits the phone: ${JSON.stringify(frameRect)}`);
+      assert.ok(frameRect.w <= 390 && frameRect.w >= 250, `the phone frame fits the layer on a phone (88% of the height): ${JSON.stringify(frameRect)}`);
       await shot(page, 'viewer-390');
       await assertTargets(page, '#h5-proto-back', 'Back of the viewer');
       // The device menu replaces the toggle group.

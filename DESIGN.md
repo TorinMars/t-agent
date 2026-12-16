@@ -502,3 +502,4 @@ One line per release, added by `scripts/release.js`. Older notes are in `git log
 > v2.263.0 Paste an image into the text box to upload it and fill in its link; the handle's long-press fan has a New session button in place of Upload
 > v2.264.0 Settings, Prototypes, Mind maps and Learn are layers pulled down over the session page; several subscriptions, and each engine chooses its own for the engine proxy, which now runs on any engine
 > v2.265.0 The handle's fan buttons can be chosen (Customize buttons, shared by all devices) and the resting handle fades after 3 seconds (option Fade when idle)
+> v2.265.1 Mind maps layer fills the width right of the rail on a computer and refits on a window resize; a session made from the handle's fan replaces the current one in Recent

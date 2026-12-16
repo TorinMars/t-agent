@@ -5,6 +5,7 @@
 //   Escape and the history's back close it first, then the layer; the close button, a tap beside it, Escape and a swipe up on the grip close it; the bar's Settings and a pinned app open the layer
 //   and a second tap closes it; one layer at a time; the pull tab opens the layer used last.
 // - 1440x900: the same layers as a sheet at most 840px wide, centred right of the rail, with no grip; the rail stays usable and opens or replaces a layer; Settings keeps its two panes.
+//   Mind maps is the exception (its own frame, MindmapLayer.jsx, the user's decision 2026-12-16): no 840px cap, it fills the full width right of the rail.
 // H5_SHOT_DIR=<dir> saves screenshots of both sizes.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
@@ -281,7 +282,9 @@ async function computer(browser) {
   await page.locator('#h5-mindmap').waitFor({ state: 'visible' });
   await settle(page);
   const map = await rect(page, '#h5-mindmap');
-  assert.ok(map.w <= 840 && map.x >= 72 && map.y === 0, `the mind map layer is centred right of the rail (${JSON.stringify(map)})`);
+  // No 840px cap, unlike the other layers (the user's decision, 2026-12-16): it fills the full width right of the rail.
+  assert.ok(map.x === 72 && map.right === 1440 && map.y === 0 && map.h <= Math.round(900 * 0.88) + 1 && map.h >= Math.round(900 * 0.88) - 1,
+    `the mind map layer fills the full width right of the rail, at most 88% high (${JSON.stringify(map)})`);
   await shot(page, 'desk-maps');
   await page.locator('#h5-mindmap-scrim').click({ position: { x: 20, y: 880 } });
   await page.waitForFunction(() => document.getElementById('h5-mindmap').hidden, null, { timeout: 4000 });

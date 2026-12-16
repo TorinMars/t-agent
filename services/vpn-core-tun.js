@@ -27,9 +27,12 @@ const asQuote = value => `"${String(value).replace(/\\/g, '\\\\').replace(/"/g, 
 // The part of the start that runs as root before the core: makes the root-owned folder, copies the pinned program and the config into it from the files of ours,
 // and checks both there (the program's size and SHA-256 against the pin, the config's SHA-256 against the text we wrote). The copies, not the user-writable
 // originals, are what runs. A mismatch prints TUN_CORE_VERIFY_FAILED and ends without starting anything. `owner` is `root:wheel` (a test passes its own).
-function prepareScript({ source, program, rootDir, home, config, stage, binarySha, binarySize, configSha, owner = 'root:wheel' }) {
+// `tools` are the commands the script uses (the macOS paths by default; a test passes portable ones).
+const MAC_TOOLS = { sha256: '/usr/bin/shasum -a 256', size: '/usr/bin/stat -f %z', chown: '/usr/sbin/chown' };
+function prepareScript({ tools = {}, source, program, rootDir, home, config, stage, binarySha, binarySize, configSha, owner = 'root:wheel' }) {
   const q = shQuote;
-  const verify = (file, size, sha) => `if [ "$(/usr/bin/stat -f %z ${q(file)})" != ${q(size)} ] || [ "$(/usr/bin/shasum -a 256 ${q(file)} | /usr/bin/cut -d' ' -f1)" != ${q(sha)} ]; then /bin/rm -f ${q(file)}; echo TUN_CORE_VERIFY_FAILED; exit 0; fi`;
+  const t = { ...MAC_TOOLS, ...tools };
+  const verify = (file, size, sha) => `if [ "$(${t.size} ${q(file)})" != ${q(size)} ] || [ "$(${t.sha256} ${q(file)} | /usr/bin/cut -d' ' -f1)" != ${q(sha)} ]; then /bin/rm -f ${q(file)}; echo TUN_CORE_VERIFY_FAILED; exit 0; fi`;
   const configTemp = `${config}.new`;
   const programTemp = `${program}.new`;
   return [
@@ -37,23 +40,23 @@ function prepareScript({ source, program, rootDir, home, config, stage, binarySh
     'umask 022',
     `/bin/mkdir -p ${q(rootDir)}`,
     `if [ -L ${q(rootDir)} ]; then echo TUN_CORE_VERIFY_FAILED; exit 0; fi`,
-    `/usr/sbin/chown ${owner} ${q(rootDir)}`,
+    `${t.chown} ${owner} ${q(rootDir)}`,
     `/bin/chmod 755 ${q(rootDir)}`,
     `/bin/rm -f ${q(programTemp)}`,
     `/bin/cp ${q(source)} ${q(programTemp)}`,
-    `/usr/sbin/chown ${owner} ${q(programTemp)}`,
+    `${t.chown} ${owner} ${q(programTemp)}`,
     `/bin/chmod 755 ${q(programTemp)}`,
     verify(programTemp, binarySize, binarySha),
     `/bin/mv -f ${q(programTemp)} ${q(program)}`,
     `if [ -L ${q(home)} ]; then echo TUN_CORE_VERIFY_FAILED; exit 0; fi`,
     `/bin/mkdir -p ${q(home)}`,
-    `/usr/sbin/chown ${owner} ${q(home)}`,
+    `${t.chown} ${owner} ${q(home)}`,
     `/bin/chmod 700 ${q(home)}`,
     `/bin/rm -f ${q(configTemp)}`,
     `/bin/cp ${q(stage)} ${q(configTemp)}`,
-    `/usr/sbin/chown ${owner} ${q(configTemp)}`,
+    `${t.chown} ${owner} ${q(configTemp)}`,
     `/bin/chmod 600 ${q(configTemp)}`,
-    `if [ "$(/usr/bin/shasum -a 256 ${q(configTemp)} | /usr/bin/cut -d' ' -f1)" != ${q(configSha)} ]; then /bin/rm -f ${q(configTemp)}; echo TUN_CORE_VERIFY_FAILED; exit 0; fi`,
+    `if [ "$(${t.sha256} ${q(configTemp)} | /usr/bin/cut -d' ' -f1)" != ${q(configSha)} ]; then /bin/rm -f ${q(configTemp)}; echo TUN_CORE_VERIFY_FAILED; exit 0; fi`,
     `/bin/mv -f ${q(configTemp)} ${q(config)}`,
     `/bin/rm -f ${q(stage)}`,
   ].join('; ');

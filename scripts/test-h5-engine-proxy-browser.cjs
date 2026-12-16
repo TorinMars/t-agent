@@ -6,6 +6,9 @@
 // without a proxy is disabled; an error of the PUT is a notice and the switch keeps what the engine says; the explanation lines; the page asks again every 5 s while the proxy is
 // starting and every 30 s otherwise, nothing while the page is hidden and at once when it is shown; the page of the app in Settings holds the same switch.
 // 390x844 touch: the dialog is full screen, the switch row is at least 44px high, nothing scrolls sideways, and a tap on the row sends the PUT.
+// The subscriptions (step A of "Several subscriptions" in docs/design/android-vpn.md): the select "Subscription for this engine" lists the names of GET /api/vpn/subscriptions and
+// sends { proxy_subscription }; a deleted choice is a disabled option and the line says so; the dialog "Manage subscriptions" lists the rows with a masked hint and never an address,
+// adds (POST), edits (PUT: the address stays empty to keep it), deletes only after a confirmation (DELETE), cannot delete the default, and shows the server's refusal in the form.
 // SHOTS=<folder> saves screenshots.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
@@ -55,12 +58,29 @@ async function open(browser, world, viewport) {
       if (method === 'PUT') {
         const body = JSON.parse(request.postData());
         if (world.putError) return json(route, { error: world.putError }, 500);
-        if (body.proxy_mode) {
+        if (body.proxy_subscription) {
+          const item = world.subs.find(entry => entry.id === body.proxy_subscription);
+          world.proxy = { ...world.proxy, subscription: { id: body.proxy_subscription, name: item ? item.name : null, proxies: item ? item.proxies : 0, groups: 2 }, twin_paused: body.proxy_subscription !== 'default' };
+        } else if (body.proxy_mode) {
           if (world.inUse && !body.force) return json(route, { error: 'SYSTEM_PROXY_IN_USE', message: 'Another network proxy is set' }, 409);
           world.proxy = { ...world.proxy, mode: body.proxy_mode };
         } else world.proxy = { ...(body.proxy_enabled ? proxy('starting') : proxy('off')), ...(world.proxy.mode ? { mode: world.proxy.mode, system_proxy: world.proxy.system_proxy, tun: world.proxy.tun } : {}) };
       }
       return json(route, twin(world));
+    }
+    if (pathname.startsWith('/api/vpn/subscriptions')) {
+      if (!world.subs) { world.subs = SUBS(); world.subCalls = []; }
+      const body = request.postData() ? JSON.parse(request.postData()) : null;
+      const id = pathname.split('/')[4] || null;
+      world.subCalls.push({ method, path: pathname, body });
+      const view = item => ({ id: item.id, name: item.name, default: item.id === 'default', has_url: true, hint: item.hint, update_hours: 1, profile: { updated_at: item.id === 'new1' ? null : 1000, proxies: item.proxies, groups: 2, error: item.error || null } });
+      const list = () => ({ subscriptions: world.subs.map(view), max: 20 });
+      if (world.subError && method !== 'GET') return json(route, { error: world.subError, message: 'Enter a name for the subscription' }, 400);
+      if (method === 'GET') return json(route, list());
+      if (method === 'POST' && !id) { world.subs.push({ id: 'new1', name: body.name, hint: 'https://new.example.test/…9999', proxies: 0 }); return json(route, view(world.subs.at(-1))); }
+      if (method === 'POST') return json(route, view(world.subs.find(item => item.id === id.split('/')[0])));
+      if (method === 'PUT') { const item = world.subs.find(entry => entry.id === id); if (body.name) item.name = body.name; return json(route, view(item)); }
+      if (method === 'DELETE') { world.subs = world.subs.filter(item => item.id !== id); return json(route, list()); }
     }
     if (pathname === '/api/apps') {
       return json(route, {
@@ -116,7 +136,7 @@ const switchState = page => page.locator('#h5-engine-proxy').evaluate(node => ({
 const TEXTS = {
   label: 'Use the proxy for this engine and its terminals',
   about: 'The engine’s own requests and the programs it starts use this proxy. Terminals that are already open keep their old settings; new terminals use it. Programs that ignore proxy settings are not covered. A terminal\u2019s own startup file (such as .zshrc) that sets proxy variables takes priority in that terminal.',
-  profile: 'It uses the profile of your VPN and runs only on this computer (127.0.0.1).',
+  profile: 'It uses the subscription chosen above and runs only on this computer (127.0.0.1).',
 };
 const OTHER_TEXTS = {
   env: 'This computer already uses a proxy (environment variables). While this is on, T-Agent and new terminals use the engine proxy instead; the other proxy is not changed.',
@@ -130,8 +150,14 @@ const ERROR_TEXTS = {
   PROXY_PORT_BUSY: 'The port is in use',
 };
 
+const SUBS = () => [
+  { id: 'default', name: 'Default', hint: 'https://default.example.test/…1111', proxies: 12 },
+  { id: 'work1', name: 'Work rules', hint: 'https://work.example.test/…2222', proxies: 7 },
+  { id: 'bad1', name: 'Broken', hint: 'https://broken.example.test/…3333', proxies: 0, error: 'The subscription address could not be reached' },
+];
+
 async function computer(browser) {
-  const world = { proxy: proxy('off'), calls: [], putError: null };
+  const world = { proxy: proxy('off'), calls: [], putError: null, subs: SUBS(), subCalls: [] };
   const { context, page, errors } = await open(browser, world, { viewport: { width: 1440, height: 900 } });
   await openApp(page);
   await settled(page);
@@ -299,6 +325,91 @@ async function computer(browser) {
   assert.deepEqual(puts(world).at(-1).body, { proxy_mode: 'system', force: true });
   world.inUse = false;
   world.proxy = proxy('off');
+
+  // The subscription of this engine: a select with the names, the default first; a choice sends { proxy_subscription }; the phone's parts pause while another one is used.
+  world.proxy = proxy('ready');
+  await closeApp(page);
+  await openApp(page);
+  const select = page.locator('#h5-engine-proxy-subscription');
+  await select.waitFor();
+  await page.waitForFunction(() => document.querySelectorAll('#h5-engine-proxy-subscription option').length === 3);
+  assert.deepEqual(await select.locator('option').allInnerTexts(), ['Default', 'Work rules', 'Broken']);
+  assert.equal(await select.inputValue(), 'default');
+  assert.equal(await page.locator('#h5-engine-proxy-paused').count(), 0);
+  await select.selectOption('work1');
+  await waitUntil(() => puts(world).some(call => call.body && call.body.proxy_subscription === 'work1'), 'the PUT of the subscription');
+  assert.deepEqual(puts(world).at(-1).body, { proxy_subscription: 'work1' });
+  await page.locator('#h5-engine-proxy-paused').waitFor();
+  assert.equal(await select.inputValue(), 'work1');
+  // A deleted choice: a disabled option that names it, the error line, never another subscription selected.
+  world.subs = world.subs.filter(item => item.id !== 'work1');
+  world.proxy = proxy('no_profile', { enabled: true, error: 'PROXY_SUBSCRIPTION_MISSING', subscription: { id: 'work1', name: null, proxies: 0, groups: 0 } });
+  await closeApp(page);
+  await openApp(page);
+  await waitStatus(page, 'The subscription this engine uses was deleted. Choose another one.');
+  assert.equal(await page.locator('#h5-engine-proxy-subscription').inputValue(), 'work1');
+  assert.deepEqual(await page.locator('#h5-engine-proxy-subscription option').allInnerTexts(), ['Default', 'Broken', 'A deleted subscription']);
+  assert.equal(await page.locator('#h5-engine-proxy-subscription option[value="work1"]').evaluate(node => node.disabled), true);
+  world.subs = SUBS();
+  world.proxy = proxy('ready');
+
+  // Manage subscriptions: the rows, with a hint, the count or the error; no address anywhere.
+  await closeApp(page);
+  await openApp(page);
+  await page.locator('#h5-engine-proxy-subscriptions-manage').click();
+  await page.locator('#h5-subscriptions-dialog').waitFor();
+  await page.waitForFunction(() => document.querySelectorAll('.h5-subscription-row').length === 3);
+  assert.deepEqual(await page.locator('.h5-subscription-name').allInnerTexts(), ['Default', 'Work rules', 'Broken']);
+  assert.deepEqual(await page.locator('.h5-subscription-detail').allInnerTexts(), ['https://default.example.test/…1111 \u00B7 12 nodes', 'https://work.example.test/…2222 \u00B7 7 nodes', 'https://broken.example.test/…3333 \u00B7 The subscription address could not be reached']);
+  assert.equal(await page.locator('.h5-subscription-row[data-id="default"] .h5-subscription-delete').count(), 0, 'the default cannot be deleted');
+  assert.equal(await page.locator('.h5-subscription-row[data-id="work1"] .h5-subscription-delete').count(), 1);
+  assert.doesNotMatch(await page.locator('#h5-subscriptions-dialog').innerText(), /token=|https:\/\/[^ ]*\/[^…]/);
+  if (SHOTS) { await page.clock.fastForward(500); await settled(page); await page.screenshot({ path: path.join(SHOTS, 'engine-proxy-1440-subscriptions.png') }); }
+
+  // Add: the form needs a name and an address; a refusal of the server is shown in the form and keeps it open; then the list is read again.
+  await page.locator('#h5-subscription-add').click();
+  await page.locator('#h5-subscription-form').waitFor();
+  assert.equal(await page.locator('#h5-subscription-save').isDisabled(), true, 'empty form');
+  await page.locator('#h5-subscription-name').fill('Laptop');
+  await page.locator('#h5-subscription-url').fill('https://new.example.test/sub?token=9999');
+  world.subError = 'VPN_SUBSCRIPTION_NAME_INVALID';
+  await page.locator('#h5-subscription-save').click();
+  await page.locator('#h5-subscription-error').waitFor();
+  assert.equal((await page.locator('#h5-subscription-error').innerText()).trim(), 'Enter a name for the subscription');
+  world.subError = null;
+  await page.locator('#h5-subscription-save').click();
+  await page.locator('#h5-subscription-form').waitFor({ state: 'detached' });
+  assert.deepEqual(world.subCalls.filter(call => call.method === 'POST').at(-1).body, { name: 'Laptop', url: 'https://new.example.test/sub?token=9999' });
+  await page.waitForFunction(() => document.querySelectorAll('.h5-subscription-row').length === 4);
+  // Edit: the name is prefilled, the address is empty (it is kept), only what changed is sent.
+  await page.locator('.h5-subscription-row[data-id="work1"] .h5-subscription-edit').click();
+  await page.locator('#h5-subscription-form').waitFor();
+  assert.equal(await page.locator('#h5-subscription-name').inputValue(), 'Work rules');
+  assert.equal(await page.locator('#h5-subscription-url').inputValue(), '');
+  assert.match(await page.locator('#h5-subscription-url-helper-text').innerText(), /https:\/\/work\.example\.test\/…2222/);
+  await page.locator('#h5-subscription-name').fill('Office');
+  await page.locator('#h5-subscription-save').click();
+  await page.locator('#h5-subscription-form').waitFor({ state: 'detached' });
+  assert.deepEqual(world.subCalls.filter(call => call.method === 'PUT').at(-1), { method: 'PUT', path: '/api/vpn/subscriptions/work1', body: { name: 'Office' } });
+  // The default: its name is fixed.
+  await page.locator('.h5-subscription-row[data-id="default"] .h5-subscription-edit').click();
+  await page.locator('#h5-subscription-form').waitFor();
+  assert.equal(await page.locator('#h5-subscription-name').isDisabled(), true);
+  await page.locator('#h5-subscription-cancel').click();
+  await page.locator('#h5-subscription-form').waitFor({ state: 'detached' });
+  // Delete asks first (the address cannot be put back); Cancel sends nothing, Delete sends the request.
+  await page.locator('.h5-subscription-row[data-id="bad1"] .h5-subscription-delete').click();
+  await page.locator('#h5-confirm-cancel').click();
+  assert.equal(world.subCalls.filter(call => call.method === 'DELETE').length, 0);
+  await page.locator('.h5-subscription-row[data-id="bad1"] .h5-subscription-delete').click();
+  await page.getByText(/is removed on every device\. Its address cannot be put back/).waitFor();
+  await page.locator('#h5-confirm-accept').click();
+  await waitUntil(() => world.subCalls.some(call => call.method === 'DELETE'), 'the DELETE');
+  assert.equal(world.subCalls.find(call => call.method === 'DELETE').path, '/api/vpn/subscriptions/bad1');
+  await page.waitForFunction(() => !document.querySelector('.h5-subscription-row[data-id="bad1"]'));
+  await page.locator('#h5-subscriptions-close').click();
+  await page.locator('#h5-subscriptions-dialog').waitFor({ state: 'detached' });
+  world.subs = SUBS();
 
   // The page of the app in Settings holds the same switch (the part `engine-proxy`).
   await closeApp(page);

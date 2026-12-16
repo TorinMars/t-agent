@@ -60,7 +60,7 @@ test('the setting: system_state vpn_engine_proxy_v1, off by default, no row whil
   const db = new Database(':memory:');
   db.exec('CREATE TABLE system_state (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT)');
   const setting = createProxySetting({ db });
-  assert.deepEqual(setting.read(), { enabled: false, port: null, mode: 'process' });
+  assert.deepEqual(setting.read(), { enabled: false, port: null, mode: 'process', subscription: 'default' });
   assert.equal(STATE_KEY, 'vpn_engine_proxy_v1');
   assert.equal(DEFAULT_PORT, 17890);
   assert.notEqual(DEFAULT_PORT, 7890);
@@ -68,13 +68,13 @@ test('the setting: system_state vpn_engine_proxy_v1, off by default, no row whil
   setting.write({ enabled: true });
   assert.deepEqual(JSON.parse(db.prepare('SELECT value FROM system_state WHERE key = ?').get(STATE_KEY).value), { enabled: true, port: null });
   setting.write({ port: 20001 });
-  assert.deepEqual(setting.read(), { enabled: true, port: 20001, mode: 'process' });
+  assert.deepEqual(setting.read(), { enabled: true, port: 20001, mode: 'process', subscription: 'default' });
   setting.write({ enabled: false, port: null });
   assert.equal(db.prepare('SELECT 1 FROM system_state WHERE key = ?').get(STATE_KEY), undefined);
   assert.throws(() => setting.write({ enabled: 1 }), TypeError);
   assert.throws(() => setting.write({ port: 80 }), TypeError, 'not a privileged port');
   db.prepare('INSERT INTO system_state (key, value) VALUES (?, ?)').run(STATE_KEY, '{ not json');
-  assert.deepEqual(setting.read(), { enabled: false, port: null, mode: 'process' }, 'a damaged row is the default');
+  assert.deepEqual(setting.read(), { enabled: false, port: null, mode: 'process', subscription: 'default' }, 'a damaged row is the default');
   db.close();
 });
 
@@ -137,7 +137,7 @@ test('the states: off, starting, ready (the core answers and the port accepts), 
   const h = harness();
   await h.core.tick();
   let proxy = h.core.proxyStatus();
-  assert.deepEqual({ ...proxy, since: typeof proxy.since }, { available: true, enabled: false, state: 'off', port: null, error: null, since: 'string', profile: true, other: null, mode: 'process', system_proxy: { state: 'unsupported', error: null }, tun: { state: 'unsupported', error: null } });
+  assert.deepEqual({ ...proxy, since: typeof proxy.since }, { available: true, enabled: false, state: 'off', port: null, error: null, since: 'string', profile: true, subscription: { id: 'default', name: 'Default', proxies: 0, groups: 0 }, twin_paused: false, other: null, mode: 'process', system_proxy: { state: 'unsupported', error: null }, tun: { state: 'unsupported', error: null } });
   assert.equal(h.spawned.length, 0, 'the switch off and no phone: nothing runs');
 
   h.core.setProxyEnabled(true);
@@ -207,16 +207,20 @@ test('the states: no_profile, unsupported (another engine, another system) and a
   await h.core.tick();
   assert.equal(h.spawned.length, 1, 'the profile arrives: it starts');
 
+  // An engine that does not serve the phone apps (not the main engine) runs the proxy too: only the phone's duties stay on the main engine.
   h = harness({ serves: false, setting: { enabled: true } });
   await h.core.tick();
   proxy = h.core.proxyStatus();
-  assert.equal(proxy.available, false);
-  assert.equal(proxy.state, 'unsupported');
-  assert.equal(h.spawned.length, 0);
-  assert.throws(() => h.core.setProxyEnabled(true), { code: 'VPN_PROXY_UNAVAILABLE', statusCode: 409 });
-  h.core.setProxyEnabled(false); // off always works
+  assert.equal(proxy.available, true);
+  assert.equal(proxy.state, 'starting');
+  assert.equal(h.spawned.length, 1, 'a non-main engine starts the proxy core');
+  assert.equal(h.core.status().nodes.testing, false, 'but it tests no nodes for a phone');
+  h.core.setProxyEnabled(false);
   assert.equal(h.core.proxyStatus().enabled, false);
 
+  h = harness({ supported: false, setting: {} });
+  assert.throws(() => h.core.setProxyEnabled(true), { code: 'VPN_PROXY_UNAVAILABLE', statusCode: 409 });
+  h.core.setProxyEnabled(false); // off always works
   h = harness({ supported: false });
   assert.equal(h.core.proxyStatus().state, 'unsupported');
   assert.equal(h.core.proxyStatus().available, false);
@@ -330,7 +334,7 @@ test('the status: the contract of the page, no secret, path or address; `other` 
   await h.core.tick();
   h.other.value = 'env';
   const status = h.core.status();
-  assert.deepEqual(Object.keys(status.proxy).sort(), ['available', 'enabled', 'error', 'mode', 'other', 'port', 'profile', 'since', 'state', 'system_proxy', 'tun']);
+  assert.deepEqual(Object.keys(status.proxy).sort(), ['available', 'enabled', 'error', 'mode', 'other', 'port', 'profile', 'since', 'state', 'subscription', 'system_proxy', 'tun', 'twin_paused']);
   assert.equal(status.proxy.other, 'env');
   assert.equal(typeof status.proxy.available, 'boolean');
   assert.match(status.proxy.since, /^\d{4}-\d\d-\d\dT/);
@@ -385,11 +389,9 @@ test('the routes: GET and PUT of the page and of the app give the status with `p
     assert.equal((await call('PUT', '/api/vpn/engine-core', { proxy_enabled: 'yes' })).body.error, 'VPN_PROXY_INVALID');
     assert.equal((await call('PUT', '/api/vpn/engine-core', {})).body.error, 'VPN_ENGINE_CORE_INVALID', 'neither switch: refused as before');
     h.world.serves = false;
-    const refused = await call('PUT', '/api/vpn/engine-core', { proxy_enabled: true });
-    assert.equal(refused.status, 409);
-    assert.equal(refused.body.error, 'VPN_PROXY_UNAVAILABLE');
-    const other = await call('GET', '/api/vpn/engine-core', null, {});
-    assert.equal(other.body.proxy.available, false);
-    assert.equal(other.body.proxy.state, 'unsupported');
+    const nonMain = await call('PUT', '/api/vpn/engine-core', { proxy_enabled: true });
+    assert.equal(nonMain.status, 200, 'a non-main engine can switch the proxy on');
+    assert.equal(nonMain.body.proxy.available, true);
+    await call('PUT', '/api/vpn/engine-core', { proxy_enabled: false });
   } finally { await new Promise(resolve => server.close(resolve)); }
 });

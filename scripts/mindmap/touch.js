@@ -2,6 +2,7 @@
 // library never sees a touch pointer: a tap selects, a tap on the selected topic or a double tap edits, a drag on a topic moves it, one finger on empty canvas pans,
 // two fingers pinch. A mouse is left to the library.
 import { linkOf } from './links.mjs';
+import { inlineText } from './markdown.mjs';
 const MOVE_THRESHOLD = 8; // px before a press counts as a drag
 const DOUBLE_TAP_MS = 320;
 const EDGE = 40; // px from the canvas edge where a dragged topic scrolls the map
@@ -47,7 +48,7 @@ export function attachTouch(mind, { editing, finishEdit, requestEdit, onDragEnd 
     ghost = document.createElement('div');
     ghost.className = 'mm-ghost';
     ghost.setAttribute('translate', 'no');
-    ghost.textContent = press.topic.nodeObj.topic;
+    ghost.textContent = inlineText(press.topic.nodeObj.topic); // the text as shown, without the markdown markers
     box.append(ghost);
     moveGhost(e);
     frame = requestAnimationFrame(edgeScroll);

@@ -1147,6 +1147,109 @@ const CASES = {
     await context.close();
   },
 
+  // Inline markdown in a topic's text (scripts/mindmap/markdown.mjs, "Inline markdown in topic text" in docs/design/mind-maps.md): drawn as formatted text; the stored text and the editor keep the raw text.
+  async 'computer: inline markdown in the text of a topic'(browser) {
+    const { context, page, server } = await openPage(browser, { touch: false });
+    const RAW = 'Mix **bold** and _italic_ and ~~gone~~ and `code` [\u770b\u677f](https://www.example.com/board)';
+    const map = server.make('Markdown', { nodeData: { id: 'r', topic: 'Root **big**', children: [
+      { id: 'a', topic: RAW, children: [] },
+      { id: 'b', topic: 'snake_case_name and 2 * 3 * 4 and **unclosed', children: [] },
+      { id: 'c', topic: '**[Board](https://www.example.com/b)** \u4e2d**\u6587**\u5b57', children: [] },
+      { id: 'd', topic: '<b>x</b> `**no**` \\*lit\\*', children: [] },
+      { id: 'e', topic: 'Plain text only', children: [] },
+      { id: 'f', topic: '`const answer = 42; // a long line of code that goes on` and then **some bold words after it** to wrap', children: [] },
+    ] }, arrows: [], summaries: [], direction: 1 });
+    await openView(page, false);
+    await page.locator('.mm-row-open').first().click();
+    await page.locator('.me-tpc').nth(6).waitFor();
+    await settled(page);
+    await page.evaluate(() => { window.__opened = []; window.open = (...args) => { window.__opened.push(args); return null; }; });
+    if (SHOT_DIR) await page.screenshot({ path: path.join(SHOT_DIR, 'markdown.png') });
+
+    const topic = label => page.locator('.mm-canvas .me-tpc').filter({ hasText: label });
+    const html = async label => (await topic(label).first().locator('.text').innerHTML());
+    const tags = async label => page.evaluate(l => { const el = [...document.querySelectorAll('.mm-canvas .me-tpc')].find(n => n.textContent.includes(l)); return [...el.querySelectorAll('.text *')].map(n => n.tagName.toLowerCase()); }, label);
+    check(JSON.stringify(await tags('Mix ')) === JSON.stringify(['strong', 'em', 'del', 'code', 'a']), `bold, italic, strikethrough, code and a link are elements: ${await tags('Mix ')}`);
+    check((await topic('Mix ').first().textContent()) === 'Mix bold and italic and gone and code \u770b\u677f', `the markers are not shown: ${await topic('Mix ').first().textContent()}`);
+    const style = await page.evaluate(() => {
+      const el = [...document.querySelectorAll('.mm-canvas .me-tpc')].find(n => n.textContent.startsWith('Mix '));
+      const css = sel => getComputedStyle(el.querySelector(sel));
+      return { bold: css('strong').fontWeight, italic: css('em').fontStyle, del: css('del').textDecorationLine, code: css('code').fontFamily, codeBg: css('code').backgroundColor };
+    });
+    check(Number(style.bold) >= 600 && style.italic === 'italic' && style.del.includes('line-through') && /mono|menlo|consolas/i.test(style.code) && style.codeBg !== 'rgba(0, 0, 0, 0)', `the elements are styled: ${JSON.stringify(style)}`);
+    check((await html('snake_case_name')) === 'snake_case_name and 2 * 3 * 4 and **unclosed', `unpaired and in-word markers stay plain: ${await html('snake_case_name')}`);
+    check(JSON.stringify(await tags('Board')) === JSON.stringify(['strong', 'a', 'strong']), `a link inside bold, and Chinese text around bold: ${await tags('Board')}`);
+    check((await tags('<b>x</b>')).length === 1 && (await tags('<b>x</b>'))[0] === 'code', 'HTML-looking text is text, code keeps its markers');
+    check((await topic('<b>x</b>').first().textContent()) === '<b>x</b> **no** *lit*', `an escape shows the character: ${await topic('<b>x</b>').first().textContent()}`);
+    check((await tags('Plain text')).length === 0 && (await topic('Plain text').first().textContent()) === 'Plain text only', 'a plain topic is unchanged');
+    check(await page.evaluate(() => document.querySelector('.mm-canvas .me-root .text strong') !== null), 'the root topic is formatted too');
+
+    // Nothing is clipped or overflowing: the text of every topic fits in its box, and a bold or code run does not stick out of it.
+    const fit = await page.evaluate(() => [...document.querySelectorAll('.mm-canvas .me-tpc')].map(el => {
+      const box = el.getBoundingClientRect();
+      const bad = [...el.querySelectorAll('.text, .text *')].filter(n => [...n.getClientRects()].some(r => r.right > box.right + 1 || r.left < box.left - 1 || r.bottom > box.bottom + 1 || r.top < box.top - 1));
+      return { text: el.textContent.slice(0, 20), bad: bad.length };
+    }).filter(item => item.bad));
+    check(fit.length === 0, `no formatted text sticks out of its topic: ${JSON.stringify(fit)}`);
+    const wide = await page.evaluate(() => { const el = [...document.querySelectorAll('.mm-canvas .me-tpc')].find(n => n.textContent.startsWith('const answer')); const r = el.getBoundingClientRect(); return { width: r.width, scale: Number(document.querySelector('.mm-canvas .map-canvas').style.transform.match(/scale\(([^)]+)\)/)?.[1] || 1) }; });
+    check(wide.width / wide.scale <= 35 * 16 + 40, `a long line of code wraps inside the topic's maximum width: ${JSON.stringify(wide)}`);
+
+    // A click on the link inside the text opens it; a click beside it selects the topic, and F2 shows the raw text.
+    await page.locator('.mm-canvas .me-tpc a.mm-link').filter({ hasText: '\u770b\u677f' }).click();
+    const opened = await page.evaluate(() => window.__opened);
+    check(opened.length === 1 && opened[0][0] === 'https://www.example.com/board', `the link still opens: ${JSON.stringify(opened)}`);
+    check((await selected(page)).length === 0 && !(await editing(page)), 'a click on the link selects and edits nothing');
+    const box = await topic('Mix ').first().boundingBox();
+    await page.mouse.click(box.x + 3, box.y + box.height / 2);
+    check((await selected(page)).length === 1, 'a click beside the link selects the topic');
+    await page.keyboard.press('F2');
+    await page.locator('#input-box').waitFor();
+    check((await page.locator('#input-box').textContent()) === RAW, `the editor shows the raw text: ${await page.locator('#input-box').textContent()}`);
+    await page.evaluate(() => getSelection().collapseToEnd());
+    await page.keyboard.type(' **more**');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => !document.querySelector('#input-box'));
+    await waitSaved(page);
+    const saved = server.maps.get(map.id).data.nodeData.children.map(node => node.topic);
+    check(saved.includes(`${RAW} **more**`) && saved.includes('snake_case_name and 2 * 3 * 4 and **unclosed') && saved.includes('<b>x</b> `**no**` \\*lit\\*'), `the saved text is the raw markdown: ${JSON.stringify(saved)}`);
+    check((await tags('Mix ')).join() === 'strong,em,del,code,a,strong', `the edited topic is drawn again: ${await tags('Mix ')}`);
+    check(server.maps.get(map.id).data.nodeData.topic === 'Root **big**', 'the root is saved as typed');
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+z' : 'Control+z');
+    await page.waitForFunction(raw => [...document.querySelectorAll('.mm-canvas .me-tpc')].some(el => el.nodeObj && el.nodeObj.topic === raw), RAW);
+    check((await tags('Mix ')).join() === 'strong,em,del,code,a', 'after undo the raw text is drawn again');
+    await context.close();
+  },
+
+  async 'phone: inline markdown in the text of a topic'(browser) {
+    const { context, page, server } = await openPage(browser, { touch: true });
+    server.make('Markdown', { nodeData: { id: 'r', topic: 'Root', children: [
+      { id: 'a', topic: '**Board** [\u770b\u677f](https://www.example.com/board) and `code`', children: [] },
+      { id: 'b', topic: 'snake_case_name', children: [] },
+    ] }, arrows: [], summaries: [], direction: 1 });
+    await openView(page, true);
+    await page.locator('.mm-row-open').first().tap();
+    await page.locator('.me-tpc').nth(2).waitFor();
+    await settled(page);
+    await page.evaluate(() => { window.__opened = []; window.open = (...args) => { window.__opened.push(args); return null; }; });
+    if (SHOT_DIR) await page.screenshot({ path: path.join(SHOT_DIR, 'markdown-phone.png') });
+    const tags = await page.evaluate(() => [...document.querySelectorAll('.mm-canvas .me-tpc')].find(n => n.textContent.startsWith('Board')).querySelectorAll('.text *').length);
+    check(tags === 3, `the elements are drawn on the phone: ${tags}`);
+    check((await page.locator('.mm-canvas .me-tpc').filter({ hasText: 'snake_case_name' }).first().textContent()) === 'snake_case_name', 'a word with underscores is unchanged');
+    await page.locator('.mm-canvas a.mm-link').tap();
+    const opened = await page.evaluate(() => window.__opened);
+    check(opened.length === 1 && opened[0][0] === 'https://www.example.com/board', `a tap on the link inside the text opens it: ${JSON.stringify(opened)}`);
+    check((await selected(page)).length === 0 && !(await editing(page)), 'a tap on the link selects and edits nothing');
+    await page.waitForTimeout(DOUBLE_TAP_GAP);
+    const box = await page.locator('.mm-canvas .me-tpc').filter({ hasText: 'Board' }).boundingBox();
+    await page.touchscreen.tap(box.x + 3, box.y + box.height / 2);
+    await page.waitForFunction(() => document.querySelector('.me-tpc.selected'));
+    await page.waitForTimeout(DOUBLE_TAP_GAP);
+    await page.touchscreen.tap(box.x + 3, box.y + box.height / 2);
+    await page.locator('#input-box').waitFor();
+    check((await page.locator('#input-box').textContent()) === '**Board** [\u770b\u677f](https://www.example.com/board) and `code`', 'the editor shows the raw text');
+    await context.close();
+  },
+
   async 'phone: gestures on the canvas, and the back gesture'(browser) {
     const { context, page, server } = await openPage(browser, { touch: true });
     const map = server.make('Touch map', { nodeData: { id: 'r', topic: 'Root', children: [{ id: 'a', topic: 'Alpha', children: [{ id: 'a1', topic: 'Leaf', children: [] }] }, { id: 'b', topic: 'Beta', children: [] }] }, arrows: [], summaries: [], direction: 1 });

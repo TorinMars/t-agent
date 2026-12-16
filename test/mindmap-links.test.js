@@ -1,7 +1,6 @@
-// Web links in the text of a topic (scripts/mindmap/links.mjs): the parts of a text, what is shown, and the HTML the view draws. Display only: the text is never changed.
+// Web links in the text of a topic (scripts/mindmap/links.mjs): the parts of a text and what is shown. The HTML the view draws is tested in test/mindmap-markdown.test.js.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { parseHTML } = require('linkedom');
 
 const load = import('../scripts/mindmap/links.mjs');
 const links = parts => parts.filter(part => part.link);
@@ -69,22 +68,4 @@ test('what is shown: the label as typed, a long bare address cut to one line', a
   const long = linkLabel(parseLinks('https://t-agent-1252039904.cos.ap-beijing.myqcloud.com/terminal-images/2026-12-16/a3496e23.png')[0]);
   assert.equal(long.length, BARE_LIMIT);
   assert.ok(long.endsWith('\u2026'));
-});
-
-test('the HTML of a topic: links as safe anchors, everything else escaped', async () => {
-  const { topicHtml } = await load;
-  const { document } = parseHTML('<html><body></body></html>');
-  assert.equal(topicHtml('a <b> & "c"', document), 'a &lt;b&gt; &amp; &quot;c&quot;', 'text without a link is escaped as before');
-  const html = topicHtml('<img src=x onerror=alert(1)> [<b>x</b>](https://example.com/a"b?c=1&d=2) \u4e2d\u6587 [bad](javascript:alert(1))', document);
-  const holder = document.createElement('div');
-  holder.innerHTML = html;
-  assert.equal(holder.querySelectorAll('img, b, script').length, 0, 'no element comes from the text');
-  const anchors = [...holder.querySelectorAll('a')];
-  assert.equal(anchors.length, 1, 'only the valid link is an anchor');
-  assert.equal(anchors[0].getAttribute('href'), 'https://example.com/a"b?c=1&d=2');
-  assert.equal(anchors[0].getAttribute('target'), '_blank');
-  assert.equal(anchors[0].getAttribute('rel'), 'noopener noreferrer');
-  assert.equal(anchors[0].className, 'mm-link');
-  assert.equal(anchors[0].textContent, '<b>x</b>', 'the label is text');
-  assert.ok(holder.textContent.includes('<img src=x onerror=alert(1)>') && holder.textContent.includes('\u4e2d\u6587') && holder.textContent.includes('[bad](javascript:alert(1))'));
 });

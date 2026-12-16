@@ -500,3 +500,4 @@ One line per release, added by `scripts/release.js`. Older notes are in `git log
 > v2.262.0 The engine proxy can carry the whole computer: a system proxy mode and a TUN mode (the computer's VPN) on macOS, with the TUN core run from a root-owned, hash-checked copy
 > v2.262.1 Fix the TUN preparation test on Linux: the script's tool paths can be passed in
 > v2.263.0 Paste an image into the text box to upload it and fill in its link; the handle's long-press fan has a New session button in place of Upload
+> v2.264.0 Settings, Prototypes, Mind maps and Learn are layers pulled down over the session page; several subscriptions, and each engine chooses its own for the engine proxy, which now runs on any engine

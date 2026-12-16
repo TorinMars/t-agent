@@ -4686,6 +4686,19 @@
     event.preventDefault();
     if (!event.repeat) void submitBox(!event.altKey); // a held key sends once
   });
+  // An image copied and pasted (or dropped) into the box is uploaded like "Upload image or file" and its link is put into the box at the caret, so text can
+  // be added around it before sending ("Images in the text box" in docs/design/page-terminal-and-bottom-bar.md). Text paste is not touched. A failed
+  // upload leaves the box as it is (runUpload tells why).
+  const boxImages = (event, data) => {
+    const images = ui.uploads.imageFilesOf(data);
+    if (!images.length) return;
+    event.preventDefault();
+    if (!session || session.disposed) { tell('Open a terminal first', 'error'); return; }
+    upload(session, images, { intoBox: true });
+  };
+  translateInput.addEventListener('paste', event => boxImages(event, event.clipboardData));
+  translateInput.addEventListener('dragover', event => { if (ui.uploads.imageFilesOf(event.dataTransfer).length || [...(event.dataTransfer?.types || [])].includes('Files')) event.preventDefault(); });
+  translateInput.addEventListener('drop', event => boxImages(event, event.dataTransfer));
   translateInput.addEventListener('input', () => { if (review && !stillTranslation(translateInput.value)) review = null; autosize(); relayoutBar(); }); // the bar also changes layout when the box gains or loses text
   // ── Drafts that follow their session ("Drafts" in docs/design/continue-and-drafts.md) ──
   // Typing is written to the shared page state at most every 2 s, at once on blur and when the page hides; a draft from another device comes into an
@@ -5060,15 +5073,15 @@
   // Uploads one File or several (an array, in order): the picker, a paste into the terminal and the Paste sheet all come here. More than
   // UPLOAD_MAX_FILES are refused before anything is read. The OSS settings are read once for the batch; the files then go up one after another,
   // and an empty or failed file does not stop the others. The links of the files that went up are typed with one paste at the end.
-  function upload(target, files) {
+  function upload(target, files, options = {}) {
     const list = Array.isArray(files) ? files : [files];
     if (list.length > UPLOAD_MAX_FILES) { tell(`Upload at most ${UPLOAD_MAX_FILES} files at a time`, 'error'); return; }
     // The type and size limits (images 10 MiB, other files 100 MiB) are checked by OssDirect, which reads the first bytes.
     const errors = list.map(file => (!file || file.size <= 0 ? 'The file is empty' : null));
     if (!list.length || errors.every(Boolean)) { tell(errors.find(Boolean) || 'The file is empty', 'error'); return; }
-    uploads.add({ target, list, errors });
+    uploads.add({ target, list, errors, intoBox: Boolean(options.intoBox) });
   }
-  async function runUpload({ target, list, errors }, signal) {
+  async function runUpload({ target, list, errors, intoBox }, signal) {
     const first = () => errors.find(Boolean);
     const urls = [];
     try {
@@ -5096,6 +5109,8 @@
     if (urls.length < list.length) tell(`${urls.length} of ${list.length} files uploaded. ${first()}`, 'error');
     // xterm's paste keeps bracketed-paste semantics; one paste carries every link, a trailing space lets typing continue, and no Enter is sent.
     const text = urls.join(' ');
+    // An image pasted or dropped into the text box: the link goes into the box at the caret (insertIntoDraft), nothing is typed into the terminal.
+    if (intoBox && ui.actions.insertIntoDraft(text)) return;
     if (connected(target)) target.term.paste(`${text} `);
     else retain(text);
   }

@@ -195,6 +195,7 @@ I18n.add({
   "I have saved the recovery codes somewhere safe": "我已将恢复码保存在安全的位置",
   "Image and file upload": "图片和文件上传",
   "Upload cancelled": "上传已取消",
+  "Open a terminal first": "请先打开一个终端",
   "Image upload failed": "图片上传失败",
   "Image upload failed. Check your network and retry": "图片上传失败，请检查网络后重试",
   "Upload timed out. Please retry": "上传超时，请重试",

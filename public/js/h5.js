@@ -2823,6 +2823,7 @@
     mindmap = null;
     window.visualViewport?.removeEventListener('resize', fitMindmapView);
     window.visualViewport?.removeEventListener('scroll', fitMindmapView);
+    window.removeEventListener('resize', fitMindmapView);
     const finish = () => {
       if (mindmapLeaving === finish) mindmapLeaving = null;
       view.destroy();
@@ -2845,6 +2846,10 @@
     mindmapView.hidden = false;
     window.visualViewport?.addEventListener('resize', fitMindmapView);
     window.visualViewport?.addEventListener('scroll', fitMindmapView);
+    // A plain window resize (dragging the window's edge, no keyboard involved) does not reliably raise `visualViewport`'s own
+    // `resize` event on every engine (`fitViewport` and `refitBox` keep the same fallback); without it a computer's window
+    // made smaller after the layer opened left `--h5-map-height` at its old, larger pixel value (the user's report, 2026-12-16).
+    window.addEventListener('resize', fitMindmapView);
     const list = mindmapSources();
     mindmapSourcesSent = JSON.stringify(list);
     mindmap = MindMap.mount(mindmapView, { onClose: closeMindmaps, notify: (message, kind) => tell(message, kind), onLayers: layers => ui.set({ mindmapLayers: layers }), sources: list });

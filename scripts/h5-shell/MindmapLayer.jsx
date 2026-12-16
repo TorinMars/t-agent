@@ -4,8 +4,8 @@ import Box from '@mui/material/Box';
 import { SheetHandle, useSwipeUp } from './top-sheet.jsx';
 
 // The scrim and the grip of the mind maps layer ("The layers" in docs/design/page-navigation.md). The view itself is a plain element (`#h5-mindmap`, public/js/mindmap.js, placed by h5.js
-// `fitMindmapView`: at most 88% of the window high, up to 840px wide, right of the rail on a computer); it takes its look from here: a 32% scrim of the theme over the session page
-// (a tap on it closes the layer), and on a phone a grip strip right under the box (a swipe up on it follows the finger and closes the layer, the box moves with it).
+// `fitMindmapView`: at most 88% of the window high, the full width right of the rail on a computer, no 840px cap unlike Settings, Prototypes and Learn); it takes its look from here:
+// a 32% scrim of the theme over the session page (a tap on it closes the layer), and on a phone a grip strip right under the box (a swipe up on it follows the finger and closes the layer, the box moves with it).
 // The box and the grip leave through the same short slide (motion.mjs `layerOut`); the scrim fades.
 const GONE_MS = 260; // the longest of the layer's exit (DURATION.layerOut) with a margin: the scrim and the grip are taken away after it
 const BASE = { position: 'fixed', zIndex: 1249, bottom: 'var(--h5-bnav-space, 0px)', left: 0, right: 0, '@media (min-width: 900px)': { left: 'var(--h5-nav-width, 0px)', bottom: 0 } };

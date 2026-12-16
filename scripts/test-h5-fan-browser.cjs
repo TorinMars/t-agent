@@ -84,10 +84,10 @@ const STUB = () => {
 };
 
 const LABELS = {
-  scroll: 'Scroll', mouse: 'Mouse', sessions: 'Recent sessions', needs: 'Needs you', newSession: 'New session', docs: 'Docs and files', commands: 'Saved commands', draft: 'Draft keyboard', voice: 'Voice input',
+  scroll: 'Scroll', mouse: 'Mouse', sessions: 'Recent sessions', needs: 'Needs you', newSession: 'New session', docs: 'Docs and files', commands: 'Saved commands', customize: 'Customize buttons', draft: 'Draft keyboard', voice: 'Voice input',
   paste: 'Paste', copy: 'Copy text', width: 'Terminal width', esc: 'Esc', hide: 'Hide the handle', move: 'Move the handle', settings: 'Handle settings', keyboard: 'Terminal keyboard',
 };
-const ARC_ORDER = ['scroll', 'mouse', 'sessions', 'needs', 'newSession', 'docs', 'commands', 'draft', 'voice', 'paste', 'copy', 'width', 'esc'];
+const ARC_ORDER = ['scroll', 'mouse', 'sessions', 'needs', 'newSession', 'docs', 'commands', 'customize', 'voice', 'paste', 'copy', 'width', 'esc'];
 const COLUMN_ORDER = ['hide', 'move', 'study', 'settings', 'keyboard'];
 const EXPECTED = { // the action each lift runs: [name, ...args]
   sessions: ['openSwitcher'], needs: ['openNeeds'], newSession: null, docs: ['openDesign'], commands: ['openCommands'], draft: ['key', { action: 'draft' }], voice: ['voice'],
@@ -225,7 +225,7 @@ const EXPECTED = { // the action each lift runs: [name, ...args]
     // New session: the New session dialog of the shown task, asked once with its reference (`sourceKey|taskId`).
     EXPECTED.newSession = ['addSession', await page.evaluate(() => { const t = window.H5UI.get().shownTarget; return `${t.sourceKey}|${t.taskId}`; })];
     for (const id of [...ARC_ORDER, ...COLUMN_ORDER]) {
-      if (id === 'scroll' || id === 'mouse' || id === 'move' || id === 'hide' || id === 'study') continue;
+      if (id === 'scroll' || id === 'mouse' || id === 'move' || id === 'hide' || id === 'study' || id === 'customize') continue; // customize: its own block below
       const start = await handlePoint();
       await openFan(start);
       await hoverOn(id, start);
@@ -478,6 +478,87 @@ const EXPECTED = { // the action each lift runs: [name, ...args]
       }
     }
 
+    // ════════ Customizable buttons: the dialog "Fan buttons" (a bottom sheet on a phone) changes what a slot does, and the fan shows it ════════
+    {
+      const cz = await openPage(browser, { storage: { 'h5-handle-fan-opens': '3' } });
+      const czp = cz.page;
+      await openTerminal(czp);
+      const cdpz = await cz.context.newCDPSession(czp);
+      const tz = (type, x, y) => cdpz.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' || type === 'touchCancel' ? [] : [{ x, y }] });
+      const at = () => czp.evaluate(() => { const b = document.querySelector('#h5-mouse-handle .h5-mouse-handle-bar').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; });
+      const spots = () => czp.evaluate(() => Object.fromEntries([...document.querySelectorAll('#h5-handle-fan .h5-fan-button')].map(el => { const r = el.getBoundingClientRect(); return [el.dataset.fanButton, { x: r.left + r.width / 2, y: r.top + r.height / 2, index: Number(el.dataset.index), group: el.dataset.group }]; })));
+      const fanAt = async () => {
+        const from = await at();
+        await tz('touchStart', from.x, from.y);
+        await czp.locator('#h5-handle-fan').waitFor({ state: 'attached', timeout: 5000 });
+        await czp.waitForFunction(() => document.querySelectorAll('#h5-handle-fan .h5-fan-button').length > 0);
+        return from;
+      };
+      const liftOn = async id => {
+        const from = await fanAt();
+        const b = (await spots())[id];
+        for (let i = 1; i <= 6; i += 1) await tz('touchMove', from.x + (b.x - from.x) * i / 6, from.y + (b.y - from.y) * i / 6);
+        await czp.waitForFunction(name => document.querySelector(`#h5-handle-fan .h5-fan-button[data-fan-button="${name}"]`)?.hasAttribute('data-hover'), id);
+        await tz('touchEnd');
+        await czp.waitForFunction(() => !document.getElementById('h5-handle-fan'), null, { timeout: 4000 });
+        await czp.waitForFunction(() => document.getElementById('h5-mouse-handle').dataset.state === 'idle', null, { timeout: 4000 });
+      };
+      const stored = () => czp.evaluate(() => localStorage.getItem('h5-fan-layout'));
+      assert.equal(await stored(), null, 'nothing is stored for the default fan');
+      await liftOn('customize');
+      const sheet = czp.locator('#h5-fan-buttons');
+      await sheet.waitFor({ state: 'visible', timeout: 5000 });
+      assert.equal(await sheet.getAttribute('data-layout'), 'sheet', 'a bottom sheet on a phone');
+      assert.equal(await czp.locator('#h5-fan-buttons-title').innerText(), 'Fan buttons');
+      assert.equal(await czp.locator('#h5-fan-buttons [data-fan-slot]').count(), 13, 'the 13 slots, inner arc then outer arc');
+      assert.equal(await czp.locator('#h5-fan-buttons-restore').isDisabled(), true, 'nothing to restore yet');
+      const heights = await czp.evaluate(() => [...document.querySelectorAll('#h5-fan-buttons [data-fan-slot], #h5-fan-buttons-close')].map(el => el.getBoundingClientRect().height));
+      assert.ok(heights.every(height => height >= 43.5), `touch targets of 44 px: ${heights}`);
+      // Slot 1 (inner arc 1) runs Esc now: it swaps with the slot Esc was in.
+      await czp.locator('#h5-fan-buttons [data-fan-slot="0"]').click();
+      await czp.locator('li[data-fan-function="esc"]').click();
+      await czp.waitForFunction(() => { try { return JSON.parse(localStorage.getItem('h5-fan-layout'))[0] === 'esc'; } catch { return false; } });
+      const layout = JSON.parse(await stored());
+      assert.equal(layout.length, 13);
+      assert.equal(layout[12], 'scroll', 'the other slot took what this one had');
+      assert.equal(new Set(layout).size, 13);
+      // In the slot of Customize buttons the functions that are in no slot cannot be chosen: the way back stays.
+      await czp.locator('#h5-fan-buttons [data-fan-slot="7"]').click();
+      assert.equal(await czp.locator('li[data-fan-function="draft"]').getAttribute('aria-disabled'), 'true');
+      await czp.keyboard.press('Escape');
+      await czp.waitForFunction(() => !document.querySelector('[role="listbox"]'));
+      // Draft keyboard (in no slot) takes the place of Mouse (slot 2).
+      await czp.locator('#h5-fan-buttons [data-fan-slot="1"]').click();
+      await czp.locator('li[data-fan-function="draft"]').click();
+      await czp.waitForFunction(() => { try { return JSON.parse(localStorage.getItem('h5-fan-layout'))[1] === 'draft'; } catch { return false; } });
+      await czp.locator('#h5-fan-buttons-close').click();
+      await sheet.waitFor({ state: 'detached', timeout: 5000 });
+      // The fan shows it: Esc first (amber, its own group), Draft keyboard second, Scroll last (blue), no Mouse; the colours follow the function.
+      await fanAt();
+      const shown = await spots();
+      assert.equal(shown.esc.index, 0);
+      assert.equal(shown.draft.index, 1);
+      assert.equal(shown.scroll.index, 12);
+      assert.equal(shown.mouse, undefined, 'Mouse is in no slot now');
+      assert.equal(shown.customize.index > 0, true, 'Customize buttons is still in the fan');
+      assert.deepEqual([shown.esc.group, shown.draft.group, shown.scroll.group], ['input', 'input', 'tool']);
+      await tz('touchEnd');
+      await czp.waitForFunction(() => !document.getElementById('h5-handle-fan'));
+      // Restore defaults clears it.
+      await liftOn('customize');
+      await sheet.waitFor({ state: 'visible', timeout: 5000 });
+      await czp.locator('#h5-fan-buttons-restore').click();
+      await czp.waitForFunction(() => localStorage.getItem('h5-fan-layout') === null);
+      await czp.locator('#h5-fan-buttons-close').click();
+      await sheet.waitFor({ state: 'detached', timeout: 5000 });
+      await fanAt();
+      const back = await spots();
+      assert.deepEqual(Object.keys(back).filter(id => !COLUMN_ORDER.includes(id)).sort((x, y) => back[x].index - back[y].index), ARC_ORDER, 'the default fan again');
+      await tz('touchEnd');
+      assert.deepEqual(cz.errors, [], 'no page errors while customizing');
+      await cz.context.close();
+    }
+
     // ════════ A narrow phone: 320 px ════════
     {
       const narrow = await openPage(browser, { viewport: { width: 320, height: 640 }, storage: { 'h5-handle-fan-opens': '3' } });
@@ -519,8 +600,8 @@ const EXPECTED = { // the action each lift runs: [name, ...args]
       const da = await darea();
       assert.equal(Object.keys(db).includes('draft'), false, 'a computer has no draft keyboard key');
       assert.equal(Object.keys(db).includes('keyboard'), false, 'and no terminal keyboard');
-      for (const id of ['scroll', 'mouse', 'sessions', 'needs', 'newSession', 'docs', 'commands', 'voice', 'paste', 'copy', 'width', 'esc', 'hide', 'move', 'study', 'settings']) assert.ok(db[id], `${id} is there`);
-      assert.equal(Object.keys(db).length, 16, '12 + 4 buttons');
+      for (const id of ['scroll', 'mouse', 'sessions', 'needs', 'newSession', 'docs', 'commands', 'customize', 'voice', 'paste', 'copy', 'width', 'esc', 'hide', 'move', 'study', 'settings']) assert.ok(db[id], `${id} is there`);
+      assert.equal(Object.keys(db).length, 17, '13 + 4 buttons');
       for (const id of Object.keys(db)) { near(db[id].w, 36, 0.6, `${id} keeps 36 px on a computer`); }
       near(db.sessions.x, da.right - 74.75, 0.8, 'the same radius on a wide window');
       near(db.hide.x, da.left + 33, 0.8, 'the column is 33 px from the far edge of the terminal pane');
@@ -537,6 +618,22 @@ const EXPECTED = { // the action each lift runs: [name, ...args]
       await dp.mouse.up();
       await dp.waitForFunction(() => !document.getElementById('h5-handle-fan'));
       assert.deepEqual(await dcalls(), [['key', { action: 'paste' }]], 'release on Paste runs it');
+      // Customize buttons opens the dialog "Fan buttons" as a centred dialog on a computer.
+      await dp.mouse.move(start1.x, start1.y);
+      await dp.mouse.down();
+      await dp.locator('#h5-handle-fan').waitFor({ state: 'attached', timeout: 5000 });
+      await dp.waitForFunction(() => document.querySelector('#h5-handle-fan .h5-fan-button[data-fan-button="customize"]'));
+      const customize = (await dbuttons()).customize;
+      await dp.mouse.move((start1.x + customize.x) / 2, (start1.y + customize.y) / 2, { steps: 4 });
+      await dp.mouse.move(customize.x, customize.y, { steps: 4 });
+      await dp.waitForFunction(() => document.querySelector('#h5-handle-fan .h5-fan-button[data-fan-button="customize"]')?.hasAttribute('data-hover'));
+      await dp.mouse.up();
+      await dp.locator('#h5-fan-buttons').waitFor({ state: 'visible', timeout: 5000 });
+      assert.equal(await dp.locator('#h5-fan-buttons').getAttribute('data-layout'), null, 'a centred dialog on a computer, not a sheet');
+      assert.equal(await dp.locator('#h5-fan-buttons [data-fan-slot]').count(), 13);
+      await dp.keyboard.press('Escape');
+      await dp.locator('#h5-fan-buttons').waitFor({ state: 'detached', timeout: 5000 });
+      assert.deepEqual(await dcalls(), []);
       // Cancel with the mouse: release on the ball.
       await dp.mouse.move(start1.x, start1.y);
       await dp.mouse.down();

@@ -83,6 +83,7 @@ export const DURATION = {
   rowMove: 200, // the rows that make room or close the gap, or take their new places
   arrive: 150, // content that arrives after a placeholder was seen: a fade
   pageIn: 210, // a destination page that comes (MD2 fade through: the incoming part, from 92%)
+  dim: 250, // the mouse handle that has rested for a while: it fades to a fainter disc (idle-fade.mjs)
   pageOut: 90, // a destination page that goes (MD2 fade through: the outgoing part)
   layerIn: 225, // a top layer that is pulled down (MD2: a sheet enters with the decelerate curve)
   layerOut: 195, // a top layer that goes back up (the accelerate curve)

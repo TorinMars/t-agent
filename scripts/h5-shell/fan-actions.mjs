@@ -44,6 +44,7 @@ export const FAN_RUN = Object.freeze({
   width: ui => ui.actions.toggleTerminalWidth(), // Fit to screen and Wide
   esc: ui => ui.actions.key({ key: 'Escape' }), // the Esc key of the key row
   keyboard: ui => ui.actions.key({ action: 'keyboard' }), // the terminal's on-screen keyboard key
+  customize: ui => { if (typeof ui.actions.openFanButtons === 'function') ui.actions.openFanButtons(); }, // the dialog "Fan buttons" (FanButtons.jsx)
   settings: ui => ui.actions.openHandleSettings(), // the header's More menu, where the handle's options are (Header.jsx)
 });
 

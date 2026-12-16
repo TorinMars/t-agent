@@ -34,7 +34,7 @@ export function fanEnv(ui, doc = typeof document === 'undefined' ? null : docume
 export const FAN_RUN = Object.freeze({
   sessions: ui => ui.actions.openSwitcher(), // the switcher of the Recent sessions button (`#h5-cycle`)
   needs: ui => ui.actions.openNeeds(), // the Needs you sheet of the bottom navigation
-  newSession: ui => { const ref = shownTask(ui.get()); if (ref) ui.actions.addSession(ref); }, // the New session dialog of the shown task, as the "+" of its row
+  newSession: ui => { const ref = shownTask(ui.get()); if (ref) ui.actions.addSession(ref, { replaceCurrent: true }); }, // the New session dialog of the shown task, as the "+" of its row; the session made replaces the shown one in Recent
   docs: ui => ui.actions.openDesign(), // the Docs button (`#h5-design`)
   commands: ui => ui.actions.openCommands(), // the Saved commands list (`#h5-commands`; Terminal.jsx registers it)
   draft: ui => ui.actions.key({ action: 'draft' }), // the draft keyboard key

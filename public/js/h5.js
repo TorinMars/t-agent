@@ -2152,6 +2152,7 @@
   let newBackend = null;
   let menuList = 0; // counts the lists the New session dialog showed: a redraw of the same list (a chip, the Engine's `/info`) keeps the highlighted choice
   let creating = 0; // counts the terminals asked for from the New session dialog; closing the dialog counts too, so an answer for a dialog that was closed is dropped
+  let replaceOnCreate = null; // this page's key of the session shown when the fan's New session was pressed: its Recent entry goes once the new session is shown (`startSession`); null for every other way in
 
   function closeTerminalMenu() {
     menuRow = null;
@@ -2163,6 +2164,7 @@
     newName = '';
     newCommand = '';
     newBackend = null;
+    replaceOnCreate = null;
     creating += 1;
     ui.set({ menu: null });
   }
@@ -2750,6 +2752,7 @@
     patchMenu({ busy: true, error: '' });
     let made = false;
     let failure = null;
+    const replace = replaceOnCreate; // read now: `closeTerminalMenu` below clears it
     try { made = await createTerminal({ ...options, ...(title ? { title } : {}), ...(command ? { command } : {}) }); } catch (error) { failure = error; }
     if (run !== creating) return; // the dialog was closed meanwhile (another task was selected, the task left the list)
     // No key for the backend: the drawn dialog "DeepSeek key missing" instead of the generic failure (409 DEEPSEEK_KEY_MISSING); nothing was created.
@@ -2760,19 +2763,30 @@
     if (made && ui.backend.AGENTS.includes(options.agent) && !options.session_id && newBackend !== null) ui.backend.writeChoice(newBackend);
     closeTerminalMenu();
     if (made) closeTasks();
+    if (made && replace) replaceRecent(replace);
   }
-  // The "+" of any task: a task that is not shown is selected first (the phone's sheet stays open), then the New session dialog adds a session to it.
-  ui.actions.addSession = ref => {
+  // A session made through the fan's New session replaces the one shown at the press in Recent ("Recent sessions (h5.js)" in docs/design/shared-page-state.md): the
+  // old entry gets a tombstone (so every device and engine drops it), the session itself stays in its task. The new session was noted by `noteShown` already.
+  function replaceRecent(oldKey) {
+    const gone = ui.recent.replaced(recentList, oldKey, shownKey());
+    const entry = gone && sharedByKey().get(ui.recent.key(gone));
+    if (!entry || !PageState) return;
+    PageState.noteRecent([{ ...entry, gone: true }]); // it publishes again (the list without it)
+  }
+  // The "+" of any task (`opts.replaceCurrent`: the fan's button, see `replaceOnCreate`): a task that is not shown is selected first (the phone's sheet stays open), then the New session dialog adds a session to it.
+  ui.actions.addSession = (ref, opts = {}) => {
     const hit = resolveRef(ref);
     if (!hit) return;
     const { from, item } = hit;
     const own = taskRef(from, item.id);
+    const replace = opts && opts.replaceCurrent ? shownKey() : null; // before a task is selected: the session shown at the press
     if (!isShown(from, item.id)) selectTask(from, item, null, { stay: true });
     else if (!expanded.has(own)) { expanded.add(own); renderTasks(); } // as for a task that is not selected: its sessions are listed, so the new one is seen there
     menuTask = own;
     newName = ''; // a new dialog starts with an empty name
     newCommand = '';
     openSessionMenu();
+    replaceOnCreate = replace;
   };
 
   // ── Mind maps (public/js/mindmap.js): a full-window view over the terminal, independent of the tasks; the terminal stays connected underneath ──

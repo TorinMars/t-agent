@@ -255,7 +255,7 @@ test('the actions: each button runs the page\'s own action, read at the lift, an
   const actions = {
     openSwitcher: () => calls.push('switcher'), openNeeds: () => calls.push('needs'), openDesign: () => calls.push('docs'), openCommands: () => calls.push('commands'),
     key: item => calls.push(`key:${JSON.stringify(item)}`), openCopy: () => calls.push('copy'), toggleTerminalWidth: () => calls.push('width'),
-    openHandleSettings: () => calls.push('settings'), openFanButtons: () => calls.push('fan buttons'), addSession: ref => calls.push(`new:${ref}`),
+    openHandleSettings: () => calls.push('settings'), openFanButtons: () => calls.push('fan buttons'), addSession: (ref, opts) => calls.push(`new:${ref}${opts && opts.replaceCurrent ? ':replace' : ''}`),
   };
   const ui = { actions, get: () => ({ input: 'touch', terminalWidth: { mode: 'fit' }, shownTarget: { sourceKey: 'local', taskId: 7, terminalId: 3 } }) };
   const voice = { disabled: false, click: () => calls.push('voice') };
@@ -267,7 +267,7 @@ test('the actions: each button runs the page\'s own action, read at the lift, an
   assert.equal(fanEnv({ actions, get: () => ({ input: 'touch', learnEnabled: false }) }, doc, { study: true }).study, false, 'the Learn app is off: no Study mode');
   assert.equal(runFan(ui, 'study', doc), false, 'Study mode is the handle\'s own button (MouseBall.jsx), not a page action');
   for (const id of Object.keys(FAN_RUN)) assert.equal(runFan(ui, id, doc), true, id);
-  assert.deepEqual(calls, ['switcher', 'needs', 'new:local|7', 'docs', 'commands', 'key:{"action":"draft"}', 'voice', 'key:{"action":"paste"}', 'copy', 'width', 'key:{"key":"Escape"}', 'key:{"action":"keyboard"}', 'fan buttons', 'settings']);
+  assert.deepEqual(calls, ['switcher', 'needs', 'new:local|7:replace', 'docs', 'commands', 'key:{"action":"draft"}', 'voice', 'key:{"action":"paste"}', 'copy', 'width', 'key:{"key":"Escape"}', 'key:{"action":"keyboard"}', 'fan buttons', 'settings']);
   assert.equal(fanEnv({ actions, get: () => ({ input: 'touch' }) }, doc).newSession, false, 'no shown task: no New session');
   assert.equal(fanEnv({ actions: {}, get: () => ({ input: 'touch', shownTarget: { sourceKey: 'local', taskId: 7 } }) }, doc).newSession, false, 'no addSession: no New session');
   assert.equal(runFan(ui, 'scroll', doc), false, 'the handle\'s own buttons are not page actions');

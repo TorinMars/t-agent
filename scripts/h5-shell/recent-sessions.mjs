@@ -67,6 +67,16 @@ export function editRecent(list, key, title) {
   return before.map((item, index) => (index === at ? { ...item, title: name } : item));
 }
 
+// The entry a session made through the fan's New session replaces in the list ("Recent sessions (h5.js)" in docs/design/shared-page-state.md): the one that was
+// shown when the fan button was pressed (`oldKey`, by `recentKey`), once the new session (`newKey`) is in the list. Null when there is nothing to take out: the
+// key is missing, the new session is the same one (an existing notebook file answers its own row) or is not in the list yet, or the old one is not in it.
+export function replacedEntry(list, oldKey, newKey) {
+  const before = Array.isArray(list) ? list : [];
+  if (!oldKey || !newKey || oldKey === newKey) return null;
+  if (!before.some(item => recentKey(item) === newKey)) return null;
+  return before.find(item => recentKey(item) === oldKey) || null;
+}
+
 // The entries whose session still exists: its task is in the task list (`tasks`: the rows of `state.taskList.tasks`, each with `source` and `id`), and
 // when the terminals of that task are known (`terminals`: { '<sourceKey>|<taskId>': [terminal ids] }), the terminal is one of them. Order is kept.
 // `proves(entry)`: is the known list of the entry's task newer than what the page knows of the entry? A list read before the page learned of the entry

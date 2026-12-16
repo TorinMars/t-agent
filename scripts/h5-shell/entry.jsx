@@ -22,7 +22,7 @@ import { trackWaiting } from './waiting.mjs';
 import { createUploadQueue, imageFilesOf } from './upload-model.mjs';
 import { AGENTS, BACKENDS, CHOICES, backendOf, createOptions, failureText, keyMissingBackend, pairRuns, resumeOptions } from './agent-backend.mjs';
 import { CHOICE_KEY, choiceOf, choiceStep, rowBackend, rowCaption, rowRuns, resumeRuns, stepChoice } from './new-session-backend.mjs';
-import { RECENT_MAX, editRecent, noteRecent, parseRecent, pruneRecent, recentKey } from './recent-sessions.mjs';
+import { RECENT_MAX, editRecent, noteRecent, parseRecent, pruneRecent, recentKey, replacedEntry } from './recent-sessions.mjs';
 import { startAppsRecent } from './apps-recent.mjs';
 import { startAppsNav } from './apps-nav.mjs';
 // Settings, with the Plugin market and its plugin pages, is a chunk of its own (screen-settings.jsx), loaded when Settings first opens (lazy-screens.jsx).
@@ -60,7 +60,7 @@ ui.waiting = { track: trackWaiting }; // when each waiting session was first see
 ui.backendSwitch = { errorCode: backendErrorCode, failureText: backendFailure, keyMissingBackend: backendKeyMissing, pairRuns, switchRuns, forkRuns, forkDefault, switchView };
 // The prompt schedules bound to a session or a task, asked before a delete (bound-schedules.mjs; "Deleting a session" in docs/design/attention-prompt-schedules.md), for h5.js `deleteTerminal`, `taskDelete` and `taskArchive`.
 ui.boundSchedules = { BOUND_LIMIT_MS, PAUSE_REASON, sessionKey, taskKey, boundPath, mergeBound, boundQuestion, pausedNote };
-ui.recent = { max: RECENT_MAX, key: recentKey, note: noteRecent, prune: pruneRecent, parse: parseRecent, edit: editRecent }; // parse: the old per-browser list, imported once (h5.js)
+ui.recent = { max: RECENT_MAX, key: recentKey, note: noteRecent, prune: pruneRecent, parse: parseRecent, edit: editRecent, replaced: replacedEntry }; // parse: the old per-browser list, imported once (h5.js)
 // Claude sessions on another backend (agent-backend.mjs, new-session-backend.mjs; "Agent backends" in docs/design/agent-backends.md), for h5.js: the New session chips and rows,
 // the create and resume bodies, the refusals.
 ui.backend = { AGENTS, BACKENDS, CHOICES, CHOICE_KEY, backendOf, choiceOf, choiceStep, createOptions, failureText, keyMissingBackend, pairRuns, readChoice: () => choiceOf(readShared(CHOICE_KEY)), resumeOptions, resumeRuns, rowBackend, rowCaption, rowRuns, stepChoice, writeChoice: choice => writeShared(CHOICE_KEY, choice) };

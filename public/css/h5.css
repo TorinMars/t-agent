@@ -149,10 +149,10 @@ html[data-listen-bar] #h5-attention-sheet > .h5-attention-panel[role="complement
   html[data-nav-rail] { --h5-nav-width: 72px; }
   .h5-app { inset: 0 0 auto calc(var(--h5-nav-width) + var(--h5-sidebar-width)); width: auto; }
   .h5-notebook { left: calc(var(--h5-nav-width) + var(--h5-sidebar-width)); width: auto; }
-  /* The mind maps are a top layer centred right of the rail, up to 840px wide, the rail usable. `!important`: mindmap.js puts the view's
-     position (left: 0) in its style attribute when it mounts. */
+  /* The mind maps are a top layer right of the rail, the full width of the rest of the window (the user's decision, 2026-12-16: unlike
+     Settings, Prototypes and Learn, which keep the 840px cap of `TopLayer.jsx`), the rail usable. `!important`: mindmap.js puts the
+     view's position (left: 0) in its style attribute when it mounts. */
   html[data-nav-rail] #h5-mindmap { left: var(--h5-nav-width) !important; }
-  #h5-mindmap { max-width: 840px; margin-inline: auto; }
   .h5-bottom:not([data-single]) { width: 100%; max-width: 960px; margin-inline: auto; } /* the computer's one row spans the whole width */
   .h5-copy-text { font-size: 13px; padding: 8px 16px; }
   /* The sidebar folded away (header button): the page and the chat take the whole width. */

@@ -322,6 +322,39 @@ const CASES = {
     await context.close();
   },
 
+  // The wide layout's layer size and position ("The layers" in docs/design/page-navigation.md): at most 88% of the window high (ending at the
+  // same bottom edge as Settings, Prototypes and Learn), the full width right of the rail (no 840px cap, unlike those other layers, the user's
+  // decision 2026-12-16), and refitted on a plain window resize, not only on `visualViewport`'s own `resize` (the user's report, 2026-12-16: a
+  // window made smaller after the layer opened left `--h5-map-height` at its old, larger value because only `visualViewport.resize` was heard).
+  async 'computer: the layer is at most 88% high and the full width right of the rail, and refits on a plain window resize'(browser) {
+    const { context, page } = await openPage(browser, { touch: false });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openView(page, false);
+    await createMap(page, false); // an open map shows the bottom toolbar (.mm-bar), as in the user's report
+    const read = () => page.evaluate(() => {
+      const rect = document.getElementById('h5-mindmap').getBoundingClientRect();
+      const bar = document.querySelector('.mm-bar').getBoundingClientRect();
+      const nav = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--h5-nav-width')) || 0;
+      return { rect, bar, innerWidth: window.innerWidth, innerHeight: window.innerHeight, nav };
+    });
+    let g = await read();
+    check(g.nav === 72, `the rail is 72px wide: ${g.nav}`);
+    check(g.rect.left === g.nav, `the layer starts right of the rail: ${JSON.stringify(g.rect)}`);
+    check(g.rect.right === g.innerWidth, `the layer reaches the window's right edge: ${JSON.stringify(g.rect)}, window ${g.innerWidth}`);
+    check(g.rect.width === g.innerWidth - g.nav, `the layer fills the rest of the width, no 840px cap: ${JSON.stringify(g)}`);
+    let expected = Math.round(g.innerHeight * 0.88);
+    check(g.rect.height === expected, `the layer is at most 88% of the window high: ${g.rect.height} of ${g.innerHeight} (expected ${expected})`);
+    check(g.bar.bottom === g.rect.bottom, `the toolbar ends at the layer's own bottom edge: ${JSON.stringify({ bar: g.bar, rect: g.rect })}`);
+
+    await page.setViewportSize({ width: 1440, height: 760 });
+    await page.waitForTimeout(150); // the plain `resize` listener added for this (h5.js `openMindmaps`), not only `visualViewport`'s
+    g = await read();
+    expected = Math.round(g.innerHeight * 0.88);
+    check(g.rect.height === expected, `the layer refits after a plain window resize: ${g.rect.height} of ${g.innerHeight} (expected ${expected})`);
+    check(g.rect.width === g.innerWidth - g.nav, `the width still fills the rest after the resize: ${JSON.stringify(g)}`);
+    await context.close();
+  },
+
   async 'computer: any stored map opens as a tree to the right, and opening does not save it'(browser) {
     const { context, page, server } = await openPage(browser, { touch: false });
     const stored = [['Both sides', 2], ['Left only', 0], ['Right only', 1], ['Bad direction', 'sideways'], ['No direction', undefined]];

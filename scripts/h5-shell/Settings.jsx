@@ -485,7 +485,7 @@ function PhonePage({ state, ui, list, current, back, close, pane, search, open, 
   // go one step: the group first, then the layer.
   const sub = (
     <LayerSub id="h5-settings-page" surface="settings:group" open={Boolean(current)} keepMounted onEntered={entered} labelledBy="h5-settings-page-title">
-      <Box className="h5-layer-bar" sx={SHEET_HEADER_SX}>
+      <Box className="h5-layer-bar" data-layer-bar sx={SHEET_HEADER_SX}>
         <IconButton id="h5-settings-back" onClick={back} {...named(t('Back'))}><Icon name="back" size={22} /></IconButton>
         <AppTitle id="h5-settings-page-title" focusable>{lastTitle.current ? t(lastTitle.current) : ''}</AppTitle>
       </Box>

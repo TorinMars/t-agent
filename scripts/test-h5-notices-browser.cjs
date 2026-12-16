@@ -316,7 +316,7 @@ async function phone(browser) {
   // A full-screen layer with an app bar (Settings, Learn, the Files sheet): a notice sits below the bar, never over its close button, an error that stays included; back at the
   // top of the page when the layer closes ("In-app notices" in docs/design/toast.md).
   await clearAll(page);
-  for (const [open, bar, close] of [['openSettings', '#h5-settings .MuiAppBar-root', '#h5-close-settings'], ['openLearn', '#h5-learn .MuiAppBar-root', '#h5-learn-close'], ['openFiles', '#h5-files-sheet [data-layer-bar]', '#h5-files-close']]) { // the Files sheet is a top Drawer whose header is a marked box, not an app bar
+  for (const [open, bar, close] of [['openSettings', '#h5-settings .h5-layer-bar', '#h5-close-settings'], ['openLearn', '#h5-learn .h5-layer-bar', '#h5-learn-close'], ['openFiles', '#h5-files-sheet [data-layer-bar]', '#h5-files-close']]) { // the Files sheet is a top Drawer whose header is a marked box, not an app bar
     await page.evaluate(name => window.H5UI.actions[name](), open);
     await page.locator(bar).first().waitFor();
     await page.waitForTimeout(450);

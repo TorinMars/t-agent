@@ -85,7 +85,7 @@ export function TopLayer({ id, surface, open, onClose, onStep, onExited, wide = 
       <LayerContext.Provider value={context}>
         <Box className="h5-layer-body" sx={{ flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column', position: 'relative', overflow: 'hidden' }}>
           {bar ? (
-            <Box className="h5-layer-bar" sx={SHEET_HEADER_SX}>
+            <Box className="h5-layer-bar" data-layer-bar sx={SHEET_HEADER_SX}>
               <Typography id={titleId} variant="h6" component="h1" noWrap sx={{ flex: '1 1 auto', minWidth: 0 }}>{title}</Typography>
               {extra}
               <IconButton id={closeId} onClick={() => onClose()} {...named(t('Close'))}><Icon name="close" size={22} /></IconButton>

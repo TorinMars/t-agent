@@ -1,7 +1,7 @@
 // The session name fields of the task list, in real Chromium at phone size (390x844, touch) and computer size (1440x900, pointer, permanent sidebar):
 // the "+" of a task opens the New session dialog (with its optional name field), which stays above the iPhone keyboard, and the rename field takes the place
 // of the row being renamed, inside the sidebar and inside the visible area, also with the iPhone keyboard open (a smaller visual viewport). Enter saves, Escape / Cancel / leaving the rename field cancel. A session of a task that is not selected has the same "⋯" and renames
-// that session of that task, on this machine and on a remote Engine, without leaving the task and terminal that are shown.
+// that session of that task, on this machine and on a remote Engine, without leaving the task and terminal that are shown. A session made without a name is sent (and shown) as "<task> <today>", a typed name is kept.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -56,7 +56,7 @@ async function openPage(browser, wide, remote = false) {
     const listTask = list && list[1];
     const titled = (id, title) => names.get(`${listTask}/${id}`) || title;
     if (list && method === 'GET') return json(Array.from({ length: 4 }, (_, i) => { const id = i ? `t${listTask}-${i + 1}` : 'default'; return { terminal_id: id, title: titled(id, `Terminal ${i + 1}`) }; }));
-    if (list && method === 'POST') { const body = route.request().postDataJSON(); requests.push([method, url.pathname, body]); return json({ terminal_id: 'fresh', title: body.title || 'Terminal 5' }, 201); }
+    if (list && method === 'POST') { const body = route.request().postDataJSON(); requests.push([method, url.pathname, body]); return json({ terminal_id: `fresh-${requests.length}`, title: body.title || 'Terminal 5' }, 201); }
     const renamed = url.pathname.match(/^\/api(?:\/remote-servers\/7)?\/tasks\/(\d+)\/terminals\/([^/]+)$/);
     if (renamed && method === 'PATCH') { const body = route.request().postDataJSON(); requests.push([method, url.pathname, body]); names.set(`${renamed[1]}/${renamed[2]}`, body.title); return json({ title: body.title }); }
     return json({ error: 'not mocked' }, 404);
@@ -346,6 +346,30 @@ async function checkOtherTask({ page, requests, size, press, list, shown, base, 
       await press(page.locator('#h5-session-menu [role="menuitem"]', { hasText: 'Open' }));
       await page.waitForFunction(() => document.querySelector('.h5-xterm:not([hidden])')?.dataset.terminalId === 't3-2');
       assert.equal(await page.locator('#h5-task-name').textContent(), 'Task 3', `${size}: Open goes to that task`);
+
+      // ── A session made without a name is called "<task name> <today's date>"; a typed name is kept ("The default name of a new session" in docs/design/page-task-list.md) ──
+      const today = await page.evaluate(() => { const now = new Date(); const two = value => String(value).padStart(2, '0'); return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`; });
+      assert.match(today, /^\d{4}-\d{2}-\d{2}$/);
+      const makeTerminal = async (typed, expected) => {
+        if (!wide) await page.locator('#h5-tasks').waitFor({ state: 'hidden' }); // the sheet closes after Open / after a session was made
+        await openSheet();
+        await page.waitForTimeout(500); // the sheet and the list settle
+        await addSession('Task 3');
+        await page.locator('#h5-new-session').waitFor();
+        await page.waitForTimeout(300);
+        // The field stays empty; its hint shows the name that will be used.
+        assert.equal(await page.locator('#h5-new-name-input').inputValue(), '', `${size}: the field is empty`);
+        assert.equal(await page.locator('#h5-new-name-input').getAttribute('placeholder'), `Task 3 ${today}`, `${size}: the hint is the name that will be used`);
+        if (typed !== null) await page.locator('#h5-new-name-input').fill(typed);
+        const writes = requests.length;
+        await press(page.locator('#h5-new-session #h5-term-menu-actions button', { hasText: 'New Terminal' }));
+        await page.locator('#h5-new-session').waitFor({ state: 'detached' });
+        assert.deepEqual(requests.slice(writes), [['POST', '/api/tasks/3/terminals', { title: expected }]], `${size}: the name sent for ${JSON.stringify(typed)}`);
+        await page.waitForFunction(name => document.getElementById('h5-session-name').textContent === name, expected);
+      };
+      await makeTerminal(null, `Task 3 ${today}`);
+      await makeTerminal('My shell', 'My shell');
+      await makeTerminal('   ', `Task 3 ${today}`); // a blank name is no name
       await context.close();
     }
 

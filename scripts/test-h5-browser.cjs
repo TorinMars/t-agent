@@ -1,5 +1,6 @@
 // Phone page (/h5) in real Chromium at phone size: key layout, task selection, phone-only terminals,
 // latched modifiers, paste, image upload, translate-and-send and the guard against engines without phone terminals.
+const TODAY = (() => { const now = new Date(); const two = value => String(value).padStart(2, '0'); return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`; })(); // a session made without a name is called "<task> <today>"
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -1442,7 +1443,7 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
     assert.deepEqual(await page.locator('#h5-new-session #h5-term-menu-actions button .h5-choice-label').allTextContents(), ['Claude session', 'New Terminal', 'Shell notebook'], 'the "+" opens the New session dialog');
     // The optional name field above the choices: placeholder, limit, the name stays when moving between the lists, and Enter creates.
     const nameField = page.locator('#h5-new-name-input');
-    assert.equal(await nameField.getAttribute('placeholder'), 'Name (optional)');
+    assert.equal(await nameField.getAttribute('placeholder'), `Fix login ${TODAY}`, 'the hint is the name a session gets when none is typed');
     assert.equal(await nameField.getAttribute('maxlength'), '40');
     assert.equal(await nameField.inputValue(), '', 'the name starts empty');
     assert.notEqual(await page.evaluate(() => document.activeElement && document.activeElement.id), 'h5-new-name-input', 'in touch input mode the name field has no focus at the start (no keyboard)');
@@ -1470,7 +1471,7 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
     await page.locator('#h5-tasks').waitFor({ state: 'hidden' });
     await page.waitForFunction(() => window.sockets.length === 2);
     assert.ok(calls.includes('POST /api/tasks/1/terminals'));
-    assert.deepEqual(createBodies[createBodies.length - 1], {}, 'no name: the terminal keeps its default name');
+    assert.deepEqual(createBodies[createBodies.length - 1], { title: `Fix login ${TODAY}` }, 'no name: the terminal is named after the task and the date');
     assert.equal(await page.evaluate(() => new URL(window.sockets[1].url).searchParams.get('terminalId')), 'h5-second');
     assert.equal(await page.evaluate(() => window.sockets[0].readyState), 1, 'the previous terminal stays connected, hidden (recent terminals are kept warm)');
     assert.equal(await page.evaluate(() => document.querySelectorAll('.h5-xterm').length - document.querySelectorAll('.h5-xterm:not([hidden])').length), 1);

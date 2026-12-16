@@ -9,6 +9,7 @@
 // - An Engine whose /info does not list 'terminal:start-command' shows the field disabled with "This computer needs an update to run a command at
 //   start"; one that lists it gets the command through the proxy.
 // SCREENSHOTS=<dir> saves the dialog.
+const TODAY = (() => { const now = new Date(); const two = value => String(value).padStart(2, '0'); return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`; })(); // a session made without a name is called "<task> <today>"
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -212,7 +213,7 @@ async function checks(t) {
   assert.equal(await toggle.count(), 0, `${size}: the Claude sub-list has no command field`);
   await press(choices.filter({ hasText: 'New Claude session' }));
   await page.locator('#h5-new-session').waitFor({ state: 'detached', ...SHORT });
-  assert.deepEqual(server.posts.at(-1), ['/api/tasks/1/terminals', { agent: 'claude' }], `${size}: a Claude session sends no command`);
+  assert.deepEqual(server.posts.at(-1), ['/api/tasks/1/terminals', { agent: 'claude', title: `release-notes ${TODAY}` }], `${size}: a Claude session sends no command`);
 
   // An older Engine: disabled, with the note.
   await t.openDialog('Remote 7');
@@ -233,7 +234,7 @@ async function checks(t) {
   await input.fill('make watch');
   await press(choices.filter({ hasText: 'New Terminal' }));
   await page.locator('#h5-new-session').waitFor({ state: 'detached', ...SHORT });
-  assert.deepEqual(server.posts.at(-1), ['/api/remote-servers/8/tasks/1/terminals', { command: 'make watch' }], `${size}: the remote engine gets the command`);
+  assert.deepEqual(server.posts.at(-1), ['/api/remote-servers/8/tasks/1/terminals', { command: 'make watch', title: `Remote 8 ${TODAY}` }], `${size}: the remote engine gets the command`);
 }
 
 async function editChecks({ page, server, press, openSheet, row, wide }) {

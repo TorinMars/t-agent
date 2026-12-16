@@ -31,6 +31,7 @@ import './unsaved-cards.mjs';
 import './undoable-delete.mjs';
 import './agent-backend.mjs';
 import './new-session-backend.mjs';
+import './session-default-name.mjs';
 import './backend-switch.mjs';
 import './bound-schedules.mjs';
 import './layers-model.mjs';

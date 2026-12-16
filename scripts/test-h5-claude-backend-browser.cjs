@@ -8,6 +8,7 @@
 // - The blue "DeepSeek" tag after the engine tag: the session header, the task row, the Recent tab; none on an Anthropic session.
 // - An earlier DeepSeek session is resumed with `backend` (an Anthropic one without it); 409 BACKEND_MISMATCH says so in the dialog.
 // SCREENSHOTS=<dir> saves the dialogs and the card.
+const TODAY = (() => { const now = new Date(); const two = value => String(value).padStart(2, '0'); return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`; })(); // a session made without a name is called "<task> <today>"
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -151,7 +152,7 @@ async function rowChecks(t) {
   await shot(page, `${size}-1-new-session.png`);
   await t.press(rowOf(choices, 'Claude session'));
   await page.locator('#h5-new-session').waitFor({ state: 'detached', ...SHORT });
-  assert.deepEqual(server.posts.at(-1), ['/api/tasks/1/terminals', { agent: 'claude', backend: 'deepseek' }], `${size}: one tap creates a DeepSeek Claude terminal`);
+  assert.deepEqual(server.posts.at(-1), ['/api/tasks/1/terminals', { agent: 'claude', backend: 'deepseek', title: `release-notes ${TODAY}` }], `${size}: one tap creates a DeepSeek Claude terminal`);
   // Keyboard (computer): Right chooses the chip (the dialog opens on it already, as it was used last), the name is used, Enter creates the highlighted row.
   if (wide) {
     await t.openDialog('release-notes');
@@ -179,7 +180,7 @@ async function rowChecks(t) {
   await page.waitForFunction(() => !document.querySelectorAll('#h5-new-session #h5-term-menu-actions button')[0]?.disabled, null, SHORT);
   await t.press(rowOf(choices, 'Claude session'));
   await page.waitForTimeout(300);
-  assert.deepEqual(server.posts.at(-1), ['/api/remote-servers/8/tasks/1/terminals', { agent: 'claude', backend: 'deepseek' }], `${size}: K02 creates through the proxy with the backend`);
+  assert.deepEqual(server.posts.at(-1), ['/api/remote-servers/8/tasks/1/terminals', { agent: 'claude', backend: 'deepseek', title: `Remote 8 ${TODAY}` }], `${size}: K02 creates through the proxy with the backend`);
 }
 
 // No key: the dialog, Cancel and Open settings.

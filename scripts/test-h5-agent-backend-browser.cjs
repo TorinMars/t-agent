@@ -8,6 +8,7 @@
 // - The chip is remembered (the shared page state key `new-session-backend`) after a session was created from it, and after a reload; a chip that was only looked at is not.
 // - Earlier sessions: "GLM · time" resumes on its own backend whatever chip is chosen; "New Claude session" uses the chip.
 // SCREENSHOTS=<dir> saves the dialogs.
+const TODAY = (() => { const now = new Date(); const two = value => String(value).padStart(2, '0'); return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`; })(); // a session made without a name is called "<task> <today>"
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -135,7 +136,7 @@ async function chipChecks(t) {
   assert.equal(sizes.wide, true, `${size}: no horizontal scroll`);
   await shot(page, `${size}-1-official.png`);
   // Official: no backend field. Then each provider chip x Claude.
-  await t.created(() => t.press(t.rowOf('Claude session')), ['/api/tasks/1/terminals', { agent: 'claude' }], `${size}: Official sends no backend (Claude)`);
+  await t.created(() => t.press(t.rowOf('Claude session')), ['/api/tasks/1/terminals', { agent: 'claude', title: `release-notes ${TODAY}` }], `${size}: Official sends no backend (Claude)`);
   for (const [id, label] of [['deepseek', 'DeepSeek'], ['glm', 'GLM']]) {
     await t.openDialog('release-notes');
     await t.press(chip(id));
@@ -146,7 +147,7 @@ async function chipChecks(t) {
     assert.deepEqual(rows[0], { label: 'Claude session', tag: label, note: `Claude Code through the ${label} API` }, `${size}: the Claude row under ${label}`);
     assert.equal(rows[1].tag, '', `${size}: New Terminal has no tag`);
     if (id === 'glm') await shot(page, `${size}-2-glm.png`);
-    await t.created(() => t.press(t.rowOf('Claude session').first()), ['/api/tasks/1/terminals', { agent: 'claude', backend: id }], `${size}: Claude on ${label}`);
+    await t.created(() => t.press(t.rowOf('Claude session').first()), ['/api/tasks/1/terminals', { agent: 'claude', backend: id, title: `release-notes ${TODAY}` }], `${size}: Claude on ${label}`);
     await t.openDialog('release-notes');
     assert.deepEqual(await t.checked(), [id], `${size}: the chip of the last create is remembered`);
     await t.closeDialog();
@@ -154,12 +155,12 @@ async function chipChecks(t) {
   // A plain terminal never carries a backend, whatever chip is chosen (GLM is the remembered one).
   await t.openDialog('release-notes');
   assert.deepEqual(await t.checked(), ['glm']);
-  await t.created(() => t.press(t.rowOf('New Terminal')), ['/api/tasks/1/terminals', {}], `${size}: a terminal sends no backend`);
+  await t.created(() => t.press(t.rowOf('New Terminal')), ['/api/tasks/1/terminals', { title: `release-notes ${TODAY}` }], `${size}: a terminal sends no backend`);
   assert.equal(await stored(page), 'glm', `${size}: a terminal does not change the remembered chip`);
   // Back to Official: the choice is stored too, so every device follows.
   await t.openDialog('release-notes');
   await t.press(chip('official'));
-  await t.created(() => t.press(t.rowOf('Claude session')), ['/api/tasks/1/terminals', { agent: 'claude' }], `${size}: back on Official`);
+  await t.created(() => t.press(t.rowOf('Claude session')), ['/api/tasks/1/terminals', { agent: 'claude', title: `release-notes ${TODAY}` }], `${size}: back on Official`);
   assert.equal(await stored(page), 'official', `${size}: Official is remembered`);
   // Only looking at a chip does not remember it.
   await t.openDialog('release-notes');
@@ -175,7 +176,7 @@ async function rememberChecks(t) {
   const size = wide ? 'computer' : 'phone';
   await t.openDialog('release-notes');
   await t.press(chip('deepseek'));
-  await t.created(() => t.press(t.rowOf('Claude session')), ['/api/tasks/1/terminals', { agent: 'claude', backend: 'deepseek' }], `${size}: Claude on DeepSeek`);
+  await t.created(() => t.press(t.rowOf('Claude session')), ['/api/tasks/1/terminals', { agent: 'claude', backend: 'deepseek', title: `release-notes ${TODAY}` }], `${size}: Claude on DeepSeek`);
   await page.reload();
   await t.openDialog('release-notes');
   assert.deepEqual(await t.checked(), ['deepseek'], `${size}: the chip is remembered after a reload`);
@@ -234,7 +235,7 @@ async function engineChecks(t) {
   await t.press(chip('glm'));
   await page.waitForFunction(() => !document.querySelector('#h5-new-session #h5-term-menu-actions button').disabled, null, SHORT);
   assert.deepEqual((await state()).map(item => item[0]), [false], `${size}: K02 runs Claude on GLM`);
-  await t.created(() => t.press(t.rowOf('Claude session').first()), ['/api/remote-servers/8/tasks/1/terminals', { agent: 'claude', backend: 'glm' }], `${size}: K02 creates through the proxy with the backend`);
+  await t.created(() => t.press(t.rowOf('Claude session').first()), ['/api/remote-servers/8/tasks/1/terminals', { agent: 'claude', backend: 'glm', title: `Remote 8 ${TODAY}` }], `${size}: K02 creates through the proxy with the backend`);
 }
 
 // No key: the dialog, Cancel and Open settings.
@@ -303,7 +304,7 @@ async function earlierChecks(t) {
   assert.deepEqual(await t.checked(), ['deepseek'], `${size}: Back keeps the chip`);
   await more('Claude session');
   await choices.filter({ hasText: 'Official session' }).waitFor(SHORT);
-  await t.created(() => t.press(choices.first()), ['/api/tasks/1/terminals', { agent: 'claude', backend: 'deepseek' }], `${size}: New Claude session uses the chip`);
+  await t.created(() => t.press(choices.first()), ['/api/tasks/1/terminals', { agent: 'claude', backend: 'deepseek', title: `release-notes ${TODAY}` }], `${size}: New Claude session uses the chip`);
 }
 
 (async () => {

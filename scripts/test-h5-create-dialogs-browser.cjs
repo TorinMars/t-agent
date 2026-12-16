@@ -17,6 +17,7 @@ const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
 const CHOICES = ['Claude session', 'New Terminal', 'Shell notebook'];
 const LOCAL_TASKS = [{ id: 1, title: 'Alpha', status: 'doing' }, { id: 2, title: 'Beta', status: 'doing' }, { id: 3, title: 'Gamma', status: 'doing' }];
+const TODAY = (() => { const now = new Date(); const two = value => String(value).padStart(2, '0'); return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`; })(); // a session made without a name is called "<task> <today>"
 const REMOTE_TASKS = [{ id: 1, title: 'Remote one', status: 'doing' }]; // the same id as Alpha: the id alone does not say which task is meant
 const SHORT = { timeout: 2000 };
 const SHOTS = process.env.SCREENSHOTS || '';
@@ -194,7 +195,7 @@ const CASES = [
     if (!t.wide) assert.equal(await t.sheetOpen(), true, 'the sheet stays open under the dialog');
     await t.press(t.choices.filter({ hasText: 'New Terminal' }));
     await t.gone('after New Terminal'); // the dialog closes once the terminal is made, so the request has been seen
-    assert.deepEqual(t.server.posts, [['/api/tasks/2/terminals', {}]], 'the terminal is made in Beta, not in the task that was shown');
+    assert.deepEqual(t.server.posts, [['/api/tasks/2/terminals', { title: `Beta ${TODAY}` }]], 'the terminal is made in Beta, not in the task that was shown');
     await t.shown('Beta');
     await t.sheetClosed();
   }],
@@ -229,7 +230,7 @@ const CASES = [
     await t.nameField.fill('Fix');
     await t.nameField.press('Enter');
     await t.gone('after Enter in the Claude list');
-    assert.deepEqual(t.server.posts, [['/api/tasks/1/terminals', { agent: 'claude' }], ['/api/tasks/1/terminals', { agent: 'claude', title: 'Fix' }]]);
+    assert.deepEqual(t.server.posts, [['/api/tasks/1/terminals', { agent: 'claude', title: `Alpha ${TODAY}` }], ['/api/tasks/1/terminals', { agent: 'claude', title: 'Fix' }]]);
   }],
   ['Cancel, Escape, the back gesture and a tap beside it close it; nothing is made and a new one starts empty', async t => {
     const sentBefore = await t.page.evaluate(() => window.sent.length);
@@ -273,7 +274,7 @@ const CASES = [
     if (!t.wide) assert.equal(await t.sheetOpen(), true, 'the sheet stays after a failure');
     await t.press(t.choices.filter({ hasText: 'New Terminal' }));
     await t.gone('after the second try');
-    assert.deepEqual(t.server.posts, [['/api/tasks/2/terminals', {}], ['/api/tasks/2/terminals', {}]], 'both tries went to Beta');
+    assert.deepEqual(t.server.posts, [['/api/tasks/2/terminals', { title: `Beta ${TODAY}` }], ['/api/tasks/2/terminals', { title: `Beta ${TODAY}` }]], 'both tries went to Beta');
     await t.sheetClosed();
   }],
   ['"New session" in the empty terminal area opens the dialog for the shown task', async t => {
@@ -292,7 +293,7 @@ const CASES = [
     if (!t.wide) assert.equal(await t.sheetOpen(), false, 'the task sheet is not opened for it');
     await t.press(t.choices.filter({ hasText: 'New Terminal' }));
     await t.gone('after New Terminal');
-    assert.deepEqual(t.server.posts, [['/api/tasks/3/terminals', {}]]);
+    assert.deepEqual(t.server.posts, [['/api/tasks/3/terminals', { title: `Gamma ${TODAY}` }]]);
     await t.page.locator('#h5-empty-new').waitFor({ state: 'detached' });
   }],
   ['keys typed while the dialog is open do not go to the terminal', async t => {

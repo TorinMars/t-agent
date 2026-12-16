@@ -217,7 +217,7 @@ export function NewSessionDialog({ state, ui }) {
             <DialogContentText id="h5-new-session-task" variant="body2" translate="no">{view.taskTitle}</DialogContentText>
             {view.service ? <Typography id="h5-new-session-service" variant="caption" component="p" color="text.secondary" translate="no" sx={{ overflowWrap: 'anywhere' }}>{view.service}</Typography> : null}
             <TextField
-              id="h5-new-name-input" key={view.task} name="name" size="small" fullWidth autoFocus={state.input !== 'touch'} defaultValue={view.name} placeholder={t('Name (optional)')} disabled={busy}
+              id="h5-new-name-input" key={view.task} name="name" size="small" fullWidth autoFocus={state.input !== 'touch'} defaultValue={view.name} placeholder={view.defaultName || t('Name (optional)')} disabled={busy}
               onChange={event => ui.actions.menuName(event.target.value)} onKeyDown={fieldKey} sx={{ mt: 2 }}
               slotProps={{ htmlInput: {
                 maxLength: 40, enterKeyHint: 'go', autoCapitalize: 'off', spellCheck: false, 'aria-label': t('Name (optional)'),

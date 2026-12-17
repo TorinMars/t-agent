@@ -11,6 +11,7 @@ import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
 import local.tagent.android.core.MusicLibrary
 import local.tagent.android.core.MusicPlaylists
+import local.tagent.android.core.Picked
 import local.tagent.android.core.Song
 import java.text.Collator
 
@@ -37,6 +38,7 @@ class MusicSongsActivity : MusicScreen() {
     private lateinit var toolbar: MaterialToolbar
     private lateinit var list: RecyclerView
     private lateinit var adapter: MusicAdapter
+    private lateinit var batch: MusicBatch
     private lateinit var kind: String
     private var key = ""
 
@@ -56,6 +58,9 @@ class MusicSongsActivity : MusicScreen() {
         list.layoutManager = LinearLayoutManager(this)
         list.adapter = adapter
         if (editable) MusicDrag.attach(list, adapter, ::moved)
+        (list.itemAnimator as? androidx.recyclerview.widget.SimpleItemAnimator)?.supportsChangeAnimations = false
+        batch = MusicBatch(this, adapter, findViewById(R.id.selection_toolbar), if (editable) ::removeMany else null)
+        batch.restore(savedInstanceState)
         if (kind == PLAYLIST) {
             toolbar.inflateMenu(R.menu.music_playlist)
             toolbar.setOnMenuItemClickListener { item ->
@@ -72,6 +77,11 @@ class MusicSongsActivity : MusicScreen() {
             if (playable.isNotEmpty()) withPlayback { it.play(playable, playable.indices.random(), shuffle = true) }
         }
         attachMiniPlayer(findViewById(R.id.music_mini_slot))
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        batch.save(outState)
     }
 
     private val editable get() = kind == PLAYLIST || kind == FAVOURITES
@@ -146,16 +156,19 @@ class MusicSongsActivity : MusicScreen() {
         adapter.submit(entries.map { entry ->
             val song = entry.song
             if (song == null) {
-                MusicRow("missing:${entry.index}", entry.title, getString(R.string.music_not_on_phone), missing = true, draggable = editable, more = editable, payload = entry)
+                MusicRow("missing:${entry.index}", entry.title, getString(R.string.music_not_on_phone), missing = true, draggable = editable, more = editable, payload = entry,
+                    pick = Picked(null, entry.index),
+                )
             } else {
                 MusicRow(
                     "song:${entry.index}:${song.id}", song.title,
                     listOf(song.artist.ifEmpty { getString(R.string.music_unknown_artist) }, if (kind == ALBUM) "" else song.album).filter { it.isNotEmpty() }.joinToString(" · "),
                     trailing = if (song.durationMs > 0) MusicLibrary.formatTime(song.durationMs) else "",
-                    cover = song, current = song.id == current, draggable = editable, more = true, payload = entry,
+                    cover = song, current = song.id == current, draggable = editable, more = true, payload = entry, pick = Picked(song, entry.index),
                 )
             }
         })
+        batch.sync()
     }
 
     private fun open(row: MusicRow, position: Int) {
@@ -183,6 +196,23 @@ class MusicSongsActivity : MusicScreen() {
 
     private fun removeAt(index: Int) {
         MusicPlaylistStore.change(this) { if (kind == FAVOURITES) MusicPlaylists.removeFavourite(it, index) else MusicPlaylists.remove(it, key, index) }
+    }
+
+    /** "Remove from this list" for the ticked entries: one change, and its Undo puts them back where they were. */
+    private fun removeMany(indices: Set<Int>): (() -> Unit)? {
+        var removed: List<IndexedValue<local.tagent.android.core.SongRef>> = emptyList()
+        MusicPlaylistStore.change(this) { book ->
+            val result = if (kind == FAVOURITES) MusicPlaylists.removeFavourites(book, indices) else MusicPlaylists.removeSongs(book, key, indices)
+            removed = result.removed
+            result.book
+        }
+        if (removed.isEmpty()) return null
+        val app = applicationContext
+        val list = key
+        val taken = removed
+        return {
+            MusicPlaylistStore.change(app) { if (kind == FAVOURITES) MusicPlaylists.restoreFavourites(it, taken) else MusicPlaylists.restoreSongs(it, list, taken) }
+        }
     }
 
     private fun moved(from: Int, to: Int) {

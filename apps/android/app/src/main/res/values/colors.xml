@@ -26,5 +26,8 @@
     <color name="fan_ball">#5F6B7A</color>
     <!-- T-Music: the background of a song without a cover (the 8 dp dark surface overlay of MD2) and of its launcher icon. -->
     <color name="music_cover_empty">#2C2C2C</color>
+    <!-- T-Music, selecting songs: a ticked row (the primary colour at 12 percent) and the contextual bar (the surface with a little primary, so it reads as another bar). -->
+    <color name="music_row_selected">#1F90CAF9</color>
+    <color name="music_selection_bar">#2A3239</color>
     <color name="music_launcher_background">#1E2230</color>
 </resources>

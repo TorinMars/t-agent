@@ -171,4 +171,87 @@ class MusicPlaylistsTest {
         assertEquals("a new playlist gets a new id", "p1", merged.playlists[2].id)
         assertEquals("importing twice adds nothing", merged.copy(playlists = merged.playlists), MusicPlaylists.merge(merged, theirs.copy(playlists = theirs.playlists.take(1)), ::newId))
     }
+
+    // ---- Batches ("Selecting songs" in docs/design/android-music.md) ----
+
+    private fun bookWith(vararg ids: Long): PlaylistBook =
+        MusicPlaylists.add(MusicPlaylists.create(PlaylistBook.EMPTY, "Mix", "a"), "a", ids.map { song(it) })
+
+    @Test
+    fun batchAddKeepsTheOrderOfTheListAndSkipsWhatIsThere() {
+        val book = bookWith(2, 5)
+        val result = MusicPlaylists.addSongs(book, "a", listOf(song(9), song(2), song(1), song(9), song(7)))
+        assertEquals("the order given, after what was there", listOf(2L, 5L, 9L, 1L, 7L), result.book.playlists[0].songs.map { it.id })
+        assertEquals(listOf(9L, 1L, 7L), result.added.map { it.id })
+        assertEquals("one song already there and one that came twice", 2, result.alreadyThere)
+        val again = MusicPlaylists.addSongs(result.book, "a", listOf(song(1), song(9)))
+        assertTrue(again.added.isEmpty())
+        assertEquals(2, again.alreadyThere)
+        assertEquals("nothing to add: the same book", result.book, again.book)
+        val missing = MusicPlaylists.addSongs(book, "nope", listOf(song(1)))
+        assertEquals(book, missing.book)
+        assertTrue(missing.added.isEmpty())
+    }
+
+    @Test
+    fun batchAddStopsAtTheLimit() {
+        var book = MusicPlaylists.create(PlaylistBook.EMPTY, "Big", "a")
+        book = book.copy(playlists = listOf(book.playlists[0].copy(songs = (1..MusicPlaylists.MAX_SONGS - 1).map { SongRef(it.toLong(), "p$it", 1) })))
+        val result = MusicPlaylists.addSongs(book, "a", listOf(song(900_001), song(900_002)))
+        assertEquals(listOf(900_001L), result.added.map { it.id })
+        assertEquals(MusicPlaylists.MAX_SONGS, result.book.playlists[0].songs.size)
+    }
+
+    @Test
+    fun undoOfABatchAddTakesOutOnlyWhatItAdded() {
+        val book = bookWith(2, 5)
+        val result = MusicPlaylists.addSongs(book, "a", listOf(song(9), song(2), song(1)))
+        assertEquals("back to the start", book, MusicPlaylists.undoAddSongs(result.book, "a", result.added))
+        val later = MusicPlaylists.add(result.book, "a", listOf(song(40)))
+        assertEquals("a song put in since stays", listOf(2L, 5L, 40L), MusicPlaylists.undoAddSongs(later, "a", result.added).playlists[0].songs.map { it.id })
+        val made = MusicPlaylists.addSongs(MusicPlaylists.create(PlaylistBook.EMPTY, "New", "n"), "n", listOf(song(1), song(2)))
+        assertTrue("a playlist made for the batch goes with it", MusicPlaylists.undoAddSongs(made.book, "n", made.added, dropIfEmpty = true).playlists.isEmpty())
+        assertEquals(1, MusicPlaylists.undoAddSongs(made.book, "n", made.added).playlists.size)
+        val kept = MusicPlaylists.add(made.book, "n", listOf(song(3)))
+        assertEquals("not empty: the playlist stays", listOf(3L), MusicPlaylists.undoAddSongs(kept, "n", made.added, dropIfEmpty = true).playlists[0].songs.map { it.id })
+    }
+
+    @Test
+    fun theBatchFileStaysValid() {
+        val result = MusicPlaylists.addSongs(bookWith(1), "a", listOf(song(2, title = qingTian), song(3)))
+        val round = MusicPlaylists.decode(MusicPlaylists.encode(result.book))
+        assertEquals(result.book, round)
+        // An exported file does not trust ids, but keeps paths, sizes and the order.
+        val imported = MusicPlaylists.importText(MusicPlaylists.exportText(result.book, 0))
+        assertEquals(result.book.playlists[0].songs.map { it.path }, imported.playlists[0].songs.map { it.path })
+    }
+
+    @Test
+    fun batchFavouritesGoToTheTopInListOrder() {
+        var book = MusicPlaylists.setFavourite(PlaylistBook.EMPTY, song(5), true)
+        val result = MusicPlaylists.addFavourites(book, listOf(song(1), song(5), song(2), song(99, path = "Music/5.mp3", size = 1005)))
+        assertEquals(listOf(1L, 2L, 5L), result.book.favourites.map { it.id })
+        assertEquals(listOf(1L, 2L), result.added.map { it.id })
+        assertEquals("the favourite itself and the same file under another id", 2, result.alreadyThere)
+        book = MusicPlaylists.undoAddFavourites(result.book, result.added)
+        assertEquals(listOf(5L), book.favourites.map { it.id })
+        assertEquals(book, MusicPlaylists.addFavourites(book, listOf(song(5))).book)
+    }
+
+    @Test
+    fun batchRemovalAndItsUndo() {
+        val book = bookWith(1, 2, 3, 4, 5)
+        val gone = MusicPlaylists.removeSongs(book, "a", setOf(0, 2, 4))
+        assertEquals(listOf(2L, 4L), gone.book.playlists[0].songs.map { it.id })
+        assertEquals(listOf(0, 2, 4), gone.removed.map { it.index })
+        assertEquals("every song back at its place", book, MusicPlaylists.restoreSongs(gone.book, "a", gone.removed))
+        val moved = MusicPlaylists.add(gone.book, "a", listOf(song(8)))
+        assertEquals(listOf(1L, 2L, 3L, 4L, 5L, 8L), MusicPlaylists.restoreSongs(moved, "a", gone.removed).playlists[0].songs.map { it.id })
+        assertEquals("nothing at those places: nothing changes", book, MusicPlaylists.removeSongs(book, "a", setOf(9)).book)
+        var withFavourites = book
+        for (id in listOf(1L, 2L, 3L)) withFavourites = MusicPlaylists.setFavourite(withFavourites, song(id), true)
+        val off = MusicPlaylists.removeFavourites(withFavourites, setOf(0, 1))
+        assertEquals(listOf(1L), off.book.favourites.map { it.id })
+        assertEquals(withFavourites, MusicPlaylists.restoreFavourites(off.book, off.removed))
+    }
 }

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- T-Music: a row's checkbox while songs are being selected, ticked (MD2 checkbox: the 18 dp box filled with the primary colour and a tick in the colour on it). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="@color/primary"
+        android:pathData="M6,3h12a3,3 0,0 1,3 3v12a3,3 0,0 1,-3 3H6a3,3 0,0 1,-3 -3V6a3,3 0,0 1,3 -3z" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M7.5,12.5l3,3l6,-7"
+        android:strokeColor="@color/on_primary"
+        android:strokeWidth="2" />
+</vector>

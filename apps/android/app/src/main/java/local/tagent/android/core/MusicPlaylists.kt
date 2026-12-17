@@ -82,6 +82,106 @@ object MusicPlaylists {
             list.copy(songs = (list.songs + added).take(MAX_SONGS))
         })
 
+    // ---- Batches: the songs ticked in a list ("Selecting songs" in docs/design/android-music.md). One change of the book, so one write. ----
+
+    /** What a batch add did: the [book] after it, the [added] references (in the order shown, as they were appended) and how many songs were [alreadyThere]. */
+    class BatchAdd(val book: PlaylistBook, val added: List<SongRef>, val alreadyThere: Int)
+
+    /**
+     * Adds [songs] at the end of a playlist, in the order given, by the same rule as [add] without repeats: a song already in the playlist (by id) is skipped
+     * and counted in [BatchAdd.alreadyThere], and so is a song that comes twice in [songs]. The playlist holds at most [MAX_SONGS]; songs past that are not added.
+     * A playlist that does not exist adds nothing.
+     */
+    fun addSongs(book: PlaylistBook, id: String, songs: List<Song>): BatchAdd {
+        val list = book.playlists.firstOrNull { it.id == id } ?: return BatchAdd(book, emptyList(), 0)
+        val have = list.songs.map { it.id }.toHashSet()
+        var already = 0
+        val fresh = ArrayList<SongRef>()
+        for (song in songs) {
+            if (have.add(song.id)) fresh.add(SongRef.of(song)) else already++
+        }
+        val added = fresh.take((MAX_SONGS - list.songs.size).coerceAtLeast(0))
+        if (added.isEmpty()) return BatchAdd(book, added, already)
+        return BatchAdd(book.copy(playlists = book.playlists.map { if (it.id == id) it.copy(songs = it.songs + added) else it }), added, already)
+    }
+
+    /**
+     * Undo of [addSongs]: takes the [added] references out of the playlist again (the last copy of each), and the playlist too when it was made for this batch
+     * ([dropIfEmpty]) and is empty now. Songs that were put in since, or moved, stay.
+     */
+    fun undoAddSongs(book: PlaylistBook, id: String, added: List<SongRef>, dropIfEmpty: Boolean = false): PlaylistBook {
+        val updated = book.copy(playlists = book.playlists.map { if (it.id == id) it.copy(songs = withoutRefs(it.songs, added, fromEnd = true)) else it })
+        return if (dropIfEmpty && updated.playlists.firstOrNull { it.id == id }?.songs?.isEmpty() == true) delete(updated, id) else updated
+    }
+
+    /** What a batch add to the favourites did: the [added] references (the songs that were not favourites yet, in the order shown) and the count already there. */
+    class BatchFavourites(val book: PlaylistBook, val added: List<SongRef>, val alreadyThere: Int)
+
+    /** Makes the songs favourites; those that are already favourites stay where they are, the new ones go to the top in the order shown. */
+    fun addFavourites(book: PlaylistBook, songs: List<Song>): BatchFavourites {
+        val fresh = ArrayList<SongRef>()
+        var already = 0
+        for (song in songs) {
+            if (isFavourite(book, song) || fresh.any { matches(it, song) }) already++ else fresh.add(SongRef.of(song))
+        }
+        val added = fresh.take(MAX_SONGS)
+        if (added.isEmpty()) return BatchFavourites(book, added, already)
+        return BatchFavourites(book.copy(favourites = (added + book.favourites).take(MAX_SONGS)), added, already)
+    }
+
+    /** Undo of [addFavourites]. */
+    fun undoAddFavourites(book: PlaylistBook, added: List<SongRef>): PlaylistBook =
+        book.copy(favourites = withoutRefs(book.favourites, added, fromEnd = false))
+
+    /** A batch removal: the [book] after it and what went, each reference with the place it had ([restoreSongs] and [restoreFavourites] put them back). */
+    class BatchRemoval(val book: PlaylistBook, val removed: List<IndexedValue<SongRef>>)
+
+    /** Takes the songs at [indices] out of a playlist in one change. */
+    fun removeSongs(book: PlaylistBook, id: String, indices: Set<Int>): BatchRemoval {
+        val list = book.playlists.firstOrNull { it.id == id } ?: return BatchRemoval(book, emptyList())
+        val (kept, removed) = splitAt(list.songs, indices)
+        if (removed.isEmpty()) return BatchRemoval(book, removed)
+        return BatchRemoval(book.copy(playlists = book.playlists.map { if (it.id == id) it.copy(songs = kept) else it }), removed)
+    }
+
+    /** Puts what [removeSongs] took back at the places it had. */
+    fun restoreSongs(book: PlaylistBook, id: String, removed: List<IndexedValue<SongRef>>): PlaylistBook =
+        book.copy(playlists = book.playlists.map { if (it.id == id) it.copy(songs = reinsert(it.songs, removed).take(MAX_SONGS)) else it })
+
+    /** Takes the favourites at [indices] out in one change. */
+    fun removeFavourites(book: PlaylistBook, indices: Set<Int>): BatchRemoval {
+        val (kept, removed) = splitAt(book.favourites, indices)
+        return if (removed.isEmpty()) BatchRemoval(book, removed) else BatchRemoval(book.copy(favourites = kept), removed)
+    }
+
+    /** Puts what [removeFavourites] took back at the places it had. */
+    fun restoreFavourites(book: PlaylistBook, removed: List<IndexedValue<SongRef>>): PlaylistBook =
+        book.copy(favourites = reinsert(book.favourites, removed).take(MAX_SONGS))
+
+    private fun splitAt(songs: List<SongRef>, indices: Set<Int>): Pair<List<SongRef>, List<IndexedValue<SongRef>>> {
+        val removed = songs.withIndex().filter { it.index in indices }
+        return songs.filterIndexed { i, _ -> i !in indices } to removed
+    }
+
+    /** [removed] in ascending order of place goes back: each at its old place, or at the end when the list is shorter now. */
+    private fun reinsert(songs: List<SongRef>, removed: List<IndexedValue<SongRef>>): List<SongRef> {
+        val out = songs.toMutableList()
+        for (item in removed.sortedBy { it.index }) out.add(item.index.coerceAtMost(out.size), item.value)
+        return out
+    }
+
+    /** [songs] without one copy of each of [refs] (the last copies when [fromEnd], else the first). */
+    private fun withoutRefs(songs: List<SongRef>, refs: List<SongRef>, fromEnd: Boolean): List<SongRef> {
+        val pending = refs.toMutableList()
+        val walk = if (fromEnd) songs.asReversed() else songs
+        val kept = walk.filter { ref ->
+            val at = pending.indexOf(ref)
+            if (at >= 0) pending.removeAt(at)
+            at < 0
+        }
+        return if (fromEnd) kept.asReversed() else kept
+    }
+
     fun remove(book: PlaylistBook, id: String, index: Int): PlaylistBook = book.copy(playlists = book.playlists.map { list ->
         if (list.id != id || index !in list.songs.indices) list else list.copy(songs = list.songs.filterIndexed { i, _ -> i != index })
     })

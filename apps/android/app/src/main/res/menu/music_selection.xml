@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The contextual bar of a song list while songs are selected (MD2 contextual action bar): Select all and Add to playlist on the bar, the rest in the overflow. -->
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <item
+        android:id="@+id/music_sel_select_all"
+        android:icon="@drawable/ic_music_select_all"
+        android:title="@string/music_select_all"
+        app:showAsAction="ifRoom" />
+    <item
+        android:id="@+id/music_sel_add_to_playlist"
+        android:icon="@drawable/ic_music_playlist_add"
+        android:title="@string/music_add_to_playlist_title"
+        app:showAsAction="always" />
+    <item
+        android:id="@+id/music_sel_play_next"
+        android:title="@string/music_play_next"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/music_sel_add_to_queue"
+        android:title="@string/music_add_to_queue"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/music_sel_favourite"
+        android:title="@string/music_add_to_favourites"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/music_sel_remove"
+        android:title="@string/music_remove_from_playlist"
+        app:showAsAction="never" />
+</menu>

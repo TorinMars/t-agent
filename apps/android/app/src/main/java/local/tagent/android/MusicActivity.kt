@@ -13,6 +13,7 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.tabs.TabLayout
 import local.tagent.android.core.MusicLibrary
+import local.tagent.android.core.Picked
 import local.tagent.android.core.Song
 import local.tagent.android.core.SongSort
 import local.tagent.android.core.TextOrder
@@ -31,6 +32,7 @@ class MusicActivity : MusicScreen() {
     private lateinit var list: RecyclerView
     private lateinit var empty: View
     private lateinit var adapter: MusicAdapter
+    private lateinit var batch: MusicBatch
     private var tab = Tab.SONGS
     private var query = ""
     private var searchView: SearchView? = null
@@ -78,6 +80,9 @@ class MusicActivity : MusicScreen() {
         adapter = MusicAdapter(onClick = ::open, onMore = ::more)
         list.layoutManager = LinearLayoutManager(this)
         list.adapter = adapter
+        (list.itemAnimator as? androidx.recyclerview.widget.SimpleItemAnimator)?.supportsChangeAnimations = false
+        batch = MusicBatch(this, adapter, findViewById(R.id.selection_toolbar))
+        batch.restore(savedInstanceState)
         setUpMenu()
         attachMiniPlayer(findViewById(R.id.music_mini_slot))
         findViewById<MaterialButton>(R.id.music_empty_action).setOnClickListener { allowAccess() }
@@ -86,6 +91,7 @@ class MusicActivity : MusicScreen() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString("tab", tab.name)
+        batch.save(outState)
     }
 
     override fun onStart() {
@@ -211,6 +217,7 @@ class MusicActivity : MusicScreen() {
         if (!::adapter.isInitialized) return
         if (!MusicPermission.granted(this)) {
             showEmpty(getString(R.string.music_empty_permission), getString(R.string.music_allow_access))
+            batch.exit()
             return
         }
         val loaded = MusicLibrarySource.songs
@@ -222,10 +229,16 @@ class MusicActivity : MusicScreen() {
         val current = playback?.currentSong?.id
         if (query.isNotBlank()) {
             val found = MusicLibrary.search(songs, query, order)
-            if (found.isEmpty()) return showEmpty(getString(R.string.music_no_results, query.trim()), null)
+            if (found.isEmpty()) {
+                batch.exit()
+                return showEmpty(getString(R.string.music_no_results, query.trim()), null)
+            }
             return showRows(found.mapIndexed { index, song -> songRow(song, index, found, current) })
         }
-        if (songs.isEmpty() && tab != Tab.PLAYLISTS) return showEmpty(getString(R.string.music_empty_library), null)
+        if (songs.isEmpty() && tab != Tab.PLAYLISTS) {
+            batch.exit()
+            return showEmpty(getString(R.string.music_empty_library), null)
+        }
         val rows = when (tab) {
             Tab.SONGS -> {
                 val sorted = MusicLibrary.sortSongs(songs, settings.sort, order)
@@ -276,13 +289,14 @@ class MusicActivity : MusicScreen() {
         "song:${song.id}", song.title,
         listOf(song.artist.ifEmpty { getString(R.string.music_unknown_artist) }, song.album).filter { it.isNotEmpty() }.joinToString(" · "),
         trailing = if (song.durationMs > 0) MusicLibrary.formatTime(song.durationMs) else "",
-        cover = song, current = song.id == current, more = true, payload = SongAt(all, index),
+        cover = song, current = song.id == current, more = true, payload = SongAt(all, index), pick = Picked(song, index),
     )
 
     private fun showRows(rows: List<MusicRow>) {
         empty.visibility = View.GONE
         list.visibility = View.VISIBLE
         adapter.submit(rows)
+        batch.sync()
     }
 
     private fun showEmpty(text: String, action: String?) {

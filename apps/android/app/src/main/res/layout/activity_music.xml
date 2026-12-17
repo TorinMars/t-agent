@@ -8,15 +8,32 @@
     android:background="@color/background"
     android:orientation="vertical">
 
-    <com.google.android.material.appbar.MaterialToolbar
-        android:id="@+id/toolbar"
+    <FrameLayout
         android:layout_width="match_parent"
-        android:layout_height="?attr/actionBarSize"
-        android:background="@color/surface"
-        app:navigationContentDescription="@string/scan_back"
-        app:navigationIcon="@drawable/ic_arrow_back"
-        app:title="@string/music_app_name"
-        app:titleTextColor="@color/on_surface" />
+        android:layout_height="wrap_content">
+
+        <com.google.android.material.appbar.MaterialToolbar
+            android:id="@+id/toolbar"
+            android:layout_width="match_parent"
+            android:layout_height="?attr/actionBarSize"
+            android:background="@color/surface"
+            app:navigationContentDescription="@string/scan_back"
+            app:navigationIcon="@drawable/ic_arrow_back"
+            app:title="@string/music_app_name"
+            app:titleTextColor="@color/on_surface" />
+
+        <!-- The contextual bar while songs are selected (MusicBatch): over the top app bar. -->
+        <com.google.android.material.appbar.MaterialToolbar
+            android:id="@+id/selection_toolbar"
+            android:layout_width="match_parent"
+            android:layout_height="?attr/actionBarSize"
+            android:background="@color/music_selection_bar"
+            android:elevation="4dp"
+            android:visibility="gone"
+            app:navigationContentDescription="@string/music_selection_close"
+            app:navigationIcon="@drawable/ic_music_close"
+            app:titleTextColor="@color/on_surface" />
+    </FrameLayout>
 
     <com.google.android.material.tabs.TabLayout
         android:id="@+id/music_tabs"

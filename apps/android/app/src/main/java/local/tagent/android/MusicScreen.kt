@@ -21,6 +21,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.android.material.progressindicator.LinearProgressIndicator
+import com.google.android.material.snackbar.Snackbar
 import com.google.common.util.concurrent.ListenableFuture
 import local.tagent.android.core.EngineStore
 import local.tagent.android.core.LockPolicy
@@ -198,6 +199,18 @@ abstract class MusicScreen : AppCompatActivity() {
         main.removeCallbacks(tick)
         val current = playback ?: return
         if (current.isPlaying && !isFinishing) main.postDelayed(tick, tickMs)
+    }
+
+    /**
+     * A line at the bottom of the screen above the mini player (MD2 snackbar), with Undo when [undo] is given: a recoverable action runs at once and says
+     * so ("Deleting and undo" in docs/design/deleting-and-undo.md), never asks first.
+     */
+    fun say(text: CharSequence, undo: (() -> Unit)? = null) {
+        val root = findViewById<View>(R.id.music_root) ?: return
+        val snack = Snackbar.make(root, text, if (undo != null) Snackbar.LENGTH_LONG else Snackbar.LENGTH_SHORT)
+        if (undo != null) snack.setAction(R.string.music_undo) { undo() }
+        findViewById<View>(R.id.music_mini_slot)?.let { snack.setAnchorView(it) }
+        snack.show()
     }
 
     // ---- The mini player ----

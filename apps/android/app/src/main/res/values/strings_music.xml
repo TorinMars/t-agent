@@ -95,6 +95,48 @@
     <string name="music_detail_added">Added: %1$s</string>
     <string name="music_drag">Drag to reorder</string>
 
+    <!-- Selecting songs in a list (the contextual bar and its actions) -->
+    <string name="music_selection_close">Stop selecting</string>
+    <string name="music_select_all">Select all</string>
+    <string name="music_add_to_favourites">Add to favourites</string>
+    <string name="music_row_selected">Selected</string>
+    <string name="music_row_not_selected">Not selected</string>
+    <string name="music_undo">Undo</string>
+    <plurals name="music_selected">
+        <item quantity="one">%1$d selected</item>
+        <item quantity="other">%1$d selected</item>
+    </plurals>
+    <plurals name="music_batch_added_to">
+        <item quantity="one">Added %1$d song to %2$s</item>
+        <item quantity="other">Added %1$d songs to %2$s</item>
+    </plurals>
+    <string name="music_batch_nothing_added">Nothing added to %1$s</string>
+    <plurals name="music_batch_already">
+        <item quantity="one">%1$d already in the playlist</item>
+        <item quantity="other">%1$d already in the playlist</item>
+    </plurals>
+    <plurals name="music_batch_already_favourites">
+        <item quantity="one">%1$d already a favourite</item>
+        <item quantity="other">%1$d already favourites</item>
+    </plurals>
+    <plurals name="music_batch_not_on_phone">
+        <item quantity="one">%1$d not on this phone</item>
+        <item quantity="other">%1$d not on this phone</item>
+    </plurals>
+    <plurals name="music_batch_play_next">
+        <item quantity="one">%1$d song will play next</item>
+        <item quantity="other">%1$d songs will play next</item>
+    </plurals>
+    <plurals name="music_batch_to_queue">
+        <item quantity="one">Added %1$d song to the queue</item>
+        <item quantity="other">Added %1$d songs to the queue</item>
+    </plurals>
+    <plurals name="music_batch_removed">
+        <item quantity="one">Removed %1$d song from this list</item>
+        <item quantity="other">Removed %1$d songs from this list</item>
+    </plurals>
+    <string name="music_batch_none_here">None of the selected songs is on this phone.</string>
+
     <!-- Now playing -->
     <string name="music_now_playing">Now playing</string>
     <string name="music_nothing_playing">Nothing is playing</string>

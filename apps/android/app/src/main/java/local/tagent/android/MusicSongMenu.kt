@@ -86,16 +86,61 @@ object MusicSongMenu {
 
     /** The dialog that names a new playlist; [made] gets its id. */
     fun newPlaylist(screen: MusicScreen, made: (String) -> Unit = {}) {
+        askPlaylistName(screen) { value ->
+            val id = MusicPlaylistStore.newId()
+            MusicPlaylistStore.change(screen) { MusicPlaylists.create(it, value, id) }
+            made(id)
+        }
+    }
+
+    /** The dialog that asks for a new playlist's name; [named] gets what was typed once it passed the check, and the dialog closes. */
+    private fun askPlaylistName(screen: MusicScreen, named: (String) -> Unit) {
         TextDialog.show(
             screen, R.string.music_new_playlist, R.string.music_playlist_name, "", R.string.music_create,
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES,
             check = { if (MusicPlaylists.cleanName(it) == null) screen.getString(R.string.music_playlist_name_needed) else null },
         ) { value, finish ->
-            val id = MusicPlaylistStore.newId()
-            MusicPlaylistStore.change(screen) { MusicPlaylists.create(it, value, id) }
             finish(null)
-            made(id)
+            named(value)
         }
+    }
+
+    /**
+     * "Add to playlist" for the songs ticked in a list ("Selecting songs" in docs/design/android-music.md): the same picker as one song's, with New playlist
+     * first (it asks for a name, then makes the playlist and adds the songs in one change). [missing] is how many ticked entries are not on this phone and
+     * were left out. [added] runs once the songs are in, so the screen can end its selection; Cancel leaves the selection as it is.
+     */
+    fun addBatchToPlaylist(screen: MusicScreen, songs: List<Song>, missing: Int, added: () -> Unit) {
+        val book = MusicPlaylistStore.book(screen)
+        val names = listOf(screen.getString(R.string.music_new_playlist)) + book.playlists.map { it.name }
+        MaterialAlertDialogBuilder(screen)
+            .setTitle(R.string.music_add_to_playlist_title)
+            .setItems(names.toTypedArray()) { _, which ->
+                if (which == 0) {
+                    askPlaylistName(screen) { name -> addBatch(screen, MusicPlaylistStore.newId(), name, songs, missing, added) }
+                } else {
+                    addBatch(screen, book.playlists[which - 1].id, null, songs, missing, added)
+                }
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    /** One change of the playlists: the songs go in (and the playlist is made first when [newName] is given), so one write and never half a batch. */
+    private fun addBatch(screen: MusicScreen, id: String, newName: String?, songs: List<Song>, missing: Int, added: () -> Unit) {
+        var result: MusicPlaylists.BatchAdd? = null
+        MusicPlaylistStore.change(screen) { book ->
+            val base = if (newName != null) MusicPlaylists.create(book, newName, id) else book
+            MusicPlaylists.addSongs(base, id, songs).also { result = it }.book
+        }
+        val outcome = result ?: return
+        val name = MusicPlaylistStore.book(screen).playlists.firstOrNull { it.id == id }?.name ?: newName.orEmpty()
+        val app = screen.applicationContext
+        val undo: (() -> Unit)? = if (outcome.added.isEmpty()) null else ({
+            MusicPlaylistStore.change(app) { MusicPlaylists.undoAddSongs(it, id, outcome.added, dropIfEmpty = newName != null) }
+        })
+        screen.say(MusicBatch.addedText(screen, outcome.added.size, outcome.alreadyThere, missing, name), undo)
+        added()
     }
 
     fun renamePlaylist(screen: MusicScreen, id: String) {

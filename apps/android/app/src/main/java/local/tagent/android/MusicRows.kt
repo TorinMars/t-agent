@@ -11,11 +11,16 @@ import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.RecyclerView
+import androidx.core.view.AccessibilityDelegateCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
+import local.tagent.android.core.Picked
 import local.tagent.android.core.Song
 
 /**
  * One row of a T-Music list (MD2 list: a 48 dp cover or a 24 dp icon, a title, a second line, a trailing text and a more button; a drag handle in lists the
- * person can reorder). [payload] is what a tap acts on (a song with its place, an album, an artist, a playlist).
+ * person can reorder). [payload] is what a tap acts on (a song with its place, an album, an artist, a playlist). [pick] is set on the rows of songs that can
+ * be ticked ("Selecting songs" in docs/design/android-music.md): the song (null when it is not on this phone) and its place in the list.
  */
 data class MusicRow(
     val key: String,
@@ -30,6 +35,7 @@ data class MusicRow(
     val draggable: Boolean = false,
     val more: Boolean = false,
     val payload: Any? = null,
+    val pick: Picked? = null,
 )
 
 class MusicAdapter(
@@ -41,6 +47,25 @@ class MusicAdapter(
 
     /** Set by [MusicDrag]: a touch on a row's handle starts dragging it. */
     var startDrag: ((RecyclerView.ViewHolder) -> Unit)? = null
+
+    /** The keys of the ticked rows while songs are being selected; null when they are not (rows show their drag handle and more button, not a checkbox). */
+    var selected: Set<String>? = null
+        private set
+
+    /** A long press on a row that can be ticked, and a tap on one while selecting. */
+    var onSelect: ((MusicRow) -> Unit)? = null
+
+    /** Starts, changes or ends the selection: rows whose tick changed are drawn again, all of them when the mode starts or ends. */
+    @SuppressLint("NotifyDataSetChanged")
+    fun setSelection(keys: Set<String>?) {
+        val old = selected
+        selected = keys
+        if ((old == null) != (keys == null)) {
+            notifyDataSetChanged()
+        } else if (old != null && keys != null) {
+            rows.forEachIndexed { index, row -> if ((row.key in old) != (row.key in keys)) notifyItemChanged(index) }
+        }
+    }
 
     @SuppressLint("NotifyDataSetChanged")
     fun submit(list: List<MusicRow>) {
@@ -77,23 +102,65 @@ class MusicAdapter(
             holder.icon.visibility = View.VISIBLE
             holder.icon.setImageResource(row.icon)
         }
-        holder.more.visibility = if (row.more && onMore != null) View.VISIBLE else View.GONE
+        val selecting = selected != null
+        val ticked = selecting && row.key in selected.orEmpty()
+        val checkable = selecting && row.pick != null
+        holder.check.visibility = if (checkable) View.VISIBLE else View.GONE
+        holder.check.setImageResource(if (ticked) R.drawable.ic_music_check_on else R.drawable.ic_music_check_off)
+        holder.itemView.isActivated = ticked
+        holder.checkable = checkable
+        holder.checked = ticked
+        ViewCompat.setStateDescription(holder.itemView, if (!checkable) null else context.getString(if (ticked) R.string.music_row_selected else R.string.music_row_not_selected))
+        // While selecting, the row's other controls give way to the checkbox: no drag handle, no more button.
+        val showMore = row.more && onMore != null && !selecting
+        holder.more.visibility = if (showMore) View.VISIBLE else View.GONE
         holder.more.setOnClickListener { onMore?.invoke(row, holder.adapterPosition, it) }
-        holder.drag.visibility = if (row.draggable) View.VISIBLE else View.GONE
+        (holder.trailing.layoutParams as ViewGroup.MarginLayoutParams).marginEnd = if (showMore) 0 else (12 * context.resources.displayMetrics.density).toInt()
+        holder.drag.visibility = if (row.draggable && !selecting) View.VISIBLE else View.GONE
         holder.drag.setOnTouchListener { _, event ->
             if (event.actionMasked == MotionEvent.ACTION_DOWN) startDrag?.invoke(holder)
             false
         }
-        holder.itemView.setOnClickListener { holder.adapterPosition.takeIf { it >= 0 }?.let { onClick(rows[it], it) } }
+        holder.itemView.setOnClickListener {
+            val at = holder.adapterPosition
+            if (at < 0) return@setOnClickListener
+            // While selecting, a tap ticks or unticks the row and never plays it.
+            if (selected != null) rows[at].takeIf { it.pick != null }?.let { onSelect?.invoke(it) } else onClick(rows[at], at)
+        }
         holder.itemView.setOnLongClickListener { view ->
             val at = holder.adapterPosition
-            if (at < 0 || !rows[at].more || onMore == null) return@setOnLongClickListener false
-            onMore.invoke(rows[at], at, view)
-            true
+            if (at < 0) return@setOnLongClickListener false
+            val current = rows[at]
+            if (current.pick != null && onSelect != null) {
+                onSelect?.invoke(current)
+                true
+            } else if (selected == null && current.more && onMore != null) {
+                onMore.invoke(current, at, view)
+                true
+            } else {
+                false
+            }
         }
     }
 
     class Holder(view: View) : RecyclerView.ViewHolder(view) {
+        /** What the row says to TalkBack while songs are selected (set by the bind). */
+        var checkable = false
+        var checked = false
+
+        init {
+            ViewCompat.setAccessibilityDelegate(view, object : AccessibilityDelegateCompat() {
+                override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfoCompat) {
+                    super.onInitializeAccessibilityNodeInfo(host, info)
+                    if (checkable) {
+                        info.isCheckable = true
+                        info.isChecked = checked
+                    }
+                }
+            })
+        }
+
+        val check: ImageView = view.findViewById(R.id.music_check)
         val cover: ImageView = view.findViewById<ImageView>(R.id.music_cover).also { it.clipToOutline = true }
         val icon: ImageView = view.findViewById(R.id.music_icon)
         val title: TextView = view.findViewById(R.id.music_title)

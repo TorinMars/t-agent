@@ -91,6 +91,40 @@
     <string name="music_detail_added">添加时间：%1$s</string>
     <string name="music_drag">拖动来排序</string>
 
+    <!-- Selecting songs in a list (the contextual bar and its actions) -->
+    <string name="music_selection_close">退出多选</string>
+    <string name="music_select_all">全选</string>
+    <string name="music_add_to_favourites">添加到收藏</string>
+    <string name="music_row_selected">已选中</string>
+    <string name="music_row_not_selected">未选中</string>
+    <string name="music_undo">撤销</string>
+    <plurals name="music_selected">
+        <item quantity="other">已选择 %1$d 首</item>
+    </plurals>
+    <plurals name="music_batch_added_to">
+        <item quantity="other">已将 %1$d 首歌添加到 %2$s</item>
+    </plurals>
+    <string name="music_batch_nothing_added">没有歌曲添加到 %1$s</string>
+    <plurals name="music_batch_already">
+        <item quantity="other">%1$d 首已在播放列表中</item>
+    </plurals>
+    <plurals name="music_batch_already_favourites">
+        <item quantity="other">%1$d 首已在收藏中</item>
+    </plurals>
+    <plurals name="music_batch_not_on_phone">
+        <item quantity="other">%1$d 首不在这部手机上</item>
+    </plurals>
+    <plurals name="music_batch_play_next">
+        <item quantity="other">%1$d 首歌将在下一首播放</item>
+    </plurals>
+    <plurals name="music_batch_to_queue">
+        <item quantity="other">已将 %1$d 首歌加入播放队列</item>
+    </plurals>
+    <plurals name="music_batch_removed">
+        <item quantity="other">已从这个列表移除 %1$d 首歌</item>
+    </plurals>
+    <string name="music_batch_none_here">所选的歌曲都不在这部手机上。</string>
+
     <!-- Now playing -->
     <string name="music_now_playing">正在播放</string>
     <string name="music_nothing_playing">没有正在播放的内容</string>

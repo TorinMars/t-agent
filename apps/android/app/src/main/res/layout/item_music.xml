@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A row of a T-Music list (MD2 two-line list): a drag handle where the list can be reordered, a 48 dp cover or a 24 dp icon, the title and a second
-     line, a trailing length, and the more button. -->
+<!-- A row of a T-Music list (MD2 two-line list): a checkbox while songs are selected, a drag handle where the list can be reordered, a 48 dp cover or a
+     24 dp icon, the title and a second line, a trailing length, and the more button. A ticked row is activated (music_row_background). -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="?attr/selectableItemBackground"
+    android:background="@drawable/music_row_background"
     android:gravity="center_vertical"
     android:minHeight="72dp"
     android:orientation="horizontal"
@@ -12,6 +12,16 @@
     android:paddingTop="8dp"
     android:paddingEnd="4dp"
     android:paddingBottom="8dp">
+
+    <ImageView
+        android:id="@+id/music_check"
+        android:layout_width="24dp"
+        android:layout_height="48dp"
+        android:layout_marginEnd="16dp"
+        android:importantForAccessibility="no"
+        android:scaleType="center"
+        android:src="@drawable/ic_music_check_off"
+        android:visibility="gone" />
 
     <ImageView
         android:id="@+id/music_drag"

@@ -855,6 +855,140 @@ const CASES = {
     await context.close();
   },
 
+  async 'computer: the topic menu on a right click: path, copies of the branch and downloads'(browser) {
+    const { unzipSync, strFromU8 } = await import('fflate');
+    const { context, page, server } = await openPage(browser, { touch: false });
+    server.make('Menu map', { nodeData: { id: 'r', topic: 'Root', children: [{ id: 'a', topic: 'Chapter 1', children: [{ id: 'a1', topic: 'Section **1.1**', children: [{ id: 'a1x', topic: 'Point', children: [] }] }, { id: 'a2', topic: 'Section 1.2', children: [] }] }, { id: 'b', topic: 'Chapter 2', children: [] }] }, arrows: [], summaries: [], direction: 1 });
+    await openView(page, false);
+    await page.locator('.mm-row-open').first().click();
+    await page.locator('.me-tpc').nth(4).waitFor();
+    await settled(page);
+    // The page is not a secure context here, so the copy goes through the copy command: record what it copies.
+    await page.evaluate(() => { window.copied = []; document.execCommand = () => { window.copied.push(document.activeElement.value); return true; }; });
+    const copied = () => page.evaluate(() => window.copied);
+
+    // A right click on a topic selects it and opens its menu; the system's menu does not.
+    await topicEl(page, 'Section 1.2').click({ button: 'right' });
+    await page.locator('#mm-topic-copy-path').waitFor();
+    check((await selected(page)).join() === 'Section 1.2', `the topic is selected: ${await selected(page)}`);
+    const ids = await page.evaluate(() => [...document.querySelectorAll('.mm-popmenu .mm-menu-item')].map(item => item.id));
+    check(JSON.stringify(ids) === JSON.stringify(['mm-topic-copy-path', 'mm-topic-copy-md', 'mm-topic-copy-txt', 'mm-topic-export-xmind', 'mm-topic-export-md', 'mm-topic-export-opml', 'mm-topic-export-mm', 'mm-topic-export-txt']), `the menu items: ${ids}`);
+    await page.locator('#mm-topic-copy-path').click();
+    await page.locator('#mm-topic-copy-path').waitFor({ state: 'detached' });
+    check(JSON.stringify(await copied()) === JSON.stringify(['Root/Chapter 1/Section 1.2']), `Copy path: ${JSON.stringify(await copied())}`);
+
+    // The path is the text as shown, from the root.
+    await topicEl(page, 'Section 1.1').click({ button: 'right' });
+    await page.locator('#mm-topic-copy-path').click();
+    check((await copied()).at(-1) === 'Root/Chapter 1/Section 1.1', `the path leaves the markdown marks out: ${(await copied()).at(-1)}`);
+    await topicEl(page, 'Root').click({ button: 'right' });
+    await page.locator('#mm-topic-copy-path').click();
+    check((await copied()).at(-1) === 'Root', `the path of the root: ${(await copied()).at(-1)}`);
+
+    // The branch as Markdown and as outline text.
+    await topicEl(page, 'Chapter 1').click({ button: 'right' });
+    await page.locator('#mm-topic-copy-txt').click();
+    check((await copied()).at(-1) === 'Chapter 1\n\tSection **1.1**\n\t\tPoint\n\tSection 1.2', `outline text of the branch: ${JSON.stringify((await copied()).at(-1))}`);
+    await topicEl(page, 'Chapter 1').click({ button: 'right' });
+    await page.locator('#mm-topic-copy-md').click();
+    const md = (await copied()).at(-1);
+    check(md.startsWith('# Chapter 1') && md.includes('Point') && !md.includes('Chapter 2') && !md.includes('Root'), `Markdown of the branch: ${JSON.stringify(md)}`);
+
+    // A download is the branch as a map of its own, named after the topic.
+    await topicEl(page, 'Chapter 1').click({ button: 'right' });
+    const download = page.waitForEvent('download');
+    await page.locator('#mm-topic-export-txt').click();
+    const file = await download;
+    check(file.suggestedFilename() === 'Chapter 1.txt', `the file name: ${file.suggestedFilename()}`);
+    check(fs.readFileSync(await file.path(), 'utf8') === 'Chapter 1\n\tSection **1.1**\n\t\tPoint\n\tSection 1.2', 'the file holds the branch only');
+    await topicEl(page, 'Chapter 2').click({ button: 'right' });
+    const xmindDownload = page.waitForEvent('download');
+    await page.locator('#mm-topic-export-xmind').click();
+    const xmind = await xmindDownload;
+    const content = JSON.parse(strFromU8(unzipSync(new Uint8Array(fs.readFileSync(await xmind.path())))['content.json']));
+    check(xmind.suggestedFilename() === 'Chapter 2.xmind' && content[0].rootTopic.title === 'Chapter 2', `the .xmind of one topic: ${xmind.suggestedFilename()} ${content[0].rootTopic.title}`);
+
+    // The whole-map Export menu is unchanged.
+    await page.locator('#mm-export').click();
+    check(await page.locator('#mm-export-xmind').count() === 1 && await page.locator('#mm-topic-copy-path').count() === 0, 'the Export menu still has the whole map');
+    await page.keyboard.press('Escape');
+
+    // A right drag that starts on a topic moves the map and opens no menu; a right click on empty space opens none either.
+    const rootBox = async () => page.locator('.mm-canvas .me-root .me-tpc').boundingBox();
+    const at = await rootBox();
+    const start = await topicCenter(page, 'Chapter 2');
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down({ button: 'right' });
+    await page.mouse.move(start.x + 90, start.y + 50, { steps: 8 });
+    await page.mouse.up({ button: 'right' });
+    await page.waitForTimeout(200);
+    const now = await rootBox();
+    check(now.x - at.x > 50 && now.y - at.y > 20, `a right drag on a topic moves the map (${JSON.stringify(at)} -> ${JSON.stringify(now)})`);
+    check(await page.locator('#mm-topic-copy-path').count() === 0, 'a right drag opens no menu');
+    // A right click while a topic is edited keeps the system's menu for the text: no topic menu.
+    await topicEl(page, 'Chapter 2').click();
+    await page.keyboard.press('Enter');
+    await page.locator('#input-box').waitFor();
+    await page.locator('#input-box').click({ button: 'right' });
+    check(await page.locator('#mm-topic-copy-path').count() === 0, 'no topic menu on the text being edited');
+    await context.close();
+  },
+
+  async 'phone: the topic menu on a long press'(browser) {
+    const { context, page, server } = await openPage(browser, { touch: true });
+    server.make('Menu map', { nodeData: { id: 'r', topic: 'Root', children: [{ id: 'a', topic: 'Alpha', children: [{ id: 'a1', topic: 'Leaf', children: [] }] }, { id: 'b', topic: 'Beta', children: [] }] }, arrows: [], summaries: [], direction: 1 });
+    await openView(page, true);
+    await page.locator('.mm-row-open').first().tap();
+    await page.locator('.me-tpc').nth(3).waitFor();
+    await settled(page);
+    await page.evaluate(() => { window.copied = []; document.execCommand = () => { window.copied.push(document.activeElement.value); return true; }; });
+    const cdp = await context.newCDPSession(page);
+    const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points });
+    const menuOpen = () => page.locator('.mm-sheet #mm-topic-copy-path').count().then(n => n === 1);
+
+    // A quick tap does not open the menu; it selects as before.
+    let p = await topicCenter(page, 'Leaf');
+    await page.touchscreen.tap(p.x, p.y);
+    await page.waitForTimeout(700);
+    check(!(await menuOpen()), 'a tap opens no menu');
+    check((await selected(page)).join() === 'Leaf', `a tap selects: ${await selected(page)}`);
+
+    // A finger that moves does not open it either (the topic is dragged).
+    p = await topicCenter(page, 'Beta');
+    await touch('touchStart', [p]);
+    for (let i = 1; i <= 6; i += 1) await touch('touchMove', [{ x: p.x + i * 6, y: p.y + i * 6 }]);
+    await page.waitForTimeout(700);
+    await touch('touchEnd', []);
+    check(!(await menuOpen()), 'a moving finger opens no menu');
+    await page.waitForFunction(() => !document.querySelector('.mm-ghost'));
+    await page.locator('#mm-action-fit').tap();
+    await settled(page);
+
+    // A finger held on a topic opens its menu as a sheet and selects the topic; lifting it afterwards edits and toggles nothing.
+    p = await topicCenter(page, 'Alpha');
+    await touch('touchStart', [p]);
+    await page.locator('.mm-sheet #mm-topic-copy-path').waitFor({ timeout: 3000 });
+    await touch('touchEnd', []);
+    await page.waitForTimeout(400);
+    check(await menuOpen(), 'the menu stays open after the finger is lifted');
+    check((await selected(page)).join() === 'Alpha', `the held topic is selected: ${await selected(page)}`);
+    check(!(await editing(page)), 'lifting the finger does not open the editor');
+    check(await page.evaluate(() => document.querySelectorAll('.mm-sheet .mm-menu-item').length) === 8, 'the sheet has the eight entries');
+    await page.locator('#mm-topic-copy-path').tap();
+    await page.locator('.mm-sheet').waitFor({ state: 'detached' });
+    check(JSON.stringify(await page.evaluate(() => window.copied)) === JSON.stringify(['Root/Alpha']), `Copy path: ${JSON.stringify(await page.evaluate(() => window.copied))}`);
+
+    // The topic that is already selected: a long press still opens the menu and does not start editing.
+    p = await topicCenter(page, 'Alpha');
+    await touch('touchStart', [p]);
+    await page.locator('.mm-sheet #mm-topic-copy-md').waitFor({ timeout: 3000 });
+    await touch('touchEnd', []);
+    await page.waitForTimeout(400);
+    check(!(await editing(page)), 'a long press on the selected topic does not edit it');
+    await page.keyboard.press('Escape');
+    await context.close();
+  },
+
   async 'phone: every touch way of adding or moving a topic stays on the right'(browser) {
     const { context, page, server } = await openPage(browser, { touch: true });
     const map = server.make('Touch sides', bothSidesMap(2));

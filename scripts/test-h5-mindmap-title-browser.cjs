@@ -207,7 +207,10 @@ async function computerCase(browser) {
   check(await t.rowOf(id).count() === 1, 'the first map is still listed');
   release();
 
-  // After a reload the list has the new title (from the service).
+  // After a reload the list has the new title (from the service). The import left its new map open in the editor, and a reload opens the map that
+  // was open last ("The map open last" in docs/design/mind-maps.md), so the person goes back to the list first: the reload then opens on the list.
+  await page.locator('#mm-back').click();
+  await page.locator('#mm-new').waitFor();
   await t.load();
   await t.openView();
   await t.rowIn(id, 5000);

@@ -58,6 +58,13 @@ module.exports = {
       inputs: ['scripts/install-claude-code.sh', 'scripts/claude-session-hook.js'],
     },
     { file: 'test/install-summary.test.js', inputs: ['install.sh'] },
+    // The real T-Agent Browser (apps/browser), launched headless with Playwright's Electron launcher, when `cd apps/browser && npm install` has
+    // downloaded the Electron binary. Set TA_SKIP_ELECTRON_BROWSER=1 to skip it on a Mac too.
+    {
+      file: 'test/browser-app-electron.test.js',
+      inputs: ['apps/browser/**'],
+      toolchain: ['apps/browser/node_modules/.bin/electron', '--version'], env: ['TA_SKIP_ELECTRON_BROWSER'],
+    },
   ],
 
   // Changed files that select a full run of the kinds named (the runner itself, the manifest, the lock file, the database and the server).

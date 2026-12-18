@@ -1,0 +1,14 @@
+{
+  "name": "t-agent-browser",
+  "productName": "T-Agent Browser",
+  "version": "0.0.1",
+  "private": true,
+  "description": "T-Agent Browser: an independent Mac browser per engine (the skeleton of item 1.1; see docs/design/browser-app.md).",
+  "main": "main/index.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "45.8.2"
+  }
+}

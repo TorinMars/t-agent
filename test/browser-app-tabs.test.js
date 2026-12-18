@@ -1,7 +1,7 @@
 // The pure logic of the tab and window model of T-Agent Browser (item 1.2): reordering and moving tabs between windows (TabList), the
 // closed-tab stack, where a reopened tab goes, and the session file (its content, its crash-safe write and its reading of a damaged or
 // missing file). No Electron import, so it runs everywhere; test/browser-app-electron.test.js runs the real app.
-// "Phase 1 in detail" and "Process model" in docs/design/browser-app.md.
+// "Phase 1 in detail" in docs/design/browser-app.md and "Process model" in docs/design/browser-app-shell.md.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');

@@ -1,7 +1,7 @@
 'use strict';
 // The IPC surface between the browser's own UI and the main process: the only things the UI can ask for and hear about.
 // preload.js (a sandboxed preload cannot require this file) repeats these names, and test/browser-app-tab-model.test.js checks that both lists match.
-// The React UI of item 1.4 is built on exactly this surface: window.tagentBrowser.tabs in the UI, "Process model" in docs/design/browser-app.md.
+// The React UI of item 1.4 is built on exactly this surface: window.tagentBrowser.tabs in the UI, "Process model" in docs/design/browser-app-shell.md.
 
 // Requests, answered through ipcRenderer.invoke / ipcMain.handle. The first argument of each is described next to it.
 const CHANNELS = Object.freeze({
@@ -47,4 +47,24 @@ const COMMANDS = Object.freeze({
   found: 'found',                // { matches, active }              the result of the search in the active tab
 });
 
-module.exports = { CHANNELS, EVENT_CHANNEL, EVENTS, PAGE_CHANNELS, COMMAND_CHANNEL, COMMANDS };
+// Chrome extension support (item E.1): the toolbar buttons of the UI windows and the Extensions page. Requests come only from a UI window or the
+// Extensions page (the main frame of one of our own pages), never from a tab, an extension page or a popup. Nothing here takes a file path: the
+// folder or file to install is chosen in a dialog of the main process.
+const EXTENSION_CHANNELS = Object.freeze({
+  state: 'extensions:state',                // ()                       { supportEnabled, extensions: [{ key, id, name, version, enabled, loaded, error }] }
+  setSupport: 'extensions:set-support',     // (enabled: boolean)       writes the setting; it takes effect at the next start; resolves to the state
+  loadUnpacked: 'extensions:load-unpacked', // ()                       asks for a folder, installs it; resolves to { state } or { canceled } or { error }
+  installFile: 'extensions:install-file',   // ()                       asks for a .crx or .zip file, installs it; same result
+  setEnabled: 'extensions:set-enabled',     // (key, enabled: boolean)  resolves to the state
+  remove: 'extensions:remove',              // (key)                    unloads the extension and deletes its files; resolves to the state
+  actions: 'extensions:actions',            // ()                       the toolbar buttons for the window's active tab: [{ id, title, icon, badge, badgeColor }]
+  actionClick: 'extensions:action-click',   // (extensionId, anchor: { x, y, width, height })  the button was pressed: opens its popup or sends onClicked
+  openManager: 'extensions:open-manager',   // ()                       shows the Extensions page
+});
+const EXTENSION_EVENT_CHANNEL = 'extensions:event';
+const EXTENSION_EVENTS = Object.freeze({
+  actions: 'actions',  // {}  a toolbar button changed (icon, badge, title) or the active tab changed: ask for actions() again
+  changed: 'changed',  // {}  the list of installed extensions changed: ask for state() again
+});
+
+module.exports = { CHANNELS, EVENT_CHANNEL, EVENTS, PAGE_CHANNELS, COMMAND_CHANNEL, COMMANDS, EXTENSION_CHANNELS, EXTENSION_EVENT_CHANNEL, EXTENSION_EVENTS };

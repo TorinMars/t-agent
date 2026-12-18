@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Extensions</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<style>
+  /* A plain internal page (item E.1). The real Extensions screen is part of the React UI (item 1.4 and later). Only this app's own windows load it. */
+  body { margin: 0; padding: 16px 20px; background: #202124; color: #e8eaed; font: 13px -apple-system, system-ui, sans-serif; }
+  h1 { font-size: 18px; font-weight: 500; margin: 0 0 12px; }
+  .row { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-top: 1px solid #3c4043; }
+  .row .info { flex: 1; min-width: 0; }
+  .row .name { font-size: 14px; }
+  .row .meta { opacity: 0.65; font-size: 12px; }
+  .row .error { color: #f28b82; font-size: 12px; }
+  button { height: 30px; padding: 0 12px; border: 1px solid #5f6368; border-radius: 15px; background: none; color: inherit; font: inherit; cursor: pointer; }
+  button:disabled { opacity: 0.4; cursor: default; }
+  .bar { display: flex; gap: 8px; margin: 12px 0; }
+  #note { margin: 8px 0; opacity: 0.8; }
+  #message { min-height: 18px; color: #fdd663; margin-top: 8px; }
+</style>
+</head>
+<body>
+<h1>Extensions</h1>
+<div class="row" id="support">
+  <div class="info"><div class="name">Extension support</div><div class="meta" id="supportMeta"></div></div>
+  <button type="button" id="supportToggle"></button>
+</div>
+<div class="bar" id="bar">
+  <button type="button" id="loadUnpacked">Load unpacked&hellip;</button>
+  <button type="button" id="installFile">Install from file&hellip;</button>
+</div>
+<div id="list"></div>
+<div id="note"></div>
+<div id="message" role="status" aria-live="polite"></div>
+<script>
+  const api = window.tagentBrowser.extensions;
+  const el = id => document.getElementById(id);
+  let current = null;
+
+  function say(text) { el('message').textContent = text || ''; }
+
+  function render(state) {
+    current = state;
+    el('supportMeta').textContent = state.settingEnabled
+      ? (state.supportEnabled ? 'On.' : 'On after the browser restarts.')
+      : (state.supportEnabled ? 'Off after the browser restarts.' : 'Off. Extensions do not run.');
+    el('supportToggle').textContent = state.settingEnabled ? 'Turn off' : 'Turn on';
+    el('bar').style.display = state.supportEnabled ? 'flex' : 'none';
+    el('note').textContent = state.supportEnabled ? '' : 'Turn extension support on and restart the browser to install and run extensions.';
+    const list = el('list');
+    list.textContent = '';
+    if (state.supportEnabled && !state.extensions.length) { list.textContent = 'No extensions installed.'; return; }
+    if (!state.supportEnabled) return;
+    for (const extension of state.extensions) {
+      const row = document.createElement('div');
+      row.className = 'row';
+      row.dataset.key = extension.key;
+      const info = document.createElement('div');
+      info.className = 'info';
+      const name = document.createElement('div');
+      name.className = 'name';
+      name.textContent = extension.name;
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      meta.textContent = `Version ${extension.version}` + (extension.id ? ` \u00b7 ${extension.id}` : '') + (extension.enabled ? (extension.loaded ? '' : ' \u00b7 not loaded') : ' \u00b7 off');
+      info.append(name, meta);
+      if (extension.error) { const error = document.createElement('div'); error.className = 'error'; error.textContent = extension.error; info.append(error); }
+      const toggle = document.createElement('button');
+      toggle.type = 'button';
+      toggle.className = 'toggle';
+      toggle.textContent = extension.enabled ? 'Disable' : 'Enable';
+      toggle.addEventListener('click', () => act(api.setEnabled(extension.key, !extension.enabled)));
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'remove';
+      remove.textContent = 'Remove';
+      remove.addEventListener('click', () => act(api.remove(extension.key)));
+      row.append(info, toggle, remove);
+      list.append(row);
+    }
+  }
+
+  async function act(promise) {
+    const result = await promise;
+    if (result && result.error) say(result.error);
+    else if (result && result.canceled) say('');
+    else { say(''); render(result && result.state ? result.state : result); }
+  }
+
+  el('supportToggle').addEventListener('click', () => act(api.setSupport(!(current && current.settingEnabled))));
+  el('loadUnpacked').addEventListener('click', () => act(api.loadUnpacked()));
+  el('installFile').addEventListener('click', () => act(api.installFile()));
+  api.on('changed', () => api.state().then(render));
+  api.state().then(render);
+</script>
+</body>
+</html>

@@ -11,7 +11,13 @@ The decisions of the user (2026-12-18, final; background in `docs/HANDOFF.md`'s 
 3. **No Google sync.** A non-Google Chromium build cannot sign in to Chrome sync, and the person's passwords, passkeys and bookmarks are in Google today. The plan: bookmarks are the browser's own, imported from Chrome, and synced between the person's engines through T-Agent's own settings sync (with a merge rule that loses nothing; this narrows the "per-computer only" wording for bookmarks in "Phase 1 in detail" and in "Why these are device-scoped" below, and the work item that does it states the merge rule). Passwords move once by Chrome's CSV export into Bitwarden and are used through the Bitwarden extension, with the browser's own Keychain store (item 3.1) as a local fallback. Passkeys work through the Bitwarden extension and hardware security keys; passkeys that are stored in Google cannot be exported and are registered again site by site; the hybrid way (a phone shows a QR code) needs a real test.
 4. **No paid Apple Developer account.** So there are no iCloud Keychain or Touch ID passkeys (that restricted entitlement needs the paid program) and no notarization. The app is built on the person's own Mac and signed with a free, local, self-signed code-signing certificate, so that its signature stays the same from build to build and the Keychain does not ask again after every update (this is part of item 1.7). Only giving the app to another Mac would need the paid program. This also narrows open question 4: the fallback named there (Developer ID and notarization) is not available unless the user decides to enrol.
 
-This file is the design: what the app does, how it talks to the engine, its process model, security, packaging and tests, how it fits the apps registry and the gate for new features, and the phase plan. It is a plan, not a build: nothing outside `docs/` changes in this branch.
+This file is the overview of the design: what the app does, the scope of the phases, build or adopt, security, packaging and tests, how it fits the apps registry and the gate for new features, the open questions and the phase plan. The details are in three topic files:
+
+- [browser-app-shell.md](browser-app-shell.md): the process model and the IPC surface, the skeleton (item 1.1), the menu bar and shortcuts (item 1.3) and the tab and window model (item 1.2). Section names used by code comments: "Process model", "Spike status (item 1.1, 2026-12-18)", "Menu and shortcuts (item 1.3)", "Tab and window model status (item 1.2, 2026-12-19)".
+- [browser-app-engine-connection.md](browser-app-engine-connection.md): "Phase 2 in detail" (pairing, the wire, the gate in the app, downloads).
+- [browser-app-extensions.md](browser-app-extensions.md): "Extension support status (item E.1, 2026-12-19)" and "Bitwarden check (2026-12-19)".
+
+The sections of this file still read as one document where they name a section of another part, for example the process model.
 
 ## Scope in three phases
 
@@ -36,61 +42,7 @@ This file is the design: what the app does, how it talks to the engine, its proc
 
 ### Phase 2 in detail
 
-**Finding the engine.** The app reads the same `<data home>/app.json` the macOS shell app and the floating window already read (`lib/data-home.js`'s `TAGENT_HOME` → `T_AGENT_DATA_DIR` → `~/.tagent` order, with the same hidden-default override pattern as `apps/macos` — `defaults write local.t-agent.browser DataHome <path>` — for a person whose `TAGENT_HOME` is only in a shell profile the Finder-launched app never sees). This gives the loopback `url` and confirms a server is actually running (`GET /api/system/version`, the same cheap, login-optional probe `ServiceMonitor.swift` uses). **Decision:** no new discovery mechanism; this is the existing contract, read a second time by a second app. Nothing here needs an open network port or an unauthenticated listener: `app.json` already lives in a 0600 file on this machine only.
-
-**Pairing.** The app becomes a browser of the *existing* `browser_ext_v1` registry (`services/browser-bridge.js`), the same one the Chrome extension pairs into, with one addition: an entry gains `kind: 'electron' | 'chrome'` (default `'chrome'` for every row written before this field existed, so nothing already paired changes meaning). Two ways to pair, in order of preference:
-
-1. **Local bootstrap, no typed code.** Because both processes already run as the same macOS user on the same machine, the server writes a short-lived pairing file next to `app.json` (`<data home>/browser-app-pairing.json`, mode 0600, a single-use value that expires in 5 minutes and is deleted after one read) the first time Settings → Browser shows "T-Agent Browser is not paired yet" with the app not yet connected. The app reads it (filesystem access on the same machine is already the trust boundary `lib/terminal-relay-auth.js`'s `fromThisMachine` uses for loopback sockets; a file only this user can read is the same boundary applied to disk) and trades it for a token the same way the extension's options page trades a typed one-time code (`POST /api/browser-ext/pair`, unchanged route). **Open question 1** below asks the user to confirm this shortcut is wanted, because it is a small new mechanism (a pairing file) next to the one that already exists (a typed code); the fallback keeps the existing flow available regardless.
-2. **The existing one-time code**, typed into the app's own small "Pair with T-Agent" screen (same 8-character code, same 5 minutes, same single use), for a person who wants the explicit step, or for the rare case where the data home the app finds is not the one the person meant.
-
-Either way the result is identical to what the Chrome extension gets today: a bearer token (`tab_` + 32 random bytes), kept only as its SHA-256 server-side, sent as the WebSocket `hello`'s `token`.
-
-**The wire.** The app's main process is a second implementation of the extension side of the *same* v1 protocol (`services/browser-bridge.js`'s comment block is the one source of truth for it): it opens `wss://127.0.0.1:<port>/api/browser-ext/ws` (loopback, `Origin` a fixed custom scheme this app sends, e.g. `t-agent-browser://`, added to the bridge's existing `chrome-extension://`-only check — one of the only server-side changes this design needs; see "Small server changes" below), sends `hello` with its `token`, `browser: { name, user_agent }`, `methods` and `features` (`session.bind`, `ext.req`, `approval`, `close.auto`, already defined); gets `welcome` back exactly as today. **Unchanged on the wire:** `METHODS`, `PARAM_FEATURES`, `ERRORS`, the approval hold/resume dance, and tcli's whole surface (`scripts/tcli-browser*.js`, `scripts/tcli-site.js`): a session says `tcli browser open <url> --browser <this app's id>` (or lets the bridge pick the one that connected last) and every downstream command — `click`, `shot`, `net start`, `record start`, `workflow run` — is the same command against a different implementation of the 31 v1 methods.
-
-**Which of the 25 (+6) v1 methods map directly, and which need new Electron-side work** (`extensions/chrome`'s module names are given so a worker can read the existing behaviour before reimplementing it against Electron APIs instead of `chrome.*`):
-
-| Group | Methods | How they are built in this app |
-| --- | --- | --- |
-| Tabs | `tabs.list`, `tabs.open`, `tabs.close`, `tabs.navigate`, `tabs.activate`, `tabs.reveal` | `WebContentsView` lifecycle in the main process (create, destroy, `loadURL`, bring the window/tab to front); no debugger needed for these. |
-| Reading a page | `page.snapshot`, `page.query`, `page.eval`, `page.wait`, `page.console`, `page.fetch` | CDP via `webContents.debugger` (`DOM.*`, `Runtime.evaluate`, `Network.*`, `Log.*`) — the same domains `extensions/chrome/page.js` already drives through `chrome.debugger`; only the attach call changes. |
-| Screenshots | `page.screenshot` | `Page.captureScreenshot` over CDP, or `webContents.capturePage()` when no debugger is attached — simpler than the extension's active-tab-only fallback, since every tab here is always paintable under Electron. |
-| Input | `input.click`, `input.type`, `input.press`, `input.hover`, `input.scroll`, `input.select`, `input.drag`, `input.upload`, `input.paste` | CDP `Input.*` (the same calls `extensions/chrome/actions.js`/`keys.js` make); `input.upload` uses CDP's `DOM.setFileInputFiles`. |
-| Dialogs | `page.dialog` | Electron's `-run-javascript-dialog`-style hooks for `alert`/`confirm`/`beforeunload` (Electron blocks these by default unless the app listens — nothing pops up over other tabs by surprise); answered under the same policy `extensions/chrome/capture.js` documents (alert/beforeunload accepted, confirm/prompt dismissed) while a capture or recording runs. |
-| Network | `net.start`, `net.stop`, `net.list`, `net.get` | CDP `Network.*` through the debugger, same shape as `extensions/chrome/capture.js`. |
-| Recording | `record.start`, `record.stop`, `record.mark` | The debugger half is CDP as above; the page-recorder half (`installRecorder` in `page.js`) is injected with `webContents.executeJavaScriptInIsolatedWorld` (Electron's `chrome.scripting.executeScript` equivalent) — only its transport changes, not its click/input/change/submit/key-capture logic. |
-| Downloads | `downloads.list`, `downloads.wait` | Fed by `session.on('will-download')` (see "Downloads" below), answering the same entry shape `services/browser-downloads.js` already defines. |
-| Other | `debug.detach` | `webContents.debugger.detach()`. |
-
-**What is reused unmodified, not reimplemented.** Several `extensions/chrome` modules were already written as pure, injected-dependency logic precisely so they do not know about `chrome.*` — `gate.js` ("Chrome and the clock are injected, so every rule is unit-tested"), `site.js` and `psl-data.js`, `redact.js` and `redact-vectors.json`, `risk.js`/`risk-words.js`/`risk-page.js`, `steps.js`, `wire.js`'s constants. **Decision:** these move to a shared location both the extension and this app `require`/`import` from (`lib/browser-shared/`; a small, mechanical move, not a rewrite), so a risk-word change or a PSL refresh (`scripts/build-psl.js`) is automatically correct in both places. This is the main lever that keeps Phase 2 from being "write the extension twice": the already-reviewed 40 KB of pure permission logic needs no second audit, only a second set of Chrome-shaped glue around it.
-
-**The permission gate, drawn in this app's own UI.** The gate's decisions (`asks`, `openApproval`, `closeApproval`, the site-crossing question, Stop/Resume/Take back) are the shared `gate.js` above; only their presentation changes. Instead of the extension's side panel and in-page pill, this app shows:
-
-- **A session banner** in the tab's own chrome, above the page, when a session is working in that tab (my prototype screen 2, "agent"): an icon, "Claude · <task title> is working in this tab", the current step, and two buttons, Pause and Take over. This replaces the in-page "cover" pill entirely — see "Why no in-page cover is needed" below — and the side panel's A3/A4 states.
-- **A slide-over panel** (prototype screens 2–3's right-hand "T-Agent" panel; React + MUI, `Drawer` variant `persistent`, 360 px), opened from a toolbar icon, showing the session's name, its allowed sites and mode, its steps, and Decisions today — the same information the side panel's states table in `docs/design/browser-side-panel.md` already enumerates, redrawn with MUI components instead of the extension's hand-styled `sidepanel.css`.
-- **The risky-action and site-crossing questions** as a centred MD2 dialog (prototype screens 4 and 4b) over the tab, built from exactly the `approval` object the gate already produces (`kind`, `cmd_id`, `action`, `site`, `can_always`, the countdown) — no new fields, only a new renderer for the same data.
-- **The hand-over step** ("Hand this page to a session") that the side panel's A1 state offers for a tab the person is already using: kept, as a popover from the same slide-over panel's header, listing live sessions (`sessions.list`) exactly as today.
-
-**Why no in-page cover is needed.** The Chrome extension's "cover" (`docs/design/browser-extension.md`, "Cover and Take control") exists because a content-script-based extension cannot otherwise tell the person's real click from the agent's CDP-injected click except by racing a short "agent window" around each injected event. In this app the two never share a code path: the agent acts through `webContents.debugger`'s `Input.*` on a `WebContentsView` the main process owns outright, while the person's real input arrives at that same view as ordinary OS events. **Decision:** while a session owns or has been handed a tab, the main process stacks a borderless, transparent `WebContentsView` of the same size **above** the tab's own view (showing only the "Take over" affordance, so the page underneath stays fully visible) that swallows the person's pointer and keyboard input at the compositor level — no event ever reaches the page, so there is no race to cover and no listener to maintain — until Take over removes it. Simpler and more robust than `cover.js`, at the cost of being new, app-specific code (the extension's content-script approach is forced by the Chrome sandbox and cannot be shared). Take over removes the overlay at once; Pause does not — the person still cannot click until they explicitly take over, matching "the person must not be able to take a tab away from T-Agent by using it" (the 2026-12-16 decision the cover already encodes), kept here by construction rather than by a listener.
-
-**Downloads.** `session.on('will-download')` on the tab's `WebContents.session` gives the `DownloadItem`; the app attributes it to a session the same way `services/browser-downloads.js` already documents (the referrer, else the most recently acting tab in that window), stores the same entry shape (`download_id`, `tab_id`, `session_key`, `url`, `filename`, `path`, `mime`, `bytes_total/received`, `state`, `danger`), and the bridge-side `downloads.list`/`downloads.wait` v1 methods read it. **Decision:** the entry shape and the session/site attribution rule are specified once, in `services/browser-downloads.js`'s comment, and both the extension and this app satisfy it; `scripts/tcli-browser-downloads.js` needs no change.
-
-**Per-session permission gate, data flow summary.**
-
-```
-tcli browser <cmd> (terminal) --HTTP, hook token--> /api/tcli/browser/* --+
-                                                                         |  services/browser-bridge.js (unchanged)
-Settings > Browser --pairing file / one-time code--> /api/browser-ext*--+--> gate.js (shared), rules, approvals
-T-Agent Browser main process <==WebSocket /api/browser-ext/ws (kind: electron)==> bridge
-   |-- WebContentsView per tab, CDP (webContents.debugger) for agent-driven input/read
-   |-- a stacked overlay view while a session owns/holds a tab (Take over)
-   |-- its own React+MUI slide-over panel and dialogs, drawing the gate's existing data shapes
-```
-
-**Small server changes this design needs** (named here so Phase 2's workers know the boundary; still none of the gate, rules, sites, recordings or workflow logic changes):
-1. `browser_ext_v1` rows gain `kind` (`'electron' | 'chrome'`, default `'chrome'`); `server-state-keys.md` gets this one-line note, not a new key.
-2. The WebSocket upgrade's Origin check (`services/browser-bridge.js`, "this machine only, Origin chrome-extension://…") accepts a second, fixed scheme for this app's own requests.
-3. A short-lived pairing-file bootstrap endpoint/writer, if Open question 1 is answered yes (new, small, loopback-only, mirroring the shape of the existing one-time-code flow rather than replacing it).
-4. One new `system_state` key, device-scoped, for "when both a Chrome extension and this app are paired and online, which one does a session use by default" (a per-engine choice, shown in the prototype's Settings screen as "When both are online, agent sessions use…"); `tcli browser`'s existing `--browser <id>` flag already lets one command override it.
+Moved to [browser-app-engine-connection.md](browser-app-engine-connection.md) ("Phase 2 in detail").
 
 ### Phase 3 in detail
 
@@ -122,24 +74,6 @@ The user asked whether a mature open-source browser shell exists to build on, be
 **Recommendation: write our own shell**, in React + MUI 9 on the project's shared theme, using `min`'s main-process code as a reference (not a literal copy) and taking `electron-chrome-extensions` as an ordinary dependency only if a later phase adds Chrome-extension loading (not needed for phases 1–3). Reasons, in order of weight: (1) the renderer has to be rebuilt in React + MUI 9 regardless of starting point, since neither candidate's UI is componentised or theme-driven; (2) the hard, differentiating part — the engine connection, the shared permission gate, reusing `tcli browser`'s 31 methods unmodified — exists in neither candidate and is new work either way; (3) forking a 17,000-line actively-maintained browser is a standing maintenance cost this project's existing small, from-scratch native shells (`apps/macos`, `widgets/macos`) already avoid by design; (4) `min`'s patterns are permissively licensed enough to read and adapt from without forking the repository in.
 
 **First work items** (folded into the phase plan as 1.1–1.3): a short spike proving `WebContentsView` sizing/stacking and `window.open` interception, following `min`'s `viewManager.js`; a short spike proving the bridge connection and 3–4 v1 methods (`tabs.open`, `page.screenshot`, `input.click`, `tabs.close`) work end to end against the real `services/browser-bridge.js` with zero server changes beyond the Origin check; then the React + MUI shell itself.
-
-## Process model
-
-- **Processes.** One Electron main process per running instance (`app.requestSingleInstanceLock()`); one renderer process for the browser's own chrome UI (tab strip, address bar, panels, Settings — all MUI/React, loaded from `app://` or a packaged file, never from a remote URL); one renderer process per tab's `WebContentsView` (Electron's normal per-site-instance process model, unchanged — this app does not turn that off).
-- **The browser's own UI stack: React + MUI 9, the project's shared theme.** Built the same way the existing lazy screens are (`scripts/h5-shell/theme.mjs` for palette/typography/shape/overrides and the dark theme; Ant Design icon paths from `scripts/h5-shell/Icons.jsx`, unchanged). **Reason:** the brief requires MD2 through the shared theme and the Ant icon set "as for the page"; a second, divergent tech stack would mean two sources of truth for the look, drifting the first time the theme changes. Bundled with `esbuild` the same way `build:markdown`/`build:notebook`/`build:mindmap` bundle a lazy screen (`scripts/build-browser-ui.js`, new, same shape), shipped inside the `.app` (there is no server to fetch it from).
-- **The IPC surface between the chrome UI and the main process** (`apps/browser/main/ipc-surface.js`; `window.tagentBrowser.tabs` in the UI; item 1.4 builds the React UI on exactly this). Requests (all resolve; a tab id is unique in the whole browser, a tab keeps it when it moves, and a request can only name a tab of the window it comes from): `create(input?)`, `close(id)`, `activate(id)`, `navigate(id, input)`, `back(id)`, `forward(id)`, `reload(id)`, `list()` (resolves to `{ tabs, activeId, windowId }`) from item 1.1, and from item 1.2: `move(id, index)` (reorder inside the window; resolves to the new index or null), `detach(id, point?)` (a tab out to a new window at a screen point; resolves to the new window's id, or null, and a window's only tab stays), `moveToWindow(id, windowId, index?)` (true or false), `reopenClosed()` (the closed-tab stack; resolves to the new tab or null) and `windows()` (`[{ windowId, focused, tabCount }]`, for choosing a drop target). Events: `created { tab, index, moved? }`, `closed { id, moved? }` (`moved: true` on both sides of a move between windows: the tab was not closed), `activated`, `title`, `url`, `loading`, `favicon` from 1.1, and `moved { id, index }` (a reorder). The drag itself is the UI's job: it decides the drop and calls `move`, `detach` or `moveToWindow`.
-- **Sandboxing and isolation, every surface.** Every `WebContentsView` (tab content) is created with `sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: false, webviewTag: false` — the same flags `min`'s `getDefaultViewWebPreferences` sets, for the same reason: a tab is untrusted web content, exactly like a prototype screen's sandboxed iframe (`docs/design/prototypes.md`'s "Sandbox" section). The chrome renderer is sandboxed too, with a strict preload (`contextBridge.exposeInMainWorld`, a short, explicit IPC allow-list — "open tab", "navigate", "read tab list" — never a raw `ipcRenderer` or `require` reachable from it). **No Node integration anywhere a web page or the chrome UI's own script runs**; only the main process has Node access.
-- **Permission prompts.** Camera, microphone, geolocation, notifications: Electron's `session.setPermissionRequestHandler`/`setPermissionCheckHandler`, asked once per origin, remembered per origin in the profile (shown and revocable from the address bar's lock-icon popover, per Phase 1 above) — the same model `min`'s `permissionManager.js` implements, reimplemented against this app's own MUI popover instead of its in-page banner.
-- **Downloads, `window.open`, certificate errors, `http` warnings — concrete rules:**
-  - `window.open(url)` with no `features` string (an ordinary link click, including target="_blank") is denied by `setWindowOpenHandler` and relayed to the chrome UI as "open this URL as a new tab in this window" — `min`'s own comment on this exact code explains why: a real popup call always sets `features`, so its absence reliably means "this was a link, not `window.open`" (see `main/viewManager.js`'s `setWindowOpenHandler` above, already cited as a pattern worth following).
-  - `window.open(url, name, features)` (a real popup) is allowed, created as a new, small, chromeless (or minimally chromed — address bar only, no tab strip) `BrowserWindow`.
-  - A TLS certificate error (`contents.on('certificate-error')`): default **deny**, a full-page warning (modelled on Chrome's own interstitial: what's wrong, "Back to safety", "Proceed anyway" behind one more click) — never a silent bypass, and this decision is never delegated to a session (a certificate question is not one of the gate's risk kinds; an agent-driven tab facing one simply fails the navigation, the same outcome a person who clicks "Back to safety" would produce).
-  - A plain `http://` page shows an explicit "Not secure" state in the lock-icon slot (Chrome's own convention); mixed content (an `http://` resource loaded by an `https://` page) is blocked by Chromium's own default, unchanged.
-  - Downloads: default folder `~/Downloads`, saved without asking per download (Chrome's own default; "ask every time" is a Settings switch, off by default) — covered fully under "Downloads" in Phase 2 above for the agent-visible part.
-- **What is not offered in v1, and what Electron really supports:**
-  - **Chrome extensions.** Electron's `session.loadExtension()` loads an *unpacked* extension with partial `chrome.*` coverage (enough for `electron-chrome-extensions` to build real support on top, per the "Build or adopt" table); Electron does not talk to the Chrome Web Store itself, and does not support every `chrome.*` API a production extension might use. **Not offered in Phase 1** — no ad blockers, no extension-based password managers, no `.crx` installer. **Changed 2026-12-19:** this is now Phase E of the plan (`electron-chrome-extensions` and `electron-chrome-web-store` as dependencies, not a shim written from scratch).
-  - **Sync.** Google sync is not possible in a non-Google Chromium build (decision 3 above); bookmarks are synced between the person's engines through T-Agent's own settings sync, everything else of the profile stays per-computer. Before that decision this read: none, and none needed: this app's profile is explicitly per-computer, per-engine data (see "One experience on every device and engine" below), not something that should sync between TM1's browser and K01's browser.
-  - **Widevine / DRM.** Electron does not bundle the Widevine CDM the way Google's own Chrome does (that requires a separate licensing arrangement some third-party Electron forks pursue); **not supported in v1** — a site that requires Widevine (most paid video/music streaming) will not play DRM content in this app. Worth a line in Settings/About so the person is not left guessing why a site complains.
 
 ## Default-browser registration
 
@@ -194,104 +128,6 @@ The user asked whether a mature open-source browser shell exists to build on, be
 4. **Will Gatekeeper accept an ad-hoc-signed app as the system default browser, or does that specific role need a real Developer ID and notarization?** Decided 2026-12-18: try ad hoc first (consistent with every other Mac binary in this project) and test it on a real machine before committing either way; if it fails, the fallback (a paid Apple Developer Program enrollment, Developer-ID signing, notarization via `@electron/notarize`) is a real, ongoing cost the user should decide on, not something to default into silently. **2026-12-19:** the user has no paid account and the app stays on the person's own Mac, so the signing is a free local self-signed certificate (item 1.7) and the default-browser role is tested with that.
 5. **Should Chrome-extension support (`electron-chrome-extensions`) be a near-term follow-up, or left fully open?** Decided 2026-12-18: leave it open. **Replaced 2026-12-19: Chrome extensions are in scope now, as Phase E after Phase 1** (see "Decisions of 2026-12-18 and 2026-12-19" above and the phase plan); it is still a dependency, not a fork, and nothing in phases 1–3 depends on it.
 
-## Spike status (item 1.1, 2026-12-18)
-
-The skeleton of `apps/browser/main/` is built and tested: one `BrowserWindow` whose own page is a
-plain-HTML UI (`apps/browser/ui-spike/index.html`, replaced by the React UI in item 1.4), tabs as
-stacked `WebContentsView`s (only the active one visible, sized to the area below the UI strip and
-resized live), `setWindowOpenHandler` denying a plain link or a `window.open(url)` call with no
-`features` by relaying it to the UI as a new tab, and allowing a real popup (`features` set) as its
-own small window; back/forward/reload, navigate and tab switching, all driven by the IPC surface
-below. Every tab is `sandbox: true, contextIsolation: true, nodeIntegration: false,
-nodeIntegrationInSubFrames: false, webviewTag: false` and gets no preload; the UI window is
-sandboxed and isolated too, with a strict preload exposing only `window.tagentBrowser.tabs`; every
-permission request is denied for now; the profile is a persistent session partition
-(`persist:tagent-browser`) under the app's own `userData` folder, never the engine's data home.
-
-The IPC surface (`apps/browser/main/ipc-surface.js`, `window.tagentBrowser.tabs` in the UI):
-requests `create`, `close`, `activate`, `navigate`, `back`, `forward`, `reload`, `list`; events
-`created`, `closed`, `activated`, `title`, `url`, `loading`, `favicon`.
-
-Verified with the real, packaged-free app (`npx electron apps/browser`), headless
-(`TAGENT_BROWSER_HEADLESS=1`) under Playwright's `_electron` launcher
-(`test/browser-app-electron.test.js`, an expensive test of `scripts/test-manifest.js`, gated on
-`apps/browser/node_modules/electron` and skippable with `TA_SKIP_ELECTRON_BROWSER=1`) and, for a
-look at the rendered pixels, by capturing the UI window's and a tab's own page with
-`webContents.capturePage()` while headless — a plain screenshot tool needs a real display session,
-which a background agent does not have. The pure logic (the address field's rules, the window.open
-decision, the tab list) is `apps/browser/main/tab-model.js`, tested without Electron by
-`test/browser-app-tab-model.test.js`.
-
-Not yet checked, left to a later item or a person at the machine: the real macOS "set as default
-browser" sheet, drag-to-reorder and drag-out-to-a-new-window, session restore and the closed-tab
-stack (item 1.2), the Mac menu bar (item 1.3), and Gatekeeper's behaviour towards an ad-hoc-signed
-default browser (open question 4, still to test on real hardware once the app is packaged, item
-1.7). Nothing in the design turned out wrong for this item; the one addition beyond what "Phase 1
-in detail" already asked for is denying `will-attach-webview` (the `<webview>` tag), consistent with
-`webviewTag: false` already set on every surface.
-
-## Menu and shortcuts (item 1.3)
-
-The menu bar is `apps/browser/main/menu.js`, in three layers: `buildTemplate()` is the menu as plain data
-(id, label, accelerator, and either a standard `role` or an `action` name; no Electron import), `createDispatcher()`
-runs an action on the focused window through injected objects (the window's tab operations, its active web contents,
-the zoom store, a way to tell the UI), and `installMenu()` builds the `Menu` and sends each click to the dispatcher.
-`test/browser-app-menu.test.js` checks every item, the accelerators (unique across the menu), the action names in both
-directions and the dispatcher with fakes. Electron gives an item one accelerator, so a second shortcut is a hidden twin
-item (`acceleratorWorksWhenHidden`).
-
-| Menu | Items (accelerator) |
-| --- | --- |
-| T-Agent Browser | About, Settings... (Cmd+, a placeholder), Services, Hide, Hide Others, Show All, Quit |
-| File | New Tab (Cmd+T), New Window (Cmd+N), Reopen Closed Tab (Cmd+Shift+T), Open Location (Cmd+L), Close Tab (Cmd+W), Close Window (Cmd+Shift+W), Print (Cmd+P) |
-| Edit | Undo, Redo, Cut, Copy, Paste, Paste and Match Style, Delete, Select All (roles); Find (Cmd+F), Find Next (Cmd+G), Find Previous (Cmd+Shift+G); Speech (roles). macOS adds Start Dictation and Emoji & Symbols itself |
-| View | Reload (Cmd+R), Force Reload (Cmd+Shift+R), Stop (Cmd+.), Actual Size (Cmd+0), Zoom In (Cmd+= and Cmd+Plus), Zoom Out (Cmd+-), Enter Full Screen (Ctrl+Cmd+F, role `togglefullscreen`), Developer Tools (Alt+Cmd+I, the page's, detached) |
-| History | Back (Cmd+[), Forward (Cmd+]), Home (Cmd+Shift+H, a placeholder: loads about:blank) |
-| Bookmarks | Bookmark This Page (Cmd+D, does nothing until item 1.5) |
-| Window | Minimize, Zoom, Select Next Tab (Ctrl+Tab, Alt+Cmd+Right), Select Previous Tab (Ctrl+Shift+Tab, Alt+Cmd+Left), Cmd+1..8 the first eight tabs, Cmd+9 the last tab, Bring All to Front |
-| Help | a placeholder item |
-
-Menu accelerators run before the web page sees the key, as in Chrome; there are no page-specific exceptions.
-
-**Cmd+Left / Cmd+Right** are Back / Forward as in Chrome, but only outside editable fields, so they are not menu
-accelerators (an accelerator would take the key from the address field and from text fields in pages: line start /
-line end). In a web page, `tabs.js` listens to `before-input-event` of each tab (`historyDirection` in `tab-model.js`
-recognises the key: Cmd alone, no repeat), asks the page whether the focused element takes text (an input, textarea,
-select, contenteditable, or a frame, looking through shadow roots) and goes back or forward only when it does not; the
-page still receives the key. In the browser's own UI page a `keydown` handler does the same, skipping INPUT fields.
-Cmd+[ and Cmd+] stay menu accelerators.
-
-**Windows (items 1.2 and 1.3 together).** There is one menu. Every action acts on the window in front
-(`browser.frontWindow()` of the window manager; the last window when none has focus, as in a headless run). New Window
-(Cmd+N) calls `openWindow`, Reopen Closed Tab (Cmd+Shift+T) calls `reopenClosed`, and zoom, find, print and the rest
-work in every window because they use that window's active tab. Zoom levels are per site for the whole profile.
-
-**Zoom** is per site (the host, port left out), remembered in `zoom.json` in the app's `userData` folder
-(`{ "version": 1, "hosts": { "example.com": 125 } }`, percent). Levels follow Chrome's ladder (25 33 50 67 75 80 90 100
-110 125 150 175 200 250 300 400 500); 100 is not stored. `zoom-store.js` is pure with an injected file system: a
-missing or damaged file gives an empty store, bad entries are dropped, writes are atomic (temporary file and rename), a
-failed write never throws. `page-actions.js` applies the stored level when a tab navigates (`did-navigate`). Pages with
-no host (about:blank) are not zoomed.
-
-**Find in page** uses `webContents.findInPage` / `stopFindInPage`. The UI asks through `window.tagentBrowser.page.find(text,
-{ forward, findNext })` and `stopFind()` and hears `focusAddress`, `openFind` and `found` ({ matches, active }) through
-`page.on(...)` (`PAGE_CHANNELS`, `COMMANDS` in `ipc-surface.js`). The find bar in `ui-spike/index.html` is deliberately
-minimal and sits in the toolbar (the tab views cover everything below it); item 1.4 draws the real one. Escape closes
-it, clears the highlights and gives the keyboard back to the tab.
-
-Checked headless (`test/browser-app-electron.test.js`, items triggered by id): the top-level menus, New Tab, Next Tab,
-Close Tab, zoom steps and the file, the remembered level after a restart, Find counts and Escape. Not checked without a
-display: that a real key press reaches each accelerator, the look of the menu, the full-screen animation, Print's dialog.
-
-## Tab and window model status (item 1.2, 2026-12-19)
-
-Built and tested: more than one window (`apps/browser/main/window.js` is now the window manager; `tabs.js` still holds the tabs of one window), tab ids unique in the whole browser, reordering inside a window, moving a tab to a new window and to another open window (the same `WebContentsView` is taken out of one window and added to the other: the page keeps running with its history and the tab keeps its id), the closed-tab stack, and the session file.
-
-- **Closed-tab stack.** The last 25 closed tabs (blank tabs and addresses a tab must not load are not kept), kept in memory only. A tab the person closes is pushed with its window and place; when a whole window closes, its tabs are pushed from the last to the first, so reopening brings the first tab back first. A reopened tab goes to its old window at its old place when that window is still open, else to the end of the window in front (the newest window when none has focus), else into a new window. Cmd+Shift+T is the File menu's Reopen Closed Tab (`menu.js`, item 1.3), which calls `reopenClosed()` of the window manager.
-- **Session restore.** The file is `session.json` in the app's own `userData` folder (never in the engine's data home), mode 0600. Format, version 1: `{ "version": 1, "savedAt": "<ISO time>", "focusedIndex": n, "windows": [ { "bounds": { "x", "y", "width", "height" } | null, "activeIndex": n, "tabs": [ { "url", "title" } ] } ] }`; windows in the order they were opened, only `http`, `https` and `about:blank` addresses, at most 64 windows and 500 tabs per window. The write is crash-safe: the new content goes to `session.json.tmp`, is flushed to the disk, the old file is renamed to `session.json.bak`, then the temporary file is renamed into place; reading tries the file, then the `.bak`, and a damaged or missing file means a normal first window (a bad tab entry or position is dropped, the rest is kept). It is written 400 ms after the last change (windows, tabs, active tab, address, title, window position or size), synchronously as the app quits, and never after that; a state with no window is never written, so the last real session stays when the last window was closed. At start the windows come back with their position (when it still lands on a display), their tabs and their active tab; only the active page loads, the other tabs show their saved title and load when first shown. The start page of `TAGENT_BROWSER_START_URL` (later: a link from another program) joins the front restored window as one more tab.
-- **The plain-HTML UI** (`ui-spike/`) only follows the `moved` event; dragging tabs in the strip is left to item 1.4. Tests call `move`, `detach` and `moveToWindow` directly.
-- **Not checked** (needs a person at the machine): a real drag with the mouse, the position of a window placed at a screen point on a second display, the visible look of the window cascade, and the accelerator in a window that has focus (the test clicks the menu item, it does not press the keys).
-
 ## Conflicts with, and relations to, the existing design
 
 - **`docs/design/open-links.md`'s "Desktop browser with the T-Agent extension: not done"** paragraph explains why a page cannot ask *the Chrome extension's own browser* to open a tab (the server cannot tell which paired browser belongs to which page's origin). This app does not remove that limit for the Chrome-extension path, but it does not need to solve it either: once this app is the system default, the existing `window.open(url, '_blank', 'noopener,noreferrer')` / `NSWorkspace.open` paths already land in it without any new per-origin matching logic, because "the system default browser" is a single, unambiguous answer on one computer, unlike "which of several paired Chrome windows."
@@ -325,7 +161,7 @@ Numbered items are sized for one worker agent each (its own branch, its own test
 
 **Phase E — Chrome extensions, and moving the person's data over** (decisions of 2026-12-19; starts after Phase 1's window and tab model exists, so after 1.2 and 1.4; independent of Phase 2 and 3 except where an arrow says otherwise)
 
-E.1. → 1.2, 1.4 (the extension toolbar needs the chrome UI). Chrome extension support: load unpacked extensions with `session.loadExtension`, `electron-chrome-extensions` for the `chrome.tabs` / `chrome.windows` / `chrome.action` APIs, the toolbar buttons and popups, an extensions page, and later install from the Chrome Web Store (`electron-chrome-web-store`). Each wanted extension gets a compatibility check recorded in this document (which `chrome.*` APIs it needs against what Electron supports; native messaging is not available). *Files:* `apps/browser/main/extensions.js`, `apps/browser/ui/Extensions.jsx`. *Checks:* pure-logic tests of the extension list and its permissions; a Playwright `_electron` test that loads a small test extension and sees its popup and a tab API call.
+E.1. **Built (2026-12-19), see "Extension support status (item E.1)".** → 1.2 (it was built on the tab and window model; the React toolbar of 1.4 will replace the minimal toolbar buttons of `ui-spike/`). Chrome extension support: load unpacked extensions with `session.loadExtension`, `electron-chrome-extensions` for the `chrome.tabs` / `chrome.windows` / `chrome.action` APIs, the toolbar buttons and popups, an extensions page, and later install from the Chrome Web Store (`electron-chrome-web-store`, a later item). *Files:* `apps/browser/main/extensions.js` (+ `extension-store.js`, `crx.js`, `browser-settings.js`, `permissions.js`, `offscreen-preload.js`), `apps/browser/ui-spike/extensions.html`; the React `apps/browser/ui/Extensions.jsx` is still to come with 1.4. *Checks:* `test/browser-app-extensions.test.js` (pure) and the extension tests of `test/browser-app-electron.test.js` (a small test extension loads, its popup and a tab API call work).
 E.2. Import from Chrome. Bookmarks and history from the local Chrome profile (its `Bookmarks` JSON and `History` SQLite file, read from a copy); saved passwords only as an option and only with the person's own approval of the Keychain prompt (the reading of Chrome's encrypted `Login Data` needs Chrome's "Safe Storage" key from the Keychain); the person may instead use Chrome's CSV export for Bitwarden. Bookmarks then live in the browser's own store and sync between the person's engines through T-Agent's settings sync, with a merge rule that loses nothing when two engines change them at the same time (a per-bookmark record with a last-change time and a deleted marker, the pattern of "One experience on every device and engine" in `AGENTS.md`). → 1.5 (the bookmarks and history stores). *Files:* `apps/browser/main/import-chrome.js`, `apps/browser/ui/ImportChrome.jsx`, the settings-sync part. *Checks:* pure-logic tests with fixture copies of Chrome's files; the sync merge rule tested like the other settings-sync keys.
 E.3. Bitwarden check. Load the Bitwarden extension in the app, sign in with the master password, fill a login, save a login, and create and use a passkey on a test site (also with a hardware security key, and the phone-QR hybrid way, which needs a real test). The result is written into this document as that extension's compatibility record. → E.1 (it needs the extension phase's first item); it is a check with a person at the machine, not an automated test.
 

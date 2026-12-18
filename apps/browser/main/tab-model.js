@@ -1,7 +1,7 @@
 'use strict';
 // The pure logic of T-Agent Browser's tabs: the tab list (order, the active tab, what happens when a tab closes), the address field's
 // input rules and the decision about window.open. No Electron import here, so test/browser-app-tab-model.test.js runs it everywhere.
-// "Phase 1 in detail" and "Process model" in docs/design/browser-app.md.
+// "Phase 1 in detail" in docs/design/browser-app.md and "Process model" in docs/design/browser-app-shell.md.
 
 const DEFAULT_SEARCH_URL = 'https://duckduckgo.com/?q=%s';
 const MAX_INPUT_LENGTH = 8192;
@@ -15,6 +15,15 @@ function isAllowedUrl(value) {
   let url;
   try { url = new URL(text); } catch { return false; }
   return url.protocol === 'http:' || url.protocol === 'https:';
+}
+
+// The address of an extension's own page (item E.1). Only the extension host opens one as a tab; a page or the address field never does.
+const EXTENSION_PAGE = /^chrome-extension:\/\/[a-p]{32}\/[^\s]*$/;
+
+// The one rule for what a tab's main frame may navigate to, whoever asks (the address field, a page, a redirect, the extension library's
+// chrome.tabs.update): isAllowedUrl, plus the pages of an extension. file: stays refused.
+function tabMayLoad(value) {
+  return isAllowedUrl(value) || EXTENSION_PAGE.test(String(value ?? ''));
 }
 
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
@@ -85,7 +94,7 @@ function normalizeInput(raw, { searchUrl = DEFAULT_SEARCH_URL } = {}) {
 }
 
 // What to do with a window.open or a link that asks for a new window. A call that opens a real popup always passes a features string, so an
-// empty one means "this was a link" (the policy of "Downloads, window.open, ..." in docs/design/browser-app.md): it becomes a tab.
+// empty one means "this was a link" (the policy of "Downloads, window.open, ..." in docs/design/browser-app-shell.md): it becomes a tab.
 //   'deny'  a scheme a tab must not load, or a download request
 //   'tab'   open the URL as a new tab of the window the opener is in
 //   'popup' let Electron create a small window (a sign-in popup, a payment window)
@@ -202,4 +211,4 @@ function historyDirection(input) {
   return null;
 }
 
-module.exports = { historyDirection, DEFAULT_SEARCH_URL, ABOUT_BLANK, isAllowedUrl, normalizeInput, windowOpenDecision, TabList };
+module.exports = { EXTENSION_PAGE, tabMayLoad, historyDirection, DEFAULT_SEARCH_URL, ABOUT_BLANK, isAllowedUrl, normalizeInput, windowOpenDecision, TabList };

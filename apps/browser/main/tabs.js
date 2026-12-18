@@ -2,9 +2,9 @@
 // The tabs of one window: each tab is a WebContentsView stacked over the window's own page (the browser's UI), under the UI's top strip.
 // The list, the active tab and the rules for addresses and window.open are the pure logic of tab-model.js; this file is the Electron part:
 // creating and destroying views, sizing and stacking them, wiring each tab's events, and handling window.open.
-// "Phase 1 in detail" and "Process model" in docs/design/browser-app.md; the pattern of the window.open policy follows min's viewManager.js (read, not copied).
+// "Phase 1 in detail" in docs/design/browser-app.md and "Process model" in docs/design/browser-app-shell.md; the pattern of the window.open policy follows min's viewManager.js (read, not copied).
 const { WebContentsView } = require('electron');
-const { TabList, historyDirection, ABOUT_BLANK, normalizeInput, isAllowedUrl, windowOpenDecision } = require('./tab-model');
+const { TabList, historyDirection, ABOUT_BLANK, normalizeInput, isAllowedUrl, windowOpenDecision, tabMayLoad, EXTENSION_PAGE } = require('./tab-model');
 const { EVENTS } = require('./ipc-surface');
 
 // A tab is untrusted web content: no Node, isolated from the page's world, sandboxed, and given no preload.
@@ -37,7 +37,9 @@ const POPUP_SIZE = Object.freeze({ width: 520, height: 640 });
 //   allocateId   one counter for every window of the browser, so a tab keeps its id when it moves (item 1.2)
 //   windowId     this window's id in the window manager (window.js)
 //   onTabClosed  ({ url, title, windowId, index }) is called for a tab the person closed, for the closed-tab stack
-function createTabs({ win, session, topInset, emit, onEmpty, allocateId, windowId = null, onTabClosed = null }) {
+//   observer     optional { added(contents, win), activated(contents) } for the extension host (item E.1): it hears about every tab's web contents
+//                (also one that moved here from another window, and a restored tab that is not loaded yet) and about the active tab
+function createTabs({ win, session, topInset, emit, onEmpty, allocateId, windowId = null, onTabClosed = null, observer = null }) {
   const model = new TabList({ allocateId });
   const views = new Map(); // tab id -> WebContentsView
   const unwires = new Map(); // tab id -> a function that removes the listeners wire() put on the tab's contents
@@ -89,6 +91,17 @@ function createTabs({ win, session, topInset, emit, onEmpty, allocateId, windowI
       if (direction === 'back') { if (contents.navigationHistory.canGoBack()) contents.navigationHistory.goBack(); }
       else if (contents.navigationHistory.canGoForward()) contents.navigationHistory.goForward();
     }).catch(() => {});
+  }
+
+  // No path may send a tab's main frame to an address tabMayLoad() refuses (file:, javascript:, ...): not a page, not a redirect, and not code
+  // that calls loadURL itself, such as the extension library's chrome.tabs.update. One place, the rule of tab-model.js.
+  function guardNavigation(contents) {
+    const loadURL = contents.loadURL.bind(contents);
+    contents.loadURL = (url, options) => (tabMayLoad(url) ? loadURL(url, options) : Promise.reject(new Error(`This address cannot be opened in a tab: ${String(url).slice(0, 80)}`)));
+    const refuse = (event, url) => { if (!tabMayLoad(url)) event.preventDefault(); };
+    contents.on('will-navigate', (event, url) => refuse(event, url));
+    contents.on('will-redirect', (event, url) => refuse(event, url));
+    contents.on('will-frame-navigate', event => { if (event.isMainFrame) refuse(event, event.url); });
   }
 
   // Returns a function that removes every listener again: a tab that moves to another window is wired anew by that window.
@@ -146,20 +159,25 @@ function createTabs({ win, session, topInset, emit, onEmpty, allocateId, windowI
   // `input` is what the UI sends: a URL, a host or a search; empty opens about:blank. Returns the new tab's snapshot, or null when the
   // text is something a tab must not load. Options: `afterId` / `index` place it, `activate: false` opens it in the background, and
   // `lazy: true` (session restore) keeps the page unloaded until the tab is first shown, with `title` as the title meanwhile.
-  function create(input, { afterId = null, index = null, activate = true, lazy = false, title = '' } = {}) {
+  //   `extensionPage: true` (only for the extension host, item E.1) also accepts the address of an extension's own page (chrome-extension://<id>/...).
+  function create(input, { afterId = null, index = null, activate = true, lazy = false, title = '', extensionPage = false } = {}) {
     if (destroyed) return null;
     let url = ABOUT_BLANK;
-    if (input) {
+    if (extensionPage && EXTENSION_PAGE.test(String(input))) {
+      url = String(input);
+    } else if (input) {
       const target = normalizeInput(input);
       if (!target || target.kind === 'blocked') return null;
       url = target.url;
     }
     const tab = model.add({ url, title }, { afterId, index, activate });
     const view = new WebContentsView({ webPreferences: { ...TAB_WEB_PREFERENCES, session } });
+    guardNavigation(view.webContents);
     views.set(tab.id, view);
     unwires.set(tab.id, wire(tab.id, view.webContents));
     win.contentView.addChildView(view);
     layout();
+    if (observer) observer.added(view.webContents, win);
     emit(EVENTS.created, { tab, index: model.indexOf(tab.id) });
     if (lazy && url !== ABOUT_BLANK) pending.add(tab.id);
     if (activate || model.activeId === tab.id) setActive(tab.id, { announce: true });
@@ -183,6 +201,7 @@ function createTabs({ win, session, topInset, emit, onEmpty, allocateId, windowI
     stack();
     loadPending(id);
     const contents = contentsOf(id);
+    if (observer && contents) observer.activated(contents);
     // A blank tab leaves the focus to the UI (the address field); a page takes it.
     if (contents && model.get(id).url !== ABOUT_BLANK) contents.focus();
     if (changed || announce) emit(EVENTS.activated, { id });
@@ -251,6 +270,7 @@ function createTabs({ win, session, topInset, emit, onEmpty, allocateId, windowI
     if (wasPending) pending.add(tab.id);
     win.contentView.addChildView(view);
     layout();
+    if (observer) observer.added(view.webContents, win);
     emit(EVENTS.created, { tab: model.get(tab.id), index: place, moved: true });
     if (activate || model.activeId === tab.id) setActive(tab.id, { announce: true });
     else stack();
@@ -313,6 +333,14 @@ function createTabs({ win, session, topInset, emit, onEmpty, allocateId, windowI
     sessionState,
     closedEntries,
     activeContents: () => contentsOf(model.activeId), // the active tab's web contents, for the menu (zoom, find, print, ...)
+    // For the extension host (item E.1): the web contents of a tab, the tab of a web contents (with its place and whether its page is not loaded yet).
+    contentsFor: contentsOf,
+    tabOf: contents => {
+      const id = [...views].find(([, view]) => view.webContents === contents);
+      if (!id) return null;
+      const tab = model.get(id[0]);
+      return tab ? { ...tab, index: model.indexOf(id[0]), active: model.activeId === id[0], pending: pending.has(id[0]) } : null;
+    },
     layout,
     destroy,
     ownsContents: contents => [...views.values()].some(view => view.webContents === contents),

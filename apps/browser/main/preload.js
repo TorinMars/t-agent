@@ -8,6 +8,9 @@ const EVENT_NAMES = ['created', 'closed', 'activated', 'title', 'url', 'loading'
 const COMMAND_CHANNEL = 'page:command';
 const COMMAND_NAMES = ['focusAddress', 'openFind', 'found'];
 
+const EXTENSION_EVENT_CHANNEL = 'extensions:event';
+const EXTENSION_EVENT_NAMES = ['actions', 'changed'];
+
 const ids = value => (Number.isInteger(value) ? value : -1);
 
 contextBridge.exposeInMainWorld('tagentBrowser', Object.freeze({
@@ -45,6 +48,26 @@ contextBridge.exposeInMainWorld('tagentBrowser', Object.freeze({
       const listener = (_event, message) => { if (message && message.name === name) callback(message.payload); };
       ipcRenderer.on(COMMAND_CHANNEL, listener);
       return () => { ipcRenderer.removeListener(COMMAND_CHANNEL, listener); };
+    },
+  }),
+  // Chrome extension support (item E.1): the toolbar buttons and the Extensions page. The main process answers only our own pages.
+  extensions: Object.freeze({
+    state: () => ipcRenderer.invoke('extensions:state'),
+    setSupport: enabled => ipcRenderer.invoke('extensions:set-support', enabled === true),
+    loadUnpacked: () => ipcRenderer.invoke('extensions:load-unpacked'),
+    installFile: () => ipcRenderer.invoke('extensions:install-file'),
+    setEnabled: (key, enabled) => ipcRenderer.invoke('extensions:set-enabled', String(key ?? ''), enabled === true),
+    remove: key => ipcRenderer.invoke('extensions:remove', String(key ?? '')),
+    actions: () => ipcRenderer.invoke('extensions:actions'),
+    actionClick: (extensionId, anchor) => ipcRenderer.invoke('extensions:action-click', String(extensionId ?? ''), {
+      x: Number(anchor && anchor.x) || 0, y: Number(anchor && anchor.y) || 0, width: Number(anchor && anchor.width) || 0, height: Number(anchor && anchor.height) || 0,
+    }),
+    openManager: () => ipcRenderer.invoke('extensions:open-manager'),
+    on(name, callback) {
+      if (!EXTENSION_EVENT_NAMES.includes(name) || typeof callback !== 'function') throw new Error(`Unknown extensions event: ${String(name)}`);
+      const listener = (_event, message) => { if (message && message.name === name) callback(message.payload); };
+      ipcRenderer.on(EXTENSION_EVENT_CHANNEL, listener);
+      return () => { ipcRenderer.removeListener(EXTENSION_EVENT_CHANNEL, listener); };
     },
   }),
 }));

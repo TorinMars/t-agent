@@ -24,6 +24,12 @@
   #findText { width: 160px; height: 30px; border: 0; border-radius: 15px; padding: 0 12px; background: #202124; color: inherit; font: inherit; outline: none; user-select: text; }
   #findText:focus { box-shadow: 0 0 0 2px #fdd663; }
   #findCount { min-width: 48px; text-align: center; opacity: 0.7; }
+  /* The browser-action buttons of enabled extensions (item E.1); empty (and invisible) while extension support is off. */
+  #actions { display: flex; gap: 2px; }
+  button.action { position: relative; display: flex; align-items: center; justify-content: center; padding: 0; }
+  button.action img { width: 20px; height: 20px; }
+  button.action .letter { font-size: 13px; font-weight: 600; }
+  button.action .badge { position: absolute; right: 0; bottom: 0; min-width: 12px; padding: 0 2px; border-radius: 6px; background: #5f6368; color: #fff; font-size: 9px; line-height: 12px; text-align: center; }
 </style>
 </head>
 <body>
@@ -40,6 +46,7 @@
     <button type="button" class="nav" id="findNext" aria-label="Next match" title="Next match">&#8595;</button>
     <button type="button" class="nav" id="findClose" aria-label="Close find" title="Close find">&#215;</button>
   </div>
+  <div id="actions"></div>
   <button type="button" class="nav" id="new" aria-label="New tab" title="New tab">+</button>
 </form>
 <script>
@@ -114,6 +121,38 @@
   el('back').addEventListener('click', () => api.back(activeId));
   el('forward').addEventListener('click', () => api.forward(activeId));
   el('reload').addEventListener('click', () => api.reload(activeId));
+  // The toolbar buttons of the extensions (main/extensions.js): drawn again whenever the main process says a button or the list changed.
+  const extensionsApi = window.tagentBrowser.extensions;
+  const actionsBox = el('actions');
+  async function renderActions() {
+    let list = [];
+    try { list = await extensionsApi.actions(); } catch { list = []; }
+    actionsBox.textContent = '';
+    for (const action of list) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'nav action';
+      button.dataset.extensionId = action.id;
+      button.title = action.title;
+      button.setAttribute('aria-label', action.title);
+      if (action.icon) { const icon = document.createElement('img'); icon.src = action.icon; icon.alt = ''; button.append(icon); }
+      else { const letter = document.createElement('span'); letter.className = 'letter'; letter.textContent = (action.title || '?').slice(0, 1).toUpperCase(); button.append(letter); }
+      if (action.badge) {
+        const badge = document.createElement('span');
+        badge.className = 'badge';
+        badge.textContent = action.badge;
+        if (action.badgeColor) badge.style.background = action.badgeColor;
+        button.append(badge);
+      }
+      button.addEventListener('click', () => {
+        const box = button.getBoundingClientRect();
+        extensionsApi.actionClick(action.id, { x: box.x, y: box.y, width: box.width, height: box.height });
+      });
+      actionsBox.append(button);
+    }
+  }
+  extensionsApi.on('actions', renderActions);
+  renderActions();
   // Menu commands (main/menu.js): Open Location focuses the address field; Find shows the find bar.
   const page = window.tagentBrowser.page;
   const findBar = el('find');

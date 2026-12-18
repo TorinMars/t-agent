@@ -5,12 +5,16 @@
 //   TAGENT_BROWSER_START_URL   the page of the first tab (default: a blank page)
 //   TAGENT_BROWSER_HEADLESS=1  show no window and no Dock icon (the Playwright smoke test)
 const path = require('node:path');
-const { app, session, BrowserWindow } = require('electron');
+const { app, session } = require('electron');
 const { createBrowser } = require('./window');
 const { createDispatcher, installMenu } = require('./menu');
 const { createZoomStore } = require('./zoom-store');
 const { windowFacade, registerPageIpc, watchTabs } = require('./page-actions');
 const { isAllowedUrl } = require('./tab-model');
+const { loadSettings, saveSettings } = require('./browser-settings');
+const { ExtensionStore, LIST_FILE } = require('./extension-store');
+const { createPermissionPolicy } = require('./permissions');
+const { createExtensionHost } = require('./extensions');
 
 // The profile lives in the app's own folder, never in the folders of the T-Agent engine (its data home): userData is
 // ~/Library/Application Support/T-Agent Browser (the productName), and the profile's cookies and storage are in its "Default" folder.
@@ -36,20 +40,34 @@ app.on('web-contents-created', (_event, contents) => {
   contents.on('will-attach-webview', event => event.preventDefault());
 });
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   if (headless && app.dock) app.dock.hide();
+  const userData = app.getPath('userData');
   denyPermissions(session.defaultSession);
   const profile = session.fromPartition(PROFILE_PARTITION);
-  denyPermissions(profile);
-  const browser = createBrowser({ session: profile, userDataDir: app.getPath('userData'), headless });
+  // Web pages get no permission. The pages of an installed extension get the clipboard permissions their manifest asks for (permissions.js).
+  let extensionHost = null;
+  createPermissionPolicy({ permissionsOf: id => (extensionHost ? extensionHost.manifestPermissions(id) : null) }).install(profile);
+  const browser = createBrowser({ session: profile, userDataDir: userData, headless });
   browser.registerIpc();
+  // Chrome extension support (item E.1): off unless the setting says so; the list of installed extensions lives in the app's own folder.
+  const settings = loadSettings({ fs: require('node:fs'), dir: userData });
+  extensionHost = createExtensionHost({
+    session: profile,
+    browser,
+    store: new ExtensionStore({ fs: require('node:fs'), file: path.join(userData, LIST_FILE), root: path.join(app.getPath('sessionData'), 'Extensions') }),
+    settings,
+    saveSettings: next => saveSettings({ fs: require('node:fs'), dir: userData }, next),
+    headless,
+  });
+  extensionHost.registerIpc();
   // The menu bar, find and per-site zoom (item 1.3). Every action acts on the window in front.
   const zoom = createZoomStore({ dir: app.getPath('userData'), fs: require('node:fs') });
   const dispatcher = createDispatcher({
     current: () => windowFacade(browser.frontWindow()),
     zoom,
     openWindow: () => browser.openWindow({}),
-    handlers: { newWindow: () => { browser.openWindow({}); }, reopenClosed: () => { browser.reopenClosed(); } },
+    handlers: { newWindow: () => { browser.openWindow({}); }, reopenClosed: () => { browser.reopenClosed(); }, openExtensions: () => { extensionHost.openManager(); } },
   });
   registerPageIpc({ dispatcher, shellOf: browser.shellOf });
   watchTabs({ session: profile, zoom, shells: browser.allShells });
@@ -59,8 +77,10 @@ app.whenReady().then(() => {
     const startUrl = startUrlFromEnvironment();
     if (!browser.restoreSession({ startUrl })) browser.openWindow({ startUrl });
   };
+  // Extensions load before the first window so their content scripts see the restored tabs; a failure here must not stop the browser.
+  try { await extensionHost.start(); } catch (error) { console.error('Extension support did not start:', error && error.message); }
   open();
-  app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) browser.openWindow({}); });
+  app.on('activate', () => { if (!browser.windowCount()) browser.openWindow({}); });
   // The session is written one last time as the app quits, and never again: the windows that close during the quit must not empty it.
   app.on('before-quit', () => { browser.flushSession(); browser.stopSession(); });
 });

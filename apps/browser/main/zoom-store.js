@@ -1,7 +1,7 @@
 'use strict';
 // Zoom per site, remembered in the profile: a small JSON file in the app's userData ({ version, hosts: { "example.com": 125 } }, percent values).
 // Pure logic: the file system is injected (the fs module in the app, a fake in the tests), so a damaged file, a failed write and the steps can be
-// tested without Electron. "Menu and shortcuts" in docs/design/browser-app.md.
+// tested without Electron. "Menu and shortcuts" in docs/design/browser-app-shell.md.
 const path = require('node:path');
 
 // Chrome's ladder of zoom levels, in percent. Zoom In / Zoom Out move one step along it from the nearest level.

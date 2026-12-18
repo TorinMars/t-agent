@@ -62,7 +62,7 @@ module.exports = {
     // downloaded the Electron binary. Set TA_SKIP_ELECTRON_BROWSER=1 to skip it on a Mac too.
     {
       file: 'test/browser-app-electron.test.js',
-      inputs: ['apps/browser/**'],
+      inputs: ['apps/browser/**', 'test/fixtures/browser-extensions/**'],
       toolchain: ['apps/browser/node_modules/.bin/electron', '--version'], env: ['TA_SKIP_ELECTRON_BROWSER'],
     },
   ],

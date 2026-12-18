@@ -44,6 +44,20 @@ Environment variables (all optional):
 - `TAGENT_BROWSER_START_URL` — the URL of the first tab (default: a blank page).
 - `TAGENT_BROWSER_HEADLESS=1` — show no window and no Dock icon (used by the Playwright smoke
   test).
+- `TAGENT_BROWSER_EXTENSION_PICK` — only with `TAGENT_BROWSER_HEADLESS=1`: the path that "Load
+  unpacked..." / "Install from file..." use instead of opening a dialog (the tests set it).
+
+## Chrome extensions (item E.1)
+
+Off by default. To turn it on, use Window > Extensions and press "Turn on", then restart (or write
+`{"version":1,"extensions":{"enabled":true}}` into `browser-settings.json` in the profile folder). Then the same page installs an
+extension from an unpacked folder or from a `.crx` / `.zip` file (copied into the profile's `Default/Extensions/`), and enables,
+disables and removes it; the enabled ones load at every start and show a button in the toolbar (the popup opens under it).
+Not done yet: installing from the Chrome Web Store, the React screen, private windows. The package signature of a `.crx` is not
+verified. Details and limits: "Extension support status (item E.1)" in `docs/design/browser-app.md`. `main/extensions.js` is the Electron
+part; `extension-store.js`, `crx.js`, `browser-settings.js` and `permissions.js` are pure and tested without Electron
+(`test/browser-app-extensions.test.js`); `offscreen-preload.js` makes `chrome.offscreen` work for the clipboard.
+`spikes/extensions/` is the reference code of the Bitwarden check, not part of the app.
 
 If `npm install` cannot reach Electron's release server behind a proxy, set
 `ELECTRON_GET_USE_PROXY=1` and a `GLOBAL_AGENT_HTTPS_PROXY`/`GLOBAL_AGENT_HTTP_PROXY` pointing at
@@ -58,6 +72,8 @@ repository; it is not part of the root `npm install`.
   everywhere, no Electron needed.
 - `test/browser-app-tabs.test.js`: the pure tab/window logic of item 1.2 (reorder, moves between windows, the closed-tab
   stack, the session file's round trip and its damaged states).
+- `test/browser-app-extensions.test.js`: the pure parts of extension support (settings, CRX and zip reading, the store, the
+  permission policy). Our own test extension is in `test/fixtures/browser-extensions/`; no third-party extension is committed.
 - `test/browser-app-electron.test.js`: launches the real app headless with Playwright's Electron
   launcher and drives it. An expensive test of `scripts/test-manifest.js`; it needs
   `apps/browser/node_modules/electron` installed and skips itself with a message when that, or a

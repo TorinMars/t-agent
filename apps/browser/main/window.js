@@ -33,6 +33,9 @@ function createBrowser({ session, userDataDir, headless = false, saveDelayMs = 4
   const allocateId = () => tabIds.next++;
   let nextWindowId = 1;
   const closedTabs = new ClosedTabStack();
+  // The extension host (item E.1) hears about every tab's web contents through this; null while extension support is off.
+  let tabObserver = null;
+  const observer = { added: (contents, win) => { if (tabObserver) tabObserver.added(contents, win); }, activated: contents => { if (tabObserver) tabObserver.activated(contents); } };
 
   const store = new SessionStore({ fs, file: path.join(userDataDir, SESSION_FILE) });
   const orderedShells = () => [...shells.values()].filter(shell => !shell.win.isDestroyed()).sort((a, b) => a.id - b.id);
@@ -111,6 +114,7 @@ function createBrowser({ session, userDataDir, headless = false, saveDelayMs = 4
       allocateId,
       windowId,
       onTabClosed: entry => closedTabs.push(entry),
+      observer,
       onEmpty: () => { if (!win.isDestroyed()) win.close(); },
     });
     const shell = { id: windowId, win, tabs };
@@ -192,6 +196,34 @@ function createBrowser({ session, userDataDir, headless = false, saveDelayMs = 4
     return shell && event.senderFrame === event.sender.mainFrame ? shell : null;
   }
 
+  // For the extension host (extensions.js, item E.1): everything chrome.tabs and chrome.windows need goes through the same tabs and windows as the
+  // person's own actions, so the tab list, the session file and the closed-tab stack stay right.
+  const shellOfWindow = win => orderedShells().find(shell => shell.win === win) || null;
+  const shellOfContents = contents => orderedShells().find(shell => shell.tabs.tabOf(contents)) || null;
+  const extensionApi = {
+    setTabObserver(next) { tabObserver = next; },
+    // chrome.tabs.create: a tab in the window with this BrowserWindow id (or the window in front). Resolves to { contents, win } or null.
+    createTab({ windowId, url, active = true, index = null }) {
+      const shell = orderedShells().find(item => item.win.id === windowId) || browserFront();
+      if (!shell) return null;
+      const tab = shell.tabs.create(url || '', { activate: active, index: Number.isInteger(index) && index >= 0 ? index : null, extensionPage: true });
+      const contents = tab && shell.tabs.contentsFor(tab.id);
+      return contents ? { contents, win: shell.win } : null;
+    },
+    activateTab(contents) { const shell = shellOfContents(contents); const tab = shell && shell.tabs.tabOf(contents); return Boolean(tab) && shell.tabs.activate(tab.id); },
+    closeTab(contents) { const shell = shellOfContents(contents); const tab = shell && shell.tabs.tabOf(contents); return Boolean(tab) && shell.tabs.close(tab.id); },
+    // chrome.windows.create: a new window whose first tab is `url`. Returns the BrowserWindow.
+    createWindow({ url = '' } = {}) { return openWindow({ startUrl: url }).win; },
+    closeWindow(win) { if (win && !win.isDestroyed()) win.close(); },
+    // What the extension API reports for a tab: its model address and title (the page of a restored tab is not loaded yet), its place and window.
+    describeTab(contents) {
+      const shell = shellOfContents(contents);
+      return shell ? { ...shell.tabs.tabOf(contents), win: shell.win } : null;
+    },
+    windowOf: shellOfWindow,
+  };
+  const browserFront = () => focusedShell() || orderedShells().pop() || null;
+
   function registerIpc() {
     const handle = (channel, run) => ipcMain.handle(channel, (event, ...args) => {
       const shell = shellOf(event);
@@ -230,6 +262,7 @@ function createBrowser({ session, userDataDir, headless = false, saveDelayMs = 4
     // For the menu and page tools (menu.js, page-actions.js): the window of an IPC event, and every open window.
     shellOf,
     allShells: orderedShells,
+    extensionApi,
   };
 }
 

@@ -14,7 +14,7 @@ const ACTIONS = Object.freeze([
   'openSettings', 'find', 'findNext', 'findPrevious',
   'reload', 'forceReload', 'stop', 'actualSize', 'zoomIn', 'zoomOut', 'devTools',
   'back', 'forward', 'home', 'bookmarkThisPage',
-  'selectNextTab', 'selectPreviousTab', 'selectTab', 'selectLastTab', 'help',
+  'selectNextTab', 'selectPreviousTab', 'selectTab', 'selectLastTab', 'openExtensions', 'help',
 ]);
 
 // Items that keep a second shortcut: Electron gives an item one accelerator, so the second one is a hidden twin (macOS runs a hidden item's
@@ -118,6 +118,8 @@ function buildTemplate({ appName = 'T-Agent Browser' } = {}) {
         twin('selectPreviousTabArrow', 'Alt+CmdOrCtrl+Left', 'selectPreviousTab'),
         ...tabByNumber,
         twin('selectLastTab', 'CmdOrCtrl+9', 'selectLastTab'),
+        sep('sepWindowExtensions'),
+        { id: 'extensions', label: 'Extensions', action: 'openExtensions' }, // Chrome puts Extensions in the Window menu; the page is extensions.js (item E.1)
         sep('sepWindowFront'),
         { id: 'front', label: 'Bring All to Front', role: 'front' },
       ],
@@ -223,6 +225,7 @@ function createDispatcher({ current, zoom, openWindow = () => {}, handlers = {} 
     selectPreviousTab: selectRelative(-1),
     selectTab: onWindow((shell, index) => selectByIndex(shell, index)),
     selectLastTab: onWindow(shell => selectByIndex(shell, shell.tabs.list().tabs.length - 1)),
+    openExtensions: () => {}, // replaced by the extension host (extensions.js, item E.1) through `handlers`
     help: () => {}, // a placeholder until there is a help page
   };
   Object.assign(table, handlers);

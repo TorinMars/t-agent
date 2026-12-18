@@ -1,7 +1,9 @@
 // Starts the real T-Agent Browser (apps/browser, Electron) with no window shown and no Dock icon (TAGENT_BROWSER_HEADLESS=1), drives it through
 // Playwright's Electron launcher and checks the skeleton of item 1.1: tabs, the address field's navigation, back and forward, the window.open
 // policy, the process-model flags and the denied permissions; and the tab and window model of item 1.2: reordering, a tab out to a new window and
-// between windows, the closed-tab stack, and the session that comes back after a crash and after a quit. "Phase plan" in docs/design/browser-app.md.
+// between windows, the closed-tab stack, and the session that comes back after a crash and after a quit; item 1.3: the menu bar, zoom and find; and
+// item E.1: Chrome extension support (off by default; with it on, a small test extension from test/fixtures/browser-extensions/ runs in the real app).
+// "Phase plan" in docs/design/browser-app.md.
 //   - needs a Mac with a login session, and `cd apps/browser && npm install` (it downloads the Electron binary; behind a proxy set
 //     ELECTRON_GET_USE_PROXY=1 and GLOBAL_AGENT_HTTPS_PROXY first). Without them the test is skipped with a message.
 //   - TA_SKIP_ELECTRON_BROWSER=1 skips it on a Mac too. It is an expensive test of scripts/test-manifest.js and does not run on the Linux CI.
@@ -94,7 +96,9 @@ test('T-Agent Browser skeleton: tabs, navigation, window.open policy, process mo
     });
 
     await t.test('the UI window exposes only window.tagentBrowser.tabs and .page, with no Node', async () => {
-      assert.deepEqual((await ui.evaluate(() => Object.keys(window.tagentBrowser))).sort(), ['page', 'tabs']);
+      assert.deepEqual((await ui.evaluate(() => Object.keys(window.tagentBrowser))).sort(), ['extensions', 'page', 'tabs']);
+      assert.deepEqual(await ui.evaluate(() => Object.keys(window.tagentBrowser.extensions).sort()),
+        ['actionClick', 'actions', 'installFile', 'loadUnpacked', 'on', 'openManager', 'remove', 'setEnabled', 'setSupport', 'state']);
       assert.deepEqual(await ui.evaluate(() => Object.keys(window.tagentBrowser.page).sort()), ['find', 'on', 'stopFind']);
       assert.deepEqual(await ui.evaluate(() => Object.keys(window.tagentBrowser.tabs).sort()),
         ['activate', 'back', 'close', 'create', 'detach', 'forward', 'list', 'move', 'moveToWindow', 'navigate', 'on', 'reload', 'reopenClosed', 'windows']);
@@ -577,5 +581,339 @@ test('T-Agent Browser menu: top-level menus, zoom remembered per site across a r
     if (app) await app.close().catch(() => {});
     await new Promise(resolve => server.close(resolve));
     fs.rmSync(userData, { recursive: true, force: true });
+  }
+});
+
+// ---- Item E.1: Chrome extension support ---------------------------------------------------------------------------------------------
+const { makeCrx3 } = require('./fixtures/browser-extensions/make-crx');
+const EXTENSION_FIXTURE = path.join(__dirname, 'fixtures', 'browser-extensions', 'ta-test-extension');
+
+// A page server that also collects what the test extension's service worker and content script report (POST /__report).
+function startReportServer() {
+  const reports = [];
+  const pages = {
+    '/a.html': '<!doctype html><title>Page A</title><p>a</p>',
+    '/b.html': '<!doctype html><title>Page B</title><p>b</p>',
+    '/c.html': '<!doctype html><title>Page C</title><p>c</p>',
+    '/d.html': '<!doctype html><title>Page D</title><p>d</p>',
+    '/e.html': '<!doctype html><title>Page E</title><p>e</p>',
+  };
+  return new Promise(resolve => {
+    const server = http.createServer((req, res) => {
+      if (req.method === 'POST' && req.url === '/__report') {
+        let body = '';
+        req.on('data', chunk => { body += chunk; });
+        req.on('end', () => { try { reports.push(JSON.parse(body)); } catch { /* ignore */ } res.writeHead(200); res.end('ok'); });
+        return;
+      }
+      const page = pages[req.url.split('?')[0]];
+      if (!page) { res.writeHead(404); res.end('not found'); return; }
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end(page);
+    });
+    server.listen(0, '127.0.0.1', () => resolve({ server, reports }));
+  });
+}
+
+// A copy of the test extension that reports to `base`.
+function copyFixture(base, dir) {
+  fs.cpSync(EXTENSION_FIXTURE, dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'config.js'), `self.TA_REPORT = ${JSON.stringify(`${base}/__report`)};\n`);
+  return dir;
+}
+
+test('Extension support (item E.1): off by default, and it loads nothing while off', { timeout: 120000 }, async t => {
+  const reason = skipReason();
+  if (reason) { t.skip(reason); return; }
+  const { _electron } = require('playwright');
+  const { server, reports } = await startReportServer();
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'ta-browser-ext-off-'));
+  const source = copyFixture(base, fs.mkdtempSync(path.join(os.tmpdir(), 'ta-browser-ext-src-')));
+  let app;
+  try {
+    app = await _electron.launch({
+      executablePath: ELECTRON,
+      args: [APP],
+      env: { ...process.env, TAGENT_BROWSER_USER_DATA: userData, TAGENT_BROWSER_HEADLESS: '1', TAGENT_BROWSER_START_URL: `${base}/a.html`, TAGENT_BROWSER_EXTENSION_PICK: source },
+      timeout: 60000,
+    });
+    const ui = await app.firstWindow();
+    await until(() => ui.evaluate(() => window.tagentBrowser.tabs.list()), s => s.tabs.length === 1 && s.tabs[0].title === 'Page A', 'the first page');
+    const state = await ui.evaluate(() => window.tagentBrowser.extensions.state());
+    assert.deepEqual({ supportEnabled: state.supportEnabled, settingEnabled: state.settingEnabled, count: state.extensions.length }, { supportEnabled: false, settingEnabled: false, count: 0 });
+    assert.equal(fs.existsSync(path.join(userData, 'browser-settings.json')), false, 'no settings file is written by the default');
+    // Nothing of the library is loaded: no module, no preload script of the session, no toolbar button.
+    const loaded = await app.evaluate(({ session }) => ({
+      modules: Object.keys(process.mainModule.constructor._cache).filter(file => file.includes('electron-chrome-extensions')).length,
+      preloads: session.fromPartition('persist:tagent-browser').getPreloadScripts().length,
+    }));
+    assert.deepEqual(loaded, { modules: 0, preloads: 0 });
+    assert.deepEqual(await ui.evaluate(() => window.tagentBrowser.extensions.actions()), []);
+    assert.equal(await ui.evaluate(() => document.querySelectorAll('#actions button').length), 0);
+    // Every request but "turn it on" is refused while it is off.
+    assert.match((await ui.evaluate(() => window.tagentBrowser.extensions.loadUnpacked())).error, /Extension support is off/);
+    assert.match((await ui.evaluate(() => window.tagentBrowser.extensions.installFile())).error, /Extension support is off/);
+    assert.equal(fs.existsSync(path.join(userData, 'Default', 'Extensions')), false, 'nothing was installed');
+    assert.equal(reports.length, 0);
+    // The Window menu has the Extensions entry; it opens the page, which is a window of its own, not a tab.
+    assert.equal(await app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById('extensions').label), 'Extensions');
+    await app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById('extensions').click());
+    const manager = await until(() => app.evaluate(({ webContents }) => webContents.getAllWebContents().filter(c => c.getURL().endsWith('ui-spike/extensions.html')).map(c => c.id)), ids => ids.length === 1, 'the Extensions page');
+    const inManager = code => app.evaluate(({ webContents }, [id, source]) => webContents.fromId(id).executeJavaScript(source), [manager[0], code]);
+    assert.equal(await until(() => inManager("document.getElementById('supportMeta').textContent"), text => text.length > 0, 'the page to show the state'), 'Off. Extensions do not run.');
+    assert.equal(await inManager("document.getElementById('bar').style.display"), 'none');
+    assert.equal(await inManager('[typeof require, typeof process, typeof ipcRenderer].join(",")'), 'undefined,undefined,undefined');
+    // A web page cannot reach the extension surface, and an extension address is not a tab address.
+    const page = await app.evaluate(({ webContents }, wanted) => webContents.getAllWebContents().find(c => c.getURL() === wanted).executeJavaScript('typeof tagentBrowser'), `${base}/a.html`);
+    assert.equal(page, 'undefined');
+    // Turning the setting on is written to the file and applies at the next start.
+    const turned = await inManager("window.tagentBrowser.extensions.setSupport(true)");
+    assert.deepEqual({ supportEnabled: turned.supportEnabled, settingEnabled: turned.settingEnabled, restartNeeded: turned.restartNeeded }, { supportEnabled: false, settingEnabled: true, restartNeeded: true });
+    assert.equal(JSON.parse(fs.readFileSync(path.join(userData, 'browser-settings.json'), 'utf8')).extensions.enabled, true);
+    await inManager("window.tagentBrowser.extensions.setSupport(false)");
+    assert.equal(JSON.parse(fs.readFileSync(path.join(userData, 'browser-settings.json'), 'utf8')).extensions.enabled, false);
+  } finally {
+    if (app) await app.close().catch(() => {});
+    await new Promise(resolve => server.close(resolve));
+    fs.rmSync(userData, { recursive: true, force: true });
+    fs.rmSync(source, { recursive: true, force: true });
+  }
+});
+
+test('Extension support (item E.1): the test extension runs in the real tab and window model, the popup, the clipboard, disable, remove and restart', { timeout: 240000 }, async t => {
+  const reason = skipReason();
+  if (reason) { t.skip(reason); return; }
+  const { _electron } = require('playwright');
+  const { server, reports } = await startReportServer();
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'ta-browser-ext-on-'));
+  const source = copyFixture(base, fs.mkdtempSync(path.join(os.tmpdir(), 'ta-browser-ext-src-')));
+  fs.writeFileSync(path.join(userData, 'browser-settings.json'), JSON.stringify({ version: 1, extensions: { enabled: true } }));
+  let app;
+  const launch = pick => _electron.launch({
+    executablePath: ELECTRON,
+    args: [APP],
+    env: { ...process.env, TAGENT_BROWSER_USER_DATA: userData, TAGENT_BROWSER_HEADLESS: '1', TAGENT_BROWSER_START_URL: `${base}/a.html`, ...(pick ? { TAGENT_BROWSER_EXTENSION_PICK: pick } : {}) },
+    timeout: 60000,
+  });
+  const count = kind => reports.filter(report => report.kind === kind).length;
+  try {
+    app = await launch(source);
+    let ui = await app.firstWindow();
+    const list = () => ui.evaluate(() => window.tagentBrowser.tabs.list());
+    const ext = () => ui.evaluate(() => window.tagentBrowser.extensions.state());
+    // The UI windows (our own pages) and their BrowserWindow ids; chrome.windows ids are these.
+    const uiWindows = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter(w => w.webContents.getURL().endsWith('ui-spike/index.html')).map(w => w.id).sort((a, b) => a - b));
+    const popupContents = code => app.evaluate(async ({ webContents }, source) => {
+      const found = webContents.getAllWebContents().find(c => c.getURL().includes('/popup.html') && !c.isDestroyed());
+      return found ? found.executeJavaScript(source) : '__no_popup__';
+    }, code);
+    const send = message => popupContents(`window.cmd(${JSON.stringify(message)})`);
+    const tabContentsRun = (url, code) => app.evaluate(async ({ webContents }, [wanted, source]) => {
+      const found = webContents.getAllWebContents().find(c => c.getURL() === wanted);
+      return found ? found.executeJavaScript(source, false) : '__no_contents__';
+    }, [url, code]);
+    const readClipboard = () => app.evaluate(({ clipboard }) => clipboard.readText());
+    const writeClipboard = text => app.evaluate(({ clipboard }, value) => clipboard.writeText(value), text);
+
+    await t.test('installing from an unpacked folder copies it into the profile and loads it; its worker and content script run', async () => {
+      await until(list, s => s.tabs.length === 1 && s.tabs[0].title === 'Page A', 'the first page');
+      const result = await ui.evaluate(() => window.tagentBrowser.extensions.loadUnpacked());
+      assert.equal(result.state.extensions.length, 1);
+      const entry = result.state.extensions[0];
+      assert.deepEqual({ name: entry.name, version: entry.version, enabled: entry.enabled, loaded: entry.loaded, error: entry.error, source: entry.source }, { name: 'T-Agent test extension', version: '1.0.0', enabled: true, loaded: true, error: null, source: 'folder' });
+      assert.match(entry.id, /^[a-p]{32}$/);
+      assert.ok(fs.existsSync(path.join(userData, 'Default', 'Extensions', entry.key, 'manifest.json')), 'the files are in the profile folder');
+      await until(() => count('worker-started'), n => n >= 1, 'the service worker to start');
+      // As in Chrome, a page that was open before the install gets the content script only when it loads again.
+      const [{ id: tabId }] = (await list()).tabs;
+      await ui.evaluate(id => window.tagentBrowser.tabs.reload(id), tabId);
+      const content = await until(() => reports.find(report => report.kind === 'content-script'), Boolean, 'the content script to report');
+      assert.equal(content.url, `${base}/a.html`);
+      assert.equal(await tabContentsRun(`${base}/a.html`, "document.documentElement.getAttribute('data-ta-test-extension')"), 'content-ran');
+      const list2 = JSON.parse(fs.readFileSync(path.join(userData, 'extensions.json'), 'utf8'));
+      assert.equal(list2.extensions[0].id, entry.id, 'the id Electron gave is remembered');
+    });
+
+    await t.test('the toolbar shows the extension button, and clicking it opens the popup, which renders and gets a size', async () => {
+      const button = await until(() => ui.evaluate(() => [...document.querySelectorAll('#actions button.action')].map(b => b.title)), titles => titles.length === 1, 'the toolbar button');
+      assert.deepEqual(button, ['T-Agent test']);
+      await ui.click('#actions button.action');
+      await until(() => popupContents("document.getElementById('heading') && document.getElementById('heading').dataset.ready"), v => v === 'yes', 'the popup page to render');
+      assert.equal(await popupContents('document.getElementById("heading").textContent'), 'T-Agent test popup');
+      // The window is not shown in this test, so Chromium reports no preferred size: the host's fallback gives it a size after a short time.
+      const size = await until(() => app.evaluate(({ BrowserWindow }) => {
+        const popup = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/popup.html'));
+        return popup ? popup.getBounds().width : 0;
+      }), width => width === 400, 'the popup to get the fallback size');
+      assert.equal(size, 400);
+      // The popup page has no Node and no bridge to the browser's own IPC.
+      assert.equal(await popupContents('[typeof require, typeof process, typeof tagentBrowser, typeof ipcRenderer].join(",")'), 'undefined,undefined,undefined,undefined');
+      // A tab cannot ask for the extension surface (the Extensions page and the button IPC answer our own windows only).
+      assert.equal(await tabContentsRun(`${base}/a.html`, 'typeof tagentBrowser + "," + typeof (window.chrome && (window.chrome.tabs || window.chrome.runtime && window.chrome.runtime.sendMessage))'), 'undefined,undefined');
+    });
+
+    await t.test('chrome.tabs.query and chrome.windows.getAll see the real tabs, with stable ids', async () => {
+      const second = await ui.evaluate(url => window.tagentBrowser.tabs.create(url), `${base}/b.html`);
+      await until(list, s => s.tabs.length === 2 && s.tabs[1].title === 'Page B' && s.activeId === second.id, 'Page B');
+      const [windowId] = await uiWindows();
+      const { tabs } = await send({ cmd: 'tabs-query' });
+      assert.deepEqual(tabs.map(tab => tab.url).sort(), [`${base}/a.html`, `${base}/b.html`]);
+      assert.ok(tabs.every(tab => tab.windowId === windowId), 'every tab is in the one window');
+      assert.equal(tabs.find(tab => tab.url.endsWith('/b.html')).active, true);
+      assert.equal(tabs.find(tab => tab.url.endsWith('/b.html')).index, 1);
+      const all = await send({ cmd: 'windows-getAll' });
+      assert.deepEqual(all.windows.map(win => [win.id, win.tabs.length]), [[windowId, 2]]);
+    });
+
+    let movedId;
+    await t.test('a tab that moves to a new window keeps its id and is reported in its new window', async () => {
+      const before = (await send({ cmd: 'tabs-query' })).tabs.find(tab => tab.url.endsWith('/b.html'));
+      const { tabs } = await list();
+      const bTab = tabs.find(tab => tab.title === 'Page B');
+      const newWindow = await ui.evaluate(id => window.tagentBrowser.tabs.detach(id, null), bTab.id);
+      assert.ok(Number.isInteger(newWindow), 'a new window opened');
+      const windows = await until(uiWindows, ids => ids.length === 2, 'the second window');
+      const after = await until(async () => (await send({ cmd: 'tabs-query' })).tabs.find(tab => tab.url.endsWith('/b.html')), tab => tab && tab.windowId === windows[1], 'the tab to be reported in the new window');
+      assert.equal(after.id, before.id, 'the chrome.tabs id did not change');
+      movedId = after.id;
+      const all = await send({ cmd: 'windows-getAll' });
+      assert.deepEqual(all.windows.map(win => [win.id, win.tabs.map(tab => tab.url.replace(base, ''))]).sort((a, b) => a[0] - b[0]), [[windows[0], ['/a.html']], [windows[1], ['/b.html']]]);
+      // The first window's own active tab is its page; chrome.tabs.update(active) on the moved tab selects it in the second window.
+      assert.equal((await send({ cmd: 'tabs-query' })).tabs.every(tab => tab.active), true, 'each window has one tab and it is the active one');
+    });
+
+    await t.test('chrome.tabs.create, update, remove and chrome.windows.create go through the window manager', async () => {
+      const [first] = await uiWindows();
+      // create: lands in the window the library names (the first one here), as a real tab with a UI event.
+      const created = (await send({ cmd: 'tabs-create', url: `${base}/c.html` })).tab;
+      assert.equal(created.windowId, first);
+      const afterCreate = await until(list, s => s.tabs.some(tab => tab.url === `${base}/c.html`), 'the new tab in the strip');
+      assert.equal(afterCreate.tabs.length, 2);
+      await until(() => count('tab-created'), n => n >= 1, 'chrome.tabs.onCreated to reach the worker');
+      // An extension's own page opens as a tab; a file address does not.
+      const own = (await send({ cmd: 'tabs-create', url: 'popup.html' })).tab;
+      assert.match(own.url || '', /^chrome-extension:\/\/[a-p]{32}\/popup\.html$|^$/);
+      await until(list, s => s.tabs.some(tab => tab.url.startsWith('chrome-extension://')), 'the extension page in the strip');
+      const refused = await send({ cmd: 'tabs-create', url: 'file:///etc/hosts' });
+      assert.ok(refused.error, 'a file address is refused');
+      assert.equal((await list()).tabs.some(tab => tab.url.startsWith('file:')), false);
+      // update: navigation of the tab through the library.
+      await send({ cmd: 'tabs-update', id: created.id, props: { url: `${base}/d.html` } });
+      await until(list, s => s.tabs.some(tab => tab.title === 'Page D'), 'Page D after chrome.tabs.update');
+      // remove: closes the tab through the window manager (the closed-tab stack gets it, so Reopen Closed Tab brings it back).
+      await send({ cmd: 'tabs-remove', id: created.id });
+      await until(list, s => !s.tabs.some(tab => tab.title === 'Page D'), 'the tab to be closed');
+      const reopened = await ui.evaluate(() => window.tagentBrowser.tabs.reopenClosed());
+      assert.ok(reopened && reopened.url, 'the closed tab is on the closed-tab stack');
+      assert.equal(reopened.url, `${base}/d.html`);
+      // chrome.windows.create opens a window through the manager.
+      const before = (await uiWindows()).length;
+      const win = await send({ cmd: 'windows-create', url: `${base}/c.html` });
+      assert.ok(Number.isInteger(win.id));
+      await until(uiWindows, ids => ids.length === before + 1, 'the window of chrome.windows.create');
+      await until(async () => (await send({ cmd: 'tabs-query' })).tabs.filter(tab => tab.windowId === win.id), tabs => tabs.length === 1 && tabs[0].url === `${base}/c.html`, 'its tab to be known to chrome.tabs');
+    });
+
+    await t.test('the clipboard: an extension copies from its offscreen document and its page; a web page cannot write without a click', async () => {
+      await writeClipboard('before');
+      assert.equal((await send({ cmd: 'copy', text: 'from the offscreen document' })).result, 'copied');
+      assert.equal(await readClipboard(), 'from the offscreen document');
+      assert.equal(await popupContents("window.copyHere('from the extension page')"), 'copied');
+      assert.equal(await readClipboard(), 'from the extension page');
+      await writeClipboard('untouched');
+      const attempt = await tabContentsRun(`${base}/a.html`, "navigator.clipboard.writeText('from a web page').then(() => 'copied', e => 'denied: ' + e.name)");
+      assert.match(attempt, /^denied: /, 'a web page keeps its denied permission');
+      assert.equal(await readClipboard(), 'untouched');
+      assert.deepEqual(await app.evaluate(({ session }) => {
+        const profile = session.fromPartition('persist:tagent-browser');
+        return [profile.getPreloadScripts().length >= 2];
+      }), [true]);
+    });
+
+    await t.test('a badge set by the extension shows on its toolbar button', async () => {
+      await send({ cmd: 'badge', text: '7' });
+      const badge = await until(() => ui.evaluate(() => { const node = document.querySelector('#actions button.action .badge'); return node ? node.textContent : ''; }), text => text === '7', 'the badge');
+      assert.equal(badge, '7');
+    });
+
+    await t.test('disable stops the extension on new pages and removes its button; enable brings it back', async () => {
+      const key = (await ext()).extensions[0].key;
+      const off = (await ui.evaluate(k => window.tagentBrowser.extensions.setEnabled(k, false), key)).state;
+      assert.equal(off.extensions[0].enabled, false);
+      assert.equal(off.extensions[0].loaded, false);
+      assert.deepEqual(await until(() => ui.evaluate(() => window.tagentBrowser.extensions.actions()), a => a.length === 0, 'the button to go'), []);
+      const [first] = await uiWindows();
+      assert.ok(first);
+      const tab = await ui.evaluate(url => window.tagentBrowser.tabs.create(url), `${base}/e.html`);
+      await until(list, s => s.tabs.some(item => item.id === tab.id && item.title === 'Page E'), 'a new page after disabling');
+      assert.equal(await tabContentsRun(`${base}/e.html`, "document.documentElement.getAttribute('data-ta-test-extension')"), null, 'the content script does not run any more');
+      const on = (await ui.evaluate(k => window.tagentBrowser.extensions.setEnabled(k, true), key)).state;
+      assert.equal(on.extensions[0].loaded, true);
+      assert.equal(on.extensions[0].id, off.extensions[0].id, 'the same folder gives the same id');
+      await until(() => ui.evaluate(() => document.querySelectorAll('#actions button.action').length), n => n === 1, 'the button to come back');
+    });
+
+    // Close the extra windows and leave a window with two tabs: the next start restores them, and the extension must know the restored tabs.
+    await app.evaluate(({ BrowserWindow }) => { const ui2 = BrowserWindow.getAllWindows().filter(w => w.webContents.getURL().endsWith('ui-spike/index.html')).sort((a, b) => a.id - b.id); for (const w of ui2.slice(1)) w.close(); });
+    await until(uiWindows, ids => ids.length === 1, 'one window left');
+    await until(list, s => s.tabs.length >= 2, 'at least two tabs in the window');
+    const savedUrls = (await list()).tabs.filter(tab => /^http:/.test(tab.url)).map(tab => tab.url).sort();
+    assert.ok(savedUrls.length >= 2);
+    await app.close();
+    app = null;
+    const workersBefore = count('worker-started');
+
+    await t.test('after a restart the enabled extension loads again by itself, and the restored tabs (also the ones not loaded yet) are known to chrome.tabs', async () => {
+      app = await launch('');
+      ui = await app.firstWindow();
+      await until(() => count('worker-started'), n => n > workersBefore, 'the service worker to start again');
+      const state = await ext();
+      assert.deepEqual([state.extensions.length, state.extensions[0].loaded, state.extensions[0].enabled], [1, true, true]);
+      await ui.click('#actions button.action');
+      await until(() => popupContents("document.getElementById('heading') && document.getElementById('heading').dataset.ready"), v => v === 'yes', 'the popup after the restart');
+      const { tabs } = await until(() => send({ cmd: 'tabs-query' }), r => r.tabs && r.tabs.filter(tab => /^http:/.test(tab.url)).length >= savedUrls.length, 'the restored tabs in chrome.tabs');
+      const urls = tabs.filter(tab => /^http:/.test(tab.url)).map(tab => tab.url).sort();
+      for (const url of savedUrls) assert.ok(urls.includes(url), `chrome.tabs knows ${url}`);
+      assert.equal(new Set(tabs.map(tab => tab.id)).size, tabs.length, 'every tab has its own id');
+      const [windowId] = await uiWindows();
+      assert.ok(tabs.every(tab => tab.windowId === windowId));
+    });
+
+    await t.test('remove unloads the extension and deletes its files and its list entry', async () => {
+      const entry = (await ext()).extensions[0];
+      const folder = path.join(userData, 'Default', 'Extensions', entry.key);
+      assert.ok(fs.existsSync(folder));
+      const after = (await ui.evaluate(k => window.tagentBrowser.extensions.remove(k), entry.key)).state;
+      assert.deepEqual(after.extensions, []);
+      assert.equal(fs.existsSync(folder), false);
+      assert.deepEqual(JSON.parse(fs.readFileSync(path.join(userData, 'extensions.json'), 'utf8')).extensions, []);
+      await until(() => ui.evaluate(() => document.querySelectorAll('#actions button.action').length), n => n === 0, 'the button to go');
+      assert.equal((await ui.evaluate(() => window.tagentBrowser.extensions.remove('ext-000000000000'))).error, 'Unknown extension');
+      assert.equal((await ui.evaluate(() => window.tagentBrowser.extensions.remove('../..'))).error, 'Unknown extension');
+    });
+
+    await t.test('install from a .crx file unpacks it into the profile and loads it', async () => {
+      const files = {};
+      for (const name of fs.readdirSync(source)) files[name] = fs.readFileSync(path.join(source, name));
+      files['manifest.json'] = Buffer.from(JSON.stringify({ ...JSON.parse(files['manifest.json'].toString()), name: 'Packed test extension', version: '2.0.0' }));
+      const crx = path.join(userData, 'packed.crx');
+      fs.writeFileSync(crx, makeCrx3(files));
+      await app.evaluate((_electron, file) => { process.env.TAGENT_BROWSER_EXTENSION_PICK = file; }, crx);
+      const result = await ui.evaluate(() => window.tagentBrowser.extensions.installFile());
+      assert.equal(result.error, undefined);
+      const entry = result.state.extensions[0];
+      assert.deepEqual({ name: entry.name, version: entry.version, source: entry.source, loaded: entry.loaded }, { name: 'Packed test extension', version: '2.0.0', source: 'crx', loaded: true });
+      await app.evaluate((_electron, file) => { process.env.TAGENT_BROWSER_EXTENSION_PICK = file; }, path.join(userData, 'missing.crx'));
+      assert.ok((await ui.evaluate(() => window.tagentBrowser.extensions.installFile())).error, 'a file that is not there is an error, not a crash');
+      await app.evaluate((_electron, file) => { process.env.TAGENT_BROWSER_EXTENSION_PICK = file; }, source);
+      assert.equal(JSON.stringify((await ui.evaluate(() => window.tagentBrowser.extensions.state())).extensions.length), '1');
+    });
+  } finally {
+    if (app) await app.close().catch(() => {});
+    await new Promise(resolve => server.close(resolve));
+    fs.rmSync(userData, { recursive: true, force: true });
+    fs.rmSync(source, { recursive: true, force: true });
   }
 });

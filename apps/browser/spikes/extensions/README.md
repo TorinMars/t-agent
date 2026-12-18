@@ -8,8 +8,9 @@ extension) and, for the account steps, a server and an account, so it never runs
 ## Files
 
 - `loader.js` - installs `electron-chrome-extensions` on the profile session, loads the unpacked extension(s), registers the app's tabs for
-  `chrome.tabs`, collects the service worker's console output into a JSON-lines log. Started by the marked hook in `main/index.js`
-  (`TA_BROWSER_EXTENSIONS_DIR`, folders separated by `:`; `TA_BROWSER_EXTENSIONS_LOG`, the log file). Without the variable nothing happens.
+  `chrome.tabs`, collects the service worker's console output into a JSON-lines log. The hook that started it in `main/index.js`
+  (`TA_BROWSER_EXTENSIONS_DIR`) was removed in item E.1: the app has real extension support now (`main/extensions.js`). This file is kept as reference
+  only; `explore.js`, `probe.js` and the other scripts that need it will not start it any more.
 - `explore.js` - loads the extension, waits, prints the service worker state, the content-script worlds of the page, the popup and
   the web-accessible resources, and writes screenshots (`webContents.capturePage()`) and the event log into an output folder.
 - `probe-ext/` - our own tiny extension that calls the `chrome.*` APIs Bitwarden depends on and logs one `PROBE:` line per call; `probe.js`

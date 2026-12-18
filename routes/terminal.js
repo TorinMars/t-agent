@@ -367,12 +367,14 @@ function terminalWorkDir(task, id) {
 // event=session: the Claude session the terminal now runs (Claude's SessionStart hook). Only a Claude
 // terminal of this task takes it, only a well-formed id, and only one that the agent started in the directory the terminal's shell starts
 // in (its own directory, or the directory its live shell really started in when that one was missing and the shell fell back to the task's).
-// Claude's `/clear` (source `clear`) does not move the binding: the terminal stays on its original
-// conversation, so a new shell resumes that one (a terminal that is not bound yet takes it).
+// Claude's `/clear` (source `clear`) does not move the binding at once: an empty cleared session must never replace a real conversation.
+// The live shell remembers the cleared id as `pendingClearId`, and the terminal moves to it when that session has its first message
+// (`followClearedSession`, run on the prompt events start and stop: the transcript file of the new id exists then). Until that, the
+// terminal stays on its original conversation, so a new shell resumes it; a terminal that is not bound yet takes the cleared id at once.
 // The id Claude really runs is kept on the live shell (`currentAgentSessionId`) for the per-process facts (the sub-agent count) and is
-// dropped with that shell. Every other source (`startup`, `resume`, `compact`, a fork) rebinds as before.
+// dropped with that shell. Every other source (`startup`, `resume`, `compact`, a fork) rebinds at once.
 const REPORTING_AGENTS = new Set(['claude']);
-const KEEPING_SOURCES = new Set(['clear']);
+const DEFERRED_SOURCES = new Set(['clear']);
 function bindReportedSession(taskId, id, report) {
   if (!report || typeof report !== 'object') return 400;
   const sessionId = report.session_id;
@@ -383,13 +385,37 @@ function bindReportedSession(taskId, id, report) {
   const live = sessions.get(sessionKey(taskId, id));
   const allowed = [row.work_dir || os.homedir(), live && live.startDir].filter(Boolean).map(realDir);
   if (!allowed.includes(realDir(report.cwd))) return 400;
-  const rebind = !(KEEPING_SOURCES.has(report.source) && row.agent_session_id) && row.agent_session_id !== sessionId;
+  // A cleared session waits for its first message when a live shell can tell (then `pendingClearId` is its id).
+  const deferred = Boolean(live) && DEFERRED_SOURCES.has(report.source) && Boolean(row.agent_session_id);
+  const rebind = !deferred && row.agent_session_id !== sessionId;
   const running = live ? liveAgentSessionId(live, row.agent_session_id) : row.agent_session_id;
-  if (live) live.currentAgentSessionId = sessionId;
+  if (live) {
+    live.currentAgentSessionId = sessionId;
+    live.pendingClearId = deferred && row.agent_session_id !== sessionId ? sessionId : null;
+  }
   if (rebind) db.prepare('UPDATE task_terminals SET agent_session_id = ? WHERE task_id = ? AND terminal_id = ?').run(sessionId, taskId, id);
   if (rebind || running !== sessionId) activityStream.notify(); // the sub-agent count now follows the new session
   if (rebind) sessionNames.delete(Number(taskId)); // the terminal's name now follows the new session
   return 204;
+}
+
+// After `/clear` the terminal moves to the new session once it has a message: its transcript exists in the directory the shell started in.
+// Called on the prompt events (start, stop) of a live shell; the transcript may appear a little after `start`, so `stop` (and the next
+// prompt) checks again. Returns whether the binding moved.
+function followClearedSession(taskId, id, live) {
+  const pending = live && live.pendingClearId;
+  if (!pending) return false;
+  const row = db.prepare('SELECT t.agent, t.agent_session_id, COALESCE(t.work_dir, k.work_dir) AS work_dir FROM task_terminals t JOIN tasks k ON k.id = t.task_id WHERE t.task_id = ? AND t.terminal_id = ?').get(taskId, id);
+  if (!row || !REPORTING_AGENTS.has(row.agent)) return false;
+  if (pending !== live.currentAgentSessionId) { live.pendingClearId = null; return false; }
+  const dir = live.startDir || row.work_dir || os.homedir();
+  if (!agentSessionExists('claude', dir, sessionHome('claude'), pending)) return false;
+  live.pendingClearId = null;
+  if (row.agent_session_id === pending) return false;
+  db.prepare('UPDATE task_terminals SET agent_session_id = ? WHERE task_id = ? AND terminal_id = ?').run(pending, taskId, id);
+  sessionNames.delete(Number(taskId)); // the terminal's name now follows the new session
+  activityStream.notify();
+  return true;
 }
 
 // The Claude session a live shell really runs: the one its SessionStart hook reported last (after /clear it differs from the binding),
@@ -406,6 +432,7 @@ function reportHook(taskId, requestedTerminalId, token, event, body, options = {
   if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) return 403;
   if (event === 'session') return bindReportedSession(Number(taskId), id, body);
   const session = sessions.get(sessionKey(taskId, id));
+  if (session && (event === 'start' || event === 'stop')) followClearedSession(Number(taskId), id, session);
   if (!session || !session.activity) return 404;
   const report = event === 'attention' ? { kind: options.kind || null, tool: options.via === 'tool' } : undefined;
   return session.activity.report(event, report) ? 204 : 400;

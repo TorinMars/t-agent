@@ -128,7 +128,7 @@ test('invalid session reports are refused and change nothing', () => {
   terminal.controlSession(task.id, 'delete', row.terminal_id);
 });
 
-test('/clear keeps the binding: a new shell resumes the original conversation', () => {
+test('/clear moves the binding to the new session once it has a first message', () => {
   terminal.setHookEndpoint('http://127.0.0.1:9/hooks/terminal-activity');
   const row = terminal.createTerminal(task.id, { agent: 'claude' });
   const pty = open(task.id, row.terminal_id);
@@ -137,33 +137,59 @@ test('/clear keeps the binding: a new shell resumes the original conversation', 
   const cleared = '0f0e0d0c-1111-4222-8333-444455556667';
   const clearedAgain = '0f0e0d0c-1111-4222-8333-444455556668';
   const report = body => terminal.reportHook(task.id, row.terminal_id, token, 'session', body);
+  const prompt = event => terminal.reportHook(task.id, row.terminal_id, token, event);
+  const message = text => `${JSON.stringify({ type: 'user', message: { content: text } })}\n`;
+  const titleOf = () => terminal.listTerminals(task.id).find(item => item.terminal_id === row.terminal_id).title;
   fs.mkdirSync(claudeFolder, { recursive: true });
-  fs.writeFileSync(sessionFile(original), `${JSON.stringify({ type: 'user', message: { content: 'original prompt' } })}\n`);
+  fs.writeFileSync(sessionFile(original), message('original prompt'));
 
   assert.equal(report({ session_id: original, source: 'startup', cwd: task.work_dir }), 204, 'startup reports the same id');
   assert.equal(boundSession(row.terminal_id), original);
   assert.equal(report({ session_id: cleared, source: 'clear', cwd: task.work_dir }), 204);
-  assert.equal(boundSession(row.terminal_id), original, '/clear does not move the terminal to the new session');
-  fs.writeFileSync(sessionFile(cleared), `${JSON.stringify({ type: 'user', message: { content: 'after clear' } })}\n`);
+  assert.equal(boundSession(row.terminal_id), original, '/clear alone does not move the terminal to the new session');
+  // A prompt event before the new session has a transcript changes nothing (an empty cleared session never replaces a conversation).
+  prompt('start');
+  prompt('stop');
+  assert.equal(boundSession(row.terminal_id), original, 'no first message yet');
   assert.equal(terminal.reopenCommand(task.id, row.terminal_id, task.work_dir), `claude --resume ${original} ${HOOK}`);
-  assert.equal(terminal.listTerminals(task.id).find(item => item.terminal_id === row.terminal_id).title, 'original prompt', 'the name follows the bound session');
-
-  // The sub-agent count follows the session the live shell really runs.
+  assert.equal(titleOf(), 'original prompt', 'the name follows the bound session');
+  // The sub-agent count follows the session the live shell really runs, also before the binding moves.
   writeSubagent(cleared);
   assert.equal(subagentsOf(row.terminal_id), 1, 'sub-agents of the cleared session are counted while its shell lives');
-  // A second /clear: the binding is still the original; the live id is the newest.
+
+  // The first message: the start event comes before the transcript exists, the stop event after it.
+  prompt('start');
+  assert.equal(boundSession(row.terminal_id), original, 'the transcript is not there yet: the next event checks again');
+  fs.writeFileSync(sessionFile(cleared), message('after clear'));
+  prompt('stop');
+  assert.equal(boundSession(row.terminal_id), cleared, 'the first message moves the binding');
+  assert.equal(terminal.reopenCommand(task.id, row.terminal_id, task.work_dir), `claude --resume ${cleared} ${HOOK}`);
+  assert.equal(titleOf(), 'after clear', 'the name follows the new session');
+  assert.equal(subagentsOf(row.terminal_id), 1);
+
+  // A second /clear repeats it: the binding stays on the first cleared session until the newest one has a message.
   assert.equal(report({ session_id: clearedAgain, source: 'clear', cwd: task.work_dir }), 204);
-  assert.equal(boundSession(row.terminal_id), original);
+  assert.equal(boundSession(row.terminal_id), cleared);
   assert.equal(subagentsOf(row.terminal_id), 0, 'the first cleared session is no longer the running one');
   writeSubagent(clearedAgain);
   assert.equal(subagentsOf(row.terminal_id), 1);
+  prompt('start');
+  assert.equal(boundSession(row.terminal_id), cleared);
+  fs.writeFileSync(sessionFile(clearedAgain), message('after the second clear'));
+  prompt('start');
+  assert.equal(boundSession(row.terminal_id), clearedAgain, 'a prompt event is enough when the transcript is there');
 
-  // A restart drops the live id: the new shell resumes the original, and the count reads the original again.
+  // A new shell resumes the newest conversation; the live id is dropped with the old shell.
   terminal.controlSession(task.id, 'restart-workdir', row.terminal_id);
-  assert.deepEqual(open(task.id, row.terminal_id).input, [`claude --resume ${original} ${HOOK}\r`]);
-  assert.equal(subagentsOf(row.terminal_id), 0, 'the cleared sessions are not counted after the shell ended');
-  writeSubagent(original);
-  assert.equal(subagentsOf(row.terminal_id), 1, 'the original session is counted');
+  assert.deepEqual(open(task.id, row.terminal_id).input, [`claude --resume ${clearedAgain} ${HOOK}\r`]);
+  assert.equal(subagentsOf(row.terminal_id), 1, 'the bound session is counted after the restart');
+
+  // A /clear whose new session never gets a message is dropped with the shell: the next shell resumes the bound conversation.
+  const unused = '0f0e0d0c-1111-4222-8333-444455556669';
+  const token2 = shells[shells.length - 1].options.env.TA_HOOK_TOKEN;
+  assert.equal(terminal.reportHook(task.id, row.terminal_id, token2, 'session', { session_id: unused, source: 'clear', cwd: task.work_dir }), 204);
+  terminal.controlSession(task.id, 'restart-workdir', row.terminal_id);
+  assert.deepEqual(open(task.id, row.terminal_id).input, [`claude --resume ${clearedAgain} ${HOOK}\r`]);
   for (const id of [original, cleared, clearedAgain]) fs.rmSync(path.join(claudeFolder, id), { recursive: true, force: true });
   terminal.controlSession(task.id, 'close', row.terminal_id);
   assert.equal(subagentsOf(row.terminal_id), 0, 'a closed shell has no sub-agents');

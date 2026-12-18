@@ -429,6 +429,8 @@ export async function createEditor(host, doc, handlers) {
     if (disposed || (event.target.closest && event.target.closest('#input-box'))) return; // the text being edited keeps the system's menu
     const tpc = event.target.closest ? event.target.closest('.me-tpc') : null;
     if (!tpc || !tpc.nodeObj || !mind.container.contains(tpc)) return;
+    // On macOS a Ctrl+click is a click with the Control key (the library's multi-select) that also sends contextmenu from the left button: no menu for it, and the click is left alone.
+    if (event.ctrlKey && event.button === 0 && lastPointer === 'mouse') { event.preventDefault(); return; }
     event.preventDefault();
     event.stopPropagation();
     if (lastPointer !== 'mouse') return; // a finger: touch.js opens the menu

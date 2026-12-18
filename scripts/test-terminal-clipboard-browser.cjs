@@ -1,7 +1,7 @@
 // Copy on select on the real page in Chromium, in touch mode (a phone, 390 px) and pointer mode (a computer, 1440 px). One rule for every copy
 // from the terminal (public/js/terminal-clipboard.js), so a page selection and a program's OSC 52 copy cannot be told apart:
-// - a double / triple tap (touch) or a finished mouse drag (pointer) copies at once with "Copied N characters", no bar; Cmd+C gives no second notice;
-// - a program's copy right after the user's own tap or click is written at once with the identical notice (split request, duplicate merged);
+// - a double / triple tap (touch) or a finished mouse drag (pointer) copies at once and shows the bar copied ("Copied N characters"); Cmd+C gives no second bar;
+// - a program's copy right after the user's own tap or click is written at once with the identical bar (split request, duplicate merged);
 // - a program's copy without a gesture shows the bar with a one-line preview; Copy writes, Cancel does not, later output cannot replace it;
 // - the bar hides by itself after 10 s (nothing written): a 3px aria-hidden countdown line along its bottom edge shrinks over those 10 s; a mouse
 //   over the bar (pointer mode) or the keyboard focus inside it holds it past 10 s, and leaving starts the full 10 s and the line again;
@@ -11,7 +11,8 @@
 //   filled Copy and a text Cancel, inside the terminal box under the header; it slides in and pulses once, and not at all with reduced motion
 //   (the countdown line is hidden then, and the bar still hides after 10 s);
 //   at 320 px with a long text and the on-screen keyboard open it still fits, with 44 px buttons;
-// - Translate (between Copy and Cancel): `translateFlow` below.
+// - Translate (between Copy and Cancel): `translateFlow` below. A successful copy of text with a Latin letter (a page selection or a program's copy) shows the
+//   bar `copied` ("Copied N characters", Translate / Dismiss) instead of the notice; other text keeps the notice.
 // The page is served over https (routed), so the real clipboard API is used with granted permissions. H5_SHOT_DIR=<dir> saves screenshots of the bar.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
@@ -113,6 +114,11 @@ async function run(browser, touch) {
   const notices = () => page.evaluate(() => window.notices.splice(0));
   const waitNotice = message => page.waitForFunction(text => window.notices.some(([m]) => m === text), message, { timeout: 5000 })
     .catch(async error => { throw new Error(`${mode}: no notice "${message}"; seen ${JSON.stringify(await page.evaluate(() => window.notices))}, clipboard ${JSON.stringify(await clipboard())}`, { cause: error }); });
+  // A successful copy of text with a Latin letter shows the bar `copied` ("Copied N characters", the preview, Translate / Dismiss) instead of the notice.
+  const copiedTitle = count => (count === 1 ? 'Copied 1 character' : `Copied ${count} characters`);
+  const waitCopied = count => page.waitForFunction(text => document.querySelector('#h5-clipboard-bar')?.dataset.kind === 'copied' && document.querySelector('#h5-clipboard-title')?.textContent === text, copiedTitle(count), { timeout: 5000 })
+    .catch(async error => { throw new Error(`${mode}: no bar "${copiedTitle(count)}"; bar ${JSON.stringify(await page.evaluate(() => document.querySelector('#h5-clipboard-title')?.textContent ?? null))}, notices ${JSON.stringify(await page.evaluate(() => window.notices))}`, { cause: error }); });
+  const dismissCopied = async () => { await press(page.locator('#h5-clipboard-cancel')); await bar.waitFor({ state: 'hidden' }); };
   // The look of the bar without its text: tag, classes, ids and button labels, so the two sources can be compared.
   const barShape = () => page.evaluate(() => {
     const node = document.querySelector('#h5-clipboard-bar');
@@ -166,24 +172,30 @@ async function run(browser, touch) {
   await page.clock.fastForward(1600); // a time window of the page: its clock jumps (the test clock is installed)
   await notices();
 
-  // 1. Page selection copies at once, with the notice and no bar.
+  // 1. Page selection copies at once and shows the bar `copied` (Translate / Dismiss) instead of the notice.
   await setClipboard('before');
   await select('pick a word', 'word');
-  await waitNotice('Copied 4 characters');
+  await waitCopied(4);
   assert.equal(await clipboard(), 'word', `${mode}: the selection is copied on select`);
-  assert.equal(await bar.count(), 0, `${mode}: no bar after a successful copy`);
-  const pageNotice = await notices();
-  const pageNoticeShape = await noticeShape();
-  assert.deepEqual(pageNotice, [['Copied 4 characters', 'success']]);
+  assert.deepEqual(await notices(), [], `${mode}: the bar is the notice`);
+  const pageBar = await barShape();
+  assert.equal(await page.locator('#h5-clipboard-text').textContent(), 'word');
+  assert.equal(await page.locator('#h5-clipboard-copy').count(), 0, `${mode}: no Copy on the bar copied`);
+  assert.equal(await page.locator('#h5-clipboard-translate').textContent(), 'Translate');
+  assert.equal(await page.locator('#h5-clipboard-cancel').textContent(), 'Dismiss');
+  await dismissCopied();
+  assert.equal(await clipboard(), 'word', `${mode}: Dismiss writes nothing`);
   if (touch) {
     await select('pick a word', 'word', 3); // a triple tap copies the whole line
-    await waitNotice('Copied 26 characters');
+    await waitCopied(26);
     assert.equal((await clipboard()).trim(), 'pick a word from the shell', `${mode}: triple tap copies the line`);
+    await dismissCopied();
   } else {
-    // Cmd+C on the selection just copied: no second notice.
+    // Cmd+C on the selection just copied: no second bar.
     await page.keyboard.press('Meta+c');
     await page.waitForTimeout(300);
     assert.deepEqual(await notices(), [], `${mode}: Cmd+C on the same text gives no second notice`);
+    assert.equal(await bar.count(), 0, `${mode}: Cmd+C on the same text gives no second bar`);
     // A plain click copies nothing (it clears the selection).
     await setClipboard('kept');
     await gesture();
@@ -193,8 +205,9 @@ async function run(browser, touch) {
     // A double click copies the word, Cmd+C on a fresh selection still copies.
     const point = await where('pick a word', 'pick');
     await page.mouse.dblclick(point.x + 3, point.y);
-    await waitNotice('Copied 4 characters');
+    await waitCopied(4);
     assert.equal(await clipboard(), 'pick', `${mode}: a double click copies the word`);
+    await dismissCopied();
   }
   await notices();
   await page.clock.fastForward(1600); // the gesture of the selection is over
@@ -350,29 +363,31 @@ async function run(browser, touch) {
   await emit(`\x1b]52;c;${payload.slice(0, 6)}`);
   await page.waitForTimeout(150);
   await emit(`${payload.slice(6)}\x07`);
-  await waitNotice('Copied 23 characters');
+  await waitCopied(23);
   assert.equal(await clipboard(), 'selected in Claude Code', `${mode}: user-initiated copy is written at once`);
-  assert.equal(await bar.count(), 0, `${mode}: no bar for a user-initiated copy`);
-  const programNotice = await notices();
-  assert.deepEqual(programNotice.map(([, type]) => type), pageNotice.map(([, type]) => type), `${mode}: same notice type for both sources`);
-  assert.equal(await noticeShape(), pageNoticeShape, `${mode}: the notice looks the same for both sources`);
-  // The same text again at once (a pbcopy shim plus the program's own OSC 52) is merged: no second write, no bar.
+  assert.deepEqual(await notices(), [], `${mode}: the bar is the notice for a program copy too`);
+  assert.deepEqual((await barShape()).parts.map(part => part.replace(/\d+/g, 'N')), pageBar.parts.map(part => part.replace(/\d+/g, 'N')), `${mode}: the bar looks the same for both sources`);
+  // The same text again at once (a pbcopy shim plus the program's own OSC 52) is merged: no second write, the same bar stays.
   await setClipboard('marker');
+  const copiedId = await page.evaluate(() => document.querySelector('#h5-clipboard-bar').outerHTML);
   await emit(osc('selected in Claude Code'));
   await page.waitForTimeout(300);
-  assert.equal(await bar.count(), 0, `${mode}: a duplicate shows no bar`);
+  assert.equal(await bar.count(), 1, `${mode}: a duplicate shows no second bar`);
+  assert.equal(await page.evaluate(() => document.querySelector('#h5-clipboard-bar').outerHTML), copiedId, `${mode}: the bar is untouched by a duplicate`);
   assert.equal(await clipboard(), 'marker', `${mode}: a duplicate is not written again`);
+  await dismissCopied();
   await page.clock.fastForward(1600); // a time window of the page: its clock jumps (the test clock is installed)
 
   // 4. Duplicate merge across sources: the page copies a selection, the program sends the same text: one write, one notice.
   await select('pick a word', 'shell');
-  await waitNotice('Copied 5 characters');
+  await waitCopied(5);
   await setClipboard('marker');
   await emit(osc('shell'));
   await page.waitForTimeout(300);
   assert.equal(await clipboard(), 'marker', `${mode}: the program's copy of the page selection is merged`);
-  assert.deepEqual(await notices(), [['Copied 5 characters', 'success']], `${mode}: one notice for both sources`);
-  assert.equal(await bar.count(), 0);
+  assert.deepEqual(await notices(), [], `${mode}: one bar for both sources, no notice`);
+  assert.equal(await bar.count(), 1);
+  await dismissCopied();
   await page.clock.fastForward(2100);
 
   // 5. The browser refuses the write: the same bar ("Press Copy to finish copying") for a page selection and for a program's copy; the tap writes.
@@ -389,7 +404,7 @@ async function run(browser, touch) {
   await refuse();
   await select('pick a word', 'from');
   await bar.waitFor({ state: 'visible' });
-  const pageBar = await barShape();
+  const refusedBar = await barShape();
   assert.equal(await page.locator('#h5-clipboard-copy').textContent(), 'Copy');
   assert.equal(await page.locator('#h5-clipboard-title').textContent(), 'Press Copy to finish copying');
   if (SHOTS) { await settled(page); await page.screenshot({ path: path.join(SHOTS, `copy-bar-tap-${touch ? 390 : 1440}.png`) }); }
@@ -403,7 +418,7 @@ async function run(browser, touch) {
   await gesture();
   await emit(osc('needs its own tap'));
   await bar.waitFor({ state: 'visible' });
-  assert.deepEqual(await barShape(), pageBar, `${mode}: the same bar for a page selection and a program copy`);
+  assert.deepEqual(await barShape(), refusedBar, `${mode}: the same bar for a page selection and a program copy`);
   await allow();
   await press(page.locator('#h5-clipboard-copy'));
   await bar.waitFor({ state: 'hidden' });
@@ -644,6 +659,38 @@ async function translateFlow(browser, touch, size) {
   assert.equal(await page.locator('#h5-clipboard-translation').count(), 0, `${mode}: the late result is dropped`);
   assert.deepEqual(await labels(), ['Copy', 'Translate', 'Cancel']);
   await press(page.locator('#h5-clipboard-cancel'));
+
+  // 7. A copy right after the person's own gesture (the selection made inside Claude Code) is written at once and shows the bar copied:
+  // Translate and Copy translation work from it, Dismiss writes nothing; text with no Latin letter gets only the notice.
+  await page.clock.fastForward(1600);
+  await page.evaluate(() => { window.notices.length = 0; });
+  const tap = async () => {
+    const box = await page.locator('.h5-xterm:not([hidden]) .xterm-screen').boundingBox();
+    if (touch) await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height - 20);
+    else await page.mouse.click(box.x + box.width / 2, box.y + box.height - 20);
+  };
+  await page.evaluate(() => navigator.clipboard.writeText('before'));
+  await tap();
+  await page.evaluate(value => window.sockets[0].emit(value), osc('selected in Claude Code'));
+  await bar.waitFor({ state: 'visible' });
+  assert.equal(await page.locator('#h5-clipboard-title').textContent(), 'Copied 23 characters', `${mode}: the bar copied says what was copied`);
+  assert.equal(await bar.getAttribute('data-kind'), 'copied');
+  assert.equal(await clipboard(), 'selected in Claude Code', `${mode}: written at once`);
+  assert.deepEqual(await labels(), ['Translate', 'Dismiss'], `${mode}: Translate and Dismiss`);
+  await fits('the bar copied');
+  next = () => ({ status: 200, body: { text: '在 Claude Code 中选中', translated: true } });
+  await press(page.locator('#h5-clipboard-translate'));
+  await result.waitFor({ state: 'visible' });
+  assert.equal(await result.innerText(), '在 Claude Code 中选中');
+  assert.deepEqual(await labels(), ['Copy translation', 'Dismiss'], `${mode}: Copy translation and Dismiss`);
+  await press(page.locator('#h5-clipboard-copy-translation'));
+  await bar.waitFor({ state: 'detached' });
+  assert.equal(await clipboard(), '在 Claude Code 中选中', `${mode}: Copy translation writes the translation`);
+  await page.clock.fastForward(2100);
+  await tap();
+  await page.evaluate(value => window.sockets[0].emit(value), osc('中文 12345'));
+  await page.waitForFunction(() => window.notices.some(([m]) => m === 'Copied 8 characters'));
+  assert.equal(await bar.count(), 0, `${mode}: no Latin letter, no bar: only the notice`);
   assert.deepEqual(errors, []);
   await context.close();
 }

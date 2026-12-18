@@ -84,6 +84,15 @@ func linkToOpen(body: Any?, frameScheme: String, frameHost: String, framePort: I
     return url
 }
 
+/// The text the page hands over to put on the pasteboard (a program's copy in a terminal; "Copy to the clipboard" in docs/design/mac-app.md).
+/// Only from a frame of the server's own origin, only a non-empty string of at most 65536 UTF-16 units (the page's limit is 65536 bytes);
+/// anything else is nil and nothing is written.
+func textToCopy(body: Any?, frameScheme: String, frameHost: String, framePort: Int, server: URL) -> String? {
+    guard sameOrigin(scheme: frameScheme, host: frameHost, port: framePort, server: server),
+          let text = body as? String, !text.isEmpty, text.utf16.count <= 65536 else { return nil }
+    return text
+}
+
 /// The microphone (and camera) prompt of a page: granted only for the server's own origin.
 func grantsMediaCapture(scheme: String, host: String, port: Int, server: URL) -> Bool {
     sameOrigin(scheme: scheme, host: host, port: port, server: server)

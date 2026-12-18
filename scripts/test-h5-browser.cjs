@@ -1631,10 +1631,14 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
     await tap(8, 2);
     await page.waitForFunction(() => window.copied === 'world', null, { timeout: 2000 });
     await page.getByText('Copied 5 characters').first().waitFor();
-    assert.equal(await page.locator('#h5-clipboard-bar').count(), 0, 'no bar after the copy');
+    assert.equal(await page.locator('#h5-clipboard-bar').getAttribute('data-kind'), 'copied', 'the bar copied (Translate / Dismiss) after the copy, no request bar');
+    await page.locator('#h5-clipboard-cancel').tap(); // Dismiss
+    await page.locator('#h5-clipboard-bar').waitFor({ state: 'detached' });
     await tap(8, 3);
     await page.waitForFunction(() => window.copied.trim() === 'hello world foo', null, { timeout: 2000 });
-    assert.equal(await page.locator('#h5-clipboard-bar').count(), 0);
+    assert.equal(await page.locator('#h5-clipboard-bar').getAttribute('data-kind'), 'copied');
+    await page.locator('#h5-clipboard-cancel').tap();
+    await page.locator('#h5-clipboard-bar').waitFor({ state: 'detached' });
     await page.waitForFunction(() => document.querySelector('.h5-xterm:not([hidden]) .xterm-selection')?.children.length > 0);
     await page.evaluate(() => window.sockets[1].emit('x'));
     await page.waitForFunction(() => !document.querySelector('.h5-xterm:not([hidden]) .xterm-selection')?.children.length, null, { timeout: 2000 });

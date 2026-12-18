@@ -3255,7 +3255,7 @@
     // Both input modes (terminal-clipboard.js), one rule: copy on select. A finished mouse selection, Cmd+C / Ctrl+Shift+C, the double / triple tap
     // below and a program's OSC 52 copy right after the user's own gesture on this terminal are written at once; a program's copy without one
     // shows the bar with a preview first (`state.clipboard`). Only the shown terminal may copy.
-    if (typeof TerminalClipboard !== 'undefined') s.clipboard = TerminalClipboard.attach(term, el, { isActive: () => session === s && !s.disposed && !s.el.hidden });
+    if (typeof TerminalClipboard !== 'undefined') s.clipboard = TerminalClipboard.attach(term, el, { isActive: () => session === s && !s.disposed && !s.el.hidden, foreground: () => foregroundOf(s) });
     attachFileLinks(s);
     attachGestures(s); // a sideways pan moves the wide terminal; vertical scrolling is xterm's and the mouse handle's
     // Pasted images or files (long-press paste in the xterm textarea, files copied in the file manager) are uploaded like picked ones, all of them

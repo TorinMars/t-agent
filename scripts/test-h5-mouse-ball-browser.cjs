@@ -558,7 +558,11 @@ const ROW2 = 'foxtrot golf hotel india juliet';
     assert.deepEqual(await copied(), [expected1], 'the lift copies the selection');
     assert.deepEqual(await page.evaluate(() => window.__oldBridge.slice()), [], 'nothing goes to an older app\'s tagentBall or tagentCopy: the copy is the page\'s own');
     const said = await notices();
-    assert.deepEqual(said, [[`Copied ${expected1.length} characters`, 'success']], 'the notice of every terminal copy');
+    assert.deepEqual(said, [], 'the bar copied is the notice of every terminal copy of text with a Latin letter');
+    assert.equal(await page.locator('#h5-clipboard-bar').getAttribute('data-kind'), 'copied');
+    assert.equal(await page.locator('#h5-clipboard-title').textContent(), `Copied ${expected1.length} characters`);
+    await page.locator('#h5-clipboard-cancel').tap();
+    await page.locator('#h5-clipboard-bar').waitFor({ state: 'detached' });
     view = await ui();
     assert.ok(view.selected > 0, 'the highlight stays after the copy');
     assert.ok(Math.abs(glideTo[0] + 26 - handleHome.bar.x) < 1 && Math.abs(glideTo[1] + 26 - handleHome.bar.y) < 1 && Math.abs(glideTo[2] - 32 / 52) < 0.01, `it glides back to the handle, as wide as its disc (${glideTo})`);
@@ -761,12 +765,15 @@ const ROW2 = 'foxtrot golf hotel india juliet';
     sent = await reports(from);
     assert.deepEqual(sent.at(-1), [0, 15, 9, 'm'], 'the release at the lift');
     assert.equal(sent.filter(r => r[3] === 'm').length, 1, 'one release');
-    // The program copies on the release (OSC 52): the lift counted as the gesture, so it is written at once with the notice.
+    // The program copies on the release (OSC 52): the lift counted as the gesture, so it is written at once; the bar copied (Translate / Dismiss) is its notice.
     await emit(`\x1b]52;c;${Buffer.from('program copy').toString('base64')}\x07`);
     await page.waitForFunction(n => window.copied.length === n + 1, copiesBefore);
     assert.deepEqual((await copied()).slice(copiesBefore), ['program copy'], 'only the program copied; the ball did not');
-    assert.deepEqual(await notices(), [['Copied 12 characters', 'success']]);
-    assert.equal(await page.locator('#h5-clipboard-bar').count(), 0, 'no request bar');
+    assert.deepEqual(await notices(), []);
+    assert.equal(await page.locator('#h5-clipboard-bar').getAttribute('data-kind'), 'copied', 'the bar copied, no request bar');
+    assert.equal(await page.locator('#h5-clipboard-title').textContent(), 'Copied 12 characters');
+    await page.locator('#h5-clipboard-cancel').tap();
+    await page.locator('#h5-clipboard-bar').waitFor({ state: 'detached' });
     assert.equal(await scrollTop(), pageScroll, 'the page did not scroll');
     // Without a recent gesture the same kind of copy waits on the request bar (what the lift's gesture mark avoided above).
     await page.waitForTimeout(1600);

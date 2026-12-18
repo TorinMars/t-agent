@@ -726,6 +726,17 @@ func runSelfTest() -> Never {
     check("window: a link from the page opens in the default browser, others do not",
           externals.map { $0.absoluteString } == ["https://example.com/pr/42"])
 
+    var pasted: [String] = []
+    window.copyText = { pasted.append($0) }
+    check("window: the tagentClipboard handler is installed and holds the window weakly", window.clipboardMessages?.target === window)
+    window.clipboardMessage(body: "selected in Claude", scheme: "http", host: "127.0.0.1", port: 3000)
+    window.clipboardMessage(body: "from another origin", scheme: "http", host: "evil.example", port: 3000)
+    window.clipboardMessage(body: "", scheme: "http", host: "127.0.0.1", port: 3000)
+    window.clipboardMessage(body: String(repeating: "a", count: 65537), scheme: "http", host: "127.0.0.1", port: 3000)
+    window.clipboardMessage(body: 42, scheme: "http", host: "127.0.0.1", port: 3000)
+    window.clipboardMessage(body: "\u{4E2D}\u{6587}\nline two", scheme: "http", host: "127.0.0.1", port: 3000)
+    check("window: a text from the page goes to the pasteboard, other origins, empty, too long and non-text do not",
+          pasted == ["selected in Claude", "\u{4E2D}\u{6587}\nline two"])
 
     // English input while spelling, through the window (its key state is faked: the window is never on screen here).
     check("window: the tagentInputSource handler is installed and holds the window weakly", window.inputSourceMessages?.target === window)

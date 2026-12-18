@@ -13,7 +13,7 @@ import MenuItem from '@mui/material/MenuItem';
 import OutlinedInput from '@mui/material/OutlinedInput';
 import Paper from '@mui/material/Paper';
 import ToggleButton from '@mui/material/ToggleButton';
-import { Pill, api, named, t } from './common.jsx';
+import { Pill, api, named, t, tfill } from './common.jsx';
 import CircularProgress from '@mui/material/CircularProgress';
 import { Icon } from './Icons.jsx';
 import LinearProgress from '@mui/material/LinearProgress';
@@ -147,6 +147,12 @@ function SessionRequest({ state, ui }) {
 // Copy / Cancel just acts. Translate (between them) puts the text into Chinese: the timer is held while it runs (`bar.translating`), the result
 // (`bar.translation`) replaces the one-line preview, "Copy translation" takes the place of Translate, a failure shows its message under the preview
 // ("The copy bar" in docs/design/page-terminal-and-bottom-bar.md). Copy always writes the original text.
+// The title by kind: a request from the program (`ask`), a write the browser refused (`tap`), a copy that was written (`copied`, with Translate).
+function clipboardTitle(bar, tr, fill) {
+  if (bar.kind === 'ask') return tr('Copy request from the terminal');
+  if (bar.kind === 'copied') return bar.chars === 1 ? tr('Copied 1 character') : fill('Copied {1} characters', bar.chars);
+  return tr('Press Copy to finish copying');
+}
 function ClipboardBar({ bar, ui }) {
   const on = useRef({ hover: false, focus: false, held: false });
   const hold = (key, value) => {
@@ -159,6 +165,7 @@ function ClipboardBar({ bar, ui }) {
   const hover = value => event => { if (event.pointerType === 'mouse') hold('hover', value); };
   const done = Boolean(bar.translation && bar.translation.state === 'done');
   const failed = Boolean(bar.translation && bar.translation.state === 'error');
+  const copied = bar.kind === 'copied';
   return (
     <Paper
       className="h5-clipboard-bar" id="h5-clipboard-bar" role="toolbar" aria-label={t('Copy to the clipboard')} elevation={8}
@@ -168,7 +175,7 @@ function ClipboardBar({ bar, ui }) {
     >
       <span className="h5-clipboard-icon" aria-hidden="true"><Icon name="copy" size={22} /></span>
       <span className="h5-clipboard-body">
-        <span className="h5-clipboard-title" id="h5-clipboard-title">{bar.kind === 'ask' ? t('Copy request from the terminal') : t('Press Copy to finish copying')}</span>
+        <span className="h5-clipboard-title" id="h5-clipboard-title">{clipboardTitle(bar, t, tfill)}</span>
         {done ? (
           <span className="h5-clipboard-result" id="h5-clipboard-translation" translate="no" lang="zh" tabIndex={0} role="region" aria-label={t('Translation')}>{bar.translation.text}</span>
         ) : (
@@ -177,7 +184,7 @@ function ClipboardBar({ bar, ui }) {
         {failed ? <span className="h5-clipboard-note" id="h5-clipboard-error" role="status">{t(bar.translation.message)}</span> : null}
       </span>
       <span className="h5-clipboard-actions">
-        <Button id="h5-clipboard-copy" size="small" variant="contained" onClick={() => ui.actions.clipboardConfirm()} sx={CLIPBOARD_COPY}>{t('Copy')}</Button>
+        {copied ? null : <Button id="h5-clipboard-copy" size="small" variant="contained" onClick={() => ui.actions.clipboardConfirm()} sx={CLIPBOARD_COPY}>{t('Copy')}</Button>}
         {done ? (
           <Button id="h5-clipboard-copy-translation" size="small" color="inherit" onClick={() => ui.actions.clipboardConfirmTranslation()} sx={CLIPBOARD_CANCEL}>{t('Copy translation')}</Button>
         ) : (
@@ -186,7 +193,7 @@ function ClipboardBar({ bar, ui }) {
             startIcon={bar.translating ? <CircularProgress size={14} color="inherit" aria-hidden="true" /> : null} onClick={() => ui.actions.clipboardTranslate()}
           >{bar.translating ? t('Translating…') : t('Translate')}</Button>
         )}
-        <Button id="h5-clipboard-cancel" size="small" color="inherit" onClick={() => ui.actions.clipboardCancel()} sx={CLIPBOARD_CANCEL}>{t('Cancel')}</Button>
+        <Button id="h5-clipboard-cancel" size="small" color="inherit" onClick={() => ui.actions.clipboardCancel()} sx={CLIPBOARD_CANCEL}>{copied ? t('Dismiss') : t('Cancel')}</Button>
       </span>
       <span className="h5-clipboard-timer" aria-hidden="true">
         <span key={bar.round} className="h5-clipboard-timer-line" style={{ animationDuration: `${bar.ttl}ms` }} />

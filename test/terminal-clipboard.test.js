@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const { parseHTML } = require('linkedom');
 
 // The module in a small DOM with a fake clock, fake timers, a recording clipboard and a page host that records what it is asked to show.
-function setup({ clipboardFails = false, input = 'touch' } = {}) {
+function setup({ clipboardFails = false, input = 'touch', macApp = false, foreground = false } = {}) {
   const { document } = parseHTML('<html><body><div id="host"></div></body></html>');
   document.documentElement.dataset.input = input;
   const windowListeners = {};
@@ -14,10 +14,11 @@ function setup({ clipboardFails = false, input = 'touch' } = {}) {
   const shown = [];
   const timers = [];
   const clock = { now: 1000000 };
+  const pasteboard = []; // what the Mac app's `tagentClipboard` handler was given
   const clipboard = { fails: clipboardFails, async writeText(text) { if (this.fails) throw new Error('NotAllowedError'); writes.push(text); } };
   document.execCommand = () => false; // the legacy fallback fails too, like iOS Safari outside a gesture
   const context = vm.createContext({
-    document, window: { isSecureContext: true, addEventListener: (type, fn) => { windowListeners[type] = fn; }, removeEventListener: type => { delete windowListeners[type]; } }, navigator: { platform: 'MacIntel', clipboard }, TextDecoder, Uint8Array, atob, Promise,
+    document, window: { isSecureContext: true, ...(macApp ? { webkit: { messageHandlers: { tagentClipboard: { postMessage: text => pasteboard.push(text) } } } } : {}), addEventListener: (type, fn) => { windowListeners[type] = fn; }, removeEventListener: type => { delete windowListeners[type]; } }, navigator: { platform: 'MacIntel', clipboard }, TextDecoder, Uint8Array, atob, Promise,
     Date: { now: () => clock.now },
     setTimeout: (fn, ms) => { timers.push({ fn, ms, at: clock.now + ms }); return timers.length; },
     clearTimeout: id => { if (timers[id - 1]) timers[id - 1].fn = null; },
@@ -26,17 +27,21 @@ function setup({ clipboardFails = false, input = 'touch' } = {}) {
   vm.runInContext(fs.readFileSync(require.resolve('../public/js/terminal-clipboard.js'), 'utf8') + '\nthis.clipboard = TerminalClipboard;', context);
   context.clipboard.setHost({ show: request => shown.push(request) });
   const term = { options: {}, selection: '中文\nsecond line', getSelection() { return this.selection; }, hasSelection() { return !!this.selection; }, attachCustomKeyEventHandler(fn) { this.key = fn; }, parser: { registerOscHandler(id, fn) { assert.equal(id, 52); term.osc = fn; return { dispose() { term.disposed = true; } }; } }, write(data, done) { this.osc(data); done(); } };
-  const state = { active: true };
-  const handle = context.clipboard.attach(term, document.getElementById('host'), { isActive: () => state.active });
+  const state = { active: true, foreground };
+  const handle = context.clipboard.attach(term, document.getElementById('host'), { isActive: () => state.active, foreground: () => state.foreground });
   const flush = () => new Promise(resolve => setImmediate(resolve));
   const advance = ms => { clock.now += ms; for (const timer of timers) if (timer.fn && timer.at <= clock.now) { const fn = timer.fn; timer.fn = null; fn(); } };
   const last = () => shown[shown.length - 1];
   // A real (trusted) mouse press on the terminal, then the button goes up on the window (copy on select with a mouse).
   const trusted = (type, init = {}) => { const event = new document.defaultView.Event(type); Object.defineProperty(event, 'isTrusted', { value: true }); Object.assign(event, init); return event; };
   const mouse = { down(button = 0) { document.getElementById('host').dispatchEvent(trusted('pointerdown', { pointerType: 'mouse', button })); }, up() { windowListeners.mouseup({ button: 0 }); } };
-  return { term, handle, context, document, writes, notices, shown, last, state, clock, clipboard, flush, advance, mouse, windowListeners };
+  return { term, handle, context, document, writes, pasteboard, notices, shown, last, state, clock, clipboard, flush, advance, mouse, windowListeners };
 }
 const osc = text => 'c;' + Buffer.from(text).toString('base64');
+
+// A page whose host can translate (the real page always can): a successful copy of text with a Latin letter shows the bar `copied`.
+function withCopiedBar(env) { return withTranslate(env); }
+const plainText = value => JSON.parse(JSON.stringify(value));
 
 test('Cmd+C writes the current selection once; Ctrl+C and no-selection input remain available', async () => {
   const { term, writes, notices, flush } = setup();
@@ -672,4 +677,140 @@ test('readText is used only when read() does not exist', async () => {
   assert.deepEqual({ kind: result.kind, text: result.text }, { kind: 'text', text: 'plain' });
   assert.deepEqual(calls, ['readText']);
   assert.equal((await readClipboard(recordingClipboard({ noRead: true, text: '' }).clipboard)).kind, 'empty');
+});
+
+// ---- The bar `copied` (a successful user copy offers Translate) and the Mac app's native write ----
+
+test('a successful copy of text with a Latin letter shows the bar copied (title count, preview, Translate / Dismiss) instead of the notice', async () => {
+  const env = setup();
+  const host = withCopiedBar(env);
+  const { term, handle, context, writes, notices, last, advance, flush } = env;
+  handle.gesture();
+  term.osc(osc('selected in Claude Code'));
+  await flush();
+  assert.deepEqual(writes, ['selected in Claude Code']);
+  assert.deepEqual(notices, [], 'the bar is the notice');
+  assert.deepEqual(plainText({ ...last(), id: 0 }), { id: 0, kind: 'copied', text: 'selected in Claude Code', preview: 'selected in Claude Code', chars: 23, ttl: 10000, holding: false, round: 0, translating: false, translation: null });
+  // Translate and Copy translation work from it; the original is not written again.
+  const answer = context.clipboard.translate();
+  assert.deepEqual(host.calls, ['selected in Claude Code']);
+  assert.equal(last().translating, true);
+  host.settle(0, { text: '在 Claude Code 中选中' });
+  assert.equal(await answer, true);
+  assert.deepEqual(plainText([last().translation, last().ttl]), [{ state: 'done', text: '在 Claude Code 中选中' }, 30000]);
+  assert.equal(await context.clipboard.confirmTranslation(), true);
+  assert.deepEqual(writes, ['selected in Claude Code', '在 Claude Code 中选中']);
+  assert.equal(last(), null);
+  assert.deepEqual(notices.at(-1), ['Copied 17 characters', 'success']);
+  // The same bar from a page selection; it has no Copy to press, Dismiss writes nothing and a timeout hides it like Dismiss.
+  await handle.copy('page selection');
+  assert.equal(last().kind, 'copied');
+  assert.equal(await context.clipboard.confirm(), false, 'nothing to confirm on this bar');
+  assert.notEqual(last(), null);
+  context.clipboard.cancel();
+  assert.equal(last(), null);
+  await handle.copy('another selection');
+  advance(10000);
+  assert.equal(last(), null);
+  assert.equal(writes.length, 4, 'only the copies themselves were written');
+});
+
+test('the bar copied is for text with a Latin letter only; other text and a page without translation keep the notice', async () => {
+  const env = setup();
+  withCopiedBar(env);
+  const { handle, notices, shown, last, flush } = env;
+  for (const text of ['12345 + 67', '中文内容', '——']) { await handle.copy(text); env.advance(2001); }
+  await flush();
+  assert.deepEqual(plainText(notices.map(item => item[0])), ['Copied 10 characters', 'Copied 4 characters', 'Copied 2 characters']);
+  assert.equal(shown.filter(Boolean).length, 0);
+  await handle.copy('a');
+  assert.equal(last().kind, 'copied');
+  assert.equal(last().chars, 1);
+  // A host without translate (an old page) gets the notice as before.
+  const bare = setup();
+  await bare.handle.copy('hello');
+  assert.deepEqual(bare.notices, [['Copied 5 characters', 'success']]);
+  assert.equal(bare.shown.length, 0);
+});
+
+test('the same text within 2 seconds shows the bar copied once; a failed write still gives the bar tap', async () => {
+  const env = setup();
+  withCopiedBar(env);
+  const { term, handle, context, shown, last, advance, flush } = env;
+  handle.gesture();
+  term.osc(osc('same words'));
+  await flush();
+  const id = last().id;
+  term.osc(osc('same words')); // the pbcopy shim and the program's own OSC 52
+  await handle.copy('same words');
+  await flush();
+  assert.equal(shown.length, 1);
+  advance(context.clipboard.DUPLICATE_WINDOW_MS + 1);
+  await handle.copy('same words');
+  assert.notEqual(last().id, id, 'after the window it is a new copy and a new bar');
+  const refused = setup({ clipboardFails: true });
+  withCopiedBar(refused);
+  await refused.handle.copy('refused text');
+  assert.equal(refused.last().kind, 'tap');
+});
+
+test('Mac app: a program\'s copy of the foreground terminal is written at once through the app, with no gesture, and shows the bar copied', async () => {
+  const env = setup({ macApp: true, foreground: true });
+  withCopiedBar(env);
+  const { term, context, writes, pasteboard, notices, last, advance, flush } = env;
+  advance(60000); // no gesture for a long time
+  term.osc(osc('selected inside Claude'));
+  await flush();
+  assert.deepEqual(pasteboard, ['selected inside Claude'], 'the app writes the pasteboard');
+  assert.deepEqual(writes, [], 'not the web view clipboard, which refuses it outside a gesture');
+  assert.deepEqual(notices, []);
+  assert.equal(last().kind, 'copied');
+  // Copy translation goes through the app too.
+  const host = withTranslate(env);
+  const answer = context.clipboard.translate();
+  assert.deepEqual(host.calls, ['selected inside Claude']);
+  host.settle(0, { text: '在 Claude 内选中' });
+  await answer;
+  await context.clipboard.confirmTranslation();
+  assert.deepEqual(pasteboard, ['selected inside Claude', '在 Claude 内选中']);
+});
+
+test('Mac app: the person is not using the terminal (not foreground) or it is a browser: a program copy without a gesture still asks', async () => {
+  const away = setup({ macApp: true, foreground: false });
+  withCopiedBar(away);
+  away.term.osc(osc('asked in the background'));
+  await away.flush();
+  assert.equal(away.last().kind, 'ask');
+  assert.deepEqual(away.pasteboard, []);
+  // A normal browser (no handler), even for the foreground terminal.
+  const browser = setup({ macApp: false, foreground: true });
+  withCopiedBar(browser);
+  browser.advance(60000);
+  browser.term.osc(osc('asked in a browser'));
+  await browser.flush();
+  assert.equal(browser.last().kind, 'ask');
+  assert.deepEqual(browser.writes, []);
+  assert.equal(await browser.context.clipboard.confirm(), true);
+  assert.deepEqual(browser.writes, ['asked in a browser']);
+  // A hidden terminal never copies, even in the app.
+  const hidden = setup({ macApp: true, foreground: true });
+  hidden.state.active = false;
+  hidden.term.osc(osc('hidden'));
+  await hidden.flush();
+  assert.deepEqual(hidden.pasteboard, []);
+  assert.equal(hidden.shown.length, 0);
+});
+
+test('Mac app: replayed history never copies, and a gesture copy is still written once per gesture', async () => {
+  const env = setup({ macApp: true, foreground: true });
+  withCopiedBar(env);
+  env.handle.writeHistory(osc('replayed'));
+  await env.flush();
+  assert.deepEqual(env.pasteboard, []);
+  env.handle.gesture();
+  env.term.osc(osc('first one'));
+  env.advance(2001);
+  env.term.osc(osc('second one'));
+  await env.flush();
+  assert.deepEqual(env.pasteboard, ['first one', 'second one']);
 });

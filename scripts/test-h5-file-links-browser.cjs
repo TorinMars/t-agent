@@ -361,8 +361,10 @@ async function serve(route) {
       .catch(async error => { throw new Error(`double tap copied ${JSON.stringify(await copiedNow())}`, { cause: error }); });
     await page.waitForTimeout(700);
     assert.equal(await sheet.isVisible(), false, 'a double tap does not open the file');
-    assert.equal(await page.locator('#h5-clipboard-bar').count(), 0, 'no bar after the copy');
+    assert.equal(await page.locator('#h5-clipboard-bar').getAttribute('data-kind'), 'copied', 'the bar copied (Translate / Dismiss) after the copy, no request bar');
     await page.getByText('Copied 13 characters').first().waitFor();
+    await page.locator('#h5-clipboard-cancel').click(); // Dismiss: the bar sits over the top rows of the terminal
+    await page.locator('#h5-clipboard-bar').waitFor({ state: 'detached' });
     await page.waitForTimeout(500);
     await tap(point); await page.waitForTimeout(80); await tap(point); await page.waitForTimeout(80); await tap(point);
     await page.waitForFunction(() => (window.copied || '').trim() === 'A1 ● Read(src/app.js:42)', null, { timeout: 3000 })

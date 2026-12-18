@@ -58,12 +58,25 @@ final class InputSourceMessages: NSObject, WKScriptMessageHandler {
     }
 }
 
+/// The `tagentClipboard` script message handler (a program's copy in a terminal reaches the pasteboard; "Copy to the clipboard" in
+/// docs/design/mac-app.md); the window is held weakly, as in OpenLinkMessages.
+final class ClipboardMessages: NSObject, WKScriptMessageHandler {
+    weak var target: MainWindowController?
+    init(_ target: MainWindowController) { self.target = target }
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        let origin = message.frameInfo.securityOrigin
+        target?.clipboardMessage(body: message.body, scheme: origin.protocol, host: origin.host, port: origin.port)
+    }
+}
+
 final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     static let autosaveName = "T-Agent Main Window"
     /// The script message the page sends a link to open in the default browser (linkToOpen, docs/design/open-links.md).
     static let openLinkMessage = "tagentOpen"
     /// The script message the page sends while the person spells a word ("English input while spelling" in docs/design/mac-app.md).
     static let inputSourceMessage = "tagentInputSource"
+    /// The script message the page sends a text to put on the pasteboard (a program's copy in a terminal; the web view refuses that write itself).
+    static let clipboardMessage = "tagentClipboard"
 
     let window: NSWindow
     let webView: WKWebView
@@ -86,6 +99,12 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
     private var downloadPaths: [ObjectIdentifier: String] = [:]
     private(set) var openLinkMessages: OpenLinkMessages?
     private(set) var inputSourceMessages: InputSourceMessages?
+    private(set) var clipboardMessages: ClipboardMessages?
+    /// Writes the pasteboard (the real one, or the self-test's list).
+    var copyText: (String) -> Void = { text in
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
     /// English input while spelling: remembers the person's input source and gives it back.
     let inputSource: InputSourceSwitcher
     /// English is selected only while this window is the key window of the active app, so another app's input never changes.
@@ -124,6 +143,9 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
         let inputMessages = InputSourceMessages(self)
         webView.configuration.userContentController.add(inputMessages, name: MainWindowController.inputSourceMessage)
         inputSourceMessages = inputMessages
+        let clipboardHandler = ClipboardMessages(self)
+        webView.configuration.userContentController.add(clipboardHandler, name: MainWindowController.clipboardMessage)
+        clipboardMessages = clipboardHandler
         canSwitchInputSource = { [weak self] in NSApp.isActive && self?.window.isKeyWindow == true }
         // Never left switched: the app going to the background or quitting gives the person's input source back.
         for name in [NSApplication.didResignActiveNotification, NSApplication.willTerminateNotification] {
@@ -328,6 +350,13 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
     /// A link the page hands over (a program in a terminal opened it): http(s) from the server's own origin opens in the default browser.
     func openLink(body: Any?, scheme: String, host: String, port: Int) {
         if let url = linkToOpen(body: body, frameScheme: scheme, frameHost: host, framePort: port, server: server()) { openExternal(url) }
+    }
+
+    // MARK: Copy to the clipboard
+
+    /// A `tagentClipboard` message: the text goes to the system pasteboard when it comes from the server's own origin.
+    func clipboardMessage(body: Any?, scheme: String, host: String, port: Int) {
+        if let text = textToCopy(body: body, frameScheme: scheme, frameHost: host, framePort: port, server: server()) { copyText(text) }
     }
 
     // MARK: English input while spelling

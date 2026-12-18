@@ -7,8 +7,14 @@
 //   selected or copied something in the program) is written at once, one write per gesture.
 // - Either way, when the browser refuses the write (no user activation any more, iOS Safari), the page shows the bar (kind tap), and a tap
 //   on its Copy writes inside its own gesture. If that also fails, one error notice says how to copy by hand.
-// - A program's request without a recent gesture is never written silently: the same bar shows a one-line preview with Copy / Cancel. Nothing is
-//   written before Copy and later output cannot replace the text.
+// - A program's request without a recent gesture is never written silently in a browser: the same bar shows a one-line preview with Copy / Cancel.
+//   Nothing is written before Copy and later output cannot replace the text. The one exception is the Mac app: there the person is using the app,
+//   so a program's copy of the shown, foreground terminal (`foreground()` of `attach`) is written at once, without the gesture window.
+// - The Mac app's web view refuses a clipboard write that is not inside a gesture of its own (a program's copy arrives over the WebSocket), so there
+//   the write goes to the app (`window.webkit.messageHandlers.tagentClipboard`, "Copy to the clipboard" in docs/design/mac-app.md); no other client has it.
+// - After a successful write of a user copy (a page selection or a program's copy) the page shows the bar kind `copied` instead of only the notice:
+//   "Copied N characters", the one-line preview and Translate / Dismiss, so the person can translate without a second copy. Only for text with a Latin
+//   letter (the translator does no call for other text; that text gets the notice as before).
 // Either kind of bar hides by itself after BAR_TTL_MS, like Cancel (nothing is written, no notice); the page draws a countdown line for it
 // (`view.ttl`). While the user is on the bar (a mouse over it, the keyboard focus inside it) the page calls `hold(true)` and the timer stops;
 // `hold(false)` starts the full BAR_TTL_MS again (`view.round` changes, so the page restarts its line).
@@ -29,10 +35,11 @@ const TerminalClipboard = (() => {
   const MAX_BYTES = 65536;
   const DUPLICATE_WINDOW_MS = 2000;
   const PREVIEW_CHARS = 120;
+  const LATIN = /[A-Za-z]/; // the translator makes no call for text without one (services/translator.js `hasLatin`)
   const tell = (message, type) => (typeof notify === 'function' ? notify(message, type) : undefined); // the floating notice of the page
   const now = () => Date.now();
   let host = null; // { show(request | null), translate(text) -> Promise<{ text }> }: the page's bar
-  let current = null; // the one request the page shows: { id, kind: 'ask' | 'tap', text, item, expiry, holding, round }
+  let current = null; // the one request the page shows: { id, kind: 'ask' | 'tap' | 'copied', text, item, expiry, holding, round }
   let ids = 0;
 
   function decodeOsc52(data) {
@@ -78,9 +85,21 @@ const TerminalClipboard = (() => {
     }
     return ok;
   }
+  // The Mac app's script message handler that writes the system pasteboard (apps/macos `tagentClipboard`), or null in a browser and in the other apps.
+  function appCopyHandler() {
+    try {
+      const handlers = window.webkit && window.webkit.messageHandlers;
+      const found = handlers && handlers.tagentClipboard;
+      return found && typeof found.postMessage === 'function' ? found : null;
+    } catch { return null; }
+  }
   // Writes the text; resolves true when the browser took it. The clipboard API is called synchronously, so a call from a tap handler is
-  // still inside that tap's user activation (iOS Safari needs that).
+  // still inside that tap's user activation (iOS Safari needs that). In the Mac app the app writes the pasteboard, whatever the gesture.
   function writeText(text) {
+    const app = appCopyHandler();
+    if (app) {
+      try { app.postMessage(text); return Promise.resolve(true); } catch { /* fall through to the web view's own clipboard */ }
+    }
     if (navigator.clipboard && navigator.clipboard.writeText && window.isSecureContext) {
       let call;
       try { call = navigator.clipboard.writeText(text); } catch (error) { call = Promise.reject(error); }
@@ -127,10 +146,10 @@ const TerminalClipboard = (() => {
     else { request.round += 1; arm(request); }
     show(request);
   }
-  // Copy on the bar (kind 'ask' or 'tap'): called from the tap itself, so the write is inside its user activation.
+  // Copy on the bar (kind 'ask' or 'tap'): called from the tap itself, so the write is inside its user activation. The bar `copied` has no Copy.
   function confirm() {
     const request = current;
-    if (!request) return Promise.resolve(false);
+    if (!request || request.kind === 'copied') return Promise.resolve(false);
     if (!request.item.attached || !request.item.isActive()) { clear(request); return Promise.resolve(false); }
     return writeText(request.text).then(ok => {
       clear(request);
@@ -178,13 +197,18 @@ const TerminalClipboard = (() => {
     });
   }
 
-  // The one write of a user-initiated copy (a page selection, Cmd+C, or a program's copy right after a gesture): the notice when the browser
-  // takes it, else the bar, so the next tap writes it.
+  // A copy that was written: the bar `copied` (Translate / Dismiss) for text with a Latin letter, else the notice. A request waiting for approval stays.
+  function announce(item, text) {
+    if (LATIN.test(text) && host && host.translate && (!current || current.kind !== 'ask')) offer(item, text, 'copied');
+    else tell(copiedMessage(text), 'success');
+  }
+  // The one write of a user-initiated copy (a page selection, Cmd+C, or a program's copy right after a gesture): the bar or notice when the browser
+  // takes it, else the bar `tap`, so the next tap writes it.
   function write(item, text) {
     if (current) clear();
     return writeText(text).then(ok => {
       if (!item.attached) return false;
-      if (ok) tell(copiedMessage(text), 'success');
+      if (ok) announce(item, text);
       else if (!current || current.kind !== 'ask') offer(item, text, 'tap');
       return ok;
     });
@@ -198,9 +222,11 @@ const TerminalClipboard = (() => {
   }
 
   // isActive: whether this terminal is the one the user sees (only that one may copy or ask). The page passes its own test.
-  function attach(term, el, { isActive } = {}) {
+  // foreground: whether the person is using this terminal now (shown, page visible and used recently); the Mac app writes a program's copy of such
+  // a terminal at once. Without it no program copy is written without a gesture.
+  function attach(term, el, { isActive, foreground } = {}) {
     const item = {
-      term, el, attached: true, replaying: false, gestureAt: -Infinity, lastText: null, lastAt: -Infinity, mouseDown: false, selectionCopied: '',
+      term, el, attached: true, foreground: foreground || (() => false), replaying: false, gestureAt: -Infinity, lastText: null, lastAt: -Infinity, mouseDown: false, selectionCopied: '',
       isActive: isActive || (() => el.isConnected && !el.hidden && el.style.display !== 'none' && !(el.closest && el.closest('[hidden]'))),
     };
     term.options.macOptionClickForcesSelection = true;
@@ -230,7 +256,7 @@ const TerminalClipboard = (() => {
       event.preventDefault(); event.stopImmediatePropagation();
       item.selectionCopied = text;
       if (current && current.item === item && current.text === text) clear();
-      if (!duplicate(item, text)) tell(copiedMessage(text), 'success');
+      if (!duplicate(item, text)) announce(item, text);
     };
     el.addEventListener('copy', onCopy, true);
     // The user's own gestures on this terminal: a lifted finger, mouse button or pen, and a key press in its xterm textarea. Only real (trusted)
@@ -257,7 +283,8 @@ const TerminalClipboard = (() => {
       if (!text || item.replaying || !item.isActive()) return true;
       if (current && current.kind === 'ask' && text !== current.text) return true; // the text shown for approval cannot be replaced by later output
       if (duplicate(item, text)) return true; // the same copy twice (pbcopy shim + the program's own OSC 52, or the page's selection of it)
-      if (now() - item.gestureAt <= GESTURE_WINDOW_MS) {
+      // Right after the person's own gesture, or in the Mac app while the person uses this terminal: write at once. Elsewhere it asks first.
+      if (now() - item.gestureAt <= GESTURE_WINDOW_MS || (appCopyHandler() && item.foreground())) {
         item.gestureAt = -Infinity; // one write per gesture
         void write(item, text);
       } else offer(item, text, 'ask');

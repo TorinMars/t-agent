@@ -66,6 +66,7 @@ test('React and highlight.js exist once among the bundles, and every chunk on di
 // screen-start-command is the unfolded initial command field of the New session dialog, loaded when it is first unfolded;
 // key-feedback is the haptic tick and the key bubble of the page's own keyboard (Osk.jsx), loaded at the first key press;
 // screen-mouse-ball is the mouse ball of the phone terminal (MouseBall.jsx), loaded only while it is on;
+// screen-name-ask is the "Name this session" dialog after Claude's /clear (screen-name-ask.jsx), loaded the first time it is asked for;
 // screen-vscode is the launcher of "Open in VS Code" (VscodeLaunch.jsx), loaded when it is first chosen;
 // screen-workflow-run is the Run dialog of a browser workflow (WorkflowRun.jsx), loaded when it first opens;
 // screen-needs is the Needs you sheet (NeedsSheet.jsx), loaded when it first opens (the touch of the bottom bar asks for it);
@@ -74,7 +75,7 @@ test('React and highlight.js exist once among the bundles, and every chunk on di
 // screen-layers is the layers launcher (LayerLauncher.jsx), loaded when it first opens (or when the Layers button or the pull tab is pointed at);
 // screen-learn-listen is the Listen player of the Learn page (LearnListen.jsx), loaded by the Learn chunk when it first opens.
   const dynamic = new Set(files.flatMap(url => importsOf(read(url)).dynamics).map(url => url.replace(/-[A-Z0-9]{8}\.js$/, '').replace('/js/chunks/', '')));
-  assert.deepEqual([...dynamic].sort(), ['key-feedback', 'markdown-view-entry', 'passkey-hint', 'screen-all-apps', 'screen-attention', 'screen-command', 'screen-design', 'screen-dialogs', 'screen-engine-proxy', 'screen-files', 'screen-layers', 'screen-learn', 'screen-learn-listen', 'screen-mail', 'screen-memories', 'screen-mouse-ball', 'screen-needs', 'screen-prototypes', 'screen-recent', 'screen-settings', 'screen-skew', 'screen-start-command', 'screen-switcher', 'screen-task-dialog', 'screen-update', 'screen-updated', 'screen-usage-time', 'screen-vscode', 'screen-workflow-run', 'usage-recorder', 'usage-time-sender']);
+  assert.deepEqual([...dynamic].sort(), ['key-feedback', 'markdown-view-entry', 'passkey-hint', 'screen-all-apps', 'screen-attention', 'screen-command', 'screen-design', 'screen-dialogs', 'screen-engine-proxy', 'screen-files', 'screen-layers', 'screen-learn', 'screen-learn-listen', 'screen-mail', 'screen-memories', 'screen-mouse-ball', 'screen-name-ask', 'screen-needs', 'screen-prototypes', 'screen-recent', 'screen-settings', 'screen-skew', 'screen-start-command', 'screen-switcher', 'screen-task-dialog', 'screen-update', 'screen-updated', 'screen-usage-time', 'screen-vscode', 'screen-workflow-run', 'usage-recorder', 'usage-time-sender']);
 });
 
 test('shell-core.mjs names every module entry.jsx imports, so the first screen stays in one shared chunk', () => {

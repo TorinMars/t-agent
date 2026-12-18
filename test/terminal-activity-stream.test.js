@@ -92,8 +92,15 @@ test('the tracker change callback, a closed session and an ack reach the stream 
   const source = require('node:fs').readFileSync(require.resolve('../routes/terminal.js'), 'utf8');
   // The tracker's change callback tells the stream (and pokes a rename that waits for a permission question, "Rename reaches the agent").
   assert.match(source, /createActivityTracker\(pty, shell, \(\) => \{\s*activityStream\.notify\(\);/);
-  assert.equal((source.match(/activityStream\.notify\(\)/g) || []).length, 5, 'tracker changes, natural exit, close / restart / delete, a Claude session rebind and a notebook cell that starts or ends (notifyActivity)');
-  assert.match(source, /UPDATE task_terminals SET agent_session_id = \? WHERE task_id = \? AND terminal_id = \?'\)\.run\(sessionId, taskId, id\);\n\s*if \(rebind \|\| running !== sessionId\) activityStream\.notify\(\);/, 'a rebind, or a /clear that changes the live session, pushes the sub-agent count of the new session');
+  assert.equal((source.match(/activityStream\.notify\(\)/g) || []).length, 7,
+    'tracker changes, natural exit, close / restart / delete, a Claude session rebind (also a naming request after /clear opening or closing), '
+    + 'the /clear follow-up that moves the binding once the new session has a message, ending a naming request, and a notebook cell that starts or ends (notifyActivity)');
+  assert.match(source, /UPDATE task_terminals SET agent_session_id = \? WHERE task_id = \? AND terminal_id = \?'\)\.run\(sessionId, taskId, id\);\n\s*if \(rebind \|\| naming \|\| running !== sessionId\) activityStream\.notify\(\);/,
+    'a rebind, a naming request opening or closing, or a /clear that changes the live session, pushes the sub-agent count of the new session');
+  // "/clear follows after the first message" in docs/design/terminals.md: once the new session's transcript exists, the binding moves and the stream is told.
+  assert.match(source, /function followClearedSession\([^)]*\) \{[\s\S]*?\n\s*activityStream\.notify\(\);\n\s*return true;\n\}/, 'the /clear follow-up notifies once it moves the binding');
+  // "Asking for a name after /clear" in docs/design/terminals.md: a name saved, a skip, a new shell or a newer /clear ends the request and tells the stream.
+  assert.match(source, /function endNamingRequest\([^)]*\) \{[\s\S]*?\n\s*activityStream\.notify\(\);\n\s*return true;\n\}/, 'ending a naming request notifies the stream');
 });
 
 test('the kinds of the questions ride on the snapshot, only of the stream\'s own tasks, and a change of kind alone is sent', async () => {

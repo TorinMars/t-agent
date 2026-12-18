@@ -23,7 +23,7 @@ const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
 const SHOTS = process.env.SCREENSHOTS || '';
 const SHORT = { timeout: 8000 };
-const NAME = '新会话 café ☕';
+const NAME = '\u65b0\u4f1a\u8bdd café ☕'; // "new session", escaped: the source has no Chinese characters; plus an accent and an emoji to prove those pass through too
 
 const LOCAL_TASKS = [{ id: 1, title: 'release-notes', status: 'doing' }];
 const baseTerminals = () => [

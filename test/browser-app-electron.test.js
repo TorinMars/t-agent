@@ -30,6 +30,7 @@ const PAGES = {
   '/b.html': '<!doctype html><title>Page B</title><p>b</p>',
   '/c.html': '<!doctype html><title>Popup C</title><p>c</p>',
   '/d.html': '<!doctype html><title>Page D</title><p>d</p>',
+  '/f.html': '<!doctype html><title>Find page</title><p>one needle, two needle, three needle, and hay.</p>',
 };
 
 function startServer() {
@@ -91,8 +92,9 @@ test('T-Agent Browser skeleton: tabs, navigation, window.open policy, process mo
       assert.equal(await windowCount(), 1);
     });
 
-    await t.test('the UI window exposes only window.tagentBrowser.tabs, with no Node', async () => {
-      assert.deepEqual(await ui.evaluate(() => Object.keys(window.tagentBrowser)), ['tabs']);
+    await t.test('the UI window exposes only window.tagentBrowser.tabs and .page, with no Node', async () => {
+      assert.deepEqual((await ui.evaluate(() => Object.keys(window.tagentBrowser))).sort(), ['page', 'tabs']);
+      assert.deepEqual(await ui.evaluate(() => Object.keys(window.tagentBrowser.page).sort()), ['find', 'on', 'stopFind']);
       assert.deepEqual(await ui.evaluate(() => Object.keys(window.tagentBrowser.tabs).sort()),
         ['activate', 'back', 'close', 'create', 'forward', 'list', 'navigate', 'on', 'reload']);
       assert.equal(await ui.evaluate(() => [typeof require, typeof process, typeof module, typeof ipcRenderer].join(',')), 'undefined,undefined,undefined,undefined');
@@ -198,6 +200,102 @@ test('T-Agent Browser skeleton: tabs, navigation, window.open policy, process mo
       // The window goes away while the call is still answering, so the call itself is not awaited.
       ui.evaluate(id => window.tagentBrowser.tabs.close(id), state.tabs[0].id).catch(() => {});
       await until(windowCount, n => n === 0, 'the window to close with its last tab');
+    });
+  } finally {
+    if (app) await app.close().catch(() => {});
+    await new Promise(resolve => server.close(resolve));
+    fs.rmSync(userData, { recursive: true, force: true });
+  }
+});
+
+// Item 1.3: the menu bar, per-site zoom that survives a restart, and Find in page. Menu items are triggered by id (the headless app has no
+// keyboard focus, and a native menu cannot be clicked from Playwright); the accelerators themselves are checked in test/browser-app-menu.test.js.
+test('T-Agent Browser menu: top-level menus, zoom remembered per site across a restart, Find in page', { timeout: 120000 }, async t => {
+  const reason = skipReason();
+  if (reason) { t.skip(reason); return; }
+  const { _electron } = require('playwright');
+  const server = await startServer();
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'ta-browser-menu-'));
+  const launch = startUrl => _electron.launch({
+    executablePath: ELECTRON,
+    args: [APP],
+    env: { ...process.env, TAGENT_BROWSER_USER_DATA: userData, TAGENT_BROWSER_HEADLESS: '1', TAGENT_BROWSER_START_URL: startUrl },
+    timeout: 60000,
+  });
+  const click = (app, id) => app.evaluate(({ Menu }, itemId) => { Menu.getApplicationMenu().getMenuItemById(itemId).click(); }, id);
+  const zoomFactor = app => app.evaluate(({ webContents }) => {
+    const found = webContents.getAllWebContents().find(c => /^http:/.test(c.getURL()));
+    return found ? found.getZoomFactor() : null;
+  });
+  let app;
+  try {
+    app = await launch(`${base}/f.html`);
+    let ui = await app.firstWindow();
+    await until(() => ui.evaluate(() => window.tagentBrowser.tabs.list()), s => s.tabs.length === 1 && s.tabs[0].title === 'Find page', 'the page to load');
+
+    await t.test('the application menu has the expected top-level menus and key items', async () => {
+      const titles = await app.evaluate(({ Menu }) => Menu.getApplicationMenu().items.map(item => item.label));
+      assert.deepEqual(titles.slice(1), ['File', 'Edit', 'View', 'History', 'Bookmarks', 'Window', 'Help']);
+      const accelerators = await app.evaluate(({ Menu }) => ['newTab', 'find', 'zoomIn', 'back', 'devTools', 'selectNextTab']
+        .map(id => { const item = Menu.getApplicationMenu().getMenuItemById(id); return [id, item && item.accelerator]; }));
+      assert.deepEqual(accelerators, [['newTab', 'CmdOrCtrl+T'], ['find', 'CmdOrCtrl+F'], ['zoomIn', 'CmdOrCtrl+='], ['back', 'CmdOrCtrl+['],
+        ['devTools', 'Alt+CmdOrCtrl+I'], ['selectNextTab', 'Ctrl+Tab']]);
+    });
+
+    await t.test('New Tab, Next Tab and Close Tab from the menu work on the window', async () => {
+      const list = () => ui.evaluate(() => window.tagentBrowser.tabs.list());
+      await click(app, 'newTab');
+      let state = await until(list, s => s.tabs.length === 2, 'New Tab to add a tab');
+      assert.equal(state.activeId, state.tabs[1].id);
+      await click(app, 'selectNextTab');
+      state = await list();
+      assert.equal(state.activeId, state.tabs[0].id, 'Select Next Tab wraps to the first tab');
+      await click(app, 'selectTab2');
+      assert.equal((await list()).activeId, state.tabs[1].id);
+      await click(app, 'closeTab');
+      await until(list, s => s.tabs.length === 1 && s.activeId === state.tabs[0].id, 'Close Tab to close the active tab');
+    });
+
+    await t.test('Zoom In, Zoom Out and Actual Size work on the active tab, and the level is written for the host', async () => {
+      assert.equal(await zoomFactor(app), 1);
+      await click(app, 'zoomIn');
+      await click(app, 'zoomIn');
+      assert.equal(await until(() => zoomFactor(app), f => f === 1.25, 'the zoom level 125%'), 1.25);
+      await click(app, 'zoomOut');
+      assert.equal(await zoomFactor(app), 1.1);
+      await click(app, 'zoomIn');
+      assert.deepEqual(JSON.parse(fs.readFileSync(path.join(userData, 'zoom.json'), 'utf8')).hosts, { '127.0.0.1': 125 });
+    });
+
+    await t.test('Find in page: the menu opens the bar, typing counts the matches, Escape closes it', async () => {
+      await click(app, 'find');
+      await until(() => ui.evaluate(() => document.getElementById('find').classList.contains('open')), Boolean, 'the find bar to open');
+      await ui.fill('#findText', 'needle');
+      await until(() => ui.evaluate(() => document.getElementById('findCount').textContent), text => text === '1/3', 'three matches');
+      await click(app, 'findNext');
+      await until(() => ui.evaluate(() => document.getElementById('findCount').textContent), text => text === '2/3', 'the second match');
+      await click(app, 'findPrevious');
+      await until(() => ui.evaluate(() => document.getElementById('findCount').textContent), text => text === '1/3', 'back to the first match');
+      await ui.press('#findText', 'Escape');
+      assert.equal(await ui.evaluate(() => document.getElementById('find').classList.contains('open')), false);
+    });
+
+    await t.test('Open Location focuses the address field', async () => {
+      await click(app, 'openLocation');
+      await until(() => ui.evaluate(() => document.activeElement && document.activeElement.id), id => id === 'address', 'the address field to take the focus');
+    });
+
+    await app.close();
+    app = null;
+
+    await t.test('after a restart with the same profile, the site opens at the remembered level, and Actual Size forgets it', async () => {
+      app = await launch(`${base}/f.html`);
+      ui = await app.firstWindow();
+      assert.equal(await until(() => zoomFactor(app), f => f === 1.25, 'the remembered zoom level'), 1.25);
+      await click(app, 'actualSize');
+      assert.equal(await zoomFactor(app), 1);
+      assert.deepEqual(JSON.parse(fs.readFileSync(path.join(userData, 'zoom.json'), 'utf8')).hosts, {});
     });
   } finally {
     if (app) await app.close().catch(() => {});

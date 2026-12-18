@@ -189,6 +189,7 @@ function createTabs({ win, session, topInset, emit, onEmpty }) {
     forward: id => act(id, contents => { if (contents.navigationHistory.canGoForward()) contents.navigationHistory.goForward(); }),
     reload: id => act(id, contents => contents.reload()),
     list: () => model.snapshot(),
+    activeContents: () => contentsOf(model.activeId), // the active tab's web contents, for the menu (zoom, find, print, ...)
     layout,
     destroy,
     ownsContents: contents => [...views.values()].some(view => view.webContents === contents),

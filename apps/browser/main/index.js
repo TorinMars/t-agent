@@ -6,7 +6,10 @@
 //   TAGENT_BROWSER_HEADLESS=1  show no window and no Dock icon (the Playwright smoke test)
 const path = require('node:path');
 const { app, session, BrowserWindow } = require('electron');
-const { createShellWindow, registerIpc } = require('./window');
+const { createShellWindow, registerIpc, shellOf, focusedShell, allShells } = require('./window');
+const { createDispatcher, installMenu } = require('./menu');
+const { createZoomStore } = require('./zoom-store');
+const { windowFacade, registerPageIpc, watchTabs } = require('./page-actions');
 const { isAllowedUrl } = require('./tab-model');
 
 // The profile lives in the app's own folder, never in the folders of the T-Agent engine (its data home): userData is
@@ -40,6 +43,12 @@ app.whenReady().then(() => {
   denyPermissions(profile);
   registerIpc();
   const open = () => createShellWindow({ session: profile, startUrl: startUrlFromEnvironment(), headless });
+  // The menu bar, find and per-site zoom (item 1.3).
+  const zoom = createZoomStore({ dir: app.getPath('userData'), fs: require('node:fs') });
+  const dispatcher = createDispatcher({ current: () => windowFacade(focusedShell()), zoom, openWindow: open });
+  registerPageIpc({ dispatcher, shellOf });
+  watchTabs({ session: profile, zoom, shells: allShells });
+  installMenu(dispatcher);
   open();
   app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) open(); });
 });

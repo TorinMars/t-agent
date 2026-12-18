@@ -74,4 +74,10 @@ function registerIpc() {
   handle(CHANNELS.list, tabs => tabs.list());
 }
 
-module.exports = { createShellWindow, registerIpc, TOP_INSET };
+// For the menu (menu.js): the shell of a BrowserWindow, and the one that has the keyboard.
+const shellOfWindow = win => (win ? [...shells.values()].find(shell => shell.win === win) || null : null);
+// With no focused window (a headless run, or the app active with its windows behind others) a menu action goes to the first window, if any.
+const focusedShell = () => shellOfWindow(BrowserWindow.getFocusedWindow()) || shells.values().next().value || null;
+const allShells = () => shells.values();
+
+module.exports = { createShellWindow, registerIpc, shellOf, focusedShell, allShells, TOP_INSET };

@@ -27,4 +27,16 @@ const EVENTS = Object.freeze({
   favicon: 'favicon',      // { id, favicon }   a URL, or null
 });
 
-module.exports = { CHANNELS, EVENT_CHANNEL, EVENTS };
+// Page tools (item 1.3): the find bar's requests, and what the menu tells the UI to do (focus the address field, show the find bar, the matches).
+const PAGE_CHANNELS = Object.freeze({
+  find: 'page:find',          // (text: string, { forward?: boolean, findNext?: boolean })  searches the active tab
+  stopFind: 'page:stopFind',  // ()                                                        clears the highlights, the tab takes the keyboard
+});
+const COMMAND_CHANNEL = 'page:command';
+const COMMANDS = Object.freeze({
+  focusAddress: 'focusAddress',  // {}                              Open Location (Cmd+L)
+  openFind: 'openFind',          // { text, search }                 show the find bar with this text; search: run it now
+  found: 'found',                // { matches, active }              the result of the search in the active tab
+});
+
+module.exports = { CHANNELS, EVENT_CHANNEL, EVENTS, PAGE_CHANNELS, COMMAND_CHANNEL, COMMANDS };

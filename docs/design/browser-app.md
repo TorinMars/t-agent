@@ -222,6 +222,52 @@ default browser (open question 4, still to test on real hardware once the app is
 in detail" already asked for is denying `will-attach-webview` (the `<webview>` tag), consistent with
 `webviewTag: false` already set on every surface.
 
+## Menu and shortcuts (item 1.3)
+
+The menu bar is `apps/browser/main/menu.js`, in three layers: `buildTemplate()` is the menu as plain data
+(id, label, accelerator, and either a standard `role` or an `action` name; no Electron import), `createDispatcher()`
+runs an action on the focused window through injected objects (the window's tab operations, its active web contents,
+the zoom store, a way to tell the UI), and `installMenu()` builds the `Menu` and sends each click to the dispatcher.
+`test/browser-app-menu.test.js` checks every item, the accelerators (unique across the menu), the action names in both
+directions and the dispatcher with fakes. Electron gives an item one accelerator, so a second shortcut is a hidden twin
+item (`acceleratorWorksWhenHidden`).
+
+| Menu | Items (accelerator) |
+| --- | --- |
+| T-Agent Browser | About, Settings... (Cmd+, a placeholder), Services, Hide, Hide Others, Show All, Quit |
+| File | New Tab (Cmd+T), New Window (Cmd+N), Reopen Closed Tab (Cmd+Shift+T), Open Location (Cmd+L), Close Tab (Cmd+W), Close Window (Cmd+Shift+W), Print (Cmd+P) |
+| Edit | Undo, Redo, Cut, Copy, Paste, Paste and Match Style, Delete, Select All (roles); Find (Cmd+F), Find Next (Cmd+G), Find Previous (Cmd+Shift+G); Speech (roles). macOS adds Start Dictation and Emoji & Symbols itself |
+| View | Reload (Cmd+R), Force Reload (Cmd+Shift+R), Stop (Cmd+.), Actual Size (Cmd+0), Zoom In (Cmd+= and Cmd+Plus), Zoom Out (Cmd+-), Enter Full Screen (Ctrl+Cmd+F, role `togglefullscreen`), Developer Tools (Alt+Cmd+I, the page's, detached) |
+| History | Back (Cmd+[ and Cmd+Left), Forward (Cmd+] and Cmd+Right), Home (Cmd+Shift+H, a placeholder: loads about:blank) |
+| Bookmarks | Bookmark This Page (Cmd+D, does nothing until item 1.5) |
+| Window | Minimize, Zoom, Select Next Tab (Ctrl+Tab, Alt+Cmd+Right), Select Previous Tab (Ctrl+Shift+Tab, Alt+Cmd+Left), Cmd+1..8 the first eight tabs, Cmd+9 the last tab, Bring All to Front |
+| Help | a placeholder item |
+
+Menu accelerators run before the web page sees the key, as in Chrome; there are no page-specific exceptions. Known
+trade-off of the requested Cmd+Left / Cmd+Right for Back / Forward: they also take "go to line start / end" away from
+text fields (the address field included); revisit it in item 1.4 if that proves annoying.
+
+**Waiting for item 1.2.** `newWindow` (Cmd+N) and `reopenClosed` (Cmd+Shift+T) are dispatched to handlers that do
+nothing. Item 1.2 passes real ones in `createDispatcher({ handlers: { newWindow, reopenClosed } })` (see `index.js`).
+New Tab with no window open calls `openWindow`.
+
+**Zoom** is per site (the host, port left out), remembered in `zoom.json` in the app's `userData` folder
+(`{ "version": 1, "hosts": { "example.com": 125 } }`, percent). Levels follow Chrome's ladder (25 33 50 67 75 80 90 100
+110 125 150 175 200 250 300 400 500); 100 is not stored. `zoom-store.js` is pure with an injected file system: a
+missing or damaged file gives an empty store, bad entries are dropped, writes are atomic (temporary file and rename), a
+failed write never throws. `page-actions.js` applies the stored level when a tab navigates (`did-navigate`). Pages with
+no host (about:blank) are not zoomed.
+
+**Find in page** uses `webContents.findInPage` / `stopFindInPage`. The UI asks through `window.tagentBrowser.page.find(text,
+{ forward, findNext })` and `stopFind()` and hears `focusAddress`, `openFind` and `found` ({ matches, active }) through
+`page.on(...)` (`PAGE_CHANNELS`, `COMMANDS` in `ipc-surface.js`). The find bar in `ui-spike/index.html` is deliberately
+minimal and sits in the toolbar (the tab views cover everything below it); item 1.4 draws the real one. Escape closes
+it, clears the highlights and gives the keyboard back to the tab.
+
+Checked headless (`test/browser-app-electron.test.js`, items triggered by id): the top-level menus, New Tab, Next Tab,
+Close Tab, zoom steps and the file, the remembered level after a restart, Find counts and Escape. Not checked without a
+display: that a real key press reaches each accelerator, the look of the menu, the full-screen animation, Print's dialog.
+
 ## Conflicts with, and relations to, the existing design
 
 - **`docs/design/open-links.md`'s "Desktop browser with the T-Agent extension: not done"** paragraph explains why a page cannot ask *the Chrome extension's own browser* to open a tab (the server cannot tell which paired browser belongs to which page's origin). This app does not remove that limit for the Chrome-extension path, but it does not need to solve it either: once this app is the system default, the existing `window.open(url, '_blank', 'noopener,noreferrer')` / `NSWorkspace.open` paths already land in it without any new per-origin matching logic, because "the system default browser" is a single, unambiguous answer on one computer, unlike "which of several paired Chrome windows."

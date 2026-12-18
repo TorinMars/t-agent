@@ -1,0 +1,280 @@
+'use strict';
+// The Mac menu bar of T-Agent Browser (item 1.3, "Menu and shortcuts" in docs/design/browser-app.md).
+// Three layers, so almost all of it is testable without Electron (test/browser-app-menu.test.js):
+//   1. buildTemplate(): the menu as plain data. Each item has an id, a label, an accelerator and either a standard `role` or an `action` name.
+//      No Electron import happens in this layer.
+//   2. createDispatcher(deps): turns an action name into work on the focused browser window, through small injected objects
+//      (the tabs of the window, the active tab's web contents, the zoom store, a way to tell the UI). Also pure.
+//   3. installMenu(): the thin Electron part: builds the Menu from the template and sends every click to the dispatcher.
+const { hostOf, DEFAULT_ZOOM } = require('./zoom-store');
+
+// Every action name a menu item can send. The dispatcher has a handler for each one (the test checks both directions).
+const ACTIONS = Object.freeze([
+  'newTab', 'newWindow', 'reopenClosed', 'openLocation', 'closeTab', 'closeWindow', 'print',
+  'openSettings', 'find', 'findNext', 'findPrevious',
+  'reload', 'forceReload', 'stop', 'actualSize', 'zoomIn', 'zoomOut', 'devTools',
+  'back', 'forward', 'home', 'bookmarkThisPage',
+  'selectNextTab', 'selectPreviousTab', 'selectTab', 'selectLastTab', 'help',
+]);
+
+// Items that keep a second shortcut: Electron gives an item one accelerator, so the second one is a hidden twin (macOS runs a hidden item's
+// accelerator when acceleratorWorksWhenHidden is set).
+const twin = (id, accelerator, action, args) => ({ id, label: id, accelerator, action, ...(args ? { args } : {}), hidden: true });
+
+// The menu as data. Item fields: id (unique), label, accelerator, role | action (+ args), hidden, type: 'separator', submenu.
+function buildTemplate({ appName = 'T-Agent Browser' } = {}) {
+  const sep = id => ({ id, type: 'separator' });
+  const tabByNumber = [1, 2, 3, 4, 5, 6, 7, 8].map(n => twin(`selectTab${n}`, `CmdOrCtrl+${n}`, 'selectTab', [n - 1]));
+  return [
+    {
+      id: 'app', label: appName, submenu: [
+        { id: 'about', label: `About ${appName}`, role: 'about' },
+        sep('sepAppSettings'),
+        { id: 'settings', label: 'Settings\u2026', accelerator: 'CmdOrCtrl+,', action: 'openSettings' }, // a placeholder until the settings page exists
+        sep('sepAppServices'),
+        { id: 'services', label: 'Services', role: 'services' },
+        sep('sepAppHide'),
+        { id: 'hide', label: `Hide ${appName}`, role: 'hide' },
+        { id: 'hideOthers', label: 'Hide Others', role: 'hideOthers' },
+        { id: 'unhide', label: 'Show All', role: 'unhide' },
+        sep('sepAppQuit'),
+        { id: 'quit', label: `Quit ${appName}`, role: 'quit' },
+      ],
+    },
+    {
+      id: 'file', label: 'File', submenu: [
+        { id: 'newTab', label: 'New Tab', accelerator: 'CmdOrCtrl+T', action: 'newTab' },
+        { id: 'newWindow', label: 'New Window', accelerator: 'CmdOrCtrl+N', action: 'newWindow' }, // waits for item 1.2
+        { id: 'reopenClosed', label: 'Reopen Closed Tab', accelerator: 'CmdOrCtrl+Shift+T', action: 'reopenClosed' }, // waits for item 1.2
+        { id: 'openLocation', label: 'Open Location\u2026', accelerator: 'CmdOrCtrl+L', action: 'openLocation' },
+        sep('sepFileClose'),
+        { id: 'closeTab', label: 'Close Tab', accelerator: 'CmdOrCtrl+W', action: 'closeTab' },
+        { id: 'closeWindow', label: 'Close Window', accelerator: 'CmdOrCtrl+Shift+W', action: 'closeWindow' },
+        sep('sepFilePrint'),
+        { id: 'print', label: 'Print\u2026', accelerator: 'CmdOrCtrl+P', action: 'print' },
+      ],
+    },
+    {
+      id: 'edit', label: 'Edit', submenu: [
+        { id: 'undo', label: 'Undo', role: 'undo' },
+        { id: 'redo', label: 'Redo', role: 'redo' },
+        sep('sepEditClipboard'),
+        { id: 'cut', label: 'Cut', role: 'cut' },
+        { id: 'copy', label: 'Copy', role: 'copy' },
+        { id: 'paste', label: 'Paste', role: 'paste' },
+        { id: 'pasteAndMatchStyle', label: 'Paste and Match Style', role: 'pasteAndMatchStyle' },
+        { id: 'delete', label: 'Delete', role: 'delete' },
+        { id: 'selectAll', label: 'Select All', role: 'selectAll' },
+        sep('sepEditFind'),
+        { id: 'find', label: 'Find\u2026', accelerator: 'CmdOrCtrl+F', action: 'find' },
+        { id: 'findNext', label: 'Find Next', accelerator: 'CmdOrCtrl+G', action: 'findNext' },
+        { id: 'findPrevious', label: 'Find Previous', accelerator: 'CmdOrCtrl+Shift+G', action: 'findPrevious' },
+        sep('sepEditSpeech'),
+        // macOS adds "Start Dictation" and "Emoji & Symbols" to a menu called Edit by itself.
+        { id: 'speech', label: 'Speech', submenu: [
+          { id: 'startSpeaking', label: 'Start Speaking', role: 'startSpeaking' },
+          { id: 'stopSpeaking', label: 'Stop Speaking', role: 'stopSpeaking' },
+        ] },
+      ],
+    },
+    {
+      id: 'view', label: 'View', submenu: [
+        { id: 'reload', label: 'Reload This Page', accelerator: 'CmdOrCtrl+R', action: 'reload' },
+        { id: 'forceReload', label: 'Force Reload', accelerator: 'CmdOrCtrl+Shift+R', action: 'forceReload' },
+        { id: 'stop', label: 'Stop', accelerator: 'CmdOrCtrl+.', action: 'stop' },
+        sep('sepViewZoom'),
+        { id: 'actualSize', label: 'Actual Size', accelerator: 'CmdOrCtrl+0', action: 'actualSize' },
+        { id: 'zoomIn', label: 'Zoom In', accelerator: 'CmdOrCtrl+=', action: 'zoomIn' },
+        twin('zoomInPlus', 'CmdOrCtrl+Plus', 'zoomIn'),
+        { id: 'zoomOut', label: 'Zoom Out', accelerator: 'CmdOrCtrl+-', action: 'zoomOut' },
+        sep('sepViewFullScreen'),
+        { id: 'fullScreen', label: 'Enter Full Screen', accelerator: 'Ctrl+CmdOrCtrl+F', role: 'togglefullscreen' },
+        sep('sepViewDev'),
+        { id: 'devTools', label: 'Developer Tools', accelerator: 'Alt+CmdOrCtrl+I', action: 'devTools' },
+      ],
+    },
+    {
+      id: 'history', label: 'History', submenu: [
+        { id: 'back', label: 'Back', accelerator: 'CmdOrCtrl+[', action: 'back' },
+        twin('backArrow', 'CmdOrCtrl+Left', 'back'),
+        { id: 'forward', label: 'Forward', accelerator: 'CmdOrCtrl+]', action: 'forward' },
+        twin('forwardArrow', 'CmdOrCtrl+Right', 'forward'),
+        sep('sepHistoryHome'),
+        { id: 'home', label: 'Home', accelerator: 'CmdOrCtrl+Shift+H', action: 'home' }, // a placeholder start page
+      ],
+    },
+    {
+      id: 'bookmarks', label: 'Bookmarks', submenu: [
+        { id: 'bookmarkThisPage', label: 'Bookmark This Page', accelerator: 'CmdOrCtrl+D', action: 'bookmarkThisPage' }, // does nothing until item 1.5
+      ],
+    },
+    {
+      id: 'window', label: 'Window', role: 'window', submenu: [
+        { id: 'minimize', label: 'Minimize', role: 'minimize' },
+        { id: 'zoomWindow', label: 'Zoom', role: 'zoom' },
+        sep('sepWindowTabs'),
+        { id: 'selectNextTab', label: 'Select Next Tab', accelerator: 'Ctrl+Tab', action: 'selectNextTab' },
+        twin('selectNextTabArrow', 'Alt+CmdOrCtrl+Right', 'selectNextTab'),
+        { id: 'selectPreviousTab', label: 'Select Previous Tab', accelerator: 'Ctrl+Shift+Tab', action: 'selectPreviousTab' },
+        twin('selectPreviousTabArrow', 'Alt+CmdOrCtrl+Left', 'selectPreviousTab'),
+        ...tabByNumber,
+        twin('selectLastTab', 'CmdOrCtrl+9', 'selectLastTab'),
+        sep('sepWindowFront'),
+        { id: 'front', label: 'Bring All to Front', role: 'front' },
+      ],
+    },
+    {
+      id: 'help', label: 'Help', role: 'help', submenu: [
+        { id: 'helpPlaceholder', label: `${appName} Help`, action: 'help' }, // a placeholder until there is a help page
+      ],
+    },
+  ];
+}
+
+// Every item of the template, submenus flattened, in order.
+function flattenTemplate(items) {
+  const out = [];
+  for (const item of items) {
+    out.push(item);
+    if (item.submenu) out.push(...flattenTemplate(item.submenu));
+  }
+  return out;
+}
+
+// What the dispatcher needs, all injected:
+//   current()    the focused browser window, or null: { tabs, contents(), send(name, payload), close() }
+//                  tabs      the tab operations of tabs.js (create, close, activate, back, forward, reload, list)
+//                  contents  () => the active tab's web contents, or null
+//                  send      tells the window's own UI something (COMMANDS of ipc-surface.js)
+//   zoom         the zoom store of zoom-store.js
+//   openWindow   () => opens a browser window (used by New Tab when no window is open)
+//   handlers     optional replacements of single handlers: item 1.2 passes newWindow and reopenClosed here when it is merged
+function createDispatcher({ current, zoom, openWindow = () => {}, handlers = {} }) {
+  const lastFind = new WeakMap(); // window -> the text last searched (Find Next uses it)
+
+  const onWindow = run => (...args) => {
+    const shell = current();
+    return shell ? run(shell, ...args) : undefined;
+  };
+  const onTab = run => onWindow((shell, ...args) => {
+    const contents = shell.contents();
+    return contents ? run(contents, shell, ...args) : undefined;
+  });
+
+  function applyZoom(contents, percent) {
+    contents.setZoomFactor(percent / 100);
+    return percent;
+  }
+  const zoomBy = direction => onTab(contents => {
+    const host = hostOf(contents.getURL());
+    if (!host) return undefined; // about:blank and the like have no site to remember a level for
+    return applyZoom(contents, direction === 0 ? zoom.reset(host) : zoom.step(host, direction));
+  });
+
+  const activeId = shell => shell.tabs.list().activeId;
+  const selectByIndex = (shell, index) => {
+    const { tabs } = shell.tabs.list();
+    const tab = tabs[index];
+    return tab ? shell.tabs.activate(tab.id) : false;
+  };
+  const selectRelative = step => onWindow(shell => {
+    const { tabs, activeId: id } = shell.tabs.list();
+    if (tabs.length < 2) return false;
+    const at = tabs.findIndex(tab => tab.id === id);
+    return shell.tabs.activate(tabs[(at + step + tabs.length) % tabs.length].id);
+  });
+  const findStep = forward => onWindow(shell => {
+    const text = lastFind.get(shell) || '';
+    const contents = shell.contents();
+    if (text && contents) contents.findInPage(text, { forward, findNext: true });
+    shell.send('openFind', { text, search: false }); // the bar shows (and takes the keyboard) either way
+  });
+
+  const table = {
+    // Item 1.2 replaces these two (its handlers are passed in `handlers`). Until then they do nothing: item 1.1 has one window and no closed-tab stack.
+    newWindow: () => {},
+    reopenClosed: () => {},
+
+    newTab: () => { const shell = current(); if (shell) shell.tabs.create(''); else openWindow(); },
+    openLocation: onWindow(shell => shell.send('focusAddress', {})),
+    closeTab: onWindow(shell => shell.tabs.close(activeId(shell))),
+    closeWindow: onWindow(shell => shell.close()),
+    print: onTab(contents => contents.print()),
+    openSettings: () => {}, // a placeholder until the settings page exists
+    find: onWindow(shell => shell.send('openFind', { text: lastFind.get(shell) || '', search: false })),
+    findNext: findStep(true),
+    findPrevious: findStep(false),
+
+    reload: onWindow(shell => shell.tabs.reload(activeId(shell))),
+    forceReload: onTab(contents => contents.reloadIgnoringCache()),
+    stop: onTab(contents => contents.stop()),
+    actualSize: zoomBy(0),
+    zoomIn: zoomBy(1),
+    zoomOut: zoomBy(-1),
+    devTools: onTab(contents => {
+      if (contents.isDevToolsOpened()) contents.closeDevTools(); else contents.openDevTools({ mode: 'detach' });
+    }),
+
+    back: onWindow(shell => shell.tabs.back(activeId(shell))),
+    forward: onWindow(shell => shell.tabs.forward(activeId(shell))),
+    home: onWindow(shell => shell.tabs.navigate(activeId(shell), 'about:blank')), // a placeholder start page
+    bookmarkThisPage: () => {}, // does nothing until item 1.5 (bookmarks)
+
+    selectNextTab: selectRelative(1),
+    selectPreviousTab: selectRelative(-1),
+    selectTab: onWindow((shell, index) => selectByIndex(shell, index)),
+    selectLastTab: onWindow(shell => selectByIndex(shell, shell.tabs.list().tabs.length - 1)),
+    help: () => {}, // a placeholder until there is a help page
+  };
+  Object.assign(table, handlers);
+
+  return {
+    dispatch(action, ...args) {
+      if (!Object.prototype.hasOwnProperty.call(table, action)) throw new Error(`Unknown menu action: ${String(action)}`);
+      return table[action](...args);
+    },
+    handles: action => Object.prototype.hasOwnProperty.call(table, action),
+    // The find bar of the UI: text typed (or Enter, Shift+Enter) and Escape.
+    find(shell, text, { forward = true, findNext = false } = {}) {
+      const contents = shell.contents();
+      if (!contents) return false;
+      const value = String(text ?? '').slice(0, 500);
+      lastFind.set(shell, value);
+      if (!value) { contents.stopFindInPage('clearSelection'); return true; }
+      contents.findInPage(value, { forward, findNext });
+      return true;
+    },
+    stopFind(shell) {
+      const contents = shell.contents();
+      if (!contents) return false;
+      contents.stopFindInPage('clearSelection');
+      contents.focus();
+      return true;
+    },
+    DEFAULT_ZOOM,
+  };
+}
+
+// Electron's menu wants role/accelerator/label/submenu; our own fields (id is kept, action and args are ours) become a click handler.
+function toElectronItems(items, dispatch) {
+  return items.map(item => {
+    if (item.type === 'separator') return { type: 'separator', id: item.id };
+    const out = { id: item.id, label: item.label };
+    if (item.role) out.role = item.role;
+    if (item.accelerator) out.accelerator = item.accelerator;
+    if (item.hidden) { out.visible = false; out.acceleratorWorksWhenHidden = true; }
+    if (item.action) out.click = () => { dispatch(item.action, ...(item.args || [])); };
+    if (item.submenu) out.submenu = toElectronItems(item.submenu, dispatch);
+    return out;
+  });
+}
+
+// The Electron part: builds and sets the application menu. `dispatcher` is createDispatcher(...).
+function installMenu(dispatcher, { appName } = {}) {
+  const { Menu } = require('electron');
+  const menu = Menu.buildFromTemplate(toElectronItems(buildTemplate({ appName }), dispatcher.dispatch));
+  Menu.setApplicationMenu(menu);
+  return menu;
+}
+
+module.exports = { ACTIONS, buildTemplate, flattenTemplate, createDispatcher, toElectronItems, installMenu };

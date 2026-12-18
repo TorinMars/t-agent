@@ -180,11 +180,47 @@ The user asked whether a mature open-source browser shell exists to build on, be
 
 ## Open questions, with a recommendation for each
 
-1. **Pairing: a filesystem bootstrap with no typed code, or always the existing one-time code?** *Recommendation:* offer both — the bootstrap file for the common case (fast, no typing, same trust boundary as the loopback socket other local features already rely on), the typed code as the always-available fallback and for a data home the app guessed wrong. This needs the user's confirmation because it is new surface area (a short-lived file on disk) next to a mechanism that already works.
-2. **Should "Set as default browser" also offer to *unset* a previous Developer-ID-signed browser cleanly, or just call the one macOS API and let the system handle it?** *Recommendation:* just the one API call (`setDefaultApplication`); macOS already handles "was X, now Y" correctly on its own, and adding our own bookkeeping here risks drifting from whatever macOS actually does across OS versions.
-3. **Default `on` or `off` for a person who already has the Chrome extension paired and working well?** *Recommendation:* `off` regardless (per the registry decision above), with a one-time "New app" notice (the same mechanism `apps-and-navigation.md`'s "Usage decides" section already defines for a newly-added, default-off app) pointing at Settings → Browser, rather than ever silently switching someone's existing, working Chrome setup.
-4. **Will Gatekeeper accept an ad-hoc-signed app as the system default browser, or does that specific role need a real Developer ID and notarization?** *Recommendation:* try ad hoc first (consistent with every other Mac binary in this project) and test it on a real machine before committing either way; if it fails, the fallback (a paid Apple Developer Program enrollment, Developer-ID signing, notarization via `@electron/notarize`) is a real, ongoing cost the user should decide on, not something to default into silently.
-5. **Should Chrome-extension support (`electron-chrome-extensions`) be a near-term follow-up, or left fully open?** *Recommendation:* leave it open; nothing in phases 1–3 depends on it, and it is cheap to add later as a dependency (not a fork) exactly because it was designed to be consumed that way.
+1. **Pairing: a filesystem bootstrap with no typed code, or always the existing one-time code?** Decided 2026-12-18: offer both — the bootstrap file for the common case (fast, no typing, same trust boundary as the loopback socket other local features already rely on), the typed code as the always-available fallback and for a data home the app guessed wrong.
+2. **Should "Set as default browser" also offer to *unset* a previous Developer-ID-signed browser cleanly, or just call the one macOS API and let the system handle it?** Decided 2026-12-18: just the one API call (`setDefaultApplication`); macOS already handles "was X, now Y" correctly on its own, and adding our own bookkeeping here risks drifting from whatever macOS actually does across OS versions.
+3. **Default `on` or `off` for a person who already has the Chrome extension paired and working well?** Decided 2026-12-18: `off` regardless (per the registry decision above), with a one-time "New app" notice (the same mechanism `apps-and-navigation.md`'s "Usage decides" section already defines for a newly-added, default-off app) pointing at Settings → Browser, rather than ever silently switching someone's existing, working Chrome setup.
+4. **Will Gatekeeper accept an ad-hoc-signed app as the system default browser, or does that specific role need a real Developer ID and notarization?** Decided 2026-12-18: try ad hoc first (consistent with every other Mac binary in this project) and test it on a real machine before committing either way; if it fails, the fallback (a paid Apple Developer Program enrollment, Developer-ID signing, notarization via `@electron/notarize`) is a real, ongoing cost the user should decide on, not something to default into silently.
+5. **Should Chrome-extension support (`electron-chrome-extensions`) be a near-term follow-up, or left fully open?** Decided 2026-12-18: leave it open; nothing in phases 1–3 depends on it, and it is cheap to add later as a dependency (not a fork) exactly because it was designed to be consumed that way.
+
+## Spike status (item 1.1, 2026-12-18)
+
+The skeleton of `apps/browser/main/` is built and tested: one `BrowserWindow` whose own page is a
+plain-HTML UI (`apps/browser/ui-spike/index.html`, replaced by the React UI in item 1.4), tabs as
+stacked `WebContentsView`s (only the active one visible, sized to the area below the UI strip and
+resized live), `setWindowOpenHandler` denying a plain link or a `window.open(url)` call with no
+`features` by relaying it to the UI as a new tab, and allowing a real popup (`features` set) as its
+own small window; back/forward/reload, navigate and tab switching, all driven by the IPC surface
+below. Every tab is `sandbox: true, contextIsolation: true, nodeIntegration: false,
+nodeIntegrationInSubFrames: false, webviewTag: false` and gets no preload; the UI window is
+sandboxed and isolated too, with a strict preload exposing only `window.tagentBrowser.tabs`; every
+permission request is denied for now; the profile is a persistent session partition
+(`persist:tagent-browser`) under the app's own `userData` folder, never the engine's data home.
+
+The IPC surface (`apps/browser/main/ipc-surface.js`, `window.tagentBrowser.tabs` in the UI):
+requests `create`, `close`, `activate`, `navigate`, `back`, `forward`, `reload`, `list`; events
+`created`, `closed`, `activated`, `title`, `url`, `loading`, `favicon`.
+
+Verified with the real, packaged-free app (`npx electron apps/browser`), headless
+(`TAGENT_BROWSER_HEADLESS=1`) under Playwright's `_electron` launcher
+(`test/browser-app-electron.test.js`, an expensive test of `scripts/test-manifest.js`, gated on
+`apps/browser/node_modules/electron` and skippable with `TA_SKIP_ELECTRON_BROWSER=1`) and, for a
+look at the rendered pixels, by capturing the UI window's and a tab's own page with
+`webContents.capturePage()` while headless — a plain screenshot tool needs a real display session,
+which a background agent does not have. The pure logic (the address field's rules, the window.open
+decision, the tab list) is `apps/browser/main/tab-model.js`, tested without Electron by
+`test/browser-app-tab-model.test.js`.
+
+Not yet checked, left to a later item or a person at the machine: the real macOS "set as default
+browser" sheet, drag-to-reorder and drag-out-to-a-new-window, session restore and the closed-tab
+stack (item 1.2), the Mac menu bar (item 1.3), and Gatekeeper's behaviour towards an ad-hoc-signed
+default browser (open question 4, still to test on real hardware once the app is packaged, item
+1.7). Nothing in the design turned out wrong for this item; the one addition beyond what "Phase 1
+in detail" already asked for is denying `will-attach-webview` (the `<webview>` tag), consistent with
+`webviewTag: false` already set on every surface.
 
 ## Conflicts with, and relations to, the existing design
 

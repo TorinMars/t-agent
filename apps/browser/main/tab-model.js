@@ -1,0 +1,182 @@
+'use strict';
+// The pure logic of T-Agent Browser's tabs: the tab list (order, the active tab, what happens when a tab closes), the address field's
+// input rules and the decision about window.open. No Electron import here, so test/browser-app-tab-model.test.js runs it everywhere.
+// "Phase 1 in detail" and "Process model" in docs/design/browser-app.md.
+
+const DEFAULT_SEARCH_URL = 'https://duckduckgo.com/?q=%s';
+const MAX_INPUT_LENGTH = 8192;
+const ABOUT_BLANK = 'about:blank';
+
+// What a tab may load: http and https, and about:blank. Everything else (javascript:, data:, file:, our own internal scheme) is refused here
+// and handled, if ever, by its own code path in a later item.
+function isAllowedUrl(value) {
+  const text = String(value ?? '');
+  if (text === ABOUT_BLANK) return true;
+  let url;
+  try { url = new URL(text); } catch { return false; }
+  return url.protocol === 'http:' || url.protocol === 'https:';
+}
+
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+const HAS_SPACE = /\s/;
+const SCHEME = /^([a-z][a-z0-9+.-]*):/i;
+const HOST_PORT = /^[^\s:/?#@]+:\d{1,5}(?:[/?#]|$)/;
+const IPV4 = /^(\d{1,3})(?:\.(\d{1,3})){3}$/;
+const DOMAIN = /^(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?\.)+\p{L}{2,}$/u;
+
+function isIpv4(host) {
+  return IPV4.test(host) && host.split('.').every(part => Number(part) <= 255);
+}
+
+// The part before the first "/", "?" or "#" of a typed address without a scheme, split into the host and an optional port.
+function splitAuthority(text) {
+  const authority = text.split(/[/?#]/, 1)[0];
+  if (authority.includes('@')) return null;
+  if (authority.startsWith('[')) {
+    const end = authority.indexOf(']');
+    if (end < 0) return null;
+    const rest = authority.slice(end + 1);
+    if (rest && !/^:\d{1,5}$/.test(rest)) return null;
+    return { host: authority.slice(0, end + 1), ipv6: true };
+  }
+  const match = /^(.*?)(?::(\d{1,5}))?$/.exec(authority);
+  return match ? { host: match[1], ipv6: false } : null;
+}
+
+// Which scheme a typed host gets: a name that is not on the public internet (localhost) and every IP address is typed for a local or
+// plain-http service, so they get http; every other name gets https (the design: "a host becomes https").
+function hostScheme(host, ipv6) {
+  const name = host.toLowerCase();
+  if (ipv6 || isIpv4(name) || name === 'localhost' || name.endsWith('.localhost')) return 'http';
+  return 'https';
+}
+
+function looksLikeHost(host, ipv6) {
+  if (ipv6) return true;
+  const name = host.toLowerCase();
+  return name === 'localhost' || isIpv4(name) || DOMAIN.test(name);
+}
+
+function searchUrlFor(text, searchUrl) {
+  return searchUrl.replace('%s', encodeURIComponent(text));
+}
+
+// The address field. Returns null for nothing to do (empty, control characters, too long), { kind: 'blocked' } for a scheme a tab must not
+// load, and { kind: 'url' | 'search', url } otherwise. A typed word or phrase becomes a search, a host becomes https.
+function normalizeInput(raw, { searchUrl = DEFAULT_SEARCH_URL } = {}) {
+  const text = String(raw ?? '').trim();
+  if (!text || text.length > MAX_INPUT_LENGTH || CONTROL_CHARS.test(text)) return null;
+  if (HAS_SPACE.test(text)) return { kind: 'search', url: searchUrlFor(text, searchUrl) };
+
+  const scheme = SCHEME.exec(text);
+  if (scheme && !HOST_PORT.test(text)) {
+    if (text.toLowerCase() === ABOUT_BLANK) return { kind: 'url', url: ABOUT_BLANK };
+    const name = scheme[1].toLowerCase();
+    if ((name === 'http' || name === 'https') && /^[a-z]+:\/\//i.test(text) && isAllowedUrl(text)) return { kind: 'url', url: new URL(text).href };
+    return { kind: 'blocked', url: null };
+  }
+
+  const authority = splitAuthority(text);
+  if (authority && looksLikeHost(authority.host, authority.ipv6)) {
+    const candidate = `${hostScheme(authority.host, authority.ipv6)}://${text}`;
+    if (isAllowedUrl(candidate)) return { kind: 'url', url: new URL(candidate).href };
+  }
+  return { kind: 'search', url: searchUrlFor(text, searchUrl) };
+}
+
+// What to do with a window.open or a link that asks for a new window. A call that opens a real popup always passes a features string, so an
+// empty one means "this was a link" (the policy of "Downloads, window.open, ..." in docs/design/browser-app.md): it becomes a tab.
+//   'deny'  a scheme a tab must not load, or a download request
+//   'tab'   open the URL as a new tab of the window the opener is in
+//   'popup' let Electron create a small window (a sign-in popup, a payment window)
+function windowOpenDecision({ url, features, disposition } = {}) {
+  const target = String(url ?? '');
+  if (disposition === 'save-to-disk') return 'deny';
+  if (target !== '' && !isAllowedUrl(target)) return 'deny';
+  const hasFeatures = String(features ?? '').trim() !== '';
+  if (target !== '' && target !== ABOUT_BLANK && !hasFeatures) return 'tab';
+  return 'popup';
+}
+
+const TAB_FIELDS = ['url', 'title', 'loading', 'favicon', 'canGoBack', 'canGoForward'];
+
+function newTab(id, props) {
+  const tab = { id, url: ABOUT_BLANK, title: '', loading: false, favicon: null, canGoBack: false, canGoForward: false };
+  for (const field of TAB_FIELDS) if (props && field in props) tab[field] = props[field];
+  return tab;
+}
+
+// The ordered tabs of one window and which one is active. Ids are small numbers that are never reused in a window.
+class TabList {
+  constructor() {
+    this.tabs = [];
+    this.activeId = null;
+    this.nextId = 1;
+  }
+
+  indexOf(id) { return this.tabs.findIndex(tab => tab.id === id); }
+
+  has(id) { return this.indexOf(id) >= 0; }
+
+  get(id) {
+    const tab = this.tabs[this.indexOf(id)];
+    return tab ? { ...tab } : null;
+  }
+
+  // A new tab goes to the end, or right after `afterId` (a link opened from a tab sits next to it, like every browser does). The first tab is
+  // always active; for the others `activate` decides (a background tab does not take over).
+  add(props = {}, { afterId = null, activate = true } = {}) {
+    const tab = newTab(this.nextId++, props);
+    const after = afterId == null ? -1 : this.indexOf(afterId);
+    this.tabs.splice(after >= 0 ? after + 1 : this.tabs.length, 0, tab);
+    if (activate || this.activeId === null) this.activeId = tab.id;
+    return { ...tab };
+  }
+
+  // Returns null for an unknown id. Closing the active tab activates its right neighbour, or the left one when it was the last.
+  close(id) {
+    const index = this.indexOf(id);
+    if (index < 0) return null;
+    const [closed] = this.tabs.splice(index, 1);
+    let activeChanged = false;
+    if (this.activeId === id) {
+      const next = this.tabs[index] || this.tabs[index - 1] || null;
+      this.activeId = next ? next.id : null;
+      activeChanged = true;
+    }
+    return { closed: { ...closed }, index, activeId: this.activeId, activeChanged };
+  }
+
+  activate(id) {
+    if (!this.has(id)) return false;
+    this.activeId = id;
+    return true;
+  }
+
+  // Moves a tab to a place of the list (the place is clamped). Returns the new index, or -1 for an unknown id.
+  move(id, toIndex) {
+    const from = this.indexOf(id);
+    if (from < 0) return -1;
+    const to = Math.max(0, Math.min(this.tabs.length - 1, Math.trunc(Number(toIndex)) || 0));
+    const [tab] = this.tabs.splice(from, 1);
+    this.tabs.splice(to, 0, tab);
+    return to;
+  }
+
+  // Only the known fields change. Returns the names of the fields whose value changed, or null for an unknown id.
+  update(id, patch = {}) {
+    const tab = this.tabs[this.indexOf(id)];
+    if (!tab) return null;
+    const changed = [];
+    for (const field of TAB_FIELDS) {
+      if (field in patch && tab[field] !== patch[field]) { tab[field] = patch[field]; changed.push(field); }
+    }
+    return changed;
+  }
+
+  snapshot() {
+    return { tabs: this.tabs.map(tab => ({ ...tab })), activeId: this.activeId };
+  }
+}
+
+module.exports = { DEFAULT_SEARCH_URL, ABOUT_BLANK, isAllowedUrl, normalizeInput, windowOpenDecision, TabList };

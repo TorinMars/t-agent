@@ -1,0 +1,54 @@
+# T-Agent Browser
+
+An independent macOS browser, one per engine, built with Electron. The design is
+`docs/design/browser-app.md`; this folder holds item 1.1's skeleton of the phase plan there, not a
+finished app.
+
+## What is here
+
+- `main/index.js` — the Electron entry point: the persistent profile partition, denied permission
+  requests, the app's own window-all-closed/activate lifecycle.
+- `main/window.js` — one `BrowserWindow` whose own page is the browser's UI (currently the plain
+  HTML of `ui-spike/`), wired to the tabs through IPC (`main/ipc-surface.js`).
+- `main/tabs.js` — tab creation, sizing and stacking (`WebContentsView`), the `window.open` policy,
+  navigation events.
+- `main/tab-model.js` — the pure logic (no Electron import): the tab list and ordering, the address
+  field's rules (a phrase searches, a host becomes a URL), the window-open decision. Tested by
+  `test/browser-app-tab-model.test.js` from the root of the repository.
+- `main/ipc-surface.js` — the IPC channel and event names shared by `main/window.js` and
+  `main/preload.js`.
+- `main/preload.js` — the strict preload of the UI window: exposes only `window.tagentBrowser.tabs`.
+- `ui-spike/index.html` — a throwaway plain-HTML UI (tab strip, address bar, back/forward/reload).
+  Item 1.4 replaces it with the React + MUI 9 chrome; nothing in `main/` needs to change for that.
+
+## Running it
+
+```sh
+cd apps/browser
+npm install        # downloads Electron; behind a proxy, see below
+npm start          # or: npx electron .
+```
+
+Environment variables (all optional):
+
+- `TAGENT_BROWSER_USER_DATA` — the profile folder (default: `~/Library/Application Support/T-Agent
+  Browser`). Point it at a temporary folder for a throwaway run.
+- `TAGENT_BROWSER_START_URL` — the URL of the first tab (default: a blank page).
+- `TAGENT_BROWSER_HEADLESS=1` — show no window and no Dock icon (used by the Playwright smoke
+  test).
+
+If `npm install` cannot reach Electron's release server behind a proxy, set
+`ELECTRON_GET_USE_PROXY=1` and a `GLOBAL_AGENT_HTTPS_PROXY`/`GLOBAL_AGENT_HTTP_PROXY` pointing at
+it before running `npm install` (or re-run `node node_modules/electron/install.js` with those set).
+
+`apps/browser/node_modules` is its own install, git-ignored like every other `node_modules` of this
+repository; it is not part of the root `npm install`.
+
+## Tests
+
+- `test/browser-app-tab-model.test.js` (at the root of the repository): the pure logic, runs
+  everywhere, no Electron needed.
+- `test/browser-app-electron.test.js`: launches the real app headless with Playwright's Electron
+  launcher and drives it. An expensive test of `scripts/test-manifest.js`; it needs
+  `apps/browser/node_modules/electron` installed and skips itself with a message when that, or a
+  display session, is missing. Set `TA_SKIP_ELECTRON_BROWSER=1` to skip it on a Mac too.

@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>T-Agent Browser</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src https: http: data:">
+<style>
+  /* A throwaway UI for the skeleton (item 1.1): 80px in total, as TOP_INSET in main/window.js. Item 1.4 replaces it with React + MUI. */
+  html, body { margin: 0; height: 80px; overflow: hidden; background: #202124; color: #e8eaed; font: 13px -apple-system, system-ui, sans-serif; user-select: none; }
+  #strip { display: flex; height: 36px; align-items: flex-end; padding: 0 8px 0 78px; box-sizing: border-box; -webkit-app-region: drag; }
+  .tab { display: flex; align-items: center; gap: 6px; width: 180px; height: 30px; padding: 0 8px; border-radius: 8px 8px 0 0; background: #2d2e31; cursor: default; -webkit-app-region: no-drag; box-sizing: border-box; }
+  .tab.active { background: #3c4043; }
+  .tab img { width: 14px; height: 14px; }
+  .tab .title { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .tab .close { border: 0; background: none; color: inherit; cursor: pointer; font-size: 14px; }
+  #toolbar { display: flex; height: 44px; align-items: center; gap: 4px; padding: 0 8px; box-sizing: border-box; background: #3c4043; }
+  button.nav { width: 32px; height: 32px; border: 0; border-radius: 16px; background: none; color: inherit; font-size: 16px; cursor: pointer; }
+  button.nav:disabled { opacity: 0.35; cursor: default; }
+  #address { flex: 1; height: 30px; border: 0; border-radius: 15px; padding: 0 14px; background: #202124; color: inherit; font: inherit; outline: none; user-select: text; }
+  #address:focus { box-shadow: 0 0 0 2px #8ab4f8; }
+</style>
+</head>
+<body>
+<div id="strip"></div>
+<form id="toolbar">
+  <button type="button" class="nav" id="back" aria-label="Back" title="Back">&#8592;</button>
+  <button type="button" class="nav" id="forward" aria-label="Forward" title="Forward">&#8594;</button>
+  <button type="button" class="nav" id="reload" aria-label="Reload" title="Reload">&#8635;</button>
+  <input id="address" type="text" spellcheck="false" autocomplete="off" aria-label="Address" placeholder="Search or enter address">
+  <button type="button" class="nav" id="new" aria-label="New tab" title="New tab">+</button>
+</form>
+<script>
+  const api = window.tagentBrowser.tabs;
+  const tabs = new Map();   // id -> tab snapshot, in the order of the list
+  let order = [];
+  let activeId = null;
+  let editing = false;      // the person is typing in the address field
+
+  const strip = document.getElementById('strip');
+  const address = document.getElementById('address');
+  const el = id => document.getElementById(id);
+
+  function render() {
+    strip.textContent = '';
+    for (const id of order) {
+      const tab = tabs.get(id);
+      const node = document.createElement('div');
+      node.className = 'tab' + (id === activeId ? ' active' : '');
+      node.dataset.tabId = String(id);
+      if (tab.favicon) { const icon = document.createElement('img'); icon.src = tab.favicon; node.append(icon); }
+      const title = document.createElement('span');
+      title.className = 'title';
+      title.textContent = (tab.loading ? '\u2026 ' : '') + (tab.title || tab.url);
+      node.append(title);
+      const close = document.createElement('button');
+      close.className = 'close';
+      close.setAttribute('aria-label', 'Close tab');
+      close.title = 'Close tab';
+      close.textContent = '\u00d7';
+      close.addEventListener('click', event => { event.stopPropagation(); api.close(id); });
+      node.append(close);
+      node.addEventListener('click', () => api.activate(id));
+      strip.append(node);
+    }
+    const active = tabs.get(activeId);
+    el('back').disabled = !active || !active.canGoBack;
+    el('forward').disabled = !active || !active.canGoForward;
+    if (active && !editing) address.value = active.url === 'about:blank' ? '' : active.url;
+  }
+
+  function setTab(tab, index) {
+    tabs.set(tab.id, tab);
+    if (!order.includes(tab.id)) order.splice(index == null ? order.length : index, 0, tab.id);
+  }
+  const patch = (id, fields) => { if (tabs.has(id)) tabs.set(id, { ...tabs.get(id), ...fields }); render(); };
+
+  api.on('created', ({ tab, index }) => { setTab(tab, index); render(); });
+  api.on('closed', ({ id }) => { tabs.delete(id); order = order.filter(other => other !== id); render(); });
+  api.on('activated', ({ id }) => { activeId = id; editing = false; render(); if (tabs.get(id) && tabs.get(id).url === 'about:blank') address.focus(); });
+  api.on('title', ({ id, title }) => patch(id, { title }));
+  api.on('url', ({ id, url, canGoBack, canGoForward }) => patch(id, { url, canGoBack, canGoForward }));
+  api.on('loading', ({ id, loading }) => patch(id, { loading }));
+  api.on('favicon', ({ id, favicon }) => patch(id, { favicon }));
+
+  api.list().then(({ tabs: list, activeId: active }) => {
+    list.forEach(tab => setTab(tab));
+    if (activeId === null) activeId = active;
+    render();
+  });
+
+  address.addEventListener('input', () => { editing = true; });
+  address.addEventListener('blur', () => { editing = false; render(); });
+  el('toolbar').addEventListener('submit', event => {
+    event.preventDefault();
+    if (activeId !== null && address.value.trim()) api.navigate(activeId, address.value);
+    editing = false;
+  });
+  el('back').addEventListener('click', () => api.back(activeId));
+  el('forward').addEventListener('click', () => api.forward(activeId));
+  el('reload').addEventListener('click', () => api.reload(activeId));
+  el('new').addEventListener('click', () => api.create(''));
+</script>
+</body>
+</html>

@@ -120,7 +120,7 @@ flowchart TB
     PTY -->|"3. runs"| CLI
     CLI -->|"4. hook reports"| Hook
     Hook --> Act
-    Hook -->|"SessionStart: rebind (not on /clear)"| DB
+    Hook -->|"SessionStart: rebind (on /clear after the first message)"| DB
     CLI -->|"writes"| Jsonl
     Jsonl --> Names
     Act --> Stream
@@ -132,7 +132,7 @@ flowchart TB
 
 - **1–2**: the terminal view sends keys over `/terminal/ws` (protocol v2, one owner per terminal); `handleWs` writes them to the PTY and sends output (and the in-memory history on reconnect) back.
 - **3**: the shell runs `claude --session-id` / `--resume` for agent terminals.
-- **4**: the CLI hooks post to `/hooks/terminal-activity`; activity events change the state (`idle`, `running`, `done`), and the Claude `SessionStart` hook rebinds the terminal to the session it runs after `/resume` (`task_terminals.agent_session_id`); after `/clear` the binding stays and only the live shell remembers the new id. Without hooks, the state comes from the foreground process and output bursts.
+- **4**: the CLI hooks post to `/hooks/terminal-activity`; activity events change the state (`idle`, `running`, `done`), and the Claude `SessionStart` hook rebinds the terminal to the session it runs after `/resume` (`task_terminals.agent_session_id`); after `/clear` the live shell remembers the new id and the binding moves to it once that session has its first message. Without hooks, the state comes from the foreground process and output bursts.
 - **5**: `GET /api/tasks/terminal-activity/stream` (SSE) pushes the states and the running sub-agent counts, which `lib/agent-sessions.js` reads from the session log files; the TaskDrawer shows them as dots.
 - **6**: opening a terminal that is `done` posts `POST /api/tasks/:id/terminal/ack`, which turns it back to `idle`.
 - For a remote Engine, the same calls go through `/api/remote-servers/:id/...` and the remote `/v1`.
@@ -211,7 +211,7 @@ One line each for the main modules, by area. Each route file is mounted in `serv
 
 **Terminals, PTY and activity**
 
-- `routes/terminal.js` — PTY sessions keyed by task and terminal id (`node-pty`, `lib/node-pty-runtime.js`), WebSocket `handleWs` with protocol v2 (heartbeat, flow control; client side `public/js/terminal-protocol.js`), single owner per terminal (close codes 4009 / 4010, `takeover=1`), in-memory history replay, `cleanTitle`, agent terminals (`claude --session-id` / `--resume`), `subagentSnapshot`, hook token per PTY, the per-process Claude `SessionStart` hook that rebinds a terminal after `/resume` and records the live session after `/clear` (`scripts/claude-session-hook.js`).
+- `routes/terminal.js` — PTY sessions keyed by task and terminal id (`node-pty`, `lib/node-pty-runtime.js`), WebSocket `handleWs` with protocol v2 (heartbeat, flow control; client side `public/js/terminal-protocol.js`), single owner per terminal (close codes 4009 / 4010, `takeover=1`), in-memory history replay, `cleanTitle`, agent terminals (`claude --session-id` / `--resume`), `subagentSnapshot`, hook token per PTY, the per-process Claude `SessionStart` hook that rebinds a terminal after `/resume` and records the live session after `/clear` and moves the binding once it has a message (`scripts/claude-session-hook.js`).
 - `lib/terminal-activity.js` — state per terminal: `idle` → `running` → `done` (until acknowledged) → `idle`. Decided by the foreground process, by output bursts for agents and TUIs, and by Claude hooks when they report. `GET /api/tasks/terminal-activity` reads it, `GET /api/tasks/terminal-activity/stream` pushes it with the sub-agent counts (`lib/terminal-activity-stream.js`, server-sent events), `POST /api/tasks/:id/terminal/ack { terminal_id }` turns `done` into `idle` (not while the agent waits at a question: its kind, `select` or `accept`, is in the stream's `waiting_kind`; "Two waiting kinds" in `docs/design/terminals.md`).
 - `lib/terminal-snapshot.js` (headless xterm with the vendored Unicode 11 addon), `lib/terminal-history.js`, `lib/terminal-input-modes.js` (reset mouse modes on restore), `lib/terminal-locale.js`, `lib/terminal-user.js` (drop root), `lib/clipboard-shims.js` (shim folder first in PTY `PATH`, see "Clipboard (OSC 52)"), `lib/websocket-close.js`, `services/terminal-tickets.js`.
 

@@ -2663,6 +2663,7 @@
       name = (row && row.title) || '';
     }
     if (ui.get().sessionName !== name) ui.set({ sessionName: name });
+    if (ui.actions.syncNaming) ui.actions.syncNaming(); // a terminal that asks for a name opens its dialog when it is shown
   }
   function renderTabs() { renderTasks(); renderSessionName(); }
 
@@ -3722,6 +3723,7 @@
     return /^h[23]/.test((nav && nav.nextHopProtocol) || '') ? MAX_STREAMS_H2 : MAX_STREAMS;
   };
   const feeds = new Map();
+  const namingAsked = { opened: new Set(), toasted: new Set() }; // the naming requests this page asked about (syncNaming)
   function feedOf(from) {
     let f = feeds.get(from.key);
     if (!f || f.source !== from) {
@@ -3758,7 +3760,7 @@
     }
     publishActivity();
   }
-  // -> [activity, subagents, waiting_kind, browser_requests, restart_marks]. `?kinds=1` answers { activity, waiting_kind, browser_requests?, restart_marks? }; an older Engine answers
+  // -> [activity, subagents, waiting_kind, browser_requests, restart_marks, naming_requests]. `?kinds=1` answers { activity, waiting_kind, browser_requests?, restart_marks?, naming_requests? }; an older Engine answers
   // the bare activity (task ids are numbers, so it has no "activity" key) and no kinds. The browser requests are left out when the list is empty.
   async function readActivity(from) {
     const [answer, subagents] = await Promise.all([
@@ -3766,7 +3768,7 @@
       api('GET', `${from.activityBase}/terminal-subagents`).catch(() => ({})), // an Engine older than this feature: no sub-agent information
     ]);
     const withKinds = Boolean(answer && answer.activity && typeof answer.activity === 'object');
-    return [withKinds ? answer.activity : answer, subagents, withKinds ? answer.waiting_kind : null, withKinds && Array.isArray(answer.browser_requests) ? answer.browser_requests : [], withKinds ? answer.restart_marks : null];
+    return [withKinds ? answer.activity : answer, subagents, withKinds ? answer.waiting_kind : null, withKinds && Array.isArray(answer.browser_requests) ? answer.browser_requests : [], withKinds ? answer.restart_marks : null, withKinds ? answer.naming_requests : null];
   }
   // A failed feed may mean that the service went away: the list is read at once (at most every few seconds), which says so.
   function checkSource(from) {
@@ -3833,7 +3835,84 @@
     }
     requests.sort((a, b) => (Number(a.created_at) || 0) - (Number(b.created_at) || 0));
     if (JSON.stringify(requests) !== JSON.stringify(ui.get().browserRequests || [])) ui.set({ browserRequests: requests });
+    syncNaming();
   }
+  // ── Naming a session after /clear ("Asking for a name after /clear" in docs/design/terminals.md) ──
+  // The engine keeps a request on the terminal until the person names the session or skips (`naming_requests` of the activity feed, the same on every device).
+  // The page that shows that terminal opens the "Name this session" dialog (screen-name-ask.jsx) at once; a page that shows another session raises a banner with
+  // "Name", and the dialog opens when that terminal is shown. Both ask once per request on this page (the request is told apart by its session id). A request
+  // that is gone (named or skipped on another device, the shell ended, a newer /clear) closes its dialog and takes its banner back.
+  const namingList = () => {
+    const list = [];
+    for (const from of listedSources()) {
+      const snap = snapshotOf(from);
+      if (!snap) continue;
+      for (const [taskId, byTerminal] of Object.entries(snap.naming_requests || {})) {
+        for (const [terminalId, request] of Object.entries(byTerminal || {})) {
+          if (!request || typeof request.session_id !== 'string') continue;
+          list.push({ from, taskId: String(taskId), terminalId: String(terminalId), key: `naming:${from.instanceId || from.key}|${taskId}|${terminalId}|${request.session_id}` });
+        }
+      }
+    }
+    return list;
+  };
+  function openNameAsk(item) {
+    namingAsked.opened.add(item.key);
+    ui.dismissNotices(item.key);
+    const found = findTask(item.from, item.taskId);
+    ui.set({ nameAsk: { key: item.key, sourceKey: item.from.key, taskId: item.taskId, terminalId: item.terminalId, taskTitle: (found && found.title) || '', engine: serviceOf(item.from) || '' } });
+  }
+  function syncNaming() {
+    const list = namingList();
+    const live = new Set(list.map(item => item.key));
+    const ask = ui.get().nameAsk;
+    if (ask && !live.has(ask.key)) {
+      const from = sources.find(item => item.key === ask.sourceKey);
+      if (from && snapshotOf(from)) ui.set({ nameAsk: null }); // named or skipped elsewhere, or the shell ended
+    }
+    ui.dismissNotices(key => key.startsWith('naming:') && !live.has(key));
+    const shown = ui.get().shownTarget;
+    for (const item of list) {
+      if (namingAsked.opened.has(item.key)) continue;
+      const here = Boolean(shown) && shown.sourceKey === item.from.key && String(shown.taskId) === item.taskId && String(shown.terminalId) === item.terminalId;
+      if (here) { if (!ui.get().nameAsk) openNameAsk(item); continue; }
+      if (namingAsked.toasted.has(item.key)) continue;
+      namingAsked.toasted.add(item.key);
+      const found = findTask(item.from, item.taskId);
+      const where = [found && found.title, serviceOf(item.from)].filter(Boolean).join(' \u00B7 ');
+      const open = () => openNameAsk(item);
+      ui.notifyEvent({ title: tr('Name this session'), message: where, kind: 'session', key: item.key, open, actions: [{ label: 'Name', run: open }], ms: 15000 });
+    }
+  }
+  ui.actions.syncNaming = syncNaming;
+  const nameAskBase = ask => {
+    const from = sources.find(item => item.key === ask.sourceKey);
+    return from ? { from, url: `${from.tasksBase}/${ask.taskId}/terminals/${encodeURIComponent(ask.terminalId)}` } : null;
+  };
+  // "Name": the terminal's own rename (it types /rename into Claude); resolves { error } when it failed, the dialog stays.
+  ui.actions.nameAskSave = async name => {
+    const ask = ui.get().nameAsk;
+    const target = ask && nameAskBase(ask);
+    if (!target) return { error: tr('Could not name the session') };
+    try {
+      const renamed = await api('PATCH', target.url, { title: name });
+      const title = (renamed && renamed.title) || name;
+      const scope = { from: target.from, taskId: ask.taskId };
+      const now = ui.get().nameAsk;
+      if (now && now.key === ask.key) ui.set({ nameAsk: null });
+      changeRecent(scope, ask.terminalId, title);
+      await showRenamed(scope, ask.terminalId, title);
+      return {};
+    } catch (error) { return { error: `${tr('Could not name the session')}: ${tr(error.message)}` }; }
+  };
+  // Skip (also Escape): the request ends on every device; nothing is renamed.
+  ui.actions.nameAskSkip = () => {
+    const ask = ui.get().nameAsk;
+    if (!ask) return;
+    ui.set({ nameAsk: null });
+    const target = nameAskBase(ask);
+    if (target) void api('PATCH', target.url, { dismiss_naming: true }).catch(() => { /* the request ends with the shell or the next /clear anyway */ });
+  };
   function applyActivity(f, snap) {
     const from = f.source;
     if (feeds.get(from.key) !== f) return;
@@ -3842,6 +3921,7 @@
       activity: object(snap && snap.activity), subagents: object(snap && snap.subagents), waiting_kind: object(snap && snap.waiting_kind),
       browser_requests: Array.isArray(snap && snap.browser_requests) ? snap.browser_requests : [],
       restart_marks: object(snap && snap.restart_marks), // { task: { terminal: outcome } }: the sessions that carry "Interrupted by a restart"
+      naming_requests: object(snap && snap.naming_requests), // { task: { terminal: { session_id, at } } }: the sessions that ask for a name after /clear (syncNaming)
     };
     const changed = JSON.stringify(next) !== JSON.stringify(f.snapshot);
     f.snapshot = next;
@@ -3865,8 +3945,8 @@
     const tick = async () => {
       if (document.visibilityState !== 'visible' || f.live || feeds.get(from.key) !== f) return;
       try {
-        const [activity, subagents, kinds, requests, marks] = await readActivity(from);
-        applyActivity(f, { activity, subagents, waiting_kind: kinds, browser_requests: requests, restart_marks: marks });
+        const [activity, subagents, kinds, requests, marks, naming] = await readActivity(from);
+        applyActivity(f, { activity, subagents, waiting_kind: kinds, browser_requests: requests, restart_marks: marks, naming_requests: naming });
       } catch { checkSource(from); /* keep the last state */ }
     };
     f.poll = setInterval(() => void tick(), FALLBACK_POLL_MS);

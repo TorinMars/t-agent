@@ -98,6 +98,8 @@ export const UpdateDialogScreen = screen(() => import('./screen-update.jsx'), 'U
 const startCommand = () => import('./screen-start-command.jsx');
 export const StartCommand = screen(startCommand, 'StartCommand', () => true, () => {});
 export const StartCommandDialog = screen(startCommand, 'StartCommandDialog', state => Boolean(state.startCommandDialog), ui => ui.set({ startCommandDialog: null }));
+// "Name this session" after /clear (NameAsk, screen-name-ask.jsx; h5.js `syncNaming` opens it); nothing to close after a failed load but the request itself.
+export const NameAskScreen = screen(() => import('./screen-name-ask.jsx'), 'NameAskDialog', state => Boolean(state.nameAsk), ui => ui.set({ nameAsk: null }));
 // The banner of an engine on an older version (VersionSkew.jsx): TaskDrawer.jsx draws it only while the update status names one; nothing to close.
 export const VersionSkewBanner = screen(() => import('./screen-skew.jsx'), 'VersionSkewBanner', () => true, () => {});
 // The terminal's dialogs (Dialogs.jsx), one chunk. An upload that cannot show its progress goes on (h5.js ends the row when it is over).

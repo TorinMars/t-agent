@@ -196,6 +196,75 @@ test('/clear moves the binding to the new session once it has a first message', 
   terminal.controlSession(task.id, 'delete', row.terminal_id);
 });
 
+test('/clear asks the person to name the new session: the request is runtime state of the live shell, carried by the activity extra', () => {
+  terminal.setHookEndpoint('http://127.0.0.1:9/hooks/terminal-activity');
+  const row = terminal.createTerminal(task.id, { agent: 'claude' });
+  const pty = open(task.id, row.terminal_id);
+  const token = pty.options.env.TA_HOOK_TOKEN;
+  const original = boundSession(row.terminal_id);
+  const [first, second, third] = ['0f0e0d0c-1111-4222-8333-4444555566a1', '0f0e0d0c-1111-4222-8333-4444555566a2', '0f0e0d0c-1111-4222-8333-4444555566a3'];
+  const report = (id, source) => terminal.reportHook(task.id, row.terminal_id, token, 'session', { session_id: id, source, cwd: task.work_dir });
+  const requests = () => (terminal.activityExtra([task.id]).naming_requests || {})[task.id]?.[row.terminal_id];
+  const message = text => `${JSON.stringify({ type: 'user', message: { content: text } })}\n`;
+  fs.mkdirSync(claudeFolder, { recursive: true });
+  fs.writeFileSync(sessionFile(original), message('original prompt'));
+
+  assert.equal(requests(), undefined, 'no request before a /clear');
+  assert.equal(terminal.activityExtra([task.id]).naming_requests, undefined, 'the field is left out when there is none');
+  assert.equal(report(original, 'startup'), 204);
+  assert.equal(report(original, 'resume'), 204);
+  assert.equal(requests(), undefined, 'only /clear asks');
+  assert.equal(report(first, 'clear'), 204);
+  assert.equal(requests().session_id, first);
+  assert.equal(typeof requests().at, 'number');
+  const plain = value => JSON.parse(JSON.stringify(value)); // the module runs in its own context
+  assert.deepEqual(plain(terminal.namingSnapshot([task.id, other.id])), { [task.id]: { [row.terminal_id]: plain(requests()) } });
+  assert.deepEqual(plain(terminal.namingSnapshot([other.id])), {}, 'only the tasks asked for');
+  assert.equal(report(first, 'clear'), 204);
+  assert.equal(requests().session_id, first, 'a repeated report of the same id keeps the one request');
+
+  // Skip: the request ends, a repeated report of the same session does not ask again, a newer /clear asks again.
+  assert.equal(terminal.patchTerminal(task.id, row.terminal_id, { dismiss_naming: true }).dismissed, true);
+  assert.equal(requests(), undefined, 'skipped');
+  assert.equal(terminal.patchTerminal(task.id, row.terminal_id, { dismiss_naming: true }).dismissed, false, 'nothing left to skip');
+  assert.equal(report(first, 'clear'), 204);
+  assert.equal(requests(), undefined, 'the same session is not asked about twice');
+  assert.equal(report(second, 'clear'), 204);
+  assert.equal(requests().session_id, second);
+  assert.equal(report(third, 'clear'), 204);
+  assert.equal(requests().session_id, third, 'a newer /clear replaces the request');
+  assert.equal(boundSession(row.terminal_id), original, 'asking changes no binding');
+
+  // A name ends the request and, when the new session's transcript is there (Claude wrote its custom-title), moves the binding at once.
+  fs.writeFileSync(sessionFile(third), `${JSON.stringify({ type: 'custom-title', customTitle: 'Chosen name' })}\n`);
+  assert.equal(terminal.patchTerminal(task.id, row.terminal_id, { title: 'Chosen name' }).title, 'Chosen name');
+  assert.equal(requests(), undefined, 'saved');
+  assert.equal(boundSession(row.terminal_id), third, 'the rename moved the binding: the new session has its file');
+  assert.equal(terminal.reopenCommand(task.id, row.terminal_id, task.work_dir), `claude --resume ${third} --name "$TA_SESSION_NAME" ${HOOK}`, 'a named terminal passes its name');
+
+  // A name before the file exists ends the request and leaves the binding to the next prompt event.
+  assert.equal(report(first, 'clear'), 204);
+  assert.equal(requests().session_id, first, 'a newer /clear after the first session was answered asks again');
+  assert.equal(boundSession(row.terminal_id), third);
+  terminal.renameTerminal(task.id, row.terminal_id, 'Second name');
+  assert.equal(requests(), undefined);
+  assert.equal(boundSession(row.terminal_id), third, 'no transcript yet');
+  fs.writeFileSync(sessionFile(first), message('after the last clear'));
+  terminal.reportHook(task.id, row.terminal_id, token, 'stop');
+  assert.equal(boundSession(row.terminal_id), first, 'the prompt event moves it once the file is there');
+
+  // Closing the terminal takes the request away; a restarted shell starts without one.
+  assert.equal(report(second, 'clear'), 204);
+  assert.equal(requests().session_id, second);
+  terminal.controlSession(task.id, 'close', row.terminal_id);
+  assert.equal(requests(), undefined, 'closed');
+  const next = open(task.id, row.terminal_id);
+  assert.equal(requests(), undefined, 'a new shell has no request');
+  assert.equal(typeof next.options.env.TA_HOOK_TOKEN, 'string');
+  for (const id of [original, first, second, third]) fs.rmSync(path.join(claudeFolder, id), { recursive: true, force: true });
+  terminal.controlSession(task.id, 'delete', row.terminal_id);
+});
+
 test('a Claude terminal with a background command or a monitor counts as running; once the terminal is back at the shell prompt it does not', () => {
   terminal.setHookEndpoint('http://127.0.0.1:9/hooks/terminal-activity');
   const row = terminal.createTerminal(task.id, { agent: 'claude' });

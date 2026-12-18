@@ -21,7 +21,7 @@ import { countRender, useStore, useStoreKeys } from './use-store.mjs';
 import { isApp, shallowEqual } from './store.mjs';
 // Drawn from chunks that are loaded when first opened (lazy-screens.jsx).
 import {
-  AllAppsScreen, AttentionLaterMenu, AttentionPanel, CommandBarScreen, CopyScreen, DesignSheet, MouseBallScreen, FileTreeSheet, LayerLauncherScreen, NeedsScreen, PasteScreen, RetainScreen, SettingsDrawer, SwitcherScreen, TaskDialogScreen, StartCommandDialog,
+  AllAppsScreen, AttentionLaterMenu, AttentionPanel, CommandBarScreen, CopyScreen, DesignSheet, MouseBallScreen, NameAskScreen, FileTreeSheet, LayerLauncherScreen, NeedsScreen, PasteScreen, RetainScreen, SettingsDrawer, SwitcherScreen, TaskDialogScreen, StartCommandDialog,
 } from './lazy-screens.jsx';
 import { appScreen } from './apps-screens.jsx';
 
@@ -60,6 +60,7 @@ const PASTE_KEYS = ['pasteSheet'];
 const TASK_DIALOG_KEYS = ['taskDialog'];
 const NEW_SESSION_KEYS = ['menu', 'input']; // input: the name field takes the focus only with a keyboard (not in touch input mode)
 const START_COMMAND_KEYS = ['startCommandDialog'];
+const NAME_ASK_KEYS = ['nameAsk'];
 const NEW_TASK_KEYS = ['newTaskOpen', 'sources', 'creatingTask'];
 const NOTICE_KEYS = ['notices', 'input'];
 const CONFIRM_KEYS = ['confirm'];
@@ -107,6 +108,7 @@ const OPEN = state => ({
   naming: Boolean(state.menu && state.menu.naming),
   newTask: state.newTaskOpen,
   startCommand: Boolean(state.startCommandDialog),
+  nameAsk: Boolean(state.nameAsk),
   switcher: Boolean(state.switcher),
   commandBar: Boolean(state.commandBar),
   allApps: Boolean(state.allApps),
@@ -179,6 +181,8 @@ export function App({ ui }) {
       {/* The two create dialogs: they lie over the task sheet of a phone, outside it, so it closing after a create does not take them away mid-animation. */}
       <Lazy open={open.naming}><Part ui={ui} keys={NEW_SESSION_KEYS} part={NewSessionDialog} /></Lazy>
       <Lazy open={open.startCommand}><Part ui={ui} keys={START_COMMAND_KEYS} part={StartCommandDialog} /></Lazy>
+      {/* "Name this session" after a /clear (screen-name-ask.jsx): over the page, opened by h5.js when the shown terminal has a naming request. */}
+      <Lazy open={open.nameAsk}><Part ui={ui} keys={NAME_ASK_KEYS} part={NameAskScreen} /></Lazy>
       <Lazy open={open.newTask}><Part ui={ui} keys={NEW_TASK_KEYS} part={NewTaskDialog} /></Lazy>
       {/* The session switcher of the single view, over the terminal (Switcher.jsx; opened by the switch button, `#h5-cycle`). */}
       <Lazy open={open.switcher}><Part ui={ui} keys={SWITCHER_KEYS} part={SwitcherScreen} /></Lazy>

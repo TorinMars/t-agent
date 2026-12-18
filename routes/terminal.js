@@ -389,12 +389,25 @@ function bindReportedSession(taskId, id, report) {
   const deferred = Boolean(live) && DEFERRED_SOURCES.has(report.source) && Boolean(row.agent_session_id);
   const rebind = !deferred && row.agent_session_id !== sessionId;
   const running = live ? liveAgentSessionId(live, row.agent_session_id) : row.agent_session_id;
+  let naming = false; // the naming request of the live shell changed
   if (live) {
     live.currentAgentSessionId = sessionId;
     live.pendingClearId = deferred && row.agent_session_id !== sessionId ? sessionId : null;
+    // "Asking for a name after /clear" in docs/design/terminals.md: a /clear that moved the live id asks the person to name the new session
+    // (once per session id: a repeated report of the same id does not ask again after an answer). Another session id from any other source ends the request.
+    if (report.source === 'clear' && row.agent_session_id && row.agent_session_id !== sessionId) {
+      if (live.namingAskedFor !== sessionId) {
+        live.namingAskedFor = sessionId;
+        live.namingRequest = { session_id: sessionId, at: Date.now() };
+        naming = true;
+      }
+    } else if (live.namingRequest && live.namingRequest.session_id !== sessionId) {
+      live.namingRequest = null;
+      naming = true;
+    }
   }
   if (rebind) db.prepare('UPDATE task_terminals SET agent_session_id = ? WHERE task_id = ? AND terminal_id = ?').run(sessionId, taskId, id);
-  if (rebind || running !== sessionId) activityStream.notify(); // the sub-agent count now follows the new session
+  if (rebind || naming || running !== sessionId) activityStream.notify(); // the sub-agent count now follows the new session
   if (rebind) sessionNames.delete(Number(taskId)); // the terminal's name now follows the new session
   return 204;
 }
@@ -874,6 +887,11 @@ function terminalStartCommand(taskId, value) {
 }
 
 function patchTerminal(taskId, value, body) {
+  // Skip of the naming request after /clear: no name is saved, the request just ends (on every device).
+  if (body && body.dismiss_naming === true && !Object.hasOwn(body, 'title') && !Object.hasOwn(body, 'start_command')) {
+    const id = assertTerminal(taskId, value);
+    return { terminal_id: id, dismissed: endNamingRequest(taskId, id) };
+  }
   if (!Object.hasOwn(body ?? {}, 'start_command')) return renameTerminal(taskId, value, body?.title);
   const id = assertTerminal(taskId, value);
   assertPlainTerminal(taskId, id);
@@ -892,6 +910,7 @@ function patchTerminal(taskId, value, body) {
   })();
 }
 
+const RENAME_FOLLOW_MS = [1500, 4000];
 function renameTerminal(taskId, value, requestedTitle) {
   const id = assertTerminal(taskId, value);
   const title = cleanTitle(requestedTitle);
@@ -906,6 +925,17 @@ function renameTerminal(taskId, value, requestedTitle) {
     const row = db.prepare('SELECT agent FROM task_terminals WHERE task_id = ? AND terminal_id = ?').get(taskId, id);
     // The agent in a running Claude terminal is renamed too (typed at once, or after a permission question is answered).
     if (row && KNOWN_AGENTS.has(row.agent)) agentRenames.request(sessionKey(taskId, id), row.agent, title);
+    // A name ends the request to name the session after /clear. The rename makes Claude write the new session's `custom-title` into its transcript, so the
+    // terminal may move to that session now, or a moment later (the file is written after the typed command): checked again twice.
+    const live = sessions.get(sessionKey(taskId, id));
+    if (live) {
+      endNamingRequest(taskId, id);
+      followClearedSession(Number(taskId), id, live);
+      for (const delay of RENAME_FOLLOW_MS) {
+        const timer = nodeTimers.setTimeout(() => { if (sessions.get(sessionKey(taskId, id)) === live) followClearedSession(Number(taskId), id, live); }, delay);
+        if (timer.unref) timer.unref();
+      }
+    }
   }
   return { terminal_id: id, title };
 }
@@ -1881,6 +1911,29 @@ function waitingKindSnapshot(taskIds) {
   return result;
 }
 
+/** The open requests to name a session after `/clear` of the given tasks' listed terminals ("Asking for a name after /clear" in docs/design/terminals.md):
+ *  { [taskId]: { [terminalId]: { session_id, at } } }. Runtime state of the live shell, never stored; it ends when the person names the session or skips, when a
+ *  newer /clear replaces it, and with the shell. */
+function namingSnapshot(taskIds) {
+  const wanted = new Set();
+  for (const taskId of taskIds) wanted.add(Number(taskId));
+  const result = {};
+  for (const s of sessions.values()) {
+    if (!wanted.has(s.taskId) || !s.namingRequest || !isListedTerminal(s.taskId, s.terminalId)) continue;
+    (result[s.taskId] ||= {})[s.terminalId] = { session_id: s.namingRequest.session_id, at: s.namingRequest.at };
+  }
+  return result;
+}
+
+/** Ends the naming request of a live terminal (a name was saved, or the person skipped). Returns whether there was one. */
+function endNamingRequest(taskId, id) {
+  const live = sessions.get(sessionKey(taskId, id));
+  if (!live || !live.namingRequest) return false;
+  live.namingRequest = null;
+  activityStream.notify();
+  return true;
+}
+
 /** Background work of the live Claude terminals of the given tasks: { [taskId]: { [terminalId]: { subagents, shells, monitors, tasks, total } } } (terminals with none
  *  are left out). A session counts as running while it has any background work: sub-agents, background commands, background tasks and monitors
  *  ("Running background work" in docs/design/attention-cli-and-listener.md, `runningBackground` in lib/agent-sessions.js).
@@ -2018,6 +2071,9 @@ function activityExtra(taskIds) {
   // The sessions a restart interrupted that still carry "Interrupted by a restart": { [task]: { [terminal]: outcome } } (left out when there is none).
   const marks = restartMarkers(taskIds);
   if (Object.keys(marks).length) extra.restart_marks = marks;
+  // The requests to name a session after /clear: { [task]: { [terminal]: { session_id, at } } } (left out when there is none; an older page ignores the field).
+  const naming = namingSnapshot(taskIds);
+  if (Object.keys(naming).length) extra.naming_requests = naming;
   return extra;
 }
 // The notebook kernels tell the feeds when a cell starts or ends (services/notebook-kernels.js).
@@ -2724,4 +2780,4 @@ function shutdownTerminals() {
   try { require('../services/background-script').getBackgroundRuns().killAll(); } catch {}
 }
 
-module.exports = { claudeBackendSettings, terminalBackend, restoreSessions, markStopping, setForgetTimer, INITIAL_COMMAND_MAX, terminalLaunch, terminalShell, onAgentTurnEnd, onActivityChanged, onTerminalInput, clockSnapshot, onTerminalEnded, runningAgents, endAttentionToken, setNotebookKernels, notifyActivity, activityExtra, isNotebookRow, offerLink, terminalWorkDir, shutdownTerminals, setHookEndpoint, setAttentionTerminals, attentionEnv, reportHook, verifyHookToken, activitySnapshot, waitingKindSnapshot, subagentSnapshot, backgroundSnapshot, serveActivityStream, acknowledgeActivity, controlSession, handleWs, listTerminals, createTerminal, listAgentSessions, reopenCommand, renameTerminal, patchTerminal, terminalStartCommand, terminalCwd, assertTerminal, closeTaskTerminals, liveTerminalIds, updateIdleTerminals, setTerminalOrder, forgetTerminalOrder, isTerminalForeground, isLocalTerminal, presenceSnapshot, terminalInfo, sendToTerminal, liveTerminalActivity, liveAgentSessions, interruptTerminal, promptState, sendPrompt, onTerminalDeleted, deliverySessions, terminalAgentSession, terminalSince, runScript, runBackgroundScript, liveScriptLog, scheduleEnv, scriptTaskState, removeScriptTerminal, terminalNames, agentBackendSettings, terminalBackends, switchBackend, restartReportView };
+module.exports = { claudeBackendSettings, terminalBackend, restoreSessions, markStopping, setForgetTimer, INITIAL_COMMAND_MAX, terminalLaunch, terminalShell, onAgentTurnEnd, onActivityChanged, onTerminalInput, clockSnapshot, onTerminalEnded, runningAgents, endAttentionToken, setNotebookKernels, notifyActivity, activityExtra, namingSnapshot, isNotebookRow, offerLink, terminalWorkDir, shutdownTerminals, setHookEndpoint, setAttentionTerminals, attentionEnv, reportHook, verifyHookToken, activitySnapshot, waitingKindSnapshot, subagentSnapshot, backgroundSnapshot, serveActivityStream, acknowledgeActivity, controlSession, handleWs, listTerminals, createTerminal, listAgentSessions, reopenCommand, renameTerminal, patchTerminal, terminalStartCommand, terminalCwd, assertTerminal, closeTaskTerminals, liveTerminalIds, updateIdleTerminals, setTerminalOrder, forgetTerminalOrder, isTerminalForeground, isLocalTerminal, presenceSnapshot, terminalInfo, sendToTerminal, liveTerminalActivity, liveAgentSessions, interruptTerminal, promptState, sendPrompt, onTerminalDeleted, deliverySessions, terminalAgentSession, terminalSince, runScript, runBackgroundScript, liveScriptLog, scheduleEnv, scriptTaskState, removeScriptTerminal, terminalNames, agentBackendSettings, terminalBackends, switchBackend, restartReportView };

@@ -1,8 +1,8 @@
 // The document format of a mind map, and the rules that make any document (from the server, a .xmind file, the clipboard) safe to draw.
 // A document is what the editor library (mind-elixir) reads: { nodeData, arrows, summaries, direction }. The server stores it as opaque JSON.
-// Extra topic fields: `note` (plain text), `markers` (XMind marker ids, kept for the round trip).
+// Extra topic fields: `note` (Markdown text; a note written before was plain text, which is Markdown too), `markers` (XMind marker ids, kept for the round trip).
 import { safeImage } from './image.mjs';
-export const LIMITS = { topics: 20000, depth: 200, text: 20000, label: 200 };
+export const LIMITS = { topics: 20000, depth: 200, text: 20000, note: 20000, label: 200 }; // `note`: characters of a topic's Markdown note
 export const RIGHT_ONLY = 1; // the library's value for a tree that grows to the right of the root: the one layout of every map
 
 export class DocError extends Error {}
@@ -37,7 +37,7 @@ function cleanTopic(raw, depth, state) {
   const id = usable ? raw.id : newId();
   if (typeof raw.id === 'string' && !state.ids.has(raw.id)) state.ids.set(raw.id, id); // the first topic with an id keeps it, also for the arrows
   const node = { id, topic: clip(raw.topic, LIMITS.text) };
-  const note = clip(raw.note, LIMITS.text);
+  const note = clip(raw.note, LIMITS.note);
   if (note) node.note = note;
   const link = safeLink(raw.hyperLink);
   if (link) node.hyperLink = link;

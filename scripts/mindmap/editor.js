@@ -11,6 +11,7 @@ import { attachPictureTools, naturalSize } from './picture-tools.js';
 import { linkOf } from './links.mjs';
 import { topicHtml } from './markdown.mjs';
 import { subtreeDoc, topicLabel, topicPath } from './topic-menu.mjs';
+import { noteExcerpt } from './note.mjs';
 
 const APPLE = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent || '');
 const TEXT_FIELD = 'input, textarea, select, [contenteditable]';
@@ -373,10 +374,10 @@ export async function createEditor(host, doc, handlers) {
   for (const name of ['selectNodes', 'selectNewNode', 'unselectNodes']) mind.bus.addListener(name, onSelection);
   const unhistory = mind.historyStack ? mind.historyStack.subscribe(() => { if (!disposed) { handlers.onSelection(); pictureTools.refresh(); } }) : () => {};
 
-  // A small mark on topics with a note; the note itself is opened with the Note action.
+  // A small mark on topics with a note and its first lines, as plain text, in the tooltip; the note itself (Markdown) is opened with the Note action.
   const markNotes = () => {
     for (const el of mind.nodes.querySelectorAll('.me-tpc')) {
-      if (el.nodeObj && el.nodeObj.note) { el.dataset.note = '1'; el.title = el.nodeObj.note; }
+      if (el.nodeObj && el.nodeObj.note) { el.dataset.note = '1'; el.title = noteExcerpt(el.nodeObj.note); }
       else if (el.dataset.note) { delete el.dataset.note; el.removeAttribute('title'); }
     }
   };

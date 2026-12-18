@@ -9,6 +9,7 @@ import { blankDoc, countTopics, sanitizeDoc, DocError } from './doc.mjs';
 import { buildXmind, describeLost, XmindError, XMIND_LIMITS } from './xmind.mjs';
 import { FormatError, docFromNodes, firstRootTitle, importFile, parseOutline, toFreeMind, toMarkdown, toOpml, toOutlineText } from './formats.mjs';
 import { PasteError, topicsFromClipboard } from './clipboard.mjs';
+import { joinNote, loadMarked, noteRenderer, noteText, renderBlock, splitNote } from './note.mjs';
 import { LAST_KEY, VIEWS_KEY, formatLast, parseLast, parseViews, rememberView, resolveLast, viewOf } from './view-memory.mjs';
 import mapTitle from '../../lib/mindmap-title.js';
 
@@ -236,7 +237,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
 
   // ── Dialogs (inside the view, so the terminal and its keys stay out of it) ──
   // `menu`: an element to drop a menu from (an MD2 menu under it), or 'sheet' (a bottom sheet, on touch); the content is then a list of items.
-  function openDialog(titleText, content, buttons, { onDismiss, menu = null } = {}) {
+  function openDialog(titleText, content, buttons, { onDismiss, beforeKey, menu = null } = {}) {
     if (dialog) dialog.close();
     const opener = document.activeElement;
     const sheet = menu === 'sheet';
@@ -253,6 +254,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     };
     const dismiss = () => { close(); if (onDismiss) onDismiss(); };
     function onKey(e) {
+      if (beforeKey && beforeKey(e)) return;
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); dismiss(); return; }
       if (menu && (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End')) {
         const items = [...box.querySelectorAll('.mm-menu-item')].filter(n => !n.disabled);
@@ -1008,6 +1010,8 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     const touch = matchMedia('(pointer: coarse)').matches;
     const name = info.title.length > 60 ? `${info.title.slice(0, 59)}\u2026` : info.title;
     openMenu(info.anchor, name || tr('Topic'), [
+      { id: 'mm-topic-note', label: 'Note', hint: 'Write or read it as Markdown', run: () => openInfo(state, 'note') },
+      { divider: true },
       { id: 'mm-topic-copy-path', label: 'Copy path', run: () => { void copyTopic(state, () => info.path); } },
       { id: 'mm-topic-copy-md', label: 'Copy topic and children as Markdown', run: () => { void copyTopic(state, () => toMarkdown([info.nodeData])); } },
       { id: 'mm-topic-copy-txt', label: 'Copy topic and children as outline text', run: () => { void copyTopic(state, () => toOutlineText([info.nodeData])); } },
@@ -1029,11 +1033,164 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     catch { say(tr('The topic could not be exported'), 'error'); }
   }
 
+  // The note of a topic is Markdown, edited block by block ("Markdown notes" in docs/design/mind-maps.md): the note is shown drawn, one block at a time (a paragraph,
+  // a heading, a whole list, a whole fenced code, a table...); a click or tap on a block turns that block into its source (a text box), and when it loses focus it is
+  // drawn again. The text comes back exactly as it was (`splitNote`, `joinNote` in note.mjs); a note that was not edited is saved as it is.
+  // Enter or Space on a focused block edits it; Escape ends the edit of a block, and a second Escape cancels the dialog; Mod+Enter saves from anywhere.
+  let noteRender = null;
+  // `renderer`: the Markdown renderer of note.mjs, or null when the library could not be loaded (the note is then one block, drawn as typed).
+  function openNoteDialog(renderer, initial, run) {
+    const parts = splitNote(renderer, initial); // { blocks, crlf }
+    const blocks = parts.blocks;
+    let dirty = false;
+    let editing = null; // { block, area }
+    let closed = false;
+    let handle = null;
+    const list = el('div', { class: 'mm-blocks' });
+    const rest = el('div', { class: 'mm-note-rest', 'aria-hidden': 'true' });
+    const body = el('div', { class: 'mm-note-body', id: 'mm-note' }, list, rest);
+
+    const draw = block => { // the block as it is shown, not edited
+      const { html, source } = renderBlock(renderer, block);
+      const view = block.el;
+      view.classList.toggle('mm-block-empty', !block.text.trim());
+      view.classList.toggle('mm-block-source', source);
+      if (!block.text.trim()) view.replaceChildren(el('p', { class: 'mm-block-hint', text: tr('Write Markdown…') }));
+      else if (source) view.replaceChildren(el('pre', { class: 'mm-block-raw', text: block.text }));
+      else view.innerHTML = html;
+    };
+    const make = block => {
+      block.el = el('div', { class: 'mm-block', tabindex: '0', role: 'group', 'aria-label': tr('Markdown block. Press Enter to edit it.') });
+      block.el.addEventListener('click', e => onBlockClick(e, block));
+      // A press on another block does not take the focus from the block being edited: that block is drawn again at the click, not before, so the block under the finger does not move away.
+      block.el.addEventListener('mousedown', e => { if (editing && editing.block !== block) e.preventDefault(); });
+      block.el.addEventListener('keydown', e => {
+        if (e.target === block.el && (e.key === 'Enter' || e.key === ' ') && !e.ctrlKey && !e.metaKey) { e.preventDefault(); e.stopPropagation(); startEdit(block); }
+      });
+      draw(block);
+      return block.el;
+    };
+    function onBlockClick(e, block) {
+      const link = e.target.closest ? e.target.closest('a[href]') : null;
+      if (link && block.el.contains(link)) { // a link opens (the page's own way, as a link in a topic does); it starts no edit
+        e.preventDefault();
+        const url = link.getAttribute('href');
+        if (typeof OpenLink !== 'undefined' && OpenLink.open(url)) return; // eslint-disable-line no-undef
+        window.open(url, '_blank', 'noopener,noreferrer');
+        return;
+      }
+      if (editing && editing.block === block) return;
+      startEdit(block);
+    }
+    const grow = area => { area.style.height = 'auto'; area.style.height = `${area.scrollHeight + 2}px`; };
+    const reveal = area => { if (area.isConnected) area.scrollIntoView({ block: 'nearest' }); };
+
+    // Turns `block` into its source, with the caret at the end (or at the start, coming from the block above).
+    function startEdit(block, caret = 'end') {
+      if (closed) return;
+      if (editing && editing.block === block) return;
+      if (editing) { commitEdit(); if (!blocks.includes(block)) return; }
+      const area = el('textarea', { class: 'mm-input mm-block-input', rows: '1', spellcheck: 'false', 'aria-label': tr('Markdown source of the block'), placeholder: tr('Write Markdown…') });
+      area.value = block.text;
+      editing = { block, area };
+      block.el.classList.remove('mm-block-empty', 'mm-block-source');
+      block.el.classList.add('mm-block-editing');
+      block.el.replaceChildren(area);
+      area.addEventListener('input', () => { grow(area); reveal(area); });
+      area.addEventListener('blur', () => { if (!closed && editing && editing.area === area) commitEdit(); });
+      area.addEventListener('keydown', e => onAreaKey(e, block, area));
+      grow(area);
+      area.focus();
+      const at = caret === 'start' ? 0 : area.value.length;
+      area.setSelectionRange(at, at);
+      reveal(area);
+      if (window.visualViewport) window.visualViewport.addEventListener('resize', function again() { if (area.isConnected) reveal(area); else window.visualViewport.removeEventListener('resize', again); });
+    }
+    function onAreaKey(e, block, area) {
+      if (e.isComposing || e.keyCode === 229) return;
+      const plain = !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey;
+      if (e.key === 'ArrowUp' && plain && area.selectionStart === 0 && area.selectionEnd === 0) moveEdit(block, -1);
+      else if (e.key === 'ArrowDown' && plain && area.selectionStart === area.value.length && area.selectionEnd === area.value.length) moveEdit(block, 1);
+      else return;
+      e.preventDefault();
+    }
+    function moveEdit(block, step) {
+      const next = blocks[blocks.indexOf(block) + step];
+      if (!next) return;
+      commitEdit();
+      if (blocks.includes(next)) startEdit(next, step < 0 ? 'end' : 'start');
+    }
+
+    // Ends the edit of the block in the box: the text is read again as blocks (typing a blank line makes two, emptying it removes the block), and only the blocks
+    // that changed are drawn again, so a click on the next block is not lost.
+    function commitEdit(focusBack = false) {
+      if (!editing) return;
+      const { block, area } = editing;
+      editing = null;
+      block.el.classList.remove('mm-block-editing');
+      const text = area.value.replace(/\r\n?/g, '\n').replace(/\n+$/, '');
+      if (text !== block.text) {
+        dirty = true;
+        block.text = text;
+        block.token = null;
+        const next = splitNote(renderer, joinNote(blocks)).blocks;
+        let from = 0;
+        while (from < blocks.length && from < next.length && blocks[from].text === next[from].text && blocks[from] !== block) from += 1;
+        let back = 0;
+        while (back < blocks.length - from && back < next.length - from && blocks[blocks.length - 1 - back].text === next[next.length - 1 - back].text && blocks[blocks.length - 1 - back] !== block) back += 1;
+        const kept = blocks.slice(from, blocks.length - back);
+        const fresh = next.slice(from, next.length - back);
+        for (let i = 0; i < from; i += 1) { blocks[i].head = next[i].head; blocks[i].tail = next[i].tail; blocks[i].token = next[i].token; }
+        for (let i = 0; i < back; i += 1) { const old = blocks[blocks.length - 1 - i]; const now = next[next.length - 1 - i]; old.tail = now.tail; old.token = now.token; old.head = now.head; }
+        for (const old of kept) old.el.remove();
+        for (const now of fresh) make(now);
+        const anchor = blocks[from - 1] ? blocks[from - 1].el : null;
+        let after = anchor;
+        for (const now of fresh) { if (after) after.after(now.el); else list.prepend(now.el); after = now.el; }
+        blocks.splice(from, kept.length, ...fresh);
+      } else draw(block);
+      if (focusBack && block.el.isConnected) block.el.focus();
+    }
+
+    // The empty room under the last block: one more block to write in (the last one when it is empty).
+    rest.addEventListener('click', () => {
+      const last = blocks[blocks.length - 1];
+      if (last.text) { const block = { head: '', text: '', tail: '', token: null }; blocks.push(block); list.append(make(block)); startEdit(block); } else startEdit(last);
+    });
+
+    for (const block of blocks) list.append(make(block));
+    const finish = () => { // the text to save: the note as it was when no block changed
+      commitEdit();
+      return dirty ? noteText(blocks, parts.crlf) : initial;
+    };
+    const submit = close => { const text = finish(); closed = true; close(); run(text); };
+    const beforeKey = e => { // before the dialog's own keys
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); e.stopPropagation(); submit(handle.close); return true; }
+      if (e.key === 'Escape' && editing) { e.preventDefault(); e.stopPropagation(); commitEdit(true); return true; }
+      return false;
+    };
+    handle = openDialog(tr('Note'), body, [{ label: tr('Cancel') }, { label: tr('Save'), primary: true, keepOpen: true, run: submit }], { onDismiss: () => { closed = true; }, beforeKey });
+    if (!initial.trim()) startEdit(blocks[0]);
+    else blocks[0].el.focus();
+    return handle;
+  }
+
+  // The Markdown library is fetched the first time a note is opened (the page's own file, about 40 KB, cached for a year); the dialog opens when it is here, and
+  // without it (offline, blocked) the note is edited as plain text.
+  function openNote(state, tpc, text) {
+    const open = () => {
+      if (current !== state || screen !== 'editor' || dialog || state.editor.selected() !== tpc) return;
+      openNoteDialog(noteRender, text, value => { if (value !== text) void state.editor.setInfo(tpc, { note: value }); });
+    };
+    if (noteRender) { open(); return; }
+    loadMarked().then(Marked => { noteRender = noteRenderer(Marked); }).catch(() => {}).then(open);
+  }
+
   function openInfo(state, kind) {
     const tpc = state.editor && state.editor.selected();
     if (!tpc) return;
     const node = tpc.nodeObj;
-    if (kind === 'note') promptDialog(tr('Note'), node.note || '', tr('Save'), value => { void state.editor.setInfo(tpc, { note: value.trim() }); }, { multiline: true });
+    if (kind === 'note') openNote(state, tpc, node.note || '');
     else if (kind === 'label') promptDialog(tr('Labels (comma separated)'), (node.tags || []).map(tag => (typeof tag === 'string' ? tag : tag.text)).join(', '), tr('Save'), value => { void state.editor.setInfo(tpc, { tags: value.split(/[,，]/).map(tag => tag.trim()).filter(Boolean) }); });
     else promptDialog(tr('Link (http, https or mailto)'), node.hyperLink || '', tr('Save'), value => { void state.editor.setInfo(tpc, { hyperLink: value.trim() }); });
   }

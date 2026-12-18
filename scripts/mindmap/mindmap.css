@@ -147,3 +147,42 @@ html[data-input="touch"] .mm-select { min-height: 44px; }
 .mm-size-header { padding: 8px 10px 4px; }
 .mm-size-item { display: flex; align-items: center; gap: 8px; width: 100%; }
 .mm-check { flex: none; width: 16px; height: 16px; display: inline-flex; color: #90caf9; }
+/* The note of a topic, edited block by block ("Markdown notes" in docs/design/mind-maps.md): each block of the Markdown is drawn, and a click turns that one into its
+   source. A fixed-height dialog (so the buttons stay where they are as blocks change), full screen on a phone. */
+.mm-dialog:has(.mm-note-body) { max-width: 640px; height: min(80%, 640px); }
+.mm-note-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; margin: 0 -6px; padding: 0 6px; -webkit-overflow-scrolling: touch; }
+.mm-blocks { display: flex; flex-direction: column; gap: 2px; }
+.mm-block { position: relative; padding: 4px 8px; border-radius: 8px; cursor: text; font-size: 14px; line-height: 1.55; color: rgba(255, 255, 255, .92); overflow-wrap: anywhere; }
+.mm-block:hover { background: rgba(255, 255, 255, .05); }
+.mm-block:focus-visible { outline: 2px solid #90caf9; outline-offset: -2px; }
+.mm-block-editing, .mm-block-editing:hover { padding: 0; background: transparent; cursor: auto; }
+.mm-block-input { display: block; min-height: 44px; padding: 8px; font: 13px/1.55 ui-monospace, Menlo, Consolas, monospace; tab-size: 4; resize: none; overflow: hidden; }
+.mm-block-hint { margin: 0; color: rgba(255, 255, 255, .5); }
+.mm-block-raw { margin: 0; font: 13px/1.5 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; color: rgba(255, 255, 255, .6); }
+.mm-note-rest { flex: 1 0 56px; cursor: text; }
+.mm-block > :first-child { margin-top: 0; }
+.mm-block > :last-child { margin-bottom: 0; }
+.mm-block h1, .mm-block h2, .mm-block h3, .mm-block h4, .mm-block h5, .mm-block h6 { margin: .4em 0 .3em; font-weight: 500; line-height: 1.3; }
+.mm-block h1 { font-size: 22px; }
+.mm-block h2 { font-size: 19px; }
+.mm-block h3 { font-size: 17px; }
+.mm-block h4, .mm-block h5, .mm-block h6 { font-size: 15px; }
+.mm-block p { margin: .4em 0; }
+.mm-block ul, .mm-block ol { margin: .4em 0; padding-left: 1.5em; }
+.mm-block li > input[type="checkbox"] { margin: 0 .5em 0 -1.2em; vertical-align: middle; }
+.mm-block li:has(> input[type="checkbox"]) { list-style: none; }
+.mm-block a { color: #90caf9; text-decoration: underline; }
+.mm-block code { padding: 1px 4px; font: 12.5px ui-monospace, Menlo, Consolas, monospace; background: rgba(255, 255, 255, .1); border-radius: 4px; }
+.mm-block pre { margin: .4em 0; padding: 8px 10px; overflow-x: auto; background: #1e1e1e; border-radius: 8px; }
+.mm-block pre code { padding: 0; background: transparent; }
+.mm-block blockquote { margin: .4em 0; padding: 0 0 0 10px; color: rgba(255, 255, 255, .7); border-left: 3px solid rgba(144, 202, 249, .6); }
+.mm-block hr { height: 1px; margin: .8em 0; background: rgba(255, 255, 255, .24); border: 0; }
+.mm-block table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
+.mm-block th, .mm-block td { padding: 4px 10px; border: 1px solid rgba(255, 255, 255, .24); }
+.mm-block th { background: rgba(255, 255, 255, .06); }
+.mm-note-link, .mm-note-image { color: rgba(255, 255, 255, .7); }
+@media (pointer: coarse) { .mm-block-input { font-size: 16px; } .mm-block { font-size: 15px; } }
+@media (max-width: 600px) {
+  .mm-dialog-wrap:has(.mm-note-body) { padding: 0; }
+  .mm-dialog:has(.mm-note-body) { max-width: none; height: 100%; max-height: 100%; border-radius: 0; }
+}

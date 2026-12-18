@@ -170,6 +170,7 @@ const CJK_ALLOWED = new Set([
   'test/translator.test.js', 'test/terminal-clipboard.test.js', 'test/terminal-snapshot.test.js', 'test/install-script.test.js',
   'scripts/test-terminal-clipboard-browser.cjs', 'scripts/test-terminal-selection-browser.cjs', 'scripts/test-terminal-width-browser.cjs',
   'test/terminal-file-links.test.js', 'test/terminal-cwd.test.js', 'scripts/test-terminal-file-links-browser.cjs', 'scripts/test-h5-file-links-browser.cjs',
+  'test/mindmap-note.test.js',
   // The Android app's Chinese ("The Android app" in docs/design/interface-language.md): its one Chinese resource folder, nothing else of the app.
   ...ANDROID_ZH_FILES,
 ]);

@@ -1,5 +1,5 @@
 'use strict';
-// Reading a Chrome extension package without Electron (item E.1, "Extension support status (item E.1)" in docs/design/browser-app.md).
+// Reading a Chrome extension package without Electron (item E.1, "Extension support status (item E.1)" in docs/design/browser-app-extensions.md).
 // A .crx file is a small header and then an ordinary zip archive. This file checks the header enough to find the archive, reads the zip with
 // Node's own zlib and returns the files. It does NOT check the package's signature or the extension id it claims: a package is only as
 // trustworthy as the place the person got it from (the Chrome Web Store install of a later item will check more).

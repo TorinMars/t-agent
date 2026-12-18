@@ -5,7 +5,7 @@
 // An extension is copied into the profile folder when it is installed (from an unpacked folder or from a .crx file), so it keeps working when
 // the source folder moves; install it again to update it. Electron derives an unpacked extension's id from its path, so an entry keeps its
 // folder (and so its id and its stored data) when the same extension is installed again.
-// "Extension support status (item E.1)" in docs/design/browser-app.md.
+// "Extension support status (item E.1)" in docs/design/browser-app-extensions.md.
 const path = require('node:path');
 const nodeCrypto = require('node:crypto');
 const { parseCrx, readZip, writeFiles } = require('./crx');

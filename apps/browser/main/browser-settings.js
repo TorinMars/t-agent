@@ -1,7 +1,7 @@
 'use strict';
 // The small settings file of the browser app: `browser-settings.json` in the app's own userData folder (never in the engine's data home).
 // Today it holds one switch: whether Chrome extension support is on (default OFF; item E.1). A later item puts it into the settings UI.
-// With the switch off, nothing of electron-chrome-extensions is loaded and no extension runs. "Extension support status (item E.1)" in docs/design/browser-app.md.
+// With the switch off, nothing of electron-chrome-extensions is loaded and no extension runs. "Extension support status (item E.1)" in docs/design/browser-app-extensions.md.
 const path = require('node:path');
 
 const FILE = 'browser-settings.json';

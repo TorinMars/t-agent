@@ -1,7 +1,7 @@
 'use strict';
 // The IPC surface between the browser's own UI and the main process: the only things the UI can ask for and hear about.
 // preload.js (a sandboxed preload cannot require this file) repeats these names, and test/browser-app-tab-model.test.js checks that both lists match.
-// The React UI of item 1.4 is built on exactly this surface: window.tagentBrowser.tabs in the UI, "Process model" in docs/design/browser-app.md.
+// The React UI of item 1.4 is built on exactly this surface: window.tagentBrowser.tabs in the UI, "Process model" in docs/design/browser-app-shell.md.
 
 // Requests, answered through ipcRenderer.invoke / ipcMain.handle. The first argument of each is described next to it.
 const CHANNELS = Object.freeze({

@@ -2,9 +2,9 @@
 // The tabs of one window: each tab is a WebContentsView stacked over the window's own page (the browser's UI), under the UI's top strip.
 // The list, the active tab and the rules for addresses and window.open are the pure logic of tab-model.js; this file is the Electron part:
 // creating and destroying views, sizing and stacking them, wiring each tab's events, and handling window.open.
-// "Phase 1 in detail" and "Process model" in docs/design/browser-app.md; the pattern of the window.open policy follows min's viewManager.js (read, not copied).
+// "Phase 1 in detail" in docs/design/browser-app.md and "Process model" in docs/design/browser-app-shell.md; the pattern of the window.open policy follows min's viewManager.js (read, not copied).
 const { WebContentsView } = require('electron');
-const { TabList, historyDirection, ABOUT_BLANK, normalizeInput, isAllowedUrl, windowOpenDecision } = require('./tab-model');
+const { TabList, historyDirection, ABOUT_BLANK, normalizeInput, isAllowedUrl, windowOpenDecision, tabMayLoad, EXTENSION_PAGE } = require('./tab-model');
 const { EVENTS } = require('./ipc-surface');
 
 // A tab is untrusted web content: no Node, isolated from the page's world, sandboxed, and given no preload.
@@ -25,9 +25,6 @@ const FOCUS_IS_EDITABLE = function focusIsEditable() {
   const tag = el.tagName;
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'IFRAME' || tag === 'EMBED' || el.isContentEditable;
 }.toString();
-
-// The address of an extension's own page; only the extension host may open one as a tab (create(..., { extensionPage: true })).
-const EXTENSION_PAGE = /^chrome-extension:\/\/[a-p]{32}\/[^\s]*$/;
 
 const POPUP_SIZE = Object.freeze({ width: 520, height: 640 });
 
@@ -94,6 +91,17 @@ function createTabs({ win, session, topInset, emit, onEmpty, allocateId, windowI
       if (direction === 'back') { if (contents.navigationHistory.canGoBack()) contents.navigationHistory.goBack(); }
       else if (contents.navigationHistory.canGoForward()) contents.navigationHistory.goForward();
     }).catch(() => {});
+  }
+
+  // No path may send a tab's main frame to an address tabMayLoad() refuses (file:, javascript:, ...): not a page, not a redirect, and not code
+  // that calls loadURL itself, such as the extension library's chrome.tabs.update. One place, the rule of tab-model.js.
+  function guardNavigation(contents) {
+    const loadURL = contents.loadURL.bind(contents);
+    contents.loadURL = (url, options) => (tabMayLoad(url) ? loadURL(url, options) : Promise.reject(new Error(`This address cannot be opened in a tab: ${String(url).slice(0, 80)}`)));
+    const refuse = (event, url) => { if (!tabMayLoad(url)) event.preventDefault(); };
+    contents.on('will-navigate', (event, url) => refuse(event, url));
+    contents.on('will-redirect', (event, url) => refuse(event, url));
+    contents.on('will-frame-navigate', event => { if (event.isMainFrame) refuse(event, event.url); });
   }
 
   // Returns a function that removes every listener again: a tab that moves to another window is wired anew by that window.
@@ -164,6 +172,7 @@ function createTabs({ win, session, topInset, emit, onEmpty, allocateId, windowI
     }
     const tab = model.add({ url, title }, { afterId, index, activate });
     const view = new WebContentsView({ webPreferences: { ...TAB_WEB_PREFERENCES, session } });
+    guardNavigation(view.webContents);
     views.set(tab.id, view);
     unwires.set(tab.id, wire(tab.id, view.webContents));
     win.contentView.addChildView(view);

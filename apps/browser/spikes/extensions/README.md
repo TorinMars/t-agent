@@ -2,7 +2,7 @@
 
 Throwaway code that answers one question: does the Bitwarden browser extension (Chromium, Manifest V3) work inside T-Agent Browser
 (Electron `session.loadExtension` plus `electron-chrome-extensions`)? The results are in "Bitwarden check (2026-12-19)" in
-`docs/design/browser-app.md`. This is not a product feature and not part of `scripts/test-manifest.js`: it needs a download (the
+`docs/design/browser-app-extensions.md`. This is not a product feature and not part of `scripts/test-manifest.js`: it needs a download (the
 extension) and, for the account steps, a server and an account, so it never runs in the test suite.
 
 ## Files

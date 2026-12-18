@@ -4,7 +4,7 @@
 // manager: it knows every window, so a tab can move between windows, it keeps the closed-tab stack and writes the session file, and it
 // answers the IPC requests (ipc-surface.js) of the UI windows.
 // Item 1.4 replaces the plain-HTML UI of ui-spike/ with the React UI; this file does not change for that.
-// "Phase 1 in detail" (windows and tabs) and "Process model" in docs/design/browser-app.md.
+// "Phase 1 in detail" (windows and tabs) in docs/design/browser-app.md and "Process model" in docs/design/browser-app-shell.md.
 const fs = require('node:fs');
 const path = require('node:path');
 const { BrowserWindow, ipcMain, screen } = require('electron');

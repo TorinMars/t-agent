@@ -2,7 +2,7 @@
 // The permission policy of the profile session. Web pages get nothing (every request is denied, as before). The pages of an installed extension
 // get the clipboard permissions their manifest asks for (see FOR_MANIFEST below), so a
 // copy button of an extension works without the person clicking in the page. Pure: `permissionsOf(extensionId)` returns the manifest's
-// permission names, or null for an extension that is not loaded. "Clipboard" in docs/design/browser-app.md, "Extension support status (item E.1)".
+// permission names, or null for an extension that is not loaded. "Clipboard" in docs/design/browser-app-extensions.md, "Extension support status (item E.1)".
 const EXTENSION_ORIGIN = /^chrome-extension:\/\/([a-p]{32})(?:[/?#]|$)/;
 // Which manifest permissions open which Electron permission. A page that writes to the clipboard WITHOUT a click (an offscreen document, a
 // background copy) makes Chromium ask for "clipboard-read", not for "clipboard-sanitized-write" (measured in Electron 45; the request does not say

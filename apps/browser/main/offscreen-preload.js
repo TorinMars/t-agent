@@ -1,5 +1,5 @@
 'use strict';
-// A preload of the extensions' service workers (item E.1, "The clipboard" in docs/design/browser-app.md). Electron's chrome.offscreen is a stub: createDocument()
+// A preload of the extensions' service workers (item E.1, "The clipboard" in docs/design/browser-app-extensions.md). Electron's chrome.offscreen is a stub: createDocument()
 // resolves but the document's script never runs, and extensions such as Bitwarden copy to the clipboard that way. This file replaces the three
 // methods of chrome.offscreen by calls to the main process (extensions.js), which opens the document as a hidden extension page of the profile
 // session. It runs in the worker's preload world and reaches the worker's own world only through contextBridge. It has no other effect.

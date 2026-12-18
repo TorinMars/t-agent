@@ -1,5 +1,5 @@
 'use strict';
-// Chrome extension support (item E.1; "Extension support status (item E.1)" in docs/design/browser-app.md). This is the Electron part; the lists
+// Chrome extension support (item E.1; "Extension support status (item E.1)" in docs/design/browser-app-extensions.md). This is the Electron part; the lists
 // and files of installed extensions are extension-store.js, the switch is browser-settings.js, the clipboard permissions are permissions.js.
 //   - The switch is OFF by default. With it off, start() loads nothing (electron-chrome-extensions is not even required) and every request but
 //     "turn it on" is refused. Turning it on takes effect at the next start.

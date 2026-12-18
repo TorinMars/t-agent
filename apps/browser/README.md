@@ -54,7 +54,7 @@ Off by default. To turn it on, use Window > Extensions and press "Turn on", then
 extension from an unpacked folder or from a `.crx` / `.zip` file (copied into the profile's `Default/Extensions/`), and enables,
 disables and removes it; the enabled ones load at every start and show a button in the toolbar (the popup opens under it).
 Not done yet: installing from the Chrome Web Store, the React screen, private windows. The package signature of a `.crx` is not
-verified. Details and limits: "Extension support status (item E.1)" in `docs/design/browser-app.md`. `main/extensions.js` is the Electron
+verified. Details and limits: "Extension support status (item E.1)" in `docs/design/browser-app-extensions.md`. `main/extensions.js` is the Electron
 part; `extension-store.js`, `crx.js`, `browser-settings.js` and `permissions.js` are pure and tested without Electron
 (`test/browser-app-extensions.test.js`); `offscreen-preload.js` makes `chrome.offscreen` work for the clipboard.
 `spikes/extensions/` is the reference code of the Bitwarden check, not part of the app.

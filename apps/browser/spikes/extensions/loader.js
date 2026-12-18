@@ -1,5 +1,5 @@
 'use strict';
-// SPIKE (2026-12-19, "Bitwarden check" in docs/design/browser-app.md): loads one unpacked Chrome extension into the browser's profile session
+// SPIKE (2026-12-19, "Bitwarden check" in docs/design/browser-app-extensions.md): loads one unpacked Chrome extension into the browser's profile session
 // with electron-chrome-extensions, tracks the tabs of the app for chrome.tabs, collects the extension's console output and probes which
 // chrome.* APIs exist in its service worker. Started by the hook in main/index.js only when TA_BROWSER_EXTENSIONS_DIR is set.
 //   TA_BROWSER_EXTENSIONS_DIR   folder of the unpacked extension (the one with manifest.json)

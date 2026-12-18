@@ -802,6 +802,22 @@ test('Extension support (item E.1): the test extension runs in the real tab and 
       // update: navigation of the tab through the library.
       await send({ cmd: 'tabs-update', id: created.id, props: { url: `${base}/d.html` } });
       await until(list, s => s.tabs.some(tab => tab.title === 'Page D'), 'Page D after chrome.tabs.update');
+      // file: and javascript: are refused on every path: chrome.tabs.update (the library loads the address itself), chrome.tabs.create, and a page.
+      for (const bad of ['file:///etc/hosts', 'javascript:alert(1)']) {
+        assert.ok((await send({ cmd: 'tabs-update', id: created.id, props: { url: bad } })).error, `chrome.tabs.update refuses ${bad}`);
+      }
+      assert.ok((await send({ cmd: 'tabs-create', url: 'file:///etc/hosts' })).error, 'chrome.tabs.create refuses file:');
+      await tabContentsRun(`${base}/d.html`, "location.href = 'file:///etc/hosts'; 0");
+      await new Promise(resolve => setTimeout(resolve, 500));
+      const urlsNow = (await send({ cmd: 'tabs-query' })).tabs.map(tab => tab.url);
+      assert.equal(urlsNow.some(url => /^(file|javascript):/.test(url)), false, 'no tab is on a file: address');
+      assert.equal((await list()).tabs.some(tab => /^file:/.test(tab.url)), false);
+      assert.ok(urlsNow.includes(`${base}/d.html`), 'the tab stayed on its page');
+      // A normal update still works.
+      await send({ cmd: 'tabs-update', id: created.id, props: { url: `${base}/e.html` } });
+      await until(list, s => s.tabs.some(tab => tab.title === 'Page E'), 'Page E after a normal chrome.tabs.update');
+      await send({ cmd: 'tabs-update', id: created.id, props: { url: `${base}/d.html` } });
+      await until(list, s => s.tabs.some(tab => tab.title === 'Page D'), 'Page D again');
       // remove: closes the tab through the window manager (the closed-tab stack gets it, so Reopen Closed Tab brings it back).
       await send({ cmd: 'tabs-remove', id: created.id });
       await until(list, s => !s.tabs.some(tab => tab.title === 'Page D'), 'the tab to be closed');

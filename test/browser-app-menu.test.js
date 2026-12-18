@@ -1,5 +1,5 @@
 // T-Agent Browser, item 1.3: the menu template (every item, its role or action and its accelerator), the dispatcher that turns an action into
-// work on the focused window (with fakes, no Electron), the per-site zoom store and the page-tool IPC surface. "Menu and shortcuts" in docs/design/browser-app.md.
+// work on the focused window (with fakes, no Electron), the per-site zoom store and the page-tool IPC surface. "Menu and shortcuts" in docs/design/browser-app-shell.md.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');

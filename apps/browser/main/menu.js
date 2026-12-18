@@ -1,5 +1,5 @@
 'use strict';
-// The Mac menu bar of T-Agent Browser (item 1.3, "Menu and shortcuts" in docs/design/browser-app.md).
+// The Mac menu bar of T-Agent Browser (item 1.3, "Menu and shortcuts" in docs/design/browser-app-shell.md).
 // Three layers, so almost all of it is testable without Electron (test/browser-app-menu.test.js):
 //   1. buildTemplate(): the menu as plain data. Each item has an id, a label, an accelerator and either a standard `role` or an `action` name.
 //      No Electron import happens in this layer.

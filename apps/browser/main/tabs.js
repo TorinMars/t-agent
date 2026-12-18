@@ -4,7 +4,7 @@
 // creating and destroying views, sizing and stacking them, wiring each tab's events, and handling window.open.
 // "Phase 1 in detail" and "Process model" in docs/design/browser-app.md; the pattern of the window.open policy follows min's viewManager.js (read, not copied).
 const { WebContentsView } = require('electron');
-const { TabList, ABOUT_BLANK, normalizeInput, isAllowedUrl, windowOpenDecision } = require('./tab-model');
+const { TabList, historyDirection, ABOUT_BLANK, normalizeInput, isAllowedUrl, windowOpenDecision } = require('./tab-model');
 const { EVENTS } = require('./ipc-surface');
 
 // A tab is untrusted web content: no Node, isolated from the page's world, sandboxed, and given no preload.
@@ -15,6 +15,16 @@ const TAB_WEB_PREFERENCES = Object.freeze({
   nodeIntegrationInSubFrames: false,
   webviewTag: false,
 });
+
+// Runs in the page: true when the focused element takes text (so Cmd+Left / Cmd+Right belong to it). A focused frame counts as editable
+// because its content cannot be inspected from here; the safe answer is to leave the key alone.
+const FOCUS_IS_EDITABLE = function focusIsEditable() {
+  let el = document.activeElement;
+  while (el && el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement;
+  if (!el || el === document.body || el === document.documentElement) return false;
+  const tag = el.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'IFRAME' || tag === 'EMBED' || el.isContentEditable;
+}.toString();
 
 const POPUP_SIZE = Object.freeze({ width: 520, height: 640 });
 
@@ -68,6 +78,19 @@ function createTabs({ win, session, topInset, emit, onEmpty, allocateId, windowI
     if (update(id, patch)) emit(EVENTS.url, { id, ...patch });
   }
 
+  // Cmd+Left / Cmd+Right go Back / Forward unless the keyboard is in an editable field (there they mean line start / line end, as in Chrome).
+  // They are not menu accelerators for that reason: an accelerator would take the key from the field. The page still gets the key.
+  // Electron cannot decide synchronously, so the page is asked and the navigation follows the answer.
+  function historyKey(id, contents, input) {
+    const direction = historyDirection(input);
+    if (!direction) return;
+    contents.executeJavaScript(`(${FOCUS_IS_EDITABLE})()`, true).then(editable => {
+      if (editable || id !== model.activeId) return;
+      if (direction === 'back') { if (contents.navigationHistory.canGoBack()) contents.navigationHistory.goBack(); }
+      else if (contents.navigationHistory.canGoForward()) contents.navigationHistory.goForward();
+    }).catch(() => {});
+  }
+
   // Returns a function that removes every listener again: a tab that moves to another window is wired anew by that window.
   function wire(id, contents) {
     const handlers = [];
@@ -88,6 +111,7 @@ function createTabs({ win, session, topInset, emit, onEmpty, allocateId, windowI
     on('did-navigate-in-page', () => pushNavigationState(id));
     on('did-create-window', popup => adoptPopup(popup, id));
     contents.setWindowOpenHandler(details => handleWindowOpen(id, details));
+    on('before-input-event', (_event, input) => historyKey(id, contents, input));
     return () => {
       if (contents.isDestroyed()) return;
       for (const [event, listener] of handlers) contents.removeListener(event, listener);
@@ -288,6 +312,7 @@ function createTabs({ win, session, topInset, emit, onEmpty, allocateId, windowI
     count: () => model.tabs.length,
     sessionState,
     closedEntries,
+    activeContents: () => contentsOf(model.activeId), // the active tab's web contents, for the menu (zoom, find, print, ...)
     layout,
     destroy,
     ownsContents: contents => [...views.values()].some(view => view.webContents === contents),

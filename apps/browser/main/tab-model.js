@@ -194,4 +194,12 @@ class TabList {
   }
 }
 
-module.exports = { DEFAULT_SEARCH_URL, ABOUT_BLANK, isAllowedUrl, normalizeInput, windowOpenDecision, TabList };
+// Cmd+Left / Cmd+Right (no other modifier, not a repeat) mean Back / Forward, but only outside editable fields (tabs.js decides that).
+function historyDirection(input) {
+  if (!input || input.type !== 'keyDown' || input.isAutoRepeat || !input.meta || input.alt || input.shift || input.control) return null;
+  if (input.key === 'ArrowLeft') return 'back';
+  if (input.key === 'ArrowRight') return 'forward';
+  return null;
+}
+
+module.exports = { historyDirection, DEFAULT_SEARCH_URL, ABOUT_BLANK, isAllowedUrl, normalizeInput, windowOpenDecision, TabList };

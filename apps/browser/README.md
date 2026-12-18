@@ -21,6 +21,10 @@ finished app.
   `test/browser-app-tabs.test.js`.
 - `main/ipc-surface.js` — the IPC channel and event names shared by `main/window.js` and
   `main/preload.js`.
+- `main/menu.js` — the Mac menu bar: the template as plain data, the dispatcher that runs each action on
+  the focused window, and the thin Electron part that installs it. `main/zoom-store.js` — the per-site
+  zoom file (pure, injected file system). `main/page-actions.js` — the Electron wiring for find, zoom
+  on navigation and the page IPC. Tested by `test/browser-app-menu.test.js`.
 - `main/preload.js` — the strict preload of the UI window: exposes only `window.tagentBrowser.tabs`.
 - `ui-spike/index.html` — a throwaway plain-HTML UI (tab strip, address bar, back/forward/reload).
   Item 1.4 replaces it with the React + MUI 9 chrome; nothing in `main/` needs to change for that.

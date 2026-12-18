@@ -18,6 +18,12 @@
   button.nav:disabled { opacity: 0.35; cursor: default; }
   #address { flex: 1; height: 30px; border: 0; border-radius: 15px; padding: 0 14px; background: #202124; color: inherit; font: inherit; outline: none; user-select: text; }
   #address:focus { box-shadow: 0 0 0 2px #8ab4f8; }
+  /* The find bar of item 1.3 is minimal on purpose: it lives in the toolbar because the tab views cover everything below it. Item 1.4 draws the real one. */
+  #find { display: none; align-items: center; gap: 2px; }
+  #find.open { display: flex; }
+  #findText { width: 160px; height: 30px; border: 0; border-radius: 15px; padding: 0 12px; background: #202124; color: inherit; font: inherit; outline: none; user-select: text; }
+  #findText:focus { box-shadow: 0 0 0 2px #fdd663; }
+  #findCount { min-width: 48px; text-align: center; opacity: 0.7; }
 </style>
 </head>
 <body>
@@ -27,6 +33,13 @@
   <button type="button" class="nav" id="forward" aria-label="Forward" title="Forward">&#8594;</button>
   <button type="button" class="nav" id="reload" aria-label="Reload" title="Reload">&#8635;</button>
   <input id="address" type="text" spellcheck="false" autocomplete="off" aria-label="Address" placeholder="Search or enter address">
+  <div id="find" role="search">
+    <input id="findText" type="text" spellcheck="false" autocomplete="off" aria-label="Find in page" placeholder="Find in page">
+    <span id="findCount" aria-live="polite"></span>
+    <button type="button" class="nav" id="findPrev" aria-label="Previous match" title="Previous match">&#8593;</button>
+    <button type="button" class="nav" id="findNext" aria-label="Next match" title="Next match">&#8595;</button>
+    <button type="button" class="nav" id="findClose" aria-label="Close find" title="Close find">&#215;</button>
+  </div>
   <button type="button" class="nav" id="new" aria-label="New tab" title="New tab">+</button>
 </form>
 <script>
@@ -101,6 +114,41 @@
   el('back').addEventListener('click', () => api.back(activeId));
   el('forward').addEventListener('click', () => api.forward(activeId));
   el('reload').addEventListener('click', () => api.reload(activeId));
+  // Menu commands (main/menu.js): Open Location focuses the address field; Find shows the find bar.
+  const page = window.tagentBrowser.page;
+  const findBar = el('find');
+  const findText = el('findText');
+  const findCount = el('findCount');
+  page.on('focusAddress', () => { address.focus(); address.select(); });
+  page.on('openFind', ({ text }) => {
+    findBar.classList.add('open');
+    if (text && !findText.value) findText.value = text;
+    findText.focus();
+    findText.select();
+  });
+  page.on('found', ({ matches, active }) => { findCount.textContent = findText.value ? `${matches ? active : 0}/${matches}` : ''; });
+  function closeFind() {
+    findBar.classList.remove('open');
+    findCount.textContent = '';
+    page.stopFind();
+  }
+  findText.addEventListener('input', () => { if (findText.value) page.find(findText.value); else { findCount.textContent = ''; page.find(''); } });
+  findText.addEventListener('keydown', event => {
+    if (event.key === 'Escape') { event.preventDefault(); closeFind(); }
+    else if (event.key === 'Enter') { event.preventDefault(); if (findText.value) page.find(findText.value, { forward: !event.shiftKey, findNext: true }); }
+  });
+  el('findNext').addEventListener('click', () => { if (findText.value) page.find(findText.value, { findNext: true }); });
+  el('findPrev').addEventListener('click', () => { if (findText.value) page.find(findText.value, { forward: false, findNext: true }); });
+  el('findClose').addEventListener('click', closeFind);
+  // Cmd+Left / Cmd+Right: Back / Forward, except in a text field of this page (the address or find field), where they move the caret.
+  // Inside a web page the same rule is applied by main/tabs.js.
+  document.addEventListener('keydown', event => {
+    if (!event.metaKey || event.altKey || event.shiftKey || event.ctrlKey || event.repeat) return;
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    if (event.target && event.target.tagName === 'INPUT') return;
+    event.preventDefault();
+    if (activeId !== null) { if (event.key === 'ArrowLeft') api.back(activeId); else api.forward(activeId); }
+  });
   el('new').addEventListener('click', () => api.create(''));
 </script>
 </body>

@@ -227,6 +227,9 @@ function createBrowser({ session, userDataDir, headless = false, saveDelayMs = 4
     stopSession: () => saver.stop(),
     windowCount: () => orderedShells().length,
     frontWindow: () => focusedShell() || orderedShells().pop() || null,
+    // For the menu and page tools (menu.js, page-actions.js): the window of an IPC event, and every open window.
+    shellOf,
+    allShells: orderedShells,
   };
 }
 

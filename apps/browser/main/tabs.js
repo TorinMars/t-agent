@@ -18,15 +18,20 @@ const TAB_WEB_PREFERENCES = Object.freeze({
 
 const POPUP_SIZE = Object.freeze({ width: 520, height: 640 });
 
-// createTabs({ win, session, topInset, emit, onEmpty })
-//   win       the BrowserWindow whose contentView holds the tab views
-//   session   the profile's session (every tab shares it)
-//   topInset  the height in px of the UI strip above the tabs
-//   emit      (name, payload) tells the UI; the names are EVENTS of ipc-surface.js
-//   onEmpty   called when the last tab closed
-function createTabs({ win, session, topInset, emit, onEmpty }) {
-  const model = new TabList();
+// createTabs({ win, session, topInset, emit, onEmpty, allocateId, windowId, onTabClosed })
+//   win          the BrowserWindow whose contentView holds the tab views
+//   session      the profile's session (every tab shares it)
+//   topInset     the height in px of the UI strip above the tabs
+//   emit         (name, payload) tells the UI; the names are EVENTS of ipc-surface.js
+//   onEmpty      called when the last tab closed or left for another window
+//   allocateId   one counter for every window of the browser, so a tab keeps its id when it moves (item 1.2)
+//   windowId     this window's id in the window manager (window.js)
+//   onTabClosed  ({ url, title, windowId, index }) is called for a tab the person closed, for the closed-tab stack
+function createTabs({ win, session, topInset, emit, onEmpty, allocateId, windowId = null, onTabClosed = null }) {
+  const model = new TabList({ allocateId });
   const views = new Map(); // tab id -> WebContentsView
+  const unwires = new Map(); // tab id -> a function that removes the listeners wire() put on the tab's contents
+  const pending = new Set(); // ids of restored tabs whose page is not loaded yet (it loads when the tab is first shown)
   let destroyed = false;
 
   // True when the patch changed something of the tab (an event is sent only then).
@@ -63,22 +68,30 @@ function createTabs({ win, session, topInset, emit, onEmpty }) {
     if (update(id, patch)) emit(EVENTS.url, { id, ...patch });
   }
 
+  // Returns a function that removes every listener again: a tab that moves to another window is wired anew by that window.
   function wire(id, contents) {
-    contents.on('page-title-updated', (_event, title) => {
+    const handlers = [];
+    const on = (event, listener) => { contents.on(event, listener); handlers.push([event, listener]); };
+    on('page-title-updated', (_event, title) => {
       if (update(id, { title })) emit(EVENTS.title, { id, title });
     });
-    contents.on('page-favicon-updated', (_event, favicons) => {
+    on('page-favicon-updated', (_event, favicons) => {
       const favicon = favicons && favicons.length ? favicons[0] : null;
       if (update(id, { favicon })) emit(EVENTS.favicon, { id, favicon });
     });
-    contents.on('did-start-loading', () => { if (update(id, { loading: true })) emit(EVENTS.loading, { id, loading: true }); });
-    contents.on('did-stop-loading', () => {
+    on('did-start-loading', () => { if (update(id, { loading: true })) emit(EVENTS.loading, { id, loading: true }); });
+    on('did-stop-loading', () => {
       if (update(id, { loading: false })) emit(EVENTS.loading, { id, loading: false });
       pushNavigationState(id);
     });
-    contents.on('did-navigate', () => pushNavigationState(id));
-    contents.on('did-navigate-in-page', () => pushNavigationState(id));
+    on('did-navigate', () => pushNavigationState(id));
+    on('did-navigate-in-page', () => pushNavigationState(id));
+    on('did-create-window', popup => adoptPopup(popup, id));
     contents.setWindowOpenHandler(details => handleWindowOpen(id, details));
+    return () => {
+      if (contents.isDestroyed()) return;
+      for (const [event, listener] of handlers) contents.removeListener(event, listener);
+    };
   }
 
   // A plain link or window.open(url) becomes a tab next to the opener; window.open with features may open a real popup window.
@@ -107,8 +120,9 @@ function createTabs({ win, session, topInset, emit, onEmpty }) {
   }
 
   // `input` is what the UI sends: a URL, a host or a search; empty opens about:blank. Returns the new tab's snapshot, or null when the
-  // text is something a tab must not load.
-  function create(input, { afterId = null, activate = true } = {}) {
+  // text is something a tab must not load. Options: `afterId` / `index` place it, `activate: false` opens it in the background, and
+  // `lazy: true` (session restore) keeps the page unloaded until the tab is first shown, with `title` as the title meanwhile.
+  function create(input, { afterId = null, index = null, activate = true, lazy = false, title = '' } = {}) {
     if (destroyed) return null;
     let url = ABOUT_BLANK;
     if (input) {
@@ -116,18 +130,26 @@ function createTabs({ win, session, topInset, emit, onEmpty }) {
       if (!target || target.kind === 'blocked') return null;
       url = target.url;
     }
-    const tab = model.add({ url }, { afterId, activate });
+    const tab = model.add({ url, title }, { afterId, index, activate });
     const view = new WebContentsView({ webPreferences: { ...TAB_WEB_PREFERENCES, session } });
     views.set(tab.id, view);
-    wire(tab.id, view.webContents);
-    view.webContents.on('did-create-window', popup => adoptPopup(popup, tab.id));
+    unwires.set(tab.id, wire(tab.id, view.webContents));
     win.contentView.addChildView(view);
     layout();
     emit(EVENTS.created, { tab, index: model.indexOf(tab.id) });
+    if (lazy && url !== ABOUT_BLANK) pending.add(tab.id);
     if (activate || model.activeId === tab.id) setActive(tab.id, { announce: true });
     else stack();
-    if (url !== ABOUT_BLANK) view.webContents.loadURL(url).catch(() => {}); // a failed load is reported by did-fail-load, not here
+    if (url !== ABOUT_BLANK && !lazy) view.webContents.loadURL(url).catch(() => {}); // a failed load is reported by did-fail-load, not here
     return tab;
+  }
+
+  // A restored tab's page loads the first time it is shown (a session of fifty tabs does not load fifty pages at the start).
+  function loadPending(id) {
+    if (!pending.delete(id)) return;
+    const contents = contentsOf(id);
+    const tab = model.get(id);
+    if (contents && tab) contents.loadURL(tab.url).catch(() => {});
   }
 
   function setActive(id, { announce = false } = {}) {
@@ -135,6 +157,7 @@ function createTabs({ win, session, topInset, emit, onEmpty }) {
     const changed = model.activeId !== id;
     model.activate(id);
     stack();
+    loadPending(id);
     const contents = contentsOf(id);
     // A blank tab leaves the focus to the UI (the address field); a page takes it.
     if (contents && model.get(id).url !== ABOUT_BLANK) contents.focus();
@@ -145,17 +168,68 @@ function createTabs({ win, session, topInset, emit, onEmpty }) {
   function destroyView(id) {
     const view = views.get(id);
     views.delete(id);
+    pending.delete(id);
+    unwires.delete(id);
     if (!view) return;
     if (!win.isDestroyed()) win.contentView.removeChildView(view);
     if (!view.webContents.isDestroyed()) view.webContents.close();
   }
 
+  // After a tab left the list (closed or moved away): tell the UI, and pick the next active tab or report that the window is empty.
+  function afterRemoval(id, result, eventPayload) {
+    emit(EVENTS.closed, { id, ...eventPayload });
+    if (result.activeId === null) { if (onEmpty) onEmpty(); } else if (result.activeChanged) setActive(result.activeId);
+  }
+
   function close(id) {
+    const tab = model.get(id);
     const result = model.close(id);
     if (!result) return false;
+    if (onTabClosed) onTabClosed({ url: tab.url, title: tab.title, windowId, index: result.index });
     destroyView(id);
-    emit(EVENTS.closed, { id });
-    if (result.activeId === null) { if (onEmpty) onEmpty(); } else if (result.activeChanged) setActive(result.activeId);
+    afterRemoval(id, result, {});
+    return true;
+  }
+
+  // Reorders inside this window. Returns the new place, or null for an unknown tab.
+  function move(id, toIndex) {
+    const from = model.indexOf(id);
+    const to = model.move(id, toIndex);
+    if (to < 0) return null;
+    if (to !== from) emit(EVENTS.moved, { id, index: to });
+    return to;
+  }
+
+  // Takes a tab out of this window without closing it: its view stays alive (the page keeps running, with its history) and the caller hands
+  // it to another window's adopt(). Returns { tab, view, pending } or null for an unknown tab. This window closes when it was its only tab.
+  function release(id) {
+    const view = views.get(id);
+    if (!view) return null;
+    const unwire = unwires.get(id);
+    if (unwire) unwire();
+    const wasPending = pending.has(id);
+    const result = model.close(id);
+    views.delete(id);
+    unwires.delete(id);
+    pending.delete(id);
+    if (!win.isDestroyed()) win.contentView.removeChildView(view);
+    afterRemoval(id, result, { moved: true });
+    return { tab: result.closed, view, pending: wasPending };
+  }
+
+  // The other half of release(): a tab (with its view) from another window joins this one at a place of the list.
+  function adopt({ tab, view, pending: wasPending = false }, { index = null, activate = true } = {}) {
+    if (destroyed || view.webContents.isDestroyed()) return false;
+    const place = model.insert(tab, index, { activate });
+    if (place < 0) return false;
+    views.set(tab.id, view);
+    unwires.set(tab.id, wire(tab.id, view.webContents));
+    if (wasPending) pending.add(tab.id);
+    win.contentView.addChildView(view);
+    layout();
+    emit(EVENTS.created, { tab: model.get(tab.id), index: place, moved: true });
+    if (activate || model.activeId === tab.id) setActive(tab.id, { announce: true });
+    else stack();
     return true;
   }
 
@@ -164,6 +238,7 @@ function createTabs({ win, session, topInset, emit, onEmpty }) {
     const contents = contentsOf(id);
     const target = normalizeInput(input);
     if (!contents || !target || target.kind === 'blocked' || !isAllowedUrl(target.url)) return null;
+    pending.delete(id);
     contents.loadURL(target.url).catch(() => {});
     return target.url;
   }
@@ -174,6 +249,23 @@ function createTabs({ win, session, topInset, emit, onEmpty }) {
     run(contents);
     return true;
   };
+
+  function reload(id) {
+    if (pending.has(id)) { loadPending(id); return contentsOf(id) !== null; }
+    return act(id, contents => contents.reload());
+  }
+
+  // What the session file keeps of this window: the tabs in order (address and title) and the place of the active one.
+  function sessionState() {
+    const { tabs, activeId } = model.snapshot();
+    return { tabs: tabs.map(tab => ({ url: tab.url, title: tab.title })), activeIndex: Math.max(0, tabs.findIndex(tab => tab.id === activeId)) };
+  }
+
+  // The tabs for the closed-tab stack when the whole window is closed, from the last tab to the first, so that reopening them one after
+  // the other brings the first one back first.
+  function closedEntries() {
+    return model.snapshot().tabs.map((tab, index) => ({ url: tab.url, title: tab.title, windowId, index })).reverse();
+  }
 
   function destroy() {
     destroyed = true;
@@ -187,8 +279,15 @@ function createTabs({ win, session, topInset, emit, onEmpty }) {
     navigate,
     back: id => act(id, contents => { if (contents.navigationHistory.canGoBack()) contents.navigationHistory.goBack(); }),
     forward: id => act(id, contents => { if (contents.navigationHistory.canGoForward()) contents.navigationHistory.goForward(); }),
-    reload: id => act(id, contents => contents.reload()),
-    list: () => model.snapshot(),
+    reload,
+    move,
+    release,
+    adopt,
+    list: () => ({ ...model.snapshot(), windowId }),
+    has: id => model.has(id),
+    count: () => model.tabs.length,
+    sessionState,
+    closedEntries,
     layout,
     destroy,
     ownsContents: contents => [...views.values()].some(view => view.webContents === contents),

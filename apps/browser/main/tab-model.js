@@ -107,11 +107,13 @@ function newTab(id, props) {
 }
 
 // The ordered tabs of one window and which one is active. Ids are small numbers that are never reused in a window.
+// `allocateId` lets several windows share one counter, so a tab keeps its id when it moves to another window (the window manager passes it).
 class TabList {
-  constructor() {
+  constructor({ allocateId } = {}) {
     this.tabs = [];
     this.activeId = null;
     this.nextId = 1;
+    this.allocateId = allocateId || (() => this.nextId++);
   }
 
   indexOf(id) { return this.tabs.findIndex(tab => tab.id === id); }
@@ -125,12 +127,25 @@ class TabList {
 
   // A new tab goes to the end, or right after `afterId` (a link opened from a tab sits next to it, like every browser does). The first tab is
   // always active; for the others `activate` decides (a background tab does not take over).
-  add(props = {}, { afterId = null, activate = true } = {}) {
-    const tab = newTab(this.nextId++, props);
+  // `index` (a place in the list, clamped) wins over `afterId`.
+  add(props = {}, { afterId = null, index = null, activate = true } = {}) {
+    const tab = newTab(this.allocateId(), props);
     const after = afterId == null ? -1 : this.indexOf(afterId);
-    this.tabs.splice(after >= 0 ? after + 1 : this.tabs.length, 0, tab);
+    let place = after >= 0 ? after + 1 : this.tabs.length;
+    if (Number.isInteger(index)) place = Math.max(0, Math.min(this.tabs.length, index));
+    this.tabs.splice(place, 0, tab);
     if (activate || this.activeId === null) this.activeId = tab.id;
     return { ...tab };
+  }
+
+  // Puts a tab that came from another window (it keeps its id) at a place of this list. Returns the place, or -1 when the id is already here.
+  insert(record, index = null, { activate = true } = {}) {
+    if (!record || !Number.isInteger(record.id) || this.has(record.id)) return -1;
+    const tab = newTab(record.id, record);
+    const place = Number.isInteger(index) ? Math.max(0, Math.min(this.tabs.length, index)) : this.tabs.length;
+    this.tabs.splice(place, 0, tab);
+    if (activate || this.activeId === null) this.activeId = tab.id;
+    return place;
   }
 
   // Returns null for an unknown id. Closing the active tab activates its right neighbour, or the left one when it was the last.

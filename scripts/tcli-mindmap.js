@@ -232,7 +232,7 @@ function createMindmapGroup({ parseArgs, callJson, usage, EXIT, CliError, humanS
   function storable(mods, doc) {
     const check = node => {
       if (typeof node.topic === 'string' && node.topic.length > mods.doc.LIMITS.text) throw usage(`A topic text is longer than ${mods.doc.LIMITS.text} characters`);
-      if (typeof node.note === 'string' && node.note.length > mods.doc.LIMITS.text) throw usage(`A note is longer than ${mods.doc.LIMITS.text} characters`);
+      if (typeof node.note === 'string' && node.note.length > mods.doc.LIMITS.note) throw usage(`A note is longer than ${mods.doc.LIMITS.note} characters`);
       (node.children || []).forEach(check);
     };
     check(doc.nodeData);

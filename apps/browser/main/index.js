@@ -39,6 +39,8 @@ app.whenReady().then(() => {
   const profile = session.fromPartition(PROFILE_PARTITION);
   denyPermissions(profile);
   registerIpc();
+  // SPIKE hook (apps/browser/spikes/extensions/README.md): loads one unpacked Chrome extension. Not part of the app; remove with the spike.
+  if (process.env.TA_BROWSER_EXTENSIONS_DIR) global.taExtensionsSpike = require('../spikes/extensions/loader').install({ session: profile, dir: process.env.TA_BROWSER_EXTENSIONS_DIR });
   const open = () => createShellWindow({ session: profile, startUrl: startUrlFromEnvironment(), headless });
   open();
   app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) open(); });

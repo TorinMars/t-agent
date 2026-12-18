@@ -10,5 +10,8 @@
   },
   "devDependencies": {
     "electron": "45.8.2"
+  },
+  "dependencies": {
+    "electron-chrome-extensions": "^4.10.0"
   }
 }

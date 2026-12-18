@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "Spike API probe",
+  "version": "0.0.1",
+  "description": "Own throwaway extension of the Bitwarden check: calls the chrome.* APIs that Bitwarden depends on and logs the outcome.",
+  "background": { "service_worker": "background.js" },
+  "permissions": ["scripting", "offscreen", "storage", "alarms", "webRequest", "webRequestAuthProvider", "tabs", "webNavigation", "idle", "notifications", "contextMenus", "sidePanel", "clipboardRead", "clipboardWrite", "activeTab"],
+  "host_permissions": ["http://*/*", "https://*/*"],
+  "web_accessible_resources": [{ "resources": ["probe-main.js"], "matches": ["<all_urls>"] }, { "resources": ["probe-dyn.js"], "matches": ["<all_urls>"], "use_dynamic_url": true }],
+  "content_scripts": [{ "matches": ["http://localhost/*", "http://127.0.0.1/*"], "js": ["probe-content.js"], "run_at": "document_start" }],
+  "action": { "default_title": "Spike API probe", "default_popup": "popup.html" }
+}

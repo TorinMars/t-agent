@@ -6,7 +6,7 @@
 //   TAGENT_BROWSER_HEADLESS=1  show no window and no Dock icon (the Playwright smoke test)
 const path = require('node:path');
 const { app, session, BrowserWindow } = require('electron');
-const { createShellWindow, registerIpc, shellOf, focusedShell, allShells } = require('./window');
+const { createBrowser } = require('./window');
 const { createDispatcher, installMenu } = require('./menu');
 const { createZoomStore } = require('./zoom-store');
 const { windowFacade, registerPageIpc, watchTabs } = require('./page-actions');
@@ -41,16 +41,28 @@ app.whenReady().then(() => {
   denyPermissions(session.defaultSession);
   const profile = session.fromPartition(PROFILE_PARTITION);
   denyPermissions(profile);
-  registerIpc();
-  const open = () => createShellWindow({ session: profile, startUrl: startUrlFromEnvironment(), headless });
-  // The menu bar, find and per-site zoom (item 1.3).
+  const browser = createBrowser({ session: profile, userDataDir: app.getPath('userData'), headless });
+  browser.registerIpc();
+  // The menu bar, find and per-site zoom (item 1.3). Every action acts on the window in front.
   const zoom = createZoomStore({ dir: app.getPath('userData'), fs: require('node:fs') });
-  const dispatcher = createDispatcher({ current: () => windowFacade(focusedShell()), zoom, openWindow: open });
-  registerPageIpc({ dispatcher, shellOf });
-  watchTabs({ session: profile, zoom, shells: allShells });
+  const dispatcher = createDispatcher({
+    current: () => windowFacade(browser.frontWindow()),
+    zoom,
+    openWindow: () => browser.openWindow({}),
+    handlers: { newWindow: () => { browser.openWindow({}); }, reopenClosed: () => { browser.reopenClosed(); } },
+  });
+  registerPageIpc({ dispatcher, shellOf: browser.shellOf });
+  watchTabs({ session: profile, zoom, shells: browser.allShells });
   installMenu(dispatcher);
+  // The last session comes back (windows, tabs, the active tab); the start page of the environment joins it as one more tab.
+  const open = () => {
+    const startUrl = startUrlFromEnvironment();
+    if (!browser.restoreSession({ startUrl })) browser.openWindow({ startUrl });
+  };
   open();
-  app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) open(); });
+  app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) browser.openWindow({}); });
+  // The session is written one last time as the app quits, and never again: the windows that close during the quit must not empty it.
+  app.on('before-quit', () => { browser.flushSession(); browser.stopSession(); });
 });
 
 // A Mac browser stays running without windows; elsewhere the app quits with its last window.

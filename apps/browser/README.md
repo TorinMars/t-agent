@@ -15,6 +15,10 @@ finished app.
 - `main/tab-model.js` — the pure logic (no Electron import): the tab list and ordering, the address
   field's rules (a phrase searches, a host becomes a URL), the window-open decision. Tested by
   `test/browser-app-tab-model.test.js` from the root of the repository.
+- `main/window.js` also is the window manager since item 1.2: several windows, moving a tab between them, the closed-tab stack
+  and the session file.
+- `main/session-restore.js` — the pure logic of the closed-tab stack and `session.json` (no Electron import), tested by
+  `test/browser-app-tabs.test.js`.
 - `main/ipc-surface.js` — the IPC channel and event names shared by `main/window.js` and
   `main/preload.js`.
 - `main/menu.js` — the Mac menu bar: the template as plain data, the dispatcher that runs each action on
@@ -52,6 +56,8 @@ repository; it is not part of the root `npm install`.
 
 - `test/browser-app-tab-model.test.js` (at the root of the repository): the pure logic, runs
   everywhere, no Electron needed.
+- `test/browser-app-tabs.test.js`: the pure tab/window logic of item 1.2 (reorder, moves between windows, the closed-tab
+  stack, the session file's round trip and its damaged states).
 - `test/browser-app-electron.test.js`: launches the real app headless with Playwright's Electron
   launcher and drives it. An expensive test of `scripts/test-manifest.js`; it needs
   `apps/browser/node_modules/electron` installed and skips itself with a message when that, or a

@@ -12,19 +12,27 @@ const CHANNELS = Object.freeze({
   back: 'tabs:back',          // (id)
   forward: 'tabs:forward',    // (id)
   reload: 'tabs:reload',      // (id)
-  list: 'tabs:list',          // ()                       resolves to { tabs: [...], activeId }
+  list: 'tabs:list',          // ()                       resolves to { tabs: [...], activeId, windowId }
+  // Item 1.2. Tab ids are unique in the whole browser (a tab keeps its id when it moves to another window); a request names a tab of the
+  // window it comes from.
+  move: 'tabs:move',                    // (id, index)              reorders inside the window; resolves to the new index, or null
+  detach: 'tabs:detach',                // (id, point?: { x, y })   moves the tab into a new window (at that screen point); resolves to the new window's id, or null (a window's only tab stays)
+  moveToWindow: 'tabs:move-to-window',  // (id, windowId, index?)   moves the tab into another open window; resolves to true or false
+  reopenClosed: 'tabs:reopen-closed',   // ()                       the closed-tab stack's newest entry; resolves to the new tab's snapshot, or null
+  windows: 'tabs:windows',              // ()                       resolves to [{ windowId, focused, tabCount }] of every open window
 });
 
 // What the main process tells the UI, one channel carrying { name, payload }.
 const EVENT_CHANNEL = 'tabs:event';
 const EVENTS = Object.freeze({
-  created: 'created',      // { tab, index }
-  closed: 'closed',        // { id }
+  created: 'created',      // { tab, index, moved? }   moved: true when the tab came from another window (it keeps its id)
+  closed: 'closed',        // { id, moved? }           moved: true when the tab left for another window (it is not closed)
   activated: 'activated',  // { id }
   title: 'title',          // { id, title }
   url: 'url',              // { id, url, canGoBack, canGoForward }
   loading: 'loading',      // { id, loading }
   favicon: 'favicon',      // { id, favicon }   a URL, or null
+  moved: 'moved',          // { id, index }     the tab was reordered inside this window (also sent to the UI that did it)
 });
 
 // Page tools (item 1.3): the find bar's requests, and what the menu tells the UI to do (focus the address field, show the find bar, the matches).

@@ -7,6 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { ACTIONS, buildTemplate, flattenTemplate, createDispatcher, toElectronItems } = require('../apps/browser/main/menu');
 const { ZOOM_LEVELS, hostOf, stepZoom, createZoomStore } = require('../apps/browser/main/zoom-store');
+const { historyDirection } = require('../apps/browser/main/tab-model');
 const { PAGE_CHANNELS, COMMAND_CHANNEL, COMMANDS } = require('../apps/browser/main/ipc-surface');
 
 const template = buildTemplate();
@@ -42,7 +43,7 @@ test('File, Edit, View, History, Bookmarks and Window carry the requested accele
     find: 'CmdOrCtrl+F', findNext: 'CmdOrCtrl+G', findPrevious: 'CmdOrCtrl+Shift+G',
     reload: 'CmdOrCtrl+R', forceReload: 'CmdOrCtrl+Shift+R', stop: 'CmdOrCtrl+.', actualSize: 'CmdOrCtrl+0',
     zoomIn: 'CmdOrCtrl+=', zoomInPlus: 'CmdOrCtrl+Plus', zoomOut: 'CmdOrCtrl+-', fullScreen: 'Ctrl+CmdOrCtrl+F', devTools: 'Alt+CmdOrCtrl+I',
-    back: 'CmdOrCtrl+[', backArrow: 'CmdOrCtrl+Left', forward: 'CmdOrCtrl+]', forwardArrow: 'CmdOrCtrl+Right', home: 'CmdOrCtrl+Shift+H',
+    back: 'CmdOrCtrl+[', forward: 'CmdOrCtrl+]', home: 'CmdOrCtrl+Shift+H',
     bookmarkThisPage: 'CmdOrCtrl+D',
     selectNextTab: 'Ctrl+Tab', selectNextTabArrow: 'Alt+CmdOrCtrl+Right', selectPreviousTab: 'Ctrl+Shift+Tab', selectPreviousTabArrow: 'Alt+CmdOrCtrl+Left',
   };
@@ -334,4 +335,13 @@ test('zoom store on the real file system: a round trip in a temporary folder', (
     fs.writeFileSync(path.join(dir, 'nested', 'zoom.json'), '{broken');
     assert.equal(createZoomStore({ dir: path.join(dir, 'nested'), fs }).get('example.com'), 100);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('Cmd+Left and Cmd+Right are not menu accelerators (they would take the key from text fields); historyDirection recognises them', () => {
+  assert.ok(!withAccelerator.some(item => /\+(Left|Right)$/.test(item.accelerator) && !/^Alt\+/.test(item.accelerator)), 'no plain Cmd+arrow accelerator');
+  const key = (name, extra = {}) => ({ type: 'keyDown', key: name, meta: true, alt: false, shift: false, control: false, isAutoRepeat: false, ...extra });
+  assert.equal(historyDirection(key('ArrowLeft')), 'back');
+  assert.equal(historyDirection(key('ArrowRight')), 'forward');
+  for (const other of [key('ArrowLeft', { alt: true }), key('ArrowLeft', { shift: true }), key('ArrowLeft', { control: true }), key('ArrowLeft', { meta: false }),
+    key('ArrowLeft', { isAutoRepeat: true }), key('ArrowLeft', { type: 'keyUp' }), key('ArrowUp'), null]) assert.equal(historyDirection(other), null);
 });

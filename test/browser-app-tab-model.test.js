@@ -146,11 +146,11 @@ test('the tab list: activate, move and update', () => {
 test('the IPC surface: preload.js repeats exactly the channels and events of ipc-surface.js, and exposes no raw ipcRenderer', () => {
   const preload = read('preload.js');
   for (const channel of Object.values(CHANNELS)) assert.ok(preload.includes(`'${channel}'`), `preload.js lacks ${channel}`);
-  assert.deepEqual(Object.keys(CHANNELS).sort(), ['activate', 'back', 'close', 'create', 'forward', 'list', 'navigate', 'reload']);
+  assert.deepEqual(Object.keys(CHANNELS).sort(), ['activate', 'back', 'close', 'create', 'detach', 'forward', 'list', 'move', 'moveToWindow', 'navigate', 'reload', 'reopenClosed', 'windows']);
   assert.ok(preload.includes(`'${EVENT_CHANNEL}'`));
   const names = /const EVENT_NAMES = \[([^\]]*)\]/.exec(preload)[1].split(',').map(part => part.trim().replace(/'/g, ''));
   assert.deepEqual(names.sort(), Object.values(EVENTS).sort());
-  assert.deepEqual(Object.keys(EVENTS).sort(), ['activated', 'closed', 'created', 'favicon', 'loading', 'title', 'url']);
+  assert.deepEqual(Object.keys(EVENTS).sort(), ['activated', 'closed', 'created', 'favicon', 'loading', 'moved', 'title', 'url']);
   assert.equal((preload.match(/exposeInMainWorld/g) || []).length, 1, 'one exposed object');
   assert.ok(!/exposeInMainWorld\([^)]*ipcRenderer\s*[,)]/.test(preload.replace(/\n/g, ' ')));
   // The main process handles every request channel.

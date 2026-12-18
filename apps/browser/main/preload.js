@@ -4,7 +4,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 const EVENT_CHANNEL = 'tabs:event';
-const EVENT_NAMES = ['created', 'closed', 'activated', 'title', 'url', 'loading', 'favicon'];
+const EVENT_NAMES = ['created', 'closed', 'activated', 'title', 'url', 'loading', 'favicon', 'moved'];
 const COMMAND_CHANNEL = 'page:command';
 const COMMAND_NAMES = ['focusAddress', 'openFind', 'found'];
 
@@ -20,6 +20,11 @@ contextBridge.exposeInMainWorld('tagentBrowser', Object.freeze({
     forward: id => ipcRenderer.invoke('tabs:forward', ids(id)),
     reload: id => ipcRenderer.invoke('tabs:reload', ids(id)),
     list: () => ipcRenderer.invoke('tabs:list'),
+    move: (id, index) => ipcRenderer.invoke('tabs:move', ids(id), Number.isInteger(index) ? index : 0),
+    detach: (id, point) => ipcRenderer.invoke('tabs:detach', ids(id), point && typeof point === 'object' && Number.isInteger(point.x) && Number.isInteger(point.y) ? { x: point.x, y: point.y } : null),
+    moveToWindow: (id, windowId, index) => ipcRenderer.invoke('tabs:move-to-window', ids(id), ids(windowId), Number.isInteger(index) ? index : null),
+    reopenClosed: () => ipcRenderer.invoke('tabs:reopen-closed'),
+    windows: () => ipcRenderer.invoke('tabs:windows'),
     // on('title', callback) -> a function that stops listening. The callback gets the payload only, never the IPC event.
     on(name, callback) {
       if (!EVENT_NAMES.includes(name) || typeof callback !== 'function') throw new Error(`Unknown tab event: ${String(name)}`);

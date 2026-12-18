@@ -95,10 +95,9 @@ function buildTemplate({ appName = 'T-Agent Browser' } = {}) {
     },
     {
       id: 'history', label: 'History', submenu: [
+        // Cmd+Left / Cmd+Right are Back / Forward too, but not as accelerators: they are handled in tabs.js and the UI page, only outside editable fields.
         { id: 'back', label: 'Back', accelerator: 'CmdOrCtrl+[', action: 'back' },
-        twin('backArrow', 'CmdOrCtrl+Left', 'back'),
         { id: 'forward', label: 'Forward', accelerator: 'CmdOrCtrl+]', action: 'forward' },
-        twin('forwardArrow', 'CmdOrCtrl+Right', 'forward'),
         sep('sepHistoryHome'),
         { id: 'home', label: 'Home', accelerator: 'CmdOrCtrl+Shift+H', action: 'home' }, // a placeholder start page
       ],

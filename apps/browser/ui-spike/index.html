@@ -94,8 +94,11 @@
   api.on('url', ({ id, url, canGoBack, canGoForward }) => patch(id, { url, canGoBack, canGoForward }));
   api.on('loading', ({ id, loading }) => patch(id, { loading }));
   api.on('favicon', ({ id, favicon }) => patch(id, { favicon }));
+  // Item 1.2: a tab was reordered (the drag itself is item 1.4's job; here it is only a call of the tests).
+  api.on('moved', ({ id, index }) => { order = order.filter(other => other !== id); order.splice(index, 0, id); render(); });
 
   api.list().then(({ tabs: list, activeId: active }) => {
+    order = [];
     list.forEach(tab => setTab(tab));
     if (activeId === null) activeId = active;
     render();
@@ -137,6 +140,15 @@
   el('findNext').addEventListener('click', () => { if (findText.value) page.find(findText.value, { findNext: true }); });
   el('findPrev').addEventListener('click', () => { if (findText.value) page.find(findText.value, { forward: false, findNext: true }); });
   el('findClose').addEventListener('click', closeFind);
+  // Cmd+Left / Cmd+Right: Back / Forward, except in a text field of this page (the address or find field), where they move the caret.
+  // Inside a web page the same rule is applied by main/tabs.js.
+  document.addEventListener('keydown', event => {
+    if (!event.metaKey || event.altKey || event.shiftKey || event.ctrlKey || event.repeat) return;
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    if (event.target && event.target.tagName === 'INPUT') return;
+    event.preventDefault();
+    if (activeId !== null) { if (event.key === 'ArrowLeft') api.back(activeId); else api.forward(activeId); }
+  });
   el('new').addEventListener('click', () => api.create(''));
 </script>
 </body>

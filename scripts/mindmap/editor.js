@@ -10,6 +10,7 @@ import { IMAGE, ImageError, compressImage, imageChars, pictureSizes } from './im
 import { attachPictureTools, naturalSize } from './picture-tools.js';
 import { linkOf } from './links.mjs';
 import { topicHtml } from './markdown.mjs';
+import { subtreeDoc, topicLabel, topicPath } from './topic-menu.mjs';
 
 const APPLE = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent || '');
 const TEXT_FIELD = 'input, textarea, select, [contenteditable]';
@@ -402,7 +403,49 @@ export async function createEditor(host, doc, handlers) {
     window.open(url, '_blank', 'noopener,noreferrer');
   };
   mind.container.addEventListener('click', onLinkClick, true);
-  const detachTouch = attachTouch(mind, { editing: isEditing, finishEdit, requestEdit: tpc => editTopic(tpc), onDragEnd: () => handlers.onSelection() });
+  // The topic menu ("Topic menu" in docs/design/mind-maps.md): a right click (here) or a long press of a finger (touch.js) on a topic selects it and asks the page for the
+  // menu: the path of the topic and its branch as plain data. The page opens the menu; nothing here knows its entries.
+  function openTopicMenu(tpc) {
+    if (disposed || handlers.isBlocked() || !handlers.onTopicMenu || !tpc || !tpc.nodeObj || !tpc.isConnected) return;
+    finishEdit();
+    if (selection().length !== 1 || selection()[0] !== tpc) select(tpc);
+    const node = JSON.parse(mind.stringifyData(tpc.nodeObj));
+    handlers.onTopicMenu({ anchor: tpc, title: topicLabel(tpc.nodeObj.topic), path: topicPath(tpc.nodeObj), doc: subtreeDoc(node), nodeData: node });
+  }
+  // The library's own menu is off (`contextMenu: false`). A mouse: the right button on a topic. Where the system sends the event at the press (macOS), the menu waits for
+  // the release and opens only when the pointer stayed, so a right-drag still moves the map (the library keeps that drag, and it swallows the event of a drag that
+  // ended; the same drag is read here from the pointer). A touch long press can also send a contextmenu event (Android): it is only kept from showing the system's menu.
+  let lastPointer = 'mouse';
+  const onPointerType = event => { lastPointer = event.pointerType || 'mouse'; };
+  let rightPress = null;
+  const dropRightPress = () => {
+    if (!rightPress) return;
+    window.removeEventListener('pointerup', rightPress.up, true);
+    window.removeEventListener('pointermove', rightPress.move, true);
+    window.removeEventListener('pointercancel', rightPress.cancel, true);
+    rightPress = null;
+  };
+  const onContextMenu = event => {
+    if (disposed || (event.target.closest && event.target.closest('#input-box'))) return; // the text being edited keeps the system's menu
+    const tpc = event.target.closest ? event.target.closest('.me-tpc') : null;
+    if (!tpc || !tpc.nodeObj || !mind.container.contains(tpc)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (lastPointer !== 'mouse') return; // a finger: touch.js opens the menu
+    dropRightPress();
+    if (!(event.buttons & 2)) { openTopicMenu(tpc); return; }
+    const start = { x: event.clientX, y: event.clientY };
+    let moved = false;
+    const up = () => { dropRightPress(); if (!moved) openTopicMenu(tpc); };
+    const move = e => { if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 6) moved = true; };
+    rightPress = { up, move, cancel: dropRightPress };
+    window.addEventListener('pointerup', up, true);
+    window.addEventListener('pointermove', move, true);
+    window.addEventListener('pointercancel', dropRightPress, true);
+  };
+  mind.container.addEventListener('pointerdown', onPointerType, true);
+  mind.container.addEventListener('contextmenu', onContextMenu, true);
+  const detachTouch = attachTouch(mind, { editing: isEditing, finishEdit, requestEdit: tpc => editTopic(tpc), onDragEnd: () => handlers.onSelection(), onLongPress: tpc => openTopicMenu(tpc) });
 
   // The on-screen keyboard shrinks the canvas: the topic being edited stays in view.
   const observer = new ResizeObserver(() => {
@@ -445,6 +488,9 @@ export async function createEditor(host, doc, handlers) {
       observer.disconnect();
       detachTouch();
       mind.container.removeEventListener('click', onLinkClick, true);
+      mind.container.removeEventListener('pointerdown', onPointerType, true);
+      mind.container.removeEventListener('contextmenu', onContextMenu, true);
+      dropRightPress();
       if (pictureTools) pictureTools.destroy();
       unhistory();
       document.removeEventListener('keydown', onKeydown, true);

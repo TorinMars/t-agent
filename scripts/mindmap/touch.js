@@ -5,6 +5,7 @@ import { linkOf } from './links.mjs';
 import { inlineText } from './markdown.mjs';
 const MOVE_THRESHOLD = 8; // px before a press counts as a drag
 const DOUBLE_TAP_MS = 320;
+const LONG_PRESS_MS = 500; // a finger held still on a topic this long opens its menu
 const EDGE = 40; // px from the canvas edge where a dragged topic scrolls the map
 const EDGE_SPEED = 6;
 
@@ -12,7 +13,7 @@ const onRect = (r, p) => p.x >= r.left && p.x <= r.right && p.y >= r.top && p.y 
 const topicOf = el => (el && el.closest ? el.closest('.me-tpc') : null);
 const insideOf = (node, other) => { for (let n = other; n; n = n.parent) if (n === node) return true; return false; };
 
-export function attachTouch(mind, { editing, finishEdit, requestEdit, onDragEnd }) {
+export function attachTouch(mind, { editing, finishEdit, requestEdit, onDragEnd, onLongPress }) {
   const box = mind.container;
   const pointers = new Map();
   let mode = 'idle';
@@ -29,6 +30,7 @@ export function attachTouch(mind, { editing, finishEdit, requestEdit, onDragEnd 
   const midpoint = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 
   function reset() {
+    if (press && press.timer) clearTimeout(press.timer);
     mode = 'idle';
     press = null;
     pinch = null;
@@ -99,6 +101,7 @@ export function attachTouch(mind, { editing, finishEdit, requestEdit, onDragEnd 
       if (mode === 'drag') { if (ghost) ghost.remove(); ghost = null; clearDrop(); }
       const [a, b] = [...pointers.values()];
       mode = 'pinch';
+      if (press && press.timer) clearTimeout(press.timer);
       press = null;
       pinch = { dist: distance(a, b), mid: midpoint(a, b) };
       return;
@@ -107,6 +110,16 @@ export function attachTouch(mind, { editing, finishEdit, requestEdit, onDragEnd 
     const topic = topicOf(e.target);
     press = { id: e.pointerId, start: point(e), last: point(e), topic, link: Boolean(linkOf(e.target)), selectedBefore: Boolean(topic && mind.currentNodes.includes(topic)) };
     mode = 'press';
+    // A finger held still on a topic (not a link, not while a topic is being edited) opens the topic's menu; the lift after it is not a tap, and no drag starts.
+    if (onLongPress && topic && topic.nodeObj && !press.link && !editing()) {
+      const mine = press;
+      mine.timer = setTimeout(() => {
+        mine.timer = 0;
+        if (press !== mine || mode !== 'press' || !topic.isConnected) return;
+        mode = 'menu';
+        onLongPress(topic, mine.last);
+      }, LONG_PRESS_MS);
+    }
   }
 
   function onMove(e) {
@@ -125,6 +138,7 @@ export function attachTouch(mind, { editing, finishEdit, requestEdit, onDragEnd 
       return;
     }
     if (mode === 'press' && press && e.pointerId === press.id && distance(press.start, now) > MOVE_THRESHOLD) {
+      if (press.timer) { clearTimeout(press.timer); press.timer = 0; }
       if (editing()) finishEdit();
       if (press.topic && press.topic.nodeObj && press.topic.nodeObj.parent) startDrag(e);
       else mode = 'pan';
@@ -140,7 +154,15 @@ export function attachTouch(mind, { editing, finishEdit, requestEdit, onDragEnd 
     pointers.delete(e.pointerId);
     if (mode === 'drag' && press && e.pointerId === press.id) { finishDrag(); return; }
     if (mode === 'press' && press && e.pointerId === press.id) { tap(e); return; }
+    if (mode === 'menu' && press && e.pointerId === press.id) swallowNextClick(); // the menu is under the finger now: the click of this lift must not choose an entry
     if (!pointers.size) reset();
+  }
+
+  function swallowNextClick() {
+    const swallow = event => { event.preventDefault(); event.stopPropagation(); stop(); };
+    const stop = () => { clearTimeout(timer); document.removeEventListener('click', swallow, true); };
+    const timer = setTimeout(stop, 600);
+    document.addEventListener('click', swallow, true);
   }
 
   function tap() {

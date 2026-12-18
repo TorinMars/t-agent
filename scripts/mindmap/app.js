@@ -44,7 +44,7 @@ const STATE_TEXT = { saved: 'Saved', dirty: 'Saving...', saving: 'Saving...', re
 
 const SHORTCUTS = [
   ['Tab', 'Add subtopic'], ['Enter', 'Add topic after'], ['Shift+Enter', 'Add topic before'], ['Mod+Enter', 'Add parent topic'],
-  ['F2 / Space', 'Edit topic'], ['Delete', 'Delete topic'], ['Arrows', 'Move selection'], ['Drag on empty space', 'Select topics'], ['Scroll / Space+drag / Right-drag', 'Move the map'], ['Mod+/', 'Collapse or expand'],
+  ['F2 / Space', 'Edit topic'], ['Delete', 'Delete topic'], ['Arrows', 'Move selection'], ['Drag on empty space', 'Select topics'], ['Scroll / Space+drag / Right-drag', 'Move the map'], ['Right-click / Long press', 'Topic menu'], ['Mod+/', 'Collapse or expand'],
   ['Mod+Z', 'Undo'], ['Mod+Shift+Z / Mod+Y', 'Redo'], ['Mod+C / X / V', 'Copy, cut, paste topics'],
   ['Mod+= / Mod+-', 'Zoom in / out'], ['Mod+0', 'Actual size'], ['Mod+9', 'Fit map'], ['F3', 'Label'], ['F4', 'Note'], ['Alt+Up / Down', 'Move topic'],
 ];
@@ -822,6 +822,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
         onSelection: () => { if (state === current) updateBar(); },
         onSaveNow: () => { if (state.saver) void state.saver.flush(); },
         onOpenInfo: kind => openInfo(state, kind),
+        onTopicMenu: info => { if (state === current && screen === 'editor') openTopicMenu(state, info); },
         onBack: () => { void leaveEditor(); },
         isBlocked: () => Boolean(dialog),
         notify: text => say(text, 'error'),
@@ -999,6 +1000,33 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     try { ok = await copyText(make([editor.getDoc().nodeData])); } catch { ok = false; }
     if (current && current.editor === editor) editor.focus();
     say(tr(ok ? 'Copied' : 'The map could not be copied'), ok ? 'success' : 'error');
+  }
+
+  // The menu of one topic, opened by a right click or a long press ("Topic menu" in docs/design/mind-maps.md): its path, and its branch (the topic and
+  // everything under it) copied or downloaded in the formats of Export. `info` comes from the editor: { anchor, title, path, doc, nodeData }.
+  function openTopicMenu(state, info) {
+    const touch = matchMedia('(pointer: coarse)').matches;
+    const name = info.title.length > 60 ? `${info.title.slice(0, 59)}\u2026` : info.title;
+    openMenu(info.anchor, name || tr('Topic'), [
+      { id: 'mm-topic-copy-path', label: 'Copy path', run: () => { void copyTopic(state, () => info.path); } },
+      { id: 'mm-topic-copy-md', label: 'Copy topic and children as Markdown', run: () => { void copyTopic(state, () => toMarkdown([info.nodeData])); } },
+      { id: 'mm-topic-copy-txt', label: 'Copy topic and children as outline text', run: () => { void copyTopic(state, () => toOutlineText([info.nodeData])); } },
+      { divider: true },
+      { header: 'Download' },
+      ...EXPORTS.map(format => ({ id: `mm-topic-export-${format.key}`, label: format.label, hint: format.hint, run: () => exportTopic(info, format) })),
+      touch ? { caption: 'The file goes to the share sheet: save it to Files, send it, or open it in another app.' } : null,
+    ]);
+  }
+  async function copyTopic(state, make) {
+    let ok = false;
+    try { ok = await copyText(make()); } catch { ok = false; }
+    if (current && current.editor === state.editor && state.editor) state.editor.focus();
+    say(tr(ok ? 'Copied' : 'The topic could not be copied'), ok ? 'success' : 'error');
+  }
+  function exportTopic(info, format) {
+    const title = info.title || 'Mind map';
+    try { download(format.make(title, info.doc), safeFileName(title, format.key), format.type); }
+    catch { say(tr('The topic could not be exported'), 'error'); }
   }
 
   function openInfo(state, kind) {

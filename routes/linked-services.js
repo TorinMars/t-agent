@@ -52,6 +52,7 @@ function createLinkedServicesRouter(options = {}) {
   }, errors);
 
   post('/translate', '1mb', translateErrors, (id, body) => translator.translate(id, body && body.text, body && body.context));
+  post('/translate/zh', '1mb', translateErrors, (id, body) => translator.translateToChinese(id, body && body.text));
   post('/translate/word', '1mb', translateErrors, (id, body) => translator.translateWord(id, body));
   post('/speech/token', '16kb', speechErrors, id => speech.createToken(id));
   post('/oss/upload-policy', '4kb', ossErrors, (id, body) => oss.signUpload(id, body));

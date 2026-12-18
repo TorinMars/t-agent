@@ -4403,9 +4403,12 @@
 
   // The copy bar (terminal-clipboard.js, `state.clipboard`): a program's copy waiting for Copy, or a copy the browser refused (kind tap).
   // The button writes inside its own tap, Cancel drops it; it hides by itself after TerminalClipboard.BAR_TTL_MS.
-  if (typeof TerminalClipboard !== 'undefined') TerminalClipboard.setHost({ show: request => ui.set({ clipboard: request }) });
+  // `translate`: the bar's Translate button, the text into Chinese by this page's own engine (POST /api/translate/zh; the engine hands it to a linked service when it has none).
+  if (typeof TerminalClipboard !== 'undefined') TerminalClipboard.setHost({ show: request => ui.set({ clipboard: request }), translate: text => api('POST', '/api/translate/zh', { text }) });
   ui.actions.clipboardConfirm = () => { if (typeof TerminalClipboard !== 'undefined') void TerminalClipboard.confirm(); };
   ui.actions.clipboardCancel = () => { if (typeof TerminalClipboard !== 'undefined') TerminalClipboard.cancel(); };
+  ui.actions.clipboardTranslate = () => { if (typeof TerminalClipboard !== 'undefined') void TerminalClipboard.translate(); };
+  ui.actions.clipboardConfirmTranslation = () => { if (typeof TerminalClipboard !== 'undefined') void TerminalClipboard.confirmTranslation(); };
   // The user is on the bar (a mouse over it, the keyboard focus inside it): the bar does not hide by itself until they leave it.
   ui.actions.clipboardHold = on => { if (typeof TerminalClipboard !== 'undefined') TerminalClipboard.hold(on); };
 

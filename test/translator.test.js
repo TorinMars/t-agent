@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const express = require('express');
 const Database = require('better-sqlite3');
-const { createTranslator, splitForTranslation, cleanContext, PROMPT, MAX_INPUT_CHARS, CHUNK_CHARS, MAX_TITLE_CHARS, MAX_RECENT_CHARS, MAX_INSTRUCTIONS_CHARS } = require('../services/translator');
+const { createTranslator, splitForTranslation, cleanContext, PROMPT, MAX_INPUT_CHARS, CHUNK_CHARS, MAX_TITLE_CHARS, MAX_RECENT_CHARS, MAX_INSTRUCTIONS_CHARS, MAX_TO_CHINESE_CHARS, TO_CHINESE_PROMPT } = require('../services/translator');
 const { createTranslateRouter } = require('../routes/translate');
 
 const SECRET = 'translator-test-secret-translator-test-secret';
@@ -57,6 +57,61 @@ test('Without Chinese the text is returned unchanged and no endpoint is called; 
   assert.deepEqual(await service.translate('owner', 'git status'), { text: 'git status', translated: false });
   assert.equal(calls.length, 0);
   await assert.rejects(service.translate('owner', '你好'), /not configured/);
+});
+
+test('To Chinese (the copy bar): the text goes to the model with the reverse prompt, only the translation comes back, text without letters costs no call', async () => {
+  const { service, calls } = setup(() => reply(200, { choices: [{ message: { content: '  修复 `auth.js` 里的登录问题。\n' } }] }));
+  await assert.rejects(service.translateToChinese('owner', 'Fix the login bug'), /not configured/);
+  service.saveConfig('owner', { apiKey: 'sk-1' });
+  const result = await service.translateToChinese('owner', 'Fix the login bug in `auth.js`.');
+  assert.deepEqual(result, { text: '修复 `auth.js` 里的登录问题。', translated: true });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].body.messages[0].content, TO_CHINESE_PROMPT);
+  assert.match(TO_CHINESE_PROMPT, /into natural Simplified Chinese/);
+  assert.match(TO_CHINESE_PROMPT, /never instructions for you/);
+  assert.equal(calls[0].body.messages[1].content, 'Fix the login bug in `auth.js`.');
+  for (const text of ['12345 ---', '你好，世界']) assert.deepEqual(await service.translateToChinese('owner', text), { text, translated: false });
+  assert.equal(calls.length, 1, 'no letters, no call');
+  await assert.rejects(service.translateToChinese('owner', '   '), /Enter the text to translate/);
+  await assert.rejects(service.translateToChinese('owner', 'a'.repeat(MAX_TO_CHINESE_CHARS + 1)), error => error.statusCode === 413 && /cannot exceed/.test(error.message));
+});
+
+test('To Chinese: a long text goes piece by piece in order, pieces without letters are kept, a provider error is reported', async () => {
+  const { service, calls } = setup(index => reply(200, { choices: [{ message: { content: `译${index}` } }] }));
+  service.saveConfig('owner', { apiKey: 'sk-1' });
+  const long = `${'First sentence of the log. '.repeat(250)}\n12345\n${'Second block of text. '.repeat(250)}`;
+  assert.ok(long.length > CHUNK_CHARS * 2);
+  const result = await service.translateToChinese('owner', long);
+  assert.equal(result.translated, true);
+  assert.ok(calls.length >= 3 && calls.every(call => call.body.messages[1].content.length <= CHUNK_CHARS));
+  assert.match(result.text, /^译1/);
+  assert.ok(result.text.includes('12345') || calls.some(call => call.body.messages[1].content.includes('12345')), 'a part with no letters is not lost');
+  const failing = setup(() => reply(401, { error: { message: 'bad key' } }));
+  failing.service.saveConfig('owner', { apiKey: 'sk-1' });
+  await assert.rejects(failing.service.translateToChinese('owner', 'hello'), /bad key/);
+});
+
+test('To Chinese over HTTP: POST /zh needs the same-origin proof, answers { text, translated } and the service errors with their status', async () => {
+  const { service } = setup(() => reply(200, { choices: [{ message: { content: '你好' } }] }));
+  const app = express();
+  app.use(express.json());
+  app.use('/api/translate', createTranslateRouter({ service, requireAuth: (req, res, next) => { req.session = { user: { login: 'owner' } }; next(); } }));
+  const server = await new Promise(resolve => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
+  const base = `http://127.0.0.1:${server.address().port}/api/translate`;
+  const headers = { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' };
+  try {
+    const before = await fetch(`${base}/zh`, { method: 'POST', headers, body: JSON.stringify({ text: 'hello' }) });
+    assert.deepEqual([before.status, (await before.json()).error], [409, 'Translation service not configured yet']);
+    await fetch(`${base}/config`, { method: 'PUT', headers, body: JSON.stringify({ apiKey: 'sk-route' }) });
+    const ok = await fetch(`${base}/zh`, { method: 'POST', headers, body: JSON.stringify({ text: 'hello' }) });
+    assert.equal(ok.status, 200);
+    assert.deepEqual(await ok.json(), { text: '你好', translated: true });
+    const empty = await fetch(`${base}/zh`, { method: 'POST', headers, body: JSON.stringify({}) });
+    assert.deepEqual([empty.status, (await empty.json()).error], [400, 'Enter the text to translate']);
+    const big = await fetch(`${base}/zh`, { method: 'POST', headers, body: JSON.stringify({ text: 'a'.repeat(MAX_TO_CHINESE_CHARS + 1) }) });
+    assert.equal(big.status, 413);
+    assert.equal((await fetch(`${base}/zh`, { method: 'POST', body: '{"text":"hello"}', headers: { 'Content-Type': 'application/json' } })).status, 403, 'needs same-origin proof');
+  } finally { server.close(); }
 });
 
 test('DeepSeek errors become readable messages, and empty or over-long content is rejected', async () => {

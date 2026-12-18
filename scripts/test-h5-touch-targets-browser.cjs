@@ -152,6 +152,9 @@ function measure(min) {
       });
       await page.locator('#h5-clipboard-bar').waitFor({ state: 'visible' });
       await check('copy-bar');
+      const barButtons = await page.evaluate(() => [...document.querySelectorAll('#h5-clipboard-bar button')].map(b => { const r = b.getBoundingClientRect(); return { id: b.id, w: r.width, h: r.height, right: r.right }; }));
+      assert.deepEqual(barButtons.map(b => b.id), ['h5-clipboard-copy', 'h5-clipboard-translate', 'h5-clipboard-cancel'], `${viewport.width}px: the copy bar has Copy, Translate and Cancel`);
+      assert.ok(barButtons.every(b => b.w >= MIN - 0.01 && b.h >= MIN - 0.01 && b.right <= viewport.width), `${viewport.width}px: the copy bar's three buttons are 44px targets in the screen: ${JSON.stringify(barButtons)}`);
       await page.locator('#h5-clipboard-cancel').tap();
       await page.locator('#h5-clipboard-bar').waitFor({ state: 'detached' });
       // The draft box is shown (its keyboard key): its two send actions are under its text, and row 2 keeps the same tools with 44px buttons.

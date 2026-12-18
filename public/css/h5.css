@@ -172,7 +172,11 @@ html[data-listen-bar] #h5-attention-sheet > .h5-attention-panel[role="complement
 .h5-clipboard-body { flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .h5-clipboard-title { font-size: 12px; line-height: 1.35; font-weight: 600; letter-spacing: .01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .h5-clipboard-preview { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 13px/1.45 ui-monospace, Menlo, monospace; }
-.h5-clipboard-actions { flex: none; display: flex; align-items: center; gap: 4px; margin-left: auto; }
+.h5-clipboard-actions { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px; margin-left: auto; max-width: 100%; }
+/* Translate (docs/design/page-terminal-and-bottom-bar.md "The copy bar"): the Chinese text replaces the one-line preview, wrapped, at most 6 lines, then it scrolls. */
+.h5-clipboard-result { min-width: 0; max-height: calc(6 * 1.5 * 13px); overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.5 system-ui, -apple-system, "PingFang SC", "Noto Sans SC", sans-serif; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+.h5-clipboard-result:focus-visible { outline: 2px solid #fff; outline-offset: 2px; border-radius: 4px; }
+.h5-clipboard-note { font-size: 12px; line-height: 1.35; opacity: .92; overflow-wrap: anywhere; }
 .h5-clipboard-bar .MuiButton-root { flex: none; white-space: nowrap; }
 /* The link bar (Terminal.jsx OpenLinkBar, docs/design/open-links.md) uses the copy bar's rules; it sits below the copy bar when both show. */
 .h5-clipboard-bar ~ .h5-open-link-bar { top: 104px; }

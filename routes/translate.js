@@ -1,6 +1,6 @@
 const express = require('express');
 const clientOrigin = require('../middleware/client-origin');
-const { createTranslator, TranslatorError, cleanContext, needsProvider, translationTimeoutMs, TIMEOUT_MS } = require('../services/translator');
+const { createTranslator, TranslatorError, cleanContext, needsProvider, translationTimeoutMs, needsChineseProvider, toChineseTimeoutMs, TIMEOUT_MS } = require('../services/translator');
 const { getLinkedCapabilities, LinkedServiceError, TIMEOUT_MARGIN_MS, TRANSLATION_MAX_BYTES } = require('../services/linked-capabilities');
 
 // The one error mapping of these calls, also used where a linked service calls them (routes/linked-services.js).
@@ -39,6 +39,19 @@ function createTranslateRouter(options = {}) {
         configured: () => service.isConfigured(owner(req)) || !needsProvider(text),
         local, route: '/translate', body: { text, context },
         timeoutMs: translationTimeoutMs(text) + TIMEOUT_MARGIN_MS, maxBytes: TRANSLATION_MAX_BYTES,
+      }));
+    } catch (error) { next(error); }
+  });
+  // The text of the terminal's copy bar into Chinese: { text } -> { text, translated }. A linked service answers it too; an older one has no such route and the caller sees its error.
+  router.post('/zh', async (req, res, next) => {
+    try {
+      const text = req.body && req.body.text;
+      const local = () => service.translateToChinese(owner(req), text);
+      if (!linked) return res.json(await local());
+      res.json(await linked.run('translate', {
+        configured: () => service.isConfigured(owner(req)) || !needsChineseProvider(text),
+        local, route: '/translate/zh', body: { text },
+        timeoutMs: toChineseTimeoutMs(text) + TIMEOUT_MARGIN_MS, maxBytes: TRANSLATION_MAX_BYTES,
       }));
     } catch (error) { next(error); }
   });

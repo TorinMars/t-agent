@@ -925,6 +925,10 @@ const CASES = {
     const now = await rootBox();
     check(now.x - at.x > 50 && now.y - at.y > 20, `a right drag on a topic moves the map (${JSON.stringify(at)} -> ${JSON.stringify(now)})`);
     check(await page.locator('#mm-topic-copy-path').count() === 0, 'a right drag opens no menu');
+    // A Ctrl+click is the multi-select of the library, not a menu (macOS sends contextmenu for it as well).
+    await topicEl(page, 'Chapter 2').click();
+    await topicEl(page, 'Chapter 1').click({ modifiers: ['Control'] });
+    check((await selected(page)).length === 2 && await page.locator('#mm-topic-copy-path').count() === 0, `Ctrl+click selects two topics and opens no menu: ${await selected(page)}`);
     // A right click while a topic is edited keeps the system's menu for the text: no topic menu.
     await topicEl(page, 'Chapter 2').click();
     await page.keyboard.press('Enter');

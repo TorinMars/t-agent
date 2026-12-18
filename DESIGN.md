@@ -509,3 +509,4 @@ One line per release, added by `scripts/release.js`. Older notes are in `git log
 > v2.266.1 T-Music: select several songs in any song list and add them to a playlist in one step (also play next, queue, favourites, remove)
 > v2.267.0 Mind map: a long press or right click on a topic opens a menu to copy its path, copy its branch, or download the branch
 > v2.268.0 The terminal copy bar has a Translate button: the copied text is translated to Chinese in the bar (Copy translation, Copy still copies the original)
+> v2.269.0 Mind map: each topic's note is Markdown, shown block by block; a click turns a block into its source and leaving it draws it again

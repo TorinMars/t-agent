@@ -161,6 +161,207 @@ test('Copy and Cancel still act on a held bar, and a new request is not held', a
   assert.equal(last(), null);
 });
 
+// ---- Translate (the bar's third button): the page's `host.translate(text)` gets the whole text; the timer is held while it runs ----
+const plain = value => JSON.parse(JSON.stringify(value)); // objects made inside the module's vm context have another prototype
+// A host whose translation the test answers by hand: `calls` are the texts it was asked for, `settle(i, result)` / `fail(i, error)` answer call i.
+function withTranslate(env) {
+  const calls = [];
+  const pending = [];
+  env.context.clipboard.setHost({
+    show: request => env.shown.push(request),
+    translate: text => { calls.push(text); return new Promise((resolve, reject) => pending.push({ resolve, reject })); },
+  });
+  return { calls, settle: (index, result) => pending[index].resolve(result), fail: (index, error) => pending[index].reject(error) };
+}
+
+test('Translate sends the whole text once, holds the timer while it runs and shows the result with a longer time', async () => {
+  const env = setup();
+  const { term, context, writes, last, advance } = env;
+  const host = withTranslate(env);
+  assert.equal(context.clipboard.RESULT_TTL_MS, 30000);
+  const full = 'x'.repeat(300) + '\nsecond line';
+  term.osc(osc(full));
+  assert.equal(last().translating, false);
+  assert.equal(last().translation, null);
+  advance(4000);
+  const answer = context.clipboard.translate();
+  assert.deepEqual(host.calls, [full], 'the full text goes out, not the one-line preview');
+  assert.equal(last().translating, true);
+  assert.equal(last().holding, true, 'the bar is held while the call runs (the line stands still)');
+  void context.clipboard.translate(); // a second press does nothing
+  assert.equal(host.calls.length, 1);
+  advance(60000);
+  assert.equal(last().text, full, 'the bar stays while translating, however long it takes');
+  host.settle(0, { text: '你好\n第二行', translated: true });
+  assert.equal(await answer, true);
+  assert.deepEqual(plain([last().translating, last().translation, last().holding, last().ttl]), [false, { state: 'done', text: '你好\n第二行' }, false, 30000]);
+  assert.equal(last().text, full, 'the request text is still the original');
+  assert.equal(last().round, 1, 'the line starts again');
+  advance(29999);
+  assert.notEqual(last(), null);
+  advance(1);
+  assert.equal(last(), null, 'it hides after the longer time, like Cancel');
+  assert.deepEqual(writes, [], 'nothing is written');
+});
+
+test('after a result the bar is held while the user is on it, and leaving starts the 30 seconds again', async () => {
+  const env = setup();
+  const { term, context, last, advance } = env;
+  const host = withTranslate(env);
+  term.osc(osc('hello'));
+  const answer = context.clipboard.translate();
+  context.clipboard.hold(true); // the pointer is on the bar while the call runs
+  host.settle(0, { text: '你好' });
+  await answer;
+  assert.equal(last().holding, true, 'still held: the pointer is on the bar');
+  advance(120000);
+  assert.equal(last().translation.text, '你好');
+  context.clipboard.hold(false);
+  assert.equal(last().holding, false);
+  assert.equal(last().ttl, 30000);
+  advance(29999);
+  assert.notEqual(last(), null);
+  advance(1);
+  assert.equal(last(), null);
+});
+
+test('Copy still writes the ORIGINAL text after a translation, Copy translation writes the translation, Cancel writes nothing', async () => {
+  const run = async action => {
+    const env = setup();
+    const host = withTranslate(env);
+    env.term.osc(osc('Copy me'));
+    const answer = env.context.clipboard.translate();
+    host.settle(0, { text: '复制我' });
+    await answer;
+    await action(env.context.clipboard);
+    await env.flush();
+    return env;
+  };
+  let env = await run(clipboard => clipboard.confirm());
+  assert.deepEqual(env.writes, ['Copy me']);
+  assert.deepEqual(env.notices, [['Copied 7 characters', 'success']]);
+  assert.equal(env.last(), null);
+  env = await run(clipboard => clipboard.confirmTranslation());
+  assert.deepEqual(env.writes, ['复制我']);
+  assert.deepEqual(env.notices, [['Copied 3 characters', 'success']]);
+  assert.equal(env.last(), null);
+  env = await run(clipboard => clipboard.cancel());
+  assert.deepEqual(env.writes, []);
+  assert.deepEqual(env.notices, []);
+  assert.equal(env.last(), null);
+});
+
+test('Copy translation does nothing without a result, and a second Translate after a result is ignored', async () => {
+  const env = setup();
+  const host = withTranslate(env);
+  env.term.osc(osc('abc'));
+  assert.equal(await env.context.clipboard.confirmTranslation(), false);
+  assert.deepEqual(env.writes, []);
+  const answer = env.context.clipboard.translate();
+  assert.equal(await env.context.clipboard.confirmTranslation(), false, 'not while it runs');
+  host.settle(0, { text: '甲乙丙' });
+  await answer;
+  assert.equal(await env.context.clipboard.translate(), false);
+  assert.equal(host.calls.length, 1, 'one translation per request');
+});
+
+test('a failed translation shows its message, keeps the bar and its text, restarts the 10 seconds and can be tried again', async () => {
+  const env = setup();
+  const { term, context, writes, last, advance } = env;
+  const host = withTranslate(env);
+  term.osc(osc('hello'));
+  const first = context.clipboard.translate();
+  host.fail(0, Object.assign(new Error('Translation service not configured yet'), { status: 409 }));
+  assert.equal(await first, false);
+  assert.deepEqual(plain([last().translating, last().translation, last().holding, last().ttl]), [false, { state: 'error', message: 'Translation service not configured yet' }, false, 10000]);
+  assert.equal(last().text, 'hello');
+  advance(9999);
+  assert.notEqual(last(), null);
+  const second = context.clipboard.translate();
+  assert.equal(last().translation, null, 'the message goes away while it tries again');
+  host.settle(1, { text: '你好' });
+  assert.equal(await second, true);
+  assert.equal(last().translation.state, 'done');
+  await context.clipboard.confirm();
+  assert.deepEqual(writes, ['hello']);
+});
+
+test('an empty result, a result without text and a host that throws are failures, not a blank bar', async () => {
+  for (const answer of [{ text: '  ' }, {}, null, 'text']) {
+    const env = setup();
+    const host = withTranslate(env);
+    env.term.osc(osc('hello'));
+    const call = env.context.clipboard.translate();
+    host.settle(0, answer);
+    assert.equal(await call, false);
+    assert.deepEqual(plain(env.last().translation), { state: 'error', message: 'Translation result is empty' }, JSON.stringify(answer));
+  }
+  const env = setup();
+  env.context.clipboard.setHost({ show: request => env.shown.push(request), translate: () => { throw new Error('boom'); } });
+  env.term.osc(osc('hello'));
+  assert.equal(await env.context.clipboard.translate(), false);
+  assert.deepEqual(plain(env.last().translation), { state: 'error', message: 'boom' });
+  const bare = setup(); // a page without a translation call: the button does nothing
+  bare.term.osc(osc('hello'));
+  assert.equal(await bare.context.clipboard.translate(), false);
+  assert.equal(bare.last().translating, false);
+});
+
+test('a result that arrives after the bar was cancelled, replaced, timed out or hidden is dropped', async () => {
+  const env = setup();
+  const { term, context, last, advance, state } = env;
+  const host = withTranslate(env);
+  term.osc(osc('first'));
+  const late = context.clipboard.translate();
+  context.clipboard.cancel();
+  term.osc(osc('second'));
+  const id = last().id;
+  host.settle(0, { text: '第一' });
+  assert.equal(await late, false);
+  assert.deepEqual(plain([last().id, last().text, last().translation, last().translating]), [id, 'second', null, false], 'the new bar is untouched by the late result');
+  advance(10000);
+  assert.equal(last(), null);
+  const failing = withTranslate(env);
+  term.osc(osc('third'));
+  const third = context.clipboard.translate();
+  context.clipboard.cancel();
+  failing.fail(0, new Error('late failure'));
+  assert.equal(await third, false);
+  assert.equal(last(), null, 'a late failure does not bring the bar back');
+  term.osc(osc('fourth'));
+  const fourth = context.clipboard.translate();
+  state.active = false; // the terminal is hidden: its bar goes away
+  context.clipboard.cancel();
+  failing.settle(1, { text: '第四' });
+  assert.equal(await fourth, false);
+  assert.equal(last(), null);
+});
+
+test('Translate on a bar of a terminal that is hidden closes it and asks nothing', async () => {
+  const env = setup();
+  const host = withTranslate(env);
+  env.term.osc(osc('hello'));
+  env.state.active = false;
+  assert.equal(await env.context.clipboard.translate(), false);
+  assert.deepEqual(host.calls, []);
+  assert.equal(env.last(), null);
+});
+
+test('the translation also works on a refused copy (kind tap), and the original text still waits for Copy', async () => {
+  const env = setup({ clipboardFails: true });
+  const host = withTranslate(env);
+  await env.handle.copy('selected words');
+  assert.equal(env.last().kind, 'tap');
+  const answer = env.context.clipboard.translate();
+  host.settle(0, { text: '选中的词' });
+  await answer;
+  assert.equal(env.last().kind, 'tap');
+  assert.equal(env.last().text, 'selected words');
+  env.clipboard.fails = false;
+  await env.context.clipboard.confirm();
+  assert.deepEqual(env.writes, ['selected words']);
+});
+
 test('right after a user gesture on the terminal the copy is written at once, once per gesture', async () => {
   const { term, handle, context, writes, notices, shown, last, advance, flush } = setup();
   handle.gesture();
@@ -245,7 +446,7 @@ test('a page selection and a program copy after a gesture give the identical wri
     assert.deepEqual(notices, [], 'no notice while the bar waits');
   }
   assert.deepEqual(bars[0], bars[1]);
-  assert.deepEqual(bars[0], { kind: 'tap', text: 'x', preview: 'x', chars: 1, ttl: 10000, holding: false, round: 0 });
+  assert.deepEqual(bars[0], { kind: 'tap', text: 'x', preview: 'x', chars: 1, ttl: 10000, holding: false, round: 0, translating: false, translation: null });
 });
 
 test('a page copy uses up the gesture, is ignored for a hidden terminal and merges with the program\'s copy of the same text', async () => {

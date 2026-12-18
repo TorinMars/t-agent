@@ -10,7 +10,8 @@
 // - the bar's look: a filled blue bar (the theme's `notice` blue, white text at WCAG AA), the copy icon, a title line over the preview, a white
 //   filled Copy and a text Cancel, inside the terminal box under the header; it slides in and pulses once, and not at all with reduced motion
 //   (the countdown line is hidden then, and the bar still hides after 10 s);
-//   at 320 px with a long text and the on-screen keyboard open it still fits, with 44 px buttons.
+//   at 320 px with a long text and the on-screen keyboard open it still fits, with 44 px buttons;
+// - Translate (between Copy and Cancel): `translateFlow` below.
 // The page is served over https (routed), so the real clipboard API is used with granted permissions. H5_SHOT_DIR=<dir> saves screenshots of the bar.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
@@ -503,12 +504,159 @@ async function narrow(browser) {
   await context.close();
 }
 
+
+// The Translate button of the bar (the stub answers POST /api/translate/zh; the page's real request is checked): the full text goes out once, the timer is
+// held while it runs, the Chinese text replaces the preview (wrapped, at most 6 lines, translate="no"), Copy still writes the original text, Copy translation
+// writes the Chinese, Cancel writes nothing, a failure shows the service's message and keeps the bar, a result that arrives after the bar was replaced is dropped.
+async function translateFlow(browser, touch, size) {
+  const mode = `${touch ? 'touch' : 'pointer'} ${size ? size.width : touch ? 390 : 1440}px`;
+  const { page, context, errors } = await openPage(browser, touch, size);
+  const press = locator => locator[touch ? 'tap' : 'click']();
+  const bar = page.locator('#h5-clipboard-bar');
+  const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
+  const original = `npm run build\nthen deploy ${'to-the-server/'.repeat(8)}done`;
+  const chinese = Array.from({ length: 12 }, (_, index) => `第${index + 1}行：先构建，然后部署到服务器。`).join('\n');
+  const calls = [];
+  let release = null; // the pending answer of the stub, when a test holds it
+  let next = () => ({ status: 200, body: { text: chinese, translated: true } });
+  await page.route(`${ORIGIN}/api/translate/zh`, async route => {
+    calls.push({ method: route.request().method(), body: route.request().postDataJSON() });
+    if (release) await release.promise;
+    const { status, body } = next();
+    await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+  });
+  const hold = () => { let resolve; release = { promise: new Promise(done => { resolve = done; }), resolve: () => { resolve(); release = null; } }; return release; };
+  const ask = async text => {
+    await page.clock.fastForward(1600); // the gesture window of the taps that opened the terminal is over
+    await page.evaluate(value => window.sockets[0].emit(value), osc(text));
+    await bar.waitFor({ state: 'visible' });
+    await settled(page);
+  };
+  const fits = async label => {
+    const boxes = await page.evaluate(() => {
+      const outer = document.querySelector('#h5-clipboard-bar').getBoundingClientRect();
+      const terminal = document.querySelector('#h5-terminal').getBoundingClientRect();
+      const buttons = [...document.querySelectorAll('#h5-clipboard-bar button')].map(node => { const box = node.getBoundingClientRect(); return { id: node.id, left: box.left, right: box.right, top: box.top, bottom: box.bottom, width: box.width, height: box.height }; });
+      return { outer: { left: outer.left, right: outer.right, top: outer.top, bottom: outer.bottom }, terminal: { left: terminal.left, right: terminal.right, bottom: terminal.bottom }, buttons };
+    });
+    assert.ok(boxes.outer.left >= boxes.terminal.left && boxes.outer.right <= boxes.terminal.right && boxes.outer.bottom <= boxes.terminal.bottom, `${mode}: ${label}: the bar is inside the terminal ${JSON.stringify(boxes)}`);
+    assert.ok(boxes.buttons.every(box => box.left >= boxes.outer.left - 0.5 && box.right <= boxes.outer.right + 0.5 && box.bottom <= boxes.outer.bottom + 0.5), `${mode}: ${label}: every button is inside the bar ${JSON.stringify(boxes)}`);
+    if (touch) assert.ok(boxes.buttons.every(box => box.height >= 44 - 0.01 && box.width >= 44 - 0.01), `${mode}: ${label}: every button is a 44px target ${JSON.stringify(boxes.buttons)}`);
+    return boxes;
+  };
+  const labels = () => page.evaluate(() => [...document.querySelectorAll('#h5-clipboard-bar button')].map(node => node.textContent.trim()));
+
+  // 1. The button, then a held call: one request with the whole text, busy label, the timer held, a second press does nothing.
+  await page.evaluate(() => navigator.clipboard.writeText('before'));
+  await ask(original);
+  assert.deepEqual(await labels(), ['Copy', 'Translate', 'Cancel'], `${mode}: Copy, Translate, Cancel`);
+  await fits('before translating');
+  const gate = hold();
+  await press(page.locator('#h5-clipboard-translate'));
+  await page.waitForFunction(() => document.querySelector('#h5-clipboard-translate')?.getAttribute('aria-busy') === 'true');
+  assert.equal(await page.locator('#h5-clipboard-translate').innerText(), 'Translating…', `${mode}: the button shows the busy label`);
+  await press(page.locator('#h5-clipboard-translate'));
+  await page.waitForTimeout(150);
+  assert.deepEqual(calls, [{ method: 'POST', body: { text: original } }], `${mode}: one request with the whole text, a second press does nothing`);
+  assert.equal(await bar.getAttribute('data-holding'), 'true', `${mode}: the timer is held while translating`);
+  await page.clock.fastForward(25000);
+  assert.equal(await bar.count(), 1, `${mode}: the bar stays while the translation runs`);
+  gate.resolve();
+  const result = page.locator('#h5-clipboard-translation');
+  await result.waitFor({ state: 'visible' });
+  assert.equal(await page.locator('#h5-clipboard-text').count(), 0, `${mode}: the preview is replaced`);
+  assert.equal(await result.innerText(), chinese, `${mode}: the Chinese text is shown whole`);
+  assert.equal(await result.getAttribute('translate'), 'no');
+  const shape = await result.evaluate(node => { const style = getComputedStyle(node); return { max: parseFloat(style.maxHeight), client: node.clientHeight, scroll: node.scrollHeight, wrap: style.whiteSpace, line: parseFloat(style.lineHeight) }; });
+  assert.ok(shape.client <= shape.line * 6 + 1 && shape.scroll > shape.client, `${mode}: at most 6 lines, then it scrolls ${JSON.stringify(shape)}`);
+  assert.equal(shape.wrap, 'pre-wrap');
+  assert.deepEqual(await labels(), ['Copy', 'Copy translation', 'Cancel'], `${mode}: Copy translation takes the place of Translate`);
+  await fits('with the result');
+  const colours = await page.evaluate(() => { const node = document.querySelector('#h5-clipboard-translation'); return { text: getComputedStyle(node).color, back: getComputedStyle(document.querySelector('#h5-clipboard-bar')).backgroundColor }; });
+  assert.ok(contrast(colours.text, colours.back) >= 4.5, `${mode}: the result is readable on the blue ${JSON.stringify(colours)}`);
+  if (!touch) await page.mouse.move(5, 5); // the mouse that pressed the button is off the bar: the full time runs
+  await page.waitForFunction(() => !document.querySelector('#h5-clipboard-bar').dataset.holding);
+  const line = await timerLine(page);
+  assert.equal(line.duration, '30s', `${mode}: after the result the bar stays 30 s`);
+  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `copy-bar-translate-${touch ? 'touch' : 'pointer'}-${size ? size.width : ''}.png`) });
+  await page.clock.fastForward(29000);
+  assert.equal(await bar.count(), 1, `${mode}: still shown after 29 s`);
+  await page.clock.fastForward(2000);
+  await bar.waitFor({ state: 'detached' });
+  assert.equal(await clipboard(), 'before', `${mode}: the timeout writes nothing`);
+
+  // 2. Copy writes the ORIGINAL text, also after a translation.
+  await ask(original);
+  await press(page.locator('#h5-clipboard-translate'));
+  await result.waitFor({ state: 'visible' });
+  await press(page.locator('#h5-clipboard-copy'));
+  await bar.waitFor({ state: 'detached' });
+  assert.equal(await clipboard(), original, `${mode}: Copy writes the original text`);
+
+  // 3. Copy translation writes the Chinese text.
+  await ask(original);
+  await press(page.locator('#h5-clipboard-translate'));
+  await result.waitFor({ state: 'visible' });
+  await press(page.locator('#h5-clipboard-copy-translation'));
+  await bar.waitFor({ state: 'detached' });
+  assert.equal(await clipboard(), chinese, `${mode}: Copy translation writes the translation`);
+
+  // 4. Cancel after a translation writes nothing.
+  await page.evaluate(() => navigator.clipboard.writeText('kept'));
+  await ask(original);
+  await press(page.locator('#h5-clipboard-translate'));
+  await result.waitFor({ state: 'visible' });
+  await press(page.locator('#h5-clipboard-cancel'));
+  await bar.waitFor({ state: 'detached' });
+  assert.equal(await clipboard(), 'kept', `${mode}: Cancel writes nothing`);
+
+  // 5. A failure shows the service's message under the preview, keeps the bar and the buttons, and Translate works again.
+  next = () => ({ status: 409, body: { error: 'Translation service not configured yet' } });
+  await ask(original);
+  await press(page.locator('#h5-clipboard-translate'));
+  const error = page.locator('#h5-clipboard-error');
+  await error.waitFor({ state: 'visible' });
+  assert.equal(await error.innerText(), 'Translation service not configured yet', `${mode}: the service's message`);
+  assert.equal(await page.locator('#h5-clipboard-text').count(), 1, `${mode}: the preview stays after a failure`);
+  assert.deepEqual(await labels(), ['Copy', 'Translate', 'Cancel'], `${mode}: Translate can be pressed again`);
+  if (!touch) await page.mouse.move(5, 5); // the mouse that pressed the button is off the bar
+  await page.waitForFunction(() => !document.querySelector('#h5-clipboard-bar').dataset.holding);
+  assert.equal(await bar.getAttribute('data-holding'), null, `${mode}: the timer runs again after a failure`);
+  await fits('after a failure');
+  next = () => ({ status: 200, body: { text: chinese, translated: true } });
+  await press(page.locator('#h5-clipboard-translate'));
+  await result.waitFor({ state: 'visible' });
+  assert.equal(await error.count(), 0, `${mode}: the message goes away with a result`);
+  await press(page.locator('#h5-clipboard-cancel'));
+  await bar.waitFor({ state: 'detached' });
+
+  // 6. A result that arrives after the bar was replaced is dropped: the new bar shows its own preview.
+  const late = hold();
+  await ask(original);
+  await press(page.locator('#h5-clipboard-translate'));
+  await page.waitForFunction(() => document.querySelector('#h5-clipboard-translate')?.getAttribute('aria-busy') === 'true');
+  await press(page.locator('#h5-clipboard-cancel'));
+  await bar.waitFor({ state: 'detached' });
+  await ask('another request');
+  late.resolve();
+  await page.waitForTimeout(300);
+  assert.equal(await page.locator('#h5-clipboard-text').innerText(), 'another request', `${mode}: the new bar shows its own preview`);
+  assert.equal(await page.locator('#h5-clipboard-translation').count(), 0, `${mode}: the late result is dropped`);
+  assert.deepEqual(await labels(), ['Copy', 'Translate', 'Cancel']);
+  await press(page.locator('#h5-clipboard-cancel'));
+  assert.deepEqual(errors, []);
+  await context.close();
+}
+
 (async () => {
   const browser = await chromium.launch({ headless: true, ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
   try {
     await run(browser, true);
     await run(browser, false);
     await narrow(browser);
-    console.log('PASS: copy on select in touch (390 px) and pointer (1440 px) mode: double / triple tap and mouse drag / double click copy at once with the OSC 52 notice, Cmd+C no second notice, program copy after a gesture (split, duplicate merged), bar with preview without one (Copy / Cancel / hides after 10 s with a countdown line, held by hover and focus, immutable; blue, icon, title, one slide and pulse, none with reduced motion), the same refused-copy bar for both sources, 320 px with a long text and the on-screen keyboard, error notice, merge across sources, replay ignored.');
+    await translateFlow(browser, true);
+    await translateFlow(browser, false);
+    await translateFlow(browser, true, { width: 320, height: 568 });
+    console.log('PASS: the Translate button (one request with the whole text, held timer, Chinese result in place of the preview, Copy writes the original, Copy translation, Cancel, failure message, late result dropped; 390, 1440 and 320 px); copy on select in touch (390 px) and pointer (1440 px) mode: double / triple tap and mouse drag / double click copy at once with the OSC 52 notice, Cmd+C no second notice, program copy after a gesture (split, duplicate merged), bar with preview without one (Copy / Cancel / hides after 10 s with a countdown line, held by hover and focus, immutable; blue, icon, title, one slide and pulse, none with reduced motion), the same refused-copy bar for both sources, 320 px with a long text and the on-screen keyboard, error notice, merge across sources, replay ignored.');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

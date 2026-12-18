@@ -15,16 +15,23 @@
 // The same text again from the same terminal within DUPLICATE_WINDOW_MS is one copy, whatever the source (Claude Code runs pbcopy, which the
 // PTY's shim turns into OSC 52, and also sends its own OSC 52; a page selection and the program's copy of it): one write, one notice, one bar.
 // Never answered: clipboard reads (`?`); ignored: replayed history, hidden terminals, invalid base64 or UTF-8, more than MAX_BYTES.
-// The page draws the bar (the MUI shell, `state.clipboard`); it registers with `setHost({ show })` and calls `confirm()` / `cancel()` / `hold()`.
+// Translate (the bar's third button, "The copy bar" in docs/design/page-terminal-and-bottom-bar.md): `translate()` hands the FULL text of the request to the
+// page's `host.translate(text)` (a promise of { text }, the translation into Chinese) and the bar shows the result in place of the one-line preview. The timer
+// is held while the call runs (`busy`), the result arrives with the longer RESULT_TTL_MS, a failure with the message and BAR_TTL_MS. Copy still writes the
+// ORIGINAL text; `confirmTranslation()` (the bar's "Copy translation") writes the translation. A result that arrives after the bar was replaced or closed is
+// dropped (the request object is the identity). Nothing is sent anywhere but the page's own translation call.
+// The page draws the bar (the MUI shell, `state.clipboard`); it registers with `setHost({ show, translate })` and calls `confirm()` / `cancel()` / `hold()` /
+// `translate()` / `confirmTranslation()`.
 const TerminalClipboard = (() => {
   const GESTURE_WINDOW_MS = 1500;
   const BAR_TTL_MS = 10000; // the bar hides by itself after this long without the user on it
+  const RESULT_TTL_MS = 30000; // ... after a translation arrived: the person reads it, so it stays longer
   const MAX_BYTES = 65536;
   const DUPLICATE_WINDOW_MS = 2000;
   const PREVIEW_CHARS = 120;
   const tell = (message, type) => (typeof notify === 'function' ? notify(message, type) : undefined); // the floating notice of the page
   const now = () => Date.now();
-  let host = null; // { show(request | null) }: the page's bar
+  let host = null; // { show(request | null), translate(text) -> Promise<{ text }> }: the page's bar
   let current = null; // the one request the page shows: { id, kind: 'ask' | 'tap', text, item, expiry, holding, round }
   let ids = 0;
 
@@ -82,11 +89,13 @@ const TerminalClipboard = (() => {
     return Promise.resolve(legacyCopy(text));
   }
 
-  // ttl: how long the bar stays from now on (its countdown line); holding: the user is on the bar (the timer is stopped); round: changes each
-  // time the full ttl starts again after a hold, so the page restarts the line.
+  // ttl: how long the bar stays from now on (its countdown line); holding: the timer is stopped (the user is on the bar, or a translation is running);
+  // round: changes each time the full ttl starts again, so the page restarts the line. translating: a translation call is running; translation: null,
+  // { state: 'done', text } or { state: 'error', message } (the message is English, the page translates it).
+  const isHeld = request => request.holding || request.busy;
   const view = request => (request ? {
     id: request.id, kind: request.kind, text: request.text, preview: previewOf(request.text), chars: countChars(request.text),
-    ttl: BAR_TTL_MS, holding: request.holding, round: request.round,
+    ttl: request.ttl, holding: isHeld(request), round: request.round, translating: request.busy, translation: request.translation,
   } : null);
   function show(request) { if (host && host.show) host.show(view(request)); }
   function clear(request = current) {
@@ -98,15 +107,15 @@ const TerminalClipboard = (() => {
   function offer(item, text, kind) {
     if (current) clear();
     if (!host) return; // no page to show the bar on: copy nothing
-    const request = { id: ++ids, kind, text, item, holding: false, round: 0 };
+    const request = { id: ++ids, kind, text, item, holding: false, round: 0, ttl: BAR_TTL_MS, busy: false, translation: null };
     arm(request);
     current = request;
     show(request);
   }
-  // The bar hides by itself after BAR_TTL_MS, the same as Cancel.
+  // The bar hides by itself after its ttl (BAR_TTL_MS, RESULT_TTL_MS after a translation), the same as Cancel.
   function arm(request) {
     clearTimeout(request.expiry);
-    request.expiry = setTimeout(() => clear(request), BAR_TTL_MS);
+    request.expiry = setTimeout(() => clear(request), request.ttl);
   }
   // The user is on the bar (true: a mouse over it or the keyboard focus inside it) or left it (false). Holding stops the timer; leaving starts
   // the full BAR_TTL_MS again. Without a bar, or without a change, nothing happens.
@@ -114,7 +123,7 @@ const TerminalClipboard = (() => {
     const request = current;
     if (!request || request.holding === Boolean(on)) return;
     request.holding = Boolean(on);
-    if (request.holding) clearTimeout(request.expiry);
+    if (isHeld(request)) clearTimeout(request.expiry);
     else { request.round += 1; arm(request); }
     show(request);
   }
@@ -130,6 +139,44 @@ const TerminalClipboard = (() => {
     });
   }
   function cancel() { clear(); }
+  // Translate on the bar: one call at a time and one result per request. Resolves true when a translation arrived.
+  function translate() {
+    const request = current;
+    if (!request || request.busy || (request.translation && request.translation.state === 'done') || !host || !host.translate) return Promise.resolve(false);
+    if (!request.item.attached || !request.item.isActive()) { clear(request); return Promise.resolve(false); }
+    request.busy = true;
+    request.translation = null;
+    clearTimeout(request.expiry);
+    show(request);
+    let pending;
+    try { pending = Promise.resolve(host.translate(request.text)); } catch (error) { pending = Promise.reject(error); }
+    return pending.then(result => {
+      const text = result && typeof result.text === 'string' ? result.text : '';
+      if (!text.trim()) throw new Error('Translation result is empty');
+      return { state: 'done', text };
+    }).catch(error => ({ state: 'error', message: (error && error.message) || 'Could not translate' })).then(translation => {
+      if (current !== request) return false; // the bar was replaced or closed meanwhile: the late result is dropped
+      request.busy = false;
+      request.translation = translation;
+      request.ttl = translation.state === 'done' ? RESULT_TTL_MS : BAR_TTL_MS;
+      request.round += 1;
+      if (!isHeld(request)) arm(request);
+      show(request);
+      return translation.state === 'done';
+    });
+  }
+  // "Copy translation": called from the tap itself, like confirm(); writes the translation (the original is not written).
+  function confirmTranslation() {
+    const request = current;
+    if (!request || !request.translation || request.translation.state !== 'done') return Promise.resolve(false);
+    if (!request.item.attached || !request.item.isActive()) { clear(request); return Promise.resolve(false); }
+    const text = request.translation.text;
+    return writeText(text).then(ok => {
+      clear(request);
+      tell(ok ? copiedMessage(text) : failedMessage(), ok ? 'success' : 'error');
+      return ok;
+    });
+  }
 
   // The one write of a user-initiated copy (a page selection, Cmd+C, or a program's copy right after a gesture): the notice when the browser
   // takes it, else the bar, so the next tap writes it.
@@ -270,5 +317,5 @@ const TerminalClipboard = (() => {
     } catch (error) { return Promise.resolve({ kind: 'denied', error }); } // a read that throws at once (no gesture, policy)
     return pending.catch(error => ({ kind: 'denied', error }));
   }
-  return { attach, setHost, confirm, cancel, hold, readClipboard, pickClipboard, decodeOsc52, writeText, previewOf, GESTURE_WINDOW_MS, BAR_TTL_MS, DUPLICATE_WINDOW_MS, MAX_BYTES };
+  return { attach, setHost, confirm, cancel, hold, translate, confirmTranslation, readClipboard, pickClipboard, decodeOsc52, writeText, previewOf, GESTURE_WINDOW_MS, BAR_TTL_MS, RESULT_TTL_MS, DUPLICATE_WINDOW_MS, MAX_BYTES };
 })();

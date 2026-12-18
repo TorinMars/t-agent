@@ -129,6 +129,7 @@ async function makeCaller(t, side, peers, { request = realRequest } = {}) {
 
 const FEATURE_CALLS = [
   ['translate', '/translate', { text: CHINESE }, body => assert.deepEqual(body, { text: 'from-upstream', translated: true })],
+  ['translate', '/translate/zh', { text: 'Hello there' }, body => assert.deepEqual(body, { text: 'from-upstream', translated: true })],
   ['translate', '/translate/word', { word: 'river', context: 'the river' }, body => assert.equal(body.meaning, 'river-meaning')],
   ['speech', '/speech/token', {}, body => assert.equal(body.token, 'st-from-upstream')],
   ['oss', '/oss/upload-policy', IMAGE, body => assert.match(body.url, /^https:\/\/cdn\.example\.test\//)],

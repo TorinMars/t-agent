@@ -513,3 +513,4 @@ One line per release, added by `scripts/release.js`. Older notes are in `git log
 > v2.269.0 Mind map: each topic's note is Markdown, shown block by block; a click turns a block into its source and leaving it draws it again
 > v2.270.0 Ask for a name after /clear and move the terminal to the new session after its first message; copy at once in the Mac app and keep the Translate bar after a copy
 > v2.270.1 T-Agent Browser: the first Electron skeleton of the Mac browser app (apps/browser, not shipped yet): tabs, address field, process-model safety settings, its own tests
+> v2.270.2 T-Agent Browser (not shipped yet): more than one window, moving tabs between windows, session restore and Reopen Closed Tab; the Mac menu bar, shortcuts, zoom remembered per site and Find in page

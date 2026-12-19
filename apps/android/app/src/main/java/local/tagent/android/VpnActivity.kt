@@ -394,6 +394,10 @@ class VpnActivity : AppCompatActivity() {
             val pinned = VpnRuntime.engineChoicesMs?.takeIf { VpnRuntime.engineTests && VpnRuntime.engineChoices.isNotEmpty() }
             val tested = if (pinned != null) EngineNodes.tested((now - pinned) / 1000, VpnRuntime.engineChoices) else EngineNodes.tested(status.testedAgoS, status.groups)
             row(getString(R.string.vpn_engine_nodes), tested?.let { Words.nodesTested(this, it, name) } ?: getString(R.string.vpn_engine_nodes_none))
+            val counts = VpnRuntime.engineNodeCounts
+            val countsMs = VpnRuntime.engineNodeCountsMs
+            if (counts != null && countsMs != null) row(getString(R.string.vpn_engine_health), Words.nodeHealth(this, counts, now - countsMs))
+            VpnRuntime.lastSelectSwitch?.let { row(getString(R.string.vpn_engine_switch_last), Words.selectSwitch(this, it.switch)) }
             if (EngineNodes.hostProxy(status)) row(getString(R.string.vpn_engine_host_proxy, name), null)
             val (mirrored, waiting) = VpnRuntime.engineFilesMirrored to VpnRuntime.engineFilesWaiting
             if (EngineFiles.shown(mirrored, waiting)) {

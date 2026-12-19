@@ -83,6 +83,14 @@ class VpnStore(context: Context) {
         get() = prefs.getBoolean(DETAILED_LOG, false)
         set(value) = prefs.putBoolean(DETAILED_LOG, value)
 
+    /**
+     * The picks of select groups the app switched because their node was dead ("Node tests" in docs/design/vpn-engine-core.md): per profile content (a text
+     * that carries the profile's key), so a changed profile starts clean. Per phone: it describes this phone's core and what its person had chosen there.
+     */
+    var selectPicks: Map<String, local.tagent.android.core.SelectFailover.Pick>
+        get() = local.tagent.android.core.SelectFailover.decodePicks(prefs.getString(SELECT_PICKS), local.tagent.android.core.SelectFailover.profileKey(profile))
+        set(value) = if (value.isEmpty()) prefs.remove(SELECT_PICKS) else prefs.putString(SELECT_PICKS, local.tagent.android.core.SelectFailover.encodePicks(local.tagent.android.core.SelectFailover.profileKey(profile), value))
+
     var corePid: Int
         get() = pidFile.takeIf { it.isFile }?.readText()?.trim()?.toIntOrNull() ?: 0
         set(value) { if (value > 0) pidFile.writeText(value.toString()) else pidFile.delete() }
@@ -111,6 +119,7 @@ class VpnStore(context: Context) {
         const val BASE = "base"
         const val SELF_OUTSIDE = "self_outside_version"
         const val DETAILED_LOG = "detailed_log"
+        const val SELECT_PICKS = "select_picks"
         const val WANTED = "wanted_on"
         const val RESTARTS = "restart_times"
     }

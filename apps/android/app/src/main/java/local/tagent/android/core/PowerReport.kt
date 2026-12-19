@@ -95,6 +95,8 @@ data class PowerCounts(
         /** The names of [extra]. */
         const val NODES_APPLIED = "nodes-applied"
         const val OWN_TEST_ROUNDS = "own-test-rounds"
+        /** Switches of a select group the app made because its node was not reachable from the engine (and the returns to the person's pick). */
+        const val SELECT_SWITCHES = "select-switches"
         /** Files mirrored from the engine, and their bytes by the network they came over (`file-bytes-wifi`, `-cellular`, `-other`). */
         const val FILES_MIRRORED = "files-mirrored"
         const val FILE_BYTES = "file-bytes-"
@@ -161,7 +163,9 @@ object PowerReport {
     fun nodesLine(extra: Map<String, Long>): String {
         val applied = extra[PowerCounts.NODES_APPLIED] ?: 0L
         val own = extra[PowerCounts.OWN_TEST_ROUNDS] ?: 0L
-        return "VPN node tests: $applied ${if (applied == 1L) "choice" else "choices"} of the engine applied, $own test ${if (own == 1L) "round" else "rounds"} of this phone"
+        val switches = extra[PowerCounts.SELECT_SWITCHES] ?: 0L
+        val tail = if (switches > 0) ", $switches select-group ${if (switches == 1L) "switch" else "switches"}" else ""
+        return "VPN node tests: $applied ${if (applied == 1L) "choice" else "choices"} of the engine applied, $own test ${if (own == 1L) "round" else "rounds"} of this phone$tail"
     }
 
     /** "VPN files from the engine: 3, 1.2 MB over wifi, 0.0 MB over cellular". */

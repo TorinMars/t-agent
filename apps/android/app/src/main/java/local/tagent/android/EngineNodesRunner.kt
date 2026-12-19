@@ -7,6 +7,7 @@ import local.tagent.android.core.EngineNodes
 import local.tagent.android.core.EngineStore
 import local.tagent.android.core.MihomoApi
 import local.tagent.android.core.NotifyPolicy
+import local.tagent.android.core.SelectFailover
 
 /**
  * The phone's side of the main engine's node tests ("Node tests" in docs/design/vpn-engine-core.md); the decisions are in core/EngineNodes.kt.
@@ -34,7 +35,7 @@ object EngineNodesRunner {
         PowerCounters.onScreenOn { try { wake(app); EngineFilesRunner.wake(app) } catch (e: RuntimeException) { /* the VPN goes on */ } }
     }
 
-    class Decision(val use: Boolean, val choices: Map<String, String>)
+    class Decision(val use: Boolean, val choices: Map<String, String>, val health: SelectFailover.Health? = null)
 
     fun engineBase(context: Context): String? {
         val engines = EngineStore(PrefsStore(context.applicationContext))
@@ -49,6 +50,7 @@ object EngineNodesRunner {
         MainEngineFlag.note(context, answer)
         val choices = if (answer?.status == 200) EngineNodes.parseChoices(answer.body) else null
         // An engine that tests counts as current from its answer (its twin may not have tested yet: it starts when the phone's VPN does).
+        if (choices != null) noteCounts(choices)
         if (choices != null) VpnRuntime.engineFreshMs = if (choices.testing) EngineNodes.testedAt(true, choices.testedAgoS, System.currentTimeMillis()) ?: System.currentTimeMillis() else null
         return choices to (answer != null)
     }
@@ -61,17 +63,18 @@ object EngineNodesRunner {
         if (!live || base == null) return Decision(false, emptyMap())
         val (choices, answered) = try { fetch(context, base, 5000) } catch (e: RuntimeException) { null to false }
         val use = EngineNodes.useEngine(live, choices, answered, VpnRuntime.engineFreshMs, System.currentTimeMillis())
-        return Decision(use, if (use) choices?.groups ?: VpnRuntime.engineChoices else emptyMap())
+        return Decision(use, if (use) choices?.groups ?: VpnRuntime.engineChoices else emptyMap(), if (use) choices?.health else null)
     }
 
     /** After the core answered: the engine's choice pinned, or the pins of an earlier run dropped. On the VPN service's thread. */
-    fun afterStart(decision: Decision) {
+    fun afterStart(context: Context, decision: Decision) {
         VpnRuntime.engineTests = decision.use
         VpnRuntime.ownRoundMs = null
         VpnRuntime.ownSinceEngine = false
         val groups = groups() ?: return
         if (decision.use) {
             if (decision.choices.isNotEmpty()) pin(decision.choices, groups)
+            watch(context.applicationContext, decision.health, decision.choices)
         } else {
             for (name in EngineNodes.unpins(groups)) VpnController.call("DELETE", MihomoApi.selectPath(name))
             VpnRuntime.engineChoices = emptyMap()
@@ -81,6 +84,44 @@ object EngineNodesRunner {
 
     private fun groups(): List<MihomoApi.Group>? =
         VpnController.get(MihomoApi.proxiesPath(), 8000)?.takeIf { it.status == 200 }?.let { MihomoApi.parseGroups(it.body) }
+
+    private fun noteCounts(choices: EngineNodes.Choices) {
+        val counts = choices.counts ?: return
+        VpnRuntime.engineNodeCounts = counts
+        VpnRuntime.engineNodeCountsMs = EngineNodes.testedAt(true, choices.testedAgoS, System.currentTimeMillis()) ?: System.currentTimeMillis()
+        VpnRuntime.notifyChanged()
+    }
+
+    /**
+     * The engine's view of the nodes applied to the running core (blocking; null [health] is an older engine: nothing happens):
+     * - a url-test or fallback group pinned to a node that is dead and has no new choice is unpinned, so mihomo chooses again;
+     * - a select group whose current node is dead is switched to the alive member with the lowest delay, and a group switched earlier goes back to the
+     *   person's pick when that works again ([SelectFailover.plan]).
+     */
+    @Synchronized private fun watch(app: Context, health: SelectFailover.Health?, choices: Map<String, String>) {
+        if (health == null) return
+        val groups = groups() ?: return
+        for (name in SelectFailover.deadPins(groups, health, choices)) VpnController.call("DELETE", MihomoApi.selectPath(name))
+        val current = if (SelectFailover.deadPins(groups, health, choices).isEmpty()) groups else groups() ?: return
+        val store = VpnStore(app)
+        val before = store.selectPicks
+        val plan = SelectFailover.plan(current, health, before)
+        val picks = LinkedHashMap(plan.picks)
+        var changed = false
+        for (switch in plan.switches) {
+            val answer = VpnController.call("PUT", MihomoApi.selectPath(switch.group), MihomoApi.selectBody(switch.to))
+            if (answer != null && answer.status in 200..299) {
+                changed = true
+                PowerCounters.selectSwitched()
+                VpnRuntime.lastSelectSwitch = SelectFailover.LastSwitch(switch, System.currentTimeMillis())
+            } else {
+                // Not switched: the group stays as it was, so its remembered pick does too.
+                before[switch.group]?.let { picks[switch.group] = it } ?: picks.remove(switch.group)
+            }
+        }
+        if (picks != before) store.selectPicks = picks
+        if (changed) VpnRuntime.notifyChanged()
+    }
 
     /** Pins [choices] in the running core (blocking): only the url-test and fallback groups it has, each to a member of its own. */
     private fun pin(choices: Map<String, String>, groups: List<MihomoApi.Group>) {
@@ -105,10 +146,15 @@ object EngineNodesRunner {
         VpnRuntime.engineFreshMs = System.currentTimeMillis()
         if (VpnRuntime.status != VpnRuntime.Status.ON || !VpnRuntime.engineTests) return
         val data = EngineNodes.groupsOf(event.data["groups"])
+        val dead = SelectFailover.parseDead(event.data["dead"])
         Live.background {
-            val choices = if (data.isNotEmpty()) data else fetch(app, base, 15_000).first?.groups ?: emptyMap()
+            // The route also has the delays the choice of a replacement needs, so it is fetched for every event (the event itself only has the names).
+            val route = if (data.isNotEmpty() && dead == null) null else try { fetch(app, base, 15_000).first } catch (e: RuntimeException) { null }
+            val choices = if (data.isNotEmpty()) data else route?.groups ?: emptyMap()
             val groups = groups()
             if (choices.isNotEmpty() && groups != null) pin(choices, groups)
+            val health = route?.health ?: dead?.let { SelectFailover.Health(it, emptyMap()) }
+            watch(app, health, choices)
         }
     }
 
@@ -139,6 +185,7 @@ object EngineNodesRunner {
                     val choices = fetch(app, base, 15_000).first
                     val groups = groups()
                     if (choices != null && choices.testing && choices.groups.isNotEmpty() && groups != null) pin(choices.groups, groups)
+                    if (choices != null && choices.testing) watch(app, choices.health, choices.groups)
                 } finally { refetching = false }
             }
         }

@@ -1,13 +1,14 @@
 'use strict';
 // The VPN core on the main engine ("Lifecycle" and "Node tests" in docs/design/vpn-engine-core.md): a twin of the phone's mihomo core (same profile,
-// no tunnel, no inbound) that runs as a child process of this server while a phone's VPN is on, tests the url-test and fallback groups with real
-// proxy requests on each group's interval, and tells the phone the choice mihomo made (the event `vpn-nodes`), so the phone's core does not probe
-// the nodes on a timer. mihomo's own rules choose (tolerance, the fallback order); nothing here reimplements them.
+// no tunnel, no inbound) that runs as a child process of this server all the time, tests the url-test and fallback groups with real proxy requests on
+// each group's interval AND every node of the profile one by one (a full round a minute), and tells the phone the choice mihomo made and the nodes that
+// do not work (the event `vpn-nodes`), so the phone's core does not probe the nodes on a timer. mihomo's own rules choose (tolerance, the fallback
+// order); nothing here reimplements them.
 //
 // When it runs: only on the engine that serves the phone apps (middleware/phone-apps-main-only.js appsMain() is null), only while the switch is on (the
-// `engine_core` field of the vpn setting, services/vpn.js), only with a profile and a program for this system (services/vpn-core-binary.js). A phone's
-// poll with `vpn=1` (routes/android-notices.js) counts that phone's VPN as on until PHONE_ON_MS after its last such poll; the twin stops STOP_AFTER_MS
-// after it. The program is downloaded only once a phone's VPN was seen, so an engine without a phone never fetches it.
+// `engine_core` field of the vpn setting, services/vpn.js), only with a profile and a program for this system (services/vpn-core-binary.js). It does not
+// wait for a phone: it runs whenever those hold. A phone's poll with `vpn=1` (routes/android-notices.js) is only noted (the status `phone_vpn_on`) and
+// asks for a tick at once. The program is downloaded only once a phone's VPN was seen, so an engine without a phone never fetches it.
 //
 // The twin: `mihomo -d <home> -f <home>/twin.yaml` (services/vpn-core-config.js), a clean environment, output kept in memory (the last lines, for the
 // status) and never written to the server's log; the config holds node credentials, so it is 0600 and removed when the twin stops. A twin that dies
@@ -25,8 +26,8 @@
 // the phone then tests by itself, as when the switch is off. Otherwise (the proxy off or on with the default) it runs the default profile as before. The proxy and the
 // phone's profile are never mixed in one process.
 //
-// The push (`decidePush`): a test round never wakes the phone by itself; only a choice that differs from the one last sent is pushed, at most once per
-// PUSH_GAP_MS unless the node sent before is dead now.
+// The push (`decidePush`, `decideNodePush`): a test round never wakes the phone by itself; a choice that differs from the one last sent is pushed at most once
+// per PUSH_GAP_MS unless the node sent before is dead now, and a change of the set of dead nodes is pushed at once; one push per PUSH_DEBOUNCE_MS at most.
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
@@ -38,17 +39,20 @@ const { memoryProxySetting, createProxySetting, DEFAULT_PORT: PROXY_DEFAULT_PORT
 
 const LIMITS = Object.freeze({
   tickMs: 15_000,
-  phoneOnMs: 10 * 60 * 1000,
-  stopAfterMs: 15 * 60 * 1000,
+  phoneOnMs: 10 * 60 * 1000, // a phone's VPN counts as on this long after its last poll (the status only)
   readyMs: 180_000, // the first start may download the geo databases before the controller answers
   readyPollMs: 500,
   restartFirstMs: 5_000,
   restartMaxMs: 10 * 60 * 1000,
   stableMs: 10 * 60 * 1000, // a twin that ran this long starts the next restart pause from the beginning again
   pushGapMs: 10 * 60 * 1000,
-  warmMs: 5 * 60 * 1000, // a warm run: the twin runs this long without a phone to bring its downloads up to date
-  warmEveryMs: 24 * 60 * 60 * 1000, // once a day, and after a profile change
-  warmPhoneMs: 7 * 24 * 60 * 60 * 1000, // only while a phone's VPN was seen this recently
+  pushDebounceMs: 5000, // at most one push of the event vpn-nodes in this time; changes inside it go out together
+  nodeRoundMs: 60_000, // every node is tested this often
+  nodeRetryMs: 10_000, // a node that failed is tested again after this
+  nodeFailsToDie: 2, // failed tests in a row that make a node dead
+  nodeParallel: 8, // node tests at the same time
+  nodeTimeoutMs: 5000,
+  nodeTestUrl: 'https://www.gstatic.com/generate_204', // for a node that is in no url-test or fallback group
   filesGapMs: 10 * 60 * 1000, // the event vpn-files at most this often
   dataMaxBytes: 3500, // the event's data is at most 4 KB (services/android-notices.js); larger choices are fetched by the app
   proxyReadyMisses: 3, // ticks in a row in which a ready proxy's port does not accept a connection before the core is started again
@@ -73,6 +77,56 @@ function decidePush({ current, sent, alive, now, gapMs = LIMITS.pushGapMs }) {
     return before !== undefined && Array.isArray(alive && alive[name]) && !alive[name].includes(before);
   });
   return dead ? { push: true, reason: 'dead' } : { push: false, reason: 'too soon' };
+}
+
+// The kinds of the controller's `GET /proxies` that are not outbound nodes (groups and the built-in outbounds), and the names that are never tested.
+const NOT_NODE_TYPES = new Set(['selector', 'urltest', 'fallback', 'loadbalance', 'relay', 'direct', 'reject', 'rejectdrop', 'pass', 'compatible', 'dns']);
+const NOT_NODE_NAMES = new Set(['DIRECT', 'REJECT', 'REJECT-DROP', 'PASS', 'COMPATIBLE', 'GLOBAL']);
+
+// The nodes to test from the body of the controller's `GET /proxies` ({ proxies: { name: { type, all? } } }) and the tested groups of the profile
+// ({ name, url }): [{ name, url }]. The address of a node is the `url` of the first url-test or fallback group that lists it, else the default one.
+function nodesToTest(body, groups, defaultUrl = LIMITS.nodeTestUrl) {
+  const proxies = body && typeof body === 'object' && body.proxies && typeof body.proxies === 'object' ? body.proxies : {};
+  const urlOf = new Map(groups.map(group => [group.name, group.url]));
+  const out = [];
+  for (const [name, info] of Object.entries(proxies)) {
+    if (!info || typeof info !== 'object' || NOT_NODE_NAMES.has(name)) continue;
+    if (typeof info.type !== 'string' || NOT_NODE_TYPES.has(info.type.toLowerCase())) continue;
+    out.push({ name, url: defaultUrl });
+  }
+  const byName = new Map(out.map(node => [node.name, node]));
+  const seen = new Set();
+  for (const [name, info] of Object.entries(proxies)) { // the profile's order of groups is the object's order
+    if (!urlOf.has(name) || !info || !Array.isArray(info.all)) continue;
+    for (const member of info.all) {
+      const node = byName.get(member);
+      if (node && !seen.has(member)) { seen.add(member); node.url = urlOf.get(name); }
+    }
+  }
+  return out;
+}
+
+// What a test of one node changes ({ alive, delay, fails, at, retryAt } or null before the first). `delay`: the milliseconds of a good answer, or null for a
+// failure. A node that fails is tested again after nodeRetryMs; the second failure in a row makes it dead, one success makes it alive again.
+function nextNodeState(before, delay, now, limits = LIMITS) {
+  if (delay) return { alive: true, delay, fails: 0, at: now, nextAt: now + limits.nodeRoundMs };
+  const fails = (before ? before.fails : 0) + 1;
+  if (fails >= limits.nodeFailsToDie) return { alive: false, delay: 0, fails, at: now, nextAt: now + limits.nodeRoundMs };
+  // The first failure: what was known stays (an unknown node stays unknown) until the second test.
+  return { alive: before ? before.alive : null, delay: before ? before.delay : 0, fails, at: now, nextAt: now + limits.nodeRetryMs };
+}
+
+// Whether to push the event now: the group rule of `decidePush`, or a change of the dead nodes against the list last sent (`sent.dead`), held back to one push
+// per `debounceMs` (`waitMs`: the time left, so the caller tries again then; the changes of the pause go out in that one push).
+function decideNodePush({ current, sent, alive, dead, now, lastPushAt = null, gapMs = LIMITS.pushGapMs, debounceMs = LIMITS.pushDebounceMs }) {
+  const group = decidePush({ current, sent, alive, now, gapMs });
+  const sentDead = new Set((sent && sent.dead) || []);
+  const nowDead = new Set(dead || []);
+  const deadChanged = nowDead.size !== sentDead.size || [...nowDead].some(name => !sentDead.has(name));
+  if (!group.push && !deadChanged) return group;
+  const reason = group.push ? group.reason : 'dead nodes';
+  if (lastPushAt !== null && now - lastPushAt < debounceMs) return { push: false, reason: 'debounce', waitMs: debounceMs - (now - lastPushAt) };
+  return { push: true, reason };
 }
 
 // ---- Defaults for the real process ----
@@ -199,13 +253,17 @@ function createVpnCore({
     lastTested: new Map(), // group -> ms
     current: {}, // group -> proxy (what the twin chose after its last test)
     alive: {}, // group -> [proxy] (the proxies that answered the last test)
+    nodes: new Map(), // node name -> { alive (null before it is known), delay, fails, at (ms), nextAt (ms) }: the one-by-one tests ("Node tests" in docs/design/vpn-engine-core.md)
+    nodeTargets: [], // [{ name, url }] the nodes of the last look at the controller
+    nodeLookAt: null, // the last look at the controller's list of proxies
+    nodeJob: null, // the node tests running now (a promise)
+    nodesAt: null, // when the last node tests finished
+    lastPushAt: null, // the last push of vpn-nodes, for the debounce
+    pushTimer: null, // the follow-up push that waits for the debounce
     testedAt: null,
-    sent: null, // { groups, at }: the choice last pushed
+    sent: null, // { groups, dead, at }: the choice and the dead nodes last pushed
     busy: false,
     interval: null,
-    warmUntil: 0, // a warm run lasts until then
-    warmSha: null, // the profile of the last warm run, and when it started
-    warmAt: 0,
     fileCache: new Map(), // path -> { stamp, sha256 }
     filesSig: null, // the list last told to the phones (names and hashes), and when
     filesSentAt: 0,
@@ -260,7 +318,6 @@ function createVpnCore({
     if (!state.run && !state.busy) kick(() => { tick().catch(() => {}); });
   }
   const phoneOn = () => state.phoneSeenAt !== null && now() - state.phoneSeenAt < LIMITS.phoneOnMs;
-  const phoneWanted = () => state.phoneSeenAt !== null && now() - state.phoneSeenAt < LIMITS.stopAfterMs;
 
   // ---- The twin process ----
   function writePid(pid, folder) {
@@ -385,6 +442,7 @@ function createVpnCore({
     state.proxyError = null; // a new start is `starting` again; its own failure sets the error again
     state.groups = groups;
     state.lastTested = new Map();
+    state.nodeTargets = []; state.nodeLookAt = null; // the nodes are looked at again; what is known of them stays (a restart does not make dead nodes look alive)
     if (run.pid) writePid(run.pid, runHome);
     if (proxyPort) followUp(run);
   }
@@ -480,7 +538,7 @@ function createVpnCore({
   async function testRound(run) {
     let tested = false;
     for (const group of state.groups) {
-      if (state.run !== run || !phoneOn()) return;
+      if (state.run !== run) return;
       const last = state.lastTested.get(group.name);
       if (last !== undefined && now() - last < group.interval * 1000) continue;
       state.lastTested.set(group.name, now());
@@ -494,13 +552,64 @@ function createVpnCore({
     push();
   }
 
+  // ---- The nodes, one by one ----
+  const deadNames = () => [...state.nodes].filter(([, node]) => node.alive === false).map(([name]) => name).sort();
+
+  // One test of one node: its delay in ms, or null when it did not answer (or the controller did not).
+  async function testNode(run, node) {
+    const call = await controller(run, 'GET', `/proxies/${enc(node.name)}/delay?url=${enc(node.url)}&timeout=${LIMITS.nodeTimeoutMs}`, { timeoutMs: LIMITS.nodeTimeoutMs + 5000 });
+    if (!call || call.status !== 200 || !call.json || typeof call.json !== 'object') return null;
+    const delay = Number(call.json.delay);
+    return Number.isFinite(delay) && delay > 0 ? Math.round(delay) : null;
+  }
+
+  // The nodes that are due now (all of them once a round), tested with at most nodeParallel at the same time; then the push when the dead nodes changed.
+  async function runNodeTests(run) {
+    state.nodeLookAt = now();
+    const look = await controller(run, 'GET', '/proxies', { timeoutMs: 10_000 });
+    if (!look || look.status !== 200 || state.run !== run) return;
+    state.nodeTargets = nodesToTest(look.json, state.groups);
+    const names = new Set(state.nodeTargets.map(node => node.name));
+    for (const name of [...state.nodes.keys()]) if (!names.has(name)) state.nodes.delete(name); // a node that left the profile
+    const due = state.nodeTargets.filter(node => { const known = state.nodes.get(node.name); return !known || known.nextAt <= now(); });
+    if (!due.length) return;
+    let index = 0;
+    const worker = async () => {
+      while (index < due.length && state.run === run) {
+        const node = due[index]; index += 1;
+        const delay = await testNode(run, node);
+        if (state.run !== run) return;
+        const next = nextNodeState(state.nodes.get(node.name), delay, now());
+        state.nodes.set(node.name, next);
+        if (delay === null && next.alive !== false) later(() => { tick().catch(() => {}); }, LIMITS.nodeRetryMs); // the retry of a first failure comes at 10 s, not at the next tick
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(LIMITS.nodeParallel, due.length) }, worker));
+    if (state.run !== run) return;
+    state.nodesAt = now();
+    push();
+  }
+
+  // Starts the node tests when some node is due and none run; does not wait for them (a round of many nodes takes most of a minute).
+  function startNodeTests(run) {
+    if (state.nodeJob) return;
+    const due = state.nodeTargets.length ? state.nodeTargets.some(node => { const known = state.nodes.get(node.name); return !known || known.nextAt <= now(); }) : (state.nodeLookAt === null || now() - state.nodeLookAt >= LIMITS.nodeRoundMs); // no list yet: look at once, then every round
+    if (!due) return;
+    state.nodeJob = runNodeTests(run).catch(error => log.warn(`VPN core: ${error && error.message}`)).then(() => { state.nodeJob = null; });
+  }
+
   function push() {
-    const decision = decidePush({ current: state.current, sent: state.sent, alive: state.alive, now: now() });
-    if (!decision.push) return decision;
+    const dead = deadNames();
+    const decision = decideNodePush({ current: state.current, sent: state.sent, alive: state.alive, dead, now: now(), lastPushAt: state.lastPushAt });
+    if (!decision.push) {
+      if (decision.waitMs && !state.pushTimer) state.pushTimer = later(() => { state.pushTimer = null; push(); }, decision.waitMs);
+      return decision;
+    }
     const at = now();
     const groups = { ...state.current };
-    state.sent = { groups, at };
-    const data = { groups, at: new Date(at).toISOString() };
+    state.sent = { groups, dead, at };
+    state.lastPushAt = at;
+    const data = { groups, dead, at: new Date(at).toISOString() };
     const fits = Buffer.byteLength(JSON.stringify(data), 'utf8') <= LIMITS.dataMaxBytes;
     const name = ownerNow();
     if (name) {
@@ -514,18 +623,6 @@ function createVpnCore({
     if (state.busy) return;
     state.busy = true;
     try { await step(); } finally { state.busy = false; settleModes(syncProxy()); }
-  }
-
-  // A warm run: after a profile change and once a day, the twin runs for LIMITS.warmMs without a phone, so the provider files and geo databases are
-  // fresh when a phone asks; only while a phone's VPN was seen within LIMITS.warmPhoneMs (an engine without a phone downloads nothing).
-  function warmWanted(copy) {
-    if (now() < state.warmUntil) return true;
-    if (state.phoneSeenAt === null || now() - state.phoneSeenAt >= LIMITS.warmPhoneMs) return false;
-    if (state.warmSha === contentOf(copy) && now() - state.warmAt < LIMITS.warmEveryMs) return false;
-    state.warmSha = contentOf(copy);
-    state.warmAt = now();
-    state.warmUntil = now() + LIMITS.warmMs;
-    return true;
   }
 
   // The provider files and geo databases in the twin's folder (services/vpn-core-files.js), for the routes vpn-files and vpn-file.
@@ -561,9 +658,7 @@ function createVpnCore({
       Promise.resolve().then(() => ensureProfile(id)).then(done => { if (done) kick(() => { tick().catch(() => {}); }); }, () => {});
     }
     if (otherProxy) { try { otherProxy.refresh().catch(() => {}); } catch { /* the look is optional */ } }
-    // A run for a phone counts as a warm run of its profile (its downloads are fresh).
-    if (twinOn && phoneWanted() && state.run && state.run.ready && state.run.profileId === DEFAULT_SUBSCRIPTION) { state.warmSha = contentOf(copy); state.warmAt = now(); }
-    if (!(twinOn && (phoneWanted() || warmWanted(copy))) && !proxyOn) {
+    if (!twinOn && !proxyOn) {
       if (state.run) stopTwin();
       return;
     }
@@ -573,7 +668,8 @@ function createVpnCore({
       if (proxyOn && state.stopping && !state.stopping.exited) return;
       // The program first: downloaded on demand (its status says how far), checked once per process.
       if (!(await binary.ready())) {
-        const download = binary.ensure();
+        // Only an engine that saw a phone's VPN (or whose proxy is on) fetches the program.
+        const download = proxyOn || state.phoneSeenAt !== null ? binary.ensure() : null;
         if (proxyOn && download && typeof download.then === 'function') download.then(() => kick(() => { tick().catch(() => {}); }), () => {});
         return;
       }
@@ -602,7 +698,7 @@ function createVpnCore({
     if ((!run.ready || (run.proxyPort && !run.proxyReady)) && !(await waitReady(run))) return;
     if (run.proxyPort) await watchProxy(run);
     if (state.run !== run) return;
-    if (phoneOn() && twinOn) await testRound(run);
+    if (twinOn) { await testRound(run); if (state.run === run) startNodeTests(run); }
     checkFiles();
   }
 
@@ -775,7 +871,20 @@ function createVpnCore({
   // Whether the engine tests the nodes for the phone now: the switch on, this engine serves the apps, mihomo exists for its system, a profile exists.
   const testing = () => Boolean(servesNow() && enabledNow() && binary.supported && (profileNow() || {}).text && !separate());
 
-  // GET /api/android-app/vpn-nodes: { enabled, testing, groups, at, tested_ago_s }. `at`: when the choice in `groups` was made (ISO), null before the first.
+  // The nodes whose state is known: { name: { alive, delay } } (a node with one failure so far and no earlier answer is not in it).
+  function nodeStates() {
+    const out = {};
+    for (const [name, node] of [...state.nodes].sort((a, b) => (a[0] < b[0] ? -1 : 1))) if (node.alive !== null) out[name] = { alive: node.alive, delay: node.alive ? node.delay : 0 };
+    return out;
+  }
+  const nodeCounts = () => {
+    const states = Object.values(nodeStates());
+    const alive = states.filter(node => node.alive).length;
+    return { total: states.length, alive, dead: states.length - alive };
+  };
+
+  // GET /api/android-app/vpn-nodes: { enabled, testing, groups, at, tested_ago_s, nodes: { name: { alive, delay } }, nodes_at }. `at`: when the choice in `groups` was
+  // made (ISO), null before the first; `nodes_at`: when the last node tests finished (ISO), null before the first.
   function nodes() {
     return {
       enabled: enabledNow(),
@@ -783,6 +892,8 @@ function createVpnCore({
       groups: { ...state.current },
       at: state.testedAt === null ? null : new Date(state.testedAt).toISOString(),
       tested_ago_s: state.testedAt === null ? null : Math.max(0, Math.round((now() - state.testedAt) / 1000)),
+      nodes: nodeStates(),
+      nodes_at: state.nodesAt === null ? null : new Date(state.nodesAt).toISOString(),
     };
   }
 
@@ -805,7 +916,11 @@ function createVpnCore({
       twin,
       phone_vpn_on: phoneOn(),
       error: state.error ? state.error.message : null,
-      nodes: nodes(),
+      // The route's answer without the node list, with the counts; `at` is the time of the last finished node tests (the choice's time is `groups_at`).
+      nodes: (() => {
+        const { nodes: _list, nodes_at: roundAt, at: groupsAt, ...rest } = nodes();
+        return { ...rest, groups_at: groupsAt, ...nodeCounts(), at: roundAt };
+      })(),
       files: files().length,
       host_proxy: (() => { try { return hostProxy() || null; } catch { return null; } })(),
       proxy: proxyStatus(),
@@ -815,7 +930,7 @@ function createVpnCore({
   // One file of the list by its name, with its full path; null for any other name.
   const file = name => (typeof name === 'string' && name ? fileOf({ home, files: files(), name }) : null);
 
-  return { start, stop, shutdownSync, tick, setProxyEnabled, setProxyMode, setProxy, proxyStatus, phoneVpn, nodes, pollInfo, status, testing, decidePush, files, file, get state() { return state; }, paths: { home, configPath, pidPath } };
+  return { start, stop, shutdownSync, tick, setProxyEnabled, setProxyMode, setProxy, proxyStatus, phoneVpn, nodes, pollInfo, status, testing, decidePush, decideNodePush, nodesIdle: () => state.nodeJob || Promise.resolve(), files, file, get state() { return state; }, paths: { home, configPath, pidPath } };
 }
 
 // ---- The engine's own instance ----
@@ -870,4 +985,4 @@ function sharedVpnCore() {
 }
 const setSharedVpnCore = value => { shared = value; };
 
-module.exports = { createVpnCore, sharedVpnCore, setSharedVpnCore, decidePush, controllerCall, LIMITS, FILES };
+module.exports = { createVpnCore, sharedVpnCore, setSharedVpnCore, decidePush, decideNodePush, nodesToTest, nextNodeState, controllerCall, LIMITS, FILES };

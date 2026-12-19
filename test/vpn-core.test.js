@@ -254,7 +254,8 @@ function harness({ enabled = true, serves = true, supported = true, profile = { 
   const emitted = [];
   const killed = [];
   const logs = [];
-  const world = { enabled, serves, profile, choice: { Auto: 'HK 01', Backup: 'JP 01', More: 'COMPATIBLE' }, alive: ['HK 01', 'JP 01'], version: true, calls: [] };
+  const laters = [];
+  const world = { enabled, serves, profile, choice: { Auto: 'HK 01', Backup: 'JP 01', More: 'COMPATIBLE' }, alive: ['HK 01', 'JP 01'], version: true, calls: [], proxies: null, nodeDelay: {} };
   const spawn = (binaryPath, args, options) => {
     const child = new EventEmitter();
     child.pid = 40000 + spawned.length;
@@ -272,6 +273,12 @@ function harness({ enabled = true, serves = true, supported = true, profile = { 
     if (delay) {
       const answer = Object.fromEntries(world.alive.map((name, index) => [name, 100 + index]));
       return { status: world.alive.length ? 200 : 504, json: world.alive.length ? answer : { message: 'all proxies timeout' } };
+    }
+    if (urlPath === '/proxies') return world.proxies ? { status: 200, json: { proxies: world.proxies } } : { status: 404, json: null };
+    const nodeDelay = /^\/proxies\/([^/?]+)\/delay\?/.exec(urlPath);
+    if (nodeDelay) {
+      const delay = world.nodeDelay[decodeURIComponent(nodeDelay[1])];
+      return delay ? { status: 200, json: { delay } } : { status: 504, json: { message: 'Timeout' } };
     }
     const proxy = /^\/proxies\/([^/?]+)$/.exec(urlPath);
     if (proxy) return { status: 200, json: { name: decodeURIComponent(proxy[1]), now: world.choice[decodeURIComponent(proxy[1])] } };
@@ -294,19 +301,18 @@ function harness({ enabled = true, serves = true, supported = true, profile = { 
     kill: (pid, signal) => killed.push([pid, signal]),
     log,
     kick: () => {},
+    later: (fn, ms) => { const timer = { fn, ms, done: false }; laters.push(timer); return timer; },
   });
   const advance = ms => { clock.now += ms; };
   const settle = () => new Promise(resolve => setImmediate(resolve));
-  return { core, dir, clock, advance, spawned, emitted, killed, logs, world, settle };
+  const runLaters = () => { for (const timer of laters.splice(0)) timer.fn(); };
+  return { core, dir, clock, advance, spawned, emitted, killed, logs, world, settle, laters, runLaters };
 }
 
-test('the lifecycle: a phone\'s VPN starts the twin, its tests push the choice once, and the twin stops 15 minutes after the last poll', async () => {
+test('the lifecycle: the twin runs all the time (no phone needed), its tests push the choice once, a phone only counts in the status', async () => {
   const h = harness();
   await h.core.tick();
-  assert.equal(h.spawned.length, 0, 'no phone, no twin');
-  h.core.phoneVpn();
-  await h.core.tick();
-  assert.equal(h.spawned.length, 1, 'a phone\'s VPN starts it');
+  assert.equal(h.spawned.length, 1, 'no phone needed: the twin starts by itself');
   const run = h.spawned[0];
   assert.deepEqual(run.args.slice(0, 2), ['-d', path.join(h.dir, 'home')]);
   assert.equal(run.mode, 0o600, 'the config holds node credentials: 0600');
@@ -314,12 +320,13 @@ test('the lifecycle: a phone\'s VPN starts the twin, its tests push the choice o
   assert.deepEqual(Object.keys(run.options.env).sort(), ['HOME', 'PATH'], 'a clean environment: no CLASH_* override of the engine reaches it');
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(h.dir, 'twin.pid'), 'utf8')), { pid: 40000, binary: path.join(h.dir, 'mihomo-1.19.34') });
   assert.equal(h.core.status().twin, 'starting');
+  assert.equal(h.core.status().phone_vpn_on, false);
 
   await h.core.tick(); // ready, and the first round tests every group
   assert.equal(h.core.status().twin, 'running');
   assert.deepEqual(h.world.calls.filter(call => call.startsWith('GET /group/')).map(call => call.split('?')[0]), ['GET /group/Auto/delay', 'GET /group/Backup/delay', 'GET /group/More/delay']);
   assert.ok(h.world.calls.includes(`GET /group/Auto/delay?url=${encodeURIComponent('http://test.example/204')}&timeout=5000`));
-  assert.deepEqual(h.emitted, [{ topic: 'vpn-nodes', owner: 'me', data: { groups: { Auto: 'HK 01', Backup: 'JP 01', More: 'COMPATIBLE' }, at: '2026-12-10T10:00:00.000Z' } }]);
+  assert.deepEqual(h.emitted, [{ topic: 'vpn-nodes', owner: 'me', data: { groups: { Auto: 'HK 01', Backup: 'JP 01', More: 'COMPATIBLE' }, dead: [], at: '2026-12-10T10:00:00.000Z' } }]);
   assert.deepEqual(h.core.nodes().groups, { Auto: 'HK 01', Backup: 'JP 01', More: 'COMPATIBLE' });
 
   // The next tick within the intervals tests nothing; Auto's 60 s come first.
@@ -328,37 +335,34 @@ test('the lifecycle: a phone\'s VPN starts the twin, its tests push the choice o
   await h.core.tick();
   assert.equal(h.world.calls.length, before, 'no group is due');
   h.advance(50_000);
-  h.core.phoneVpn();
   await h.core.tick();
-  assert.deepEqual(h.world.calls.slice(before).map(call => call.split('?')[0]), ['GET /group/Auto/delay', 'GET /proxies/Auto']);
+  assert.deepEqual(h.world.calls.slice(before).map(call => call.split('?')[0]).filter(call => call !== 'GET /proxies'), ['GET /group/Auto/delay', 'GET /proxies/Auto']);
   assert.equal(h.emitted.length, 1, 'the same choice again pushes nothing');
 
   // The choice changes while the old node still answers: not within 10 minutes of the last push.
   h.world.choice.Auto = 'JP 01';
   h.advance(60_000);
-  h.core.phoneVpn();
   await h.core.tick();
   assert.equal(h.emitted.length, 1);
   // The node sent before is dead now: pushed at once.
   h.world.alive = ['JP 01'];
   h.advance(60_000);
-  h.core.phoneVpn();
   await h.core.tick();
   assert.equal(h.emitted.length, 2);
   assert.equal(h.emitted[1].data.groups.Auto, 'JP 01');
   assert.equal(h.core.pollInfo().testing, true);
   assert.equal(h.core.pollInfo().tested_ago_s, 0);
 
-  // The phone goes quiet: tests stop after 10 minutes, the twin after 15.
-  const quietFrom = h.world.calls.length;
+  // A phone's VPN is only noted; hours without a phone stop nothing.
+  h.core.phoneVpn();
+  assert.equal(h.core.status().phone_vpn_on, true);
   h.advance(11 * 60_000);
-  await h.core.tick();
-  assert.equal(h.world.calls.length, quietFrom, 'a phone not seen for 10 minutes is off: no tests');
   assert.equal(h.core.status().phone_vpn_on, false);
-  assert.ok(h.core.state.run, 'the twin still runs');
-  h.advance(4 * 60_000);
+  h.advance(3 * 60 * 60_000);
   await h.core.tick();
-  assert.equal(h.core.state.run, null);
+  assert.ok(h.core.state.run, 'the twin still runs');
+  assert.deepEqual(run.child.killed, []);
+  h.core.stop();
   assert.deepEqual(run.child.killed, ['SIGTERM']);
   assert.ok(!fs.existsSync(path.join(h.dir, 'home', 'twin.yaml')), 'the config is removed with the twin');
   assert.ok(!fs.existsSync(path.join(h.dir, 'twin.pid')));
@@ -577,7 +581,9 @@ test('the routes: the status, the switch (a write needs X-Requested-With), the n
     assert.equal(status.body.enabled, true);
     assert.equal(status.body.core.state, 'ready');
     assert.equal(status.body.twin, 'off');
-    assert.deepEqual((await call('GET', '/api/android-app/vpn-nodes')).body, { enabled: true, testing: true, groups: {}, at: null, tested_ago_s: null });
+    assert.deepEqual((await call('GET', '/api/android-app/vpn-nodes')).body, { enabled: true, testing: true, groups: {}, at: null, tested_ago_s: null, nodes: {}, nodes_at: null });
+    assert.deepEqual(status.body.nodes.total, 0);
+    assert.equal(status.body.nodes.at, null);
     assert.equal((await call('PUT', '/api/android-app/vpn-engine-core', { enabled: false })).status, 403, 'a write without X-Requested-With is refused');
     const off = await call('POST', '/api/android-app/vpn-engine-core', { enabled: false }, { 'X-Requested-With': 'XMLHttpRequest' });
     assert.equal(off.status, 200);
@@ -735,7 +741,7 @@ test('files: the http providers and geo databases that exist in the twin\'s fold
   assert.deepEqual(h.core.files(), [], 'the switch off: nothing is offered');
 });
 
-test('files: a changed list is told as vpn-files (no data), at most every 10 minutes; warm runs keep the downloads fresh without a phone', async () => {
+test('files: a changed list is told as vpn-files (no data), at most every 10 minutes', async () => {
   const h = harness({ profile: { text: FILES_PROFILE, sha256: 'f1' } });
   const home = path.join(h.dir, 'home');
   fs.mkdirSync(path.join(home, 'providers'), { recursive: true });
@@ -761,27 +767,6 @@ test('files: a changed list is told as vpn-files (no data), at most every 10 min
   await h.core.tick();
   assert.equal(filesEvents().length, 2);
 
-  // The phone goes away: the twin stops after 15 minutes; a new profile brings a warm run of 5 minutes without a phone.
-  h.advance(16 * 60 * 1000);
-  await h.core.tick();
-  assert.equal(h.core.status().twin, 'off');
-  const spawned = h.spawned.length;
-  h.world.profile = { text: `${FILES_PROFILE}# changed\n`, sha256: 'f2' };
-  await h.core.tick();
-  assert.equal(h.spawned.length, spawned + 1, 'a warm run after the profile changed');
-  h.advance(6 * 60 * 1000);
-  await h.core.tick();
-  assert.equal(h.core.status().twin, 'off', 'the warm run ends after 5 minutes');
-  h.advance(60 * 60 * 1000);
-  await h.core.tick();
-  assert.equal(h.core.status().twin, 'off', 'not again within a day');
-  h.advance(24 * 60 * 60 * 1000);
-  await h.core.tick();
-  assert.equal(h.spawned.length, spawned + 2, 'once a day');
-  h.core.stop();
-  h.advance(8 * 24 * 60 * 60 * 1000);
-  await h.core.tick();
-  assert.equal(h.spawned.length, spawned + 2, 'no phone for 7 days: no warm run');
   h.core.stop();
 });
 

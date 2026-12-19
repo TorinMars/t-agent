@@ -198,7 +198,7 @@ test('the real twin: download, delay tests and choice, provider files, no inboun
   for (const line of [...logs, JSON.stringify(core.status()), ...run.output]) assert.ok(!line.includes(password), 'no node password in any log or status');
   note(`the twin's own output (kept in memory): ${run.output.length} lines${run.output.length ? `, last: ${run.output[run.output.length - 1]}` : ''}`);
 
-  // The engine proxy ("The engine proxy" in docs/design/vpn-engine-core.md): the same program, the switch on, no phone. The state goes to `ready`, the
+  // The engine proxy ("The engine proxy" in docs/design/vpn-engine-proxy.md): the same program, the switch on, no phone. The state goes to `ready`, the
   // mixed-port listens on 127.0.0.1 only, and an HTTP request through it reaches the local server (the profile's rule sends 127.0.0.0/8 DIRECT).
   const { memoryProxySetting } = require('../services/vpn-core-proxy-setting');
   const proxyLog = [];

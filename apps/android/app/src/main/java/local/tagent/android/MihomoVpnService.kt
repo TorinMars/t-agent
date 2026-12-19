@@ -20,6 +20,7 @@ import local.tagent.android.core.SelfRoute
 import local.tagent.android.core.StateNotices
 import local.tagent.android.core.VpnApps
 import local.tagent.android.core.VpnConfig
+import local.tagent.android.core.VpnLogEvents
 import local.tagent.android.core.VpnConfigException
 import local.tagent.android.core.EngineNodes
 import local.tagent.android.core.VpnReload
@@ -365,6 +366,7 @@ class MihomoVpnService : VpnService() {
             VpnRuntime.captureProblem = Words.captureError(this, answer)
         }
         VpnRuntime.set(VpnRuntime.Status.ON, null, port, secret)
+        VpnLog.upload(this, force = true)
         stoppedNotice(null)
         VpnRestorer.clearAsk(this)
         restoring?.let { PowerCounters.count(it.counter) }
@@ -563,6 +565,7 @@ class MihomoVpnService : VpnService() {
 
     private fun stopAll(problem: String?) {
         epoch++
+        logStop(if (problem != null) "error" else "off")
         VpnRuntime.engineTests = false
         VpnRuntime.engineReverted = false
         VpnRuntime.set(VpnRuntime.Status.STOPPING)
@@ -572,11 +575,21 @@ class MihomoVpnService : VpnService() {
         leaveRow()
     }
 
+    /** The VPN log ([VpnLog]): the run that ends now, with how long it ran, and the events sent while the network is still there. */
+    private fun logStop(reason: String) {
+        if (VpnRuntime.status == VpnRuntime.Status.OFF) return
+        val now = System.currentTimeMillis()
+        val runS = if (VpnRuntime.status == VpnRuntime.Status.ON && VpnRuntime.startedMs > 0) ((now - VpnRuntime.startedMs) / 1000).coerceAtLeast(0L) else 0L
+        VpnLog.record(this, VpnLogEvents.stop(now, reason, runS))
+        VpnLog.upload(this, force = true)
+    }
+
     /** A start failed: the wish stays ([VpnRestore.Event.STOPPED_WITH_ERROR]); a restore that failed without a network tries once more when one appears. */
     private fun fail(message: String) {
         epoch++
         val restore = restoring
         restoring = null
+        logStop("start-failed")
         stopCore()
         VpnRuntime.set(VpnRuntime.Status.OFF, message)
         stoppedNotice(message)

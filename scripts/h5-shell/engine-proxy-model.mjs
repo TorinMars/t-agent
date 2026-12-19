@@ -1,6 +1,6 @@
 // The Engine proxy app, as pure functions (no React, no fetch): what the engine answers, the line under the switch and how often the page asks again ("Engine proxy" in
 // docs/design/apps-and-navigation.md). The route is the twin status of the VPN core on the engine the page is open on: GET /api/vpn/engine-core answers `proxy`, PUT
-// /api/vpn/engine-core { proxy_enabled, proxy_mode, force } answers the same status. The three modes ("The three modes" in docs/design/vpn-engine-core.md): this engine and its
+// /api/vpn/engine-core { proxy_enabled, proxy_mode, force } answers the same status. The three modes ("The three modes" in docs/design/vpn-engine-proxy.md): this engine and its
 // terminals only (`process`), the network proxy settings of the computer (`system`), a virtual network device that carries all traffic (`tun`, the computer's "VPN" mode).
 
 export const ENGINE_CORE_URL = '/api/vpn/engine-core';

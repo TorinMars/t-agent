@@ -1,12 +1,12 @@
 'use strict';
-// The setting of the engine proxy ("The engine proxy" in docs/design/vpn-engine-core.md): system_state `vpn_engine_proxy_v1` = { enabled, port, mode?, subscription? }. It is
+// The setting of the engine proxy ("The engine proxy" in docs/design/vpn-engine-proxy.md): system_state `vpn_engine_proxy_v1` = { enabled, port, mode?, subscription? }. It is
 // device scope (lib/server-state-keys.js): it describes this computer's network, so each engine has its own. No row is the default: off, port not chosen.
 // `port` is the port the proxy listens on at 127.0.0.1; null means the default (DEFAULT_PORT) is tried first, and a different one is stored when the
 // default was busy.
 const STATE_KEY = 'vpn_engine_proxy_v1';
 // Never 7890 or 7897: those are the mixed ports of Clash apps (lib/local-proxy.js).
 const DEFAULT_PORT = 17890;
-// How the computer uses the proxy ("The three modes" in docs/design/vpn-engine-core.md): only this engine's process and its terminals ('process', the
+// How the computer uses the proxy ("The three modes" in docs/design/vpn-engine-proxy.md): only this engine's process and its terminals ('process', the
 // default and the meaning of a missing mode), the computer's network proxy settings ('system'), or a tunnel device through which all traffic goes ('tun').
 const MODES = Object.freeze(['process', 'system', 'tun']);
 const validMode = value => MODES.includes(value);

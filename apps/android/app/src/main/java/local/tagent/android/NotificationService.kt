@@ -29,6 +29,7 @@ import local.tagent.android.core.NotifyPolicy
 import local.tagent.android.core.PollAnswer
 import local.tagent.android.core.PollEnd
 import local.tagent.android.core.PollEnds
+import local.tagent.android.core.VpnLogEvents
 import local.tagent.android.core.PollFailure
 import local.tagent.android.core.PollOutcome
 import local.tagent.android.core.UnreachableReason
@@ -344,6 +345,7 @@ class NotificationService : Service() {
             if (networkChanged) {
                 networkChanged = false
                 learn(asked, elapsed, PollWait.Outcome.NETWORK_CHANGED, PollEnd.NETWORK)
+                VpnLog.record(this, VpnLogEvents.net(System.currentTimeMillis(), VpnLogEvents.netType(networkKey))) // the VPN log: the type only, no name and no address
                 continue
             }
 

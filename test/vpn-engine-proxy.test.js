@@ -1,4 +1,4 @@
-// The engine proxy of the VPN core ("The engine proxy" in docs/design/vpn-engine-core.md): the config with the mixed-port, the states of the proxy with a
+// The engine proxy of the VPN core ("The engine proxy" in docs/design/vpn-engine-proxy.md): the config with the mixed-port, the states of the proxy with a
 // fake clock and a fake process (off, starting, ready, failed, no_profile, unsupported, a busy port), the traffic that follows the state, the setting and
 // the routes of the page. Made-up profiles and temporary folders only; no real core is started (that is test/vpn-core-real.test.js, opt-in).
 const test = require('node:test');

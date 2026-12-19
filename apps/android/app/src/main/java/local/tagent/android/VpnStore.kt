@@ -83,6 +83,23 @@ class VpnStore(context: Context) {
         get() = prefs.getBoolean(DETAILED_LOG, false)
         set(value) = prefs.putBoolean(DETAILED_LOG, value)
 
+    /**
+     * The picks of select groups the app switched because their node was dead ("Node tests" in docs/design/vpn-engine-core.md): per profile content (a text
+     * that carries the profile's key), so a changed profile starts clean. Per phone: it describes this phone's core and what its person had chosen there.
+     */
+    var selectPicks: Map<String, local.tagent.android.core.SelectFailover.Pick>
+        get() = local.tagent.android.core.SelectFailover.decodePicks(prefs.getString(SELECT_PICKS), local.tagent.android.core.SelectFailover.profileKey(profile))
+        set(value) = if (value.isEmpty()) prefs.remove(SELECT_PICKS) else prefs.putString(SELECT_PICKS, local.tagent.android.core.SelectFailover.encodePicks(local.tagent.android.core.SelectFailover.profileKey(profile), value))
+
+    /**
+     * "Let the engine choose nodes" on the VPN screen: on (the default) = the url-test and fallback groups are select groups the main engine chooses for, off = the
+     * profile's own groups and the phone's own tests. Per phone, like the mode Rule/Global/Direct: it describes how this phone runs its core, not what the person
+     * does, so it is not synced. A run still starts in self mode when the engine gives no fresh answer ([EngineNodes.useEngine]).
+     */
+    var engineChooses: Boolean
+        get() = prefs.getBoolean(ENGINE_CHOOSES, true)
+        set(value) = prefs.putBoolean(ENGINE_CHOOSES, value)
+
     var corePid: Int
         get() = pidFile.takeIf { it.isFile }?.readText()?.trim()?.toIntOrNull() ?: 0
         set(value) { if (value > 0) pidFile.writeText(value.toString()) else pidFile.delete() }
@@ -111,6 +128,8 @@ class VpnStore(context: Context) {
         const val BASE = "base"
         const val SELF_OUTSIDE = "self_outside_version"
         const val DETAILED_LOG = "detailed_log"
+        const val SELECT_PICKS = "select_picks"
+        const val ENGINE_CHOOSES = "engine_chooses"
         const val WANTED = "wanted_on"
         const val RESTARTS = "restart_times"
     }

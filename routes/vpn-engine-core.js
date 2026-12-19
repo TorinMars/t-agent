@@ -18,6 +18,15 @@
 //   createVpnNodesRouter, mounted at /api/android-app/vpn-nodes:
 //     GET  /   { enabled, testing, groups: { group: proxy }, at, tested_ago_s }: the choice of the engine's last test, for a VPN start and an event
 //              without data. Asking counts the phone's VPN as on (services/vpn-core.js phoneVpn), so the twin starts with it.
+//   createVpnInUseRouter, mounted at /api/android-app/vpn-in-use:
+//     POST /   { nodes: [name] } (at most 64 names of at most 200 characters; 204): the leaf nodes the phone's core uses now. The engine pushes at once only
+//              when one of them dies ("Node tests" in docs/design/vpn-engine-core.md). Needs X-Requested-With like the app's other writes.
+//   createVpnNodeFailedRouter, mounted at /api/android-app/vpn-node-failed:
+//     POST /   { node } (a name of at most 200 characters; 202, 429 over 10 a minute per phone): the phone's core could not dial through the node. The engine tests it
+//              at once; "Node tests" in docs/design/vpn-engine-core.md. Needs X-Requested-With like the app's other writes.
+//   createVpnTestNowRouter, mounted at /api/android-app/vpn-test-now:
+//     POST /   (no body): a full node round and the group tests at once; answers like GET vpn-nodes plus `fresh` (200), or 202 { running: true } when the round
+//              did not end within 20 s, and 200 with `fresh: false` inside the 30 s after the last forced round. Needs X-Requested-With.
 const express = require('express');
 const { VpnError } = require('../services/vpn');
 
@@ -86,6 +95,69 @@ function createVpnNodesRouter({ core = defaultCore, requireAuth = require('../mi
   return router;
 }
 
+function createVpnInUseRouter({ core = defaultCore, requireAuth = require('../middleware/auth'), clientOrigin = require('../middleware/client-origin') } = {}) {
+  const router = express.Router();
+  router.use(clientOrigin, requireAuth, express.json({ limit: '32kb' }));
+  router.post('/', (req, res) => {
+    try {
+      const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+      const key = req.session && req.session.user ? req.session.user.login : 'phone';
+      const device = typeof body.device === 'string' ? body.device.slice(0, 64) : '';
+      if (!resolve(core).setInUse(`${key}\u0000${device}`, body.nodes)) {
+        return res.status(400).set('Cache-Control', 'no-store').json({ error: 'VPN_IN_USE_INVALID', message: 'nodes must be a list of at most 64 names of at most 200 characters' });
+      }
+      return res.status(204).set('Cache-Control', 'no-store').end();
+    } catch (error) { return sendError(res, error); }
+  });
+  router.use((error, req, res, next) => {
+    if (error && error.type) return res.status(400).json({ error: 'VPN_IN_USE_INVALID', message: 'Invalid JSON body' });
+    return next(error);
+  });
+  return router;
+}
+
+function createVpnNodeFailedRouter({ core = defaultCore, requireAuth = require('../middleware/auth'), clientOrigin = require('../middleware/client-origin'), now = Date.now, perMinute = 10 } = {}) {
+  const router = express.Router();
+  const seen = new Map(); // phone key -> [ms] of the reports in the last minute (memory only)
+  router.use(clientOrigin, requireAuth, express.json({ limit: '4kb' }));
+  router.post('/', (req, res) => {
+    try {
+      const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+      const key = `${req.session && req.session.user ? req.session.user.login : 'phone'}\u0000${typeof body.device === 'string' ? body.device.slice(0, 64) : ''}`;
+      if (typeof body.node !== 'string' || !body.node || body.node.length > 200) {
+        return res.status(400).set('Cache-Control', 'no-store').json({ error: 'VPN_NODE_FAILED_INVALID', message: 'node must be a node name of at most 200 characters' });
+      }
+      const t = now();
+      const recent = (seen.get(key) || []).filter(at => t - at < 60_000);
+      if (recent.length >= perMinute) {
+        seen.set(key, recent);
+        return res.status(429).set('Cache-Control', 'no-store').json({ error: 'VPN_NODE_FAILED_RATE', message: 'Too many reports in a minute' });
+      }
+      recent.push(t);
+      seen.set(key, recent);
+      for (const [other, list] of seen) if (!list.some(at => t - at < 60_000)) seen.delete(other);
+      Promise.resolve(resolve(core).nodeFailed(body.node)).catch(() => {}); // the test takes seconds: answered at once
+      return res.status(202).set('Cache-Control', 'no-store').end();
+    } catch (error) { return sendError(res, error); }
+  });
+  router.use((error, req, res, next) => {
+    if (error && error.type) return res.status(400).json({ error: 'VPN_NODE_FAILED_INVALID', message: 'Invalid JSON body' });
+    return next(error);
+  });
+  return router;
+}
+
+function createVpnTestNowRouter({ core = defaultCore, requireAuth = require('../middleware/auth'), clientOrigin = require('../middleware/client-origin') } = {}) {
+  const router = express.Router();
+  router.use(clientOrigin, requireAuth);
+  router.post('/', (req, res) => {
+    Promise.resolve().then(() => { const twin = resolve(core); twin.phoneVpn(); return twin.testNow(); }).then(answer => {
+      res.status(answer && answer.running ? 202 : 200).set('Cache-Control', 'no-store').json(answer);
+    }).catch(error => sendError(res, error));
+  });
+  return router;
+}
+
 // GET /api/android-app/vpn-files: { files: [{ name, kind, key, sha256, size }] }, the provider files and geo databases of the twin's folder.
 function createVpnFilesRouter({ core = defaultCore, requireAuth = require('../middleware/auth'), clientOrigin = require('../middleware/client-origin') } = {}) {
   const router = express.Router();
@@ -118,4 +190,4 @@ function createVpnPageEngineCoreRouter(options = {}) {
   return createVpnEngineCoreRouter(options);
 }
 
-module.exports = { createVpnPageEngineCoreRouter, createVpnEngineCoreRouter, createVpnNodesRouter, createVpnFilesRouter, createVpnFileRouter };
+module.exports = { createVpnPageEngineCoreRouter, createVpnEngineCoreRouter, createVpnNodesRouter, createVpnInUseRouter, createVpnNodeFailedRouter, createVpnTestNowRouter, createVpnFilesRouter, createVpnFileRouter };

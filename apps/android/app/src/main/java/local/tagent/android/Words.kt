@@ -15,6 +15,7 @@ import local.tagent.android.core.Notices
 import local.tagent.android.core.PairingError
 import local.tagent.android.core.PickOutcome
 import local.tagent.android.core.PickReport
+import local.tagent.android.core.SelectFailover
 import local.tagent.android.core.PlaylistImportException
 import local.tagent.android.core.SkipRulesTransfer
 import local.tagent.android.core.UnreachableLine
@@ -123,10 +124,27 @@ object Words {
         return context.getString(R.string.vpn_engine_tested, ago(context, EngineNodes.ago(tested.agoMs)), engineName, all)
     }
 
+    fun nodeHealth(context: Context, counts: SelectFailover.Counts, agoMs: Long): String =
+        context.getString(R.string.vpn_engine_health_value, counts.working, counts.dead, ago(context, EngineNodes.ago(agoMs)))
+
+    /** "GPT: switched from A to B (A not reachable from the engine)", or the return to the person's pick. */
+    fun selectSwitch(context: Context, switch: SelectFailover.Switch, phoneFailed: Boolean = false): String =
+        if (switch.back) context.getString(R.string.vpn_engine_switch_back, switch.group, switch.to, switch.from)
+        else context.getString(if (phoneFailed) R.string.vpn_engine_switch_failed else R.string.vpn_engine_switch_dead, switch.group, switch.from, switch.to)
+
+    /** The hint of a run in engine mode ([EngineMode.hint]): "T01 not reachable for 3 min: nodes are not being tested. Turn off ..."; [minutes] since the cause began. */
+    fun engineHint(context: Context, reason: local.tagent.android.core.EngineMode.Reason, engine: String, minutes: Long): String = context.getString(
+        when (reason) {
+            local.tagent.android.core.EngineMode.Reason.UNREACHABLE -> R.string.vpn_engine_hint_unreachable
+            local.tagent.android.core.EngineMode.Reason.STALE -> R.string.vpn_engine_hint_stale
+        },
+        engine, minutes.toInt(),
+    )
+
     fun phoneLine(context: Context, line: EngineNodes.PhoneLine): String = context.getString(
         when (line) {
-            EngineNodes.PhoneLine.STALE -> R.string.vpn_engine_phone_stale
             EngineNodes.PhoneLine.STARTING_POINT -> R.string.vpn_engine_starting_point
+            EngineNodes.PhoneLine.CHOICE_OFF -> R.string.vpn_engine_phone_choice_off
             EngineNodes.PhoneLine.SWITCH_OFF -> R.string.vpn_engine_phone_switch_off
             EngineNodes.PhoneLine.NOT_ASKED -> R.string.vpn_engine_phone_not_asked
         },

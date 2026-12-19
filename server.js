@@ -173,6 +173,8 @@ app.use('/api/tcli', require('./routes/tcli-prototype').createPrototypeRelayRout
 // The mail relay (routes/tcli-mail.js, `tcli mail` in a T-Agent terminal): same credential and this-machine rule; behind the gate it is the page's own mail router
 // without the account management, over the same backend as /api/mail below (services/mail-home.js: on the main engine, or through it), reads its own bodies.
 app.use('/api/tcli', require('./routes/tcli-mail').createMailRelayRouter({ getBackend: () => require('./services/mail-home').getMailBackend() }));
+// The VPN log relay (routes/vpn-log.js, `tcli vpn` in a T-Agent terminal): same credential and this-machine rule; reads the log of the main engine.
+app.use('/api/tcli', require('./routes/vpn-log').createVpnLogRelayRouter());
 // The link relay (routes/open-link.js): a web link a program in a T-Agent terminal opens (the open / xdg-open / $BROWSER shims) goes to the page
 // that shows that terminal; same credential and this-machine rule.
 app.use('/api/tcli', require('./routes/open-link').createOpenLinkRelayRouter());
@@ -325,6 +327,8 @@ app.use('/api/android-app/skip-rules', require('./routes/android-skip-rules').cr
 // The subscription of the Android app's VPN: the page's card (routes/vpn.js). The profile route is mounted before the login gate above.
 // The engine proxy's status and switch for the page (docs/design/vpn-engine-core.md "The engine proxy"); before the router of /api/vpn below.
 app.use('/api/vpn/engine-core', require('./routes/vpn-engine-core').createVpnPageEngineCoreRouter());
+// The VPN log (services/vpn-log.js, "The VPN log" in docs/design/vpn-engine-core.md): read for the page; before the router of /api/vpn.
+app.use('/api/vpn/log', require('./routes/vpn-log').createVpnLogReadRouter());
 app.use('/api/vpn', require('./routes/vpn').createVpnRouter());
 // The apps the Android app's VPN carries, read and set by the phone (routes/vpn.js); the same cookie as the rule files.
 app.use('/api/android-app/vpn-apps', require('./routes/vpn').createVpnAppsRouter());
@@ -338,6 +342,7 @@ app.use('/api/android-app/vpn-nodes', require('./routes/vpn-engine-core').create
 app.use('/api/android-app/vpn-in-use', require('./routes/vpn-engine-core').createVpnInUseRouter());
 app.use('/api/android-app/vpn-node-failed', require('./routes/vpn-engine-core').createVpnNodeFailedRouter());
 app.use('/api/android-app/vpn-test-now', require('./routes/vpn-engine-core').createVpnTestNowRouter());
+app.use('/api/android-app/vpn-log', require('./routes/vpn-log').createVpnLogUploadRouter());
 app.use('/api/android-app/vpn-files', require('./routes/vpn-engine-core').createVpnFilesRouter());
 app.use('/api/android-app/vpn-file', require('./routes/vpn-engine-core').createVpnFileRouter());
 app.use('/api/browser-workflows', require('./routes/browser-workflows').createBrowserWorkflowsRouter({ bridge: () => browserBridge, recordings: () => browserRecordings }));

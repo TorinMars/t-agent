@@ -127,6 +127,8 @@ The config is `vpn-core/home/twin.yaml` (0600), removed when the twin stops. mih
 | `POST /api/android-app/vpn-in-use` | `{ nodes: [name] }` (at most 64 names of at most 200 characters): the leaf nodes this phone's core uses now; 204, or 400 for an invalid list. Needs `X-Requested-With`. |
 | `POST /api/android-app/vpn-node-failed` | `{ node }` (at most 200 characters): a dial through `node` failed on this phone; the engine tests it at once, outside the 60 s round; 202, or 429 over 10 a minute per phone. Needs `X-Requested-With`. |
 | `POST /api/android-app/vpn-test-now` | a full node round and the group tests at once; answers like the plain `GET` plus `fresh: true\|false` (200), or `{ running: true }` (202) when the round did not end within 20 s — its result then goes out by the normal push rules. At most one forced round per 30 s per engine; inside that window the latest result is answered at once with `fresh: false`. Needs `X-Requested-With`. |
+| `POST /api/android-app/vpn-log` | `{ events: [{ t, kind, ...fields }] }` (at most 500 events and 256 KB): the phone's own events for the VPN log ("The VPN log" below); every event is checked, unknown kinds and wrong types are rejected one by one, unknown fields are dropped; `{ accepted, rejected }` (200), 400 for a body that is not a list of at most 500, 413 over 256 KB, 429 over 30 uploads a minute per phone. Needs `X-Requested-With`; the device label is the header `X-T-Agent-Device`. |
+| `GET /api/vpn/log?since=&src=&kind=&limit=` | the log's lines, oldest first (`since`: `30m`, `24h`, `7d` or an ISO date; `src`: `engine` or `phone`; `kind`; `limit` up to 20000, the newest ones when there are more): `{ lines, count, since }`. The page's login, no phone gate, but 409 `APP_MAIN_ENGINE_ONLY` on an engine that does not serve the phone apps (the log is on the main engine). `tcli vpn` reads it through the relay `GET /api/tcli/vpn/log` (the terminal credential, this machine only). |
 | `GET /api/android-app/vpn-files` | `{ files: [{ name, kind: proxy-provider\|rule-provider\|geo, key, sha256, size, source? }] }` |
 | `GET /api/android-app/vpn-file?name=` | one file of the list; `Range`, `If-Range`, the hash as the `ETag`; any other name is 404 |
 | poll `GET /api/android-notices?...&events=1&vpn=1` | the answer adds `vpn: { testing, tested_ago_s }` |
@@ -259,6 +261,49 @@ The person's request (2026-12-14, T-Attention task 409): use the engine's comput
 
 A core that is down must never make the engine worse than before: the in-process requests are direct whenever the state is not `ready`; terminals started while `ready` point at the port (and fail, rather than go direct, if the core dies later: see the limit above); the existing watch restarts the core; the status says `failed` or `starting`. The core's controller secret is only in the 0600 config, as before.
 
+## The VPN log
+
+Why: to see later whether the VPN works normally and where it can be better (how often the phone is woken, which nodes flap, whether the engine and the phone agree, how long the "engine not reachable" hint was up). It is a record, not a feature with a screen: no setting, no switch, no app and no pin ("The gate for new features" in `docs/design/apps-and-navigation.md`: it is part of the VPN app; `tcli vpn` is the VPN entry's tcli group in `lib/apps-registry.mjs`).
+
+**Where.** `<data home>/vpn-core/logs/vpn-YYYY-MM-DD.jsonl` on the main engine (`services/vpn-log.js`): the local date, mode 0600, kept 14 days (older files are deleted at the first write and once a day), at most 20 MB a day (after that nothing is written but a `dropped` line `{ count }`, the first and every 1000th lost line). No server state keys: files only. A test process writes none (`dataHome.runningTests()`).
+
+**Line.** `{ t: ISO, src: "engine" | "phone", dev?, kind, ...fields }`; a phone's line also has `up`, when the engine received it (the difference is the upload delay). A field that is not listed for its kind is dropped; a string is cut to 200 characters; a number that is not finite is dropped.
+
+**Privacy rule.** Node and group NAMES, counts, times and a few fixed words only. Never the subscription address, a server address, a port, a password, a uuid, the controller's secret, any profile text, an SSID or an IP address. The twin's profile is named by the first 8 characters of its content key only. `test/vpn-log.test.js` runs a profile with made-up servers, passwords and a uuid through the core and checks that none of them is in the files.
+
+**Engine kinds** (`src: "engine"`; written by `services/vpn-core.js` through the option `vpnLog`):
+
+| kind | fields |
+| --- | --- |
+| `round` | one per node round: `ms`, `total`, `alive`, `dead`, `retests` (a summary, never one line per node) |
+| `node` | a node became dead or alive again: `node`, `from` (`alive`, `dead`, `unknown`), `to`, `delay?`, `fails?`, `oks?` (a node that answers the first time is not news) |
+| `choice` | a group's choice moved: `group`, `from`, `to`, `reason` (`dead`: the node before did not answer the group test; `faster`) |
+| `push` | the event `vpn-nodes` was sent: `urgent`, `reason` (the push rule's word), `bytes`, `with_data`, `dead_count` |
+| `push-held` | a change waits for the batch: `reason` (`too soon` or `debounce`); at most one line per 5 minutes |
+| `in-use` | a phone's list changed the union of nodes in use: `count`, `added`, `removed` |
+| `node-failed` | a phone's report: `node`, `retest` (`dead`: the engine agrees; `alive`: it works from the engine; `error`: not a known node or no core), `ms` |
+| `test-now` | `fresh`, `ms`, `joined` (the round was already running) |
+| `twin` | `event` (`start`, `stop`, `exit`, `switch`, `profile`), `reason?` (why it was stopped: `profile`, `proxy-switch`, `off`, `not-ready`, ...), `profile?` (key prefix), `code?`, `on?`, `proxy?` |
+
+**Phone kinds** (`src: "phone"`; recorded by `VpnLog.kt` and `core/VpnLogEvents.kt`):
+
+| kind | fields |
+| --- | --- |
+| `start` | `mode` (`engine`, `self`), `reason` (`engine-fresh`, `switch-off`, `no-engine`, `unreachable`, `engine-not-testing`, `stale`, `refused`), `engine_age_s?`, `test_now` (`fresh`, `stale`, `timeout`, `none`) |
+| `stop` | `reason` (`off`, `error`, `start-failed`), `run_s` |
+| `apply` | the engine's choices applied: `groups`, `changed: [{ group, from, to }]` (only when something moved) |
+| `select-switch` | `group`, `from`, `to`, `why` (`engine-dead`, `back`, `dial-failure`) |
+| `dial-fail` | the rule "3 failed dials in 60 s" fired: `node`, `targets`, `local_test` (`ok`, `fail`), `ms` |
+| `bad-expire` | a node of the bad list was tested again: `node`, `retest` (`ok`, `fail`) |
+| `hint` | the "engine not reachable" hint turned on or off: `shown`, `reason` (`unreachable`, `stale`), `for_s` (when cleared) |
+| `mode-switch` | the person changed "Let the engine choose nodes": `to` |
+| `net` | the network changed: `type` (`wifi`, `cell`, `other`, `none`) |
+| `poll` | once an hour while the VPN runs, from the Battery counters: `polls`, `events`, `wait_s`, `cuts` |
+
+**The phone's upload.** The app keeps its events in memory (at most 500) and in `noBackup/vpn/log-pending.jsonl` (at most 1 MB, the oldest dropped), so nothing is lost while the engine cannot be reached or the process dies. It sends them with `POST /api/android-app/vpn-log` only at moments it wakes anyway: the end of a poll, the screen turning on, and the start and the end of the VPN (these two ignore the 20 s gap between uploads). Uploads are cut at 500 events and 200 KB. 200, 400 and 413 remove the batch (a rejected one will never be taken); 429, 5xx, no answer and the main-engine refusal keep it. A 404 (an older engine) stops the uploads for the process and the file keeps the events until its cap. No timer and no wake-up of its own: the hint is looked at, and the hourly `poll` summary made, at those same wake-ups.
+
+**`tcli vpn`** (`scripts/tcli-vpn.js`, `tcli vpn help`): `log [--since 24h|7d|<ISO>] [--src engine|phone] [--kind k] [--limit N]` prints the raw lines; `summary [--since 24h] [--json]` prints a report: the pushes per hour (urgent or batched, and why), the rounds (average duration, alive and dead), the nodes that change state most with their dead time, the choice changes per group with reasons, the phone's starts by mode and reason, the switches and dial failures per node, the node-failed reports and how often the engine agreed, the use of "test now", the hint's time, the phone's wake-ups, and the delay between the phone's events and their upload. It reads through the relay `GET /api/tcli/vpn/log` of the engine the terminal runs on (the terminal credential, this machine only); on an engine that is not the main one it says so (409), and the command is run on the main engine (for example with `tcli engine`).
+
 ## Tests
 
 - `test/vpn-core.test.js` (unit tests, through the runner) covers:
@@ -273,6 +318,7 @@ A core that is down must never make the engine worse than before: the in-process
   - the poll's `vpn=1`;
   - the host proxy check;
   - the files: which are offered, the event and its gap, and the routes with Range and the ETag.
+- `test/vpn-log.test.js`: the writer with a fake clock (days, mode, the 14-day cleanup, the daily cap and its `dropped` lines), the privacy rule, the phone's events checked one by one, the upload route (login, `X-Requested-With`, 500 events, 256 KB, the rate), the read route's filters and its 409, the twin core's hooks (every engine kind), and `tcli vpn log` and `summary` on a fixture and through the relay. On the phone: the JVM test `VpnLogEventsTest` (the events, the pending list's caps, the file read, the upload batches, the hint tracker, the hourly summary).
 - `test/vpn-core-nodes.test.js`: the node list and its test addresses, the two/three-test rules and recovery, the push decision (in-use set, the 30-minute batch, debounce, delays alone, group moves, no phone report), the in-use route, the node-failed route (its immediate test, rate limit, gate), the test-now route (joining a running round, the 30 s window, the 20 s time-out), and whole runs on a fake clock with a stub controller (all nodes tested, 8 at a time, rounds every 60 s, the retest after 10 s, in-use vs unused deaths, recovery after three good tests, too large data, a node that left the profile, the 24-hour counters).
 - `test/vpn-core-real.test.js` is opt-in: `TAGENT_VPN_CORE_REAL=1 npm run test:quick -- --timeout 600 test/vpn-core-real.test.js`. It downloads the real pinned program into a temporary folder and runs the twin with a made-up profile. The nodes are local HTTP proxies on 127.0.0.1 (fast, 400 ms slow, dead), and the test address and the providers are a local server. It checks:
   - the choice: url-test takes the fastest, fallback the first alive;

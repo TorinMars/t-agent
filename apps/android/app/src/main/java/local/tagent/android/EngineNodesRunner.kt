@@ -14,6 +14,7 @@ import local.tagent.android.core.LogTail
 import local.tagent.android.core.MihomoApi
 import local.tagent.android.core.NotifyPolicy
 import local.tagent.android.core.SelectFailover
+import local.tagent.android.core.VpnLogEvents
 
 /**
  * The phone's side of the main engine's node tests ("Node tests" in docs/design/vpn-engine-core.md); the decisions are in core/EngineNodes.kt.
@@ -30,6 +31,8 @@ import local.tagent.android.core.SelectFailover
  * - The phone's own network ([checkDials], at the same wake-ups): a node whose dials fail three times in a minute in the core's log is tested once by the
  *   phone; when that fails too it is bad for this phone for 30 minutes (memory only): the groups on it move to the best other node, and the engine is told
  *   (`POST /api/android-app/vpn-node-failed`), which tests the node itself at once.
+ * - The VPN log ([VpnLog], "The VPN log" in docs/design/vpn-engine-core.md): the start with its mode and reason, the engine's choices applied, the switches, the dial failures
+ *   and the mode switch are recorded here; they are sent at the wake-ups the phone has anyway.
  * Everything that calls the core or the engine runs on Live.background or the caller's thread; nothing runs on a timer.
  */
 object EngineNodesRunner {
@@ -57,7 +60,11 @@ object EngineNodesRunner {
         PowerCounters.onScreenOn { try { wake(app); EngineFilesRunner.wake(app) } catch (e: RuntimeException) { /* the VPN goes on */ } }
     }
 
-    class Decision(val use: Boolean, val choices: Map<String, String>, val health: SelectFailover.Health? = null)
+    /** What the start decided: [reason] why (a fixed word for the log), [testNow] how "test now" went at the start, [ageS] the age of the engine's result when known. */
+    class Decision(
+        val use: Boolean, val choices: Map<String, String>, val health: SelectFailover.Health? = null,
+        val reason: String = "", val testNow: String = "none", val ageS: Long? = null,
+    )
 
     fun engineBase(context: Context): String? {
         val engines = EngineStore(PrefsStore(context.applicationContext))
@@ -85,27 +92,47 @@ object EngineNodesRunner {
         val live = NotifyPolicy.shouldRun(engines.engine != null, engines.notificationsEnabled, engines.notifyNeedsSignIn)
         val base = engineBase(context)
         // The person's switch "Let the engine choose nodes" (per phone) off: this run is in self mode, the engine is not asked.
-        if (!live || base == null || !VpnStore(context.applicationContext).engineChooses) return Decision(false, emptyMap())
+        if (!live || base == null) return Decision(false, emptyMap(), reason = "no-engine")
+        if (!VpnStore(context.applicationContext).engineChooses) return Decision(false, emptyMap(), reason = "switch-off")
+        var asked = false
+        var forcedAnswered = false
         val (choices, answered) = try {
             // An answer older than 2 minutes is refreshed by a forced round, within the 5 s of the start; when that does not answer in time the plain read follows.
-            val forced = if (EngineNodes.startUsesTestNow(VpnRuntime.engineFreshMs, System.currentTimeMillis())) fetch(context, base, EngineNodes.START_TEST_NOW_MS, testNow = true).first else null
+            asked = EngineNodes.startUsesTestNow(VpnRuntime.engineFreshMs, System.currentTimeMillis())
+            val forced = if (asked) fetch(context, base, EngineNodes.START_TEST_NOW_MS, testNow = true).first else null
+            forcedAnswered = forced != null
             if (forced != null) forced to true else fetch(context, base, if (EngineNodes.startUsesTestNow(VpnRuntime.engineFreshMs, System.currentTimeMillis())) EngineNodes.START_READ_MS else 5000)
         } catch (e: RuntimeException) { null to false }
         val use = EngineNodes.useEngine(live, choices, answered, VpnRuntime.engineFreshMs, System.currentTimeMillis())
-        return Decision(use, if (use) choices?.groups ?: VpnRuntime.engineChoices else emptyMap(), if (use) choices?.health else null)
+        val ageS = choices?.testedAgoS
+        val testNow = when {
+            !asked -> "none"
+            forcedAnswered -> "fresh"
+            ageS != null && ageS * 1000 > EngineNodes.TEST_NOW_START_MS -> "stale"
+            else -> "timeout"
+        }
+        val reason = when {
+            use -> "engine-fresh"
+            !answered -> "unreachable"
+            choices == null -> "refused"
+            !choices.enabled || !choices.testing -> "engine-not-testing"
+            else -> "stale"
+        }
+        return Decision(use, if (use) choices?.groups ?: VpnRuntime.engineChoices else emptyMap(), if (use) choices?.health else null, reason, testNow, ageS)
     }
 
     /** After the core answered: the engine's choices set, or the choices of an earlier run dropped. On the VPN service's thread. */
     fun afterStart(context: Context, decision: Decision) {
         VpnRuntime.engineTests = decision.use
         VpnRuntime.engineReverted = false
+        VpnLog.record(context, VpnLogEvents.start(System.currentTimeMillis(), if (decision.use) "engine" else "self", decision.reason, decision.ageS, decision.testNow))
         lastInUse = null
         bad.clear()
         ownTested.clear()
         lastHealth = decision.health
         val groups = groups() ?: return
         if (decision.use) {
-            pin(decision.choices, groups, decision.health)
+            pin(context.applicationContext, decision.choices, groups, decision.health)
             watch(context.applicationContext, decision.health)
             reportInUse(context.applicationContext, force = true)
         } else {
@@ -145,6 +172,7 @@ object EngineNodesRunner {
             if (answer != null && answer.status in 200..299) {
                 changed = true
                 PowerCounters.selectSwitched()
+                VpnLog.record(app, VpnLogEvents.selectSwitch(System.currentTimeMillis(), switch.group, switch.from, switch.to, if (bad.containsKey(switch.from)) "dial-failure" else if (switch.back) "back" else "engine-dead"))
                 VpnRuntime.lastSelectSwitch = SelectFailover.LastSwitch(switch, System.currentTimeMillis(), phoneFailed = bad.containsKey(switch.from))
             } else {
                 // Not switched: the group stays as it was, so its remembered pick does too.
@@ -163,23 +191,27 @@ object EngineNodesRunner {
     }
 
     /** Sets the engine's choices in the running core (blocking): each group the run made a select group goes to its node ([EngineNodes.pins]). */
-    private fun pin(choices: Map<String, String>, groups: List<MihomoApi.Group>, heard: SelectFailover.Health?) {
+    private fun pin(app: Context, choices: Map<String, String>, groups: List<MihomoApi.Group>, heard: SelectFailover.Health?) {
         val health = DialFailures.effective(remember(heard), bad.keys.toSet())
         val pins = EngineNodes.pins(choices, groups, VpnRuntime.engineGroups, health)
         val nowOf = groups.associate { it.name to it.now }
         var failed = false
         var done = 0
+        val applied = ArrayList<Triple<String, String, String>>()
         for ((group, proxy) in pins) {
             val answer = VpnController.call("PUT", MihomoApi.selectPath(group), MihomoApi.selectBody(proxy))
             if (answer != null && answer.status in 200..299) {
                 done++
                 val from = nowOf[group]
+                if (from != null && from != proxy) applied += Triple(group, from, proxy)
                 if (from != null && bad.containsKey(from)) {
                     PowerCounters.selectSwitched()
+                    VpnLog.record(app, VpnLogEvents.selectSwitch(System.currentTimeMillis(), group, from, proxy, "dial-failure"))
                     VpnRuntime.lastSelectSwitch = SelectFailover.LastSwitch(SelectFailover.Switch(group, from, proxy), System.currentTimeMillis(), phoneFailed = true)
                 }
             } else failed = true
         }
+        if (applied.isNotEmpty()) VpnLog.record(app, VpnLogEvents.apply(System.currentTimeMillis(), pins.size, applied))
         if (choices.isNotEmpty() && !failed) {
             VpnRuntime.engineChoices = choices
             VpnRuntime.engineChoicesMs = System.currentTimeMillis()
@@ -203,7 +235,7 @@ object EngineNodesRunner {
             val choices = if (data.isNotEmpty()) data else route?.groups ?: emptyMap()
             val health = route?.health ?: dead?.let { SelectFailover.Health(it, emptyMap()) }
             val groups = groups()
-            if (groups != null) pin(choices, groups, health)
+            if (groups != null) pin(app, choices, groups, health)
             watch(app, health)
             reportInUse(app, force = true)
         }
@@ -213,7 +245,7 @@ object EngineNodesRunner {
     private fun applyRoute(app: Context, route: EngineNodes.Choices) {
         if (VpnRuntime.status != VpnRuntime.Status.ON || !VpnRuntime.engineTests) return
         val groups = groups()
-        if (groups != null) pin(route.groups, groups, route.health)
+        if (groups != null) pin(app, route.groups, groups, route.health)
         watch(app, route.health)
         reportInUse(app, force = true)
     }
@@ -272,6 +304,7 @@ object EngineNodesRunner {
      * they changed or the last list is old. The mode is never changed here: it is the person's switch ([setChooses]).
      */
     fun wake(context: Context) {
+        VpnLog.wake(context) // the hint, the hourly summary and the upload of the VPN log, also in self mode
         if (VpnRuntime.status != VpnRuntime.Status.ON || !VpnRuntime.engineTests) return
         val app = context.applicationContext
         if (!reporting && !inUseUnsupported) {
@@ -288,6 +321,7 @@ object EngineNodesRunner {
     fun setChooses(context: Context, on: Boolean) {
         val app = context.applicationContext
         VpnStore(app).engineChooses = on
+        VpnLog.record(app, VpnLogEvents.modeSwitch(System.currentTimeMillis(), on))
         if (VpnRuntime.status != VpnRuntime.Status.ON || VpnRuntime.engineTests == on) { VpnRuntime.notifyChanged(); return }
         if (on) {
             VpnRuntime.engineTests = true
@@ -359,7 +393,9 @@ object EngineNodesRunner {
             var changed = false
             var needNew = false
             for (node in DialFailures.expired(bad, now)) {
-                if (ownTest(node)) { bad.remove(node); changed = true } else bad[node] = now // still bad: 30 more minutes
+                val works = ownTest(node)
+                VpnLog.record(app, VpnLogEvents.badExpire(System.currentTimeMillis(), node, works))
+                if (works) { bad.remove(node); changed = true } else bad[node] = now // still bad: 30 more minutes
             }
             ownTested.entries.removeIf { now - it.value >= 5 * 60_000L }
             val byName = (groups() ?: emptyList()).associateBy { it.name }
@@ -368,7 +404,11 @@ object EngineNodesRunner {
                 if (failures.isNotEmpty()) {
                     for (node in DialFailures.suspects(failures, byName, bad.keys + ownTested.keys)) {
                         ownTested[node] = now
-                        if (ownTest(node)) continue
+                        val testStarted = System.currentTimeMillis()
+                        val passed = ownTest(node)
+                        val targets = failures.filter { DialFailures.leaf(it.outbound, byName) == node }.map { it.target }.toSet().size
+                        VpnLog.record(app, VpnLogEvents.dialFail(System.currentTimeMillis(), node, targets, if (passed) "ok" else "fail", System.currentTimeMillis() - testStarted))
+                        if (passed) continue
                         bad[node] = now
                         changed = true
                         reportFailed(app, node)
@@ -389,6 +429,7 @@ object EngineNodesRunner {
                         val put = VpnController.call("PUT", MihomoApi.selectPath(group.name), MihomoApi.selectBody(best))
                         if (put != null && put.status in 200..299) {
                             PowerCounters.selectSwitched()
+                            VpnLog.record(app, VpnLogEvents.selectSwitch(System.currentTimeMillis(), group.name, group.now ?: "", best, "dial-failure"))
                             VpnRuntime.lastSelectSwitch = SelectFailover.LastSwitch(SelectFailover.Switch(group.name, group.now ?: "", best), System.currentTimeMillis(), phoneFailed = true)
                         }
                     }
@@ -406,7 +447,7 @@ object EngineNodesRunner {
     /** The groups are set again with the bad list counted: the engine's choices and the select groups move away from a bad node, or back when it left the list. */
     private fun applyBad(app: Context) {
         val groups = groups() ?: return
-        pin(VpnRuntime.engineChoices, groups, null)
+        pin(app, VpnRuntime.engineChoices, groups, null)
         watch(app, null)
         reportInUse(app, force = true)
     }

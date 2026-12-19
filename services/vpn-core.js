@@ -262,6 +262,7 @@ function createVpnCore({
   tun = null, // services/vpn-core-tun.js: the core as root with a tun device (null: the mode is unavailable)
   physicalInterface = () => null, // the real interface of the default route (services/vpn-core-host.js), for the twin that runs next to a TUN
   later = (fn, ms) => { const timer = setTimeout(fn, ms); if (timer.unref) timer.unref(); return timer; }, // the quick follow-up ticks of a starting proxy
+  vpnLog = null, // services/vpn-log.js: { engine(kind, fields) }, "The VPN log" in docs/design/vpn-engine-core.md (null: nothing is recorded)
 } = {}) {
   const home = path.join(dir, FILES.home);
   const proxyHome = path.join(dir, FILES.proxyHome);
@@ -306,7 +307,12 @@ function createVpnCore({
     stopping: null, // the run that was told to stop, until it has ended
     systemError: null, // SYSTEM_PROXY_FAILED and the like: why the system proxy mode is not applied (cleared by the next request)
     physical: null, // the last real interface seen: a twin next to a TUN binds its connections to it
+    heldLoggedAt: null, // the last `push-held` line of the VPN log (at most one per 5 minutes)
+    twinWasOn: null, // whether the phone's duties were on at the last look (the log notes a change)
   };
+
+  // The VPN log: never a reason for anything to fail.
+  const note = (kind, fields) => { if (!vpnLog) return; try { vpnLog.engine(kind, fields); } catch { /* the log is optional */ } };
 
   const outputLine = text => String(text).replace(/\s+/g, ' ').trim().slice(0, LIMITS.outputChars);
   const lastOutput = run => (run && run.output.length ? run.output[run.output.length - 1] : '');
@@ -455,6 +461,7 @@ function createVpnCore({
     child.on('exit', code => {
       run.exited = true;
       run.code = code;
+      if (state.run === run) note('twin', { event: 'exit', code: typeof code === 'number' ? code : -1 });
       if (state.stopping === run) state.stopping = null;
       if (state.run !== run && proxySetting.read().enabled) kick(() => { tick().catch(() => {}); }); // a start that waited for this one to end
       if (state.run === run) {
@@ -469,6 +476,7 @@ function createVpnCore({
       }
     });
     state.run = run;
+    note('twin', { event: 'start', profile: String(contentOf(copy)).slice(0, 8), proxy: Boolean(proxyPort) });
     state.proxyError = null; // a new start is `starting` again; its own failure sets the error again
     state.groups = groups;
     state.lastTested = new Map();
@@ -495,9 +503,10 @@ function createVpnCore({
   }
 
   // Stops the twin (SIGTERM, then SIGKILL after 3 s) and removes its config.
-  function stopTwin() {
+  function stopTwin(reason = 'stop') {
     const run = state.run;
     state.run = null;
+    if (run) note('twin', { event: 'stop', reason });
     fs.rmSync(run ? run.configPath : configPath, { force: true });
     fs.rmSync(pidPath, { force: true });
     if (!run || run.exited) { syncProxy(); return; }
@@ -529,7 +538,7 @@ function createVpnCore({
         // The port was taken between the look and the start: another one is chosen at the next start.
         state.proxyError = { code: 'PROXY_PORT_BUSY', at: now() };
         proxySetting.write({ port: null });
-        stopTwin();
+        stopTwin('port-busy');
         state.restartAt = 0;
         return false;
       }
@@ -545,7 +554,7 @@ function createVpnCore({
     if (now() - run.startedAt > LIMITS.readyMs) {
       state.error = { message: `The core did not answer${lastOutput(run) ? `: ${lastOutput(run)}` : ''}`, at: now() };
       if (run.proxyPort) state.proxyError = { code: 'PROXY_START_FAILED', at: now() };
-      stopTwin();
+      stopTwin('not-ready');
       scheduleRestart();
     }
     return false;
@@ -560,6 +569,8 @@ function createVpnCore({
     const alive = delay.status === 200 && delay.json && typeof delay.json === 'object' ? Object.keys(delay.json) : [];
     const info = await controller(run, 'GET', `/proxies/${enc(group.name)}`, { timeoutMs: 5000 });
     if (!info || info.status !== 200 || !info.json || typeof info.json.now !== 'string') return false;
+    const before = state.current[group.name];
+    if (before !== undefined && before !== info.json.now) note('choice', { group: group.name, from: before, to: info.json.now, reason: alive.includes(before) ? 'faster' : 'dead' });
     state.current[group.name] = info.json.now;
     state.alive[group.name] = alive;
     return true;
@@ -585,6 +596,13 @@ function createVpnCore({
   // ---- The nodes, one by one ----
   const deadNames = () => [...state.nodes].filter(([, node]) => node.alive === false).map(([name]) => name).sort();
 
+  // The log line of a node that became dead or alive (an unknown node that answers is not news).
+  function noteNode(name, before, next) {
+    const was = before ? before.alive : null;
+    if (next.alive === was || next.alive === null || (next.alive === true && was === null)) return;
+    note('node', { node: name, from: was === null ? 'unknown' : (was ? 'alive' : 'dead'), to: next.alive ? 'alive' : 'dead', ...(next.delay ? { delay: next.delay } : {}), fails: next.fails, oks: next.oks });
+  }
+
   // One test of one node: its delay in ms, or null when it did not answer (or the controller did not).
   async function testNode(run, node) {
     const call = await controller(run, 'GET', `/proxies/${enc(node.name)}/delay?url=${enc(node.url)}&timeout=${LIMITS.nodeTimeoutMs}`, { timeoutMs: LIMITS.nodeTimeoutMs + 5000 });
@@ -604,19 +622,24 @@ function createVpnCore({
     const due = state.nodeTargets.filter(node => { const known = state.nodes.get(node.name); return !known || known.nextAt <= now(); });
     if (!due.length) return;
     let index = 0;
+    const startedAt = now();
+    const retests = due.filter(node => { const known = state.nodes.get(node.name); return known && known.fails > 0; }).length;
     const worker = async () => {
       while (index < due.length && state.run === run) {
         const node = due[index]; index += 1;
         const delay = await testNode(run, node);
         if (state.run !== run) return;
-        const next = nextNodeState(state.nodes.get(node.name), delay, now());
+        const before = state.nodes.get(node.name);
+        const next = nextNodeState(before, delay, now());
         state.nodes.set(node.name, next);
+        noteNode(node.name, before, next);
         if (delay === null && next.alive !== false) later(() => { tick().catch(() => {}); }, LIMITS.nodeRetryMs); // the retry of a first failure comes at 10 s, not at the next tick
       }
     };
     await Promise.all(Array.from({ length: Math.min(LIMITS.nodeParallel, due.length) }, worker));
     if (state.run !== run) return;
     state.nodesAt = now();
+    note('round', { ms: now() - startedAt, ...nodeCounts(), retests });
     push();
   }
 
@@ -640,8 +663,12 @@ function createVpnCore({
   function setInUse(key, names) {
     if (!Array.isArray(names) || names.length > LIMITS.inUseMaxNames) return false;
     if (!names.every(name => typeof name === 'string' && name.length > 0 && name.length <= LIMITS.inUseMaxChars)) return false;
+    const before = inUseNames() || [];
     state.inUse.set(String(key), { names: [...new Set(names)], at: now() });
-    inUseNames(); // drops the lists that ran out
+    const after = inUseNames() || []; // also drops the lists that ran out
+    const added = after.filter(name => !before.includes(name));
+    const removed = before.filter(name => !after.includes(name));
+    if (added.length || removed.length) note('in-use', { count: after.length, added: added.slice(0, 64), removed: removed.slice(0, 64) });
     return true;
   }
 
@@ -660,8 +687,12 @@ function createVpnCore({
   async function testNow() {
     const t = now();
     const run = state.run;
-    if (!run || !run.ready || (state.forcedLog.length && t - state.forcedLog[state.forcedLog.length - 1] < LIMITS.forceGapMs)) return { ...nodes(), fresh: false };
+    if (!run || !run.ready || (state.forcedLog.length && t - state.forcedLog[state.forcedLog.length - 1] < LIMITS.forceGapMs)) {
+      note('test-now', { fresh: false, ms: 0, joined: false });
+      return { ...nodes(), fresh: false };
+    }
     state.forcedLog.push(t);
+    const joined = Boolean(state.nodeJob);
     if (!state.nodeJob) {
       for (const node of state.nodes.values()) node.nextAt = 0; // every node is due
       state.lastTested.clear(); // and every group
@@ -673,6 +704,7 @@ function createVpnCore({
     const timeout = new Promise(resolve => { timer = later(() => resolve(true), LIMITS.testNowWaitMs); });
     const timedOut = await Promise.race([job.then(() => false), timeout]);
     if (!timedOut && timer && typeof clearTimeout === 'function') { try { clearTimeout(timer); } catch { /* a fake timer */ } }
+    note('test-now', { fresh: !timedOut, ms: now() - t, joined });
     return timedOut ? { running: true } : { ...nodes(), fresh: true };
   }
 
@@ -682,11 +714,15 @@ function createVpnCore({
   async function nodeFailed(name) {
     const run = state.run;
     const target = typeof name === 'string' ? state.nodeTargets.find(node => node.name === name) : null;
-    if (!run || !run.ready || !target) return { known: false, alive: null };
+    if (!run || !run.ready || !target) { note('node-failed', { node: String(name).slice(0, 200), retest: 'error', ms: 0 }); return { known: false, alive: null }; }
+    const startedAt = now();
     const delay = await testNode(run, target);
-    if (state.run !== run) return { known: false, alive: null };
-    const next = nextNodeState(state.nodes.get(name), delay, now());
+    if (state.run !== run) { note('node-failed', { node: name, retest: 'error', ms: now() - startedAt }); return { known: false, alive: null }; }
+    const before = state.nodes.get(name);
+    const next = nextNodeState(before, delay, now());
     state.nodes.set(name, next);
+    noteNode(name, before, next);
+    note('node-failed', { node: name, retest: delay === null ? 'dead' : 'alive', ms: now() - startedAt });
     if (delay === null && next.alive !== false) later(() => { tick().catch(() => {}); }, LIMITS.nodeRetryMs);
     if (delay !== null) state.phoneFailLog.push(now());
     push();
@@ -697,6 +733,10 @@ function createVpnCore({
     const dead = deadNames();
     const decision = decideNodePush({ current: state.current, sent: state.sent, alive: state.alive, dead, inUse: inUseNames(), now: now(), lastPushAt: state.lastPushAt });
     if (!decision.push) {
+      if ((decision.reason === 'too soon' || decision.reason === 'debounce') && (state.heldLoggedAt === null || now() - state.heldLoggedAt >= 5 * 60 * 1000)) {
+        state.heldLoggedAt = now();
+        note('push-held', { reason: decision.reason });
+      }
       if (decision.waitMs && !state.pushTimer) state.pushTimer = later(() => { state.pushTimer = null; push(); }, decision.waitMs);
       return decision;
     }
@@ -706,7 +746,9 @@ function createVpnCore({
     state.lastPushAt = at;
     state.pushLog.push({ at, urgent: decision.urgent === true });
     const data = { groups, dead, at: new Date(at).toISOString() };
-    const fits = Buffer.byteLength(JSON.stringify(data), 'utf8') <= LIMITS.dataMaxBytes;
+    const bytes = Buffer.byteLength(JSON.stringify(data), 'utf8');
+    const fits = bytes <= LIMITS.dataMaxBytes;
+    note('push', { urgent: decision.urgent === true, reason: decision.reason, bytes, with_data: fits, dead_count: dead.length });
     const name = ownerNow();
     if (name) {
       try { emit('vpn-nodes', { owner: name, ...(fits ? { data } : {}) }); } catch (error) { log.warn(`VPN core: ${error && error.message}`); }
@@ -754,8 +796,9 @@ function createVpnCore({
       Promise.resolve().then(() => ensureProfile(id)).then(done => { if (done) kick(() => { tick().catch(() => {}); }); }, () => {});
     }
     if (otherProxy) { try { otherProxy.refresh().catch(() => {}); } catch { /* the look is optional */ } }
+    if (state.twinWasOn !== twinOn) { if (state.twinWasOn !== null) note('twin', { event: 'switch', on: twinOn }); state.twinWasOn = twinOn; }
     if (!twinOn && !proxyOn) {
-      if (state.run) stopTwin();
+      if (state.run) stopTwin('off');
       return;
     }
     if (!state.run) {
@@ -774,19 +817,20 @@ function createVpnCore({
     }
     const run = state.run;
     if (run.profileId !== wanted.id || run.sha !== contentOf(copy)) { // another subscription, or a profile with other proxies, groups or rules: the twin starts again with it (a changed comment or `dns` does not restart it)
-      stopTwin();
+      note('twin', { event: 'profile', profile: String(contentOf(copy)).slice(0, 8) });
+      stopTwin('profile');
       state.restartAt = 0;
       if (run.profileId !== wanted.id) kick(() => { tick().catch(() => {}); });
       return;
     }
     if (Boolean(run.proxyPort) !== proxyOn) { // the switch changed: the core starts again with or without the proxy port
-      stopTwin();
+      stopTwin('proxy-switch');
       state.restartAt = 0;
       kick(() => { tick().catch(() => {}); });
       return;
     }
     if (run.proxyPort && run.tunMode !== (modeNow() === 'tun')) { // next to a TUN the twin binds to the real interface; the other way round it does not
-      stopTwin();
+      stopTwin('tun-mode');
       state.restartAt = 0;
       kick(() => { tick().catch(() => {}); });
       return;
@@ -807,7 +851,7 @@ function createVpnCore({
     state.proxyError = { code: 'PROXY_START_FAILED', at: now() };
     state.error = { message: 'The proxy port stopped answering', at: now() };
     run.proxyReady = false;
-    stopTwin();
+    stopTwin('proxy-port-silent');
     scheduleRestart();
   }
 
@@ -960,7 +1004,7 @@ function createVpnCore({
 
   function stop() {
     if (state.interval) { timers.clearInterval(state.interval); state.interval = null; }
-    stopTwin();
+    stopTwin('stop');
   }
 
   // ---- What the app reads ----
@@ -1076,6 +1120,7 @@ function sharedVpnCore() {
     enabled: () => vpn().engineCoreEnabled(vpn().owner()),
     servesApps: () => !require('../middleware/phone-apps-main-only').appsMain(),
     emit: (topic, options) => require('./engine-events').emit(topic, options),
+    vpnLog: dataHome.runningTests() ? null : require('./vpn-log').sharedVpnLog(),
   });
   return shared;
 }

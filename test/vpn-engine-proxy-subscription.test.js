@@ -187,14 +187,14 @@ test('a deleted subscription is `no_profile` with PROXY_SUBSCRIPTION_MISSING: no
   assert.ok(twin.config.proxies.some(item => item.name === 'default-node'));
   assert.equal(h.core.status().proxy.state, 'no_profile');
   // a subscription id that never existed
-  const never = harness({ setting: { enabled: true, subscription: 'ghost' } });
+  const never = harness({ setting: { enabled: true, subscription: 'ghost' }, twinEnabled: false }); // with the twin on it would run the default profile at once, without a phone
   await ticks(never);
   assert.equal(never.core.status().proxy.error, 'PROXY_SUBSCRIPTION_MISSING');
   assert.equal(never.spawned.length, 0);
 });
 
 test('a subscription that was never fetched here is fetched once (`starting`); a failed first fetch is PROXY_SUBSCRIPTION_FAILED; the profile arriving starts the core', async () => {
-  const h = harness({ setting: { enabled: true, subscription: 'work' }, subscriptions: { work: { id: 'work', name: 'Work', copy: null, failed: false, proxies: 0, groups: 0 } } });
+  const h = harness({ setting: { enabled: true, subscription: 'work' }, subscriptions: { work: { id: 'work', name: 'Work', copy: null, failed: false, proxies: 0, groups: 0 } }, twinEnabled: false });
   await ticks(h, 2);
   assert.equal(h.core.status().proxy.state, 'starting');
   assert.ok(h.ensured.includes('work'));

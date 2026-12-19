@@ -605,7 +605,7 @@
     <string name="vpn_engine_switch_detail">%1$s 会连接你的节点来测试它们。限制设备数的服务商可能会把它算作一台设备。</string>
     <string name="vpn_engine_core">引擎的核心</string>
     <string name="vpn_engine_nodes">节点测试</string>
-    <string name="vpn_engine_nodes_none">还没有测试。这部手机的 VPN 开启时，引擎会测试节点。</string>
+    <string name="vpn_engine_nodes_none">还没有测试。引擎会一直测试节点。</string>
     <string name="vpn_engine_phone">这部手机</string>
     <string name="vpn_engine_files">规则集和节点集</string>
     <string name="vpn_engine_failed">引擎没有接受这个更改。请在能连上引擎时再试。</string>
@@ -766,7 +766,7 @@
     <string name="vpn_engine_core_download_failed">下载没有成功</string>
     <string name="vpn_engine_core_ready">已就绪，mihomo v%1$s</string>
     <string name="vpn_engine_core_running">已就绪，mihomo v%1$s，正在运行</string>
-    <string name="vpn_engine_core_not_downloaded">还没有下载：VPN 开启时引擎会获取它</string>
+    <string name="vpn_engine_core_not_downloaded">还没有下载：这部手机的 VPN 开启过一次后，引擎会获取它</string>
     <string name="vpn_engine_tested">%2$s %1$s测试了节点：%3$s</string>
     <string name="vpn_engine_health">节点状态</string>
     <string name="vpn_engine_health_value">%1$d 个可用，%2$d 个不可达（%3$s测试）</string>

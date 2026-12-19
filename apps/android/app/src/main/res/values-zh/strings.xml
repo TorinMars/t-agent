@@ -768,6 +768,11 @@
     <string name="vpn_engine_core_running">已就绪，mihomo v%1$s，正在运行</string>
     <string name="vpn_engine_core_not_downloaded">还没有下载：VPN 开启时引擎会获取它</string>
     <string name="vpn_engine_tested">%2$s %1$s测试了节点：%3$s</string>
+    <string name="vpn_engine_health">节点状态</string>
+    <string name="vpn_engine_health_value">%1$d 个可用，%2$d 个不可达（%3$s测试）</string>
+    <string name="vpn_engine_switch_last">最近一次切换</string>
+    <string name="vpn_engine_switch_dead">%1$s：已从 %2$s 切换到 %3$s（引擎连不上 %2$s）</string>
+    <string name="vpn_engine_switch_back">%1$s：已切回 %2$s（%3$s 恢复可用）</string>
     <string name="vpn_engine_choice">%1$s → %2$s</string>
     <plurals name="vpn_engine_choice_more">
         <item quantity="other">%1$s，另有 %2$d 个分组</item>

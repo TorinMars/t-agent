@@ -85,6 +85,8 @@ The config is `vpn-core/home/twin.yaml` (0600), removed when the twin stops. mih
   4. After the core answers, the engine's choice is pinned with `PUT /proxies/<group>` (only url-test and fallback groups, and only to a node of their own). mihomo keeps a pin only while the node passes its test: url-test's `fast()` uses it only while it is alive, and fallback's `findAliveProxy` drops a dead pin.
   5. A run where the phone tests by itself first drops the pins an earlier run left: `DELETE /proxies/<group>`, because the phone's `store-selected` keeps pins in the core's cache.
   6. The event `vpn-nodes` pins the new choice in the running core, without a restart.
+  7. **Select groups** (`core/SelectFailover.kt`, applied by `EngineNodesRunner.watch` at a start, at an event and when the engine is current again; only while the VPN runs with the engine's tests, and only when the engine sends `nodes` or `dead`: an older engine changes nothing). The route's `nodes` (`{ name: { alive, delay } }`) and the event's `dead` list say which nodes the engine cannot reach. A Selector group whose current node (`now` of `GET /proxies/<group>`) is dead is switched with `PUT /proxies/<group>` to the alive member with the lowest engine delay. A member that is a group counts as alive when its own current node is alive (resolved down the chain, a cycle counts as not alive). `DIRECT`, `REJECT`, `REJECT-DROP` and `PASS` are never left and never chosen; a group with no alive member is left alone. A url-test or fallback group pinned to a dead node and without a new choice is unpinned (`DELETE`), so mihomo chooses again.
+  8. **The person's pick comes back.** A switch remembers the original pick and the replacement per group (`VpnStore.selectPicks`, per profile content, small JSON). When the engine says the original works again and the group is still on the replacement, the group is switched back and the pick is forgotten. When the group is on neither (the person chose by hand), or back on the original, the pick is forgotten. Each switch is counted in Battery (`select-switches`).
 - **The engine goes quiet.** A poll's answer carries `vpn: { testing, tested_ago_s }`, so the phone knows how fresh the tests are without a wake-up of its own. When the engine has not tested for 30 minutes, the phone runs one test round of its own core: `/group/<name>/delay` for each url-test and fallback group, at most every 30 minutes. It does this only at a wake-up it has anyway: a poll that ends, or the screen turning on. When the engine is current again, its choice is fetched and pinned again. mihomo's delay test clears a pin by itself (`getGroupDelay` calls `ForceSet("")`).
 
 ## Files
@@ -131,11 +133,13 @@ The section "Main engine" (`VpnActivity.buildEngineCore`) appears only when the 
 - the switch;
 - the engine's core: "Ready, mihomo v1.19.34", "Downloading 40%", "Failed: <reason>", "Not supported on this engine's system", or "Off";
 - "Nodes tested 2 min ago by T01: Auto → HK 01 + 2 more";
+- "Node health": "41 working, 0 not reachable (tested 1 min ago)", from the `nodes` of the engine's last round (left out for an older engine);
+- "Last switch": "GPT: switched from A to B (A not reachable from the engine)", or "GPT: back to A (B works again)"; kept until the app process ends;
 - "T01 runs its own proxy: its node tests may not be accurate", when the engine saw one;
 - "Files from the engine: 5 (2 waiting for Wi-Fi)";
 - "This phone": what the phone does itself now (the starting-point sentence, or why it tests by itself).
 
-Battery (Settings › Battery) counts the engine's choices applied, the phone's own test rounds, and the files mirrored with their bytes by network type (`PowerCounts.extra`).
+Battery (Settings › Battery) counts the engine's choices applied, the select-group switches, the phone's own test rounds, and the files mirrored with their bytes by network type (`PowerCounts.extra`).
 
 ## The engine proxy
 

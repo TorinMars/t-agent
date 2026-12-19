@@ -150,6 +150,7 @@ object PowerCounters {
     fun count(name: String, by: Long = 1L) { extra.getOrPut(name) { AtomicLong(0) }.addAndGet(by) }
     fun nodesApplied() = count(PowerCounts.NODES_APPLIED)
     fun ownTestRound() = count(PowerCounts.OWN_TEST_ROUNDS)
+    fun selectSwitched() = count(PowerCounts.SELECT_SWITCHES)
 
     /** Adds a listener for the screen going off (the broadcast this object already receives; no polling). */
     fun onScreenOff(listener: () -> Unit) { screenOffListeners.add(listener) }

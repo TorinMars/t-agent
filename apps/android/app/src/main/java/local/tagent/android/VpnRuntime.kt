@@ -52,6 +52,11 @@ object VpnRuntime {
     /** The engine's choice last pinned in the running core, and when (for the VPN screen). */
     @Volatile var engineChoices: Map<String, String> = emptyMap()
     @Volatile var engineChoicesMs: Long? = null
+    /** The engine's count of nodes that work and that do not, and when the phone learned it (for the VPN screen); null before the first answer with `nodes`. */
+    @Volatile var engineNodeCounts: local.tagent.android.core.SelectFailover.Counts? = null
+    @Volatile var engineNodeCountsMs: Long? = null
+    /** The last switch of a select group the app made because of a node the engine says is dead (or the return to the person's pick). */
+    @Volatile var lastSelectSwitch: local.tagent.android.core.SelectFailover.LastSwitch? = null
     /** The last test round of the phone's own core in a run that uses the engine; null before any. */
     @Volatile var ownRoundMs: Long? = null
     /** The phone tested by itself since the engine's choice was last pinned: when the engine is current again, its choice is fetched and pinned again. */

@@ -15,6 +15,7 @@ import local.tagent.android.core.Notices
 import local.tagent.android.core.PairingError
 import local.tagent.android.core.PickOutcome
 import local.tagent.android.core.PickReport
+import local.tagent.android.core.SelectFailover
 import local.tagent.android.core.PlaylistImportException
 import local.tagent.android.core.SkipRulesTransfer
 import local.tagent.android.core.UnreachableLine
@@ -122,6 +123,14 @@ object Words {
         val all = if (choice.more > 0) context.resources.getQuantityString(R.plurals.vpn_engine_choice_more, choice.more, first, choice.more) else first
         return context.getString(R.string.vpn_engine_tested, ago(context, EngineNodes.ago(tested.agoMs)), engineName, all)
     }
+
+    fun nodeHealth(context: Context, counts: SelectFailover.Counts, agoMs: Long): String =
+        context.getString(R.string.vpn_engine_health_value, counts.working, counts.dead, ago(context, EngineNodes.ago(agoMs)))
+
+    /** "GPT: switched from A to B (A not reachable from the engine)", or the return to the person's pick. */
+    fun selectSwitch(context: Context, switch: SelectFailover.Switch): String =
+        if (switch.back) context.getString(R.string.vpn_engine_switch_back, switch.group, switch.to, switch.from)
+        else context.getString(R.string.vpn_engine_switch_dead, switch.group, switch.from, switch.to)
 
     fun phoneLine(context: Context, line: EngineNodes.PhoneLine): String = context.getString(
         when (line) {

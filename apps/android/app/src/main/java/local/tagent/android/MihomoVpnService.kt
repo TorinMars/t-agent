@@ -353,7 +353,7 @@ class MihomoVpnService : VpnService() {
         }
         if (epoch != mine) return
         // The engine's choice pinned, or the pins of an earlier run dropped when this phone tests by itself.
-        EngineNodesRunner.afterStart(engine)
+        EngineNodesRunner.afterStart(this, engine)
         EngineFilesRunner.syncSoon(this)
         // Capture is kept on across a restart of the core (the apps, the profile or capture itself changed): the core gets the saved settings again.
         VpnRuntime.captureProblem = null

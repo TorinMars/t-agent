@@ -24,7 +24,12 @@ object EngineNodes {
     val CONTROLLER_TYPES = setOf("URLTest", "Fallback")
 
     /** The answer of `GET /api/android-app/vpn-nodes`. */
-    data class Choices(val enabled: Boolean, val testing: Boolean, val groups: Map<String, String>, val testedAgoS: Long?)
+    data class Choices(
+        val enabled: Boolean, val testing: Boolean, val groups: Map<String, String>, val testedAgoS: Long?,
+        /** The engine's view of every node (`nodes`); null from an older engine, which has none. */
+        val health: SelectFailover.Health? = null,
+        val counts: SelectFailover.Counts? = null,
+    )
 
     /** The part of a poll's answer for a phone whose VPN is on: `vpn: { testing, tested_ago_s }`. */
     data class PollInfo(val testing: Boolean, val testedAgoS: Long?)
@@ -49,7 +54,7 @@ object EngineNodes {
         val map = (try { Json.parse(body ?: return null) } catch (e: JsonException) { null }) as? Map<*, *> ?: return null
         val enabled = map["enabled"] as? Boolean ?: return null
         val testing = map["testing"] as? Boolean ?: return null
-        return Choices(enabled, testing, groupsOf(map["groups"]), whole(map["tested_ago_s"]))
+        return Choices(enabled, testing, groupsOf(map["groups"]), whole(map["tested_ago_s"]), SelectFailover.parseNodes(map["nodes"]), SelectFailover.counts(map["nodes"]))
     }
 
     fun parsePollInfo(value: Any?): PollInfo? {

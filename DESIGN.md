@@ -518,3 +518,4 @@ One line per release, added by `scripts/release.js`. Older notes are in `git log
 > v2.270.1 T-Agent Browser: the first Electron skeleton of the Mac browser app (apps/browser, not shipped yet): tabs, address field, process-model safety settings, its own tests
 > v2.270.2 T-Agent Browser (not shipped yet): more than one window, moving tabs between windows, session restore and Reopen Closed Tab; the Mac menu bar, shortcuts, zoom remembered per site and Find in page
 > v2.270.3 T-Agent Browser (not shipped yet): Chrome extension support, off by default: install from a folder or a .crx, toolbar buttons and popups, chrome.tabs and chrome.windows on the real tabs, a working clipboard for extensions, no file: pages; the design split into four topic files
+> v2.271.0 Main engine tests every VPN node all the time and chooses the phone's nodes: quiet pushes (only nodes in use), by-hand engine mode switch, phone-side dial-failure failover, Test now

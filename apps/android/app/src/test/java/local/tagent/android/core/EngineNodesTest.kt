@@ -51,48 +51,64 @@ class EngineNodesTest {
         assertFalse("the switch is off", EngineNodes.useEngine(true, testing.copy(enabled = false), true, now, now))
         assertFalse("no core on the engine's system", EngineNodes.useEngine(true, testing.copy(testing = false), true, now, now))
         assertFalse("an older engine answers 404", EngineNodes.useEngine(true, null, true, now, now))
-        assertTrue("no answer, but current a moment ago", EngineNodes.useEngine(true, null, false, now - 29 * minute, now))
-        assertFalse("no answer, and quiet for 30 min", EngineNodes.useEngine(true, null, false, now - 30 * minute, now))
+        assertTrue("no answer, but current a moment ago", EngineNodes.useEngine(true, null, false, now - 4 * minute, now))
+        assertFalse("no answer, and quiet for 5 min", EngineNodes.useEngine(true, null, false, now - 5 * minute, now))
         assertFalse("no answer and never heard", EngineNodes.useEngine(true, null, false, null, now))
+        assertTrue("tested 4 min ago", EngineNodes.useEngine(true, testing.copy(testedAgoS = 4 * 60), true, null, now))
+        assertFalse("the last result is 5 min old: not fresh at the start", EngineNodes.useEngine(true, testing.copy(testedAgoS = 5 * 60), true, null, now))
         assertEquals(now - 120_000, EngineNodes.testedAt(true, 120, now))
         assertNull(EngineNodes.testedAt(false, 120, now))
         assertNull(EngineNodes.testedAt(true, null, now))
     }
 
     @Test
-    fun thePhoneTestsItselfOnlyAfterThirtyQuietMinutesAndAtMostEveryThirty() {
+    fun theFreshnessOfTheEnginesResultsIsFiveMinutes() {
         val start = 1_000 * minute
-        assertFalse("not in a run that uses the engine", EngineNodes.ownRoundDue(false, null, start, null, start + 120 * minute))
-        assertFalse("the start counts as current", EngineNodes.ownRoundDue(true, null, start, null, start + 29 * minute))
-        assertTrue(EngineNodes.ownRoundDue(true, null, start, null, start + 30 * minute))
-        assertFalse("the engine tested 10 min ago", EngineNodes.ownRoundDue(true, start + 50 * minute, start, null, start + 60 * minute))
-        assertTrue(EngineNodes.ownRoundDue(true, start + 10 * minute, start, null, start + 45 * minute))
-        assertFalse("one round 20 min ago", EngineNodes.ownRoundDue(true, start, start, start + 40 * minute, start + 60 * minute))
-        assertTrue(EngineNodes.ownRoundDue(true, start, start, start + 40 * minute, start + 70 * minute))
-        assertTrue(EngineNodes.fresh(start, start + 29 * minute))
-        assertFalse(EngineNodes.fresh(start, start + 30 * minute))
+        assertTrue(EngineNodes.fresh(start, start + 4 * minute))
+        assertFalse(EngineNodes.fresh(start, start + 5 * minute))
         assertFalse(EngineNodes.fresh(null, start))
+    }
+
+    @Test
+    fun aStartAsksTheEngineToTestNowOnlyWhenTheResultItKnowsIsOlderThanTwoMinutes() {
+        val now = 500 * minute
+        assertTrue("never heard", EngineNodes.startUsesTestNow(null, now))
+        assertFalse("a minute ago", EngineNodes.startUsesTestNow(now - minute, now))
+        assertFalse("exactly two minutes", EngineNodes.startUsesTestNow(now - 2 * minute, now))
+        assertTrue("two minutes and a second", EngineNodes.startUsesTestNow(now - 2 * minute - 1000, now))
+        assertEquals("the two calls of a start fit its 5 s", 5000, EngineNodes.START_TEST_NOW_MS + EngineNodes.START_READ_MS)
+        // The answer of "test now" has the shape of the plain read, so the same parser reads it; one that is still running (202) has no `enabled` and is no answer.
+        assertEquals(true, EngineNodes.parseChoices("""{"enabled":true,"testing":true,"groups":{"Auto":"A"},"nodes":{"A":{"alive":true,"delay":50}},"fresh":true,"tested_ago_s":0}""")!!.testing)
+        assertNull(EngineNodes.parseChoices("""{"running":true}"""))
     }
 
     // ---- Pins ----
 
     @Test
-    fun onlyUrlTestAndFallbackGroupsArePinnedAndOnlyToTheirOwnMembers() {
+    fun theEnginesChoicesGoToTheGroupsTheRunMadeSelectGroupsAndOnlyToTheirOwnMembers() {
         val groups = MihomoApi.parseGroups(
             """{"proxies":{
-              "Auto":{"type":"URLTest","now":"b","all":["a","b"]},
-              "Backup":{"type":"Fallback","now":"a","all":["a","b"],"testUrl":"https://cp.example/generate_204","fixed":"a"},
+              "Auto":{"type":"Selector","now":"b","all":["a","b"]},
+              "Backup":{"type":"Selector","now":"a","all":["a","b"]},
+              "Third":{"type":"Selector","now":"b","all":["DIRECT","dead","b"]},
               "Balance":{"type":"LoadBalance","now":"a","all":["a","b"]},
               "Proxy":{"type":"Selector","now":"Auto","all":["Auto","Backup"]},
-              "a":{"type":"Http"},"b":{"type":"Http"}}}""",
+              "a":{"type":"Http"},"b":{"type":"Http"},"dead":{"type":"Http"}}}""",
         )
+        val engineGroups = setOf("Auto", "Backup", "Third")
+        val health = SelectFailover.Health(setOf("dead"), emptyMap())
         val choices = mapOf("Auto" to "a", "Backup" to "gone", "Balance" to "b", "Proxy" to "Backup", "Missing" to "a")
-        assertEquals(listOf("Auto" to "a"), EngineNodes.pins(choices, groups))
-        assertEquals(listOf("Auto", "Backup"), EngineNodes.unpins(groups).sorted())
-        val backup = groups.first { it.name == "Backup" }
-        assertEquals("https://cp.example/generate_204", backup.testUrl)
-        assertEquals("a", backup.fixed)
-        assertNull(groups.first { it.name == "Auto" }.fixed)
+        assertEquals("a choice that is no member is ignored; the first alive member for a group without a choice; a group already there gets no call", listOf("Auto" to "a"), EngineNodes.pins(choices, groups, engineGroups, health))
+        assertEquals(listOf("Auto" to "a"), EngineNodes.pins(choices, groups, setOf("Auto", "Backup"), null))
+        assertEquals("no choice for Third: DIRECT and the dead node are skipped, b is already current", emptyList<Pair<String, String>>(), EngineNodes.pins(emptyMap(), groups, setOf("Third"), health))
+        assertEquals(listOf("Third" to "b"), EngineNodes.pins(emptyMap(), groups.map { if (it.name == "Third") MihomoApi.Group("Third", "Selector", "dead", it.proxies) else it }, setOf("Third"), health))
+        assertEquals(emptyList<Pair<String, String>>(), EngineNodes.pins(choices, groups, emptySet(), health))
+        assertEquals(listOf("Balance"), EngineNodes.unpins(groups.filter { it.type == "LoadBalance" }.map { MihomoApi.Group(it.name, "URLTest", it.now, it.proxies) }))
+        val urlTest = MihomoApi.parseGroups(
+            """{"proxies":{"Backup":{"type":"Fallback","now":"a","all":["a","b"],"testUrl":"https://cp.example/generate_204","fixed":"a"},"a":{"type":"Http"},"b":{"type":"Http"}}}""",
+        )
+        assertEquals("https://cp.example/generate_204", urlTest[0].testUrl)
+        assertEquals("a", urlTest[0].fixed)
         assertEquals("/group/Auto/delay?timeout=${MihomoApi.DELAY_TIMEOUT_MS}&url=https%3A%2F%2Fcp.example%2Fgenerate_204", MihomoApi.groupDelayPath("Auto", "https://cp.example/generate_204"))
     }
 
@@ -119,26 +135,37 @@ class EngineNodesTest {
 
     @Suppress("UNCHECKED_CAST")
     @Test
-    fun aRunThatUsesTheEngineTurnsThePeriodicChecksOffButKeepsLoadBalance() {
+    fun aRunThatUsesTheEngineTurnsUrlTestAndFallbackGroupsIntoSelectGroupsAndKeepsLoadBalanceAndSelect() {
         val options = VpnConfig.Options(controllerPort = 9091, secret = "s3cret", tunFd = 17, mode = "rule")
-        val off = parse(VpnConfig.build(profile, VpnConfig.Options(controllerPort = 9091, secret = "s3cret", tunFd = 17, mode = "rule", engineTests = true)))
-        val groups = (off["proxy-groups"] as List<Map<String, Any?>>).associateBy { it["name"] }
+        var converted: List<String> = emptyList()
+        val on = parse(VpnConfig.build(profile, VpnConfig.Options(controllerPort = 9091, secret = "s3cret", tunFd = 17, mode = "rule", engineTests = true, onEngineGroups = { converted = it })))
+        val list = on["proxy-groups"] as List<Map<String, Any?>>
+        assertEquals("the order of the groups is kept", listOf("Auto", "Backup", "FromSub", "FromSubOwn", "Balance", "Proxy"), list.map { it["name"] })
+        assertEquals(listOf("Auto", "Backup", "FromSub", "FromSubOwn"), converted)
+        val groups = list.associateBy { it["name"] }
+        for (name in converted) {
+            assertEquals("select", groups[name]!!["type"])
+            for (key in listOf("url", "interval", "tolerance", "lazy", "timeout", "max-failed-times", "expected-status")) assertFalse("$name has $key", groups[name]!!.containsKey(key))
+        }
+        assertEquals("the members stay", listOf("a", "b"), groups["Auto"]!!["proxies"])
+        assertEquals(listOf("sub"), groups["FromSub"]!!["use"])
+        assertEquals("load-balance stays with the phone", "load-balance", groups["Balance"]!!["type"])
+        assertEquals(300, groups["Balance"]!!["interval"])
+        assertEquals("select", groups["Proxy"]!!["type"])
+        assertEquals(listOf("Auto", "Backup", "Balance"), groups["Proxy"]!!["proxies"])
         val never = EngineNodes.NO_PERIODIC_CHECK_S
-        assertEquals("lists proxies: mihomo would check every 300 s", never, groups["Auto"]!!["interval"])
-        assertEquals(never, groups["Backup"]!!["interval"])
-        assertNull("uses a provider only, no interval: the provider's own check decides", groups["FromSub"]!!["interval"])
-        assertEquals(never, groups["FromSubOwn"]!!["interval"])
-        assertEquals("load-balance stays with the phone", 300, groups["Balance"]!!["interval"])
-        assertNull(groups["Proxy"]!!["interval"])
-        val providers = off["proxy-providers"] as Map<String, Map<String, Any?>>
+        val providers = on["proxy-providers"] as Map<String, Map<String, Any?>>
         assertEquals(never, (providers["sub"]!!["health-check"] as Map<String, Any?>)["interval"])
         assertEquals("used by load-balance", 300, (providers["lb"]!!["health-check"] as Map<String, Any?>)["interval"])
         assertEquals("a check that is off stays as it is", 300, (providers["quiet"]!!["health-check"] as Map<String, Any?>)["interval"])
 
         val usual = parse(VpnConfig.build(profile, options))
         val usualGroups = (usual["proxy-groups"] as List<Map<String, Any?>>).associateBy { it["name"] }
-        assertNull("without the engine nothing changes", usualGroups["Auto"]!!["interval"])
+        assertEquals("without the engine nothing changes", "url-test", usualGroups["Auto"]!!["type"])
+        assertEquals("https://cp.example/204", usualGroups["Auto"]!!["url"])
+        assertEquals("fallback", usualGroups["Backup"]!!["type"])
         assertEquals(120, usualGroups["Backup"]!!["interval"])
+        assertEquals(900, usualGroups["FromSubOwn"]!!["interval"])
     }
 
     // ---- The VPN screen ----
@@ -168,11 +195,11 @@ class EngineNodesTest {
         assertTrue(EngineNodes.hostProxy(proxied))
         assertFalse("the switch is off", EngineNodes.hostProxy(proxied.copy(enabled = false)))
         val start = 1_000 * minute
-        assertNull(EngineNodes.phoneLine(false, false, null, start, true, start))
-        assertEquals(EngineNodes.PhoneLine.STARTING_POINT, EngineNodes.phoneLine(true, true, start, start, true, start + minute))
-        assertEquals(EngineNodes.PhoneLine.STALE, EngineNodes.phoneLine(true, true, start, start, true, start + 31 * minute))
-        assertEquals(EngineNodes.PhoneLine.SWITCH_OFF, EngineNodes.phoneLine(true, false, null, start, false, start))
-        assertEquals(EngineNodes.PhoneLine.NOT_ASKED, EngineNodes.phoneLine(true, false, null, start, true, start))
+        assertNull(EngineNodes.phoneLine(false, false, true, true))
+        assertEquals(EngineNodes.PhoneLine.STARTING_POINT, EngineNodes.phoneLine(true, true, true, true))
+        assertEquals("the person's switch is off", EngineNodes.PhoneLine.CHOICE_OFF, EngineNodes.phoneLine(true, false, false, true))
+        assertEquals(EngineNodes.PhoneLine.SWITCH_OFF, EngineNodes.phoneLine(true, false, true, false))
+        assertEquals("this run started in self mode: no fresh answer", EngineNodes.PhoneLine.NOT_ASKED, EngineNodes.phoneLine(true, false, true, true))
         assertEquals(EngineNodes.Ago(EngineNodes.AgoUnit.NOW, 0), EngineNodes.ago(30_000))
         assertEquals(EngineNodes.Ago(EngineNodes.AgoUnit.HOURS, 3), EngineNodes.ago(3 * 60 * minute + 5))
         assertNull(EngineNodes.choice(emptyMap()))

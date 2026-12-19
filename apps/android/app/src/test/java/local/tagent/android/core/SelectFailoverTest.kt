@@ -1,6 +1,7 @@
 package local.tagent.android.core
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -92,12 +93,40 @@ class SelectFailoverTest {
     }
 
     @Test
-    fun aDeadPinOfAUrlTestGroupIsDroppedUnlessTheEngineChoseAgain() {
-        val auto = MihomoApi.Group("Auto", "URLTest", "A", listOf(MihomoApi.Proxy("A", "Trojan", null)), fixed = "A")
-        assertEquals(listOf("Auto"), SelectFailover.deadPins(listOf(auto), health(setOf("A")), emptyMap()))
-        assertTrue(SelectFailover.deadPins(listOf(auto), health(setOf("A")), mapOf("Auto" to "B")).isEmpty())
-        assertTrue(SelectFailover.deadPins(listOf(auto), health(emptySet()), emptyMap()).isEmpty())
-        assertTrue(SelectFailover.deadPins(listOf(auto), null, emptyMap()).isEmpty())
+    fun theGroupsTheEngineChoosesForAreLeftAlone() {
+        val gpt = sel("GPT", "A", "A", "B")
+        val auto = sel("Auto", "A", "A", "B")
+        val plan = SelectFailover.plan(listOf(gpt, auto), health(setOf("A"), mapOf("B" to 90)), emptyMap(), skip = setOf("Auto"))
+        assertEquals(listOf(SelectFailover.Switch("GPT", "A", "B")), plan.switches)
+    }
+
+    @Test
+    fun theNodesInUseAreTheLeavesOfEveryGroupWithoutSpecialOutboundsCyclesOrRepeats() {
+        val groups = listOf(
+            sel("Proxy", "Auto", "Auto", "C", "DIRECT"),
+            sel("Auto", "A", "A", "B"),
+            sel("GPT", "A", "A", "C"),
+            sel("Video", "DIRECT", "DIRECT", "C"),
+            sel("Loop1", "Loop2", "Loop2"),
+            sel("Loop2", "Loop1", "Loop1"),
+            MihomoApi.Group("Empty", "Selector", null, emptyList()),
+            sel("Far", "C", "C"),
+        )
+        assertEquals(listOf("A", "C"), SelectFailover.inUse(groups))
+        assertEquals(emptyList<String>(), SelectFailover.inUse(emptyList()))
+        val many = (1..70).map { sel("G$it", "n$it", "n$it") }
+        assertEquals(64, SelectFailover.inUse(many).size)
+        assertEquals(emptyList<String>(), SelectFailover.inUse(listOf(sel("Long", "x".repeat(201), "x".repeat(201)))))
+    }
+
+    @Test
+    fun theInUseListIsSentWhenItChangedOrIsFiveMinutesOldAndTheBodyIsJson() {
+        val t = 1_000_000L
+        assertTrue(SelectFailover.inUseDue(listOf("A"), null, null, t))
+        assertFalse(SelectFailover.inUseDue(listOf("A", "B"), listOf("B", "A"), t, t + 4 * 60_000))
+        assertTrue("changed", SelectFailover.inUseDue(listOf("A"), listOf("B"), t, t + 1000))
+        assertTrue("old", SelectFailover.inUseDue(listOf("A"), listOf("A"), t, t + 5 * 60_000))
+        assertEquals("""{"nodes":["A","B"]}""", SelectFailover.inUseBody(listOf("A", "B")))
     }
 
     @Test

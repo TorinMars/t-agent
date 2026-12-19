@@ -21,6 +21,7 @@ import local.tagent.android.core.StateNotices
 import local.tagent.android.core.VpnApps
 import local.tagent.android.core.VpnConfig
 import local.tagent.android.core.VpnConfigException
+import local.tagent.android.core.EngineNodes
 import local.tagent.android.core.VpnReload
 import local.tagent.android.core.VpnRestore
 import java.io.File
@@ -279,7 +280,7 @@ class MihomoVpnService : VpnService() {
             VpnConfig.build(
                 profile,
                 VpnConfig.Options(
-                    controllerPort = port, secret = secret, tunFd = device.fd, mode = store.mode, detailedLog = store.detailedLog, engineTests = engine.use,
+                    controllerPort = port, secret = secret, tunFd = device.fd, mode = store.mode, detailedLog = store.detailedLog, engineTests = engine.use, onEngineGroups = { VpnRuntime.engineGroups = it.toSet() },
                     engineFiles = mirror.providers, engineGeo = mirror.geo, onEngineFiles = { VpnRuntime.engineFilesInRun = it },
                 ),
             )
@@ -467,7 +468,7 @@ class MihomoVpnService : VpnService() {
         val mirror = EngineFilesRunner.startOptions(store)
         var inRun: Set<String> = emptySet()
         fun options(reload: Boolean) = VpnConfig.Options(
-            controllerPort = VpnRuntime.port, secret = VpnRuntime.secret, tunFd = device.fd, mode = store.mode, detailedLog = store.detailedLog, engineTests = VpnRuntime.engineTests,
+            controllerPort = VpnRuntime.port, secret = VpnRuntime.secret, tunFd = device.fd, mode = store.mode, detailedLog = store.detailedLog, engineTests = VpnRuntime.engineTests, onEngineGroups = { VpnRuntime.engineGroups = it.toSet() },
             engineFiles = mirror.providers, engineGeo = mirror.geo, onEngineFiles = { inRun = it }, reload = reload,
         )
         val text = try { VpnConfig.build(profile, options(false)) } catch (e: VpnConfigException) { return "the profile cannot be used" }
@@ -491,6 +492,8 @@ class MihomoVpnService : VpnService() {
         // mihomo restored the choices of its cache; the proxy a group was on stays the one in use when it is still a member.
         val after = groups()
         var kept = 0
+        // The engine went quiet and the groups are the profile's again: a choice the cache kept for them while they were select groups is dropped.
+        if (after != null && VpnRuntime.engineReverted && !VpnRuntime.engineTests) for (name in EngineNodes.unpins(after)) VpnController.call("DELETE", MihomoApi.selectPath(name))
         if (before != null && after != null) {
             for ((group, proxy) in VpnReload.selectionsToKeep(before, after)) {
                 val put = VpnController.call("PUT", MihomoApi.selectPath(group), MihomoApi.selectBody(proxy))
@@ -499,6 +502,8 @@ class MihomoVpnService : VpnService() {
         }
         appLog(store, "info", "The profile was applied to the running core without a restart (changed: ${plan.changed?.sorted()?.joinToString(", ")}; $kept choices of groups put back)")
         VpnRuntime.notifyChanged()
+        // A run in engine mode: the select groups get the engine's choices again (the reload put them on their first member or their cached choice).
+        if (VpnRuntime.engineTests) Live.background { EngineNodesRunner.afterReload(this) }
         return null
     }
 
@@ -559,6 +564,7 @@ class MihomoVpnService : VpnService() {
     private fun stopAll(problem: String?) {
         epoch++
         VpnRuntime.engineTests = false
+        VpnRuntime.engineReverted = false
         VpnRuntime.set(VpnRuntime.Status.STOPPING)
         stopCore()
         VpnRuntime.set(VpnRuntime.Status.OFF, problem)

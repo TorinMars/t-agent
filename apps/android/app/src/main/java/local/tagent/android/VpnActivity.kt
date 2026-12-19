@@ -24,6 +24,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.switchmaterial.SwitchMaterial
 import local.tagent.android.core.LogTail
 import local.tagent.android.core.EngineFiles
+import local.tagent.android.core.EngineMode
 import local.tagent.android.core.EngineNodes
 import local.tagent.android.core.EngineStore
 import local.tagent.android.core.Json
@@ -387,6 +388,12 @@ class VpnActivity : AppCompatActivity() {
         if (engineBusy) switch.progress.visibility = View.VISIBLE
         switch.view.setOnClickListener { if (!engineBusy) switch.toggle.performClick() }
         switch.toggle.setOnClickListener { setEngineCore(switch.toggle.isChecked) }
+        val choose = row(getString(R.string.vpn_engine_choose), getString(R.string.vpn_engine_choose_detail))
+        choose.toggle.visibility = View.VISIBLE
+        choose.toggle.contentDescription = getString(R.string.vpn_engine_choose)
+        choose.toggle.isChecked = store.engineChooses
+        choose.view.setOnClickListener { choose.toggle.performClick() }
+        choose.toggle.setOnClickListener { val on = choose.toggle.isChecked; Live.background { EngineNodesRunner.setChooses(this, on) } }
         row(getString(R.string.vpn_engine_core), Words.engineCore(this, EngineNodes.coreLine(status)))
         if (status.enabled && status.supported) {
             // The choice the phone pinned last (current), else what the engine answered with its status.
@@ -397,16 +404,32 @@ class VpnActivity : AppCompatActivity() {
             val counts = VpnRuntime.engineNodeCounts
             val countsMs = VpnRuntime.engineNodeCountsMs
             if (counts != null && countsMs != null) row(getString(R.string.vpn_engine_health), Words.nodeHealth(this, counts, now - countsMs))
-            VpnRuntime.lastSelectSwitch?.let { row(getString(R.string.vpn_engine_switch_last), Words.selectSwitch(this, it.switch)) }
+            val testing = VpnRuntime.testNow
+            row(
+                getString(R.string.vpn_engine_test_now),
+                getString(when (testing) {
+                    EngineNodes.TestNow.RUNNING -> R.string.vpn_engine_test_now_running
+                    EngineNodes.TestNow.SLOW -> R.string.vpn_engine_test_now_slow
+                    EngineNodes.TestNow.FAILED -> R.string.vpn_engine_test_now_failed
+                    EngineNodes.TestNow.IDLE -> R.string.vpn_engine_test_now_hint
+                }),
+            ) { if (testing != EngineNodes.TestNow.RUNNING) Live.background { EngineNodesRunner.testNow(this) } }
+            VpnRuntime.lastSelectSwitch?.let { row(getString(R.string.vpn_engine_switch_last), Words.selectSwitch(this, it.switch, it.phoneFailed)) }
             if (EngineNodes.hostProxy(status)) row(getString(R.string.vpn_engine_host_proxy, name), null)
             val (mirrored, waiting) = VpnRuntime.engineFilesMirrored to VpnRuntime.engineFilesWaiting
             if (EngineFiles.shown(mirrored, waiting)) {
                 row(getString(R.string.vpn_engine_files), if (waiting == 0) getString(R.string.vpn_engine_files_value, mirrored) else getString(R.string.vpn_engine_files_waiting, mirrored, waiting))
             }
         }
-        EngineNodes.phoneLine(
-            VpnRuntime.status == VpnRuntime.Status.ON, VpnRuntime.engineTests, VpnRuntime.engineFreshMs, VpnRuntime.startedMs, status.enabled, System.currentTimeMillis(),
-        )?.let { row(getString(R.string.vpn_engine_phone), Words.phoneLine(this, it)) }
+        val nowMs = System.currentTimeMillis()
+        EngineNodes.phoneLine(VpnRuntime.status == VpnRuntime.Status.ON, VpnRuntime.engineTests, store.engineChooses, status.enabled)
+            ?.let { row(getString(R.string.vpn_engine_phone), Words.phoneLine(this, it)) }
+        // A hint only, never an action: the engine looks gone, so the person may turn the switch off.
+        if (VpnRuntime.status == VpnRuntime.Status.ON) {
+            EngineMode.hint(VpnRuntime.engineTests, nowMs, VpnRuntime.engineFreshMs, VpnRuntime.startedMs, VpnRuntime.engineCantReachSinceMs)?.let {
+                row(getString(R.string.vpn_engine_phone), Words.engineHint(this, it.reason, name, ((nowMs - it.sinceMs) / 60_000L).coerceAtLeast(0L)))
+            }
+        }
         if (status.enabled && VpnRuntime.status != VpnRuntime.Status.ON) row(getString(R.string.vpn_engine_phone), getString(R.string.vpn_engine_starting_point))
     }
 

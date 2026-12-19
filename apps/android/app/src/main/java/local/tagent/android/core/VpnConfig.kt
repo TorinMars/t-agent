@@ -50,9 +50,11 @@ object VpnConfig {
         val detailedLog: Boolean = false,
         /**
          * The main engine tests the nodes for this run ("Node tests" in docs/design/vpn-engine-core.md): the periodic checks of the url-test and fallback
-         * groups and of the providers' health checks are turned off ([EngineNodes.turnOffPeriodicChecks]); the engine's choice is pinned after the start.
+         * groups become select groups and the providers' health checks are turned off ([EngineNodes.convertGroups]); the engine's choice is set after the start.
+         * [onEngineGroups] gets the names of the groups that were turned into select groups.
          */
         val engineTests: Boolean = false,
+        val onEngineGroups: ((List<String>) -> Unit)? = null,
         /**
          * The provider files mirrored from the main engine ("Files" in docs/design/vpn-engine-core.md): `"proxy-provider/<key>"` or `"rule-provider/<key>"`
          * to the mirror's path in the core's folder and the SHA-256 of its provider's url ([EngineFiles.rewrite]); [engineGeo]: the engine's geo databases
@@ -117,7 +119,7 @@ object VpnConfig {
             "inet6-address" to listOf(TUN_ADDRESS_V6),
             "dns-hijack" to listOf("any:53", "tcp://any:53"),
         )
-        if (options.engineTests) EngineNodes.turnOffPeriodicChecks(root)
+        if (options.engineTests) options.onEngineGroups?.invoke(EngineNodes.convertGroups(root)) ?: EngineNodes.convertGroups(root)
         if (options.engineFiles.isNotEmpty() || options.engineGeo) {
             val done = EngineFiles.rewrite(root, options.engineFiles, options.engineGeo) { text ->
                 java.security.MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }

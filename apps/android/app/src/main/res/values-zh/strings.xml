@@ -609,7 +609,7 @@
     <string name="vpn_engine_phone">这部手机</string>
     <string name="vpn_engine_files">规则集和节点集</string>
     <string name="vpn_engine_failed">引擎没有接受这个更改。请在能连上引擎时再试。</string>
-    <string name="vpn_engine_starting_point">引擎的选择只是起点：选中的节点在这部手机上不可用时，手机的核心仍会自己切换。</string>
+    <string name="vpn_engine_starting_point">引擎为这部手机的每个自动选择组指定节点，手机自己不再测试。</string>
     <string name="vpn_log">核心日志</string>
     <string name="vpn_log_empty">日志是空的。</string>
     <string name="vpn_log_copied">日志已复制</string>
@@ -772,6 +772,17 @@
     <string name="vpn_engine_health_value">%1$d 个可用，%2$d 个不可达（%3$s测试）</string>
     <string name="vpn_engine_switch_last">最近一次切换</string>
     <string name="vpn_engine_switch_dead">%1$s：已从 %2$s 切换到 %3$s（引擎连不上 %2$s）</string>
+    <string name="vpn_engine_test_now">立即测试</string>
+    <string name="vpn_engine_test_now_hint">立刻在主引擎上测试所有节点并应用结果</string>
+    <string name="vpn_engine_test_now_running">正在测试…</string>
+    <string name="vpn_engine_test_now_slow">引擎仍在测试，结果稍后会自动应用</string>
+    <string name="vpn_engine_test_now_failed">引擎没有响应</string>
+    <string name="vpn_engine_choose">让引擎选择节点</string>
+    <string name="vpn_engine_choose_detail">关闭：这部手机像以前一样自己测试节点。</string>
+    <string name="vpn_engine_phone_choice_off">这部手机自己测试节点：\u201c让引擎选择节点\u201d已关闭</string>
+    <string name="vpn_engine_hint_unreachable">已有 %2$d 分钟连不上 %1$s：节点没有被测试。关闭\u201c让引擎选择节点\u201d，改由这部手机测试。</string>
+    <string name="vpn_engine_hint_stale">%1$s 已有 %2$d 分钟没有测试节点。关闭\u201c让引擎选择节点\u201d，改由这部手机测试。</string>
+    <string name="vpn_engine_switch_failed">%1$s：已从 %2$s 切换到 %3$s（%2$s 在这部手机上连不上）</string>
     <string name="vpn_engine_switch_back">%1$s：已切回 %2$s（%3$s 恢复可用）</string>
     <string name="vpn_engine_choice">%1$s → %2$s</string>
     <plurals name="vpn_engine_choice_more">
@@ -780,7 +791,6 @@
     <string name="vpn_engine_host_proxy">%1$s 自己运行着代理：它的节点测试可能不准确</string>
     <string name="vpn_engine_files_value">来自引擎的文件：%1$d 个</string>
     <string name="vpn_engine_files_waiting">来自引擎的文件：%1$d 个（%2$d 个等待 Wi-Fi）</string>
-    <string name="vpn_engine_phone_stale">这部手机自己测试节点：引擎已 30 分钟没有响应</string>
     <string name="vpn_engine_phone_switch_off">这部手机自己测试节点：开关已关闭</string>
     <string name="vpn_engine_phone_not_asked">这部手机自己测试节点：VPN 启动时无法询问引擎</string>
     <string name="ago_now">刚刚</string>

@@ -45,7 +45,7 @@ object VpnRuntime {
 
     // ---- The main engine's node tests ("Node tests" in docs/design/vpn-engine-core.md; EngineNodesRunner) ----
 
-    /** This run uses the engine's tests: the phone's periodic checks are off and the engine's choice is pinned (decided at the start of the core). */
+    /** This run uses the engine's tests: the url-test and fallback groups are select groups the engine chooses for (decided at the start of the core). */
     @Volatile var engineTests = false
     /** When the engine's tests were last known to be current (the phone's clock); null while unknown. Kept across runs of this process. */
     @Volatile var engineFreshMs: Long? = null
@@ -57,10 +57,14 @@ object VpnRuntime {
     @Volatile var engineNodeCountsMs: Long? = null
     /** The last switch of a select group the app made because of a node the engine says is dead (or the return to the person's pick). */
     @Volatile var lastSelectSwitch: local.tagent.android.core.SelectFailover.LastSwitch? = null
-    /** The last test round of the phone's own core in a run that uses the engine; null before any. */
-    @Volatile var ownRoundMs: Long? = null
-    /** The phone tested by itself since the engine's choice was last pinned: when the engine is current again, its choice is fetched and pinned again. */
-    @Volatile var ownSinceEngine = false
+    /** Since when the live connection is in "Can't reach" (the phone's clock), null while it is not (NotificationService). */
+    @Volatile var engineCantReachSinceMs: Long? = null
+    /** The state of the "Test now" action of the VPN screen's engine section. */
+    @Volatile var testNow: local.tagent.android.core.EngineNodes.TestNow = local.tagent.android.core.EngineNodes.TestNow.IDLE
+    /** The groups this run turned into select groups for the engine's choices (VpnConfig's `onEngineGroups`). */
+    @Volatile var engineGroups: Set<String> = emptySet()
+    /** The person turned "Let the engine choose nodes" off while this run was in engine mode, so the groups came back as the profile has them (a reload; MihomoVpnService.reloadNow drops the choices the cache kept). */
+    @Volatile var engineReverted = false
     /** The engine's files ("Files" in docs/design/vpn-engine-core.md): how many the phone has as listed, how many wait for Wi-Fi (EngineFilesRunner). */
     @Volatile var engineFilesMirrored = 0
     @Volatile var engineFilesWaiting = 0

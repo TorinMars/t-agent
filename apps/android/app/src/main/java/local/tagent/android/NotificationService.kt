@@ -89,6 +89,8 @@ class NotificationService : Service() {
 
         private fun publish(next: NotifyConnection) {
             if (next == NotifyConnection.CONNECTED || next == NotifyConnection.OFF) lastFailure = null
+            if (next == NotifyConnection.UNREACHABLE) { if (state != NotifyConnection.UNREACHABLE) VpnRuntime.engineCantReachSinceMs = System.currentTimeMillis() }
+            else VpnRuntime.engineCantReachSinceMs = null
             if (state == next) return
             state = next
             main.post {
@@ -335,7 +337,7 @@ class NotificationService : Service() {
             call = null
             if (stopped) return
             val elapsed = SystemClock.elapsedRealtime() - started
-            // A poll that ended is a wake-up the phone has anyway: the VPN's own node test runs then when the engine was quiet ("Node tests" in
+            // A poll that ended is a wake-up the phone has anyway: the nodes in use are told to the engine then ("Node tests" in
             // docs/design/vpn-engine-core.md).
             try { EngineNodesRunner.wake(this); EngineFilesRunner.wake(this) } catch (e: RuntimeException) { /* the notices go on */ }
             // The phone's network changed and the poll was ended for it: ask again at once on the new network (not a failure, and not a cut).

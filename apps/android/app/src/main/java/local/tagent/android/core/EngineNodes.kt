@@ -1,23 +1,32 @@
 package local.tagent.android.core
 
 // The node tests of the main engine ("Node tests" in docs/design/vpn-engine-core.md): the engine runs a twin of this phone's core, tests the url-test and
-// fallback groups with real requests and tells the phone what mihomo chose (the event `vpn-nodes`, `GET /api/android-app/vpn-nodes`). The phone pins
-// that choice in its own core (`PUT /proxies/<group>`, which mihomo allows for both types and drops by itself when the pinned node fails its test) and
-// turns its own periodic checks off for the run (VpnConfig's `engineTests`). The pure decisions are here; the calls are in EngineNodesRunner.kt.
+// fallback groups with real requests and tells the phone what mihomo chose (the event `vpn-nodes`, `GET /api/android-app/vpn-nodes`). In a run that uses
+// the engine, VpnConfig (`engineTests`) turns every url-test and fallback group into a plain select group, so the phone's core tests nothing and switches
+// nothing for them; the phone sets each one to the engine's choice (`PUT /proxies/<group>`). The pure decisions are here; the calls are in EngineNodesRunner.kt.
 // No android.* import: covered by EngineNodesTest.
 
 object EngineNodes {
     /** The engine's tests count as current this long after it last tested (said by a poll's answer, an event or a fetch). */
-    const val STALE_MS = 30L * 60 * 1000
-    /** At most one test round of the phone's own core this often, and only at a wake-up the phone has anyway. */
-    const val OWN_ROUND_GAP_MS = 30L * 60 * 1000
+    const val STALE_MS = EngineMode.FRESH_MS
 
     /**
-     * The interval the phone's config gives a url-test or fallback group (and a provider's health check) while the engine tests: a ticker that never fires
-     * in practice. mihomo has no "off" for a group that lists proxies: its parser turns 0 into 300 s (adapter/outboundgroup/parser.go, v1.19.34). The
-     * check after failed dials (`max-failed-times`, GroupBase.onDialFailed) and the one check when the core starts do not depend on it.
+     * The interval the phone's config gives a provider's health check while the engine tests: a ticker that never fires in practice (mihomo has no "off"
+     * for a check that is on). The groups need none: they are select groups in such a run.
      */
     const val NO_PERIODIC_CHECK_S = 31_536_000
+
+    /** A start asks the engine to test now ("test now") instead of just reading its result when the result the phone knows is older than this. */
+    const val TEST_NOW_START_MS = 2L * 60 * 1000
+    /** The time a start gives the call "test now", and the rest of its 5 s for the plain read that follows when it did not answer in time. */
+    const val START_TEST_NOW_MS = 3500
+    const val START_READ_MS = 1500
+
+    /** Whether a start of the VPN asks the engine to test now: the result the phone knows ([freshMs], the phone's clock) is older than [TEST_NOW_START_MS] or unknown. */
+    fun startUsesTestNow(freshMs: Long?, nowMs: Long): Boolean = freshMs == null || nowMs - freshMs > TEST_NOW_START_MS
+
+    /** What the "Test now" row of the VPN screen says. */
+    enum class TestNow { IDLE, RUNNING, SLOW, FAILED }
 
     /** The group types of the profile whose periodic check the engine replaces, and the same types as the controller names them. */
     val PROFILE_TYPES = setOf("url-test", "fallback")
@@ -76,31 +85,33 @@ object EngineNodes {
      */
     fun useEngine(liveConnection: Boolean, answer: Choices?, answered: Boolean, freshMs: Long?, nowMs: Long): Boolean = when {
         !liveConnection -> false
-        answer != null -> answer.enabled && answer.testing
+        answer != null -> answer.enabled && answer.testing && (answer.testedAgoS == null || answer.testedAgoS * 1000 < STALE_MS) // a result older than 5 min is no result
         answered -> false // an answer that is not the route's (404 of an older engine, an error)
         else -> fresh(freshMs, nowMs)
     }
 
     /**
-     * Whether the phone runs one test round of its own core now, at a wake-up it has anyway (a poll ending, the screen turning on): only in a run that uses
-     * the engine, when the engine was quiet for [STALE_MS] (the run's start counts as current, since the engine answered then), and at most every
-     * [OWN_ROUND_GAP_MS]. No timer of its own.
+     * The node each engine-chosen select group is set to: the engine's choice when it is a member; for a group the engine named no choice for, the first member
+     * that works (not DIRECT and the like, not dead by [health]; a nested group counts by its own current node), else the first member. A choice that is dead by
+     * [health] (the nodes bad for this phone are counted there, [DialFailures.effective]) is replaced by the working member with the lowest delay. A group already on that
+     * node gets no call. [engineGroups] are the groups [convertGroups] made select groups in this run.
      */
-    fun ownRoundDue(engineRun: Boolean, freshMs: Long?, runStartMs: Long, lastOwnMs: Long?, nowMs: Long): Boolean {
-        if (!engineRun) return false
-        val since = maxOf(freshMs ?: Long.MIN_VALUE, runStartMs)
-        if (nowMs - since < STALE_MS) return false
-        return lastOwnMs == null || nowMs - lastOwnMs >= OWN_ROUND_GAP_MS
+    fun pins(choices: Map<String, String>, groups: List<MihomoApi.Group>, engineGroups: Set<String>, health: SelectFailover.Health?): List<Pair<String, String>> {
+        val byName = groups.associateBy { it.name }
+        return groups.filter { it.name in engineGroups && it.selectable }.mapNotNull { group ->
+            val named = choices[group.name]?.takeIf { name -> group.proxies.any { it.name == name } }
+            val chosen = named?.takeIf { health == null || SelectFailover.alive(it, byName, health, setOf(group.name)) }
+            val proxy = chosen ?: when {
+                // The engine's choice is dead for this phone (it is in the phone's bad list, or dead by [health]): the best other node that works.
+                named != null && health != null -> SelectFailover.replacement(group, byName, health, skip = named)
+                health == null -> group.proxies.firstOrNull { !SelectFailover.isSpecial(it.name) }?.name
+                else -> group.proxies.map { it.name }.firstOrNull { !SelectFailover.isSpecial(it) && SelectFailover.alive(it, byName, health, setOf(group.name)) } ?: group.proxies.firstOrNull()?.name
+            }
+            if (proxy == null || proxy == group.now) null else group.name to proxy
+        }
     }
 
-    /** The pins to send to the running core: the engine's choice for each url-test or fallback group the core has, when it names one of its members. */
-    fun pins(choices: Map<String, String>, groups: List<MihomoApi.Group>): List<Pair<String, String>> =
-        groups.filter { it.type in CONTROLLER_TYPES }.mapNotNull { group ->
-            val proxy = choices[group.name] ?: return@mapNotNull null
-            if (group.proxies.none { it.name == proxy }) null else group.name to proxy
-        }
-
-    /** The groups whose pin is dropped at a start where the phone tests itself: `profile.store-selected` keeps a pin of an earlier run in the core's cache. */
+    /** The groups whose pin is dropped at a start where the phone tests itself: `profile.store-selected` keeps a choice of an earlier run in the core's cache. */
     fun unpins(groups: List<MihomoApi.Group>): List<String> = groups.filter { it.type in CONTROLLER_TYPES }.map { it.name }
 
     /** The engine's choice for the screen: the first group and its node, and how many other groups it chose for (shown "Auto → HK 01 + 2 more"). */
@@ -194,61 +205,61 @@ object EngineNodes {
 
     /** What this phone does itself while the VPN is on; the Android side has the words. */
     enum class PhoneLine {
-        /** "This phone tests nodes itself: the engine has not answered for 30 min". */
-        STALE,
-
-        /** "The engine's choice is a starting point: this phone's core still switches by itself when the chosen node fails for it." */
+        /** "The engine chooses the node of each automatic group of this phone; the phone does not test them." */
         STARTING_POINT,
 
-        /** "This phone tests nodes itself: the switch is off". */
+        /** "This phone tests nodes itself: \"Let the engine choose nodes\" is off". */
+        CHOICE_OFF,
+
+        /** "This phone tests nodes itself: the switch is off" (the engine's switch). */
         SWITCH_OFF,
 
         /** "This phone tests nodes itself: the engine could not be asked when the VPN started". */
         NOT_ASKED,
     }
 
-    /** What this phone does itself now, while the VPN is on; null while it is off. */
-    fun phoneLine(vpnOn: Boolean, engineRun: Boolean, freshMs: Long?, runStartMs: Long, enabled: Boolean, nowMs: Long): PhoneLine? = when {
+    /** What this phone does itself now, while the VPN is on; null while it is off. [chooses] is the person's switch ([VpnStore.engineChooses]). */
+    fun phoneLine(vpnOn: Boolean, engineRun: Boolean, chooses: Boolean, enabled: Boolean): PhoneLine? = when {
         !vpnOn -> null
-        engineRun && nowMs - maxOf(freshMs ?: Long.MIN_VALUE, runStartMs) >= STALE_MS -> PhoneLine.STALE
         engineRun -> PhoneLine.STARTING_POINT
+        !chooses -> PhoneLine.CHOICE_OFF
         !enabled -> PhoneLine.SWITCH_OFF
         else -> PhoneLine.NOT_ASKED
     }
 
     /**
-     * The rewrite of the profile for a run that uses the engine's tests ([VpnConfig.Options.engineTests]): each url-test and fallback group gets
-     * [NO_PERIODIC_CHECK_S] where mihomo would check periodically (it lists proxies, so 0 or no interval means 300 s; or it sets an interval of its own), and
-     * so does the health check of each proxy provider that is on, except one a load-balance group uses (the phone keeps testing load-balance groups,
-     * which cannot be pinned). Everything else stays.
+     * The rewrite of the profile for a run that uses the engine's tests ([VpnConfig.Options.engineTests]): each url-test and fallback group becomes a plain
+     * `select` group with the same members (`proxies`, `use`, `filter` stay; `url`, `interval`, `tolerance`, `lazy`, `timeout`, `max-failed-times` and
+     * `expected-status` go), so the phone's core does no delay test and no automatic switching for them. The health check of each proxy provider that is on gets
+     * [NO_PERIODIC_CHECK_S], except one a load-balance group uses (the phone keeps testing load-balance groups, which the engine does not choose for). Returns
+     * the names of the groups that were turned into select groups, in the profile's order.
      */
     @Suppress("UNCHECKED_CAST")
-    fun turnOffPeriodicChecks(root: MutableMap<Any?, Any?>) {
+    fun convertGroups(root: MutableMap<Any?, Any?>): List<String> {
         val groups = root["proxy-groups"] as? List<*> ?: emptyList<Any?>()
         val loadBalanced = HashSet<String>()
         for (item in groups) {
             val group = item as? MutableMap<Any?, Any?> ?: continue
             if (group["type"] == "load-balance") (group["use"] as? List<*>)?.filterIsInstance<String>()?.let { loadBalanced += it }
         }
+        val converted = ArrayList<String>()
         for (item in groups) {
             val group = item as? MutableMap<Any?, Any?> ?: continue
             if (group["type"] !in PROFILE_TYPES) continue
-            val listsProxies = (group["proxies"] as? List<*>)?.isNotEmpty() == true
-            val own = number(group["interval"])
-            if (listsProxies || (own != null && own > 0)) group["interval"] = NO_PERIODIC_CHECK_S
+            group["type"] = "select"
+            for (key in GROUP_TEST_KEYS) group.remove(key)
+            (group["name"] as? String)?.let { converted += it }
         }
-        val providers = root["proxy-providers"] as? Map<*, *> ?: return
+        val providers = root["proxy-providers"] as? Map<*, *> ?: return converted
         for ((name, item) in providers) {
             if (name in loadBalanced) continue
             val check = (item as? Map<*, *>)?.get("health-check") as? MutableMap<Any?, Any?> ?: continue
             val on = check["enable"] == true || check["enable"] == "true"
             if (on) check["interval"] = NO_PERIODIC_CHECK_S
         }
+        return converted
     }
 
-    private fun number(value: Any?): Long? = when (value) {
-        is Number -> value.toLong()
-        is String -> value.trim().toLongOrNull()
-        else -> null
-    }
+    /** The keys of a url-test or fallback group that only matter for its tests and switching. */
+    private val GROUP_TEST_KEYS = listOf("url", "interval", "tolerance", "lazy", "timeout", "max-failed-times", "expected-status")
 }

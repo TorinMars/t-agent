@@ -2,7 +2,7 @@ package local.tagent.android.core
 
 // The phone's part of the engine's continuous node tests for select groups ("Node tests" in docs/design/vpn-engine-core.md): the engine tests every node
 // all the time and says which are dead (`nodes` of `GET /api/android-app/vpn-nodes`, `dead` of the event `vpn-nodes`). A url-test or fallback group is
-// pinned by EngineNodes; a select group (which the engine never chose for) is switched here when its current node is dead, and switched back to the
+// a select group set by EngineNodes in an engine run; a select group of the profile (which the engine never chose for) is switched here when its current node is dead, and switched back to the
 // person's own pick when that node works again. Pure decisions, no android.* import: covered by SelectFailoverTest. The calls are in EngineNodesRunner.kt.
 
 object SelectFailover {
@@ -34,6 +34,43 @@ object SelectFailover {
         val list = value as? List<*> ?: return null
         return list.filterIsInstance<String>().filter { it.isNotEmpty() && it.length <= 200 }.toSet()
     }
+
+    /** The most names the engine takes in one list (`POST /api/android-app/vpn-in-use`), and the longest name; the phone sends its list again after this long. */
+    const val IN_USE_MAX = 64
+    const val IN_USE_MAX_CHARS = 200
+    const val IN_USE_RESEND_MS = 5 * 60 * 1000L
+
+    /**
+     * The leaf nodes the running core uses now: for every group the node its `now` reaches through nested groups (a cycle, a group without `now` and the special
+     * outbounds give none), without repeats, in the order of the groups, at most [IN_USE_MAX] names of at most [IN_USE_MAX_CHARS] characters. The engine pushes
+     * at once only when one of these dies, so the list is what keeps the phone quiet about every other node.
+     */
+    fun inUse(groups: List<MihomoApi.Group>): List<String> {
+        val byName = groups.associateBy { it.name }
+        val out = LinkedHashSet<String>()
+        for (group in groups) {
+            var name: String = group.now ?: continue
+            val seen = HashSet<String>()
+            seen += group.name
+            while (true) {
+                val next = byName[name] ?: break
+                if (!seen.add(name)) { name = ""; break }
+                name = next.now ?: ""
+                if (name.isEmpty()) break
+            }
+            if (name.isEmpty() || isSpecial(name) || name in byName || name.length > IN_USE_MAX_CHARS) continue
+            out += name
+            if (out.size >= IN_USE_MAX) break
+        }
+        return out.toList()
+    }
+
+    /** Whether to send [list] now: it differs from the one [last] sent, or that was sent [IN_USE_RESEND_MS] ago (the engine forgets a list after 10 minutes). */
+    fun inUseDue(list: List<String>, last: List<String>?, lastMs: Long?, now: Long): Boolean =
+        last == null || lastMs == null || list.toSet() != last.toSet() || now - lastMs >= IN_USE_RESEND_MS
+
+    /** The body of `POST /api/android-app/vpn-in-use`. */
+    fun inUseBody(list: List<String>): String = Json.write(mapOf("nodes" to list))
 
     /** Counts for the screen: nodes that work and nodes that do not (the engine's last round). */
     data class Counts(val working: Int, val dead: Int)
@@ -94,12 +131,13 @@ object SelectFailover {
      * - `now` is the original again (a person's pick): forget;
      * - `now` is dead: switch to the best alive member and remember the old one; no alive member: left alone.
      */
-    fun plan(groups: List<MihomoApi.Group>, health: Health?, picks: Map<String, Pick>): Plan {
+    fun plan(groups: List<MihomoApi.Group>, health: Health?, picks: Map<String, Pick>, skip: Set<String> = emptySet()): Plan {
         if (health == null) return Plan(emptyList(), picks)
         val byName = groups.associateBy { it.name }
         val out = ArrayList<Switch>()
         val next = LinkedHashMap<String, Pick>()
         for (group in groups) {
+            if (group.name in skip) continue // the engine chooses for it
             val pick = picks[group.name]
             if (!group.selectable) { if (pick != null) next[group.name] = pick; continue }
             val now = group.now
@@ -126,12 +164,6 @@ object SelectFailover {
         return Plan(out, next)
     }
 
-    /** The url-test and fallback groups whose pin (`fixed`) is a dead node and is not replaced by a new choice: their pin is dropped, so mihomo chooses again. */
-    fun deadPins(groups: List<MihomoApi.Group>, health: Health?, newChoices: Map<String, String>): List<String> {
-        if (health == null) return emptyList()
-        return groups.filter { it.type in EngineNodes.CONTROLLER_TYPES && it.fixed != null && it.fixed in health.dead && newChoices[it.name] == null }.map { it.name }
-    }
-
     // ---- What the phone keeps (VpnStore), per profile content ----
 
     /** The remembered picks as a small JSON text: `{ "profile": "<key>", "picks": { group: [original, replacement] } }`. */
@@ -156,5 +188,5 @@ object SelectFailover {
     fun profileKey(profile: String?): String = if (profile == null) "" else "${profile.length}-${Integer.toHexString(profile.hashCode())}"
 
     /** The last switch the app made, for the screen: "GPT: switched from A to B (A not reachable from the engine)" or the return. */
-    data class LastSwitch(val switch: Switch, val atMs: Long)
+    data class LastSwitch(val switch: Switch, val atMs: Long, /** The node failed on this phone ([DialFailures]), not for the engine. */ val phoneFailed: Boolean = false)
 }

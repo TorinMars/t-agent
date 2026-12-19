@@ -46,10 +46,10 @@ test('the node list: real outbound nodes only (provider nodes too), the address 
   assert.deepEqual(nodesToTest(null, groups), []);
 });
 
-test('the node state: a first failure keeps what was known and asks for a retry after 10 s, the second makes it dead, one success revives it', () => {
+test('the node state: a first failure keeps what was known and asks for a retry after 10 s, the second makes it dead, three good tests in a row revive it', () => {
   const at = 1000;
   const good = nextNodeState(null, 120, at);
-  assert.deepEqual(good, { alive: true, delay: 120, fails: 0, at, nextAt: at + 60_000 });
+  assert.deepEqual(good, { alive: true, delay: 120, fails: 0, oks: 0, at, nextAt: at + 60_000 });
   const first = nextNodeState(good, null, at + 60_000);
   assert.equal(first.alive, true, 'one failure: still alive');
   assert.equal(first.delay, 120);
@@ -57,28 +57,49 @@ test('the node state: a first failure keeps what was known and asks for a retry 
   const dead = nextNodeState(first, null, at + 70_000);
   assert.deepEqual([dead.alive, dead.delay, dead.nextAt], [false, 0, at + 130_000]);
   assert.equal(nextNodeState(dead, null, at + 130_000).alive, false, 'stays dead');
-  const back = nextNodeState(dead, 90, at + 130_000);
-  assert.deepEqual([back.alive, back.delay, back.fails], [true, 90, 0]);
+  const one = nextNodeState(dead, 90, at + 130_000);
+  assert.deepEqual([one.alive, one.oks, one.delay], [false, 1, 0], 'one success is not proof');
+  const two = nextNodeState(one, 90, at + 190_000);
+  assert.deepEqual([two.alive, two.oks], [false, 2]);
+  const back = nextNodeState(two, 95, at + 250_000);
+  assert.deepEqual([back.alive, back.delay, back.fails, back.oks], [true, 95, 0, 0], 'the third success in a row');
+  const reset = nextNodeState(two, null, at + 250_000);
+  assert.deepEqual([reset.alive, reset.oks], [false, 0], 'a failure in between starts the count again');
+  assert.equal(nextNodeState(nextNodeState(reset, 90, at + 310_000), 90, at + 370_000).alive, false, 'two after the reset are not enough');
   assert.equal(nextNodeState(null, null, at).alive, null, 'a new node with one failure is not known yet');
   assert.equal(nextNodeState(nextNodeState(null, null, at), null, at + 10_000).alive, false);
 });
 
-test('the push decision: a change of the dead nodes pushes at once, delays alone do not, one push per 5 s, group moves keep their 10 minutes', () => {
+test('the push decision: only a node in use (or the node sent before) that dies is urgent; the rest waits for the 30-minute batch', () => {
   const at = 1_000_000;
+  const MIN = 60_000;
   const sent = { groups: { Auto: 'A' }, dead: ['C'], at };
-  const base = { current: { Auto: 'A' }, sent, alive: { Auto: ['A', 'B'] }, dead: ['C'], now: at + 60_000, lastPushAt: at };
+  const base = { current: { Auto: 'A' }, sent, alive: { Auto: ['A', 'B'] }, dead: ['C'], inUse: ['A'], now: at + MIN, lastPushAt: at };
   assert.equal(decideNodePush(base).push, false, 'nothing changed (delays are not even an input)');
-  assert.deepEqual(decideNodePush({ ...base, dead: ['C', 'B'] }), { push: true, reason: 'dead nodes' });
-  assert.deepEqual(decideNodePush({ ...base, dead: [] }), { push: true, reason: 'dead nodes' }, 'a dead node that lives again is told too');
-  assert.deepEqual(decideNodePush({ ...base, dead: ['B'] }), { push: true, reason: 'dead nodes' }, 'same size, other names');
-  assert.deepEqual(decideNodePush({ ...base, current: { Auto: 'B' } }), { push: false, reason: 'too soon' }, 'a group move waits for its gap');
-  assert.deepEqual(decideNodePush({ ...base, current: { Auto: 'B' }, alive: { Auto: ['B'] } }), { push: true, reason: 'dead' }, 'the node sent before is dead now');
-  // The debounce: the push waits for what is left of the 5 s and carries every change of the pause.
-  assert.deepEqual(decideNodePush({ ...base, dead: ['C', 'B'], now: at + 2000 }), { push: false, reason: 'debounce', waitMs: 3000 });
-  assert.equal(decideNodePush({ ...base, dead: ['C', 'B'], now: at + 5000 }).push, true);
-  assert.equal(decideNodePush({ ...base, dead: ['C', 'B'], lastPushAt: null }).push, true, 'the first push is not held back');
+  assert.deepEqual(decideNodePush({ ...base, dead: ['C', 'B'] }), { push: false, reason: 'too soon' }, 'an unused node dies: no push');
+  assert.deepEqual(decideNodePush({ ...base, dead: ['C', 'A'], current: { Auto: 'B' } }), { push: true, reason: 'in use dead', urgent: true }, 'a node in use dies: at once');
+  assert.deepEqual(decideNodePush({ ...base, dead: ['C', 'B'], inUse: ['B'] }), { push: true, reason: 'in use dead', urgent: true });
+  assert.deepEqual(decideNodePush({ ...base, dead: [] }), { push: false, reason: 'too soon' }, 'a recovery is never urgent');
+  assert.deepEqual(decideNodePush({ ...base, dead: ['C', 'A'], sent: { ...sent, dead: ['C', 'A'] } }), { push: false, reason: 'unchanged' }, 'a node already told dead is not news');
+  assert.deepEqual(decideNodePush({ ...base, current: { Auto: 'B' } }), { push: false, reason: 'too soon' }, 'a group move waits');
+  assert.deepEqual(decideNodePush({ ...base, current: { Auto: 'B' }, alive: { Auto: ['B'] } }), { push: true, reason: 'dead', urgent: true }, 'the node sent before is dead now');
+  // The batch: one push per 30 minutes, when something is unsent.
+  assert.deepEqual(decideNodePush({ ...base, dead: ['C', 'B'], now: at + 29 * MIN }), { push: false, reason: 'too soon' });
+  assert.deepEqual(decideNodePush({ ...base, dead: ['C', 'B'], now: at + 30 * MIN, lastPushAt: at }), { push: true, reason: 'batch', urgent: false });
+  assert.deepEqual(decideNodePush({ ...base, dead: [], now: at + 30 * MIN }), { push: true, reason: 'batch', urgent: false }, 'a recovery rides on the batch');
+  assert.deepEqual(decideNodePush({ ...base, current: { Auto: 'B' }, now: at + 30 * MIN }), { push: true, reason: 'changed', urgent: false });
+  assert.equal(decideNodePush({ ...base, now: at + 90 * MIN }).push, false, 'nothing unsent: no push however long it has been');
+  // No phone told what it uses (an older app): only the sent group choices are urgent.
+  assert.deepEqual(decideNodePush({ ...base, inUse: null, dead: ['C', 'B'] }), { push: false, reason: 'too soon' });
+  assert.deepEqual(decideNodePush({ ...base, inUse: null, dead: ['C', 'A'] }), { push: true, reason: 'in use dead', urgent: true }, 'the node sent as a choice counts as in use');
+  assert.deepEqual(decideNodePush({ ...base, current: { Auto: 'B' }, alive: { Auto: ['A', 'B'] } }), { push: false, reason: 'too soon' }, 'a choice that moved only because another node is faster is not urgent');
+  assert.deepEqual(decideNodePush({ ...base, inUse: null, current: { Auto: 'B' }, alive: { Auto: ['B'] } }), { push: true, reason: 'dead', urgent: true });
+  // The debounce: an urgent push waits for what is left of the 5 s and carries every change of the pause.
+  assert.deepEqual(decideNodePush({ ...base, dead: ['C', 'A'], now: at + 2000 }), { push: false, reason: 'debounce', waitMs: 3000 });
+  assert.equal(decideNodePush({ ...base, dead: ['C', 'A'], now: at + 5000 }).push, true);
+  assert.equal(decideNodePush({ ...base, dead: ['C', 'A'], lastPushAt: null }).push, true, 'the first push is not held back');
   assert.deepEqual(decideNodePush({ current: {}, sent: null, alive: {}, dead: [], now: at }), { push: false, reason: 'unchanged' });
-  assert.deepEqual(decideNodePush({ current: {}, sent: null, alive: {}, dead: ['X'], now: at }), { push: true, reason: 'dead nodes' });
+  assert.deepEqual(decideNodePush({ current: {}, sent: null, alive: {}, dead: ['X'], now: at }), { push: true, reason: 'first', urgent: false }, 'the first push');
 });
 
 // ---- A whole run with a stub controller ----
@@ -177,11 +198,13 @@ test('a run: at most 8 tests at the same time', async () => {
   assert.equal(h.core.status().nodes.total, 30);
 });
 
-test('a run: a round every 60 s; two failures in a row make a node dead and push at once, one success makes it alive and pushes again', async () => {
+test('a run: a round every 60 s; two failures in a row make a node dead (pushed at once only when a phone uses it), three good tests revive it, quietly', async () => {
   const h = harness();
   await h.core.tick();
   await h.round();
   assert.equal(nodeEvents(h).length, 1);
+  assert.deepEqual(h.core.status().nodes.pushes_24h, 1);
+  assert.equal(h.core.setInUse('me', ['B']), true);
   const count = () => h.world.calls.filter(call => /\/proxies\/B\/delay/.test(call)).length;
   assert.equal(count(), 1);
 
@@ -203,26 +226,72 @@ test('a run: a round every 60 s; two failures in a row make a node dead and push
   assert.equal(count(), 3, 'tested again after 10 s');
   assert.deepEqual(h.core.nodes().nodes.B, { alive: false, delay: 0 });
   assert.equal(h.core.status().nodes.dead, 1);
-  assert.equal(nodeEvents(h).length, 2, 'a dead node is pushed at once');
+  assert.equal(nodeEvents(h).length, 2, 'a dead node in use is pushed at once');
   assert.deepEqual(nodeEvents(h)[1].data.dead, ['B']);
+  assert.deepEqual([h.core.status().nodes.pushes_24h, h.core.status().nodes.urgent_24h], [2, 1]);
 
-  // A dead node is tested every round; one success makes it alive again.
+  // A dead node is tested every round; it lives again only after three good tests in a row, and that is not pushed by itself.
   h.advance(60_000);
   await h.round();
   assert.equal(count(), 4);
   assert.equal(nodeEvents(h).length, 2, 'still dead: nothing new');
-  h.advance(60_000);
   h.world.delay.B = 250;
+  for (let index = 0; index < 2; index += 1) { h.advance(60_000); await h.round(); assert.equal(h.core.nodes().nodes.B.alive, false, `${index + 1} good test(s): still dead`); }
+  h.advance(60_000);
+  h.world.delay.B = null; // a failure in between
+  await h.round();
+  h.world.delay.B = 250;
+  for (let index = 0; index < 2; index += 1) { h.advance(60_000); await h.round(); }
+  assert.equal(h.core.nodes().nodes.B.alive, false, 'the count started again');
+  h.advance(60_000);
   await h.round();
   assert.deepEqual(h.core.nodes().nodes.B, { alive: true, delay: 250 });
+  assert.equal(nodeEvents(h).length, 2, 'the recovery is not pushed by itself');
+  // It rides on the next push: 30 minutes after the last one.
+  h.advance(30 * 60_000);
+  await h.round();
   assert.equal(nodeEvents(h).length, 3);
   assert.deepEqual(nodeEvents(h)[2].data.dead, []);
+  assert.equal(h.core.status().nodes.pushes_24h, 3);
+  assert.equal(h.core.status().nodes.urgent_24h, 1);
+});
+
+test('a run: an unused node dying is not pushed, one the phones use is; the lists of the phones expire after 10 minutes; the counters cover 24 hours', async () => {
+  const h = harness();
+  await h.core.tick();
+  await h.round();
+  assert.equal(nodeEvents(h).length, 1);
+  assert.equal(h.core.inUseNames(), null, 'no phone told yet');
+  assert.equal(h.core.setInUse('a', ['A']), true);
+  assert.equal(h.core.setInUse('b', ['B']), true);
+  assert.deepEqual(h.core.inUseNames().sort(), ['A', 'B'], 'the union of the phones');
+  h.advance(9 * 60_000);
+  h.world.delay.C = null;
+  await h.round();
+  h.advance(10_000);
+  h.runLaters();
+  await h.round(); // C is dead, nobody uses it
+  assert.equal(h.core.nodes().nodes.C.alive, false);
+  assert.equal(nodeEvents(h).length, 1, 'an unused node dying: no push');
+  h.advance(2 * 60_000);
+  assert.equal(h.core.inUseNames(), null, 'the lists ran out after 10 minutes');
+  // The counters forget what is older than 24 hours.
+  h.advance(25 * 3600_000);
+  assert.deepEqual([h.core.status().nodes.pushes_24h, h.core.status().nodes.urgent_24h], [0, 0]);
+  // The values are checked.
+  assert.equal(h.core.setInUse('a', 'A'), false);
+  assert.equal(h.core.setInUse('a', Array.from({ length: 65 }, (_, index) => `n${index}`)), false);
+  assert.equal(h.core.setInUse('a', ['x'.repeat(201)]), false);
+  assert.equal(h.core.setInUse('a', ['']), false);
+  assert.equal(h.core.setInUse('a', [1]), false);
+  assert.equal(h.core.setInUse('a', Array.from({ length: 64 }, (_, index) => `n${index}`)), true);
 });
 
 test('a run: a change of delays alone is not pushed, and pushes within 5 s go out together', async () => {
   const h = harness();
   await h.core.tick();
   await h.round();
+  h.core.setInUse('me', ['A', 'B']);
   h.advance(60_000);
   h.world.delay = { A: 999, B: 1, C: 2, P1: 3 };
   await h.round();
@@ -251,6 +320,85 @@ test('a run: a change of delays alone is not pushed, and pushes within 5 s go ou
   assert.deepEqual(nodeEvents(h)[2].data.dead, ['A', 'B']);
 });
 
+test('a phone\'s dial failure report: the engine tests the node at once; a good answer is only counted, failures follow the two-failure rule', async () => {
+  const h = harness();
+  await h.core.tick();
+  await h.round();
+  assert.deepEqual(await h.core.nodeFailed('Nope'), { known: false, alive: null }, 'a node the engine does not test');
+  assert.deepEqual(await h.core.nodeFailed(5), { known: false, alive: null });
+  const before = h.world.calls.filter(call => /\/proxies\/B\/delay/.test(call)).length;
+  assert.deepEqual(await h.core.nodeFailed('B'), { known: true, alive: true });
+  assert.equal(h.world.calls.filter(call => /\/proxies\/B\/delay/.test(call)).length, before + 1, 'tested at once, outside the round');
+  assert.equal(h.core.status().nodes.phone_failures_24h, 1, 'the node works from here: only counted');
+  assert.equal(h.core.nodes().nodes.B.alive, true);
+  assert.equal(nodeEvents(h).length, 1, 'nothing changes for the other phones');
+  // The engine fails too: one failure is the first of two; the second (the retry after 10 s) makes it dead and pushes at once for a node in use.
+  h.core.setInUse('me', ['B']);
+  h.world.delay.B = null;
+  assert.deepEqual(await h.core.nodeFailed('B'), { known: true, alive: true });
+  assert.equal(h.core.status().nodes.phone_failures_24h, 1, 'not counted: the engine failed too');
+  assert.equal(h.laters.length > 0, true, 'the retest after 10 s');
+  h.advance(10_000);
+  h.runLaters();
+  await h.round();
+  assert.equal(h.core.nodes().nodes.B.alive, false);
+  assert.equal(nodeEvents(h).length, 2);
+  assert.deepEqual(nodeEvents(h)[1].data.dead, ['B']);
+  h.advance(25 * 3600_000);
+  assert.equal(h.core.status().nodes.phone_failures_24h, 0, 'the counter covers 24 hours');
+});
+
+test('test now: a forced full round, joined when one runs, once per 30 s, a 20 s time-out, counted for 24 hours', async () => {
+  const h = harness();
+  assert.deepEqual(await h.core.testNow(), { ...h.core.nodes(), fresh: false }, 'no twin: the latest result');
+  await h.core.tick();
+  await h.round();
+  const count = () => h.world.calls.filter(call => /\/proxies\/B\/delay/.test(call)).length;
+  assert.equal(count(), 1);
+  h.advance(5000); // not due by the round
+  h.world.delay.B = 321;
+  const answer = await h.core.testNow();
+  assert.equal(answer.fresh, true);
+  assert.equal(count(), 2, 'every node tested again at once');
+  assert.equal(answer.nodes.B.delay, 321);
+  assert.equal(answer.nodes_at, new Date(h.clock.now).toISOString());
+  assert.equal(h.core.status().nodes.forced_24h, 1);
+  // Inside 30 s: the latest result at once, no new round.
+  h.advance(10_000);
+  const again = await h.core.testNow();
+  assert.equal(again.fresh, false);
+  assert.equal(count(), 2);
+  assert.equal(h.core.status().nodes.forced_24h, 1);
+  // After 30 s: a new round; a round that runs is joined, not started again.
+  h.advance(30_000);
+  let release;
+  h.world.hold = new Promise(resolve => { release = resolve; });
+  const first = h.core.testNow();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.world.inFlight > 0, true, 'a round runs');
+  h.advance(31_000);
+  const second = h.core.testNow(); // joins the round that runs (and counts)
+  await new Promise(resolve => setImmediate(resolve));
+  release();
+  assert.equal((await first).fresh, true);
+  assert.equal((await second).fresh, true);
+  assert.equal(count(), 3, 'one round for both');
+  // The time-out: the round is held, the fake timer fires.
+  h.advance(31_000);
+  h.world.hold = new Promise(resolve => { release = resolve; });
+  h.laters.length = 0;
+  const slow = h.core.testNow();
+  await new Promise(resolve => setImmediate(resolve));
+  const timer = h.laters.find(item => item.ms === LIMITS.testNowWaitMs);
+  assert.ok(timer, 'a timer of 20 s');
+  timer.fn();
+  assert.deepEqual(await slow, { running: true });
+  release();
+  await h.core.nodesIdle();
+  h.advance(25 * 3600_000);
+  assert.equal(h.core.status().nodes.forced_24h, 0);
+});
+
 test('a run: data over 3500 bytes is sent without data (the phone fetches the route)', async () => {
   const h = harness();
   const long = 'x'.repeat(200);
@@ -258,6 +406,7 @@ test('a run: data over 3500 bytes is sent without data (the phone fetches the ro
   h.world.delay = {};
   await h.core.tick();
   await h.round(); // every node fails once
+  h.core.state.inUse.set('me', { names: Array.from({ length: 30 }, (_, index) => `${long}${index}`), at: h.clock.now }); // names over the route's limit, set directly
   h.advance(10_000);
   h.runLaters();
   await h.round(); // every node is dead

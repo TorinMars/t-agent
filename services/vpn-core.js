@@ -26,8 +26,9 @@
 // the phone then tests by itself, as when the switch is off. Otherwise (the proxy off or on with the default) it runs the default profile as before. The proxy and the
 // phone's profile are never mixed in one process.
 //
-// The push (`decidePush`, `decideNodePush`): a test round never wakes the phone by itself; a choice that differs from the one last sent is pushed at most once
-// per PUSH_GAP_MS unless the node sent before is dead now, and a change of the set of dead nodes is pushed at once; one push per PUSH_DEBOUNCE_MS at most.
+// The push (`decidePush`, `decideNodePush`, "Node tests" in docs/design/vpn-engine-core.md): a test round never wakes the phone by itself. Urgent, at once (one push per
+// PUSH_DEBOUNCE_MS at most): the node sent before in a group is dead now, or a node the phones said they use (`vpn-in-use`) became dead. Everything else (an unused
+// node dying, a recovery, a group moving) waits and goes out with the next push or, when something is still unsent, one push per PUSH_GAP_MS (30 minutes).
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
@@ -45,11 +46,18 @@ const LIMITS = Object.freeze({
   restartFirstMs: 5_000,
   restartMaxMs: 10 * 60 * 1000,
   stableMs: 10 * 60 * 1000, // a twin that ran this long starts the next restart pause from the beginning again
-  pushGapMs: 10 * 60 * 1000,
+  pushGapMs: 30 * 60 * 1000, // what is not urgent goes out at most this often
+  inUseMs: 10 * 60 * 1000, // a phone's list of the nodes it uses counts this long after it was sent
+  inUseMaxNames: 64,
+  inUseMaxChars: 200,
+  forceGapMs: 30_000, // a forced round (the phone's "test now") at most this often per engine
+  testNowWaitMs: 20_000, // the answer of a forced round waits this long
+  pushCountMs: 24 * 60 * 60 * 1000, // the window of the counters pushes_24h and urgent_24h
   pushDebounceMs: 5000, // at most one push of the event vpn-nodes in this time; changes inside it go out together
   nodeRoundMs: 60_000, // every node is tested this often
   nodeRetryMs: 10_000, // a node that failed is tested again after this
   nodeFailsToDie: 2, // failed tests in a row that make a node dead
+  nodeOksToLive: 3, // good tests in a row that make a dead node alive again
   nodeParallel: 8, // node tests at the same time
   nodeTimeoutMs: 5000,
   nodeTestUrl: 'https://www.gstatic.com/generate_204', // for a node that is in no url-test or fallback group
@@ -106,27 +114,45 @@ function nodesToTest(body, groups, defaultUrl = LIMITS.nodeTestUrl) {
   return out;
 }
 
-// What a test of one node changes ({ alive, delay, fails, at, retryAt } or null before the first). `delay`: the milliseconds of a good answer, or null for a
-// failure. A node that fails is tested again after nodeRetryMs; the second failure in a row makes it dead, one success makes it alive again.
+// What a test of one node changes ({ alive, delay, fails, oks, at, nextAt } or null before the first). `delay`: the milliseconds of a good answer, or null for a
+// failure. A node that fails is tested again after nodeRetryMs; the second failure in a row makes it dead. A dead node needs nodeOksToLive good tests in a row
+// to live again (`oks` counts them; a failure in between starts the count again); any other node is alive after one good test.
 function nextNodeState(before, delay, now, limits = LIMITS) {
-  if (delay) return { alive: true, delay, fails: 0, at: now, nextAt: now + limits.nodeRoundMs };
+  if (delay) {
+    if (before && before.alive === false) {
+      const oks = (before.oks || 0) + 1;
+      if (oks < limits.nodeOksToLive) return { alive: false, delay: 0, fails: before.fails, oks, at: now, nextAt: now + limits.nodeRoundMs };
+    }
+    return { alive: true, delay, fails: 0, oks: 0, at: now, nextAt: now + limits.nodeRoundMs };
+  }
   const fails = (before ? before.fails : 0) + 1;
-  if (fails >= limits.nodeFailsToDie) return { alive: false, delay: 0, fails, at: now, nextAt: now + limits.nodeRoundMs };
+  if (fails >= limits.nodeFailsToDie || (before && before.alive === false)) return { alive: false, delay: 0, fails, oks: 0, at: now, nextAt: now + limits.nodeRoundMs };
   // The first failure: what was known stays (an unknown node stays unknown) until the second test.
-  return { alive: before ? before.alive : null, delay: before ? before.delay : 0, fails, at: now, nextAt: now + limits.nodeRetryMs };
+  return { alive: before ? before.alive : null, delay: before ? before.delay : 0, fails, oks: 0, at: now, nextAt: now + limits.nodeRetryMs };
 }
 
-// Whether to push the event now: the group rule of `decidePush`, or a change of the dead nodes against the list last sent (`sent.dead`), held back to one push
-// per `debounceMs` (`waitMs`: the time left, so the caller tries again then; the changes of the pause go out in that one push).
-function decideNodePush({ current, sent, alive, dead, now, lastPushAt = null, gapMs = LIMITS.pushGapMs, debounceMs = LIMITS.pushDebounceMs }) {
+// Whether to push the event now. Urgent (`urgent: true`): the group rule's 'dead' (the node sent before is dead now) or a node of `inUse` (the names the phones
+// use, or null when no phone told) or a node sent as a choice before that is dead now and was not in the dead list last sent. A choice that moved only because
+// another node got faster is not urgent. Not urgent: the first push, and anything else that differs from
+// what was sent (a group move, a dead node nobody uses, a recovery), at most once per `gapMs` since the last push. One push per `debounceMs` at most
+// (`waitMs`: the time left, so the caller tries again then; the changes of the pause go out in that one push).
+function decideNodePush({ current, sent, alive, dead, inUse = null, now, lastPushAt = null, gapMs = LIMITS.pushGapMs, debounceMs = LIMITS.pushDebounceMs }) {
   const group = decidePush({ current, sent, alive, now, gapMs });
   const sentDead = new Set((sent && sent.dead) || []);
   const nowDead = new Set(dead || []);
   const deadChanged = nowDead.size !== sentDead.size || [...nowDead].some(name => !sentDead.has(name));
   if (!group.push && !deadChanged) return group;
-  const reason = group.push ? group.reason : 'dead nodes';
+  // In use: what the phones said they use, and the nodes this engine sent as choices (the phone's groups are on them without any report).
+  const used = new Set([...(inUse || []), ...Object.values((sent && sent.groups) || {})]);
+  const usedDied = [...nowDead].some(name => used.has(name) && !sentDead.has(name));
+  let result;
+  if (group.push && group.reason === 'dead') result = { push: true, reason: 'dead', urgent: true };
+  else if (usedDied) result = { push: true, reason: 'in use dead', urgent: true };
+  else if (!sent) result = { push: true, reason: group.push ? group.reason : 'first', urgent: false };
+  else if (now - sent.at >= gapMs) result = { push: true, reason: group.push ? group.reason : 'batch', urgent: false };
+  else return { push: false, reason: 'too soon' };
   if (lastPushAt !== null && now - lastPushAt < debounceMs) return { push: false, reason: 'debounce', waitMs: debounceMs - (now - lastPushAt) };
-  return { push: true, reason };
+  return result;
 }
 
 // ---- Defaults for the real process ----
@@ -260,6 +286,10 @@ function createVpnCore({
     nodesAt: null, // when the last node tests finished
     lastPushAt: null, // the last push of vpn-nodes, for the debounce
     pushTimer: null, // the follow-up push that waits for the debounce
+    forcedLog: [], // [ms] the forced rounds of the last 24 hours (the phone's "test now")
+    phoneFailLog: [], // [ms] the reports of a phone's dial failures that the engine's own test did not confirm (the node works from here)
+    pushLog: [], // [{ at, urgent }] the pushes of the last 24 hours, for the counters of the status
+    inUse: new Map(), // phone key -> { names, at }: the nodes each phone said it uses (memory only)
     testedAt: null,
     sent: null, // { groups, dead, at }: the choice and the dead nodes last pushed
     busy: false,
@@ -598,9 +628,74 @@ function createVpnCore({
     state.nodeJob = runNodeTests(run).catch(error => log.warn(`VPN core: ${error && error.message}`)).then(() => { state.nodeJob = null; });
   }
 
+  // The nodes the phones use: the union of the lists sent in the last LIMITS.inUseMs, or null when no phone sent one (an older app: the sent group choices rule alone).
+  function inUseNames() {
+    const t = now();
+    for (const [key, entry] of state.inUse) if (t - entry.at >= LIMITS.inUseMs) state.inUse.delete(key);
+    if (!state.inUse.size) return null;
+    return [...new Set([...state.inUse.values()].flatMap(entry => entry.names))];
+  }
+
+  // POST /api/android-app/vpn-in-use: one phone's list (replaces its earlier list). Returns false for a list that is not valid.
+  function setInUse(key, names) {
+    if (!Array.isArray(names) || names.length > LIMITS.inUseMaxNames) return false;
+    if (!names.every(name => typeof name === 'string' && name.length > 0 && name.length <= LIMITS.inUseMaxChars)) return false;
+    state.inUse.set(String(key), { names: [...new Set(names)], at: now() });
+    inUseNames(); // drops the lists that ran out
+    return true;
+  }
+
+  // The counters of the status: the pushes of the last 24 hours and how many of them were urgent, and the phone reports the engine did not confirm.
+  function pushCounts() {
+    const t = now();
+    state.pushLog = state.pushLog.filter(entry => t - entry.at < LIMITS.pushCountMs);
+    state.phoneFailLog = state.phoneFailLog.filter(at => t - at < LIMITS.pushCountMs);
+    state.forcedLog = state.forcedLog.filter(at => t - at < LIMITS.pushCountMs);
+    return { pushes_24h: state.pushLog.length, urgent_24h: state.pushLog.filter(entry => entry.urgent).length, phone_failures_24h: state.phoneFailLog.length, forced_24h: state.forcedLog.length };
+  }
+
+  // POST /api/android-app/vpn-test-now: a full node round and the group tests at once ("The app can ask the engine to test now"). A round that runs is joined, not
+  // started again; at most one forced round per LIMITS.forceGapMs (inside it the latest result is answered at once, `fresh: false`). Resolves the route's answer of
+  // `nodes()` with `fresh: true` when the round ended, `{ running: true }` when it did not within LIMITS.testNowWaitMs (the result goes out by the usual push rules).
+  async function testNow() {
+    const t = now();
+    const run = state.run;
+    if (!run || !run.ready || (state.forcedLog.length && t - state.forcedLog[state.forcedLog.length - 1] < LIMITS.forceGapMs)) return { ...nodes(), fresh: false };
+    state.forcedLog.push(t);
+    if (!state.nodeJob) {
+      for (const node of state.nodes.values()) node.nextAt = 0; // every node is due
+      state.lastTested.clear(); // and every group
+      await tick();
+      if (!state.nodeJob && state.run === run) startNodeTests(run);
+    }
+    const job = state.nodeJob || Promise.resolve();
+    let timer = null;
+    const timeout = new Promise(resolve => { timer = later(() => resolve(true), LIMITS.testNowWaitMs); });
+    const timedOut = await Promise.race([job.then(() => false), timeout]);
+    if (!timedOut && timer && typeof clearTimeout === 'function') { try { clearTimeout(timer); } catch { /* a fake timer */ } }
+    return timedOut ? { running: true } : { ...nodes(), fresh: true };
+  }
+
+  // POST /api/android-app/vpn-node-failed: a phone's core could not dial through `name`. The engine tests that node at once, outside the round: a failure counts
+  // as one failed test (two in a row make it dead, and the usual push follows); a good answer means the problem is the phone's network, which is only counted.
+  // Resolves { known, alive }: `known` false for a node the engine does not test (or no running twin).
+  async function nodeFailed(name) {
+    const run = state.run;
+    const target = typeof name === 'string' ? state.nodeTargets.find(node => node.name === name) : null;
+    if (!run || !run.ready || !target) return { known: false, alive: null };
+    const delay = await testNode(run, target);
+    if (state.run !== run) return { known: false, alive: null };
+    const next = nextNodeState(state.nodes.get(name), delay, now());
+    state.nodes.set(name, next);
+    if (delay === null && next.alive !== false) later(() => { tick().catch(() => {}); }, LIMITS.nodeRetryMs);
+    if (delay !== null) state.phoneFailLog.push(now());
+    push();
+    return { known: true, alive: next.alive !== false };
+  }
+
   function push() {
     const dead = deadNames();
-    const decision = decideNodePush({ current: state.current, sent: state.sent, alive: state.alive, dead, now: now(), lastPushAt: state.lastPushAt });
+    const decision = decideNodePush({ current: state.current, sent: state.sent, alive: state.alive, dead, inUse: inUseNames(), now: now(), lastPushAt: state.lastPushAt });
     if (!decision.push) {
       if (decision.waitMs && !state.pushTimer) state.pushTimer = later(() => { state.pushTimer = null; push(); }, decision.waitMs);
       return decision;
@@ -609,6 +704,7 @@ function createVpnCore({
     const groups = { ...state.current };
     state.sent = { groups, dead, at };
     state.lastPushAt = at;
+    state.pushLog.push({ at, urgent: decision.urgent === true });
     const data = { groups, dead, at: new Date(at).toISOString() };
     const fits = Buffer.byteLength(JSON.stringify(data), 'utf8') <= LIMITS.dataMaxBytes;
     const name = ownerNow();
@@ -919,7 +1015,7 @@ function createVpnCore({
       // The route's answer without the node list, with the counts; `at` is the time of the last finished node tests (the choice's time is `groups_at`).
       nodes: (() => {
         const { nodes: _list, nodes_at: roundAt, at: groupsAt, ...rest } = nodes();
-        return { ...rest, groups_at: groupsAt, ...nodeCounts(), at: roundAt };
+        return { ...rest, groups_at: groupsAt, ...nodeCounts(), ...pushCounts(), at: roundAt };
       })(),
       files: files().length,
       host_proxy: (() => { try { return hostProxy() || null; } catch { return null; } })(),
@@ -930,7 +1026,7 @@ function createVpnCore({
   // One file of the list by its name, with its full path; null for any other name.
   const file = name => (typeof name === 'string' && name ? fileOf({ home, files: files(), name }) : null);
 
-  return { start, stop, shutdownSync, tick, setProxyEnabled, setProxyMode, setProxy, proxyStatus, phoneVpn, nodes, pollInfo, status, testing, decidePush, decideNodePush, nodesIdle: () => state.nodeJob || Promise.resolve(), files, file, get state() { return state; }, paths: { home, configPath, pidPath } };
+  return { start, stop, shutdownSync, tick, setProxyEnabled, setProxyMode, setProxy, proxyStatus, phoneVpn, nodes, setInUse, inUseNames, nodeFailed, testNow, pollInfo, status, testing, decidePush, decideNodePush, nodesIdle: () => state.nodeJob || Promise.resolve(), files, file, get state() { return state; }, paths: { home, configPath, pidPath } };
 }
 
 // ---- The engine's own instance ----

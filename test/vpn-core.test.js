@@ -24,7 +24,7 @@ test.after(() => fs.rmSync(root, { recursive: true, force: true }));
 const { twinConfig, readProfile, testedGroups, DROPPED } = require('../services/vpn-core-config');
 const { createCoreBinary, downloadCore, assetFor, readPin } = require('../services/vpn-core-binary');
 const { createVpnCore, decidePush, LIMITS } = require('../services/vpn-core');
-const { createVpnEngineCoreRouter, createVpnNodesRouter } = require('../routes/vpn-engine-core');
+const { createVpnEngineCoreRouter, createVpnNodesRouter, createVpnInUseRouter, createVpnNodeFailedRouter, createVpnTestNowRouter } = require('../routes/vpn-engine-core');
 const { createAndroidNoticesRouter } = require('../routes/android-notices');
 const { createPhoneAppsMainOnly } = require('../middleware/phone-apps-main-only');
 const { createVpn } = require('../services/vpn');
@@ -599,6 +599,112 @@ test('the routes: the status, the switch (a write needs X-Requested-With), the n
     signedIn = false;
     assert.equal((await call('GET', '/api/android-app/vpn-engine-core')).status, 404, 'no login: the gate\'s 404');
     assert.equal((await call('GET', '/api/android-app/vpn-nodes')).status, 404);
+  } finally { await server.close(); }
+});
+
+test('the in-use route: a list of node names (a write needs X-Requested-With, the login and the main-engine gate apply), kept 10 minutes', async () => {
+  const h = harness();
+  let signedIn = true;
+  let main = null;
+  const app = express();
+  app.use((req, res, next) => { req.session = signedIn ? { user: { login: 'me' } } : {}; next(); });
+  app.use('/api/android-app', createPhoneAppsMainOnly({ mainEngine: () => ({ appsMain: () => main }), authenticated: req => Boolean(req.session.user) }));
+  const requireAuth = (req, res, next) => (req.session.user ? next() : res.status(404).json({ error: 'NOT_FOUND' }));
+  app.use('/api/android-app/vpn-in-use', createVpnInUseRouter({ core: h.core, requireAuth }));
+  const server = await listen(app);
+  const post = async (body, headers = { 'X-Requested-With': 'XMLHttpRequest' }) => {
+    const response = await fetch(`${server.base}/api/android-app/vpn-in-use`, { method: 'POST', headers: { 'User-Agent': APP_AGENT, 'Content-Type': 'application/json', ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) });
+    return response.status;
+  };
+  try {
+    assert.equal(h.core.inUseNames(), null);
+    assert.equal(await post({ nodes: ['A', 'B'] }, {}), 403, 'no X-Requested-With');
+    assert.equal(await post({ nodes: ['A', 'B'] }), 204);
+    assert.deepEqual(h.core.inUseNames(), ['A', 'B']);
+    assert.equal(await post({ nodes: ['C'], device: 'other' }), 204);
+    assert.deepEqual(h.core.inUseNames().sort(), ['A', 'B', 'C'], 'another phone adds its own');
+    assert.equal(await post({ nodes: ['Z'] }), 204);
+    assert.deepEqual(h.core.inUseNames().sort(), ['C', 'Z'], 'the same phone replaces its list');
+    assert.equal(await post({ nodes: 'A' }), 400);
+    assert.equal(await post({}), 400);
+    assert.equal(await post({ nodes: Array.from({ length: 65 }, (_, index) => `n${index}`) }), 400);
+    assert.equal(await post({ nodes: ['x'.repeat(201)] }), 400);
+    assert.equal(await post('{bad'), 400);
+    assert.deepEqual(h.core.inUseNames().sort(), ['C', 'Z'], 'a refused list changes nothing');
+    h.advance(10 * 60_000);
+    assert.equal(h.core.inUseNames(), null, 'expired after 10 minutes');
+    main = { instance_id: 'k01', name: 'K01', url: null };
+    assert.equal(await post({ nodes: ['A'] }), 409);
+    main = null;
+    signedIn = false;
+    assert.equal(await post({ nodes: ['A'] }), 404);
+  } finally { await server.close(); }
+});
+
+test('the node-failed route: a node name (a write needs X-Requested-With, the login and the main-engine gate apply), 10 a minute per phone, the core tests the node', async () => {
+  const seenNodes = [];
+  const fake = { nodeFailed: async name => { seenNodes.push(name); return { known: true, alive: true }; } };
+  const clock = { now: 1_000_000 };
+  let signedIn = true;
+  let main = null;
+  const app = express();
+  app.use((req, res, next) => { req.session = signedIn ? { user: { login: 'me' } } : {}; next(); });
+  app.use('/api/android-app', createPhoneAppsMainOnly({ mainEngine: () => ({ appsMain: () => main }), authenticated: req => Boolean(req.session.user) }));
+  const requireAuth = (req, res, next) => (req.session.user ? next() : res.status(404).json({ error: 'NOT_FOUND' }));
+  app.use('/api/android-app/vpn-node-failed', createVpnNodeFailedRouter({ core: fake, requireAuth, now: () => clock.now }));
+  const server = await listen(app);
+  const post = async (body, headers = { 'X-Requested-With': 'XMLHttpRequest' }) => {
+    const response = await fetch(`${server.base}/api/android-app/vpn-node-failed`, { method: 'POST', headers: { 'User-Agent': APP_AGENT, 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) });
+    return response.status;
+  };
+  try {
+    assert.equal(await post({ node: 'A' }, {}), 403, 'no X-Requested-With');
+    assert.equal(await post({}), 400);
+    assert.equal(await post({ node: 5 }), 400);
+    assert.equal(await post({ node: 'x'.repeat(201) }), 400);
+    assert.equal(await post({ node: 'A' }), 202);
+    assert.deepEqual(seenNodes, ['A']);
+    for (let index = 0; index < 9; index += 1) assert.equal(await post({ node: `N${index}` }), 202);
+    assert.equal(await post({ node: 'late' }), 429, 'the 11th in a minute');
+    assert.equal(seenNodes.includes('late'), false, 'a refused report tests nothing');
+    assert.equal(await post({ node: 'other phone', device: 'tablet' }), 202, 'the limit is per phone');
+    clock.now += 61_000;
+    assert.equal(await post({ node: 'again' }), 202, 'a minute later');
+    main = { instance_id: 'k01', name: 'K01', url: null };
+    assert.equal(await post({ node: 'A' }), 409);
+    main = null;
+    signedIn = false;
+    assert.equal(await post({ node: 'A' }), 404);
+  } finally { await server.close(); }
+});
+
+test('the test-now route: 200 with the fresh result, 202 while the round runs, the login and the main-engine gate apply', async () => {
+  const answers = [{ enabled: true, nodes: {}, fresh: true }, { running: true }, { enabled: true, fresh: false }];
+  const fake = { phoneVpn: () => {}, testNow: async () => answers.shift() };
+  let signedIn = true;
+  let main = null;
+  const app = express();
+  app.use((req, res, next) => { req.session = signedIn ? { user: { login: 'me' } } : {}; next(); });
+  app.use('/api/android-app', createPhoneAppsMainOnly({ mainEngine: () => ({ appsMain: () => main }), authenticated: req => Boolean(req.session.user) }));
+  const requireAuth = (req, res, next) => (req.session.user ? next() : res.status(404).json({ error: 'NOT_FOUND' }));
+  app.use('/api/android-app/vpn-test-now', createVpnTestNowRouter({ core: fake, requireAuth }));
+  const server = await listen(app);
+  const post = async headers => {
+    const response = await fetch(`${server.base}/api/android-app/vpn-test-now`, { method: 'POST', headers: { 'User-Agent': APP_AGENT, ...headers } });
+    return { status: response.status, body: await response.json().catch(() => null) };
+  };
+  try {
+    assert.equal((await post({})).status, 403, 'no X-Requested-With');
+    const ok = await post({ 'X-Requested-With': 'XMLHttpRequest' });
+    assert.deepEqual([ok.status, ok.body.fresh], [200, true]);
+    const running = await post({ 'X-Requested-With': 'XMLHttpRequest' });
+    assert.deepEqual([running.status, running.body], [202, { running: true }]);
+    assert.equal((await post({ 'X-Requested-With': 'XMLHttpRequest' })).body.fresh, false);
+    main = { instance_id: 'k01', name: 'K01', url: null };
+    assert.equal((await post({ 'X-Requested-With': 'XMLHttpRequest' })).status, 409);
+    main = null;
+    signedIn = false;
+    assert.equal((await post({ 'X-Requested-With': 'XMLHttpRequest' })).status, 404);
   } finally { await server.close(); }
 });
 

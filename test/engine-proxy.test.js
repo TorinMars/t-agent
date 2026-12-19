@@ -1,4 +1,4 @@
-// The engine proxy of lib/engine-proxy.js ("The engine proxy" in docs/design/vpn-engine-core.md): which hosts go through it (pure), the variables of the
+// The engine proxy of lib/engine-proxy.js ("The engine proxy" in docs/design/vpn-engine-proxy.md): which hosts go through it (pure), the variables of the
 // process (the person's own are never touched, the rest is given back exactly), and Node's own requests (http, https and fetch go to a stub proxy for a
 // public host name and straight for a loopback server; a core that is not ready makes every request direct). A stub proxy and local servers only.
 const test = require('node:test');

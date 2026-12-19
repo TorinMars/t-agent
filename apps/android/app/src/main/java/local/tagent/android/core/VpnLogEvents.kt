@@ -2,7 +2,7 @@ package local.tagent.android.core
 
 import java.time.Instant
 
-// The phone's part of the VPN log ("The VPN log" in docs/design/vpn-engine-core.md): the events the app records about its own VPN (starts, stops, the engine's
+// The phone's part of the VPN log ("The VPN log" in docs/design/vpn-log.md): the events the app records about its own VPN (starts, stops, the engine's
 // choices applied, switches, dial failures, the "engine not reachable" hint, the person's mode switch, the network type, an hourly summary of the wake-ups) and
 // how they are kept and sent. The engine writes them to its log files with `src: "phone"`. Pure, no android.* import: covered by VpnLogEventsTest. The file, the
 // upload and the hooks are in VpnLog.kt.

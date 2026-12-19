@@ -50,10 +50,10 @@ function readProfile(text) {
 }
 
 // The twin's config as YAML text. `port`: the controller's port on 127.0.0.1; `secret`: the controller's secret (never logged). `proxyPort` (optional): the
-// engine proxy ("The engine proxy" in docs/design/vpn-engine-core.md) adds one inbound, a `mixed-port` (HTTP and SOCKS) on 127.0.0.1 only, with no
+// engine proxy ("The engine proxy" in docs/design/vpn-engine-proxy.md) adds one inbound, a `mixed-port` (HTTP and SOCKS) on 127.0.0.1 only, with no
 // authentication; everything else stays as the twin has it. Without it the config has no inbound at all (the phone's parity).
 //
-// TUN mode ("The three modes" in docs/design/vpn-engine-core.md): `tun` = { cidrs, hosts, stack } adds a `tun` section, so the traffic of the whole computer
+// TUN mode ("The three modes" in docs/design/vpn-engine-proxy.md): `tun` = { cidrs, hosts, stack } adds a `tun` section, so the traffic of the whole computer
 // goes through the core's rules. `cidrs` (addresses of linked engines, tunnel servers, the connections of `ssh`) and the private ranges are put in
 // `route-exclude-address` (they never enter the device) and in rules before the profile's own (DIRECT); `hosts` are DIRECT by rule and answer with their
 // real address (`fake-ip-filter`). The core's own connections use the real interface (`auto-detect-interface`). `interfaceName` (the non-root twin that

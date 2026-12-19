@@ -1,5 +1,5 @@
 'use strict';
-// The VPN log ("The VPN log" in docs/design/vpn-engine-core.md): JSON lines of what the engine's node tests and the phone's VPN did, to find out later whether the
+// The VPN log ("The VPN log" in docs/design/vpn-log.md): JSON lines of what the engine's node tests and the phone's VPN did, to find out later whether the
 // VPN works normally and where it can be better. Files: <data home>/vpn-core/logs/vpn-YYYY-MM-DD.jsonl (the local date; mode 0600), kept 14 days, at most 20 MB a day
 // (after that only counted: a `dropped` line). A line is { t: ISO, src: 'engine' | 'phone', dev?, kind, ...fields }; a phone's line also has `up` (when the engine
 // got it). PRIVACY: only node and group NAMES, counts and times are written, never the subscription address, a server address, a port, a password, a uuid, the

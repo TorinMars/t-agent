@@ -1,4 +1,4 @@
-// The computer-wide modes of the engine proxy ("The three modes" in docs/design/vpn-engine-core.md): the TUN section of the config and its exclusions,
+// The computer-wide modes of the engine proxy ("The three modes" in docs/design/vpn-engine-proxy.md): the TUN section of the config and its exclusions,
 // the system proxy settings (with a fake `networksetup`), the TUN core (with a fake administrator prompt), and how the core's lifecycle and the routes
 // use them. Everything is injected: no real network setting is changed, no real tunnel is started and `osascript` is never run.
 const test = require('node:test');

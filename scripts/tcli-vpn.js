@@ -1,5 +1,5 @@
 'use strict';
-// `tcli vpn ...`: read the VPN log of the main engine from a T-Agent terminal ("The VPN log" in docs/design/vpn-engine-core.md, "tcli" in docs/design/tcli.md), through
+// `tcli vpn ...`: read the VPN log of the main engine from a T-Agent terminal ("The VPN log" in docs/design/vpn-log.md, "tcli" in docs/design/tcli.md), through
 // the relay /api/tcli/vpn/log (routes/vpn-log.js). `log` prints the lines, `summary` a readable report of how the VPN worked. Wired into scripts/tcli.js with one
 // GROUPS.vpn line; it gets the shared helpers from there. Node built-ins only. The log holds node and group names, counts and times, nothing else.
 

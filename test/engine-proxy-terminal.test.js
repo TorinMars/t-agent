@@ -1,4 +1,4 @@
-// The terminals of the engine proxy ("The engine proxy" in docs/design/vpn-engine-core.md): a shell started while the proxy is ready gets the proxy
+// The terminals of the engine proxy ("The engine proxy" in docs/design/vpn-engine-proxy.md): a shell started while the proxy is ready gets the proxy
 // variables (a plain terminal, a Claude terminal and the run-as-another-user path), and a shell started after it left `ready` does not. A running
 // terminal keeps the environment it was started with.
 const test = require('node:test');

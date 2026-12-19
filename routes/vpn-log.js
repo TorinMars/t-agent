@@ -1,5 +1,5 @@
 'use strict';
-// The routes of the VPN log ("The VPN log" in docs/design/vpn-engine-core.md; services/vpn-log.js):
+// The routes of the VPN log ("The VPN log" in docs/design/vpn-log.md; services/vpn-log.js):
 //   createVpnLogUploadRouter, mounted at /api/android-app/vpn-log (behind the login and the main-engine gate of /api/android-app):
 //     POST { events: [{ t, kind, ...fields }] } (at most 500 events and 256 KB; X-Requested-With like the app's other writes; 429 over 30 calls a minute per phone):
 //     the phone's own events. Each is checked against its kind (unknown kinds, wrong types and over-long strings are rejected one by one, unknown fields are

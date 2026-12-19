@@ -8,7 +8,7 @@ import local.tagent.android.core.VpnLogEvents
 import java.io.File
 
 /**
- * The phone's part of the VPN log ("The VPN log" in docs/design/vpn-engine-core.md): the app's own VPN events are kept (at most 500, in memory and in the file
+ * The phone's part of the VPN log ("The VPN log" in docs/design/vpn-log.md): the app's own VPN events are kept (at most 500, in memory and in the file
  * `noBackup/vpn/log-pending.jsonl`, at most 1 MB, the oldest dropped) so nothing is lost while the engine cannot be reached, and are sent to the engine
  * (`POST /api/android-app/vpn-log`, which writes them to its log with `src: "phone"`) at moments the app wakes anyway: the end of a poll, the start and the end of
  * the VPN, the screen turning on. No timer, no wake-up of its own. An engine without the route (404) is not asked again in this process: the file keeps the

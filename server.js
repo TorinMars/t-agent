@@ -325,9 +325,9 @@ app.use('/api/browser-sites', require('./routes/browser-sites').createBrowserSit
 // The rule sets of the Android app's skipping of splash ads and pop-ups: the page's card and the phone's fetch (routes/android-skip-rules.js).
 app.use('/api/android-app/skip-rules', require('./routes/android-skip-rules').createAndroidSkipRulesRouter());
 // The subscription of the Android app's VPN: the page's card (routes/vpn.js). The profile route is mounted before the login gate above.
-// The engine proxy's status and switch for the page (docs/design/vpn-engine-core.md "The engine proxy"); before the router of /api/vpn below.
+// The engine proxy's status and switch for the page (docs/design/vpn-engine-proxy.md "The engine proxy"); before the router of /api/vpn below.
 app.use('/api/vpn/engine-core', require('./routes/vpn-engine-core').createVpnPageEngineCoreRouter());
-// The VPN log (services/vpn-log.js, "The VPN log" in docs/design/vpn-engine-core.md): read for the page; before the router of /api/vpn.
+// The VPN log (services/vpn-log.js, "The VPN log" in docs/design/vpn-log.md): read for the page; before the router of /api/vpn.
 app.use('/api/vpn/log', require('./routes/vpn-log').createVpnLogReadRouter());
 app.use('/api/vpn', require('./routes/vpn').createVpnRouter());
 // The apps the Android app's VPN carries, read and set by the phone (routes/vpn.js); the same cookie as the rule files.

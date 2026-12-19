@@ -1,5 +1,5 @@
 'use strict';
-// The system proxy mode of the engine proxy ("The three modes" in docs/design/vpn-engine-core.md): while the core is ready, the macOS network proxy
+// The system proxy mode of the engine proxy ("The three modes" in docs/design/vpn-engine-proxy.md): while the core is ready, the macOS network proxy
 // settings (HTTP, HTTPS and SOCKS) of every enabled network service point at the core's mixed port on 127.0.0.1, with an exclusion list for the local
 // networks. Only `networksetup` is used (no administrator rights, no password). Before anything is changed the settings of each service are saved in a
 // 0600 file in the data home of the core; `restore()` puts exactly those back (a mode change, the switch off, a core that is not ready, the server's exit)

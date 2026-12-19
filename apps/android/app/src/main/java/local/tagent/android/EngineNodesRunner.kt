@@ -31,7 +31,7 @@ import local.tagent.android.core.VpnLogEvents
  * - The phone's own network ([checkDials], at the same wake-ups): a node whose dials fail three times in a minute in the core's log is tested once by the
  *   phone; when that fails too it is bad for this phone for 30 minutes (memory only): the groups on it move to the best other node, and the engine is told
  *   (`POST /api/android-app/vpn-node-failed`), which tests the node itself at once.
- * - The VPN log ([VpnLog], "The VPN log" in docs/design/vpn-engine-core.md): the start with its mode and reason, the engine's choices applied, the switches, the dial failures
+ * - The VPN log ([VpnLog], "The VPN log" in docs/design/vpn-log.md): the start with its mode and reason, the engine's choices applied, the switches, the dial failures
  *   and the mode switch are recorded here; they are sent at the wake-ups the phone has anyway.
  * Everything that calls the core or the engine runs on Live.background or the caller's thread; nothing runs on a timer.
  */

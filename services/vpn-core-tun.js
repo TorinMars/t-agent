@@ -1,5 +1,5 @@
 'use strict';
-// The TUN mode of the engine proxy ("The three modes" in docs/design/vpn-engine-core.md): a second core process that runs as root with a `tun` section, so
+// The TUN mode of the engine proxy ("The three modes" in docs/design/vpn-engine-proxy.md): a second core process that runs as root with a `tun` section, so
 // the traffic of the whole computer goes through the core's rules. It is the computer's "VPN" mode: a real macOS NetworkExtension VPN needs Apple
 // entitlements this project does not have, so the tunnel device of the core is how it is done. This code never asks for or sees a password: the process
 // is started, and later stopped, through macOS's own administrator prompt (`osascript` `do shell script ... with administrator privileges`), and only

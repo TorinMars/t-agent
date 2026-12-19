@@ -1,4 +1,4 @@
-// The engine proxy with a chosen subscription ("The chosen subscription" in docs/design/vpn-engine-core.md): one core process at a time; while the proxy uses a
+// The engine proxy with a chosen subscription ("The chosen subscription" in docs/design/vpn-engine-proxy.md): one core process at a time; while the proxy uses a
 // subscription other than the default the core runs that profile for the proxy alone (its own folder) and the phone's twin duties pause; a deleted choice is
 // `no_profile` with PROXY_SUBSCRIPTION_MISSING and never another subscription; the proxy runs on an engine that is not the main one. Fake process, fake
 // controller, fake clock, made-up profiles; no real core, no network.

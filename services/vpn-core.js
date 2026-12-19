@@ -15,12 +15,12 @@
 // is started again after a growing pause; the server's exit kills it (shutdownSync); a twin left by an earlier process (its pid file, checked against
 // the process's command) is killed at start.
 //
-// The engine proxy ("The engine proxy" in docs/design/vpn-engine-core.md): while its switch is on (system_state `vpn_engine_proxy_v1`) the same process
+// The engine proxy ("The engine proxy" in docs/design/vpn-engine-proxy.md): while its switch is on (system_state `vpn_engine_proxy_v1`) the same process
 // also has a `mixed-port` on 127.0.0.1, so it runs whenever the switch is on OR the twin is wanted. A switch that changes while it runs restarts it with
 // the other config. Once the core answers and the port accepts a connection the state is `ready`, and then (and only then) the engine's own requests and
 // its children go through the proxy (lib/engine-proxy.js); any other state puts everything back. The status field `proxy` is the page's contract.
 //
-// Which profile the one core runs ("The chosen subscription" in docs/design/vpn-engine-core.md): the engine proxy of this engine may use another subscription of the
+// Which profile the one core runs ("The chosen subscription" in docs/design/vpn-engine-proxy.md): the engine proxy of this engine may use another subscription of the
 // shared list than the default (the setting's `subscription`). There is ONE core process at a time. While the proxy is on with a subscription other than the default, the
 // core runs that profile for the proxy alone (its own folder `home-proxy`) and the phone's twin duties (node tests, the files the phone mirrors, the pushes) are paused:
 // the phone then tests by itself, as when the switch is off. Otherwise (the proxy off or on with the default) it runs the default profile as before. The proxy and the
@@ -262,7 +262,7 @@ function createVpnCore({
   tun = null, // services/vpn-core-tun.js: the core as root with a tun device (null: the mode is unavailable)
   physicalInterface = () => null, // the real interface of the default route (services/vpn-core-host.js), for the twin that runs next to a TUN
   later = (fn, ms) => { const timer = setTimeout(fn, ms); if (timer.unref) timer.unref(); return timer; }, // the quick follow-up ticks of a starting proxy
-  vpnLog = null, // services/vpn-log.js: { engine(kind, fields) }, "The VPN log" in docs/design/vpn-engine-core.md (null: nothing is recorded)
+  vpnLog = null, // services/vpn-log.js: { engine(kind, fields) }, "The VPN log" in docs/design/vpn-log.md (null: nothing is recorded)
 } = {}) {
   const home = path.join(dir, FILES.home);
   const proxyHome = path.join(dir, FILES.proxyHome);
@@ -856,13 +856,13 @@ function createVpnCore({
   }
 
   // ---- The engine proxy ----
-  // The state of the proxy as the page sees it, from what is known now ("States" in docs/design/vpn-engine-core.md).
+  // The state of the proxy as the page sees it, from what is known now ("States" in docs/design/vpn-engine-proxy.md).
   function proxyView() {
     const setting = proxySetting.read();
     const wanted = plan();
     const chosen = wanted.chosen;
     const profile = Boolean(chosen.copy && chosen.copy.text);
-    // The engine proxy runs on any engine that has a program for its system; the phone's duties are the main engine's ("The engine proxy" in docs/design/vpn-engine-core.md).
+    // The engine proxy runs on any engine that has a program for its system; the phone's duties are the main engine's ("The engine proxy" in docs/design/vpn-engine-proxy.md).
     const available = Boolean(binary.supported);
     if (setting.enabled !== state.proxyWasOn) { state.proxyWasOn = setting.enabled; state.proxyError = null; state.proxyMisses = 0; }
     let view = 'off';

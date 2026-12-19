@@ -1,4 +1,4 @@
-// The VPN log ("The VPN log" in docs/design/vpn-engine-core.md): the writer with a fake clock (days, the 14-day cleanup, the daily cap), the privacy rule, the
+// The VPN log ("The VPN log" in docs/design/vpn-log.md): the writer with a fake clock (days, the 14-day cleanup, the daily cap), the privacy rule, the
 // hooks of the twin core, the phone's upload route (validation, gate, limits, rate), the read route and `tcli vpn` on a fixture. No real core, no network.
 const test = require('node:test');
 const assert = require('node:assert/strict');

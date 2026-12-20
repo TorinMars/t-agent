@@ -41,6 +41,14 @@ class ProfilePickupTest {
     }
 
     @Test
+    fun aStartSkipsTheFetchWhenTheEngineCannotBeReachedUnlessThereIsNoCopy() {
+        assertTrue(ProfilePickup.startFetchDue(engineCantReach = false, haveCopy = true))
+        assertFalse(ProfilePickup.startFetchDue(engineCantReach = true, haveCopy = true))
+        assertTrue("with no copy at all there is nothing to start from", ProfilePickup.startFetchDue(engineCantReach = true, haveCopy = false))
+        assertTrue(ProfilePickup.startFetchDue(engineCantReach = false, haveCopy = false))
+    }
+
+    @Test
     fun theQuietAgeGrowsFromTheMomentThePollSaidIt() {
         assertNull(ProfilePickup.quietNow(null, now, now))
         assertEquals(120L, ProfilePickup.quietNow(100L, now - 20_000L, now))

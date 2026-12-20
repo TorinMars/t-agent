@@ -244,10 +244,9 @@ class MihomoVpnService : VpnService() {
         showNotification() // a restart while on shows "starting" again
         val binary = core(this)
         if (!binary.isFile) return fail(getString(R.string.vpn_error_no_core))
-        // The profile of this start is the engine's newest: a quiet change of it is not sent as an event ("Applying a change" in docs/design/android-vpn.md).
-        try { ProfilePickupRunner.atStart(this) } catch (e: RuntimeException) { /* the copy the phone has is used */ }
-        if (epoch != mine) return
-        val profile = store.profile ?: return fail(getString(R.string.vpn_error_no_profile))
+        // The profile of this start is the engine's newest: a quiet change of it is not sent as an event ("Applying a change" in docs/design/android-vpn.md). The
+        // fetch runs beside the engine's node choices (below), so an engine that cannot be reached costs the longer wait, not both.
+        val pickup = try { ProfilePickupRunner.beginStart(this) } catch (e: RuntimeException) { null }
         val capture = VpnRuntime.captureOn && captureSupported()
         val captureSettings = CaptureStore(this).settings
         val widened = if (capture) VpnApps.captureScope(store.apps, captureSettings.packages) { installed(it) } else null
@@ -259,7 +258,9 @@ class MihomoVpnService : VpnService() {
         if (scope.empty) return fail(getString(R.string.vpn_error_no_apps))
         // Whether the main engine tests the nodes for this run ("Node tests" in docs/design/vpn-engine-core.md): asked before the tunnel is up (at most 5 s).
         val engine = EngineNodesRunner.decideAtStart(this)
+        ProfilePickupRunner.finishStart(pickup)
         if (epoch != mine) return
+        val profile = store.profile ?: return fail(getString(R.string.vpn_error_no_profile))
 
         val builder = Builder()
             .setSession("T-Agent VPN")

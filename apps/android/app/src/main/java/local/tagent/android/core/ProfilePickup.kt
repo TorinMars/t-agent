@@ -36,6 +36,13 @@ object ProfilePickup {
     /** Whether a fired dial-failure rule fetches the profile first: not within [DIAL_GAP_MS] of the last try of this kind. */
     fun dialDue(lastTryMs: Long?, nowMs: Long): Boolean = lastTryMs == null || nowMs < lastTryMs || nowMs - lastTryMs >= DIAL_GAP_MS
 
+    /**
+     * Whether a start fetches the profile: not while the live connection is in the "Can't reach" state ([engineCantReach]), because the fetch would only wait
+     * for its timeout; the one exception is a phone with no copy at all ([haveCopy] false), which has nothing to start from. The fetch runs beside the start's
+     * request for the engine's node choices, so the start waits for the longer of the two, not for both in turn.
+     */
+    fun startFetchDue(engineCantReach: Boolean, haveCopy: Boolean): Boolean = !engineCantReach || !haveCopy
+
     /** Seconds since the engine's first unsent quiet change, from the moment ([learnedMs]) the phone heard [quietS] of it; null when none. */
     fun quietNow(quietS: Long?, learnedMs: Long, nowMs: Long): Long? = quietS?.let { it + maxOf(0L, (nowMs - learnedMs) / 1000) }
 

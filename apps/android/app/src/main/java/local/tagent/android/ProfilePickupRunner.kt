@@ -29,10 +29,22 @@ object ProfilePickupRunner {
         quietLearnedMs = System.currentTimeMillis()
     }
 
-    /** The fetch at a VPN start: blocking (at most [ProfilePickup.START_TIMEOUT_MS] of reading), on the service's thread, before the profile is read. */
-    fun atStart(app: Context) {
-        val base = EngineNodesRunner.engineBase(app) ?: return
-        pick(app, base, ProfilePickup.Why.START, ProfilePickup.START_TIMEOUT_MS)
+    /**
+     * The fetch at a VPN start, begun on a thread of its own so that it runs beside the start's request for the engine's node choices; the caller joins it
+     * ([finishStart]) before it reads the profile. Null when no fetch is made ([ProfilePickup.startFetchDue]: the engine cannot be reached, and a copy exists).
+     */
+    fun beginStart(app: Context): Thread? {
+        val base = EngineNodesRunner.engineBase(app) ?: return null
+        if (!ProfilePickup.startFetchDue(VpnRuntime.engineCantReachSinceMs != null, VpnStore(app).profile != null)) return null
+        val thread = Thread { try { pick(app, base, ProfilePickup.Why.START, ProfilePickup.START_TIMEOUT_MS) } catch (e: RuntimeException) { /* the copy the phone has is used */ } }
+        thread.isDaemon = true
+        thread.start()
+        return thread
+    }
+
+    /** Waits for the fetch of [beginStart] (it ends within [ProfilePickup.START_TIMEOUT_MS] of reading; the extra second covers the connection). */
+    fun finishStart(thread: Thread?) {
+        try { thread?.join(ProfilePickup.START_TIMEOUT_MS + 1000L) } catch (e: InterruptedException) { Thread.currentThread().interrupt() }
     }
 
     /**

@@ -567,6 +567,29 @@ function createVpnCore({
     if (proxyPort) followUp(run);
   }
 
+  // A quiet change of the profile (only the servers of proxies moved): the running core takes the new config in place (`PUT /configs?force=false`, as the phone's core does)
+  // instead of a restart. The node states stay (they are keyed by name). Any failure: false, and the caller restarts the core. "Lifecycle" in docs/design/vpn-engine-core.md.
+  async function reloadTwin(run, copy) {
+    if (!run.ready || (run.proxyPort && !run.proxyReady) || run.exited) return false;
+    let groups;
+    try {
+      groups = testedGroups(readProfile(copy.text));
+      const text = twinConfig(copy.text, { port: run.port, secret: run.secret, ...(run.proxyPort ? { proxyPort: run.proxyPort } : {}), ...(run.tunMode && state.physical ? { interfaceName: state.physical } : {}) });
+      fs.writeFileSync(run.configPath, text, { mode: 0o600 });
+      const call = await controller(run, 'PUT', '/configs?force=false', { timeoutMs: 15_000, body: { path: run.configPath, payload: '' } });
+      if (state.run !== run || run.exited) return true; // the core ended meanwhile: its exit handler restarts it
+      if (!call || (call.status !== 204 && call.status !== 200)) throw new Error(`status ${call ? call.status : 'none'}`);
+      run.sha = contentOf(copy);
+      state.groups = groups;
+      state.nodeTargets = []; state.nodeLookAt = null; // the nodes are looked at again
+      note('twin', { event: 'reload', ok: true, profile: String(contentOf(copy)).slice(0, 8) });
+      return true;
+    } catch {
+      note('twin', { event: 'reload', ok: false, fallback: true, profile: String(contentOf(copy)).slice(0, 8) });
+      return false;
+    }
+  }
+
   // A starting proxy is looked at again soon, not at the next 15 s tick: the core answers within a second or two.
   function followUp(run, tries = 0) {
     if (tries > 240) return;
@@ -951,6 +974,7 @@ function createVpnCore({
       return;
     }
     const run = state.run;
+    if (run.profileId === wanted.id && run.sha !== contentOf(copy) && copy.quiet === true && await reloadTwin(run, copy)) return; // a quiet change (only servers moved): in place
     if (run.profileId !== wanted.id || run.sha !== contentOf(copy)) { // another subscription, or a profile with other proxies, groups or rules: the twin starts again with it (a changed comment or `dns` does not restart it)
       note('twin', { event: 'profile', profile: String(contentOf(copy)).slice(0, 8) });
       stopTwin('profile');
@@ -1165,6 +1189,8 @@ function createVpnCore({
       tested_ago_s: state.testedAt === null ? null : Math.max(0, Math.round((now() - state.testedAt) / 1000)),
       round_s: Math.round(LIMITS.nodeRoundMs / 1000),
       twin_started_s: state.run && Number.isFinite(state.run.startedAt) ? Math.max(0, Math.round((now() - state.run.startedAt) / 1000)) : null,
+      // How long ago the first quiet change of the profile the phone has not taken yet (null: none), so the phone fetches it at a wake-up it has anyway when it is old.
+      profile_quiet_s: (() => { const copy = profileNow(); return copy && Number.isFinite(copy.quiet_since) ? Math.max(0, Math.round((now() - copy.quiet_since) / 1000)) : null; })(),
     };
   }
 

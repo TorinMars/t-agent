@@ -289,6 +289,7 @@
     <string name="vpn_subscription_change_line">%1$s：%2$s</string>
     <string name="vpn_change_proxies">代理（新增 %1$d，移除 %2$d，修改 %3$d，改名 %4$d）</string>
     <string name="vpn_change_names_only">代理（只有名称，改名 %1$d）</string>
+    <string name="vpn_change_servers_only">代理（只有服务器）</string>
     <string name="vpn_change_reordered">代理（只有顺序）</string>
     <string name="vpn_change_proxies_plain">代理</string>
     <string name="vpn_change_groups">分组</string>

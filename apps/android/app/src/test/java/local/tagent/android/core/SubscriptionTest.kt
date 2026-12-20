@@ -80,12 +80,13 @@ class SubscriptionTest {
             {"at":1765000000000,"sections":["proxies","proxy-groups"],"counts":{"proxies":[2,2],"proxy-groups":[1,1]},
              "proxies":{"added":0,"removed":0,"changed":0,"renamed":2,"names_only":true,"reordered":false,"fields":{}}},
             {"at":1765003600000,"sections":["rules","other"],"counts":{"rules":[3,2]}},
-            {"at":1765007200000,"sections":["proxies"],"proxies":{"added":1,"removed":2,"changed":3,"renamed":0,"names_only":false,"reordered":false,"fields":{"server":3}}},
+            {"at":1765007200000,"sections":["proxies"],"proxies":{"added":1,"removed":2,"changed":3,"renamed":0,"names_only":false,"reordered":false,"fields":{"server":3}},"quiet":true},
             {"sections":["rules"]}, "text", null]}}"""
         val view = Subscription.parseView(text)!!
         assertEquals("the entries without a time or a shape are dropped", 3, view.changes.size)
         assertEquals(listOf("proxies", "proxy-groups"), view.changes[0].sections)
         assertEquals(Subscription.ProxyChange(0, 0, 0, 2, namesOnly = true, reordered = false), view.changes[0].proxies)
+        assertEquals("only the engine's quiet mark counts", listOf(false, false, true), view.changes.map { it.quiet })
         assertEquals("a section the app does not know is dropped", listOf("rules"), view.changes[1].sections)
         assertNull(view.changes[1].proxies)
         assertEquals(Subscription.ProxyChange(1, 2, 3, 0, namesOnly = false, reordered = false), view.changes[2].proxies)

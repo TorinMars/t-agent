@@ -41,10 +41,12 @@ object EngineNodes {
         /** `twin_started_s` and `round_s` of the answer (null from an older engine): how long ago the twin started, and the engine's round interval. */
         val twinStartedS: Long? = null,
         val roundS: Long? = null,
+        /** `profile_quiet_s`: seconds since the engine's first quiet change of the profile that the phone has not taken (null: none, or an older engine). */
+        val profileQuietS: Long? = null,
     )
 
     /** The part of a poll's answer for a phone whose VPN is on: `vpn: { testing, tested_ago_s, round_s, twin_started_s }`. */
-    data class PollInfo(val testing: Boolean, val testedAgoS: Long?, val twinStartedS: Long? = null, val roundS: Long? = null)
+    data class PollInfo(val testing: Boolean, val testedAgoS: Long?, val twinStartedS: Long? = null, val roundS: Long? = null, val profileQuietS: Long? = null)
 
     private fun whole(value: Any?): Long? = (value as? Number)?.toDouble()?.takeIf { it >= 0 && it == Math.floor(it) && it < 1e15 }?.toLong()
 
@@ -66,13 +68,13 @@ object EngineNodes {
         val map = (try { Json.parse(body ?: return null) } catch (e: JsonException) { null }) as? Map<*, *> ?: return null
         val enabled = map["enabled"] as? Boolean ?: return null
         val testing = map["testing"] as? Boolean ?: return null
-        return Choices(enabled, testing, groupsOf(map["groups"]), whole(map["tested_ago_s"]), SelectFailover.parseNodes(map["nodes"]), SelectFailover.counts(map["nodes"]), whole(map["twin_started_s"]), whole(map["round_s"]))
+        return Choices(enabled, testing, groupsOf(map["groups"]), whole(map["tested_ago_s"]), SelectFailover.parseNodes(map["nodes"]), SelectFailover.counts(map["nodes"]), whole(map["twin_started_s"]), whole(map["round_s"]), whole(map["profile_quiet_s"]))
     }
 
     fun parsePollInfo(value: Any?): PollInfo? {
         val map = value as? Map<*, *> ?: return null
         val testing = map["testing"] as? Boolean ?: return null
-        return PollInfo(testing, whole(map["tested_ago_s"]), whole(map["twin_started_s"]), whole(map["round_s"]))
+        return PollInfo(testing, whole(map["tested_ago_s"]), whole(map["twin_started_s"]), whole(map["round_s"]), whole(map["profile_quiet_s"]))
     }
 
     /** When the engine last tested, on the phone's clock (from the engine's "how long ago", so the two clocks need not agree); null when it does not test. */

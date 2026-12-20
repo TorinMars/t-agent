@@ -144,6 +144,25 @@ test('phone events are checked one by one: kind, types, strings; the device and 
   assert.ok(got.every(line => line.src === 'phone' && typeof line.up === 'string'));
 });
 
+test('the profile kinds: the engine\'s quiet mark and reload fields, the phone\'s pickup words; a word that is not listed is refused', () => {
+  const clock = { now: local(2026, 12, 20, 10) };
+  const dir = fresh();
+  const log = createVpnLog({ dir, now: () => clock.now, log: silent });
+  assert.equal(log.engine('profile', { quiet: true, sections: 1, server: 'must not pass' }), true);
+  assert.equal(log.engine('twin', { event: 'reload', ok: false, fallback: true, profile: 'abcd1234' }), true);
+  const t = new Date(local(2026, 12, 20, 9, 55)).toISOString();
+  assert.deepEqual(log.phone([
+    { t, kind: 'profile', why: 'age', changed: true, applied: 'reload' },
+    { t, kind: 'profile', why: 'timer', changed: true, applied: 'reload' },
+    { t, kind: 'profile', why: 'start', changed: 'yes', applied: 'none' },
+    { t, kind: 'profile', why: 'start', changed: false, applied: 'restart' },
+  ], 'Pixel 8'), { accepted: 2, rejected: 2 });
+  const got = lines(path.join(dir, 'vpn-2026-12-20.jsonl'));
+  assert.deepEqual(got[0], { t: new Date(clock.now).toISOString(), src: 'engine', kind: 'profile', quiet: true, sections: 1 });
+  assert.equal(got[1].ok, false);
+  assert.equal(got[1].fallback, true);
+});
+
 test('the upload limiter allows 30 calls a minute per phone', () => {
   const clock = { now: 1000 };
   const allow = createUploadLimiter({ now: () => clock.now, perMinute: 30 });
@@ -411,12 +430,20 @@ const FIXTURE = [
   { t: at(28), src: 'phone', dev: 'Pixel 8', kind: 'mode-switch', to: 'self', up: at(30) },
   { t: at(29), src: 'phone', dev: 'Pixel 8', kind: 'net', type: 'cell', up: at(30) },
   { t: at(60), src: 'phone', dev: 'Pixel 8', kind: 'poll', polls: 12, events: 5, wait_s: 3000, cuts: 1, up: at(60, 2) },
+  { t: at(40), src: 'engine', kind: 'profile', quiet: true, sections: 1 },
+  { t: at(41), src: 'engine', kind: 'profile', quiet: true, sections: 1 },
+  { t: at(42), src: 'engine', kind: 'profile', quiet: false, sections: 2 },
+  { t: at(43), src: 'engine', kind: 'twin', event: 'reload', ok: true, profile: 'abcd1234' },
+  { t: at(44), src: 'engine', kind: 'twin', event: 'reload', ok: false, fallback: true, profile: 'abcd1235' },
+  { t: at(45), src: 'phone', dev: 'Pixel 8', kind: 'profile', why: 'start', changed: true, applied: 'none', up: at(50) },
+  { t: at(46), src: 'phone', dev: 'Pixel 8', kind: 'profile', why: 'age', changed: true, applied: 'reload', up: at(50) },
+  { t: at(47), src: 'phone', dev: 'Pixel 8', kind: 'profile', why: 'dial-failure', changed: false, applied: 'none', up: at(50) },
 ];
 
 test('tcli vpn summary report on the fixture: every part of the report', () => {
   const report = tcliVpn.summarize(FIXTURE, { sinceMs: T0, endMs: T0 + 2 * 3_600_000 });
   assert.equal(report.lines.total, FIXTURE.length);
-  assert.deepEqual([report.lines.engine, report.lines.phone], [16, 12]);
+  assert.deepEqual([report.lines.engine, report.lines.phone], [21, 15]);
   assert.deepEqual([report.pushes.total, report.pushes.urgent, report.pushes.batched, report.pushes.held, report.pushes.with_data], [2, 1, 1, 1, 1]);
   assert.equal(report.period.hours, 1.2, 'the rates divide by the span the lines cover (minute 0 to minute 71), not by the 2 hours asked for');
   assert.equal(report.pushes.per_hour, 1.7, '2 pushes in 71 minutes');
@@ -429,7 +456,10 @@ test('tcli vpn summary report on the fixture: every part of the report', () => {
   assert.equal(report.in_use_changes, 1);
   assert.deepEqual(report.node_failed, { total: 2, engine_agreed: 1, engine_disagreed: 1, error: 0 });
   assert.deepEqual(report.test_now, { total: 1, fresh: 1, joined: 0, avg_ms: 4000 });
-  assert.deepEqual(report.twin, { start: 1 });
+  assert.deepEqual(report.twin, { start: 1, reload: 2 });
+  assert.deepEqual(report.profile_changes, { total: 3, quiet: 2, normal: 1 }, 'the engine\'s profile lines only');
+  assert.deepEqual(report.twin_reloads, { total: 2, ok: 1, fell_back_to_restart: 1 });
+  assert.deepEqual(report.phone.profile_pickups, { total: 3, by_why: { start: 1, age: 1, 'dial-failure': 1 }, changed: 2, by_applied: { none: 2, reload: 1 } });
   assert.deepEqual(report.phone.starts, { total: 2, by_mode: { engine: 1, self: 1 }, by_reason: { 'engine-fresh': 1, unreachable: 1 }, test_now: { fresh: 1, timeout: 1 } });
   assert.deepEqual(report.phone.stops, { total: 1, by_reason: { off: 1 }, avg_run_s: 600 });
   assert.deepEqual(report.phone.select_switches, { total: 1, by_why: { 'dial-failure': 1 }, by_node: { 'JP-1': 1 } });
@@ -438,12 +468,12 @@ test('tcli vpn summary report on the fixture: every part of the report', () => {
   assert.deepEqual(report.phone.mode_switches, { self: 1 });
   assert.deepEqual(report.phone.net, { cell: 1 });
   assert.deepEqual(report.phone.poll, { reports: 1, polls: 12, events: 5, wait_s: 3000, cuts: 1 });
-  assert.deepEqual(report.phone.devices, { 'Pixel 8': 12 });
-  assert.equal(report.upload_gap_s.events, 12);
+  assert.deepEqual(report.phone.devices, { 'Pixel 8': 15 });
+  assert.equal(report.upload_gap_s.events, 15);
   assert.equal(report.upload_gap_s.max, 8 * 60);
   const text = tcliVpn.formatSummary(report);
   for (const part of ['Pushes of vpn-nodes', '2 in all: 1 urgent, 1 batched', 'Node rounds', 'HK-1: 3 changes, dead for 1h56m (still dead)', 'Auto: 2 changes (dead 1, faster 1)', 'the engine agreed 1 times', 'starts 2: by mode engine 1, self 1',
-    'dial failures 2', 'hint shown 1 times, 10m00s in all', 'Upload delay']) assert.ok(text.includes(part), `the text has "${part}":\n${text}`);
+    'dial failures 2', 'profile changes 3: 2 quiet (servers only, no event), 1 normal', 'twin reloads in place 2: 1 ok, 1 fell back to a restart', 'profile pickups 3: by reason', 'hint shown 1 times, 10m00s in all', 'Upload delay']) assert.ok(text.includes(part), `the text has "${part}":\n${text}`);
   console.log(`\n--- sample of tcli vpn summary on the fixture ---\n${text}\n---`);
 });
 

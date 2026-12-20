@@ -298,6 +298,7 @@ object EngineNodesRunner {
 
     /** A poll's answer for a phone whose VPN is on: when the engine last tested (the hint of the VPN screen reads it, [EngineMode.hint]). */
     fun pollInfo(info: EngineNodes.PollInfo) {
+        ProfilePickupRunner.pollInfo(info.profileQuietS)
         VpnRuntime.engineFreshMs = EngineNodes.testedAt(info.testing, info.testedAgoS, System.currentTimeMillis())
         VpnRuntime.engineReport = if (info.testing) EngineMode.Report(System.currentTimeMillis(), info.testedAgoS, info.twinStartedS, info.roundS) else null
     }
@@ -308,7 +309,10 @@ object EngineNodesRunner {
      */
     fun wake(context: Context) {
         VpnLog.wake(context) // the hint, the hourly summary and the upload of the VPN log, also in self mode
-        if (VpnRuntime.status != VpnRuntime.Status.ON || !VpnRuntime.engineTests) return
+        if (VpnRuntime.status != VpnRuntime.Status.ON) return
+        // A copy of the profile that is old, or a quiet change the engine did not send: fetched now ([ProfilePickup]); also in self mode.
+        Live.background { try { ProfilePickupRunner.onWake(context.applicationContext) } catch (e: RuntimeException) { /* the VPN goes on */ } }
+        if (!VpnRuntime.engineTests) return
         val app = context.applicationContext
         if (!reporting && !inUseUnsupported) {
             reporting = true
@@ -403,7 +407,10 @@ object EngineNodesRunner {
             ownTested.entries.removeIf { now - it.value >= 5 * 60_000L }
             val byName = (groups() ?: emptyList()).associateBy { it.name }
             if (networkValidated(app)) {
-                val failures = DialFailures.failures(logLines(app), 0L, now)
+                val failures = DialFailures.failures(logLines(app), ProfilePickupRunner.reloadedAtMs + 15_000L, now)
+                // The old server names of a quiet change may be why the dials fail: the profile is fetched first, and a newer one goes to the core before any node is
+                // marked bad; the next round looks again with the dial errors of the new core only.
+                if (failures.isNotEmpty() && DialFailures.suspects(failures, byName, bad.keys + ownTested.keys).isNotEmpty() && ProfilePickupRunner.beforeSwitch(app)) return
                 if (failures.isNotEmpty()) {
                     for (node in DialFailures.suspects(failures, byName, bad.keys + ownTested.keys)) {
                         ownTested[node] = now

@@ -140,6 +140,7 @@ class VpnLogEventsTest {
         assertEquals(mapOf("group" to "Proxy", "from" to "A", "to" to "B", "why" to "dial-failure"), VpnLogEvents.selectSwitch(at, "Proxy", "A", "B", "dial-failure").fields)
         assertEquals(mapOf("node" to "A", "retest" to "ok"), VpnLogEvents.badExpire(at, "A", true).fields)
         assertEquals(mapOf("to" to "self"), VpnLogEvents.modeSwitch(at, false).fields)
+        assertEquals(mapOf("why" to "dial-failure", "changed" to true, "applied" to "reload"), VpnLogEvents.profile(at, "dial-failure", true, "reload").fields)
         assertEquals(mapOf("reason" to "off", "run_s" to 5L), VpnLogEvents.stop(at, "off", 5).fields)
         assertEquals(mapOf("type" to "cell"), VpnLogEvents.net(at, "cell").fields)
     }

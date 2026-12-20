@@ -75,6 +75,9 @@ object VpnLogEvents {
 
     fun hint(atMs: Long, shown: Boolean, reason: String, forS: Long?) = make(atMs, "hint", "shown" to shown, "reason" to reason, "for_s" to forS)
 
+    /** The phone fetched the profile of its own accord ([ProfilePickup]): [why] "start", "dial-failure" or "age"; [changed] the engine had a newer one; [applied] "reload", "restart" or "none". */
+    fun profile(atMs: Long, why: String, changed: Boolean, applied: String) = make(atMs, "profile", "why" to why, "changed" to changed, "applied" to applied)
+
     fun modeSwitch(atMs: Long, toEngine: Boolean) = make(atMs, "mode-switch", "to" to (if (toEngine) "engine" else "self"))
 
     fun net(atMs: Long, type: String) = make(atMs, "net", "type" to type)

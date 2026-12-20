@@ -20,27 +20,33 @@ object VpnSync {
 
     /** `refresh`: the engine asks the subscription first (Update); otherwise it answers from its copy. A new profile the core cannot use is not kept. */
     fun fetchProfile(context: Context, base: String, refresh: Boolean = false, then: (VpnEngine.ProfileResult) -> Unit) {
-        val store = VpnStore(context)
         Live.background {
-            val cookie = CookieManager.getInstance().getCookie(base)
-            val headers = store.etag?.let { mapOf("If-None-Match" to it) } ?: emptyMap()
-            val answer = HttpCall("GET", VpnEngine.profileUrl(base, refresh), cookie, userAgent(), headers, readTimeoutMs = 40_000, maxBytes = VpnEngine.PROFILE_MAX_BYTES).execute()
-            MainEngineFlag.note(context, answer)
-            var result = VpnEngine.profileResult(answer?.status ?: 0, answer?.etag, answer?.body ?: "")
-            if (result is VpnEngine.ProfileResult.Updated) {
-                // A profile the core could not use is not kept: the last good copy stays.
-                result = try {
-                    VpnConfig.build(result.text, VpnConfig.Options(controllerPort = 1, secret = "check", tunFd = 3))
-                    store.saveProfile(result.text, result.etag)
-                    result
-                } catch (e: VpnConfigException) {
-                    VpnEngine.ProfileResult.Failed(VpnEngine.Failure.OTHER)
-                }
-            } else if (result is VpnEngine.ProfileResult.NotModified) {
-                store.fetchedMs = System.currentTimeMillis()
-            }
+            val result = fetchProfileNow(context, base, refresh)
             Live.post { then(result) }
         }
+    }
+
+    /** The fetch of [fetchProfile] on the calling thread (blocking, at most [timeoutMs] of reading); the answer is kept the same way. */
+    fun fetchProfileNow(context: Context, base: String, refresh: Boolean = false, timeoutMs: Int = 40_000): VpnEngine.ProfileResult {
+        val store = VpnStore(context)
+        val cookie = CookieManager.getInstance().getCookie(base)
+        val headers = store.etag?.let { mapOf("If-None-Match" to it) } ?: emptyMap()
+        val answer = HttpCall("GET", VpnEngine.profileUrl(base, refresh), cookie, userAgent(), headers, readTimeoutMs = timeoutMs, maxBytes = VpnEngine.PROFILE_MAX_BYTES).execute()
+        MainEngineFlag.note(context, answer)
+        var result = VpnEngine.profileResult(answer?.status ?: 0, answer?.etag, answer?.body ?: "")
+        if (result is VpnEngine.ProfileResult.Updated) {
+            // A profile the core could not use is not kept: the last good copy stays.
+            result = try {
+                VpnConfig.build(result.text, VpnConfig.Options(controllerPort = 1, secret = "check", tunFd = 3))
+                store.saveProfile(result.text, result.etag)
+                result
+            } catch (e: VpnConfigException) {
+                VpnEngine.ProfileResult.Failed(VpnEngine.Failure.OTHER)
+            }
+        } else if (result is VpnEngine.ProfileResult.NotModified) {
+            store.fetchedMs = System.currentTimeMillis()
+        }
+        return result
     }
 
     /** Asks the engine for the apps; a change that is waiting to be sent goes first and wins. `then(true)` when the phone's copy changed. */

@@ -23,9 +23,9 @@ Usage: tcli vpn <command> [options]
         events waited before they were uploaded
 
 Kinds of the engine: round, node, choice, push, push-held,
-in-use, node-failed, test-now, twin, dropped.
+in-use, node-failed, test-now, twin, profile, dropped.
 Kinds of the phone: start, stop, apply, select-switch,
-dial-fail, bad-expire, hint, mode-switch, net, poll.
+dial-fail, bad-expire, hint, mode-switch, net, poll, profile.
 
 The log is on the main engine: run this there (or through
 tcli engine). Files are kept 14 days.
@@ -111,10 +111,13 @@ function summarize(lines, { sinceMs = null, endMs = Date.now() } = {}) {
     node_failed: { total: nodeFailed.length, engine_agreed: nodeFailed.filter(line => line.retest === 'dead').length, engine_disagreed: nodeFailed.filter(line => line.retest === 'alive').length, error: nodeFailed.filter(line => line.retest === 'error').length },
     test_now: { total: testNow.length, fresh: testNow.filter(line => line.fresh).length, joined: testNow.filter(line => line.joined).length, avg_ms: Math.round(avg(testNow.filter(line => line.fresh).map(line => line.ms).filter(Number.isFinite))) },
     twin: count(of('twin'), line => (line.reason ? `${line.event}:${line.reason}` : line.event)),
+    profile_changes: (() => { const list = of('profile').filter(line => line.src === 'engine'); return { total: list.length, quiet: list.filter(line => line.quiet === true).length, normal: list.filter(line => line.quiet !== true).length }; })(),
+    twin_reloads: (() => { const list = of('twin').filter(line => line.event === 'reload'); return { total: list.length, ok: list.filter(line => line.ok === true).length, fell_back_to_restart: list.filter(line => line.ok === false).length }; })(),
     phone: {
       starts: { total: starts.length, by_mode: count(starts, line => line.mode), by_reason: count(starts, line => line.reason), test_now: count(starts, line => line.test_now) },
       stops: { total: stops.length, by_reason: count(stops, line => line.reason), avg_run_s: Math.round(avg(stops.map(line => line.run_s).filter(Number.isFinite))) },
       applies: of('apply').length,
+      profile_pickups: (() => { const list = of('profile').filter(line => line.src === 'phone'); return { total: list.length, by_why: count(list, line => line.why), changed: list.filter(line => line.changed === true).length, by_applied: count(list, line => line.applied) }; })(),
       select_switches: { total: of('select-switch').length, by_why: count(of('select-switch'), line => line.why), by_node: count(of('select-switch'), line => line.to) },
       dial_failures: { total: dialFails.length, by_node: count(dialFails, line => line.node), local_test: count(dialFails, line => line.local_test), bad_expired: count(of('bad-expire'), line => line.retest) },
       hint: { shown: hints.filter(line => line.shown).length, seconds: Math.round(hintSeconds) },
@@ -145,12 +148,17 @@ function formatSummary(report) {
   add('Phone reports and the engine', `nodes in use changed ${report.in_use_changes} times`,
     `node-failed reports ${report.node_failed.total}: the engine agreed ${report.node_failed.engine_agreed} times (node dead), disagreed ${report.node_failed.engine_disagreed} (node works from the engine), errors ${report.node_failed.error}`,
     `test now ${report.test_now.total} times: ${report.test_now.fresh} fresh (${report.test_now.avg_ms} ms), ${report.test_now.joined} joined a round`);
-  add('Engine core (twin)', fmtCounts(report.twin));
+  const pc = report.profile_changes;
+  const tr = report.twin_reloads;
+  add('Engine core (twin)', fmtCounts(report.twin),
+    `profile changes ${pc.total}: ${pc.quiet} quiet (servers only, no event), ${pc.normal} normal (event sent)`,
+    `twin reloads in place ${tr.total}: ${tr.ok} ok, ${tr.fell_back_to_restart} fell back to a restart`);
   const ph = report.phone;
   add('Phone',
     `starts ${ph.starts.total}: by mode ${fmtCounts(ph.starts.by_mode)}; by reason ${fmtCounts(ph.starts.by_reason)}; test now ${fmtCounts(ph.starts.test_now)}`,
     `stops ${ph.stops.total}: ${fmtCounts(ph.stops.by_reason)}; run time ${dur(ph.stops.avg_run_s)} on average`,
     `engine choices applied ${ph.applies} times`,
+    `profile pickups ${ph.profile_pickups.total}: by reason ${fmtCounts(ph.profile_pickups.by_why)}; changed ${ph.profile_pickups.changed}; applied ${fmtCounts(ph.profile_pickups.by_applied)}`,
     `select switches ${ph.select_switches.total}: ${fmtCounts(ph.select_switches.by_why)}; to node: ${fmtCounts(ph.select_switches.by_node)}`,
     `dial failures ${ph.dial_failures.total}: local test ${fmtCounts(ph.dial_failures.local_test)}; by node ${fmtCounts(ph.dial_failures.by_node)}; bad marks expired ${fmtCounts(ph.dial_failures.bad_expired)}`,
     `"engine not reachable" hint shown ${ph.hint.shown} times, ${dur(ph.hint.seconds)} in all`,

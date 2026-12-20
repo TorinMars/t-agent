@@ -72,7 +72,8 @@ object Subscription {
      * the changed ones (`proxies`, `proxy-groups`, `rules`, `proxy-providers`, `rule-providers`) and, when the proxies changed, only counts of them: never a name,
      * a server or a key.
      */
-    data class Change(val atMs: Long, val sections: List<String>, val proxies: ProxyChange?)
+    /** [quiet]: only the servers of proxies moved, under the same parent domain: the engine did not send an event for it. */
+    data class Change(val atMs: Long, val sections: List<String>, val proxies: ProxyChange?, val quiet: Boolean = false)
 
     /** The counts of a change of the proxies; [namesOnly]: every proxy kept its server and keys and only the names moved; [reordered]: the same proxies in another order. */
     data class ProxyChange(val added: Int, val removed: Int, val changed: Int, val renamed: Int, val namesOnly: Boolean, val reordered: Boolean)
@@ -107,7 +108,7 @@ object Subscription {
         val proxies = (map["proxies"] as? Map<*, *>)?.let {
             ProxyChange(count(it["added"]), count(it["removed"]), count(it["changed"]), count(it["renamed"]), it["names_only"] == true, it["reordered"] == true)
         }
-        return Change(at, sections, proxies)
+        return Change(at, sections, proxies, map["quiet"] == true)
     }
 
     /** The sections of a profile that decide what the VPN does (services/vpn.js `CONTENT_SECTIONS`). */

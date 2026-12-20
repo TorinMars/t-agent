@@ -34,7 +34,8 @@ const ENGINE_KINDS = Object.freeze({
   'in-use': { count: 'n', added: NAMES, removed: NAMES },
   'node-failed': { node: 's', retest: ['dead', 'alive', 'error'], ms: 'n' },
   'test-now': { fresh: 'b', ms: 'n', joined: 'b' },
-  twin: { event: 's', reason: 's', profile: 's', code: 'n', on: 'b', proxy: 'b' },
+  twin: { event: 's', reason: 's', profile: 's', code: 'n', on: 'b', proxy: 'b', ok: 'b', fallback: 'b' },
+  profile: { quiet: 'b', sections: 'n' },
   dropped: { count: 'n' },
 });
 const PHONE_KINDS = Object.freeze({
@@ -43,6 +44,7 @@ const PHONE_KINDS = Object.freeze({
   apply: { groups: 'n', changed: CHANGED },
   'select-switch': { group: 's', from: 's', to: 's', why: ['engine-dead', 'back', 'dial-failure'] },
   'dial-fail': { node: 's', targets: 'n', local_test: ['ok', 'fail'], ms: 'n' },
+  profile: { why: ['start', 'dial-failure', 'age'], changed: 'b', applied: ['reload', 'restart', 'none'] },
   'bad-expire': { node: 's', retest: ['ok', 'fail'] },
   hint: { shown: 'b', reason: 's', for_s: 'n' },
   'mode-switch': { to: ['engine', 'self'] },

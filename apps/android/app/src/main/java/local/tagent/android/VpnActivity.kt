@@ -562,7 +562,7 @@ class VpnActivity : AppCompatActivity() {
             val parts = ArrayList<String>()
             for (section in change.sections) {
                 val text = when (section) {
-                    "proxies" -> change.proxies?.let { proxyText(it) } ?: getString(R.string.vpn_change_proxies_plain)
+                    "proxies" -> if (change.quiet) getString(R.string.vpn_change_servers_only) else change.proxies?.let { proxyText(it) } ?: getString(R.string.vpn_change_proxies_plain)
                     "proxy-groups" -> getString(R.string.vpn_change_groups)
                     "rules" -> getString(R.string.vpn_change_rules)
                     else -> getString(R.string.vpn_change_providers)

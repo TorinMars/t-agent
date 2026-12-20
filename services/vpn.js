@@ -19,6 +19,7 @@
 // - The profile address for another app: a random token per engine (`vpn_token_v1:<owner>`, only its SHA-256 is kept, compared in constant time). It is shown once,
 //   when it is made; making a new one ends the old one.
 const crypto = require('node:crypto');
+const net = require('node:net');
 const http = require('node:http');
 const https = require('node:https');
 const zlib = require('node:zlib');
@@ -300,8 +301,46 @@ function summarizeChange(oldText, newText, at) {
     sections.push(name);
     counts[name] = [sizeOf(before[name]), sizeOf(after[name])];
   }
-  return { at, sections, counts, ...(sections.includes('proxies') ? { proxies: proxyChanges(before.proxies, after.proxies) } : {}) };
+  return { at, sections, counts, ...(sections.includes('proxies') ? { proxies: proxyChanges(before.proxies, after.proxies) } : {}), ...(isQuietChange(oldText, newText) ? { quiet: true } : {}) };
 }
+// ---- A quiet change ----
+// The change from `oldText` to `newText` is quiet when the only differences in the five content sections are the `server` values of existing proxies (the same
+// names in the same order, every other field equal) and every changed server keeps its parent domain (the last two labels): a subscription that gives each
+// proxy a new subdomain on every fetch. An IP address that changes is never quiet. Such a change is kept, but the phone is not woken for it ("What counts as a
+// change" in docs/design/android-vpn.md). Pure: nothing is read or written.
+const parentDomain = host => {
+  const value = String(host).trim().toLowerCase().replace(/\.$/, '');
+  if (!value || net.isIP(value) || value.startsWith('[')) return null;
+  const labels = value.split('.');
+  return labels.length >= 2 && labels.every(Boolean) ? labels.slice(-2).join('.') : null;
+};
+function isQuietChange(oldText, newText) {
+  const before = parseDoc(oldText);
+  const after = parseDoc(newText);
+  if (!before || !after) return false;
+  for (const name of CONTENT_SECTIONS) {
+    if (name !== 'proxies' && canonical(before[name]) !== canonical(after[name])) return false;
+  }
+  const a = before.proxies;
+  const b = after.proxies;
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+  let moved = 0;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i];
+    const y = b[i];
+    if (canonical(x) === canonical(y)) continue;
+    if (!isObject(x) || !isObject(y) || typeof x.name !== 'string' || x.name !== y.name) return false;
+    const { server: serverX, ...restX } = x;
+    const { server: serverY, ...restY } = y;
+    if (canonical(restX) !== canonical(restY)) return false;
+    if (typeof serverX !== 'string' || typeof serverY !== 'string') return false;
+    const parent = parentDomain(serverX);
+    if (parent === null || parent !== parentDomain(serverY)) return false;
+    moved++;
+  }
+  return moved > 0;
+}
+
 // What the page and the app get of a stored summary: only the known keys and numbers (a value from an older or damaged cache is cut to this shape).
 function publicChange(entry) {
   if (!isObject(entry) || !Number.isFinite(entry.at)) return null;
@@ -314,6 +353,7 @@ function publicChange(entry) {
   }
   const out = { at: entry.at, sections, counts };
   if (entry.unreadable === true) out.unreadable = true;
+  if (entry.quiet === true) out.quiet = true;
   const proxies = entry.proxies;
   if (isObject(proxies)) {
     out.proxies = {
@@ -393,6 +433,7 @@ function createVpn({
   settingChanged = group => { try { syncStore.settingChanged(group); } catch { /* no sync in a test */ } },
   owner: ownerOf = () => require('./single-user').ensureSingleUser(db).login,
   log = console,
+  vpnLog, // services/vpn-log.js (undefined: the shared log of this engine; null: none)
   event = (name, topic) => require('./engine-events').emit(topic, { owner: name }),
   usedIds = () => {
     try {
@@ -408,6 +449,13 @@ function createVpn({
     } catch { return ''; }
   },
 } = {}) {
+  // The VPN log of this engine (never a reason for anything to fail; none while the tests run).
+  const noteLog = (kind, fields) => {
+    try {
+      const target = vpnLog !== undefined ? vpnLog : (require('../lib/data-home').runningTests() ? null : require('./vpn-log').sharedVpnLog());
+      if (target) target.engine(kind, fields);
+    } catch { /* the log is optional */ }
+  };
   const tell = (name, topic) => { try { event(name, topic); } catch (error) { log.warn(`VPN: ${error && error.message}`); } };
   // the fetch that is running for an owner, a subscription and an address; shared by every service on the same database (the sync adapters make their own).
   if (!inflightByDb.has(db)) inflightByDb.set(db, new Map());
@@ -536,23 +584,34 @@ function createVpn({
         const moved = !hadCopy || (old.content_key || contentKeyOf(old.text)) !== key;
         // A change of the content of a copy that existed is kept as a summary ("What changed" above); the first copy is not a change.
         const changes = old && Array.isArray(old.changes) ? old.changes.slice(-CHANGES_KEPT) : [];
+        let quiet = false;
         if (hadCopy && moved) {
-          try { changes.push(summarizeChange(old.text, result.text, at)); } catch (error) { log.warn(`VPN: ${error && error.message}`); }
+          try {
+            const entry = summarizeChange(old.text, result.text, at);
+            quiet = entry.quiet === true;
+            changes.push(entry);
+          } catch (error) { log.warn(`VPN: ${error && error.message}`); }
         }
+        // A quiet change is not told ("A quiet change" above): `quiet_since` is the time of the first one the phone has not taken yet. A normal change is told at once and
+        // covers the quiet ones before it; a fetch that changes nothing keeps the mark.
+        const quietSince = moved ? (quiet ? ((old && old.quiet_since) || at) : null) : ((old && old.quiet_since) || null);
         writeCache(owner, id, {
           url_hash: sha256(address), text: result.text, sha256: digest, content_key: key, updated_at: old && old.sha256 === digest ? old.updated_at : at, checked_at: at,
           proxies: result.proxies, groups: result.groups, error: null, changes: changes.slice(-CHANGES_KEPT),
+          ...(quietSince ? { quiet_since: quietSince } : {}),
         });
         // The cache always holds the newest text (its SHA-256 is the ETag the app fetches with). The app is told only when the content changed: its proxies, groups,
-        // rules or providers (`contentKeyOf`), not a comment, a usage line or a timestamp that some servers change on every request. No copy before, or a copy made
-        // before the key existed (its key is made from its text): the key of the old text decides. Only the default is the phone's.
-        if (moved && id === DEFAULT_ID) tell(owner, 'vpn-profile');
+        // rules or providers (`contentKeyOf`), not a comment, a usage line or a timestamp that some servers change on every request, and not a quiet change. No copy before,
+        // or a copy made before the key existed (its key is made from its text): the key of the old text decides. Only the default is the phone's.
+        if (moved && hadCopy && id === DEFAULT_ID) noteLog('profile', { quiet, sections: changes.length ? (changes[changes.length - 1].sections || []).length : 0 });
+        if (moved && id === DEFAULT_ID && !quiet) tell(owner, 'vpn-profile');
       } else {
         writeCache(owner, id, {
           url_hash: sha256(address), text: old ? old.text : null, sha256: old ? old.sha256 : null, ...(old && old.content_key ? { content_key: old.content_key } : {}),
           updated_at: old ? old.updated_at : null, checked_at: at,
           proxies: old ? old.proxies : 0, groups: old ? old.groups : [], error: { message: failure.message.slice(0, LIMITS.errorChars), at },
           ...(old && Array.isArray(old.changes) ? { changes: old.changes } : {}),
+          ...(old && old.quiet_since ? { quiet_since: old.quiet_since } : {}),
         });
       }
     })().finally(() => inflight.delete(slot));
@@ -740,7 +799,9 @@ function createVpn({
       if (!last || last.sha !== cache.sha256) lastKeys.set(id, { sha: cache.sha256, key: contentKeyOf(cache.text) });
       key = lastKeys.get(id).key;
     }
-    return { text: cache.text, sha256: cache.sha256, content_key: key };
+    // `quiet`: the last change of the content was a quiet one (the twin then takes it in place, "Lifecycle" in docs/design/vpn-engine-core.md); `quiet_since`: ms, or null.
+    const last = Array.isArray(cache.changes) && cache.changes.length ? cache.changes[cache.changes.length - 1] : null;
+    return { text: cache.text, sha256: cache.sha256, content_key: key, quiet: Boolean(last && last.quiet === true), quiet_since: Number.isFinite(cache.quiet_since) ? cache.quiet_since : null };
   }
 
   // The refresh of the page's "Update now" and of the app's "Update": the answer is the view; a failure is in `profile.error`.
@@ -749,7 +810,8 @@ function createVpn({
   // ---- For the app ----
   // The profile for a phone or another Clash app: { text, sha256 } of the cached copy; with `refresh` the engine asks the address first. Throws VpnError 404 when no
   // subscription is set, 502 (with the last error) when there is no copy. Always the default subscription.
-  async function profile(owner, { refresh: ask = false } = {}) {
+  // `taken`: the phone's own fetch (not a Clash app with the token): what the phone has not taken yet (`quiet_since`) is then taken.
+  async function profile(owner, { refresh: ask = false, taken = false } = {}) {
     const config = readConfig(owner);
     if (!config) throw new VpnError('VPN_NO_SUBSCRIPTION', 'No subscription is set. Enter its address in the Android app: Settings › VPN.', 404);
     let cache = readCache(owner);
@@ -760,6 +822,7 @@ function createVpn({
     if (!cache || !cache.text) {
       throw new VpnError('VPN_PROFILE_UNAVAILABLE', cache && cache.error ? cache.error.message : 'The subscription could not be fetched', 502);
     }
+    if (taken && cache.quiet_since) { const { quiet_since: _gone, ...rest } = cache; writeCache(owner, DEFAULT_ID, rest); }
     return { text: cache.text, sha256: cache.sha256 };
   }
 
@@ -898,5 +961,5 @@ const importFromSync = ({ db, sessionSecret }, owner, value) => vpnFor({ db, ses
 const aheadOfSync = ({ db, sessionSecret }, owner, value) => vpnFor({ db, sessionSecret }).aheadOfSync(owner, value);
 
 module.exports = {
-  createVpn, getVpn, exportForSync, importFromSync, aheadOfSync, VpnError, mergeSubscriptions, cleanSubscriptions, checkName, DEFAULT_ID, SUB, inspectProfile, contentKeyOf, summarizeChange, CHANGES_KEPT, CONTENT_SECTIONS, checkUrl, checkApps, hintOf, APP_MODES, MAX_APPS, fetchProfileDefault, GROUP, LIMITS, UPDATE_HOURS, DEFAULT_HOURS, USER_AGENT,
+  createVpn, getVpn, exportForSync, importFromSync, aheadOfSync, VpnError, mergeSubscriptions, cleanSubscriptions, checkName, DEFAULT_ID, SUB, inspectProfile, contentKeyOf, summarizeChange, isQuietChange, parentDomain, CHANGES_KEPT, CONTENT_SECTIONS, checkUrl, checkApps, hintOf, APP_MODES, MAX_APPS, fetchProfileDefault, GROUP, LIMITS, UPDATE_HOURS, DEFAULT_HOURS, USER_AGENT,
 };

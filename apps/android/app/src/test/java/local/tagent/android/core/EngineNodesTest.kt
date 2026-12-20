@@ -30,6 +30,9 @@ class EngineNodesTest {
         val reported = EngineNodes.parseChoices("""{"enabled":true,"testing":true,"groups":{},"tested_ago_s":5,"round_s":60,"twin_started_s":null}""")!!
         assertEquals(60L, reported.roundS)
         assertEquals(null, reported.twinStartedS)
+        assertEquals(7200L, EngineNodes.parsePollInfo(mapOf("testing" to true, "tested_ago_s" to 1L, "profile_quiet_s" to 7200L))!!.profileQuietS)
+        assertNull(EngineNodes.parsePollInfo(mapOf("testing" to true, "tested_ago_s" to 1L, "profile_quiet_s" to null))!!.profileQuietS)
+        assertEquals(30000L, EngineNodes.parseChoices("""{"enabled":true,"testing":true,"groups":{},"tested_ago_s":5,"profile_quiet_s":30000}""")!!.profileQuietS)
         assertNull(EngineNodes.parsePollInfo(null))
         assertNull(EngineNodes.parsePollInfo(mapOf("tested_ago_s" to 3L)))
         val many = (1..300).associate { "g$it" to "p$it" }

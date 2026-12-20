@@ -287,6 +287,7 @@
     <string name="vpn_subscription_change_line">%1$s: %2$s</string>
     <string name="vpn_change_proxies">proxies (%1$d added, %2$d removed, %3$d changed, %4$d renamed)</string>
     <string name="vpn_change_names_only">proxies (names only, %1$d renamed)</string>
+    <string name="vpn_change_servers_only">proxies (servers only)</string>
     <string name="vpn_change_reordered">proxies (order only)</string>
     <string name="vpn_change_proxies_plain">proxies</string>
     <string name="vpn_change_groups">groups</string>

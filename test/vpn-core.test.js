@@ -255,6 +255,7 @@ function harness({ enabled = true, serves = true, supported = true, profile = { 
   const killed = [];
   const logs = [];
   const laters = [];
+  const noted = [];
   const world = {
     enabled, serves, profile, version: true, calls: [], nodeDelay: { 'HK 01': 100, 'JP 01': 120 },
     proxies: {
@@ -275,8 +276,9 @@ function harness({ enabled = true, serves = true, supported = true, profile = { 
     spawned.push({ binaryPath, args, options, child, config: fs.readFileSync(args[3], 'utf8'), mode: fs.statSync(args[3]).mode & 0o777 });
     return child;
   };
-  const controller = async (run, method, urlPath) => {
+  const controller = async (run, method, urlPath, options = {}) => {
     world.calls.push(`${method} ${urlPath}`);
+    if (method === 'PUT' && urlPath.startsWith('/configs')) { world.reloads = (world.reloads || []).concat([options.body]); return world.reloadAnswer === undefined ? { status: 204, json: null } : world.reloadAnswer; }
     if (urlPath === '/version') return world.version ? { status: 200, json: { version: 'v1.19.34' } } : null;
     if (urlPath === '/proxies') return world.proxies ? { status: 200, json: { proxies: world.proxies } } : { status: 404, json: null };
     const nodeDelay = /^\/proxies\/([^/?]+)\/delay\?/.exec(urlPath);
@@ -302,13 +304,14 @@ function harness({ enabled = true, serves = true, supported = true, profile = { 
     commandOf: pid => world.commands && world.commands[pid],
     kill: (pid, signal) => killed.push([pid, signal]),
     log,
+    vpnLog: { engine: (kind, fields) => noted.push({ kind, ...fields }) },
     kick: () => {},
     later: (fn, ms) => { const timer = { fn, ms, done: false }; laters.push(timer); return timer; },
   });
   const advance = ms => { clock.now += ms; };
   const settle = () => new Promise(resolve => setImmediate(resolve));
   const runLaters = () => { for (const timer of laters.splice(0)) timer.fn(); };
-  return { core, dir, clock, advance, spawned, emitted, killed, logs, world, settle, laters, runLaters };
+  return { core, dir, clock, advance, spawned, emitted, killed, logs, world, settle, laters, runLaters, noted };
 }
 
 test('the lifecycle: the twin runs all the time (no phone needed), its tests push the choice once, a phone only counts in the status', async () => {
@@ -331,7 +334,7 @@ test('the lifecycle: the twin runs all the time (no phone needed), its tests pus
   assert.deepEqual(h.emitted, [{ topic: 'vpn-nodes', owner: 'me', data: { groups: { Auto: 'HK 01', Backup: 'JP 01', More: 'HK 01' }, dead: [], at: '2026-12-10T10:00:00.000Z' } }],
     'url-test: the lowest delay (mihomo\'s `now` of JP 01 is not read), fallback: the first alive in order, the built-in COMPATIBLE is never picked for url-test');
   assert.deepEqual(h.core.nodes().groups, { Auto: 'HK 01', Backup: 'JP 01', More: 'HK 01' });
-  assert.deepEqual(h.core.pollInfo(), { testing: true, tested_ago_s: 0, round_s: 60, twin_started_s: 0 });
+  assert.deepEqual(h.core.pollInfo(), { testing: true, tested_ago_s: 0, round_s: 60, twin_started_s: 0, profile_quiet_s: null });
 
   // The next tick within the round tests nothing.
   const before = h.world.calls.length;
@@ -457,6 +460,55 @@ test('the lifecycle: a profile whose text changed but not its content key (a com
   await h.core.tick();
   assert.equal(h.spawned.length, 2, '... and started with the newest text');
   assert.match(h.spawned[1].config, /interval: 90/);
+  h.core.shutdownSync();
+  await h.settle();
+});
+
+test('the lifecycle: a quiet change of the profile is taken by a reload in place (no restart, the node states stay); a refused reload falls back to the restart', async () => {
+  const h = harness({ profile: { text: PROFILE, sha256: 'p1', content_key: 'k1' } });
+  h.core.phoneVpn();
+  await h.core.tick();
+  await h.core.tick(); // ready
+  const run = h.core.state.run;
+  assert.equal(h.spawned.length, 1);
+  const moved = PROFILE.replace('server: 1.2.3.4', 'server: 1.2.3.9');
+  h.world.profile = { text: moved, sha256: 'p2', content_key: 'k2', quiet: true, quiet_since: h.clock.now };
+  await h.core.tick();
+  assert.equal(h.spawned.length, 1, 'no new process');
+  assert.deepEqual(h.spawned[0].child.killed, [], 'the twin is not stopped');
+  assert.equal(h.core.state.run, run, 'the same run');
+  assert.deepEqual(h.world.calls.filter(call => call.startsWith('PUT')), ['PUT /configs?force=false']);
+  const body = h.world.reloads[0];
+  assert.equal(body.path, run.configPath);
+  assert.ok(fs.readFileSync(run.configPath, 'utf8').includes('1.2.3.9'), 'the config file holds the new servers');
+  assert.equal(run.sha, 'k2');
+  assert.equal(h.core.pollInfo().profile_quiet_s, 0, 'the age of the unsent quiet change is in the poll');
+  h.advance(7 * 3600_000);
+  assert.equal(h.core.pollInfo().profile_quiet_s, 7 * 3600);
+  await h.core.tick();
+  assert.equal(h.world.calls.filter(call => call.startsWith('PUT')).length, 1, 'the same key is not loaded again');
+
+  // The controller refuses the reload: the restart of today.
+  h.world.reloadAnswer = { status: 400, json: { message: 'bad' } };
+  h.world.profile = { text: moved.replace('server: 1.2.3.5', 'server: 1.2.3.8'), sha256: 'p3', content_key: 'k3', quiet: true, quiet_since: h.clock.now };
+  await h.core.tick();
+  assert.deepEqual(h.spawned[0].child.killed, ['SIGTERM'], 'a refused reload ends in the restart');
+  await h.settle();
+  await h.core.tick();
+  assert.equal(h.spawned.length, 2);
+  assert.ok(h.spawned[1].config.includes('1.2.3.8'));
+
+  // A change that is not quiet is a restart, never a reload.
+  await h.core.tick(); // ready
+  h.world.reloadAnswer = undefined;
+  const before = h.world.calls.filter(call => call.startsWith('PUT')).length;
+  h.world.profile = { text: PROFILE.replace('interval: 30', 'interval: 90'), sha256: 'p4', content_key: 'k4', quiet: false, quiet_since: null };
+  await h.core.tick();
+  assert.deepEqual(h.spawned[1].child.killed, ['SIGTERM']);
+  assert.equal(h.world.calls.filter(call => call.startsWith('PUT')).length, before, 'no reload for a normal change');
+  assert.equal(h.core.pollInfo().profile_quiet_s, null);
+  const twinLines = h.noted.filter(line => line.kind === 'twin').map(line => `${line.event}${line.ok === undefined ? '' : `:${line.ok}`}${line.fallback ? ':fallback' : ''}`);
+  assert.deepEqual(twinLines.filter(line => line.startsWith('reload')), ['reload:true', 'reload:false:fallback'], 'the log tells the reload and the fallback');
   h.core.shutdownSync();
   await h.settle();
 });
@@ -595,7 +647,7 @@ test('the routes: the status, the switch (a write needs X-Requested-With), the n
     assert.equal(status.body.enabled, true);
     assert.equal(status.body.core.state, 'ready');
     assert.equal(status.body.twin, 'off');
-    assert.deepEqual((await call('GET', '/api/android-app/vpn-nodes')).body, { enabled: true, testing: true, groups: {}, at: null, tested_ago_s: null, round_s: 60, twin_started_s: null, nodes: {}, nodes_at: null });
+    assert.deepEqual((await call('GET', '/api/android-app/vpn-nodes')).body, { enabled: true, testing: true, groups: {}, at: null, tested_ago_s: null, round_s: 60, twin_started_s: null, profile_quiet_s: null, nodes: {}, nodes_at: null });
     assert.deepEqual(status.body.nodes.total, 0);
     assert.equal(status.body.nodes.at, null);
     assert.equal((await call('PUT', '/api/android-app/vpn-engine-core', { enabled: false })).status, 403, 'a write without X-Requested-With is refused');

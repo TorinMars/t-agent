@@ -244,6 +244,9 @@ class MihomoVpnService : VpnService() {
         showNotification() // a restart while on shows "starting" again
         val binary = core(this)
         if (!binary.isFile) return fail(getString(R.string.vpn_error_no_core))
+        // The profile of this start is the engine's newest: a quiet change of it is not sent as an event ("Applying a change" in docs/design/android-vpn.md).
+        try { ProfilePickupRunner.atStart(this) } catch (e: RuntimeException) { /* the copy the phone has is used */ }
+        if (epoch != mine) return
         val profile = store.profile ?: return fail(getString(R.string.vpn_error_no_profile))
         val capture = VpnRuntime.captureOn && captureSupported()
         val captureSettings = CaptureStore(this).settings

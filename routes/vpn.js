@@ -159,7 +159,7 @@ function createVpnProfileRouter({
       // Without a token the login gate's answer (the same 404 as a route that does not exist); with a wrong one 401.
       if (!allowed && !token) return sendNotFound(req, res);
       if (!allowed) return res.status(401).json({ error: 'VPN_UNAUTHORIZED', message: 'The profile address is not valid' });
-      const profile = await vpn().profile(ownerOf(), { refresh: !token && req.query.refresh === '1' });
+      const profile = await vpn().profile(ownerOf(), { refresh: !token && req.query.refresh === '1', taken: !token });
       const etag = `"${profile.sha256}"`;
       res.set({ ETag: etag, 'Content-Type': 'text/yaml; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });
       const given = String(req.get('If-None-Match') || '').split(',').map(part => part.trim().replace(/^W\//, ''));

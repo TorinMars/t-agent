@@ -304,7 +304,7 @@ test('a run: all nodes are tested, the route and the status carry them, the firs
   assert.deepEqual(route.nodes, { A: { alive: true, delay: 100 }, B: { alive: true, delay: 200 }, C: { alive: true, delay: 300 }, P1: { alive: true, delay: 400 } });
   assert.equal(route.nodes_at, '2026-12-19T10:00:00.000Z');
   assert.equal(route.at, '2026-12-19T10:00:00.000Z');
-  assert.deepEqual(Object.keys(route).sort(), ['at', 'enabled', 'groups', 'nodes', 'nodes_at', 'round_s', 'tested_ago_s', 'testing', 'twin_started_s']);
+  assert.deepEqual(Object.keys(route).sort(), ['at', 'enabled', 'groups', 'nodes', 'nodes_at', 'profile_quiet_s', 'round_s', 'tested_ago_s', 'testing', 'twin_started_s']);
   const status = h.core.status();
   assert.deepEqual([status.nodes.total, status.nodes.alive, status.nodes.dead, status.nodes.at], [4, 4, 0, '2026-12-19T10:00:00.000Z']);
   assert.equal(status.nodes.nodes, undefined, 'the status has the counts, not the list');

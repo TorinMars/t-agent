@@ -63,6 +63,7 @@ const LIMITS = Object.freeze({
   stableWindowMs: 60 * 60 * 1000, // the window of the state changes that count against a node
   stableOkRounds: 5, // good tests in a row before a node counts as stable
   stableMaxDeaths: 1, // alive-to-dead changes in the window that a stable node may have
+  tierWindowMs: 6 * 60 * 60 * 1000, // the deaths of the last 6 hours rank the stable nodes: tier 0 none, tier 1 one, tier 2 more
   smoothTests: 5, // the delay of a node is the median of its last good delays
   fasterMinMs: 50, // a faster node must beat the current one by at least max(the group's tolerance, this)
   fasterMinRatio: 0.3, // and by at least this share of the current delay
@@ -105,21 +106,23 @@ const medianOf = list => {
 };
 
 // What the log of one node's tests says now. `history`: { okRun (good tests in a row), delays (the last good ones), deaths ([ms] of alive-to-dead changes), changes ([ms] of every
-// alive/dead change) } or undefined; `alive`: true, false or null (not known yet). `stable`: alive, tested well LIMITS.stableOkRounds times in a row and at most
+// alive/dead change) } or undefined; `alive`: true, false or null (not known yet). `tier`: 0, 1 or 2 by the deaths of the last 6 hours (none, one, more); `stable`: alive, tested well LIMITS.stableOkRounds times in a row and at most
 // LIMITS.stableMaxDeaths deaths in the window. `holdable`: alive (or not known) and not flapping: a current choice with one failure waiting for its retest is kept.
 function stabilityOf(history, alive, now, limits = LIMITS) {
   const since = now - limits.stableWindowMs;
   const deaths = history ? history.deaths.filter(at => at > since).length : 0;
   const changes = history ? history.changes.filter(at => at > since).length : 0;
+  const deaths6h = history ? history.deaths.filter(at => at > now - limits.tierWindowMs).length : 0;
   const holdable = alive !== false && deaths <= limits.stableMaxDeaths;
   const stable = alive === true && holdable && Boolean(history) && history.okRun >= limits.stableOkRounds;
-  return { stable, holdable, deaths, changes, flapping: deaths > limits.stableMaxDeaths };
+  return { stable, holdable, deaths, changes, flapping: deaths > limits.stableMaxDeaths, tier: Math.min(2, deaths6h) };
 }
 
 // The choice of one group. `group`: { type: 'url-test' | 'fallback', tolerance (ms) }; `members`: [{ name, alive (true/false/null), stable, holdable, delay (smoothed ms),
-// stableForMs, special (DIRECT, REJECT ...) }] in the profile's order; `current`: the name chosen before or undefined; `fasterAt`: when this group last moved because
-// another node was faster (ms) or undefined. Returns { choice, reason, fasterAt } with `reason` null when nothing moved, else 'dead' (the node before does not
-// answer or left the group), 'unstable' (it flaps), 'faster' (url-test) or 'recovered' (fallback went back to an earlier member). With no usable member the current choice stays.
+// stableForMs, tier (0 best), special (DIRECT, REJECT ...) }] in the profile's order; `current`: the name chosen before or undefined; `fasterAt`: when this group last moved because
+// another node was faster or steadier (ms) or undefined. Returns { choice, reason, fasterAt } with `reason` null when nothing moved, else 'dead' (the node before does not
+// answer or left the group), 'unstable' (it flaps), 'faster' (url-test, within the same tier), 'steadier' (url-test, to a better tier: fewer deaths in 6 hours) or
+// 'recovered' (fallback went back to an earlier member). A url-test group ranks its stable members by tier first, then by delay, and never moves to a worse tier for speed. With no usable member the current choice stays.
 function chooseGroupNode({ group, members, current, now, fasterAt, limits = LIMITS }) {
   const keep = { choice: current, reason: null, fasterAt };
   const byName = new Map(members.map(member => [member.name, member]));
@@ -141,17 +144,26 @@ function chooseGroupNode({ group, members, current, now, fasterAt, limits = LIMI
   const candidates = real.length ? real : members;
   const alive = candidates.filter(member => member.alive === true);
   const stable = alive.filter(member => member.stable);
-  const pool = stable.length ? stable : alive;
+  const bestTier = stable.length ? Math.min(...stable.map(member => member.tier || 0)) : 0;
+  const pool = stable.length ? stable.filter(member => (member.tier || 0) === bestTier) : alive;
   if (!pool.length) return members.length && current === undefined ? { choice: candidates[0].name, reason: null, fasterAt } : keep;
-  let best = pool[0];
-  for (const member of pool) if ((member.delay || Infinity) < (best.delay || Infinity)) best = member;
+  const lowest = list => list.reduce((best, member) => ((member.delay || Infinity) < (best.delay || Infinity) ? member : best), list[0]);
+  let best = lowest(pool);
   if (current === undefined) return { choice: best.name, reason: null, fasterAt };
   if (lost || cur.alive === false) return { choice: best.name, reason: 'dead', fasterAt };
   if (!cur.holdable) return { choice: best.name, reason: 'unstable', fasterAt };
+  const spaced = fasterAt === undefined || now - fasterAt >= limits.fasterGapMs;
+  if (cur.stable && stable.length) {
+    const curTier = cur.tier || 0;
+    if (bestTier < curTier) return spaced ? { choice: best.name, reason: 'steadier', fasterAt: now } : keep; // a better tier needs no speed margin, but counts against the 30-minute limit
+    // Speed: only among stable members of the current tier (never to a worse one).
+    const same = stable.filter(member => (member.tier || 0) === curTier);
+    best = lowest(same);
+  }
   if (best.name === cur.name || cur.alive !== true || !(cur.delay > 0) || !(best.delay > 0)) return keep;
   const gain = cur.delay - best.delay;
   const need = Math.max(Number(group.tolerance) || 0, limits.fasterMinMs);
-  if (gain >= need && gain >= cur.delay * limits.fasterMinRatio && (fasterAt === undefined || now - fasterAt >= limits.fasterGapMs)) return { choice: best.name, reason: 'faster', fasterAt: now };
+  if (gain >= need && gain >= cur.delay * limits.fasterMinRatio && spaced) return { choice: best.name, reason: 'faster', fasterAt: now };
   return keep;
 }
 
@@ -652,9 +664,8 @@ function createVpnCore({
       entry.changes.push(now());
       if (was === true) entry.deaths.push(now());
     }
-    const since = now() - LIMITS.stableWindowMs;
-    entry.changes = entry.changes.filter(at => at > since);
-    entry.deaths = entry.deaths.filter(at => at > since);
+    entry.changes = entry.changes.filter(at => at > now() - LIMITS.stableWindowMs);
+    entry.deaths = entry.deaths.filter(at => at > now() - LIMITS.tierWindowMs); // 6 hours: the tiers; the 60-minute rule filters it again
   }
 
   // A member of a group as the choice rule sees it: a node by its tests, a nested group by what it chose, the built-in outbounds as alive but never stable (a last resort).
@@ -664,18 +675,18 @@ function createVpnCore({
       const entry = state.history.get(name);
       const stability = stabilityOf(entry, node.alive, now());
       const delay = entry && entry.delays.length ? medianOf(entry.delays) : node.delay;
-      return { name, alive: node.alive, stable: stability.stable, holdable: stability.holdable, delay, stableForMs: stability.stable && entry && entry.stableSince !== null ? now() - entry.stableSince : 0, special: false };
+      return { name, alive: node.alive, stable: stability.stable, holdable: stability.holdable, tier: stability.tier, delay, stableForMs: stability.stable && entry && entry.stableSince !== null ? now() - entry.stableSince : 0, special: false };
     }
     const nested = state.lookGroups.get(name);
     if (nested && depth < 8 && !seen.has(name)) {
       seen.add(name);
       const target = state.current[name] !== undefined ? state.current[name] : nested.now;
       if (typeof target === 'string' && target) return { ...memberOf(target, depth + 1, seen), name };
-      return { name, alive: null, stable: false, holdable: true, delay: 0, stableForMs: 0, special: false };
+      return { name, alive: null, stable: false, holdable: true, tier: 2, delay: 0, stableForMs: 0, special: false };
     }
     const builtIn = NOT_NODE_NAMES.has(name) || name === 'DIRECT';
-    if (builtIn) return { name, alive: true, stable: false, holdable: true, delay: 0, stableForMs: 0, special: true }; // always answers, but is a last resort: never counts as a stable node
-    return { name, alive: null, stable: false, holdable: true, delay: 0, stableForMs: 0, special: false }; // a node not tested yet
+    if (builtIn) return { name, alive: true, stable: false, holdable: true, tier: 2, delay: 0, stableForMs: 0, special: true }; // always answers, but is a last resort: never counts as a stable node
+    return { name, alive: null, stable: false, holdable: true, tier: 2, delay: 0, stableForMs: 0, special: false }; // a node not tested yet
   }
 
   // Chooses for every group from the node results; logs the moves. Returns the counts for the round's line.

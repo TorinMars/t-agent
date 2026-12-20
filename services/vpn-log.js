@@ -28,7 +28,7 @@ const STABILITY = 'stability'; // { stable, flapping }: counts
 const ENGINE_KINDS = Object.freeze({
   round: { ms: 'n', total: 'n', alive: 'n', dead: 'n', retests: 'n', stability: STABILITY },
   node: { node: 's', from: 's', to: 's', delay: 'n', fails: 'n', oks: 'n' },
-  choice: { group: 's', from: 's', to: 's', reason: ['dead', 'unstable', 'faster', 'recovered'] },
+  choice: { group: 's', from: 's', to: 's', reason: ['dead', 'unstable', 'faster', 'steadier', 'recovered'] },
   push: { urgent: 'b', reason: 's', bytes: 'n', with_data: 'b', dead_count: 'n' },
   'push-held': { reason: 's' },
   'in-use': { count: 'n', added: NAMES, removed: NAMES },

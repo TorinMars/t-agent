@@ -328,6 +328,7 @@ class NotificationService : Service() {
             val immediate = state != NotifyConnection.CONNECTED
             val asked = PollWait.askedWhen(!immediate, learning.askS(System.currentTimeMillis()))
             networkChanged = false
+            VpnRuntime.pollWaitMs = maxOf(asked, 0) * 1000L
             val started = SystemClock.elapsedRealtime()
             val poll = HttpCall(
                 "GET", Notices.pollUrl(base, NoticeSeq.after(saved), asked, vpn = VpnRuntime.running), cookie, agent,

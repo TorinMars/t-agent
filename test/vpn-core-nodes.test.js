@@ -13,7 +13,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 't-agent-vpn-core-nodes-'));
 process.env.T_AGENT_DATA_DIR = process.env.T_AGENT_DATA_DIR || path.join(root, 'data');
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
 
-const { createVpnCore, decideNodePush, nodesToTest, nextNodeState, LIMITS } = require('../services/vpn-core');
+const { createVpnCore, decideNodePush, nodesToTest, nextNodeState, chooseGroupNode, stabilityOf, medianOf, LIMITS } = require('../services/vpn-core');
 
 const PROFILE = [
   'proxies:',
@@ -102,9 +102,100 @@ test('the push decision: only a node in use (or the node sent before) that dies 
   assert.deepEqual(decideNodePush({ current: {}, sent: null, alive: {}, dead: ['X'], now: at }), { push: true, reason: 'first', urgent: false }, 'the first push');
 });
 
+// ---- The choice rules (pure, with a fake clock) ----
+
+const MIN = 60_000;
+const member = (name, extra = {}) => ({ name, alive: true, stable: true, holdable: true, delay: 100, stableForMs: 60 * MIN, special: false, ...extra });
+const URL_TEST = { type: 'url-test', tolerance: 0 };
+const FALLBACK = { type: 'fallback' };
+
+test('stability: alive, 5 good tests in a row and at most one death in the last 60 minutes; a node with one failure waiting is still held', () => {
+  const now = 10 * 60 * MIN;
+  const history = (okRun, deaths = []) => ({ okRun, delays: [], deaths, changes: deaths });
+  assert.deepEqual(stabilityOf(history(5), true, now), { stable: true, holdable: true, deaths: 0, changes: 0, flapping: false });
+  assert.equal(stabilityOf(history(4), true, now).stable, false, 'four good tests are not enough');
+  assert.equal(stabilityOf(history(4), true, now).holdable, true, 'but a current choice with a failure waiting for its retest is held');
+  assert.equal(stabilityOf(history(9, [now - 10 * MIN]), true, now).stable, true, 'one death in the hour is allowed');
+  const flapping = stabilityOf(history(9, [now - 10 * MIN, now - 20 * MIN]), true, now);
+  assert.deepEqual([flapping.stable, flapping.holdable, flapping.flapping], [false, false, true], 'two deaths in the hour');
+  assert.equal(stabilityOf(history(9, [now - 61 * MIN, now - 20 * MIN]), true, now).stable, true, 'a death older than 60 minutes does not count');
+  assert.deepEqual([stabilityOf(history(9), false, now).stable, stabilityOf(history(9), false, now).holdable], [false, false], 'dead');
+  assert.deepEqual([stabilityOf(undefined, null, now).stable, stabilityOf(undefined, null, now).holdable], [false, true], 'not known yet');
+  assert.equal(medianOf([300, 100, 120, 110, 900]), 120, 'the median of the last delays, one slow sample does not count');
+  assert.equal(medianOf([100, 200]), 150);
+  assert.equal(medianOf([]), 0);
+});
+
+test('url-test choice: the lowest smoothed delay among the stable members; unstable ones only when no member is stable', () => {
+  const now = 100 * MIN;
+  const members = [member('A', { delay: 300 }), member('B', { delay: 80, stable: false }), member('C', { delay: 150 })];
+  assert.deepEqual(chooseGroupNode({ group: URL_TEST, members, current: undefined, now }), { choice: 'C', reason: null, fasterAt: undefined }, 'B is faster but not stable');
+  const none = members.map(item => ({ ...item, stable: false }));
+  assert.equal(chooseGroupNode({ group: URL_TEST, members: none, current: undefined, now }).choice, 'B', 'no member stable: the fastest alive');
+  const dead = members.map(item => ({ ...item, alive: false, stable: false }));
+  assert.deepEqual(chooseGroupNode({ group: URL_TEST, members: dead, current: 'A', now }), { choice: 'A', reason: null, fasterAt: undefined }, 'nobody alive: the choice stays');
+  assert.equal(chooseGroupNode({ group: URL_TEST, members: dead, current: undefined, now }).choice, 'A', 'no choice yet: the first member');
+  // The built-ins are never picked for url-test unless they are the only members; a nested group is a member like any other.
+  const withDirect = [member('DIRECT', { special: true, stable: false, delay: 0 }), member('A', { delay: 300 })];
+  assert.equal(chooseGroupNode({ group: URL_TEST, members: withDirect, current: undefined, now }).choice, 'A');
+  assert.equal(chooseGroupNode({ group: URL_TEST, members: [withDirect[0]], current: undefined, now }).choice, 'DIRECT');
+  assert.equal(chooseGroupNode({ group: URL_TEST, members: [], current: undefined, now }).choice, undefined, 'no members: no choice');
+});
+
+test('url-test choice: the current node is kept unless another is faster by max(tolerance, 50 ms) and 30 %, at most once per 30 minutes; a dead or flapping one goes at once', () => {
+  const now = 1000 * MIN;
+  const pair = (current, other) => [member('Cur', { delay: current }), member('New', { delay: other })];
+  const choose = (members, extra = {}) => chooseGroupNode({ group: URL_TEST, members, current: 'Cur', now, ...extra });
+  assert.equal(choose(pair(200, 160)).choice, 'Cur', '40 ms faster: under 50 ms');
+  assert.equal(choose(pair(400, 340)).choice, 'Cur', '60 ms but only 15 %');
+  assert.equal(choose(pair(200, 140), { group: { ...URL_TEST, tolerance: 100 } }).choice, 'Cur', '60 ms is under the tolerance of 100');
+  assert.deepEqual(choose(pair(200, 140)), { choice: 'New', reason: 'faster', fasterAt: now }, '60 ms and 30 %');
+  assert.equal(choose(pair(200, 140), { fasterAt: now - 29 * MIN }).choice, 'Cur', 'moved 29 minutes ago');
+  assert.deepEqual(choose(pair(200, 140), { fasterAt: now - 30 * MIN }), { choice: 'New', reason: 'faster', fasterAt: now }, '30 minutes ago: allowed again');
+  // A node that is not stable yet is no candidate, however fast.
+  assert.equal(choose([member('Cur', { delay: 500 }), member('New', { delay: 10, stable: false })]).choice, 'Cur');
+  // Dead: replaced at once, also inside the 30 minutes, with the reason `dead`.
+  const dead = [member('Cur', { alive: false, stable: false, holdable: false }), member('New', { delay: 900 })];
+  assert.deepEqual(choose(dead, { fasterAt: now - MIN }), { choice: 'New', reason: 'dead', fasterAt: now - MIN });
+  assert.equal(choose([member('New')], { current: 'Gone' }).reason, 'dead', 'a node that left the group');
+  // Flapping (alive, but two deaths in the hour): replaced with the reason `unstable`.
+  const flapping = [member('Cur', { stable: false, holdable: false, delay: 50 }), member('New', { delay: 900 })];
+  assert.deepEqual(choose(flapping), { choice: 'New', reason: 'unstable', fasterAt: undefined });
+  // The current node with a failure waiting for its retest (alive, held) stays, and when it is the only one alive nothing else is needed.
+  assert.equal(choose([member('Cur', { stable: false, holdable: true }), member('New', { delay: 900 })]).choice, 'Cur');
+  // The smoothed delay of the current node unknown (0): no move for speed.
+  assert.equal(choose(pair(0, 10)).choice, 'Cur');
+});
+
+test('fallback choice: the first stable member in order, the current one kept when an earlier one comes back until it was stable for 10 minutes; built-ins stay as listed', () => {
+  const now = 1000 * MIN;
+  const choose = (members, current, extra = {}) => chooseGroupNode({ group: FALLBACK, members, current, now, ...extra });
+  const list = (a = {}, b = {}, c = {}) => [member('A', a), member('B', b), member('DIRECT', { special: true, stable: false, stableForMs: 0, delay: 0, ...c })];
+  assert.deepEqual(choose(list(), undefined), { choice: 'A', reason: null, fasterAt: undefined });
+  assert.equal(choose(list({ stable: false }), undefined).choice, 'B', 'the first stable one, not the first alive');
+  assert.equal(choose(list({ stable: false }, { stable: false }, { alive: false }), undefined).choice, 'A', 'no stable member: the first alive');
+  assert.equal(choose(list({ alive: false, stable: false, holdable: false }, { alive: false, stable: false, holdable: false }), 'A').choice, 'DIRECT', 'DIRECT as the profile lists it');
+  assert.deepEqual(choose(list({ alive: false, stable: false, holdable: false }), 'A'), { choice: 'B', reason: 'dead', fasterAt: undefined }, 'dead: at once');
+  assert.deepEqual(choose(list({ stable: false, holdable: false }), 'A'), { choice: 'B', reason: 'unstable', fasterAt: undefined }, 'flapping: at once, with a stable member');
+  // The earlier member came back: the current one stays for 10 minutes of stability.
+  assert.deepEqual(choose(list({ stableForMs: 9 * MIN }), 'B'), { choice: 'B', reason: null, fasterAt: undefined });
+  assert.deepEqual(choose(list({ stableForMs: 10 * MIN }), 'B'), { choice: 'A', reason: 'recovered', fasterAt: undefined });
+  assert.equal(choose(list({ stable: false, stableForMs: 0 }), 'B').choice, 'B', 'an earlier member that is not stable never pulls it back');
+  assert.equal(choose(list({}, {}), 'DIRECT').choice, 'A', 'DIRECT current and an earlier stable member for an hour: it returns');
+  assert.equal(choose(list({}, { stable: false, holdable: true }), 'B').choice, 'A', 'the current one is held but A is stable for long');
+});
+
+test('the push for a move: `dead` is urgent, `unstable` and `faster` are not (the node sent before still answers)', () => {
+  const at = 5_000_000;
+  const sent = { groups: { Auto: 'A' }, dead: [], at };
+  const base = { current: { Auto: 'B' }, sent, dead: [], inUse: [], now: at + 5 * MIN, lastPushAt: at };
+  assert.deepEqual(decideNodePush({ ...base, alive: { Auto: ['A', 'B'] } }), { push: false, reason: 'too soon' }, 'unstable or faster: waits for the batch');
+  assert.deepEqual(decideNodePush({ ...base, alive: { Auto: ['B'] }, dead: ['A'] }), { push: true, reason: 'dead', urgent: true }, 'dead: at once');
+});
+
 // ---- A whole run with a stub controller ----
 
-function harness({ limits = {} } = {}) {
+function harness({ profile = PROFILE } = {}) {
   const dir = fs.mkdtempSync(path.join(root, 'core-'));
   const clock = { now: Date.parse('2026-12-19T10:00:00Z') };
   const laters = [];
@@ -141,7 +232,7 @@ function harness({ limits = {} } = {}) {
   const binary = { supported: true, path: path.join(dir, 'mihomo-1.19.34'), ready: async () => true, ensure: () => null, status: () => ({ state: 'ready', version: '1.19.34' }) };
   const core = createVpnCore({
     dir, binary,
-    profile: () => ({ text: PROFILE, sha256: 'p1' }),
+    profile: () => ({ text: profile, sha256: 'p1' }),
     owner: () => 'me', enabled: () => true, servesApps: () => true,
     emit: (topic, options) => emitted.push({ topic, ...options }),
     now: () => clock.now,
@@ -173,7 +264,7 @@ test('a run: all nodes are tested, the route and the status carry them, the firs
   assert.deepEqual(route.nodes, { A: { alive: true, delay: 100 }, B: { alive: true, delay: 200 }, C: { alive: true, delay: 300 }, P1: { alive: true, delay: 400 } });
   assert.equal(route.nodes_at, '2026-12-19T10:00:00.000Z');
   assert.equal(route.at, '2026-12-19T10:00:00.000Z');
-  assert.deepEqual(Object.keys(route).sort(), ['at', 'enabled', 'groups', 'nodes', 'nodes_at', 'tested_ago_s', 'testing']);
+  assert.deepEqual(Object.keys(route).sort(), ['at', 'enabled', 'groups', 'nodes', 'nodes_at', 'round_s', 'tested_ago_s', 'testing', 'twin_started_s']);
   const status = h.core.status();
   assert.deepEqual([status.nodes.total, status.nodes.alive, status.nodes.dead, status.nodes.at], [4, 4, 0, '2026-12-19T10:00:00.000Z']);
   assert.equal(status.nodes.nodes, undefined, 'the status has the counts, not the list');
@@ -427,4 +518,55 @@ test('a run: a node that left the profile is forgotten, and a restart keeps what
   await h.round();
   assert.equal(h.core.nodes().nodes.P1, undefined);
   assert.equal(h.core.status().nodes.total, 3);
+});
+
+test('a run: a node that was dead is chosen again only after 5 good tests, and one that died twice in the hour not before the hour is over; the round line counts them', async () => {
+  const h = harness();
+  await h.core.tick();
+  await h.round();
+  const auto = () => h.core.nodes().groups.Auto;
+  assert.equal(auto(), 'A', 'the first round: nobody is stable yet, the fastest alive');
+  for (let index = 0; index < 4; index += 1) { h.advance(60_000); await h.round(); }
+  assert.equal(h.core.state.stability.stable, 4, 'five good tests: all four nodes are stable');
+  const kill = async () => {
+    h.world.delay.A = null;
+    h.advance(60_000); await h.round(); // the first failure
+    h.advance(10_000); h.runLaters(); await h.round(); // the second: dead
+  };
+  const revive = async rounds => {
+    h.world.delay.A = 100;
+    for (let index = 0; index < rounds; index += 1) { h.advance(60_000); await h.round(); }
+  };
+  await kill();
+  assert.equal(auto(), 'B', 'A died: the choice moves to the next stable node at once');
+  await revive(3); // three good tests: alive again, but only 3 in a row
+  assert.equal(h.core.nodes().nodes.A.alive, true);
+  assert.equal(auto(), 'B', 'A is faster but not stable yet: B stays');
+  await revive(2); // five in a row, one death in the hour
+  assert.equal(auto(), 'A', 'stable again and 100 ms faster: the choice goes back');
+  await kill(); // the second death in the hour
+  assert.equal(auto(), 'B');
+  await revive(8);
+  assert.equal(h.core.nodes().nodes.A.alive, true);
+  assert.equal(auto(), 'B', 'two deaths in the hour: A is not stable however long it answers');
+  assert.equal(h.core.state.stability.flapping, 1, 'the round line counts it');
+  h.advance(61 * 60_000);
+  await h.round();
+  assert.equal(auto(), 'A', 'the deaths are older than an hour: A is stable and faster again');
+});
+
+test('a run: a fallback group over a nested url-test group and DIRECT follows the nested choice; a dead nested choice moves it at once', async () => {
+  const text = PROFILE.replace("  - { name: Proxy, type: select, proxies: [Auto, C] }", "  - { name: Proxy, type: select, proxies: [Auto, C] }\n  - { name: Back, type: fallback, proxies: [Auto, C, DIRECT], url: \"http://test.example/204\" }");
+  const h = harness({ profile: text });
+  h.world.list = { ...LIST, Back: { type: 'Fallback', all: ['Auto', 'C', 'DIRECT'] }, Auto: { type: 'URLTest', all: ['A', 'B'] } };
+  await h.core.tick();
+  await h.round();
+  for (let index = 0; index < 5; index += 1) { h.advance(60_000); await h.round(); }
+  assert.deepEqual([h.core.nodes().groups.Auto, h.core.nodes().groups.Back], ['A', 'Auto'], 'the nested group is the first alive member');
+  // Both A and B die: the nested group has no usable node, so it counts dead for Back, which moves to C.
+  h.world.delay.A = null; h.world.delay.B = null;
+  h.advance(60_000); await h.round();
+  h.advance(10_000); h.runLaters(); await h.round();
+  assert.equal(h.core.nodes().groups.Auto, 'A', 'nobody alive in Auto: its choice stays');
+  assert.equal(h.core.nodes().groups.Back, 'C', 'the nested group resolves to its dead choice, so Back moves at once to the next stable member');
 });

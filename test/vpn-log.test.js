@@ -316,9 +316,11 @@ test('the twin core writes its rounds, pushes, choice changes, node changes, in-
   const choice = all.find(line => line.kind === 'choice');
   assert.deepEqual([choice.group, choice.from, choice.to, choice.reason], ['Auto', 'Alpha', 'Beta', 'dead']);
   const urgent = all.filter(line => line.kind === 'push' && line.urgent);
-  assert.deepEqual(urgent.map(line => [line.reason, line.dead_count]), [['dead', 0], ['in use dead', 1]], 'the group test moved the choice (urgent), then the node was dead twice (urgent, in use)');
+  assert.deepEqual(urgent.map(line => [line.reason, line.dead_count]), [['dead', 1]], 'the node died and the choice left it in the same round: one urgent push with the dead list');
   assert.equal(all.filter(line => line.kind === 'round').length >= 3, true);
   assert.ok(all.some(line => line.kind === 'round' && line.retests >= 1), 'the retest of the failed node is counted');
+  assert.deepEqual(all.find(line => line.kind === 'round').stability, { stable: 0, flapping: 0 }, 'the round line has the stability counts (nothing is stable after one round)');
+  assert.ok(all.filter(line => line.kind === 'round').every(line => line.stability && Number.isFinite(line.stability.stable)));
 
   // A phone's report: the engine tests the node at once and agrees (dead) or not (alive).
   const failedDead = await h.core.nodeFailed('Alpha');
@@ -416,7 +418,8 @@ test('tcli vpn summary report on the fixture: every part of the report', () => {
   assert.equal(report.lines.total, FIXTURE.length);
   assert.deepEqual([report.lines.engine, report.lines.phone], [16, 12]);
   assert.deepEqual([report.pushes.total, report.pushes.urgent, report.pushes.batched, report.pushes.held, report.pushes.with_data], [2, 1, 1, 1, 1]);
-  assert.equal(report.pushes.per_hour, 1);
+  assert.equal(report.period.hours, 1.2, 'the rates divide by the span the lines cover (minute 0 to minute 71), not by the 2 hours asked for');
+  assert.equal(report.pushes.per_hour, 1.7, '2 pushes in 71 minutes');
   assert.deepEqual(report.pushes.reasons, { 'urgent:dead': 1, 'batch:batch': 1 });
   assert.deepEqual(report.pushes.busiest_hour.pushes, 1);
   assert.deepEqual(report.rounds, { total: 2, avg_ms: 1000, avg_alive: 9.5, avg_dead: 0.5, retests: 1 });
@@ -442,6 +445,14 @@ test('tcli vpn summary report on the fixture: every part of the report', () => {
   for (const part of ['Pushes of vpn-nodes', '2 in all: 1 urgent, 1 batched', 'Node rounds', 'HK-1: 3 changes, dead for 1h56m (still dead)', 'Auto: 2 changes (dead 1, faster 1)', 'the engine agreed 1 times', 'starts 2: by mode engine 1, self 1',
     'dial failures 2', 'hint shown 1 times, 10m00s in all', 'Upload delay']) assert.ok(text.includes(part), `the text has "${part}":\n${text}`);
   console.log(`\n--- sample of tcli vpn summary on the fixture ---\n${text}\n---`);
+});
+
+test('tcli vpn summary: pushes per hour use the span of the lines, also for a log shorter than the asked window', () => {
+  const lines = [0, 10, 20, 30].map(minute => ({ t: at(minute), src: 'engine', kind: 'push', urgent: false, reason: 'batch', bytes: 100, with_data: true, dead_count: 0 }));
+  lines.push({ t: at(60), src: 'engine', kind: 'round', ms: 900, total: 5, alive: 5, dead: 0, retests: 0 });
+  const week = tcliVpn.summarize(lines, { sinceMs: T0 - 7 * 86_400_000, endMs: T0 + 3_600_000 });
+  assert.equal(week.period.hours, 1);
+  assert.equal(week.pushes.per_hour, 4, '4 pushes in the hour the log covers, not in 8 days');
 });
 
 test('tcli vpn summary on an empty log is a short report, not an error', () => {

@@ -26,6 +26,10 @@ class EngineNodesTest {
         for (bad in listOf(null, "", "[]", "not json", """{"testing":true}""", """{"enabled":"yes","testing":true}""")) assertNull(bad, EngineNodes.parseChoices(bad))
         assertEquals(EngineNodes.PollInfo(true, 30), EngineNodes.parsePollInfo(mapOf("testing" to true, "tested_ago_s" to 30L)))
         assertEquals(EngineNodes.PollInfo(false, null), EngineNodes.parsePollInfo(mapOf("testing" to false, "tested_ago_s" to -1L)))
+        assertEquals(EngineNodes.PollInfo(true, 30, twinStartedS = 12, roundS = 60), EngineNodes.parsePollInfo(mapOf("testing" to true, "tested_ago_s" to 30L, "twin_started_s" to 12L, "round_s" to 60L)))
+        val reported = EngineNodes.parseChoices("""{"enabled":true,"testing":true,"groups":{},"tested_ago_s":5,"round_s":60,"twin_started_s":null}""")!!
+        assertEquals(60L, reported.roundS)
+        assertEquals(null, reported.twinStartedS)
         assertNull(EngineNodes.parsePollInfo(null))
         assertNull(EngineNodes.parsePollInfo(mapOf("tested_ago_s" to 3L)))
         val many = (1..300).associate { "g$it" to "p$it" }

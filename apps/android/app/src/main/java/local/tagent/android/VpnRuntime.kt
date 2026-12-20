@@ -49,6 +49,10 @@ object VpnRuntime {
     @Volatile var engineTests = false
     /** When the engine's tests were last known to be current (the phone's clock); null while unknown. Kept across runs of this process. */
     @Volatile var engineFreshMs: Long? = null
+    /** What the engine's last answer reported (a poll's `vpn` part, a fetch, an event), for the hint ([local.tagent.android.core.EngineMode.hint]); null while unknown or when the engine does not test. */
+    @Volatile var engineReport: local.tagent.android.core.EngineMode.Report? = null
+    /** The wait of the poll now open, in ms (NotificationService): no answer for longer than this plus two minutes means the engine is not reachable. */
+    @Volatile var pollWaitMs: Long = 60_000L
     /** The engine's choice last pinned in the running core, and when (for the VPN screen). */
     @Volatile var engineChoices: Map<String, String> = emptyMap()
     @Volatile var engineChoicesMs: Long? = null

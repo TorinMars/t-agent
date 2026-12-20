@@ -1,9 +1,9 @@
 'use strict';
 // The VPN core on the main engine ("Lifecycle" and "Node tests" in docs/design/vpn-engine-core.md): a twin of the phone's mihomo core (same profile,
-// no tunnel, no inbound) that runs as a child process of this server all the time, tests the url-test and fallback groups with real proxy requests on
-// each group's interval AND every node of the profile one by one (a full round a minute), and tells the phone the choice mihomo made and the nodes that
-// do not work (the event `vpn-nodes`), so the phone's core does not probe the nodes on a timer. mihomo's own rules choose (tolerance, the fallback
-// order); nothing here reimplements them.
+// no tunnel, no inbound) that runs as a child process of this server all the time, tests every node of the profile one by one with real proxy requests
+// (a full round a minute), chooses the node of each url-test and fallback group from those results itself (stable nodes first, a smoothed delay, a
+// limit on moves: `chooseGroupNode`; mihomo's own `now` is not read) and tells the phone the choices and the nodes that do not work (the event
+// `vpn-nodes`), so the phone's core does not probe the nodes on a timer.
 //
 // When it runs: only on the engine that serves the phone apps (middleware/phone-apps-main-only.js appsMain() is null), only while the switch is on (the
 // `engine_core` field of the vpn setting, services/vpn.js), only with a profile and a program for this system (services/vpn-core-binary.js). It does not
@@ -60,6 +60,14 @@ const LIMITS = Object.freeze({
   nodeOksToLive: 3, // good tests in a row that make a dead node alive again
   nodeParallel: 8, // node tests at the same time
   nodeTimeoutMs: 5000,
+  stableWindowMs: 60 * 60 * 1000, // the window of the state changes that count against a node
+  stableOkRounds: 5, // good tests in a row before a node counts as stable
+  stableMaxDeaths: 1, // alive-to-dead changes in the window that a stable node may have
+  smoothTests: 5, // the delay of a node is the median of its last good delays
+  fasterMinMs: 50, // a faster node must beat the current one by at least max(the group's tolerance, this)
+  fasterMinRatio: 0.3, // and by at least this share of the current delay
+  fasterGapMs: 30 * 60 * 1000, // a group moves because another node is faster at most this often
+  returnStableMs: 10 * 60 * 1000, // a fallback group goes back to an earlier member after it was stable this long
   nodeTestUrl: 'https://www.gstatic.com/generate_204', // for a node that is in no url-test or fallback group
   filesGapMs: 10 * 60 * 1000, // the event vpn-files at most this often
   dataMaxBytes: 3500, // the event's data is at most 4 KB (services/android-notices.js); larger choices are fetched by the app
@@ -85,6 +93,66 @@ function decidePush({ current, sent, alive, now, gapMs = LIMITS.pushGapMs }) {
     return before !== undefined && Array.isArray(alive && alive[name]) && !alive[name].includes(before);
   });
   return dead ? { push: true, reason: 'dead' } : { push: false, reason: 'too soon' };
+}
+
+// ---- Which node a group chooses ("Node tests" in docs/design/vpn-engine-core.md) ----
+// The engine chooses for every url-test and fallback group itself, from its own per-node results, so a node that just came back or flaps is not picked.
+const medianOf = list => {
+  if (!list.length) return 0;
+  const sorted = [...list].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid] : Math.round((sorted[mid - 1] + sorted[mid]) / 2);
+};
+
+// What the log of one node's tests says now. `history`: { okRun (good tests in a row), delays (the last good ones), deaths ([ms] of alive-to-dead changes), changes ([ms] of every
+// alive/dead change) } or undefined; `alive`: true, false or null (not known yet). `stable`: alive, tested well LIMITS.stableOkRounds times in a row and at most
+// LIMITS.stableMaxDeaths deaths in the window. `holdable`: alive (or not known) and not flapping: a current choice with one failure waiting for its retest is kept.
+function stabilityOf(history, alive, now, limits = LIMITS) {
+  const since = now - limits.stableWindowMs;
+  const deaths = history ? history.deaths.filter(at => at > since).length : 0;
+  const changes = history ? history.changes.filter(at => at > since).length : 0;
+  const holdable = alive !== false && deaths <= limits.stableMaxDeaths;
+  const stable = alive === true && holdable && Boolean(history) && history.okRun >= limits.stableOkRounds;
+  return { stable, holdable, deaths, changes, flapping: deaths > limits.stableMaxDeaths };
+}
+
+// The choice of one group. `group`: { type: 'url-test' | 'fallback', tolerance (ms) }; `members`: [{ name, alive (true/false/null), stable, holdable, delay (smoothed ms),
+// stableForMs, special (DIRECT, REJECT ...) }] in the profile's order; `current`: the name chosen before or undefined; `fasterAt`: when this group last moved because
+// another node was faster (ms) or undefined. Returns { choice, reason, fasterAt } with `reason` null when nothing moved, else 'dead' (the node before does not
+// answer or left the group), 'unstable' (it flaps), 'faster' (url-test) or 'recovered' (fallback went back to an earlier member). With no usable member the current choice stays.
+function chooseGroupNode({ group, members, current, now, fasterAt, limits = LIMITS }) {
+  const keep = { choice: current, reason: null, fasterAt };
+  const byName = new Map(members.map(member => [member.name, member]));
+  const cur = current === undefined ? null : (byName.get(current) || null);
+  const lost = current !== undefined && !cur; // the node left the group
+  if (group.type === 'fallback') {
+    const alive = members.filter(member => member.alive === true);
+    const stable = alive.filter(member => member.stable);
+    const first = stable[0] || alive[0];
+    if (!first) return members.length && current === undefined ? { choice: members[0].name, reason: null, fasterAt } : keep;
+    if (current === undefined) return { choice: first.name, reason: null, fasterAt };
+    if (lost || cur.alive === false) return { choice: first.name, reason: 'dead', fasterAt };
+    if (!cur.holdable) return first.name === cur.name ? keep : { choice: first.name, reason: 'unstable', fasterAt };
+    const earlier = stable[0];
+    if (earlier && earlier.name !== cur.name && members.indexOf(earlier) < members.indexOf(cur) && earlier.stableForMs >= limits.returnStableMs) return { choice: earlier.name, reason: 'recovered', fasterAt };
+    return keep;
+  }
+  const real = members.filter(member => !member.special);
+  const candidates = real.length ? real : members;
+  const alive = candidates.filter(member => member.alive === true);
+  const stable = alive.filter(member => member.stable);
+  const pool = stable.length ? stable : alive;
+  if (!pool.length) return members.length && current === undefined ? { choice: candidates[0].name, reason: null, fasterAt } : keep;
+  let best = pool[0];
+  for (const member of pool) if ((member.delay || Infinity) < (best.delay || Infinity)) best = member;
+  if (current === undefined) return { choice: best.name, reason: null, fasterAt };
+  if (lost || cur.alive === false) return { choice: best.name, reason: 'dead', fasterAt };
+  if (!cur.holdable) return { choice: best.name, reason: 'unstable', fasterAt };
+  if (best.name === cur.name || cur.alive !== true || !(cur.delay > 0) || !(best.delay > 0)) return keep;
+  const gain = cur.delay - best.delay;
+  const need = Math.max(Number(group.tolerance) || 0, limits.fasterMinMs);
+  if (gain >= need && gain >= cur.delay * limits.fasterMinRatio && (fasterAt === undefined || now - fasterAt >= limits.fasterGapMs)) return { choice: best.name, reason: 'faster', fasterAt: now };
+  return keep;
 }
 
 // The kinds of the controller's `GET /proxies` that are not outbound nodes (groups and the built-in outbounds), and the names that are never tested.
@@ -277,10 +345,13 @@ function createVpnCore({
     restartAt: 0,
     error: null, // { message, at }: why the twin is not running (its last end, a bad profile)
     groups: [], // testedGroups of the profile the twin runs
-    lastTested: new Map(), // group -> ms
-    current: {}, // group -> proxy (what the twin chose after its last test)
-    alive: {}, // group -> [proxy] (the proxies that answered the last test)
+    current: {}, // group -> proxy (what the engine chose after its last node round)
+    alive: {}, // group -> [proxy] (the members that answer, by the node tests)
     nodes: new Map(), // node name -> { alive (null before it is known), delay, fails, at (ms), nextAt (ms) }: the one-by-one tests ("Node tests" in docs/design/vpn-engine-core.md)
+    history: new Map(), // node name -> { okRun, delays, deaths, changes, stableSince }: what the stability rule reads (memory only)
+    lookGroups: new Map(), // group name -> { all, now } of every group in the last look at the controller (the members of a group, nested groups too)
+    fasterAt: new Map(), // group -> ms of its last move to a faster node
+    stability: { stable: 0, flapping: 0 }, // the counts of the last evaluation
     nodeTargets: [], // [{ name, url }] the nodes of the last look at the controller
     nodeLookAt: null, // the last look at the controller's list of proxies
     nodeJob: null, // the node tests running now (a promise)
@@ -291,7 +362,7 @@ function createVpnCore({
     phoneFailLog: [], // [ms] the reports of a phone's dial failures that the engine's own test did not confirm (the node works from here)
     pushLog: [], // [{ at, urgent }] the pushes of the last 24 hours, for the counters of the status
     inUse: new Map(), // phone key -> { names, at }: the nodes each phone said it uses (memory only)
-    testedAt: null,
+    testedAt: null, // the end of the last finished node round (the age the phone reads: tested_ago_s)
     sent: null, // { groups, dead, at }: the choice and the dead nodes last pushed
     busy: false,
     interval: null,
@@ -479,7 +550,6 @@ function createVpnCore({
     note('twin', { event: 'start', profile: String(contentOf(copy)).slice(0, 8), proxy: Boolean(proxyPort) });
     state.proxyError = null; // a new start is `starting` again; its own failure sets the error again
     state.groups = groups;
-    state.lastTested = new Map();
     state.nodeTargets = []; state.nodeLookAt = null; // the nodes are looked at again; what is known of them stays (a restart does not make dead nodes look alive)
     if (run.pid) writePid(run.pid, runHome);
     if (proxyPort) followUp(run);
@@ -561,36 +631,82 @@ function createVpnCore({
   }
 
   // ---- Node tests ----
-  // Tests one group through the twin's controller and reads what mihomo chose. The delay test also clears a pinned choice (mihomo does that for a url-test
-  // and a fallback group), so `now` is mihomo's own choice after the test.
-  async function testGroup(run, group) {
-    const delay = await controller(run, 'GET', `/group/${enc(group.name)}/delay?url=${enc(group.url)}&timeout=${group.timeout}`, { timeoutMs: group.timeout + 5000 });
-    if (!delay) return false;
-    const alive = delay.status === 200 && delay.json && typeof delay.json === 'object' ? Object.keys(delay.json) : [];
-    const info = await controller(run, 'GET', `/proxies/${enc(group.name)}`, { timeoutMs: 5000 });
-    if (!info || info.status !== 200 || !info.json || typeof info.json.now !== 'string') return false;
-    const before = state.current[group.name];
-    if (before !== undefined && before !== info.json.now) note('choice', { group: group.name, from: before, to: info.json.now, reason: alive.includes(before) ? 'faster' : 'dead' });
-    state.current[group.name] = info.json.now;
-    state.alive[group.name] = alive;
-    return true;
+  // The engine chooses for the url-test and fallback groups itself ("Node tests" in docs/design/vpn-engine-core.md); mihomo's own `now` is not read, and the groups are
+  // not tested on their own interval: every member that is a node is tested by the round below, and a nested group is followed through its own choice.
+  const histOf = name => {
+    let entry = state.history.get(name);
+    if (!entry) { entry = { okRun: 0, delays: [], deaths: [], changes: [], stableSince: null }; state.history.set(name, entry); }
+    return entry;
+  };
+
+  // What one test of a node adds to its history (the caller also keeps the node's state).
+  function recordTest(name, before, next, delay) {
+    const entry = histOf(name);
+    if (delay) {
+      entry.okRun += 1;
+      entry.delays.push(delay);
+      if (entry.delays.length > LIMITS.smoothTests) entry.delays.shift();
+    } else entry.okRun = 0;
+    const was = before ? before.alive : null;
+    if (was !== null && next.alive !== null && next.alive !== was) {
+      entry.changes.push(now());
+      if (was === true) entry.deaths.push(now());
+    }
+    const since = now() - LIMITS.stableWindowMs;
+    entry.changes = entry.changes.filter(at => at > since);
+    entry.deaths = entry.deaths.filter(at => at > since);
   }
 
-  async function testRound(run) {
-    let tested = false;
-    for (const group of state.groups) {
-      if (state.run !== run) return;
-      const last = state.lastTested.get(group.name);
-      if (last !== undefined && now() - last < group.interval * 1000) continue;
-      state.lastTested.set(group.name, now());
-      if (await testGroup(run, group)) tested = true;
+  // A member of a group as the choice rule sees it: a node by its tests, a nested group by what it chose, the built-in outbounds as alive but never stable (a last resort).
+  function memberOf(name, depth = 0, seen = new Set()) {
+    const node = state.nodes.get(name);
+    if (node) {
+      const entry = state.history.get(name);
+      const stability = stabilityOf(entry, node.alive, now());
+      const delay = entry && entry.delays.length ? medianOf(entry.delays) : node.delay;
+      return { name, alive: node.alive, stable: stability.stable, holdable: stability.holdable, delay, stableForMs: stability.stable && entry && entry.stableSince !== null ? now() - entry.stableSince : 0, special: false };
     }
-    if (!tested) return;
-    state.testedAt = now();
+    const nested = state.lookGroups.get(name);
+    if (nested && depth < 8 && !seen.has(name)) {
+      seen.add(name);
+      const target = state.current[name] !== undefined ? state.current[name] : nested.now;
+      if (typeof target === 'string' && target) return { ...memberOf(target, depth + 1, seen), name };
+      return { name, alive: null, stable: false, holdable: true, delay: 0, stableForMs: 0, special: false };
+    }
+    const builtIn = NOT_NODE_NAMES.has(name) || name === 'DIRECT';
+    if (builtIn) return { name, alive: true, stable: false, holdable: true, delay: 0, stableForMs: 0, special: true }; // always answers, but is a last resort: never counts as a stable node
+    return { name, alive: null, stable: false, holdable: true, delay: 0, stableForMs: 0, special: false }; // a node not tested yet
+  }
+
+  // Chooses for every group from the node results; logs the moves. Returns the counts for the round's line.
+  function chooseAll() {
+    const t = now();
+    let stable = 0;
+    let flapping = 0;
+    for (const [name, node] of state.nodes) {
+      const entry = histOf(name);
+      const stability = stabilityOf(entry, node.alive, t);
+      entry.stableSince = stability.stable ? (entry.stableSince === null ? t : entry.stableSince) : null;
+      if (stability.stable) stable += 1;
+      if (stability.flapping) flapping += 1;
+    }
+    for (const group of state.groups) {
+      const info = state.lookGroups.get(group.name);
+      if (!info || !info.all.length) continue;
+      const members = info.all.map(member => memberOf(member));
+      const before = state.current[group.name];
+      const result = chooseGroupNode({ group, members, current: before, now: t, fasterAt: state.fasterAt.get(group.name) });
+      if (result.choice === undefined) continue;
+      if (result.fasterAt !== undefined) state.fasterAt.set(group.name, result.fasterAt);
+      state.current[group.name] = result.choice;
+      state.alive[group.name] = members.filter(member => member.alive === true).map(member => member.name);
+      if (before !== undefined && before !== result.choice) note('choice', { group: group.name, from: before, to: result.choice, reason: result.reason || 'dead' });
+    }
     // Groups that left the profile are no longer pushed.
     const names = new Set(state.groups.map(group => group.name));
-    for (const name of Object.keys(state.current)) if (!names.has(name)) { delete state.current[name]; delete state.alive[name]; }
-    push();
+    for (const name of Object.keys(state.current)) if (!names.has(name)) { delete state.current[name]; delete state.alive[name]; state.fasterAt.delete(name); }
+    state.stability = { stable, flapping };
+    return state.stability;
   }
 
   // ---- The nodes, one by one ----
@@ -617,8 +733,12 @@ function createVpnCore({
     const look = await controller(run, 'GET', '/proxies', { timeoutMs: 10_000 });
     if (!look || look.status !== 200 || state.run !== run) return;
     state.nodeTargets = nodesToTest(look.json, state.groups);
+    state.lookGroups = new Map();
+    for (const [name, info] of Object.entries(look.json && look.json.proxies && typeof look.json.proxies === 'object' ? look.json.proxies : {})) {
+      if (info && typeof info === 'object' && Array.isArray(info.all)) state.lookGroups.set(name, { all: info.all.filter(member => typeof member === 'string'), now: typeof info.now === 'string' ? info.now : undefined });
+    }
     const names = new Set(state.nodeTargets.map(node => node.name));
-    for (const name of [...state.nodes.keys()]) if (!names.has(name)) state.nodes.delete(name); // a node that left the profile
+    for (const name of [...state.nodes.keys()]) if (!names.has(name)) { state.nodes.delete(name); state.history.delete(name); } // a node that left the profile
     const due = state.nodeTargets.filter(node => { const known = state.nodes.get(node.name); return !known || known.nextAt <= now(); });
     if (!due.length) return;
     let index = 0;
@@ -632,6 +752,7 @@ function createVpnCore({
         const before = state.nodes.get(node.name);
         const next = nextNodeState(before, delay, now());
         state.nodes.set(node.name, next);
+        recordTest(node.name, before, next, delay);
         noteNode(node.name, before, next);
         if (delay === null && next.alive !== false) later(() => { tick().catch(() => {}); }, LIMITS.nodeRetryMs); // the retry of a first failure comes at 10 s, not at the next tick
       }
@@ -639,7 +760,9 @@ function createVpnCore({
     await Promise.all(Array.from({ length: Math.min(LIMITS.nodeParallel, due.length) }, worker));
     if (state.run !== run) return;
     state.nodesAt = now();
-    note('round', { ms: now() - startedAt, ...nodeCounts(), retests });
+    state.testedAt = state.nodesAt;
+    const stability = chooseAll();
+    note('round', { ms: now() - startedAt, ...nodeCounts(), retests, stability });
     push();
   }
 
@@ -695,7 +818,6 @@ function createVpnCore({
     const joined = Boolean(state.nodeJob);
     if (!state.nodeJob) {
       for (const node of state.nodes.values()) node.nextAt = 0; // every node is due
-      state.lastTested.clear(); // and every group
       await tick();
       if (!state.nodeJob && state.run === run) startNodeTests(run);
     }
@@ -721,10 +843,12 @@ function createVpnCore({
     const before = state.nodes.get(name);
     const next = nextNodeState(before, delay, now());
     state.nodes.set(name, next);
+    recordTest(name, before, next, delay);
     noteNode(name, before, next);
     note('node-failed', { node: name, retest: delay === null ? 'dead' : 'alive', ms: now() - startedAt });
     if (delay === null && next.alive !== false) later(() => { tick().catch(() => {}); }, LIMITS.nodeRetryMs);
     if (delay !== null) state.phoneFailLog.push(now());
+    chooseAll();
     push();
     return { known: true, alive: next.alive !== false };
   }
@@ -838,7 +962,7 @@ function createVpnCore({
     if ((!run.ready || (run.proxyPort && !run.proxyReady)) && !(await waitReady(run))) return;
     if (run.proxyPort) await watchProxy(run);
     if (state.run !== run) return;
-    if (twinOn) { await testRound(run); if (state.run === run) startNodeTests(run); }
+    if (twinOn) startNodeTests(run);
     checkFiles();
   }
 
@@ -1023,6 +1147,16 @@ function createVpnCore({
     return { total: states.length, alive, dead: states.length - alive };
   };
 
+  // How fresh the engine's results are, for the phone ("The hint" in docs/design/vpn-engine-core.md): `tested_ago_s`, the age of the last finished node round (null before the first);
+  // `round_s`, how often a round runs; `twin_started_s`, how long ago the twin started (null with no twin), so the phone gives a restarting twin a few minutes.
+  function freshness() {
+    return {
+      tested_ago_s: state.testedAt === null ? null : Math.max(0, Math.round((now() - state.testedAt) / 1000)),
+      round_s: Math.round(LIMITS.nodeRoundMs / 1000),
+      twin_started_s: state.run && Number.isFinite(state.run.startedAt) ? Math.max(0, Math.round((now() - state.run.startedAt) / 1000)) : null,
+    };
+  }
+
   // GET /api/android-app/vpn-nodes: { enabled, testing, groups, at, tested_ago_s, nodes: { name: { alive, delay } }, nodes_at }. `at`: when the choice in `groups` was
   // made (ISO), null before the first; `nodes_at`: when the last node tests finished (ISO), null before the first.
   function nodes() {
@@ -1031,7 +1165,7 @@ function createVpnCore({
       testing: testing(),
       groups: { ...state.current },
       at: state.testedAt === null ? null : new Date(state.testedAt).toISOString(),
-      tested_ago_s: state.testedAt === null ? null : Math.max(0, Math.round((now() - state.testedAt) / 1000)),
+      ...freshness(),
       nodes: nodeStates(),
       nodes_at: state.nodesAt === null ? null : new Date(state.nodesAt).toISOString(),
     };
@@ -1039,7 +1173,7 @@ function createVpnCore({
 
   // The part of a poll's answer for a phone whose VPN is on: whether the engine tests, and how long ago it last did (the app's staleness rule).
   function pollInfo() {
-    return { testing: testing(), tested_ago_s: state.testedAt === null ? null : Math.max(0, Math.round((now() - state.testedAt) / 1000)) };
+    return { testing: testing(), ...freshness() };
   }
 
   // GET /api/android-app/vpn-engine-core: the status lines of the VPN screen.
@@ -1126,4 +1260,4 @@ function sharedVpnCore() {
 }
 const setSharedVpnCore = value => { shared = value; };
 
-module.exports = { createVpnCore, sharedVpnCore, setSharedVpnCore, decidePush, decideNodePush, nodesToTest, nextNodeState, controllerCall, LIMITS, FILES };
+module.exports = { createVpnCore, sharedVpnCore, setSharedVpnCore, decidePush, decideNodePush, nodesToTest, nextNodeState, chooseGroupNode, stabilityOf, medianOf, controllerCall, LIMITS, FILES };

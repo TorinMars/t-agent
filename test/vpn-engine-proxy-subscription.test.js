@@ -50,8 +50,8 @@ function harness({ serves = true, setting = {}, subscriptions = { work: { id: 'w
   const controller = async (run, method, urlPath) => {
     world.calls.push(`${method} ${urlPath.split('?')[0]}`);
     if (urlPath === '/version') return { status: 200, json: { version: 'v1.19.34' } };
-    if (/^\/group\/.+\/delay/.test(urlPath)) return { status: 200, json: { 'default-node': 50, 'work-node': 60 } };
-    if (/^\/proxies\//.test(urlPath)) return { status: 200, json: { now: 'default-node' } };
+    if (urlPath === '/proxies') return { status: 200, json: { proxies: { 'default-node': { type: 'Shadowsocks' }, 'work-node': { type: 'Shadowsocks' }, Auto: { type: 'URLTest', all: ['default-node', 'work-node'], now: 'default-node' } } } };
+    if (/^\/proxies\/[^/?]+\/delay/.test(urlPath)) return { status: 200, json: { delay: 50 } };
     return { status: 404, json: null };
   };
   const binary = { supported: true, canDownload: true, path: path.join(dir, 'mihomo-1.19.34'), ready: async () => true, ensure: () => null, status: () => ({ state: 'ready', version: '1.19.34' }) };
@@ -85,7 +85,8 @@ function harness({ serves = true, setting = {}, subscriptions = { work: { id: 'w
   return { core, dir, clock, advance: ms => { clock.now += ms; }, spawned, applied, ensured, world, proxySetting, emitted, settle };
 }
 const ticks = async (h, count = 3) => { for (let i = 0; i < count; i += 1) { await h.core.tick(); await h.settle(); } };
-const groupCalls = h => h.world.calls.filter(call => call.startsWith('GET /group/'));
+// The node tests of the phone's duties start with a look at the controller's list of proxies (the groups are not tested on their own any more).
+const nodeTestCalls = h => h.world.calls.filter(call => call === 'GET /proxies');
 
 test('the proxy with the default subscription is what it was: one core in the default folder with the twin\'s profile, the phone\'s tests on', async () => {
   const h = harness({ setting: { enabled: true } });
@@ -99,7 +100,7 @@ test('the proxy with the default subscription is what it was: one core in the de
   assert.equal(status.proxy.state, 'ready');
   assert.equal(status.proxy.twin_paused, false);
   assert.deepEqual(status.proxy.subscription, { id: 'default', name: 'Default', proxies: 0, groups: 0 });
-  assert.ok(groupCalls(h).length > 0, 'the phone\'s node tests run in the same core');
+  assert.ok(nodeTestCalls(h).length > 0, 'the phone\'s node tests run in the same core');
   assert.equal(status.nodes.testing, true);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(h.dir, 'twin.pid'), 'utf8')).home, undefined, 'the pid file of the default folder has the old shape');
 });
@@ -121,7 +122,7 @@ test('a chosen subscription: the core runs ITS profile in its own folder for the
   assert.equal(status.twin, 'running');
   assert.equal(status.nodes.testing, false, 'the phone tests by itself meanwhile');
   assert.deepEqual(h.core.files(), []);
-  assert.deepEqual(groupCalls(h), [], 'no node test for the phone');
+  assert.deepEqual(nodeTestCalls(h), [], 'no node test for the phone');
   assert.deepEqual(h.emitted, [], 'and nothing is pushed');
   assert.deepEqual(h.applied, [run.config['mixed-port']], 'the engine\'s traffic goes through the chosen core');
   assert.equal(JSON.parse(fs.readFileSync(path.join(h.dir, 'twin.pid'), 'utf8')).home, path.join(h.dir, 'home-proxy'));
@@ -215,7 +216,7 @@ test('an engine that is not the main one runs the proxy with the chosen subscrip
   assert.equal(h.core.status().proxy.state, 'ready');
   assert.equal(h.core.status().serves_apps, false);
   assert.equal(h.core.status().nodes.testing, false);
-  assert.deepEqual(groupCalls(h), []);
+  assert.deepEqual(nodeTestCalls(h), []);
   const plain = harness({ serves: false, setting: { enabled: true } });
   await ticks(plain);
   assert.equal(plain.core.status().proxy.state, 'ready', 'also with the default subscription');

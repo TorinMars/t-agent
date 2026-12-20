@@ -55,7 +55,9 @@ function summarize(lines, { sinceMs = null, endMs = Date.now() } = {}) {
   const of = kind => ok.filter(line => line.kind === kind);
   const first = ok.length ? at(ok[0]) : null;
   const startMs = sinceMs !== null ? Math.min(sinceMs, first === null ? sinceMs : first) : first;
-  const hours = Math.max(1, ((endMs - (startMs === null ? endMs : startMs)) / 3_600_000));
+  // The rates divide by the span the lines really cover (first to last line), not by the asked window: a log that is shorter than `--since` would look quiet.
+  const last = ok.length ? at(ok[ok.length - 1]) : null;
+  const hours = Math.max(1 / 60, first === null || last === null ? 0 : (last - first) / 3_600_000);
 
   const pushes = of('push');
   const perHour = count(pushes, line => new Date(at(line)).toISOString().slice(0, 13));

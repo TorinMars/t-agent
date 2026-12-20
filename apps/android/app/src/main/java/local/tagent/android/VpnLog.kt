@@ -70,7 +70,7 @@ object VpnLog {
         try {
             val app = context.applicationContext
             val now = System.currentTimeMillis()
-            val hintNow = EngineMode.hint(VpnRuntime.engineTests && VpnRuntime.status == VpnRuntime.Status.ON, now, VpnRuntime.engineFreshMs, VpnRuntime.startedMs, VpnRuntime.engineCantReachSinceMs)
+            val hintNow = EngineMode.hint(VpnRuntime.engineTests && VpnRuntime.status == VpnRuntime.Status.ON, now, VpnRuntime.engineReport, VpnRuntime.startedMs, VpnRuntime.engineCantReachSinceMs, VpnRuntime.pollWaitMs)
             record(app, hint.update(hintNow, now))
             summary(app, now)
             upload(app, force)

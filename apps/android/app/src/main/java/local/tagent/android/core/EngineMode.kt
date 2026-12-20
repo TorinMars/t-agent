@@ -6,27 +6,44 @@ package local.tagent.android.core
 // ("Node tests" and "Limits" in docs/design/vpn-engine-core.md). Pure, no android.* import, covered by EngineModeTest.
 
 object EngineMode {
-    /** The engine's results count as current this long after they were made (the engine tests every 60 s: five minutes without one means it stopped). */
+    /** The engine's results count as current when the engine itself says its last finished node round is at most this old (it tests every 60 s: five minutes without one means it stopped). */
     const val FRESH_MS = 5L * 60 * 1000
     /** The live connection in the state "Can't reach" for this long: the engine looks gone. */
     const val UNREACHABLE_MS = 2L * 60 * 1000
+    /** No answer of the engine for longer than the poll's wait plus this: the engine looks gone (the poll answers only when the wait ends, up to five minutes). */
+    const val POLL_SLACK_MS = 2L * 60 * 1000
+    /** A twin the engine says it started less than this ago may still have no result (a profile change restarts it): no hint meanwhile. */
+    const val TWIN_START_GRACE_MS = 3L * 60 * 1000
 
     /** What the hint says; the Android side has the words. */
     enum class Reason { UNREACHABLE, STALE }
+
+    /**
+     * What the engine's last answer reported: [answeredMs] when it came (the phone's clock), [testedAgoS] how old the engine's last finished node round was then (null:
+     * none yet), [twinStartedS] how long before the answer its twin started (null: unknown or no twin), [roundS] its round interval. Freshness is judged from this, not
+     * from how long ago the phone last asked.
+     */
+    data class Report(val answeredMs: Long, val testedAgoS: Long?, val twinStartedS: Long? = null, val roundS: Long? = null)
 
     /** [sinceMs]: when the cause began (for "not reachable for 3 min"). */
     data class Hint(val reason: Reason, val sinceMs: Long)
 
     /**
-     * The hint for a run in engine mode ([engineRun]): the live connection has been "Can't reach" since [cantReachSinceMs] for [UNREACHABLE_MS], or the engine's
-     * results are older than [FRESH_MS] ([freshMs] the last time they were known to be current, the run's start counting as current since the engine answered
-     * then). Null: nothing to say.
+     * The hint for a run in engine mode ([engineRun]). UNREACHABLE: the live connection has been "Can't reach" since [cantReachSinceMs] for [UNREACHABLE_MS], or no
+     * answer of the engine arrived (the run's start counts as one) for longer than [pollWaitMs] + [POLL_SLACK_MS]. STALE: the latest [report] itself says the engine's
+     * last node round is more than [FRESH_MS] old (or that it has none, five minutes into the run), except within [TWIN_START_GRACE_MS] of a twin start the engine
+     * reported. A report that is old by the phone's clock but said "fresh" when it came is fresh. Null: nothing to say.
      */
-    fun hint(engineRun: Boolean, nowMs: Long, freshMs: Long?, runStartMs: Long, cantReachSinceMs: Long?): Hint? {
+    fun hint(engineRun: Boolean, nowMs: Long, report: Report?, runStartMs: Long, cantReachSinceMs: Long?, pollWaitMs: Long): Hint? {
         if (!engineRun) return null
         if (cantReachSinceMs != null && nowMs - cantReachSinceMs >= UNREACHABLE_MS) return Hint(Reason.UNREACHABLE, cantReachSinceMs)
-        val last = maxOf(freshMs ?: Long.MIN_VALUE, runStartMs)
-        if (nowMs - last >= FRESH_MS) return Hint(Reason.STALE, last)
-        return null
+        val heardMs = maxOf(report?.answeredMs ?: Long.MIN_VALUE, runStartMs)
+        if (nowMs - heardMs > pollWaitMs + POLL_SLACK_MS) return Hint(Reason.UNREACHABLE, heardMs)
+        if (report == null) return null
+        val twinAgeMs = report.twinStartedS?.let { it * 1000 + (nowMs - report.answeredMs) }
+        if (twinAgeMs != null && twinAgeMs < TWIN_START_GRACE_MS) return null
+        val ago = report.testedAgoS
+        if (ago != null) return if (ago * 1000 > FRESH_MS) Hint(Reason.STALE, report.answeredMs - ago * 1000) else null
+        return if (report.answeredMs - runStartMs > FRESH_MS) Hint(Reason.STALE, runStartMs) else null
     }
 }

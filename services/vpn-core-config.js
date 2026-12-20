@@ -126,7 +126,7 @@ function applyTun(doc, { cidrs = [], hosts = [], stack = 'mixed' }) {
   }
 }
 
-// The groups the engine tests: [{ name, type, url, interval (s), timeout (ms) }] in the profile's order. `interval` is the group's own (300 s when unset,
+// The groups the engine tests: [{ name, type, url, interval (s), timeout (ms), tolerance (ms) }] in the profile's order. `interval` is the group's own (300 s when unset,
 // never under 60 s); `url` is the group's, else the first health-check address of its providers, else mihomo's default (parser.go does the same).
 function testedGroups(doc) {
   const providers = isObject(doc['proxy-providers']) ? doc['proxy-providers'] : {};
@@ -146,12 +146,14 @@ function testedGroups(doc) {
     }
     const interval = Number(group.interval);
     const timeout = Number(group.timeout);
+    const tolerance = Number(group.tolerance);
     out.push({
       name: group.name,
       type: group.type,
       url: url || DEFAULT_TEST_URL,
       interval: Number.isFinite(interval) && interval > 0 ? Math.max(MIN_INTERVAL_S, Math.floor(interval)) : DEFAULT_INTERVAL_S,
       timeout: Number.isFinite(timeout) && timeout > 0 ? Math.floor(timeout) : DEFAULT_TIMEOUT_MS,
+      tolerance: Number.isFinite(tolerance) && tolerance > 0 ? Math.floor(tolerance) : 0,
     });
   }
   return out;

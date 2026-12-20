@@ -83,6 +83,7 @@ object EngineNodesRunner {
         // An engine that tests counts as current from its answer (its twin may not have tested yet: it starts when the phone's VPN does).
         if (choices != null) noteCounts(choices)
         if (choices != null) VpnRuntime.engineFreshMs = if (choices.testing) EngineNodes.testedAt(true, choices.testedAgoS, System.currentTimeMillis()) ?: System.currentTimeMillis() else null
+        if (choices != null) VpnRuntime.engineReport = if (choices.testing) EngineMode.Report(System.currentTimeMillis(), choices.testedAgoS, choices.twinStartedS, choices.roundS) else null
         return choices to (answer != null)
     }
 
@@ -226,6 +227,7 @@ object EngineNodesRunner {
     fun onEvent(context: Context, base: String, event: EngineEvent) {
         val app = context.applicationContext
         VpnRuntime.engineFreshMs = System.currentTimeMillis()
+        VpnRuntime.engineReport = EngineMode.Report(System.currentTimeMillis(), 0L) // an event is sent right after a round: the results are current
         if (VpnRuntime.status != VpnRuntime.Status.ON || !VpnRuntime.engineTests) return
         val data = EngineNodes.groupsOf(event.data["groups"])
         val dead = SelectFailover.parseDead(event.data["dead"])
@@ -297,6 +299,7 @@ object EngineNodesRunner {
     /** A poll's answer for a phone whose VPN is on: when the engine last tested (the hint of the VPN screen reads it, [EngineMode.hint]). */
     fun pollInfo(info: EngineNodes.PollInfo) {
         VpnRuntime.engineFreshMs = EngineNodes.testedAt(info.testing, info.testedAgoS, System.currentTimeMillis())
+        VpnRuntime.engineReport = if (info.testing) EngineMode.Report(System.currentTimeMillis(), info.testedAgoS, info.twinStartedS, info.roundS) else null
     }
 
     /**
@@ -421,7 +424,7 @@ object EngineNodesRunner {
             // is applied like an event. Not reachable: the phone tests the members itself and takes the fastest. Only nodes change, never the mode.
             val stuck = (groups() ?: emptyList()).filter { it.selectable && it.now != null && bad.containsKey(it.now) }
             if (stuck.isNotEmpty() || needNew) {
-                if (VpnRuntime.engineCantReachSinceMs == null && EngineMode.hint(true, now, VpnRuntime.engineFreshMs, VpnRuntime.startedMs, null) == null) testNow(app)
+                if (VpnRuntime.engineCantReachSinceMs == null && EngineMode.hint(true, now, VpnRuntime.engineReport, VpnRuntime.startedMs, null, VpnRuntime.pollWaitMs) == null) testNow(app)
                 else {
                     for (group in stuck) {
                         val answer = VpnController.get(MihomoApi.groupDelayPath(group.name), MihomoApi.DELAY_TIMEOUT_MS + 5000)

@@ -224,9 +224,9 @@ test('the removed keys are the same list as the app\'s VpnConfig.kt', () => {
 test('the tested groups: url-test and fallback with their address, interval (300 s unset, at least 60 s) and timeout; load-balance is left to the phone', () => {
   const groups = testedGroups(readProfile(PROFILE));
   assert.deepEqual(groups, [
-    { name: 'Auto', type: 'url-test', url: 'http://test.example/204', interval: 60, timeout: 5000 },
-    { name: 'Backup', type: 'fallback', url: 'https://www.gstatic.com/generate_204', interval: 300, timeout: 2000 },
-    { name: 'More', type: 'url-test', url: 'http://hc.example/204', interval: 300, timeout: 5000 },
+    { name: 'Auto', type: 'url-test', url: 'http://test.example/204', interval: 60, timeout: 5000, tolerance: 50 },
+    { name: 'Backup', type: 'fallback', url: 'https://www.gstatic.com/generate_204', interval: 300, timeout: 2000, tolerance: 0 },
+    { name: 'More', type: 'url-test', url: 'http://hc.example/204', interval: 300, timeout: 5000, tolerance: 0 },
   ]);
 });
 
@@ -255,7 +255,16 @@ function harness({ enabled = true, serves = true, supported = true, profile = { 
   const killed = [];
   const logs = [];
   const laters = [];
-  const world = { enabled, serves, profile, choice: { Auto: 'HK 01', Backup: 'JP 01', More: 'COMPATIBLE' }, alive: ['HK 01', 'JP 01'], version: true, calls: [], proxies: null, nodeDelay: {} };
+  const world = {
+    enabled, serves, profile, version: true, calls: [], nodeDelay: { 'HK 01': 100, 'JP 01': 120 },
+    proxies: {
+      'HK 01': { type: 'Shadowsocks' }, 'JP 01': { type: 'Shadowsocks' }, COMPATIBLE: { type: 'Compatible' },
+      Proxy: { type: 'Selector', all: ['Auto', 'HK 01', 'JP 01'] },
+      Auto: { type: 'URLTest', all: ['HK 01', 'JP 01'], now: 'JP 01' }, // mihomo's own `now` is not read
+      Backup: { type: 'Fallback', all: ['JP 01', 'HK 01'] },
+      More: { type: 'URLTest', all: ['COMPATIBLE', 'HK 01'] },
+    },
+  };
   const spawn = (binaryPath, args, options) => {
     const child = new EventEmitter();
     child.pid = 40000 + spawned.length;
@@ -269,19 +278,12 @@ function harness({ enabled = true, serves = true, supported = true, profile = { 
   const controller = async (run, method, urlPath) => {
     world.calls.push(`${method} ${urlPath}`);
     if (urlPath === '/version') return world.version ? { status: 200, json: { version: 'v1.19.34' } } : null;
-    const delay = /^\/group\/([^/?]+)\/delay\?/.exec(urlPath);
-    if (delay) {
-      const answer = Object.fromEntries(world.alive.map((name, index) => [name, 100 + index]));
-      return { status: world.alive.length ? 200 : 504, json: world.alive.length ? answer : { message: 'all proxies timeout' } };
-    }
     if (urlPath === '/proxies') return world.proxies ? { status: 200, json: { proxies: world.proxies } } : { status: 404, json: null };
     const nodeDelay = /^\/proxies\/([^/?]+)\/delay\?/.exec(urlPath);
     if (nodeDelay) {
       const delay = world.nodeDelay[decodeURIComponent(nodeDelay[1])];
       return delay ? { status: 200, json: { delay } } : { status: 504, json: { message: 'Timeout' } };
     }
-    const proxy = /^\/proxies\/([^/?]+)$/.exec(urlPath);
-    if (proxy) return { status: 200, json: { name: decodeURIComponent(proxy[1]), now: world.choice[decodeURIComponent(proxy[1])] } };
     return { status: 404, json: null };
   };
   const binary = { supported, path: path.join(dir, 'mihomo-1.19.34'), ready: async () => true, ensure: () => null, status: () => ({ state: supported ? 'ready' : 'unsupported', version: '1.19.34' }) };
@@ -322,34 +324,46 @@ test('the lifecycle: the twin runs all the time (no phone needed), its tests pus
   assert.equal(h.core.status().twin, 'starting');
   assert.equal(h.core.status().phone_vpn_on, false);
 
-  await h.core.tick(); // ready, and the first round tests every group
+  await h.core.tick(); // ready: the first node round starts
+  await h.core.nodesIdle();
   assert.equal(h.core.status().twin, 'running');
-  assert.deepEqual(h.world.calls.filter(call => call.startsWith('GET /group/')).map(call => call.split('?')[0]), ['GET /group/Auto/delay', 'GET /group/Backup/delay', 'GET /group/More/delay']);
-  assert.ok(h.world.calls.includes(`GET /group/Auto/delay?url=${encodeURIComponent('http://test.example/204')}&timeout=5000`));
-  assert.deepEqual(h.emitted, [{ topic: 'vpn-nodes', owner: 'me', data: { groups: { Auto: 'HK 01', Backup: 'JP 01', More: 'COMPATIBLE' }, dead: [], at: '2026-12-10T10:00:00.000Z' } }]);
-  assert.deepEqual(h.core.nodes().groups, { Auto: 'HK 01', Backup: 'JP 01', More: 'COMPATIBLE' });
+  assert.deepEqual(h.world.calls.filter(call => call.startsWith('GET /group/')), [], 'the groups are not tested on their own: every member that is a node is tested by the round');
+  assert.deepEqual(h.emitted, [{ topic: 'vpn-nodes', owner: 'me', data: { groups: { Auto: 'HK 01', Backup: 'JP 01', More: 'HK 01' }, dead: [], at: '2026-12-10T10:00:00.000Z' } }],
+    'url-test: the lowest delay (mihomo\'s `now` of JP 01 is not read), fallback: the first alive in order, the built-in COMPATIBLE is never picked for url-test');
+  assert.deepEqual(h.core.nodes().groups, { Auto: 'HK 01', Backup: 'JP 01', More: 'HK 01' });
+  assert.deepEqual(h.core.pollInfo(), { testing: true, tested_ago_s: 0, round_s: 60, twin_started_s: 0 });
 
-  // The next tick within the intervals tests nothing; Auto's 60 s come first.
+  // The next tick within the round tests nothing.
   const before = h.world.calls.length;
   h.advance(15_000);
   await h.core.tick();
-  assert.equal(h.world.calls.length, before, 'no group is due');
-  h.advance(50_000);
-  await h.core.tick();
-  assert.deepEqual(h.world.calls.slice(before).map(call => call.split('?')[0]).filter(call => call !== 'GET /proxies'), ['GET /group/Auto/delay', 'GET /proxies/Auto']);
-  assert.equal(h.emitted.length, 1, 'the same choice again pushes nothing');
+  await h.core.nodesIdle();
+  assert.equal(h.world.calls.length, before, 'no node is due');
+  assert.equal(h.core.pollInfo().tested_ago_s, 15, 'the age grows between rounds');
+  assert.equal(h.core.pollInfo().twin_started_s, 15);
 
-  // The choice changes while the old node still answers: not within 10 minutes of the last push.
-  h.world.choice.Auto = 'JP 01';
+  // Another node gets faster than the one chosen: nothing moves (not by 50 ms and 30 %).
+  h.world.nodeDelay['JP 01'] = 60;
+  h.advance(45_000);
+  await h.core.tick();
+  await h.core.nodesIdle();
+  assert.equal(h.core.nodes().groups.Auto, 'HK 01');
+  assert.equal(h.emitted.length, 1, 'the same choice again pushes nothing');
+  assert.equal(h.core.pollInfo().tested_ago_s, 0, 'the age is the last finished round');
+
+  // The node sent before dies (two failed tests): the choice moves to the other one and is pushed at once.
+  h.world.nodeDelay['HK 01'] = 0;
   h.advance(60_000);
   await h.core.tick();
+  await h.core.nodesIdle(); // the first failure keeps the old state
   assert.equal(h.emitted.length, 1);
-  // The node sent before is dead now: pushed at once.
-  h.world.alive = ['JP 01'];
-  h.advance(60_000);
+  h.advance(10_000);
+  h.runLaters();
   await h.core.tick();
+  await h.core.nodesIdle();
   assert.equal(h.emitted.length, 2);
   assert.equal(h.emitted[1].data.groups.Auto, 'JP 01');
+  assert.deepEqual(h.emitted[1].data.dead, ['HK 01']);
   assert.equal(h.core.pollInfo().testing, true);
   assert.equal(h.core.pollInfo().tested_ago_s, 0);
 
@@ -581,7 +595,7 @@ test('the routes: the status, the switch (a write needs X-Requested-With), the n
     assert.equal(status.body.enabled, true);
     assert.equal(status.body.core.state, 'ready');
     assert.equal(status.body.twin, 'off');
-    assert.deepEqual((await call('GET', '/api/android-app/vpn-nodes')).body, { enabled: true, testing: true, groups: {}, at: null, tested_ago_s: null, nodes: {}, nodes_at: null });
+    assert.deepEqual((await call('GET', '/api/android-app/vpn-nodes')).body, { enabled: true, testing: true, groups: {}, at: null, tested_ago_s: null, round_s: 60, twin_started_s: null, nodes: {}, nodes_at: null });
     assert.deepEqual(status.body.nodes.total, 0);
     assert.equal(status.body.nodes.at, null);
     assert.equal((await call('PUT', '/api/android-app/vpn-engine-core', { enabled: false })).status, 403, 'a write without X-Requested-With is refused');

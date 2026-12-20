@@ -24,10 +24,11 @@ const LIMITS = Object.freeze({
 // { group, from, to }. A field with another type makes the whole event invalid (phone) or is dropped (engine).
 const NAMES = 'names';
 const CHANGED = 'changed';
+const STABILITY = 'stability'; // { stable, flapping }: counts
 const ENGINE_KINDS = Object.freeze({
-  round: { ms: 'n', total: 'n', alive: 'n', dead: 'n', retests: 'n' },
+  round: { ms: 'n', total: 'n', alive: 'n', dead: 'n', retests: 'n', stability: STABILITY },
   node: { node: 's', from: 's', to: 's', delay: 'n', fails: 'n', oks: 'n' },
-  choice: { group: 's', from: 's', to: 's', reason: ['dead', 'faster'] },
+  choice: { group: 's', from: 's', to: 's', reason: ['dead', 'unstable', 'faster', 'recovered'] },
   push: { urgent: 'b', reason: 's', bytes: 'n', with_data: 'b', dead_count: 'n' },
   'push-held': { reason: 's' },
   'in-use': { count: 'n', added: NAMES, removed: NAMES },
@@ -58,6 +59,10 @@ function clean(value, spec) {
   if (spec === 'b') return typeof value === 'boolean' ? value : undefined;
   if (Array.isArray(spec)) return typeof value === 'string' && spec.includes(value) ? value : undefined;
   if (spec === NAMES) return Array.isArray(value) && value.length <= 64 && value.every(item => typeof item === 'string') ? value.map(clip) : undefined;
+  if (spec === STABILITY) {
+    if (!value || typeof value !== 'object' || ![value.stable, value.flapping].every(part => Number.isFinite(part))) return undefined;
+    return { stable: value.stable, flapping: value.flapping };
+  }
   if (spec === CHANGED) {
     if (!Array.isArray(value) || value.length > LIMITS.changedMax) return undefined;
     const list = [];

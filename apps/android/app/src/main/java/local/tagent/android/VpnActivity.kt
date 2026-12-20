@@ -426,7 +426,7 @@ class VpnActivity : AppCompatActivity() {
             ?.let { row(getString(R.string.vpn_engine_phone), Words.phoneLine(this, it)) }
         // A hint only, never an action: the engine looks gone, so the person may turn the switch off.
         if (VpnRuntime.status == VpnRuntime.Status.ON) {
-            EngineMode.hint(VpnRuntime.engineTests, nowMs, VpnRuntime.engineFreshMs, VpnRuntime.startedMs, VpnRuntime.engineCantReachSinceMs)?.let {
+            EngineMode.hint(VpnRuntime.engineTests, nowMs, VpnRuntime.engineReport, VpnRuntime.startedMs, VpnRuntime.engineCantReachSinceMs, VpnRuntime.pollWaitMs)?.let {
                 row(getString(R.string.vpn_engine_phone), Words.engineHint(this, it.reason, name, ((nowMs - it.sinceMs) / 60_000L).coerceAtLeast(0L)))
             }
         }

@@ -105,14 +105,14 @@ test('the push decision: only a node in use (or the node sent before) that dies 
 // ---- The choice rules (pure, with a fake clock) ----
 
 const MIN = 60_000;
-const member = (name, extra = {}) => ({ name, alive: true, stable: true, holdable: true, delay: 100, stableForMs: 60 * MIN, special: false, ...extra });
+const member = (name, extra = {}) => ({ name, alive: true, stable: true, holdable: true, delay: 100, stableForMs: 60 * MIN, tier: 0, special: false, ...extra });
 const URL_TEST = { type: 'url-test', tolerance: 0 };
 const FALLBACK = { type: 'fallback' };
 
 test('stability: alive, 5 good tests in a row and at most one death in the last 60 minutes; a node with one failure waiting is still held', () => {
   const now = 10 * 60 * MIN;
   const history = (okRun, deaths = []) => ({ okRun, delays: [], deaths, changes: deaths });
-  assert.deepEqual(stabilityOf(history(5), true, now), { stable: true, holdable: true, deaths: 0, changes: 0, flapping: false });
+  assert.deepEqual(stabilityOf(history(5), true, now), { stable: true, holdable: true, deaths: 0, changes: 0, flapping: false, tier: 0 });
   assert.equal(stabilityOf(history(4), true, now).stable, false, 'four good tests are not enough');
   assert.equal(stabilityOf(history(4), true, now).holdable, true, 'but a current choice with a failure waiting for its retest is held');
   assert.equal(stabilityOf(history(9, [now - 10 * MIN]), true, now).stable, true, 'one death in the hour is allowed');
@@ -140,6 +140,46 @@ test('url-test choice: the lowest smoothed delay among the stable members; unsta
   assert.equal(chooseGroupNode({ group: URL_TEST, members: withDirect, current: undefined, now }).choice, 'A');
   assert.equal(chooseGroupNode({ group: URL_TEST, members: [withDirect[0]], current: undefined, now }).choice, 'DIRECT');
   assert.equal(chooseGroupNode({ group: URL_TEST, members: [], current: undefined, now }).choice, undefined, 'no members: no choice');
+});
+
+test('tiers: the deaths of the last 6 hours rank the stable nodes (0 none, 1 one, 2 more); the 60-minute rule alone decides stable', () => {
+  const now = 100 * 60 * MIN;
+  const history = deaths => ({ okRun: 9, delays: [], deaths, changes: deaths });
+  assert.equal(stabilityOf(history([]), true, now).tier, 0);
+  assert.deepEqual([stabilityOf(history([now - 3 * 60 * MIN]), true, now).tier, stabilityOf(history([now - 3 * 60 * MIN]), true, now).stable], [1, true], 'one death 3 hours ago: tier 1, stable');
+  assert.equal(stabilityOf(history([now - 5 * 60 * MIN, now - 3 * 60 * MIN]), true, now).tier, 2);
+  assert.equal(stabilityOf(history([now - 5 * 60 * MIN, now - 3 * 60 * MIN]), true, now).stable, true, 'two deaths but none in the last hour: still stable (tier 2)');
+  assert.equal(stabilityOf(history([now - 6 * 60 * MIN - 1, now - 7 * 60 * MIN]), true, now).tier, 0, 'deaths older than 6 hours do not count');
+  assert.equal(stabilityOf(history([now - 6 * 60 * MIN + 1]), true, now).tier, 1, 'just inside the window');
+  assert.equal(stabilityOf(history(Array.from({ length: 5 }, (_, index) => now - (index + 2) * 60 * MIN)), true, now).tier, 2, 'the tier stops at 2');
+});
+
+test('url-test choice by tier: a steadier node beats a faster one, no move to a worse tier for speed, `steadier` moves need no margin but count against the 30 minutes', () => {
+  const now = 1000 * MIN;
+  const choose = (members, current, extra = {}) => chooseGroupNode({ group: URL_TEST, members, current, now, ...extra });
+  const fast = member('Fast', { delay: 20, tier: 1 });
+  const steady = member('Steady', { delay: 400, tier: 0 });
+  assert.equal(choose([fast, steady], undefined).choice, 'Steady', 'the better tier wins the first choice although it is much slower');
+  assert.equal(choose([member('Fast', { delay: 20, tier: 2 }), fast], undefined).choice, 'Fast');
+  assert.equal(choose([fast, member('Slow', { delay: 500, tier: 1 })], undefined).choice, 'Fast', 'the same tier: the lowest delay');
+  // The current node is in tier 0: a node of tier 1 is never chosen for speed.
+  assert.deepEqual(choose([fast, steady], 'Steady'), { choice: 'Steady', reason: null, fasterAt: undefined });
+  // The current node dropped a tier (it died once more) and a tier 0 node exists: a steadier move, no speed margin, not before the 30 minutes are over.
+  const dropped = member('Cur', { delay: 100, tier: 1 });
+  const better = member('Better', { delay: 105, tier: 0 });
+  assert.deepEqual(choose([dropped, better], 'Cur'), { choice: 'Better', reason: 'steadier', fasterAt: now }, 'only 5 ms slower, still the move: steadier');
+  assert.deepEqual(choose([dropped, better], 'Cur', { fasterAt: now - 29 * MIN }), { choice: 'Cur', reason: null, fasterAt: now - 29 * MIN }, 'a speed or steadier move 29 minutes ago');
+  assert.equal(choose([dropped, better], 'Cur', { fasterAt: now - 30 * MIN }).reason, 'steadier');
+  // A dead current node goes at once, to the best tier, also inside the 30 minutes.
+  const dead = member('Cur', { alive: false, stable: false, holdable: false });
+  assert.deepEqual(choose([dead, fast, steady], 'Cur', { fasterAt: now - MIN }), { choice: 'Steady', reason: 'dead', fasterAt: now - MIN });
+  // Speed within the same tier still needs the margin; a worse tier is not a candidate however fast.
+  assert.equal(choose([member('Cur', { delay: 300 }), member('Quick', { delay: 100 }), member('Worse', { delay: 10, tier: 1 })], 'Cur').choice, 'Quick');
+  assert.equal(choose([member('Cur', { delay: 300 }), member('Worse', { delay: 10, tier: 1 })], 'Cur').choice, 'Cur');
+  // No stable member: tiers are not used, as before.
+  assert.equal(choose([member('A', { delay: 300, stable: false, tier: 0 }), member('B', { delay: 100, stable: false, tier: 2 })], undefined).choice, 'B');
+  // A held node that is not stable yet (a pending failure) is not moved by tier.
+  assert.equal(choose([member('Cur', { delay: 100, stable: false, tier: 1 }), better], 'Cur').choice, 'Cur');
 });
 
 test('url-test choice: the current node is kept unless another is faster by max(tolerance, 50 ms) and 30 %, at most once per 30 minutes; a dead or flapping one goes at once', () => {
@@ -520,7 +560,7 @@ test('a run: a node that left the profile is forgotten, and a restart keeps what
   assert.equal(h.core.status().nodes.total, 3);
 });
 
-test('a run: a node that was dead is chosen again only after 5 good tests, and one that died twice in the hour not before the hour is over; the round line counts them', async () => {
+test('a run: a node that was dead is chosen again only after 5 good tests and, because of the tiers, not before its last death is 6 hours old; the round line counts the flapping ones', async () => {
   const h = harness();
   await h.core.tick();
   await h.round();
@@ -542,17 +582,18 @@ test('a run: a node that was dead is chosen again only after 5 good tests, and o
   await revive(3); // three good tests: alive again, but only 3 in a row
   assert.equal(h.core.nodes().nodes.A.alive, true);
   assert.equal(auto(), 'B', 'A is faster but not stable yet: B stays');
-  await revive(2); // five in a row, one death in the hour
-  assert.equal(auto(), 'A', 'stable again and 100 ms faster: the choice goes back');
-  await kill(); // the second death in the hour
-  assert.equal(auto(), 'B');
+  await revive(3); // stable again, but one death in 6 hours (tier 1) against B in tier 0
+  assert.equal(auto(), 'B', 'A is faster and stable, but a worse tier: B stays');
+  await kill(); // the second death
   await revive(8);
-  assert.equal(h.core.nodes().nodes.A.alive, true);
-  assert.equal(auto(), 'B', 'two deaths in the hour: A is not stable however long it answers');
-  assert.equal(h.core.state.stability.flapping, 1, 'the round line counts it');
+  assert.equal(auto(), 'B');
+  assert.equal(h.core.state.stability.flapping, 1, 'the round line counts the node with two deaths in the hour');
   h.advance(61 * 60_000);
   await h.round();
-  assert.equal(auto(), 'A', 'the deaths are older than an hour: A is stable and faster again');
+  assert.equal(auto(), 'B', 'two deaths in 6 hours: still a worse tier an hour later');
+  h.advance(6 * 3600_000);
+  await h.round();
+  assert.equal(auto(), 'A', 'the deaths are 6 hours old: tier 0 again, and faster by the margin');
 });
 
 test('a run: a fallback group over a nested url-test group and DIRECT follows the nested choice; a dead nested choice moves it at once', async () => {

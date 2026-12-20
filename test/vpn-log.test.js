@@ -455,6 +455,17 @@ test('tcli vpn summary: pushes per hour use the span of the lines, also for a lo
   assert.equal(week.pushes.per_hour, 4, '4 pushes in the hour the log covers, not in 8 days');
 });
 
+test('tcli vpn summary counts the `steadier` reason and the log keeps it', () => {
+  const lines = [
+    { t: at(1), src: 'engine', kind: 'choice', group: 'Auto', from: 'A', to: 'B', reason: 'steadier' },
+    { t: at(40), src: 'engine', kind: 'choice', group: 'Auto', from: 'B', to: 'C', reason: 'faster' },
+    { t: at(80), src: 'engine', kind: 'choice', group: 'Auto', from: 'C', to: 'D', reason: 'steadier' },
+  ];
+  const report = tcliVpn.summarize(lines, { sinceMs: T0, endMs: T0 + 2 * 3_600_000 });
+  assert.deepEqual(report.choices, { Auto: { changes: 3, reasons: { steadier: 2, faster: 1 } } });
+  assert.ok(tcliVpn.formatSummary(report).includes('Auto: 3 changes (steadier 2, faster 1)'));
+});
+
 test('tcli vpn summary on an empty log is a short report, not an error', () => {
   const text = tcliVpn.formatSummary(tcliVpn.summarize([], { sinceMs: T0, endMs: T0 + 3_600_000 }));
   assert.ok(text.includes('lines 0 (engine 0, phone 0)'));

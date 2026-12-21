@@ -1,0 +1,589 @@
+// Item 2.2 of T-Agent Browser, the bridge client (apps/browser/main/pairing.js, bridge.js, bridge-commands.js, bridge-page.js): pure logic on temporary
+// folders with a fake WebSocket and a fake tab model, and an integration part that pairs a bridge client against a real T-Agent bridge server
+// (services/browser-bridge.js behind a loopback HTTP server, as test/browser-ext-routes.test.js builds it) with kind `app`.
+// "Built: the bridge client (item 2.2)" in docs/design/browser-app-engine-connection.md. No Electron.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const WebSocket = require('ws');
+const express = require('express');
+const pairing = require('../apps/browser/main/pairing');
+const { createBridge, BACKOFF, CLOSE, PING_MS, SILENT_MS } = require('../apps/browser/main/bridge');
+const { createCommands, loadShared, SUPPORTED, UNSUPPORTED, METHODS: APP_METHODS, WIRE_FEATURES } = require('../apps/browser/main/bridge-commands');
+const { call: pageCall } = require('../apps/browser/main/bridge-page');
+const { METHODS, APP_ORIGIN, APP_PAIRING_FILE } = require('../services/browser-bridge');
+const { createBrowserPairRouter, createBrowserPageRouter } = require('../routes/browser-ext');
+const { bridgeServer, memoryDb, waitFor } = require('./helpers/fake-browser-ext');
+
+const tmp = prefix => fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+const TOKEN = `tab_${'A1b2C3d4'.repeat(5)}`;
+const modeOf = file => fs.statSync(file).mode & 0o777;
+
+// ---- pairing.js ----
+
+test('codes: any case, spaces and dashes are accepted, anything else is not', () => {
+  assert.equal(pairing.normalizeCode('abcd-2345'), 'ABCD2345');
+  assert.equal(pairing.normalizeCode(' AbCd 2345 '), 'ABCD2345');
+  for (const bad of ['', 'ABCD234', 'ABCD23456', 'ABCD0123', 'ABCDIO12', null, undefined, 12345678]) assert.equal(pairing.normalizeCode(bad), null, String(bad));
+});
+
+test('the data home: the preference first, then TAGENT_HOME, T_AGENT_DATA_DIR, then ~/.tagent', () => {
+  const homedir = () => '/Users/p';
+  assert.equal(pairing.resolveDataHome({ env: {}, homedir }), '/Users/p/.tagent');
+  assert.equal(pairing.resolveDataHome({ env: { T_AGENT_DATA_DIR: '/old' }, homedir }), '/old');
+  assert.equal(pairing.resolveDataHome({ env: { T_AGENT_DATA_DIR: '/old', TAGENT_HOME: '/new' }, homedir }), '/new');
+  assert.equal(pairing.resolveDataHome({ env: { TAGENT_HOME: '/new' }, homedir, preference: '/pref' }), '/pref');
+  assert.equal(pairing.resolveDataHome({ env: { TAGENT_HOME: '~/data' }, homedir }), '/Users/p/data');
+  assert.equal(pairing.readDataHomePreference((file, args) => { assert.deepEqual([file, args], ['defaults', ['read', 'local.t-agent.browser', 'DataHome']]); return '/pref\n'; }), '/pref');
+  assert.equal(pairing.readDataHomePreference(() => { throw new Error('does not exist'); }), null);
+});
+
+test('the engine address comes from app.json and must be a loopback address without credentials', () => {
+  const dataHome = tmp('ta-bridge-home-');
+  const write = value => fs.writeFileSync(path.join(dataHome, 'app.json'), typeof value === 'string' ? value : JSON.stringify(value));
+  assert.equal(pairing.readServerUrl({ fs, dataHome }), null, 'no file');
+  write('{ not json');
+  assert.equal(pairing.readServerUrl({ fs, dataHome }), null);
+  write({ url: 'http://127.0.0.1:3000/' });
+  assert.equal(pairing.readServerUrl({ fs, dataHome }), 'http://127.0.0.1:3000');
+  write({ url: 'http://localhost:3100' });
+  assert.equal(pairing.readServerUrl({ fs, dataHome }), 'http://localhost:3100');
+  for (const url of ['http://192.168.1.5:3000', 'http://example.com', 'ftp://127.0.0.1', 'http://user:pw@127.0.0.1:3000', 42, null]) { write({ url }); assert.equal(pairing.readServerUrl({ fs, dataHome }), null, String(url)); }
+  assert.equal(pairing.socketUrl('http://127.0.0.1:3000'), 'ws://127.0.0.1:3000/api/browser-ext/ws');
+  assert.equal(pairing.socketUrl('https://127.0.0.1:3443'), 'wss://127.0.0.1:3443/api/browser-ext/ws');
+});
+
+test('the pairing file: a valid one is read, an expired or damaged one is removed, removing twice is fine', () => {
+  const dataHome = tmp('ta-bridge-home-');
+  const file = path.join(dataHome, pairing.PAIRING_FILE);
+  const now = () => Date.parse('2026-12-21T10:00:00Z');
+  assert.equal(pairing.readPairingFile({ fs, dataHome, now }), null);
+  fs.writeFileSync(file, JSON.stringify({ code: 'abcd2345', expires_at: '2026-12-21T10:05:00Z', kind: 'app' }));
+  assert.deepEqual(pairing.readPairingFile({ fs, dataHome, now }), { code: 'ABCD2345', expiresAt: Date.parse('2026-12-21T10:05:00Z') });
+  assert.ok(fs.existsSync(file), 'reading does not remove a valid file: that happens after the trade');
+  fs.writeFileSync(file, JSON.stringify({ code: 'ABCD2345', expires_at: '2026-12-21T09:59:00Z' }));
+  assert.equal(pairing.readPairingFile({ fs, dataHome, now }), null);
+  assert.ok(!fs.existsSync(file), 'an expired file is removed');
+  fs.writeFileSync(file, 'garbage');
+  assert.equal(pairing.readPairingFile({ fs, dataHome, now }), null);
+  pairing.removePairingFile({ fs, dataHome });
+  pairing.removePairingFile({ fs, dataHome });
+});
+
+test('the token store: mode 0600, a loose file is repaired, a damaged one is ignored, the token never appears in an error', () => {
+  const dir = path.join(tmp('ta-bridge-profile-'), 'profile');
+  const store = pairing.createTokenStore({ fs, dir });
+  assert.equal(store.load(), null);
+  store.save({ token: TOKEN, browserId: 'br_1', serverName: 'T01' }, () => Date.parse('2026-12-21T10:00:00Z'));
+  assert.equal(modeOf(store.file), 0o600);
+  assert.equal(modeOf(dir), 0o700);
+  assert.deepEqual(store.load(), { token: TOKEN, browserId: 'br_1', serverName: 'T01', pairedAt: '2026-12-21T10:00:00.000Z' });
+  fs.chmodSync(store.file, 0o644);
+  assert.equal(store.load().token, TOKEN);
+  assert.equal(modeOf(store.file), 0o600, 'a file open to others is repaired when it is read');
+  assert.deepEqual(fs.readdirSync(dir), ['bridge-pairing.json'], 'no temporary file is left');
+  assert.throws(() => store.save({ token: 'tab_short' }), error => error.code === 'PAIRING_FAILED' && !error.message.includes('tab_short'));
+  fs.writeFileSync(store.file, '{"token":"nope"}');
+  assert.equal(store.load(), null);
+  store.clear();
+  store.clear();
+  assert.equal(store.load(), null);
+});
+
+test('trading a code: the body, errors and an unreachable engine', async () => {
+  const seen = [];
+  const answer = (status, body) => async (url, init) => { seen.push({ url: String(url), init }); return { ok: status < 400, status, json: async () => body }; };
+  const done = await pairing.pairWithCode({ fetchImpl: answer(200, { token: TOKEN, browser_id: 'br_9', server_name: 'T01' }), serverUrl: 'http://127.0.0.1:3000', code: 'abcd-2345', version: '0.0.1', userAgent: 'UA' });
+  assert.deepEqual(done, { token: TOKEN, browserId: 'br_9', serverName: 'T01' });
+  assert.equal(seen[0].url, 'http://127.0.0.1:3000/api/browser-ext/pair');
+  assert.deepEqual(JSON.parse(seen[0].init.body), { code: 'ABCD2345', name: 'T-Agent Browser', version: '0.0.1', user_agent: 'UA', kind: 'app' });
+  assert.equal(seen[0].init.headers.Origin, undefined, 'a Node program sends no Origin to the pairing route');
+  await assert.rejects(pairing.pairWithCode({ fetchImpl: answer(400, { error: 'PAIR_CODE_INVALID', message: 'No' }), serverUrl: 'http://127.0.0.1:3000', code: 'ABCD2345' }), { code: 'PAIR_CODE_INVALID' });
+  await assert.rejects(pairing.pairWithCode({ fetchImpl: answer(200, { token: 'tab_x' }), serverUrl: 'http://127.0.0.1:3000', code: 'ABCD2345' }), { code: 'PAIRING_FAILED' });
+  await assert.rejects(pairing.pairWithCode({ fetchImpl: async () => { throw new Error('ECONNREFUSED'); }, serverUrl: 'http://127.0.0.1:3000', code: 'ABCD2345' }), { code: 'PAIRING_UNREACHABLE' });
+  await assert.rejects(pairing.pairWithCode({ fetchImpl: answer(200, {}), serverUrl: 'http://127.0.0.1:3000', code: 'short' }), { code: 'PAIR_CODE_INVALID' });
+});
+
+// ---- bridge.js with a fake socket and fake timers ----
+
+class FakeSocket {
+  static all = [];
+  constructor(url, options) { this.url = url; this.options = options; this.readyState = 0; this.sent = []; this.closed = null; FakeSocket.all.push(this); }
+  send(text) { this.sent.push(JSON.parse(text)); }
+  close(code, reason) { this.closed = { code, reason }; this.readyState = 3; }
+  open() { this.readyState = 1; this.onopen(); }
+  receive(message) { this.onmessage({ data: typeof message === 'string' ? message : JSON.stringify(message) }); }
+  drop(code = 1006) { this.readyState = 3; this.onclose({ code }); }
+}
+
+function fakeClock() {
+  let time = 1_000_000;
+  const timers = new Map();
+  let nextId = 1;
+  const add = (fn, ms, every) => { const id = nextId++; timers.set(id, { fn, at: time + ms, every }); return id; };
+  return {
+    now: () => time,
+    timers: { setTimeout: (fn, ms) => add(fn, ms, null), clearTimeout: id => timers.delete(id), setInterval: (fn, ms) => add(fn, ms, ms), clearInterval: id => timers.delete(id) },
+    advance(ms) {
+      const end = time + ms;
+      for (;;) {
+        const due = [...timers].filter(([, timer]) => timer.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
+        if (!due) break;
+        const [id, timer] = due;
+        time = timer.at;
+        if (timer.every) timer.at += timer.every; else timers.delete(id);
+        timer.fn();
+      }
+      time = end;
+    },
+    count: () => timers.size,
+  };
+}
+
+function bridgeFixture({ stored = true, app = { url: 'http://127.0.0.1:3777' }, dispatch = async () => ({}), fetchImpl } = {}) {
+  FakeSocket.all = [];
+  const dataHome = tmp('ta-bridge-home-');
+  if (app) fs.writeFileSync(path.join(dataHome, 'app.json'), JSON.stringify(app));
+  const profile = tmp('ta-bridge-profile-');
+  const tokenStore = pairing.createTokenStore({ fs, dir: profile });
+  if (stored) tokenStore.save({ token: TOKEN, browserId: 'br_1', serverName: 'T01' });
+  const clock = fakeClock();
+  const states = [];
+  const bridge = createBridge({
+    WebSocketImpl: FakeSocket, fs, fetchImpl, dataHome: () => dataHome, tokenStore, dispatch, methods: ['tabs.list'], features: ['session.bind'], version: '0.0.1', userAgent: 'UA',
+    onState: state => states.push(state.status), timers: clock.timers, now: clock.now, random: () => 1,
+  });
+  return { bridge, clock, dataHome, tokenStore, states, socket: () => FakeSocket.all[FakeSocket.all.length - 1] };
+}
+
+test('a stored token connects with the app Origin and says hello; the welcome makes it online', () => {
+  const f = bridgeFixture();
+  f.bridge.start();
+  const socket = f.socket();
+  assert.equal(socket.url, 'ws://127.0.0.1:3777/api/browser-ext/ws');
+  assert.equal(socket.options.headers.Origin, APP_ORIGIN);
+  assert.equal(f.bridge.state().status, 'connecting');
+  socket.open();
+  assert.deepEqual(socket.sent[0], { type: 'hello', token: TOKEN, version: '0.0.1', protocol: 1, browser: { name: 'T-Agent Browser', user_agent: 'UA' }, methods: ['tabs.list'], features: ['session.bind'] });
+  socket.receive({ type: 'welcome', protocol: 1, server_name: 'T01', browser_id: 'br_1', features: ['session.bind'] });
+  assert.equal(f.bridge.state().status, 'online');
+  assert.equal(f.bridge.state().serverName, 'T01');
+  assert.deepEqual(f.bridge.welcome().features, ['session.bind']);
+  assert.equal(JSON.stringify(f.states).includes(TOKEN), false, 'the token is not part of the state');
+  f.bridge.stop();
+});
+
+test('commands are answered: a result, an error code, a bad code becomes INTERNAL, and a slow command times out', async () => {
+  const seen = [];
+  const f = bridgeFixture({ dispatch: async command => {
+    seen.push(command);
+    if (command.method === 'tabs.list') return { tabs: [] };
+    if (command.method === 'tabs.close') throw Object.assign(new Error('There is no such tab'), { code: 'TAB_NOT_FOUND' });
+    if (command.method === 'tabs.open') throw new Error('boom');
+    return new Promise(() => {});
+  } });
+  f.bridge.start();
+  const socket = f.socket();
+  socket.open();
+  socket.receive({ type: 'welcome', features: [] });
+  socket.receive({ type: 'cmd', id: 'c_1', method: 'tabs.list', params: { a: 1 }, session: { key: 'e|1|t' }, timeout_ms: 5000 });
+  socket.receive({ type: 'cmd', id: 'c_2', method: 'tabs.close', params: {} });
+  socket.receive({ type: 'cmd', id: 'c_3', method: 'tabs.open', params: {} });
+  socket.receive({ type: 'cmd', id: 'c_4', method: 'page.snapshot', params: {}, timeout_ms: 2000 });
+  await new Promise(resolve => setImmediate(resolve));
+  f.clock.advance(2500);
+  await new Promise(resolve => setImmediate(resolve));
+  const results = Object.fromEntries(socket.sent.filter(message => message.type === 'result').map(message => [message.id, message]));
+  assert.deepEqual(results.c_1, { type: 'result', id: 'c_1', ok: true, result: { tabs: [] } });
+  assert.deepEqual(results.c_2.error, { code: 'TAB_NOT_FOUND', message: 'There is no such tab' });
+  assert.deepEqual(results.c_3.error, { code: 'INTERNAL', message: 'boom' });
+  assert.equal(results.c_4.error.code, 'TIMEOUT');
+  assert.deepEqual(seen[0], { id: 'c_1', method: 'tabs.list', params: { a: 1 }, session: { key: 'e|1|t' }, timeoutMs: 5000 });
+  assert.equal(seen[1].session, null);
+  f.bridge.stop();
+});
+
+test('it pings every 20 s and closes a connection that went silent', () => {
+  const f = bridgeFixture();
+  f.bridge.start();
+  const socket = f.socket();
+  socket.open();
+  socket.receive({ type: 'welcome' });
+  f.clock.advance(PING_MS);
+  assert.deepEqual(socket.sent.filter(message => message.type === 'ping').length, 1);
+  socket.receive({ type: 'pong' });
+  f.clock.advance(PING_MS * 2);
+  assert.equal(socket.sent.filter(message => message.type === 'ping').length, 3);
+  assert.equal(socket.closed, null);
+  f.clock.advance(SILENT_MS + PING_MS);
+  assert.ok(socket.closed, 'a minute without any message: the socket is closed');
+  f.bridge.stop();
+});
+
+test('reconnecting: the delay grows to the limit, resets after a welcome, and a missing engine waits', () => {
+  const f = bridgeFixture();
+  f.bridge.start();
+  const delays = [];
+  for (let i = 0; i < 7; i += 1) {
+    const socket = f.socket();
+    const before = FakeSocket.all.length;
+    socket.open();
+    socket.drop(1006);
+    let waited = 0;
+    while (FakeSocket.all.length === before && waited < 40_000) { f.clock.advance(250); waited += 250; }
+    delays.push(waited);
+  }
+  assert.deepEqual(delays, [1000, 2000, 4000, 8000, 16000, 30000, 30000]);
+  assert.ok(BACKOFF.max === 30000);
+  const socket = f.socket();
+  socket.open();
+  socket.receive({ type: 'welcome' });
+  socket.drop(1006);
+  const before = FakeSocket.all.length;
+  f.clock.advance(1000);
+  assert.equal(FakeSocket.all.length, before + 1, 'the delay is back to the first step after a welcome');
+  f.bridge.stop();
+  // No engine: no socket, the state says so, and it tries again.
+  const g = bridgeFixture({ app: null });
+  g.bridge.start();
+  assert.equal(g.bridge.state().status, 'no-engine');
+  assert.equal(FakeSocket.all.length, 0);
+  fs.writeFileSync(path.join(g.dataHome, 'app.json'), JSON.stringify({ url: 'http://127.0.0.1:3999' }));
+  g.clock.advance(1000);
+  assert.equal(FakeSocket.all.length, 1);
+  g.bridge.stop();
+});
+
+test('close codes: 4401 forgets the token, 4426 stops, 4409 waits longer, stop() ends everything', () => {
+  const f = bridgeFixture();
+  f.bridge.start();
+  f.socket().open();
+  f.socket().drop(CLOSE.UNAUTHORIZED);
+  assert.equal(f.bridge.state().status, 'not-paired');
+  assert.equal(f.tokenStore.load(), null, 'the revoked token is removed from the profile folder');
+  f.clock.advance(60_000);
+  assert.equal(FakeSocket.all.length, 1, 'no new connection without a token');
+  f.bridge.stop();
+
+  const g = bridgeFixture();
+  g.bridge.start();
+  g.socket().open();
+  g.socket().drop(CLOSE.PROTOCOL);
+  assert.equal(g.bridge.state().status, 'unsupported');
+  g.clock.advance(60_000);
+  assert.equal(FakeSocket.all.length, 1);
+  g.bridge.stop();
+
+  const h = bridgeFixture();
+  h.bridge.start();
+  h.socket().open();
+  h.socket().receive({ type: 'welcome' });
+  h.socket().drop(CLOSE.REPLACED);
+  h.clock.advance(4000);
+  assert.equal(FakeSocket.all.length, 1);
+  h.clock.advance(1500);
+  assert.equal(FakeSocket.all.length, 2);
+  h.bridge.stop();
+  assert.equal(h.clock.count(), 0, 'no timer is left after stop()');
+});
+
+test('without a token it waits for the pairing file, trades it, stores the token (0600) and connects', async () => {
+  const calls = [];
+  const f = bridgeFixture({ stored: false, fetchImpl: async (url, init) => { calls.push({ url: String(url), body: JSON.parse(init.body) }); return { ok: true, status: 200, json: async () => ({ token: TOKEN, browser_id: 'br_7', server_name: 'T01' }) }; } });
+  f.bridge.start();
+  assert.equal(f.bridge.state().status, 'not-paired');
+  assert.equal(FakeSocket.all.length, 0);
+  const file = path.join(f.dataHome, pairing.PAIRING_FILE);
+  fs.writeFileSync(file, JSON.stringify({ code: 'ABCD2345', expires_at: new Date(f.clock.now() + 300_000).toISOString(), kind: 'app' }));
+  f.clock.advance(2000);
+  await waitFor(() => FakeSocket.all.length === 1);
+  assert.equal(calls[0].body.code, 'ABCD2345');
+  assert.equal(calls[0].body.kind, 'app');
+  assert.ok(!fs.existsSync(file), 'the pairing file is removed after the trade');
+  assert.equal(modeOf(f.tokenStore.file), 0o600);
+  assert.equal(f.tokenStore.load().token, TOKEN);
+  assert.equal(f.bridge.state().paired, true);
+  f.socket().open();
+  assert.equal(f.socket().sent[0].token, TOKEN);
+  f.bridge.stop();
+});
+
+test('a refused code removes the pairing file, an unreachable engine keeps it, a typed code works and Forget unpairs', async () => {
+  let mode = 'refuse';
+  const f = bridgeFixture({ stored: false, fetchImpl: async () => {
+    if (mode === 'down') throw new Error('ECONNREFUSED');
+    if (mode === 'refuse') return { ok: false, status: 400, json: async () => ({ error: 'PAIR_CODE_INVALID', message: 'No' }) };
+    return { ok: true, status: 200, json: async () => ({ token: TOKEN, browser_id: 'br_7', server_name: 'T01' }) };
+  } });
+  f.bridge.start();
+  const file = path.join(f.dataHome, pairing.PAIRING_FILE);
+  const put = () => fs.writeFileSync(file, JSON.stringify({ code: 'ABCD2345', expires_at: new Date(f.clock.now() + 300_000).toISOString() }));
+  mode = 'refuse';
+  put();
+  assert.equal(await f.bridge.tryPairingFile(), false);
+  assert.ok(!fs.existsSync(file));
+  mode = 'down';
+  put();
+  assert.equal(await f.bridge.tryPairingFile(), false);
+  assert.ok(fs.existsSync(file), 'a network failure keeps the file for the next look');
+  fs.unlinkSync(file);
+  mode = 'refuse';
+  await assert.rejects(f.bridge.pair('ABCD2345'), { code: 'PAIR_CODE_INVALID' });
+  await assert.rejects(f.bridge.pair('nope'), { code: 'PAIR_CODE_INVALID' });
+  assert.equal(f.bridge.state().paired, false);
+  mode = 'ok';
+  assert.deepEqual(await f.bridge.pair('abcd-2345'), { serverName: 'T01' });
+  assert.equal(f.bridge.state().paired, true);
+  f.bridge.unpair();
+  assert.equal(f.bridge.state().status, 'not-paired');
+  assert.equal(f.tokenStore.load(), null);
+  f.bridge.stop();
+});
+
+// ---- bridge-commands.js with a fake tab model ----
+
+function fakeHost() {
+  let nextId = 10;
+  const store = new Map([[1, { id: 1, windowId: 1, url: 'https://person.example/mail', title: 'Mail', active: true }]]);
+  const log = [];
+  const host = {
+    log, store,
+    tabs: () => [...store.values()],
+    tab: id => store.get(id) || null,
+    async open(url, { active }) { const tab = { id: nextId++, windowId: 1, url, title: 'Opened', active }; store.set(tab.id, tab); log.push(['open', url, active]); return tab; },
+    close(id) { log.push(['close', id]); return store.delete(id); },
+    activate(id) { log.push(['activate', id]); },
+    async navigate(id, options) { log.push(['navigate', id, options]); const tab = store.get(id); if (options.url) tab.url = options.url; return tab; },
+    async page(id, name, args) { log.push(['page', id, name, args]); return host.pageAnswers[name] ? host.pageAnswers[name](args) : {}; },
+    pageAnswers: {},
+    async evaluate(id, expression) { log.push(['evaluate', id, expression]); return { value: { token: 'abc', n: 1 }, type: 'object' }; },
+    async screenshot(id) { log.push(['screenshot', id]); return { data_base64: 'AAAA', width: 2, height: 2, format: 'png' }; },
+    async mouse(id, event) { log.push(['mouse', id, event]); },
+    async keys(id, event) { log.push(['keys', id, event]); },
+    reveal(origin) { log.push(['reveal', origin]); return { focused: false }; },
+  };
+  return host;
+}
+
+async function commandsFixture({ approve } = {}) {
+  const host = fakeHost();
+  const activity = [];
+  const shared = await loadShared();
+  const commands = createCommands({ host, shared, approve, onActivity: (id, status) => activity.push([id, status]) });
+  const A = { key: 'eng|1|term-a' };
+  const B = { key: 'eng|2|term-b' };
+  commands.setWelcome({ features: ['session.bind'], ownOrigins: ['http://127.0.0.1:3000'] });
+  const run = (method, params, session = A) => commands.dispatch({ method, params, session });
+  return { host, commands, run, A, B, activity };
+}
+
+test('the command lists: every v1 method of the server is either answered or answers NOT_SUPPORTED_BY_APP', () => {
+  assert.deepEqual([...APP_METHODS].sort(), [...METHODS].sort());
+  for (const method of SUPPORTED) assert.ok(!UNSUPPORTED.includes(method), method);
+});
+
+test('tabs: a session lists its own tabs and sees the person\'s as unmanaged; open, activate, navigate, close', async () => {
+  const f = await commandsFixture();
+  const listed = await f.run('tabs.list', {});
+  assert.deepEqual(listed.tabs, []);
+  assert.deepEqual(listed.unmanaged, [{ tab_id: 1, url: 'https://person.example/mail', title: 'Mail', window_id: 1 }]);
+  const opened = await f.run('tabs.open', { url: 'https://example.com/a' });
+  assert.equal(opened.tab.tab_id, 10);
+  assert.equal(opened.tab.url, 'https://example.com/a');
+  assert.deepEqual(f.host.log.at(-1), ['open', 'https://example.com/a', false]);
+  assert.deepEqual((await f.run('tabs.list', {})).tabs.map(tab => tab.tab_id), [10]);
+  assert.deepEqual((await f.run('tabs.list', {}, f.B)).tabs, [], 'another session sees none of them');
+  assert.equal((await f.run('tabs.activate', {})).tab.tab_id, 10, 'with no tab_id, the session\'s last tab');
+  const moved = await f.run('tabs.navigate', { url: 'https://example.com/b' });
+  assert.equal(moved.tab.url, 'https://example.com/b');
+  assert.deepEqual(f.host.log.at(-1), ['navigate', 10, { url: 'https://example.com/b', action: 'go', wait: 'load' }]);
+  await f.run('tabs.navigate', { action: 'reload', tab_id: 10 });
+  assert.deepEqual(await f.run('tabs.close', { tab_id: 10 }), { closed: true });
+  await assert.rejects(f.run('tabs.close', { tab_id: 10 }), { code: 'TAB_NOT_FOUND' });
+  assert.deepEqual(f.activity.filter(([id]) => id === 10).at(-1), [10, 'idle']);
+});
+
+test('the rules: other sessions and the person\'s tabs are off limits, only http(s) is driven, a command needs a session', async () => {
+  const f = await commandsFixture();
+  await f.run('tabs.open', { url: 'https://example.com/a' });
+  await assert.rejects(f.run('page.snapshot', { tab_id: 10 }, f.B), { code: 'TAB_HANDED_TO_OTHER' });
+  await assert.rejects(f.run('page.snapshot', { tab_id: 1 }), { code: 'TAB_NOT_ALLOWED' });
+  await assert.rejects(f.run('tabs.close', { tab_id: 1 }), { code: 'TAB_NOT_ALLOWED' });
+  await assert.rejects(f.run('page.snapshot', { tab_id: 99 }), { code: 'TAB_NOT_FOUND' });
+  await assert.rejects(f.run('page.snapshot', {}, f.B), { code: 'TAB_NOT_FOUND' });
+  await assert.rejects(f.run('page.snapshot', { tab_id: 'x' }), { code: 'BAD_PARAMS' });
+  await assert.rejects(f.run('tabs.open', { url: 'file:///etc/hosts' }), { code: 'TAB_NOT_SCRIPTABLE' });
+  await assert.rejects(f.run('tabs.open', { url: 'tagent-browser://history' }), { code: 'TAB_NOT_SCRIPTABLE' });
+  await assert.rejects(f.run('tabs.navigate', { url: 'javascript:alert(1)' }), { code: 'TAB_NOT_SCRIPTABLE' });
+  f.host.store.get(10).url = 'tagent-browser://downloads';
+  await assert.rejects(f.run('page.snapshot', { tab_id: 10 }), { code: 'TAB_NOT_SCRIPTABLE' });
+  await assert.rejects(f.run('tabs.open', { url: 'https://x.test', active: 'yes' }), { code: 'BAD_PARAMS' });
+  await assert.rejects(f.commands.dispatch({ method: 'page.snapshot', params: {}, session: null }), { code: 'TAB_NOT_ALLOWED' });
+  assert.deepEqual((await f.commands.dispatch({ method: 'tabs.list', params: {}, session: null })).tabs, [], 'a listing needs no session');
+  await f.run('tabs.open', { url: 'https://example.com/second' });
+  await f.run('tabs.open', { url: 'https://example.com/third' });
+  await f.run('tabs.close', {});
+  await assert.rejects(f.run('page.snapshot', {}), { code: 'TAB_AMBIGUOUS' }, 'several tabs, none used last, and no name');
+});
+
+test('what the app cannot do yet answers NOT_SUPPORTED_BY_APP, and an unknown method UNKNOWN_METHOD', async () => {
+  const f = await commandsFixture();
+  for (const method of UNSUPPORTED) await assert.rejects(f.run(method, {}), error => error.code === 'NOT_SUPPORTED_BY_APP' && error.message.includes(method), method);
+  await f.run('tabs.open', { url: 'https://example.com/a' });
+  await assert.rejects(f.run('tabs.open', { url: 'https://example.com/a', record: {} }), { code: 'NOT_SUPPORTED_BY_APP' });
+  await assert.rejects(f.run('page.screenshot', { full_page: true }), { code: 'NOT_SUPPORTED_BY_APP' });
+  await assert.rejects(f.run('page.snapshot', { diff: true }), { code: 'NOT_SUPPORTED_BY_APP' });
+  await assert.rejects(f.run('input.type', { text: 'x', keys: true }), { code: 'NOT_SUPPORTED_BY_APP' });
+  await assert.rejects(f.run('nope.nope', {}), { code: 'UNKNOWN_METHOD' });
+  await assert.rejects(f.commands.dispatch({ method: 'tabs.list', params: [] }), { code: 'BAD_PARAMS' });
+});
+
+test('reading and acting on an opened tab: snapshot, query, screenshot, click, type, press, scroll, select', async () => {
+  const f = await commandsFixture();
+  await f.run('tabs.open', { url: 'https://example.com/a' });
+  f.host.pageAnswers.snapshot = args => ({ url: 'https://example.com/a', title: 'A', elements: [], echo: args });
+  f.host.pageAnswers.query = () => ({ elements: [] });
+  f.host.pageAnswers.locate = target => (target && target.ref === 'e9' ? { error: { code: 'REF_NOT_FOUND', message: 'gone' } } : { x: 40, y: 50, tag: 'a', name: 'Docs' });
+  f.host.pageAnswers.inspect = () => ({ found: true, tag: 'a', role: 'link', name: 'Docs', link_plain: true, href: 'https://example.com/docs' });
+  f.host.pageAnswers.focus = () => ({ focused: {} });
+  f.host.pageAnswers.select = () => ({ selected: 1 });
+  assert.deepEqual((await f.run('page.snapshot', { mode: 'text', selector: 'main', max_bytes: 500 })).echo, { mode: 'text', selector: 'main', filter: null, maxBytes: 500 });
+  await assert.rejects(f.run('page.snapshot', { mode: 'xml' }), { code: 'BAD_PARAMS' });
+  assert.deepEqual(await f.run('page.query', { selector: 'a', all: true }), { elements: [] });
+  await assert.rejects(f.run('page.query', {}), { code: 'BAD_PARAMS' });
+  const shot = await f.run('page.screenshot', {});
+  assert.equal(shot.format, 'png');
+  assert.deepEqual(await f.run('input.click', { target: { ref: 'e1' }, count: 2, modifiers: ['Shift'] }), { clicked: { ref: 'e1', tag: 'a', name: 'Docs' } });
+  assert.deepEqual(f.host.log.filter(entry => entry[0] === 'mouse').at(-1)[2], { type: 'click', x: 40, y: 50, button: 'left', count: 2, modifiers: ['Shift'] });
+  await assert.rejects(f.run('input.click', { target: { ref: 'e9' } }), { code: 'REF_NOT_FOUND' });
+  await assert.rejects(f.run('input.click', { target: { ref: 'e1' }, button: 'back' }), { code: 'BAD_PARAMS' });
+  await assert.rejects(f.run('input.click', { target: { ref: 'e1' }, modifiers: ['Hyper'] }), { code: 'BAD_PARAMS' });
+  await f.run('input.type', { target: { selector: 'input' }, text: 'hello', submit: false, clear: true });
+  assert.deepEqual(f.host.log.filter(entry => entry[0] === 'keys').at(-1)[2], { text: 'hello' });
+  await assert.rejects(f.run('input.type', { text: 5 }), { code: 'BAD_PARAMS' });
+  await f.run('input.press', { key: 'Tab' });
+  assert.deepEqual(f.host.log.filter(entry => entry[0] === 'keys').at(-1)[2], { key: 'Tab', modifiers: [] });
+  await f.run('input.scroll', { dy: 300 });
+  assert.deepEqual(f.host.log.filter(entry => entry[0] === 'mouse').at(-1)[2], { type: 'wheel', x: 200, y: 200, dx: 0, dy: 300 });
+  await f.run('input.hover', { target: { x: 5, y: 6 } });
+  assert.deepEqual(await f.run('input.select', { target: { selector: 'select' }, values: ['a'] }), { selected: 1 });
+  await assert.rejects(f.run('input.select', { target: { selector: 'select' } }), { code: 'BAD_PARAMS' });
+});
+
+test('risky actions are refused with ACTION_DENIED until the app can ask (item 2.5); an approval hook can allow them', async () => {
+  const f = await commandsFixture();
+  await f.run('tabs.open', { url: 'https://example.com/a' });
+  f.host.pageAnswers.locate = () => ({ x: 1, y: 2, tag: 'button', name: 'Pay now' });
+  f.host.pageAnswers.inspect = () => ({ found: true, tag: 'button', role: 'button', name: 'Pay now', button_like: true });
+  await assert.rejects(f.run('input.click', { target: { ref: 'e1' } }), error => error.code === 'ACTION_DENIED' && /pay/.test(error.message));
+  assert.equal(f.host.log.filter(entry => entry[0] === 'mouse').length, 0, 'nothing was clicked');
+  f.host.pageAnswers.inspect = () => ({ found: true, tag: 'input', role: 'textbox', name: 'Password', secret: true });
+  await assert.rejects(f.run('input.type', { target: { selector: '#p' }, text: 'x' }), { code: 'ACTION_DENIED' });
+  await assert.rejects(f.run('page.eval', { expression: '1+1' }), { code: 'ACTION_DENIED' }, 'a script asks every time');
+  assert.equal(f.host.log.filter(entry => entry[0] === 'evaluate').length, 0);
+  const asked = [];
+  const allowing = await commandsFixture({ approve: async question => { asked.push(question.risk.kind); return { allowed: true }; } });
+  await allowing.run('tabs.open', { url: 'https://example.com/a' });
+  const evaluated = await allowing.run('page.eval', { expression: '({token:"abc"})' });
+  assert.deepEqual(asked, ['script']);
+  assert.equal(evaluated.type, 'object');
+  assert.equal(JSON.stringify(evaluated).includes('"abc"'), false, 'values that look like secrets are redacted before they leave');
+});
+
+test('page scripts: one call is a plain expression of a known function', () => {
+  assert.match(pageCall('snapshot', { mode: 'text' }), /\.snapshot\(\{"mode":"text"\}\)$/);
+  assert.match(pageCall('locate', undefined), /\.locate\(\{\}\)$/);
+  assert.throws(() => pageCall('x.y', {}), /Unknown page function/);
+  assert.throws(() => pageCall('a(); evil', {}), /Unknown page function/);
+  // The injected arguments are data: a selector with quotes stays one JSON string.
+  assert.ok(pageCall('query', { selector: '"); alert(1); ("' }).includes(JSON.stringify('"); alert(1); ("')));
+  new Function(`return ${pageCall('snapshot', {})}`); // parses
+});
+
+// ---- Against a real T-Agent bridge server ----
+
+async function realServer() {
+  const dir = tmp('ta-bridge-real-');
+  const db = memoryDb();
+  const holder = {};
+  const app = express();
+  app.use('/api/browser-ext/pair', createBrowserPairRouter({ bridge: () => holder.bridge, isLocal: () => true }));
+  app.use(express.json());
+  app.use('/api/browser-ext', createBrowserPageRouter({ bridge: () => holder.bridge, localUrl: () => 'http://127.0.0.1:3000', isLocal: () => true }));
+  const env = await bridgeServer({ app, db, bridgeOptions: { pairingDir: dir, engine: () => ({ instance_id: 'eng-test', name: 'T-Test' }), describeSession: () => ({ name: 'Claude', task_title: 'Job', agent: 'claude' }), ownOrigins: () => ['http://127.0.0.1:3000'] } });
+  holder.bridge = env.bridge;
+  fs.writeFileSync(path.join(dir, 'app.json'), JSON.stringify({ url: env.base }));
+  return { ...env, dir };
+}
+
+test('against the real bridge: the pairing file pairs as kind app, the socket connects with the app Origin, commands run, a revoked token ends it', async () => {
+  const server = await realServer();
+  const profile = tmp('ta-bridge-profile-');
+  const host = fakeHost();
+  const shared = await loadShared();
+  const commands = createCommands({ host, shared });
+  const tokenStore = pairing.createTokenStore({ fs, dir: profile });
+  const bridge = createBridge({
+    WebSocketImpl: WebSocket, fs, dataHome: () => server.dir, tokenStore, dispatch: command => commands.dispatch(command), methods: APP_METHODS, features: WIRE_FEATURES,
+    version: '0.0.1', userAgent: 'T-Agent Browser/0.0.1', onWelcome: welcome => commands.setWelcome(welcome),
+  });
+  try {
+    // The engine writes the file (what Settings does when it shows "not paired yet"); the app finds it by itself.
+    const written = server.bridge.createAppPairingFile();
+    assert.equal(written.written, true);
+    assert.equal(modeOf(path.join(server.dir, APP_PAIRING_FILE)), 0o600);
+    bridge.start();
+    await waitFor(() => bridge.state().status === 'online', { timeoutMs: 8000 });
+    assert.ok(!fs.existsSync(path.join(server.dir, APP_PAIRING_FILE)), 'the file is gone after the trade');
+    assert.equal(modeOf(tokenStore.file), 0o600);
+    const listed = server.bridge.list();
+    const entries = Array.isArray(listed) ? listed : listed.browsers;
+    assert.equal(entries.length, 1);
+    assert.equal(entries[0].kind, 'app');
+    assert.equal(entries[0].name, 'T-Agent Browser');
+    assert.equal(JSON.stringify(server.bridge.status()).includes(tokenStore.load().token), false);
+    assert.deepEqual(bridge.welcome().features.includes('session.bind'), true);
+
+    const context = { task_id: 12, terminal_id: 'term-a' };
+    const opened = await server.bridge.command('tabs.open', { url: 'https://example.com/real' }, { context });
+    assert.equal(opened.tab.url, 'https://example.com/real');
+    const mine = await server.bridge.command('tabs.list', {}, { context });
+    assert.equal(mine.tabs.length, 1);
+    const other = await server.bridge.command('tabs.list', {}, { context: { task_id: 13, terminal_id: 'term-b' } });
+    assert.equal(other.tabs.length, 0);
+    assert.deepEqual((await server.bridge.command('tabs.list', {})).tabs, [], 'a command with no session lists none of the session tabs');
+    await assert.rejects(server.bridge.command('net.start', {}, { context }), error => error.code === 'NOT_SUPPORTED_BY_APP');
+    await assert.rejects(server.bridge.command('page.snapshot', { tab_id: 1 }, { context }), error => error.code === 'TAB_NOT_ALLOWED');
+    assert.deepEqual(await server.bridge.command('tabs.close', { tab_id: opened.tab.tab_id }, { context }), { closed: true });
+
+    // A typed code works too, once, with its own row.
+    bridge.unpair();
+    assert.equal(bridge.state().status, 'not-paired');
+    const typed = server.bridge.createPairCode();
+    await assert.rejects(bridge.pair('AAAA2222'), { code: 'PAIR_CODE_INVALID' });
+    await bridge.pair(typed.code);
+    await waitFor(() => bridge.state().status === 'online', { timeoutMs: 8000 });
+    await assert.rejects(bridge.pair(typed.code), { code: 'PAIR_CODE_INVALID' }, 'a code is single use');
+
+    // The person removes the browser in Settings: the engine closes the socket with 4401 and the app is not paired any more.
+    server.bridge.remove(bridge.state().browserId);
+    await waitFor(() => bridge.state().status === 'not-paired', { timeoutMs: 8000 });
+    assert.equal(tokenStore.load(), null);
+  } finally {
+    bridge.stop();
+    await server.close();
+  }
+});
+
+test('against the real bridge: a token of the app is refused on an extension Origin, and the app never sends another Origin', async () => {
+  const server = await realServer();
+  try {
+    const { code } = server.bridge.createPairCode();
+    const paired = await pairing.pairWithCode({ serverUrl: server.base, code });
+    const ws = new WebSocket(server.wsUrl, { headers: { Origin: 'chrome-extension://abcdefghijklmnopabcdefghijklmnop' } });
+    const closed = await new Promise(resolve => { ws.on('open', () => ws.send(JSON.stringify({ type: 'hello', token: paired.token, protocol: 1, methods: [] }))); ws.on('close', code2 => resolve(code2)); });
+    assert.equal(closed, 4401);
+  } finally { await server.close(); }
+});

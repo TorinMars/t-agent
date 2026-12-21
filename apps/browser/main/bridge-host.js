@@ -1,0 +1,235 @@
+'use strict';
+// Item 2.2: the Electron part of the bridge. It puts together the bridge client (bridge.js), the commands (bridge-commands.js), the tabs of this
+// app (the host the commands are written against), the agent-control indicator and the small pairing window.
+// Two layers: createTabHost() adapts the windows of window.js to the host of bridge-commands.js (tested with real windows in
+// test/browser-app-bridge-electron.test.js), and createBridgeHost() is the wiring. "Built: the bridge client (item 2.2)" in
+// docs/design/browser-app-engine-connection.md.
+const fs = require('node:fs');
+const path = require('node:path');
+const { call } = require('./bridge-page');
+const { createBridge } = require('./bridge');
+const { createCommands, loadShared, METHODS, WIRE_FEATURES } = require('./bridge-commands');
+const { createTokenStore, resolveDataHome, readDataHomePreference, PairingError } = require('./pairing');
+
+const SCRIPT_WORLD = 997; // the isolated world of the bridge's page scripts (the extension host uses others)
+const LOAD_WAIT_MS = 15_000;
+const INDICATOR_LINGER_MS = 6_000; // the tab stays marked this long after the agent's last command
+const CHANNELS = Object.freeze({ state: 'bridge:state', pair: 'bridge:pair', unpair: 'bridge:unpair', event: 'bridge:event' });
+
+// The keys of sendInputEvent that differ from the wire's key names.
+const KEY_NAMES = Object.freeze({ ' ': 'Space', Space: 'Space', Spacebar: 'Space', Esc: 'Escape', Del: 'Delete', Return: 'Enter', Left: 'Left', ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Up', ArrowDown: 'Down' });
+const MODIFIER_NAMES = Object.freeze({ Control: 'control', Meta: 'meta', Shift: 'shift', Alt: 'alt' });
+const BUTTONS = new Set(['left', 'right', 'middle']);
+
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+// The host of bridge-commands.js over the windows of window.js. `browser` is the window manager (createBrowser).
+function createTabHost({ browser, wait: pause = wait }) {
+  const shellOf = id => browser.allShells().find(shell => shell.tabs.has(id)) || null;
+  const describe = (shell, tab, activeId) => ({ id: tab.id, windowId: shell.id, url: tab.url, title: tab.title, active: tab.id === activeId });
+  const contentsOf = id => { const shell = shellOf(id); return shell ? shell.tabs.contentsFor(id) : null; };
+  const need = id => { const contents = contentsOf(id); if (!contents) throw Object.assign(new Error('There is no such tab'), { code: 'TAB_NOT_FOUND' }); return contents; };
+
+  // Resolves when the tab's page stopped loading (or after the wait); never rejects.
+  function loaded(contents, ms = LOAD_WAIT_MS) {
+    return new Promise(resolve => {
+      let done = false;
+      const finish = () => { if (done) return; done = true; clearTimeout(timer); contents.removeListener('did-stop-loading', finish); contents.removeListener('destroyed', finish); resolve(); };
+      const timer = setTimeout(finish, ms);
+      contents.once('did-stop-loading', finish);
+      contents.once('destroyed', finish);
+      if (!contents.isLoading()) setTimeout(finish, 50);
+    });
+  }
+  // The tab must be the one in front for input and pictures: a page that is not shown does not paint or take the focus.
+  async function show(id) {
+    const shell = shellOf(id);
+    if (shell && shell.tabs.list().activeId !== id) { shell.tabs.activate(id); await pause(80); }
+  }
+
+  const host = {
+    tabs() {
+      const out = [];
+      for (const shell of browser.allShells()) { const { tabs, activeId } = shell.tabs.list(); for (const tab of tabs) out.push(describe(shell, tab, activeId)); }
+      return out;
+    },
+    tab(id) {
+      const shell = shellOf(id);
+      if (!shell) return null;
+      const { tabs, activeId } = shell.tabs.list();
+      const tab = tabs.find(item => item.id === id);
+      return tab ? describe(shell, tab, activeId) : null;
+    },
+    async open(url, { active = false } = {}) {
+      let shell = browser.frontWindow();
+      if (!shell) shell = browser.openWindow({});
+      const tab = shell.tabs.create(url, { activate: active });
+      if (!tab) throw Object.assign(new Error('This address cannot be opened in a tab'), { code: 'TAB_NOT_SCRIPTABLE' });
+      const contents = shell.tabs.contentsFor(tab.id);
+      if (contents) await loaded(contents);
+      return host.tab(tab.id) || { id: tab.id, windowId: shell.id, url, title: '', active };
+    },
+    close: id => { const shell = shellOf(id); return Boolean(shell) && shell.tabs.close(id); },
+    activate: id => { const shell = shellOf(id); return Boolean(shell) && shell.tabs.activate(id); },
+    async navigate(id, { url, action, wait: waitFor }) {
+      const shell = shellOf(id);
+      const contents = need(id);
+      if (action === 'go') { if (!shell.tabs.navigate(id, url)) throw Object.assign(new Error('This address cannot be opened in a tab'), { code: 'TAB_NOT_SCRIPTABLE' }); }
+      else if (action === 'back') shell.tabs.back(id);
+      else if (action === 'forward') shell.tabs.forward(id);
+      else shell.tabs.reload(id);
+      if (waitFor !== 'none') { await pause(20); await loaded(contents); }
+      return host.tab(id);
+    },
+    async page(id, name, args) {
+      const contents = need(id);
+      const answer = await contents.executeJavaScriptInIsolatedWorld(SCRIPT_WORLD, [{ code: call(name, args) }]);
+      return answer === undefined ? null : answer;
+    },
+    async evaluate(id, expression, { awaitPromise = true } = {}) {
+      const contents = need(id);
+      const code = `(async () => { try { let v = (0, eval)(${JSON.stringify(expression)}); if (${awaitPromise ? 'true' : 'false'}) v = await v; return { ok: true, value: JSON.parse(JSON.stringify(v) ?? 'null'), type: v === null ? 'null' : typeof v }; } catch (error) { return { ok: false, error: String(error && error.message || error) }; } })()`;
+      const answer = await contents.executeJavaScript(code);
+      if (!answer || !answer.ok) throw new Error(answer && answer.error ? answer.error : 'Evaluation failed');
+      return { value: answer.value, type: answer.type };
+    },
+    async screenshot(id) {
+      const contents = need(id);
+      await show(id);
+      const image = await contents.capturePage();
+      const size = image.getSize();
+      return { data_base64: image.toPNG().toString('base64'), width: size.width, height: size.height, format: 'png' };
+    },
+    async mouse(id, event) {
+      const contents = need(id);
+      await show(id);
+      const zoom = contents.getZoomFactor ? contents.getZoomFactor() : 1;
+      const x = Math.round(event.x * zoom);
+      const y = Math.round(event.y * zoom);
+      const modifiers = (event.modifiers || []).map(name => MODIFIER_NAMES[name]).filter(Boolean);
+      if (event.type === 'move') { contents.sendInputEvent({ type: 'mouseMove', x, y, modifiers }); return; }
+      if (event.type === 'wheel') { contents.sendInputEvent({ type: 'mouseWheel', x, y, deltaX: -event.dx, deltaY: -event.dy, modifiers }); return; }
+      const button = BUTTONS.has(event.button) ? event.button : 'left';
+      contents.sendInputEvent({ type: 'mouseMove', x, y, modifiers });
+      for (let n = 1; n <= (event.count || 1); n += 1) {
+        contents.sendInputEvent({ type: 'mouseDown', x, y, button, clickCount: n, modifiers });
+        contents.sendInputEvent({ type: 'mouseUp', x, y, button, clickCount: n, modifiers });
+      }
+    },
+    async keys(id, { text, key, modifiers = [] }) {
+      const contents = need(id);
+      await show(id);
+      if (typeof text === 'string') { await contents.insertText(text); return; }
+      const names = modifiers.map(name => MODIFIER_NAMES[name]).filter(Boolean);
+      const keyCode = KEY_NAMES[key] || key;
+      contents.sendInputEvent({ type: 'keyDown', keyCode, modifiers: names });
+      if (key.length === 1 && !names.includes('control') && !names.includes('meta')) contents.sendInputEvent({ type: 'char', keyCode: key, modifiers: names });
+      contents.sendInputEvent({ type: 'keyUp', keyCode, modifiers: names });
+    },
+    reveal(origin) {
+      const found = host.tabs().filter(tab => { try { return new URL(tab.url).origin === origin; } catch { return false; } });
+      if (!found.length) return { focused: false };
+      const chosen = found.find(tab => tab.active) || found[found.length - 1];
+      host.activate(chosen.id);
+      const shell = shellOf(chosen.id);
+      if (shell && !shell.win.isDestroyed()) shell.win.show();
+      return { focused: true, tab_id: chosen.id };
+    },
+  };
+  return host;
+}
+
+// createBridgeHost({ electron, browser, userData, headless, env })
+//   Returns { start, stop, state, openPairing, menuHandlers }. The bridge stays off in a test run (TAGENT_BROWSER_USER_DATA is set, or --self-test)
+//   unless TAGENT_BROWSER_BRIDGE=1, so a test never reads the pairing file of the person's own T-Agent.
+function createBridgeHost({ electron, browser, userData, headless = false, env = process.env, version = null, execFile = null }) {
+  const { app, BrowserWindow, ipcMain } = electron;
+  const enabled = env.TAGENT_BROWSER_BRIDGE === '1' || (env.TAGENT_BROWSER_BRIDGE !== '0' && !env.TAGENT_BROWSER_USER_DATA && !process.argv.includes('--self-test'));
+  let preference = null;
+  if (enabled && process.platform === 'darwin') {
+    const run = execFile || ((file, args) => require('node:child_process').execFileSync(file, args, { encoding: 'utf8', timeout: 2000, stdio: ['ignore', 'pipe', 'ignore'] }));
+    preference = readDataHomePreference(run);
+  }
+  const dataHome = () => resolveDataHome({ env, preference });
+  const tabHost = createTabHost({ browser });
+
+  // The indicator: a tab is marked while a command works in it and a few seconds after.
+  const lingering = new Map();
+  const mark = (id, on) => { const shell = browser.allShells().find(each => each.tabs.has(id)); if (shell) shell.tabs.setAgent(id, on); };
+  function onActivity(id, status) {
+    clearTimeout(lingering.get(id));
+    if (status === 'working') { mark(id, true); lingering.delete(id); return; }
+    const timer = setTimeout(() => { lingering.delete(id); mark(id, false); }, INDICATOR_LINGER_MS);
+    if (timer.unref) timer.unref();
+    lingering.set(id, timer);
+  }
+  const unmarkAll = () => { for (const [id, timer] of lingering) { clearTimeout(timer); mark(id, false); } lingering.clear(); };
+
+  let commands = null;
+  let bridge = null;
+  let pairingWindow = null;
+  let ready = null;
+
+  const publicState = () => {
+    const state = bridge ? bridge.state() : { status: 'off', paired: false, serverName: '', error: '' };
+    return { status: state.status, paired: state.paired, serverName: state.serverName, error: state.error, enabled };
+  };
+  const tellWindow = () => {
+    if (pairingWindow && !pairingWindow.isDestroyed()) pairingWindow.webContents.send(CHANNELS.event, publicState());
+  };
+
+  function start() {
+    if (!enabled || bridge) return;
+    ready = loadShared().then(shared => {
+      commands = createCommands({ host: tabHost, shared, onActivity });
+    });
+    bridge = createBridge({
+      fs,
+      dataHome,
+      tokenStore: createTokenStore({ fs, dir: userData }),
+      dispatch: async command => { await ready; return commands.dispatch(command); },
+      methods: METHODS,
+      features: WIRE_FEATURES,
+      name: 'T-Agent Browser',
+      version: version || app.getVersion(),
+      userAgent: `T-Agent Browser/${version || app.getVersion()} Electron/${process.versions.electron}`,
+      onState: state => { if (state.status !== 'online') unmarkAll(); tellWindow(); },
+      onWelcome: welcome => { if (commands) commands.setWelcome(welcome); else ready.then(() => commands.setWelcome(welcome)); },
+    });
+    bridge.start();
+  }
+  function stop() { if (bridge) bridge.stop(); unmarkAll(); }
+
+  // The channels of the pairing window: only that window may use them.
+  const fromPairingWindow = event => pairingWindow && !pairingWindow.isDestroyed() && event.sender === pairingWindow.webContents && event.senderFrame === event.sender.mainFrame;
+  ipcMain.handle(CHANNELS.state, event => { if (!fromPairingWindow(event)) throw new Error('Not allowed'); return publicState(); });
+  ipcMain.handle(CHANNELS.pair, async (event, code) => {
+    if (!fromPairingWindow(event)) throw new Error('Not allowed');
+    if (!bridge) return { ok: false, code: 'BRIDGE_OFF', message: 'The connection to T-Agent is switched off in this run' };
+    try { const done = await bridge.pair(String(code == null ? '' : code).slice(0, 40)); return { ok: true, serverName: done.serverName }; } catch (error) {
+      const known = error instanceof PairingError;
+      return { ok: false, code: known ? error.code : 'PAIRING_FAILED', message: known ? error.message : 'Pairing failed' };
+    }
+  });
+  ipcMain.handle(CHANNELS.unpair, event => { if (!fromPairingWindow(event)) throw new Error('Not allowed'); if (bridge) bridge.unpair(); return publicState(); });
+
+  // The small window: the state, a field for the code ("Enter this code in T-Agent Browser when it asks to pair" of Settings), and Forget.
+  function openPairing() {
+    if (pairingWindow && !pairingWindow.isDestroyed()) { pairingWindow.show(); pairingWindow.focus(); return pairingWindow; }
+    pairingWindow = new BrowserWindow({
+      width: 420, height: 380, resizable: false, minimizable: false, maximizable: false, fullscreenable: false, show: !headless,
+      title: 'T-Agent connection', backgroundColor: '#121212',
+      webPreferences: { preload: path.join(__dirname, 'pairing-preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false },
+    });
+    pairingWindow.removeMenu?.();
+    pairingWindow.webContents.on('will-navigate', event => event.preventDefault());
+    pairingWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    pairingWindow.on('closed', () => { pairingWindow = null; });
+    pairingWindow.loadFile(path.join(__dirname, '..', 'ui', 'pairing.html'));
+    return pairingWindow;
+  }
+
+  return { enabled, start, stop, state: publicState, openPairing, menuHandlers: { openPairing: () => { openPairing(); } }, tabHost, CHANNELS };
+}
+
+module.exports = { createTabHost, createBridgeHost, CHANNELS, SCRIPT_WORLD, INDICATOR_LINGER_MS };

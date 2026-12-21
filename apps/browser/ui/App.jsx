@@ -11,7 +11,7 @@ export const STRIP_HEIGHT = 40;
 export const TOOLBAR_HEIGHT = 40;
 export const BOOKMARKS_HEIGHT = 32;
 
-const EVENTS = ['created', 'closed', 'activated', 'title', 'url', 'loading', 'favicon', 'moved'];
+const EVENTS = ['created', 'closed', 'activated', 'title', 'url', 'loading', 'favicon', 'moved', 'agent'];
 
 export function App({ api }) {
   const [state, dispatch] = useReducer((current, action) => reduce(current, action.name, action.payload), EMPTY);

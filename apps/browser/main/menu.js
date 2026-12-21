@@ -14,7 +14,7 @@ const ACTIONS = Object.freeze([
   'openSettings', 'find', 'findNext', 'findPrevious',
   'reload', 'forceReload', 'stop', 'actualSize', 'zoomIn', 'zoomOut', 'devTools',
   'back', 'forward', 'home', 'bookmarkThisPage', 'toggleBookmarksBar', 'openHistory', 'openDownloads', 'openBookmarks',
-  'selectNextTab', 'selectPreviousTab', 'selectTab', 'selectLastTab', 'openExtensions', 'help',
+  'selectNextTab', 'selectPreviousTab', 'selectTab', 'selectLastTab', 'openExtensions', 'openPairing', 'help',
 ]);
 
 // Items that keep a second shortcut: Electron gives an item one accelerator, so the second one is a hidden twin (macOS runs a hidden item's
@@ -126,6 +126,7 @@ function buildTemplate({ appName = 'T-Agent Browser' } = {}) {
         { id: 'downloads', label: 'Downloads', accelerator: 'CmdOrCtrl+Shift+J', action: 'openDownloads' }, // item 1.5: tagent-browser://downloads
         sep('sepWindowExtensions'),
         { id: 'extensions', label: 'Extensions', action: 'openExtensions' }, // Chrome puts Extensions in the Window menu; the page is extensions.js (item E.1)
+        { id: 'pairing', label: 'T-Agent Connection\u2026', action: 'openPairing' }, // item 2.2: pair with T-Agent, its state (bridge-host.js)
         sep('sepWindowFront'),
         { id: 'front', label: 'Bring All to Front', role: 'front' },
       ],
@@ -238,6 +239,7 @@ function createDispatcher({ current, zoom, openWindow = () => {}, handlers = {} 
     selectTab: onWindow((shell, index) => selectByIndex(shell, index)),
     selectLastTab: onWindow(shell => selectByIndex(shell, shell.tabs.list().tabs.length - 1)),
     openExtensions: () => {}, // replaced by the extension host (extensions.js, item E.1) through `handlers`
+    openPairing: () => {}, // replaced by the bridge host (bridge-host.js, item 2.2) through `handlers`
     help: () => {}, // a placeholder until there is a help page
   };
   Object.assign(table, handlers);

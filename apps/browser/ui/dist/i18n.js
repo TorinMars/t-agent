@@ -5021,6 +5021,7 @@ I18n.add({
   "Stop loading": "\u505c\u6b62\u52a0\u8f7d",
   "Close tab": "\u5173\u95ed\u6807\u7b7e\u9875",
   "New tab": "\u65b0\u6807\u7b7e\u9875",
+  "An agent session is working in this tab": "\u6709 Agent \u4f1a\u8bdd\u6b63\u5728\u8fd9\u4e2a\u6807\u7b7e\u9875\u4e2d\u5de5\u4f5c",
   "New Tab": "\u65b0\u6807\u7b7e\u9875",
   "Search or enter address": "\u641c\u7d22\u6216\u8f93\u5165\u7f51\u5740",
   "Find in page": "\u5728\u9875\u9762\u4e2d\u67e5\u627e",

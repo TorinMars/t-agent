@@ -84,6 +84,7 @@ export function TabStrip({ api, state, height }) {
               ...(mark && { boxShadow: `inset ${mark === 'left' ? '' : '-'}2px 0 0 ${theme.palette.primary.main}` }),
             })}
           >
+            {tab.agent && <Box component="span" className="agent-dot" role="img" aria-label="An agent session is working in this tab" title="An agent session is working in this tab" sx={{ width: 8, height: 8, flex: 'none', borderRadius: '50%', bgcolor: 'secondary.main' }} />}
             <Favicon tab={tab} />
             <Box component="span" className="title" sx={{ flex: 1, minWidth: 0, overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{tabTitle(tab)}</Box>
             <IconButton

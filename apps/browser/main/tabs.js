@@ -44,6 +44,7 @@ function createTabs({ win, session, topInset, emit, onEmpty, allocateId, windowI
   const views = new Map(); // tab id -> WebContentsView
   const unwires = new Map(); // tab id -> a function that removes the listeners wire() put on the tab's contents
   const pending = new Set(); // ids of restored tabs whose page is not loaded yet (it loads when the tab is first shown)
+  const agentTabs = new Set(); // item 2.2: ids of tabs an agent session is working in now (the strip marks them; the flag is not saved)
   let destroyed = false;
   let covered = false; // item 1.5: the address suggestions are open, so the page in front is hidden and the UI beneath shows the list
 
@@ -214,6 +215,7 @@ function createTabs({ win, session, topInset, emit, onEmpty, allocateId, windowI
     const view = views.get(id);
     views.delete(id);
     pending.delete(id);
+    agentTabs.delete(id);
     unwires.delete(id);
     if (!view) return;
     if (!win.isDestroyed()) win.contentView.removeChildView(view);
@@ -257,6 +259,7 @@ function createTabs({ win, session, topInset, emit, onEmpty, allocateId, windowI
     views.delete(id);
     unwires.delete(id);
     pending.delete(id);
+    agentTabs.delete(id);
     if (!win.isDestroyed()) win.contentView.removeChildView(view);
     afterRemoval(id, result, { moved: true });
     return { tab: result.closed, view, pending: wasPending };
@@ -329,7 +332,14 @@ function createTabs({ win, session, topInset, emit, onEmpty, allocateId, windowI
     move,
     release,
     adopt,
-    list: () => ({ ...model.snapshot(), windowId }),
+    list: () => { const snapshot = model.snapshot(); return { ...snapshot, tabs: snapshot.tabs.map(tab => (agentTabs.has(tab.id) ? { ...tab, agent: true } : tab)), windowId }; },
+    // Item 2.2 (bridge-host.js): marks or unmarks the tab an agent session is working in.
+    setAgent(id, on) {
+      if (!model.has(id) || agentTabs.has(id) === (on === true)) return false;
+      if (on === true) agentTabs.add(id); else agentTabs.delete(id);
+      emit(EVENTS.agent, { id, agent: on === true });
+      return true;
+    },
     has: id => model.has(id),
     count: () => model.tabs.length,
     sessionState,

@@ -21,6 +21,8 @@ function collectCodes() {
     for (const group of all(text, /e\.message\.match\(\/\(([A-Z_|]+)\)/g)) for (const code of group.split('|')) codes.add(code);
   }
   // The server: BridgeError / RecordingError codes, `error: 'CODE'` answers, the relay's TCLI_ codes, the filter errors, tcli's own.
+  // T-Agent Browser (item 2.2): the app's commands fail('CODE', ...) like the extension's.
+  for (const code of all(read('apps/browser/main/bridge-commands.js'), /\bfail\('([A-Z][A-Z0-9_]+)'/g)) codes.add(code);
   for (const file of ['services/browser-bridge.js', 'services/browser-recordings.js', 'routes/browser-ext.js', 'lib/browser-recording-query.js', 'scripts/tcli.js', 'scripts/tcli-browser.js', 'scripts/tcli-browser-records.js',
     'routes/browser-workflows.js', 'scripts/tcli-browser-workflows.js', 'lib/browser-workflow-schema.js', 'lib/browser-workflow-run.js', 'lib/browser-workflow-locate.js', 'services/browser-workflows.js']) {
     const text = read(file);

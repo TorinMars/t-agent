@@ -4656,6 +4656,7 @@ I18n.add({
   "Stop loading": "停止加载",
   "Close tab": "关闭标签页",
   "New tab": "新标签页",
+  "An agent session is working in this tab": "有 Agent 会话正在这个标签页中工作",
   "New Tab": "新标签页",
   "Search or enter address": "搜索或输入网址",
   "Find in page": "在页面中查找",

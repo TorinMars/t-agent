@@ -20,6 +20,9 @@ test('the tab reducer follows the events of the tab surface', async () => {
   assert.deepEqual(activeTab(state), tab(3, { title: 'Three', url: 'https://a.test/', canGoBack: true, loading: true, favicon: 'data:x' }));
   state = reduce(state, 'moved', { id: 3, index: 0 });
   assert.deepEqual(state.order, [3, 1, 2]);
+  // Item 2.2: the agent-control mark of a tab.
+  assert.equal(reduce(state, 'agent', { id: 3, agent: true }).tabs[3].agent, true);
+  assert.equal(reduce(reduce(state, 'agent', { id: 3, agent: true }), 'agent', { id: 3, agent: false }).tabs[3].agent, false);
   state = reduce(state, 'closed', { id: 3 });
   assert.deepEqual(state.order, [1, 2]);
   assert.equal(state.activeId, null, 'the main process says which tab comes next');

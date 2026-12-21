@@ -30,6 +30,7 @@ const DEV_ONLY_SCRIPTS = [
   /^browser-test-wait\.cjs$/, // the waits of the real-browser tests
   /^h5-shell-test-script\.cjs$/, // serves the page bundles to the browser tests
   /^build-page-bundles\.js$/, // builds public/js/h5-shell.js and public/js/chunks
+  /^build-browser-ui\.js$/, // builds apps/browser/ui/dist, which is committed like the page bundles
 ];
 const CODE = /\.(?:c|m)?js$/;
 

@@ -859,4 +859,49 @@
         <item quantity="one">%1$d node call</item>
         <item quantity="other">%1$d node calls</item>
     </plurals>
+    <!-- Remote ADB (docs/design/android-remote-adb.md) -->
+    <string name="settings_remote_adb">Remote ADB</string>
+    <string name="adb_line_off">Off</string>
+    <string name="adb_line_waiting">On · waiting for Wireless debugging</string>
+    <string name="adb_line_on">On</string>
+    <string name="adb_intro">Use adb on this phone from a computer over the internet, with no extra app. This phone forwards the adb connection of Wireless debugging to the main engine, and a computer runs adb through the engine. Turn on Wireless debugging in Developer options first.</string>
+    <string name="adb_switch">Forward adb to the engine</string>
+    <string name="adb_switch_detail">Off by default. The engine listens on 127.0.0.1 only, and adb’s own pairing keys still apply.</string>
+    <string name="adb_no_engine">No engine is paired yet.</string>
+    <string name="adb_auto_off">Turn off after</string>
+    <string name="adb_auto_30m">30 minutes</string>
+    <string name="adb_auto_1h">1 hour</string>
+    <string name="adb_auto_4h">4 hours</string>
+    <string name="adb_auto_never">Never</string>
+    <string name="adb_off_at">Turns off at %1$s</string>
+    <string name="adb_section_state">State</string>
+    <string name="adb_debugging">Wireless debugging</string>
+    <string name="adb_debugging_idle">Not looked for while forwarding is off</string>
+    <string name="adb_debugging_found">On, port %1$d</string>
+    <string name="adb_debugging_missing">Not found. Turn it on in Developer options, and connect to a Wi-Fi network.</string>
+    <string name="adb_open_developer">Open Developer options</string>
+    <string name="adb_open">Open</string>
+    <string name="adb_pairing">Pairing</string>
+    <string name="adb_pairing_open">The pairing code dialog is open, port %1$d</string>
+    <string name="adb_pairing_closed">Closed. To pair a computer, open “Pair device with pairing code” in Wireless debugging.</string>
+    <string name="adb_engine">Engine</string>
+    <string name="adb_engine_idle">Not connected</string>
+    <string name="adb_engine_connected">Connected to %1$s</string>
+    <string name="adb_engine_connecting">Connecting to %1$s…</string>
+    <string name="adb_engine_unreachable">Can’t reach %1$s. Trying again.</string>
+    <string name="adb_engine_not_main">%1$s is not the main engine. Remote ADB works with the main engine only.</string>
+    <string name="adb_engine_refused">%1$s refused the connection. Sign in again, or update the engine.</string>
+    <string name="adb_connections">Active adb connections</string>
+    <string name="adb_connections_value">%1$d</string>
+    <string name="adb_section_commands">On the computer</string>
+    <string name="adb_commands_note">Run these in a terminal on the computer. Pair once for each computer, then connect. Tap a command to copy it. On another computer linked to T-Agent, run tcli adb pair and tcli adb connect there.</string>
+    <string name="adb_cmd_pair" translatable="false">adb pair %1$s:%2$d &lt;code&gt;</string>
+    <string name="adb_cmd_connect" translatable="false">adb connect %1$s:%2$d</string>
+    <string name="adb_cmd_pair_title">Pair (once for each computer)</string>
+    <string name="adb_cmd_connect_title">Connect</string>
+    <string name="adb_cmd_waiting">Shown when the phone is connected to the engine.</string>
+    <string name="adb_notification_title">Remote ADB</string>
+    <string name="adb_notification_on">Forwarding adb to the engine</string>
+    <string name="notify_with_adb_on">Remote ADB on</string>
+    <string name="notify_turn_off_adb">Turn off Remote ADB</string>
 </resources>

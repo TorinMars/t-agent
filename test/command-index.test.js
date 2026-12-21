@@ -49,16 +49,18 @@ test('inside the Android app the four Android-only apps are listed, open a nativ
   const { appRows, searchCommands, actionOf, emptyState } = await load('command-index.mjs');
   const { menuItems, tilesOf } = await load('all-apps-model.mjs');
   const web = appRows(null);
-  assert.deepEqual(web.map(app => app.id).filter(id => ['music', 'vpn', 'skip-ads', 'floating-ball'].includes(id)), [], 'a browser lists none of them (hidden, not off)');
+  assert.deepEqual(web.map(app => app.id).filter(id => ['music', 'vpn', 'skip-ads', 'floating-ball', 'remote-adb'].includes(id)), [], 'a browser lists none of them (hidden, not off)');
   const rows = appRows(null, { android: true });
-  assert.deepEqual(rows.map(app => app.id), [...web.map(app => app.id), 'music', 'vpn', 'skip-ads', 'floating-ball'], 'the page\'s own apps first, then the native ones, in the registry order');
+  assert.deepEqual(rows.map(app => app.id), [...web.map(app => app.id), 'music', 'vpn', 'skip-ads', 'floating-ball', 'remote-adb'], 'the page\'s own apps first, then the native ones, in the registry order');
   const native = rows.filter(app => app.opens === 'native');
-  assert.deepEqual(native.map(app => app.id), ['music', 'vpn', 'skip-ads', 'floating-ball']);
+  assert.deepEqual(native.map(app => app.id), ['music', 'vpn', 'skip-ads', 'floating-ball', 'remote-adb']);
   for (const app of native) {
-    assert.deepEqual([app.on, app.pinnable, app.canDisable, app.settingsId, app.settingsAt], [true, false, true, null, null], app.id);
-    assert.deepEqual(menuItems(app).map(item => item.id), ['open', 'off'], `${app.id}: Open and Turn off, no pin and no settings page`);
+    // Remote ADB is off until the person turns it on ("The gate for new features" in docs/design/apps-and-navigation.md); the others are on.
+    const startsOn = app.id !== 'remote-adb';
+    assert.deepEqual([app.on, app.pinnable, app.canDisable, app.settingsId, app.settingsAt], [startsOn, false, true, null, null], app.id);
+    assert.deepEqual(menuItems({ ...app, on: true }).map(item => item.id), ['open', 'off'], `${app.id}: Open and Turn off, no pin and no settings page`);
     assert.deepEqual(menuItems({ ...app, on: false }).map(item => item.id), ['on']);
-    assert.deepEqual(actionOf({ kind: 'app', id: app.id, off: false, opens: app.opens, settingsId: app.settingsId }), { type: 'app', id: app.id, turnOn: false, opens: 'native', settingsId: null });
+    assert.deepEqual(actionOf({ kind: 'app', id: app.id, off: !startsOn, opens: app.opens, settingsId: app.settingsId }), { type: 'app', id: app.id, turnOn: !startsOn, opens: 'native', settingsId: null });
   }
   // The answer of the server lists them with their own on state: an app turned off is in "Turned off" of the search and in Add apps, the native feature itself keeps working.
   const data = { apps: [{ id: 'vpn', on: false, pinnable: false, can_disable: true }, { id: 'music', on: true }] };

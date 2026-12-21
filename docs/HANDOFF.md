@@ -14,6 +14,13 @@ For the Claude / developer taking over: read `AGENTS.md` (development and releas
   - What is not verified on a real device is named under "NOT verified" in each section.
 - Archive: `docs/HANDOFF-archive.md` holds the older sections word for word (older Android floating ball, VPN, battery and notification work, the browser extension, removed backends, the MUI page round of 2026-11 and the first notes of 2026-10).
 
+## Remote ADB (2026-12-21, branch `feat/remote-adb`, not merged or released)
+
+- What: a computer uses `adb` on the Android phone over the internet with no extra app. The app forwards the phone's Wireless debugging to the main engine over one WebSocket; the engine listens on 127.0.0.1 (15555 connect, 15556 pairing); another linked engine reaches it through `tcli adb connect`. The design is `docs/design/android-remote-adb.md`.
+- Done and tested: the frames and streams with credit (`lib/remote-adb-frames.js`, `services/remote-adb.js`, `core/AdbFrames.kt`, `core/AdbForward.kt`), the engine routes and upgrades (`routes/remote-adb.js`, `server.js`), the relay for other engines, `tcli adb`, the registry entry (off by default), the app's service and screen, and the shared ongoing row. Tests: `test/remote-adb.test.js` and the Kotlin tests `Adb*Test.kt`, `WsClientTest.kt`, `OngoingRowTest.kt`.
+- NOT verified: anything with a real phone: the NSD discovery of `_adb-tls-connect._tcp` and `_adb-tls-pairing._tcp` (the resolve call may behave differently per maker), a real `adb pair` and `adb connect` through the engine, the foreground service on Android 14 and later, the row next to the VPN, the layout of the screen, the relay over a real service-link tunnel (the tests use fake sockets and loopback only).
+- Pitfall to watch: the system's pairing dialog gives a new port each time; the app sends it as soon as NSD reports it, and a stream of the old port ends.
+
 ## Multi-column view removed (2026-12-14, branch `refactor/columns-1`, step 1 of 3)
 
 - Why: the owner, 2026-12-14: "drop the multi-column view, it's no longer needed". Done in three steps, each its own release. The plan with line numbers is the read-only analysis of 2026-12-14 (the files list and the removal map); the steps below say where it differs.

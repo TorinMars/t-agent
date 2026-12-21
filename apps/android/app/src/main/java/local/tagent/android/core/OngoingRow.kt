@@ -27,6 +27,13 @@ data class RowLine(val kind: Kind, val args: List<String> = emptyList()) {
         /** The text under the connection's title (both run): "VPN starting…", "VPN on". */
         WITH_VPN_STARTING,
         WITH_VPN_ON,
+
+        /** "Remote ADB": the title while only Remote ADB runs ("Remote ADB" in docs/design/android-remote-adb.md), and its text under it. */
+        ADB_TITLE,
+        ADB_ON,
+
+        /** The text under the connection's title when Remote ADB runs next to it and the VPN does not. */
+        WITH_ADB_ON,
     }
 }
 
@@ -40,6 +47,9 @@ enum class RowAction {
 
     /** "Notification settings": the connection's button next to "Turn off VPN" (it opens App settings, as "Turn off" does). */
     NOTIFICATION_SETTINGS,
+
+    /** "Turn off Remote ADB": stops the forwarding at once. */
+    TURN_OFF_ADB,
 }
 
 /** What a tap on the row opens. */
@@ -49,6 +59,9 @@ enum class RowTap {
 
     /** The VPN screen. */
     VPN_SCREEN,
+
+    /** The Remote ADB screen. */
+    ADB_SCREEN,
 }
 
 data class OngoingRow(val title: RowLine, val text: RowLine?, val actions: List<RowAction>, val tap: RowTap)
@@ -78,8 +91,17 @@ object OngoingRows {
      * - The connection alone: its state as the title ("T-Agent connected to T01"), no text, "Turn off", a tap opens the app.
      * - The VPN alone: "T-Agent VPN", the text starting or on, "Turn off VPN", a tap opens the VPN screen.
      * - Both: the connection's title, the VPN as the text ("VPN starting…", "VPN on"), "Turn off VPN" and "Notification settings", a tap opens the app.
+     * - Remote ADB ([adb]) on top of those: alone it is its own row ("Remote ADB", "Forwarding adb to the engine", "Turn off Remote ADB", a tap opens its screen);
+     *   next to the others it adds the button "Turn off Remote ADB", and says "Remote ADB on" as the text when nothing else is.
      */
-    fun of(connection: NotifyConnection, engineName: String, vpn: VpnPhase): OngoingRow? {
+    fun of(connection: NotifyConnection, engineName: String, vpn: VpnPhase, adb: Boolean = false): OngoingRow? {
+        val base = withoutAdb(connection, engineName, vpn)
+        if (!adb) return base
+        if (base == null) return OngoingRow(RowLine(RowLine.Kind.ADB_TITLE), RowLine(RowLine.Kind.ADB_ON), listOf(RowAction.TURN_OFF_ADB), RowTap.ADB_SCREEN)
+        return base.copy(text = base.text ?: RowLine(RowLine.Kind.WITH_ADB_ON), actions = base.actions + RowAction.TURN_OFF_ADB)
+    }
+
+    private fun withoutAdb(connection: NotifyConnection, engineName: String, vpn: VpnPhase): OngoingRow? {
         val title = connectionLine(connection, engineName)
         return when {
             title == null && vpn == VpnPhase.OFF -> null

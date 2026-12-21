@@ -87,6 +87,7 @@ class SettingsActivity : SettingsScreen() {
                 SettingsItem.VPN -> R.string.settings_vpn to R.drawable.ic_vpn_tile
                 SettingsItem.SKIP_ADS -> R.string.settings_skip_ads to R.drawable.ic_settings_skip
                 SettingsItem.FLOAT_BALL -> R.string.settings_float_ball to R.drawable.ic_ball_normal
+                SettingsItem.REMOTE_ADB -> R.string.settings_remote_adb to R.drawable.ic_settings_remote_adb
                 SettingsItem.MUSIC -> R.string.settings_music to R.drawable.ic_music_note
                 SettingsItem.NOTIFICATIONS -> R.string.settings_notifications to R.drawable.ic_settings_notifications
                 SettingsItem.ACCOUNT -> R.string.settings_account to R.drawable.ic_settings_account
@@ -103,6 +104,7 @@ class SettingsActivity : SettingsScreen() {
             SettingsItem.VPN -> startActivity(Intent(this, VpnActivity::class.java).putExtra(VpnActivity.EXTRA_BASE, engineBase()))
             SettingsItem.SKIP_ADS -> startActivity(forward(SkipAdsActivity::class.java))
             SettingsItem.FLOAT_BALL -> startActivity(forward(FloatBallActivity::class.java))
+            SettingsItem.REMOTE_ADB -> startActivity(forward(AdbActivity::class.java))
             SettingsItem.MUSIC -> {
                 // The person is past the main screen's lock: T-Music's screens do not ask again ("Entry points" in docs/design/android-music.md).
                 MusicLock.markUnlocked()
@@ -172,6 +174,8 @@ class SettingsActivity : SettingsScreen() {
             lockOn = store.lockEnabled,
             version = BuildConfig.VERSION_NAME,
             updateReady = Updater.get(this).ready,
+            adbOn = AdbRuntime.wanted(this),
+            adbDebuggingFound = AdbRuntime.ports.connect != null,
             music = music,
             musicDetail = playing?.title ?: songs?.let { MusicLibrary.filter(it, showShort).size.toString() }.orEmpty(),
         )
@@ -192,6 +196,9 @@ class SettingsActivity : SettingsScreen() {
             SummaryKey.BALL_SHOWN -> getString(R.string.settings_ball_line_shown)
             SummaryKey.BALL_HIDDEN -> getString(R.string.settings_ball_line_hidden)
             SummaryKey.BALL_OFF -> getString(R.string.settings_skip_state_off)
+            SummaryKey.ADB_OFF -> getString(R.string.adb_line_off)
+            SummaryKey.ADB_WAITING -> getString(R.string.adb_line_waiting)
+            SummaryKey.ADB_ON -> getString(R.string.adb_line_on)
             SummaryKey.MUSIC_NOT_ALLOWED -> getString(R.string.settings_music_not_allowed)
             SummaryKey.MUSIC_SONGS -> arg(0).toIntOrNull()?.let { resources.getQuantityString(R.plurals.music_songs, it, it) } ?: getString(R.string.settings_music_line)
             SummaryKey.MUSIC_PLAYING -> getString(R.string.settings_music_playing, arg(0))

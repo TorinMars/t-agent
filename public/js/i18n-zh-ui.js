@@ -4403,6 +4403,8 @@ I18n.add({
   "A VPN profile on this phone": "这部手机上的 VPN 配置",
   "Skip ads": "跳过广告",
   "Skips the opening ads of other apps": "跳过其他应用的开屏广告",
+  "Remote ADB": "远程 ADB",
+  "Use adb on this phone from a computer over the internet": "让电脑通过互联网对这部手机使用 adb",
   "Floating ball": "悬浮球",
   "A ball over other apps for quick actions": "浮在其他应用上方的快捷操作球",
   // The Needs you sheet (scripts/h5-shell/NeedsSheet.jsx, NeedsList.jsx, needs-sheet-state.mjs)

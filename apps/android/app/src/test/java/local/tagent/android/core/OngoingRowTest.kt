@@ -94,4 +94,24 @@ class OngoingRowTest {
         assertEquals(VpnPhase.STARTING, OngoingRows.startingVpn(VpnPhase.STARTING))
         assertEquals(VpnPhase.ON, OngoingRows.startingVpn(VpnPhase.ON))
     }
+
+    @Test
+    fun remoteAdbAloneIsItsOwnRowAndAddsAButtonToTheOthers() {
+        val alone = OngoingRows.of(NotifyConnection.OFF, "T01", VpnPhase.OFF, adb = true)
+        assertEquals(OngoingRow(RowLine(RowLine.Kind.ADB_TITLE), RowLine(RowLine.Kind.ADB_ON), listOf(RowAction.TURN_OFF_ADB), RowTap.ADB_SCREEN), alone)
+        // Next to the connection: its title stays, the text says Remote ADB is on, the button is added.
+        val withConnection = OngoingRows.of(NotifyConnection.CONNECTED, "T01", VpnPhase.OFF, adb = true)!!
+        assertEquals(RowLine(RowLine.Kind.CONNECTED, listOf("T01")), withConnection.title)
+        assertEquals(RowLine(RowLine.Kind.WITH_ADB_ON), withConnection.text)
+        assertEquals(listOf(RowAction.TURN_OFF, RowAction.TURN_OFF_ADB), withConnection.actions)
+        assertEquals(RowTap.APP, withConnection.tap)
+        // Next to the VPN the VPN keeps the text and the screen it opens.
+        val withVpn = OngoingRows.of(NotifyConnection.OFF, "T01", VpnPhase.ON, adb = true)!!
+        assertEquals(RowLine(RowLine.Kind.VPN_ON), withVpn.text)
+        assertEquals(listOf(RowAction.TURN_OFF_VPN, RowAction.TURN_OFF_ADB), withVpn.actions)
+        assertEquals(RowTap.VPN_SCREEN, withVpn.tap)
+        // Without it nothing changes.
+        assertEquals(OngoingRows.of(NotifyConnection.CONNECTED, "T01", VpnPhase.ON), OngoingRows.of(NotifyConnection.CONNECTED, "T01", VpnPhase.ON, adb = false))
+        assertNull(OngoingRows.of(NotifyConnection.OFF, "T01", VpnPhase.OFF, adb = false))
+    }
 }

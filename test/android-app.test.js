@@ -309,7 +309,7 @@ test('notifications: the live connection and the VPN share one ongoing row (one 
   }
   assert.doesNotMatch(ongoing, /FLAG_MUTABLE/);
   // The decision is pure and tested on the JVM.
-  assert.match(read(path.join(CORE, 'OngoingRow.kt')), /fun of\(connection: NotifyConnection, engineName: String, vpn: VpnPhase\): OngoingRow\?/);
+  assert.match(read(path.join(CORE, 'OngoingRow.kt')), /fun of\(connection: NotifyConnection, engineName: String, vpn: VpnPhase, adb: Boolean = false\): OngoingRow\?/);
   assert.ok(fs.existsSync(path.join(FOLDER, 'app', 'src', 'test', 'java', 'local', 'tagent', 'android', 'core', 'OngoingRowTest.kt')));
 });
 

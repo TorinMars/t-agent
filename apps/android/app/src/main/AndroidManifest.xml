@@ -151,6 +151,16 @@
             android:exported="false"
             android:foregroundServiceType="remoteMessaging" />
 
+        <!-- Remote ADB (docs/design/android-remote-adb.md): forwards the phone's adb connection to the main engine while its switch is on. It shares the ongoing row. -->
+        <service
+            android:name=".AdbForwardService"
+            android:exported="false"
+            android:foregroundServiceType="remoteMessaging" />
+        <activity
+            android:name=".AdbActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
+
         <!-- The call screen of a strong alert: the full-screen intent of the call notification. It turns the screen on and shows over the lock screen in code
              (setShowWhenLocked, setTurnScreenOn), and stays out of the recent apps. -->
         <activity

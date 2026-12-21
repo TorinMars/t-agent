@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Builds extensions/chrome/psl-data.js from the Public Suffix List ("Sites" in docs/design/browser-permissions.md).
+// Builds lib/browser-shared/psl-data.js (then run scripts/sync-browser-shared.js) from the Public Suffix List ("Sites" in docs/design/browser-permissions.md).
 //
 //   node scripts/build-psl.js [path or URL of public_suffix_list.dat] [output file]
 //
@@ -13,7 +13,7 @@ const path = require('node:path');
 const { domainToASCII } = require('node:url');
 
 const DEFAULT_SOURCE = 'https://publicsuffix.org/list/public_suffix_list.dat';
-const DEFAULT_OUT = path.join(__dirname, '..', 'extensions', 'chrome', 'psl-data.js');
+const DEFAULT_OUT = path.join(__dirname, '..', 'lib', 'browser-shared', 'psl-data.js');
 const MAX_BYTES = 250 * 1024;
 
 function download(url, hops = 0) {
@@ -70,7 +70,7 @@ function render({ rules, version, commit }, source) {
     `// List version: ${version || 'unknown'}`,
     `// List commit: ${commit || 'unknown'}`,
     '// ICANN and private sections; comments removed; every rule in punycode ASCII; rules separated by a space.',
-    '// Used by extensions/chrome/site.js ("Sites" in docs/design/browser-permissions.md).',
+    '// Used by lib/browser-shared/site.js ("Sites" in docs/design/browser-permissions.md).',
     ''
   ].join('\n');
   return `${header}\nexport const PSL = ${JSON.stringify(rules.join(' '))};\n`;

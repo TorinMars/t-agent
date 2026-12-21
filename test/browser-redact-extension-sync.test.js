@@ -10,7 +10,7 @@ const { execFileSync } = require('node:child_process');
 
 const ROOT = path.join(__dirname, '..');
 const CANONICAL = path.join(ROOT, 'test', 'fixtures', 'browser-redact-vectors.json');
-const EXT = path.join(ROOT, 'extensions', 'chrome', 'redact.js');
+const EXT = path.join(ROOT, 'extensions', 'chrome', 'redact.js'); // the extension's copy of lib/browser-shared/redact.js
 
 test('the generated extension redaction files are in sync with lib/browser-redact.js', () => {
   execFileSync(process.execPath, [path.join(ROOT, 'scripts', 'sync-extension-redact.js'), '--check'], { stdio: 'pipe' });

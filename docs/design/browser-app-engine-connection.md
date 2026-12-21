@@ -61,3 +61,11 @@ T-Agent Browser main process <==WebSocket /api/browser-ext/ws (kind: electron)==
 2. The WebSocket upgrade's Origin check (`services/browser-bridge.js`, "this machine only, Origin chrome-extension://…") accepts a second, fixed scheme for this app's own requests.
 3. A short-lived pairing-file bootstrap endpoint/writer, if Open question 1 is answered yes (new, small, loopback-only, mirroring the shape of the existing one-time-code flow rather than replacing it).
 4. One new `system_state` key, device-scoped, for "when both a Chrome extension and this app are paired and online, which one does a session use by default" (a per-engine choice, shown in the prototype's Settings screen as "When both are online, agent sessions use…"); `tcli browser`'s existing `--browser <id>` flag already lets one command override it.
+
+## Shared modules (item 2.1, built 2026-12-21)
+
+The canonical copies of `gate.js`, `site.js`, `psl-data.js`, `redact.js`, `redact-vectors.json`, `risk.js`, `risk-words.js`, `risk-page.js`, `steps.js` and `wire.js` live in `lib/browser-shared/` (moved with `git mv`; `lib/browser-shared/package.json` marks the folder as ES modules, so the Electron app and tests can `import()` them). Their code did not change.
+
+A Chrome extension cannot load files outside its own root, and it is loaded unpacked from `extensions/chrome/` (no build, no zip), so the old paths keep **byte-identical copies** made by `node scripts/sync-browser-shared.js` (`--check` only compares). Imports inside the extension (`./wire.js`, `./site.js`, ...) and the extension's tests stay unchanged. `test/browser-shared-sync.test.js` fails when a copy differs or is missing. Edit only `lib/browser-shared/`, then run the sync script and commit both.
+
+Two files are generated one step earlier: `redact.js` and `redact-vectors.json` are written into `lib/browser-shared/` by `scripts/sync-extension-redact.js` (from `lib/browser-redact.js` and the canonical fixture), and `psl-data.js` by `scripts/build-psl.js`; run `scripts/sync-browser-shared.js` after either.

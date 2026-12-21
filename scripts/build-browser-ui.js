@@ -3,6 +3,7 @@
 //   ui.js      the React + MUI 9 bundle of apps/browser/ui/entry.jsx (one classic script, esbuild like the page's bundles)
 //   i18n.js    the page's language door and Chinese dictionary, as the page loads them: public/js/local-keys.js, i18n.js and i18n-zh-ui.js in this order
 //   index.html the page of the UI window (apps/browser/ui/index.html, copied)
+//   internal.js, internal.html  the browser's own pages tagent-browser://downloads, history and bookmarks (item 1.5; apps/browser/ui/internal-entry.jsx), served by main/internal-pages.js
 // The output is committed (as public/js/h5-shell.js is), so the app runs without a build step; `node scripts/build-browser-ui.js --check` fails when it is stale.
 // `npm run build:browser-ui` runs this file.
 const fs = require('node:fs');
@@ -17,7 +18,7 @@ const I18N_SOURCES = ['public/js/local-keys.js', 'public/js/i18n.js', 'public/js
 function buildOptions(extra = {}) {
   return {
     absWorkingDir: ROOT,
-    entryPoints: { ui: 'apps/browser/ui/entry.jsx' },
+    entryPoints: { ui: 'apps/browser/ui/entry.jsx', internal: 'apps/browser/ui/internal-entry.jsx' },
     bundle: true,
     format: 'iife',
     minify: true,
@@ -40,6 +41,7 @@ async function buildInMemory() {
   const ascii = text => text.replace(/[^\x00-\x7f]/g, char => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`);
   files.set('i18n.js', Buffer.from(ascii(I18N_SOURCES.map(file => fs.readFileSync(path.join(ROOT, file), 'utf8')).join('\n;\n'))));
   files.set('index.html', fs.readFileSync(path.join(UI, 'index.html')));
+  files.set('internal.html', fs.readFileSync(path.join(UI, 'internal.html')));
   return files;
 }
 

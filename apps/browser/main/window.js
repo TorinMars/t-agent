@@ -33,8 +33,9 @@ function createBrowser({ session, userDataDir, headless = false, saveDelayMs = 4
   const tabIds = { next: 1 };
   const allocateId = () => tabIds.next++;
   let nextWindowId = 1;
-  // Whether the bookmarks bar is shown: one choice for every window of the profile, kept in memory until the bookmark store of item 1.5 persists it.
+  // Whether the bookmarks bar is shown: one choice for every window of the profile (item 1.5 saves it in the settings file through onBookmarksBarChange).
   let bookmarksBar = false;
+  let bookmarksBarListener = () => {};
   const insetNow = () => TOP_INSET + (bookmarksBar ? BOOKMARKS_BAR_HEIGHT : 0);
   const closedTabs = new ClosedTabStack();
   // The extension host (item E.1) hears about every tab's web contents through this; null while extension support is off.
@@ -151,12 +152,17 @@ function createBrowser({ session, userDataDir, headless = false, saveDelayMs = 4
   }
 
   // Cmd+Shift+B: shows or hides the bookmarks bar in every window; each UI is told, and the tab areas move at once.
-  function toggleBookmarksBar() {
-    bookmarksBar = !bookmarksBar;
+  function setBookmarksBar(visible) {
+    bookmarksBar = visible === true;
     for (const shell of orderedShells()) {
       shell.tabs.setTopInset(insetNow());
       if (!shell.win.webContents.isDestroyed()) shell.win.webContents.send(COMMAND_CHANNEL, { name: COMMANDS.bookmarksBar, payload: { visible: bookmarksBar } });
     }
+    return bookmarksBar;
+  }
+  function toggleBookmarksBar() {
+    setBookmarksBar(!bookmarksBar);
+    bookmarksBarListener(bookmarksBar); // item 1.5 keeps the choice in the settings file
     return bookmarksBar;
   }
 
@@ -273,6 +279,8 @@ function createBrowser({ session, userDataDir, headless = false, saveDelayMs = 4
     restoreSession,
     reopenClosed,
     toggleBookmarksBar,
+    setBookmarksBar,
+    onBookmarksBarChange: listener => { bookmarksBarListener = typeof listener === 'function' ? listener : () => {}; },
     registerIpc,
     // Writes the session now (the app is about to quit) and writes nothing after that: windows that close during the quit must not
     // replace the session with an empty one.

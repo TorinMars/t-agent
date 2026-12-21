@@ -2,7 +2,7 @@
 // window.tagentBrowser (the preload of the app, main/preload.js) that records every request and lets the test send events.
 // Checks: the committed bundle is fresh; the tabs, the active one, select, close (button and middle click), new tab, reorder by dragging (move());
 // the address field (shows the address, Enter navigates, Escape reverts, the lock states), Back / Forward / Reload / Stop, the zoom indicator (shown
-// off 100%, reset on press), the bookmarks bar toggle with its hint and with a bookmarks group, the find bar (search, count, Escape), the extension
+// off 100%, reset on press), the bookmarks bar toggle with its hint and with bookmarks, a folder and Other bookmarks, the star, the address suggestions, the find bar (search, count, Escape), the extension
 // buttons with a badge and their click, Cmd+Left, the Chinese texts, and no horizontal overflow. BROWSER_UI_SHOT=<file.png> saves a 1280x800 screenshot.
 const { chromium } = require('playwright');
 const path = require('node:path');
@@ -43,13 +43,32 @@ function fakeBrowser({ bookmarks, lang }) {
       find: rec('find', true), stopFind: rec('stopFind', true), zoom: () => Promise.resolve(zoom), resetZoom: () => { calls.push(['resetZoom']); zoom = 100; return Promise.resolve(100); },
       on: on('page'),
     },
-    chrome: { state: () => Promise.resolve({ bookmarksBar: false }) },
+    chrome: {
+      state: () => Promise.resolve({ bookmarksBar: false }),
+      setOverlay: rec('setOverlay', true),
+      // Item 1.5: the address suggestions; the fake answers only for text that contains "sugg".
+      suggest: rec('suggest', text => (/sugg/i.test(text) ? [{ kind: 'bookmark', url: 'https://bm.test/one', title: 'Bookmarked one' }, { kind: 'history', url: 'https://hist.test/two', title: '' }] : [])),
+    },
+    data: { on: on('data') },
     extensions: {
       actions: () => Promise.resolve([{ id: 'abcdefgh', title: 'Test extension', icon: null, badge: '7', badgeColor: '#d32f2f' }]),
       actionClick: rec('actionClick', true), on: on('extensions'),
     },
   };
-  if (bookmarks) api.bookmarks = { list: () => Promise.resolve([{ id: 'b1', title: 'Docs', url: 'https://docs.test/' }, { id: 'b2', title: 'Mail', url: 'https://mail.test/' }]) };
+  // Item 1.5: the bookmarks group. `bookmarks` fills the bar; the star keeps a set of bookmarked addresses.
+  const marked = new Set();
+  const bar = bookmarks ? [{ id: 'b1', kind: 'bookmark', title: 'Docs', url: 'https://docs.test/' }, { id: 'f1', kind: 'folder', title: 'Work' }, { id: 'b2', kind: 'bookmark', title: 'Mail', url: 'https://mail.test/' }] : [];
+  api.bookmarks = {
+    bar: () => Promise.resolve(bar),
+    state: url => { calls.push(['state', url]); return Promise.resolve({ bookmarked: marked.has(url), id: marked.has(url) ? 'x' : null }); },
+    toggle: (url, title) => {
+      calls.push(['toggle', url, title]);
+      const was = marked.has(url);
+      if (was) marked.delete(url); else marked.add(url);
+      setTimeout(() => window.__emit('data', 'bookmarks', {}), 0);
+      return Promise.resolve({ bookmarked: !was, removed: [], bookmark: null });
+    },
+  };
   window.tagentBrowser = api;
 }
 
@@ -156,7 +175,54 @@ const clear = page => page.evaluate(() => { window.__calls.length = 0; });
     await emit(page, 'page', 'zoom', { percent: 100 });
     await page.waitForFunction(() => !document.querySelector('#zoom'));
 
-    // The bookmarks bar: toggled by the menu's command, with the hint until a bookmark store exists.
+    // The star: disabled on a blank page, filled when the page is bookmarked, and pressing it adds or removes the bookmark.
+    await emit(page, 'tabs', 'activated', { id: 3 });
+    await page.waitForFunction(() => document.getElementById('bookmark').disabled);
+    await emit(page, 'tabs', 'activated', { id: 2 });
+    await page.waitForFunction(() => !document.getElementById('bookmark').disabled);
+    assert.equal(await page.getAttribute('#bookmark', 'aria-label'), 'Bookmark this page');
+    await clear(page);
+    await page.click('#bookmark');
+    assert.deepEqual((await called(page, 'toggle'))[0], ['toggle', 'https://secure.test/', 'Plain site']);
+    await page.waitForFunction(() => document.getElementById('bookmark').classList.contains('marked'));
+    assert.equal(await page.getAttribute('#bookmark', 'aria-label'), 'Remove bookmark');
+    await page.click('#bookmark');
+    await page.waitForFunction(() => !document.getElementById('bookmark').classList.contains('marked'));
+
+    // The suggestions: bookmarks and history under the field while typing; the page in front is hidden while the list is open; arrows and Enter pick.
+    await page.click('#address');
+    await clear(page);
+    await page.fill('#address', 'sugg');
+    await page.waitForSelector('#suggestions .suggestion');
+    assert.deepEqual(await page.$$eval('#suggestions .suggestion .suggestionTitle', nodes => nodes.map(node => node.textContent)), ['Bookmarked one', 'https://hist.test/two']);
+    assert.deepEqual(await page.$$eval('#suggestions .suggestion', nodes => nodes.map(node => node.classList.contains('bookmark') ? 'bookmark' : 'history')), ['bookmark', 'history']);
+    assert.deepEqual((await called(page, 'setOverlay')).pop(), ['setOverlay', true]);
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    await page.waitForSelector('#suggestions .suggestion.highlight:nth-child(2)');
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('ArrowUp'); // wraps to the last one
+    await page.waitForSelector('#suggestions .suggestion.highlight:nth-child(2)');
+    await page.keyboard.press('Enter');
+    assert.deepEqual((await called(page, 'navigate')).pop(), ['navigate', 2, 'https://hist.test/two']);
+    await page.waitForFunction(() => !document.getElementById('suggestions'));
+    assert.deepEqual((await called(page, 'setOverlay')).pop(), ['setOverlay', false]);
+    // Escape closes the list first, and a click on a row navigates.
+    await page.click('#address');
+    await page.fill('#address', 'sugg again');
+    await page.waitForSelector('#suggestions .suggestion');
+    await page.press('#address', 'Escape');
+    await page.waitForFunction(() => !document.getElementById('suggestions'));
+    assert.equal(await page.inputValue('#address'), 'sugg again', 'the first Escape only closes the list');
+    await page.fill('#address', 'sugg click');
+    await page.waitForSelector('#suggestions .suggestion');
+    await page.click('#suggestions .suggestion >> nth=0');
+    assert.deepEqual((await called(page, 'navigate')).pop(), ['navigate', 2, 'https://bm.test/one']);
+    await page.waitForFunction(() => !document.getElementById('suggestions'));
+    await clear(page);
+
+    // The bookmarks bar: toggled by the menu's command, with the hint while it is empty.
     assert.equal(await page.$('#bookmarks'), null);
     await emit(page, 'page', 'bookmarksBar', { visible: true });
     await page.waitForSelector('#bookmarks .bookmarksHint');
@@ -203,14 +269,20 @@ const clear = page => page.evaluate(() => { window.__calls.length = 0; });
     }
     await context.close();
 
-    // A bookmarks group (item 1.5 will provide one): its entries are drawn and open in the tab in front.
+    // The bookmarks of the bar (item 1.5): bookmarks open in the tab in front, a folder and "Other bookmarks" open the manager in a new tab.
     {
       const second = await open(browser, { bookmarks: true });
       await emit(second.page, 'page', 'bookmarksBar', { visible: true });
       await second.page.waitForSelector('#bookmarks .bookmark');
-      assert.deepEqual(await second.page.$$eval('#bookmarks .bookmark', nodes => nodes.map(node => node.textContent)), ['Docs', 'Mail']);
-      await second.page.click('#bookmarks .bookmark >> nth=1');
+      assert.deepEqual(await second.page.$$eval('#bookmarks .bookmark', nodes => nodes.map(node => node.textContent)), ['Docs', 'Work', 'Mail']);
+      await second.page.click('#bookmarks .bookmark >> nth=2');
       assert.deepEqual((await called(second.page, 'navigate'))[0], ['navigate', 1, 'https://mail.test/']);
+      await second.page.click('#bookmarks .bookmark.folder');
+      assert.deepEqual((await called(second.page, 'create')).pop(), ['create', 'tagent-browser://bookmarks/?folder=f1']);
+      await second.page.click('#otherBookmarks');
+      assert.deepEqual((await called(second.page, 'create')).pop(), ['create', 'tagent-browser://bookmarks/?folder=other']);
+      await second.page.click('#bookmarks .bookmark >> nth=0', { button: 'middle' });
+      assert.deepEqual((await called(second.page, 'create')).pop(), ['create', 'https://docs.test/']);
       assert.deepEqual(second.errors, []);
       await second.context.close();
     }

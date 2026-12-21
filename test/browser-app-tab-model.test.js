@@ -46,7 +46,7 @@ test('the address field: a host becomes https, a local address http, a full URL 
 });
 
 test('the address field: schemes a tab must not load are blocked, and unusable input does nothing', () => {
-  for (const text of ['javascript:alert(1)', 'data:text/html,hi', 'file:///etc/passwd', 'ftp://example.com', 'about:config', 'tagent-browser://downloads', 'mailto:a@example.com']) {
+  for (const text of ['javascript:alert(1)', 'data:text/html,hi', 'file:///etc/passwd', 'ftp://example.com', 'about:config', 'tagent-browser://other', 'tagent-browser://downloads/x/y', 'mailto:a@example.com']) {
     assert.deepEqual(normalizeInput(text), { kind: 'blocked', url: null }, text);
   }
   assert.deepEqual(normalizeInput('about:blank'), { kind: 'url', url: 'about:blank' });

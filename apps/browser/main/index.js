@@ -4,6 +4,8 @@
 //   TAGENT_BROWSER_USER_DATA   the folder of the profile (default: ~/Library/Application Support/T-Agent Browser), used by tests
 //   TAGENT_BROWSER_START_URL   the page of the first tab (default: a blank page)
 //   TAGENT_BROWSER_HEADLESS=1  show no window and no Dock icon (the Playwright smoke test)
+// The flag --self-test (scripts/build-browser-app.js runs the packaged app with it): start as usual, check that a window exists, print one
+// "T-Agent Browser self-test: ok" line and quit. Use it with TAGENT_BROWSER_USER_DATA pointing at a scratch folder.
 const path = require('node:path');
 const { app, session } = require('electron');
 const { createBrowser } = require('./window');
@@ -23,6 +25,7 @@ app.setPath('sessionData', path.join(app.getPath('userData'), 'Default'));
 
 const PROFILE_PARTITION = 'persist:tagent-browser';
 const headless = process.env.TAGENT_BROWSER_HEADLESS === '1';
+const selfTest = process.argv.includes('--self-test');
 
 // For now every permission request of a page (camera, microphone, location, notifications, ...) is denied. The per-origin prompt comes in a later item.
 function denyPermissions(target) {
@@ -80,6 +83,12 @@ app.whenReady().then(async () => {
   // Extensions load before the first window so their content scripts see the restored tabs; a failure here must not stop the browser.
   try { await extensionHost.start(); } catch (error) { console.error('Extension support did not start:', error && error.message); }
   open();
+  if (selfTest) {
+    const ok = browser.windowCount() > 0;
+    console.log(ok ? `T-Agent Browser self-test: ok (app ${app.getVersion()}, electron ${process.versions.electron}, chrome ${process.versions.chrome})` : 'T-Agent Browser self-test: FAILED, no window');
+    app.exit(ok ? 0 : 1);
+    return;
+  }
   app.on('activate', () => { if (!browser.windowCount()) browser.openWindow({}); });
   // The session is written one last time as the app quits, and never again: the windows that close during the quit must not empty it.
   app.on('before-quit', () => { browser.flushSession(); browser.stopSession(); });

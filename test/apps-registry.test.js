@@ -63,7 +63,7 @@ test('every entry is complete, and ids, aliases and DOM ids are unique', async (
   assert.deepEqual(REGISTRY.flatMap(validateEntry), []);
   assert.deepEqual([...CORE, ...APPS].map(entry => entry.id).sort(), REGISTRY.map(entry => entry.id).sort(), 'core and apps are the registry');
   assert.deepEqual(CORE.map(entry => entry.id), ['sessions', 'attention', 'settings'], 'the core of today');
-  assert.deepEqual(APPS.map(entry => entry.id), ['maps', 'protos', 'learn', 'mail', 'browser', 'usage-time', 'memories', 'engine-proxy', 'music', 'vpn', 'skip-ads', 'floating-ball']);
+  assert.deepEqual(APPS.map(entry => entry.id), ['maps', 'protos', 'learn', 'mail', 'browser', 'usage-time', 'memories', 'engine-proxy', 'music', 'vpn', 'skip-ads', 'floating-ball', 'remote-adb']);
   const names = [...REGISTRY.map(entry => entry.id), ...REGISTRY.flatMap(entry => entry.aliases.ids)];
   assert.equal(new Set(names).size, names.length, 'an id or an older id names one entry');
   const settingsIds = REGISTRY.flatMap(entry => entry.aliases.settings);
@@ -193,7 +193,7 @@ test('the deep links and old ids of today resolve to their entries', async () =>
 
 test('the Android-only apps have icons of their own: a note for T-Music and a ball for the Floating ball (self-drawn, drawn on the 24 grid)', async () => {
   const { appById } = await registry();
-  assert.deepEqual(['music', 'vpn', 'skip-ads', 'floating-ball'].map(id => appById(id).icon), ['musicNote', 'shield', 'closeCircle', 'floatBall']);
+  assert.deepEqual(['music', 'vpn', 'skip-ads', 'floating-ball', 'remote-adb'].map(id => appById(id).icon), ['musicNote', 'shield', 'closeCircle', 'floatBall', 'desktop']);
   const icons = read('scripts/h5-shell/Icons.jsx');
   const drawn = icons.slice(icons.indexOf('export const DRAWN'));
   assert.match(drawn, /\n  musicNote: '/);
@@ -204,8 +204,8 @@ test('the Android-only apps have icons of their own: a note for T-Music and a ba
 test('platforms: a list for a platform, and Android-only entries never reach the page navigation', async () => {
   const { REGISTRY, appsFor, navigation, navItem } = await registry();
   const android = REGISTRY.filter(entry => !entry.platforms.includes('web'));
-  assert.deepEqual(android.map(entry => entry.id), ['music', 'vpn', 'skip-ads', 'floating-ball']);
-  assert.deepEqual(appsFor('android').map(entry => entry.id), ['music', 'vpn', 'skip-ads', 'floating-ball']);
+  assert.deepEqual(android.map(entry => entry.id), ['music', 'vpn', 'skip-ads', 'floating-ball', 'remote-adb']);
+  assert.deepEqual(appsFor('android').map(entry => entry.id), ['music', 'vpn', 'skip-ads', 'floating-ball', 'remote-adb']);
   assert.ok(appsFor('web').every(entry => entry.platforms.includes('web')));
   assert.equal(appsFor('web').length + android.length, REGISTRY.length);
   assert.deepEqual(appsFor('ios'), []);

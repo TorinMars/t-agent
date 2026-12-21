@@ -853,4 +853,47 @@
     <plurals name="pick_node_calls">
         <item quantity="other">%1$d 次节点调用</item>
     </plurals>
+    <!-- Remote ADB (docs/design/android-remote-adb.md) -->
+    <string name="settings_remote_adb">远程 ADB</string>
+    <string name="adb_line_off">已关闭</string>
+    <string name="adb_line_waiting">已开启 · 等待无线调试</string>
+    <string name="adb_line_on">已开启</string>
+    <string name="adb_intro">无需额外的 App，电脑就能通过互联网对这部手机使用 adb。本机把无线调试的 adb 连接转发给主引擎，电脑通过引擎运行 adb。请先在开发者选项中打开“无线调试”。</string>
+    <string name="adb_switch">把 adb 转发给引擎</string>
+    <string name="adb_switch_detail">默认关闭。引擎只监听 127.0.0.1，adb 自己的配对密钥仍然有效。</string>
+    <string name="adb_no_engine">还没有配对引擎。</string>
+    <string name="adb_auto_off">多久后自动关闭</string>
+    <string name="adb_auto_30m">30 分钟</string>
+    <string name="adb_auto_1h">1 小时</string>
+    <string name="adb_auto_4h">4 小时</string>
+    <string name="adb_auto_never">从不</string>
+    <string name="adb_off_at">将在 %1$s 关闭</string>
+    <string name="adb_section_state">状态</string>
+    <string name="adb_debugging">无线调试</string>
+    <string name="adb_debugging_idle">转发关闭时不查找</string>
+    <string name="adb_debugging_found">已开启，端口 %1$d</string>
+    <string name="adb_debugging_missing">没有找到。请在开发者选项中打开它，并连接 Wi-Fi。</string>
+    <string name="adb_open_developer">打开开发者选项</string>
+    <string name="adb_open">打开</string>
+    <string name="adb_pairing">配对</string>
+    <string name="adb_pairing_open">配对码对话框已打开，端口 %1$d</string>
+    <string name="adb_pairing_closed">未打开。要配对电脑，请在无线调试中打开“使用配对码配对设备”。</string>
+    <string name="adb_engine">引擎</string>
+    <string name="adb_engine_idle">未连接</string>
+    <string name="adb_engine_connected">已连接到 %1$s</string>
+    <string name="adb_engine_connecting">正在连接 %1$s…</string>
+    <string name="adb_engine_unreachable">无法连接 %1$s，正在重试。</string>
+    <string name="adb_engine_not_main">%1$s 不是主引擎。远程 ADB 只能和主引擎一起使用。</string>
+    <string name="adb_engine_refused">%1$s 拒绝了连接。请重新登录，或更新引擎。</string>
+    <string name="adb_connections">正在使用的 adb 连接</string>
+    <string name="adb_connections_value">%1$d</string>
+    <string name="adb_section_commands">在电脑上</string>
+    <string name="adb_commands_note">在电脑的终端里运行这些命令。每台电脑配对一次，然后连接。点按命令即可复制。已连接 T-Agent 的其他电脑上，请运行 tcli adb pair 和 tcli adb connect。</string>
+    <string name="adb_cmd_pair_title">配对（每台电脑一次）</string>
+    <string name="adb_cmd_connect_title">连接</string>
+    <string name="adb_cmd_waiting">手机连接到引擎后显示。</string>
+    <string name="adb_notification_title">远程 ADB</string>
+    <string name="adb_notification_on">正在把 adb 转发给引擎</string>
+    <string name="notify_with_adb_on">远程 ADB 已开启</string>
+    <string name="notify_turn_off_adb">关闭远程 ADB</string>
 </resources>

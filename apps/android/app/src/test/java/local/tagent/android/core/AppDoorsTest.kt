@@ -12,7 +12,8 @@ class AppDoorsTest {
         assertEquals(SettingsItem.VPN, AppDoors.screenOf("vpn"))
         assertEquals(SettingsItem.SKIP_ADS, AppDoors.screenOf("skip-ads"))
         assertEquals(SettingsItem.FLOAT_BALL, AppDoors.screenOf("floating-ball"))
-        assertEquals(listOf("music", "vpn", "skip-ads", "floating-ball"), AppDoors.SCREENS.keys.toList())
+        assertEquals(SettingsItem.REMOTE_ADB, AppDoors.screenOf("remote-adb"))
+        assertEquals(listOf("music", "vpn", "skip-ads", "floating-ball", "remote-adb"), AppDoors.SCREENS.keys.toList())
     }
 
     @Test

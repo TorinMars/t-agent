@@ -64,6 +64,8 @@ router.use('/updated-notice', require('./updated-notice').createEngineUpdatedNot
 router.use('/device-settings', require('./device-settings').createEngineDeviceSettingsRouter());
 // One login for linked engines (routes/sign-in-handover.js): whether this service accepts hand-overs and its web addresses, link tokens only. No task in it.
 router.use('/sign-in-handover', require('./sign-in-handover').createEngineSignInHandoverRouter());
+// Remote ADB: the state of the phone's connection, for a linked engine's tcli (routes/remote-adb.js; its stream is a WebSocket in server.js's upgrade).
+router.use('/remote-adb', require('./remote-adb').createEngineAdbRouter());
 // Mind maps of this service, for the other services connected to it (routes/mindmap.js, the same router and service as /api/mindmaps). The token is checked
 // before any body is read; server.js keeps the global JSON parser off this path. Maps belong to no task, so per-task visibility does not apply to them.
 router.use('/mindmaps', require('./mindmap').createMindmapRouter({ getService: require('../services/mindmap').getMindmapService, authenticate: requireEngineAuth() }));

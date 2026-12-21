@@ -189,6 +189,8 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
         route()
         // The live connection of the notifications comes back with the app (after an update, a crash, or a phone that stopped it).
         NotificationService.sync(this)
+        // Remote ADB comes back the same way when its switch is still on (and has not run past its auto-off time).
+        AdbForwardService.sync(this)
         if (savedInstanceState == null) handleIntent(intent)
     }
 

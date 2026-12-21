@@ -40,6 +40,8 @@ object OngoingNotice {
     private const val CODE_OPEN_APP = Notices.ID_ONGOING + 1000
     private const val CODE_OPEN_VPN = Notices.ID_ONGOING + 1001
     private const val CODE_STOP_VPN = Notices.ID_ONGOING + 1002
+    private const val CODE_OPEN_ADB = Notices.ID_ONGOING + 1003
+    private const val CODE_STOP_ADB = Notices.ID_ONGOING + 1004
 
     /** The VPN's phase now, for the row. */
     fun vpnPhase(): VpnPhase = when (VpnRuntime.status) {
@@ -52,13 +54,13 @@ object OngoingNotice {
      * The notification for `startForeground` of the service that starts now: that service is shown at least as starting ([OngoingRows.startingConnection],
      * [OngoingRows.startingVpn]), the other as it is. Never null: the starting service is in it.
      */
-    fun forStart(context: Context, connection: Boolean = false, vpn: Boolean = false): Notification {
+    fun forStart(context: Context, connection: Boolean = false, vpn: Boolean = false, adb: Boolean = false): Notification {
         val app = AppLocale.texts(context)
         ensureChannel(app)
         synchronized(lock) {
             val state = if (connection) OngoingRows.startingConnection(NotificationService.state) else NotificationService.state
             val phase = if (vpn) OngoingRows.startingVpn(vpnPhase()) else vpnPhase()
-            val row = rowOf(app, state, phase) ?: OngoingRows.of(NotifyConnection.CONNECTING, engineName(app), VpnPhase.STARTING)!!
+            val row = rowOf(app, state, phase, adb) ?: OngoingRows.of(NotifyConnection.CONNECTING, engineName(app), VpnPhase.STARTING)!!
             shown = row
             PowerCounters.rowPosted()
             return build(app, row)
@@ -133,9 +135,9 @@ object OngoingNotice {
         channelMade = true
     }
 
-    private fun rowOf(context: Context, connection: NotifyConnection, vpn: VpnPhase): OngoingRow? {
+    private fun rowOf(context: Context, connection: NotifyConnection, vpn: VpnPhase, adb: Boolean = false): OngoingRow? {
         val name = if (connection == NotifyConnection.OFF) "" else engineName(context)
-        return OngoingRows.of(connection, name, vpn)
+        return OngoingRows.of(connection, name, vpn, adb || AdbRuntime.on)
     }
 
     private fun engineName(context: Context): String = EngineStore(PrefsStore(context)).engine?.name ?: context.getString(R.string.app_name)
@@ -152,6 +154,9 @@ object OngoingNotice {
             RowLine.Kind.VPN_ON -> R.string.vpn_notification_on
             RowLine.Kind.WITH_VPN_STARTING -> R.string.notify_with_vpn_starting
             RowLine.Kind.WITH_VPN_ON -> R.string.notify_with_vpn_on
+            RowLine.Kind.ADB_TITLE -> R.string.adb_notification_title
+            RowLine.Kind.ADB_ON -> R.string.adb_notification_on
+            RowLine.Kind.WITH_ADB_ON -> R.string.notify_with_adb_on
         }
         return context.getString(id, *line.args.toTypedArray())
     }
@@ -161,6 +166,7 @@ object OngoingNotice {
         val tap = when (row.tap) {
             RowTap.APP -> openApp(context, CODE_OPEN_APP, MainActivity.ACTION_OPEN_NOTICE)
             RowTap.VPN_SCREEN -> PendingIntent.getActivity(context, CODE_OPEN_VPN, Intent(context, VpnActivity::class.java), flags)
+            RowTap.ADB_SCREEN -> PendingIntent.getActivity(context, CODE_OPEN_ADB, Intent(context, AdbActivity::class.java), flags)
         }
         val builder = NotificationCompat.Builder(context, Notices.ONGOING_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_tagent)
@@ -179,6 +185,10 @@ object OngoingNotice {
                 RowAction.TURN_OFF -> builder.addAction(0, context.getString(R.string.notify_turn_off), openApp(context, CODE_SETTINGS, MainActivity.ACTION_OPEN_SETTINGS))
                 RowAction.NOTIFICATION_SETTINGS ->
                     builder.addAction(0, context.getString(R.string.notify_notification_settings), openApp(context, CODE_SETTINGS, MainActivity.ACTION_OPEN_SETTINGS))
+                RowAction.TURN_OFF_ADB -> builder.addAction(
+                    0, context.getString(R.string.notify_turn_off_adb),
+                    PendingIntent.getService(context, CODE_STOP_ADB, Intent(context, AdbForwardService::class.java).setAction(AdbForwardService.ACTION_STOP), flags),
+                )
                 RowAction.TURN_OFF_VPN -> builder.addAction(
                     0, context.getString(R.string.notify_turn_off_vpn),
                     PendingIntent.getService(context, CODE_STOP_VPN, Intent(context, MihomoVpnService::class.java).setAction(MihomoVpnService.ACTION_STOP), flags),

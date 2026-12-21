@@ -352,6 +352,7 @@ const HELP_RULES = {
   site: { '': ['SITE_HAS_SECRET', 'Entries never hold raw secrets', 'schema the entry format'] },
   attention: { '': ['Usage: tcli attention <command>', 'run-now'] },
   vpn: { '': ['The log is on the main engine', 'Kinds of the engine', 'Kinds of the phone', 'Exit codes'] },
+  adb: { '': ['Remote ADB', 'adb pair 127.0.0.1', '127.0.0.1 only', 'Ask the user before you pair', 'Exit codes'] },
   report: { '': ['report bug', 'report request', 'REPORT_HAS_SECRET', 'REPORT_TOO_MANY', 'Never put secrets', 'tell the user in one line what you reported', 'Not for problems in the user\'s own project', 'not in a T-Agent terminal'] },
   browser: { '': ['help topic', 'tcli browser help'], tabs: ['TAB_NOT_ALLOWED'], secrets: ['<redacted:N>'] },
   engine: { '': ['Only the main engine can', 'Run only what the user', 'never print or copy secrets', 'Put the command after -- so its own options', 'the time limit is 124', 'tcli engine exec K01 -- uname -a', 'Refusals (exit 2)'] },

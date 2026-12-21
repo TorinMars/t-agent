@@ -175,6 +175,8 @@ app.use('/api/tcli', require('./routes/tcli-prototype').createPrototypeRelayRout
 app.use('/api/tcli', require('./routes/tcli-mail').createMailRelayRouter({ getBackend: () => require('./services/mail-home').getMailBackend() }));
 // The VPN log relay (routes/vpn-log.js, `tcli vpn` in a T-Agent terminal): same credential and this-machine rule; reads the log of the main engine.
 app.use('/api/tcli', require('./routes/vpn-log').createVpnLogRelayRouter());
+// The Remote ADB relay (routes/remote-adb.js, `tcli adb` in a T-Agent terminal): same credential and this-machine rule; asks the main engine where the phone is.
+app.use('/api/tcli', require('./routes/remote-adb').createAdbRelayRouter());
 // The link relay (routes/open-link.js): a web link a program in a T-Agent terminal opens (the open / xdg-open / $BROWSER shims) goes to the page
 // that shows that terminal; same credential and this-machine rule.
 app.use('/api/tcli', require('./routes/open-link').createOpenLinkRelayRouter());
@@ -260,6 +262,8 @@ app.use((req, res, next) => {
 app.use(['/api/android-notices', '/api/android-app', '/api/system/android-app'], require('./middleware/phone-apps-main-only').createPhoneAppsMainOnly());
 // The VPN profile of the Android app (routes/vpn.js, docs/design/android-vpn.md): before the login gate because a Clash app that was given the profile address
 // comes with a token and no login; the route checks the token or the login itself and answers anything else with the gate's 404.
+// Remote ADB (routes/remote-adb.js, "Routes" in docs/design/android-remote-adb.md): the state and the ports; the phone's WebSocket is in the upgrade below.
+app.use('/api/android-app/adb', require('./routes/remote-adb').createAndroidAdbRouter());
 app.use('/api/android-app/vpn-profile', require('./routes/vpn').createVpnProfileRouter());
 // The handoff page of app-first links (routes/open.js, "App-first links" in docs/design/open-links.md): GET /open?to=<page path of this engine>. It holds no data and needs
 // no login (the target page asks for it), so it is before the login gate; only a page path of this engine is accepted, anything else is 400.
@@ -735,6 +739,7 @@ app.use(createUnknownPageRedirect({ loginPath: config.loginPath, isAuthenticated
 // HTTP server + WebSocket server
 const server = http.createServer(app);
 const wss = new WebSocket.Server({ noServer: true });
+const adbWss = new WebSocket.Server({ noServer: true, maxPayload: 1024 * 1024 }); // the streams of Remote ADB (frames of at most 16 KiB; a relayed chunk is larger)
 const tunnelWss = new WebSocket.Server({ noServer: true, ...TUNNEL_WS_OPTIONS }); // the frame limit of the service link tunnel
 app.locals.disconnectClientSession = sid => {
   vscodeProxy.forgetSession(sid);
@@ -797,6 +802,22 @@ server.on('upgrade', (req, socket, head) => {
       return;
     }
     tunnelWss.handleUpgrade(req, socket, head, ws => getLinkHub().accept(linkId, ws));
+    return;
+  }
+  // Remote ADB. A linked engine's relay: Bearer token of the link, scope terminal:execute (like every /v1 path, after the access check above).
+  if (engineUrl.pathname === '/v1/remote-adb/stream') {
+    require('./routes/remote-adb').handleStreamUpgrade(req, socket, head, adbWss);
+    return;
+  }
+  // The Android app's connection (the cookie of its web view and its user agent; main engine only).
+  if (engineUrl.pathname === '/api/android-app/adb/ws') {
+    require('./routes/remote-adb').handlePhoneUpgrade(req, socket, head, adbWss, {
+      authenticate: (request, response, done) => sessionMiddleware(request, response, () => {
+        let signedIn = false;
+        try { signedIn = Boolean(getClientAuth().authenticated(request.session)); } catch { signedIn = false; }
+        done(signedIn);
+      }),
+    });
     return;
   }
   // The browser extension's socket: after the access check above; the bridge takes it only from this machine and an extension Origin, and the

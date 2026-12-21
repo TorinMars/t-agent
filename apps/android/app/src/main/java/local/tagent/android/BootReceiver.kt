@@ -19,5 +19,6 @@ class BootReceiver : BroadcastReceiver() {
         }
         NotificationService.sync(context)
         VpnRestorer.restore(context, reason)
+        AdbForwardService.sync(context)
     }
 }

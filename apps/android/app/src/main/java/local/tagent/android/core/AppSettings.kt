@@ -4,7 +4,7 @@ package local.tagent.android.core
  * The first level of App settings ("The settings tree" in docs/design/android-app-settings.md): the items in their order and the one line under each, which says the
  * item's current state. Pure: the screen gathers [SettingsState] and turns each [Summary] into its string (SettingsActivity.kt).
  */
-enum class SettingsItem { VPN, SKIP_ADS, FLOAT_BALL, MUSIC, NOTIFICATIONS, ACCOUNT, SERVICE, ABOUT }
+enum class SettingsItem { VPN, SKIP_ADS, FLOAT_BALL, REMOTE_ADB, MUSIC, NOTIFICATIONS, ACCOUNT, SERVICE, ABOUT }
 
 /** What T-Music's row says: playing a song, the number of songs, or that the music permission is not given yet. */
 enum class MusicRowState { NOT_ALLOWED, SONGS, PLAYING }
@@ -33,6 +33,9 @@ data class SettingsState(
     val version: String,
     /** The version of a downloaded update that waits to be installed, or null. */
     val updateReady: String?,
+    /** Remote ADB: the switch is on, and whether Wireless debugging was found (the line says it waits for it when not). */
+    val adbOn: Boolean = false,
+    val adbDebuggingFound: Boolean = false,
     val music: MusicRowState = MusicRowState.NOT_ALLOWED,
     /** The title of the song playing ([MusicRowState.PLAYING]) or the number of songs ([MusicRowState.SONGS]). */
     val musicDetail: String = "",
@@ -42,6 +45,7 @@ enum class SummaryKey {
     VPN_NOT_AVAILABLE, VPN_OFF, VPN_OFF_NO_PROFILE, VPN_STARTING, VPN_ON, VPN_STOPPING,
     SKIP_ON, SKIP_ON_RULES, SKIP_OFF,
     BALL_SHOWN, BALL_HIDDEN, BALL_OFF,
+    ADB_OFF, ADB_WAITING, ADB_ON,
     MUSIC_NOT_ALLOWED, MUSIC_SONGS, MUSIC_PLAYING,
     NOTIFY_OFF, NOTIFY_BLOCKED, NOTIFY_SIGN_IN, NOTIFY_MAIN_ONLY, NOTIFY_CONNECTED, NOTIFY_CONNECTING, NOTIFY_UNREACHABLE, NOTIFY_TOO_OLD,
     ACCOUNT_LOCKED, ACCOUNT_UNLOCKED, ACCOUNT_NONE,
@@ -55,7 +59,7 @@ data class Summary(val key: SummaryKey, val args: List<String> = emptyList())
 object AppSettings {
     /** The items of the first level, in the order of the screen. */
     val ITEMS: List<SettingsItem> = listOf(
-        SettingsItem.VPN, SettingsItem.SKIP_ADS, SettingsItem.FLOAT_BALL, SettingsItem.MUSIC, SettingsItem.NOTIFICATIONS, SettingsItem.ACCOUNT, SettingsItem.SERVICE,
+        SettingsItem.VPN, SettingsItem.SKIP_ADS, SettingsItem.FLOAT_BALL, SettingsItem.REMOTE_ADB, SettingsItem.MUSIC, SettingsItem.NOTIFICATIONS, SettingsItem.ACCOUNT, SettingsItem.SERVICE,
         SettingsItem.ABOUT,
     )
 
@@ -79,6 +83,11 @@ object AppSettings {
             !state.ballServiceOn -> Summary(SummaryKey.BALL_OFF)
             state.ballShown -> Summary(SummaryKey.BALL_SHOWN)
             else -> Summary(SummaryKey.BALL_HIDDEN)
+        }
+        SettingsItem.REMOTE_ADB -> when {
+            !state.adbOn -> Summary(SummaryKey.ADB_OFF)
+            state.adbDebuggingFound -> Summary(SummaryKey.ADB_ON)
+            else -> Summary(SummaryKey.ADB_WAITING)
         }
         SettingsItem.MUSIC -> when (state.music) {
             MusicRowState.NOT_ALLOWED -> Summary(SummaryKey.MUSIC_NOT_ALLOWED)

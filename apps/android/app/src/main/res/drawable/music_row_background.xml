@@ -1,11 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The background of a T-Music row: the ripple, and while the row is ticked (activated) the primary colour at 12 percent under it (MD2 selected state). -->
+<!-- The background of a T-Music row: while the row is ticked (activated) the primary colour at 12 percent (MD2 selected state), otherwise nothing. Colours only:
+     a theme attribute (?attr/...) as a drawable inside a selector cannot be resolved without a theme and crashed the row's inflation. The ripple is the
+     foreground of item_music. -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:state_activated="true">
-        <layer-list>
-            <item android:drawable="@color/music_row_selected" />
-            <item android:drawable="?attr/selectableItemBackground" />
-        </layer-list>
-    </item>
-    <item android:drawable="?attr/selectableItemBackground" />
+    <item android:state_activated="true" android:drawable="@color/music_row_selected" />
+    <item android:drawable="@android:color/transparent" />
 </selector>

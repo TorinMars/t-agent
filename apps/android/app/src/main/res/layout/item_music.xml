@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- A row of a T-Music list (MD2 two-line list): a checkbox while songs are selected, a drag handle where the list can be reordered, a 48 dp cover or a
-     24 dp icon, the title and a second line, a trailing length, and the more button. A ticked row is activated (music_row_background). -->
+     24 dp icon, the title and a second line, a trailing length, and the more button. A ticked row is activated (music_row_background, colours only); the ripple is the foreground. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:background="@drawable/music_row_background"
+    android:foreground="?attr/selectableItemBackground"
     android:gravity="center_vertical"
     android:minHeight="72dp"
     android:orientation="horizontal"

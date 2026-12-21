@@ -1428,3 +1428,14 @@ test('the phone\'s own voice for the page: the tagentSpeech listener, the engine
   const readme = read(path.join(FOLDER, 'README.md'));
   for (const name of ['SpeechBridge.kt', 'core/SpeechMessages.kt', 'core/SpeechController.kt', 'SpeechMessagesTest.kt', 'SpeechControllerTest.kt']) assert.ok(readme.includes(name), `README.md does not name ${name}`);
 });
+
+test('no drawable XML uses a theme attribute as a child drawable', () => {
+  // `android:drawable="?attr/..."` inside a selector, layer-list or inset is resolved without a theme: music_row_background crashed every T-Music row
+  // in 2.276.0 (Resources$NotFoundException, "Failed to resolve attribute"). Use colours, or put the ripple on the view's foreground.
+  const res = path.join(MAIN, 'res');
+  for (const dir of fs.readdirSync(res).filter(name => name.startsWith('drawable'))) {
+    for (const file of fs.readdirSync(path.join(res, dir)).filter(name => name.endsWith('.xml'))) {
+      assert.doesNotMatch(read(path.join(res, dir, file)), /android:drawable\s*=\s*"\?/, `${dir}/${file} uses a theme attribute as a drawable (crashed T-Music rows in 2.276.0)`);
+    }
+  }
+});

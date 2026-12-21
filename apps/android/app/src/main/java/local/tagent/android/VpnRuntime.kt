@@ -63,6 +63,8 @@ object VpnRuntime {
     @Volatile var lastSelectSwitch: local.tagent.android.core.SelectFailover.LastSwitch? = null
     /** Since when the live connection is in "Can't reach" (the phone's clock), null while it is not (NotificationService). */
     @Volatile var engineCantReachSinceMs: Long? = null
+    /** When the phone last became interactive (screen on, the phone's clock), null while the screen is off (EngineNodesRunner.watchScreen). */
+    @Volatile var awakeSinceMs: Long? = null
     /** The state of the "Test now" action of the VPN screen's engine section. */
     @Volatile var testNow: local.tagent.android.core.EngineNodes.TestNow = local.tagent.android.core.EngineNodes.TestNow.IDLE
     /** The groups this run turned into select groups for the engine's choices (VpnConfig's `onEngineGroups`). */

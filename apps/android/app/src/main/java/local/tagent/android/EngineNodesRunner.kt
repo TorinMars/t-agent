@@ -53,10 +53,14 @@ object EngineNodesRunner {
 
     /** The screen turning on is a wake-up too (the broadcast PowerCounters already receives); registered once per process. */
     fun watchScreen(context: Context) {
+        val app = context.applicationContext
+        val interactive = (app.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager)?.isInteractive ?: true
+        VpnRuntime.awakeSinceMs = if (interactive) System.currentTimeMillis() else null
         if (watching) return
         watching = true
-        val app = context.applicationContext
         PowerCounters.init(app)
+        PowerCounters.onScreenOff { VpnRuntime.awakeSinceMs = null }
+        PowerCounters.onScreenOn { VpnRuntime.awakeSinceMs = System.currentTimeMillis() }
         PowerCounters.onScreenOn { try { wake(app); EngineFilesRunner.wake(app) } catch (e: RuntimeException) { /* the VPN goes on */ } }
     }
 
@@ -431,7 +435,7 @@ object EngineNodesRunner {
             // is applied like an event. Not reachable: the phone tests the members itself and takes the fastest. Only nodes change, never the mode.
             val stuck = (groups() ?: emptyList()).filter { it.selectable && it.now != null && bad.containsKey(it.now) }
             if (stuck.isNotEmpty() || needNew) {
-                if (VpnRuntime.engineCantReachSinceMs == null && EngineMode.hint(true, now, VpnRuntime.engineReport, VpnRuntime.startedMs, null, VpnRuntime.pollWaitMs) == null) testNow(app)
+                if (VpnRuntime.engineCantReachSinceMs == null && EngineMode.hint(true, now, VpnRuntime.engineReport, VpnRuntime.startedMs, null, VpnRuntime.pollWaitMs, VpnRuntime.awakeSinceMs) == null) testNow(app)
                 else {
                     for (group in stuck) {
                         val answer = VpnController.get(MihomoApi.groupDelayPath(group.name), MihomoApi.DELAY_TIMEOUT_MS + 5000)

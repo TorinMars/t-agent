@@ -47,6 +47,12 @@ module.exports = {
       file: 'test/android-core-go.test.js', inputs: ['apps/android/core/**', 'scripts/android-app/build-core.js'],
       toolchain: ['node', 'scripts/android-app/build-core.js', '--go-version'], env: ['TA_SKIP_ANDROID_CORE', 'TAGENT_GO'], timeout: 1500,
     },
+    // The Go tests of the private network's member helper (apps/mesh, "The helper" in docs/design/private-network.md), with the race detector and two userspace stacks back to back
+    // over loopback; they need no network. Skipped where no Go 1.21 or newer is found or TA_SKIP_MESH_GO is set.
+    {
+      file: 'test/mesh-go.test.js', inputs: ['apps/mesh/**'],
+      toolchain: ['node', 'scripts/mesh/build.js', '--go-version'], env: ['TA_SKIP_MESH_GO', 'TAGENT_GO'], timeout: 900,
+    },
     {
       file: 'test/attention-widget-swift.test.js',
       inputs: ['widgets/macos/**', 'services/attention-widget.js', 'services/settings-sync-store.js', 'lib/swift-toolchain.js', 'public/js/i18n*.js'],
@@ -212,6 +218,11 @@ module.exports = {
       name: 'engine-proxy',
       sources: [H + 'EngineProxy*.jsx', H + 'engine-proxy*.mjs', H + 'screen-engine-proxy.jsx'],
       tests: ['scripts/test-h5-engine-proxy-browser.cjs'],
+    },
+    {
+      name: 'mesh',
+      sources: [H + 'Mesh*.jsx', H + 'mesh*.mjs', H + 'screen-mesh.jsx'],
+      tests: ['scripts/test-h5-mesh-browser.cjs'],
     },
     {
       name: 'mind-maps',

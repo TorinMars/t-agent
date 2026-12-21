@@ -78,6 +78,7 @@ export const PART_INFO = {
   'usage-memories': { title: 'Memories', keywords: ['notes', 'remember', 'search memories', 'events'] },
   'version-info': { title: 'Version and updates', hint: 'The version of this service and a check for a newer one.', keywords: ['version', 'update'] },
   'engine-proxy': { title: 'Engine proxy', hint: 'Use the proxy for this engine and its terminals', keywords: ['proxy', 'mihomo', 'Clash', 'VPN', 'terminal', 'traffic'] },
+  mesh: { title: 'Private network', hint: 'Reach this computer and your home network from your other devices', keywords: ['mesh', 'WireGuard', 'VPN', 'home network', 'LAN', 'gateway', 'hub'] },
   'usage-digest': { title: 'Write a weekly digest', keywords: ['summary', 'week', 'translation service'] },
 };
 

@@ -1525,4 +1525,18 @@ I18n.add({
   "Send on (true or false) or pinned (true or false), not both and not neither": "每次只能改“开关”或“固定”其中一项",
   "platform must be web, android, ios or mac": "平台必须是 web、android、ios 或 mac",
   "The apps could not be changed": "无法修改应用",
+  // Private network (routes/mesh.js, services/mesh.js; docs/design/private-network.md)
+  "MESH_NEEDS_KEY": "这台电脑没有中心节点的控制密钥",
+  "MESH_SUBNET_MISMATCH": "中心节点的子网与设置不一致",
+  "MESH_NO_ADDRESS": "子网里没有空闲地址",
+  "MESH_BAD_ROUTE": "路由无效",
+  "MESH_BAD_PORT": "代理端口必须在 1024 到 65535 之间",
+  "MESH_NOT_RUNNING": "这台电脑上的私有网络没有运行",
+  "MESH_BAD_ADDRESS": "地址必须是 IPv4 地址",
+  "MESH_BAD_COUNT": "次数必须是 1 到 10 的整数",
+  "MESH_HUB_FAILED": "中心节点没有应答",
+  "MESH_HUB_BAD_ANSWER": "中心节点的应答无效",
+  "MESH_BAD_KEY": "公钥无效",
+  "MESH_INVALID_REQUEST": "请求无效",
+  "MESH_FAILED": "请求失败",
 });

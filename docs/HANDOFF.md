@@ -4,6 +4,13 @@ Newest first. The current version is in `VERSION.json`; the "Recent versions" li
 
 For the Claude / developer taking over: read `AGENTS.md` (development and release rules) and this file first, then start working.
 
+## Private network, phase 1 (2026-12-21, branch `feat/mesh-phase1`, T-Attention 440, not merged or released)
+
+- Built and tested: the VPS hub (WireGuard `tagent0` on UDP 13820, nftables, the hub script, the restricted control key; every change and its undo in `docs/design/private-network.md`), the Go helper `apps/mesh` (userspace stack, inbound to `10.8.8.10`, gateway to `192.168.1.0/24`, SOCKS5 and HTTP proxy, control socket), the engine app `mesh`, `tcli mesh`, the page, the release attachment (`npm run build:mesh`).
+- NOT verified live: UDP 13820 does not reach the VPS from TM1 (no packet seen on the VPS), probably because the security group opens 13000-14000 for TCP only. Open UDP 13000-14000 (or 13820) there, then run `~/.tagent/mesh` helper once by hand or turn the app on, and check: `wg show tagent0`, ping, the T-Agent page via `10.8.8.10:3000`, the home router via the gateway, SOCKS to `10.8.8.1`, throughput (the VPS peaks at 200 Mbps).
+- After the release the installed engine starts the helper itself: turn the app Private network on (All apps), the engine downloads `tagent-mesh` of its version from the GitHub Release and joins. TM1 already holds `~/.tagent/mesh/control_key`, `known_hosts` and `wg.key`, and is registered on the hub as `10.8.8.10`.
+- Pitfalls: the VPS `/etc/sysctl.conf` sets `ip_forward = 0` last, so forwarding is switched on per interface by `PostUp`; a promiscuous gVisor stack loops its own outbound packets, hence the two stacks; `go mod tidy` needs the checksum database (retry when the proxy resets).
+
 ## Android crash reports (branch feat/crash-reports, 2026-12-21)
 
 - Built, not merged or released: the phone's whole cause chain and one file per crash, the crash store (`services/android-crashes.js`), the retrace (`lib/crash-retrace.js`), `tcli crash`, the T-Attention alert, the mapping attached to the GitHub Release, About > Last crash. See `docs/design/android-crash-reports.md`.

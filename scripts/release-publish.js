@@ -134,13 +134,34 @@ function attachMapping(tag, version, gh, assets) {
   return `Attached the mapping of ${version}`;
 }
 
+// The member helper of the private network (apps/mesh, "Distribution" in docs/design/private-network.md): tagent-mesh-darwin-arm64 and tagent-mesh-darwin-amd64 with a .sha256 file
+// each, built first (scripts/mesh/build.js) when apps/mesh/dist/release lacks them. The engine fetches the file of its own version and checks the hash. The program first, its
+// checksum last, so an engine never finds a checksum without its program.
+function attachMesh(tag, gh, assets) {
+  if (!fs.existsSync(path.join(root, 'apps', 'mesh'))) return null;
+  const dir = path.join(root, 'apps', 'mesh', 'dist', 'release');
+  const names = ['tagent-mesh-darwin-arm64', 'tagent-mesh-darwin-amd64'];
+  const files = [...names, ...names.map(name => `${name}.sha256`)];
+  if (files.every(name => assets.includes(name))) return 'The private network helper is attached already';
+  if (!files.every(name => fs.existsSync(path.join(dir, name)))) {
+    const builder = process.env.RELEASE_MESH_BUILD || path.join(root, 'scripts', 'mesh', 'build.js');
+    try { execFileSync(process.execPath, [builder], { cwd: root, stdio: ['ignore', 'ignore', 'inherit'] }); } catch { return 'The private network helper was not attached: the build failed'; }
+  }
+  for (const name of files) {
+    if (assets.includes(name)) continue;
+    try { execFileSync(gh, ['release', 'upload', tag, path.join(dir, name), '--clobber'], { cwd: root, stdio: ['ignore', 'ignore', 'inherit'] }); } catch { return `The private network helper was not attached: the upload of ${name} failed`; }
+  }
+  return 'Attached the private network helper (darwin arm64 and amd64)';
+}
+
 function attachAndroidApp(tag, version, gh) {
-  if (!fs.existsSync(path.join(root, 'apps', 'android'))) return null;
+  if (!fs.existsSync(path.join(root, 'apps', 'android')) && !fs.existsSync(path.join(root, 'apps', 'mesh'))) return null;
   let assets;
   try {
     assets = JSON.parse(execFileSync(gh, ['release', 'view', tag, '--json', 'assets'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })).assets.map(asset => asset.name);
   } catch { return `The Android app was not attached: the assets of ${tag} could not be read`; }
-  const lines = [attachApp(tag, version, gh, assets), attachMapping(tag, version, gh, assets)].filter(Boolean);
+  const android = fs.existsSync(path.join(root, 'apps', 'android')) ? [attachApp(tag, version, gh, assets), attachMapping(tag, version, gh, assets)] : [];
+  const lines = [...android, attachMesh(tag, gh, assets)].filter(Boolean);
   return lines.length ? lines.join('\n') : null;
 }
 

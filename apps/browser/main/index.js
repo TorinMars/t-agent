@@ -67,7 +67,7 @@ app.whenReady().then(async () => {
     current: () => windowFacade(browser.frontWindow()),
     zoom,
     openWindow: () => browser.openWindow({}),
-    handlers: { newWindow: () => { browser.openWindow({}); }, reopenClosed: () => { browser.reopenClosed(); }, openExtensions: () => { extensionHost.openManager(); } },
+    handlers: { newWindow: () => { browser.openWindow({}); }, reopenClosed: () => { browser.reopenClosed(); }, openExtensions: () => { extensionHost.openManager(); }, toggleBookmarksBar: () => { browser.toggleBookmarksBar(); } },
   });
   registerPageIpc({ dispatcher, shellOf: browser.shellOf });
   watchTabs({ session: profile, zoom, shells: browser.allShells });

@@ -146,7 +146,7 @@ test('the tab list: activate, move and update', () => {
 test('the IPC surface: preload.js repeats exactly the channels and events of ipc-surface.js, and exposes no raw ipcRenderer', () => {
   const preload = read('preload.js');
   for (const channel of Object.values(CHANNELS)) assert.ok(preload.includes(`'${channel}'`), `preload.js lacks ${channel}`);
-  assert.deepEqual(Object.keys(CHANNELS).sort(), ['activate', 'back', 'close', 'create', 'detach', 'forward', 'list', 'move', 'moveToWindow', 'navigate', 'reload', 'reopenClosed', 'windows']);
+  assert.deepEqual(Object.keys(CHANNELS).sort(), ['activate', 'back', 'close', 'create', 'detach', 'forward', 'list', 'move', 'moveToWindow', 'navigate', 'reload', 'reopenClosed', 'stop', 'windows']);
   assert.ok(preload.includes(`'${EVENT_CHANNEL}'`));
   const names = /const EVENT_NAMES = \[([^\]]*)\]/.exec(preload)[1].split(',').map(part => part.trim().replace(/'/g, ''));
   assert.deepEqual(names.sort(), Object.values(EVENTS).sort());
@@ -155,6 +155,11 @@ test('the IPC surface: preload.js repeats exactly the channels and events of ipc
   assert.ok(!/exposeInMainWorld\([^)]*ipcRenderer\s*[,)]/.test(preload.replace(/\n/g, ' ')));
   // The main process handles every request channel.
   const windowSource = read('window.js');
+  const { CHROME_CHANNELS, PAGE_CHANNELS, COMMANDS } = require('../apps/browser/main/ipc-surface');
+  for (const channel of [...Object.values(CHROME_CHANNELS), ...Object.values(PAGE_CHANNELS)]) assert.ok(preload.includes(`'${channel}'`), `preload.js lacks ${channel}`);
+  const commandNames = /const COMMAND_NAMES = \[([^\]]*)\]/.exec(preload)[1].split(',').map(part => part.trim().replace(/'/g, ''));
+  assert.deepEqual(commandNames.sort(), Object.values(COMMANDS).sort());
+  assert.ok(windowSource.includes('CHROME_CHANNELS.state'));
   for (const key of Object.keys(CHANNELS)) assert.ok(windowSource.includes(`CHANNELS.${key}`), `window.js does not handle ${key}`);
 });
 

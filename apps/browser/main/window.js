@@ -3,18 +3,19 @@
 // sandboxed, with the strict preload) and whose tabs are WebContentsViews stacked below that strip (tabs.js). This file is the window
 // manager: it knows every window, so a tab can move between windows, it keeps the closed-tab stack and writes the session file, and it
 // answers the IPC requests (ipc-surface.js) of the UI windows.
-// Item 1.4 replaces the plain-HTML UI of ui-spike/ with the React UI; this file does not change for that.
+// Item 1.4: the UI is the React page built by scripts/build-browser-ui.js (apps/browser/ui/dist/); this file only adds the bookmarks bar's height.
 // "Phase 1 in detail" (windows and tabs) in docs/design/browser-app.md and "Process model" in docs/design/browser-app-shell.md.
 const fs = require('node:fs');
 const path = require('node:path');
 const { BrowserWindow, ipcMain, screen } = require('electron');
 const { createTabs } = require('./tabs');
-const { CHANNELS, EVENT_CHANNEL, EVENTS } = require('./ipc-surface');
+const { CHANNELS, EVENT_CHANNEL, EVENTS, CHROME_CHANNELS, COMMAND_CHANNEL, COMMANDS } = require('./ipc-surface');
 const { ClosedTabStack, resolveReopen, buildSnapshot, boundsOnScreen, SessionStore, createSaver } = require('./session-restore');
 
-// The height of the UI strip (tab strip 36 + toolbar 44) in px. ui-spike/index.html draws exactly this much.
+// The height of the UI strip (tab strip 40 + toolbar 40) in px, and of the bookmarks bar under it when shown. apps/browser/ui/ draws exactly this much.
 const TOP_INSET = 80;
-const UI_PAGE = path.join(__dirname, '..', 'ui-spike', 'index.html');
+const BOOKMARKS_BAR_HEIGHT = 32;
+const UI_PAGE = path.join(__dirname, '..', 'ui', 'dist', 'index.html');
 const SESSION_FILE = 'session.json';
 const WINDOW_SIZE = Object.freeze({ width: 1200, height: 800 });
 // A window that is not placed anywhere starts this far below and to the right of the one in front.
@@ -32,6 +33,9 @@ function createBrowser({ session, userDataDir, headless = false, saveDelayMs = 4
   const tabIds = { next: 1 };
   const allocateId = () => tabIds.next++;
   let nextWindowId = 1;
+  // Whether the bookmarks bar is shown: one choice for every window of the profile, kept in memory until the bookmark store of item 1.5 persists it.
+  let bookmarksBar = false;
+  const insetNow = () => TOP_INSET + (bookmarksBar ? BOOKMARKS_BAR_HEIGHT : 0);
   const closedTabs = new ClosedTabStack();
   // The extension host (item E.1) hears about every tab's web contents through this; null while extension support is off.
   let tabObserver = null;
@@ -90,7 +94,7 @@ function createBrowser({ session, userDataDir, headless = false, saveDelayMs = 4
       minHeight: 320,
       show: !headless,
       title: 'T-Agent Browser',
-      backgroundColor: '#202124',
+      backgroundColor: '#121212',
       webPreferences: {
         preload: path.join(__dirname, 'preload.js'),
         sandbox: true,
@@ -109,7 +113,7 @@ function createBrowser({ session, userDataDir, headless = false, saveDelayMs = 4
     const tabs = createTabs({
       win,
       session,
-      topInset: TOP_INSET,
+      topInset: insetNow(),
       emit,
       allocateId,
       windowId,
@@ -144,6 +148,16 @@ function createBrowser({ session, userDataDir, headless = false, saveDelayMs = 4
     win.loadFile(UI_PAGE);
     saver.schedule();
     return shell;
+  }
+
+  // Cmd+Shift+B: shows or hides the bookmarks bar in every window; each UI is told, and the tab areas move at once.
+  function toggleBookmarksBar() {
+    bookmarksBar = !bookmarksBar;
+    for (const shell of orderedShells()) {
+      shell.tabs.setTopInset(insetNow());
+      if (!shell.win.webContents.isDestroyed()) shell.win.webContents.send(COMMAND_CHANNEL, { name: COMMANDS.bookmarksBar, payload: { visible: bookmarksBar } });
+    }
+    return bookmarksBar;
   }
 
   // Opens the windows of the saved session. Returns true when there was one to restore.
@@ -237,6 +251,12 @@ function createBrowser({ session, userDataDir, headless = false, saveDelayMs = 4
     handle(CHANNELS.back, (shell, id) => isId(id) && shell.tabs.back(id));
     handle(CHANNELS.forward, (shell, id) => isId(id) && shell.tabs.forward(id));
     handle(CHANNELS.reload, (shell, id) => isId(id) && shell.tabs.reload(id));
+    handle(CHANNELS.stop, (shell, id) => {
+      const contents = isId(id) ? shell.tabs.contentsFor(id) : null;
+      if (contents) contents.stop();
+      return Boolean(contents);
+    });
+    handle(CHROME_CHANNELS.state, () => ({ bookmarksBar }));
     handle(CHANNELS.list, shell => shell.tabs.list());
     handle(CHANNELS.move, (shell, id, index) => (isId(id) && isId(index) ? shell.tabs.move(id, index) : null));
     handle(CHANNELS.detach, (shell, id, point) => (isId(id) ? detach(shell, id, isPoint(point) ? point : null) : null));
@@ -252,6 +272,7 @@ function createBrowser({ session, userDataDir, headless = false, saveDelayMs = 4
     openWindow,
     restoreSession,
     reopenClosed,
+    toggleBookmarksBar,
     registerIpc,
     // Writes the session now (the app is about to quit) and writes nothing after that: windows that close during the quit must not
     // replace the session with an empty one.
@@ -266,4 +287,4 @@ function createBrowser({ session, userDataDir, headless = false, saveDelayMs = 4
   };
 }
 
-module.exports = { createBrowser, TOP_INSET };
+module.exports = { createBrowser, TOP_INSET, BOOKMARKS_BAR_HEIGHT };

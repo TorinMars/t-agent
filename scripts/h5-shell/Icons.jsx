@@ -191,6 +191,8 @@ export const DRAWN = {
   fanMove: 'M12 3v18 M3 12h18 M9 6l3-3 3 3 M9 18l3 3 3-3 M6 9l-3 3 3 3 M18 9l3 3-3 3',
   // The drag strip of the input block's open box (Terminal.jsx `InputBlockControls`): six dots in two columns. The library has no grip.
   grip: 'M9 6.5h.01 M15 6.5h.01 M9 12h.01 M15 12h.01 M9 17.5h.01 M15 17.5h.01',
+  // The address field's lock (T-Agent Browser, apps/browser/ui): a padlock. The library has no padlock in this weight.
+  lock: 'M6.5 10.5h11a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-7.5a1 1 0 0 1 1-1z M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5 M12 14v2.5',
 };
 
 export function Icon({ name, size = 24 }) {

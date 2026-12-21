@@ -44,7 +44,7 @@ test('File, Edit, View, History, Bookmarks and Window carry the requested accele
     reload: 'CmdOrCtrl+R', forceReload: 'CmdOrCtrl+Shift+R', stop: 'CmdOrCtrl+.', actualSize: 'CmdOrCtrl+0',
     zoomIn: 'CmdOrCtrl+=', zoomInPlus: 'CmdOrCtrl+Plus', zoomOut: 'CmdOrCtrl+-', fullScreen: 'Ctrl+CmdOrCtrl+F', devTools: 'Alt+CmdOrCtrl+I',
     back: 'CmdOrCtrl+[', forward: 'CmdOrCtrl+]', home: 'CmdOrCtrl+Shift+H',
-    bookmarkThisPage: 'CmdOrCtrl+D',
+    bookmarkThisPage: 'CmdOrCtrl+D', toggleBookmarksBar: 'CmdOrCtrl+Shift+B',
     selectNextTab: 'Ctrl+Tab', selectNextTabArrow: 'Alt+CmdOrCtrl+Right', selectPreviousTab: 'Ctrl+Shift+Tab', selectPreviousTabArrow: 'Alt+CmdOrCtrl+Left',
   };
   for (const [id, accelerator] of Object.entries(expected)) assert.equal(byId(id) && byId(id).accelerator, accelerator, id);

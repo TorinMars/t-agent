@@ -342,6 +342,8 @@ function createTabs({ win, session, topInset, emit, onEmpty, allocateId, windowI
       return tab ? { ...tab, index: model.indexOf(id[0]), active: model.activeId === id[0], pending: pending.has(id[0]) } : null;
     },
     layout,
+    // Item 1.4: the UI strip grows or shrinks (the bookmarks bar); the tab views follow at once.
+    setTopInset(value) { topInset = value; layout(); },
     destroy,
     ownsContents: contents => [...views.values()].some(view => view.webContents === contents),
   };

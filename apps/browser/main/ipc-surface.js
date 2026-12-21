@@ -12,6 +12,7 @@ const CHANNELS = Object.freeze({
   back: 'tabs:back',          // (id)
   forward: 'tabs:forward',    // (id)
   reload: 'tabs:reload',      // (id)
+  stop: 'tabs:stop',          // (id)                     item 1.4: stops loading the tab's page
   list: 'tabs:list',          // ()                       resolves to { tabs: [...], activeId, windowId }
   // Item 1.2. Tab ids are unique in the whole browser (a tab keeps its id when it moves to another window); a request names a tab of the
   // window it comes from.
@@ -39,12 +40,21 @@ const EVENTS = Object.freeze({
 const PAGE_CHANNELS = Object.freeze({
   find: 'page:find',          // (text: string, { forward?: boolean, findNext?: boolean })  searches the active tab
   stopFind: 'page:stopFind',  // ()                                                        clears the highlights, the tab takes the keyboard
+  zoom: 'page:zoom',          // ()  item 1.4: resolves to the active tab's zoom level in percent (100 when it has no site)
+  resetZoom: 'page:reset-zoom', // ()  item 1.4: the zoom indicator was pressed: Actual Size for the active tab; resolves to the level
 });
 const COMMAND_CHANNEL = 'page:command';
 const COMMANDS = Object.freeze({
   focusAddress: 'focusAddress',  // {}                              Open Location (Cmd+L)
   openFind: 'openFind',          // { text, search }                 show the find bar with this text; search: run it now
   found: 'found',                // { matches, active }              the result of the search in the active tab
+  zoom: 'zoom',                  // { percent }                      item 1.4: the active tab's zoom level changed (menu, a navigation)
+  bookmarksBar: 'bookmarksBar',  // { visible }                      item 1.4: Show / Hide Bookmarks Bar (Cmd+Shift+B); the tab area has moved with it
+});
+
+// The chrome UI's own state (item 1.4): what the main process decides and the UI only draws.
+const CHROME_CHANNELS = Object.freeze({
+  state: 'chrome:state',  // ()  resolves to { bookmarksBar: boolean }: whether the bookmarks bar is shown (the tab area starts below it)
 });
 
 // Chrome extension support (item E.1): the toolbar buttons of the UI windows and the Extensions page. Requests come only from a UI window or the
@@ -67,4 +77,4 @@ const EXTENSION_EVENTS = Object.freeze({
   changed: 'changed',  // {}  the list of installed extensions changed: ask for state() again
 });
 
-module.exports = { CHANNELS, EVENT_CHANNEL, EVENTS, PAGE_CHANNELS, COMMAND_CHANNEL, COMMANDS, EXTENSION_CHANNELS, EXTENSION_EVENT_CHANNEL, EXTENSION_EVENTS };
+module.exports = { CHANNELS, EVENT_CHANNEL, EVENTS, PAGE_CHANNELS, COMMAND_CHANNEL, COMMANDS, CHROME_CHANNELS, EXTENSION_CHANNELS, EXTENSION_EVENT_CHANNEL, EXTENSION_EVENTS };

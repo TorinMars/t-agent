@@ -234,8 +234,8 @@ test('T-Agent Browser tabs and windows: reorder, a tab to a new window and betwe
     await app.firstWindow();
     return app;
   };
-  // The UI windows are found in the main process (they are the pages of ui-spike/index.html); a call runs in the page of one of them.
-  const uiIds = () => app.evaluate(({ webContents }) => webContents.getAllWebContents().filter(c => c.getURL().endsWith('ui-spike/index.html')).map(c => c.id));
+  // The UI windows are found in the main process (they are the pages of ui/dist/index.html); a call runs in the page of one of them.
+  const uiIds = () => app.evaluate(({ webContents }) => webContents.getAllWebContents().filter(c => c.getURL().endsWith('ui/dist/index.html')).map(c => c.id));
   const call = (uiId, code) => app.evaluate(({ webContents }, [id, source]) => { const c = webContents.fromId(id); return c && !c.isDestroyed() ? c.executeJavaScript(source) : undefined; }, [uiId, code]);
   // Every window as { ui, windowId, tabs, activeId }, in the order the windows were opened.
   const windows = async () => {
@@ -504,7 +504,7 @@ test('T-Agent Browser menu: top-level menus, zoom remembered per site across a r
       await click(app, 'newWindow');
       await until(windowCount, n => n === 2, 'New Window to open a second window');
       // The new window in front: load the find page into its tab through its UI.
-      const uis = () => app.evaluate(({ webContents }) => webContents.getAllWebContents().filter(c => c.getURL().endsWith('ui-spike/index.html')).map(c => c.id).sort((a, b) => a - b));
+      const uis = () => app.evaluate(({ webContents }) => webContents.getAllWebContents().filter(c => c.getURL().endsWith('ui/dist/index.html')).map(c => c.id).sort((a, b) => a - b));
       const run = (id, code) => app.evaluate(({ webContents }, [uiId, source]) => webContents.fromId(uiId).executeJavaScript(source), [id, code]);
       const [, second] = await until(uis, ids => ids.length === 2, 'two UI pages');
       await until(() => run(second, 'window.tagentBrowser.tabs.list().then(s => s.tabs.length)'), n => n === 1, 'the first tab of the second window');
@@ -524,7 +524,7 @@ test('T-Agent Browser menu: top-level menus, zoom remembered per site across a r
     });
 
     await t.test('Reopen Closed Tab (Cmd+Shift+T) from the menu brings back a closed tab', async () => {
-      const uis = () => app.evaluate(({ webContents }) => webContents.getAllWebContents().filter(c => c.getURL().endsWith('ui-spike/index.html')).map(c => c.id).sort((a, b) => a - b));
+      const uis = () => app.evaluate(({ webContents }) => webContents.getAllWebContents().filter(c => c.getURL().endsWith('ui/dist/index.html')).map(c => c.id).sort((a, b) => a - b));
       const run = (id, code) => app.evaluate(({ webContents }, [uiId, source]) => webContents.fromId(uiId).executeJavaScript(source), [id, code]);
       const [, second] = await uis();
       const count = () => run(second, 'window.tagentBrowser.tabs.list().then(s => s.tabs.length)');
@@ -539,7 +539,7 @@ test('T-Agent Browser menu: top-level menus, zoom remembered per site across a r
     });
 
     await t.test('Cmd+Left goes Back outside a text field and leaves the key to a text field', async () => {
-      const uis = () => app.evaluate(({ webContents }) => webContents.getAllWebContents().filter(c => c.getURL().endsWith('ui-spike/index.html')).map(c => c.id).sort((a, b) => a - b));
+      const uis = () => app.evaluate(({ webContents }) => webContents.getAllWebContents().filter(c => c.getURL().endsWith('ui/dist/index.html')).map(c => c.id).sort((a, b) => a - b));
       const run = (id, code) => app.evaluate(({ webContents }, [uiId, source]) => webContents.fromId(uiId).executeJavaScript(source), [id, code]);
       await app.evaluate(({ BrowserWindow }) => { const all = BrowserWindow.getAllWindows(); for (const w of all.slice(1)) w.close(); });
       await until(uis, ids => ids.length === 1, 'the second window to close');
@@ -704,7 +704,7 @@ test('Extension support (item E.1): the test extension runs in the real tab and 
     const list = () => ui.evaluate(() => window.tagentBrowser.tabs.list());
     const ext = () => ui.evaluate(() => window.tagentBrowser.extensions.state());
     // The UI windows (our own pages) and their BrowserWindow ids; chrome.windows ids are these.
-    const uiWindows = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter(w => w.webContents.getURL().endsWith('ui-spike/index.html')).map(w => w.id).sort((a, b) => a - b));
+    const uiWindows = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter(w => w.webContents.getURL().endsWith('ui/dist/index.html')).map(w => w.id).sort((a, b) => a - b));
     const popupContents = code => app.evaluate(async ({ webContents }, source) => {
       const found = webContents.getAllWebContents().find(c => c.getURL().includes('/popup.html') && !c.isDestroyed());
       return found ? found.executeJavaScript(source) : '__no_popup__';
@@ -872,7 +872,7 @@ test('Extension support (item E.1): the test extension runs in the real tab and 
     });
 
     // Close the extra windows and leave a window with two tabs: the next start restores them, and the extension must know the restored tabs.
-    await app.evaluate(({ BrowserWindow }) => { const ui2 = BrowserWindow.getAllWindows().filter(w => w.webContents.getURL().endsWith('ui-spike/index.html')).sort((a, b) => a.id - b.id); for (const w of ui2.slice(1)) w.close(); });
+    await app.evaluate(({ BrowserWindow }) => { const ui2 = BrowserWindow.getAllWindows().filter(w => w.webContents.getURL().endsWith('ui/dist/index.html')).sort((a, b) => a.id - b.id); for (const w of ui2.slice(1)) w.close(); });
     await until(uiWindows, ids => ids.length === 1, 'one window left');
     await until(list, s => s.tabs.length >= 2, 'at least two tabs in the window');
     const savedUrls = (await list()).tabs.filter(tab => /^http:/.test(tab.url)).map(tab => tab.url).sort();

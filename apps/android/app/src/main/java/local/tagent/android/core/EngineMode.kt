@@ -30,15 +30,16 @@ object EngineMode {
 
     /**
      * The hint for a run in engine mode ([engineRun]). UNREACHABLE: the live connection has been "Can't reach" since [cantReachSinceMs] for [UNREACHABLE_MS], or no
-     * answer of the engine arrived (the run's start counts as one) for longer than [pollWaitMs] + [POLL_SLACK_MS]. STALE: the latest [report] itself says the engine's
+     * answer of the engine arrived (the run's start and the last screen-on [awakeSinceMs] count as one) for longer than [pollWaitMs] + [POLL_SLACK_MS]; with the screen
+     * off ([awakeSinceMs] null) this age rule is skipped, because in Doze the phone's network stops and the silence says nothing about the engine. STALE: the latest [report] itself says the engine's
      * last node round is more than [FRESH_MS] old (or that it has none, five minutes into the run), except within [TWIN_START_GRACE_MS] of a twin start the engine
      * reported. A report that is old by the phone's clock but said "fresh" when it came is fresh. Null: nothing to say.
      */
-    fun hint(engineRun: Boolean, nowMs: Long, report: Report?, runStartMs: Long, cantReachSinceMs: Long?, pollWaitMs: Long): Hint? {
+    fun hint(engineRun: Boolean, nowMs: Long, report: Report?, runStartMs: Long, cantReachSinceMs: Long?, pollWaitMs: Long, awakeSinceMs: Long?): Hint? {
         if (!engineRun) return null
         if (cantReachSinceMs != null && nowMs - cantReachSinceMs >= UNREACHABLE_MS) return Hint(Reason.UNREACHABLE, cantReachSinceMs)
-        val heardMs = maxOf(report?.answeredMs ?: Long.MIN_VALUE, runStartMs)
-        if (nowMs - heardMs > pollWaitMs + POLL_SLACK_MS) return Hint(Reason.UNREACHABLE, heardMs)
+        val heardMs = maxOf(report?.answeredMs ?: Long.MIN_VALUE, runStartMs, awakeSinceMs ?: Long.MIN_VALUE)
+        if (awakeSinceMs != null && nowMs - heardMs > pollWaitMs + POLL_SLACK_MS) return Hint(Reason.UNREACHABLE, heardMs)
         if (report == null) return null
         val twinAgeMs = report.twinStartedS?.let { it * 1000 + (nowMs - report.answeredMs) }
         if (twinAgeMs != null && twinAgeMs < TWIN_START_GRACE_MS) return null

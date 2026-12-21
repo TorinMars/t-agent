@@ -91,13 +91,9 @@ function backfill({ dryRun, push, branch, remote }) {
 // hold this version, then t-agent-<version>.apk and its description t-agent-<version>.json (the APK first, so an engine never finds a description
 // without its file). Returns a line for the log; a failure is reported there and does not undo the release. Only T01 builds the phone apps (its
 // key signs every version, so each one installs over the last).
-function attachAndroidApp(tag, version, gh) {
+function attachApp(tag, version, gh, assets) {
   const appDir = path.join(root, 'apps', 'android');
   if (!fs.existsSync(appDir)) return null;
-  let assets;
-  try {
-    assets = JSON.parse(execFileSync(gh, ['release', 'view', tag, '--json', 'assets'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })).assets.map(asset => asset.name);
-  } catch { return `The Android app was not attached: the assets of ${tag} could not be read`; }
   const names = { apk: `t-agent-${version}.apk`, meta: `t-agent-${version}.json` };
   if (assets.includes(names.apk) && assets.includes(names.meta)) return `The Android app ${version} is attached already`;
   const dist = path.join(appDir, 'dist');
@@ -124,6 +120,28 @@ function attachAndroidApp(tag, version, gh) {
   } catch { return `The Android app was not attached: the upload to ${tag} failed`; }
   finally { fs.rmSync(temp, { recursive: true, force: true }); }
   return `Attached the Android app ${version} (${meta.size} bytes)`;
+}
+
+// R8's mapping of a version (apps/android/dist/mapping/t-agent-<version>-mapping.txt.gz, kept by the build) as one more asset, t-agent-<version>-mapping.txt.gz,
+// so that an engine can read a crash of that version back into the names of the source ("Retrace" in docs/design/android-crash-reports.md). Independent of the
+// app's own two assets; nothing happens when the build did not keep a mapping of this version.
+function attachMapping(tag, version, gh, assets) {
+  const name = `t-agent-${version}-mapping.txt.gz`;
+  const file = path.join(root, 'apps', 'android', 'dist', 'mapping', name);
+  if (assets.includes(name)) return `The mapping of ${version} is attached already`;
+  if (!fs.existsSync(file)) return null;
+  try { execFileSync(gh, ['release', 'upload', tag, file, '--clobber'], { cwd: root, stdio: ['ignore', 'ignore', 'inherit'] }); } catch { return `The mapping of ${version} was not attached: the upload to ${tag} failed`; }
+  return `Attached the mapping of ${version}`;
+}
+
+function attachAndroidApp(tag, version, gh) {
+  if (!fs.existsSync(path.join(root, 'apps', 'android'))) return null;
+  let assets;
+  try {
+    assets = JSON.parse(execFileSync(gh, ['release', 'view', tag, '--json', 'assets'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })).assets.map(asset => asset.name);
+  } catch { return `The Android app was not attached: the assets of ${tag} could not be read`; }
+  const lines = [attachApp(tag, version, gh, assets), attachMapping(tag, version, gh, assets)].filter(Boolean);
+  return lines.length ? lines.join('\n') : null;
 }
 
 function publish({ dryRun, push, release, android, branch, remote }) {

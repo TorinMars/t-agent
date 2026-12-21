@@ -5,7 +5,7 @@
 // sends the user a message through the T-Attention notifiers (scripts/tcli-notify.js), `mindmap` reads and edits mind maps and their topics
 // (scripts/tcli-mindmap.js), `proto` designs UI prototypes and reads the comments on them (scripts/tcli-proto.js), `attention` runs every t-attention command (scripts/tcli-attention.js), `report` reports problems with T-Agent and missing
 // features and lists them (scripts/tcli-report.js), `session` sends a message to another session of the user (scripts/tcli-session.js), `engine` runs a command or
-// copies a file on a linked engine (scripts/tcli-engine.js), `mail` reads the user's mailboxes (scripts/tcli-mail.js), `vpn` reads the phone VPN's log (scripts/tcli-vpn.js), `adb` uses adb on the phone over the internet (scripts/tcli-adb.js).
+// copies a file on a linked engine (scripts/tcli-engine.js), `mail` reads the user's mailboxes (scripts/tcli-mail.js), `vpn` reads the phone VPN's log (scripts/tcli-vpn.js), `crash` reads the Android app's crashes (scripts/tcli-crash.js), `adb` uses adb on the phone over the internet (scripts/tcli-adb.js).
 // See "tcli (agent command line)" in docs/design/tcli.md. Node built-ins only.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -73,6 +73,10 @@ Groups
   vpn      read the phone VPN's log (engine and
            phone events) and a summary of how it
            works (tcli vpn help)
+
+  crash    crashes of the Android app, grouped
+           and read back to source names, from
+           the main engine (tcli crash help)
 
   adb      use adb on the user's Android phone
            from this computer over the internet,
@@ -484,6 +488,7 @@ GROUPS.report = require('./tcli-report').createReportGroup({ ...helpers, parseAr
 GROUPS.session = require('./tcli-session').createSessionGroup({ ...helpers, parseArgs, callJson });
 GROUPS.engine = require('./tcli-engine').createEngineGroup({ ...helpers, parseArgs });
 GROUPS.vpn = require('./tcli-vpn').createVpnGroup({ ...helpers, parseArgs, callJson });
+GROUPS.crash = require('./tcli-crash').createCrashGroup({ ...helpers, parseArgs, callJson });
 GROUPS.adb = require('./tcli-adb').createAdbGroup({ ...helpers, parseArgs, callJson });
 
 async function main(argv = process.argv.slice(2), { env = process.env, stdin = process.stdin, stdout = process.stdout, stderr = process.stderr, cwd = process.cwd() } = {}) {

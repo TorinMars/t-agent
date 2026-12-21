@@ -9,6 +9,7 @@ import android.webkit.CookieManager
 import android.widget.TextView
 import android.widget.Toast
 import local.tagent.android.core.AppUpdate
+import local.tagent.android.core.CrashReport
 import local.tagent.android.core.Json
 import local.tagent.android.core.NotifyConnection
 import local.tagent.android.core.PowerFeatures
@@ -55,6 +56,10 @@ class AboutActivity : SettingsScreen() {
         release.view.visibility = View.GONE
         releaseRow = release
         section(R.string.vpn_section_about)
+        CrashRecord.last(this)?.let { last ->
+            val time = android.text.format.DateUtils.formatDateTime(this, last.atMs, android.text.format.DateUtils.FORMAT_SHOW_DATE or android.text.format.DateUtils.FORMAT_SHOW_TIME or android.text.format.DateUtils.FORMAT_ABBREV_ALL)
+            row(getString(R.string.settings_last_crash), getString(R.string.settings_last_crash_detail, time, last.app, CrashReport.shortName(last.root)))
+        }
         row(getString(R.string.vpn_open_source), getString(R.string.vpn_open_source_detail)) { startActivity(Intent(this, OpenSourceActivity::class.java)) }
         buildBattery()
     }

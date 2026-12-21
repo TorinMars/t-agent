@@ -511,6 +511,6 @@ const sharedAndroidApk = () => (shared ||= defaultAndroidApk());
 const setSharedAndroidApk = value => { shared = value; };
 
 module.exports = {
-  createAndroidApk, sharedAndroidApk, setSharedAndroidApk, fetchRelease, compareVersions, assetUrl, releaseUrl, checkedUrl,
+  createAndroidApk, sharedAndroidApk, setSharedAndroidApk, fetchRelease, compareVersions, assetUrl, releaseUrl, checkedUrl, get,
   APK, META, PART, PART_INFO, DEFAULT_DIR, RETRY_MS, AUTO_RETRIES, ASSET_HOSTS,
 };

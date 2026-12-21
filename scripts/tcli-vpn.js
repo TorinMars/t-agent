@@ -96,9 +96,14 @@ function summarize(lines, { sinceMs = null, endMs = Date.now() } = {}) {
   const stops = of('stop');
   const dialFails = of('dial-fail');
   const crashes = of('crash');
-  const lastCrash = crashes[crashes.length - 1] || null;
-  // The first line of the trace that is the app's own code (not the framework's).
-  const appFrame = trace => (typeof trace === 'string' ? trace.split('\n').map(row => row.trim()).find(row => /^at local\.tagent\./.test(row)) || null : null);
+  // The last crash with a trace (the handler's record) is the one to show: an exit record of the system, which comes after it, has no trace.
+  const lastCrash = [...crashes].reverse().find(line => typeof line.stack === 'string' && line.stack) || crashes[crashes.length - 1] || null;
+  // The first frame of the trace that is the app's own code (not the framework's), as `at <frame>`; a frame with or without the "at ".
+  const appFrame = trace => {
+    if (typeof trace !== 'string') return null;
+    const row = trace.split('\n').map(item => item.trim()).find(item => /^(?:at\s+)?local\.tagent\./.test(item));
+    return row ? `at ${row.replace(/^at\s+/, '')}` : null;
+  };
 
   return {
     period: { since: startMs === null ? null : new Date(startMs).toISOString(), until: new Date(endMs).toISOString(), hours: round1(hours) },
@@ -133,7 +138,7 @@ function summarize(lines, { sinceMs = null, endMs = Date.now() } = {}) {
     },
     crashes: {
       total: crashes.length, by_source: count(crashes, line => line.source || 'unknown'), by_reason: count(crashes.filter(line => line.reason), line => line.reason),
-      last: lastCrash ? { t: lastCrash.t, exc: lastCrash.exc || null, msg: lastCrash.msg || null, reason: lastCrash.reason || null, description: lastCrash.description || null, app: lastCrash.app || null, app_frame: appFrame(lastCrash.stack) } : null,
+      last: lastCrash ? { t: lastCrash.t, exc: lastCrash.exc || null, root: lastCrash.root || null, msg: lastCrash.msg || null, reason: lastCrash.reason || null, description: lastCrash.description || null, app: lastCrash.app || null, app_frame: appFrame(lastCrash.stack) } : null,
     },
     upload_gap_s: { events: gaps.length, avg: Math.round(avg(gaps)), p90: gaps.length ? Math.round(gaps[Math.min(gaps.length - 1, Math.floor(gaps.length * 0.9))]) : 0, max: gaps.length ? Math.round(gaps[gaps.length - 1]) : 0 },
   };
@@ -176,7 +181,8 @@ function formatSummary(report) {
     `devices: ${fmtCounts(ph.devices)}`);
   const cr = report.crashes;
   add('Crashes', cr.total ? `${cr.total} (${fmtCounts(cr.by_source)}${Object.keys(cr.by_reason).length ? `; exits: ${fmtCounts(cr.by_reason)}` : ''})` : 'none',
-    ...(cr.last ? [`last: ${cr.last.t}${cr.last.app ? `, app ${cr.last.app}` : ''}`, `${cr.last.exc ? `${cr.last.exc}: ${cr.last.msg || ''}` : `${cr.last.reason || 'exit'}: ${cr.last.description || ''}`}`, `first app frame: ${cr.last.app_frame || 'none'}`] : []));
+    ...(cr.last ? [`last: ${cr.last.t}${cr.last.app ? `, app ${cr.last.app}` : ''}`, `${cr.last.exc ? `${cr.last.exc}: ${cr.last.msg || ''}` : `${cr.last.reason || 'exit'}: ${cr.last.description || ''}`}`, `${cr.last.root && cr.last.root !== cr.last.exc ? `root cause: ${cr.last.root}; ` : ''}first app frame: ${cr.last.app_frame || 'none'}`] : []),
+    ...(cr.total ? ['grouped, with the source names put back: tcli crash list; one crash: tcli crash show <id>'] : []));
   add('Upload delay of the phone\'s events', `${report.upload_gap_s.events} events: ${dur(report.upload_gap_s.avg)} on average, 90% within ${dur(report.upload_gap_s.p90)}, longest ${dur(report.upload_gap_s.max)}`);
   return out.join('\n').replace(/\n+$/, '');
 }

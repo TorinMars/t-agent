@@ -295,6 +295,36 @@ class Notifier(context: Context) {
 
     fun clearVpnRestore() = manager.cancel(Notices.ID_VPN_RESTORE)
 
+    /**
+     * "Turn your VPN back on": the private network's tunnel replaced another VPN (Clash and the like) and has now ended, so that VPN is off. A tap opens Android's VPN
+     * settings, where the person turns the other one on again ("Another VPN on the phone" in docs/design/private-network.md).
+     */
+    fun showVpnBack() {
+        if (!allowed()) return
+        val tap = PendingIntent.getActivity(
+            context, Notices.ID_MESH_VPN_BACK, Intent(android.provider.Settings.ACTION_VPN_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val notification = NotificationCompat.Builder(context, NoticeChannel.UPDATES.id)
+            .setSmallIcon(R.drawable.ic_stat_tagent)
+            .setColor(context.getColor(R.color.primary))
+            .setContentTitle(context.getString(R.string.mesh_vpn_back_title))
+            .setContentText(context.getString(R.string.mesh_vpn_back_text))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(context.getString(R.string.mesh_vpn_back_text)))
+            .setContentIntent(tap)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .build()
+        try {
+            manager.notify(Notices.ID_MESH_VPN_BACK, notification)
+        } catch (e: SecurityException) {
+            // Nothing to show without the permission.
+        }
+    }
+
+    fun clearVpnBack() = manager.cancel(Notices.ID_MESH_VPN_BACK)
+
     /** "<engine> is too old to send notifications": shown once when the connection finds it (`NotificationService`), cleared when a poll works. */
     fun showEngineTooOld(engineName: String) {
         if (!allowed()) return

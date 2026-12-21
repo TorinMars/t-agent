@@ -134,8 +134,9 @@ test('AndroidManifest.xml: the pairing link, cleartext traffic, permissions, no 
   assert.match(manifest, /android\.hardware\.camera" android:required="false"/);
   // Only the main activity, the boot receiver (a protected broadcast of the system) and the two accessibility services (only the system can bind them: they hold
   // BIND_ACCESSIBILITY_SERVICE, which only the system can hold), the VPN service (BIND_VPN_SERVICE) and the Quick Settings tile (BIND_QUICK_SETTINGS_TILE) are exported,
-  // and T-Music's launcher alias, its media session service and Media3's media button receiver (see the T-Music test).
-  assert.equal((manifest.match(/android:exported="true"/g) || []).length, 9);
+  // and T-Music's launcher alias, its media session service and Media3's media button receiver (see the T-Music test), and the private network's VPN service
+  // (BIND_VPN_SERVICE, no intent filter).
+  assert.equal((manifest.match(/android:exported="true"/g) || []).length, 10);
   assert.match(manifest, /<receiver\s+android:name="\.BootReceiver"\s+android:exported="true">/);
   assert.ok(fs.existsSync(path.join(MAIN, 'res', 'mipmap', 'ic_launcher.xml')), 'the adaptive icon');
   const icon = read(path.join(MAIN, 'res', 'mipmap', 'ic_launcher.xml'));
@@ -213,10 +214,13 @@ test('the Android-only apps: the registry, the Kotlin doors (core/AppDoors.kt) a
   const doors = read(path.join(CORE, 'AppDoors.kt'));
   const pairs = [...doors.matchAll(/^\s+"([a-z][a-z0-9-]*)" to SettingsItem\.([A-Z_]+),$/gm)].map(match => [match[1], match[2]]);
   const android = registry.appsFor('android');
-  // The same ids in the same order: adding an Android-only entry to the registry without its door (or the reverse) fails here.
+  // The same ids in the same order: adding an Android entry to the registry without its door (or the reverse) fails here.
   assert.deepEqual(pairs.map(pair => pair[0]), android.map(entry => entry.id));
-  assert.deepEqual(android.map(entry => entry.id), registry.REGISTRY.filter(entry => entry.screen === 'native').map(entry => entry.id), 'every native entry is Android-only and the reverse');
-  for (const entry of android) assert.deepEqual([entry.platforms, entry.screen, entry.nav, entry.pinnable], [['android'], 'native', null, false], `${entry.id} is a native screen of the app, not on the bar or the rail`);
+  // The Android-only entries are native screens; `mesh` is a page app on the web that also has a native screen for the phone (its door opens it from the page).
+  const androidOnly = android.filter(entry => !entry.platforms.includes('web'));
+  assert.deepEqual(android.map(entry => entry.id).filter(id => id !== 'mesh'), androidOnly.map(entry => entry.id));
+  assert.deepEqual(androidOnly.map(entry => entry.id), registry.REGISTRY.filter(entry => entry.screen === 'native').map(entry => entry.id), 'every native entry is Android-only and the reverse');
+  for (const entry of androidOnly) assert.deepEqual([entry.platforms, entry.screen, entry.nav, entry.pinnable], [['android'], 'native', null, false], `${entry.id} is a native screen of the app, not on the bar or the rail`);
   // Each door leads to an item of App settings (the screens are opened through SettingsActivity: MainActivity.onOpenAppRequested).
   const settings = read(path.join(CORE, 'AppSettings.kt'));
   const items = (settings.match(/enum class SettingsItem \{([^}]*)\}/) || [, ''])[1].split(',').map(name => name.trim()).filter(Boolean);

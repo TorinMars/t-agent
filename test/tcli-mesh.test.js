@@ -25,9 +25,12 @@ let proxyServer; let fakeProxy; let server; let base;
 const STATUS = {
   enabled: true, state: 'running', error: '', subnet: '10.8.8.0/24', hub: { host: '82.156.109.160', port: 13820 },
   self: { id: 'inst-tm1', address: '10.8.8.10', gatewayRoutes: ['192.168.1.0/24'], proxy: '', lastHandshake: Math.floor(Date.now() / 1000) - 5, rxBytes: 2048, txBytes: 10, flows: 2 },
-  members: [{ id: 'inst-tm1', name: 'TM1', kind: 'engine', address: '10.8.8.10', routes: ['192.168.1.0/24'], self: true, lastHandshake: Math.floor(Date.now() / 1000) - 5 }],
+  members: [
+    { id: 'inst-tm1', name: 'TM1', kind: 'engine', address: '10.8.8.10', routes: ['192.168.1.0/24'], self: true, lastHandshake: Math.floor(Date.now() / 1000) - 5 },
+    { id: 'phone-1', name: 'My phone', kind: 'phone', address: '10.8.8.20', routes: [], lastHandshake: 0 },
+  ],
 };
-const state = { status: STATUS, pings: [] };
+const state = { status: STATUS, pings: [], wakes: [], removed: [], wakeAnswer: { ok: true, state: 'up' } };
 
 test.before(async () => {
   // A fake SOCKS5 proxy: accepts no-auth, answers CONNECT with success, then echoes with a prefix, remembering the destination.
@@ -47,7 +50,11 @@ test.before(async () => {
     configure: async () => { throw new Error('tcli never changes settings'); },
   };
   const app = express();
-  app.use('/api/tcli', createMeshRelayRouter({ mesh, db, verifyToken }));
+  const phone = {
+    wake: async id => { state.wakes.push(id); return state.wakeAnswer; },
+    remove: async id => { state.removed.push(id); return { ok: true }; },
+  };
+  app.use('/api/tcli', createMeshRelayRouter({ mesh, phone, selfId: 'inst-tm1', db, verifyToken }));
   app.use((req, res) => res.status(418).json({ passed_on: true }));
   server = await new Promise(resolve => { const s = http.createServer(app); s.listen(0, '127.0.0.1', () => resolve(s)); });
   base = `http://127.0.0.1:${server.address().port}`;
@@ -86,6 +93,7 @@ test('status and members print the state, the address and the handshake', async 
   const json = await tcli(['mesh', 'status', '--json']);
   assert.equal(JSON.parse(json.out).subnet, '10.8.8.0/24');
   const members = await tcli(['mesh', 'members']);
+  assert.match(members.out, /10\.8\.8\.20\s+My phone\s+phone/);
   assert.match(members.out, /10\.8\.8\.10\s+TM1\s+engine\s+handshake \d+ s ago\s+routes 192\.168\.1\.0\/24\s+\(this computer\)/);
 });
 
@@ -145,4 +153,28 @@ test('the formatters: the handshake age and the lines', () => {
   assert.equal(ago(1000, 8_200_000), '2 h ago');
   assert.match(formatStatus({ ...STATUS, state: 'error', error: 'boom', enabled: false }), /State: error \(boom\) \(the app is off\)/);
   assert.equal(formatMembers([]), 'No members yet.');
+});
+
+test('wake asks the phone by name or address and prints its answer; a refused wake exits 3', async () => {
+  const up = await tcli(['mesh', 'wake', 'my phone']);
+  assert.equal(up.code, 0, up.err);
+  assert.match(up.out, /My phone \(10\.8\.8\.20\) is up/);
+  assert.equal(state.wakes.at(-1), 'phone-1');
+  state.wakeAnswer = { ok: false, state: 'busy-vpn' };
+  const busy = await tcli(['mesh', 'wake', '10.8.8.20']);
+  state.wakeAnswer = { ok: true, state: 'up' };
+  assert.notEqual(busy.code, 0);
+  assert.match(busy.out, /busy-vpn/);
+  const unknown = await tcli(['mesh', 'wake', 'nobody']);
+  assert.notEqual(unknown.code, 0);
+  assert.match(unknown.err, /No member "nobody"/);
+  assert.equal((await tcli(['mesh', 'wake'])).code, 1);
+});
+
+test('remove deletes a member through the relay', async () => {
+  const done = await tcli(['mesh', 'remove', 'My phone']);
+  assert.equal(done.code, 0, done.err);
+  assert.match(done.out, /Removed My phone \(10\.8\.8\.20\)/);
+  assert.deepEqual(state.removed, ['phone-1']);
+  assert.equal((await tcli(['mesh', 'remove'])).code, 1);
 });

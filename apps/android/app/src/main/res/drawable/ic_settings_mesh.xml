@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- App settings, "Private network": three nodes joined through a hub. Self-drawn on the 24 grid like the app's other icons: outlined, 1.5 stroke, round caps and joins; tinted by the screen. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M12,9.5a2.5,2.5 0,1 0,0.01 0z M5,19a2,2 0,1 0,0.01 0z M19,19a2,2 0,1 0,0.01 0z M12,3.5V9.5 M12,12l-5.5,5.5 M12,12l5.5,5.5"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

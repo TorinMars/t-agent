@@ -7,6 +7,7 @@ export const APP_URL = '/api/apps/mesh';
 export const POLL_STARTING_MS = 3000;
 export const POLL_IDLE_MS = 15000;
 
+const PHONE_STATES = ['up', 'stopped', 'needs-consent', 'busy-vpn', 'not-registered', 'error'];
 const STATES = ['off', 'unsupported', 'needs-key', 'downloading', 'starting', 'running', 'error'];
 
 export const STATE_TEXT = {
@@ -42,6 +43,7 @@ export function normalizeMesh(answer) {
     members: (Array.isArray(answer.members) ? answer.members : []).slice(0, 64).map(member => ({
       id: text(member && member.id, 80), name: text(member && member.name, 60), address: text(member && member.address, 32), self: Boolean(member && member.self),
       kind: ['engine', 'phone', 'other'].includes(member && member.kind) ? member.kind : 'other', routes: list(member && member.routes, 8), lastHandshake: num(member && member.lastHandshake),
+      phone: member && member.phone && typeof member.phone === 'object' && PHONE_STATES.includes(member.phone.state) ? { state: member.phone.state, reason: text(member.phone.reason, 200) } : null,
     })),
     binary: { state: text(answer.binary && answer.binary.state, 20) || 'missing' },
   };
@@ -61,8 +63,24 @@ export function pollDelay(mesh) { return mesh && (mesh.state === 'starting' || m
 // The routes field as the person types them (separated by commas, spaces or lines) to a list; the engine checks each one.
 export const parseRoutes = value => String(value || '').split(/[\s,;]+/).map(item => item.trim()).filter(Boolean);
 
+// What the phone last said about its tunnel (the phone is asleep until it is woken; no word yet means it was never woken since this engine started).
+export const PHONE_STATE_TEXT = {
+  up: 'On',
+  stopped: 'Off until woken',
+  'needs-consent': 'Needs the VPN permission on the phone',
+  'busy-vpn': 'Busy with another VPN',
+  'not-registered': 'Not registered',
+  error: 'Could not start',
+};
+export const phoneText = member => (member && member.kind === 'phone' ? PHONE_STATE_TEXT[member.phone ? member.phone.state : ''] || 'Off until woken' : '');
+
+// What a wake answers (`POST /api/mesh/wake`): a sentence for the capsule.
+export const wakeText = answer => (answer && answer.ok ? 'The phone is on' : (answer && answer.reason) || 'The phone did not answer');
+export const WAKE_URL = '/api/mesh/wake';
+export const memberUrl = id => `/api/mesh/members/${encodeURIComponent(id)}`;
+
 export const NOT_DONE = [
-  'The phone is not a member yet: the Android app joins in the next phase.',
   'Every flow goes through the hub; devices never connect to each other directly.',
-  'Only this computer can be a member of the mesh for now.',
+  'The phone joins from the T-Agent app (Settings > Private network) and sleeps until a device asks for it: wake it here or with tcli mesh wake.',
+  'Only the main engine and the phone can be members for now.',
 ];

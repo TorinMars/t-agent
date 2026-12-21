@@ -4,6 +4,12 @@ Newest first. The current version is in `VERSION.json`; the "Recent versions" li
 
 For the Claude / developer taking over: read `AGENTS.md` (development and release rules) and this file first, then start working.
 
+## Private network, phase 2: the phone (2026-12-21, branch `feat/mesh-phase2`, T-Attention 452, not merged or released)
+
+- Built: the phone joins as a member (`10.8.8.20`, `kind: 'phone'`), through a second VpnService (`MeshVpnService`) and the Go helper `tagent-mesh-tun` (`libtagentmesh.so`, started with the tun fd like the VPN core); the key pair is made on the phone; the engine registers it on the hub, can wake it (page, `tcli mesh wake`) over the app's live connection (topic `mesh-wake`), and removes it. Design and rules about another VPN (Clash): "The phone as a member (phase 2)" in `docs/design/private-network.md`.
+- Verified live on the emulator with a temporary member `10.8.8.29` (removed again): handshake with the hub, ping and curl from the VPS to the emulator, ping to the hub, stop with the notice "Turn your VPN back on" after replacing the T-Agent VPN. NOT tried: the owner's real phone, the idle stop (10 min), a wake request from the page, Clash itself.
+- Pitfalls: Android refuses netlink route sockets to apps, so the helper hides the WireGuard bind type (`plainBind` in `apps/mesh/mesh/tunnode.go`); the app's registration for the real phone is made by the engine on first join (the phone needs the app signed in and the app Private network on).
+
 ## Private network, phase 1 (2026-12-21, branch `feat/mesh-phase1`, T-Attention 440, not merged or released)
 
 - Built and tested: the VPS hub (WireGuard `tagent0` on UDP 13820, nftables, the hub script, the restricted control key; every change and its undo in `docs/design/private-network.md`), the Go helper `apps/mesh` (userspace stack, inbound to `10.8.8.10`, gateway to `192.168.1.0/24`, SOCKS5 and HTTP proxy, control socket), the engine app `mesh`, `tcli mesh`, the page, the release attachment (`npm run build:mesh`).

@@ -7,7 +7,7 @@ import { api, errorText, t } from './common.jsx';
 import { Actions, Hint, Section, SwitchRow } from './Form.jsx';
 import { AppSheet } from './AppSheet.jsx';
 import { isApp } from './store.mjs';
-import { APP_URL, MESH_URL, NOT_DONE, STATE_TEXT, agoText, normalizeMesh, parseRoutes, pollDelay } from './mesh-model.mjs';
+import { APP_URL, MESH_URL, NOT_DONE, STATE_TEXT, WAKE_URL, agoText, memberUrl, normalizeMesh, parseRoutes, phoneText, pollDelay, wakeText } from './mesh-model.mjs';
 
 // The Private network app ("The page" in docs/design/private-network.md): the switch, the state of this computer's member, the subnet and the hub, its address, the members with
 // their last handshake, the gateway routes and the local proxy address, and what is not done yet. It reads GET /api/mesh while `active` (every 3 s while the helper starts, every 15 s
@@ -60,6 +60,16 @@ export function MeshSection({ ui, active }) {
     setBusy(true);
     try { set(normalizeMesh(await api('PUT', MESH_URL, { gateway_routes: parseRoutes(routes) }))); setEditing(false); } catch (error) { ui.notify(`${t('Could not save the routes')}: ${errorText(error)}`, 'error'); } finally { setBusy(false); }
   };
+  const wake = async member => {
+    setBusy(true);
+    try { const answer = await api('POST', WAKE_URL, { member: member.id }); ui.notify(t(wakeText(answer)), answer.ok ? 'success' : 'error'); await read(); } catch (error) { ui.notify(`${t('Could not wake the phone')}: ${errorText(error)}`, 'error'); } finally { setBusy(false); }
+  };
+  const removeMember = async member => {
+    const sure = await ui.confirm({ title: t('Remove this member?'), body: [t('It leaves the network at once. A phone joins again from its app.')], confirmLabel: t('Remove'), destructive: true });
+    if (!sure) return;
+    setBusy(true);
+    try { await api('DELETE', memberUrl(member.id)); await read(); } catch (error) { ui.notify(`${t('Could not remove the member')}: ${errorText(error)}`, 'error'); } finally { setBusy(false); }
+  };
   const state = mesh.state === 'error' && mesh.error ? mesh.error : STATE_TEXT[mesh.state];
   return (
     <Section id="mesh" title="Private network">
@@ -78,9 +88,24 @@ export function MeshSection({ ui, active }) {
       <Typography variant="subtitle2" component="div">{t('Members')}</Typography>
       <Box id="h5-mesh-members" sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
         {mesh.members.length ? mesh.members.map(member => (
-          <Box key={member.id} className="h5-mesh-member" sx={{ display: 'flex', justifyContent: 'space-between', gap: 2, minHeight: 32, alignItems: 'baseline' }}>
-            <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{member.name || member.id}{member.self ? ` (${t('this computer')})` : ''}</Typography>
-            <Typography variant="body2" color="text.secondary" sx={{ textAlign: 'right' }}>{member.address} · {t(agoText(member.lastHandshake))}</Typography>
+          <Box key={member.id} className="h5-mesh-member" sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, minHeight: 32 }}>
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 2, alignItems: 'baseline' }}>
+              <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{member.name || member.id}{member.self ? ` (${t('this computer')})` : ''}</Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ textAlign: 'right' }}>{member.address} · {t(agoText(member.lastHandshake))}</Typography>
+            </Box>
+            {member.kind === 'phone' ? (
+              <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 2, alignItems: 'center', flexWrap: 'wrap' }}>
+                <Typography className="h5-mesh-phone-state" variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{t(phoneText(member))}{member.phone && member.phone.reason ? ` · ${t(member.phone.reason)}` : ''}</Typography>
+                <Box sx={{ display: 'flex', gap: 1 }}>
+                  <Button className="h5-mesh-wake" size="small" disabled={busy || !mesh.enabled} onClick={() => void wake(member)}>{t('Wake')}</Button>
+                  <Button className="h5-mesh-remove" size="small" color="error" disabled={busy} onClick={() => void removeMember(member)}>{t('Remove')}</Button>
+                </Box>
+              </Box>
+            ) : !member.self ? (
+              <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
+                <Button className="h5-mesh-remove" size="small" color="error" disabled={busy} onClick={() => void removeMember(member)}>{t('Remove')}</Button>
+              </Box>
+            ) : null}
           </Box>
         )) : <Hint>{t('No members yet. This computer joins when the switch is on.')}</Hint>}
       </Box>

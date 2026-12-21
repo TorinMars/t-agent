@@ -212,7 +212,7 @@ And: **default `off`** (a niche feature that downloads a program; it stays out o
 
 The user's request (2026-12-21, T-Attention task 440); the design is in [private-network.md](private-network.md).
 
-1. **Core or app?** App: T-Agent is usable without it. Registry entry `mesh` (title "Private network"), `kind: 'app'`, screen `lazy` (`page: 'mesh'`, `MeshApp.jsx`), platforms `web` (the Android app joins in phase 2).
+1. **Core or app?** App: T-Agent is usable without it. Registry entry `mesh` (title "Private network"), `kind: 'app'`, screen `lazy` (`page: 'mesh'`, `MeshApp.jsx`), platforms `web` and `android` (the Android app has the phone screen, Settings > Private network).
 2. **A pinned place?** None by code. `pinnable: true` (it has the `nav` ids `h5-nav-mesh` / `h5-bnav-mesh`), so the person can pin it; the fixed rail and bar never gain it.
 3. **Where are its settings?** Its own app page `app:mesh` (`settings: { group: 'app:mesh', page: 'app:mesh', parts: ['mesh'] }`, `PARTS.mesh` in `settings-tabs.mjs`); the one part, `MeshSection`, is also the content of the app's dialog.
 

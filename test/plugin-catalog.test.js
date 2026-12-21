@@ -85,7 +85,7 @@ test('a page has its sections: features without Every device, built-in ones that
   const { catalogEntries, pageSections, pageOfPart, pageTitle } = await load('plugin-catalog.mjs');
   const entries = catalogEntries({ local: LOCAL, market: MARKET, list: LIST });
   const of = id => pageSections(entries.find(entry => entry.id === id));
-  assert.deepEqual(of('feature:browser'), { settings: ['browser-skill', 'browser-workflows', 'browser-sites'], devices: false, device: ['browser-ext'], removable: false, builtIn: true });
+  assert.deepEqual(of('feature:browser'), { settings: ['browser-skill', 'browser-workflows', 'browser-sites', 'browser-app', 'browser-app-default', 'browser-app-profile'], devices: false, device: ['browser-ext'], removable: false, builtIn: true });
   assert.deepEqual(of('feature:learn').removable, true);
   assert.deepEqual(of('widget'), { settings: ['notifier-config', 'widget-language'], devices: true, device: ['widget-enabled'], removable: false, builtIn: true });
   assert.deepEqual(of('claude').device, ['listeners']);

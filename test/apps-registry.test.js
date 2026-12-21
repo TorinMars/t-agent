@@ -339,6 +339,8 @@ test('Usage time and Memories have a screen of their own and a surface; Browser 
     assert.deepEqual([entry.screen, entry.page, entry.surface, entry.pinnable, entry.canDisable, entry.nav], ['lazy', page, surface, true, true, { rail: 'top', bar: true, railId: `h5-nav-${id}`, barId: `h5-bnav-${id}` }], `${id}: pinnable, so an item of the bar and the rail like Mail's`);
     assert.equal(entry.settings.page, `app:${id}`, `${id}: its header's settings action opens its page`);
   }
+  assert.deepEqual(appById('browser').settings.parts, ['browser-skill', 'browser-workflows', 'browser-sites', 'browser-app', 'browser-app-default', 'browser-app-profile'], 'one Browser entry for both backends: the app adds three parts, no new group');
+  assert.deepEqual(appById('browser').settings.device, ['browser-ext']);
   assert.deepEqual([appById('browser').screen, appById('browser').pinnable, appById('browser').settings.page], ['none', false, 'app:browser']);
   const { findApp } = await registry();
   assert.equal(findApp('browser').id, 'browser');

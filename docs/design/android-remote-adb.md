@@ -76,3 +76,5 @@ Another linked engine reaches the same streams over the service link, with no ch
 ## Not covered by tests
 
 Everything that needs a real phone and a real adb: the NSD discovery of the two services, the dial of the daemon, a real `adb pair` and `adb connect` through the engine, the foreground service on a real phone (Android 14 and later), the row next to the VPN and the notifications, the screen's layout. The wire, the streams, the credit, the engine's listeners, the refusals, the relay and tcli are covered by `test/remote-adb.test.js` and the JVM tests above with fake sockets and real loopback sockets.
+
+**Task visibility.** `/v1/remote-adb` holds no task data (only the status of the phone forward and a byte stream), so the per-task visibility guard does not apply; `test/task-visibility.test.js` lists `/remote-adb` as a reviewed mount.

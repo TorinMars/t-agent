@@ -900,6 +900,14 @@
     <string name="adb_cmd_pair_title">Pair (once for each computer)</string>
     <string name="adb_cmd_connect_title">Connect</string>
     <string name="adb_cmd_waiting">Shown when the phone is connected to the engine.</string>
+    <string name="adb_mode">Mode</string>
+    <string name="adb_mode_wireless">Wireless debugging (needs Wi-Fi), port %1$d</string>
+    <string name="adb_mode_tcp">TCP mode (works without Wi-Fi), port %1$d</string>
+    <string name="adb_mode_none">Not available</string>
+    <string name="adb_section_no_wifi">Without Wi-Fi</string>
+    <string name="adb_no_wifi_note">Wireless debugging stops when Wi-Fi is off. To keep adb working on mobile data, run tcli adb tcpip on the computer once, while this phone is connected over Wi-Fi. Then adb keeps working on mobile data until the phone restarts. The first time, the phone asks whether to allow the computer: tick “Always allow”. Tap the command to copy it.</string>
+    <string name="adb_cmd_tcpip_title">Switch to TCP mode (once, over Wi-Fi)</string>
+    <string name="adb_cmd_tcpip" translatable="false">tcli adb tcpip</string>
     <string name="adb_notification_title">Remote ADB</string>
     <string name="adb_notification_on">Forwarding adb to the engine</string>
     <string name="notify_with_adb_on">Remote ADB on</string>

@@ -4,6 +4,8 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.os.Build
@@ -36,6 +38,8 @@ import javax.net.ssl.SSLSocketFactory
  * - finds the ports of the phone's adb daemon (Wireless debugging) with NsdManager, and keeps them current;
  * - keeps one WebSocket open to the main engine (`/api/android-app/adb/ws`, with the login cookie of the web view like the app's other calls), reconnecting
  *   with a growing wait; the engine opens a stream for each TCP connection of adb and [AdbForward] copies its bytes to 127.0.0.1:<the daemon's port>;
+ * - looks for the daemon's TCP-mode port (`adb tcpip`, 127.0.0.1:<port>, which works without Wi-Fi) at the start, on a change of network and on a slow
+ *   interval, and dials connect streams to it when it is open ("Without Wi-Fi" in docs/design/android-remote-adb.md);
  * - turns itself off when the auto-off time comes.
  * Its notification is the app's one ongoing row (OngoingNotice), as the connection of the notifications and the VPN share it. No wake lock: the connection is
  * a normal socket, and the engine and the phone ping each other, so a silent connection is dropped and made again. Nothing a stream carries is logged.
@@ -90,6 +94,9 @@ class AdbForwardService : Service() {
     @Volatile private var ws: local.tagent.android.core.WsClient? = null
     @Volatile private var forward: AdbForward? = null
     @Volatile private var sentPorts = AdbPorts.Snapshot(null, null)
+    @Volatile private var tcpPort = AdbRemote.DEFAULT_TCP_PORT
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var lastNetwork: Network? = null
     private val discovery = HashMap<AdbKind, NsdManager.DiscoveryListener>()
     private val resolveQueue = ArrayDeque<Pair<AdbKind, NsdServiceInfo>>()
     private var resolving = false
@@ -116,6 +123,8 @@ class AdbForwardService : Service() {
         if (worker == null) {
             stopped = false
             discover()
+            watchNetwork()
+            scheduleTcpCheck()
             worker = Thread({ loop() }, "tagent-adb").also { it.start() }
             scheduleOff()
             schedulePing()
@@ -128,6 +137,7 @@ class AdbForwardService : Service() {
         stopped = true
         main.removeCallbacksAndMessages(null)
         stopDiscovery()
+        unwatchNetwork()
         ws?.close()
         forward?.closeAll()
         worker?.interrupt()
@@ -158,6 +168,63 @@ class AdbForwardService : Service() {
             }
             if (!stopped) schedulePing()
         }, PING_MS)
+    }
+
+    // ---- The daemon's TCP-mode port, and the network ----
+
+    /**
+     * Opens and closes a TCP connection to 127.0.0.1:<the TCP-mode port>, sending nothing: when it is accepted the daemon is in TCP mode (`adb tcpip`). Off the
+     * main thread. The result goes through [portsChanged] like a port found by NsdManager.
+     */
+    private fun checkTcp() {
+        Live.background {
+            if (stopped) return@background
+            val port = tcpPort
+            val open = try {
+                Socket().use { it.connect(InetSocketAddress("127.0.0.1", port), 1000) }
+                true
+            } catch (e: IOException) { false }
+            if (!stopped && ports.setTcp(if (open) port else null)) portsChanged()
+        }
+    }
+
+    // Every 30 s while no daemon port is known, every 5 minutes otherwise (a failing stream or a change of network also asks for a check).
+    private fun scheduleTcpCheck() {
+        main.postDelayed({
+            if (stopped) return@postDelayed
+            checkTcp()
+            scheduleTcpCheck()
+        }, AdbRemote.tcpCheckMs(ports.snapshot().mode))
+    }
+
+    // Wi-Fi and mobile data both carry the WebSocket. When the default network changes, the old socket is bound to a network that may be gone: close it so the
+    // loop reconnects at once (it would find out only after the silent time), and look for the TCP-mode port again.
+    private fun watchNetwork() {
+        val manager = getSystemService(ConnectivityManager::class.java) ?: return
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                val previous = lastNetwork
+                lastNetwork = network
+                checkTcp()
+                if (previous != null && previous != network) Live.background { ws?.close() }
+            }
+            override fun onLost(network: Network) {
+                if (lastNetwork == network) lastNetwork = null
+                checkTcp()
+            }
+        }
+        try {
+            manager.registerDefaultNetworkCallback(callback)
+            networkCallback = callback
+        } catch (e: RuntimeException) {
+            // No callback now: the interval above still looks.
+        }
+    }
+
+    private fun unwatchNetwork() {
+        val callback = networkCallback ?: return
+        networkCallback = null
+        try { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(callback) } catch (e: RuntimeException) { /* not registered */ }
     }
 
     // ---- The adb daemon's ports (NsdManager) ----
@@ -232,13 +299,15 @@ class AdbForwardService : Service() {
         sentPorts = now
         AdbRuntime.setPorts(now)
         val gone = HashSet<AdbKind>()
-        if (now.connect != before.connect) gone.add(AdbKind.CONNECT)
+        if (now.of(AdbKind.CONNECT) != before.of(AdbKind.CONNECT)) gone.add(AdbKind.CONNECT)
         if (now.pair != before.pair) gone.add(AdbKind.PAIR)
         Live.background {
             forward?.portsChanged(gone)
             ws?.sendText(AdbRemote.portsMessage("ports", now))
         }
         OngoingNotice.refresh(this)
+        // `adb tcpip` restarts the daemon: the Wireless debugging service goes away and the TCP port opens a moment later, so look again soon rather than at the slow interval.
+        if (now.of(AdbKind.CONNECT) == null) for (delay in longArrayOf(1_500, 4_000, 9_000)) main.postDelayed({ if (!stopped) checkTcp() }, delay)
     }
 
     // ---- The connection to the engine (its own thread) ----
@@ -295,7 +364,13 @@ class AdbForwardService : Service() {
             client.sendText(AdbRemote.portsMessage("hello", sentPorts))
             var code = 1006
             client.run(object : local.tagent.android.core.WsListener {
-                override fun onText(text: String) { AdbRemote.parseState(text)?.let { AdbRuntime.setEngine(it) } }
+                override fun onText(text: String) {
+                    val state = AdbRemote.parseState(text)
+                    if (state != null) AdbRuntime.setEngine(state)
+                    // The engine says which TCP-mode port to look for (in its hello and in each state message); an engine of 2.276.0 says none, 5555 stays.
+                    val wanted = state?.tcpPort ?: AdbRemote.parseHelloTcpPort(text)
+                    if (wanted != null && wanted != tcpPort) { tcpPort = wanted; ports.setTcp(null); portsChanged(); checkTcp() }
+                }
                 override fun onBinary(bytes: ByteArray) { mux.onMessage(bytes) }
                 override fun onClosed(code1: Int) { code = code1 }
             })

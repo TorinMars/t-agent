@@ -1,8 +1,9 @@
 'use strict';
 // The routes of Remote ADB ("Routes" in docs/design/android-remote-adb.md; services/remote-adb.js):
 //   createAndroidAdbRouter, mounted at /api/android-app/adb (behind the login and the main-engine gate of /api/android-app):
-//     GET /                      the state: { online, device, host, connect_port, pair_port, wanted, phone, connections }
-//     PATCH|POST /settings       { connect_port?, pair_port? }: the ports this engine listens on (127.0.0.1 only); they apply at the next connection of the phone
+//     GET /                      the state: { online, device, host, connect_port, pair_port, wanted, phone, mode, connections }
+//     PATCH|POST /settings       { connect_port?, pair_port?, tcp_port? }: the ports this engine listens on (127.0.0.1 only; they apply at the next connection of the phone)
+//                                and the phone's TCP-mode port (default 5555; the app gets it in the engine's state message)
 //   createEngineAdbRouter, mounted at /v1/remote-adb (Bearer token, scope terminal:execute): GET /status, the same state, for a linked engine's tcli.
 //   handleAdbUpgrade: the WebSocket of /v1/remote-adb/stream?kind=connect|pair (a linked engine's relay, same token and scope) and of the phone,
 //     /api/android-app/adb/ws (the login cookie of the app; see handlePhoneUpgrade).
@@ -23,7 +24,8 @@ const fail = (res, status, error, message) => res.status(status).set('Cache-Cont
 function publicStatus(status) {
   return {
     online: status.online, device: status.device, connected_at: status.connected_at, host: status.host,
-    connect_port: status.connect_port, pair_port: status.pair_port, wanted: { connect_port: status.wanted.connectPort, pair_port: status.wanted.pairPort },
+    connect_port: status.connect_port, pair_port: status.pair_port, wanted: { connect_port: status.wanted.connectPort, pair_port: status.wanted.pairPort, tcp_port: status.wanted.tcpPort },
+    mode: status.phone.mode,
     phone: status.phone, connections: status.connections,
   };
 }
@@ -37,7 +39,8 @@ function createAndroidAdbRouter({ adb = defaultAdb, requireAuth = require('../mi
     const patch = {};
     if (body.connect_port !== undefined) patch.connectPort = body.connect_port;
     if (body.pair_port !== undefined) patch.pairPort = body.pair_port;
-    try { adb().settings.write(patch); } catch { return fail(res, 400, 'ADB_PORT_INVALID', 'The ports are two different numbers from 1024 to 65535'); }
+    if (body.tcp_port !== undefined) patch.tcpPort = body.tcp_port;
+    try { adb().settings.write(patch); } catch { return fail(res, 400, 'ADB_PORT_INVALID', 'The engine ports are two different numbers from 1024 to 65535, and the phone port is a number from 1024 to 65535'); }
     return res.set('Cache-Control', 'no-store').json(publicStatus(adb().status()));
   };
   router.patch('/settings', express.json({ limit: '4kb' }), save);

@@ -11,7 +11,7 @@ const WebSocket = require('ws');
 const Database = require('better-sqlite3');
 
 const frames = require('../lib/remote-adb-frames');
-const { createRemoteAdb, createSettings, memorySettings, DEFAULT_PORTS } = require('../services/remote-adb');
+const { createRemoteAdb, createSettings, memorySettings, DEFAULT_PORTS, DEFAULT_TCP_PORT } = require('../services/remote-adb');
 const { createAdbRelay } = require('../services/remote-adb-relay');
 const routes = require('../routes/remote-adb');
 const { createAdbGroup } = require('../scripts/tcli-adb');
@@ -35,6 +35,7 @@ class FakePhone extends EventEmitter {
   text() { return this.sent.filter(item => !item.binary).map(item => JSON.parse(item.data)); }
   frames() { return this.sent.filter(item => item.binary).map(item => frames.decode(item.data)); }
   hello(connect, pair) { this.emit('message', Buffer.from(JSON.stringify({ type: 'hello', v: 1, connect_port: connect, pair_port: pair })), false); }
+  hello2(connect, pair, mode) { this.emit('message', Buffer.from(JSON.stringify({ type: 'hello', v: 1, connect_port: connect, pair_port: pair, mode })), false); }
   ports(connect, pair) { this.emit('message', Buffer.from(JSON.stringify({ type: 'ports', v: 1, connect_port: connect, pair_port: pair })), false); }
   frame(buffer) { this.emit('message', buffer, true); }
 }
@@ -70,15 +71,48 @@ test('settings: the defaults, a stored pair, a default pair stored as nothing, a
   const db = new Database(':memory:');
   db.exec('CREATE TABLE system_state (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT)');
   const settings = createSettings({ db });
-  assert.deepEqual(settings.read(), { connectPort: DEFAULT_PORTS.connect, pairPort: DEFAULT_PORTS.pair });
+  assert.deepEqual(settings.read(), { connectPort: DEFAULT_PORTS.connect, pairPort: DEFAULT_PORTS.pair, tcpPort: 5555 });
   settings.write({ connectPort: 16000 });
-  assert.deepEqual(settings.read(), { connectPort: 16000, pairPort: DEFAULT_PORTS.pair });
+  assert.deepEqual(settings.read(), { connectPort: 16000, pairPort: DEFAULT_PORTS.pair, tcpPort: 5555 });
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM system_state').get().n, 1);
   settings.write({ connectPort: DEFAULT_PORTS.connect });
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM system_state').get().n, 0, 'the defaults are stored as nothing');
-  for (const bad of [{ connectPort: 80 }, { pairPort: 'x' }, { connectPort: 70000 }, { connectPort: 17000, pairPort: 17000 }, { pairPort: 15555 }]) assert.throws(() => settings.write(bad), TypeError, JSON.stringify(bad));
+  for (const bad of [{ connectPort: 80 }, { pairPort: 'x' }, { connectPort: 70000 }, { connectPort: 17000, pairPort: 17000 }, { pairPort: 15555 }, { tcpPort: 80 }, { tcpPort: 'x' }, { tcpPort: 70000 }]) assert.throws(() => settings.write(bad), TypeError, JSON.stringify(bad));
+  settings.write({ tcpPort: 5557 });
+  assert.equal(settings.read().tcpPort, 5557);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM system_state').get().n, 1, 'a stored TCP port is kept');
+  settings.write({ tcpPort: DEFAULT_TCP_PORT });
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM system_state').get().n, 0);
   db.prepare("INSERT OR REPLACE INTO system_state (key, value) VALUES ('remote_adb_v1', 'not json')").run();
-  assert.deepEqual(settings.read(), { connectPort: DEFAULT_PORTS.connect, pairPort: DEFAULT_PORTS.pair }, 'a damaged row is the defaults');
+  assert.deepEqual(settings.read(), { connectPort: DEFAULT_PORTS.connect, pairPort: DEFAULT_PORTS.pair, tcpPort: 5555 }, 'a damaged row is the defaults');
+});
+
+test('the phone mode: wireless, tcp or none, and an app of 2.276.0 without a mode is read from its connect port; the TCP port goes to the app', async () => {
+  const { adb } = await fresh();
+  const phone = new FakePhone();
+  adb.attachPhone(phone);
+  await adb.ready();
+  assert.equal(phone.text()[0].tcp_port, 5555, 'the hello carries the TCP port');
+  assert.equal(adb.status().phone.mode, 'none');
+  phone.hello(41000, null); // an old app: no mode
+  assert.equal(adb.status().phone.mode, 'wireless');
+  phone.hello2(5555, null, 'tcp');
+  assert.deepEqual([adb.status().phone.mode, adb.status().phone.connect_port], ['tcp', 5555]);
+  phone.hello2(null, null, 'none');
+  assert.equal(adb.status().phone.mode, 'none');
+  phone.hello2(41000, null, 'bogus');
+  assert.equal(adb.status().phone.mode, 'wireless', 'an unknown mode is read from the port');
+  assert.equal(phone.text().at(-1).tcp_port, 5555, 'the state message carries it too');
+  adb.settings.write({ tcpPort: 5600 });
+  phone.ports(41000, null);
+  assert.equal(phone.text().at(-1).tcp_port, 5600);
+  // A connection goes to the phone while it is in TCP mode (its connect port is the TCP port).
+  phone.hello2(5600, null, 'tcp');
+  const client = await connectTo(adb.status().connect_port);
+  await until(() => phone.frames().some(frame => frame.type === frames.TYPE.OPEN), 'the open frame');
+  client.destroy();
+  phone.hello2(null, null, 'none');
+  await assert.rejects(new Promise((resolve, reject) => { const one = net.connect(adb.status().connect_port, '127.0.0.1', () => one.once('close', resolve)); one.on('error', reject); one.on('data', () => {}); }).then(() => { throw new Error('closed'); }), /closed/);
 });
 
 test('the service listens on 127.0.0.1 only while a phone is connected and stops when it goes', async () => {
@@ -369,9 +403,11 @@ test('the Android app\'s routes: the state, and the ports with their validation'
   assert.deepEqual([state.body.online, state.body.connect_port, state.body.connections], [false, null, 0]);
   const saved = await call('PATCH', '/settings', { connect_port: 17001, pair_port: 17003 });
   assert.equal(saved.status, 200);
-  assert.deepEqual(saved.body.wanted, { connect_port: 17001, pair_port: 17003 });
+  assert.deepEqual(saved.body.wanted, { connect_port: 17001, pair_port: 17003, tcp_port: 5555 });
+  assert.equal(saved.body.mode, 'none');
+  assert.equal((await call('PATCH', '/settings', { tcp_port: 5600 })).body.wanted.tcp_port, 5600);
   assert.equal((await call('POST', '/settings', { connect_port: 17005 })).status, 200, 'POST too: the Android app has no PATCH');
-  for (const bad of [{ connect_port: 80 }, { connect_port: 'x' }, { connect_port: 17003 }, { pair_port: 99999 }]) assert.equal((await call('PATCH', '/settings', bad)).status, 400, JSON.stringify(bad));
+  for (const bad of [{ connect_port: 80 }, { connect_port: 'x' }, { connect_port: 17003 }, { pair_port: 99999 }, { tcp_port: 80 }, { tcp_port: 'x' }]) assert.equal((await call('PATCH', '/settings', bad)).status, 400, JSON.stringify(bad));
 });
 
 test('the /v1 status route needs the token and answers only on the main engine', async () => {
@@ -552,11 +588,57 @@ test('tcli adb: the commands call the relay and run adb with the answer; usage e
   await assert.rejects(group.run('nope', [], ctx), /Unknown command/);
   assert.equal(await group.run('status', [], ctx), 0);
   assert.match(out.join('\n'), /The phone is connected \(Pixel 8\)/);
-  assert.match(out.join('\n'), /Wireless debugging: on, port 41000/);
+  assert.match(out.join('\n'), /Mode: Wireless debugging, port 41000/);
   assert.match(out.join('\n'), /no pairing dialog is open/);
   assert.equal(await group.run('stop', [], ctx), 0);
   missing = true;
   await assert.rejects(group.run('connect', [], ctx), /adb is not installed/);
+});
+
+test('tcli adb tcpip: runs adb tcpip, waits for the phone to report TCP mode, connects again and tells about the prompt', async () => {
+  const ran = [];
+  const sequence = [];
+  const statusOf = (mode, port) => ({ main_here: true, online: true, device: 'Pixel 8', host: '127.0.0.1', connect_port: 15555, pair_port: 15556, wanted: { connect_port: 15555, pair_port: 15556, tcp_port: 5555 }, mode, phone: { connect_port: port, pair_port: null, mode }, connections: 0, relays: [] });
+  let phoneMode = 'wireless';
+  let statusCalls = 0;
+  const callJson = async (relay, method, route) => {
+    if (route === '/adb/endpoint') return { host: '127.0.0.1', port: 15555, relayed: false };
+    statusCalls += 1;
+    sequence.push(phoneMode);
+    return statusOf(phoneMode, phoneMode === 'tcp' ? 5555 : 41000);
+  };
+  const base = { parseArgs: tcli.parseArgs, usage: message => new tcli.CliError(message, tcli.EXIT.usage), EXIT: tcli.EXIT, CliError: tcli.CliError, callJson, sleep: async () => { if (statusCalls >= 3) phoneMode = 'tcp'; }, tcpWaitMs: 5000, tcpPollMs: 1000 };
+  const group = createAdbGroup({ ...base, run: (program, args, options, done) => { ran.push([program, args]); done(null, 'ok\n', ''); } });
+  const out = [];
+  const ctx = { relay: () => ({}), env: { ADB: '/fake/adb' }, out: text => out.push(text), stdout: { write: text => out.push(text) } };
+  assert.equal(await group.run('tcpip', [], ctx), 0);
+  assert.deepEqual(ran.map(item => item[1]), [['-s', '127.0.0.1:15555', 'tcpip', '5555'], ['disconnect', '127.0.0.1:15555'], ['connect', '127.0.0.1:15555']]);
+  assert.equal(ran[0][0], '/fake/adb');
+  assert.ok(sequence.includes('tcp') && statusCalls >= 4, 'it polled the status until the phone said tcp');
+  assert.match(out.join('\n'), /Allow USB debugging\?/);
+  // Already in TCP mode: no adb tcpip, just the connect.
+  ran.length = 0;
+  assert.equal(await group.run('tcpip', ['5555'], ctx), 0);
+  assert.deepEqual(ran.map(item => item[1][0]), ['disconnect', 'connect']);
+  // The phone never reports TCP mode: a plain failure after the wait.
+  phoneMode = 'wireless';
+  const stuck = createAdbGroup({ ...base, sleep: async () => {}, tcpWaitMs: 3000, run: (program, args, options, done) => done(null, 'ok', '') });
+  await assert.rejects(stuck.run('tcpip', [], ctx), /did not switch to TCP mode within 3 seconds/);
+  // Usage and the phone not ready.
+  await assert.rejects(group.run('tcpip', ['80'], ctx), /Usage/);
+  await assert.rejects(group.run('tcpip', ['5600'], ctx), /looks for TCP mode on port 5555/);
+  await assert.rejects(group.run('tcpip', ['1', '2'], ctx), /Usage/);
+  phoneMode = 'none';
+  await assert.rejects(group.run('tcpip', [], ctx), /Wireless debugging/);
+  // The status line names the mode.
+  phoneMode = 'tcp';
+  out.length = 0;
+  await group.run('status', [], ctx);
+  assert.match(out.join('\n'), /Mode: TCP/);
+  // adb failing is reported with a hint.
+  phoneMode = 'wireless';
+  const failing = createAdbGroup({ ...base, run: (program, args, options, done) => done(Object.assign(new Error('x'), { code: 1 }), '', 'error: device not found') });
+  await assert.rejects(failing.run('tcpip', [], ctx), /device not found[\s\S]*tcli adb connect first/);
 });
 
 test('tcli adb help is a group of tcli, works with no terminal, and the real CLI refuses outside a T-Agent terminal', async () => {
@@ -564,6 +646,7 @@ test('tcli adb help is a group of tcli, works with no terminal, and the real CLI
   assert.equal(await tcli.main(['adb', 'help'], { env: {}, stdout: { write: text => { out += text; } }, stderr: { write: () => {} } }), 0);
   assert.match(out, /Remote ADB/);
   assert.match(out, /127\.0\.0\.1 only/);
+  assert.match(out, /tcpip \[port\]/);
   let err = '';
   assert.equal(await tcli.main(['adb', 'status'], { env: {}, stdout: { write: () => {} }, stderr: { write: text => { err += text; } } }), 2);
   assert.match(err, /works inside a T-Agent terminal/);

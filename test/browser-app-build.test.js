@@ -318,13 +318,13 @@ test('the certificate helper: status changes nothing, --create --dry-run prints 
     assert.deepEqual(fx.ran, [['security', 'find-identity', '-v', '-p', 'codesigning']]);
 
     fx.ran.length = 0;
-    assert.equal(await cert.main(['--create', '--dry-run'], { run: fx.run, log: line => lines.push(line) }), 0);
+    assert.equal(await cert.main(['--create', '--dry-run'], { platform: 'darwin', run: fx.run, log: line => lines.push(line) }), 0);
     assert.deepEqual(fx.ran, [['security', 'find-identity', '-v', '-p', 'codesigning']], 'the dry run only reads');
     assert.ok(lines.some(line => /security add-trusted-cert -r trustRoot -p codeSign/.test(line)));
     assert.ok(!lines.some(line => /pass:[0-9a-f]{8}/.test(line)), 'the temporary password is not printed');
 
     fx.ran.length = 0;
-    const result = await cert.createIdentity({ run: fx.run, home: fx.dir, tmpDir: fx.dir, log: line => lines.push(line) });
+    const result = await cert.createIdentity({ platform: 'darwin', run: fx.run, home: fx.dir, tmpDir: fx.dir, log: line => lines.push(line) });
     assert.deepEqual(result, { created: true, hash: HASH });
     const keychain = path.join(fx.dir, 'Library', 'Keychains', 'login.keychain-db');
     assert.deepEqual(fx.ran.map(call => call.slice(0, 2).join(' ')), ['security find-identity', 'openssl req', 'openssl pkcs12', 'security import', 'security add-trusted-cert', 'security find-identity']);
@@ -334,7 +334,7 @@ test('the certificate helper: status changes nothing, --create --dry-run prints 
     assert.deepEqual(fs.readdirSync(fx.dir).filter(name => name.startsWith('ta-browser-cert-')), [], 'the key and certificate files are removed');
     // Existing: nothing runs.
     fx.ran.length = 0;
-    assert.equal((await cert.createIdentity({ run: async (f, a) => { fx.ran.push([f, ...a]); return { error: null, stdout: `  1) ${HASH} "${cert.IDENTITY_NAME}"\n`, stderr: '' }; }, tmpDir: fx.dir, log: () => {} })).created, false);
+    assert.equal((await cert.createIdentity({ platform: 'darwin', run: async (f, a) => { fx.ran.push([f, ...a]); return { error: null, stdout: `  1) ${HASH} "${cert.IDENTITY_NAME}"\n`, stderr: '' }; }, tmpDir: fx.dir, log: () => {} })).created, false);
     assert.equal(fx.ran.length, 1);
     assert.match(cert.opensslConfig(), /extendedKeyUsage = critical,codeSigning/);
   } finally { fx.cleanup(); }
@@ -343,13 +343,17 @@ test('the certificate helper: status changes nothing, --create --dry-run prints 
 test('the certificate helper: a failing step names the tool and the reason, and removes the temporary files', async () => {
   const fx = certFixture({ failAt: 'import' });
   try {
-    await assert.rejects(cert.createIdentity({ run: fx.run, home: fx.dir, tmpDir: fx.dir, log: () => {} }), /security import failed: the real reason/);
+    await assert.rejects(cert.createIdentity({ platform: 'darwin', run: fx.run, home: fx.dir, tmpDir: fx.dir, log: () => {} }), /security import failed: the real reason/);
     assert.deepEqual(fs.readdirSync(fx.dir).filter(name => name.startsWith('ta-browser-cert-')), []);
     const errors = [];
-    assert.equal(await cert.main(['--create'], { run: fx.run, error: line => errors.push(line), log: () => {} }), 1);
+    assert.equal(await cert.main(['--create'], { platform: 'darwin', run: fx.run, error: line => errors.push(line), log: () => {} }), 1);
     assert.match(errors.at(-1), /failed/);
     assert.equal(await cert.main(['--x'], { run: fx.run, error: line => errors.push(line) }), 1);
     await assert.rejects(cert.createIdentity({ platform: 'linux', run: fx.run }), /only be made on macOS/);
+    const before = fx.ran.length;
+    assert.equal(await cert.main(['--create'], { platform: 'linux', run: fx.run, error: line => errors.push(line), log: () => {} }), 1);
+    assert.match(errors.at(-1), /only be made on macOS/);
+    assert.equal(fx.ran.length, before, 'no tool ran');
   } finally { fx.cleanup(); }
 });
 

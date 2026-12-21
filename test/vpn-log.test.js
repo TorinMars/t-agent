@@ -548,3 +548,45 @@ test('tcli vpn log and summary talk to /api/tcli/vpn/log with the terminal crede
   assert.equal(wrong.status, 403);
 });
 let out2 = '';
+
+test('the crash kind: long fields keep their own cut, a wrong source or type is refused, other strings stay at 200', () => {
+  const clock = { now: local(2026, 12, 20, 10) };
+  const dir = fresh();
+  const log = createVpnLog({ dir, now: () => clock.now, log: silent });
+  const t = new Date(local(2026, 12, 20, 9, 55)).toISOString();
+  const stack = `java.lang.IllegalStateException: x\n${'  at local.tagent.android.Foo.bar(Foo.kt:1)\n'.repeat(300)}`;
+  assert.deepEqual(log.phone([
+    { t, kind: 'crash', source: 'handler', thread: 'main', app: '2.274.0', exc: 'java.lang.IllegalStateException', msg: 'm'.repeat(500), stack, extra: 'dropped' },
+    { t, kind: 'crash', source: 'exit', reason: 'anr', description: 'd'.repeat(500), trace: 't'.repeat(9000) },
+    { t, kind: 'crash', source: 'other' },
+    { t, kind: 'crash', source: 'handler', stack: 5 },
+  ], 'Pixel 8'), { accepted: 2, rejected: 2 });
+  const got = lines(path.join(dir, 'vpn-2026-12-20.jsonl'));
+  assert.equal(got[0].msg.length, 300);
+  assert.equal(got[0].stack.length, 8000);
+  assert.equal(got[0].exc, 'java.lang.IllegalStateException');
+  assert.equal(got[0].extra, undefined);
+  assert.equal(got[1].description.length, 300);
+  assert.equal(got[1].trace.length, 4096);
+  const long = createVpnLog({ dir: fresh(), now: () => clock.now, log: silent });
+  assert.deepEqual(long.phone([{ t, kind: 'crash', source: 'handler', exc: 'e'.repeat(500) }], 'P'), { accepted: 1, rejected: 0 });
+  assert.equal(long.read({ kind: 'crash' })[0].exc.length, 200);
+});
+
+test('tcli vpn summary: the Crashes section counts, shows the last exception and the first app frame', () => {
+  const t0 = Date.UTC(2026, 11, 20, 8);
+  const row = (minute, extra) => ({ t: new Date(t0 + minute * 60_000).toISOString(), src: 'phone', dev: 'Pixel 8', up: new Date(t0 + minute * 60_000 + 1000).toISOString(), kind: 'crash', ...extra });
+  const lines = [
+    row(1, { source: 'exit', reason: 'crash', description: 'crash' }),
+    row(2, { source: 'handler', app: '2.274.0', exc: 'java.lang.NullPointerException', msg: 'boom', stack: 'java.lang.NullPointerException: boom\n  at android.webkit.CookieManager.getInstance(CookieManager.java:1)\n  at local.tagent.android.VpnSync.fetchProfileNow(VpnSync.kt:36)\n' }),
+  ];
+  const report = tcliVpn.summarize(lines, { sinceMs: t0, endMs: t0 + 3_600_000 });
+  assert.equal(report.crashes.total, 2);
+  assert.deepEqual(report.crashes.by_source, { exit: 1, handler: 1 });
+  assert.equal(report.crashes.last.exc, 'java.lang.NullPointerException');
+  assert.equal(report.crashes.last.app_frame, 'at local.tagent.android.VpnSync.fetchProfileNow(VpnSync.kt:36)');
+  const text = tcliVpn.formatSummary(report);
+  assert.match(text, /Crashes\n {2}2 \(/);
+  assert.match(text, /first app frame: at local\.tagent\.android\.VpnSync/);
+  assert.match(tcliVpn.formatSummary(tcliVpn.summarize([], { sinceMs: t0, endMs: t0 + 1 })), /Crashes\n {2}none/);
+});

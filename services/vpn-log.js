@@ -3,7 +3,7 @@
 // VPN works normally and where it can be better. Files: <data home>/vpn-core/logs/vpn-YYYY-MM-DD.jsonl (the local date; mode 0600), kept 14 days, at most 20 MB a day
 // (after that only counted: a `dropped` line). A line is { t: ISO, src: 'engine' | 'phone', dev?, kind, ...fields }; a phone's line also has `up` (when the engine
 // got it). PRIVACY: only node and group NAMES, counts and times are written, never the subscription address, a server address, a port, a password, a uuid, the
-// controller's secret or any profile text; every string is cut to 200 characters and a field that is not in the list of its kind is dropped.
+// controller's secret or any profile text; every string is cut to 200 characters (a few fields of the phone's `crash` kind have a longer cut) and a field that is not in the list of its kind is dropped.
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -38,6 +38,8 @@ const ENGINE_KINDS = Object.freeze({
   profile: { quiet: 'b', sections: 'n' },
   dropped: { count: 'n' },
 });
+// A string field with its own cut (the `crash` kind: a message and a trace are longer than the usual 200 characters).
+const long = chars => Object.freeze({ str: chars });
 const PHONE_KINDS = Object.freeze({
   start: { mode: ['engine', 'self'], reason: 's', engine_age_s: 'n', test_now: ['fresh', 'stale', 'timeout', 'none'] },
   stop: { reason: 's', run_s: 'n' },
@@ -50,6 +52,8 @@ const PHONE_KINDS = Object.freeze({
   'mode-switch': { to: ['engine', 'self'] },
   net: { type: ['wifi', 'cell', 'other', 'none'] },
   poll: { polls: 'n', events: 'n', wait_s: 'n', cuts: 'n' },
+  // The app's crash recorder: an uncaught exception ('handler') or the system's record of how the process ended ('exit'; reason crash, crash-native or anr).
+  crash: { source: ['handler', 'exit'], thread: 's', app: 's', exc: 's', msg: long(300), stack: long(8000), reason: 's', description: long(300), trace: long(4096) },
 });
 
 const clip = value => String(value).slice(0, LIMITS.stringChars);
@@ -60,6 +64,7 @@ function clean(value, spec) {
   if (spec === 'n') return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
   if (spec === 'b') return typeof value === 'boolean' ? value : undefined;
   if (Array.isArray(spec)) return typeof value === 'string' && spec.includes(value) ? value : undefined;
+  if (spec && typeof spec === 'object' && spec.str) return typeof value === 'string' ? value.slice(0, spec.str) : undefined;
   if (spec === NAMES) return Array.isArray(value) && value.length <= 64 && value.every(item => typeof item === 'string') ? value.map(clip) : undefined;
   if (spec === STABILITY) {
     if (!value || typeof value !== 'object' || ![value.stable, value.flapping].every(part => Number.isFinite(part))) return undefined;

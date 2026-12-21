@@ -15,7 +15,9 @@ class TAgentApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        CrashRecord.install(this)
         AppLocale.start(this)
+        CrashRecord.onStart(this)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {

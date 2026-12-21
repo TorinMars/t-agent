@@ -65,6 +65,14 @@ module.exports = {
       inputs: ['apps/browser/**', 'test/fixtures/browser-extensions/**'],
       toolchain: ['apps/browser/node_modules/.bin/electron', '--version'], env: ['TA_SKIP_ELECTRON_BROWSER'],
     },
+    // Item 1.7: the packaging of T-Agent Browser.app (scripts/build-browser-app.js, its certificate helper and icon). Everywhere the injected-tools cases
+    // run; on a Mac with `cd apps/browser && npm install` done, one real ad-hoc build with its --self-test (a few minutes the first time). VERSION.json
+    // is not an input: every release changes it and only the version in Info.plist would differ.
+    {
+      file: 'test/browser-app-build.test.js',
+      inputs: ['apps/browser/**', 'scripts/build-browser-app.js', 'scripts/browser-app-cert.js', 'scripts/browser-app/**'],
+      toolchain: ['apps/browser/node_modules/.bin/electron', '--version'], env: ['TA_SKIP_ELECTRON_BROWSER'], timeout: 900,
+    },
   ],
 
   // Changed files that select a full run of the kinds named (the runner itself, the manifest, the lock file, the database and the server).
@@ -294,6 +302,9 @@ module.exports = {
     },
     { name: 'browser-app-ui', sources: ['apps/browser/ui/**', 'scripts/build-browser-ui.js'], tests: ['scripts/test-browser-ui-browser.cjs'] },
     { name: 'misc-pages', sources: ['routes/system.js', 'lib/update-*.js'], tests: ['scripts/test-h5-phase2-browser.cjs', 'scripts/test-h5-phase3-browser.cjs'] },
+    // T-Agent Browser, the Electron app (docs/design/browser-app.md). It has no page screen: its tests are unit tests of test/ (selected through what they
+    // require) and the expensive ones above, so the area names no browser script; it only claims its sources.
+    { name: 'browser-app', sources: ['apps/browser/**', 'scripts/build-browser-app.js', 'scripts/browser-app-cert.js', 'scripts/browser-app/**'], tests: [] },
     // Agent backends (docs/design/agent-backends.md). The base branch lists the one page source it adds; the packages extend this block (package A: all planned files).
     {
       name: 'agent-backends',

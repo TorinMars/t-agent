@@ -17,6 +17,10 @@ const { loadSettings, saveSettings } = require('./browser-settings');
 const { ExtensionStore, LIST_FILE } = require('./extension-store');
 const { createPermissionPolicy } = require('./permissions');
 const { createExtensionHost } = require('./extensions');
+const { registerInternalScheme } = require('./internal-pages');
+const { createDataHost } = require('./data-host');
+
+registerInternalScheme(); // item 1.5: tagent-browser:// must be declared before the app is ready
 
 // The profile lives in the app's own folder, never in the folders of the T-Agent engine (its data home): userData is
 // ~/Library/Application Support/T-Agent Browser (the productName), and the profile's cookies and storage are in its "Default" folder.
@@ -64,13 +68,18 @@ app.whenReady().then(async () => {
     headless,
   });
   extensionHost.registerIpc();
+  // Item 1.5: bookmarks, history, downloads, the browser's own pages (tagent-browser://) and the menu items that open them.
+  const data = createDataHost({
+    electron: require('electron'), session: profile, browser, userData, settings, headless,
+    saveSettings: next => saveSettings({ fs: require('node:fs'), dir: userData }, next),
+  });
   // The menu bar, find and per-site zoom (item 1.3). Every action acts on the window in front.
   const zoom = createZoomStore({ dir: app.getPath('userData'), fs: require('node:fs') });
   const dispatcher = createDispatcher({
     current: () => windowFacade(browser.frontWindow()),
     zoom,
     openWindow: () => browser.openWindow({}),
-    handlers: { newWindow: () => { browser.openWindow({}); }, reopenClosed: () => { browser.reopenClosed(); }, openExtensions: () => { extensionHost.openManager(); }, toggleBookmarksBar: () => { browser.toggleBookmarksBar(); } },
+    handlers: { newWindow: () => { browser.openWindow({}); }, reopenClosed: () => { browser.reopenClosed(); }, openExtensions: () => { extensionHost.openManager(); }, toggleBookmarksBar: () => { browser.toggleBookmarksBar(); }, ...data.menuHandlers },
   });
   registerPageIpc({ dispatcher, shellOf: browser.shellOf });
   watchTabs({ session: profile, zoom, shells: browser.allShells });
@@ -91,7 +100,7 @@ app.whenReady().then(async () => {
   }
   app.on('activate', () => { if (!browser.windowCount()) browser.openWindow({}); });
   // The session is written one last time as the app quits, and never again: the windows that close during the quit must not empty it.
-  app.on('before-quit', () => { browser.flushSession(); browser.stopSession(); });
+  app.on('before-quit', () => { browser.flushSession(); browser.stopSession(); data.flush(); data.stop(); });
 });
 
 // A Mac browser stays running without windows; elsewhere the app quits with its last window.

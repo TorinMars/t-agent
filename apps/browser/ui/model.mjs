@@ -111,3 +111,20 @@ export function initialOf(tab) {
   const text = (host && host[1].replace(/^www\./i, '')) || tab.title || '';
   return text ? text.slice(0, 1).toUpperCase() : '';
 }
+
+// ---- Bookmarks and suggestions (item 1.5) ----
+
+// Whether the star works for an address: a web page or one of the browser's own pages (not a blank page).
+export const canBookmark = url => /^(https?|tagent-browser):\/\//i.test(String(url || ''));
+
+// The highlighted row of the suggestion list after an arrow key: -1 is "none" (the typed text), and the list wraps through it.
+export function moveHighlight(current, count, step) {
+  if (!count) return -1;
+  const next = current + step;
+  if (next < -1) return count - 1;
+  if (next >= count) return -1;
+  return next;
+}
+
+// What a suggestion shows first: its title, else its address.
+export const suggestionLabel = item => item.title || item.url;

@@ -55,6 +55,43 @@ const COMMANDS = Object.freeze({
 // The chrome UI's own state (item 1.4): what the main process decides and the UI only draws.
 const CHROME_CHANNELS = Object.freeze({
   state: 'chrome:state',  // ()  resolves to { bookmarksBar: boolean }: whether the bookmarks bar is shown (the tab area starts below it)
+  overlay: 'chrome:overlay',  // (open: boolean)  item 1.5: the address suggestions are open: the active tab's page is hidden so the UI beneath shows the list; false shows it again
+  suggest: 'suggest:query',   // (text)           item 1.5: [{ kind: 'bookmark' | 'history', url, title }] for the address field (local only); a UI window only
+});
+
+// Item 1.5: the browser's data. Requests come from a UI window or from one of the browser's own pages (tagent-browser://downloads, history,
+// bookmarks: the main frame of a tab on one of those addresses), never from another page. Ids of bookmarks are strings (`bar` and `other` are
+// the two top folders); ids of downloads are strings; ids of history visits are integers. Nothing here takes a file path.
+const DATA_CHANNELS = Object.freeze({
+  bookmarksTree: 'bookmarks:tree',          // ()                              [{ id, title, kind: 'folder', root: true, children: [...] }]: the two top folders with everything in them
+  bookmarksBar: 'bookmarks:bar',            // ()                              [{ id, kind, title, url? }]: the items of the bookmarks bar, in order
+  bookmarksState: 'bookmarks:state',        // (url)                           { bookmarked: boolean, id: string | null }: for the star
+  bookmarksToggle: 'bookmarks:toggle',      // (url, title)                    the star: { bookmarked, removed: [ids], bookmark }
+  bookmarksAdd: 'bookmarks:add',            // ({ title, url, parentId?, index? })        the new record, or null
+  bookmarksAddFolder: 'bookmarks:add-folder', // ({ title, parentId?, index? })   the new folder, or null
+  bookmarksUpdate: 'bookmarks:update',      // (id, { title?, url? })          the record, or null
+  bookmarksMove: 'bookmarks:move',          // (id, { parentId, index? })      the record, or null
+  bookmarksRemove: 'bookmarks:remove',      // (id)                            the ids that were deleted (a folder takes its content), for restore
+  bookmarksRestore: 'bookmarks:restore',    // (ids)                           how many came back
+  bookmarksSearch: 'bookmarks:search',      // (text)                          [records]
+  historyQuery: 'history:query',            // ({ text?, limit?, before? })    { entries: [{ id, time, url, title }], more }: visits, newest first; before = the last id of the previous page
+  historyRemove: 'history:remove',          // (visitId)                       boolean
+  historyClear: 'history:clear',            // (range: 'hour' | 'day' | 'week' | 'month' | 'all')  the number of visits removed
+  downloadsList: 'downloads:list',          // ()                              [{ id, url, filename, path, mime, totalBytes, receivedBytes, state, startTime, endTime, missing }], newest first
+  downloadsPause: 'downloads:pause',        // (id)
+  downloadsResume: 'downloads:resume',      // (id)
+  downloadsCancel: 'downloads:cancel',      // (id)
+  downloadsRetry: 'downloads:retry',        // (id)                            a new download of the same address
+  downloadsShow: 'downloads:show',          // (id)                            Show in Finder
+  downloadsRemove: 'downloads:remove',      // (id)                            takes the entry out of the list (the file stays)
+  downloadsClearFinished: 'downloads:clear-finished', // ()                    the number of entries removed
+});
+// What the main process tells those pages: one channel carrying { name, payload }; the payload is {} and means "ask again".
+const DATA_EVENT_CHANNEL = 'data:event';
+const DATA_EVENTS = Object.freeze({
+  downloads: 'downloads',  // a download started, moved on or ended, or the list changed
+  history: 'history',      // a visit was added or removed
+  bookmarks: 'bookmarks',  // a bookmark or folder changed
 });
 
 // Chrome extension support (item E.1): the toolbar buttons of the UI windows and the Extensions page. Requests come only from a UI window or the
@@ -77,4 +114,4 @@ const EXTENSION_EVENTS = Object.freeze({
   changed: 'changed',  // {}  the list of installed extensions changed: ask for state() again
 });
 
-module.exports = { CHANNELS, EVENT_CHANNEL, EVENTS, PAGE_CHANNELS, COMMAND_CHANNEL, COMMANDS, CHROME_CHANNELS, EXTENSION_CHANNELS, EXTENSION_EVENT_CHANNEL, EXTENSION_EVENTS };
+module.exports = { CHANNELS, EVENT_CHANNEL, EVENTS, PAGE_CHANNELS, COMMAND_CHANNEL, COMMANDS, CHROME_CHANNELS, DATA_CHANNELS, DATA_EVENT_CHANNEL, DATA_EVENTS, EXTENSION_CHANNELS, EXTENSION_EVENT_CHANNEL, EXTENSION_EVENTS };

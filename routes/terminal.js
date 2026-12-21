@@ -1760,7 +1760,7 @@ function handleWs(ws, req, sessionUser, requestedTaskId = null, requestedTermina
   s.authorized = authorized;
   s.snapshot.snapshot(snapshot => {
     if (!authorized()) return;
-    sendControl({ type: 'history', ...snapshot, archive: archive.metadata(), boot_id: bootId, ...(s.restored ? { restored: true } : {}) });
+    sendControl({ type: 'history', ...snapshot, archive: archive.metadata(), boot_id: bootId, ...(binaryControl ? { resize_sync: true } : {}), ...(s.restored ? { restored: true } : {}) });
     s.ready = true;
   });
 
@@ -1778,7 +1778,14 @@ function handleWs(ws, req, sessionUser, requestedTaskId = null, requestedTermina
       if (!Number.isInteger(data.cols) || !Number.isInteger(data.rows) || data.cols < 1 || data.rows < 1 || data.cols > 2000 || data.rows > 1000) return true; // 2000: the widest Wide terminal choice
       s.activity?.noteInput();
       s.pty.resize(data.cols, data.rows);
-      s.snapshot.resize(data.cols, data.rows);
+      const done = s.snapshot.resize(data.cols, data.rows);
+      // "Resizing in step with the PTY" in docs/design/terminals.md: the snapshot's queue is in output order, so this frame follows exactly the output
+      // that was written for the old size, and the page resizes its xterm here. Before the history is sent it says nothing (the history has the size).
+      if (binaryControl) {
+        done.then(() => {
+          if (s.ws === ws && s.ready && ws.readyState === 1) sendControl({ type: 'resized', cols: data.cols, rows: data.rows });
+        }).catch(() => {});
+      }
       return true;
     }
     return false;

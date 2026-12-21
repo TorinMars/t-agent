@@ -3079,13 +3079,38 @@
   // A box with no usable height (the page collapsed for a moment) says nothing about the size the terminal should have: a fit would give it one or two rows and a
   // full-screen program would redraw for them. The size stays as it is; the box's ResizeObserver fits the terminal again when it has room.
   const usableBox = s => s.el.clientHeight >= TERMINAL_MIN_HEIGHT;
+  // Resizing in step with the PTY ("Resizing in step with the PTY" in docs/design/terminals.md). A server that sends `resize_sync` in its history answers
+  // every `resize` with a `resized` frame in the output stream, right where its own snapshot changes size; the page then keeps drawing at the PTY's
+  // size (`s.ptySize`) until that frame, because the output before it was written for the old size. `s.asked` is the last size sent. An older server
+  // (no `resize_sync`) is not waited for: the page resizes its xterm at once, as it always did.
   function sendResize(s) {
     if (s !== session) return; // a hidden warm terminal leaves the PTY size alone
     if (!usableBox(s)) { s.sizeUnsent = true; return; }
-    if (s.ws && s.ws.readyState === WebSocket.OPEN && s.term.cols && s.term.rows) {
-      s.sizeUnsent = false;
-      TerminalProtocol.send(s.ws, { type: 'resize', cols: s.term.cols, rows: s.term.rows });
+    if (!(s.ws && s.ws.readyState === WebSocket.OPEN)) return;
+    let size = { cols: s.term.cols, rows: s.term.rows };
+    if (s.sync) {
+      size = TerminalViewport.propose(s.term, s.fit, s.el, wideMin());
+      if (!size) { s.sizeUnsent = true; return; }
+      const known = s.asked || s.ptySize;
+      if (known && known.cols === size.cols && known.rows === size.rows) { s.sizeUnsent = false; return; } // nothing to say
+      s.asked = size;
     }
+    if (size.cols && size.rows) {
+      s.sizeUnsent = false;
+      TerminalProtocol.send(s.ws, { type: 'resize', cols: size.cols, rows: size.rows });
+    }
+  }
+  // The server's `resized` frame: the PTY has this size from here on. Frames of a connection that has no history yet are ignored (the history has the size).
+  function resized(s, message) {
+    if (!s.sync || !Number.isInteger(message.cols) || !Number.isInteger(message.rows) || message.cols < 2 || message.rows < 1) return;
+    s.ptySize = { cols: message.cols, rows: message.rows };
+    if (s.asked && s.asked.cols === message.cols && s.asked.rows === message.rows) s.asked = null;
+    // xterm parses what it was given a little later: the resize waits in its write queue behind the output that came before the frame.
+    s.term.write('', () => {
+      if (s.disposed) return;
+      TerminalViewport.apply(s.term, message.cols, message.rows);
+      if (s === session) { layoutWide(s); publishCell(s); }
+    });
   }
   // The shown terminal's cell height in CSS px (the drawn screen's height over its rows) goes to `state.terminalCell`, which keeps the last measure while the terminal is hidden (0 until the first one): the input block's open box
   // is three of these high, like Claude Code's own prompt box ("The input block on the left edge" in docs/design/page-terminal-and-bottom-bar.md). It is measured when the
@@ -3099,7 +3124,8 @@
   }
   function refit(s) { // a hidden one has no size
     if (s.disposed || s !== session || !usableBox(s)) return;
-    TerminalViewport.fit(s.term, s.fit, s.el, wideMin());
+    if (s.sync) { if (!s.paused) sendResize(s); } // the xterm follows the PTY (`resized`), it is not fitted ahead of it
+    else TerminalViewport.fit(s.term, s.fit, s.el, wideMin());
     layoutWide(s);
     publishCell(s);
     if (s.sizeUnsent && !s.paused) sendResize(s); // refused while the box was collapsed, and the fit changed nothing that would send it
@@ -3271,7 +3297,7 @@
     s.imePairs = TerminalImePairs.attach(term, data => typed(s, data));
     term.onData(data => s.imePairs.forward(data));
     TerminalIme.attach(term, data => s.imePairs.forward(data)); // the Apple Chinese keyboard's spaces and punctuation, which xterm drops
-    term.onResize(() => { if (!s.paused) sendResize(s); requestAnimationFrame(() => layoutWide(s)); }); // only the shown one (sendResize)
+    term.onResize(() => { if (!s.paused && !s.sync) sendResize(s); requestAnimationFrame(() => layoutWide(s)); }); // only the shown one (sendResize)
     term.onWriteParsed(() => { if (s.follow && session === s) followCursor(s); }); // the wide terminal keeps the cursor in view
     let cursorFrame = 0;
     term.onCursorMove(() => { // the cursor decides how far the terminal is shifted while the keyboard is open
@@ -3405,6 +3431,8 @@
     const ws = taken ? taken.ws : new WebSocket(socketUrl(s.source, s.task.id, s.terminalId, takeover));
     ws.binaryType = 'arraybuffer';
     s.ws = ws;
+    s.sync = false; // decided again by the history of this connection
+    s.asked = null;
     if (s.heartbeat) s.heartbeat.stop();
     // A half-open connection never fires onclose (phone slept): close it ourselves and go through the normal reconnect.
     const heartbeat = s.heartbeat = TerminalProtocol.heartbeat(ws, () => {
@@ -3432,6 +3460,7 @@
           replay(s, ws, message);
           sendPresence(s, true); // once after every (re)connect
         }
+        else if (message.type === 'resized') resized(s, message);
         else if (message.type === 'open-link') offerLink(s, ws, message);
         return; // history-page, pong
       }
@@ -3483,6 +3512,9 @@
     if (Number.isInteger(message.cols) && Number.isInteger(message.rows) && message.cols >= 2 && message.cols <= 1000 && message.rows >= 1 && message.rows <= 1000) {
       s.term.resize(message.cols, message.rows);
     }
+    s.sync = message.resize_sync === true && Number.isInteger(message.cols) && Number.isInteger(message.rows);
+    s.ptySize = s.sync ? { cols: message.cols, rows: message.rows } : null;
+    s.asked = null;
     const history = typeof message.data === 'string' ? message.data : '';
     const write = s.clipboard ? (data, done) => s.clipboard.writeHistory(data, done) : (data, done) => s.term.write(data, done); // a replayed OSC 52 never asks again
     write(history, () => {

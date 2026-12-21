@@ -40,23 +40,32 @@ const TerminalViewport = (() => {
   }
   // `minCols`: the wide terminal's column count (0 in Fit mode); the PTY gets at least that many columns, the screen is then wider than the host
   // and is moved sideways (TerminalGestures). The rows always fit the host.
-  function fit(term, addon, host, minCols = 0) {
-    if (host.clientWidth <= 0 || host.clientHeight <= 0) return;
+  // The size the PTY should have for this host now (null when the host has no room or xterm cannot tell yet). Changes nothing.
+  function propose(term, addon, host, minCols = 0) {
+    if (host.clientWidth <= 0 || host.clientHeight <= 0) return null;
     const size = addon.proposeDimensions();
-    if (!size) return;
+    if (!size) return null;
     const cols = columns(term, host);
     if (cols) size.cols = cols;
     if (minCols > size.cols) size.cols = Math.min(2000, minCols); // the server's limit (routes/terminal.js `resize`)
-    if (size.cols === term.cols && size.rows === term.rows) return;
+    return { cols: size.cols, rows: size.rows };
+  }
+  // Resizes the terminal and keeps the reader's place.
+  function apply(term, cols, rows) {
+    if (cols === term.cols && rows === term.rows) return;
     const saved = capture(term);
     const buffer = term.buffer.active;
     const marker = saved && !saved.bottom
       ? term.registerMarker(buffer.viewportY - buffer.baseY - buffer.cursorY) : null;
     try {
-      term.resize(size.cols, size.rows);
+      term.resize(cols, rows);
       if (marker && !marker.isDisposed && term.buffer.active.type === 'normal') term.scrollToLine(marker.line);
       else restore(term, saved);
     } finally { marker?.dispose(); }
+  }
+  function fit(term, addon, host, minCols = 0) {
+    const size = propose(term, addon, host, minCols);
+    if (size) apply(term, size.cols, size.rows);
   }
   // How far to shift a terminal up while the on-screen keyboard covers its bottom: the full amount, but never so far
   // that the cursor row leaves the top edge (a shell prompt near the top would otherwise be pushed out of sight).
@@ -80,5 +89,5 @@ const TerminalViewport = (() => {
     document.fonts?.ready.then(schedule);
     return { disconnect() { disposed = true; observer.disconnect(); cancelAnimationFrame(frame); } };
   }
-  return { capture, restore, fit, columns, cellWidth, keyboardShift, observe };
+  return { capture, restore, propose, apply, fit, columns, cellWidth, keyboardShift, observe };
 })();

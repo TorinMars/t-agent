@@ -236,6 +236,10 @@ text-to-speech engine, so a small bridge, `tagentSpeech` ("The page and the app"
   rather than a disabled one, a Chinese-market phone's own engine (no Google Play on it), the study bubble's three readings and its tile-stop against the real bridge (covered instead by
   `scripts/test-h5-study-browser.cjs` with a fake `window.tagentSpeech`), and audio focus actually ducking music while T-Music plays.
 
+## The crash recorder
+
+The app has to say why it closes (found when 2.274.0 closed at once on a Xiaomi phone with no trace to read). `CrashRecord.kt` is installed first in `TAgentApp.onCreate`: a default uncaught-exception handler writes one VPN log line of the kind `crash` (time, thread, app version, exception class, message cut to 300, trace cut to 40 frames and 8000 characters, no cookie, token or query string; `core/CrashReport.kt`) to `noBackup/vpn/crash-pending.jsonl` at once, tries to send it to the engine on a thread it waits for at most 3 seconds (`VpnLog.sendNow`, the same route as the log's upload), and then calls the previous handler. At the next start, on a background thread, a file that is left goes into the normal VPN log path and is deleted, and `ActivityManager.getHistoricalProcessExitReasons` (Android 11 and later) adds the exits with reason crash, native crash or ANR newer than the last one sent (its time is in the `crash_record` preferences; a native crash or ANR carries the first 4 KB of its trace). `tcli vpn summary` shows them in its "Crashes" section ("The VPN log" in `vpn-log.md`). The recorder never throws. The new 2.274 profile fetches (`ProfilePickupRunner`, `VpnSync.fetchProfileNow`) catch `Throwable` and take the cookie through `EngineNodesRunner.cookieOf`, so a WebView problem is "no cookie", not a crash.
+
 ## Limits
 
 - The accessibility service of "Skipping splash ads and pop-ups" has never run on a phone: see "Not verified" in [android-skip-ads.md](android-skip-ads.md).

@@ -71,7 +71,7 @@ object EngineNodesRunner {
         return engines.notifyBase ?: VpnStore(context).base ?: engines.engine?.primaryUrl
     }
 
-    fun cookieOf(base: String): String? = try { CookieManager.getInstance().getCookie(base) } catch (e: Exception) { null }
+    fun cookieOf(base: String): String? = try { CookieManager.getInstance().getCookie(base) } catch (e: Throwable) { null }
 
     /** `GET /api/android-app/vpn-nodes`: the parsed answer, and whether the engine answered at all. Blocking. */
     private fun fetch(context: Context, base: String, timeoutMs: Int, testNow: Boolean = false): Pair<EngineNodes.Choices?, Boolean> {
@@ -311,7 +311,7 @@ object EngineNodesRunner {
         VpnLog.wake(context) // the hint, the hourly summary and the upload of the VPN log, also in self mode
         if (VpnRuntime.status != VpnRuntime.Status.ON) return
         // A copy of the profile that is old, or a quiet change the engine did not send: fetched now ([ProfilePickup]); also in self mode.
-        Live.background { try { ProfilePickupRunner.onWake(context.applicationContext) } catch (e: RuntimeException) { /* the VPN goes on */ } }
+        Live.background { try { ProfilePickupRunner.onWake(context.applicationContext) } catch (e: Throwable) { /* the VPN goes on */ } }
         if (!VpnRuntime.engineTests) return
         val app = context.applicationContext
         if (!reporting && !inUseUnsupported) {
@@ -392,6 +392,9 @@ object EngineNodesRunner {
      * replacement comes from the last data the phone has, or from a test of the group's members by the phone itself; with the engine out of reach the run then
      * goes to self mode.
      */
+    /** [ProfilePickupRunner.beforeSwitch] that never throws: a problem there is "no newer profile" and the round goes on. */
+    private fun pickedBeforeSwitch(app: Context): Boolean = try { ProfilePickupRunner.beforeSwitch(app) } catch (e: Throwable) { false }
+
     private fun checkDials(app: Context) {
         if (checking || VpnRuntime.status != VpnRuntime.Status.ON || !VpnRuntime.engineTests) return
         checking = true
@@ -410,7 +413,7 @@ object EngineNodesRunner {
                 val failures = DialFailures.failures(logLines(app), ProfilePickupRunner.reloadedAtMs + 15_000L, now)
                 // The old server names of a quiet change may be why the dials fail: the profile is fetched first, and a newer one goes to the core before any node is
                 // marked bad; the next round looks again with the dial errors of the new core only.
-                if (failures.isNotEmpty() && DialFailures.suspects(failures, byName, bad.keys + ownTested.keys).isNotEmpty() && ProfilePickupRunner.beforeSwitch(app)) return
+                if (failures.isNotEmpty() && DialFailures.suspects(failures, byName, bad.keys + ownTested.keys).isNotEmpty() && pickedBeforeSwitch(app)) return
                 if (failures.isNotEmpty()) {
                     for (node in DialFailures.suspects(failures, byName, bad.keys + ownTested.keys)) {
                         ownTested[node] = now

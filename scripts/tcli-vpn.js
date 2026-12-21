@@ -19,13 +19,14 @@ Usage: tcli vpn <command> [options]
         rounds, the nodes that flap, group choices, phone
         starts by mode, switches and dial failures, how often
         the engine agreed with the phone, "test now", the
-        "engine not reachable" hint, and how long the phone's
+        "engine not reachable" hint, the app's crashes (count,
+        last exception and its first app frame), and how long the phone's
         events waited before they were uploaded
 
 Kinds of the engine: round, node, choice, push, push-held,
 in-use, node-failed, test-now, twin, profile, dropped.
 Kinds of the phone: start, stop, apply, select-switch,
-dial-fail, bad-expire, hint, mode-switch, net, poll, profile.
+dial-fail, bad-expire, hint, mode-switch, net, poll, profile, crash.
 
 The log is on the main engine: run this there (or through
 tcli engine). Files are kept 14 days.
@@ -94,6 +95,10 @@ function summarize(lines, { sinceMs = null, endMs = Date.now() } = {}) {
   const starts = of('start');
   const stops = of('stop');
   const dialFails = of('dial-fail');
+  const crashes = of('crash');
+  const lastCrash = crashes[crashes.length - 1] || null;
+  // The first line of the trace that is the app's own code (not the framework's).
+  const appFrame = trace => (typeof trace === 'string' ? trace.split('\n').map(row => row.trim()).find(row => /^at local\.tagent\./.test(row)) || null : null);
 
   return {
     period: { since: startMs === null ? null : new Date(startMs).toISOString(), until: new Date(endMs).toISOString(), hours: round1(hours) },
@@ -125,6 +130,10 @@ function summarize(lines, { sinceMs = null, endMs = Date.now() } = {}) {
       net: count(of('net'), line => line.type),
       poll: { reports: polls.length, polls: polls.reduce((sum, line) => sum + (line.polls || 0), 0), events: polls.reduce((sum, line) => sum + (line.events || 0), 0), wait_s: polls.reduce((sum, line) => sum + (line.wait_s || 0), 0), cuts: polls.reduce((sum, line) => sum + (line.cuts || 0), 0) },
       devices: count(ok.filter(line => line.src === 'phone'), line => line.dev || 'unknown'),
+    },
+    crashes: {
+      total: crashes.length, by_source: count(crashes, line => line.source || 'unknown'), by_reason: count(crashes.filter(line => line.reason), line => line.reason),
+      last: lastCrash ? { t: lastCrash.t, exc: lastCrash.exc || null, msg: lastCrash.msg || null, reason: lastCrash.reason || null, description: lastCrash.description || null, app: lastCrash.app || null, app_frame: appFrame(lastCrash.stack) } : null,
     },
     upload_gap_s: { events: gaps.length, avg: Math.round(avg(gaps)), p90: gaps.length ? Math.round(gaps[Math.min(gaps.length - 1, Math.floor(gaps.length * 0.9))]) : 0, max: gaps.length ? Math.round(gaps[gaps.length - 1]) : 0 },
   };
@@ -165,6 +174,9 @@ function formatSummary(report) {
     `mode switches by hand: ${fmtCounts(ph.mode_switches)}; network changes: ${fmtCounts(ph.net)}`,
     `wake-ups (hourly summaries ${ph.poll.reports}): ${ph.poll.polls} polls, ${ph.poll.events} events, ${dur(ph.poll.wait_s)} waiting, ${ph.poll.cuts} cut connections`,
     `devices: ${fmtCounts(ph.devices)}`);
+  const cr = report.crashes;
+  add('Crashes', cr.total ? `${cr.total} (${fmtCounts(cr.by_source)}${Object.keys(cr.by_reason).length ? `; exits: ${fmtCounts(cr.by_reason)}` : ''})` : 'none',
+    ...(cr.last ? [`last: ${cr.last.t}${cr.last.app ? `, app ${cr.last.app}` : ''}`, `${cr.last.exc ? `${cr.last.exc}: ${cr.last.msg || ''}` : `${cr.last.reason || 'exit'}: ${cr.last.description || ''}`}`, `first app frame: ${cr.last.app_frame || 'none'}`] : []));
   add('Upload delay of the phone\'s events', `${report.upload_gap_s.events} events: ${dur(report.upload_gap_s.avg)} on average, 90% within ${dur(report.upload_gap_s.p90)}, longest ${dur(report.upload_gap_s.max)}`);
   return out.join('\n').replace(/\n+$/, '');
 }

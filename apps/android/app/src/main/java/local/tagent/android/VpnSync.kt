@@ -29,7 +29,7 @@ object VpnSync {
     /** The fetch of [fetchProfile] on the calling thread (blocking, at most [timeoutMs] of reading); the answer is kept the same way. */
     fun fetchProfileNow(context: Context, base: String, refresh: Boolean = false, timeoutMs: Int = 40_000): VpnEngine.ProfileResult {
         val store = VpnStore(context)
-        val cookie = CookieManager.getInstance().getCookie(base)
+        val cookie = EngineNodesRunner.cookieOf(base) // a WebView problem is "no cookie", not a crash
         val headers = store.etag?.let { mapOf("If-None-Match" to it) } ?: emptyMap()
         val answer = HttpCall("GET", VpnEngine.profileUrl(base, refresh), cookie, userAgent(), headers, readTimeoutMs = timeoutMs, maxBytes = VpnEngine.PROFILE_MAX_BYTES).execute()
         MainEngineFlag.note(context, answer)

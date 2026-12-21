@@ -89,6 +89,24 @@ object VpnLog {
         if (VpnRuntime.running) record(app, VpnLogEvents.pollSummary(now, base, current))
     }
 
+    /**
+     * Sends [batch] (lines of [VpnLogEvents.line]) at once, blocking, without touching the pending list: the crash recorder's own send. True when the engine took
+     * the batch or will never take it (200, 400, 413); never throws.
+     */
+    fun sendNow(context: Context, batch: List<String>): Boolean {
+        try {
+            val app = context.applicationContext
+            val base = EngineNodesRunner.engineBase(app) ?: return false
+            val answer = HttpCall(
+                "POST", base.trimEnd('/') + "/api/android-app/vpn-log", EngineNodesRunner.cookieOf(base), "T-AgentAndroid/" + BuildConfig.VERSION_NAME,
+                mapOf("X-Requested-With" to "XMLHttpRequest", "X-T-Agent-Device" to device), readTimeoutMs = 2_000, maxBytes = 4 * 1024, jsonBody = VpnLogEvents.body(batch),
+            ).execute() ?: return false
+            return answer.status == 200 || answer.status == 400 || answer.status == 413
+        } catch (e: Throwable) {
+            return false
+        }
+    }
+
     /** Sends what waits, in uploads of at most 500 events and 200 KB; [force] ignores the 20 s gap (the start and the end of the VPN). */
     fun upload(context: Context, force: Boolean = false) {
         val app = context.applicationContext

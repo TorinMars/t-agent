@@ -18,13 +18,15 @@ object VpnLogEvents {
     const val MAX_UPLOAD_EVENTS = 500
     const val MAX_UPLOAD_BYTES = 200 * 1024
     const val STRING_CHARS = 200
+    /** The fields of a `crash` event that are longer than [STRING_CHARS] (the engine's list has the same limits). */
+    val LONG_FIELDS = mapOf("msg" to 300, "description" to 300, "stack" to 8000, "trace" to 4096)
     const val CHANGED_MAX = 16
     /** An upload at a wake-up goes at most this often (a start and a stop of the VPN ignore it). */
     const val UPLOAD_GAP_MS = 20_000L
     /** The summary of the wake-ups is made at most once per this time. */
     const val POLL_SUMMARY_MS = 60L * 60 * 1000
     /** A line longer than this is never kept (every field is short, so none is). */
-    private const val LINE_MAX_BYTES = 8 * 1024
+    private const val LINE_MAX_BYTES = 16 * 1024
 
     /** One event: the time (the phone's clock), the kind, and its fields (already clean, see [clean]). */
     data class Event(val atMs: Long, val kind: String, val fields: Map<String, Any?>)
@@ -38,7 +40,7 @@ object VpnLogEvents {
         for ((name, value) in fields) {
             when (value) {
                 null -> {}
-                is String -> out[name] = value.take(STRING_CHARS)
+                is String -> out[name] = value.take(LONG_FIELDS[name] ?: STRING_CHARS)
                 is Boolean -> out[name] = value
                 is Int, is Long -> out[name] = value
                 is Double -> if (value.isFinite()) out[name] = value

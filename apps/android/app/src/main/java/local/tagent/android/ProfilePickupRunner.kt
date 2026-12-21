@@ -36,7 +36,7 @@ object ProfilePickupRunner {
     fun beginStart(app: Context): Thread? {
         val base = EngineNodesRunner.engineBase(app) ?: return null
         if (!ProfilePickup.startFetchDue(VpnRuntime.engineCantReachSinceMs != null, VpnStore(app).profile != null)) return null
-        val thread = Thread { try { pick(app, base, ProfilePickup.Why.START, ProfilePickup.START_TIMEOUT_MS) } catch (e: RuntimeException) { /* the copy the phone has is used */ } }
+        val thread = Thread { try { pick(app, base, ProfilePickup.Why.START, ProfilePickup.START_TIMEOUT_MS) } catch (e: Throwable) { /* the copy the phone has is used */ } }
         thread.isDaemon = true
         thread.start()
         return thread

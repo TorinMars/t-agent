@@ -61,7 +61,7 @@ class VpnLogEventsTest {
         val kept = VpnLogEvents.trimmed(small, one * 3 + 1)
         assertEquals(3, kept.size)
         assertEquals(small.takeLast(3), kept)
-        assertEquals("a line that is far too long is never kept", lines, VpnLogEvents.appended(lines, "x".repeat(9000)))
+        assertEquals("a line that is far too long is never kept", lines, VpnLogEvents.appended(lines, "x".repeat(17000)))
         assertEquals(lines, VpnLogEvents.appended(lines, ""))
     }
 

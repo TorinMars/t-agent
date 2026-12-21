@@ -246,7 +246,7 @@ class MihomoVpnService : VpnService() {
         if (!binary.isFile) return fail(getString(R.string.vpn_error_no_core))
         // The profile of this start is the engine's newest: a quiet change of it is not sent as an event ("Applying a change" in docs/design/android-vpn.md). The
         // fetch runs beside the engine's node choices (below), so an engine that cannot be reached costs the longer wait, not both.
-        val pickup = try { ProfilePickupRunner.beginStart(this) } catch (e: RuntimeException) { null }
+        val pickup = try { ProfilePickupRunner.beginStart(this) } catch (e: Throwable) { null }
         val capture = VpnRuntime.captureOn && captureSupported()
         val captureSettings = CaptureStore(this).settings
         val widened = if (capture) VpnApps.captureScope(store.apps, captureSettings.packages) { installed(it) } else null

@@ -4,8 +4,10 @@
 //   TAGENT_BROWSER_USER_DATA   the folder of the profile (default: ~/Library/Application Support/T-Agent Browser), used by tests
 //   TAGENT_BROWSER_START_URL   the page of the first tab (default: a blank page)
 //   TAGENT_BROWSER_HEADLESS=1  show no window and no Dock icon (the Playwright smoke test)
+// The flag --self-test (scripts/build-browser-app.js runs the packaged app with it): start as usual, check that a window exists, print one
+// "T-Agent Browser self-test: ok" line and quit. Use it with TAGENT_BROWSER_USER_DATA pointing at a scratch folder.
 const path = require('node:path');
-const { app, session } = require('electron');
+const { app, session, dialog } = require('electron');
 const { createBrowser } = require('./window');
 const { createDispatcher, installMenu } = require('./menu');
 const { createZoomStore } = require('./zoom-store');
@@ -15,6 +17,10 @@ const { loadSettings, saveSettings } = require('./browser-settings');
 const { ExtensionStore, LIST_FILE } = require('./extension-store');
 const { createPermissionPolicy } = require('./permissions');
 const { createExtensionHost } = require('./extensions');
+const { registerInternalScheme } = require('./internal-pages');
+const { createDataHost } = require('./data-host');
+
+registerInternalScheme(); // item 1.5: tagent-browser:// must be declared before the app is ready
 
 // The profile lives in the app's own folder, never in the folders of the T-Agent engine (its data home): userData is
 // ~/Library/Application Support/T-Agent Browser (the productName), and the profile's cookies and storage are in its "Default" folder.
@@ -23,6 +29,9 @@ app.setPath('sessionData', path.join(app.getPath('userData'), 'Default'));
 
 const PROFILE_PARTITION = 'persist:tagent-browser';
 const headless = process.env.TAGENT_BROWSER_HEADLESS === '1';
+const selfTest = process.argv.includes('--self-test');
+// Item 1.6 (links.js): one instance per profile; a second launch hands its links to this one and exits. The self-test takes no lock.
+const linkInbox = require('./links').createLinkInbox({ app, argv: process.argv.slice(1), takeLock: !selfTest });
 
 // For now every permission request of a page (camera, microphone, location, notifications, ...) is denied. The per-origin prompt comes in a later item.
 function denyPermissions(target) {
@@ -41,6 +50,7 @@ app.on('web-contents-created', (_event, contents) => {
 });
 
 app.whenReady().then(async () => {
+  if (!linkInbox.owner) return; // item 1.6: another instance runs
   if (headless && app.dock) app.dock.hide();
   const userData = app.getPath('userData');
   denyPermissions(session.defaultSession);
@@ -61,13 +71,18 @@ app.whenReady().then(async () => {
     headless,
   });
   extensionHost.registerIpc();
+  // Item 1.5: bookmarks, history, downloads, the browser's own pages (tagent-browser://) and the menu items that open them.
+  const data = createDataHost({
+    electron: require('electron'), session: profile, browser, userData, settings, headless,
+    saveSettings: next => saveSettings({ fs: require('node:fs'), dir: userData }, next),
+  });
   // The menu bar, find and per-site zoom (item 1.3). Every action acts on the window in front.
   const zoom = createZoomStore({ dir: app.getPath('userData'), fs: require('node:fs') });
   const dispatcher = createDispatcher({
     current: () => windowFacade(browser.frontWindow()),
     zoom,
     openWindow: () => browser.openWindow({}),
-    handlers: { newWindow: () => { browser.openWindow({}); }, reopenClosed: () => { browser.reopenClosed(); }, openExtensions: () => { extensionHost.openManager(); } },
+    handlers: { makeDefaultBrowser: () => { require('./default-browser').makeDefaultBrowser({ execFile: require('node:child_process').execFile, showError: dialog.showErrorBox }); }, newWindow: () => { browser.openWindow({}); }, reopenClosed: () => { browser.reopenClosed(); }, openExtensions: () => { extensionHost.openManager(); }, toggleBookmarksBar: () => { browser.toggleBookmarksBar(); }, ...data.menuHandlers },
   });
   registerPageIpc({ dispatcher, shellOf: browser.shellOf });
   watchTabs({ session: profile, zoom, shells: browser.allShells });
@@ -80,9 +95,16 @@ app.whenReady().then(async () => {
   // Extensions load before the first window so their content scripts see the restored tabs; a failure here must not stop the browser.
   try { await extensionHost.start(); } catch (error) { console.error('Extension support did not start:', error && error.message); }
   open();
+  if (selfTest) {
+    const ok = browser.windowCount() > 0;
+    console.log(ok ? `T-Agent Browser self-test: ok (app ${app.getVersion()}, electron ${process.versions.electron}, chrome ${process.versions.chrome})` : 'T-Agent Browser self-test: FAILED, no window');
+    app.exit(ok ? 0 : 1);
+    return;
+  }
+  linkInbox.attach(url => require('./links').openLinkInFront(browser, url)); // item 1.6: links from other programs, queued until now
   app.on('activate', () => { if (!browser.windowCount()) browser.openWindow({}); });
   // The session is written one last time as the app quits, and never again: the windows that close during the quit must not empty it.
-  app.on('before-quit', () => { browser.flushSession(); browser.stopSession(); });
+  app.on('before-quit', () => { browser.flushSession(); browser.stopSession(); data.flush(); data.stop(); });
 });
 
 // A Mac browser stays running without windows; elsewhere the app quits with its last window.

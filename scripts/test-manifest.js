@@ -71,6 +71,14 @@ module.exports = {
       inputs: ['apps/browser/**', 'test/fixtures/browser-extensions/**'],
       toolchain: ['apps/browser/node_modules/.bin/electron', '--version'], env: ['TA_SKIP_ELECTRON_BROWSER'],
     },
+    // Item 1.7: the packaging of T-Agent Browser.app (scripts/build-browser-app.js, its certificate helper and icon). Everywhere the injected-tools cases
+    // run; on a Mac with `cd apps/browser && npm install` done, one real ad-hoc build with its --self-test (a few minutes the first time). VERSION.json
+    // is not an input: every release changes it and only the version in Info.plist would differ.
+    {
+      file: 'test/browser-app-build.test.js',
+      inputs: ['apps/browser/**', 'scripts/build-browser-app.js', 'scripts/browser-app-cert.js', 'scripts/browser-app/**'],
+      toolchain: ['apps/browser/node_modules/.bin/electron', '--version'], env: ['TA_SKIP_ELECTRON_BROWSER'], timeout: 900,
+    },
   ],
 
   // Changed files that select a full run of the kinds named (the runner itself, the manifest, the lock file, the database and the server).
@@ -187,10 +195,10 @@ module.exports = {
     {
       name: 'plugins-and-tools',
       sources: [H + 'Plugin*.jsx', H + 'plugin*.mjs', H + 'AppsManage.jsx', H + 'AppPage.jsx', H + 'apps-manage.mjs', 'services/apps-enabled.js', 'routes/apps.js', H + 'DevicePlugins.jsx', 'services/plugins-everywhere.js', 'routes/plugin-market.js', H + 'MarketDialogs.jsx', H + 'market-model.mjs', H + 'VscodeInstall.jsx', H + 'vscode-install-model.mjs', H + 'NotifierSettings.jsx', H + 'BrowserExtSettings.jsx',
-        H + 'browser-ext-model.mjs', H + 'BrowserSites.jsx', H + 'AgentSkillsSettings.jsx', H + 'WantedSkills.jsx', H + 'wanted-skills.mjs', H + 'ClaudeCodeSettings.jsx', H + 'SharedRules.jsx', H + 'RestartContinueSettings.jsx', H + 'MacApp.jsx', H + 'IphoneApp.jsx', H + 'AndroidApp.jsx', H + 'AppsGroup.jsx', H + 'PhoneAppGate.jsx', H + 'phone-apps.mjs', 'middleware/phone-apps-main-only.js', 'services/vpn.js', 'routes/vpn.js', 'services/vpn-core*.js', 'lib/engine-proxy.js', 'routes/vpn-engine-core.js', 'services/vpn-log.js', 'routes/vpn-log.js', 'scripts/tcli-vpn.js', 'scripts/tcli-adb.js', 'lib/remote-adb-frames.js', 'scripts/vpn-core.json', 'services/android-skip-rules.js', 'routes/android-skip-rules.js', 'lib/skip-rules*.js', 'lib/safe-fetch.js', H + 'AndroidPhones.jsx', H + 'android-phones-model.mjs', 'services/android-notices.js', 'routes/android-notices.js', 'services/engine-events.js', H + 'AppPairing.jsx', H + 'VscodeLaunch.jsx',
+        H + 'browser-ext-model.mjs', H + 'BrowserAppSettings.jsx', H + 'BrowserSites.jsx', H + 'AgentSkillsSettings.jsx', H + 'WantedSkills.jsx', H + 'wanted-skills.mjs', H + 'ClaudeCodeSettings.jsx', H + 'SharedRules.jsx', H + 'RestartContinueSettings.jsx', H + 'MacApp.jsx', H + 'IphoneApp.jsx', H + 'AndroidApp.jsx', H + 'AppsGroup.jsx', H + 'PhoneAppGate.jsx', H + 'phone-apps.mjs', 'middleware/phone-apps-main-only.js', 'services/vpn.js', 'routes/vpn.js', 'services/vpn-core*.js', 'lib/engine-proxy.js', 'routes/vpn-engine-core.js', 'services/vpn-log.js', 'routes/vpn-log.js', 'scripts/tcli-vpn.js', 'scripts/tcli-adb.js', 'lib/remote-adb-frames.js', 'scripts/vpn-core.json', 'services/android-skip-rules.js', 'routes/android-skip-rules.js', 'lib/skip-rules*.js', 'lib/safe-fetch.js', H + 'AndroidPhones.jsx', H + 'android-phones-model.mjs', 'services/android-notices.js', 'routes/android-notices.js', 'services/engine-events.js', H + 'AppPairing.jsx', H + 'VscodeLaunch.jsx',
         H + 'screen-vscode.jsx', H + 'MouseBall.jsx', H + 'mouse-ball-model.mjs', H + 'screen-mouse-ball.jsx', H + 'HandleFan.jsx', H + 'FanButtons.jsx', H + 'idle-fade.mjs', H + 'fan-*.mjs', H + 'handle-options.mjs', H + 'StudyBubble.jsx', H + 'StudyHandle.jsx', H + 'study-*.mjs', H + 'input-block*.mjs', 'services/browser-*.js', 'routes/browser-*.js', 'services/agent-skills.js', 'services/agent-skills-wanted.js',
         'routes/agent-skills.js', 'services/shared-rules.js', 'routes/shared-rules.js', 'routes/claude-code.js', 'lib/claude-managed.js', 'services/vscode-*.js', 'routes/vscode-*.js', 'services/mac-app-autobuild.js', 'plugins/**', 'apps/macos/**', 'apps/ios/**', 'scripts/ios-app/**', 'apps/android/**', 'scripts/android-app/**', 'services/android-apk.js', 'services/app-pairing.js', 'public/js/app-pair.js', 'public/app-pair.html'],
-      tests: ['scripts/test-h5-market-browser.cjs', 'scripts/test-h5-apps-manage-browser.cjs', 'scripts/test-h5-notifier-browser.cjs', 'scripts/test-h5-browser-ext-browser.cjs', 'scripts/test-h5-agent-skills-browser.cjs', 'scripts/test-h5-shared-rules-browser.cjs', 'scripts/test-h5-claude-code-browser.cjs',
+      tests: ['scripts/test-h5-market-browser.cjs', 'scripts/test-h5-apps-manage-browser.cjs', 'scripts/test-h5-notifier-browser.cjs', 'scripts/test-h5-browser-ext-browser.cjs', 'scripts/test-h5-browser-app-settings-browser.cjs', 'scripts/test-h5-agent-skills-browser.cjs', 'scripts/test-h5-shared-rules-browser.cjs', 'scripts/test-h5-claude-code-browser.cjs',
         'scripts/test-h5-mac-app-browser.cjs', 'scripts/test-h5-iphone-app-browser.cjs', 'scripts/test-h5-android-app-browser.cjs', 'scripts/test-h5-phone-apps-main-browser.cjs', 'scripts/test-h5-vscode-browser.cjs', 'scripts/test-h5-mouse-ball-browser.cjs', 'scripts/test-h5-study-browser.cjs', 'scripts/test-h5-study-place-browser.cjs', 'scripts/test-h5-study-keys-browser.cjs', 'scripts/test-h5-study-agent-browser.cjs',
         'scripts/test-h5-telegram-relay-browser.cjs'],
     },
@@ -303,7 +311,11 @@ module.exports = {
       sources: [H + 'list-motion.mjs', H + 'list-motion-plan.mjs'],
       tests: ['scripts/test-h5-motion-browser.cjs', 'scripts/test-h5-task-*-browser.cjs', 'scripts/test-h5-recent-tab-browser.cjs', 'scripts/test-h5-attention-browser.cjs', 'scripts/test-h5-sessions-*-browser.cjs'],
     },
+    { name: 'browser-app-ui', sources: ['apps/browser/ui/**', 'scripts/build-browser-ui.js'], tests: ['scripts/test-browser-ui-browser.cjs', 'scripts/test-browser-pages-browser.cjs'] },
     { name: 'misc-pages', sources: ['routes/system.js', 'lib/update-*.js'], tests: ['scripts/test-h5-phase2-browser.cjs', 'scripts/test-h5-phase3-browser.cjs'] },
+    // T-Agent Browser, the Electron app (docs/design/browser-app.md). It has no page screen: its tests are unit tests of test/ (selected through what they
+    // require) and the expensive ones above, so the area names no browser script; it only claims its sources.
+    { name: 'browser-app', sources: ['apps/browser/**', 'scripts/build-browser-app.js', 'scripts/browser-app-cert.js', 'scripts/browser-app/**'], tests: [] },
     // Agent backends (docs/design/agent-backends.md). The base branch lists the one page source it adds; the packages extend this block (package A: all planned files).
     {
       name: 'agent-backends',

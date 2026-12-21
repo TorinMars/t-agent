@@ -2,7 +2,7 @@
 //  - pairing: a one-time code (8 characters of PAIR_ALPHABET, 5 minutes, single use, kept in memory only) that the extension's options page
 //    trades for a token (POST /api/browser-ext/pair, routes/browser-ext.js). The token (`tab_` + 32 random bytes, base64url) is given out
 //    once; only its SHA-256 is kept, in system_state `browser_ext_v1` (a JSON list of { browser_id, name, token_hash, created_at,
-//    last_seen_at, version, user_agent }), so there is no schema change;
+//    last_seen_at, version, user_agent, kind }), so there is no schema change (kind: `extension` | `app`, 2.6; a row without one is an extension);
 //  - the WebSocket /api/browser-ext/ws (server.js hands the upgrade here): this machine only, Origin chrome-extension://..., then a `hello`
 //    with the token within 10 s, `welcome` back. Close codes: 4400 no or bad hello, 4401 bad or revoked token, 4408 silent for 60 s,
 //    4409 replaced by a newer socket of the same browser, 4426 protocol not supported. Pings get pongs;
@@ -53,6 +53,13 @@ const RELOAD_EVERY_MS = 10 * 60_000;
 const RELOAD_TRIES = 3;
 
 const KEY = 'browser_ext_v1';
+// 2.6 (T-Agent Browser, docs/design/browser-app-engine-connection.md): a paired browser is of one kind. Rows written before the field existed
+// are `extension`. The app's socket sends this fixed Origin (a custom scheme no web page can claim); the extension's starts with chrome-extension://.
+const KINDS = ['extension', 'app'];
+const APP_ORIGIN = 't-agent-browser://app';
+const DEFAULT_KEY = 'browser_default_v1'; // { default: 'extension' | 'app' | null }; null = the browser that connected last
+const APP_PAIRING_FILE = 'browser-app-pairing.json';
+const normalizeKind = value => (KINDS.includes(value) ? value : 'extension');
 const PROTOCOL = 1;
 const TOKEN_PREFIX = 'tab_';
 const PAIR_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // [A-HJ-NP-Z2-9], 32 characters
@@ -216,6 +223,8 @@ function createBrowserBridge({
   // 1.2.0: the saved "Always allow" rules of a session: (sessionKey) => [{ site, kinds }] (services/browser-approvals.js). When it is a function the
   // welcome lists `approval` and every command of a session carries its rules (the shared bridge passes the approvals service's `rulesFor` in `getBrowserBridge()`).
   rulesFor = null,
+  // 2.6: the folder (the data home, or a function giving it) where the one-time pairing file of the app is written; without it no file is made.
+  pairingDir = null,
 } = {}) {
   if (!db) throw new Error('createBrowserBridge needs db');
   // browser_id -> { version, at, tries }: the reload asked of an extension that reported `version`, at most once per RELOAD_EVERY_MS, and not
@@ -233,6 +242,7 @@ function createBrowserBridge({
   const requestHandlers = new Map(); // method -> async (params, { browserId }) => result
   const labels = new Map(); // session key -> { at, labels }
   let pairCode = null; // { code, expiresAt }
+  let bootstrap = null; // { code, expiresAt, timer }: the code in the pairing file of the app (never given out by an API)
   let seq = 0;
 
   // ── Store ──
@@ -241,7 +251,7 @@ function createBrowserBridge({
     if (!row) return [];
     try {
       const list = JSON.parse(row.value);
-      return Array.isArray(list) ? list.filter(entry => isPlainObject(entry) && typeof entry.browser_id === 'string' && typeof entry.token_hash === 'string') : [];
+      return Array.isArray(list) ? list.filter(entry => isPlainObject(entry) && typeof entry.browser_id === 'string' && typeof entry.token_hash === 'string').map(entry => ({ ...entry, kind: normalizeKind(entry.kind) })) : [];
     } catch { return []; }
   }
   function writeStore(list) {
@@ -265,6 +275,15 @@ function createBrowserBridge({
     }) || null;
   }
 
+  // 2.6: rows written before `kind` existed become `extension` now (nothing else in them changes). A pairing file left by a stopped server is removed.
+  function migrateKinds() {
+    try {
+      const row = db.prepare('SELECT value FROM system_state WHERE key = ?').get(KEY);
+      const raw = row ? JSON.parse(row.value) : null;
+      if (Array.isArray(raw) && raw.some(entry => isPlainObject(entry) && entry.kind !== normalizeKind(entry.kind))) writeStore(raw.map(entry => (isPlainObject(entry) ? { ...entry, kind: normalizeKind(entry.kind) } : entry)));
+    } catch { /* an unreadable list stays as it is */ }
+  }
+
   // ── Pairing ──
   function makeCode() {
     const bytes = randomBytes(PAIR_CODE_LENGTH);
@@ -279,37 +298,90 @@ function createBrowserBridge({
     return { code, expires_at: new Date(pairCode.expiresAt).toISOString(), expires_in_seconds: Math.round(pairCodeTtlMs / 1000) };
   }
   const normalizeCode = value => (typeof value === 'string' ? value.toUpperCase().replace(/[\s-]+/g, '') : '');
-  function pair({ code, name, version, user_agent: userAgent } = {}) {
+  const sameCode = (given, live) => Boolean(live) && given.length === live.code.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(live.code));
+  // 2.6: the pairing file of the app. Mode 0600 in the data home (only this user reads it), a temporary file and a rename so a reader never sees half
+  // of it, the code lives 5 minutes and is single use; the file is deleted when the code is used, replaced or expired. The code is never logged
+  // and never returned: the app reads it from the disk. A new file replaces the one before.
+  const pairingFolder = () => { try { return (typeof pairingDir === 'function' ? pairingDir() : pairingDir) || null; } catch { return null; } };
+  function pairingPath() { const dir = pairingFolder(); return dir ? path.join(dir, APP_PAIRING_FILE) : null; }
+  function removeBootstrapFile() { const file = pairingPath(); if (file) { try { fs.unlinkSync(file); } catch { /* not there */ } } }
+  function clearBootstrap() {
+    if (bootstrap) clearTimeout(bootstrap.timer);
+    bootstrap = null;
+    removeBootstrapFile();
+  }
+  function createAppPairingFile() {
+    const file = pairingPath();
+    if (!file) throw new BridgeError('PAIRING_FILE_UNAVAILABLE', 'This T-Agent has no data folder to write the pairing file to', 409);
+    clearBootstrap();
+    const code = makeCode();
+    const expiresAt = now() + pairCodeTtlMs;
+    fs.mkdirSync(pairingFolder(), { recursive: true, mode: 0o700 });
+    const temp = `${file}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
+    try {
+      fs.writeFileSync(temp, `${JSON.stringify({ code, expires_at: new Date(expiresAt).toISOString(), kind: 'app' })}\n`, { mode: 0o600, flag: 'wx' });
+      fs.chmodSync(temp, 0o600);
+      fs.renameSync(temp, file);
+    } catch (error) { try { fs.unlinkSync(temp); } catch { /* gone */ } throw error; }
+    const timer = setTimeout(() => { if (bootstrap && bootstrap.expiresAt === expiresAt) clearBootstrap(); }, pairCodeTtlMs);
+    if (timer.unref) timer.unref();
+    bootstrap = { code, expiresAt, timer };
+    return { written: true, expires_at: new Date(expiresAt).toISOString(), expires_in_seconds: Math.round(pairCodeTtlMs / 1000) };
+  }
+  function pair({ code, name, version, user_agent: userAgent, kind } = {}) {
     const given = normalizeCode(code);
     const live = pairCode && pairCode.expiresAt > now() ? pairCode : null;
     if (!live) pairCode = null;
-    const match = live && given.length === live.code.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(live.code));
-    if (!match) throw ERRORS.PAIR_CODE_INVALID();
+    const liveFile = bootstrap && bootstrap.expiresAt > now() ? bootstrap : null;
+    if (bootstrap && !liveFile) clearBootstrap();
+    const byFile = !sameCode(given, live) && sameCode(given, liveFile);
+    if (!sameCode(given, live) && !byFile) throw ERRORS.PAIR_CODE_INVALID();
     const list = readStore();
     if (list.length >= MAX_BROWSERS) throw ERRORS.TOO_MANY_BROWSERS();
-    pairCode = null; // single use
+    // The file's code is for the app only; a typed code takes the kind the pairing side says (the extension's page says nothing: extension).
+    const entryKind = byFile ? 'app' : normalizeKind(kind);
+    if (byFile) clearBootstrap(); else pairCode = null; // single use
     const token = `${TOKEN_PREFIX}${randomBytes(32).toString('base64url')}`;
     const browserId = `br_${randomBytes(6).toString('hex')}`;
     const at = new Date(now()).toISOString();
     list.push({
-      browser_id: browserId, name: validName(name) || 'Chrome', token_hash: hashToken(token), created_at: at, last_seen_at: null,
+      browser_id: browserId, kind: entryKind, name: validName(name) || (entryKind === 'app' ? 'T-Agent Browser' : 'Chrome'), token_hash: hashToken(token), created_at: at, last_seen_at: null,
       version: cleanText(version, 32) || null, user_agent: cleanText(userAgent, 300) || null,
     });
     writeStore(list);
-    log(`Browser extension paired: ${validName(name) || 'Chrome'} (${browserId})`);
+    log(`Browser ${entryKind} paired: ${validName(name) || (entryKind === 'app' ? 'T-Agent Browser' : 'Chrome')} (${browserId})`);
     return { token, browser_id: browserId, server_name: serverName() };
   }
 
   // ── Browsers ──
+  // The default kind (browser_default_v1): when a browser of that kind is connected, the newest of them; else the newest of all.
+  function defaultKind() {
+    try {
+      const row = db.prepare('SELECT value FROM system_state WHERE key = ?').get(DEFAULT_KEY);
+      const value = row ? JSON.parse(row.value) : null;
+      return isPlainObject(value) && KINDS.includes(value.default) ? value.default : null;
+    } catch { return null; }
+  }
+  function setDefaultKind(value) {
+    if (value !== null && !KINDS.includes(value)) throw ERRORS.BAD_PARAMS(`default must be one of ${KINDS.join(', ')} or null`);
+    db.prepare(`INSERT INTO system_state (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)
+      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`).run(DEFAULT_KEY, JSON.stringify({ default: value }));
+    return { default: value };
+  }
   function activeConnection() {
+    const preferred = defaultKind();
     let latest = null;
-    for (const conn of connections.values()) if (!latest || conn.connectedAt > latest.connectedAt) latest = conn;
-    return latest;
+    let latestPreferred = null;
+    for (const conn of connections.values()) {
+      if (!latest || conn.connectedAt > latest.connectedAt) latest = conn;
+      if (preferred && conn.kind === preferred && (!latestPreferred || conn.connectedAt > latestPreferred.connectedAt)) latestPreferred = conn;
+    }
+    return latestPreferred || latest;
   }
   function describe(entry, active) {
     const conn = connections.get(entry.browser_id);
     return {
-      browser_id: entry.browser_id, name: entry.name, version: (conn && conn.version) || entry.version || null,
+      browser_id: entry.browser_id, kind: normalizeKind(entry.kind), name: entry.name, version: (conn && conn.version) || entry.version || null,
       created_at: entry.created_at || null, last_seen_at: conn ? new Date(conn.lastMessageAt).toISOString() : entry.last_seen_at || null,
       online: Boolean(conn), active: Boolean(conn && active && conn === active),
       connected_at: conn ? new Date(conn.connectedAt).toISOString() : null,
@@ -327,7 +399,7 @@ function createBrowserBridge({
   function status() {
     const browsers = list();
     const active = browsers.find(browser => browser.active) || null;
-    return { protocol: PROTOCOL, connected: Boolean(active), active_browser_id: active ? active.browser_id : null, browsers, methods: METHODS.slice(), extension_version: extensionVersion() };
+    return { protocol: PROTOCOL, connected: Boolean(active), active_browser_id: active ? active.browser_id : null, default_kind: defaultKind(), browsers, methods: METHODS.slice(), extension_version: extensionVersion() };
   }
   function rename(browserId, name) {
     const valid = validName(name);
@@ -373,7 +445,7 @@ function createBrowserBridge({
     if (conn.ws.readyState === WebSocket.OPEN || conn.ws.readyState === WebSocket.CONNECTING) conn.ws.close(code, reason);
   }
 
-  function attach(ws) {
+  function attach(ws, { origin = null } = {}) {
     let conn = null;
     const helloTimer = setTimeout(() => ws.close(CLOSE.BAD_HELLO, 'Hello expected'), helloTimeoutMs);
     ws.on('error', () => { /* the close event follows */ });
@@ -395,7 +467,7 @@ function createBrowserBridge({
       if (!conn) {
         clearTimeout(helloTimer);
         if (!isPlainObject(message) || message.type !== 'hello') { ws.close(CLOSE.BAD_HELLO, 'Hello expected'); return; }
-        conn = hello(ws, message);
+        conn = hello(ws, message, origin);
         return;
       }
       conn.lastMessageAt = now();
@@ -418,14 +490,17 @@ function createBrowserBridge({
     conn.silenceTimer = setTimeout(() => drop(conn, CLOSE.SILENT, 'Silent too long'), silenceMs);
   }
 
-  function hello(ws, message) {
+  function hello(ws, message, origin) {
     const entry = findByToken(message.token);
     if (!entry) { ws.close(CLOSE.UNAUTHORIZED, 'Token not valid'); return null; }
+    // 2.6: a token belongs to its kind: the app's Origin takes only an app token, an extension Origin only an extension token.
+    // A socket opened without an Origin (a direct call of attach) is not checked.
+    if (origin !== null && (origin === APP_ORIGIN ? 'app' : 'extension') !== normalizeKind(entry.kind)) { ws.close(CLOSE.UNAUTHORIZED, 'Token not valid'); return null; }
     if (message.protocol !== PROTOCOL) { ws.close(CLOSE.PROTOCOL, `Protocol ${PROTOCOL} only`); return null; }
     const old = connections.get(entry.browser_id);
     const browser = isPlainObject(message.browser) ? message.browser : {};
     const conn = {
-      ws, browserId: entry.browser_id, version: cleanText(message.version, 32) || null,
+      ws, browserId: entry.browser_id, kind: normalizeKind(entry.kind), version: cleanText(message.version, 32) || null,
       browser: { name: cleanText(browser.name, 100) || null, user_agent: cleanText(browser.user_agent, 300) || null },
       methods: Array.isArray(message.methods) ? new Set(message.methods.filter(name => typeof name === 'string')) : null,
       features: new Set(Array.isArray(message.features) ? message.features.filter(name => typeof name === 'string').slice(0, 100) : []),
@@ -444,7 +519,7 @@ function createBrowserBridge({
     armSilence(conn);
     send(ws, welcomeMessage(entry.browser_id));
     tellConnection('connected', entry.browser_id);
-    log(`Browser extension connected: ${entry.name} (${entry.browser_id}, extension ${conn.version || '?'})`);
+    log(`Browser ${conn.kind} connected: ${entry.name} (${entry.browser_id}, extension ${conn.version || '?'})`);
     conn.installType = cleanText(message.install_type, 32) || null;
     askReload(conn);
     if (conn.features.has('close.auto')) care.connected(entry.browser_id, Array.isArray(message.owned_tabs) ? message.owned_tabs : null);
@@ -833,25 +908,29 @@ function createBrowserBridge({
   }
 
   // ── Upgrade (server.js) ──
-  // This machine only (404, as the access gate answers), and only from an extension page (403).
+  // This machine only (404, as the access gate answers), and only from an extension page or the app's fixed Origin (403).
   function handleUpgrade(req, socket, head) {
     if (!isLocal(req)) { socket.write('HTTP/1.1 404 Not Found\r\n\r\n'); socket.destroy(); return; }
     const origin = String(req.headers.origin || '');
-    if (!origin.startsWith('chrome-extension://')) { socket.write('HTTP/1.1 403 Forbidden\r\n\r\n'); socket.destroy(); return; }
-    wss.handleUpgrade(req, socket, head, ws => attach(ws));
+    if (!origin.startsWith('chrome-extension://') && origin !== APP_ORIGIN) { socket.write('HTTP/1.1 403 Forbidden\r\n\r\n'); socket.destroy(); return; }
+    wss.handleUpgrade(req, socket, head, ws => attach(ws, { origin }));
   }
 
   function onEventListener(listener) { listeners.add(listener); return () => listeners.delete(listener); }
   function closeAll() {
     care.stop();
+    clearBootstrap();
     for (const conn of [...connections.values()]) drop(conn, 1001, 'Server stopping');
   }
   // routes/terminal.js through server.js: { task_id, terminal_id } of a terminal whose agent turn ended, or that was closed / restarted.
   const turnEnded = context => { try { care.turnEnded(context); } catch (error) { log(`Browser tab care: ${error.message}`); } };
   const terminalEnded = context => { try { care.terminalEnded(context); } catch (error) { log(`Browser tab care: ${error.message}`); } };
 
+  migrateKinds();
+  removeBootstrapFile(); // a file of an earlier run holds a code this server no longer knows
+
   return {
-    createPairCode, pair, list, status, rename, remove, command, attach, handleUpgrade, onEvent: onEventListener, closeAll,
+    createPairCode, createAppPairingFile, pair, defaultKind, setDefaultKind, list, status, rename, remove, command, attach, handleUpgrade, onEvent: onEventListener, closeAll,
     connected: () => connections.size > 0, turnEnded, terminalEnded, tabCare: () => care.snapshot(),
     // Sessions and requests (services/browser-sessions.js registers its handlers with onRequest).
     onRequest, send: sendTo, sessionKey, engineInfo,
@@ -881,6 +960,7 @@ function getBrowserBridge() {
   if (!shared) {
     shared = createBrowserBridge({
       db: require('../db'),
+      pairingDir: () => require('../lib/data-home').paths().root,
       engine: () => { const found = require('./engine-identity').getEngineIdentity(); return { instance_id: found.engine_id, name: found.name }; },
       ownOrigins: sharedOwnOrigins,
       describeSession: context => require('./browser-sessions').describeSession(context),
@@ -894,4 +974,4 @@ function getBrowserBridge() {
   return shared;
 }
 
-module.exports = { createBrowserBridge, getBrowserBridge, BridgeError, METHODS, PROTOCOL, CLOSE, PAIR_ALPHABET, TOKEN_PREFIX, MAX_FRAME_BYTES, EXTENSION_STATUS, hashToken, newerVersion, folderVersion };
+module.exports = { KINDS, APP_ORIGIN, APP_PAIRING_FILE, DEFAULT_KEY, createBrowserBridge, getBrowserBridge, BridgeError, METHODS, PROTOCOL, CLOSE, PAIR_ALPHABET, TOKEN_PREFIX, MAX_FRAME_BYTES, EXTENSION_STATUS, hashToken, newerVersion, folderVersion };

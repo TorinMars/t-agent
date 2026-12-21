@@ -191,10 +191,17 @@ export const DRAWN = {
   fanMove: 'M12 3v18 M3 12h18 M9 6l3-3 3 3 M9 18l3 3 3-3 M6 9l-3 3 3 3 M18 9l3 3-3 3',
   // The drag strip of the input block's open box (Terminal.jsx `InputBlockControls`): six dots in two columns. The library has no grip.
   grip: 'M9 6.5h.01 M15 6.5h.01 M9 12h.01 M15 12h.01 M9 17.5h.01 M15 17.5h.01',
+  // The bookmark star of a page that is bookmarked (T-Agent Browser, apps/browser/ui): the star shape drawn filled (`FILLED` below). The library's star is the outline.
+  starFilled: 'M12 3.8l2.5 5.2 5.7.8-4.1 4 1 5.7L12 16.8 6.9 19.5l1-5.7-4.1-4 5.7-.8z',
+  // The address field's lock (T-Agent Browser, apps/browser/ui): a padlock. The library has no padlock in this weight.
+  lock: 'M6.5 10.5h11a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-7.5a1 1 0 0 1 1-1z M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5 M12 14v2.5',
 };
+
+// Self-drawn icons that are filled shapes, not outlines.
+const FILLED = new Set(['starFilled']);
 
 export function Icon({ name, size = 24 }) {
   const common = { sx: { width: size, height: size }, 'aria-hidden': 'true', focusable: 'false' };
-  if (DRAWN[name]) return <SvgIcon viewBox="0 0 24 24" {...common}><path d={DRAWN[name]} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></SvgIcon>;
+  if (DRAWN[name]) return <SvgIcon viewBox="0 0 24 24" {...common}><path d={DRAWN[name]} fill={FILLED.has(name) ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></SvgIcon>;
   return <SvgIcon viewBox="0 0 1024 1024" {...common}><path d={PATHS[name]} /></SvgIcon>;
 }

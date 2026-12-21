@@ -226,7 +226,7 @@ async function phoneChecks(browser, reduced) {
   assert.deepEqual(await pinnedIds(page), ['learn']);
   assert.equal((await page.locator('#h5-all-apps-hint').textContent()).trim(), 'Pinned: 1 on the phone bar, 3 on the rail');
   assert.equal((await page.locator('#h5-all-apps-how').textContent()).trim(), 'Touch and hold an app for its menu');
-  assert.equal((await page.locator('#h5-all-apps-add .h5-all-apps-count').textContent()).trim(), '1', 'one app is off');
+  assert.equal((await page.locator('#h5-all-apps-add .h5-all-apps-count').textContent()).trim(), '2', 'two apps are off (Usage time and Private network)');
   assert.deepEqual(await page.locator('.h5-all-apps-more').count(), 0, 'no ⋯ button in touch mode: touch and hold is the way');
   const small = await page.locator('#h5-all-apps-grid .h5-all-apps-open').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect()).filter(r => r.width < 44 || r.height < 44).length);
   assert.equal(small, 0, 'every tile is a touch target');
@@ -273,7 +273,7 @@ async function phoneChecks(browser, reduced) {
   await waitMenu(page);
   await pickItem(page, 'off');
   await page.locator('.h5-all-apps-tile[data-id="mail"]').waitFor({ state: 'detached' });
-  assert.equal((await page.locator('#h5-all-apps-add .h5-all-apps-count').textContent()).trim(), '2');
+  assert.equal((await page.locator('#h5-all-apps-add .h5-all-apps-count').textContent()).trim(), '3');
   await undo(page, 'Mail turned off');
   await page.locator('.h5-all-apps-tile[data-id="mail"]').waitFor();
   assert.ok(!db.off.has('mail'));
@@ -281,13 +281,13 @@ async function phoneChecks(browser, reduced) {
   // Add apps: the app that is off, Turn on (the same call as Manage apps), and its tile joins the grid.
   await page.locator('#h5-all-apps-add').tap();
   await page.locator('#h5-add-apps-list').waitFor({ state: 'visible' });
-  assert.deepEqual(await page.locator('#h5-add-apps-list .h5-add-apps-row').evaluateAll(nodes => nodes.map(node => node.dataset.id)), ['usage-time']);
+  assert.deepEqual(await page.locator('#h5-add-apps-list .h5-add-apps-row').evaluateAll(nodes => nodes.map(node => node.dataset.id)), ['usage-time', 'mesh']);
   assert.ok(await page.locator('#h5-add-apps-market').isVisible(), 'a way to the plugin market');
   await page.waitForTimeout(400);
   await shot(page, `phone-add-apps${tag}`);
   calls.length = 0;
   await page.locator('.h5-add-apps-row[data-id="usage-time"] .h5-add-apps-on').tap();
-  await page.locator('#h5-add-apps-none').waitFor();
+  await page.waitForFunction(() => document.querySelector('.h5-add-apps-row[data-id="usage-time"]') === null && document.querySelector('.h5-add-apps-row[data-id="mesh"]') !== null);
   assert.deepEqual(puts(calls), [['usage-time', { on: true }]]);
   await page.locator('#h5-add-apps-close').tap();
   await page.locator('#h5-add-apps').waitFor({ state: 'detached' });

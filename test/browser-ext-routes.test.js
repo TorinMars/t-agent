@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const express = require('express');
+const { APP_ORIGIN, APP_PAIRING_FILE } = require('../services/browser-bridge');
 const { bridgeServer, fakeExtension, memoryDb, ORIGIN } = require('./helpers/fake-browser-ext');
 const { createBrowserRecordings } = require('../services/browser-recordings');
 const { createBrowserPairRouter, createBrowserPageRouter, createBrowserRelayRouter, EXTENSION_DIR } = require('../routes/browser-ext');
@@ -25,9 +26,9 @@ async function setup() {
   app.use('/api/browser-ext/pair', createBrowserPairRouter({ bridge: () => holder.bridge, isLocal: () => flags.local }));
   app.use('/api/tcli/browser', createBrowserRelayRouter({ bridge: () => holder.bridge, recordings: () => recordings, db, verifyToken, isLocal: () => flags.local }));
   app.use(express.json());
-  app.use('/api/browser-ext', createBrowserPageRouter({ bridge: () => holder.bridge, localUrl: () => 'http://127.0.0.1:3000' }));
+  app.use('/api/browser-ext', createBrowserPageRouter({ bridge: () => holder.bridge, localUrl: () => 'http://127.0.0.1:3000', isLocal: () => flags.local }));
   app.use((req, res) => res.status(418).json({ error: 'PASSED_ON' }));
-  const env = await bridgeServer({ app, db, bridgeOptions: { recordings } });
+  const env = await bridgeServer({ app, db, bridgeOptions: { recordings, pairingDir: dir } });
   holder.bridge = env.bridge;
   return { ...env, recordings, flags, dir };
 }
@@ -78,6 +79,8 @@ test('page routes: list with the extension folder and server URL, a pair code, r
     assert.equal(empty.body.extension_dir, EXTENSION_DIR);
     assert.ok(path.isAbsolute(empty.body.extension_dir) && empty.body.extension_dir.endsWith(path.join('extensions', 'chrome')));
     assert.equal(typeof empty.body.extension_present, 'boolean');
+    assert.equal(typeof empty.body.app_installed, 'boolean');
+    assert.equal(empty.body.default_kind, null);
     assert.equal(empty.body.server_url, 'http://127.0.0.1:3000');
     const made = await call(env.base, 'POST', '/api/browser-ext/pair-code');
     assert.match(made.body.code, /^[A-HJ-NP-Z2-9]{8}$/);
@@ -183,4 +186,50 @@ test('relay commands: not connected 503, the result, extension errors with their
     assert.equal((await call(env.base, 'GET', '/api/tcli/browser/recordings/rec_m1_abcd/items', { headers: HOOK })).status, 404);
     ext.close();
   } finally { await env.close(); fs.rmSync(env.dir, { recursive: true, force: true }); }
+});
+
+test('the app: pairs by the file or a typed code over HTTP (its Origin or none), the file route is local and never returns the code, the default is set by PUT', async () => {
+  const env = await setup();
+  try {
+    const page = '/api/browser-ext';
+    env.flags.local = false;
+    assert.equal((await call(env.base, 'POST', `${page}/app-pairing-file`)).status, 403);
+    env.flags.local = true;
+    const made = await call(env.base, 'POST', `${page}/app-pairing-file`);
+    assert.equal(made.status, 200);
+    assert.equal(made.body.written, true);
+    const file = path.join(env.dir, APP_PAIRING_FILE);
+    const { code } = JSON.parse(fs.readFileSync(file, 'utf8'));
+    assert.ok(!made.text.includes(code));
+    assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+    const web = await call(env.base, 'POST', `${page}/pair`, { headers: { Origin: 'https://evil.test' }, body: { code } });
+    assert.ok(web.status >= 400, 'a web Origin gets nowhere');
+    const refused = await call(env.base, 'POST', '/api/browser-ext/pair', { headers: { Origin: 't-agent-browser://other' }, body: { code } });
+    assert.equal(refused.status, 403);
+    const ok = await call(env.base, 'POST', '/api/browser-ext/pair', { headers: { Origin: APP_ORIGIN }, body: { code, version: '0.1.0' } });
+    assert.equal(ok.status, 200);
+    assert.equal(fs.existsSync(file), false);
+    const listed = await call(env.base, 'GET', page);
+    assert.equal(listed.body.browsers.find(item => item.browser_id === ok.body.browser_id).kind, 'app');
+    assert.equal(listed.body.default_kind, null);
+    // A typed code from the app, without an Origin (a program), with its kind.
+    const typed = await call(env.base, 'POST', '/api/browser-ext/pair', { body: { code: env.bridge.createPairCode().code, kind: 'app' } });
+    assert.equal(typed.status, 200);
+
+    assert.equal((await call(env.base, 'PUT', `${page}/default`, { body: { default: 'chrome' } })).status, 400);
+    const set = await call(env.base, 'PUT', `${page}/default`, { body: { default: 'app' } });
+    assert.deepEqual(set.body, { default: 'app' });
+    assert.equal((await call(env.base, 'GET', page)).body.default_kind, 'app');
+    assert.deepEqual((await call(env.base, 'PUT', `${page}/default`, { body: { default: null } })).body, { default: null });
+  } finally { await env.close(); }
+});
+
+test('appFacts: the app is found in ~/Applications or /Applications on macOS only (item 2.7)', () => {
+  const { appFacts } = require('../routes/browser-ext');
+  const home = '/Users/x';
+  const has = list => path => list.includes(path);
+  assert.deepEqual(appFacts({ home, platform: 'darwin', exists: has([]) }), { app_installed: false, app_profile_dir: '' });
+  assert.deepEqual(appFacts({ home, platform: 'darwin', exists: has(['/Users/x/Applications/T-Agent Browser.app']) }), { app_installed: true, app_profile_dir: '/Users/x/Library/Application Support/T-Agent Browser/Default' });
+  assert.equal(appFacts({ home, platform: 'darwin', exists: has(['/Applications/T-Agent Browser.app']) }).app_installed, true);
+  assert.equal(appFacts({ home, platform: 'linux', exists: () => true }).app_installed, false);
 });

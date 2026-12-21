@@ -8,6 +8,7 @@ import { BrowserSkillSwitch } from './WantedSkills.jsx';
 import { BrowserWorkflowsSection } from './BrowserWorkflows.jsx';
 import { BrowserSitesSection } from './BrowserSites.jsx';
 import { BrowserExtSection } from './BrowserExtSettings.jsx';
+import { BrowserAppDefaultSection, BrowserAppProfileSection, BrowserAppSection } from './BrowserAppSettings.jsx';
 import { GuideSection, SummarySettings } from './AttentionSettings.jsx';
 import { MailSection } from './MailSettings.jsx';
 import { EngineProxySection } from './EngineProxy.jsx';
@@ -32,6 +33,9 @@ export function Part({ part, entry, ctx, onOpen }) {
     case 'browser-skill': return <InTab part={part}><Section id="browser-skill"><BrowserSkillSwitch opened={opened} /></Section></InTab>;
     case 'browser-workflows': return <InTab part={part}><BrowserWorkflowsSection opened={opened} /></InTab>;
     case 'browser-sites': return <InTab part={part}><BrowserSitesSection opened={opened} /></InTab>;
+    case 'browser-app': return <InTab part={part}><BrowserAppSection opened={opened} /></InTab>;
+    case 'browser-app-default': return <InTab part={part}><BrowserAppDefaultSection opened={opened} /></InTab>;
+    case 'browser-app-profile': return <InTab part={part}><BrowserAppProfileSection opened={opened} /></InTab>;
     case 'browser-ext': return <InTab part={part}><BrowserExtSection opened={opened} /></InTab>;
     case 'attention-guide': return <InTab part={part}><GuideSection ui={ui} opened={opened} /></InTab>;
     case 'notifier-plugins': {

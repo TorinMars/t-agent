@@ -4,7 +4,7 @@
 // creating and destroying views, sizing and stacking them, wiring each tab's events, and handling window.open.
 // "Phase 1 in detail" in docs/design/browser-app.md and "Process model" in docs/design/browser-app-shell.md; the pattern of the window.open policy follows min's viewManager.js (read, not copied).
 const { WebContentsView } = require('electron');
-const { TabList, historyDirection, ABOUT_BLANK, normalizeInput, isAllowedUrl, windowOpenDecision, tabMayLoad, EXTENSION_PAGE } = require('./tab-model');
+const { TabList, historyDirection, ABOUT_BLANK, normalizeInput, windowOpenDecision, tabMayLoad, isInternalPage, EXTENSION_PAGE } = require('./tab-model');
 const { EVENTS } = require('./ipc-surface');
 
 // A tab is untrusted web content: no Node, isolated from the page's world, sandboxed, and given no preload.
@@ -45,6 +45,7 @@ function createTabs({ win, session, topInset, emit, onEmpty, allocateId, windowI
   const unwires = new Map(); // tab id -> a function that removes the listeners wire() put on the tab's contents
   const pending = new Set(); // ids of restored tabs whose page is not loaded yet (it loads when the tab is first shown)
   let destroyed = false;
+  let covered = false; // item 1.5: the address suggestions are open, so the page in front is hidden and the UI beneath shows the list
 
   // True when the patch changed something of the tab (an event is sent only then).
   const update = (id, patch) => {
@@ -68,7 +69,7 @@ function createTabs({ win, session, topInset, emit, onEmpty, allocateId, windowI
   // Only the active tab is visible, and it is the topmost child (adding a view again moves it to the top of the stack).
   function stack() {
     const active = views.get(model.activeId);
-    for (const [id, view] of views) view.setVisible(id === model.activeId);
+    for (const [id, view] of views) view.setVisible(id === model.activeId && !covered);
     if (active) win.contentView.addChildView(active);
   }
 
@@ -98,7 +99,8 @@ function createTabs({ win, session, topInset, emit, onEmpty, allocateId, windowI
   function guardNavigation(contents) {
     const loadURL = contents.loadURL.bind(contents);
     contents.loadURL = (url, options) => (tabMayLoad(url) ? loadURL(url, options) : Promise.reject(new Error(`This address cannot be opened in a tab: ${String(url).slice(0, 80)}`)));
-    const refuse = (event, url) => { if (!tabMayLoad(url)) event.preventDefault(); };
+    // A page, a redirect or a script may not send a tab to one of the browser's own pages (tagent-browser://), unless the tab is on one already.
+    const refuse = (event, url) => { if (!tabMayLoad(url) || (isInternalPage(url) && !isInternalPage(contents.getURL()))) event.preventDefault(); };
     contents.on('will-navigate', (event, url) => refuse(event, url));
     contents.on('will-redirect', (event, url) => refuse(event, url));
     contents.on('will-frame-navigate', event => { if (event.isMainFrame) refuse(event, event.url); });
@@ -281,7 +283,7 @@ function createTabs({ win, session, topInset, emit, onEmpty, allocateId, windowI
   function navigate(id, input) {
     const contents = contentsOf(id);
     const target = normalizeInput(input);
-    if (!contents || !target || target.kind === 'blocked' || !isAllowedUrl(target.url)) return null;
+    if (!contents || !target || target.kind === 'blocked' || !tabMayLoad(target.url)) return null;
     pending.delete(id);
     contents.loadURL(target.url).catch(() => {});
     return target.url;
@@ -342,6 +344,10 @@ function createTabs({ win, session, topInset, emit, onEmpty, allocateId, windowI
       return tab ? { ...tab, index: model.indexOf(id[0]), active: model.activeId === id[0], pending: pending.has(id[0]) } : null;
     },
     layout,
+    // Item 1.4: the UI strip grows or shrinks (the bookmarks bar); the tab views follow at once.
+    setTopInset(value) { topInset = value; layout(); },
+    // Item 1.5: hides the active tab's page while the address suggestions are open (a web view cannot be drawn over); false shows it again.
+    setCovered(value) { covered = value === true; stack(); },
     destroy,
     ownsContents: contents => [...views.values()].some(view => view.webContents === contents),
   };

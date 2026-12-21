@@ -10,7 +10,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { bridgeServer, openSocket, fakeExtension, waitFor, SILENT, FEATURES } = require('./helpers/fake-browser-ext');
 const { createBrowserRecordings } = require('../services/browser-recordings');
-const { PAIR_ALPHABET, CLOSE, BridgeError } = require('../services/browser-bridge');
+const { PAIR_ALPHABET, CLOSE, BridgeError, APP_ORIGIN, APP_PAIRING_FILE } = require('../services/browser-bridge');
 
 const pairOnce = (bridge, name = 'Chrome on Mac') => bridge.pair({ code: bridge.createPairCode().code, name, version: '1.0.0', user_agent: 'UA' });
 
@@ -34,7 +34,7 @@ test('pairing: an 8 character code, single use, wrong and expired codes give one
     const stored = db.prepare("SELECT value FROM system_state WHERE key = 'browser_ext_v1'").get().value;
     assert.ok(!stored.includes(paired.token) && !stored.includes(paired.token.slice(4)), 'the token itself is never stored');
     const [entry] = JSON.parse(stored);
-    assert.deepEqual(Object.keys(entry).sort(), ['browser_id', 'created_at', 'last_seen_at', 'name', 'token_hash', 'user_agent', 'version']);
+    assert.deepEqual(Object.keys(entry).sort(), ['browser_id', 'created_at', 'kind', 'last_seen_at', 'name', 'token_hash', 'user_agent', 'version']);
     assert.match(entry.token_hash, /^[0-9a-f]{64}$/);
 
     const late = bridge.createPairCode();
@@ -817,5 +817,136 @@ test('record.mark: a method of extension 1.4.0; by recording id it needs no tab 
     await assert.rejects(bridge.command('record.mark', { tab_id: 7, text: 'x' }), error => error.code === 'UNKNOWN_METHOD' && /does not support record\.mark/.test(error.message));
     assert.equal(old.commands.length, 0, 'the older extension never saw it');
     old.close();
+  } finally { await close(); }
+});
+
+// ── 2.6: the app as a second kind of paired browser ──
+const tempDir = () => fs.mkdtempSync(path.join(os.tmpdir(), 'browser-app-pair-'));
+
+test('kind: rows without one become extension (the rest of the row unchanged); a typed code can pair an app', async () => {
+  const db = require('./helpers/fake-browser-ext').memoryDb();
+  const old = { browser_id: 'br_old000000000', name: 'Old Chrome', token_hash: 'a'.repeat(64), created_at: '2026-01-01T00:00:00.000Z', last_seen_at: null, version: '1.0.0', user_agent: 'UA' };
+  db.prepare("INSERT INTO system_state (key, value) VALUES ('browser_ext_v1', ?)").run(JSON.stringify([old]));
+  const { bridge, close } = await bridgeServer({ db });
+  try {
+    const stored = JSON.parse(db.prepare("SELECT value FROM system_state WHERE key = 'browser_ext_v1'").get().value);
+    assert.deepEqual(stored, [{ ...old, kind: 'extension' }], 'migrated at start without losing a field');
+    assert.equal(bridge.list()[0].kind, 'extension');
+    const plain = pairOnce(bridge);
+    const app = bridge.pair({ code: bridge.createPairCode().code, kind: 'app', version: '0.1.0' });
+    const junk = bridge.pair({ code: bridge.createPairCode().code, kind: 'root' });
+    const kinds = Object.fromEntries(bridge.list().map(item => [item.browser_id, item.kind]));
+    assert.equal(kinds[plain.browser_id], 'extension');
+    assert.equal(kinds[app.browser_id], 'app');
+    assert.equal(kinds[junk.browser_id], 'extension', 'an unknown kind is an extension');
+    assert.equal(bridge.list().find(item => item.browser_id === app.browser_id).name, 'T-Agent Browser');
+  } finally { await close(); }
+});
+
+test('the socket: the app Origin is accepted (this machine only); a token only works with the Origin of its kind', async () => {
+  let local = true;
+  const { bridge, wsUrl, close } = await bridgeServer({ bridgeOptions: { isLocal: () => local } });
+  try {
+    const ext = pairOnce(bridge);
+    const app = bridge.pair({ code: bridge.createPairCode().code, kind: 'app' });
+    assert.equal((await openSocket(wsUrl, { origin: 't-agent-browser://other' })).status, 403);
+    assert.equal((await openSocket(wsUrl, { origin: 't-agent-browser://app.evil.test' })).status, 403);
+    assert.equal((await openSocket(wsUrl, { origin: 'http://t-agent-browser://app' })).status, 403);
+    local = false;
+    assert.equal((await openSocket(wsUrl, { origin: APP_ORIGIN })).status, 404);
+    local = true;
+    const appSocket = await fakeExtension(wsUrl, app.token, { origin: APP_ORIGIN });
+    assert.equal(appSocket.welcome.type, 'welcome');
+    assert.equal(bridge.list().find(item => item.browser_id === app.browser_id).online, true);
+    appSocket.close();
+    // An extension token over the app's Origin, and an app token over an extension Origin, are the same refusal as a bad token (4401).
+    const crossA = await openSocket(wsUrl, { origin: APP_ORIGIN });
+    crossA.ws.send(JSON.stringify({ type: 'hello', protocol: 1, token: ext.token }));
+    assert.equal((await crossA.closed).code, CLOSE.UNAUTHORIZED);
+    const crossB = await openSocket(wsUrl, {});
+    crossB.ws.send(JSON.stringify({ type: 'hello', protocol: 1, token: app.token }));
+    assert.equal((await crossB.closed).code, CLOSE.UNAUTHORIZED);
+  } finally { await close(); }
+});
+
+test('the pairing file: 0600 in the data home, no code in the answer or the log, single use, replaced by a newer one, gone at expiry and at pairing', async () => {
+  let clock = 1_000_000;
+  const dir = tempDir();
+  const logs = [];
+  const { bridge, close } = await bridgeServer({ bridgeOptions: { now: () => clock, pairingDir: dir, log: message => logs.push(message) } });
+  const file = path.join(dir, APP_PAIRING_FILE);
+  try {
+    const made = bridge.createAppPairingFile();
+    assert.deepEqual(Object.keys(made).sort(), ['expires_at', 'expires_in_seconds', 'written']);
+    assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+    assert.deepEqual(fs.readdirSync(dir), [APP_PAIRING_FILE], 'no temporary file is left');
+    const content = JSON.parse(fs.readFileSync(file, 'utf8'));
+    assert.match(content.code, /^[A-HJ-NP-Z2-9]{8}$/);
+    assert.equal(content.kind, 'app');
+    assert.ok(!JSON.stringify(made).includes(content.code));
+
+    // A newer file replaces the older code.
+    const firstCode = content.code;
+    bridge.createAppPairingFile();
+    const second = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (second.code !== firstCode) assert.throws(() => bridge.pair({ code: firstCode }), { code: 'PAIR_CODE_INVALID' });
+    // The file's code gives an app whatever kind the caller claims; one use; the file goes.
+    const paired = bridge.pair({ code: second.code, kind: 'extension', name: '' });
+    assert.equal(bridge.list().find(item => item.browser_id === paired.browser_id).kind, 'app');
+    assert.equal(fs.existsSync(file), false);
+    assert.throws(() => bridge.pair({ code: second.code }), { code: 'PAIR_CODE_INVALID' }, 'single use');
+    // The typed code still works next to the file, and a wrong code spends neither.
+    bridge.createAppPairingFile();
+    const live = JSON.parse(fs.readFileSync(file, 'utf8'));
+    assert.throws(() => bridge.pair({ code: 'AAAA2222' }), { code: 'PAIR_CODE_INVALID' });
+    const typed = bridge.createPairCode().code;
+    assert.equal(bridge.pair({ code: typed }).browser_id.startsWith('br_'), true);
+    assert.equal(fs.existsSync(file), true, 'a typed pairing leaves the file alone');
+    // Expiry: the code is refused and the file is removed on the next pairing attempt.
+    clock += 5 * 60_000 + 1;
+    assert.throws(() => bridge.pair({ code: live.code }), { code: 'PAIR_CODE_INVALID' });
+    assert.equal(fs.existsSync(file), false);
+    assert.ok(!logs.some(line => line.includes(live.code) || line.includes(second.code) || line.includes(content.code)), 'the code is never logged');
+  } finally { await close(); }
+  // Without a data folder nothing is written; a file left by an earlier run is removed at start.
+  const stale = tempDir();
+  fs.writeFileSync(path.join(stale, APP_PAIRING_FILE), '{"code":"AAAA2222"}');
+  const started = await bridgeServer({ bridgeOptions: { pairingDir: stale } });
+  try { assert.equal(fs.existsSync(path.join(stale, APP_PAIRING_FILE)), false); } finally { await started.close(); }
+  const none = await bridgeServer();
+  try { assert.throws(() => none.bridge.createAppPairingFile(), { code: 'PAIRING_FILE_UNAVAILABLE' }); } finally { await none.close(); }
+});
+
+test('the pairing file is removed when the bridge closes', async () => {
+  const dir = tempDir();
+  const { bridge, close } = await bridgeServer({ bridgeOptions: { pairingDir: dir } });
+  bridge.createAppPairingFile();
+  assert.equal(fs.existsSync(path.join(dir, APP_PAIRING_FILE)), true);
+  await close();
+  assert.equal(fs.existsSync(path.join(dir, APP_PAIRING_FILE)), false);
+});
+
+test('browser_default_v1: the default kind picks the active browser when it is connected, else the one that connected last', async () => {
+  const { bridge, db, wsUrl, close } = await bridgeServer();
+  try {
+    const ext = pairOnce(bridge);
+    const app = bridge.pair({ code: bridge.createPairCode().code, kind: 'app' });
+    assert.equal(bridge.defaultKind(), null);
+    assert.throws(() => bridge.setDefaultKind('chrome'), { code: 'BAD_PARAMS' });
+    const appSocket = await fakeExtension(wsUrl, app.token, { origin: APP_ORIGIN });
+    const extSocket = await fakeExtension(wsUrl, ext.token);
+    assert.equal(bridge.status().active_browser_id, ext.browser_id, 'no default: the last one');
+    assert.deepEqual(bridge.setDefaultKind('app'), { default: 'app' });
+    assert.equal(JSON.parse(db.prepare("SELECT value FROM system_state WHERE key = 'browser_default_v1'").get().value).default, 'app');
+    assert.equal(bridge.status().active_browser_id, app.browser_id);
+    assert.equal(bridge.status().default_kind, 'app');
+    await bridge.command('tabs.list');
+    assert.equal(appSocket.commands.length, 1);
+    assert.equal(extSocket.commands.length, 0);
+    appSocket.close();
+    await waitFor(() => bridge.status().active_browser_id === ext.browser_id);
+    bridge.setDefaultKind(null);
+    assert.equal(bridge.defaultKind(), null);
+    extSocket.close();
   } finally { await close(); }
 });

@@ -34,6 +34,8 @@ function registerPageIpc({ dispatcher, shellOf }) {
     findNext: Boolean(options && options.findNext),
   }));
   handle(PAGE_CHANNELS.stopFind, win => dispatcher.stopFind(win));
+  handle(PAGE_CHANNELS.zoom, win => dispatcher.zoomPercent(win));
+  handle(PAGE_CHANNELS.resetZoom, win => dispatcher.resetZoom(win));
 }
 
 // Tabs of the profile: apply the remembered zoom of a site when a page of it loads, and report find results to the window of the tab.
@@ -43,6 +45,9 @@ function watchTabs({ session, zoom, shells }) {
     contents.on('did-navigate', () => {
       const host = hostOf(contents.getURL());
       if (host) contents.setZoomFactor(zoom.get(host) / 100);
+      // The UI's zoom indicator follows the active tab of the window that owns this page.
+      const shell = [...shells()].find(candidate => candidate.tabs.ownsContents(contents));
+      if (shell && shell.tabs.activeContents() === contents) windowFacade(shell).send(COMMANDS.zoom, { percent: Math.round(contents.getZoomFactor() * 100) });
     });
     contents.on('found-in-page', (_found, result) => {
       const shell = [...shells()].find(candidate => candidate.tabs.ownsContents(contents));

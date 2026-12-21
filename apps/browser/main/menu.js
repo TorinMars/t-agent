@@ -13,8 +13,8 @@ const ACTIONS = Object.freeze([
   'newTab', 'newWindow', 'reopenClosed', 'openLocation', 'closeTab', 'closeWindow', 'print',
   'openSettings', 'find', 'findNext', 'findPrevious',
   'reload', 'forceReload', 'stop', 'actualSize', 'zoomIn', 'zoomOut', 'devTools',
-  'back', 'forward', 'home', 'bookmarkThisPage',
-  'selectNextTab', 'selectPreviousTab', 'selectTab', 'selectLastTab', 'openExtensions', 'help',
+  'back', 'forward', 'home', 'bookmarkThisPage', 'toggleBookmarksBar', 'openHistory', 'openDownloads', 'openBookmarks',
+  'selectNextTab', 'selectPreviousTab', 'selectTab', 'selectLastTab', 'openExtensions', 'help', 'makeDefaultBrowser',
 ]);
 
 // Items that keep a second shortcut: Electron gives an item one accelerator, so the second one is a hidden twin (macOS runs a hidden item's
@@ -31,6 +31,7 @@ function buildTemplate({ appName = 'T-Agent Browser' } = {}) {
         { id: 'about', label: `About ${appName}`, role: 'about' },
         sep('sepAppSettings'),
         { id: 'settings', label: 'Settings\u2026', accelerator: 'CmdOrCtrl+,', action: 'openSettings' }, // a placeholder until the settings page exists
+        { id: 'makeDefaultBrowser', label: 'Make T-Agent Browser the Default Browser\u2026', action: 'makeDefaultBrowser' }, // item 1.6
         sep('sepAppServices'),
         { id: 'services', label: 'Services', role: 'services' },
         sep('sepAppHide'),
@@ -100,11 +101,15 @@ function buildTemplate({ appName = 'T-Agent Browser' } = {}) {
         { id: 'forward', label: 'Forward', accelerator: 'CmdOrCtrl+]', action: 'forward' },
         sep('sepHistoryHome'),
         { id: 'home', label: 'Home', accelerator: 'CmdOrCtrl+Shift+H', action: 'home' }, // a placeholder start page
+        sep('sepHistoryAll'),
+        { id: 'showHistory', label: 'Show Full History', accelerator: 'CmdOrCtrl+Y', action: 'openHistory' }, // item 1.5: tagent-browser://history
       ],
     },
     {
       id: 'bookmarks', label: 'Bookmarks', submenu: [
-        { id: 'bookmarkThisPage', label: 'Bookmark This Page', accelerator: 'CmdOrCtrl+D', action: 'bookmarkThisPage' }, // does nothing until item 1.5
+        { id: 'bookmarkThisPage', label: 'Bookmark This Page', accelerator: 'CmdOrCtrl+D', action: 'bookmarkThisPage' }, // item 1.5: data-host.js
+        { id: 'bookmarkManager', label: 'Bookmark Manager', accelerator: 'Alt+CmdOrCtrl+B', action: 'openBookmarks' }, // item 1.5: tagent-browser://bookmarks
+        { id: 'toggleBookmarksBar', label: 'Show Bookmarks Bar', accelerator: 'CmdOrCtrl+Shift+B', action: 'toggleBookmarksBar' }, // item 1.4; the window manager replaces the handler
       ],
     },
     {
@@ -118,6 +123,8 @@ function buildTemplate({ appName = 'T-Agent Browser' } = {}) {
         twin('selectPreviousTabArrow', 'Alt+CmdOrCtrl+Left', 'selectPreviousTab'),
         ...tabByNumber,
         twin('selectLastTab', 'CmdOrCtrl+9', 'selectLastTab'),
+        sep('sepWindowDownloads'),
+        { id: 'downloads', label: 'Downloads', accelerator: 'CmdOrCtrl+Shift+J', action: 'openDownloads' }, // item 1.5: tagent-browser://downloads
         sep('sepWindowExtensions'),
         { id: 'extensions', label: 'Extensions', action: 'openExtensions' }, // Chrome puts Extensions in the Window menu; the page is extensions.js (item E.1)
         sep('sepWindowFront'),
@@ -166,10 +173,12 @@ function createDispatcher({ current, zoom, openWindow = () => {}, handlers = {} 
     contents.setZoomFactor(percent / 100);
     return percent;
   }
-  const zoomBy = direction => onTab(contents => {
+  const zoomBy = direction => onTab((contents, shell) => {
     const host = hostOf(contents.getURL());
     if (!host) return undefined; // about:blank and the like have no site to remember a level for
-    return applyZoom(contents, direction === 0 ? zoom.reset(host) : zoom.step(host, direction));
+    const percent = applyZoom(contents, direction === 0 ? zoom.reset(host) : zoom.step(host, direction));
+    shell.send('zoom', { percent }); // the UI's zoom indicator (item 1.4)
+    return percent;
   });
 
   const activeId = shell => shell.tabs.list().activeId;
@@ -219,7 +228,11 @@ function createDispatcher({ current, zoom, openWindow = () => {}, handlers = {} 
     back: onWindow(shell => shell.tabs.back(activeId(shell))),
     forward: onWindow(shell => shell.tabs.forward(activeId(shell))),
     home: onWindow(shell => shell.tabs.navigate(activeId(shell), 'about:blank')), // a placeholder start page
-    bookmarkThisPage: () => {}, // does nothing until item 1.5 (bookmarks)
+    bookmarkThisPage: () => {}, // replaced by the data host (data-host.js, item 1.5) through `handlers`
+    openHistory: () => {}, // likewise
+    openDownloads: () => {}, // likewise
+    openBookmarks: () => {}, // likewise
+    toggleBookmarksBar: () => {}, // replaced by the window manager (window.js) through `handlers`
 
     selectNextTab: selectRelative(1),
     selectPreviousTab: selectRelative(-1),
@@ -227,6 +240,7 @@ function createDispatcher({ current, zoom, openWindow = () => {}, handlers = {} 
     selectLastTab: onWindow(shell => selectByIndex(shell, shell.tabs.list().tabs.length - 1)),
     openExtensions: () => {}, // replaced by the extension host (extensions.js, item E.1) through `handlers`
     help: () => {}, // a placeholder until there is a help page
+    makeDefaultBrowser: () => {}, // replaced in index.js (item 1.6, default-browser.js) through `handlers`
   };
   Object.assign(table, handlers);
 
@@ -252,6 +266,15 @@ function createDispatcher({ current, zoom, openWindow = () => {}, handlers = {} 
       contents.stopFindInPage('clearSelection');
       contents.focus();
       return true;
+    },
+    // Item 1.4: the zoom indicator of the UI.
+    zoomPercent(shell) {
+      const contents = shell.contents();
+      return contents ? Math.round(contents.getZoomFactor() * 100) : DEFAULT_ZOOM;
+    },
+    resetZoom(shell) {
+      table.actualSize();
+      return this.zoomPercent(shell);
     },
     DEFAULT_ZOOM,
   };

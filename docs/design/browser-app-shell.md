@@ -25,7 +25,7 @@ The process model and the IPC surface, the skeleton (item 1.1), the menu bar and
 ## Spike status (item 1.1, 2026-12-18)
 
 The skeleton of `apps/browser/main/` is built and tested: one `BrowserWindow` whose own page is a
-plain-HTML UI (`apps/browser/ui-spike/index.html`, replaced by the React UI in item 1.4), tabs as
+plain-HTML UI (`apps/browser/ui-spike/index.html`, since item 1.4 the React UI of `apps/browser/ui/`), tabs as
 stacked `WebContentsView`s (only the active one visible, sized to the area below the UI strip and
 resized live), `setWindowOpenHandler` denying a plain link or a `window.open(url)` call with no
 `features` by relaying it to the UI as a new tab, and allowing a real popup (`features` set) as its
@@ -70,13 +70,13 @@ item (`acceleratorWorksWhenHidden`).
 
 | Menu | Items (accelerator) |
 | --- | --- |
-| T-Agent Browser | About, Settings... (Cmd+, a placeholder), Services, Hide, Hide Others, Show All, Quit |
+| T-Agent Browser | About, Settings... (Cmd+, a placeholder), Make T-Agent Browser the Default Browser... (item 1.6), Services, Hide, Hide Others, Show All, Quit |
 | File | New Tab (Cmd+T), New Window (Cmd+N), Reopen Closed Tab (Cmd+Shift+T), Open Location (Cmd+L), Close Tab (Cmd+W), Close Window (Cmd+Shift+W), Print (Cmd+P) |
 | Edit | Undo, Redo, Cut, Copy, Paste, Paste and Match Style, Delete, Select All (roles); Find (Cmd+F), Find Next (Cmd+G), Find Previous (Cmd+Shift+G); Speech (roles). macOS adds Start Dictation and Emoji & Symbols itself |
 | View | Reload (Cmd+R), Force Reload (Cmd+Shift+R), Stop (Cmd+.), Actual Size (Cmd+0), Zoom In (Cmd+= and Cmd+Plus), Zoom Out (Cmd+-), Enter Full Screen (Ctrl+Cmd+F, role `togglefullscreen`), Developer Tools (Alt+Cmd+I, the page's, detached) |
-| History | Back (Cmd+[), Forward (Cmd+]), Home (Cmd+Shift+H, a placeholder: loads about:blank) |
-| Bookmarks | Bookmark This Page (Cmd+D, does nothing until item 1.5) |
-| Window | Minimize, Zoom, Select Next Tab (Ctrl+Tab, Alt+Cmd+Right), Select Previous Tab (Ctrl+Shift+Tab, Alt+Cmd+Left), Cmd+1..8 the first eight tabs, Cmd+9 the last tab, Bring All to Front |
+| History | Back (Cmd+[), Forward (Cmd+]), Home (Cmd+Shift+H, a placeholder: loads about:blank), Show Full History (Cmd+Y) |
+| Bookmarks | Bookmark This Page (Cmd+D), Bookmark Manager (Alt+Cmd+B), Show Bookmarks Bar (Cmd+Shift+B) (item 1.5, [browser-app-data.md](browser-app-data.md)) |
+| Window | Minimize, Zoom, Select Next Tab (Ctrl+Tab, Alt+Cmd+Right), Select Previous Tab (Ctrl+Shift+Tab, Alt+Cmd+Left), Cmd+1..8 the first eight tabs, Cmd+9 the last tab, Downloads (Cmd+Shift+J), Extensions, Bring All to Front |
 | Help | a placeholder item |
 
 Menu accelerators run before the web page sees the key, as in Chrome; there are no page-specific exceptions.
@@ -103,7 +103,7 @@ no host (about:blank) are not zoomed.
 
 **Find in page** uses `webContents.findInPage` / `stopFindInPage`. The UI asks through `window.tagentBrowser.page.find(text,
 { forward, findNext })` and `stopFind()` and hears `focusAddress`, `openFind` and `found` ({ matches, active }) through
-`page.on(...)` (`PAGE_CHANNELS`, `COMMANDS` in `ipc-surface.js`). The find bar in `ui-spike/index.html` is deliberately
+`page.on(...)` (`PAGE_CHANNELS`, `COMMANDS` in `ipc-surface.js`). The find bar (first in `ui-spike/index.html`, now `FindBar` in `ui/Toolbar.jsx`) is deliberately
 minimal and sits in the toolbar (the tab views cover everything below it); item 1.4 draws the real one. Escape closes
 it, clears the highlights and gives the keyboard back to the tab.
 
@@ -117,5 +117,28 @@ Built and tested: more than one window (`apps/browser/main/window.js` is now the
 
 - **Closed-tab stack.** The last 25 closed tabs (blank tabs and addresses a tab must not load are not kept), kept in memory only. A tab the person closes is pushed with its window and place; when a whole window closes, its tabs are pushed from the last to the first, so reopening brings the first tab back first. A reopened tab goes to its old window at its old place when that window is still open, else to the end of the window in front (the newest window when none has focus), else into a new window. Cmd+Shift+T is the File menu's Reopen Closed Tab (`menu.js`, item 1.3), which calls `reopenClosed()` of the window manager.
 - **Session restore.** The file is `session.json` in the app's own `userData` folder (never in the engine's data home), mode 0600. Format, version 1: `{ "version": 1, "savedAt": "<ISO time>", "focusedIndex": n, "windows": [ { "bounds": { "x", "y", "width", "height" } | null, "activeIndex": n, "tabs": [ { "url", "title" } ] } ] }`; windows in the order they were opened, only `http`, `https` and `about:blank` addresses, at most 64 windows and 500 tabs per window. The write is crash-safe: the new content goes to `session.json.tmp`, is flushed to the disk, the old file is renamed to `session.json.bak`, then the temporary file is renamed into place; reading tries the file, then the `.bak`, and a damaged or missing file means a normal first window (a bad tab entry or position is dropped, the rest is kept). It is written 400 ms after the last change (windows, tabs, active tab, address, title, window position or size), synchronously as the app quits, and never after that; a state with no window is never written, so the last real session stays when the last window was closed. At start the windows come back with their position (when it still lands on a display), their tabs and their active tab; only the active page loads, the other tabs show their saved title and load when first shown. The start page of `TAGENT_BROWSER_START_URL` (later: a link from another program) joins the front restored window as one more tab.
-- **The plain-HTML UI** (`ui-spike/`) only follows the `moved` event; dragging tabs in the strip is left to item 1.4. Tests call `move`, `detach` and `moveToWindow` directly.
+- **The plain-HTML UI** (replaced in item 1.4) only followed the `moved` event; the drag is now done by `ui/TabStrip.jsx`. Tests call `move`, `detach` and `moveToWindow` directly.
 - **Not checked** (needs a person at the machine): a real drag with the mouse, the position of a window placed at a screen point on a second display, the visible look of the window cascade, and the accelerator in a window that has focus (the test clicks the menu item, it does not press the keys).
+
+## Chrome UI status (item 1.4, 2026-12-21)
+
+Built: the browser's own page is now React + MUI 9 in the project's shared dark theme (`PageTheme` and `scripts/h5-shell/theme.mjs`, icons from `scripts/h5-shell/Icons.jsx`), in `apps/browser/ui/` (`App.jsx`, `TabStrip.jsx`, `Toolbar.jsx`, `BookmarksBar.jsx`, `entry.jsx`, and `model.mjs` for the pure logic). `scripts/build-browser-ui.js` (`npm run build:browser-ui`; `--check` fails when stale) bundles it with esbuild into `apps/browser/ui/dist/` (`ui.js`, `i18n.js` = `local-keys.js` + `i18n.js` + `i18n-zh-ui.js` written with `\u` escapes, `index.html`); the output is committed, as the page bundles are, so the app runs with no build step. `main/window.js` loads `ui/dist/index.html`; `ui-spike/index.html` is gone, `ui-spike/extensions.html` (the Extensions page of item E.1) stays.
+
+- **Layout (8px grid, MD2 dark).** Tab strip 40px, toolbar 40px (the same 80px `TOP_INSET` as before), bookmarks bar 32px when shown (inset 112). The tab strip is the `background.default`; the active tab and the toolbar are the 4dp surface; the address field is a 32px outlined pill. Native `title` attributes carry the tooltips, because a MUI tooltip or popover cannot leave the UI strip (the tab views cover everything below it); a popover that must overlap the page (the lock's permissions, suggestions, the extension pin menu) needs a larger UI area or its own small window, and is left to the items that need it.
+- **Tabs.** Favicon (a spinner while loading, else a letter), title, close button (always on the active tab, on hover for the others once there are eight or more), middle click closes, `+` opens a tab. Drag to reorder uses HTML5 drag and drop: the drop calls `move(id, index)` (`dropIndex` in `model.mjs`); a drop that no element accepts, away from the strip, calls `detach(id, point)` (`shouldDetach`). Dropping a tab on another window's strip is not done (a request may only name a tab of its own window); `moveToWindow` stays in the contract for a later item.
+- **Address field.** Shows the tab's address (empty for a blank page), takes the keyboard on a blank tab and on Cmd+L, Enter calls `navigate` (the main process decides URL or search), Escape restores the address. The lock slot follows the scheme only (`lockState`): https a padlock, http the warning icon "Not secure", `about:` / `tagent-browser:` / `chrome-extension:` / `file:` an information icon. Not done: certificate error states and the permissions popover.
+- **Toolbar.** Back, Forward, Reload (Stop while the tab loads), a thin progress line under the toolbar while loading, the zoom indicator (a chip with the level, shown only when it is not 100 %; pressing it is Actual Size), a bookmark star (item 1.5: filled when the page is bookmarked, see [browser-app-data.md](browser-app-data.md)), the find bar (`#find`, in the toolbar for the same reason as before) and one button per extension action with its badge (`#actions`).
+- **Bookmarks bar (Cmd+Shift+B).** The menu's new Bookmarks > Show Bookmarks Bar item calls `toggleBookmarksBar` of the window manager, which flips one profile-wide flag (item 1.5 keeps it in `browser-settings.json`), moves every window's tab area (`tabs.setTopInset`) and tells each UI. The bar shows the hint "Bookmarks you add are shown here". If the preload ever offers `window.tagentBrowser.bookmarks.list()` (resolving to `[{ id, title, url }]`; the name is provisional and item 1.5 decides it), the entries are drawn and open in the tab in front.
+- **IPC changes (all documented in `ipc-surface.js`, repeated in `preload.js`, checked by `test/browser-app-tab-model.test.js`).** Requests: `tabs:stop` (`tabs.stop(id)`), `page:zoom` (`page.zoom()`, the active tab's level in percent), `page:reset-zoom` (`page.resetZoom()`), `chrome:state` (`chrome.state()`, `{ bookmarksBar }`). Commands to the UI (`page.on`): `zoom { percent }` (after a zoom menu action and after a navigation of the active tab) and `bookmarksBar { visible }`. The menu has the new action `toggleBookmarksBar`.
+- **Language.** The UI loads the page's `i18n.js` and the dictionary `i18n-zh-ui.js` (the new texts are there); it shows Chinese when `ta-lang` is `zh` in its storage. Asking the engine for the language is Phase 2.
+- **Tests.** `scripts/test-browser-ui-browser.cjs` (area `browser-app-ui`) drives the bundled UI in Chromium with a fake `window.tagentBrowser`: freshness of `dist/`, tabs (select, close, middle click, new, reorder by drag, moved), the address field, the locks, Back/Forward/Reload/Stop, Cmd+Left, zoom, the bookmarks bar, find, the extension button and badge, Chinese texts, the 40px bands. `test/browser-app-ui.test.js` covers `model.mjs`. `test/browser-app-electron.test.js` now finds the UI window by `ui/dist/index.html` (not run here: no Electron binary on this machine).
+- **Not done / not checked.** The real Electron window (a person at the machine: the look inside the macOS window, a real drag between windows, Cmd+Shift+B), the lock's popover, the React Extensions page, private windows, dropping a tab on another window.
+
+## Data, internal pages and the star (item 1.5, 2026-12-21)
+
+Built: bookmarks, history (SQLite), downloads, the `tagent-browser://downloads | history | bookmarks` pages, the star, the bookmarks bar from the store and the address suggestions; all in [browser-app-data.md](browser-app-data.md). What changed in the shell:
+
+- **IPC.** `ipc-surface.js` gained `DATA_CHANNELS` (bookmarks, history and downloads requests), `DATA_EVENT_CHANNEL` / `DATA_EVENTS` and, in `CHROME_CHANNELS`, `overlay` and `suggest`. `preload.js` exposes the groups `bookmarks`, `history`, `downloads`, `data` and `chrome.setOverlay` / `chrome.suggest` (the provisional `bookmarks.list()` of item 1.4 is replaced by `bookmarks.bar()`). The pages of the browser get the data groups from their own `internal-preload.js`.
+- **Process model.** A tab still has no preload of its own, but the profile's session now registers `internal-preload.js`, which is silent unless the top frame is on `tagent-browser:`. Tabs may load `tagent-browser://` pages (`tabMayLoad`); a web page cannot navigate to one. `chrome:overlay` hides the active tab's page while the suggestions are open (`tabs.setCovered`).
+- **Window manager.** `window.js` has `setBookmarksBar` and `onBookmarksBarChange` (the data host persists the flag); the hooks in `index.js` are `registerInternalScheme()` at load, `createDataHost(...)` and `...data.menuHandlers` in the dispatcher.
+- **Settings file.** `browser-settings.json` also holds `bookmarksBar`.

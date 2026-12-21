@@ -63,7 +63,7 @@ test('the old group ids open the group and part that took their place', async ()
 test('the parts of the apps open the page of the app; the parts of T-Attention and the plugins their pages', async () => {
   const { settingsTarget } = await load('settings-target.mjs');
   const apps = {
-    'browser-skill': 'app:browser', 'browser-workflows': 'app:browser', 'browser-sites': 'app:browser', 'browser-ext': 'app:browser',
+    'browser-skill': 'app:browser', 'browser-workflows': 'app:browser', 'browser-sites': 'app:browser', 'browser-ext': 'app:browser', 'browser-app': 'app:browser', 'browser-app-default': 'app:browser', 'browser-app-profile': 'app:browser',
     'learn-enabled': 'app:learn', 'learn-settings': 'app:learn', 'mail-accounts': 'app:mail', 'usage-time': 'app:usage-time', 'usage-memories': 'app:memories', 'usage-digest': 'app:memories',
   };
   for (const [id, page] of Object.entries(apps)) assert.deepEqual(settingsTarget(id), { group: page, section: id, page }, id);

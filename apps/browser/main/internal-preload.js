@@ -1,0 +1,56 @@
+'use strict';
+// The preload of the browser's own pages (tagent-browser://downloads, history, bookmarks; item 1.5). It is registered on the profile's session
+// (internal-pages.js) so it runs in every tab, and it does nothing unless the page is the top frame of the tagent-browser: scheme: a web page
+// gets no object at all. The main process checks the same thing again for every request (data-host.js), so a missing check here is not the only
+// door. Exposes the data groups of preload.js and nothing else: no tabs, no extensions, no ipcRenderer. Names match main/ipc-surface.js.
+const { contextBridge, ipcRenderer } = require('electron');
+
+if (window.location.protocol === 'tagent-browser:' && window === window.top) {
+  const DATA_EVENT_CHANNEL = 'data:event';
+  const DATA_EVENT_NAMES = ['downloads', 'history', 'bookmarks'];
+  const ids = value => (Number.isInteger(value) ? value : -1);
+  const text = value => String(value ?? '');
+  const index = value => (Number.isInteger(value) ? value : null);
+  const place = value => ({ parentId: typeof (value && value.parentId) === 'string' ? value.parentId : undefined, index: index(value && value.index) });
+
+  contextBridge.exposeInMainWorld('tagentBrowser', Object.freeze({
+    bookmarks: Object.freeze({
+      tree: () => ipcRenderer.invoke('bookmarks:tree'),
+      bar: () => ipcRenderer.invoke('bookmarks:bar'),
+      state: url => ipcRenderer.invoke('bookmarks:state', text(url)),
+      toggle: (url, title) => ipcRenderer.invoke('bookmarks:toggle', text(url), text(title)),
+      add: item => ipcRenderer.invoke('bookmarks:add', { title: text(item && item.title), url: text(item && item.url), ...place(item) }),
+      addFolder: item => ipcRenderer.invoke('bookmarks:add-folder', { title: text(item && item.title), ...place(item) }),
+      update: (id, patch) => ipcRenderer.invoke('bookmarks:update', text(id), {
+        title: typeof (patch && patch.title) === 'string' ? patch.title : undefined, url: typeof (patch && patch.url) === 'string' ? patch.url : undefined,
+      }),
+      move: (id, target) => ipcRenderer.invoke('bookmarks:move', text(id), place(target)),
+      remove: id => ipcRenderer.invoke('bookmarks:remove', text(id)),
+      restore: list => ipcRenderer.invoke('bookmarks:restore', Array.isArray(list) ? list.map(text) : []),
+      search: query => ipcRenderer.invoke('bookmarks:search', text(query)),
+    }),
+    history: Object.freeze({
+      query: options => ipcRenderer.invoke('history:query', { text: text(options && options.text), limit: index(options && options.limit), before: index(options && options.before) }),
+      remove: id => ipcRenderer.invoke('history:remove', ids(id)),
+      clear: range => ipcRenderer.invoke('history:clear', text(range)),
+    }),
+    downloads: Object.freeze({
+      list: () => ipcRenderer.invoke('downloads:list'),
+      pause: id => ipcRenderer.invoke('downloads:pause', text(id)),
+      resume: id => ipcRenderer.invoke('downloads:resume', text(id)),
+      cancel: id => ipcRenderer.invoke('downloads:cancel', text(id)),
+      retry: id => ipcRenderer.invoke('downloads:retry', text(id)),
+      show: id => ipcRenderer.invoke('downloads:show', text(id)),
+      remove: id => ipcRenderer.invoke('downloads:remove', text(id)),
+      clearFinished: () => ipcRenderer.invoke('downloads:clear-finished'),
+    }),
+    data: Object.freeze({
+      on(name, callback) {
+        if (!DATA_EVENT_NAMES.includes(name) || typeof callback !== 'function') throw new Error(`Unknown data event: ${String(name)}`);
+        const listener = (_event, message) => { if (message && message.name === name) callback(message.payload); };
+        ipcRenderer.on(DATA_EVENT_CHANNEL, listener);
+        return () => { ipcRenderer.removeListener(DATA_EVENT_CHANNEL, listener); };
+      },
+    }),
+  }));
+}

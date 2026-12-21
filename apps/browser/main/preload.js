@@ -6,12 +6,57 @@ const { contextBridge, ipcRenderer } = require('electron');
 const EVENT_CHANNEL = 'tabs:event';
 const EVENT_NAMES = ['created', 'closed', 'activated', 'title', 'url', 'loading', 'favicon', 'moved'];
 const COMMAND_CHANNEL = 'page:command';
-const COMMAND_NAMES = ['focusAddress', 'openFind', 'found'];
+const COMMAND_NAMES = ['focusAddress', 'openFind', 'found', 'zoom', 'bookmarksBar'];
 
 const EXTENSION_EVENT_CHANNEL = 'extensions:event';
 const EXTENSION_EVENT_NAMES = ['actions', 'changed'];
 
+const DATA_EVENT_CHANNEL = 'data:event';
+const DATA_EVENT_NAMES = ['downloads', 'history', 'bookmarks'];
+
 const ids = value => (Number.isInteger(value) ? value : -1);
+const text = value => String(value ?? '');
+const index = value => (Number.isInteger(value) ? value : null);
+const place = value => ({ parentId: typeof (value && value.parentId) === 'string' ? value.parentId : undefined, index: index(value && value.index) });
+
+// The browser's data (item 1.5): the same bookmarks group as the browser's own pages get (internal-preload.js), plus the star and the suggestions.
+const bookmarks = Object.freeze({
+  tree: () => ipcRenderer.invoke('bookmarks:tree'),
+  bar: () => ipcRenderer.invoke('bookmarks:bar'),
+  state: url => ipcRenderer.invoke('bookmarks:state', text(url)),
+  toggle: (url, title) => ipcRenderer.invoke('bookmarks:toggle', text(url), text(title)),
+  add: item => ipcRenderer.invoke('bookmarks:add', { title: text(item && item.title), url: text(item && item.url), ...place(item) }),
+  addFolder: item => ipcRenderer.invoke('bookmarks:add-folder', { title: text(item && item.title), ...place(item) }),
+  update: (id, patch) => ipcRenderer.invoke('bookmarks:update', text(id), {
+    title: typeof (patch && patch.title) === 'string' ? patch.title : undefined, url: typeof (patch && patch.url) === 'string' ? patch.url : undefined,
+  }),
+  move: (id, target) => ipcRenderer.invoke('bookmarks:move', text(id), place(target)),
+  remove: id => ipcRenderer.invoke('bookmarks:remove', text(id)),
+  restore: list => ipcRenderer.invoke('bookmarks:restore', Array.isArray(list) ? list.map(text) : []),
+  search: query => ipcRenderer.invoke('bookmarks:search', text(query)),
+});
+const history = Object.freeze({
+  query: options => ipcRenderer.invoke('history:query', { text: text(options && options.text), limit: index(options && options.limit), before: index(options && options.before) }),
+  remove: id => ipcRenderer.invoke('history:remove', ids(id)),
+  clear: range => ipcRenderer.invoke('history:clear', text(range)),
+});
+const downloads = Object.freeze({
+  list: () => ipcRenderer.invoke('downloads:list'),
+  pause: id => ipcRenderer.invoke('downloads:pause', text(id)),
+  resume: id => ipcRenderer.invoke('downloads:resume', text(id)),
+  cancel: id => ipcRenderer.invoke('downloads:cancel', text(id)),
+  retry: id => ipcRenderer.invoke('downloads:retry', text(id)),
+  show: id => ipcRenderer.invoke('downloads:show', text(id)),
+  remove: id => ipcRenderer.invoke('downloads:remove', text(id)),
+  clearFinished: () => ipcRenderer.invoke('downloads:clear-finished'),
+});
+// on('bookmarks', callback) -> a function that stops listening; the callback hears that the data changed and asks again.
+function onData(name, callback) {
+  if (!DATA_EVENT_NAMES.includes(name) || typeof callback !== 'function') throw new Error(`Unknown data event: ${String(name)}`);
+  const listener = (_event, message) => { if (message && message.name === name) callback(message.payload); };
+  ipcRenderer.on(DATA_EVENT_CHANNEL, listener);
+  return () => { ipcRenderer.removeListener(DATA_EVENT_CHANNEL, listener); };
+}
 
 contextBridge.exposeInMainWorld('tagentBrowser', Object.freeze({
   tabs: Object.freeze({
@@ -22,6 +67,7 @@ contextBridge.exposeInMainWorld('tagentBrowser', Object.freeze({
     back: id => ipcRenderer.invoke('tabs:back', ids(id)),
     forward: id => ipcRenderer.invoke('tabs:forward', ids(id)),
     reload: id => ipcRenderer.invoke('tabs:reload', ids(id)),
+    stop: id => ipcRenderer.invoke('tabs:stop', ids(id)),
     list: () => ipcRenderer.invoke('tabs:list'),
     move: (id, index) => ipcRenderer.invoke('tabs:move', ids(id), Number.isInteger(index) ? index : 0),
     detach: (id, point) => ipcRenderer.invoke('tabs:detach', ids(id), point && typeof point === 'object' && Number.isInteger(point.x) && Number.isInteger(point.y) ? { x: point.x, y: point.y } : null),
@@ -43,6 +89,8 @@ contextBridge.exposeInMainWorld('tagentBrowser', Object.freeze({
       findNext: Boolean(options && options.findNext),
     }),
     stopFind: () => ipcRenderer.invoke('page:stopFind'),
+    zoom: () => ipcRenderer.invoke('page:zoom'),
+    resetZoom: () => ipcRenderer.invoke('page:reset-zoom'),
     on(name, callback) {
       if (!COMMAND_NAMES.includes(name) || typeof callback !== 'function') throw new Error(`Unknown page command: ${String(name)}`);
       const listener = (_event, message) => { if (message && message.name === name) callback(message.payload); };
@@ -50,6 +98,16 @@ contextBridge.exposeInMainWorld('tagentBrowser', Object.freeze({
       return () => { ipcRenderer.removeListener(COMMAND_CHANNEL, listener); };
     },
   }),
+  // The chrome UI's own state (item 1.4).
+  chrome: Object.freeze({
+    state: () => ipcRenderer.invoke('chrome:state'),
+    setOverlay: open => ipcRenderer.invoke('chrome:overlay', open === true),
+    suggest: query => ipcRenderer.invoke('suggest:query', text(query)),
+  }),
+  bookmarks,
+  history,
+  downloads,
+  data: Object.freeze({ on: onData }),
   // Chrome extension support (item E.1): the toolbar buttons and the Extensions page. The main process answers only our own pages.
   extensions: Object.freeze({
     state: () => ipcRenderer.invoke('extensions:state'),

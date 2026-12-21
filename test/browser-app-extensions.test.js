@@ -34,9 +34,9 @@ function folderWith(dir, name, files) {
 
 test('the settings file: extension support is off by default and only `true` turns it on', () => {
   const dir = temp();
-  assert.deepEqual(loadSettings({ fs, dir }), { extensions: { enabled: false } });
+  assert.deepEqual(loadSettings({ fs, dir }), { extensions: { enabled: false }, bookmarksBar: false });
   saveSettings({ fs, dir }, { extensions: { enabled: true } });
-  assert.deepEqual(loadSettings({ fs, dir }), { extensions: { enabled: true } });
+  assert.deepEqual(loadSettings({ fs, dir }), { extensions: { enabled: true }, bookmarksBar: false });
   assert.equal(fs.statSync(path.join(dir, SETTINGS_FILE)).mode & 0o777, 0o600);
   for (const bad of ['not json', '{"extensions":{"enabled":"yes"}}', '{"extensions":{"enabled":1}}', '[]', 'null', '{"extensions":null}']) {
     fs.writeFileSync(path.join(dir, SETTINGS_FILE), bad);

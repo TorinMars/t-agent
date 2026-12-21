@@ -23,8 +23,22 @@ const EXTENSION_PAGE = /^chrome-extension:\/\/[a-p]{32}\/[^\s]*$/;
 // The one rule for what a tab's main frame may navigate to, whoever asks (the address field, a page, a redirect, the extension library's
 // chrome.tabs.update): isAllowedUrl, plus the pages of an extension. file: stays refused.
 function tabMayLoad(value) {
-  return isAllowedUrl(value) || EXTENSION_PAGE.test(String(value ?? ''));
+  return isAllowedUrl(value) || EXTENSION_PAGE.test(String(value ?? '')) || isInternalPage(value);
 }
+
+// The browser's own pages (item 1.5): tagent-browser://downloads, history and bookmarks, drawn by apps/browser/ui/ and served by internal-pages.js.
+// The address field, a menu item and session restore may open one; a web page may not navigate to one (tabs.js refuses that), and no other
+// tagent-browser:// address is a page.
+const INTERNAL_PAGE = /^tagent-browser:\/\/(downloads|history|bookmarks)\/?(?:[?#][^\s]*)?$/i;
+const INTERNAL_NAMES = Object.freeze(['downloads', 'history', 'bookmarks']);
+
+// The name of the internal page an address opens ('downloads', 'history' or 'bookmarks'), or null.
+function internalPageName(value) {
+  const match = INTERNAL_PAGE.exec(String(value ?? ''));
+  return match ? match[1].toLowerCase() : null;
+}
+const isInternalPage = value => internalPageName(value) !== null;
+const internalPageUrl = name => `tagent-browser://${name}/`;
 
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
 const HAS_SPACE = /\s/;
@@ -80,6 +94,8 @@ function normalizeInput(raw, { searchUrl = DEFAULT_SEARCH_URL } = {}) {
   const scheme = SCHEME.exec(text);
   if (scheme && !HOST_PORT.test(text)) {
     if (text.toLowerCase() === ABOUT_BLANK) return { kind: 'url', url: ABOUT_BLANK };
+    const internal = internalPageName(text);
+    if (internal) return { kind: 'url', url: internalPageUrl(internal) };
     const name = scheme[1].toLowerCase();
     if ((name === 'http' || name === 'https') && /^[a-z]+:\/\//i.test(text) && isAllowedUrl(text)) return { kind: 'url', url: new URL(text).href };
     return { kind: 'blocked', url: null };
@@ -211,4 +227,4 @@ function historyDirection(input) {
   return null;
 }
 
-module.exports = { EXTENSION_PAGE, tabMayLoad, historyDirection, DEFAULT_SEARCH_URL, ABOUT_BLANK, isAllowedUrl, normalizeInput, windowOpenDecision, TabList };
+module.exports = { INTERNAL_NAMES, internalPageName, isInternalPage, internalPageUrl, EXTENSION_PAGE, tabMayLoad, historyDirection, DEFAULT_SEARCH_URL, ABOUT_BLANK, isAllowedUrl, normalizeInput, windowOpenDecision, TabList };

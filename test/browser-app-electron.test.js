@@ -95,13 +95,13 @@ test('T-Agent Browser skeleton: tabs, navigation, window.open policy, process mo
       assert.equal(await windowCount(), 1);
     });
 
-    await t.test('the UI window exposes only window.tagentBrowser.tabs and .page, with no Node', async () => {
-      assert.deepEqual((await ui.evaluate(() => Object.keys(window.tagentBrowser))).sort(), ['extensions', 'page', 'tabs']);
+    await t.test('the UI window exposes only its own groups of window.tagentBrowser, with no Node', async () => {
+      assert.deepEqual((await ui.evaluate(() => Object.keys(window.tagentBrowser))).sort(), ['bookmarks', 'chrome', 'data', 'downloads', 'extensions', 'history', 'page', 'tabs']);
       assert.deepEqual(await ui.evaluate(() => Object.keys(window.tagentBrowser.extensions).sort()),
         ['actionClick', 'actions', 'installFile', 'loadUnpacked', 'on', 'openManager', 'remove', 'setEnabled', 'setSupport', 'state']);
-      assert.deepEqual(await ui.evaluate(() => Object.keys(window.tagentBrowser.page).sort()), ['find', 'on', 'stopFind']);
+      assert.deepEqual(await ui.evaluate(() => Object.keys(window.tagentBrowser.page).sort()), ['find', 'on', 'resetZoom', 'stopFind', 'zoom']);
       assert.deepEqual(await ui.evaluate(() => Object.keys(window.tagentBrowser.tabs).sort()),
-        ['activate', 'back', 'close', 'create', 'detach', 'forward', 'list', 'move', 'moveToWindow', 'navigate', 'on', 'reload', 'reopenClosed', 'windows']);
+        ['activate', 'back', 'close', 'create', 'detach', 'forward', 'list', 'move', 'moveToWindow', 'navigate', 'on', 'reload', 'reopenClosed', 'stop', 'windows']);
       assert.equal(await ui.evaluate(() => [typeof require, typeof process, typeof module, typeof ipcRenderer].join(',')), 'undefined,undefined,undefined,undefined');
     });
 
@@ -234,8 +234,8 @@ test('T-Agent Browser tabs and windows: reorder, a tab to a new window and betwe
     await app.firstWindow();
     return app;
   };
-  // The UI windows are found in the main process (they are the pages of ui-spike/index.html); a call runs in the page of one of them.
-  const uiIds = () => app.evaluate(({ webContents }) => webContents.getAllWebContents().filter(c => c.getURL().endsWith('ui-spike/index.html')).map(c => c.id));
+  // The UI windows are found in the main process (they are the pages of ui/dist/index.html); a call runs in the page of one of them.
+  const uiIds = () => app.evaluate(({ webContents }) => webContents.getAllWebContents().filter(c => c.getURL().endsWith('ui/dist/index.html')).map(c => c.id));
   const call = (uiId, code) => app.evaluate(({ webContents }, [id, source]) => { const c = webContents.fromId(id); return c && !c.isDestroyed() ? c.executeJavaScript(source) : undefined; }, [uiId, code]);
   // Every window as { ui, windowId, tabs, activeId }, in the order the windows were opened.
   const windows = async () => {
@@ -504,7 +504,7 @@ test('T-Agent Browser menu: top-level menus, zoom remembered per site across a r
       await click(app, 'newWindow');
       await until(windowCount, n => n === 2, 'New Window to open a second window');
       // The new window in front: load the find page into its tab through its UI.
-      const uis = () => app.evaluate(({ webContents }) => webContents.getAllWebContents().filter(c => c.getURL().endsWith('ui-spike/index.html')).map(c => c.id).sort((a, b) => a - b));
+      const uis = () => app.evaluate(({ webContents }) => webContents.getAllWebContents().filter(c => c.getURL().endsWith('ui/dist/index.html')).map(c => c.id).sort((a, b) => a - b));
       const run = (id, code) => app.evaluate(({ webContents }, [uiId, source]) => webContents.fromId(uiId).executeJavaScript(source), [id, code]);
       const [, second] = await until(uis, ids => ids.length === 2, 'two UI pages');
       await until(() => run(second, 'window.tagentBrowser.tabs.list().then(s => s.tabs.length)'), n => n === 1, 'the first tab of the second window');
@@ -524,7 +524,7 @@ test('T-Agent Browser menu: top-level menus, zoom remembered per site across a r
     });
 
     await t.test('Reopen Closed Tab (Cmd+Shift+T) from the menu brings back a closed tab', async () => {
-      const uis = () => app.evaluate(({ webContents }) => webContents.getAllWebContents().filter(c => c.getURL().endsWith('ui-spike/index.html')).map(c => c.id).sort((a, b) => a - b));
+      const uis = () => app.evaluate(({ webContents }) => webContents.getAllWebContents().filter(c => c.getURL().endsWith('ui/dist/index.html')).map(c => c.id).sort((a, b) => a - b));
       const run = (id, code) => app.evaluate(({ webContents }, [uiId, source]) => webContents.fromId(uiId).executeJavaScript(source), [id, code]);
       const [, second] = await uis();
       const count = () => run(second, 'window.tagentBrowser.tabs.list().then(s => s.tabs.length)');
@@ -539,7 +539,7 @@ test('T-Agent Browser menu: top-level menus, zoom remembered per site across a r
     });
 
     await t.test('Cmd+Left goes Back outside a text field and leaves the key to a text field', async () => {
-      const uis = () => app.evaluate(({ webContents }) => webContents.getAllWebContents().filter(c => c.getURL().endsWith('ui-spike/index.html')).map(c => c.id).sort((a, b) => a - b));
+      const uis = () => app.evaluate(({ webContents }) => webContents.getAllWebContents().filter(c => c.getURL().endsWith('ui/dist/index.html')).map(c => c.id).sort((a, b) => a - b));
       const run = (id, code) => app.evaluate(({ webContents }, [uiId, source]) => webContents.fromId(uiId).executeJavaScript(source), [id, code]);
       await app.evaluate(({ BrowserWindow }) => { const all = BrowserWindow.getAllWindows(); for (const w of all.slice(1)) w.close(); });
       await until(uis, ids => ids.length === 1, 'the second window to close');
@@ -646,7 +646,8 @@ test('Extension support (item E.1): off by default, and it loads nothing while o
     // Nothing of the library is loaded: no module, no preload script of the session, no toolbar button.
     const loaded = await app.evaluate(({ session }) => ({
       modules: Object.keys(process.mainModule.constructor._cache).filter(file => file.includes('electron-chrome-extensions')).length,
-      preloads: session.fromPartition('persist:tagent-browser').getPreloadScripts().length,
+      // the browser's own pages (item 1.5) register their preload; the extension library registers none
+      preloads: session.fromPartition('persist:tagent-browser').getPreloadScripts().filter(script => script.id !== 'ta-internal-pages').length,
     }));
     assert.deepEqual(loaded, { modules: 0, preloads: 0 });
     assert.deepEqual(await ui.evaluate(() => window.tagentBrowser.extensions.actions()), []);
@@ -704,7 +705,7 @@ test('Extension support (item E.1): the test extension runs in the real tab and 
     const list = () => ui.evaluate(() => window.tagentBrowser.tabs.list());
     const ext = () => ui.evaluate(() => window.tagentBrowser.extensions.state());
     // The UI windows (our own pages) and their BrowserWindow ids; chrome.windows ids are these.
-    const uiWindows = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter(w => w.webContents.getURL().endsWith('ui-spike/index.html')).map(w => w.id).sort((a, b) => a - b));
+    const uiWindows = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter(w => w.webContents.getURL().endsWith('ui/dist/index.html')).map(w => w.id).sort((a, b) => a - b));
     const popupContents = code => app.evaluate(async ({ webContents }, source) => {
       const found = webContents.getAllWebContents().find(c => c.getURL().includes('/popup.html') && !c.isDestroyed());
       return found ? found.executeJavaScript(source) : '__no_popup__';
@@ -872,7 +873,7 @@ test('Extension support (item E.1): the test extension runs in the real tab and 
     });
 
     // Close the extra windows and leave a window with two tabs: the next start restores them, and the extension must know the restored tabs.
-    await app.evaluate(({ BrowserWindow }) => { const ui2 = BrowserWindow.getAllWindows().filter(w => w.webContents.getURL().endsWith('ui-spike/index.html')).sort((a, b) => a.id - b.id); for (const w of ui2.slice(1)) w.close(); });
+    await app.evaluate(({ BrowserWindow }) => { const ui2 = BrowserWindow.getAllWindows().filter(w => w.webContents.getURL().endsWith('ui/dist/index.html')).sort((a, b) => a.id - b.id); for (const w of ui2.slice(1)) w.close(); });
     await until(uiWindows, ids => ids.length === 1, 'one window left');
     await until(list, s => s.tabs.length >= 2, 'at least two tabs in the window');
     const savedUrls = (await list()).tabs.filter(tab => /^http:/.test(tab.url)).map(tab => tab.url).sort();
@@ -931,5 +932,124 @@ test('Extension support (item E.1): the test extension runs in the real tab and 
     await new Promise(resolve => server.close(resolve));
     fs.rmSync(userData, { recursive: true, force: true });
     fs.rmSync(source, { recursive: true, force: true });
+  }
+});
+
+test('Bookmarks, history and downloads (item 1.5): the star, the pages of the browser, the data requests, a real download', { timeout: 180000 }, async t => {
+  const reason = skipReason();
+  if (reason) { t.skip(reason); return; }
+  const { _electron } = require('playwright');
+  const server = await new Promise(resolve => {
+    const s = http.createServer((req, res) => {
+      if (req.url.startsWith('/file.bin')) { res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-disposition': 'attachment; filename="got.bin"' }); res.end('0123456789'); return; }
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end(`<!doctype html><title>Data page ${req.url}</title><a id="dl" href="/file.bin">file</a><a id="internal" href="tagent-browser://history/">h</a>`);
+    });
+    s.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'ta-browser-data-app-'));
+  const downloadsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ta-browser-dl-'));
+  let app;
+  const launch = () => _electron.launch({
+    executablePath: ELECTRON,
+    args: [APP],
+    env: { ...process.env, TAGENT_BROWSER_USER_DATA: userData, TAGENT_BROWSER_HEADLESS: '1', TAGENT_BROWSER_START_URL: `${base}/one` },
+    timeout: 60000,
+  });
+  try {
+    app = await launch();
+    // The downloads go to a scratch folder instead of the person's Downloads.
+    await app.evaluate(({ app: electronApp }, dir) => electronApp.setPath('downloads', dir), downloadsDir);
+    const ui = await app.firstWindow();
+    const list = () => ui.evaluate(() => window.tagentBrowser.tabs.list());
+    await until(list, s => s.tabs.length === 1 && s.tabs[0].title === `Data page /one`, 'the first page');
+    const contentsOf = prefix => app.evaluate(({ webContents }, wanted) => { const found = webContents.getAllWebContents().find(c => c.getURL().startsWith(wanted)); return found ? found.id : null; }, prefix);
+    const inContents = (prefix, code) => app.evaluate(async ({ webContents }, [wanted, source]) => {
+      const found = webContents.getAllWebContents().find(c => c.getURL().startsWith(wanted));
+      return found ? found.executeJavaScript(source, true) : '__no_contents__';
+    }, [prefix, code]);
+
+    await t.test('history records top-level navigations of web pages, with titles, and the suggestions find them', async () => {
+      const tab = (await list()).tabs[0];
+      await ui.evaluate(([id, url]) => window.tagentBrowser.tabs.navigate(id, url), [tab.id, `${base}/two`]);
+      await until(list, s => s.tabs[0].title === 'Data page /two', 'the second page');
+      const history = await until(() => ui.evaluate(() => window.tagentBrowser.history.query({})), r => r.entries.length >= 2 && r.entries[0].title === 'Data page /two', 'the visits');
+      assert.deepEqual(history.entries.slice(0, 2).map(entry => entry.url), [`${base}/two`, `${base}/one`]);
+      assert.equal((await ui.evaluate(() => window.tagentBrowser.chrome.suggest('/two')))[0].url, `${base}/two`);
+    });
+
+    await t.test('the star adds and removes a bookmark, the bar flag is kept, and bookmarks survive a restart', async () => {
+      const tab = (await list()).tabs[0];
+      assert.deepEqual(await ui.evaluate(url => window.tagentBrowser.bookmarks.state(url), tab.url), { bookmarked: false, id: null });
+      const added = await ui.evaluate(([url, title]) => window.tagentBrowser.bookmarks.toggle(url, title), [`${base}/two`, 'Data page /two']);
+      assert.equal(added.bookmarked, true);
+      assert.deepEqual((await ui.evaluate(() => window.tagentBrowser.bookmarks.bar())).map(item => item.title), ['Data page /two']);
+      // Cmd+Shift+B: the flag goes to the settings file
+      await app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById('toggleBookmarksBar').click());
+      await until(() => ui.evaluate(() => window.tagentBrowser.chrome.state()), s => s.bookmarksBar === true, 'the bar to show');
+      await until(async () => (fs.existsSync(path.join(userData, 'browser-settings.json')) ? JSON.parse(fs.readFileSync(path.join(userData, 'browser-settings.json'), 'utf8')).bookmarksBar : false), flag => flag === true, 'the setting file');
+      assert.equal(JSON.parse(fs.readFileSync(path.join(userData, 'bookmarks.json'), 'utf8')).records.length, 1);
+    });
+
+    await t.test('the pages of the browser load in a tab, get the data groups only there, and a web page cannot reach them', async () => {
+      const opened = await ui.evaluate(() => window.tagentBrowser.tabs.create('tagent-browser://history'));
+      assert.ok(opened);
+      const state = await until(list, s => s.tabs.length === 2 && s.tabs[1].url === 'tagent-browser://history/' && s.tabs[1].title === 'History', 'the History page');
+      const keys = await inContents('tagent-browser://history/', 'Object.keys(window.tagentBrowser).sort().join(",")');
+      assert.equal(keys, 'bookmarks,data,downloads,history');
+      assert.equal(await inContents('tagent-browser://history/', '[typeof require, typeof process, typeof ipcRenderer].join(",")'), 'undefined,undefined,undefined');
+      await until(() => inContents('tagent-browser://history/', 'document.querySelectorAll(".visit").length'), n => n >= 2, 'the visits drawn');
+      // A web page has no bridge, and a link or script on it cannot open an internal page.
+      assert.equal(await inContents(`${base}/two`, 'typeof window.tagentBrowser'), 'undefined');
+      assert.equal(await ui.evaluate(id => window.tagentBrowser.tabs.navigate(id, 'tagent-browser://other'), state.tabs[0].id), null);
+      await ui.evaluate(id => window.tagentBrowser.tabs.activate(id), state.tabs[0].id);
+      await inContents(`${base}/two`, 'document.getElementById("internal").click()');
+      await new Promise(resolve => setTimeout(resolve, 600));
+      assert.equal((await list()).tabs[0].url, `${base}/two`, 'a click on a tagent-browser:// link in a web page goes nowhere');
+      // The internal page is answered by the main process.
+      assert.ok(Array.isArray(await inContents('tagent-browser://history/', 'window.tagentBrowser.bookmarks.bar()')));
+      // The page's CSP (default-src 'none') lets it fetch nothing, not even from its own scheme.
+      assert.equal(await inContents('tagent-browser://history/', 'fetch("tagent-browser://history/main.js").then(r => r.status).catch(() => "blocked")'), 'blocked');
+    });
+
+    await t.test('a download is saved without a dialog, listed, shown on the Downloads page, and survives a restart', async () => {
+      await ui.evaluate(id => window.tagentBrowser.tabs.activate(id), (await list()).tabs[0].id);
+      await inContents(`${base}/two`, 'document.getElementById("dl").click()');
+      const done = await until(() => ui.evaluate(() => window.tagentBrowser.downloads.list()), l => l.length === 1 && l[0].state === 'completed', 'the download to complete');
+      assert.equal(done[0].filename, 'got.bin');
+      assert.equal(fs.readFileSync(path.join(downloadsDir, 'got.bin'), 'utf8'), '0123456789');
+      assert.equal(done[0].receivedBytes, 10);
+      // a second one does not replace the first
+      await inContents(`${base}/two`, 'document.getElementById("dl").click()');
+      await until(() => ui.evaluate(() => window.tagentBrowser.downloads.list()), l => l.length === 2 && l.every(entry => entry.state === 'completed'), 'the second download');
+      assert.ok(fs.existsSync(path.join(downloadsDir, 'got (1).bin')));
+      await ui.evaluate(() => window.tagentBrowser.tabs.create('tagent-browser://downloads'));
+      await until(() => inContents('tagent-browser://downloads/', 'document.querySelectorAll(".download").length'), n => n === 2, 'the Downloads page');
+      // the Downloads menu item switches to that tab
+      await app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById('downloads').click());
+      // no navigation happened by the download
+      assert.equal((await list()).tabs[0].url, `${base}/two`);
+      await ui.evaluate(id => window.tagentBrowser.tabs.activate(id), (await list()).tabs[0].id);
+    });
+
+    await t.test('history, bookmarks and the downloads list come back after a restart; the bar stays', async () => {
+      await app.evaluate(({ app: electronApp }) => electronApp.quit());
+      await app.context().close().catch(() => {});
+      app = await launch();
+      const ui2 = await app.firstWindow();
+      const read = code => ui2.evaluate(code);
+      await until(() => ui2.evaluate(() => window.tagentBrowser.tabs.list()), s => s.tabs.length >= 1, 'the session');
+      assert.equal((await read(() => window.tagentBrowser.bookmarks.bar())).length, 1);
+      assert.equal((await read(() => window.tagentBrowser.chrome.state())).bookmarksBar, true);
+      assert.ok((await read(() => window.tagentBrowser.history.query({}))).entries.length >= 2);
+      assert.equal((await read(() => window.tagentBrowser.downloads.list())).length, 2);
+      // a visit can be removed and the history cleared
+      assert.equal(await read(() => window.tagentBrowser.history.clear('all')) >= 2, true);
+      assert.equal((await read(() => window.tagentBrowser.history.query({}))).entries.length, 0);
+    });
+  } finally {
+    if (app) await app.close().catch(() => {});
+    server.close();
   }
 });

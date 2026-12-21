@@ -80,8 +80,14 @@ Installed engines are checkouts without Go. `npm run build:mesh` (`scripts/mesh/
 
 ## Limits (phase 1)
 
-- Only the engine with the control key (TM1) can be a member; the phone is a member since phase 2. No name resolution inside the mesh. No IPv6. No ICMP to LAN devices. If the VPS or its UDP path is down, the helper keeps retrying (WireGuard handshake), state `starting`.
-- **Live verification status** (2026-12-21, see "HANDOFF" notes): the hub, the firewall, the control key and script, the helper and the engine are built and tested; the end-to-end test over the real network stopped at the first step because UDP 13820 does not reach the VPS from TM1 (a UDP listener on the VPS port saw no packet while TM1 sent 50), most likely because the Tencent Cloud security group opens 13000-14000 for TCP only. Handshake, ping, page, router, SOCKS and throughput are therefore **not verified live**; the 200 Mbps peak of the VPS is the reference to compare against once they are.
+- Only the engine with the control key (TM1) can be a member; the phone is a member since phase 2. No name resolution inside the mesh. No IPv6. No ICMP to LAN devices. A removed member is removed on the hub by hand. If the VPS or its UDP path is down, the helper keeps retrying (WireGuard handshake), state `starting`.
+- **Live verification** (2026-12-21, after the owner opened UDP 13820 in the cloud security group; the first attempt had failed because the group opened 13000-14000 for TCP only). Run on TM1 with the helper from `apps/mesh/dist` and its `helper.json`:
+  - Handshake with the hub in under 8 s; the hub saw the endpoint of the home router's public address.
+  - VPS to `10.8.8.10`: `ping -c 5` 0% loss, rtt 12.1 / 12.4 / 12.9 ms (min/avg/max). VPS to the owner's T-Agent through the member address (`http://10.8.8.10:3000/`): HTTP 302 in 27 ms.
+  - VPS to the home router through the gateway route (`http://192.168.1.1/`): HTTP 200 in 67 ms. `ping 192.168.1.1` from the VPS gets no answer (the known "no ICMP to LAN devices" limit).
+  - TM1 through the SOCKS proxy `127.0.0.1:13831` to the hub: TCP to `10.8.8.1:22` succeeds.
+  - Throughput, 50 MB: hub to TM1 (SSH over the SOCKS proxy) 150 MB in 6.9 s = about 175 Mbit/s (a single 50 MB run: 2.0 s = 200 Mbit/s, the VPS peak); TM1 to hub 4.0 s = about 105 Mbit/s; VPS to TM1's local web server through `10.8.8.10` 13.5 to 14 MB/s = about 108 Mbit/s. The upload figure is the home uplink, not the mesh. The helper used about 90 to 100% of one CPU core at 175 to 200 Mbit/s and 126 MB of memory: at the VPS's 200 Mbit/s peak the userspace stack is close to its limit, so it is a possible bottleneck on faster links but not on this one.
+  - Not a bug, but a limit to know: the hub's firewall input chain drops every new TCP connection from a member to the hub's own address except ports 22, 80 and 443 (the hub is a forwarder, not a server); only members and the LAN behind a member are reachable through the hub.
 
 ## The phone as a member (phase 2)
 

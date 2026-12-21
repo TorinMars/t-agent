@@ -26,7 +26,7 @@ finished app.
   zoom file (pure, injected file system). `main/page-actions.js` — the Electron wiring for find, zoom
   on navigation and the page IPC. Tested by `test/browser-app-menu.test.js`.
 - `main/preload.js` — the strict preload of the UI window: exposes only `window.tagentBrowser.tabs`.
-- `ui-spike/index.html` — a throwaway plain-HTML UI (tab strip, address bar, back/forward/reload).
+- `ui/dist/index.html` — a throwaway plain-HTML UI (tab strip, address bar, back/forward/reload).
   Item 1.4 replaces it with the React + MUI 9 chrome; nothing in `main/` needs to change for that.
 
 ## Running it
@@ -66,6 +66,13 @@ it before running `npm install` (or re-run `node node_modules/electron/install.j
 `apps/browser/node_modules` is its own install, git-ignored like every other `node_modules` of this
 repository; it is not part of the root `npm install`.
 
+## Packaging
+
+`npm run build:browser-app` (at the root of the repository) builds `dist/T-Agent Browser.app`; add `-- --install` to copy it to `~/Applications`.
+It signs with the local certificate "T-Agent Browser Local Signing" when the login keychain has it (made once with
+`node scripts/browser-app-cert.js --create`), ad hoc otherwise, and runs `T-Agent Browser --self-test` (headless, scratch profile). See
+"Packaging status (item 1.7)" in `docs/design/browser-app.md`.
+
 ## Tests
 
 - `test/browser-app-tab-model.test.js` (at the root of the repository): the pure logic, runs
@@ -74,6 +81,7 @@ repository; it is not part of the root `npm install`.
   stack, the session file's round trip and its damaged states).
 - `test/browser-app-extensions.test.js`: the pure parts of extension support (settings, CRX and zip reading, the store, the
   permission policy). Our own test extension is in `test/fixtures/browser-extensions/`; no third-party extension is committed.
+- `test/browser-app-build.test.js`: the packaging script, with injected tools everywhere and one real ad-hoc build on a Mac (an expensive test).
 - `test/browser-app-electron.test.js`: launches the real app headless with Playwright's Electron
   launcher and drives it. An expensive test of `scripts/test-manifest.js`; it needs
   `apps/browser/node_modules/electron` installed and skips itself with a message when that, or a

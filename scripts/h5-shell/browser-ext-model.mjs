@@ -6,12 +6,19 @@ export const pairCodeText = code => (typeof code === 'string' && code.length ===
 // "2026-11-12 10:04" from an ISO time, or '' when there is none.
 export const shortTime = value => (typeof value === 'string' && value.length >= 16 ? value.slice(0, 16).replace('T', ' ') : '');
 
+// The name of a paired browser's kind: the Chrome extension or the T-Agent Browser app (`kind` of GET /api/browser-ext; a row without one is an extension).
+export const kindLabel = browser => (browser && browser.kind === 'app' ? 'T-Agent Browser' : 'Chrome extension');
+
+// The default choice as a radio value and back: 'extension', 'app', or 'newest' for the bridge's own rule (browser_default_v1 null).
+export const defaultChoice = kind => (kind === 'extension' || kind === 'app' ? kind : 'newest');
+export const defaultBody = choice => ({ default: choice === 'extension' || choice === 'app' ? choice : null });
+
 // The line under a paired browser's name: the extension version, the browser, and when it was last seen (or that it is connected now).
 // `t` translates the fixed words.
 export function browserDetail(browser, { t = text => text } = {}) {
   if (!browser) return '';
   const parts = [];
-  if (browser.version) parts.push(`${t('Extension')} ${browser.version}`);
+  if (browser.version) parts.push(`${t(browser.kind === 'app' ? 'Version' : 'Extension')} ${browser.version}`);
   const kind = browser.browser && browser.browser.name;
   if (kind) parts.push(kind);
   if (browser.online) parts.push(t('Connected now'));
@@ -23,7 +30,7 @@ export function browserDetail(browser, { t = text => text } = {}) {
 // The note under a connected browser whose extension is older than the side panel (its hello lists no `session.bind`; `side_panel` of the browser in
 // GET /api/browser-ext), or '' ("Older peers" in docs/design/browser-permissions.md). An offline browser says nothing: its extension is not known.
 export function sidePanelNote(browser, { t = text => text } = {}) {
-  if (!browser || !browser.online || browser.side_panel === true) return '';
+  if (!browser || browser.kind === 'app' || !browser.online || browser.side_panel === true) return ''; // the app has its own panel
   return t('Update the browser extension for the side panel and permissions');
 }
 
@@ -42,5 +49,8 @@ export function normalizeStatus(data) {
     extensionDir: data && typeof data.extension_dir === 'string' ? data.extension_dir : '',
     extensionPresent: Boolean(data && data.extension_present),
     serverUrl: data && typeof data.server_url === 'string' && data.server_url ? data.server_url : '',
+    defaultKind: data && (data.default_kind === 'extension' || data.default_kind === 'app') ? data.default_kind : null,
+    appInstalled: Boolean(data && data.app_installed),
+    appProfileDir: data && typeof data.app_profile_dir === 'string' ? data.app_profile_dir : '',
   };
 }

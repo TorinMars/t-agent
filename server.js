@@ -175,6 +175,8 @@ app.use('/api/tcli', require('./routes/tcli-prototype').createPrototypeRelayRout
 app.use('/api/tcli', require('./routes/tcli-mail').createMailRelayRouter({ getBackend: () => require('./services/mail-home').getMailBackend() }));
 // The VPN log relay (routes/vpn-log.js, `tcli vpn` in a T-Agent terminal): same credential and this-machine rule; reads the log of the main engine.
 app.use('/api/tcli', require('./routes/vpn-log').createVpnLogRelayRouter());
+// The private network's relay (routes/mesh.js, `tcli mesh` in a T-Agent terminal): same credential and this-machine rule.
+app.use('/api/tcli', require('./routes/mesh').createMeshRelayRouter());
 // The crash store relay (routes/android-crashes.js, `tcli crash` in a T-Agent terminal): same credential and this-machine rule; reads the main engine's grouped crashes of the Android app.
 app.use('/api/tcli', require('./routes/android-crashes').createCrashRelayRouter());
 // The Remote ADB relay (routes/remote-adb.js, `tcli adb` in a T-Agent terminal): same credential and this-machine rule; asks the main engine where the phone is.
@@ -332,6 +334,8 @@ app.use('/api/browser-sites', require('./routes/browser-sites').createBrowserSit
 app.use('/api/android-app/skip-rules', require('./routes/android-skip-rules').createAndroidSkipRulesRouter());
 // The subscription of the Android app's VPN: the page's card (routes/vpn.js). The profile route is mounted before the login gate above.
 // The engine proxy's status and switch for the page (docs/design/vpn-engine-proxy.md "The engine proxy"); before the router of /api/vpn below.
+// The private network of this engine (routes/mesh.js, docs/design/private-network.md): its status, settings and ping for the page.
+app.use('/api/mesh', require('./routes/mesh').createMeshRouter());
 app.use('/api/vpn/engine-core', require('./routes/vpn-engine-core').createVpnPageEngineCoreRouter());
 // The VPN log (services/vpn-log.js, "The VPN log" in docs/design/vpn-log.md): read for the page; before the router of /api/vpn.
 app.use('/api/vpn/log', require('./routes/vpn-log').createVpnLogReadRouter());
@@ -922,6 +926,8 @@ server.listen(config.port, config.host, () => {
   require('./services/vpn').getVpn().start();
   // The twin of the phone's VPN core (services/vpn-core.js): removes a twin left by an earlier run; it starts when a phone's VPN polls.
   require('./services/vpn-core').sharedVpnCore().start();
+  // The private network member: runs only while the app Private network is on (services/mesh.js).
+  require('./services/mesh').sharedMesh().start();
   // The English learning data follows the links from here on (services/learn-sync.js).
   if (config.learnSyncEnabled) require('./services/learn-sync').getLearnSync().start();
   // The usage data follows the links from here on (services/ui-events-sync.js).
@@ -1075,5 +1081,5 @@ server.listen(config.port, config.host, () => {
 });
 
 // Do not let a terminal's foreground job (an agent that ignores SIGHUP holds its session lock) become an orphan after the Client exits.
-process.on('exit', () => { try { require('./services/vpn-core').sharedVpnCore().shutdownSync(); } catch { /* the next start kills a twin left behind */ } require('./services/vscode-web').shutdownShared(); usageClock.stop(); const publisher = appInfo.sharedPublisher(); if (publisher) publisher.stop(); terminal.shutdownTerminals(); require('./services/agent-usage').stopShared(); browserBridge.closeAll(); attentionWidget.stop(); macAppRebuild.stop(); attentionMarket.stop(); serviceLinks.stop(); require('./services/task-order').getTaskOrder().stop(); require('./services/settings-sync').getSettingsSync().stop(); if (config.learnSyncEnabled) require('./services/learn-sync').getLearnSync().stop(); if (config.usageSyncEnabled) usageSync().stop(); if (config.usageSyncEnabled) usageTimeSync().stop(); usageDigest.stop(); if (config.attentionCopyEnabled) require('./services/attention-copy').getAttentionCopy().stop(); if (config.mindmapSyncEnabled) require('./services/mindmap-sync').getMindmapSync().stop(); require('./services/attention-main').getAttentionMain().stop(); require('./services/personal-home').getPersonalHome().stop(); require('./services/learn-analysis').stopShared(); require('./services/learn-pick').stopShared(); require('./services/learn-prefill').stopShared(); require('./services/attention-scheduler').sharedScheduler().stop(); });
+process.on('exit', () => { try { require('./services/mesh').sharedMesh().shutdownSync(); } catch { /* the helper ends with its parent's pipes */ } try { require('./services/vpn-core').sharedVpnCore().shutdownSync(); } catch { /* the next start kills a twin left behind */ } require('./services/vscode-web').shutdownShared(); usageClock.stop(); const publisher = appInfo.sharedPublisher(); if (publisher) publisher.stop(); terminal.shutdownTerminals(); require('./services/agent-usage').stopShared(); browserBridge.closeAll(); attentionWidget.stop(); macAppRebuild.stop(); attentionMarket.stop(); serviceLinks.stop(); require('./services/task-order').getTaskOrder().stop(); require('./services/settings-sync').getSettingsSync().stop(); if (config.learnSyncEnabled) require('./services/learn-sync').getLearnSync().stop(); if (config.usageSyncEnabled) usageSync().stop(); if (config.usageSyncEnabled) usageTimeSync().stop(); usageDigest.stop(); if (config.attentionCopyEnabled) require('./services/attention-copy').getAttentionCopy().stop(); if (config.mindmapSyncEnabled) require('./services/mindmap-sync').getMindmapSync().stop(); require('./services/attention-main').getAttentionMain().stop(); require('./services/personal-home').getPersonalHome().stop(); require('./services/learn-analysis').stopShared(); require('./services/learn-pick').stopShared(); require('./services/learn-prefill').stopShared(); require('./services/attention-scheduler').sharedScheduler().stop(); });
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { terminal.markStopping(); process.exit(0); });

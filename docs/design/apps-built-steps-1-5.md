@@ -23,6 +23,7 @@ The registry, `apps-screens.jsx` and `test/apps-registry.test.js` are in; `nav-m
 | `usage-time` | app | none | web | none | no / yes | |
 | `memories` | app | none | web | none | no / yes | |
 | `engine-proxy` | app | lazy (`engine-proxy`) | web | rail top, bar (while pinned) | yes / yes | |
+| `mesh` | app | lazy (`mesh`) | web | rail top, bar (while pinned) | yes / yes | |
 | `music`, `vpn`, `skip-ads`, `floating-ball` | app | native | android | none | no / yes | |
 | `remote-adb` | app | native | android | none (its own screen), off by default | no / yes | tcli group `adb` |
 

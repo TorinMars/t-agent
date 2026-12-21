@@ -1122,6 +1122,9 @@
   // The Engine proxy app (scripts/h5-shell/EngineProxyApp.jsx): the switch of the proxy of the engine the page is open on, a dialog over the page with no target.
   ui.actions.openEngineProxy = () => openApp('engine-proxy');
   ui.actions.closeEngineProxy = () => closeApp('engine-proxy');
+  // The Private network app (scripts/h5-shell/MeshApp.jsx): the same, a dialog over the page with no target.
+  ui.actions.openMesh = () => openApp('mesh');
+  ui.actions.closeMesh = () => closeApp('mesh');
   ui.actions.closePrototypes = () => { closeApp('protos'); ui.set({ protoViewer: false }); };
   // The open viewer closes itself (Prototypes.jsx replaces this while it is mounted: its state is the component's); the back layer of entry.jsx calls it.
   ui.actions.closePrototypeViewer = () => ui.set({ protoViewer: false });

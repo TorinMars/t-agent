@@ -27,9 +27,9 @@ test('the browser the code just paired, and the normalised answer', async () => 
   assert.equal(newlyPaired(['br_a'], [{ browser_id: 'br_a' }, { browser_id: 'br_b', name: 'New' }]).name, 'New');
   assert.equal(newlyPaired(['br_a'], [{ browser_id: 'br_a' }]), null);
   assert.equal(newlyPaired(null, null), null);
-  assert.deepEqual(normalizeStatus(null), { browsers: [], connected: false, extensionDir: '', extensionPresent: false, serverUrl: '' });
+  assert.deepEqual(normalizeStatus(null), { browsers: [], connected: false, extensionDir: '', extensionPresent: false, serverUrl: '', defaultKind: null, appInstalled: false, appProfileDir: '' });
   const status = normalizeStatus({ browsers: [{ browser_id: 'br_a' }, { nope: 1 }], connected: true, extension_dir: '/opt/t/extensions/chrome', extension_present: true, server_url: 'http://127.0.0.1:3000' });
-  assert.deepEqual(status, { browsers: [{ browser_id: 'br_a' }], connected: true, extensionDir: '/opt/t/extensions/chrome', extensionPresent: true, serverUrl: 'http://127.0.0.1:3000' });
+  assert.deepEqual(status, { browsers: [{ browser_id: 'br_a' }], connected: true, extensionDir: '/opt/t/extensions/chrome', extensionPresent: true, serverUrl: 'http://127.0.0.1:3000', defaultKind: null, appInstalled: false, appProfileDir: '' });
 });
 
 test('the note under a connected browser whose extension is older than the side panel', async () => {
@@ -41,4 +41,18 @@ test('the note under a connected browser whose extension is older than the side 
   assert.equal(sidePanelNote({ online: false, side_panel: false }), '', 'an offline browser says nothing');
   assert.equal(sidePanelNote({ online: true, side_panel: false }, { t: value => `[${value}]` }), `[${text}]`);
   assert.equal(sidePanelNote(null), '');
+  assert.equal(sidePanelNote({ kind: 'app', online: true }), '', 'the app needs no extension update');
+});
+
+test('the kind of a browser, the default choice and the app fields of the status (item 2.7)', async () => {
+  const { kindLabel, defaultChoice, defaultBody, browserDetail, normalizeStatus } = await load();
+  assert.equal(kindLabel({ kind: 'app' }), 'T-Agent Browser');
+  assert.equal(kindLabel({ kind: 'extension' }), 'Chrome extension');
+  assert.equal(kindLabel({}), 'Chrome extension', 'a row without a kind is an extension');
+  assert.deepEqual(['extension', 'app', null, 'x'].map(defaultChoice), ['extension', 'app', 'newest', 'newest']);
+  assert.deepEqual(['extension', 'app', 'newest'].map(defaultBody), [{ default: 'extension' }, { default: 'app' }, { default: null }]);
+  assert.equal(browserDetail({ kind: 'app', version: '0.1.0', online: true }), 'Version 0.1.0 · Connected now');
+  const status = normalizeStatus({ browsers: [], default_kind: 'app', app_installed: true, app_profile_dir: '/Users/x/Library/Application Support/T-Agent Browser/Default' });
+  assert.deepEqual([status.defaultKind, status.appInstalled, status.appProfileDir], ['app', true, '/Users/x/Library/Application Support/T-Agent Browser/Default']);
+  assert.equal(normalizeStatus({ default_kind: 'chrome' }).defaultKind, null);
 });

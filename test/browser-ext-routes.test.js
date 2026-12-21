@@ -79,6 +79,8 @@ test('page routes: list with the extension folder and server URL, a pair code, r
     assert.equal(empty.body.extension_dir, EXTENSION_DIR);
     assert.ok(path.isAbsolute(empty.body.extension_dir) && empty.body.extension_dir.endsWith(path.join('extensions', 'chrome')));
     assert.equal(typeof empty.body.extension_present, 'boolean');
+    assert.equal(typeof empty.body.app_installed, 'boolean');
+    assert.equal(empty.body.default_kind, null);
     assert.equal(empty.body.server_url, 'http://127.0.0.1:3000');
     const made = await call(env.base, 'POST', '/api/browser-ext/pair-code');
     assert.match(made.body.code, /^[A-HJ-NP-Z2-9]{8}$/);
@@ -220,4 +222,14 @@ test('the app: pairs by the file or a typed code over HTTP (its Origin or none),
     assert.equal((await call(env.base, 'GET', page)).body.default_kind, 'app');
     assert.deepEqual((await call(env.base, 'PUT', `${page}/default`, { body: { default: null } })).body, { default: null });
   } finally { await env.close(); }
+});
+
+test('appFacts: the app is found in ~/Applications or /Applications on macOS only (item 2.7)', () => {
+  const { appFacts } = require('../routes/browser-ext');
+  const home = '/Users/x';
+  const has = list => path => list.includes(path);
+  assert.deepEqual(appFacts({ home, platform: 'darwin', exists: has([]) }), { app_installed: false, app_profile_dir: '' });
+  assert.deepEqual(appFacts({ home, platform: 'darwin', exists: has(['/Users/x/Applications/T-Agent Browser.app']) }), { app_installed: true, app_profile_dir: '/Users/x/Library/Application Support/T-Agent Browser/Default' });
+  assert.equal(appFacts({ home, platform: 'darwin', exists: has(['/Applications/T-Agent Browser.app']) }).app_installed, true);
+  assert.equal(appFacts({ home, platform: 'linux', exists: () => true }).app_installed, false);
 });

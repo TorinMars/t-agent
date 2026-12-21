@@ -71,9 +71,10 @@ async function openPage(browser, { touch = true, viewport = { width: 390, height
     Object.defineProperty(navigator, 'vibrate', { configurable: true, value: ms => { window.__vibrations.push(ms); return true; } });
     // The clipboard spy: every write the page makes, in order; `refuse` makes the browser say no (as iOS does without a user activation).
     window.copied = [];
+    window.copiedAt = 0; // when the last write happened (see `pastDuplicateWindow` in the test)
     window.refuse = false;
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
-      writeText: text => { if (window.refuse) return Promise.reject(new Error('NotAllowedError')); window.copied.push(text); return Promise.resolve(); },
+      writeText: text => { if (window.refuse) return Promise.reject(new Error('NotAllowedError')); window.copied.push(text); window.copiedAt = Date.now(); return Promise.resolve(); },
       readText: () => Promise.resolve(window.copied.at(-1) || ''),
     } });
     const exec = document.execCommand.bind(document);
@@ -151,6 +152,10 @@ const ROW2 = 'foxtrot golf hotel india juliet';
       };
     });
     const copied = () => page.evaluate(() => window.copied.slice());
+    // The same text from the same terminal within 2 s of the last copy counts as that copy (DUPLICATE_WINDOW_MS in public/js/terminal-clipboard.js, on
+    // purpose: pbcopy's shim and the program's own OSC 52 copy are one copy). A check that copies the same text again waits until that window is over;
+    // without it the second lift is dropped whenever the test runs fast.
+    const pastDuplicateWindow = () => page.waitForFunction(() => Date.now() - window.copiedAt > 2100, null, { timeout: 5000 });
     const notices = () => page.evaluate(() => window.notices.splice(0));
     // A finger glide from `from` to `to` in `steps` moves, `ms` apart (each step more than 6px, so it never counts as still).
     const glide = async (from, to, { steps = 8, ms = 16 } = {}) => {
@@ -897,6 +902,7 @@ const ROW2 = 'foxtrot golf hotel india juliet';
     assert.equal(await page.locator('#h5-mouse-ball').getAttribute('data-mode'), 'page');
     await glide(fingerFor(at(gm, 8, 2)), fingerFor(at(gm, 12, 3)));
     assert.ok((await ui()).selected > 0, 'the page draws its selection again');
+    await pastDuplicateWindow();
     await touch('touchEnd');
     await page.waitForFunction(n => window.copied.length === n + 3, copiesBefore);
     assert.equal((await copied()).at(-1), expected1, 'and the lift copies it');
@@ -966,6 +972,7 @@ const ROW2 = 'foxtrot golf hotel india juliet';
     assert.equal(await page.locator('#h5-mouse-ball').getAttribute('data-mode'), 'page', 'no mouse reporting: the page selects');
     await glide(fingerFor(at(gs, 8, 1)), fingerFor(at(gs, 12, 2)));
     await shot('spring');
+    await pastDuplicateWindow();
     await touch('touchEnd');
     await page.waitForFunction(n => window.copied.length === n + 4, copiesBefore);
     assert.equal((await copied()).at(-1), expected1, 'the same copy in the full-screen program');

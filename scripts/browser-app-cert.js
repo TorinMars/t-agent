@@ -102,7 +102,7 @@ async function createIdentity({
   }
 }
 
-async function main(argv = process.argv.slice(2), { env = process.env, log = message => console.log(message), error = message => console.error(message), run } = {}) {
+async function main(argv = process.argv.slice(2), { env = process.env, log = message => console.log(message), error = message => console.error(message), run, platform = process.platform } = {}) {
   try {
     const known = new Set(['--status', '--create', '--dry-run', '--help', '-h']);
     const unknown = argv.find(arg => !known.has(arg));
@@ -112,7 +112,7 @@ async function main(argv = process.argv.slice(2), { env = process.env, log = mes
       return 0;
     }
     const runner = run || createRunner(env);
-    if (argv.includes('--create')) { await createIdentity({ env, dryRun: argv.includes('--dry-run'), run: runner, log }); return 0; }
+    if (argv.includes('--create')) { await createIdentity({ env, platform, dryRun: argv.includes('--dry-run'), run: runner, log }); return 0; }
     const found = await findIdentity(runner);
     log(found ? `The certificate "${IDENTITY_NAME}" exists (${found.hash}); builds are signed with it.` : `No certificate "${IDENTITY_NAME}": builds are signed ad hoc. Make it once with: node scripts/browser-app-cert.js --create`);
     return 0;

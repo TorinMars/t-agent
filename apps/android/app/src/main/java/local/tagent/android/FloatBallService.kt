@@ -57,6 +57,7 @@ import local.tagent.android.core.LensMark
 import local.tagent.android.core.LensSpec
 import local.tagent.android.core.LineEdge
 import local.tagent.android.core.LineEvent
+import local.tagent.android.core.LineFade
 import local.tagent.android.core.LineLook
 import local.tagent.android.core.LinePlace
 import local.tagent.android.core.LinePlan
@@ -393,9 +394,11 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
     private fun showStatus() {
         val line = view ?: return
         val shown = settings.statusParts
+        val before = edgeParts
         edgeParts = EdgeParts.of(status, shown)
         line.parts = edgeParts
         ball?.parts = edgeParts
+        if (before != edgeParts) wakeLine() // a new state is noticed: full again, then fading 3 s later
         val words = status?.problems(shown).orEmpty().joinToString(". ") { BallStatusWatch.words(this, it) }
         ViewCompat.setStateDescription(line, words.ifEmpty { null })
     }
@@ -425,6 +428,34 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         }
         view = bar
         params = layout
+        wakeLine()
+    }
+
+    /** The time the line was last touched, shown or changed in state ([LineFade]). */
+    private var lineActiveMs = 0L
+
+    private val fadeLine = Runnable { settleLine() }
+
+    /** The line is full at once and its 3 s of rest start again (a touch, a new state, the line shown). */
+    private fun wakeLine() {
+        lineActiveMs = SystemClock.uptimeMillis()
+        settleLine()
+    }
+
+    /** Puts the line at the opacity [LineFade] gives now (the fall is a short fade, the rise at once) and sets the one timer that makes the next fall. */
+    private fun settleLine() {
+        val bar = view ?: return
+        handler.removeCallbacks(fadeLine)
+        val now = SystemClock.uptimeMillis()
+        val out = ball != null
+        val goal = LineFade.target(lineActiveMs, now, touching, out)
+        bar.animate().cancel()
+        if (goal < bar.alpha && goal > 0f && ValueAnimator.areAnimatorsEnabled()) {
+            bar.animate().alpha(goal).setDuration(LineFade.FADE_MS).start()
+        } else {
+            bar.alpha = goal
+        }
+        LineFade.fadeDelayMs(lineActiveMs, now, touching, out)?.let { handler.postDelayed(fadeLine, it) }
     }
 
     private fun removeLine() {
@@ -441,6 +472,8 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         measuring = null
         mouseView?.measure = null
         val bar = view ?: return
+        handler.removeCallbacks(fadeLine)
+        bar.animate().cancel()
         view = null
         params = null
         try {
@@ -620,7 +653,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         ballParams = layout
         ballX = x
         ballY = y
-        view?.alpha = LINE_DIM_ALPHA // the line stays dimmed at its edge as the ball's home
+        settleLine() // the line is not drawn while the ball is out (its window keeps the touch stream)
         if (grow) growBall(drawing)
     }
 
@@ -668,10 +701,10 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
     private fun hideBall() {
         growAnimator?.cancel()
         growAnimator = null
-        view?.alpha = 1f
         val drawing = ball ?: return
         ball = null
         ballParams = null
+        wakeLine()
         try {
             manager?.removeView(drawing)
         } catch (e: Exception) {
@@ -714,6 +747,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
                 animator?.cancel()
                 if (measuring != null) mouseView?.measure = null // no measuring line under a real touch
                 touching = true
+                wakeLine()
                 downY = event.rawY
                 assignment = settings.gestures
                 val now = plan(event.rawX, event.rawY)
@@ -738,6 +772,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
     /** The touch is over: the line takes its place again (the keyboard or a new setting may have changed it meanwhile). */
     private fun touchOver() {
         touching = false
+        wakeLine()
         if (view != null && !busy()) placeLine(animate = true)
         if (measuring?.way != null) drawMeasure() // a long distance being chosen: its line comes back after the touch
     }
@@ -1624,8 +1659,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         const val POP_MS = 120L
         const val POP_FROM = 0.4f
 
-        /** The line is dimmed to this while the ball is out as its home, and the lens window goes this long after the lens has shrunk. */
-        const val LINE_DIM_ALPHA = 0.35f
+        /** The lens window goes this long after the lens has shrunk. */
         const val LENS_LEAVE_MS = 40L
 
         /** The one notice of the migration waits for the service to settle (the line's window and the message's own timing). */

@@ -11,6 +11,9 @@ const frames = require('../lib/remote-adb-frames');
 
 const STATE_KEY = 'remote_adb_v1';
 const DEFAULT_PORTS = Object.freeze({ connect: 15555, pair: 15556 });
+// The port of the phone's adb daemon in TCP mode (`adb tcpip 5555`, "Without Wi-Fi" in docs/design/android-remote-adb.md): the app dials it on the phone's own loopback.
+const DEFAULT_TCP_PORT = 5555;
+const MODES = Object.freeze(['wireless', 'tcp', 'none']);
 const LOOPBACK = '127.0.0.1';
 const HEARTBEAT_MS = 20_000;
 const BUFFER_LIMIT = 1024 * 1024; // the WebSocket's own send buffer above which a stream waits
@@ -21,11 +24,12 @@ const FALLBACK_TRIES = 8;
 function checkPorts(next) {
   if (!frames.validPort(next.connectPort) || !frames.validPort(next.pairPort) || next.connectPort < 1024 || next.pairPort < 1024) throw new TypeError('port');
   if (next.connectPort === next.pairPort) throw new TypeError('port');
+  if (!frames.validPort(next.tcpPort) || next.tcpPort < 1024) throw new TypeError('port');
 }
 
 function createSettings({ db }) {
   function read() {
-    const fallback = { connectPort: DEFAULT_PORTS.connect, pairPort: DEFAULT_PORTS.pair };
+    const fallback = { connectPort: DEFAULT_PORTS.connect, pairPort: DEFAULT_PORTS.pair, tcpPort: DEFAULT_TCP_PORT };
     try {
       const row = db.prepare('SELECT value FROM system_state WHERE key = ?').get(STATE_KEY);
       if (!row) return fallback;
@@ -33,18 +37,19 @@ function createSettings({ db }) {
       return {
         connectPort: frames.validPort(value.connectPort) ? value.connectPort : fallback.connectPort,
         pairPort: frames.validPort(value.pairPort) ? value.pairPort : fallback.pairPort,
+        tcpPort: frames.validPort(value.tcpPort) && value.tcpPort >= 1024 ? value.tcpPort : fallback.tcpPort,
       };
     } catch { return fallback; }
   }
-  // `patch`: { connectPort?, pairPort? }; a port that is the default is stored as nothing.
+  // `patch`: { connectPort?, pairPort?, tcpPort? }; a port that is the default is stored as nothing.
   function write(patch) {
     const next = { ...read(), ...patch };
     checkPorts(next);
-    if (next.connectPort === DEFAULT_PORTS.connect && next.pairPort === DEFAULT_PORTS.pair) {
+    if (next.connectPort === DEFAULT_PORTS.connect && next.pairPort === DEFAULT_PORTS.pair && next.tcpPort === DEFAULT_TCP_PORT) {
       db.prepare('DELETE FROM system_state WHERE key = ?').run(STATE_KEY);
     } else {
       db.prepare(`INSERT INTO system_state (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)
-        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`).run(STATE_KEY, JSON.stringify({ connectPort: next.connectPort, pairPort: next.pairPort }));
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`).run(STATE_KEY, JSON.stringify({ connectPort: next.connectPort, pairPort: next.pairPort, tcpPort: next.tcpPort }));
     }
     return next;
   }
@@ -52,7 +57,7 @@ function createSettings({ db }) {
 }
 
 function memorySettings(initial = {}) {
-  let value = { connectPort: DEFAULT_PORTS.connect, pairPort: DEFAULT_PORTS.pair, ...initial };
+  let value = { connectPort: DEFAULT_PORTS.connect, pairPort: DEFAULT_PORTS.pair, tcpPort: DEFAULT_TCP_PORT, ...initial };
   return { read: () => ({ ...value }), write: patch => { const next = { ...value, ...patch }; checkPorts(next); value = next; return { ...value }; } };
 }
 
@@ -61,11 +66,13 @@ function createRemoteAdb({
   heartbeatMs = HEARTBEAT_MS, setTimer = setTimeout, clearTimer = clearTimeout, now = Date.now,
 } = {}) {
   const events = new EventEmitter();
-  let phone = null; // { ws, device, connectedAt, connectPort, pairPort, streams, nextId, timer, alive }
+  let phone = null; // { ws, device, connectedAt, connectPort, pairPort, mode, streams, nextId, timer, alive }
   const listeners = { connect: null, pair: null }; // { server, port }
   let starting = null;
 
   const phonePorts = () => ({ connect: phone ? phone.connectPort : null, pair: phone ? phone.pairPort : null });
+  // The phone's mode: what it said, else (an app of 2.276.0 says nothing) from the connect port it has.
+  const phoneMode = () => (!phone ? 'none' : phone.mode || (phone.connectPort !== null ? 'wireless' : 'none'));
   const countStreams = () => (phone ? phone.streams.size : 0);
 
   function status() {
@@ -74,13 +81,13 @@ function createRemoteAdb({
       online: Boolean(phone), device: phone ? phone.device : null, connected_at: phone ? new Date(phone.connectedAt).toISOString() : null,
       host, connect_port: mine.connect, pair_port: mine.pair,
       wanted: settings.read(),
-      phone: { connect_port: phonePorts().connect, pair_port: phonePorts().pair },
+      phone: { connect_port: phonePorts().connect, pair_port: phonePorts().pair, mode: phoneMode() },
       connections: countStreams(),
     };
   }
   function changed() {
     events.emit('change', status());
-    if (phone) sendText({ type: 'state', connect_port: listeners.connect ? listeners.connect.port : null, pair_port: listeners.pair ? listeners.pair.port : null, connections: countStreams() });
+    if (phone) sendText({ type: 'state', tcp_port: settings.read().tcpPort, connect_port: listeners.connect ? listeners.connect.port : null, pair_port: listeners.pair ? listeners.pair.port : null, connections: countStreams() });
   }
 
   function sendText(object) {
@@ -231,9 +238,9 @@ function createRemoteAdb({
   // `ws`: the phone's WebSocket (a `ws` socket; the tests use a fake with the same members).
   function attachPhone(ws, { device = '' } = {}) {
     if (phone) detach(phone, 4000, 'replaced');
-    const owner = { ws, device: String(device || '').slice(0, 64), connectedAt: now(), connectPort: null, pairPort: null, streams: new Map(), nextId: 0, timer: null, alive: true };
+    const owner = { ws, device: String(device || '').slice(0, 64), connectedAt: now(), connectPort: null, pairPort: null, mode: null, streams: new Map(), nextId: 0, timer: null, alive: true };
     phone = owner;
-    sendText({ type: 'hello', v: 1, window: frames.WINDOW, host });
+    sendText({ type: 'hello', v: 1, window: frames.WINDOW, host, tcp_port: settings.read().tcpPort });
     ws.on('message', (message, isBinary) => {
       if (phone !== owner) return;
       owner.alive = true;
@@ -271,6 +278,7 @@ function createRemoteAdb({
       const lost = [];
       if (connect !== owner.connectPort) lost.push('connect');
       if (pair !== owner.pairPort) lost.push('pair');
+      owner.mode = MODES.includes(message.mode) ? message.mode : null;
       owner.connectPort = connect;
       owner.pairPort = pair;
       // A stream of a port that changed or went away is over: the phone's adb daemon moved or stopped.
@@ -305,4 +313,4 @@ function sharedRemoteAdb() {
   return shared;
 }
 
-module.exports = { createRemoteAdb, createSettings, memorySettings, sharedRemoteAdb, STATE_KEY, DEFAULT_PORTS, LOOPBACK };
+module.exports = { createRemoteAdb, createSettings, memorySettings, sharedRemoteAdb, STATE_KEY, DEFAULT_PORTS, DEFAULT_TCP_PORT, MODES, LOOPBACK };

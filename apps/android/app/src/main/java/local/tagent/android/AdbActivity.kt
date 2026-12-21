@@ -7,6 +7,7 @@ import android.text.format.DateUtils
 import android.widget.Toast
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import local.tagent.android.core.AdbAutoOff
+import local.tagent.android.core.AdbMode
 import local.tagent.android.core.AdbRemote
 
 /**
@@ -68,6 +69,15 @@ class AdbActivity : SettingsScreen() {
         actionRow(getString(R.string.adb_open_developer), null, R.string.adb_open) {
             startSettings(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
         }
+        row(
+            getString(R.string.adb_mode),
+            when {
+                !on -> getString(R.string.adb_debugging_idle)
+                ports.mode == AdbMode.TCP -> getString(R.string.adb_mode_tcp, ports.tcp)
+                ports.mode == AdbMode.WIRELESS -> getString(R.string.adb_mode_wireless, ports.connect)
+                else -> getString(R.string.adb_mode_none)
+            },
+        )
         row(getString(R.string.adb_pairing), if (on && ports.pair != null) getString(R.string.adb_pairing_open, ports.pair) else getString(R.string.adb_pairing_closed))
         val name = engine?.name ?: getString(R.string.app_name)
         row(
@@ -95,6 +105,10 @@ class AdbActivity : SettingsScreen() {
         val connect = if (connected && state.connectPort != null) getString(R.string.adb_cmd_connect, host, state.connectPort) else null
         commandRow(R.string.adb_cmd_pair_title, pair)
         commandRow(R.string.adb_cmd_connect_title, connect)
+
+        section(R.string.adb_section_no_wifi)
+        note(getString(R.string.adb_no_wifi_note))
+        commandRow(R.string.adb_cmd_tcpip_title, getString(R.string.adb_cmd_tcpip))
     }
 
     private fun commandRow(title: Int, command: String?) {

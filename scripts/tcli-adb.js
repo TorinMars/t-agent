@@ -25,6 +25,17 @@ Usage: tcli adb <command>
         debugging > Pair device with pairing code (do it once
         for each computer; the pairing port exists only while
         that dialog is open)
+  tcpip [port]
+        keep adb reachable when the phone has no Wi-Fi (only
+        mobile data). Run it once while the phone is connected
+        over Wi-Fi with Wireless debugging on (and connected
+        with tcli adb connect): it runs "adb tcpip <port>" on
+        the phone (default 5555, set in the Remote ADB settings
+        of the engine), waits until the phone reports TCP mode,
+        and connects again. It then works on mobile data until
+        the phone restarts. The phone may ask "Allow USB
+        debugging?": tick "Always allow". Pairing is not needed
+        in this mode, and Wireless debugging goes away.
   stop
         stop the forwarder of this engine (the main engine has
         none) and run nothing else
@@ -40,7 +51,10 @@ says what the user must do on the phone), 2 not in a T-Agent
 terminal, 4 server, network or adb failed.
 `;
 
-function createAdbGroup({ parseArgs, callJson, usage, EXIT, CliError, run = execFile }) {
+function createAdbGroup({
+  parseArgs, callJson, usage, EXIT, CliError, run = execFile,
+  sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), tcpWaitMs = 20_000, tcpPollMs = 1_000,
+}) {
   const adbProgram = env => env.ADB || 'adb';
 
   function runAdb(ctx, args) {
@@ -74,7 +88,10 @@ function createAdbGroup({ parseArgs, callJson, usage, EXIT, CliError, run = exec
     const lines = [];
     lines.push(status.online ? `The phone is connected${status.device ? ` (${status.device})` : ''}.` : 'The phone is not connected. Turn on Remote ADB in the T-Agent app on the phone.');
     if (status.online) {
-      lines.push(`Wireless debugging: ${status.phone.connect_port ? `on, port ${status.phone.connect_port}` : 'not found (turn it on in Developer options)'}`);
+      const mode = status.mode || (status.phone.connect_port ? 'wireless' : 'none');
+      if (mode === 'tcp') lines.push(`Mode: TCP (adb tcpip, port ${status.phone.connect_port}): works without Wi-Fi until the phone restarts.`);
+      else if (mode === 'wireless') lines.push(`Mode: Wireless debugging, port ${status.phone.connect_port}. For use without Wi-Fi run: tcli adb tcpip`);
+      else lines.push('Mode: none (turn on Wireless debugging in Developer options, or run adb tcpip once)');
       lines.push(`Pairing: ${status.phone.pair_port ? `the phone shows a pairing code (port ${status.phone.pair_port})` : 'no pairing dialog is open on the phone'}`);
       lines.push(`Active adb connections: ${status.connections}`);
     }
@@ -100,6 +117,43 @@ function createAdbGroup({ parseArgs, callJson, usage, EXIT, CliError, run = exec
     return EXIT.ok;
   }
 
+  // "Without Wi-Fi" in docs/design/android-remote-adb.md: switch the phone's adb daemon to TCP mode through the connection that exists now.
+  async function tcpipCommand(ctx, argv) {
+    const { positional } = parseArgs(argv, {});
+    if (positional.length > 1 || (positional.length === 1 && !/^\d{4,5}$/.test(positional[0]))) throw usage('Usage: tcli adb tcpip [port]');
+    const first = await callJson(ctx.relay(), 'GET', '/adb/status');
+    const wantedPort = (first.wanted && first.wanted.tcp_port) || 5555;
+    const port = positional.length ? Number(positional[0]) : wantedPort;
+    if (port < 1024 || port > 65535) throw usage('The port is a number from 1024 to 65535');
+    if (port !== wantedPort) throw usage(`The phone looks for TCP mode on port ${wantedPort}: change it in the Remote ADB settings of the engine first, or leave the port out`);
+    if (!first.online) throw new CliError('The phone is not connected. Turn on Remote ADB in the T-Agent app on the phone.', EXIT.usage);
+    const mode = first.mode || (first.phone && first.phone.connect_port ? 'wireless' : 'none');
+    if (mode === 'none') throw new CliError('The phone has no adb to switch: turn on Wireless debugging in Developer options and run tcli adb connect first.', EXIT.usage);
+    const before = await endpoint(ctx, 'connect');
+    const serial = `${before.host}:${before.port}`;
+    if (mode === 'tcp') {
+      ctx.out(`The phone is in TCP mode already (port ${first.phone.connect_port}).`);
+    } else {
+      await runAdb(ctx, ['-s', serial, 'tcpip', String(port)]).catch(error => {
+        if (error instanceof CliError && error.exit === EXIT.server) throw new CliError(`${error.message}\nIs the phone connected? Run tcli adb connect first.`, EXIT.server);
+        throw error;
+      });
+      let reached = false;
+      for (let waited = 0; waited <= tcpWaitMs; waited += tcpPollMs) {
+        if (waited) await sleep(tcpPollMs);
+        let now = null;
+        try { now = await callJson(ctx.relay(), 'GET', '/adb/status'); } catch { now = null; }
+        if (now && now.online && now.mode === 'tcp') { reached = true; break; }
+      }
+      if (!reached) throw new CliError(`The phone did not switch to TCP mode within ${Math.round(tcpWaitMs / 1000)} seconds. Keep Remote ADB on in the T-Agent app and try again.`, EXIT.server);
+    }
+    const after = await endpoint(ctx, 'connect');
+    await runAdb(ctx, ['disconnect', serial]).catch(() => {});
+    await runAdb(ctx, ['connect', `${after.host}:${after.port}`]);
+    ctx.out('The phone is in TCP mode: adb works without Wi-Fi now, until the phone restarts.\nThe phone may ask "Allow USB debugging?": tick "Always allow" and tap Allow.');
+    return EXIT.ok;
+  }
+
   async function stopCommand(ctx, argv) {
     const { positional } = parseArgs(argv, {});
     if (positional.length) throw usage('Usage: tcli adb stop');
@@ -108,7 +162,7 @@ function createAdbGroup({ parseArgs, callJson, usage, EXIT, CliError, run = exec
     return EXIT.ok;
   }
 
-  const COMMANDS = { status: statusCommand, connect: connectCommand, pair: pairCommand, stop: stopCommand };
+  const COMMANDS = { status: statusCommand, connect: connectCommand, pair: pairCommand, tcpip: tcpipCommand, stop: stopCommand };
   async function runGroup(commandName, rest, ctx) {
     if (rest.includes('--help') || rest.includes('-h')) { ctx.stdout.write(HELP); return EXIT.ok; }
     if (!Object.prototype.hasOwnProperty.call(COMMANDS, commandName)) throw usage(`Unknown command "adb ${commandName}"; see tcli adb help`);

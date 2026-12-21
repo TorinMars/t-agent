@@ -892,6 +892,13 @@
     <string name="adb_cmd_pair_title">配对（每台电脑一次）</string>
     <string name="adb_cmd_connect_title">连接</string>
     <string name="adb_cmd_waiting">手机连接到引擎后显示。</string>
+    <string name="adb_mode">模式</string>
+    <string name="adb_mode_wireless">无线调试（需要 Wi-Fi），端口 %1$d</string>
+    <string name="adb_mode_tcp">TCP 模式（没有 Wi-Fi 也能用），端口 %1$d</string>
+    <string name="adb_mode_none">不可用</string>
+    <string name="adb_section_no_wifi">没有 Wi-Fi 时</string>
+    <string name="adb_no_wifi_note">关闭 Wi-Fi 后，无线调试会停止。要让 adb 在移动数据下继续可用，请在这台手机连着 Wi-Fi 时，在电脑上运行一次 tcli adb tcpip。之后 adb 在移动数据下一直可用，直到手机重启。第一次连接时，手机会询问是否允许这台电脑：请勾选“始终允许”。点按命令可复制。</string>
+    <string name="adb_cmd_tcpip_title">切换到 TCP 模式（连着 Wi-Fi 时做一次）</string>
     <string name="adb_notification_title">远程 ADB</string>
     <string name="adb_notification_on">正在把 adb 转发给引擎</string>
     <string name="notify_with_adb_on">远程 ADB 已开启</string>

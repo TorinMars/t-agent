@@ -26,7 +26,7 @@ finished app.
   zoom file (pure, injected file system). `main/page-actions.js` — the Electron wiring for find, zoom
   on navigation and the page IPC. Tested by `test/browser-app-menu.test.js`.
 - `main/preload.js` — the strict preload of the UI window: exposes only `window.tagentBrowser.tabs`.
-- `ui-spike/index.html` — a throwaway plain-HTML UI (tab strip, address bar, back/forward/reload).
+- `ui/dist/index.html` — a throwaway plain-HTML UI (tab strip, address bar, back/forward/reload).
   Item 1.4 replaces it with the React + MUI 9 chrome; nothing in `main/` needs to change for that.
 
 ## Running it

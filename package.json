@@ -16,6 +16,7 @@
     "test:changed": "node scripts/run-tests.js --changed",
     "release": "node scripts/release.js",
     "vendor": "node scripts/fetch-vendor.js",
+    "build:browser-ui": "node scripts/build-browser-ui.js",
     "build:markdown": "esbuild scripts/markdown-view-entry.js --bundle --minify --format=iife --global-name=MarkdownView --outfile=public/js/markdown-view.js",
     "build:h5-shell": "node scripts/build-page-bundles.js",
     "build:mac-app": "node scripts/build-mac-app.js",

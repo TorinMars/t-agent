@@ -292,6 +292,7 @@ module.exports = {
       sources: [H + 'list-motion.mjs', H + 'list-motion-plan.mjs'],
       tests: ['scripts/test-h5-motion-browser.cjs', 'scripts/test-h5-task-*-browser.cjs', 'scripts/test-h5-recent-tab-browser.cjs', 'scripts/test-h5-attention-browser.cjs', 'scripts/test-h5-sessions-*-browser.cjs'],
     },
+    { name: 'browser-app-ui', sources: ['apps/browser/ui/**', 'scripts/build-browser-ui.js'], tests: ['scripts/test-browser-ui-browser.cjs'] },
     { name: 'misc-pages', sources: ['routes/system.js', 'lib/update-*.js'], tests: ['scripts/test-h5-phase2-browser.cjs', 'scripts/test-h5-phase3-browser.cjs'] },
     // Agent backends (docs/design/agent-backends.md). The base branch lists the one page source it adds; the packages extend this block (package A: all planned files).
     {

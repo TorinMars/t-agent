@@ -6,7 +6,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 const EVENT_CHANNEL = 'tabs:event';
 const EVENT_NAMES = ['created', 'closed', 'activated', 'title', 'url', 'loading', 'favicon', 'moved'];
 const COMMAND_CHANNEL = 'page:command';
-const COMMAND_NAMES = ['focusAddress', 'openFind', 'found'];
+const COMMAND_NAMES = ['focusAddress', 'openFind', 'found', 'zoom', 'bookmarksBar'];
 
 const EXTENSION_EVENT_CHANNEL = 'extensions:event';
 const EXTENSION_EVENT_NAMES = ['actions', 'changed'];
@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld('tagentBrowser', Object.freeze({
     back: id => ipcRenderer.invoke('tabs:back', ids(id)),
     forward: id => ipcRenderer.invoke('tabs:forward', ids(id)),
     reload: id => ipcRenderer.invoke('tabs:reload', ids(id)),
+    stop: id => ipcRenderer.invoke('tabs:stop', ids(id)),
     list: () => ipcRenderer.invoke('tabs:list'),
     move: (id, index) => ipcRenderer.invoke('tabs:move', ids(id), Number.isInteger(index) ? index : 0),
     detach: (id, point) => ipcRenderer.invoke('tabs:detach', ids(id), point && typeof point === 'object' && Number.isInteger(point.x) && Number.isInteger(point.y) ? { x: point.x, y: point.y } : null),
@@ -43,12 +44,18 @@ contextBridge.exposeInMainWorld('tagentBrowser', Object.freeze({
       findNext: Boolean(options && options.findNext),
     }),
     stopFind: () => ipcRenderer.invoke('page:stopFind'),
+    zoom: () => ipcRenderer.invoke('page:zoom'),
+    resetZoom: () => ipcRenderer.invoke('page:reset-zoom'),
     on(name, callback) {
       if (!COMMAND_NAMES.includes(name) || typeof callback !== 'function') throw new Error(`Unknown page command: ${String(name)}`);
       const listener = (_event, message) => { if (message && message.name === name) callback(message.payload); };
       ipcRenderer.on(COMMAND_CHANNEL, listener);
       return () => { ipcRenderer.removeListener(COMMAND_CHANNEL, listener); };
     },
+  }),
+  // The chrome UI's own state (item 1.4).
+  chrome: Object.freeze({
+    state: () => ipcRenderer.invoke('chrome:state'),
   }),
   // Chrome extension support (item E.1): the toolbar buttons and the Extensions page. The main process answers only our own pages.
   extensions: Object.freeze({

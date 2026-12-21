@@ -13,7 +13,7 @@ const ACTIONS = Object.freeze([
   'newTab', 'newWindow', 'reopenClosed', 'openLocation', 'closeTab', 'closeWindow', 'print',
   'openSettings', 'find', 'findNext', 'findPrevious',
   'reload', 'forceReload', 'stop', 'actualSize', 'zoomIn', 'zoomOut', 'devTools',
-  'back', 'forward', 'home', 'bookmarkThisPage',
+  'back', 'forward', 'home', 'bookmarkThisPage', 'toggleBookmarksBar',
   'selectNextTab', 'selectPreviousTab', 'selectTab', 'selectLastTab', 'openExtensions', 'help',
 ]);
 
@@ -105,6 +105,7 @@ function buildTemplate({ appName = 'T-Agent Browser' } = {}) {
     {
       id: 'bookmarks', label: 'Bookmarks', submenu: [
         { id: 'bookmarkThisPage', label: 'Bookmark This Page', accelerator: 'CmdOrCtrl+D', action: 'bookmarkThisPage' }, // does nothing until item 1.5
+        { id: 'toggleBookmarksBar', label: 'Show Bookmarks Bar', accelerator: 'CmdOrCtrl+Shift+B', action: 'toggleBookmarksBar' }, // item 1.4; the window manager replaces the handler
       ],
     },
     {
@@ -166,10 +167,12 @@ function createDispatcher({ current, zoom, openWindow = () => {}, handlers = {} 
     contents.setZoomFactor(percent / 100);
     return percent;
   }
-  const zoomBy = direction => onTab(contents => {
+  const zoomBy = direction => onTab((contents, shell) => {
     const host = hostOf(contents.getURL());
     if (!host) return undefined; // about:blank and the like have no site to remember a level for
-    return applyZoom(contents, direction === 0 ? zoom.reset(host) : zoom.step(host, direction));
+    const percent = applyZoom(contents, direction === 0 ? zoom.reset(host) : zoom.step(host, direction));
+    shell.send('zoom', { percent }); // the UI's zoom indicator (item 1.4)
+    return percent;
   });
 
   const activeId = shell => shell.tabs.list().activeId;
@@ -220,6 +223,7 @@ function createDispatcher({ current, zoom, openWindow = () => {}, handlers = {} 
     forward: onWindow(shell => shell.tabs.forward(activeId(shell))),
     home: onWindow(shell => shell.tabs.navigate(activeId(shell), 'about:blank')), // a placeholder start page
     bookmarkThisPage: () => {}, // does nothing until item 1.5 (bookmarks)
+    toggleBookmarksBar: () => {}, // replaced by the window manager (window.js) through `handlers`
 
     selectNextTab: selectRelative(1),
     selectPreviousTab: selectRelative(-1),
@@ -252,6 +256,15 @@ function createDispatcher({ current, zoom, openWindow = () => {}, handlers = {} 
       contents.stopFindInPage('clearSelection');
       contents.focus();
       return true;
+    },
+    // Item 1.4: the zoom indicator of the UI.
+    zoomPercent(shell) {
+      const contents = shell.contents();
+      return contents ? Math.round(contents.getZoomFactor() * 100) : DEFAULT_ZOOM;
+    },
+    resetZoom(shell) {
+      table.actualSize();
+      return this.zoomPercent(shell);
     },
     DEFAULT_ZOOM,
   };

@@ -66,6 +66,15 @@ function extraInfo() {
   return { LSApplicationCategoryType: CATEGORY, ...defaultBrowserPlistKeys() };
 }
 
+// Item 2.2: the bridge commands load the shared modules of lib/browser-shared (ES modules, outside apps/browser). The packager copies only the
+// app folder, so a hook puts them into the package as <app>/shared/ (main/bridge-commands.js looks there first).
+function copySharedHook(root) {
+  return async ({ buildPath }) => {
+    const from = path.join(root, 'lib', 'browser-shared');
+    if (fs.existsSync(from)) fs.cpSync(from, path.join(buildPath, 'shared'), { recursive: true });
+  };
+}
+
 const archOf = arch => (arch === 'x86_64' ? 'x64' : arch);
 
 function parseArgs(argv) {
@@ -234,7 +243,7 @@ async function buildApp({
         // The checksums of the installed `electron` package (checksums.json) let @electron/get take the zip from its cache without asking GitHub
         // for the SHASUMS file; the download itself (not cached yet) needs ELECTRON_GET_USE_PROXY=1 behind a proxy (apps/browser/README.md).
         download: electronChecksums(appDir),
-        ...(helper ? { extraResource: [helper] } : {}), asar: true, prune: true, overwrite: true, ignore: IGNORE, quiet: true, osxSign: false,
+        ...(helper ? { extraResource: [helper] } : {}), asar: true, prune: true, overwrite: true, ignore: IGNORE, quiet: true, osxSign: false, afterCopy: [copySharedHook(root)],
       });
     } catch (error) { throw new BuildError(`Packaging failed: ${error && error.message ? error.message : error}`); }
     const packaged = (outputs || []).map(folder => path.join(folder, `${APP_NAME}.app`)).find(candidate => fs.existsSync(path.join(candidate, 'Contents', 'Info.plist')));

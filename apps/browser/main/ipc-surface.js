@@ -34,6 +34,7 @@ const EVENTS = Object.freeze({
   loading: 'loading',      // { id, loading }
   favicon: 'favicon',      // { id, favicon }   a URL, or null
   moved: 'moved',          // { id, index }     the tab was reordered inside this window (also sent to the UI that did it)
+  agent: 'agent',          // { id, agent }     item 2.2: an agent session is working in the tab (true) or has stopped (false); the strip marks the tab
 });
 
 // Page tools (item 1.3): the find bar's requests, and what the menu tells the UI to do (focus the address field, show the find bar, the matches).

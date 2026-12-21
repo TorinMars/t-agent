@@ -70,7 +70,7 @@ item (`acceleratorWorksWhenHidden`).
 
 | Menu | Items (accelerator) |
 | --- | --- |
-| T-Agent Browser | About, Settings... (Cmd+, a placeholder), Services, Hide, Hide Others, Show All, Quit |
+| T-Agent Browser | About, Settings... (Cmd+, a placeholder), Make T-Agent Browser the Default Browser... (item 1.6), Services, Hide, Hide Others, Show All, Quit |
 | File | New Tab (Cmd+T), New Window (Cmd+N), Reopen Closed Tab (Cmd+Shift+T), Open Location (Cmd+L), Close Tab (Cmd+W), Close Window (Cmd+Shift+W), Print (Cmd+P) |
 | Edit | Undo, Redo, Cut, Copy, Paste, Paste and Match Style, Delete, Select All (roles); Find (Cmd+F), Find Next (Cmd+G), Find Previous (Cmd+Shift+G); Speech (roles). macOS adds Start Dictation and Emoji & Symbols itself |
 | View | Reload (Cmd+R), Force Reload (Cmd+Shift+R), Stop (Cmd+.), Actual Size (Cmd+0), Zoom In (Cmd+= and Cmd+Plus), Zoom Out (Cmd+-), Enter Full Screen (Ctrl+Cmd+F, role `togglefullscreen`), Developer Tools (Alt+Cmd+I, the page's, detached) |

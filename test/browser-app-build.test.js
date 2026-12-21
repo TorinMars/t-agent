@@ -16,7 +16,7 @@ const build = require('../scripts/build-browser-app');
 const cert = require('../scripts/browser-app-cert');
 const { ICON_FILES, encodePng, render } = require('../scripts/browser-app/make-icon');
 
-const { buildApp, installApp, main, parseArgs, chooseSigning, extraInfo, BUNDLE_ID, IGNORE } = build;
+const { buildApp, installApp, main, parseArgs, chooseSigning, extraInfo, defaultBrowserPlistKeys, BUNDLE_ID, IGNORE } = build;
 const ROOT = path.join(__dirname, '..');
 const HASH = 'A'.repeat(40);
 
@@ -29,10 +29,22 @@ if (argv[0] === '--self-test' && !process.env.FAKE_SELF_TEST_FAIL) { console.log
 if (argv[0] === '--self-test') { console.log('T-Agent Browser self-test: FAILED, no window'); process.exit(1); }
 process.exit(9);
 `;
+const FAKE_HELPER = `
+const argv = process.argv.slice(2);
+require('fs').appendFileSync(process.env.FAKE_LOG, JSON.stringify({ tool: 'helper', argv }) + '\\n');
+if (argv[0] === '--self-test' && !process.env.FAKE_HELPER_FAIL) { console.log('set-default-browser self-test: ok'); process.exit(0); }
+if (argv[0] === '--self-test') { console.log('set-default-browser self-test: FAILED'); process.exit(1); }
+process.exit(9);
+`;
 const FAKES = {
+  'xcode-select': `${RECORD} if (process.env.FAKE_NO_TOOLS) process.exit(2); console.log('/Library/Developer/CommandLineTools');`,
+  xcrun: `${RECORD} if (argv.includes('--show-sdk-path')) console.log('/fake/MacOSX.sdk'); else console.log(path.join(path.dirname(process.argv[1]), 'swiftc'));`,
+  swiftc: `${RECORD} const out = argv[argv.indexOf('-o') + 1];
+if (process.env.FAKE_SWIFT_FAIL) { console.error('set-default-browser.swift:1:1: error: boom'); process.exit(1); }
+fs.writeFileSync(out, '#!${process.execPath}\\n' + ${JSON.stringify(FAKE_HELPER)}); fs.chmodSync(out, 0o755);`,
   security: `${RECORD} if (process.env.FAKE_IDENTITY) console.log('  1) ${HASH} "' + process.env.FAKE_IDENTITY + '"\\n     1 valid identities found'); else console.log('     0 valid identities found');`,
   codesign: `${RECORD} if (argv[0] === '--verify' && process.env.FAKE_VERIFY_FAIL) { console.error(argv[argv.length - 1] + ': invalid signature'); process.exit(1); }
-if (argv[0] === '--force') { const dir = path.join(argv[argv.length - 1], 'Contents', '_CodeSignature'); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'CodeResources'), 'sealed'); }`,
+if (argv[0] === '--force' && argv[argv.length - 1].endsWith('.app')) { const dir = path.join(argv[argv.length - 1], 'Contents', '_CodeSignature'); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'CodeResources'), 'sealed'); }`,
   plutil: `${RECORD} if (argv[0] === '-lint') console.log(argv[1] + ': OK'); else if (argv[0] === '-extract') { const m = fs.readFileSync(argv[argv.length - 1], 'utf8').match(/CFBundleIdentifier=(\\S+)/); if (!m) process.exit(1); console.log(m[1]); }`,
   iconutil: `${RECORD} const set = argv[2]; if (fs.readdirSync(set).length !== 10) { console.error('Failed to generate ICNS.'); process.exit(1); } fs.writeFileSync(argv[argv.length - 1], 'icns');`,
   lipo: `${RECORD} console.log(process.env.FAKE_ARCHS || 'arm64');`,
@@ -51,6 +63,8 @@ function fixture({ version = '9.8.7' } = {}) {
   fs.writeFileSync(path.join(root, 'VERSION.json'), JSON.stringify({ app_version: version, api_version: 1 }));
   fs.writeFileSync(path.join(appDir, 'package.json'), JSON.stringify({ name: 't-agent-browser', main: 'main/index.js' }));
   fs.writeFileSync(path.join(appDir, 'main', 'index.js'), '');
+  fs.mkdirSync(path.join(appDir, 'mac'));
+  fs.writeFileSync(path.join(appDir, 'mac', 'set-default-browser.swift'), '// helper\n');
   for (const [name, body] of Object.entries(FAKES)) {
     fs.writeFileSync(path.join(fakes, name), `#!${process.execPath}\n${body}\n`);
     fs.chmodSync(path.join(fakes, name), 0o755);
@@ -75,6 +89,7 @@ function fixture({ version = '9.8.7' } = {}) {
   const logs = [];
   const options = (extra = {}) => ({
     root, appDir, env, tmpDir: tmp, platform: 'darwin', hostArch: 'arm64', arch: 'arm64', pid: 4242, packager, electronVersion: '45.8.2',
+    xcodeSelect: path.join(fakes, 'xcode-select'), xcrun: path.join(fakes, 'xcrun'),
     log: line => logs.push(line), ...extra, env: { ...env, ...(extra.env || {}) },
   });
   const calls = () => fs.readFileSync(logFile, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line));
@@ -96,7 +111,9 @@ test('a build packages, signs ad hoc without the certificate, checks, self-tests
     assert.equal(pack.asar, true);
     assert.equal(pack.prune, true);
     assert.match(pack.icon, /ta-browser-app-[^/]+\/AppIcon\.icns$/);
-    assert.deepEqual(pack.extendInfo, { LSApplicationCategoryType: 'public.app-category.productivity' }, 'no URL scheme or document keys before item 1.6');
+    assert.deepEqual(pack.extendInfo, { LSApplicationCategoryType: 'public.app-category.productivity', ...defaultBrowserPlistKeys() });
+    assert.equal(pack.extraResource.length, 1, 'the default-browser helper goes into Resources');
+    assert.match(pack.extraResource[0], /ta-browser-app-[^/]+\/set-default-browser$/);
     assert.ok(IGNORE.some(re => re.test('/spikes/extensions/x.js')) && IGNORE.some(re => re.test('/README.md')) && !IGNORE.some(re => re.test('/main/index.js')) && !IGNORE.some(re => re.test('/ui/index.html')));
 
     const calls = fx.calls();
@@ -105,6 +122,7 @@ test('a build packages, signs ad hoc without the certificate, checks, self-tests
     const iconutil = calls.find(call => call.tool === 'iconutil');
     assert.deepEqual([iconutil.argv[0], iconutil.argv[1], path.basename(iconutil.argv[2]), iconutil.argv[3], path.basename(iconutil.argv[4])], ['-c', 'icns', 'AppIcon.iconset', '-o', 'AppIcon.icns']);
     assert.deepEqual(calls.filter(call => ['plutil', 'codesign', 'lipo'].includes(call.tool)).map(call => [call.tool, ...call.argv]), [
+      ['codesign', '--force', '--sign', '-', '--timestamp=none', pack.extraResource[0]],
       ['plutil', '-lint', path.join(staged, 'Contents', 'Info.plist')],
       ['codesign', '--force', '--deep', '--sign', '-', '--timestamp=none', staged],
       ['codesign', '--verify', '--deep', '--strict', staged],
@@ -129,7 +147,7 @@ test('the local certificate is used when the keychain has it, ad hoc otherwise a
   const fx = fixture();
   try {
     await buildApp(fx.options({ env: { FAKE_IDENTITY: cert.IDENTITY_NAME } }));
-    const sign = fx.calls().find(call => call.tool === 'codesign' && call.argv[0] === '--force');
+    const sign = fx.calls().find(call => call.tool === 'codesign' && call.argv.includes('--deep') && call.argv[0] === '--force');
     assert.deepEqual(sign.argv.slice(0, 5), ['--force', '--deep', '--sign', HASH, '--timestamp=none']);
     assert.match(fx.logs[0], /signing with "T-Agent Browser Local Signing"/);
     assert.match(fx.logs.at(-1), /signed with the local certificate/);
@@ -143,7 +161,7 @@ test('the local certificate is used when the keychain has it, ad hoc otherwise a
     fs.writeFileSync(fx.env.FAKE_LOG, '');
     await buildApp(fx.options({ adHoc: true, env: { FAKE_IDENTITY: cert.IDENTITY_NAME } }));
     assert.equal(fx.calls().filter(call => call.tool === 'security').length, 0);
-    assert.deepEqual(fx.calls().find(call => call.tool === 'codesign' && call.argv[0] === '--force').argv.slice(2, 4), ['--sign', '-']);
+    assert.deepEqual(fx.calls().find(call => call.tool === 'codesign' && call.argv.includes('--deep') && call.argv[0] === '--force').argv.slice(2, 4), ['--sign', '-']);
   } finally { fx.cleanup(); }
 });
 
@@ -258,10 +276,50 @@ test('main: options, --install-dir builds and installs, errors give exit code 1'
   } finally { fx.cleanup(); }
 });
 
-test('the default-browser keys of item 1.6 have a place and are empty now', () => {
-  assert.deepEqual(Object.keys(extraInfo()), ['LSApplicationCategoryType']);
-  assert.equal(typeof build.defaultBrowserPlistKeys, 'function');
+test('item 1.6: the Info.plist declares http/https and the HTML document types as a browser does', () => {
+  const keys = defaultBrowserPlistKeys();
+  assert.deepEqual(Object.keys(extraInfo()).sort(), ['CFBundleDocumentTypes', 'CFBundleURLTypes', 'LSApplicationCategoryType']);
+  assert.equal(keys.CFBundleURLTypes.length, 1);
+  assert.deepEqual(keys.CFBundleURLTypes[0].CFBundleURLSchemes, ['http', 'https']);
+  assert.equal(keys.CFBundleURLTypes[0].LSHandlerRank, 'Owner');
+  assert.equal(keys.CFBundleURLTypes[0].CFBundleTypeRole, 'Viewer');
+  const types = keys.CFBundleDocumentTypes.flatMap(entry => entry.LSItemContentTypes);
+  assert.deepEqual(types, ['public.html', 'public.xhtml', 'com.apple.web-internet-location']);
+  assert.ok(keys.CFBundleDocumentTypes.every(entry => entry.CFBundleTypeRole === 'Viewer'));
+  assert.ok(keys.CFBundleDocumentTypes.some(entry => entry.CFBundleTypeExtensions.includes('webloc')));
   assert.equal(BUNDLE_ID, 'local.t-agent.browser');
+});
+
+test('item 1.6: the helper is compiled for the target, signed, self-tested and handed to packager; a broken helper stops the build', async () => {
+  const fx = fixture();
+  try {
+    await buildApp(fx.options());
+    const calls = fx.calls();
+    const compile = calls.find(call => call.tool === 'swiftc');
+    assert.deepEqual(compile.argv.slice(0, 6), ['-O', '-swift-version', '5', '-target', 'arm64-apple-macos12.0', '-framework']);
+    assert.ok(compile.argv.includes(path.join(fx.root, 'apps', 'browser', 'mac', 'set-default-browser.swift')));
+    const order = calls.filter(call => ['swiftc', 'helper'].includes(call.tool) || (call.tool === 'codesign' && call.argv[0] === '--force')).map(call => call.tool + (call.argv[0] === '--self-test' ? ':self-test' : ''));
+    assert.deepEqual(order, ['swiftc', 'codesign', 'helper:self-test', 'codesign'], 'compile, sign, self-test, then packaging and the bundle signature');
+    // x64 on an arm64 Mac: compiled for x86_64, not run.
+    fs.writeFileSync(fx.env.FAKE_LOG, '');
+    await buildApp(fx.options({ arch: 'x64', env: { FAKE_ARCHS: 'x86_64' } }));
+    assert.ok(fx.calls().find(call => call.tool === 'swiftc').argv.includes('x86_64-apple-macos12.0'));
+    assert.equal(fx.calls().filter(call => call.tool === 'helper').length, 0);
+    // A helper that does not compile or whose self-test fails stops the build.
+    await assert.rejects(buildApp(fx.options({ env: { FAKE_SWIFT_FAIL: '1' } })), /Building the default-browser helper failed: .*boom/);
+    await assert.rejects(buildApp(fx.options({ env: { FAKE_HELPER_FAIL: '1' } })), /self-test of the default-browser helper failed: set-default-browser self-test: FAILED/);
+    assert.deepEqual(fs.readdirSync(fx.tmp), []);
+    // No swiftc or no source: built without the helper, with a note.
+    fx.logs.length = 0;
+    const bare = await buildApp(fx.options({ env: { FAKE_NO_TOOLS: '1' } }));
+    assert.match(fx.logs.join('\n'), /swiftc was not found .*without the default-browser helper/);
+    assert.equal(fx.packs.at(-1).extraResource, undefined);
+    assert.match(bare.selfTest, /^passed/);
+    fx.logs.length = 0;
+    fs.rmSync(path.join(fx.root, 'apps', 'browser', 'mac'), { recursive: true });
+    await buildApp(fx.options());
+    assert.match(fx.logs.join('\n'), /set-default-browser\.swift is missing/);
+  } finally { fx.cleanup(); }
 });
 
 test('the icon: ten PNG files of the right sizes with transparent corners, and the project knows the script', () => {
@@ -384,6 +442,13 @@ test('a real ad-hoc build of apps/browser passes codesign --verify and its own -
     assert.equal(plist.CFBundleDisplayName || plist.CFBundleName, 'T-Agent Browser');
     assert.equal(plist.CFBundleShortVersionString, require('../VERSION.json').app_version);
     assert.equal(plist.LSApplicationCategoryType, 'public.app-category.productivity');
+    assert.deepEqual(plist.CFBundleURLTypes[0].CFBundleURLSchemes, ['http', 'https']);
+    assert.equal(plist.CFBundleURLTypes[0].LSHandlerRank, 'Owner');
+    assert.ok(plist.CFBundleDocumentTypes.some(entry => entry.LSItemContentTypes.includes('public.html')));
+    // The helper is in Resources and passes its own self-test; `--status` only reads (never `--set`: that would change the Mac's default browser).
+    const helper = path.join(app, 'Contents', 'Resources', 'set-default-browser');
+    assert.match(childProcess.execFileSync(helper, ['--self-test'], { encoding: 'utf8' }), /self-test: ok/);
+    assert.match(childProcess.execFileSync(helper, ['--status'], { encoding: 'utf8' }), /^http: .*\nhttps: /);
     assert.equal(plist.CFBundleIconFile && fs.existsSync(path.join(app, 'Contents', 'Resources', plist.CFBundleIconFile.replace(/(\.icns)?$/, '.icns'))), true);
     assert.ok(fs.existsSync(path.join(app, 'Contents', 'Resources', 'app.asar')), 'the app is in an asar archive');
     const dest = await installApp({ app, installDir: path.join(dir, 'Applications'), log: () => {} });

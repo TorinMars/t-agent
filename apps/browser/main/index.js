@@ -7,7 +7,7 @@
 // The flag --self-test (scripts/build-browser-app.js runs the packaged app with it): start as usual, check that a window exists, print one
 // "T-Agent Browser self-test: ok" line and quit. Use it with TAGENT_BROWSER_USER_DATA pointing at a scratch folder.
 const path = require('node:path');
-const { app, session } = require('electron');
+const { app, session, dialog } = require('electron');
 const { createBrowser } = require('./window');
 const { createDispatcher, installMenu } = require('./menu');
 const { createZoomStore } = require('./zoom-store');
@@ -26,6 +26,8 @@ app.setPath('sessionData', path.join(app.getPath('userData'), 'Default'));
 const PROFILE_PARTITION = 'persist:tagent-browser';
 const headless = process.env.TAGENT_BROWSER_HEADLESS === '1';
 const selfTest = process.argv.includes('--self-test');
+// Item 1.6 (links.js): one instance per profile; a second launch hands its links to this one and exits. The self-test takes no lock.
+const linkInbox = require('./links').createLinkInbox({ app, argv: process.argv.slice(1), takeLock: !selfTest });
 
 // For now every permission request of a page (camera, microphone, location, notifications, ...) is denied. The per-origin prompt comes in a later item.
 function denyPermissions(target) {
@@ -44,6 +46,7 @@ app.on('web-contents-created', (_event, contents) => {
 });
 
 app.whenReady().then(async () => {
+  if (!linkInbox.owner) return; // item 1.6: another instance runs
   if (headless && app.dock) app.dock.hide();
   const userData = app.getPath('userData');
   denyPermissions(session.defaultSession);
@@ -70,7 +73,7 @@ app.whenReady().then(async () => {
     current: () => windowFacade(browser.frontWindow()),
     zoom,
     openWindow: () => browser.openWindow({}),
-    handlers: { newWindow: () => { browser.openWindow({}); }, reopenClosed: () => { browser.reopenClosed(); }, openExtensions: () => { extensionHost.openManager(); }, toggleBookmarksBar: () => { browser.toggleBookmarksBar(); } },
+    handlers: { makeDefaultBrowser: () => { require('./default-browser').makeDefaultBrowser({ execFile: require('node:child_process').execFile, showError: dialog.showErrorBox }); }, newWindow: () => { browser.openWindow({}); }, reopenClosed: () => { browser.reopenClosed(); }, openExtensions: () => { extensionHost.openManager(); }, toggleBookmarksBar: () => { browser.toggleBookmarksBar(); } },
   });
   registerPageIpc({ dispatcher, shellOf: browser.shellOf });
   watchTabs({ session: profile, zoom, shells: browser.allShells });
@@ -89,6 +92,7 @@ app.whenReady().then(async () => {
     app.exit(ok ? 0 : 1);
     return;
   }
+  linkInbox.attach(url => require('./links').openLinkInFront(browser, url)); // item 1.6: links from other programs, queued until now
   app.on('activate', () => { if (!browser.windowCount()) browser.openWindow({}); });
   // The session is written one last time as the app quits, and never again: the windows that close during the quit must not empty it.
   app.on('before-quit', () => { browser.flushSession(); browser.stopSession(); });

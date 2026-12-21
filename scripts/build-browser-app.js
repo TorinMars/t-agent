@@ -23,6 +23,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { IDENTITY_NAME, findIdentity, createRunner: createCertRunner } = require('./browser-app-cert');
 const { ICON_FILES } = require('./browser-app/make-icon');
+const { findSwiftToolchain } = require('../lib/swift-toolchain');
 
 const ROOT = path.resolve(__dirname, '..');
 const APP_NAME = 'T-Agent Browser';
@@ -33,17 +34,31 @@ const TOOL_TIMEOUT_MS = 2 * 60 * 1000;
 const PACKAGE_TIMEOUT_MS = 15 * 60 * 1000;
 const SELF_TEST_TIMEOUT_MS = 90 * 1000;
 const SELF_TEST_OK = /^T-Agent Browser self-test: ok\b/m;
+const HELPER_NAME = 'set-default-browser';
+const HELPER_SELF_TEST_OK = /^set-default-browser self-test: ok\b/m;
+const MIN_MACOS = '12.0'; // NSWorkspace.setDefaultApplication needs macOS 12
+const COMPILE_TIMEOUT_MS = 5 * 60 * 1000;
 
 class BuildError extends Error {}
 const INSTALL_HINT = 'cd apps/browser && npm install';
 
 // What is left out of the packaged app: paths relative to apps/browser (the regular expressions packager's `ignore` takes).
-const IGNORE = [/^\/spikes($|\/)/, /^\/README\.md$/, /^\/node_modules\/\.cache($|\/)/, /(^|\/)\.DS_Store$/];
+const IGNORE = [/^\/spikes($|\/)/, /^\/mac($|\/)/, /^\/README\.md$/, /^\/node_modules\/\.cache($|\/)/, /(^|\/)\.DS_Store$/];
 
-// The place for item 1.6 (the default-browser role: the http/https URL scheme handlers and the HTML document types). It is empty now; item 1.6
-// returns its Info.plist keys here (CFBundleURLTypes, CFBundleDocumentTypes) and they join the bundle through packager's `extendInfo`.
+// Item 1.6, the default-browser role: the http and https URL scheme handlers and the HTML document types. They join the bundle through packager's
+// `extendInfo`. LSHandlerRank "Owner" and the Viewer role are what a browser declares; macOS still asks the person before it changes the default
+// (the helper apps/browser/mac/set-default-browser.swift, started by the app menu).
 function defaultBrowserPlistKeys() {
-  return {};
+  return {
+    CFBundleURLTypes: [
+      { CFBundleURLName: 'Web site URL', CFBundleURLSchemes: ['http', 'https'], CFBundleTypeRole: 'Viewer', LSHandlerRank: 'Owner' },
+    ],
+    CFBundleDocumentTypes: [
+      { CFBundleTypeName: 'HTML document', CFBundleTypeRole: 'Viewer', LSHandlerRank: 'Default', LSItemContentTypes: ['public.html'], CFBundleTypeExtensions: ['htm', 'html'] },
+      { CFBundleTypeName: 'XHTML document', CFBundleTypeRole: 'Viewer', LSHandlerRank: 'Default', LSItemContentTypes: ['public.xhtml'], CFBundleTypeExtensions: ['xhtml', 'xht'] },
+      { CFBundleTypeName: 'Web internet location', CFBundleTypeRole: 'Viewer', LSHandlerRank: 'Default', LSItemContentTypes: ['com.apple.web-internet-location'], CFBundleTypeExtensions: ['webloc'] },
+    ],
+  };
 }
 
 // The Info.plist keys added to what packager writes (identity, version and category come from packager's own options).
@@ -138,6 +153,24 @@ async function chooseSigning(run, { adHoc = false } = {}) {
   return found ? { kind: 'certificate', identity: found.hash, name: found.name } : { kind: 'adhoc', identity: '-', name: null };
 }
 
+// Compiles apps/browser/mac/set-default-browser.swift into <work>/set-default-browser, signs it and runs its --self-test (when it can run here).
+// Resolves its path, or null when there is no source or no swiftc (a note is logged).
+async function buildHelper({ run, source, arch, hostArch, work, signing, env, xcodeSelect, xcrun, log }) {
+  if (!fs.existsSync(source)) { log(`Note: ${path.basename(source)} is missing; the app is built without the default-browser helper`); return null; }
+  const toolchain = await findSwiftToolchain(run, { ...(xcodeSelect ? { xcodeSelect } : {}), ...(xcrun ? { xcrun } : {}) });
+  if (!toolchain) { log('Note: swiftc was not found (xcode-select --install); the app is built without the default-browser helper'); return null; }
+  const out = path.join(work, HELPER_NAME);
+  const target = `${arch === 'x64' ? 'x86_64' : 'arm64'}-apple-macos${MIN_MACOS}`;
+  await must(run, 'Building the default-browser helper', toolchain.swiftc, ['-O', '-swift-version', '5', '-target', target, '-framework', 'AppKit', source, '-o', out],
+    { env: { ...env, ...(toolchain.sdkRoot ? { SDKROOT: toolchain.sdkRoot } : {}) }, timeout: COMPILE_TIMEOUT_MS });
+  await must(run, 'codesign (helper)', 'codesign', ['--force', '--sign', signing.identity, '--timestamp=none', out]);
+  if (arch === hostArch) {
+    const result = await run(out, ['--self-test'], { timeout: TOOL_TIMEOUT_MS });
+    if (result.error || !HELPER_SELF_TEST_OK.test(result.stdout)) throw new BuildError(`The self-test of the default-browser helper failed: ${errorLines(result.stderr || result.stdout) || (result.error && result.error.message) || 'no "ok" line'}`);
+  }
+  return out;
+}
+
 // Builds the bundle and puts it at <distDir>/T-Agent Browser.app. Every path, tool and the packager can be replaced (tests). Resolves
 // { app, version, arch, signing, seconds, selfTest, size }.
 async function buildApp({
@@ -157,6 +190,9 @@ async function buildApp({
   pid = process.pid,
   log = message => console.log(message),
   now = Date.now,
+  helperSource = path.join(appDir, 'mac', `${HELPER_NAME}.swift`),
+  xcodeSelect,
+  xcrun,
 } = {}) {
   const started = now();
   if (platform !== 'darwin') throw new BuildError('T-Agent Browser can only be built on macOS');
@@ -185,6 +221,10 @@ async function buildApp({
     await must(run, 'iconutil', 'iconutil', ['-c', 'icns', iconset, '-o', icns]);
     if (!fs.existsSync(icns)) throw new BuildError('iconutil failed: no AppIcon.icns was written');
 
+    // 1b. The default-browser helper (item 1.6): compiled for the same architecture, signed like the app, put into Resources by packager. A Mac
+    // without the command line tools builds the app without it (the menu item then says so); a helper that does not compile stops the build.
+    const helper = await buildHelper({ run, source: helperSource, arch, hostArch, work, signing, env, xcodeSelect, xcrun, log });
+
     // 2. The runtime and the app, packaged into the staging folder (packager makes <out>/<name>-darwin-<arch>/<name>.app).
     let outputs;
     try {
@@ -194,7 +234,7 @@ async function buildApp({
         // The checksums of the installed `electron` package (checksums.json) let @electron/get take the zip from its cache without asking GitHub
         // for the SHASUMS file; the download itself (not cached yet) needs ELECTRON_GET_USE_PROXY=1 behind a proxy (apps/browser/README.md).
         download: electronChecksums(appDir),
-        asar: true, prune: true, overwrite: true, ignore: IGNORE, quiet: true, osxSign: false,
+        ...(helper ? { extraResource: [helper] } : {}), asar: true, prune: true, overwrite: true, ignore: IGNORE, quiet: true, osxSign: false,
       });
     } catch (error) { throw new BuildError(`Packaging failed: ${error && error.message ? error.message : error}`); }
     const packaged = (outputs || []).map(folder => path.join(folder, `${APP_NAME}.app`)).find(candidate => fs.existsSync(path.join(candidate, 'Contents', 'Info.plist')));
@@ -307,4 +347,4 @@ async function main(argv = process.argv.slice(2), { env = process.env, log = mes
 
 if (require.main === module) main().then(code => { process.exitCode = code; });
 
-module.exports = { buildApp, installApp, main, parseArgs, chooseSigning, extraInfo, defaultBrowserPlistKeys, BuildError, ARCHS, BUNDLE_ID, APP_NAME, CATEGORY, IGNORE, SELF_TEST_OK };
+module.exports = { buildApp, installApp, main, parseArgs, chooseSigning, extraInfo, defaultBrowserPlistKeys, BuildError, buildHelper, ARCHS, BUNDLE_ID, APP_NAME, CATEGORY, IGNORE, SELF_TEST_OK, HELPER_NAME };

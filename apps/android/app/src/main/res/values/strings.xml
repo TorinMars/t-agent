@@ -622,6 +622,8 @@
     <string name="vpn_self_try_again">Try again</string>
     <string name="vpn_open_source">Open source notices</string>
     <string name="vpn_open_source_detail">The VPN core (mihomo) and its licence</string>
+    <string name="settings_last_crash">Last crash</string>
+    <string name="settings_last_crash_detail">%1$s · version %2$s · %3$s</string>
     <string name="vpn_consent_refused">Android did not allow the VPN.</string>
     <string name="vpn_notification_starting">Starting</string>
     <string name="vpn_notification_on">The VPN is on</string>

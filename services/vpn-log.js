@@ -53,7 +53,8 @@ const PHONE_KINDS = Object.freeze({
   net: { type: ['wifi', 'cell', 'other', 'none'] },
   poll: { polls: 'n', events: 'n', wait_s: 'n', cuts: 'n' },
   // The app's crash recorder: an uncaught exception ('handler') or the system's record of how the process ended ('exit'; reason crash, crash-native or anr).
-  crash: { source: ['handler', 'exit'], thread: 's', app: 's', exc: 's', msg: long(300), stack: long(8000), reason: 's', description: long(300), trace: long(4096) },
+  // `code`: the app's version code, `os`: the Android version, `root`: the class of the root cause, `bare`: an exit with reason crash that the handler left no record of.
+  crash: { source: ['handler', 'exit'], thread: 's', app: 's', code: 'n', os: 's', exc: 's', root: 's', msg: long(300), stack: long(8000), reason: 's', description: long(300), trace: long(4096), bare: 'b' },
 });
 
 const clip = value => String(value).slice(0, LIMITS.stringChars);
@@ -102,7 +103,8 @@ const dayOf = ms => { const d = new Date(ms); return `${d.getFullYear()}-${pad(d
 const FILE = /^vpn-(\d{4}-\d{2}-\d{2})\.jsonl$/;
 
 // options: dir (the folder of the files), now() (ms), log (console like).
-function createVpnLog({ dir, now = Date.now, log = console, limits = {} } = {}) {
+// `onCrash(line)`: called with every accepted `crash` line of a phone (the crash store of services/android-crashes.js); it must not throw.
+function createVpnLog({ dir, now = Date.now, log = console, limits = {}, onCrash = null } = {}) {
   const lim = { ...LIMITS, ...limits };
   const sizes = new Map(); // file name -> bytes written (read from the disk once)
   const lost = new Map(); // day -> lines lost to the cap
@@ -177,7 +179,10 @@ function createVpnLog({ dir, now = Date.now, log = console, limits = {} } = {}) 
       let when = typeof event.t === 'string' ? Date.parse(event.t) : Number.NaN;
       if (!Number.isFinite(when) || when > at + 60_000 || when < at - lim.keepDays * 86_400_000) when = at;
       const line = { t: new Date(when).toISOString(), src: 'phone', ...(label ? { dev: label } : {}), kind: event.kind, ...picked, up: new Date(at).toISOString() };
-      if (writeLine(line, when)) accepted += 1; else rejected += 1;
+      if (writeLine(line, when)) {
+        accepted += 1;
+        if (onCrash && event.kind === 'crash') { try { onCrash(line); } catch (error) { log.warn(`VPN log: crash store: ${error && error.message}`); } }
+      } else rejected += 1;
     }
     return { accepted, rejected };
   }
@@ -229,7 +234,7 @@ function createUploadLimiter({ now = Date.now, perMinute = LIMITS.uploadsPerMinu
 let shared = null;
 function sharedVpnLog() {
   if (shared) return shared;
-  shared = createVpnLog({ dir: path.join(require('../lib/data-home').paths().root, 'vpn-core', 'logs') });
+  shared = createVpnLog({ dir: path.join(require('../lib/data-home').paths().root, 'vpn-core', 'logs'), onCrash: line => require('./android-crashes').sharedAndroidCrashes().ingest(line) });
   return shared;
 }
 const setSharedVpnLog = value => { shared = value; };

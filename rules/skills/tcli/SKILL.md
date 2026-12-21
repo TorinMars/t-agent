@@ -34,6 +34,7 @@ ${TA_TCLI:+node} "${TA_TCLI:-tcli}" help
 - `session`: send a message to another of the user's agent sessions (here or on a linked engine), opening it when it is not running. `tcli session help`
 - `engine`: run a command or copy a file on a linked engine, like ssh and scp (main engine only; recorded on both). `tcli engine help`
 - `vpn`: the log of the phone's VPN on the main engine (node tests, pushes, switches, dial failures): raw lines or a summary report. `tcli vpn help`
+- `crash`: crashes of the Android app on the main engine, grouped, with source names put back: find and fix one without the phone. `tcli crash help`
 - `adb`: use adb on the user's Android phone from this computer over the internet (pair, connect, status), through the T-Agent app's Remote ADB. `tcli adb help`
 - `report`: tell the T-Agent developers about a problem in T-Agent itself or a feature it lacks. `tcli report help`
 

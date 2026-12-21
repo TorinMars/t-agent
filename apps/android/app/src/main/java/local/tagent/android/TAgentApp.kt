@@ -11,11 +11,12 @@ import android.content.res.Configuration
 class TAgentApp : Application() {
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(AppLocale.wrap(base))
+        CrashRecord.install(this)
     }
 
     override fun onCreate() {
         super.onCreate()
-        CrashRecord.install(this)
+        CrashRecord.install(this) // already done in attachBaseContext: a second call does nothing
         AppLocale.start(this)
         CrashRecord.onStart(this)
     }

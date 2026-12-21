@@ -225,3 +225,67 @@ fs.appendFileSync(${JSON.stringify(path.join(state, 'builds.txt'))}, 'built\\n')
   assert.equal(failed.status, 0, failed.stderr);
   assert.match(failed.stdout, /The Android app was not attached: the build of 2\.0\.0 failed/);
 });
+
+test('the mapping of the Android build is attached to the GitHub Release as its own asset, once, and nothing is uploaded when the build kept none', t => {
+  const { dir, git, release, run } = repository(t);
+  const bare = fs.mkdtempSync(path.join(os.tmpdir(), 't-agent-release-remote-'));
+  t.after(() => fs.rmSync(bare, { recursive: true, force: true }));
+  execFileSync('git', ['init', '-q', '--bare', bare]);
+  fs.mkdirSync(path.join(dir, 'apps', 'android'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'apps', 'android', 'README.md'), 'android\n');
+  release('3.0.0', 'With a mapping');
+  git('remote', 'add', 'origin', bare);
+  git('push', '-q', 'origin', 'main');
+  git('fetch', '-q', 'origin');
+  const state = path.join(bare, 'gh-state');
+  fs.mkdirSync(state);
+  const gh = path.join(bare, 'fake-gh');
+  fs.writeFileSync(gh, `#!${process.execPath}
+const fs = require('node:fs');
+const path = require('node:path');
+const state = ${JSON.stringify(state)};
+const args = process.argv.slice(2);
+fs.appendFileSync(path.join(state, 'calls.txt'), args.map(arg => (arg.startsWith('/') ? path.basename(arg) : arg)).join(' ') + '\\n');
+const uploads = () => fs.readdirSync(state).filter(name => name.startsWith('t-agent-'));
+if (args[1] === 'create') fs.writeFileSync(path.join(state, 'made'), '');
+if (args[1] === 'view') {
+  if (!fs.existsSync(path.join(state, 'made'))) process.exit(1);
+  if (args.includes('--json')) console.log(JSON.stringify({ assets: uploads().map(name => ({ name })) }));
+}
+if (args[1] === 'upload') fs.copyFileSync(args[3], path.join(state, path.basename(args[3])));
+`, { mode: 0o755 });
+  // The app itself is attached already (the fake build is not needed); only the mapping is in question.
+  fs.writeFileSync(path.join(state, 't-agent-3.0.0.apk'), 'x');
+  fs.writeFileSync(path.join(state, 't-agent-3.0.0.json'), '{}');
+  run.env = { RELEASE_GH: gh };
+  const calls = () => fs.readFileSync(path.join(state, 'calls.txt'), 'utf8').trim().split('\n');
+
+  // No mapping in dist: nothing to upload.
+  const none = run();
+  assert.equal(none.status, 0, none.stderr);
+  assert.deepEqual(calls().filter(line => line.startsWith('release upload')), []);
+  assert.doesNotMatch(none.stdout, /mapping/);
+
+  // The build kept one: it goes up under its own name, the dry run does not touch GitHub.
+  fs.mkdirSync(path.join(dir, 'apps', 'android', 'dist', 'mapping'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'apps', 'android', 'dist', 'mapping', 't-agent-3.0.0-mapping.txt.gz'), Buffer.from('gz'));
+  fs.writeFileSync(path.join(state, 'calls.txt'), '');
+  const dry = run('--dry-run');
+  assert.equal(dry.status, 0, dry.stderr);
+  assert.deepEqual(calls().filter(line => line.startsWith('release upload')), [], 'a dry run uploads nothing');
+  const first = run();
+  assert.equal(first.status, 0, first.stderr);
+  assert.match(first.stdout, /Attached the mapping of 3\.0\.0/);
+  assert.deepEqual(calls().filter(line => line.startsWith('release upload')), ['release upload v3.0.0 t-agent-3.0.0-mapping.txt.gz --clobber']);
+  assert.deepEqual(fs.readFileSync(path.join(state, 't-agent-3.0.0-mapping.txt.gz')), Buffer.from('gz'));
+
+  // Attached already: not uploaded again. --no-android leaves it out.
+  fs.writeFileSync(path.join(state, 'calls.txt'), '');
+  const again = run();
+  assert.match(again.stdout, /The mapping of 3\.0\.0 is attached already/);
+  assert.deepEqual(calls().filter(line => line.startsWith('release upload')), []);
+  fs.rmSync(path.join(state, 't-agent-3.0.0-mapping.txt.gz'));
+  fs.writeFileSync(path.join(state, 'calls.txt'), '');
+  assert.equal(run('--no-android').status, 0);
+  assert.deepEqual(calls().filter(line => line.startsWith('release upload')), []);
+});

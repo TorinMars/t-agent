@@ -175,6 +175,8 @@ app.use('/api/tcli', require('./routes/tcli-prototype').createPrototypeRelayRout
 app.use('/api/tcli', require('./routes/tcli-mail').createMailRelayRouter({ getBackend: () => require('./services/mail-home').getMailBackend() }));
 // The VPN log relay (routes/vpn-log.js, `tcli vpn` in a T-Agent terminal): same credential and this-machine rule; reads the log of the main engine.
 app.use('/api/tcli', require('./routes/vpn-log').createVpnLogRelayRouter());
+// The crash store relay (routes/android-crashes.js, `tcli crash` in a T-Agent terminal): same credential and this-machine rule; reads the main engine's grouped crashes of the Android app.
+app.use('/api/tcli', require('./routes/android-crashes').createCrashRelayRouter());
 // The Remote ADB relay (routes/remote-adb.js, `tcli adb` in a T-Agent terminal): same credential and this-machine rule; asks the main engine where the phone is.
 app.use('/api/tcli', require('./routes/remote-adb').createAdbRelayRouter());
 // The link relay (routes/open-link.js): a web link a program in a T-Agent terminal opens (the open / xdg-open / $BROWSER shims) goes to the page

@@ -4,6 +4,11 @@ Newest first. The current version is in `VERSION.json`; the "Recent versions" li
 
 For the Claude / developer taking over: read `AGENTS.md` (development and release rules) and this file first, then start working.
 
+## Android crash reports (branch feat/crash-reports, 2026-12-21)
+
+- Built, not merged or released: the phone's whole cause chain and one file per crash, the crash store (`services/android-crashes.js`), the retrace (`lib/crash-retrace.js`), `tcli crash`, the T-Attention alert, the mapping attached to the GitHub Release, About > Last crash. See `docs/design/android-crash-reports.md`.
+- Unverified: a real crash on a phone, the download of a mapping from a real GitHub Release (only a fake download is tested), the About row on a device. Versions released before this have no mapping asset.
+
 ## Current state (2026-12-13)
 
 - Version: v2.261.14 (`VERSION.json`), `origin/main`. Layout C (a small core and apps reached by search) is built to its last step (11), see "Layout C" below.

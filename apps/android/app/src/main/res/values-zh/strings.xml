@@ -622,6 +622,8 @@
     <string name="vpn_self_try_again">重试</string>
     <string name="vpn_open_source">开源许可</string>
     <string name="vpn_open_source_detail">VPN 核心（mihomo）和它的许可证</string>
+    <string name="settings_last_crash">上次崩溃</string>
+    <string name="settings_last_crash_detail">%1$s · 版本 %2$s · %3$s</string>
     <string name="vpn_consent_refused">Android 没有允许 VPN。</string>
     <string name="vpn_notification_starting">正在启动</string>
     <string name="vpn_notification_on">VPN 已开启</string>

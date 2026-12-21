@@ -90,8 +90,9 @@ object VpnLog {
     }
 
     /**
-     * Sends [batch] (lines of [VpnLogEvents.line]) at once, blocking, without touching the pending list: the crash recorder's own send. True when the engine took
-     * the batch or will never take it (200, 400, 413); never throws.
+     * Sends [batch] (lines of [VpnLogEvents.line]) at once, blocking, without touching the pending list: the crash recorder's own send. True when the engine
+     * took at least one event of it ("accepted" in its answer) or will never take it (400, 413); a 200 that accepted nothing keeps the file, so that the next
+     * start sends the record through the normal path; never throws.
      */
     fun sendNow(context: Context, batch: List<String>): Boolean {
         try {
@@ -101,7 +102,10 @@ object VpnLog {
                 "POST", base.trimEnd('/') + "/api/android-app/vpn-log", EngineNodesRunner.cookieOf(base), "T-AgentAndroid/" + BuildConfig.VERSION_NAME,
                 mapOf("X-Requested-With" to "XMLHttpRequest", "X-T-Agent-Device" to device), readTimeoutMs = 2_000, maxBytes = 4 * 1024, jsonBody = VpnLogEvents.body(batch),
             ).execute() ?: return false
-            return answer.status == 200 || answer.status == 400 || answer.status == 413
+            if (answer.status == 400 || answer.status == 413) return true
+            if (answer.status != 200) return false
+            val accepted = ((runCatching { local.tagent.android.core.Json.parse(answer.body) }.getOrNull() as? Map<*, *>)?.get("accepted") as? Number)?.toInt()
+            return accepted == null || accepted > 0
         } catch (e: Throwable) {
             return false
         }

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Regenerate extensions/chrome/redact.js from lib/browser-redact.js so the browser extension redacts exactly like the
+// Regenerate lib/browser-shared/redact.js from lib/browser-redact.js so the browser extension redacts exactly like the
 // server. The extension is an ES module with no build step and no require(), so the rule cannot be shared by import; it
 // is copied here instead, with only the exports changed. Also refreshes the standalone vector file
-// extensions/chrome/redact-vectors.json from the canonical fixture.
+// lib/browser-shared/redact-vectors.json from the canonical fixture.
 //
 //   node scripts/sync-extension-redact.js          rewrite the generated files
 //   node scripts/sync-extension-redact.js --check   exit non-zero if they are out of date (used by the test)
@@ -13,9 +13,9 @@ const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
 const SOURCE = path.join(ROOT, 'lib', 'browser-redact.js');
-const OUT_JS = path.join(ROOT, 'extensions', 'chrome', 'redact.js');
+const OUT_JS = path.join(ROOT, 'lib', 'browser-shared', 'redact.js');
 const CANONICAL = path.join(ROOT, 'test', 'fixtures', 'browser-redact-vectors.json');
-const OUT_VECTORS = path.join(ROOT, 'extensions', 'chrome', 'redact-vectors.json');
+const OUT_VECTORS = path.join(ROOT, 'lib', 'browser-shared', 'redact-vectors.json');
 
 const HEADER = `// The redaction rule of the browser extension (contract section 5), applied before anything leaves the browser.
 // GENERATED from lib/browser-redact.js by scripts/sync-extension-redact.js: the body is copied verbatim and only the

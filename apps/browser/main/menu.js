@@ -14,7 +14,7 @@ const ACTIONS = Object.freeze([
   'openSettings', 'find', 'findNext', 'findPrevious',
   'reload', 'forceReload', 'stop', 'actualSize', 'zoomIn', 'zoomOut', 'devTools',
   'back', 'forward', 'home', 'bookmarkThisPage', 'toggleBookmarksBar', 'openHistory', 'openDownloads', 'openBookmarks',
-  'selectNextTab', 'selectPreviousTab', 'selectTab', 'selectLastTab', 'openExtensions', 'openPairing', 'help',
+  'selectNextTab', 'selectPreviousTab', 'selectTab', 'selectLastTab', 'openExtensions', 'openPairing', 'help', 'makeDefaultBrowser',
 ]);
 
 // Items that keep a second shortcut: Electron gives an item one accelerator, so the second one is a hidden twin (macOS runs a hidden item's
@@ -31,6 +31,7 @@ function buildTemplate({ appName = 'T-Agent Browser' } = {}) {
         { id: 'about', label: `About ${appName}`, role: 'about' },
         sep('sepAppSettings'),
         { id: 'settings', label: 'Settings\u2026', accelerator: 'CmdOrCtrl+,', action: 'openSettings' }, // a placeholder until the settings page exists
+        { id: 'makeDefaultBrowser', label: 'Make T-Agent Browser the Default Browser\u2026', action: 'makeDefaultBrowser' }, // item 1.6
         sep('sepAppServices'),
         { id: 'services', label: 'Services', role: 'services' },
         sep('sepAppHide'),
@@ -241,6 +242,7 @@ function createDispatcher({ current, zoom, openWindow = () => {}, handlers = {} 
     openExtensions: () => {}, // replaced by the extension host (extensions.js, item E.1) through `handlers`
     openPairing: () => {}, // replaced by the bridge host (bridge-host.js, item 2.2) through `handlers`
     help: () => {}, // a placeholder until there is a help page
+    makeDefaultBrowser: () => {}, // replaced in index.js (item 1.6, default-browser.js) through `handlers`
   };
   Object.assign(table, handlers);
 

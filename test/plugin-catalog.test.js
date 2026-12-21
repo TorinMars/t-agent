@@ -85,7 +85,7 @@ test('a page has its sections: features without Every device, built-in ones that
   const { catalogEntries, pageSections, pageOfPart, pageTitle } = await load('plugin-catalog.mjs');
   const entries = catalogEntries({ local: LOCAL, market: MARKET, list: LIST });
   const of = id => pageSections(entries.find(entry => entry.id === id));
-  assert.deepEqual(of('feature:browser'), { settings: ['browser-skill', 'browser-workflows', 'browser-sites'], devices: false, device: ['browser-ext'], removable: false, builtIn: true });
+  assert.deepEqual(of('feature:browser'), { settings: ['browser-skill', 'browser-workflows', 'browser-sites', 'browser-app', 'browser-app-default', 'browser-app-profile'], devices: false, device: ['browser-ext'], removable: false, builtIn: true });
   assert.deepEqual(of('feature:learn').removable, true);
   assert.deepEqual(of('widget'), { settings: ['notifier-config', 'widget-language'], devices: true, device: ['widget-enabled'], removable: false, builtIn: true });
   assert.deepEqual(of('claude').device, ['listeners']);
@@ -97,7 +97,7 @@ test('a page has its sections: features without Every device, built-in ones that
   // The parts of the plugins are in the group Plugins and market, those of T-Attention in its page of General, those of an app in the app's page of the Settings home.
   for (const [id, [group, , page]] of Object.entries(PARTS)) {
     if (!page) continue;
-    if (page.startsWith('app:')) { assert.equal(group, page, id); assert.ok(pageOfPart(id) === page || ['usage-time', 'usage-memories', 'usage-digest', 'engine-proxy'].includes(id), id); } else if (page === 'feature:attention') { assert.equal(group, 't-attention', id); assert.equal(pageOfPart(id), page, id); } else if (page === 'apps') assert.equal(group, 'manage-apps', id);
+    if (page.startsWith('app:')) { assert.equal(group, page, id); assert.ok(pageOfPart(id) === page || ['usage-time', 'usage-memories', 'usage-digest', 'engine-proxy', 'mesh'].includes(id), id); } else if (page === 'feature:attention') { assert.equal(group, 't-attention', id); assert.equal(pageOfPart(id), page, id); } else if (page === 'apps') assert.equal(group, 'manage-apps', id);
     else { assert.equal(group, 'plugins', id); assert.equal(pageOfPart(id), page, id); }
   }
   assert.equal(pageOfPart('learn-enabled'), 'app:learn');

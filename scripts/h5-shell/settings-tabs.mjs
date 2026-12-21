@@ -80,6 +80,9 @@ export const PARTS = {
   'browser-skill': ['app:browser', 'shared', 'app:browser'], // the browser skill switch: the same choice as its row of "Skills on every device"
   'browser-workflows': ['app:browser', 'shared', 'app:browser'], // the steps an agent session runs again (BrowserWorkflows.jsx)
   'browser-sites': ['app:browser', 'shared', 'app:browser'],
+  'browser-app': ['app:browser', 'shared', 'app:browser'], // T-Agent Browser, the app as a second kind of paired browser: pairing state (BrowserAppSettings.jsx); this computer's own
+  'browser-app-default': ['app:browser', 'shared', 'app:browser'], // which kind a session uses when both are connected (browser_default_v1, device scope)
+  'browser-app-profile': ['app:browser', 'shared', 'app:browser'], // the app card: its profile folder, which stays on this computer
   'browser-ext': ['app:browser', 'shared', 'app:browser'], // This device: the browsers paired with the engine that serves the page
   'mail-accounts': ['app:mail', 'shared', 'app:mail'], // the Mail app: the mailboxes, "Open inbox" (MailSettings.jsx); the mailboxes live on the main engine and are shared by every device (they are not a core setting: the mail service forwards them itself)
   'learn-enabled': ['app:learn', 'shared', 'app:learn'], // the switch of English learning (LearnEnabledSettings.jsx), one choice for every linked engine (settings sync group learn-enabled; the same choice as the app's On switch)
@@ -91,6 +94,8 @@ export const PARTS = {
   'usage-digest': ['app:memories', 'all', 'app:memories'], // "Write a weekly digest": one choice for every linked engine
   // The Engine proxy app (EngineProxy.jsx): the switch of the engine the page is open on, drawn the same in every tab; a page of an app has no tab row, so it always addresses this engine.
   'engine-proxy': ['app:engine-proxy', 'all', 'app:engine-proxy'],
+  // The Private network app (MeshApp.jsx): the member of the engine the page is open on, drawn the same in every tab (it is device state of this engine).
+  mesh: ['app:mesh', 'all', 'app:mesh'],
   // Plugins and market (PluginMarketGroup.jsx, "The Plugin market" in docs/design/plugin-market.md): the plugins without a screen, installed on every device. The third entry names
   // the page of the plugin a part is drawn in (plugin-catalog.mjs).
   'plugin-market': ['plugins', 'shared'], // the two tabs: what is installed on every device, and every plugin of the market

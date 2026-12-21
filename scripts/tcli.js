@@ -70,6 +70,10 @@ Groups
            manages the others, like ssh and scp)
            (tcli engine help)
 
+  mesh     the private network of your devices:
+           status, members, ping, forward a port
+           (tcli mesh help)
+
   vpn      read the phone VPN's log (engine and
            phone events) and a summary of how it
            works (tcli vpn help)
@@ -487,6 +491,7 @@ GROUPS.attention = require('./tcli-attention').createAttentionGroup();
 GROUPS.report = require('./tcli-report').createReportGroup({ ...helpers, parseArgs, callJson });
 GROUPS.session = require('./tcli-session').createSessionGroup({ ...helpers, parseArgs, callJson });
 GROUPS.engine = require('./tcli-engine').createEngineGroup({ ...helpers, parseArgs });
+GROUPS.mesh = require('./tcli-mesh').createMeshGroup({ ...helpers, parseArgs, callJson });
 GROUPS.vpn = require('./tcli-vpn').createVpnGroup({ ...helpers, parseArgs, callJson });
 GROUPS.crash = require('./tcli-crash').createCrashGroup({ ...helpers, parseArgs, callJson });
 GROUPS.adb = require('./tcli-adb').createAdbGroup({ ...helpers, parseArgs, callJson });

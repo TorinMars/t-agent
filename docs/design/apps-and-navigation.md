@@ -208,6 +208,16 @@ And: **default `off`** (a niche feature that downloads a program; it stays out o
 
 **One engine only.** The page addresses the engine it is open on. The pages of the apps have no tab row for a linked engine (`PageScope`, so `useDeviceTarget()` is this device), so a linked engine's proxy is switched on that engine's own page; the scope label of the card says "This device only" while the settings sync shows labels.
 
+### Private network (the gate, answered)
+
+The user's request (2026-12-21, T-Attention task 440); the design is in [private-network.md](private-network.md).
+
+1. **Core or app?** App: T-Agent is usable without it. Registry entry `mesh` (title "Private network"), `kind: 'app'`, screen `lazy` (`page: 'mesh'`, `MeshApp.jsx`), platforms `web` (the Android app joins in phase 2).
+2. **A pinned place?** None by code. `pinnable: true` (it has the `nav` ids `h5-nav-mesh` / `h5-bnav-mesh`), so the person can pin it; the fixed rail and bar never gain it.
+3. **Where are its settings?** Its own app page `app:mesh` (`settings: { group: 'app:mesh', page: 'app:mesh', parts: ['mesh'] }`, `PARTS.mesh` in `settings-tabs.mjs`); the one part, `MeshSection`, is also the content of the app's dialog.
+
+And: **default `off`** (it downloads a program and opens a connection to a server; it stays out of All apps' grid until turned on), `tcli` group `mesh`, test area `mesh` (`scripts/test-h5-mesh-browser.cjs`), no page-time surface, English and Chinese text in `public/js/i18n-zh-ui.js` and `i18n-zh-server.js`, its data on the server in `mesh_v1` (device scope, with the reason in `docs/design/server-state-keys.md`).
+
 ## Usage decides
 
 - An app's page shows use from `usage_time` (this week and 30 days; built in step 9). An app not opened in 30 days is marked "Not opened in 30 days" with a suggestion to turn it off; nothing is turned off by itself (prototype C, `apps-add`; built in step 11, "Built in step 11" below).

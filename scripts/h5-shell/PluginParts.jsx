@@ -8,9 +8,11 @@ import { BrowserSkillSwitch } from './WantedSkills.jsx';
 import { BrowserWorkflowsSection } from './BrowserWorkflows.jsx';
 import { BrowserSitesSection } from './BrowserSites.jsx';
 import { BrowserExtSection } from './BrowserExtSettings.jsx';
+import { BrowserAppDefaultSection, BrowserAppProfileSection, BrowserAppSection } from './BrowserAppSettings.jsx';
 import { GuideSection, SummarySettings } from './AttentionSettings.jsx';
 import { MailSection } from './MailSettings.jsx';
 import { EngineProxySection } from './EngineProxy.jsx';
+import { MeshSection } from './MeshApp.jsx';
 import { LearnEnabledSection } from './LearnEnabledSettings.jsx';
 import { WidgetSettings } from './AttentionWidgetSettings.jsx';
 import { NotifierSettings, PluginRow, RulesRow, VscodeBlock, ListenerPage } from './PluginSettings.jsx';
@@ -31,6 +33,9 @@ export function Part({ part, entry, ctx, onOpen }) {
     case 'browser-skill': return <InTab part={part}><Section id="browser-skill"><BrowserSkillSwitch opened={opened} /></Section></InTab>;
     case 'browser-workflows': return <InTab part={part}><BrowserWorkflowsSection opened={opened} /></InTab>;
     case 'browser-sites': return <InTab part={part}><BrowserSitesSection opened={opened} /></InTab>;
+    case 'browser-app': return <InTab part={part}><BrowserAppSection opened={opened} /></InTab>;
+    case 'browser-app-default': return <InTab part={part}><BrowserAppDefaultSection opened={opened} /></InTab>;
+    case 'browser-app-profile': return <InTab part={part}><BrowserAppProfileSection opened={opened} /></InTab>;
     case 'browser-ext': return <InTab part={part}><BrowserExtSection opened={opened} /></InTab>;
     case 'attention-guide': return <InTab part={part}><GuideSection ui={ui} opened={opened} /></InTab>;
     case 'notifier-plugins': {
@@ -53,6 +58,7 @@ export function Part({ part, entry, ctx, onOpen }) {
     case 'attention-summary': return <InTab part={part}><SummarySettings opened={opened} /></InTab>;
     case 'mail-accounts': return <InTab part={part}><MailSection ui={ui} opened={opened} /></InTab>;
     case 'engine-proxy': return <EngineProxySection ui={ui} active={Boolean(opened)} />;
+    case 'mesh': return <MeshSection ui={ui} active={Boolean(opened)} />;
     case 'learn-enabled': return <InTab part={part}><LearnEnabledSection ui={ui} opened={opened} label={ctx.onLabel} /></InTab>;
     // The Time view and the Memories view are the apps Usage time and Memories now ("Built in step 9" in docs/design/apps-built-steps-6-11.md): their pages hold a way into the app and
     // where the settings went (recording is in Advanced › Usage recording; the digest switch, Export and Clear are in the Memories app).

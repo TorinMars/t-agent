@@ -2,7 +2,7 @@
 //  - pair:  POST /api/browser-ext/pair, for the extension's options page. No login (the one-time code is the credential), so server.js mounts
 //           it before the session and the gates. This machine only (anything else gets the 404 of an unknown route), and from an extension
 //           page or a program without an Origin (a web page's Origin gets 403). CORS answers for chrome-extension:// origins.
-//  - page:  /api/browser-ext (behind the login): GET (paired browsers with their kind, online state, the extension folder, default_kind), POST /pair-code,
+//  - page:  /api/browser-ext (behind the login): GET (paired browsers with their kind, online state, the extension folder, default_kind, app_installed, app_profile_dir), POST /pair-code,
 //           POST /app-pairing-file (2.6, this machine only), PUT /default { default },
 //           PATCH /:browser_id { name }, DELETE /:browser_id (revokes; the open socket is closed with 4401).
 //  - relay: /api/tcli/browser/* for `tcli browser` (scripts/tcli-browser.js): the terminal hook token in X-T-Agent-Task, X-T-Agent-Terminal and
@@ -16,6 +16,7 @@
 // Errors are JSON { error, message }. Answers are never cached and never logged.
 const fs = require('node:fs');
 const path = require('node:path');
+const os = require('node:os');
 const { Readable } = require('node:stream');
 const express = require('express');
 const { parseItemFilter, parseRequestOptions } = require('../lib/browser-recording-query');
@@ -25,6 +26,14 @@ const { fromThisMachine, isTerminalRequest, verifyTerminalRequest, refusal } = r
 
 const EXTENSION_DIR = path.resolve(__dirname, '..', 'extensions', 'chrome');
 const CMD_BODY_LIMIT = '8mb';
+const APP_BUNDLE = 'T-Agent Browser.app';
+
+// 2.7: where the app is on this computer (the folders the build script installs to), and its profile folder as the app itself makes it.
+function appFacts({ home = os.homedir(), platform = process.platform, exists = fs.existsSync } = {}) {
+  const dirs = [path.join(home, 'Applications'), '/Applications'];
+  const installed = platform === 'darwin' && dirs.some(dir => exists(path.join(dir, APP_BUNDLE)));
+  return { app_installed: installed, app_profile_dir: installed ? path.join(home, 'Library', 'Application Support', 'T-Agent Browser', 'Default') : '' };
+}
 
 // The title of the task a script runs in (the label of its session in the extension).
 function taskTitleOf(db, taskId) {
@@ -72,7 +81,7 @@ function createBrowserPairRouter({ bridge, isLocal = fromThisMachine } = {}) {
 }
 
 // ── The page (behind the login) ──
-function createBrowserPageRouter({ bridge, extensionDir = EXTENSION_DIR, localUrl = () => null, isLocal = fromThisMachine } = {}) {
+function createBrowserPageRouter({ bridge, extensionDir = EXTENSION_DIR, localUrl = () => null, isLocal = fromThisMachine, appInfo = appFacts } = {}) {
   const router = express.Router();
   router.use((req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
   router.get('/', (req, res) => {
@@ -82,6 +91,7 @@ function createBrowserPageRouter({ bridge, extensionDir = EXTENSION_DIR, localUr
       extension_dir: extensionDir,
       extension_present: fs.existsSync(path.join(extensionDir, 'manifest.json')),
       server_url: localUrl(),
+      ...appInfo(),
     });
   });
   // 2.6: writes the one-time pairing file of the app into the data home (mode 0600, 5 minutes, single use). The code is never in the answer:
@@ -240,4 +250,4 @@ function createBrowserRelayRouter({
   return router;
 }
 
-module.exports = { createBrowserPairRouter, createBrowserPageRouter, createBrowserRelayRouter, EXTENSION_DIR };
+module.exports = { createBrowserPairRouter, createBrowserPageRouter, createBrowserRelayRouter, EXTENSION_DIR, appFacts };

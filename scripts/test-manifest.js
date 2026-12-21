@@ -47,6 +47,12 @@ module.exports = {
       file: 'test/android-core-go.test.js', inputs: ['apps/android/core/**', 'scripts/android-app/build-core.js'],
       toolchain: ['node', 'scripts/android-app/build-core.js', '--go-version'], env: ['TA_SKIP_ANDROID_CORE', 'TAGENT_GO'], timeout: 1500,
     },
+    // The Go tests of the private network's member helper (apps/mesh, "The helper" in docs/design/private-network.md), with the race detector and two userspace stacks back to back
+    // over loopback; they need no network. Skipped where no Go 1.21 or newer is found or TA_SKIP_MESH_GO is set.
+    {
+      file: 'test/mesh-go.test.js', inputs: ['apps/mesh/**'],
+      toolchain: ['node', 'scripts/mesh/build.js', '--go-version'], env: ['TA_SKIP_MESH_GO', 'TAGENT_GO'], timeout: 900,
+    },
     {
       file: 'test/attention-widget-swift.test.js',
       inputs: ['widgets/macos/**', 'services/attention-widget.js', 'services/settings-sync-store.js', 'lib/swift-toolchain.js', 'public/js/i18n*.js'],
@@ -195,10 +201,10 @@ module.exports = {
     {
       name: 'plugins-and-tools',
       sources: [H + 'Plugin*.jsx', H + 'plugin*.mjs', H + 'AppsManage.jsx', H + 'AppPage.jsx', H + 'apps-manage.mjs', 'services/apps-enabled.js', 'routes/apps.js', H + 'DevicePlugins.jsx', 'services/plugins-everywhere.js', 'routes/plugin-market.js', H + 'MarketDialogs.jsx', H + 'market-model.mjs', H + 'VscodeInstall.jsx', H + 'vscode-install-model.mjs', H + 'NotifierSettings.jsx', H + 'BrowserExtSettings.jsx',
-        H + 'browser-ext-model.mjs', H + 'BrowserSites.jsx', H + 'AgentSkillsSettings.jsx', H + 'WantedSkills.jsx', H + 'wanted-skills.mjs', H + 'ClaudeCodeSettings.jsx', H + 'SharedRules.jsx', H + 'RestartContinueSettings.jsx', H + 'MacApp.jsx', H + 'IphoneApp.jsx', H + 'AndroidApp.jsx', H + 'AppsGroup.jsx', H + 'PhoneAppGate.jsx', H + 'phone-apps.mjs', 'middleware/phone-apps-main-only.js', 'services/vpn.js', 'routes/vpn.js', 'services/vpn-core*.js', 'lib/engine-proxy.js', 'routes/vpn-engine-core.js', 'services/vpn-log.js', 'routes/vpn-log.js', 'scripts/tcli-vpn.js', 'scripts/tcli-adb.js', 'lib/remote-adb-frames.js', 'scripts/vpn-core.json', 'services/android-skip-rules.js', 'routes/android-skip-rules.js', 'lib/skip-rules*.js', 'lib/safe-fetch.js', H + 'AndroidPhones.jsx', H + 'android-phones-model.mjs', 'services/android-notices.js', 'routes/android-notices.js', 'services/engine-events.js', H + 'AppPairing.jsx', H + 'VscodeLaunch.jsx',
+        H + 'browser-ext-model.mjs', H + 'BrowserAppSettings.jsx', H + 'BrowserSites.jsx', H + 'AgentSkillsSettings.jsx', H + 'WantedSkills.jsx', H + 'wanted-skills.mjs', H + 'ClaudeCodeSettings.jsx', H + 'SharedRules.jsx', H + 'RestartContinueSettings.jsx', H + 'MacApp.jsx', H + 'IphoneApp.jsx', H + 'AndroidApp.jsx', H + 'AppsGroup.jsx', H + 'PhoneAppGate.jsx', H + 'phone-apps.mjs', 'middleware/phone-apps-main-only.js', 'services/vpn.js', 'routes/vpn.js', 'services/vpn-core*.js', 'lib/engine-proxy.js', 'routes/vpn-engine-core.js', 'services/vpn-log.js', 'routes/vpn-log.js', 'scripts/tcli-vpn.js', 'scripts/tcli-adb.js', 'lib/remote-adb-frames.js', 'scripts/vpn-core.json', 'services/android-skip-rules.js', 'routes/android-skip-rules.js', 'lib/skip-rules*.js', 'lib/safe-fetch.js', H + 'AndroidPhones.jsx', H + 'android-phones-model.mjs', 'services/android-notices.js', 'routes/android-notices.js', 'services/engine-events.js', H + 'AppPairing.jsx', H + 'VscodeLaunch.jsx',
         H + 'screen-vscode.jsx', H + 'MouseBall.jsx', H + 'mouse-ball-model.mjs', H + 'screen-mouse-ball.jsx', H + 'HandleFan.jsx', H + 'FanButtons.jsx', H + 'idle-fade.mjs', H + 'fan-*.mjs', H + 'handle-options.mjs', H + 'StudyBubble.jsx', H + 'StudyHandle.jsx', H + 'study-*.mjs', H + 'input-block*.mjs', 'services/browser-*.js', 'routes/browser-*.js', 'services/agent-skills.js', 'services/agent-skills-wanted.js',
         'routes/agent-skills.js', 'services/shared-rules.js', 'routes/shared-rules.js', 'routes/claude-code.js', 'lib/claude-managed.js', 'services/vscode-*.js', 'routes/vscode-*.js', 'services/mac-app-autobuild.js', 'plugins/**', 'apps/macos/**', 'apps/ios/**', 'scripts/ios-app/**', 'apps/android/**', 'scripts/android-app/**', 'services/android-apk.js', 'services/app-pairing.js', 'public/js/app-pair.js', 'public/app-pair.html'],
-      tests: ['scripts/test-h5-market-browser.cjs', 'scripts/test-h5-apps-manage-browser.cjs', 'scripts/test-h5-notifier-browser.cjs', 'scripts/test-h5-browser-ext-browser.cjs', 'scripts/test-h5-agent-skills-browser.cjs', 'scripts/test-h5-shared-rules-browser.cjs', 'scripts/test-h5-claude-code-browser.cjs',
+      tests: ['scripts/test-h5-market-browser.cjs', 'scripts/test-h5-apps-manage-browser.cjs', 'scripts/test-h5-notifier-browser.cjs', 'scripts/test-h5-browser-ext-browser.cjs', 'scripts/test-h5-browser-app-settings-browser.cjs', 'scripts/test-h5-agent-skills-browser.cjs', 'scripts/test-h5-shared-rules-browser.cjs', 'scripts/test-h5-claude-code-browser.cjs',
         'scripts/test-h5-mac-app-browser.cjs', 'scripts/test-h5-iphone-app-browser.cjs', 'scripts/test-h5-android-app-browser.cjs', 'scripts/test-h5-phone-apps-main-browser.cjs', 'scripts/test-h5-vscode-browser.cjs', 'scripts/test-h5-mouse-ball-browser.cjs', 'scripts/test-h5-study-browser.cjs', 'scripts/test-h5-study-place-browser.cjs', 'scripts/test-h5-study-keys-browser.cjs', 'scripts/test-h5-study-agent-browser.cjs',
         'scripts/test-h5-telegram-relay-browser.cjs'],
     },
@@ -218,6 +224,11 @@ module.exports = {
       name: 'engine-proxy',
       sources: [H + 'EngineProxy*.jsx', H + 'engine-proxy*.mjs', H + 'screen-engine-proxy.jsx'],
       tests: ['scripts/test-h5-engine-proxy-browser.cjs'],
+    },
+    {
+      name: 'mesh',
+      sources: [H + 'Mesh*.jsx', H + 'mesh*.mjs', H + 'screen-mesh.jsx'],
+      tests: ['scripts/test-h5-mesh-browser.cjs'],
     },
     {
       name: 'mind-maps',

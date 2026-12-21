@@ -21,6 +21,9 @@ export const PART_INFO = {
   'claude-code': { title: 'Claude Code', hint: 'T-Agent can keep its own copy of Claude Code, so every session starts the version it was checked with.', keywords: ['Claude', 'Claude Code', 'update'] },
   'browser-ext': { title: 'Browser extension', keywords: ['Chrome', 'tcli browser', 'extension', 'pair', 'pairing', 'this device'] },
   'agent-config': { title: 'Defaults for new sessions', hint: 'What a new Claude session starts with. A session you resume keeps what it had. \u201cClaude Code\u2019s default\u201d passes nothing, so Claude Code decides.', keywords: ['model', 'Opus', 'Sonnet', 'Haiku', 'Claude Code', 'thinking effort', 'approval level', 'permission mode', 'plan mode', 'new session'] },
+  'browser-app': { title: 'T-Agent Browser', keywords: ['browser app', 'Electron', 'pair', 'pairing', 'code', 'this computer', 'tcli browser'] },
+  'browser-app-default': { title: 'Agent sessions use', keywords: ['default browser', 'extension', 'T-Agent Browser', 'newest', 'tcli browser', 'this computer'] },
+  'browser-app-profile': { title: 'T-Agent Browser data', keywords: ['profile', 'cookies', 'history', 'bookmarks', 'this computer'] },
   'browser-skill': { title: 'Browser skill', keywords: ['skill', 'Claude', 'tcli browser', 'browser', 'install'] },
   'browser-workflows': { title: 'Browser workflows', keywords: ['workflow', 'recording', 'tcli browser workflow', 'browser'] },
   'browser-sites': { title: 'Site library', keywords: ['site', 'website', 'tcli site', 'browser'] },
@@ -75,6 +78,7 @@ export const PART_INFO = {
   'usage-memories': { title: 'Memories', keywords: ['notes', 'remember', 'search memories', 'events'] },
   'version-info': { title: 'Version and updates', hint: 'The version of this service and a check for a newer one.', keywords: ['version', 'update'] },
   'engine-proxy': { title: 'Engine proxy', hint: 'Use the proxy for this engine and its terminals', keywords: ['proxy', 'mihomo', 'Clash', 'VPN', 'terminal', 'traffic'] },
+  mesh: { title: 'Private network', hint: 'Reach this computer and your home network from your other devices', keywords: ['mesh', 'WireGuard', 'VPN', 'home network', 'LAN', 'gateway', 'hub'] },
   'usage-digest': { title: 'Write a weekly digest', keywords: ['summary', 'week', 'translation service'] },
 };
 

@@ -12,7 +12,7 @@ import { ScopeLabel } from './ScopeLabel.jsx';
 import { LocalOnly } from './DeviceTarget.jsx';
 import { copyText } from './copy-text.mjs';
 import { countdownText, secondsLeft } from './plugins-model.mjs';
-import { browserDetail, newlyPaired, normalizeStatus, pairCodeText, sidePanelNote } from './browser-ext-model.mjs';
+import { browserDetail, kindLabel, newlyPaired, normalizeStatus, pairCodeText, sidePanelNote } from './browser-ext-model.mjs';
 
 // "Browser extension", the This device part of the Browser extension page of the Plugin market (`#h5-sec-browser-ext`; "Browser extension" in docs/design/browser-extension.md): the browsers
 // paired with this T-Agent (GET /api/browser-ext, read each time the group opens), "Pair a browser" (POST /pair-code: a one-time code with a
@@ -20,13 +20,19 @@ import { browserDetail, newlyPaired, normalizeStatus, pairCodeText, sidePanelNot
 // which revokes the token and closes its connection). It always shows this device: the extension pairs only with the T-Agent on its own
 // computer, so with a linked device chosen in "Settings for" it shows the note to open that device's own page. An older server (404): nothing.
 const BASE = '/api/browser-ext';
+// Parts that open together (the page draws several of this browser's parts) share one read.
+let reading = null;
+export const readStatus = () => {
+  if (!reading) reading = api('GET', BASE).finally(() => { reading = null; });
+  return reading;
+};
 const POLL_EVERY = 3; // seconds, while the pairing dialog is open
 const FALLBACK_URL = 'http://127.0.0.1:3000';
 const ERRORS = {
   INVALID_NAME: 'The name must be 1 to 60 characters on one line',
   BROWSER_NOT_FOUND: 'This browser is no longer paired',
 };
-const say = error => `${t('Failed')}: ${ERRORS[error && error.message] ? t(ERRORS[error.message]) : errorText(error)}`;
+export const say = error => `${t('Failed')}: ${ERRORS[error && error.message] ? t(ERRORS[error.message]) : errorText(error)}`;
 
 function CopyLine({ id, label, value }) {
   const [copied, setCopied] = useState(false);
@@ -133,7 +139,7 @@ function PairDialog({ open, status, onClose, onPaired }) {
   );
 }
 
-function RenameDialog({ browser, onClose, onDone }) {
+export function RenameDialog({ browser, onClose, onDone }) {
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -161,7 +167,7 @@ function RenameDialog({ browser, onClose, onDone }) {
   );
 }
 
-function RemoveDialog({ browser, onClose, onDone }) {
+export function RemoveDialog({ browser, onClose, onDone }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => { if (browser) setError(''); }, [browser]);
@@ -187,11 +193,12 @@ function RemoveDialog({ browser, onClose, onDone }) {
   );
 }
 
-function BrowserRow({ browser, onRename, onRemove }) {
+export function BrowserRow({ browser, onRename, onRemove }) {
   return (
     <Box component="li" className="h5-browser-row" data-browser={browser.browser_id} data-online={browser.online ? 'true' : 'false'} sx={{ display: 'flex', flexDirection: 'column', gap: 0.75, p: 1.5, borderRadius: 1, border: 1, borderColor: 'divider', minWidth: 0 }}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', minWidth: 0 }}>
         <Box component="span" className="h5-browser-name" translate="no" sx={{ typography: 'subtitle1', fontWeight: 500, overflowWrap: 'anywhere', minWidth: 0, flex: '1 1 8rem' }}>{browser.name}</Box>
+        <Pill className="h5-browser-kind" label={t(kindLabel(browser))} tone="default" />
         <Pill className="h5-browser-state" label={t(browser.online ? 'Online' : 'Offline')} tone={browser.online ? 'success' : 'default'} />
         {browser.active ? <Pill className="h5-browser-active" label={t('Commands go here')} tone="primary" /> : null}
       </Box>
@@ -213,7 +220,7 @@ function BrowserExtPart({ opened }) {
   const [removing, setRemoving] = useState(null);
   const [feedback, sayLine] = useFeedback();
   const load = async () => {
-    try { setStatus(normalizeStatus(await api('GET', BASE))); setSupported(true); }
+    try { setStatus(normalizeStatus(await readStatus())); setSupported(true); }
     catch (error) {
       if (error.status === 404) { setSupported(false); return; }
       sayLine(say(error), true);
@@ -225,14 +232,15 @@ function BrowserExtPart({ opened }) {
   if (!status) {
     return <Section id="browser-ext" title="Browser extension"><Feedback id="h5-browser-ext-feedback" feedback={feedback} /></Section>;
   }
+  const extensions = status.browsers.filter(browser => browser.kind !== 'app'); // the app's own are in the T-Agent Browser part (BrowserAppSettings.jsx)
   return (
     <Section id="browser-ext" title="Browser extension" aside={<ScopeLabel follow={false} />}>
       <LocalOnly id="h5-browser-ext-remote">
         <Box id="h5-browser-ext" sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, minWidth: 0, '& > .h5-setting-hint:first-of-type': { mt: -0.75 } }}>
           <Hint>{t('Lets agent sessions use Chrome on this computer with tcli browser: open pages, click, type and read pages and their network traffic. Only tabs T-Agent opened (its “T-Agent” tab group) and tabs you hand over can be used. Cookies, tokens and passwords are hidden.')}</Hint>
-          {status.browsers.length ? (
+          {extensions.length ? (
             <Box component="ul" id="h5-browser-list" sx={{ listStyle: 'none', m: 0, p: 0, display: 'flex', flexDirection: 'column', gap: 1 }}>
-              {status.browsers.map(browser => <BrowserRow key={browser.browser_id} browser={browser} onRename={() => setRenaming(browser)} onRemove={() => setRemoving(browser)} />)}
+              {extensions.map(browser => <BrowserRow key={browser.browser_id} browser={browser} onRename={() => setRenaming(browser)} onRemove={() => setRemoving(browser)} />)}
             </Box>
           ) : <Hint id="h5-browser-empty">{t('No browser is paired yet.')}</Hint>}
           <Box><Button id="h5-browser-pair" variant="contained" onClick={() => setPairing(true)}>{t('Pair a browser')}</Button></Box>

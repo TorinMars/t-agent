@@ -89,7 +89,7 @@ const shot = async (page, name) => { if (SHOTS) { fs.mkdirSync(SHOTS, { recursiv
     assert.match(await text(wide.page, '#h5-mesh-proxy'), /127\.0\.0\.1:13831/);
     assert.match(await text(wide.page, '#h5-mesh-members'), /TM1 \(this computer\)\s+10\.8\.8\.10 · \d+ s ago/);
     assert.equal(await wide.page.locator('#h5-mesh-switch').isChecked(), true);
-    assert.match(await text(wide.page, '#h5-mesh-page'), /The phone is not a member yet/);
+    assert.match(await text(wide.page, '#h5-mesh-page'), /The phone joins from the T-Agent app/);
     await shot(wide.page, 'wide');
 
     await wide.page.locator('#h5-mesh-routes').fill('192.168.1.0/24, 192.168.50.0/24');

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Debug builds only: opens the private network screen from `adb shell am start -n local.tagent.android/.MeshDebug` (the live test on the emulator, "Live test" in
+         docs/design/private-network.md). The release build has no such door; MeshActivity itself is not exported. -->
+    <application>
+        <activity-alias
+            android:name=".MeshDebug"
+            android:exported="true"
+            android:targetActivity=".MeshActivity" />
+    </application>
+</manifest>

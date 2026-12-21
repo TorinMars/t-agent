@@ -219,6 +219,18 @@
             </intent-filter>
         </service>
 
+        <!-- The private network's tunnel (MeshVpnService.kt, docs/design/private-network.md): a second VpnService of this app, for the mesh subnet only. It has no
+             android.net.VpnService intent filter on purpose: Android's Always-on VPN finds an app's VPN service by that action, and the VPN above must stay the one it finds.
+             Android binds a service it prepared by its class name, so the filter is not needed to run it. -->
+        <service
+            android:name=".MeshVpnService"
+            android:exported="true"
+            android:permission="android.permission.BIND_VPN_SERVICE" />
+        <activity
+            android:name=".MeshActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
+
         <service
             android:name=".VpnTile"
             android:exported="true"

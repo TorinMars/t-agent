@@ -231,6 +231,9 @@ object Notices {
     /** "Tap to turn the VPN back on": a restore after a restart or an update could not start the VPN without the person (cleared when it is on or turned off). */
     const val ID_VPN_RESTORE = 8
 
+    /** "Turn your VPN back on": the private network's tunnel replaced another VPN and has ended; a tap opens Android's VPN settings (`Notifier.showVpnBack`). */
+    const val ID_MESH_VPN_BACK = 10
+
     /** T-Music's media notification (MusicService: the cover, the title and the controls; "Playback" in docs/design/android-music.md). */
     const val ID_MUSIC = 9
 

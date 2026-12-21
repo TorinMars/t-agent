@@ -17,8 +17,14 @@ import (
 //	{"cmd":"stop"}                            -> {"ok":true}, then the helper exits
 type Control struct {
 	ln   net.Listener
-	node *Node
+	node Source
 	Stop chan struct{}
+}
+
+// Source is what the control socket reports on: a userspace member ([Node]) or a member on a tun device ([TunNode]).
+type Source interface {
+	Status() Status
+	Ping(target netip.Addr, count int, timeout time.Duration) ([]time.Duration, error)
 }
 
 type controlRequest struct {
@@ -27,7 +33,7 @@ type controlRequest struct {
 	Count int    `json:"count"`
 }
 
-func ListenControl(path string, n *Node) (*Control, error) {
+func ListenControl(path string, n Source) (*Control, error) {
 	os.Remove(path)
 	ln, err := net.Listen("unix", path)
 	if err != nil {

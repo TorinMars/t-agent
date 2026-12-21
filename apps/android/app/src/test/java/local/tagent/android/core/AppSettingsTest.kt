@@ -18,7 +18,7 @@ class AppSettingsTest {
     @Test
     fun theItemsInTheirOrder() {
         assertEquals(
-            listOf(SettingsItem.VPN, SettingsItem.SKIP_ADS, SettingsItem.FLOAT_BALL, SettingsItem.REMOTE_ADB, SettingsItem.MUSIC, SettingsItem.NOTIFICATIONS, SettingsItem.ACCOUNT, SettingsItem.SERVICE, SettingsItem.ABOUT),
+            listOf(SettingsItem.VPN, SettingsItem.SKIP_ADS, SettingsItem.FLOAT_BALL, SettingsItem.REMOTE_ADB, SettingsItem.MESH, SettingsItem.MUSIC, SettingsItem.NOTIFICATIONS, SettingsItem.ACCOUNT, SettingsItem.SERVICE, SettingsItem.ABOUT),
             AppSettings.ITEMS,
         )
         assertEquals(SettingsItem.entries.toSet(), AppSettings.ITEMS.toSet())
@@ -55,6 +55,9 @@ class AppSettingsTest {
         assertEquals(Summary(SummaryKey.ADB_OFF), line(SettingsItem.REMOTE_ADB))
         assertEquals(Summary(SummaryKey.ADB_WAITING), line(SettingsItem.REMOTE_ADB, base.copy(adbOn = true)))
         assertEquals(Summary(SummaryKey.ADB_ON), line(SettingsItem.REMOTE_ADB, base.copy(adbOn = true, adbDebuggingFound = true)))
+        assertEquals(Summary(SummaryKey.MESH_NOT_JOINED), line(SettingsItem.MESH))
+        assertEquals(Summary(SummaryKey.MESH_OFF), line(SettingsItem.MESH, base.copy(meshRegistered = true)))
+        assertEquals(Summary(SummaryKey.MESH_UP), line(SettingsItem.MESH, base.copy(meshRegistered = true, meshUp = true)))
         assertEquals(Summary(SummaryKey.MUSIC_NOT_ALLOWED), line(SettingsItem.MUSIC))
         assertEquals(Summary(SummaryKey.MUSIC_SONGS, listOf("120")), line(SettingsItem.MUSIC, base.copy(music = MusicRowState.SONGS, musicDetail = "120")))
         assertEquals(Summary(SummaryKey.MUSIC_PLAYING, listOf("Song")), line(SettingsItem.MUSIC, base.copy(music = MusicRowState.PLAYING, musicDetail = "Song")))

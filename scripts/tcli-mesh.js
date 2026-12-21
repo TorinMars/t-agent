@@ -20,6 +20,14 @@ Usage: tcli mesh <command> [options]
   forward <local port> <mesh address>:<port>
         listen on 127.0.0.1:<local port> and carry each connection
         to <mesh address>:<port> through the helper (stops with Ctrl-C)
+  wake <member>
+        ask a phone member (name, address or id) to bring its tunnel up
+        and wait for its answer (up to 25 s). The phone starts the VPN
+        only when Android's consent was given and no other VPN is on
+        (or the phone allows waking over another VPN)
+  remove <member>
+        remove a member on the hub and from the list (not this computer;
+        a removed phone stops and forgets its registration)
 
 The local proxy (SOCKS5 and HTTP CONNECT, 127.0.0.1) is in
 "status": programs can use it to reach mesh addresses, for example
@@ -146,7 +154,33 @@ function createMeshGroup({ parseArgs, callJson, usage, EXIT, CliError }) {
     return EXIT.ok;
   }
 
-  const COMMANDS = { status: statusCommand, members: membersCommand, ping: pingCommand, forward: forwardCommand };
+  // A member by id, name (any case) or address; refuses an unknown or ambiguous one.
+  async function memberArg(ctx, text, usageText) {
+    if (!text) throw usage(usageText);
+    const answer = await status(ctx);
+    const wanted = String(text).toLowerCase();
+    const found = (answer.members || []).filter(member => member.id.toLowerCase() === wanted || member.address === text || (member.name || '').toLowerCase() === wanted);
+    if (found.length !== 1) throw new CliError(found.length ? `More than one member matches "${text}"; use the address` : `No member "${text}" (see tcli mesh members)`, EXIT.server);
+    return found[0];
+  }
+  async function wakeCommand(ctx, argv) {
+    const { positional } = parseArgs(argv, {});
+    if (positional.length !== 1) throw usage('Usage: tcli mesh wake <member>');
+    const member = await memberArg(ctx, positional[0], 'Usage: tcli mesh wake <member>');
+    const answer = await callJson(ctx.relay(), 'POST', '/mesh/wake', { body: { member: member.id }, timeoutMs: 40000 });
+    ctx.out(answer.ok ? `${member.name || member.id} (${member.address}) is up` : `${member.name || member.id} (${member.address}): ${answer.state}${answer.reason ? ` - ${answer.reason}` : ''}`);
+    return answer.ok ? EXIT.ok : EXIT.server;
+  }
+  async function removeCommand(ctx, argv) {
+    const { positional } = parseArgs(argv, {});
+    if (positional.length !== 1) throw usage('Usage: tcli mesh remove <member>');
+    const member = await memberArg(ctx, positional[0], 'Usage: tcli mesh remove <member>');
+    await callJson(ctx.relay(), 'DELETE', `/mesh/members/${encodeURIComponent(member.id)}`);
+    ctx.out(`Removed ${member.name || member.id} (${member.address})`);
+    return EXIT.ok;
+  }
+
+  const COMMANDS = { status: statusCommand, members: membersCommand, ping: pingCommand, forward: forwardCommand, wake: wakeCommand, remove: removeCommand };
   async function run(commandName, rest, ctx) {
     if (rest.includes('--help') || rest.includes('-h')) { ctx.stdout.write(HELP); return EXIT.ok; }
     if (!Object.prototype.hasOwnProperty.call(COMMANDS, commandName)) throw usage(`Unknown command "mesh ${commandName}"; see tcli mesh help`);

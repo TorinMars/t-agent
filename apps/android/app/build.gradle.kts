@@ -31,6 +31,19 @@ val buildCore = tasks.register<Exec>("buildCore") {
 }
 tasks.named("preBuild") { dependsOn(buildCore) }
 
+// The phone's member of the private network ("The phone as a member" in docs/design/private-network.md): tagent-mesh-tun from apps/mesh, packed as
+// lib/arm64-v8a/libtagentmesh.so and started by MeshVpnService with the launcher library, like the core.
+val buildMesh = tasks.register<Exec>("buildMesh") {
+    group = "t-agent"
+    description = "Builds tagent-mesh-tun (the private network member) for arm64 and puts it in place."
+    workingDir = rootProject.projectDir
+    commandLine("node", rootProject.file("../../scripts/android-app/build-mesh.js").absolutePath)
+    inputs.dir(rootProject.file("../mesh"))
+    inputs.file(rootProject.file("../../scripts/android-app/build-mesh.js"))
+    outputs.file(file("src/main/jniLibs/arm64-v8a/libtagentmesh.so"))
+}
+tasks.named("preBuild") { dependsOn(buildMesh) }
+
 android {
     namespace = "local.tagent.android"
     compileSdk = 35

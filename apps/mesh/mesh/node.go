@@ -251,6 +251,7 @@ type Status struct {
 	UDPFlows      int64    `json:"udpFlows"`
 	StartedAt     int64    `json:"startedAt"`
 	GatewayRoutes []string `json:"gatewayRoutes"`
+	LastTraffic   int64    `json:"lastTraffic,omitempty"` // unix seconds of the last packet through the tun device (TunNode only; keepalives do not count)
 }
 
 func (n *Node) Status() Status {

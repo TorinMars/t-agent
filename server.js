@@ -268,6 +268,8 @@ app.use(['/api/android-notices', '/api/android-app', '/api/system/android-app'],
 // comes with a token and no login; the route checks the token or the login itself and answers anything else with the gate's 404.
 // Remote ADB (routes/remote-adb.js, "Routes" in docs/design/android-remote-adb.md): the state and the ports; the phone's WebSocket is in the upgrade below.
 app.use('/api/android-app/adb', require('./routes/remote-adb').createAndroidAdbRouter());
+// The private network's routes for the Android app (join and state; routes/mesh-phone.js, docs/design/private-network.md): behind the login and the main-engine gate above.
+app.use('/api/android-app/mesh', require('./routes/mesh-phone').createMeshAppRouter());
 app.use('/api/android-app/vpn-profile', require('./routes/vpn').createVpnProfileRouter());
 // The handoff page of app-first links (routes/open.js, "App-first links" in docs/design/open-links.md): GET /open?to=<page path of this engine>. It holds no data and needs
 // no login (the target page asks for it), so it is before the login gate; only a page path of this engine is accepted, anything else is 400.

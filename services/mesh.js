@@ -66,7 +66,7 @@ function askControl(socketPath, request, timeoutMs = 8000) {
 }
 
 function createMesh({
-  readValue, writeValue, dir, hub, binary, enabled, identity, spawn = spawnDefault, ask = askControl, now = Date.now,
+  readValue, writeValue, dir, hub, binary, enabled, identity, decorate = () => ({}), spawn = spawnDefault, ask = askControl, now = Date.now,
   later = (fn, ms) => { const t = setTimeout(fn, ms); if (t.unref) t.unref(); return () => clearTimeout(t); },
   every = (fn, ms) => { const t = setInterval(fn, ms); if (t.unref) t.unref(); return () => clearInterval(t); }, log = () => {},
 } = {}) {
@@ -111,7 +111,9 @@ function createMesh({
       await hub.add(pair.publicKey, address, routes);
       run.registeredKey = registration;
     }
-    save({ ...state, hub: { host: state.hub.host, port: info.port, publicKey: info.publicKey }, members: [...others, member] });
+    // Read again: the hub calls took time, and a phone may have joined meanwhile (services/mesh-phone.js).
+    const fresh = read();
+    save({ ...fresh, hub: { host: state.hub.host, port: info.port, publicKey: info.publicKey }, members: [...fresh.members.filter(item => item.id !== me.instance_id), member] });
     return { pair, info, address, routes, state };
   }
 
@@ -204,7 +206,7 @@ function createMesh({
     const live = new Map((run.members || []).map(row => [row.publicKey, row]));
     return state.members.map(member => {
       const row = live.get(member.publicKey);
-      return { ...member, self: member.id === identity().instance_id, lastHandshake: row ? row.latestHandshake || 0 : 0, rx: row ? row.rx || 0 : 0, tx: row ? row.tx || 0 : 0 };
+      return { ...member, self: member.id === identity().instance_id, lastHandshake: row ? row.latestHandshake || 0 : 0, rx: row ? row.rx || 0 : 0, tx: row ? row.tx || 0 : 0, ...decorate(member) };
     });
   }
 
@@ -256,7 +258,7 @@ function createMesh({
   // The program must not outlive the engine.
   const shutdownSync = () => { if (run.child) { run.stopping = true; try { run.child.kill('SIGTERM'); } catch { /* gone */ } } };
 
-  return { start, tick, status, configure, ping, shutdown, shutdownSync, join, files, get state() { return run.state; } };
+  return { start, tick, status, configure, ping, shutdown, shutdownSync, join, files, hub, get state() { return run.state; } };
 }
 
 let shared = null;
@@ -278,6 +280,7 @@ function sharedMesh() {
     binary: createMeshBinary({ dir: download ? dir : null, version, repository: config.updateRepository, devPath: path.join(__dirname, '..', 'apps', 'mesh', 'dist', 'tagent-mesh') }),
     enabled: () => !dataHome.runningTests() && require('./apps-enabled').isOn(db, 'mesh'),
     identity: () => { const { engine_id: instanceId, name } = require('./engine-identity').getEngineIdentity(); return { instance_id: instanceId, name }; },
+    decorate: member => require('./mesh-phone').sharedMeshPhone().decorate(member),
     log: message => console.warn(message),
   });
   return shared;

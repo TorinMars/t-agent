@@ -30,6 +30,9 @@ enum class EventAction {
 
     /** `vpn-files`: the engine's provider files or geo databases changed; the mirror is brought up to date (EngineFilesRunner.sync). */
     FETCH_FILES,
+
+    /** `mesh-wake`: the engine asks this phone to bring the private network's tunnel up (or says it was removed): MeshController.handleEvent. */
+    MESH_WAKE,
 }
 
 object EngineEvents {
@@ -44,6 +47,7 @@ object EngineEvents {
         "app-update" to EventAction.CHECK_UPDATE,
         "vpn-nodes" to EventAction.APPLY_NODES,
         "vpn-files" to EventAction.FETCH_FILES,
+        "mesh-wake" to EventAction.MESH_WAKE,
     )
 
     const val MAX_EVENTS = 50

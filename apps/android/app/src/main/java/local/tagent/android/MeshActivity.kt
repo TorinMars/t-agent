@@ -1,0 +1,190 @@
+package local.tagent.android
+
+import android.app.Activity
+import android.content.Intent
+import android.net.VpnService
+import android.os.Build
+import android.provider.Settings
+import android.text.format.DateUtils
+import androidx.activity.result.contract.ActivityResultContracts
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import local.tagent.android.core.MeshIdle
+import local.tagent.android.core.MeshLine
+import local.tagent.android.core.MeshPolicy
+import local.tagent.android.core.MeshReason
+import local.tagent.android.core.MeshSource
+import local.tagent.android.core.MeshStart
+import local.tagent.android.core.OtherVpn
+
+/**
+ * App settings › Private network ("The phone as a member" in docs/design/private-network.md): joins this phone to the mesh of the main engine, starts and stops its tunnel
+ * (the system VPN: every app of the phone reaches the mesh and the home network), shows its state, address and last handshake, and has the two choices: the idle time and
+ * "Allow waking over another VPN". Android's VPN consent and the question before another VPN is replaced are asked here, never from a background wake. Built again
+ * whenever [MeshRuntime] changes.
+ */
+class MeshActivity : SettingsScreen() {
+    override val screenTitle = R.string.settings_mesh
+
+    private var busy = false
+    private var joinProblem: Int? = null
+
+    // Android's own VPN consent screen.
+    private val consent = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) startByPerson()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        MeshRuntime.listener = { if (!isFinishing && !isDestroyed) build() }
+        MeshVpnService.refresh(this)
+        build()
+    }
+
+    override fun onStop() {
+        MeshRuntime.listener = null
+        super.onStop()
+    }
+
+    private fun line(registered: Boolean): MeshLine = when {
+        joinProblem != null && !registered -> MeshLine.NOT_ON_ENGINE
+        !registered -> MeshLine.NOT_REGISTERED
+        MeshRuntime.status == MeshRuntime.Status.STARTING || busy -> MeshLine.STARTING
+        MeshRuntime.status == MeshRuntime.Status.STOPPING -> MeshLine.STOPPING
+        MeshRuntime.up -> MeshLine.UP
+        MeshRuntime.problem != null -> MeshLine.ERROR
+        else -> MeshLine.OFF
+    }
+
+    private fun lineText(line: MeshLine): String = getString(
+        when (line) {
+            MeshLine.NOT_ON_ENGINE -> joinProblem ?: R.string.mesh_state_not_registered
+            MeshLine.NOT_REGISTERED -> R.string.mesh_state_not_registered
+            MeshLine.OFF -> R.string.mesh_state_off
+            MeshLine.STARTING -> R.string.mesh_state_starting
+            MeshLine.UP -> R.string.mesh_state_up
+            MeshLine.STOPPING -> R.string.mesh_state_stopping
+            MeshLine.ERROR -> R.string.mesh_state_error
+        },
+    )
+
+    private fun reasonText(code: String?): String? = when (code) {
+        MeshReason.ESTABLISH_FAILED -> getString(R.string.mesh_problem_establish)
+        MeshReason.START_REFUSED -> getString(R.string.mesh_problem_refused)
+        MeshReason.HELPER_FAILED -> getString(R.string.mesh_problem_helper)
+        MeshReason.NO_HELPER -> getString(R.string.mesh_problem_no_helper)
+        else -> null
+    }
+
+    private fun idleText(minutes: Int) = if (minutes == 0) getString(R.string.mesh_idle_never) else resources.getQuantityString(R.plurals.mesh_idle_minutes, minutes, minutes)
+
+    private fun build() {
+        list.removeAllViews()
+        val store = MeshStore(this)
+        val registration = store.registration
+        val line = line(registration != null)
+        note(getString(R.string.mesh_intro))
+        val on = MeshRuntime.status == MeshRuntime.Status.UP || MeshRuntime.status == MeshRuntime.Status.STARTING || busy
+        switchRow(getString(R.string.mesh_switch), lineText(line), on) { toggle ->
+            if (toggle.isChecked) {
+                if (store.registration == null && engineBase() == null) {
+                    toggle.isChecked = false
+                    joinProblem = R.string.mesh_no_engine
+                    build()
+                } else {
+                    startByPerson()
+                }
+            } else {
+                MeshVpnService.stop(this, MeshReason.PERSON)
+            }
+        }
+        reasonText(MeshRuntime.problem)?.let { note(it, error = true) }
+
+        if (registration != null) {
+            section(R.string.mesh_section_state)
+            row(getString(R.string.mesh_address), registration.address)
+            row(getString(R.string.mesh_name), registration.name.ifEmpty { Build.MODEL.orEmpty() })
+            val handshake = MeshRuntime.lastHandshakeSec
+            row(
+                getString(R.string.mesh_handshake),
+                if (!MeshRuntime.up) getString(R.string.mesh_handshake_off) else if (handshake == 0L) getString(R.string.mesh_handshake_none) else DateUtils.getRelativeTimeSpanString(handshake * 1000, System.currentTimeMillis(), DateUtils.SECOND_IN_MILLIS).toString(),
+            )
+            row(getString(R.string.mesh_routes), registration.vpnRoutes().joinToString(", "))
+        }
+
+        section(R.string.mesh_section_settings)
+        row(getString(R.string.mesh_idle), idleText(store.idleMinutes)) { chooseIdle(store) }
+        switchRow(getString(R.string.mesh_allow_wake), getString(R.string.mesh_allow_wake_detail), store.allowWakeOverVpn) { toggle ->
+            store.allowWakeOverVpn = toggle.isChecked
+        }
+        row(getString(R.string.mesh_vpn_settings), getString(R.string.mesh_vpn_settings_detail)) { startSettings(Intent(Settings.ACTION_VPN_SETTINGS)) }
+        note(getString(R.string.mesh_outro))
+    }
+
+    private fun chooseIdle(store: MeshStore) {
+        val options = MeshIdle.CHOICES
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.mesh_idle)
+            .setSingleChoiceItems(options.map { idleText(it) }.toTypedArray(), options.indexOf(store.idleMinutes)) { dialog, which ->
+                store.idleMinutes = options[which]
+                dialog.dismiss()
+                build()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    /** The person turned the switch on: join the engine if needed, then Android's consent, then the question about another VPN, then the tunnel. */
+    private fun startByPerson() {
+        val app = applicationContext
+        val store = MeshStore(app)
+        if (store.registration == null) {
+            busy = true
+            joinProblem = null
+            build()
+            Live.background {
+                val joined = MeshController.join(app)
+                Live.post {
+                    busy = false
+                    if (isFinishing || isDestroyed) return@post
+                    when (joined) {
+                        is MeshController.Join.Done -> startByPerson()
+                        is MeshController.Join.OffOnEngine -> joinProblem = R.string.mesh_off_on_engine
+                        is MeshController.Join.NotMain -> joinProblem = R.string.mesh_not_main
+                        is MeshController.Join.NoEngine -> joinProblem = R.string.mesh_no_engine
+                        is MeshController.Join.Failed -> joinProblem = R.string.mesh_join_failed
+                    }
+                    if (joined !is MeshController.Join.Done) build()
+                }
+            }
+            return
+        }
+        val decision = MeshPolicy.decide(MeshSource.PERSON, true, MeshRuntime.up, MeshController.consentGranted(app), MeshController.otherVpn(app), store.allowWakeOverVpn)
+        when (decision) {
+            is MeshStart.AlreadyUp -> build()
+            is MeshStart.AskConsent -> {
+                val intent = try { VpnService.prepare(app) } catch (e: RuntimeException) { null }
+                if (intent == null) startByPerson() else consent.launch(intent)
+            }
+            is MeshStart.AskReplace -> askReplace(decision.other)
+            is MeshStart.Start -> begin(decision.replacing)
+            is MeshStart.Refuse -> build()
+        }
+    }
+
+    /** MD2 dialog: the VPN that is on goes away until the private network stops. */
+    private fun askReplace(other: OtherVpn) {
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.mesh_replace_title)
+            .setMessage(if (other == OtherVpn.TAGENT) R.string.mesh_replace_tagent else R.string.mesh_replace_other)
+            .setNegativeButton(android.R.string.cancel) { _, _ -> build() }
+            .setOnCancelListener { build() }
+            .setPositiveButton(R.string.mesh_replace_action) { _, _ -> begin(replacing = true) }
+            .show()
+    }
+
+    private fun begin(replacing: Boolean) {
+        if (!MeshVpnService.start(this, MeshSource.PERSON, null, replacing)) joinProblem = R.string.mesh_problem_refused
+        MeshController.clearBackNotice(this)
+        build()
+    }
+}

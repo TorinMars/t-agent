@@ -491,6 +491,7 @@ export function DesignSheet({ state, ui }) {
             <IconButton id="h5-design-outline" {...named(t('Outline'))} aria-haspopup="dialog" aria-expanded={listOpen} onClick={() => setListOpen(true)}><Icon name="outline" size={22} /></IconButton>
           )
         ) : null}
+        {design && design.editable && ready ? <IconButton id="h5-design-edit" {...named(t('Edit'))} onClick={() => { closeAll(); ui.actions.openEditor({ path: design.path, line }); }}><Icon name="edit" size={22} /></IconButton> : null}
         {fromTree ? null : <IconButton id="h5-design-files" {...named(t('Files'))} onClick={() => ui.actions.openFiles()}><Icon name="folder" size={22} /></IconButton>}
         <IconButton id="h5-design-more" {...named(t('More'))} aria-haspopup="menu" aria-expanded={moreAnchor ? 'true' : 'false'} aria-controls={moreAnchor ? 'h5-design-more-menu' : undefined} onClick={event => setMoreAnchor(event.currentTarget)}><Icon name="taskMore" size={22} /></IconButton>
         <Menu id="h5-design-more-menu" anchorEl={moreAnchor} open={Boolean(moreAnchor)} onClose={() => setMoreAnchor(null)} slotProps={{ list: { 'aria-label': t('More') } }}>

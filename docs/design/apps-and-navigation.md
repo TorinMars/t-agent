@@ -234,6 +234,10 @@ The owner's request (2026-12-23: a new kind of Claude session, on the Claude SDK
 
 Platforms: the page on every client; engines with the capability `terminal:claude-chat` (the choice is greyed for one without it). Default on. No tcli group of its own (the `session` commands reach a chat). Test area `claude-chat`. Text in English and Chinese; its data is on the server (`claude_chat_max_live_v1` of the device, and the state of each chat, in `docs/design/server-state-keys.md`).
 
+### Editor (the gate, answered)
+
+(1) Core or app: **app**. (2) Pinned place: **no** (pinnable). (3) Settings: its own app page (`app:editor`). Platforms: the page; on by default; no `tcli` group (agents edit files themselves). Detail: [file-editor.md](file-editor.md).
+
 ## Usage decides
 
 - An app's page shows use from `usage_time` (this week and 30 days; built in step 9). An app not opened in 30 days is marked "Not opened in 30 days" with a suggestion to turn it off; nothing is turned off by itself (prototype C, `apps-add`; built in step 11, "Built in step 11" below).

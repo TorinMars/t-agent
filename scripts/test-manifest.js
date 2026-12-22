@@ -314,6 +314,11 @@ module.exports = {
         'scripts/test-h5-shared-state-browser.cjs', 'scripts/test-h5-recent-stale-list-e2e-browser.cjs', 'scripts/test-h5-design-outline-browser.cjs'],
     },
     {
+      name: 'file-editor',
+      sources: [H + 'Editor*.jsx', H + 'editor-*.mjs', H + 'screen-editor.jsx'],
+      tests: ['scripts/test-h5-editor-browser.cjs', 'scripts/test-h5-editor-server-browser.cjs'],
+    },
+    {
       name: 'viewers-and-files',
       sources: [H + 'FileTree.jsx', H + 'scroll-memory.mjs', H + 'viewer-nav.mjs', H + 'FileViewers.jsx', H + 'ImageViewer.jsx', H + 'file-*.mjs', H + 'screen-files.jsx', H + 'Design.jsx', H + 'screen-design.jsx', H + 'outline.mjs',
         'public/js/markdown-view.js', 'scripts/markdown-view-entry.js', 'routes/task-files.js', 'routes/fs-read.js', 'services/file-*.js',

@@ -7,7 +7,7 @@ const load = () => import('../scripts/h5-shell/layers-model.mjs');
 
 test('the layers of the registry, Settings first', async () => {
   const { LAYER_IDS } = await load();
-  assert.deepEqual(LAYER_IDS, ['settings', 'protos', 'maps', 'learn']);
+  assert.deepEqual(LAYER_IDS, ['settings', 'protos', 'maps', 'learn', 'editor']);
 });
 
 test('which layer is open: Settings, or the open app when it is a layer; Mail and the rest are not layers', async () => {

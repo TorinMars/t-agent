@@ -370,6 +370,12 @@ function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, rememb
           </MenuItem>
         ) : null}
         <InputBlockRow ui={ui} remember={terminalRows} />
+        {remember ? (
+          <MenuItem id="h5-header-editor" onClick={() => { setOpen(false); ui.actions.openEditor(); }} sx={{ minHeight: 44 }}>
+            <ListItemIcon><Icon name="edit" size={20} /></ListItemIcon>
+            <ListItemText>{t('Open editor')}</ListItemText>
+          </MenuItem>
+        ) : null}
         {notebook ? NOTEBOOK_ITEMS.map(([name, text, iconName]) => (
           <MenuItem key={name} className="h5-notebook-action" data-action={name} onClick={() => { chosen.current = name; setOpen(false); }} sx={{ minHeight: 44 }}>
             <ListItemIcon><Icon name={iconName} size={20} /></ListItemIcon>

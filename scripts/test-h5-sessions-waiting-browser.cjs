@@ -207,7 +207,7 @@ const termText = page => page.evaluate(() => { const t = document.querySelector(
     await menu.waitFor({ state: 'visible' });
     const headerIds = await menu.locator('[role="menuitem"], [role="menuitemcheckbox"]').evaluateAll(items => items.map(el => el.id));
     assert.deepEqual(headerIds.filter(id => /^h5-session-|^h5-header-remember$/.test(id)), [], 'no session action in the header menu');
-    assert.deepEqual(headerIds, ['h5-term-width', 'h5-refresh', 'h5-header-update'], 'More: Terminal width, Refresh the page, Update; the handle switches are in Settings, the session actions in the row menu');
+    assert.deepEqual(headerIds, ['h5-term-width', 'h5-header-editor', 'h5-refresh', 'h5-header-update'], 'More: Terminal width, Refresh the page, Update; the handle switches are in Settings, the session actions in the row menu');
     await page.keyboard.press('Escape');
     await menu.waitFor({ state: 'detached' });
     // The same actions from the row's "⋯" in the task list.

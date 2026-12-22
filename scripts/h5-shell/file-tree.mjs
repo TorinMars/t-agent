@@ -11,11 +11,12 @@ export const noteId = parentId => `${parentId}${NOTE}`;
 const folderPath = parentId => (parentId === ROOT_ID ? '' : parentId);
 
 // The list address of one page of a folder; the root is listed without `path`.
-export function listUrl(base, parentId, offset = 0) {
+export function listUrl(base, parentId, offset = 0, hidden = false) {
   const folder = folderPath(parentId);
   const query = [];
   if (folder) query.push(`path=${encodeURIComponent(folder)}`);
   query.push(`offset=${Number(offset) || 0}`);
+  if (hidden) query.push('hidden=true');
   return `${base}?${query.join('&')}`;
 }
 
@@ -51,9 +52,9 @@ export function mergePage(parentId, page, previous = []) {
 }
 
 // Reads one page; a failure becomes a note row (the tree's loader must never throw, or the folder would stay "loading").
-export async function loadPage(api, base, parentId, offset = 0, previous = []) {
+export async function loadPage(api, base, parentId, offset = 0, previous = [], hidden = false) {
   try {
-    const page = await api('GET', listUrl(base, parentId, offset));
+    const page = await api('GET', listUrl(base, parentId, offset, hidden));
     return mergePage(parentId, page, previous);
   } catch (error) {
     const kept = previous.filter(child => child.data.kind !== 'more' && child.data.kind !== 'note');

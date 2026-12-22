@@ -157,7 +157,7 @@ async function insideTheApp(browser) {
   // The search bar's empty state: the four are in the grid of the apps, after the page's own; a tap posts openApp and closes the bar.
   await openBar(page);
   const tiles = (await page.locator('#h5-command-list .h5-command-tile[data-group="all"]').evaluateAll(nodes => nodes.map(node => node.dataset.id))).filter(id => id !== 'all-apps');
-  assert.deepEqual(tiles, ['maps', 'protos', 'learn', 'mail', 'browser', 'usage-time', 'memories', ...NATIVE], 'the apps of the page, then the four of the Android app');
+  assert.deepEqual(tiles, ['maps', 'protos', 'learn', 'mail', 'browser', 'usage-time', 'memories', 'editor', ...NATIVE], 'the apps of the page, then the four of the Android app');
   assert.equal(await noEmptyIcons(page, '#h5-command-list .h5-command-tile svg'), 0, 'every tile draws its icon');
   await page.waitForTimeout(400);
   await shot(page, 'phone-command-empty');
@@ -204,7 +204,7 @@ async function insideTheApp(browser) {
   await page.locator('#h5-command-all').tap();
   await waitBarClosed(page);
   await waitAll(page);
-  assert.deepEqual(await tileIds(page), ['maps', 'protos', 'learn', 'mail', 'browser', 'usage-time', 'memories', ...NATIVE]);
+  assert.deepEqual(await tileIds(page), ['maps', 'protos', 'learn', 'mail', 'browser', 'usage-time', 'memories', 'editor', ...NATIVE]);
   assert.equal(await noEmptyIcons(page, '#h5-all-apps-grid svg'), 0, 'every tile draws its icon');
   const small = await page.locator('#h5-all-apps-grid .h5-all-apps-open').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect()).filter(r => r.width < 44 || r.height < 44).length);
   assert.equal(small, 0, 'every tile is a touch target');
@@ -251,7 +251,7 @@ async function inABrowser(browser) {
   await showTerminal(page);
   await openBar(page);
   assert.equal(await page.locator('#h5-command-list .h5-command-tile[data-id="vpn"]').count(), 0);
-  assert.deepEqual((await page.locator('#h5-command-list .h5-command-tile[data-group="all"]').evaluateAll(nodes => nodes.map(node => node.dataset.id))).filter(id => id !== 'all-apps'), ['maps', 'protos', 'learn', 'mail', 'browser', 'usage-time', 'memories']);
+  assert.deepEqual((await page.locator('#h5-command-list .h5-command-tile[data-group="all"]').evaluateAll(nodes => nodes.map(node => node.dataset.id))).filter(id => id !== 'all-apps'), ['maps', 'protos', 'learn', 'mail', 'browser', 'usage-time', 'memories', 'editor']);
   for (const text of ['vpn', 'music', 'skip ads', 'floating ball']) {
     await page.locator('#h5-command-input').fill(text);
     await page.waitForTimeout(150);

@@ -2,7 +2,7 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
-Item 1.5 of the phase plan (built 2026-12-21). Overview, decisions and the plan: [browser-app.md](browser-app.md); the process model, the IPC surface of the tabs, the menu and the chrome UI: [browser-app-shell.md](browser-app-shell.md). Code: `apps/browser/main/` (`bookmarks.js`, `history.js`, `downloads.js`, `suggest.js`, `internal-pages.js`, `internal-preload.js`, `data-host.js`) and `apps/browser/ui/` (`internal-entry.jsx`, `InternalApp.jsx`, `PageShell.jsx`, `Downloads.jsx`, `History.jsx`, `Bookmarks.jsx`, `internal-model.mjs`, and the star, suggestions and bar in `Toolbar.jsx` / `BookmarksBar.jsx`).
+Item 1.5 of the phase plan (built 2026-12-21). Overview, decisions and the plan: [browser-app.md](browser-app.md); the process model, the IPC surface of the tabs, the menu and the chrome UI: [browser-app-shell.md](browser-app-shell.md). Code: `apps/browser/main/` (`bookmarks.js`, `import-chrome.js`, `bookmark-sync.js`, `history.js`, `downloads.js`, `suggest.js`, `internal-pages.js`, `internal-preload.js`, `data-host.js`) and `apps/browser/ui/` (`internal-entry.jsx`, `InternalApp.jsx`, `PageShell.jsx`, `Downloads.jsx`, `History.jsx`, `Bookmarks.jsx`, `internal-model.mjs`, and the star, suggestions and bar in `Toolbar.jsx` / `BookmarksBar.jsx`).
 
 All data lives in the app's own `userData` folder (`~/Library/Application Support/T-Agent Browser`), never in the engine's folders, and none of it leaves the computer (history and suggestions included: the typed text goes to two local stores only).
 
@@ -19,15 +19,35 @@ All data lives in the app's own `userData` folder (`~/Library/Application Suppor
 
 `createBookmarkStore` (pure, injected `fs`). The two top folders `bar` ("Bookmarks bar") and `other` ("Other bookmarks") are fixed and not stored. Everything else is one **record**: `{ id, kind: 'bookmark' | 'folder', parentId, position, title, url?, addedAt, updatedAt, deleted? }`.
 
-Made for the later merge between engines (E.2 import from Chrome and the settings sync are not built; this is what they will use):
+What the merge between engines uses ("Bookmark sync" below):
 
 - A stable id per record (`bk_<uuid>`, made where the record is created), `addedAt` and `updatedAt` in milliseconds (an update always moves `updatedAt` forward, even within one millisecond).
 - `position` is a number among the siblings; a record placed between two others takes the number in the middle, so a move changes one record only.
-- A deletion keeps the record with `deleted: true` and a newer `updatedAt` (a tombstone, dropped after 30 days when the file is read). A folder deletion tombstones everything in it; `restore(ids)` undoes it (a record whose folder is gone goes to "Other bookmarks").
-- `merge(remoteRecords)` applies "the newer `updatedAt` wins per record; a tie goes to the larger JSON text", which gives the same result on every engine in any order of merges (tested both ways); `exportRecords()` gives the records. A record whose folder is gone for good goes to "Other bookmarks". Nothing calls `merge` yet.
+- A deletion keeps the record with `deleted: true` and a newer `updatedAt` (a tombstone, dropped after 180 days when the file is read). A folder deletion tombstones everything in it; `restore(ids)` undoes it (a record whose folder is gone goes to "Other bookmarks").
+- `merge(remoteRecords)` applies "the newer `updatedAt` wins per record; a tie goes to the larger JSON text", which gives the same result on every engine in any order of merges (tested both ways); `exportRecords()` gives the records. A record whose folder is gone for good goes to "Other bookmarks". Two folders moved into each other on two engines would make a circle: the one with the smallest id goes to "Other bookmarks".
 - Only web addresses and the browser's own pages can be bookmarked (`bookmarkableUrl`: no `javascript:`, `data:`, `file:`, `about:blank`).
 - `toggle({ url, title })` is the star: it removes the bookmark of that address, or adds one to the bookmarks bar. Cmd+D (Bookmarks > Bookmark This Page) only adds (Chrome's bubble edits; there is no bubble here).
 - Limits: 50,000 records, 512-character titles, 8,192-character addresses.
+
+## Import from Chrome
+
+Item E.2 (`import-chrome.js`, `ui/ImportChrome.jsx`): the page `tagent-browser://import`, opened by "Import from Chrome..." in the app menu and by the button in the bookmark manager.
+
+- **Profiles** come from `info_cache` of Chrome's `Local State` (`~/Library/Application Support/Google/Chrome`); only those with a `Bookmarks` or `History` file are offered. The page sends a profile's folder name, checked against that list; it never sends a path.
+- **Files are copied** into a temporary folder, read there and removed (Chrome holds a lock on the live files).
+- **Bookmarks** (`bookmarks.importTree`): Chrome's bar goes into our bar, "Other bookmarks" into ours, "Mobile bookmarks" becomes a folder of "Other bookmarks". A folder with the same name in the same place is reused; the same address in the same folder is skipped. An imported record's id comes from its place and address (or name), so two engines that import the same profile hold one copy after the sync. The file is written once.
+- **History** (`history.importVisits`): the newest 100,000 visits of `http(s)` addresses, without visits inside frames; a visit already there (same address and time) is skipped. History is not synced.
+- **Result**: counts of bookmarks and folders added, duplicates, addresses that cannot be bookmarked, visits added; one part that cannot be read is reported and the other still imported.
+- **Passwords are not imported** (the owner's decision, 2026-12-22): neither `Login Data` nor the Keychain is read. The page says to export them from Chrome as CSV (chrome://password-manager/settings, Export), import the file into Bitwarden and delete it.
+- A test run of the app (`TAGENT_BROWSER_USER_DATA`) reads only the folder `TAGENT_BROWSER_CHROME_DIR` names, never the person's Chrome.
+
+## Bookmark sync
+
+The app syncs with the engine of its own computer, and settings sync carries the set to the other engines.
+
+- **App and engine** (`bookmark-sync.js`, started by `bridge-host.js`; off when the bridge is off): `POST /api/browser-ext/bookmarks` with the pairing token of item 2.2 (`Authorization: Bearer`, kind `app`, this machine only, no web Origin; mounted before the session gates like pairing). A plain request and not a socket message, because a socket request is limited to 64 KB. The app sends every record, deletions included; the engine merges and answers `{ records, skipped }`, which the app merges. It runs 3 seconds after a change, when the bridge connects, and every 2 minutes (that is how a change from another engine arrives). An app that is not paired, or an older engine, is left alone.
+- **Engine** (`services/browser-bookmarks.js`): the `system_state` row `browser_bookmarks_v1`; settings sync group `browser-bookmarks` (shared, not core, merged per record, `aheadOfSync` sends the union back). The merge rule is the app's own (`cleanRecord`, `newerRecord` of `bookmarks.js`).
+- **Size limit.** The app can grow the engine's set to 2 MB (about 7,000 bookmarks), so that it fits a settings sync envelope. New records over that stay on that computer only (`skipped`, a line in the app's log; the page does not show it). Changes and deletions of records already held always go through.
 
 ## History
 
@@ -74,7 +94,7 @@ Tables: `urls(id, url unique, title, visit_count, last_visit)` and `visits(id, u
 
 ## Menu
 
-History > Show Full History (Cmd+Y), Bookmarks > Bookmark This Page (Cmd+D, now real) and Bookmark Manager (Alt+Cmd+B), Window > Downloads (Cmd+Shift+J). Each opens the page in a tab: the one that shows it already, else the blank tab in front, else a new tab (`openInternal`).
+History > Show Full History (Cmd+Y), Bookmarks > Bookmark This Page (Cmd+D, now real) and Bookmark Manager (Alt+Cmd+B), Window > Downloads (Cmd+Shift+J), and "Import from Chrome..." in the app menu. Each opens the page in a tab: the one that shows it already, else the blank tab in front, else a new tab (`openInternal`).
 
 ## IPC
 
@@ -82,6 +102,7 @@ All names are in `ipc-surface.js` (`DATA_CHANNELS`, `DATA_EVENT_CHANNEL`, `DATA_
 
 - `bookmarks`: `tree()`, `bar()`, `state(url)`, `toggle(url, title)`, `add({ title, url, parentId?, index? })`, `addFolder({ title, parentId?, index? })`, `update(id, { title?, url? })`, `move(id, { parentId, index? })`, `remove(id)` (the deleted ids), `restore(ids)`, `search(text)`.
 - `history`: `query({ text?, limit?, before? })`, `remove(visitId)`, `clear(range)`.
+- `importChrome`: `profiles()`, `run({ profile, bookmarks, history })`.
 - `downloads`: `list()`, `pause(id)`, `resume(id)`, `cancel(id)`, `retry(id)`, `show(id)`, `remove(id)`, `clearFinished()`.
 - `data.on('downloads' | 'history' | 'bookmarks', callback)`: "ask again" events (payload `{}`).
 - UI windows only: `chrome.setOverlay(open)`, `chrome.suggest(text)`.
@@ -90,8 +111,8 @@ Every handler checks its input and answers `false` / `null` / `[]` on bad input 
 
 ## Tests
 
-`test/browser-app-data.test.js` (stores, merge, queries, downloads with a fake item, suggestions, the request layer, the page handler, menu, settings, the IPC lists), `test/browser-app-ui.test.js` (the model functions), `scripts/test-browser-ui-browser.cjs` (star, suggestions, bar: fake IPC), `scripts/test-browser-pages-browser.cjs` (the three pages in Chromium with a fake IPC, Chinese texts; `BROWSER_PAGES_SHOT=<dir>` saves screenshots), `test/browser-app-electron.test.js` (the real app: history recording, the star and the bar flag, the pages in a tab with their bridge and without one on a web page, a real download into a scratch folder, a restart).
+`test/browser-app-import-chrome.test.js` (the import from fixture files, the sync between two engines, the app's route), `test/browser-app-data.test.js` (stores, merge, queries, downloads with a fake item, suggestions, the request layer, the page handler, menu, settings, the IPC lists), `test/browser-app-ui.test.js` (the model functions), `scripts/test-browser-ui-browser.cjs` (star, suggestions, bar: fake IPC), `scripts/test-browser-pages-browser.cjs` (the three pages in Chromium with a fake IPC, Chinese texts; `BROWSER_PAGES_SHOT=<dir>` saves screenshots), `test/browser-app-electron.test.js` (the real app: history recording, the star and the bar flag, the pages in a tab with their bridge and without one on a web page, a real download into a scratch folder, a restart).
 
 ## Not done
 
-Drag and drop in the bookmark manager (order is changed by editing the folder, new records go last, the store supports `index`); a real overlay for the suggestions; reading the typed text's inline completion; "Open" for a download and resuming a download across a restart; Chrome import (E.2) and the sync of bookmarks (the store is ready for them); private windows; a bookmark bubble on Cmd+D; History menu entries for recent pages and "Bookmark All Tabs"; a Settings page for the download folder (it is `~/Downloads`); the look inside the real macOS window has not been checked by a person.
+Drag and drop in the bookmark manager (order is changed by editing the folder, new records go last, the store supports `index`); a real overlay for the suggestions; reading the typed text's inline completion; "Open" for a download and resuming a download across a restart; a message in the app when bookmarks do not fit the sync; an import from a real Chrome profile has not been tried by a person; private windows; a bookmark bubble on Cmd+D; History menu entries for recent pages and "Bookmark All Tabs"; a Settings page for the download folder (it is `~/Downloads`); the look inside the real macOS window has not been checked by a person.

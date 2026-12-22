@@ -997,7 +997,7 @@ test('Bookmarks, history and downloads (item 1.5): the star, the pages of the br
       assert.ok(opened);
       const state = await until(list, s => s.tabs.length === 2 && s.tabs[1].url === 'tagent-browser://history/' && s.tabs[1].title === 'History', 'the History page');
       const keys = await inContents('tagent-browser://history/', 'Object.keys(window.tagentBrowser).sort().join(",")');
-      assert.equal(keys, 'bookmarks,data,downloads,history');
+      assert.equal(keys, 'bookmarks,data,downloads,history,importChrome');
       assert.equal(await inContents('tagent-browser://history/', '[typeof require, typeof process, typeof ipcRenderer].join(",")'), 'undefined,undefined,undefined');
       await until(() => inContents('tagent-browser://history/', 'document.querySelectorAll(".visit").length'), n => n >= 2, 'the visits drawn');
       // A web page has no bridge, and a link or script on it cannot open an internal page.

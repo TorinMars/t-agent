@@ -90,6 +90,39 @@ function createHistory({ file, now = Date.now, open = openDatabase, onChange = (
     } catch { return 0; }
   }
 
+  // Many visits at once (the Chrome import): `list` is [{ url, title, time }]. A visit that is there already (same address and time) is skipped.
+  function importVisits(list) {
+    const summary = { added: 0, duplicates: 0, unsupported: 0 };
+    if (!ready() || !Array.isArray(list)) return summary;
+    try {
+      const upsert = db.prepare(`INSERT INTO urls (url, title, visit_count, last_visit) VALUES (?, ?, 0, ?)
+        ON CONFLICT(url) DO UPDATE SET title = CASE WHEN title = '' THEN excluded.title ELSE title END`);
+      const idOf = db.prepare('SELECT id FROM urls WHERE url = ?');
+      const has = db.prepare('SELECT 1 AS x FROM visits WHERE url_id = ? AND visit_time = ?');
+      const insert = db.prepare('INSERT INTO visits (url_id, visit_time) VALUES (?, ?)');
+      const count = db.prepare('UPDATE urls SET visit_count = (SELECT COUNT(*) FROM visits WHERE url_id = urls.id), last_visit = (SELECT COALESCE(MAX(visit_time), 0) FROM visits WHERE url_id = urls.id) WHERE id = ?');
+      const touched = new Set();
+      db.exec('BEGIN');
+      try {
+        for (const item of list) {
+          const url = String((item && item.url) ?? '');
+          if (!recordable(url) || !Number.isFinite(item.time) || item.time <= 0) { summary.unsupported++; continue; }
+          const time = Math.round(item.time);
+          upsert.run(url, String(item.title ?? '').slice(0, MAX_TITLE), time);
+          const { id } = idOf.get(url);
+          if (has.get(id, time)) { summary.duplicates++; continue; }
+          insert.run(id, time);
+          touched.add(id);
+          summary.added++;
+        }
+        for (const id of touched) count.run(id);
+        db.exec('COMMIT');
+      } catch (error) { db.exec('ROLLBACK'); throw error; }
+    } catch { return { added: 0, duplicates: 0, unsupported: 0, failed: true }; }
+    if (summary.added) onChange();
+    return summary;
+  }
+
   // The title of a page that has been loaded: stored on the address.
   function setTitle(url, title) {
     if (!ready() || !recordable(url)) return false;
@@ -182,7 +215,7 @@ function createHistory({ file, now = Date.now, open = openDatabase, onChange = (
   const count = () => { try { return ready() ? Number(db.prepare('SELECT COUNT(*) AS n FROM visits').get().n) : 0; } catch { return 0; } };
   const close = () => { try { if (db) db.close(); } catch { /* already closed */ } db = null; };
 
-  return { addVisit, setTitle, query, suggest, removeVisit, removeUrl, clear, count, close, isOn: ready, RANGES };
+  return { addVisit, importVisits, setTitle, query, suggest, removeVisit, removeUrl, clear, count, close, isOn: ready, RANGES };
 }
 
 const historyFile = dir => path.join(dir, FILE_NAME);

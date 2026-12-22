@@ -103,6 +103,7 @@ export function Bookmarks({ api, search }) {
       search={{ value: text, placeholder: 'Search bookmarks', onChange: setText }}
       actions={(
         <>
+          <Button id="importChrome" color="inherit" href="tagent-browser://import/">Import from Chrome</Button>
           <Button id="addFolder" color="inherit" onClick={() => setEdit({ kind: 'folder', parentId: folder ? folder.id : 'bar' })}>New folder</Button>
           <Button id="addBookmark" color="inherit" onClick={() => setEdit({ kind: 'bookmark', parentId: folder ? folder.id : 'bar' })}>New bookmark</Button>
         </>

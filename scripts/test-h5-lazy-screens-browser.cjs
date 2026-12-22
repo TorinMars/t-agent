@@ -51,7 +51,7 @@ async function openPage(browser, { viewport, touch, zh = false }) {
       await page.evaluate(() => window.H5UI.set({ settingsOpen: true }));
       await page.locator('#h5-settings').waitFor({ state: 'visible' });
       assert.ok(chunks.includes('screen-settings'), 'the Settings chunk is fetched when Settings opens');
-      assert.deepEqual(await listedTitles(page), ['New sessions', 'Translation and voice input', 'Sound and vibration', 'Engines', 'Keys and storage', 'Account and security', 'Phone and Mac apps', 'Plugins and market', 'Connection details', 'Environment', 'Usage recording', 'Version and updates']);
+      assert.deepEqual(await listedTitles(page), ['New sessions', 'Translation and voice input', 'Sound and vibration', 'Engines', 'Keys and storage', 'Account and security', 'Phone and Mac apps', 'Plugins and market', 'Connection details', 'Environment', 'Usage recording', 'Changes by agent sessions', 'Version and updates']);
       // The Plugin market and a plugin's page are in the Settings chunk.
       const plugin = await openPluginPage(page, 'feature:attention');
       await plugin.locator('#h5-sec-attention-summary, #h5-sec-notifier-plugins').first().waitFor({ state: 'attached' });

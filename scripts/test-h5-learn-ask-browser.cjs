@@ -378,8 +378,8 @@ async function tapKeys(page, keys) {
       const box = await panel.boundingBox();
       assert.equal(box.width, 380);
       assert.equal(box.x + box.width, 1440);
-      assert.equal(box.y, 0);
-      assert.equal(box.height, 900);
+      assert.equal(box.y, 56, 'under the title row of the panel');
+      assert.equal(box.height, 844);
       assert.equal(await page.locator('.MuiBackdrop-root:visible').count(), 1, 'no scrim of the panel: only the layer\'s own, the card stays usable');
       const cardBox = await page.locator('#h5-learn .h5-learn-prompt').boundingBox();
       assert.ok(cardBox.x + cardBox.width <= box.x, 'the card makes room for the panel');

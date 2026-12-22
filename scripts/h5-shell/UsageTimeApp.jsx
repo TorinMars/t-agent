@@ -1,4 +1,5 @@
 import { AppSheet } from './AppSheet.jsx';
+import { PANEL_CHART_WIDTH } from './TopLayer.jsx';
 import { UsageTime } from './UsageTime.jsx';
 import { isApp } from './store.mjs';
 
@@ -7,7 +8,7 @@ import { isApp } from './store.mjs';
 export function UsageTimePage({ state, ui }) {
   const open = isApp(state, 'usage-time');
   return (
-    <AppSheet id="usage-time" open={open} wide={Boolean(state.wide)} ui={ui} onClose={() => ui.actions.closeUsageTime()}>
+    <AppSheet id="usage-time" width={PANEL_CHART_WIDTH} open={open} wide={Boolean(state.wide)} ui={ui} onClose={() => ui.actions.closeUsageTime()}>
       <UsageTime ui={ui} opened={open} shown only="view" />
     </AppSheet>
   );

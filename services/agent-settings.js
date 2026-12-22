@@ -78,7 +78,6 @@ function createAgentSettings({
   describe = context => require('./browser-sessions').describeSession(context),
   terminal = () => require('../routes/terminal'),
   selfName = () => require('./engine-name').engineNameState(db).name,
-  parts = () => require('../scripts/h5-shell/settings-tabs.mjs').PARTS,
   now = Date.now,
   ttlMs = TTL_MS,
   idleMs = IDLE_MS,
@@ -140,7 +139,7 @@ function createAgentSettings({
   }
 
   // ---- Reading ----
-  const groupOf = entry => { const part = parts()[entry.part]; return part ? part[0] : ''; };
+  const groupOf = entry => entry.group || '';
   function shape(entry) {
     const out = {
       id: entry.id, title: entry.title, group: groupOf(entry), scope: entry.scope, type: entry.type, level: registry.levelText(entry),

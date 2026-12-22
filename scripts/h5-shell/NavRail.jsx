@@ -20,9 +20,9 @@ import { overlay } from './overlay.mjs';
 
 // The navigation rail of the page (a nav landmark "Views", NAV_WIDTH px, full height; MD2 navigation rail), shown on the wide layout at the left edge (fixed).
 // The element keeps the id `#h5-columns-nav` from the time the multi-column view had it too (many test scripts and the usage recorder use it). Destinations with an
-// icon over a caption label: Sessions (with a red badge of the other sessions that wait for the person), Attention (shows or hides the T-Attention panel on the
-// right, active while it is open, with a red badge of the items that need the person), every app that is on and has a screen of its own (the pinned ones first; each
-// opens its page over the rest, Mind maps over the whole window) as far as the window's height allows, and the Apps button (`#h5-nav-apps`: the panel of every app,
+// icon over a caption label: Sessions (with a red badge of the other sessions that wait for the person), Attention (shows or hides the T-Attention panel,
+// current while it is open, with a red badge of the items that need the person), every app that is on and has a screen of its own (the pinned ones first; each
+// opens its panel over the rest; a second press closes it) as far as the window's height allows, and the Apps button (`#h5-nav-apps`: the panel of every app,
 // AllApps.jsx), which is current while the open app is one that did not fit. The height of the apps' box is measured (`railFit`); nothing scrolls. At the bottom: Update (the page's one updater, `UpdateButton`, with its red dot) and
 // Settings (current while Settings is open). The current page is in the primary colour with a 3px indicator and `aria-current="page"`; choosing any
 // destination while Settings is open closes Settings first. Each destination is a Tab stop; the arrow keys and Home / End move between them
@@ -30,7 +30,8 @@ import { overlay } from './overlay.mjs';
 // poll across a resize. See "Navigation rail" in docs/design/page-navigation.md.
 const NAV = state => ({
     wide: state.wide, learn: state.learnEnabled !== false, pins: state.appPins, on: state.appsOn, appsOpen: Boolean(state.allApps),
-    view: railView({ settingsOpen: state.settingsOpen, app: state.app }),
+    // T-Attention's panel is a destination like the apps'.
+    view: !state.settingsOpen && !state.app && state.attention && state.attention.open ? 'attention' : railView({ settingsOpen: state.settingsOpen, app: state.app }),
     attentionOpen: Boolean(state.attention && state.attention.open),
     // T-Attention's "Needs you", browser requests included.
     attentionNeeds: needsTotal(state.attention && state.attention.needs, state.browserRequests),
@@ -82,16 +83,19 @@ export function NavRail({ ui }) {
     if (LAYER_IDS.includes(item.view)) { chooseLayer(ui, item.view); return; }
     const settings = ui.get().settingsOpen;
     leaveSettings();
-    // A pinned app that is a page of its own over the rest: the other app goes first, then this one opens (a second press while it is open does nothing).
-    // (Every app with a door of app-doors.mjs: Mind maps, Learn, Prototypes, Mail, Usage time and Memories.)
-    if (APP_DOORS[item.view]) { leaveApp(item.view); if (!isApp(ui.get(), item.view) && ui.actions[APP_DOORS[item.view]]) ui.actions[APP_DOORS[item.view]](); return; }
-    leaveApp(null);
-    if (item.view === 'attention') {
-      const open = Boolean(ui.get().attention && ui.get().attention.open);
-      if (open && !settings) ui.actions.closeAttention();
-      else if (!open) ui.actions.openAttention();
+    // An app (every one with a door of app-doors.mjs): a press on the current one closes it; another one takes its place in the panel (panels.mjs).
+    if (APP_DOORS[item.view]) {
+      if (isApp(ui.get(), item.view)) { leaveApp(null); return; }
+      leaveApp(item.view);
+      if (ui.actions[APP_DOORS[item.view]]) ui.actions[APP_DOORS[item.view]]();
       return;
     }
+    leaveApp(null);
+    const attention = Boolean(ui.get().attention && ui.get().attention.open);
+    if (item.view === 'attention') {
+      if (attention && !settings) ui.actions.closeAttention();
+      else if (!attention) ui.actions.openAttention();
+    } else if (attention) ui.actions.closeAttention();
   };
   const onKeyDown = event => {
     const buttons = [...event.currentTarget.querySelectorAll('.h5-nav-item')];
@@ -120,7 +124,7 @@ export function NavRail({ ui }) {
     return (
       <ButtonBase key={item.view} id={item.id} className="h5-nav-item" data-view={item.view} data-pinned={item.pinned ? '' : undefined}
         aria-current={current ? 'page' : undefined} aria-expanded={isApps ? state.appsOpen : item.toggle ? state.attentionOpen : undefined} aria-haspopup={isApps ? 'dialog' : undefined} data-active={active ? '' : undefined}
-        aria-label={words ? `${name}, ${words}` : name} title={item.name ? name : undefined} onClick={() => choose(item)} sx={RAIL_ITEM_SX(current, active)}>
+        aria-label={words ? `${name}, ${words}` : name} title={item.name ? name : undefined} onClick={() => choose(item)} sx={RAIL_ITEM_SX(current, active && isApps)}>
         <PulseBadge className="h5-nav-badge" badgeContent={badge} max={99} color="error" invisible={!badge} overlap="circular"
           slotProps={{ badge: { 'aria-hidden': 'true', id: item.view === 'attention' ? 'h5-nav-attention-count' : item.view === 'sessions' ? 'h5-nav-waiting' : undefined,
             ...(item.view === 'attention' && badge ? { title: t('Needs you'), onClick: needsClick, sx: { cursor: 'pointer' } } : {}) } }}>

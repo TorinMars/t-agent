@@ -20,7 +20,7 @@ function setup({ managed = true, devices = [{ id: 3, name: 'K01', online: true, 
       return { status: 200, body: { state: 'idle', update_available: true } };
     },
     rule: () => ({ thisEngineMayManage: () => ({ allowed: managed, main: { name: 'T01' } }) }),
-    notify() {}, describe: () => ({ name: 'Fix', task_title: 'Task', agent: 'claude' }), selfName: () => 'This', parts: () => ({}), setTimer: () => null, clearTimer() {},
+    notify() {}, describe: () => ({ name: 'Fix', task_title: 'Task', agent: 'claude' }), selfName: () => 'This', setTimer: () => null, clearTimer() {},
   });
   return { service, calls, ops: createOperations(service), caller: { task_id: 1, terminal_id: 't-1' } };
 }

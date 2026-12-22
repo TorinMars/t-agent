@@ -11,6 +11,8 @@ const root = path.join(__dirname, '..');
 test('every part of the Settings pages has an entry or a reason why not', async () => {
   const { PARTS } = await import('../scripts/h5-shell/settings-tabs.mjs');
   const covered = new Set(registry.SETTINGS.map(entry => entry.part));
+  // The server's copy of the group of a part (`tcli settings list --group`) is what the page says.
+  for (const entry of registry.SETTINGS) assert.equal(entry.group, PARTS[entry.part] && PARTS[entry.part][0], `GROUP_PARTS of lib/settings-registry.js: ${entry.id}`);
   for (const part of Object.keys(PARTS)) {
     assert.ok(covered.has(part) || registry.EXEMPT[part], `the part "${part}" needs a setting in lib/settings-registry.js, or a reason in EXEMPT`);
   }

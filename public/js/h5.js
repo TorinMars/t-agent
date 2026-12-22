@@ -1157,9 +1157,12 @@
   window.addEventListener('focus', learnEnabledLater);
   ui.actions.toggleTask = ref => { const hit = resolveRef(ref); if (hit) toggleTask(hit.from, hit.item); };
   // A tap on a session row: on the selected task it goes to the terminal; on another task it selects that task and shows the session.
+  // A session asked for from somewhere else shows: T-Attention's panel of a wide screen covers the terminal, so it goes.
+  const uncoverTerminal = () => { if (isWide() && ui.get().attention && ui.get().attention.open && ui.actions.closeAttention) ui.actions.closeAttention(); };
   ui.actions.openRow = (ref, row) => {
     const hit = resolveRef(ref);
     if (!hit) return;
+    uncoverTerminal();
     const { from, item } = hit;
     if (isShown(from, item.id)) {
       if (row.kind === 'terminal') {
@@ -2844,6 +2847,7 @@
       mindmapView.style.height = `${height}px`;
       document.documentElement.style.setProperty('--h5-map-height', `${height}px`);
     }
+    mindmapView.style.zIndex = isWide() ? '1200' : '1250'; // a computer: the level of the other panels (the theme's drawer)
     mindmapView.toggleAttribute('data-keyboard', !pointerMode() && keyboardOpen);
   }
   // A top layer ("The layers" in docs/design/page-motion.md): the view slides down from the top, and once closed it slides back up quickly, inert, before it
@@ -2865,9 +2869,19 @@
       mindmapView.style.height = mindmapView.style.top = mindmapView.style.transform = mindmapView.style.transition = '';
       document.documentElement.style.removeProperty('--h5-map-height');
     };
-    const fade = window.TAMotion && window.TAMotion.layerOut ? window.TAMotion.layerOut(mindmapView) : null;
-    if (fade) { mindmapView.inert = true; mindmapLeaving = finish; fade.onfinish = fade.oncancel = () => { if (mindmapLeaving === finish) finish(); }; } else finish();
+    const leave = () => {
+      const fade = window.TAMotion && window.TAMotion.layerOut ? window.TAMotion.layerOut(mindmapView) : null;
+      if (fade) { mindmapView.inert = true; mindmapLeaving = finish; fade.onfinish = fade.oncancel = () => { if (mindmapLeaving === finish) finish(); }; } else finish();
+    };
+    mindmapView.inert = true;
+    mindmapLeaving = finish;
     ui.set(state => ({ mindmapLayers: [], ...(state.app && state.app.id === 'maps' ? { app: null } : {}) }));
+    // Whether another panel takes its place is known once the whole action has run (a change of app is two steps): then the view goes at once.
+    queueMicrotask(() => {
+      if (mindmapLeaving !== finish) return;
+      const state = ui.get();
+      if (isWide() && (state.settingsOpen || state.app || (state.attention && state.attention.open))) finish(); else leave();
+    });
   }
   ui.actions.closeMindmaps = () => { if (mindmap) { void mindmap.flush(); closeMindmaps(); } }; // the bottom navigation's other destinations (a waiting save is sent)
   function openMindmaps() {
@@ -2887,7 +2901,10 @@
     mindmap = MindMap.mount(mindmapView, { onClose: closeMindmaps, notify: (message, kind) => tell(message, kind), onLayers: layers => ui.set({ mindmapLayers: layers }), sources: list });
     openApp('maps');
     fitMindmapView();
-    if (window.TAMotion && window.TAMotion.layerIn) window.TAMotion.layerIn(mindmapView);
+    // In the panel that was open already only the content fades in; from the session page the view slides down.
+    const switching = isWide() && ui.panelSwitching && ui.panelSwitching();
+    if (switching && window.TAMotion && window.TAMotion.pageIn) window.TAMotion.pageIn(mindmapView, { scale: false });
+    else if (window.TAMotion && window.TAMotion.layerIn) window.TAMotion.layerIn(mindmapView);
   }
   ui.actions.openMindmaps = openMindmaps;
   // The phone's bottom navigation appeared or went away (BottomNav.jsx): the full-window views that end above it fit again (the terminal refits by itself:
@@ -4132,7 +4149,6 @@
     if (!s || s.disposed || modalOpen()) return;
     const active = document.activeElement;
     if (editing(active) || (active && active.closest && active.closest('#h5-design-sheet, #h5-files-sheet, #h5-attention-sheet'))) return;
-    if (event.key === 'Escape' && isWide() && ui.get().attention && ui.get().attention.open) { ui.actions.closeAttention(); return; } // the T-Attention panel
     const onBody = !active || active === document.body || active === document.documentElement;
     const printable = Array.from(event.key).length === 1;
     if (!onBody && (!printable || event.key === ' ')) return;
@@ -5395,6 +5411,7 @@
   ui.actions.openTerminalLink = async ({ sourceKey, taskId, terminalId }) => {
     startInteracted = true; // asked for by the person elsewhere (the desktop window): the page never moves away from it by itself
     resolveStart();
+    uncoverTerminal();
     await listsKnown;
     const ok = /^(local|remote:[1-9]\d*)$/.test(String(sourceKey)) && Number.isSafeInteger(taskId) && taskId > 0 && /^[A-Za-z0-9_-]{1,64}$/.test(String(terminalId))
       && await openTerminalFromLink({ sourceKey, taskId, terminalId }).catch(() => false);

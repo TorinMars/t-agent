@@ -450,7 +450,8 @@ async function testComputer(browser) {
   await row(page, 'remote:7:1').locator('.h5-attention-open').click();
   await page.waitForFunction(() => document.getElementById('h5-task-name').textContent === 'Deploy site task');
   await page.waitForFunction(() => window.socketUrls.some(url => url.includes('/api/remote-servers/7/terminal/ws')));
-  assert.ok(await page.locator(`${SHEET} .h5-attention-panel`).isVisible(), 'the panel stays open');
+  await page.locator(`${SHEET} .h5-attention-panel`).waitFor({ state: 'hidden' }); // the panel closes and the session shows
+  await openSheet(page, 'click');
   await page.waitForFunction(() => document.querySelector('#h5-attention-body .h5-attention-row[data-key="remote:7:1"][data-shown="true"]'));
   assert.equal(await row(page, 'local:1').getAttribute('data-shown'), null, 'the same id of this machine is not marked');
   assert.equal(world.calls.filter(call => call.method === 'PATCH').length, patches);

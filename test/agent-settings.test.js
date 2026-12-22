@@ -32,7 +32,6 @@ function setup({ main = null, managed = true, devices = [], values = {} } = {}) 
     notify() {},
     describe: () => ({ name: 'Fix', task_title: 'Task', agent: 'claude' }),
     selfName: () => 'This',
-    parts: () => ({}),
     now: () => clock.at,
     setTimer: () => null,
     clearTimer() {},

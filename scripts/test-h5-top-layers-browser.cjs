@@ -4,8 +4,8 @@
 //   a grip, over a scrim, ending above the bottom navigation (which stays usable); the terminal keeps its size and the draft its text; a sub-page (a Settings group) slides in inside the layer and
 //   Escape and the history's back close it first, then the layer; the close button, a tap beside it, Escape and a swipe up on the grip close it; the bar's Settings and a pinned app open the layer
 //   and a second tap closes it; one layer at a time; a tap on the pull tab opens the list of apps and a pull the layer used last.
-// - 1440x900: Settings and Learn as a sheet at most 840px wide, centred right of the rail, with no grip; the rail stays usable and opens or replaces a layer; Settings keeps its two panes.
-//   Prototypes and Mind maps (its own frame, MindmapLayer.jsx) are the exception: the whole height and width right of the rail, the same rectangle, also at 1024x768 and after a resize.
+// - 1440x900: every layer is the one panel of the computer (the whole height and width right of the rail, no grip; "The panel" in docs/design/page-navigation.md,
+//   measured across all apps by test-h5-panel-browser.cjs); the rail stays usable and opens or replaces a layer; Settings keeps its two panes.
 // H5_SHOT_DIR=<dir> saves screenshots of both sizes.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
@@ -312,7 +312,7 @@ async function computer(browser) {
   assert.equal(await openId(page), 'settings');
   await settle(page);
   paper = await layerPaper(page, 'h5-settings');
-  assert.ok(paper.w <= 840 && paper.w >= 800 && paper.x >= 72 && Math.abs((paper.x + paper.right) / 2 - (72 + 1440) / 2) <= 2 && paper.h === Math.round(900 * 0.88), `Settings: unchanged, centred right of the rail (${JSON.stringify(paper)})`);
+  assert.deepEqual([paper.x, paper.y, paper.w, paper.h], [72, 0, 1368, 900], `Settings: the same panel (${JSON.stringify(paper)})`);
   assert.equal(await page.locator('#h5-settings .h5-settings-list').isVisible(), true);
   assert.equal(await page.locator('#h5-settings .h5-settings-body').isVisible(), true, 'two panes');
   await shot(page, 'desk-settings');
@@ -323,7 +323,7 @@ async function computer(browser) {
     await page.locator(button).click();
     await page.locator(`#${frame} .h5-layer`).waitFor({ state: 'visible' });
     await settle(page);
-    if (frame === 'h5-learn') assert.equal((await layerPaper(page, frame)).w, 840, 'Learn keeps its width');
+    assert.equal((await layerPaper(page, frame)).w, 1368, `${frame}: the same panel`);
     await shot(page, `desk-${frame}`);
     await page.locator(button).click();
     await layerGone(page, frame);
@@ -336,15 +336,10 @@ async function computer(browser) {
   await shot(page, 'desk-maps');
   await page.locator('#mm-close').click();
   await page.waitForFunction(() => document.getElementById('h5-mindmap').hidden, null, { timeout: 4000 });
-  // The close button and a click beside the sheet.
+  // The close button.
   await page.locator('#h5-nav-settings').click();
   await page.locator('#h5-settings .h5-layer').waitFor({ state: 'visible' });
   await page.locator('#h5-close-settings').click();
-  await layerGone(page, 'h5-settings');
-  await page.locator('#h5-nav-settings').click();
-  await page.locator('#h5-settings .h5-layer').waitFor({ state: 'visible' });
-  await settle(page);
-  await page.mouse.click(1420, 450);
   await layerGone(page, 'h5-settings');
   assert.equal(await terminalBox(page), before);
   await context.close();

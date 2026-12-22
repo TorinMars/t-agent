@@ -81,11 +81,18 @@ const menu = async (page, id) => { await node(page, id).click({ button: 'right',
 const pick = (page, id) => node(page, id).click({ position: { x: 8, y: 8 } });
 
 async function openMap(page, id) {
-  await page.evaluate(() => window.H5UI.actions.openMindmaps());
-  // The view may bring back the map looked at last: from there to the list first.
+  // A view that remembers a map draws the list first and opens that map when the service answered: wait for the map then, so that the list is left
+  // on purpose and not from under the click. `last` is what the view reads when it is made.
+  const last = await page.evaluate(() => {
+    const value = window.TAPageState.store.getItem('h5-mindmap-last');
+    window.H5UI.actions.openMindmaps();
+    return value;
+  });
+  if (last) {
+    await page.locator('.mm-canvas .me-tpc').first().waitFor(WAIT);
+    await page.locator('#mm-back').click();
+  }
   const row = page.locator(`.mm-row[data-id="${id}"] .mm-row-open`);
-  await page.locator('.mm-canvas .me-tpc, .mm-row-open').filter({ visible: true }).first().waitFor(WAIT);
-  if (!await row.isVisible()) await page.locator('#mm-back').click();
   await row.click();
   await page.locator('.mm-canvas .me-tpc').first().waitFor(WAIT);
   await settled(page);

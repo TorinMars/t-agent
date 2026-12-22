@@ -115,7 +115,7 @@ async function openPage(browser, { touch = false, lang = 'en', tasks = 'stand-in
     window.T.available = on;
     const real = MindMap.mount;
     MindMap.mount = (element, options) => {
-      const view = real(element, { ...options, ...(mode === 'absent' ? {} : { tasks: window.T.api }) });
+      const view = real(element, { ...options, tasks: mode === 'absent' ? undefined : window.T.api });
       window.mmView = view;
       return view;
     };

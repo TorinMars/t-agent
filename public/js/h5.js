@@ -2898,7 +2898,7 @@
     window.addEventListener('resize', fitMindmapView);
     const list = mindmapSources();
     mindmapSourcesSent = JSON.stringify(list);
-    mindmap = MindMap.mount(mindmapView, { onClose: closeMindmaps, notify: (message, kind) => tell(message, kind), onLayers: layers => ui.set({ mindmapLayers: layers }), sources: list });
+    mindmap = MindMap.mount(mindmapView, { onClose: closeMindmaps, notify: (message, kind) => tell(message, kind), onLayers: layers => ui.set({ mindmapLayers: layers }), sources: list, tasks: ui.mapTasks });
     openApp('maps');
     fitMindmapView();
     // In the panel that was open already only the content fades in; from the session page the view slides down.
@@ -2907,6 +2907,25 @@
     else if (window.TAMotion && window.TAMotion.layerIn) window.TAMotion.layerIn(mindmapView);
   }
   ui.actions.openMindmaps = openMindmaps;
+  // A map opened at a topic (the way back of a task, and the link ?map=<instance>|<mapId>&topic=<topicId>; "Opening a map at a topic" in
+  // docs/design/mind-map-task-links.md). The view's `open` answers false when the map or the topic is not there.
+  ui.actions.openMindmap = async ({ instance, map, topic } = {}) => {
+    const { appsOn, settingsOpen, attention } = ui.get();
+    if (appsOn && !appsOn.includes('maps')) {
+      const turnOn = async () => { if (ui.actions.turnOnApp && await ui.actions.turnOnApp('maps')) await ui.actions.openMindmap({ instance, map, topic }); };
+      ui.notify(tr('Mind maps is turned off'), 'info', { action: { label: 'Turn on', run: () => void turnOn() } });
+      return false;
+    }
+    if (settingsOpen && ui.actions.closeSettings) ui.actions.closeSettings();
+    if (attention && attention.open && ui.actions.closeAttention) ui.actions.closeAttention();
+    openMindmaps();
+    const view = mindmap;
+    if (!view || typeof view.open !== 'function') return false;
+    let found = false;
+    try { found = await view.open({ instance, map, topic }); } catch { /* the view says what went wrong */ return false; }
+    if (found === false && mindmap === view) ui.notifyEvent({ title: tr('This topic is no longer in the mind map'), kind: 'device' });
+    return found !== false;
+  };
   // The phone's bottom navigation appeared or went away (BottomNav.jsx): the full-window views that end above it fit again (the terminal refits by itself:
   // its box changed size).
   ui.actions.fitAboveBottomNav = () => { if (mindmap) fitMindmapView(); if (notebook) fitNotebookView(); };
@@ -5500,6 +5519,17 @@
       const rest = query.toString();
       try { history.replaceState(history.state, '', `${location.pathname}${rest ? `?${rest}` : ''}${location.hash}`); } catch { /* the address stays */ }
     }
+    // Or with a link to a topic of a mind map (?map=<instance>|<mapId>&topic=<topicId>): Mind maps opens on it once the services are known. Taken out of
+    // the address at once, like openTerminal; a value that is not such a link opens nothing.
+    const mapAsked = query.has('map');
+    const mapLink = /^([\w.-]{1,64})\|([\w-]{1,64})$/.exec(query.get('map') || '');
+    const mapTopic = /^[\w-]{1,64}$/.exec(query.get('topic') || '');
+    if (mapAsked) {
+      query.delete('map');
+      query.delete('topic');
+      const rest = query.toString();
+      try { history.replaceState(history.state, '', `${location.pathname}${rest ? `?${rest}` : ''}${location.hash}`); } catch { /* the address stays */ }
+    }
     // Or with a link into Learn (?learn=coach, the coach's reminder in T-Attention; ?learn=mistakes, progress … a screen of Learn, LEARN_VIEWS):
     // Learn opens on it. Taken out of the address at once, like openTerminal.
     if (query.has('learn')) {
@@ -5560,7 +5590,7 @@
     }
     renderTasks(); // "Loading…"
     // A phone with nothing to bring back opens on the task sheet at once; that does not wait for the lists.
-    if (!terminalAsked && !attentionAsked && !(savedId > 0) && !isWide()) ui.set({ tasksOpen: true, wide: false });
+    if (!terminalAsked && !attentionAsked && !mapAsked && !(savedId > 0) && !isWide()) ui.set({ tasksOpen: true, wide: false });
     const reads = new Map([[LOCAL, loadSource(LOCAL)]]);
     if (assumed !== LOCAL) reads.set(assumed, loadSource(assumed));
     void loadLinks(); // the "⋯" of a task needs it, the list does not wait for it
@@ -5575,6 +5605,7 @@
     renderTasks();
     syncFeeds();
     if (attentionAsked && ui.actions.openAttention) ui.actions.openAttention({ item: attentionLink ? attentionLink[0] : null });
+    if (mapLink && mapTopic) void ui.actions.openMindmap({ instance: mapLink[1], map: mapLink[2], topic: mapTopic[0] });
     // A terminal link that cannot be followed says so, and the page goes on as without it (the remembered task below).
     let linked = false;
     if (terminalAsked) {

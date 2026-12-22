@@ -101,6 +101,7 @@ export function startAttentionFeed(ui, { t = text => text, api, EventSourceImpl,
   // Tasks on the main engine: 'main' (this engine is it) or 'through' (another is) once this machine's list said so. The engines that take part (they list
   // `attention:main`) are not read: their tasks are the main engine's, which this machine's list carries.
   let mainMode = null;
+  let mainInstance = null; // the main engine's instance id, as this machine's list (or its offline answer) said it
 
   const current = () => ui.get().attention || {};
   const alive = entry => !stopped && entries.get(entry.key) === entry;
@@ -143,11 +144,16 @@ export function startAttentionFeed(ui, { t = text => text, api, EventSourceImpl,
       .map(({ entry }) => entry);
     attention.status = ready.length ? 'ready' : list.some(entry => entry.status === 'loading') ? 'loading' : list.some(entry => entry.status === 'error') ? 'error' : (attention.status || 'idle');
     attention.live = ready.length > 0 && ready.every(entry => entry.live);
-    attention.engines = shown.map(entry => (entry.copy ? { ...entry } : { key: entry.key, local: entry.local, label: entry.label, name: entry.name, instanceId: entry.instanceId || entry.instance || null, host: entry.host, ready: entry.status === 'ready' }));
+    // Who owns the tasks of a list, for a reference that names a task on every device (map-task-links.mjs): `owner` of an engine is its instance id; this
+    // machine's list is the main engine's while it goes through it (`main`).
+    const local = entries.get('local');
+    const ownerOf = entry => (entry.local && mainMode === 'through' ? mainInstance : entry.instance || entry.instanceId || null);
+    attention.owner = local ? ownerOf(local) : null;
+    attention.main = mainMode ? { mode: mainMode, instance: mainMode === 'main' ? attention.owner : mainInstance } : null;
+    attention.engines = shown.map(entry => (entry.copy ? { ...entry, owner: entry.instanceId || null } : { key: entry.key, local: entry.local, label: entry.label, name: entry.name, instanceId: entry.instanceId || entry.instance || null, owner: ownerOf(entry), host: entry.host, ready: entry.status === 'ready' }));
     attention.failed = shown.length > 1 ? list.filter(entry => entry.status === 'error').map(entry => ({ key: entry.key, name: nameOf(entry) })) : [];
     // The engines whose items are their copies as of a time: offline linked ones, and devices known only through another one.
     attention.offline = [...copyEngines.values()].filter(entry => entry.offline).map(entry => ({ key: entry.key, name: nameOf(entry), asOf: entry.asOf, linked: entry.linked }));
-    const local = entries.get('local');
     attention.host = local ? local.host : null;
     attention.error = local ? local.error : null;
     attention.mainOffline = local ? local.mainOffline || null : null;
@@ -193,6 +199,7 @@ export function startAttentionFeed(ui, { t = text => text, api, EventSourceImpl,
       if (entry.local) {
         const mode = data && data.main && (data.main.mode === 'main' || data.main.mode === 'through') ? data.main.mode : null;
         if (mode !== mainMode) { mainMode = mode; Promise.resolve().then(() => sync(true)); }
+        mainInstance = (mode && data.main.instance_id) || null;
         entry.mainOffline = null;
       }
       Object.assign(entry, { loaded: true, status: 'ready', error: null, loadRetry: 0, host: data && typeof data.host === 'string' ? data.host : null, instance: data && typeof data.instance_id === 'string' ? data.instance_id : null });
@@ -222,6 +229,7 @@ export function startAttentionFeed(ui, { t = text => text, api, EventSourceImpl,
         entry.mainOffline = { message: String(error.data.message || ''), name: (error.data.main && error.data.main.name) || '', pending: Array.isArray(error.data.pending) ? error.data.pending : [] };
         entry.status = 'error';
         entry.loaded = false;
+        mainInstance = (error.data.main && error.data.main.instance_id) || mainInstance;
         if (mainMode !== 'through') { mainMode = 'through'; Promise.resolve().then(() => sync(true)); }
         parked = [];
         patch({ items: (current().items || []).filter(item => engineOf(item) !== entry.key && !copyEngines.has(engineOf(item))) }); // no list of this machine, no copies in it either
@@ -299,6 +307,7 @@ export function startAttentionFeed(ui, { t = text => text, api, EventSourceImpl,
     // An update sent without `previous` is compared with the copy the page had (so a change of the order alone is never a reminder).
     const known = change.kind === 'updated' && !change.previous ? (current().items || []).find(item => keyOf(item) === keyOf(change.item)) : null;
     patch({ items: applyChange(current().items || [], change) });
+    if (ui.onAttentionChange) ui.onAttentionChange(change.item); // an answer kept for a task outside the list is stale now
     remind(known ? { ...change, previous: known } : change, entry);
   }
 

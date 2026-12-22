@@ -1,6 +1,7 @@
 // The document format of a mind map, and the rules that make any document (from the server, a .xmind file, the clipboard) safe to draw.
 // A document is what the editor library (mind-elixir) reads: { nodeData, arrows, summaries, direction }. The server stores it as opaque JSON.
-// Extra topic fields: `note` (Markdown text; a note written before was plain text, which is Markdown too), `markers` (XMind marker ids, kept for the round trip).
+// Extra topic fields: `note` (Markdown text; a note written before was plain text, which is Markdown too), `markers` (XMind marker ids, kept for the round trip),
+// `task` ({ instance, id }: the T-Attention task the topic is linked to, docs/design/mind-map-task-links.md).
 import { safeImage } from './image.mjs';
 export const LIMITS = { topics: 20000, depth: 200, text: 20000, note: 20000, label: 200 }; // `note`: characters of a topic's Markdown note
 export const RIGHT_ONLY = 1; // the library's value for a tree that grows to the right of the root: the one layout of every map
@@ -17,6 +18,19 @@ export const escapeHtml = value => String(value).replace(/[&<>"']/g, ch => ({ '&
 export function safeLink(value) {
   const text = typeof value === 'string' ? value.trim() : '';
   return /^(https?:\/\/|mailto:)/i.test(text) && text.length <= 2048 ? text : '';
+}
+
+// The link of a topic to a T-Attention task: `instance` is the engine that owns the task, `id` its id there. Anything else is no link.
+const INSTANCE = /^[\w.-]{1,64}$/;
+export function taskLink(value) {
+  if (!value || typeof value !== 'object') return null;
+  const { instance, id } = value;
+  return typeof instance === 'string' && INSTANCE.test(instance) && Number.isSafeInteger(id) && id > 0 ? { instance, id } : null;
+}
+
+// A copy of a topic and its branch without task links: a pasted, duplicated or imported topic is not the linked one.
+export function withoutTaskLinks({ task, ...node }) {
+  return Array.isArray(node.children) ? { ...node, children: node.children.map(withoutTaskLinks) } : node;
 }
 
 const clip = (value, size) => (typeof value === 'string' ? value.slice(0, size) : '');
@@ -41,6 +55,8 @@ function cleanTopic(raw, depth, state) {
   if (note) node.note = note;
   const link = safeLink(raw.hyperLink);
   if (link) node.hyperLink = link;
+  const task = taskLink(raw.task);
+  if (task) node.task = task;
   if (Array.isArray(raw.tags)) {
     const tags = raw.tags.map(tag => clip(typeof tag === 'string' ? tag : tag && tag.text, LIMITS.label).trim()).filter(Boolean).slice(0, 50);
     if (tags.length) node.tags = tags;

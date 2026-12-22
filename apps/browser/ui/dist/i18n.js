@@ -5549,4 +5549,10 @@ I18n.add({
   "undo": "\u64a4\u9500",
   "Started: how it ended is not recorded": "\u5df2\u5f00\u59cb\uff1a\u7ed3\u679c\u672a\u8bb0\u5f55",
   "Read the whole change before you answer: lines with - are removed, lines with + are added.": "\u56de\u7b54\u524d\u8bf7\u770b\u5b8c\u6574\u6539\u52a8\uff1a\u4ee5 - \u5f00\u5934\u7684\u884c\u4f1a\u5220\u9664\uff0c\u4ee5 + \u5f00\u5934\u7684\u884c\u4f1a\u65b0\u589e\u3002",
+  "View in mind map": "\u5728\u5bfc\u56fe\u4e2d\u67e5\u770b",
+  "This topic is no longer in the mind map": "\u5bfc\u56fe\u91cc\u5df2\u6ca1\u6709\u8fd9\u4e2a\u4e3b\u9898",
+  "Mind maps is turned off": "\u601d\u7ef4\u5bfc\u56fe\u5df2\u5173\u95ed",
+  "Untitled": "\u672a\u547d\u540d",
+  "The task cannot be reached": "\u6682\u65f6\u65e0\u6cd5\u8bbf\u95ee\u8be5\u4efb\u52a1",
+  "The task is waiting for the main engine; link it when it is back": "\u4efb\u52a1\u6b63\u5728\u7b49\u5f85\u4e3b\u5f15\u64ce\uff1b\u8bf7\u5728\u5b83\u6062\u590d\u540e\u518d\u5173\u8054",
 });

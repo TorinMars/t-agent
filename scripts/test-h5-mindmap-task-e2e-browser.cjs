@@ -143,6 +143,24 @@ async function computer(browser, base, errors) {
   await until(stored, links => links.b && links.b.id === existing, 'the picked task');
   await until(() => task(existing), item => item.meta && item.meta.mindmap && item.meta.mindmap.topic === 'b', 'the way back of the picked task');
 
+  // With the note panel open: the note is saved beside the mark, the mark still opens the task entries, and the panel follows the way to a topic.
+  await menu(page, 'b');
+  await page.locator('#mm-task-unlink').waitFor(WAIT);
+  await page.locator('#mm-topic-note').click();
+  await page.locator('#mm-note-panel .mm-block-input').fill('Both forms');
+  await mark(page, 'a').click();
+  await page.locator('#mm-task-open').waitFor(WAIT);
+  await page.keyboard.press('Escape');
+  await until(() => api(page, 'GET', `/api/mindmaps/${map}`), value => value.data.nodeData.children[1].note === 'Both forms', 'the note is saved');
+  await pick(page, 'b');
+  await markIs(page, 'b', 'dot', '');
+  assert.equal((await stored()).b.id, existing, 'the note kept the link');
+  await page.evaluate(target => window.H5UI.actions.openMindmap(target), { instance: linkA.instance, map, topic: 'a' });
+  await page.waitForFunction(() => document.querySelector('.mm-note-topic').textContent === 'Write the release note', null, WAIT);
+  await shot(page, 'notes-and-badges.png');
+  await page.locator('#mm-note-close').click();
+  await page.locator('#mm-note-panel').waitFor({ state: 'hidden', ...WAIT });
+
   // The mark follows the task.
   await api(page, 'PATCH', `/api/attention/${existing}`, { status: 'working' });
   await markIs(page, 'b', 'dot', 'Working');

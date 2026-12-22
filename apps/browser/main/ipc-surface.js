@@ -51,11 +51,12 @@ const COMMANDS = Object.freeze({
   found: 'found',                // { matches, active }              the result of the search in the active tab
   zoom: 'zoom',                  // { percent }                      item 1.4: the active tab's zoom level changed (menu, a navigation)
   bookmarksBar: 'bookmarksBar',  // { visible }                      item 1.4: Show / Hide Bookmarks Bar (Cmd+Shift+B); the tab area has moved with it
+  windowButtons: 'windowButtons',  // { visible }                  the macOS traffic lights came over the tab strip, or left it (full screen)
 });
 
 // The chrome UI's own state (item 1.4): what the main process decides and the UI only draws.
 const CHROME_CHANNELS = Object.freeze({
-  state: 'chrome:state',  // ()  resolves to { bookmarksBar: boolean }: whether the bookmarks bar is shown (the tab area starts below it)
+  state: 'chrome:state',  // ()  resolves to { bookmarksBar, windowButtons }: whether the bookmarks bar is shown (the tab area starts below it) and the traffic lights lie over the tab strip
   overlay: 'chrome:overlay',  // (open: boolean)  item 1.5: the address suggestions are open: the active tab's page is hidden so the UI beneath shows the list; false shows it again
   suggest: 'suggest:query',   // (text)           item 1.5: [{ kind: 'bookmark' | 'history', url, title }] for the address field (local only); a UI window only
 });

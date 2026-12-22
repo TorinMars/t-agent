@@ -13,7 +13,7 @@ const PAGE = `file://${path.resolve(__dirname, '..', 'apps', 'browser', 'ui', 'd
 const SHOT = process.env.BROWSER_UI_SHOT || '';
 
 // The fake of window.tagentBrowser, installed before the page's scripts. The test reads window.__calls and calls window.__emit(group, name, payload).
-function fakeBrowser({ bookmarks, lang }) {
+function fakeBrowser({ bookmarks, lang, windowButtons = false }) {
   if (lang) { try { localStorage.setItem('ta-lang', lang); } catch { /* blocked */ } }
   const calls = [];
   const listeners = {};
@@ -44,7 +44,7 @@ function fakeBrowser({ bookmarks, lang }) {
       on: on('page'),
     },
     chrome: {
-      state: () => Promise.resolve({ bookmarksBar: false }),
+      state: () => Promise.resolve({ bookmarksBar: false, windowButtons }),
       setOverlay: rec('setOverlay', true),
       // Item 1.5: the address suggestions; the fake answers only for text that contains "sugg".
       suggest: rec('suggest', text => (/sugg/i.test(text) ? [{ kind: 'bookmark', url: 'https://bm.test/one', title: 'Bookmarked one' }, { kind: 'history', url: 'https://hist.test/two', title: '' }] : [])),
@@ -122,6 +122,47 @@ const clear = page => page.evaluate(() => { window.__calls.length = 0; });
     assert.deepEqual((await called(page, 'move'))[0], ['move', 1, 2]);
     await emit(page, 'tabs', 'moved', { id: 1, index: 2 });
     await page.waitForFunction(() => [...document.querySelectorAll('.tab')].map(node => node.dataset.tabId).join() === '2,3,1,4');
+
+    // Without the macOS traffic lights the strip has its normal padding; its empty space is the window's drag region, the tabs are not.
+    const regions = () => page.evaluate(() => {
+      const region = node => getComputedStyle(node).webkitAppRegion;
+      const strip = document.getElementById('strip');
+      return { left: getComputedStyle(strip).paddingLeft, strip: region(strip), tab: region(strip.querySelector('.tab')), button: region(document.getElementById('new')) };
+    });
+    assert.deepEqual(await regions(), { left: '8px', strip: 'drag', tab: 'no-drag', button: 'no-drag' });
+    await emit(page, 'page', 'windowButtons', { visible: true });
+    await page.waitForFunction(() => getComputedStyle(document.getElementById('strip')).paddingLeft === '80px');
+
+    // While a tab is dragged the empty strip belongs to the page: a drop after the last tab moves it to the end, one on the room of the
+    // traffic lights to the start, and neither is a tab dragged out. The drag region comes back afterwards.
+    await clear(page);
+    const during = page.evaluate(() => new Promise(resolve => document.addEventListener('dragover', () => resolve(getComputedStyle(document.getElementById('strip')).webkitAppRegion), { once: true })));
+    const room = await page.locator('.dragRoom').boundingBox();
+    assert.ok(room.width >= 40);
+    await page.locator('.tab[data-tab-id="3"]').dragTo(page.locator('.dragRoom'), { targetPosition: { x: room.width - 10, y: 20 } });
+    assert.equal(await during, 'no-drag');
+    assert.deepEqual((await called(page, 'move'))[0], ['move', 3, 3]);
+    await page.locator('.tab[data-tab-id="4"]').dragTo(page.locator('#strip'), { targetPosition: { x: 20, y: 20 } });
+    assert.deepEqual((await called(page, 'move'))[1], ['move', 4, 0]);
+    assert.equal((await called(page, 'detach')).length, 0);
+    assert.equal((await regions()).strip, 'drag');
+    // A tab that closes while it is dragged sends no dragend: the drag region still comes back.
+    await page.dispatchEvent('.tab[data-tab-id="4"]', 'dragstart', { dataTransfer: await page.evaluateHandle(() => new DataTransfer()) });
+    await page.waitForFunction(() => getComputedStyle(document.getElementById('strip')).webkitAppRegion === 'no-drag');
+    await emit(page, 'tabs', 'closed', { id: 4 });
+    await page.waitForFunction(() => getComputedStyle(document.getElementById('strip')).webkitAppRegion === 'drag');
+    await emit(page, 'tabs', 'created', { tab: { id: 4, url: 'https://news.test/', title: 'News', loading: false, favicon: null, canGoBack: false, canGoForward: false }, index: 3 });
+    // Many tabs in a narrow window: the tabs shrink, the New tab button and 40px of drag room stay in the window.
+    await page.setViewportSize({ width: 480, height: 800 });
+    const extra = Array.from({ length: 12 }, (_, i) => 20 + i);
+    for (const id of extra) await emit(page, 'tabs', 'created', { tab: { id, url: 'about:blank', title: '', loading: false, favicon: null, canGoBack: false, canGoForward: false }, index: 99 });
+    await page.waitForSelector('.tab[data-tab-id="31"]');
+    const narrow = await page.evaluate(() => ({ room: document.querySelector('.dragRoom').getBoundingClientRect(), button: document.getElementById('new').getBoundingClientRect().right }));
+    assert.ok(narrow.room.width >= 40 && narrow.room.right <= 480 && narrow.button <= narrow.room.left, JSON.stringify(narrow));
+    for (const id of extra) await emit(page, 'tabs', 'closed', { id });
+    await page.waitForFunction(() => document.querySelectorAll('.tab').length === 4);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await emit(page, 'page', 'windowButtons', { visible: false });
 
     // The address field of the tab in front (2: an http page), its lock, Enter and Escape.
     assert.equal(await page.inputValue('#address'), 'http://plain.test/');

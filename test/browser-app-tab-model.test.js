@@ -163,6 +163,19 @@ test('the IPC surface: preload.js repeats exactly the channels and events of ipc
   for (const key of Object.keys(CHANNELS)) assert.ok(windowSource.includes(`CHANNELS.${key}`), `window.js does not handle ${key}`);
 });
 
+test('the title bar: hidden on macOS with the traffic lights centred in the tab strip, the normal frame elsewhere, no room for them in full screen', () => {
+  const { titleBarOptions, windowButtonsInStrip } = require('../apps/browser/main/title-bar');
+  assert.deepEqual(titleBarOptions('darwin'), { titleBarStyle: 'hidden', trafficLightPosition: { x: 13, y: 13 } });
+  assert.deepEqual(titleBarOptions('linux'), {});
+  assert.deepEqual(titleBarOptions('win32'), {});
+  assert.equal(windowButtonsInStrip('darwin', false), true);
+  assert.equal(windowButtonsInStrip('darwin', true), false);
+  assert.equal(windowButtonsInStrip('linux', false), false);
+  // Only the main windows ask for it: popups and the other windows keep their title bar.
+  assert.ok(read('window.js').includes('...titleBarOptions(process.platform),'));
+  for (const file of ['tabs.js', 'extensions.js', 'pairing.js']) assert.ok(!read(file).includes('titleBar'), file);
+});
+
 test('the process model: tabs and the UI window are sandboxed and isolated, tabs get no preload, and permission requests are denied', () => {
   const tabs = read('tabs.js');
   const win = read('window.js');

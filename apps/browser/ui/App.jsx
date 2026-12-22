@@ -19,6 +19,7 @@ const EVENTS = ['created', 'closed', 'activated', 'title', 'url', 'loading', 'fa
 export function App({ api }) {
   const [state, dispatch] = useReducer((current, action) => reduce(current, action.name, action.payload), EMPTY);
   const [bookmarksBar, setBookmarksBar] = useState(false);
+  const [windowButtons, setWindowButtons] = useState(false); // the macOS traffic lights lie over the strip
   const [zoom, setZoom] = useState(100);
   const tab = activeTab(state);
   const activeUrl = tab ? tab.url : '';
@@ -39,9 +40,10 @@ export function App({ api }) {
   useEffect(() => {
     const stops = EVENTS.map(name => api.tabs.on(name, payload => dispatch({ name, payload })));
     api.tabs.list().then(list => dispatch({ name: 'list', payload: list }));
-    api.chrome.state().then(chrome => setBookmarksBar(Boolean(chrome.bookmarksBar))).catch(() => {});
+    api.chrome.state().then(chrome => { setBookmarksBar(Boolean(chrome.bookmarksBar)); setWindowButtons(Boolean(chrome.windowButtons)); }).catch(() => {});
     stops.push(api.page.on('zoom', ({ percent }) => setZoom(percent)));
     stops.push(api.page.on('bookmarksBar', ({ visible }) => setBookmarksBar(Boolean(visible))));
+    stops.push(api.page.on('windowButtons', ({ visible }) => setWindowButtons(Boolean(visible))));
     return () => stops.forEach(stop => stop());
   }, [api]);
 
@@ -68,7 +70,7 @@ export function App({ api }) {
   return (
     <Box sx={{ userSelect: 'none', cursor: 'default', color: 'text.primary', typography: 'body2', fontSize: 13 }}>
       <GlobalStyles styles={{ 'html, body': { margin: 0, overflow: 'hidden', background: '#121212' }, 'input': { userSelect: 'text' } }} />
-      <TabStrip api={api} state={state} height={STRIP_HEIGHT} />
+      <TabStrip api={api} state={state} height={STRIP_HEIGHT} windowButtons={windowButtons} />
       <Toolbar api={api} state={state} tab={tab} zoom={zoom} zoomShown={zoomIsShown(zoom)} height={TOOLBAR_HEIGHT} panelOpen={Boolean(gate?.panelOpen)} onPanel={api.gate ? () => panel(!gate?.panelOpen) : null} />
       {bookmarksBar && <BookmarksBar api={api} activeId={state.activeId} height={BOOKMARKS_HEIGHT} />}
       {api.gate && banner > 0 && <SessionBanner view={view} height={banner} act={ask} onPanel={() => panel(!gate?.panelOpen)} />}

@@ -453,6 +453,22 @@ test('the Engine API and the forwarding of the Client; an Engine without the cap
   assert.deepEqual([gone.status, gone.body.error], [409, 'REQUEST_GONE']);
   assert.equal((await call('DELETE', `${proxyBase}/queue/nothing`)).body.error, 'MESSAGE_NOT_QUEUED');
 
+  // Phase 2, the same way on the three mounts.
+  for (const capability of ['switch', 'commands', 'search', 'export', 'files', 'progress']) assert.ok(info.capabilities.includes(`terminal:claude-chat-${capability}`), capability);
+  for (const base of [chatUrl(task.id, id), proxyBase]) {
+    assert.equal((await call('GET', `${base}/commands`)).status, 200);
+    assert.deepEqual((await call('GET', `${base}/search?q=zzz`)).body, { matches: [], next: null });
+    assert.equal((await call('GET', `${base}/search`)).body.error, 'CHAT_SEARCH_INVALID');
+    assert.equal((await call('GET', `${base}/tasks/none/output`)).body.error, 'CHAT_TASK_NOT_FOUND');
+    const file = await fetch(`${base}/export?format=md`);
+    assert.equal(file.status, 200);
+    assert.match(file.headers.get('content-disposition'), /^attachment; filename="[^"]+\.md"; filename\*=UTF-8''/);
+    assert.match(await file.text(), /^# Claude/);
+    assert.equal((await call('POST', `${base}/switch`, { ui: 'sideways' })).body.error, 'INVALID_SESSION_UI');
+    assert.equal((await call('POST', `${base}/switch`, { ui: 'chat' })).body.changed, false);
+  }
+  assert.equal((await call('GET', `${engine}/v1/tasks/${theirs.id}/terminals/${id}/chat/export`, undefined, auth)).status, 404);
+
   const old = `${proxy}/api/remote-servers/${oldRemoteId}/tasks/${task.id}/terminals`;
   for (const [method, url, body] of [['POST', old, { agent: 'claude', ui: 'chat' }], ['GET', `${old}/${id}/chat`], ['POST', `${old}/${id}/chat/messages`, { id: 'x', text: 'y' }], ['GET', `${old}/${id}/chat/events`]]) {
     const answer = await call(method, url, body);

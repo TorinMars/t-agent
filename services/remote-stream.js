@@ -2,7 +2,7 @@ const http = require('http');
 const https = require('https');
 const { TUNNEL_PROTOCOL, getHub } = require('../lib/service-link-tunnel');
 
-const FORWARDED_HEADERS = ['content-type', 'content-length', 'last-modified', 'etag'];
+const FORWARDED_HEADERS = ['content-type', 'content-length', 'last-modified', 'etag', 'content-disposition'];
 // A raw file (PDF, audio, video) also keeps what the browser's viewer and players need to seek.
 const RAW_HEADERS = ['content-range', 'accept-ranges', 'content-disposition', 'cache-control'];
 

@@ -229,6 +229,10 @@ function infoHandler(req, res) {
       // terminal:claude-chat: POST /v1/tasks/:id/terminals takes `ui: 'chat'` with agent 'claude' (a Claude chat: the Agent SDK instead of a terminal) and
       // /v1/tasks/:id/terminals/:terminalId/chat/... runs it (routes/claude-chat.js, docs/design/claude-chat.md). An older Engine would make a Claude terminal.
       'terminal:claude-chat',
+      // Phase 2 of Claude chats (docs/design/claude-chat.md): .../chat/switch, /commands, /search, /export; attachments by `files`; usage, todos and
+      // background tasks in the snapshot and as events.
+      'terminal:claude-chat-switch', 'terminal:claude-chat-commands', 'terminal:claude-chat-search', 'terminal:claude-chat-export',
+      'terminal:claude-chat-files', 'terminal:claude-chat-progress',
       // terminal:claude-backend: POST /v1/tasks/:id/terminals takes `backend: 'deepseek'` for agent 'claude' (a Claude terminal that runs the Claude Code CLI on DeepSeek's
       // Anthropic-compatible API), GET /v1/tasks/:id/terminals lists it as `backend`, and agent-sessions of claude name the backend of a session. An older Engine ignores
       // the field and would start Anthropic's Claude, so a Client refuses the create for it (docs/design/claude-backends.md).

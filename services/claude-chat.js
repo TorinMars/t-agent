@@ -10,6 +10,8 @@
 //   setSessionId(taskId, terminalId, id), saveSettings(taskId, terminalId, { model, permission_mode, effort })
 //   historyFile(taskId, terminalId)  the transcript file, or null
 //   busyElsewhere(taskId, terminalId, sessionId)  true when a Claude terminal runs this conversation now
+//   saveQueue(taskId, id, items), loadQueue(taskId, id)   the messages that wait, kept over a restart (optional)
+//   saveUsage(taskId, id, usage), savedUsage(taskId, id), saveCommands(workDir, commands), commandsFor(workDir), claudeHome()   (optional)
 //   changed(), input(taskId, id), turnEnded(taskId, id), ended(taskId, id)   the activity feeds and listeners of routes/terminal.js
 //   attention({ sessionId, state: 'waiting' | 'working' | 'review', request })   the session's T-Attention task
 const crypto = require('crypto');
@@ -17,7 +19,13 @@ const childProcess = require('child_process');
 const fs = require('fs');
 const { createChatActivity } = require('../lib/chat-activity');
 const { createEventLog } = require('../lib/chat-event-log');
-const { historyPage } = require('../lib/claude-transcript');
+const { lastMessageUuid } = require('../lib/claude-transcript');
+const { readAttachments, contentOf, fileView } = require('../lib/chat-attachments');
+const { createUsage, createTodos, createTasks } = require('../lib/chat-progress');
+const { describeCommands } = require('../lib/chat-commands');
+const { runInWorker } = require('../lib/chat-transcript-worker');
+const { MAX_QUERY } = require('../lib/chat-search');
+const { redactLine } = require('../lib/attention-run-log');
 const claudeSdk = require('../lib/claude-sdk');
 
 const { classifyUsageError, USAGE_SIGNED_OUT } = claudeSdk;
@@ -32,9 +40,14 @@ const MAX_LIVE = 8;
 const MAX_ENTRIES = 100;
 const MAX_QUEUE = 50;
 const MAX_TEXT = 200000;
-const MAX_IMAGES = 10;
-const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
-const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
+const MAX_QUEUE_BYTES = 64 * 1024 * 1024;
+const LEAF_AFTER_MS = 1500;
+const EXIT_KILL_MS = 6000;
+const EXIT_GIVE_UP_MS = 10000;
+const TASK_OUTPUT_BYTES = 64 * 1024;
+const SEARCH_MS = 10000;
+const EXPORT_MS = 30000;
+const HISTORY_MS = 20000;
 const MESSAGE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PERMISSION_MODES = new Set(['default', 'acceptEdits', 'plan', 'auto', 'dontAsk', 'bypassPermissions']);
@@ -44,6 +57,7 @@ const PRIORITIES = new Set(['next', 'later']);
 const SIGNED_OUT_MESSAGE = 'Claude is not signed in on this computer. Sign in from a Claude terminal, then send the message again.';
 const START_FAILED_MESSAGE = 'Claude could not start.';
 const RESTARTED_MESSAGE = 'The server restarted.';
+const REQUEST_LOST_MESSAGE = 'The request was lost with the restart. The turn was stopped.';
 const STDERR_LINES = 6;
 const STDERR_CHARS = 4000;
 const STOPPED_MESSAGE = 'Claude stopped. The next message continues the session.';
@@ -91,33 +105,31 @@ function createStderrTail() {
   };
 }
 
-// A root service runs the child as the terminal user, as the shell of a terminal does (lib/terminal-user.js).
-function spawnAs(user, spawn = childProcess.spawn, onStderr = () => {}) {
+// The child is started here, so its end can be waited for (a switch to a terminal must not leave two writers). A root service runs it as the terminal
+// user, as the shell of a terminal does (lib/terminal-user.js).
+function spawnAs(user, spawn = childProcess.spawn, onStderr = () => {}, onChild = () => {}) {
   return options => {
-    const child = spawn(options.command, options.args, { cwd: options.cwd, env: options.env, uid: user.uid, gid: user.gid, stdio: ['pipe', 'pipe', 'pipe'], signal: options.signal });
+    const child = spawn(options.command, options.args, { cwd: options.cwd, env: options.env, ...(user ? { uid: user.uid, gid: user.gid } : {}), stdio: ['pipe', 'pipe', 'pipe'], signal: options.signal });
     // Read all the time, so a program that writes much is never held back.
     child.stderr?.on('data', onStderr);
+    onChild(child);
     return child;
   };
 }
 
-// The text, the images and the id of a message of the page, checked.
-function readMessage(body) {
+// The text, the attachments and the id of a message of the page, checked. `workDir`: where a file named by its path may lie.
+function readMessage(body, workDir = null) {
   const given = body && typeof body === 'object' ? body : {};
   const id = typeof given.id === 'string' && MESSAGE_ID.test(given.id) ? given.id : null;
   const text = given.text === undefined || given.text === null ? '' : given.text;
-  const images = given.images === undefined || given.images === null ? [] : given.images;
   const priority = given.priority === undefined ? 'next' : given.priority;
-  if (!id || typeof text !== 'string' || !Array.isArray(images) || !PRIORITIES.has(priority)) throw fail('CHAT_MESSAGE_INVALID', 400);
-  if (text.length > MAX_TEXT || images.length > MAX_IMAGES) throw fail('CHAT_MESSAGE_TOO_LARGE', 413);
-  const checked = images.map(image => {
-    if (!image || !IMAGE_TYPES.has(image.media_type) || typeof image.data !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(image.data)) throw fail('CHAT_MESSAGE_INVALID', 400);
-    if (image.data.length / 4 * 3 > MAX_IMAGE_BYTES + 2) throw fail('CHAT_MESSAGE_TOO_LARGE', 413);
-    return { media_type: image.media_type, data: image.data };
-  });
-  if (!text.trim() && !checked.length) throw fail('CHAT_MESSAGE_INVALID', 400);
-  return { id, text, images: checked, priority };
+  if (!id || typeof text !== 'string' || !PRIORITIES.has(priority)) throw fail('CHAT_MESSAGE_INVALID', 400);
+  if (text.length > MAX_TEXT) throw fail('CHAT_MESSAGE_TOO_LARGE', 413);
+  const { images, files } = readAttachments(given.images, given.files, workDir);
+  if (!text.trim() && !images.length && !files.length) throw fail('CHAT_MESSAGE_INVALID', 400);
+  return { id, text, images, files, priority };
 }
+const bytesOf = item => [...item.images, ...(item.files || [])].reduce((total, part) => total + part.data.length, 0);
 
 function createClaudeChatHost({
   adapter, loadSdk = () => claudeSdk.loadSdk(), programVersion = claudeSdk.programVersion, now = Date.now, timers = { setTimeout, clearTimeout }, maxLive = () => MAX_LIVE, idleMs = IDLE_MS, deltaMs = DELTA_MS,
@@ -144,7 +156,11 @@ function createClaudeChatHost({
       state: 'none', error: null, turnStartedAt: null, turnActive: false, stateEvents: false,
       stderr: createStderrTail(), pending: new Map(), queue: [], sent: new Set(), sentQueue: '[]', background: new Map(), info: null, costBase: 0, resumable: false,
       recycleTimer: null, delta: null, deltaTimer: null, messageIds: new Map(), lastActive: now(),
+      usage: null, todos: null, tasks: createTasks(now), commandInfo: { terminal: [], skills: [] }, commandList: null, child: null, leaf: null, leafTimer: null,
     };
+    // Messages that still waited when the server stopped.
+    for (const item of adapter.loadQueue?.(entry.taskId, entry.terminalId) || []) { entry.queue.push(item); entry.sent.add(item.id); }
+    entry.sentQueue = JSON.stringify(queueView(entry));
     entry.tracker = createChatActivity(() => adapter.changed(), { now });
     entries.set(key, entry);
     // A server that runs for weeks keeps the logs of the sessions used last.
@@ -226,12 +242,13 @@ function createClaudeChatHost({
   }
 
   // ---- queue and turns ----
-  const queueView = entry => entry.queue.map(item => ({ id: item.id, text: item.text, images: item.images.length, priority: item.priority }));
+  const queueView = entry => entry.queue.map(item => ({ id: item.id, text: item.text, images: item.images.length, priority: item.priority, ...(item.files?.length ? { files: fileView(item.files) } : {}) }));
   function queueChanged(entry) {
     const items = queueView(entry);
     const text = JSON.stringify(items);
     if (text === entry.sentQueue) return;
     entry.sentQueue = text;
+    try { adapter.saveQueue?.(entry.taskId, entry.terminalId, entry.queue); } catch (error) { log.warn(`[claude-chat] the waiting messages could not be kept: ${cleanMessage(error)}`); }
     emit(entry, { type: 'queue', items });
   }
 
@@ -256,19 +273,30 @@ function createClaudeChatHost({
     note(entry, null);
     adapter.turnEnded(entry.taskId, entry.terminalId);
     ask(entry, gen, 'getContextUsage', usage => {
-      if (usage && Number.isFinite(usage.totalTokens) && Number.isFinite(usage.maxTokens)) setInfo(entry, { context: { used: usage.totalTokens, total: usage.maxTokens } });
+      if (usage && Number.isFinite(usage.totalTokens) && Number.isFinite(usage.maxTokens)) { setInfo(entry, { context: { used: usage.totalTokens, total: usage.maxTokens } }); emitUsage(entry); }
     });
     setState(entry);
+    noteLeaf(entry);
+    cancelTimer(entry.leafTimer);
+    entry.leafTimer = later(LEAF_AFTER_MS, () => { if (!entry.turnActive) noteLeaf(entry); });
     flushQueue(entry, 'idle');
     armRecycle(entry);
   }
 
+  // The newest message of the conversation's file as this process left it: a newer one later means something else wrote to the conversation (`/resume`
+  // in a terminal), and the process no longer knows what was said.
+  const leafOf = entry => lastMessageUuid(adapter.historyFile(entry.taskId, entry.terminalId));
+  function noteLeaf(entry) { try { entry.leaf = leafOf(entry); } catch { entry.leaf = null; } }
+  const stale = entry => {
+    if (!entry.leaf || busy(entry)) return false;
+    const newest = leafOf(entry);
+    return Boolean(newest) && newest !== entry.leaf;
+  };
+
   // A queued message goes to Claude: now it is read and part of the conversation.
   function deliver(entry, item) {
-    const content = item.images.length
-      ? [...item.images.map(image => ({ type: 'image', source: { type: 'base64', media_type: image.media_type, data: image.data } })), ...(item.text ? [{ type: 'text', text: item.text }] : [])]
-      : item.text;
-    emit(entry, { type: 'user', id: item.id, text: item.text, images: item.images.length, source: item.source });
+    const content = contentOf(item);
+    emit(entry, { type: 'user', id: item.id, text: item.text, images: item.images.length, source: item.source, ...(item.files?.length ? { files: fileView(item.files) } : {}) });
     entry.input.push({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null, priority: item.priority, ...(UUID.test(item.id) ? { uuid: item.id } : {}) });
   }
   // 'idle' (no turn runs): all 'next' messages, else the first 'later' one. 'boundary' (a tool of the main thread just finished): the 'next' ones.
@@ -311,6 +339,10 @@ function createClaudeChatHost({
     for (const id of [...entry.pending.keys()]) settle(entry, id, 'cancelled', { behavior: 'deny', message: 'The request was cancelled.' });
     if (entry.input) entry.input.end();
     entry.input = null;
+    cancelTimer(entry.leafTimer);
+    entry.leaf = null;
+    const tasks = entry.tasks.ended();
+    if (tasks) emit(entry, { type: 'tasks', tasks });
     if (query) { try { query.close(); } catch { /* ended already */ } }
     const cut = entry.turnActive;
     if (cut) entry.tracker.report('end');
@@ -367,7 +399,7 @@ function createClaudeChatHost({
       ...(launch.effort ? { effort: launch.effort } : {}),
       ...(launch.name ? { extraArgs: { name: launch.name } } : {}),
       stderr: data => entry.stderr.add(data),
-      ...(launch.runAs ? { spawnClaudeCodeProcess: spawnAs(launch.runAs, spawn, data => entry.stderr.add(data)) } : {}),
+      spawnClaudeCodeProcess: spawnAs(launch.runAs || null, spawn, data => entry.stderr.add(data), child => { entry.child = child; }),
     };
   }
 
@@ -392,8 +424,9 @@ function createClaudeChatHost({
     }
     entry.query = query;
     entry.input = input;
+    entry.usage.processStarted();
     consume(entry, query, gen);
-    ask(entry, gen, 'supportedCommands', commands => setInfo(entry, { commands: commandsOf(commands) }));
+    ask(entry, gen, 'supportedCommands', commands => { entry.commandList = commands; setInfo(entry, { commands: commandsOf(commands) }); keepCommands(entry); });
     ask(entry, gen, 'supportedModels', models => setInfo(entry, {
       models: (Array.isArray(models) ? models : []).filter(model => model && model.value).map(model => ({ id: model.value, name: model.displayName || model.value })),
     }));
@@ -450,6 +483,9 @@ function createClaudeChatHost({
       if (typeof id === 'string' && UUID.test(id)) {
         adapter.setSessionId(entry.taskId, entry.terminalId, id);
         entry.info = { ...entry.info, session_id: id, context: null };
+        entry.usage.reset();
+        entry.todos.reset();
+        entry.tasks.reset();
         entry.resumable = false;
         flushDelta(entry);
         send(entry, entry.log.clear({ type: 'reset', reason: 'conversation_reset', session_id: id }));
@@ -465,6 +501,8 @@ function createClaudeChatHost({
       entry.log.dropDeltas(message.message.id);
     }
     emit(entry, { type: 'sdk', message });
+    const todos = entry.todos.read(message);
+    if (todos) emit(entry, { type: 'todos', todos });
 
     switch (message.type) {
       case 'system':
@@ -486,7 +524,9 @@ function createClaudeChatHost({
         break;
       case 'result': {
         entry.resumable = true;
-        if (Number.isFinite(message.total_cost_usd)) setInfo(entry, { cost_usd: entry.costBase + message.total_cost_usd });
+        entry.usage.result(message);
+        setInfo(entry, { cost_usd: entry.usage.view().session.cost_usd || 0 });
+        emitUsage(entry);
         const failed = message.is_error || message.subtype !== 'success';
         const text = failed ? [message.result, ...(Array.isArray(message.errors) ? message.errors : [])].filter(Boolean).join(' ') : '';
         if (entry.signedOut || (failed && text && classifyUsageError(text) === USAGE_SIGNED_OUT)) return signedOutNow(entry);
@@ -500,6 +540,8 @@ function createClaudeChatHost({
   }
 
   function handleSystem(entry, gen, message) {
+    const tasks = entry.tasks.read(message);
+    if (tasks) emit(entry, { type: 'tasks', tasks });
     switch (message.subtype) {
       case 'init': {
         entry.resumable = true;
@@ -515,6 +557,9 @@ function createClaudeChatHost({
           tools: Array.isArray(message.tools) ? message.tools : [],
           mcp_servers: (Array.isArray(message.mcp_servers) ? message.mcp_servers : []).map(server => ({ name: server.name, status: server.status })),
         });
+        entry.commandInfo = { terminal: message.terminal_slash_commands || [], skills: message.skills || [] };
+        if (!entry.commandList) entry.commandList = message.slash_commands || [];
+        keepCommands(entry);
         setState(entry);
         break;
       }
@@ -529,7 +574,9 @@ function createClaudeChatHost({
         }
         break;
       case 'commands_changed':
+        entry.commandList = message.commands;
         setInfo(entry, { commands: commandsOf(message.commands) });
+        keepCommands(entry);
         break;
       case 'background_tasks_changed':
         entry.background = new Map((Array.isArray(message.tasks) ? message.tasks : []).map(task => [task.task_id, task.task_type]));
@@ -618,7 +665,84 @@ function createClaudeChatHost({
 
   function ensureInfo(entry, row) {
     if (!entry.info) entry.info = { ...blankInfo(entry, row), ...(row.settings || {}) };
+    if (!entry.usage) entry.usage = createUsage(adapter.savedUsage?.(entry.taskId, entry.terminalId));
+    if (!entry.todos) {
+      entry.todos = createTodos();
+      loadTodos(entry);
+    }
     return entry.info;
+  }
+
+  // The list of a conversation that already exists comes from its file, read off the main thread; an event tells when it is there.
+  function loadTodos(entry) {
+    const file = adapter.historyFile(entry.taskId, entry.terminalId);
+    if (!file) return;
+    const todos = entry.todos;
+    todos.hold();
+    runInWorker('todos', file, {}, HISTORY_MS).then(saved => {
+      if (!disposed && entry.todos === todos && todos.seed(saved)) emit(entry, { type: 'todos', todos: todos.list() });
+    }).catch(error => log.warn(`[claude-chat] the to-do list could not be read: ${cleanMessage(error)}`));
+  }
+
+  const usageView = entry => {
+    const context = entry.info.context;
+    return { context: context ? { ...context, percent: context.total > 0 ? Math.round(context.used / context.total * 100) : null } : null, ...entry.usage.view() };
+  };
+  function emitUsage(entry) {
+    adapter.saveUsage?.(entry.taskId, entry.terminalId, entry.usage.view());
+    emit(entry, { type: 'usage', usage: usageView(entry) });
+  }
+
+  const described = entry => describeCommands(entry.commandList, entry.commandInfo, { workDir: entry.info.cwd, claudeHome: adapter.claudeHome?.() });
+  function keepCommands(entry) {
+    try { adapter.saveCommands?.(entry.info.cwd, described(entry)); } catch (error) { log.warn(`[claude-chat] the command list could not be kept: ${cleanMessage(error)}`); }
+  }
+  // What this session offers; before Claude has run in it, what was last seen in its folder (no process is started for it).
+  function commands(taskId, terminalId) {
+    const row = rowOf(taskId, terminalId);
+    const entry = entryFor(taskId, terminalId);
+    ensureInfo(entry, row);
+    if (entry.commandList && entry.commandList.length) return { commands: described(entry), known: 'session' };
+    return adapter.commandsFor?.(entry.info.cwd || row.workDir) || { commands: [], known: 'none' };
+  }
+
+  const transcript = (taskId, terminalId) => {
+    const row = rowOf(taskId, terminalId);
+    return { row, file: adapter.historyFile(Number(taskId), String(terminalId)) };
+  };
+  async function search(taskId, terminalId, { q, limit, before = null } = {}) {
+    const { file } = transcript(taskId, terminalId);
+    if (typeof q !== 'string' || !q.trim() || q.length > MAX_QUERY) throw fail('CHAT_SEARCH_INVALID', 400);
+    return file ? runInWorker('search', file, { q, limit, before }, SEARCH_MS) : { matches: [], next: null };
+  }
+  async function exportAs(taskId, terminalId, { format = 'md', thinking = false } = {}) {
+    const { row, file } = transcript(taskId, terminalId);
+    if (!['md', 'json'].includes(format)) throw fail('CHAT_EXPORT_INVALID', 400);
+    const title = row.title || 'Claude chat';
+    const body = await runInWorker('export', file, { format, title, sessionId: row.sessionId, thinking }, EXPORT_MS);
+    const name = title.replace(/[^\p{L}\p{N}._ -]+/gu, '_').replace(/^[. ]+/, '').slice(0, 80).trim() || 'conversation';
+    return { body, filename: `${name}.${format}`, type: format === 'md' ? 'text/markdown; charset=utf-8' : 'application/json; charset=utf-8' };
+  }
+
+  // The last part of the output of a background task, from the file Claude Code reported for it, secrets masked.
+  function taskOutput(taskId, terminalId, id) {
+    rowOf(taskId, terminalId);
+    const file = known(taskId, terminalId)?.tasks.output(id);
+    if (!file) throw fail('CHAT_TASK_NOT_FOUND', 404);
+    let descriptor;
+    try {
+      descriptor = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK || 0));
+      const stat = fs.fstatSync(descriptor);
+      if (!stat.isFile()) throw new Error('not a file');
+      const size = Math.min(stat.size, TASK_OUTPUT_BYTES);
+      const buffer = Buffer.alloc(size);
+      fs.readSync(descriptor, buffer, 0, size, stat.size - size);
+      return { id, output: buffer.toString('utf8').split('\n').map(redactLine).join('\n'), truncated: stat.size > size };
+    } catch {
+      throw fail('CHAT_TASK_NOT_FOUND', 404);
+    } finally {
+      if (descriptor !== undefined) fs.closeSync(descriptor);
+    }
   }
 
   function snapshot(taskId, terminalId) {
@@ -630,6 +754,7 @@ function createClaudeChatHost({
       ui: 'chat', session_id: entry.info.session_id || row.sessionId, live: Boolean(entry.query || entry.starting), state: entry.state,
       ...(entry.error ? { error: entry.error } : {}), ...(entry.turnStartedAt ? { turn_started_at: entry.turnStartedAt } : {}),
       info: entry.info, pending: [...entry.pending.values()].map(item => item.request), queue: queueView(entry),
+      usage: usageView(entry), todos: entry.todos.list(), tasks: entry.tasks.list(),
       first_seq: entry.log.firstSeq(), last_seq: entry.log.lastSeq(),
     };
   }
@@ -655,46 +780,90 @@ function createClaudeChatHost({
     const row = rowOf(taskId, terminalId);
     if (disposed) throw fail('CHAT_START_FAILED', 503);
     if (row.archived) throw fail('TASK_ARCHIVED', 409);
-    const message = readMessage(body);
+    if (adapter.switching?.(Number(taskId), String(terminalId))) throw fail('CHAT_SWITCHING', 409, 'This session is being switched.');
+    const message = readMessage(body, row.workDir);
     const entry = entryFor(taskId, terminalId);
     ensureInfo(entry, row);
     // The same id again is answered without a second send; one that still waits because no process started asks for the start again.
     const repeated = entry.sent.has(message.id);
     const waiting = entry.queue.some(item => item.id === message.id);
     if (repeated && !(waiting && !entry.query && !entry.starting)) return { id: message.id, queued: waiting };
-    if (!repeated && entry.queue.length >= MAX_QUEUE) throw fail('CHAT_QUEUE_FULL', 429);
-    let launch = null;
-    if (!entry.query && !entry.starting) {
-      makeRoom(entry);
-      if (adapter.busyElsewhere(entry.taskId, entry.terminalId, row.sessionId)) {
-        throw fail('CHAT_START_FAILED', 409, 'This session is running in a Claude terminal. Close that terminal first.');
-      }
-      launch = adapter.prepare(entry.taskId, entry.terminalId);
-    }
+    if (!repeated && (entry.queue.length >= MAX_QUEUE || entry.queue.reduce((total, item) => total + bytesOf(item), bytesOf(message)) > MAX_QUEUE_BYTES)) throw fail('CHAT_QUEUE_FULL', 429);
+    // Something else wrote to the conversation since this process last did: it is ended, and the message starts from what the file holds now.
+    if (entry.query && !busy(entry) && (stale(entry) || adapter.busyElsewhere(entry.taskId, entry.terminalId, row.sessionId))) closeProcess(entry, 'idle');
+    const launch = !entry.query && !entry.starting ? prepareStart(entry, row) : null;
     entry.sent.add(message.id);
     if (entry.sent.size > 500) entry.sent.delete(entry.sent.values().next().value);
     entry.lastActive = now();
-    if (!repeated) entry.queue.push({ ...message, source });
+    // The continue after a restart goes before what was waiting for the turn it continues.
+    if (!repeated) entry.queue[source === 'restart' ? 'unshift' : 'push']({ ...message, source, at: now() });
     adapter.input(entry.taskId, entry.terminalId);
-    if (launch) {
-      entry.gen += 1;
-      entry.starting = true;
-      entry.heard = false;
-      entry.signedOut = false;
-      entry.launch = launch;
-      entry.allowBypass = Boolean(launch.allowDangerouslySkipPermissions);
-      if (entry.resumable) entry.launch = { ...launch, resume: true };
-      setInfo(entry, {
-        session_id: launch.sessionId, model: entry.info.model || launch.model || null, permission_mode: launch.permissionMode || entry.info.permission_mode,
-        effort: launch.effort || entry.info.effort, cwd: launch.cwd, backend: launch.backend || null,
-      });
-      setState(entry);
-      start(entry, entry.launch, entry.gen).catch(error => startFailed(entry, error));
-    } else if (entry.query) {
-      flushQueue(entry, 'idle');
-    }
+    if (launch) begin(entry, launch);
+    else if (entry.query) flushQueue(entry, 'idle');
     queueChanged(entry);
     return { id: message.id, queued: entry.queue.some(item => item.id === message.id) };
+  }
+
+  function prepareStart(entry, row) {
+    makeRoom(entry);
+    if (adapter.busyElsewhere(entry.taskId, entry.terminalId, row.sessionId)) {
+      throw fail('CHAT_START_FAILED', 409, 'This session is running in a Claude terminal. Close that terminal first.');
+    }
+    return adapter.prepare(entry.taskId, entry.terminalId);
+  }
+
+  function begin(entry, launch) {
+    entry.gen += 1;
+    entry.starting = true;
+    entry.heard = false;
+    entry.signedOut = false;
+    entry.launch = launch;
+    entry.child = null;
+    entry.allowBypass = Boolean(launch.allowDangerouslySkipPermissions);
+    if (entry.resumable) entry.launch = { ...launch, resume: true };
+    setInfo(entry, {
+      session_id: launch.sessionId, model: entry.info.model || launch.model || null, permission_mode: launch.permissionMode || entry.info.permission_mode,
+      effort: launch.effort || entry.info.effort, cwd: launch.cwd, backend: launch.backend || null,
+    });
+    setState(entry);
+    start(entry, entry.launch, entry.gen).catch(error => startFailed(entry, error));
+  }
+
+  // After a restart: the messages that still waited are sent, which starts the session. -> whether there were any.
+  function resumeQueue(taskId, terminalId) {
+    const row = rowOf(taskId, terminalId);
+    const entry = entryFor(taskId, terminalId);
+    ensureInfo(entry, row);
+    if (!entry.queue.length || entry.query || entry.starting || row.archived) return false;
+    begin(entry, prepareStart(entry, row));
+    return true;
+  }
+
+  // The row is about to be a terminal: the process ends (a running turn is stopped, waiting messages are dropped) and this waits until the program
+  // itself is gone. -> { sessionId, dropped, model, permission_mode, effort }
+  async function handOver(taskId, terminalId) {
+    const row = rowOf(taskId, terminalId);
+    const entry = entryFor(taskId, terminalId);
+    ensureInfo(entry, row);
+    const dropped = entry.queue.length;
+    entry.queue = [];
+    queueChanged(entry);
+    if (entry.query) await interrupt(taskId, terminalId);
+    const child = entry.child;
+    closeProcess(entry, 'stopped', null, { final: true });
+    if (child && child.exitCode === null && child.signalCode === null) await new Promise((resolve, reject) => {
+      const kill = later(EXIT_KILL_MS, () => child.kill('SIGKILL'));
+      const give = later(EXIT_GIVE_UP_MS, () => reject(fail('CHAT_SWITCH_FAILED', 500, 'Claude did not end. Try again.')));
+      child.once('exit', () => { cancelTimer(kill); cancelTimer(give); resolve(); });
+    });
+    note(entry, null, true);
+    entry.tracker.report('end');
+    emit(entry, { type: 'switched', ui: 'terminal' });
+    const out = { sessionId: entry.info.session_id || row.sessionId, dropped, ...chosen(entry) };
+    for (const close of [...entry.closers]) { try { close(); } catch { /* gone */ } }
+    entries.delete(entry.key);
+    adapter.changed();
+    return out;
   }
 
   function takeBack(taskId, terminalId, messageId) {
@@ -771,9 +940,10 @@ function createClaudeChatHost({
     return { info: entry.info };
   }
 
-  function history(taskId, terminalId, { before = null, limit } = {}) {
+  async function history(taskId, terminalId, { before = null, limit } = {}) {
     rowOf(taskId, terminalId);
-    return historyPage(adapter.historyFile(Number(taskId), String(terminalId)), { before, limit });
+    const file = adapter.historyFile(Number(taskId), String(terminalId));
+    return file ? runInWorker('history', file, { before, limit }, HISTORY_MS) : { messages: [], next: null };
   }
 
   // The row was closed or restarted: the process ends, the log stays.
@@ -804,11 +974,15 @@ function createClaudeChatHost({
   }
 
   // The turn of this session was cut off by a restart of the server: the page is told until the session runs again.
-  function interrupted(taskId, terminalId) {
+  function interrupted(taskId, terminalId, { waiting = false } = {}) {
     const row = rowOf(taskId, terminalId);
     const entry = entryFor(taskId, terminalId);
     ensureInfo(entry, row);
-    if (!entry.query && !entry.starting) setState(entry, 'stopped', { code: 'CHAT_RESTARTED', message: RESTARTED_MESSAGE });
+    if (entry.query || entry.starting) return;
+    // A request that waited is gone with the process: the page says so, and the session's T-Attention task no longer waits for the person.
+    if (!waiting) return setState(entry, 'stopped', { code: 'CHAT_RESTARTED', message: RESTARTED_MESSAGE });
+    setState(entry, 'stopped', { code: 'CHAT_REQUEST_LOST', message: REQUEST_LOST_MESSAGE });
+    adapter.attention({ sessionId: entry.info.session_id || row.sessionId, state: 'review', request: null });
   }
 
   // Ends the idle process of one session now (the real check's "as if it had been idle"). -> whether one was ended.
@@ -853,6 +1027,7 @@ function createClaudeChatHost({
       if (entry.query || entry.starting) closeProcess(entry, 'stopped');
       cancelTimer(entry.recycleTimer);
       cancelTimer(entry.deltaTimer);
+      cancelTimer(entry.leafTimer);
       for (const close of [...entry.closers]) { try { close(); } catch { /* gone */ } }
       entry.listeners.clear();
     }
@@ -875,7 +1050,7 @@ function createClaudeChatHost({
   }
 
   return {
-    snapshot, subscribe, submit, takeBack, interrupt, answer, settings, history, stop, forget, closeTask, releaseSession, dispose, sessions, interrupted, recycle, holds, rename,
+    snapshot, subscribe, commands, search, exportAs, taskOutput, resumeQueue, handOver, submit, takeBack, interrupt, answer, settings, history, stop, forget, closeTask, releaseSession, dispose, sessions, interrupted, recycle, holds, rename,
     get: (taskId, terminalId) => {
       const entry = known(taskId, terminalId);
       return entry ? {

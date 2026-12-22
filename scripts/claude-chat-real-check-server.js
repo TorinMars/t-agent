@@ -23,6 +23,7 @@ if (process.env.TA_CHAT_CHECK === '1' && process.send) {
     if (process.env.TA_CHAT_CHECK_FAKE === '1') {
       const { createFakePerson } = require('../test-support/fake-claude-person');
       const person = createFakePerson();
+      require('../test-support/fake-pty').installFakePty(); // a switch to the terminal starts no program
       require('../lib/claude-sdk').loadSdk = process.env.TA_CHAT_CHECK_FAKE_FAIL === '1' ? async () => { throw new TypeError('loadSdk is not a function'); } : person.loadSdk;
     }
     let watched = null;
@@ -36,3 +37,6 @@ if (process.env.TA_CHAT_CHECK === '1' && process.send) {
     });
   });
 }
+
+// The check that started this server is gone (killed): end with it, so that nothing is left running.
+if (process.send) process.once('disconnect', () => process.kill(process.pid, 'SIGTERM'));

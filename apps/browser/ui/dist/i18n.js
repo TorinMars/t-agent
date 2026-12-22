@@ -5616,6 +5616,41 @@ I18n.add({
   "More bookmarks": "\u66f4\u591a\u4e66\u7b7e",
   "Undo delete": "\u64a4\u9500\u5220\u9664",
 });
+// The note panel of Mind maps (scripts/mindmap/note-panel.js).
+I18n.add({
+  "Select a topic to see its note": "\u9009\u62e9\u4e00\u4e2a\u4e3b\u9898\u5373\u53ef\u67e5\u770b\u5b83\u7684\u5907\u6ce8",
+  "Resize the note panel": "\u8c03\u6574\u5907\u6ce8\u9762\u677f\u5bbd\u5ea6",
+  "Back to the side panel": "\u56de\u5230\u4fa7\u8fb9\u9762\u677f",
+  "Formatting": "\u683c\u5f0f",
+  "Bold": "\u7c97\u4f53",
+  "Italic": "\u659c\u4f53",
+  "Strikethrough": "\u5220\u9664\u7ebf",
+  "Inline code": "\u884c\u5185\u4ee3\u7801",
+  "Heading 1": "\u4e00\u7ea7\u6807\u9898",
+  "Heading 2": "\u4e8c\u7ea7\u6807\u9898",
+  "Heading 3": "\u4e09\u7ea7\u6807\u9898",
+  "Bulleted list": "\u65e0\u5e8f\u5217\u8868",
+  "Numbered list": "\u6709\u5e8f\u5217\u8868",
+  "Quote": "\u5f15\u7528",
+  "Code block": "\u4ee3\u7801\u5757",
+  "Rule": "\u5206\u9694\u7ebf",
+  "Column 1": "\u5217 1",
+  "Column 2": "\u5217 2",
+  "Copy code": "\u590d\u5236\u4ee3\u7801",
+  "The code could not be copied": "\u4ee3\u7801\u65e0\u6cd5\u590d\u5236",
+  "Diagram": "\u56fe\u8868",
+  "This diagram could not be drawn": "\u8fd9\u4e2a\u56fe\u8868\u65e0\u6cd5\u7ed8\u5236",
+  "This diagram is too large to draw": "\u8fd9\u4e2a\u56fe\u8868\u592a\u5927\uff0c\u65e0\u6cd5\u7ed8\u5236",
+  "This diagram asks for something outside the note, so it is not drawn": "\u8fd9\u4e2a\u56fe\u8868\u8981\u8bfb\u53d6\u5907\u6ce8\u4ee5\u5916\u7684\u5185\u5bb9\uff0c\u56e0\u6b64\u4e0d\u7ed8\u5236",
+  "A note can hold at most 20,000 characters": "\u5907\u6ce8\u6700\u591a 20,000 \u4e2a\u5b57\u7b26",
+  "The topic of this note is gone. Copy your text before you close the panel.": "\u8fd9\u6761\u5907\u6ce8\u7684\u4e3b\u9898\u5df2\u4e0d\u5b58\u5728\u3002\u5173\u95ed\u9762\u677f\u524d\u8bf7\u5148\u590d\u5236\u4f60\u7684\u6587\u5b57\u3002",
+  "The map was reloaded. Your text is still in the box and is not saved yet.": "\u5bfc\u56fe\u5df2\u91cd\u65b0\u8f7d\u5165\u3002\u4f60\u7684\u6587\u5b57\u8fd8\u5728\u8f93\u5165\u6846\u91cc\uff0c\u5c1a\u672a\u4fdd\u5b58\u3002",
+  "In a note: bold, italic, code": "\u5907\u6ce8\u4e2d\uff1a\u7c97\u4f53\u3001\u659c\u4f53\u3001\u4ee3\u7801",
+  "In a note: strikethrough": "\u5907\u6ce8\u4e2d\uff1a\u5220\u9664\u7ebf",
+  "In a note: link": "\u5907\u6ce8\u4e2d\uff1a\u94fe\u63a5",
+  "In a note: indent or outdent": "\u5907\u6ce8\u4e2d\uff1a\u589e\u52a0\u6216\u51cf\u5c11\u7f29\u8fdb",
+  "In a note: end the block": "\u5907\u6ce8\u4e2d\uff1a\u7ed3\u675f\u7f16\u8f91\u5f53\u524d\u5757",
+});
 
 // T-Agent Browser: its menu bar, the toolbar, the Settings and New Tab pages (apps/browser).
 I18n.add({

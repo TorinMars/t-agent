@@ -17,6 +17,8 @@ import Typography from '@mui/material/Typography';
 import { api, errorText, named, t } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { overlay } from './overlay.mjs';
+import PrototypeProperties from './PrototypeProperties.jsx';
+import { readSelection } from './prototype-properties.mjs';
 import TextField from './TextField.jsx';
 import { TOUCH } from './theme.mjs';
 import { tf } from './prototype-words.mjs';
@@ -35,6 +37,8 @@ export function useProtoEdit({ id, ui, frameRef, screenId, onScreen, onSaved }) 
   const eid = eids.length ? eids[eids.length - 1] : 0;
   const clip = useRef([]); // what Copy keeps: the source of elements, in the page's memory
   const [computed, setComputed] = useState({});
+  const [report, setReport] = useState(() => ({ computed: {}, all: new Map() })); // what the screen computed of the selected elements
+  const [dragged, setDragged] = useState(null); // the styles a drag shows before it is written: the panel's fields follow
   const [typing, setTyping] = useState(false);
   const [saving, setSaving] = useState(false);
   const [conflict, setConflict] = useState(null); // { latest, result }: a save met a newer version
@@ -157,12 +161,14 @@ export function useProtoEdit({ id, ui, frameRef, screenId, onScreen, onSaved }) 
   const preview = useCallback(styles => {
     const now = live.current;
     if (!now.draft || !now.eid) return;
+    setDragged(Object.keys(styles).length ? styles : null);
     send({ type: 'tagent-proto-edit-apply', eid: now.eid, style: styleText(htmlOf(now.draft, now.screenId), now.eid, styles) });
   }, [send]);
   // The same for several: { eid: styles }, else every selected one as the source has it.
   const previewMany = useCallback((styles = null) => {
     const now = live.current;
     if (!now.draft) return;
+    setDragged(styles);
     const html = htmlOf(now.draft, now.screenId);
     for (const id_ of now.eids) send({ type: 'tagent-proto-edit-apply', eid: id_, style: styleText(html, id_, (styles && styles[id_]) || {}) });
   }, [send]);
@@ -170,6 +176,7 @@ export function useProtoEdit({ id, ui, frameRef, screenId, onScreen, onSaved }) 
   const operateMany = useCallback(action => {
     const now = live.current;
     if (!now.draft) return false;
+    setDragged(null);
     const result = applyMany(now.draft, now.screenId, now.eids, action);
     if (!result.changed) return false;
     setDraft(result.draft);
@@ -200,6 +207,7 @@ export function useProtoEdit({ id, ui, frameRef, screenId, onScreen, onSaved }) 
   const restyle = useCallback((styles, join) => {
     const now = live.current;
     if (!now.draft || !now.eid) return;
+    setDragged(null);
     const result = applyStyles(now.draft, now.screenId, now.eid, styles, join);
     if (!result.changed) { preview({}); return; }
     setDraft(result.draft);
@@ -368,6 +376,7 @@ export function useProtoEdit({ id, ui, frameRef, screenId, onScreen, onSaved }) 
       const at = data.at;
       if (at && now.mode === 'design' && now.placing && !now.placing.drag && Number.isFinite(at.x) && Number.isFinite(at.y)) send({ type: 'tagent-proto-edit-hit', x: at.x, y: at.y, free: now.free, drop: true });
       setComputed(Object.fromEntries(Object.entries(values).filter(([, value]) => typeof value === 'string').map(([name, value]) => [name, value.slice(0, 80)])));
+      setReport(readSelection(data));
     } else if (data.type === 'tagent-proto-edit-drop-at' || data.type === 'tagent-proto-edit-move') {
       // Where the screen says something lands. It only names an element, a side and a point; anything else is ignored.
       if (now.mode !== 'design') return;
@@ -501,7 +510,7 @@ export function useProtoEdit({ id, ui, frameRef, screenId, onScreen, onSaved }) 
   }, []);
 
   return {
-    now, choose, pickMany, operateMany, previewMany, copy, cut, paste, clipped, eids, editing, draft, dirty, eid, about, computed, typing, saving, epoch, mode, file, reveal, over, start, leave, stop, select, operate, history, handle, loaded, save, conflictDialog, send,
+    now, choose, pickMany, operateMany, previewMany, copy, cut, paste, clipped, eids, editing, draft, dirty, eid, about, computed, report, dragged, typing, saving, epoch, mode, file, reveal, over, start, leave, stop, select, operate, history, handle, loaded, save, conflictDialog, send,
     setMode, setFile, code, preview, restyle, step, cursorAt, reload, built: setBuilt, placing, setPlacing, free, setFree, placement, screens,
   };
 }
@@ -609,6 +618,8 @@ export function EditPanel({ edit, screenName, sheet = false, onClose = null }) {
   const about = edit.about;
   const computed = edit.computed;
   const align = about ? about.style['text-align'] || '' : '';
+  // The properties panel is for a computer with a mouse; the phone's sheet keeps its short list of fields.
+  const full = !sheet && document.documentElement.dataset.input !== 'touch';
   return (
     <Box className="h5-proto-editor" sx={{ display: 'flex', flexDirection: 'column', minHeight: 0, flex: '1 1 auto' }}>
       <Box data-sheet-grip={sheet ? '' : undefined} sx={{ display: 'flex', alignItems: 'center', px: 2, pt: 1.5, pb: 0.5, flex: '0 0 auto' }}>
@@ -620,6 +631,13 @@ export function EditPanel({ edit, screenName, sheet = false, onClose = null }) {
       </Box>
       {!about ? (
         <Typography id="h5-proto-el-none" variant="body2" color="text.secondary" sx={{ p: 3, textAlign: 'center' }}>{t('Tap an element on the screen to select it. Tap it again to type in it.')}</Typography>
+      ) : full ? (
+        <>
+          <Box sx={{ flex: '0 0 auto', px: 2, pb: 0.5 }}><ElementActions edit={edit} /></Box>
+          <Box key={`${edit.eids.join()}:${about.tag}`} sx={{ flex: '1 1 auto', overflowY: 'auto', minHeight: 0, px: 2, pb: 2 }}>
+            <PrototypeProperties edit={edit} content={<Box sx={{ pt: 1 }}><TextContent edit={edit} /></Box>} />
+          </Box>
+        </>
       ) : (
         <Box key={`${edit.eids.join()}:${about.tag}`} sx={{ flex: '1 1 auto', overflowY: 'auto', minHeight: 0, px: 2, pb: 'max(16px, env(safe-area-inset-bottom))', display: 'flex', flexDirection: 'column', gap: 2 }}>
           {sheet ? null : <ElementActions edit={edit} />}

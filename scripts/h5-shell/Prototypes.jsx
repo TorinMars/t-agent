@@ -327,6 +327,8 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
   const onCanvas = canvasAllowed && (edit.editing ? editCanvas : viewCanvas) && !old && !compare && !commenting && screens.length > 0;
   const overviewShown = overview && !canvasAllowed;
   const handles = onCanvas && edit.editing && edit.mode !== 'code'; // the page draws the selection over the active frame; the code editor keeps its own
+  // Several can be selected only there: elsewhere the primary one stays.
+  useEffect(() => { if (!handles && edit.eids.length > 1) edit.select(edit.eid); }, [handles, edit.eids, edit.eid, edit.select]);
 
   const go = useCallback(next => {
     const current = flowRef.current;

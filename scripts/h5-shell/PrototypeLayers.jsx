@@ -44,8 +44,8 @@ export function useLayerKeys(edit, enabled) {
       if (!op) return;
       event.preventDefault();
       const state = latest.current.now();
-      if (!state.eid || state.typing || !state.about || state.about.tag === 'body') return;
-      latest.current.layer(op === 'ungroup' ? { op, eid: state.eid } : { op, eids: state.eids || [state.eid] });
+      if (!state.eid || state.typing || !state.about || state.about.tag === 'body' || (op === 'ungroup' && state.eids.length > 1)) return;
+      latest.current.layer({ op, eids: state.eids });
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -69,8 +69,9 @@ function LayerTree({ edit, screenId, screenName, memory }) {
   if (!memory.closed.has(screenId)) memory.closed.set(screenId, new Set());
   const closed = memory.closed.get(screenId);
   const rows = visibleRows(tree, closed);
-  const selected = edit.eids || (edit.eid ? [edit.eid] : []);
-  const [activePath, setActivePath] = useState('body'); // the current row while nothing is selected
+  const selected = edit.eids;
+  const anchor = useRef(''); // where a Shift+click range starts
+  const [activePath, setActivePath] = useState(''); // the current row while nothing is selected (else the screen's)
   const current = (edit.eid && tree.byEid.get(edit.eid)) || tree.byPath.get(activePath) || tree.root;
   const currentIndex = rows.indexOf(current);
   const treeRef = useRef(null);
@@ -80,6 +81,7 @@ function LayerTree({ edit, screenId, screenName, memory }) {
   const [rename, setRename] = useState(null); // { path, text, initial }
   const [drop, setDrop] = useState(null); // { path, position }
   const reveal = useRef('');
+  const naming = useRef(false); // the name field is open: ending it once (Escape is followed by the field's blur) is enough
   const latest = useRef({});
   latest.current = { edit, tree, rows };
   const drag = useRef(null);
@@ -113,30 +115,51 @@ function LayerTree({ edit, screenId, screenName, memory }) {
   const hover = useCallback(eid => latest.current.edit.send({ type: 'tagent-proto-edit-hover', eid }), []);
   useEffect(() => () => hover(0), [hover, screenId]);
   const focusTree = () => { if (treeRef.current) treeRef.current.focus({ preventScroll: true }); };
-  const pick = node => { setActivePath(node.path); reveal.current = node.path; if (node.eid !== edit.eid) edit.select(node.eid, true); };
+  const pick = node => {
+    anchor.current = node.path;
+    setActivePath(node.path);
+    reveal.current = node.path;
+    if (node.eid !== edit.eid || selected.length > 1) edit.select(node.eid, true);
+  };
+  // A click on a row: Cmd or Ctrl adds or takes out one; Shift takes the siblings from the last row clicked to this one (this one is then the primary one).
+  const clicked = (node, event) => {
+    const from = tree.byPath.get(anchor.current) || (edit.eid ? tree.byEid.get(edit.eid) : null);
+    if (event.shiftKey && from && node.parent && from.parent === node.parent) {
+      const siblings = node.parent.children;
+      const [a, b] = [siblings.indexOf(from), siblings.indexOf(node)];
+      const range = siblings.slice(Math.min(a, b), Math.max(a, b) + 1).map(item => item.eid);
+      anchor.current = from.path;
+      edit.pickMany([...range.filter(eid => eid !== node.eid), node.eid]);
+    } else if ((event.metaKey || event.ctrlKey) && node.parent) {
+      anchor.current = node.path;
+      edit.pickMany([node.eid], { toggle: true });
+    } else pick(node);
+  };
+  // What a row's action is about: the whole selection when the row is in it, else the row.
+  const subjects = node => (selected.includes(node.eid) ? selected : [node.eid]);
 
   // ---- The actions of a row ----
-  const startRename = node => { if (node.parent) setRename({ path: node.path, text: node.name || node.label, initial: node.name || node.label }); };
+  const startRename = node => { if (!node.parent) return; naming.current = true; setRename({ path: node.path, text: node.name || node.label, initial: node.name || node.label }); };
   const endRename = keep => {
     const open = rename;
-    if (!open) return;
+    if (!open || !naming.current) return;
+    naming.current = false;
     setRename(null);
     const node = tree.byPath.get(open.path);
-    if (keep && node && open.text.trim() !== open.initial) edit.layer({ op: 'name', eid: node.eid, value: open.text });
+    if (keep && node && open.text.trim() !== open.initial) edit.layer({ op: 'name', eids: [node.eid], value: open.text });
   };
-  const hide = node => edit.layer({ op: 'hide', eid: node.eid, on: !node.hidden });
-  const lock = node => edit.layer({ op: 'lock', eid: node.eid, on: !node.locked });
-  const openMenu = (node, top, left) => { if (!node.parent) return; pick(node); setMenu({ path: node.path, top, left }); };
+  const hide = (node, eids = [node.eid]) => edit.layer({ op: 'hide', eids, on: !node.hidden });
+  const lock = (node, eids = [node.eid]) => edit.layer({ op: 'lock', eids, on: !node.locked });
+  const openMenu = (node, top, left) => { if (!node.parent) return; if (!selected.includes(node.eid)) pick(node); setMenu({ path: node.path, top, left }); };
   const act = (node, action) => {
     if (!node.parent) return;
     if (action === 'rename') { startRename(node); return; }
-    if (action === 'hide') { hide(node); return; }
-    if (action === 'lock') { lock(node); return; }
-    if (node.eid !== edit.now().eid) edit.select(node.eid);
+    if (action === 'hide') { hide(node, subjects(node)); return; }
+    if (action === 'lock') { lock(node, subjects(node)); return; }
+    if (!edit.now().eids.includes(node.eid)) edit.select(node.eid);
     if (action === 'duplicate') edit.operate({ op: 'duplicate' });
     else if (action === 'delete') edit.operate({ op: 'remove' });
-    else if (action === 'ungroup') edit.layer({ op: 'ungroup', eid: node.eid });
-    else edit.layer({ op: action, eids: selected.includes(node.eid) ? selected : [node.eid] });
+    else edit.layer({ op: action, eids: edit.now().eids });
   };
 
   const onKeyDown = event => {
@@ -182,7 +205,7 @@ function LayerTree({ edit, screenId, screenName, memory }) {
   const onPointerDown = node => event => {
     dragged.current = false;
     if (event.button !== 0 || !node.parent || rename || event.target.closest('button, input')) return;
-    const start = { x: event.clientX, y: event.clientY, path: node.path, moving: false, at: null };
+    const start = { x: event.clientX, y: event.clientY, path: node.path, moving: false, at: null, eids: [] };
     start.move = moved => {
       const el = treeRef.current;
       if (!el) return;
@@ -192,7 +215,10 @@ function LayerTree({ edit, screenId, screenName, memory }) {
         dragged.current = true;
         hover(0);
         const from = latest.current.tree.byPath.get(start.path);
-        if (from) latest.current.edit.select(from.eid, true);
+        const chosenNow = latest.current.edit.now().eids;
+        // A row of the selection takes the whole selection along.
+        if (from && chosenNow.includes(from.eid)) start.eids = chosenNow;
+        else if (from) { start.eids = [from.eid]; latest.current.edit.select(from.eid, true); }
       }
       const box = el.getBoundingClientRect();
       if (moved.clientY < box.top + ROW_HEIGHT) el.scrollTop -= ROW_HEIGHT / 2;
@@ -202,7 +228,7 @@ function LayerTree({ edit, screenId, screenName, memory }) {
       let at = null;
       if (target && moved.clientX >= box.left && moved.clientX <= box.right && moved.clientY >= box.top && moved.clientY <= box.bottom) {
         const position = dropPosition(target, (y % ROW_HEIGHT) / ROW_HEIGHT);
-        if (canDrop(latest.current.tree.byPath.get(start.path), target, position)) at = { path: target.path, position };
+        if (start.eids.length && start.eids.every(eid => canDrop(latest.current.tree.byEid.get(eid), target, position))) at = { path: target.path, position };
       }
       start.at = at;
       setDrop(at);
@@ -212,9 +238,8 @@ function LayerTree({ edit, screenId, screenName, memory }) {
       stopDrag();
       if (!moving || !at) return;
       const { tree: now, edit: editing } = latest.current;
-      const from = now.byPath.get(start.path);
       const to = now.byPath.get(at.path);
-      if (from && to) editing.layer({ op: 'drop', eid: from.eid, target: to.eid, position: at.position });
+      if (to) editing.layer({ op: 'drop', eids: start.eids, target: to.eid, position: at.position });
     };
     start.cancel = () => stopDrag();
     start.key = pressed => { if (pressed.key === 'Escape') { pressed.preventDefault(); pressed.stopPropagation(); stopDrag(); } };
@@ -242,7 +267,8 @@ function LayerTree({ edit, screenId, screenName, memory }) {
 
   const renderRow = index => {
     const node = rows[index];
-    const chosen = node.parent ? selected.includes(node.eid) : edit.eid === node.eid && node.eid > 0;
+    // The screen row of a source without <body> has no number: it is marked when it was the row picked and nothing is selected.
+    const chosen = node.eid ? selected.includes(node.eid) : activePath === node.path && !selected.length;
     const dim = node.hidden || node.inHidden;
     const renaming = rename && rename.path === node.path;
     const open = node.children.length > 0 && !closed.has(node.path);
@@ -251,7 +277,7 @@ function LayerTree({ edit, screenId, screenName, memory }) {
       <Box key={node.path} id={`h5-proto-layer-${node.eid}`} className="h5-proto-layer" role="treeitem" aria-level={node.depth + 1} aria-selected={chosen}
         aria-expanded={node.children.length ? open : undefined} aria-label={label} data-eid={node.eid} data-kind={node.kind} data-hidden={dim ? '' : undefined} data-locked={node.locked ? '' : undefined}
         onPointerDown={onPointerDown(node)} onPointerEnter={() => { if (!drag.current) hover(node.parent ? node.eid : 0); }}
-        onClick={() => { if (dragged.current) { dragged.current = false; return; } pick(node); if (!renaming) focusTree(); }}
+        onClick={event => { if (dragged.current) { dragged.current = false; return; } clicked(node, event); if (!renaming) focusTree(); }}
         onDoubleClick={() => startRename(node)}
         onContextMenu={event => { event.preventDefault(); openMenu(node, event.clientY, event.clientX); }}
         sx={theme => ({ position: 'absolute', left: 0, right: 0, top: index * ROW_HEIGHT, height: ROW_HEIGHT, display: 'flex', alignItems: 'center', gap: 0.5, pl: `${4 + node.depth * INDENT}px`, pr: 0.5, cursor: 'default',
@@ -293,7 +319,7 @@ function LayerTree({ edit, screenId, screenName, memory }) {
   };
 
   const target = menu ? tree.byPath.get(menu.path) : null;
-  const eids = target ? (selected.includes(target.eid) ? selected : [target.eid]) : [];
+  const eids = target ? subjects(target) : [];
   const item = (id, icon, label, shortcut, action, disabled = false) => (
     <MenuItem id={`h5-proto-layer-${id}`} dense disabled={disabled} onClick={() => { setMenu(null); if (action !== 'rename') focusTree(); act(target, action); }}>
       <ListItemIcon>{icon ? <Icon name={icon} size={18} /> : null}</ListItemIcon>
@@ -313,14 +339,14 @@ function LayerTree({ edit, screenId, screenName, memory }) {
       </Box>
       <Menu id="h5-proto-layer-menu" open={Boolean(target)} onClose={() => { setMenu(null); focusTree(); }} disableRestoreFocus anchorReference="anchorPosition" anchorPosition={menu ? { top: menu.top, left: menu.left } : undefined}>
         {target ? [
-          <Box key="rename">{item('rename', 'edit', t('Rename'), 'F2', 'rename')}</Box>,
+          <Box key="rename">{item('rename', 'edit', t('Rename'), 'F2', 'rename', eids.length > 1)}</Box>,
           <Box key="hide">{item('hide', target.hidden ? 'eye' : 'eyeOff', target.hidden ? t('Show element') : t('Hide element'), keys('Mod+Shift+H'), 'hide')}</Box>,
           <Box key="lock">{item('lock', target.locked ? 'unlock' : 'lock', target.locked ? t('Unlock') : t('Lock'), keys('Mod+Shift+L'), 'lock')}</Box>,
           <Divider key="one" />,
           <Box key="duplicate">{item('duplicate', 'copy', t('Duplicate'), keys('Mod+D'), 'duplicate')}</Box>,
           <Box key="group">{item('group', 'kindContainer', t('Group'), keys('Mod+G'), 'group', !canWrapAt(html, eids))}</Box>,
           <Box key="stack">{item('stack', '', t('Add auto layout'), keys('Shift+A'), 'stack', !canWrapAt(html, eids))}</Box>,
-          <Box key="ungroup">{item('ungroup', '', t('Ungroup'), keys('Mod+Shift+G'), 'ungroup', !canUnwrapAt(html, target.eid))}</Box>,
+          <Box key="ungroup">{item('ungroup', '', t('Ungroup'), keys('Mod+Shift+G'), 'ungroup', eids.length > 1 || !canUnwrapAt(html, target.eid))}</Box>,
           <Divider key="two" />,
           <Box key="delete">{item('delete', 'delete', t('Delete'), MAC ? '⌫' : 'Del', 'delete')}</Box>,
         ] : null}

@@ -96,7 +96,7 @@ test('keys: reorder in the flow, a nudge when placed freely, size, selection, du
 test('the screen is not trusted: numbers, ranges, at most 200 rectangles', async () => {
   const { readHandleMessage, SNAP_LIMIT } = await load();
   const box = readHandleMessage({ type: 'tagent-proto-canvas-box', eid: 3, rect: [1, 2, 1e9, -5], parent: ['a'], ex: -4, ey: 6, inline: 'yes', left: NaN, top: 2 });
-  assert.deepEqual(box, { kind: 'box', eid: 3, rect: rect(1, 2, 20000, 0), parent: rect(1, 2, 20000, 0), extra: { width: 0, height: 6 }, inline: false, left: 0, top: 2 });
+  assert.deepEqual(box, { kind: 'box', eid: 3, rect: rect(1, 2, 20000, 0), parent: rect(1, 2, 20000, 0), extra: { width: 0, height: 6 }, inline: false, left: 0, top: 2, items: [] });
   assert.equal(readHandleMessage({ type: 'tagent-proto-canvas-box', eid: -1, rect: [0, 0, 1, 1] }), null);
   assert.equal(readHandleMessage({ type: 'tagent-proto-canvas-box', eid: 1, rect: [0, 0, 'x', 1] }), null);
   const many = readHandleMessage({ type: 'tagent-proto-canvas-snap', eid: 1, rects: Array.from({ length: 900 }, () => [0, 0, 1, 1]) });

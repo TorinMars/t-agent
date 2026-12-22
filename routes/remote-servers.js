@@ -389,17 +389,17 @@ router.get('/:id/tasks/:taskId/notebooks/:tid/events', (req, res) => {
 // Claude chat sessions run on the Engine of their task (routes/claude-chat.js there). Every call is refused for an Engine without the capability.
 const chatPath = req => `${taskPath(req)}/terminals/${encodeURIComponent(req.params.terminalId)}/chat`;
 const CHAT_ROUTE = '/:id/tasks/:taskId/terminals/:terminalId/chat';
-async function chatTarget(req, res) {
+async function chatTarget(req, res, capability = 'terminal:claude-chat') {
   const target = remoteTarget(req, res);
   if (!target) return null;
-  const supported = await remoteHas(target, res, 'terminal:claude-chat');
+  const supported = await remoteHas(target, res, capability);
   if (supported === null) return null;
   if (!supported) { res.status(501).json({ error: 'CHAT_UNSUPPORTED' }); return null; }
   return target;
 }
-function forwardChat(upstream, { success = 200 } = {}) {
+function forwardChat(upstream, { success = 200, capability } = {}) {
   return async (req, res) => {
-    const target = await chatTarget(req, res);
+    const target = await chatTarget(req, res, capability);
     if (!target) return;
     try {
       const write = req.method === 'POST';
@@ -435,6 +435,20 @@ const namePage = (req, res, next) => {
   if (req.body && !req.body.client && req.sessionID) req.body = { ...req.body, client: require('crypto').createHash('sha256').update(req.sessionID).digest('hex').slice(0, 16) };
   next();
 };
+const passQuery = (req, names) => {
+  const query = new URLSearchParams();
+  for (const name of names) if (typeof req.query[name] === 'string' && req.query[name]) query.set(name, req.query[name]);
+  return query.size ? `?${query}` : '';
+};
+router.post(`${CHAT_ROUTE}/switch`, smallBody, forwardChat(req => `${chatPath(req)}/switch`, { capability: 'terminal:claude-chat-switch' }));
+router.get(`${CHAT_ROUTE}/commands`, forwardChat(req => `${chatPath(req)}/commands`, { capability: 'terminal:claude-chat-commands' }));
+router.get(`${CHAT_ROUTE}/search`, forwardChat(req => `${chatPath(req)}/search${passQuery(req, ['q', 'limit', 'before'])}`, { capability: 'terminal:claude-chat-search' }));
+router.get(`${CHAT_ROUTE}/tasks/:agentTaskId/output`, forwardChat(req => `${chatPath(req)}/tasks/${encodeURIComponent(req.params.agentTaskId)}/output`, { capability: 'terminal:claude-chat-progress' }));
+router.get(`${CHAT_ROUTE}/export`, async (req, res) => {
+  const target = await chatTarget(req, res, 'terminal:claude-chat-export');
+  if (!target || req.destroyed) return;
+  streamRemote(req, res, target.row.base_url, target.token, `${chatPath(req)}/export${passQuery(req, ['format', 'thinking'])}`);
+});
 router.post(`${CHAT_ROUTE}/presence`, smallBody, namePage, forwardChat(req => `${chatPath(req)}/presence`));
 
 // `?kinds=1` is passed on; an older Engine ignores it and answers the bare activity, which the page also reads.

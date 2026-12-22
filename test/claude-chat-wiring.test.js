@@ -91,6 +91,17 @@ test('an older program gets its settings and tools as flags; the version is read
   }
 });
 
+test("the default store keeps waiting messages in the data folder, and the server's switch is made with its internals", async () => {
+  const id = newChat();
+  terminal.chatAdapter.saveQueue(task.id, id, [{ id: 'q', source: 'page', priority: 'next', text: 't', images: [{ media_type: 'image/png', data: 'aGk=' }], files: [] }]);
+  assert.ok(fs.readdirSync(path.join(process.env.T_AGENT_DATA_DIR, 'chat-queue')).length);
+  assert.equal(terminal.chatAdapter.loadQueue(task.id, id)[0].images[0].data, 'aGk=');
+  terminal.chatAdapter.saveQueue(task.id, id, []);
+  assert.equal(fs.readdirSync(path.join(process.env.T_AGENT_DATA_DIR, 'chat-queue')).length, 0);
+  assert.equal(path.basename(terminal.chatAdapter.claudeHome()), path.basename(process.env.CLAUDE_CONFIG_DIR));
+  assert.deepEqual(await terminal.switchSessionUi(task.id, id, { ui: 'chat' }), { terminal_id: id, ui: 'chat', changed: false, dropped: 0 });
+});
+
 test('the server adapter has everything the host asks of it', () => {
   const used = [...new Set([...HOST_SOURCE.matchAll(/\badapter\.(\w+)/g)].map(match => match[1]))];
   assert.ok(used.length > 8, used.join());

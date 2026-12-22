@@ -14,6 +14,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { chromium } = require('playwright');
+const { serverEnv } = require('../test-support/agent-homes');
 
 const ROOT = path.resolve(__dirname, '..');
 const WAIT = { timeout: 20000 };
@@ -25,12 +26,11 @@ async function startServer(temp) {
   fs.mkdirSync(home, { recursive: true });
   const child = spawn(process.execPath, ['server.js'], {
     cwd: ROOT,
-    env: {
-      ...process.env, HOST: '127.0.0.1', PORT: '0', NODE_ENV: 'test', ACCESS_MODE: 'local', SESSION_SECRET: 'recent-stale-list-e2e-test-secret-'.repeat(2),
+    env: serverEnv({ HOST: '127.0.0.1', PORT: '0', NODE_ENV: 'test', ACCESS_MODE: 'local', SESSION_SECRET: 'recent-stale-list-e2e-test-secret-'.repeat(2),
       T_AGENT_DATA_DIR: data, TAGENT_HOME: data, T_AGENT_DB_PATH: path.join(data, 'db.sqlite'), TASKS_BASE_DIR: path.join(temp, 'tasks'),
       SINGLE_USER_ID: 'local', UPDATE_CHECK_ENABLED: 'false', HOME: home, ZDOTDIR: home,
       CLAUDE_CONFIG_DIR: path.join(home, '.claude'),
-    },
+    }),
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let output = '';

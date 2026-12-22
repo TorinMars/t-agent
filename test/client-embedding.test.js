@@ -6,6 +6,7 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { parseFrameOrigins, frameAncestors, clientCookieSameSite } = require('../lib/client-embedding');
 const { totp } = require('../services/client-auth');
+const { serverEnv } = require('../test-support/agent-homes');
 
 test('embedding requires explicit origins; wildcards, credentials and CSP injection are rejected', () => {
   assert.deepEqual(parseFrameOrigins(), []);
@@ -23,7 +24,7 @@ test('hidden login entrance, embedded Clients still authenticate and HTTPS cooki
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'client-embedding-'));
   const child = spawn(process.execPath, ['server.js'], {
     cwd: path.resolve(__dirname, '..'),
-    env: { ...process.env, HOST: '127.0.0.1', PORT: '0', NODE_ENV: 'production', SESSION_SECRET: 'embedding-test-secret-'.repeat(3), T_AGENT_DATA_DIR: dir, T_AGENT_DB_PATH: path.join(dir, 'db.sqlite'), TASKS_BASE_DIR: path.join(dir, 'tasks'), SINGLE_USER_ID: 'local', UPDATE_CHECK_ENABLED: 'false', CLIENT_ALLOW_HTTP: 'false', CLIENT_FRAME_ORIGINS: 'https://hub.example.com', CLIENT_SESSION_COOKIE_NAME: 'embedding-client.sid' },
+    env: serverEnv({ HOST: '127.0.0.1', PORT: '0', NODE_ENV: 'production', SESSION_SECRET: 'embedding-test-secret-'.repeat(3), T_AGENT_DATA_DIR: dir, T_AGENT_DB_PATH: path.join(dir, 'db.sqlite'), TASKS_BASE_DIR: path.join(dir, 'tasks'), SINGLE_USER_ID: 'local', UPDATE_CHECK_ENABLED: 'false', CLIENT_ALLOW_HTTP: 'false', CLIENT_FRAME_ORIGINS: 'https://hub.example.com', CLIENT_SESSION_COOKIE_NAME: 'embedding-client.sid' }),
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   t.after(async () => {

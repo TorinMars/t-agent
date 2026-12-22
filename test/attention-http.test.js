@@ -8,6 +8,7 @@ const express = require('express');
 const Database = require('better-sqlite3');
 const { createAttentionService } = require('../services/attention');
 const { createAttentionRoutes } = require('../routes/attention');
+const { serverEnv } = require('../test-support/agent-homes');
 
 const ROOT = path.resolve(__dirname, '..');
 const LOGIN = '/torin/hide/login';
@@ -17,7 +18,7 @@ async function startServer(t, accessMode) {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 't-agent-attention-http-'));
   const child = spawn(process.execPath, ['server.js'], {
     cwd: ROOT,
-    env: { ...process.env, HOST: '127.0.0.1', PORT: '0', NODE_ENV: 'test', ACCESS_MODE: accessMode, SESSION_SECRET: 'attention-http-test-secret-'.repeat(3), T_AGENT_DATA_DIR: temp, T_AGENT_DB_PATH: path.join(temp, 'db.sqlite'), TASKS_BASE_DIR: path.join(temp, 'tasks'), SINGLE_USER_ID: 'local', UPDATE_CHECK_ENABLED: 'false' },
+    env: serverEnv({ HOST: '127.0.0.1', PORT: '0', NODE_ENV: 'test', ACCESS_MODE: accessMode, SESSION_SECRET: 'attention-http-test-secret-'.repeat(3), T_AGENT_DATA_DIR: temp, T_AGENT_DB_PATH: path.join(temp, 'db.sqlite'), TASKS_BASE_DIR: path.join(temp, 'tasks'), SINGLE_USER_ID: 'local', UPDATE_CHECK_ENABLED: 'false' }),
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   t.after(async () => {

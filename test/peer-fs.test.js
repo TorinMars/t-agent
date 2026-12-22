@@ -8,6 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
 const { spawn, execFileSync } = require('node:child_process');
+const { serverEnv } = require('../test-support/agent-homes');
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 't-agent-peer-fs-'));
 const home = path.join(root, 'home');
@@ -589,11 +590,10 @@ function spawnService(t, env) {
   fs.writeFileSync(path.join(serviceHome, '.ssh', 'id_ed25519'), 'needle\n');
   const child = spawn(process.execPath, ['server.js'], {
     cwd: path.resolve(__dirname, '..'),
-    env: {
-      ...process.env, HOME: serviceHome, TAGENT_HOME: '', HOST: '127.0.0.1', PORT: '0', NODE_ENV: 'test', SESSION_SECRET: process.env.SESSION_SECRET,
+    env: serverEnv({ HOME: serviceHome, TAGENT_HOME: '', HOST: '127.0.0.1', PORT: '0', NODE_ENV: 'test', SESSION_SECRET: process.env.SESSION_SECRET,
       T_AGENT_DATA_DIR: path.join(temp, 'data'), T_AGENT_DB_PATH: path.join(temp, 'data', 'db.sqlite'), TASKS_BASE_DIR: path.join(serviceHome, 'tasks'),
       SINGLE_USER_ID: 'local', UPDATE_CHECK_ENABLED: 'false', ...env,
-    },
+    }),
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let output = '';

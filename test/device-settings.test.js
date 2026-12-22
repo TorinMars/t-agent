@@ -8,6 +8,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
+const { serverEnv } = require('../test-support/agent-homes');
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 't-agent-device-settings-'));
 process.env.T_AGENT_DATA_DIR = path.join(root, 'data');
@@ -313,13 +314,12 @@ function spawnService(t, env) {
   fs.mkdirSync(home, { recursive: true });
   const child = spawn(process.execPath, ['server.js'], {
     cwd: path.resolve(__dirname, '..'),
-    env: {
-      ...process.env, TAGENT_HOME: '', HOST: '127.0.0.1', PORT: '0', NODE_ENV: 'test', T_AGENT_DATA_DIR: temp, T_AGENT_DB_PATH: path.join(temp, 'db.sqlite'),
+    env: serverEnv({ TAGENT_HOME: '', HOST: '127.0.0.1', PORT: '0', NODE_ENV: 'test', T_AGENT_DATA_DIR: temp, T_AGENT_DB_PATH: path.join(temp, 'db.sqlite'),
       TASKS_BASE_DIR: path.join(temp, 'tasks'), SINGLE_USER_ID: 'local', UPDATE_CHECK_ENABLED: 'false', ACCESS_MODE: 'local', TA_WIDGET_DISABLED: '1',
       // Agent skills and the shared rules read and write the home folder: a temporary one, never the real ~/.claude.
       HOME: home, CLAUDE_CONFIG_DIR: path.join(home, '.claude'),
       ...env,
-    },
+    }),
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   const state = { output: '', temp, home };

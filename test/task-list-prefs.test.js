@@ -8,6 +8,7 @@ const express = require('express');
 const Database = require('better-sqlite3');
 const { createTaskListPrefsRouter, STATE_KEY } = require('../routes/task-list-prefs');
 const { totp } = require('../services/client-auth');
+const { serverEnv } = require('../test-support/agent-homes');
 
 function database() {
   const db = new Database(':memory:');
@@ -80,7 +81,7 @@ test('in the real server the route is behind the login and the same-origin rule'
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 't-agent-task-list-prefs-'));
   const child = spawn(process.execPath, ['server.js'], {
     cwd: path.resolve(__dirname, '..'),
-    env: { ...process.env, TAGENT_HOME: '', HOST: '127.0.0.1', PORT: '0', NODE_ENV: 'test', CLIENT_ALLOW_HTTP: 'false', SESSION_SECRET: 'integration-test-secret-'.repeat(3), T_AGENT_DATA_DIR: temp, T_AGENT_DB_PATH: path.join(temp, 'db.sqlite'), TASKS_BASE_DIR: path.join(temp, 'tasks'), SINGLE_USER_ID: 'local', UPDATE_CHECK_ENABLED: 'false' },
+    env: serverEnv({ TAGENT_HOME: '', HOST: '127.0.0.1', PORT: '0', NODE_ENV: 'test', CLIENT_ALLOW_HTTP: 'false', SESSION_SECRET: 'integration-test-secret-'.repeat(3), T_AGENT_DATA_DIR: temp, T_AGENT_DB_PATH: path.join(temp, 'db.sqlite'), TASKS_BASE_DIR: path.join(temp, 'tasks'), SINGLE_USER_ID: 'local', UPDATE_CHECK_ENABLED: 'false' }),
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   t.after(async () => {

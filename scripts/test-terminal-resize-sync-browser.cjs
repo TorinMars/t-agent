@@ -15,6 +15,7 @@ const root = path.resolve(__dirname, '..');
 const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'h5-resize-sync-')));
 process.env.T_AGENT_DATA_DIR = path.join(scratch, 'data');
 process.env.TASKS_BASE_DIR = path.join(scratch, 'tasks');
+require('../test-support/agent-homes').useTemporaryAgentHomes(); // the terminals of this process never use the person's agent homes
 const auth = require.resolve('../middleware/auth');
 require.cache[auth] = { id: auth, filename: auth, loaded: true, exports: (req, res, next) => { req.session = { user: { login: 'owner' } }; next(); } };
 const LEGACY = process.env.RESIZE_SYNC === '0';

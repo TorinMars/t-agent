@@ -79,7 +79,7 @@ class SharedClipboardTest {
         )!!
         assertTrue(list.enabled)
         assertFalse(list.share)
-        assertEquals(listOf(ClipEntry("a-1", "text", "hi", true, "text/plain", 1_700_000_000_000L, "engine", "tm1")), list.entries)
+        assertEquals(listOf(ClipEntry("a-1", "text", "hi", true, "text/plain", 1_700_000_000_000L, "engine", "tm1", sourceName = "TM1")), list.entries)
         assertNull(SharedClipboard.parseList("""{"error":"APP_MAIN_ENGINE_ONLY"}"""))
         assertNull(SharedClipboard.parseList("<html>"))
     }

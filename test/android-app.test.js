@@ -150,6 +150,14 @@ test('AndroidManifest.xml: the pairing link, cleartext traffic, permissions, no 
   assert.ok(!fs.readdirSync(path.join(MAIN, 'res')).some(name => name.startsWith('mipmap') && fs.readdirSync(path.join(MAIN, 'res', name)).some(file => /\.png$/.test(file))), 'no binary icons');
 });
 
+test('the debug door of the clipboard bubble is in debug builds only', () => {
+  // The receiver that raises the bubble from adb lives in the debug source set, so no release build compiles or declares it.
+  for (const file of walk(path.join(FOLDER, 'app', 'src', 'main'))) {
+    if (/\.(kt|xml)$/.test(file)) assert.doesNotMatch(read(file), /ClipBubbleDebug/, `${file} names the debug receiver`);
+  }
+  assert.match(read(path.join(FOLDER, 'app', 'src', 'debug', 'AndroidManifest.xml')), /ClipBubbleDebugReceiver[\s\S]*?android\.permission\.DUMP/);
+});
+
 test('app/build.gradle.kts: version from VERSION.json, SDK levels, dependencies, signing', () => {
   const gradle = read(path.join(FOLDER, 'app', 'build.gradle.kts'));
   assert.match(gradle, /\.\.\/\.\.\/VERSION\.json/);

@@ -54,6 +54,7 @@ export function toolSummary(name, input = {}, cwd = '') {
     case 'WebFetch': return { text: str(input.url) };
     case 'WebSearch': return { text: str(input.query) };
     case 'Agent': case 'Task': return { text: str(input.description) || firstLine(input.prompt) };
+    case 'AskUserQuestion': return { text: firstLine(Array.isArray(input.questions) && input.questions[0] ? input.questions[0].question : '') };
     case 'TodoWrite': {
       const todos = Array.isArray(input.todos) ? input.todos : [];
       const done = todos.filter(item => item && item.status === 'completed').length;
@@ -64,6 +65,94 @@ export function toolSummary(name, input = {}, cwd = '') {
       return { text: firstLine(String(value === undefined ? '' : value)).slice(0, 160) };
     }
   }
+}
+
+// ── An opened call ──
+export const EDIT_TOOLS = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit']);
+export const AGENT_TOOLS = new Set(['Agent', 'Task']);
+// The sub-agent's type, shown on its call's line.
+export const agentType = (name, input) => (AGENT_TOOLS.has(name) ? str(input && input.subagent_type) : '');
+
+// The options of a search that its line does not show, in words: { words, arg } (a label of the dictionaries with `{1}`), or { raw } for one with no words.
+const GREP_MODES = { content: 'Lines that match', files_with_matches: 'Only file names', count: 'Match counts' };
+const OPTION_WORDS = {
+  '-A': '{1} lines after', '-B': '{1} lines before', '-C': '{1} lines around', context: '{1} lines around', head_limit: 'At most {1} results',
+  offset: 'Skips {1} results', type: 'File type: {1}', glob: 'Files: {1}', allowed_domains: 'Only from: {1}', blocked_domains: 'Not from: {1}',
+};
+const ON_WORDS = { '-i': 'Ignores case', multiline: 'Matches across lines' };
+const ON_LINE = { Grep: ['pattern', 'path'], Glob: ['pattern', 'path'], WebFetch: ['url', 'prompt'], WebSearch: ['query'] };
+function options(name, input) {
+  const words = [];
+  for (const [key, value] of Object.entries(input)) {
+    if (ON_LINE[name].includes(key) || (name === 'Grep' && key === 'glob' && !input.path)) continue;
+    if (value === undefined || value === null || value === '' || value === false || (Array.isArray(value) && !value.length)) continue;
+    if (key === '-n' || key === '-o') continue; // only how the output is printed, which is there to see
+    if (key === 'output_mode' && GREP_MODES[value]) words.push({ words: GREP_MODES[value] });
+    else if (ON_WORDS[key] && value === true) words.push({ words: ON_WORDS[key] });
+    else if (OPTION_WORDS[key]) words.push({ words: OPTION_WORDS[key], arg: Array.isArray(value) ? value.join(', ') : String(value) });
+    else words.push({ raw: `${key}: ${typeof value === 'object' ? JSON.stringify(value) : value}` });
+  }
+  return words;
+}
+const TODO_MARKS = { completed: ['\u2713', 'Done'], in_progress: ['\u25b8', 'In progress'], pending: ['\u25cb', 'To do'] };
+
+// The answer to each question: from the structured result, else from the words Claude Code gives Claude ("question"="answer").
+function answersOf(questions, result) {
+  if (!result || result.error) return questions.map(() => '');
+  return questions.map(question => {
+    const known = result.answers && result.answers[question];
+    if (known !== undefined && known !== null) return Array.isArray(known) ? known.join(', ') : String(known);
+    const at = result.text.indexOf(`"${question}"="`);
+    if (at < 0) return '';
+    const from = at + question.length + 4;
+    const end = result.text.indexOf('"', from);
+    return end < 0 ? '' : result.text.slice(from, end);
+  });
+}
+
+// What an opened call shows, in order: parts of the kinds `diff`, `code` (text), `prompt` (text, clamped), `plan` (Markdown), `options`, `todos`,
+// `answers` and `output` (text, error). Input as raw JSON only for a tool this page does not know. A sub-agent's result is not here: it follows
+// the sub-agent's steps (chat-state.mjs `toRows`).
+export function toolDetail(name, input = {}, result = null) {
+  const parts = [];
+  const output = () => { if (result && result.text) parts.push({ kind: 'output', text: result.text, error: result.error }); };
+  const failure = () => { if (result && result.error) output(); };
+  if (EDIT_TOOLS.has(name)) {
+    parts.push({ kind: 'diff', lines: editDiff(name, input) });
+    failure();
+  } else if (name === 'Bash') {
+    if (str(input.command)) parts.push({ kind: 'code', text: input.command });
+    output();
+  } else if (name === 'Read') output();
+  else if (ON_LINE[name]) {
+    if (str(input.prompt)) parts.push({ kind: 'prompt', text: input.prompt });
+    const items = options(name, input);
+    if (items.length) parts.push({ kind: 'options', items });
+    output();
+  } else if (AGENT_TOOLS.has(name)) {
+    if (str(input.prompt)) parts.push({ kind: 'prompt', text: input.prompt });
+  } else if (name === 'TodoWrite') {
+    const todos = (Array.isArray(input.todos) ? input.todos : []).filter(Boolean).map(todo => {
+      const [mark, label] = TODO_MARKS[todo.status] || TODO_MARKS.pending;
+      return { mark, label, status: todo.status || 'pending', text: str(todo.content) };
+    });
+    parts.push({ kind: 'todos', todos });
+    failure();
+  } else if (name === 'AskUserQuestion') {
+    const questions = (Array.isArray(input.questions) ? input.questions : []).map(entry => str(entry && entry.question)).filter(Boolean);
+    const answers = answersOf(questions, result);
+    parts.push({ kind: 'answers', items: questions.map((question, i) => ({ question, answer: answers[i] })) });
+    // A refusal, or a result in words this page cannot read, is shown as it is.
+    if (result && (result.error || answers.every(answer => !answer))) output();
+  } else if (name === 'ExitPlanMode') {
+    if (str(input.plan)) parts.push({ kind: 'plan', text: input.plan });
+    if (result && result.error) output();
+    else if (result && firstLine(result.text)) parts.push({ kind: 'output', text: firstLine(result.text), error: false });
+  } else {
+    if (Object.keys(input).length) parts.push({ kind: 'code', text: JSON.stringify(input, null, 2) });
+    output();
+  }
+  return parts;
 }
 
 // The one line under a finished call, or null: { kind: 'lines' | 'files' | 'exit' | 'error', count?, text? }.

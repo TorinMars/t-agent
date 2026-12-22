@@ -63,7 +63,8 @@ test('sub-agent messages are indented under their call', async () => {
   h.sdk(fx.userResult('a1', 'done'));
   assert.deepEqual(h.rows().map(row => row.depth), [0]);
   assert.equal(h.rows()[0].children, 1);
-  assert.deepEqual(h.rows(new Set([h.rows()[0].key])).map(row => row.depth), [0, 1]);
+  // No step of it says the result, so the result follows the steps.
+  assert.deepEqual(h.rows(new Set([h.rows()[0].key])).map(row => [row.type, row.depth]), [['tool', 0], ['tool', 1], ['result', 1]]);
 });
 
 test('three finished calls in a row fold into one line; the run in progress stays open', async () => {
@@ -293,4 +294,40 @@ test('a session switched to the terminal ends its stream for good', async () => 
   await settle();
   assert.deepEqual([switched, calls.streams, controller.getSnapshot().switched], [1, 1, true]);
   controller.destroy();
+});
+
+test('an opened call shows its input in words, raw JSON only for a tool the page does not know', async () => {
+  const { toolDetail, agentType } = await import('../scripts/h5-shell/chat/chat-format.mjs');
+  const kinds = (name, input, result = null) => toolDetail(name, input, result).map(part => part.kind);
+  const ok = text => ({ text, error: false });
+  assert.deepEqual(kinds('Grep', { pattern: 'x', path: '/w' }, ok('a')), ['output']);
+  assert.deepEqual(toolDetail('Grep', { pattern: 'x', path: '/w', glob: '*.js', '-i': true, '-n': true, '-C': 2, odd: 1 })[0].items,
+    [{ words: 'Files: {1}', arg: '*.js' }, { words: 'Ignores case' }, { words: '{1} lines around', arg: '2' }, { raw: 'odd: 1' }]);
+  assert.deepEqual(kinds('Glob', { pattern: '*' }), []);
+  assert.deepEqual(kinds('WebFetch', { url: 'u', prompt: 'p' }, ok('a')), ['prompt', 'output']);
+  assert.deepEqual(toolDetail('WebSearch', { query: 'q', blocked_domains: ['a.com', 'b.com'] })[0].items, [{ words: 'Not from: {1}', arg: 'a.com, b.com' }]);
+  const todos = { todos: [{ content: 'one', status: 'completed' }, { content: 'two', status: 'in_progress' }] };
+  assert.deepEqual(kinds('TodoWrite', todos, ok('Todos have been modified')), ['todos']);
+  assert.deepEqual(toolDetail('TodoWrite', todos)[0].todos.map(todo => [todo.label, todo.text]), [['Done', 'one'], ['In progress', 'two']]);
+  const questions = { questions: [{ question: 'Red or blue?' }, { question: 'Why?' }] };
+  const asked = result => toolDetail('AskUserQuestion', questions, result);
+  assert.deepEqual(asked({ ...ok('x'), answers: { 'Red or blue?': 'Blue', 'Why?': 'because' } }), [{ kind: 'answers', items: [{ question: 'Red or blue?', answer: 'Blue' }, { question: 'Why?', answer: 'because' }] }]);
+  assert.deepEqual(asked(ok('User has answered your questions: "Red or blue?"="Red".'))[0].items.map(item => item.answer), ['Red', '']);
+  assert.deepEqual(asked({ text: 'Declined', error: true }).map(part => part.kind), ['answers', 'output']);
+  assert.deepEqual(toolDetail('ExitPlanMode', { plan: '# Plan' }, ok('Approved.\nand the plan again')).map(part => part.text), ['# Plan', 'Approved.']);
+  assert.deepEqual(kinds('Agent', { prompt: 'p', subagent_type: 'Explore' }, ok('done')), ['prompt']);
+  assert.equal(agentType('Agent', { subagent_type: 'Explore' }), 'Explore');
+  assert.deepEqual(kinds('mcp__a__b', { q: 1 }, ok('r')), ['code', 'output']);
+});
+
+test('the result of a sub-agent follows its steps only when the last step does not say it', async () => {
+  const S = await import('../scripts/h5-shell/chat/chat-state.mjs');
+  const rows = (items, open = ['t:a']) => S.toRows({ items, held: [], queue: [], state: 'idle' }, new Set(open)).map(row => row.type);
+  const call = (result, error = false) => ({ kind: 'tool', key: 't:a', id: 'a', name: 'Agent', input: {}, status: 'done', result: { text: result, error } });
+  const step = text => ({ kind: 'text', key: 'x', text, parent: 'a' });
+  assert.deepEqual(rows([call('Found it.\nagentId: 1'), step('Found it.')]), ['tool', 'text']);
+  assert.deepEqual(rows([call('Something else'), step('Found it.')]), ['tool', 'text', 'result']);
+  assert.deepEqual(rows([call('Launched')]), ['tool', 'result']);
+  assert.deepEqual(rows([call('Found it.', true), step('Found it.')]), ['tool', 'text', 'result']);
+  assert.deepEqual(rows([call('Launched')], []), ['tool']);
 });

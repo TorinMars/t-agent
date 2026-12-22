@@ -50,7 +50,12 @@ their words.
 - A message: `>` in a 16px gutter and a faint tint. An answer: a small dot in the same gutter. 8px before a new turn, 2px between rows of one.
 - Type: the theme variants `chat` (13px on 20px) and `chatMono` (12.5px, the terminal's font). Headings at most 15px bold, paragraphs 4px apart, tight lists, tables that wrap; a code block scrolls inside itself and has a Copy button.
 - A tool call is one line, 24px high: a dot (grey running, green done, error colour failed), the name, a summary cut with an ellipsis, the duration when both times are known. Under it at most one summary line (`⎿ 42 lines`, `⎿ exit 1: …`); a failed call shows its first three lines. A path in the line opens the file viewer.
-- Opened: the input and the output, or for Edit and Write the removed and added lines; 40 lines, then "Show more".
+- Opened: what the input says, in words, then the output (`toolDetail` in chat-format.mjs); 40 lines, then "Show more". Edit and Write: the removed and
+  added lines. Grep, Glob, WebFetch, WebSearch: only the options the line does not show, and WebFetch's prompt. TodoWrite: one line per to-do with its
+  status mark. AskUserQuestion: each question with the chosen answer. ExitPlanMode: the plan as Markdown and the first line of the result. Raw JSON
+  only for a tool the page does not know (MCP tools among them).
+- A prompt is wrapped text clamped to 6 lines with "Show all". An Agent line carries the sub-agent's type ("Agent · Explore"); opened: the prompt,
+  the steps, and the result only when the last step does not already say it (an error always).
 - Thinking: one dim line, opened on a press.
 - Only new rows at the end fade in; streamed text is appended without motion.
 

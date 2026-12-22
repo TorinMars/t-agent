@@ -262,6 +262,16 @@ async function subagents(view, id, size) {
   await said('Working on: Find the build script.').waitFor();
   await said('Done: Find the build script.').first().waitFor();
   await shot(view, `subagent-${size}-opened.png`);
+  assert.equal(await calls.last().locator('.h5-chat-agent-type').textContent(), '\u00B7 Explore');
+  assert.equal(await calls.last().locator('.h5-chat-prompt').textContent(), 'Find the build script.');
+  assert.ok(!(await calls.last().textContent()).includes('subagent_type'), 'no raw JSON');
+  assert.equal(await page.locator('.h5-chat-agent-result').count(), 0, 'the final text once');
+  if (SHOTS) {
+    fs.mkdirSync(path.join(SHOTS, '..', 'fix2'), { recursive: true });
+    await calls.last().evaluate(node => node.scrollIntoView({ block: 'start' }));
+    await settled(page);
+    await page.screenshot({ path: path.join(SHOTS, '..', 'fix2', `agent-${size}.png`) });
+  }
   await page.reload();
   await said('The sub-agent is done.').waitFor();
   await note.last().waitFor();
@@ -283,6 +293,75 @@ async function subagents(view, id, size) {
   await said('Both sub-agents are done.').waitFor();
   await idle(id);
   fs.rmSync(release, { force: true });
+}
+
+// Every kind of call opened: its input in words, raw JSON only for the MCP tool.
+async function opened(view, id, size) {
+  const { page } = view;
+  const shots = path.join(SHOTS, '..', 'fix2');
+  if (SHOTS) fs.mkdirSync(shots, { recursive: true });
+  const picture = async (locator, name) => {
+    if (!SHOTS) return;
+    await locator.evaluate(node => node.scrollIntoView({ block: 'start' }));
+    await settled(page);
+    await page.screenshot({ path: path.join(shots, `${name}-${size}.png`) });
+  };
+  const call = name => page.locator('.h5-chat-tool', { has: page.locator('.h5-chat-tool-line', { hasText: name }) }).last();
+  const open = async (name, file) => {
+    const row = call(name);
+    await view.press(row.locator('.h5-chat-tool-line'));
+    await row.and(page.locator('[data-open]')).waitFor();
+    await picture(row, file);
+    return row;
+  };
+  const shut = row => view.press(row.locator('.h5-chat-tool-line'));
+  const raw = async (row, name) => assert.ok(!(await row.locator('.h5-chat-detail').textContent()).includes('{"') && !/\{\s*"/.test(await row.locator('.h5-chat-detail').textContent()), `${name}: no raw JSON`);
+
+  await send(view, 'Look around the folder.');
+  // The list was scrolled up to the calls opened before: it stays there until asked to go to the end.
+  await idle(id);
+  const jump = page.getByRole('button', { name: 'Jump to latest' });
+  await sleep(500);
+  if (await jump.isVisible()) await view.press(jump);
+  await answered(view, 'Looked around.');
+  await idle(id);
+  for (const [name, file, expected] of [
+    [/^Grep/, 'grep', /Lines that match · Ignores case · 2 lines around/], [/^Glob/, 'glob', /b\.js/], [/^WebFetch/, 'webfetch', /Point 1:/],
+    [/^WebSearch/, 'websearch', /Only from: example\.com/], [/^TodoWrite/, 'todowrite', /Write the summary/],
+  ]) {
+    const row = await open(name, file);
+    assert.match(await row.locator('.h5-chat-detail').textContent(), expected, file);
+    await raw(row, file);
+    if (file === 'todowrite') assert.ok(!(await row.textContent()).includes('modified successfully'));
+    if (file === 'webfetch') {
+      const prompt = row.locator('.h5-chat-prompt');
+      const clamped = (await prompt.boundingBox()).height;
+      assert.ok(clamped <= 6 * 20 + 2, `the prompt is clamped to 6 lines (${clamped}px)`);
+      await view.press(row.locator('.h5-chat-more', { hasText: 'Show all' }));
+      await until(async () => (await prompt.boundingBox()).height > clamped, 'the whole prompt');
+    }
+    await shut(row);
+  }
+  const mcp = await open(/^docs: search/, 'mcp');
+  assert.match(await mcp.locator('.h5-chat-detail').textContent(), /"limit": 3/, 'raw JSON for a tool the page does not know');
+  await shut(mcp);
+  // A turn that ended in the chat the person is looking at is seen: it does not stay "Needs you".
+}
+
+async function openedAsked(view, name, size, expected) {
+  const { page } = view;
+  const row = page.locator('.h5-chat-tool', { has: page.locator('.h5-chat-tool-line', { hasText: name }) }).last();
+  await view.press(row.locator('.h5-chat-tool-line'));
+  const detail = row.locator('.h5-chat-detail');
+  await detail.waitFor();
+  assert.match(await detail.textContent(), expected);
+  assert.ok(!(await detail.textContent()).includes('{'), 'no raw JSON');
+  if (SHOTS) {
+    fs.mkdirSync(path.join(SHOTS, '..', 'fix2'), { recursive: true });
+    await settled(page);
+    await page.screenshot({ path: path.join(SHOTS, '..', 'fix2', `${name}-${size}.png`) });
+  }
+  await view.press(row.locator('.h5-chat-tool-line'));
 }
 
 async function computer(browser) {
@@ -387,6 +466,7 @@ async function computer(browser) {
   await requestGone(view);
   await answered(view, 'blue');
   await idle(first);
+  await openedAsked(view, 'AskUserQuestion', 'computer', /Red or blue\?\u2192 Blue/);
   assert.deepEqual((await answersOf('AskUserQuestion')).at(-1).result.updatedInput.answers, { 'Red or blue?': 'Blue' });
   await send(view, 'Plan how to add a line to note.txt.');
   await request(view, 'plan');
@@ -395,6 +475,7 @@ async function computer(browser) {
   await requestGone(view);
   await answered(view, 'The plan is settled.');
   await idle(first);
+  await openedAsked(view, 'ExitPlanMode', 'computer', /Append one line[\s\S]*approved your plan/);
   const plan = await answersOf('ExitPlanMode');
   assert.equal(plan.length, 1, 'approved at once');
   assert.equal(plan[0].result.behavior, 'allow');
@@ -519,6 +600,7 @@ async function computer(browser) {
   await answered(view, 'hello');
   await idle(third);
   await subagents(view, third, 'computer');
+  await opened(view, third, 'computer');
   assert.deepEqual(view.errors, []);
   await view.context.close();
   return first;
@@ -617,6 +699,7 @@ async function phone(browser) {
   await page.locator('.h5-chat-submit').tap();
   await requestGone(view);
   await idle(first);
+  await openedAsked(view, 'AskUserQuestion', 'phone', /Which checks should run\?\u2192 Lint/);
   assert.deepEqual((await answersOf('AskUserQuestion')).at(-1).result.updatedInput.answers, { 'Which package manager should the script use?': 'pnpm', 'Which checks should run?': 'Lint' });
 
   await send(view, 'Plan how to add a line to note.txt.');
@@ -626,7 +709,9 @@ async function phone(browser) {
   await page.locator('.h5-chat-approve').tap();
   await requestGone(view);
   await idle(first);
+  await openedAsked(view, 'ExitPlanMode', 'phone', /Append one line/);
   await subagents(view, first, 'phone');
+  await opened(view, first, 'phone');
   assert.deepEqual(view.errors, []);
   await view.context.close();
   return first;
@@ -635,7 +720,7 @@ async function phone(browser) {
 async function chinese(browser, id) {
   const view = await openPage(browser, false, { zh: true });
   await showSession(view, id);
-  await answered(view, 'pineapple');
+  await answered(view, 'Looked around.'); // the newest message
   await send(view, 'Ask two questions.');
   await view.page.locator('.h5-chat-submit', { hasText: '\u63d0\u4ea4' }).waitFor();
   await view.page.locator('.h5-chat-status', { hasText: '\u7b49' }).waitFor().catch(() => {});

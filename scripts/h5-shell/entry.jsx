@@ -34,7 +34,6 @@ import { startUsageTime } from './usage-time.mjs';
 import { leaveSettings } from './unsaved-cards.mjs';
 import { errorCode as backendErrorCode, failureText as backendFailure, keyMissingBackend as backendKeyMissing, switchRuns, forkRuns, forkDefault } from './agent-backend.mjs';
 import { switchView } from './backend-switch.mjs';
-import { openLayer as openLayerOf } from './layers-model.mjs';
 import { onSubsChange, openSubs } from './layer-subs.mjs';
 
 // One breakpoint for the shell and for h5.js (which reads it from `H5UI.media.wideQuery`), so the two can never disagree.
@@ -203,12 +202,6 @@ ui.actions.openAllApps = () => {
 };
 ui.actions.closeAllApps = () => { if (ui.get().allApps) ui.set({ allApps: null }); };
 ui.actions.toggleAllApps = () => { if (ui.get().allApps) ui.actions.closeAllApps(); else ui.actions.openAllApps(); };
-// `state.lastLayer` is the layer open last (layers-model.mjs `openLayer`): the pull tab opens it again. In memory only.
-ui.subscribe(() => {
-  const state = ui.get();
-  const open = openLayerOf(state);
-  if (open && open !== state.lastLayer) ui.set({ lastLayer: open });
-});
 // The one panel of the wide layout: one at a time, how it changes and where the focus goes back (panels.mjs).
 startPanels(ui);
 startAppsRecent(ui);

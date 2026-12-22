@@ -25,7 +25,7 @@ The owner's decision of 2026-12-22 (the person uses more and more apps): the rai
 
 - **Rail.** `RAIL_DESTINATIONS`, then `railApps({ pins, on, learnOn })`, then the Apps button; `railFit(height, count)` says how many app items fit the measured box. `NavRail.jsx` measures with a layout effect and a ResizeObserver, so the first paint and a resize do not flicker.
 - **One list** (`AllApps.jsx`, `state.allApps`, `openAllApps` / `toggleAllApps`): a computer draws it as a panel right of the rail (440px, the full height, a MUI Dialog, so Escape, a click beside it and the focus trap are its own; arrow keys move as a grid, `gridMove`), a phone as a `BottomSheet` with two stops (60dvh, then nearly full) above the bottom bar. A Recent row (up to four, `h5-apps-recent`), the enabled apps, Add apps. The search's "All apps ›", Manage apps and the notices open the same one.
-- **Layers button.** The header's Layers button and its launcher are removed; a pull on the pull tab opens the layer used last and a tap opens the list.
+- **Layers button.** The header's Layers button and its launcher are removed; the pull tab under the header was removed too (the owner's decision, 2026-12-22): the bar's Apps item does the same.
 - **Pins.** `services/apps-enabled.js` has no limit any more (`APP_PINS_FULL` is gone); `replace`, which an older page sends, still drops that pin. `pins.rail` is the whole list and `max_rail` is null. The merge of the shared page state is unchanged, so an older engine shows the first three.
 - **Labels.** `nav.short` of the registry: Usage, Proxy, Network, Clipboard.
 

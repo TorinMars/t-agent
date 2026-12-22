@@ -8,6 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { spawn } = require('node:child_process');
+const { serverEnv } = require('../test-support/agent-homes');
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 't-agent-settings-sync-'));
 process.env.T_AGENT_DATA_DIR = path.join(root, 'data');
@@ -773,7 +774,7 @@ function spawnService(t, env) {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 't-agent-settings-sync-real-'));
   const child = spawn(process.execPath, ['server.js'], {
     cwd: path.resolve(__dirname, '..'),
-    env: { ...process.env, TAGENT_HOME: '', HOST: '127.0.0.1', PORT: '0', NODE_ENV: 'test', T_AGENT_DATA_DIR: temp, T_AGENT_DB_PATH: path.join(temp, 'db.sqlite'), TASKS_BASE_DIR: path.join(temp, 'tasks'), SINGLE_USER_ID: 'local', UPDATE_CHECK_ENABLED: 'false', ACCESS_MODE: 'local', ...env },
+    env: serverEnv({ TAGENT_HOME: '', HOST: '127.0.0.1', PORT: '0', NODE_ENV: 'test', T_AGENT_DATA_DIR: temp, T_AGENT_DB_PATH: path.join(temp, 'db.sqlite'), TASKS_BASE_DIR: path.join(temp, 'tasks'), SINGLE_USER_ID: 'local', UPDATE_CHECK_ENABLED: 'false', ACCESS_MODE: 'local', ...env }),
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   const state = { output: '', temp };

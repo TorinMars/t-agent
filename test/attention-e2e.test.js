@@ -11,6 +11,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawn, execFileSync } = require('node:child_process');
 const { pathToFileURL } = require('node:url');
+const { serverEnv } = require('../test-support/agent-homes');
 
 const ROOT = path.resolve(__dirname, '..');
 const HOOK = path.join(ROOT, 'plugins', 'listeners', 'claude', 'hook.js');
@@ -23,12 +24,11 @@ async function startServer(t, temp, notifierLog) {
   const data = path.join(temp, 'server-data');
   const child = spawn(process.execPath, ['-r', PRELOAD, 'server.js'], {
     cwd: ROOT,
-    env: {
-      ...process.env, HOST: '127.0.0.1', PORT: '0', NODE_ENV: 'test', ACCESS_MODE: 'local', SESSION_SECRET: 'attention-e2e-test-secret-'.repeat(3),
+    env: serverEnv({ HOST: '127.0.0.1', PORT: '0', NODE_ENV: 'test', ACCESS_MODE: 'local', SESSION_SECRET: 'attention-e2e-test-secret-'.repeat(3),
       T_AGENT_DATA_DIR: data, TAGENT_HOME: data, T_AGENT_DB_PATH: path.join(data, 'db.sqlite'), TASKS_BASE_DIR: path.join(temp, 'tasks'),
       SINGLE_USER_ID: 'local', UPDATE_CHECK_ENABLED: 'false', TA_FAKE_NOTIFIER_LOG: notifierLog,
       TA_FAKE_EXCERPT_LOG: path.join(temp, 'excerpts.jsonl'), TA_FAKE_EXCERPT_MARKER: MARKER,
-    },
+    }),
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   t.after(async () => { if (child.exitCode === null) await new Promise(resolve => { child.once('close', resolve); child.kill('SIGTERM'); }); });

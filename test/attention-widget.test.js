@@ -9,6 +9,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
 const { spawn } = require('node:child_process');
+const { serverEnv } = require('../test-support/agent-homes');
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 't-agent-attention-widget-'));
 process.env.T_AGENT_DATA_DIR = path.join(root, 'data');
@@ -699,11 +700,10 @@ test('a real server.js answers the widget API before the gates and keeps its set
   const data = path.join(root, 'server-data');
   const child = spawn(process.execPath, ['server.js'], {
     cwd: path.join(__dirname, '..'),
-    env: {
-      ...process.env, HOST: '127.0.0.1', PORT: '0', NODE_ENV: 'test', ACCESS_MODE: 'local', SESSION_SECRET: 'attention-widget-server-secret-'.repeat(3),
+    env: serverEnv({ HOST: '127.0.0.1', PORT: '0', NODE_ENV: 'test', ACCESS_MODE: 'local', SESSION_SECRET: 'attention-widget-server-secret-'.repeat(3),
       T_AGENT_DATA_DIR: data, TAGENT_HOME: data, T_AGENT_DB_PATH: path.join(data, 'db.sqlite'), TASKS_BASE_DIR: path.join(root, 'server-tasks'),
       SINGLE_USER_ID: 'local', UPDATE_CHECK_ENABLED: 'false',
-    },
+    }),
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   t.after(async () => { if (child.exitCode === null) await new Promise(resolve => { child.once('close', resolve); child.kill('SIGTERM'); }); });

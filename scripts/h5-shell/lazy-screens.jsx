@@ -150,7 +150,7 @@ const OPENERS = [
   ['#h5-design-files', FileTreeSheet],
   ['#h5-cycle', SwitcherScreen],
   ['#h5-search', CommandBarScreen],
-  ['#h5-command-all, .h5-command-tile[data-kind="all-apps"], #h5-apps-manage-all, #h5-nav-apps, #h5-bnav-apps, #h5-pull-tab', AllAppsScreen],
+  ['#h5-command-all, .h5-command-tile[data-kind="all-apps"], #h5-apps-manage-all, #h5-nav-apps, #h5-bnav-apps', AllAppsScreen],
   ['#h5-tab-recent', RecentScreen],
   ['#h5-nav-learn, #h5-bnav-learn', LearnScreen],
   ['#h5-nav-protos, #h5-bnav-protos, #h5-tasks-protos', PrototypesScreen],

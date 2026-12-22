@@ -118,7 +118,6 @@ export const initialState = () => ({
   // are the doors: "All apps ›" and the tile of the search and command bar, and the row of Manage apps.
   appsOn: null, // the apps that are on and have a screen of the page (apps-nav.mjs), for the wide rail; null while not known
   allApps: null,
-  lastLayer: null, // the layer open last (layers-model.mjs `openLayer`): the pull tab opens it again; in memory only, never stored
   protoViewer: false, // a prototype is open in the viewer over the list (Prototypes.jsx): the back button closes it before it closes the page
   taskName: '', // empty: "Choose a task"
   sessionName: '',

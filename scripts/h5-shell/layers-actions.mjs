@@ -1,4 +1,4 @@
-// What a tap on a layer does: opens it over the session page, after the page that is open goes away ("The layers" in docs/design/page-navigation.md). Used by the launcher, the pull tab, the
+// What a tap on a layer does: opens it over the session page, after the page that is open goes away ("The layers" in docs/design/page-navigation.md). Used by the
 // rail and the bar (a second tap on the open layer's item closes it). The page's own doors do the opening (`ui.actions`: openSettings, openLearn, openPrototypes, openMindmaps).
 import { APP_CLOSERS, APP_DOORS } from './app-doors.mjs';
 import { noteAppOpened } from './apps-recent.mjs';
@@ -11,8 +11,8 @@ export function closeLayer(ui) {
   if (open === 'settings') { if (ui.actions.closeSettings) ui.actions.closeSettings(); } else if (open && ui.actions[APP_CLOSERS[open]]) ui.actions[APP_CLOSERS[open]]();
 }
 
-// Opens layer `id` (one of layers-model.mjs LAYER_IDS). One at a time: the open one closes first; T-Attention (a page or a panel) goes away; the launcher closes.
-export function openLayerById(ui, id) {
+// Opens layer `id` (one of layers-model.mjs LAYER_IDS). One at a time: the open one closes first; T-Attention (a page or a panel) goes away.
+function openLayerById(ui, id) {
   const state = ui.get();
   const open = openLayer(state);
   if (open === id) return;

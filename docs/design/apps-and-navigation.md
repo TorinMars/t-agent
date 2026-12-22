@@ -188,7 +188,7 @@ And: platforms; default on or off (off for a niche or costly feature); tcli grou
 
 ### Layers (the gate, answered)
 
-The layer presentation (2026-12-16; "The layers" in [page-navigation.md](page-navigation.md)): (1) **Core or app?** unchanged: Settings is core, Prototypes, Mind maps and Learn are apps; only their presentation changed. (2) **A pinned place?** no new one: the registry field `presentation: 'layer'` says an entry opens as a top layer; the pins, the rail and the bar are as before (the pull tab is a way in, not a destination; the header's Layers button and its launcher were removed on 2026-12-22). (3) **Settings?** each keeps its own page. Platforms, defaults, tcli group and test area are unchanged; the new strings ("Layers", "Used last", the launcher note) have Chinese text in `public/js/i18n-zh-ui.js`.
+The layer presentation (2026-12-16; "The layers" in [page-navigation.md](page-navigation.md)): (1) **Core or app?** unchanged: Settings is core, Prototypes, Mind maps and Learn are apps; only their presentation changed. (2) **A pinned place?** no new one: the registry field `presentation: 'layer'` says an entry opens as a top layer; the pins, the rail and the bar are as before (the header's Layers button, its launcher and the pull tab under the header were removed on 2026-12-22). (3) **Settings?** each keeps its own page. Platforms, defaults, tcli group and test area are unchanged; its strings left with them.
 
 ### Engine proxy (the gate, answered)
 

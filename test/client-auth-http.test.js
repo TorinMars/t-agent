@@ -7,11 +7,12 @@ const http = require('node:http');
 const { spawn, spawnSync } = require('child_process');
 const WebSocket = require('ws');
 const { totp, SESSION_TTL, safeReturnTo } = require('../services/client-auth');
+const { serverEnv } = require('../test-support/agent-homes');
 
 test('Client HTTP opt-in requires the exact true environment value', () => {
   for (const value of ['', 'false', 'TRUE', '1', 'true']) {
     const result = spawnSync(process.execPath, ['-e', "process.stdout.write(String(require('./config').clientAllowHttp))"], {
-      cwd: path.resolve(__dirname, '..'), env: { ...process.env, CLIENT_ALLOW_HTTP: value }, encoding: 'utf8',
+      cwd: path.resolve(__dirname, '..'), env: serverEnv({ CLIENT_ALLOW_HTTP: value }), encoding: 'utf8',
     });
     assert.equal(result.status, 0, result.stderr);
     assert.equal(result.stdout, String(value === 'true'));
@@ -22,7 +23,7 @@ for (const [environment, allowHttp] of [['test', 'false'], ['production', 'false
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 't-agent-client-auth-test-'));
   const child = spawn(process.execPath, ['server.js'], {
     cwd: path.resolve(__dirname, '..'),
-    env: { ...process.env, HOST: '127.0.0.1', PORT: '0', NODE_ENV: environment, CLIENT_ALLOW_HTTP: allowHttp, SESSION_SECRET: 'integration-test-secret-'.repeat(3), T_AGENT_DATA_DIR: temp, T_AGENT_DB_PATH: path.join(temp, 'db.sqlite'), TASKS_BASE_DIR: path.join(temp, 'tasks'), SINGLE_USER_ID: 'local', UPDATE_CHECK_ENABLED: 'false' },
+    env: serverEnv({ HOST: '127.0.0.1', PORT: '0', NODE_ENV: environment, CLIENT_ALLOW_HTTP: allowHttp, SESSION_SECRET: 'integration-test-secret-'.repeat(3), T_AGENT_DATA_DIR: temp, T_AGENT_DB_PATH: path.join(temp, 'db.sqlite'), TASKS_BASE_DIR: path.join(temp, 'tasks'), SINGLE_USER_ID: 'local', UPDATE_CHECK_ENABLED: 'false' }),
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   t.after(async () => {

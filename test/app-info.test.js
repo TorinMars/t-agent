@@ -8,6 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
 const express = require('express');
+const { serverEnv } = require('../test-support/agent-homes');
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 't-agent-app-info-'));
 process.env.TAGENT_HOME = path.join(root, 'data');
@@ -315,7 +316,7 @@ test('server.js writes <data home>/app.json at listen time: loopback URL, its pi
   const { spawn } = require('node:child_process');
   const repo = path.resolve(__dirname, '..');
   const home = fs.mkdtempSync(path.join(root, 'server-'));
-  const env = { ...process.env, HOST: '127.0.0.1', PORT: '0', NODE_ENV: 'test', SESSION_SECRET: 'app-info-test-secret-'.repeat(3), TAGENT_HOME: home, TASKS_BASE_DIR: path.join(home, 'tasks'), SINGLE_USER_ID: 'local', UPDATE_CHECK_ENABLED: 'false', ACCESS_MODE: 'local' };
+  const env = serverEnv({ HOST: '127.0.0.1', PORT: '0', NODE_ENV: 'test', SESSION_SECRET: 'app-info-test-secret-'.repeat(3), TAGENT_HOME: home, TASKS_BASE_DIR: path.join(home, 'tasks'), SINGLE_USER_ID: 'local', UPDATE_CHECK_ENABLED: 'false', ACCESS_MODE: 'local' });
   delete env.T_AGENT_DATA_DIR;
   delete env.T_AGENT_DB_PATH;
   const child = spawn(process.execPath, ['server.js'], { cwd: repo, env, stdio: ['ignore', 'pipe', 'pipe'] });

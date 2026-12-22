@@ -27,11 +27,18 @@ export function createStore(initial) {
     openApp(id, target = null) {
       const open = state.app;
       if (open && open.id === id) { if (target) store.set({ app: { id, target } }); return; }
+      // An app with something unsaved asks before it gives way (`store.appLeave[<id>]`: true when it may go, else a promise of the answer).
+      const may = open && store.appLeave && store.appLeave[open.id] ? store.appLeave[open.id]() : true;
+      if (may !== true) { void may.then(ok => { if (ok) store.openApp(id, target); }); return; }
       const close = open && store.actions[APP_CLOSE_ACTIONS[open.id]];
       if (close) close();
       store.set({ app: { id, target } });
     },
-    closeApp(id) { store.set(current => (current.app && current.app.id === id ? { app: null } : null)); },
+    closeApp(id) {
+      const may = state.app && state.app.id === id && store.appLeave && store.appLeave[id] ? store.appLeave[id]() : true;
+      if (may !== true) { void may.then(ok => { if (ok) store.closeApp(id); }); return; }
+      store.set(current => (current.app && current.app.id === id ? { app: null } : null));
+    },
   };
   return store;
 }

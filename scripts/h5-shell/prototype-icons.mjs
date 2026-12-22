@@ -13,5 +13,7 @@ Object.assign(DRAWN, {
   devicePhone: 'M8.5 3h7A1.5 1.5 0 0 1 17 4.5v15a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 7 19.5v-15A1.5 1.5 0 0 1 8.5 3z M10.5 18h3',
   deviceTablet: 'M6.5 3h11A1.5 1.5 0 0 1 19 4.5v15a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 19.5v-15A1.5 1.5 0 0 1 6.5 3z M10.5 18h3',
   // Rotate: an arrow going round a circle.
+  // Select the parent: a box in a box, the outer one marked by the arrow that goes up and left to it.
+  selectParent: 'M4 9V4h5 M4 4l6 6 M10 10h9.5v9.5H10z',
   rotate: 'M19.5 12a7.5 7.5 0 1 1-2.2-5.3 M19.5 4v4.5H15',
 });

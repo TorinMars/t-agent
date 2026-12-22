@@ -529,6 +529,130 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
       assert.equal(await off.page.locator('#h5-bnav-protos').getAttribute('aria-current'), 'page');
       await off.context.close();
     }
+    // ── Editing in the page (docs/design/prototype-editing.md) ──
+    {
+      const screens = [
+        { id: 'home', name: 'Home', html: '<!doctype html><title>Home</title><body><h1>Title here</h1>\n<!-- keep -->\n<button class="btn" data-go="other">Order now</button>\n<p id="note">Second</p><script>document.title = "changed by the screen";</script></body>' },
+        { id: 'other', name: 'Other', html: '<p>Other screen</p>' },
+      ];
+      const made = (await call(api, 'POST', '', { title: 'Editable', device: 'phone' })).body;
+      await call(api, 'PUT', `/${made.id}`, { screens, css: '.btn{background:#eee;padding:12px 20px;font-size:18px;border:0}', message: 'first' });
+      const latest = async () => (await call(api, 'GET', `/${made.id}`)).body;
+      const home = async () => (await latest()).screens[0].html;
+
+      const { context, page } = await openPage(browser, api, { viewport: { width: 1440, height: 900 } });
+      const label = value => page.waitForFunction(wanted => document.querySelector('#h5-proto-el-label').textContent === wanted, value);
+      const state = value => page.waitForFunction(wanted => document.querySelector('#h5-proto-edit-state').textContent === wanted, value);
+      await page.evaluate(id => window.H5UI.actions.openPrototypes({ id }), made.id);
+      await page.locator('#h5-proto-edit').click();
+      await page.locator('#h5-proto-edit-panel').waitFor({ state: 'visible' });
+      assert.match(await text(page, '#h5-proto-el-none'), /Tap an element/);
+      assert.equal(await page.locator('#h5-proto-save').isDisabled(), true);
+      const inner = frameOf(page);
+      const tags = () => inner.locator('body > h1, body > button, body > p').evaluateAll(list => list.map(el => el.tagName).join(' '));
+      // A click selects, shows the tag and class, and does not follow data-go.
+      await inner.locator('button.btn').click();
+      await label('button.btn');
+      assert.equal(await screenName(page), 'Home', 'data-go is not followed while editing');
+      await inner.locator('[data-tagent-outline]').waitFor({ state: 'visible' });
+      await page.locator('#h5-proto-style-color').fill('rgb(255, 0, 0)');
+      await page.locator('#h5-proto-style-font-size').fill('24');
+      await state('Unsaved changes');
+      await inner.locator('button.btn[style*="font-size: 24px"]').waitFor();
+      await page.locator('#h5-proto-text').fill('Pay now');
+      await inner.locator('button.btn', { hasText: 'Pay now' }).waitFor();
+      // Undo and redo.
+      await page.locator('#h5-proto-undo').click();
+      await inner.locator('button.btn', { hasText: 'Order now' }).waitFor();
+      await page.locator('#h5-proto-redo').click();
+      await inner.locator('button.btn', { hasText: 'Pay now' }).waitFor();
+      // Typing on the screen: a second tap on the selected element.
+      await inner.locator('button.btn').click();
+      await inner.locator('button.btn[contenteditable]').waitFor();
+      await page.keyboard.type('Buy it');
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(() => document.querySelector('#h5-proto-text').value === 'Buy it');
+      // Move, duplicate, delete, the parent.
+      await inner.locator('p#note').click();
+      await label('p#note');
+      await page.locator('#h5-proto-el-up').click();
+      await inner.locator('p#note + button').waitFor();
+      assert.equal(await tags(), 'H1 P BUTTON');
+      await page.locator('#h5-proto-el-duplicate').click();
+      await inner.locator('p#note + p#note').waitFor();
+      await page.locator('#h5-proto-el-delete').click();
+      await inner.locator('p#note + p#note').waitFor({ state: 'detached' });
+      await inner.locator('h1').click();
+      await label('h1');
+      await page.locator('#h5-proto-el-parent').click();
+      await label('body');
+      await shot(page, 'edit-1440');
+      // Leaving with unsaved edits asks first; so does closing the page.
+      await page.locator('#h5-proto-edit-leave').click();
+      await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await page.waitForTimeout(500);
+      await page.evaluate(() => window.H5UI.actions.closePrototypes());
+      await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await page.waitForTimeout(500);
+      assert.equal(await page.locator('#h5-proto-edit-bar').count(), 1, 'still editing');
+      // Save: a new version from the source, without marks or the bridge; what was not edited is as it was.
+      await page.locator('#h5-proto-save').click();
+      await state('Editing');
+      const saved = await home();
+      assert.ok(saved.includes('>Buy it</button>') && saved.includes('style="color: rgb(255, 0, 0); font-size: 24px"'), saved);
+      assert.ok(saved.includes('<!-- keep -->') && saved.includes('<script>document.title'), saved);
+      assert.ok(!/tagent|contenteditable/.test(saved), saved);
+      assert.ok(saved.indexOf('<p id="note">') < saved.indexOf('<button'), saved);
+      let record = await latest();
+      assert.equal(record.version, 2);
+      assert.equal(record.versions[1].message, 'Edited in the page');
+      // A push by an agent on another screen: the edit is saved on top of it.
+      await call(api, 'PUT', `/${made.id}`, { screens: [record.screens[0], { id: 'other', name: 'Other', html: '<p>Agent was here</p>' }], css: record.css, baseVersion: 2 });
+      await inner.locator('h1').click();
+      await label('h1');
+      await page.locator('#h5-proto-text').fill('Mine');
+      await page.locator('#h5-proto-save').click();
+      await page.locator('#h5-proto-conflict-apply').click();
+      await state('Editing');
+      record = await latest();
+      assert.equal(record.version, 4);
+      assert.ok(record.screens[0].html.includes('<h1>Mine</h1>') && record.screens[1].html.includes('Agent was here'));
+      // A push that changed the edited screen: nothing is written; discarding shows the new version.
+      await call(api, 'PUT', `/${made.id}`, { screens: [{ id: 'home', name: 'Home', html: '<h1>Agent title</h1>' }, record.screens[1]], css: record.css });
+      await page.waitForTimeout(800); // the frame is drawn again after the merge
+      await inner.locator('h1').click();
+      await label('h1');
+      await page.locator('#h5-proto-text').fill('Lost');
+      await page.locator('#h5-proto-save').click();
+      await page.locator('#h5-proto-conflict-discard').click();
+      await page.locator('#h5-proto-edit-bar').waitFor({ state: 'detached' });
+      await frameOf(page).locator('h1', { hasText: 'Agent title' }).waitFor();
+      assert.equal((await latest()).version, 5);
+      await context.close();
+
+      // A phone: tap to select, the style sheet, Save.
+      await call(api, 'PUT', `/${made.id}`, { screens, css: record.css });
+      const small = await openPage(browser, api, { viewport: { width: 390, height: 844 }, touch: true });
+      await small.page.evaluate(id => window.H5UI.actions.openPrototypes({ id }), made.id);
+      await small.page.locator('#h5-proto-edit').tap();
+      await small.page.locator('#h5-proto-edit-actions').waitFor({ state: 'visible' });
+      await frameOf(small.page).locator('button.btn').tap();
+      await small.page.waitForFunction(() => !document.querySelector('#h5-proto-style-open').disabled);
+      await assertTargets(small.page, '#h5-proto-edit-actions button:not([disabled]), #h5-proto-edit-leave', 'the edit buttons');
+      await shot(small.page, 'edit-selected-390');
+      await small.page.locator('#h5-proto-style-open').tap();
+      await small.page.locator('#h5-proto-edit-sheet #h5-proto-style-background-color').fill('#00ff00');
+      await small.page.waitForTimeout(600);
+      await shot(small.page, 'edit-sheet-390');
+      await small.page.locator('#h5-proto-edit-sheet-close').tap();
+      await small.page.locator('#h5-proto-edit-sheet').waitFor({ state: 'detached' });
+      await small.page.locator('#h5-proto-save').tap();
+      await small.page.waitForFunction(() => document.querySelector('#h5-proto-edit-state').textContent === 'Editing');
+      assert.ok((await home()).includes('style="background-color: #00ff00"'));
+      await small.page.locator('#h5-proto-edit-leave').tap();
+      await small.page.locator('#h5-proto-edit').waitFor({ state: 'visible' });
+      await small.context.close();
+    }
     assert.ok(!pageErrors.length, `page errors: ${pageErrors.join('; ')}`);
     console.log('prototypes browser test passed');
   } finally {

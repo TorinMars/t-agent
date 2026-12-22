@@ -89,6 +89,7 @@ A write that changes another engine or device through a page route (the shared c
 | `engines.file-access` | confirm | device, `--engine` | Sessions can read files on linked devices |
 | `engines.commands` | confirm | device, `--engine` | Let the main engine run commands here |
 | `engines.accept-sign-in` | confirm | device, `--engine` | Accept sign-in from linked devices |
+| `engines.update-source` | confirm | device, `--engine` | Get updates from |
 | `engines.company-computer` | confirm | device, `--engine` | Company computer |
 | `engines.task-list-hidden` | normal | shared | Devices hidden from the task list |
 | `engines.work-dir` | normal | device, `--engine` | Working directory |

@@ -505,7 +505,17 @@ UPDATE_IDLE_QUIET_SECONDS=600
 
 If the server starts with no proxy variable (`HTTPS_PROXY`, `ALL_PROXY`, `HTTP_PROXY` or their lower-case forms) and no `NO_PROXY`, it looks for a local proxy app (Clash Verge or Clash) on `127.0.0.1` port 7897 or 7890 and uses it for GitHub and Anthropic; `TA_AUTO_PROXY=0` turns this off, and a proxy variable you set yourself always wins.
 
-For a private repository set `GITHUB_TOKEN` on the server. Never put a GitHub Token or an Engine Token into web code or Nginx configuration, or commit it to Git.
+### Private repository
+
+The one-line install above and `bootstrap.sh` read the repository without credentials, so they work only while it is public. For a private repository, clone it with your own Git credentials (for example after `gh auth login`), then install from the clone:
+
+```bash
+git clone https://github.com/TorinMars/t-agent.git && cd t-agent && ./install.sh
+```
+
+Only the **main engine** needs access to the repository: every engine linked to it gets the version check, the code and the release files (the Android app and the private network helper) from the main engine over the link. On such a computer, `./install.sh --update-from main` writes no GitHub version address; it needs a copy of the source once (cloned with credentials, or copied from the main engine). "Get updates from" (Settings → Connection) can force GitHub or the main engine. See "Updates from the main engine" in `docs/design/update-check-and-versions.md`.
+
+For a private repository that an engine reads from GitHub itself, set `GITHUB_TOKEN` on the server. Never put a GitHub Token or an Engine Token into web code or Nginx configuration, or commit it to Git.
 
 ## Updates
 

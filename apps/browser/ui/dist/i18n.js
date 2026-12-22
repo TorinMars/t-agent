@@ -4429,10 +4429,10 @@ I18n.add({
   "Download the app": "\u4e0b\u8f7d\u5e94\u7528",
   "Release page": "\u53d1\u5e03\u9875\u9762",
   "Android asks once to allow installs from this browser. The app comes only from your own engine, not from a store.": "Android \u4f1a\u95ee\u4e00\u6b21\u662f\u5426\u5141\u8bb8\u4ece\u8fd9\u4e2a\u6d4f\u89c8\u5668\u5b89\u88c5\u5e94\u7528\u3002\u8fd9\u4e2a\u5e94\u7528\u53ea\u6765\u81ea\u4f60\u81ea\u5df1\u7684\u5f15\u64ce\uff0c\u4e0d\u6765\u81ea\u5e94\u7528\u5546\u5e97\u3002",
-  "Getting the app of this version from GitHub\u2026": "\u6b63\u5728\u4ece GitHub \u83b7\u53d6\u8fd9\u4e2a\u7248\u672c\u7684\u5e94\u7528\u2026",
-  "Getting the app of this version from GitHub\u2026 {1} of {2}": "\u6b63\u5728\u4ece GitHub \u83b7\u53d6\u8fd9\u4e2a\u7248\u672c\u7684\u5e94\u7528\u2026 \u5df2\u4e0b\u8f7d {1}\uff0c\u5171 {2}",
-  "Getting the changed parts of the app from GitHub\u2026 {1} of {2} (the app is {3})": "\u6b63\u5728\u4ece GitHub \u83b7\u53d6\u5e94\u7528\u6709\u53d8\u5316\u7684\u90e8\u5206\u2026 \u5df2\u4e0b\u8f7d {1}\uff0c\u5171 {2}\uff08\u5e94\u7528\u5927\u5c0f {3}\uff09",
-  "The app of this version could not be downloaded from GitHub ({1}). It is tried again in a minute, from where it stopped. Or, on the computer that runs this engine, in the install folder: npm run build:android": "\u65e0\u6cd5\u4ece GitHub \u4e0b\u8f7d\u8fd9\u4e2a\u7248\u672c\u7684\u5e94\u7528\uff08{1}\uff09\u30021 \u5206\u949f\u540e\u4f1a\u4ece\u4e2d\u65ad\u5904\u7ee7\u7eed\u4e0b\u8f7d\u3002\u4e5f\u53ef\u4ee5\u5728\u8fd0\u884c\u8fd9\u53f0\u5f15\u64ce\u7684\u7535\u8111\u4e0a\uff0c\u8fdb\u5165\u5b89\u88c5\u76ee\u5f55\u6267\u884c\uff1anpm run build:android",
+  "Getting the app of this version\u2026": "\u6b63\u5728\u83b7\u53d6\u8fd9\u4e2a\u7248\u672c\u7684\u5e94\u7528\u2026",
+  "Getting the app of this version\u2026 {1} of {2}": "\u6b63\u5728\u83b7\u53d6\u8fd9\u4e2a\u7248\u672c\u7684\u5e94\u7528\u2026 \u5df2\u4e0b\u8f7d {1}\uff0c\u5171 {2}",
+  "Getting the changed parts of the app\u2026 {1} of {2} (the app is {3})": "\u6b63\u5728\u83b7\u53d6\u5e94\u7528\u6709\u53d8\u5316\u7684\u90e8\u5206\u2026 \u5df2\u4e0b\u8f7d {1}\uff0c\u5171 {2}\uff08\u5e94\u7528\u5927\u5c0f {3}\uff09",
+  "The app of this version could not be downloaded ({1}). It is tried again in a minute, from where it stopped. Or, on the computer that runs this engine, in the install folder: npm run build:android": "\u65e0\u6cd5\u4e0b\u8f7d\u8fd9\u4e2a\u7248\u672c\u7684\u5e94\u7528\uff08{1}\uff09\u30021 \u5206\u949f\u540e\u4f1a\u4ece\u4e2d\u65ad\u5904\u7ee7\u7eed\u4e0b\u8f7d\u3002\u4e5f\u53ef\u4ee5\u5728\u8fd0\u884c\u8fd9\u53f0\u5f15\u64ce\u7684\u7535\u8111\u4e0a\uff0c\u8fdb\u5165\u5b89\u88c5\u76ee\u5f55\u6267\u884c\uff1anpm run build:android",
   "No app is built on this engine yet. On the computer that runs it, in the install folder: npm run build:android": "\u8fd9\u53f0\u5f15\u64ce\u8fd8\u6ca1\u6709\u6784\u5efa\u5e94\u7528\u3002\u5728\u8fd0\u884c\u5b83\u7684\u7535\u8111\u4e0a\uff0c\u8fdb\u5165\u5b89\u88c5\u76ee\u5f55\u6267\u884c\uff1anpm run build:android",
   "Sign in the app": "\u767b\u5f55\u5e94\u7528",
   "Open in the app": "\u5728\u5e94\u7528\u4e2d\u6253\u5f00",
@@ -5615,6 +5615,11 @@ I18n.add({
   "List all tabs": "\u5217\u51fa\u6240\u6709\u6807\u7b7e\u9875",
   "More bookmarks": "\u66f4\u591a\u4e66\u7b7e",
   "Undo delete": "\u64a4\u9500\u5220\u9664",
+  "Get updates from": "\u4ece\u54ea\u91cc\u83b7\u53d6\u66f4\u65b0",
+  "Automatic": "\u81ea\u52a8",
+  "GitHub": "GitHub",
+  "Updates come from GitHub.": "\u66f4\u65b0\u6765\u81ea GitHub\u3002",
+  "Updates come from": "\u66f4\u65b0\u6765\u6e90",
 });
 // The note panel of Mind maps (scripts/mindmap/note-panel.js).
 I18n.add({

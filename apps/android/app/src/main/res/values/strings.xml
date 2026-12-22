@@ -73,8 +73,8 @@
     <string name="settings_check_available">Version %1$s is available</string>
     <string name="settings_check_downloaded">Version %1$s is downloaded</string>
     <string name="settings_check_engine_older">Your engine has version %1$s, which is older than this app. Update the engine first.</string>
-    <string name="settings_check_fetching">The engine is getting version %1$s from GitHub. Try again in a minute.</string>
-    <string name="settings_check_fetching_plain">The engine is getting the app of its version from GitHub. Try again in a minute.</string>
+    <string name="settings_check_fetching">The engine is getting version %1$s. Try again in a minute.</string>
+    <string name="settings_check_fetching_plain">The engine is getting the app of its version. Try again in a minute.</string>
     <string name="settings_check_fetch_error">The engine could not get the app: %1$s</string>
     <string name="settings_check_unreachable">The engine could not be reached</string>
     <string name="settings_check_no_app">The engine has no app to offer yet</string>
@@ -82,7 +82,7 @@
     <string name="settings_auto_install">Install updates automatically</string>
     <string name="settings_auto_install_detail">On: a new version installs by itself when you leave the app for a minute. Off: it is only downloaded, and installs when you tap Install now. Android asks the first time.</string>
     <string name="settings_release_page">Open the release page</string>
-    <string name="settings_release_page_detail">The GitHub page of your engine\'s version, where you can get the app by hand.</string>
+    <string name="settings_release_page_detail">The GitHub page of your engine\'s version, where you can get the app by hand (a private repository asks you to sign in).</string>
     <!-- Notifications (Notifier.kt, NotificationService.kt) -->
     <string name="notify_channel_needs_you">Needs you</string>
     <string name="notify_channel_needs_you_detail">A task waits for your answer, and reminders that came due.</string>
@@ -732,18 +732,18 @@
     </plurals>
     <string name="pair_detail">%1$s · works once, %2$s left</string>
 
-    <!-- Why the engine could not get the app from GitHub (core/AppUpdate.kt FetchFailure), after "The engine could not get the app:" -->
+    <!-- Why the engine could not get the app (core/AppUpdate.kt FetchFailure), after "The engine could not get the app:" -->
     <string name="fetch_error_unknown">an unknown error</string>
-    <string name="fetch_error_not_released">this version has no app on GitHub</string>
-    <string name="fetch_error_http">GitHub answered %1$s</string>
-    <string name="fetch_error_hash">the file from GitHub did not match its checksum</string>
-    <string name="fetch_error_size">the file from GitHub had the wrong size</string>
-    <string name="fetch_error_meta">the description of the app on GitHub is not valid</string>
-    <string name="fetch_error_untrusted">GitHub sent the engine to a place it does not trust</string>
-    <string name="fetch_error_timeout">GitHub took too long to answer</string>
+    <string name="fetch_error_not_released">this version has no app in its release</string>
+    <string name="fetch_error_http">the download answered %1$s</string>
+    <string name="fetch_error_hash">the downloaded file did not match its checksum</string>
+    <string name="fetch_error_size">the downloaded file had the wrong size</string>
+    <string name="fetch_error_meta">the description of the downloaded app is not valid</string>
+    <string name="fetch_error_untrusted">the download was sent to a place the engine does not trust</string>
+    <string name="fetch_error_timeout">the download took too long</string>
     <string name="fetch_error_write">the engine could not save the file</string>
     <string name="fetch_error_repository">the engine has no valid GitHub repository</string>
-    <string name="fetch_error_failed">the engine could not reach GitHub</string>
+    <string name="fetch_error_failed">the engine could not download it</string>
 
     <!-- Updates (Updater.kt): the reason when Android gave none -->
     <string name="update_refused">Android refused the update</string>

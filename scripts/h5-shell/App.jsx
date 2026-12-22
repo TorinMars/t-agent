@@ -14,6 +14,7 @@ import { CommandGestures } from './CommandGestures.jsx';
 import { MindmapLayer } from './MindmapLayer.jsx';
 import { ListenDock } from './ListenDock.jsx';
 import { PhoneAppGate } from './PhoneAppGate.jsx';
+import { PanelPlate } from './PanelPlate.jsx';
 import { measureTerminalBox, trackTerminalBox } from './terminal-box.mjs';
 import { TermMenu } from './TermMenu.jsx';
 import { PageTheme } from './PageTheme.jsx';
@@ -79,6 +80,7 @@ const OPEN_APPS = [
 // The mouse handle and ball (MouseBall.jsx): what covers or replaces the terminal.
 const MAP_KEYS = ['app', 'wide'];
 const BALL_KEYS = ['empty', 'notebook', 'copyText', 'app', 'input']; // input: the study bubble takes the keyboard focus only on a computer (StudyBubble.jsx)
+const PLATE_KEYS = ['wide', 'settingsOpen', 'app', 'attention']; // the surface under the panel (PanelPlate.jsx)
 const DOCK_KEYS = ['wide', 'learnEnabled']; // the Listen mini bar (ListenDock.jsx) reads the rest from listen-dock.mjs
 const COMMAND_KEYS = ['commandBar', 'wide', 'input']; // the open bar reads the rest itself (CommandBar.jsx)
 const ALL_APPS_KEYS = ['allApps', 'wide', 'input', 'settingsOpen']; // the open page reads the rest itself (AllApps.jsx)
@@ -162,6 +164,7 @@ export function App({ ui }) {
       <Part ui={ui} keys={DOCK_KEYS} part={ListenDock} />
       {/* The scrim and the grip of the mind maps layer (its box is a plain element of h5.html, placed by h5.js): MindmapLayer.jsx. */}
       <Part ui={ui} keys={MAP_KEYS} part={MindmapLayer} />
+      <Part ui={ui} keys={PLATE_KEYS} part={PanelPlate} />
       <Lazy open={open.settings}><Whole ui={ui} part={SettingsDrawer} /></Lazy>
       {/* The open app: the Learn page, the Prototypes page, the inbox of Mail, Usage time, Memories or Engine proxy (`OPEN_APPS`). */}
       {OPEN_APPS.map(({ id, keys }) => <Lazy key={id} open={open[id]}><Part ui={ui} keys={keys} part={appScreen(id)} /></Lazy>)}

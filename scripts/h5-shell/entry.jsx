@@ -25,6 +25,7 @@ import { defaultSessionName, sessionName, takesDefault } from './session-default
 import { CHOICE_KEY, choiceOf, choiceStep, rowBackend, rowCaption, rowRuns, resumeRuns, stepChoice } from './new-session-backend.mjs';
 import { RECENT_MAX, editRecent, noteRecent, parseRecent, pruneRecent, recentKey, replacedEntry } from './recent-sessions.mjs';
 import { startAppsRecent } from './apps-recent.mjs';
+import { startPanels } from './panels.mjs';
 import { startAppsNav } from './apps-nav.mjs';
 // Settings, with the Plugin market and its plugin pages, is a chunk of its own (screen-settings.jsx), loaded when Settings first opens (lazy-screens.jsx).
 import { preloadOnIntent } from './lazy-screens.jsx';
@@ -208,6 +209,8 @@ ui.subscribe(() => {
   const open = openLayerOf(state);
   if (open && open !== state.lastLayer) ui.set({ lastLayer: open });
 });
+// The one panel of the wide layout: one at a time, how it changes and where the focus goes back (panels.mjs).
+startPanels(ui);
 startAppsRecent(ui);
 // The pins of the bar and the rail, and the one-time notice "The bar has changed" (apps-nav.mjs; "Built in step 6" in docs/design/apps-built-steps-6-11.md). The pins from the page state's cache are in
 // the store before the first render; the server's list (GET /api/apps) follows.
@@ -219,13 +222,11 @@ onShared(() => { const collapsed = readCollapsed(); if (collapsed !== ui.get().s
 const root = createRoot(document.getElementById('h5-root'));
 flushSync(() => root.render(<App ui={ui} />));
 
-// The back button closes the open sheet, dialog or menu (scripts/h5-shell/back.mjs). The panel beside the terminal on a wide screen (T-Attention) is not a
-// modal, so it is named here; the modals are found by themselves.
+// The back button closes the open sheet, dialog or menu (scripts/h5-shell/back.mjs). The modals, the panel of the wide layout included, are found by themselves.
 const back = createBackLayers({
   extra: () => {
     const s = ui.get();
     const layers = [];
-    if (s.wide && s.attention && s.attention.open) layers.push({ close: () => ui.actions.closeAttention() });
     // The mind map view (view -> editor -> dialog): a back press goes from the editor to the list before it leaves the view. It lies over everything else.
     for (const close of s.mindmapLayers || []) layers.push({ close });
     // Settings, Prototypes and Learn are layers (TopLayer.jsx, a modal drawer found by itself): the group, the viewer or the mode inside goes first through the layer's `onStep` (Escape). Each open

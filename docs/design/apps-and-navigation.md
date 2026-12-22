@@ -182,6 +182,8 @@ A feature is added to `docs/design/apps-and-navigation.md` and the registry in t
 2. **A pinned place?** Default: **no**. Code never pins and never adds a fixed destination; the person pins, the registry only says whether pinning is allowed. An enabled app with a page is on the wide rail by itself and in the phone's Apps sheet (the owner's decision, 2026-12-22); the phone bar shows only the first pin. A title that does not fit under an icon gets `nav.short`.
 3. **Where are its settings?** Default: **its own page** (`settings` in the registry, part ids in `PARTS`). Never a new Settings group, never General; a service with no screen goes to Account and engines or Advanced.
 
+An app's screen uses the shared frame: on a computer the panel every app has (`TopLayer`, or `AppSheet` / `PanelPage` on top of it; "The panel" in [page-navigation.md](page-navigation.md)), never a size or position of its own (`test/app-frame.test.js`).
+
 And: platforms; default on or off (off for a niche or costly feature); tcli group and test area; text in both languages; data on the server with a shared scope.
 
 ### Layers (the gate, answered)

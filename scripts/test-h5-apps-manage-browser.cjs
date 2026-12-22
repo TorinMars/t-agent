@@ -208,8 +208,8 @@ const smallRows = page => page.evaluate(() => [...document.querySelectorAll('#h5
       const { context, page, how, errors, calls } = await openPage(browser, { viewport: { width: 1440, height: 900 }, touch: false });
       await openManage(page, how);
       assert.deepEqual(await rowIds(page), ['maps', 'protos', 'learn', 'mail', 'browser', 'usage-time', 'memories']);
-      const box = await page.locator('.h5-plugin-page .MuiDialog-paper').boundingBox();
-      assert.ok(box.width < 1000 && box.height <= 900, 'a dialog on a computer');
+      const box = await page.locator('.h5-plugin-page .h5-layer').boundingBox();
+      assert.deepEqual([box.x, box.y, box.width, box.height], [72, 0, 1368, 900], 'the panel on a computer');
       assert.deepEqual(await overflow(page), []);
       await shot(page, 'manage-apps-1440');
       await page.locator('#h5-apps-list .h5-app-row[data-id="protos"] label').click();

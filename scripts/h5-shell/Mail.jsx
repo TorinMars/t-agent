@@ -12,6 +12,7 @@ import Typography from '@mui/material/Typography';
 import mailHtml from '../../lib/mail-html.js';
 import TextField from './TextField.jsx';
 import { Pill, api, errorText, named, t } from './common.jsx';
+import { TopLayer } from './TopLayer.jsx';
 import { Icon } from './Icons.jsx';
 import './mail-icons.mjs';
 import { appendPage, fullTime, listQuery, neighbour, personText, senderOf, sizeText, timeLabel, withUnread, withoutMessage } from './mail-model.mjs';
@@ -346,24 +347,18 @@ export function MailPage({ state, ui }) {
     </Box>
   ) : null;
 
+  const refreshButton = <IconButton id="h5-mail-refresh" className="h5-mail-refresh" disabled={list.status === 'loading'} onClick={refresh} {...named(t('Refresh'))}><Icon name="reload" size={22} /></IconButton>;
   const bar = (
     <AppBar position="static" color="default" enableColorOnDark elevation={0} className="h5-sheet-header" sx={{ borderBottom: 1, borderColor: 'divider' }}>
       <Toolbar disableGutters sx={{ minHeight: 56, gap: 0.5, px: 0.5 }}>
-        <IconButton className="h5-mail-close" onClick={() => ui.actions.closeMail()} {...named(t('Close'))}><Icon name={wide ? 'close' : 'back'} size={22} /></IconButton>
+        <IconButton className="h5-mail-close" onClick={() => ui.actions.closeMail()} {...named(t('Close'))}><Icon name="back" size={22} /></IconButton>
         <Typography id="h5-mail-title" variant="h6" component="h2" noWrap sx={{ flex: '1 1 auto', minWidth: 0 }}>{t('Mail')}</Typography>
-        <IconButton id="h5-mail-refresh" className="h5-mail-refresh" disabled={list.status === 'loading'} onClick={refresh} {...named(t('Refresh'))}><Icon name="reload" size={22} /></IconButton>
+        {refreshButton}
       </Toolbar>
     </AppBar>
   );
 
-  return (
-    <>
-      <Dialog
-        open={open} onClose={() => ui.actions.closeMail()} id="h5-mail-page" className="h5-mail-page" aria-labelledby="h5-mail-title" transitionDuration={0}
-        fullScreen={!wide} fullWidth maxWidth={false}
-        slotProps={{ paper: { className: 'h5-sheet-panel', sx: { backgroundImage: 'none', ...(wide ? { width: 'min(1200px, calc(100vw - 64px))', height: 'min(820px, calc(100dvh - 64px))' } : {}) } } }}
-      >
-        {bar}
+  const columns = (
         <Box sx={{ flex: '1 1 auto', minHeight: 0, display: 'flex' }}>
           <Box className="h5-mail-left" sx={{ display: 'flex', flexDirection: 'column', minHeight: 0, minWidth: 0, flex: wide ? '0 0 400px' : '1 1 auto', borderRight: wide ? 1 : 0, borderColor: 'divider' }}>
             {filters}
@@ -375,6 +370,27 @@ export function MailPage({ state, ui }) {
             </Box>
           ) : null}
         </Box>
+  );
+  // A computer: the panel every app has (TopLayer.jsx, "The panel" in docs/design/page-navigation.md), the list and the message side by side. A phone: a full-screen dialog.
+  if (wide) {
+    return (
+      <TopLayer
+        id="h5-mail-page" surface="mail" open={open} wide onClose={() => ui.actions.closeMail()} title={t('Mail')} titleId="h5-mail-title" closeClass="h5-mail-close" extra={refreshButton}
+        rootProps={{ className: 'h5-mail-page' }} paperClassName="h5-sheet-panel"
+      >
+        {columns}
+      </TopLayer>
+    );
+  }
+  return (
+    <>
+      <Dialog
+        open={open} onClose={() => ui.actions.closeMail()} id="h5-mail-page" className="h5-mail-page" aria-labelledby="h5-mail-title" transitionDuration={0}
+        fullScreen fullWidth maxWidth={false}
+        slotProps={{ paper: { className: 'h5-sheet-panel', sx: { backgroundImage: 'none' } } }}
+      >
+        {bar}
+        {columns}
       </Dialog>
       {!wide ? (
         <Dialog open={open && Boolean(reading)} onClose={closeReading} fullScreen transitionDuration={0} className="h5-mail-reader" aria-label={t('Message')} slotProps={{ paper: { className: 'h5-sheet-panel', sx: { backgroundImage: 'none' } } }}>

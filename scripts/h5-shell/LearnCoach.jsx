@@ -122,7 +122,7 @@ export function CoachView(props) {
 // One practice result is posted once, also when the view is drawn again (`view.seq`).
 const posted = new Set();
 
-function Coach({ view, phone, keys, ui, open, back, openTranslator, data, speech, covered = false }) {
+function Coach({ view, phone, keys, ui, open, back, openTranslator, data, speech, covered = false, framed = false }) {
   const [messages, setMessages] = useState([]);
   const [hasMore, setHasMore] = useState(false);
   const [loaded, setLoaded] = useState({ state: 'loading', error: '' });
@@ -597,10 +597,10 @@ function Coach({ view, phone, keys, ui, open, back, openTranslator, data, speech
   }
   return (
     <Box id="h5-learn-coach" data-surface="learn:coach" data-layout="wide" sx={{ flex: '1 1 auto', minWidth: 0, display: 'flex', flexDirection: 'column', minHeight: 0, height: '100%' }}>
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, pl: 3, pr: 2, pt: 3, pb: 1, minHeight: 40 }}>
-        <Typography id="h5-learn-view-title" variant="h6" component="h2" noWrap sx={{ flex: '1 1 auto', minWidth: 0 }}>{t('English chat')}</Typography>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, pl: framed ? 2 : 3, pr: framed ? 1 : 2, pt: framed ? 1 : 3, pb: 1, minHeight: 40 }}>
+        <Typography id="h5-learn-view-title" variant={framed ? 'subtitle1' : 'h6'} component="h2" noWrap sx={{ flex: '1 1 auto', minWidth: 0, ...(framed ? { fontWeight: 500 } : {}) }}>{t('English chat')}</Typography>
         {moreButton}
-        <IconButton id="h5-learn-back" size="small" onClick={back} {...named(t('Close'))}><Icon name="close" size={20} /></IconButton>
+        {framed ? null : <IconButton id="h5-learn-back" size="small" onClick={back} {...named(t('Close'))}><Icon name="close" size={20} /></IconButton>}
       </Box>
       {conversation}
       {menuNode}

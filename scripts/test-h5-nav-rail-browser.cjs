@@ -155,7 +155,7 @@ async function openTerminal(page, task, terminal, how = 'click') {
       await page.locator('#h5-header-more-menu [role="menu"]').waitFor({ state: 'hidden' });
       assert.equal(await activeId(page), 'h5-header-more', 'the focus is back on More');
 
-      // Attention: a red badge with the items that need the person; it shows and hides the panel and is active while it is open.
+      // Attention: a red badge with the items that need the person; it shows and hides the panel and is the current page while it is open.
       await page.waitForFunction(() => document.getElementById('h5-nav-attention-count') && document.getElementById('h5-nav-attention-count').textContent === '1', null, { timeout: 8000 });
       assert.equal(await page.locator('#h5-nav-attention').getAttribute('aria-label'), 'Attention, 1 item needs you');
       assert.equal(await page.locator('#h5-nav-attention-count').evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(244, 67, 54)', 'red');
@@ -165,8 +165,8 @@ async function openTerminal(page, task, terminal, how = 'click') {
       assert.equal(await page.locator('#h5-nav-attention').getAttribute('aria-expanded'), 'true');
       assert.equal(await page.locator('#h5-nav-attention').getAttribute('data-active'), '');
       assert.equal((await rect(page, '#h5-app')).right, 1440, 'the panel floats over the page, which keeps its full width');
-      assert.deepEqual(await current(page), ['h5-nav-sessions'], 'the panel is not a page');
-      await page.locator('#h5-nav-attention').click({ force: true }); // the panel's outside layer takes the press and closes it
+      assert.deepEqual(await current(page), ['h5-nav-attention'], 'the panel is the current page');
+      await page.locator('#h5-nav-attention').click(); // a press on the current item closes its panel
       await page.waitForFunction(() => !window.H5UI.get().attention.open);
       assert.equal(await page.locator('#h5-nav-attention').getAttribute('aria-expanded'), 'false');
 
@@ -177,8 +177,9 @@ async function openTerminal(page, task, terminal, how = 'click') {
       assert.deepEqual(await current(page), ['h5-nav-settings'], 'Settings is the current page while open');
       await page.locator('#h5-nav-attention').click();
       await page.waitForFunction(() => !window.H5UI.get().settingsOpen && window.H5UI.get().attention.open);
-      assert.deepEqual(await current(page), ['h5-nav-sessions']);
-      await page.locator('#h5-nav-attention').click({ force: true });
+      await page.waitForFunction(() => document.getElementById('h5-nav-attention').getAttribute('aria-current') === 'page');
+      assert.deepEqual(await current(page), ['h5-nav-attention']);
+      await page.locator('#h5-nav-attention').click();
       await page.waitForFunction(() => !window.H5UI.get().attention.open);
       await page.locator('#h5-nav-settings').click();
       await page.waitForFunction(() => window.H5UI.get().settingsOpen);

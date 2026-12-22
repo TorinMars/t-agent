@@ -328,29 +328,29 @@ function Learn({ state, ui }) {
   if (coachSupport === null) {
     // One request decides between the coach and the home: a quiet "Loading…" until it answers (no home that turns into the coach).
     return (
-      <TopLayer id="h5-learn" surface="learn" open={page.open} wide={!phone} onClose={close} onExited={page.done} bar={false} label={t('Learn English')}>
+      <TopLayer id="h5-learn" surface="learn" open={page.open} wide={!phone} onClose={close} onExited={page.done} bar={!phone} title={t('Learn English')} titleId="h5-learn-title" closeId="h5-learn-close" label={t('Learn English')}>
         <Typography id="h5-learn-loading" variant="body2" color="text.secondary" sx={{ p: 3 }}>{t('Loading…')}</Typography>
       </TopLayer>
     );
   }
   if (coachOnly) {
     if (phone) return <LearnInput.Provider value={input}>{listenNode}<CoachLearnPhone {...common} view={shown} leave={leaveView} close={close} /></LearnInput.Provider>;
-    // Computer: the coach fills the layer; a screen she opens takes its place (in the pane of a mode, at most 880px wide) until its back (x) returns to her.
+    // Computer: the coach fills the panel under its title row; a screen she opens takes its place (in the pane of a mode, at most 880px wide) until its back arrow returns to her.
     const chat = shown.kind === 'chat' || shown.kind === 'chats' || shown.kind === 'oldchat';
     return (
       <LearnInput.Provider value={input}>
       {listenNode}
-      <TopLayer id="h5-learn" surface="learn" open={page.open} wide onClose={close} onStep={shown.kind !== 'chat' ? leaveView : undefined} onExited={page.done} bar={false} label={t('Learn English')} paperClassName="h5-learn-page" rootProps={{ 'data-coach': 'only' }}>
+      <TopLayer id="h5-learn" surface="learn" open={page.open} wide onClose={close} onStep={shown.kind !== 'chat' ? leaveView : undefined} onExited={page.done} title={t('Learn English')} titleId="h5-learn-title" closeId="h5-learn-close" paperClassName="h5-learn-page" rootProps={{ 'data-coach': 'only' }}>
         <Box ref={root} role="region" aria-label={t('Learn English')} data-layout="wide" data-coach="only" sx={{ flex: '1 1 auto', minHeight: 0, display: 'flex' }}>
           {chat ? (
             <Box className="h5-learn-pane" sx={{ flex: '1 1 auto', minWidth: 0, minHeight: 0, display: 'flex' }}>
-              {shown.kind === 'oldchat' ? <ChatView key={shown.seq} view={shown} readOnly {...common} />
-                : shown.kind === 'chats' ? <ChatView key={shown.seq} view={shown.parent || { kind: 'chat' }} {...common} />
-                  : <CoachView key={shown.seq} view={shown} {...common} back={close} />}
+              {shown.kind === 'oldchat' ? <ChatView key={shown.seq} view={shown} readOnly framed {...common} />
+                : shown.kind === 'chats' ? <ChatView key={shown.seq} view={shown.parent || { kind: 'chat' }} framed {...common} />
+                  : <CoachView key={shown.seq} view={shown} {...common} back={close} framed />}
             </Box>
           ) : (
             <Box className="h5-learn-pane" sx={{ flex: '1 1 auto', minWidth: 0, overflowY: 'auto', px: 3, py: 2 }}>
-              <Box data-surface="learn:mode" sx={{ maxWidth: 880, mx: 'auto' }}><ViewBody key={shown.seq} view={shown} {...common} /></Box>
+              <Box data-surface="learn:mode" sx={{ maxWidth: 880 }}><ViewBody key={shown.seq} view={shown} {...common} /></Box>
             </Box>
           )}
         </Box>
@@ -586,11 +586,11 @@ export function ViewFrame({ phone, title, counter = '', step = '', source = '', 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, minHeight: 40 }}>
+        {onBack ? <IconButton id="h5-learn-back" size="small" edge="start" onClick={onBack} {...named(t('Back'))}><Icon name="back" size={20} /></IconButton> : null}
         <Typography id="h5-learn-view-title" variant="h6" component="h2" noWrap sx={{ flex: '1 1 auto', minWidth: 0 }}>{title}</Typography>
         {subtitle ? <Typography variant="body2" color="text.secondary" className="h5-learn-subtitle">{subtitle}</Typography> : null}
         {action}
         {progress !== null ? <LinearProgress className="h5-learn-progress" variant="determinate" value={Math.round(progress * 100)} aria-label={t('Progress')} sx={{ width: 160, height: 6, borderRadius: 3 }} /> : null}
-        {onBack ? <IconButton id="h5-learn-back" size="small" onClick={onBack} {...named(t('Close'))}><Icon name="close" size={20} /></IconButton> : null}
       </Box>
       {children}
       {keyboard}

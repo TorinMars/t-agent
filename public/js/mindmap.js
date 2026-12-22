@@ -55,8 +55,11 @@ const MindMap = (() => {
         disposed = true;
         if (view) view.destroy();
         view = null;
+        // The focus goes back only from the view or from nowhere: what the person, or the panel that closed it, focused meanwhile stays.
+        const active = document.activeElement;
+        const free = !active || active === document.body || container.contains(active);
         container.textContent = '';
-        if (opener && opener.focus && opener.isConnected) opener.focus();
+        if (free && opener && opener.focus && opener.isConnected) opener.focus();
       },
     };
   }

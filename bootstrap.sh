@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # Download the full project from GitHub, then call install.sh.
+# This works while the repository is public. For a private repository clone it with your own Git credentials, then run ./install.sh in the clone
+# ("Private repository" in README.md).
 # Usage: curl -fsSL https://raw.githubusercontent.com/TorinMars/t-agent/main/bootstrap.sh | bash
 
 set -euo pipefail

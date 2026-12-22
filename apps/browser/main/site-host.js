@@ -80,6 +80,8 @@ function createSiteHost({ electron, session, browser, userData, agent, text = va
   // ---- The question ----------------------------------------------------------------------------------------------------------------------
   function askPermission(contents, origin, topOrigin, kinds) {
     return oneQuestion(contents, `${origin} ${kinds.join()}`, async () => {
+      // The clipboard belongs to what the person is looking at: a page behind is refused at once, as Chrome refuses an unfocused page.
+      if (kinds.includes('clipboard-read') && !isShown(contents)) return false;
       if (!await whenShown(contents) || contents.isDestroyed() || agentState(contents).held) return false;
       const detail = topOrigin && topOrigin !== origin ? text(`This request comes from a frame inside ${topOrigin}.`) : '';
       const { response } = await dialog.showMessageBox(windowOf(contents), {

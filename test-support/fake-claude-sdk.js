@@ -1,0 +1,98 @@
+'use strict';
+// A scripted stand-in for the Claude Agent SDK in the tests of Claude chat sessions: no program is started and no Claude home is read. A test drives
+// each query by hand: what the process would send (`emit` and the helpers below) and what it would ask (`ask`, which calls canUseTool).
+const crypto = require('node:crypto');
+
+const uuid = () => crypto.randomUUID();
+
+function createQuery({ prompt, options }, sdk) {
+  const out = [];
+  let wake = null;
+  let closed = false;
+  let failure = null;
+  const poke = () => { const run = wake; wake = null; if (run) run(); };
+  let messageCount = 0;
+  const query = {
+    options,
+    received: [],   // the user messages read from the input, in order
+    calls: [],      // [name, ...arguments] of the control calls
+    inputEnded: false,
+    get closed() { return closed; },
+    async *[Symbol.asyncIterator]() {
+      for (;;) {
+        while (out.length && !closed) yield out.shift();
+        if (failure) throw failure;
+        if (closed) return;
+        await new Promise(resolve => { wake = resolve; });
+      }
+    },
+    async interrupt() { query.calls.push(['interrupt']); },
+    async setModel(model) { query.calls.push(['setModel', model]); },
+    async setPermissionMode(mode) { query.calls.push(['setPermissionMode', mode]); },
+    async applyFlagSettings(settings) { query.calls.push(['applyFlagSettings', settings]); },
+    async supportedCommands() { return [{ name: 'clear', description: 'Start a new conversation', argumentHint: '' }]; },
+    async supportedModels() { return [{ value: 'opus', displayName: 'Opus', description: '' }]; },
+    async getContextUsage() { return { totalTokens: 1200, maxTokens: 200000 }; },
+    close() { closed = true; poke(); },
+
+    emit(message) { out.push({ uuid: uuid(), session_id: query.sessionId, ...message }); poke(); return message; },
+    end() { closed = true; poke(); },
+    crash(error = new Error('Claude Code process exited with code 1')) { failure = error; poke(); },
+    get sessionId() { return options.sessionId || options.resume; },
+    ask(toolName, input, extra = {}) {
+      const controller = new AbortController();
+      const toolUseID = extra.toolUseID || `toolu_${uuid().slice(0, 8)}`;
+      const answer = options.canUseTool(toolName, input, { signal: controller.signal, toolUseID, ...extra });
+      return Object.assign(answer, { abort: () => controller.abort() });
+    },
+    init(extra = {}) {
+      return query.emit({ type: 'system', subtype: 'init', cwd: options.cwd, model: options.model || 'claude-opus-4-8', permissionMode: options.permissionMode || 'default', tools: ['Bash', 'Read'], mcp_servers: [{ name: 't-agent-peers', status: 'connected' }], slash_commands: ['clear'], claude_code_version: '2.1.355', ...extra });
+    },
+    state(state) { return query.emit({ type: 'system', subtype: 'session_state_changed', state }); },
+    // One text block, streamed as its pieces and then sent whole.
+    stream(pieces, { id = `msg_${++messageCount}` } = {}) {
+      query.emit({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_start', message: { id } } });
+      for (const text of pieces) query.emit({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } } });
+      return id;
+    },
+    text(text, { id = `msg_${++messageCount}` } = {}) {
+      return query.emit({ type: 'assistant', parent_tool_use_id: null, message: { id, role: 'assistant', content: [{ type: 'text', text }] } });
+    },
+    toolUse(name, input, toolUseID, { id = `msg_${++messageCount}` } = {}) {
+      return query.emit({ type: 'assistant', parent_tool_use_id: null, message: { id, role: 'assistant', content: [{ type: 'tool_use', id: toolUseID, name, input }] } });
+    },
+    toolResult(toolUseID, content = 'ok') {
+      return query.emit({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: toolUseID, content }] } });
+    },
+    result(extra = {}) { return query.emit({ type: 'result', subtype: 'success', is_error: false, result: 'done', total_cost_usd: 0.25, ...extra }); },
+  };
+  (async () => {
+    for await (const message of prompt) { query.received.push(message); sdk.onMessage?.(query, message); }
+    query.inputEnded = true;
+  })();
+  return query;
+}
+
+// { loadSdk, queries, last() }. `onMessage(query, message)` (assignable) is told every user message a query reads.
+function createFakeSdk() {
+  const sdk = {
+    queries: [],
+    failWith: null,
+    onMessage: null,
+    last: () => sdk.queries[sdk.queries.length - 1],
+    loadSdk: async () => ({
+      async renameSession(sessionId, title, { sessionStore } = {}) {
+        await sessionStore.append({ projectKey: 'fake', sessionId }, [{ type: 'custom-title', customTitle: title, sessionId, uuid: uuid(), timestamp: new Date().toISOString() }]);
+      },
+      query(params) {
+        if (sdk.failWith) throw sdk.failWith;
+        const query = createQuery(params, sdk);
+        sdk.queries.push(query);
+        return query;
+      },
+    }),
+  };
+  return sdk;
+}
+
+module.exports = { createFakeSdk };

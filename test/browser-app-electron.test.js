@@ -215,10 +215,14 @@ test('T-Agent Browser skeleton: tabs, navigation, window.open policy, process mo
     await t.test('permission requests of a page are denied', async () => {
       // The question is a native dialog (site-host.js): answered with Block here.
       await app.evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 0, checkboxChecked: false }); });
-      const answer = await inContents(`${base}/a.html`, `new Promise(resolve => navigator.geolocation.getCurrentPosition(
+      // A page behind the others is asked when it is shown, so it is asked from a new tab in front (with an address no other tab has).
+      const address = `${base}/a.html?asks`;
+      await ui.evaluate(url => window.tagentBrowser.tabs.create(url), address);
+      await until(list, s => s.tabs.some(tab => tab.url === address && tab.title === 'Page A' && !tab.loading), 'the page that asks');
+      const answer = await inContents(address, `new Promise(resolve => navigator.geolocation.getCurrentPosition(
         () => resolve('granted'), error => resolve('denied:' + error.code)))`);
       assert.equal(answer, 'denied:1');
-      assert.equal(await inContents(`${base}/a.html`, 'Notification.requestPermission()'), 'denied');
+      assert.equal(await inContents(address, 'Notification.requestPermission()'), 'denied');
     });
 
     await t.test('the profile is kept in the folder of the app', async () => {

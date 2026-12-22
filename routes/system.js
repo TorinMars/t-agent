@@ -61,6 +61,9 @@ router.get('/version-skew', async (req, res) => {
 });
 router.use('/updated-notice', require('./updated-notice').createUpdatedNoticeRouter({ service: updatedNotice }));
 
+// Where this engine gets its updates (routes/update-source.js).
+router.use(require('./update-source').createUpdateSourceSettingsRouter());
+
 router.post('/check-update', async (req, res) => {
   try { res.json({ ...(await updates.check({ force: true })), is_update_admin: isAdmin(req) }); }
   catch (error) { res.status(502).json({ error: error.message || 'UPDATE_CHECK_FAILED', status: updates.publicState() }); }

@@ -1,5 +1,21 @@
 // Chinese translations of messages that come from the server (services/, routes/, lib/): error messages, update steps, field labels.
 I18n.add({
+  // The editor's file routes (routes/task-files.js, routes/remote-servers.js; docs/design/file-editor-api.md)
+  "FILE_STAT_TOO_MANY": "一次查询的文件太多",
+  "FILE_LIMIT_INVALID": "结果数量上限无效",
+  "FILE_POSITION_INVALID": "光标位置无效",
+  "SEARCH_PATTERN_INVALID": "搜索内容或正则表达式无效",
+  "DEFINITION_UNSUPPORTED": "只有 Java 文件可以跳转到定义",
+  "GIT_UNAVAILABLE": "这台电脑上没有 git",
+  "GIT_TIMEOUT": "git 运行超时",
+  "TRASH_NOT_FOUND": "回收站里找不到它，可能已过期",
+  "TRASH_TOO_LARGE": "太大，无法放进回收站",
+  "FILE_STAT_UNSUPPORTED": "这个服务的版本过旧，无法检查文件是否有改动，请先升级",
+  "FILE_NAMES_UNSUPPORTED": "这个服务的版本过旧，无法按文件名查找，请先升级",
+  "FILE_SEARCH_UNSUPPORTED": "这个服务的版本过旧，无法全目录搜索，请先升级",
+  "JAVA_DEFINITION_UNSUPPORTED": "这个服务的版本过旧，无法跳转到 Java 定义，请先升级",
+  "FILE_GIT_UNSUPPORTED": "这个服务的版本过旧，无法查看 Git 改动，请先升级",
+  "FILE_TRASH_UNSUPPORTED": "这个服务的版本过旧，没有回收站，请先升级",
   "TASK_ARCHIVED": "任务已归档，请先恢复",
   "UPDATE_CHECK_NETWORK": "无法连接 GitHub。请检查这台电脑的网络或代理。",
   "UPDATE_CHECK_FAILED": "检查更新失败",

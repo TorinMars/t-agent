@@ -203,6 +203,8 @@ function infoHandler(req, res) {
       'task-groups:read', 'task-groups:write',
       'documents:read', 'documents:write',
       'files:read', 'files:write',
+      // The editor's routes under /v1/tasks/:id/files (docs/design/file-editor-api.md). A Client proxies each one only to an Engine that lists it.
+      ...require('./task-files').CAPABILITIES,
       // Parity with the Client's own task routes; older Engines simply lack these.
       // tasks:archive: GET /v1/tasks?archived=1, POST /v1/tasks/:id/archive and /restore. An older Engine ignores `archived`, so the Client checks for this first.
       'tasks:archive',

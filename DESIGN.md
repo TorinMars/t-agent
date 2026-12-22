@@ -19,6 +19,7 @@
 | [architecture-overview.md](docs/design/architecture-overview.md) | The map of the system: overview diagrams, purpose and users, deployment topology, every server module (part A to C). | 32 KB |
 | [architecture-data.md](docs/design/architecture-data.md) | Data storage, the data directory (`~/.tagent`), the data model and core concepts, terminal start directory, task rename (part D and E). | 33 KB |
 | [architecture-features-and-page.md](docs/design/architecture-features-and-page.md) | T-Attention data, API and tokens; mind maps; the client UI; routes, layout and input mode of the page (part F and G). | 35 KB |
+| [file-editor-api.md](docs/design/file-editor-api.md) | The server API of the file editor: stat, file names, search, Java definition, git status and base, trash and restore, their limits, how git and rg are run, the capabilities. | 9 KB |
 
 ### Terminals and agent sessions
 

@@ -30,7 +30,12 @@ function useProps(edit) {
   const items = several ? edit.now().items : [edit.about];
   const report = edit.report;
   const of = item => report.all.get(item.eid) || { computed: item.eid === edit.eid ? report.computed : {}, container: false, flow: '', rect: null, left: 0, top: 0 };
-  const inlineOf = item => ({ ...item.style, ...(edit.dragged && (several ? edit.dragged[item.eid] : edit.dragged)) });
+  // A shorthand that a side or corner of its own overrides no longer says what is shown: the computed value does.
+  const inlineOf = item => {
+    const style = { ...item.style, ...(edit.dragged && (several ? edit.dragged[item.eid] : edit.dragged)) };
+    for (const [shorthand, longhand] of [['padding', /^padding-/], ['border-radius', /^border-.+-radius$/]]) if (Object.keys(style).some(name => longhand.test(name))) delete style[shorthand];
+    return style;
+  };
   const inline = property => shared(items.map(item => inlineOf(item)[property] || ''));
   const effective = property => shared(items.map(item => inlineOf(item)[property] || of(item).computed[camel(property)] || ''));
   const styles = patch => (several ? Object.fromEntries(items.map(item => [item.eid, typeof patch === 'function' ? patch(item) : patch])) : typeof patch === 'function' ? patch(items[0]) : patch);
@@ -278,8 +283,13 @@ function Stroke({ props }) {
   const border = patch => item => {
     const computed = props.of(item).computed;
     const first = (text, pattern) => (String(text || '').match(pattern) || [''])[0];
-    const had = !['', 'none'].includes(first(computed.borderStyle, /[a-z]+/));
-    const next = { width: had ? first(computed.borderWidth, /[\d.]+px/) : '1px', style: had ? first(computed.borderStyle, /[a-z]+/) : 'solid', color: had ? first(computed.borderColor, /rgba?\([^)]*\)/) : '#000000', ...patch };
+    // What the element says itself is newer than what the screen last computed.
+    const own = String(props.inlineOf(item).border || '').replace(/\s*!important$/i, '');
+    const width_ = first(own, /[\d.]+[a-z]+/i) || first(computed.borderWidth, /[\d.]+px/);
+    const style_ = first(own, /\b(solid|dashed|dotted|double)\b/i) || first(computed.borderStyle, /[a-z]+/);
+    const color_ = first(own, /#[0-9a-f]+|rgba?\([^)]*\)/i) || first(computed.borderColor, /rgba?\([^)]*\)/);
+    const had = !['', 'none'].includes(style_);
+    const next = { width: had ? width_ : '1px', style: had ? style_ : 'solid', color: had ? color_ : '#000000', ...patch };
     return { border: `${next.width || '1px'} ${next.style} ${next.color || '#000000'}` };
   };
   return (

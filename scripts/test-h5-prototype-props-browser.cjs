@@ -255,6 +255,8 @@ const SCREEN = `<title>Panel</title>
     await page.locator('#h5-proto-more-padding').click();
     await fill('padding-left', '20');
     await styles('box', { 'padding-left': '20px', 'padding-top': '10px' });
+    await value('padding', '');
+    await placeholder('padding', '10px 10px 10px 20px');
 
     // Fill: colour, opacity, remove.
     await fill('background-color', '#ff0080');

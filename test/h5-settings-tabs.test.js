@@ -36,7 +36,7 @@ test('every part is in a group of the Settings home; the groups with the tab row
   for (const entry of REGISTRY.filter(item => item.kind === 'app')) for (const part of [...entry.settings.parts, ...entry.settings.device]) assert.equal(PARTS[part][0], `app:${entry.id}`, part);
   const inTab = (group, scope) => Object.keys(PARTS).filter(id => PARTS[id][0] === group && partShown(id, scope));
   assert.deepEqual(inTab('engines', 'shared'), ['main-engine', 'settings-sync']);
-  assert.deepEqual(inTab('engines', 'device'), ['engine-name', 'link', 'peer-fs', 'engine-exec', 'sign-in', 'device-info', 'task-list-devices', 'workdir', 'claude-code']);
+  assert.deepEqual(inTab('engines', 'device'), ['engine-name', 'link', 'peer-fs', 'engine-exec', 'sign-in', 'device-info', 'task-list-devices', 'workdir', 'claude-code', 'claude-chat-limit']);
   assert.deepEqual(inTab('account-security', 'shared'), ['access-alerts']);
   assert.deepEqual(inTab('plugins', 'shared'), ['plugin-market', 'telegram', 'widget-language', 'widget-enabled', 'listeners']);
   assert.deepEqual(inTab('plugins', 'device'), ['device-plugins']);

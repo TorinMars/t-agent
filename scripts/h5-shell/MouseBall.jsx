@@ -1218,7 +1218,7 @@ const inPage = node => { const app = document.getElementById('h5-app'); return a
 
 // `state`: the store keys of App.jsx `BALL_KEYS` (`input` too: the study bubble takes the keyboard focus only on a computer). With the terminal covered or replaced it draws nothing; a finger and a mouse use it alike.
 export function MouseBall({ state, ui }) {
-  const covered = Boolean(state.empty) || Boolean(state.notebook) || state.copyText !== null || isApp(state, 'maps') || isApp(state, 'learn');
+  const covered = Boolean(state.empty) || Boolean(state.notebook || state.chat) || state.copyText !== null || isApp(state, 'maps') || isApp(state, 'learn');
   const live = !covered;
   const ball = useRef(null);
   const overlay = useRef(null);

@@ -164,7 +164,7 @@ async function checks(t) {
 
   // While a command is typed only New Terminal is a choice.
   const kinds = await disabledKinds(page);
-  assert.deepEqual(kinds.filter(item => item.disabled).map(item => item.label), ['Claude session', 'Shell notebook'], `${size}: the other kinds are greyed`);
+  assert.deepEqual(kinds.filter(item => item.disabled).map(item => item.label), ['Claude terminal', 'Claude chat', 'Shell notebook'], `${size}: the other kinds are greyed`);
   assert.ok(kinds.filter(item => item.disabled).every(item => item.note === 'Only a terminal runs a start command'), `${size}: and say why`);
   if (wide) assert.equal(await page.locator('#h5-term-menu-actions [aria-selected="true"]').textContent(), 'New Terminal', 'New Terminal is the highlighted choice');
   await shot(page, `${size}-3-command.png`);
@@ -208,10 +208,10 @@ async function checks(t) {
   await input.fill('echo hi');
   await press(toggle); // folded: the command is not used
   assert.equal((await disabledKinds(page)).filter(item => item.disabled).length, 0, `${size}: folded, every kind is offered again`);
-  await press(choices.filter({ hasText: 'Claude session' }).locator('xpath=following-sibling::span'));
-  await choices.filter({ hasText: 'New Claude session' }).waitFor(SHORT);
+  await press(choices.filter({ hasText: 'Claude terminal' }).locator('xpath=following-sibling::span'));
+  await choices.filter({ hasText: 'New Claude terminal' }).waitFor(SHORT);
   assert.equal(await toggle.count(), 0, `${size}: the Claude sub-list has no command field`);
-  await press(choices.filter({ hasText: 'New Claude session' }));
+  await press(choices.filter({ hasText: 'New Claude terminal' }));
   await page.locator('#h5-new-session').waitFor({ state: 'detached', ...SHORT });
   assert.deepEqual(server.posts.at(-1), ['/api/tasks/1/terminals', { agent: 'claude', title: `release-notes ${TODAY}` }], `${size}: a Claude session sends no command`);
 

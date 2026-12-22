@@ -95,8 +95,16 @@ const HANDLE_FAN = {
   shadow: '0 3px 8px rgba(0, 0, 0, 0.55)', lifted: '0 4px 10px rgba(0, 0, 0, 0.6)',
 };
 
+// Claude chat ("The look" in docs/design/claude-chat-page.md): the dense transcript. `chat` is the prose of an answer and of a message (13px on 20px),
+// `chatMono` the code, tool lines and paths in the terminal's monospace font (12.5px). Used as `typography: 'chat'`.
+const CHAT_TYPE = {
+  chat: { fontSize: '13px', lineHeight: '20px', letterSpacing: 0, fontWeight: 400 },
+  chatMono: { fontFamily: 'Menlo, Monaco, "Courier New", monospace', fontSize: '12.5px', lineHeight: '18px', letterSpacing: 0, fontWeight: 400 },
+};
+
 const OPTIONS = {
   palette,
+  typography: CHAT_TYPE,
   notices: NOTICES,
   mouseHandle: MOUSE_HANDLE,
   handleFan: HANDLE_FAN,

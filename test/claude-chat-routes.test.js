@@ -319,7 +319,7 @@ test('one writer of a conversation: a terminal does not continue one while its c
   query.state('running');
   const refused = await call('POST', `${api(task.id)}/terminals`, { agent: 'claude', session_id: id });
   assert.deepEqual([refused.status, refused.body.error], [409, 'CHAT_SESSION_BUSY']);
-  assert.match(refused.body.message, /Claude chat/);
+  assert.match(refused.body.message, /chat session/);
   // A terminal row that already has the conversation gets no shell either (reopen).
   const other = (await call('POST', `${api(task.id)}/terminals`, { agent: 'claude' })).body.terminal_id;
   db.prepare('UPDATE task_terminals SET agent_session_id = ? WHERE terminal_id = ?').run(id, other);
@@ -327,7 +327,7 @@ test('one writer of a conversation: a terminal does not continue one while its c
   const sent = [];
   ws.send = data => sent.push(data);
   terminal.handleWs(ws, { url: `/terminal/ws?taskId=${task.id}&terminalId=${other}&clientId=test` }, { login: 'owner' }, task.id, other);
-  assert.match(sent.join(''), /working in a Claude chat/);
+  assert.match(sent.join(''), /working in a chat session/);
   assert.deepEqual(terminal.liveTerminalIds(task.id).filter(item => item === other), []);
   query.result();
   query.state('idle');
@@ -474,4 +474,26 @@ test('the Engine API and the forwarding of the Client; an Engine without the cap
     const answer = await call(method, url, body);
     assert.deepEqual([answer.status, answer.body.error], [501, 'CHAT_UNSUPPORTED'], `${method} ${url}`);
   }
+});
+
+test("a reply typed in the desktop window reaches the chat of its item as a message of source widget", async () => {
+  const { createAttentionWidgetRoutes } = require('../routes/attention-widget');
+  const { createWidgetSettings } = require('../services/attention-widget');
+  const service = require('../services/attention').defaultService();
+  const task = newTask('Widget reply');
+  const chat = await newChat(task.id);
+  const item = service.create({ title: 'Answer me', context: { tagent: { task_id: String(task.id), terminal_id: chat.terminal_id, agent: 'claude' } } });
+  const routes = createAttentionWidgetRoutes({ service, launcher: { verifyToken: value => value === 'window', setEnabled: async () => {}, status: async () => ({}) }, settings: createWidgetSettings({ db }), db, copies: () => null, owner: () => 'owner' });
+  const app = express();
+  app.use('/api/attention/widget', routes.bearer);
+  const widget = `${await listen(app)}/api/attention/widget`;
+  const base = chatUrl(task.id, chat.terminal_id);
+  const events = await follow(`${base}/events?after=0`);
+  const count = sdk.queries.length;
+  const answer = await call('POST', `${widget}/items/local:${item.id}/reply`, { text: 'Go on, please.' }, { Authorization: 'Bearer window' });
+  assert.equal(answer.status, 200, JSON.stringify(answer.body));
+  const query = await started(count);
+  assert.equal(query.received[0].message.content, 'Go on, please.');
+  await waitFor(() => events.list.some(event => event.type === 'user' && event.source === 'widget' && event.text === 'Go on, please.'), 'the user event');
+  events.close();
 });

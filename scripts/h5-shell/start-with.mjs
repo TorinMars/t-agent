@@ -3,7 +3,7 @@
 export const START_KEY = 'h5-create-start';
 export const START_DEFAULT = 'claude';
 // [value, label]: the order of the select. The agent kinds mirror the New session dialog (h5.js `SESSION_KINDS`); 'terminal' is a plain terminal.
-export const START_CHOICES = [['claude', 'Claude session'], ['terminal', 'Terminal'], ['none', 'Nothing']];
+export const START_CHOICES = [['claude', 'Claude terminal'], ['claude-chat', 'Claude chat'], ['terminal', 'Terminal'], ['none', 'Nothing']];
 
 // The choices the target engine offers: `runs(agent)` says whether it can run an agent kind (h5.js `runsAgent`). Terminal and Nothing are always offered.
 export function offeredStarts(runs) {
@@ -22,5 +22,6 @@ export const startToStore = value => (value === START_DEFAULT ? null : value);
 // The options of the terminal request for a kind: an agent session, a plain terminal, or null for Nothing.
 export function startOptions(kind) {
   if (kind === 'none' || !kind) return null;
+  if (kind === 'claude-chat') return { agent: 'claude', ui: 'chat' };
   return kind === 'terminal' ? {} : { agent: kind };
 }

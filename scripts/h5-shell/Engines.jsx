@@ -25,6 +25,7 @@ import { PublicAddress } from './PublicAddress.jsx';
 import { RemoteAccessSection } from './RemoteAccess.jsx';
 import { compareVersions } from './MacApp.jsx';
 import { WorkdirSection } from './WorkdirSettings.jsx';
+import { ClaudeChatLimitSection } from './ClaudeChatLimit.jsx';
 import { ClaudeCodeSection } from './ClaudeCodeSettings.jsx';
 import { EnvironmentSection } from './EnvironmentCompare.jsx';
 import { MainEngineSection } from './MainEngine.jsx';
@@ -757,6 +758,7 @@ export function DeviceGroups({ state, ui, request = null, detailsRequest = null,
         <InTab part="sign-in"><SignInSwitch opened={opened} /></InTab>
         <InTab part="workdir"><WorkdirSection opened={infoOpened} /></InTab>
         <InTab part="claude-code"><ClaudeCodeSection opened={infoOpened} /></InTab>
+        <InTab part="claude-chat-limit"><ClaudeChatLimitSection opened={infoOpened} /></InTab>
       </Group>
       <Group id="connection-details" title="Connection details" request={detailsRequest} onOpen={() => { void load(); setDetailsOpened(count => count + 1); }}>
         <InTab part="public-address"><PublicAddress opened={detailsOpened} name={sourceName} /></InTab>

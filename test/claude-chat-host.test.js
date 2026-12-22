@@ -330,6 +330,9 @@ test('model, permission mode and effort change on the running query and are kept
   assert.deepEqual(t.calls.saved.at(-1), { model: 'sonnet', permission_mode: 'plan', effort: 'high' });
   await assert.rejects(t.host.settings(1, 'a', { permission_mode: 'root' }), { message: 'INVALID_CHAT_SETTINGS' });
   await assert.rejects(t.host.settings(1, 'a', { permission_mode: 'bypassPermissions' }), { message: 'CHAT_MODE_NOT_ALLOWED' });
+  // The page offers that mode only when the server says so.
+  assert.equal(info.allow_bypass, false);
+  assert.equal(t.host.snapshot(1, 'a').info.allow_bypass, false);
   t.host.dispose();
 });
 

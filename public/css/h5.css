@@ -49,7 +49,8 @@ body { -webkit-text-size-adjust: 100%; }
 /* The terminal: the xterm element is put in by h5.js. */
 .h5-terminal { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; background: var(--h5-bg); }
 .h5-terminal .h5-xterm { position: absolute; inset: 4px 4px 2px; }
-/* The input block on the left edge (Terminal.jsx; "The input block on the left edge" in docs/design/page-terminal-and-bottom-bar.md): the bottom area is taken out of the layout, so the terminal has the whole height, and keeps a 24px gutter on its left so the block never hides a column of text. Both change the size once, when the mode turns on or off. */
+/* A Claude chat view (scripts/h5-shell/chat/) fills the terminal area. */
+.h5-terminal .h5-chat { position: absolute; inset: 0; overflow: hidden; }
 .h5-app:has(#h5-bottom[data-block]) .h5-terminal .h5-xterm { left: 24px; }
 /* The browser request card of the session keeps 32px from the left edge (the block is 20px wide), so a narrow area never puts the card over the block. */
 .h5-app:has(#h5-bottom[data-block]) .h5-terminal .h5-session-request { left: 32px; }

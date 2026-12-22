@@ -82,7 +82,7 @@ function createBrowser({ session, userDataDir, headless = false, saveDelayMs = 4
   //   adopt     { tab, view, pending }: a tab released by another window's tabs.release(): this window shows it as its only tab
   //   bounds    a saved position and size ({ x, y, width, height }), used only when it still lies on a display
   //   point     { x, y }: the screen point where the window's top left goes (a tab dragged out there)
-  function openWindow({ startUrl = '', restore = null, adopt = null, bounds = null, point = null } = {}) {
+  function openWindow({ startUrl = '', restore = null, adopt = null, bounds = null, point = null, inactive = false } = {}) {
     const windowId = nextWindowId++;
     const placed = boundsOnScreen(bounds, screen.getAllDisplays().map(display => display.workArea));
     let place = WINDOW_SIZE;
@@ -93,7 +93,7 @@ function createBrowser({ session, userDataDir, headless = false, saveDelayMs = 4
       ...place,
       minWidth: 480,
       minHeight: 320,
-      show: !headless,
+      show: !headless && !inactive,
       title: 'T-Agent Browser',
       backgroundColor: '#121212',
       webPreferences: {
@@ -123,6 +123,8 @@ function createBrowser({ session, userDataDir, headless = false, saveDelayMs = 4
       onEmpty: () => { if (!win.isDestroyed()) win.close(); },
     });
     const shell = { id: windowId, win, tabs };
+    // A window that is to stay behind: shown without the focus.
+    if (inactive && !headless) win.showInactive();
     shells.set(uiId, shell);
 
     // The UI page is our own file and never leaves it, and it never opens windows.

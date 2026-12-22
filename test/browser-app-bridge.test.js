@@ -363,6 +363,21 @@ function fakeHost() {
     async mouse(id, event) { log.push(['mouse', id, event]); },
     async keys(id, event) { log.push(['keys', id, event]); },
     reveal(origin) { log.push(['reveal', origin]); return { focused: false }; },
+    // Item 2.3.
+    dialog: null,
+    console: [],
+    network: { traffic: new Map(), startedAt: 0 },
+    watched: [],
+    async watch(id) { host.watched.push(id); },
+    detach(id) { log.push(['detach', id]); return true; },
+    async show(id) { log.push(['show', id]); },
+    async send(id, method, params) { log.push(['send', id, method, params]); return host.sendAnswers[method] ? host.sendAnswers[method](params) : {}; },
+    sendAnswers: {},
+    zoomOf: () => 1,
+    consoleOf: async () => host.console,
+    trafficOf: async () => host.network,
+    dialogOf: () => host.dialog,
+    answerDialog(id, accept, text) { log.push(['dialog', id, accept, text]); const open = host.dialog; host.dialog = null; return open; },
   };
   return host;
 }
@@ -433,9 +448,6 @@ test('what the app cannot do yet answers NOT_SUPPORTED_BY_APP, and an unknown me
   for (const method of UNSUPPORTED) await assert.rejects(f.run(method, {}), error => error.code === 'NOT_SUPPORTED_BY_APP' && error.message.includes(method), method);
   await f.run('tabs.open', { url: 'https://example.com/a' });
   await assert.rejects(f.run('tabs.open', { url: 'https://example.com/a', record: {} }), { code: 'NOT_SUPPORTED_BY_APP' });
-  await assert.rejects(f.run('page.screenshot', { full_page: true }), { code: 'NOT_SUPPORTED_BY_APP' });
-  await assert.rejects(f.run('page.snapshot', { diff: true }), { code: 'NOT_SUPPORTED_BY_APP' });
-  await assert.rejects(f.run('input.type', { text: 'x', keys: true }), { code: 'NOT_SUPPORTED_BY_APP' });
   await assert.rejects(f.run('nope.nope', {}), { code: 'UNKNOWN_METHOD' });
   await assert.rejects(f.commands.dispatch({ method: 'tabs.list', params: [] }), { code: 'BAD_PARAMS' });
 });
@@ -586,4 +598,141 @@ test('against the real bridge: a token of the app is refused on an extension Ori
     const closed = await new Promise(resolve => { ws.on('open', () => ws.send(JSON.stringify({ type: 'hello', token: paired.token, protocol: 1, methods: [] }))); ws.on('close', code2 => resolve(code2)); });
     assert.equal(closed, 4401);
   } finally { await server.close(); }
+});
+
+// ---- item 2.3: the CDP methods ----
+
+async function openedFixture(options) {
+  const f = await commandsFixture(options);
+  await f.run('tabs.open', { url: 'https://example.com/a' });
+  f.sent = method => f.host.log.filter(entry => entry[0] === 'send' && entry[2] === method).map(entry => entry[3]);
+  f.paged = name => f.host.log.filter(entry => entry[0] === 'page' && entry[2] === name).map(entry => entry[3]);
+  return f;
+}
+
+test('page.wait: matched by the page check, by an idle network with the ignored requests counted, or a TIMEOUT', async () => {
+  const f = await openedFixture();
+  f.host.pageAnswers.waitcheck = args => ({ matched: args.text === 'Done' ? 'text' : null });
+  assert.deepEqual(await f.run('page.wait', { text: 'Done' }), { matched: 'text' });
+  assert.deepEqual(f.host.watched, [10], 'the console is collected from tabs.open on');
+  await assert.rejects(f.run('page.wait', { text: 'Never', timeout_ms: 1 }), { code: 'TIMEOUT' });
+  await assert.rejects(f.run('page.wait', {}), { code: 'BAD_PARAMS' });
+  await assert.rejects(f.run('page.wait', { text: 'x', timeout_ms: -1 }), { code: 'BAD_PARAMS' });
+  await assert.rejects(f.run('page.wait', { text: 'x', idle_ignore: '(' }), { code: 'BAD_PARAMS' });
+  const now = Date.now();
+  f.host.network = { startedAt: now - 5000, traffic: new Map([['a', { url: 'https://example.com/poll', type: 'XHR', start: now - 1000 }], ['b', { url: 'https://example.com/s', type: 'WebSocket', start: now - 1000 }]]) };
+  assert.deepEqual(await f.run('page.wait', { network_idle_ms: 10, idle_ignore: 'poll' }), { matched: 'network_idle', left_out: { long: 0, ignored: 2 } });
+  await assert.rejects(f.run('page.wait', { network_idle_ms: 10, timeout_ms: 1 }), error => error.code === 'TIMEOUT' && error.message.includes('https://example.com/poll'));
+});
+
+test('page.console filters by level, pattern, since and limit, after redaction', async () => {
+  const f = await openedFixture();
+  f.host.console = [{ at: 1, level: 'log', text: 'first' }, { at: 2, level: 'warning', text: 'careful Authorization: Bearer abcdefghijklmnop123456' }, { at: 3, level: 'error', text: 'broken' }];
+  assert.equal((await f.run('page.console', {})).entries.length, 3);
+  const warned = (await f.run('page.console', { levels: ['warn'] })).entries;
+  assert.equal(warned.length, 1);
+  assert.ok(!warned[0].text.includes('abcdefghijklmnop123456'), warned[0].text);
+  assert.deepEqual((await f.run('page.console', { pattern: 'abcdefghijklmnop' })).entries, [], 'a pattern cannot probe what is redacted');
+  assert.deepEqual((await f.run('page.console', { since: 3 })).entries.map(entry => entry.text), ['broken']);
+  assert.deepEqual((await f.run('page.console', { limit: 1 })).entries.map(entry => entry.text), ['broken']);
+  await assert.rejects(f.run('page.console', { levels: ['loud'] }), { code: 'BAD_PARAMS' });
+  await assert.rejects(f.run('page.console', { pattern: '(' }), { code: 'BAD_PARAMS' });
+});
+
+test('page.fetch: a GET runs in the page, another method asks first, a failure is EVAL_FAILED', async () => {
+  const f = await openedFixture();
+  f.host.sendAnswers['Runtime.evaluate'] = () => ({ result: { value: { ok: true, value: { status: 200, headers: {}, body: 'hi', truncated: false } } } });
+  assert.equal((await f.run('page.fetch', { url: '/api' })).body, 'hi');
+  await assert.rejects(f.run('page.fetch', { url: '/api', method: 'DELETE' }), { code: 'ACTION_DENIED' });
+  assert.equal(f.sent('Runtime.evaluate').length, 1, 'the refused request was not sent');
+  await assert.rejects(f.run('page.fetch', {}), { code: 'BAD_PARAMS' });
+  f.host.sendAnswers['Runtime.evaluate'] = () => ({ result: { value: { ok: false, error: 'offline' } } });
+  await assert.rejects(f.run('page.fetch', { url: '/api' }), { code: 'EVAL_FAILED', message: 'offline' });
+});
+
+test('page.dialog: status, dismiss, accept of an alert; accepting a confirm asks; NO_DIALOG; an open dialog blocks page commands', async () => {
+  const f = await openedFixture();
+  assert.deepEqual(await f.run('page.dialog', {}), { open: false });
+  await assert.rejects(f.run('page.dialog', { action: 'dismiss' }), { code: 'NO_DIALOG' });
+  f.host.dialog = { type: 'confirm', message: 'Sure?', url: 'https://example.com/a' };
+  assert.deepEqual(await f.run('page.dialog', {}), { open: true, known: true, type: 'confirm', message: 'Sure?', url: 'https://example.com/a' });
+  await assert.rejects(f.run('page.snapshot', {}), { code: 'ELEMENT_NOT_INTERACTABLE' });
+  await assert.rejects(f.run('page.dialog', { action: 'accept' }), { code: 'ACTION_DENIED' });
+  assert.equal((await f.run('page.dialog', { action: 'dismiss' })).handled, 'dismissed');
+  f.host.dialog = { type: 'alert', message: 'Hi', url: 'https://example.com/a' };
+  assert.equal((await f.run('page.dialog', { action: 'accept' })).handled, 'accepted');
+  await assert.rejects(f.run('page.dialog', { action: 'maybe' }), { code: 'BAD_PARAMS' });
+  await assert.rejects(f.run('page.dialog', { action: 'dismiss', text: 'x' }), { code: 'BAD_PARAMS' });
+});
+
+test('input.drag sends real mouse events or HTML5 drag events; fill, check and paste run in the page; upload asks first', async () => {
+  const f = await openedFixture({ approve: async ({ method }) => ({ allowed: method === 'input.upload' }) });
+  f.host.pageAnswers.dragpoints = () => ({ from: { x: 0, y: 0 }, to: { x: 10, y: 20 }, html5: false, source: { ref: 'e1' }, target: null });
+  const drag = await f.run('input.drag', { target: { ref: 'e1' }, to: { x: 10, y: 20 }, steps: 2 });
+  assert.deepEqual(drag, { dragged: { from: { ref: 'e1' }, to: { x: 10, y: 20 } }, how: 'mouse' });
+  assert.deepEqual(f.sent('Input.dispatchMouseEvent').map(p => [p.type, p.x, p.y, p.buttons]), [['mouseMoved', 0, 0, 0], ['mousePressed', 0, 0, 1], ['mouseMoved', 5, 10, 1], ['mouseMoved', 10, 20, 1], ['mouseReleased', 10, 20, 0]]);
+  f.host.pageAnswers.draghtml = () => ({ dropped: true });
+  assert.equal((await f.run('input.drag', { target: { ref: 'e1' }, to: { x: 1, y: 1 }, mode: 'html5' })).how, 'html5');
+  await assert.rejects(f.run('input.drag', { target: { ref: 'e1' } }), { code: 'BAD_PARAMS' });
+
+  f.host.pageAnswers.fill = args => ({ fields: args.fields.map(field => ({ target: field.label, ok: true })), filled: args.fields.length });
+  assert.equal((await f.run('input.fill', { fields: [{ target: { ref: 'e1' }, value: 'a' }, { target: { ref: 'e2' }, value: true, label: 'Agree' }] })).filled, 2);
+  assert.deepEqual(f.paged('fill')[0].fields.map(field => field.label), ['field 1', 'Agree']);
+  await assert.rejects(f.run('input.fill', { fields: [] }), { code: 'BAD_PARAMS' });
+  f.host.pageAnswers.check = () => ({ checked: true });
+  await f.run('input.check', { target: { ref: 'e3' } });
+  assert.deepEqual(f.paged('check')[0], { target: { ref: 'e3' }, checked: true });
+  f.host.pageAnswers.paste = () => ({ handled: true });
+  assert.deepEqual(await f.run('input.paste', { text: 'x' }), { handled: true });
+  await assert.rejects(f.run('input.paste', {}), { code: 'BAD_PARAMS' });
+
+  f.host.pageAnswers.uploadmark = () => ({ ref: 'e4', tag: 'input' });
+  f.host.sendAnswers['Runtime.evaluate'] = () => ({ result: { objectId: 'obj1' } });
+  assert.deepEqual(await f.run('input.upload', { target: { ref: 'e4' }, files: ['/tmp/a.txt'] }), { uploaded: { ref: 'e4', tag: 'input' }, files: ['a.txt'] });
+  assert.deepEqual(f.sent('DOM.setFileInputFiles'), [{ objectId: 'obj1', files: ['/tmp/a.txt'] }]);
+  assert.equal(f.paged('uploadunmark').length, 1);
+  await assert.rejects(f.run('input.upload', { target: { ref: 'e4' }, files: ['a.txt'] }), { code: 'BAD_PARAMS' });
+  const refused = await openedFixture();
+  await assert.rejects(refused.run('input.upload', { target: { ref: 'e4' }, files: ['/tmp/a.txt'] }), { code: 'ACTION_DENIED' });
+  assert.equal(refused.paged('uploadmark').length, 0);
+});
+
+test('type --keys, click --expect-text, snapshot --diff, open --window and debug.detach', async () => {
+  const f = await openedFixture();
+  await f.run('input.type', { text: 'ab', keys: true });
+  assert.deepEqual(f.sent('Input.dispatchKeyEvent').map(p => p.key), ['a', 'a', 'b', 'b']);
+  f.host.pageAnswers.locate = target => ({ x: target.x, y: target.y });
+  f.host.pageAnswers.hit = args => (args.expect && args.expect !== 'Docs' ? { error: { code: 'EXPECT_MISMATCH', message: 'other' } } : { ref: 'e1', tag: 'a', name: 'Docs', text: 'Docs' });
+  assert.deepEqual(await f.run('input.click', { target: { x: 1, y: 2 }, expect_text: 'Docs' }), { clicked: { ref: 'e1', tag: 'a', name: 'Docs', text: 'Docs' } });
+  const clicks = f.host.log.filter(entry => entry[0] === 'mouse').length;
+  await assert.rejects(f.run('input.click', { target: { x: 1, y: 2 }, expect_text: 'Buy' }), { code: 'EXPECT_MISMATCH' });
+  assert.equal(f.host.log.filter(entry => entry[0] === 'mouse').length, clicks, 'nothing was clicked');
+  await assert.rejects(f.run('input.click', { target: { ref: 'e1' }, expect_text: 'Docs' }), { code: 'BAD_PARAMS' });
+  await f.run('page.snapshot', { diff: true });
+  assert.equal(f.paged('snapshot')[0].diff, true);
+  await f.run('tabs.open', { url: 'https://example.com/w', window: 'back' });
+  await assert.rejects(f.run('tabs.open', { url: 'https://example.com/w', window: 'side' }), { code: 'BAD_PARAMS' });
+  assert.deepEqual(await f.run('debug.detach', { tab_id: 10 }), { detached: true });
+  await assert.rejects(f.run('debug.detach', { tab_id: 10 }, f.B), { code: 'TAB_HANDED_TO_OTHER' });
+  assert.deepEqual(await f.run('debug.detach', {}, f.B), { detached: false });
+});
+
+test('pictures: the plain viewport needs no CDP; a region, the whole page and marked refs go through Page.captureScreenshot', async () => {
+  const f = await openedFixture();
+  assert.equal((await f.run('page.screenshot', {})).mime, 'image/png');
+  assert.equal(f.sent('Page.captureScreenshot').length, 0);
+  f.host.pageAnswers.viewport = () => ({ width: 800, height: 600, device_scale_factor: 2 });
+  f.host.pageAnswers.annotate = () => ({ annotated: 3 });
+  f.host.zoomOf = () => 1;
+  f.host.sendAnswers['Page.getLayoutMetrics'] = () => ({ cssLayoutViewport: { pageX: 0, pageY: 100 }, cssContentSize: { x: 0, y: 0, width: 800, height: 3000 } });
+  f.host.sendAnswers['Page.captureScreenshot'] = () => ({ data_base64: '', data: '' });
+  const zoomed = await f.run('page.screenshot', { zoom: { x: 10, y: 20, w: 100, h: 50 } });
+  assert.deepEqual(f.sent('Page.captureScreenshot')[0].clip, { x: 10, y: 120, width: 100, height: 50, scale: 1 });
+  assert.deepEqual([zoomed.width, zoomed.height, zoomed.scale, zoomed.region], [200, 100, 2, { x: 10, y: 20, w: 100, h: 50 }]);
+  const full = await f.run('page.screenshot', { full_page: true, annotate: true });
+  assert.deepEqual([full.width, full.height, full.annotated, full.region], [800, 3000, 3, undefined]);
+  assert.equal(f.paged('unannotate').length, 1);
+  await assert.rejects(f.run('page.screenshot', { zoom: { x: 0, y: 0, w: 900, h: 10 } }), { code: 'BAD_PARAMS' });
+  await assert.rejects(f.run('page.screenshot', { full_page: true, zoom: { x: 0, y: 0, w: 9, h: 9 } }), { code: 'BAD_PARAMS' });
+  await assert.rejects(f.run('page.screenshot', { format: 'gif' }), { code: 'BAD_PARAMS' });
 });

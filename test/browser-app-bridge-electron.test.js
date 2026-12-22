@@ -28,7 +28,16 @@ const PAGE = `<!doctype html><title>Bridge page</title>
 <input id="name" placeholder="Your name" oninput="document.getElementById('echo').textContent = this.value">
 <button id="pay" onclick="document.getElementById('out').textContent = 'paid'">Pay now</button>
 <p id="out">idle</p><p id="echo"></p>
-<div style="height:3000px"></div><script>window.n = 0;</script>`;
+<div id="box" draggable="false" onmousedown="window.drag = []" style="width:60px;height:30px;background:#c00">drag me</div>
+<div id="drop" style="width:200px;height:40px;background:#ccc">drop here</div>
+<input type="checkbox" id="agree"><input type="file" id="file">
+<div id="pasted" tabindex="0" onpaste="event.preventDefault(); this.textContent = event.clipboardData.getData('text/plain')">paste here</div>
+<input id="keys" onkeydown="window.keydowns = (window.keydowns || 0) + 1">
+<script>
+  document.addEventListener('mousemove', e => { if (window.drag && e.buttons) window.drag.push([e.clientX, e.clientY]); });
+  document.addEventListener('mouseup', e => { if (window.drag) { window.dropped = e.target.id; window.drag = null; } });
+</script>
+<div style="height:3000px"></div><script>window.n = 0; console.log('page ready', 7);</script>`;
 
 function startPageServer() {
   return new Promise(resolve => {
@@ -111,6 +120,99 @@ test('T-Agent Browser pairs with a T-Agent bridge server and is driven over the 
       await assert.rejects(command('page.snapshot', { tab_id: person.id }), error => error.code === 'TAB_NOT_ALLOWED');
       assert.ok((await command('tabs.list')).unmanaged.some(tab => tab.tab_id === person.id));
       assert.deepEqual(await command('tabs.close', { tab_id: tabId }), { closed: true });
+    });
+
+    await t.test('item 2.3: wait, console, fetch, dialogs, drag, fill, check, paste, typed keys, pictures, detach', async () => {
+      const opened = await command('tabs.open', { url: `${pageBase}/` });
+      const tabId = opened.tab.tab_id;
+      const run = (method, params = {}) => command(method, { tab_id: tabId, ...params });
+      const inPage = code => app.evaluate(({ webContents }, [url, source]) => webContents.getAllWebContents().find(c => c.getURL() === url).executeJavaScript(source), [`${pageBase}/`, code]);
+      const textOf = async selector => (await run('page.query', { selector })).elements[0].text;
+
+      assert.deepEqual(await run('page.wait', { text: 'Hello bridge' }), { matched: 'text' });
+      assert.deepEqual(await run('page.wait', { selector: '#drop' }), { matched: 'selector' });
+      assert.equal((await run('page.wait', { network_idle_ms: 300 })).matched, 'network_idle');
+      await assert.rejects(run('page.wait', { text: 'never there', timeout_ms: 300 }), error => error.code === 'TIMEOUT');
+
+      await inPage("console.warn('careful now'); setTimeout(() => { throw new Error('boom-23'); }); 1");
+      await new Promise(resolve => setTimeout(resolve, 300));
+      const { entries } = await run('page.console');
+      assert.ok(entries.some(entry => entry.text === 'page ready 7'), JSON.stringify(entries));
+      assert.ok(entries.some(entry => entry.level === 'error' && entry.text.includes('boom-23')), JSON.stringify(entries));
+      assert.deepEqual((await run('page.console', { levels: ['warn'] })).entries.map(entry => entry.text), ['careful now']);
+
+      const fetched = await run('page.fetch', { url: '/api' });
+      assert.equal(fetched.status, 200);
+      assert.match(fetched.body, /Hello bridge/);
+
+      await inPage("setTimeout(() => { window.answer = confirm('go on?'); }); 1");
+      await run('page.wait', { network_idle_ms: 300 }).catch(() => {});
+      const dialog = await run('page.dialog');
+      assert.deepEqual([dialog.open, dialog.type, dialog.message], [true, 'confirm', 'go on?']);
+      await assert.rejects(run('page.snapshot'), error => error.code === 'ELEMENT_NOT_INTERACTABLE');
+      assert.equal((await run('page.dialog', { action: 'dismiss' })).handled, 'dismissed');
+      assert.equal(await inPage('window.answer'), false);
+      await inPage("setTimeout(() => { alert('hi'); window.after = 'yes'; }); 1");
+      await new Promise(resolve => setTimeout(resolve, 300));
+      assert.equal((await run('page.dialog', { action: 'accept' })).handled, 'accepted');
+      assert.equal(await inPage('window.after'), 'yes');
+
+      const dragged = await run('input.drag', { target: { selector: '#box' }, to: { selector: '#drop' } });
+      assert.equal(dragged.how, 'mouse');
+      await new Promise(resolve => setTimeout(resolve, 200));
+      assert.equal(await inPage('window.dropped'), 'drop');
+
+      const filled = await run('input.fill', { fields: [{ target: { selector: '#name' }, value: 'Grace' }, { target: { selector: '#agree' }, value: true }] });
+      assert.equal(filled.filled, 2, JSON.stringify(filled));
+      assert.equal(await textOf('#echo'), 'Grace');
+      assert.equal((await run('input.check', { target: { selector: '#agree' }, checked: false })).checked, false);
+      assert.equal((await run('input.paste', { target: { selector: '#pasted' }, text: 'from the agent' })).handled, true);
+      assert.equal(await textOf('#pasted'), 'from the agent');
+      await run('input.type', { target: { selector: '#keys' }, text: 'ab', keys: true });
+      assert.deepEqual(await inPage('[document.getElementById("keys").value, window.keydowns]'), ['ab', 2]);
+      // Files leave the computer: the person is asked first, and there is no question screen yet.
+      await assert.rejects(run('input.upload', { target: { selector: '#file' }, files: [__filename] }), error => error.code === 'ACTION_DENIED');
+
+      const point = await inPage('(() => { const b = document.getElementById("go").getBoundingClientRect(); return { x: Math.round(b.x + 5), y: Math.round(b.y + 5) }; })()');
+      await assert.rejects(run('input.click', { target: point, expect_text: 'Delete' }), error => error.code === 'EXPECT_MISMATCH');
+      assert.equal((await run('input.click', { target: point, expect_text: 'do it' })).clicked.tag, 'button');
+
+      await run('page.snapshot');
+      await inPage("document.getElementById('out').textContent = 'changed'; document.getElementById('go').textContent = 'Do it again'; 1");
+      const { diff } = await run('page.snapshot', { diff: true });
+      assert.equal(diff.base, true);
+      assert.ok(diff.changed.some(item => item.name === 'Do it again' && item.was.name === 'Do it'), JSON.stringify(diff));
+
+      const png = shot => Buffer.from(shot.data_base64, 'base64');
+      const full = await run('page.screenshot', { full_page: true, annotate: true });
+      assert.ok(png(full).readUInt32BE(20) > 3000, `the whole page, ${full.height}`);
+      assert.ok(full.annotated > 3);
+      const region = await run('page.screenshot', { zoom: { x: 0, y: 0, w: 100, h: 50 } });
+      assert.deepEqual([png(region).readUInt32BE(16), png(region).readUInt32BE(20)], [200, 100]);
+      const element = await run('page.screenshot', { target: { selector: '#drop' } });
+      assert.deepEqual([element.width, element.height], [200, 40]);
+      const jpeg = await run('page.screenshot', { format: 'jpeg', scale: 1 });
+      assert.equal(png(jpeg)[0], 0xff);
+      assert.equal(await inPage('document.querySelectorAll("[data-tagent-overlay]").length'), 0);
+
+      // The debugger half of the upload: the call the refused command would make once the person allows it (item 2.5).
+      const uploaded = await app.evaluate(async ({ webContents }, [url, file]) => {
+        const contents = webContents.getAllWebContents().find(c => c.getURL() === url);
+        const found = await contents.debugger.sendCommand('Runtime.evaluate', { expression: 'document.getElementById("file")' });
+        await contents.debugger.sendCommand('DOM.setFileInputFiles', { objectId: found.result.objectId, files: [file] });
+        return contents.executeJavaScript('document.getElementById("file").files[0].name');
+      }, [`${pageBase}/`, __filename]);
+      assert.equal(uploaded, path.basename(__filename));
+
+      assert.deepEqual(await run('debug.detach'), { detached: true });
+      assert.deepEqual(await run('debug.detach'), { detached: false });
+      assert.ok((await run('page.console')).entries.some(entry => entry.text === 'page ready 7'), 'attached again on demand');
+      await run('tabs.close');
+
+      const own = await command('tabs.open', { url: `${pageBase}/`, window: 'back' });
+      assert.notEqual(own.tab.window_id, opened.tab.window_id);
+      assert.equal(own.tab.title, 'Bridge page');
+      await command('tabs.close', { tab_id: own.tab.tab_id });
     });
 
     await t.test('the strip marks the tab an agent session works in, and unmarks it after a while', async () => {

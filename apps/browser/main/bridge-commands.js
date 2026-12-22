@@ -10,10 +10,12 @@
 //   - a risky action (lib/browser-shared/risk.js `classify`: pay, delete, send, secret, script, ...) asks the person in the extension; the app has
 //     no question screen until item 2.5, so it answers ACTION_DENIED and does nothing (`approve` is the hook item 2.5 fills in);
 //   - every answer is redacted (lib/browser-shared/redact.js) before it leaves, as the extension does;
-//   - what the app cannot do yet answers NOT_SUPPORTED_BY_APP (items 2.3 and 2.4 bring most of it), never a silent success.
+//   - what the app cannot do yet answers NOT_SUPPORTED_BY_APP (item 2.4 brings most of it), never a silent success.
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
+const { pageHandlers, screenshot, screenshotParams } = require('./cdp-page');
+const { inputHandlers, typeSteps } = require('./cdp-input');
 
 // The methods answered now, and the ones that answer NOT_SUPPORTED_BY_APP. Together they are every v1 method of the server
 // (test/browser-app-bridge.test.js compares both lists with METHODS of services/browser-bridge.js), so the engine sends them all and gets a clear answer.
@@ -21,11 +23,10 @@ const SUPPORTED = Object.freeze([
   'tabs.list', 'tabs.open', 'tabs.close', 'tabs.navigate', 'tabs.activate', 'tabs.reveal', 'debug.detach',
   'page.snapshot', 'page.query', 'page.eval', 'page.screenshot',
   'input.click', 'input.type', 'input.press', 'input.hover', 'input.scroll', 'input.select',
+  'page.wait', 'page.console', 'page.fetch', 'page.dialog', 'input.drag', 'input.upload', 'input.fill', 'input.check', 'input.paste',
 ]);
 const UNSUPPORTED = Object.freeze([
-  'page.wait', 'page.console', 'page.fetch', 'page.dialog',
   'net.start', 'net.stop', 'net.list', 'net.get', 'record.start', 'record.stop', 'record.mark',
-  'input.drag', 'input.upload', 'input.fill', 'input.check', 'input.paste',
   'downloads.list', 'downloads.wait',
 ]);
 const METHODS = Object.freeze([...SUPPORTED, ...UNSUPPORTED]);
@@ -33,10 +34,11 @@ const METHODS = Object.freeze([...SUPPORTED, ...UNSUPPORTED]);
 // sends the command and this app answers it itself: with its work, or with NOT_SUPPORTED_BY_APP and a clear message, not with "reload the extension".
 const WIRE_FEATURES = Object.freeze([
   'session.bind', 'open.record', 'open.window', 'record.frames', 'record.types', 'record.max_body', 'snapshot.filter', 'snapshot.diff', 'shot.zoom', 'shot.annotate',
-  'console.filter', 'input.keys', 'input.focused', 'click.expect', 'wait.idle_ignore',
+  'console.filter', 'input.keys', 'input.focused', 'click.expect', 'wait.idle_ignore', 'shot.region',
 ]);
 const SESSIONLESS = new Set(['tabs.list', 'tabs.reveal', 'debug.detach']);
-const PAGE_METHODS = new Set(['page.snapshot', 'page.query', 'page.eval', 'page.screenshot', 'input.click', 'input.type', 'input.press', 'input.hover', 'input.scroll', 'input.select']);
+const PAGE_METHODS = new Set(['page.snapshot', 'page.query', 'page.eval', 'page.screenshot', 'input.click', 'input.type', 'input.press', 'input.hover', 'input.scroll', 'input.select',
+  'page.wait', 'page.console', 'page.fetch', 'page.dialog', 'input.drag', 'input.upload', 'input.fill', 'input.check', 'input.paste']);
 const MODIFIERS = new Set(['Control', 'Meta', 'Shift', 'Alt']);
 
 class CommandError extends Error {
@@ -50,8 +52,8 @@ async function loadShared({ dirs = [path.join(__dirname, '..', 'shared'), path.j
   const dir = dirs.find(candidate => exists(path.join(candidate, 'risk.js')));
   if (!dir) throw new Error('lib/browser-shared is missing');
   const load = file => import(pathToFileURL(path.join(dir, file)).href);
-  const [risk, site, redact] = await Promise.all([load('risk.js'), load('site.js'), load('redact.js')]);
-  return { classify: risk.classify, INSPECTED: risk.INSPECTED, siteOf: site.siteOf, redact: redact.redact };
+  const [risk, site, redact, keys] = await Promise.all([load('risk.js'), load('site.js'), load('redact.js'), load('keys.js')]);
+  return { classify: risk.classify, INSPECTED: risk.INSPECTED, siteOf: site.siteOf, redact: redact.redact, typingSteps: keys.typingSteps };
 }
 
 // createCommands({ host, shared, approve, onActivity })
@@ -90,17 +92,20 @@ function createCommands({ host, shared, approve = async () => ({ allowed: false 
 
   const redacted = value => (shared && shared.redact ? shared.redact(value) : value);
 
-  async function guard(method, params, tab, session) {
+  async function guard(method, params, tab, session, context = {}) {
     if (!scriptable(tab.url)) fail('TAB_NOT_SCRIPTABLE', 'Only http and https pages can be driven');
-    const risky = method === 'page.eval' || (shared.INSPECTED || []).includes(method);
+    // An open dialog blocks the page's scripts: say so instead of waiting for them.
+    if (method !== 'page.dialog' && host.dialogOf && host.dialogOf(tab.id)) fail('ELEMENT_NOT_INTERACTABLE', 'A JavaScript dialog is open on this tab: look at it and answer it with page.dialog first');
+    const risky = ['page.eval', 'page.fetch'].includes(method) || (method === 'page.dialog' && params.action === 'accept') || (shared.INSPECTED || []).includes(method);
     if (!risky) return;
     let seen = null;
     if (shared.INSPECTED.includes(method)) {
-      const target = method === 'input.press' || (method === 'input.type' && params.focused === true) ? undefined : params.target;
-      seen = await host.page(tab.id, 'inspect', { target });
+      // A drag is judged on the drop target, a fill on its fields.
+      const target = method === 'input.press' || (method === 'input.type' && params.focused === true) ? undefined : method === 'input.drag' ? params.to : params.target;
+      seen = await host.page(tab.id, 'inspect', method === 'input.fill' ? { fields: params.fields } : { target });
       if (seen && seen.error) throw new CommandError(seen.error.code, seen.error.message);
     }
-    const risk = shared.classify(method, params, seen, { url: tab.url, ownOrigins: welcome.ownOrigins });
+    const risk = shared.classify(method, params, seen, { url: tab.url, ownOrigins: welcome.ownOrigins, ...context });
     if (!risk) return;
     const answer = await approve({ risk, method, tab: info(tab), session });
     if (!answer || answer.allowed !== true) fail('ACTION_DENIED', `This action asks the person first (${risk.kind}); T-Agent Browser has no question screen yet, so nothing was done`);
@@ -131,9 +136,12 @@ function createCommands({ host, shared, approve = async () => ({ allowed: false 
     'tabs.open': async (params, session) => {
       if (!scriptable(params.url)) fail('TAB_NOT_SCRIPTABLE', 'Use an HTTP or HTTPS page');
       for (const name of ['active', 'keep']) if (params[name] !== undefined && typeof params[name] !== 'boolean') fail('BAD_PARAMS', `${name} must be true or false`);
-      if (params.record !== undefined || params.window !== undefined) fail('NOT_SUPPORTED_BY_APP', 'Recording a page is not in T-Agent Browser yet');
-      const tab = await host.open(params.url, { active: params.active === true });
+      if (params.window !== undefined && !['front', 'back'].includes(params.window)) fail('BAD_PARAMS', 'window must be front or back');
+      if (params.record !== undefined) fail('NOT_SUPPORTED_BY_APP', 'Recording a page is not in T-Agent Browser yet');
+      const tab = await host.open(params.url, { active: params.active === true, ...(params.window ? { window: params.window } : {}) });
       owners.set(tab.id, keyOf(session));
+      // Collect the console from the start; a tab that cannot be attached now is tried again by the command that needs it.
+      if (host.watch) await Promise.resolve(host.watch(tab.id)).catch(() => {});
       last.set(keyOf(session), tab.id);
       return { tab: info(tab) };
     },
@@ -164,14 +172,20 @@ function createCommands({ host, shared, approve = async () => ({ allowed: false 
       if (!origin) fail('BAD_PARAMS', 'origin must be an http or https origin');
       return host.reveal(origin);
     },
-    'debug.detach': async () => ({ detached: false }),
+    'debug.detach': async (params, session) => {
+      const key = keyOf(session);
+      const ids = params.tab_id !== undefined ? [resolve(params, session).id] : [...owners].filter(([id, owner]) => owner === key && host.tab(id)).map(([id]) => id);
+      let detached = false;
+      for (const id of ids) detached = Boolean(host.detach && host.detach(id)) || detached;
+      return { detached };
+    },
     'page.snapshot': async (params, session) => {
       if (params.mode !== undefined && !['outline', 'text', 'html'].includes(params.mode)) fail('BAD_PARAMS', 'Unknown snapshot mode');
       if (params.filter !== undefined && params.filter !== 'interactive') fail('BAD_PARAMS', 'filter must be interactive');
-      if (params.diff) fail('NOT_SUPPORTED_BY_APP', 'snapshot --diff is not in T-Agent Browser yet');
+      if (params.diff !== undefined && typeof params.diff !== 'boolean') fail('BAD_PARAMS', 'diff must be true or false');
       const tab = resolve(params, session);
       await guard('page.snapshot', params, tab, session);
-      return pageCall(tab, 'snapshot', { mode: params.mode || 'outline', selector: params.selector || null, filter: params.filter || null, maxBytes: Number.isInteger(params.max_bytes) && params.max_bytes > 0 ? Math.min(params.max_bytes, 2_000_000) : 200_000 });
+      return pageCall(tab, 'snapshot', { mode: params.mode || 'outline', selector: params.selector || null, filter: params.filter || null, maxBytes: Number.isInteger(params.max_bytes) && params.max_bytes > 0 ? Math.min(params.max_bytes, 2_000_000) : 200_000, ...(params.diff === true ? { diff: true } : {}) });
     },
     'page.query': async (params, session) => {
       if (typeof params.selector !== 'string' || !params.selector) fail('BAD_PARAMS', 'selector is required');
@@ -190,21 +204,26 @@ function createCommands({ host, shared, approve = async () => ({ allowed: false 
       return { value: truncated ? text.slice(0, 1_048_576) : answer.value === undefined ? null : answer.value, type: answer.type, truncated };
     },
     'page.screenshot': async (params, session) => {
-      if (params.target !== undefined || params.zoom !== undefined || params.annotate) fail('NOT_SUPPORTED_BY_APP', 'A picture of one element, a zoom or marked refs is not in T-Agent Browser yet: take the whole viewport');
-      if (params.full_page) fail('NOT_SUPPORTED_BY_APP', 'A picture of the whole page is not in T-Agent Browser yet: take the viewport');
+      const throughCdp = screenshotParams(params, fail);
       const tab = resolve(params, session);
       await guard('page.screenshot', params, tab, session);
-      return host.screenshot(tab.id, {});
+      if (throughCdp) return screenshot({ host, pageCall, fail }, tab, params);
+      return { mime: 'image/png', ...await host.screenshot(tab.id, {}) };
     },
     'input.click': async (params, session) => {
-      if (params.expect_text !== undefined) fail('NOT_SUPPORTED_BY_APP', 'click --expect-text is not in T-Agent Browser yet');
+      const point = Number.isFinite(params.target?.x) && Number.isFinite(params.target?.y);
+      if (params.expect_text !== undefined && (typeof params.expect_text !== 'string' || !params.expect_text)) fail('BAD_PARAMS', 'expect_text is a non-empty string for a click');
+      if (params.expect_text !== undefined && !point) fail('BAD_PARAMS', 'expect_text goes with a click at x,y');
       if (params.button !== undefined && !['left', 'right', 'middle'].includes(params.button)) fail('BAD_PARAMS', 'Unknown mouse button');
       if (params.count !== undefined && (!Number.isInteger(params.count) || params.count < 1 || params.count > 3)) fail('BAD_PARAMS', 'count must be 1, 2, or 3');
       const modifiers = modifiersOf(params);
       const tab = resolve(params, session);
       await guard('input.click', params, tab, session);
       const where = await pageCall(tab, 'locate', params.target);
+      // A click at x,y says what is at that point right before it, and does nothing when expect_text is not found there.
+      const hit = point ? await pageCall(tab, 'hit', { x: where.x, y: where.y, expect: params.expect_text }) : null;
       await host.mouse(tab.id, { type: 'click', x: where.x, y: where.y, button: params.button || 'left', count: params.count || 1, modifiers });
+      if (hit && hit.tag) return { clicked: { ref: hit.ref, tag: hit.tag, name: hit.name, text: hit.text } };
       return where.tag ? { clicked: { ref: params.target && params.target.ref ? params.target.ref : null, tag: where.tag, name: where.name } } : { clicked: { ref: null, tag: null, name: null } };
     },
     'input.hover': async (params, session) => {
@@ -225,11 +244,12 @@ function createCommands({ host, shared, approve = async () => ({ allowed: false 
     'input.type': async (params, session) => {
       if (typeof params.text !== 'string') fail('BAD_PARAMS', 'text must be a string');
       if (params.focused === true && params.target) fail('BAD_PARAMS', 'focused takes no target');
-      if (params.keys === true) fail('NOT_SUPPORTED_BY_APP', 'type --keys is not in T-Agent Browser yet');
+      if (params.keys !== undefined && typeof params.keys !== 'boolean') fail('BAD_PARAMS', 'keys must be true or false');
       const tab = resolve(params, session);
       await guard('input.type', params, tab, session);
       await pageCall(tab, 'focus', { target: params.focused === true ? undefined : params.target, clear: params.clear === true });
-      if (params.text) await host.keys(tab.id, { text: params.text });
+      if (params.text && params.keys === true) await typeSteps(host, tab.id, shared.typingSteps(params.text));
+      else if (params.text) await host.keys(tab.id, { text: params.text });
       if (params.submit) await host.keys(tab.id, { key: 'Enter' });
       return {};
     },
@@ -248,6 +268,10 @@ function createCommands({ host, shared, approve = async () => ({ allowed: false 
       return pageCall(tab, 'select', { target: params.target, values: params.values });
     },
   };
+
+  // The methods of item 2.3 (cdp-page.js, cdp-input.js).
+  const context = { host, resolve, guard, pageCall, fail, redacted };
+  Object.assign(handlers, pageHandlers(context), inputHandlers(context));
 
   async function dispatch({ method, params = {}, session = null }) {
     if (!params || typeof params !== 'object' || Array.isArray(params)) fail('BAD_PARAMS', 'params must be an object');

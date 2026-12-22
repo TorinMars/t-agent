@@ -7,6 +7,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { call } = require('./bridge-page');
+const { createCdpHost } = require('./cdp-tabs');
 const { createBridge } = require('./bridge');
 const { createCommands, loadShared, METHODS, WIRE_FEATURES } = require('./bridge-commands');
 const { createTokenStore, resolveDataHome, readDataHomePreference, PairingError } = require('./pairing');
@@ -24,7 +25,7 @@ const BUTTONS = new Set(['left', 'right', 'middle']);
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 // The host of bridge-commands.js over the windows of window.js. `browser` is the window manager (createBrowser).
-function createTabHost({ browser, wait: pause = wait }) {
+function createTabHost({ browser, wait: pause = wait, showNative = true }) {
   const shellOf = id => browser.allShells().find(shell => shell.tabs.has(id)) || null;
   const describe = (shell, tab, activeId) => ({ id: tab.id, windowId: shell.id, url: tab.url, title: tab.title, active: tab.id === activeId });
   const contentsOf = id => { const shell = shellOf(id); return shell ? shell.tabs.contentsFor(id) : null; };
@@ -60,7 +61,17 @@ function createTabHost({ browser, wait: pause = wait }) {
       const tab = tabs.find(item => item.id === id);
       return tab ? describe(shell, tab, activeId) : null;
     },
-    async open(url, { active = false } = {}) {
+    async open(url, { active = false, window: place = null } = {}) {
+      // `window` front or back: a window of its own, focused or behind the person's.
+      if (place) {
+        const own = browser.openWindow({ startUrl: url, inactive: place === 'back' });
+        await new Promise(resolve => own.win.webContents.once('did-finish-load', resolve));
+        const [first] = own.tabs.list().tabs;
+        if (!first) throw Object.assign(new Error('This address cannot be opened in a tab'), { code: 'TAB_NOT_SCRIPTABLE' });
+        const contents = own.tabs.contentsFor(first.id);
+        if (contents) await loaded(contents);
+        return host.tab(first.id);
+      }
       let shell = browser.frontWindow();
       if (!shell) shell = browser.openWindow({});
       const tab = shell.tabs.create(url, { activate: active });
@@ -136,6 +147,7 @@ function createTabHost({ browser, wait: pause = wait }) {
       return { focused: true, tab_id: chosen.id };
     },
   };
+  Object.assign(host, createCdpHost({ need, show, showNative }));
   return host;
 }
 
@@ -151,7 +163,7 @@ function createBridgeHost({ electron, browser, userData, headless = false, env =
     preference = readDataHomePreference(run);
   }
   const dataHome = () => resolveDataHome({ env, preference });
-  const tabHost = createTabHost({ browser });
+  const tabHost = createTabHost({ browser, showNative: !headless });
 
   // The indicator: a tab is marked while a command works in it and a few seconds after.
   const lingering = new Map();

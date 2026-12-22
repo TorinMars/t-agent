@@ -16,17 +16,39 @@ const ACTIONS = Object.freeze([
   'back', 'forward', 'home', 'bookmarkThisPage', 'toggleBookmarksBar', 'openHistory', 'openDownloads', 'openBookmarks', 'openImport',
   'selectNextTab', 'selectPreviousTab', 'selectTab', 'selectLastTab', 'openExtensions', 'openPairing', 'help', 'makeDefaultBrowser',
   'siteSettings',
+  // Tabs and pages (tab-menus.js replaces these through `handlers`).
+  'savePage', 'viewSource', 'duplicateTab', 'pinTab', 'muteTab', 'reopenClosedEntry',
 ]);
 
 // Items that keep a second shortcut: Electron gives an item one accelerator, so the second one is a hidden twin (macOS runs a hidden item's
 // accelerator when acceleratorWorksWhenHidden is set).
 const twin = (id, accelerator, action, args) => ({ id, label: id, accelerator, action, ...(args ? { args } : {}), hidden: true });
 
+// Tabs and pages: Save Page As, View Source, Duplicate, Pin and Mute, and the closed tabs of the History menu. Added to the template below.
+function addTabItems(template, closedTabs) {
+  const menu = id => template.find(item => item.id === id).submenu;
+  const insert = (items, afterId, ...added) => { items.splice(items.findIndex(item => item.id === afterId) + 1, 0, ...added); };
+  insert(menu('file'), 'openLocation', { id: 'savePage', label: 'Save Page As\u2026', accelerator: 'CmdOrCtrl+S', action: 'savePage' });
+  insert(menu('view'), 'devTools', { id: 'viewSource', label: 'View Source', accelerator: 'Alt+CmdOrCtrl+U', action: 'viewSource' });
+  insert(menu('window'), 'selectLastTab',
+    { id: 'sepTabActions', type: 'separator' },
+    { id: 'duplicateTab', label: 'Duplicate Tab', action: 'duplicateTab' },
+    { id: 'pinTab', label: 'Pin or Unpin Tab', action: 'pinTab' },
+    { id: 'muteTab', label: 'Mute or Unmute Tab', action: 'muteTab' });
+  const closed = closedTabs.slice(0, 10).map((entry, back) => ({
+    id: `closedTab${back}`, label: String(entry.title || entry.url).slice(0, 60).replace(/&/g, '&&'), action: 'reopenClosedEntry', args: [back],
+  }));
+  menu('history').push({ id: 'sepClosed', type: 'separator' }, ...(closed.length
+    ? [{ id: 'recentlyClosed', label: 'Recently Closed', submenu: closed }]
+    : [{ id: 'recentlyClosed', label: 'No Recently Closed Tabs', action: 'reopenClosedEntry', enabled: false }]));
+  return template;
+}
+
 // The menu as data. Item fields: id (unique), label, accelerator, role | action (+ args), hidden, type: 'separator', submenu.
-function buildTemplate({ appName = 'T-Agent Browser' } = {}) {
+function buildTemplate({ appName = 'T-Agent Browser', closedTabs = [] } = {}) {
   const sep = id => ({ id, type: 'separator' });
   const tabByNumber = [1, 2, 3, 4, 5, 6, 7, 8].map(n => twin(`selectTab${n}`, `CmdOrCtrl+${n}`, 'selectTab', [n - 1]));
-  return [
+  return addTabItems([
     {
       id: 'app', label: appName, submenu: [
         { id: 'about', label: `About ${appName}`, role: 'about' },
@@ -140,7 +162,7 @@ function buildTemplate({ appName = 'T-Agent Browser' } = {}) {
         { id: 'helpPlaceholder', label: `${appName} Help`, action: 'help' }, // a placeholder until there is a help page
       ],
     },
-  ];
+  ], closedTabs);
 }
 
 // Every item of the template, submenus flattened, in order.
@@ -247,6 +269,12 @@ function createDispatcher({ current, zoom, openWindow = () => {}, handlers = {} 
     siteSettings: () => {}, // replaced by the site host (site-host.js) through `handlers`
     openPairing: () => {}, // replaced by the bridge host (bridge-host.js, item 2.2) through `handlers`
     help: () => {}, // a placeholder until there is a help page
+    savePage: () => {}, // these six are replaced by tab-menus.js through `handlers`
+    viewSource: () => {},
+    duplicateTab: () => {},
+    pinTab: () => {},
+    muteTab: () => {},
+    reopenClosedEntry: () => {},
     makeDefaultBrowser: () => {}, // replaced in index.js (item 1.6, default-browser.js) through `handlers`
   };
   Object.assign(table, handlers);
@@ -292,6 +320,7 @@ function toElectronItems(items, dispatch) {
   return items.map(item => {
     if (item.type === 'separator') return { type: 'separator', id: item.id };
     const out = { id: item.id, label: item.label };
+    if (item.enabled === false) out.enabled = false;
     if (item.role) out.role = item.role;
     if (item.accelerator) out.accelerator = item.accelerator;
     if (item.hidden) { out.visible = false; out.acceleratorWorksWhenHidden = true; }
@@ -302,9 +331,9 @@ function toElectronItems(items, dispatch) {
 }
 
 // The Electron part: builds and sets the application menu. `dispatcher` is createDispatcher(...).
-function installMenu(dispatcher, { appName } = {}) {
+function installMenu(dispatcher, { appName, closedTabs } = {}) {
   const { Menu } = require('electron');
-  const menu = Menu.buildFromTemplate(toElectronItems(buildTemplate({ appName }), dispatcher.dispatch));
+  const menu = Menu.buildFromTemplate(toElectronItems(buildTemplate({ appName, closedTabs }), dispatcher.dispatch));
   Menu.setApplicationMenu(menu);
   return menu;
 }

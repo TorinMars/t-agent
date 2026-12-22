@@ -285,6 +285,9 @@ function createBridgeHost({ electron, browser, userData, headless = false, env =
     return pairingWindow;
   }
 
+  // Whether an agent session holds a tab (its input is kept off the page, or its own input is arriving): the menus of tab-menus.js and context-menu.js ask.
+  const holds = (tabId, contents) => Boolean(commands?.control.covered(tabId)) || Boolean(contents && marks.busy(contents));
+
   // What the site rules need to know about a tab (site-host.js): a session holds it (and the person did not take it over), and its cover is up.
   function agentState(contents) {
     const id = tabHost.tabIdOf(contents);
@@ -300,7 +303,7 @@ function createBridgeHost({ electron, browser, userData, headless = false, env =
     if (id !== null) commands?.control.note(id, sentence);
   }
 
-  return { enabled, start, stop, agentState, agentNote, bookmarksChanged: () => { if (sync) sync.changed(); }, state: publicState, openPairing, menuHandlers: { openPairing: () => { openPairing(); } }, tabHost, CHANNELS };
+  return { holds, enabled, start, stop, agentState, agentNote, bookmarksChanged: () => { if (sync) sync.changed(); }, state: publicState, openPairing, menuHandlers: { openPairing: () => { openPairing(); } }, tabHost, CHANNELS };
 }
 
 module.exports = { createTabHost, createBridgeHost, CHANNELS, SCRIPT_WORLD, INDICATOR_LINGER_MS };

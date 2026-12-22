@@ -15,7 +15,7 @@ The profile session's request and check handlers go through `permissions.js`: th
 | Electron permission | Web page | While a session holds the tab |
 | --- | --- | --- |
 | `fullscreen`, `pointerLock` | Always | Refused while the cover is up (a recording has no cover) |
-| `clipboard-sanitized-write` (writing on a user gesture) | Always | Always |
+| `clipboard-sanitized-write` (writing on a user gesture; without one Chromium asks for `clipboard-read`, so the person is asked) | Always | Always |
 | `persistent-storage`, `background-sync`, `screen-wake-lock`, `mediaKeySystem`, `sensors`, `midi` (without sysex) | Always | Always |
 | `media` (camera, microphone), `geolocation`, `geolocation-approximate`, `notifications`, `clipboard-read`, `midiSysex` | Ask | Never, also not a saved Always allow |
 | `local-network`, `local-network-access`, `loopback-network` | Ask (one kind, "devices on the local network"; Chrome asks too) | Never |
@@ -44,7 +44,7 @@ The `login` event (basic and proxy authentication) opens a small window of the a
 
 ### Unsaved changes
 
-`beforeunload` shows "Leave site? Changes you made may not be saved." with Stay (default) and Leave, for navigation, reload, closing a tab and closing a window. A close the person makes is asked also while a session holds the tab; anything else then stays. A close by a session or an extension does not ask. To close a window the app looks (through the debugger protocol) for tabs whose main frame has a listener and asks for those only; one Stay keeps the window. Quitting the app does not ask.
+`beforeunload` shows "Leave site? Changes you made may not be saved." with Stay (default) and Leave, for navigation, reload, closing a tab and closing a window. A close the person makes is asked also while a session holds the tab; anything else then stays. A close by a session or an extension does not ask. To close a window the app looks (through the debugger protocol) for tabs whose main frame has a listener and asks for those only; one Stay keeps the window. A tab closed by the person therefore goes a moment after the call, not within it; a page that does not answer at all is closed after 3 seconds. Quitting the app does not ask.
 
 ### Clearing browsing data
 

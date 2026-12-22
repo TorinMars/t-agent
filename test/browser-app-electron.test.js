@@ -96,7 +96,7 @@ test('T-Agent Browser skeleton: tabs, navigation, window.open policy, process mo
     });
 
     await t.test('the UI window exposes only its own groups of window.tagentBrowser, with no Node', async () => {
-      assert.deepEqual((await ui.evaluate(() => Object.keys(window.tagentBrowser))).sort(), ['bookmarks', 'chrome', 'data', 'downloads', 'extensions', 'gate', 'history', 'importChrome', 'page', 'tabs']);
+      assert.deepEqual((await ui.evaluate(() => Object.keys(window.tagentBrowser))).sort(), ['bookmarks', 'chrome', 'data', 'downloads', 'extensions', 'gate', 'history', 'importChrome', 'menus', 'page', 'tabs']);
       assert.deepEqual(await ui.evaluate(() => Object.keys(window.tagentBrowser.extensions).sort()),
         ['actionClick', 'actions', 'checkUpdates', 'installFile', 'loadUnpacked', 'on', 'openManager', 'openStore', 'remove', 'reviewUpdate', 'setEnabled', 'setSupport', 'state', 'storeInstall', 'storePage']);
       assert.deepEqual(await ui.evaluate(() => Object.keys(window.tagentBrowser.page).sort()), ['find', 'on', 'resetZoom', 'stopFind', 'zoom']);
@@ -213,6 +213,8 @@ test('T-Agent Browser skeleton: tabs, navigation, window.open policy, process mo
     });
 
     await t.test('permission requests of a page are denied', async () => {
+      // The question is a native dialog (site-host.js): answered with Block here.
+      await app.evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 0, checkboxChecked: false }); });
       const answer = await inContents(`${base}/a.html`, `new Promise(resolve => navigator.geolocation.getCurrentPosition(
         () => resolve('granted'), error => resolve('denied:' + error.code)))`);
       assert.equal(answer, 'denied:1');
@@ -269,7 +271,8 @@ test('T-Agent Browser tabs and windows: reorder, a tab to a new window and betwe
   const windows = async () => {
     const out = [];
     for (const ui of await uiIds()) {
-      const state = await call(ui, 'window.tagentBrowser.tabs.list()');
+      // (A window may go between the listing and the question: a close of the person's own finishes a moment after the call.)
+      const state = await call(ui, 'window.tagentBrowser.tabs.list()').catch(() => null);
       if (state) out.push({ ui, ...state });
     }
     return out.sort((a, b) => a.windowId - b.windowId);
@@ -868,6 +871,8 @@ test('Extension support (item E.1): the test extension runs in the real tab and 
       assert.equal(await popupContents("window.copyHere('from the extension page')"), 'copied');
       assert.equal(await readClipboard(), 'from the extension page');
       await writeClipboard('untouched');
+      // Without a click Chromium asks to read the clipboard, which the person is asked about: answered with Block.
+      await app.evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 0, checkboxChecked: false }); });
       const attempt = await tabContentsRun(`${base}/a.html`, "navigator.clipboard.writeText('from a web page').then(() => 'copied', e => 'denied: ' + e.name)");
       assert.match(attempt, /^denied: /, 'a web page keeps its denied permission');
       assert.equal(await readClipboard(), 'untouched');
@@ -1025,7 +1030,7 @@ test('Bookmarks, history and downloads (item 1.5): the star, the pages of the br
       assert.ok(opened);
       const state = await until(list, s => s.tabs.length === 2 && s.tabs[1].url === 'tagent-browser://history/' && s.tabs[1].title === 'History', 'the History page');
       const keys = await inContents('tagent-browser://history/', 'Object.keys(window.tagentBrowser).sort().join(",")');
-      assert.equal(keys, 'bookmarks,data,downloads,history,importChrome,settings');
+      assert.equal(keys, 'bookmarks,clearData,data,downloads,history,importChrome,settings');
       assert.equal(await inContents('tagent-browser://history/', '[typeof require, typeof process, typeof ipcRenderer].join(",")'), 'undefined,undefined,undefined');
       await until(() => inContents('tagent-browser://history/', 'document.querySelectorAll(".visit").length'), n => n >= 2, 'the visits drawn');
       // A web page has no bridge, and a link or script on it cannot open an internal page.

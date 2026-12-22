@@ -42,6 +42,8 @@ function createBrowser({ session, userDataDir, headless = false, saveDelayMs = 4
   const closedTabs = new ClosedTabStack();
   // The extension host (item E.1) hears about every tab's web contents through this; null while extension support is off.
   let tabObserver = null;
+  let pageMenu = null; // context-menu.js: (tabId, contents, params) of a right click in a tab's page
+  let closedListener = () => {}; // menu.js rebuilds the History menu when the closed-tab stack changes
   const tabListeners = new Set(); // item 2.5: the gate hears about tabs that close, move or come to the front
   const observer = { added: (contents, win) => { if (tabObserver) tabObserver.added(contents, win); }, activated: contents => { if (tabObserver) tabObserver.activated(contents); } };
 
@@ -123,8 +125,9 @@ function createBrowser({ session, userDataDir, headless = false, saveDelayMs = 4
       emit,
       allocateId,
       windowId,
-      onTabClosed: entry => closedTabs.push(entry),
+      onTabClosed: entry => { closedTabs.push(entry); closedListener(); },
       observer,
+      pageMenu: (id, contents, params) => { if (pageMenu) pageMenu(id, contents, params); },
       searchUrl,
       onEmpty: () => { if (!win.isDestroyed()) win.close(); },
     });
@@ -146,14 +149,14 @@ function createBrowser({ session, userDataDir, headless = false, saveDelayMs = 4
     win.on('leave-full-screen', () => tellWindowButtons(false));
     // The tabs of a window that is closed go on the closed-tab stack.
     // (A close held back to ask about unsaved changes, site-host.js, is not a close yet.)
-    win.on('close', event => { if (!event.defaultPrevented) for (const entry of tabs.closedEntries()) closedTabs.push(entry); });
+    win.on('close', event => { if (event.defaultPrevented) return; for (const entry of tabs.closedEntries()) closedTabs.push(entry); closedListener(); });
     win.on('closed', () => { shells.delete(uiId); tabs.destroy(); saver.schedule(); });
     win.webContents.once('did-finish-load', () => {
       if (adopt) {
         tabs.adopt(adopt, { activate: true });
       } else if (restore && restore.tabs.length) {
         // The active tab first (so no other tab takes over by being first), then the others at their places; only the active page loads.
-        const open = (tab, index, active) => tabs.create(tab.url, { title: tab.title, index, lazy: !active, activate: active });
+        const open = (tab, index, active) => tabs.create(tab.url, { title: tab.title, index, lazy: !active, activate: active, pinned: tab.pinned === true });
         open(restore.tabs[restore.activeIndex], restore.activeIndex, true);
         restore.tabs.forEach((tab, index) => { if (index !== restore.activeIndex) open(tab, index, false); });
         if (startUrl) tabs.create(startUrl);
@@ -194,18 +197,20 @@ function createBrowser({ session, userDataDir, headless = false, saveDelayMs = 4
 
   // Cmd+Shift+T: the newest closed tab comes back in its old window at its old place when that window is still open, else in the window
   // in front (at the end), else in a new window. Returns the new tab's snapshot, or null when nothing was closed.
-  function reopenClosed() {
-    const entry = closedTabs.pop();
+  // `back` picks an older entry (0 = the newest), for the History menu's list of closed tabs.
+  function reopenClosed(back = 0) {
+    const [entry] = back > 0 && back < closedTabs.entries.length ? closedTabs.entries.splice(closedTabs.entries.length - 1 - back, 1) : [closedTabs.pop()];
     if (!entry) return null;
+    closedListener();
     const open = orderedShells();
     const front = focusedShell();
     const target = resolveReopen(entry, { windowIds: open.map(shell => shell.id), focusedId: front ? front.id : null });
     if (target.windowId === null) {
-      openWindow({ restore: { tabs: [{ url: entry.url, title: entry.title }], activeIndex: 0 } });
+      openWindow({ restore: { tabs: [{ url: entry.url, title: entry.title, pinned: entry.pinned }], activeIndex: 0 } });
       return { url: entry.url, title: entry.title };
     }
     const shell = shellById(target.windowId);
-    return shell.tabs.create(entry.url, { index: target.index, activate: true });
+    return shell.tabs.create(entry.url, { index: target.index, activate: true, pinned: entry.pinned === true });
   }
 
   // Moves a tab of `from` into another open window.
@@ -293,6 +298,11 @@ function createBrowser({ session, userDataDir, headless = false, saveDelayMs = 4
     openWindow,
     restoreSession,
     reopenClosed,
+    // Menus (context-menu.js, tab-menus.js): the right click of a page, "Move Tab to New Window", and the closed tabs, newest first.
+    setPageMenu: listener => { pageMenu = listener; },
+    detachTab: (shell, id) => detach(shell, id, null),
+    closedList: (limit = 10) => closedTabs.entries.slice(-limit).reverse().map(entry => ({ ...entry })),
+    onClosedChange: listener => { closedListener = listener; },
     toggleBookmarksBar,
     setBookmarksBar,
     onBookmarksBarChange: listener => { bookmarksBarListener = typeof listener === 'function' ? listener : () => {}; },

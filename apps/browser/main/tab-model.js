@@ -35,6 +35,14 @@ function tabMayLoad(value) {
 const INTERNAL_NAMES = Object.freeze(['downloads', 'history', 'bookmarks', 'import', 'settings', 'extensions', 'site-settings']);
 const INTERNAL_PAGE = new RegExp(`^tagent-browser://(${INTERNAL_NAMES.join('|')})/?(?:[?#][^\\s]*)?$`, 'i');
 
+// "View page source": the one view-source: address a tab may hold, of an http(s) page. Only the menu items make such a tab (tabs.js,
+// create({ viewSource: true })); tabMayLoad() and the address field refuse it, so a page, a script or the bridge never reaches it.
+function viewSourceUrl(value) {
+  const text = String(value ?? '').replace(/^view-source:/i, '');
+  return text !== ABOUT_BLANK && isAllowedUrl(text) ? `view-source:${text}` : null;
+}
+const isViewSourceUrl = value => /^view-source:/i.test(String(value ?? '')) && viewSourceUrl(value) !== null;
+
 // The name of the internal page an address opens (one of INTERNAL_NAMES), or null.
 function internalPageName(value) {
   const match = INTERNAL_PAGE.exec(String(value ?? ''));
@@ -124,10 +132,10 @@ function windowOpenDecision({ url, features, disposition } = {}) {
   return 'popup';
 }
 
-const TAB_FIELDS = ['url', 'title', 'loading', 'favicon', 'canGoBack', 'canGoForward', 'certificateError'];
+const TAB_FIELDS = ['url', 'title', 'loading', 'favicon', 'canGoBack', 'canGoForward', 'pinned', 'muted', 'audible', 'certificateError'];
 
 function newTab(id, props) {
-  const tab = { id, url: ABOUT_BLANK, title: '', loading: false, favicon: null, canGoBack: false, canGoForward: false };
+  const tab = { id, url: ABOUT_BLANK, title: '', loading: false, favicon: null, canGoBack: false, canGoForward: false, pinned: false, muted: false, audible: false };
   for (const field of TAB_FIELDS) if (props && field in props) tab[field] = props[field];
   return tab;
 }
@@ -146,6 +154,25 @@ class TabList {
 
   has(id) { return this.indexOf(id) >= 0; }
 
+  // Pinned tabs are always the first ones of the list: every place a tab is put at is kept inside its own part.
+  pinnedCount() { return this.tabs.filter(tab => tab.pinned).length; }
+
+  clampPlace(tab, place) {
+    const pinned = this.pinnedCount(); // `tab` is not in the list at this moment
+    return tab.pinned ? Math.max(0, Math.min(pinned, place)) : Math.max(pinned, Math.min(this.tabs.length, place));
+  }
+
+  // Pins (to the end of the pinned tabs) or unpins (to the start of the others). Returns the new place, or -1 for an unknown id.
+  setPinned(id, pinned) {
+    const from = this.indexOf(id);
+    if (from < 0) return -1;
+    const [tab] = this.tabs.splice(from, 1);
+    tab.pinned = pinned === true;
+    const place = this.pinnedCount();
+    this.tabs.splice(place, 0, tab);
+    return place;
+  }
+
   get(id) {
     const tab = this.tabs[this.indexOf(id)];
     return tab ? { ...tab } : null;
@@ -159,6 +186,7 @@ class TabList {
     const after = afterId == null ? -1 : this.indexOf(afterId);
     let place = after >= 0 ? after + 1 : this.tabs.length;
     if (Number.isInteger(index)) place = Math.max(0, Math.min(this.tabs.length, index));
+    place = this.clampPlace(tab, place);
     this.tabs.splice(place, 0, tab);
     if (activate || this.activeId === null) this.activeId = tab.id;
     return { ...tab };
@@ -168,7 +196,7 @@ class TabList {
   insert(record, index = null, { activate = true } = {}) {
     if (!record || !Number.isInteger(record.id) || this.has(record.id)) return -1;
     const tab = newTab(record.id, record);
-    const place = Number.isInteger(index) ? Math.max(0, Math.min(this.tabs.length, index)) : this.tabs.length;
+    const place = this.clampPlace(tab, Number.isInteger(index) ? index : this.tabs.length);
     this.tabs.splice(place, 0, tab);
     if (activate || this.activeId === null) this.activeId = tab.id;
     return place;
@@ -198,8 +226,8 @@ class TabList {
   move(id, toIndex) {
     const from = this.indexOf(id);
     if (from < 0) return -1;
-    const to = Math.max(0, Math.min(this.tabs.length - 1, Math.trunc(Number(toIndex)) || 0));
     const [tab] = this.tabs.splice(from, 1);
+    const to = this.clampPlace(tab, Math.max(0, Math.trunc(Number(toIndex)) || 0));
     this.tabs.splice(to, 0, tab);
     return to;
   }
@@ -228,4 +256,4 @@ function historyDirection(input) {
   return null;
 }
 
-module.exports = { INTERNAL_NAMES, internalPageName, isInternalPage, internalPageUrl, EXTENSION_PAGE, tabMayLoad, historyDirection, DEFAULT_SEARCH_URL, ABOUT_BLANK, isAllowedUrl, normalizeInput, windowOpenDecision, TabList };
+module.exports = { viewSourceUrl, isViewSourceUrl, INTERNAL_NAMES, internalPageName, isInternalPage, internalPageUrl, EXTENSION_PAGE, tabMayLoad, historyDirection, DEFAULT_SEARCH_URL, ABOUT_BLANK, isAllowedUrl, normalizeInput, windowOpenDecision, TabList };

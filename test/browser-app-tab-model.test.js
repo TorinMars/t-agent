@@ -103,7 +103,7 @@ test('the tab list: closing the active tab activates the right neighbour, else t
   assert.equal(list.activeId, 1);
   list.activate(2);
   assert.deepEqual(list.close(2), {
-    closed: { id: 2, url: 'https://t1.com/', title: '', loading: false, favicon: null, canGoBack: false, canGoForward: false },
+    closed: { id: 2, url: 'https://t1.com/', title: '', loading: false, favicon: null, canGoBack: false, canGoForward: false, pinned: false, muted: false, audible: false },
     index: 1, activeId: 3, activeChanged: true,
   });
   assert.deepEqual(list.snapshot().tabs.map(tab => tab.id), [1, 3, 4]);
@@ -150,7 +150,7 @@ test('the IPC surface: preload.js repeats exactly the channels and events of ipc
   assert.ok(preload.includes(`'${EVENT_CHANNEL}'`));
   const names = /const EVENT_NAMES = \[([^\]]*)\]/.exec(preload)[1].split(',').map(part => part.trim().replace(/'/g, ''));
   assert.deepEqual(names.sort(), Object.values(EVENTS).sort());
-  assert.deepEqual(Object.keys(EVENTS).sort(), ['activated', 'agent', 'closed', 'created', 'favicon', 'loading', 'moved', 'security', 'title', 'url'].sort());
+  assert.deepEqual(Object.keys(EVENTS).sort(), ['activated', 'agent', 'closed', 'created', 'favicon', 'flags', 'loading', 'moved', 'security', 'title', 'url']);
   assert.equal((preload.match(/exposeInMainWorld/g) || []).length, 1, 'one exposed object');
   assert.ok(!/exposeInMainWorld\([^)]*ipcRenderer\s*[,)]/.test(preload.replace(/\n/g, ' ')));
   // The main process handles every request channel.
@@ -160,6 +160,12 @@ test('the IPC surface: preload.js repeats exactly the channels and events of ipc
   const commandNames = /const COMMAND_NAMES = \[([^\]]*)\]/.exec(preload)[1].split(',').map(part => part.trim().replace(/'/g, ''));
   assert.deepEqual(commandNames.sort(), Object.values(COMMANDS).sort());
   assert.ok(windowSource.includes('CHROME_CHANNELS.state'));
+  const { MENU_CHANNELS } = require('../apps/browser/main/ipc-surface');
+  const menuSources = read('tab-menus.js') + read('bookmark-menus.js');
+  for (const [key, channel] of Object.entries(MENU_CHANNELS)) {
+    assert.ok(preload.includes(`'${channel}'`), `preload.js lacks ${channel}`);
+    assert.ok(menuSources.includes(`MENU_CHANNELS.${key}`), `no menu file handles ${key}`);
+  }
   for (const key of Object.keys(CHANNELS)) assert.ok(windowSource.includes(`CHANNELS.${key}`), `window.js does not handle ${key}`);
 });
 

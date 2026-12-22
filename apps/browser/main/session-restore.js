@@ -26,6 +26,7 @@ function closedEntry(input) {
     title: typeof input.title === 'string' ? input.title.slice(0, MAX_TITLE_LENGTH) : '',
     windowId: Number.isInteger(input.windowId) ? input.windowId : null,
     index: Number.isInteger(input.index) && input.index >= 0 ? input.index : null,
+    ...(input.pinned === true ? { pinned: true } : {}),
   };
 }
 
@@ -72,7 +73,7 @@ function cleanBounds(bounds) {
 
 function cleanTab(tab) {
   if (!tab || typeof tab.url !== 'string' || tab.url.length > MAX_URL_LENGTH || !(isAllowedUrl(tab.url) || isInternalPage(tab.url))) return null;
-  return { url: tab.url, title: typeof tab.title === 'string' ? tab.title.slice(0, MAX_TITLE_LENGTH) : '' };
+  return { url: tab.url, title: typeof tab.title === 'string' ? tab.title.slice(0, MAX_TITLE_LENGTH) : '', ...(tab.pinned === true ? { pinned: true } : {}) };
 }
 
 function cleanWindow(entry) {

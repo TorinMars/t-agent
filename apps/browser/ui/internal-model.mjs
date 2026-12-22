@@ -1,7 +1,12 @@
 // The pure logic of the browser's own pages (item 1.5: downloads, history, bookmarks): sizes, the status line of a download, the day groups of the
 // history and the folder list of the bookmark manager. No React, no DOM; tested by test/browser-app-ui.test.js.
 
-export const INTERNAL_PAGES = Object.freeze(['downloads', 'history', 'bookmarks', 'import', 'settings', 'extensions']);
+import downloadTypes from '../main/download-types.js';
+
+const { mayOpen } = downloadTypes;
+const baseName = file => String(file).split('/').pop();
+
+export const INTERNAL_PAGES = Object.freeze(['downloads', 'history', 'bookmarks', 'import', 'settings', 'extensions', 'newtab']);
 
 // The page a tagent-browser:// address shows: its host name.
 export const pageOfLocation = hostname => (INTERNAL_PAGES.includes(String(hostname || '').toLowerCase()) ? String(hostname).toLowerCase() : 'downloads');
@@ -43,7 +48,7 @@ export function letterOf(title, url) {
 export function statusOf(entry) {
   if (entry.state === 'completed') return entry.missing ? { kind: 'missing' } : { kind: 'completed', size: formatBytes(entry.totalBytes || entry.receivedBytes) };
   if (entry.state === 'cancelled') return { kind: 'cancelled' };
-  if (entry.state === 'interrupted') return { kind: 'interrupted' };
+  if (entry.state === 'interrupted') return { kind: entry.restarted ? 'restarted' : 'interrupted' };
   const percent = percentOf(entry);
   return { kind: entry.state === 'paused' ? 'paused' : 'progressing', received: formatBytes(entry.receivedBytes), total: entry.totalBytes ? formatBytes(entry.totalBytes) : '', percent };
 }
@@ -52,7 +57,7 @@ export function statusOf(entry) {
 export function actionsOf(entry) {
   if (entry.state === 'progressing') return ['pause', 'cancel'];
   if (entry.state === 'paused') return ['resume', 'cancel'];
-  if (entry.state === 'completed' && !entry.missing) return ['show', 'remove'];
+  if (entry.state === 'completed' && !entry.missing) return mayOpen(baseName(entry.path || entry.filename)) ? ['open', 'show', 'remove'] : ['show', 'remove'];
   return ['retry', 'remove'];
 }
 

@@ -74,7 +74,7 @@ item (`acceleratorWorksWhenHidden`).
 | File | New Tab (Cmd+T), New Window (Cmd+N), Reopen Closed Tab (Cmd+Shift+T), Open Location (Cmd+L), Close Tab (Cmd+W), Close Window (Cmd+Shift+W), Print (Cmd+P) |
 | Edit | Undo, Redo, Cut, Copy, Paste, Paste and Match Style, Delete, Select All (roles); Find (Cmd+F), Find Next (Cmd+G), Find Previous (Cmd+Shift+G); Speech (roles). macOS adds Start Dictation and Emoji & Symbols itself |
 | View | Reload (Cmd+R), Force Reload (Cmd+Shift+R), Stop (Cmd+.), Actual Size (Cmd+0), Zoom In (Cmd+= and Cmd+Plus), Zoom Out (Cmd+-), Enter Full Screen (Ctrl+Cmd+F, role `togglefullscreen`), Developer Tools (Alt+Cmd+I, the page's, detached) |
-| History | Back (Cmd+[), Forward (Cmd+]), Home (Cmd+Shift+H, a placeholder: loads about:blank), Show Full History (Cmd+Y) |
+| History | Back (Cmd+[), Forward (Cmd+]), Home (Cmd+Shift+H, the New Tab page), Show Full History (Cmd+Y) |
 | Bookmarks | Bookmark This Page (Cmd+D), Bookmark Manager (Alt+Cmd+B), Show Bookmarks Bar (Cmd+Shift+B) (item 1.5, [browser-app-data.md](browser-app-data.md)) |
 | Window | Minimize, Zoom, Select Next Tab (Ctrl+Tab, Alt+Cmd+Right), Select Previous Tab (Ctrl+Shift+Tab, Alt+Cmd+Left), Cmd+1..8 the first eight tabs, Cmd+9 the last tab, Downloads (Cmd+Shift+J), Extensions, Bring All to Front |
 | Help | a placeholder item |
@@ -130,7 +130,7 @@ Built: the browser's own page is now React + MUI 9 in the project's shared dark 
 - **Toolbar.** Back, Forward, Reload (Stop while the tab loads), a thin progress line under the toolbar while loading, the zoom indicator (a chip with the level, shown only when it is not 100 %; pressing it is Actual Size), a bookmark star (item 1.5: filled when the page is bookmarked, see [browser-app-data.md](browser-app-data.md)), the find bar (`#find`, in the toolbar for the same reason as before) and one button per extension action with its badge (`#actions`).
 - **Bookmarks bar (Cmd+Shift+B).** The menu's new Bookmarks > Show Bookmarks Bar item calls `toggleBookmarksBar` of the window manager, which flips one profile-wide flag (item 1.5 keeps it in `browser-settings.json`), moves every window's tab area (`tabs.setTopInset`) and tells each UI. The bar shows the hint "Bookmarks you add are shown here". If the preload ever offers `window.tagentBrowser.bookmarks.list()` (resolving to `[{ id, title, url }]`; the name is provisional and item 1.5 decides it), the entries are drawn and open in the tab in front.
 - **IPC changes (all documented in `ipc-surface.js`, repeated in `preload.js`, checked by `test/browser-app-tab-model.test.js`).** Requests: `tabs:stop` (`tabs.stop(id)`), `page:zoom` (`page.zoom()`, the active tab's level in percent), `page:reset-zoom` (`page.resetZoom()`), `chrome:state` (`chrome.state()`, `{ bookmarksBar }`). Commands to the UI (`page.on`): `zoom { percent }` (after a zoom menu action and after a navigation of the active tab) and `bookmarksBar { visible }`. The menu has the new action `toggleBookmarksBar`.
-- **Language.** The UI loads the page's `i18n.js` and the dictionary `i18n-zh-ui.js` (the new texts are there); it shows Chinese when `ta-lang` is `zh` in its storage. Asking the engine for the language is Phase 2.
+- **Language.** See "Language" below.
 - **Tests.** `scripts/test-browser-ui-browser.cjs` (area `browser-app-ui`) drives the bundled UI in Chromium with a fake `window.tagentBrowser`: freshness of `dist/`, tabs (select, close, middle click, new, reorder by drag, moved), the address field, the locks, Back/Forward/Reload/Stop, Cmd+Left, zoom, the bookmarks bar, find, the extension button and badge, Chinese texts, the 40px bands. `test/browser-app-ui.test.js` covers `model.mjs`. `test/browser-app-electron.test.js` now finds the UI window by `ui/dist/index.html` (not run here: no Electron binary on this machine).
 - **Not done / not checked.** The real Electron window (a person at the machine: the look inside the macOS window, a real drag between windows, Cmd+Shift+B), the lock's popover, the React Extensions page, private windows.
 
@@ -159,6 +159,22 @@ All menus are native (`Menu.popup`), because an HTML menu cannot be drawn over a
 - **Sound.** A tab that plays sound has a speaker icon, a muted tab a crossed one (`audio-state-changed`, `setAudioMuted`); a click on it mutes or unmutes that tab (per tab, not per site; not kept across a restart).
 - **Many tabs.** Unpinned tabs shrink to 40px (the active one to 96px) and then scroll sideways with the wheel or trackpad; the active tab is brought into view; the list button appears while they scroll.
 - **Not built.** Menu items of extensions (their place is `extensionItems` in `context-menu.js`), a menu in popup windows, muting a whole site, and dragging a tab onto another window's strip (the empty strip of the other window is a window drag region, which gets no drag events, and a drag between windows cannot be tested here; Move Tab to New Window covers leaving).
+
+## Language
+
+The Settings page's Language (`language`: System, English, Chinese). System follows `app.getLocale()`: Chinese for `zh*`. `main/i18n.js` holds the language of the run; `t(text)` translates what the main process shows (menu bar, native menus, dialogs, notifications) with the dictionary the pages load (`ui/dist/i18n.js`, read in a bare `vm` context), and `onLanguageChange(listener)` rebuilds the menu bar. Every preload of our pages (UI, internal pages, gate overlay, confirmation window) asks `i18n:language` and stores it as `ta-lang` before the page's scripts run; a change reloads those pages, so it needs no restart. The pairing window stays English.
+
+## Trackpad
+
+- **Pinch zoom**: `setVisualZoomLevelLimits(1, 3)` on every page of the profile (`gestures.js`, after each load).
+- **Two-finger swipe** for Back and Forward: Electron 45 has no event for it on macOS (`BrowserWindow`'s `swipe` is the three-finger setting only), so `swipe-preload.js`, a session preload in the isolated world, watches trusted `wheel` events of the top document. A run of events (ended by 150 ms of quiet) is a swipe when it is mostly sideways, at its start nothing under the pointer can scroll that way, the page did not `preventDefault` it, and it reaches 220 px; reversing before the end cancels it. A round arrow at the window's edge follows (`transform` and `opacity`). The main process navigates only for the tab in front, never one an agent session works in, and only while macOS's "Swipe between pages" is on. Limits: no swipe with the pointer over a frame; the end of the gesture is judged by quiet, so momentum delays it a little.
+
+## Keyboard, windows and the toolbar
+
+- Cmd+L and Cmd+F give the UI page the keyboard before they send their command (`windowFacade.send`), and a new empty tab leaves it there.
+- Shift+click on a link (a `new-window` disposition without features) opens a browser window (`windowOpenDecision` answers `window`).
+- Home (Cmd+Shift+H) loads the New Tab page.
+- The toolbar's suggestions, completion, menus, lock and download button: "The chrome UI parts" and "Downloads" in browser-app-data.md.
 
 ## Title bar
 

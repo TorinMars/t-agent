@@ -18,6 +18,7 @@ export function statusText(entry) {
     case 'completed': return status.size;
     case 'cancelled': return 'Cancelled';
     case 'interrupted': return 'Interrupted';
+    case 'restarted': return 'Interrupted when the browser quit. It cannot be resumed.';
     case 'missing': return 'File moved or deleted';
     case 'paused': return status.total ? `Paused, ${status.received} of ${status.total}` : `Paused, ${status.received}`;
     default: return status.total ? `${status.received} of ${status.total} (${status.percent}%)` : status.received;
@@ -28,6 +29,7 @@ const BUTTONS = {
   pause: { icon: 'pause', label: 'Pause' },
   resume: { icon: 'play', label: 'Resume' },
   cancel: { icon: 'closeCircle', label: 'Cancel' },
+  open: { icon: 'link', label: 'Open' },
   show: { icon: 'folderOpen', label: 'Show in Finder' },
   retry: { icon: 'reload', label: 'Retry' },
   remove: { icon: 'close', label: 'Remove from list' },
@@ -62,7 +64,7 @@ export function Downloads({ api }) {
   useEffect(() => { load(); return api.data.on('downloads', load); }, [api, load]);
 
   const run = (name, entry) => {
-    const call = { pause: api.downloads.pause, resume: api.downloads.resume, cancel: api.downloads.cancel, show: api.downloads.show, retry: api.downloads.retry, remove: api.downloads.remove }[name];
+    const call = { pause: api.downloads.pause, resume: api.downloads.resume, cancel: api.downloads.cancel, open: api.downloads.open, show: api.downloads.show, retry: api.downloads.retry, remove: api.downloads.remove }[name];
     return call(entry.id).then(load);
   };
   const shown = filterDownloads(entries || [], filter);

@@ -12,6 +12,7 @@ const express = require('express');
 const Database = require('better-sqlite3');
 const { createMindmapService, MindmapError } = require('../services/mindmap');
 const { createMindmapRelayRouter } = require('../routes/tcli-mindmap');
+const { serverEnv } = require('../test-support/agent-homes');
 
 const CLI = path.resolve(__dirname, '../scripts/tcli.js');
 const TOKEN = 'd'.repeat(64);
@@ -637,7 +638,7 @@ test('server.js: the relay sits before the parsers and the gates, and tcli mindm
   const dbPath = path.join(temp, 'db.sqlite');
   const child = spawn(process.execPath, ['server.js'], {
     cwd: path.resolve(__dirname, '..'),
-    env: { ...process.env, HOST: '127.0.0.1', PORT: '0', NODE_ENV: 'test', SESSION_SECRET: 'tcli-mindmap-test-secret-'.repeat(3), T_AGENT_DATA_DIR: temp, T_AGENT_DB_PATH: dbPath, TASKS_BASE_DIR: path.join(temp, 'tasks'), SINGLE_USER_ID: 'local', UPDATE_CHECK_ENABLED: 'false', ACCESS_MODE: 'local' },
+    env: serverEnv({ HOST: '127.0.0.1', PORT: '0', NODE_ENV: 'test', SESSION_SECRET: 'tcli-mindmap-test-secret-'.repeat(3), T_AGENT_DATA_DIR: temp, T_AGENT_DB_PATH: dbPath, TASKS_BASE_DIR: path.join(temp, 'tasks'), SINGLE_USER_ID: 'local', UPDATE_CHECK_ENABLED: 'false', ACCESS_MODE: 'local' }),
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let output = '';

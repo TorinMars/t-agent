@@ -8,6 +8,7 @@ const express = require('express');
 const { totp } = require('../services/client-auth');
 const { createMindmapService, LIMITS } = require('../services/mindmap');
 const { createMindmapRouter } = require('../routes/mindmap');
+const { serverEnv } = require('../test-support/agent-homes');
 
 const LOGIN = '/torin/hide/login';
 const MISSING = '11111111-1111-4111-8111-111111111111';
@@ -210,7 +211,7 @@ test('in the real server the API is behind the gates, and only its own parser re
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 't-agent-mindmap-server-'));
   const child = spawn(process.execPath, ['server.js'], {
     cwd: path.resolve(__dirname, '..'),
-    env: { ...process.env, TAGENT_HOME: '', HOST: '127.0.0.1', PORT: '0', NODE_ENV: 'test', CLIENT_ALLOW_HTTP: 'false', SESSION_SECRET: 'integration-test-secret-'.repeat(3), T_AGENT_DATA_DIR: temp, T_AGENT_DB_PATH: path.join(temp, 'db.sqlite'), TASKS_BASE_DIR: path.join(temp, 'tasks'), SINGLE_USER_ID: 'local', UPDATE_CHECK_ENABLED: 'false' },
+    env: serverEnv({ TAGENT_HOME: '', HOST: '127.0.0.1', PORT: '0', NODE_ENV: 'test', CLIENT_ALLOW_HTTP: 'false', SESSION_SECRET: 'integration-test-secret-'.repeat(3), T_AGENT_DATA_DIR: temp, T_AGENT_DB_PATH: path.join(temp, 'db.sqlite'), TASKS_BASE_DIR: path.join(temp, 'tasks'), SINGLE_USER_ID: 'local', UPDATE_CHECK_ENABLED: 'false' }),
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   t.after(async () => {

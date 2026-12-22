@@ -15,6 +15,7 @@ const notify = require('../services/attention-notify');
 const { createAttentionRelay, createEngineRouter, relayItem, CAPABILITY, STATE_KEY } = require('../services/attention-relay');
 const { request: realRequest } = require('../services/remote-client');
 const { checkTunnelTarget } = require('../lib/service-link-tunnel');
+const { serverEnv } = require('../test-support/agent-homes');
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 't-agent-attention-relay-'));
 process.env.T_AGENT_DATA_DIR = process.env.T_AGENT_DATA_DIR || dataDir;
@@ -613,11 +614,10 @@ async function startService(t, { ready }) {
   fs.writeFileSync(notifierLog, '');
   const child = spawn(process.execPath, ['-r', PRELOAD, 'server.js'], {
     cwd: path.resolve(__dirname, '..'),
-    env: {
-      ...process.env, HOST: '127.0.0.1', PORT: '0', NODE_ENV: 'test', SESSION_SECRET: SECRET, T_AGENT_DATA_DIR: temp, TAGENT_HOME: temp, T_AGENT_DB_PATH: path.join(temp, 'db.sqlite'),
+    env: serverEnv({ HOST: '127.0.0.1', PORT: '0', NODE_ENV: 'test', SESSION_SECRET: SECRET, T_AGENT_DATA_DIR: temp, TAGENT_HOME: temp, T_AGENT_DB_PATH: path.join(temp, 'db.sqlite'),
       TASKS_BASE_DIR: path.join(temp, 'tasks'), SINGLE_USER_ID: 'local', UPDATE_CHECK_ENABLED: 'false', ACCESS_MODE: 'local',
       TA_FAKE_NOTIFIER_LOG: notifierLog, TA_FAKE_TELEGRAM_READY: ready ? '1' : '0',
-    },
+    }),
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let output = '';

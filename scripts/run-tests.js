@@ -28,6 +28,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { spawn, spawnSync } = require('node:child_process');
 const select = require('./test-select');
+const { createAgentHomes } = require('../test-support/agent-homes');
 
 const DEFAULT_ROOT = path.resolve(__dirname, '..');
 const SECURITY_SCAN_NOTE = "on macOS a freshly written executable may be waiting for the system's security scan (XprotectService / syspolicyd)";
@@ -294,13 +295,15 @@ function parseCounts(rawOutput) {
 
 // Starts `node --test <file>` in its own process group. Resolves (never rejects) with
 //   { file, status: 'passed'|'failed'|'timeout', code, seconds, output, counts, leftovers: [process], timedOutAfter }
-function runFile({ root, file, timeoutSec, graceMs = 3000, drainMs = 1500, env = process.env, preload = null }) {
+function runFile({ root, file, timeoutSec, graceMs = 3000, drainMs = 1500, env = process.env, preload = null, homesRoot = os.tmpdir() }) {
   return new Promise(resolve => {
     const started = Date.now();
     // The output is read by this runner and by people in logs: no colours, whatever the terminal asked for.
-    // A test never runs on the Claude home of the person who runs it (a session of T-Agent has CLAUDE_CONFIG_DIR set): tests that need one name their own.
-    const childEnv = { ...env, NO_COLOR: '1' };
-    delete childEnv.CLAUDE_CONFIG_DIR;
+    // A test never runs on the agent homes of the person who runs it: every file gets empty ones of its own, removed when it ends
+    // (test-support/agent-homes.js). Tests that need particular ones name them.
+    const homesDir = fs.mkdtempSync(path.join(homesRoot, 'ta-test-homes-'));
+    const childEnv = { ...env, ...createAgentHomes(homesDir), NO_COLOR: '1' };
+    const removeHomes = () => fs.rmSync(homesDir, { recursive: true, force: true });
     delete childEnv.FORCE_COLOR;
     delete childEnv.NODE_TEST_CONTEXT;   // set when this runner itself runs inside `node --test` (its own test): the child must be a top-level run
     childEnv.TA_TEST_RUNNER_PID = String(process.pid); // read by the watchdog (scripts/test-watchdog.cjs)
@@ -310,6 +313,7 @@ function runFile({ root, file, timeoutSec, graceMs = 3000, drainMs = 1500, env =
     const child = spawn(process.execPath, nodeArgs, { cwd: root, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: childEnv });
     const pid = child.pid;
     if (!pid) {
+      removeHomes();
       resolve({ file, status: 'failed', code: null, seconds: 0, output: 'could not start the test process\n', counts: parseCounts(''), leftovers: [] });
       return;
     }
@@ -337,6 +341,7 @@ function runFile({ root, file, timeoutSec, graceMs = 3000, drainMs = 1500, env =
         killGroup(pid, 'SIGKILL');
       }
       activeGroups.delete(pid);
+      removeHomes();
       const status = timedOut ? 'timeout' : exitCode === 0 ? 'passed' : 'failed';
       resolve({ file, status, code: exitCode, seconds: (Date.now() - started) / 1000, output, counts: parseCounts(output), leftovers, timedOutAfter: timeoutSec });
     };
@@ -671,6 +676,10 @@ async function main(argv, { write = s => process.stdout.write(s), manifest = req
   };
 
   const agentFilesBefore = guardHome ? agentFolders(guardHome) : null;
+  // The folder of this run's temporary agent homes; `exit` also covers a run that is interrupted.
+  const homesRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ta-test-run-'));
+  const removeHomesRoot = () => fs.rmSync(homesRoot, { recursive: true, force: true });
+  process.once('exit', removeHomesRoot);
   let loadsDir = null;
   let loadsCount = 0;
   if (bundles) { try { loadsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ta-test-loads-')); } catch { bundles = null; } }
@@ -706,7 +715,7 @@ async function main(argv, { write = s => process.stdout.write(s), manifest = req
     running.set(file, Date.now());
     const browserScript = select.isBrowserScript(file);
     const loadsFile = browserScript && bundles ? path.join(loadsDir, `${loadsCount++}.json`) : null;
-    const result = await runFile({ root, file, timeoutSec: timeoutFor(file), preload: browserScript ? BROWSER_PRELOAD : null,
+    const result = await runFile({ root, file, homesRoot, timeoutSec: timeoutFor(file), preload: browserScript ? BROWSER_PRELOAD : null,
       env: loadsFile ? { ...process.env, TA_TEST_LOADS_FILE: loadsFile } : process.env });
     if (loadsFile) { result.loadedPaths = result.status === 'passed' ? readLoadsFile(loadsFile) : null; fs.rmSync(loadsFile, { force: true }); }
     running.delete(file);
@@ -733,6 +742,8 @@ async function main(argv, { write = s => process.stdout.write(s), manifest = req
     }
   }
   clearInterval(heartbeat);
+  removeHomesRoot();
+  process.removeListener('exit', removeHomesRoot);
   if (interrupted) { if (loadsDir) fs.rmSync(loadsDir, { recursive: true, force: true }); return 130; }
 
   const summary = summarize(results, plan.skipped, (Date.now() - started) / 1000);

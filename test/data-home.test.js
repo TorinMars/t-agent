@@ -7,6 +7,7 @@ const path = require('node:path');
 const { spawnSync, spawn } = require('node:child_process');
 const Database = require('better-sqlite3');
 const dataHome = require('../lib/data-home');
+const { serverEnv } = require('../test-support/agent-homes');
 
 const ROOT = path.resolve(__dirname, '..');
 const CODE_SCHEMA = JSON.parse(fs.readFileSync(path.join(ROOT, 'VERSION.json'), 'utf8')).schema_version;
@@ -22,7 +23,7 @@ const hash = file => crypto.createHash('sha256').update(fs.readFileSync(file)).d
 const quiet = () => {};
 // A child process outside the test runner (NODE_TEST_CONTEXT removed) with exactly the given data env.
 function childEnv(extra) {
-  const env = { ...process.env, ...extra };
+  const env = serverEnv({ ...extra });
   for (const name of ['NODE_TEST_CONTEXT', 'TAGENT_HOME', 'T_AGENT_DATA_DIR', 'T_AGENT_DB_PATH']) if (!(name in extra)) delete env[name];
   return env;
 }

@@ -595,7 +595,8 @@ require('node:test')('sleeps', () => new Promise(() => setInterval(() => {}, 100
 `,
     });
     try {
-      const child = spawn(process.execPath, [path.join(ROOT, 'scripts/run-tests.js'), '--root', box.dir, '--cache-dir', box.cache, 'test/sleep.test.js'], { stdio: 'ignore' });
+      const child = spawn(process.execPath, [path.join(ROOT, 'scripts/run-tests.js'), '--root', box.dir, '--cache-dir', box.cache, 'test/sleep.test.js'],
+        { stdio: 'ignore', env: { ...process.env, TMPDIR: box.dir } }); // a runner killed outright leaves its temporary folders: inside the box
       const exited = new Promise(resolve => child.on('exit', () => resolve()));
       for (let i = 0; i < 100 && !fs.existsSync(marker); i++) await new Promise(r => setTimeout(r, 100));
       const sleeper = Number(fs.readFileSync(marker, 'utf8'));

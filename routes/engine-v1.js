@@ -51,6 +51,8 @@ router.use('/learn-sync', require('./learn-sync').createEngineLearnSyncRouter())
 // The usage time and memories sync (routes/usage-time-sync.js), mounted first: its paths are under /usage-sync too.
 router.use('/usage-sync/time', require('./usage-time-sync').createEngineUsageTimeSyncRouter());
 router.use('/usage-sync', require('./ui-events-sync').createEngineUsageSyncRouter());
+// The shared clipboard sync (routes/clipboard-sync.js).
+router.use('/clipboard', require('./clipboard-sync').createEngineClipboardRouter());
 // Mind maps on every linked engine (routes/mindmap-sync.js), link tokens only; the maps travel sealed for the link.
 router.use('/mindmap-sync', require('./mindmap-sync').createEngineMindmapSyncRouter());
 // The T-Attention read copies between linked services (routes/attention-copy.js), link tokens only; the rows travel sealed for the link.
@@ -330,6 +332,8 @@ function infoHandler(req, res) {
       // usage:time: this engine records usage time and memories (services/usage-time.js; the page's Time and Memories tabs), and, with usage:sync,
       // GET|PUT /v1/usage-sync/time, POST /v1/usage-sync/time/pull and the company computer's reads (routes/usage-time-sync.js).
       require('../services/usage-time-sync').CAPABILITY,
+      // clipboard:sync: GET /v1/clipboard/status, POST /pull, /blob and /poke, PUT /device (routes/clipboard-sync.js), the shared clipboard of linked services (link tokens only).
+      ...(require('../services/clipboard-sync').syncEnabled() ? [require('../services/clipboard-sync').CAPABILITY] : []),
       // mindmaps:sync: GET|PUT /v1/mindmap-sync and POST /v1/mindmap-sync/pull (routes/mindmap-sync.js), the mind maps linked services keep a copy of
       // each (link tokens only). Off with SETTINGS_SYNC_ENABLED=false or MINDMAP_SYNC_ENABLED=false.
       ...(require('../services/mindmap-sync').syncEnabled() ? [require('../services/mindmap-sync').CAPABILITY] : []),

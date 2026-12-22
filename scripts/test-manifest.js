@@ -74,7 +74,7 @@ module.exports = {
     // Item 2.2: the real app paired with a real T-Agent bridge server, driven over the wire (tabs, snapshot, click, type, picture, the indicator).
     {
       file: 'test/browser-app-bridge-electron.test.js',
-      inputs: ['apps/browser/**', 'lib/browser-shared/**', 'services/browser-bridge.js'],
+      inputs: ['apps/browser/**', 'lib/browser-shared/**', 'extensions/chrome/page.js', 'services/browser-bridge.js'],
       toolchain: ['apps/browser/node_modules/.bin/electron', '--version'], env: ['TA_SKIP_ELECTRON_BROWSER'],
     },
     // Item 1.7: the packaging of T-Agent Browser.app (scripts/build-browser-app.js, its certificate helper and icon). Everywhere the injected-tools cases
@@ -229,6 +229,11 @@ module.exports = {
       name: 'mesh',
       sources: [H + 'Mesh*.jsx', H + 'mesh*.mjs', H + 'screen-mesh.jsx'],
       tests: ['scripts/test-h5-mesh-browser.cjs'],
+    },
+    {
+      name: 'clipboard',
+      sources: [H + 'Clipboard*.jsx', H + 'clipboard*.mjs', H + 'screen-clipboard.jsx', 'apps/clipboard-macos/**'],
+      tests: ['scripts/test-h5-clipboard-browser.cjs'],
     },
     {
       name: 'mind-maps',

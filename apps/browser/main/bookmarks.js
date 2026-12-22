@@ -8,7 +8,8 @@
 //     (milliseconds) and a `position` among its siblings (a number: a new place between two siblings takes the number in the middle, so
 //     moving one record changes only that record);
 //   - deleting keeps a record with `deleted: true` and a newer `updatedAt` (a tombstone), so a deletion on one engine wins over an older
-//     edit on another; tombstones are dropped after 30 days;
+//     edit on another; tombstones are dropped after 180 days (the engine keeps them as long, services/browser-bookmarks.js);
+//   - this module is also loaded by the engine (services/browser-bookmarks.js) for cleanRecord and newerRecord: no Electron import;
 //   - merge(remoteRecords) applies the rule "the newer `updatedAt` wins per record; on a tie the record with the larger JSON text wins",
 //     which gives the same result on every engine whatever the order of the merges.
 // The two top folders `bar` (shown in the bookmarks bar) and `other` are fixed and not stored.
@@ -26,7 +27,7 @@ const ROOTS = Object.freeze([
 const MAX_RECORDS = 50000;
 const MAX_TITLE = 512;
 const MAX_URL = 8192;
-const TOMBSTONE_MS = 30 * 24 * 60 * 60 * 1000;
+const TOMBSTONE_MS = 180 * 24 * 60 * 60 * 1000;
 const STEP = 1024;
 
 const isRoot = id => id === BAR || id === OTHER;
@@ -68,7 +69,8 @@ function newerRecord(a, b) {
   if (!a) return b;
   if (!b) return a;
   if (a.updatedAt !== b.updatedAt) return a.updatedAt > b.updatedAt ? a : b;
-  return JSON.stringify(a) >= JSON.stringify(b) ? a : b;
+  // Compared in the canonical key order of cleanRecord, so how a record was made does not matter.
+  return JSON.stringify(cleanRecord(a) || a) >= JSON.stringify(cleanRecord(b) || b) ? a : b;
 }
 
 const bySiblingOrder = (a, b) => (a.position - b.position) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
@@ -91,7 +93,7 @@ function createBookmarkStore({ dir, fs, now = Date.now, newId = () => `bk_${cryp
       }
     }
   } catch { /* no file yet, or a damaged one: start empty */ }
-  // Tombstones older than 30 days go; so does a record whose parent is gone for good.
+  // Tombstones older than 180 days go; so does a record whose parent is gone for good.
   for (const [id, record] of records) if (record.deleted && now() - record.updatedAt > TOMBSTONE_MS) records.delete(id);
 
   function save() {
@@ -261,7 +263,77 @@ function createBookmarkStore({ dir, fs, now = Date.now, newId = () => `bk_${cryp
       .map(view);
   }
 
-  // For the later sync: every record (tombstones included), and the merge of records from another engine. Returns how many records changed here.
+  // A bulk add (the Chrome import, import-chrome.js). `nodes` are { kind: 'folder', title, addedAt, children } or { kind: 'bookmark', title, url, addedAt }.
+  // A folder with the same title in the same place is reused; the same address in the same folder is skipped. The ids come from the place and the
+  // address (or name), so two engines that import the same Chrome profile end up with one copy after the sync. One write of the file at the end.
+  function importTree(parentId, nodes) {
+    const summary = { added: 0, folders: 0, duplicates: 0, unsupported: 0, full: 0 };
+    if (!isLiveFolder(parentId)) return summary;
+    const kids = new Map(); // parent id -> { urls, folders: title -> id, last: the largest position }
+    const groupOf = id => {
+      if (!kids.has(id)) kids.set(id, { urls: new Set(), folders: new Map(), last: 0 });
+      return kids.get(id);
+    };
+    const note = record => {
+      const group = groupOf(record.parentId);
+      if (record.kind === 'folder') { if (!group.folders.has(record.title)) group.folders.set(record.title, record.id); } else group.urls.add(record.url);
+      group.last = Math.max(group.last, record.position);
+    };
+    for (const record of records.values()) if (live(record)) note(record);
+    // The stable id, unless a live record holds it (moved or renamed since): then a new one. A tombstone of it is brought back.
+    const idFor = (...parts) => {
+      const id = `bk_c${crypto.createHash('sha256').update(parts.join('\n')).digest('hex').slice(0, 32)}`;
+      return live(records.get(id)) ? newId() : id;
+    };
+    const put = fields => {
+      const old = records.get(fields.id);
+      if (!old && records.size >= MAX_RECORDS) { summary.full++; return null; }
+      const record = cleanRecord({ ...fields, position: groupOf(fields.parentId).last + STEP, updatedAt: Math.max(now(), old ? old.updatedAt + 1 : 0) });
+      records.set(record.id, record);
+      note(record);
+      return record;
+    };
+    const walk = (into, list, depth) => {
+      for (const node of Array.isArray(list) ? list : []) {
+        if (!node || depth > 100) continue;
+        if (node.kind === 'folder') {
+          const title = cleanTitle(node.title) || 'New folder';
+          let folderId = groupOf(into).folders.get(title);
+          if (!folderId) {
+            const made = put({ id: idFor(into, 'folder', title), kind: 'folder', parentId: into, title, addedAt: node.addedAt });
+            if (!made) continue;
+            summary.folders++;
+            folderId = made.id;
+          }
+          walk(folderId, node.children, depth + 1);
+          continue;
+        }
+        const url = bookmarkableUrl(node.url);
+        if (!url) { summary.unsupported++; continue; }
+        if (groupOf(into).urls.has(url)) { summary.duplicates++; continue; }
+        if (put({ id: idFor(into, 'bookmark', url), kind: 'bookmark', parentId: into, title: cleanTitle(node.title) || url, url, addedAt: node.addedAt })) summary.added++;
+      }
+    };
+    walk(parentId, nodes, 0);
+    if (summary.added || summary.folders) changed();
+    return summary;
+  }
+
+  // Two engines that each moved a folder into the other would leave a circle no top folder reaches: the member with the smallest id goes to
+  // "Other bookmarks" (the same choice on every engine).
+  function breakCircles() {
+    for (const start of records.values()) {
+      if (!live(start) || start.kind !== 'folder') continue;
+      const seen = [];
+      let current = start;
+      while (current && !seen.includes(current)) { seen.push(current); current = records.get(current.parentId); }
+      if (!current) continue;
+      const circle = seen.slice(seen.indexOf(current));
+      circle.reduce((a, b) => (a.id < b.id ? a : b)).parentId = OTHER;
+    }
+  }
+
+  // For the sync: every record (tombstones included), and the merge of records from another engine. Returns how many records changed here.
   const exportRecords = () => [...records.values()].map(view);
   function merge(remote) {
     let count = 0;
@@ -272,13 +344,14 @@ function createBookmarkStore({ dir, fs, now = Date.now, newId = () => `bk_${cryp
       const winner = newerRecord(current, incoming);
       if (winner !== current) { records.set(incoming.id, winner); count++; }
     }
+    breakCircles();
     // A record whose folder is gone for good (deleted or never seen) goes to "Other bookmarks" rather than vanishing.
     for (const record of records.values()) if (live(record) && !isLiveFolder(record.parentId)) record.parentId = OTHER;
     if (count) changed();
     return count;
   }
 
-  return { file, add, addFolder, update, move, remove, restore, toggle, findByUrl, get, children, tree, all, search, exportRecords, merge, isRoot, ROOTS };
+  return { file, add, addFolder, update, move, remove, restore, toggle, findByUrl, get, children, tree, all, search, importTree, exportRecords, merge, isRoot, ROOTS };
 }
 
-module.exports = { FILE_NAME, BAR, OTHER, ROOTS, bookmarkableUrl, newerRecord, createBookmarkStore };
+module.exports = { FILE_NAME, BAR, OTHER, ROOTS, TOMBSTONE_MS, bookmarkableUrl, cleanRecord, newerRecord, createBookmarkStore };

@@ -29,6 +29,12 @@ if (window.location.protocol === 'tagent-browser:' && window === window.top) {
       restore: list => ipcRenderer.invoke('bookmarks:restore', Array.isArray(list) ? list.map(text) : []),
       search: query => ipcRenderer.invoke('bookmarks:search', text(query)),
     }),
+    importChrome: Object.freeze({
+      profiles: () => ipcRenderer.invoke('import:profiles'),
+      run: options => ipcRenderer.invoke('import:run', {
+        profile: text(options && options.profile), bookmarks: Boolean(options && options.bookmarks), history: Boolean(options && options.history),
+      }),
+    }),
     history: Object.freeze({
       query: options => ipcRenderer.invoke('history:query', { text: text(options && options.text), limit: index(options && options.limit), before: index(options && options.before) }),
       remove: id => ipcRenderer.invoke('history:remove', ids(id)),

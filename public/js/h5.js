@@ -1125,6 +1125,9 @@
   // The Private network app (scripts/h5-shell/MeshApp.jsx): the same, a dialog over the page with no target.
   ui.actions.openMesh = () => openApp('mesh');
   ui.actions.closeMesh = () => closeApp('mesh');
+  // The Shared clipboard app (scripts/h5-shell/ClipboardApp.jsx): the same, a dialog over the page with no target.
+  ui.actions.openClipboard = () => openApp('clipboard');
+  ui.actions.closeClipboard = () => closeApp('clipboard');
   ui.actions.closePrototypes = () => { closeApp('protos'); if (!(ui.get().app && ui.get().app.id === 'protos')) ui.set({ protoViewer: false }); };
   // The open viewer closes itself (Prototypes.jsx replaces this while it is mounted: its state is the component's); the back layer of entry.jsx calls it.
   ui.actions.closePrototypeViewer = () => ui.set({ protoViewer: false });

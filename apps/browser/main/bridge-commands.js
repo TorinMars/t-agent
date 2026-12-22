@@ -10,10 +10,15 @@
 //   - a risky action (lib/browser-shared/risk.js `classify`: pay, delete, send, secret, script, ...) asks the person in the extension; the app has
 //     no question screen until item 2.5, so it answers ACTION_DENIED and does nothing (`approve` is the hook item 2.5 fills in);
 //   - every answer is redacted (lib/browser-shared/redact.js) before it leaves, as the extension does;
-//   - what the app cannot do yet answers NOT_SUPPORTED_BY_APP (items 2.3 and 2.4 bring most of it), never a silent success.
+//   - what the app cannot do yet answers NOT_SUPPORTED_BY_APP (item 2.4 brings most of it), never a silent success.
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
+const { pageHandlers, screenshot, screenshotParams } = require('./cdp-page');
+const { inputHandlers, typeSteps } = require('./cdp-input');
+const { createNetCapture } = require('./cdp-net'); // item 2.4
+const { createRecording } = require('./recording'); // item 2.4
+const { createDownloadsBridge } = require('./downloads-bridge'); // item 2.4
 
 // The methods answered now, and the ones that answer NOT_SUPPORTED_BY_APP. Together they are every v1 method of the server
 // (test/browser-app-bridge.test.js compares both lists with METHODS of services/browser-bridge.js), so the engine sends them all and gets a clear answer.
@@ -21,22 +26,22 @@ const SUPPORTED = Object.freeze([
   'tabs.list', 'tabs.open', 'tabs.close', 'tabs.navigate', 'tabs.activate', 'tabs.reveal', 'debug.detach',
   'page.snapshot', 'page.query', 'page.eval', 'page.screenshot',
   'input.click', 'input.type', 'input.press', 'input.hover', 'input.scroll', 'input.select',
+  'page.wait', 'page.console', 'page.fetch', 'page.dialog', 'input.drag', 'input.upload', 'input.fill', 'input.check', 'input.paste',
+  'net.start', 'net.stop', 'net.list', 'net.get', 'record.start', 'record.stop', 'record.mark', 'downloads.list', 'downloads.wait',
 ]);
+// Every v1 method is answered now; a method the server gains before the app does goes here.
 const UNSUPPORTED = Object.freeze([
-  'page.wait', 'page.console', 'page.fetch', 'page.dialog',
-  'net.start', 'net.stop', 'net.list', 'net.get', 'record.start', 'record.stop', 'record.mark',
-  'input.drag', 'input.upload', 'input.fill', 'input.check', 'input.paste',
-  'downloads.list', 'downloads.wait',
 ]);
 const METHODS = Object.freeze([...SUPPORTED, ...UNSUPPORTED]);
 // The options the engine checks in the hello (PARAM_FEATURES of services/browser-bridge.js) before it sends a newer option at all. All are listed, so the engine
 // sends the command and this app answers it itself: with its work, or with NOT_SUPPORTED_BY_APP and a clear message, not with "reload the extension".
 const WIRE_FEATURES = Object.freeze([
   'session.bind', 'open.record', 'open.window', 'record.frames', 'record.types', 'record.max_body', 'snapshot.filter', 'snapshot.diff', 'shot.zoom', 'shot.annotate',
-  'console.filter', 'input.keys', 'input.focused', 'click.expect', 'wait.idle_ignore',
+  'console.filter', 'input.keys', 'input.focused', 'click.expect', 'wait.idle_ignore', 'shot.region',
 ]);
 const SESSIONLESS = new Set(['tabs.list', 'tabs.reveal', 'debug.detach']);
-const PAGE_METHODS = new Set(['page.snapshot', 'page.query', 'page.eval', 'page.screenshot', 'input.click', 'input.type', 'input.press', 'input.hover', 'input.scroll', 'input.select']);
+const PAGE_METHODS = new Set(['page.snapshot', 'page.query', 'page.eval', 'page.screenshot', 'input.click', 'input.type', 'input.press', 'input.hover', 'input.scroll', 'input.select',
+  'page.wait', 'page.console', 'page.fetch', 'page.dialog', 'input.drag', 'input.upload', 'input.fill', 'input.check', 'input.paste']);
 const MODIFIERS = new Set(['Control', 'Meta', 'Shift', 'Alt']);
 
 class CommandError extends Error {
@@ -50,8 +55,8 @@ async function loadShared({ dirs = [path.join(__dirname, '..', 'shared'), path.j
   const dir = dirs.find(candidate => exists(path.join(candidate, 'risk.js')));
   if (!dir) throw new Error('lib/browser-shared is missing');
   const load = file => import(pathToFileURL(path.join(dir, file)).href);
-  const [risk, site, redact] = await Promise.all([load('risk.js'), load('site.js'), load('redact.js')]);
-  return { classify: risk.classify, INSPECTED: risk.INSPECTED, siteOf: site.siteOf, redact: redact.redact };
+  const [risk, site, redact, keys] = await Promise.all([load('risk.js'), load('site.js'), load('redact.js'), load('keys.js')]);
+  return { classify: risk.classify, INSPECTED: risk.INSPECTED, siteOf: site.siteOf, redact: redact.redact, cut: redact.cut, typingSteps: keys.typingSteps };
 }
 
 // createCommands({ host, shared, approve, onActivity })
@@ -60,10 +65,17 @@ async function loadShared({ dirs = [path.join(__dirname, '..', 'shared'), path.j
 //   shared    { classify, INSPECTED, siteOf, redact } of loadShared()
 //   approve   async ({ risk, method, tab, session }) => { allowed: boolean }; the default refuses (the question screens are item 2.5)
 //   onActivity(tabId, 'working' | 'idle', sessionKey) tells the agent-control indicator
-function createCommands({ host, shared, approve = async () => ({ allowed: false }), onActivity = () => {} }) {
+//   emit(event, data) sends an event to the engine (record.items, record.stopped); loadRecorder gives the page recorder's source (tests)
+function createCommands({ host, shared, approve = async () => ({ allowed: false }), onActivity = () => {}, emit = () => {}, loadRecorder }) {
+  const net = createNetCapture({ host, shared });
+  const recording = createRecording({ host, shared, net, send: emit, ...(loadRecorder ? { loadSource: loadRecorder } : {}) });
   const owners = new Map(); // tab id -> session key ('' for a command with no session)
   const last = new Map(); // session key -> the tab it used last
   let welcome = { features: [], ownOrigins: [] };
+  const downloads = createDownloadsBridge({
+    siteOf: shared.siteOf,
+    tabOfContents: contents => { const id = host.tabIdOf ? host.tabIdOf(contents) : null; return id === null ? null : { id, owned: owners.has(id) }; },
+  });
 
   const sessionBound = () => welcome.features.includes('session.bind');
   const keyOf = session => (session && typeof session.key === 'string' ? session.key : '');
@@ -90,20 +102,24 @@ function createCommands({ host, shared, approve = async () => ({ allowed: false 
 
   const redacted = value => (shared && shared.redact ? shared.redact(value) : value);
 
-  async function guard(method, params, tab, session) {
+  async function guard(method, params, tab, session, context = {}) {
     if (!scriptable(tab.url)) fail('TAB_NOT_SCRIPTABLE', 'Only http and https pages can be driven');
-    const risky = method === 'page.eval' || (shared.INSPECTED || []).includes(method);
-    if (!risky) return;
+    // An open dialog blocks the page's scripts: say so instead of waiting for them.
+    if (method !== 'page.dialog' && host.dialogOf && host.dialogOf(tab.id)) fail('ELEMENT_NOT_INTERACTABLE', 'A JavaScript dialog is open on this tab: look at it and answer it with page.dialog first');
+    const risky = ['page.eval', 'page.fetch'].includes(method) || (method === 'page.dialog' && params.action === 'accept') || (shared.INSPECTED || []).includes(method);
+    if (!risky) { await recording.beforeAct(tab.id, method, params); return; }
     let seen = null;
     if (shared.INSPECTED.includes(method)) {
-      const target = method === 'input.press' || (method === 'input.type' && params.focused === true) ? undefined : params.target;
-      seen = await host.page(tab.id, 'inspect', { target });
+      // A drag is judged on the drop target, a fill on its fields.
+      const target = method === 'input.press' || (method === 'input.type' && params.focused === true) ? undefined : method === 'input.drag' ? params.to : params.target;
+      seen = await host.page(tab.id, 'inspect', method === 'input.fill' ? { fields: params.fields } : { target });
       if (seen && seen.error) throw new CommandError(seen.error.code, seen.error.message);
     }
-    const risk = shared.classify(method, params, seen, { url: tab.url, ownOrigins: welcome.ownOrigins });
-    if (!risk) return;
+    const risk = shared.classify(method, params, seen, { url: tab.url, ownOrigins: welcome.ownOrigins, ...context });
+    if (!risk) { await recording.beforeAct(tab.id, method, params); return; }
     const answer = await approve({ risk, method, tab: info(tab), session });
     if (!answer || answer.allowed !== true) fail('ACTION_DENIED', `This action asks the person first (${risk.kind}); T-Agent Browser has no question screen yet, so nothing was done`);
+    await recording.beforeAct(tab.id, method, params);
   }
 
   const pageCall = async (tab, name, args) => {
@@ -131,10 +147,16 @@ function createCommands({ host, shared, approve = async () => ({ allowed: false 
     'tabs.open': async (params, session) => {
       if (!scriptable(params.url)) fail('TAB_NOT_SCRIPTABLE', 'Use an HTTP or HTTPS page');
       for (const name of ['active', 'keep']) if (params[name] !== undefined && typeof params[name] !== 'boolean') fail('BAD_PARAMS', `${name} must be true or false`);
-      if (params.record !== undefined || params.window !== undefined) fail('NOT_SUPPORTED_BY_APP', 'Recording a page is not in T-Agent Browser yet');
-      const tab = await host.open(params.url, { active: params.active === true });
-      owners.set(tab.id, keyOf(session));
-      last.set(keyOf(session), tab.id);
+      if (params.window !== undefined && !['front', 'back'].includes(params.window)) fail('BAD_PARAMS', 'window must be front or back');
+      // Collect the console and hold dialogs from the start; a tab that cannot be attached now is tried again by the command that needs it.
+      const adopt = async tab => {
+        owners.set(tab.id, keyOf(session));
+        last.set(keyOf(session), tab.id);
+        if (host.watch) await Promise.resolve(host.watch(tab.id)).catch(() => {});
+      };
+      if (params.record !== undefined) return recording.open(params, adopt);
+      const tab = await host.open(params.url, { active: params.active === true, ...(params.window ? { window: params.window } : {}) });
+      await adopt(tab);
       return { tab: info(tab) };
     },
     'tabs.close': async (params, session) => {
@@ -164,14 +186,25 @@ function createCommands({ host, shared, approve = async () => ({ allowed: false 
       if (!origin) fail('BAD_PARAMS', 'origin must be an http or https origin');
       return host.reveal(origin);
     },
-    'debug.detach': async () => ({ detached: false }),
+    'debug.detach': async (params, session) => {
+      const key = keyOf(session);
+      const ids = params.tab_id !== undefined ? [resolve(params, session).id] : [...owners].filter(([id, owner]) => owner === key && host.tab(id)).map(([id]) => id);
+      let detached = false;
+      for (const id of ids) {
+        // A recording and a net capture need the debugger: they end first (the recording sends its last items and `record.stopped`).
+        await recording.stop(id, 'detached');
+        net.drop(id);
+        detached = Boolean(host.detach && host.detach(id)) || detached;
+      }
+      return { detached };
+    },
     'page.snapshot': async (params, session) => {
       if (params.mode !== undefined && !['outline', 'text', 'html'].includes(params.mode)) fail('BAD_PARAMS', 'Unknown snapshot mode');
       if (params.filter !== undefined && params.filter !== 'interactive') fail('BAD_PARAMS', 'filter must be interactive');
-      if (params.diff) fail('NOT_SUPPORTED_BY_APP', 'snapshot --diff is not in T-Agent Browser yet');
+      if (params.diff !== undefined && typeof params.diff !== 'boolean') fail('BAD_PARAMS', 'diff must be true or false');
       const tab = resolve(params, session);
       await guard('page.snapshot', params, tab, session);
-      return pageCall(tab, 'snapshot', { mode: params.mode || 'outline', selector: params.selector || null, filter: params.filter || null, maxBytes: Number.isInteger(params.max_bytes) && params.max_bytes > 0 ? Math.min(params.max_bytes, 2_000_000) : 200_000 });
+      return pageCall(tab, 'snapshot', { mode: params.mode || 'outline', selector: params.selector || null, filter: params.filter || null, maxBytes: Number.isInteger(params.max_bytes) && params.max_bytes > 0 ? Math.min(params.max_bytes, 2_000_000) : 200_000, ...(params.diff === true ? { diff: true } : {}) });
     },
     'page.query': async (params, session) => {
       if (typeof params.selector !== 'string' || !params.selector) fail('BAD_PARAMS', 'selector is required');
@@ -190,21 +223,26 @@ function createCommands({ host, shared, approve = async () => ({ allowed: false 
       return { value: truncated ? text.slice(0, 1_048_576) : answer.value === undefined ? null : answer.value, type: answer.type, truncated };
     },
     'page.screenshot': async (params, session) => {
-      if (params.target !== undefined || params.zoom !== undefined || params.annotate) fail('NOT_SUPPORTED_BY_APP', 'A picture of one element, a zoom or marked refs is not in T-Agent Browser yet: take the whole viewport');
-      if (params.full_page) fail('NOT_SUPPORTED_BY_APP', 'A picture of the whole page is not in T-Agent Browser yet: take the viewport');
+      const throughCdp = screenshotParams(params, fail);
       const tab = resolve(params, session);
       await guard('page.screenshot', params, tab, session);
-      return host.screenshot(tab.id, {});
+      if (throughCdp) return screenshot({ host, pageCall, fail }, tab, params);
+      return { mime: 'image/png', ...await host.screenshot(tab.id, {}) };
     },
     'input.click': async (params, session) => {
-      if (params.expect_text !== undefined) fail('NOT_SUPPORTED_BY_APP', 'click --expect-text is not in T-Agent Browser yet');
+      const point = Number.isFinite(params.target?.x) && Number.isFinite(params.target?.y);
+      if (params.expect_text !== undefined && (typeof params.expect_text !== 'string' || !params.expect_text)) fail('BAD_PARAMS', 'expect_text is a non-empty string for a click');
+      if (params.expect_text !== undefined && !point) fail('BAD_PARAMS', 'expect_text goes with a click at x,y');
       if (params.button !== undefined && !['left', 'right', 'middle'].includes(params.button)) fail('BAD_PARAMS', 'Unknown mouse button');
       if (params.count !== undefined && (!Number.isInteger(params.count) || params.count < 1 || params.count > 3)) fail('BAD_PARAMS', 'count must be 1, 2, or 3');
       const modifiers = modifiersOf(params);
       const tab = resolve(params, session);
       await guard('input.click', params, tab, session);
       const where = await pageCall(tab, 'locate', params.target);
+      // A click at x,y says what is at that point right before it, and does nothing when expect_text is not found there.
+      const hit = point ? await pageCall(tab, 'hit', { x: where.x, y: where.y, expect: params.expect_text }) : null;
       await host.mouse(tab.id, { type: 'click', x: where.x, y: where.y, button: params.button || 'left', count: params.count || 1, modifiers });
+      if (hit && hit.tag) return { clicked: { ref: hit.ref, tag: hit.tag, name: hit.name, text: hit.text } };
       return where.tag ? { clicked: { ref: params.target && params.target.ref ? params.target.ref : null, tag: where.tag, name: where.name } } : { clicked: { ref: null, tag: null, name: null } };
     },
     'input.hover': async (params, session) => {
@@ -225,11 +263,12 @@ function createCommands({ host, shared, approve = async () => ({ allowed: false 
     'input.type': async (params, session) => {
       if (typeof params.text !== 'string') fail('BAD_PARAMS', 'text must be a string');
       if (params.focused === true && params.target) fail('BAD_PARAMS', 'focused takes no target');
-      if (params.keys === true) fail('NOT_SUPPORTED_BY_APP', 'type --keys is not in T-Agent Browser yet');
+      if (params.keys !== undefined && typeof params.keys !== 'boolean') fail('BAD_PARAMS', 'keys must be true or false');
       const tab = resolve(params, session);
       await guard('input.type', params, tab, session);
       await pageCall(tab, 'focus', { target: params.focused === true ? undefined : params.target, clear: params.clear === true });
-      if (params.text) await host.keys(tab.id, { text: params.text });
+      if (params.text && params.keys === true) await typeSteps(host, tab.id, shared.typingSteps(params.text));
+      else if (params.text) await host.keys(tab.id, { text: params.text });
       if (params.submit) await host.keys(tab.id, { key: 'Enter' });
       return {};
     },
@@ -249,6 +288,12 @@ function createCommands({ host, shared, approve = async () => ({ allowed: false 
     },
   };
 
+  // The methods of item 2.3 (cdp-page.js, cdp-input.js).
+  Object.assign(handlers, pageHandlers({ host, resolve, guard, pageCall, fail, redacted }), inputHandlers({ host, resolve, guard, pageCall, fail, redacted }));
+  // Item 2.4: the network log, recordings and downloads. This stays last: the recording wraps the handlers above whose actions it records.
+  const context = { resolve, fail, scriptable, handlers: { ...handlers } };
+  Object.assign(handlers, net.handlers(context), recording.handlers(context), downloads.handlers(context));
+
   async function dispatch({ method, params = {}, session = null }) {
     if (!params || typeof params !== 'object' || Array.isArray(params)) fail('BAD_PARAMS', 'params must be an object');
     if (UNSUPPORTED.includes(method)) fail('NOT_SUPPORTED_BY_APP', `${method} is not in T-Agent Browser yet`);
@@ -261,12 +306,13 @@ function createCommands({ host, shared, approve = async () => ({ allowed: false 
       if (PAGE_METHODS.has(method) || method.startsWith('tabs.')) {
         // The indicator names the tab this command works in.
         const wanted = Number.isInteger(params.tab_id) ? params.tab_id : last.get(key);
-        if (Number.isInteger(wanted) && owners.get(wanted) === key) { touched = wanted; onActivity(wanted, 'working', key); }
+        if (Number.isInteger(wanted) && owners.get(wanted) === key) { touched = wanted; onActivity(wanted, 'working', key); downloads.noteCommand(wanted, method, key, host.tab(wanted)?.url); }
       }
       const result = await handler(params, session);
       const id = result && result.tab && Number.isInteger(result.tab.tab_id) ? result.tab.tab_id : Number.isInteger(params.tab_id) ? params.tab_id : null;
       if (Number.isInteger(id) && owners.get(id) === key) { last.set(key, id); touched = id; onActivity(id, 'working', key); }
-      return redacted(result);
+      // `net get --raw` is the one answer the caller asked for unredacted.
+      return method === 'net.get' && params.raw === true ? result : redacted(result);
     } finally {
       if (touched !== null) onActivity(touched, 'idle', key);
     }
@@ -274,6 +320,7 @@ function createCommands({ host, shared, approve = async () => ({ allowed: false 
 
   return {
     dispatch,
+    downloadStarted: (item, contents) => downloads.started(item, contents),
     setWelcome(next) { welcome = { features: Array.isArray(next && next.features) ? next.features : [], ownOrigins: Array.isArray(next && next.ownOrigins) ? next.ownOrigins : [] }; },
     // A tab closed by the person or by a page: it is no one's any more.
     forget(id) { owners.delete(id); for (const [key, tab] of last) if (tab === id) last.delete(key); },

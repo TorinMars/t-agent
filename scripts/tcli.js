@@ -74,6 +74,10 @@ Groups
            status, members, ping, forward a port
            (tcli mesh help)
 
+  clip     the shared clipboard: list,
+           get, set, clear
+           (tcli clip help)
+
   vpn      read the phone VPN's log (engine and
            phone events) and a summary of how it
            works (tcli vpn help)
@@ -492,6 +496,7 @@ GROUPS.report = require('./tcli-report').createReportGroup({ ...helpers, parseAr
 GROUPS.session = require('./tcli-session').createSessionGroup({ ...helpers, parseArgs, callJson });
 GROUPS.engine = require('./tcli-engine').createEngineGroup({ ...helpers, parseArgs });
 GROUPS.mesh = require('./tcli-mesh').createMeshGroup({ ...helpers, parseArgs, callJson });
+GROUPS.clip = require('./tcli-clip').createClipGroup({ ...helpers, parseArgs, callJson });
 GROUPS.vpn = require('./tcli-vpn').createVpnGroup({ ...helpers, parseArgs, callJson });
 GROUPS.crash = require('./tcli-crash').createCrashGroup({ ...helpers, parseArgs, callJson });
 GROUPS.adb = require('./tcli-adb').createAdbGroup({ ...helpers, parseArgs, callJson });

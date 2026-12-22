@@ -1,0 +1,109 @@
+'use strict';
+// The shared clipboard of this engine ("Shared clipboard" in docs/design/shared-clipboard.md): the history (services/clipboard-store.js), the Mac
+// watcher (services/clipboard-watcher.js) with its echo suppression, and the rule of what is written to this Mac's clipboard. The watcher runs while
+// the app `clipboard` is on and the device switch "Share this device's clipboard" is on.
+const path = require('node:path');
+const fs = require('node:fs');
+const { readState, writeState, isPlainObject } = require('./settings-sync-store');
+const { createClipboardStore, ClipboardError, sha256 } = require('./clipboard-store');
+
+// Device scope: it describes this computer, so that one machine can be paused without turning the app off everywhere.
+const DEVICE_KEY = 'clipboard_device_v1';
+const ECHO_MS = 10_000;
+const FRESH_MS = 10 * 60 * 1000;
+const TICK_MS = 5_000;
+const SWEEP_MS = 60 * 60 * 1000;
+const EXTENSIONS = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/tiff': 'tiff' };
+
+// options: db, store, watcherFor(onChange) -> watcher, enabled(), identity() -> { instance_id, name }, now().
+function createSharedClipboard({ db, store, watcherFor, enabled, identity, now = Date.now, tickMs = TICK_MS, log = message => console.warn(message) }) {
+  let written = { hash: '', at: 0, created: 0 };
+  let lastLocalAt = 0;
+  const share = () => { const value = readState(db, DEVICE_KEY); return !(isPlainObject(value) && value.share === false); };
+  const active = () => Boolean(enabled()) && share();
+  const self = () => { const me = identity(); return { kind: 'engine', id: me.instance_id, name: me.name }; };
+
+  // A change of this Mac's clipboard.
+  function onCopy(message) {
+    if (!active()) return;
+    const input = message.kind === 'image' ? { kind: 'image', data: fs.readFileSync(message.path) } : { kind: 'text', text: message.text };
+    const hash = input.kind === 'text' ? sha256(Buffer.from(`text\0${input.text}`)) : sha256(input.data);
+    if (hash === written.hash && now() - written.at < ECHO_MS) return; // what the sync has just written
+    lastLocalAt = now();
+    try { store.add(input, self()); } catch (error) {
+      if (!(error instanceof ClipboardError)) throw error;
+    }
+  }
+  const watcher = watcherFor(onCopy);
+
+  // Writes the newest of the arrived rows to this Mac's clipboard, when it was made elsewhere, is fresh and is newer than what was copied or written here.
+  function apply(rows) {
+    if (!active()) return null;
+    const me = identity().instance_id;
+    const candidates = rows.filter(row => !row.deleted && !(row.source_kind === 'engine' && row.source_id === me)
+      && now() - row.created_at < FRESH_MS && row.created_at > lastLocalAt && row.created_at > written.created);
+    const row = candidates.sort((a, b) => b.created_at - a.created_at)[0];
+    if (!row) return null;
+    const content = row.kind === 'image' ? { kind: 'image', path: store.blobPath(row.blob), mime: row.mime } : { kind: 'text', text: row.text };
+    if (!watcher.write(content)) return null;
+    written = { hash: row.hash, at: now(), created: row.created_at };
+    return row;
+  }
+  // A new entry made through this engine's API (page, phone, tcli) is written here too; rows of a peer are written by the sync's announce.
+  const unsubscribe = store.onChange(({ local, rows }) => {
+    const me = identity().instance_id;
+    const fresh = local ? rows.filter(row => !(row.source_kind === 'engine' && row.source_id === me) && row.updated_at === row.created_at) : rows;
+    if (fresh.length) apply(fresh);
+  });
+
+  let timer = null;
+  let sweptAt = 0;
+  function tick() {
+    if (active()) void watcher.start(); else watcher.stop();
+    if (now() - sweptAt > SWEEP_MS) { sweptAt = now(); try { store.sweep(); } catch (error) { log(`Clipboard: ${error.message}`); } }
+  }
+  function start() {
+    if (timer) return;
+    tick();
+    timer = setInterval(tick, tickMs);
+    if (timer.unref) timer.unref();
+  }
+  function stop() {
+    if (timer) clearInterval(timer);
+    timer = null;
+    watcher.stop();
+  }
+  function setShare(value) {
+    if (typeof value !== 'boolean') throw new ClipboardError('VALIDATION_FAILED', 'share must be true or false');
+    writeState(db, DEVICE_KEY, value ? null : { share: false });
+    if (timer) tick();
+    return value;
+  }
+  function device() {
+    const on = Boolean(enabled());
+    const state = !on ? (watcher.state === 'unsupported' ? 'unsupported' : 'off') : !share() && watcher.state !== 'unsupported' ? 'paused' : watcher.state;
+    return { share: share(), state, error: state === 'error' ? watcher.error : '' };
+  }
+
+  return { store, enabled: () => Boolean(enabled()), device, setShare, start, stop, tick, apply, onCopy, close: () => { stop(); unsubscribe(); } };
+}
+
+let shared = null;
+function getSharedClipboard() {
+  if (shared) return shared;
+  const dataHome = require('../lib/data-home');
+  const db = require('../db');
+  const dir = path.join(dataHome.paths().root, 'clipboard');
+  const identity = () => { const { engine_id: instanceId, name } = require('./engine-identity').getEngineIdentity(); return { instance_id: instanceId, name }; };
+  const { createClipboardWatcher, buildHelper } = require('./clipboard-watcher');
+  const store = createClipboardStore({ db, dir, selfId: () => identity().instance_id, undo: require('./undo-deletes').getUndoDeletes() });
+  shared = createSharedClipboard({
+    db, store, identity,
+    enabled: () => !dataHome.runningTests() && require('./apps-enabled').isOn(db, 'clipboard'),
+    watcherFor: onChange => createClipboardWatcher({ tempDir: path.join(dir, 'tmp'), build: () => buildHelper({ binDir: path.join(dir, 'bin') }), onChange }),
+  });
+  return shared;
+}
+const setSharedClipboard = value => { shared = value; };
+
+module.exports = { createSharedClipboard, getSharedClipboard, setSharedClipboard, DEVICE_KEY, FRESH_MS, ECHO_MS, EXTENSIONS };

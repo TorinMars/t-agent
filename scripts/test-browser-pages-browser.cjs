@@ -58,6 +58,10 @@ function fakeBrowser({ lang }) {
 
   window.tagentBrowser = {
     data: { on },
+    importChrome: {
+      profiles: () => Promise.resolve([{ id: 'Default', name: 'Me' }, { id: 'Profile 1', name: 'Work' }]),
+      run: rec('import', options => ({ errors: options.history ? ['history'] : [], bookmarks: { added: 3, folders: 1, duplicates: 2, unsupported: 0, full: 0 } })),
+    },
     downloads: {
       list: () => Promise.resolve(clone(window.__downloads)),
       pause: rec('pause'), resume: rec('resume'), cancel: rec('cancel'), show: rec('show'), retry: rec('retry'),
@@ -124,6 +128,31 @@ const shot = (page, name) => (SHOT_DIR ? page.screenshot({ path: path.join(SHOT_
   if (SHOT_DIR) fs.mkdirSync(SHOT_DIR, { recursive: true });
   const browser = await chromium.launch();
   try {
+    // ---- Import from Chrome ----
+    {
+      const { page, context, errors } = await open(browser, 'import');
+      await page.waitForSelector('#runImport');
+      assert.equal(await page.title(), 'Import from Chrome');
+      assert.match(await page.textContent('#passwordNote'), /chrome:\/\/password-manager\/settings.*Bitwarden/);
+      await page.click('#runImport');
+      await page.waitForSelector('#importResult');
+      assert.deepEqual((await called(page, 'import'))[0], ['import', { profile: 'Default', bookmarks: true, history: true }]);
+      assert.match(await page.textContent('#importResult'), /Bookmarks added: 3.*Duplicates skipped: 2/);
+      assert.match(await page.textContent('body'), /The history could not be read/);
+      await shot(page, 'import');
+      await page.uncheck('#import-bookmarks');
+      await page.uncheck('#import-history');
+      assert.equal(await page.isDisabled('#runImport'), true, 'nothing chosen');
+      assert.deepEqual(errors, []);
+      await context.close();
+      const zh = await open(browser, 'import', { lang: 'zh' });
+      await zh.page.waitForSelector('#runImport');
+      await zh.page.click('#runImport');
+      await zh.page.waitForFunction(() => /\u65b0\u589e\u4e66\u7b7e\uff1a3/.test(document.querySelector('#importResult')?.textContent || ''));
+      assert.match(await zh.page.textContent('#passwordNote'), /Bitwarden.*\u5220\u9664/);
+      await zh.context.close();
+    }
+
     // ---- Downloads ----
     {
       const { page, context, errors } = await open(browser, 'downloads');

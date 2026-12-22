@@ -36,13 +36,20 @@ export function startPanels(ui, { doc = document, later = run => setTimeout(run,
   };
   doc.addEventListener('focusin', onFocus);
 
+  // At the close, the rail has the focus because of the press that closed the panel (a mouse press leaves it on the button): it is let go at once, before anything
+  // else can happen. From then on a rail button that has the focus got it from the person, or has the keyboard focus, and `restore` leaves it there however late it runs.
+  const release = held => {
+    if (!back || panelOf(ui.get()) || !ui.get().wide || !held || held !== doc.activeElement) return;
+    if (held.closest('#h5-columns-nav') && !held.matches(':focus-visible')) held.blur();
+  };
+
   const restore = () => {
     if (!back || panelOf(ui.get()) || ui.get().needsOpen) return;
     const { node, session } = back;
     back = null;
     const active = doc.activeElement;
     // The person, or what closed the panel, has put the focus somewhere else meanwhile: it stays there.
-    if (active && active !== doc.body && !active.closest('#h5-columns-nav, .h5-layer, #h5-mindmap')) return;
+    if (active && active !== doc.body && !active.closest('.h5-layer, #h5-mindmap')) return;
     const moved = session !== ui.get().shownTarget;
     if (!moved && node && node.isConnected && !node.closest('[inert]')) node.focus({ preventScroll: true });
     else if (ui.actions.focusTerminal) ui.actions.focusTerminal();
@@ -57,7 +64,8 @@ export function startPanels(ui, { doc = document, later = run => setTimeout(run,
       if (next === null) {
         switching = false;
         left = shown;
-        soon(() => { left = null; });
+        const held = doc.activeElement;
+        soon(() => { left = null; release(held); });
         later(restore);
       } else {
         switching = shown !== null || left !== null;

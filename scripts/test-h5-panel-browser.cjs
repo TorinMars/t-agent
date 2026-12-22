@@ -145,6 +145,47 @@ const startWatch = page => page.evaluate(() => {
 });
 const stopWatch = page => page.evaluate(() => { window.__watching = false; return window.__gaps; });
 
+// Holds the page's zero-delay timers (the late half of the focus return, panels.mjs) until `releaseTimers`, so that it runs as late as a busy machine would run it.
+const holdTimers = page => page.evaluate(() => {
+  const real = window.setTimeout;
+  const held = [];
+  window.setTimeout = (run, ms, ...rest) => { if (ms) return real(run, ms, ...rest); held.push(run); return 0; };
+  window.__release = () => { window.setTimeout = real; for (const run of held.splice(0)) real(run, 0); return new Promise(done => real(done, 20)); };
+});
+const releaseTimers = page => page.evaluate(() => window.__release());
+const focused = page => page.evaluate(() => document.activeElement && document.activeElement.id);
+
+// Every way to close, with a focus return that runs late: a rail button that gets the focus after the close keeps it, else the focus goes back to the page.
+async function lateReturn(page, size) {
+  const closers = {
+    sessions: () => page.locator('#h5-nav-sessions').click(),
+    again: id => page.locator(id).click(),
+    close: (id, app) => page.locator(app.close).click(),
+    escape: () => page.keyboard.press('Escape'),
+  };
+  for (const app of [{ key: 'settings', nav: '#h5-nav-settings', close: '#h5-close-settings' }, { key: 'attention', nav: '#h5-nav-attention', close: '#h5-attention-close' }, { key: 'maps', nav: '#h5-nav-maps', close: '#mm-close' }]) {
+    for (const [how, close] of Object.entries(closers)) {
+      for (const moves of [false, true]) {
+        const label = `${size}: ${app.key} closed by ${how}${moves ? ', then the focus goes to the rail' : ''}`;
+        await page.locator('.xterm').first().click();
+        await page.locator(app.nav).click();
+        await settle(page);
+        await holdTimers(page);
+        await close(app.nav, app);
+        await page.waitForFunction(() => !window.H5UI.get().settingsOpen && !window.H5UI.get().app && !window.H5UI.get().attention.open);
+        if (moves) await page.locator('#h5-nav-sessions').focus();
+        await releaseTimers(page);
+        await settle(page);
+        if (moves) {
+          assert.equal(await focused(page), 'h5-nav-sessions', `${label}: it stays`);
+          await page.keyboard.press('ArrowDown');
+          assert.equal(await focused(page), 'h5-nav-attention', `${label}: the arrow key acts on the rail`);
+        } else assert.ok(await inTerminal(page), `${label}: the focus is back in the terminal, not on ${await page.evaluate(() => (document.activeElement.outerHTML || "").slice(0, 200))}`);
+      }
+    }
+  }
+}
+
 async function computer(browser, viewport, shots) {
   const { context, page } = await openPage(browser, { viewport });
   const size = `${viewport.width}x${viewport.height}`;
@@ -204,6 +245,8 @@ async function computer(browser, viewport, shots) {
   await page.locator('#h5-nav-sessions').click();
   await settle(page);
   assert.equal(await panelNow(page), null, `${size}: Sessions closes T-Attention`);
+
+  if (shots) await lateReturn(page, size); // the focus rule does not depend on the size: once
 
   // The Needs you sheet keeps its shortcut and takes turns with the panel.
   await page.locator('#h5-nav-attention').click();

@@ -1622,6 +1622,7 @@ I18n.add({
   "Sharing is off for this phone": "这部手机的共享已关闭",
   "There is no such device": "没有这个设备",
   "The history is empty": "历史记录为空",
+  "ids is a list of 1 to 500 entry ids": "ids 应是 1 到 500 个条目 id 的列表",
   "Main engine (updates)": "主引擎（更新）",
   "Updates come from {1}": "更新来自 {1}",
   "There is no link to {1}": "没有与 {1} 互联",

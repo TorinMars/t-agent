@@ -413,7 +413,7 @@ test('the global save hook reaches a started service; a value written by the syn
 
 test('only the shared groups are in the registry; per-device settings and Telegram never are', () => {
   const keys = defaultRegistry({ db, sessionSecret: SECRET }).map(entry => entry.key);
-  assert.deepEqual(keys, ['translate', 'voice', 'oss', 'oss-agent-access', 'agent-config', 'attention-summary', 'attention-guide', 'notify-rules', 'notifier-plugins', 'widget-language', 'task-list-devices', 'browser-sites', 'browser-workflows', 'android-skip-rules', 'vpn', 'agent-reports', 'usage-record', 'usage-time-record', 'usage-memories-digest', 'access-alerts', 'restart-continue', 'learn-enabled', 'learn-voice', 'claude-backends', 'agent-backends', 'agent-skills-wanted', 'shared-rules', 'plugins-installed', 'apps-enabled', 'main-engine']);
+  assert.deepEqual(keys, ['translate', 'voice', 'oss', 'oss-agent-access', 'agent-config', 'attention-summary', 'attention-guide', 'notify-rules', 'notifier-plugins', 'widget-language', 'task-list-devices', 'browser-sites', 'browser-workflows', 'browser-bookmarks', 'android-skip-rules', 'vpn', 'agent-reports', 'usage-record', 'usage-time-record', 'usage-memories-digest', 'access-alerts', 'restart-continue', 'learn-enabled', 'learn-voice', 'claude-backends', 'agent-backends', 'agent-skills-wanted', 'shared-rules', 'plugins-installed', 'apps-enabled', 'main-engine']);
   assert.deepEqual(Object.entries(SCOPES).filter(([, scope]) => scope === 'shared').map(([key]) => key), keys);
   for (const key of ['workdir', 'access', 'authenticator', 'engine-name', 'widget-enabled', 'peer-fs', 'restart']) {
     assert.equal(SCOPES[key], 'device', key);
@@ -452,6 +452,7 @@ test('every registry adapter round-trips its setting with the secrets, and the s
     browserSites.save('github.com', { title: 'GitHub', summary: 'Code hosting' });
     const agentReports = require('../services/agent-reports').reportsFor(db);
     const reportId = agentReports.create({ kind: 'bug', title: 'oss put fails', body: 'it fails', area: 'tcli oss' }, { task_id: 7, terminal_id: 'default' }).report.id;
+    require('../services/browser-bookmarks').bookmarksFor(db).syncFromApp([{ id: 'bk_1', kind: 'bookmark', parentId: 'bar', position: 1, title: 'A', url: 'https://a.test/', addedAt: Date.now(), updatedAt: Date.now() }]);
     const skipRules = require('../services/android-skip-rules').rulesFor(db);
     skipRules.patchBuiltin({ enabled: false });
     // The subscription of the Android app's VPN: the address and the interval travel (encrypted at rest); the profile it fetched stays on this engine.
@@ -491,7 +492,7 @@ test('every registry adapter round-trips its setting with the secrets, and the s
         .save({ content: '# Shared\n\nShort sentences.\n', base_revision: require('node:crypto').createHash('sha256').update('').digest('hex') });
     } finally { require('node:fs').rmSync(rulesHome, { recursive: true, force: true }); }
 
-    assert.deepEqual([...new Set(changed)].sort(), ['agent-config', 'agent-reports', 'android-skip-rules', 'attention-guide', 'attention-summary', 'browser-sites', 'browser-workflows', 'notifier-plugins', 'notify-rules', 'oss', 'oss-agent-access', 'translate', 'usage-memories-digest', 'usage-record', 'usage-time-record', 'voice', 'vpn', 'widget-language', 'access-alerts', 'restart-continue', 'learn-enabled', 'learn-voice', 'claude-backends', 'agent-backends', 'agent-skills-wanted', 'shared-rules', 'plugins-installed', 'apps-enabled'].sort(), 'every save path calls the hook (the switch of Learn tells apps-enabled too: it is the app learn)');
+    assert.deepEqual([...new Set(changed)].sort(), ['agent-config', 'agent-reports', 'android-skip-rules', 'attention-guide', 'attention-summary', 'browser-bookmarks', 'browser-sites', 'browser-workflows', 'notifier-plugins', 'notify-rules', 'oss', 'oss-agent-access', 'translate', 'usage-memories-digest', 'usage-record', 'usage-time-record', 'voice', 'vpn', 'widget-language', 'access-alerts', 'restart-continue', 'learn-enabled', 'learn-voice', 'claude-backends', 'agent-backends', 'agent-skills-wanted', 'shared-rules', 'plugins-installed', 'apps-enabled'].sort(), 'every save path calls the hook (the switch of Learn tells apps-enabled too: it is the app learn)');
 
     syncStore.writeState(db, 'main_engine_v1', { instance_id: ID_B, name: 'B01' }); // the mark is set from the page (services/main-engine.js)
     const registry = defaultRegistry({ db, sessionSecret: SECRET });
@@ -526,13 +527,14 @@ test('every registry adapter round-trips its setting with the secrets, and the s
     changed.length = 0;
     // browser-sites and browser-workflows have merge (CRDT) semantics, not replace: write(null) is a no-op (deletions travel as tombstones inside the
     // value), so they are handled on their own below and left out of the generic clear / round-trip loops that assume replace semantics.
-    const replaceEntries = registry.filter(entry => entry.key !== 'browser-sites' && entry.key !== 'browser-workflows' && entry.key !== 'android-skip-rules' && entry.key !== 'agent-reports' && entry.key !== 'plugins-installed' && entry.key !== 'apps-enabled');
+    const replaceEntries = registry.filter(entry => entry.key !== 'browser-sites' && entry.key !== 'browser-workflows' && entry.key !== 'browser-bookmarks' && entry.key !== 'android-skip-rules' && entry.key !== 'agent-reports' && entry.key !== 'plugins-installed' && entry.key !== 'apps-enabled');
     for (const entry of replaceEntries) entry.write(owner, null);
     for (const entry of replaceEntries) assert.equal(entry.read(owner), null, `${entry.key} cleared`);
     assert.equal(require('../services/browser-sites').exportForSync({ db }, owner).sites['github.com'].title, 'GitHub', 'browser-sites: write(null) by a peer never wipes it');
     assert.equal(require('../services/agent-reports').exportForSync({ db }, owner).reports[reportId].title, 'oss put fails', 'agent-reports: write(null) by a peer never wipes it');
     assert.equal(Object.keys(require('../services/browser-workflows').exportForSync({ db }, owner).workflows).length, 1, 'browser-workflows: write(null) by a peer never wipes it');
     assert.equal(require('../services/android-skip-rules').exportForSync({ db }, owner).builtin.enabled, false, 'android-skip-rules: write(null) by a peer never wipes it');
+    assert.equal(require('../services/browser-bookmarks').exportForSync({ db }, owner).records.length, 1, 'browser-bookmarks: write(null) by a peer never wipes it');
     registry.find(entry => entry.key === 'plugins-installed').write(owner, null);
     assert.deepEqual(registry.find(entry => entry.key === 'plugins-installed').read(owner), saved['plugins-installed'], 'plugins-installed: write(null) by a peer never wipes it');
     // (Clearing learn-enabled above turned Learn on, which is the app learn of this list: the list follows it, so the value before the null is the one compared.)

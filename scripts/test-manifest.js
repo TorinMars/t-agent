@@ -237,6 +237,11 @@ module.exports = {
       tests: ['scripts/test-h5-mesh-browser.cjs'],
     },
     {
+      name: 'clipboard',
+      sources: [H + 'Clipboard*.jsx', H + 'clipboard*.mjs', H + 'screen-clipboard.jsx', 'apps/clipboard-macos/**'],
+      tests: ['scripts/test-h5-clipboard-browser.cjs'],
+    },
+    {
       name: 'mind-maps',
       sources: ['scripts/mindmap/**', 'public/js/mindmap*.js', 'routes/mindmap*.js', 'services/mindmap*.js'],
       tests: ['scripts/test-h5-mindmap*-browser.cjs'],

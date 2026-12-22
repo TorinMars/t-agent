@@ -26,11 +26,11 @@ function tabMayLoad(value) {
   return isAllowedUrl(value) || EXTENSION_PAGE.test(String(value ?? '')) || isInternalPage(value);
 }
 
-// The browser's own pages (item 1.5): tagent-browser://downloads, history and bookmarks, drawn by apps/browser/ui/ and served by internal-pages.js.
+// The browser's own pages (item 1.5): tagent-browser://downloads, history, bookmarks and import, drawn by apps/browser/ui/ and served by internal-pages.js.
 // The address field, a menu item and session restore may open one; a web page may not navigate to one (tabs.js refuses that), and no other
 // tagent-browser:// address is a page.
 const INTERNAL_PAGE = /^tagent-browser:\/\/(downloads|history|bookmarks)\/?(?:[?#][^\s]*)?$/i;
-const INTERNAL_NAMES = Object.freeze(['downloads', 'history', 'bookmarks']);
+const INTERNAL_NAMES = Object.freeze(['downloads', 'history', 'bookmarks', 'import']);
 
 // The name of the internal page an address opens ('downloads', 'history' or 'bookmarks'), or null.
 function internalPageName(value) {

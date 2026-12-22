@@ -128,7 +128,10 @@ test('AndroidManifest.xml: the pairing link, cleartext traffic, permissions, no 
     assert.ok(manifest.includes(`<uses-permission android:name="android.permission.${permission}" />`), `no ${permission} permission`);
   }
   assert.match(manifest, /android:name="\.MainActivity"[\s\S]*?android:launchMode="singleTask"/);
-  assert.match(manifest, /android:windowSoftInputMode="adjustResize"/);
+  // stateHidden: coming back to the app never opens the keyboard by itself. Android shows it for any focused editor after a forward move to the window,
+  // also the terminal's inputmode="none" textarea ("The page" in docs/design/android-app.md).
+  const main = manifest.match(/<activity\s[^>]*android:name="\.MainActivity"[^>]*>/)[0];
+  assert.match(main, /android:windowSoftInputMode="stateHidden\|adjustResize"/);
   assert.match(manifest, /android:configChanges="[^"]*orientation[^"]*screenSize[^"]*keyboard/);
   // The camera is not required: a phone without one can still type an address.
   assert.match(manifest, /android\.hardware\.camera" android:required="false"/);

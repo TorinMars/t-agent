@@ -9,6 +9,7 @@ const path = require('node:path');
 const { call } = require('./bridge-page');
 const { createCdpHost } = require('./cdp-tabs');
 const { createBridge } = require('./bridge');
+const { createBookmarkSync } = require('./bookmark-sync'); // item E.2
 const { createCommands, loadShared, METHODS, WIRE_FEATURES } = require('./bridge-commands');
 const { createTokenStore, resolveDataHome, readDataHomePreference, PairingError } = require('./pairing');
 const { createGateScreens, createInputMarks } = require('./overlay'); // item 2.5
@@ -172,7 +173,7 @@ function createTabHost({ browser, wait: pause = wait, showNative = true, marks =
 // createBridgeHost({ electron, browser, userData, headless, env })
 //   Returns { start, stop, state, openPairing, menuHandlers }. The bridge stays off in a test run (TAGENT_BROWSER_USER_DATA is set, or --self-test)
 //   unless TAGENT_BROWSER_BRIDGE=1, so a test never reads the pairing file of the person's own T-Agent.
-function createBridgeHost({ electron, browser, userData, headless = false, env = process.env, version = null, execFile = null, session = null }) {
+function createBridgeHost({ electron, browser, userData, headless = false, env = process.env, version = null, execFile = null, session = null, bookmarks = null }) {
   const { app, BrowserWindow, ipcMain } = electron;
   const enabled = env.TAGENT_BROWSER_BRIDGE === '1' || (env.TAGENT_BROWSER_BRIDGE !== '0' && !env.TAGENT_BROWSER_USER_DATA && !process.argv.includes('--self-test'));
   let preference = null;
@@ -218,6 +219,9 @@ function createBridgeHost({ electron, browser, userData, headless = false, env =
     if (pairingWindow && !pairingWindow.isDestroyed()) pairingWindow.webContents.send(CHANNELS.event, publicState());
   };
 
+  // Item E.2: the bookmarks go to the engine of this computer, which shares them with the person's other engines (off with the bridge).
+  const sync = enabled && bookmarks ? createBookmarkSync({ fs, store: bookmarks, dataHome, tokenStore: createTokenStore({ fs, dir: userData }) }) : null;
+
   function start() {
     if (!enabled || bridge) return;
     ready = loadShared().then(shared => {
@@ -235,7 +239,7 @@ function createBridgeHost({ electron, browser, userData, headless = false, env =
       name: 'T-Agent Browser',
       version: version || app.getVersion(),
       userAgent: `T-Agent Browser/${version || app.getVersion()} Electron/${process.versions.electron}`,
-      onState: state => { if (state.status !== 'online') unmarkAll(); tellWindow(); screens.refresh(); },
+      onState: state => { if (state.status !== 'online') unmarkAll(); else if (sync) sync.changed(); tellWindow(); screens.refresh(); },
       getHandovers: () => commands?.control.handovers() || [],
       onApprovalAnswer: message => { void commands?.control.remoteAnswer(message).catch(() => {}); },
       onRulesChanged: () => commands?.control.rulesChanged(),
@@ -243,8 +247,9 @@ function createBridgeHost({ electron, browser, userData, headless = false, env =
       onWelcome: welcome => { if (commands) commands.setWelcome(welcome); else ready.then(() => commands.setWelcome(welcome)); screens.refresh(); },
     });
     bridge.start();
+    if (sync) sync.start();
   }
-  function stop() { if (bridge) bridge.stop(); unmarkAll(); }
+  function stop() { if (bridge) bridge.stop(); if (sync) sync.stop(); unmarkAll(); }
 
   // The channels of the pairing window: only that window may use them.
   const fromPairingWindow = event => pairingWindow && !pairingWindow.isDestroyed() && event.sender === pairingWindow.webContents && event.senderFrame === event.sender.mainFrame;
@@ -275,7 +280,7 @@ function createBridgeHost({ electron, browser, userData, headless = false, env =
     return pairingWindow;
   }
 
-  return { enabled, start, stop, state: publicState, openPairing, menuHandlers: { openPairing: () => { openPairing(); } }, tabHost, CHANNELS };
+  return { enabled, start, stop, bookmarksChanged: () => { if (sync) sync.changed(); }, state: publicState, openPairing, menuHandlers: { openPairing: () => { openPairing(); } }, tabHost, CHANNELS };
 }
 
 module.exports = { createTabHost, createBridgeHost, CHANNELS, SCRIPT_WORLD, INDICATOR_LINGER_MS };

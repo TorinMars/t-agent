@@ -135,14 +135,14 @@ test('bookmarks: a failed write keeps the list in memory and does not throw', ()
   assert.equal(store.all().length, 1);
 });
 
-test('bookmarks: tombstones older than 30 days are dropped when the file is read', () => {
+test('bookmarks: tombstones older than 180 days are dropped when the file is read', () => {
   const dir = tmp();
   const c = clock();
   const store = createBookmarkStore({ dir, fs, now: c.now, newId: counter() });
   const a = store.add({ url: 'https://a.test/' });
   const b = store.add({ url: 'https://b.test/' });
   store.remove(a.id);
-  c.tick(31 * 24 * 60 * 60 * 1000);
+  c.tick(181 * 24 * 60 * 60 * 1000);
   const again = createBookmarkStore({ dir, fs, now: c.now });
   assert.deepEqual(again.exportRecords().map(item => item.id), [b.id]);
 });

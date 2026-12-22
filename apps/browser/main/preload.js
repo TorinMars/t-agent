@@ -35,6 +35,12 @@ const bookmarks = Object.freeze({
   restore: list => ipcRenderer.invoke('bookmarks:restore', Array.isArray(list) ? list.map(text) : []),
   search: query => ipcRenderer.invoke('bookmarks:search', text(query)),
 });
+const importChrome = Object.freeze({
+  profiles: () => ipcRenderer.invoke('import:profiles'),
+  run: options => ipcRenderer.invoke('import:run', {
+    profile: text(options && options.profile), bookmarks: Boolean(options && options.bookmarks), history: Boolean(options && options.history),
+  }),
+});
 const history = Object.freeze({
   query: options => ipcRenderer.invoke('history:query', { text: text(options && options.text), limit: index(options && options.limit), before: index(options && options.before) }),
   remove: id => ipcRenderer.invoke('history:remove', ids(id)),
@@ -118,6 +124,7 @@ contextBridge.exposeInMainWorld('tagentBrowser', Object.freeze({
       return () => { ipcRenderer.removeListener('gate:event', listener); };
     },
   }),
+  importChrome,
   data: Object.freeze({ on: onData }),
   // Chrome extension support (item E.1): the toolbar buttons and the Extensions page. The main process answers only our own pages.
   extensions: Object.freeze({

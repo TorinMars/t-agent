@@ -1,7 +1,7 @@
 // The pure logic of the browser's own pages (item 1.5: downloads, history, bookmarks): sizes, the status line of a download, the day groups of the
 // history and the folder list of the bookmark manager. No React, no DOM; tested by test/browser-app-ui.test.js.
 
-export const INTERNAL_PAGES = Object.freeze(['downloads', 'history', 'bookmarks']);
+export const INTERNAL_PAGES = Object.freeze(['downloads', 'history', 'bookmarks', 'import']);
 
 // The page a tagent-browser:// address shows: its host name.
 export const pageOfLocation = hostname => (INTERNAL_PAGES.includes(String(hostname || '').toLowerCase()) ? String(hostname).toLowerCase() : 'downloads');

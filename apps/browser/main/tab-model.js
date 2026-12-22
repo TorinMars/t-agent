@@ -32,7 +32,10 @@ function tabMayLoad(value) {
 // The browser's own pages (item 1.5): tagent-browser://downloads, history, bookmarks, import, settings and extensions, drawn by apps/browser/ui/ and served by internal-pages.js.
 // The address field, a menu item and session restore may open one; a web page may not navigate to one (tabs.js refuses that), and no other
 // tagent-browser:// address is a page.
-const INTERNAL_NAMES = Object.freeze(['downloads', 'history', 'bookmarks', 'import', 'settings', 'extensions']);
+const INTERNAL_NAMES = Object.freeze(['downloads', 'history', 'bookmarks', 'import', 'settings', 'extensions', 'newtab']);
+// The New Tab page: a new tab loads it, and the tab model says about:blank for it, so everything treats it as an empty tab ("New Tab page" in
+// docs/design/browser-app-data.md).
+const NEW_TAB_URL = 'tagent-browser://newtab/';
 const INTERNAL_PAGE = new RegExp(`^tagent-browser://(${INTERNAL_NAMES.join('|')})/?(?:[?#][^\\s]*)?$`, 'i');
 
 // The name of the internal page an address opens (one of INTERNAL_NAMES), or null.
@@ -113,12 +116,13 @@ function normalizeInput(raw, { searchUrl = DEFAULT_SEARCH_URL } = {}) {
 //   'deny'  a scheme a tab must not load, or a download request
 //   'tab'   open the URL as a new tab of the window the opener is in
 //   'popup' let Electron create a small window (a sign-in popup, a payment window)
+//   'window' a full browser window with the URL (Shift+click on a link)
 function windowOpenDecision({ url, features, disposition } = {}) {
   const target = String(url ?? '');
   if (disposition === 'save-to-disk') return 'deny';
   if (target !== '' && !isAllowedUrl(target)) return 'deny';
   const hasFeatures = String(features ?? '').trim() !== '';
-  if (target !== '' && target !== ABOUT_BLANK && !hasFeatures) return 'tab';
+  if (target !== '' && target !== ABOUT_BLANK && !hasFeatures) return disposition === 'new-window' ? 'window' : 'tab';
   return 'popup';
 }
 
@@ -226,4 +230,4 @@ function historyDirection(input) {
   return null;
 }
 
-module.exports = { INTERNAL_NAMES, internalPageName, isInternalPage, internalPageUrl, EXTENSION_PAGE, tabMayLoad, historyDirection, DEFAULT_SEARCH_URL, ABOUT_BLANK, isAllowedUrl, normalizeInput, windowOpenDecision, TabList };
+module.exports = { NEW_TAB_URL, INTERNAL_NAMES, internalPageName, isInternalPage, internalPageUrl, EXTENSION_PAGE, tabMayLoad, historyDirection, DEFAULT_SEARCH_URL, ABOUT_BLANK, isAllowedUrl, normalizeInput, windowOpenDecision, TabList };

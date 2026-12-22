@@ -4,7 +4,7 @@
 // creating and destroying views, sizing and stacking them, wiring each tab's events, and handling window.open.
 // "Phase 1 in detail" in docs/design/browser-app.md and "Process model" in docs/design/browser-app-shell.md; the pattern of the window.open policy follows min's viewManager.js (read, not copied).
 const { WebContentsView } = require('electron');
-const { TabList, historyDirection, ABOUT_BLANK, normalizeInput, windowOpenDecision, tabMayLoad, isInternalPage, EXTENSION_PAGE } = require('./tab-model');
+const { TabList, historyDirection, ABOUT_BLANK, normalizeInput, windowOpenDecision, tabMayLoad, isInternalPage, internalPageName, NEW_TAB_URL, EXTENSION_PAGE } = require('./tab-model');
 const { EVENTS } = require('./ipc-surface');
 
 // A tab is untrusted web content: no Node, isolated from the page's world, sandboxed, and given no preload.
@@ -39,8 +39,9 @@ const POPUP_SIZE = Object.freeze({ width: 520, height: 640 });
 //   onTabClosed  ({ url, title, windowId, index }) is called for a tab the person closed, for the closed-tab stack
 //   observer     optional { added(contents, win), activated(contents) } for the extension host (item E.1): it hears about every tab's web contents
 //                (also one that moved here from another window, and a restored tab that is not loaded yet) and about the active tab
+//   onNewWindow  optional (url) => opens a browser window with this address (Shift+click on a link)
 //   searchUrl    optional () => the address with %s for a search (the person's search engine), asked each time typed text is read
-function createTabs({ win, session, topInset, emit, onEmpty, allocateId, windowId = null, onTabClosed = null, observer = null, searchUrl = null }) {
+function createTabs({ win, session, topInset, emit, onEmpty, allocateId, windowId = null, onTabClosed = null, observer = null, searchUrl = null, onNewWindow = null }) {
   // What typed text means: an address, or a search with the engine chosen now.
   const typedTarget = input => normalizeInput(input, searchUrl ? { searchUrl: searchUrl() } : undefined);
 
@@ -89,7 +90,8 @@ function createTabs({ win, session, topInset, emit, onEmpty, allocateId, windowI
     const contents = contentsOf(id);
     if (!contents) return;
     const history = contents.navigationHistory;
-    const patch = { url: contents.getURL() || ABOUT_BLANK, canGoBack: history.canGoBack(), canGoForward: history.canGoForward() };
+    const raw = contents.getURL();
+    const patch = { url: (internalPageName(raw) === 'newtab' ? '' : raw) || ABOUT_BLANK, canGoBack: history.canGoBack(), canGoForward: history.canGoForward() };
     if (update(id, patch)) emit(EVENTS.url, { id, ...patch });
   }
 
@@ -123,6 +125,7 @@ function createTabs({ win, session, topInset, emit, onEmpty, allocateId, windowI
     const handlers = [];
     const on = (event, listener) => { contents.on(event, listener); handlers.push([event, listener]); };
     on('page-title-updated', (_event, title) => {
+      if (internalPageName(contents.getURL()) === 'newtab') return; // an empty tab has no title
       if (update(id, { title })) emit(EVENTS.title, { id, title });
     });
     on('page-favicon-updated', (_event, favicons) => {
@@ -149,7 +152,11 @@ function createTabs({ win, session, topInset, emit, onEmpty, allocateId, windowI
   function handleWindowOpen(openerId, details) {
     const decision = windowOpenDecision({ url: details.url, features: details.features, disposition: details.disposition });
     if (decision === 'deny') return { action: 'deny' };
-    if (decision === 'tab') {
+    if (decision === 'window' && onNewWindow) {
+      setImmediate(() => onNewWindow(details.url));
+      return { action: 'deny' };
+    }
+    if (decision === 'tab' || decision === 'window') {
       create(details.url, { afterId: openerId, activate: details.disposition !== 'background-tab' });
       return { action: 'deny' };
     }
@@ -197,6 +204,8 @@ function createTabs({ win, session, topInset, emit, onEmpty, allocateId, windowI
     if (activate || model.activeId === tab.id) setActive(tab.id, { announce: true });
     else stack();
     if (url !== ABOUT_BLANK && !lazy) view.webContents.loadURL(url).catch(() => {}); // a failed load is reported by did-fail-load, not here
+    // Nothing asked for: the New Tab page. A tab asked to show about:blank stays really blank.
+    if (!input) view.webContents.loadURL(NEW_TAB_URL).catch(() => {});
     return tab;
   }
 
@@ -218,6 +227,7 @@ function createTabs({ win, session, topInset, emit, onEmpty, allocateId, windowI
     if (observer && contents) observer.activated(contents);
     // A blank tab leaves the focus to the UI (the address field); a page takes it.
     if (contents && model.get(id).url !== ABOUT_BLANK) contents.focus();
+    else if ((changed || announce) && !win.isDestroyed()) win.webContents.focus(); // Cmd+T while a page has the keyboard
     if (changed || announce) emit(EVENTS.activated, { id });
     return true;
   }
@@ -236,7 +246,7 @@ function createTabs({ win, session, topInset, emit, onEmpty, allocateId, windowI
   // After a tab left the list (closed or moved away): tell the UI, and pick the next active tab or report that the window is empty.
   function afterRemoval(id, result, eventPayload) {
     emit(EVENTS.closed, { id, ...eventPayload });
-    if (result.activeId === null) { if (onEmpty) onEmpty(); } else if (result.activeChanged) setActive(result.activeId);
+    if (result.activeId === null) { if (onEmpty) onEmpty(); } else if (result.activeChanged) setActive(result.activeId, { announce: true }); // the UI forgot the active tab with the closed one
   }
 
   function close(id) {

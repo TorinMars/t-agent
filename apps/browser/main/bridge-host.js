@@ -280,7 +280,18 @@ function createBridgeHost({ electron, browser, userData, headless = false, env =
     return pairingWindow;
   }
 
-  return { enabled, start, stop, bookmarksChanged: () => { if (sync) sync.changed(); }, state: publicState, openPairing, menuHandlers: { openPairing: () => { openPairing(); } }, tabHost, CHANNELS };
+  // Whether an agent session has this tab now: choices that only the person may make are refused from it (toolbar-host.js, data-host.js).
+  const holds = contents => {
+    for (const shell of browser.allShells()) {
+      const tab = shell.tabs.tabOf(contents);
+      if (!tab) continue;
+      return Boolean(commands && commands.control.covered(tab.id)) || shell.tabs.list().tabs.some(item => item.id === tab.id && item.agent === true);
+    }
+    return false;
+  };
+  const isAgentDownload = (item, contents) => Boolean(contents && holds(contents)) || Boolean(commands && commands.downloadClaimed(item, contents));
+
+  return { holds, isAgentDownload, enabled, start, stop, bookmarksChanged: () => { if (sync) sync.changed(); }, state: publicState, openPairing, menuHandlers: { openPairing: () => { openPairing(); } }, tabHost, CHANNELS };
 }
 
 module.exports = { createTabHost, createBridgeHost, CHANNELS, SCRIPT_WORLD, INDICATOR_LINGER_MS };

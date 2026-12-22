@@ -71,6 +71,12 @@ module.exports = {
       inputs: ['apps/browser/**', 'test/fixtures/browser-extensions/**'],
       toolchain: ['apps/browser/node_modules/.bin/electron', '--version'], env: ['TA_SKIP_ELECTRON_BROWSER'],
     },
+    // The toolbar and daily use of the app: completion, suggestions, downloads, the New Tab page, the language, gestures.
+    {
+      file: 'test/browser-app-toolbar-electron.test.js',
+      inputs: ['apps/browser/**'],
+      toolchain: ['apps/browser/node_modules/.bin/electron', '--version'], env: ['TA_SKIP_ELECTRON_BROWSER'],
+    },
     // The Chrome Web Store in the real app, with a local stand-in for the update service and packages signed with test keys.
     {
       file: 'test/browser-app-webstore-electron.test.js',

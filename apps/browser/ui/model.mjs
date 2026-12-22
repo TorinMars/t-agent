@@ -127,5 +127,32 @@ export function moveHighlight(current, count, step) {
   return next;
 }
 
+// Inline completion: the first history or bookmark row whose host or address starts with the typed text completes it. Returns
+// { text, target } (what the field shows, and where Enter goes) or null. While only a host is typed, the completion is the host and Enter goes to
+// its front page; with a path typed, it is the row's address. "www." and the scheme are left out unless the person typed them.
+export function inlineCompletion(typed, items) {
+  const text = String(typed || '');
+  const lower = text.toLowerCase();
+  if (!text || /\s/.test(text) || /^(https?:(\/\/)?)?(www\.)?$/.test(lower)) return null;
+  const rows = [];
+  for (const item of items || []) {
+    const match = item.kind !== 'search' && /^(https?:\/\/)(www\.)?(.+)$/i.exec(item.url);
+    if (match) rows.push({ url: item.url, origin: `${match[1]}${match[2] || ''}${match[3].split(/[/?#]/, 1)[0]}/`, bare: match[3], www: `${match[2] || ''}${match[3]}` });
+  }
+  for (const form of ['bare', 'www', 'url']) {
+    for (const row of rows) {
+      const address = row[form];
+      if (!address.toLowerCase().startsWith(lower)) continue;
+      const slash = address.indexOf('/', form === 'url' ? address.indexOf('//') + 2 : 0);
+      const host = slash < 0 ? address : address.slice(0, slash);
+      const hostOnly = lower.length <= host.length;
+      const full = hostOnly ? host : address;
+      if (full.length <= text.length) continue;
+      return { text: text + full.slice(text.length), target: hostOnly ? row.origin : row.url };
+    }
+  }
+  return null;
+}
+
 // What a suggestion shows first: its title, else its address.
 export const suggestionLabel = item => item.title || item.url;

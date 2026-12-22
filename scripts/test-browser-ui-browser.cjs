@@ -48,6 +48,9 @@ function fakeBrowser({ bookmarks, lang, windowButtons = false }) {
     chrome: {
       state: () => Promise.resolve({ bookmarksBar: false, windowButtons }),
       setOverlay: rec('setOverlay', true),
+      // The search engine's suggestions, the native menus and the download button.
+      suggestEngine: rec('suggestEngine', []), addressMenu: rec('addressMenu', true), historyMenu: rec('historyMenu', 0),
+      downloads: () => Promise.resolve({ visible: false, active: 0, percent: null, unseen: false }), downloadsMenu: rec('downloadsMenu', true), siteSettings: rec('siteSettings', false),
       // Item 1.5: the address suggestions; the fake answers only for text that contains "sugg".
       suggest: rec('suggest', text => (/sugg/i.test(text) ? [{ kind: 'bookmark', url: 'https://bm.test/one', title: 'Bookmarked one' }, { kind: 'history', url: 'https://hist.test/two', title: '' }] : [])),
     },

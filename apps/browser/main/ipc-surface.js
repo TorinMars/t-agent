@@ -52,6 +52,7 @@ const COMMANDS = Object.freeze({
   zoom: 'zoom',                  // { percent }                      item 1.4: the active tab's zoom level changed (menu, a navigation)
   bookmarksBar: 'bookmarksBar',  // { visible }                      item 1.4: Show / Hide Bookmarks Bar (Cmd+Shift+B); the tab area has moved with it
   windowButtons: 'windowButtons',  // { visible }                  the macOS traffic lights came over the tab strip, or left it (full screen)
+  addressDone: 'addressDone',    // {}                               "Paste and Go" navigated: the address field lets go
 });
 
 // The chrome UI's own state (item 1.4): what the main process decides and the UI only draws.
@@ -59,6 +60,20 @@ const CHROME_CHANNELS = Object.freeze({
   state: 'chrome:state',  // ()  resolves to { bookmarksBar, windowButtons }: whether the bookmarks bar is shown (the tab area starts below it) and the traffic lights lie over the tab strip
   overlay: 'chrome:overlay',  // (open: boolean)  item 1.5: the address suggestions are open: the active tab's page is hidden so the UI beneath shows the list; false shows it again
   suggest: 'suggest:query',   // (text)           item 1.5: [{ kind: 'bookmark' | 'history', url, title }] for the address field (local only); a UI window only
+  // The toolbar (toolbar-host.js); a UI window only.
+  suggestEngine: 'suggest:engine',       // (text)                [{ kind: 'search', title, url }] of the chosen search engine; [] when off or refused
+  addressMenu: 'chrome:address-menu',    // ({ canCopy })         the address field's right-click menu (native)
+  historyMenu: 'chrome:history-menu',    // (id, 'back'|'forward') the tab's history list as a native menu; resolves to the number of entries
+  downloadsState: 'chrome:downloads',    // ()                    { visible, active, percent, unseen } for the download button
+  downloadsMenu: 'chrome:downloads-menu', // ()                   the last downloads of this run as a native menu
+});
+
+// The New Tab page (tagent-browser://newtab); requests count only from the main frame of a tab that shows it and that no agent session has.
+const NEWTAB_CHANNELS = Object.freeze({
+  state: 'newtab:state',      // ()      { tiles: [{ host, url, title }], engine }
+  remove: 'newtab:remove',    // (host)  takes a tile away for good; resolves to the new state
+  suggest: 'newtab:suggest',  // (text)  the same suggestions as the address field
+  go: 'newtab:go',            // (text)  the same navigation as the address field, in this tab
 });
 
 // Item 1.5: the browser's data. Requests come from a UI window or from one of the browser's own pages (tagent-browser://downloads, history,
@@ -87,6 +102,7 @@ const DATA_CHANNELS = Object.freeze({
   downloadsCancel: 'downloads:cancel',      // (id)
   downloadsRetry: 'downloads:retry',        // (id)                            a new download of the same address
   downloadsShow: 'downloads:show',          // (id)                            Show in Finder
+  downloadsOpen: 'downloads:open',          // (id)                            opens a finished file whose type does not run code
   downloadsRemove: 'downloads:remove',      // (id)                            takes the entry out of the list (the file stays)
   downloadsClearFinished: 'downloads:clear-finished', // ()                    the number of entries removed
 });
@@ -104,6 +120,11 @@ const DATA_EVENTS = Object.freeze({
 const SETTINGS_CHANNELS = Object.freeze({
   state: 'settings:state',          // ()                        { search: { engine, customUrl } }
   setSearch: 'settings:set-search', // ({ engine, customUrl? })  { ok, search, error? }: the choice in effect afterwards; a refused request changes nothing
+  set: 'settings:set',              // (key, value)             one of language, startup, searchSuggestions, downloads.askEachTime, defaultZoom, bookmarksBar
+  chooseFolder: 'settings:choose-folder', // ()                  the native folder dialog for downloads
+  resetFolder: 'settings:reset-folder',   // ()                  back to the Downloads folder
+  makeDefault: 'settings:make-default',   // ()                  "Make T-Agent Browser the default browser"
+  openPairing: 'settings:open-pairing',   // ()                  the T-Agent Connection window
 });
 
 // Chrome extension support (item E.1 and the Chrome Web Store): the toolbar of the UI windows and the Extensions page
@@ -144,4 +165,4 @@ const GATE_CHANNELS = Object.freeze({
 });
 const GATE_EVENT_CHANNEL = 'gate:event'; // the same object as gate:state, sent whenever it may have changed
 
-module.exports = { GATE_CHANNELS, GATE_EVENT_CHANNEL, CHANNELS, EVENT_CHANNEL, EVENTS, PAGE_CHANNELS, COMMAND_CHANNEL, COMMANDS, CHROME_CHANNELS, DATA_CHANNELS, DATA_EVENT_CHANNEL, DATA_EVENTS, SETTINGS_CHANNELS, EXTENSION_CHANNELS, CONFIRM_CHANNELS, EXTENSION_EVENT_CHANNEL, EXTENSION_EVENTS };
+module.exports = { NEWTAB_CHANNELS, GATE_CHANNELS, GATE_EVENT_CHANNEL, CHANNELS, EVENT_CHANNEL, EVENTS, PAGE_CHANNELS, COMMAND_CHANNEL, COMMANDS, CHROME_CHANNELS, DATA_CHANNELS, DATA_EVENT_CHANNEL, DATA_EVENTS, SETTINGS_CHANNELS, EXTENSION_CHANNELS, CONFIRM_CHANNELS, EXTENSION_EVENT_CHANNEL, EXTENSION_EVENTS };

@@ -7,6 +7,8 @@
 //      (the tabs of the window, the active tab's web contents, the zoom store, a way to tell the UI). Also pure.
 //   3. installMenu(): the thin Electron part: builds the Menu from the template and sends every click to the dispatcher.
 const { hostOf, DEFAULT_ZOOM } = require('./zoom-store');
+const { NEW_TAB_URL } = require('./tab-model');
+const i18n = require('./i18n');
 
 // Every action name a menu item can send. The dispatcher has a handler for each one (the test checks both directions).
 const ACTIONS = Object.freeze([
@@ -229,7 +231,7 @@ function createDispatcher({ current, zoom, openWindow = () => {}, handlers = {} 
 
     back: onWindow(shell => shell.tabs.back(activeId(shell))),
     forward: onWindow(shell => shell.tabs.forward(activeId(shell))),
-    home: onWindow(shell => shell.tabs.navigate(activeId(shell), 'about:blank')), // a placeholder start page
+    home: onWindow(shell => shell.tabs.navigate(activeId(shell), NEW_TAB_URL)), // the New Tab page
     bookmarkThisPage: () => {}, // replaced by the data host (data-host.js, item 1.5) through `handlers`
     openHistory: () => {}, // likewise
     openDownloads: () => {}, // likewise
@@ -285,15 +287,15 @@ function createDispatcher({ current, zoom, openWindow = () => {}, handlers = {} 
 }
 
 // Electron's menu wants role/accelerator/label/submenu; our own fields (id is kept, action and args are ours) become a click handler.
-function toElectronItems(items, dispatch) {
+function toElectronItems(items, dispatch, t = text => text) {
   return items.map(item => {
     if (item.type === 'separator') return { type: 'separator', id: item.id };
-    const out = { id: item.id, label: item.label };
+    const out = { id: item.id, label: t(item.label) };
     if (item.role) out.role = item.role;
     if (item.accelerator) out.accelerator = item.accelerator;
     if (item.hidden) { out.visible = false; out.acceleratorWorksWhenHidden = true; }
     if (item.action) out.click = () => { dispatch(item.action, ...(item.args || [])); };
-    if (item.submenu) out.submenu = toElectronItems(item.submenu, dispatch);
+    if (item.submenu) out.submenu = toElectronItems(item.submenu, dispatch, t);
     return out;
   });
 }
@@ -301,9 +303,13 @@ function toElectronItems(items, dispatch) {
 // The Electron part: builds and sets the application menu. `dispatcher` is createDispatcher(...).
 function installMenu(dispatcher, { appName } = {}) {
   const { Menu } = require('electron');
-  const menu = Menu.buildFromTemplate(toElectronItems(buildTemplate({ appName }), dispatcher.dispatch));
-  Menu.setApplicationMenu(menu);
-  return menu;
+  const build = () => {
+    const menu = Menu.buildFromTemplate(toElectronItems(buildTemplate({ appName }), dispatcher.dispatch, i18n.t));
+    Menu.setApplicationMenu(menu);
+    return menu;
+  };
+  i18n.onLanguageChange(build); // the Language setting: the menu bar is built again
+  return build();
 }
 
 module.exports = { ACTIONS, buildTemplate, flattenTemplate, createDispatcher, toElectronItems, installMenu };

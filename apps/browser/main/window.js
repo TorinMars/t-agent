@@ -126,6 +126,7 @@ function createBrowser({ session, userDataDir, headless = false, saveDelayMs = 4
       onTabClosed: entry => closedTabs.push(entry),
       observer,
       searchUrl,
+      onNewWindow: url => { openWindow({ startUrl: url }); },
       onEmpty: () => { if (!win.isDestroyed()) win.close(); },
     });
     const shell = { id: windowId, win, tabs };
@@ -186,6 +187,8 @@ function createBrowser({ session, userDataDir, headless = false, saveDelayMs = 4
     const snapshot = store.load();
     if (!snapshot) return false;
     snapshot.windows.forEach((entry, index) => {
+      // A saved empty tab comes back as a New Tab page (tabs.js loads it for no address).
+      entry.tabs = entry.tabs.map(tab => (tab.url === 'about:blank' ? { ...tab, url: '' } : tab));
       openWindow({ restore: entry, bounds: entry.bounds, startUrl: index === snapshot.focusedIndex ? startUrl : '' });
     });
     return true;

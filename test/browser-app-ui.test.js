@@ -89,7 +89,7 @@ test('item 1.5: the logic of the downloads, history and bookmarks pages (interna
   assert.deepEqual(m.statusOf(entry('completed', { receivedBytes: 1000 })), { kind: 'completed', size: '1 KB' });
   assert.deepEqual(m.statusOf(entry('completed', { missing: true })), { kind: 'missing' });
   assert.deepEqual(['cancelled', 'interrupted'].map(state => m.statusOf(entry(state)).kind), ['cancelled', 'interrupted']);
-  assert.deepEqual(['progressing', 'paused', 'completed', 'cancelled', 'interrupted'].map(state => m.actionsOf(entry(state))), [['pause', 'cancel'], ['resume', 'cancel'], ['show', 'remove'], ['retry', 'remove'], ['retry', 'remove']]);
+  assert.deepEqual(['progressing', 'paused', 'completed', 'cancelled', 'interrupted'].map(state => m.actionsOf(entry(state))), [['pause', 'cancel'], ['resume', 'cancel'], ['open', 'show', 'remove'], ['retry', 'remove'], ['retry', 'remove']]);
   assert.deepEqual(m.actionsOf(entry('completed', { missing: true })), ['retry', 'remove']);
   assert.deepEqual(m.filterDownloads([entry('completed'), entry('completed', { filename: 'b.zip', url: 'https://y.test/' })], 'zip').map(item => item.filename), ['b.zip']);
   assert.equal(m.filterDownloads([entry('completed')], ' ').length, 1);

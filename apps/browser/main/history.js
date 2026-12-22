@@ -134,6 +134,15 @@ function createHistory({ file, now = Date.now, open = openDatabase, onChange = (
     } catch { return false; }
   }
 
+  // The addresses with the most visits, for the tiles of the New Tab page (most-visited.js groups them by site).
+  function topPages(limit = 500) {
+    if (!ready()) return [];
+    try {
+      return db.prepare('SELECT url, title, visit_count AS visits FROM urls WHERE visit_count > 0 ORDER BY visit_count DESC, last_visit DESC LIMIT ?').all(limit)
+        .map(row => ({ url: row.url, title: row.title, visits: Number(row.visits) }));
+    } catch { return []; }
+  }
+
   // The visits for the history page, newest first. `text` filters on address and title (every word must appear); `before` is the visit id
   // after which the next page starts (the id of the last visit of the previous page).
   function query({ text = '', limit = PAGE_SIZE, before = null } = {}) {
@@ -215,7 +224,7 @@ function createHistory({ file, now = Date.now, open = openDatabase, onChange = (
   const count = () => { try { return ready() ? Number(db.prepare('SELECT COUNT(*) AS n FROM visits').get().n) : 0; } catch { return 0; } };
   const close = () => { try { if (db) db.close(); } catch { /* already closed */ } db = null; };
 
-  return { addVisit, importVisits, setTitle, query, suggest, removeVisit, removeUrl, clear, count, close, isOn: ready, RANGES };
+  return { topPages, addVisit, importVisits, setTitle, query, suggest, removeVisit, removeUrl, clear, count, close, isOn: ready, RANGES };
 }
 
 const historyFile = dir => path.join(dir, FILE_NAME);

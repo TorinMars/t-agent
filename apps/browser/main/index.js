@@ -75,21 +75,36 @@ app.whenReady().then(async () => {
     openPage: () => { openInternal(browser, 'extensions'); },
   });
   extensionHost.registerIpc();
+  // The Language setting, before the menu and the pages are made.
+  const i18n = require('./i18n');
+  i18n.setLanguage(i18n.effectiveLanguage(settings.language, app.getLocale()));
+  require('./language-host').installLanguage({ electron: require('electron'), i18n });
+  require('./gestures').installGestures({ electron: require('electron'), session: profile, browser, headless });
+  const makeDefault = () => require('./default-browser').makeDefaultBrowser({ execFile: require('node:child_process').execFile, showError: (title, message) => dialog.showErrorBox(i18n.t(title), i18n.t(message)) });
+  let bridge = null; // made below; the data host asks it at the moment of a request
+  let zoom = null;
   // Item 1.5: bookmarks, history, downloads, the browser's own pages (tagent-browser://) and the menu items that open them.
   const data = createDataHost({
     electron: require('electron'), session: profile, browser, userData, settings, headless,
+    holds: contents => Boolean(bridge) && bridge.holds(contents),
+    isAgentDownload: (item, contents) => Boolean(bridge) && bridge.isAgentDownload(item, contents),
+    hooks: {
+      makeDefault,
+      openPairing: () => { if (bridge) bridge.openPairing(); },
+      zoomChanged: () => { if (zoom) require('./page-actions').applyZoom({ zoom, shells: browser.allShells }); },
+    },
     saveSettings: next => saveSettings({ fs: require('node:fs'), dir: userData }, next),
   });
   // Item 2.2: the bridge to the T-Agent engine (agent sessions drive this browser) and its small pairing window; off in a test run.
-  const bridge = createBridgeHost({ electron: require('electron'), browser, userData, headless, version: app.getVersion(), session: profile, bookmarks: data.stores.bookmarks });
+  bridge = createBridgeHost({ electron: require('electron'), browser, userData, headless, version: app.getVersion(), session: profile, bookmarks: data.stores.bookmarks });
   data.onBookmarksChange(() => bridge.bookmarksChanged()); // item E.2: the change goes to the engine
   // The menu bar, find and per-site zoom (item 1.3). Every action acts on the window in front.
-  const zoom = createZoomStore({ dir: app.getPath('userData'), fs: require('node:fs') });
+  zoom = createZoomStore({ dir: app.getPath('userData'), fs: require('node:fs'), defaultPercent: () => settings.defaultZoom });
   const dispatcher = createDispatcher({
     current: () => windowFacade(browser.frontWindow()),
     zoom,
     openWindow: () => browser.openWindow({}),
-    handlers: { makeDefaultBrowser: () => { require('./default-browser').makeDefaultBrowser({ execFile: require('node:child_process').execFile, showError: dialog.showErrorBox }); }, newWindow: () => { browser.openWindow({}); }, reopenClosed: () => { browser.reopenClosed(); }, openExtensions: () => { extensionHost.openManager(); }, toggleBookmarksBar: () => { browser.toggleBookmarksBar(); }, ...bridge.menuHandlers, ...data.menuHandlers },
+    handlers: { makeDefaultBrowser: () => { makeDefault(); }, newWindow: () => { browser.openWindow({}); }, reopenClosed: () => { browser.reopenClosed(); }, openExtensions: () => { extensionHost.openManager(); }, toggleBookmarksBar: () => { browser.toggleBookmarksBar(); }, ...bridge.menuHandlers, ...data.menuHandlers },
   });
   registerPageIpc({ dispatcher, shellOf: browser.shellOf });
   watchTabs({ session: profile, zoom, shells: browser.allShells });
@@ -97,7 +112,8 @@ app.whenReady().then(async () => {
   // The last session comes back (windows, tabs, the active tab); the start page of the environment joins it as one more tab.
   const open = () => {
     const startUrl = startUrlFromEnvironment();
-    if (!browser.restoreSession({ startUrl })) browser.openWindow({ startUrl });
+    // "On startup": the last session, or the New Tab page.
+    if (settings.startup === 'newtab' || !browser.restoreSession({ startUrl })) browser.openWindow({ startUrl });
   };
   // Extensions load before the first window so their content scripts see the restored tabs; a failure here must not stop the browser.
   try { await extensionHost.start(); } catch (error) { console.error('Extension support did not start:', error && error.message); }

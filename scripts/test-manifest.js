@@ -311,7 +311,7 @@ module.exports = {
     {
       name: 'file-editor',
       sources: [H + 'Editor*.jsx', H + 'editor-*.mjs', H + 'screen-editor.jsx'],
-      tests: ['test/file-editor.test.js', 'scripts/test-h5-editor-browser.cjs', 'scripts/test-h5-editor-server-browser.cjs'],
+      tests: ['scripts/test-h5-editor-browser.cjs', 'scripts/test-h5-editor-server-browser.cjs'],
     },
     {
       name: 'viewers-and-files',

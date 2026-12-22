@@ -109,7 +109,7 @@ async function main() {
 
     // A new file, then a rename.
     await page.locator('#h5-editor-new-file').click();
-    await page.locator('#h5-editor-name').fill('note.md');
+    await page.locator('#h5-editor-name').fill('note.md', { timeout: 8000 }).catch(async error => { await page.screenshot({ path: `${process.env.H5_SHOT_DIR || os.tmpdir()}/editor-server-failure.png` }); throw error; });
     await page.keyboard.press('Enter');
     await shown('note.md');
     await until(() => fs.existsSync(path.join(work, 'note.md')), 'created');

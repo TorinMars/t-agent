@@ -414,6 +414,9 @@ async function computer(browser) {
   await until(async () => (await row(page, 'src/app.js').count()) === 0, 'collapsed');
 
   // Quick open with a line, Back and forward.
+  // Notices of the steps above would cover the field in the screenshot.
+  for (const close of await page.locator('.h5-notice-close').all()) await close.click().catch(() => {});
+  await page.locator('.h5-notice').first().waitFor({ state: 'detached', ...WAIT }).catch(() => {});
   await page.keyboard.press(`${mod}+p`);
   await page.locator('#h5-editor-quick-input').fill('apjs:7');
   await page.locator('#h5-editor-quick-list [data-path="src/app.js"]').waitFor(WAIT);

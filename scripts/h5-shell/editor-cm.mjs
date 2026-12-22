@@ -74,12 +74,14 @@ export function editorTheme(theme) {
   }, { dark: true });
 }
 
-// The words CodeMirror's panels show, in the page's language.
+// The words CodeMirror's panels show, in the page's language. In English its buttons and boxes get sentence case (CodeMirror writes them in lower case).
+const CONTROLS = new Set(['next', 'previous', 'all', 'match case', 'regexp', 'by word', 'replace', 'replace all', 'go']);
 function phrases() {
   const words = ['Find', 'Replace', 'next', 'previous', 'all', 'match case', 'regexp', 'by word', 'replace', 'replace all', 'close', 'Go to line', 'go', 'Fold line', 'Unfold line',
     'folded code', 'unfold', 'current match', 'on line', 'replaced match on line $', 'replaced $ matches', 'to'];
   // Kept under `editor panel: <word>`: the bare words ("to", "all") would be translated wherever they stand alone on the page.
-  return EditorState.phrases.of(Object.fromEntries(words.map(word => [word, t(`editor panel: ${word}`) === `editor panel: ${word}` ? word : t(`editor panel: ${word}`)])));
+  const english = word => (CONTROLS.has(word) ? word[0].toUpperCase() + word.slice(1) : word);
+  return EditorState.phrases.of(Object.fromEntries(words.map(word => [word, t(`editor panel: ${word}`) === `editor panel: ${word}` ? english(word) : t(`editor panel: ${word}`)])));
 }
 
 export const wrapSlot = new Compartment();

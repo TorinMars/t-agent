@@ -50,12 +50,40 @@ test('a script runs in a new terminal of the task, in its folder, and its exit s
 });
 
 test('the time limit stops the script\'s process group', async () => {
-  const marker = `sleep ${40 + Math.floor(Math.random() * 50)}`;
+  // The marker is looked for among every process of the machine, and other test files run their own `sleep <number>` beside this one: the
+  // process id as a fraction makes it this file's alone.
+  const marker = `sleep ${40 + Math.floor(Math.random() * 50)}.${process.pid}`;
   const { result } = await run(`${marker}; echo never`, { timeoutMs: 1500 });
   assert.equal(result.outcome, 'timeout');
-  await new Promise(resolve => setTimeout(resolve, 500));
-  const table = execFileSync('ps', ['-ax', '-o', 'command='], { encoding: 'utf8' });
-  assert.ok(!table.split('\n').some(line => line.trim() === marker), `${marker} is not running any more`);
+  // The run ends at the SIGTERM, not when the process is gone. The limit here is under the 3 s after which SIGKILL would follow.
+  const running = () => execFileSync('ps', ['-ax', '-o', 'command='], { encoding: 'utf8' }).split('\n').some(line => line.trim() === marker);
+  const deadline = Date.now() + 2500;
+  while (running() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 50));
+  assert.equal(running(), false, `${marker} is not running any more`);
+});
+
+// The start marker tells the runner which process group to signal. A shell that is still starting at the limit has not printed it, and one that
+// does not turn Ctrl-C into a signal at that moment (a prompt of its rc file, in raw mode) would go on to run the typed line afterwards.
+test('a script whose shell is still starting at the time limit never runs', async () => {
+  const rcFiles = ['.zshrc', '.bashrc', '.bash_profile'].map(name => path.join(process.env.HOME, name));
+  const rcDone = path.join(root, 'rc-done');
+  const ran = path.join(work, 'ran.txt');
+  const marker = `sleep ${90 + Math.floor(Math.random() * 9)}.${process.pid}`;
+  const running = () => execFileSync('ps', ['-ax', '-o', 'command='], { encoding: 'utf8' }).split('\n').some(line => line.trim() === marker);
+  for (const file of rcFiles) fs.writeFileSync(file, `stty -isig; sleep 2; stty isig; : > '${rcDone}'\n`);
+  try {
+    const { result } = await run(`echo ran > ran.txt; ${marker}`, { timeoutMs: 500 });
+    assert.equal(result.outcome, 'timeout');
+    const deadline = Date.now() + 10000;
+    while (!fs.existsSync(rcDone) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 50));
+    assert.ok(fs.existsSync(rcDone), 'the shell has started');
+    // The shell reads the typed line at once after its start: the script would be there within this window.
+    const watched = Date.now() + 2000;
+    while (!fs.existsSync(ran) && !running() && Date.now() < watched) await new Promise(resolve => setTimeout(resolve, 50));
+    assert.deepEqual([fs.existsSync(ran), running()], [false, false], 'the script did not run after its run had ended');
+  } finally {
+    for (const file of rcFiles) fs.writeFileSync(file, '');
+  }
 });
 
 test('through the service: exit 0 is done, exit 2 is Needs you with its terminal, and an item keeps only its newest script terminal', async () => {

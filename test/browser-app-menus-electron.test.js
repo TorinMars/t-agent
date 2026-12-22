@@ -8,6 +8,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
+const { uiWindow } = require('./helpers/browser-app');
 
 const APP = path.join(__dirname, '..', 'apps', 'browser');
 const ELECTRON = path.join(APP, 'node_modules', 'electron', 'dist', 'Electron.app', 'Contents', 'MacOS', 'Electron');
@@ -73,7 +74,7 @@ test('T-Agent Browser menus: the page, the tabs, pinned tabs, sound, many tabs a
       executablePath: ELECTRON, args: [APP], timeout: 60000,
       env: { ...process.env, TAGENT_BROWSER_USER_DATA: userData, TAGENT_BROWSER_HEADLESS: '1', TAGENT_BROWSER_START_URL: startUrl },
     });
-    ui = await app.firstWindow();
+    ui = await uiWindow(app);
     await app.evaluate(({ app: electronApp, clipboard }, folder) => {
       electronApp.setPath('downloads', folder);
       clipboard.writeText = value => { globalThis.__copied = value; };
@@ -218,6 +219,7 @@ test('T-Agent Browser menus: the page, the tabs, pinned tabs, sound, many tabs a
       await until(list, state => state.tabs.find(tab => tab.id === tone.id)?.muted === false, 'unmuted');
       await ui.evaluate(id => window.tagentBrowser.tabs.close(id), tone.id);
       await ui.evaluate(id => window.tagentBrowser.tabs.close(id), second.id);
+      await until(list, state => !state.tabs.some(tab => tab.id === tone.id || tab.id === second.id), 'both tabs to close');
     });
 
     await t.test('sixty tabs scroll, the one in front stays in view, and the list button lists them', async () => {

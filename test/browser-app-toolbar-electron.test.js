@@ -8,6 +8,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
+const { uiWindow } = require('./helpers/browser-app');
 
 const APP = path.join(__dirname, '..', 'apps', 'browser');
 const ELECTRON = path.join(APP, 'node_modules', 'electron', 'dist', 'Electron.app', 'Contents', 'MacOS', 'Electron');
@@ -92,7 +93,7 @@ test('T-Agent Browser: the toolbar, the address bar, downloads, the New Tab page
       globalThis.menus = [];
       Menu.prototype.popup = function popup() { globalThis.menus.push(this.items.map(item => item.label || item.type)); };
     }, downloadDir);
-    const ui = await app.firstWindow();
+    const ui = await uiWindow(app);
     await ui.waitForSelector('#address');
     const list = () => ui.evaluate(() => window.tagentBrowser.tabs.list());
     const active = async () => { const state = await list(); return state.tabs.find(tab => tab.id === state.activeId); };
@@ -121,7 +122,12 @@ test('T-Agent Browser: the toolbar, the address bar, downloads, the New Tab page
       const result = await inContents('tagent-browser://settings', `window.tagentBrowser.settings.set(${JSON.stringify(key)}, ${JSON.stringify(value)}).then(r => r.ok)`);
       assert.equal(result, true, `${key} = ${value}`);
     };
-    const closeActive = async () => { const state = await list(); await ui.evaluate(id => window.tagentBrowser.tabs.close(id), state.activeId); };
+    // (A close finishes a moment after the call: the page is asked about unsaved changes first.)
+    const closeActive = async () => {
+      const { activeId } = await list();
+      await ui.evaluate(id => window.tagentBrowser.tabs.close(id), activeId);
+      await until(list, state => !state.tabs.some(tab => tab.id === activeId), 'the tab to close');
+    };
 
     await until(active, tab => tab && tab.title === 'Home page', 'the start page');
     await ui.evaluate(([id, url]) => window.tagentBrowser.tabs.navigate(id, url), [(await active()).id, `${base}/guide.html`]);

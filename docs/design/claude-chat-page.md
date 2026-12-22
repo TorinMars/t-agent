@@ -77,6 +77,7 @@ The block above the composer has a 2px left border in the `notice` colour and sc
 - While a turn runs, a Stop button stands by the send button (`POST interrupt`). Sending still works. A sent message is a dim row at the end ("Queued", with "Take back", once the server lists it) until the `user` event says Claude was handed it. A take-back that comes too late reads the queue again.
 - Images picked, pasted or dropped wait as thumbnails over the box (per session, on this page only): at most 10, 5 MiB each; types other than PNG, JPEG, GIF and WebP are drawn again as JPEG. Other files are uploaded and their links go into the box.
 - A saved command is sent as a message; the "Keys" list and "Paste text" are left out.
+- A message sent from this page takes the list to its end, also from further up; otherwise a person who scrolled up stays there, with "Jump to latest".
 
 ## The header
 
@@ -89,6 +90,13 @@ Model and permission mode are small chips that open a menu (`POST settings`), wi
 ## Phone
 
 The same content and order. Lines and buttons that are tapped are 44px; the input box is always shown, with the send actions and Stop beside it. In the header a chat keeps its session name: the device tag gives way, and the state is the dot plus "· needs you" (or "· running") only when the whole word fits.
+
+## Seen results
+
+The result of the shown chat is marked as seen at once, and it stays seen. Two things could leave it "Needs you" (both fixed 2026-12-23): the
+activity stream merges changes within 100 ms, so a turn that started and ended right after the seen mark looked like no change (the server now sends
+the snapshot at once on a seen mark, for terminal sessions too); and a turn is stopped twice, by the host and by Claude Code's Stop hook (a second
+stop no longer makes a seen result unseen, lib/chat-activity.js).
 
 ## No notice for the chat that is shown
 

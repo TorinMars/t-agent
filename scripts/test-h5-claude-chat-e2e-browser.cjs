@@ -317,12 +317,13 @@ async function opened(view, id, size) {
   const shut = row => view.press(row.locator('.h5-chat-tool-line'));
   const raw = async (row, name) => assert.ok(!(await row.locator('.h5-chat-detail').textContent()).includes('{"') && !/\{\s*"/.test(await row.locator('.h5-chat-detail').textContent()), `${name}: no raw JSON`);
 
-  await send(view, 'Look around the folder.');
-  // The list was scrolled up to the calls opened before: it stays there until asked to go to the end.
-  await idle(id);
+  // Sent from further up in the list: it goes to the end, where the message arrives.
   const jump = page.getByRole('button', { name: 'Jump to latest' });
-  await sleep(500);
-  if (await jump.isVisible()) await view.press(jump);
+  await page.locator('.h5-chat-scroll').evaluate(node => { node.scrollTop = 0; });
+  await jump.waitFor();
+  await send(view, 'Look around the folder.');
+  await page.locator('.h5-chat-user', { hasText: 'Look around the folder.' }).waitFor({ timeout: 3000 });
+  await jump.waitFor({ state: 'detached', timeout: 3000 });
   await answered(view, 'Looked around.');
   await idle(id);
   for (const [name, file, expected] of [
@@ -346,6 +347,8 @@ async function opened(view, id, size) {
   assert.match(await mcp.locator('.h5-chat-detail').textContent(), /"limit": 3/, 'raw JSON for a tool the page does not know');
   await shut(mcp);
   // A turn that ended in the chat the person is looking at is seen: it does not stay "Needs you".
+  await until(async () => (await page.locator(`#h5-tasks .h5-terminal-row[data-session="${id}"][data-status="waiting"]`).count()) === 0
+    && (await page.locator('.h5-header-state', { hasText: 'Needs you' }).count()) === 0, 'the finished turn seen', 15_000);
 }
 
 async function openedAsked(view, name, size, expected) {

@@ -229,6 +229,25 @@ test('the first message starts Claude as a terminal would: its folder, environme
   assert.equal(terminal.reportHook(task.id, chat.terminal_id, options.env.TA_HOOK_TOKEN, 'start', {}), 204);
   assert.equal(terminal.activitySnapshot([task.id])[task.id][chat.terminal_id], 'running');
   assert.equal(terminal.reportHook(task.id, chat.terminal_id, options.env.TA_HOOK_TOKEN, 'stop', {}), 204);
+  // The host and the Stop hook both report the stop: the second one, after the person has seen the result, leaves it seen.
+  terminal.acknowledgeActivity(task.id, chat.terminal_id);
+  assert.equal(terminal.reportHook(task.id, chat.terminal_id, options.env.TA_HOOK_TOKEN, 'stop', {}), 204);
+  assert.equal(terminal.activitySnapshot([task.id])[task.id], undefined);
+
+  // A whole turn right after the seen mark, inside the stream's window: the page still hears that there was a change.
+  const hook = event => terminal.reportHook(task.id, chat.terminal_id, options.env.TA_HOOK_TOKEN, event, {});
+  const stream = { req: new (require('node:events'))(), res: new (require('node:events'))(), seen: [] };
+  Object.assign(stream.res, { setHeader() {}, flushHeaders() {}, write: chunk => { if (chunk.startsWith('event: activity')) stream.seen.push(JSON.parse(chunk.split('\n')[1].slice(6)).activity[task.id]?.[chat.terminal_id] || 'idle'); return true; } });
+  terminal.serveActivityStream(stream.req, stream.res, () => [task.id]);
+  hook('start');
+  hook('stop');
+  await waitFor(() => stream.seen.at(-1) === 'done', 'the result on the stream');
+  const before = stream.seen.length;
+  terminal.acknowledgeActivity(task.id, chat.terminal_id);
+  hook('start');
+  hook('stop');
+  await waitFor(() => stream.seen.slice(before).join() === 'idle,done', `seen, then a new result (got ${stream.seen.slice(before)})`);
+  stream.req.emit('close');
 
   assert.equal(terminal.reportHook(task.id, chat.terminal_id, options.env.TA_HOOK_TOKEN, 'session', { session_id: '00000000-0000-4000-8000-000000000000', source: 'clear' }), 204);
   assert.equal((await call('GET', base)).body.session_id, snapshot.session_id, 'the host keeps the conversation id, not the session hook');

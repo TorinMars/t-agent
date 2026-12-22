@@ -12,7 +12,7 @@ const OVER = 600; // px drawn above and below the view
 const AT_END = 24;
 const NEAR_TOP = 200;
 
-export function ChatList({ rows, renderRow, onReachTop, footer }) {
+export function ChatList({ rows, renderRow, onReachTop, footer, sends = 0 }) {
   const box = useRef(null);
   const heights = useRef(new Map());
   const follow = useRef(true);
@@ -69,6 +69,14 @@ export function ChatList({ rows, renderRow, onReachTop, footer }) {
       }
     }
   };
+  // The person sent a message: it goes to the end, also from further up, so that they see it arrive.
+  const sent = useRef(sends);
+  useLayoutEffect(() => {
+    if (sent.current === sends) return;
+    sent.current = sends;
+    follow.current = true;
+    setAway(false);
+  }, [sends]);
   useLayoutEffect(place);
 
   const note = () => {

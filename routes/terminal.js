@@ -2496,6 +2496,7 @@ function acknowledgeActivity(taskId, requestedTerminalId) {
   const chat = chatHost && chatHost.get(taskId, id);
   if (chat) chat.activity.acknowledge();
   clearRestartMark(sessionKey(taskId, id)); // the person opened the session: "Interrupted by a restart" has been seen
+  activityStream.flush(); // at once, so that a result that follows right after is a change for the pages again
   return { success: true };
 }
 

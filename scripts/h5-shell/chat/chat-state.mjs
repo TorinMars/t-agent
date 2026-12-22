@@ -273,7 +273,7 @@ export function reduce(state, action) {
     case 'send': {
       const item = { kind: 'user', key: `u:${action.id}`, id: action.id, text: action.text, images: action.images || 0, source: 'page', at: action.at || null, pending: true };
       if (state.items.some(entry => entry.key === item.key) || state.held.some(entry => entry.id === item.id)) return state;
-      return { ...state, held: [...state.held, item] };
+      return { ...state, held: [...state.held, item], sends: (state.sends || 0) + 1 }; // `sends`: the list goes to its end for each
     }
     case 'sent': {
       const index = state.held.findIndex(item => item.id === action.id);

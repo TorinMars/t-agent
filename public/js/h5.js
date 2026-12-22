@@ -2898,7 +2898,7 @@
     window.addEventListener('resize', fitMindmapView);
     const list = mindmapSources();
     mindmapSourcesSent = JSON.stringify(list);
-    mindmap = MindMap.mount(mindmapView, { onClose: closeMindmaps, notify: (message, kind) => tell(message, kind), onLayers: layers => ui.set({ mindmapLayers: layers }), sources: list, tasks: ui.mapTasks });
+    mindmap = MindMap.mount(mindmapView, { onClose: closeMindmaps, notify: (message, kind, options) => ui.notify(message, kind || 'info', options), onLayers: layers => ui.set({ mindmapLayers: layers }), sources: list, tasks: ui.mapTasks });
     openApp('maps');
     fitMindmapView();
     // In the panel that was open already only the content fades in; from the session page the view slides down.

@@ -5,8 +5,7 @@ import { shortName, tagColor } from '../h5-shell/task-order.mjs';
 import { localGet, localSet } from '../h5-shell/local-keys.mjs';
 import { createEditor } from './editor.js';
 import { createSaver } from './saver.mjs';
-import { blankDoc, countTopics, DocError } from './doc.mjs';
-import { sanitizeDoc, withoutTaskLinks } from './task-doc.mjs';
+import { blankDoc, countTopics, sanitizeDoc, withoutTaskLinks, DocError } from './doc.mjs';
 import { REASON_MAX, clipTaskTitle, filterTasks, saveBody, statusText } from './task-badge.mjs';
 import { topicLabel } from './topic-menu.mjs';
 import { buildXmind, describeLost, XmindError, XMIND_LIMITS } from './xmind.mjs';
@@ -1044,7 +1043,8 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     const instance = (src && src.instanceId) || state.src.instanceId;
     return instance ? { instance, map: state.id, topic, title: state.title } : null;
   }
-  const taskFailed = () => say(tr('The task could not be updated'), 'error');
+  // The page rejects with a message that is already in the person's language: it is shown as it is.
+  const taskFailed = error => say((error && error.message) || tr('The task could not be updated'), 'error');
   // A task call that may throw or reject; a failure is said and what the person did to the topic stays. A success is not said here: the page's confirm and
   // send back have their own notice with Undo, which another notice would replace.
   const taskCall = run => new Promise(resolve => resolve(run())).then(() => {}, taskFailed);
@@ -1093,7 +1093,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     try {
       let ref;
       // The page's own reason when it gives one (such as "waiting for the main engine").
-      try { ref = await tasks.create({ title, notes: node.note || '', map }); } catch (error) { say(tr((error && error.message) || 'The task could not be created'), 'error'); return; }
+      try { ref = await tasks.create({ title, notes: node.note || '', map }); } catch (error) { say((error && error.message) || tr('The task could not be created'), 'error'); return; }
       // The map may have been left, or the topic deleted, while the task was made: the task then loses its way back.
       const stored = sameMap(state) && await current.editor.setTask(topicId, ref);
       if (!stored) await new Promise(resolve => resolve(tasks.unlink(ref, map))).catch(() => {});
@@ -1420,10 +1420,13 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
   }
 
   // Opens a map on its own service, with this device's draft of that map on that service if there is one. `fetched`: the map, when it was just read.
+  let mapSeq = 0; // the latest open wins: an earlier one that answers late (the restore of the last map) is dropped
   async function openMap(src, id, fetched = null) {
     pendingLast = null; // the person's own choice wins over the map remembered
+    const seq = (mapSeq += 1);
     try {
       const map = fetched || await call('GET', `${src.base}/${encodeURIComponent(id)}`);
+      if (seq !== mapSeq) return;
       const draft = readDraft(src, id);
       if (!draft) { showEditor(map, src); return; }
       let doc = null;
@@ -1438,30 +1441,35 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
   let openSeq = 0;
   async function openAt({ instance, map, topic } = {}) {
     const seq = (openSeq += 1);
+    // A later `open` has taken over: that one answers for the topic, this one reports nothing missing.
     const stale = () => disposed || seq !== openSeq;
+    const taken = () => !disposed;
     if (!map) return false;
     pendingLast = null;
     // Until this engine said where it keeps the maps, the services to ask are not known (10 s at most).
     for (let i = 0; i < 200 && !stale() && (!sources.length || (syncInfo === undefined && (lists.get(LOCAL_KEY) || { status: 'loading' }).status === 'loading')); i += 1) await new Promise(resolve => setTimeout(resolve, 50));
-    if (stale()) return false;
+    if (stale()) return taken();
     if (!current || current.id !== map) {
       const listed = listedSources().filter(src => src.online);
       let found = null;
       for (const src of [...listed.filter(src => src.instanceId === instance), ...listed.filter(src => src.instanceId !== instance)]) {
         try { found = { src, map: await call('GET', `${src.base}/${encodeURIComponent(map)}`) }; } catch { found = null; }
-        if (stale()) return false;
+        if (stale()) return taken();
         if (found) break;
       }
       if (!found) return false;
       if (dialog) dialog.close();
       if (current) await leaveEditor(); // as when the person switches maps: what is unsaved is saved first
-      if (stale() || current) return false;
+      if (stale()) return taken();
+      if (current) return false;
       await openMap(found.src, map, found.map);
     } else if (dialog) dialog.close();
     const state = current;
+    if (stale()) return taken();
     if (!state || state.id !== map) return false;
     await state.ready;
-    if (stale() || current !== state || !state.editor) return false;
+    if (stale()) return taken();
+    if (current !== state || !state.editor) return false;
     return topic ? state.editor.reveal(topic) : true;
   }
 

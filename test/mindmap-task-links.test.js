@@ -64,7 +64,7 @@ test('a task title is cut at the limit of the task service without splitting a c
 });
 
 test('a copy loses the task links of the whole branch and the original keeps them', async () => {
-  const { withoutTaskLinks, sanitizeDoc } = await import('../scripts/mindmap/task-doc.mjs');
+  const { withoutTaskLinks, sanitizeDoc } = await import('../scripts/mindmap/doc.mjs');
   const node = { id: 'a', topic: 'A', task: { instance: 'i', id: 1 }, children: [{ id: 'b', topic: 'B', task: { instance: 'i', id: 2 }, children: [] }] };
   const copy = withoutTaskLinks(node);
   assert.equal(JSON.stringify(copy).includes('task'), false);

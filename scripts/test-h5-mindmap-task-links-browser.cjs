@@ -45,8 +45,8 @@ function standIn({ kinds, states, instance }) {
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
     list: () => [...items.values()].filter(entry => entry.state === 'ok' && !['done', 'cancelled'].includes(entry.item.status)).map(entry => entry.item),
     create({ title, notes, map: where }) { note('create', { title, notes, map: where }); const id = nextId++; items.set(id, { state: 'ok', item: make(id, 'todo', title) }); return Promise.resolve({ instance, id }); },
-    link(r, where) { note('link', r, where); return window.T.failLink ? Promise.reject(new Error('no')) : Promise.resolve(); },
-    unlink(r, where) { note('unlink', r, where); return window.T.failLink ? Promise.reject(new Error('no')) : Promise.resolve(); },
+    link(r, where) { note('link', r, where); return window.T.failLink ? Promise.reject(new Error('The task cannot be changed now')) : Promise.resolve(); },
+    unlink(r, where) { note('unlink', r, where); return window.T.failLink ? Promise.reject(new Error('The task cannot be changed now')) : Promise.resolve(); },
     open(r) { note('open', r); return Promise.resolve(); },
     openSession(r) { note('openSession', r); return true; },
     confirm(r) { note('confirm', r); return Promise.resolve(); },
@@ -110,12 +110,12 @@ async function openPage(browser, { touch = false, lang = 'en', tasks = 'stand-in
   await page.goto(`${ORIGIN}/h5`);
   await page.waitForFunction(() => window.H5UI && typeof MindMap !== 'undefined');
   await page.evaluate(standIn, { kinds: KINDS, states: STATES, instance: INSTANCE });
-  // The page side (which passes `tasks` and the notice's action on) is not part of this change: the mount is wrapped as the page will call it.
+  // The page's own task actions are replaced by a stand-in here (the real ones: scripts/test-h5-mindmap-task-e2e-browser.cjs).
   await page.evaluate(({ mode, on }) => {
     window.T.available = on;
     const real = MindMap.mount;
     MindMap.mount = (element, options) => {
-      const view = real(element, { ...options, ...(mode === 'absent' ? {} : { tasks: window.T.api }), notify: (message, kind, extra) => window.H5UI.notify(message, kind, extra) });
+      const view = real(element, { ...options, ...(mode === 'absent' ? {} : { tasks: window.T.api }) });
       window.mmView = view;
       return view;
     };
@@ -253,7 +253,7 @@ const cases = {
     await menu(page, 'b');
     await page.locator('#mm-task-link').click();
     await page.locator('.mm-task-pick').first().click();
-    await page.getByText('The task could not be updated').waitFor();
+    await page.getByText('The task cannot be changed now').waitFor();
     check(await node(page, 'b').locator('.mm-task').count() === 1, 'the link stays on the topic');
     // Nothing open: the empty state.
     await page.evaluate(() => { window.T.api.list = () => []; });

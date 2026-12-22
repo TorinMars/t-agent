@@ -87,6 +87,7 @@ function createFakeSdk() {
       query(params) {
         if (sdk.failWith) throw sdk.failWith;
         const query = createQuery(params, sdk);
+        if (sdk.commands) query.supportedCommands = async () => sdk.commands;
         sdk.queries.push(query);
         return query;
       },

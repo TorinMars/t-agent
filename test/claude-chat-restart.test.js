@@ -60,7 +60,8 @@ test('a turn cut off by a restart is continued as a message, a question is repor
   terminal.controlSession(task.id, 'delete', gone);
   const summary = terminal.restoreSessions({ enabled: true, intervalMs: 0, log() {} });
   assert.equal(host.snapshot(task.id, asking).state, 'stopped');
-  assert.equal(host.snapshot(task.id, asking).error.code, 'CHAT_RESTARTED');
+  assert.equal(host.snapshot(task.id, asking).error.code, 'CHAT_REQUEST_LOST');
+  assert.equal(host.snapshot(task.id, working).error.code, 'CHAT_RESTARTED');
   await summary.chats;
   await until(() => sdk.queries.length === 1 && sdk.last().received.length === 1, 'the continue prompt');
   assert.equal(sdk.last().received[0].message.content, CONTINUE_TEXT);

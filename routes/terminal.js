@@ -93,6 +93,12 @@ function chats() {
   }
   return chatHost;
 }
+// What a chat keeps besides its row (services/claude-chat-store.js), and "Open as terminal / chat" (services/claude-chat-switch.js).
+let chatStoreService = null;
+const chatStore = () => chatStoreService || (chatStoreService = require('../services/claude-chat-store').createClaudeChatStore({ db }));
+let chatSwitchService = null;
+const chatSwitching = (taskId, id) => Boolean(chatSwitchService && chatSwitchService.switching(taskId, id));
+let switchStarting = null; // the one terminal a switch starts itself, while everything else waits
 function isChatRow(taskId, id) {
   if (typeof id !== 'string' || id === 'default') return false;
   const row = prepared('SELECT ui FROM task_terminals WHERE task_id = ? AND terminal_id = ?').get(Number(taskId), id);
@@ -824,7 +830,7 @@ const chatAdapter = {
   row(taskId, id) {
     const row = chatRow(taskId, id);
     if (!row || row.ui !== 'chat' || row.agent !== 'claude') return null;
-    const { resume, ...settings } = readChatState(taskId, id);
+    const { resume, usage, ...settings } = readChatState(taskId, id);
     return { sessionId: row.agent_session_id, title: row.title, workDir: row.work_dir, backend: agentBackends.isBackend(row.backend) ? row.backend : null, archived: Boolean(row.archived_at), settings };
   },
   // The same environment, settings and tools as a terminal session of this row starts with (terminalLaunch), taken at every start of a process.
@@ -871,8 +877,17 @@ const chatAdapter = {
   saveSettings(taskId, id, settings) {
     if (!isChatRow(taskId, id)) return;
     const kept = Object.fromEntries(Object.entries(settings).filter(([, value]) => value));
-    writeChatState(taskId, id, { ...(readChatState(taskId, id).resume ? { resume: true } : {}), ...kept });
+    const { resume, usage } = readChatState(taskId, id);
+    writeChatState(taskId, id, { ...(resume ? { resume: true } : {}), ...(usage ? { usage } : {}), ...kept });
   },
+  saveUsage(taskId, id, usage) { if (isChatRow(taskId, id)) writeChatState(taskId, id, { ...readChatState(taskId, id), usage }); },
+  savedUsage: (taskId, id) => readChatState(taskId, id).usage || null,
+  saveQueue: (taskId, id, items) => chatStore().saveQueue(taskId, id, items),
+  loadQueue: (taskId, id) => chatStore().loadQueue(taskId, id),
+  saveCommands: (workDir, commands) => chatStore().saveCommands(workDir, commands),
+  commandsFor: workDir => chatStore().commandsFor(workDir),
+  claudeHome: () => claudeHome({ env: process.env, home: sessionHome('claude') }),
+  switching: (taskId, id) => chatSwitching(taskId, id),
   historyFile(taskId, id) {
     const row = chatRow(taskId, id);
     if (!row || !row.agent_session_id) return null;
@@ -1277,6 +1292,110 @@ function terminalBackends(taskId, terminalId) { return isChatRow(taskId, termina
 // POST …/terminals/:terminalId/backend { backend, force? }: { terminal_id, agent, backend, changed, resumed } (async: it waits for the old shell to end).
 function switchBackend(taskId, terminalId, body) { return isChatRow(taskId, terminalId) ? Promise.reject(chatNotTerminal()) : backendSwitch().run(taskId, terminalId, body); }
 
+// ---- "Open as terminal" and "Open as chat" ("Switching between terminal and chat" in docs/design/claude-chat.md) ----
+const SWITCH_CLOSE_CODE = 4011; // a page whose terminal is closed with it shows the chat instead and does not reconnect
+const SWITCH_KILL_MS = 6000;
+const SWITCH_GIVE_UP_MS = 10000;
+// The processes below a shell, read before it is ended.
+function processesBelow(pid) {
+  if (!Number.isInteger(pid) || process.platform === 'win32') return [];
+  let rows = [];
+  try { rows = require('node:child_process').execFileSync('ps', ['-Ao', 'pid=,ppid='], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }).trim().split('\n').map(line => line.trim().split(/\s+/).map(Number)); } catch { return []; }
+  const tree = new Set([pid]);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const [id, parent] of rows) if (tree.has(parent) && !tree.has(id)) { tree.add(id); grew = true; }
+  }
+  tree.delete(pid);
+  return [...tree];
+}
+const processAlive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
+// Ends a terminal's shell as closing it does, and waits until it and what ran in it are gone: only then may another program write its conversation.
+async function endTerminalForChat(taskId, id) {
+  const key = sessionKey(taskId, id);
+  pendingStartup.delete(key);
+  const current = sessions.get(key);
+  if (!current) { forgetLive(key); return; }
+  const pid = current.pty && current.pty.pid;
+  const below = processesBelow(pid);
+  const ws = current.ws;
+  current.ws = null;
+  if (ws && ws.readyState === 1) ws.close(SWITCH_CLOSE_CODE, 'SWITCHED_TO_CHAT');
+  const exited = new Promise(resolve => { if (current.exited) return resolve(); current.pty.onExit(() => resolve()); });
+  let gone = false;
+  exited.then(() => { gone = true; });
+  const session = detachSession(Number(taskId), id, 'switched to chat');
+  endShells([session]);
+  forgetLive(key);
+  const started = Date.now();
+  while (!gone || below.some(processAlive)) {
+    const waited = Date.now() - started;
+    if (waited > SWITCH_GIVE_UP_MS) throw Object.assign(new Error('CHAT_SWITCH_FAILED'), { statusCode: 500, detail: 'The terminal did not end. Try again.' });
+    if (waited > SWITCH_KILL_MS) for (const child of below) { try { process.kill(child, 'SIGKILL'); } catch { /* gone */ } }
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+}
+// The terminal of a session that was a chat until now: the same resume as a restored terminal, with what the chat was set to.
+function startTerminalFromChat(taskId, id, row, saved) {
+  const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(Number(taskId));
+  const key = sessionKey(taskId, id);
+  const { actualDir, dirWarning } = resolveStartDir(task, id, key);
+  const sessionId = row.agent_session_id;
+  const backend = agentBackends.isBackend(row.backend) ? row.backend : null;
+  const exists = agentSessionExists('claude', actualDir, sessionHome('claude'), sessionId);
+  const flags = [
+    !backend && saved.model ? ` --model ${shellQuote(saved.model)}` : (exists ? resumeModelFlag('claude', sessionId, actualDir, backend) : ''),
+    saved.effort ? ` --effort ${shellQuote(saved.effort)}` : '',
+    saved.permission_mode && saved.permission_mode !== 'default' ? ` --permission-mode ${shellQuote(saved.permission_mode)}` : '',
+  ].join('');
+  dropTurn(key);
+  pendingStartup.set(key, { agent: 'claude', command: `${exists ? startupCommand('claude', sessionId) : newClaudeCommand(sessionId)}${flags}`, resumeId: null });
+  switchStarting = key;
+  let started;
+  try { started = getOrCreateSession(Number(taskId), actualDir, dirWarning, id); } finally { switchStarting = null; }
+  if (started.startupError) {
+    pendingStartup.delete(key);
+    db.prepare("UPDATE task_terminals SET ui = 'chat' WHERE task_id = ? AND terminal_id = ?").run(Number(taskId), id);
+    throw Object.assign(new Error('CHAT_SWITCH_FAILED'), { statusCode: 500, detail: 'The terminal did not start. The session is still a chat.' });
+  }
+}
+function chatSwitch() {
+  if (chatSwitchService) return chatSwitchService;
+  chatSwitchService = require('../services/claude-chat-switch').createClaudeChatSwitch({
+    row(taskId, id) {
+      if (id === 'default') return null;
+      const row = db.prepare('SELECT t.ui, t.agent, t.agent_session_id, t.fork_from, t.backend, k.archived_at FROM task_terminals t JOIN tasks k ON k.id = t.task_id WHERE t.task_id = ? AND t.terminal_id = ?').get(Number(taskId), id);
+      return row ? { ...row, archived: Boolean(row.archived_at) } : null;
+    },
+    chatState: (taskId, id) => (chatHost ? chatHost.get(taskId, id) : null),
+    releaseChat: (taskId, id) => chats().handOver(Number(taskId), id),
+    setUi: (taskId, id, ui) => { db.prepare('UPDATE task_terminals SET ui = ? WHERE task_id = ? AND terminal_id = ?').run(ui, Number(taskId), id); },
+    startTerminal: startTerminalFromChat,
+    terminalState(taskId, id) {
+      const s = liveSession(taskId, id);
+      if (!s) return null;
+      const row = db.prepare('SELECT agent_session_id FROM task_terminals WHERE task_id = ? AND terminal_id = ?').get(Number(taskId), id);
+      return { busy: Boolean(s.activity && (s.activity.state() === 'running' || s.activity.awaitingAnswer())), sessionId: liveAgentSessionId(s, row.agent_session_id) };
+    },
+    isBackground: row => Boolean(backgroundAttach('claude', row.agent_session_id)),
+    hasTranscript: (taskId, id, sessionId) => agentSessionExists('claude', terminalWorkDir(db.prepare('SELECT * FROM tasks WHERE id = ?').get(Number(taskId)), id) || os.homedir(), sessionHome('claude'), sessionId),
+    endTerminal: endTerminalForChat,
+    openChat(taskId, id, sessionId) {
+      const key = sessionKey(taskId, id);
+      db.prepare("UPDATE task_terminals SET ui = 'chat', agent_session_id = ?, start_command = '' WHERE task_id = ? AND terminal_id = ?").run(sessionId, Number(taskId), id);
+      const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(Number(taskId));
+      const exists = agentSessionExists('claude', terminalWorkDir(task, id) || os.homedir(), sessionHome('claude'), sessionId);
+      const { resume, ...saved } = readChatState(taskId, id);
+      writeChatState(taskId, id, { ...saved, ...(exists ? { resume: true } : {}) });
+      dropTurn(key);
+    },
+    changed: () => notifyActivity(),
+  });
+  return chatSwitchService;
+}
+// POST …/terminals/:terminalId/chat/switch { ui, force? } (async: it waits for the old way's processes to end).
+const switchSessionUi = (taskId, id, body) => chatSwitch().run(taskId, id, body);
+
 // The part of a shell's start that every kind of run shares ({ shell, cwd, runAs, baseEnv, fullPath }): the PATH additions, the user's shell, the terminal user
 // drop of a root service (with the folder fallback when that user cannot enter it) and the service's environment without the hook variables of another terminal
 // and without its own colour variables. A terminal adds its credentials to it (terminalLaunch below); a background script run adds its schedule grant
@@ -1551,6 +1670,7 @@ function getOrCreateSession(ownerTaskId, workDir, dirWarning, id = 'default', op
   const taskId = sessionKey(ownerTaskId, id);
   // There is no asynchronous gap between this check and registering the new PTY.
   if (sessions.has(taskId)) return sessions.get(taskId);
+  if (chatSwitching(ownerTaskId, id) && switchStarting !== taskId) return { startupError: Object.assign(new Error('This session is being switched.'), { code: 'CHAT_SWITCHING' }) };
   if (isChatRow(ownerTaskId, id)) return { startupError: Object.assign(new Error(CHAT_NOT_TERMINAL_TEXT), { code: 'CHAT_NOT_TERMINAL' }) };
   if (chatHost && id !== 'default') {
     const bound = prepared('SELECT agent, agent_session_id FROM task_terminals WHERE task_id = ? AND terminal_id = ?').get(Number(ownerTaskId), id);
@@ -3066,7 +3186,7 @@ function continueChats(turns, { now, intervalMs = terminalRestore.CONTINUE_INTER
       const id = key.slice(cut + 1);
       const row = chatRow(taskId, id);
       if (!row || row.archived_at || !isListedTerminal(taskId, id)) { dropTurn(key); continue; }
-      chats().interrupted(taskId, id);
+      chats().interrupted(taskId, id, { waiting: entry.state === 'waiting' });
       const resumable = agentSessionExists('claude', row.work_dir || os.homedir(), sessionHome('claude'), row.agent_session_id);
       let decision = terminalRestore.decideContinue(entry, { now, enabled: restartReport.enabled, resumable });
       if (decision.outcome === 'continue' && wanted.length >= terminalRestore.MAX_RESTORED) decision = { outcome: 'not_continued', reason: 'too many sessions were working' };
@@ -3076,18 +3196,32 @@ function continueChats(turns, { now, intervalMs = terminalRestore.CONTINUE_INTER
       if (decision.outcome === 'continue') wanted.push({ key, taskId, id });
     } catch (error) { console.warn(`[terminal] the Claude chat ${key} could not be continued: ${error.message}`); }
   }
-  const give = ({ key, taskId, id }) => {
+  // Messages that waited when the server stopped are sent, when they are not older than what a continue would act on; older ones go with the next message.
+  const queued = [];
+  try {
+    chatStore().sweep();
+    for (const row of chatStore().waiting()) {
+      const key = sessionKey(row.task_id, row.terminal_id);
+      if (now - row.at <= terminalRestore.CONTINUE_MAX_AGE_MS && !wanted.some(item => item.key === key)
+        && isListedTerminal(row.task_id, row.terminal_id) && isChatRow(row.task_id, row.terminal_id)) queued.push({ key, taskId: row.task_id, id: row.terminal_id, queueOnly: true });
+    }
+  } catch (error) { console.warn(`[terminal] the waiting messages of Claude chats could not be read: ${error.message}`); }
+  const give = ({ key, taskId, id, queueOnly }) => {
     if (stopping) return;
+    if (queueOnly) {
+      try { chats().resumeQueue(taskId, id); } catch (error) { console.warn(`[terminal] the waiting messages of ${key} were not sent: ${error.message}`); }
+      return notifyActivity();
+    }
     let failure = null;
     try {
       const chat = chats().get(taskId, id);
-      if (chat && (chat.live || chat.busy)) failure = 'the session was used meanwhile';
+      if (chat && (chat.live || chat.turn)) failure = 'the session was used meanwhile';
       else chats().submit(taskId, id, { id: crypto.randomUUID(), text: terminalRestore.CONTINUE_TEXT }, 'restart');
     } catch (error) { failure = String(error.message).slice(0, 200); }
     restartReport.set(key, failure ? 'not_continued' : 'continued', failure);
     notifyActivity();
   };
-  return wanted.reduce((previous, item, index) => previous.then(() => new Promise(resolve => {
+  return [...queued, ...wanted].reduce((previous, item, index) => previous.then(() => new Promise(resolve => {
     const timer = setTimer(() => { give(item); resolve(); }, index ? intervalMs : 0);
     if (timer && timer.unref) timer.unref();
   })), Promise.resolve());
@@ -3168,4 +3302,4 @@ function shutdownTerminals() {
   try { require('../services/background-script').getBackgroundRuns().killAll(); } catch {}
 }
 
-module.exports = { reportChatPresence, chats, setChatHost, chatAdapter, isChatRow, claudeBackendSettings, terminalBackend, restoreSessions, markStopping, setForgetTimer, INITIAL_COMMAND_MAX, terminalLaunch, terminalShell, onAgentTurnEnd, onActivityChanged, onTerminalInput, clockSnapshot, onTerminalEnded, runningAgents, endAttentionToken, setNotebookKernels, notifyActivity, activityExtra, namingSnapshot, isNotebookRow, offerLink, terminalWorkDir, shutdownTerminals, setHookEndpoint, setAttentionTerminals, attentionEnv, reportHook, verifyHookToken, activitySnapshot, waitingKindSnapshot, subagentSnapshot, backgroundSnapshot, serveActivityStream, acknowledgeActivity, controlSession, handleWs, listTerminals, createTerminal, listAgentSessions, reopenCommand, renameTerminal, patchTerminal, terminalStartCommand, terminalCwd, assertTerminal, closeTaskTerminals, liveTerminalIds, updateIdleTerminals, setTerminalOrder, forgetTerminalOrder, isTerminalForeground, isLocalTerminal, presenceSnapshot, terminalInfo, sendToTerminal, liveTerminalActivity, liveAgentSessions, interruptTerminal, promptState, sendPrompt, onTerminalDeleted, deliverySessions, terminalAgentSession, terminalSince, runScript, runBackgroundScript, liveScriptLog, scheduleEnv, scriptTaskState, removeScriptTerminal, terminalNames, agentBackendSettings, terminalBackends, switchBackend, restartReportView };
+module.exports = { reportChatPresence, chats, setChatHost, chatAdapter, isChatRow, claudeBackendSettings, terminalBackend, restoreSessions, markStopping, setForgetTimer, INITIAL_COMMAND_MAX, terminalLaunch, terminalShell, onAgentTurnEnd, onActivityChanged, onTerminalInput, clockSnapshot, onTerminalEnded, runningAgents, endAttentionToken, setNotebookKernels, notifyActivity, activityExtra, namingSnapshot, isNotebookRow, offerLink, terminalWorkDir, shutdownTerminals, setHookEndpoint, setAttentionTerminals, attentionEnv, reportHook, verifyHookToken, activitySnapshot, waitingKindSnapshot, subagentSnapshot, backgroundSnapshot, serveActivityStream, acknowledgeActivity, controlSession, handleWs, listTerminals, createTerminal, listAgentSessions, reopenCommand, renameTerminal, patchTerminal, terminalStartCommand, terminalCwd, assertTerminal, closeTaskTerminals, liveTerminalIds, updateIdleTerminals, setTerminalOrder, forgetTerminalOrder, isTerminalForeground, isLocalTerminal, presenceSnapshot, terminalInfo, sendToTerminal, liveTerminalActivity, liveAgentSessions, interruptTerminal, promptState, sendPrompt, onTerminalDeleted, deliverySessions, terminalAgentSession, terminalSince, runScript, runBackgroundScript, liveScriptLog, scheduleEnv, scriptTaskState, removeScriptTerminal, terminalNames, agentBackendSettings, terminalBackends, switchSessionUi, switchBackend, restartReportView };

@@ -156,3 +156,21 @@ test('what is drawn for code, tables, task boxes and diagrams runs and loads not
   assert.ok(!made.includes('loose') && made.startsWith('%%{init: {"htmlLabels": false') && made.endsWith('graph TD; A'));
   assert.match(edit.mermaidSource('---\ntitle: T\n---\ngraph TD; A'), /^---\ntitle: T\n---\n%%\{init/);
 });
+
+test('Enter leaves the block only at the very end, on an empty line', async () => {
+  const { leaveBlock } = (await modules).edit;
+  assert.equal(leaveBlock(box('a paragraph\n|')), 'a paragraph');
+  assert.equal(leaveBlock(box('- one\n\n|')), '- one');
+  assert.equal(leaveBlock(box('> said\n\n  |')), '> said');
+  assert.equal(leaveBlock(box('```\ncode\n```\n|')), '```\ncode\n```');
+  for (const stays of ['a paragraph|', 'two\nlines|', 'a\n|b', 'a\n\n|more', '|', '\n|', '```\ncode\n|', '~~~\n\n|', '[[a]]\n', 'a\n|\n']) assert.equal(leaveBlock(box(stays)), null, JSON.stringify(stays));
+});
+
+test('a block started by the person stands apart, and empty it changes no bytes', async () => {
+  const { joinNote } = (await modules).note;
+  const blocks = [{ head: '', text: '# H', tail: '\n' }, { head: '', text: 'text', tail: '' }];
+  const added = { head: '', text: '', tail: '', apart: true };
+  assert.equal(joinNote([blocks[0], added, blocks[1]]), '# H\ntext');
+  assert.equal(joinNote([blocks[0], { ...added, text: 'new' }, blocks[1]]), '# H\n\nnew\n\ntext');
+  assert.equal(joinNote([...blocks, { ...added, text: 'new' }]), '# H\ntext\n\nnew');
+});

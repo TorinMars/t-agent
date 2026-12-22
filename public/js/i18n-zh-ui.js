@@ -5432,6 +5432,7 @@ I18n.add({
   "Heading 2": "二级标题",
   "Heading 3": "三级标题",
   "Bulleted list": "无序列表",
+  "New block": "新建块",
   "Numbered list": "有序列表",
   "Quote": "引用",
   "Code block": "代码块",

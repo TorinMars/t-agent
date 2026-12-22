@@ -4,8 +4,8 @@
 //   a grip, over a scrim, ending above the bottom navigation (which stays usable); the terminal keeps its size and the draft its text; a sub-page (a Settings group) slides in inside the layer and
 //   Escape and the history's back close it first, then the layer; the close button, a tap beside it, Escape and a swipe up on the grip close it; the bar's Settings and a pinned app open the layer
 //   and a second tap closes it; one layer at a time; the pull tab opens the layer used last.
-// - 1440x900: the same layers as a sheet at most 840px wide, centred right of the rail, with no grip; the rail stays usable and opens or replaces a layer; Settings keeps its two panes.
-//   Mind maps is the exception (its own frame, MindmapLayer.jsx, the user's decision 2026-12-16): no 840px cap, it fills the full width right of the rail.
+// - 1440x900: Settings and Learn as a sheet at most 840px wide, centred right of the rail, with no grip; the rail stays usable and opens or replaces a layer; Settings keeps its two panes.
+//   Prototypes and Mind maps (its own frame, MindmapLayer.jsx) are the exception: the whole height and width right of the rail, the same rectangle, also at 1024x768 and after a resize.
 // H5_SHOT_DIR=<dir> saves screenshots of both sizes.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
@@ -239,6 +239,54 @@ async function phone(browser) {
   await context.close();
 }
 
+// Prototypes and Mind maps have one frame on a computer: the same rectangle, title row and close button, at two sizes and across a resize, switching from the rail.
+async function sameFrame(browser) {
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 768 }]) {
+    const { context, page } = await openPage(browser, { viewport });
+    const before = await terminalBox(page);
+    const frames = async () => {
+      await page.locator('#h5-nav-protos').click();
+      await page.locator('#h5-protos .h5-layer').waitFor({ state: 'visible' });
+      await page.waitForFunction(() => document.getElementById('h5-mindmap').hidden);
+      await settle(page);
+      const protos = { box: await layerPaper(page, 'h5-protos'), bar: (await rect(page, '#h5-protos .h5-layer-bar')).h, close: await rect(page, '#h5-protos-close') };
+      await page.locator('#h5-nav-maps').click();
+      await page.locator('#mm-close').waitFor({ state: 'visible' });
+      await layerGone(page, 'h5-protos');
+      await settle(page);
+      const maps = { box: await rect(page, '#h5-mindmap'), bar: (await rect(page, '#h5-mindmap .mm-list .mm-top')).h, close: await rect(page, '#mm-close') };
+      return { protos, maps };
+    };
+    const check = async (label, width, height) => {
+      const { protos, maps } = await frames();
+      assert.deepEqual(protos.box, { x: 72, y: 0, w: width - 72, h: height, right: width, bottom: height }, `${label}: Prototypes`);
+      assert.deepEqual(maps.box, protos.box, `${label}: Mind maps has the same rectangle`);
+      assert.equal(maps.bar, protos.bar, `${label}: the same title row height`);
+      assert.deepEqual(maps.close, protos.close, `${label}: the close button in the same place`);
+      assert.equal(await page.locator('#h5-columns-nav').evaluate(el => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.width / 2, r.height / 2)); }), true, `${label}: the rail is not covered`);
+    };
+    await check(`${viewport.width}x${viewport.height}`, viewport.width, viewport.height);
+    await page.setViewportSize({ width: 1200, height: 700 });
+    await page.waitForTimeout(200);
+    assert.deepEqual(await rect(page, '#h5-mindmap'), { x: 72, y: 0, w: 1128, h: 700, right: 1200, bottom: 700 }, 'the open mind map follows the resize');
+    await check('after a resize', 1200, 700);
+    // The Listen mini bar (ListenDock.jsx sets this variable): both end above it.
+    await page.evaluate(() => document.documentElement.style.setProperty('--h5-listen-bar', '64px'));
+    assert.equal((await rect(page, '#h5-mindmap')).h, 636, 'the mind map ends above the Listen bar');
+    await page.locator('#h5-nav-protos').click();
+    await page.locator('#h5-protos .h5-layer').waitFor({ state: 'visible' });
+    await settle(page);
+    assert.equal((await layerPaper(page, 'h5-protos')).h, 636, 'and so does Prototypes');
+    await page.evaluate(() => document.documentElement.style.removeProperty('--h5-listen-bar'));
+    await page.keyboard.press('Escape');
+    await layerGone(page, 'h5-protos');
+    await page.setViewportSize(viewport);
+    await page.waitForTimeout(400);
+    assert.equal(await terminalBox(page), before, 'the terminal has its size again');
+    await context.close();
+  }
+}
+
 async function computer(browser) {
   const { context, page } = await openPage(browser, { viewport: { width: 1440, height: 900 } });
   await page.locator('#h5-layers').waitFor({ state: 'visible' });
@@ -253,7 +301,8 @@ async function computer(browser) {
   await page.locator('#h5-protos .h5-layer').waitFor({ state: 'visible' });
   await settle(page);
   let paper = await layerPaper(page, 'h5-protos');
-  assert.ok(paper.w <= 840 && paper.w >= 800 && paper.x >= 72 && Math.abs((paper.x + paper.right) / 2 - (72 + 1440) / 2) <= 2, `centred right of the rail, 840px at most (${JSON.stringify(paper)})`);
+  assert.deepEqual([paper.x, paper.y, paper.w, paper.h], [72, 0, 1368, 900], `Prototypes: the whole window right of the rail (${JSON.stringify(paper)})`);
+  assert.equal(await page.locator('#h5-protos .h5-layer').evaluate(el => getComputedStyle(el).borderRadius), '0px', 'square corners');
   assert.equal(await page.locator('#h5-protos .h5-layer .h5-design-handle').count(), 0, 'no grip on a computer');
   assert.equal(await terminalBox(page), before, 'the terminal keeps its size');
   await shot(page, 'desk-protos');
@@ -264,7 +313,7 @@ async function computer(browser) {
   assert.equal(await openId(page), 'settings');
   await settle(page);
   paper = await layerPaper(page, 'h5-settings');
-  assert.ok(paper.w <= 840 && paper.x >= 72, `Settings: centred right of the rail (${JSON.stringify(paper)})`);
+  assert.ok(paper.w <= 840 && paper.w >= 800 && paper.x >= 72 && Math.abs((paper.x + paper.right) / 2 - (72 + 1440) / 2) <= 2 && paper.h === Math.round(900 * 0.88), `Settings: unchanged, centred right of the rail (${JSON.stringify(paper)})`);
   assert.equal(await page.locator('#h5-settings .h5-settings-list').isVisible(), true);
   assert.equal(await page.locator('#h5-settings .h5-settings-body').isVisible(), true, 'two panes');
   await shot(page, 'desk-settings');
@@ -274,6 +323,8 @@ async function computer(browser) {
   for (const [button, frame] of [['#h5-nav-learn', 'h5-learn'], ['#h5-nav-protos', 'h5-protos']]) {
     await page.locator(button).click();
     await page.locator(`#${frame} .h5-layer`).waitFor({ state: 'visible' });
+    await settle(page);
+    if (frame === 'h5-learn') assert.equal((await layerPaper(page, frame)).w, 840, 'Learn keeps its width');
     await shot(page, `desk-${frame}`);
     await page.locator(button).click();
     await layerGone(page, frame);
@@ -282,11 +333,9 @@ async function computer(browser) {
   await page.locator('#h5-mindmap').waitFor({ state: 'visible' });
   await settle(page);
   const map = await rect(page, '#h5-mindmap');
-  // No 840px cap, unlike the other layers (the user's decision, 2026-12-16): it fills the full width right of the rail.
-  assert.ok(map.x === 72 && map.right === 1440 && map.y === 0 && map.h <= Math.round(900 * 0.88) + 1 && map.h >= Math.round(900 * 0.88) - 1,
-    `the mind map layer fills the full width right of the rail, at most 88% high (${JSON.stringify(map)})`);
+  assert.deepEqual([map.x, map.y, map.w, map.h], [72, 0, 1368, 900], `the mind map layer is the whole window right of the rail (${JSON.stringify(map)})`);
   await shot(page, 'desk-maps');
-  await page.locator('#h5-mindmap-scrim').click({ position: { x: 20, y: 880 } });
+  await page.locator('#mm-close').click();
   await page.waitForFunction(() => document.getElementById('h5-mindmap').hidden, null, { timeout: 4000 });
   // The close button and a click beside the sheet.
   await page.locator('#h5-nav-settings').click();
@@ -308,6 +357,7 @@ async function computer(browser) {
   try {
     await phone(browser);
     await computer(browser);
+    await sameFrame(browser);
     assert.deepEqual(pageErrors, [], `no page errors: ${pageErrors.join('; ')}`);
     console.log('ok test-h5-top-layers-browser');
   } finally {

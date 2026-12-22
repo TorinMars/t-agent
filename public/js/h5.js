@@ -2827,16 +2827,23 @@
     const visible = viewport ? offset + viewport.height : window.innerHeight;
     const typing = pointerMode() || keyboardOpen || raisesKeyboard(document.activeElement);
     const bottom = (typing ? visible : Math.max(visible, window.innerHeight)) - bottomNavSpace();
-    // The mind maps are a top layer ("The layers" in docs/design/page-navigation.md): at most 88% of the window high, less when the keyboard or the bottom navigation takes room, and a grip
-    // strip under it (MindmapLayer.jsx; `--h5-map-height` is the box's height, the grip lies right under it).
+    // The mind maps are a top layer ("The layers" in docs/design/page-navigation.md). Phone: at most 88% of the window high, less when the keyboard or the bottom navigation takes room,
+    // and a grip strip under it (MindmapLayer.jsx; `--h5-map-height` is the box's height, the grip lies right under it). Computer: the whole height, the same rectangle as the
+    // Prototypes layer (TopLayer.jsx `full`), so the height is left to CSS and follows a resized window and the Listen mini bar by itself; no grip.
     const room = Math.max(0, bottom - offset);
-    const grip = isWide() ? 0 : MAP_GRIP; // a computer has the close button and Escape, no grip
     // While the keyboard is open the view takes the whole visible room (the bar and the edited topic stay above it), without the grip.
     const keys = !pointerMode() && keyboardOpen;
-    const height = keys ? room : Math.max(0, Math.min(room - grip, Math.round(window.innerHeight * 0.88) - grip));
-    mindmapView.style.top = `${offset}px`;
-    mindmapView.style.height = `${height}px`;
-    document.documentElement.style.setProperty('--h5-map-height', `${height}px`);
+    if (isWide() && !keys) {
+      mindmapView.style.top = '0px';
+      mindmapView.style.height = 'calc(100% - var(--h5-listen-bar, 0px))';
+      document.documentElement.style.removeProperty('--h5-map-height');
+    } else {
+      const grip = isWide() ? 0 : MAP_GRIP;
+      const height = keys ? room : Math.max(0, Math.min(room - grip, Math.round(window.innerHeight * 0.88) - grip));
+      mindmapView.style.top = `${offset}px`;
+      mindmapView.style.height = `${height}px`;
+      document.documentElement.style.setProperty('--h5-map-height', `${height}px`);
+    }
     mindmapView.toggleAttribute('data-keyboard', !pointerMode() && keyboardOpen);
   }
   // A top layer ("The layers" in docs/design/page-motion.md): the view slides down from the top, and once closed it slides back up quickly, inert, before it

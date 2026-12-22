@@ -478,11 +478,10 @@ const CASES = {
     await context.close();
   },
 
-  // The wide layout's layer size and position ("The layers" in docs/design/page-navigation.md): at most 88% of the window high (ending at the
-  // same bottom edge as Settings, Prototypes and Learn), the full width right of the rail (no 840px cap, unlike those other layers, the user's
-  // decision 2026-12-16), and refitted on a plain window resize, not only on `visualViewport`'s own `resize` (the user's report, 2026-12-16: a
+  // The wide layout's layer size and position ("The layers" in docs/design/page-navigation.md): the whole window high and the full width right of the
+  // rail, the same rectangle as Prototypes (the user's decisions, 2026-12-16 and 2026-12-22), and refitted on a plain window resize, not only on `visualViewport`'s own `resize` (the user's report, 2026-12-16: a
   // window made smaller after the layer opened left `--h5-map-height` at its old, larger value because only `visualViewport.resize` was heard).
-  async 'computer: the layer is at most 88% high and the full width right of the rail, and refits on a plain window resize'(browser) {
+  async 'computer: the layer is the whole height and the full width right of the rail, and follows a window resize'(browser) {
     const { context, page } = await openPage(browser, { touch: false });
     await page.setViewportSize({ width: 1440, height: 900 });
     await openView(page, false);
@@ -498,15 +497,13 @@ const CASES = {
     check(g.rect.left === g.nav, `the layer starts right of the rail: ${JSON.stringify(g.rect)}`);
     check(g.rect.right === g.innerWidth, `the layer reaches the window's right edge: ${JSON.stringify(g.rect)}, window ${g.innerWidth}`);
     check(g.rect.width === g.innerWidth - g.nav, `the layer fills the rest of the width, no 840px cap: ${JSON.stringify(g)}`);
-    let expected = Math.round(g.innerHeight * 0.88);
-    check(g.rect.height === expected, `the layer is at most 88% of the window high: ${g.rect.height} of ${g.innerHeight} (expected ${expected})`);
+    check(g.rect.top === 0 && g.rect.height === g.innerHeight, `the layer is as high as the window: ${g.rect.height} of ${g.innerHeight}`);
     check(g.bar.bottom === g.rect.bottom, `the toolbar ends at the layer's own bottom edge: ${JSON.stringify({ bar: g.bar, rect: g.rect })}`);
 
     await page.setViewportSize({ width: 1440, height: 760 });
-    await page.waitForTimeout(150); // the plain `resize` listener added for this (h5.js `openMindmaps`), not only `visualViewport`'s
+    await page.waitForTimeout(150);
     g = await read();
-    expected = Math.round(g.innerHeight * 0.88);
-    check(g.rect.height === expected, `the layer refits after a plain window resize: ${g.rect.height} of ${g.innerHeight} (expected ${expected})`);
+    check(g.rect.height === g.innerHeight, `the layer follows a plain window resize: ${g.rect.height} of ${g.innerHeight}`);
     check(g.rect.width === g.innerWidth - g.nav, `the width still fills the rest after the resize: ${JSON.stringify(g)}`);
     await context.close();
   },

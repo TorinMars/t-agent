@@ -65,7 +65,8 @@ import { appTarget, clearAppTarget, isApp } from './store.mjs';
 // tells the page (a link to another screen, a click in comment mode) is read from `message` events that come from that iframe's window and from nothing else.
 // Nothing of a screen is ever put into this page's own DOM.
 
-// The page is a layer (TopLayer.jsx, "The layers" in docs/design/page-navigation.md): the list is its body and a prototype's viewer its sub-page.
+// The page is a layer (TopLayer.jsx, "The layers" in docs/design/page-navigation.md): the list is its body and a prototype's viewer its sub-page. On a computer
+// the layer is `full` (the whole height, the whole width right of the rail) and the list is a grid of cards.
 const LIST_POLL_MS = 15000;
 const SHEET_Z = 1400; // a bottom sheet over the full-screen dialog of the viewer (a Drawer is 1200, a Dialog 1300)
 const PANEL_WIDTH = 360;
@@ -157,7 +158,7 @@ function Prototypes({ state, ui, shown, done }) {
     <LayerSub id="h5-proto-viewer" surface="prototypes:viewer" open={open} label={t('Prototype')} onExited={() => { lastViewer.current = null; }}>{lastViewer.current}</LayerSub>
   );
   return (
-    <TopLayer id="h5-protos" surface="prototypes" open={shown} wide={!phone} onClose={closePage} onStep={open ? backOrClose : undefined} onExited={done} title={t('Prototypes')} titleId="h5-protos-title" closeId="h5-protos-close" sub={sub}>
+    <TopLayer id="h5-protos" surface="prototypes" open={shown} wide={!phone} full onClose={closePage} onStep={open ? backOrClose : undefined} onExited={done} title={t('Prototypes')} titleId="h5-protos-title" closeId="h5-protos-close" sub={sub}>
       {listPage}
     </TopLayer>
   );
@@ -173,7 +174,7 @@ function ProtoList({ ui, state, list, sessions, phone, onOpen, onClose, onMadeIn
   return (
     <>
       <Box id="h5-protos-scroll" sx={{ flex: '1 1 auto', overflowY: 'auto', WebkitOverflowScrolling: 'touch' }}>
-        <Box sx={{ maxWidth: 720, mx: 'auto', py: 1 }}>
+        <Box sx={{ maxWidth: phone ? 720 : 'none', mx: 'auto', py: phone ? 1 : 2 }}>
           {error ? (
             <Alert id="h5-protos-error" severity="error" sx={{ mx: 2, my: 1 }} action={<Button color="inherit" size="small" onClick={() => void list.reload()}>{t('Retry')}</Button>}>{error}</Alert>
           ) : null}
@@ -186,11 +187,11 @@ function ProtoList({ ui, state, list, sessions, phone, onOpen, onClose, onMadeIn
             </Box>
           ) : null}
           {items && items.length ? (
-            <List id="h5-protos-list" ref={rows} disablePadding>
+            <List id="h5-protos-list" ref={rows} disablePadding sx={phone ? null : { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 2, px: 2 }}>
               {items.map(item => {
                 const session = sessionFor(item.createdBy, sessions);
                 return (
-                  <Box key={item.id} component="li" className="h5-proto-row" data-id={item.id} sx={{ listStyle: 'none' }}>
+                  <Box key={item.id} component="li" className="h5-proto-row" data-id={item.id} sx={{ listStyle: 'none', ...(phone ? {} : { minWidth: 0, border: 1, borderColor: 'divider', borderRadius: 1, overflow: 'hidden' }) }}>
                     <ListItemButton id={`h5-proto-row-${item.id}`} onClick={() => onOpen(item.id)} sx={{ gap: 2, px: 2, minHeight: 64, [TOUCH]: { minHeight: 64 } }}>
                       <ListItemIcon sx={{ minWidth: 0, color: 'text.secondary' }}><Icon name={DEVICE_ICON[item.device] || 'devicePhone'} size={24} /></ListItemIcon>
                       <ListItemText primary={item.title} secondary={`${screensText(item.screens)} · ${editedText(item.updatedAt)}`} slotProps={{ primary: { variant: 'subtitle1', noWrap: true }, secondary: { variant: 'body2', noWrap: true } }} />
@@ -205,7 +206,7 @@ function ProtoList({ ui, state, list, sessions, phone, onOpen, onClose, onMadeIn
                         <Chip className="h5-proto-madein" size="small" variant="outlined" clickable onClick={() => onMadeIn(session)} label={tf('Made in {1}', sessionName(session))} sx={{ maxWidth: '100%' }} />
                       </Box>
                     ) : null}
-                    <Divider component="div" />
+                    {phone ? <Divider component="div" /> : null}
                   </Box>
                 );
               })}

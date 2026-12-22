@@ -889,6 +889,75 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
       const after = (await latest()).screens[1].html;
       assert.ok(after.indexOf('md-switch-row') > after.indexOf('<p id="note">') && after.indexOf('md-switch-row') < after.indexOf('<button class="md-button'), after);
       await small.context.close();
+
+      // A computer: the layer is the whole window right of the rail, the same in the list, the viewer and every editing mode.
+      for (const title of ['Trip planner', 'Settings screen', 'Sign in', 'Music player', 'Calendar']) {
+        const extra = (await call(api, 'POST', '', { title, device: 'phone', createdBy: ME })).body;
+        await call(api, 'PUT', `/${extra.id}`, { screens: sampleScreens(), css: sampleCss(), start: 'home', message: 'first draft' });
+      }
+      for (const [width, height, columns] of [[1440, 900, 4], [1024, 768, 2], [1920, 1080, 5]]) {
+        const big = await openPage(browser, api, { viewport: { width, height } });
+        const at = `${width}x${height}`;
+        const shots = width === 1440;
+        const full = async what => assert.deepEqual(await rect(big.page, '#h5-protos .h5-layer'), { x: 72, y: 0, w: width - 72, h: height }, `${at} ${what}: the whole window right of the rail`);
+        const fits = async (what, least) => {
+          await big.page.waitForTimeout(400);
+          const stage = await rect(big.page, '#h5-proto-stage');
+          const frame = await rect(big.page, '#h5-proto-stage .h5-proto-swipe');
+          assert.ok(frame.x >= stage.x && frame.y >= stage.y && frame.x + frame.w <= stage.x + stage.w && frame.y + frame.h <= stage.y + stage.h, `${at} ${what}: the screen is inside the stage (${JSON.stringify({ frame, stage })})`);
+          assert.ok(stage.w >= least, `${at} ${what}: the stage takes the room (${stage.w})`);
+        };
+        await big.page.locator('#h5-nav-protos').click();
+        await big.page.locator(`#h5-proto-row-${made.id}`).waitFor({ state: 'visible' });
+        await big.page.waitForTimeout(500);
+        await full('list');
+        const cards = await big.page.locator('#h5-protos-list .h5-proto-row').evaluateAll(list => list.map(el => { const r = el.getBoundingClientRect(); return { x: Math.round(r.x), w: Math.round(r.width) }; }));
+        assert.equal(new Set(cards.map(card => card.x)).size, columns, `${at}: ${columns} columns of cards (${JSON.stringify(cards)})`);
+        assert.ok(cards.every(card => card.w >= 320 && card.w <= 500), `${at}: cards do not become huge (${JSON.stringify(cards)})`);
+        if (shots) await shot(big.page, 'proto-list');
+        await big.page.locator(`#h5-proto-row-${made.id}`).click();
+        await big.page.locator('iframe.h5-proto-screen').waitFor({ state: 'visible' });
+        await full('viewer');
+        await fits('viewer', width - 72);
+        if (shots) await shot(big.page, 'proto-view');
+        // A notice and a dialog that open over the layer are above it.
+        const onTop = selector => big.page.locator(selector).first().evaluate(el => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); });
+        await big.page.locator('#h5-proto-more').click();
+        await big.page.locator('#h5-proto-delete').click();
+        await big.page.getByRole('button', { name: 'Cancel', exact: true }).waitFor({ state: 'visible' });
+        await big.page.waitForTimeout(400);
+        assert.equal(await onTop('[role="dialog"]:has-text("Delete this prototype?")'), true, `${at}: the dialog is above the layer`);
+        await big.page.keyboard.press('Escape');
+        await big.page.getByRole('button', { name: 'Cancel', exact: true }).waitFor({ state: 'hidden' });
+        await big.page.locator('#h5-proto-edit').click();
+        await big.page.locator('#h5-proto-edit-panel').waitFor({ state: 'visible' });
+        await full('click editing');
+        assert.equal((await rect(big.page, '#h5-proto-edit-panel')).w, 360, `${at}: the style panel`);
+        await fits('click editing', width - 72 - 360);
+        await frameOf(big.page).locator('h1').first().click();
+        if (shots) await shot(big.page, 'proto-edit');
+        await big.page.locator('#h5-proto-mode-code').click();
+        await big.page.locator('#h5-proto-code').waitFor({ state: 'visible' });
+        await full('code');
+        const code = await rect(big.page, '#h5-proto-code');
+        assert.ok(code.w >= (width - 72) * 0.5, `${at}: the code editor has its share (${code.w})`);
+        await fits('code', (width - 72) * 0.4);
+        if (shots) await shot(big.page, 'proto-code');
+        await big.page.locator('#h5-proto-mode-design').click();
+        await big.page.locator('#h5-proto-design-panel').waitFor({ state: 'visible' });
+        await full('design');
+        await fits('design', width - 72 - 360);
+        if (shots) await shot(big.page, 'proto-design');
+        // Escape goes one step at a time: the selection or the edit mode, the viewer, the layer.
+        for (let i = 0; i < 3 && await big.page.locator('#h5-proto-edit-bar').isVisible(); i += 1) { await big.page.keyboard.press('Escape'); await big.page.waitForTimeout(400); }
+        assert.equal(await big.page.locator('#h5-proto-edit').isVisible(), true, `${at}: Escape left the edit mode, the viewer stays`);
+        await big.page.keyboard.press('Escape');
+        await big.page.locator('#h5-proto-viewer').waitFor({ state: 'detached' });
+        await full('back in the list');
+        await big.page.keyboard.press('Escape');
+        await big.page.locator('#h5-protos').waitFor({ state: 'detached' });
+        await big.context.close();
+      }
     }
     assert.ok(!pageErrors.length, `page errors: ${pageErrors.join('; ')}`);
     console.log('prototypes browser test passed');

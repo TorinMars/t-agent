@@ -31,6 +31,8 @@ const imageType = bytes => {
   if (bytes.length > 4 && (bytes.subarray(0, 4).toString('latin1') === 'II*\u0000' || bytes.subarray(0, 4).toString('latin1') === 'MM\u0000*')) return 'image/tiff';
   return '';
 };
+// A text without its one trailing newline, as "the same text" is compared for a removal by text.
+const withoutEndNewline = text => String(text).replace(/\r?\n$/, '');
 const cleanName = value => [...String(value || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim()].slice(0, 60).join('');
 
 function ensureTable(db) {
@@ -211,6 +213,13 @@ function createClipboardStore({ db, dir, now = Date.now, selfId = () => '', undo
     const rows = db.prepare(`SELECT * FROM clipboard_entries WHERE ${where.join(' AND ')} ORDER BY created_at DESC, id DESC LIMIT ?`).all(...args, size + 1);
     return { entries: rows.slice(0, size).map(row => view(row)), more: rows.length > size };
   }
+  // The live text entries whose whole text is exactly `text` (one trailing newline aside on both sides), oldest first. Never images or parts of a text.
+  function withText(text) {
+    const needle = withoutEndNewline(text);
+    if (!needle) return [];
+    return db.prepare(`SELECT * FROM clipboard_entries WHERE deleted = 0 AND kind = 'text' AND text IN (?, ?, ?) ORDER BY created_at, id`)
+      .all(needle, `${needle}\n`, `${needle}\r\n`).filter(row => withoutEndNewline(row.text) === needle);
+  }
   // The entries changed after a change number, oldest change first.
   function changes(after) {
     const max = maxSeq();
@@ -264,13 +273,13 @@ function createClipboardStore({ db, dir, now = Date.now, selfId = () => '', undo
   const announce = rows => { if (rows.length) changed({ local: false, rows }); };
 
   return {
-    add, remove, restore, clearAll, list, changes, view, sweep, maxSeq, clearMark, newest, get: getRow,
+    add, remove, restore, clearAll, withText, list, changes, view, sweep, maxSeq, clearMark, newest, get: getRow,
     exportPage, mergeClear, mergeRow, announce, readBlob, writeBlob, hasBlob, blobPath,
     onChange(listener) { listeners.add(listener); return () => listeners.delete(listener); },
   };
 }
 
 module.exports = {
-  createClipboardStore, rowFromPeer, wins, imageType, sha256, ensureTable, ClipboardError,
+  createClipboardStore, rowFromPeer, wins, imageType, sha256, withoutEndNewline, ensureTable, ClipboardError,
   MAX_TEXT_BYTES, MAX_IMAGE_BYTES, DUPLICATE_MS, LIST_TEXT_CHARS, IMAGE_TYPES, SEQ_KEY, CLEAR_KEY, UNDO_KIND,
 };

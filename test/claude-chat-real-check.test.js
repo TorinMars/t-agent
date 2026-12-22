@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 
 const SCRIPT = path.join(__dirname, '..', 'scripts', 'claude-chat-real-check.js');
 const run = (args, env = process.env) => spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', timeout: 150_000, env });
@@ -35,7 +35,12 @@ test('every step passes against the stand-in, and only what it made is removed',
   assert.deepEqual(lines.slice(1, -1).map(line => line.replace(/:.*/, '')), names.map((name, i) => `PASS ${i + 1} ${name}`), result.stdout);
   assert.equal(lines.at(-1), 'Summary: 18 passed, 0 failed, 0 not seen');
   assert.ok(!result.stdout.includes(home) && !result.stdout.includes(temp), 'no paths of the home or the temporary folder');
-  assert.deepEqual(JSON.parse(fs.readFileSync(json, 'utf8')).results.map(item => item.status), names.map(() => 'PASS'));
+  const { results } = JSON.parse(fs.readFileSync(json, 'utf8'));
+  assert.deepEqual(results.map(item => item.status), names.map(() => 'PASS'));
+  // Every step, the one with the server that starts again included, was served by the stand-in.
+  for (const item of results) assert.ok(!item.sdk || (item.sdk.length === 1 && item.sdk[0] === 'scripted'), `${item.name}: ${item.sdk}`);
+  for (const name of ['session', 'restart']) assert.deepEqual(results.find(item => item.name === name).sdk, ['scripted'], name);
+  assert.match(lines[0], /program <tmp>.programs.claude\)$/, 'no program of this computer');
   assert.deepEqual(fs.readdirSync(path.join(home, 'projects')), ['-someone-else']);
   assert.deepEqual(fs.readdirSync(temp).filter(name => name.startsWith('ta-chat-check-')), []);
 });
@@ -68,4 +73,39 @@ test('a session that never starts: the cause on one line, the other steps skippe
 test('the first line names the program the server started and the version it reported', { timeout: 60_000 }, () => {
   const result = run(['--fake', '--only', 'session', '--claude-bin', process.execPath]);
   assert.match(result.stdout.split('\n')[0], /Claude Code \d+\.\d+\.\d+, program .*node\)$/, result.stdout + result.stderr);
+});
+
+// The server that starts again sends the waiting message as soon as it listens: the stand-in must be in place by then, whatever runs first.
+test('a server that starts again and acts at once is still served by the stand-in', { timeout: 90_000 }, () => {
+  const preload = path.join(__dirname, '..', 'test-support', 'timers-first.js');
+  const result = run(['--fake', '--only', 'restart'], { ...process.env, NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} -r ${JSON.stringify(preload)}`.trim() });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /^PASS 17 restart:/m);
+});
+
+// What the server of a fake run refuses. The preload is loaded into a small script here; nothing of Claude Code is installed or started for it.
+test('the server of a fake run cannot load the real Agent SDK or start a claude program', { timeout: 60_000 }, async () => {
+  const preload = path.join(__dirname, '..', 'scripts', 'claude-chat-real-check-server.js');
+  const body = `
+    const childProcess = require('node:child_process');
+    const out = {};
+    const tried = async (name, run) => { try { out[name] = String(await run()); } catch (error) { out[name] = 'refused: ' + error.message; } };
+    (async () => {
+      await tried('server', async () => { const sdk = await require(${JSON.stringify(path.join(__dirname, '..', 'lib', 'claude-sdk'))}).loadSdk(); return typeof sdk.query; });
+      await tried('import', () => import('@anthropic-ai/claude-agent-sdk'));
+      await tried('require', () => require('@anthropic-ai/claude-agent-sdk'));
+      for (const name of ['spawn', 'spawnSync', 'execFile', 'execFileSync']) await tried(name, () => childProcess[name]('/nowhere/bin/claude', []));
+      process.send({ type: 'out', out }, () => process.disconnect());
+    })();`;
+  const messages = [];
+  const child = spawn(process.execPath, ['-r', preload, '-e', body], { env: { ...process.env, TA_CHAT_CHECK: '1', TA_CHAT_CHECK_FAKE: '1', TA_CHAT_CHECK_BIN: '' }, stdio: ['ignore', 'ignore', 'pipe', 'ipc'] });
+  let errors = '';
+  child.stderr.on('data', part => { errors += part; });
+  child.on('message', message => messages.push(message));
+  await new Promise(resolve => child.on('close', resolve));
+  const out = messages.find(message => message.type === 'out')?.out;
+  assert.ok(out, errors);
+  assert.equal(out.server, 'function', 'the server gets the stand-in');
+  for (const name of ['import', 'require', 'spawn', 'spawnSync', 'execFile', 'execFileSync']) assert.match(out[name], /^refused: the fake check must not start/, name);
+  assert.deepEqual(messages.filter(message => message.type === 'sdk').map(message => message.entry), ['scripted', ...Array(6).fill('real')]);
 });

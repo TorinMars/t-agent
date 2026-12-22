@@ -110,7 +110,19 @@ async function main() {
   }
   // The `claude` program T-Agent itself would use for the person.
   const managed = path.join(os.homedir(), '.config', 't-agent', 'claude-cli', 'node_modules', '.bin', 'claude');
-  const bin = args.bin || (!args.fake && fs.existsSync(managed) ? managed : '');
+  let bin = args.bin || (!args.fake && fs.existsSync(managed) ? managed : '');
+  // The stand-in never uses a Claude Code of this computer: a program that only tells a version and fails otherwise is named in its place, also on the
+  // PATH, and HOME is a temporary folder, so that no installed program or login file is found.
+  const fakeVariables = {};
+  if (args.fake) {
+    const programs = path.join(temp, 'programs');
+    const stub = path.join(programs, 'claude');
+    fs.mkdirSync(programs);
+    fs.mkdirSync(path.join(temp, 'home'));
+    fs.writeFileSync(stub, '#!/bin/sh\n[ "$1" = --version ] && { echo "0.0.0 (stand-in)"; exit 0; }\nexit 1\n', { mode: 0o755 });
+    bin = bin || stub;
+    Object.assign(fakeVariables, { HOME: path.join(temp, 'home'), PATH: `${programs}${path.delimiter}${process.env.PATH || ''}` });
+  }
 
   const homes = [...new Set([home, fs.realpathSync(home)])];
   const clean = text => {
@@ -129,6 +141,7 @@ async function main() {
     UPDATE_CHECK_ENABLED: 'false', SETTINGS_SYNC_ENABLED: 'false', TA_WIDGET_DISABLED: '1', TA_MAC_APP_AUTOBUILD: '0',
     TA_CLAUDE_HOME_UNTOUCHED: '1', TA_CHAT_CHECK: '1', TA_CHAT_CHECK_FAKE: args.fake ? '1' : '0', TA_CHAT_CHECK_BIN: bin,
     TA_CHAT_CHECK_LISTENER: listener === 'added for this run' ? '1' : '0',
+    ...fakeVariables,
   }, env);
 
   const results = [];
@@ -540,12 +553,14 @@ async function main() {
       server.kill('SIGTERM');
       await Promise.race([gone, sleep(8000)]);
       try { process.kill(-server.pid, 'SIGKILL'); } catch { /* the group is gone */ }
+      const booted = messages.length;
       await boot();
       server.send({ type: 'watch', task, terminal });
       const mark = events.length;
       lastSeq = 0;
       follow();
       await until(() => since(mark).some(event => event.type === 'user' && event.id === kept.id), 'delivery of the waiting message after the restart');
+      await until(() => messages.slice(booted).some(message => message.type === 'sdk'), 'the SDK of the server that started again');
       await until(async () => { const now = await snapshot(); return now.state === 'idle' && !now.queue.length; }, 'idle state');
       return 'the waiting message was sent after the restart';
     },
@@ -596,6 +611,7 @@ async function main() {
       let status = 'PASS';
       let note = '';
       const mark = events.length;
+      const told = messages.length;
       watchFrom = mark;
       if (neverStarted) {
         status = 'SKIPPED';
@@ -611,9 +627,15 @@ async function main() {
         }
       }
       watchFrom = events.length;
+      // Which SDK served the step, as the server reports it: 'scripted' or 'real'.
+      const sdk = [...new Set(messages.slice(told).filter(message => message.type === 'sdk').map(message => message.entry))];
+      if (args.fake && sdk.includes('real')) {
+        status = 'FAIL';
+        note = `the real Agent SDK was asked for. ${note}`;
+      }
       note = clean(note);
       header();
-      results.push({ step: index + 1, name: step, status, note });
+      results.push({ step: index + 1, name: step, status, note, ...(sdk.length ? { sdk } : {}) });
       console.log(status === 'SKIPPED' ? `SKIPPED ${index + 1} ${step} (${note})` : `${status} ${index + 1} ${step}${note ? `: ${note}` : ''}`);
       if (args.verbose && status !== 'SKIPPED') console.log(`  events: ${kinds(mark) || 'none'}`);
       if (neverStarted) continue;

@@ -3,10 +3,13 @@ package local.tagent.android
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.PersistableBundle
 import android.webkit.CookieManager
 import androidx.core.content.FileProvider
+import local.tagent.android.core.ClipBubble
 import local.tagent.android.core.ClipEntry
 import local.tagent.android.core.ClipList
 import local.tagent.android.core.ClipSend
@@ -28,6 +31,8 @@ object ClipboardSync {
     private const val KEY_MARK = "mark"
     private const val KEY_ENABLED = "enabled"
     private const val KEY_SHARE = "share"
+    // Kept on this phone only, not on the engine: it concerns an overlay this phone draws.
+    private const val KEY_BUBBLE = "bubble"
     private const val PICTURES = "clipboard"
     private const val PICTURES_KEPT = 3
     private val lock = Any()
@@ -49,6 +54,11 @@ object ClipboardSync {
     fun enabled(context: Context): Boolean = prefs(context).getBoolean(KEY_ENABLED, false)
 
     fun shares(context: Context): Boolean = prefs(context).getBoolean(KEY_SHARE, true)
+
+    /** The switch "Show copies at the floating line"; on by default. */
+    fun bubbleOn(context: Context): Boolean = prefs(context).getBoolean(KEY_BUBBLE, true)
+
+    fun setBubble(context: Context, on: Boolean) = prefs(context).putBoolean(KEY_BUBBLE, on)
 
     fun baseOf(context: Context): String? {
         val store = EngineStore(PrefsStore(context))
@@ -94,7 +104,11 @@ object ClipboardSync {
                 val list = fetch(app, base)
                 if (list != null && list.enabled && list.share) {
                     val entry = SharedClipboard.pick(list.entries, deviceId(app), System.currentTimeMillis(), mark(app))
-                    if (entry != null && write(app, base, entry)) raiseMark(app, entry.createdAt)
+                    val clip = entry?.let { write(app, base, it) }
+                    if (entry != null && clip != null) {
+                        raiseMark(app, entry.createdAt)
+                        announce(app, clip, entry)
+                    }
                 }
                 list
             }
@@ -102,20 +116,49 @@ object ClipboardSync {
         }
     }
 
-    private fun write(context: Context, base: String, entry: ClipEntry): Boolean = try {
+    /** Puts the entry on the clipboard; the clip as written, null when it could not. */
+    private fun write(context: Context, base: String, entry: ClipEntry): ClipData? = try {
         val clip = if (entry.kind == "image") pictureClip(context, base, entry) else textClip(context, base, entry)
-        if (clip == null) {
-            false
-        } else {
-            val extras = PersistableBundle()
-            extras.putBoolean(SharedClipboard.RECEIVED_EXTRA, true)
-            clip.description.extras = extras
-            (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(clip)
-            true
-        }
+        clip?.also { put(context, it) }
     } catch (e: Exception) {
         // A clipboard or a cache that refuses: the entry is still in the history.
-        false
+        null
+    }
+
+    /** Writes [clip] marked as received, so a tap on Send does not send it back. */
+    fun put(context: Context, clip: ClipData) {
+        val extras = PersistableBundle()
+        extras.putBoolean(SharedClipboard.RECEIVED_EXTRA, true)
+        clip.description.extras = extras
+        (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(clip)
+    }
+
+    private fun pictureFile(context: Context, entry: ClipEntry) =
+        File(File(context.cacheDir, PICTURES), entry.id + "." + SharedClipboard.extensionOf(entry.mime))
+
+    /**
+     * Tells the floating line that another device's [entry] is on the clipboard now, so it can show its bubble ("The bubble at the floating line" in
+     * docs/design/shared-clipboard.md). Not on the main thread (a picture is read for the thumbnail).
+     */
+    fun announce(context: Context, clip: ClipData, entry: ClipEntry, appOn: Boolean = enabled(context), phoneShares: Boolean = shares(context)) {
+        val item = CopiedItem(
+            clip, entry.kind, if (entry.kind == "image") "" else ClipBubble.preview(entry.text), entry.sourceName,
+            if (entry.kind == "image") thumbnail(context, pictureFile(context, entry)) else null,
+            appOn, phoneShares, SharedClipboard.isOwn(entry, deviceId(context)),
+        )
+        Live.post { FloatBallHub.showCopied(item) }
+    }
+
+    /** A small bitmap of a picture, about 32 dp on its shorter side; null when it cannot be read. */
+    private fun thumbnail(context: Context, file: File): Bitmap? = try {
+        val wanted = (32 * context.resources.displayMetrics.density).toInt()
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.path, bounds)
+        var sample = 1
+        while (minOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= wanted) sample *= 2
+        BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
+    } catch (e: Exception) {
+        null
     }
 
     private fun textClip(context: Context, base: String, entry: ClipEntry): ClipData? {
@@ -128,8 +171,8 @@ object ClipboardSync {
         val answer = call(context, "GET", SharedClipboard.imageUrl(base, entry.id), maxBytes = SharedClipboard.MAX_IMAGE_BYTES + 1, keepBytes = true) ?: return null
         val bytes = answer.bytes ?: return null
         if (answer.status != 200 || bytes.isEmpty() || SharedClipboard.imageTooLarge(bytes.size)) return null
-        val folder = File(context.cacheDir, PICTURES).apply { mkdirs() }
-        val file = File(folder, entry.id + "." + SharedClipboard.extensionOf(entry.mime))
+        val file = pictureFile(context, entry)
+        val folder = file.parentFile!!.apply { mkdirs() }
         file.writeBytes(bytes)
         folder.listFiles()?.sortedByDescending { it.lastModified() }?.drop(PICTURES_KEPT)?.forEach { if (it != file) it.delete() }
         val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)

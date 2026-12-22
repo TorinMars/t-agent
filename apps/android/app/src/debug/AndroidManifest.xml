@@ -2,7 +2,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- Debug builds only: opens the private network screen from `adb shell am start -n local.tagent.android/.MeshDebug` (the live test on the emulator, "Live test" in
          docs/design/private-network.md). The release build has no such door; MeshActivity itself is not exported. -->
+    <!-- The receiver raises the bubble of a copy from another device on the emulator (ClipBubbleDebugReceiver.kt); only the shell may send to it. -->
     <application>
+        <receiver
+            android:name=".ClipBubbleDebugReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
         <activity-alias
             android:name=".MeshDebug"
             android:exported="true"

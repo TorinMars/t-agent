@@ -4,11 +4,13 @@
 //   createClipboardRelayRouter, mounted at /api/tcli (`tcli clip`: the terminal credential, this machine only).
 const express = require('express');
 const { isPhoneDevice } = require('../services/clipboard-phones');
-const { ClipboardError, MAX_TEXT_BYTES, MAX_IMAGE_BYTES } = require('../services/clipboard-store');
+const { ClipboardError, withoutEndNewline, MAX_TEXT_BYTES, MAX_IMAGE_BYTES } = require('../services/clipboard-store');
 
 const MAX_WAIT_S = 25;
 const BODY_LIMIT = '15mb';
 const DEVICE_ID = /^[A-Za-z0-9-]{1,64}$/;
+// The most entries one `tcli clip rm` or `restore` call takes.
+const MAX_REMOVE = 500;
 
 const defaultClipboard = () => require('../services/shared-clipboard').getSharedClipboard();
 const defaultSync = () => require('../services/clipboard-sync').getClipboardSync();
@@ -153,6 +155,51 @@ function createClipboardRelayRouter({
     return createEntry(clipboard(), req.body, { kind: 'web', id: me.instance_id, name: `${me.name} (tcli)` });
   }));
   router.delete('/clip', gate, handle(() => ({ ok: true, removed: clipboard().store.clearAll() })));
+  // `tcli clip rm` and `restore`: the delete and the Undo of the page, entry by entry. The ids are in the body and never in the path, where an
+  // empty or dot id would end up at the route that clears everything.
+  const idsOf = body => {
+    const ids = body && body.ids;
+    if (!Array.isArray(ids) || !ids.length || ids.length > MAX_REMOVE || !ids.every(id => typeof id === 'string')) throw new ClipboardError('CLIPBOARD_INVALID', 'ids is a list of 1 to 500 entry ids');
+    return [...new Set(ids)];
+  };
+  const json = express.json({ limit: BODY_LIMIT });
+  router.post('/clip/remove', gate, json, handle(req => {
+    const { store } = clipboard();
+    const removed = [];
+    const missing = [];
+    for (const id of idsOf(req.body)) {
+      const row = store.get(id);
+      if (!row || row.deleted) { missing.push(id); continue; }
+      store.remove(id);
+      removed.push(store.view(row));
+    }
+    return { removed, missing };
+  }));
+  // Without `yes: true` it only counts.
+  router.post('/clip/remove-text', gate, json, handle(req => {
+    const { text, yes } = req.body || {};
+    if (typeof text !== 'string' || !withoutEndNewline(text)) throw new ClipboardError('CLIPBOARD_INVALID', 'There is no text');
+    const { store } = clipboard();
+    const rows = store.withText(text);
+    const taken = yes === true ? rows.slice(0, MAX_REMOVE) : [];
+    for (const row of taken) store.remove(row.id);
+    return {
+      matched: rows.length, removed: taken.length, remaining: rows.length - taken.length, limit: MAX_REMOVE, ids: taken.map(row => row.id),
+      oldest: rows.length ? rows[0].created_at : null, newest: rows.length ? rows[rows.length - 1].created_at : null,
+    };
+  }));
+  router.post('/clip/restore', gate, json, handle(req => {
+    const { store } = clipboard();
+    const restored = [];
+    const missing = [];
+    for (const id of idsOf(req.body)) {
+      try { restored.push(store.view(store.restore(id))); } catch (error) {
+        if (!['DELETE_NOT_UNDOABLE', 'UNDO_EXPIRED', 'INVALID_UNDO_REF'].includes(error.message) && error.code !== 'DELETE_NOT_UNDOABLE') throw error;
+        missing.push(id);
+      }
+    }
+    return { restored, missing };
+  }));
   return router;
 }
 

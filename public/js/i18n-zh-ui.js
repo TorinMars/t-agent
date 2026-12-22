@@ -5195,6 +5195,12 @@ I18n.add({
   "undo": "撤销",
   "Started: how it ended is not recorded": "已开始：结果未记录",
   "Read the whole change before you answer: lines with - are removed, lines with + are added.": "回答前请看完整改动：以 - 开头的行会删除，以 + 开头的行会新增。",
+  "View in mind map": "在导图中查看",
+  "This topic is no longer in the mind map": "导图里已没有这个主题",
+  "Mind maps is turned off": "思维导图已关闭",
+  "Untitled": "未命名",
+  "The task cannot be reached": "暂时无法访问该任务",
+  "The task is waiting for the main engine; link it when it is back": "任务正在等待主引擎；请在它恢复后再关联",
   // T-Agent Browser: the right click menus, the tabs and the bookmarks bar.
   "Copy Link Address": "复制链接地址",
   "Cut": "剪切",

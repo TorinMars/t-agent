@@ -173,8 +173,8 @@ module.exports = {
     {
       name: 'attention',
       sources: [H + 'Attention*.jsx', H + 'attention-*.mjs', H + 'bound-schedules.mjs', H + 'Calendar*.jsx', H + 'calendar-*.mjs', H + 'screen-attention.jsx', H + 'guide-model.mjs',
-        'services/attention*.js', 'routes/attention*.js', 'lib/attention-*.js', 'lib/lunar.js', 'widgets/macos/**'],
-      tests: ['scripts/test-h5-attention*-browser.cjs', 'scripts/test-h5-open-attention-link-browser.cjs'],
+        'services/attention*.js', 'routes/attention*.js', 'lib/attention-*.js', 'lib/lunar.js', 'widgets/macos/**', H + 'map-task-links.mjs', 'lib/map-task-link.js'],
+      tests: ['scripts/test-h5-attention*-browser.cjs', 'scripts/test-h5-open-attention-link-browser.cjs', 'scripts/test-h5-map-task-links-browser.cjs'],
     },
     {
       name: 'prototypes',
@@ -255,8 +255,8 @@ module.exports = {
     },
     {
       name: 'mind-maps',
-      sources: ['scripts/mindmap/**', 'public/js/mindmap*.js', 'routes/mindmap*.js', 'services/mindmap*.js'],
-      tests: ['scripts/test-h5-mindmap*-browser.cjs'],
+      sources: ['scripts/mindmap/**', 'public/js/mindmap*.js', 'routes/mindmap*.js', 'services/mindmap*.js', H + 'map-task-links.mjs', 'lib/map-task-link.js'],
+      tests: ['scripts/test-h5-mindmap*-browser.cjs', 'scripts/test-h5-map-task-links-browser.cjs'],
     },
     {
       name: 'notebook',

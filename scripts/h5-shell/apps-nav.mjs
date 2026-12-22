@@ -185,6 +185,15 @@ export function startAppsNav(ui, { api, t = text => text, doc = document, win = 
     try { take(await api('GET', '/api/apps')); } catch { /* keeps what was known (an older engine has no list: the page state's pins stay) */ }
   }
   ui.actions.setAppsData = take;
+  // Turns an app on from a link that asks for it (the way back of a task to its mind map topic, h5.js `openMindmap`): true once it is on.
+  ui.actions.turnOnApp = async id => {
+    const row = rows.find(app => app.id === id);
+    if (!row) return false;
+    const answer = await createAppActions({
+      query: appsQuery(), api, notify: ui.notify, translate: t, wide: () => Boolean(ui.get().wide), onData: take, setLearn: value => { if (ui.actions.setLearnEnabled) ui.actions.setLearnEnabled(value); },
+    }).turnOn(row);
+    return Boolean(answer);
+  };
   ui.actions.loadApps = load;
   void load();
 

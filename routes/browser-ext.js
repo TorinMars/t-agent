@@ -2,6 +2,7 @@
 //  - pair:  POST /api/browser-ext/pair, for the extension's options page. No login (the one-time code is the credential), so server.js mounts
 //           it before the session and the gates. This machine only (anything else gets the 404 of an unknown route), and from an extension
 //           page or a program without an Origin (a web page's Origin gets 403). CORS answers for chrome-extension:// origins.
+//  - bookmarks: POST /api/browser-ext/bookmarks, the app's bookmark sync (its pairing token; this machine only; before the session like pair).
 //  - page:  /api/browser-ext (behind the login): GET (paired browsers with their kind, online state, the extension folder, default_kind, app_installed, app_profile_dir), POST /pair-code,
 //           POST /app-pairing-file (2.6, this machine only), PUT /default { default },
 //           PATCH /:browser_id { name }, DELETE /:browser_id (revokes; the open socket is closed with 4401).
@@ -75,6 +76,31 @@ function createBrowserPairRouter({ bridge, isLocal = fromThisMachine } = {}) {
   });
   router.post('/', express.json({ limit: '16kb' }), (req, res) => {
     try { res.json(bridge().pair(req.body || {})); } catch (error) { sendError(res, error); }
+  });
+  router.use(jsonErrors);
+  return router;
+}
+
+// ── Bookmark sync of the app (item E.2; before the session and the gates) ──
+// POST { records } with the app's pairing token as `Authorization: Bearer`, this machine only, no web Origin: merges the app's records into the
+// engine's set (services/browser-bookmarks.js) and answers { records, skipped }. "Bookmark sync" in docs/design/browser-app-data.md.
+function createBrowserBookmarksRouter({ bridge, bookmarks, isLocal = fromThisMachine } = {}) {
+  const router = express.Router();
+  router.use((req, res, next) => {
+    if (!isLocal(req)) return res.status(404).type('text').send('Not Found');
+    res.set('Cache-Control', 'no-store');
+    const origin = req.get('origin');
+    if (origin !== undefined && origin !== APP_ORIGIN) return res.status(403).json({ error: 'ORIGIN_NOT_ALLOWED', message: 'Only the T-Agent Browser app may sync bookmarks' });
+    if (req.method !== 'POST') return res.status(405).json({ error: 'METHOD_NOT_ALLOWED', message: 'Use POST' });
+    const match = /^Bearer (\S{1,200})$/.exec(req.get('authorization') || '');
+    if (!match || !bridge().isAppToken(match[1])) return res.status(401).json({ error: 'UNAUTHORIZED', message: 'Pair T-Agent Browser again' });
+    return next();
+  });
+  router.post('/', express.json({ limit: '24mb' }), (req, res) => {
+    try {
+      if (!req.body || !Array.isArray(req.body.records)) return res.status(400).json({ error: 'BAD_PARAMS', message: 'records must be a list' });
+      return res.json(bookmarks().syncFromApp(req.body.records));
+    } catch (error) { return sendError(res, error); }
   });
   router.use(jsonErrors);
   return router;
@@ -250,4 +276,4 @@ function createBrowserRelayRouter({
   return router;
 }
 
-module.exports = { createBrowserPairRouter, createBrowserPageRouter, createBrowserRelayRouter, EXTENSION_DIR, appFacts };
+module.exports = { createBrowserBookmarksRouter, createBrowserPairRouter, createBrowserPageRouter, createBrowserRelayRouter, EXTENSION_DIR, appFacts };

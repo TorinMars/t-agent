@@ -150,6 +150,8 @@ const browserBridge = require('./services/browser-bridge').getBrowserBridge();
 const browserRecordings = require('./services/browser-recordings').getBrowserRecordings();
 const browserExtRoutes = require('./routes/browser-ext');
 app.use('/api/browser-ext/pair', browserExtRoutes.createBrowserPairRouter({ bridge: () => browserBridge }));
+// The bookmark sync of T-Agent Browser: the app's pairing token is the credential, this machine only.
+app.use('/api/browser-ext/bookmarks', browserExtRoutes.createBrowserBookmarksRouter({ bridge: () => browserBridge, bookmarks: () => require('./services/browser-bookmarks').getBrowserBookmarks() }));
 app.use('/api/tcli/browser', browserExtRoutes.createBrowserRelayRouter({ bridge: () => browserBridge, recordings: () => browserRecordings }));
 // The tcli relay (routes/tcli.js, `tcli oss` in a T-Agent terminal): the same terminal credential and this-machine rule, before the body parsers too,
 // so an upload is streamed as it comes. A request without the X-T-Agent-* headers goes on.

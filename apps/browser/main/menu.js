@@ -13,7 +13,7 @@ const ACTIONS = Object.freeze([
   'newTab', 'newWindow', 'reopenClosed', 'openLocation', 'closeTab', 'closeWindow', 'print',
   'openSettings', 'find', 'findNext', 'findPrevious',
   'reload', 'forceReload', 'stop', 'actualSize', 'zoomIn', 'zoomOut', 'devTools',
-  'back', 'forward', 'home', 'bookmarkThisPage', 'toggleBookmarksBar', 'openHistory', 'openDownloads', 'openBookmarks',
+  'back', 'forward', 'home', 'bookmarkThisPage', 'toggleBookmarksBar', 'openHistory', 'openDownloads', 'openBookmarks', 'openImport',
   'selectNextTab', 'selectPreviousTab', 'selectTab', 'selectLastTab', 'openExtensions', 'openPairing', 'help', 'makeDefaultBrowser',
 ]);
 
@@ -32,6 +32,7 @@ function buildTemplate({ appName = 'T-Agent Browser' } = {}) {
         sep('sepAppSettings'),
         { id: 'settings', label: 'Settings\u2026', accelerator: 'CmdOrCtrl+,', action: 'openSettings' }, // a placeholder until the settings page exists
         { id: 'makeDefaultBrowser', label: 'Make T-Agent Browser the Default Browser\u2026', action: 'makeDefaultBrowser' }, // item 1.6
+        { id: 'importChrome', label: 'Import from Chrome\u2026', action: 'openImport' }, // item E.2: tagent-browser://import
         sep('sepAppServices'),
         { id: 'services', label: 'Services', role: 'services' },
         sep('sepAppHide'),
@@ -233,6 +234,7 @@ function createDispatcher({ current, zoom, openWindow = () => {}, handlers = {} 
     openHistory: () => {}, // likewise
     openDownloads: () => {}, // likewise
     openBookmarks: () => {}, // likewise
+    openImport: () => {}, // likewise
     toggleBookmarksBar: () => {}, // replaced by the window manager (window.js) through `handlers`
 
     selectNextTab: selectRelative(1),

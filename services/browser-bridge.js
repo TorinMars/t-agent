@@ -275,6 +275,12 @@ function createBrowserBridge({
     }) || null;
   }
 
+  // Item E.2: the app's token on a plain request (the bookmark sync); true only for a paired browser of kind `app`.
+  function isAppToken(token) {
+    const entry = findByToken(token);
+    return Boolean(entry) && normalizeKind(entry.kind) === 'app';
+  }
+
   // 2.6: rows written before `kind` existed become `extension` now (nothing else in them changes). A pairing file left by a stopped server is removed.
   function migrateKinds() {
     try {

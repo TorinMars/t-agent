@@ -75,6 +75,8 @@ const DATA_CHANNELS = Object.freeze({
   bookmarksRemove: 'bookmarks:remove',      // (id)                            the ids that were deleted (a folder takes its content), for restore
   bookmarksRestore: 'bookmarks:restore',    // (ids)                           how many came back
   bookmarksSearch: 'bookmarks:search',      // (text)                          [records]
+  importProfiles: 'import:profiles',        // ()                              item E.2: Chrome's profiles on this computer: [{ id, name }]
+  importRun: 'import:run',                  // ({ profile, bookmarks?, history? })  { bookmarks?, history?, error? }: counts of what was imported
   historyQuery: 'history:query',            // ({ text?, limit?, before? })    { entries: [{ id, time, url, title }], more }: visits, newest first; before = the last id of the previous page
   historyRemove: 'history:remove',          // (visitId)                       boolean
   historyClear: 'history:clear',            // (range: 'hour' | 'day' | 'week' | 'month' | 'all')  the number of visits removed

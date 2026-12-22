@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { ENGINES, ERRORS, checkCustomUrl, normalizeSearch, changeSearch, searchTemplate, searchAddress } = require('../apps/browser/main/search-engines');
-const { loadSettings, saveSettings, FILE } = require('../apps/browser/main/browser-settings');
+const { loadSettings, saveSettings, FILE, DEFAULTS } = require('../apps/browser/main/browser-settings');
 const { normalizeInput } = require('../apps/browser/main/tab-model');
 const { createSettingsApi } = require('../apps/browser/main/data-host');
 const { createDispatcher } = require('../apps/browser/main/menu');
@@ -74,7 +74,7 @@ test('the settings file keeps the search engine with the other switches', () => 
   assert.deepEqual(settings.search, GOOGLE, 'a file without the field');
   settings.search = { engine: 'custom', customUrl: CUSTOM };
   saveSettings({ fs, dir }, settings);
-  assert.deepEqual(loadSettings({ fs, dir }), { extensions: { enabled: true }, bookmarksBar: true, search: { engine: 'custom', customUrl: CUSTOM } });
+  assert.deepEqual(loadSettings({ fs, dir }), { ...DEFAULTS, extensions: { enabled: true }, bookmarksBar: true, search: { engine: 'custom', customUrl: CUSTOM } });
   fs.writeFileSync(path.join(dir, FILE), '{"search":{"engine":"custom","customUrl":"ftp://x/%s"},"bookmarksBar":true}');
   assert.deepEqual(loadSettings({ fs, dir }).search, GOOGLE);
   assert.equal(loadSettings({ fs, dir }).bookmarksBar, true);
@@ -88,14 +88,15 @@ test('the Settings page requests: saved at once, refused ones and failed writes 
   const api = createSettingsApi({ settings, saveSettings: next => { if (fail) throw new Error('disk'); written.push(JSON.parse(JSON.stringify(next))); }, changed: () => { changes += 1; } });
   assert.deepEqual(Object.keys(api).sort(), Object.values(SETTINGS_CHANNELS).sort());
   const set = api[SETTINGS_CHANNELS.setSearch];
-  assert.deepEqual(set({ engine: 'bing' }), { ok: true, search: { engine: 'bing', customUrl: '' } });
+  const answer = ({ ok, error, search }) => ({ ok, ...(error ? { error } : {}), search }); // the state carries every setting
+  assert.deepEqual(answer(set({ engine: 'bing' })), { ok: true, search: { engine: 'bing', customUrl: '' } });
   assert.deepEqual(written.at(-1), { bookmarksBar: true, search: { engine: 'bing', customUrl: '' } });
-  assert.deepEqual(set({ engine: 'custom', customUrl: 'https://%s/' }), { ok: false, error: ERRORS.host, search: { engine: 'bing', customUrl: '' } });
+  assert.deepEqual(answer(set({ engine: 'custom', customUrl: 'https://%s/' })), { ok: false, error: ERRORS.host, search: { engine: 'bing', customUrl: '' } });
   fail = true;
-  assert.deepEqual(set({ engine: 'baidu' }), { ok: false, error: 'The setting could not be saved', search: { engine: 'bing', customUrl: '' } });
+  assert.deepEqual(answer(set({ engine: 'baidu' })), { ok: false, error: 'The setting could not be saved', search: { engine: 'bing', customUrl: '' } });
   assert.equal(written.length, 1);
   assert.equal(changes, 1);
-  assert.deepEqual(api[SETTINGS_CHANNELS.state](), { search: { engine: 'bing', customUrl: '' } });
+  assert.deepEqual(api[SETTINGS_CHANNELS.state]().search, { engine: 'bing', customUrl: '' });
 });
 
 test('the page, the menu item and the IPC lists', () => {

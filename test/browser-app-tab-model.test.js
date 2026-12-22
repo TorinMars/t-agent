@@ -67,7 +67,7 @@ test('window.open: a link or a call without features becomes a tab, a call with 
   const decide = (url, features = '', disposition = 'foreground-tab') => windowOpenDecision({ url, features, disposition });
   assert.equal(decide('https://a.com/x'), 'tab', 'target="_blank" and window.open(url)');
   assert.equal(decide('https://a.com/x', '', 'background-tab'), 'tab');
-  assert.equal(decide('https://a.com/x', '', 'new-window'), 'tab');
+  assert.equal(decide('https://a.com/x', '', 'new-window'), 'window', 'Shift+click opens a window');
   assert.equal(decide('https://a.com/x', 'width=400,height=300', 'new-window'), 'popup');
   assert.equal(decide('https://a.com/x', 'popup'), 'popup');
   assert.equal(decide('', ''), 'popup', 'window.open() fills the new window by script');

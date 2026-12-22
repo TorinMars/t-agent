@@ -50,7 +50,7 @@ export function History({ api }) {
   const [text, setText] = useState('');
   const [entries, setEntries] = useState(null);
   const [more, setMore] = useState(false);
-  const [clearing, setClearing] = useState(false);
+  const [clearing, setClearing] = useState(() => new URLSearchParams(window.location.search).has('clear')); // Settings: "Clear browsing data"
   const latest = useRef(0);
 
   const load = useCallback(() => {

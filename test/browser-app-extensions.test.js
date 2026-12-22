@@ -9,7 +9,7 @@ const path = require('node:path');
 const { makeZip, makeCrx3 } = require('./fixtures/browser-extensions/make-crx');
 const { parseCrx, readZip, safeEntryName } = require('../apps/browser/main/crx');
 const { ExtensionStore, readManifest, LIST_FILE } = require('../apps/browser/main/extension-store');
-const { loadSettings, saveSettings, FILE: SETTINGS_FILE } = require('../apps/browser/main/browser-settings');
+const { loadSettings, saveSettings, FILE: SETTINGS_FILE, DEFAULTS } = require('../apps/browser/main/browser-settings');
 const { createPermissionPolicy } = require('../apps/browser/main/permissions');
 const { ACTIONS, buildTemplate, flattenTemplate, createDispatcher } = require('../apps/browser/main/menu');
 const { EXTENSION_CHANNELS, CONFIRM_CHANNELS, EXTENSION_EVENTS } = require('../apps/browser/main/ipc-surface');
@@ -34,9 +34,9 @@ function folderWith(dir, name, files) {
 
 test('the settings file: extension support is off by default and only `true` turns it on', () => {
   const dir = temp();
-  assert.deepEqual(loadSettings({ fs, dir }), { extensions: { enabled: false }, bookmarksBar: false, search: { engine: 'google', customUrl: '' } });
+  assert.deepEqual(loadSettings({ fs, dir }), DEFAULTS);
   saveSettings({ fs, dir }, { extensions: { enabled: true } });
-  assert.deepEqual(loadSettings({ fs, dir }), { extensions: { enabled: true }, bookmarksBar: false, search: { engine: 'google', customUrl: '' } });
+  assert.deepEqual(loadSettings({ fs, dir }), { ...DEFAULTS, extensions: { enabled: true } });
   assert.equal(fs.statSync(path.join(dir, SETTINGS_FILE)).mode & 0o777, 0o600);
   for (const bad of ['not json', '{"extensions":{"enabled":"yes"}}', '{"extensions":{"enabled":1}}', '[]', 'null', '{"extensions":null}']) {
     fs.writeFileSync(path.join(dir, SETTINGS_FILE), bad);

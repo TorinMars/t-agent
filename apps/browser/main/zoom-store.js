@@ -30,7 +30,9 @@ function stepZoom(percent, direction) {
 
 // createZoomStore({ dir, fs }) reads dir/zoom.json at once. A missing, unreadable, damaged or wrongly shaped file gives an empty store, and
 // bad entries inside a good file are dropped; the next write replaces the file with a clean one.
-function createZoomStore({ dir, fs }) {
+//   defaultPercent  () => the level of a site without its own (the Settings page's "Page zoom")
+function createZoomStore({ dir, fs, defaultPercent = () => DEFAULT_ZOOM }) {
+  const fallback = () => (validPercent(defaultPercent()) ? defaultPercent() : DEFAULT_ZOOM);
   const file = path.join(dir, FILE_NAME);
   const hosts = new Map();
 
@@ -38,7 +40,7 @@ function createZoomStore({ dir, fs }) {
     const data = JSON.parse(fs.readFileSync(file, 'utf8'));
     if (data && typeof data === 'object' && data.hosts && typeof data.hosts === 'object' && !Array.isArray(data.hosts)) {
       for (const [host, percent] of Object.entries(data.hosts)) {
-        if (host && validPercent(percent) && percent !== DEFAULT_ZOOM) hosts.set(host, percent);
+        if (host && validPercent(percent) && percent !== fallback()) hosts.set(host, percent);
       }
     }
   } catch { /* no file yet, or a damaged one: start empty */ }
@@ -54,11 +56,11 @@ function createZoomStore({ dir, fs }) {
     } catch { return false; } // zoom is a convenience: a failed write must not break the browser
   }
 
-  const get = host => (host && hosts.has(host) ? hosts.get(host) : DEFAULT_ZOOM);
+  const get = host => (host && hosts.has(host) ? hosts.get(host) : fallback());
 
   function set(host, percent) {
-    if (!host || !validPercent(percent)) return DEFAULT_ZOOM;
-    if (percent === DEFAULT_ZOOM) hosts.delete(host); else { hosts.delete(host); hosts.set(host, percent); }
+    if (!host || !validPercent(percent)) return fallback();
+    if (percent === fallback()) hosts.delete(host); else { hosts.delete(host); hosts.set(host, percent); }
     save();
     return percent;
   }
@@ -68,7 +70,7 @@ function createZoomStore({ dir, fs }) {
     get,
     set,
     step: (host, direction) => set(host, stepZoom(get(host), direction)),
-    reset: host => set(host, DEFAULT_ZOOM),
+    reset: host => set(host, fallback()),
     entries: () => Object.fromEntries(hosts),
   };
 }

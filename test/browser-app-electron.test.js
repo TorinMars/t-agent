@@ -384,7 +384,9 @@ test('T-Agent Browser tabs and windows: reorder, a tab to a new window and betwe
     const expectedUrls = w.tabs.map(tab => tab.url);
     const expectedTitles = w.tabs.map(tab => tab.title);
     const expectedActive = w.tabs.findIndex(tab => tab.id === w.activeId);
-    await until(async () => readSession(), session => session && session.windows.length === 1 && session.windows[0].tabs.map(tab => tab.url).join() === expectedUrls.join()
+    // The titles too: the file is written a moment after a change, and one write may have the new address while a title is still on its way.
+    const expectedSaved = JSON.stringify(expectedUrls.map((url, i) => ({ url, title: expectedTitles[i] })));
+    await until(async () => readSession(), session => session && session.windows.length === 1 && JSON.stringify(session.windows[0].tabs.map(({ url, title }) => ({ url, title }))) === expectedSaved
       && session.windows[0].activeIndex === expectedActive, 'the session file to hold the state');
 
     await t.test('the session file: version 1, windows, tabs with address and title, the active place, a position, mode 0600, no temporary file', async () => {

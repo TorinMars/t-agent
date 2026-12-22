@@ -41,7 +41,7 @@ test('each status, also before the first commit, and a detached head', async () 
 
   write('changed.txt', 'one\n');
   write('removed.txt', 'two\n');
-  write('old name 中.txt', 'a long enough line so that the rename is seen as one\n'.repeat(3));
+  write('old name \u4e2d.txt', 'a long enough line so that the rename is seen as one\n'.repeat(3));
   write('dir/staged.txt', 'x\n');
   write('crlf.txt', 'a\r\nb\r\n');
   write('binary.dat', Buffer.from([0, 1, 2, 3]));
@@ -50,7 +50,7 @@ test('each status, also before the first commit, and a detached head', async () 
   git('commit', '-qm', 'one');
   write('changed.txt', 'two\n');
   fs.rmSync(path.join(dir, 'removed.txt'));
-  git('mv', 'old name 中.txt', 'new name 中.txt');
+  git('mv', 'old name \u4e2d.txt', 'new name \u4e2d.txt');
   write('dir/staged.txt', 'y\n');
   git('add', 'dir/staged.txt');
   write('added.txt', 'n\n');
@@ -59,7 +59,7 @@ test('each status, also before the first commit, and a detached head', async () 
   const result = await fileGit.status(task);
   assert.deepEqual([result.repo, result.branch, result.detached], [true, 'main', false]);
   assert.deepEqual(statuses(result), {
-    'changed.txt': 'modified', 'removed.txt': 'deleted', 'new name 中.txt': ['renamed', 'old name 中.txt'], 'dir/staged.txt': 'modified',
+    'changed.txt': 'modified', 'removed.txt': 'deleted', 'new name \u4e2d.txt': ['renamed', 'old name \u4e2d.txt'], 'dir/staged.txt': 'modified',
     'added.txt': 'added', 'fresh/untracked file.txt': 'untracked',
   });
   assert.equal((await fileGit.base(task, 'removed.txt')).content, 'two\n');

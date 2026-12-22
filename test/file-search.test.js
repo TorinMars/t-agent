@@ -36,7 +36,7 @@ process.stdout.write(out.map(f => './' + f + '\\0').join(''));
 test.before(() => {
   write('a.txt', 'Hello world\nhello_there HELLO\n');
   write('src/b.js', 'const x = "hello";\n');
-  write('docs/说明 文件.md', '第一行\n这里有中文内容和中文\n');
+  write('docs/\u8bf4\u660e \u6587\u4ef6.md', '\u7b2c\u4e00\u884c\n\u8fd9\u91cc\u6709\u4e2d\u6587\u5185\u5bb9\u548c\u4e2d\u6587\n');
   write('binary.dat', Buffer.from('hello\0hello'));
   write('large.txt', `hello\n${'x'.repeat(1024 * 1024)}`);
   write('ignored/i.txt', 'hello');
@@ -71,15 +71,15 @@ for (const backend of ['rg', 'git', 'walk']) {
     assert.deepEqual(paths(exact), ['src/b.js']);
     const regex = await search.search(task, { q: 'w.r(l)d', regex: '1' });
     assert.deepEqual(regex.matches, [{ path: 'a.txt', line: 1, column: 7, length: 5, text: 'Hello world' }]);
-    const chinese = await search.search(task, { q: '中文', include: 'docs/**' });
-    assert.deepEqual(chinese.matches.map(m => [m.path, m.line, m.column]), [['docs/说明 文件.md', 2, 4], ['docs/说明 文件.md', 2, 9]]);
+    const chinese = await search.search(task, { q: '\u4e2d\u6587', include: 'docs/**' });
+    assert.deepEqual(chinese.matches.map(m => [m.path, m.line, m.column]), [['docs/\u8bf4\u660e \u6587\u4ef6.md', 2, 4], ['docs/\u8bf4\u660e \u6587\u4ef6.md', 2, 9]]);
     const cut = (await search.search(task, { q: 'needle' })).matches[0];
     assert.equal(cut.text.length, 400);
     assert.equal(cut.text.slice(cut.column - 1 - cut.text_offset, cut.column - 1 - cut.text_offset + cut.length), 'needle');
 
     const names = await search.names(task, { q: 'b js' });
     assert.deepEqual(names.files, [{ path: 'src/b.js' }]);
-    assert.deepEqual((await search.names(task, { q: '说明' })).files, [{ path: 'docs/说明 文件.md' }]);
+    assert.deepEqual((await search.names(task, { q: '\u8bf4\u660e' })).files, [{ path: 'docs/\u8bf4\u660e \u6587\u4ef6.md' }]);
     assert.equal((await search.names(task, { q: 'hello-link' })).files.length, 0);
   });
 }

@@ -217,26 +217,26 @@ test('Java definition: method, type, field, unsaved content, refusals and limits
 
 test('git status and base on the three mounts', async () => {
   write('notes.txt', 'alpha\nchanged\n');
-  write('new file 中.txt', 'new\n');
+  write('new file \u4e2d.txt', 'new\n');
   for (const mount of mounts) {
     const [name] = mount;
     const status = await call(mount, '/git/status');
     assert.deepEqual([status.body.repo, status.body.branch, status.body.detached, status.body.truncated], [true, 'main', false, false], name);
     const byPath = Object.fromEntries(status.body.files.map(file => [file.path, file.status]));
     assert.equal(byPath['notes.txt'], 'modified');
-    assert.equal(byPath['new file 中.txt'], 'untracked');
+    assert.equal(byPath['new file \u4e2d.txt'], 'untracked');
     assert.equal(byPath['link.txt'], undefined, 'a link is not answered');
     assert.equal(byPath.linked, undefined);
     const base = await call(mount, `/git/base${query({ path: 'notes.txt' })}`);
     assert.deepEqual(base.body, { path: 'notes.txt', exists: true, content: 'alpha\nBeta beta\n', binary: false, too_large: false }, name);
-    const added = await call(mount, `/git/base${query({ path: 'new file 中.txt' })}`);
+    const added = await call(mount, `/git/base${query({ path: 'new file \u4e2d.txt' })}`);
     assert.deepEqual([added.body.exists, added.body.content], [false, null]);
     for (const bad of ['../outside/secret.txt', '/etc/passwd', 'linked/secret.txt', 'link.txt']) {
       assert.ok((await call(mount, `/git/base${query({ path: bad })}`)).status >= 400, `${name} ${bad}`);
     }
   }
   write('notes.txt', 'alpha\nBeta beta\n');
-  fs.unlinkSync(path.join(workspace, 'new file 中.txt'));
+  fs.unlinkSync(path.join(workspace, 'new file \u4e2d.txt'));
 });
 
 test('trash and restore on the three mounts; a taken place, a wrong id, another task', async () => {

@@ -299,7 +299,7 @@ module.exports = {
       sources: [H + 'FileTree.jsx', H + 'scroll-memory.mjs', H + 'viewer-nav.mjs', H + 'FileViewers.jsx', H + 'ImageViewer.jsx', H + 'file-*.mjs', H + 'screen-files.jsx', H + 'Design.jsx', H + 'screen-design.jsx', H + 'outline.mjs',
         'public/js/markdown-view.js', 'scripts/markdown-view-entry.js', 'routes/task-files.js', 'routes/fs-read.js', 'services/file-*.js',
         'services/java-definition.js', 'scripts/file-tools-child.js', 'services/oss-*.js', 'routes/oss.js', 'public/js/oss-direct.js'],
-      tests: ['test/file-editor-api.test.js', 'test/file-search.test.js', 'test/file-git.test.js', 'test/file-trash.test.js', 'scripts/test-h5-file-*-browser.cjs', 'scripts/test-h5-files-login-browser.cjs', 'scripts/test-h5-design-outline-browser.cjs', 'scripts/test-oss-direct-browser.cjs', 'scripts/test-h5-assets-browser.cjs'],
+      tests: ['scripts/test-h5-file-*-browser.cjs', 'scripts/test-h5-files-login-browser.cjs', 'scripts/test-h5-design-outline-browser.cjs', 'scripts/test-oss-direct-browser.cjs', 'scripts/test-h5-assets-browser.cjs'],
     },
     {
       name: 'navigation-and-dialogs',

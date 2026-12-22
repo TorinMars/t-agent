@@ -1,0 +1,215 @@
+# Claude chat sessions
+
+> Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
+
+A kind of session in a task, "Claude chat", beside the Claude terminal: the same Claude Code, run through the Claude Agent SDK instead of a PTY, so the page
+draws the conversation itself. This file describes the server side (`services/claude-chat.js`, `routes/claude-chat.js`, `lib/chat-*.js`,
+`lib/claude-transcript.js` and the chat parts of `routes/terminal.js`). It is a part of Sessions, not an app.
+
+One conversation runs one way at a time: two writers of one transcript lose messages. A chat row never gets a PTY.
+
+- A chat does not start while a Claude terminal of this server runs the same conversation (409 `CHAT_START_FAILED`); a shell that started less than 10 s
+  ago counts as running Claude.
+- A Claude terminal does not continue a conversation whose chat process works (a turn, an open request, background tasks or queued messages): creating a
+  session with that `session_id` (the resume list, `tcli`) is 409 `CHAT_SESSION_BUSY`, and a row that already has it gets no shell (reopen, restart,
+  restore, a scheduled prompt that starts it). An idle chat process is ended and the terminal starts.
+- Not refused: `/resume` typed inside a running Claude terminal.
+
+## Data model
+
+A chat session is a `task_terminals` row with `agent = 'claude'` and `ui = 'chat'` (`ui` NULL is a terminal; a column added by migration, no schema
+version). `POST …/terminals { agent: 'claude', ui: 'chat', title?, session_id?, backend? }` makes it; `ui` with another agent, with `fork_from` or with a
+start command is 400 `INVALID_SESSION_UI`. `agent_session_id` is set at creation: a new UUID (passed to the SDK as `sessionId` at the first start and as
+`resume` once a transcript exists), or `session_id` to open an existing conversation (always `resume`; a chat row of the task that already has it is
+answered instead, with `existing: true`). The terminal list rows carry `ui: 'chat'`. A moved task keeps the column.
+
+Deleting a chat row, by whatever path (the control, a deleted or moved task through the cascade), runs a trigger of `db/index.js`: its kept state goes,
+and while the task stays the row is noted in `claude_chats_gone`. A message to a deleted chat, or to one marked for deletion (delete with Undo), fails
+like a message to a session that does not exist (`gone`, a scheduled prompt ends with `not_found`); no terminal is made in its place, and `tcli session`
+keeps nothing of it. Undo brings the row back as the chat it was.
+
+Per session, `system_state` `claude_chat_v1:<task>:<terminal>` (scope device) holds `{ model?, permission_mode?, effort?, resume? }`, so a recycled or
+restarted process keeps the choices. It is deleted with the row.
+
+Every path that would give the row a PTY refuses it with `CHAT_NOT_TERMINAL`: the terminal WebSocket (close 1008), `getOrCreateSession`, the backend
+list and switch. The row controls `close` and `restart-workdir` end the process (the next message continues), `delete` also removes the row. Closing,
+archiving, deleting or moving the task ends its processes.
+
+## The host
+
+`services/claude-chat.js` is made without Express; the SDK comes through `loadSdk` (`lib/claude-sdk.js`), the server behind it through an adapter
+(`chatAdapter` in `routes/terminal.js`). One entry per session this server has seen: the query in streaming-input mode fed from a queue, the event log,
+the open requests, the unread messages, the state and the info. Entries live as long as the server (at most 100).
+
+A process starts with what `terminalLaunch` gives a terminal of the same row (shell environment, Claude home, backend variables, hook variables, tokens),
+plus `CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS=1`; `settings` is the object of `TA_CLAUDE_SETTINGS`, `mcpServers` those of `TA_MCP_CONFIG`; the system
+prompt is the `claude_code` preset, the setting sources the SDK default; partial messages and sub-agent text are on; thinking is adaptive and summarized;
+the executable is `TA_CLAUDE_BIN` or the one `lib/claude-sdk.js` names; a session the person named gets `--name`. A service that runs as root starts the
+child as the terminal user (`spawnClaudeCodeProcess` with `uid` and `gid`).
+
+### Defaults and the flag mapping
+
+The saved defaults of new Claude terminals (Settings, "Claude") apply to a new chat:
+
+| Terminal flag | SDK option |
+| --- | --- |
+| `--model X` | `model: 'X'` (Official only) |
+| `--effort X` | `effort: 'X'` (Official only) |
+| `--permission-mode X` | `permissionMode: 'X'` (`bypassPermissions` also sets `allowDangerouslySkipPermissions`) |
+| no `--permission-mode` | `permissions.defaultMode` of the project's local, the project's, then the user's settings file, else `default` |
+
+The SDK would otherwise choose a mode of its own, so `permissionMode` is always given. An existing conversation opened as a chat gets no default model;
+on Official it gets the model its transcript names, as a terminal resume does. Switching to `bypassPermissions` while it runs is only possible when the
+process was allowed to at its start (409 `CHAT_MODE_NOT_ALLOWED`).
+
+### State
+
+`none` (no process yet, nothing sent), `starting`, `idle`, `running`, `waiting` (a request is open), `stopped` (ended by a control, a crash or a
+shutdown; `error.code` `CHAT_STOPPED` after a crash), `error` (`CHAT_START_FAILED`, `CHAT_SIGNED_OUT`). A turn ends at `session_state_changed: idle`, or
+at `result` for a program that sends no state events. Error events carry a fixed message and a `detail`: the cleaned first line of the error and the last lines the program wrote to stderr
+(at most 6 lines, 800 characters; no paths, addresses, long token-like strings or values of its environment). A service running as root reads the stderr of
+the child it spawns itself.
+
+### Lifecycle
+
+The first message starts a process. It is closed after 15 minutes without a turn, an open request, background tasks or queued messages (the row and the
+log stay; the next message resumes). At most `claude_chat_max_live_v1` processes run (default 8, 1 to 32, `tcli settings`
+`sessions.claude-chat-limit`; there is no control on the page yet): a further start ends the idle one used longest ago, and answers 429 `CHAT_LIMIT`
+when none is idle. A process that ends by itself leaves the state `stopped`, cancels the open requests, and the next message resumes. The server's
+shutdown closes all.
+
+### Requests
+
+`canUseTool` makes a request: `permission`, `question` (`AskUserQuestion`) or `plan` (`ExitPlanMode`). The answer route resolves it; the callback's
+`signal`, an interrupt, a stop or a close cancels it. `remember: 'session' | 'project'` sends the SDK's suggestions back as `updatedPermissions` with the
+destination `session` or `localSettings` (a mode change stays in the session). Answers of a question are joined with ", " when several. `mode_after` on an
+approved plan sets the mode for the session.
+
+### Messages and the queue
+
+The host holds the queue itself, so a message can be taken back until Claude reads it. A free session takes it at once. During a turn, `next` messages go
+in after the next tool result of the main thread (or at the turn's end), `later` ones one per turn end. The `user` event is sent when the message is
+handed to Claude, not when it is accepted; the `queue` event lists what waits. A repeated `id` is answered without a second send.
+
+### Restart and update
+
+- **Update all** waits for a chat as for a terminal: a turn that runs or starts, an open request or running sub-agents hold it
+  (`updateIdleTerminals`). An idle live process does not: the next message resumes it.
+- A chat's turn is remembered in `live_turns_v1` like a terminal's. After a restart such a session is `stopped` with `error.code` `CHAT_RESTARTED`
+  ("The server restarted.") until it runs again. By the rules of "Continuing an interrupted turn" (`terminals.md`: the switch, cut off less than 30
+  minutes ago, a transcript) the continue prompt is given as a queued message (`source` `restart`), so its start uses `resume`; one every 3 s, at most 12.
+  It is counted in the restart notice. A session used before its turn comes is left alone.
+- **Open requests do not survive a restart**: a question, a plan or a permission request is gone with the process. The session says why it stopped, the
+  notice counts it as waiting, and the person's next message goes on.
+- Queued messages and the event log are in memory and are lost.
+
+## Rename
+
+A rename of a chat row keeps the rules of a terminal's (`cleanTitle`, the name is then the person's). Nothing is typed: the host calls the SDK's
+`renameSession` with a `sessionStore` that appends to the transcript of the session's own Claude home (the SDK's own lookup uses the server process's
+home), whether a process runs or not. A conversation without a file yet gets the name at its start (`--name`).
+
+### What is on the command line
+
+The hook token and the server's address travel in the environment, as for terminals. The injected settings and the MCP servers go to Claude Code over stdin
+(`settingsDelivery` and `mcpServersDelivery` `initialize`), so neither is on a command line that others on the machine can read. Only a program older than
+2.1.327 (settings) or 2.1.326 (MCP servers) gets them as flags (`argv`); they hold no secret, the hook commands name the variables. The version is read
+from the program's package or folder, else from `--version` (`programVersion` in `lib/claude-sdk.js`); when it cannot be told, or the SDK starts its own
+program, stdin is used. The session's name is a flag (`--name`), as in a terminal.
+
+## HTTP API
+
+On `/api/tasks`, `/v1/tasks` (token scope `terminal:execute`, the token's own tasks) and `/api/remote-servers/<id>/tasks` (forwarded; capability
+`terminal:claude-chat`, else 501 `CHAT_UNSUPPORTED`), under `<task>/terminals/<terminal>/chat`:
+
+| Call | Body and answer |
+| --- | --- |
+| `GET` | `{ ui: 'chat', session_id, live, state, error?, turn_started_at?, info, pending, queue, first_seq, last_seq }` |
+| `GET /events?after=<seq>` | Server-Sent Events, each `data` one `{ seq, at, type, … }`; `: ping` every 20 s |
+| `GET /history?before=<uuid>&limit=<n>` | `{ messages: [{ uuid, type, message, parent_tool_use_id, timestamp, tool_use_result? }], next }`, limit 100 (at most 500) |
+| `POST /messages` | `{ id, text, images?: [{ media_type, data }], priority?: 'next' \| 'later' }` -> 202 `{ id, queued }`; 200,000 characters, 10 images of 5 MiB (png, jpeg, gif, webp), 50 queued |
+| `DELETE /queue/<id>` | `{ ok: true }`, 409 `MESSAGE_NOT_QUEUED` |
+| `POST /interrupt` | `{ ok: true }`; the queue stays |
+| `POST /requests/<id>` | `{ decision: 'allow' \| 'deny', remember?, message?, answers?, mode_after? }` -> `{ ok: true }`; 409 `REQUEST_GONE`, 400 `INVALID_REQUEST_ANSWER` |
+| `POST /settings` | `{ model?, permission_mode?, effort? }` -> `{ info }`; 400 `INVALID_CHAT_SETTINGS`, 409 `CHAT_MODE_NOT_ALLOWED`, 502 `CHAT_SETTINGS_FAILED` |
+| `POST /presence` | `{ visible, client? }` -> `{ ok: true }`; repeat it every 15 s while the chat is visible (it holds 50 s) |
+
+Errors are `{ error: 'CODE', message? }`: `CHAT_NOT_CHAT` (409, the row is a terminal), `CHAT_LIMIT`, `CHAT_START_FAILED` (409 when a Claude terminal
+runs the conversation), `TASK_ARCHIVED`, `CHAT_MESSAGE_INVALID`, `CHAT_MESSAGE_TOO_LARGE`, `CHAT_QUEUE_FULL`, a missing provider key
+(`<ID>_KEY_MISSING`). A failed start or a missing sign-in of an accepted message shows as the state.
+
+### Events
+
+`sdk` (`message`: the SDK message unchanged, unknown types included), `delta` (`message_id`, `index`, `kind` text, thinking or tool_input, `text`,
+`parent_tool_use_id`; merged to one per 50 ms and block, main thread only), `user` (`id`, `text`, `images` count, `source` page, session, schedule or
+widget), `request`, `request_resolved` (`id`, `outcome`), `state` (`state`, `error?`, `turn_started_at?`), `queue` (`items`), `info` (`info`), `reset`
+(`reason`, `session_id`: drop everything, read the snapshot and the history again).
+
+The log is in memory, at most 5,000 events or 20 MB (the oldest go); deltas of a finished message are removed. Sequence numbers of a run start at the
+time of its start times 1000, so a cursor of an earlier run is told apart: `reset` with `restarted`. A cursor older than the log gets `log_truncated`.
+After a reset all kept events follow it. `/clear` (`conversation_reset`) stores the new conversation id, empties the log and sends `reset` with
+`conversation_reset`.
+
+History is read from the transcript file of the session's Claude home by `lib/claude-transcript.js`: the chain of parents from the newest message, so
+rewound branches, sidechains, meta rows and compaction summaries are left out. The SDK's `getSessionMessages` is not used: it reads the Claude home of
+the server process, not the session's.
+
+## Activity, T-Attention and presence
+
+- **Activity.** Each entry has a tracker of its own (`lib/chat-activity.js`, the interface of the terminal tracker) driven by the host: a turn starts and
+  stops it, a request makes it wait. The hooks of the process report through the same hook route with the session's token, and `reportHook` gives them to
+  this tracker; both say the same, and a report twice changes nothing. The dots, the unread "done", the waiting kind, live lists, "Update all", usage
+  time and `promptState` read it like a terminal's.
+- **T-Attention.** Questions and plans are reported by the `PreToolUse` hooks of the Claude listener, which run under the SDK: the host does not double
+  them. Whether the `Notification` hook for a permission prompt fires under the SDK is not certain, so for `permission` requests the host itself sets the
+  task `claude:<session id>` to `waiting_user` with the reason "Claude needs your permission to use <Tool>", on the main engine when tasks live there,
+  and takes it back (`working`, or `review` when cancelled). It only changes a task that exists, and only takes back a waiting one, so it is harmless
+  when the hook reports the same.
+- **Presence.** `POST …/presence` feeds the same presence as the terminal WebSocket (`lib/terminal-presence.js`), so notifiers stay quiet while a page
+  shows the chat.
+
+## Other features that reach a session
+
+A scheduled prompt, a message from another session and the desktop window send to a chat as a message (`source` schedule, session, widget). Interrupt
+from those places interrupts the turn. A chat turn is timed by the usage time like a terminal's; the plan usage reader has its own query and does not
+touch a chat.
+
+## The real check
+
+The tests use a scripted stand-in for the SDK, so before a release the coordinating session runs, once and with the owner's approval:
+
+```sh
+node scripts/claude-chat-real-check.js --real --claude-home <the Claude home whose login is used> [--model haiku] [--json <file>]
+```
+
+It starts a server of this checkout on a free port with temporary data and agent homes, except the Claude home given (`TA_CLAUDE_HOME_UNTOUCHED=1`: T-Agent
+seeds nothing into it), makes a task whose folder is new and holds `note.txt`, and runs one chat session through the HTTP API with real turns. The program
+is the managed `claude` when it is installed (`--claude-bin` names another). At the end, also after a failure or Ctrl-C, it stops the server and its
+children, removes its temporary folders and, of the Claude home, only the `projects` folder of its own task folder (Claude Code itself may keep other
+notes there, such as its prompt history). `--only <step,...>` (names or numbers), `--verbose`, `--keep` keeps the folders, `--fake` runs the steps against
+`test-support/fake-claude-person.js` (the test). The first line names the program the server started and the version it reported. Each step prints `PASS`, `FAIL <reason>` (with the session's state, its
+error code and detail, and the server's last `[claude-chat]` line) or `NOT SEEN` (it could not be observed, not proof of a fault). When Claude never
+started, the other steps print `SKIPPED` and the script ends at once. `--verbose` adds the kinds of the events of each step, without content;
+the exit code is 0 without a FAIL.
+
+| Step | What it proves |
+| --- | --- |
+| 1 session | the start options are accepted; `init` info, streamed deltas, a tool call and its result, a success; the states none, starting, running, idle; whether state events come |
+| 2 hooks | the activity hooks reach the server, the state goes running then done, the Claude listener makes `claude:<session id>` (NOT SEEN without the listener) |
+| 3 allow | a permission request with suggestions, the task waits, whether `Notification` also fires, allowing runs the tool |
+| 4 deny | a refusal with a message reaches Claude and nothing is written |
+| 5 question | `AskUserQuestion` arrives as a request and the answer is used |
+| 6 plan | the plan arrives with its text; keep planning, then approve with a mode; the mode reported afterwards |
+| 7 queue | a message sent during a turn is queued and delivered; interrupt ends the turn and keeps the queue |
+| 8 history | the transcript is read in pages, with tool results |
+| 9 resume | an ended process is resumed and remembers |
+| 10 compact | the order of `compact_boundary`, `conversation_reset` and `init`; the new id is kept |
+| 11 rename | the name is in the transcript as the SDK lists it, and stays after a turn |
+| 12 close | closing leaves no `claude` process |
+
+## Left out in phase 1
+
+- Switching a session between terminal and chat.
+- Restore of idle processes after a restart.
+- A page control for the process limit.
+- Links that Claude opens and clipboard writes reach this computer, not the page.

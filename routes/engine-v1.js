@@ -226,6 +226,9 @@ function infoHandler(req, res) {
       // terminal:notebook: POST /v1/tasks/:id/terminals takes agent 'notebook' (a Shell notebook), GET /v1/tasks/:id/agent-sessions?agent=notebook lists
       // the task folder's .ipynb files, and /v1/tasks/:id/notebooks/:tid/... runs it (routes/notebooks.js, docs/design/shell-notebook.md).
       'terminal:notebook',
+      // terminal:claude-chat: POST /v1/tasks/:id/terminals takes `ui: 'chat'` with agent 'claude' (a Claude chat: the Agent SDK instead of a terminal) and
+      // /v1/tasks/:id/terminals/:terminalId/chat/... runs it (routes/claude-chat.js, docs/design/claude-chat.md). An older Engine would make a Claude terminal.
+      'terminal:claude-chat',
       // terminal:claude-backend: POST /v1/tasks/:id/terminals takes `backend: 'deepseek'` for agent 'claude' (a Claude terminal that runs the Claude Code CLI on DeepSeek's
       // Anthropic-compatible API), GET /v1/tasks/:id/terminals lists it as `backend`, and agent-sessions of claude name the backend of a session. An older Engine ignores
       // the field and would start Anthropic's Claude, so a Client refuses the create for it (docs/design/claude-backends.md).
@@ -468,6 +471,12 @@ router.post('/update/apply', requireEngineAuth('engine:admin'), (req, res) => {
 router.use('/agent-config', require('./agent-config').createEngineRouter({ guard: requireEngineAuth('engine:admin') }));
 // The same for Shell notebooks (routes/notebooks.js); the task visibility guard above covers these paths and ends their event streams.
 router.use('/tasks/:id/notebooks', require('./notebooks').createNotebookRouter({
+  authenticate: requireEngineAuth('terminal:execute'),
+  ownerOf: principal,
+}));
+
+// Claude chat sessions (routes/claude-chat.js), under the task paths too.
+router.use('/tasks/:id/terminals/:tid/chat', require('./claude-chat').createClaudeChatRouter({
   authenticate: requireEngineAuth('terminal:execute'),
   ownerOf: principal,
 }));

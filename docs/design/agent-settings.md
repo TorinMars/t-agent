@@ -49,6 +49,7 @@ A write that changes another engine or device through a page route (the shared c
 | `sessions.co-author` | normal | shared | Add Co-Authored-By to commits |
 | `sessions.retention-days` | confirm | shared | Session retention (days) |
 | `sessions.restart-continue` | normal | shared | Continue interrupted sessions after a restart |
+| `sessions.claude-chat-limit` | normal | device | Claude chat processes at once |
 | `sessions.shared-rules` | confirm | shared | Shared rules |
 | `skills.t-attention` | normal or confirm | shared | Skill: t-attention (confirm to turn on) |
 | `skills.tcli` | normal or confirm | shared | Skill: tcli (confirm to turn on) |

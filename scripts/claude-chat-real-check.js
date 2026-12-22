@@ -1,0 +1,518 @@
+#!/usr/bin/env node
+'use strict';
+// The one real check of Claude chat sessions before a release ("The real check" in docs/design/claude-chat.md): it starts a server of this checkout
+// with temporary data and a temporary task folder, runs one chat session through it with a real Claude and says what it saw, one line per step.
+//
+//   node scripts/claude-chat-real-check.js --real --claude-home <absolute path> [--model <name>] [--claude-bin <path>] [--only <step,...>] [--keep] [--json <file>]
+//   node scripts/claude-chat-real-check.js --fake [...]      the same steps against a scripted stand-in (what the tests run)
+//
+// The Claude home given is the one whose login is used: it is run with real turns (it costs a little). Of it, only the transcript folder of the temporary
+// task folder is read and removed; no credential file is opened. Nothing of an environment, a token or the home's content is printed.
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { spawn, execFileSync } = require('node:child_process');
+const { serverEnv } = require('../test-support/agent-homes');
+
+const ROOT = path.resolve(__dirname, '..');
+const PREFIX = 'ta-chat-check-';
+const WORD = 'pineapple';
+const STEPS = ['session', 'hooks', 'allow', 'deny', 'question', 'plan', 'queue', 'history', 'resume', 'compact', 'rename', 'close'];
+const USAGE = `Usage: claude-chat-real-check.js (--real --claude-home <absolute path> | --fake) [--model <name>] [--claude-bin <path>] [--only <step,...>] [--keep] [--verbose] [--json <file>]\nSteps: ${STEPS.join(', ')}`;
+
+function readArgs(argv) {
+  const out = { real: false, fake: false, home: null, model: 'haiku', bin: null, only: null, keep: false, verbose: false, json: null };
+  for (let i = 0; i < argv.length; i += 1) {
+    const name = argv[i];
+    const value = () => { const next = argv[++i]; if (next === undefined) throw new Error(`${name} needs a value`); return next; };
+    if (name === '--real') out.real = true;
+    else if (name === '--fake') out.fake = true;
+    else if (name === '--keep') out.keep = true;
+    else if (name === '--verbose') out.verbose = true;
+    else if (name === '--claude-home') out.home = value();
+    else if (name === '--model') out.model = value();
+    else if (name === '--claude-bin') out.bin = value();
+    else if (name === '--json') out.json = value();
+    else if (name === '--only') out.only = value().split(',').map(step => STEPS[Number(step) - 1] || step.trim());
+    else throw new Error(`Unknown argument ${name}`);
+  }
+  if (out.real === out.fake) throw new Error('Give exactly one of --real and --fake');
+  if (out.real && !out.home) throw new Error('--real needs --claude-home <absolute path>');
+  if (out.home && !path.isAbsolute(out.home)) throw new Error('--claude-home needs an absolute path');
+  if (out.real && !fs.statSync(out.home, { throwIfNoEntry: false })?.isDirectory()) throw new Error('--claude-home is not a folder');
+  if (out.only && out.only.some(step => !STEPS.includes(step))) throw new Error('--only names an unknown step');
+  return out;
+}
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const projectName = dir => dir.replace(/[^A-Za-z0-9]/g, '-');
+class NotSeen extends Error {}
+const must = (value, reason) => { if (!value) throw new Error(reason); return value; };
+const seen = (value, reason) => { if (!value) throw new NotSeen(reason); return value; };
+
+// The descendants of `pid` that are a `claude` program.
+function claudeChildren(pid) {
+  let rows = [];
+  try { rows = execFileSync('ps', ['-Ao', 'pid=,ppid=,command='], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }).split('\n').map(line => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line)).filter(Boolean); } catch { return []; }
+  const tree = new Set([pid]);
+  const found = [];
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const [, id, parent, command] of rows) {
+      if (tree.has(Number(parent)) && !tree.has(Number(id))) {
+        tree.add(Number(id));
+        grew = true;
+        if (/(^|\/)claude(\s|$)|claude-code|claude-agent-sdk/.test(command.split(' --')[0])) found.push(Number(id));
+      }
+    }
+  }
+  return found;
+}
+
+async function main() {
+  let args;
+  try { args = readArgs(process.argv.slice(2)); } catch (error) { console.error(`${error.message}\n${USAGE}`); process.exit(2); }
+
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), PREFIX));
+  const work = path.join(temp, 'work');
+  const data = path.join(temp, 'data');
+  fs.mkdirSync(work);
+  fs.mkdirSync(data);
+  fs.writeFileSync(path.join(work, 'note.txt'), `${WORD} is the word of this note.\n`);
+  const home = args.home ? path.resolve(args.home) : path.join(temp, 'claude-home');
+  fs.mkdirSync(home, { recursive: true });
+  // The listener of this checkout, for a home whose settings have the listener hooks: they look for it in the data folder.
+  fs.mkdirSync(path.join(data, 'listeners'), { recursive: true });
+  fs.writeFileSync(path.join(data, 'listeners', 'claude-hook.path'), `${path.join(ROOT, 'plugins', 'listeners', 'claude', 'hook.js')}\n`);
+  // The `claude` program T-Agent itself would use for the person.
+  const managed = path.join(os.homedir(), '.config', 't-agent', 'claude-cli', 'node_modules', '.bin', 'claude');
+  const bin = args.bin || (!args.fake && fs.existsSync(managed) ? managed : '');
+
+  const homes = [...new Set([home, fs.realpathSync(home)])];
+  const clean = text => {
+    let out = String(text);
+    for (const dir of homes) out = out.split(dir).join('<claude-home>');
+    for (const dir of [fs.existsSync(temp) ? fs.realpathSync(temp) : temp, temp]) out = out.split(dir).join('<tmp>');
+    return out.split(os.homedir()).join('~').replace(/[A-Za-z0-9_\-+=]{40,}/g, '<x>').replace(/\s+/g, ' ').slice(0, 1200);
+  };
+
+  const env = { ...process.env };
+  for (const name of Object.keys(env)) if (/^(TA_|TAGENT_|T_AGENT_|CLAUDE|ANTHROPIC_)/.test(name)) delete env[name];
+  const serverVariables = serverEnv({
+    CLAUDE_CONFIG_DIR: home, HOST: '127.0.0.1', PORT: '0', NODE_ENV: 'test', ACCESS_MODE: 'local', SESSION_SECRET: crypto.randomBytes(32).toString('hex'),
+    T_AGENT_DATA_DIR: data, T_AGENT_DB_PATH: path.join(data, 'db.sqlite'), TASKS_BASE_DIR: path.join(temp, 'tasks'), SINGLE_USER_ID: 'local', AUTH_USERS: '',
+    TA_CHAT_CHECK_FAKE_FAIL: args.fake && process.env.CHAT_CHECK_FAKE_FAIL === '1' ? '1' : '0',
+    UPDATE_CHECK_ENABLED: 'false', SETTINGS_SYNC_ENABLED: 'false', TA_WIDGET_DISABLED: '1', TA_MAC_APP_AUTOBUILD: '0',
+    TA_CLAUDE_HOME_UNTOUCHED: '1', TA_CHAT_CHECK: '1', TA_CHAT_CHECK_FAKE: args.fake ? '1' : '0', TA_CHAT_CHECK_BIN: bin,
+  }, env);
+
+  const results = [];
+  const messages = []; // from the server: hooks, starts, activity
+  const events = [];   // of the chat stream
+  let server = null;
+  let output = '';
+  let base = '';
+  let task = null;
+  let terminal = null;
+  let stream = null;
+  let lastSeq = 0;
+  let watchFrom = 0; // the events of the running step: an error state among them ends its waits
+  let autoAnswer = true; // requests a step does not expect are refused, so a turn never waits for good
+  const expected = new Set();
+  const limit = args.fake ? 20_000 : 180_000;
+
+  let cleaned = false;
+  async function cleanup() {
+    if (cleaned) return;
+    cleaned = true;
+    stream?.abort();
+    if (server && server.exitCode === null) {
+      const children = claudeChildren(server.pid);
+      const gone = new Promise(resolve => server.once('exit', resolve));
+      server.kill('SIGTERM');
+      await Promise.race([gone, sleep(8000)]);
+      try { process.kill(-server.pid, 'SIGKILL'); } catch { /* the group is gone */ }
+      for (const pid of children) { try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } }
+    }
+    if (args.keep) { console.log(`Kept: ${temp}`); return; }
+    // Only the transcript folder of this run's own task folder.
+    for (const name of new Set([projectName(work), projectName(fs.realpathSync(work))])) {
+      const folder = path.join(home, 'projects', name);
+      if (!name.includes(PREFIX) || !name.endsWith(`-work`) || !fs.lstatSync(folder, { throwIfNoEntry: false })?.isDirectory()) continue;
+      fs.rmSync(folder, { recursive: true, force: true });
+    }
+    fs.rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(signal, () => { cleanup().finally(() => process.exit(130)); });
+
+  async function call(method, url, body) {
+    const response = await fetch(base + url, { method, headers: { Origin: base, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(limit) });
+    const text = await response.text();
+    let parsed = null;
+    try { parsed = JSON.parse(text); } catch { /* not JSON */ }
+    if (!response.ok && !(method === 'GET' && url.includes('/by-ref/'))) throw new Error(`${method} answered ${response.status} ${parsed && /^[A-Z0-9_]+$/.test(parsed.error) ? parsed.error : ''}`);
+    return response.ok ? parsed : null;
+  }
+  const chat = () => `/api/tasks/${task}/terminals/${terminal}/chat`;
+  const snapshot = () => call('GET', chat());
+  async function until(check, what, ms = limit) {
+    const end = Date.now() + ms;
+    for (;;) {
+      const value = await check();
+      if (value) return value;
+      if (server.exitCode !== null) throw new Error('the server ended');
+      const broken = events.slice(watchFrom).some(event => event.type === 'state' && event.state === 'error');
+      if (broken) throw new Error('the session went to the error state');
+      if (Date.now() > end) throw new Error(`no ${what} in time`);
+      await sleep(100);
+    }
+  }
+
+  function follow() {
+    stream?.abort();
+    const controller = stream = new AbortController();
+    (async () => {
+      const response = await fetch(`${base}${chat()}/events?after=${lastSeq}`, { signal: controller.signal });
+      const decoder = new TextDecoder();
+      let buffer = '';
+      for await (const part of response.body) {
+        buffer += decoder.decode(part, { stream: true });
+        for (let at; (at = buffer.indexOf('\n\n')) >= 0;) {
+          const block = buffer.slice(0, at);
+          buffer = buffer.slice(at + 2);
+          if (!block.startsWith('data: ')) continue;
+          const event = JSON.parse(block.slice(6));
+          lastSeq = event.seq;
+          events.push(event);
+          if (event.type === 'request' && autoAnswer && !expected.has(event.request.kind)) {
+            call('POST', `${chat()}/requests/${event.request.id}`, { decision: 'deny', message: 'Not now. Answer without it.' }).catch(() => {});
+          }
+        }
+      }
+    })().catch(() => {});
+  }
+
+  const since = mark => events.slice(mark);
+  const initOf = () => events.find(event => event.type === 'sdk' && event.message.type === 'system' && event.message.subtype === 'init')?.message
+    || events.find(event => event.type === 'info' && event.info?.claude_code_version)?.info;
+  // What the server says about the session and the chat when a step fails.
+  async function cause() {
+    const parts = [];
+    try {
+      const now = terminal ? await snapshot() : null;
+      if (now) parts.push(`state ${now.state}${now.error ? ` ${now.error.code}${now.error.detail ? `: ${now.error.detail}` : ''}` : ''}`);
+    } catch { /* the server cannot be asked */ }
+    const line = output.split('\n').filter(text => text.includes('[claude-chat]')).pop();
+    if (line) parts.push(`server: ${line.trim()}`);
+    return parts.join('; ');
+  }
+  // The kinds of the events of a step, in order, with how often in a row: types and subtypes only.
+  function kinds(mark) {
+    const list = [];
+    for (const event of since(mark)) {
+      const kind = event.type === 'sdk' ? `sdk:${[event.message.type, event.message.subtype].filter(Boolean).join('/')}`
+        : event.type === 'state' ? `state:${event.state}` : event.type === 'request' ? `request:${event.request.kind}` : event.type;
+      if (list.at(-1)?.[0] === kind) list.at(-1)[1] += 1; else list.push([kind, 1]);
+    }
+    return list.map(([kind, count]) => (count > 1 ? `${kind} x${count}` : kind)).join(', ');
+  }
+  let headed = false;
+  function header() {
+    if (headed) return;
+    headed = true;
+    const version = initOf()?.claude_code_version;
+    const program = messages.find(message => message.type === 'start')?.executable;
+    console.log(`Claude chat check (${args.fake ? 'fake' : 'real'}, model ${args.model}, Claude Code ${version ? clean(version) : 'not reported'}, program ${program ? clean(program) : "the SDK's own"})`);
+  }
+  const sdkMessages = mark => since(mark).filter(event => event.type === 'sdk').map(event => event.message);
+  const textOf = mark => sdkMessages(mark).filter(message => message.type === 'assistant' && !message.parent_tool_use_id)
+    .flatMap(message => message.message.content).filter(block => block.type === 'text').map(block => block.text).join('\n');
+  async function send(text, extra = {}) {
+    const mark = events.length;
+    const id = crypto.randomUUID();
+    const answer = await call('POST', `${chat()}/messages`, { id, text, ...extra });
+    return { id, mark, queued: answer.queued };
+  }
+  // The end of the turn that the message begins: a result after it, then the session idle with nothing queued.
+  async function done(mark, id) {
+    await until(() => {
+      const list = since(mark);
+      const at = list.findIndex(event => event.type === 'user' && event.id === id);
+      return at >= 0 && list.slice(at).some(event => event.type === 'sdk' && event.message.type === 'result');
+    }, 'result');
+    await until(async () => { const now = await snapshot(); return now.state === 'idle' && !now.queue.length; }, 'idle state');
+    await sleep(args.fake ? 100 : 1500); // the hooks of the end of the turn
+  }
+  const turn = async text => { const sent = await send(text); await done(sent.mark, sent.id); return sent.mark; };
+  const request = (mark, kind) => until(() => {
+    const found = since(mark).find(event => event.type === 'request' && event.request.kind === kind);
+    if (found) return found.request;
+    return since(mark).some(event => event.type === 'sdk' && event.message.type === 'result') ? { none: true } : null;
+  }, `${kind} request`).then(found => seen(!found.none && found, `the turn ended without a ${kind} request (an allow rule or a mode of the home?)`));
+  const answerRequest = (id, body) => call('POST', `${chat()}/requests/${id}`, body);
+  const item = async sessionId => (await call('GET', `/api/attention/by-ref/${encodeURIComponent(`claude:${sessionId}`)}`))?.item || null;
+  const hooks = () => messages.filter(message => message.type === 'hook' && message.terminal === terminal);
+
+  let opened = null; // the first turn, shared by the steps that need a conversation
+  async function open() {
+    if (opened) return opened;
+    const created = await call('POST', `/api/tasks/${task}/terminals`, { agent: 'claude', ui: 'chat', title: 'Real check' });
+    terminal = created.terminal_id;
+    server.send({ type: 'watch', task, terminal });
+    await call('POST', `${chat()}/settings`, { model: args.model, permission_mode: 'default' });
+    const before = await snapshot();
+    lastSeq = before.last_seq;
+    follow();
+    const sent = await send('Read note.txt in this folder and reply with its first word only.');
+    opened = { before, mark: sent.mark, id: sent.id };
+    await done(sent.mark, sent.id);
+    return opened;
+  }
+
+  const ACTIONS = {
+    async session() {
+      const { before, mark } = await open();
+      const now = await snapshot();
+      const info = now.info;
+      must(before.state === 'none', `the state before was ${before.state}`);
+      must(info.claude_code_version && info.model && info.permission_mode && info.tools.length, 'the init information is incomplete');
+      must(info.commands.length, 'no commands were listed');
+      must(since(mark).some(event => event.type === 'delta'), 'no streamed pieces arrived');
+      must(sdkMessages(mark).some(message => message.type === 'assistant' && message.message.content.some(block => block.type === 'tool_use' && block.name === 'Read')), 'no Read call');
+      must(sdkMessages(mark).some(message => message.type === 'user' && Array.isArray(message.message.content) && message.message.content.some(block => block.type === 'tool_result')), 'no tool result');
+      must(textOf(mark).toLowerCase().includes(WORD), 'the answer does not have the word of the note');
+      must(sdkMessages(mark).some(message => message.type === 'result' && message.subtype === 'success'), 'the result is not a success');
+      const path_ = since(mark).filter(event => event.type === 'state').map(event => event.state).filter((state, i, list) => state !== list[i - 1]);
+      must(path_.join(' > ') === 'starting > running > idle', `the states were ${path_.join(' > ')}`);
+      const stateEvents = sdkMessages(mark).some(message => message.subtype === 'session_state_changed');
+      return `version ${info.claude_code_version}, model ${info.model}, mode ${info.permission_mode}, ${info.tools.length} tools, state events ${stateEvents ? 'seen' : 'NOT seen'}`;
+    },
+    async hooks() {
+      await open();
+      const kinds = [...new Set(hooks().map(hook => hook.event))];
+      must(kinds.includes('start') && kinds.includes('stop'), `activity hooks that arrived: ${kinds.join(', ') || 'none'}`);
+      const activity = messages.filter(message => message.type === 'activity').map(message => message.state);
+      must(activity.indexOf('running') >= 0 && activity.lastIndexOf('done') > activity.indexOf('running'), 'the activity state did not go running, then done');
+      const sessionId = (await snapshot()).session_id;
+      const found = seen(await item(sessionId), `hooks arrived (${kinds.join(', ')}); no T-Attention task, the listener is not installed in that home`);
+      must(found.title, 'the task has no title');
+      return `hooks ${kinds.join(', ')}; task ${found.status}`;
+    },
+    async allow() {
+      await open();
+      expected.add('permission');
+      const count = hooks().length;
+      const sent = await send('Create a file named out.txt containing the text ok.');
+      const asked = await request(sent.mark, 'permission');
+      const sessionId = (await snapshot()).session_id;
+      const waiting = await until(async () => { const now = await item(sessionId); return !now || now.status === 'waiting_user' ? { now } : null; }, 'waiting task', 15_000);
+      await sleep(args.fake ? 100 : 7000); // a Notification hook comes a few seconds after the prompt
+      const notification = hooks().slice(count).some(hook => hook.event === 'attention' && hook.via !== 'tool');
+      expected.delete('permission');
+      await answerRequest(asked.id, { decision: 'allow' });
+      await done(sent.mark, sent.id);
+      must(fs.existsSync(path.join(work, 'out.txt')), 'the file was not created');
+      const after = await item(sessionId);
+      must(!after || ['working', 'review'].includes(after.status), `the task stayed ${after?.status}`);
+      return `${asked.tool_name}, ${asked.suggestions.length} suggestions, Notification hook ${notification ? 'arrived' : 'did not arrive'}, task ${waiting.now ? 'waiting then back' : 'not there'}`;
+    },
+    async deny() {
+      await open();
+      expected.add('permission');
+      const sent = await send('Create a file named out2.txt containing the text ok.');
+      const asked = await request(sent.mark, 'permission');
+      expected.delete('permission');
+      await answerRequest(asked.id, { decision: 'deny', message: 'The owner does not want this file. Do not create it in any way.' });
+      await done(sent.mark, sent.id);
+      must(!fs.existsSync(path.join(work, 'out2.txt')), 'the file was created');
+      must(/declin|denied|den(y|ied)|refus|not|n't|permission/i.test(textOf(sent.mark)), 'the answer does not mention the refusal');
+      return 'no file';
+    },
+    async question() {
+      await open();
+      expected.add('question');
+      const sent = await send('Use the AskUserQuestion tool to ask me to choose between red and blue, then reply with my choice only.');
+      const asked = await request(sent.mark, 'question');
+      expected.delete('question');
+      const question = asked.input.questions?.[0];
+      const label = question?.options?.map(option => option.label).find(text => /blue/i.test(text));
+      must(label, 'the question has no option blue');
+      await answerRequest(asked.id, { decision: 'allow', answers: { [question.question]: label } });
+      await done(sent.mark, sent.id);
+      must(/blue/i.test(textOf(sent.mark)), 'the answer does not say blue');
+      return `${question.options.length} options`;
+    },
+    async plan() {
+      await open();
+      await call('POST', `${chat()}/settings`, { permission_mode: 'plan' });
+      expected.add('plan');
+      try {
+        const sent = await send('Plan how to add a line to note.txt.');
+        const first = await request(sent.mark, 'plan');
+        must(typeof first.input.plan === 'string' && first.input.plan.length, 'the request has no plan text');
+        const mark = events.length;
+        await answerRequest(first.id, { decision: 'deny', message: 'Keep planning: say where the line goes, then present the plan again.' });
+        const second = await request(mark, 'plan');
+        await answerRequest(second.id, { decision: 'allow', mode_after: 'default' });
+        expected.delete('plan');
+        await done(sent.mark, sent.id);
+        return `mode afterwards: ${(await snapshot()).info.permission_mode}`;
+      } finally {
+        expected.delete('plan');
+        await call('POST', `${chat()}/settings`, { permission_mode: 'default' });
+      }
+    },
+    async queue() {
+      await open();
+      const first = await send('Count from 1 to 60, one number per line, then say done. Use no tools.');
+      await until(async () => (await snapshot()).state === 'running', 'running turn');
+      const second = await send('Reply with the word queued.');
+      must(second.queued, 'the second message was not queued');
+      await until(() => since(second.mark).some(event => event.type === 'user' && event.id === second.id), 'delivery of the queued message');
+      await done(second.mark, second.id);
+      const long = await send('Write the numbers from 1 to 2000, one per line. Use no tools.');
+      await until(() => since(long.mark).some(event => event.type === 'delta'), 'streamed text');
+      const kept = await send('Reply with the word queued.', { priority: 'later' });
+      must(kept.queued, 'the message for later was not queued');
+      await call('POST', `${chat()}/interrupt`);
+      await until(() => since(kept.mark).some(event => event.type === 'user' && event.id === kept.id), 'delivery after the interrupt');
+      await done(kept.mark, kept.id);
+      must(first.id, 'no first message');
+      return 'queued, delivered, interrupted';
+    },
+    async history() {
+      await open();
+      const all = await call('GET', `${chat()}/history?limit=500`);
+      must(all.messages.length >= 3, `only ${all.messages.length} messages`);
+      const times = all.messages.map(message => message.timestamp).filter(Boolean);
+      must(times.every((time, i) => !i || time >= times[i - 1]), 'the messages are not in order');
+      const newest = await call('GET', `${chat()}/history?limit=2`);
+      must(newest.messages.length === 2 && newest.next, 'the newest page has no cursor');
+      const older = await call('GET', `${chat()}/history?limit=2&before=${encodeURIComponent(newest.next)}`);
+      must(older.messages.length && older.messages.every(message => !newest.messages.some(other => other.uuid === message.uuid)), 'the older page is wrong');
+      must(all.messages.some(message => Array.isArray(message.message.content) && message.message.content.some(block => block.type === 'tool_result')), 'no tool result in the history');
+      return `${all.messages.length} messages`;
+    },
+    async resume() {
+      await open();
+      await sleep(500);
+      server.send({ type: 'recycle', task, terminal });
+      const answer = await until(() => messages.find(message => message.type === 'recycled'), 'answer of the server', 10_000);
+      must(answer.ok, 'the process was not idle');
+      must(!(await snapshot()).live, 'the process is still live');
+      const count = messages.length;
+      const mark = await turn('What was the first word of note.txt? Reply with the word only, and use no tools.');
+      must(messages.slice(count).some(message => message.type === 'start' && message.resume), 'the start did not resume');
+      must(textOf(mark).toLowerCase().includes(WORD), 'the answer does not know the word');
+      return 'resumed, the word is known';
+    },
+    async compact() {
+      await open();
+      const before = (await snapshot()).session_id;
+      const mark = events.length;
+      const compact = await send('/compact');
+      await done(compact.mark, compact.id);
+      await send('/clear');
+      await until(() => since(mark).some(event => event.type === 'reset' && event.reason === 'conversation_reset'), 'conversation_reset');
+      await until(async () => (await snapshot()).state === 'idle', 'idle state');
+      await sleep(args.fake ? 200 : 3000);
+      const after = (await snapshot()).session_id;
+      must(after && after !== before, 'the new session id was not stored');
+      const order = since(mark).map(event => (event.type === 'reset' ? 'conversation_reset' : event.type === 'sdk' && ['compact_boundary', 'init'].includes(event.message.subtype) ? event.message.subtype : null)).filter(Boolean);
+      await turn('Say hello. Use no tools.');
+      seen(order.includes('compact_boundary'), `no compact_boundary; order: ${order.join(', ')}`);
+      return `order: ${order.join(', ')}`;
+    },
+    async rename() {
+      await open();
+      const title = `Real check ${crypto.randomBytes(3).toString('hex')}`;
+      await call('PATCH', `/api/tasks/${task}/terminals/${terminal}`, { title });
+      const sessionId = (await snapshot()).session_id;
+      const names = [projectName(fs.realpathSync(work)), projectName(work)];
+      const read = () => {
+        for (const name of names) {
+          try {
+            const rows = fs.readFileSync(path.join(home, 'projects', name, `${sessionId}.jsonl`), 'utf8').split('\n');
+            const last = rows.filter(line => line.includes('"custom-title"')).pop();
+            if (last) return JSON.parse(last).customTitle;
+          } catch { /* not there */ }
+        }
+        return null;
+      };
+      await until(() => read() === title, 'new title in the transcript', 15_000);
+      if (args.real) {
+        process.env.CLAUDE_CONFIG_DIR = home;
+        const sdk = await import('@anthropic-ai/claude-agent-sdk');
+        if (typeof sdk.getSessionInfo === 'function') must((await sdk.getSessionInfo(sessionId, { dir: work }))?.customTitle === title, 'the SDK lists another title');
+      }
+      // A turn after it must not put an older name back.
+      await turn('Say hello. Use no tools.');
+      must(read() === title, 'the next turn brought the old title back');
+      return 'the title is in the transcript';
+    },
+    async close() {
+      await open();
+      const running = claudeChildren(server.pid).length;
+      await call('POST', `/api/tasks/${task}/terminal/control`, { action: 'close', terminal_id: terminal });
+      must(!(await snapshot()).live, 'the session is still live');
+      await until(() => !claudeChildren(server.pid).length, 'end of the child process', 10_000);
+      return `${running} process before, none after`;
+    },
+  };
+
+  try {
+    server = spawn(process.execPath, ['-r', path.join(__dirname, 'claude-chat-real-check-server.js'), path.join(ROOT, 'server.js')], { cwd: ROOT, env: serverVariables, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], detached: true });
+    server.on('message', message => messages.push(message));
+    for (const pipe of [server.stdout, server.stderr]) pipe.on('data', part => { output = (output + part).slice(-20_000); });
+    const port = await until(() => /Server running at http:\/\/localhost:(\d+)/.exec(output)?.[1], 'server start', 30_000);
+    base = `http://127.0.0.1:${port}`;
+    task = (await call('POST', '/api/tasks', { title: 'Claude chat check', work_dir: work })).id;
+    let neverStarted = false;
+    for (const [index, step] of STEPS.entries()) {
+      if (args.only && !args.only.includes(step)) continue;
+      let status = 'PASS';
+      let note = '';
+      const mark = events.length;
+      watchFrom = mark;
+      if (neverStarted) {
+        status = 'SKIPPED';
+        note = 'the session did not start';
+      } else {
+        try { note = await ACTIONS[step](); } catch (error) {
+          status = error instanceof NotSeen ? 'NOT SEEN' : 'FAIL';
+          note = error.message;
+          const why = status === 'FAIL' ? await cause() : '';
+          if (why) note = `${note} [${why}]`;
+          // No `init` yet: Claude never ran, and the later steps would only time out.
+          neverStarted = status === 'FAIL' && !initOf();
+        }
+      }
+      watchFrom = events.length;
+      note = clean(note);
+      header();
+      results.push({ step: index + 1, name: step, status, note });
+      console.log(status === 'SKIPPED' ? `SKIPPED ${index + 1} ${step} (${note})` : `${status} ${index + 1} ${step}${note ? `: ${note}` : ''}`);
+      if (args.verbose && status !== 'SKIPPED') console.log(`  events: ${kinds(mark) || 'none'}`);
+      if (neverStarted) continue;
+      // A step that left a turn or a request open must not fail the ones after it.
+      expected.clear();
+      if (status !== 'PASS' && terminal) {
+        watchFrom = events.length;
+        await call('POST', `${chat()}/interrupt`).catch(() => {});
+        await until(async () => ['idle', 'none', 'stopped', 'error'].includes((await snapshot()).state), 'quiet session', 15_000).catch(() => {});
+      }
+    }
+  } catch (error) {
+    results.push({ step: 0, name: 'server', status: 'FAIL', note: clean(error.message) });
+    console.log(`FAIL 0 server: ${clean(error.message)}`);
+  } finally {
+    await cleanup();
+  }
+  const count = status => results.filter(result => result.status === status).length;
+  console.log(`Summary: ${count('PASS')} passed, ${count('FAIL')} failed, ${count('NOT SEEN')} not seen${count('SKIPPED') ? `, ${count('SKIPPED')} skipped` : ''}`);
+  if (args.json) fs.writeFileSync(path.resolve(args.json), `${JSON.stringify({ mode: args.fake ? 'fake' : 'real', model: args.model, results }, null, 2)}\n`);
+  process.exit(count('FAIL') ? 1 : 0);
+}
+
+main();

@@ -1,0 +1,151 @@
+'use strict';
+// A scripted "Claude" for `scripts/claude-chat-real-check.js --fake`: on the stand-in SDK (fake-claude-sdk.js) it answers the messages of the check as
+// Claude Code would: it writes a transcript into the session's Claude home, runs the activity hooks and the T-Attention listener, asks for permission.
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { spawn } = require('node:child_process');
+const { createFakeSdk } = require('./fake-claude-sdk');
+
+const LISTENER = path.join(__dirname, '..', 'plugins', 'listeners', 'claude', 'hook.js');
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+function createFakePerson() {
+  const sdk = createFakeSdk();
+  const state = new WeakMap(); // query -> { chain, id, last, mode, interrupted }
+
+  const fileOf = (query, id) => path.join(query.options.env.CLAUDE_CONFIG_DIR, 'projects', fs.realpathSync(query.options.cwd).replace(/[^A-Za-z0-9]/g, '-'), `${id}.jsonl`);
+  function record(query, type, content, extra = {}) {
+    const me = state.get(query);
+    const file = fileOf(query, me.id);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const uuid = crypto.randomUUID();
+    fs.appendFileSync(file, `${JSON.stringify({ uuid, parentUuid: me.last, type, message: { role: type, content }, cwd: query.options.cwd, sessionId: me.id, timestamp: new Date().toISOString(), ...extra })}\n`);
+    me.last = uuid;
+  }
+  async function hook(query, event, kind = '') {
+    const { TA_HOOK_URL: url, TA_HOOK_TOKEN: token } = query.options.env;
+    if (url) await fetch(`${url}&event=${event}${kind}`, { method: 'POST', headers: { 'X-TA-Token': token } }).catch(() => {});
+  }
+  function listener(query, payload) {
+    return new Promise(resolve => {
+      const child = spawn(process.execPath, [LISTENER], { env: { ...query.options.env, TA_ATTENTION_ENTRY: '2' }, stdio: ['pipe', 'ignore', 'ignore'] });
+      child.on('error', resolve);
+      child.on('close', resolve);
+      child.stdin.end(JSON.stringify({ session_id: state.get(query).id, cwd: query.options.cwd, ...payload }));
+    });
+  }
+  const emit = (query, message) => query.emit({ session_id: state.get(query).id, ...message });
+  function say(query, text) {
+    const id = query.stream([text.slice(0, 3), text.slice(3)]);
+    query.text(text, { id });
+    record(query, 'assistant', [{ type: 'text', text }]);
+  }
+  function tool(query, name, input, output) {
+    const id = `toolu_${crypto.randomUUID().slice(0, 8)}`;
+    query.toolUse(name, input, id);
+    record(query, 'assistant', [{ type: 'tool_use', id, name, input }]);
+    query.toolResult(id, output);
+    record(query, 'user', [{ type: 'tool_result', tool_use_id: id, content: output }]);
+  }
+  // A request of canUseTool with the hooks Claude Code runs around it.
+  async function ask(query, name, input, extra = {}) {
+    const waiting = name === 'AskUserQuestion' || name === 'ExitPlanMode';
+    if (waiting) {
+      await hook(query, 'attention', `&kind=${name === 'ExitPlanMode' ? 'accept' : 'select'}&via=tool`);
+      await listener(query, { hook_event_name: 'PreToolUse', tool_name: name, tool_input: input });
+    }
+    const answer = query.ask(name, input, extra);
+    if (!waiting) {
+      await hook(query, 'attention', '&kind=accept');
+      await listener(query, { hook_event_name: 'Notification', notification_type: 'permission_prompt', message: `Claude needs your permission to use ${name}` });
+    }
+    const result = await answer;
+    await hook(query, 'start');
+    await listener(query, { hook_event_name: 'PostToolUse', tool_name: name, tool_input: input });
+    return result;
+  }
+
+  async function reply(query, text) {
+    const me = state.get(query);
+    if (text === '/compact') return emit(query, { type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'manual', pre_tokens: 100 } });
+    if (text === '/clear') {
+      const next = crypto.randomUUID();
+      emit(query, { type: 'conversation_reset', new_conversation_id: next, trigger: 'clear' });
+      me.id = next;
+      me.last = null;
+      return query.init({ session_id: next });
+    }
+    record(query, 'user', text);
+    let out;
+    if ((out = /create a file named (\S+)/i.exec(text))) {
+      const file = path.join(query.options.cwd, out[1]);
+      const result = await ask(query, 'Write', { file_path: file, content: 'ok' }, { suggestions: [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }] });
+      if (result.behavior !== 'allow') return say(query, 'You declined the request, so I did not create the file.');
+      fs.writeFileSync(file, 'ok');
+      tool(query, 'Write', { file_path: file, content: 'ok' }, 'File created');
+      return say(query, 'Created.');
+    }
+    if (/AskUserQuestion/.test(text)) {
+      const input = { questions: [{ question: 'Red or blue?', header: 'Colour', options: [{ label: 'Red' }, { label: 'Blue' }], multiSelect: false }] };
+      const result = await ask(query, 'AskUserQuestion', input);
+      return say(query, String(result.updatedInput?.answers?.['Red or blue?'] || 'nothing').toLowerCase());
+    }
+    if (/^Plan how/.test(text)) {
+      for (let round = 0; round < 2; round += 1) {
+        const result = await ask(query, 'ExitPlanMode', { plan: '1. Append one line to note.txt.' });
+        if (result.behavior !== 'allow') continue;
+        const mode = result.updatedPermissions?.find(update => update.type === 'setMode')?.mode;
+        if (mode) emit(query, { type: 'system', subtype: 'status', status: null, permissionMode: mode });
+        break;
+      }
+      return say(query, 'The plan is settled.');
+    }
+    if (/^(Count from|Write the numbers)/.test(text)) {
+      me.interrupted = false;
+      query.stream(['1\n', '2\n']);
+      const limit = /^Write/.test(text) ? 100 : 8;
+      for (let i = 0; i < limit && !me.interrupted && !query.closed; i += 1) await sleep(100);
+      return say(query, me.interrupted ? 'Stopped.' : 'done');
+    }
+    if (/note\.txt/.test(text)) {
+      const file = path.join(query.options.cwd, 'note.txt');
+      let known = false;
+      try { known = fs.readFileSync(fileOf(query, me.id), 'utf8').includes('tool_result'); } catch { /* a new conversation */ }
+      const word = fs.readFileSync(file, 'utf8').split(/\s+/)[0];
+      if (/^Read/.test(text)) tool(query, 'Read', { file_path: file }, fs.readFileSync(file, 'utf8'));
+      return say(query, /^Read/.test(text) || known ? word : 'I do not know.');
+    }
+    return say(query, /queued/.test(text) ? 'queued' : 'hello');
+  }
+
+  async function turn(query, message) {
+    const me = state.get(query);
+    const content = message.message.content;
+    const text = typeof content === 'string' ? content : content.filter(block => block.type === 'text').map(block => block.text).join('\n');
+    if (!me.started) { me.started = true; query.init({ session_id: me.id }); }
+    query.state('running');
+    await hook(query, 'start');
+    await listener(query, { hook_event_name: 'UserPromptSubmit', prompt: text });
+    await reply(query, text);
+    query.result({ session_id: me.id });
+    await hook(query, 'stop');
+    await listener(query, { hook_event_name: 'Stop' });
+    query.state('idle');
+  }
+
+  sdk.onMessage = (query, message) => {
+    let me = state.get(query);
+    if (!me) {
+      me = { chain: Promise.resolve(), id: query.options.sessionId || query.options.resume, last: null, interrupted: false, started: false };
+      try { me.last = JSON.parse(fs.readFileSync(fileOf(query, me.id), 'utf8').trim().split('\n').pop()).uuid || null; } catch { /* no transcript yet */ }
+      state.set(query, me);
+      const interrupt = query.interrupt;
+      query.interrupt = async () => { me.interrupted = true; await interrupt(); };
+    }
+    me.chain = me.chain.then(() => turn(query, message)).catch(error => console.warn(`[fake claude] ${error.message}`));
+  };
+  return sdk;
+}
+
+module.exports = { createFakePerson };

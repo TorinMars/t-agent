@@ -386,6 +386,57 @@ router.get('/:id/tasks/:taskId/notebooks/:tid/events', (req, res) => {
   streamRemote(req, res, target.row.base_url, target.token, `${notebookPath(req)}/events`, { sse: true });
 });
 
+// Claude chat sessions run on the Engine of their task (routes/claude-chat.js there). Every call is refused for an Engine without the capability.
+const chatPath = req => `${taskPath(req)}/terminals/${encodeURIComponent(req.params.terminalId)}/chat`;
+const CHAT_ROUTE = '/:id/tasks/:taskId/terminals/:terminalId/chat';
+async function chatTarget(req, res) {
+  const target = remoteTarget(req, res);
+  if (!target) return null;
+  const supported = await remoteHas(target, res, 'terminal:claude-chat');
+  if (supported === null) return null;
+  if (!supported) { res.status(501).json({ error: 'CHAT_UNSUPPORTED' }); return null; }
+  return target;
+}
+function forwardChat(upstream, { success = 200 } = {}) {
+  return async (req, res) => {
+    const target = await chatTarget(req, res);
+    if (!target) return;
+    try {
+      const write = req.method === 'POST';
+      // History and the snapshot can be large (tool results), and so can a message with images, which also takes longer to send.
+      const result = await request(target.row.base_url, upstream(req), target.token, { method: req.method, maxBytes: 80 * 1024 * 1024, timeoutMs: 60_000, ...(write ? { body: req.body ?? {} } : {}) });
+      res.status(success).set('Cache-Control', 'no-store').json(result);
+    } catch (error) {
+      const message = error.peerBody && typeof error.peerBody.message === 'string' ? error.peerBody.message.slice(0, 300) : null;
+      res.status(error.statusCode || 502).json({ error: safeError(error), ...(message ? { message } : {}) });
+    }
+  };
+}
+const smallBody = express.json({ limit: '1mb' });
+router.get(CHAT_ROUTE, forwardChat(chatPath));
+router.get(`${CHAT_ROUTE}/history`, forwardChat(req => {
+  const query = new URLSearchParams();
+  for (const name of ['before', 'limit']) if (typeof req.query[name] === 'string' && req.query[name]) query.set(name, req.query[name]);
+  return `${chatPath(req)}/history${query.size ? `?${query}` : ''}`;
+}));
+router.get(`${CHAT_ROUTE}/events`, async (req, res) => {
+  const target = await chatTarget(req, res);
+  if (!target || req.destroyed) return;
+  const after = typeof req.query.after === 'string' && /^\d{1,20}$/.test(req.query.after) ? `?after=${req.query.after}` : '';
+  streamRemote(req, res, target.row.base_url, target.token, `${chatPath(req)}/events${after}`, { sse: true });
+});
+router.post(`${CHAT_ROUTE}/messages`, express.json({ limit: '72mb' }), forwardChat(req => `${chatPath(req)}/messages`, { success: 202 }));
+router.delete(`${CHAT_ROUTE}/queue/:messageId`, forwardChat(req => `${chatPath(req)}/queue/${encodeURIComponent(req.params.messageId)}`));
+router.post(`${CHAT_ROUTE}/interrupt`, smallBody, forwardChat(req => `${chatPath(req)}/interrupt`));
+router.post(`${CHAT_ROUTE}/requests/:requestId`, smallBody, forwardChat(req => `${chatPath(req)}/requests/${encodeURIComponent(req.params.requestId)}`));
+router.post(`${CHAT_ROUTE}/settings`, smallBody, forwardChat(req => `${chatPath(req)}/settings`));
+// The Engine tells pages apart by `client`, so two browsers of this server do not overwrite each other's presence.
+const namePage = (req, res, next) => {
+  if (req.body && !req.body.client && req.sessionID) req.body = { ...req.body, client: require('crypto').createHash('sha256').update(req.sessionID).digest('hex').slice(0, 16) };
+  next();
+};
+router.post(`${CHAT_ROUTE}/presence`, smallBody, namePage, forwardChat(req => `${chatPath(req)}/presence`));
+
 // `?kinds=1` is passed on; an older Engine ignores it and answers the bare activity, which the page also reads.
 router.get('/:id/terminal-activity', forwardJson('GET', req => `/v1/terminal-activity${req.query.kinds === '1' ? '?kinds=1' : ''}`));
 router.get('/:id/terminal-subagents', forwardJson('GET', () => '/v1/terminal-subagents'));
@@ -703,6 +754,7 @@ const backendFailure = (res, error) => {
 const terminalOptions = body => {
   const out = {};
   if (body && typeof body.agent === 'string') out.agent = body.agent;
+  if (body && body.ui !== undefined && body.ui !== null) out.ui = body.ui; // a Claude chat; the Engine checks it (INVALID_SESSION_UI)
   if (body && typeof body.session_id === 'string') out.session_id = body.session_id;
   if (body && typeof body.title === 'string') out.title = body.title;
   if (body && body.backend !== undefined && body.backend !== null) out.backend = body.backend; // the Engine checks it (INVALID_BACKEND, ...)
@@ -748,6 +800,12 @@ for (const method of ['get', 'post']) {
       const supported = await remoteHas({ row, token: decryptToken(row.token_cipher, config.sessionSecret) }, res, 'terminal:notebook');
       if (supported === null) return;
       if (!supported) return res.status(501).json({ error: 'NOTEBOOK_UNSUPPORTED' });
+    }
+    // A Claude chat only on an Engine that advertises it (an older one would make a Claude terminal).
+    if (method === 'post' && req.body && req.body.ui === 'chat') {
+      const supported = await remoteHas({ row, token: decryptToken(row.token_cipher, config.sessionSecret) }, res, 'terminal:claude-chat');
+      if (supported === null) return;
+      if (!supported) return res.status(501).json({ error: 'CHAT_UNSUPPORTED' });
     }
     // A start command requires persistence. An older Engine may only run it once.
     if (method === 'post' && req.body && typeof req.body.command === 'string' && req.body.command.trim()) {

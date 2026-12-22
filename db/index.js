@@ -127,7 +127,7 @@ for (const [column, type] of [['agent', 'TEXT'], ['agent_session_id', 'TEXT'], [
 db.exec(`
   CREATE TABLE IF NOT EXISTS claude_chats_gone (task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE, terminal_id TEXT NOT NULL, PRIMARY KEY (task_id, terminal_id));
   CREATE TRIGGER IF NOT EXISTS claude_chat_row_deleted AFTER DELETE ON task_terminals BEGIN
-    DELETE FROM system_state WHERE key = 'claude_chat_v1:' || OLD.task_id || ':' || OLD.terminal_id;
+    DELETE FROM system_state WHERE key = printf('claude_chat_v1:%d:%s', OLD.task_id, OLD.terminal_id); -- declared in lib/server-state-keys.js
     INSERT OR IGNORE INTO claude_chats_gone (task_id, terminal_id) SELECT OLD.task_id, OLD.terminal_id WHERE OLD.ui = 'chat' AND EXISTS (SELECT 1 FROM tasks WHERE id = OLD.task_id);
   END;
 `);

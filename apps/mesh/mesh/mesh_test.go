@@ -39,6 +39,13 @@ func freeUDPPort(t *testing.T) int {
 // forwarding and gateway), "client" plays another member.
 func pair(t *testing.T, serverCfg func(*Config), clientCfg func(*Config)) (server, client *Node) {
 	t.Helper()
+	return pairDial(t, serverCfg, clientCfg, nil)
+}
+
+// pairDial is pair with the server's dialer of forwarded flows replaced (nil: the real one). It goes in
+// before the node serves: a running node's fields must not change.
+func pairDial(t *testing.T, serverCfg func(*Config), clientCfg func(*Config), serverDial func(network, target string) (net.Conn, error)) (server, client *Node) {
+	t.Helper()
 	sp, spub := keyPair(t)
 	cp, cpub := keyPair(t)
 	sport, cport := freeUDPPort(t), freeUDPPort(t)
@@ -52,7 +59,13 @@ func pair(t *testing.T, serverCfg func(*Config), clientCfg func(*Config)) (serve
 	if clientCfg != nil {
 		clientCfg(&cc)
 	}
-	s, err := New(sc)
+	var s *Node
+	var err error
+	if serverDial != nil {
+		s, err = newNode(sc, serverDial)
+	} else {
+		s, err = New(sc)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,15 +172,15 @@ func TestDeniedPortAndClosedPort(t *testing.T) {
 
 func TestGatewayDialsRealDestination(t *testing.T) {
 	port := echoServer(t)
-	server, client := pair(t, nil, nil)
 	// The "LAN device" 192.168.77.5 is the local echo server in this test.
-	var dialed string
-	server.dialOut = func(network, target string) (net.Conn, error) {
-		dialed = target
-		_, p, _ := net.SplitHostPort(target)
-		_ = p
+	dialed := make(chan string, 1) // the first dialed target
+	_, client := pairDial(t, nil, nil, func(network, target string) (net.Conn, error) {
+		select {
+		case dialed <- target:
+		default:
+		}
 		return net.Dial(network, fmt.Sprintf("127.0.0.1:%d", port))
-	}
+	})
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	c, err := client.DialContext(ctx, "tcp", "192.168.77.5:8080")
@@ -176,8 +189,8 @@ func TestGatewayDialsRealDestination(t *testing.T) {
 	}
 	defer c.Close()
 	roundTrip(t, c, "to the lan")
-	if dialed != "192.168.77.5:8080" {
-		t.Fatalf("dialed %q", dialed)
+	if got := <-dialed; got != "192.168.77.5:8080" {
+		t.Fatalf("dialed %q", got)
 	}
 }
 

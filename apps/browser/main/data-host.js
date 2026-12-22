@@ -10,6 +10,7 @@ const { createBookmarkStore, BAR } = require('./bookmarks');
 const { createHistory, historyFile } = require('./history');
 const { createDownloadList, watchDownloads } = require('./downloads');
 const { suggestions } = require('./suggest');
+const { createChromeImporter, chromeDir } = require('./import-chrome');
 const { isInternalPage, internalPageName, internalPageUrl, ABOUT_BLANK } = require('./tab-model');
 
 const str = (value, max = 8192) => (typeof value === 'string' ? value.slice(0, max) : '');
@@ -17,7 +18,7 @@ const optionalId = value => (typeof value === 'string' && value ? value.slice(0,
 const optionalIndex = value => (Number.isInteger(value) ? value : null);
 
 // The functions behind the channels. Input comes from a page and is checked here; nothing throws on bad input, it answers false / null / [].
-function createDataApi({ bookmarks, history, downloads, control, exists = () => true }) {
+function createDataApi({ bookmarks, history, downloads, control, chrome = null, exists = () => true }) {
   const target = value => ({ parentId: optionalId(value && value.parentId) || BAR, index: optionalIndex(value && value.index) });
   return {
     [DATA_CHANNELS.bookmarksTree]: () => bookmarks.tree(),
@@ -33,6 +34,8 @@ function createDataApi({ bookmarks, history, downloads, control, exists = () => 
     [DATA_CHANNELS.bookmarksRemove]: id => bookmarks.remove(str(id, 80)),
     [DATA_CHANNELS.bookmarksRestore]: ids => bookmarks.restore(Array.isArray(ids) ? ids.slice(0, 5000).map(id => str(id, 80)) : []),
     [DATA_CHANNELS.bookmarksSearch]: text => bookmarks.search(str(text, 200)),
+    [DATA_CHANNELS.importProfiles]: () => (chrome ? chrome.profiles() : []),
+    [DATA_CHANNELS.importRun]: options => (chrome ? chrome.run({ profile: str(options && options.profile, 80), bookmarks: Boolean(options && options.bookmarks), history: Boolean(options && options.history) }) : null),
     [DATA_CHANNELS.historyQuery]: options => history.query({ text: str(options && options.text, 200), limit: Number.isInteger(options && options.limit) ? options.limit : undefined, before: Number.isInteger(options && options.before) ? options.before : null }),
     [DATA_CHANNELS.historyRemove]: id => history.removeVisit(id),
     [DATA_CHANNELS.historyClear]: range => history.clear(str(range, 20)),
@@ -90,7 +93,8 @@ function createDataHost({ electron, session, browser, userData, settings, saveSe
   };
   const notify = createNotifier(name => { for (const contents of listeners()) contents.send(DATA_EVENT_CHANNEL, { name, payload: {} }); });
 
-  const bookmarks = createBookmarkStore({ dir: userData, fs, onChange: () => notify(DATA_EVENTS.bookmarks) });
+  const bookmarkListeners = new Set(); // the sync with the engine (bookmark-sync.js, through bridge-host.js)
+  const bookmarks = createBookmarkStore({ dir: userData, fs, onChange: () => { notify(DATA_EVENTS.bookmarks); for (const listener of bookmarkListeners) listener(); } });
   const history = createHistory({ file: historyFile(userData), onChange: () => notify(DATA_EVENTS.history) });
   const downloads = createDownloadList({ dir: userData, fs, onChange: () => notify(DATA_EVENTS.downloads) });
 
@@ -135,7 +139,8 @@ function createDataHost({ electron, session, browser, userData, settings, saveSe
   browser.setBookmarksBar(settings.bookmarksBar === true);
   browser.onBookmarksBarChange(visible => { settings.bookmarksBar = visible; saveSettings(settings); });
 
-  const api = createDataApi({ bookmarks, history, downloads, control, exists: file => fs.existsSync(file) });
+  const chrome = createChromeImporter({ dir: chromeDir({ env: process.env }), bookmarks, history });
+  const api = createDataApi({ bookmarks, history, downloads, control, chrome, exists: file => fs.existsSync(file) });
 
   // A request counts when it comes from a UI window, or from the main frame of a tab that shows one of the browser's own pages.
   const fromInternalPage = event => {
@@ -168,6 +173,7 @@ function createDataHost({ electron, session, browser, userData, settings, saveSe
     openHistory: () => { openInternal(browser, 'history'); },
     openDownloads: () => { openInternal(browser, 'downloads'); },
     openBookmarks: () => { openInternal(browser, 'bookmarks'); },
+    openImport: () => { openInternal(browser, 'import'); },
     // Cmd+D: bookmarks the page in front (it does nothing when it is bookmarked already, as in Chrome the bubble only edits).
     bookmarkThisPage: () => {
       const each = front();
@@ -181,6 +187,7 @@ function createDataHost({ electron, session, browser, userData, settings, saveSe
   return {
     menuHandlers,
     stores: { bookmarks, history, downloads },
+    onBookmarksChange: listener => { bookmarkListeners.add(listener); },
     control,
     flush: () => { downloads.flush(); },
     stop: () => { history.close(); },

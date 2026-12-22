@@ -32,7 +32,7 @@ test('every item has a unique id and either a role, an action, or a submenu; lab
 
 test('the app menu has About, Settings (Cmd+,), Make Default Browser (item 1.6), Services, Hide, Hide Others, Show All and Quit', () => {
   const app = template[0].submenu.filter(item => item.type !== 'separator');
-  assert.deepEqual(app.map(item => item.role || item.action), ['about', 'openSettings', 'makeDefaultBrowser', 'services', 'hide', 'hideOthers', 'unhide', 'quit']);
+  assert.deepEqual(app.map(item => item.role || item.action), ['about', 'openSettings', 'makeDefaultBrowser', 'openImport', 'services', 'hide', 'hideOthers', 'unhide', 'quit']);
   assert.equal(byId('settings').accelerator, 'CmdOrCtrl+,');
 });
 

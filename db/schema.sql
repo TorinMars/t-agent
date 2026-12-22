@@ -728,3 +728,25 @@ CREATE TABLE IF NOT EXISTS undo_deletes (
   PRIMARY KEY (kind, ref)
 );
 CREATE INDEX IF NOT EXISTS idx_undo_deletes_expires ON undo_deletes (expires_at);
+
+-- The shared clipboard's history ("The entry" in docs/design/shared-clipboard.md, services/clipboard-store.js); images are files in <data home>/clipboard.
+-- No schema generation: an older version leaves this table alone (the store also makes it for a database made from an older copy of this file).
+CREATE TABLE IF NOT EXISTS clipboard_entries (
+  id          TEXT PRIMARY KEY,
+  kind        TEXT NOT NULL,             -- text | image
+  text        TEXT NOT NULL DEFAULT '',
+  blob        TEXT NOT NULL DEFAULT '',  -- SHA-256 of an image, its file name
+  mime        TEXT NOT NULL DEFAULT '',
+  size        INTEGER NOT NULL DEFAULT 0,
+  hash        TEXT NOT NULL DEFAULT '',
+  source_kind TEXT NOT NULL,             -- engine | phone | web
+  source_id   TEXT NOT NULL,
+  source_name TEXT NOT NULL DEFAULT '',
+  created_at  INTEGER NOT NULL,
+  updated_at  INTEGER NOT NULL,
+  updated_by  TEXT NOT NULL DEFAULT '',
+  deleted     INTEGER NOT NULL DEFAULT 0,
+  sync_seq    INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_clipboard_created ON clipboard_entries (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_clipboard_seq ON clipboard_entries (sync_seq);

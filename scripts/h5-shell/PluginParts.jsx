@@ -13,6 +13,7 @@ import { GuideSection, SummarySettings } from './AttentionSettings.jsx';
 import { MailSection } from './MailSettings.jsx';
 import { EngineProxySection } from './EngineProxy.jsx';
 import { MeshSection } from './MeshApp.jsx';
+import { ClipboardDevices } from './ClipboardApp.jsx';
 import { LearnEnabledSection } from './LearnEnabledSettings.jsx';
 import { WidgetSettings } from './AttentionWidgetSettings.jsx';
 import { NotifierSettings, PluginRow, RulesRow, VscodeBlock, ListenerPage } from './PluginSettings.jsx';
@@ -58,6 +59,7 @@ export function Part({ part, entry, ctx, onOpen }) {
     case 'attention-summary': return <InTab part={part}><SummarySettings opened={opened} /></InTab>;
     case 'mail-accounts': return <InTab part={part}><MailSection ui={ui} opened={opened} /></InTab>;
     case 'engine-proxy': return <EngineProxySection ui={ui} active={Boolean(opened)} />;
+    case 'clipboard': return <ClipboardDevices ui={ui} active={Boolean(opened)} />;
     case 'mesh': return <MeshSection ui={ui} active={Boolean(opened)} />;
     case 'learn-enabled': return <InTab part={part}><LearnEnabledSection ui={ui} opened={opened} label={ctx.onLabel} /></InTab>;
     // The Time view and the Memories view are the apps Usage time and Memories now ("Built in step 9" in docs/design/apps-built-steps-6-11.md): their pages hold a way into the app and

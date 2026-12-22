@@ -4,6 +4,12 @@ Newest first. The current version is in `VERSION.json`; the "Recent versions" li
 
 For the Claude / developer taking over: read `AGENTS.md` (development and release rules) and this file first, then start working.
 
+## Shared clipboard, phase 1 (2026-12-22, branch `feat/shared-clipboard`, T-Attention 460, not merged or released)
+
+- Built: the app `clipboard` (default off), history on every engine with a pull and poke sync, the Mac helper `apps/clipboard-macos/main.swift`, the page, `tcli clip`, the phone API (`docs/design/shared-clipboard.md`).
+- NOT verified: the helper on the real system clipboard under macOS privacy rules (only a named pasteboard, text; no image), and two real linked engines (the sync is tested in one process).
+- Next: phase 2, the Android app.
+
 ## Private network, phase 2: the phone (2026-12-21, branch `feat/mesh-phase2`, T-Attention 452, not merged or released)
 
 - Built: the phone joins as a member (`10.8.8.20`, `kind: 'phone'`), through a second VpnService (`MeshVpnService`) and the Go helper `tagent-mesh-tun` (`libtagentmesh.so`, started with the tun fd like the VPN core); the key pair is made on the phone; the engine registers it on the hub, can wake it (page, `tcli mesh wake`) over the app's live connection (topic `mesh-wake`), and removes it. Design and rules about another VPN (Clash): "The phone as a member (phase 2)" in `docs/design/private-network.md`.

@@ -5203,7 +5203,5 @@ I18n.add({
   "Task status unknown": "任务状态未知",
   "As of an older copy": "来自较早的副本",
   "This engine is too old to show the task": "该引擎版本过旧，无法显示任务",
-  "Task confirmed": "任务已确认",
-  "Task sent back": "任务已退回",
   "What is still to do?": "还需要做什么？",
 });

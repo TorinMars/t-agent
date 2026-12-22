@@ -1045,8 +1045,9 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     return instance ? { instance, map: state.id, topic, title: state.title } : null;
   }
   const taskFailed = () => say(tr('The task could not be updated'), 'error');
-  // A task call that may throw or reject; a failure is said and what the person did to the topic stays.
-  const taskCall = (run, done) => new Promise(resolve => resolve(run())).then(() => { if (done) say(tr(done), 'success'); }, taskFailed);
+  // A task call that may throw or reject; a failure is said and what the person did to the topic stays. A success is not said here: the page's confirm and
+  // send back have their own notice with Undo, which another notice would replace.
+  const taskCall = run => new Promise(resolve => resolve(run())).then(() => {}, taskFailed);
 
   // The entries for one topic: none when the page offers no tasks now.
   function taskEntries(state, topicId) {
@@ -1072,7 +1073,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
       info,
       { id: 'mm-task-open', label: 'Open task', run: () => { void taskCall(() => tasks.open(ref)); } },
       item && item.hasSession ? { id: 'mm-task-session', label: 'Open session', run: () => { if (!tasks.openSession(ref)) say(tr('The session cannot be opened'), 'error'); } } : null,
-      review ? { id: 'mm-task-confirm', label: 'Confirm done', run: () => { void taskCall(() => tasks.confirm(ref), 'Task confirmed'); } } : null,
+      review ? { id: 'mm-task-confirm', label: 'Confirm done', run: () => { void taskCall(() => tasks.confirm(ref)); } } : null,
       review ? { id: 'mm-task-reject', label: 'Send back\u2026', run: () => openSendBack(ref) } : null,
       unlink,
     ].filter(Boolean);
@@ -1091,7 +1092,8 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     creating.add(topicId);
     try {
       let ref;
-      try { ref = await tasks.create({ title, notes: node.note || '', map }); } catch { say(tr('The task could not be created'), 'error'); return; }
+      // The page's own reason when it gives one (such as "waiting for the main engine").
+      try { ref = await tasks.create({ title, notes: node.note || '', map }); } catch (error) { say(tr((error && error.message) || 'The task could not be created'), 'error'); return; }
       // The map may have been left, or the topic deleted, while the task was made: the task then loses its way back.
       const stored = sameMap(state) && await current.editor.setTask(topicId, ref);
       if (!stored) await new Promise(resolve => resolve(tasks.unlink(ref, map))).catch(() => {});
@@ -1161,7 +1163,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
       const reason = input.value.trim();
       if (!reason) return;
       close();
-      void taskCall(() => tasks.reject(ref, reason), 'Task sent back');
+      void taskCall(() => tasks.reject(ref, reason));
     };
     input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); e.stopPropagation(); send(handle.close); } });
     handle = openDialog(tr('Send back'), input, [{ label: tr('Cancel') }, { label: tr('Send back'), primary: true, keepOpen: true, run: send }]);

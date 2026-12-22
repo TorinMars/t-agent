@@ -49,6 +49,7 @@ export const PART_INFO = {
   connect: { title: 'Connect a remote engine', hint: 'Enter the other client’s address and a pairing code made there under “Let other clients connect to this one”. Only this side sees the other.', keywords: ['pairing code', 'token', 'remote', 'one-way'] },
   remote: { title: 'Let other clients connect to this one', keywords: ['pairing', 'token', 'remote access', 'revoke'] },
   'attention-guide': { title: 'Setup guide', keywords: ['guide', 'first run', 'T-Attention'] },
+  'mouse-handle': { title: 'Mouse handle', keywords: ['Show the mouse handle', 'Long press shows all actions', 'Fade when idle', 'Mouse ball sends the mouse to programs'] },
   reminders: { title: 'Reminders on this device', keywords: ['sound', 'notification', 'alert', 'bell'] },
   'agent-history': { title: 'Changes by agent sessions', keywords: ['tcli', 'undo', 'history'] },
   listeners: { title: 'Claude listener', keywords: ['hooks', 'Claude hooks', 'plugin', 'T-Attention', 'listeners'] },

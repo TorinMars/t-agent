@@ -315,7 +315,7 @@ function HomeList({ sections, current, wide, onRow }) {
 // The Settings page ("Settings page" in docs/design/page-files-and-settings.md, "The Settings home" in docs/design/apps-and-navigation.md). Opened by `state.settingsOpen`
 // (`ui.actions.openSettings(id?)`, `ui.actions.closeSettings()`); `state.settingsTarget` ({ id, seq }, settings-target.mjs) shows one group and brings one part of it into view, or
 // opens a page over the home (the page of an app, T-Attention's, Manage apps', a plugin's), and moves to the tab that holds the part in a page that has the tab row. The home has
-// four sections (settings-groups.mjs). The group pages: New sessions, Translation and voice input, Sound and vibration (SettingsGroups.jsx); Engines, Connection details,
+// four sections (settings-groups.mjs). The group pages: New sessions, Translation and voice input, Touch, sound and vibration (SettingsGroups.jsx); Engines, Connection details,
 // Environment (Engines.jsx); Keys and storage (SettingsGroups.jsx); Account and security (here); Phone and mac apps (AppsGroup.jsx); Plugins and market (PluginMarketGroup.jsx, which
 // also holds the stack of the pages that open over the home); Usage recording (UsageData.jsx); Version and updates (VersionUpdates.jsx). Every group stays mounted while the page is
 // open, so edits survive a change of group or device tab; each reads its data when it is shown. The Shared / device tab row is drawn inside the groups that have per-device parts

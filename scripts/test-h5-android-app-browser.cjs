@@ -2,7 +2,7 @@
 // with GET /api/system/android-app and POST /api/system/app-pairing mocked: "Get the app" offers the APK this engine built (or says how to build
 // it), "Sign in the app" shows the one-time code, with "Open in the app" (the t-agent:// link) on an Android phone only; a refused request says
 // why in the Android app's words; inside the Android app (its web message listeners on the window) the part offers "App settings" instead, the
-// iPhone part is gone, links go through the app and Sound and vibration offers the four strengths played through it; there the page's Settings button (the
+// iPhone part is gone, links go through the app and Touch, sound and vibration offers the four strengths played through it; there the page's Settings button (the
 // bottom navigation, openSettings without a target) opens the app's native settings (`tagentApp` `settings`) and the sheet opens only as "Service settings"
 // (openServiceSettings, ?settings=service). The cards of the skip rules and the VPN left the page: a line says they are edited in the app, and an old link to them
 // (?settings=vpn, ?settings=skip-rules) lands on the Android app part.

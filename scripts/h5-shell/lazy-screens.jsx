@@ -117,7 +117,7 @@ export const MouseBallScreen = screen(() => import('./screen-mouse-ball.jsx'), '
 // chunk asks for the notice, waits until the page is free and draws the dialog in a root of its own. A chunk that cannot be loaded shows nothing.
 export const showUpdatedNotice = ui => import('./screen-updated.jsx').then(module => module.showUpdatedNotice(ui), () => {});
 
-// "Open in VS Code" (Header.jsx More; "Page" in docs/design/vscode-web-proxy.md). What has to happen inside the click happens here: one launch at a
+// "Open in VS Code" (`ui.actions.openVscode` in Header.jsx; no button calls it; "Page" in docs/design/vscode-web-proxy.md). What has to happen inside the click happens here: one launch at a
 // time per session (a second tap meanwhile does nothing), and the blank tab a browser allows only inside the click. None in the Mac app (it opens
 // links itself, without a click) or a Home Screen app on an iPhone (a link opens Safari, public/js/open-link.js). The launch is its own chunk.
 const vscodeRuns = new Set();
@@ -133,7 +133,7 @@ export function openVscode(ui) {
 }
 
 // The Run dialog of a browser workflow ("Run from the page" in docs/design/browser-workflows.md): Settings opens it with `{ workflow }` (a workflow or its
-// id; the session is chosen), the session header's More with `{ session }` (`ui.get().shownTarget`; the workflow is chosen). Its own chunk
+// id; the session is chosen), `{ session }` (`ui.get().shownTarget`; the workflow is chosen) has no button on the page now. Its own chunk
 // (screen-workflow-run.jsx, loaded the first time it opens); one dialog at a time.
 export function openWorkflowRun(ui, options) {
   import('./screen-workflow-run.jsx').then(module => module.runWorkflowDialog(ui, options), () => ui.notify(t(FAILED), 'error'));

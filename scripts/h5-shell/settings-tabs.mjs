@@ -35,6 +35,8 @@ export const PARTS = {
   // Vibration on key taps (KeyboardSettings.jsx): kept in this browser, so it is drawn as this device's own (its label stays "This device only").
   'key-haptics': ['sound-vibration', 'device'],
   reminders: ['sound-vibration', 'device'],
+  // The terminal's mouse handle (MouseHandleSettings.jsx): four choices kept in this browser.
+  'mouse-handle': ['sound-vibration', 'device'],
   // T-Attention (a core feature: its settings are in General, in a page that opens over the home, PluginPage.jsx with the id `feature:attention`).
   'attention-guide': ['t-attention', 'shared', 'feature:attention'], // whether the setup guide is shown or closed is one choice for every linked device (settings sync group attention-guide); its steps act on this machine
   'notifier-plugins': ['t-attention', 'shared', 'feature:attention'], // the notifiers of T-Attention, each a row that opens its own page

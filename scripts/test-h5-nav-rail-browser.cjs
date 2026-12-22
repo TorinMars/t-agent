@@ -149,7 +149,7 @@ async function openTerminal(page, task, terminal, how = 'click') {
       assert.equal(await header.locator('#h5-sidebar-toggle').count(), 1, 'the fold toggle stays at the left');
       await page.locator('#h5-header-more').click();
       await page.locator('#h5-header-more-menu [role="menu"]').waitFor();
-      assert.deepEqual(await page.locator('#h5-header-more-menu [role="menuitem"]').evaluateAll(items => items.map(el => [el.id, el.textContent])), [['h5-header-vscode', 'Open in VS Code'], ['h5-header-workflow', 'Run browser workflow…'], ['h5-refresh', 'Refresh the page']], 'More holds Open in VS Code, the workflow and Refresh the page (the mouse ball switch is a menuitemcheckbox); the session actions are in the row menu of the task list');
+      assert.deepEqual(await page.locator('#h5-header-more-menu [role="menuitem"]').evaluateAll(items => items.map(el => [el.id, el.textContent])), [['h5-refresh', 'Refresh the page']], 'More holds Refresh the page');
       assert.equal(await page.locator('#h5-header-more-menu [role="menu"]').getAttribute('aria-label'), 'More');
       await page.keyboard.press('Escape');
       await page.locator('#h5-header-more-menu [role="menu"]').waitFor({ state: 'hidden' });
@@ -295,7 +295,7 @@ async function openTerminal(page, task, terminal, how = 'click') {
       await page.locator('#h5-header-more[data-attention="true"]').waitFor({ timeout: 5000 });
       await page.locator('#h5-header-more').tap();
       await page.locator('#h5-header-more-menu [role="menu"]').waitFor();
-      assert.deepEqual(await page.locator('#h5-header-more-menu [role="menuitem"]').evaluateAll(items => items.map(el => el.id)), ['h5-term-width', 'h5-header-vscode', 'h5-header-workflow', 'h5-refresh', 'h5-header-update']);
+      assert.deepEqual(await page.locator('#h5-header-more-menu [role="menuitem"]').evaluateAll(items => items.map(el => el.id)), ['h5-term-width', 'h5-refresh', 'h5-header-update']);
       assert.equal(await page.locator('#h5-term-width').textContent(), 'Terminal width: Fit to screen');
       assert.equal(await page.locator('#h5-header-update').getAttribute('data-attention'), 'true');
       await page.waitForTimeout(400); // the menu's grow animation

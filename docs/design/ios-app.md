@@ -67,7 +67,7 @@ The page finds the app by its script message handlers (`window.webkit.messageHan
 
 The app takes a message only from the main frame of the server's own origin and only with these exact bodies.
 
-- Vibration: `hapticKind` is `app` when `tagentHaptic` exists on a touch screen, so Sound and vibration offers Off / Light / Medium / Strong as on Android ([key-haptics.md](key-haptics.md)).
+- Vibration: `hapticKind` is `app` when `tagentHaptic` exists on a touch screen, so Touch, sound and vibration offers Off / Light / Medium / Strong as on Android ([key-haptics.md](key-haptics.md)).
 - Keyboard: a send that closes the keyboard also posts `hide` ([page-terminal-and-bottom-bar.md](page-terminal-and-bottom-bar.md)).
 - Client kind: `iphone` ("iPhone app") for drafts and "Last viewed on" ([continue-and-drafts.md](continue-and-drafts.md)); usage data counts the app as a phone.
 - Settings › Apps › iPhone app inside the app says that the app has settings of its own instead of showing a pairing code.

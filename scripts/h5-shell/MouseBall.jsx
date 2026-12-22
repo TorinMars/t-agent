@@ -66,7 +66,7 @@ import { studySession, watchStudy } from './study-store.mjs';
 import { StudyBubble } from './StudyBubble.jsx';
 import { StudyChip, StudyMark, useStudyMark } from './StudyHandle.jsx';
 import { fanEnv, runFan } from './fan-actions.mjs';
-import { OPENS_KEY, OPTIONS_EVENT, countOpen, fadeIdle, fanOn, handleShown, setHandleShown } from './handle-options.mjs';
+import { OPENS_KEY, OPTIONS_EVENT, PROGRAM_KEY, countOpen, fadeIdle, fanOn, handleShown, setHandleShown } from './handle-options.mjs';
 import { IDLE_OPACITY, createIdleFade } from './idle-fade.mjs';
 import { setHandleBox } from './input-block-state.mjs';
 
@@ -81,7 +81,6 @@ const FRAME_MAX_MS = 250; // a frame longer than this (a stalled page) counts as
 const SCROLL_CHECK_MS = 250; // while the handle scrolls: how often the terminal and a lost finger are checked
 const TICK_GAP_MS = 30; // the detent ticks play at most this often (the Android ball's rule)
 const HINT_KEY = 'h5-mouse-ball-hinted'; // per device (public/js/local-keys.js): the first-time hint was shown
-const PROGRAM_KEY = 'h5-mouse-ball-program'; // per device: absent (the default) sends the mouse to a program that has mouse reporting on; 'off': the page always selects. A program without mouse reporting is always selected in the page. Set by the switch in the More menu (Header.jsx `PROGRAM_KEY`)
 const PLACE_KEY = 'h5-mouse-handle'; // per device (public/js/local-keys.js): where the mouse handle sits, { x, y }, fractions of the terminal's visible area (mouse-ball-model.mjs `parsePlace`, which reads the first version's { edge, y } too)
 const HINT_MS = 4000;
 // One line on a 390px phone (the pill is at most the width of the screen less 32px); on a narrower screen it wraps to two lines.
@@ -507,7 +506,7 @@ function control(nodes, ui) {
   function placeHandle() {
     if (hold && hold.moving) return handleGeometry();
     const geo = handleGeometry();
-    if (!geo || !handleShown()) { // no terminal, or the handle is hidden (handle-options.mjs: the fan's Hide the handle, the switch of the More menu)
+    if (!geo || !handleShown()) { // no terminal, or the handle is hidden (handle-options.mjs: the fan's Hide the handle, its switch in Settings)
       if (handle.style.display !== 'none') { cancelHold(); handle.style.display = 'none'; }
       setHandleBox(null);
       reportGesture('none');
@@ -671,10 +670,10 @@ function control(nodes, ui) {
       if (result === 'enabled') ui.notify(t('Study with the handle is on'), 'success', { action: { label: 'Learn settings', run: () => ui.actions.openLearn('settings-study') } });
     });
   }
-  // "Hide the handle": turned off like the switch "Show the mouse handle" of the More menu; a capsule offers Undo (the switch brings it back too).
+  // "Hide the handle": turned off like the switch "Show the mouse handle" of Settings; a capsule offers Undo and says where the switch is.
   function hideHandle() {
     setHandleShown(false);
-    ui.notify(t('Handle hidden'), 'info', { action: { label: 'Undo', run: () => setHandleShown(true) } });
+    ui.notify(t('Handle hidden. Bring it back in Settings › General › Touch, sound and vibration.'), 'info', { action: { label: 'Undo', run: () => setHandleShown(true) } });
   }
 
   // The finger off the handle (or gone): a moved handle stays where the finger left it (its place is kept) or, cancelled, goes back where it was.

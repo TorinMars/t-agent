@@ -12,10 +12,12 @@ export const STAT_MAX = 200;
 // What an engine can do. `capabilities`: null for the local engine (everything), else the list of its `/info`.
 export function capabilitiesOf(capabilities) {
   const has = name => capabilities === null || (Array.isArray(capabilities) && capabilities.includes(name));
-  return { stat: has('files:stat'), names: has('files:names'), trash: has('files:trash') };
+  return { stat: has('files:stat'), names: has('files:names'), trash: has('files:trash'), search: has('files:search'), git: has('files:git'), java: has('files:java-definition') };
 }
 // A route that does not exist at all (an engine older than it): a 404 that carries no error code of the file API.
 export const noRoute = error => Boolean(error) && (error.status === 405 || (error.status === 501 && /^FILE_\w+_UNSUPPORTED$/.test(error.message)) || (error.status === 404 && !(error.data && error.data.error)));
+// A server from before the Editor's routes has none of them.
+const noCaps = () => capabilitiesOf([]);
 const codeOf = error => (error && error.message) || 'FILE_OPERATION_FAILED';
 
 // `target`: { key, base, instanceId, taskId, capabilities }. `store`: the shared page state ({ get, set }). `api(method, url, body)`.
@@ -34,6 +36,9 @@ export function createWorkspace({ target, sharedKey, api, store, extensions = ()
   ws.subscribe = listener => { listeners.add(listener); return () => listeners.delete(listener); };
   const emit = () => { version += 1; for (const listener of listeners) listener(); };
   ws.emit = emit;
+  // Counts what changed files of the folder (a save, a file operation, a replace, a reload from disk): the changes panel reads git again.
+  ws.writes = 0;
+  ws.touched = () => { ws.writes += 1; emit(); };
   const url = suffix => `${ws.target.base}${suffix}`;
   const content = path => api('GET', url(`/content?path=${encodeURIComponent(path)}`));
 
@@ -178,6 +183,7 @@ export function createWorkspace({ target, sharedKey, api, store, extensions = ()
       doc.disk = null;
       doc.conflict = null;
       doc.savedAt = now();
+      ws.writes += 1;
       result = { ok: true };
     } catch (error) {
       const code = codeOf(error);
@@ -231,7 +237,7 @@ export function createWorkspace({ target, sharedKey, api, store, extensions = ()
     doc.bom = Boolean(file.bom);
     doc.disk = null;
     doc.conflict = null;
-    if (change) doc.reloadedAt = now();
+    if (change) { doc.reloadedAt = now(); ws.writes += 1; }
     emit();
     return true;
   };
@@ -270,7 +276,7 @@ export function createWorkspace({ target, sharedKey, api, store, extensions = ()
         try {
           const answer = await api('POST', url('/stat'), { paths: list.map(doc => doc.path) });
           await act(diffStat(list.filter(current).map(snapshot), answer.files));
-        } catch (error) { if (noRoute(error)) { ws.caps = { stat: false, names: false, trash: false }; emit(); } }
+        } catch (error) { if (noRoute(error)) { ws.caps = noCaps(); emit(); } }
         return;
       }
       if (!full) return;
@@ -289,11 +295,11 @@ export function createWorkspace({ target, sharedKey, api, store, extensions = ()
   // The local engine always has the new routes; a server that has not restarted yet does not. One empty stat tells.
   ws.probe = async () => {
     if (!ws.caps.stat) return;
-    try { await api('POST', url('/stat'), { paths: [] }); } catch (error) { if (noRoute(error)) { ws.caps = { stat: false, names: false, trash: false }; emit(); } }
+    try { await api('POST', url('/stat'), { paths: [] }); } catch (error) { if (noRoute(error)) { ws.caps = noCaps(); emit(); } }
   };
 
   // ---- The tree's file operations ----
-  ws.create = async (path, type) => { await api('POST', ws.target.base, { path, type }); emit(); };
+  ws.create = async (path, type) => { await api('POST', ws.target.base, { path, type }); ws.touched(); };
   ws.rename = async (from, to) => {
     await api('PATCH', ws.target.base, { path: from, newPath: to });
     for (const [path, doc] of [...docs]) {
@@ -304,11 +310,11 @@ export function createWorkspace({ target, sharedKey, api, store, extensions = ()
     }
     ws.history.rename(from, to);
     setModel(renameTabs(ws.model, from, to));
-    emit();
+    ws.touched();
   };
   const gone = path => {
     for (const [open, doc] of docs) if (isInside(open, path)) { doc.disk = 'deleted'; doc.dismissed = false; }
-    emit();
+    ws.touched();
   };
   // Deletes to the engine's trash when it has one -> { trashId } | { ask: true } (deleting for good needs a confirmation).
   ws.trash = async (path, folder) => {
@@ -323,7 +329,7 @@ export function createWorkspace({ target, sharedKey, api, store, extensions = ()
   ws.restore = async (trashId, path) => {
     await api('POST', url('/restore'), { trash_id: trashId });
     for (const [open, doc] of docs) if (isInside(open, path)) doc.disk = null;
-    emit();
+    ws.touched();
     await ws.check({ full: true });
   };
 

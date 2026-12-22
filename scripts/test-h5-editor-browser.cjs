@@ -1,7 +1,8 @@
 // The Editor app (scripts/h5-shell/EditorApp.jsx; docs/design/file-editor.md) in real Chromium, the file API and the shared page state mocked over a
 // small file system in memory: the ways in, typing and composition, find and replace, go to line, saving and the conflict dialog, auto save, changes on
 // disk, tabs and preview tabs, the question before unsaved text is given up, the Files panel, delete with Undo and the confirmation fallback, quick open,
-// Back and forward, state restored and shared between two pages, another session's task, an engine without the new capabilities, the phone layout.
+// Back and forward, state restored and shared between two pages, another session's task, an engine without the new capabilities, the phone layout;
+// search and replace in the folder (matched by the server's own rule), the changes panel with its diff, and Java Go to Definition, computer and phone.
 // H5_SHOT_DIR=<dir> saves screenshots.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
@@ -9,6 +10,7 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const merge = require('../services/page-state-merge');
+const fileSearch = require('../services/file-search');
 const { settled } = require('./browser-test-wait.cjs');
 
 const root = path.resolve(__dirname, '..');
@@ -44,7 +46,7 @@ function makeWorld() {
   let shared = { recent: {}, keys: {} };
   let version = 1;
   const world = {
-    tasks, requests: [], trashTooLarge: false, denied: new Set(),
+    tasks, requests: [], trashTooLarge: false, denied: new Set(), head: null, definitions: [], asked: [],
     write(task, file, content) { tasks[task].set(file, content); },
     remove(task, file) { tasks[task].delete(file); },
     // As services/task-files.js: the revision is of the content, so it stays across a rename.
@@ -93,6 +95,26 @@ function makeWorld() {
       const hit = name => { let at = 0; return [...q].every(char => { at = name.toLowerCase().indexOf(char, at) + 1; return at > 0; }); };
       return answer({ files: [...files.keys()].filter(name => !name.startsWith('.') && hit(name)).map(name => ({ path: name })), truncated: false });
     }
+    if (route === 'search') {
+      const q = url.searchParams;
+      let pattern;
+      try { pattern = fileSearch.compile({ q: q.get('q'), regex: q.get('regex') === '1', matchCase: q.get('case') === '1', word: q.get('word') === '1' }); } catch { return fail('SEARCH_PATTERN_INVALID', 400); }
+      const include = fileSearch.globsOf(q.get('include'));
+      const exclude = fileSearch.globsOf(q.get('exclude'));
+      const matches = [...files.keys()].sort().filter(name => fileSearch.passes(name, include, exclude))
+        .flatMap(name => [...fileSearch.matchLines(files.get(name), pattern)].map(match => ({ path: name, ...match })));
+      return answer({ matches, files: new Set(matches.map(match => match.path)).size, truncated: false, limited_by: null });
+    }
+    // The last commit is `world.head` (path -> content); the status is the difference to it.
+    if (route === 'git/status') {
+      if (!world.head) return answer({ repo: false, branch: null, detached: false, files: [], truncated: false });
+      const changed = [];
+      for (const [name, content] of files) if (!world.head.has(name)) changed.push({ path: name, status: 'untracked' }); else if (world.head.get(name) !== content) changed.push({ path: name, status: 'modified' });
+      for (const name of world.head.keys()) if (!files.has(name)) changed.push({ path: name, status: 'deleted' });
+      return answer({ repo: true, branch: 'main', detached: false, files: changed.sort((a, b) => (a.path < b.path ? -1 : 1)), truncated: false });
+    }
+    if (route === 'git/base') return answer({ path: file, exists: world.head.has(file), content: world.head.get(file) ?? null, binary: false, too_large: false });
+    if (route === 'definition') { world.asked.push(body); return answer({ definitions: world.definitions }); }
     if (route === 'restore') {
       const item = trash.get(body.trash_id);
       if (!item) return fail('TRASH_NOT_FOUND', 404);
@@ -126,7 +148,7 @@ function makeWorld() {
   return world;
 }
 
-const ALL = ['files:stat', 'files:names', 'files:trash', 'files:raw', 'fs:read-any'];
+const ALL = ['files:stat', 'files:names', 'files:trash', 'files:search', 'files:git', 'files:java-definition', 'files:raw', 'fs:read-any'];
 async function openPage(browser, world, { phone = false } = {}) {
   const context = await browser.newContext(phone ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, ...(SHOTS ? { deviceScaleFactor: 3 } : {}) } : { viewport: { width: 1440, height: 900 } });
   const page = await context.newPage();
@@ -163,7 +185,7 @@ async function openPage(browser, world, { phone = false } = {}) {
     if (terms) return json([{ terminal_id: `t${terms[1]}`, title: 'Terminal 1' }]);
     if (/terminal-activity$|terminal-subagents$/.test(p)) return json({});
     if (p === '/api/remote-servers/7/info') return json({ capabilities: ['files:raw'] }); // an Engine without the new capabilities
-    const files = p.match(/^\/api(\/remote-servers\/7)?\/tasks\/(\d+)\/files(?:\/(content|stat|names|restore|image|raw))?$/);
+    const files = p.match(/^\/api(\/remote-servers\/7)?\/tasks\/(\d+)\/files(?:\/(content|stat|names|restore|image|raw|search|definition|git\/status|git\/base))?$/);
     if (!files) return json({ error: 'not mocked' }, 404);
     const task = `${files[1] ? 'lab' : 'local'}:${files[2]}`;
     const body = request.postData() ? JSON.parse(request.postData()) : null;
@@ -564,11 +586,222 @@ async function chinese(browser) {
   await context.close();
 }
 
+const MAIN_JAVA = `package demo;
+
+public class Main {
+    public static void main(String[] args) {
+        Greeter greeter = new Greeter("Ada");
+        System.out.println(greeter.greet());
+    }
+}
+`;
+const GREETER_JAVA = `package demo;
+
+public class Greeter {
+    private final String name;
+
+    public Greeter(String name) {
+        this.name = name;
+    }
+
+    public String greet() {
+        return "Hello " + name;
+    }
+}
+`;
+function panelWorld() {
+  const world = makeWorld();
+  world.write('local:1', 'src/demo/Main.java', MAIN_JAVA);
+  world.write('local:1', 'src/demo/Greeter.java', GREETER_JAVA);
+  world.head = new Map(world.tasks['local:1']);
+  world.head.set('src/demo/Greeter.java', GREETER_JAVA.replace('Hello ', 'Hi '));
+  world.head.set('gone.txt', 'removed\n');
+  world.write('local:1', 'fresh.md', '# fresh\n');
+  world.definitions = [{ path: 'src/demo/Greeter.java', line: 10, column: 19, end_column: 24, kind: 'method', name: 'greet' }];
+  return world;
+}
+const panelTab = (page, id) => page.locator(`.h5-editor [data-panel="${id}"], #h5-editor-drawer [data-panel="${id}"]`);
+const selected = async page => (await page.locator('#h5-editor-position').textContent()).match(/\((\d+) selected\)/)?.[1] || '0';
+
+async function panels(browser) {
+  const world = panelWorld();
+  const { context, page, errors } = await openPage(browser, world);
+  const files = world.tasks['local:1'];
+  await showSession(page, 'Sample');
+  await page.locator('#h5-nav-editor').click();
+  await page.locator('#h5-editor-empty').waitFor(WAIT);
+  // The count of changed files is on the tab before the panel is opened.
+  await until(async () => (await panelTab(page, 'changes').locator('.h5-editor-badge').textContent().catch(() => '')) === '3', 'the count');
+
+  // Search, from the keyboard.
+  await page.keyboard.press(`${mod}+Shift+f`);
+  await page.locator('#h5-editor-search-input').waitFor(WAIT);
+  await until(() => page.evaluate(() => document.activeElement?.getAttribute('aria-label') === 'Search in files'), 'the field has the focus');
+  await page.keyboard.type('name');
+  await page.locator('#h5-editor-search-summary', { hasText: /Results: \d+\. Files: \d+\./ }).waitFor(WAIT).catch(async () => { throw new Error(await page.locator('#h5-editor-search-summary').textContent()); });
+  await page.locator('#h5-editor-search-case').click();
+  await page.locator('.h5-editor-search-file[data-path="src/app.js"] .h5-editor-search-match').first().click();
+  await shown(page, 'src/app.js');
+  await until(async () => (await selected(page)) === '4', 'the match is selected');
+  await page.locator('#h5-editor-search-filters').click();
+  await page.locator('#h5-editor-search-include').fill('src/**');
+  await page.locator('#h5-editor-search-replace-toggle').click();
+  await page.locator('#h5-editor-search-replace').fill('label');
+  await page.locator('.h5-editor-search-match ins').first().waitFor(WAIT);
+  await shot(page, 'computer-search.png');
+  await page.locator('#h5-editor-search-regex').click();
+  await page.locator('#h5-editor-search-input').fill('(');
+  await page.locator('#h5-editor-search-summary', { hasText: 'This is not a valid regular expression' }).waitFor(WAIT);
+  await page.locator('#h5-editor-search-input').fill('name');
+  await page.locator('#h5-editor-search-results .h5-editor-search-file').first().waitFor(WAIT);
+  await page.locator('#h5-editor-search-regex').click();
+
+  // Replace in all: confirmed, then undone.
+  const before = new Map(files);
+  await page.locator('#h5-editor-search-replace-all:not([disabled])').click();
+  await page.locator('#h5-confirm').waitFor(WAIT);
+  assert.match(await page.locator('#h5-confirm').textContent(), /Replace in all these files\?Matches to replace: \d+\. Files: 3\./);
+  await shot(page, 'computer-replace-confirm.png');
+  await page.locator('#h5-confirm button', { hasText: 'Replace' }).click();
+  await until(() => /label/.test(files.get('src/demo/Greeter.java')) && /label/.test(files.get('src/app.js')), 'replaced');
+  await page.locator('#h5-editor-search-summary', { hasText: 'No results' }).waitFor(WAIT);
+  await until(async () => /label/.test(await textOf(page)), 'the open file was read again');
+  await page.getByRole('button', { name: 'Undo' }).last().click();
+  await until(() => files.get('src/app.js') === before.get('src/app.js') && files.get('src/demo/Greeter.java') === before.get('src/demo/Greeter.java'), 'undone');
+
+  // Replace in one file, with unsaved text in it: asked first.
+  await page.locator('.h5-editor-search-file[data-path="src/app.js"] .h5-editor-search-replace-file:not([disabled])').waitFor(WAIT);
+  await atEnd(page);
+  await page.keyboard.type('// name');
+  await page.locator('.h5-editor-search-file[data-path="src/app.js"] .h5-editor-search-replace-file').click();
+  await page.locator('#h5-confirm button', { hasText: 'Replace' }).click();
+  await page.locator('#h5-confirm', { hasText: 'Save the changes' }).waitFor(WAIT);
+  await page.locator('#h5-confirm button', { hasText: 'Cancel' }).click();
+  await page.locator('#h5-confirm').waitFor({ state: 'hidden', ...WAIT });
+  assert.equal(files.get('src/app.js'), before.get('src/app.js'), 'nothing was written');
+  await page.locator('.h5-editor-search-file[data-path="src/app.js"] .h5-editor-search-replace-file').click();
+  await page.locator('#h5-confirm button', { hasText: 'Replace' }).click();
+  await page.locator('#h5-confirm button', { hasText: 'Save' }).last().click();
+  await until(() => /\/\/ label/.test(files.get('src/app.js')), 'saved, then replaced');
+  assert.equal(files.get('src/demo/Greeter.java'), before.get('src/demo/Greeter.java'));
+
+  // Changes and a diff.
+  await panelTab(page, 'changes').click();
+  await page.locator('#h5-editor-branch', { hasText: 'main' }).waitFor(WAIT);
+  await until(async () => (await page.locator('.h5-editor-change').count()) === 4, 'the changed files');
+  assert.deepEqual(await page.locator('.h5-editor-change').evaluateAll(nodes => nodes.map(node => `${node.dataset.status} ${node.dataset.path}`)),
+    ['untracked fresh.md', 'deleted gone.txt', 'modified src/app.js', 'modified src/demo/Greeter.java']);
+  await page.locator('.h5-editor-change[data-path="src/demo/Greeter.java"]').click();
+  await page.locator('#h5-editor-diff .cm-mergeView').waitFor(WAIT);
+  await page.waitForFunction(() => document.querySelectorAll('#h5-editor-diff .cm-line span').length > 3, null, WAIT);
+  assert.match(await page.locator('#h5-editor-diff .cm-mergeView').textContent(), /Hi .*Hello /s);
+  await shot(page, 'computer-changes-diff.png');
+  await page.keyboard.press('Escape');
+  await page.locator('#h5-editor-diff').waitFor({ state: 'detached', ...WAIT });
+  assert.equal(await page.locator('#h5-editor-page .h5-layer').count(), 1, 'Escape closed the diff, not the app');
+  await page.locator('.h5-editor-change[data-path="gone.txt"]').click();
+  await page.locator('#h5-editor-diff', { hasText: 'Deleted' }).waitFor(WAIT);
+  assert.equal(await page.locator('#h5-editor-diff-open').count(), 0);
+  await page.locator('.h5-editor-change[data-path="fresh.md"]').click();
+  await page.locator('#h5-editor-diff-open').click();
+  await shown(page, 'fresh.md');
+
+  // Go to Definition: the menu, F12, Mod+click; Back returns.
+  await page.keyboard.press(`${mod}+p`);
+  await page.locator('#h5-editor-quick-input').fill('Main.java');
+  await page.locator('#h5-editor-quick-list [data-path="src/demo/Main.java"]').click();
+  await shown(page, 'src/demo/Main.java');
+  await page.locator('#h5-editor-definition').waitFor(WAIT);
+  const call = page.locator('#h5-editor-text .cm-line', { hasText: 'greeter.greet()' });
+  await call.getByText('greet', { exact: true }).click().catch(() => call.click());
+  await shot(page, 'computer-java-before.png');
+  await page.keyboard.press('F12');
+  await shown(page, 'src/demo/Greeter.java');
+  await until(async () => (await selected(page)) === '5', 'the name is selected');
+  assert.equal(world.asked[0].path, 'src/demo/Main.java');
+  assert.equal(world.asked[0].line, 6);
+  await shot(page, 'computer-java-jump.png');
+  await page.locator('#h5-editor-back').click();
+  await shown(page, 'src/demo/Main.java');
+  await page.locator('#h5-editor-position', { hasText: 'Ln 6' }).waitFor(WAIT);
+  await page.locator('#h5-editor-text .cm-line', { hasText: 'new Greeter' }).click({ modifiers: [mod] });
+  await shown(page, 'src/demo/Greeter.java');
+  assert.equal(world.asked[1].line, 5);
+  // Several definitions are offered; none is said.
+  world.definitions = [world.definitions[0], { path: 'src/demo/Main.java', line: 3, column: 14, end_column: 18, kind: 'class', name: 'Main' }];
+  await page.keyboard.press('Alt+ArrowLeft');
+  await shown(page, 'src/demo/Main.java');
+  await page.locator('#h5-editor-definition').click();
+  await page.locator('#h5-editor-definitions [data-line="3"]').click();
+  await page.locator('#h5-editor-position', { hasText: 'Ln 3' }).waitFor(WAIT);
+  world.definitions = [];
+  await page.locator('#h5-editor-more').click();
+  await page.locator('#h5-editor-more-menu [data-action="definition"]').click();
+  await page.getByText('No definition found in the sources of this folder').waitFor(WAIT);
+  assert.deepEqual(errors, []);
+  await context.close();
+}
+
+async function panelsPhone(browser) {
+  const world = panelWorld();
+  const { context, page, errors } = await openPage(browser, world, { phone: true });
+  await showSession(page, 'Sample', true);
+  await page.locator('#h5-bnav-apps').tap();
+  await page.locator('.h5-all-apps-tile[data-id="editor"] button').first().tap();
+  await page.locator('#h5-editor-empty').waitFor(WAIT);
+  const menu = async action => {
+    await page.locator('#h5-editor-more').tap();
+    await page.locator(`#h5-editor-more-menu [data-action="${action}"]`).tap();
+  };
+  await menu('search-files');
+  await page.locator('#h5-editor-drawer #h5-editor-search-input').fill('name');
+  await page.locator('#h5-editor-search-replace-toggle').tap();
+  await page.locator('#h5-editor-search-replace').fill('label');
+  await page.locator('.h5-editor-search-match ins').first().waitFor(WAIT);
+  await shot(page, 'phone-search.png');
+  await page.locator('#h5-editor-search-replace-all:not([disabled])').tap();
+  await page.locator('#h5-confirm').waitFor(WAIT);
+  await shot(page, 'phone-replace-confirm.png');
+  await page.locator('#h5-confirm button', { hasText: 'Cancel' }).tap();
+  await page.locator('#h5-confirm').waitFor({ state: 'hidden', ...WAIT });
+  await page.locator('.h5-editor-search-file[data-path="src/demo/Greeter.java"] .h5-editor-search-match').first().tap();
+  await shown(page, 'src/demo/Greeter.java');
+  await page.locator('#h5-editor-drawer').waitFor({ state: 'detached', ...WAIT });
+
+  await menu('changes');
+  await page.locator('#h5-editor-drawer .h5-editor-change').first().waitFor(WAIT);
+  await shot(page, 'phone-changes.png');
+  await page.locator('.h5-editor-change[data-path="src/demo/Greeter.java"]').tap();
+  await page.locator('#h5-editor-diff .cm-deletedChunk').waitFor(WAIT);
+  await shot(page, 'phone-diff.png');
+  await page.locator('#h5-editor-diff-close').tap();
+
+  await page.locator('#h5-editor-drawer-button').tap();
+  await panelTab(page, 'files').tap();
+  // The tree may have opened the folders of the active file by itself.
+  await row(page, 'src').waitFor(WAIT);
+  await new Promise(resolve => setTimeout(resolve, 500));
+  if (!await row(page, 'src/demo').isVisible()) await row(page, 'src').tap();
+  if (!await row(page, 'src/demo/Main.java').isVisible()) await row(page, 'src/demo').tap();
+  await row(page, 'src/demo/Main.java').tap();
+  await shown(page, 'src/demo/Main.java');
+  await page.locator('#h5-editor-text .cm-line', { hasText: 'greeter.greet()' }).tap();
+  await shot(page, 'phone-java-before.png');
+  await page.locator('#h5-editor-definition').tap();
+  await shown(page, 'src/demo/Greeter.java');
+  await page.waitForFunction(() => /Ln 10/.test(document.getElementById('h5-editor-position')?.textContent), null, WAIT);
+  await shot(page, 'phone-java-jump.png');
+  await page.locator('#h5-editor-back').tap();
+  await shown(page, 'src/demo/Main.java');
+  assert.deepEqual(errors, []);
+  await context.close();
+}
+
 (async () => {
   const browser = await chromium.launch({ headless: true, ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
   try {
     const only = process.env.EDITOR_PART;
-    for (const [name, run] of [['computer', computer], ['phone', phone], ['chinese', chinese]]) {
+    for (const [name, run] of [['computer', computer], ['phone', phone], ['chinese', chinese], ['panels', panels], ['panels-phone', panelsPhone]]) {
       if (only && only !== name) continue;
       await run(browser);
       console.log(`ok ${name}`);

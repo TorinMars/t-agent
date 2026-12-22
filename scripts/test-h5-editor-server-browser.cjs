@@ -1,8 +1,8 @@
 // The Editor app against the REAL server (its own data folder, homes and port) and a temporary working directory: open, edit and save; the conflict dialog
 // after the test changed the file on disk; a reload of a clean file; new file and rename; and, on a server that has the editor's routes (stat, names,
-// trash), quick open and delete with Undo. A server without them is checked on focus, by reading ("Changes on disk" in docs/design/file-editor.md).
+// trash), quick open and delete with Undo; search and replace in the folder, the changes panel with its diff against a real commit, and Java Go to Definition. A server without them is checked on focus, by reading ("Changes on disk" in docs/design/file-editor.md).
 const assert = require('node:assert/strict');
-const { spawn } = require('node:child_process');
+const { spawn, execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -53,6 +53,13 @@ async function main() {
   fs.mkdirSync(path.join(work, 'src'), { recursive: true });
   fs.writeFileSync(path.join(work, 'src', 'main.py'), 'print("one")\r\nprint("two")\r\n');
   const read = name => fs.readFileSync(path.join(work, name), 'utf8');
+  fs.mkdirSync(path.join(work, 'demo'));
+  fs.writeFileSync(path.join(work, 'demo', 'Greeter.java'), 'package demo;\n\npublic class Greeter {\n    public String greet() {\n        return "Hi";\n    }\n}\n');
+  fs.writeFileSync(path.join(work, 'demo', 'Main.java'), 'package demo;\n\npublic class Main {\n    void run() {\n        new Greeter().greet();\n    }\n}\n');
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args], { cwd: work, env: { PATH: process.env.PATH, HOME: temp, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' }, stdio: 'pipe' });
+  git('init', '-q', '-b', 'main');
+  git('add', '.');
+  git('commit', '-q', '-m', 'start');
   let server;
   let browser;
   try {
@@ -135,9 +142,40 @@ async function main() {
       await until(() => !fs.existsSync(path.join(work, 'notes.md')), 'deleted to the trash');
       await page.getByRole('button', { name: 'Undo' }).last().click();
       await until(() => fs.existsSync(path.join(work, 'notes.md')), 'restored');
+
+      // Search and replace in one file, undone.
+      await page.keyboard.press(`${mod}+Shift+h`);
+      await page.locator('#h5-editor-search-input').fill('Hi');
+      await page.locator('#h5-editor-search-case').click();
+      await page.locator('#h5-editor-search-replace').fill('Hello');
+      const original = read('demo/Greeter.java');
+      await page.locator('.h5-editor-search-file[data-path="demo/Greeter.java"] .h5-editor-search-replace-file:not([disabled])').click();
+      await page.locator('#h5-confirm button', { hasText: 'Replace' }).click();
+      await until(() => read('demo/Greeter.java') === original.replace('"Hi"', '"Hello"'), 'replaced');
+      // The changes against the commit, and the diff.
+      await page.locator('.h5-editor [data-panel="changes"]').click();
+      await page.locator('#h5-editor-branch', { hasText: 'main' }).waitFor(WAIT);
+      await page.locator('.h5-editor-change[data-path="demo/Greeter.java"][data-status="modified"]').click();
+      await page.locator('#h5-editor-diff .cm-mergeView').waitFor(WAIT);
+      assert.match(await page.locator('#h5-editor-diff .cm-mergeView').textContent(), /"Hi".*"Hello"/s);
+      await page.locator('#h5-editor-diff-close').click();
+      await page.getByRole('button', { name: 'Undo' }).last().click();
+      await until(() => read('demo/Greeter.java') === original, 'undone');
+      await page.locator('.h5-editor-change[data-path="demo/Greeter.java"]').waitFor({ state: 'detached', ...WAIT });
+      // Go to Definition into another file of the folder, and back.
+      await page.keyboard.press(`${mod}+p`);
+      await page.locator('#h5-editor-quick-input').fill('Main.java');
+      await page.locator('#h5-editor-quick-list [data-path="demo/Main.java"]').click();
+      await shown('demo/Main.java');
+      await page.locator('#h5-editor-text .cm-line', { hasText: 'greet()' }).getByText('greet', { exact: true }).click();
+      await page.keyboard.press('F12');
+      await shown('demo/Greeter.java');
+      await page.locator('#h5-editor-position', { hasText: 'Ln 4' }).waitFor(WAIT);
+      await page.locator('#h5-editor-back').click();
+      await shown('demo/Main.java');
     }
     assert.deepEqual(errors, []);
-    console.log(`ok real server (${newRoutes ? 'with' : 'without'} stat, names and trash)`);
+    console.log(`ok real server (${newRoutes ? 'with' : 'without'} the editor's routes)`);
   } finally {
     if (browser) await browser.close();
     if (server) server.child.kill('SIGKILL');

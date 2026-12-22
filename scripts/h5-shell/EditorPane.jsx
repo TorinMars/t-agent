@@ -10,10 +10,10 @@ import { editorLanguageOf } from './file-kinds.mjs';
 export const applyTo = (doc, spec) => { if (doc.view) doc.view.dispatch(spec); else if (doc.state) doc.state = doc.state.update(spec).state; };
 
 // Puts the cursor at a place (lines and columns count from 1) and scrolls it to the middle.
-export function revealPlace(view, { line, column }) {
+export function revealPlace(view, { line, column, length = 0 }) {
   const target = view.state.doc.line(Math.min(Math.max(1, line || 1), view.state.doc.lines));
   const at = Math.min(target.to, target.from + Math.max(0, (column || 1) - 1));
-  view.dispatch({ selection: { anchor: at }, effects: EditorView.scrollIntoView(at, { y: 'center' }) });
+  view.dispatch({ selection: { anchor: at, head: Math.min(target.to, at + Math.max(0, length)) }, effects: EditorView.scrollIntoView(at, { y: 'center' }) });
 }
 
 async function setLanguage(doc, ws, editor) {

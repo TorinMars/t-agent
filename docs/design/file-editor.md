@@ -25,10 +25,10 @@ the session header's More menu, beside "Open in VS Code".
 ## Layouts
 
 **Computer** (inside the shared panel): a side bar (260px, 200 to 480 by dragging its edge or the arrow keys on it, hidden with its button or Mod+B) with
-the Files panel; the tab strip; the editor; the status bar (line and column, selection length, language, LF or CRLF, indentation, word wrap, "Read only"
+the panels Files, Search and Changes; the tab strip; the editor; the status bar (line and column, selection length, language, LF or CRLF, indentation, word wrap, "Read only"
 or the save state).
 
-**Phone:** one file at a time. The title row has the drawer button (Files), the file name (tap: the list of open files), Save and More. With the on-screen
+**Phone:** one file at a time. The title row has the drawer button (the same three panels), the file name (tap: the list of open files), Save and More. With the on-screen
 keyboard up the layer ends above it (`--h5-height`), and a row above the keyboard has Tab, Undo, Redo, Find and common brackets.
 
 ## Editing
@@ -49,6 +49,8 @@ server's: a save keeps the style of the file's first line end. A file with mixed
 | Mod+G or Ctrl+G | Go to line |
 | Mod+B | Side bar |
 | Mod+/ | Toggle comment |
+| Mod+Shift+F, Mod+Shift+H | Search in files, and with the replace field |
+| F12, Mod+click | Go to definition (Java) |
 | Alt+Left / Alt+Right (also Ctrl+- and Ctrl+Shift+- on a Mac) | Back and forward |
 | F2, Delete (Mod+Backspace on a Mac) | Rename and delete in the tree |
 
@@ -95,23 +97,62 @@ rename or move (unsaved text kept) and a delete. Pictures, PDF, audio and video 
 Mod+P: files of `GET <files>/names?q=`, recently opened first for an empty query; arrows and Enter; `name:line:column` goes to the place. An engine without
 `files:names` gets the open files and the folders already listed, with a note.
 
+## Search and replace
+
+The Search panel searches the whole folder with `GET <files>/search`: match case, whole word, regular expression, and include and exclude patterns behind
+the "…" button. It searches a moment after typing (at once on Enter); Mod+Shift+F (or "Search in files" in More) takes the selected text. The results are
+dense rows grouped by file with their count, a file folds, and choosing a match opens a preview tab with the match selected. The fields and results stay
+while the page is open, per task.
+
+With the replace field shown each match previews the change. **Replace in this file** and **Replace all** ask first; unsaved text in a file to be changed
+is saved or given up first (Save, Don't save, Cancel). The page reads each file, replaces and saves it against the revision it read
+(`editor-search.mjs`, the same line by line matching as the server, so it changes what was shown), then reads open files again. A file that could not be
+written is named. A capsule offers **Undo**, which writes the earlier text back to every file that has not changed since. In a regular expression `$1`,
+`$<name>`, `$&` and `$$` work in the replacement; a plain search takes the replacement as typed. When the search stopped early (a limit of the server) the
+panel says so and only the listed files are changed. Without write permission there is no replace.
+
+## The changes panel
+
+The Changes panel lists `GET <files>/git/status`: the branch, then one row per file with its letter (M, A, D, R, U untracked, C conflicted). The number of
+changed files is on the panel's tab. It is read when the Editor is shown, on focus, after the Editor wrote to the folder (a save, a file operation, a
+replace, a reload from disk), every 15 seconds while the Editor is shown, and with its Reload button. A folder that is not in a repository, no changes, no
+git on the machine and a shortened list each say so.
+
+Choosing a file shows its **diff** against `HEAD` in the compare view, read only and coloured by language: side by side on a computer, one column on a
+phone. The right side is the open text when the file is open (the title says "with unsaved changes"), else the file on disk. A renamed file is compared
+with its old path, a new one with nothing, a deleted one shows what `HEAD` holds. Binary and too large files say so. **Open file** opens it. Nothing is
+staged, committed or discarded.
+
+## Go to Definition
+
+For `.java` files: F12 or Mod+click on a computer, **Definition** in the status bar on any device, or "Go to definition" in More. The request sends the
+cursor's line and column, and the text when it has unsaved changes. One answer jumps there with the name selected; several are offered in a dialog; none
+shows a message. **Back** (the arrow in the status bar, More, Alt+Left) returns to where the jump started. The server searches the sources in the task's
+folder only, never the packages a build tool brings in (the owner's decision).
+
 ## Capabilities
 
 The routes, their limits and the capability names are in [file-editor-api.md](file-editor-api.md).
 
-The local engine has everything; a linked engine what its `/info` lists (`files:stat`, `files:names`, `files:trash`). One empty `stat` tells a server that
-does not have the routes yet, and then all three are off. The server routes are described with the file API.
+The local engine has everything; a linked engine what its `/info` lists (`files:stat`, `files:names`, `files:trash`, `files:search`, `files:git`,
+`files:java-definition`). One empty `stat` tells a server that does not have the routes yet, and then all of them are off. A panel an engine cannot serve
+says "This engine is older and cannot do this". The server routes are described with the file API.
 
 ## The extension surface
 
-For the later panels (search, changes, Java definition):
+The Search and Changes panels and Go to Definition are built on it:
 
-- `editor-extensions.mjs` `addPanel({ id, label, icon, Component })`: a side bar tab; one component file, given `{ editor, workspace }`.
+- `editor-extensions.mjs` `addPanel({ id, label, icon, Component, badge })`: a side bar tab; one component file, given `{ editor, workspace }`; `badge(workspace)`
+  is the count on the tab.
 - `addEditorExtension(({ path, language, workspace, editor }) => extensions)`: CodeMirror extensions for a file (a gutter, a keymap, marks).
-- `editor.openFile(path, { line, column, preview, record })`: opens a file at a place and records it for Back and forward.
-- `editor.openDocuments()`: the open documents (`path`, `state`, `revision`); `workspace.isDirty(path)`, `workspace.subscribe(listener)`.
+- `editor.openFile(path, { line, column, length, preview, record })`: opens a file at a place and records it for Back and forward.
+- `editor.openDiff(entry)`, `editor.goToDefinition()`.
+- `editor.openDocuments()`: the open documents (`path`, `state`, `revision`); `workspace.isDirty(path)`, `workspace.subscribe(listener)`; `workspace.writes`
+  counts what wrote to the folder.
+
+What the panels keep and compute is in `editor-search.mjs`, `editor-changes.mjs` and `editor-definition.mjs` (no React, tested in Node).
 
 ## Limits
 
-Not built: search across files and replace, the changes panel and a diff with `HEAD`, Java Go to Definition, a terminal inside the editor, a language
-server, split editors, drag and drop upload.
+Not built: staging, committing or discarding, a terminal inside the editor, a language server (Go to Definition is for Java only), split editors, drag and
+drop upload.

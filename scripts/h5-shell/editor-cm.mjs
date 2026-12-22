@@ -26,6 +26,7 @@ const HIGHLIGHT = HighlightStyle.define([
   { tag: tags.link, textDecoration: 'underline' },
 ]);
 
+export const codeHighlight = syntaxHighlighting(HIGHLIGHT);
 export const MONO = 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
 
 export function editorTheme(theme) {
@@ -105,7 +106,7 @@ export function fileExtensions({ doc, text, theme, wrap, readOnly, onIndent }) {
   return [
     lineNumbers(), highlightActiveLineGutter(), highlightSpecialChars(), history(), drawSelection(), dropCursor(),
     EditorState.allowMultipleSelections.of(true), rectangularSelection(), crosshairCursor(), highlightActiveLine(),
-    heavy ? [foldGutter(), indentOnInput(), bracketMatching(), closeBrackets(), autocompletion({ override: [completeAnyWord] }), highlightSelectionMatches(), syntaxHighlighting(HIGHLIGHT)] : [],
+    heavy ? [foldGutter(), indentOnInput(), bracketMatching(), closeBrackets(), autocompletion({ override: [completeAnyWord] }), highlightSelectionMatches(), codeHighlight] : [],
     search({ top: true }),
     keymap.of([
       { key: 'Mod-g', run: gotoLine, preventDefault: true }, { key: 'Ctrl-g', run: gotoLine, preventDefault: true },

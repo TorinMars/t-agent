@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const merge = require('../services/page-state-merge');
 
 const load = name => import(`../scripts/h5-shell/${name}`);
+const NONE = { stat: false, names: false, trash: false, search: false, git: false, java: false };
 const paths = model => model.tabs.map(tab => tab.path);
 
 test('tabs: a preview tab is replaced until it is edited or kept', async () => {
@@ -229,7 +230,7 @@ test('the workspace follows rename and delete, recreates a deleted file on save,
   const old = fakeFiles({ 'a.js': 'one\n' }, { stat: false });
   const older = (await workspaceOn(old)).ws;
   await older.probe();
-  assert.deepEqual(older.caps, { stat: false, names: false, trash: false });
+  assert.deepEqual(older.caps, NONE);
   await older.open('a.js');
   old.write('a.js', 'newer\n');
   await older.check();
@@ -239,8 +240,88 @@ test('the workspace follows rename and delete, recreates a deleted file on save,
   assert.deepEqual(await older.trash('a.js', false), { ask: true });
 
   const remote = (await workspaceOn(fakeFiles({}), { capabilities: ['files:stat'] })).ws;
-  assert.deepEqual(remote.caps, { stat: true, names: false, trash: false });
+  assert.deepEqual(remote.caps, { ...NONE, stat: true });
   // Its `/info` was read again (an upgraded engine): the new capabilities are used.
   remote.retarget({ ...remote.target, capabilities: ['files:stat', 'files:names', 'files:trash'] });
-  assert.deepEqual(remote.caps, { stat: true, names: true, trash: true });
+  assert.deepEqual(remote.caps, { ...NONE, stat: true, names: true, trash: true });
+});
+
+test('replace in the folder changes exactly what the search matches, and undo puts it back', async () => {
+  const { replaceText, replaceInFiles, undoReplace, matchParts, previewReplacement, groupMatches, searchUrl } = await load('editor-search.mjs');
+  const server = require('../services/file-search');
+  const text = 'const Name = name; // named\n\u4e2d name \ud83d\ude00name\n';
+  const queries = [
+    { q: 'name', regex: false, matchCase: false, word: false }, { q: 'name', regex: false, matchCase: true, word: true },
+    { q: '(na)(me)', regex: true, matchCase: false, word: false }, { q: 'x*', regex: true, matchCase: false, word: false },
+    { q: '^\\w+', regex: true, matchCase: false, word: false }, { q: 'a.b(', regex: false, matchCase: false, word: false },
+  ];
+  for (const query of queries) {
+    const found = [...server.matchLines(text, server.compile(query))];
+    assert.equal(replaceText(text, query, 'Z').count, found.length, query.q);
+  }
+  assert.equal(replaceText('a name', { q: '(na)(me)', regex: true }, '$2$1-$&-$$').content, 'a mena-name-$');
+  assert.equal(replaceText('a name', { q: 'name', regex: false }, '$1').content, 'a $1', 'a plain search takes the replacement as it is');
+  assert.equal(replaceText('a\n\nb\n', { q: 'zz' }, 'y').content, 'a\n\nb\n');
+  const long = `${'x'.repeat(600)} needle tail`;
+  const [match] = server.matchLines(long, server.compile({ q: 'needle' }));
+  assert.equal(matchParts(match).hit, 'needle');
+  assert.equal(previewReplacement(match, { q: '(nee)dle', regex: true }, '$1d'), 'need');
+  assert.deepEqual(groupMatches([{ path: 'a', line: 1 }, { path: 'b', line: 1 }, { path: 'a', line: 2 }]).map(group => [group.path, group.matches.length]), [['a', 2], ['b', 1]]);
+  assert.match(searchUrl('/f', { q: 'a&b', regex: true, matchCase: false, word: false, include: 'src/**', exclude: '' }), /^\/f\/search\?q=a%26b&regex=1&case=0&word=0&limit=2000&include=src/);
+
+  const files = fakeFiles({ 'a.js': 'one two\n', 'b.js': 'two two\n', 'c.js': 'none\n' });
+  const { ws } = await workspaceOn(files);
+  await ws.open('a.js');
+  const writes = ws.writes;
+  const result = await replaceInFiles(ws, files.api, ['a.js', 'b.js', 'c.js', 'gone.js'], { q: 'two' }, '2');
+  assert.equal(result.count, 3);
+  assert.deepEqual(result.done.map(item => item.path), ['a.js', 'b.js']);
+  assert.deepEqual(result.failed.map(item => item.path), ['gone.js']);
+  assert.equal(files.files.get('b.js').content, '2 2\n');
+  assert.equal(ws.doc('a.js').state.doc.toString(), 'one 2\n', 'the open file is read again');
+  assert.ok(ws.writes > writes);
+  files.write('b.js', 'changed by someone\n');
+  assert.deepEqual(await undoReplace(ws, files.api, result.done), ['b.js'], 'a file that changed since is left alone');
+  assert.equal(files.files.get('a.js').content, 'one two\n');
+  assert.equal(files.files.get('b.js').content, 'changed by someone\n');
+});
+
+test('the changes of the folder and the two sides of a diff', async () => {
+  const { loadChanges, changeCount, diffSides } = await load('editor-changes.mjs');
+  const server = fakeFiles({ 'a.js': 'new\n', 'u.js': 'fresh\n' });
+  const api = async (method, url, body) => {
+    if (url.endsWith('/git/status')) return { repo: true, branch: 'main', files: [{ path: 'a.js', status: 'modified' }, { path: 'u.js', status: 'untracked' }], truncated: true };
+    if (url.includes('/git/base')) return { path: 'a.js', exists: true, content: 'old\n', binary: false, too_large: false };
+    return server.api(method, url, body);
+  };
+  const { ws } = await workspaceOn({ api }, { capabilities: ['files:git'] });
+  assert.equal(changeCount(ws), '');
+  await Promise.all([loadChanges(ws, api), loadChanges(ws, api)]);
+  assert.equal(changeCount(ws), '2+');
+  assert.deepEqual(await diffSides(ws, api, { path: 'a.js', status: 'modified' }), { original: 'old\n', modified: 'new\n', unsaved: false });
+  assert.deepEqual(await diffSides(ws, api, { path: 'u.js', status: 'untracked' }), { original: '', modified: 'fresh\n', unsaved: false });
+  assert.deepEqual(await diffSides(ws, api, { path: 'gone.js', status: 'deleted' }), { original: 'old\n', modified: '', unsaved: false });
+  await ws.open('a.js');
+  type(ws, 'a.js', 'typed');
+  assert.deepEqual(await diffSides(ws, api, { path: 'a.js', status: 'modified' }), { original: 'old\n', modified: 'new\ntyped', unsaved: true });
+  // An engine that says it has git and has not the route: the panel says it cannot.
+  const missing = async () => { throw Object.assign(new Error('Request failed'), { status: 404 }); };
+  await loadChanges(ws, missing);
+  assert.equal(ws.caps.git, false);
+});
+
+test('Go to Definition sends the cursor, and the unsaved text only when there is some', async () => {
+  const { findDefinition, cursorPlace } = await load('editor-definition.mjs');
+  const server = fakeFiles({ 'A.java': 'class A {\n  int x;\n}\n' });
+  const { ws } = await workspaceOn(server);
+  await ws.open('A.java');
+  const sent = [];
+  const api = async (method, url, body) => { sent.push([method, url, body]); return { definitions: [] }; };
+  const at = ws.doc('A.java').state.update({ selection: { anchor: 16 } }).state;
+  assert.deepEqual(cursorPlace(at), { line: 2, column: 7 });
+  await findDefinition(ws, api, { path: 'A.java', state: at });
+  assert.deepEqual(sent.pop(), ['POST', '/base/definition', { path: 'A.java', line: 2, column: 7 }]);
+  type(ws, 'A.java', '// x');
+  await findDefinition(ws, api, { path: 'A.java', state: ws.doc('A.java').state });
+  assert.match(sent.pop()[2].content, /\/\/ x$/);
 });

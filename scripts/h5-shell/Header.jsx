@@ -391,6 +391,12 @@ function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, rememb
             <Box component="span" aria-hidden="true" data-on={handle.fade || undefined} sx={SWITCH} />
           </MenuItem>
         ) : null}
+        {remember ? (
+          <MenuItem id="h5-header-editor" onClick={() => { setOpen(false); ui.actions.openEditor(); }} sx={{ minHeight: 44 }}>
+            <ListItemIcon><Icon name="edit" size={20} /></ListItemIcon>
+            <ListItemText>{t('Open editor')}</ListItemText>
+          </MenuItem>
+        ) : null}
         {remember && vscode ? (
           <MenuItem id="h5-header-vscode" onClick={() => { setOpen(false); openVscode(ui); }} sx={{ minHeight: 44 }}>
             <ListItemIcon><Icon name="code" size={20} /></ListItemIcon>

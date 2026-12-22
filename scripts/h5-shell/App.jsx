@@ -76,6 +76,7 @@ const OPEN_APPS = [
   { id: 'engine-proxy', keys: ['app', 'wide', 'input'] }, // the switch of this engine's proxy as an app, the same (EngineProxyApp.jsx)
   { id: 'mesh', keys: ['app', 'wide', 'input'] }, // the private network as an app, the same (MeshApp.jsx)
   { id: 'clipboard', keys: ['app', 'wide', 'input'] }, // the shared clipboard as an app, the same (ClipboardApp.jsx)
+  { id: 'editor', keys: ['app', 'wide', 'input', 'editorTarget', 'softKeyboard'] }, // the file editor (EditorApp.jsx)
 ];
 // The mouse handle and ball (MouseBall.jsx): what covers or replaces the terminal.
 const MAP_KEYS = ['app', 'wide'];
@@ -98,6 +99,7 @@ const OPEN = state => ({
   'engine-proxy': isApp(state, 'engine-proxy'),
   mesh: isApp(state, 'mesh'),
   clipboard: isApp(state, 'clipboard'),
+  editor: isApp(state, 'editor'),
   menu: Boolean(state.menu),
   copy: state.copyText !== null,
   files: Boolean(state.files && state.files.open),

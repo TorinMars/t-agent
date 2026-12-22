@@ -347,6 +347,7 @@
       sourceLabel: task && source !== LOCAL ? source.label : '', // the header says which service the shown task is on when it is not this machine
     });
     if (PageState) PageState.setSources(pageSources()); // the shared page state names devices by instance id (public/js/page-state.js)
+    syncEditor();
     syncMindmapSources();
   }
 
@@ -1128,6 +1129,10 @@
   // The Shared clipboard app (scripts/h5-shell/ClipboardApp.jsx): the same, a dialog over the page with no target.
   ui.actions.openClipboard = () => openApp('clipboard');
   ui.actions.closeClipboard = () => closeApp('clipboard');
+  // The Editor app (scripts/h5-shell/EditorApp.jsx): the files of the shown session's folder. `target`: { path, line, column } opens a file (the viewer's Edit button).
+  let editorSeq = 0;
+  ui.actions.openEditor = target => { syncEditor(); openApp('editor', target && target.path ? { ...target, seq: ++editorSeq } : null); };
+  ui.actions.closeEditor = () => closeApp('editor');
   ui.actions.closePrototypes = () => { closeApp('protos'); if (!(ui.get().app && ui.get().app.id === 'protos')) ui.set({ protoViewer: false }); };
   // The open viewer closes itself (Prototypes.jsx replaces this while it is mounted: its state is the component's); the back layer of entry.jsx calls it.
   ui.actions.closePrototypeViewer = () => ui.set({ protoViewer: false });
@@ -5133,7 +5138,9 @@
       const file = await api('GET', `${files}/content?${scope}path=${encodeURIComponent(filePath)}`);
       if (seq !== designSeq) return;
       // imageBase: relative images of a Markdown file are read through the same file API (`…/files/image?path=`, images only, at most 5 MB).
-      ui.set({ design: { ...base, kind, status: 'ready', dir, content: String((file && file.content) || ''), imageBase: `${files}/image?${scope}path=` } });
+      // The viewer's Edit button: a text file of the shown task's own folder.
+      const editable = !terminal && !forTask && from === source && current === task;
+      ui.set({ design: { ...base, kind, status: 'ready', editable, dir, content: String((file && file.content) || ''), imageBase: `${files}/image?${scope}path=` } });
     } catch (error) {
       if (seq !== designSeq) return;
       let code = error.message;
@@ -5265,7 +5272,23 @@
   const filesFor = () => (task
     ? { key: `${source.key}:${task.id}:${taskDir(task)}`, base: `${source.tasksBase}/${task.id}/files`, dir: taskDir(task) }
     : { key: `${source.key}:`, base: null, dir: '' });
+  // What the Editor app edits: the task of the shown session ("What it edits" in docs/design/file-editor.md). `key` names it in the page; `instance` in the shared state.
+  function syncEditor() {
+    let next = null;
+    if (task) {
+      const instance = source.instanceId || null;
+      const dir = task.work_dir || (task.md_path ? task.md_path.replace(/\/[^/]*$/, '') : '');
+      if (source !== LOCAL && !Array.isArray(source.capabilities)) readInfo(source).catch(() => { /* an older or offline Engine: nothing new is used */ });
+      next = {
+        key: `${instance || `~${source.key}`}:${task.id}`, instanceId: instance, taskId: task.id, base: `${source.tasksBase}/${task.id}/files`, dir,
+        engine: source === LOCAL ? source.name || '' : source.label, hidden: hiddenDevices.has(source.key), offline: source.status === 'offline',
+        capabilities: source === LOCAL ? null : source.capabilities || [],
+      };
+    }
+    if (JSON.stringify(next) !== JSON.stringify(ui.get().editorTarget)) ui.set({ editorTarget: next });
+  }
   function syncFiles() {
+    syncEditor();
     const files = ui.get().files;
     if (!files) return;
     const next = filesFor();

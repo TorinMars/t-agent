@@ -98,6 +98,8 @@ export const PARTS = {
   mesh: ['app:mesh', 'all', 'app:mesh'],
   // The Shared clipboard app (ClipboardApp.jsx): the switch of every linked engine, set over the service link; one list in every tab.
   clipboard: ['app:clipboard', 'all', 'app:clipboard'],
+  // The Editor app (EditorSettings.jsx): auto save and word wrap, one choice for every device and engine.
+  editor: ['app:editor', 'shared', 'app:editor'],
   // Plugins and market (PluginMarketGroup.jsx, "The Plugin market" in docs/design/plugin-market.md): the plugins without a screen, installed on every device. The third entry names
   // the page of the plugin a part is drawn in (plugin-catalog.mjs).
   'plugin-market': ['plugins', 'shared'], // the two tabs: what is installed on every device, and every plugin of the market

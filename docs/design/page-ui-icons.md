@@ -170,5 +170,9 @@
 The Learn page's own icons live in `scripts/h5-shell/learn-icons.mjs`, not in `Icons.jsx`: `Icons.jsx` is in the first screen, whose size is capped (`test/page-bundles.test.js`), and only the Learn chunk draws them. The module adds them to `PATHS` when the chunk loads, so `<Icon name>` draws them like any other icon.
 | Terminal on-screen keyboard: letters, digits, symbols, `123`, `ABC`, `#+=`, Space | none | none | text labels (the layer keys are named "Numbers and symbols", "Letters", "More symbols") |
 | Ctrl+C | none | none | text "^C" |
+| Editor app: its navigation item and Open editor / Edit | self-drawn `code` / edit | 4766959 (edit) | `code` in the registry; `edit` 20px in the menu, 22px in the viewer header |
+| Editor: Save, New file, New folder | SaveOutlined / FileAddOutlined / FolderAddOutlined (Ant Design icons 4.6.0) | not looked up | `save` 22px; `newFile`, `newFolder` 18px |
+| Editor: Reload, Collapse all, side bar, drawer, Go to file, More, Close | reload / minus-square / menu-fold and unfold / folder / search / ellipsis / close | as above | `reload`, `minusSquare`, `sidebarFold`, `sidebarUnfold`, `folder`, `search`, `taskMore`, `close` |
+| Editor: Hidden files, common brackets above the keyboard, status items | none | none | text labels |
 
 Every icon-only button has an English `aria-label` and the same `title` (function keys: Escape, Left arrow, Down arrow, Up arrow, Right arrow, Enter, Backspace, Tab, Home, End, Page up, Page down, Insert, Delete, Shift, Send Ctrl+C; the Chinese UI text is in `public/js/i18n-zh-ui.js`). The `data-key`, `data-modifier` and `data-shortcut` attributes did not change. The one-shot Ctrl, Alt and Shift keys still turn blue with `aria-pressed` (the Shift icon takes the blue through `currentColor`).

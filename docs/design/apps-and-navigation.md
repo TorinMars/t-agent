@@ -224,6 +224,10 @@ And: **default `off`** (it downloads a program and opens a connection to a serve
 
 The owner's request (2026-12-22, T-Attention task 460); the design and the three answers are in [shared-clipboard.md](shared-clipboard.md): app `clipboard` (not core), no pinned place by code (`pinnable: true`), its settings on its own page `app:clipboard` (the switch of every device). Default off (it reads the clipboard), tcli group `clip`, test area `clipboard`, data on the server (shared history, a device-scope switch per computer).
 
+### Editor (the gate, answered)
+
+(1) Core or app: **app**. (2) Pinned place: **no** (pinnable). (3) Settings: its own app page (`app:editor`). Platforms: the page; on by default; no `tcli` group (agents edit files themselves). Detail: [file-editor.md](file-editor.md).
+
 ## Usage decides
 
 - An app's page shows use from `usage_time` (this week and 30 days; built in step 9). An app not opened in 30 days is marked "Not opened in 30 days" with a suggestion to turn it off; nothing is turned off by itself (prototype C, `apps-add`; built in step 11, "Built in step 11" below).

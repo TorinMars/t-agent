@@ -298,6 +298,10 @@ Mind maps are saved as one JSON file each in `<data folder>/mindmaps/` (`~/.tage
 
 Agent sessions in T-Agent terminals can work on the maps with `tcli mindmap` (`node "$TA_TCLI" mindmap help`): `list`, `show` (the topic tree with ids), `create` (blank, or from Markdown or outline text), `rename`, `rm --yes`, `export` (Markdown, outline text, OPML, FreeMind, JSON) and `topic add|edit|mv|rm`. It uses the page's own API behind the terminal credential, so a map open in the page shows the change within 10 seconds. See "Mind maps (tcli mindmap)" in `docs/design/tcli.md`.
 
+## Editor
+
+The **Editor** app (in the navigation and the Apps sheet, "Open editor" in the session header's More menu, or Edit in the file viewer) edits the files of the shown session's working directory: a file tree with new, rename, move and delete, tabs, syntax colours, find and replace, quick open (Ctrl or Cmd+P), and a warning with a compare view when a file changed on disk. It works on this machine and on linked engines, on a computer and on a phone. See `docs/design/file-editor.md`.
+
 ## Open in VS Code
 
 A terminal's folder can be opened in VS Code for the browser, served by the machine that has the folder (`code serve-web`) and shown on the T-Agent page under `/vscode/<engine id>/`. The machine needs the VS Code command line tool `code`, version 1.86 or later (`code serve-web --help` must list `--server-base-path`):

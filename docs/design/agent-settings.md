@@ -133,6 +133,8 @@ A write that changes another engine or device through a page route (the shared c
 | `app.mesh.pinned` | normal | shared | Private network pinned |
 | `app.clipboard` | normal | shared | Shared clipboard app |
 | `app.clipboard.pinned` | normal | shared | Shared clipboard pinned |
+| `app.editor` | normal | shared | Editor app |
+| `app.editor.pinned` | normal | shared | Editor pinned |
 | `app.music` | normal | shared | T-Music app |
 | `app.vpn` | normal | shared | VPN app |
 | `app.skip-ads` | normal | shared | Skip ads app |
@@ -150,6 +152,8 @@ A write that changes another engine or device through a page route (the shared c
 | `usage.record-buttons` | normal | shared | Record button use |
 | `usage.record-time` | normal | shared | Record time |
 | `usage.weekly-digest` | normal | shared | Write a weekly digest |
+| `editor.auto-save` | normal | shared | Editor: save automatically |
+| `editor.word-wrap` | normal | shared | Editor: word wrap |
 | `engine-proxy.enabled` | confirm | device | Use the proxy for this engine and its terminals |
 | `private-network.proxy-port` | confirm | device | Private network proxy port |
 | `private-network.routes` | confirm | device | Home networks reachable through this computer |

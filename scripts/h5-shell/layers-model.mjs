@@ -6,7 +6,7 @@
 import { LAYERS, appById } from './apps-registry.mjs';
 
 // The layers, Settings first.
-export const LAYER_ORDER = ['settings', 'protos', 'maps', 'learn'];
+export const LAYER_ORDER = ['settings', 'protos', 'maps', 'learn', 'editor'];
 export const LAYER_IDS = LAYER_ORDER.filter(id => LAYERS.some(entry => entry.id === id));
 
 // The id of the layer that is open (a layer of the registry), or null. `settingsOpen` / `app` are the store's.

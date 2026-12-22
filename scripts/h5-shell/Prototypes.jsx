@@ -43,6 +43,8 @@ import { useScreenSwipe } from './PrototypeSwipe.jsx';
 import { keyStep, neighbourOf, readKey, swipeAllowed, usesArrows } from './prototype-swipe.mjs';
 import { agoText, screensText, tf } from './prototype-words.mjs';
 import { CompareView } from './PrototypeCompare.jsx';
+import { EditBar, EditPanel, ElementActions, useProtoEdit } from './PrototypeEdit.jsx';
+import { markSource } from './prototype-edit-model.mjs';
 import { ComparePicker, VersionsPanel } from './PrototypeVersions.jsx';
 import { useReducedMotion, usePresence } from './motion.mjs';
 import { useListMotion } from './list-motion.mjs';
@@ -115,7 +117,9 @@ function Prototypes({ state, ui, shown, done }) {
   const target = appTarget(state, 'protos');
   useEffect(() => {
     if (!target) return;
-    setView({ id: target.id, screen: target.screen || '' });
+    const show = () => setView({ id: target.id, screen: target.screen || '' });
+    const may = ui.appLeave && ui.appLeave.protos ? ui.appLeave.protos() : true; // unsaved edits of the open one are asked about first
+    if (may === true) show(); else void may.then(ok => { if (ok) show(); });
     clearAppTarget(ui, 'protos');
   }, [target && target.seq]); // eslint-disable-line react-hooks/exhaustive-deps -- once per link
   const closeViewer = useCallback(() => { setView({ id: '', screen: '' }); void list.reload(); }, [list.reload]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -128,7 +132,12 @@ function Prototypes({ state, ui, shown, done }) {
     ui.actions.closePrototypeViewer = () => backOrClose();
     return () => { ui.set({ protoViewer: false }); ui.actions.closePrototypeViewer = () => ui.set({ protoViewer: false }); };
   }, [open, backOrClose]); // eslint-disable-line react-hooks/exhaustive-deps -- ui is one object
-  const closePage = () => ui.actions.closePrototypes();
+  const closePage = () => {
+    // A swipe up has moved the sheet already; when unsaved edits keep it open it goes back to its place.
+    const paper = ui.appLeave && ui.appLeave.protos ? document.querySelector('#h5-protos .h5-layer') : null;
+    if (paper) paper.style.transform = 'none';
+    ui.actions.closePrototypes();
+  };
   const openMadeIn = session => {
     const key = sourceKeyOf(session.instance_id, state.sources);
     if (!key || !ui.actions.openTerminalLink) { ui.notify(t('That session is not available here'), 'warning'); return; }
@@ -232,6 +241,8 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
   const [compare, setCompare] = useState(null); // { a, b, mode }: two versions side by side or under a slider
   const [oldComments, setOldComments] = useState(false); // the comments made on the shown older version, as pins
   const [pinNote, setPinNote] = useState(null); // { comment, anchor }: a read-only pin of an older version that was tapped
+  const [styleSheet, setStyleSheet] = useState(false); // the style sheet of a phone in edit mode
+  const [covered, setCovered] = useState(0); // the part of the stage that sheet lies over
   const oldRef = useRef(null);
   oldRef.current = old;
   const frameRef = useRef(null);
@@ -242,6 +253,11 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
   const stage = useSize(stageRef);
   const flowRef = useRef(flow);
   flowRef.current = flow;
+  const showScreen = useCallback(next => { setDirection('none'); setFlow(current => (current.current === next ? current : { history: [...current.history, current.current], current: next })); }, []);
+  const onSaved = useCallback(saved => { protoRef.current = saved; setProto(saved); setFlow(current => keepFlow(current, saved.screens, saved.start)); }, []);
+  const edit = useProtoEdit({ id, ui, frameRef, screenId: flow.current, onScreen: showScreen, onSaved });
+  const editRef = useRef(edit);
+  editRef.current = edit;
 
   // Reads the prototype; a new version keeps the screen that is shown while it still exists.
   const load = useCallback(async ({ first = false, quiet = false } = {}) => {
@@ -250,7 +266,7 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
       const before = protoRef.current;
       setProto(next);
       setFailed('');
-      if (!oldRef.current) { // an older version that is shown stays: the flow is the one of its screens
+      if (!oldRef.current && !editRef.current.editing) { // an older version that is shown stays: the flow is the one of its screens
         setFlow(current => {
           if (first || !current.current) {
             const wanted = SCREEN_ID.test(startScreen) && next.screens.some(screen => screen.id === startScreen) ? startScreen : next.start || (next.screens[0] && next.screens[0].id) || '';
@@ -260,7 +276,8 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
         });
       }
       if (!first && !quiet && before && next.version !== before.version) {
-        if (oldRef.current) ui.notify(tf('Version {1} is available', next.version), 'info', { action: { label: t('Show'), run: () => showLatest() } });
+        if (editRef.current.editing) ui.notify(tf('Version {1} is available', next.version), 'info'); // the draft stays; saving meets it
+        else if (oldRef.current) ui.notify(tf('Version {1} is available', next.version), 'info', { action: { label: t('Show'), run: () => showLatest() } });
         else ui.notify(tf('Updated to version {1}', next.version), 'info');
       }
     } catch (error) {
@@ -285,13 +302,13 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
   }, [id, load]);
 
   // The screens, the shared css and the device of what is shown: the older version when one is, else the latest.
-  const content = old ? old.snapshot : proto;
+  const content = old ? old.snapshot : edit.editing ? { ...proto, screens: edit.draft.screens, css: edit.draft.base.css } : proto;
   const screens = content ? content.screens : [];
   const screen = screens.find(item => item.id === flow.current) || null;
   const device = deviceChoice || (content ? content.device : 'phone');
   const frame = frameOf(device, rotated);
   const gap = phone ? 8 : 24;
-  const scale = fitScale({ width: stage.width - gap * 2, height: stage.height - gap * 2 }, frame, 1);
+  const scale = fitScale({ width: stage.width - gap * 2, height: stage.height - covered - gap * 2 }, frame, 1);
 
   const go = useCallback(next => {
     const current = flowRef.current;
@@ -310,7 +327,7 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
   }, []);
   // Swipe between screens ("Swipe between screens" in docs/design/prototypes.md): the screens in the order of the chips; a step counts as navigation like a chip.
   // `swipeTo`: a swipe that has moved the frame itself (the arrival is the frame's own motion); `stepBy`: a key (the screen's own slide plays).
-  const swiping = swipeAllowed({ commenting, overview, comparing: Boolean(compare), screens: screens.length, shown: Boolean(screen) });
+  const swiping = swipeAllowed({ commenting: commenting || edit.editing, overview, comparing: Boolean(compare), screens: screens.length, shown: Boolean(screen) });
   const screensRef = useRef(screens);
   screensRef.current = screens;
   const swipeTo = useCallback(next => {
@@ -352,6 +369,7 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
       if (!data || typeof data !== 'object' || typeof data.type !== 'string') return;
       if (data.type === 'tagent-proto-go' && typeof data.screen === 'string') go(data.screen);
       else if (data.type === 'tagent-proto-back') back();
+      else if (data.type.startsWith('tagent-proto-edit-')) editRef.current.handle(data);
       else if (data.type === 'tagent-proto-swipe') { if (stepRef.current.swiping) swipeRef.current.handle(data); } // a drag inside the screen ("Swipe between screens")
       else if (data.type === 'tagent-proto-key') { const delta = readKey(data); if (delta && stepRef.current.swiping) stepRef.current.stepBy(delta); }
       else if (data.type === 'tagent-proto-meta') {
@@ -366,8 +384,8 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
   }, [go, back]);
   const tellMode = useCallback(() => {
     const shown = frameRef.current;
-    if (shown && shown.contentWindow) shown.contentWindow.postMessage({ type: 'tagent-proto-mode', comment: commenting, swipe: swiping }, '*');
-  }, [commenting, swiping]);
+    if (shown && shown.contentWindow) shown.contentWindow.postMessage({ type: 'tagent-proto-mode', comment: commenting, swipe: swiping, edit: edit.editing }, '*');
+  }, [commenting, swiping, edit.editing]);
   useEffect(() => { tellMode(); }, [tellMode]);
 
   // Left and Right on a computer: the previous and the next screen, when no field, slider, menu or dialog uses the key (a key pressed inside the screen is
@@ -386,7 +404,26 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
     return () => window.removeEventListener('keydown', onKey);
   }, [swiping, stepBy]);
 
-  const srcdoc = useMemo(() => (screen && content ? srcdocOf({ html: screen.html, css: content.css }) : ''), [screen && screen.html, content && content.css]); // eslint-disable-line react-hooks/exhaustive-deps
+  // In edit mode the frame is drawn from the draft when its screen is shown (marked for the selection) and then changed by messages, so it keeps its scroll.
+  const srcdoc = useMemo(() => (screen && content ? srcdocOf({ html: edit.editing ? markSource(screen.html) : screen.html, css: content.css }) : ''),
+    [edit.editing ? `${screen && screen.id}:${edit.epoch}` : screen && screen.html, content && content.css]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const startEdit = () => {
+    if (!proto || old || !proto.screens.length) return;
+    setCommenting(false);
+    setPending(null);
+    setSheet(false);
+    setOverview(false);
+    setVersionsOpen(false);
+    setStyleSheet(false);
+    edit.start(proto);
+  };
+  // The style sheet of a phone lies over the lower half of the screen; the stage makes room, so the edited element stays in sight.
+  const sheetUp = phone && edit.editing && styleSheet;
+  useEffect(() => {
+    if (!sheetUp || !stageEl) { setCovered(0); return; }
+    setCovered(Math.max(0, window.innerHeight * 0.5 - (window.innerHeight - stageEl.getBoundingClientRect().bottom)));
+  }, [sheetUp, stageEl, stage.height]);
 
   // ---- Versions and comparison ("Versions and comparison" in docs/design/prototypes.md) ----
   const showLatest = useCallback(() => {
@@ -440,12 +477,16 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
   // Back and Escape take back the compare view, then an older version, before they close the viewer.
   useEffect(() => {
     stepBackRef.current = () => {
+      if (edit.editing) { // Back and Escape: the selection first, then the edit mode (which asks when something is unsaved)
+        if (edit.eid) edit.select(0); else void edit.leave();
+        return true;
+      }
       if (compare) { setCompare(null); return true; }
       if (old) { showLatest(); return true; }
       return false;
     };
     return () => { stepBackRef.current = null; };
-  }, [compare, old, showLatest, stepBackRef]);
+  }, [compare, old, showLatest, stepBackRef, edit.editing, edit.eid, edit.leave, edit.select]);
 
   // ---- Comments ----
   const comments = proto ? proto.comments : [];
@@ -545,7 +586,8 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
 
   return (
     <>
-      <AppBar position="static" color="inherit" elevation={0} sx={{ backgroundImage: overlay(1), borderBottom: 1, borderColor: 'divider', flex: '0 0 auto' }}>
+      {edit.editing ? <EditBar edit={edit} title={title} phone={phone} deviceControls={deviceControls} /> : null}
+      <AppBar position="static" color="inherit" elevation={0} sx={{ backgroundImage: overlay(1), borderBottom: 1, borderColor: 'divider', flex: '0 0 auto', display: edit.editing ? 'none' : undefined }}>
         <Toolbar sx={{ gap: 0.5, minHeight: phone ? 56 : 48, [TOUCH]: { minHeight: 56 }, px: { xs: 1, sm: 2 } }}>
           <IconButton id="h5-proto-back" onClick={onClose} sx={{ ml: -0.5 }} {...named(t('Back'))}><Icon name="back" size={22} /></IconButton>
           <Box sx={{ flex: 1, minWidth: 0, mx: 0.5 }}>
@@ -559,6 +601,7 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
             ) : null}
           </Box>
           {deviceControls}
+          <IconButton id="h5-proto-edit" disabled={Boolean(old) || !screens.length} onClick={startEdit} {...named(t('Edit'))}><Icon name="edit" size={22} /></IconButton>
           <IconButton id="h5-proto-comment" aria-pressed={commenting} disabled={Boolean(old)} onClick={toggleComments} {...named(commenting ? t('Leave comment mode') : t('Comment mode'))}
             sx={theme => ({ color: commenting ? theme.palette.primary.main : 'inherit', bgcolor: commenting ? alpha(theme.palette.primary.main, theme.palette.action.selectedOpacity) : 'transparent' })}>
             <Badge badgeContent={open} max={99} color="error" invisible={!open}><Icon name="comment" size={22} /></Badge>
@@ -605,8 +648,8 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
           {proto && screen && !overview ? (
             <>
               <Box ref={stageRefs} id="h5-proto-stage" data-commenting={commenting ? '' : undefined}
-                sx={{ flex: '1 1 auto', minHeight: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', p: `${gap}px`, position: 'relative', bgcolor: theme => alpha(theme.palette.common.black, 0.2) }}>
-                <ScreenFrame frame={frame} scale={scale} screen={screen} srcdoc={srcdoc} frameRef={frameRef} swipeRef={swipeNode} onLoad={() => { tellMode(); }} direction={direction} meta={meta}
+                data-editing={edit.editing ? '' : undefined} sx={{ flex: '1 1 auto', minHeight: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', p: `${gap}px`, pb: `${gap + covered}px`, position: 'relative', bgcolor: theme => alpha(theme.palette.common.black, 0.2) }}>
+                <ScreenFrame frame={frame} scale={scale} screen={screen} srcdoc={srcdoc} frameRef={frameRef} swipeRef={swipeNode} onLoad={() => { tellMode(); edit.loaded(); }} direction={direction} meta={meta}
                   pins={old ? (oldComments ? comments.filter(comment => comment.screen === screen.id && comment.version === old.n) : []) : commenting ? comments.filter(comment => comment.screen === screen.id) : []}
                   pending={commenting ? pending : null} focus={focus}
                   onPin={(comment, anchor) => { if (old) { setPinNote({ comment, anchor }); return; } setFocus(comment.id); if (phone) setSheet(true); }} />
@@ -615,6 +658,12 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
                     sx={{ position: 'absolute', bottom: 12, left: '50%', transform: 'translateX(-50%)', boxShadow: 3, [TOUCH]: { minHeight: 44 } }}>{open ? tf('Comments ({1} open)', open) : t('Comments')}</Button>
                 ) : null}
               </Box>
+              {edit.editing && phone ? (
+                <Box id="h5-proto-edit-actions" sx={{ flex: '0 0 auto', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, px: 1, borderTop: 1, borderColor: 'divider', bgcolor: 'background.paper', backgroundImage: overlay(1) }}>
+                  <ElementActions edit={edit} />
+                  <Button id="h5-proto-style-open" variant="outlined" size="small" disabled={!edit.about} onClick={() => setStyleSheet(true)} sx={{ flex: '0 0 auto', [TOUCH]: { minHeight: 44 } }}>{t('Style')}</Button>
+                </Box>
+              ) : null}
               <Screens screens={screens} current={flow.current} canBack={flow.history.length > 0} onPick={pick} onBack={back} flow={flowOf(screen, screens)} />
             </>
           ) : null}
@@ -622,6 +671,11 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
         {versionsShown ? (
           <Box id="h5-proto-versions-panel" component="aside" aria-label={t('Versions')} sx={{ flex: `0 0 ${PANEL_WIDTH}px`, width: PANEL_WIDTH, borderLeft: 1, borderColor: 'divider', bgcolor: 'background.paper', backgroundImage: overlay(1), display: 'flex', flexDirection: 'column', minHeight: 0 }}>
             <VersionsPanel id={id} proto={proto} sessions={sessions} shown={old ? old.n : null} onShow={openVersion} onCompareLatest={n => startCompare(n, proto.version)} onCompare={() => setPickOpen(true)} onRestore={restoreVersion} />
+          </Box>
+        ) : null}
+        {edit.editing && !phone ? (
+          <Box id="h5-proto-edit-panel" component="aside" aria-label={t('Style')} sx={{ flex: `0 0 ${PANEL_WIDTH}px`, width: PANEL_WIDTH, borderLeft: 1, borderColor: 'divider', bgcolor: 'background.paper', backgroundImage: overlay(1), display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+            <EditPanel edit={edit} screenName={screen ? screen.name : ''} />
           </Box>
         ) : null}
         {panelShown ? (
@@ -633,6 +687,10 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
       <BottomSheet id="h5-proto-sheet" open={sheetShown} onClose={() => setSheet(false)} sx={{ zIndex: SHEET_Z }} slotProps={{ paper: { sx: { maxHeight: '75%', height: '75%', backgroundImage: overlay(2) } } }}>
         <CommentsPanel proto={proto} screens={screens} focus={focus} onShow={showComment} onReply={replyTo} onStatus={setStatus} onRevise={revise} asking={asking} session={session} onClose={() => setSheet(false)} sheet />
       </BottomSheet>
+      <BottomSheet id="h5-proto-edit-sheet" open={sheetUp} onClose={() => setStyleSheet(false)} sx={{ zIndex: SHEET_Z }} slotProps={{ backdrop: { invisible: true }, paper: { sx: { maxHeight: '50%', height: '50%', backgroundImage: overlay(2) } } }}>
+        <EditPanel edit={edit} screenName={screen ? screen.name : ''} sheet onClose={() => setStyleSheet(false)} />
+      </BottomSheet>
+      {edit.conflictDialog}
       <BottomSheet id="h5-proto-versions-sheet" open={versionsOpen && phone} onClose={() => setVersionsOpen(false)} sx={{ zIndex: SHEET_Z }} slotProps={{ paper: { sx: { maxHeight: '75%', height: '75%', backgroundImage: overlay(2) } } }}>
         <VersionsPanel id={id} proto={proto} sessions={sessions} shown={old ? old.n : null} onShow={openVersion} onCompareLatest={n => { setVersionsOpen(false); startCompare(n, proto.version); }} onCompare={() => setPickOpen(true)} onRestore={n => { setVersionsOpen(false); void restoreVersion(n); }} onClose={() => setVersionsOpen(false)} sheet />
       </BottomSheet>

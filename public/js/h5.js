@@ -1125,7 +1125,7 @@
   // The Private network app (scripts/h5-shell/MeshApp.jsx): the same, a dialog over the page with no target.
   ui.actions.openMesh = () => openApp('mesh');
   ui.actions.closeMesh = () => closeApp('mesh');
-  ui.actions.closePrototypes = () => { closeApp('protos'); ui.set({ protoViewer: false }); };
+  ui.actions.closePrototypes = () => { closeApp('protos'); if (!(ui.get().app && ui.get().app.id === 'protos')) ui.set({ protoViewer: false }); };
   // The open viewer closes itself (Prototypes.jsx replaces this while it is mounted: its state is the component's); the back layer of entry.jsx calls it.
   ui.actions.closePrototypeViewer = () => ui.set({ protoViewer: false });
   // The switch is one choice for every device and engine (GET /api/learn/enabled, written by Settings → Plugin market → English learning). It is read at start, when the tab becomes

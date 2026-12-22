@@ -3,7 +3,7 @@
 // - 390x844 (touch, normal and reduced motion): a swipe inside the sandboxed screen and on the stage beside the frame; the frame follows the finger 1:1; the next and
 //   previous screen, the back step, the rubber band at both ends, a short drag that springs back, a flick, a box that scrolls sideways, a range input and a mostly
 //   vertical drag that keep their own touch, comment mode off, a message from another source ignored, a sheet over the viewer.
-// - 1440x900: Left and Right (also from inside the screen, not in a field), off in comment mode, in a menu and in the overview, the live refresh after steps.
+// - 1440x900: Left and Right (also from inside the screen, not in a field), off in comment mode, in a menu and on the canvas, the live refresh after steps.
 // H5_SHOT_DIR=<dir> saves the screenshots (3x on the phone).
 const { chromium } = require('playwright');
 const fs = require('node:fs');
@@ -396,14 +396,16 @@ async function swipeIn(page, fingersOf, dx, { at = [0.5, 0.85], ready = true, ..
       await page.keyboard.press('ArrowRight');
       await page.waitForTimeout(300);
       assert.equal(await screenName(page), 'Two', 'a menu over the viewer takes the key');
-      await page.locator('#h5-proto-overview').click();
-      await page.locator('#h5-proto-overview-grid').waitFor({ state: 'visible' });
+      await page.keyboard.press('Escape');
+      await page.locator('#h5-proto-more-menu').waitFor({ state: 'hidden' });
+      await page.locator('#h5-proto-canvas').click();
+      await page.locator('#h5-proto-canvas-stage').waitFor({ state: 'visible' });
       await page.locator('body').press('ArrowRight');
       await page.waitForTimeout(300);
-      await page.locator('#h5-proto-more').click();
-      await page.locator('#h5-proto-overview').click();
+      assert.equal(await page.locator('.h5-proto-board-frame[data-active]').getAttribute('data-screen'), 'two', 'the canvas: the keys are off');
+      await page.locator('#h5-proto-canvas').click();
       await page.locator('iframe.h5-proto-screen').waitFor({ state: 'visible' });
-      assert.equal(await screenName(page), 'Two', 'the overview: the keys are off');
+      assert.equal(await screenName(page), 'Two');
       // Live refresh still works after steps: a new version arrives and the screen that is shown stays.
       await api.service.push(id, { screens: SCREENS.map(screen => (screen.id === 'three' ? { ...screen, html: THREE.replace('<h1>Three', '<h1>Three!') } : screen)), css: '', start: 'one', message: 'second' }, { by: ME });
       await noteText(page, 'Updated to version 2');

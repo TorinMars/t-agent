@@ -2,7 +2,7 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
-The person edits and designs a prototype in the viewer itself, in three modes built one after another (all change the viewer): P1 click-to-edit (built), P2 a code editor (built), P3 a drag-and-drop canvas (built). The prototypes themselves, their storage, versions and the sandbox are in [prototypes.md](prototypes.md).
+The person edits and designs a prototype in the viewer itself, in three modes built one after another (all change the viewer): P1 click-to-edit (built), P2 a code editor (built), P3 a drag-and-drop canvas (built). On a computer the screens also lie side by side on [the canvas](#the-canvas). The prototypes themselves, their storage, versions and the sandbox are in [prototypes.md](prototypes.md).
 
 ## The edit model (all three modes)
 
@@ -78,3 +78,26 @@ Save is the push of `tcli proto` and restore: `PUT /api/prototypes/:id` with eve
 | screen | `tagent-proto-edit-move { eid, target, position, x, y, anchor }` | the person dragged the selected element there |
 
 `tagent-proto-mode` has `design: true` in this mode. A tap can reach the screen before the `-place` message does; so in this mode `-selected` of a tap carries its point `at`, and a page that is waiting to place asks `-hit` for that point. The screen stays untrusted: the page accepts a number that names an element of its own source, one of the three sides and clamped coordinates, acts on a drop only while a component waits, and on a move only for the selected element; the source edit is the page's own.
+
+## The canvas
+
+`PrototypeCanvas.jsx` and the pure `prototype-canvas.mjs` (same chunk). One board that shows every screen side by side as device frames, which the person zooms and pans. It is the first of four steps towards an editor that works like a design tool; the next ones are working on the screen directly (resize handles, guides, arrow keys, selecting several), a properties panel, and a layers tree. Auto layout (the normal flow of the page) stays the way elements are placed.
+
+- **Where.** The wide layout with a mouse (`state.wide` and input mode `pointer`). A narrower window and a touch screen keep the single screen view and the Overview. On a computer the canvas takes the place of the Overview: the app bar (and the edit bar) has a Canvas toggle, and the More menu has no Overview entry. A view opens on the single screen; editing opens on the canvas. The choice is not remembered.
+- **Layout.** The screens' order, one row that wraps after 8, gaps of 80px across and 160px down at 100%, the screen's name above each frame (it keeps its size at any zoom), each frame at the device's real CSS size. No stored positions.
+- **Zoom and pan.** One `transform` on the board, 10% to 400%. Ctrl/Cmd + wheel and a trackpad pinch (a wheel with `ctrlKey`; Safari's gesture events) zoom around the pointer, and the browser's page zoom does not move; a wheel or two-finger scroll pans; Space + drag and a middle-button drag pan. Keys, not while a field or the code editor has the focus: `+` / `=` and `-` zoom, Shift+1 fits all, Shift+2 fits the active frame, Shift+0 is 100%. The control at the bottom right has zoom out, the percentage (a menu: Fit all, Fit this screen, 50%, 100%, 200%) and zoom in. Opening fits all (never above 100%), and it stays fitted through a resize until the person moves it. A button or a key eases the move (`motion.mjs`, none with reduced motion); the wheel and a drag do not. Panning cannot push the whole board out of sight.
+- **Frames.** Every rule of "Sandbox" in prototypes.md holds. Frames are pictures (`pointer-events: none` under a button of the page), except the active one while editing. Only frames on or near the stage hold an iframe, at most 24 (`LIVE_LIMIT`); the others are placeholders with the name. Pictures follow the draft 400ms after the last change.
+- **The active frame** is the shown screen (outlined). A click makes a frame active; `data-go` and links do nothing. View mode: a double click or Enter opens the single screen view on it. Edit mode: that frame is live with the edit bridge, the same one the single view uses, so the three modes work as they do there; a click beside the frames takes back the selection. The chips and the screen actions move the active frame, and a frame that is mostly out of sight is brought in. Changing the active screen keeps the draft and its history.
+- **What leaves the canvas first:** comment mode, the version history (and so an older version) and compare. They work in the single screen view as before.
+- **Coordinates.** A screen, the board and the stage are three systems; `screenRectToStage` and `stageToScreen` convert between them (a later step draws handles with them). The Design mode's drop and a tap need no conversion: the drag from the library divides by the drawn size of the frame, and the screen's own events are in its own px.
+
+The live screen keeps its wheel and key events, so the bridge reports them while `canvas: true` is in `tagent-proto-mode`. The page reads them only from the active frame, and takes only finite numbers (held to a range) and the listed words (`readCanvasMessage`).
+
+| From | Message | Meaning |
+|---|---|---|
+| screen | `tagent-proto-canvas-wheel { x, y, dx, dy, zoom }` | Ctrl/Cmd + wheel (`zoom`), or a wheel that nothing in the screen can scroll with |
+| screen | `tagent-proto-canvas-space { down }` | Space pressed or released outside a field: the page takes hold of the stage |
+| screen | `tagent-proto-canvas-key { key }` | `in`, `out`, `fit`, `one`, `real`: a zoom key pressed in the screen |
+| screen | `tagent-proto-canvas-drag { dx, dy }` | a middle-button drag over the screen, in screen (monitor) px |
+
+Not built: resize handles, guides, selecting several, new property fields, a layers tree, lines between screens, stored frame positions, a component dropped on a frame that is not the active one, anything on a phone.

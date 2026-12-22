@@ -406,7 +406,7 @@ export function useProtoEdit({ id, ui, frameRef, screenId, onScreen, onSaved }) 
 }
 
 // The app bar of the edit mode (it takes the place of the viewer's).
-export function EditBar({ edit, title, phone, deviceControls }) {
+export function EditBar({ edit, title, phone, deviceControls, canvasButton = null }) {
   return (
     <AppBar position="static" color="inherit" elevation={0} sx={{ backgroundImage: overlay(1), borderBottom: 1, borderColor: 'divider', flex: '0 0 auto' }}>
       <Toolbar id="h5-proto-edit-bar" sx={{ gap: 0.5, minHeight: phone ? 56 : 48, [TOUCH]: { minHeight: 56 }, px: { xs: 1, sm: 2 } }}>
@@ -425,6 +425,7 @@ export function EditBar({ edit, title, phone, deviceControls }) {
               <ToggleButton id="h5-proto-mode-code" value="code" sx={{ px: 1.5, textTransform: 'none', [TOUCH]: { minHeight: 44 } }}>{t('Code')}</ToggleButton>
             </ToggleButtonGroup>
             {edit.mode !== 'code' ? deviceControls : null}
+            {canvasButton}
           </>
         )}
         <IconButton id="h5-proto-undo" disabled={!edit.draft || !edit.draft.past.length} onClick={() => edit.history('undo')} {...named(t('Undo'))}><Icon name="undo" size={22} /></IconButton>

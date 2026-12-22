@@ -8,7 +8,7 @@ const applyLanguage = lang => { try { window.localStorage.setItem('ta-lang', lan
 applyLanguage(ipcRenderer.sendSync('i18n:language'));
 
 const EVENT_CHANNEL = 'tabs:event';
-const EVENT_NAMES = ['created', 'closed', 'activated', 'title', 'url', 'loading', 'favicon', 'moved', 'flags', 'agent'];
+const EVENT_NAMES = ['created', 'closed', 'activated', 'title', 'url', 'loading', 'favicon', 'moved', 'flags', 'agent', 'security'];
 const COMMAND_CHANNEL = 'page:command';
 const COMMAND_NAMES = ['focusAddress', 'openFind', 'found', 'zoom', 'bookmarksBar', 'bookmarkDeleted', 'windowButtons', 'addressDone'];
 
@@ -122,6 +122,7 @@ contextBridge.exposeInMainWorld('tagentBrowser', Object.freeze({
   // The chrome UI's own state (item 1.4).
   chrome: Object.freeze({
     state: () => ipcRenderer.invoke('chrome:state'),
+    siteSettings: () => ipcRenderer.invoke('chrome:site-settings'), // the site settings of the page in front (the address bar's lock)
     setOverlay: open => ipcRenderer.invoke('chrome:overlay', open === true),
     suggest: query => ipcRenderer.invoke('suggest:query', text(query)),
     suggestEngine: query => ipcRenderer.invoke('suggest:engine', text(query)),

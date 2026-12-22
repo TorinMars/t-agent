@@ -61,9 +61,19 @@ function defaultBrowserPlistKeys() {
   };
 }
 
+// The sentences macOS shows when it asks the person to let this app use a device (only after the person allowed a site, site-host.js).
+function devicePlistKeys() {
+  return {
+    NSCameraUsageDescription: 'A website you allowed wants to use the camera.',
+    NSMicrophoneUsageDescription: 'A website you allowed wants to use the microphone.',
+    NSLocationUsageDescription: 'A website you allowed wants to know your location.',
+    NSLocationWhenInUseUsageDescription: 'A website you allowed wants to know your location.',
+  };
+}
+
 // The Info.plist keys added to what packager writes (identity, version and category come from packager's own options).
 function extraInfo() {
-  return { LSApplicationCategoryType: CATEGORY, ...defaultBrowserPlistKeys() };
+  return { LSApplicationCategoryType: CATEGORY, ...devicePlistKeys(), ...defaultBrowserPlistKeys() };
 }
 
 // Item 2.2: the bridge commands load the shared modules of lib/browser-shared (ES modules, outside apps/browser). The packager copies only the
@@ -359,4 +369,4 @@ async function main(argv = process.argv.slice(2), { env = process.env, log = mes
 
 if (require.main === module) main().then(code => { process.exitCode = code; });
 
-module.exports = { buildApp, installApp, main, parseArgs, chooseSigning, extraInfo, defaultBrowserPlistKeys, BuildError, buildHelper, ARCHS, BUNDLE_ID, APP_NAME, CATEGORY, IGNORE, SELF_TEST_OK, HELPER_NAME };
+module.exports = { buildApp, installApp, main, parseArgs, chooseSigning, extraInfo, devicePlistKeys, defaultBrowserPlistKeys, BuildError, buildHelper, ARCHS, BUNDLE_ID, APP_NAME, CATEGORY, IGNORE, SELF_TEST_OK, HELPER_NAME };

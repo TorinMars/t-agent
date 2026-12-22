@@ -62,18 +62,37 @@ app.whenReady().then(async () => {
   const userData = app.getPath('userData');
   denyPermissions(session.defaultSession);
   const profile = session.fromPartition(PROFILE_PARTITION);
-  // Web pages get no permission. The pages of an installed extension get the clipboard permissions their manifest asks for (permissions.js).
+  // A web page is asked about or refused by the site host below (site-host.js); the pages of an installed extension get the clipboard permissions
+  // their manifest asks for (permissions.js).
   let extensionHost = null;
-  createPermissionPolicy({ permissionsOf: id => (extensionHost ? extensionHost.manifestPermissions(id) : null) }).install(profile);
+  let siteHost = null;
+  let bridgeRef = null;
+  createPermissionPolicy({
+    permissionsOf: id => (extensionHost ? extensionHost.manifestPermissions(id) : null),
+    web: {
+      request: (contents, permission, callback, details) => { if (siteHost) siteHost.request(contents, permission, callback, details); else callback(false); },
+      check: (...args) => Boolean(siteHost) && siteHost.check(...args),
+    },
+  }).install(profile);
   // One settings object for the whole run: what the Settings page changes counts at once in every window.
   const settings = loadSettings({ fs: require('node:fs'), dir: userData });
   const browser = createBrowser({ session: profile, userDataDir: userData, headless, searchUrl: () => searchTemplate(settings.search) });
   browser.registerIpc();
+  siteHost = require('./site-host').createSiteHost({
+    electron: require('electron'), session: profile, browser, userData, headless,
+    agent: {
+      state: contents => (bridgeRef ? bridgeRef.agentState(contents) : { held: false, covered: false }),
+      note: (contents, sentence) => { if (bridgeRef) bridgeRef.agentNote(contents, sentence); },
+    },
+    text: sentence => i18n.t(sentence),
+  });
+  siteHost.registerIpc();
   // Chrome extension support (item E.1): off unless the setting says so; the list of installed extensions lives in the app's own folder.
+  const extensionStore = new ExtensionStore({ fs: require('node:fs'), file: path.join(userData, LIST_FILE), root: path.join(app.getPath('sessionData'), 'Extensions') });
   extensionHost = createExtensionHost({
     session: profile,
     browser,
-    store: new ExtensionStore({ fs: require('node:fs'), file: path.join(userData, LIST_FILE), root: path.join(app.getPath('sessionData'), 'Extensions') }),
+    store: extensionStore,
     settings,
     saveSettings: next => saveSettings({ fs: require('node:fs'), dir: userData }, next),
     headless,
@@ -99,9 +118,11 @@ app.whenReady().then(async () => {
       zoomChanged: () => { if (zoom) require('./page-actions').applyZoom({ zoom, shells: browser.allShells }); },
     },
     saveSettings: next => saveSettings({ fs: require('node:fs'), dir: userData }, next),
+    extensionIds: () => extensionStore.list().map(entry => entry.id),
   });
   // Item 2.2: the bridge to the T-Agent engine (agent sessions drive this browser) and its small pairing window; off in a test run.
   bridge = createBridgeHost({ electron: require('electron'), browser, userData, headless, version: app.getVersion(), session: profile, bookmarks: data.stores.bookmarks });
+  bridgeRef = bridge; // the site host asks which tabs a session holds
   data.onBookmarksChange(() => bridge.bookmarksChanged()); // item E.2: the change goes to the engine
   // The right click menus of pages, tabs and the bookmarks bar (context-menu.js, tab-menus.js, bookmark-menus.js). No menu for a tab an agent session holds.
   const popup = createPopup({ electron: require('electron'), headless });
@@ -118,7 +139,7 @@ app.whenReady().then(async () => {
     current: () => windowFacade(browser.frontWindow()),
     zoom,
     openWindow: () => browser.openWindow({}),
-    handlers: { makeDefaultBrowser: () => { makeDefault(); }, newWindow: () => { browser.openWindow({}); }, reopenClosed: () => { browser.reopenClosed(); }, openExtensions: () => { extensionHost.openManager(); }, toggleBookmarksBar: () => { browser.toggleBookmarksBar(); }, ...bridge.menuHandlers, ...data.menuHandlers, ...tabMenuHandlers({ browser, actions: tabActions, pages: pageMenu }) },
+    handlers: { makeDefaultBrowser: () => { makeDefault(); }, newWindow: () => { browser.openWindow({}); }, reopenClosed: () => { browser.reopenClosed(); }, openExtensions: () => { extensionHost.openManager(); }, toggleBookmarksBar: () => { browser.toggleBookmarksBar(); }, ...bridge.menuHandlers, ...data.menuHandlers, ...tabMenuHandlers({ browser, actions: tabActions, pages: pageMenu }), ...siteHost.menuHandlers },
   });
   registerPageIpc({ dispatcher, shellOf: browser.shellOf });
   watchTabs({ session: profile, zoom, shells: browser.allShells });

@@ -58,6 +58,7 @@ function fakeBrowser({ lang }) {
 
   window.tagentBrowser = {
     data: { on },
+    clearData: rec('clearData', () => { window.__visits = []; return { ok: true, history: 130, downloads: 0 }; }),
     settings: (() => {
       const all = { search: { engine: 'google', customUrl: '' }, language: 'system', startup: 'continue', searchSuggestions: true, downloads: { folder: '', askEachTime: false },
         defaultZoom: 100, bookmarksBar: false, downloadFolder: '/Users/me/Downloads', defaultBrowser: false, pages: ['history', 'settings', 'extensions'], zoomLevels: [90, 100, 125] };
@@ -247,15 +248,16 @@ const shot = (page, name) => (SHOT_DIR ? page.screenshot({ path: path.join(SHOT_
       await page.click('.visit[data-id="1000"] .removeVisit');
       assert.deepEqual((await called(page, 'removeVisit'))[0], ['removeVisit', 1000]);
       await page.waitForFunction(() => !document.querySelector('.visit[data-id="1000"]'));
-      // clear: a dialog, a range, and a confirmation
+      // clear: a dialog, a range, the kinds, and a confirmation
       await page.click('#clearHistory');
       await page.waitForSelector('#confirmClear');
-      assert.deepEqual(await texts(page, '[role="dialog"] label'), ['Last hour', 'Last 24 hours', 'Last 7 days', 'Last 4 weeks', 'All time']);
+      assert.deepEqual(await texts(page, '[role="dialog"] label'), ['Last hour', 'Last 24 hours', 'Last 7 days', 'Last 4 weeks', 'All time',
+        'Browsing history', 'Download history', 'Cookies and other site data', 'Cached files']);
       await shot(page, 'history-clear');
       await page.click('[role="dialog"] label:has-text("All time")');
       await clear(page);
       await page.click('#confirmClear');
-      assert.deepEqual((await called(page, 'clear'))[0], ['clear', 'all']);
+      assert.deepEqual((await called(page, 'clearData'))[0], ['clearData', { range: 'all', history: true, downloads: false, cookies: false, cache: false }]);
       await page.waitForSelector('.empty');
       assert.equal(await page.textContent('.empty'), 'No history yet');
       assert.deepEqual(errors, []);

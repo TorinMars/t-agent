@@ -6,7 +6,7 @@ import downloadTypes from '../main/download-types.js';
 const { mayOpen } = downloadTypes;
 const baseName = file => String(file).split('/').pop();
 
-export const INTERNAL_PAGES = Object.freeze(['downloads', 'history', 'bookmarks', 'import', 'settings', 'extensions', 'newtab']);
+export const INTERNAL_PAGES = Object.freeze(['downloads', 'history', 'bookmarks', 'import', 'settings', 'extensions', 'site-settings', 'newtab']);
 
 // The page a tagent-browser:// address shows: its host name.
 export const pageOfLocation = hostname => (INTERNAL_PAGES.includes(String(hostname || '').toLowerCase()) ? String(hostname).toLowerCase() : 'downloads');
@@ -132,3 +132,26 @@ export function pathTo(tree, id, trail = []) {
   }
   return null;
 }
+
+// ---- Site settings (tagent-browser://site-settings) and clearing data ----
+
+const PERMISSION_LABELS = Object.freeze({
+  camera: 'Camera', microphone: 'Microphone', geolocation: 'Location', notifications: 'Notifications', 'clipboard-read': 'Reading the clipboard',
+  midiSysex: 'MIDI devices', 'local-network': 'Devices on the local network',
+});
+export const permissionLabel = kind => PERMISSION_LABELS[kind] || (kind.startsWith('open-external:') ? `Opening ${kind.slice(14)}: links` : kind);
+
+// The rows of a site: the permissions that have a saved choice, or with `all` every permission ('ask' when nothing is saved), in the order of `kinds`.
+export function siteRows(site, kinds, all = false) {
+  const saved = site.permissions || {};
+  const order = [...kinds, ...Object.keys(saved).filter(kind => !kinds.includes(kind)).sort()];
+  return order.filter(kind => all || saved[kind]).map(kind => ({ kind, value: saved[kind] || 'ask' }));
+}
+
+// The kinds "Clear browsing data" offers, in order; `ranged` says whether a kind follows the time range.
+export const CLEAR_KINDS = Object.freeze([
+  { key: 'history', label: 'Browsing history', ranged: true, on: true },
+  { key: 'downloads', label: 'Download history', ranged: true, on: false },
+  { key: 'cookies', label: 'Cookies and other site data', ranged: false, on: false },
+  { key: 'cache', label: 'Cached files', ranged: false, on: false },
+]);

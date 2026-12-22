@@ -46,6 +46,7 @@ const EVENTS = Object.freeze({
   moved: 'moved',          // { id, index }     the tab was reordered inside this window (also sent to the UI that did it)
   flags: 'flags',          // { id, pinned, muted, audible }   a tab was pinned or unpinned, muted, or began or stopped playing sound
   agent: 'agent',          // { id, agent }     item 2.2: an agent session is working in the tab (true) or has stopped (false); the strip marks the tab
+  security: 'security',    // { id, certificateError }  the page is shown despite a certificate problem, or its warning is shown ("Not secure")
 });
 
 // Page tools (item 1.3): the find bar's requests, and what the menu tells the UI to do (focus the address field, show the find bar, the matches).
@@ -177,4 +178,20 @@ const GATE_CHANNELS = Object.freeze({
 });
 const GATE_EVENT_CHANNEL = 'gate:event'; // the same object as gate:state, sent whenever it may have changed
 
-module.exports = { MENU_CHANNELS, NEWTAB_CHANNELS, GATE_CHANNELS, GATE_EVENT_CHANNEL, CHANNELS, EVENT_CHANNEL, EVENTS, PAGE_CHANNELS, COMMAND_CHANNEL, COMMANDS, CHROME_CHANNELS, DATA_CHANNELS, DATA_EVENT_CHANNEL, DATA_EVENTS, SETTINGS_CHANNELS, EXTENSION_CHANNELS, CONFIRM_CHANNELS, EXTENSION_EVENT_CHANNEL, EXTENSION_EVENTS };
+// Site permissions and the data that can be cleared (site-host.js, data-host.js). The site channels count only from the main frame of a tab on
+// tagent-browser://site-settings; `open` only from a UI window (the address bar's lock); `clear` only from tagent-browser://history.
+const SITE_CHANNELS = Object.freeze({
+  list: 'site:list',      // ()                        { kinds, sites: [{ origin, permissions: { kind: 'allow' | 'block' } }] }
+  set: 'site:set',        // (origin, kind, value)     value 'ask' | 'allow' | 'block'; resolves to the list
+  remove: 'site:remove',  // (origin)                  forgets a site; resolves to the list
+  reset: 'site:reset',    // ()                        forgets every site; resolves to the list
+  open: 'chrome:site-settings', // ()                  UI only: opens the site settings page at the site of the window's active tab
+  clear: 'data:clear',    // ({ range, history, cookies, cache, downloads })  { ok, history, downloads }
+});
+// The sign-in window (signin-window.js): only that window's own page.
+const SIGNIN_CHANNELS = Object.freeze({
+  info: 'signin:info',     // ()                              { host, realm, proxy }
+  answer: 'signin:answer', // ({ username, password } | null)  the window closes
+});
+
+module.exports = { SITE_CHANNELS, SIGNIN_CHANNELS, MENU_CHANNELS, NEWTAB_CHANNELS, GATE_CHANNELS, GATE_EVENT_CHANNEL, CHANNELS, EVENT_CHANNEL, EVENTS, PAGE_CHANNELS, COMMAND_CHANNEL, COMMANDS, CHROME_CHANNELS, DATA_CHANNELS, DATA_EVENT_CHANNEL, DATA_EVENTS, SETTINGS_CHANNELS, EXTENSION_CHANNELS, CONFIRM_CHANNELS, EXTENSION_EVENT_CHANNEL, EXTENSION_EVENTS };

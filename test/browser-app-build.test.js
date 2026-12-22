@@ -16,7 +16,7 @@ const build = require('../scripts/build-browser-app');
 const cert = require('../scripts/browser-app-cert');
 const { ICON_FILES, encodePng, render } = require('../scripts/browser-app/make-icon');
 
-const { buildApp, installApp, main, parseArgs, chooseSigning, extraInfo, defaultBrowserPlistKeys, BUNDLE_ID, IGNORE } = build;
+const { buildApp, installApp, main, parseArgs, chooseSigning, extraInfo, devicePlistKeys, defaultBrowserPlistKeys, BUNDLE_ID, IGNORE } = build;
 const ROOT = path.join(__dirname, '..');
 const HASH = 'A'.repeat(40);
 
@@ -111,7 +111,7 @@ test('a build packages, signs ad hoc without the certificate, checks, self-tests
     assert.equal(pack.asar, true);
     assert.equal(pack.prune, true);
     assert.match(pack.icon, /ta-browser-app-[^/]+\/AppIcon\.icns$/);
-    assert.deepEqual(pack.extendInfo, { LSApplicationCategoryType: 'public.app-category.productivity', ...defaultBrowserPlistKeys() });
+    assert.deepEqual(pack.extendInfo, { LSApplicationCategoryType: 'public.app-category.productivity', ...devicePlistKeys(), ...defaultBrowserPlistKeys() });
     assert.equal(pack.extraResource.length, 1, 'the default-browser helper goes into Resources');
     assert.match(pack.extraResource[0], /ta-browser-app-[^/]+\/set-default-browser$/);
     assert.ok(IGNORE.some(re => re.test('/spikes/extensions/x.js')) && IGNORE.some(re => re.test('/README.md')) && !IGNORE.some(re => re.test('/main/index.js')) && !IGNORE.some(re => re.test('/ui/index.html')));
@@ -278,7 +278,8 @@ test('main: options, --install-dir builds and installs, errors give exit code 1'
 
 test('item 1.6: the Info.plist declares http/https and the HTML document types as a browser does', () => {
   const keys = defaultBrowserPlistKeys();
-  assert.deepEqual(Object.keys(extraInfo()).sort(), ['CFBundleDocumentTypes', 'CFBundleURLTypes', 'LSApplicationCategoryType']);
+  assert.deepEqual(Object.keys(extraInfo()).sort(), ['CFBundleDocumentTypes', 'CFBundleURLTypes', 'LSApplicationCategoryType',
+    'NSCameraUsageDescription', 'NSLocationUsageDescription', 'NSLocationWhenInUseUsageDescription', 'NSMicrophoneUsageDescription']);
   assert.equal(keys.CFBundleURLTypes.length, 1);
   assert.deepEqual(keys.CFBundleURLTypes[0].CFBundleURLSchemes, ['http', 'https']);
   assert.equal(keys.CFBundleURLTypes[0].LSHandlerRank, 'Owner');

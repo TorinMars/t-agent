@@ -171,9 +171,9 @@ const WAITING_BADGE_SX = { '& .MuiBadge-badge': { typography: 'caption', fontSiz
 // The collapsed phone header keeps Plan usage mounted (its details may be anchored to it) and only hides it; New session and the search icon go with it (they are back when the keyboard is).
 const COLLAPSED_HEADER = { '& #h5-usage, & #h5-search, & #h5-header-new-session': { display: 'none' } };
 
-// On a phone 360 to 389px wide the four buttons leave the status line no room for both the session name and "· running" / "· needs you": the words step aside
-// (the dot before the tag says the same). Below 360px New session and Search are hidden and the words are back.
-const NARROW_SUBLINE = { '@media (min-width: 360px) and (max-width: 389.98px)': { '& .h5-header-state': { display: 'none' } } };
+// On a phone 360 to 429px wide the four buttons leave the status line little room for both the session name and "· running" / "· needs you": the words step
+// aside (the coloured dot before the tag says the state). Below 360px New session and Search are hidden and the words are back.
+const NARROW_SUBLINE = { '@media (min-width: 360px) and (max-width: 429.98px)': { '& .h5-header-state': { display: 'none' } } };
 
 // "New session" (`#h5-header-new-session`; `#h5-new-session` is the dialog): the dialog of the task shown, the same one its row's "+" and Cmd/Ctrl+Shift+O open
 // (h5.js `newSessionFromEmpty`, which also serves a task without a session yet); "New task" while no task is shown. The row's "+" is missing only for a task of

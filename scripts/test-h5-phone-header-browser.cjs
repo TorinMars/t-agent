@@ -2,8 +2,8 @@
 // with an instance id and a task order (so the header shows its engine tag), one task with a running Claude session whose name is long, and plan usage
 // for Claude.
 // - 390x844 (touch): the 56px app bar holds Tasks, the names, "Plan usage" (one 48px button with Claude's bars) and More; no "Wide terminal"
-//   in the bar. The names get at least 182px (the Search button takes 48px); the engine tag is not shrunk and does not overlap the session name, which ends with an ellipsis; "· running"
-//   is whole. More starts with the terminal width ("Terminal width: Fit to screen" with a ›): it replaces the menu with the width choices (Fit to
+//   in the bar. The engine tag is not shrunk and does not overlap the session name, which ends with an ellipsis; "· running" is left out from 360 to
+//   429px (the dot says it) and is back at 430px. More starts with the terminal width ("Terminal width: Fit to screen" with a ›): it replaces the menu with the width choices (Fit to
 //   screen, 200, 500, 1000, 2000 columns, the current one ticked) and a Back row; a choice sizes the PTY (2000 columns reach the socket) and the screen.
 // - 320x640: nothing in the header overlaps or runs past its line.
 // - 1440x900 (pointer): the computer's header as before: the width switch in the bar before "Plan usage" (its name now says the current width, its
@@ -146,7 +146,8 @@ async function checkFigure(page, label, { text, color }) {
   if (color) assert.equal(g.color, color, `${label}: the figure colour`);
 }
 
-function checkLine(g, label) {
+// `words: false`: "· running" has stepped aside (a phone 360 to 429px wide) and the dot says the state.
+function checkLine(g, label, { words = true } = {}) {
   assert.ok(g.overflow <= 0, `${label}: nothing runs past the bar (${g.overflow})`);
   assert.ok(g.tag && g.tagCut <= 0, `${label}: the engine tag is whole (${g.tagCut})`);
   assert.ok(g.service.right <= g.tag.right + 0.5 && g.service.left <= g.tag.left + 0.5, `${label}: the tag stays inside its box (${JSON.stringify([g.service, g.tag])})`);
@@ -154,7 +155,10 @@ function checkLine(g, label) {
   assert.ok(g.name.width > 20, `${label}: the session name keeps some room (${g.name.width})`);
   assert.ok(g.nameCut > 0 && g.nameEllipsis === 'ellipsis', `${label}: a long name ends with an ellipsis (${g.nameCut}, ${g.nameEllipsis})`);
   assert.equal(g.stateText, '· running', `${label}: the state text`);
-  assert.ok(g.stateCut <= 0 && g.name.right <= g.state.left + 0.5 && g.state.right <= g.subline.right + 0.5, `${label}: "· running" is whole, after the name (${JSON.stringify([g.name, g.state, g.subline])})`);
+  if (!words) {
+    assert.equal(g.state.width, 0, `${label}: no state word`);
+    assert.ok(g.name.right <= g.subline.right + 0.5, `${label}: the session name stays on its line (${JSON.stringify([g.name, g.subline])})`);
+  } else assert.ok(g.stateCut <= 0 && g.name.right <= g.state.left + 0.5 && g.state.right <= g.subline.right + 0.5, `${label}: "· running" is whole, after the name (${JSON.stringify([g.name, g.state, g.subline])})`);
   assert.ok(g.subline.right <= g.title.right + 0.5 && g.task.right <= g.title.right + 0.5, `${label}: the lines stay inside the title block`);
   assert.ok(g.title.right <= g.usage.left + 0.5 && g.usage.right <= g.more.left + 0.5, `${label}: the title, Plan usage and More do not overlap (${JSON.stringify([g.title, g.usage, g.more])})`);
 }
@@ -173,7 +177,9 @@ function checkLine(g, label) {
       assert.deepEqual(await page.evaluate(() => [...document.querySelector('.h5-header .MuiToolbar-root').children].map(node => node.id || node.className.split(' ')[0])).then(ids => ids.filter(id => /^h5-/.test(id))),
         ['h5-open-tasks', 'h5-title-switch', 'h5-header-new-session', 'h5-search', 'h5-usage', 'h5-header-more'], 'Tasks, the names (a button that opens Recent sessions), New session, Search, Plan usage and More');
       assert.ok(g.title.width >= 134, `the names get at least 134px (${g.title.width})`); // 230px before the Search button (48px) came into the bar, 182px before the Layers button (44px)
-      checkLine(g, '390');
+      checkLine(g, '390', { words: false });
+      console.log(`390px: the session name is ${g.name.width}px wide`);
+      assert.ok(g.name.width > 60, `the session name gets the room of the words (${g.name.width})`);
       // New session: the first of the group, a 44px target, the dialog of the task shown; hidden with the collapsed header.
       const add = page.locator('#h5-header-new-session');
       const box = await add.boundingBox();
@@ -296,12 +302,14 @@ function checkLine(g, label) {
       const small = await header(page);
       console.log(`360px: the title block is ${small.title.width}px wide, the session name ${small.name.width}px`);
       assert.ok(await page.locator('#h5-header-new-session').isVisible() && await page.locator('#h5-search').isVisible(), 'both buttons at 360px');
-      // 360 to 389px: "· running" steps aside (the dot says it), so the session name keeps room beside the tag and nothing overlaps.
+      // 360 to 429px: "· running" steps aside (the dot says it), so the session name keeps room beside the tag and nothing overlaps.
       assert.ok(await page.locator('.h5-header .h5-header-state').isHidden(), 'no state word at 360px');
       assert.ok(small.task.width > 60 && small.name.width > 30, `the task and session names keep some room (${small.task.width}, ${small.name.width})`);
       assert.ok(small.overflow <= 0 && small.tagCut <= 0 && small.tag.right <= small.name.left + 0.5, `the tag is whole and nothing runs past the bar (${JSON.stringify([small.overflow, small.tag, small.name])})`);
       assert.ok(small.name.right <= small.subline.right + 0.5 && small.subline.right <= small.title.right + 0.5 && small.title.right <= small.usage.left + 0.5 && small.usage.right <= small.more.left + 0.5, `no overlap at 360px (${JSON.stringify([small.name, small.title, small.usage, small.more])})`);
       await shot(page, 'phone-header-360.png', '.h5-header');
+      await page.setViewportSize({ width: 430, height: 800 });
+      await page.locator('.h5-header .h5-header-state').waitFor({ state: 'visible' });
       await context.close();
     }
 

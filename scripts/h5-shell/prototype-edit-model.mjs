@@ -7,7 +7,7 @@ import kit from '../../lib/prototype-kit.js';
 const { LIMITS, SCREEN_ID, screenIdOf, titleOf } = doc;
 export const { COMPONENTS, componentOf } = kit;
 
-export const { markSource, describeElement, cleanValue, rangeOf, eidAtOffset, POSITIONS } = edit;
+export const { markSource, describeElement, cleanValue, rangeOf, eidAtOffset, POSITIONS, SELECTION_LIMIT, normalizeSelection, toggleSelection, describeSelection, styleElements, copyElements } = edit;
 export const SAVE_MESSAGE = 'Edited in the page';
 export const CODE_SAVE_MESSAGE = 'Edited the code in the page';
 export const PREVIEW_DELAY_MS = 300;
@@ -69,7 +69,7 @@ const withHtml = (screens, screenId, html) => screens.map(screen => (screen.id =
 
 // A place to go back to: the whole draft (screens and css), where it was edited (`screen` null: the shared css) and the selection.
 // `other`: after a change of the screen list, the screen that was shown on the far side of this step (undo and redo show the one the state has).
-const stepOf = (draft, screen, eid, file, other) => ({ screens: draft.screens, css: draft.css, start: draft.start, coded: draft.coded, screen, eid, file, ...(other ? { other } : {}) });
+const stepOf = (draft, screen, eid, file, other, eids) => ({ screens: draft.screens, css: draft.css, start: draft.start, coded: draft.coded, screen, eid, file, ...(other ? { other } : {}), ...(eids && eids.length > 1 ? { eids } : {}) });
 
 // What was typed in the code editor, the whole text of one file: { file: 'html' | 'css', screenId, text }. It shares the history of the operations; typing
 // in one file is one step (COALESCE_MS). Returns { draft, changed }.
@@ -100,6 +100,26 @@ export function applyOperation(draft, screenId, eid, action, now = Date.now()) {
   return { draft: { ...draft, screens: withHtml(draft.screens, screenId, result.html), past, future: [], last: key ? { key, at: now, ...(action.group ? { eid: result.eid } : {}) } : null }, eid: result.eid, changed: true };
 }
 
+// One operation on a selection of several, one step: { op: 'style', property, value } | { op: 'styles', styles: { eid: { property: value } } } | { op: 'remove' } |
+// { op: 'duplicate' } | { op: 'move', delta } | { op: 'place', target, position } | { op: 'paste', texts } (after the primary one; with no selection the end of
+// the body). Returns { draft, eids, changed }; `eids` is the selection in the new source. `action.group` and `action.within` join key presses, as above.
+export function applyMany(draft, screenId, eids, action, now = Date.now()) {
+  const before = htmlOf(draft, screenId);
+  const run = {
+    style: () => ({ html: edit.styleElements(before, Object.fromEntries(eids.map(eid => [eid, { [action.property]: action.value }]))), eids }),
+    styles: () => ({ html: edit.styleElements(before, action.styles), eids }),
+    remove: () => edit.removeElements(before, eids), duplicate: () => edit.duplicateElements(before, eids), move: () => edit.moveElements(before, eids, action.delta),
+    place: () => edit.moveAllTo(before, eids, action.target, action.position), paste: () => edit.pasteElements(before, eids[eids.length - 1] || 0, action.texts),
+  }[action.op];
+  const result = run ? run() : { html: before, eids };
+  if (result.html === before) return { draft, eids, changed: false };
+  const list = eids.join();
+  const key = action.group ? `keys:${screenId}:${action.group}` : action.op === 'style' ? `${screenId}:${list}:${action.op}:${action.property}` : '';
+  const joins = joinsLast(draft, key, list, now, action.group ? action.within : COALESCE_MS);
+  const past = joins ? draft.past : [...draft.past, stepOf(draft, screenId, eids[eids.length - 1] || 0, 'html', undefined, eids)].slice(-HISTORY_LIMIT);
+  return { draft: { ...draft, screens: withHtml(draft.screens, screenId, result.html), past, future: [], last: key ? { key, at: now, eid: result.eids.join() } : null }, eids: result.eids, changed: true };
+}
+
 // Several style properties of one element as one step (a resize, a move): { property: value }, '' removes one.
 export function applyStyles(draft, screenId, eid, styles, { group = '', within = 0 } = {}, now = Date.now()) {
   const before = htmlOf(draft, screenId);
@@ -125,6 +145,15 @@ export function relativeOf(source, eid, to) {
   const siblings = node.parent ? node.parent.children.filter(item => item.eid) : [];
   if (siblings.length < 2) return 0;
   return siblings[(siblings.indexOf(node) + (to === 'previous' ? siblings.length - 1 : 1)) % siblings.length].eid;
+}
+
+// What Select all takes: the siblings of the primary element (itself among them); the body's children with nothing or the body selected.
+export function allBeside(source, eid) {
+  const tree = edit.parseSource(source);
+  const node = eid ? tree.byEid.get(eid) : null;
+  const body = tree.elements.find(item => item.tag === 'body');
+  const holder = node && node.tag !== 'body' ? node.parent : body || tree.root;
+  return holder.children.filter(item => item.eid && item.tag !== 'body').map(item => item.eid);
 }
 
 const POSITION_STYLES = ['position', 'left', 'top'];
@@ -216,17 +245,17 @@ export function applyScreen(draft, action, shown) {
 
 // Undo and redo: the draft of the step, and where the selection was. Returns { draft, screen, eid, file } or null when there is nothing. A step of the shared
 // css stays on the shown screen.
-export function stepHistory(draft, direction, screenId, eid) {
+export function stepHistory(draft, direction, screenId, eid, eids = null) {
   const from = direction === 'undo' ? draft.past : draft.future;
   if (!from.length) return null;
   const step = from[from.length - 1];
   const wanted = step.screen || screenId;
   const screen = step.screens.some(item => item.id === wanted) || !step.screens.length ? wanted : step.screens[0].id;
   const current = step.other ? stepOf(draft, step.other, eid, step.file, step.screen)
-    : stepOf(draft, step.screen, screen === screenId ? eid : step.eid, step.file);
+    : stepOf(draft, step.screen, screen === screenId ? eid : step.eid, step.file, undefined, screen === screenId ? eids : step.eids);
   const rest = from.slice(0, -1);
   const next = direction === 'undo' ? { past: rest, future: [...draft.future, current] } : { past: [...draft.past, current], future: rest };
-  return { draft: { ...draft, ...next, screens: step.screens, css: step.css, start: step.start, coded: step.coded || draft.coded, last: null }, screen, eid: step.screen ? step.eid : eid, file: step.file };
+  return { draft: { ...draft, ...next, screens: step.screens, css: step.css, start: step.start, coded: step.coded || draft.coded, last: null }, screen, eid: step.screen ? step.eid : eid, eids: step.screen ? step.eids || (step.eid ? [step.eid] : []) : eids || (eid ? [eid] : []), file: step.file };
 }
 
 // The body of the save: every screen (a push replaces them all), the css and the version the draft started from.

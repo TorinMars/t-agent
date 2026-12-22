@@ -1,4 +1,4 @@
-// Puts a plugin of kind `vscode` (a declarative VS Code extension, lib/vsix.js) into VS Code on this machine ("Installing into VS Code" in
+// Puts a plugin of kind `vscode` (a VS Code extension, lib/vsix.js) into VS Code on this machine ("Installing into VS Code" in
 // docs/design/attention-cli-and-listener.md, "Extensions" in docs/design/vscode-web.md).
 //
 //   installExtension({ plugin, target })  builds the .vsix into a temp file and runs `code --install-extension <file> --force`:
@@ -6,6 +6,9 @@
 //       target 'web'      the VS Code in the browser of this engine (`code serve-web`, "Open in VS Code"): `--extensions-dir <home>/server/extensions`,
 //       target 'both'     (default) both; one that fails does not stop the other.
 //   status({ plugin })    `code --list-extensions --show-versions` for the same targets: what is installed, and whether it is this version.
+//
+// Code: an extension with `main` is accepted only from the plugins that are part of this repository (decided by the folder it comes from,
+// never by its name or anything the plugin says). Installed and linked plugins stay declarative.
 //
 // `code` is found like services/vscode-web.js finds it (VSCODE_CLI_PATH, PATH, the Mac app) and runs as the terminal user with the same
 // environment. Always execFile with an argument array, never a shell; no secrets are involved (nothing is put on a command line but paths).
@@ -72,7 +75,9 @@ function createVscodeExtensionInstaller({
     if (!manifest || manifest.kind !== 'vscode') throw new VscodeInstallError('VSCODE_PLUGIN_KIND', `${name} is not a VS Code extension plugin`, 400);
     let pkg;
     try { pkg = vsix.readPackage(folder); } catch (error) { throw new VscodeInstallError('VSCODE_EXTENSION_INVALID', error.message, 400); }
-    const problem = vsix.declarativeProblem(pkg);
+    // A real folder in the repository's own plugins/ (a link there does not count).
+    const shipped = origin === 'builtin' && fs.lstatSync(folder).isDirectory();
+    const problem = vsix.declarativeProblem(pkg, { allowCode: shipped });
     if (problem) throw new VscodeInstallError('VSCODE_EXTENSION_INVALID', problem, 400);
     return { name, folder, origin, id: `${pkg.publisher}.${pkg.name}`, version: pkg.version };
   }

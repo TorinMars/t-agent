@@ -113,7 +113,7 @@ function checkPluginManifest(folder) {
     clean.customUi = checked.customUi;
   } else if (manifest.kind === 'vscode') {
     // A VS Code extension: the folder is the extension (package.json, grammars, ...). It is only copied here; putting it into VS Code is a
-    // separate step (services/vscode-extension-install.js) and only declarative extensions are accepted.
+    // separate step (services/vscode-extension-install.js). What is downloaded or linked must be declarative; code is for built-in plugins only.
     let pkg;
     try { pkg = vsix.readPackage(folder); } catch (error) { throw invalidPlugin(`a vscode plugin needs a valid extension package.json: ${error.message}`); }
     const problem = vsix.declarativeProblem(pkg);

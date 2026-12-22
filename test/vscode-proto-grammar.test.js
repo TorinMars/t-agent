@@ -18,7 +18,7 @@ test('the extension manifest contributes the proto language and grammar', () => 
   assert.equal(pkg.name, 't-agent-vscode');
   assert.equal(pkg.publisher, 't-agent');
   assert.match(pkg.engines.vscode, /^\^1\.60/);
-  assert.equal(pkg.main, undefined, 'declarative: no runtime code');
+  assert.equal(pkg.main, './extension.js', 'the code is the Java feature (vscode-java-extension.test.js)');
   assert.equal(pkg.dependencies, undefined);
   const [language] = pkg.contributes.languages;
   assert.equal(language.id, 'proto');

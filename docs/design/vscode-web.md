@@ -146,7 +146,7 @@ The connection token stays in the manager: `request` / `upgrade` / `openWebSocke
 
 ## Extensions (the T-Agent extension install)
 
-A plugin of kind `vscode` (a declarative extension from the plugin marketplace, for example the built-in `t-agent-vscode` with `.proto` highlighting) is
+A plugin of kind `vscode` (an extension from the plugin marketplace, for example the built-in `t-agent-vscode` with `.proto` highlighting and Java Go to Definition) is
 put into VS Code by `services/vscode-extension-install.js` ("Installing into VS Code" in [attention-cli-and-listener.md](attention-cli-and-listener.md)).
 It builds a `.vsix` into a temp file (`lib/vsix.js`, no dependencies) and runs `code --install-extension <file> --force` with `execFile`.
 
@@ -156,8 +156,9 @@ It builds a `.vsix` into a temp file (`lib/vsix.js`, no dependencies) and runs `
   browser of this engine; the call adds `--extensions-dir <home>/server/extensions`, `<home>/server` being the `--server-data-dir` that `serve-web` is
   started with (`<dataHome>/vscode`, or the terminal user's `~/.tagent/vscode` as under "Decisions"; the folders are made with the same owner and mode
   as the others). A running VS Code in the browser sees a new extension after the person reloads its page.
-- **Declarative only.** An extension with `main`, `browser`, `extensionDependencies` or `dependencies` is refused (`VSCODE_EXTENSION_INVALID`):
-  installing it would run its code inside this VS Code, which has the terminal user's files and terminal.
+- **Code only from the repository.** An installed or linked extension with `main`, `browser`, `extensionDependencies` or `dependencies` is refused
+  (`VSCODE_EXTENSION_INVALID`): installing it would run its code inside this VS Code, which has the terminal user's files and terminal. Only a plugin
+  that is part of this repository may have `main` (it runs in the Node extension host of `serve-web`, not on the page origin).
 - **Not tried with a real VS Code.** The tests use the fake `code` of `test-support/fake-code-extensions.js`. That the extensions folder of a `serve-web`
   server is `<server-data-dir>/extensions` follows the layout of the VS Code Server and has to be confirmed with a real CLI.
 

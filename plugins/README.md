@@ -4,7 +4,7 @@ Plugins connect T-Attention (the attention hub: tasks that need you) to other to
 
 - `plugins/listeners/<name>/`: a **listener** watches a tool from outside (hooks, webhooks) and creates or updates tasks through the HTTP API, with `lib/attention-client.js`.
 - `plugins/notifiers/<name>/`: a **notifier** runs inside the server and tells the user when a task changes (see "T-Attention" in `docs/design/architecture-features-and-page.md`).
-- `plugins/vscode/<name>/`: a **vscode** plugin carries a declarative VS Code extension that can be put into VS Code (see "VS Code extension format" below).
+- `plugins/vscode/<name>/`: a **vscode** plugin carries a VS Code extension (declarative, unless it is built in) that can be put into VS Code (see "VS Code extension format" below).
 
 ## Listener format
 
@@ -128,7 +128,7 @@ plugins/vscode/<name>/
 ```
 
 - The plugin folder is the extension: everything in it is packed into the `.vsix`, except T-Agent's own `manifest.json` (at the root), `.install.json`, `.git`, `node_modules` and `*.vsix`. `package.json` needs `name`, `publisher`, `version` (semver) and `engines.vscode`.
-- **Declarative only**: no `main`, no `browser`, no `extensionDependencies`, no `dependencies`. The marketplace refuses such an extension, because installing it into VS Code would run its code there. Contributes such as `languages`, `grammars`, `themes`, `snippets` are fine.
+- **Declarative only** for every plugin that is not built into T-Agent (from a marketplace, a Git address or a linked folder): no `main`, no `browser`, no `extensionDependencies`, no `dependencies`. The marketplace refuses such an extension, because installing it into VS Code would run its code there. Only a plugin that is part of the T-Agent repository itself (`plugins/vscode/<name>/`, decided by its folder) may have `main`; today that is `t-agent-vscode` (Go to Definition for Java). `browser` and dependencies are refused for it too. Contributes such as `languages`, `grammars`, `themes`, `snippets` are fine.
 - Installing the plugin from the marketplace only copies it (the preview shows what it contains). Putting it into VS Code is a second step: `t-attention plugins install-vscode <name> [--target desktop|web|both]`, or `POST /api/attention/market/plugins/<name>/vscode` (see "Installing into VS Code" in `docs/design/attention-cli-and-listener.md`). It runs the VS Code `code` program with `--install-extension` and the `.vsix` built by `scripts/build-vsix.js` (`node scripts/build-vsix.js <folder> [--out <file or folder>]` builds one by hand).
 - Built in: `t-agent-vscode` (`plugins/vscode/t-agent-vscode/`), Protocol Buffers (`.proto`) highlighting for proto2, proto3 and editions.
 

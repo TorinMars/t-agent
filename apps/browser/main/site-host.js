@@ -13,7 +13,7 @@ const EXTERNAL_PAUSE_MS = 1500; // a remembered "always open" runs at most this 
 
 // createSiteHost({ electron, session, browser, userData, agent, text, headless, fs })
 //   agent   { state(contents) -> { held, covered }, note(contents, sentence) }: what the gate knows about a tab (bridge-host.js)
-//   text    (sentence) -> the sentence in the person's language (site-text.js)
+//   text    (sentence) -> the sentence in the person's language (i18n.js)
 function createSiteHost({ electron, session, browser, userData, agent, text = value => value, headless = false, fs = require('node:fs'), ask = null }) {
   const { app, dialog, shell, ipcMain, BrowserWindow, Menu, desktopCapturer, systemPreferences, WebContentsView, webContents } = electron;
   const store = permissions.createSiteStore({ fs, dir: userData });
@@ -54,9 +54,10 @@ function createSiteHost({ electron, session, browser, userData, agent, text = va
   const onceOf = contents => (origin, kind) => Boolean(contents && once.get(contents)?.has(`${origin} ${kind}`));
 
   // The request waits until its tab is the one shown: a question about a page in the background would not say which page it is about.
+  const isShown = contents => { const found = tabOf(contents); return !found || found.shell.tabs.activeContents() === contents; };
   function whenShown(contents) {
     return new Promise(resolve => {
-      const shown = () => { const found = tabOf(contents); return !found || found.shell.tabs.activeContents() === contents; };
+      const shown = () => isShown(contents);
       if (shown()) { resolve(true); return; }
       let timer = null;
       const finish = value => { clearInterval(timer); contents.removeListener('destroyed', gone); resolve(value); };
@@ -409,9 +410,15 @@ function createSiteHost({ electron, session, browser, userData, agent, text = va
     const handle = (channel, run) => ipcMain.handle(channel, (event, ...args) => { if (!fromPage(event)) throw new Error('Not allowed'); return run(...args); });
     const listed = () => ({ kinds: permissions.KINDS, sites: store.list() });
     handle(SITE_CHANNELS.list, listed);
-    handle(SITE_CHANNELS.set, (origin, kind, value) => { store.set(String(origin), String(kind), String(value)); forgetOnce(String(origin)); return listed(); });
-    handle(SITE_CHANNELS.remove, origin => { store.remove(String(origin)); forgetOnce(String(origin)); return listed(); });
-    handle(SITE_CHANNELS.reset, () => { store.reset(); forgetOnce(); return listed(); });
+    // A change is a choice of the person: refused from a tab an agent session holds.
+    const change = (channel, run) => ipcMain.handle(channel, (event, ...args) => {
+      if (!fromPage(event) || agentState(event.sender).held) throw new Error('Not allowed');
+      run(...args);
+      return listed();
+    });
+    change(SITE_CHANNELS.set, (origin, kind, value) => { store.set(String(origin), String(kind), String(value)); forgetOnce(String(origin)); });
+    change(SITE_CHANNELS.remove, origin => { store.remove(String(origin)); forgetOnce(String(origin)); });
+    change(SITE_CHANNELS.reset, () => { store.reset(); forgetOnce(); });
     ipcMain.handle(SITE_CHANNELS.open, event => {
       const each = browser.shellOf(event);
       if (!each) throw new Error('Not allowed');

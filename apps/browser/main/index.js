@@ -78,14 +78,13 @@ app.whenReady().then(async () => {
   const settings = loadSettings({ fs: require('node:fs'), dir: userData });
   const browser = createBrowser({ session: profile, userDataDir: userData, headless, searchUrl: () => searchTemplate(settings.search) });
   browser.registerIpc();
-  const { createText } = require('./site-text');
   siteHost = require('./site-host').createSiteHost({
     electron: require('electron'), session: profile, browser, userData, headless,
     agent: {
       state: contents => (bridgeRef ? bridgeRef.agentState(contents) : { held: false, covered: false }),
       note: (contents, sentence) => { if (bridgeRef) bridgeRef.agentNote(contents, sentence); },
     },
-    text: createText({ language: () => settings.language }),
+    text: sentence => i18n.t(sentence),
   });
   siteHost.registerIpc();
   // Chrome extension support (item E.1): off unless the setting says so; the list of installed extensions lives in the app's own folder.
@@ -100,14 +99,29 @@ app.whenReady().then(async () => {
     openPage: () => { openInternal(browser, 'extensions'); },
   });
   extensionHost.registerIpc();
+  // The Language setting, before the menu and the pages are made.
+  const i18n = require('./i18n');
+  i18n.setLanguage(i18n.effectiveLanguage(settings.language, app.getLocale()));
+  require('./language-host').installLanguage({ electron: require('electron'), i18n });
+  require('./gestures').installGestures({ electron: require('electron'), session: profile, browser, headless });
+  const makeDefault = () => require('./default-browser').makeDefaultBrowser({ execFile: require('node:child_process').execFile, showError: (title, message) => dialog.showErrorBox(i18n.t(title), i18n.t(message)) });
+  let bridge = null; // made below; the data host asks it at the moment of a request
+  let zoom = null;
   // Item 1.5: bookmarks, history, downloads, the browser's own pages (tagent-browser://) and the menu items that open them.
   const data = createDataHost({
     electron: require('electron'), session: profile, browser, userData, settings, headless,
+    holds: contents => Boolean(bridge) && bridge.holdsContents(contents),
+    isAgentDownload: (item, contents) => Boolean(bridge) && bridge.isAgentDownload(item, contents),
+    hooks: {
+      makeDefault,
+      openPairing: () => { if (bridge) bridge.openPairing(); },
+      zoomChanged: () => { if (zoom) require('./page-actions').applyZoom({ zoom, shells: browser.allShells }); },
+    },
     saveSettings: next => saveSettings({ fs: require('node:fs'), dir: userData }, next),
     extensionIds: () => extensionStore.list().map(entry => entry.id),
   });
   // Item 2.2: the bridge to the T-Agent engine (agent sessions drive this browser) and its small pairing window; off in a test run.
-  const bridge = createBridgeHost({ electron: require('electron'), browser, userData, headless, version: app.getVersion(), session: profile, bookmarks: data.stores.bookmarks });
+  bridge = createBridgeHost({ electron: require('electron'), browser, userData, headless, version: app.getVersion(), session: profile, bookmarks: data.stores.bookmarks });
   bridgeRef = bridge; // the site host asks which tabs a session holds
   data.onBookmarksChange(() => bridge.bookmarksChanged()); // item E.2: the change goes to the engine
   // The right click menus of pages, tabs and the bookmarks bar (context-menu.js, tab-menus.js, bookmark-menus.js). No menu for a tab an agent session holds.
@@ -120,22 +134,24 @@ app.whenReady().then(async () => {
   const tabActions = createTabMenus({ electron: require('electron'), browser, popup, holds });
   createBookmarkMenus({ electron: require('electron'), browser, popup, store: data.stores.bookmarks });
   // The menu bar, find and per-site zoom (item 1.3). Every action acts on the window in front.
-  const zoom = createZoomStore({ dir: app.getPath('userData'), fs: require('node:fs') });
+  zoom = createZoomStore({ dir: app.getPath('userData'), fs: require('node:fs'), defaultPercent: () => settings.defaultZoom });
   const dispatcher = createDispatcher({
     current: () => windowFacade(browser.frontWindow()),
     zoom,
     openWindow: () => browser.openWindow({}),
-    handlers: { makeDefaultBrowser: () => { require('./default-browser').makeDefaultBrowser({ execFile: require('node:child_process').execFile, showError: dialog.showErrorBox }); }, newWindow: () => { browser.openWindow({}); }, reopenClosed: () => { browser.reopenClosed(); }, openExtensions: () => { extensionHost.openManager(); }, toggleBookmarksBar: () => { browser.toggleBookmarksBar(); }, ...bridge.menuHandlers, ...data.menuHandlers, ...tabMenuHandlers({ browser, actions: tabActions, pages: pageMenu }), ...siteHost.menuHandlers },
+    handlers: { makeDefaultBrowser: () => { makeDefault(); }, newWindow: () => { browser.openWindow({}); }, reopenClosed: () => { browser.reopenClosed(); }, openExtensions: () => { extensionHost.openManager(); }, toggleBookmarksBar: () => { browser.toggleBookmarksBar(); }, ...bridge.menuHandlers, ...data.menuHandlers, ...tabMenuHandlers({ browser, actions: tabActions, pages: pageMenu }), ...siteHost.menuHandlers },
   });
   registerPageIpc({ dispatcher, shellOf: browser.shellOf });
   watchTabs({ session: profile, zoom, shells: browser.allShells });
   const appMenu = () => installMenu(dispatcher, { closedTabs: browser.closedList(10) });
   appMenu();
   browser.onClosedChange(() => setImmediate(appMenu));
+  i18n.onLanguageChange(appMenu); // the Language setting: the menu bar is built again
   // The last session comes back (windows, tabs, the active tab); the start page of the environment joins it as one more tab.
   const open = () => {
     const startUrl = startUrlFromEnvironment();
-    if (!browser.restoreSession({ startUrl })) browser.openWindow({ startUrl });
+    // "On startup": the last session, or the New Tab page.
+    if (settings.startup === 'newtab' || !browser.restoreSession({ startUrl })) browser.openWindow({ startUrl });
   };
   // Extensions load before the first window so their content scripts see the restored tabs; a failure here must not stop the browser.
   try { await extensionHost.start(); } catch (error) { console.error('Extension support did not start:', error && error.message); }

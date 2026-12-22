@@ -4,7 +4,7 @@ Part of the design index in [DESIGN.md](../../DESIGN.md). The app is `apps/brows
 
 ## Websites
 
-`main/site-host.js` (Electron wiring), `main/site-permissions.js` (the decision and the store), `main/load-errors.js` (error words, certificate exceptions, the in-tab page), `main/site-text.js` (the words of native dialogs and in-tab pages), `main/signin-window.js` + `ui/SignIn.jsx`, `main/clear-data.js`, `ui/SiteSettings.jsx`.
+`main/site-host.js` (Electron wiring), `main/site-permissions.js` (the decision and the store), `main/load-errors.js` (error words, certificate exceptions, the in-tab page), `main/i18n.js` (the words of native dialogs and in-tab pages), `main/signin-window.js` + `ui/SignIn.jsx`, `main/clear-data.js`, `ui/SiteSettings.jsx`.
 
 The rule for all of it: what grants something to a website, or gets past a warning, is chosen by the person in the app's own UI. No bridge command reaches it, and nothing of it is granted while an agent session holds the tab.
 
@@ -30,7 +30,7 @@ The profile session's request and check handlers go through `permissions.js`: th
 - **Links for another application.** A tab still never loads such an address; the app asks (Cancel, Open, and on a secure origin "Always open links of this kind from this site") and calls `shell.openExternal`. Never for `http`, `file`, `javascript`, `data`, `blob`, `about`, `chrome*`, `devtools`, `view-source`, `tagent*` and the like. A saved choice opens at most once in 1.5 s per page.
 - **Screen sharing** uses the macOS system picker (`useSystemPicker`); where there is none, a native menu of screens and windows. No sound is captured. It is never saved.
 - **The agent rule.** A session "holds" a tab when it owns it (also while `tabs.open` is still loading it) and the person has not taken it over; a popup of a held tab is held too. Then no question is shown, and a line "Refused: the page wanted to ..." appears among the steps of the session panel. After Take over the tab is the person's and the rules apply as usual.
-- **Site settings** `tagent-browser://site-settings` (app menu "Site Settings…", and `window.tagentBrowser.chrome.siteSettings()` from the UI window, for the address bar's lock): the site of the tab in front with every permission, then every site with saved choices; each a select of Ask, Allow, Block, Remove per site, "Reset all" (confirmed). Requests `site:list`, `site:set`, `site:remove`, `site:reset` are answered only for that page.
+- **Site settings** `tagent-browser://site-settings` (app menu "Site Settings…", and `window.tagentBrowser.chrome.siteSettings()` from the UI window, for the address bar's lock): the site of the tab in front with every permission, then every site with saved choices; each a select of Ask, Allow, Block, Remove per site, "Reset all" (confirmed). Requests `site:list`, `site:set`, `site:remove`, `site:reset` are answered only for that page, and changes (and "Clear browsing data") are refused from a tab a session holds.
 
 ### Error pages
 

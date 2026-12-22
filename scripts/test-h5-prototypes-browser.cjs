@@ -677,7 +677,8 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
         await wide.page.locator('#h5-proto-redo').click();
         await wide.page.waitForFunction(() => document.querySelector('#h5-proto-code-text').value.includes('green') || document.querySelector('#h5-proto-code-text').value.includes('128'));
         // Back to Visual keeps the draft; a tap there, then Code, shows that element.
-        await wide.page.locator('#h5-proto-mode-visual').click();
+        assert.equal(await wide.page.locator('#h5-proto-mode-visual').count(), 0, 'a computer has Design and Code');
+        await wide.page.locator('#h5-proto-mode-design').click();
         await view.locator('h1').click();
         await wide.page.waitForFunction(() => document.querySelector('#h5-proto-el-label').textContent === 'h1');
         await wide.page.locator('#h5-proto-mode-code').click();
@@ -759,8 +760,8 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
       const { context, page } = await openPage(browser, api, { viewport: { width: 1440, height: 900 } });
       await page.evaluate(id => window.H5UI.actions.openPrototypes({ id }), made.id);
       await page.locator('#h5-proto-edit').click();
-      await page.locator('#h5-proto-mode-design').click();
-      await page.locator('#h5-proto-design-panel').waitFor({ state: 'visible' });
+      await page.locator('#h5-proto-tab-components').click();
+      await page.locator('#h5-proto-components').waitFor({ state: 'visible' });
       const inner = frameOf(page);
       await inner.locator('style[data-tagent-design]').waitFor({ state: 'attached' }); // the screen is in the design mode
       const order = () => inner.locator('body > *:not(script):not(title)').evaluateAll(list => list.filter(el => !el.hasAttribute('data-tagent-outline')).map(el => el.tagName).join(' '));
@@ -927,7 +928,8 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
         await big.page.locator('#h5-proto-edit-panel').waitFor({ state: 'visible' });
         await full('click editing');
         assert.equal((await rect(big.page, '#h5-proto-edit-panel')).w, 360, `${at}: the style panel`);
-        await fits('click editing', width - 72 - 360);
+        await fits('click editing', width - 72 - 280 - 360);
+        assert.equal((await rect(big.page, '#h5-proto-layers-panel')).w, 280, `${at}: the layers panel`);
         await frameOf(big.page).locator('h1').first().click();
         if (shots) await shot(big.page, 'proto-edit');
         await big.page.locator('#h5-proto-mode-code').click();
@@ -938,9 +940,9 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
         await fits('code', (width - 72) * 0.4);
         if (shots) await shot(big.page, 'proto-code');
         await big.page.locator('#h5-proto-mode-design').click();
-        await big.page.locator('#h5-proto-design-panel').waitFor({ state: 'visible' });
+        await big.page.locator('#h5-proto-layers-panel').waitFor({ state: 'visible' });
         await full('design');
-        await fits('design', width - 72 - 360);
+        await fits('design', width - 72 - 280 - 360);
         if (shots) await shot(big.page, 'proto-design');
         // Escape goes one step at a time: the selection or the edit mode, the viewer, the layer.
         for (let i = 0; i < 3 && await big.page.locator('#h5-proto-edit-bar').isVisible(); i += 1) { await big.page.keyboard.press('Escape'); await big.page.waitForTimeout(400); }

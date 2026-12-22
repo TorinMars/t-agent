@@ -60,10 +60,16 @@ function fakeBrowser({ lang }) {
     data: { on },
     clearData: rec('clearData', () => { window.__visits = []; return { ok: true, history: 130, downloads: 0 }; }),
     settings: (() => {
-      let search = { engine: 'google', customUrl: '' };
+      const all = { search: { engine: 'google', customUrl: '' }, language: 'system', startup: 'continue', searchSuggestions: true, downloads: { folder: '', askEachTime: false },
+        defaultZoom: 100, bookmarksBar: false, downloadFolder: '/Users/me/Downloads', defaultBrowser: false, pages: ['history', 'settings', 'extensions'], zoomLevels: [90, 100, 125] };
+      const state = () => JSON.parse(JSON.stringify(all));
       return {
-        state: () => Promise.resolve({ search: { ...search } }),
-        setSearch: rec('setSearch', choice => { search = { engine: choice.engine, customUrl: choice.customUrl ?? search.customUrl }; return { ok: true, search: { ...search } }; }),
+        state: () => Promise.resolve(state()),
+        setSearch: rec('setSearch', choice => { all.search = { engine: choice.engine, customUrl: choice.customUrl ?? all.search.customUrl }; return { ok: true, ...state() }; }),
+        set: rec('set', (key, value) => { if (key === 'downloads.askEachTime') all.downloads.askEachTime = value; else all[key] = value; return { ok: true, ...state() }; }),
+        chooseFolder: rec('chooseFolder', () => { all.downloads.folder = '/Users/me/Books'; all.downloadFolder = '/Users/me/Books'; return { ok: true, ...state() }; }),
+        resetFolder: rec('resetFolder', () => { all.downloads.folder = ''; all.downloadFolder = '/Users/me/Downloads'; return { ok: true, ...state() }; }),
+        makeDefault: rec('makeDefault', () => ({ ok: true, ...state() })), openPairing: rec('openPairing', () => ({ ok: true, ...state() })),
       };
     })(),
     importChrome: {
@@ -72,7 +78,7 @@ function fakeBrowser({ lang }) {
     },
     downloads: {
       list: () => Promise.resolve(clone(window.__downloads)),
-      pause: rec('pause'), resume: rec('resume'), cancel: rec('cancel'), show: rec('show'), retry: rec('retry'),
+      pause: rec('pause'), resume: rec('resume'), cancel: rec('cancel'), open: rec('open'), show: rec('show'), retry: rec('retry'),
       remove: rec('remove', id => { window.__downloads = window.__downloads.filter(entry => entry.id !== id); return true; }),
       clearFinished: rec('clearFinished', () => { const before = window.__downloads.length; window.__downloads = window.__downloads.filter(entry => entry.state === 'progressing' || entry.state === 'paused'); return before - window.__downloads.length; }),
     },
@@ -171,7 +177,7 @@ const shot = (page, name) => (SHOT_DIR ? page.screenshot({ path: path.join(SHOT_
       assert.deepEqual(await texts(page, '.download .source'), ['files.test', 'files.test', 'docs.test', 'docs.test', 'files.test', 'files.test']);
       // the buttons of each state
       const actions = await page.$$eval('.download', nodes => nodes.map(node => [...node.querySelectorAll('button')].map(button => button.getAttribute('aria-label')).join(',')));
-      assert.deepEqual(actions, ['Pause,Cancel', 'Resume,Cancel', 'Show in Finder,Remove from list', 'Retry,Remove from list', 'Retry,Remove from list', 'Retry,Remove from list']);
+      assert.deepEqual(actions, ['Pause,Cancel', 'Resume,Cancel', 'Open,Show in Finder,Remove from list', 'Retry,Remove from list', 'Retry,Remove from list', 'Retry,Remove from list']);
       assert.equal(await page.$$eval('.download [role="progressbar"]', nodes => nodes.length), 2, 'only the running downloads have a progress bar');
       assert.equal(await page.getAttribute('.download[data-id="d1"] [role="progressbar"]', 'aria-valuenow'), '40');
       await shot(page, 'downloads');
@@ -180,8 +186,9 @@ const shot = (page, name) => (SHOT_DIR ? page.screenshot({ path: path.join(SHOT_
       await page.click('.download[data-id="d2"] .act-resume');
       await page.click('.download[data-id="d2"] .act-cancel');
       await page.click('.download[data-id="d3"] .act-show');
+      await page.click('.download[data-id="d3"] .act-open');
       await page.click('.download[data-id="d5"] .act-retry');
-      assert.deepEqual((await calls(page)).map(call => call.join(':')), ['pause:d1', 'resume:d2', 'cancel:d2', 'show:d3', 'retry:d5']);
+      assert.deepEqual((await calls(page)).map(call => call.join(':')), ['pause:d1', 'resume:d2', 'cancel:d2', 'show:d3', 'open:d3', 'retry:d5']);
       // an event from the main process reloads the list
       await page.evaluate(() => { window.__downloads[0].state = 'completed'; window.__downloads[0].receivedBytes = window.__downloads[0].totalBytes; window.__emit('downloads'); });
       await page.waitForFunction(() => document.querySelector('.download[data-id="d1"]').dataset.state === 'completed');
@@ -357,6 +364,21 @@ const shot = (page, name) => (SHOT_DIR ? page.screenshot({ path: path.join(SHOT_
       await page.click('#saveCustom');
       await page.waitForFunction(text => document.querySelector('#customForm').textContent.includes(text), lang ? '\u5df2\u4fdd\u5b58' : 'Saved');
       assert.deepEqual((await called(page, 'setSearch'))[1], ['setSearch', { engine: 'custom', customUrl: 'https://find.example/?q=%s' }]);
+      // The switches and choices take effect at once; the folder comes from the dialog of the app.
+      await page.click('#suggestionsRow');
+      await page.click('#askRow');
+      await page.click('#chooseFolder');
+      await page.waitForSelector('#resetFolder');
+      assert.match(await page.textContent('#folderRow'), /\/Users\/me\/Books/);
+      await page.click('#resetFolder');
+      await page.click('#language');
+      await page.click('li[data-value="zh"]');
+      await page.waitForFunction(() => window.__calls.some(call => call[0] === 'set' && call[1] === 'language'));
+      await page.click('#makeDefault');
+      await page.click('#pairingRow');
+      assert.deepEqual((await called(page, 'set')).map(call => call.slice(1)), [['searchSuggestions', false], ['downloads.askEachTime', true], ['language', 'zh']]);
+      assert.equal(await page.locator('#siteSettingsRow').count(), 0, 'a row only for a page that exists');
+      assert.equal(await page.locator('#clearDataRow').count(), 1);
       assert.equal(await page.inputValue('#customUrl'), 'https://find.example/?q=%s');
       await shot(page, lang ? 'settings-zh' : 'settings');
       // In Chinese the language door also asks for the dictionary files it has already (404 here, as on the other pages).

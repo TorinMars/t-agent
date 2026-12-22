@@ -11,7 +11,7 @@ const APP = path.join(__dirname, '..', 'apps', 'browser', 'main');
 const rules = require(path.join(APP, 'site-permissions'));
 const errors = require(path.join(APP, 'load-errors'));
 const { createPermissionPolicy } = require(path.join(APP, 'permissions'));
-const { createText } = require(path.join(APP, 'site-text'));
+const i18n = require(path.join(APP, 'i18n'));
 const { clearBrowsingData, SITE_DATA } = require(path.join(APP, 'clear-data'));
 const { extraInfo } = require('../scripts/build-browser-app');
 
@@ -185,8 +185,8 @@ test('the built app says why it asks for the camera, the microphone and the loca
 });
 
 test('the words of the question are translated from the built dictionary, and stay English without the Chinese choice', () => {
-  const zh = createText({ language: () => 'zh' });
-  const en = createText({ language: () => undefined });
+  const zh = sentence => { i18n.setLanguage('zh'); return i18n.t(sentence); };
+  const en = sentence => { i18n.setLanguage('en'); return i18n.t(sentence); };
   for (const kinds of [['camera'], ['microphone'], ['camera', 'microphone'], ...rules.KINDS.map(kind => [kind])]) {
     const sentence = rules.questionText(HTTPS, kinds);
     assert.equal(en(sentence), sentence);
@@ -194,6 +194,7 @@ test('the words of the question are translated from the built dictionary, and st
     assert.ok(zh(sentence).includes(HTTPS), sentence);
   }
   for (const sentence of ['Leave site?', 'Proceed to example.com (unsafe)', 'Refused: the page wanted to use your camera', 'The link is a mailto: address.']) assert.match(zh(sentence), /[\u4e00-\u9fff]/, sentence);
+  i18n.setLanguage('en');
 });
 
 test('the settings page rows: saved choices, or every permission for the site in front', async () => {

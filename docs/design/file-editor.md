@@ -96,6 +96,8 @@ Mod+P: files of `GET <files>/names?q=`, recently opened first for an empty query
 
 ## Capabilities
 
+The routes, their limits and the capability names are in [file-editor-api.md](file-editor-api.md).
+
 The local engine has everything; a linked engine what its `/info` lists (`files:stat`, `files:names`, `files:trash`). One empty `stat` tells a server that
 does not have the routes yet, and then all three are off. The server routes are described with the file API.
 

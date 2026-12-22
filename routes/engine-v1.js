@@ -68,6 +68,9 @@ router.use('/device-settings', require('./device-settings').createEngineDeviceSe
 router.use('/sign-in-handover', require('./sign-in-handover').createEngineSignInHandoverRouter());
 // Remote ADB: the state of the phone's connection, for a linked engine's tcli (routes/remote-adb.js; its stream is a WebSocket in server.js's upgrade).
 router.use('/remote-adb', require('./remote-adb').createEngineAdbRouter());
+// Updates through the main engine: the version, the code and the release assets this engine gives its linked engines (routes/update-source.js), link
+// tokens with `files:read` only, and only while this engine is the main one.
+router.use('/update-source', require('./update-source').createEngineUpdateSourceRouter());
 // Mind maps of this service, for the other services connected to it (routes/mindmap.js, the same router and service as /api/mindmaps). The token is checked
 // before any body is read; server.js keeps the global JSON parser off this path. Maps belong to no task, so per-task visibility does not apply to them.
 router.use('/mindmaps', require('./mindmap').createMindmapRouter({ getService: require('../services/mindmap').getMindmapService, authenticate: requireEngineAuth() }));
@@ -203,6 +206,8 @@ function infoHandler(req, res) {
       'task-groups:read', 'task-groups:write',
       'documents:read', 'documents:write',
       'files:read', 'files:write',
+      // The editor's routes under /v1/tasks/:id/files (docs/design/file-editor-api.md). A Client proxies each one only to an Engine that lists it.
+      ...require('./task-files').CAPABILITIES,
       // Parity with the Client's own task routes; older Engines simply lack these.
       // tasks:archive: GET /v1/tasks?archived=1, POST /v1/tasks/:id/archive and /restore. An older Engine ignores `archived`, so the Client checks for this first.
       'tasks:archive',
@@ -376,6 +381,9 @@ function infoHandler(req, res) {
       // updated-notice: GET /v1/updated-notice and POST /v1/updated-notice/ack (routes/updated-notice.js), this engine's "Updated to v…" notice, which a
       // linked service's page shows as one line and acknowledges (link tokens only).
       require('../services/updated-notice').CAPABILITY,
+      // update:source: GET /v1/update-source/... (routes/update-source.js), updates for linked engines while this one is the main engine. Listed by a Git
+      // install with the settings sync on only: an archive install has no commits to hand on.
+      ...(require('../services/settings-sync').syncEnabled() && require('../services/update-serve').sharedUpdateServe().gitInstall() ? [require('../services/update-source').CAPABILITY] : []),
       // device:tier: `company_computer` above, and /v1/device-settings/device-tier.
       require('../services/device-tier').CAPABILITY,
       // settings:device: /v1/device-settings/<path>, the allowlisted per-device settings routes of the page, for a linked device's page (link tokens only).

@@ -682,6 +682,32 @@ router.get('/:id/tasks/:taskId/files/raw', async (req, res) => {
   streamRemote(req, res, target.row.base_url, target.token, `${taskPath(req)}/files/raw?${query}`, { sandbox: true, raw: true });
 });
 
+// The editor's routes (docs/design/file-editor-api.md). An Engine without the capability answers 501 here and is sent nothing.
+function proxyEditor(method, suffix, capability, unsupported, keys = []) {
+  return async (req, res) => {
+    const target = remoteTarget(req, res);
+    if (!target) return;
+    const supported = await remoteHas(target, res, capability);
+    if (supported === null) return;
+    if (!supported) return res.status(501).json({ error: unsupported });
+    const query = new URLSearchParams();
+    for (const key of [...keys, 'terminal']) if (req.query[key] !== undefined) query.set(key, String(req.query[key]));
+    const search = query.toString();
+    try {
+      res.json(await request(target.row.base_url, `${taskPath(req)}/files${suffix}${search ? `?${search}` : ''}`, target.token, {
+        method, timeoutMs: 30_000, maxBytes: 32 * 1024 * 1024, ...(method === 'GET' ? {} : { body: req.body || {} }),
+      }));
+    } catch (error) { res.status(error.statusCode || 502).json({ error: safeError(error) }); }
+  };
+}
+router.post('/:id/tasks/:taskId/files/stat', proxyEditor('POST', '/stat', 'files:stat', 'FILE_STAT_UNSUPPORTED'));
+router.get('/:id/tasks/:taskId/files/names', proxyEditor('GET', '/names', 'files:names', 'FILE_NAMES_UNSUPPORTED', ['q', 'limit']));
+router.get('/:id/tasks/:taskId/files/search', proxyEditor('GET', '/search', 'files:search', 'FILE_SEARCH_UNSUPPORTED', ['q', 'regex', 'case', 'word', 'include', 'exclude', 'limit']));
+router.post('/:id/tasks/:taskId/files/definition', proxyEditor('POST', '/definition', 'files:java-definition', 'JAVA_DEFINITION_UNSUPPORTED'));
+router.get('/:id/tasks/:taskId/files/git/status', proxyEditor('GET', '/git/status', 'files:git', 'FILE_GIT_UNSUPPORTED'));
+router.get('/:id/tasks/:taskId/files/git/base', proxyEditor('GET', '/git/base', 'files:git', 'FILE_GIT_UNSUPPORTED', ['path']));
+router.post('/:id/tasks/:taskId/files/restore', proxyEditor('POST', '/restore', 'files:trash', 'FILE_TRASH_UNSUPPORTED'));
+
 router.get('/:id/tasks/:taskId/files/content', proxyFiles('GET', '/content'));
 // An image of the working directory, not buffered: the Engine checks the path and the type (an older Engine answers 404, the page shows the alt text).
 router.get('/:id/tasks/:taskId/files/image', (req, res) => {
@@ -695,7 +721,10 @@ router.put('/:id/tasks/:taskId/files/content', proxyFiles('PUT', '/content'));
 router.get('/:id/tasks/:taskId/files', proxyFiles('GET'));
 router.post('/:id/tasks/:taskId/files', proxyFiles('POST'));
 router.patch('/:id/tasks/:taskId/files', proxyFiles('PATCH'));
-router.delete('/:id/tasks/:taskId/files', proxyFiles('DELETE'));
+// A deletion to the trash must never reach an older Engine: it would not know `trash` and would delete for good.
+const trashed = proxyEditor('DELETE', '', 'files:trash', 'FILE_TRASH_UNSUPPORTED');
+const deleted = proxyFiles('DELETE');
+router.delete('/:id/tasks/:taskId/files', (req, res) => (req.body && req.body.trash ? trashed(req, res) : deleted(req, res)));
 
 router.get('/:id/tasks/:taskId/todos', async (req, res) => {
   const row = getServer(req);

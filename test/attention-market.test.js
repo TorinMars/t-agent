@@ -679,3 +679,19 @@ test('CLI: plugins search, install (asks; --yes), update --yes, remove, link and
   assert.equal((await runCli(['plugins', 'nope'], { env })).code, 1);
   assert.equal((await runCli(['plugins', 'install'], { env })).code, 1);
 });
+
+test('the official index is read from the checkout; the network only when the file is not there', async () => {
+  const dataDir = newDir('data');
+  const file = path.join(newDir('checkout'), 'marketplace.json');
+  fs.writeFileSync(file, JSON.stringify({ name: 'official', plugins: [{ name: 'from-checkout', kind: 'listener', builtIn: true }] }));
+  const asked = [];
+  const make = extra => market.createMarket({ dataDir: newDir('data'), officialIndexUrl: 'https://index.example/marketplace.json', log: () => {},
+    fetchIndex: async url => { asked.push(url); return { plugins: [{ name: 'from-network', kind: 'listener', builtIn: true }] }; }, ...extra });
+  const local = await make({ officialIndexFile: file }).list();
+  assert.deepEqual(local.plugins.map(plugin => plugin.name), ['from-checkout']);
+  assert.equal(local.sources[0].ok, true);
+  assert.deepEqual(asked, []);
+  assert.deepEqual((await make({ officialIndexFile: `${file}.missing` }).list()).plugins.map(plugin => plugin.name), ['from-network']);
+  assert.equal(asked.length, 1);
+  fs.rmSync(dataDir, { recursive: true, force: true });
+});

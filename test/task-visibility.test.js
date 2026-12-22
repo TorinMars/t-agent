@@ -242,7 +242,9 @@ const REVIEWED_ROUTES = new Set([
 // the page routes a registered feature allows (mind maps, Learn, T-Attention items; never a path under /tasks or /terminal-sessions), and link tokens only.
 // /clipboard: the shared clipboard sync (routes/clipboard-sync.js): copied text and images, the engine's name and its "share" switch; no task or
 // terminal ids, and link tokens only. What was copied is the person's own, not a task's, so there is nothing to filter.
-const REVIEWED_MOUNTS = new Set(['/clipboard', '/personal-home', '/linked-services', '/task-order', '/settings-sync', '/main-settings', '/learn-sync', '/usage-sync', '/usage-sync/time', '/attention-copy', '/mindmap-sync', '/page-state', '/updated-notice', '/device-settings', '/task-move', '/sign-in-handover', '/apps', '/agent-config', '/fs', '/peer-fs', '/exec', '/files', '/mindmaps', '/attention', '/attention/notify-relay', '/oss/files', '/agent-usage', '/vscode/web', '/browser/workflows', '/remote-adb']);
+// /update-source: updates for linked engines (routes/update-source.js): the version, a Git bundle and a source archive of committed code, and release
+// assets by their fixed names; no task or terminal ids. Link tokens only with scope `files:read`, and only while this engine is the main one.
+const REVIEWED_MOUNTS = new Set(['/update-source', '/clipboard', '/personal-home', '/linked-services', '/task-order', '/settings-sync', '/main-settings', '/learn-sync', '/usage-sync', '/usage-sync/time', '/attention-copy', '/mindmap-sync', '/page-state', '/updated-notice', '/device-settings', '/task-move', '/sign-in-handover', '/apps', '/agent-config', '/fs', '/peer-fs', '/exec', '/files', '/mindmaps', '/attention', '/attention/notify-relay', '/oss/files', '/agent-usage', '/vscode/web', '/browser/workflows', '/remote-adb']);
 const GUARDED = /^\/(tasks|terminal-sessions)\/:id(\/|$)/;
 
 test('every /v1 route has been reviewed, and the guard runs before all of them', () => {

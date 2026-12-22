@@ -23,6 +23,7 @@ import { LinkedList, useLinkedUpdates } from './LinkedUpdates.jsx';
 import { RESTART_GRACE_MS, SLOW_RESTART_MS } from './restart-wait.mjs';
 import { checkFailureKind, checkFailureText, lastCheckedText, withinLimit } from './update-check-failure.mjs';
 import { HIT_44, TOUCH } from './theme.mjs';
+import { mainErrorText, sourceNote } from './update-source-text.mjs';
 
 // The texts of the updater (the same as the old desktop page's, so the Chinese dictionary keeps its translations).
 const STATUS = {
@@ -60,6 +61,8 @@ function formatTime(value) {
 }
 // A failed check says whether GitHub could be reached, with the name of this machine, and never the output of a command (update-check-failure.mjs).
 function errorText(status, name) {
+  const main = mainErrorText(status.error, status.source_engine, tfill);
+  if (main) return main;
   const kind = checkFailureKind(status.error);
   if (kind) return checkFailureText(kind, name, tfill);
   return `${t(errorLabel(status.error)) || t(status.message || 'Update failed')}${status.error_details ? `: ${status.error_details}` : ''}`;
@@ -157,7 +160,7 @@ export function UpdateDialog({ ui, open, onClose, setStatus, reloadAfterRestart,
       if (left) setStatus(left);
       // The status of a failed check keeps the last good result (versions, last_checked_at, last_good_status), so its lines stay on the page.
       const kind = checkFailureKind(error.message);
-      setView({ phase: 'error', kind, message: kind ? checkFailureText(kind, hereName, tfill) : t(errorLabel(error.message)) || error.message || 'Update failed', status: left || null });
+      setView({ phase: 'error', kind, message: kind ? checkFailureText(kind, hereName, tfill) : mainErrorText(error.message, left && left.source_engine, tfill) || t(errorLabel(error.message)) || error.message || 'Update failed', status: left || null });
       return;
     }
     if (!alive.current) return;
@@ -263,10 +266,12 @@ export function UpdateDialog({ ui, open, onClose, setStatus, reloadAfterRestart,
             <Detail label="Last checked" id="h5-update-checked">{formatTime(shown.last_checked_at)}</Detail>
             {shown.last_check_failed_at ? <Detail label="Last try failed" id="h5-update-failed-at">{formatTime(shown.last_check_failed_at)}</Detail> : null}
             {Number.isFinite(Number(shown.check_interval_seconds)) && shown.check_interval_seconds ? <Detail label="Check interval" id="h5-update-interval">{`${Number(shown.check_interval_seconds) / 60} ${t('min')}`}</Detail> : null}
-            <Detail label="GitHub version source" id="h5-update-source"><Box component="code" sx={MONO}>{shown.version_url || t('Not configured')}</Box></Detail>
+            {shown.source ? <Detail label="Updates come from" id="h5-update-from">{shown.source === 'main' ? tfill('{1} (main engine)', shown.source_engine) : 'GitHub'}</Detail> : null}
+            {shown.source !== 'main' ? <Detail label="GitHub version source" id="h5-update-source"><Box component="code" sx={MONO}>{shown.version_url || t('Not configured')}</Box></Detail> : null}
             {published ? <Detail label="Published" id="h5-update-published">{formatTime(published)}</Detail> : null}
           </Box>
         ) : null}
+        {shown && sourceNote(shown, tfill) ? <Typography id="h5-update-source-note" variant="body2" color="text.secondary" sx={{ mb: 1 }}>{sourceNote(shown, tfill)}</Typography> : null}
         {notes && /^https?:\/\//.test(notes) ? <Typography variant="body2" sx={{ mb: 1, '& > a': { [TOUCH]: HIT_44 } }}><a id="h5-update-notes" href={notes} target="_blank" rel="noopener noreferrer">{t('View GitHub release notes ↗')}</a></Typography> : null}
         {view.phase === 'current' ? <Typography id="h5-update-state" role="status">{t('Already up to date')}</Typography> : null}
         {view.phase === 'restart' ? (

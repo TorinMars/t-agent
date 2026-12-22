@@ -1,5 +1,21 @@
 // Chinese translations of messages that come from the server (services/, routes/, lib/): error messages, update steps, field labels.
 I18n.add({
+  // The editor's file routes (routes/task-files.js, routes/remote-servers.js; docs/design/file-editor-api.md)
+  "FILE_STAT_TOO_MANY": "一次查询的文件太多",
+  "FILE_LIMIT_INVALID": "结果数量上限无效",
+  "FILE_POSITION_INVALID": "光标位置无效",
+  "SEARCH_PATTERN_INVALID": "搜索内容或正则表达式无效",
+  "DEFINITION_UNSUPPORTED": "只有 Java 文件可以跳转到定义",
+  "GIT_UNAVAILABLE": "这台电脑上没有 git",
+  "GIT_TIMEOUT": "git 运行超时",
+  "TRASH_NOT_FOUND": "回收站里找不到它，可能已过期",
+  "TRASH_TOO_LARGE": "太大，无法放进回收站",
+  "FILE_STAT_UNSUPPORTED": "这个服务的版本过旧，无法检查文件是否有改动，请先升级",
+  "FILE_NAMES_UNSUPPORTED": "这个服务的版本过旧，无法按文件名查找，请先升级",
+  "FILE_SEARCH_UNSUPPORTED": "这个服务的版本过旧，无法全目录搜索，请先升级",
+  "JAVA_DEFINITION_UNSUPPORTED": "这个服务的版本过旧，无法跳转到 Java 定义，请先升级",
+  "FILE_GIT_UNSUPPORTED": "这个服务的版本过旧，无法查看 Git 改动，请先升级",
+  "FILE_TRASH_UNSUPPORTED": "这个服务的版本过旧，没有回收站，请先升级",
   "TASK_ARCHIVED": "任务已归档，请先恢复",
   // Claude chat sessions (services/claude-chat.js, routes/claude-chat.js; docs/design/claude-chat.md)
   "CHAT_SESSION_BUSY": "这个对话正在 Claude 对话会话里运行",
@@ -1605,5 +1621,9 @@ I18n.add({
   "The app Shared clipboard is off": "共享剪贴板应用已关闭",
   "Sharing is off for this phone": "这部手机的共享已关闭",
   "There is no such device": "没有这个设备",
-  "The history is empty": "历史记录为空"
+  "The history is empty": "历史记录为空",
+  "Main engine (updates)": "主引擎（更新）",
+  "Updates come from {1}": "更新来自 {1}",
+  "There is no link to {1}": "没有与 {1} 互联",
+  "Check the main engine and the link to it under Settings → Connection, or choose GitHub in “Get updates from”": "请在设置 → 连接中检查主引擎以及与它的互联，或在“从哪里获取更新”中选择 GitHub",
 });

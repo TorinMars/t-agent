@@ -106,10 +106,12 @@ const attentionRelay = require('./services/attention-relay').createAttentionRela
 });
 attentionNotify.setRelay(attentionRelay);
 require('./services/attention-relay').setDefaultRelay(attentionRelay);
-// The plugin marketplace (services/attention-market.js): the official index is marketplace.json on the branch the update check reads.
+// The plugin marketplace (services/attention-market.js): the official index is marketplace.json of this install (its URL names it in the install records, and
+// is fetched only when the file is not there).
 const attentionMarket = require('./services/attention-market').createMarket({
   dataDir: attentionDataDir, notify: attentionNotify,
   officialIndexUrl: `https://raw.githubusercontent.com/${config.updateRepository}/${config.updateRef}/marketplace.json`,
+  officialIndexFile: path.join(__dirname, 'marketplace.json'),
 });
 // "Plugins on every device" (services/plugins-everywhere.js) installs and removes the plugins of the shared list through this market.
 require('./services/plugins-everywhere').useMarket(attentionMarket);
@@ -165,6 +167,9 @@ app.use('/api/tcli', require('./routes/tcli-notify').createNotifyRelayRouter({ n
 // The agent reports relay (routes/tcli-report.js, `tcli report` in a T-Agent terminal): agents report problems with T-Agent and missing features; same
 // credential and this-machine rule. The reports sync to every linked engine (settings sync group agent-reports).
 app.use('/api/tcli', require('./routes/tcli-report').createReportRelayRouter());
+// The release store's relay (routes/release-store.js, `scripts/release-publish.js` in a T-Agent terminal): same credential and this-machine rule; the body
+// is the asset itself, so it sits here, before the body parsers.
+app.use('/api/tcli', require('./routes/release-store').createReleaseRelayRouter());
 // The mind map relay (routes/tcli-mindmap.js, `tcli mindmap` in a T-Agent terminal): same credential and this-machine rule; behind the gate it is the page's
 // own mind map router over the same service and the same sync as /api/mindmaps below, and it reads its own bodies after the credential check.
 const mindmapSyncOf = () => (config.mindmapSyncEnabled ? require('./services/mindmap-sync').getMindmapSync() : null);

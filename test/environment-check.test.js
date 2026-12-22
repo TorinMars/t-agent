@@ -25,6 +25,7 @@ const healthy = (extra = {}) => ({
   run: async () => ({ ok: true, stdout: 'tool 1.2.3\n', stderr: '' }),
   request: async () => OK_ANSWER,
   statfs: () => ({ bavail: 50 * 1024 * 1024, bsize: 4096 }),
+  updateSource: async () => ({ source: 'github' }),
   ...extra,
 });
 const context = (extra = {}) => ({ origin: 'https://client.example', oss: null, clientAuth: null, ...extra });
@@ -280,4 +281,19 @@ test('versionOf finds the number in what each tool prints', () => {
   assert.equal(versionOf('2.1.310 (Claude Code)'), '2.1.310');
   assert.equal(versionOf('tool 1.19.6'), '1.19.6');
   assert.equal(versionOf('no number'), '');
+});
+
+test('network: an engine that updates from its main engine tests that one instead of GitHub, and says so', async () => {
+  const asked = [];
+  const run = async error => checkOf(await report(healthy({
+    request: async url => { asked.push(url); return /github/.test(url) ? { ok: false, error: 'refused' } : OK_ANSWER; },
+    updateSource: async () => ({ source: 'main', error, engine: { instance_id: 'm', name: 'Home' } }),
+  })), 'network', 'github');
+  const good = await run(null);
+  assert.deepEqual([good.name, good.status, good.detail], ['Main engine (updates)', 'ok', 'Updates come from Home']);
+  assert.equal((await run('UPDATE_MAIN_UNREACHABLE')).detail, 'Home cannot be reached');
+  assert.equal((await run('UPDATE_MAIN_NOT_LINKED')).detail, 'There is no link to Home');
+  assert.equal(asked.some(url => /github/.test(url)), false, 'GitHub is not asked');
+  const own = checkOf(await report(healthy()), 'network', 'github');
+  assert.deepEqual([own.name, own.status], ['GitHub (updates)', 'ok']);
 });

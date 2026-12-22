@@ -402,10 +402,12 @@ const SCREEN = `<title>Layout</title>
     await selected('div#b');
     await page.keyboard.press('ArrowDown');
     await until(order, 'abcfreeg', 'back');
-    // A field keeps its keys.
+    // A field keeps its keys: there the arrows step its number.
     await page.locator('#h5-proto-style-width').click();
     await page.keyboard.press('ArrowUp');
-    await page.waitForTimeout(300);
+    await until(async () => (await style('b')).width, '179px', 'the field steps');
+    await page.keyboard.press('ArrowDown');
+    await until(async () => (await style('b')).width, '178px', 'and back');
     assert.equal(await order(), 'abcfreeg');
     // Typing in the element keeps them too.
     await pick('a');

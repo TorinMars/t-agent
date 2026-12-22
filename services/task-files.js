@@ -131,6 +131,75 @@ function resolvePath(task, value, { allowRoot = false, allowMissingLeaf = false 
   return target;
 }
 
+// Whether a relative path passes no symbolic link, as far as it exists (a missing rest is fine: a deleted or not yet made file).
+function linkFree(root, value) {
+  let relative;
+  try { relative = relativePath(value); } catch { return false; }
+  if (relative !== value) return false;
+  let current = root;
+  for (const part of relative.split('/')) {
+    current = path.join(current, part);
+    try { if (fs.lstatSync(current).isSymbolicLink()) return false; }
+    catch (error) { return error.code === 'ENOENT' || error.code === 'ENOTDIR'; }
+  }
+  return true;
+}
+
+const MAX_STAT_PATHS = 200;
+// Revisions of files that have not changed since they were hashed (same device, inode, size, mtime and ctime); a page asks every few seconds.
+const revisions = new Map();
+const MAX_REVISIONS = 1000;
+const SETTLED_MS = 2000;
+
+function revisionOf(target) {
+  const { stat } = target;
+  if (stat.size > MAX_TEXT_BYTES) return null;
+  const key = `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
+  if (revisions.has(key)) return revisions.get(key);
+  let revision = null;
+  try {
+    const { descriptor } = openRegularFile(target, fs.constants.O_RDONLY);
+    try { revision = inspectBuffer(readBounded(descriptor), target.relative).revision; }
+    finally { fs.closeSync(descriptor); }
+  } catch (error) {
+    if (error.message !== 'FILE_UNSUPPORTED' && error.message !== 'FILE_TOO_LARGE') return null;
+  }
+  // A file written moments ago is hashed again next time: two writes can share one time stamp.
+  if (Date.now() - stat.ctimeMs > SETTLED_MS) {
+    if (revisions.size >= MAX_REVISIONS) revisions.delete(revisions.keys().next().value);
+    revisions.set(key, revision);
+  }
+  return revision;
+}
+
+// What is at each path now. A path through a symbolic link or through a file counts as not there.
+function statPaths(task, paths) {
+  if (!Array.isArray(paths)) throw failure('FILE_PATH_INVALID', 400);
+  if (paths.length > MAX_STAT_PATHS) throw failure('FILE_STAT_TOO_MANY', 400);
+  const root = taskRoot(task);
+  const names = paths.map(value => {
+    if (typeof value !== 'string') throw failure('FILE_PATH_INVALID', 400);
+    return relativePath(value);
+  });
+  resolvePath(task, '', { allowRoot: true });
+  return {
+    files: names.map((name, index) => {
+      const missing = { path: paths[index], exists: false, type: null, size: null, mtime_ms: null, revision: null };
+      const above = name.split('/').slice(0, -1).join('/');
+      if (above && !linkFree(root, above)) return missing;
+      let stat;
+      try { stat = fs.lstatSync(path.join(root, name)); }
+      catch { return missing; }
+      const type = stat.isFile() ? 'file' : stat.isDirectory() ? 'dir' : stat.isSymbolicLink() ? 'link' : 'other';
+      let revision = null;
+      if (type === 'file') {
+        try { revision = revisionOf(resolvePath(task, name)); } catch { return missing; }
+      }
+      return { path: paths[index], exists: true, type, size: stat.size, mtime_ms: Math.floor(stat.mtimeMs), revision };
+    }),
+  };
+}
+
 function offsetOf(value) {
   if (value === undefined || value === null || value === '') return 0;
   if (!/^\d+$/.test(String(value))) throw failure('FILE_OFFSET_INVALID', 400);
@@ -432,4 +501,10 @@ module.exports = {
   create,
   rename,
   remove,
+  MAX_STAT_PATHS,
+  mapFsError,
+  relativePath,
+  resolvePath,
+  linkFree,
+  statPaths,
 };

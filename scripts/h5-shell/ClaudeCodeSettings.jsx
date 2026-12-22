@@ -12,7 +12,8 @@ import { useDeviceTarget } from './DeviceTarget.jsx';
 // "Claude Code", a part of the Settings group "Info" (`#h5-sec-claude-code`): T-Agent's own copy of Claude Code on the machine chosen in "Settings for"
 // ("Claude Code of T-Agent" in docs/design/agent-homes.md). GET /api/claude-code says which version is installed and which `claude` the next session starts;
 // Install / Update fetches the pinned version from npm in the background (the part asks again every 2 s until it is done); the switch chooses between that copy and
-// the `claude` already on the computer. Nothing is downloaded until the person presses the button. Paths and versions are not translated.
+// the `claude` already on the computer, and a second one lets T-Agent update its copy by itself when the pinned version moves. A first install happens only
+// when the person presses the button. Paths and versions are not translated.
 const BASE = '/api/claude-code';
 const POLL_MS = 2000;
 const PRODUCT = 'Claude Code'; // a product name, shown as it is
@@ -62,9 +63,9 @@ function ClaudeCodePart({ opened, call, remote, name }) {
     try { setStatus(await call('POST', `${BASE}/install`)); say(''); } catch (error) { say(`${t('Failed')}: ${errorText(error)}`, true); }
     finally { setBusy(false); }
   };
-  const choose = async source => {
+  const choose = async change => {
     setBusy(true);
-    try { setStatus(await call('PUT', BASE, { source })); say(t('Saved')); } catch (error) { say(`${t('Failed')}: ${errorText(error)}`, true); }
+    try { setStatus(await call('PUT', BASE, change)); say(t('Saved')); } catch (error) { say(`${t('Failed')}: ${errorText(error)}`, true); }
     finally { setBusy(false); }
   };
   const chip = claudeChip(status);
@@ -89,9 +90,17 @@ function ClaudeCodePart({ opened, call, remote, name }) {
             {status.overridden ? <Hint id="h5-claude-code-overridden">{t('CLAUDE_PATH or CLAUDE_CONFIG_DIR is set for the server, so it uses that Claude Code and ignores this part.')}</Hint> : null}
             <FormControlLabel
               sx={{ mx: 0 }}
-              control={<Switch id="h5-claude-code-managed" checked={status.source === 'managed'} disabled={busy || status.overridden} onChange={event => void choose(event.target.checked ? 'managed' : 'system')} />}
+              control={<Switch id="h5-claude-code-managed" checked={status.source === 'managed'} disabled={busy || status.overridden} onChange={event => void choose({ source: event.target.checked ? 'managed' : 'system' })} />}
               label={t('Use T-Agent’s copy when it is installed')}
             />
+            {status.auto_update === undefined ? null : ( // an engine of an earlier version has no such switch
+              <FormControlLabel
+                sx={{ mx: 0 }}
+                control={<Switch id="h5-claude-code-auto" checked={status.auto_update} disabled={busy || status.overridden} onChange={event => void choose({ auto_update: event.target.checked })} />}
+                label={t('Keep Claude Code up to date with T-Agent')}
+              />
+            )}
+            {status.update === 'pending' ? <Hint id="h5-claude-code-pending">{t('T-Agent will update its copy to the pinned version by itself.')}</Hint> : null}
             <Box>
               <Button id="h5-claude-code-install" disabled={busy || button.disabled} onClick={() => void install()}>{t(button.label)}</Button>
             </Box>

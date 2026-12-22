@@ -34,10 +34,10 @@ const ALLOWLIST = Object.freeze([
   { method: 'POST', path: /^\/engine-exec\/recent\/[A-Za-z0-9]{1,40}\/stop$/, body: [] },
   { method: 'GET', path: /^\/agent-skills$/, body: null },
   { method: 'POST', path: new RegExp(`^/agent-skills/${SKILL_NAME}/install$`), body: [], timeoutMs: 60_000 },
-  // T-Agent's own Claude Code of that device (routes/claude-code.js): its status, the install (a minute or more, in the background) and the choice of `claude`.
+  // T-Agent's own Claude Code of that device (routes/claude-code.js): its status, the install (a minute or more, in the background), the choice of `claude` and the automatic update.
   { method: 'GET', path: /^\/claude-code$/, body: null },
   { method: 'POST', path: /^\/claude-code\/install$/, body: [] },
-  { method: 'PUT', path: /^\/claude-code$/, body: ['source'] },
+  { method: 'PUT', path: /^\/claude-code$/, body: ['source', 'auto_update'] },
   { method: 'GET', path: /^\/attention\/widget\/settings$/, body: null },
   // The window switch and its preferences only: its language is a shared setting (settings sync), changed on this device's page.
   { method: 'PUT', path: /^\/attention\/widget\/settings$/, body: ['enabled', 'hotkeys', 'dim_when_idle', 'show_activity'], timeoutMs: 20_000 },

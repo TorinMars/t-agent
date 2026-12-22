@@ -193,3 +193,87 @@ html[data-input="touch"] .mm-select { min-height: 44px; }
   .mm-dialog-wrap:has(.mm-note-body) { padding: 0; }
   .mm-dialog:has(.mm-note-body) { max-width: none; height: 100%; max-height: 100%; border-radius: 0; }
 }
+
+/* ── Markdown notes: the side panel, the toolbar and the drawn blocks (note-panel.js, "Markdown notes" in docs/design/mind-maps.md) ── */
+.mm-work { flex: 1; min-height: 0; min-width: 0; display: flex; }
+.mm-work > .mm-canvas { min-width: 0; }
+.mm-note-panel { flex: none; position: relative; box-sizing: border-box; width: var(--mm-note-width, 440px); min-height: 0; display: flex; flex-direction: column; color: rgba(255, 255, 255, .87); background: #1e1e1e; }
+.mm-note-panel[hidden], .mm-note-separator[hidden], .mm-note-scrim[hidden] { display: none; }
+.mm-note-separator { flex: none; width: 8px; box-sizing: border-box; cursor: col-resize; touch-action: none; background: #1e1e1e; border-left: 1px solid rgba(255, 255, 255, .12); }
+.mm-note-separator:hover, .mm-note-separator:focus-visible { outline: none; background: rgba(144, 202, 249, .24); }
+.mm-note-scrim { position: absolute; inset: 0; z-index: 14; background: rgba(0, 0, 0, .55); }
+.mm-note-panel[data-expanded] { position: absolute; z-index: 15; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(960px, 90vw); height: 90%; border-radius: 8px; box-shadow: 0 11px 15px -7px rgba(0, 0, 0, .2), 0 24px 38px 3px rgba(0, 0, 0, .14), 0 9px 46px 8px rgba(0, 0, 0, .12); }
+.mm-note-panel[data-expanded] .mm-blocks, .mm-note-panel[data-expanded] .mm-note-rest { width: 100%; max-width: 72ch; margin-left: auto; margin-right: auto; }
+.mm-note-head { flex: none; display: flex; align-items: center; gap: 4px; min-height: 48px; padding: 0 8px 0 16px; }
+.mm-note-topic { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; font-weight: 500; letter-spacing: .0094em; }
+.mm-note-button { flex: none; width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center; padding: 0; color: rgba(255, 255, 255, .87); background: transparent; border: 0; border-radius: 8px; cursor: pointer; touch-action: manipulation; }
+.mm-note-button:hover { background: rgba(255, 255, 255, .08); }
+.mm-note-button:active { background: rgba(255, 255, 255, .14); }
+.mm-note-button:focus-visible { outline: 2px solid #90caf9; outline-offset: -2px; }
+html[data-input="touch"] .mm-note-button { width: 44px; height: 44px; }
+.mm-note-toolbar { flex: none; display: flex; gap: 2px; overflow-x: auto; padding: 2px 8px 4px; border-bottom: 1px solid rgba(255, 255, 255, .12); scrollbar-width: none; }
+.mm-note-toolbar[hidden] { display: none; }
+.mm-note-panel .mm-note-toolbar { flex-wrap: wrap; overflow: visible; }
+.mm-note-panel .mm-note-toolbar .mm-note-button { width: 29px; height: 32px; }
+.mm-note-panel .mm-note-body { margin: 0; padding: 8px 8px 0; }
+.mm-note-notice { flex: none; margin: 8px 12px 0; padding: 8px 12px; font-size: 13px; line-height: 1.43; background: #2c2c2c; border-left: 3px solid #ffa726; border-radius: 4px; }
+.mm-note-notice[hidden] { display: none; }
+.mm-note-counter { flex: none; margin: 0; padding: 2px 16px 6px; font-size: 12px; text-align: right; color: rgba(255, 255, 255, .6); }
+.mm-note-counter[hidden] { display: none; }
+.mm-note-counter[data-over] { color: #f48fb1; }
+.mm-note-empty { margin: 32px 16px; text-align: center; font-size: 14px; color: rgba(255, 255, 255, .6); }
+.mm-note-rest[hidden] { display: none; }
+.mm-note-orphan { font: 13px/1.55 ui-monospace, Menlo, Consolas, monospace; }
+.mm-note-menu { position: absolute; z-index: 16; min-width: 160px; display: flex; flex-direction: column; padding: 8px 0; background: #2e2e2e; border-radius: 4px; box-shadow: 0 5px 5px -3px rgba(0, 0, 0, .2), 0 8px 10px 1px rgba(0, 0, 0, .14), 0 3px 14px 2px rgba(0, 0, 0, .12); }
+.mm-note-menu .mm-menu-item { padding: 0 16px; border-radius: 0; }
+.mm-note-dialog { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
+.mm-note-dialog .mm-note-toolbar { margin: 0 -12px; border-top: 1px solid rgba(255, 255, 255, .12); border-bottom: 0; }
+@media (min-width: 601px) { .mm-dialog:has(.mm-note-dialog) .mm-blocks { width: 100%; max-width: 72ch; margin: 0 auto; } }
+
+/* The drawn blocks: the MD2 type scale, stepped for a 440px panel. */
+.mm-block { font-size: 14px; line-height: 1.6; letter-spacing: .0178em; }
+.mm-block h1, .mm-block h2, .mm-block h3, .mm-block h4, .mm-block h5, .mm-block h6 { margin: .5em 0 .3em; line-height: 1.3; color: #fff; }
+.mm-block h1 { font-size: 24px; font-weight: 400; letter-spacing: 0; }
+.mm-block h2 { font-size: 20px; font-weight: 500; letter-spacing: .0075em; }
+.mm-block h3 { font-size: 17px; font-weight: 500; }
+.mm-block h4 { font-size: 15px; font-weight: 700; }
+.mm-block h5 { font-size: 14px; font-weight: 700; }
+.mm-block h6 { font-size: 12px; font-weight: 500; letter-spacing: .08em; text-transform: uppercase; color: rgba(255, 255, 255, .6); }
+.mm-block li { margin: 2px 0; }
+.mm-block li > ul, .mm-block li > ol { margin: 2px 0; }
+.mm-block li > input.mm-task, .mm-block li > p > input.mm-task { width: 16px; height: 16px; margin: 0 8px 0 -22px; vertical-align: -3px; accent-color: #90caf9; cursor: pointer; }
+.mm-block li:has(> p > input.mm-task) { list-style: none; }
+html[data-input="touch"] .mm-block li > input.mm-task, html[data-input="touch"] .mm-block li > p > input.mm-task { width: 22px; height: 22px; margin-left: -26px; vertical-align: -6px; }
+.mm-block a { color: #90caf9; text-underline-offset: 2px; }
+.mm-block code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .9em; background: #2c2c2c; border-radius: 4px; }
+.mm-block pre { padding: 10px 12px; line-height: 1.5; background: #161616; border: 1px solid rgba(255, 255, 255, .08); border-radius: 8px; overflow-wrap: normal; }
+.mm-block pre code { font-size: 12.5px; background: transparent; }
+.mm-block blockquote { margin: .5em 0; padding: 2px 0 2px 12px; border-left: 3px solid #90caf9; color: rgba(255, 255, 255, .7); }
+.mm-block hr { margin: 1em 0; background: rgba(255, 255, 255, .24); }
+.mm-table { max-width: 100%; margin: .5em 0; overflow-x: auto; }
+.mm-block table { display: table; width: max-content; min-width: 100%; max-width: none; overflow: visible; border-collapse: collapse; overflow-wrap: normal; }
+.mm-block th, .mm-block td { min-width: 3em; max-width: 26em; padding: 6px 12px; border: 1px solid rgba(255, 255, 255, .18); text-align: left; }
+.mm-block th { font-weight: 500; color: #fff; background: #2c2c2c; }
+.mm-block th[align="center"], .mm-block td[align="center"] { text-align: center; }
+.mm-block th[align="right"], .mm-block td[align="right"] { text-align: right; }
+.mm-code-block { position: relative; margin: .5em 0; }
+.mm-code-block pre { margin: 0; }
+.mm-code-labelled pre { padding-top: 26px; }
+.mm-code-lang { position: absolute; top: 6px; left: 12px; font-size: 11px; font-weight: 500; letter-spacing: .08em; text-transform: uppercase; color: rgba(255, 255, 255, .5); pointer-events: none; }
+.mm-block .mm-code-copy { position: absolute; top: 4px; right: 4px; width: 32px; height: 32px; opacity: 0; background: #2c2c2c; }
+.mm-code-block:hover .mm-code-copy, .mm-block .mm-code-copy:focus-visible { opacity: 1; }
+@media (hover: none) { .mm-block .mm-code-copy { opacity: 1; } }
+html[data-input="touch"] .mm-block .mm-code-copy { width: 44px; height: 44px; opacity: 1; }
+html[data-input="touch"] .mm-code-block pre { padding-top: 44px; }
+.mm-code-block .hljs-comment, .mm-code-block .hljs-quote { color: #8b949e; font-style: italic; }
+.mm-code-block .hljs-keyword, .mm-code-block .hljs-selector-tag, .mm-code-block .hljs-doctag, .mm-code-block .hljs-type, .mm-code-block .hljs-template-tag { color: #ff7b72; }
+.mm-code-block .hljs-string, .mm-code-block .hljs-regexp, .mm-code-block .hljs-addition { color: #a5d6ff; }
+.mm-code-block .hljs-title, .mm-code-block .hljs-section { color: #d2a8ff; }
+.mm-code-block .hljs-number, .mm-code-block .hljs-literal, .mm-code-block .hljs-attr, .mm-code-block .hljs-attribute, .mm-code-block .hljs-variable, .mm-code-block .hljs-selector-class, .mm-code-block .hljs-selector-id, .mm-code-block .hljs-meta { color: #79c0ff; }
+.mm-code-block .hljs-built_in, .mm-code-block .hljs-symbol, .mm-code-block .hljs-bullet { color: #ffa657; }
+.mm-code-block .hljs-name, .mm-code-block .hljs-selector-pseudo { color: #7ee787; }
+.mm-code-block .hljs-deletion { color: #ffa198; }
+.mm-mermaid { margin: .5em 0; overflow-x: auto; text-align: center; }
+.mm-mermaid svg { max-width: 100%; height: auto; }
+.mm-mermaid pre { margin: 0; text-align: left; }
+.mm-mermaid-error { margin: 0 0 6px; text-align: left; font-size: 12px; color: #f48fb1; }

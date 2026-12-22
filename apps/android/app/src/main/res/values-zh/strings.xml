@@ -261,17 +261,10 @@
 
     <!-- App settings › VPN: the subscription (VpnActivity.kt, "The subscription" in docs/design/android-vpn.md) -->
     <string name="vpn_section_subscription">订阅</string>
-    <string name="vpn_subscription">订阅链接</string>
-    <string name="vpn_subscription_none">未设置。点按输入 VPN 服务商给你的地址。</string>
     <string name="vpn_subscription_loading">正在从引擎读取…</string>
     <string name="vpn_subscription_failed">无法读取订阅：%1$s</string>
-    <string name="vpn_subscription_show">显示</string>
-    <string name="vpn_subscription_hide">隐藏</string>
-    <string name="vpn_subscription_show_named">显示订阅链接</string>
-    <string name="vpn_subscription_hide_named">隐藏订阅链接</string>
-    <string name="vpn_subscription_edit">订阅链接</string>
     <string name="vpn_subscription_field">地址（http 或 https）</string>
-    <string name="vpn_subscription_helper">由你的主引擎保存并获取。除非你点“显示”，否则不会完整显示。</string>
+    <string name="vpn_subscription_helper">由你的主引擎保存并获取。除非你点眼睛按钮，否则不会完整显示。</string>
     <string name="vpn_subscription_save">保存</string>
     <string name="vpn_subscription_saved">已保存。引擎已获取配置。</string>
     <string name="vpn_subscription_bad_empty">请输入地址。</string>
@@ -279,8 +272,6 @@
     <string name="vpn_subscription_bad_spaces">地址里不能有空格。</string>
     <string name="vpn_subscription_bad_url">这不是网址。</string>
     <string name="vpn_subscription_bad_scheme">地址必须以 http:// 或 https:// 开头。</string>
-    <string name="vpn_subscription_engine">在你的引擎上</string>
-    <string name="vpn_subscription_engine_value">%1$d 个代理 · %2$d 个分组 · 获取于 %3$s</string>
     <string name="vpn_subscription_engine_never">还没有获取</string>
     <string name="vpn_subscription_engine_error">上次获取失败：%1$s</string>
     <string name="vpn_subscription_changes">配置变化</string>
@@ -295,6 +286,26 @@
     <string name="vpn_change_groups">分组</string>
     <string name="vpn_change_rules">规则</string>
     <string name="vpn_change_providers">提供者</string>
+    <string name="vpn_sub_add">添加订阅</string>
+    <string name="vpn_sub_default">默认</string>
+    <string name="vpn_sub_missing">选中的订阅已不存在，现在使用默认订阅。</string>
+    <string name="vpn_sub_none">还没有地址</string>
+    <string name="vpn_sub_fetched">%1$d 个节点 · %2$s更新</string>
+    <string name="vpn_sub_more">%1$s 的操作</string>
+    <string name="vpn_sub_in_use">使用中</string>
+    <string name="vpn_sub_edit">编辑</string>
+    <string name="vpn_sub_update_now">立即更新</string>
+    <string name="vpn_sub_delete">删除</string>
+    <string name="vpn_sub_new_title">新订阅</string>
+    <string name="vpn_sub_edit_title">编辑订阅</string>
+    <string name="vpn_sub_name">名称</string>
+    <string name="vpn_sub_name_empty">请输入名称。</string>
+    <string name="vpn_sub_name_long">名称太长。</string>
+    <string name="vpn_sub_name_bad">名称里有不允许的字符。</string>
+    <string name="vpn_sub_hours">更新间隔：%1$s</string>
+    <string name="vpn_sub_delete_title">删除这个订阅？</string>
+    <string name="vpn_sub_delete_message">%1$s 会从所有设备上删除，它的地址无法找回。</string>
+    <string name="vpn_sub_delete_in_use">%1$s 会从所有设备上删除，它的地址无法找回。本机将改用默认订阅。</string>
     <string name="vpn_subscription_hours">更新间隔</string>
     <string name="vpn_subscription_hours_one">1 小时</string>
     <string name="vpn_subscription_hours_value">%1$d 小时</string>

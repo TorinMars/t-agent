@@ -124,9 +124,30 @@ function FreeSwitch({ edit }) {
   );
 }
 
-// The side panel of a computer.
-export function DesignPanel({ edit, frameRef, screenName }) {
+// The component library: the hint, the Free position switch, the tiles and what follows the pointer while one is dragged. In the design panel of a wide touch
+// screen, and in the Components tab of a computer's left panel (PrototypeLayers.jsx).
+export function ComponentLibrary({ edit, frameRef }) {
   const drag = useLibraryDrag(edit, frameRef);
+  return (
+    <>
+      <Typography id="h5-proto-design-hint" variant="body2" color="text.secondary">
+        {edit.placing && !edit.placing.drag ? tf('Click the screen to place: {1}', componentLabel(edit.placing.kind)) : t('Drag a component onto the screen. Drag an element on the screen to move it.')}
+      </Typography>
+      <Box sx={{ flex: '0 0 auto' }}><FreeSwitch edit={edit} /></Box>
+      <Box sx={{ flex: '0 0 auto' }}><Tiles edit={edit} drag={drag} /></Box>
+      {drag.ghost ? (
+        <Portal>
+          <Box className="h5-proto-ghost" sx={{ position: 'fixed', left: 0, top: 0, transform: `translate(${drag.ghost.x + 12}px, ${drag.ghost.y + 12}px)`, zIndex: 1600, pointerEvents: 'none', px: 1.5, py: 0.5, borderRadius: 1, bgcolor: 'primary.main', color: 'primary.contrastText', boxShadow: 6, typography: 'button', textTransform: 'none' }}>
+            {componentLabel(drag.ghost.kind)}
+          </Box>
+        </Portal>
+      ) : null}
+    </>
+  );
+}
+
+// The side panel of a wide touch screen.
+export function DesignPanel({ edit, frameRef, screenName }) {
   const about = edit.about;
   return (
     <Box className="h5-proto-design" sx={{ display: 'flex', flexDirection: 'column', minHeight: 0, flex: '1 1 auto' }}>
@@ -136,19 +157,8 @@ export function DesignPanel({ edit, frameRef, screenName }) {
       </Box>
       <Box sx={{ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', px: 2, pb: 2, display: 'flex', flexDirection: 'column', gap: 1 }}>
         <Box sx={{ flex: '0 0 auto' }}><ElementActions edit={edit} /></Box>
-        <Typography id="h5-proto-design-hint" variant="body2" color="text.secondary">
-          {edit.placing && !edit.placing.drag ? tf('Click the screen to place: {1}', componentLabel(edit.placing.kind)) : t('Drag a component onto the screen. Drag an element on the screen to move it.')}
-        </Typography>
-        <Box sx={{ flex: '0 0 auto' }}><FreeSwitch edit={edit} /></Box>
-        <Box sx={{ flex: '0 0 auto' }}><Tiles edit={edit} drag={drag} /></Box>
+        <ComponentLibrary edit={edit} frameRef={frameRef} />
       </Box>
-      {drag.ghost ? (
-        <Portal>
-          <Box className="h5-proto-ghost" sx={{ position: 'fixed', left: 0, top: 0, transform: `translate(${drag.ghost.x + 12}px, ${drag.ghost.y + 12}px)`, zIndex: 1600, pointerEvents: 'none', px: 1.5, py: 0.5, borderRadius: 1, bgcolor: 'primary.main', color: 'primary.contrastText', boxShadow: 6, typography: 'button', textTransform: 'none' }}>
-            {componentLabel(drag.ghost.kind)}
-          </Box>
-        </Portal>
-      ) : null}
     </Box>
   );
 }

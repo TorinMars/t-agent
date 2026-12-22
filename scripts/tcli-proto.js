@@ -115,6 +115,9 @@ Rules
   - Real content, not "Lorem ipsum": real labels, names,
     numbers and error texts. Show the states that
     matter (empty, filled, error) as screens of their own.
+  - data-name and data-locked are marks of the page's
+    editor: keep them. Set data-name="Top bar" to name a
+    part in its layers list.
   - Small JavaScript is fine for tabs and toggles. It
     runs inside a sandbox and cannot reach the page.
   - Touch targets at least 44px on a phone. One <title>

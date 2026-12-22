@@ -4,7 +4,7 @@
 export const NONE = '';
 export const OTHER = '__other';
 export const DANGEROUS = 'bypassPermissions';
-// The model aliases of Claude Code's own `--model` (checked against 2.1.336); a full model name is typed under "Other".
+// The model aliases of Claude Code's own `--model` (as in the types of the Agent SDK for 2.1.355); a full model name is typed under "Other".
 export const MODELS = [[NONE, 'Claude Code’s default'], ['opus', 'Opus'], ['sonnet', 'Sonnet'], ['haiku', 'Haiku'], [OTHER, 'Other model ID…']];
 export const EFFORTS = [[NONE, 'Claude Code’s default'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['xhigh', 'Extra high'], ['max', 'Max']];
 export const PERMISSIONS = [[NONE, 'Claude Code’s default'], ['acceptEdits', 'Accept edits automatically'], ['plan', 'Plan mode'], ['auto', 'Auto'], ['dontAsk', 'Don’t ask'], [DANGEROUS, 'Skip all permission checks']];

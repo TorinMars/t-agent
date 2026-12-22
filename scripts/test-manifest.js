@@ -71,6 +71,12 @@ module.exports = {
       inputs: ['apps/browser/**', 'test/fixtures/browser-extensions/**'],
       toolchain: ['apps/browser/node_modules/.bin/electron', '--version'], env: ['TA_SKIP_ELECTRON_BROWSER'],
     },
+    // The right click menus, pinned tabs, sound, many tabs and the bookmarks bar's menus in the real app (no menu is popped: a test reads them).
+    {
+      file: 'test/browser-app-menus-electron.test.js',
+      inputs: ['apps/browser/**'],
+      toolchain: ['apps/browser/node_modules/.bin/electron', '--version'], env: ['TA_SKIP_ELECTRON_BROWSER'],
+    },
     // The Chrome Web Store in the real app, with a local stand-in for the update service and packages signed with test keys.
     {
       file: 'test/browser-app-webstore-electron.test.js',

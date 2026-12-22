@@ -21,6 +21,11 @@ const { createExtensionHost } = require('./extensions');
 const { registerInternalScheme } = require('./internal-pages');
 const { createDataHost, openInternal } = require('./data-host');
 const { createBridgeHost } = require('./bridge-host'); // item 2.2
+const { createPopup } = require('./popup-menu');
+const { createPageMenu } = require('./context-menu');
+const { createTabMenus, tabMenuHandlers } = require('./tab-menus');
+const { createBookmarkMenus } = require('./bookmark-menus');
+const { chosenPaths } = require('./downloads');
 
 registerInternalScheme(); // item 1.5: tagent-browser:// must be declared before the app is ready
 
@@ -83,17 +88,28 @@ app.whenReady().then(async () => {
   // Item 2.2: the bridge to the T-Agent engine (agent sessions drive this browser) and its small pairing window; off in a test run.
   const bridge = createBridgeHost({ electron: require('electron'), browser, userData, headless, version: app.getVersion(), session: profile, bookmarks: data.stores.bookmarks });
   data.onBookmarksChange(() => bridge.bookmarksChanged()); // item E.2: the change goes to the engine
+  // The right click menus of pages, tabs and the bookmarks bar (context-menu.js, tab-menus.js, bookmark-menus.js). No menu for a tab an agent session holds.
+  const popup = createPopup({ electron: require('electron'), headless });
+  const holds = (tabId, contents) => bridge.holds(tabId, contents);
+  const pageMenu = createPageMenu({
+    electron: require('electron'), browser, popup, settings, holds, savePaths: chosenPaths, headless, downloadsFolder: () => app.getPath('downloads'),
+  });
+  browser.setPageMenu(pageMenu);
+  const tabActions = createTabMenus({ electron: require('electron'), browser, popup, holds });
+  createBookmarkMenus({ electron: require('electron'), browser, popup, store: data.stores.bookmarks });
   // The menu bar, find and per-site zoom (item 1.3). Every action acts on the window in front.
   const zoom = createZoomStore({ dir: app.getPath('userData'), fs: require('node:fs') });
   const dispatcher = createDispatcher({
     current: () => windowFacade(browser.frontWindow()),
     zoom,
     openWindow: () => browser.openWindow({}),
-    handlers: { makeDefaultBrowser: () => { require('./default-browser').makeDefaultBrowser({ execFile: require('node:child_process').execFile, showError: dialog.showErrorBox }); }, newWindow: () => { browser.openWindow({}); }, reopenClosed: () => { browser.reopenClosed(); }, openExtensions: () => { extensionHost.openManager(); }, toggleBookmarksBar: () => { browser.toggleBookmarksBar(); }, ...bridge.menuHandlers, ...data.menuHandlers },
+    handlers: { makeDefaultBrowser: () => { require('./default-browser').makeDefaultBrowser({ execFile: require('node:child_process').execFile, showError: dialog.showErrorBox }); }, newWindow: () => { browser.openWindow({}); }, reopenClosed: () => { browser.reopenClosed(); }, openExtensions: () => { extensionHost.openManager(); }, toggleBookmarksBar: () => { browser.toggleBookmarksBar(); }, ...bridge.menuHandlers, ...data.menuHandlers, ...tabMenuHandlers({ browser, actions: tabActions, pages: pageMenu }) },
   });
   registerPageIpc({ dispatcher, shellOf: browser.shellOf });
   watchTabs({ session: profile, zoom, shells: browser.allShells });
-  installMenu(dispatcher);
+  const appMenu = () => installMenu(dispatcher, { closedTabs: browser.closedList(10) });
+  appMenu();
+  browser.onClosedChange(() => setImmediate(appMenu));
   // The last session comes back (windows, tabs, the active tab); the start page of the environment joins it as one more tab.
   const open = () => {
     const startUrl = startUrlFromEnvironment();

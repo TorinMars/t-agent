@@ -173,6 +173,20 @@ async function marksOf(page, marks) {
   return found;
 }
 
+// A chosen tab is marked at once, but its working directory is drawn empty until that device's read answers, and MUI shows the row's scroll buttons only
+// after it has measured the tabs: wait for what is read next. The assertion after the wait is the check (a value that never comes fails there, with what
+// the page holds).
+const WORKDIR = { local: '/home/t/tasks', 2: '/k01/work' };
+async function workdirShows(page, expected) {
+  await page.waitForFunction(value => document.getElementById('h5-workdir')?.value === value, expected, { timeout: 10000 }).catch(() => {});
+  assert.equal(await page.locator('#h5-workdir').inputValue(), expected);
+}
+const scrollRow = page => page.evaluate(() => {
+  const scroller = document.querySelector('#h5-settings-tabs .MuiTabs-scroller');
+  const buttons = [...document.querySelectorAll('#h5-settings-tabs .MuiTabScrollButton-root')].map(el => getComputedStyle(el).opacity !== '0' && el.getBoundingClientRect().width > 0);
+  return { overflow: scroller.scrollWidth > scroller.clientWidth, buttons };
+});
+
 async function testTabs(browser) {
   const { context, page, errors } = await openPage(browser);
   await openSheet(page);
@@ -195,11 +209,12 @@ async function testTabs(browser) {
   for (const value of ['local', '2']) {
     await chooseTab(page, value);
     assert.deepEqual(await marksOf(page, SHARED_MARKS.concat(DEVICE_MARKS)), DEVICE_MARKS, `${value}: the working directory, not the main engine`);
+    await workdirShows(page, WORKDIR[value]); // the layout is checked with the values in it
     await assertFits(page, `390 ${value}`);
     await shot(page, `settings-tabs-${value}-390`);
   }
   // K01: its own values, and the notes for what is changed on its own page.
-  assert.equal(await page.locator('#h5-workdir').inputValue(), '/k01/work');
+  await workdirShows(page, WORKDIR[2]);
   assert.equal(await page.locator('#h5-settings-tab-hint').innerText(), 'These settings are read and saved on K01');
   // A page with parts of one kind says so in a tab of the other kind: Connection details has device parts only.
   await chooseTab(page, 'shared');
@@ -308,6 +323,7 @@ async function testSearchAndPointer(browser) {
   // An edit that the change of tab would lose is asked about: Keep editing stays, Discard changes the tab.
   await openSettingsGroup(page, 'engines');
   await chooseTab(page, 'local');
+  await workdirShows(page, WORKDIR.local); // typing before the read answers would be replaced by it
   await page.fill('#h5-workdir', '/edited/dir');
   await page.locator('#h5-settings-tab-shared').tap();
   await page.locator('#h5-confirm').waitFor({ state: 'visible' });
@@ -337,10 +353,11 @@ async function testSyncOff(browser) {
   assert.deepEqual(await marksOf(page, SHARED_MARKS.concat(DEVICE_MARKS)), DEVICE_MARKS.concat(SHARED_MARKS).sort((a, b) => SHARED_MARKS.concat(DEVICE_MARKS).indexOf(a) - SHARED_MARKS.concat(DEVICE_MARKS).indexOf(b)).filter(mark => mark !== '#h5-sec-settings-sync'), 'the device parts; the main engine has nothing to show without the sync');
   assert.equal(await page.locator('#h5-sec-settings-sync').count(), 0, 'no "Settings sync" status line');
   assert.equal(await page.locator('.h5-scope').count(), 0, 'no pill says a change is copied');
+  await workdirShows(page, WORKDIR.local);
   await assertFits(page, '390 sync off local');
   // K01 can be chosen: its per-device parts, read on K01.
   await chooseTab(page, '2');
-  assert.equal(await page.locator('#h5-workdir').inputValue(), '/k01/work');
+  await workdirShows(page, WORKDIR[2]);
   assert.equal(await page.locator('#h5-settings-tab-hint').innerText(), 'These settings are read and saved on K01');
   assert.ok((await page.evaluate(() => window.calls.map(call => call.url))).includes('/api/device-settings/2/auth/me'), 'K01 is read through the link');
   await assertFits(page, '390 sync off K01');
@@ -369,11 +386,11 @@ async function testNarrow(browser, zh) {
   const { context, page, errors } = await openPage(browser, { width: 320, zh });
   await openSheet(page);
   // Six tabs do not fit: the row scrolls, and the end button shows.
-  const row = await page.evaluate(() => {
-    const scroller = document.querySelector('#h5-settings-tabs .MuiTabs-scroller');
-    const buttons = [...document.querySelectorAll('#h5-settings-tabs .MuiTabScrollButton-root')].map(el => getComputedStyle(el).opacity !== '0' && el.getBoundingClientRect().width > 0);
-    return { overflow: scroller.scrollWidth > scroller.clientWidth, buttons };
-  });
+  await page.waitForFunction(() => {
+    const [start, end] = [...document.querySelectorAll('#h5-settings-tabs .MuiTabScrollButton-root')].map(el => getComputedStyle(el).opacity !== '0' && el.getBoundingClientRect().width > 0);
+    return start === false && end === true;
+  }, null, { timeout: 10000 }).catch(() => {});
+  const row = await scrollRow(page);
   assert.ok(row.overflow, 'the tabs overflow at 320');
   assert.deepEqual(row.buttons, [false, true], 'at the start only the end button shows');
   await page.locator('#h5-settings-tabs .MuiTabScrollButton-root').last().tap();

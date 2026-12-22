@@ -35,6 +35,7 @@ export function reduce(state, name, payload) {
     case 'url': return patchTab(state, payload.id, { url: payload.url, canGoBack: payload.canGoBack, canGoForward: payload.canGoForward });
     case 'loading': return patchTab(state, payload.id, { loading: payload.loading });
     case 'favicon': return patchTab(state, payload.id, { favicon: payload.favicon });
+    case 'flags': return patchTab(state, payload.id, { pinned: payload.pinned === true, muted: payload.muted === true, audible: payload.audible === true });
     case 'agent': return patchTab(state, payload.id, { agent: payload.agent === true }); // item 2.2
     case 'moved': {
       if (!state.tabs[payload.id]) return state;
@@ -111,6 +112,21 @@ export function initialOf(tab) {
   const host = /^[a-z][a-z0-9+.-]*:\/\/([^/?#:]+)/i.exec(tab.url || '');
   const text = (host && host[1].replace(/^www\./i, '')) || tab.title || '';
   return text ? text.slice(0, 1).toUpperCase() : '';
+}
+
+// ---- Sound and the bookmarks bar's width ----
+
+// What the tab shows about sound: 'muted', 'audible' or null. A muted tab shows the crossed speaker whether it plays or not.
+export const soundState = tab => (tab.muted ? 'muted' : tab.audible ? 'audible' : null);
+
+// How many items of these widths fit in `available` px with `gap` between them (the first ones; the rest go behind "»").
+export function fittingCount(widths, available, gap) {
+  let used = 0;
+  for (let at = 0; at < widths.length; at++) {
+    used += widths[at] + (at ? gap : 0);
+    if (used > available + 0.5) return at;
+  }
+  return Infinity;
 }
 
 // ---- Bookmarks and suggestions (item 1.5) ----

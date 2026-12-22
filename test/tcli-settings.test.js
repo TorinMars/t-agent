@@ -10,6 +10,7 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const Database = require('better-sqlite3');
 const { totp } = require('../services/client-auth');
+const { serverEnv } = require('../test-support/agent-homes');
 
 const root = path.resolve(__dirname, '..');
 const LOGIN = '/torin/hide/login';
@@ -17,10 +18,8 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 // The server's environment: nothing of the Claude or T-Agent session that runs the test, and every agent home in the temporary folder, so no file of the
 // person's own settings or rules is read or written.
-const ownEnv = temp => ({
-  ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(ANTHROPIC_|CLAUDE|CODEX|TA_|T_AGENT_)/.test(name))),
-  HOME: temp, CLAUDE_CONFIG_DIR: path.join(temp, 'claude'), CODEX_HOME: path.join(temp, 'codex'),
-});
+const ownEnv = temp => serverEnv({ HOME: temp, CLAUDE_CONFIG_DIR: path.join(temp, 'claude'), CODEX_HOME: path.join(temp, 'codex') },
+  Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(ANTHROPIC_|CLAUDE|CODEX|TA_|T_AGENT_)/.test(name))));
 
 async function startServer(t) {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 't-agent-tcli-settings-'));

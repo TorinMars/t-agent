@@ -93,6 +93,7 @@ A write that changes another engine or device through a page route (the shared c
 | `engines.task-list-hidden` | normal | shared | Devices hidden from the task list |
 | `engines.work-dir` | normal | device, `--engine` | Working directory |
 | `engines.claude-code-source` | confirm | device, `--engine` | Claude Code |
+| `engines.claude-code-auto-update` | confirm | device, `--engine` | Keep Claude Code up to date with T-Agent |
 | `storage.upload-provider` | normal | shared | Use for image and file upload |
 | `storage.oss-agent-access` | normal or confirm | shared | Agent sessions can use OSS with tcli (confirm to turn on) |
 | `storage.cos` | page | shared | Tencent Cloud COS (Settings, Keys and storage) |

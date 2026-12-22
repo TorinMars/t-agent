@@ -71,6 +71,8 @@ export const AttentionPanel = screen(() => import('./screen-attention.jsx'), 'At
 export const AttentionLaterMenu = screen(() => import('./screen-attention.jsx'), 'AttentionLater', state => Boolean(state.attentionLater), ui => ui.actions.closeAttentionLater && ui.actions.closeAttentionLater());
 // The Needs you sheet (NeedsSheet.jsx): a bottom sheet on a phone, a side sheet on the wide layout; the touch of the bottom bar asks for its chunk, so the swipe finds it there.
 export const NeedsScreen = screen(() => import('./screen-needs.jsx'), 'NeedsSheet', state => Boolean(state.needsOpen), ui => ui.actions.closeNeeds && ui.actions.closeNeeds());
+// The sessions a restart interrupted (RestartList.jsx): the notice's Show, the task list's menu and the link of the T-Attention task open it.
+export const RestartListScreen = screen(() => import('./screen-restart.jsx'), 'RestartList', state => Boolean(state.restartList && state.restartList.open), ui => ui.actions.closeRestartList && ui.actions.closeRestartList());
 export const DesignSheet = screen(() => import('./screen-design.jsx'), 'DesignSheet', state => Boolean(state.design && state.design.open), ui => ui.actions.closeDesign && ui.actions.closeDesign());
 export const FileTreeSheet = screen(() => import('./screen-files.jsx'), 'FileTreeSheet', state => Boolean(state.files && state.files.open), ui => ui.actions.closeFiles && ui.actions.closeFiles());
 // The search and command bar (CommandBar.jsx), opened by the header's search icon, Ctrl or Cmd+K and the pull down of a phone.

@@ -138,6 +138,8 @@ export const initialState = () => ({
   taskList: { note: null, groups: [], tasks: [], sortable: false },
   archived: { supported: false, open: false, status: 'idle', busy: null, count: null, rows: [] }, // the Archived section at the end of the task list (h5.js `showArchived`)
   creatingTask: false,
+  restartList: null, // "Interrupted by the restart" (h5.js, RestartList.jsx): { open, loading, rows, problems }
+  restartPending: false, // the current boot of some engine has sessions that are not settled: the task list's menu offers the list
   needsOpen: false, // the Needs you sheet (NeedsSheet.jsx) is open: a bottom sheet on a phone, a side sheet on the wide layout (needs-sheet-state.mjs: ui.actions.openNeeds, closeNeeds)
   newTaskOpen: false, // the New task dialog (TaskDrawer.jsx `NewTaskDialog`) is open
   // { title, items: [{ label, kind }], naming, task, name, rename, renameValue } while the terminal / chat actions or the New session dialog are open.

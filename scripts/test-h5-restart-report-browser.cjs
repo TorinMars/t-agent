@@ -14,8 +14,20 @@ const TASKS = [{ id: 1, title: 'Alpha', status: 'doing' }];
 const TERMINALS = { 1: [{ terminal_id: 'c1', title: 'Claude work', agent: 'claude' }, { terminal_id: 'c2', title: 'Claude review', agent: 'claude' }] };
 const pageErrors = [];
 
-async function openPage(browser, world, context = null) {
-  const own = context || await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 };
+const COMPUTER = { viewport: { width: 1280, height: 800 } };
+const SHOTS = process.env.SHOTS_DIR || '';
+const shot = async (page, name) => { if (!SHOTS) return; fs.mkdirSync(SHOTS, { recursive: true }); await new Promise(resolve => setTimeout(resolve, 600)); await page.screenshot({ path: path.join(SHOTS, `${name}.png`) }); };
+const session = (terminal_id, title, outcome, extra = {}) => ({ task_id: 1, task_title: 'Alpha', terminal_id, title, kind: 'terminal', outcome, reason: null, at: Date.now(), subagents: false, settled: false, ...extra });
+const listWorld = () => ({
+  report: REPORT({ interrupted: 4, continued: 1, waiting: 3 }), marks: { 1: { c1: 'not_continued', c2: 'waiting' } }, versionHits: 0, continued: [], refuse: {},
+  detail: { boot_id: 'BOOT-2', done: true, sessions: [
+    session('c1', 'Claude work', 'not_continued', { reason: 'the session was used meanwhile', subagents: true }),
+    session('c2', 'Claude review', 'waiting'), session('c3', 'Release notes', 'off'), session('c4', 'Done already', 'continued', { settled: true }),
+  ] },
+});
+async function openPage(browser, world, context = null, options = PHONE) {
+  const own = context || await browser.newContext(options);
   const page = await own.newPage();
   page.on('pageerror', error => pageErrors.push(error.message));
   await page.addInitScript(() => {
@@ -35,6 +47,14 @@ async function openPage(browser, world, context = null) {
     if (url.pathname === '/h5') return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8') });
     if (/^\/(js|css|vendor)\//.test(url.pathname)) return route.fulfill({ contentType: TYPES[path.extname(url.pathname)] || 'text/plain', body: fs.readFileSync(path.join(root, 'public', url.pathname)) });
     if (url.pathname === '/api/system/version') { world.versionHits += 1; return json({ engine_name: 'T01', instance_id: '11111111-1111-4111-8111-111111111111', boot_id: 'B2', ...(world.report ? { restart_report: world.report } : {}) }); }
+    if (url.pathname === '/api/restart-continue/report' && method === 'GET') return world.detail ? json(world.detail) : json({ error: 'not mocked' }, 404);
+    if (url.pathname === '/api/restart-continue/report/continue' && method === 'POST') {
+      const body = route.request().postDataJSON();
+      world.continued.push(body.terminal_id);
+      if (world.refuse[body.terminal_id]) return json({ error: world.refuse[body.terminal_id] }, 409);
+      world.detail.sessions.find(row => row.terminal_id === body.terminal_id).settled = true;
+      return json({ success: true });
+    }
     if (url.pathname === '/api/remote-servers') return json([]);
     if (url.pathname === '/api/tasks' && method === 'GET') return json(TASKS);
     if (url.pathname === '/api/task-groups') return json([{ key: 'doing', name: 'In progress', sort_order: 1 }]);
@@ -98,6 +118,36 @@ const REPORT = (extra = {}) => ({ boot_id: 'BOOT-2', at: Date.now(), enabled: tr
       await page.waitForFunction(() => window.H5UI.get().taskList && (window.H5UI.get().taskList.tasks || []).length === 1);
       await new Promise(resolve => setTimeout(resolve, 2500));
       assert.deepEqual(await notices(page), [], 'no interrupted session: nothing is shown');
+      await context.close();
+    }
+
+    // The notice names the sessions and opens the list; Open, Continue, Continue all and a refusal in the row; settled sessions leave it.
+    for (const [name, options] of [['computer', COMPUTER], ['phone', PHONE], ['phone-zh', { ...PHONE, locale: 'zh-CN' }]]) {
+      const world = listWorld();
+      const { context, page } = await openPage(browser, world, null, options);
+      const told = await until(async () => (await notices(page)).find(item => /need you|在等你/.test(`${item.message} ${item.title}`) || /need you/.test(item.message || '')), `the notice (${name})`);
+      if (name !== 'phone-zh') assert.equal(told.message, 'The service restarted. 3 sessions need you: Claude work, Claude review, Release notes. 1 continued by itself.');
+      await shot(page, `notice-${name}`);
+      await page.getByRole('button', { name: name === 'phone-zh' ? '查看' : 'Show', exact: true }).click();
+      const rows = page.locator('#h5-restart-list .h5-restart-row');
+      await until(async () => (await rows.count()) === 3, `three rows (${name})`);
+      await shot(page, `list-${name}`);
+      if (name === 'phone-zh') { assert.match(await page.locator('#h5-restart-list').innerText(), /被重启打断的会话[\s\S]*已有人先在里面输入[\s\S]*子智能体当时还在运行/); await context.close(); continue; }
+      assert.equal(await page.locator('#h5-restart-list .h5-restart-row[data-key="local:1:c2"] .h5-restart-continue').count(), 0, 'a question waits for an answer: no Continue');
+      world.refuse.c1 = 'BUSY';
+      await page.locator('#h5-restart-list .h5-restart-row[data-key="local:1:c1"] .h5-restart-continue').click();
+      await page.locator('#h5-restart-list .h5-restart-row[data-key="local:1:c1"] .h5-restart-error').waitFor();
+      assert.equal(await page.locator('#h5-restart-list .h5-restart-error').innerText(), 'The session is busy.');
+      await page.locator('#h5-restart-continue-all').click();
+      await until(async () => (await rows.count()) === 2, 'the continued session left the list');
+      assert.deepEqual(world.continued, ['c1', 'c1', 'c3']);
+      // A session settled elsewhere leaves the list when the feed's markers change.
+      world.detail.sessions[0].settled = true;
+      world.marks = { 1: { c2: 'waiting' } };
+      await until(async () => (await rows.count()) === 1, 'settled elsewhere');
+      await page.locator('#h5-restart-list .h5-restart-open').click();
+      await page.locator('#h5-restart-list').waitFor({ state: 'hidden' });
+      await until(() => page.evaluate(() => JSON.stringify(window.H5UI.get().shownTarget || null).includes('c2')), 'Open shows the session');
       await context.close();
     }
 

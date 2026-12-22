@@ -22,7 +22,7 @@ import { countRender, useStore, useStoreKeys } from './use-store.mjs';
 import { isApp, shallowEqual } from './store.mjs';
 // Drawn from chunks that are loaded when first opened (lazy-screens.jsx).
 import {
-  AllAppsScreen, AttentionLaterMenu, AttentionPanel, CommandBarScreen, CopyScreen, DesignSheet, MouseBallScreen, NameAskScreen, FileTreeSheet, NeedsScreen, PasteScreen, RetainScreen, SettingsDrawer, SwitcherScreen, TaskDialogScreen, StartCommandDialog,
+  AllAppsScreen, AttentionLaterMenu, AttentionPanel, CommandBarScreen, CopyScreen, DesignSheet, MouseBallScreen, NameAskScreen, FileTreeSheet, NeedsScreen, RestartListScreen, PasteScreen, RetainScreen, SettingsDrawer, SwitcherScreen, TaskDialogScreen, StartCommandDialog,
 } from './lazy-screens.jsx';
 import { appScreen } from './apps-screens.jsx';
 
@@ -56,6 +56,7 @@ const ATTENTION_KEYS = ['attention', 'taskList', 'wide', 'shownTarget', 'sources
 const LATER_KEYS = ['attentionLater'];
 // The Needs you sheet (NeedsSheet.jsx): its open flag, the layout (a bottom sheet or a side sheet), the tasks and the sessions it can open.
 const NEEDS_KEYS = ['needsOpen', 'wide', 'attention', 'taskList', 'sources', 'browserRequests'];
+const RESTART_KEYS = ['restartList', 'wide'];
 const RETAIN_KEYS = ['retainUrl'];
 const PASTE_KEYS = ['pasteSheet'];
 const TASK_DIALOG_KEYS = ['taskDialog'];
@@ -104,6 +105,7 @@ const OPEN = state => ({
   design: Boolean(state.design && state.design.open),
   attention: Boolean(state.attention && state.attention.open),
   needs: Boolean(state.needsOpen),
+  restart: Boolean(state.restartList && state.restartList.open),
   later: Boolean(state.attentionLater),
   retain: state.retainUrl !== null,
   paste: Boolean(state.pasteSheet),
@@ -176,6 +178,7 @@ export function App({ ui }) {
       <Lazy open={open.attention}><Part ui={ui} keys={ATTENTION_KEYS} part={AttentionPanel} /></Lazy>
       <Lazy open={open.needs}><Part ui={ui} keys={NEEDS_KEYS} part={NeedsScreen} /></Lazy>
       <Lazy open={open.later}><Part ui={ui} keys={LATER_KEYS} part={AttentionLaterMenu} /></Lazy>
+      <Lazy open={open.restart}><Part ui={ui} keys={RESTART_KEYS} part={RestartListScreen} /></Lazy>
       <Lazy open={open.retain}><Part ui={ui} keys={RETAIN_KEYS} part={RetainScreen} /></Lazy>
       <Lazy open={open.paste}><Part ui={ui} keys={PASTE_KEYS} part={PasteScreen} /></Lazy>
       <Lazy open={open.taskDialog}><Part ui={ui} keys={TASK_DIALOG_KEYS} part={TaskDialogScreen} /></Lazy>

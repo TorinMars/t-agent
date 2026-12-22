@@ -285,7 +285,7 @@ module.exports = {
     {
       name: 'terminal-and-bottom-bar',
       sources: [H + 'Terminal.jsx', H + 'upload-model.mjs', H + 'TermMenu.jsx', H + 'terminal-box.mjs', H + 'Osk.jsx', H + 'commands.mjs', H + 'start-commands.mjs', H + 'command-recency.mjs',
-        H + 'copy-text.mjs', H + 'shared-draft.mjs', H + 'screen-start-command.jsx', H + 'screen-name-ask.jsx', 'public/js/terminal-*.js', 'public/js/restart-recover.js', 'public/js/continue-drafts.js', 'public/js/open-link.js', 'public/js/toast.js',
+        H + 'copy-text.mjs', H + 'shared-draft.mjs', H + 'screen-start-command.jsx', H + 'screen-name-ask.jsx', 'public/js/terminal-*.js', 'public/js/restart-recover.js', H + 'RestartList.jsx', H + 'screen-restart.jsx', 'services/restart-reminder.js', 'public/js/continue-drafts.js', 'public/js/open-link.js', 'public/js/toast.js',
         'public/js/voice-*.js', 'public/js/word-translate.js', 'scripts/clipboard-shims/**', 'lib/terminal-*.js', 'lib/clipboard-shims.js', 'services/terminal-*.js',
         'routes/terminal.js', 'services/claude-chat*.js', 'routes/claude-chat*.js', 'lib/chat-*.js', 'lib/claude-transcript.js', 'test-support/fake-claude-sdk.js', 'routes/open-link.js', 'routes/translate.js', 'services/translator.js'],
       tests: ['scripts/test-terminal-*-browser.cjs', 'scripts/test-h5-terminal-gestures-browser.cjs', 'scripts/test-h5-osk-browser.cjs',

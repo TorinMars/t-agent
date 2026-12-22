@@ -340,3 +340,104 @@ test('a closed or archived session is forgotten with its turn; /v1/info advertis
   assert.ok(require('../services/version-skew').SHARED_CAPABILITIES.includes('terminal:restore-continue'));
   made.first.terminal.shutdownTerminals();
 });
+
+// What the resumed Claude draws after `--resume`: several chunks, later than the echo window of the last input.
+async function redraw(shell) {
+  await tick(300);
+  for (let i = 0; i < 6; i += 1) shell.data(`redraw ${i}\r\n`);
+}
+
+test('a page that reconnects (resize, terminal replies) and the resumed agent redrawing are not "used": the turn is still continued', async () => {
+  const made = await firstProcess('running');
+  const { second, summary } = restart({ restore: { continues: { ...FAST, minAgeMs: 1500 } } });
+  await summary.done;
+  const ws = attach(second.terminal, made.task.id, made.id);
+  ws.emit('message', Buffer.from(JSON.stringify({ type: 'resize', cols: 80, rows: 30 })), true);
+  ws.emit('message', Buffer.from('\x1b[?1;2c'), false); // device attributes, answered by the page's xterm itself
+  ws.emit('message', Buffer.from('\x1b[I'), false); // focus
+  await redraw(second.shells[0]);
+  assert.ok(await until(() => second.terminal.restartReportView().done, 8000));
+  assert.equal(typed(second.shells[0]).length, 1, 'continued');
+  assert.equal(second.terminal.restartReportView().continued, 1);
+  second.terminal.shutdownTerminals();
+});
+
+test('a turn the agent starts by itself (its hook) is a new turn, also after its output had already looked busy', async () => {
+  const made = await firstProcess('running');
+  const { second, summary } = restart({ restore: { continues: { ...FAST, minAgeMs: 2500 } } });
+  await summary.done;
+  attach(second.terminal, made.task.id, made.id).emit('message', Buffer.from(JSON.stringify({ type: 'resize', cols: 80, rows: 30 })), true);
+  await redraw(second.shells[0]);
+  await tick(700); // the output heuristic says running by now
+  hook(second.terminal, second.shells[0], made.task, made.id, 'start');
+  assert.ok(await until(() => second.terminal.restartReportView().done, 8000));
+  assert.equal(typed(second.shells[0]).length, 0, 'nothing typed over a real turn');
+  assert.equal(second.terminal.activityExtra([made.task.id]).restart_marks, undefined, 'its next turn started: settled');
+  second.terminal.shutdownTerminals();
+});
+
+const reminderCalls = () => {
+  const calls = [];
+  return { calls, reminder: { replaceOlder: boot => calls.push(['older', boot]), update: (boot, rows) => calls.push(['update', rows]) } };
+};
+
+test('the detail names each interrupted session; Continue types the same prompt only into an idle agent, and settles it', async () => {
+  const made = await firstProcess('running');
+  const { calls, reminder } = reminderCalls();
+  const { second, summary } = restart({ restore: { enabled: false, reminder } });
+  await summary.done;
+  assert.ok(await until(() => second.terminal.restartReportView().done && calls.some(call => call[0] === 'update')));
+  const [session] = second.terminal.restartDetail().sessions;
+  assert.deepEqual([session.task_id, session.terminal_id, session.kind, session.outcome, session.settled, session.subagents], [made.task.id, made.id, 'terminal', 'off', false, false]);
+  assert.match(session.task_title, /^continue /);
+  assert.ok(session.title && session.at > 0);
+  assert.equal(second.terminal.restartDetail([999999]).sessions.length, 0, 'a linked engine sees only its tasks');
+  second.shells[0].process = 'zsh';
+  assert.deepEqual({ ...second.terminal.continueInterrupted(made.task.id, made.id) }, { ok: false, code: 'SHELL_PROMPT' });
+  second.shells[0].process = 'claude';
+  hook(second.terminal, second.shells[0], made.task, made.id, 'attention', { kind: 'accept' });
+  assert.equal(second.terminal.continueInterrupted(made.task.id, made.id).code, 'BUSY');
+  assert.equal(typed(second.shells[0]).length, 0);
+  hook(second.terminal, second.shells[0], made.task, made.id, 'stop');
+  assert.equal(second.terminal.continueInterrupted(made.task.id, made.id).ok, true);
+  assert.equal(typed(second.shells[0]).length, 1);
+  assert.equal(second.terminal.restartDetail().sessions[0].settled, true);
+  assert.equal(second.terminal.continueInterrupted(made.task.id, made.id).code, 'NOT_INTERRUPTED', 'once');
+  assert.equal(calls.at(-1)[1][0].settled, true);
+  second.terminal.shutdownTerminals();
+});
+
+test('sub-agents still running at the stop are said in the list', async () => {
+  const made = await firstProcess('running');
+  const stored = stateOf(TURNS);
+  stored[made.key].subagents = true;
+  setState(TURNS, stored);
+  const { second, summary } = restart({ restore: { enabled: false } });
+  await summary.done;
+  assert.equal(second.terminal.restartDetail().sessions[0].subagents, true);
+  second.terminal.shutdownTerminals();
+});
+
+test('a restart that leaves a session waiting makes one T-Attention task, closed when the session is opened; a continued one makes none', async () => {
+  const items = () => db.prepare("SELECT status, title, attention_reason, link_url, external_ref FROM attention_items WHERE source = 'restart' ORDER BY id").all();
+  db.prepare('DELETE FROM attention_items').run();
+  await firstProcess('running');
+  const fine = restart();
+  await fine.summary.done;
+  assert.ok(await until(() => fine.second.terminal.restartReportView().done));
+  await tick(150);
+  assert.equal(items().length, 0, 'it continued by itself: the notice alone');
+  fine.second.terminal.shutdownTerminals();
+  db.prepare('DELETE FROM system_state WHERE key IN (?, ?)').run(TURNS, LIVE);
+
+  const made = await firstProcess('waiting');
+  const { second, summary } = restart();
+  await summary.done;
+  assert.ok(await until(() => items().length === 1), 'made once the restore ended');
+  assert.deepEqual([items()[0].status, items()[0].title], ['waiting_user', 'Service restarted: 1 session needs you']);
+  assert.match(items()[0].link_url, /^\/\?restartList=/);
+  second.terminal.acknowledgeActivity(made.task.id, made.id);
+  assert.ok(await until(() => items()[0].status === 'done'), 'closed by the server');
+  assert.equal(items().length, 1);
+  second.terminal.shutdownTerminals();
+});

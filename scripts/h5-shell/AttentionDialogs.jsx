@@ -41,6 +41,7 @@ import { AttentionRuns } from './AttentionRuns.jsx';
 import { AttentionGrant } from './AttentionGrant.jsx';
 import { hasRuns, runsOn } from './attention-runs.mjs';
 import { TOUCH } from './theme.mjs';
+import mapTaskLink from '../../lib/map-task-link.js';
 
 // The edit view of T-Attention ("Edit view" in docs/design/page-attention.md) and what it is made of: the context card, the history as a
 // timeline, the "When" and "Then" fields of a schedule (also used by New event of the Calendar, AttentionCalendar.jsx) and "Discard changes?". The
@@ -707,6 +708,12 @@ export function EditDialog({ item, items, fields, movable, tag, owner, state, wi
     finally { setBusy(false); }
   };
   const link = safeLink(item.link_url);
+  // The way back to the topic this task is linked to (`meta.mindmap`, docs/design/mind-map-task-links.md). It leaves the panel, so edits are asked about first.
+  const mapTarget = mapTaskLink.cleanMapRef(item.meta && item.meta.mindmap);
+  const viewInMap = () => {
+    const go = () => { onLeave(); void ui.actions.openMindmap(mapTarget); };
+    if (dirty) setDiscarding(() => go); else go();
+  };
   const children = fields ? childrenOf(items, key) : [];
   const options = fields ? parentOptions(items, item) : []; // the tasks of its own engine only
   const titleOf = id => { const found = items.find(entry => entry.id === id && engineOf(entry) === engineOf(item)); return found ? found.title : ''; };
@@ -773,6 +780,12 @@ export function EditDialog({ item, items, fields, movable, tag, owner, state, wi
         {/* A script's own permissions for tcli (and "Uses the permissions of its session" for a prompt); the state is read from the engine that runs the script. */}
         {timed ? <AttentionGrant form={form} setForm={setForm} item={opened} saved={thenOf(opened).kind} base={baseOf(engineOf(item))} offline={Boolean(owner && owner.offline)} ui={ui} /> : null}
         <Field id="h5-attention-edit-notes" label="Notes" value={form.notes} onChange={set('notes')} multiline minRows={3} maxRows={12} htmlInput={{ maxLength: 20000 }} />
+        {mapTarget ? (
+          <Button id="h5-attention-edit-map" variant="outlined" onClick={viewInMap} startIcon={<Icon name="mindmap" size={18} />} sx={{ justifyContent: 'flex-start', textAlign: 'left', gap: 0.5, flex: '0 0 auto' }}>
+            <Box component="span" sx={{ flex: '0 0 auto' }}>{t('View in mind map')}</Box>
+            {mapTarget.title ? <Box component="span" translate="no" sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'text.secondary' }}>{mapTarget.title}</Box> : null}
+          </Button>
+        ) : null}
         {/* More: link, custom status, result and parent, folded; open or closed for as long as this dialog is open. */}
         <Box component="section" aria-label={t('More')}>
           <ButtonBase

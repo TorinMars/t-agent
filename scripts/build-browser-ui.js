@@ -5,6 +5,7 @@
 //   index.html the page of the UI window (apps/browser/ui/index.html, copied)
 //   internal.js, internal.html  the browser's own pages tagent-browser://downloads, history and bookmarks (item 1.5; apps/browser/ui/internal-entry.jsx), served by main/internal-pages.js
 //   confirm.js, confirm.html  the confirmation window of extension support (apps/browser/ui/confirm-entry.jsx, main/confirm-window.js)
+//   signin.js, signin.html  the HTTP sign-in window (apps/browser/ui/signin-entry.jsx, main/signin-window.js)
 //   overlay.js, overlay.html  the view above a tab an agent session has: take over and the questions (item 2.5; apps/browser/ui/overlay-entry.jsx)
 // The output is committed (as public/js/h5-shell.js is), so the app runs without a build step; `node scripts/build-browser-ui.js --check` fails when it is stale.
 // `npm run build:browser-ui` runs this file.
@@ -20,7 +21,7 @@ const I18N_SOURCES = ['public/js/local-keys.js', 'public/js/i18n.js', 'public/js
 function buildOptions(extra = {}) {
   return {
     absWorkingDir: ROOT,
-    entryPoints: { ui: 'apps/browser/ui/entry.jsx', internal: 'apps/browser/ui/internal-entry.jsx', overlay: 'apps/browser/ui/overlay-entry.jsx', confirm: 'apps/browser/ui/confirm-entry.jsx' },
+    entryPoints: { ui: 'apps/browser/ui/entry.jsx', internal: 'apps/browser/ui/internal-entry.jsx', overlay: 'apps/browser/ui/overlay-entry.jsx', confirm: 'apps/browser/ui/confirm-entry.jsx', signin: 'apps/browser/ui/signin-entry.jsx' },
     bundle: true,
     format: 'iife',
     minify: true,
@@ -46,6 +47,7 @@ async function buildInMemory() {
   files.set('internal.html', fs.readFileSync(path.join(UI, 'internal.html')));
   files.set('overlay.html', fs.readFileSync(path.join(UI, 'overlay.html')));
   files.set('confirm.html', fs.readFileSync(path.join(UI, 'confirm.html')));
+  files.set('signin.html', fs.readFileSync(path.join(UI, 'signin.html')));
   return files;
 }
 

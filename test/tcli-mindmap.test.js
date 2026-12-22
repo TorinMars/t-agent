@@ -34,6 +34,14 @@ let interfere = null;
 const flaky = { ...service, update: async (id, body) => { if (interfere) { const run = interfere; await run(id); } return service.update(id, body); } };
 // A stand-in for the mind map sync (services/mindmap-sync.js), set by the tests of an engine that is not the main one.
 let fakeSync = null;
+// A stand-in for this machine's tasks (`--task`), the engine 'here' owning them.
+const taskRows = new Map([[5, { id: 5, title: 'Task five', meta: { keep: 1 } }], [6, { id: 6, title: 'Task six', meta: null }]]);
+let taskWriteFails = false;
+const fakeTasks = {
+  self: () => 'here', owner: () => 'here',
+  get: id => (taskRows.has(id) ? { ...taskRows.get(id) } : null),
+  update: (id, body) => { if (taskWriteFails) throw new Error('nope'); taskRows.set(id, { ...taskRows.get(id), ...body }); },
+};
 let server;
 let otherMachine;
 let base;
@@ -44,7 +52,7 @@ const passOn = (req, res) => res.status(418).json({ passed_on: true, path: req.p
 
 test.before(async () => {
   const app = express();
-  app.use('/api/tcli', createMindmapRelayRouter({ db, verifyToken, service: flaky, sync: () => fakeSync }));
+  app.use('/api/tcli', createMindmapRelayRouter({ db, verifyToken, service: flaky, sync: () => fakeSync, tasks: () => fakeTasks }));
   app.use(passOn);
   server = await listen(app);
   base = `http://127.0.0.1:${server.address().port}`;
@@ -461,6 +469,43 @@ test('topic rm: needs --yes, removes the branch, never the root', async () => {
   assert.match((await ok('topic', 'rm', id, 'B', '--yes')).out, /^Removed \[mm[\w-]+\]\n$/);
   assert.equal((await mm('topic', 'rm', id)).code, 1);
   await ok('rm', id, '--yes');
+});
+
+test('--task: add, edit and remove a link; show and json export carry it; the task gets its way back', async () => {
+  const id = idOf((await ok('create', 'Linked plan')).out);
+  const topic = (await ok('topic', 'add', id, 'root', 'Write', '--task', '5')).out.trim();
+  const stored = async () => (await service.get(id)).data.nodeData.children[0].task;
+  assert.deepEqual(await stored(), { instance: 'here', id: 5 });
+  assert.deepEqual(taskRows.get(5).meta, { keep: 1, mindmap: { instance: 'here', map: id, topic, title: 'Linked plan' } });
+  assert.match((await ok('show', id)).out, new RegExp(`- Write  \\[${topic}\\] task:5`));
+  assert.deepEqual(JSON.parse((await ok('show', id, '--json')).out).data.nodeData.children[0].task, { instance: 'here', id: 5 });
+  assert.deepEqual(JSON.parse((await ok('export', id, '--format', 'json')).out).data.nodeData.children[0].task, { instance: 'here', id: 5 });
+  assert.doesNotMatch((await ok('export', id)).out, /task/);
+  // Other edits keep it; the instance:id form names another engine, whose task cannot be told the way back: a warning, exit 0.
+  await ok('topic', 'edit', id, topic, '--text', 'Write it');
+  assert.deepEqual(await stored(), { instance: 'here', id: 5 });
+  const away = await ok('topic', 'edit', id, topic, '--task', 'other-engine:9');
+  assert.match(away.err, /Warning: task 9 was not given its way back/);
+  assert.deepEqual(await stored(), { instance: 'other-engine', id: 9 });
+  assert.deepEqual(taskRows.get(5).meta, { keep: 1 }, 'the replaced task loses its way back');
+  await ok('topic', 'edit', id, topic, '--task', '6');
+  assert.equal(taskRows.get(6).meta.mindmap.topic, topic);
+  await ok('topic', 'edit', id, topic, '--task', '');
+  assert.equal(await stored(), undefined, 'a save that names the feature removes the link');
+  assert.equal(taskRows.get(6).meta, null);
+  taskWriteFails = true;
+  const failed = await mm('topic', 'edit', id, topic, '--task', '5');
+  taskWriteFails = false;
+  assert.equal(failed.code, 0);
+  assert.match(failed.err, /Warning: task 5/);
+  const missing = await mm('topic', 'edit', id, topic, '--task', '404');
+  assert.equal(missing.code, 3, missing.err);
+  assert.equal((await mm('topic', 'edit', id, topic, '--task', 'abc')).code, 1);
+  // A map made from a JSON export is a copy: no links.
+  const file = write('linked.json', (await ok('export', id, '--format', 'json')).out);
+  const copy = idOf((await ok('create', 'Copy', '--from', file)).out);
+  assert.equal((await service.get(copy)).data.nodeData.children[0].task, undefined);
+  for (const made of [id, copy]) await ok('rm', made, '--yes');
 });
 
 test('a map the page never saved (data: null) shows its title as the root and takes topics', async () => {

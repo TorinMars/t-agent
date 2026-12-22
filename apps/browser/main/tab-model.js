@@ -29,10 +29,10 @@ function tabMayLoad(value) {
   return isAllowedUrl(value) || EXTENSION_PAGE.test(String(value ?? '')) || isInternalPage(value);
 }
 
-// The browser's own pages (item 1.5): tagent-browser://downloads, history, bookmarks, import, settings and extensions, drawn by apps/browser/ui/ and served by internal-pages.js.
+// The browser's own pages (item 1.5): tagent-browser://downloads, history, bookmarks, import, settings, extensions and site-settings, drawn by apps/browser/ui/ and served by internal-pages.js.
 // The address field, a menu item and session restore may open one; a web page may not navigate to one (tabs.js refuses that), and no other
 // tagent-browser:// address is a page.
-const INTERNAL_NAMES = Object.freeze(['downloads', 'history', 'bookmarks', 'import', 'settings', 'extensions', 'newtab']);
+const INTERNAL_NAMES = Object.freeze(['downloads', 'history', 'bookmarks', 'import', 'settings', 'extensions', 'site-settings', 'newtab']);
 // The New Tab page: a new tab loads it, and the tab model says about:blank for it, so everything treats it as an empty tab ("New Tab page" in
 // docs/design/browser-app-data.md).
 const NEW_TAB_URL = 'tagent-browser://newtab/';
@@ -105,7 +105,9 @@ function normalizeInput(raw, { searchUrl = DEFAULT_SEARCH_URL } = {}) {
   if (scheme && !HOST_PORT.test(text)) {
     if (text.toLowerCase() === ABOUT_BLANK) return { kind: 'url', url: ABOUT_BLANK };
     const internal = internalPageName(text);
-    if (internal) return { kind: 'url', url: internalPageUrl(internal) };
+    // The site settings page is opened at one site, named in its query; every other page of the browser is its plain address.
+    const site = internal === 'site-settings' ? (/\?origin=[^\s&#]*/.exec(text) || [''])[0] : '';
+    if (internal) return { kind: 'url', url: internalPageUrl(internal) + site };
     const name = scheme[1].toLowerCase();
     if ((name === 'http' || name === 'https') && /^[a-z]+:\/\//i.test(text) && isAllowedUrl(text)) return { kind: 'url', url: new URL(text).href };
     return { kind: 'blocked', url: null };
@@ -134,7 +136,7 @@ function windowOpenDecision({ url, features, disposition } = {}) {
   return 'popup';
 }
 
-const TAB_FIELDS = ['url', 'title', 'loading', 'favicon', 'canGoBack', 'canGoForward', 'pinned', 'muted', 'audible'];
+const TAB_FIELDS = ['url', 'title', 'loading', 'favicon', 'canGoBack', 'canGoForward', 'pinned', 'muted', 'audible', 'certificateError'];
 
 function newTab(id, props) {
   const tab = { id, url: ABOUT_BLANK, title: '', loading: false, favicon: null, canGoBack: false, canGoForward: false, pinned: false, muted: false, audible: false };

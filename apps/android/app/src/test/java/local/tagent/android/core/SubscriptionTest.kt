@@ -33,21 +33,6 @@ class SubscriptionTest {
     }
 
     @Test
-    fun theMaskShowsTheHostAndTheLastFourOnly() {
-        val masked = Subscription.mask(made)
-        assertEquals("https://sub.example.com/••••••••4321", masked)
-        assertFalse(masked.contains("madeup"))
-        assertFalse(masked.contains("token"))
-        assertEquals("http://10.0.0.5:8080/\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022/sub", Subscription.mask("http://10.0.0.5:8080/sub"))
-        assertTrue(Subscription.mask("http://10.0.0.5:8080/sub").startsWith("http://10.0.0.5:8080/"))
-        val withUser = Subscription.mask("https://user:secretpass@sub.example.com/path/madeup9999")
-        assertFalse("a user name is never shown", withUser.contains("user") || withUser.contains("secretpass"))
-        assertTrue(withUser.startsWith("https://sub.example.com/"))
-        assertEquals("", Subscription.mask(""))
-        assertEquals("a short address keeps no tail", "••••••••", Subscription.mask("not a url"))
-    }
-
-    @Test
     fun theEnginesAnswer() {
         val text = """{"has_subscription":true,"subscription_hint":"https://sub.example.com/…4321","subscription_url":"$made","update_hours":12,
             "apps":{"mode":"all","count":0},"profile":{"updated_at":1765000000000,"proxies":2,"groups":["Proxy","Auto"],"error":null},

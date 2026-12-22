@@ -214,10 +214,16 @@ test('T-Agent Browser skeleton: tabs, navigation, window.open policy, process mo
     });
 
     await t.test('permission requests of a page are denied', async () => {
-      const answer = await inContents(`${base}/a.html`, `new Promise(resolve => navigator.geolocation.getCurrentPosition(
+      // The question is a native dialog (site-host.js): answered with Block here.
+      await app.evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 0, checkboxChecked: false }); });
+      // A page behind the others is asked when it is shown, so it is asked from a new tab in front (with an address no other tab has).
+      const address = `${base}/a.html?asks`;
+      await ui.evaluate(url => window.tagentBrowser.tabs.create(url), address);
+      await until(list, s => s.tabs.some(tab => tab.url === address && tab.title === 'Page A' && !tab.loading), 'the page that asks');
+      const answer = await inContents(address, `new Promise(resolve => navigator.geolocation.getCurrentPosition(
         () => resolve('granted'), error => resolve('denied:' + error.code)))`);
       assert.equal(answer, 'denied:1');
-      assert.equal(await inContents(`${base}/a.html`, 'Notification.requestPermission()'), 'denied');
+      assert.equal(await inContents(address, 'Notification.requestPermission()'), 'denied');
     });
 
     await t.test('the profile is kept in the folder of the app', async () => {
@@ -270,7 +276,8 @@ test('T-Agent Browser tabs and windows: reorder, a tab to a new window and betwe
   const windows = async () => {
     const out = [];
     for (const ui of await uiIds()) {
-      // A window on its way out is not one of the windows any more.
+      // A window on its way out is not one of the windows any more (it may go between the listing and the question: a close of the person's
+      // own finishes a moment after the call). Any other error is a real one.
       const state = await call(ui, 'window.tagentBrowser.tabs.list()').catch(error => { if (!isClosingWindowError(error)) throw error; });
       if (state) out.push({ ui, ...state });
     }
@@ -872,6 +879,8 @@ test('Extension support (item E.1): the test extension runs in the real tab and 
       assert.equal(await popupContents("window.copyHere('from the extension page')"), 'copied');
       assert.equal(await readClipboard(), 'from the extension page');
       await writeClipboard('untouched');
+      // Without a click Chromium asks to read the clipboard, which the person is asked about: answered with Block.
+      await app.evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 0, checkboxChecked: false }); });
       const attempt = await tabContentsRun(`${base}/a.html`, "navigator.clipboard.writeText('from a web page').then(() => 'copied', e => 'denied: ' + e.name)");
       assert.match(attempt, /^denied: /, 'a web page keeps its denied permission');
       assert.equal(await readClipboard(), 'untouched');
@@ -1029,7 +1038,7 @@ test('Bookmarks, history and downloads (item 1.5): the star, the pages of the br
       assert.ok(opened);
       const state = await until(list, s => s.tabs.length === 2 && s.tabs[1].url === 'tagent-browser://history/' && s.tabs[1].title === 'History', 'the History page');
       const keys = await inContents('tagent-browser://history/', 'Object.keys(window.tagentBrowser).sort().join(",")');
-      assert.equal(keys, 'bookmarks,data,downloads,history,importChrome,settings');
+      assert.equal(keys, 'bookmarks,clearData,data,downloads,history,importChrome,settings');
       assert.equal(await inContents('tagent-browser://history/', '[typeof require, typeof process, typeof ipcRenderer].join(",")'), 'undefined,undefined,undefined');
       await until(() => inContents('tagent-browser://history/', 'document.querySelectorAll(".visit").length'), n => n >= 2, 'the visits drawn');
       // A web page has no bridge, and a link or script on it cannot open an internal page.

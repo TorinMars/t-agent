@@ -83,21 +83,44 @@ function createVpnAppsRouter({ service = defaultService, requireAuth = require('
 //   PUT    /         { subscription_url?, update_hours? } (POST too) -> the same answer; a bad address is 400 VPN_URL_INVALID with the reason in `message`
 //   POST   /refresh  fetch the profile now -> the same answer
 //   POST   /token    { token, created_at }: the profile address for another Clash app (shown once);  DELETE /token removes it -> the same answer as GET
+// Every answer of the view also has the list ("Several subscriptions" in docs/design/android-vpn.md): `subscriptions: [{ id, name, default, has_url, hint,
+// update_hours, in_use, profile }]` (no address), `app_subscription` (the id in use), `app_subscription_missing`, `max`, `app_changes` (of the one in use).
+//   POST   /subscriptions            { name, url, update_hours? } -> the view (PUT too)
+//   GET    /subscriptions/:id        { id, name, default, url, update_hours }: the whole address, for the edit form
+//   POST   /subscriptions/:id        { name?, url?, update_hours? } -> the view (PUT too)
+//   DELETE /subscriptions/:id        -> the view
+//   POST   /subscriptions/:id/refresh  fetch that one now -> the view
+//   POST   /use                      { id }: the subscription the phones use -> the view
 // The address is never logged: an unexpected error logs only its message (sendError), and no message of services/vpn.js contains the address.
 function createVpnAppConfigRouter({ service = defaultService, requireAuth = require('../middleware/auth'), clientOrigin = require('../middleware/client-origin') } = {}) {
   const router = express.Router();
   router.use(clientOrigin, requireAuth, express.json({ limit: '16kb' }));
   const vpn = () => (typeof service === 'function' ? service() : service);
   const owner = req => req.session.user.login;
-  const full = (name, view) => ({ ...view, subscription_url: vpn().subscriptionUrl(name) });
+  const full = (name, view) => ({ ...view, subscription_url: vpn().subscriptionUrl(name), ...vpn().appList(name) });
+  const current = name => full(name, vpn().view(name));
   const respond = (res, work) => Promise.resolve().then(work).then(value => res.set('Cache-Control', 'no-store').json(value)).catch(error => sendError(res, error));
-  router.get('/', (req, res) => respond(res, () => full(owner(req), vpn().view(owner(req)))));
+  router.get('/', (req, res) => respond(res, () => current(owner(req))));
   const save = (req, res) => respond(res, async () => full(owner(req), await vpn().save(owner(req), req.body)));
   router.put('/', save);
   router.post('/', save);
   router.post('/refresh', (req, res) => respond(res, async () => full(owner(req), await vpn().refresh(owner(req)))));
   router.post('/token', (req, res) => respond(res, () => vpn().makeToken(owner(req))));
   router.delete('/token', (req, res) => respond(res, () => full(owner(req), vpn().removeToken(owner(req)))));
+  const id = req => String(req.params.id);
+  const add = (req, res) => respond(res, async () => { await vpn().addSubscription(owner(req), req.body); return current(owner(req)); });
+  router.post('/subscriptions', add);
+  router.put('/subscriptions', add);
+  router.get('/subscriptions/:id', (req, res) => respond(res, () => vpn().subscriptionDetail(owner(req), id(req))));
+  const edit = (req, res) => respond(res, async () => { await vpn().updateSubscription(owner(req), id(req), req.body); return current(owner(req)); });
+  router.post('/subscriptions/:id', edit);
+  router.put('/subscriptions/:id', edit);
+  router.delete('/subscriptions/:id', (req, res) => respond(res, () => { vpn().removeSubscription(owner(req), id(req)); return current(owner(req)); }));
+  router.post('/subscriptions/:id/refresh', (req, res) => respond(res, async () => {
+    if (!await vpn().refreshSubscription(owner(req), id(req))) throw new VpnError('VPN_SUBSCRIPTION_NOT_FOUND', 'No such subscription', 404);
+    return current(owner(req));
+  }));
+  router.post('/use', (req, res) => respond(res, async () => { await vpn().useSubscription(owner(req), req.body && req.body.id); return current(owner(req)); }));
   router.use((error, req, res, next) => { // a body the JSON parser refused
     if (error && error.type) return sendError(res, new VpnError('VPN_INVALID_REQUEST', error.type === 'entity.too.large' ? 'The request is too large' : 'Invalid JSON body'));
     return next(error);
@@ -161,7 +184,8 @@ function createVpnProfileRouter({
       if (!allowed) return res.status(401).json({ error: 'VPN_UNAUTHORIZED', message: 'The profile address is not valid' });
       const profile = await vpn().profile(ownerOf(), { refresh: !token && req.query.refresh === '1', taken: !token });
       const etag = `"${profile.sha256}"`;
-      res.set({ ETag: etag, 'Content-Type': 'text/yaml; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });
+      // Which subscription the profile is of, so the phone keeps what it chose in one list apart from another ("The profile on the phone" in docs/design/android-vpn.md).
+      res.set({ ETag: etag, 'X-Vpn-Subscription': profile.subscription, 'Content-Type': 'text/yaml; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });
       const given = String(req.get('If-None-Match') || '').split(',').map(part => part.trim().replace(/^W\//, ''));
       if (given.includes(etag) || given.includes('*')) return res.status(304).end();
       return res.status(200).send(profile.text);

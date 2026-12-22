@@ -122,7 +122,12 @@ test('T-Agent Browser: the toolbar, the address bar, downloads, the New Tab page
       const result = await inContents('tagent-browser://settings', `window.tagentBrowser.settings.set(${JSON.stringify(key)}, ${JSON.stringify(value)}).then(r => r.ok)`);
       assert.equal(result, true, `${key} = ${value}`);
     };
-    const closeActive = async () => { const state = await list(); await ui.evaluate(id => window.tagentBrowser.tabs.close(id), state.activeId); };
+    // (A close finishes a moment after the call: the page is asked about unsaved changes first.)
+    const closeActive = async () => {
+      const { activeId } = await list();
+      await ui.evaluate(id => window.tagentBrowser.tabs.close(id), activeId);
+      await until(list, state => !state.tabs.some(tab => tab.id === activeId), 'the tab to close');
+    };
 
     await until(active, tab => tab && tab.title === 'Home page', 'the start page');
     await ui.evaluate(([id, url]) => window.tagentBrowser.tabs.navigate(id, url), [(await active()).id, `${base}/guide.html`]);

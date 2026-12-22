@@ -57,6 +57,8 @@ function createGateControl({ host, shared, emit = () => {}, onChange = () => {},
   const handed = new Set(); // tabs the person handed to a session
   const takenOver = new Set(); // tabs the person took over: their own input reaches the page, the session is paused
   const released = new Set(); // tabs the person took back
+  const notes = new Map(); // tab id -> what the app itself refused there (a permission, another application), shown among the steps
+  let noteSeq = 0;
 
   const redacted = value => (shared.redact ? shared.redact(value) : value);
 
@@ -74,7 +76,15 @@ function createGateControl({ host, shared, emit = () => {}, onChange = () => {},
     onChange();
   }
 
+  // A line for the session panel: the app refused something a page asked while the session had the tab.
+  function note(id, text) {
+    if (!owners.has(id)) return;
+    notes.set(id, [{ seq: `note-${++noteSeq}`, at: Date.now(), text, state: 'refused' }, ...(notes.get(id) || [])].slice(0, 5));
+    onChange();
+  }
+
   function drop(id) {
+    notes.delete(id);
     owners.delete(id);
     handed.delete(id);
     takenOver.delete(id);
@@ -199,14 +209,14 @@ function createGateControl({ host, shared, emit = () => {}, onChange = () => {},
       .map(tab => ({ id: tab.id, title: tab.title, url: tab.url }));
     return {
       tabId: id, controlled: true, handed: handed.has(id), covered: covered(id), takenOver: takenOver.has(id), paused: gate.stoppedTab(id), recording: isRecording(id),
-      session: drawn.session, state: drawn.state, current: drawn.current, steps: drawn.steps, handover: drawn.handover, approval: drawn.approval, crossing: drawn.crossing,
+      session: drawn.session, state: drawn.state, current: drawn.current, steps: notes.has(id) ? [...notes.get(id), ...drawn.steps].sort((a, b) => b.at - a.at).slice(0, 10) : drawn.steps, handover: drawn.handover, approval: drawn.approval, crossing: drawn.crossing,
       decisions: drawn.decisions, tabs,
     };
   }
 
   return {
     gate, owners, handed, released, takenOver,
-    welcome, adopt, closed, takeBack, pause, takeOver, resume, handOver, answer, answerCrossing, remoteAnswer, navigated, disconnected, rulesChanged, handovers, covered, view,
+    note, welcome, adopt, closed, takeBack, pause, takeOver, resume, handOver, answer, answerCrossing, remoteAnswer, navigated, disconnected, rulesChanged, handovers, covered, view,
     canAsk: () => gate.conn.approval,
     askDownload: info => gate.askDownload({ ...info, handed: handed.has(info.tab_id) }),
   };

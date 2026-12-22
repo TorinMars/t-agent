@@ -14,6 +14,8 @@ const { suggestions } = require('./suggest');
 const { createToolbarHost } = require('./toolbar-host');
 const { normalizeSettings, FIELDS } = require('./browser-settings');
 const { createChromeImporter, chromeDir } = require('./import-chrome');
+const { clearBrowsingData } = require('./clear-data');
+const { SITE_CHANNELS } = require('./ipc-surface');
 const { isInternalPage, internalPageName, internalPageUrl, ABOUT_BLANK, INTERNAL_NAMES } = require('./tab-model');
 const i18n = require('./i18n');
 const { ZOOM_LEVELS } = require('./zoom-store');
@@ -138,7 +140,7 @@ function openInternal(browser, name) {
 //   holds          (webContents) => true when an agent session has that tab: choices of the person are refused from it
 //   isAgentDownload  (item, webContents) => true when an agent session started the download
 //   hooks          { makeDefault(), openPairing(), zoomChanged() }: what the Settings page's buttons and choices do outside this host
-function createDataHost({ electron, session, browser, userData, settings, saveSettings, headless = false, now = Date.now, holds = () => false, isAgentDownload = () => false, hooks = {} }) {
+function createDataHost({ electron, session, browser, userData, settings, saveSettings, headless = false, now = Date.now, holds = () => false, isAgentDownload = () => false, hooks = {}, extensionIds = () => [] }) {
   const { app, ipcMain, webContents, shell, Notification } = electron;
   const { installInternalPages } = require('./internal-pages');
 
@@ -208,7 +210,7 @@ function createDataHost({ electron, session, browser, userData, settings, saveSe
     };
     contents.on('did-navigate', (_navigation, url) => visit(url));
     contents.on('did-navigate-in-page', (_navigation, url, isMainFrame) => { if (isMainFrame) visit(url); });
-    contents.on('page-title-updated', (_titleEvent, title) => { if (owned()) history.setTitle(contents.getURL(), title); });
+    contents.on('page-title-updated', (_titleEvent, title) => { if (owned() && !contents.taErrorPage) history.setTitle(contents.getURL(), title); });
     contents.once('destroyed', () => lastVisit.delete(contents.id));
   });
 
@@ -272,6 +274,10 @@ function createDataHost({ electron, session, browser, userData, settings, saveSe
         return channel === SETTINGS_CHANNELS.chooseFolder ? run(event) : run(...args);
       });
     }
+    ipcMain.handle(SITE_CHANNELS.clear, (event, options) => {
+      if (internalPageOf(event) !== 'history' || holds(event.sender)) throw new Error('Not allowed');
+      return clearBrowsingData(options && typeof options === 'object' ? options : {}, { history, downloads, session, extensionIds, now });
+    });
     // UI windows only: the suggestions and the overlay switch.
     ipcMain.handle(CHROME_CHANNELS.suggest, (event, text) => {
       if (!browser.shellOf(event)) throw new Error('Not allowed');

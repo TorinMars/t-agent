@@ -101,6 +101,13 @@ module.exports = {
       inputs: ['apps/browser/**', 'lib/browser-shared/**', 'extensions/chrome/page.js', 'services/browser-bridge.js'],
       toolchain: ['apps/browser/node_modules/.bin/electron', '--version'], env: ['TA_SKIP_ELECTRON_BROWSER'],
     },
+    // What websites may do and what happens when a page fails (docs/design/browser-app-sites.md): the real app with local test pages, a
+    // self-signed https server, a sign-in server, and a T-Agent bridge for the agent rule.
+    {
+      file: 'test/browser-app-sites-electron.test.js',
+      inputs: ['apps/browser/**', 'lib/browser-shared/**', 'services/browser-bridge.js', 'test/fixtures/browser-app-leave/**'],
+      toolchain: ['apps/browser/node_modules/.bin/electron', '--version'], env: ['TA_SKIP_ELECTRON_BROWSER'],
+    },
     // Item 1.7: the packaging of T-Agent Browser.app (scripts/build-browser-app.js, its certificate helper and icon). Everywhere the injected-tools cases
     // run; on a Mac with `cd apps/browser && npm install` done, one real ad-hoc build with its --self-test (a few minutes the first time). VERSION.json
     // is not an input: every release changes it and only the version in Info.plist would differ.
@@ -179,8 +186,8 @@ module.exports = {
     {
       name: 'attention',
       sources: [H + 'Attention*.jsx', H + 'attention-*.mjs', H + 'bound-schedules.mjs', H + 'Calendar*.jsx', H + 'calendar-*.mjs', H + 'screen-attention.jsx', H + 'guide-model.mjs',
-        'services/attention*.js', 'routes/attention*.js', 'lib/attention-*.js', 'lib/lunar.js', 'widgets/macos/**'],
-      tests: ['scripts/test-h5-attention*-browser.cjs', 'scripts/test-h5-open-attention-link-browser.cjs'],
+        'services/attention*.js', 'routes/attention*.js', 'lib/attention-*.js', 'lib/lunar.js', 'widgets/macos/**', H + 'map-task-links.mjs', 'lib/map-task-link.js'],
+      tests: ['scripts/test-h5-attention*-browser.cjs', 'scripts/test-h5-open-attention-link-browser.cjs', 'scripts/test-h5-map-task-links-browser.cjs', 'scripts/test-h5-mindmap-task-e2e-browser.cjs'],
     },
     {
       name: 'prototypes',
@@ -262,8 +269,8 @@ module.exports = {
     },
     {
       name: 'mind-maps',
-      sources: ['scripts/mindmap/**', 'public/js/mindmap*.js', 'routes/mindmap*.js', 'services/mindmap*.js'],
-      tests: ['scripts/test-h5-mindmap*-browser.cjs'],
+      sources: ['scripts/mindmap/**', 'public/js/mindmap*.js', 'routes/mindmap*.js', 'services/mindmap*.js', H + 'map-task-links.mjs', 'lib/map-task-link.js'],
+      tests: ['scripts/test-h5-mindmap*-browser.cjs', 'scripts/test-h5-map-task-links-browser.cjs', 'scripts/test-h5-mindmap-task-e2e-browser.cjs'],
     },
     {
       name: 'notebook',

@@ -219,6 +219,7 @@ test('T-Agent Browser menus: the page, the tabs, pinned tabs, sound, many tabs a
       await until(list, state => state.tabs.find(tab => tab.id === tone.id)?.muted === false, 'unmuted');
       await ui.evaluate(id => window.tagentBrowser.tabs.close(id), tone.id);
       await ui.evaluate(id => window.tagentBrowser.tabs.close(id), second.id);
+      await until(list, state => !state.tabs.some(tab => tab.id === tone.id || tab.id === second.id), 'both tabs to close');
     });
 
     await t.test('sixty tabs scroll, the one in front stays in view, and the list button lists them', async () => {

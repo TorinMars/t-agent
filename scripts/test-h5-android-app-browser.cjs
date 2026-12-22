@@ -150,12 +150,12 @@ const SCENARIOS = {
     const { context, page } = await open(browser, w);
     await openInfo(page);
     await page.locator('#h5-android-app-fetching').waitFor();
-    assert.equal(await text(page, '#h5-android-app-fetching'), 'Getting the app of this version from GitHub\u2026');
+    assert.equal(await text(page, '#h5-android-app-fetching'), 'Getting the app of this version\u2026');
     assert.equal(await page.locator('#h5-android-app-download').count(), 0, 'no download while it is fetched');
     assert.equal(await page.locator('#h5-android-app-none').count(), 0);
     // It asks again every 3 seconds until the engine has the app, with the bytes so far once the engine knows them.
     await page.waitForFunction(() => /of 29\.0 MB$/.test(document.querySelector('#h5-android-app-fetching')?.textContent || ''), null, { timeout: 15000 });
-    assert.equal(await text(page, '#h5-android-app-fetching'), 'Getting the app of this version from GitHub\u2026 12.0 MB of 29.0 MB');
+    assert.equal(await text(page, '#h5-android-app-fetching'), 'Getting the app of this version\u2026 12.0 MB of 29.0 MB');
     await page.locator('#h5-android-app-download').waitFor({ timeout: 15000 });
     assert.equal(await page.locator('#h5-android-app-fetching').count(), 0);
     assert.equal(await text(page, '#h5-android-app-version'), 'Version 2.215.0 \u00b7 6.1 MB');
@@ -178,7 +178,7 @@ const SCENARIOS = {
     await oddPage.page.locator('#h5-android-app-none').waitFor();
     assert.equal(await oddPage.page.locator('#h5-android-app-release').count(), 0);
     await oddPage.context.close();
-    assert.equal(await text(page, '#h5-android-app-none'), 'The app of this version could not be downloaded from GitHub (ANDROID_APP_NOT_RELEASED). It is tried again in a minute, from where it stopped. Or, on the computer that runs this engine, in the install folder: npm run build:android');
+    assert.equal(await text(page, '#h5-android-app-none'), 'The app of this version could not be downloaded (ANDROID_APP_NOT_RELEASED). It is tried again in a minute, from where it stopped. Or, on the computer that runs this engine, in the install folder: npm run build:android');
     assert.equal(await page.locator('#h5-android-app-fetching').count(), 0);
     const asks = w.asks;
     await page.waitForTimeout(3500);

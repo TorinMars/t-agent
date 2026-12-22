@@ -319,9 +319,9 @@ export function useHandles({ edit, screenId, view, item, frame, stageRef, hidden
     const at = point => ({ x: point.x * view.scale + area.x, y: point.y * view.scale + area.y });
     const several = edit.eids.length > 1;
     const current = about && box && box.eid === edit.eid && box.screen === screenId ? box : null;
-    const chosen = current && several ? current.items.filter(one => edit.eids.includes(one.eid)) : [];
-    const union = current ? (several ? unionOf(chosen.map(one => one.rect)) : current.rect) : null;
-    const shown = union ? clipRect(toStage(union), area) : null;
+    const chosen = current && several ? current.items.filter(one => edit.eids.includes(one.eid) && (one.rect.width || one.rect.height)) : []; // (a hidden element has no box)
+    const union = current ? (several ? (chosen.length ? unionOf(chosen.map(one => one.rect)) : null) : current.rect) : null;
+    const shown = union && (union.width || union.height) ? clipRect(toStage(union), area) : null; // a hidden element has no box
     const target = hover && hover.eid && !edit.eids.includes(hover.eid) && hover.rect ? hover.rect : current && current.parent;
     const gaps = union && alt && !busy && !marquee ? gapsBetween(union, target) : [];
     const sized = rect => ({ left: rect.x, top: rect.y, width: `${rect.width}px`, height: `${rect.height}px` });

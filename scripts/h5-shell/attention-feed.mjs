@@ -22,7 +22,7 @@
 // `copy:<instance id>` for a device known only through another one); its actions go to the proxy as before, which answers from the copy while the owner
 // is offline (a queued change, shown at once with `pending`, or a refusal). An engine without copies (an older one, a plain remote) is read live.
 import { localGet, localSet } from './local-keys.mjs';
-import { MAIN_CAPABILITY, SNOOZE_CAPABILITY, applyChange, attentionEngines, descendantsOf, engineHas, engineOf, itemKey, keyOf, needsCount, parseKey, reminderFor, showsNotice, tagItem, whenText } from './attention-model.mjs';
+import { MAIN_CAPABILITY, SNOOZE_CAPABILITY, applyChange, attentionEngines, descendantsOf, engineHas, engineOf, itemKey, keyOf, needsCount, parseKey, reminderFor, showsNotice, tagItem, whenText, NEEDS_NOTICE, isShownChatRequest, needsNoticeOver } from './attention-model.mjs';
 import { donePlan, doneText, rejectUndo } from './attention-undo.mjs';
 
 export const BASE = '/api/attention';
@@ -276,16 +276,26 @@ export function startAttentionFeed(ui, { t = text => text, api, EventSourceImpl,
     // It is an EVENT notice (a banner on a phone, a card on a computer; "In-app notices" in docs/design/toast.md): "<Status> · <title>" with the reason as its
     // text, and a tap opens the task in the T-Attention panel.
     const head = `${t(note.label)} · ${note.title}${engines > 1 ? ` (${engineName(engineOf(change.item)) || nameOf(entry)})` : ''}`;
-    if (showsNotice(change)) {
+    if (showsNotice(change) && !isShownChatRequest(change.item, ui.get(), pageVisible())) {
       const actions = note.due ? dueActions(change.item, change.copy === true) : [];
       const key = keyOf(change.item);
       notifyEvent({
         title: head, message: note.reason, type: note.status === 'failed' ? 'error' : 'info', kind: 'attention', time: Date.now(),
         open: () => ui.actions.openAttention({ item: key }), ...(actions.length ? { actions, ms: DUE_NOTICE_MS } : null),
+        ...(note.status === 'waiting_user' ? { key: NEEDS_NOTICE + key } : null),
       });
     }
     if (prefs().sound) playSound();
   }
+
+  const pageVisible = () => typeof document === 'undefined' || document.visibilityState !== 'hidden';
+  // A "needs you" notice lasts only as long as what it says: looked at again whenever the list, the shown session or the page's visibility changes.
+  function sweepNotices() {
+    const state = ui.get();
+    if (typeof ui.dismissNotices !== 'function' || !(state.notices || []).some(notice => notice.key && notice.key.startsWith(NEEDS_NOTICE))) return;
+    ui.dismissNotices(key => needsNoticeOver(key, state, pageVisible()));
+  }
+  const stopSweep = typeof ui.subscribe === 'function' ? ui.subscribe(sweepNotices) : null;
 
   function onChange(entry, message) {
     if (!alive(entry)) return;
@@ -441,6 +451,7 @@ export function startAttentionFeed(ui, { t = text => text, api, EventSourceImpl,
   document.addEventListener('visibilitychange', () => {
     clearTimeout(hiddenTimer);
     hiddenTimer = 0;
+    sweepNotices();
     if (document.visibilityState !== 'visible') {
       if (androidApp) hiddenTimer = setTimeout(sleepStreams, hiddenCloseMs);
       return;
@@ -647,7 +658,7 @@ export function startAttentionFeed(ui, { t = text => text, api, EventSourceImpl,
 
   sync();
   return {
-    stop() { stopped = true; clearTimeout(hiddenTimer); for (const entry of entries.values()) { clearTimeout(entry.timer); clearTimeout(entry.loadTimer); if (entry.es) entry.es.close(); entry.es = null; } },
+    stop() { stopped = true; if (stopSweep) stopSweep(); clearTimeout(hiddenTimer); for (const entry of entries.values()) { clearTimeout(entry.timer); clearTimeout(entry.loadTimer); if (entry.es) entry.es.close(); entry.es = null; } },
     load: () => loadAll(),
   };
 }

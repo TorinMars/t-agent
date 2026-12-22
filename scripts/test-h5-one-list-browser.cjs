@@ -894,13 +894,13 @@ async function testStartWith(browser, wide) {
   await t.sheet();
   await t.press(page.locator('#h5-add-task'));
   await page.locator('#h5-new-task-start').waitFor();
-  assert.deepEqual(await page.locator('#h5-new-task-start option').allTextContents(), ['Claude session', 'Terminal', 'Nothing'], `${label}: the kinds of this machine`);
+  assert.deepEqual(await page.locator('#h5-new-task-start option').allTextContents(), ['Claude terminal', 'Claude chat', 'Terminal', 'Nothing'], `${label}: the kinds of this machine`);
   assert.equal(await page.locator('#h5-new-task-start').inputValue(), 'claude', `${label}: Claude session by default`);
   assert.equal((await page.locator('#h5-new-task-start-help').textContent()).trim(), 'Remembered for next time');
   // A linked service offers the same kinds.
   await page.locator('#h5-new-task-on').selectOption('remote:7');
   await page.waitForFunction(() => document.querySelectorAll('#h5-new-task-start option').length === 3);
-  assert.deepEqual(await page.locator('#h5-new-task-start option').allTextContents(), ['Claude session', 'Terminal', 'Nothing'], `${label}: the kinds of a linked service`);
+  assert.deepEqual(await page.locator('#h5-new-task-start option').allTextContents(), ['Claude terminal', 'Terminal', 'Nothing'], `${label}: the kinds of a linked service`);
   await t.press(page.locator('#h5-new-task-cancel'));
   await page.locator('#h5-new-task-dialog').waitFor({ state: 'detached' });
   // The default starts a Claude session at once.

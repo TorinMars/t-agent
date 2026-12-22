@@ -4,7 +4,7 @@
 import { DRAWN, PATHS } from '../h5-shell/Icons.jsx';
 import { LIMITS } from './doc.mjs';
 import { joinNote, loadMarked, noteRenderer, noteText, renderBlock, splitNote, taskStates } from './note.mjs';
-import { COUNTER_FROM, continueLine, indentLines, insertRule, insertTable, pasteLink, setHeading, toggleCodeBlock, toggleLink, togglePrefix, toggleTask, toggleWrap } from './note-edit.mjs';
+import { COUNTER_FROM, continueLine, indentLines, insertRule, insertTable, leaveBlock, pasteLink, setHeading, toggleCodeBlock, toggleLink, togglePrefix, toggleTask, toggleWrap } from './note-edit.mjs';
 import { topicLabel } from './topic-menu.mjs';
 import { enhance } from './note-rich.js';
 
@@ -32,8 +32,9 @@ function icon(name, size = 20) {
 
 const shortcut = keys => keys.replace('Mod', APPLE ? 'Cmd' : 'Ctrl');
 
-// The buttons of the toolbar: [id, icon, label, shortcut, edit]. `edit` gets the box's state; 'heading' opens the menu.
+// The buttons of the toolbar: [id, icon, label, shortcut, edit]. `edit` gets the box's state; 'heading' opens the menu, 'newblock' starts a block.
 const TOOLS = [
+  ['newblock', 'add', 'New block', '', null],
   ['bold', 'noteBold', 'Bold', 'Mod+B', state => toggleWrap(state, '**')],
   ['italic', 'noteItalic', 'Italic', 'Mod+I', state => toggleWrap(state, '*')],
   ['strike', 'noteStrike', 'Strikethrough', 'Mod+Shift+X', state => toggleWrap(state, '~~')],
@@ -160,7 +161,7 @@ export function createNotePanel(app) {
       }));
     current.toolbar.addEventListener('focusout', e => { if (session === current && current.editing && !keepsEdit(e.relatedTarget)) commit(); });
     current.notice = el('p', { class: 'mm-note-notice', role: 'status', hidden: true });
-    // The empty room under the last block: one more block to write in (the last one when it is empty).
+    // The empty room under the last block: one more block to write in. The press keeps the box focused, so the tap's click arrives before anything is redrawn.
     current.rest.addEventListener('mousedown', e => e.preventDefault());
     current.rest.addEventListener('click', () => editAtEnd());
   }
@@ -302,19 +303,54 @@ export function createNotePanel(app) {
     reveal(area);
     if (window.visualViewport) window.visualViewport.addEventListener('resize', function again() { if (area.isConnected) reveal(area); else window.visualViewport.removeEventListener('resize', again); });
   }
+  // Puts an empty block at `index` and edits it. It is not part of the note's text until something is written in it, so the others keep their bytes.
+  function insertEmpty(index) {
+    const { blocks, list } = session;
+    const block = { head: '', text: '', tail: '', token: null, apart: index > 0 };
+    const node = make(block);
+    list.insertBefore(node, blocks[index] ? blocks[index].el : null);
+    blocks.splice(index, 0, block);
+    startEdit(block);
+  }
+  // A new block at the end (the last one when it is empty). What the open box holds is judged by what is typed in it, not by what was last written.
   function editAtEnd() {
     if (!session || !session.id) return;
-    let last = session.blocks[session.blocks.length - 1];
-    if (last.text) {
-      if (session.editing && !commit()) return;
-      last = session.blocks[session.blocks.length - 1];
-      if (last.text) {
-        last = { head: '', text: '', tail: '', token: null };
-        session.blocks.push(last);
-        session.list.append(make(last));
-      }
+    const { editing } = session;
+    if (editing) {
+      if (!typed() && session.blocks[session.blocks.length - 1] === editing.block) { editing.area.focus(); return; }
+      if (!commit()) return;
     }
-    startEdit(last);
+    const last = session.blocks[session.blocks.length - 1];
+    if (last.text) insertEmpty(session.blocks.length);
+    else startEdit(last);
+  }
+  // A new block directly below the one being edited (with none, at the end).
+  function newBlock() {
+    if (!session || !session.id || composing) return;
+    closeMenu();
+    const { editing, blocks } = session;
+    if (!editing) { editAtEnd(); return; }
+    const text = typed().replace(/^\n+/, '');
+    const at = blocks.indexOf(editing.block);
+    if (!text && !editing.block.text) { editing.area.focus(); return; }
+    // Where the written text will end: a typed blank line makes several blocks of it, and an open fence takes in those below.
+    const span = (block, i) => (i === 0 ? block.head : '') + block.text;
+    let end = 0;
+    for (let i = 0; i < at; i += 1) end += span(blocks[i], i).length + (blocks[i].tail || '\n\n').length;
+    end += (at === 0 ? editing.block.head.length : 0) + text.length;
+    if (!commit()) return;
+    if (!text) { // the block was emptied and is gone: the new one takes its place
+      if (session.blocks.length === 1 && !session.blocks[0].text) startEdit(session.blocks[0]);
+      else insertEmpty(Math.min(at, session.blocks.length));
+      return;
+    }
+    let index = 0;
+    for (let passed = 0; index < session.blocks.length - 1; index += 1) {
+      const length = span(session.blocks[index], index).length;
+      if (passed + length >= end) break;
+      passed += length + (session.blocks[index].tail || '\n\n').length;
+    }
+    insertEmpty(index + 1);
   }
 
   const keyMap = { b: 'bold', i: 'italic', k: 'link', e: 'code' };
@@ -330,7 +366,15 @@ export function createNotePanel(app) {
       return;
     }
     if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey) { run(indentLines(stateOf(area), e.shiftKey)); return; }
-    if (e.key === 'Enter' && plain) { run(continueLine(stateOf(area))); return; }
+    if (e.key === 'Enter' && plain) {
+      const rest = composing ? null : leaveBlock(stateOf(area));
+      if (rest === null) { run(continueLine(stateOf(area))); return; }
+      e.preventDefault();
+      e.stopPropagation();
+      area.value = rest;
+      newBlock();
+      return;
+    }
     if (e.key === 'ArrowUp' && plain && area.selectionStart === 0 && area.selectionEnd === 0) move(block, -1);
     else if (e.key === 'ArrowDown' && plain && area.selectionStart === area.value.length && area.selectionEnd === area.value.length) move(block, 1);
     else return;
@@ -345,6 +389,7 @@ export function createNotePanel(app) {
   // The toolbar acts on the block being edited; with none, on a new block at the end (or the last one when it is empty).
   function tool(id) {
     if (!session || !session.id || composing) return;
+    if (id === 'newblock') { newBlock(); return; }
     if (id === 'heading' && menu) { closeMenu(); return; }
     if (!session.editing) editAtEnd();
     if (!session.editing) return;
@@ -445,6 +490,7 @@ export function createNotePanel(app) {
     block.el.classList.remove('mm-block-editing');
     if (area.isConnected && document.activeElement === area && !focusBack) area.blur();
     if (text !== block.text) replace(block, text);
+    else if (!text && session.blocks.length > 1) { block.el.remove(); session.blocks.splice(at, 1); } // a new block left empty
     else draw(block);
     write(textOf());
     session.notice.hidden = true;
@@ -576,7 +622,7 @@ export function createNotePanel(app) {
     if (!session || !session.side) return;
     const { editing } = session;
     const pending = editing && typed() !== editing.block.text ? editing.area.value : null;
-    held = { id: session.id, base: session.stored, pending, index: editing ? session.blocks.indexOf(editing.block) : 0, expanded, map: session.state.id };
+    held = { id: session.id, base: session.stored, pending, index: editing ? session.blocks.indexOf(editing.block) : 0, count: session.blocks.length, expanded, map: session.state.id };
     session.editing = null;
     removeSide();
   }
@@ -595,7 +641,9 @@ export function createNotePanel(app) {
       session.list.firstChild.value = kept.pending;
       session.notice.textContent = tr('The topic of this note is gone. Copy your text before you close the panel.');
     } else {
-      if ((node.note || '') === kept.base && session.blocks[kept.index]) startEdit(session.blocks[kept.index]);
+      const same = (node.note || '') === kept.base;
+      if (same && session.blocks.length < kept.count && kept.index <= session.blocks.length) insertEmpty(kept.index); // a new block not yet in the note
+      else if (same && session.blocks[kept.index]) startEdit(session.blocks[kept.index]);
       else editAtEnd();
       if (session.editing) applyEdit(session.editing.area, { value: kept.pending, start: kept.pending.length, end: kept.pending.length });
       session.notice.textContent = tr('The map was reloaded. Your text is still in the box and is not saved yet.');

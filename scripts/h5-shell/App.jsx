@@ -80,7 +80,7 @@ const OPEN_APPS = [
 ];
 // The mouse handle and ball (MouseBall.jsx): what covers or replaces the terminal.
 const MAP_KEYS = ['app', 'wide'];
-const BALL_KEYS = ['empty', 'notebook', 'copyText', 'app', 'input']; // input: the study bubble takes the keyboard focus only on a computer (StudyBubble.jsx)
+const BALL_KEYS = ['empty', 'notebook', 'chat', 'copyText', 'app', 'input']; // input: the study bubble takes the keyboard focus only on a computer (StudyBubble.jsx)
 const PLATE_KEYS = ['wide', 'settingsOpen', 'app', 'attention']; // the surface under the panel (PanelPlate.jsx)
 const DOCK_KEYS = ['wide', 'learnEnabled']; // the Listen mini bar (ListenDock.jsx) reads the rest from listen-dock.mjs
 const COMMAND_KEYS = ['commandBar', 'wide', 'input']; // the open bar reads the rest itself (CommandBar.jsx)
@@ -118,7 +118,7 @@ const OPEN = state => ({
   switcher: Boolean(state.switcher),
   commandBar: Boolean(state.commandBar),
   allApps: Boolean(state.allApps),
-  ball: !(state.empty || state.notebook || state.copyText !== null || isApp(state, 'maps') || isApp(state, 'learn') || isApp(state, 'protos')), // a terminal is shown: the mouse handle may draw (MouseBall.jsx `covered`)
+  ball: !(state.empty || state.notebook || state.chat || state.copyText !== null || isApp(state, 'maps') || isApp(state, 'learn') || isApp(state, 'protos')), // a terminal is shown: the mouse handle may draw (MouseBall.jsx `covered`)
 });
 
 // The whole phone page. Every part subscribes to the slice of the store it draws (the header, the terminal area, the bottom rows, the task list and its

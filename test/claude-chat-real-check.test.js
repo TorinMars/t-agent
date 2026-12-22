@@ -11,7 +11,7 @@ const SCRIPT = path.join(__dirname, '..', 'scripts', 'claude-chat-real-check.js'
 const run = (args, env = process.env) => spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', timeout: 150_000, env });
 
 test('it refuses to run without saying how', () => {
-  for (const args of [[], ['--real'], ['--real', '--claude-home', 'relative'], ['--fake', '--real', '--claude-home', os.tmpdir()], ['--fake', '--only', 'nothing']]) {
+  for (const args of [[], ['--real'], ['--real', '--claude-home', 'relative'], ['--fake', '--real', '--claude-home', os.tmpdir()], ['--fake', '--only', 'nothing'], ['--fake', '--page']]) {
     const result = run(args);
     assert.equal(result.status, 2, args.join(' '));
     assert.match(result.stderr, /Usage/);
@@ -43,6 +43,18 @@ test('every step passes against the stand-in, and only what it made is removed',
   assert.match(lines[0], /program <tmp>.programs.claude\)$/, 'no program of this computer');
   assert.deepEqual(fs.readdirSync(path.join(home, 'projects')), ['-someone-else']);
   assert.deepEqual(fs.readdirSync(temp).filter(name => name.startsWith('ta-chat-check-')), []);
+});
+
+// The page mode needs a browser of Playwright; the run takes /tmp/tagent-release.lock like every browser run.
+const { loadBrowser } = require('../scripts/claude-chat-real-check-page');
+test('the page mode: the real page on a computer and a phone creates a chat, sends, allows, and saves pictures', { timeout: 240_000, skip: !loadBrowser() && 'Playwright\u2019s Chromium is not installed' }, t => {
+  const shots = fs.mkdtempSync(path.join(os.tmpdir(), 't-agent-real-check-shots-'));
+  t.after(() => fs.rmSync(shots, { recursive: true, force: true }));
+  const result = run(['--fake', '--page', '--shots', shots]);
+  const lines = result.stdout.trim().split('\n');
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.deepEqual(lines.slice(1, -1).map(line => line.replace(/:.*/, '')), ['PASS 1 page-answer', 'PASS 2 page-request', 'PASS 3 page-phone-answer', 'PASS 4 page-phone-request'], result.stdout);
+  assert.deepEqual(fs.readdirSync(shots).sort(), ['page-answer.png', 'page-done.png', 'page-phone-answer.png', 'page-phone-done.png', 'page-phone-request.png', 'page-request.png']);
 });
 
 test('a session that never starts: the cause on one line, the other steps skipped, at once', { timeout: 60_000 }, () => {

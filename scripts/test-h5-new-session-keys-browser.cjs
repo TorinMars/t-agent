@@ -3,7 +3,7 @@
 // - Cmd/Ctrl+Shift+O, pressed with the real key combination (Playwright keyboard.press) while the focus is in the terminal, opens the dialog for the task shown;
 //   the browser default is prevented (the event's defaultPrevented) and nothing reaches the terminal. With no task shown, with another dialog open, or as a
 //   key repeat it opens nothing.
-// - The choices are Claude session, New Terminal, Shell notebook (a listbox); Claude is highlighted. In the name field Enter makes a NEW Claude session with the
+// - The choices are Claude terminal, Claude chat, New Terminal, Shell notebook (a listbox); Claude is highlighted. In the name field Enter makes a NEW Claude session with the
 //   default name, Down + Enter a terminal, Down Down + Enter a notebook, Up from the first wraps to the last, a typed name is used, an IME composing Enter or arrow
 //   does nothing.
 // - The focus starts in the name field; Tab goes to "Run a command when it starts", then to the highlighted choice (roving tabIndex), the arrows move the highlight and the focus there with wrap-around,
@@ -17,7 +17,7 @@ const assert = require('node:assert/strict');
 const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
-const CHOICES = ['Claude session', 'New Terminal', 'Shell notebook'];
+const CHOICES = ['Claude terminal', 'Claude chat', 'New Terminal', 'Shell notebook'];
 const TODAY = (() => { const now = new Date(); const two = value => String(value).padStart(2, '0'); return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`; })(); // a session made without a name is called "<task> <today>"
 const TASKS = [{ id: 1, title: 'Alpha', status: 'doing' }, { id: 2, title: 'Beta', status: 'doing' }];
 const SHORT = { timeout: 2000 };
@@ -102,7 +102,7 @@ async function openPage(browser, apple) {
         assert.deepEqual(await choices.locator('.h5-choice-label').allTextContents(), CHOICES, `${label}: the choices, in order`);
         assert.equal(await page.locator('#h5-new-session-task').textContent(), 'Alpha', `${label}: the dialog is for the task shown`);
         assert.equal(await activeId(), 'h5-new-name-input', `${label}: the name field has the focus on open`);
-        assert.deepEqual((await highlighted()).text, ['Claude session'], `${label}: Claude session is highlighted first`);
+        assert.deepEqual((await highlighted()).text, ['Claude terminal'], `${label}: Claude terminal is highlighted first`);
       };
       const created = async (want, text) => {
         await gone(text);
@@ -133,7 +133,7 @@ async function openPage(browser, apple) {
       // Enter: a new Claude session with the default name.
       await openByKeys();
       assert.equal(await page.locator('#h5-term-menu-actions').getAttribute('role'), 'listbox', `${label}: the choices are a listbox`);
-      assert.deepEqual(await choices.evaluateAll(nodes => nodes.map(node => [node.getAttribute('role'), node.tabIndex])), [['option', 0], ['option', -1], ['option', -1]], `${label}: options, only the highlighted one in the tab order`);
+      assert.deepEqual(await choices.evaluateAll(nodes => nodes.map(node => [node.getAttribute('role'), node.tabIndex])), [['option', 0], ['option', -1], ['option', -1], ['option', -1]], `${label}: options, only the highlighted one in the tab order`);
       assert.equal(await nameField.getAttribute('role'), 'combobox', `${label}: the field owns the list`);
       assert.equal(await page.locator('#h5-new-session-keys').textContent(), 'Enter to create · ↑↓ to choose · ←→ backend', `${label}: the hint`);
       assert.equal((await highlighted()).active, (await highlighted()).on[0], `${label}: aria-activedescendant names the highlighted option`);
@@ -156,28 +156,30 @@ async function openPage(browser, apple) {
       await openByKeys();
       await page.keyboard.press('ArrowRight');
       assert.equal(await page.locator('#h5-new-backend-deepseek').getAttribute('aria-checked'), 'true', `${label}: Right chooses the DeepSeek chip`);
-      assert.deepEqual((await highlighted()).text, ['Claude sessionDeepSeek'], `${label}: Claude session stays highlighted and wears the tag`);
+      assert.deepEqual((await highlighted()).text, ['Claude terminalDeepSeek'], `${label}: Claude terminal stays highlighted and wears the tag`);
       assert.equal(await activeId(), 'h5-new-name-input', `${label}: the focus stays in the field`);
       await page.keyboard.press('Enter');
       await created({ agent: 'claude', backend: 'deepseek', title: `Alpha ${TODAY}` }, 'Right then Enter makes a new Claude session on DeepSeek');
       // The chip is remembered after a create: the next opening would start on DeepSeek; back to Official for the rest of the flow.
       await page.evaluate(() => window.TAPageState.store.removeItem('new-session-backend'));
 
-      // Down once + Enter: a terminal, with a typed name.
+      // Down twice (past Claude chat) + Enter: a terminal, with a typed name.
       await openByKeys();
       await page.keyboard.type('Build');
       assert.equal(await nameField.inputValue(), 'Build', `${label}: typing goes into the field`);
       await page.keyboard.press('ArrowDown');
+      assert.deepEqual((await highlighted()).text, ['Claude chat'], `${label}: Down highlights Claude chat`);
+      await page.keyboard.press('ArrowDown');
       assert.deepEqual((await highlighted()).text, ['New Terminal'], `${label}: Down highlights New Terminal`);
       await page.keyboard.press('Enter');
-      await created({ title: 'Build' }, 'Down then Enter makes a terminal with the typed name');
+      await created({ title: 'Build' }, 'Down twice then Enter makes a terminal with the typed name');
 
       // Up from the first wraps to the last, Down from the last wraps to the first.
       await openByKeys();
       await page.keyboard.press('ArrowUp');
       assert.deepEqual((await highlighted()).text, ['Shell notebook'], `${label}: Up from the first wraps to the last`);
       await page.keyboard.press('ArrowDown');
-      assert.deepEqual((await highlighted()).text, ['Claude session'], `${label}: Down from the last wraps to the first`);
+      assert.deepEqual((await highlighted()).text, ['Claude terminal'], `${label}: Down from the last wraps to the first`);
       await page.keyboard.type('Named claude');
       await page.keyboard.press('Enter');
       await created({ agent: 'claude', title: 'Named claude' }, 'a typed name is used');
@@ -205,7 +207,7 @@ async function openPage(browser, apple) {
         await page.waitForTimeout(250);
         assert.equal(await dialog.count(), 1, `${label}: a composing Enter does not create`);
         assert.deepEqual(server.posts, [], `${label}: nothing was made during the composition`);
-        assert.deepEqual((await highlighted()).text, ['Claude session'], `${label}: a composing arrow does not move the highlight`);
+        assert.deepEqual((await highlighted()).text, ['Claude terminal'], `${label}: a composing arrow does not move the highlight`);
         await cdp.send('Input.insertText', { text: '\u4f60\u597d' });
         assert.equal(await nameField.inputValue(), '\u4f60\u597d', `${label}: the text is committed`);
         await cdp.detach();
@@ -222,19 +224,19 @@ async function openPage(browser, apple) {
       await page.keyboard.press('Tab');
       assert.equal(await activeId(), 'h5-new-backend-official', `${label}: then the checked backend chip (one stop in the group)`);
       await page.keyboard.press('Tab');
-      assert.equal(await activeId(), 'h5-new-session-option-0', `${label}: Tab lands on the highlighted option (Claude session)`);
+      assert.equal(await activeId(), 'h5-new-session-option-0', `${label}: Tab lands on the highlighted option (Claude terminal)`);
       const ring = () => page.evaluate(() => {
         const node = document.activeElement;
         const style = getComputedStyle(node);
         return { outline: style.outlineStyle, width: style.outlineWidth, selected: node.classList.contains('Mui-selected') };
       });
       assert.deepEqual(await ring(), { outline: 'solid', width: '2px', selected: true }, `${label}: the focused option has a focus ring besides the highlight (the selected list row)`);
-      const steps = [['ArrowDown', 1, 'New Terminal'], ['ArrowDown', 2, 'Shell notebook'], ['ArrowDown', 0, 'Claude session'], ['ArrowUp', 2, 'Shell notebook'], ['ArrowUp', 1, 'New Terminal']];
+      const steps = [['ArrowDown', 1, 'Claude chat'], ['ArrowDown', 2, 'New Terminal'], ['ArrowDown', 3, 'Shell notebook'], ['ArrowDown', 0, 'Claude terminal'], ['ArrowUp', 3, 'Shell notebook'], ['ArrowUp', 2, 'New Terminal']];
       for (const [key, index, text] of steps) {
         await page.keyboard.press(key);
         assert.equal(await activeId(), `h5-new-session-option-${index}`, `${label}: ${key} in the list moves the focus to ${text}`);
         assert.deepEqual((await highlighted()).text, [text], `${label}: ${key} in the list moves the highlight to ${text}`);
-        assert.deepEqual(await choices.evaluateAll(nodes => nodes.map(node => node.tabIndex)), [0, 1, 2].map(i => (i === index ? 0 : -1)), `${label}: roving tabIndex after ${key}`);
+        assert.deepEqual(await choices.evaluateAll(nodes => nodes.map(node => node.tabIndex)), [0, 1, 2, 3].map(i => (i === index ? 0 : -1)), `${label}: roving tabIndex after ${key}`);
       }
       await page.keyboard.press('Shift+Tab');
       assert.equal(await activeId(), 'h5-new-backend-official', `${label}: Shift+Tab goes back to the chip`);
@@ -244,23 +246,23 @@ async function openPage(browser, apple) {
       assert.equal(await activeId(), 'h5-new-name-input', `${label}: Shift+Tab goes back to the field`);
       assert.equal(await nameField.inputValue(), 'abc', `${label}: the text is kept`);
       assert.deepEqual((await highlighted()).text, ['New Terminal'], `${label}: the highlight is kept`);
-      assert.deepEqual(await page.evaluate(() => getComputedStyle(document.getElementById('h5-new-session-option-1')).outlineStyle), 'none', `${label}: no focus ring on the highlighted option while the field has the focus`);
+      assert.deepEqual(await page.evaluate(() => getComputedStyle(document.getElementById('h5-new-session-option-2')).outlineStyle), 'none', `${label}: no focus ring on the highlighted option while the field has the focus`);
       await page.keyboard.press('Tab');
       await page.keyboard.press('Tab');
       await page.keyboard.press('Tab');
-      assert.equal(await activeId(), 'h5-new-session-option-1', `${label}: Tab lands on the highlighted option again (after the command button and the chip)`);
+      assert.equal(await activeId(), 'h5-new-session-option-2', `${label}: Tab lands on the highlighted option again (after the command button and the chip)`);
       await page.keyboard.press('Tab');
       assert.equal(await activeId(), 'h5-term-menu-cancel', `${label}: a further Tab reaches Cancel`);
       await page.keyboard.press('Shift+Tab');
-      assert.equal(await activeId(), 'h5-new-session-option-1', `${label}: Shift+Tab from Cancel returns to the option`);
+      assert.equal(await activeId(), 'h5-new-session-option-2', `${label}: Shift+Tab from Cancel returns to the option`);
       await page.keyboard.press('Enter');
       await created({ title: 'abc' }, 'Enter on a focused option makes that kind with the typed name');
 
       // The pointer way is unchanged: a press on Claude session opens its sub-list (Enter there runs New Claude session).
       await openByKeys();
-      await choices.filter({ hasText: 'Claude session' }).locator('xpath=following-sibling::span').click();
+      await choices.filter({ hasText: 'Claude terminal' }).locator('xpath=following-sibling::span').click();
       await choices.filter({ hasText: 'Older session' }).waitFor();
-      assert.deepEqual(await choices.allTextContents(), ['New Claude session', 'Older session', 'Back'], `${label}: the Claude sub-list`);
+      assert.deepEqual(await choices.allTextContents(), ['New Claude terminal', 'Older session', 'Back'], `${label}: the Claude sub-list`);
       assert.equal(await page.locator('#h5-new-session-keys').count(), 0, `${label}: no keyboard hint in a sub-list`);
       await nameField.focus();
       await page.keyboard.press('Enter');

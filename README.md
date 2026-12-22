@@ -301,7 +301,7 @@ Agent sessions in T-Agent terminals can work on the maps with `tcli mindmap` (`n
 
 ## Editor
 
-The **Editor** app (in the navigation and the Apps sheet, "Open editor" in the session header's More menu, or Edit in the file viewer) edits the files of the shown session's working directory: a file tree with new, rename, move and delete, tabs, syntax colours, find and replace, quick open (Ctrl or Cmd+P), and a warning with a compare view when a file changed on disk. It works on this machine and on linked engines, on a computer and on a phone. See `docs/design/file-editor.md`.
+The **Editor** app (in the navigation and the Apps sheet, "Open editor" in the session header's More menu, or Edit in the file viewer) edits the files of the shown session's working directory: a file tree with new, rename, move and delete, tabs, syntax colours, find and replace, quick open (Ctrl or Cmd+P), and a warning with a compare view when a file changed on disk. It also searches and replaces in the whole folder, lists the files git reports as changed with a diff for each, and jumps to the definition of a Java name within the folder's sources. It works on this machine and on linked engines, on a computer and on a phone. See `docs/design/file-editor.md`.
 
 ## Open in VS Code
 

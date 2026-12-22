@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import Box from '@mui/material/Box';
 import ButtonBase from '@mui/material/ButtonBase';
+import Dialog from '@mui/material/Dialog';
+import DialogActions from '@mui/material/DialogActions';
+import DialogTitle from '@mui/material/DialogTitle';
+import Button from '@mui/material/Button';
+import List from '@mui/material/List';
+import ListItemButton from '@mui/material/ListItemButton';
 import Drawer from '@mui/material/Drawer';
 import IconButton from '@mui/material/IconButton';
 import LinearProgress from '@mui/material/LinearProgress';
@@ -32,21 +38,31 @@ import {
 import { copyPath, downloadPath, insertPath } from './editor-actions.mjs';
 import { fileExtensions } from './editor-cm.mjs';
 import { LANGUAGE_LABELS } from './editor-languages.mjs';
-import { addPanel, listPanels } from './editor-extensions.mjs';
+import { addEditorExtension, addPanel, listPanels } from './editor-extensions.mjs';
 import { EditorPane, revealPlace } from './EditorPane.jsx';
 import { EditorTabs, TabMark, tabState } from './EditorTabs.jsx';
 import { EditorTree } from './EditorTree.jsx';
 import { EditorQuickOpen } from './EditorQuickOpen.jsx';
 import { ConflictDialog, MoveDialog } from './EditorDialogs.jsx';
 import { EditorCompare } from './EditorCompare.jsx';
+import { EditorSearch } from './EditorSearch.jsx';
+import { EditorChanges } from './EditorChanges.jsx';
+import { EditorDiff } from './EditorDiff.jsx';
+import { runSearch, searchOf } from './editor-search.mjs';
+import { changeCount, loadChanges } from './editor-changes.mjs';
+import { definitionExtension, findDefinition } from './editor-definition.mjs';
 import { DiskBar, KeyboardBar, StatusBar } from './EditorBars.jsx';
 
 addPanel({ id: 'files', label: 'Files', icon: 'folder', Component: EditorTree });
+addPanel({ id: 'search', label: 'Search', icon: 'search', Component: EditorSearch });
+addPanel({ id: 'changes', label: 'Changes', icon: 'sync', Component: EditorChanges, badge: changeCount });
+addEditorExtension(definitionExtension);
 guardUnload();
 
 const AUTOSAVE_MS = 1000;
 const WATCH_MS = 4000;
 const UNDO_MS = 8000;
+const CHANGES_MS = 15000;
 const apple = () => /Mac|iPhone|iPad|iPod/.test(navigator.platform || '');
 const useSharedValue = read => {
   const [value, setValue] = useState(read);
@@ -123,8 +139,11 @@ export function EditorPage({ state, ui }) {
   const [moving, setMoving] = useState(null);
   const [status, setStatus] = useState(blankStatus);
   const [panel, setPanel] = useState('files');
-  useEffect(() => { setQuick(false); setConflict(null); setCompare(null); setMoving(null); }, [ws]);
-  useEffect(() => { if (!open) { setQuick(false); setDrawer(false); } }, [open]);
+  const [diff, setDiff] = useState(null); // the changed file whose diff is shown
+  const [choices, setChoices] = useState(null); // several definitions to choose from
+  const [finding, setFinding] = useState(false);
+  useEffect(() => { setQuick(false); setConflict(null); setCompare(null); setMoving(null); setDiff(null); setChoices(null); setFinding(false); }, [ws]);
+  useEffect(() => { if (!open) { setQuick(false); setDrawer(false); setChoices(null); } }, [open]);
 
   const live = useRef({});
   live.current = { ws, ui, conflict, compare, phone };
@@ -143,8 +162,8 @@ export function EditorPage({ state, ui }) {
     const at = statusOf(view.state);
     return { path: current.model.active, line: at.line, column: at.column };
   };
-  // Opens a file at a place; `record` puts it into Back and forward.
-  editor.openFile = async (path, { line = null, column = null, preview = false, record = true } = {}) => {
+  // Opens a file at a place (`length` selects that much); `record` puts it into Back and forward.
+  editor.openFile = async (path, { line = null, column = null, length = 0, preview = false, record = true } = {}) => {
     const current = live.current.ws;
     if (!current) return null;
     const kind = kindOf(path);
@@ -156,10 +175,11 @@ export function EditorPage({ state, ui }) {
     if (record) current.history.go(place(), { path, line: line || 1, column: column || 1 });
     setDrawer(false);
     setCompare(null);
+    setDiff(null);
     const doc = await current.open(path, { preview });
     current.recentOpened = [path, ...current.recentOpened.filter(item => item !== path)].slice(0, 20);
     if (doc && line) {
-      if (doc.view) revealPlace(doc.view, { line, column }); else doc.reveal = { line, column };
+      if (doc.view) revealPlace(doc.view, { line, column, length }); else doc.reveal = { line, column, length };
     }
     // A preview (one click or Enter in the tree) leaves the focus on the row, so that F2, Delete and the arrows stay with the tree. And never out of a name
     // that is being typed: the file may arrive after the person has moved on, and the field gives up when it loses the focus.
@@ -169,6 +189,72 @@ export function EditorPage({ state, ui }) {
   const jump = next => { if (next) void editor.openFile(next.path, { line: next.line, column: next.column, record: false }); };
   const back = () => { const current = live.current.ws; if (current) jump(current.history.back(place())); };
   const forward = () => { const current = live.current.ws; if (current) jump(current.history.forward(place())); };
+
+  // ---- The panels, the diff and Go to Definition ----
+  editor.diffPath = diff ? diff.path : null;
+  editor.openDiff = entry => { setCompare(null); setDrawer(false); setDiff(entry); };
+  const showPanel = id => {
+    const current = live.current.ws;
+    if (!current) return;
+    setPanel(id);
+    if (live.current.phone) setDrawer(true);
+    else if (!layout.shown) { const next = { ...layout, shown: true }; setLayout(next); writeLayout(next); }
+  };
+  // Search in files, with the selected text as what is searched.
+  const searchFiles = replace => {
+    const current = live.current.ws;
+    if (!current) return;
+    const view = viewOf();
+    const range = view && view.state.selection.main;
+    const selected = range && !range.empty ? view.state.sliceDoc(range.from, range.to) : '';
+    const state = searchOf(current);
+    if (selected && !selected.includes('\n') && selected.length <= 200) state.q = selected;
+    if (replace) state.showReplace = true;
+    state.focus += 1;
+    showPanel('search');
+    if (state.q) void runSearch(current, api);
+    current.emit();
+  };
+  const sequence = useRef(0);
+  const openDefinition = item => void editor.openFile(item.path, { line: item.line, column: item.column, length: item.end_column - item.column });
+  editor.goToDefinition = async () => {
+    const current = live.current.ws;
+    const view = viewOf();
+    const path = current && current.model.active;
+    if (!view || !path || editorLanguageOf(path) !== 'java') return;
+    if (!current.caps.java) { ui.notify(t('This engine is older and cannot do this'), 'info'); return; }
+    const asked = sequence.current += 1;
+    setFinding(true);
+    let answer;
+    try { answer = await findDefinition(current, api, { path, state: view.state }); }
+    catch (error) {
+      if (asked === sequence.current) { setFinding(false); ui.notify(`${t('Could not find the definition')}: ${errorText(error)}`, 'error'); }
+      return;
+    }
+    if (asked !== sequence.current) return;
+    setFinding(false);
+    // The person has gone elsewhere meanwhile.
+    if (live.current.ws !== current || current.model.active !== path) return;
+    const found = answer.definitions || [];
+    if (!found.length) ui.notify(t(answer.limited_by ? 'The search for the definition stopped before it found one' : 'No definition found in the sources of this folder'), 'info');
+    else if (found.length === 1) openDefinition(found[0]);
+    else setChoices(found);
+  };
+
+  // Git is asked again when the Editor is shown, on focus, after it wrote to the folder and now and then.
+  const hasGit = Boolean(ws && ws.caps.git);
+  useEffect(() => {
+    if (!open || !hasGit) return undefined;
+    const check = () => { if (document.visibilityState === 'visible') void loadChanges(ws, api); };
+    const timer = setInterval(check, CHANGES_MS);
+    window.addEventListener('focus', check);
+    return () => { clearInterval(timer); window.removeEventListener('focus', check); };
+  }, [open, ws, hasGit]);
+  useEffect(() => {
+    if (!open || !hasGit) return undefined;
+    const soon = setTimeout(() => void loadChanges(ws, api), 300);
+    return () => clearTimeout(soon);
+  }, [open, ws, hasGit, ws && ws.writes]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- Saving ----
   const saveError = (path, code) => {
@@ -312,6 +398,7 @@ export function EditorPage({ state, ui }) {
     else if (mod && !event.altKey && !event.shiftKey && event.code === 'KeyB') action = () => (phone ? setDrawer(value => !value) : toggleSide());
     else if (event.altKey && !event.ctrlKey && !event.metaKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) action = event.key === 'ArrowLeft' ? back : forward;
     else if (mac && event.ctrlKey && !event.metaKey && event.code === 'Minus') action = event.shiftKey ? forward : back;
+    else if (mod && event.shiftKey && !event.altKey && (event.code === 'KeyF' || event.code === 'KeyH')) action = () => searchFiles(event.code === 'KeyH');
     if (!action) return;
     event.preventDefault();
     event.stopPropagation();
@@ -355,6 +442,9 @@ export function EditorPage({ state, ui }) {
     <Menu id="h5-editor-more-menu" anchorEl={more} open={Boolean(more)} onClose={() => setMore(null)} slotProps={{ list: { 'aria-label': t('More'), dense: state.input !== 'touch' } }}>
       {item('quick', 'Go to file', 'search', () => setQuick(true), !ws)}
       {item('find', 'Find and replace', 'search', find, !doc)}
+      {item('search-files', 'Search in files', 'search', () => searchFiles(false), !ws)}
+      {item('changes', 'Changes', 'sync', () => showPanel('changes'), !ws)}
+      {doc && editorLanguageOf(doc.path) === 'java' ? item('definition', 'Go to definition', 'link', () => void editor.goToDefinition()) : null}
       {item('line', 'Go to line', 'outline', goLine, !doc)}
       {item('back', 'Back', 'chevronLeft', back, !ws || !ws.history.canBack())}
       {item('forward', 'Forward', 'treeChevron', forward, !ws || !ws.history.canForward())}
@@ -370,8 +460,16 @@ export function EditorPage({ state, ui }) {
   const side = ws ? (
     <>
       {panels.length > 1 ? (
-        <Tabs value={panel} onChange={(event, value) => setPanel(value)} variant="fullWidth" sx={{ flex: '0 0 auto', minHeight: 40 }}>
-          {panels.map(entry => <Tab key={entry.id} value={entry.id} label={t(entry.label)} sx={{ minHeight: 40 }} />)}
+        <Tabs value={panel} onChange={(event, value) => setPanel(value)} variant="fullWidth" sx={{ flex: '0 0 auto', minHeight: 32, [TOUCH]: { minHeight: 44 } }}>
+          {panels.map(entry => {
+            const badge = entry.badge ? entry.badge(ws) : '';
+            return (
+              <Tab
+                key={entry.id} value={entry.id} data-panel={entry.id} sx={{ minWidth: 0, minHeight: 32, px: 0.5, py: 0, textTransform: 'none', fontSize: 13, letterSpacing: 0, [TOUCH]: { minHeight: 44 } }}
+                label={badge ? <Box component="span">{t(entry.label)}<Box component="span" className="h5-editor-badge" sx={{ ml: 0.5, px: 0.5, borderRadius: 1, bgcolor: 'action.selected', fontSize: 11 }}>{badge}</Box></Box> : t(entry.label)}
+              />
+            );
+          })}
         </Tabs>
       ) : null}
       <Panel key={ws.target.key} editor={editor} workspace={ws} />
@@ -398,7 +496,7 @@ export function EditorPage({ state, ui }) {
   const main = (
     <Box sx={{ flex: '1 1 auto', minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', position: 'relative' }}>
       {!phone && ws && ws.model.tabs.length ? <EditorTabs ws={ws} onActivate={path => { ws.history.go(place(), { path, line: 1, column: 1 }); ws.activate(path); }} onClose={path => void closeFiles([path])} onMenu={onTabMenu} /> : null}
-      {doc && doc.status === 'loading' ? <LinearProgress aria-label={t('Loading…')} sx={{ flex: '0 0 auto' }} /> : null}
+      {(doc && doc.status === 'loading') || finding ? <LinearProgress id={finding ? 'h5-editor-finding' : undefined} aria-label={finding ? t('Searching…') : t('Loading…')} sx={{ flex: '0 0 auto' }} /> : null}
       <DiskBar
         doc={doc}
         onCompare={async () => { await ws.readDisk(active); setCompare(active); }}
@@ -420,7 +518,11 @@ export function EditorPage({ state, ui }) {
         </Box>
       ) : null}
       {doc && state.input === 'touch' && state.softKeyboard ? <KeyboardBar viewOf={viewOf} /> : null}
-      <StatusBar status={status} doc={doc} language={language} saveState={saveState} wrap={wrap} onWrap={toggleWrap} onGoLine={goLine} phone={phone} />
+      <StatusBar
+        status={status} doc={doc} language={language} saveState={saveState} wrap={wrap} onWrap={toggleWrap} onGoLine={goLine} phone={phone}
+        onBack={ws && ws.history.canBack() ? back : null}
+        onDefinition={doc && editorLanguageOf(doc.path) === 'java' && ws.caps.java ? () => void editor.goToDefinition() : null}
+      />
       {quick && ws ? <EditorQuickOpen ws={ws} onClose={() => { setQuick(false); viewOf()?.focus(); }} onPick={(path, line, column) => { setQuick(false); void editor.openFile(path, { line, column }); }} /> : null}
       {compare && ws && ws.doc(compare) ? (
         <EditorCompare
@@ -429,6 +531,7 @@ export function EditorPage({ state, ui }) {
           onOverwrite={() => { setCompare(null); void save(compare, { force: true }); }}
         />
       ) : null}
+      {diff && ws ? <EditorDiff ws={ws} entry={diff} phone={phone} onClose={() => { setDiff(null); viewOf()?.focus(); }} onOpen={() => void editor.openFile(diff.path)} /> : null}
     </Box>
   );
 
@@ -508,6 +611,18 @@ export function EditorPage({ state, ui }) {
         onCompare={() => { const path = conflict; setConflict(null); ws.activate(path); setCompare(path); }}
         onOverwrite={() => { const path = conflict; setConflict(null); void save(path, { force: true }); }}
       />
+      <Dialog id="h5-editor-definitions" open={Boolean(choices) && open} onClose={() => setChoices(null)} fullWidth maxWidth="sm">
+        <DialogTitle>{t('Choose a definition')}</DialogTitle>
+        <List dense sx={{ overflowY: 'auto' }}>
+          {(choices || []).map(item => (
+            <ListItemButton key={`${item.path}:${item.line}:${item.column}`} data-path={item.path} data-line={item.line} onClick={() => { setChoices(null); openDefinition(item); }} sx={{ px: 3, gap: 1, minHeight: 32, [TOUCH]: { minHeight: 44 } }}>
+              <Typography variant="body2" translate="no" noWrap sx={{ flex: '0 0 auto' }}>{item.name}</Typography>
+              <Typography variant="caption" color="text.secondary" translate="no" noWrap sx={{ minWidth: 0 }}>{`${item.path}:${item.line}`}</Typography>
+            </ListItemButton>
+          ))}
+        </List>
+        <DialogActions><Button onClick={() => setChoices(null)}>{t('Cancel')}</Button></DialogActions>
+      </Dialog>
       {ws ? <MoveDialog ws={ws} path={moving} onClose={() => setMoving(null)} onMove={folder => { const from = moving; setMoving(null); void editor.ops.rename(from, folder ? `${folder}/${baseName(from)}` : baseName(from)); }} /> : null}
     </TopLayer>
   );

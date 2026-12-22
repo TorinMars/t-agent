@@ -26,11 +26,17 @@ export function DiskBar({ doc, onCompare, onReload, onKeep }) {
 }
 
 const Item = ({ children, id }) => <Typography id={id} component="span" variant="caption" noWrap sx={{ flex: '0 0 auto' }}>{children}</Typography>;
-export function StatusBar({ status, doc, language, saveState, wrap, onWrap, onGoLine, phone }) {
+export function StatusBar({ status, doc, language, saveState, wrap, onWrap, onGoLine, onBack, onDefinition, phone }) {
   if (!doc || doc.status !== 'ready') return null;
   const indent = doc.indent || { tabs: false, width: 2 };
   return (
     <Box id="h5-editor-status" sx={{ flex: '0 0 auto', display: 'flex', alignItems: 'center', gap: 2, px: 1.5, minHeight: 24, overflowX: 'auto', borderTop: 1, borderColor: 'divider', bgcolor: 'background.paper', color: 'text.secondary', whiteSpace: 'nowrap' }}>
+      {onBack ? (
+        <ButtonBase id="h5-editor-back" onClick={onBack} {...named(t('Back'))} sx={{ flex: '0 0 auto', [TOUCH]: { minHeight: 44, minWidth: 44 } }}><Icon name="chevronLeft" size={14} /></ButtonBase>
+      ) : null}
+      {onDefinition ? (
+        <ButtonBase id="h5-editor-definition" onClick={onDefinition} sx={{ flex: '0 0 auto', color: 'primary.light', [TOUCH]: { minHeight: 44, minWidth: 44 } }}><Item>{t('Definition')}</Item></ButtonBase>
+      ) : null}
       <ButtonBase id="h5-editor-position" onClick={onGoLine} {...named(t('Go to line'))} sx={{ flex: '0 0 auto', [TOUCH]: { minHeight: 44 } }}>
         <Item>{tfill('Ln {1}, Col {2}', status.line, status.column)}{status.selected ? ` ${tfill('({1} selected)', status.selected)}` : ''}</Item>
       </ButtonBase>

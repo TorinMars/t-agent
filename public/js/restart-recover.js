@@ -65,7 +65,7 @@ const TARestart = (() => {
   // list of interrupted sessions): that they need the person, by name, and how many continued by themselves. Without names (nothing needs the person, or an
   // engine that cannot say): what was interrupted, how many continued, how many wait. With the switch off (`enabled` false) only the first of those.
   const NAMES_IN_NOTICE = 3;
-  function reportSentences(report, need = []) {
+  function reportSentences(report, need = [], stopped = []) {
     const n = Number(report.interrupted) || 0;
     const m = Number(report.continued) || 0;
     const k = Number(report.waiting) || 0;
@@ -76,14 +76,19 @@ const TARestart = (() => {
         : need.length === 1 ? `1 session needs you: ${shown}.` : `${need.length} sessions need you: ${shown}.`;
       const out = ['The service restarted.', named];
       if (m > 0) out.push(m === 1 ? '1 continued by itself.' : `${m} continued by themselves.`);
-      return out;
+      return [...out, ...stoppedSentence(stopped)];
     }
     const out = [n === 1 ? 'The service restarted and interrupted 1 session.' : `The service restarted and interrupted ${n} sessions.`];
     if (report.enabled === false) return out;
     if (m > 0) out.push(m === 1 ? '1 continued by itself.' : `${m} continued by themselves.`);
     if (k > 0) out.push(k === 1 ? '1 is waiting for you.' : `${k} are waiting for you.`);
-    return out;
+    return [...out, ...stoppedSentence(stopped)];
   }
+  // The sessions whose sub-agents the restart stopped (`stopped`, their names): they do not come back by themselves, also when the session itself went on.
+  const stoppedSentence = names => (!names.length ? [] : [names.length > NAMES_IN_NOTICE
+    ? `Sub-agents were running in ${names.slice(0, NAMES_IN_NOTICE).join(', ')} and ${names.length - NAMES_IN_NOTICE} more.`
+    : `Sub-agents were running in ${names.join(', ')}.`]);
+  const stoppedNames = detail => openRows(detail).filter(row => row.subagents).map(shortName);
 
   // ---- The list "Interrupted by the restart" ("The list and the reminder" in docs/design/terminals.md) ----
   // `detail` of GET /api/restart-continue/report (a linked engine's through its proxy): { boot_id, done, sessions: [{ task_id, task_title, terminal_id, title,
@@ -151,6 +156,6 @@ const TARestart = (() => {
     return wantedKey !== openedKey;
   }
 
-  return { rowParts, canContinue, rowName, shortName, openRows, needNames, refusalWords, REPORT_POLL_MS, REPORT_POLL_TRIES, REPORT_MAX_AGE_MS, REPORT_TITLE, reportState, reportSentences, FAST_MS, SLOW_MS, FAST_WINDOW_MS, GIVE_UP_MS, EXIT_WATCH_MS, SWITCH_WINDOW_MS, pollDelay, bootChanged, watched, engines, toReconnect, entryKey, chooseStart, startsFromRecent, shouldSwitch };
+  return { rowParts, canContinue, rowName, shortName, openRows, needNames, stoppedNames, refusalWords, REPORT_POLL_MS, REPORT_POLL_TRIES, REPORT_MAX_AGE_MS, REPORT_TITLE, reportState, reportSentences, FAST_MS, SLOW_MS, FAST_WINDOW_MS, GIVE_UP_MS, EXIT_WATCH_MS, SWITCH_WINDOW_MS, pollDelay, bootChanged, watched, engines, toReconnect, entryKey, chooseStart, startsFromRecent, shouldSwitch };
 })();
 if (typeof module !== 'undefined') module.exports = TARestart;

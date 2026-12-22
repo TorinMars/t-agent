@@ -55,6 +55,7 @@ async function openPage(browser, world, context = null, options = PHONE) {
       world.detail.sessions.find(row => row.terminal_id === body.terminal_id).settled = true;
       return json({ success: true });
     }
+    if (url.pathname === '/api/attention' && world.attention) return json({ items: world.attention });
     if (url.pathname === '/api/remote-servers') return json([]);
     if (url.pathname === '/api/tasks' && method === 'GET') return json(TASKS);
     if (url.pathname === '/api/task-groups') return json([{ key: 'doing', name: 'In progress', sort_order: 1 }]);
@@ -148,6 +149,22 @@ const REPORT = (extra = {}) => ({ boot_id: 'BOOT-2', at: Date.now(), enabled: tr
       await page.locator('#h5-restart-list .h5-restart-open').click();
       await page.locator('#h5-restart-list').waitFor({ state: 'hidden' });
       await until(() => page.evaluate(() => JSON.stringify(window.H5UI.get().shownTarget || null).includes('c2')), 'Open shows the session');
+      await context.close();
+    }
+
+    // The task of the restart in the Attention list, as services/restart-reminder.js makes it, with its link to the list.
+    for (const [name, options] of [['computer', COMPUTER], ['phone', PHONE]]) {
+      const at = new Date().toISOString();
+      const world = { ...listWorld(), report: null, attention: [{ id: 7, title: 'Service restarted: 3 sessions need you', status: 'waiting_user', priority: 'none', source: 'restart', attention_reason: 'Claude work, Claude review, Release notes', link_url: '/?restartList=11111111-1111-4111-8111-111111111111', link_label: 'Show the sessions', external_ref: 'restart:x:BOOT-2', notes: null, due_date: null, meta: null, context: null, parent_id: null, sort_order: 0, custom_status: null, result: null, created_at: at, updated_at: at, completed_at: null }] };
+      const { context, page } = await openPage(browser, world, null, options);
+      await page.waitForFunction(() => window.H5UI.get().taskList && (window.H5UI.get().taskList.tasks || []).length === 1);
+      await page.evaluate(() => window.H5UI.actions.openAttention());
+      const link = page.locator('#h5-attention-sheet .h5-attention-row-link, .h5-attention-row-link').first();
+      await link.waitFor({ timeout: 15000 });
+      await shot(page, `attention-${name}`);
+      assert.equal(await link.getAttribute('href'), '/?restartList=11111111-1111-4111-8111-111111111111');
+      await link.click();
+      await until(async () => (await page.locator('#h5-restart-list .h5-restart-row').count()) === 3, `the link of the task opens the list (${name})`);
       await context.close();
     }
 

@@ -814,7 +814,7 @@ export function NewTaskDialog({ state, ui }) {
 }
 
 // The list reads the tasks, the Archived section and, while a session row is being renamed, the menu (only then: another menu draws no row).
-const PANEL = state => ({ taskList: state.taskList, archived: state.archived, searching: state.searchBusy, rename: state.menu && state.menu.rename ? state.menu : null });
+const PANEL = state => ({ taskList: state.taskList, archived: state.archived, searching: state.searchBusy, rename: state.menu && state.menu.rename ? state.menu : null, restartPending: state.restartPending });
 // The two views of the list ("Recent tab" in docs/design/page-task-list.md): By task (the tasks with their sessions) and Recent (the sessions used on
 // this device, most recent first; RecentList.jsx). The choice is remembered on this device.
 const TAB_KEY = 'h5-task-list-tab'; // the person's choice, the same on every device and engine (the shared page state, shared-store.mjs)
@@ -942,6 +942,8 @@ function Panel({ ui, wide }) {
             {/* Opening and closing the tasks' session lists has nothing to do on the Recent tab. */}
             <MenuItem id="h5-expand-all" disabled={recent} onClick={option(() => ui.actions.expandAll())} sx={{ typography: 'body2', minHeight: 36 }}>{t('Expand all')}</MenuItem>
             <MenuItem id="h5-collapse-all" disabled={recent} onClick={option(() => ui.actions.collapseAll())} sx={{ typography: 'body2', minHeight: 36 }}>{t('Collapse all')}</MenuItem>
+            {/* While the last restart left sessions that are not settled ("The list and the reminder" in docs/design/terminals.md). */}
+            {state.restartPending ? <MenuItem id="h5-restart-menu" onClick={option(() => ui.actions.openRestartList())} sx={{ typography: 'body2', minHeight: 36 }}>{t('Interrupted by the restart')}</MenuItem> : null}
           </Menu>
         </Box>
         {!recent && showCaption({ wide, focused: searchFocused, text: query }) ? (

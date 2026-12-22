@@ -3862,11 +3862,13 @@
   }
   // The notice names the sessions that need the person, from the list of interrupted sessions; an engine that cannot say (an older one) gets the counts only.
   async function tellRestart(from, report) {
-    const need = report.waiting > 0 || report.enabled === false ? TARestart.needNames(await readRestartDetail(from)) : [];
+    const detail = await readRestartDetail(from);
+    const need = TARestart.needNames(detail);
+    const stopped = TARestart.stoppedNames(detail);
     const where = from === LOCAL ? '' : ` \u00B7 ${from.label}`;
     ui.notifyEvent({
-      title: `${tr(TARestart.REPORT_TITLE)}${where}`, message: TARestart.reportSentences(report, need).map(sentence => tr(sentence)).join(' '), kind: 'session', key: `restart-report:${from.key}:${report.boot_id}`,
-      ...(need.length ? { actions: [{ label: 'Show', run: () => ui.actions.openRestartList() }], ms: 30000 } : null),
+      title: `${tr(TARestart.REPORT_TITLE)}${where}`, message: TARestart.reportSentences(report, need, stopped).map(sentence => tr(sentence)).join(' '), kind: 'session', key: `restart-report:${from.key}:${report.boot_id}`,
+      ...(need.length || stopped.length ? { actions: [{ label: 'Show', run: () => ui.actions.openRestartList() }], ms: 30000 } : null),
     });
   }
   // ── The list "Interrupted by the restart" ("The list and the reminder" in docs/design/terminals.md; RestartList.jsx) ──

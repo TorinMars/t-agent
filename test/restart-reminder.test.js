@@ -65,6 +65,7 @@ test('the notice names the sessions; the list says in words what happened', () =
   assert.equal(R.reportSentences(report, ['A', 'B', 'C', 'D', 'E'])[1], '5 sessions need you: A, B, C and 2 more.');
   assert.deepEqual(R.rowParts({ outcome: 'not_continued', reason: 'the session was used meanwhile', subagents: true }), ['Not continued', 'someone typed into it first', 'sub-agents were running']);
   assert.deepEqual(R.rowParts({ outcome: 'off' }), ['Not continued', 'continuing is switched off']);
+  assert.equal(R.reportSentences({ ...report, waiting: 0 }, [], ['A']).at(-1), 'Sub-agents were running in A.');
   const detail = { sessions: [{ outcome: 'waiting', title: 'Claude 2', task_title: 'Site', settled: false }, { outcome: 'continued', title: 'x', settled: false }, { outcome: 'off', title: 'gone', settled: true }] };
   assert.deepEqual(R.needNames(detail), ['Site · Claude 2']);
   assert.equal(R.openRows(detail).length, 2);

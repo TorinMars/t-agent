@@ -407,6 +407,22 @@ test('the detail names each interrupted session; Continue types the same prompt 
   second.terminal.shutdownTerminals();
 });
 
+test('a continued session whose sub-agents were stopped stays in the list until the person opens it', async () => {
+  const made = await firstProcess('running');
+  const stored = stateOf(TURNS);
+  stored[made.key].subagents = true;
+  setState(TURNS, stored);
+  const { second, summary } = restart();
+  await summary.done;
+  assert.ok(await until(() => second.terminal.restartReportView().done));
+  hook(second.terminal, second.shells[0], made.task, made.id, 'start'); // the continue's own turn
+  const [session] = second.terminal.restartDetail().sessions;
+  assert.deepEqual([session.outcome, session.subagents, session.settled], ['continued', true, false]);
+  second.terminal.acknowledgeActivity(made.task.id, made.id);
+  assert.equal(second.terminal.restartDetail().sessions[0].settled, true);
+  second.terminal.shutdownTerminals();
+});
+
 test('sub-agents still running at the stop are said in the list', async () => {
   const made = await firstProcess('running');
   const stored = stateOf(TURNS);

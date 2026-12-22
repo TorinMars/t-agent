@@ -205,7 +205,7 @@ test('platforms: a list for a platform, and Android-only entries never reach the
   const { REGISTRY, appsFor, navigation, navItem } = await registry();
   const android = REGISTRY.filter(entry => !entry.platforms.includes('web'));
   assert.deepEqual(android.map(entry => entry.id), ['music', 'vpn', 'skip-ads', 'floating-ball', 'remote-adb']);
-  assert.deepEqual(appsFor('android').map(entry => entry.id), ['mesh', 'music', 'vpn', 'skip-ads', 'floating-ball', 'remote-adb'], 'mesh is a page app that also has a native screen for the phone');
+  assert.deepEqual(appsFor('android').map(entry => entry.id), ['mesh', 'clipboard', 'music', 'vpn', 'skip-ads', 'floating-ball', 'remote-adb'], 'mesh and clipboard are page apps that also have a native screen for the phone');
   assert.ok(appsFor('web').every(entry => entry.platforms.includes('web')));
   assert.equal(appsFor('web').length + android.length, REGISTRY.length);
   assert.deepEqual(appsFor('ios'), []);

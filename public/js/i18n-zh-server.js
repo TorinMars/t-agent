@@ -1573,5 +1573,7 @@ I18n.add({
   "data is the image as base64": "data 应是 base64 编码的图片",
   "There is no such image": "没有这张图片",
   "The app Shared clipboard is off": "共享剪贴板应用已关闭",
+  "Sharing is off for this phone": "这部手机的共享已关闭",
+  "There is no such device": "没有这个设备",
   "The history is empty": "历史记录为空"
 });

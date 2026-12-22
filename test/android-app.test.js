@@ -138,8 +138,9 @@ test('AndroidManifest.xml: the pairing link, cleartext traffic, permissions, no 
   // Only the main activity, the boot receiver (a protected broadcast of the system) and the two accessibility services (only the system can bind them: they hold
   // BIND_ACCESSIBILITY_SERVICE, which only the system can hold), the VPN service (BIND_VPN_SERVICE) and the Quick Settings tile (BIND_QUICK_SETTINGS_TILE) are exported,
   // and T-Music's launcher alias, its media session service and Media3's media button receiver (see the T-Music test), and the private network's VPN service
-  // (BIND_VPN_SERVICE, no intent filter).
-  assert.equal((manifest.match(/android:exported="true"/g) || []).length, 10);
+  // (BIND_VPN_SERVICE, no intent filter), the shared clipboard's share target (ACTION_SEND text and pictures) and its Quick Settings tile (BIND_QUICK_SETTINGS_TILE).
+  assert.equal((manifest.match(/android:exported="true"/g) || []).length, 12);
+  assert.match(manifest, /<activity\s+android:name="\.ClipboardSendActivity"\s+android:exported="false"/, 'the activity that reads the clipboard is not exported');
   assert.match(manifest, /<receiver\s+android:name="\.BootReceiver"\s+android:exported="true">/);
   assert.ok(fs.existsSync(path.join(MAIN, 'res', 'mipmap', 'ic_launcher.xml')), 'the adaptive icon');
   const icon = read(path.join(MAIN, 'res', 'mipmap', 'ic_launcher.xml'));
@@ -198,8 +199,8 @@ test('choosing files: our own intent and result, the camera through a private Fi
   assert.match(manifest, /<provider\s+android:name="androidx\.core\.content\.FileProvider"\s+android:authorities="\$\{applicationId\}\.fileprovider"\s+android:exported="false"\s+android:grantUriPermissions="true">/);
   assert.match(manifest, /android:resource="@xml\/file_paths"/);
   const paths = read(path.join(MAIN, 'res', 'xml', 'file_paths.xml'));
-  // Two narrow folders of the cache: the camera's photo, and the rule file Settings › Skip ads shares (SkipAdsActivity.kt).
-  assert.deepEqual(paths.match(/<[a-z-]+-path\b[^>]*>/g), ['<cache-path name="camera" path="camera/" />', '<cache-path name="export" path="export/" />'], 'two narrow paths');
+  // Three narrow folders of the cache: the camera's photo, the rule file Settings › Skip ads shares (SkipAdsActivity.kt) and the pictures of the shared clipboard.
+  assert.deepEqual(paths.match(/<[a-z-]+-path\b[^>]*>/g), ['<cache-path name="camera" path="camera/" />', '<cache-path name="export" path="export/" />', '<cache-path name="clipboard" path="clipboard/" />'], 'three narrow paths');
   assert.match(read(path.join(KOTLIN, 'SkipAdsActivity.kt')), /File\(cacheDir, "export"\)/);
   const page = read(path.join(KOTLIN, 'WebPage.kt'));
   // The intent and the answer are ours: createIntent builds a different intent on each WebView, parseResult drops the ClipData.
@@ -219,9 +220,9 @@ test('the Android-only apps: the registry, the Kotlin doors (core/AppDoors.kt) a
   const android = registry.appsFor('android');
   // The same ids in the same order: adding an Android entry to the registry without its door (or the reverse) fails here.
   assert.deepEqual(pairs.map(pair => pair[0]), android.map(entry => entry.id));
-  // The Android-only entries are native screens; `mesh` is a page app on the web that also has a native screen for the phone (its door opens it from the page).
+  // The Android-only entries are native screens; `mesh` and `clipboard` are page apps on the web that also have a native screen for the phone.
   const androidOnly = android.filter(entry => !entry.platforms.includes('web'));
-  assert.deepEqual(android.map(entry => entry.id).filter(id => id !== 'mesh'), androidOnly.map(entry => entry.id));
+  assert.deepEqual(android.map(entry => entry.id).filter(id => !['mesh', 'clipboard'].includes(id)), androidOnly.map(entry => entry.id));
   assert.deepEqual(androidOnly.map(entry => entry.id), registry.REGISTRY.filter(entry => entry.screen === 'native').map(entry => entry.id), 'every native entry is Android-only and the reverse');
   for (const entry of androidOnly) assert.deepEqual([entry.platforms, entry.screen, entry.nav, entry.pinnable], [['android'], 'native', null, false], `${entry.id} is a native screen of the app, not on the bar or the rail`);
   // Each door leads to an item of App settings (the screens are opened through SettingsActivity: MainActivity.onOpenAppRequested).
@@ -316,7 +317,7 @@ test('notifications: the live connection and the VPN share one ongoing row (one 
   }
   assert.doesNotMatch(ongoing, /FLAG_MUTABLE/);
   // The decision is pure and tested on the JVM.
-  assert.match(read(path.join(CORE, 'OngoingRow.kt')), /fun of\(connection: NotifyConnection, engineName: String, vpn: VpnPhase, adb: Boolean = false\): OngoingRow\?/);
+  assert.match(read(path.join(CORE, 'OngoingRow.kt')), /fun of\(connection: NotifyConnection, engineName: String, vpn: VpnPhase, adb: Boolean = false, clipboard: Boolean = false\): OngoingRow\?/);
   assert.ok(fs.existsSync(path.join(FOLDER, 'app', 'src', 'test', 'java', 'local', 'tagent', 'android', 'core', 'OngoingRowTest.kt')));
 });
 
@@ -871,7 +872,8 @@ test('the floating ball: its own accessibility service, an overlay without SYSTE
   assert.match(code, /GestureAction\.SCREENSHOT -> shots\.screen\(\)/, 'the whole-screen screenshot goes through BallShots');
   // The activities it starts, the named exception: T-Agent's MainActivity for "Open T-Agent", with the launcher's intent, after the toggle said so, and
   // T-Music's screen for "Open T-Music", the same way.
-  assert.equal((code.match(/startActivity\(/g) || []).length, 3, 'three activity starts: T-Agent, T-Music and the ball\'s own settings');
+  assert.equal((code.match(/startActivity\(/g) || []).length, 4, 'four activity starts: T-Agent, T-Music, the clipboard send and the ball\'s own settings');
+  assert.match(code, /private fun sendClipboard\(\) \{\s+try \{\s+startActivity\(ClipboardSendActivity\.intent\(this\)\)/);
   assert.match(code, /private fun openSettings\(\) \{\s+val open = Intent\(this, FloatBallActivity::class\.java\)\.addFlags\(Intent\.FLAG_ACTIVITY_NEW_TASK\)\s+try \{\s+startActivity\(open\)/);
   assert.match(code, /private fun openMusic\(\) \{\s+val music = Intent\(Intent\.ACTION_MAIN\)\.addCategory\(Intent\.CATEGORY_LAUNCHER\)\.setClass\(this, MusicActivity::class\.java\)\s+\.addFlags\(Intent\.FLAG_ACTIVITY_NEW_TASK or Intent\.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED\)\s+try \{\s+startActivity\(music\)/);
   // The media keys of the model (BallGestures.MEDIA), each as its KEYCODE_MEDIA_*, pressed and released through AudioManager; no other key.

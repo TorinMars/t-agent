@@ -50,6 +50,9 @@ enum class RowAction {
 
     /** "Turn off Remote ADB": stops the forwarding at once. */
     TURN_OFF_ADB,
+
+    /** "Send clipboard": sends this phone's clipboard to the shared clipboard. */
+    SEND_CLIPBOARD,
 }
 
 /** What a tap on the row opens. */
@@ -94,7 +97,18 @@ object OngoingRows {
      * - Remote ADB ([adb]) on top of those: alone it is its own row ("Remote ADB", "Forwarding adb to the engine", "Turn off Remote ADB", a tap opens its screen);
      *   next to the others it adds the button "Turn off Remote ADB", and says "Remote ADB on" as the text when nothing else is.
      */
-    fun of(connection: NotifyConnection, engineName: String, vpn: VpnPhase, adb: Boolean = false): OngoingRow? {
+    fun of(connection: NotifyConnection, engineName: String, vpn: VpnPhase, adb: Boolean = false, clipboard: Boolean = false): OngoingRow? {
+        val row = withAdb(connection, engineName, vpn, adb) ?: return null
+        // Only with the connection (receiving runs on it). Android shows three buttons: the connection's own makes room.
+        if (!clipboard || connection == NotifyConnection.OFF) return row
+        val actions = listOf(RowAction.SEND_CLIPBOARD) + row.actions
+        val fitting = if (actions.size <= MAX_ACTIONS) actions else actions.filter { it != RowAction.NOTIFICATION_SETTINGS && it != RowAction.TURN_OFF }
+        return row.copy(actions = fitting.take(MAX_ACTIONS))
+    }
+
+    private const val MAX_ACTIONS = 3
+
+    private fun withAdb(connection: NotifyConnection, engineName: String, vpn: VpnPhase, adb: Boolean): OngoingRow? {
         val base = withoutAdb(connection, engineName, vpn)
         if (!adb) return base
         if (base == null) return OngoingRow(RowLine(RowLine.Kind.ADB_TITLE), RowLine(RowLine.Kind.ADB_ON), listOf(RowAction.TURN_OFF_ADB), RowTap.ADB_SCREEN)

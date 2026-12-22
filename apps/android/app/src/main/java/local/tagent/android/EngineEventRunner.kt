@@ -31,6 +31,7 @@ object EngineEventRunner {
                 EventAction.FETCH_SKIP_RULES -> SkipRulesSync.fetch(app, base, force = true)
                 EventAction.APPLY_NODES -> EngineNodesRunner.onEvent(app, base, event)
                 EventAction.FETCH_FILES -> EngineFilesRunner.syncSoon(app)
+                EventAction.FETCH_CLIPBOARD -> ClipboardSync.receive(app, base)
                 EventAction.MESH_WAKE -> Live.background { MeshController.handleEvent(app, event) }
                 EventAction.CHECK_UPDATE -> {
                     if (EngineEvents.updateWorthChecking(event, BuildConfig.VERSION_NAME) { a, b -> VersionCompare.isNewer(a, b) }) {

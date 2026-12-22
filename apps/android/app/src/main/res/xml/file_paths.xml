@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Only the camera's photos for the page's file chooser (WebPage.kt: cacheDir/camera/) and the rule file Settings › Skip ads shares (SkipAdsActivity.kt:
-     cacheDir/export/). -->
+     cacheDir/export/), and the pictures received by the
+     shared clipboard, which the phone's clipboard points at (ClipboardSync.kt: cacheDir/clipboard/). -->
 <paths>
     <cache-path name="camera" path="camera/" />
     <cache-path name="export" path="export/" />
+    <cache-path name="clipboard" path="clipboard/" />
 </paths>

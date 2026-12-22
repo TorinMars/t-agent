@@ -266,6 +266,8 @@ class NotificationService : Service() {
             StateNotices.Change.NONE -> Unit
         }
         tooOldShown = tooOld
+        // A connection that comes back may have missed the event of a copy (the engine keeps events in memory only).
+        if (next == NotifyConnection.CONNECTED && state != NotifyConnection.CONNECTED) store.notifyBase?.let { ClipboardSync.receive(this, it) }
         publish(next)
         OngoingNotice.refresh(this)
     }

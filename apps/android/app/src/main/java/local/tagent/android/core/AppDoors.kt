@@ -2,7 +2,7 @@ package local.tagent.android.core
 
 /**
  * The doors from the page to the app's native screens ("Built in step 10" in docs/design/apps-built-steps-6-11.md): the page's All apps, search and Manage apps list the
- * Android-only apps of the registry (lib/apps-registry.mjs: `music`, `vpn`, `skip-ads`, `floating-ball`, `remote-adb`; `mesh` is a page app too, with a native screen for this phone) and a tap posts `openApp:<id>` to the `tagentApp` listener. [screenOf] maps
+ * Android-only apps of the registry (lib/apps-registry.mjs: `music`, `vpn`, `skip-ads`, `floating-ball`, `remote-adb`; `mesh` and `clipboard` are page apps too, with a native screen for this phone) and a tap posts `openApp:<id>` to the `tagentApp` listener. [screenOf] maps
  * the id to the screen of App settings that holds it ([SettingsItem]). The ids are the registry's: `test/android-app.test.js` fails when this list and the registry disagree.
  * Pure Kotlin (no android.*), covered by AppDoorsTest.
  */
@@ -13,6 +13,7 @@ object AppDoors {
     /** Registry id -> the native screen, in the registry's order. */
     val SCREENS: Map<String, SettingsItem> = linkedMapOf(
         "mesh" to SettingsItem.MESH,
+        "clipboard" to SettingsItem.CLIPBOARD,
         "music" to SettingsItem.MUSIC,
         "vpn" to SettingsItem.VPN,
         "skip-ads" to SettingsItem.SKIP_ADS,

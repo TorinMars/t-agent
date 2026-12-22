@@ -78,7 +78,7 @@ app.whenReady().then(async () => {
     saveSettings: next => saveSettings({ fs: require('node:fs'), dir: userData }, next),
   });
   // Item 2.2: the bridge to the T-Agent engine (agent sessions drive this browser) and its small pairing window; off in a test run.
-  const bridge = createBridgeHost({ electron: require('electron'), browser, userData, headless, version: app.getVersion(), bookmarks: data.stores.bookmarks });
+  const bridge = createBridgeHost({ electron: require('electron'), browser, userData, headless, version: app.getVersion(), session: profile, bookmarks: data.stores.bookmarks });
   data.onBookmarksChange(() => bridge.bookmarksChanged()); // item E.2: the change goes to the engine
   // The menu bar, find and per-site zoom (item 1.3). Every action acts on the window in front.
   const zoom = createZoomStore({ dir: app.getPath('userData'), fs: require('node:fs') });

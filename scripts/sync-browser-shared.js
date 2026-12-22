@@ -11,7 +11,7 @@ const path = require('path');
 const ROOT = path.join(__dirname, '..');
 const SHARED = path.join(ROOT, 'lib', 'browser-shared');
 const EXT = path.join(ROOT, 'extensions', 'chrome');
-const FILES = ['gate.js', 'site.js', 'psl-data.js', 'redact.js', 'redact-vectors.json', 'risk.js', 'risk-words.js', 'risk-page.js', 'steps.js', 'wire.js'];
+const FILES = ['gate.js', 'site.js', 'psl-data.js', 'redact.js', 'redact-vectors.json', 'risk.js', 'risk-words.js', 'risk-page.js', 'steps.js', 'wire.js', 'keys.js'];
 
 const check = process.argv.includes('--check');
 let stale = 0;

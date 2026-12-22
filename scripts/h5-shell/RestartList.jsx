@@ -20,7 +20,7 @@ const TITLE = 'Interrupted by the restart';
 const BUTTON = { minWidth: 0, [TOUCH]: { minHeight: 44, minWidth: 44 } };
 
 function Row({ row, ui }) {
-  const words = globalThis.TARestart;
+  const words = TARestart; // eslint-disable-line no-undef -- the classic script restart-recover.js
   return (
     <ListItem className="h5-restart-row" data-key={row.key} data-outcome={row.outcome} disableGutters divider sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 1, py: 0.5, px: 2 }}>
       <Box sx={{ flex: '1 1 200px', minWidth: 0 }}>
@@ -46,7 +46,7 @@ export function RestartList({ state, ui }) {
   const open = Boolean(list.open);
   const rows = list.rows || [];
   const close = () => ui.actions.closeRestartList();
-  const canAll = rows.some(row => globalThis.TARestart.canContinue(row) && !row.busy);
+  const canAll = rows.some(row => TARestart.canContinue(row) && !row.busy);
   const body = (
     <>
       {list.loading ? <LinearProgress aria-label={t('Loading')} /> : null}

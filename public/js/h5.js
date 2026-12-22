@@ -3868,7 +3868,7 @@
     const where = from === LOCAL ? '' : ` \u00B7 ${from.label}`;
     ui.notifyEvent({
       title: `${tr(TARestart.REPORT_TITLE)}${where}`, message: TARestart.reportSentences(report, need, stopped).map(sentence => tr(sentence)).join(' '), kind: 'session', key: `restart-report:${from.key}:${report.boot_id}`,
-      ...(need.length || stopped.length ? { actions: [{ label: 'Show', run: () => ui.actions.openRestartList() }], ms: 30000 } : null),
+      ...(need.length || stopped.length ? { open: () => ui.actions.openRestartList(), actions: [{ label: 'Show', run: () => ui.actions.openRestartList() }], ms: 30000 } : null),
     });
   }
   // ── The list "Interrupted by the restart" ("The list and the reminder" in docs/design/terminals.md; RestartList.jsx) ──

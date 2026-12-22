@@ -88,7 +88,7 @@ const TARestart = (() => {
   const stoppedSentence = names => (!names.length ? [] : [names.length > NAMES_IN_NOTICE
     ? `Sub-agents were running in ${names.slice(0, NAMES_IN_NOTICE).join(', ')} and ${names.length - NAMES_IN_NOTICE} more.`
     : `Sub-agents were running in ${names.join(', ')}.`]);
-  const stoppedNames = detail => openRows(detail).filter(row => row.subagents).map(shortName);
+  const stoppedNames = detail => openRows(detail).filter(row => row.subagents && !NEEDS_PERSON.includes(row.outcome)).map(shortName); // the others are named already
 
   // ---- The list "Interrupted by the restart" ("The list and the reminder" in docs/design/terminals.md) ----
   // `detail` of GET /api/restart-continue/report (a linked engine's through its proxy): { boot_id, done, sessions: [{ task_id, task_title, terminal_id, title,

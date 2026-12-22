@@ -40,11 +40,12 @@ async function openPage(browser, world, context = null, options = PHONE) {
     window.FakeSocket.CONNECTING = 0;
     window.WebSocket = window.FakeSocket;
   });
+  if (options.locale === 'zh-CN') await page.addInitScript(() => localStorage.setItem('ta-lang', 'zh'));
   await page.route(`${ORIGIN}/**`, async route => {
     const url = new URL(route.request().url());
     const method = route.request().method();
     const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
-    if (url.pathname === '/h5') return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8') });
+    if (url.pathname === '/h5' || url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8') });
     if (/^\/(js|css|vendor)\//.test(url.pathname)) return route.fulfill({ contentType: TYPES[path.extname(url.pathname)] || 'text/plain', body: fs.readFileSync(path.join(root, 'public', url.pathname)) });
     if (url.pathname === '/api/system/version') { world.versionHits += 1; return json({ engine_name: 'T01', instance_id: '11111111-1111-4111-8111-111111111111', boot_id: 'B2', ...(world.report ? { restart_report: world.report } : {}) }); }
     if (url.pathname === '/api/restart-continue/report' && method === 'GET') return world.detail ? json(world.detail) : json({ error: 'not mocked' }, 404);
@@ -126,14 +127,18 @@ const REPORT = (extra = {}) => ({ boot_id: 'BOOT-2', at: Date.now(), enabled: tr
     for (const [name, options] of [['computer', COMPUTER], ['phone', PHONE], ['phone-zh', { ...PHONE, locale: 'zh-CN' }]]) {
       const world = listWorld();
       const { context, page } = await openPage(browser, world, null, options);
-      const told = await until(async () => (await notices(page)).find(item => /need you|在等你/.test(`${item.message} ${item.title}`) || /need you/.test(item.message || '')), `the notice (${name})`);
+      const told = await until(async () => (await notices(page)).find(item => /need you|\u5728\u7b49\u4f60/.test(`${item.message} ${item.title}`) || /need you/.test(item.message || '')), `the notice (${name})`);
       if (name !== 'phone-zh') assert.equal(told.message, 'The service restarted. 3 sessions need you: Claude work, Claude review, Release notes. 1 continued by itself.');
       await shot(page, `notice-${name}`);
-      await page.getByRole('button', { name: name === 'phone-zh' ? '查看' : 'Show', exact: true }).click();
-      const rows = page.locator('#h5-restart-list .h5-restart-row');
+      // A computer card shows its action under the pointer; a tap on a phone banner opens what it is about (in-app notices).
+      if (name === 'computer') {
+        await page.locator('.h5-notice-card').hover();
+        await page.locator('.h5-notice-action-button[data-action="Show"]').click();
+      } else await page.locator('.h5-notice-banner').tap();
+      const rows = page.locator("#h5-restart-list .h5-restart-row");
       await until(async () => (await rows.count()) === 3, `three rows (${name})`);
       await shot(page, `list-${name}`);
-      if (name === 'phone-zh') { assert.match(await page.locator('#h5-restart-list').innerText(), /被重启打断的会话[\s\S]*已有人先在里面输入[\s\S]*子智能体当时还在运行/); await context.close(); continue; }
+      if (name === 'phone-zh') { assert.match(await page.locator('#h5-restart-list').innerText(), /\u88ab\u91cd\u542f\u6253\u65ad\u7684\u4f1a\u8bdd[\s\S]*\u5df2\u6709\u4eba\u5148\u5728\u91cc\u9762\u8f93\u5165[\s\S]*\u5b50\u667a\u80fd\u4f53\u5f53\u65f6\u8fd8\u5728\u8fd0\u884c/); await context.close(); continue; }
       assert.equal(await page.locator('#h5-restart-list .h5-restart-row[data-key="local:1:c2"] .h5-restart-continue').count(), 0, 'a question waits for an answer: no Continue');
       world.refuse.c1 = 'BUSY';
       await page.locator('#h5-restart-list .h5-restart-row[data-key="local:1:c1"] .h5-restart-continue').click();
@@ -145,10 +150,15 @@ const REPORT = (extra = {}) => ({ boot_id: 'BOOT-2', at: Date.now(), enabled: tr
       // A session settled elsewhere leaves the list when the feed's markers change.
       world.detail.sessions[0].settled = true;
       world.marks = { 1: { c2: 'waiting' } };
-      await until(async () => (await rows.count()) === 1, 'settled elsewhere');
+      await until(async () => (await rows.count()) === 1, 'settled elsewhere', 45000); // the mocked feed is polled every 30 s
       await page.locator('#h5-restart-list .h5-restart-open').click();
       await page.locator('#h5-restart-list').waitFor({ state: 'hidden' });
       await until(() => page.evaluate(() => JSON.stringify(window.H5UI.get().shownTarget || null).includes('c2')), 'Open shows the session');
+      // The task list's menu offers the list while a session is not settled.
+      if (name === 'phone') await page.evaluate(() => window.H5UI.actions.openTasks && window.H5UI.actions.openTasks());
+      await page.locator('#h5-task-list-more').click();
+      await page.locator('#h5-restart-menu').click();
+      await until(async () => (await rows.count()) === 1, 'the menu opens the list');
       await context.close();
     }
 

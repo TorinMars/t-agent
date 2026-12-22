@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# A private repository: clone it with your own Git credentials first, then run ./install.sh in the clone (bootstrap.sh reads it without credentials).
 # One-step install script: the service is managed by PM2 by default; old installs already registered as a macOS LaunchAgent / Linux systemd service keep using it (--pm2 can migrate).
 # Example:
 #   ./install.sh
@@ -23,6 +24,11 @@ if command -v git >/dev/null 2>&1 && git -C "$APP_DIR" rev-parse --is-inside-wor
   [ -n "$DETECTED_UPDATE_REF" ] || DETECTED_UPDATE_REF="main"
 fi
 UPDATE_REF="${T_AGENT_REF:-$DETECTED_UPDATE_REF}"
+UPDATE_FROM=github
+# The version address an archive install checks on GitHub; none when the main engine is the source (it cannot work for a private repository).
+github_version_line() {
+  [ "$UPDATE_FROM" = main ] || printf 'GITHUB_VERSION_URL=https://api.github.com/repos/%s/contents/VERSION.json?ref=%s\n' "$UPDATE_REPOSITORY" "$UPDATE_REF"
+}
 
 usage() {
   cat <<'EOF'
@@ -34,6 +40,8 @@ Options:
   --pm2                manage the service with PM2 (default; older installs registered as a system service use it to switch to PM2)
   --system-service     keep using a system service (macOS LaunchAgent / Linux systemd) instead of PM2
   --no-service         only install dependencies and configuration; do not start the service
+  --update-from WHERE  github (default), or main: this computer gets its updates from the main engine once it is linked to it, so no GitHub address
+                       for the version check is written
   --access-mode MODE   access mode: remote = authenticator + external access allowed; local = local access only, no verification.
                        When omitted, choose it the first time you open the page in a browser on this machine after installation; you can switch later under Settings → Account and security
   -h, --help           show this help
@@ -56,11 +64,17 @@ while [ "$#" -gt 0 ]; do
     --pm2) SERVICE_MANAGER="pm2"; PM2_EXPLICIT=1; shift ;;
     --system-service) SERVICE_MANAGER="system"; shift ;;
     --no-service) INSTALL_SERVICE=0; shift ;;
+    --update-from) UPDATE_FROM="${2:-}"; shift 2 ;;
     --access-mode) ACCESS_MODE_ARG="${2:-}"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
     *) fail "Unknown option: $1 (use --help for usage)" ;;
   esac
 done
+
+case "$UPDATE_FROM" in
+  github|main) ;;
+  *) fail "--update-from must be github or main" ;;
+esac
 
 [ "$MODE" = "client" ] || fail "Standalone Engine installation has been removed; only client is supported (the Client includes the Engine)"
 [[ "$UPDATE_REPOSITORY" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] && [[ "$UPDATE_REPOSITORY" != ../* ]] && [[ "$UPDATE_REPOSITORY" != */.. ]] || fail "T_AGENT_REPOSITORY has an invalid format"
@@ -270,7 +284,7 @@ TASKS_BASE_DIR=$TASKS_DIR
 ENGINE_OWNER_ID=local
 HOST=$NEW_HOST
 ACCESS_MODE=$ACCESS_MODE_ARG
-GITHUB_VERSION_URL=https://api.github.com/repos/$UPDATE_REPOSITORY/contents/VERSION.json?ref=$UPDATE_REF
+$(github_version_line)
 UPDATE_GITHUB_REPOSITORY=$UPDATE_REPOSITORY
 UPDATE_GITHUB_REF=$UPDATE_REF
 UPDATE_GIT_BRANCH=$UPDATE_REF
@@ -291,7 +305,7 @@ else
 fi
 
 # Old archive installs have no Git metadata; once the update source is filled in they can also check and upgrade automatically from the button.
-ensure_env_value GITHUB_VERSION_URL "https://api.github.com/repos/$UPDATE_REPOSITORY/contents/VERSION.json?ref=$UPDATE_REF"
+[ "$UPDATE_FROM" = main ] || ensure_env_value GITHUB_VERSION_URL "https://api.github.com/repos/$UPDATE_REPOSITORY/contents/VERSION.json?ref=$UPDATE_REF"
 ensure_env_value UPDATE_GITHUB_REPOSITORY "$UPDATE_REPOSITORY"
 ensure_env_value UPDATE_GITHUB_REF "$UPDATE_REF"
 ensure_env_value UPDATE_GIT_BRANCH "$UPDATE_REF"

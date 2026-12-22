@@ -35,7 +35,7 @@ function readText(answer, limit) {
 }
 
 // `dir`: <data home>/mesh (null: never download). `devPath`: a program built in this checkout, used when it exists.
-function createMeshBinary({ dir = null, version, repository, devPath = null, request = httpsRequest, platform = process.platform, arch = process.arch, now = Date.now, later = (fn, ms) => { const t = setTimeout(fn, ms); if (t.unref) t.unref(); return () => clearTimeout(t); } } = {}) {
+function createMeshBinary({ dir = null, version, repository, devPath = null, request = httpsRequest, fetchAsset = null, platform = process.platform, arch = process.arch, now = Date.now, later = (fn, ms) => { const t = setTimeout(fn, ms); if (t.unref) t.unref(); return () => clearTimeout(t); } } = {}) {
   const name = assetName(platform, arch);
   const target = dir && name && VERSION.test(String(version)) ? path.join(dir, `tagent-mesh-${version}`) : null;
   const state = { running: null, failed: null, progress: 0, pauseMs: RETRY_FIRST_MS, retryAt: 0, cancel: null };
@@ -45,12 +45,13 @@ function createMeshBinary({ dir = null, version, repository, devPath = null, req
   async function download() {
     if (!REPOSITORY.test(String(repository || '')) || String(repository).split('/').some(part => /^\.+$/.test(part))) throw new MeshBinaryError('MESH_FETCH_REPOSITORY', 'No repository to fetch from');
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-    const sumAnswer = await request(assetUrl(repository, version, `${name}.sha256`));
-    if (sumAnswer.status !== 200) { sumAnswer.body.resume(); throw new MeshBinaryError(sumAnswer.status === 404 ? 'MESH_NOT_FOUND' : 'MESH_FETCH_HTTP', `GitHub answered with status ${sumAnswer.status}`); }
+    const get = fetchAsset || (file => request(assetUrl(repository, version, file)));
+    const sumAnswer = await get(`${name}.sha256`);
+    if (sumAnswer.status !== 200) { sumAnswer.body.resume(); throw new MeshBinaryError(sumAnswer.status === 404 ? 'MESH_NOT_FOUND' : 'MESH_FETCH_HTTP', `The download answered with status ${sumAnswer.status}`); }
     const sum = (await readText(sumAnswer, 512)).trim().split(/\s+/)[0].toLowerCase();
     if (!SHA.test(sum)) throw new MeshBinaryError('MESH_HASH', 'The checksum file is not a SHA-256');
-    const answer = await request(assetUrl(repository, version, name));
-    if (answer.status !== 200) { answer.body.resume(); throw new MeshBinaryError(answer.status === 404 ? 'MESH_NOT_FOUND' : 'MESH_FETCH_HTTP', `GitHub answered with status ${answer.status}`); }
+    const answer = await get(name);
+    if (answer.status !== 200) { answer.body.resume(); throw new MeshBinaryError(answer.status === 404 ? 'MESH_NOT_FOUND' : 'MESH_FETCH_HTTP', `The download answered with status ${answer.status}`); }
     const temp = `${target}.tmp`;
     fs.rmSync(temp, { force: true });
     const hash = crypto.createHash('sha256');

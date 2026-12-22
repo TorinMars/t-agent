@@ -14,6 +14,9 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
+const { createNetCapture } = require('./cdp-net'); // item 2.4
+const { createRecording } = require('./recording'); // item 2.4
+const { createDownloadsBridge } = require('./downloads-bridge'); // item 2.4
 
 // The methods answered now, and the ones that answer NOT_SUPPORTED_BY_APP. Together they are every v1 method of the server
 // (test/browser-app-bridge.test.js compares both lists with METHODS of services/browser-bridge.js), so the engine sends them all and gets a clear answer.
@@ -21,12 +24,11 @@ const SUPPORTED = Object.freeze([
   'tabs.list', 'tabs.open', 'tabs.close', 'tabs.navigate', 'tabs.activate', 'tabs.reveal', 'debug.detach',
   'page.snapshot', 'page.query', 'page.eval', 'page.screenshot',
   'input.click', 'input.type', 'input.press', 'input.hover', 'input.scroll', 'input.select',
+  'net.start', 'net.stop', 'net.list', 'net.get', 'record.start', 'record.stop', 'record.mark', 'downloads.list', 'downloads.wait',
 ]);
 const UNSUPPORTED = Object.freeze([
   'page.wait', 'page.console', 'page.fetch', 'page.dialog',
-  'net.start', 'net.stop', 'net.list', 'net.get', 'record.start', 'record.stop', 'record.mark',
   'input.drag', 'input.upload', 'input.fill', 'input.check', 'input.paste',
-  'downloads.list', 'downloads.wait',
 ]);
 const METHODS = Object.freeze([...SUPPORTED, ...UNSUPPORTED]);
 // The options the engine checks in the hello (PARAM_FEATURES of services/browser-bridge.js) before it sends a newer option at all. All are listed, so the engine
@@ -51,7 +53,7 @@ async function loadShared({ dirs = [path.join(__dirname, '..', 'shared'), path.j
   if (!dir) throw new Error('lib/browser-shared is missing');
   const load = file => import(pathToFileURL(path.join(dir, file)).href);
   const [risk, site, redact] = await Promise.all([load('risk.js'), load('site.js'), load('redact.js')]);
-  return { classify: risk.classify, INSPECTED: risk.INSPECTED, siteOf: site.siteOf, redact: redact.redact };
+  return { classify: risk.classify, INSPECTED: risk.INSPECTED, siteOf: site.siteOf, redact: redact.redact, cut: redact.cut };
 }
 
 // createCommands({ host, shared, approve, onActivity })
@@ -60,10 +62,17 @@ async function loadShared({ dirs = [path.join(__dirname, '..', 'shared'), path.j
 //   shared    { classify, INSPECTED, siteOf, redact } of loadShared()
 //   approve   async ({ risk, method, tab, session }) => { allowed: boolean }; the default refuses (the question screens are item 2.5)
 //   onActivity(tabId, 'working' | 'idle', sessionKey) tells the agent-control indicator
-function createCommands({ host, shared, approve = async () => ({ allowed: false }), onActivity = () => {} }) {
+//   emit(event, data) sends an event to the engine (record.items, record.stopped); loadRecorder gives the page recorder's source (tests)
+function createCommands({ host, shared, approve = async () => ({ allowed: false }), onActivity = () => {}, emit = () => {}, loadRecorder }) {
+  const net = createNetCapture({ host, shared });
+  const recording = createRecording({ host, shared, net, send: emit, ...(loadRecorder ? { loadSource: loadRecorder } : {}) });
   const owners = new Map(); // tab id -> session key ('' for a command with no session)
   const last = new Map(); // session key -> the tab it used last
   let welcome = { features: [], ownOrigins: [] };
+  const downloads = createDownloadsBridge({
+    siteOf: shared.siteOf,
+    tabOfContents: contents => { const id = host.tabIdOf ? host.tabIdOf(contents) : null; return id === null ? null : { id, owned: owners.has(id) }; },
+  });
 
   const sessionBound = () => welcome.features.includes('session.bind');
   const keyOf = session => (session && typeof session.key === 'string' ? session.key : '');
@@ -93,7 +102,7 @@ function createCommands({ host, shared, approve = async () => ({ allowed: false 
   async function guard(method, params, tab, session) {
     if (!scriptable(tab.url)) fail('TAB_NOT_SCRIPTABLE', 'Only http and https pages can be driven');
     const risky = method === 'page.eval' || (shared.INSPECTED || []).includes(method);
-    if (!risky) return;
+    if (!risky) { await recording.beforeAct(tab.id, method, params); return; }
     let seen = null;
     if (shared.INSPECTED.includes(method)) {
       const target = method === 'input.press' || (method === 'input.type' && params.focused === true) ? undefined : params.target;
@@ -101,9 +110,10 @@ function createCommands({ host, shared, approve = async () => ({ allowed: false 
       if (seen && seen.error) throw new CommandError(seen.error.code, seen.error.message);
     }
     const risk = shared.classify(method, params, seen, { url: tab.url, ownOrigins: welcome.ownOrigins });
-    if (!risk) return;
+    if (!risk) { await recording.beforeAct(tab.id, method, params); return; }
     const answer = await approve({ risk, method, tab: info(tab), session });
     if (!answer || answer.allowed !== true) fail('ACTION_DENIED', `This action asks the person first (${risk.kind}); T-Agent Browser has no question screen yet, so nothing was done`);
+    await recording.beforeAct(tab.id, method, params);
   }
 
   const pageCall = async (tab, name, args) => {
@@ -131,7 +141,8 @@ function createCommands({ host, shared, approve = async () => ({ allowed: false 
     'tabs.open': async (params, session) => {
       if (!scriptable(params.url)) fail('TAB_NOT_SCRIPTABLE', 'Use an HTTP or HTTPS page');
       for (const name of ['active', 'keep']) if (params[name] !== undefined && typeof params[name] !== 'boolean') fail('BAD_PARAMS', `${name} must be true or false`);
-      if (params.record !== undefined || params.window !== undefined) fail('NOT_SUPPORTED_BY_APP', 'Recording a page is not in T-Agent Browser yet');
+      if (params.window !== undefined && params.record === undefined) fail('BAD_PARAMS', 'window is for a recording: it needs record');
+      if (params.record !== undefined) return recording.open(params, tab => { owners.set(tab.id, keyOf(session)); last.set(keyOf(session), tab.id); });
       const tab = await host.open(params.url, { active: params.active === true });
       owners.set(tab.id, keyOf(session));
       last.set(keyOf(session), tab.id);
@@ -249,6 +260,10 @@ function createCommands({ host, shared, approve = async () => ({ allowed: false 
     },
   };
 
+  // Item 2.4: the network log, recordings and downloads; the recording also wraps the handlers whose actions it records.
+  const context = { resolve, fail, scriptable, handlers: { ...handlers } };
+  Object.assign(handlers, net.handlers(context), recording.handlers(context), downloads.handlers(context));
+
   async function dispatch({ method, params = {}, session = null }) {
     if (!params || typeof params !== 'object' || Array.isArray(params)) fail('BAD_PARAMS', 'params must be an object');
     if (UNSUPPORTED.includes(method)) fail('NOT_SUPPORTED_BY_APP', `${method} is not in T-Agent Browser yet`);
@@ -261,12 +276,13 @@ function createCommands({ host, shared, approve = async () => ({ allowed: false 
       if (PAGE_METHODS.has(method) || method.startsWith('tabs.')) {
         // The indicator names the tab this command works in.
         const wanted = Number.isInteger(params.tab_id) ? params.tab_id : last.get(key);
-        if (Number.isInteger(wanted) && owners.get(wanted) === key) { touched = wanted; onActivity(wanted, 'working', key); }
+        if (Number.isInteger(wanted) && owners.get(wanted) === key) { touched = wanted; onActivity(wanted, 'working', key); downloads.noteCommand(wanted, method, key, host.tab(wanted)?.url); }
       }
       const result = await handler(params, session);
       const id = result && result.tab && Number.isInteger(result.tab.tab_id) ? result.tab.tab_id : Number.isInteger(params.tab_id) ? params.tab_id : null;
       if (Number.isInteger(id) && owners.get(id) === key) { last.set(key, id); touched = id; onActivity(id, 'working', key); }
-      return redacted(result);
+      // `net get --raw` is the one answer the caller asked for unredacted.
+      return method === 'net.get' && params.raw === true ? result : redacted(result);
     } finally {
       if (touched !== null) onActivity(touched, 'idle', key);
     }
@@ -274,6 +290,7 @@ function createCommands({ host, shared, approve = async () => ({ allowed: false 
 
   return {
     dispatch,
+    downloadStarted: (item, contents) => downloads.started(item, contents),
     setWelcome(next) { welcome = { features: Array.isArray(next && next.features) ? next.features : [], ownOrigins: Array.isArray(next && next.ownOrigins) ? next.ownOrigins : [] }; },
     // A tab closed by the person or by a page: it is no one's any more.
     forget(id) { owners.delete(id); for (const [key, tab] of last) if (tab === id) last.delete(key); },

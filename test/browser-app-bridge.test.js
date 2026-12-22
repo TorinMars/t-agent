@@ -3,6 +3,7 @@
 // (services/browser-bridge.js behind a loopback HTTP server, as test/browser-ext-routes.test.js builds it) with kind `app`.
 // "Built: the bridge client (item 2.2)" in docs/design/browser-app-engine-connection.md. No Electron.
 const test = require('node:test');
+const { EventEmitter } = require('node:events');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -13,6 +14,7 @@ const pairing = require('../apps/browser/main/pairing');
 const { createBridge, BACKOFF, CLOSE, PING_MS, SILENT_MS } = require('../apps/browser/main/bridge');
 const { createCommands, loadShared, SUPPORTED, UNSUPPORTED, METHODS: APP_METHODS, WIRE_FEATURES } = require('../apps/browser/main/bridge-commands');
 const { call: pageCall } = require('../apps/browser/main/bridge-page');
+const { createDownloadsBridge } = require('../apps/browser/main/downloads-bridge');
 const { METHODS, APP_ORIGIN, APP_PAIRING_FILE } = require('../services/browser-bridge');
 const { createBrowserPairRouter, createBrowserPageRouter } = require('../routes/browser-ext');
 const { bridgeServer, memoryDb, waitFor } = require('./helpers/fake-browser-ext');
@@ -432,7 +434,7 @@ test('what the app cannot do yet answers NOT_SUPPORTED_BY_APP, and an unknown me
   const f = await commandsFixture();
   for (const method of UNSUPPORTED) await assert.rejects(f.run(method, {}), error => error.code === 'NOT_SUPPORTED_BY_APP' && error.message.includes(method), method);
   await f.run('tabs.open', { url: 'https://example.com/a' });
-  await assert.rejects(f.run('tabs.open', { url: 'https://example.com/a', record: {} }), { code: 'NOT_SUPPORTED_BY_APP' });
+  await assert.rejects(f.run('tabs.open', { url: 'https://example.com/a', record: { frames: true } }), { code: 'NOT_SUPPORTED_BY_APP' });
   await assert.rejects(f.run('page.screenshot', { full_page: true }), { code: 'NOT_SUPPORTED_BY_APP' });
   await assert.rejects(f.run('page.snapshot', { diff: true }), { code: 'NOT_SUPPORTED_BY_APP' });
   await assert.rejects(f.run('input.type', { text: 'x', keys: true }), { code: 'NOT_SUPPORTED_BY_APP' });
@@ -502,6 +504,177 @@ test('page scripts: one call is a plain expression of a known function', () => {
   new Function(`return ${pageCall('snapshot', {})}`); // parses
 });
 
+// ---- Item 2.4: net, recordings and downloads ----
+
+// A webContents with a fake debugger: sendCommand is logged and answered, and emit() plays CDP events.
+function fakeContents() {
+  const contents = new EventEmitter();
+  const dbg = new EventEmitter();
+  const sent = [];
+  let attached = false;
+  dbg.isAttached = () => attached;
+  dbg.attach = () => { attached = true; };
+  const answers = {
+    'Page.getFrameTree': () => ({ frameTree: { frame: { id: 'main' } } }),
+    'Page.addScriptToEvaluateOnNewDocument': () => ({ identifier: '1' }),
+    'Network.getResponseBody': () => ({ body: '{"access_token":"abc123","name":"Ada"}', base64Encoded: false }),
+    'Runtime.evaluate': params => ({ result: { value: /\.info\(/.test(params.expression) ? { tag: 'button', selector: '#go', name: 'Go' } : true } }),
+  };
+  dbg.sendCommand = async (method, params) => { sent.push([method, params]); return answers[method] ? answers[method](params) : {}; };
+  Object.assign(contents, { debugger: dbg, sent, getURL: () => 'https://example.com/a', isDestroyed: () => false });
+  contents.cdp = async (method, params) => { dbg.emit('message', {}, method, params, ''); await new Promise(resolve => setImmediate(resolve)); };
+  return contents;
+}
+
+async function captureFixture() {
+  const host = fakeHost();
+  const contents = new Map();
+  host.contents = id => { if (!contents.has(id)) contents.set(id, fakeContents()); return contents.get(id); };
+  const events = [];
+  const commands = createCommands({ host, shared: await loadShared(), emit: (event, data) => events.push([event, data]) });
+  const A = { key: 'eng|1|term-a' };
+  commands.setWelcome({ features: ['session.bind'], ownOrigins: [] });
+  const run = (method, params, session = A) => commands.dispatch({ method, params, session });
+  return { host, commands, run, events, contents, A };
+}
+
+async function playRequest(contents, id = 'r1') {
+  await contents.cdp('Network.requestWillBeSent', { requestId: id, type: 'Fetch', request: { url: 'https://example.com/api?token=s3cretvalue', method: 'POST', headers: { Authorization: 'Bearer abcdefghij', 'X-Ok': '1' }, postData: '{"password":"hunter2"}' } });
+  await contents.cdp('Network.responseReceived', { requestId: id, response: { status: 200, mimeType: 'application/json', headers: { 'Set-Cookie': 'sid=zzz' } } });
+  await contents.cdp('Network.loadingFinished', { requestId: id, encodedDataLength: 40 });
+}
+
+test('net: capture, list and get with redaction, raw on request, limits and the errors', async () => {
+  const f = await captureFixture();
+  await f.run('tabs.open', { url: 'https://example.com/a' });
+  await assert.rejects(f.run('net.list', {}), { code: 'NOT_CAPTURING' });
+  await assert.rejects(f.run('net.stop', {}), { code: 'NOT_CAPTURING' });
+  await assert.rejects(f.run('net.start', { max_body_bytes: -1 }), { code: 'BAD_PARAMS' });
+  assert.deepEqual(await f.run('net.start', {}), { capturing: true });
+  const contents = f.contents.get(10);
+  await playRequest(contents);
+  const listed = await f.run('net.list', {});
+  assert.equal(listed.requests.length, 1);
+  assert.equal(listed.requests[0].status, 200);
+  assert.equal(listed.requests[0].mime, 'application/json');
+  assert.equal(JSON.stringify(listed).includes('s3cretvalue'), false);
+  const got = await f.run('net.get', { req_id: 'r1' });
+  for (const secret of ['abcdefghij', 'hunter2', 'abc123', 'sid=zzz']) assert.equal(JSON.stringify(got).includes(secret), false, secret);
+  assert.equal(got.request.headers['X-Ok'], '1');
+  const raw = await f.run('net.get', { req_id: 'r1', raw: true });
+  assert.ok(JSON.stringify(raw).includes('abc123') && raw.request.headers.Authorization === 'Bearer abcdefghij');
+  assert.equal((await f.run('net.get', { req_id: 'r1', body: false })).response.body, undefined);
+  await assert.rejects(f.run('net.get', { req_id: 'nope' }), { code: 'REQUEST_NOT_FOUND' });
+  assert.equal((await f.run('net.list', { types: ['Document'] })).requests.length, 0);
+  assert.deepEqual(await f.run('net.stop', {}), { count: 1 });
+  await assert.rejects(f.run('net.list', {}), { code: 'NOT_CAPTURING' });
+  assert.equal(contents.debugger.listenerCount('message'), 0);
+  assert.equal(contents.debugger.isAttached(), true, 'the debugger stays for whoever else uses it');
+  await assert.rejects(f.run('net.start', {}, { key: 'eng|2|term-b' }), { code: 'TAB_NOT_FOUND' });
+});
+
+test('record: items of the extension shape, agent actions, marks, navigation, filters and the stop event', async () => {
+  const f = await captureFixture();
+  await f.run('tabs.open', { url: 'https://example.com/a' });
+  await assert.rejects(f.run('record.mark', { text: 'x' }), { code: 'NOT_CAPTURING' });
+  await assert.rejects(f.run('record.start', { frames: true }), { code: 'NOT_SUPPORTED_BY_APP' });
+  await assert.rejects(f.run('record.start', { types: ['a b'] }), { code: 'BAD_PARAMS' });
+  const started = await f.run('record.start', { types: ['Fetch'], drop_other_types: true });
+  assert.match(started.recording_id, /^rec_[A-Za-z0-9]+_[A-Za-z0-9]+$/);
+  assert.equal(started.tab_id, 10);
+  assert.deepEqual(started.options.types, ['fetch']);
+  await assert.rejects(f.run('record.start', {}), { code: 'BAD_PARAMS' });
+  const contents = f.contents.get(10);
+  const script = contents.sent.find(([method]) => method === 'Page.addScriptToEvaluateOnNewDocument')[1];
+  assert.equal(script.worldName, 'ta_record');
+  new Function(script.source); // parses
+  assert.match(script.source, /window !== window\.top/);
+  await contents.cdp('Runtime.executionContextCreated', { context: { id: 7, name: 'ta_record', auxData: { frameId: 'main' } } });
+  const bound = item => contents.cdp('Runtime.bindingCalled', { name: '__taRecord', payload: JSON.stringify({ type: 'record.item', recording_id: started.recording_id, item }), executionContextId: 7 });
+  await bound({ seq: 1, at: 5, kind: 'click', url: 'https://example.com/a', source: 'user', target: { tag: 'a', selector: '#x' } });
+  await bound({ seq: 2, at: 6, kind: 'nav', url: 'https://example.com/a' });
+  await playRequest(contents);
+  await contents.cdp('Network.requestWillBeSent', { requestId: 'img', type: 'Image', request: { url: 'https://example.com/i.png', method: 'GET', headers: {} } });
+  f.host.pageAnswers.locate = () => ({ x: 4, y: 5, tag: 'button', name: 'Go' });
+  f.host.pageAnswers.inspect = () => ({ found: true, tag: 'a', role: 'link', name: 'Go', link_plain: true, href: 'https://example.com/go' });
+  await f.run('input.click', { target: { ref: 'e1' } });
+  contents.emit('did-navigate', {}, 'https://example.com/next');
+  const marked = await f.run('record.mark', { text: '  Checked   the list ' });
+  assert.equal(marked.text, 'Checked the list');
+  const stopped = await f.run('record.stop', { recording_id: started.recording_id });
+  assert.equal(stopped.recording_id, started.recording_id);
+  assert.equal(stopped.items, marked.seq);
+  const items = f.events.filter(([event]) => event === 'record.items').flatMap(([, data]) => data.items);
+  assert.deepEqual(items.map(item => `${item.kind}:${item.source || ''}`), ['click:user', 'request:', 'response:', 'click:agent', 'nav:', 'mark:agent']);
+  assert.deepEqual(items.map(item => item.seq), [1, 2, 3, 4, 5, 6]);
+  assert.ok(items.every(item => item.tab === 10 && item.tab_id === 10 && Number.isFinite(item.at) && item.url));
+  assert.equal(items[3].target.selector, '#go');
+  assert.deepEqual([items[4].from, items[4].to], ['https://example.com/a', 'https://example.com/next']);
+  assert.equal(JSON.stringify(items).includes('hunter2'), false);
+  assert.deepEqual(f.events.at(-1), ['record.stopped', { recording_id: started.recording_id, reason: 'stopped' }]);
+  await assert.rejects(f.run('record.stop', {}), { code: 'NOT_CAPTURING' });
+  assert.equal(contents.debugger.listenerCount('message'), 0);
+});
+
+test('downloads: tracked after an acting command, attributed, waited for once, and private to the session', async () => {
+  let time = 1000;
+  const item = (url, name) => {
+    const it = new EventEmitter();
+    let state = { received: 0, path: `/tmp/dl/${name}` };
+    Object.assign(it, { getURL: () => url, getFilename: () => name, getSavePath: () => state.path, getMimeType: () => 'text/plain', getReceivedBytes: () => state.received, getTotalBytes: () => 4, set: received => { state.received = received; } });
+    return it;
+  };
+  const contentsOf = url => ({ url, getURL: () => url, isDestroyed: () => false });
+  const shared = await loadShared();
+  const person = contentsOf('https://person.example/');
+  const agent = contentsOf('https://example.com/a');
+  const bridge = createDownloadsBridge({ now: () => time, siteOf: shared.siteOf, tabOfContents: contents => (contents === person ? { id: 1, owned: false } : contents === agent ? { id: 10, owned: true } : null) });
+  const A = { key: 'eng|1|a' };
+  const B = { key: 'eng|2|b' };
+  const handlers = bridge.handlers();
+  assert.equal(bridge.started(item('https://example.com/f', 'f.txt'), agent), null, 'no command explains it');
+  bridge.noteCommand(10, 'page.snapshot', A, agent.url);
+  assert.equal(bridge.started(item('https://example.com/f', 'f.txt'), agent), null, 'a read does not count');
+  bridge.noteCommand(10, 'input.click', A, agent.url);
+  assert.equal(bridge.started(item('https://person.example/f', 'mine.txt'), person), null, "the person's own download");
+  const first = item('https://example.com/f?x=1', 'f.txt');
+  const entry = bridge.started(first, agent);
+  assert.deepEqual(Object.keys(entry).sort(), ['bytes_received', 'bytes_total', 'danger', 'download_id', 'ended_at', 'error', 'filename', 'mime', 'path', 'session_key', 'started_at', 'state', 'tab_id', 'url']);
+  assert.deepEqual([entry.download_id, entry.tab_id, entry.session_key, entry.state, entry.path, entry.bytes_total], ['d_1', 10, A.key, 'in_progress', '/tmp/dl/f.txt', 4]);
+  assert.deepEqual((await handlers['downloads.list']({}, B)).downloads, []);
+  await assert.rejects(handlers['downloads.wait']({ download_id: 'd_1', timeout_ms: 0 }, B), { code: 'DOWNLOAD_NOT_FOUND' });
+  await assert.rejects(handlers['downloads.list']({ download_id: 'x' }, A), { code: 'BAD_PARAMS' });
+  assert.equal((await handlers['downloads.wait']({ timeout_ms: 0 }, A)).done, false);
+  const waiting = handlers['downloads.wait']({ tab_id: 10, timeout_ms: 5000 }, A);
+  first.set(4);
+  first.emit('done', {}, 'completed');
+  const done = await waiting;
+  assert.deepEqual([done.done, done.download.state, done.download.bytes_received, done.download.error], [true, 'complete', 4, null]);
+  time += 1;
+  await assert.rejects(handlers['downloads.wait']({ timeout_ms: 0 }, A), { code: 'TIMEOUT' }, 'a finished one is returned once');
+  const second = item('https://cdn.example.com/z.bin', 'z.bin');
+  assert.equal(bridge.started(second, null).tab_id, 10, 'with no tab of its own, by site');
+  second.emit('done', {}, 'interrupted');
+  assert.equal((await handlers['downloads.wait']({ timeout_ms: 0 }, A)).download.error, 'NETWORK_FAILED');
+  time += 11_000;
+  assert.equal(bridge.started(item('https://example.com/late', 'late'), agent), null, 'the command is too old');
+});
+
+test('open --record: the recording starts on a blank tab, then the page loads; window is only for a recording', async () => {
+  const f = await captureFixture();
+  await assert.rejects(f.run('tabs.open', { url: 'https://example.com/a', window: 'back' }), { code: 'BAD_PARAMS' });
+  await assert.rejects(f.run('tabs.open', { url: 'https://example.com/a', record: {}, window: 'side' }), { code: 'BAD_PARAMS' });
+  const opened = await f.run('tabs.open', { url: 'https://example.com/a', record: {}, window: 'back' });
+  assert.equal(opened.tab.recording_id, opened.recording_id);
+  assert.deepEqual(opened.window, { window_id: 1, focused: false, own: true });
+  assert.equal(opened.recorder.ready, false);
+  assert.deepEqual(f.host.log.filter(entry => entry[0] === 'open').at(-1), ['open', 'about:blank', false]);
+  assert.equal(f.host.log.filter(entry => entry[0] === 'navigate').at(-1)[2].url, 'https://example.com/a');
+  await f.run('record.stop', {});
+  const items = f.events.filter(([event]) => event === 'record.items').flatMap(([, data]) => data.items);
+  assert.deepEqual([items[0].kind, items[0].action, items[0].to], ['nav', 'open', 'https://example.com/a']);
+});
+
 // ---- Against a real T-Agent bridge server ----
 
 async function realServer() {
@@ -554,7 +727,7 @@ test('against the real bridge: the pairing file pairs as kind app, the socket co
     const other = await server.bridge.command('tabs.list', {}, { context: { task_id: 13, terminal_id: 'term-b' } });
     assert.equal(other.tabs.length, 0);
     assert.deepEqual((await server.bridge.command('tabs.list', {})).tabs, [], 'a command with no session lists none of the session tabs');
-    await assert.rejects(server.bridge.command('net.start', {}, { context }), error => error.code === 'NOT_SUPPORTED_BY_APP');
+    await assert.rejects(server.bridge.command('page.console', {}, { context }), error => error.code === 'NOT_SUPPORTED_BY_APP');
     await assert.rejects(server.bridge.command('page.snapshot', { tab_id: 1 }, { context }), error => error.code === 'TAB_NOT_ALLOWED');
     assert.deepEqual(await server.bridge.command('tabs.close', { tab_id: opened.tab.tab_id }, { context }), { closed: true });
 

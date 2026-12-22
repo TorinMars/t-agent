@@ -456,7 +456,7 @@ test('a real ad-hoc build of apps/browser passes codesign --verify and its own -
     if (fs.existsSync(asarTool)) {
       const asar = await import(require('node:url').pathToFileURL(path.join(asarTool, 'lib', 'asar.js')).href);
       const listing = asar.listPackage(path.join(app, 'Contents', 'Resources', 'app.asar')).map(entry => entry.replace(/\\/g, '/'));
-      for (const file of ['risk.js', 'site.js', 'redact.js', 'gate.js', 'package.json']) assert.ok(listing.includes(`/shared/${file}`), `shared/${file} is in the package`);
+      for (const file of ['risk.js', 'site.js', 'redact.js', 'gate.js', 'recorder-page.js', 'package.json']) assert.ok(listing.includes(`/shared/${file}`), `shared/${file} is in the package`);
     }
     const dest = await installApp({ app, installDir: path.join(dir, 'Applications'), log: () => {} });
     childProcess.execFileSync('codesign', ['--verify', '--deep', '--strict', dest]);

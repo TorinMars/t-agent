@@ -17,12 +17,14 @@ import Typography from '@mui/material/Typography';
 import { api, errorText, named, t } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { overlay } from './overlay.mjs';
+import PrototypeProperties from './PrototypeProperties.jsx';
+import { readSelection } from './prototype-properties.mjs';
 import TextField from './TextField.jsx';
 import { TOUCH } from './theme.mjs';
 import { tf } from './prototype-words.mjs';
 import {
   PREVIEW_DELAY_MS, applyCode, applyOperation, applyStyles, relativeOf, styleText, applyPlacement, applyScreen, changedRange, cleanValue, POSITIONS, describeElement, eidAtOffset, fromEditor, htmlOf, isDirty, markSource, rangeOf, rebase, saveBody, startDraft,
-  stepHistory, toEditor, tooLarge, applyMany, copyElements, describeSelection, normalizeSelection, toggleSelection, styleElements,
+  stepHistory, toEditor, tooLarge, applyLayer, applyMany, copyElements, describeSelection, normalizeSelection, toggleSelection, styleElements,
 } from './prototype-edit-model.mjs';
 
 // The edit mode of a prototype's viewer ("Editing in the page" in docs/design/prototype-editing.md). The truth is the draft of the screens' source held here
@@ -35,6 +37,8 @@ export function useProtoEdit({ id, ui, frameRef, screenId, onScreen, onSaved }) 
   const eid = eids.length ? eids[eids.length - 1] : 0;
   const clip = useRef([]); // what Copy keeps: the source of elements, in the page's memory
   const [computed, setComputed] = useState({});
+  const [report, setReport] = useState(() => ({ computed: {}, all: new Map() })); // what the screen computed of the selected elements
+  const [dragged, setDragged] = useState(null); // the styles a drag shows before it is written: the panel's fields follow
   const [typing, setTyping] = useState(false);
   const [saving, setSaving] = useState(false);
   const [conflict, setConflict] = useState(null); // { latest, result }: a save met a newer version
@@ -128,8 +132,10 @@ export function useProtoEdit({ id, ui, frameRef, screenId, onScreen, onSaved }) 
     live.current = { ...live.current, draft: null, placing: null };
     setPlacingState(null);
   }, []);
-  const start = useCallback(proto => {
-    setDraft(startDraft(proto)); setEids([]); clip.current = []; setComputed({}); setTyping(false); setModeState('visual'); setFileState('html'); setReveal(null); setEpoch(value => value + 1);
+  // `first`: the mode it opens in (a computer has no Visual: PrototypeLayers.jsx).
+  const start = useCallback((proto, first = 'visual') => {
+    live.current = { ...live.current, mode: first };
+    setDraft(startDraft(proto)); setEids([]); clip.current = []; setComputed({}); setTyping(false); setModeState(first); setFileState('html'); setReveal(null); setEpoch(value => value + 1);
     cursor.current = null;
     lastCursor.current = -1;
     live.current = { ...live.current, placing: null, free: false };
@@ -157,12 +163,14 @@ export function useProtoEdit({ id, ui, frameRef, screenId, onScreen, onSaved }) 
   const preview = useCallback(styles => {
     const now = live.current;
     if (!now.draft || !now.eid) return;
+    setDragged(Object.keys(styles).length ? styles : null);
     send({ type: 'tagent-proto-edit-apply', eid: now.eid, style: styleText(htmlOf(now.draft, now.screenId), now.eid, styles) });
   }, [send]);
   // The same for several: { eid: styles }, else every selected one as the source has it.
   const previewMany = useCallback((styles = null) => {
     const now = live.current;
     if (!now.draft) return;
+    setDragged(styles);
     const html = htmlOf(now.draft, now.screenId);
     for (const id_ of now.eids) send({ type: 'tagent-proto-edit-apply', eid: id_, style: styleText(html, id_, (styles && styles[id_]) || {}) });
   }, [send]);
@@ -170,6 +178,7 @@ export function useProtoEdit({ id, ui, frameRef, screenId, onScreen, onSaved }) 
   const operateMany = useCallback(action => {
     const now = live.current;
     if (!now.draft) return false;
+    setDragged(null);
     const result = applyMany(now.draft, now.screenId, now.eids, action);
     if (!result.changed) return false;
     setDraft(result.draft);
@@ -200,6 +209,7 @@ export function useProtoEdit({ id, ui, frameRef, screenId, onScreen, onSaved }) 
   const restyle = useCallback((styles, join) => {
     const now = live.current;
     if (!now.draft || !now.eid) return;
+    setDragged(null);
     const result = applyStyles(now.draft, now.screenId, now.eid, styles, join);
     if (!result.changed) { preview({}); return; }
     setDraft(result.draft);
@@ -240,21 +250,33 @@ export function useProtoEdit({ id, ui, frameRef, screenId, onScreen, onSaved }) 
 
   const lastScreen = useRef(screenId);
   // A change of the design canvas: the css first (a component brings the kit), then the screen is drawn again with the placed element selected.
+  const drawn = useCallback(result => {
+    const now = live.current;
+    const html = htmlOf(result.draft, now.screenId);
+    const list = result.eids || (result.eid ? [result.eid] : []);
+    const primary = list.length ? list[list.length - 1] : 0;
+    live.current = { ...now, draft: result.draft, eid: primary, eids: list, typing: false };
+    setDraft(result.draft);
+    setEids(list);
+    setTyping(false);
+    if (result.draft.css !== shownRef.current.css) send({ type: 'tagent-proto-edit-css', css: result.draft.css });
+    send({ type: 'tagent-proto-edit-render', html: markSource(html), eid: primary, eids: list });
+    shownRef.current = { screenId: now.screenId, html, css: result.draft.css, eid: primary };
+    return true;
+  }, [send]);
   const placement = useCallback(action => {
     const now = live.current;
     if (!now.draft) return false;
     const result = applyPlacement(now.draft, now.screenId, action);
-    if (!result.changed) return false;
-    const html = htmlOf(result.draft, now.screenId);
-    live.current = { ...now, draft: result.draft, eid: result.eid, eids: result.eid ? [result.eid] : [], typing: false };
-    setDraft(result.draft);
-    setEids(result.eid ? [result.eid] : []);
-    setTyping(false);
-    if (result.draft.css !== shownRef.current.css) send({ type: 'tagent-proto-edit-css', css: result.draft.css });
-    send({ type: 'tagent-proto-edit-render', html: markSource(html), eid: result.eid });
-    shownRef.current = { screenId: now.screenId, html, css: result.draft.css, eid: result.eid };
-    return true;
-  }, [send]);
+    return result.changed && drawn(result);
+  }, [drawn]);
+  // A change of the layers panel (names, marks, group, ungroup, a dragged row).
+  const layer = useCallback(action => {
+    const now = live.current;
+    if (!now.draft) return false;
+    const result = applyLayer(now.draft, now.screenId, now.eids, action);
+    return result.changed && drawn(result);
+  }, [drawn]);
   // Add, rename, delete, reorder screens and set the start one. A screen that is shown anew is drawn from the draft when its frame loads.
   const screens = useCallback(action => {
     const now = live.current;
@@ -368,6 +390,7 @@ export function useProtoEdit({ id, ui, frameRef, screenId, onScreen, onSaved }) 
       const at = data.at;
       if (at && now.mode === 'design' && now.placing && !now.placing.drag && Number.isFinite(at.x) && Number.isFinite(at.y)) send({ type: 'tagent-proto-edit-hit', x: at.x, y: at.y, free: now.free, drop: true });
       setComputed(Object.fromEntries(Object.entries(values).filter(([, value]) => typeof value === 'string').map(([name, value]) => [name, value.slice(0, 80)])));
+      setReport(readSelection(data));
     } else if (data.type === 'tagent-proto-edit-drop-at' || data.type === 'tagent-proto-edit-move') {
       // Where the screen says something lands. It only names an element, a side and a point; anything else is ignored.
       if (now.mode !== 'design') return;
@@ -396,8 +419,10 @@ export function useProtoEdit({ id, ui, frameRef, screenId, onScreen, onSaved }) 
       if (data.key === 'undo' || data.key === 'redo') history(data.key);
       else if (data.key === 'escape') { if (now.placing) setPlacing(null); else select(0); }
       else if (data.key === 'delete') operate({ op: 'remove' });
+      else if (now.mode === 'design' && now.eid && data.key === 'ungroup' && now.eids.length === 1) layer({ op: 'ungroup', eids: now.eids });
+      else if (now.mode === 'design' && now.eid && (data.key === 'group' || data.key === 'stack')) layer({ op: data.key, eids: now.eids });
     }
-  }, [operate, history, select, show, placement, setPlacing, send, hold, pickMany, operateMany]);
+  }, [operate, history, select, show, placement, setPlacing, send, layer, hold, pickMany, operateMany]);
 
   // Undo, redo and Delete on a computer's keyboard while the focus is on the page (the screen relays its own).
   useEffect(() => {
@@ -501,13 +526,14 @@ export function useProtoEdit({ id, ui, frameRef, screenId, onScreen, onSaved }) 
   }, []);
 
   return {
-    now, choose, pickMany, operateMany, previewMany, copy, cut, paste, clipped, eids, editing, draft, dirty, eid, about, computed, typing, saving, epoch, mode, file, reveal, over, start, leave, stop, select, operate, history, handle, loaded, save, conflictDialog, send,
-    setMode, setFile, code, preview, restyle, step, cursorAt, reload, built: setBuilt, placing, setPlacing, free, setFree, placement, screens,
+    now, choose, pickMany, operateMany, previewMany, copy, cut, paste, clipped, eids, editing, draft, dirty, eid, about, computed, report, dragged, typing, saving, epoch, mode, file, reveal, over, start, leave, stop, select, operate, history, handle, loaded, save, conflictDialog, send,
+    setMode, setFile, code, preview, restyle, step, cursorAt, reload, built: setBuilt, placing, setPlacing, free, setFree, placement, screens, layer,
   };
 }
 
 // The app bar of the edit mode (it takes the place of the viewer's).
-export function EditBar({ edit, title, phone, deviceControls, canvasButton = null }) {
+// `computer`: the wide layout with a mouse, where Design is Visual and Design in one (PrototypeLayers.jsx); `layersButton` shows and hides its left panel.
+export function EditBar({ edit, title, phone, deviceControls, canvasButton = null, computer = false, layersButton = null }) {
   return (
     <AppBar position="static" color="inherit" elevation={0} sx={{ backgroundImage: overlay(1), borderBottom: 1, borderColor: 'divider', flex: '0 0 auto' }}>
       <Toolbar id="h5-proto-edit-bar" sx={{ gap: 0.5, minHeight: phone ? 56 : 48, [TOUCH]: { minHeight: 56 }, px: { xs: 1, sm: 2 } }}>
@@ -521,11 +547,12 @@ export function EditBar({ edit, title, phone, deviceControls, canvasButton = nul
         {phone ? null : (
           <>
             <ToggleButtonGroup id="h5-proto-edit-mode" exclusive size="small" value={edit.mode} aria-label={t('Edit mode')} onChange={(event, value) => { if (value) edit.setMode(value); }} sx={{ mr: 0.5 }}>
-              <ToggleButton id="h5-proto-mode-visual" value="visual" sx={{ px: 1.5, textTransform: 'none', [TOUCH]: { minHeight: 44 } }}>{t('Visual')}</ToggleButton>
+              {computer ? null : <ToggleButton id="h5-proto-mode-visual" value="visual" sx={{ px: 1.5, textTransform: 'none', [TOUCH]: { minHeight: 44 } }}>{t('Visual')}</ToggleButton>}
               <ToggleButton id="h5-proto-mode-design" value="design" sx={{ px: 1.5, textTransform: 'none', [TOUCH]: { minHeight: 44 } }}>{t('Design')}</ToggleButton>
               <ToggleButton id="h5-proto-mode-code" value="code" sx={{ px: 1.5, textTransform: 'none', [TOUCH]: { minHeight: 44 } }}>{t('Code')}</ToggleButton>
             </ToggleButtonGroup>
             {edit.mode !== 'code' ? deviceControls : null}
+            {layersButton}
             {canvasButton}
           </>
         )}
@@ -609,6 +636,8 @@ export function EditPanel({ edit, screenName, sheet = false, onClose = null }) {
   const about = edit.about;
   const computed = edit.computed;
   const align = about ? about.style['text-align'] || '' : '';
+  // The properties panel is for a computer with a mouse; the phone's sheet keeps its short list of fields.
+  const full = !sheet && document.documentElement.dataset.input !== 'touch';
   return (
     <Box className="h5-proto-editor" sx={{ display: 'flex', flexDirection: 'column', minHeight: 0, flex: '1 1 auto' }}>
       <Box data-sheet-grip={sheet ? '' : undefined} sx={{ display: 'flex', alignItems: 'center', px: 2, pt: 1.5, pb: 0.5, flex: '0 0 auto' }}>
@@ -620,6 +649,13 @@ export function EditPanel({ edit, screenName, sheet = false, onClose = null }) {
       </Box>
       {!about ? (
         <Typography id="h5-proto-el-none" variant="body2" color="text.secondary" sx={{ p: 3, textAlign: 'center' }}>{t('Tap an element on the screen to select it. Tap it again to type in it.')}</Typography>
+      ) : full ? (
+        <>
+          <Box sx={{ flex: '0 0 auto', px: 2, pb: 0.5 }}><ElementActions edit={edit} /></Box>
+          <Box key={`${edit.eids.join()}:${about.tag}`} sx={{ flex: '1 1 auto', overflowY: 'auto', minHeight: 0, px: 2, pb: 2 }}>
+            <PrototypeProperties edit={edit} content={<Box sx={{ pt: 1 }}><TextContent edit={edit} /></Box>} />
+          </Box>
+        </>
       ) : (
         <Box key={`${edit.eids.join()}:${about.tag}`} sx={{ flex: '1 1 auto', overflowY: 'auto', minHeight: 0, px: 2, pb: 'max(16px, env(safe-area-inset-bottom))', display: 'flex', flexDirection: 'column', gap: 2 }}>
           {sheet ? null : <ElementActions edit={edit} />}

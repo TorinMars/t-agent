@@ -6,6 +6,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
+const { parseTaskArg } = require('../lib/map-task-link');
 
 const TEXT_LIMIT = 8 * 1024 * 1024; // bytes of an input file; the server's limit for a whole map is the same
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{3}[0-9a-f]-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -41,11 +42,13 @@ Maps
 Topics
   topic add <map> <parent> <text...>
     --note N  --link URL   prints the new id
+    --task ID|INSTANCE:ID  link a T-Attention task
     --before T | --after T a sibling of the new
                            topic (id or text)
   topic edit <map> <topic>
     --text T  --note N  --link URL
-                         empty note or link
+    --task ID|INSTANCE:ID
+                         empty note, link or task
                          removes it; new root
                          text renames a map
                          whose title was the
@@ -138,7 +141,8 @@ function renderTree(doc, { depth = Infinity } = {}) {
     const pad = '  '.repeat(level);
     const link = typeof node.hyperLink === 'string' && node.hyperLink ? ` ${node.hyperLink}` : '';
     const hidden = level >= depth && (node.children || []).length ? ` (+${(node.children || []).reduce((sum, child) => sum + countTopics(child), 0)} below)` : '';
-    lines.push(`${pad}- ${oneLine(node.topic)}  [${node.id}]${isRoot ? ' (root)' : ''}${link}${hidden}`);
+    const task = node.task && node.task.id ? ` task:${node.task.id}` : '';
+    lines.push(`${pad}- ${oneLine(node.topic)}  [${node.id}]${isRoot ? ' (root)' : ''}${link}${task}${hidden}`);
     if (node.note) for (const line of String(node.note).split(/\r\n|\r|\n/)) lines.push(line.trim() ? `${pad}  > ${line.trim()}` : `${pad}  >`);
     if (level < depth) (node.children || []).forEach(child => walk(child, level + 1, false));
   };
@@ -255,7 +259,7 @@ function createMindmapGroup({ parseArgs, callJson, usage, EXIT, CliError, humanS
       const result = change(doc, record, mods);
       const data = storable(mods, doc);
       try {
-        const saved = await callJson(relay, 'PUT', `/mindmaps/${encodeURIComponent(id)}`, { body: { revision: record.revision, data } });
+        const saved = await callJson(relay, 'PUT', `/mindmaps/${encodeURIComponent(id)}`, { body: { revision: record.revision, data, features: ['task'] } });
         return { result, saved, record };
       } catch (error) {
         const clash = error instanceof CliError && error.body && error.body.error === 'MINDMAP_CONFLICT';
@@ -344,7 +348,8 @@ function createMindmapGroup({ parseArgs, callJson, usage, EXIT, CliError, humanS
           let raw;
           try { raw = JSON.parse(text); } catch { throw usage('The JSON file is not valid JSON'); }
           const source = raw && typeof raw === 'object' && raw.data && typeof raw.data === 'object' && raw.data.nodeData ? raw.data : raw;
-          data = docs.plainDoc(docs.sanitizeDoc(source));
+          const read = docs.sanitizeDoc(source);
+          data = docs.plainDoc({ ...read, nodeData: docs.withoutTaskLinks(read.nodeData) }); // an imported topic is a copy: no task link
         } else data = docs.plainDoc(formats.docFromNodes(formats.parseOutline(text).nodes, title));
       }
     } catch (error) {
@@ -444,9 +449,25 @@ function createMindmapGroup({ parseArgs, callJson, usage, EXIT, CliError, humanS
     return text;
   };
 
+  // `--task`: the server names the task's engine (a bare id is one of this machine's tasks, the main engine's when there is one).
+  async function namedTask(relay, value) {
+    if (!parseTaskArg(value)) throw usage('--task must be <id> or <instance>:<id>');
+    return callJson(relay, 'GET', '/mindmap-task', { query: { ref: String(value).trim() } });
+  }
+  // The way back on the task, best effort: the topic is written already, so a failure is a warning and the command still succeeds.
+  async function linkBack(ctx, relay, op, task, map, topic, title) {
+    try {
+      const found = await callJson(relay, 'GET', '/mindmap-task', { query: { ref: `${task.instance}:${task.id}` } });
+      await callJson(relay, 'POST', '/mindmap-task', { body: { op, task: { instance: task.instance, id: task.id }, map: { instance: found.map_instance, map, topic, title } } });
+    } catch (error) {
+      const what = op === 'link' ? 'was not given its way back to the topic' : 'still has its way back to the topic';
+      ctx.stderr.write(`Warning: task ${task.id} ${what} (${error.message})\n`);
+    }
+  }
+
   async function topicAdd(ctx, argv) {
-    const { flags, positional } = parseArgs(argv, { values: ['note', 'link', 'before', 'after'] });
-    if (positional.length < 3) throw usage('Usage: tcli mindmap topic add <map> <parent> <text...> [--note N] [--link URL] [--before T|--after T] [--json]');
+    const { flags, positional } = parseArgs(argv, { values: ['note', 'link', 'task', 'before', 'after'] });
+    if (positional.length < 3) throw usage('Usage: tcli mindmap topic add <map> <parent> <text...> [--note N] [--link URL] [--task ID] [--before T|--after T] [--json]');
     const text = positional.slice(2).join(' ').trim();
     if (!text) throw usage('The topic text is empty');
     const link = flags.link ? cleanLink(flags.link) : '';
@@ -454,31 +475,44 @@ function createMindmapGroup({ parseArgs, callJson, usage, EXIT, CliError, humanS
     const relay = ctx.relay();
     const { id } = await resolveMap(relay, positional[0]);
     const mods = await modules();
+    const named = flags.task === undefined || flags.task === '' ? null : await namedTask(relay, flags.task);
+    const task = named ? { instance: named.instance, id: named.id } : null;
     const topicId = mods.doc.newId(); // made once: a repeat after a conflict adds the same topic
-    const { saved } = await edit(relay, id, doc => {
+    const { saved, record } = await edit(relay, id, doc => {
       const parent = find(entriesOf(doc), positional[1], { label: 'parent topic' });
       const at = placeAmong(parent, flags, 'the new topic');
-      insertChild(doc, parent.node, at, { id: topicId, topic: text, ...(note ? { note } : {}), ...(link ? { hyperLink: link } : {}), children: [] });
+      insertChild(doc, parent.node, at, { id: topicId, topic: text, ...(note ? { note } : {}), ...(link ? { hyperLink: link } : {}), ...(task ? { task } : {}), children: [] });
     });
+    if (task) await linkBack(ctx, relay, 'link', task, id, topicId, record.title);
     return done(ctx, flags, { map: id, id: topicId, revision: saved.revision }, topicId);
   }
 
   async function topicEdit(ctx, argv) {
-    const { flags, positional } = parseArgs(argv, { values: ['text', 'note', 'link'] });
-    if (positional.length !== 2) throw usage('Usage: tcli mindmap topic edit <map> <topic> [--text T] [--note N] [--link URL] [--json]');
-    if (flags.text === undefined && flags.note === undefined && flags.link === undefined) throw usage('Give --text, --note or --link (an empty --note or --link removes it)');
+    const { flags, positional } = parseArgs(argv, { values: ['text', 'note', 'link', 'task'] });
+    if (positional.length !== 2) throw usage('Usage: tcli mindmap topic edit <map> <topic> [--text T] [--note N] [--link URL] [--task ID] [--json]');
+    if (flags.text === undefined && flags.note === undefined && flags.link === undefined && flags.task === undefined) throw usage('Give --text, --note, --link or --task (an empty --note, --link or --task removes it)');
     const text = flags.text === undefined ? undefined : String(flags.text).trim();
     if (text === '') throw usage('--text cannot be empty');
     const link = flags.link === undefined || flags.link === '' ? flags.link : cleanLink(flags.link);
     const relay = ctx.relay();
     const { id } = await resolveMap(relay, positional[0]);
-    const { saved, result } = await edit(relay, id, doc => {
+    const named = flags.task === undefined || flags.task === '' ? null : await namedTask(relay, flags.task);
+    const task = named ? { instance: named.instance, id: named.id } : null;
+    let previous = null;
+    const { saved, result, record } = await edit(relay, id, doc => {
       const entry = find(entriesOf(doc), positional[1]);
+      previous = entry.node.task || null;
+      if (flags.task !== undefined) { if (task) entry.node.task = task; else delete entry.node.task; }
       if (text !== undefined) entry.node.topic = text;
       if (flags.note !== undefined) { if (flags.note === '') delete entry.node.note; else entry.node.note = flags.note; }
       if (link !== undefined) { if (link === '') delete entry.node.hyperLink; else entry.node.hyperLink = link; }
       return entry.node.id;
     });
+    if (flags.task !== undefined) {
+      const same = previous && task && previous.instance === task.instance && previous.id === task.id;
+      if (previous && !same) await linkBack(ctx, relay, 'unlink', previous, id, result, record.title);
+      if (task) await linkBack(ctx, relay, 'link', task, id, result, record.title);
+    }
     return done(ctx, flags, { map: id, id: result, revision: saved.revision }, `Edited [${result}]`);
   }
 

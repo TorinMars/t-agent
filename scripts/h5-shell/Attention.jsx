@@ -29,6 +29,7 @@ import { PANEL_CONTENT_WIDTH, TopLayer } from './TopLayer.jsx';
 import { AttentionGuide } from './AttentionGuide.jsx';
 import { DRAG_SX, useListDrag } from './list-drag.jsx';
 import { useListMotion } from './list-motion.mjs';
+import mapTaskLink from '../../lib/map-task-link.js';
 import {
   MAX_INDENT, PRIORITY_LABELS, STATUS_LABELS, buildTree, collapseId, contextOf, engineOf, groupItems, groupOf, hasTree, homeDetail, homeGroups,
   isShownSession, keyOf, moveLocal, overdue, parseKey, readCollapsed, safeLink, sessionOf, shortTime, statusOfGroup, statusesOfGroup,
@@ -101,6 +102,18 @@ function RowLink({ item }) {
       className="h5-attention-row-link" component="a" href={link.url} {...named(label)} {...(link.external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
       onClick={event => event.stopPropagation()} sx={{ flex: '0 0 auto', mt: 0.25, color: 'primary.light', WebkitTouchCallout: 'default' }}
     ><Icon name="link" size={18} /></IconButton>
+  );
+}
+
+// The mind map button of a row (a task linked to a topic, `meta.mindmap`; docs/design/mind-map-task-links.md): it opens the map at that topic. It
+// follows the row link's rule, a button of its own that never opens the edit view or starts a drag; a row that already has both the link and Details has
+// no room for it, and its edit view has the way.
+function RowMap({ ui, target }) {
+  return (
+    <IconButton
+      className="h5-attention-row-map" {...named(t('View in mind map'))} onClick={event => { event.stopPropagation(); void ui.actions.openMindmap(target); }}
+      sx={{ flex: '0 0 auto', mt: 0.25, color: 'primary.light' }}
+    ><Icon name="mindmap" size={18} /></IconButton>
   );
 }
 
@@ -191,6 +204,7 @@ function Row({ item, node, ui, onOpen, fields, fold, act, busy, hold, tag, secti
   const pending = Array.isArray(item.pending) && item.pending.length > 0;
   const dropped = Array.isArray(item.dropped) && item.dropped.length > 0;
   const linked = Boolean(safeLink(item.link_url));
+  const mapTarget = linked && session ? null : mapTaskLink.cleanMapRef(item.meta && item.meta.mindmap);
   return (
     <Box
       className="h5-attention-row" data-id={item.id} data-key={keyOf(item)} data-engine={engineOf(item)} data-status={item.status} data-depth={node ? node.depth : 0} {...(hold || {})}
@@ -204,7 +218,7 @@ function Row({ item, node, ui, onOpen, fields, fold, act, busy, hold, tag, secti
         <ListItemButton
           className="h5-attention-open" data-session={session ? 'true' : undefined} aria-current={shown ? 'true' : undefined}
           aria-label={session ? `${item.title}, ${t(`open session ${sessionName(session)}`)}` : undefined}
-          onClick={() => (session ? onJump(item, session) : onOpen(keyOf(item)))} sx={{ flex: '0 0 auto', minWidth: 0, display: 'block', py: 1, pl: 0.5, pr: fold || linked || session ? 0.5 : 2 }}
+          onClick={() => (session ? onJump(item, session) : onOpen(keyOf(item)))} sx={{ flex: '0 0 auto', minWidth: 0, display: 'block', py: 1, pl: 0.5, pr: fold || linked || session || mapTarget ? 0.5 : 2 }}
         >
           {node && node.parent ? (
             <Box className="h5-attention-parent-hint" sx={{ typography: 'caption', color: 'text.secondary', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -258,6 +272,7 @@ function Row({ item, node, ui, onOpen, fields, fold, act, busy, hold, tag, secti
         >{t('Later')}</Button>
       ) : null}
       {linked ? <RowLink item={item} /> : null}
+      {mapTarget ? <RowMap ui={ui} target={mapTarget} /> : null}
       {session ? <DetailsButton onClick={() => onOpen(keyOf(item))} /> : null}
       {fold}
     </Box>
@@ -468,7 +483,7 @@ function attentionDrag(moveRef) {
     floatClass: 'h5-task-float h5-attention-float',
     clamp: false,
     hold: true,
-    ignore: '.h5-attention-check, .h5-attention-fold, .h5-attention-action, .h5-attention-row-link, .h5-attention-details',
+    ignore: '.h5-attention-check, .h5-attention-fold, .h5-attention-action, .h5-attention-row-link, .h5-attention-row-map, .h5-attention-details',
     focus: () => null,
     dragging: null,
     tap: null, // a tap is the row's own click: it opens the edit view

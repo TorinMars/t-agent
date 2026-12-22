@@ -6,6 +6,9 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 if (window.location.protocol === 'tagent-browser:' && window === window.top) {
+  // The language of the Settings page, stored where i18n.js reads it before the page's scripts run (language-host.js).
+  const applyLanguage = lang => { try { window.localStorage.setItem('ta-lang', lang === 'zh' ? 'zh' : 'en'); } catch { /* storage blocked: English */ } };
+  applyLanguage(ipcRenderer.sendSync('i18n:language'));
   const DATA_EVENT_CHANNEL = 'data:event';
   const DATA_EVENT_NAMES = ['downloads', 'history', 'bookmarks', 'settings'];
   const ids = value => (Number.isInteger(value) ? value : -1);
@@ -33,8 +36,33 @@ if (window.location.protocol === 'tagent-browser:' && window === window.top) {
     },
   });
 
-  contextBridge.exposeInMainWorld('tagentBrowser', Object.freeze({
+  // The Site settings page gets its own group and no other page does; the main process checks the address of every request.
+  const siteSettings = window.location.hostname !== 'site-settings' ? undefined : Object.freeze({
+    list: () => ipcRenderer.invoke('site:list'),
+    set: (origin, kind, value) => ipcRenderer.invoke('site:set', text(origin), text(kind), text(value)),
+    remove: origin => ipcRenderer.invoke('site:remove', text(origin)),
+    reset: () => ipcRenderer.invoke('site:reset'),
+  });
+  // Clearing browsing data, for the History page only.
+  const clearing = window.location.hostname !== 'history' ? undefined : options => ipcRenderer.invoke('data:clear', {
+    range: text(options && options.range), history: Boolean(options && options.history), cookies: Boolean(options && options.cookies),
+    cache: Boolean(options && options.cache), downloads: Boolean(options && options.downloads),
+  });
+
+  // The New Tab page gets its own small group and nothing else: none of the data groups.
+  if (window.location.hostname === 'newtab') {
+    contextBridge.exposeInMainWorld('tagentBrowser', Object.freeze({
+      newtab: Object.freeze({
+        state: () => ipcRenderer.invoke('newtab:state'),
+        remove: host => ipcRenderer.invoke('newtab:remove', text(host)),
+        suggest: query => ipcRenderer.invoke('newtab:suggest', text(query)),
+        go: query => ipcRenderer.invoke('newtab:go', text(query)),
+      }),
+    }));
+  } else contextBridge.exposeInMainWorld('tagentBrowser', Object.freeze({
     ...(extensions ? { extensions } : {}),
+    ...(siteSettings ? { siteSettings } : {}),
+    ...(clearing ? { clearData: clearing } : {}),
     bookmarks: Object.freeze({
       tree: () => ipcRenderer.invoke('bookmarks:tree'),
       bar: () => ipcRenderer.invoke('bookmarks:bar'),
@@ -68,6 +96,7 @@ if (window.location.protocol === 'tagent-browser:' && window === window.top) {
       cancel: id => ipcRenderer.invoke('downloads:cancel', text(id)),
       retry: id => ipcRenderer.invoke('downloads:retry', text(id)),
       show: id => ipcRenderer.invoke('downloads:show', text(id)),
+      open: id => ipcRenderer.invoke('downloads:open', text(id)),
       remove: id => ipcRenderer.invoke('downloads:remove', text(id)),
       clearFinished: () => ipcRenderer.invoke('downloads:clear-finished'),
     }),
@@ -76,6 +105,11 @@ if (window.location.protocol === 'tagent-browser:' && window === window.top) {
       setSearch: choice => ipcRenderer.invoke('settings:set-search', {
         engine: text(choice && choice.engine), customUrl: typeof (choice && choice.customUrl) === 'string' ? choice.customUrl : undefined,
       }),
+      set: (name, value) => ipcRenderer.invoke('settings:set', text(name), typeof value === 'boolean' || typeof value === 'number' ? value : text(value)),
+      chooseFolder: () => ipcRenderer.invoke('settings:choose-folder'),
+      resetFolder: () => ipcRenderer.invoke('settings:reset-folder'),
+      makeDefault: () => ipcRenderer.invoke('settings:make-default'),
+      openPairing: () => ipcRenderer.invoke('settings:open-pairing'),
     }),
     data: Object.freeze({
       on(name, callback) {

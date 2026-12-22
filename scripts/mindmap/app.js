@@ -5,11 +5,13 @@ import { shortName, tagColor } from '../h5-shell/task-order.mjs';
 import { localGet, localSet } from '../h5-shell/local-keys.mjs';
 import { createEditor } from './editor.js';
 import { createSaver } from './saver.mjs';
-import { blankDoc, countTopics, sanitizeDoc, DocError } from './doc.mjs';
+import { blankDoc, countTopics, sanitizeDoc, withoutTaskLinks, DocError } from './doc.mjs';
+import { REASON_MAX, clipTaskTitle, filterTasks, saveBody, statusText } from './task-badge.mjs';
+import { topicLabel } from './topic-menu.mjs';
 import { buildXmind, describeLost, XmindError, XMIND_LIMITS } from './xmind.mjs';
 import { FormatError, docFromNodes, firstRootTitle, importFile, parseOutline, toFreeMind, toMarkdown, toOpml, toOutlineText } from './formats.mjs';
 import { PasteError, topicsFromClipboard } from './clipboard.mjs';
-import { joinNote, loadMarked, noteRenderer, noteText, renderBlock, splitNote } from './note.mjs';
+import { createNotePanel } from './note-panel.js';
 import { LAST_KEY, VIEWS_KEY, formatLast, parseLast, parseViews, rememberView, resolveLast, viewOf } from './view-memory.mjs';
 import mapTitle from '../../lib/mindmap-title.js';
 
@@ -48,6 +50,7 @@ const SHORTCUTS = [
   ['F2 / Space', 'Edit topic'], ['Delete', 'Delete topic'], ['Arrows', 'Move selection'], ['Drag on empty space', 'Select topics'], ['Scroll / Space+drag / Right-drag', 'Move the map'], ['Right-click / Long press', 'Topic menu'], ['Mod+/', 'Collapse or expand'],
   ['Mod+Z', 'Undo'], ['Mod+Shift+Z / Mod+Y', 'Redo'], ['Mod+C / X / V', 'Copy, cut, paste topics'],
   ['Mod+= / Mod+-', 'Zoom in / out'], ['Mod+0', 'Actual size'], ['Mod+9', 'Fit map'], ['F3', 'Label'], ['F4', 'Note'], ['Alt+Up / Down', 'Move topic'],
+  ['Mod+B / I / E', 'In a note: bold, italic, code'], ['Mod+Shift+X', 'In a note: strikethrough'], ['Mod+K', 'In a note: link'], ['Tab / Shift+Tab', 'In a note: indent or outdent'], ['Mod+Enter / Esc', 'In a note: end the block'],
 ];
 
 class ApiError extends Error {
@@ -200,7 +203,7 @@ function download(content, name, type = 'application/vnd.xmind.workbook') {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 
-export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}, sources: given }) {
+export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}, sources: given, tasks = null, open: openTarget = null }) {
   let disposed = false;
   let screen = 'list';
   let current = null; // { id, src, title, editor, saver, ... } the open map and the service it is on
@@ -219,7 +222,9 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
   let createOn = null; // "Create on": the service chosen in this view; null: the one chosen last time (CREATE_ON_KEY), else the first
   let importTarget = null;
   let dialog = null; // the open dialog: { close }
-  const say = (text, kind) => notify(text, kind);
+  let notes = null; // the note panel, made with the view
+  // `options`: the notice's own, such as `action: { label, run }` (`ui.notify`).
+  const say = (text, kind, options) => (options ? notify(text, kind, options) : notify(text, kind));
   root.replaceChildren();
   root.classList.add('mm');
   root.setAttribute('role', 'dialog');
@@ -230,6 +235,8 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
   function pushLayers() {
     const layers = [closeAll];
     if (screen === 'editor') layers.push(() => { void leaveEditor(); });
+    const noteLayer = notes && screen === 'editor' ? notes.layer() : null;
+    if (noteLayer) layers.push(noteLayer);
     if (dialog) layers.push(dialog.close);
     onLayers(layers);
   }
@@ -237,7 +244,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
 
   // ── Dialogs (inside the view, so the terminal and its keys stay out of it) ──
   // `menu`: an element to drop a menu from (an MD2 menu under it), or 'sheet' (a bottom sheet, on touch); the content is then a list of items.
-  function openDialog(titleText, content, buttons, { onDismiss, beforeKey, menu = null } = {}) {
+  function openDialog(titleText, content, buttons, { onDismiss, onClosed, beforeKey, menu = null } = {}) {
     if (dialog) dialog.close();
     const opener = document.activeElement;
     const sheet = menu === 'sheet';
@@ -249,6 +256,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
       wrap.remove();
       document.removeEventListener('keydown', onKey, true);
       pushLayers();
+      if (onClosed) onClosed();
       if (current && current.editor && screen === 'editor') current.editor.focus();
       else if (opener && opener.focus && opener.isConnected) opener.focus();
     };
@@ -310,8 +318,10 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
       if (entry.header) return el('div', { class: 'mm-menu-header', role: 'presentation', text: tr(entry.header) });
       if (entry.divider) return el('div', { class: 'mm-menu-divider', role: 'separator' });
       if (entry.caption) return el('p', { class: 'mm-menu-caption', text: tr(entry.caption) });
-      return el('button', { type: 'button', class: 'mm-menu-item mm-menu-item2', role: 'menuitem', id: entry.id, disabled: Boolean(entry.disabled), onClick: () => { handle.close(); entry.run(); } },
-        el('span', { class: 'mm-menu-label', text: tr(entry.label) }), entry.hint ? el('span', { class: 'mm-menu-hint', text: tr(entry.hint) }) : null);
+      // `raw`: the words are the person's own (a task's title) or already translated.
+      const words = text => (entry.raw ? text : tr(text));
+      return el('button', { type: 'button', class: 'mm-menu-item mm-menu-item2', role: 'menuitem', id: entry.id, disabled: Boolean(entry.disabled), translate: entry.raw ? 'no' : false, onClick: () => { handle.close(); entry.run(); } },
+        el('span', { class: 'mm-menu-label', text: words(entry.label) }), entry.hint ? el('span', { class: 'mm-menu-hint', text: words(entry.hint) }) : null);
     }));
     handle = openDialog(titleText, list, [], { menu: sheet ? 'sheet' : anchor });
     return handle;
@@ -576,7 +586,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
       const title = value.trim();
       if (!title || title === map.title) return;
       try {
-        await call('PUT', `${src.base}/${encodeURIComponent(map.id)}`, { revision: map.revision, title });
+        await call('PUT', `${src.base}/${encodeURIComponent(map.id)}`, saveBody({ revision: map.revision, title }));
         await loadSource(src);
       } catch (error) {
         say(error.code === 'MINDMAP_CONFLICT' ? tr('This map was changed elsewhere. The list was reloaded.') : messageFor(error, src), 'error');
@@ -613,7 +623,8 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
   }
   // A new map on `src` with `doc`, opened at once. `lost`: what the source had that the map cannot keep, said in the message.
   async function createFromDoc(src, title, doc, lost) {
-    const created = await call('POST', src.base, { title: title || clipTitle(doc.nodeData.topic) || tr('Imported map'), data: doc });
+    const data = { ...doc, nodeData: withoutTaskLinks(doc.nodeData) }; // an import is a copy: no task links
+    const created = await call('POST', src.base, { title: title || clipTitle(doc.nodeData.topic) || tr('Imported map'), data });
     noteCreated(src);
     addCreated(src, created);
     const dropped = lost ? describeLost(lost, tr) : [];
@@ -714,6 +725,8 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
       titleField, statusNode, exportButton, moreButton),
     newerBar, canvas, bar);
   root.append(listView, editorView);
+  // The note panel of the open map (note-panel.js): it puts the canvas and itself side by side.
+  notes = createNotePanel({ root, editorView, canvas, newerBar, el, tr, say, copyText, openDialog, pushLayers, current: () => current, editing: () => screen === 'editor', dialog: () => dialog });
 
   // What is shown: the list or the editor.
   function layout() {
@@ -808,10 +821,10 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     pushLayers();
     canvas.replaceChildren();
     // `root`: the root topic's text as last seen, for the rule that the title follows the root topic while the two are the same.
-    const state = { id: map.id, src: { key: src.key, label: src.label, local: src.local, base: src.base }, title: map.title || '', root: doc.nodeData.topic, editor: null, saver: null, leaving: false };
+    const state = { id: map.id, src: { key: src.key, label: src.label, local: src.local, base: src.base, instanceId: src.instanceId || null }, title: map.title || '', root: doc.nodeData.topic, editor: null, saver: null, leaving: false };
     current = state;
     layout();
-    void startEditor(state, map, doc, { restored, draftConflict });
+    state.ready = startEditor(state, map, doc, { restored, draftConflict });
   }
 
   async function startEditor(state, map, doc, { restored, draftConflict }) {
@@ -821,12 +834,14 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
         t: tr,
         view: viewOf(readViews(), state.id),
         onChange: () => markChanged(state),
-        onSelection: () => { if (state === current) updateBar(); },
+        onSelection: () => { if (state === current) { updateBar(); notes.follow(state); } },
         onSaveNow: () => { if (state.saver) void state.saver.flush(); },
         onOpenInfo: kind => openInfo(state, kind),
         onTopicMenu: info => { if (state === current && screen === 'editor') openTopicMenu(state, info); },
         onBack: () => { void leaveEditor(); },
-        isBlocked: () => Boolean(dialog),
+        tasks,
+        onTaskMenu: (anchor, topicId) => { if (state === current && screen === 'editor') openTaskMenu(state, anchor, topicId); },
+        isBlocked: () => Boolean(dialog) || notes.holdsFocus(),
         notify: text => say(text, 'error'),
         info: text => say(text, 'success'),
       });
@@ -836,7 +851,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     const url = `${state.src.base}/${encodeURIComponent(state.id)}`;
     state.saver = createSaver({
       revision: map.revision,
-      send: (body, options) => raw('PUT', url, body, options),
+      send: (body, options) => raw('PUT', url, saveBody(body), options),
       getSnapshot: () => ({ title: state.title, data: editor.getDoc() }),
       verify: async sent => {
         const { status, json } = await raw('GET', url);
@@ -850,12 +865,14 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     });
     updateBar();
     if (restored) { state.saver.touch(); say(tr('Unsaved changes from this device were restored'), 'info'); }
+    notes.editorReady(state);
     if (draftConflict) showDraftConflict(state, draftConflict);
   }
 
   function markChanged(state) {
     followRoot(state);
     if (state.saver) state.saver.touch();
+    notes.mapChanged(state);
     if (state === current) updateBar();
   }
   // The title follows the root topic while the two are the same ("The title follows the root topic" in docs/design/mind-maps.md; the rule is
@@ -885,8 +902,9 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
   }
 
   // The copy goes to the service of the original.
-  async function saveAsCopy(state, doc, title) {
+  async function saveAsCopy(state, given, title) {
     try {
+      const doc = given && { ...given, nodeData: withoutTaskLinks(given.nodeData) }; // the task's way back points at the first map
       const created = await call('POST', state.src.base, { title: clipTitle(`${title || tr('Untitled map')} ${tr('(copy)')}`), data: doc });
       clearDraft(state.src.key, state.id);
       await returnToList(true);
@@ -900,6 +918,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
   function showConflict(state, { gone }) {
     if (state !== current) return;
     newerBar.hidden = true;
+    notes.flush(); // a copy saved from here has the text of an open note block
     const doc = state.editor ? state.editor.getDoc() : null;
     const buttons = [];
     if (!gone) buttons.push({ label: tr('Reload from the service'), run: () => { void reloadMap(state); } });
@@ -922,6 +941,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
       const map = await call('GET', `${state.src.base}/${encodeURIComponent(state.id)}`);
       if (state !== current) return;
       clearDraft(state.src.key, state.id);
+      notes.hold(); // an open note panel comes back with the new map, with what is typed in it
       await returnToList(true);
       showEditor(map, state.src);
       if (from) say(tr(`Updated to the version saved on ${from}`), 'info');
@@ -946,7 +966,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     if (state === current && state.saver.state === 'saving') await state.saver.flush();
     if (state !== current || ['conflict', 'rejected'].includes(state.saver.state) || !(Number(head.revision) > state.saver.revision)) return;
     const from = typeof head.by_name === 'string' && head.by_name ? head.by_name : tr('another device');
-    const busy = state.saver.dirty || state.editor.isEditing() || document.activeElement === titleField || Boolean(dialog);
+    const busy = state.saver.dirty || notes.unsaved() || state.editor.isEditing() || document.activeElement === titleField || Boolean(dialog);
     if (!busy) { await reloadMap(state, { from }); return; }
     newerText.textContent = tr(`A newer version was saved on ${from}.`);
     newerBar.hidden = false;
@@ -1009,7 +1029,9 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
   function openTopicMenu(state, info) {
     const touch = matchMedia('(pointer: coarse)').matches;
     const name = info.title.length > 60 ? `${info.title.slice(0, 59)}\u2026` : info.title;
+    const own = taskEntries(state, info.nodeData.id);
     openMenu(info.anchor, name || tr('Topic'), [
+      ...(own.length ? [...own, { divider: true }] : []),
       { id: 'mm-topic-note', label: 'Note', hint: 'Write or read it as Markdown', run: () => openInfo(state, 'note') },
       { divider: true },
       { id: 'mm-topic-copy-path', label: 'Copy path', run: () => { void copyTopic(state, () => info.path); } },
@@ -1021,6 +1043,145 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
       touch ? { caption: 'The file goes to the share sheet: save it to Files, send it, or open it in another app.' } : null,
     ]);
   }
+  // ── Topics linked to tasks ("Topics linked to tasks" in docs/design/mind-maps.md). Everything about tasks comes through `options.tasks`. ──
+  const creating = new Set(); // topic ids whose task is being made: no second one meanwhile
+  // The open map may have been read again meanwhile (a newer version): the same map counts, not the same object.
+  const sameMap = state => Boolean(current && current.editor && current.id === state.id && current.src.key === state.src.key);
+  // The map and topic as the task side knows them, or null while the service's instance id is not known.
+  function mapRef(state, topic) {
+    const src = sourceByKey(state.src.key);
+    const instance = (src && src.instanceId) || state.src.instanceId;
+    return instance ? { instance, map: state.id, topic, title: state.title } : null;
+  }
+  // The page rejects with a message that is already in the person's language: it is shown as it is.
+  const taskFailed = error => say((error && error.message) || tr('The task could not be updated'), 'error');
+  // A task call that may throw or reject; a failure is said and what the person did to the topic stays. A success is not said here: the page's confirm and
+  // send back have their own notice with Undo, which another notice would replace.
+  const taskCall = run => new Promise(resolve => resolve(run())).then(() => {}, taskFailed);
+
+  // The entries for one topic: none when the page offers no tasks now.
+  function taskEntries(state, topicId) {
+    if (!tasks || !tasks.available || !state.editor) return [];
+    const node = state.editor.topicData(topicId);
+    if (!node) return [];
+    const map = mapRef(state, topicId);
+    const link = { id: 'mm-task-link', label: 'Link to a task\u2026', run: () => openLinkDialog(state, topicId) };
+    const ref = node.task;
+    if (!ref) {
+      if (!map) return [];
+      return [{ id: 'mm-task-create', label: 'Create task', disabled: creating.has(topicId) || !clipTaskTitle(topicLabel(node.topic)), run: () => { void createTask(state, topicId); } }, link];
+    }
+    let resolved = null;
+    try { resolved = tasks.resolve(ref); } catch { resolved = null; }
+    const item = resolved && resolved.state !== 'missing' ? resolved.item : null;
+    const status = statusText(resolved, tr);
+    const info = { id: 'mm-task-info', raw: true, disabled: true, label: (item && item.title) || tr('Task'), hint: item && item.customStatus ? `${status} \u00b7 ${item.customStatus}` : status };
+    const unlink = { id: 'mm-task-unlink', label: 'Unlink task', run: () => { void unlinkTask(state, topicId); } };
+    if (resolved && resolved.state === 'missing') return [info, ...(map ? [link] : []), unlink];
+    const review = Boolean(item && resolved.state === 'ok' && item.status === 'review');
+    return [
+      info,
+      { id: 'mm-task-open', label: 'Open task', run: () => { void taskCall(() => tasks.open(ref)); } },
+      item && item.hasSession ? { id: 'mm-task-session', label: 'Open session', run: () => { if (!tasks.openSession(ref)) say(tr('The session cannot be opened'), 'error'); } } : null,
+      review ? { id: 'mm-task-confirm', label: 'Confirm done', run: () => { void taskCall(() => tasks.confirm(ref)); } } : null,
+      review ? { id: 'mm-task-reject', label: 'Send back\u2026', run: () => openSendBack(ref) } : null,
+      unlink,
+    ].filter(Boolean);
+  }
+  function openTaskMenu(state, anchor, topicId) {
+    const entries = taskEntries(state, topicId);
+    if (entries.length) openMenu(anchor, tr('Task'), entries);
+  }
+
+  async function createTask(state, topicId) {
+    const node = state.editor && state.editor.topicData(topicId);
+    const map = mapRef(state, topicId);
+    if (!node || !map || creating.has(topicId)) return;
+    const title = clipTaskTitle(topicLabel(node.topic));
+    if (!title) return;
+    creating.add(topicId);
+    try {
+      let ref;
+      // The page's own reason when it gives one (such as "waiting for the main engine").
+      try { ref = await tasks.create({ title, notes: node.note || '', map }); } catch (error) { say((error && error.message) || tr('The task could not be created'), 'error'); return; }
+      // The map may have been left, or the topic deleted, while the task was made: the task then loses its way back.
+      const stored = sameMap(state) && await current.editor.setTask(topicId, ref);
+      if (!stored) await new Promise(resolve => resolve(tasks.unlink(ref, map))).catch(() => {});
+      say(tr('Task created'), 'success', { action: { label: 'Open', run: () => { void taskCall(() => tasks.open(ref)); } } });
+    } finally { creating.delete(topicId); }
+  }
+  async function linkTask(state, topicId, ref) {
+    const map = mapRef(state, topicId);
+    if (!sameMap(state) || !map || !(await current.editor.setTask(topicId, ref))) return;
+    await taskCall(() => tasks.link(ref, map));
+  }
+  async function unlinkTask(state, topicId) {
+    const node = sameMap(state) ? current.editor.topicData(topicId) : null;
+    const ref = node && node.task;
+    if (!ref) return;
+    const map = mapRef(state, topicId);
+    await current.editor.setTask(topicId, null);
+    if (map) await taskCall(() => tasks.unlink(ref, map));
+  }
+
+  // "Link to a task": the open tasks, filtered as the person types; Enter picks the first.
+  function openLinkDialog(state, topicId) {
+    const input = el('input', { id: 'mm-task-search', class: 'mm-input', type: 'search', autocomplete: 'off', placeholder: tr('Search tasks'), 'aria-label': tr('Search tasks') });
+    const list = el('div', { class: 'mm-task-list', role: 'group', 'aria-label': tr('Open tasks') });
+    let shown = [];
+    let stop = null;
+    let handle = null;
+    const pick = item => { handle.close(); void linkTask(state, topicId, item.ref); };
+    const draw = () => {
+      let all = [];
+      try { all = tasks.list() || []; } catch { all = []; }
+      shown = filterTasks(all, input.value);
+      const focused = list.contains(document.activeElement) ? document.activeElement.dataset.ref : null;
+      list.replaceChildren(...(shown.length ? shown.map(item => el('button', { type: 'button', class: 'mm-menu-item mm-menu-item2 mm-task-pick', translate: 'no', 'data-ref': `${item.ref.instance}|${item.ref.id}`, onClick: () => pick(item) },
+        el('span', { class: 'mm-menu-label', text: item.title || tr('Task') }),
+        el('span', { class: 'mm-menu-hint', text: [statusText({ state: 'ok', item }, tr), item.customStatus].filter(Boolean).join(' \u00b7 ') })))
+        : [el('p', { class: 'mm-dialog-caption', role: 'status', text: tr(all.length ? 'No matching tasks' : 'No open tasks') })]));
+      if (focused) { const again = [...list.children].find(node => node.dataset.ref === focused); if (again) again.focus(); }
+    };
+    input.addEventListener('input', draw);
+    input.addEventListener('keydown', e => {
+      if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (shown.length) pick(shown[0]);
+    });
+    const beforeKey = e => { // Up and Down walk from the search field through the tasks
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return false;
+      const items = [input, ...list.querySelectorAll('.mm-task-pick')];
+      const at = items.indexOf(document.activeElement);
+      if (at < 0) return false;
+      e.preventDefault();
+      e.stopPropagation();
+      items[Math.max(0, Math.min(items.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1)))].focus();
+      return true;
+    };
+    handle = openDialog(tr('Link to a task'), el('div', { class: 'mm-link-task' }, input, list), [{ label: tr('Cancel') }], { beforeKey, onClosed: () => { if (stop) stop(); stop = null; } });
+    stop = tasks.subscribe ? tasks.subscribe(draw) : null;
+    draw();
+  }
+
+  // "Send back" asks for a short reason.
+  function openSendBack(ref) {
+    const input = el('input', { id: 'mm-task-reason', class: 'mm-input', type: 'text', maxlength: String(REASON_MAX), placeholder: tr('What is still to do?'), 'aria-label': tr('Reason') });
+    let handle = null;
+    const send = close => {
+      const reason = input.value.trim();
+      if (!reason) return;
+      close();
+      void taskCall(() => tasks.reject(ref, reason));
+    };
+    input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); e.stopPropagation(); send(handle.close); } });
+    handle = openDialog(tr('Send back'), input, [{ label: tr('Cancel') }, { label: tr('Send back'), primary: true, keepOpen: true, run: send }]);
+    const button = handle.box.querySelector('.mm-btn-primary');
+    button.disabled = true;
+    input.addEventListener('input', () => { button.disabled = !input.value.trim(); });
+  }
+
   async function copyTopic(state, make) {
     let ok = false;
     try { ok = await copyText(make()); } catch { ok = false; }
@@ -1033,164 +1194,11 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     catch { say(tr('The topic could not be exported'), 'error'); }
   }
 
-  // The note of a topic is Markdown, edited block by block ("Markdown notes" in docs/design/mind-maps.md): the note is shown drawn, one block at a time (a paragraph,
-  // a heading, a whole list, a whole fenced code, a table...); a click or tap on a block turns that block into its source (a text box), and when it loses focus it is
-  // drawn again. The text comes back exactly as it was (`splitNote`, `joinNote` in note.mjs); a note that was not edited is saved as it is.
-  // Enter or Space on a focused block edits it; Escape ends the edit of a block, and a second Escape cancels the dialog; Mod+Enter saves from anywhere.
-  let noteRender = null;
-  // `renderer`: the Markdown renderer of note.mjs, or null when the library could not be loaded (the note is then one block, drawn as typed).
-  function openNoteDialog(renderer, initial, run) {
-    const parts = splitNote(renderer, initial); // { blocks, crlf }
-    const blocks = parts.blocks;
-    let dirty = false;
-    let editing = null; // { block, area }
-    let closed = false;
-    let handle = null;
-    const list = el('div', { class: 'mm-blocks' });
-    const rest = el('div', { class: 'mm-note-rest', 'aria-hidden': 'true' });
-    const body = el('div', { class: 'mm-note-body', id: 'mm-note' }, list, rest);
-
-    const draw = block => { // the block as it is shown, not edited
-      const { html, source } = renderBlock(renderer, block);
-      const view = block.el;
-      view.classList.toggle('mm-block-empty', !block.text.trim());
-      view.classList.toggle('mm-block-source', source);
-      if (!block.text.trim()) view.replaceChildren(el('p', { class: 'mm-block-hint', text: tr('Write Markdown…') }));
-      else if (source) view.replaceChildren(el('pre', { class: 'mm-block-raw', text: block.text }));
-      else view.innerHTML = html;
-    };
-    const make = block => {
-      block.el = el('div', { class: 'mm-block', tabindex: '0', role: 'group', 'aria-label': tr('Markdown block. Press Enter to edit it.') });
-      block.el.addEventListener('click', e => onBlockClick(e, block));
-      // A press on another block does not take the focus from the block being edited: that block is drawn again at the click, not before, so the block under the finger does not move away.
-      block.el.addEventListener('mousedown', e => { if (editing && editing.block !== block) e.preventDefault(); });
-      block.el.addEventListener('keydown', e => {
-        if (e.target === block.el && (e.key === 'Enter' || e.key === ' ') && !e.ctrlKey && !e.metaKey) { e.preventDefault(); e.stopPropagation(); startEdit(block); }
-      });
-      draw(block);
-      return block.el;
-    };
-    function onBlockClick(e, block) {
-      const link = e.target.closest ? e.target.closest('a[href]') : null;
-      if (link && block.el.contains(link)) { // a link opens (the page's own way, as a link in a topic does); it starts no edit
-        e.preventDefault();
-        const url = link.getAttribute('href');
-        if (typeof OpenLink !== 'undefined' && OpenLink.open(url)) return; // eslint-disable-line no-undef
-        window.open(url, '_blank', 'noopener,noreferrer');
-        return;
-      }
-      if (editing && editing.block === block) return;
-      startEdit(block);
-    }
-    const grow = area => { area.style.height = 'auto'; area.style.height = `${area.scrollHeight + 2}px`; };
-    const reveal = area => { if (area.isConnected) area.scrollIntoView({ block: 'nearest' }); };
-
-    // Turns `block` into its source, with the caret at the end (or at the start, coming from the block above).
-    function startEdit(block, caret = 'end') {
-      if (closed) return;
-      if (editing && editing.block === block) return;
-      if (editing) { commitEdit(); if (!blocks.includes(block)) return; }
-      const area = el('textarea', { class: 'mm-input mm-block-input', rows: '1', spellcheck: 'false', 'aria-label': tr('Markdown source of the block'), placeholder: tr('Write Markdown…') });
-      area.value = block.text;
-      editing = { block, area };
-      block.el.classList.remove('mm-block-empty', 'mm-block-source');
-      block.el.classList.add('mm-block-editing');
-      block.el.replaceChildren(area);
-      area.addEventListener('input', () => { grow(area); reveal(area); });
-      area.addEventListener('blur', () => { if (!closed && editing && editing.area === area) commitEdit(); });
-      area.addEventListener('keydown', e => onAreaKey(e, block, area));
-      grow(area);
-      area.focus();
-      const at = caret === 'start' ? 0 : area.value.length;
-      area.setSelectionRange(at, at);
-      reveal(area);
-      if (window.visualViewport) window.visualViewport.addEventListener('resize', function again() { if (area.isConnected) reveal(area); else window.visualViewport.removeEventListener('resize', again); });
-    }
-    function onAreaKey(e, block, area) {
-      if (e.isComposing || e.keyCode === 229) return;
-      const plain = !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey;
-      if (e.key === 'ArrowUp' && plain && area.selectionStart === 0 && area.selectionEnd === 0) moveEdit(block, -1);
-      else if (e.key === 'ArrowDown' && plain && area.selectionStart === area.value.length && area.selectionEnd === area.value.length) moveEdit(block, 1);
-      else return;
-      e.preventDefault();
-    }
-    function moveEdit(block, step) {
-      const next = blocks[blocks.indexOf(block) + step];
-      if (!next) return;
-      commitEdit();
-      if (blocks.includes(next)) startEdit(next, step < 0 ? 'end' : 'start');
-    }
-
-    // Ends the edit of the block in the box: the text is read again as blocks (typing a blank line makes two, emptying it removes the block), and only the blocks
-    // that changed are drawn again, so a click on the next block is not lost.
-    function commitEdit(focusBack = false) {
-      if (!editing) return;
-      const { block, area } = editing;
-      editing = null;
-      block.el.classList.remove('mm-block-editing');
-      const text = area.value.replace(/\r\n?/g, '\n').replace(/\n+$/, '');
-      if (text !== block.text) {
-        dirty = true;
-        block.text = text;
-        block.token = null;
-        const next = splitNote(renderer, joinNote(blocks)).blocks;
-        let from = 0;
-        while (from < blocks.length && from < next.length && blocks[from].text === next[from].text && blocks[from] !== block) from += 1;
-        let back = 0;
-        while (back < blocks.length - from && back < next.length - from && blocks[blocks.length - 1 - back].text === next[next.length - 1 - back].text && blocks[blocks.length - 1 - back] !== block) back += 1;
-        const kept = blocks.slice(from, blocks.length - back);
-        const fresh = next.slice(from, next.length - back);
-        for (let i = 0; i < from; i += 1) { blocks[i].head = next[i].head; blocks[i].tail = next[i].tail; blocks[i].token = next[i].token; }
-        for (let i = 0; i < back; i += 1) { const old = blocks[blocks.length - 1 - i]; const now = next[next.length - 1 - i]; old.tail = now.tail; old.token = now.token; old.head = now.head; }
-        for (const old of kept) old.el.remove();
-        for (const now of fresh) make(now);
-        const anchor = blocks[from - 1] ? blocks[from - 1].el : null;
-        let after = anchor;
-        for (const now of fresh) { if (after) after.after(now.el); else list.prepend(now.el); after = now.el; }
-        blocks.splice(from, kept.length, ...fresh);
-      } else draw(block);
-      if (focusBack && block.el.isConnected) block.el.focus();
-    }
-
-    // The empty room under the last block: one more block to write in (the last one when it is empty).
-    rest.addEventListener('click', () => {
-      const last = blocks[blocks.length - 1];
-      if (last.text) { const block = { head: '', text: '', tail: '', token: null }; blocks.push(block); list.append(make(block)); startEdit(block); } else startEdit(last);
-    });
-
-    for (const block of blocks) list.append(make(block));
-    const finish = () => { // the text to save: the note as it was when no block changed
-      commitEdit();
-      return dirty ? noteText(blocks, parts.crlf) : initial;
-    };
-    const submit = close => { const text = finish(); closed = true; close(); run(text); };
-    const beforeKey = e => { // before the dialog's own keys
-      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); e.stopPropagation(); submit(handle.close); return true; }
-      if (e.key === 'Escape' && editing) { e.preventDefault(); e.stopPropagation(); commitEdit(true); return true; }
-      return false;
-    };
-    handle = openDialog(tr('Note'), body, [{ label: tr('Cancel') }, { label: tr('Save'), primary: true, keepOpen: true, run: submit }], { onDismiss: () => { closed = true; }, beforeKey });
-    if (!initial.trim()) startEdit(blocks[0]);
-    else blocks[0].el.focus();
-    return handle;
-  }
-
-  // The Markdown library is fetched the first time a note is opened (the page's own file, about 40 KB, cached for a year); the dialog opens when it is here, and
-  // without it (offline, blocked) the note is edited as plain text.
-  function openNote(state, tpc, text) {
-    const open = () => {
-      if (current !== state || screen !== 'editor' || dialog || state.editor.selected() !== tpc) return;
-      openNoteDialog(noteRender, text, value => { if (value !== text) void state.editor.setInfo(tpc, { note: value }); });
-    };
-    if (noteRender) { open(); return; }
-    loadMarked().then(Marked => { noteRender = noteRenderer(Marked); }).catch(() => {}).then(open);
-  }
-
   function openInfo(state, kind) {
     const tpc = state.editor && state.editor.selected();
     if (!tpc) return;
     const node = tpc.nodeObj;
-    if (kind === 'note') openNote(state, tpc, node.note || '');
+    if (kind === 'note') notes.request(state);
     else if (kind === 'label') promptDialog(tr('Labels (comma separated)'), (node.tags || []).map(tag => (typeof tag === 'string' ? tag : tag.text)).join(', '), tr('Save'), value => { void state.editor.setInfo(tpc, { tags: value.split(/[,，]/).map(tag => tag.trim()).filter(Boolean) }); });
     else promptDialog(tr('Link (http, https or mailto)'), node.hyperLink || '', tr('Save'), value => { void state.editor.setInfo(tpc, { hyperLink: value.trim() }); });
   }
@@ -1216,6 +1224,8 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
       item('Labels', () => act('label'), !hasSel),
       item('Link', () => act('link'), !hasSel),
       item('Picture\u2026', () => pictureInput.click(), !hasSel),
+      // The keyboard's way to the task entries of the topic menu.
+      tasks && tasks.available ? item('Task\u2026', () => { const tpc = editor.selected(); if (tpc && current) openTaskMenu(current, moreButton, tpc.nodeObj.id); }, !hasSel) : null,
       editor.hasPicture() ? item('Remove picture', () => { void editor.removePicture(); }) : null,
       sizeGroup,
       item('Copy topic', () => act('copyTopics'), !hasSel),
@@ -1236,6 +1246,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
   async function returnToList(silent = false) {
     const state = current;
     rememberCurrentView();
+    notes.mapClosed();
     if (state && state.editor) {
       if (state.saver) state.saver.dispose();
       state.editor.destroy();
@@ -1256,6 +1267,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     const state = current;
     if (!state || state.leaving) return;
     state.leaving = true;
+    if (!notes.close()) { state.leaving = false; return; } // a note over its limit stays open
     if (state.editor) state.editor.finishEdit();
     commitTitle();
     if (state.saver && state.saver.dirty) {
@@ -1266,11 +1278,14 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     await returnToList();
   }
 
-  // Opens a map on its own service, with this device's draft of that map on that service if there is one.
-  async function openMap(src, id) {
+  // Opens a map on its own service, with this device's draft of that map on that service if there is one. `fetched`: the map, when it was just read.
+  let mapSeq = 0; // the latest open wins: an earlier one that answers late (the restore of the last map) is dropped
+  async function openMap(src, id, fetched = null) {
     pendingLast = null; // the person's own choice wins over the map remembered
+    const seq = (mapSeq += 1);
     try {
-      const map = await call('GET', `${src.base}/${encodeURIComponent(id)}`);
+      const map = fetched || await call('GET', `${src.base}/${encodeURIComponent(id)}`);
+      if (seq !== mapSeq) return;
       const draft = readDraft(src, id);
       if (!draft) { showEditor(map, src); return; }
       let doc = null;
@@ -1280,13 +1295,51 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     } catch (error) { say(messageFor(error, src), 'error'); if (screen === 'list') void loadSource(src); }
   }
 
+  // Opens a map at a topic (a task's way back): the map as the list would open it, the topic selected, shown and in the middle. False when the map or the
+  // topic is not there.
+  let openSeq = 0;
+  async function openAt({ instance, map, topic } = {}) {
+    const seq = (openSeq += 1);
+    // A later `open` has taken over: that one answers for the topic, this one reports nothing missing.
+    const stale = () => disposed || seq !== openSeq;
+    const taken = () => !disposed;
+    if (!map) return false;
+    pendingLast = null;
+    // Until this engine said where it keeps the maps, the services to ask are not known (10 s at most).
+    for (let i = 0; i < 200 && !stale() && (!sources.length || (syncInfo === undefined && (lists.get(LOCAL_KEY) || { status: 'loading' }).status === 'loading')); i += 1) await new Promise(resolve => setTimeout(resolve, 50));
+    if (stale()) return taken();
+    if (!current || current.id !== map) {
+      const listed = listedSources().filter(src => src.online);
+      let found = null;
+      for (const src of [...listed.filter(src => src.instanceId === instance), ...listed.filter(src => src.instanceId !== instance)]) {
+        try { found = { src, map: await call('GET', `${src.base}/${encodeURIComponent(map)}`) }; } catch { found = null; }
+        if (stale()) return taken();
+        if (found) break;
+      }
+      if (!found) return false;
+      if (dialog) dialog.close();
+      if (current) await leaveEditor(); // as when the person switches maps: what is unsaved is saved first
+      if (stale()) return taken();
+      if (current) return false;
+      await openMap(found.src, map, found.map);
+    } else if (dialog) dialog.close();
+    const state = current;
+    if (stale()) return taken();
+    if (!state || state.id !== map) return false;
+    await state.ready;
+    if (stale()) return taken();
+    if (current !== state || !state.editor) return false;
+    return topic ? state.editor.reveal(topic) : true;
+  }
+
   // ── Page events ──
   const onVisibility = () => {
     if (document.visibilityState !== 'hidden') { if (current && current.saver) current.saver.wake(); void checkNewer().catch(() => {}); refreshList(); return; }
     rememberCurrentView();
+    notes.flush();
     if (current && current.saver) { current.editor && current.editor.finishEdit(); void current.saver.flush({ keepalive: true }); }
   };
-  const onPageHide = () => { rememberCurrentView(); if (current && current.saver) void current.saver.flush({ keepalive: true }); };
+  const onPageHide = () => { rememberCurrentView(); notes.flush(); if (current && current.saver) void current.saver.flush({ keepalive: true }); };
   const onOnline = () => { if (current && current.saver) current.saver.wake(); };
   const onListKey = e => {
     if (dialog || screen !== 'list') return;
@@ -1301,10 +1354,12 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
   void loadList();
   schedulePoll();
   root.querySelector('#mm-new').focus();
+  if (openTarget) void openAt(openTarget);
 
   return {
+    open: openAt,
     get busy() { return Boolean(current && current.saver && current.saver.dirty); },
-    flush: options => (current && current.saver ? current.saver.flush(options) : Promise.resolve()),
+    flush: options => { notes.flush(); return current && current.saver ? current.saver.flush(options) : Promise.resolve(); },
     setSources: list => { if (!disposed) setSources(list); },
     destroy() {
       disposed = true;
@@ -1314,7 +1369,9 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
       window.removeEventListener('online', onOnline);
       document.removeEventListener('keydown', onListKey, true);
       if (dialog) { const { close } = dialog; close(); }
+      notes.destroy();
       rememberCurrentView();
+      if (current && current.saver && current.saver.dirty) void current.saver.flush({ keepalive: true });
       if (current && current.saver) current.saver.dispose();
       if (current && current.editor) current.editor.destroy();
       current = null;

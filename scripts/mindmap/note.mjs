@@ -3,6 +3,7 @@
 // the loader of the Markdown library.
 //   noteExcerpt(note, max)  -> the first `max` characters as one block of plain text (the marks of headings, lists, quotes and emphasis taken off)
 //   noteRenderer(Marked)    -> { parse(source) -> HTML, lex(source) -> tokens, renderToken(token) -> HTML } built with the library's `Marked` class, with the safety rules below
+//   taskStates(renderer, source) -> the task boxes of the source in the order they are drawn (true: ticked)
 //   splitNote / joinNote / noteText -> the note as blocks (the Markdown lexer's top-level pieces) and back, byte for byte
 //   loadMarked()            -> Promise of the library's `Marked` class, loaded from the page's own files the first time
 import { escapeHtml } from './doc.mjs';
@@ -54,6 +55,8 @@ export function noteRenderer(Marked) {
         return `<a href="${escapeHtml(href)}"${title ? ` title="${escapeHtml(title)}"` : ''} target="_blank" rel="noopener noreferrer">${inner}</a>`;
       },
       image({ href, text }) { return `<span class="mm-note-image">${escapeHtml(text || href || '')}</span>`; },
+      // A task box can be ticked in the drawn note (note-panel.js); `toggleTask` of note-edit.mjs counts the boxes by this class.
+      checkbox({ checked }) { return `<input class="mm-task" type="checkbox"${checked ? ' checked' : ''}> `; },
     },
   });
   return {
@@ -61,6 +64,10 @@ export function noteRenderer(Marked) {
     lex: source => marked.lexer(String(source)),
     renderToken: token => marked.parser([token]),
   };
+}
+
+export function taskStates(renderer, source) {
+  return [...renderer.parse(source).matchAll(/<input class="mm-task" type="checkbox"( checked)?>/g)].map(match => Boolean(match[1]));
 }
 
 // ── The note as blocks ──

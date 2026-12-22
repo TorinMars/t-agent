@@ -49,6 +49,7 @@ A write that changes another engine or device through a page route (the shared c
 | `sessions.co-author` | normal | shared | Add Co-Authored-By to commits |
 | `sessions.retention-days` | confirm | shared | Session retention (days) |
 | `sessions.restart-continue` | normal | shared | Continue interrupted sessions after a restart |
+| `sessions.claude-chat-limit` | normal | device | Claude chat processes at once |
 | `sessions.shared-rules` | confirm | shared | Shared rules |
 | `skills.t-attention` | normal or confirm | shared | Skill: t-attention (confirm to turn on) |
 | `skills.tcli` | normal or confirm | shared | Skill: tcli (confirm to turn on) |
@@ -89,10 +90,12 @@ A write that changes another engine or device through a page route (the shared c
 | `engines.file-access` | confirm | device, `--engine` | Sessions can read files on linked devices |
 | `engines.commands` | confirm | device, `--engine` | Let the main engine run commands here |
 | `engines.accept-sign-in` | confirm | device, `--engine` | Accept sign-in from linked devices |
+| `engines.update-source` | confirm | device, `--engine` | Get updates from |
 | `engines.company-computer` | confirm | device, `--engine` | Company computer |
 | `engines.task-list-hidden` | normal | shared | Devices hidden from the task list |
 | `engines.work-dir` | normal | device, `--engine` | Working directory |
 | `engines.claude-code-source` | confirm | device, `--engine` | Claude Code |
+| `engines.claude-code-auto-update` | confirm | device, `--engine` | Keep Claude Code up to date with T-Agent |
 | `storage.upload-provider` | normal | shared | Use for image and file upload |
 | `storage.oss-agent-access` | normal or confirm | shared | Agent sessions can use OSS with tcli (confirm to turn on) |
 | `storage.cos` | page | shared | Tencent Cloud COS (Settings, Keys and storage) |

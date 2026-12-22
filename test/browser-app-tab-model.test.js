@@ -67,7 +67,7 @@ test('window.open: a link or a call without features becomes a tab, a call with 
   const decide = (url, features = '', disposition = 'foreground-tab') => windowOpenDecision({ url, features, disposition });
   assert.equal(decide('https://a.com/x'), 'tab', 'target="_blank" and window.open(url)');
   assert.equal(decide('https://a.com/x', '', 'background-tab'), 'tab');
-  assert.equal(decide('https://a.com/x', '', 'new-window'), 'tab');
+  assert.equal(decide('https://a.com/x', '', 'new-window'), 'window', 'Shift+click opens a window');
   assert.equal(decide('https://a.com/x', 'width=400,height=300', 'new-window'), 'popup');
   assert.equal(decide('https://a.com/x', 'popup'), 'popup');
   assert.equal(decide('', ''), 'popup', 'window.open() fills the new window by script');
@@ -150,7 +150,7 @@ test('the IPC surface: preload.js repeats exactly the channels and events of ipc
   assert.ok(preload.includes(`'${EVENT_CHANNEL}'`));
   const names = /const EVENT_NAMES = \[([^\]]*)\]/.exec(preload)[1].split(',').map(part => part.trim().replace(/'/g, ''));
   assert.deepEqual(names.sort(), Object.values(EVENTS).sort());
-  assert.deepEqual(Object.keys(EVENTS).sort(), ['activated', 'agent', 'closed', 'created', 'favicon', 'flags', 'loading', 'moved', 'title', 'url']);
+  assert.deepEqual(Object.keys(EVENTS).sort(), ['activated', 'agent', 'closed', 'created', 'favicon', 'flags', 'loading', 'moved', 'security', 'title', 'url']);
   assert.equal((preload.match(/exposeInMainWorld/g) || []).length, 1, 'one exposed object');
   assert.ok(!/exposeInMainWorld\([^)]*ipcRenderer\s*[,)]/.test(preload.replace(/\n/g, ' ')));
   // The main process handles every request channel.

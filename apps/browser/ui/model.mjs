@@ -37,6 +37,7 @@ export function reduce(state, name, payload) {
     case 'favicon': return patchTab(state, payload.id, { favicon: payload.favicon });
     case 'flags': return patchTab(state, payload.id, { pinned: payload.pinned === true, muted: payload.muted === true, audible: payload.audible === true });
     case 'agent': return patchTab(state, payload.id, { agent: payload.agent === true }); // item 2.2
+    case 'security': return patchTab(state, payload.id, { certificateError: payload.certificateError === true }); // "Not secure" (site-host.js)
     case 'moved': {
       if (!state.tabs[payload.id]) return state;
       const order = state.order.filter(id => id !== payload.id);
@@ -141,6 +142,33 @@ export function moveHighlight(current, count, step) {
   if (next < -1) return count - 1;
   if (next >= count) return -1;
   return next;
+}
+
+// Inline completion: the first history or bookmark row whose host or address starts with the typed text completes it. Returns
+// { text, target } (what the field shows, and where Enter goes) or null. While only a host is typed, the completion is the host and Enter goes to
+// its front page; with a path typed, it is the row's address. "www." and the scheme are left out unless the person typed them.
+export function inlineCompletion(typed, items) {
+  const text = String(typed || '');
+  const lower = text.toLowerCase();
+  if (!text || /\s/.test(text) || /^(https?:(\/\/)?)?(www\.)?$/.test(lower)) return null;
+  const rows = [];
+  for (const item of items || []) {
+    const match = item.kind !== 'search' && /^(https?:\/\/)(www\.)?(.+)$/i.exec(item.url);
+    if (match) rows.push({ url: item.url, origin: `${match[1]}${match[2] || ''}${match[3].split(/[/?#]/, 1)[0]}/`, bare: match[3], www: `${match[2] || ''}${match[3]}` });
+  }
+  for (const form of ['bare', 'www', 'url']) {
+    for (const row of rows) {
+      const address = row[form];
+      if (!address.toLowerCase().startsWith(lower)) continue;
+      const slash = address.indexOf('/', form === 'url' ? address.indexOf('//') + 2 : 0);
+      const host = slash < 0 ? address : address.slice(0, slash);
+      const hostOnly = lower.length <= host.length;
+      const full = hostOnly ? host : address;
+      if (full.length <= text.length) continue;
+      return { text: text + full.slice(text.length), target: hostOnly ? row.origin : row.url };
+    }
+  }
+  return null;
 }
 
 // What a suggestion shows first: its title, else its address.

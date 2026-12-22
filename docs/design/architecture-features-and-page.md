@@ -66,7 +66,7 @@ Goal: less attention spent on managing agent work. Agents and services (listener
 
 ## Mind maps
 
-A self-contained feature: it has no database table (the schema version does not change) and it never reads or changes tasks, work directories, terminals or terminal activity. The app has one user, so maps are not scoped per owner, like the T-Attention items.
+A self-contained feature: it has no database table (the schema version does not change) and it never reads or changes tasks, work directories, terminals or terminal activity (a topic may name a T-Attention task, [mind-map-task-links.md](mind-map-task-links.md)). The app has one user, so maps are not scoped per owner, like the T-Attention items.
 
 **Shared across connected services (since the release after 2.99.0).** A map stays on the service that made it, and every other connected service (plain remote Engines and service links alike, the same set as the one task list) opens and edits it in place through that service: `/v1/mindmaps` on the owner, `/api/remote-servers/:id/mindmaps` on the Client. Nothing is copied. The first version was this Client only, with no `/v1` twin and no proxy, because a map was a personal scratch pad next to the terminal. That changed once the owner wanted all machines in one list, as the tasks already are: maps made on a phone-reachable machine had to be edited from the others, and a copy would have needed a merge for every pair of edits. The single owner with revisions keeps the existing conflict rule (409, nothing overwritten) the only rule, whichever machine saves.
 

@@ -228,6 +228,11 @@ function newSessionFlags(database, owner, { backend = null } = {}) {
   return sessionDefaults.sessionFlags(readConfig(database, owner).defaults.claude, { backend });
 }
 
+// The same choices for a new Claude chat session, as SDK options.
+function newSessionOptions(database, owner, { backend = null } = {}) {
+  return sessionDefaults.sessionOptions(readConfig(database, owner).defaults.claude, { backend });
+}
+
 // ── Settings sync (services/settings-sync.js) ───────────────
 // The shared value: the defaults with a value ({ claude: {...} }, empty strings left out, since they mean "leave alone" as a missing
 // key does), or null when there is none, so an engine that was never configured never wipes one that was.
@@ -257,4 +262,4 @@ function importFromSync({ db }, owner, value) {
   writeConfig(db, owner, { ...readConfig(db, owner), defaults });
 }
 
-module.exports = { SCHEMA, TOOLS, SYNC_GROUP, AgentConfigError, cleanValues, createAgentConfig, createAgentConfigStore, exportForSync, importFromSync, locations, newSessionFlags };
+module.exports = { SCHEMA, TOOLS, SYNC_GROUP, AgentConfigError, cleanValues, createAgentConfig, createAgentConfigStore, exportForSync, importFromSync, locations, newSessionFlags, newSessionOptions };

@@ -129,6 +129,7 @@ function createBrowser({ session, userDataDir, headless = false, saveDelayMs = 4
       observer,
       pageMenu: (id, contents, params) => { if (pageMenu) pageMenu(id, contents, params); },
       searchUrl,
+      onNewWindow: url => { openWindow({ startUrl: url }); },
       onEmpty: () => { if (!win.isDestroyed()) win.close(); },
     });
     const shell = { id: windowId, win, tabs };
@@ -148,7 +149,8 @@ function createBrowser({ session, userDataDir, headless = false, saveDelayMs = 4
     win.on('enter-full-screen', () => tellWindowButtons(true));
     win.on('leave-full-screen', () => tellWindowButtons(false));
     // The tabs of a window that is closed go on the closed-tab stack.
-    win.on('close', () => { for (const entry of tabs.closedEntries()) closedTabs.push(entry); closedListener(); });
+    // (A close held back to ask about unsaved changes, site-host.js, is not a close yet.)
+    win.on('close', event => { if (event.defaultPrevented) return; for (const entry of tabs.closedEntries()) closedTabs.push(entry); closedListener(); });
     win.on('closed', () => { shells.delete(uiId); tabs.destroy(); saver.schedule(); });
     win.webContents.once('did-finish-load', () => {
       if (adopt) {
@@ -189,6 +191,8 @@ function createBrowser({ session, userDataDir, headless = false, saveDelayMs = 4
     const snapshot = store.load();
     if (!snapshot) return false;
     snapshot.windows.forEach((entry, index) => {
+      // A saved empty tab comes back as a New Tab page (tabs.js loads it for no address).
+      entry.tabs = entry.tabs.map(tab => (tab.url === 'about:blank' ? { ...tab, url: '' } : tab));
       openWindow({ restore: entry, bounds: entry.bounds, startUrl: index === snapshot.focusedIndex ? startUrl : '' });
     });
     return true;
@@ -270,7 +274,7 @@ function createBrowser({ session, userDataDir, headless = false, saveDelayMs = 4
       return run(shell, ...args);
     });
     handle(CHANNELS.create, (shell, input) => shell.tabs.create(typeof input === 'string' ? input : ''));
-    handle(CHANNELS.close, (shell, id) => isId(id) && shell.tabs.close(id));
+    handle(CHANNELS.close, (shell, id) => isId(id) && shell.tabs.close(id, { ask: true }));
     handle(CHANNELS.activate, (shell, id) => isId(id) && shell.tabs.activate(id));
     handle(CHANNELS.navigate, (shell, id, input) => (isId(id) && typeof input === 'string' ? shell.tabs.navigate(id, input) : null));
     handle(CHANNELS.back, (shell, id) => isId(id) && shell.tabs.back(id));

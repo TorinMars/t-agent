@@ -68,6 +68,9 @@ router.use('/device-settings', require('./device-settings').createEngineDeviceSe
 router.use('/sign-in-handover', require('./sign-in-handover').createEngineSignInHandoverRouter());
 // Remote ADB: the state of the phone's connection, for a linked engine's tcli (routes/remote-adb.js; its stream is a WebSocket in server.js's upgrade).
 router.use('/remote-adb', require('./remote-adb').createEngineAdbRouter());
+// Updates through the main engine: the version, the code and the release assets this engine gives its linked engines (routes/update-source.js), link
+// tokens with `files:read` only, and only while this engine is the main one.
+router.use('/update-source', require('./update-source').createEngineUpdateSourceRouter());
 // Mind maps of this service, for the other services connected to it (routes/mindmap.js, the same router and service as /api/mindmaps). The token is checked
 // before any body is read; server.js keeps the global JSON parser off this path. Maps belong to no task, so per-task visibility does not apply to them.
 router.use('/mindmaps', require('./mindmap').createMindmapRouter({ getService: require('../services/mindmap').getMindmapService, authenticate: requireEngineAuth() }));
@@ -203,6 +206,8 @@ function infoHandler(req, res) {
       'task-groups:read', 'task-groups:write',
       'documents:read', 'documents:write',
       'files:read', 'files:write',
+      // The editor's routes under /v1/tasks/:id/files (docs/design/file-editor-api.md). A Client proxies each one only to an Engine that lists it.
+      ...require('./task-files').CAPABILITIES,
       // Parity with the Client's own task routes; older Engines simply lack these.
       // tasks:archive: GET /v1/tasks?archived=1, POST /v1/tasks/:id/archive and /restore. An older Engine ignores `archived`, so the Client checks for this first.
       'tasks:archive',
@@ -221,6 +226,9 @@ function infoHandler(req, res) {
       // terminal:notebook: POST /v1/tasks/:id/terminals takes agent 'notebook' (a Shell notebook), GET /v1/tasks/:id/agent-sessions?agent=notebook lists
       // the task folder's .ipynb files, and /v1/tasks/:id/notebooks/:tid/... runs it (routes/notebooks.js, docs/design/shell-notebook.md).
       'terminal:notebook',
+      // terminal:claude-chat: POST /v1/tasks/:id/terminals takes `ui: 'chat'` with agent 'claude' (a Claude chat: the Agent SDK instead of a terminal) and
+      // /v1/tasks/:id/terminals/:terminalId/chat/... runs it (routes/claude-chat.js, docs/design/claude-chat.md). An older Engine would make a Claude terminal.
+      'terminal:claude-chat',
       // terminal:claude-backend: POST /v1/tasks/:id/terminals takes `backend: 'deepseek'` for agent 'claude' (a Claude terminal that runs the Claude Code CLI on DeepSeek's
       // Anthropic-compatible API), GET /v1/tasks/:id/terminals lists it as `backend`, and agent-sessions of claude name the backend of a session. An older Engine ignores
       // the field and would start Anthropic's Claude, so a Client refuses the create for it (docs/design/claude-backends.md).
@@ -373,6 +381,9 @@ function infoHandler(req, res) {
       // updated-notice: GET /v1/updated-notice and POST /v1/updated-notice/ack (routes/updated-notice.js), this engine's "Updated to v…" notice, which a
       // linked service's page shows as one line and acknowledges (link tokens only).
       require('../services/updated-notice').CAPABILITY,
+      // update:source: GET /v1/update-source/... (routes/update-source.js), updates for linked engines while this one is the main engine. Listed by a Git
+      // install with the settings sync on only: an archive install has no commits to hand on.
+      ...(require('../services/settings-sync').syncEnabled() && require('../services/update-serve').sharedUpdateServe().gitInstall() ? [require('../services/update-source').CAPABILITY] : []),
       // device:tier: `company_computer` above, and /v1/device-settings/device-tier.
       require('../services/device-tier').CAPABILITY,
       // settings:device: /v1/device-settings/<path>, the allowlisted per-device settings routes of the page, for a linked device's page (link tokens only).
@@ -460,6 +471,12 @@ router.post('/update/apply', requireEngineAuth('engine:admin'), (req, res) => {
 router.use('/agent-config', require('./agent-config').createEngineRouter({ guard: requireEngineAuth('engine:admin') }));
 // The same for Shell notebooks (routes/notebooks.js); the task visibility guard above covers these paths and ends their event streams.
 router.use('/tasks/:id/notebooks', require('./notebooks').createNotebookRouter({
+  authenticate: requireEngineAuth('terminal:execute'),
+  ownerOf: principal,
+}));
+
+// Claude chat sessions (routes/claude-chat.js), under the task paths too.
+router.use('/tasks/:id/terminals/:tid/chat', require('./claude-chat').createClaudeChatRouter({
   authenticate: requireEngineAuth('terminal:execute'),
   ownerOf: principal,
 }));

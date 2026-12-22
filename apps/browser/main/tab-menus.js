@@ -83,9 +83,9 @@ function createTabActions({ browser, holds }) {
       mute: () => setMuted(shell, id, true),
       unmute: () => setMuted(shell, id, false),
       toNewWindow: () => !held(shell, id) && browser.detachTab(shell, id),
-      close: () => !held(shell, id) && shell.tabs.close(id),
-      closeOthers: () => { if (!held(shell, id)) for (const other of closeOthersIds(tabs, id)) shell.tabs.close(other); },
-      closeRight: () => { if (!held(shell, id)) for (const other of closeRightIds(tabs, id)) shell.tabs.close(other); },
+      close: () => !held(shell, id) && shell.tabs.close(id, { ask: true }),
+      closeOthers: () => { if (!held(shell, id)) for (const other of closeOthersIds(tabs, id)) shell.tabs.close(other, { ask: true }); },
+      closeRight: () => { if (!held(shell, id)) for (const other of closeRightIds(tabs, id)) shell.tabs.close(other, { ask: true }); },
       reopenClosed: () => browser.reopenClosed(),
     };
     return actions[action] ? actions[action]() : false;

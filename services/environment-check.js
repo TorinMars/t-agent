@@ -102,6 +102,19 @@ function createEnvironmentCheck(deps = {}) {
     return { file, version };
   }
 
+  // Where this engine's updates come from (services/update-source.js).
+  const updateSource = deps.updateSource || (async () => require('./update-source').createUpdateSource({ db: require('../db') }).resolve());
+  // `resolve()` has asked the main engine already: no error means it answered.
+  function mainCheck(from) {
+    const extra = { name: 'Main engine (updates)' };
+    const main = from.engine.name;
+    if (!from.error) return done('ok', `Updates come from ${main}`, extra);
+    const fix = 'Check the main engine and the link to it under Settings → Connection, or choose GitHub in “Get updates from”';
+    const impact = 'The update check and updates cannot work';
+    if (from.error === 'UPDATE_MAIN_NOT_LINKED') return done('fail', `There is no link to ${main}`, { ...extra, fix, impact });
+    return done('fail', `${main} cannot be reached`, { ...extra, fix, impact });
+  }
+
   // ── the checks, by feature ──
   const features = [
     {
@@ -165,6 +178,11 @@ function createEnvironmentCheck(deps = {}) {
         { id: 'github', name: 'GitHub (updates)', impact: 'The update check and updates cannot work', url: 'https://github.com', more: ['https://raw.githubusercontent.com'] },
       ].map(entry => ({
         id: entry.id, name: entry.name, run: async () => {
+          // An engine that gets its updates from the main engine needs that one, not GitHub.
+          if (entry.id === 'github') {
+            const from = await updateSource().catch(() => null);
+            if (from && from.source === 'main') return mainCheck(from);
+          }
           const urls = [entry.url, ...(entry.more || [])];
           const answers = await Promise.all(urls.map(url => ask(url)));
           const failed = answers.map((answer, index) => ({ answer, host: hostOf(urls[index]) })).filter(item => !item.answer.ok);

@@ -73,8 +73,8 @@
     <string name="settings_check_available">有新版本 %1$s</string>
     <string name="settings_check_downloaded">版本 %1$s 已下载</string>
     <string name="settings_check_engine_older">你的引擎是版本 %1$s，比这个应用旧。请先更新引擎。</string>
-    <string name="settings_check_fetching">引擎正在从 GitHub 获取版本 %1$s。请一分钟后再试。</string>
-    <string name="settings_check_fetching_plain">引擎正在从 GitHub 获取与它版本相同的应用。请一分钟后再试。</string>
+    <string name="settings_check_fetching">引擎正在获取版本 %1$s。请一分钟后再试。</string>
+    <string name="settings_check_fetching_plain">引擎正在获取与它版本相同的应用。请一分钟后再试。</string>
     <string name="settings_check_fetch_error">引擎无法获取应用：%1$s</string>
     <string name="settings_check_unreachable">无法连接引擎</string>
     <string name="settings_check_no_app">引擎还没有可提供的应用</string>
@@ -82,7 +82,7 @@
     <string name="settings_auto_install">自动安装更新</string>
     <string name="settings_auto_install_detail">开启：离开应用一分钟后，新版本会自动安装。关闭：只下载，点“立即安装”时才安装。第一次安装时 Android 会询问。</string>
     <string name="settings_release_page">打开发布页面</string>
-    <string name="settings_release_page_detail">你的引擎版本在 GitHub 上的页面，可以在那里手动下载应用。</string>
+    <string name="settings_release_page_detail">你的引擎版本在 GitHub 上的页面，可以在那里手动下载应用（私有仓库需要登录）。</string>
 
     <!-- Notifications (Notifier.kt, NotificationService.kt) -->
     <string name="notify_channel_needs_you">需要你处理</string>
@@ -261,17 +261,10 @@
 
     <!-- App settings › VPN: the subscription (VpnActivity.kt, "The subscription" in docs/design/android-vpn.md) -->
     <string name="vpn_section_subscription">订阅</string>
-    <string name="vpn_subscription">订阅链接</string>
-    <string name="vpn_subscription_none">未设置。点按输入 VPN 服务商给你的地址。</string>
     <string name="vpn_subscription_loading">正在从引擎读取…</string>
     <string name="vpn_subscription_failed">无法读取订阅：%1$s</string>
-    <string name="vpn_subscription_show">显示</string>
-    <string name="vpn_subscription_hide">隐藏</string>
-    <string name="vpn_subscription_show_named">显示订阅链接</string>
-    <string name="vpn_subscription_hide_named">隐藏订阅链接</string>
-    <string name="vpn_subscription_edit">订阅链接</string>
     <string name="vpn_subscription_field">地址（http 或 https）</string>
-    <string name="vpn_subscription_helper">由你的主引擎保存并获取。除非你点“显示”，否则不会完整显示。</string>
+    <string name="vpn_subscription_helper">由你的主引擎保存并获取。除非你点眼睛按钮，否则不会完整显示。</string>
     <string name="vpn_subscription_save">保存</string>
     <string name="vpn_subscription_saved">已保存。引擎已获取配置。</string>
     <string name="vpn_subscription_bad_empty">请输入地址。</string>
@@ -279,8 +272,6 @@
     <string name="vpn_subscription_bad_spaces">地址里不能有空格。</string>
     <string name="vpn_subscription_bad_url">这不是网址。</string>
     <string name="vpn_subscription_bad_scheme">地址必须以 http:// 或 https:// 开头。</string>
-    <string name="vpn_subscription_engine">在你的引擎上</string>
-    <string name="vpn_subscription_engine_value">%1$d 个代理 · %2$d 个分组 · 获取于 %3$s</string>
     <string name="vpn_subscription_engine_never">还没有获取</string>
     <string name="vpn_subscription_engine_error">上次获取失败：%1$s</string>
     <string name="vpn_subscription_changes">配置变化</string>
@@ -295,6 +286,26 @@
     <string name="vpn_change_groups">分组</string>
     <string name="vpn_change_rules">规则</string>
     <string name="vpn_change_providers">提供者</string>
+    <string name="vpn_sub_add">添加订阅</string>
+    <string name="vpn_sub_default">默认</string>
+    <string name="vpn_sub_missing">选中的订阅已不存在，现在使用默认订阅。</string>
+    <string name="vpn_sub_none">还没有地址</string>
+    <string name="vpn_sub_fetched">%1$d 个节点 · %2$s更新</string>
+    <string name="vpn_sub_more">%1$s 的操作</string>
+    <string name="vpn_sub_in_use">使用中</string>
+    <string name="vpn_sub_edit">编辑</string>
+    <string name="vpn_sub_update_now">立即更新</string>
+    <string name="vpn_sub_delete">删除</string>
+    <string name="vpn_sub_new_title">新订阅</string>
+    <string name="vpn_sub_edit_title">编辑订阅</string>
+    <string name="vpn_sub_name">名称</string>
+    <string name="vpn_sub_name_empty">请输入名称。</string>
+    <string name="vpn_sub_name_long">名称太长。</string>
+    <string name="vpn_sub_name_bad">名称里有不允许的字符。</string>
+    <string name="vpn_sub_hours">更新间隔：%1$s</string>
+    <string name="vpn_sub_delete_title">删除这个订阅？</string>
+    <string name="vpn_sub_delete_message">%1$s 会从所有设备上删除，它的地址无法找回。</string>
+    <string name="vpn_sub_delete_in_use">%1$s 会从所有设备上删除，它的地址无法找回。本机将改用默认订阅。</string>
     <string name="vpn_subscription_hours">更新间隔</string>
     <string name="vpn_subscription_hours_one">1 小时</string>
     <string name="vpn_subscription_hours_value">%1$d 小时</string>
@@ -734,16 +745,16 @@
 
     <!-- Why the engine could not get the app from GitHub (core/AppUpdate.kt FetchFailure), after "The engine could not get the app:" -->
     <string name="fetch_error_unknown">未知错误</string>
-    <string name="fetch_error_not_released">这个版本在 GitHub 上没有应用</string>
-    <string name="fetch_error_http">GitHub 返回了 %1$s</string>
-    <string name="fetch_error_hash">GitHub 上的文件与校验值不符</string>
-    <string name="fetch_error_size">GitHub 上的文件大小不对</string>
-    <string name="fetch_error_meta">GitHub 上的应用说明无效</string>
-    <string name="fetch_error_untrusted">GitHub 把引擎引向了一个它不信任的地方</string>
-    <string name="fetch_error_timeout">GitHub 响应太慢</string>
+    <string name="fetch_error_not_released">这个版本的发布里没有应用</string>
+    <string name="fetch_error_http">下载返回了 %1$s</string>
+    <string name="fetch_error_hash">下载的文件与校验值不符</string>
+    <string name="fetch_error_size">下载的文件大小不对</string>
+    <string name="fetch_error_meta">下载的应用说明无效</string>
+    <string name="fetch_error_untrusted">下载被引向了引擎不信任的地方</string>
+    <string name="fetch_error_timeout">下载超时</string>
     <string name="fetch_error_write">引擎无法保存文件</string>
     <string name="fetch_error_repository">引擎没有有效的 GitHub 仓库</string>
-    <string name="fetch_error_failed">引擎无法连接 GitHub</string>
+    <string name="fetch_error_failed">引擎无法下载它</string>
 
     <!-- Updates (Updater.kt): the reason when Android gave none -->
     <string name="update_refused">Android 拒绝了这次更新</string>

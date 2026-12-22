@@ -1,0 +1,461 @@
+// The HTTP API of Claude chat sessions with the real routes and the real server behind the host (routes/terminal.js chatAdapter): making a chat row,
+// what refuses it as a terminal, the start of its process with the environment of a terminal session, the events stream, the Engine's /v1 routes and
+// the Client's forwarding. The Agent SDK is a scripted stand-in: no program is started. Temporary data folder, HOME and agent homes.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { EventEmitter } = require('node:events');
+
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 't-agent-chat-routes-'));
+process.env.T_AGENT_DATA_DIR = path.join(root, 'data');
+process.env.TASKS_BASE_DIR = path.join(root, 'tasks');
+process.env.SESSION_SECRET = 'claude-chat-routes-test-secret-claude-chat-routes-test-secret';
+process.env.HOME = path.join(root, 'home');
+process.env.ZDOTDIR = process.env.HOME;
+fs.mkdirSync(process.env.HOME, { recursive: true });
+fs.writeFileSync(path.join(process.env.HOME, '.zshrc'), '');
+fs.writeFileSync(path.join(process.env.HOME, '.bash_profile'), '');
+for (const name of ['TA_HOOK_URL', 'TA_HOOK_TOKEN', 'TA_ATTENTION_URL', 'TA_ATTENTION_TOKEN', 'TA_SESSION_NAME', 'TA_PEER_URL', 'TA_TCLI', 'TA_CLAUDE_BIN']) delete process.env[name];
+require('../test-support/agent-homes').useTemporaryAgentHomes();
+const workRoot = path.join(root, 'tasks');
+fs.mkdirSync(workRoot, { recursive: true });
+
+const authPath = require.resolve('../middleware/auth');
+require.cache[authPath] = {
+  id: authPath, filename: authPath, loaded: true,
+  exports(req, res, next) { req.session = { user: { login: 'owner', work_dir: workRoot } }; next(); },
+};
+
+const express = require('express');
+const db = require('../db');
+const terminal = require('../routes/terminal');
+const engineTasks = require('../services/engine-tasks');
+const { createClaudeChatHost } = require('../services/claude-chat');
+const { createFakeSdk } = require('../test-support/fake-claude-sdk');
+const { createAccessToken } = require('../services/engine-auth');
+const { encryptToken } = require('../lib/token-crypto');
+
+const sdk = createFakeSdk();
+const host = createClaudeChatHost({ adapter: terminal.chatAdapter, loadSdk: sdk.loadSdk, log: { warn() {} } });
+terminal.setChatHost(host);
+terminal.setHookEndpoint('http://127.0.0.1:1/hooks/terminal-activity');
+
+const servers = [];
+const listen = app => new Promise(resolve => { const server = app.listen(0, '127.0.0.1', () => resolve(`http://127.0.0.1:${server.address().port}`)); servers.push(server); });
+let local, engine, proxy, auth, remoteId, oldRemoteId;
+
+test.before(async () => {
+  const localApp = express();
+  localApp.use('/api/tasks/:id/terminals/:tid/chat', require('../routes/claude-chat').createClaudeChatRouter());
+  localApp.use(express.json({ limit: '32mb' }));
+  localApp.use('/api/claude-chat-settings', require('../routes/claude-chat-settings').createClaudeChatSettingsRouter({ clientOrigin: (req, res, next) => next() }));
+  localApp.use('/api/tasks', require('../routes/tasks'));
+  local = await listen(localApp);
+
+  const engineApp = express();
+  engineApp.use((req, res, next) => (/\/chat(\/|$)/.test(req.path) ? next() : express.json()(req, res, next)));
+  engineApp.use('/v1', require('../routes/engine-v1'));
+  engine = await listen(engineApp);
+  const token = createAccessToken(db, { principalId: 'owner' }).token;
+  auth = { Authorization: `Bearer ${token}` };
+
+  const oldApp = express();
+  oldApp.get('/v1/info', (req, res) => res.json({ capabilities: ['tasks:read', 'terminal:execute'] }));
+  const old = await listen(oldApp);
+  const remote = base => db.prepare('INSERT INTO remote_servers (owner_id, name, base_url, token_cipher) VALUES (?, ?, ?, ?)')
+    .run('owner', base, base, encryptToken(token, process.env.SESSION_SECRET)).lastInsertRowid;
+  remoteId = remote(engine);
+  oldRemoteId = remote(old);
+  const proxyApp = express();
+  proxyApp.use((req, res, next) => (/\/chat(\/|$)/.test(req.path) ? next() : express.json()(req, res, next)));
+  proxyApp.use('/api/remote-servers', require('../routes/remote-servers'));
+  proxy = await listen(proxyApp);
+});
+
+test.after(async () => {
+  terminal.shutdownTerminals();
+  await Promise.all(servers.map(server => new Promise(resolve => { server.closeAllConnections?.(); server.close(resolve); })));
+  db.close();
+  try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* still in use */ }
+});
+
+async function call(method, url, body, headers = {}) {
+  const response = await fetch(url, { method, headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...headers }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+  const text = await response.text();
+  let parsed = text;
+  try { parsed = JSON.parse(text); } catch { /* not JSON */ }
+  return { status: response.status, body: parsed };
+}
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+async function waitFor(check, what, timeoutMs = 8000) {
+  const end = Date.now() + timeoutMs;
+  for (;;) {
+    const value = await check();
+    if (value) return value;
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    await sleep(20);
+  }
+}
+async function follow(url, headers = {}) {
+  const controller = new AbortController();
+  const response = await fetch(url, { headers, signal: controller.signal });
+  const stream = { status: response.status, type: response.headers.get('content-type'), list: [], close: () => controller.abort() };
+  if (response.status !== 200) { stream.body = await response.json(); return stream; }
+  (async () => {
+    const decoder = new TextDecoder();
+    let buffer = '';
+    try {
+      for await (const chunk of response.body) {
+        buffer += decoder.decode(chunk, { stream: true });
+        let at;
+        while ((at = buffer.indexOf('\n\n')) >= 0) {
+          const block = buffer.slice(0, at);
+          buffer = buffer.slice(at + 2);
+          if (block.startsWith('data: ')) stream.list.push(JSON.parse(block.slice(6)));
+        }
+      }
+    } catch { /* closed */ }
+    stream.ended = true;
+  })();
+  return stream;
+}
+
+const newTask = (title, owner = 'owner') => engineTasks.createTask(owner, { title });
+const api = taskId => `${local}/api/tasks/${taskId}`;
+async function newChat(taskId, extra = {}) {
+  const created = await call('POST', `${api(taskId)}/terminals`, { agent: 'claude', ui: 'chat', ...extra });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  return created.body;
+}
+const chatUrl = (taskId, id) => `${api(taskId)}/terminals/${id}/chat`;
+async function started(count) {
+  await waitFor(() => sdk.queries.length > count && sdk.last().received.length, 'the process');
+  return sdk.last();
+}
+
+class Socket extends EventEmitter {
+  readyState = 1;
+  send() {}
+  ping() {}
+  terminate() { this.close(1006); }
+  close(code, reason) { this.readyState = 3; this.code = code; this.reason = reason; this.emit('close'); }
+}
+
+test('a chat session is a Claude row with ui chat: made with its conversation id, listed, never a terminal', async () => {
+  const task = newTask('Chat rows');
+  for (const body of [{ ui: 'chat' }, { agent: 'codex', ui: 'chat' }, { agent: 'claude', ui: 'page' }, { agent: 'claude', ui: 'chat', command: 'x' }]) {
+    const refused = await call('POST', `${api(task.id)}/terminals`, body);
+    assert.equal(refused.status, 400, JSON.stringify(body));
+  }
+  const chat = await newChat(task.id);
+  assert.deepEqual([chat.agent, chat.ui, chat.has_start_command], ['claude', 'chat', false]);
+  const row = db.prepare('SELECT ui, agent_session_id, start_command FROM task_terminals WHERE terminal_id = ?').get(chat.terminal_id);
+  assert.match(row.agent_session_id, /^[0-9a-f-]{36}$/);
+  assert.deepEqual([row.ui, row.start_command], ['chat', '']);
+  const listed = (await call('GET', `${api(task.id)}/terminals`)).body.find(item => item.terminal_id === chat.terminal_id);
+  assert.deepEqual([listed.agent, listed.ui], ['claude', 'chat']);
+  const plain = (await call('POST', `${api(task.id)}/terminals`, { agent: 'claude' })).body;
+  assert.equal((await call('GET', `${api(task.id)}/terminals`)).body.find(item => item.terminal_id === plain.terminal_id).ui, undefined);
+  assert.equal((await call('GET', chatUrl(task.id, plain.terminal_id))).body.error, 'CHAT_NOT_CHAT');
+
+  const known = '12345678-1234-4234-8234-123456789012';
+  const opened = await newChat(task.id, { session_id: known, title: 'Old talk' });
+  assert.equal((await call('GET', chatUrl(task.id, opened.terminal_id))).body.session_id, known);
+  assert.equal((await newChat(task.id, { session_id: known })).terminal_id, opened.terminal_id, 'one chat per conversation');
+
+  const ws = new Socket();
+  terminal.handleWs(ws, { url: `/terminal/ws?taskId=${task.id}&terminalId=${chat.terminal_id}&clientId=test` }, { login: 'owner' }, task.id, chat.terminal_id);
+  assert.deepEqual([ws.code, ws.reason], [1008, 'CHAT_NOT_TERMINAL']);
+  assert.deepEqual(terminal.liveTerminalIds(task.id), [], 'no shell runs for it');
+  assert.equal(terminal.promptState(task.id, chat.terminal_id), 'idle');
+  const backends = await call('GET', `${api(task.id)}/terminals/${chat.terminal_id}/backends`);
+  assert.equal(backends.body.error, 'CHAT_NOT_TERMINAL');
+  assert.equal((await call('GET', `${api(task.id)}/terminals/${chat.terminal_id}/cwd`)).status, 200);
+});
+
+test('the first message starts Claude as a terminal would: its folder, environment, hooks, settings; events reach two pages', async () => {
+  const task = newTask('Start');
+  const chat = await newChat(task.id);
+  const base = chatUrl(task.id, chat.terminal_id);
+  const snapshot = (await call('GET', base)).body;
+  assert.deepEqual([snapshot.ui, snapshot.state, snapshot.live, snapshot.pending, snapshot.queue], ['chat', 'none', false, [], []]);
+  const one = await follow(`${base}/events?after=${snapshot.last_seq}`);
+  const two = await follow(`${base}/events?after=${snapshot.last_seq}`);
+  assert.equal(one.type, 'text/event-stream');
+
+  const count = sdk.queries.length;
+  const sent = await call('POST', `${base}/messages`, { id: 'first', text: 'hello' });
+  assert.deepEqual([sent.status, sent.body.id], [202, 'first']);
+  const query = await started(count);
+  const { options } = query;
+  assert.equal(options.sessionId, snapshot.session_id);
+  assert.equal(options.cwd, task.work_dir);
+  assert.ok(options.env.CLAUDE_CONFIG_DIR.startsWith(fs.realpathSync(os.tmpdir())) || options.env.CLAUDE_CONFIG_DIR.startsWith(os.tmpdir()));
+  assert.match(options.env.TA_HOOK_URL, /\/hooks\/terminal-activity\?task=\d+&terminal=/);
+  assert.ok(options.env.TA_HOOK_TOKEN);
+  assert.equal(options.env.CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS, '1');
+  assert.ok(options.settings && typeof options.settings === 'object');
+  assert.deepEqual(options.systemPrompt, { type: 'preset', preset: 'claude_code' });
+  assert.equal(options.permissionMode, 'default');
+
+  query.init();
+  query.state('running');
+  const promise = query.ask('Bash', { command: 'ls' });
+  await waitFor(() => one.list.some(event => event.type === 'request') && two.list.some(event => event.type === 'request'), 'the request on both pages');
+  // As a terminal that asks: 'done' with a waiting kind.
+  assert.equal(terminal.activitySnapshot([task.id])[task.id][chat.terminal_id], 'done');
+  assert.equal(terminal.waitingKindSnapshot([task.id])[task.id][chat.terminal_id], 'accept');
+  assert.equal(terminal.promptState(task.id, chat.terminal_id), 'busy');
+  assert.ok(terminal.liveTerminalActivity().some(item => item.terminal_id === chat.terminal_id && item.state === 'waiting'));
+  assert.ok(terminal.liveAgentSessions().some(item => item.terminal_id === chat.terminal_id));
+  assert.ok(terminal.updateIdleTerminals().some(item => item.awaiting), 'a waiting chat holds "Update all"');
+  const request = one.list.find(event => event.type === 'request').request;
+  assert.equal((await call('POST', `${base}/requests/${request.id}`, { decision: 'allow' })).status, 200);
+  assert.equal((await promise).behavior, 'allow');
+  await waitFor(() => two.list.some(event => event.type === 'request_resolved' && event.outcome === 'allowed'), 'the resolution on the other page');
+  const gone = await call('POST', `${base}/requests/${request.id}`, { decision: 'allow' });
+  assert.deepEqual([gone.status, gone.body.error], [409, 'REQUEST_GONE']);
+  assert.deepEqual((await call('POST', `${base}/interrupt`)).body, { ok: true });
+  assert.deepEqual((await call('POST', `${base}/settings`, { model: 'sonnet' })).body.info.model, 'sonnet');
+  query.result();
+  query.state('idle');
+  await waitFor(() => terminal.activitySnapshot([task.id])[task.id]?.[chat.terminal_id] === 'done', 'done, unread');
+  terminal.acknowledgeActivity(task.id, chat.terminal_id);
+  assert.equal(terminal.activitySnapshot([task.id])[task.id], undefined);
+
+  // The hooks of the process report through the same route as a terminal's.
+  assert.equal(terminal.reportHook(task.id, chat.terminal_id, options.env.TA_HOOK_TOKEN, 'start', {}), 204);
+  assert.equal(terminal.activitySnapshot([task.id])[task.id][chat.terminal_id], 'running');
+  assert.equal(terminal.reportHook(task.id, chat.terminal_id, options.env.TA_HOOK_TOKEN, 'stop', {}), 204);
+
+  assert.equal(terminal.reportHook(task.id, chat.terminal_id, options.env.TA_HOOK_TOKEN, 'session', { session_id: '00000000-0000-4000-8000-000000000000', source: 'clear' }), 204);
+  assert.equal((await call('GET', base)).body.session_id, snapshot.session_id, 'the host keeps the conversation id, not the session hook');
+
+  // Presence, as a terminal socket gives it.
+  assert.equal((await call('POST', `${base}/presence`, { visible: true, client: 'p1' })).status, 200);
+  assert.equal(terminal.isTerminalForeground(task.id, chat.terminal_id), true);
+  await call('POST', `${base}/presence`, { visible: false, client: 'p1' });
+  assert.equal(terminal.isTerminalForeground(task.id, chat.terminal_id), false);
+  assert.equal((await call('POST', `${base}/presence`, {})).status, 400);
+
+  // Reconnecting with the cursor replays what came after it; a cursor of another run resets.
+  const last = one.list.at(-1).seq;
+  const again = await follow(`${base}/events?after=${one.list[0].seq}`);
+  await waitFor(() => again.list.some(event => event.seq === last), 'the replay');
+  assert.ok(again.list.every(event => event.seq > one.list[0].seq));
+  const reset = await follow(`${base}/events?after=5`);
+  await waitFor(() => reset.list.length, 'the reset');
+  assert.deepEqual([reset.list[0].type, reset.list[0].reason], ['reset', 'restarted']);
+  assert.deepEqual((await call('GET', `${base}/history`)).body, { messages: [], next: null });
+  for (const stream of [one, two, again, reset]) stream.close();
+});
+
+test('history is read from the transcript, and a later start resumes the conversation', async () => {
+  const task = newTask('History');
+  const chat = await newChat(task.id);
+  const base = chatUrl(task.id, chat.terminal_id);
+  const id = (await call('GET', base)).body.session_id;
+  const count = sdk.queries.length;
+  await call('POST', `${base}/messages`, { id: 'a', text: 'hi' });
+  const query = await started(count);
+  const project = path.join(query.options.env.CLAUDE_CONFIG_DIR, 'projects', fs.realpathSync(task.work_dir).replace(/[^A-Za-z0-9]/g, '-'));
+  fs.mkdirSync(project, { recursive: true });
+  fs.writeFileSync(path.join(project, `${id}.jsonl`), `${JSON.stringify({ uuid: 'u1', parentUuid: null, type: 'user', message: { role: 'user', content: 'hi' }, timestamp: '2026-01-01T00:00:00Z', cwd: task.work_dir, sessionId: id })}\n`);
+  const history = (await call('GET', `${base}/history`)).body;
+  assert.deepEqual(history.messages.map(message => message.uuid), ['u1']);
+  query.init();
+  await waitFor(async () => (await call('GET', base)).body.info.claude_code_version, 'init');
+  query.crash();
+  await waitFor(async () => (await call('GET', base)).body.state === 'stopped', 'stopped');
+  await call('POST', `${base}/messages`, { id: 'b', text: 'again' });
+  await waitFor(() => sdk.last() !== query, 'a new process');
+  assert.equal(sdk.last().options.resume, id);
+});
+
+test('close, delete and undo, task close and the archived task', async () => {
+  const task = newTask('Controls');
+  const chat = await newChat(task.id);
+  const base = chatUrl(task.id, chat.terminal_id);
+  let count = sdk.queries.length;
+  await call('POST', `${base}/messages`, { id: 'a', text: 'hi' });
+  let query = await started(count);
+  const control = action => call('POST', `${api(task.id)}/terminal/control`, { action, terminal_id: chat.terminal_id });
+  assert.deepEqual((await control('close')).body, { success: true, action: 'close', had_session: true });
+  assert.equal(query.closed, true);
+  assert.equal((await control('restart-workdir')).status, 200);
+  assert.ok((await call('GET', `${api(task.id)}/terminals`)).body.some(row => row.terminal_id === chat.terminal_id), 'the row stays');
+
+  count = sdk.queries.length;
+  await call('POST', `${base}/messages`, { id: 'b', text: 'more' });
+  query = await started(count);
+  const stream = await follow(`${base}/events`);
+  assert.equal((await control('delete')).status, 200);
+  assert.equal(query.closed, true);
+  await waitFor(() => stream.ended, 'the stream to end');
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM system_state WHERE key = ?').get(`claude_chat_v1:${task.id}:${chat.terminal_id}`).n, 0);
+  assert.equal((await call('GET', base)).status, 404);
+
+  const other = await newChat(task.id);
+  count = sdk.queries.length;
+  await call('POST', `${chatUrl(task.id, other.terminal_id)}/messages`, { id: 'c', text: 'hi' });
+  query = await started(count);
+  assert.equal((await call('POST', `${api(task.id)}/archive`)).status, 200);
+  await waitFor(() => query.closed, 'the process of an archived task to end');
+  const refused = await call('POST', `${chatUrl(task.id, other.terminal_id)}/messages`, { id: 'd', text: 'x' });
+  assert.deepEqual([refused.status, refused.body.error], [409, 'TASK_ARCHIVED']);
+});
+
+test('one writer of a conversation: a terminal does not continue one while its chat works', async () => {
+  const task = newTask('Writers');
+  const chat = await newChat(task.id);
+  const base = chatUrl(task.id, chat.terminal_id);
+  const id = (await call('GET', base)).body.session_id;
+  const count = sdk.queries.length;
+  await call('POST', `${base}/messages`, { id: 'a', text: 'work' });
+  const query = await started(count);
+  query.init();
+  query.state('running');
+  const refused = await call('POST', `${api(task.id)}/terminals`, { agent: 'claude', session_id: id });
+  assert.deepEqual([refused.status, refused.body.error], [409, 'CHAT_SESSION_BUSY']);
+  assert.match(refused.body.message, /Claude chat/);
+  // A terminal row that already has the conversation gets no shell either (reopen).
+  const other = (await call('POST', `${api(task.id)}/terminals`, { agent: 'claude' })).body.terminal_id;
+  db.prepare('UPDATE task_terminals SET agent_session_id = ? WHERE terminal_id = ?').run(id, other);
+  const ws = new Socket();
+  const sent = [];
+  ws.send = data => sent.push(data);
+  terminal.handleWs(ws, { url: `/terminal/ws?taskId=${task.id}&terminalId=${other}&clientId=test` }, { login: 'owner' }, task.id, other);
+  assert.match(sent.join(''), /working in a Claude chat/);
+  assert.deepEqual(terminal.liveTerminalIds(task.id).filter(item => item === other), []);
+  query.result();
+  query.state('idle');
+  await waitFor(async () => (await call('GET', base)).body.state === 'idle', 'idle');
+  assert.equal((await call('POST', `${api(task.id)}/terminals`, { agent: 'claude', session_id: id })).status, 201, 'an idle chat gives the conversation up');
+});
+
+test('a message to a deleted chat fails, and no terminal takes its place; Undo brings the chat back', async () => {
+  const task = newTask('Deleted');
+  const chat = await newChat(task.id, { title: 'Chat one' });
+  const id = chat.terminal_id;
+  const control = action => call('POST', `${api(task.id)}/terminal/control`, { action, terminal_id: id });
+  const rows = () => db.prepare('SELECT terminal_id, ui FROM task_terminals WHERE task_id = ?').all(task.id);
+  const session = { agent: 'claude', id: db.prepare('SELECT agent_session_id FROM task_terminals WHERE terminal_id = ?').get(id).agent_session_id };
+
+  assert.equal((await control('delete-later')).status, 200);
+  assert.equal(terminal.promptState(task.id, id), 'gone');
+  assert.equal(terminal.sendPrompt(task.id, id, 'x'), false);
+  assert.equal(terminal.sendToTerminal(task.id, id, 'x'), false);
+  assert.equal(terminal.deliverySessions.inspect(task.id, id).closed, true);
+  assert.equal((await control('undo-delete')).status, 200);
+  assert.deepEqual(rows(), [{ terminal_id: id, ui: 'chat' }]);
+  assert.equal(terminal.promptState(task.id, id), 'idle');
+
+  const told = [];
+  terminal.onTerminalDeleted(info => told.push(info));
+  assert.equal((await control('delete')).status, 200);
+  assert.deepEqual([told.at(-1).agent, told.at(-1).agent_session], [null, null], 'tcli session keeps nothing to continue it with');
+  assert.equal(terminal.promptState(task.id, id), 'gone');
+  assert.equal(terminal.sendPrompt(task.id, id, 'x'), false);
+  assert.equal(terminal.sendToTerminal(task.id, id, 'x'), false);
+  const { createPromptDelivery } = require('../services/prompt-delivery');
+  const delivery = createPromptDelivery({ sessions: terminal.deliverySessions });
+  const result = await new Promise(resolve => delivery.start({ task_id: task.id, terminal_id: id, text: 'go', agent_session: session }, { onEnd: resolve }));
+  assert.deepEqual([result.state, result.reason], ['failed', 'not_found']);
+  assert.deepEqual(rows(), [], 'no row was made or brought back');
+});
+
+test('the state kept of a chat goes with its task', async () => {
+  const task = newTask('Purged');
+  const chat = await newChat(task.id);
+  const key = `claude_chat_v1:${task.id}:${chat.terminal_id}`;
+  const count = () => db.prepare('SELECT COUNT(*) n FROM system_state WHERE key = ?').get(key).n;
+  assert.equal(count(), 1);
+  assert.equal((await call('DELETE', api(task.id))).status, 200);
+  assert.equal(count(), 0);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM claude_chats_gone WHERE task_id = ?').get(task.id).n, 0);
+});
+
+test('a rename names the conversation through the SDK, running or not', async () => {
+  const task = newTask('Rename');
+  const chat = await newChat(task.id);
+  const base = chatUrl(task.id, chat.terminal_id);
+  const id = (await call('GET', base)).body.session_id;
+  const project = path.join(process.env.CLAUDE_CONFIG_DIR, 'projects', fs.realpathSync(task.work_dir).replace(/[^A-Za-z0-9]/g, '-'));
+  fs.mkdirSync(project, { recursive: true });
+  const file = path.join(project, `${id}.jsonl`);
+  fs.writeFileSync(file, `${JSON.stringify({ uuid: 'u1', parentUuid: null, type: 'user', message: { role: 'user', content: 'hi' }, cwd: task.work_dir })}
+`);
+  const names = () => fs.readFileSync(file, 'utf8').trim().split('\n').map(line => JSON.parse(line)).filter(row => row.type === 'custom-title').map(row => row.customTitle);
+  const rename = title => call('PATCH', `${api(task.id)}/terminals/${chat.terminal_id}`, { title });
+  assert.equal((await rename('Offline name')).status, 200);
+  await waitFor(() => names().length === 1, 'the name');
+  const count = sdk.queries.length;
+  await call('POST', `${base}/messages`, { id: 'a', text: 'hi' });
+  const query = await started(count);
+  assert.deepEqual(query.options.extraArgs, { name: 'Offline name' });
+  await rename('Live name');
+  await waitFor(() => names().length === 2, 'the second name');
+  assert.deepEqual(names(), ['Offline name', 'Live name']);
+  assert.equal(query.received.length, 1, 'nothing is typed into the conversation');
+});
+
+test('reading the plan usage does not touch a live chat query', async () => {
+  const task = newTask('Usage');
+  const chat = await newChat(task.id);
+  const count = sdk.queries.length;
+  await call('POST', `${chatUrl(task.id, chat.terminal_id)}/messages`, { id: 'a', text: 'hi' });
+  const query = await started(count);
+  const calls = [...query.calls];
+  let closed = false;
+  const usage = { loadSdk: async () => ({ query: () => ({ close() { closed = true; }, usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: async () => ({ rate_limits_available: true, rate_limits: {} }) }) }), executable: '/nothing' };
+  await require('../lib/claude-sdk').loadLimits({ deps: usage });
+  assert.equal(closed, true);
+  assert.deepEqual([query.closed, query.calls, query.received.length], [false, calls, 1]);
+});
+
+test('the limit of processes is a setting of this computer', async () => {
+  assert.deepEqual((await call('GET', `${local}/api/claude-chat-settings`)).body, { max_live: 8 });
+  assert.equal((await call('PUT', `${local}/api/claude-chat-settings`, { max_live: 0 })).status, 400);
+  assert.deepEqual((await call('PUT', `${local}/api/claude-chat-settings`, { max_live: 3 })).body, { max_live: 3 });
+  assert.deepEqual((await call('GET', `${local}/api/claude-chat-settings`)).body, { max_live: 3 });
+});
+
+test('the Engine API and the forwarding of the Client; an Engine without the capability is not asked', async () => {
+  const task = newTask('Remote');
+  const info = (await call('GET', `${engine}/v1/info`, undefined, auth)).body;
+  assert.ok(info.capabilities.includes('terminal:claude-chat'));
+  const created = await call('POST', `${proxy}/api/remote-servers/${remoteId}/tasks/${task.id}/terminals`, { agent: 'claude', ui: 'chat' });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  assert.equal(created.body.ui, 'chat');
+  const id = created.body.terminal_id;
+  const engineBase = `${engine}/v1/tasks/${task.id}/terminals/${id}/chat`;
+  const proxyBase = `${proxy}/api/remote-servers/${remoteId}/tasks/${task.id}/terminals/${id}/chat`;
+  assert.equal((await call('GET', engineBase)).status, 401);
+  assert.equal((await call('GET', engineBase, undefined, auth)).body.ui, 'chat');
+  const theirs = newTask('Theirs', 'someone-else');
+  assert.equal((await call('GET', `${engine}/v1/tasks/${theirs.id}/terminals/${id}/chat`, undefined, auth)).status, 404);
+  assert.equal((await call('GET', proxyBase)).body.state, 'none');
+  const stream = await follow(`${proxyBase}/events?after=0`);
+  const count = sdk.queries.length;
+  const sent = await call('POST', `${proxyBase}/messages`, { id: 'r1', text: 'far away' });
+  assert.equal(sent.status, 202);
+  const query = await started(count);
+  assert.equal(query.received[0].message.content, 'far away');
+  await waitFor(() => stream.list.some(event => event.type === 'user'), 'the event through the proxy');
+  stream.close();
+  assert.equal((await call('POST', `${proxyBase}/presence`, { visible: true })).status, 200);
+  assert.deepEqual((await call('POST', `${proxyBase}/interrupt`, {})).body, { ok: true });
+  assert.equal((await call('POST', `${proxyBase}/settings`, { effort: 'low' })).body.info.effort, 'low');
+  assert.equal((await call('GET', `${proxyBase}/history`)).status, 200);
+  const gone = await call('POST', `${proxyBase}/requests/nothing`, { decision: 'allow' });
+  assert.deepEqual([gone.status, gone.body.error], [409, 'REQUEST_GONE']);
+  assert.equal((await call('DELETE', `${proxyBase}/queue/nothing`)).body.error, 'MESSAGE_NOT_QUEUED');
+
+  const old = `${proxy}/api/remote-servers/${oldRemoteId}/tasks/${task.id}/terminals`;
+  for (const [method, url, body] of [['POST', old, { agent: 'claude', ui: 'chat' }], ['GET', `${old}/${id}/chat`], ['POST', `${old}/${id}/chat/messages`, { id: 'x', text: 'y' }], ['GET', `${old}/${id}/chat/events`]]) {
+    const answer = await call(method, url, body);
+    assert.deepEqual([answer.status, answer.body.error], [501, 'CHAT_UNSUPPORTED'], `${method} ${url}`);
+  }
+});

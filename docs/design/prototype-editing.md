@@ -9,7 +9,7 @@ The person edits and designs a prototype in the viewer itself, in three modes bu
 - **The source is the truth.** A mode changes the screen's HTML (and in P2 the shared css) as text. The sandboxed screen is only a picture of it. Nothing that comes back from the screen is ever saved: a screen is untrusted, and it could send any "serialized" document. So there is no serialize message; the page saves its own source, and the bridge script and the editor's marks cannot end up in it.
 - **Elements by number.** `lib/prototype-edit.js` reads the source with a small tag reader that keeps every element's offsets (comments, raw text elements, void elements, the usual left-out end tags, `svg` and `math` self-closing). Elements are numbered in document order (`eid`, from 1; `html`, `head` and what draws nothing have no number, nothing inside `svg` or `template` either). `markSource` writes `data-tagent-eid="<n>"` on those start tags in the copy that is drawn. The numbers change after a structural edit, so every operation returns the new number of the element it worked on.
 - **Faithful.** An operation splices only what it changes; all other bytes stay. There is no DOM serialization, so quoting, comments, scripts and white space survive.
-- **Styles are inline.** A change writes the element's `style` attribute. Reasons: it is local (a class of the shared css is used by other elements and screens), it beats the stylesheet's rules without editing them, and agents read it at once in `tcli proto pull`. A css rule with `!important` still wins. A shorthand (`padding`, `margin`, `border-radius`) removes its longhands; an empty value removes the property, and the attribute with the last one. A typed value is one value (`;{}<>` are dropped); a plain number gets `px` for the size properties.
+- **Styles are inline.** A change writes the element's `style` attribute. Reasons: it is local (a class of the shared css is used by other elements and screens), it beats the stylesheet's rules without editing them, and agents read it at once in `tcli proto pull`. A css rule with `!important` still wins. A shorthand (`padding`, `margin`, `border-radius`, `gap`, `border`, `flex`, `text-decoration`) removes its longhands, a longhand is written after its shorthand, an `!important` stays one, comments in the attribute are dropped; an empty value removes the property, and the attribute with the last one. A typed value is one value (`;{}<>` are dropped); a plain number gets `px` for the size properties.
 - **Text** is editable where an element has one run of direct text (or is empty with no children). The white space around it stays; it is escaped.
 - **Operations:** `setStyle`, `setText`, `removeElement`, `duplicateElement`, `moveElement` (swap with the element sibling before or after), `describeElement`, `markSource`. The body cannot be removed, copied or moved. A copy keeps its `id` attribute, so the css that names it still applies.
 - **The draft** (`scripts/h5-shell/prototype-edit-model.mjs`): `{ base: { version, screens, css, start }, screens, css, start, coded, past, future }`. Undo and redo keep whole screen lists and the css (at most 100 steps), across screens and both modes; typing in one field is one step (1.5 s). The draft lives in the page only; leaving asks first.
@@ -25,7 +25,7 @@ The bridge of `lib/prototype-doc.js`, with the rules of "Sandbox" in prototypes.
 | page | `tagent-proto-edit-render { html, eid }` | draw the marked source again (structural edits, undo); its scripts do not run again |
 | page | `tagent-proto-edit-inline { eid, active }` | start or end typing in the element |
 | page | `tagent-proto-edit-css { css }` | replace the shared css (the `<style data-tagent-css>` of the edit mode's document) |
-| screen | `tagent-proto-edit-selected { eid, computed }` | a tap selected an element; `computed` are its current values (placeholders of the fields) |
+| screen | `tagent-proto-edit-selected { eid, computed, all }` | a tap selected an element; `computed` are its current values (placeholders of the fields); `all` has for every selected element (200 at most) `{ eid, computed, container, flow, rect, left, top }` ("The properties panel") |
 | screen | `tagent-proto-edit-text { eid, text }` | typed in place; used only while the page knows that element is being typed in |
 | screen | `tagent-proto-edit-inline { eid, active }` | typing started or ended |
 | screen | `tagent-proto-edit-key { key }` | `undo`, `redo`, `escape`, `delete` pressed inside the screen |
@@ -34,7 +34,7 @@ In edit mode a tap selects (links, `data-go` and `data-back` do nothing), a seco
 
 ## P1: click-to-edit
 
-`PrototypeEdit.jsx` (chunk `screen-prototypes`). The viewer's Edit button (off on an older version) replaces the app bar with the edit bar: Stop editing, the title with "Editing" or "Unsaved changes", Undo, Redo, Save. The panel (360px on the wide layout) has the element's label, the actions (parent, up, down, duplicate, delete, at once, undo brings it back) and the fields: text, text color, background, font size and weight, padding, margin, width, height, corner radius, alignment. On a phone the actions are a row under the screen and Style opens the shared `BottomSheet` (half height, no scrim, the stage makes room). The screen chips stay; the draft covers all screens.
+`PrototypeEdit.jsx` (chunk `screen-prototypes`). The viewer's Edit button (off on an older version) replaces the app bar with the edit bar: Stop editing, the title with "Editing" or "Unsaved changes", Undo, Redo, Save. The panel (360px on the wide layout) has the element's label, the actions (parent, up, down, duplicate, delete, at once, undo brings it back) and the fields: on a computer with a mouse the properties panel ("The properties panel" below), on a phone and by touch text, text color, background, font size and weight, padding, margin, width, height, corner radius, alignment. On a phone the actions are a row under the screen and Style opens the shared `BottomSheet` (half height, no scrim, the stage makes room). The screen chips stay; the draft covers all screens.
 
 **Mode conflicts.** Edit mode turns off comment mode, the swipe and the arrow keys, the overview, the version history and compare. Back and Escape take back the selection, then the edit mode. A new version from the poll does not replace the draft ("Version N is available").
 
@@ -48,7 +48,7 @@ Save is the push of `tcli proto` and restore: `PUT /api/prototypes/:id` with eve
 
 ## Built: the code editor (P2)
 
-`PrototypeCode.jsx` (same chunk). The edit bar has Visual and Code (a toggle on the wide layout, tabs under the bar on a phone); both work on the same draft, history and save. Code shows the source of the shown screen (HTML) or the shared css (CSS), the file's size of its limit, and "Reload the preview and run its scripts".
+`PrototypeCode.jsx` (same chunk). The edit bar has Visual and Code (a toggle on the wide layout, tabs under the bar on a phone; on a computer Design and Code, [the layers panel](#the-layers-panel)); both work on the same draft, history and save. Code shows the source of the shown screen (HTML) or the shared css (CSS), the file's size of its limit, and "Reload the preview and run its scripts".
 
 - **A textarea, not an editor library.** The repository bundles no editor (Monaco went with the old PC page in 2.88.0). The field is a plain `<textarea>` with highlight.js colours drawn behind it (up to 80,000 characters; longer files are plain), on a computer and on a touch screen alike: it works with a phone's keyboard, selection and IME, and adds no dependency. 16px text in touch input mode, so iOS does not zoom. Line ends of the source (`\r\n`) are kept.
 - **Layout.** Wide: the editor left, the screen right, a separator between them that is dragged or moved with Left and Right (25 to 75%, kept while the viewer is open). Phone: the editor full width; "Preview" shows the screen in its place, "Show the code" goes back.
@@ -60,7 +60,7 @@ Save is the push of `tcli proto` and restore: `PUT /api/prototypes/:id` with eve
 
 ## Built: the design canvas (P3)
 
-`PrototypeDesign.jsx` (same chunk). The edit bar has a third mode, Design; all three work on the same draft, history and save.
+`PrototypeDesign.jsx` (same chunk). The edit bar has a third mode, Design; all three work on the same draft, history and save. On the wide layout with a mouse there is no Visual: Design does both, and the library is in the left panel ([the layers panel](#the-layers-panel)). A phone and a touch screen keep Visual, Design and Code.
 
 - **Component library** (`lib/prototype-kit.js`): app bar, three buttons, floating button, text field, card, list, list item, chip, switch, checkbox, tabs, bottom navigation, image placeholder, heading, body text, divider and dialog, each a small HTML snippet with `md-` classes. The CSS kit of these classes is added to the end of the shared css when the first component is placed, and only if its mark (`/* t-agent md kit v1 */`) is not there. The colours are custom properties (`--md-primary` and friends). The kit and the sample texts are content of the prototype, not text of the page.
 - **Placing.** On a computer a tile is dragged onto the screen, or clicked and then the screen is clicked. On a phone the library is a `BottomSheet`: a tap picks, a tap on the screen places (a drag there would be the sheet's). From the keyboard, Enter on a tile puts it after the selected element, else at the end. The library is the right panel on the wide layout, with the element actions above it.
@@ -100,7 +100,7 @@ The live screen keeps its wheel and key events, so the bridge reports them while
 | screen | `tagent-proto-canvas-key { key }` | `in`, `out`, `fit`, `one`, `real`: a zoom key pressed in the screen |
 | screen | `tagent-proto-canvas-drag { dx, dy }` | a middle-button drag over the screen, in screen (monitor) px |
 
-Not built: new property fields, a layers tree, lines between screens, stored frame positions, a component dropped on a frame that is not the active one, anything on a phone.
+Not built: a layers tree, lines between screens, stored frame positions, a component dropped on a frame that is not the active one, anything on a phone.
 
 ### Working on the screen
 
@@ -168,4 +168,69 @@ Copy and paste work for one element too. They are left to the browser in a field
 
 `tagent-proto-edit-select` and `-render` carry `eids` (the whole list); `tagent-proto-edit-selected` carries `shift` for Shift+click and `echo` when it answers the page. New: `tagent-proto-edit-marquee { rect, end }` (page), `tagent-proto-canvas-picked { items, end }` (its answer) and `tagent-proto-canvas-marquee { phase, rect, items, shift }` (a marquee in the screen). `-box` carries `items` for every selected element: `[eid, x, y, w, h, ex, ey, inline, left, top]`. Lists are cut at 200 and only numbers of the page's own source are used.
 
-**Not built:** resize handles for several, align and distribute, grouping, a layers tree, pasting text or images from outside as elements.
+**Not built:** resize handles for several, pasting text or images from outside as elements.
+
+## The layers panel
+
+`PrototypeLayers.jsx` (the panel) and the pure `prototype-layers.mjs` (the tree, the drawn rows, the drop rule). For the wide layout with a mouse only; a narrower window and a touch screen are unchanged.
+
+- **One design mode.** There the edit bar's toggle is Design | Code, and editing opens in Design: select, type with a second click or a double click, drag to move, place components. The right panel is the style panel of Visual (element actions and fields). A window that becomes a computer's while in Visual goes to Design.
+- **The panel** is 280px, between the navigation and the stage, in Design (not in Code), with the tabs Layers and Components (the library's tiles and the Free position switch, as before). A button of the edit bar hides and shows it. Neither that, the tab nor the closed rows are stored.
+- **The tree** is read from the page's draft source of the shown screen with `parseSource`, never from what the screen reports. The root row is the screen (the body). A row has its indent, a chevron when it has element children, an icon of its kind (container, text, image, button or link, field, other) and its name: `data-name`, else its own text (shortened to 32 characters), else `tag#id`, `tag.class` or the tag. Closed rows are kept by a path (the id, else the tag and which of its equals among the siblings it is), since element numbers change with every edit. Rows are 32px and only those in sight (and the current one) are drawn, so 2,000 elements stay smooth.
+- **Selection both ways.** It is the selection of the screen ([several elements](#several-elements)): the handles follow. A click selects, Cmd/Ctrl+click adds or takes out a row, Shift+click takes the sibling rows from the last clicked one. Selecting on the screen opens the ancestors and scrolls the row into view. Pointing at a row outlines the element on the screen.
+- **Row actions**, each one undo step, in a context menu (right click, or the row's More button) and by key while the tree has the focus. On a row of the selection they are about the whole selection; the lock and eye buttons of a row are about that row.
+
+| Action | Key | What it writes |
+|---|---|---|
+| Rename (also double click) | F2, Enter | `data-name`, plain text of at most 80 characters, escaped; empty removes it |
+| Hide, Show (also the eye at the row's end) | Cmd/Ctrl+Shift+H | the `hidden` attribute; a hidden row is dimmed |
+| Lock, Unlock (also the padlock) | Cmd/Ctrl+Shift+L | the `data-locked` attribute |
+| Duplicate, Delete | Cmd/Ctrl+D, Delete | the existing operations; Undo brings a deleted one back |
+| Group | Cmd/Ctrl+G | wraps the selected siblings in `<div data-name="Group">` at the place of the first |
+| Add auto layout | Shift+A | the same with `style="display: flex; flex-direction: column; gap: 8px"` and the name Stack |
+| Ungroup | Cmd/Ctrl+Shift+G | a container without text of its own is replaced by its children |
+
+The three group keys also work with the focus on the canvas or in the screen, never in a field, the code editor or while typing in an element. The screen row has no actions.
+
+- **Drag rows** to reorder and to move into another box: before, after (a line) or inside (the row is framed); the rows of a selection go together in source order. Inside only for a box of the [drop rule](#built-the-design-canvas-p3). Nothing goes into itself or what it holds, into a void element, or into a locked one. Escape gives the drag up.
+- **Keyboard.** `role="tree"` with `treeitem`, `aria-level`, `aria-expanded`, `aria-selected` and `aria-activedescendant`. Up and Down select, Right opens or goes to the first child, Left closes or goes to the parent, Home and End.
+
+**The marks.** `data-name`, `data-locked` and `hidden` are ordinary attributes in the source, so versions, `tcli proto pull` and agents keep them (`tcli proto help author`).
+- `hidden`: every screen's document has the base rule `[hidden] { display: none !important; }` in a cascade layer declared first, in view and edit mode, so a hidden element is hidden whatever the prototype's css says, its `!important` rules included (an inline `!important` still wins). A hidden element has no selection box.
+- `data-locked`: in edit mode (every device) a locked element and what it holds cannot be selected, typed in, moved, marqueed or dropped into by acting on the screen; a click there selects the nearest element that is not inside a locked one, or nothing. Select all leaves them out. The tree still selects and changes them, and what is selected there can be resized and keyed like any other. View mode ignores the mark. A phone has no tree, so it unlocks in Code.
+
+**Source operations** (`lib/prototype-edit.js`): `setMark` (only these three attributes), `wrapElements` (siblings only; nothing in a paragraph, no table or option parts) and `unwrapElement`. Like the others they change only their own bytes: a wrap of neighbours keeps what lies between them and adds only the two tags (with line breaks when the first is on its own line); an element whose end tag is left out gets it where it would otherwise take in what follows. The draft's `applyLayer` makes one step of each.
+
+| From | Message | Meaning |
+|---|---|---|
+| page | `tagent-proto-edit-hover { eid }` | outline that element with a dashed line (0: none) |
+| screen | `tagent-proto-edit-key { key }` | also `group`, `stack`, `ungroup`, in Design |
+
+Not built: reusable components, screens in the panel (the chips stay), stored panel state, anything on a phone.
+
+## The properties panel
+
+`PrototypeProperties.jsx`, drawn by `EditPanel` under the element's label and actions on a computer with a mouse (the wide layout and not `data-input="touch"`; the phone's Style sheet keeps its short list of fields). The pure parts are in `prototype-properties.mjs`. It works in the canvas and in the single screen view. Every change is written into the element's inline style, one undo step per action; typing and the arrow keys are one step per visit of a field. A field shows the inline value, else the computed one as its placeholder. The panel scrolls inside itself; the label and the actions stay.
+
+**Number fields** hold a number with its unit: a bare number is px (none for opacity and line height), `%`, `em`, `rem`, `auto` are kept. Arrow Up / Down change it by 1, with Shift by 8. Pressing the field's label or its leading mark and dragging sideways scrubs the value (1 per px, with Shift 8), live on the screen, one undo step at release; Escape gives the old value back.
+
+| Section | Shown for | Writes |
+|---|---|---|
+| Layout | every element | `width`, `height` with their sizing; `min-width`, `max-width` (behind a button); `left`, `top` for a freely placed one; `margin`; `align-self` for a child of a flex parent. The fields follow a handle while it is dragged |
+| Auto layout | a container (element children, or a container of the Design mode's drop rule) | the switch: `display: flex` (off removes the flex properties of this section); `flex-direction`, `flex-wrap`, `gap`, `justify-content` and `align-items` (the 3 x 3 grid follows the direction; "Space between" for the main axis), `padding` or the four sides |
+| Fill | every element | `background-color`: `#rrggbb` when opaque, else `rgba()`; a remove button |
+| Stroke | every element | the `border` shorthand (width, style, color) for all sides; sides that differ show "Mixed" and a write replaces them |
+| Corner radius | every element | `border-radius`, or the four corners |
+| Effects | every element | `box-shadow`: none, the elevations 1, 2, 4, 8, 16, 24 of the MUI theme's `shadows`, or typed; `opacity` (shown in %); `overflow: hidden` ("Clip content", containers) |
+| Text | text of its own, containers, several | the text (one element with text), `font-family` (System, Serif, Monospace, Roboto if the screen uses it, the current one), `font-size`, `font-weight`, `line-height`, `letter-spacing`, `color`, `text-align`, `text-decoration` |
+| Spacing | elements that are no container | `padding` |
+
+**Sizing** of width and height: Auto removes the property; Fill writes `100%`, along the main axis of a flex parent `flex: 1 1 0` and no size on that axis; Fixed writes the current size in px.
+
+Removing a fill, stroke, shadow or clip removes the inline property; when the value comes from a style sheet, `transparent`, `none` or `visible` is written instead.
+
+**Several selected.** A field shows the value all have (inline or computed), else "Mixed", and writes to all. The Align section lines them up (left, center, right, top, middle, bottom of the box around them) and distributes three or more with equal gaps, by writing `left` / `top` from the rectangles the screen reports. It acts only when every one is freely placed; elements in the flow are aligned by their parent's auto layout.
+
+**What the screen says** is untrusted like all its messages: from the active frame only, only the known property names, strings of 300 characters at most, finite numbers in a range, 200 elements at most. Changes of one frame are reported once.
+
+Not built: gradients and images as fills, several fills or shadows, text styles and design tokens, constraints, components and variants.

@@ -195,7 +195,7 @@ function SubscriptionsDialog({ list, max, reload, onClose, ui }) {
       <Dialog id="h5-subscriptions-dialog" open onClose={onClose} fullWidth maxWidth="sm" aria-labelledby="h5-subscriptions-title">
         <DialogTitle id="h5-subscriptions-title">{t(SUBSCRIPTIONS_MANAGE)}</DialogTitle>
         <DialogContent dividers sx={{ px: 0, py: 0 }}>
-          <DialogContentText variant="body2" sx={{ px: 3, py: 1.5 }}>{t('The list is shared by all your engines. Each engine chooses its own subscription for its proxy; the Android app uses the default one.')}</DialogContentText>
+          <DialogContentText variant="body2" sx={{ px: 3, py: 1.5 }}>{t('The list is shared by all your engines. Each engine chooses its own subscription for its proxy; your phones use the one chosen in the Android app.')}</DialogContentText>
           <Box component="ul" id="h5-subscriptions-list" sx={{ listStyle: 'none', m: 0, p: 0 }}>
             {entries.map(entry => {
               const row = subscriptionRowText(entry);
@@ -206,6 +206,7 @@ function SubscriptionsDialog({ list, max, reload, onClose, ui }) {
                     <Typography variant="body2" className="h5-subscription-detail" color={row.error ? 'error' : 'text.secondary'} sx={{ overflowWrap: 'anywhere' }}>
                       {[row.hint, row.n === null ? t(row.template) : tfill(row.template, row.n)].filter(Boolean).join(' \u00B7 ')}
                     </Typography>
+                    {entry.usedByPhone ? <Typography variant="caption" component="p" className="h5-subscription-phone" color="primary">{t('Used by the phone')}</Typography> : null}
                   </Box>
                   <IconButton className="h5-subscription-refresh" disabled={working === entry.id || !entry.hasUrl} onClick={() => void run(entry.id, () => api('POST', `${SUBSCRIPTIONS_URL}/${entry.id}/refresh`), 'Could not update the subscription')} {...named(t('Update now'))}><Icon name="reload" size={20} /></IconButton>
                   <IconButton className="h5-subscription-edit" disabled={working === entry.id} onClick={() => setForm(entry)} {...named(t('Edit'))}><Icon name="edit" size={20} /></IconButton>

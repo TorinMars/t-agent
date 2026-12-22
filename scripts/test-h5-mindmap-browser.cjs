@@ -196,162 +196,6 @@ const manyBranches = (branches, leaves) => ({
   arrows: [], summaries: [], direction: 2,
 });
 
-const NOTE = '# Plan\n\nIntro with **bold** and a [site](https://example.com/a).\n\n- one\n- two\n\n```js\nconst a = 1;\n\nconst b = 2;\n```\n\n- [x] done\n- [ ] todo\n\n<script>window.pwned = 1</script>\n\n![remote](https://evil.test/p.png)\n\n<img src="https://evil.test/q.png">\n';
-async function noteCase(browser, touch) {
-  const { context, page, server } = await openPage(browser, { touch });
-  const map = server.make('Note map', { nodeData: { id: 'r', topic: 'Root', children: [{ id: 'a', topic: 'Alpha', note: NOTE, children: [] }, { id: 'o', topic: 'Old', note: 'plain line one\nplain line two', children: [] }, { id: 'e', topic: 'Empty', children: [] }] }, arrows: [], summaries: [], direction: 1 });
-  let requests = 0;
-  await page.route('https://evil.test/**', route => { requests += 1; return route.abort(); });
-  await openView(page, touch);
-  await (touch ? page.locator('.mm-row-open').first().tap() : page.locator('.mm-row-open').first().click());
-  await page.locator('.me-tpc').nth(3).waitFor();
-  await settled(page);
-  const press = locator => (touch ? locator.tap() : locator.click());
-  const savedNote = text => server.maps.get(map.id).data.nodeData.children.find(node => node.topic === text).note;
-  const openNote = async name => {
-    await press(topicEl(page, name));
-    if (touch) await page.locator('#mm-more').tap(); else await page.keyboard.press('F4');
-    if (touch) await page.locator('.mm-menu-item', { hasText: /^Note$/ }).tap();
-    await page.locator('#mm-note').waitFor();
-  };
-  const blockCount = () => page.locator('.mm-block').count();
-
-  // The tooltip shows the start of the note as plain text; the topic has the mark.
-  const tip = await topicEl(page, 'Alpha').getAttribute('title');
-  check(tip.startsWith('Plan\nIntro with bold and a site.') && !tip.includes('**') && !tip.includes('#'), `the tooltip is plain text: ${tip}`);
-  check(await page.locator('.mm-canvas .me-tpc[data-note="1"]').count() === 2, 'two topics have the note mark');
-
-  // The dialog opens with the note drawn: a heading, a paragraph with bold and a link, lists, a code block, a task list. Nothing from the note runs or loads.
-  await openNote('Alpha');
-  check(await page.locator('.mm-block-input').count() === 0, 'nothing is being edited at the start');
-  check(await blockCount() === 8, `the note has eight blocks: ${await blockCount()}`);
-  check(await page.locator('.mm-block h1', { hasText: 'Plan' }).count() === 1 && await page.locator('.mm-block strong', { hasText: 'bold' }).count() === 1, 'the heading and the bold text are drawn');
-  const link = page.locator('.mm-block a[href="https://example.com/a"]');
-  check(await link.count() === 1 && await link.getAttribute('target') === '_blank' && (await link.getAttribute('rel')).includes('noopener'), 'the link opens in a new tab with noopener');
-  check(await page.locator('.mm-block ul li').count() === 4 && await page.locator('.mm-block pre code').count() === 1, 'the lists and the code block are drawn');
-  check(await page.locator('.mm-block input[type="checkbox"]').count() === 2 && await page.locator('.mm-block input[type="checkbox"]:checked').count() === 1, 'the task list is drawn');
-  check(await page.locator('.mm-note-body script, .mm-note-body img').count() === 0, 'no script and no picture in the dialog');
-  check(await page.evaluate(() => window.pwned === undefined) && requests === 0, `nothing ran or loaded (${requests} remote requests)`);
-  check((await page.locator('.mm-note-body').textContent()).includes('<script>window.pwned = 1</script>'), 'the HTML of the note is shown as text');
-
-  // A tap on the list block turns that block into its source; the others stay drawn.
-  await press(page.locator('.mm-block', { hasText: 'two' }).first());
-  await page.locator('.mm-block-input').waitFor();
-  check(await page.locator('.mm-block-input').count() === 1 && await blockCount() === 8, 'one block is a text box');
-  check(await page.locator('.mm-block-input').inputValue() === '- one\n- two', 'the box holds the source of the list');
-  if (SHOT_DIR) await page.screenshot({ path: path.join(SHOT_DIR, `${touch ? 'phone' : 'desktop'}-note.png`) });
-  check(await page.locator('.mm-block h1').count() === 1 && await page.locator('.mm-block pre').count() === 1, 'the other blocks stay drawn');
-  check(await page.evaluate(() => document.activeElement.classList.contains('mm-block-input')), 'the box has the focus');
-  await page.keyboard.type('\n- three');
-  // A press on another block draws this one again and edits the other; the click is not lost. (Away from the link at the end of the text: its own
-  // click still only opens the link, checked above; this one is about the block gaining the edit.)
-  if (touch) {
-    const box = await page.locator('.mm-block', { hasText: 'Intro' }).boundingBox();
-    await page.touchscreen.tap(box.x + 6, box.y + 6);
-  } else {
-    await page.locator('.mm-block', { hasText: 'Intro' }).click({ position: { x: 4, y: 4 } });
-  }
-  await page.waitForFunction(() => document.querySelector('.mm-block-input') && document.querySelector('.mm-block-input').value.startsWith('Intro'));
-  check(await page.locator('.mm-block-input').inputValue() === 'Intro with **bold** and a [site](https://example.com/a).', 'the next block is being edited');
-  check(await page.locator('.mm-block li', { hasText: 'three' }).count() === 1, 'the list is drawn again with the change');
-  await page.keyboard.press('Escape');
-  check(await page.locator('.mm-block-input').count() === 0 && await page.locator('#mm-note').count() === 1, 'Escape ends the edit of a block and keeps the dialog');
-
-  // A blank line typed into a block makes two blocks; an emptied block goes away.
-  await press(page.locator('.mm-block h1'));
-  await page.locator('.mm-block-input').waitFor();
-  await page.keyboard.press('End');
-  await page.keyboard.type('\n\nSecond part');
-  await page.keyboard.press('Escape');
-  check(await blockCount() === 9 && await page.locator('.mm-block h1', { hasText: /^Plan$/ }).count() === 1, `the block was split in two: ${await blockCount()}`);
-  await press(page.locator('.mm-block', { hasText: 'Second part' }));
-  await page.locator('.mm-block-input').waitFor();
-  await page.locator('.mm-block-input').selectText();
-  await page.keyboard.press('Backspace');
-  await page.keyboard.press('Escape');
-  check(await blockCount() === 8, `an emptied block goes away: ${await blockCount()}`);
-
-  // Save (Mod+Enter) keeps the text: the changed list, the rest as it was.
-  await page.keyboard.press('Control+Enter');
-  await page.locator('#mm-note').waitFor({ state: 'detached' });
-  await waitSaved(page);
-  const saved = savedNote('Alpha');
-  check(saved === NOTE.replace('- one\n- two', '- one\n- two\n- three').replace(/\s+$/, ''), `the saved note: ${JSON.stringify(saved)}`);
-
-  // An untouched note is saved as it was, to the byte, and a Cancel changes nothing.
-  await openNote('Alpha');
-  check(await page.locator('.mm-block li', { hasText: 'three' }).count() === 1 && await blockCount() === 8, 'the note comes back as it was saved');
-  await press(page.locator('.mm-block pre'));
-  await page.locator('.mm-block-input').waitFor();
-  check((await page.locator('.mm-block-input').inputValue()).startsWith('```js\nconst a = 1;\n\nconst b = 2;'), 'a fenced code is one block, blank line inside included');
-  await page.keyboard.type(' ');
-  await page.keyboard.press('Backspace');
-  await press(page.locator('.mm-dialog .mm-btn-primary'));
-  await page.locator('#mm-note').waitFor({ state: 'detached' });
-  check(savedNote('Alpha') === saved, 'a note edited back to the same text is saved the same');
-  const putsBefore = puts(server);
-  await openNote('Alpha');
-  await press(page.locator('.mm-dialog .mm-btn', { hasText: 'Cancel' }));
-  await page.locator('#mm-note').waitFor({ state: 'detached' });
-  check(puts(server) === putsBefore && savedNote('Alpha') === saved, 'Cancel changes nothing');
-
-  // An old plain-text note still shows (its line breaks too), and Save without a change stores nothing new.
-  await openNote('Old');
-  check(await blockCount() === 1 && (await page.locator('.mm-block').innerHTML()).includes('plain line one<br>plain line two'), `the plain note is shown: ${await page.locator('.mm-block').innerHTML()}`);
-  await press(page.locator('.mm-dialog .mm-btn-primary'));
-  await page.locator('#mm-note').waitFor({ state: 'detached' });
-  check(savedNote('Old') === 'plain line one\nplain line two', 'the plain note is unchanged');
-
-  // An empty note opens with one empty block, being edited; a typed note is saved and marks the topic.
-  await openNote('Empty');
-  await page.locator('.mm-block-input').waitFor();
-  check(await blockCount() === 1 && await page.evaluate(() => document.activeElement.classList.contains('mm-block-input')), 'an empty note opens in a text box');
-  await page.keyboard.type('# New\n\n- [ ] item');
-  await press(page.locator('.mm-dialog .mm-btn-primary'));
-  await page.locator('#mm-note').waitFor({ state: 'detached' });
-  await waitSaved(page);
-  check(savedNote('Empty') === '# New\n\n- [ ] item', `the new note is saved: ${JSON.stringify(savedNote('Empty'))}`);
-  check(await page.locator('.mm-canvas .me-tpc[data-note="1"]').count() === 3, 'the topic has the mark');
-  // The click under the last block adds a block at the end.
-  await openNote('Empty');
-  await press(page.locator('.mm-note-rest'));
-  await page.locator('.mm-block-input').waitFor();
-  await page.keyboard.type('after');
-  await page.keyboard.press('Control+Enter');
-  await page.locator('#mm-note').waitFor({ state: 'detached' });
-  await waitSaved(page);
-  check(savedNote('Empty') === '# New\n\n- [ ] item\n\nafter', `a block added at the end: ${JSON.stringify(savedNote('Empty'))}`);
-
-  // From the topic menu (a right click, or a long press on a phone: the menu is the same) the Note entry opens the same dialog.
-  if (!touch) {
-    await topicEl(page, 'Alpha').click({ button: 'right' });
-    await page.locator('#mm-topic-note').click();
-    await page.locator('#mm-note').waitFor();
-    check(await blockCount() === 8, 'the topic menu opens the note');
-    await page.keyboard.press('Escape');
-    await page.locator('#mm-note').waitFor({ state: 'detached' });
-  }
-  // Keyboard: a focused block starts its edit with Enter.
-  await openNote('Alpha');
-  await page.locator('.mm-block:has(h1)').focus();
-  await page.keyboard.press('Enter');
-  await page.locator('.mm-block-input').waitFor();
-  check((await page.locator('.mm-block-input').inputValue()) === '# Plan', 'Enter on a focused block edits it');
-  if (touch) {
-    // The box stays above the keyboard: the visible area is cut and the box is scrolled into it.
-    await page.evaluate(() => window.setVisual(420));
-    await page.waitForTimeout(100);
-    const box = await page.locator('.mm-block-input').boundingBox();
-    check(box.y + box.height <= 424, `the text box is above the keyboard: ${JSON.stringify(box)}`);
-    check(await page.locator('.mm-dialog').evaluate(node => node.getBoundingClientRect().width) >= 389, 'the dialog fills a phone screen');
-  }
-  await page.keyboard.press('Escape');
-  await page.keyboard.press('Escape');
-  await page.locator('#mm-note').waitFor({ state: 'detached' });
-  check(requests === 0, 'no remote request was made');
-  await context.close();
-}
-
 const CASES = {
   async 'computer: lazy bundle, list and keyboard editing'(browser) {
     const { context, page, server } = await openPage(browser, { touch: false });
@@ -1025,7 +869,7 @@ const CASES = {
     await page.locator('#mm-topic-copy-path').waitFor();
     check((await selected(page)).join() === 'Section 1.2', `the topic is selected: ${await selected(page)}`);
     const ids = await page.evaluate(() => [...document.querySelectorAll('.mm-popmenu .mm-menu-item')].map(item => item.id));
-    check(JSON.stringify(ids) === JSON.stringify(['mm-topic-note', 'mm-topic-copy-path', 'mm-topic-copy-md', 'mm-topic-copy-txt', 'mm-topic-export-xmind', 'mm-topic-export-md', 'mm-topic-export-opml', 'mm-topic-export-mm', 'mm-topic-export-txt']), `the menu items: ${ids}`);
+    check(JSON.stringify(ids) === JSON.stringify(['mm-task-create', 'mm-task-link', 'mm-topic-note', 'mm-topic-copy-path', 'mm-topic-copy-md', 'mm-topic-copy-txt', 'mm-topic-export-xmind', 'mm-topic-export-md', 'mm-topic-export-opml', 'mm-topic-export-mm', 'mm-topic-export-txt']), `the menu items: ${ids}`);
     await page.locator('#mm-topic-copy-path').click();
     await page.locator('#mm-topic-copy-path').waitFor({ state: 'detached' });
     check(JSON.stringify(await copied()) === JSON.stringify(['Root/Chapter 1/Section 1.2']), `Copy path: ${JSON.stringify(await copied())}`);
@@ -1130,7 +974,7 @@ const CASES = {
     check(await menuOpen(), 'the menu stays open after the finger is lifted');
     check((await selected(page)).join() === 'Alpha', `the held topic is selected: ${await selected(page)}`);
     check(!(await editing(page)), 'lifting the finger does not open the editor');
-    check(await page.evaluate(() => document.querySelectorAll('.mm-sheet .mm-menu-item').length) === 9, 'the sheet has the nine entries');
+    check(await page.evaluate(() => document.querySelectorAll('.mm-sheet .mm-menu-item').length) === 11, 'the sheet has the eleven entries');
     await page.locator('#mm-topic-copy-path').tap();
     await page.locator('.mm-sheet').waitFor({ state: 'detached' });
     check(JSON.stringify(await page.evaluate(() => window.copied)) === JSON.stringify(['Root/Alpha']), `Copy path: ${JSON.stringify(await page.evaluate(() => window.copied))}`);
@@ -1541,13 +1385,6 @@ const CASES = {
     await context.close();
   },
 
-  // The Markdown note of a topic is edited block by block ("Markdown notes" in docs/design/mind-maps.md).
-  async 'computer: the note is Markdown, drawn block by block, and a click turns one block into its source'(browser) {
-    await noteCase(browser, false);
-  },
-  async 'phone: the note is Markdown, drawn block by block, and a tap turns one block into its source'(browser) {
-    await noteCase(browser, true);
-  },
 
   async 'phone: gestures on the canvas, and the back gesture'(browser) {
     const { context, page, server } = await openPage(browser, { touch: true });

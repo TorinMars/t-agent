@@ -162,7 +162,10 @@ function createDownloadsBridge({ tabOfContents = () => null, siteOf, now = Date.
     'downloads.wait': (params, session) => run('downloads.wait', params, session),
   });
 
-  return { noteCommand, started, handlers };
+  // Whether a download would be an agent session's (the person's list then saves it without a dialog). Reads only.
+  const claims = (url, contents = null) => Boolean(attribute(url, contents));
+
+  return { noteCommand, started, handlers, claims };
 }
 
 module.exports = { createDownloadsBridge, isActing };

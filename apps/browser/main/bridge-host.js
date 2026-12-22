@@ -74,7 +74,9 @@ function createTabHost({ browser, wait: pause = wait, showNative = true, marks =
     contents.sendInputEvent({ type: 'keyUp', keyCode, modifiers: names });
   }
 
+  const opening = new Set(); // tabs a session is opening and does not own yet: they count as held (site-host.js)
   const host = {
+    opening,
     tabs() {
       const out = [];
       for (const shell of browser.allShells()) { const { tabs, activeId } = shell.tabs.list(); for (const tab of tabs) out.push(describe(shell, tab, activeId)); }
@@ -107,10 +109,13 @@ function createTabHost({ browser, wait: pause = wait, showNative = true, marks =
         tab = shell.tabs.create(url, { activate: active });
       }
       if (!tab) throw Object.assign(new Error('This address cannot be opened in a tab'), { code: 'TAB_NOT_SCRIPTABLE' });
+      opening.add(tab.id); // the caller adopts it right after this returns
+      const release = () => setTimeout(() => opening.delete(tab.id), 0);
       const contents = shell.tabs.contentsFor(tab.id);
       // A blank tab has no document until it loads one; a recording needs it before the page loads.
       if (contents && url === 'about:blank') await contents.loadURL('about:blank').catch(() => {});
       if (contents) await loaded(contents);
+      release();
       return host.tab(tab.id) || { id: tab.id, windowId: shell.id, url, title: '', active };
     },
     close: id => { const shell = shellOf(id); return Boolean(shell) && shell.tabs.close(id); },
@@ -283,7 +288,33 @@ function createBridgeHost({ electron, browser, userData, headless = false, env =
   // Whether an agent session holds a tab (its input is kept off the page, or its own input is arriving): the menus of tab-menus.js and context-menu.js ask.
   const holds = (tabId, contents) => Boolean(commands?.control.covered(tabId)) || Boolean(contents && marks.busy(contents));
 
-  return { holds, enabled, start, stop, bookmarksChanged: () => { if (sync) sync.changed(); }, state: publicState, openPairing, menuHandlers: { openPairing: () => { openPairing(); } }, tabHost, CHANNELS };
+  // Whether an agent session has the tab of this web contents now: choices that only the person may make are refused from it (toolbar-host.js, data-host.js).
+  const holdsContents = contents => {
+    for (const shell of browser.allShells()) {
+      const tab = shell.tabs.tabOf(contents);
+      if (!tab) continue;
+      return holds(tab.id, contents) || shell.tabs.list().tabs.some(item => item.id === tab.id && item.agent === true);
+    }
+    return false;
+  };
+  const isAgentDownload = (item, contents) => Boolean(contents && holdsContents(contents)) || Boolean(commands && commands.downloadClaimed(item, contents));
+
+  // What the site rules need to know about a tab (site-host.js): a session holds it (and the person did not take it over), and its cover is up.
+  function agentState(contents) {
+    const id = tabHost.tabIdOf(contents);
+    const control = commands?.control;
+    if (id === null) return { held: false, covered: false };
+    if (tabHost.opening.has(id)) return { held: true, covered: true };
+    const held = Boolean(control) && control.owners.has(id) && !control.takenOver.has(id);
+    return { held, covered: held && control.covered(id) };
+  }
+  // A line in the session panel's steps: what was refused while the session had the tab.
+  function agentNote(contents, sentence) {
+    const id = tabHost.tabIdOf(contents);
+    if (id !== null) commands?.control.note(id, sentence);
+  }
+
+  return { holds, holdsContents, isAgentDownload, enabled, start, stop, agentState, agentNote, bookmarksChanged: () => { if (sync) sync.changed(); }, state: publicState, openPairing, menuHandlers: { openPairing: () => { openPairing(); } }, tabHost, CHANNELS };
 }
 
 module.exports = { createTabHost, createBridgeHost, CHANNELS, SCRIPT_WORLD, INDICATOR_LINGER_MS };

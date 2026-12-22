@@ -1,5 +1,6 @@
 // Mind maps: one JSON file per map in <data folder>/mindmaps (see "Mind maps" in docs/design/mind-maps.md). Self-contained: no database table, and it never reads or
-// changes tasks, work directories, terminals, agent chat or terminal activity.
+// changes tasks, work directories, terminals, agent chat or terminal activity. A topic may name a task (`task`, docs/design/mind-map-task-links.md):
+// for the server that is data, which a save by an older client does not remove (`keepTaskLinks`).
 //
 // - A file is { id, title, data, revision, created_at, updated_at, sync, cache? }. `data` is opaque to the server: a JSON object, or null until the page first saves.
 // - The app has one user (services/single-user.js), so maps are not scoped per owner; this matches the items of services/attention.js.
@@ -79,6 +80,30 @@ function isRecord(value, id) {
     && (value.data === null || isObject(value.data))
     && typeof value.created_at === 'string'
     && typeof value.updated_at === 'string';
+}
+
+// The links of topics to T-Attention tasks (`task`, docs/design/mind-map-task-links.md) survive a save by a client that does not know the field: an
+// older page or tcli drops it when it reads a map. A save whose body does not name the feature 'task' gets the stored link back on every topic it still
+// has (by topic id); a client that names it is taken at its word. Returns whether anything was put back. A map without links costs one walk of the
+// stored data and nothing else; the data is changed only where a link is put back.
+function keepTaskLinks(stored, data) {
+  const links = new Map();
+  const walk = (root, visit) => {
+    const stack = [root];
+    while (stack.length) {
+      const node = stack.pop();
+      if (!isObject(node)) continue;
+      visit(node);
+      if (Array.isArray(node.children)) for (const child of node.children) stack.push(child);
+    }
+  };
+  walk(stored && stored.nodeData, node => { if (isObject(node.task) && typeof node.id === 'string') links.set(node.id, node.task); });
+  if (!links.size) return false;
+  let restored = false;
+  walk(data && data.nodeData, node => {
+    if (node.task === undefined && links.has(node.id)) { node.task = links.get(node.id); restored = true; }
+  });
+  return restored;
 }
 
 // The version of a stored entry, or null when it has none (a file from before, or one edited by hand).
@@ -496,6 +521,8 @@ function createMindmapService({
         throw new MindmapError(409, 'MINDMAP_CONFLICT', 'The mind map changed elsewhere; reload it before saving', { current_revision: current.revision });
       }
       const sync = syncOf(current);
+      // Before anything reads `data`: links an older client dropped come back (the size limit holds with them).
+      if (hasData && !(Array.isArray(body.features) && body.features.includes('task')) && keepTaskLinks(current.data, data)) checkData(data);
       // A save of map data without a title (the topic commands of tcli) renames the map when its root topic's text changes and the title was that
       // text ("The title follows the root topic" in docs/design/mind-maps.md). The page applies the same rule itself and always sends its title, which
       // is kept as sent, so its save is never corrected into something it did not send.

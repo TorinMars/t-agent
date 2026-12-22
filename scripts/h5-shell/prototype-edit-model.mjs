@@ -8,6 +8,7 @@ const { LIMITS, SCREEN_ID, screenIdOf, titleOf } = doc;
 export const { COMPONENTS, componentOf } = kit;
 
 export const { markSource, describeElement, cleanValue, rangeOf, eidAtOffset, POSITIONS, SELECTION_LIMIT, normalizeSelection, toggleSelection, describeSelection, styleElements, copyElements } = edit;
+export const { NAME_CHARS, canWrap: canWrapAt, canUnwrap: canUnwrapAt } = edit;
 export const SAVE_MESSAGE = 'Edited in the page';
 export const CODE_SAVE_MESSAGE = 'Edited the code in the page';
 export const PREVIEW_DELAY_MS = 300;
@@ -147,13 +148,37 @@ export function relativeOf(source, eid, to) {
   return siblings[(siblings.indexOf(node) + (to === 'previous' ? siblings.length - 1 : 1)) % siblings.length].eid;
 }
 
+// A change of the layers panel on one screen, one undo step: { op: 'name', eids, value } | { op: 'hide', eids, on } | { op: 'lock', eids, on } |
+// { op: 'group', eids } | { op: 'stack', eids } | { op: 'ungroup', eids } | { op: 'drop', eids, target, position }. `selected`: the selection, which the marks
+// keep. Returns { draft, eids (the selection afterwards), changed }.
+export const STACK_STYLE = 'display: flex; flex-direction: column; gap: 8px';
+export function applyLayer(draft, screenId, selected, action) {
+  const before = htmlOf(draft, screenId);
+  const [first] = action.eids;
+  const one = result => ({ html: result.html, eids: [result.eid].filter(Boolean) });
+  // A mark does not change the numbers of the elements.
+  const marked = (name, value) => ({ html: action.eids.reduce((html, eid) => edit.setMark(html, eid, name, value).html, before), eids: selected });
+  const run = {
+    name: () => marked('data-name', action.value), hide: () => marked('hidden', action.on), lock: () => marked('data-locked', action.on),
+    group: () => one(edit.wrapElements(before, action.eids)), stack: () => one(edit.wrapElements(before, action.eids, { name: 'Stack', style: STACK_STYLE })),
+    ungroup: () => one(edit.unwrapElement(before, first)),
+    drop: () => (action.eids.length > 1 ? edit.moveAllTo(before, action.eids, action.target, action.position) : one(edit.moveTo(before, first, action.target, action.position))),
+  }[action.op];
+  const result = run ? run() : { html: before, eids: selected };
+  if (result.html === before) return { draft, eids: selected, changed: false };
+  const past = [...draft.past, stepOf(draft, screenId, selected[selected.length - 1] || 0, 'html', undefined, selected)].slice(-HISTORY_LIMIT);
+  return { draft: { ...draft, screens: withHtml(draft.screens, screenId, result.html), past, future: [], last: null }, eids: result.eids, changed: true };
+}
+
 // What Select all takes: the siblings of the primary element (itself among them); the body's children with nothing or the body selected.
 export function allBeside(source, eid) {
   const tree = edit.parseSource(source);
   const node = eid ? tree.byEid.get(eid) : null;
   const body = tree.elements.find(item => item.tag === 'body');
   const holder = node && node.tag !== 'body' ? node.parent : body || tree.root;
-  return holder.children.filter(item => item.eid && item.tag !== 'body').map(item => item.eid);
+  const locked = item => item.attrs.some(attr => attr.name === 'data-locked');
+  for (let up = holder; up && up.attrs; up = up.parent) if (locked(up)) return []; // locked elements are not selected on the canvas
+  return holder.children.filter(item => item.eid && item.tag !== 'body' && !locked(item)).map(item => item.eid);
 }
 
 const POSITION_STYLES = ['position', 'left', 'top'];

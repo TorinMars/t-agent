@@ -71,5 +71,5 @@ export const readKey = data => (data && typeof data === 'object' && data.type ==
 export function usesArrows(el) {
   if (!el || el.nodeType !== 1) return false;
   if (el.isContentEditable || /^(input|textarea|select)$/i.test(el.tagName)) return true;
-  return Boolean(el.closest && el.closest('[role="slider"], [role="menu"], [role="listbox"], [role="tablist"], [role="textbox"], [role="combobox"]'));
+  return Boolean(el.closest && el.closest('[role="slider"], [role="menu"], [role="listbox"], [role="tablist"], [role="textbox"], [role="combobox"], [role="tree"]'));
 }

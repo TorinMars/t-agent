@@ -70,7 +70,8 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/core/VpnApps.kt` | Pure. The apps the VPN carries (all, only selected, all except selected): the checks, the toggle, the lists the VpnService Builder gets (T-Agent itself is an app like any other), whether the choice carries T-Agent |
 | `app/src/main/java/local/tagent/android/core/AppListTransfer.kt` | Pure. The app list as clipboard text in the ClashMetaForAndroid fork's format (`cmfa-access-control` JSON, or one package per line): reading it with what was left out and why, and writing it |
 | `app/src/main/java/local/tagent/android/core/AppSettings.kt` | Pure. The first level of App settings: its items in order, the one line under each from the state, the script that opens the page's own Settings ("Service settings") |
-| `app/src/main/java/local/tagent/android/core/Subscription.kt` | Pure. The VPN subscription as the app edits it: the addresses of the app's route, the same check of the link as the engine, the masked form, the engine's view, the bodies |
+| `app/src/main/java/local/tagent/android/core/Subscription.kt` | Pure. The VPN subscription as the app edits it: the addresses of the app's route, the same check of the link as the engine, the engine's view, the bodies |
+| `app/src/main/java/local/tagent/android/core/Subscriptions.kt` | Pure. The list of subscriptions on the VPN screen: the rows of a view (also of an older engine), what a row can do, the name check, the addresses and bodies of the calls, what carries over when the core takes another subscription |
 | `app/src/main/java/local/tagent/android/core/SkipRulesTransfer.kt` | Pure. The skip rules as Settings › Skip ads edits them: the addresses, the bodies of import and convert, the engine's view of the sets, the export file, the refusals and the LiTiaotiao summary |
 | `app/src/main/java/local/tagent/android/core/VpnEngine.kt` | Pure. The addresses of the engine's VPN routes, what an answer of the profile route means (new copy, not modified, why not), when to ask again, the failure texts |
 | `app/src/main/java/local/tagent/android/core/Mesh.kt` | Pure. The private network on the phone: the X25519 key pair (RFC 7748), the registration the engine hands out, the routes of the tunnel, the start policy (when another VPN is on), the idle rule, the wake request, the state report and the screen lines |
@@ -151,6 +152,7 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/ClipboardTile.kt` | The Quick Settings tile "Send clipboard" |
 | `app/src/main/java/local/tagent/android/ClipboardActivity.kt` | The Shared clipboard screen of App settings |
 | `app/src/main/java/local/tagent/android/NativeLauncher.kt` | The JNI face of `src/main/cpp/launcher.c`: starts the core as a process of its own with the tun descriptor open, polls it while it starts, waits for its end, stops it (SIGTERM, then SIGKILL after 2 s) |
+| `app/src/main/java/local/tagent/android/SubscriptionDialog.kt` | The form of a subscription: name, address (masked until the eye button), Update every |
 | `app/src/main/java/local/tagent/android/VpnActivity.kt` | The VPN screen: the switch, the mode, the profile and its update, the apps, then the traffic (read only while the screen is shown), the proxy groups, the log and Detailed log |
 | `app/src/main/java/local/tagent/android/AppsActivity.kt` | The apps the VPN carries: the three modes, the installed apps with icon, label and package, search and a switch for system apps; the overflow menu pastes and copies the list (Paste app list asks before it replaces the choice) |
 | `app/src/main/java/local/tagent/android/VpnTile.kt` | The Quick Settings tile of the VPN |
@@ -200,7 +202,8 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/test/java/local/tagent/android/core/UrlPolicyTest.kt` | The navigation table, the page messages, download names |
 | `app/src/test/java/local/tagent/android/core/AppLanguageTest.kt` | The language decision: the person's choice, none, the engine not reachable, a change, the system's per-app screen; words, tags and the page's message |
 | `app/src/test/java/local/tagent/android/core/AppSettingsTest.kt` | The first level of App settings: the order of its items and the line under each in every state |
-| `app/src/test/java/local/tagent/android/core/SubscriptionTest.kt` | The VPN subscription: the check of the link, the masked form, the engine's view, the bodies (made-up addresses only) |
+| `app/src/test/java/local/tagent/android/core/SubscriptionTest.kt` | The VPN subscription: the check of the link, the engine's view, the bodies (made-up addresses only) |
+| `app/src/test/java/local/tagent/android/core/SubscriptionsTest.kt` | The subscription list: rows, the older engine, actions, the name check, the calls, the choices across subscriptions |
 | `app/src/test/java/local/tagent/android/core/SkipRulesTransferTest.kt` | The skip rules of Settings › Skip ads: addresses, bodies, the engine's view, the export file, refusals and summaries |
 | `app/src/test/java/local/tagent/android/core/EngineStoreTest.kt` | Save, load, sanitizing, an engine saved by an older version, the main engine flag, the lock setting, sign out |
 | `app/src/test/java/local/tagent/android/core/MainEngineOnlyTest.kt` | The refusal of an engine that is not the main one and the flag it sets |

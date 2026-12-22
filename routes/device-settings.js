@@ -34,10 +34,10 @@ const ALLOWLIST = Object.freeze([
   { method: 'POST', path: /^\/engine-exec\/recent\/[A-Za-z0-9]{1,40}\/stop$/, body: [] },
   { method: 'GET', path: /^\/agent-skills$/, body: null },
   { method: 'POST', path: new RegExp(`^/agent-skills/${SKILL_NAME}/install$`), body: [], timeoutMs: 60_000 },
-  // T-Agent's own Claude Code of that device (routes/claude-code.js): its status, the install (a minute or more, in the background) and the choice of `claude`.
+  // T-Agent's own Claude Code of that device (routes/claude-code.js): its status, the install (a minute or more, in the background), the choice of `claude` and the automatic update.
   { method: 'GET', path: /^\/claude-code$/, body: null },
   { method: 'POST', path: /^\/claude-code\/install$/, body: [] },
-  { method: 'PUT', path: /^\/claude-code$/, body: ['source'] },
+  { method: 'PUT', path: /^\/claude-code$/, body: ['source', 'auto_update'] },
   { method: 'GET', path: /^\/attention\/widget\/settings$/, body: null },
   // The window switch and its preferences only: its language is a shared setting (settings sync), changed on this device's page.
   { method: 'PUT', path: /^\/attention\/widget\/settings$/, body: ['enabled', 'hotkeys', 'dim_when_idle', 'show_activity'], timeoutMs: 20_000 },
@@ -57,6 +57,9 @@ const ALLOWLIST = Object.freeze([
   // Which apps are on, as that engine reads them (routes/apps.js; the read only: Manage apps tells an engine that does not have it yet, which ignores the choice).
   { method: 'GET', path: /^\/apps$/, body: null },
   { method: 'POST', path: /^\/plugin-market\/retry\/[a-z0-9][a-z0-9-]{0,40}$/, body: [] },
+  // Where that device gets its updates (routes/update-source.js).
+  { method: 'GET', path: /^\/system\/update-source$/, body: null, timeoutMs: 20_000 },
+  { method: 'PUT', path: /^\/system\/update-source$/, body: ['source'], timeoutMs: 20_000 },
   { method: 'GET', path: /^\/environment\/tools$/, body: null, timeoutMs: 30_000 },
   { method: 'POST', path: /^\/environment\/tools$/, body: [], timeoutMs: 30_000 },
 ]);
@@ -100,6 +103,7 @@ function createEngineDeviceSettingsRouter(options = {}) {
     publicAddress = () => require('./public-address').createPublicAddressRouter(),
     pluginMarket = () => require('./plugin-market').createPluginMarketRouter({ requireAuth: pass, clientOrigin: pass }),
     apps = () => require('./apps').createAppsRouter({ requireAuth: pass, clientOrigin: pass }),
+    updateSource = () => require('./update-source').createUpdateSourceSettingsRouter(),
   } = options;
   const { effectiveWorkDir, saveWorkDir } = require('../services/work-dir');
   const router = express.Router();
@@ -133,6 +137,7 @@ function createEngineDeviceSettingsRouter(options = {}) {
   router.use('/public-address', publicAddress());
   router.use('/plugin-market', pluginMarket());
   router.use('/apps', apps());
+  router.use('/system', updateSource());
   router.use('/attention/widget/settings', (req, res, next) => {
     const target = widget();
     if (!target) return res.status(404).json({ error: 'WIDGET_UNAVAILABLE' });

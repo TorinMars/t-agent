@@ -22,7 +22,9 @@ const terminal = require('../routes/terminal');
 const engineTasks = require('../services/engine-tasks');
 const { createClaudeChatHost } = require('../services/claude-chat');
 const { createFakeSdk } = require('../test-support/fake-claude-sdk');
-const { historyPage } = require('../lib/claude-transcript');
+const { historyPage, lastMessageUuid } = require('../lib/claude-transcript');
+const { runInWorker } = require('../lib/chat-transcript-worker');
+const { monitorEventLoopDelay } = require('node:perf_hooks');
 
 const sdk = createFakeSdk();
 const newHost = (options = {}) => createClaudeChatHost({ adapter: terminal.chatAdapter, loadSdk: sdk.loadSdk, log: { warn() {} }, ...options });
@@ -262,4 +264,101 @@ test('switching: chat to terminal and back, never two writers', async () => {
   const plain = terminal.createTerminal(task.id, {}).terminal_id;
   assert.equal(await code(() => terminal.switchSessionUi(task.id, plain, { ui: 'chat' })), 'CHAT_SWITCH_UNSUPPORTED');
   assert.equal(await code(() => terminal.switchSessionUi(task.id, id, { ui: 'x' })), 'INVALID_SESSION_UI');
+});
+
+test('history order with a sub-agent in the background: what it writes after the call was answered comes where it was written', () => {
+  const sessionId = '00000000-0000-4000-8000-000000000001';
+  const at = seconds => new Date(1700000000000 + seconds * 1000).toISOString();
+  const line = (uuid, parentUuid, type, content, time, extra = {}) => ({ uuid, parentUuid, type, message: { role: type, content }, timestamp: at(time), ...extra });
+  write(sessionId, [
+    line('m1', null, 'user', 'go', 1),
+    line('m2', 'm1', 'assistant', [{ type: 'tool_use', id: 'toolu_bg', name: 'Agent', input: {} }], 2),
+    line('m3', 'm2', 'user', [{ type: 'tool_result', tool_use_id: 'toolu_bg', content: 'launched' }], 3, { toolUseResult: { isAsync: true, agentId: 'bg1' } }),
+    line('m4', 'm3', 'assistant', [{ type: 'text', text: 'meanwhile' }], 5),
+    line('m5', 'm4', 'assistant', [{ type: 'text', text: 'later' }], 9),
+  ]);
+  fs.mkdirSync(path.join(project(), sessionId, 'subagents'), { recursive: true });
+  fs.writeFileSync(path.join(project(), sessionId, 'subagents', 'agent-bg1.jsonl'),
+    [line('s1', null, 'user', 'task', 2.5), line('s2', 's1', 'assistant', 'a', 4), line('s3', 's2', 'assistant', 'b', 7), line('s4', 's3', 'assistant', 'c', 12)]
+      .map(entry => `${JSON.stringify({ ...entry, isSidechain: true })}\n`).join(''));
+  const file = path.join(project(), `${sessionId}.jsonl`);
+  const uuids = page => page.messages.map(message => message.uuid);
+  const all = historyPage(file, {});
+  assert.deepEqual(uuids(all), ['m1', 'm2', 's1', 'm3', 's2', 'm4', 's3', 'm5', 's4']);
+  assert.ok(all.messages.every((message, i) => !i || message.timestamp >= all.messages[i - 1].timestamp));
+  // Pages of any size give the same, in order, with a main-thread cursor.
+  for (const limit of [1, 2, 3]) {
+    let found = [];
+    let before = null;
+    do {
+      const page = historyPage(file, { before, limit });
+      found = [...uuids(page), ...found];
+      before = page.next;
+      assert.ok(!before || before.startsWith('m'));
+    } while (before);
+    assert.deepEqual(found, uuids(all), `pages of ${limit}`);
+  }
+});
+
+test('the newest message is read from the end of the file, and late lines are not messages', () => {
+  const file = path.join(root, 'tail.jsonl');
+  const line = entry => `${JSON.stringify(entry)}\n`;
+  const message = (uuid, size = 1) => line({ uuid, type: 'assistant', message: { role: 'assistant', content: 'x'.repeat(size) } });
+  fs.writeFileSync(file, message('a') + message('big', 300 * 1024));
+  assert.equal(lastMessageUuid(file), 'big', 'a line larger than the first window');
+  fs.appendFileSync(file, line({ type: 'summary', summary: 's', leafUuid: 'big' }) + line({ type: 'custom-title', customTitle: 't' }) + line({ uuid: 'sys', type: 'system', subtype: 'turn_duration' })
+    + line({ uuid: 'side', type: 'assistant', isSidechain: true, message: {} }) + '{"uuid":"half');
+  assert.equal(lastMessageUuid(file), 'big');
+  assert.equal(lastMessageUuid(path.join(root, 'no-such-file')), null);
+});
+
+test('a transcript of 70 MB leaves the main thread free: history, a message and a turn end', { timeout: 60000 }, async () => {
+  const id = newChat();
+  const sessionId = row(id).agent_session_id;
+  fs.mkdirSync(project(), { recursive: true });
+  const file = path.join(project(), `${sessionId}.jsonl`);
+  const filler = 'lorem ipsum '.repeat(20);
+  const out = fs.openSync(file, 'w');
+  let parent = null;
+  for (let size = 0, n = 0; size < 70 * 1024 * 1024;) {
+    let chunk = '';
+    for (let k = 0; k < 500; k += 1, n += 1) {
+      const type = n % 2 ? 'assistant' : 'user';
+      // Shaped like real entries (nested blocks, many keys): reading one such file on the main thread takes several times the limit.
+      const content = [{ type: 'text', text: filler }, ...Array.from({ length: 6 }, (_, i) => ({ type: 'text', text: `part ${i}`, extra: { index: i, list: [n, i], flag: false } }))];
+      chunk += `${JSON.stringify({ uuid: `big${n}`, parentUuid: parent, type, message: { role: type, content }, cwd: work, timestamp: new Date(1700000000000 + n).toISOString() })}\n`;
+      parent = `big${n}`;
+    }
+    size += chunk.length;
+    fs.writeSync(out, chunk);
+  }
+  fs.closeSync(out);
+  const rest = () => new Promise(resolve => setTimeout(resolve, 100));
+  // The longest time the event loop could not run anything while `run` went on.
+  async function held(what, run) {
+    await rest();
+    const delay = monitorEventLoopDelay({ resolution: 5 });
+    delay.enable();
+    await rest();
+    await run();
+    await rest();
+    delay.disable();
+    const longest = delay.max / 1e6;
+    assert.ok(longest < 100, `${what} held the main thread for ${Math.round(longest)} ms`);
+  }
+  await held('the first look at the session', () => host.snapshot(task.id, id));
+  await held('a history page', async () => {
+    const [first, same] = await Promise.all([host.history(task.id, id, { limit: 100 }), host.history(task.id, id, { limit: 100 })]);
+    assert.equal(first.messages.length, 100);
+    assert.equal(first, same, 'one read for both');
+  });
+  let query;
+  await held('the first message', async () => { query = await say(id, 'one'); });
+  await held('a turn end', () => finish(query, id));
+  await held('a message to the running process', async () => { host.submit(task.id, id, { id: 'big-two', text: 'two' }); await until(() => query.received.length === 2, 'the message'); });
+  await finish(query, id);
+  assert.equal(query.closed, false, 'nothing wrote from outside');
+  host.stop(task.id, id);
+  await runInWorker('todos', file, {}, 30000); // its worker is done before the file goes
+  fs.rmSync(file);
 });

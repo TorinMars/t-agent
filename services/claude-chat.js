@@ -19,7 +19,7 @@ const childProcess = require('child_process');
 const fs = require('fs');
 const { createChatActivity } = require('../lib/chat-activity');
 const { createEventLog } = require('../lib/chat-event-log');
-const { historyPage, readMessages } = require('../lib/claude-transcript');
+const { lastMessageUuid } = require('../lib/claude-transcript');
 const { readAttachments, contentOf, fileView } = require('../lib/chat-attachments');
 const { createUsage, createTodos, createTasks } = require('../lib/chat-progress');
 const { describeCommands } = require('../lib/chat-commands');
@@ -47,6 +47,7 @@ const EXIT_GIVE_UP_MS = 10000;
 const TASK_OUTPUT_BYTES = 64 * 1024;
 const SEARCH_MS = 10000;
 const EXPORT_MS = 30000;
+const HISTORY_MS = 20000;
 const MESSAGE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PERMISSION_MODES = new Set(['default', 'acceptEdits', 'plan', 'auto', 'dontAsk', 'bypassPermissions']);
@@ -284,9 +285,13 @@ function createClaudeChatHost({
 
   // The newest message of the conversation's file as this process left it: a newer one later means something else wrote to the conversation (`/resume`
   // in a terminal), and the process no longer knows what was said.
-  const leafOf = entry => readMessages(adapter.historyFile(entry.taskId, entry.terminalId)).at(-1)?.uuid || null;
+  const leafOf = entry => lastMessageUuid(adapter.historyFile(entry.taskId, entry.terminalId));
   function noteLeaf(entry) { try { entry.leaf = leafOf(entry); } catch { entry.leaf = null; } }
-  const stale = entry => Boolean(entry.leaf) && !busy(entry) && leafOf(entry) !== entry.leaf;
+  const stale = entry => {
+    if (!entry.leaf || busy(entry)) return false;
+    const newest = leafOf(entry);
+    return Boolean(newest) && newest !== entry.leaf;
+  };
 
   // A queued message goes to Claude: now it is read and part of the conversation.
   function deliver(entry, item) {
@@ -663,10 +668,20 @@ function createClaudeChatHost({
     if (!entry.usage) entry.usage = createUsage(adapter.savedUsage?.(entry.taskId, entry.terminalId));
     if (!entry.todos) {
       entry.todos = createTodos();
-      // The list of a conversation that already exists, from its file.
-      for (const message of readMessages(adapter.historyFile(entry.taskId, entry.terminalId))) entry.todos.read(message);
+      loadTodos(entry);
     }
     return entry.info;
+  }
+
+  // The list of a conversation that already exists comes from its file, read off the main thread; an event tells when it is there.
+  function loadTodos(entry) {
+    const file = adapter.historyFile(entry.taskId, entry.terminalId);
+    if (!file) return;
+    const todos = entry.todos;
+    todos.hold();
+    runInWorker('todos', file, {}, HISTORY_MS).then(saved => {
+      if (!disposed && entry.todos === todos && todos.seed(saved)) emit(entry, { type: 'todos', todos: todos.list() });
+    }).catch(error => log.warn(`[claude-chat] the to-do list could not be read: ${cleanMessage(error)}`));
   }
 
   const usageView = entry => {
@@ -704,7 +719,7 @@ function createClaudeChatHost({
     const { row, file } = transcript(taskId, terminalId);
     if (!['md', 'json'].includes(format)) throw fail('CHAT_EXPORT_INVALID', 400);
     const title = row.title || 'Claude chat';
-    const body = await runInWorker('export', file, { format, title, sessionId: row.sessionId, thinking, now: now() }, EXPORT_MS);
+    const body = await runInWorker('export', file, { format, title, sessionId: row.sessionId, thinking }, EXPORT_MS);
     const name = title.replace(/[^\p{L}\p{N}._ -]+/gu, '_').replace(/^[. ]+/, '').slice(0, 80).trim() || 'conversation';
     return { body, filename: `${name}.${format}`, type: format === 'md' ? 'text/markdown; charset=utf-8' : 'application/json; charset=utf-8' };
   }
@@ -925,9 +940,10 @@ function createClaudeChatHost({
     return { info: entry.info };
   }
 
-  function history(taskId, terminalId, { before = null, limit } = {}) {
+  async function history(taskId, terminalId, { before = null, limit } = {}) {
     rowOf(taskId, terminalId);
-    return historyPage(adapter.historyFile(Number(taskId), String(terminalId)), { before, limit });
+    const file = adapter.historyFile(Number(taskId), String(terminalId));
+    return file ? runInWorker('history', file, { before, limit }, HISTORY_MS) : { messages: [], next: null };
   }
 
   // The row was closed or restarted: the process ends, the log stays.

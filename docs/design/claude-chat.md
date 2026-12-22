@@ -14,7 +14,14 @@ One conversation runs one way at a time: two writers of one transcript lose mess
   session with that `session_id` (the resume list, `tcli`) is 409 `CHAT_SESSION_BUSY`, and a row that already has it gets no shell (reopen, restart,
   restore, a scheduled prompt that starts it). An idle chat process is ended and the terminal starts.
 - Not refused: `/resume` typed inside a running Claude terminal (a limit: T-Agent cannot see it). The chat notices a transcript that got a newer message
-  than its process last saw, and the next message then ends that process and resumes from the file.
+  than its process last saw, and the next message then ends that process and resumes from the file. Only the end of the file is read for that (from
+  64 KiB, up to 8 MiB when a line is larger): the newest `user` or `assistant` entry of the main thread. Title, summary and system lines that Claude Code
+  appends after a turn do not count, and the note is taken again 1.5 s after a turn. A newest message beyond 8 MiB from the end is taken as unchanged.
+
+**Reading transcripts.** A transcript can be tens of megabytes and one process serves every terminal, so whatever reads a whole one runs in a worker
+thread (`lib/chat-transcript-worker.js`): history, the to-do list of an existing conversation, search and export. One worker per file at a time, equal
+requests share it, and each has a time limit (history and to-do 20 s, search 10 s, export 30 s). The to-do list therefore arrives after the first
+snapshot, as a `todos` event.
 
 ## Data model
 
@@ -158,9 +165,11 @@ After a reset all kept events follow it. `/clear` (`conversation_reset`) stores 
 
 History is read from the transcript file of the session's Claude home by `lib/claude-transcript.js`: the chain of parents from the newest message, so
 rewound branches, sidechains, meta rows and compaction summaries are left out. What a sub-agent did is read from
-`<transcript without .jsonl>/subagents/agent-<agentId>.jsonl` (the `agentId` of the call's `toolUseResult`), its last 200 messages, placed before the
-call's result with `parent_tool_use_id` set to the call. A sub-agent whose call has no result yet, or whose file is gone, is not in the history; live
-events have `parent_tool_use_id` from the SDK. `next` stays a uuid of the main thread. The SDK's `getSessionMessages` is not used: it reads the Claude home of
+`<transcript without .jsonl>/subagents/agent-<agentId>.jsonl` (the `agentId` of the call's `toolUseResult`), its last 200 messages, with
+`parent_tool_use_id` set to the call. They are placed by their timestamps, after the call: a sub-agent in the background answers its call at once and
+writes later, so its messages can follow that result and other messages. A sub-agent whose call has no result yet, or whose file is gone, is not in the
+history; live events have `parent_tool_use_id` from the SDK. `limit` counts main-thread messages, the sub-agents' come with the ones they follow, and
+`next` stays a uuid of the main thread. The SDK's `getSessionMessages` is not used: it reads the Claude home of
 the server process, not the session's.
 
 ## Switching between terminal and chat
@@ -228,7 +237,7 @@ Capability `terminal:claude-chat-export`. `GET …/chat/export?format=md|json&th
 tool call as a line with folded details; sub-agents' own messages are left out. `json`: `{ session_id, title, exported_at, messages }`. Thinking only
 with `thinking=1`; secrets masked, attachment data left out, paths kept. 400 `CHAT_EXPORT_INVALID`.
 
-Both read the file in a worker thread and give up with 504 `CHAT_SEARCH_TIMEOUT` (search 10 s, export 30 s).
+Both give up with 504 `CHAT_SEARCH_TIMEOUT` ("Reading transcripts"); history with 504 `CHAT_HISTORY_TIMEOUT`.
 
 ## Activity, T-Attention and presence
 

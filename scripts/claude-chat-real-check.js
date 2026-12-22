@@ -385,8 +385,10 @@ async function main() {
       await open();
       const all = await call('GET', `${chat()}/history?limit=500`);
       must(all.messages.length >= 3, `only ${all.messages.length} messages`);
-      const times = all.messages.map(message => message.timestamp).filter(Boolean);
-      must(times.every((time, i) => !i || time >= times[i - 1]), 'the messages are not in order');
+      const timed = all.messages.map((message, index) => ({ message, index })).filter(item => item.message.timestamp);
+      const at = timed.findIndex((item, i) => i && item.message.timestamp < timed[i - 1].message.timestamp);
+      const kind = ({ message, index }) => `message ${index} (${message.type}${message.parent_tool_use_id ? ' of a sub-agent' : ''})`;
+      must(at < 0, at > 0 ? `the messages are not in order: ${kind(timed[at])} is older than ${kind(timed[at - 1])}` : '');
       const newest = await call('GET', `${chat()}/history?limit=2`);
       must(newest.messages.length === 2 && newest.next, 'the newest page has no cursor');
       const older = await call('GET', `${chat()}/history?limit=2&before=${encodeURIComponent(newest.next)}`);

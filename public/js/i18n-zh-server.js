@@ -40,6 +40,7 @@ I18n.add({
   "Claude reads images, PDF documents and text files.": "Claude 能读取图片、PDF 文档和文本文件。",
   "CHAT_ATTACHMENT_NOT_FOUND": "附件文件不在这个会话的工作目录里",
   "CHAT_SEARCH_INVALID": "搜索内容无效",
+  "CHAT_HISTORY_TIMEOUT": "对话太长，读取超时",
   "CHAT_SEARCH_TIMEOUT": "对话太长，搜索超时",
   "CHAT_EXPORT_INVALID": "导出格式无效",
   "CHAT_TASK_NOT_FOUND": "找不到这个后台任务的输出",

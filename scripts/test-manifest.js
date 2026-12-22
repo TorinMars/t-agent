@@ -328,7 +328,7 @@ module.exports = {
       sources: [H + 'list-motion.mjs', H + 'list-motion-plan.mjs'],
       tests: ['scripts/test-h5-motion-browser.cjs', 'scripts/test-h5-task-*-browser.cjs', 'scripts/test-h5-recent-tab-browser.cjs', 'scripts/test-h5-attention-browser.cjs', 'scripts/test-h5-sessions-*-browser.cjs'],
     },
-    { name: 'browser-app-ui', sources: ['apps/browser/ui/**', 'scripts/build-browser-ui.js'], tests: ['scripts/test-browser-ui-browser.cjs', 'scripts/test-browser-pages-browser.cjs'] },
+    { name: 'browser-app-ui', sources: ['apps/browser/ui/**', 'apps/browser/main/search-engines.js', 'scripts/build-browser-ui.js'], tests: ['scripts/test-browser-ui-browser.cjs', 'scripts/test-browser-pages-browser.cjs'] },
     { name: 'misc-pages', sources: ['routes/system.js', 'lib/update-*.js'], tests: ['scripts/test-h5-phase2-browser.cjs', 'scripts/test-h5-phase3-browser.cjs'] },
     // T-Agent Browser, the Electron app (docs/design/browser-app.md). It has no page screen: its tests are unit tests of test/ (selected through what they
     // require) and the expensive ones above, so the area names no browser script; it only claims its sources.

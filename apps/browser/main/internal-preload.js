@@ -1,5 +1,5 @@
 'use strict';
-// The preload of the browser's own pages (tagent-browser://downloads, history, bookmarks; item 1.5). It is registered on the profile's session
+// The preload of the browser's own pages (tagent-browser://downloads, history, bookmarks, settings; item 1.5). It is registered on the profile's session
 // (internal-pages.js) so it runs in every tab, and it does nothing unless the page is the top frame of the tagent-browser: scheme: a web page
 // gets no object at all. The main process checks the same thing again for every request (data-host.js), so a missing check here is not the only
 // door. Exposes the data groups of preload.js and nothing else: no tabs, no extensions, no ipcRenderer. Names match main/ipc-surface.js.
@@ -7,7 +7,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 if (window.location.protocol === 'tagent-browser:' && window === window.top) {
   const DATA_EVENT_CHANNEL = 'data:event';
-  const DATA_EVENT_NAMES = ['downloads', 'history', 'bookmarks'];
+  const DATA_EVENT_NAMES = ['downloads', 'history', 'bookmarks', 'settings'];
   const ids = value => (Number.isInteger(value) ? value : -1);
   const text = value => String(value ?? '');
   const index = value => (Number.isInteger(value) ? value : null);
@@ -49,6 +49,12 @@ if (window.location.protocol === 'tagent-browser:' && window === window.top) {
       show: id => ipcRenderer.invoke('downloads:show', text(id)),
       remove: id => ipcRenderer.invoke('downloads:remove', text(id)),
       clearFinished: () => ipcRenderer.invoke('downloads:clear-finished'),
+    }),
+    settings: Object.freeze({
+      state: () => ipcRenderer.invoke('settings:state'),
+      setSearch: choice => ipcRenderer.invoke('settings:set-search', {
+        engine: text(choice && choice.engine), customUrl: typeof (choice && choice.customUrl) === 'string' ? choice.customUrl : undefined,
+      }),
     }),
     data: Object.freeze({
       on(name, callback) {

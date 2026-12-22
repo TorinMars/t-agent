@@ -28,8 +28,9 @@ const isPoint = value => Boolean(value) && Number.isInteger(value.x) && Number.i
 // createBrowser({ session, userDataDir, headless, saveDelayMs })
 //   session      the profile's session (every tab of every window shares it)
 //   userDataDir  where session.json is written (the app's own folder, never the T-Agent engine's)
+//   searchUrl    () => the address with %s that typed words are searched with, asked at each search (search-engines.js)
 // Returns the window manager: openWindow, restoreSession, reopenClosed, registerIpc, flushSession, stopSession and a few readers.
-function createBrowser({ session, userDataDir, headless = false, saveDelayMs = 400 }) {
+function createBrowser({ session, userDataDir, headless = false, saveDelayMs = 400, searchUrl }) {
   const shells = new Map(); // the UI webContents id -> { id, win, tabs }
   const tabIds = { next: 1 };
   const allocateId = () => tabIds.next++;
@@ -124,6 +125,7 @@ function createBrowser({ session, userDataDir, headless = false, saveDelayMs = 4
       windowId,
       onTabClosed: entry => closedTabs.push(entry),
       observer,
+      searchUrl,
       onEmpty: () => { if (!win.isDestroyed()) win.close(); },
     });
     const shell = { id: windowId, win, tabs };

@@ -13,7 +13,7 @@ All data lives in the app's own `userData` folder (`~/Library/Application Suppor
 | `bookmarks.json` | `{ version: 1, records: [...] }` | atomically (temporary file, rename), mode 600, after every change |
 | `history.sqlite` | SQLite, tables `urls` and `visits` | by SQLite (WAL) |
 | `downloads.json` | `{ version: 1, entries: [...] }`, newest first | atomically, when a download starts, changes state or ends (progress is not written) |
-| `browser-settings.json` | gained `bookmarksBar: boolean` | when Cmd+Shift+B is pressed |
+| `browser-settings.json` | gained `bookmarksBar: boolean` and `search: { engine, customUrl }` | when Cmd+Shift+B is pressed or the search engine is chosen |
 
 ## Bookmarks
 
@@ -74,11 +74,11 @@ Tables: `urls(id, url unique, title, visit_count, last_visit)` and `visits(id, u
 
 ## The browser's own pages
 
-`tagent-browser://downloads`, `://history`, `://bookmarks` (and `?folder=<id>` on bookmarks). One React bundle (`ui/dist/internal.js`, `internal.html`) in MD2 with the shared MUI theme; the host name picks the page. A 56 px app bar (title, a 40 px search pill, the page's buttons), a centred column of at most 960 px (the bookmark manager 1,200 px with a folder list on the left). Library icons, plus the self-drawn `starFilled`.
+`tagent-browser://downloads`, `://history`, `://bookmarks`, `://import`, `://settings` (and `?folder=<id>` on bookmarks). One React bundle (`ui/dist/internal.js`, `internal.html`) in MD2 with the shared MUI theme; the host name picks the page. A 56 px app bar (title, a 40 px search pill, the page's buttons), a centred column of at most 960 px (the bookmark manager 1,200 px with a folder list on the left). Library icons, plus the self-drawn `starFilled`.
 
-- **Serving.** `internal-pages.js`: the scheme is registered privileged (standard, secure) before the app is ready and served by `session.protocol.handle` on the profile's session from three files only (`/`, `/internal.js`, `/i18n.js`) for the three host names; every other path or host is 404. The page's CSP is `default-src 'none'; script-src tagent-browser:; style-src 'unsafe-inline'; img-src data:`: it can fetch nothing and load no remote image (favicons are letters, not fetched).
+- **Serving.** `internal-pages.js`: the scheme is registered privileged (standard, secure) before the app is ready and served by `session.protocol.handle` on the profile's session from three files only (`/`, `/internal.js`, `/i18n.js`) for these host names; every other path or host is 404. The page's CSP is `default-src 'none'; script-src tagent-browser:; style-src 'unsafe-inline'; img-src data:`: it can fetch nothing and load no remote image (favicons are letters, not fetched).
 - **Who may open them.** `tab-model.js`: `internalPageName`, `isInternalPage`, `tabMayLoad` (the address field, the menu and session restore may load them; the closed-tab stack and `session.json` keep them). A tab on a web page cannot navigate to one (a link, a redirect or a script: `guardNavigation` in `tabs.js` refuses unless the tab is on an internal page already), and `window.open` of one is denied.
-- **The bridge.** The profile session gets one preload (`registerPreloadScript`, id `ta-internal-pages`, `internal-preload.js`) that does nothing unless `location.protocol === 'tagent-browser:'` and the frame is the top one; there it exposes `bookmarks`, `history`, `downloads` and `data.on` only. A web page gets no object at all (tested in the real app). This replaces the earlier rule "a tab has no preload": a tab still has none of its own; the session preload is silent off our scheme.
+- **The bridge.** The profile session gets one preload (`registerPreloadScript`, id `ta-internal-pages`, `internal-preload.js`) that does nothing unless `location.protocol === 'tagent-browser:'` and the frame is the top one; there it exposes `bookmarks`, `history`, `downloads`, `importChrome`, `settings` and `data.on` only. A web page gets no object at all (tested in the real app). This replaces the earlier rule "a tab has no preload": a tab still has none of its own; the session preload is silent off our scheme.
 - **The requests.** The main process answers a data channel only for a UI window or for the main frame of a tab of the profile whose frame URL is an internal page (`fromInternalPage` in `data-host.js`); everything else throws "Not allowed". The two UI-only channels (`suggest:query`, `chrome:overlay`) refuse the internal pages.
 - **Language.** The same `i18n.js` and Chinese dictionary as the chrome UI (`public/js/i18n-zh-ui.js`); Chinese shows when `ta-lang` is `zh` in the page's own storage (the engine will tell the app in Phase 2, as for the chrome UI).
 - **Downloads page.** Rows with name, status line (`12.5 KB of 50 KB (25%)`, `Paused, ...`, size, `Cancelled`, `Interrupted`, `File moved or deleted`), host, a progress bar while running, buttons per state (`actionsOf`: pause and cancel, resume and cancel, Show in Finder and Remove, Retry and Remove); a filter; "Clear finished".
@@ -92,9 +92,18 @@ Tables: `urls(id, url unique, title, visit_count, last_visit)` and `visits(id, u
 - **Address suggestions** (`Suggestions` in `Toolbar.jsx`, `suggest.js`): up to six rows from the bookmarks and the history that match what is typed (host start first, then address, then title; a bookmark before a history entry of the same rank; an address once), asked 60 ms after the last key. Arrow keys move through the rows and back to the typed text, Enter opens the highlighted row or the typed text, Escape closes the list first, a click on a row opens it. Local only: no search-engine suggestions.
   **Known limitation.** The tab views are native views stacked over the UI window, so a list cannot be drawn over a web page. While the list is open the main process hides the page in front (`chrome:overlay`, `tabs.setCovered`) and the list is drawn on the window beneath; the page comes back when the list closes. A separate overlay view is the real fix.
 
+## Search engine
+
+`main/search-engines.js` (pure, also bundled into the Settings page) holds the engines, in this order: Google (default), Bing, Baidu, DuckDuckGo, and Custom. The words are put in with `encodeURIComponent` for every `%s` of the address. The one place that turns typed text into a search is `tabs.js` (`create` and `navigate`, through `normalizeInput`); it asks for the chosen address each time, so a change counts at once in every window. The address suggestions are local only and there is no context menu, so nothing else searches.
+
+- **Stored** in `browser-settings.json` as `search: { engine, customUrl }`; a file without it, or with an invalid value, gives Google. It is local to this install of the app and not synced, because the app works without an engine.
+- **Custom address:** `http` or `https`, `%s` in the path, the query or the fragment (not in the site name), no user name or password, at most 2,000 characters. The form checks it and the main process checks it again; a refused address leaves the previous choice in effect. The saved address is kept while another engine is chosen.
+- **Settings page** `tagent-browser://settings` (Cmd+,, `ui/Settings.jsx`): one section of radio rows that take effect at once; Custom shows the address field with a Save button (without a saved address the previous engine stays until Save).
+- **Requests** (`SETTINGS_CHANNELS`: `settings:state`, `settings:set-search`; `window.tagentBrowser.settings.state()` / `.setSearch({ engine, customUrl? })`) are answered only for the main frame of a tab on the Settings page. A change sends the data event `settings`.
+
 ## Menu
 
-History > Show Full History (Cmd+Y), Bookmarks > Bookmark This Page (Cmd+D, now real) and Bookmark Manager (Alt+Cmd+B), Window > Downloads (Cmd+Shift+J), and "Import from Chrome..." in the app menu. Each opens the page in a tab: the one that shows it already, else the blank tab in front, else a new tab (`openInternal`).
+History > Show Full History (Cmd+Y), Bookmarks > Bookmark This Page (Cmd+D, now real) and Bookmark Manager (Alt+Cmd+B), Window > Downloads (Cmd+Shift+J), "Import from Chrome..." and "Settings..." (Cmd+,) in the app menu. Each opens the page in a tab: the one that shows it already, else the blank tab in front, else a new tab (`openInternal`).
 
 ## IPC
 
@@ -104,7 +113,7 @@ All names are in `ipc-surface.js` (`DATA_CHANNELS`, `DATA_EVENT_CHANNEL`, `DATA_
 - `history`: `query({ text?, limit?, before? })`, `remove(visitId)`, `clear(range)`.
 - `importChrome`: `profiles()`, `run({ profile, bookmarks, history })`.
 - `downloads`: `list()`, `pause(id)`, `resume(id)`, `cancel(id)`, `retry(id)`, `show(id)`, `remove(id)`, `clearFinished()`.
-- `data.on('downloads' | 'history' | 'bookmarks', callback)`: "ask again" events (payload `{}`).
+- `data.on('downloads' | 'history' | 'bookmarks' | 'settings', callback)`: "ask again" events (payload `{}`).
 - UI windows only: `chrome.setOverlay(open)`, `chrome.suggest(text)`.
 
 Every handler checks its input and answers `false` / `null` / `[]` on bad input (tested with hostile arguments on every channel).

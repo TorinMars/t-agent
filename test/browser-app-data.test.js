@@ -501,7 +501,7 @@ test('the notifier joins several changes into one event', async () => {
   notify('downloads'); notify('downloads'); notify('history');
   await new Promise(resolve => setTimeout(resolve, 40));
   assert.deepEqual(sent.sort(), ['downloads', 'history']);
-  assert.deepEqual(Object.values(DATA_EVENTS).sort(), ['bookmarks', 'downloads', 'history']);
+  assert.deepEqual(Object.values(DATA_EVENTS).sort(), ['bookmarks', 'downloads', 'history', 'settings']);
   assert.equal(DATA_EVENT_CHANNEL, 'data:event');
 });
 

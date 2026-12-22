@@ -1025,7 +1025,7 @@ test('Bookmarks, history and downloads (item 1.5): the star, the pages of the br
       assert.ok(opened);
       const state = await until(list, s => s.tabs.length === 2 && s.tabs[1].url === 'tagent-browser://history/' && s.tabs[1].title === 'History', 'the History page');
       const keys = await inContents('tagent-browser://history/', 'Object.keys(window.tagentBrowser).sort().join(",")');
-      assert.equal(keys, 'bookmarks,data,downloads,history,importChrome');
+      assert.equal(keys, 'bookmarks,data,downloads,history,importChrome,settings');
       assert.equal(await inContents('tagent-browser://history/', '[typeof require, typeof process, typeof ipcRenderer].join(",")'), 'undefined,undefined,undefined');
       await until(() => inContents('tagent-browser://history/', 'document.querySelectorAll(".visit").length'), n => n >= 2, 'the visits drawn');
       // A web page has no bridge, and a link or script on it cannot open an internal page.
@@ -1039,6 +1039,55 @@ test('Bookmarks, history and downloads (item 1.5): the star, the pages of the br
       assert.ok(Array.isArray(await inContents('tagent-browser://history/', 'window.tagentBrowser.bookmarks.bar()')));
       // The page's CSP (default-src 'none') lets it fetch nothing, not even from its own scheme.
       assert.equal(await inContents('tagent-browser://history/', 'fetch("tagent-browser://history/main.js").then(r => r.status).catch(() => "blocked")'), 'blocked');
+    });
+
+    await t.test('Settings (Cmd+,): the search engine takes effect at once for typed words, in every window', async () => {
+      const page = 'tagent-browser://settings/';
+      // No search leaves this Mac: the profile answers https itself.
+      await app.evaluate(({ session }) => { session.fromPartition('persist:tagent-browser').protocol.handle('https', () => new Response('<!doctype html><title>Results</title>', { headers: { 'content-type': 'text/html' } })); });
+      const settingsItem = () => app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById('settings').click());
+      const settingsTabs = async () => (await list()).tabs.filter(tab => tab.url === page);
+      await settingsItem();
+      await until(settingsTabs, tabs => tabs.length === 1, 'the Settings page');
+      await until(() => inContents(page, 'document.querySelectorAll(".engine").length'), n => n === 5, 'the engines drawn');
+      await settingsItem();
+      assert.equal((await settingsTabs()).length, 1, 'opening it again shows the open one');
+      const marked = () => inContents(page, 'document.querySelector(".engine[aria-checked=true]")?.dataset.engine');
+      assert.equal(await marked(), 'google');
+      // A UI window and another page of the browser are not answered.
+      assert.equal(await ui.evaluate(() => typeof window.tagentBrowser.settings), 'undefined');
+      assert.equal(await inContents('tagent-browser://history/', 'window.tagentBrowser.settings.setSearch({ engine: "bing" }).then(() => "answered", () => "refused")'), 'refused');
+
+      const typed = async words => {
+        const tab = await ui.evaluate(() => window.tagentBrowser.tabs.create(''));
+        const url = await ui.evaluate(([id, text]) => window.tagentBrowser.tabs.navigate(id, text), [tab.id, words]);
+        await ui.evaluate(id => window.tagentBrowser.tabs.close(id), tab.id);
+        return url;
+      };
+      assert.equal(await typed('two words'), 'https://www.google.com/search?q=two%20words');
+      await inContents(page, 'document.querySelector(".engine[data-engine=baidu]").click()');
+      await until(marked, id => id === 'baidu', 'Baidu to be marked');
+      await until(async () => JSON.parse(fs.readFileSync(path.join(userData, 'browser-settings.json'), 'utf8')), file => file.search.engine === 'baidu', 'the file');
+      assert.equal(await typed('a&b #1'), 'https://www.baidu.com/s?wd=a%26b%20%231');
+      const refused = await inContents(page, 'window.tagentBrowser.settings.setSearch({ engine: "custom", customUrl: "https://%s/" })');
+      assert.equal(refused.ok, false);
+      assert.equal(refused.search.engine, 'baidu');
+      await inContents(page, 'document.querySelector(".engine[data-engine=custom]").click()');
+      await until(() => inContents(page, 'Boolean(document.querySelector("#customUrl"))'), Boolean, 'the address field');
+      await inContents(page, `(() => { const field = document.querySelector('#customUrl'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, 'https://find.example/?w=%s'); field.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+      await inContents(page, 'document.querySelector("#saveCustom").click()');
+      await until(() => inContents(page, 'document.querySelector("#customForm").textContent'), text => text.includes('Saved'), 'the address saved');
+      assert.equal(await typed('x+y'), 'https://find.example/?w=x%2By');
+      // The other window searches with the same engine.
+      await app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById('newWindow').click());
+      const uis = () => app.evaluate(({ webContents }) => webContents.getAllWebContents().filter(c => c.getURL().endsWith('ui/dist/index.html')).map(c => c.id));
+      const second = Math.max(...await until(uis, ids => ids.length === 2, 'the second window'));
+      const inUi = code => app.evaluate(({ webContents }, [id, source]) => webContents.fromId(id).executeJavaScript(source), [second, code]);
+      await until(() => inUi('typeof window.tagentBrowser'), type => type === 'object', 'its UI');
+      assert.equal(await inUi('window.tagentBrowser.tabs.create("over there").then(tab => tab.url)'), 'https://find.example/?w=over%20there');
+      await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().sort((a, b) => b.id - a.id)[0].close());
+      await until(uis, ids => ids.length === 1, 'the second window to close');
+      for (const tab of await settingsTabs()) await ui.evaluate(id => window.tagentBrowser.tabs.close(id), tab.id);
     });
 
     await t.test('a download is saved without a dialog, listed, shown on the Downloads page, and survives a restart', async () => {
@@ -1072,6 +1121,8 @@ test('Bookmarks, history and downloads (item 1.5): the star, the pages of the br
       assert.equal((await read(() => window.tagentBrowser.chrome.state())).bookmarksBar, true);
       assert.ok((await read(() => window.tagentBrowser.history.query({}))).entries.length >= 2);
       assert.equal((await read(() => window.tagentBrowser.downloads.list())).length, 2);
+      // the search engine is still the custom one
+      assert.equal(await read(() => window.tagentBrowser.tabs.create('after restart').then(tab => tab.url)), 'https://find.example/?w=after%20restart');
       // a visit can be removed and the history cleared
       assert.equal(await read(() => window.tagentBrowser.history.clear('all')) >= 2, true);
       assert.equal((await read(() => window.tagentBrowser.history.query({}))).entries.length, 0);

@@ -25,7 +25,7 @@ test('the address field: a typed word or phrase becomes a search', () => {
   // Chinese text (written with escapes) is user content: it searches, percent-encoded, with no trouble.
   const chinese = '\u4eca\u5929\u5929\u6c14';
   assert.deepEqual(normalizeInput(chinese), { kind: 'search', url: search(chinese) });
-  assert.ok(search(chinese).startsWith('https://duckduckgo.com/?q=%E4%BB%8A'));
+  assert.ok(search(chinese).startsWith('https://www.google.com/search?q=%E4%BB%8A'));
 });
 
 test('the address field: a host becomes https, a local address http, a full URL stays', () => {

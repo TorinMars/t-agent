@@ -1,16 +1,13 @@
-// The top layers without the page (scripts/h5-shell/layers-model.mjs, layer-subs.mjs): which layer is open, the launcher, the order of the back steps and the pull tab's decisions.
+// The top layers without the page (scripts/h5-shell/layers-model.mjs, layer-subs.mjs): which layer is open and the order of the back steps.
 // "The layers" in docs/design/page-navigation.md.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const load = () => import('../scripts/h5-shell/layers-model.mjs');
 
-test('the layers that can be opened: all of them, without an app that is off and without Learn while its switch is off', async () => {
-  const { openableLayers, LAYER_IDS } = await load();
+test('the layers of the registry, Settings first', async () => {
+  const { LAYER_IDS } = await load();
   assert.deepEqual(LAYER_IDS, ['settings', 'protos', 'maps', 'learn']);
-  assert.deepEqual(openableLayers(), ['settings', 'protos', 'maps', 'learn']);
-  assert.deepEqual(openableLayers({ learnEnabled: false }), ['settings', 'protos', 'maps']);
-  assert.deepEqual(openableLayers({ appsOn: ['protos', 'learn'] }), ['settings', 'protos', 'learn'], 'Settings is no app');
 });
 
 test('which layer is open: Settings, or the open app when it is a layer; Mail and the rest are not layers', async () => {
@@ -47,27 +44,6 @@ test('the back steps: a sub-page, then the layer, one at a time', async () => {
     state = step === 'sub' ? { layer: 'protos', sub: false } : {};
   }
   assert.deepEqual(steps, ['sub', 'layer', null]);
-});
-
-test('the pull tab opens the layer used last while it can be opened, else the list of the apps', async () => {
-  const { openableLayers, pullTarget } = await load();
-  const all = openableLayers();
-  assert.equal(pullTarget('learn', all), 'learn');
-  assert.equal(pullTarget(null, all), null);
-  assert.equal(pullTarget('mail', all), null);
-  assert.equal(pullTarget('learn', openableLayers({ learnEnabled: false })), null);
-});
-
-test('the pull tab: a move down past the slop is a pull, a sideways or upward move is the page\'s; the let-go opens past 48px or on a flick', async () => {
-  const { claimTabPull, releaseTabPull, PULL_TAB } = await load();
-  assert.equal(claimTabPull({ dx: 2, dy: 3 }), null);
-  assert.equal(claimTabPull({ dx: 0, dy: 10 }), 'pull');
-  assert.equal(claimTabPull({ dx: 12, dy: 8 }), 'native');
-  assert.equal(claimTabPull({ dx: 0, dy: -10 }), 'native');
-  assert.equal(releaseTabPull({ dy: PULL_TAB.open }), 'open');
-  assert.equal(releaseTabPull({ dy: PULL_TAB.open - 1 }), 'stay');
-  assert.equal(releaseTabPull({ dy: 20, velocity: 0.8 }), 'open');
-  assert.equal(releaseTabPull({ dy: 5, velocity: 0.8 }), 'stay');
 });
 
 test('sub-pages are counted for the back button and tell their listeners', async () => {

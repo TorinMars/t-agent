@@ -44,6 +44,7 @@ import { keyStep, neighbourOf, readKey, swipeAllowed, usesArrows } from './proto
 import { agoText, screensText, tf } from './prototype-words.mjs';
 import { CompareView } from './PrototypeCompare.jsx';
 import { EditBar, EditPanel, ElementActions, useProtoEdit } from './PrototypeEdit.jsx';
+import { CodePane, SplitHandle } from './PrototypeCode.jsx';
 import { markSource } from './prototype-edit-model.mjs';
 import { ComparePicker, VersionsPanel } from './PrototypeVersions.jsx';
 import { useReducedMotion, usePresence } from './motion.mjs';
@@ -243,6 +244,8 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
   const [pinNote, setPinNote] = useState(null); // { comment, anchor }: a read-only pin of an older version that was tapped
   const [styleSheet, setStyleSheet] = useState(false); // the style sheet of a phone in edit mode
   const [covered, setCovered] = useState(0); // the part of the stage that sheet lies over
+  const [split, setSplit] = useState(55); // the code editor's share of the width on a computer, percent
+  const [codePreview, setCodePreview] = useState(false); // a phone in code mode: the screen in place of the editor
   const oldRef = useRef(null);
   oldRef.current = old;
   const frameRef = useRef(null);
@@ -302,7 +305,7 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
   }, [id, load]);
 
   // The screens, the shared css and the device of what is shown: the older version when one is, else the latest.
-  const content = old ? old.snapshot : edit.editing ? { ...proto, screens: edit.draft.screens, css: edit.draft.base.css } : proto;
+  const content = old ? old.snapshot : edit.editing ? { ...proto, screens: edit.draft.screens, css: edit.draft.css } : proto;
   const screens = content ? content.screens : [];
   const screen = screens.find(item => item.id === flow.current) || null;
   const device = deviceChoice || (content ? content.device : 'phone');
@@ -405,8 +408,12 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
   }, [swiping, stepBy]);
 
   // In edit mode the frame is drawn from the draft when its screen is shown (marked for the selection) and then changed by messages, so it keeps its scroll.
-  const srcdoc = useMemo(() => (screen && content ? srcdocOf({ html: edit.editing ? markSource(screen.html) : screen.html, css: content.css }) : ''),
-    [edit.editing ? `${screen && screen.id}:${edit.epoch}` : screen && screen.html, content && content.css]); // eslint-disable-line react-hooks/exhaustive-deps
+  const srcdoc = useMemo(() => {
+    if (!screen || !content) return '';
+    if (!edit.editing) return srcdocOf({ html: screen.html, css: content.css });
+    edit.built(screen.id, screen.html, content.css);
+    return srcdocOf({ html: markSource(screen.html), css: content.css, edit: true });
+  }, [edit.editing ? `${screen && screen.id}:${edit.epoch}` : screen && screen.html, edit.editing ? '' : content && content.css]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const startEdit = () => {
     if (!proto || old || !proto.screens.length) return;
@@ -416,10 +423,13 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
     setOverview(false);
     setVersionsOpen(false);
     setStyleSheet(false);
+    setCodePreview(false);
     edit.start(proto);
   };
   // The style sheet of a phone lies over the lower half of the screen; the stage makes room, so the edited element stays in sight.
-  const sheetUp = phone && edit.editing && styleSheet;
+  const visual = edit.editing && edit.mode === 'visual';
+  const coding = edit.editing && edit.mode === 'code';
+  const sheetUp = phone && visual && styleSheet;
   useEffect(() => {
     if (!sheetUp || !stageEl) { setCovered(0); return; }
     setCovered(Math.max(0, window.innerHeight * 0.5 - (window.innerHeight - stageEl.getBoundingClientRect().bottom)));
@@ -634,7 +644,18 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
         ) : null}
       </AppBar>
       <Box sx={{ flex: '1 1 auto', minHeight: 0, display: 'flex' }}>
-        <Box sx={{ flex: '1 1 auto', minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+        {coding && screen && !(phone && codePreview) ? (
+          <Box sx={{ flex: phone ? '1 1 auto' : `0 0 ${split}%`, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+            <CodePane edit={edit} screen={screen} onPreview={phone ? () => setCodePreview(true) : null} />
+          </Box>
+        ) : null}
+        {coding && !phone ? <SplitHandle ratio={split} onRatio={setSplit} /> : null}
+        <Box sx={{ flex: '1 1 0', minWidth: 0, display: coding && phone && !codePreview ? 'none' : 'flex', flexDirection: 'column' }}>
+          {coding && phone ? (
+            <Box sx={{ display: 'flex', justifyContent: 'flex-end', px: 1, py: 0.5, flex: '0 0 auto' }}>
+              <Button id="h5-proto-code-back" size="small" variant="outlined" onClick={() => setCodePreview(false)} sx={{ [TOUCH]: { minHeight: 44 } }}>{t('Show the code')}</Button>
+            </Box>
+          ) : null}
           {failed ? <Alert id="h5-proto-error" severity="error" sx={{ m: 2 }} action={<Button color="inherit" size="small" onClick={() => void load({ first: !proto })}>{t('Retry')}</Button>}>{failed}</Alert> : null}
           {proto && !screens.length ? (
             <Box id="h5-proto-empty" sx={{ m: 'auto', textAlign: 'center', color: 'text.secondary', px: 3 }}>
@@ -649,7 +670,7 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
             <>
               <Box ref={stageRefs} id="h5-proto-stage" data-commenting={commenting ? '' : undefined}
                 data-editing={edit.editing ? '' : undefined} sx={{ flex: '1 1 auto', minHeight: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', p: `${gap}px`, pb: `${gap + covered}px`, position: 'relative', bgcolor: theme => alpha(theme.palette.common.black, 0.2) }}>
-                <ScreenFrame frame={frame} scale={scale} screen={screen} srcdoc={srcdoc} frameRef={frameRef} swipeRef={swipeNode} onLoad={() => { tellMode(); edit.loaded(); }} direction={direction} meta={meta}
+                <ScreenFrame frame={frame} scale={scale} screen={screen} srcdoc={srcdoc} draw={edit.editing ? edit.epoch : 0} frameRef={frameRef} swipeRef={swipeNode} onLoad={() => { tellMode(); edit.loaded(); }} direction={direction} meta={meta}
                   pins={old ? (oldComments ? comments.filter(comment => comment.screen === screen.id && comment.version === old.n) : []) : commenting ? comments.filter(comment => comment.screen === screen.id) : []}
                   pending={commenting ? pending : null} focus={focus}
                   onPin={(comment, anchor) => { if (old) { setPinNote({ comment, anchor }); return; } setFocus(comment.id); if (phone) setSheet(true); }} />
@@ -658,7 +679,7 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
                     sx={{ position: 'absolute', bottom: 12, left: '50%', transform: 'translateX(-50%)', boxShadow: 3, [TOUCH]: { minHeight: 44 } }}>{open ? tf('Comments ({1} open)', open) : t('Comments')}</Button>
                 ) : null}
               </Box>
-              {edit.editing && phone ? (
+              {visual && phone ? (
                 <Box id="h5-proto-edit-actions" sx={{ flex: '0 0 auto', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, px: 1, borderTop: 1, borderColor: 'divider', bgcolor: 'background.paper', backgroundImage: overlay(1) }}>
                   <ElementActions edit={edit} />
                   <Button id="h5-proto-style-open" variant="outlined" size="small" disabled={!edit.about} onClick={() => setStyleSheet(true)} sx={{ flex: '0 0 auto', [TOUCH]: { minHeight: 44 } }}>{t('Style')}</Button>
@@ -673,7 +694,7 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
             <VersionsPanel id={id} proto={proto} sessions={sessions} shown={old ? old.n : null} onShow={openVersion} onCompareLatest={n => startCompare(n, proto.version)} onCompare={() => setPickOpen(true)} onRestore={restoreVersion} />
           </Box>
         ) : null}
-        {edit.editing && !phone ? (
+        {visual && !phone ? (
           <Box id="h5-proto-edit-panel" component="aside" aria-label={t('Style')} sx={{ flex: `0 0 ${PANEL_WIDTH}px`, width: PANEL_WIDTH, borderLeft: 1, borderColor: 'divider', bgcolor: 'background.paper', backgroundImage: overlay(1), display: 'flex', flexDirection: 'column', minHeight: 0 }}>
             <EditPanel edit={edit} screenName={screen ? screen.name : ''} />
           </Box>
@@ -712,7 +733,7 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
 
 // ---- The screen in its device frame, scaled to fit, with the pins of the comments over it ----
 const SHIFT = 24;
-function ScreenFrame({ frame, scale, screen, srcdoc, frameRef, swipeRef, onLoad, direction, meta, pins, pending, focus, onPin }) {
+function ScreenFrame({ frame, scale, screen, srcdoc, draw, frameRef, swipeRef, onLoad, direction, meta, pins, pending, focus, onPin }) {
   const reduced = useReducedMotion();
   const animation = direction === 'none' || reduced ? 'none' : `${direction === 'back' ? 'h5ProtoBack' : 'h5ProtoForward'} 220ms cubic-bezier(0.4, 0, 0.2, 1)`;
   return (
@@ -721,7 +742,7 @@ function ScreenFrame({ frame, scale, screen, srcdoc, frameRef, swipeRef, onLoad,
         boxSx={{ '@keyframes h5ProtoForward': { from: { opacity: 0, transform: `translateX(${SHIFT}px)` }, to: { opacity: 1, transform: 'none' } },
           '@keyframes h5ProtoBack': { from: { opacity: 0, transform: `translateX(-${SHIFT}px)` }, to: { opacity: 1, transform: 'none' } } }}>
         {/* The screen: sandboxed (no allow-same-origin, no forms, no popups, no top navigation), the CSP of the srcdoc allows no network. */}
-        <iframe key={`${screen.id}:${srcdoc.length}`} ref={frameRef} className="h5-proto-screen" title={screen.name} sandbox="allow-scripts" srcDoc={srcdoc} onLoad={onLoad}
+        <iframe key={`${screen.id}:${srcdoc.length}:${draw}`} ref={frameRef} className="h5-proto-screen" title={screen.name} sandbox="allow-scripts" srcDoc={srcdoc} onLoad={onLoad}
           style={{ width: frame.width, height: frame.height, border: 0, display: 'block', background: '#fff', animation }} />
         <Box className="h5-proto-pins" sx={{ position: 'absolute', inset: 0, pointerEvents: 'none', overflow: 'hidden' }}>
           {pins.map(comment => {

@@ -3916,6 +3916,8 @@ I18n.add({
   "On this computer": "这台电脑上",
   "CLAUDE_PATH or CLAUDE_CONFIG_DIR is set for the server, so it uses that Claude Code and ignores this part.": "服务器设置了 CLAUDE_PATH 或 CLAUDE_CONFIG_DIR，所以它使用那个 Claude Code，不理会这一部分。",
   "Use T-Agent’s copy when it is installed": "已安装时使用 T-Agent 的副本",
+  "Keep Claude Code up to date with T-Agent": "让 Claude Code 随 T-Agent 一起更新",
+  "T-Agent will update its copy to the pinned version by itself.": "T-Agent 会自动把它的副本更新到固定版本。",
   "Picture\u2026": "图片…",
   "Remove picture": "移除图片",
   "Resize picture": "调整图片大小",

@@ -1,0 +1,141 @@
+'use strict';
+// Contract-shaped data of a Claude chat session (docs/design/claude-chat-page.md) and a stand-in for its `/chat` routes, shared by
+// test/claude-chat-state.test.js and scripts/test-h5-claude-chat-browser.cjs. Nothing here starts Claude.
+
+const uuid = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const at = seconds => Date.parse('2026-12-23T02:00:00Z') + seconds * 1000;
+
+const assistant = (id, content, extra = {}) => ({ type: 'assistant', uuid: uuid(Math.floor(Math.random() * 1e9)), parent_tool_use_id: null, message: { id, type: 'message', role: 'assistant', model: 'claude-sonnet-5-6', content, stop_reason: null }, ...extra });
+const userResult = (toolUseId, content, extra = {}) => ({ type: 'user', uuid: uuid(Math.floor(Math.random() * 1e9)), parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: toolUseId, content, ...(extra.error ? { is_error: true } : {}) }] }, ...(extra.parent ? { parent_tool_use_id: extra.parent } : {}) });
+const toolUse = (id, name, input) => ({ type: 'tool_use', id, name, input });
+const text = value => ({ type: 'text', text: value });
+
+const ANSWER = [
+  'The build script runs in two steps. It bundles the page, then copies the vendor files.',
+  '',
+  '```js',
+  'const result = await esbuild.build({ entryPoints: [entry], bundle: true, splitting: true, format: \'esm\', outdir: \'public/js/chunks\' });',
+  '```',
+  '',
+  '| File | What it does | Size |',
+  '| --- | --- | --- |',
+  '| `scripts/build-page-bundles.js` | Bundles the shell and its lazy screens | 4 KB |',
+  '| `scripts/fetch-vendor.js` | Downloads the vendored libraries | 2 KB |',
+  '',
+  '- The first load stays small.',
+  '- Each screen is a chunk of its own.',
+].join('\n');
+
+// The transcript of one earlier turn, as GET .../chat/history answers it (oldest first).
+function historyMessages(cwd = '/work/demo') {
+  const entry = (n, type, message) => ({ uuid: uuid(n), type, message, parent_tool_use_id: null, timestamp: new Date(at(n)).toISOString() });
+  const call = (n, id, name, input, output, error) => [
+    entry(n, 'assistant', { id: `msg_h${n}`, role: 'assistant', content: [toolUse(id, name, input)] }),
+    entry(n + 1, 'user', { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: output, ...(error ? { is_error: true } : {}) }] }),
+  ];
+  return [
+    entry(1, 'user', { role: 'user', content: 'How does the page get built?' }),
+    entry(2, 'assistant', { id: 'msg_h2', role: 'assistant', content: [{ type: 'thinking', thinking: 'Look at the build script first.' }] }),
+    ...call(3, 'toolu_h1', 'Read', { file_path: `${cwd}/package.json` }, '1\t{\n2\t  "name": "demo"\n3\t}'),
+    ...call(5, 'toolu_h2', 'Grep', { pattern: 'esbuild', path: `${cwd}/scripts` }, 'scripts/build-page-bundles.js\nscripts/build-shell.js'),
+    ...call(7, 'toolu_h3', 'Read', { file_path: `${cwd}/scripts/build-page-bundles.js`, offset: 1, limit: 80 }, Array.from({ length: 80 }, (_, i) => `${i + 1}\tline ${i + 1}`).join('\n')),
+    ...call(9, 'toolu_h4', 'Glob', { pattern: 'scripts/*.js' }, 'scripts/a.js\nscripts/b.js'),
+    entry(11, 'assistant', { id: 'msg_h11', role: 'assistant', content: [text(ANSWER)] }),
+    entry(12, 'user', { role: 'user', content: '<system-reminder>not shown</system-reminder>' }),
+    entry(13, 'user', { role: 'user', content: 'Run the build and fix the warning.' }),
+    ...call(14, 'toolu_h5', 'Edit', { file_path: `${cwd}/scripts/build-page-bundles.js`, old_string: 'const a = 1;\nconst minify = false;', new_string: 'const a = 1;\nconst minify = true;\nconst legal = \'none\';' }, 'The file was updated.'),
+    ...call(16, 'toolu_h6', 'Bash', { command: 'npm run build', description: 'Build the page' }, Array.from({ length: 60 }, (_, i) => `chunk ${i + 1} written`).join('\n')),
+    ...call(18, 'toolu_h7', 'Bash', { command: 'npm run lint' }, 'Error: Exit code 1\n1 problem: unused variable a', true),
+    entry(20, 'assistant', { id: 'msg_h20', role: 'assistant', content: [text('The build passes now. The lint step still reports one unused variable.')] }),
+  ];
+}
+
+const INFO = {
+  session_id: 'sess-1', model: 'claude-sonnet-5-6', permission_mode: 'default', effort: 'medium', cwd: '/work/demo', backend: 'official',
+  claude_code_version: '3.0.0', commands: [], tools: [], mcp_servers: [], cost_usd: 0.12,
+  models: [{ id: 'claude-sonnet-5-6', name: 'Sonnet 5.6' }, { id: 'claude-opus-5-6', name: 'Opus 5.6' }], context: { used: 76000, total: 200000 },
+};
+
+const PERMISSION = { id: 'req-1', kind: 'permission', tool_name: 'Bash', tool_use_id: 'toolu_p1', input: { command: 'rm -rf build && npm run build' }, suggestions: [{ type: 'addRules' }], reason: null, blocked_path: null, created_at: at(40) };
+const QUESTION = { id: 'req-2', kind: 'question', tool_name: 'AskUserQuestion', tool_use_id: 'toolu_q1', input: { questions: [
+  { question: 'Which package manager should the script use?', header: 'Tool', multiSelect: false, options: [{ label: 'npm', description: 'Already in the project' }, { label: 'pnpm', description: 'Faster installs' }] },
+  { question: 'Which checks should run?', header: 'Checks', multiSelect: true, options: [{ label: 'Unit tests', description: 'Fast' }, { label: 'Lint', description: 'Style' }] },
+] }, suggestions: [], created_at: at(41) };
+const PLAN = { id: 'req-3', kind: 'plan', tool_name: 'ExitPlanMode', tool_use_id: 'toolu_pl1', input: { plan: ['## Plan', '', ...Array.from({ length: 14 }, (_, i) => `${i + 1}. Step ${i + 1}: change one file and run its test.`)].join('\n') }, suggestions: [], created_at: at(42) };
+
+// A stand-in for `<tasksBase>/<task>/terminals/:terminal/chat...` on an express app. `chat` lets a test push events, drop the streams and
+// read what the page sent.
+function createChatStub({ history = historyMessages(), info = INFO, state = 'idle', pageSize = 100 } = {}) {
+  const chat = {
+    seq: 0, events: [], streams: new Set(), calls: [], history, info: { ...info }, state, pending: [], queue: [], opened: 0, unsupported: false, turnStartedAt: null,
+    push(event) {
+      const full = { seq: (chat.seq += 1), at: event.at || Date.now(), ...event };
+      chat.events.push(full);
+      for (const res of chat.streams) res.write(`data: ${JSON.stringify(full)}\n\n`);
+      return full;
+    },
+    setState(next, extra = {}) {
+      chat.state = next;
+      chat.turnStartedAt = next === 'running' ? Date.now() - 72000 : null;
+      chat.push({ type: 'state', state: next, ...(chat.turnStartedAt ? { turn_started_at: chat.turnStartedAt } : {}), ...extra });
+    },
+    ask(request) { chat.pending.push(request); chat.push({ type: 'request', request }); },
+    resolve(id, outcome = 'allowed') { chat.pending = chat.pending.filter(entry => entry.id !== id); chat.push({ type: 'request_resolved', id, outcome }); },
+    setQueue(items) { chat.queue = items; chat.push({ type: 'queue', items }); },
+    handOver(id) {
+      const item = chat.queue.find(entry => entry.id === id);
+      chat.setQueue(chat.queue.filter(entry => entry !== item));
+      chat.push({ type: 'user', id, text: item.text, images: item.images, source: 'page' });
+    },
+    drop() { for (const res of chat.streams) res.end(); chat.streams.clear(); },
+    reset(reason = 'conversation_reset') { chat.push({ type: 'reset', reason, session_id: chat.info.session_id }); },
+    mount(app, path, express) {
+      const json = express.json({ limit: '60mb' });
+      const note = (req, extra) => chat.calls.push({ method: req.method, path: req.path, body: req.body, ...extra });
+      app.get(path, (req, res) => (chat.unsupported ? res.status(501).json({ error: 'CHAT_UNSUPPORTED' }) : res.json({ ui: 'chat', session_id: chat.info.session_id, live: true, state: chat.state, turn_started_at: chat.turnStartedAt, info: chat.info, pending: chat.pending, queue: chat.queue, first_seq: chat.seq + 1, last_seq: chat.seq })));
+      app.get(`${path}/history`, (req, res) => {
+        note(req, { before: req.query.before || null });
+        const found = req.query.before ? chat.history.findIndex(entry => entry.uuid === req.query.before) : chat.history.length;
+        const end = found < 0 ? 0 : found;
+        const start = Math.max(0, end - pageSize);
+        res.json({ messages: chat.history.slice(start, end), next: start > 0 ? chat.history[start].uuid : null });
+      });
+      app.get(`${path}/events`, (req, res) => {
+        chat.opened += 1;
+        note(req, { after: Number(req.query.after) });
+        res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
+        res.write(': open\n\n');
+        for (const event of chat.events) if (event.seq > Number(req.query.after || 0)) res.write(`data: ${JSON.stringify(event)}\n\n`);
+        chat.streams.add(res);
+        req.on('close', () => chat.streams.delete(res));
+      });
+      app.post(`${path}/messages`, json, (req, res) => {
+        note(req);
+        const queued = chat.state === 'running';
+        const { id, text: value, images } = req.body;
+        res.status(202).json({ id, queued });
+        // A busy session keeps it in the queue; the `user` event comes when it is handed to Claude (`handOver`).
+        if (queued) chat.setQueue([...chat.queue, { id, text: value, images: (images || []).length, priority: 'next' }]);
+        else chat.push({ type: 'user', id, text: value, images: (images || []).length, source: 'page' });
+      });
+      app.delete(`${path}/queue/:id`, (req, res) => {
+        note(req);
+        if (!chat.queue.some(item => item.id === req.params.id)) return res.status(409).json({ error: 'MESSAGE_NOT_QUEUED' });
+        res.json({ ok: true });
+        chat.setQueue(chat.queue.filter(item => item.id !== req.params.id));
+      });
+      app.post(`${path}/interrupt`, json, (req, res) => { note(req); res.json({ ok: true }); });
+      app.post(`${path}/requests/:id`, json, (req, res) => {
+        note(req);
+        if (!chat.pending.some(entry => entry.id === req.params.id)) return res.status(409).json({ error: 'REQUEST_GONE' });
+        res.json({ ok: true });
+        chat.resolve(req.params.id, req.body.decision === 'deny' ? 'denied' : 'allowed');
+      });
+      app.post(`${path}/settings`, json, (req, res) => { note(req); Object.assign(chat.info, req.body); res.json({ info: chat.info }); chat.push({ type: 'info', info: chat.info }); });
+      app.post(`${path}/presence`, json, (req, res) => { note(req); res.json({ ok: true }); });
+    },
+  };
+  return chat;
+}
+
+module.exports = { ANSWER, INFO, PERMISSION, PLAN, QUESTION, assistant, at, createChatStub, historyMessages, text, toolUse, userResult, uuid };

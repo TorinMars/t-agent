@@ -36,6 +36,7 @@ import { useListMotion } from './list-motion.mjs';
 import { shallowEqual } from './store.mjs';
 import { countRender, useStore, useStoreKeys } from './use-store.mjs';
 import { menuDetail } from './usage-track.mjs';
+import { kindOfSession } from './session-kind.mjs';
 import { START_KEY, offeredStarts, resolveStart, startToStore } from './start-with.mjs';
 import { choiceStep, chipsOf, stepChoice } from './new-session-backend.mjs';
 import { BACKENDS as AGENT_BACKENDS, CHOICE_LABELS } from './agent-backend.mjs';
@@ -54,9 +55,9 @@ export const STATE_WORDS = { running: 'Running', waiting: 'Needs you', idle: 'Id
 export const STATE_DOT = { running: 'success.main', waiting: 'warning.main', idle: 'text.disabled' };
 export const STATE_TEXT = { running: 'success.light', waiting: 'warning.light', idle: 'text.secondary' };
 
-// What a session row is: "Claude session", "Shell notebook" or "Terminal" (the glyph of its tile shows it; screen
+// What a session row is: "Claude terminal", "Claude chat", "Shell notebook" or "Terminal" (the glyph of its tile shows it; screen
 // readers get the words).
-const kindOf = row => (row.agent === 'notebook' ? 'Shell notebook' : AGENT_NAMES[row.agent] ? `${AGENT_NAMES[row.agent]} session` : 'Terminal');
+const kindOf = row => (row.agent === 'notebook' ? 'Shell notebook' : row.ui === 'chat' ? 'Claude chat' : AGENT_NAMES[row.agent] ? `${AGENT_NAMES[row.agent]} terminal` : 'Terminal');
 
 // The second line of a session row: its live state ("Running", "Needs you", "Idle", and for a question h5.js names in `row.waiting` "Needs
 // selection" / "Needs acceptance"; what it is while the state is not known), then the folder of a terminal that kept its own directory after the
@@ -350,12 +351,12 @@ function KeyMissingDialog({ backend, ui }) {
 // row's text is only its words.
 function ChoiceMark({ icon }) {
   const glyph = icon === 'shell' || icon === 'claude' ? GLYPHS[icon] : '';
-  const mark = icon === 'back' ? <Icon name="back" size={24} /> : icon === 'notebook' ? <Icon name="notebook" size={22} /> : glyph ? null : <DomIcon make={terminalMark(icon)} />;
+  const mark = icon === 'back' ? <Icon name="back" size={24} /> : icon === 'claude-chat' ? <Icon name="chatSession" size={22} /> : icon === 'notebook' ? <Icon name="notebook" size={22} /> : glyph ? null : <DomIcon make={terminalMark(icon)} />;
   return (
     <ListItemIcon
       className="h5-choice-mark" data-mark={icon} data-glyph={glyph || undefined} aria-hidden="true"
       sx={{
-        minWidth: 40, color: icon === 'claude' ? CLAUDE_COLOR : 'inherit', '&[data-glyph]::before': { content: 'attr(data-glyph)', typography: 'subtitle2', fontFamily: 'monospace', fontSize: icon === 'claude' ? 20 : undefined, lineHeight: 1 },
+        minWidth: 40, color: icon === 'claude' || icon === 'claude-chat' ? CLAUDE_COLOR : 'inherit', '&[data-glyph]::before': { content: 'attr(data-glyph)', typography: 'subtitle2', fontFamily: 'monospace', fontSize: icon === 'claude' ? 20 : undefined, lineHeight: 1 },
       }}
     >
       {mark}
@@ -424,7 +425,7 @@ function Sessions({ ui, taskId, sessions, menu, drag, hot }) {
             selected={row.current} onClick={() => ui.actions.openRow(taskId, row)}
             sx={{ flex: '1 1 auto', minWidth: 0, minHeight: 40, py: 0.25, pl: 1, pr: 0.5, borderRadius: 2, gap: 1.25, textAlign: 'left', '&:hover, &.Mui-selected, &.Mui-selected:hover': { bgcolor: 'transparent' } }}
           >
-            <SessionKindIcon agent={row.kind === 'terminal' ? row.agent : null} title={t(kindOf(row))}>
+            <SessionKindIcon agent={row.kind === 'terminal' ? kindOfSession(row) : null} title={t(kindOf(row))}>
               {/* The live state as a dot on the tile's corner, ringed in the list's colour so it stands apart from the tile. */}
               {row.status ? <Box component="span" className="h5-terminal-dot" sx={{ ...DOT_SX, position: 'absolute', right: -3, bottom: -3, width: 10, height: 10, bgcolor: STATE_DOT[row.status], boxShadow: theme => `0 0 0 2px ${theme.palette.background.paper}` }} /> : null}
             </SessionKindIcon>
@@ -461,8 +462,8 @@ function Sessions({ ui, taskId, sessions, menu, drag, hot }) {
 // shell. Also the cards of the session switcher (Switcher.jsx) and the Recent tab.
 export function SessionKindIcon({ agent, title, size = 28, children }) {
   return (
-    <Box component="span" className={`h5-terminal-icon ${agent || 'shell'}`} aria-hidden="true" title={title} sx={{ position: 'relative', flex: `0 0 ${size}px`, width: size, height: size, borderRadius: 1.5, bgcolor: 'action.hover', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', typography: 'caption', fontFamily: 'monospace', color: agent === 'claude' ? CLAUDE_COLOR : 'text.secondary', '& svg': { width: Math.round(size * 0.64), height: Math.round(size * 0.64) } }}>
-      {agent === 'notebook' ? <Icon name="notebook" size={Math.round(size * 0.64)} /> : agent ? <DomIcon make={terminalMark(agent)} /> : GLYPHS.shell}
+    <Box component="span" className={`h5-terminal-icon ${agent || 'shell'}`} aria-hidden="true" title={title} sx={{ position: 'relative', flex: `0 0 ${size}px`, width: size, height: size, borderRadius: 1.5, bgcolor: 'action.hover', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', typography: 'caption', fontFamily: 'monospace', color: agent === 'claude' || agent === 'claude-chat' ? CLAUDE_COLOR : 'text.secondary', '& svg': { width: Math.round(size * 0.64), height: Math.round(size * 0.64) } }}>
+      {agent === 'claude-chat' ? <Icon name="chatSession" size={Math.round(size * 0.64)} /> : agent === 'notebook' ? <Icon name="notebook" size={Math.round(size * 0.64)} /> : agent ? <DomIcon make={terminalMark(agent)} /> : GLYPHS.shell}
       {children}
     </Box>
   );

@@ -1,0 +1,86 @@
+# Claude chat: the page
+
+> Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
+
+A session that runs Claude through the SDK on the server and is shown as a conversation instead of a terminal screen. The owner's wish (2026-12-23): the interface is compact, like the terminal. The existing kind is called "Claude terminal", the new one "Claude chat". The server side (the SDK host and the `/chat` routes) has its own topic file.
+
+## The session kind
+
+- A row is `agent: 'claude'` with `ui: 'chat'`. Rows of an older engine never have `ui`.
+- New session offers "Claude chat" after "Claude terminal", on an engine with the capability `terminal:claude-chat` (this machine always; a remote engine without it is greyed with "<engine> needs an update first"). The same kind is in "Start with" of the New task dialog. A request says `{ agent: 'claude', ui: 'chat' }`, with `session_id` for an earlier conversation and the chosen backend.
+- The list, Recent and the header draw it with the `message` icon in Claude's colour (`session-kind.mjs` gives the drawn kind `claude-chat`). Recent entries carry `ui: 'chat'` (`page-state.js`, `recent-sessions.mjs`; the server's merge must keep the field).
+- What needs a terminal screen is not there: the function key row, both keyboard keys, the on-screen keyboard, the mouse handle and ball, the copy view, terminal search, the width button, the input block, and in menus Switch backend, Fork, Restart and browser workflows.
+
+## The view
+
+- `h5.js` `showChat` puts a `div.h5-chat` into `#h5-terminal`; `chat/chat-mount.jsx` (a chunk of its own, `ui.loadChat`) draws into it. Nothing of it is in the first load; the header chips (`ChatChips.jsx`) are a lazy part too.
+- Files in `scripts/h5-shell/chat/`: `chat-state.mjs` (pure reducer and rows), `chat-format.mjs` (tool summaries and words), `chat-api.mjs` (requests, stream, controller), `chat-markdown.mjs`, `chat-rows.jsx`, `ChatList.jsx` (windowing), `ChatRequest.jsx`, `ChatView.jsx`.
+- The browser keeps no conversation state. No new storage key.
+
+## Loading and the stream
+
+- Snapshot, then the newest history page (cursors are message uuids), then `events?after=<last_seq>`. The stream is read with `fetch`, so the status is seen.
+- A lost stream is opened again after 1 s, doubling to 30 s, with the last applied seq. A `reset` event drops every row and loads again. An event with a seq already applied is ignored.
+- Older history is asked for when the view is within 200px of the top; the row at the top keeps its place.
+- While the page is hidden there is no stream; shown again it continues after the last event.
+- Presence: `POST presence {visible, client}` when the view is shown or hidden and every 15 s while visible; when the page is left, with `keepalive`. `client` is one id per page load.
+- 501 `CHAT_UNSUPPORTED` shows "This engine needs an update for Claude chat". 404 or `CHAT_NOT_CHAT` reads the task's sessions again.
+
+## Reducer rules
+
+- `delta` events build a text or thinking block; the final `assistant` block of the same `message.id` replaces it in place (same row). `tool_input` deltas are ignored: the finished call draws its line.
+- A tool call and its result are matched by `tool_use_id`. A `user` message with tool results is never a user message. A live `user` SDK message without results is ignored (what the person wrote comes as the `user` event).
+- History: system reminders and command output are left out, a slash command shows as `/name args`, a continuation summary as "Context compacted". History goes in front; a block, call or message already there is not added twice.
+- Sub-agent items (`parent_tool_use_id`) are indented 16px under their Agent line: shown while it runs, and afterwards when the line is opened.
+- Three or more finished calls in a row fold into one line, but not the run that is still going on at the end of a running turn.
+- A turn that is no longer running leaves nothing marked as running.
+- One line each: a failed `result` (error colour), an interrupted turn, `compact_boundary` (a divider), a rate limit that is not `allowed`, `auth_status` with an error, an API retry (the line is updated, not repeated), a refusal. Unknown types are ignored.
+
+## The compact look
+
+- A dense transcript on the terminal's background: no bubbles, avatars, cards, names or times. Rows use the full width with 12px side padding (8px on a phone).
+- A message: `>` in a 16px gutter and a faint tint. An answer: a small dot in the same gutter. 8px before a new turn, 2px between rows of one.
+- Type: the theme variants `chat` (13px on 20px) and `chatMono` (12.5px, the terminal's font). Headings at most 15px bold, paragraphs 4px apart, tight lists, tables that wrap; a code block scrolls inside itself and has a Copy button.
+- A tool call is one line, 24px high: a dot (grey running, green done, error colour failed), the name, a summary cut with an ellipsis, the duration when both times are known. Under it at most one summary line (`⎿ 42 lines`, `⎿ exit 1: …`); a failed call shows its first three lines. A path in the line opens the file viewer.
+- Opened: the input and the output, or for Edit and Write the removed and added lines; 40 lines, then "Show more".
+- Thinking: one dim line, opened on a press.
+- Only new rows at the end fade in; streamed text is appended without motion.
+
+## Windowing
+
+Rows are absolutely placed; only those within 600px of the view are in the DOM. Heights are measured (`ResizeObserver`), 28px until then. The view follows the end while the person is there; scrolled up, it stays and shows "Jump to latest".
+
+## Requests
+
+The block above the composer has a 2px left border in the `notice` colour and scrolls inside itself (at most 70% of the view), so the composer stays on screen. One request at a time, with "1 of 3".
+
+- Permission: the tool, a two-line summary, the reason, details on demand. Deny (with an optional message), Always allow (for this session or project; only with `suggestions`), Allow once.
+- Question: radio or checkbox rows with descriptions and an "Other" field per question; Submit sends `answers`. "Do not answer" denies.
+- Plan: the plan as Markdown in an area of at most half the view; Keep planning (with a message), Approve and accept edits, Approve.
+
+## Sending and queueing
+
+- The composer is the page's input box, so translate and send, voice, saved commands, shared drafts and paste folding work. A send that fails keeps the text.
+- While a turn runs, a Stop button stands by the send button (`POST interrupt`). Sending still works. A sent message is a dim row at the end ("Queued", with "Take back", once the server lists it) until the `user` event says Claude was handed it. A take-back that comes too late reads the queue again.
+- Images picked, pasted or dropped wait as thumbnails over the box (per session, on this page only): at most 10, 5 MiB each; types other than PNG, JPEG, GIF and WebP are drawn again as JPEG. Other files are uploaded and their links go into the box.
+- A saved command is sent as a message; the "Keys" list and "Paste text" are left out.
+
+## The header
+
+Model and permission mode are small chips that open a menu (`POST settings`), with the context use as a percentage. Skip permissions is in the error colour and offered only when `info` allows it (`allow_bypass`, `permission_modes`, or it is the current mode). On a phone one chip holds both menus and takes the search icon's place.
+
+## The status line
+
+20px above the composer: starting, running with the elapsed time and the current tool, waiting for you, stopped with "Continue" (focuses the box; the next message resumes), reconnecting, or the error. Signed out says to run `/login` in a Claude terminal session.
+
+## Phone
+
+The same content and order. Lines and buttons that are tapped are 44px; the input box is always shown, with the send actions and Stop beside it.
+
+## Phase 1 leaves out
+
+Slash command completion, the effort setting, MCP server states, cost, rewinding and forking a chat, searching the transcript, and copying a whole answer.
+
+## Tests
+
+`test/claude-chat-state.test.js` (reducer, words, controller) and `scripts/test-h5-claude-chat-browser.cjs`, both with `test-support/claude-chat-fixtures.js`.

@@ -1,0 +1,60 @@
+// The chunk of the Claude chat view (entry.jsx `ui.loadChat`; "The view" in docs/design/claude-chat-page.md). It draws the view in a root of its own
+// into the element h5.js put in the terminal area, keeps the stream while the page is visible and tells the server whether the session is shown.
+// shell-core.mjs is imported only to keep the first screen's modules in one shared chunk (see there).
+import '../shell-core.mjs';
+import { createRoot } from 'react-dom/client';
+import { PageTheme } from '../PageTheme.jsx';
+import { ChatView } from './ChatView.jsx';
+import { PRESENCE_MS, createChatController, createId } from './chat-api.mjs';
+
+const CLIENT = createId(); // one per page load: how the server tells this view from another
+
+export function createChatView(host, { base, onStatus, openFile, onGone, notify }) {
+  const controller = createChatController({ base, client: CLIENT, onGone, notify });
+  const root = createRoot(host);
+  root.render(<PageTheme><ChatView controller={controller} openFile={openFile} onStatus={onStatus} /></PageTheme>);
+  // Presence: the notifiers send nothing for a session a page shows. Told when the value changes and again while visible (the server forgets it
+  // after 50 s); `keepalive` when the page is left.
+  let shown = null;
+  let beat = 0;
+  const presence = (visible, keepalive = false) => {
+    if (shown === visible) return;
+    shown = visible;
+    clearInterval(beat);
+    if (visible) beat = setInterval(() => { void controller.presence(true); }, PRESENCE_MS);
+    void controller.presence(visible, keepalive);
+  };
+  const sync = () => {
+    const visible = document.visibilityState === 'visible';
+    if (visible) controller.resume(); else controller.pause();
+    presence(visible, !visible);
+  };
+  const leave = () => presence(false, true);
+  const back = () => { shown = null; sync(); };
+  document.addEventListener('visibilitychange', sync);
+  window.addEventListener('pagehide', leave);
+  window.addEventListener('pageshow', back);
+  controller.start();
+  presence(document.visibilityState === 'visible');
+  return {
+    controller,
+    send: message => controller.send(message),
+    interrupt: () => controller.interrupt(),
+    settings: change => controller.settings(change),
+    takeBack: id => controller.takeBack(id),
+    // The end of the last answer: the context of a translation.
+    context() {
+      const items = controller.state.items;
+      for (let index = items.length - 1; index >= 0; index -= 1) if (items[index].kind === 'text') return items[index].text.slice(-2000);
+      return '';
+    },
+    destroy() {
+      document.removeEventListener('visibilitychange', sync);
+      window.removeEventListener('pagehide', leave);
+      window.removeEventListener('pageshow', back);
+      presence(false, true);
+      controller.destroy();
+      root.unmount();
+    },
+  };
+}

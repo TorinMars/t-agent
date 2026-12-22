@@ -19,8 +19,9 @@ import { countRender } from './use-store.mjs';
 import {
   DOT_SX, DeviceTag, HOVER_SX, REVEAL_SX, RenameRow, SELECTED_SX, STATE_DOT, STATE_TEXT, STATE_WORDS, SessionKindIcon, VISUALLY_HIDDEN,
 } from './TaskDrawer.jsx';
+import { kindOfSession } from './session-kind.mjs';
 
-const KIND_NAMES = { claude: 'Claude session', notebook: 'Shell notebook' };
+const KIND_NAMES = { claude: 'Claude terminal', 'claude-chat': 'Claude chat', notebook: 'Shell notebook' };
 // "Current", "2 min ago", "yesterday", ... (translated piece by piece: the number stays as it is).
 export function whenText(row, now) {
   if (row.current) return t('Current');
@@ -39,7 +40,7 @@ export function useMinute() {
   return now;
 }
 
-const ROW_KEYS = ['key', 'ref', 'terminalId', 'agent', 'backend', 'name', 'named', 'taskTitle', 'status', 'waiting', 'current'];
+const ROW_KEYS = ['key', 'ref', 'terminalId', 'agent', 'ui', 'backend', 'name', 'named', 'taskTitle', 'status', 'waiting', 'current'];
 const sameRow = (a, b) => a.ui === b.ui && a.when === b.when && a.rename === b.rename && a.sheet === b.sheet && a.selected === b.selected
   && ROW_KEYS.every(key => a.row[key] === b.row[key]) && (a.row.device === b.row.device || shallowEqual(a.row.device, b.row.device));
 
@@ -69,7 +70,7 @@ export const RecentRow = React.memo(function RecentRow({ row, when, ui, rename, 
           '&:hover, &.Mui-selected, &.Mui-selected:hover': { bgcolor: 'transparent' }, [TOUCH]: { minHeight: 64, pr: 6 }, ...(sheet ? { '&:hover': { bgcolor: 'transparent' }, pr: 6, [TOUCH]: { minHeight: 64, pr: 6 } } : {}),
         }}
       >
-        <SessionKindIcon agent={row.agent} title={t(KIND_NAMES[row.agent] || 'Terminal')} size={32}>
+        <SessionKindIcon agent={kindOfSession(row)} title={t(KIND_NAMES[kindOfSession(row)] || 'Terminal')} size={32}>
           <Box component="span" className="h5-terminal-dot" sx={{ ...DOT_SX, position: 'absolute', right: -2, bottom: -2, width: 10, height: 10, bgcolor: STATE_DOT[row.status], boxShadow: theme => `0 0 0 2px ${theme.palette.background.paper}` }} />
         </SessionKindIcon>
         <Box component="span" sx={{ flex: '1 1 auto', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 0.25 }}>
@@ -78,7 +79,7 @@ export const RecentRow = React.memo(function RecentRow({ row, when, ui, rename, 
             {when ? <Box component="span" className="h5-recent-when" sx={{ flex: '0 0 auto', typography: 'caption', color: 'text.secondary', whiteSpace: 'nowrap', transition: 'opacity 120ms ease-out' }}>{when}</Box> : null}
           </Box>
           <Box component="span" className="h5-recent-sub" sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0, typography: 'caption', color: 'text.secondary', whiteSpace: 'nowrap' }}>
-            <Box component="span" sx={VISUALLY_HIDDEN}>{`${t(KIND_NAMES[row.agent] || 'Terminal')}, `}</Box>
+            <Box component="span" sx={VISUALLY_HIDDEN}>{`${t(KIND_NAMES[kindOfSession(row)] || 'Terminal')}, `}</Box>
             {row.device ? <DeviceTag device={row.device} /> : null}
             <BackendBadge backend={row.backend} />
             {row.taskTitle ? <Box component="span" className="h5-recent-task" translate="no" title={row.taskTitle} sx={{ flex: '0 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{row.taskTitle}</Box> : null}

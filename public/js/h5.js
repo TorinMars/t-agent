@@ -202,6 +202,7 @@
   let session = null;
   // The shell notebook shown instead of a terminal ({ key, source, taskId, terminalId, view, status }), see `showNotebook`; null when none is.
   let notebook = null;
+  let chat = null; // the Claude chat session shown (`showChat`)
   let mods = {};
 
   const terminalHost = $('h5-terminal');
@@ -498,7 +499,7 @@
   // shown here, from its view; "Notebook · Running" / "Notebook · Idle" from the activity feed otherwise: the feed knows only whether a cell runs).
   function sessionRow(from, item, row, current) {
     const status = sessionState(from, item.id, row.terminal_id);
-    const entry = { kind: 'terminal', id: row.terminal_id, title: row.title, agent: row.agent || null, backend: ui.backend.backendOf(row), otherDir: otherDir(row, item), current, more: true, status, waiting: sessionKind(from, item.id, row.terminal_id), interrupted: sessionInterrupted(from, item.id, row.terminal_id) };
+    const entry = { kind: 'terminal', id: row.terminal_id, title: row.title, agent: row.agent || null, ...(row.ui === 'chat' ? { ui: 'chat' } : {}), backend: ui.backend.backendOf(row), otherDir: otherDir(row, item), current, more: true, status, waiting: sessionKind(from, item.id, row.terminal_id), interrupted: sessionInterrupted(from, item.id, row.terminal_id) };
     if (row.agent !== 'notebook') return entry;
     const live = notebook && notebook.key === warmKey(from, item.id, row.terminal_id) && notebook.status ? notebook.status : null;
     const running = live ? live.running : status === 'running';
@@ -1293,7 +1294,7 @@
     const fresh = recentShownKey !== ui.recent.key(target);
     if (fresh && !notedHere.has(ui.recent.key(target))) notedHere.set(ui.recent.key(target), recentList.find(entry => ui.recent.key(entry) === ui.recent.key(target)) || null);
     const seen = drafts && (fresh || !same) ? { client: drafts.kind, device: drafts.device } : same ? { client: before.client, device: before.device } : {};
-    const next = ui.recent.note(recentList, { ...target, title: row ? row.title || '' : same ? before.title : '', agent: row ? row.agent || null : same ? before.agent : null, ...(row ? noteBackend(row, recentList.find(entry => ui.recent.key(entry) === ui.recent.key(target))) : same && before.backend ? { backend: before.backend } : {}), ...seen }, undefined, { now: Date.now(), leave });
+    const next = ui.recent.note(recentList, { ...target, title: row ? row.title || '' : same ? before.title : '', agent: row ? row.agent || null : same ? before.agent : null, ...((row ? row.ui : same && before.ui) === 'chat' ? { ui: 'chat' } : {}), ...(row ? noteBackend(row, recentList.find(entry => ui.recent.key(entry) === ui.recent.key(target))) : same && before.backend ? { backend: before.backend } : {}), ...seen }, undefined, { now: Date.now(), leave });
     recentShownKey = ui.recent.key(target);
     if (!same && ui.get().switcher) ui.actions.closeSwitcher(); // shown another way (the task list, T-Attention): the switcher is out of date
     if (next === recentList) return;
@@ -1438,7 +1439,7 @@
   // Resolves to whether the task was made (the shell then empties its input).
   // workDir: an absolute path, or empty for the default rule (a folder named after the task under the tasks folder); the default is never sent.
   // on: the key of the service it is made on ("Create on" in the form); without one, this machine.
-  // start: the kind of session the new task opens with ("Start with" in the form: claude, terminal or none); any other value (a kind this page no longer has,
+  // start: the kind of session the new task opens with ("Start with" in the form: claude, claude-chat, terminal or none); any other value (a kind this page no longer has,
   // such as a saved 'opencode') falls back to Claude.
   ui.actions.createTask = async (title, workDir = '', on = null, start = 'none') => {
     const current = sources.find(item => item.key === on) || LOCAL;
@@ -1449,8 +1450,8 @@
       if (!sources.includes(current)) return true;
       await loadSource(current);
       selectTask(current, findTask(current, created.id) || created);
-      const kind = start === 'none' || start === 'terminal' ? start : 'claude';
-      if (kind !== 'none') void createTerminal(kind === 'terminal' ? {} : { agent: kind }).catch(error => tell(`Could not create the terminal: ${error.message}`, 'error')); // the task is open: its first session starts at once
+      const kind = start === 'none' || start === 'terminal' || start === 'claude-chat' ? start : 'claude';
+      if (kind !== 'none') void createTerminal(kind === 'terminal' ? {} : { agent: agentOf(kind), ...uiOf(kind) }).catch(error => tell(`Could not create the terminal: ${error.message}`, 'error')); // the task is open: its first session starts at once
       return true;
     } catch (error) {
       tell(`Could not create the task: ${error.message}`, 'error');
@@ -2035,6 +2036,7 @@
   // an early socket, hidden warm views). A terminal only comes from the person: the button of the empty state opens the same New session dialog as the "+" of the task.
   function showNoTerminal() {
     closeNotebook();
+    closeChat();
     terminalId = null;
     wantedTerminal = null;
     const from = source;
@@ -2057,6 +2059,7 @@
   async function loadTerminals(known = null, knownAt = 0) {
     hideShown(); // another task: the terminal shown so far stays warm (WARM_MAX)
     if (notebook && !(task && notebook.source === source && String(notebook.taskId) === String(task.id))) closeNotebook(); // a notebook is not kept warm
+    if (chat && !(task && chat.source === source && String(chat.taskId) === String(task.id))) closeChat();
     const carried = task && Array.isArray(known) && known.length ? [...known] : null;
     terminals = carried || [];
     terminalsAt = carried ? knownAt : 0;
@@ -2235,7 +2238,7 @@
       ...(recent ? removeStep(source, task.id, row.terminal_id) : []),
       ...switchBackendStep(source, task, row),
       ...forkStep(source, task, row),
-      ['Restart in the working directory', () => void restartTerminal(target), 'danger'],
+      ...(row.ui === 'chat' ? [] : [['Restart in the working directory', () => void restartTerminal(target), 'danger']]),
       ['Delete session', () => void deleteTerminal(target), 'danger'],
     ], { anchor });
     refreshStartCommandMenu(target, () => openTerminalMenu(row, anchor, { recent }));
@@ -2257,7 +2260,7 @@
       ...switchBackendStep(from, item, entry),
       ...forkStep(from, item, entry),
       ...(controlsTerminals(from) ? [
-        ['Restart in the working directory', () => void restartTerminal(target), 'danger'],
+        ...(entry.ui === 'chat' ? [] : [['Restart in the working directory', () => void restartTerminal(target), 'danger']]),
         ['Delete session', () => void deleteTerminal(target), 'danger'],
       ] : []),
     ], { anchor });
@@ -2491,7 +2494,7 @@
   // only reads the list again and connects.
   const BACKEND_NAMES = { official: 'Official', deepseek: 'DeepSeek', glm: 'GLM' };
   let backendSwitchSeq = 0;
-  const hasBackends = row => Boolean(row) && row.agent === 'claude';
+  const hasBackends = row => Boolean(row) && row.agent === 'claude' && row.ui !== 'chat';
   // The menu entry of a session row: only a Claude session; off when the engine's `/info` was read and lists no `terminal:backend-switch`. An entry that is off says why
   // in its own label (the session header's More menu used to have the reason as a second line; its row menu has one line per entry).
   const switchBackendStep = (from, item, row) => {
@@ -2679,12 +2682,15 @@
   // ── Session: a plain terminal, a Claude session of the task directory (new or resumed), or a shell notebook ──
   // The kinds of the first list in their order; New Terminal comes after the agents, the shell notebook ("Shell notebook: the page" in
   // docs/design/shell-notebook-page.md) after New Terminal. A kind's caption (`KIND_NOTES`) is its second line.
-  const SESSION_KINDS = [['claude', 'Claude session'], ['notebook', 'Shell notebook']];
+  const SESSION_KINDS = [['claude', 'Claude terminal'], ['claude-chat', 'Claude chat'], ['notebook', 'Shell notebook']];
   const AFTER_TERMINAL = new Set(['notebook']);
   const KIND_NOTES = { notebook: 'Cells of shell commands that share one shell' };
   // An agent that came after the first Engines: offered only on an Engine whose `/info` lists its capability (this machine always runs it). An older Engine
   // would start a plain shell for it, so the row is greyed with "<engine> needs an update first" ("Session menu" in docs/design/page-task-list.md).
-  const AGENT_CAPABILITY = { notebook: 'terminal:notebook' };
+  const AGENT_CAPABILITY = { notebook: 'terminal:notebook', 'claude-chat': 'terminal:claude-chat' };
+  // "Claude chat" is the claude agent with the chat view (`ui: 'chat'` on the row; docs/design/claude-chat-page.md): the request says both.
+  const agentOf = kind => (kind === 'claude-chat' ? 'claude' : kind);
+  const uiOf = kind => (kind === 'claude-chat' ? { ui: 'chat' } : {});
   const runsAgent = (from, agent) => !AGENT_CAPABILITY[agent] || from.key === 'local' || Boolean(Array.isArray(from.capabilities) && from.capabilities.includes(AGENT_CAPABILITY[agent]));
   // The time an earlier session was last used, on the second line of its row in a sub-list: "11-22 18:40" (local time), '' without a time.
   const two = value => String(value).padStart(2, '0');
@@ -2727,13 +2733,14 @@
     const from = hit ? hit.from : source;
     const known = from.key === 'local' || Array.isArray(from.capabilities);
     const choice = chosenBackend();
-    const kind = ([agent, label]) => {
+    const kind = ([name, label]) => {
+      const agent = agentOf(name);
       const backend = ui.backend.rowBackend(agent, choice);
-      const caption = backend ? tr(ui.backend.rowCaption(agent, choice)) : KIND_NOTES[agent] ? tr(KIND_NOTES[agent]) : '';
-      const mark = { icon: agent, ...(backend ? { backend } : {}) };
-      if (!runsAgent(from, agent)) return [label, null, null, false, null, true, { ...mark, note: known ? tr(`${sourceName(from)} needs an update first`) : caption }];
+      const caption = backend ? tr(ui.backend.rowCaption(agent, choice)) : KIND_NOTES[name] ? tr(KIND_NOTES[name]) : '';
+      const mark = { icon: name, ...(backend ? { backend } : {}) };
+      if (!runsAgent(from, name)) return [label, null, null, false, null, true, { ...mark, note: known ? tr(`${sourceName(from)} needs an update first`) : caption }];
       if (!ui.backend.rowRuns(from, agent, choice)) return [label, null, null, false, null, true, { ...mark, note: known ? tr(`${sourceName(from)} needs an update first`) : caption }];
-      return [label, () => void openAgentSessions(agent, label), null, false, () => void startSession(ui.backend.createOptions(agent, choice)), false, { ...mark, note: caption, more: true }];
+      return [label, () => void openAgentSessions(name, label), null, false, () => void startSession({ ...ui.backend.createOptions(agent, choice), ...uiOf(name) }), false, { ...mark, note: caption, more: true }];
     };
     showSessionMenu(null, [
       ...SESSION_KINDS.filter(([agent]) => !AFTER_TERMINAL.has(agent)).map(kind),
@@ -2934,6 +2941,7 @@
     ui.set({ empty: null });
     if (notebook && notebook.key === key) { fitNotebookView(); return; }
     closeNotebook();
+    closeChat();
     notebookHost.hidden = false;
     window.visualViewport?.addEventListener('resize', fitNotebookView);
     window.visualViewport?.addEventListener('scroll', fitNotebookView);
@@ -3002,7 +3010,131 @@
     if (notebook) notebook.view.action(name);
   };
 
-  async function openAgentSessions(agent, label) {
+  // ── A Claude chat session ("The view" in docs/design/claude-chat-page.md) ──
+  // Its view (chat/chat-mount.jsx, a chunk of its own) is drawn into the terminal area; the composer is the page's own input box (`chatSubmit`).
+  function showChat(row) {
+    const from = source;
+    const current = task;
+    const key = warmKey(from, current.id, row.terminal_id);
+    if (earlySocket && earlySocket.source === from && earlySocket.taskId === current.id && earlySocket.terminalId === row.terminal_id) dropEarlySocket();
+    ui.set({ empty: null });
+    if (chat && chat.key === key) return;
+    closeChat();
+    const el = document.createElement('div');
+    el.className = 'h5-chat';
+    terminalHost.append(el);
+    const mine = { key, source: from, taskId: current.id, terminalId: row.terminal_id, el, view: null, status: null, ready: null };
+    chat = mine;
+    publishChat();
+    publishChatImages();
+    const base = `${from.tasksBase}/${current.id}/terminals/${encodeURIComponent(row.terminal_id)}/chat`;
+    mine.ready = ui.loadChat().then(module => {
+      if (chat !== mine) return null;
+      mine.view = module.createChatView(el, {
+        base,
+        notify: message => tell(message, 'error'),
+        openFile: path => openChatFile(mine, path),
+        // The row was deleted or became a terminal: the list is read again, which shows what is there.
+        onGone: () => { if (chat === mine && isShown(from, mine.taskId)) terminalsLoaded = loadTerminals(); },
+        onStatus: status => { if (chat !== mine) return; mine.status = status; publishChat(); },
+      });
+      return mine.view;
+    }, () => { if (chat === mine) tell('This part of the page could not be loaded. Check the connection and reload the page.', 'error'); return null; });
+    ackChat();
+    if (pointerMode()) translateInput.focus({ preventScroll: true });
+    autosize();
+  }
+  function closeChat() {
+    if (!chat) return;
+    const { view, el } = chat;
+    chat = null;
+    if (view) view.destroy();
+    el.remove();
+    ui.set({ chat: null, chatImages: [] });
+    autosize();
+  }
+  // What the header and the composer draw of the chat shown.
+  function publishChat() {
+    const status = chat.status || {};
+    ui.set({ chat: { key: chat.key, state: status.state || 'none', running: Boolean(status.running), info: status.info || null, unsupported: Boolean(status.unsupported) } });
+  }
+  function ackChat() {
+    if (!chat || document.visibilityState !== 'visible') return;
+    api('POST', `${chat.source.tasksBase}/${chat.taskId}/terminal/ack`, { terminal_id: chat.terminalId }).catch(() => { /* an older Engine, or offline */ });
+  }
+  ui.actions.chatStop = () => { if (chat && chat.view) void chat.view.interrupt(); };
+  ui.actions.chatSettings = change => { if (chat && chat.view) void chat.view.settings(change); };
+  // A path of a tool line opens in the file viewer: inside the working directory, or anywhere on an Engine that reads any path.
+  function openChatFile(mine, path) {
+    if (chat !== mine || !task || typeof TerminalFileLinks === 'undefined') return;
+    const row = terminals.find(item => item.terminal_id === mine.terminalId);
+    const root = (row && row.work_dir) || taskDir(task);
+    const cwd = (mine.status && mine.status.info && mine.status.info.cwd) || root;
+    const target = TerminalFileLinks.locatePath(path, root, cwd, { anyPath: readsAnyPath(mine.source) });
+    if (!target) { tell(`Outside the working directory: ${path}`, 'error'); return; }
+    if (target.absolute) { void openFileSheet(target.absolute, { link: true, absolute: true, from: mine.source }); return; }
+    const elsewhere = row && row.work_dir && row.work_dir !== taskDir(task) ? mine.terminalId : null;
+    void openFileSheet(target.relative || '.', { link: true, directory: !target.relative, terminal: elsewhere, terminalDir: row && row.work_dir });
+  }
+
+  // Images of a chat message wait beside the box until it is sent, per session (not in the draft that follows the session: they stay on this page).
+  const chatImages = new Map();
+  const CHAT_IMAGES = 10;
+  const CHAT_IMAGE_BYTES = 5 * 1024 * 1024;
+  const CHAT_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
+  let chatImageId = 0;
+  const heldImages = () => (chat && chatImages.get(chat.key)) || [];
+  function publishChatImages() { ui.set({ chatImages: heldImages().map(image => ({ id: image.id, url: image.url, name: image.name })) }); }
+  const readDataUrl = blob => new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error('Could not read the image'));
+    reader.readAsDataURL(blob);
+  });
+  // A picture the API does not take (HEIC, BMP) is drawn again as JPEG; one this browser cannot draw is refused.
+  async function chatImageBlob(file) {
+    if (CHAT_IMAGE_TYPES.has(file.type)) return file;
+    const bitmap = await createImageBitmap(file);
+    const canvas = document.createElement('canvas');
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    canvas.getContext('2d').drawImage(bitmap, 0, 0);
+    return new Promise((resolve, reject) => canvas.toBlob(blob => (blob ? resolve(blob) : reject(new Error('Could not read the image'))), 'image/jpeg', 0.92));
+  }
+  async function addChatImages(files) {
+    const mine = chat;
+    if (!mine) return;
+    for (const file of files) {
+      const list = chatImages.get(mine.key) || [];
+      if (list.length >= CHAT_IMAGES) { tell('A message takes at most 10 images', 'error'); return; }
+      try {
+        const blob = await chatImageBlob(file);
+        if (blob.size > CHAT_IMAGE_BYTES) { tell('An image of a message can be at most 5 MiB', 'error'); continue; }
+        const url = await readDataUrl(blob);
+        const next = chatImages.get(mine.key) || [];
+        if (next.length >= CHAT_IMAGES) { tell('A message takes at most 10 images', 'error'); return; }
+        chatImages.set(mine.key, [...next, { id: (chatImageId += 1), url, name: file.name || 'image', media_type: blob.type, data: url.slice(url.indexOf(',') + 1) }]);
+      } catch { tell('This image cannot be sent to Claude', 'error'); continue; }
+      if (chat === mine) publishChatImages();
+    }
+  }
+  ui.actions.chatImageRemove = id => {
+    if (!chat) return;
+    chatImages.set(chat.key, heldImages().filter(image => image.id !== id));
+    publishChatImages();
+  };
+  // Sends one message to a chat with the images waiting for it. Rejects with a sentence for the person; the box and the images then stay.
+  async function chatSend(mine, text) {
+    const view = await mine.ready;
+    if (!view) throw new Error('Send failed');
+    const images = chatImages.get(mine.key) || [];
+    await view.send({ text, images });
+    chatImages.set(mine.key, (chatImages.get(mine.key) || []).filter(image => !images.includes(image)));
+    if (chat === mine) publishChatImages();
+  }
+
+  async function openAgentSessions(name, label) {
+    const agent = agentOf(name);
     const current = task;
     const from = source;
     showSessionMenu(label, [['Loading…', () => {}]]);
@@ -3014,9 +3146,9 @@
     // An earlier session continues on the backend it last ran on (its tag; `resumeOptions`), whatever chip is chosen; "New <agent> session" uses the chip. A row whose
     // backend the engine cannot run is greyed ("<engine> needs an update first"), as in the first list.
     const choice = chosenBackend();
-    const start = (sessionId, backend) => () => void startSession(sessionId ? ui.backend.resumeOptions(agent, { id: sessionId, backend }, from) : ui.backend.createOptions(agent, choice));
+    const start = (sessionId, backend) => () => void startSession({ ...(sessionId ? ui.backend.resumeOptions(agent, { id: sessionId, backend }, from) : ui.backend.createOptions(agent, choice)), ...uiOf(name) });
     const known = from.key === 'local' || Array.isArray(from.capabilities);
-    const rowLook = (row, text) => ({ icon: agent, note: text });
+    const rowLook = (row, text) => ({ icon: name, note: text });
     const resume = (title, row, kindName, text) => (ui.backend.resumeRuns(from, agent, row)
       ? [title, start(row.id, row.backend), kindName, false, null, false, rowLook(row, text)]
       : [title, null, kindName, false, null, true, rowLook(row, known ? tr(`${sourceName(from)} needs an update first`) : text)]);
@@ -3024,7 +3156,7 @@
     const withBackend = (row, text) => { const name = ui.backend.backendOf(row) && ui.backend.BACKENDS[row.backend].badge; return name ? [name, text].filter(Boolean).join(' \u00b7 ') : text; };
     const note = row => (agent === 'notebook' ? [String(row.id || '').split('/').pop(), sessionTime(row.updated_at)].filter(Boolean).join(' \u00b7 ') : sessionTime(row.updated_at));
     showSessionMenu(label, [
-      [agent === 'notebook' ? 'New notebook' : `New ${label}`, start(undefined), null, true, null, ui.backend.rowRuns(from, agent, choice) ? false : true, { icon: agent, ...(ui.backend.rowBackend(agent, choice) ? { backend: ui.backend.rowBackend(agent, choice), note: tr(ui.backend.rowCaption(agent, choice)) } : {}) }],
+      [agent === 'notebook' ? 'New notebook' : `New ${label}`, start(undefined), null, true, null, ui.backend.rowRuns(from, agent, choice) ? false : true, { icon: name, ...(ui.backend.rowBackend(agent, choice) ? { backend: ui.backend.rowBackend(agent, choice), note: tr(ui.backend.rowCaption(agent, choice)) } : {}) }],
       ...(Array.isArray(rows) ? rows : []).map(row => resume(row.title, row, 'raw', withBackend(row, note(row)))),
       ['Back', openSessionMenu, null, false, null, false, { icon: 'back' }],
     ]);
@@ -3263,11 +3395,14 @@
 
   function connect() {
     hideShown();
-    if (!task || !terminalId) { closeNotebook(); return; }
+    if (!task || !terminalId) { closeNotebook(); closeChat(); return; }
     // A shell notebook has no terminal socket: its view is mounted over the terminal area instead (`showNotebook`).
     const shownRow = terminals.find(row => row.terminal_id === terminalId);
     if (shownRow && shownRow.agent === 'notebook') { showNotebook(shownRow); return; }
     closeNotebook();
+    // A Claude chat session has no terminal socket either (`showChat`).
+    if (shownRow && shownRow.ui === 'chat') { showChat(shownRow); return; }
+    closeChat();
     const key = warmKey(source, task.id, terminalId);
     const kept = warm.find(item => item.key === key && !item.disposed);
     if (kept) { showWarm(kept); return; }
@@ -3565,6 +3700,7 @@
     session = null;
     if (s) disposeSession(s);
     closeNotebook();
+    closeChat();
   }
   function disposeSession(s) {
     if (s.disposed) return;
@@ -3760,7 +3896,7 @@
   const shownTerminal = () => (session && !session.disposed && document.visibilityState === 'visible' ? session : null);
   function ackShown() {
     const s = shownTerminal();
-    if (!s) { ackNotebook(); return; }
+    if (!s) { ackNotebook(); ackChat(); return; }
     api('POST', `${s.source.tasksBase}/${s.task.id}/terminal/ack`, { terminal_id: s.terminalId }).catch(() => { /* an older Engine, or offline: it stays pending */ });
   }
 
@@ -3999,6 +4135,7 @@
     const s = shownTerminal();
     if (s && s.source === from && ((next.activity[s.task.id] || {})[s.terminalId]) === 'done' && !waitKind(next, s.task.id, s.terminalId)) ackShown();
     else if (!s && notebook && notebook.source === from && ((next.activity[notebook.taskId] || {})[notebook.terminalId]) === 'done') ackNotebook();
+    else if (!s && chat && chat.source === from && ((next.activity[chat.taskId] || {})[chat.terminalId]) === 'done') ackChat();
   }
   function stopFeed(f) {
     if (f.ctrl) f.ctrl.abort();
@@ -4563,6 +4700,7 @@
   // "Edit before sending" (the pencil of a saved command): types the command into the terminal like a paste, WITHOUT Enter, so the user can add to it.
   // Returns whether it was typed (the list counts it as a use only then).
   ui.actions.insertCommand = command => {
+    if (chat) return ui.actions.insertIntoDraft(command);
     if (!connected(session)) { notSent(); return false; }
     session.clipboard?.gesture();
     session.term.paste(command);
@@ -4579,7 +4717,7 @@
   // "Insert path into terminal" of the file viewer: puts the text into the draft box at the caret (a space is added where it would touch a word), sends nothing,
   // closes nothing. Returns whether it went in: there has to be a session shown.
   ui.actions.insertIntoDraft = text => {
-    if (!session || session.disposed || !text) return false;
+    if ((!chat && (!session || session.disposed)) || !text) return false;
     const input = translateInput;
     const from = input.selectionStart == null ? input.value.length : input.selectionStart;
     const to = input.selectionEnd == null ? from : input.selectionEnd;
@@ -4593,6 +4731,7 @@
   // A tap on a saved command: types it as the send arrow types text (`sendTyped`: a short line goes in as keys, so a "/command" acts as typed), then one
   // Enter after SUBMIT_DELAY_MS, as translate-and-send does. No confirmation, /clear included (the user's decision). Returns whether it was sent.
   ui.actions.sendCommand = command => {
+    if (chat) { const mine = chat; chatSend(mine, typedText(command)).catch(error => tell(error.message, 'error')); return true; }
     const target = session;
     if (!connected(target)) { notSent(); return false; }
     target.clipboard?.gesture();
@@ -4741,15 +4880,19 @@
     if (document.activeElement !== translateInput) translateInput.focus({ preventScroll: true });
     translateInput.setSelectionRange(value.length, value.length);
   }
+  // The end of the last answer as the buffer TerminalTranslate.context reads, so the same lines are left out of a chat as of a terminal.
+  const textBuffer = value => { const lines = String(value).split('\n'); return { length: lines.length, getLine: y => ({ isWrapped: false, translateToString: () => lines[y] }) }; };
   async function submitBox(translateFirst) {
     const typed = translateInput.value;
     const text = typed.trim();
-    if (translating || !text) return;
+    const mine = chat; // a chat session takes the box as a message of its own
+    if (translating || (!text && !(mine && heldImages().length))) return;
+    if (!text) translateFirst = false;
     const blocks = pastedBlocks(); // as they are now: the box may change while the translation runs
     // A reviewed translation without Chinese in it: the Translate action sends the box as it is (the send arrow's path), it does not translate again.
     if (translateFirst && stillTranslation(typed) && !TerminalTranslate.hasChinese(typed)) translateFirst = false;
-    const target = session;
-    if (!connected(target)) { notSent(); return; }
+    const target = mine || session;
+    if (!mine && !connected(target)) { notSent(); return; }
     const draftId = drafts ? drafts.id : '';
     translating = true;
     ui.set({ translating: true });
@@ -4760,7 +4903,7 @@
       const fromReview = !translateFirst && stillTranslation(typed) ? review : null; // the box holds a reviewed translation
       if (translateFirst) {
         // The task and the end of the terminal go with the text, so the model knows what "this" and "the window" are ("Session context" in docs/design/page-terminal-and-bottom-bar.md).
-        const context = window.TerminalTranslate ? TerminalTranslate.context(target.term && target.term.buffer && target.term.buffer.active, taskTitle) : null;
+        const context = window.TerminalTranslate ? TerminalTranslate.context(mine ? textBuffer(mine.view ? mine.view.context() : '') : target.term && target.term.buffer && target.term.buffer.active, taskTitle) : null;
         // The switch is read at the same time as the translation, so it costs no waiting; a read that fails counts as off.
         const reviewing = api('GET', '/api/translate/config').then(config => Boolean(config && config.review_before_send === true), () => false);
         const result = await api('POST', '/api/translate', context ? { text, context } : { text });
@@ -4776,9 +4919,12 @@
           tell(hardwareEnter() ? 'Translated: check it, then press Enter or Translate to send. Esc puts your text back.' : 'Translated: check it, then tap Translate to send', 'success');
           return;
         }
-      } else if (!typedText(typed).trim()) throw new Error('Nothing to send');
-      if (!(translateFirst ? sendTranslation(target, outgoing, blocks) : sendTyped(target, withPastes(typed, blocks)))) throw new Error('Terminal not connected; the text was not sent');
-      setTimeout(() => send(target, '\r'), SUBMIT_DELAY_MS);
+      } else if (!mine && !typedText(typed).trim()) throw new Error('Nothing to send');
+      if (mine) await chatSend(mine, typedText(withPastes(translateFirst ? pasteText(outgoing) : typed, blocks)).trim());
+      else {
+        if (!(translateFirst ? sendTranslation(target, outgoing, blocks) : sendTyped(target, withPastes(typed, blocks)))) throw new Error('Terminal not connected; the text was not sent');
+        setTimeout(() => send(target, '\r'), SUBMIT_DELAY_MS);
+      }
       // Sent after a real translation: the sentence becomes a study card ("Collection hooks" in docs/design/learn-english.md), in the background.
       if (translated && window.LearnCollect) window.LearnCollect.sentence(withoutMarkers(outgoing, blocks), withoutMarkers(text, blocks), taskTitle);
       // A reviewed translation sent with the send arrow: the text that went out and the Chinese it came from.
@@ -4796,7 +4942,7 @@
       // (the box is blurred, so a third-party keyboard goes down too), both translate-and-send and the send arrow. A computer and a hardware keyboard
       // keep the focus.
       const closeKeyboard = !hardwareEnter();
-      if (target === session && !target.disposed && !closeKeyboard) {
+      if (target === (mine ? chat : session) && !target.disposed && !closeKeyboard) {
         if (document.activeElement !== translateInput) translateInput.focus({ preventScroll: true });
       } else if (document.activeElement === translateInput) {
         translateInput.blur();
@@ -4892,6 +5038,7 @@
     const images = ui.uploads.imageFilesOf(data);
     if (!images.length) return;
     event.preventDefault();
+    if (chat) { void addChatImages(images); return; }
     if (!session || session.disposed) { tell('Open a terminal first', 'error'); return; }
     upload(session, images, { intoBox: true });
   };
@@ -4991,7 +5138,7 @@
     // layout, so only the growth beyond one line covers the terminal (the terminal is moved for it, never resized while typing).
     // The input block on the left edge (`data-block`, Terminal.jsx): the bar floats over the terminal and keeps no room in the layout, and the terminal is never moved for it:
     // the box and the block cover what they cover, the terminal does not change ("The input block on the left edge" in docs/design/page-terminal-and-bottom-bar.md).
-    const overlap = bottomArea.hasAttribute('data-block') ? 0 : pointerMode() ? Math.max(0, translateInput.offsetHeight - oneLineInput) : height;
+    const overlap = bottomArea.hasAttribute('data-block') || chat ? 0 : pointerMode() ? Math.max(0, translateInput.offsetHeight - oneLineInput) : height;
     const extra = Math.max(0, overlap);
     if (overlap !== barOverlap) bottomArea.style.setProperty('--h5-bar-extra', `${overlap}px`);
     barOverlap = overlap;
@@ -5059,8 +5206,8 @@
   // web app above all) ignores a script click() on a hidden file input from another button's handler. The checks run on the input's click and cancel it.
   let pickedFor = null;
   picker.addEventListener('click', event => {
-    if (!connected(session)) { event.preventDefault(); notSent('The original terminal is not connected. Reconnect and retry'); return; }
-    pickedFor = session;
+    if (!chat && !connected(session)) { event.preventDefault(); notSent('The original terminal is not connected. Reconnect and retry'); return; }
+    pickedFor = chat || session;
     picker.value = '';
   });
   // The image action from code (for example a hardware keyboard): the same input, through its click.
@@ -5071,7 +5218,13 @@
     const target = pickedFor;
     pickedFor = null;
     picker.value = '';
-    if (files.length && target) void upload(target, files);
+    if (!files.length || !target) return;
+    if (target !== chat && !target.el?.classList.contains('h5-chat')) { void upload(target, files); return; }
+    // A chat takes pictures with the message; other files are uploaded and their links go into the box.
+    const images = files.filter(file => String(file.type).startsWith('image/'));
+    const others = files.filter(file => !images.includes(file));
+    if (images.length && target === chat) void addChatImages(images);
+    if (others.length) void upload(target, others, { intoBox: true });
   });
 
   // The upload row above the draft box (Terminal.jsx `UploadRow`, `state.upload`): the page is not locked. `name` is the file going up now, `count` ({ index, total })

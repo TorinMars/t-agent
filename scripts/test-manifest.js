@@ -264,6 +264,11 @@ module.exports = {
       tests: ['scripts/test-h5-notebook*-browser.cjs'],
     },
     {
+      name: 'claude-chat',
+      sources: ['scripts/h5-shell/chat/**', 'scripts/h5-shell/session-kind.mjs', 'scripts/h5-shell/ChatChips.jsx', 'test-support/claude-chat-fixtures.js'],
+      tests: ['scripts/test-h5-claude-chat-browser.cjs'],
+    },
+    {
       name: 'login-page',
       sources: ['public/login.html', 'public/css/auth.css', 'public/js/auth.js', 'public/js/client-auth.js', 'routes/auth.js', 'lib/login-gate.js', 'services/client-auth.js'],
       tests: ['scripts/test-h5-sign-in-browser.cjs', 'scripts/test-login-handover-browser.cjs', 'scripts/test-h5-passkey-browser.cjs'],

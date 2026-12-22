@@ -2075,6 +2075,12 @@ function activityExtra(taskIds) {
     const requests = require('../services/browser-approvals').getBrowserApprovals().list(taskIds);
     if (requests.length) extra.browser_requests = requests;
   } catch { /* none */ }
+  // The requests of agent sessions that wait for the person before a setting or a thing of T-Agent changes ("tcli settings" in
+  // docs/design/agent-settings.md). A page of another engine shows them without buttons: only this engine's own page answers.
+  try {
+    const waiting = require('../services/agent-settings').getAgentSettings().pending(taskIds);
+    if (waiting.length) extra.setting_requests = waiting;
+  } catch { /* none */ }
   // The sessions a restart interrupted that still carry "Interrupted by a restart": { [task]: { [terminal]: outcome } } (left out when there is none).
   const marks = restartMarkers(taskIds);
   if (Object.keys(marks).length) extra.restart_marks = marks;

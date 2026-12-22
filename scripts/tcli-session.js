@@ -25,6 +25,12 @@ Usage
   tcli session send <target> <text...>
   tcli session send <target> -   (text on stdin)
   tcli session send <target> --file F
+  tcli session new <task> [--title T] [--shell]
+  tcli session open <task>:<terminal>
+  tcli session rename <task>:<terminal> <name>
+  tcli session stop <task>:<terminal>
+  (new, open, rename, stop: this engine only;
+  stopping a running session asks the user)
 
 Targets
   12:t-abc         task id : terminal id, here
@@ -313,9 +319,11 @@ function createSessionGroup({ parseArgs, callJson, CliError, usage, EXIT }) {
     return exit;
   }
 
+  const manage = require('./tcli-settings').createSessionCommands({ parseArgs, callJson, CliError, usage, EXIT });
   return {
     help: HELP,
     async run(command, args, ctx) {
+      if (Object.hasOwn(manage, command)) return manage[command](args, ctx);
       if (command === 'list') return list(args, ctx);
       if (command === 'send') return send(args, ctx);
       throw usage(`Unknown command "session ${command}"; see tcli session help`);

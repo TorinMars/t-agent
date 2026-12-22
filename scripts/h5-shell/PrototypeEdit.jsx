@@ -21,7 +21,7 @@ import TextField from './TextField.jsx';
 import { TOUCH } from './theme.mjs';
 import { tf } from './prototype-words.mjs';
 import {
-  PREVIEW_DELAY_MS, applyCode, applyOperation, changedRange, cleanValue, describeElement, eidAtOffset, fromEditor, htmlOf, isDirty, markSource, rangeOf, rebase, saveBody, startDraft,
+  PREVIEW_DELAY_MS, applyCode, applyOperation, applyPlacement, applyScreen, changedRange, cleanValue, POSITIONS, describeElement, eidAtOffset, fromEditor, htmlOf, isDirty, markSource, rangeOf, rebase, saveBody, startDraft,
   stepHistory, toEditor, tooLarge,
 } from './prototype-edit-model.mjs';
 
@@ -37,11 +37,13 @@ export function useProtoEdit({ id, ui, frameRef, screenId, onScreen, onSaved }) 
   const [saving, setSaving] = useState(false);
   const [conflict, setConflict] = useState(null); // { latest, result }: a save met a newer version
   const [epoch, setEpoch] = useState(0); // the screen is drawn again from the draft
-  const [mode, setModeState] = useState('visual'); // 'visual' (tap and style) or 'code' (PrototypeCode.jsx); both edit the same draft
+  const [mode, setModeState] = useState('visual'); // 'visual' (tap and style), 'design' (PrototypeDesign.jsx) or 'code' (PrototypeCode.jsx): one draft
+  const [placing, setPlacingState] = useState(null); // { kind, drag }: a component of the library waits for its place
+  const [free, setFreeState] = useState(false); // design: a placed element lies at a point of its container instead of in the flow
   const [file, setFileState] = useState('html'); // what the code editor shows: the screen's 'html' or the shared 'css'
   const [reveal, setReveal] = useState(null); // { seq, start, end, collapse }: a place of the source the code editor brings into view
   const live = useRef({});
-  live.current = { draft, eid, screenId, typing, mode, file };
+  live.current = { draft, eid, screenId, typing, mode, file, free, placing: live.current.placing || null };
   const built = useRef({ screenId: '', html: '', css: '' }); // what the frame's srcdoc was made from
   const shownRef = useRef({ screenId: '', html: '', css: '', eid: 0 }); // what the screen shows now
   const cursor = useRef(null); // the editor's cursor that has not reached the preview yet
@@ -55,6 +57,18 @@ export function useProtoEdit({ id, ui, frameRef, screenId, onScreen, onSaved }) 
     const shown = frameRef.current;
     if (shown && shown.contentWindow) shown.contentWindow.postMessage(message, '*');
   }, [frameRef]);
+
+  // The screen is told what waits to be placed: a tap on it then says where (a drag from the library asks by itself).
+  const tellPlace = useCallback(() => {
+    const now = live.current;
+    send({ type: 'tagent-proto-edit-place', active: Boolean(now.placing && !now.placing.drag), free: now.free });
+  }, [send]);
+  const setPlacing = useCallback(next => {
+    live.current = { ...live.current, placing: next };
+    setPlacingState(next);
+    tellPlace();
+  }, [tellPlace]);
+  const setFree = useCallback(next => { live.current = { ...live.current, free: next }; setFreeState(next); tellPlace(); }, [tellPlace]);
 
   const select = useCallback((next, scroll = false) => {
     live.current = { ...live.current, eid: next, typing: false };
@@ -93,12 +107,16 @@ export function useProtoEdit({ id, ui, frameRef, screenId, onScreen, onSaved }) 
     setTyping(false);
     setConflict(null);
     clearTimeout(timer.current);
-    live.current = { ...live.current, draft: null };
+    live.current = { ...live.current, draft: null, placing: null };
+    setPlacingState(null);
   }, []);
   const start = useCallback(proto => {
     setDraft(startDraft(proto)); setEid(0); setComputed({}); setTyping(false); setModeState('visual'); setFileState('html'); setReveal(null); setEpoch(value => value + 1);
     cursor.current = null;
     lastCursor.current = -1;
+    live.current = { ...live.current, placing: null, free: false };
+    setPlacingState(null);
+    setFreeState(false);
   }, []);
 
   // Leaving: asks first when there is something unsaved (it cannot be brought back). true when the edit mode is over, else a promise of that.
@@ -138,6 +156,34 @@ export function useProtoEdit({ id, ui, frameRef, screenId, onScreen, onSaved }) 
   }, [send]);
 
   const lastScreen = useRef(screenId);
+  // A change of the design canvas: the css first (a component brings the kit), then the screen is drawn again with the placed element selected.
+  const placement = useCallback(action => {
+    const now = live.current;
+    if (!now.draft) return false;
+    const result = applyPlacement(now.draft, now.screenId, action);
+    if (!result.changed) return false;
+    const html = htmlOf(result.draft, now.screenId);
+    live.current = { ...now, draft: result.draft, eid: result.eid, typing: false };
+    setDraft(result.draft);
+    setEid(result.eid);
+    setTyping(false);
+    if (result.draft.css !== shownRef.current.css) send({ type: 'tagent-proto-edit-css', css: result.draft.css });
+    send({ type: 'tagent-proto-edit-render', html: markSource(html), eid: result.eid });
+    shownRef.current = { screenId: now.screenId, html, css: result.draft.css, eid: result.eid };
+    return true;
+  }, [send]);
+  // Add, rename, delete, reorder screens and set the start one. A screen that is shown anew is drawn from the draft when its frame loads.
+  const screens = useCallback(action => {
+    const now = live.current;
+    if (!now.draft) return false;
+    const result = applyScreen(now.draft, action, now.screenId);
+    if (!result.changed) return false;
+    live.current = { ...now, draft: result.draft, screenId: result.screen, eid: result.screen === now.screenId ? now.eid : 0 };
+    setDraft(result.draft);
+    if (result.screen !== now.screenId) { lastScreen.current = result.screen; setEid(0); setTyping(false); cursor.current = null; setReveal(null); onScreen(result.screen); }
+    return true;
+  }, [onScreen]);
+
   const history = useCallback(direction => {
     const now = live.current;
     if (!now.draft) return;
@@ -191,6 +237,7 @@ export function useProtoEdit({ id, ui, frameRef, screenId, onScreen, onSaved }) 
     const now = live.current;
     if (!now.draft || next === now.mode) return;
     flush();
+    setPlacing(null);
     send({ type: 'tagent-proto-edit-inline', eid: live.current.eid, active: false });
     lastCursor.current = -1;
     setReveal(null);
@@ -201,7 +248,7 @@ export function useProtoEdit({ id, ui, frameRef, screenId, onScreen, onSaved }) 
       const range = rangeOf(toEditor(htmlOf(now.draft, now.screenId)), live.current.eid);
       if (range) show(range.start, range.end);
     }
-  }, [flush, send, show]);
+  }, [flush, send, show, setPlacing]);
   // Draws the frame again from the draft, which runs the screen's scripts again.
   const reload = useCallback(() => { flush(); setEpoch(value => value + 1); }, [flush]);
   const setBuilt = useCallback((id_, html, css) => {
@@ -228,6 +275,22 @@ export function useProtoEdit({ id, ui, frameRef, screenId, onScreen, onSaved }) 
         if (range) show(range.start, range.end);
       }
       setComputed(Object.fromEntries(Object.entries(values).filter(([, value]) => typeof value === 'string').map(([name, value]) => [name, value.slice(0, 80)])));
+    } else if (data.type === 'tagent-proto-edit-drop-at' || data.type === 'tagent-proto-edit-move') {
+      // Where the screen says something lands. It only names an element, a side and a point; anything else is ignored.
+      if (now.mode !== 'design') return;
+      const moving = data.type === 'tagent-proto-edit-move';
+      const target = moving ? data.target : data.eid;
+      const html = htmlOf(now.draft, now.screenId);
+      const known = target === 0 || (Number.isSafeInteger(target) && Boolean(describeElement(html, target)));
+      const usable = known && POSITIONS.includes(data.position);
+      const at = now.free && usable ? { x: Number(data.x) || 0, y: Number(data.y) || 0, anchor: data.anchor === true } : null;
+      if (moving) {
+        if (usable && data.eid === now.eid) placement({ eid: data.eid, target, position: data.position, free: at });
+      } else if (data.drop === true && now.placing) {
+        const { kind } = now.placing;
+        setPlacing(null);
+        if (usable) placement({ kind, target, position: data.position, free: at });
+      }
     } else if (data.type === 'tagent-proto-edit-text' && now.typing && data.eid === now.eid && typeof data.text === 'string') {
       operate({ op: 'text', value: data.text.slice(0, 20000), typed: true });
     } else if (data.type === 'tagent-proto-edit-inline' && data.eid === now.eid) {
@@ -236,10 +299,10 @@ export function useProtoEdit({ id, ui, frameRef, screenId, onScreen, onSaved }) 
     }
     else if (data.type === 'tagent-proto-edit-key') {
       if (data.key === 'undo' || data.key === 'redo') history(data.key);
-      else if (data.key === 'escape') select(0);
+      else if (data.key === 'escape') { if (now.placing) setPlacing(null); else select(0); }
       else if (data.key === 'delete') operate({ op: 'remove' });
     }
-  }, [operate, history, select, show]);
+  }, [operate, history, select, show, placement, setPlacing]);
 
   // Undo, redo and Delete on a computer's keyboard while the focus is on the page (the screen relays its own).
   useEffect(() => {
@@ -269,8 +332,9 @@ export function useProtoEdit({ id, ui, frameRef, screenId, onScreen, onSaved }) 
   const loaded = useCallback(() => {
     if (!live.current.draft) return;
     shownRef.current = { ...built.current, eid: 0 };
+    tellPlace();
     flush();
-  }, [flush]);
+  }, [flush, tellPlace]);
 
   const saveDraft = useCallback(async current => {
     setSaving(true);
@@ -280,8 +344,8 @@ export function useProtoEdit({ id, ui, frameRef, screenId, onScreen, onSaved }) 
       const next = startDraft(saved);
       setDraft(previous => {
         if (!previous) return previous;
-        const typed = previous.screens !== current.screens || previous.css !== current.css;
-        return { ...next, ...(typed ? { screens: previous.screens, css: previous.css, coded: previous.coded } : {}), past: previous.past, future: previous.future };
+        const typed = previous.screens !== current.screens || previous.css !== current.css || previous.start !== current.start;
+        return { ...next, ...(typed ? { screens: previous.screens, css: previous.css, start: previous.start, coded: previous.coded } : {}), past: previous.past, future: previous.future };
       });
       setConflict(null);
       onSaved(saved);
@@ -309,7 +373,7 @@ export function useProtoEdit({ id, ui, frameRef, screenId, onScreen, onSaved }) 
             {conflict.result.draft
               ? tf('What you edited did not change in version {1}. Your changes can be saved on top of it.', conflict.latest.version)
               : tf('Version {1} changed what you edited too: {2}. Your changes are not saved. Discard them to see the new version, or keep editing and copy what you need.', conflict.latest.version,
-                [...conflict.result.conflicts, ...(conflict.result.cssConflict ? [t('Shared CSS')] : [])].join(', '))}
+                [...conflict.result.conflicts, ...(conflict.result.cssConflict ? [t('Shared CSS')] : []), ...(conflict.result.orderConflict ? [t('Screen order')] : []), ...(conflict.result.startConflict ? [t('Start screen')] : [])].join(', '))}
           </DialogContentText>
         </DialogContent>
       ) : null}
@@ -334,7 +398,7 @@ export function useProtoEdit({ id, ui, frameRef, screenId, onScreen, onSaved }) 
 
   return {
     editing, draft, dirty, eid, about, computed, typing, saving, epoch, mode, file, reveal, over, start, leave, stop, select, operate, history, handle, loaded, save, conflictDialog, send,
-    setMode, setFile, code, cursorAt, reload, built: setBuilt,
+    setMode, setFile, code, cursorAt, reload, built: setBuilt, placing, setPlacing, free, setFree, placement, screens,
   };
 }
 
@@ -354,9 +418,10 @@ export function EditBar({ edit, title, phone, deviceControls }) {
           <>
             <ToggleButtonGroup id="h5-proto-edit-mode" exclusive size="small" value={edit.mode} aria-label={t('Edit mode')} onChange={(event, value) => { if (value) edit.setMode(value); }} sx={{ mr: 0.5 }}>
               <ToggleButton id="h5-proto-mode-visual" value="visual" sx={{ px: 1.5, textTransform: 'none', [TOUCH]: { minHeight: 44 } }}>{t('Visual')}</ToggleButton>
+              <ToggleButton id="h5-proto-mode-design" value="design" sx={{ px: 1.5, textTransform: 'none', [TOUCH]: { minHeight: 44 } }}>{t('Design')}</ToggleButton>
               <ToggleButton id="h5-proto-mode-code" value="code" sx={{ px: 1.5, textTransform: 'none', [TOUCH]: { minHeight: 44 } }}>{t('Code')}</ToggleButton>
             </ToggleButtonGroup>
-            {edit.mode === 'visual' ? deviceControls : null}
+            {edit.mode !== 'code' ? deviceControls : null}
           </>
         )}
         <IconButton id="h5-proto-undo" disabled={!edit.draft || !edit.draft.past.length} onClick={() => edit.history('undo')} {...named(t('Undo'))}><Icon name="undo" size={22} /></IconButton>
@@ -366,6 +431,7 @@ export function EditBar({ edit, title, phone, deviceControls }) {
       {phone ? (
         <Tabs id="h5-proto-edit-mode" variant="fullWidth" value={edit.mode} onChange={(event, value) => edit.setMode(value)} aria-label={t('Edit mode')}>
           <Tab id="h5-proto-mode-visual" value="visual" label={t('Visual')} sx={{ textTransform: 'none' }} />
+          <Tab id="h5-proto-mode-design" value="design" label={t('Design')} sx={{ textTransform: 'none' }} />
           <Tab id="h5-proto-mode-code" value="code" label={t('Code')} sx={{ textTransform: 'none' }} />
         </Tabs>
       ) : null}

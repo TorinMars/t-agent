@@ -731,6 +731,7 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
       await small.page.locator('.h5-proto-code-mark').waitFor({ state: 'attached' });
       assert.equal(await small.page.locator('#h5-proto-stage').isVisible(), false);
       assert.equal(await small.page.evaluate(() => document.activeElement && document.activeElement.id === 'h5-proto-code-text'), false, 'no keyboard comes up on its own');
+      await small.page.locator('.h5-notice-message').waitFor({ state: 'detached', timeout: 15000 }); // the "Saved" capsule lies over the middle tab for a moment
       await assertTargets(small.page, '#h5-proto-code button, #h5-proto-edit-mode button', 'the code buttons');
       await small.page.locator('#h5-proto-code-text').fill('<h1>From the phone</h1>');
       await shot(small.page, 'code-390');
@@ -743,6 +744,144 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
       await small.page.locator('#h5-proto-edit-leave').tap();
       await small.page.getByRole('button', { name: 'Discard', exact: true }).click({ timeout: 2000 }).catch(() => {});
       await small.page.locator('#h5-proto-edit').waitFor({ state: 'visible' });
+      await small.context.close();
+    }
+    // ── The design canvas (docs/design/prototype-editing.md) ──
+    {
+      const screens = [{ id: 'home', name: 'Home', html: '<!doctype html><title>Home</title>\n<body>\n  <h1>Title here</h1>\n  <p id="note">Second</p>\n</body>\n' }];
+      const made = (await call(api, 'POST', '', { title: 'Canvas', device: 'phone' })).body;
+      await call(api, 'PUT', `/${made.id}`, { screens, css: 'h1{margin:16px}', message: 'first' });
+      const latest = async () => (await call(api, 'GET', `/${made.id}`)).body;
+
+      const { context, page } = await openPage(browser, api, { viewport: { width: 1440, height: 900 } });
+      await page.evaluate(id => window.H5UI.actions.openPrototypes({ id }), made.id);
+      await page.locator('#h5-proto-edit').click();
+      await page.locator('#h5-proto-mode-design').click();
+      await page.locator('#h5-proto-design-panel').waitFor({ state: 'visible' });
+      await page.waitForTimeout(400);
+      const inner = frameOf(page);
+      const order = () => inner.locator('body > *:not(script):not(title)').evaluateAll(list => list.filter(el => !el.hasAttribute('data-tagent-outline')).map(el => el.tagName).join(' '));
+      const centre = async locator => { const box = await locator.boundingBox(); return { x: box.x + box.width / 2, y: box.y + box.height / 2, box }; };
+      const drag = async (from, to, before) => {
+        await page.mouse.move(from.x, from.y);
+        await page.mouse.down();
+        await page.mouse.move(to.x, to.y, { steps: 8 });
+        if (before) await before();
+        await page.mouse.up();
+      };
+      // Drag a button from the library onto the lower half of the paragraph: the line shows after it, and the drop puts it there.
+      const note = await centre(inner.locator('p#note'));
+      await drag(await centre(page.locator('.h5-proto-component[data-kind="button"]')), { x: note.x, y: note.box.y + note.box.height - 2 }, async () => {
+        await inner.locator('[data-tagent-drop="after"]').waitFor({ state: 'visible' });
+        await page.locator('.h5-proto-ghost').waitFor({ state: 'visible' });
+        await shot(page, 'design-drag-1440');
+      });
+      await inner.locator('button.md-button').waitFor();
+      assert.equal(await order(), 'H1 P BUTTON');
+      assert.equal(await inner.locator('button.md-button').evaluate(el => getComputedStyle(el).textTransform), 'uppercase', 'the css kit is in the preview');
+      await page.waitForFunction(() => document.querySelector('#h5-proto-el-label').textContent === 'button.md-button.md-contained');
+      // A click on a tile, then on the screen: before the heading.
+      await page.locator('.h5-proto-component[data-kind="appbar"]').click();
+      const heading = await inner.locator('h1').boundingBox();
+      await page.waitForTimeout(400); // the screen is told by a message, which a click made in the same instant can overtake
+      await page.mouse.click(heading.x + 30, heading.y + 3);
+      await inner.locator('header.md-appbar').waitFor();
+      await inner.locator('[data-tagent-outline]', { hasText: 'header.md-appbar' }).waitFor({ state: 'attached' });
+      assert.equal(await order(), 'HEADER H1 P BUTTON');
+      // Drag an element of the screen to another place.
+      const button = await centre(inner.locator('button.md-button'));
+      const title = await inner.locator('h1').boundingBox();
+      await drag(button, { x: button.x, y: title.y + 2 });
+      await page.waitForTimeout(300);
+      assert.equal(await order(), 'HEADER BUTTON H1 P');
+      await page.locator('#h5-proto-undo').click();
+      await page.waitForTimeout(200);
+      assert.equal(await order(), 'HEADER H1 P BUTTON');
+      // Free position: the element stays where it is dropped.
+      await page.locator('#h5-proto-free').check();
+      const area = await page.locator('iframe.h5-proto-screen').boundingBox();
+      await drag(await centre(page.locator('.h5-proto-component[data-kind="chip"]')), { x: area.x + area.width / 2, y: area.y + area.height * 0.7 });
+      await inner.locator('span.md-chip').waitFor();
+      assert.equal(await inner.locator('span.md-chip').evaluate(el => getComputedStyle(el).position), 'absolute');
+      await page.locator('#h5-proto-free').uncheck();
+      await shot(page, 'design-1440');
+
+      // A new blank screen, rename, reorder, duplicate, delete with Undo.
+      const chips = () => page.locator('.h5-proto-chip').allInnerTexts();
+      await page.locator('#h5-proto-screen-add').click();
+      await page.locator('#h5-proto-screen-blank').click();
+      await page.waitForFunction(() => document.querySelector('iframe.h5-proto-screen').title === 'Screen 2');
+      await page.locator('#h5-proto-screen-more').click();
+      await page.locator('#h5-proto-screen-rename').click();
+      await page.locator('#h5-proto-rename-name').fill('Checkout');
+      await page.locator('#h5-proto-rename-save').click();
+      await page.locator('#h5-proto-rename').waitFor({ state: 'detached' });
+      await page.locator('#h5-proto-screen-more').click();
+      await page.locator('#h5-proto-screen-left').click();
+      assert.deepEqual(await chips(), ['Checkout', 'Home']);
+      await page.locator('#h5-proto-screen-add').click();
+      await page.locator('#h5-proto-screen-copy').click();
+      assert.deepEqual(await chips(), ['Checkout', 'Checkout copy', 'Home']);
+      await page.locator('#h5-proto-screen-more').click();
+      await page.locator('#h5-proto-screen-delete').click();
+      assert.deepEqual(await chips(), ['Checkout', 'Home']);
+      await page.locator('#h5-proto-undo').click();
+      assert.deepEqual(await chips(), ['Checkout', 'Checkout copy', 'Home']);
+      await page.locator('#h5-proto-redo').click();
+      assert.deepEqual(await chips(), ['Checkout', 'Home']);
+      // A component on the new screen (keyboard: the tile's Enter puts it at the end).
+      await page.locator('.h5-proto-chip', { hasText: 'Checkout' }).click();
+      await page.waitForFunction(() => document.querySelector('iframe.h5-proto-screen').title === 'Checkout');
+      await page.waitForTimeout(400);
+      await page.locator('.h5-proto-component[data-kind="card"]').press('Enter');
+      await inner.locator('.md-card').waitFor();
+
+      await page.locator('#h5-proto-save').click();
+      await page.waitForFunction(() => document.querySelector('#h5-proto-edit-state').textContent === 'Editing');
+      const record = await latest();
+      assert.equal(record.version, 2);
+      assert.deepEqual(record.screens.map(item => [item.id, item.name]), [['screen-2', 'Checkout'], ['home', 'Home']]);
+      assert.equal(record.start, 'home');
+      const home = record.screens[1].html;
+      assert.ok(home.indexOf('<header class="md-appbar">') < home.indexOf('<h1>') && home.indexOf('<p id="note">') < home.indexOf('<button class="md-button md-contained">'), home);
+      assert.ok(/<span class="md-chip" style="position: absolute; left: -?\d+px; top: \d+px">/.test(home) && !/tagent/.test(home), home);
+      assert.ok(record.screens[0].html.includes('<title>Checkout</title>') && record.screens[0].html.includes('class="md-card"'), record.screens[0].html);
+      assert.equal(record.css.split('/* t-agent md kit v1 */').length, 2, 'the kit is there once');
+      assert.ok(record.css.startsWith('h1{margin:16px}'));
+      // Discarding a new screen shows one that is there.
+      await page.locator('#h5-proto-screen-add').click();
+      await page.locator('#h5-proto-screen-blank').click();
+      await page.locator('#h5-proto-edit-leave').click();
+      await page.getByRole('button', { name: 'Discard', exact: true }).click();
+      await page.locator('#h5-proto-edit').waitFor({ state: 'visible' });
+      await page.locator('iframe.h5-proto-screen').waitFor({ state: 'visible' });
+      await context.close();
+
+      // A phone: the library is a bottom sheet; a tap picks a component, a tap on the screen places it.
+      const small = await openPage(browser, api, { viewport: { width: 390, height: 844 }, touch: true });
+      await small.page.evaluate(id => window.H5UI.actions.openPrototypes({ id }), made.id);
+      await small.page.locator('#h5-proto-edit').tap();
+      await small.page.locator('#h5-proto-mode-design').tap();
+      await small.page.locator('#h5-proto-design-actions').waitFor({ state: 'visible' });
+      await small.page.waitForTimeout(500);
+      await assertTargets(small.page, '#h5-proto-library-open, #h5-proto-screen-add, #h5-proto-screen-more', 'the design buttons');
+      await small.page.locator('#h5-proto-library-open').tap();
+      await small.page.locator('#h5-proto-library').waitFor({ state: 'visible' });
+      await assertTargets(small.page, '#h5-proto-library-sheet .h5-proto-component >> nth=0', 'a component');
+      await shot(small.page, 'design-library-390');
+      await small.page.locator('.h5-proto-component[data-kind="switch"]').tap();
+      await small.page.locator('#h5-proto-library-sheet').waitFor({ state: 'detached' });
+      await assertTargets(small.page, '#h5-proto-place-cancel', 'Cancel');
+      await shot(small.page, 'design-placing-390');
+      const spot = await frameOf(small.page).locator('p#note').boundingBox();
+      await small.page.touchscreen.tap(spot.x + 20, spot.y + spot.height - 2);
+      await frameOf(small.page).locator('label.md-switch-row').waitFor();
+      await small.page.waitForFunction(() => !document.querySelector('#h5-proto-save').disabled);
+      await shot(small.page, 'design-390');
+      await small.page.locator('#h5-proto-save').tap();
+      await small.page.waitForFunction(() => document.querySelector('#h5-proto-edit-state').textContent === 'Editing');
+      const after = (await latest()).screens[1].html;
+      assert.ok(after.indexOf('md-switch-row') > after.indexOf('<p id="note">') && after.indexOf('md-switch-row') < after.indexOf('<button class="md-button'), after);
       await small.context.close();
     }
     assert.ok(!pageErrors.length, `page errors: ${pageErrors.join('; ')}`);

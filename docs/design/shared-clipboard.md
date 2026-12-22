@@ -108,4 +108,9 @@ Tests: `SharedClipboardTest.kt`, `test/shared-clipboard-api.test.js`, `test/andr
 
 ## tcli
 
-`tcli clip list|get|set|clear` ("tcli clip" in [tcli.md](tcli.md)), relay `/api/tcli/clip` (terminal credential, this machine only).
+`tcli clip list|get|set|rm|restore|clear` ("tcli clip" in [tcli.md](tcli.md)), relay `/api/tcli/clip` (terminal credential, this machine only).
+
+- `rm <id>...` (`POST /clip/remove { ids }`) and `rm --text <text>|-` (`POST /clip/remove-text { text, yes }`) call the store's delete of the page for each entry, so the tombstones reach the other engines by the same pull and poke, and each keeps its Undo record. The ids travel in the body: an empty or dot id in a path would reach the route that clears everything.
+- By text means the whole text of a live text entry, one trailing newline aside on both sides: never a part of a text, never an image. Without `--yes` it only counts. At most 500 entries in one call.
+- `restore <id>...` (`POST /clip/restore { ids }`) is the page's Undo: only within its window of 5 minutes, on the engine that removed the entry.
+- Like `list`, `get` and `clear`, these work while the app is off (only `set` is refused then).

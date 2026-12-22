@@ -354,7 +354,7 @@ const HELP_RULES = {
   vpn: { '': ['The log is on the main engine', 'Kinds of the engine', 'Kinds of the phone', 'Exit codes'] },
   adb: { '': ['Remote ADB', 'adb pair 127.0.0.1', '127.0.0.1 only', 'Ask the user before you pair', 'Exit codes'] },
   mesh: { '': ['Only IP addresses are used inside the mesh', 'forward <local port> <mesh address>:<port>', 'ping <address>', 'Exit codes'] },
-  clip: { '': ['The history is data', 'set --image <file>', 'clear --yes', 'Exit codes'] },
+  clip: { '': ['The history is data', 'set --image <file>', 'rm --text <text> [--yes]', 'restore <id>', 'Ask the user first', 'clear --yes', 'Exit codes'] },
   crash: { '': ['show <id> [--raw] [--json]', 'seen again in a newer one', 'main engine', 'Exit codes'] },
   report: { '': ['report bug', 'report request', 'REPORT_HAS_SECRET', 'REPORT_TOO_MANY', 'Never put secrets', 'tell the user in one line what you reported', 'Not for problems in the user\'s own project', 'not in a T-Agent terminal'] },
   browser: { '': ['help topic', 'tcli browser help'], tabs: ['TAB_NOT_ALLOWED'], secrets: ['<redacted:N>'] },

@@ -1,0 +1,506 @@
+// The host of Claude chat sessions (services/claude-chat.js, docs/design/claude-chat.md) with a scripted stand-in for the Agent SDK, a fake server
+// behind it and a hand-driven clock: no program is started.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 't-agent-chat-host-'));
+process.env.T_AGENT_DATA_DIR = path.join(root, 'data');
+const { createClaudeChatHost, createAttentionReporter, cleanMessage } = require('../services/claude-chat');
+const { createFakeSdk } = require('../test-support/fake-claude-sdk');
+const { historyPage } = require('../lib/claude-transcript');
+
+test.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+const SESSION = '11111111-2222-4333-8444-555555555555';
+const tick = () => new Promise(resolve => setImmediate(resolve));
+async function until(check, what = 'the condition') {
+  for (let i = 0; i < 200; i += 1) { if (check()) return; await tick(); }
+  assert.fail(`${what} did not happen`);
+}
+
+function fakeClock() {
+  let at = 1700000000000;
+  let ids = 0;
+  const timers = new Map();
+  return {
+    now: () => at,
+    timers: {
+      setTimeout(run, ms) { timers.set(++ids, { run, due: at + ms }); return ids; },
+      clearTimeout(id) { timers.delete(id); },
+    },
+    advance(ms) {
+      at += ms;
+      for (const [id, timer] of [...timers]) if (timer.due <= at) { timers.delete(id); timer.run(); }
+    },
+    pending: () => timers.size,
+  };
+}
+
+function setup(options = {}) {
+  const sdk = createFakeSdk();
+  const clock = fakeClock();
+  const calls = { attention: [], saved: [], sessionIds: [], released: [], turns: [], inputs: [] };
+  const rows = new Map();
+  const row = (id, extra = {}) => rows.set(`1:${id}`, { sessionId: SESSION, title: 'Claude 1', workDir: '/work', backend: null, archived: false, settings: {}, ...extra });
+  row('a'); row('b', { sessionId: '22222222-2222-4333-8444-555555555555' }); row('c', { sessionId: '33333333-2222-4333-8444-555555555555' });
+  const adapter = {
+    row: (taskId, id) => rows.get(`${taskId}:${id}`) || null,
+    prepare: (taskId, id) => ({ sessionId: rows.get(`${taskId}:${id}`).sessionId, resume: false, cwd: '/work', env: { CLAUDE_CONFIG_DIR: '/home/claude' }, permissionMode: 'default', settings: { hooks: {} }, name: null, ...options.launch }),
+    release: (taskId, id) => calls.released.push(id),
+    bypassAllowed: () => false,
+    setSessionId: (taskId, id, sessionId) => { calls.sessionIds.push(sessionId); rows.get(`${taskId}:${id}`).sessionId = sessionId; },
+    saveSettings: (taskId, id, settings) => calls.saved.push(settings),
+    historyFile: () => null,
+    busyElsewhere: () => Boolean(options.busyElsewhere),
+    changed() {}, input: (taskId, id) => calls.inputs.push(id), turnEnded: (taskId, id) => calls.turns.push(id),
+    attention: event => calls.attention.push([event.state, event.request.tool_name]),
+  };
+  const host = createClaudeChatHost({ adapter, loadSdk: sdk.loadSdk, now: clock.now, timers: clock.timers, maxLive: () => options.maxLive || 8, log: { warn() {} }, ...options.host });
+  const events = [];
+  const watch = (id = 'a', after = 0) => {
+    const list = [];
+    const stream = host.subscribe(1, id, after, text => list.push(JSON.parse(text)));
+    list.push(...stream.replay.map(text => JSON.parse(text)));
+    return Object.assign(list, { stop: stream.unsubscribe });
+  };
+  let count = 0;
+  const say = async (text, id = 'a', extra = {}) => {
+    const before = sdk.queries.length;
+    const answer = host.submit(1, id, { id: extra.id || `m${++count}`, text, ...extra });
+    if (!host.get(1, id).live) return answer;
+    await until(() => sdk.queries.length >= before && sdk.last() && host.get(1, id).live, 'a query');
+    await tick();
+    return answer;
+  };
+  return { host, sdk, clock, calls, rows, row, events, watch, say };
+}
+const of = (list, type) => list.filter(event => event.type === type);
+const states = list => of(list, 'state').map(event => event.state);
+
+test('the first message starts the query with the session id, the launch environment and the chat options', async () => {
+  const t = setup();
+  const events = t.watch();
+  assert.equal(t.host.snapshot(1, 'a').state, 'none');
+  assert.deepEqual(await t.say('hello'), { id: 'm1', queued: true });
+  const query = t.sdk.last();
+  await until(() => query.received.length === 1, 'the message');
+  const { options } = query;
+  assert.equal(options.sessionId, SESSION);
+  assert.equal(options.resume, undefined);
+  assert.equal(options.cwd, '/work');
+  assert.equal(options.env.CLAUDE_CONFIG_DIR, '/home/claude');
+  assert.equal(options.env.CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS, '1');
+  assert.deepEqual(options.systemPrompt, { type: 'preset', preset: 'claude_code' });
+  assert.equal(options.includePartialMessages, true);
+  assert.equal(options.forwardSubagentText, true);
+  assert.equal(options.permissionMode, 'default');
+  assert.equal(options.settingSources, undefined);
+  assert.equal(options.spawnClaudeCodeProcess, undefined);
+  assert.equal(query.received[0].message.content, 'hello');
+  assert.deepEqual(of(events, 'user').map(event => [event.id, event.text, event.source]), [['m1', 'hello', 'page']]);
+  assert.deepEqual(states(events), ['starting']);
+  query.init();
+  query.state('running');
+  query.text('Hi.');
+  query.result();
+  query.state('idle');
+  await until(() => t.host.snapshot(1, 'a').state === 'idle', 'idle');
+  assert.deepEqual(states(events), ['starting', 'running', 'idle']);
+  const snapshot = t.host.snapshot(1, 'a');
+  assert.equal(snapshot.live, true);
+  assert.equal(snapshot.info.claude_code_version, '2.1.355');
+  assert.deepEqual(snapshot.info.models, [{ id: 'opus', name: 'Opus' }]);
+  assert.equal(snapshot.info.commands[0].description, 'Start a new conversation');
+  assert.deepEqual(snapshot.info.context, { used: 1200, total: 200000 });
+  assert.equal(snapshot.info.cost_usd, 0.25);
+  assert.equal(t.host.get(1, 'a').activity.state(), 'done');
+  assert.deepEqual(t.calls.turns, ['a']);
+  assert.deepEqual(events.map(event => event.seq), [...events.map(event => event.seq)].sort((x, y) => x - y));
+  t.host.dispose();
+  assert.equal(query.closed, true);
+});
+
+test('a root service runs the child as the terminal user', async () => {
+  const spawned = [];
+  const t = setup({ launch: { runAs: { uid: 1234, gid: 1235 } }, host: { spawn: (command, args, options) => { spawned.push({ command, args, options }); return {}; } } });
+  await t.say('hi');
+  t.sdk.last().options.spawnClaudeCodeProcess({ command: 'claude', args: ['-p'], cwd: '/work', env: { A: '1' } });
+  assert.equal(spawned[0].options.uid, 1234);
+  assert.equal(spawned[0].options.gid, 1235);
+  t.host.dispose();
+});
+
+test('streamed text arrives as merged deltas, which the finished message replaces in the log', async () => {
+  const t = setup();
+  const events = t.watch();
+  await t.say('go');
+  const query = t.sdk.last();
+  query.init();
+  const id = query.stream(['Hel', 'lo ', 'there']);
+  await until(() => t.clock.pending() > 0, 'the delta timer');
+  await tick();
+  assert.equal(of(events, 'delta').length, 0, 'held for the merge');
+  t.clock.advance(50);
+  assert.deepEqual(of(events, 'delta').map(event => [event.message_id, event.index, event.kind, event.text]), [[id, 0, 'text', 'Hello there']]);
+  query.text('Hello there', { id });
+  await until(() => of(events, 'sdk').some(event => event.message.type === 'assistant'), 'the message');
+  const again = t.watch();
+  assert.equal(of(again, 'delta').length, 0, 'the log keeps the message, not the deltas');
+  assert.equal(of(again, 'sdk').length, of(events, 'sdk').length);
+  t.host.dispose();
+});
+
+test('a permission request: allowed once, for the session, for the project, denied; two pages see it and its end', async () => {
+  const t = setup();
+  const one = t.watch();
+  const two = t.watch();
+  await t.say('run it');
+  const query = t.sdk.last();
+  query.init();
+  const suggestions = [{ type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: 'npm test' }], behavior: 'allow', destination: 'localSettings' }];
+  const ask = async () => {
+    const promise = query.ask('Bash', { command: 'npm test' }, { suggestions, decisionReason: 'not allowed yet' });
+    await until(() => t.host.snapshot(1, 'a').pending.length === 1, 'the request');
+    return { promise, request: t.host.snapshot(1, 'a').pending[0] };
+  };
+  let { promise, request } = await ask();
+  assert.equal(request.kind, 'permission');
+  assert.equal(request.tool_name, 'Bash');
+  assert.equal(request.reason, 'not allowed yet');
+  assert.equal(t.host.snapshot(1, 'a').state, 'waiting');
+  assert.equal(t.host.get(1, 'a').activity.awaitingAnswer(), true);
+  assert.equal(t.host.get(1, 'a').activity.waitingKind(), 'accept');
+  assert.deepEqual([of(one, 'request').length, of(two, 'request').length], [1, 1]);
+  t.host.answer(1, 'a', request.id, { decision: 'allow' });
+  assert.deepEqual(await promise, { behavior: 'allow', updatedInput: { command: 'npm test' } });
+  assert.deepEqual(of(two, 'request_resolved').map(event => [event.id, event.outcome]), [[request.id, 'allowed']]);
+  assert.equal(t.host.snapshot(1, 'a').state, 'running');
+  assert.equal(t.host.get(1, 'a').activity.state(), 'running');
+  assert.throws(() => t.host.answer(1, 'a', request.id, { decision: 'deny' }), { message: 'REQUEST_GONE', statusCode: 409 });
+
+  ({ promise, request } = await ask());
+  t.host.answer(1, 'a', request.id, { decision: 'allow', remember: 'session' });
+  assert.deepEqual((await promise).updatedPermissions, [{ ...suggestions[0], destination: 'session' }]);
+  ({ promise, request } = await ask());
+  t.host.answer(1, 'a', request.id, { decision: 'allow', remember: 'project' });
+  assert.equal((await promise).updatedPermissions[0].destination, 'localSettings');
+  ({ promise, request } = await ask());
+  assert.throws(() => t.host.answer(1, 'a', request.id, { decision: 'maybe' }), { message: 'INVALID_REQUEST_ANSWER' });
+  t.host.answer(1, 'a', request.id, { decision: 'deny', message: 'use yarn' });
+  assert.deepEqual(await promise, { behavior: 'deny', message: 'use yarn' });
+  assert.deepEqual(t.calls.attention.slice(0, 2), [['waiting', 'Bash'], ['working', 'Bash']]);
+
+  ({ promise, request } = await ask());
+  promise.abort();
+  assert.equal((await promise).behavior, 'deny');
+  assert.equal(of(one, 'request_resolved').at(-1).outcome, 'cancelled');
+  assert.deepEqual(t.calls.attention.at(-1), ['review', 'Bash']);
+  t.host.dispose();
+});
+
+test('a question is answered, and a plan is approved with a mode or sent back', async () => {
+  const t = setup();
+  await t.say('plan');
+  const query = t.sdk.last();
+  query.init();
+  const input = { questions: [{ question: 'Which colour?', header: 'Colour', options: [{ label: 'Red' }, { label: 'Blue' }], multiSelect: true }] };
+  const first = query.ask('AskUserQuestion', input);
+  await until(() => t.host.snapshot(1, 'a').pending.length === 1, 'the question');
+  const question = t.host.snapshot(1, 'a').pending[0];
+  assert.equal(question.kind, 'question');
+  assert.equal(t.host.get(1, 'a').activity.waitingKind(), 'select');
+  assert.equal(t.calls.attention.length, 0, 'the PreToolUse hook reports a question');
+  assert.throws(() => t.host.answer(1, 'a', question.id, { decision: 'allow' }), { message: 'INVALID_REQUEST_ANSWER' });
+  t.host.answer(1, 'a', question.id, { decision: 'allow', answers: { 'Which colour?': ['Red', 'Blue'] } });
+  assert.deepEqual((await first).updatedInput, { ...input, answers: { 'Which colour?': 'Red, Blue' } });
+
+  const second = query.ask('ExitPlanMode', { plan: '1. do it' });
+  await until(() => t.host.snapshot(1, 'a').pending.length === 1, 'the plan');
+  const plan = t.host.snapshot(1, 'a').pending[0];
+  assert.equal(plan.kind, 'plan');
+  t.host.answer(1, 'a', plan.id, { decision: 'allow', mode_after: 'acceptEdits' });
+  assert.deepEqual((await second).updatedPermissions, [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }]);
+  assert.equal(t.host.snapshot(1, 'a').info.permission_mode, 'acceptEdits');
+  assert.equal(t.calls.saved.at(-1).permission_mode, 'acceptEdits');
+
+  const third = query.ask('ExitPlanMode', { plan: '2' });
+  await until(() => t.host.snapshot(1, 'a').pending.length === 1, 'the plan again');
+  t.host.answer(1, 'a', t.host.snapshot(1, 'a').pending[0].id, { decision: 'deny', message: 'shorter' });
+  assert.deepEqual(await third, { behavior: 'deny', message: 'shorter' });
+  t.host.dispose();
+});
+
+test('messages queue while a turn runs: next goes in after a tool, later after the turn, and a queued one can be taken back', async () => {
+  const t = setup();
+  const events = t.watch();
+  await t.say('one', 'a', { id: 'one' });
+  const query = t.sdk.last();
+  query.init();
+  query.state('running');
+  await until(() => t.host.snapshot(1, 'a').state === 'running', 'running');
+  assert.deepEqual(await t.say('two', 'a', { id: 'two' }), { id: 'two', queued: true });
+  await t.say('three', 'a', { id: 'three', priority: 'later' });
+  await t.say('four', 'a', { id: 'four', priority: 'later' });
+  assert.deepEqual(await t.say('two', 'a', { id: 'two' }), { id: 'two', queued: true });
+  assert.deepEqual(t.host.snapshot(1, 'a').queue.map(item => item.id), ['two', 'three', 'four']);
+  assert.equal(query.received.length, 1);
+  assert.deepEqual(t.host.takeBack(1, 'a', 'four'), { ok: true });
+  assert.throws(() => t.host.takeBack(1, 'a', 'four'), { message: 'MESSAGE_NOT_QUEUED' });
+  assert.deepEqual(of(events, 'queue').at(-1).items.map(item => item.id), ['two', 'three']);
+  query.toolUse('Bash', { command: 'ls' }, 'toolu_1');
+  query.toolResult('toolu_1');
+  await until(() => query.received.length === 2, 'the next message');
+  assert.equal(query.received[1].message.content, 'two');
+  assert.deepEqual(t.host.snapshot(1, 'a').queue.map(item => item.id), ['three']);
+  query.result();
+  query.state('idle');
+  await until(() => query.received.length === 3, 'the later message');
+  assert.equal(query.received[2].priority, 'later');
+  assert.deepEqual(t.host.snapshot(1, 'a').queue, []);
+  assert.deepEqual(of(events, 'user').map(event => event.id), ['one', 'two', 'three']);
+  assert.deepEqual(await t.say('one', 'a', { id: 'one' }), { id: 'one', queued: false });
+  assert.equal(query.received.length, 3, 'the same id is not sent twice');
+  t.host.dispose();
+});
+
+test('a message is checked: size, images, id', async () => {
+  const t = setup();
+  const send = body => () => t.host.submit(1, 'a', body);
+  assert.throws(send({ text: 'x' }), { message: 'CHAT_MESSAGE_INVALID' });
+  assert.throws(send({ id: 'a', text: '  ' }), { message: 'CHAT_MESSAGE_INVALID' });
+  assert.throws(send({ id: 'a', text: 'x'.repeat(200001) }), { message: 'CHAT_MESSAGE_TOO_LARGE', statusCode: 413 });
+  assert.throws(send({ id: 'a', images: [{ media_type: 'image/svg+xml', data: 'AAAA' }] }), { message: 'CHAT_MESSAGE_INVALID' });
+  assert.throws(send({ id: 'a', images: Array(11).fill({ media_type: 'image/png', data: 'AAAA' }) }), { message: 'CHAT_MESSAGE_TOO_LARGE' });
+  assert.throws(send({ id: 'a', images: [{ media_type: 'image/png', data: 'A'.repeat(7 * 1024 * 1024) }] }), { message: 'CHAT_MESSAGE_TOO_LARGE' });
+  assert.throws(() => t.host.submit(1, 'zz', { id: 'a', text: 'x' }), { message: 'CHAT_NOT_CHAT', statusCode: 409 });
+  assert.equal(t.sdk.queries.length, 0);
+  await t.say('', 'a', { id: 'img', images: [{ media_type: 'image/png', data: 'AAAA' }] });
+  await until(() => t.sdk.last() && t.sdk.last().received.length === 1, 'the image');
+  assert.equal(t.sdk.last().received[0].message.content[0].source.media_type, 'image/png');
+  t.host.dispose();
+});
+
+test('interrupt cancels what waits and asks the query to stop', async () => {
+  const t = setup();
+  await t.say('long work');
+  const query = t.sdk.last();
+  query.init();
+  const promise = query.ask('Bash', { command: 'sleep 100' });
+  await until(() => t.host.snapshot(1, 'a').pending.length === 1, 'the request');
+  assert.deepEqual(await t.host.interrupt(1, 'a'), { ok: true });
+  assert.equal((await promise).behavior, 'deny');
+  assert.deepEqual(query.calls.at(-1), ['interrupt']);
+  assert.deepEqual(await t.host.interrupt(1, 'b'), { ok: true });
+  t.host.dispose();
+});
+
+test('model, permission mode and effort change on the running query and are kept', async () => {
+  const t = setup();
+  await t.host.settings(1, 'b', { model: 'haiku' });
+  assert.equal(t.host.snapshot(1, 'b').info.model, 'haiku');
+  await t.say('hi');
+  const query = t.sdk.last();
+  query.init();
+  await until(() => t.host.snapshot(1, 'a').info.model, 'the info');
+  const { info } = await t.host.settings(1, 'a', { model: 'sonnet', permission_mode: 'plan', effort: 'high' });
+  assert.deepEqual([info.model, info.permission_mode, info.effort], ['sonnet', 'plan', 'high']);
+  assert.deepEqual(query.calls, [['setModel', 'sonnet'], ['setPermissionMode', 'plan'], ['applyFlagSettings', { effortLevel: 'high' }]]);
+  assert.deepEqual(t.calls.saved.at(-1), { model: 'sonnet', permission_mode: 'plan', effort: 'high' });
+  await assert.rejects(t.host.settings(1, 'a', { permission_mode: 'root' }), { message: 'INVALID_CHAT_SETTINGS' });
+  await assert.rejects(t.host.settings(1, 'a', { permission_mode: 'bypassPermissions' }), { message: 'CHAT_MODE_NOT_ALLOWED' });
+  t.host.dispose();
+});
+
+test('a reader comes back with its cursor: replay, reset when too old, reset after a restart of the server', async () => {
+  const t = setup({ host: { logLimits: { maxEvents: 6 } } });
+  await t.say('hi');
+  const query = t.sdk.last();
+  query.init();
+  await until(() => t.host.snapshot(1, 'a').info.claude_code_version, 'init');
+  const before = t.host.snapshot(1, 'a').last_seq;
+  query.text('one');
+  await until(() => t.host.snapshot(1, 'a').last_seq > before, 'a message');
+  const some = t.watch('a', before);
+  assert.ok(some.length >= 1 && some.every(event => event.seq > before && event.type !== 'reset'));
+  for (let i = 0; i < 10; i += 1) query.text(`more ${i}`);
+  await until(() => t.host.snapshot(1, 'a').first_seq > before + 1, 'the log to drop');
+  const old = t.watch('a', before);
+  assert.deepEqual([old[0].type, old[0].reason, old[0].session_id], ['reset', 'log_truncated', SESSION]);
+  assert.equal(old.length, 7);
+  const snapshot = t.host.snapshot(1, 'a');
+  assert.equal(t.watch('a', snapshot.last_seq).length, 0);
+  assert.equal(t.watch('a', snapshot.first_seq - 1).length, 6);
+  assert.equal(t.watch('a', 1234)[0].reason, 'restarted');
+  assert.equal(t.watch('a', snapshot.last_seq + 100)[0].reason, 'restarted');
+  t.host.dispose();
+});
+
+test('conversation_reset stores the new id, empties the log and tells the pages', async () => {
+  const t = setup();
+  const events = t.watch();
+  await t.say('/clear');
+  const query = t.sdk.last();
+  query.init();
+  const next = '99999999-2222-4333-8444-555555555555';
+  query.emit({ type: 'conversation_reset', new_conversation_id: next, trigger: 'clear' });
+  await until(() => of(events, 'reset').length === 1, 'reset');
+  assert.deepEqual([of(events, 'reset')[0].reason, of(events, 'reset')[0].session_id], ['conversation_reset', next]);
+  assert.deepEqual(t.calls.sessionIds, [next]);
+  const snapshot = t.host.snapshot(1, 'a');
+  assert.equal(snapshot.session_id, next);
+  const replay = t.watch('a', snapshot.first_seq - 1);
+  assert.equal(of(replay, 'user').length, 0);
+  assert.equal(of(replay, 'reset').length, 0);
+  t.host.dispose();
+});
+
+test('a crashed process stops the session, and the next message resumes it', async () => {
+  const t = setup();
+  const events = t.watch();
+  await t.say('hi');
+  const query = t.sdk.last();
+  query.init();
+  const waiting = query.ask('Bash', { command: 'x' });
+  await until(() => t.host.snapshot(1, 'a').pending.length === 1, 'the request');
+  query.crash(new Error('Claude Code process exited with code 1 at /Users/someone/.local/bin/claude'));
+  await until(() => t.host.snapshot(1, 'a').state === 'stopped', 'stopped');
+  assert.equal((await waiting).behavior, 'deny');
+  const stopped = of(events, 'state').at(-1);
+  assert.equal(stopped.error.code, 'CHAT_STOPPED');
+  assert.ok(!JSON.stringify(stopped).includes('/Users/'), 'no paths in an event');
+  assert.equal(t.host.snapshot(1, 'a').live, false);
+  assert.deepEqual(t.calls.released, ['a']);
+  await t.say('again');
+  assert.equal(t.sdk.queries.length, 2);
+  assert.equal(t.sdk.last().options.resume, SESSION);
+  assert.equal(t.sdk.last().options.sessionId, undefined);
+  assert.equal(t.host.snapshot(1, 'a').state, 'starting');
+  t.host.dispose();
+});
+
+test('a start that fails and a missing sign-in are named', async () => {
+  const t = setup();
+  t.sdk.failWith = new Error('spawn /opt/x/claude ENOENT');
+  t.host.submit(1, 'a', { id: 'x', text: 'hi' });
+  await until(() => t.host.snapshot(1, 'a').state === 'error', 'error');
+  assert.equal(t.host.snapshot(1, 'a').error.code, 'CHAT_START_FAILED');
+  assert.ok(!t.host.snapshot(1, 'a').error.detail.includes('/opt'));
+  assert.deepEqual(t.host.snapshot(1, 'a').queue.map(item => item.id), ['x'], 'the message was not read');
+  t.sdk.failWith = null;
+  await t.say('hi');
+  const query = t.sdk.last();
+  await until(() => query.received.length === 2, 'both messages');
+  query.init();
+  query.result({ is_error: true, subtype: 'success', result: 'Not logged in · Please run /login' });
+  await until(() => t.host.snapshot(1, 'a').state === 'error', 'signed out');
+  assert.equal(t.host.snapshot(1, 'a').error.code, 'CHAT_SIGNED_OUT');
+  assert.equal(query.closed, true);
+  assert.equal(cleanMessage('token abcdefghijklmnopqrstuvwxyz0123456789ABCDEF at https://x.y/z'), 'token <x> at <url>');
+  t.host.dispose();
+});
+
+test('an idle process is closed after 15 minutes, but not while a turn, a request or background work is open', async () => {
+  const t = setup();
+  await t.say('hi');
+  const query = t.sdk.last();
+  query.init();
+  query.state('running');
+  query.emit({ type: 'system', subtype: 'background_tasks_changed', tasks: [{ task_id: 'b1', task_type: 'local_bash', description: 'x' }] });
+  await tick(); await tick();
+  t.clock.advance(16 * 60 * 1000);
+  assert.equal(query.closed, false, 'a turn runs');
+  query.result();
+  query.state('idle');
+  await until(() => t.host.snapshot(1, 'a').state === 'idle', 'idle');
+  assert.equal(t.host.sessions()[0].shells, 1);
+  t.clock.advance(16 * 60 * 1000);
+  assert.equal(query.closed, false, 'background work runs');
+  query.emit({ type: 'system', subtype: 'background_tasks_changed', tasks: [] });
+  await until(() => t.host.sessions()[0].background === 0, 'no background work');
+  t.clock.advance(14 * 60 * 1000);
+  assert.equal(query.closed, false);
+  t.clock.advance(60 * 1000);
+  assert.equal(query.closed, true);
+  assert.equal(t.host.snapshot(1, 'a').state, 'idle');
+  assert.equal(t.host.snapshot(1, 'a').live, false);
+  await t.say('more');
+  assert.equal(t.sdk.last().options.resume, SESSION);
+  t.sdk.last().init();
+  t.sdk.last().result({ total_cost_usd: 0.5 });
+  await until(() => t.host.snapshot(1, 'a').info.cost_usd === 0.75, 'the cost of both processes');
+  t.host.dispose();
+});
+
+test('the limit of processes: the idle one used longest ago goes, and CHAT_LIMIT when none is idle', async () => {
+  const t = setup({ maxLive: 2 });
+  const finish = async query => { query.init(); query.result(); query.state('idle'); await tick(); await tick(); };
+  await t.say('a', 'a'); const first = t.sdk.last(); await finish(first);
+  t.clock.advance(1000);
+  await t.say('b', 'b'); const second = t.sdk.last(); await finish(second);
+  t.clock.advance(1000);
+  await t.say('c', 'c'); const third = t.sdk.last();
+  assert.equal(first.closed, true);
+  assert.equal(second.closed, false);
+  await t.say('b again', 'b');
+  assert.throws(() => t.host.submit(1, 'a', { id: 'z', text: 'x' }), { message: 'CHAT_LIMIT', statusCode: 429 });
+  assert.equal(third.closed, false);
+  t.host.dispose();
+});
+
+test('closing, deleting and shutting down end the process; a session in a terminal is refused', async () => {
+  const t = setup();
+  await t.say('a', 'a');
+  await t.say('b', 'b');
+  const [first, second] = t.sdk.queries;
+  assert.equal(t.host.stop(1, 'a'), true);
+  assert.equal(first.closed, true);
+  assert.equal(t.host.snapshot(1, 'a').state, 'stopped');
+  let ended = false;
+  t.host.subscribe(1, 'b', 0, () => {}, () => { ended = true; });
+  t.host.closeTask(1);
+  assert.equal(second.closed, true);
+  assert.equal(ended, true);
+  assert.equal(t.host.get(1, 'b'), null);
+  t.host.dispose();
+  assert.equal(t.clock.pending(), 0);
+  const busy = setup({ busyElsewhere: true });
+  assert.throws(() => busy.host.submit(1, 'a', { id: 'x', text: 'hi' }), { message: 'CHAT_START_FAILED', statusCode: 409 });
+});
+
+test('the T-Attention task of the session is set to needs you and taken back, only when it exists', async () => {
+  const updates = [];
+  let item = { id: 7, status: 'working' };
+  const service = { getByRef: ref => (ref === `claude:${SESSION}` ? item : null), update: (id, body) => { updates.push([id, body.status, body.attention_reason]); item = { ...item, status: body.status }; } };
+  const report = createAttentionReporter({ main: () => null, service: () => service });
+  const request = { tool_name: 'Bash' };
+  await report({ sessionId: SESSION, state: 'waiting', request });
+  await report({ sessionId: SESSION, state: 'working', request });
+  await report({ sessionId: SESSION, state: 'working', request });
+  await report({ sessionId: 'other', state: 'waiting', request });
+  assert.deepEqual(updates, [[7, 'waiting_user', 'Claude needs your permission to use Bash'], [7, 'working', null]]);
+  const calls = [];
+  const through = createAttentionReporter({ main: () => ({ mode: () => 'through', handle: async call => { calls.push([call.method, call.path]); return { status: 200, body: { item: { id: 9, status: 'working' } } }; } }), service: () => null });
+  await through({ sessionId: SESSION, state: 'waiting', request });
+  assert.deepEqual(calls, [['GET', `/by-ref/claude%3A${SESSION}`], ['PATCH', '/9']]);
+});
+
+test('history comes from the transcript in pages, without what a rewind left behind', () => {
+  const file = path.join(root, 'history.jsonl');
+  const line = (uuid, parentUuid, type, text, extra = {}) => JSON.stringify({ uuid, parentUuid, type, timestamp: '2026-01-01T00:00:00Z', message: { role: type, content: text }, ...extra });
+  fs.writeFileSync(file, [
+    line('u1', null, 'user', 'one'), line('a1', 'u1', 'assistant', 'first'), line('gone', 'a1', 'user', 'rewound'),
+    line('u2', 'a1', 'user', 'two'), line('meta', 'u2', 'user', 'caveat', { isMeta: true }), line('a2', 'meta', 'assistant', 'second'),
+    line('side', 'a2', 'assistant', 'sub-agent', { isSidechain: true }), 'not json', '{"type":"summary"}', '',
+  ].join('\n'));
+  const all = historyPage(file, {});
+  assert.deepEqual(all.messages.map(message => message.uuid), ['u1', 'a1', 'u2', 'a2']);
+  assert.equal(all.next, null);
+  const newest = historyPage(file, { limit: 3 });
+  assert.deepEqual([newest.messages.map(message => message.uuid), newest.next], [['a1', 'u2', 'a2'], 'a1']);
+  const older = historyPage(file, { limit: 3, before: newest.next });
+  assert.deepEqual([older.messages.map(message => message.uuid), older.next], [['u1'], null]);
+  assert.deepEqual(historyPage(null, {}), { messages: [], next: null });
+});

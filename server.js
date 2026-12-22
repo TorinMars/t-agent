@@ -198,8 +198,9 @@ app.use('/api/tcli', require('./routes/tcli-settings').createAgentRelayRouter())
 // the token is checked first), /v1/linked-services (routes/linked-services.js) and /v1/oss/files (routes/tcli.js, a streamed upload of any type) parse their
 // own bodies after the gates or the token check, with their own limits: a body this parser has read would make theirs do nothing. Every other route keeps
 // these parsers. Case-insensitive, like Express routing. VS Code in the browser (/vscode, routes/vscode-web.js, and the engine's /v1/vscode,
-// routes/vscode-web-engine.js and routes/engine-v1.js) streams its bodies through unread; /v1/vscode also reads its own settings body.
-const OWN_PARSERS = /^\/(?:api\/mindmaps|api\/prototypes|api\/remote-servers\/[^/]+\/mindmaps|v1\/mindmaps|v1\/attention|v1\/linked-services|v1\/oss\/files|v1\/exec|v1\/files|vscode|v1\/vscode)(?:\/|$)/i;
+// routes/vscode-web-engine.js and routes/engine-v1.js) streams its bodies through unread; the chat
+// routes (routes/claude-chat.js) read their own after the login, a message with its images being larger than the limit here; /v1/vscode also reads its own settings body.
+const OWN_PARSERS = /^\/(?:api\/mindmaps|api\/prototypes|api\/remote-servers\/[^/]+\/mindmaps|v1\/mindmaps|v1\/attention|v1\/linked-services|v1\/oss\/files|v1\/exec|v1\/files|api\/(?:remote-servers\/[^/]+\/)?tasks\/[^/]+\/terminals\/[^/]+\/chat|v1\/tasks\/[^/]+\/terminals\/[^/]+\/chat|vscode|v1\/vscode)(?:\/|$)/i;
 const exceptOwnParsers = parser => (req, res, next) => (OWN_PARSERS.test(req.path) ? next() : parser(req, res, next));
 app.use(exceptOwnParsers(express.json({ limit: '32mb' })));
 app.use(exceptOwnParsers(express.urlencoded({ extended: true })));
@@ -301,6 +302,8 @@ app.use('/auth', authRouter);
 app.use(config.loginPath, authRouter);
 // Shell notebooks of a task (routes/notebooks.js, docs/design/shell-notebook.md); before /api/tasks.
 app.use('/api/tasks/:id/notebooks', require('./routes/notebooks').createNotebookRouter());
+// Claude chat sessions (routes/claude-chat.js, docs/design/claude-chat.md); before /api/tasks too.
+app.use('/api/tasks/:id/terminals/:tid/chat', require('./routes/claude-chat').createClaudeChatRouter());
 // The plan usage bars of the page header (GET /api/agent-usage, POST /api/agent-usage/refresh; docs/design/plan-usage.md).
 app.use('/api/agent-usage', require('./routes/agent-usage').createAgentUsageRouter());
 app.use('/api/tasks', require('./routes/tasks'));
@@ -386,6 +389,7 @@ app.use('/api/agent-config', require('./routes/agent-config').createClientRouter
 // The Claude rules shared by every linked engine (services/shared-rules.js, docs/design/shared-rules.md); a core setting of the settings sync.
 app.use('/api/shared-rules', require('./routes/shared-rules').createSharedRulesRouter());
 app.use('/api/restart-continue', require('./routes/restart-continue').createRestartContinueRouter());
+app.use('/api/claude-chat-settings', require('./routes/claude-chat-settings').createClaudeChatSettingsRouter());
 app.use('/api/remote-servers', require('./routes/remote-servers'));
 app.use('/api/task-list/hidden-devices', require('./routes/task-list-prefs').createTaskListPrefsRouter());
 // Usage data of the page (services/ui-events.js, docs/design/usage-data.md): button presses recorded here, one set with the linked normal engines
@@ -488,6 +492,7 @@ app.use('/api/public-address', require('./routes/public-address').createPublicAd
 require('./services/agent-settings').registerApp(require('./routes/tcli-settings').createAgentApp([
   ['/apps', require('./routes/apps').createAppsRouter()],
   ['/restart-continue', require('./routes/restart-continue').createRestartContinueRouter()],
+  ['/claude-chat-settings', require('./routes/claude-chat-settings').createClaudeChatSettingsRouter()],
   ['/shared-rules', require('./routes/shared-rules').createSharedRulesRouter()],
   ['/agent-skills', require('./routes/agent-skills').createAgentSkillsRouter()],
   ['/agent-config', require('./routes/agent-config').createClientRouter({ db: require('./db'), sessionSecret: require('./config').sessionSecret })],

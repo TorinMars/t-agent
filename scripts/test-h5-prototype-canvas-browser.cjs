@@ -131,6 +131,14 @@ async function until(read, wanted, what) {
     got = await read();
   }
 }
+// The page, the screen and the board each follow a message or a frame later, on a loaded machine much later: a check of a result is repeated until it holds.
+async function eventually(check, ms = 30000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    try { await check(); return; } catch (error) { if (Date.now() >= end) throw error; }
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+}
 async function screenName(page) { return page.locator('iframe.h5-proto-screen').getAttribute('title'); }
 
 const extra = (id, name, body) => ({ id, name, html: `<title>${name}</title><main style="display:block;padding:24px;font:16px system-ui"><h1>${name}</h1>${body}</main>` });
@@ -155,6 +163,9 @@ const stageBox = page => page.locator(stage).boundingBox();
 const frameBox = (page, id) => page.locator(`.h5-proto-board-frame[data-screen="${id}"]`).boundingBox();
 const activeScreen = page => page.locator('.h5-proto-board-frame[data-active]').getAttribute('data-screen');
 const near = (a, b, within, what) => assert.ok(Math.abs(a - b) <= within, `${what}: ${a} is not ${b}`);
+const moved = (page, x, y, within, what) => eventually(async () => { const view = await settled(page); near(view.x, x, within, `${what} x`); near(view.y, y, within, `${what} y`); });
+const zoomIs = (page, wanted, what) => eventually(async () => { await settled(page); near(await scaleOf(page), wanted, 0.002, what); });
+const shows = (page, id, what) => eventually(async () => assert.equal(await activeScreen(page), id, what));
 const ctrlWheel = async (page, x, y, delta) => { await page.mouse.move(x, y); await page.keyboard.down('Control'); await page.mouse.wheel(0, delta); await page.keyboard.up('Control'); };
 
 (async () => {
@@ -182,8 +193,8 @@ const ctrlWheel = async (page, x, y, delta) => { await page.mouse.move(x, y); aw
 
       await toggle.click();
       await settled(page);
-      assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
-      assert.equal(await page.locator('.h5-proto-board-frame').count(), 6);
+      await eventually(async () => assert.equal(await toggle.getAttribute('aria-pressed'), 'true'));
+      await eventually(async () => assert.equal(await page.locator('.h5-proto-board-frame').count(), 6));
       assert.deepEqual(await page.locator('.h5-proto-board-name').allTextContents(), (await latest()).screens.map(screen => screen.name));
       const area = await stageBox(page);
       for (const screen of (await latest()).screens) {
@@ -209,10 +220,8 @@ const ctrlWheel = async (page, x, y, delta) => { await page.mouse.move(x, y); aw
 
       // A plain wheel pans; Space + drag and a middle-button drag pan.
       await page.mouse.wheel(30, 50);
-      await page.waitForTimeout(100);
+      await moved(page, after.x - 30, after.y - 50, 2, 'wheel');
       let view = await settled(page);
-      near(view.x, after.x - 30, 2, 'wheel x');
-      near(view.y, after.y - 50, 2, 'wheel y');
       await page.keyboard.down(' ');
       await page.locator('.h5-proto-pan-layer').waitFor();
       await page.mouse.down();
@@ -220,51 +229,43 @@ const ctrlWheel = async (page, x, y, delta) => { await page.mouse.move(x, y); aw
       await page.mouse.up();
       await page.keyboard.up(' ');
       await page.locator('.h5-proto-pan-layer').waitFor({ state: 'detached' });
+      await moved(page, view.x + 40, view.y + 25, 2, 'space drag');
       let next = await settled(page);
-      near(next.x, view.x + 40, 2, 'space drag x');
-      near(next.y, view.y + 25, 2, 'space drag y');
       assert.equal(await activeScreen(page), 'home', 'a drag is not a click');
       view = next;
       await page.mouse.down({ button: 'middle' });
       await page.mouse.move(at.x - 20, at.y - 10, { steps: 4 });
       await page.mouse.up({ button: 'middle' });
-      next = await settled(page);
-      near(next.x, view.x - 60, 2, 'middle drag x');
-      near(next.y, view.y - 35, 2, 'middle drag y');
+      await moved(page, view.x - 60, view.y - 35, 2, 'middle drag');
 
       // The keys and the menu.
       await page.keyboard.press('Shift+0');
-      await settled(page);
-      assert.equal(await scaleOf(page), 1);
-      assert.equal(await page.locator('#h5-proto-zoom-level').innerText(), '100%');
+      await zoomIs(page, 1, 'Shift+0');
+      await eventually(async () => assert.equal(await page.locator('#h5-proto-zoom-level').innerText(), '100%'));
       await page.keyboard.press('=');
-      await settled(page);
-      assert.equal(await scaleOf(page), 1.25);
+      await zoomIs(page, 1.25, 'in');
       await page.keyboard.press('-');
-      await settled(page);
-      assert.equal(await scaleOf(page), 1);
+      await zoomIs(page, 1, 'out');
       await page.keyboard.press('Shift+1');
-      await settled(page);
+      await eventually(async () => { await settled(page); assert.ok(await scaleOf(page) < 0.6, `fit all: ${await scaleOf(page)}`); });
       const fit = await scaleOf(page);
-      assert.ok(fit < 0.6, `fit all: ${fit}`);
       await page.keyboard.press('Shift+2');
-      await settled(page);
-      const one = await frameBox(page, 'home');
-      near(one.x + one.width / 2, area.x + area.width / 2, 2, 'fit this screen centres the active frame');
-      assert.ok(await scaleOf(page) > fit);
+      await eventually(async () => {
+        await settled(page);
+        const one = await frameBox(page, 'home');
+        near(one.x + one.width / 2, area.x + area.width / 2, 2, 'fit this screen centres the active frame');
+        assert.ok(await scaleOf(page) > fit);
+      });
       for (const [item, wanted] of [['#h5-proto-zoom-50', 0.5], ['#h5-proto-zoom-200', 2], ['#h5-proto-zoom-fit', fit]]) {
         await page.locator('#h5-proto-zoom-level').click();
         await page.locator(item).click();
         await page.locator('#h5-proto-zoom-menu').waitFor({ state: 'hidden' });
-        await settled(page);
-        near(await scaleOf(page), wanted, 0.002, item);
+        await zoomIs(page, wanted, item);
       }
       await page.locator('#h5-proto-zoom-in').click();
-      await settled(page);
-      assert.ok(await scaleOf(page) > fit);
+      await eventually(async () => assert.ok(await scaleOf(page) > fit));
       await page.locator('#h5-proto-zoom-out').click();
-      await settled(page);
-      near(await scaleOf(page), fit, 0.002, 'out again');
+      await zoomIs(page, fit, 'out again');
       // 200% on one frame, for the screenshot.
       await page.keyboard.press('Shift+2');
       await settled(page);
@@ -274,7 +275,7 @@ const ctrlWheel = async (page, x, y, delta) => { await page.mouse.move(x, y); aw
       await settled(page);
       await shot(page, 'canvas-zoomed');
       await page.keyboard.press('Shift+1');
-      await settled(page);
+      await zoomIs(page, fit, 'all again');
 
       // A click shows a screen, links do nothing, a double click and Enter leave the canvas for it.
       const home = await frameBox(page, 'home');
@@ -282,19 +283,19 @@ const ctrlWheel = async (page, x, y, delta) => { await page.mouse.move(x, y); aw
       await page.waitForTimeout(200);
       assert.equal(await activeScreen(page), 'home', 'data-go does nothing on the canvas');
       await page.locator('.h5-proto-board-frame[data-screen="orders"] .h5-proto-board-hit').click();
-      assert.equal(await activeScreen(page), 'orders');
-      assert.equal(await page.locator('.h5-proto-chip[data-screen="orders"]').getAttribute('aria-current'), 'true');
+      await shows(page, 'orders');
+      await eventually(async () => assert.equal(await page.locator('.h5-proto-chip[data-screen="orders"]').getAttribute('aria-current'), 'true'));
       await page.locator('.h5-proto-chip[data-screen="cart"]').click();
-      assert.equal(await activeScreen(page), 'cart', 'a chip moves the active frame');
+      await shows(page, 'cart', 'a chip moves the active frame');
       await page.locator('.h5-proto-board-frame[data-screen="profile"] .h5-proto-board-hit').dblclick();
       await page.locator(stage).waitFor({ state: 'detached' });
-      assert.equal(await screenName(page), 'Profile');
+      await eventually(async () => assert.equal(await screenName(page), 'Profile'));
       await toggle.click();
       await settled(page);
       await page.locator('.h5-proto-board-frame[data-screen="orders"] .h5-proto-board-hit').focus();
       await page.keyboard.press('Enter');
       await page.locator(stage).waitFor({ state: 'detached' });
-      assert.equal(await screenName(page), 'Orders');
+      await eventually(async () => assert.equal(await screenName(page), 'Orders'));
 
       // Comment mode and the version history leave the canvas.
       await toggle.click();
@@ -317,9 +318,9 @@ const ctrlWheel = async (page, x, y, delta) => { await page.mouse.move(x, y); aw
       await settled(page);
       const live = page.frameLocator('iframe.h5-proto-screen');
       const label = value => page.waitForFunction(wanted => document.querySelector('#h5-proto-el-label').textContent === wanted, value);
-      assert.equal(await page.locator('iframe.h5-proto-screen').count(), 1, 'one live frame');
+      await eventually(async () => assert.equal(await page.locator('iframe.h5-proto-screen').count(), 1, 'one live frame'));
       assert.equal(await page.locator('iframe.h5-proto-screen').getAttribute('sandbox'), 'allow-scripts');
-      assert.equal(await page.locator('.h5-proto-board-frame[data-screen="orders"] .h5-proto-board-hit').count(), 0, 'the edited frame takes the pointer');
+      await eventually(async () => assert.equal(await page.locator('.h5-proto-board-frame[data-screen="orders"] .h5-proto-board-hit').count(), 0, 'the edited frame takes the pointer'));
       for (const sandbox of await page.locator(`${stage} iframe`).evaluateAll(list => list.map(el => el.getAttribute('sandbox')))) assert.equal(sandbox, 'allow-scripts');
       await live.locator('p#second').click();
       await label('p#second');
@@ -334,9 +335,7 @@ const ctrlWheel = async (page, x, y, delta) => { await page.mouse.move(x, y); aw
       view = await settled(page);
       await ctrlWheel(page, point.x, point.y, -100);
       await page.waitForFunction(([selector, s]) => Number(document.querySelector(selector).dataset.scale) > s + 0.01, [stage, view.s]);
-      next = await settled(page);
-      near(around(next).x, around(view).x, 6, 'zoom from the screen keeps x');
-      near(around(next).y, around(view).y, 6, 'zoom from the screen keeps y');
+      await eventually(async () => { next = await settled(page); near(around(next).x, around(view).x, 6, 'zoom from the screen keeps x'); near(around(next).y, around(view).y, 6, 'zoom from the screen keeps y'); });
       view = next;
       await page.mouse.wheel(0, 40);
       await page.waitForFunction(([y]) => new DOMMatrixReadOnly(getComputedStyle(document.querySelector('.h5-proto-board')).transform).f < y - 5, [view.y]);
@@ -352,9 +351,7 @@ const ctrlWheel = async (page, x, y, delta) => { await page.mouse.move(x, y); aw
       await page.mouse.up();
       await page.keyboard.up(' ');
       await page.locator('.h5-proto-pan-layer').waitFor({ state: 'detached' });
-      next = await settled(page);
-      near(next.x, view.x + 50, 3, 'space drag over the screen x');
-      near(next.y, view.y + 30, 3, 'space drag over the screen y');
+      await moved(page, view.x + 50, view.y + 30, 3, 'space drag over the screen');
       // The zoom keys from inside the screen, and a middle drag over it.
       await live.locator('p#first').click();
       const zoomed = await scaleOf(page);
@@ -366,16 +363,13 @@ const ctrlWheel = async (page, x, y, delta) => { await page.mouse.move(x, y); aw
       await page.mouse.down({ button: 'middle' });
       await page.mouse.move(box.x + 60, box.y + 25, { steps: 5 });
       await page.mouse.up({ button: 'middle' });
-      await page.waitForTimeout(200);
-      next = await settled(page);
-      near(next.x, view.x + 30, 4, 'middle drag over the screen x');
-      near(next.y, view.y + 20, 4, 'middle drag over the screen y');
+      await moved(page, view.x + 30, view.y + 20, 4, 'middle drag over the screen');
 
       // Another frame: the draft stays, the picture of the first one follows it.
       await page.keyboard.press('Shift+1');
       await settled(page);
       await page.locator('.h5-proto-board-frame[data-screen="history"] .h5-proto-board-hit').click();
-      assert.equal(await activeScreen(page), 'history');
+      await shows(page, 'history');
       await page.waitForFunction(() => document.querySelector('.h5-proto-board-frame[data-screen="orders"] iframe').getAttribute('srcdoc').includes('Cortado'));
       // A screen that can scroll scrolls itself, and the board stays.
       await live.locator('h1').click();
@@ -407,7 +401,7 @@ const ctrlWheel = async (page, x, y, delta) => { await page.mouse.move(x, y); aw
       await page.locator('#h5-proto-zoom-50').click();
       await page.locator('#h5-proto-zoom-menu').waitFor({ state: 'hidden' });
       await settled(page);
-      assert.equal(await scaleOf(page), 0.5);
+      await zoomIs(page, 0.5, 'half');
       await live.locator('p#third').waitFor();
       const tile = await page.locator('.h5-proto-component[data-kind="button"], .h5-proto-component').first().boundingBox();
       const target = await live.locator('p#third').boundingBox();
@@ -416,7 +410,7 @@ const ctrlWheel = async (page, x, y, delta) => { await page.mouse.move(x, y); aw
       await page.mouse.move(target.x + target.width / 2, target.y + 2, { steps: 12 });
       await page.mouse.up();
       await live.locator('p#second + * + p#third').waitFor();
-      assert.equal(await live.locator('p#first + p#second').count(), 1, 'between the second and the third, not higher');
+      await eventually(async () => assert.equal(await live.locator('p#first + p#second').count(), 1, 'between the second and the third, not higher'));
       // The active frame with the placed element selected, about 75%, for the screenshot.
       await page.keyboard.press('Shift+2');
       await settled(page);

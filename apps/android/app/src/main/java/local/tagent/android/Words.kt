@@ -1,6 +1,7 @@
 package local.tagent.android
 
 import android.content.Context
+import local.tagent.android.core.ClipSend
 import local.tagent.android.core.Capture
 import local.tagent.android.core.FanButton
 import local.tagent.android.core.FanGroup
@@ -28,6 +29,22 @@ import local.tagent.android.core.VpnEngine
  * English sentences, and this maps each one to its string resource, so every text of the app is in res/values and its translations.
  */
 object Words {
+    /** What the toast says after a send to the shared clipboard. */
+    fun clipSend(context: Context, result: ClipSend): String = context.getString(
+        when (result) {
+            ClipSend.SENT -> R.string.clipboard_sent
+            ClipSend.ALREADY -> R.string.clipboard_already
+            ClipSend.EMPTY -> R.string.clipboard_empty
+            ClipSend.TOO_LARGE -> R.string.clipboard_too_large
+            ClipSend.OFF -> R.string.clipboard_state_app_off
+            ClipSend.PAUSED -> R.string.clipboard_state_paused
+            ClipSend.UNSUPPORTED -> R.string.clipboard_unsupported
+            ClipSend.NOT_SIGNED_IN -> R.string.clipboard_not_signed_in
+            ClipSend.MAIN_ENGINE_ONLY -> R.string.clipboard_main_engine
+            ClipSend.FAILED -> R.string.clipboard_failed
+        },
+    )
+
     fun pairing(context: Context, reason: PairingError): String = context.getString(
         when (reason) {
             PairingError.NOT_A_LINK -> R.string.pair_error_not_a_link

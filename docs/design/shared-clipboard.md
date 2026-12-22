@@ -2,11 +2,11 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
-Text and images copied on one of the person's devices are on the others (the owner's request, 2026-12-22, T-Attention task 460). App `clipboard` ("Shared clipboard"), default **off**. Phase 1 (this text): the Mac engines, the web page and the protocol of the Android app. Phase 2 (not built): the Android app itself. This is not the terminals' OSC 52 copy ("Clipboard (OSC 52)" in [terminals.md](terminals.md)), which stays as it is.
+Text and images copied on one of the person's devices are on the others (the owner's request, 2026-12-22, T-Attention task 460). App `clipboard` ("Shared clipboard"), default **off**. Phase 1: the Mac engines, the web page and the protocol of the Android app. Phase 2: the Android app ("Phase 2: the Android app" below). This is not the terminals' OSC 52 copy ("Clipboard (OSC 52)" in [terminals.md](terminals.md)), which stays as it is.
 
 ## The gate for new features, answered
 
-1. **Core or app?** App: T-Agent is usable without it. Registry entry `clipboard`, screen `lazy` (`ClipboardApp.jsx`), platforms `web` (the Android screen is phase 2 and adds `android`).
+1. **Core or app?** App: T-Agent is usable without it. Registry entry `clipboard`, screen `lazy` (`ClipboardApp.jsx`), platforms `web` and `android` (the Android app has a native screen for this phone).
 2. **A pinned place?** None by code; `pinnable: true`.
 3. **Where are its settings?** Its own app page `app:clipboard` (part `clipboard`): the per-device switches.
 
@@ -18,7 +18,7 @@ Default off (it reads the clipboard), tcli group `clip`, test area `clipboard`, 
 - **A Mac engine** also watches its system clipboard and writes to it, while the app is on and the switch "Share this device's clipboard" is on.
 - **Any other engine** keeps and syncs the history; its page says that its clipboard is not shared (not a Mac).
 - **The web page** shows the history, copies an entry to the browser's clipboard, and adds the browser's clipboard with one button (or a paste on the app's page). A browser cannot watch a clipboard by itself.
-- **The phone** (phase 2) receives by long poll and sends with one tap.
+- **The phone** (phase 2) receives automatically, woken by an engine event, and sends with one tap.
 
 The switch is **device** state (`clipboard_device_v1`, default on): it describes one computer, so that one machine can be paused without turning the app off everywhere. Off: that Mac neither reads nor writes its clipboard; the history still arrives, and its page still shows it. The app page lists every linked engine with its switch and sets another engine's switch over the service link.
 
@@ -88,7 +88,23 @@ Mounted at `/api/clipboard` (the page) and `/api/android-app/clipboard` (the app
 | `GET /devices` | `{ devices: [{ instance_id, name, self, online, supported, share, state }] }` |
 | `PUT /devices/:instanceId` | `{ share }` -> the same list |
 
-An entry in an answer: `{ id, kind, text, truncated, mime, size, created_at, updated_at, deleted, source: { kind, id, name } }`. `text` is cut after 64 KB in lists and changes (`truncated: true`; fetch the entry). A phone follows: keep `seq`, ask `/changes` again and again, put the newest live entry that is not its own on the clipboard when it is at most 10 minutes old.
+An entry in an answer: `{ id, kind, text, truncated, mime, size, created_at, updated_at, deleted, source: { kind, id, name } }`. `text` is cut after 64 KB in lists and changes (`truncated: true`; fetch the entry). A request of the Android app carries `X-TA-Device` (and `X-TA-Device-Name`); the list and changes answers then also have `phone: { share }`, `POST /` answers 409 `CLIPBOARD_PAUSED` while that switch is off, `GET /devices` ends with the phones (`instance_id` `phone:<id>`) and `PUT /devices/phone:<id>` sets one's switch.
+
+## Phase 2: the Android app
+
+The owner's decisions: the phone **receives automatically** and **sends with one tap** (Android 10 and later let only the app with the focus read the clipboard; writing it from the background is allowed).
+
+**How it receives: an engine event, not a long poll.** The app already keeps one long poll open to the main engine (the notifications, "Events" in [android-app.md](android-app.md)). The topic `clipboard` (scope `engine`, no data) is made for a new entry, for the app turned on or off and for a phone's switch; the app then asks the list once (`GET /?limit=10`). So there is no second connection and no timer: an idle phone costs nothing, a copy costs one wake and one small request (a picture, one more). The same fetch runs when the connection comes back (the engine keeps events in memory only) and when the screen Shared clipboard opens. The newest entries are read instead of `/changes`, which would page through the whole history after a long absence; the receive rule needs only the newest ones. The cost: receiving needs Notifications on; the screen says so.
+
+**The receive rule** (`core/SharedClipboard.kt`, `pick`): the newest live entry of another device, at most 10 minutes old, newer than the last entry taken or sent and than this phone's newest own entry. A received clip is labelled and carries an extra, so a tap on Send answers "Already in the shared clipboard" and posts nothing. Pictures are written as a content address of the app's `FileProvider` (`cache/clipboard/`, the newest 3 kept).
+
+**Sending with one tap** (`ClipboardSendActivity`, a windowless activity that reads the clipboard once it has the focus, closes and posts): the Quick Settings tile "Send clipboard", the button of the ongoing notification (while the app is on and the phone shares; the connection's own button makes room, Android shows three), and the floating ball's gesture action "Send clipboard" (assignable, not a button of the fan: the fan's buttons and places stay as learnt, and this app is off by default). `ClipboardShareActivity` is "Shared clipboard" in other apps' share sheets (text and pictures). It takes only `content:` addresses that are not the app's own, so it cannot be made to send this app's files. A picture that is not PNG or JPEG is converted to PNG (JPEG when that is over 10 MB). A toast says sent, too large, off, or why not.
+
+**The switches.** The app's own switch is the engine's. The phone's switch "Share this phone's clipboard" is kept on the main engine (`services/clipboard-phones.js`, key `clipboard_phones_v1`, at most 8 phones, gone 90 days after the last request) and listed with the computers on the app's page. Off: the phone neither takes entries nor can send. The phone's id is random, made once per install.
+
+**The screen** (App settings > Shared clipboard, `ClipboardActivity`, also the door `openApp:clipboard`): the switch, Send, Add the Quick Settings tile (Android 13 and later), and what receiving needs.
+
+Tests: `SharedClipboardTest.kt`, `test/shared-clipboard-api.test.js`, `test/android-app.test.js`.
 
 ## tcli
 

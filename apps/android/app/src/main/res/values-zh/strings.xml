@@ -950,4 +950,35 @@
     <string name="mesh_replace_action">顶替</string>
     <string name="mesh_vpn_back_title">请重新打开你的 VPN</string>
     <string name="mesh_vpn_back_text">私有网络已停止，被它顶替的 VPN 仍是关闭的。点按以打开 Android 的 VPN 设置。</string>
+
+    <!-- The shared clipboard (ClipboardActivity.kt and the one-tap send). -->
+    <string name="settings_clipboard">共享剪贴板</string>
+    <string name="settings_clipboard_on">已开启</string>
+    <string name="settings_clipboard_paused">这部手机的共享已关闭</string>
+    <string name="settings_clipboard_app_off">已在 T-Agent 中关闭</string>
+    <string name="clipboard_intro">在电脑上复制的内容会到达这部手机。Android 不允许应用在后台读取剪贴板，所以手机上复制的内容需要点一下发送。</string>
+    <string name="clipboard_switch">共享这部手机的剪贴板</string>
+    <string name="clipboard_state_loading">正在询问引擎…</string>
+    <string name="clipboard_state_on">已开启</string>
+    <string name="clipboard_state_paused">这部手机的共享已关闭</string>
+    <string name="clipboard_state_app_off">共享剪贴板已关闭。请在 T-Agent 的应用里开启。</string>
+    <string name="clipboard_switch_failed">无法更改开关</string>
+    <string name="clipboard_needs_notifications">其他设备复制的内容通过通知连接到达。请开启通知。</string>
+    <string name="clipboard_section_send">从这部手机发送</string>
+    <string name="clipboard_send">发送剪贴板</string>
+    <string name="clipboard_send_detail">发送这部手机剪贴板现在的内容</string>
+    <string name="clipboard_send_button">发送</string>
+    <string name="clipboard_add_tile">添加快捷设置磁贴</string>
+    <string name="clipboard_add_tile_detail">从状态栏点一下发送</string>
+    <string name="clipboard_tile_there">磁贴已经添加过了</string>
+    <string name="clipboard_outro">也可以用“发送剪贴板”磁贴、T-Agent 通知上的按钮、悬浮球手势，或其他应用分享菜单里的“共享剪贴板”发送。发送的内容都会保存在历史里，包括密码。</string>
+    <string name="clipboard_sent">已发送到共享剪贴板</string>
+    <string name="clipboard_already">已经在共享剪贴板里了</string>
+    <string name="clipboard_empty">剪贴板是空的</string>
+    <string name="clipboard_too_large">内容太大：文字最多 1 MB，图片最多 10 MB</string>
+    <string name="clipboard_unsupported">只能发送文字和图片</string>
+    <string name="clipboard_not_signed_in">请先登录 T-Agent</string>
+    <string name="clipboard_main_engine">请先登录主引擎</string>
+    <string name="clipboard_failed">发送失败</string>
+    <string name="gesture_send_clipboard">发送剪贴板</string>
 </resources>

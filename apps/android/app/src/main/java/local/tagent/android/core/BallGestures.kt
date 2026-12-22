@@ -53,7 +53,10 @@ enum class GestureAction(val key: String) {
     /** The media keys ([BallGestures.MEDIA]): to whichever app plays now (T-Music or another), as a headset's button would. */
     MEDIA_PLAY_PAUSE("mediaPlayPause"),
     MEDIA_NEXT("mediaNext"),
-    MEDIA_PREVIOUS("mediaPrevious");
+    MEDIA_PREVIOUS("mediaPrevious"),
+
+    /** Sends this phone's clipboard to the shared clipboard (docs/design/shared-clipboard.md). A gesture's action only, not a button of the fan. */
+    SEND_CLIPBOARD("sendClipboard");
 
     companion object {
         fun parse(key: String?): GestureAction? = entries.firstOrNull { it.key == key }

@@ -80,7 +80,7 @@ class EngineEventsTest {
         assertEquals(EventAction.FETCH_FILES, EngineEvents.actionFor("vpn-files"))
         assertEquals(EventAction.MESH_WAKE, EngineEvents.actionFor("mesh-wake"))
         assertNull(EngineEvents.actionFor("core-test"))
-        assertEquals(listOf("vpn-profile", "vpn-apps", "skip-rules", "app-update", "vpn-nodes", "vpn-files", "mesh-wake"), EngineEvents.ACTIONS.keys.toList())
+        assertEquals(listOf("vpn-profile", "vpn-apps", "skip-rules", "app-update", "vpn-nodes", "vpn-files", "mesh-wake", "clipboard"), EngineEvents.ACTIONS.keys.toList())
         assertEquals("one action per topic", EventAction.values().toSet(), EngineEvents.ACTIONS.values.toSet())
     }
 

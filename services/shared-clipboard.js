@@ -16,7 +16,8 @@ const SWEEP_MS = 60 * 60 * 1000;
 const EXTENSIONS = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/tiff': 'tiff' };
 
 // options: db, store, watcherFor(onChange) -> watcher, enabled(), identity() -> { instance_id, name }, now().
-function createSharedClipboard({ db, store, watcherFor, enabled, identity, now = Date.now, tickMs = TICK_MS, log = message => console.warn(message) }) {
+// `event()` wakes the Android app (the engine event `clipboard`): a new entry, or the app turned on or off.
+function createSharedClipboard({ db, store, watcherFor, enabled, identity, now = Date.now, tickMs = TICK_MS, event = () => {}, log = message => console.warn(message) }) {
   let written = { hash: '', at: 0, created: 0 };
   let lastLocalAt = 0;
   const share = () => { const value = readState(db, DEVICE_KEY); return !(isPlainObject(value) && value.share === false); };
@@ -54,11 +55,17 @@ function createSharedClipboard({ db, store, watcherFor, enabled, identity, now =
     const me = identity().instance_id;
     const fresh = local ? rows.filter(row => !(row.source_kind === 'engine' && row.source_id === me) && row.updated_at === row.created_at) : rows;
     if (fresh.length) apply(fresh);
+    // The phone takes what was made on this computer too.
+    if (enabled() && rows.some(row => !row.deleted && row.updated_at === row.created_at && now() - row.created_at < FRESH_MS)) event();
   });
+  let lastEnabled = null;
 
   let timer = null;
   let sweptAt = 0;
   function tick() {
+    const on = Boolean(enabled());
+    if (lastEnabled !== null && on !== lastEnabled) event();
+    lastEnabled = on;
     if (active()) void watcher.start(); else watcher.stop();
     if (now() - sweptAt > SWEEP_MS) { sweptAt = now(); try { store.sweep(); } catch (error) { log(`Clipboard: ${error.message}`); } }
   }
@@ -99,6 +106,7 @@ function getSharedClipboard() {
   const store = createClipboardStore({ db, dir, selfId: () => identity().instance_id, undo: require('./undo-deletes').getUndoDeletes() });
   shared = createSharedClipboard({
     db, store, identity,
+    event: () => { require('./engine-events').emit('clipboard'); },
     enabled: () => !dataHome.runningTests() && require('./apps-enabled').isOn(db, 'clipboard'),
     watcherFor: onChange => createClipboardWatcher({ tempDir: path.join(dir, 'tmp'), build: () => buildHelper({ binDir: path.join(dir, 'bin') }), onChange }),
   });

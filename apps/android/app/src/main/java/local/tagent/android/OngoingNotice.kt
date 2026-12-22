@@ -42,6 +42,7 @@ object OngoingNotice {
     private const val CODE_STOP_VPN = Notices.ID_ONGOING + 1002
     private const val CODE_OPEN_ADB = Notices.ID_ONGOING + 1003
     private const val CODE_STOP_ADB = Notices.ID_ONGOING + 1004
+    private const val CODE_SEND_CLIPBOARD = Notices.ID_ONGOING + 1005
 
     /** The VPN's phase now, for the row. */
     fun vpnPhase(): VpnPhase = when (VpnRuntime.status) {
@@ -137,7 +138,7 @@ object OngoingNotice {
 
     private fun rowOf(context: Context, connection: NotifyConnection, vpn: VpnPhase, adb: Boolean = false): OngoingRow? {
         val name = if (connection == NotifyConnection.OFF) "" else engineName(context)
-        return OngoingRows.of(connection, name, vpn, adb || AdbRuntime.on)
+        return OngoingRows.of(connection, name, vpn, adb || AdbRuntime.on, ClipboardSync.active(context))
     }
 
     private fun engineName(context: Context): String = EngineStore(PrefsStore(context)).engine?.name ?: context.getString(R.string.app_name)
@@ -185,6 +186,9 @@ object OngoingNotice {
                 RowAction.TURN_OFF -> builder.addAction(0, context.getString(R.string.notify_turn_off), openApp(context, CODE_SETTINGS, MainActivity.ACTION_OPEN_SETTINGS))
                 RowAction.NOTIFICATION_SETTINGS ->
                     builder.addAction(0, context.getString(R.string.notify_notification_settings), openApp(context, CODE_SETTINGS, MainActivity.ACTION_OPEN_SETTINGS))
+                RowAction.SEND_CLIPBOARD -> builder.addAction(
+                    0, context.getString(R.string.clipboard_send), PendingIntent.getActivity(context, CODE_SEND_CLIPBOARD, ClipboardSendActivity.intent(context), flags),
+                )
                 RowAction.TURN_OFF_ADB -> builder.addAction(
                     0, context.getString(R.string.notify_turn_off_adb),
                     PendingIntent.getService(context, CODE_STOP_ADB, Intent(context, AdbForwardService::class.java).setAction(AdbForwardService.ACTION_STOP), flags),

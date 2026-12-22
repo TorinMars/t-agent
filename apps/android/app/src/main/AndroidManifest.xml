@@ -151,6 +151,43 @@
             android:exported="false"
             android:foregroundServiceType="remoteMessaging" />
 
+        <!-- The shared clipboard (docs/design/shared-clipboard.md): the settings screen; the windowless activity of the one-tap send (tile, notification,
+             floating ball: not exported); the share sheet's "Shared clipboard" (exported, text and pictures only); and the Quick Settings tile. -->
+        <activity
+            android:name=".ClipboardActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
+        <activity
+            android:name=".ClipboardSendActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <activity
+            android:name=".ClipboardShareActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:label="@string/settings_clipboard"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+        </activity>
+        <service
+            android:name=".ClipboardTile"
+            android:exported="true"
+            android:icon="@drawable/ic_clipboard"
+            android:label="@string/clipboard_send"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
         <!-- Remote ADB (docs/design/android-remote-adb.md): forwards the phone's adb connection to the main engine while its switch is on. It shares the ongoing row. -->
         <service
             android:name=".AdbForwardService"

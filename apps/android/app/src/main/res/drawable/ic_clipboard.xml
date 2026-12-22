@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Two overlapping sheets (copy): 24 dp, outlined, 1.5 stroke. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M9,9h10a1,1 0 0 1 1,1v10a1,1 0 0 1 -1,1H9a1,1 0 0 1 -1,-1V10a1,1 0 0 1 1,-1zM5,15H4a1,1 0 0 1 -1,-1V4a1,1 0 0 1 1,-1h10a1,1 0 0 1 1,1v1"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="1.5" />
+</vector>

@@ -34,6 +34,7 @@ ${TA_TCLI:+node} "${TA_TCLI:-tcli}" help
 - `session`: send a message to another of the user's agent sessions (here or on a linked engine). `tcli session help`
 - `engine`: run a command or copy a file on a linked engine, like ssh and scp (main engine only; recorded on both). `tcli engine help`
 - `mesh`: the user's private network: status, ping, forward a port. `tcli mesh help`
+- `clip`: the user's shared clipboard: list, get, set. `tcli clip help`
 - `vpn`: the phone VPN's log on the main engine (node tests, pushes, switches): lines or a summary. `tcli vpn help`
 - `crash`: crashes of the Android app on the main engine, grouped, with source names put back: find and fix one without the phone. `tcli crash help`
 - `adb`: use adb on the user's Android phone over the internet (pair, connect, status), through Remote ADB. `tcli adb help`

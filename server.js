@@ -177,6 +177,8 @@ app.use('/api/tcli', require('./routes/tcli-mail').createMailRelayRouter({ getBa
 app.use('/api/tcli', require('./routes/vpn-log').createVpnLogRelayRouter());
 // The private network's relay (routes/mesh.js, `tcli mesh` in a T-Agent terminal): same credential and this-machine rule.
 app.use('/api/tcli', require('./routes/mesh').createMeshRelayRouter());
+// The shared clipboard's relay (routes/clipboard.js, `tcli clip` in a T-Agent terminal): same credential and this-machine rule.
+app.use('/api/tcli', require('./routes/clipboard').createClipboardRelayRouter());
 // The crash store relay (routes/android-crashes.js, `tcli crash` in a T-Agent terminal): same credential and this-machine rule; reads the main engine's grouped crashes of the Android app.
 app.use('/api/tcli', require('./routes/android-crashes').createCrashRelayRouter());
 // The Remote ADB relay (routes/remote-adb.js, `tcli adb` in a T-Agent terminal): same credential and this-machine rule; asks the main engine where the phone is.
@@ -270,6 +272,8 @@ app.use(['/api/android-notices', '/api/android-app', '/api/system/android-app'],
 app.use('/api/android-app/adb', require('./routes/remote-adb').createAndroidAdbRouter());
 // The private network's routes for the Android app (join and state; routes/mesh-phone.js, docs/design/private-network.md): behind the login and the main-engine gate above.
 app.use('/api/android-app/mesh', require('./routes/mesh-phone').createMeshAppRouter());
+// The shared clipboard of the Android app (routes/clipboard.js, "The API of the page and the Android app" in docs/design/shared-clipboard.md): behind the main-engine gate above.
+app.use('/api/android-app/clipboard', require('./routes/clipboard').createClipboardRouter());
 app.use('/api/android-app/vpn-profile', require('./routes/vpn').createVpnProfileRouter());
 // The handoff page of app-first links (routes/open.js, "App-first links" in docs/design/open-links.md): GET /open?to=<page path of this engine>. It holds no data and needs
 // no login (the target page asks for it), so it is before the login gate; only a page path of this engine is accepted, anything else is 400.
@@ -338,6 +342,8 @@ app.use('/api/android-app/skip-rules', require('./routes/android-skip-rules').cr
 // The engine proxy's status and switch for the page (docs/design/vpn-engine-proxy.md "The engine proxy"); before the router of /api/vpn below.
 // The private network of this engine (routes/mesh.js, docs/design/private-network.md): its status, settings and ping for the page.
 app.use('/api/mesh', require('./routes/mesh').createMeshRouter());
+// The shared clipboard's history and devices for the page (routes/clipboard.js, docs/design/shared-clipboard.md).
+app.use('/api/clipboard', require('./routes/clipboard').createClipboardRouter());
 app.use('/api/vpn/engine-core', require('./routes/vpn-engine-core').createVpnPageEngineCoreRouter());
 // The VPN log (services/vpn-log.js, "The VPN log" in docs/design/vpn-log.md): read for the page; before the router of /api/vpn.
 app.use('/api/vpn/log', require('./routes/vpn-log').createVpnLogReadRouter());
@@ -930,6 +936,9 @@ server.listen(config.port, config.host, () => {
   require('./services/vpn-core').sharedVpnCore().start();
   // The private network member: runs only while the app Private network is on (services/mesh.js).
   require('./services/mesh').sharedMesh().start();
+  // The shared clipboard: the Mac watcher and the sync run only while the app is on (services/shared-clipboard.js).
+  require('./services/shared-clipboard').getSharedClipboard().start();
+  if (require('./services/clipboard-sync').syncEnabled()) require('./services/clipboard-sync').getClipboardSync().start();
   // The English learning data follows the links from here on (services/learn-sync.js).
   if (config.learnSyncEnabled) require('./services/learn-sync').getLearnSync().start();
   // The usage data follows the links from here on (services/ui-events-sync.js).

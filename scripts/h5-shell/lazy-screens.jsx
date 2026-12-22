@@ -91,6 +91,8 @@ export const UsageTimeScreen = screen(() => import('./screen-usage-time.jsx'), '
 export const MemoriesScreen = screen(() => import('./screen-memories.jsx'), 'MemoriesPage', state => isApp(state, 'memories'), ui => ui.actions.closeMemories && ui.actions.closeMemories());
 // The Engine proxy app (EngineProxyApp.jsx): the switch of the proxy of this engine, a dialog opened from All apps, the search and command bar or a pin.
 export const EngineProxyScreen = screen(() => import('./screen-engine-proxy.jsx'), 'EngineProxyPage', state => isApp(state, 'engine-proxy'), ui => ui.actions.closeEngineProxy && ui.actions.closeEngineProxy());
+// The Shared clipboard app (ClipboardApp.jsx): the history and the device switches, a dialog opened from All apps or the search and command bar.
+export const ClipboardScreen = screen(() => import('./screen-clipboard.jsx'), 'ClipboardPage', state => isApp(state, 'clipboard'), ui => ui.actions.closeClipboard && ui.actions.closeClipboard());
 // The Private network app (MeshApp.jsx): the member of this engine in the mesh, a dialog opened from All apps or the search and command bar.
 export const MeshScreen = screen(() => import('./screen-mesh.jsx'), 'MeshPage', state => isApp(state, 'mesh'), ui => ui.actions.closeMesh && ui.actions.closeMesh());
 export const TaskDialogScreen = screen(() => import('./screen-task-dialog.jsx'), 'TaskDialog', state => Boolean(state.taskDialog), ui => ui.set && ui.set({ taskDialog: null }));

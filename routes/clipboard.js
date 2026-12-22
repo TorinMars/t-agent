@@ -1,0 +1,138 @@
+'use strict';
+// The routes of the shared clipboard ("The API of the page and the Android app" in docs/design/shared-clipboard.md):
+//   createClipboardRouter, mounted at /api/clipboard (the page) and /api/android-app/clipboard (the Android app; main engine only there).
+//   createClipboardRelayRouter, mounted at /api/tcli (`tcli clip`: the terminal credential, this machine only).
+const express = require('express');
+const { ClipboardError, MAX_TEXT_BYTES, MAX_IMAGE_BYTES } = require('../services/clipboard-store');
+
+const MAX_WAIT_S = 25;
+const BODY_LIMIT = '15mb';
+const DEVICE_ID = /^[A-Za-z0-9-]{1,64}$/;
+
+const defaultClipboard = () => require('../services/shared-clipboard').getSharedClipboard();
+const defaultSync = () => require('../services/clipboard-sync').getClipboardSync();
+const defaultSelf = () => { const { engine_id: instanceId, name } = require('../services/engine-identity').getEngineIdentity(); return { instance_id: instanceId, name }; };
+
+function sendError(res, error) {
+  const status = Number.isInteger(error && error.statusCode) ? error.statusCode : 500;
+  const code = (error && (error.code || (/^[A-Z0-9_]+$/.test(error.message || '') ? error.message : ''))) || 'CLIPBOARD_FAILED';
+  if (status >= 500) console.warn(`Clipboard: ${error && error.message}`);
+  res.status(status).set('Cache-Control', 'no-store').json({ error: code, message: status < 500 || error instanceof ClipboardError ? error.message : 'The request failed' });
+}
+const handle = work => (req, res) => Promise.resolve().then(() => work(req, res)).then(value => { if (value !== undefined) res.set('Cache-Control', 'no-store').json(value); }).catch(error => sendError(res, error));
+
+// The body of a new entry as the store wants it.
+function inputOf(body) {
+  const value = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
+  if (value.kind === 'image') {
+    if (typeof value.data !== 'string' || !/^[A-Za-z0-9+/\s]*={0,2}$/.test(value.data)) throw new ClipboardError('CLIPBOARD_INVALID', 'data is the image as base64');
+    return { kind: 'image', data: Buffer.from(value.data, 'base64') };
+  }
+  return { kind: value.kind, text: value.text };
+}
+
+function sendImage(res, store, entry) {
+  if (!entry || entry.deleted || entry.kind !== 'image' || !store.hasBlob(entry.blob)) throw new ClipboardError('CLIPBOARD_NOT_FOUND', 'There is no such image', 404);
+  res.set('Cache-Control', 'private, max-age=86400').set('X-Content-Type-Options', 'nosniff').type(entry.mime).send(store.readBlob(entry.blob));
+}
+
+function createEntry(clipboard, body, source) {
+  if (!clipboard.enabled()) throw new ClipboardError('CLIPBOARD_OFF', 'The app Shared clipboard is off', 409);
+  const { row, added } = clipboard.store.add(inputOf(body), source);
+  // The same content again is still written to this computer's clipboard.
+  if (!added) clipboard.apply([row]);
+  return { entry: clipboard.store.view(row), added };
+}
+
+function createClipboardRouter({
+  clipboard = defaultClipboard, sync = defaultSync, self = defaultSelf, requireAuth = require('../middleware/auth'), clientOrigin = require('../middleware/client-origin'),
+} = {}) {
+  const router = express.Router();
+  router.use(clientOrigin, requireAuth);
+  const json = express.json({ limit: BODY_LIMIT });
+
+  router.get('/', handle(req => {
+    const service = clipboard();
+    return {
+      ...service.store.list(req.query), seq: service.store.maxSeq(), device: service.device(), enabled: service.enabled(),
+      limits: { text_bytes: MAX_TEXT_BYTES, image_bytes: MAX_IMAGE_BYTES },
+    };
+  }));
+  // Long poll: answers at once when something changed after `after`, else on the next change or after `wait` seconds.
+  router.get('/changes', handle((req, res) => {
+    const service = clipboard();
+    const after = Math.max(0, Math.floor(Number(req.query.after)) || 0);
+    const wait = Math.min(MAX_WAIT_S, Math.max(0, Number(req.query.wait) || 0));
+    const answer = () => ({ ...service.store.changes(after), enabled: service.enabled() });
+    if (!wait || service.store.maxSeq() !== after) return answer();
+    return new Promise(resolve => {
+      let unsubscribe = () => {};
+      let timer = null;
+      const done = () => { clearTimeout(timer); unsubscribe(); res.off('close', done); resolve(res.writableEnded || res.destroyed ? undefined : answer()); };
+      unsubscribe = service.store.onChange(() => setImmediate(done));
+      timer = setTimeout(done, wait * 1000);
+      res.on('close', done);
+    });
+  }));
+  router.get('/entries/:id', handle(req => {
+    const service = clipboard();
+    const row = service.store.get(req.params.id);
+    if (!row || row.deleted) throw new ClipboardError('CLIPBOARD_NOT_FOUND', 'There is no such entry', 404);
+    return { entry: service.store.view(row, { full: true }) };
+  }));
+  router.get('/entries/:id/image', handle((req, res) => { const { store } = clipboard(); sendImage(res, store, store.get(req.params.id)); }));
+  router.post('/', json, handle(req => {
+    const me = self();
+    const given = req.body && typeof req.body.source === 'object' && req.body.source ? req.body.source : {};
+    const phone = given.kind === 'phone';
+    const device = String(req.get('x-ta-device') || '');
+    const source = phone
+      ? { kind: 'phone', id: DEVICE_ID.test(device) ? device : 'phone', name: given.name || 'Phone' }
+      : { kind: 'web', id: me.instance_id, name: given.name || 'Web page' };
+    return createEntry(clipboard(), req.body, source);
+  }));
+  router.delete('/entries/:id', handle(req => {
+    const undo = clipboard().store.remove(req.params.id);
+    return { ok: true, undo: require('../services/undo-deletes').undoJson(undo) };
+  }));
+  router.post('/entries/:id/restore', handle(req => {
+    const { store } = clipboard();
+    return { entry: store.view(store.restore(req.params.id)) };
+  }));
+  router.delete('/', handle(() => ({ ok: true, removed: clipboard().store.clearAll() })));
+  router.get('/devices', handle(async () => ({ devices: await sync().devices() })));
+  router.put('/devices/:instanceId', express.json({ limit: '4kb' }), handle(async req => ({ devices: await sync().setDevice(req.params.instanceId, req.body && req.body.share) })));
+  return router;
+}
+
+function createClipboardRelayRouter({
+  clipboard = defaultClipboard, self = defaultSelf, db = require('../db'), verifyToken = (...args) => require('./terminal').verifyHookToken(...args),
+  isLocal = require('../lib/terminal-relay-auth').fromThisMachine, grants = undefined,
+} = {}) {
+  const { isTerminalRequest, verifyTerminalRequest, refusal } = require('../lib/terminal-relay-auth');
+  const router = express.Router();
+  const gate = (req, res, next) => {
+    if (!isTerminalRequest(req, isLocal)) return next('router');
+    const checked = verifyTerminalRequest(req, { db, verifyToken, relay: 'clip', scope: null, what: 'tcli clip', grants });
+    if (checked.error) { const { status, code, message } = refusal(checked); return res.status(status).json({ error: code, message }); }
+    return next();
+  };
+  const find = id => {
+    const { store } = clipboard();
+    const row = id === 'latest' ? store.newest() : store.get(id);
+    if (!row || row.deleted) throw new ClipboardError('CLIPBOARD_NOT_FOUND', id === 'latest' ? 'The history is empty' : 'There is no such entry', 404);
+    return row;
+  };
+  router.get('/clip', gate, handle(req => clipboard().store.list(req.query)));
+  router.get('/clip/:id', gate, handle(req => ({ entry: clipboard().store.view(find(req.params.id), { full: true }) })));
+  router.get('/clip/:id/image', gate, handle((req, res) => { sendImage(res, clipboard().store, find(req.params.id)); }));
+  router.post('/clip', gate, express.json({ limit: BODY_LIMIT }), handle(req => {
+    const me = self();
+    // `tcli clip set` sets the clipboard of this computer too, so its source is not the engine itself.
+    return createEntry(clipboard(), req.body, { kind: 'web', id: me.instance_id, name: `${me.name} (tcli)` });
+  }));
+  router.delete('/clip', gate, handle(() => ({ ok: true, removed: clipboard().store.clearAll() })));
+  return router;
+}
+
+module.exports = { createClipboardRouter, createClipboardRelayRouter };

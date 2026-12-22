@@ -89,14 +89,14 @@ func TestTunMemberPingsAUserspaceMember(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(server.Close)
+	t.Cleanup(func() { closeWithin(t, "Close of the server member", server.Close) })
 	ft := newFakeTun()
 	phone, err := NewOnTun(Config{PrivateKey: pp, Address: "10.8.8.20", ListenPort: pport, AllowedIPs: []string{"10.8.8.0/24", "192.168.1.0/24"},
 		Hub: Hub{PublicKey: spub, Endpoint: fmt.Sprintf("127.0.0.1:%d", sport)}, Keepalive: 1}, ft)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(phone.Close)
+	t.Cleanup(func() { closeWithin(t, "Close of the tun member", phone.Close) })
 
 	before := phone.Status().LastTraffic
 	ft.out <- echoPacket(t, "10.8.8.20", "10.8.8.10", 7, 1)
@@ -138,6 +138,7 @@ func TestTunMemberPingsAUserspaceMember(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
+	c.SetDeadline(time.Now().Add(stepLimit))
 	fmt.Fprintln(c, `{"cmd":"status"}`)
 	buf := make([]byte, 2048)
 	n, _ := c.Read(buf)

@@ -4890,6 +4890,8 @@ I18n.add({
   "Select the parent": "选中上一级元素",
   "Duplicate": "复制一份",
   "Text": "文字",
+  "Mixed": "混合",
+  "{1} elements": "{1} 个元素",
   "Type on the screen": "在画面上输入",
   "Style": "样式",
   "Tap an element on the screen to select it. Tap it again to type in it.": "点按画面上的元素即可选中，再点一次可直接输入。",

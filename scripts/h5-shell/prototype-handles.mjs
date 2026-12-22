@@ -145,7 +145,8 @@ export function gapsBetween(a, b) {
 }
 
 // What a key does with the selected element, or null. `free`: it lies at a point of its container. { op: 'move', delta } | { op: 'nudge', dx, dy } |
-// { op: 'size', dw, dh } | { op: 'select', to: 'child' | 'parent' | 'next' | 'previous' } | { op: 'duplicate' }.
+// { op: 'size', dw, dh } | { op: 'select', to: 'child' | 'parent' | 'next' | 'previous' } | { op: 'duplicate' | 'all' | 'copy' | 'cut' | 'paste' }.
+const COMMANDS = { d: 'duplicate', a: 'all', c: 'copy', x: 'cut', v: 'paste' };
 const ARROWS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 export function keyAction({ key, shiftKey = false, metaKey = false, ctrlKey = false, altKey = false } = {}, free = false) {
   if (altKey) return null;
@@ -157,7 +158,7 @@ export function keyAction({ key, shiftKey = false, metaKey = false, ctrlKey = fa
     if (free) return { op: 'nudge', dx: x * step, dy: y * step };
     return { op: 'move', delta: x + y };
   }
-  if (mod) return key.toLowerCase() === 'd' && !shiftKey ? { op: 'duplicate' } : null;
+  if (mod) return !shiftKey && Object.hasOwn(COMMANDS, key.toLowerCase()) ? { op: COMMANDS[key.toLowerCase()] } : null;
   if (key === 'Enter') return { op: 'select', to: shiftKey ? 'parent' : 'child' };
   if (key === 'Tab') return { op: 'select', to: shiftKey ? 'previous' : 'next' };
   return null;
@@ -172,18 +173,41 @@ function rectOf(list) {
 const rectsOf = list => (Array.isArray(list) ? list.slice(0, SNAP_LIMIT).map(rectOf).filter(Boolean) : []);
 const eidOf = value => (Number.isSafeInteger(value) && value >= 0 ? value : null);
 const number = value => (finite(value) ? bounded(value) : 0);
+// A selected or marked element as the screen reports it: [eid, left, top, width, height, ex, ey, inline, styleLeft, styleTop].
+function itemsOf(list) {
+  if (!Array.isArray(list)) return [];
+  return list.slice(0, SNAP_LIMIT).flatMap(item => {
+    const rect = Array.isArray(item) ? rectOf(item.slice(1, 5)) : null;
+    if (!rect || !eidOf(item[0])) return [];
+    return [{ eid: item[0], rect, extra: { width: Math.max(0, number(item[5])), height: Math.max(0, number(item[6])) }, inline: item[7] === 1, left: number(item[8]), top: number(item[9]) }];
+  });
+}
+// The rectangle around several, or null.
+export function unionOf(rects) {
+  if (!rects.length) return null;
+  const x = Math.min(...rects.map(rect => rect.x));
+  const y = Math.min(...rects.map(rect => rect.y));
+  return { x, y, width: Math.max(...rects.map(rect => rect.x + rect.width)) - x, height: Math.max(...rects.map(rect => rect.y + rect.height)) - y };
+}
+// The rectangle between two points.
+export const spanOf = (a, b) => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(a.x - b.x), height: Math.abs(a.y - b.y) });
 export function readHandleMessage(data) {
   if (!data || typeof data.type !== 'string') return null;
   const eid = eidOf(data.eid);
   if (data.type === 'tagent-proto-canvas-nav') {
     return typeof data.key === 'string' && data.key.length <= 16 ? { kind: 'nav', key: data.key, shiftKey: data.shift === true, metaKey: data.mod === true } : null;
   }
+  if (data.type === 'tagent-proto-canvas-picked') return { kind: 'picked', items: itemsOf(data.items), end: data.end === true };
+  if (data.type === 'tagent-proto-canvas-marquee') {
+    if (!['move', 'end', 'cancel'].includes(data.phase)) return null;
+    return { kind: 'marquee', phase: data.phase, rect: rectOf(data.rect), items: itemsOf(data.items), shift: data.shift === true };
+  }
   if (eid === null) return null;
   if (data.type === 'tagent-proto-canvas-box') {
     const rect = rectOf(data.rect);
     const parent = rectOf(data.parent);
     if (!rect) return null;
-    return { kind: 'box', eid, rect, parent: parent || rect, extra: { width: Math.max(0, number(data.ex)), height: Math.max(0, number(data.ey)) }, inline: data.inline === true, left: number(data.left), top: number(data.top) };
+    return { kind: 'box', eid, rect, parent: parent || rect, extra: { width: Math.max(0, number(data.ex)), height: Math.max(0, number(data.ey)) }, inline: data.inline === true, left: number(data.left), top: number(data.top), items: itemsOf(data.items) };
   }
   if (data.type === 'tagent-proto-canvas-snap') return { kind: 'snap', eid, rects: [...rectsOf(data.rects), ...rectsOf([data.parent])] };
   if (data.type === 'tagent-proto-canvas-hover') return { kind: 'hover', eid, rect: rectOf(data.rect), alt: data.alt === true };

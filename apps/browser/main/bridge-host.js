@@ -7,10 +7,12 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { call } = require('./bridge-page');
+const { createCdpHost } = require('./cdp-tabs');
 const { createBridge } = require('./bridge');
 const { createBookmarkSync } = require('./bookmark-sync'); // item E.2
 const { createCommands, loadShared, METHODS, WIRE_FEATURES } = require('./bridge-commands');
 const { createTokenStore, resolveDataHome, readDataHomePreference, PairingError } = require('./pairing');
+const { createGateScreens, createInputMarks } = require('./overlay'); // item 2.5
 
 const SCRIPT_WORLD = 997; // the isolated world of the bridge's page scripts (the extension host uses others)
 const LOAD_WAIT_MS = 15_000;
@@ -25,7 +27,7 @@ const BUTTONS = new Set(['left', 'right', 'middle']);
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 // The host of bridge-commands.js over the windows of window.js. `browser` is the window manager (createBrowser).
-function createTabHost({ browser, wait: pause = wait }) {
+function createTabHost({ browser, wait: pause = wait, showNative = true, marks = createInputMarks() }) {
   const shellOf = id => browser.allShells().find(shell => shell.tabs.has(id)) || null;
   const describe = (shell, tab, activeId) => ({ id: tab.id, windowId: shell.id, url: tab.url, title: tab.title, active: tab.id === activeId });
   const contentsOf = id => { const shell = shellOf(id); return shell ? shell.tabs.contentsFor(id) : null; };
@@ -48,6 +50,30 @@ function createTabHost({ browser, wait: pause = wait }) {
     if (shell && shell.tabs.list().activeId !== id) { shell.tabs.activate(id); await pause(80); }
   }
 
+  // The agent's input events (the gate's guard on a covered tab lets them through: marks).
+  function sendMouse(contents, event) {
+    const zoom = contents.getZoomFactor ? contents.getZoomFactor() : 1;
+    const x = Math.round(event.x * zoom);
+    const y = Math.round(event.y * zoom);
+    const modifiers = (event.modifiers || []).map(name => MODIFIER_NAMES[name]).filter(Boolean);
+    if (event.type === 'move') { contents.sendInputEvent({ type: 'mouseMove', x, y, modifiers }); return; }
+    if (event.type === 'wheel') { contents.sendInputEvent({ type: 'mouseWheel', x, y, deltaX: -event.dx, deltaY: -event.dy, modifiers }); return; }
+    const button = BUTTONS.has(event.button) ? event.button : 'left';
+    contents.sendInputEvent({ type: 'mouseMove', x, y, modifiers });
+    for (let n = 1; n <= (event.count || 1); n += 1) {
+      contents.sendInputEvent({ type: 'mouseDown', x, y, button, clickCount: n, modifiers });
+      contents.sendInputEvent({ type: 'mouseUp', x, y, button, clickCount: n, modifiers });
+    }
+  }
+  async function sendKeys(contents, { text, key, modifiers = [] }) {
+    if (typeof text === 'string') { await contents.insertText(text); return; }
+    const names = modifiers.map(name => MODIFIER_NAMES[name]).filter(Boolean);
+    const keyCode = KEY_NAMES[key] || key;
+    contents.sendInputEvent({ type: 'keyDown', keyCode, modifiers: names });
+    if (key.length === 1 && !names.includes('control') && !names.includes('meta')) contents.sendInputEvent({ type: 'char', keyCode: key, modifiers: names });
+    contents.sendInputEvent({ type: 'keyUp', keyCode, modifiers: names });
+  }
+
   const host = {
     tabs() {
       const out = [];
@@ -61,12 +87,29 @@ function createTabHost({ browser, wait: pause = wait }) {
       const tab = tabs.find(item => item.id === id);
       return tab ? describe(shell, tab, activeId) : null;
     },
-    async open(url, { active = false } = {}) {
-      let shell = browser.frontWindow();
-      if (!shell) shell = browser.openWindow({});
-      const tab = shell.tabs.create(url, { activate: active });
+    contents: id => need(id),
+    tabIdOf(contents) {
+      for (const shell of browser.allShells()) { const tab = shell.tabs.tabOf(contents); if (tab) return tab.id; }
+      return null;
+    },
+    async open(url, { active = false, window: place = null } = {}) {
+      let shell = null;
+      let tab = null;
+      if (place) {
+        // `window` front or back: a window of its own, focused or behind the person's (a recording may ask for one).
+        // A blank first tab comes as a restored one: `startUrl: 'about:blank'` is not an address a tab is created for.
+        const first = url === 'about:blank' ? { restore: { tabs: [{ url, title: '' }], activeIndex: 0 } } : { startUrl: url };
+        shell = browser.openWindow({ ...first, inactive: place === 'back' });
+        await new Promise(resolve => shell.win.webContents.once('did-finish-load', resolve));
+        [tab] = shell.tabs.list().tabs;
+      } else {
+        shell = browser.frontWindow() || browser.openWindow({});
+        tab = shell.tabs.create(url, { activate: active });
+      }
       if (!tab) throw Object.assign(new Error('This address cannot be opened in a tab'), { code: 'TAB_NOT_SCRIPTABLE' });
       const contents = shell.tabs.contentsFor(tab.id);
+      // A blank tab has no document until it loads one; a recording needs it before the page loads.
+      if (contents && url === 'about:blank') await contents.loadURL('about:blank').catch(() => {});
       if (contents) await loaded(contents);
       return host.tab(tab.id) || { id: tab.id, windowId: shell.id, url, title: '', active };
     },
@@ -104,28 +147,12 @@ function createTabHost({ browser, wait: pause = wait }) {
     async mouse(id, event) {
       const contents = need(id);
       await show(id);
-      const zoom = contents.getZoomFactor ? contents.getZoomFactor() : 1;
-      const x = Math.round(event.x * zoom);
-      const y = Math.round(event.y * zoom);
-      const modifiers = (event.modifiers || []).map(name => MODIFIER_NAMES[name]).filter(Boolean);
-      if (event.type === 'move') { contents.sendInputEvent({ type: 'mouseMove', x, y, modifiers }); return; }
-      if (event.type === 'wheel') { contents.sendInputEvent({ type: 'mouseWheel', x, y, deltaX: -event.dx, deltaY: -event.dy, modifiers }); return; }
-      const button = BUTTONS.has(event.button) ? event.button : 'left';
-      contents.sendInputEvent({ type: 'mouseMove', x, y, modifiers });
-      for (let n = 1; n <= (event.count || 1); n += 1) {
-        contents.sendInputEvent({ type: 'mouseDown', x, y, button, clickCount: n, modifiers });
-        contents.sendInputEvent({ type: 'mouseUp', x, y, button, clickCount: n, modifiers });
-      }
+      await marks.during(contents, () => sendMouse(contents, event));
     },
-    async keys(id, { text, key, modifiers = [] }) {
+    async keys(id, input) {
       const contents = need(id);
       await show(id);
-      if (typeof text === 'string') { await contents.insertText(text); return; }
-      const names = modifiers.map(name => MODIFIER_NAMES[name]).filter(Boolean);
-      const keyCode = KEY_NAMES[key] || key;
-      contents.sendInputEvent({ type: 'keyDown', keyCode, modifiers: names });
-      if (key.length === 1 && !names.includes('control') && !names.includes('meta')) contents.sendInputEvent({ type: 'char', keyCode: key, modifiers: names });
-      contents.sendInputEvent({ type: 'keyUp', keyCode, modifiers: names });
+      await marks.during(contents, () => sendKeys(contents, input));
     },
     reveal(origin) {
       const found = host.tabs().filter(tab => { try { return new URL(tab.url).origin === origin; } catch { return false; } });
@@ -137,13 +164,16 @@ function createTabHost({ browser, wait: pause = wait }) {
       return { focused: true, tab_id: chosen.id };
     },
   };
+  Object.assign(host, createCdpHost({ need, show, showNative }));
+  const sendCdp = host.send;
+  host.send = (id, method, params, options) => (String(method).startsWith('Input.') ? marks.during(need(id), () => sendCdp(id, method, params, options)) : sendCdp(id, method, params, options));
   return host;
 }
 
 // createBridgeHost({ electron, browser, userData, headless, env })
 //   Returns { start, stop, state, openPairing, menuHandlers }. The bridge stays off in a test run (TAGENT_BROWSER_USER_DATA is set, or --self-test)
 //   unless TAGENT_BROWSER_BRIDGE=1, so a test never reads the pairing file of the person's own T-Agent.
-function createBridgeHost({ electron, browser, userData, headless = false, env = process.env, version = null, execFile = null, bookmarks = null }) {
+function createBridgeHost({ electron, browser, userData, headless = false, env = process.env, version = null, execFile = null, session = null, bookmarks = null }) {
   const { app, BrowserWindow, ipcMain } = electron;
   const enabled = env.TAGENT_BROWSER_BRIDGE === '1' || (env.TAGENT_BROWSER_BRIDGE !== '0' && !env.TAGENT_BROWSER_USER_DATA && !process.argv.includes('--self-test'));
   let preference = null;
@@ -152,7 +182,8 @@ function createBridgeHost({ electron, browser, userData, headless = false, env =
     preference = readDataHomePreference(run);
   }
   const dataHome = () => resolveDataHome({ env, preference });
-  const tabHost = createTabHost({ browser });
+  const marks = createInputMarks();
+  const tabHost = createTabHost({ browser, showNative: !headless, marks });
 
   // The indicator: a tab is marked while a command works in it and a few seconds after.
   const lingering = new Map();
@@ -170,6 +201,15 @@ function createBridgeHost({ electron, browser, userData, headless = false, env =
   let bridge = null;
   let pairingWindow = null;
   let ready = null;
+  // Item 2.5: the banner, the panel, the overlay and the questions.
+  const screens = createGateScreens({
+    electron, browser, marks, control: () => commands?.control || null,
+    request: (method, params) => (bridge ? bridge.request(method, params) : Promise.reject(new Error('Not connected to T-Agent'))),
+  });
+  browser.onTabEvent((name, payload) => {
+    if (name === 'closed' && !payload.moved) commands?.forget(payload.id);
+    screens.refresh();
+  });
 
   const publicState = () => {
     const state = bridge ? bridge.state() : { status: 'off', paired: false, serverName: '', error: '' };
@@ -185,7 +225,9 @@ function createBridgeHost({ electron, browser, userData, headless = false, env =
   function start() {
     if (!enabled || bridge) return;
     ready = loadShared().then(shared => {
-      commands = createCommands({ host: tabHost, shared, onActivity });
+      commands = createCommands({ host: tabHost, shared, onActivity, onChange: screens.refresh, emit: (event, data) => { if (bridge) bridge.sendEvent(event, data); } });
+      // Item 2.4: downloads of agent sessions. data-host.js registered its own listener first, so the file's place is set.
+      if (session) session.on('will-download', (_event, item, contents) => { commands.downloadStarted(item, contents); });
     });
     bridge = createBridge({
       fs,
@@ -197,8 +239,12 @@ function createBridgeHost({ electron, browser, userData, headless = false, env =
       name: 'T-Agent Browser',
       version: version || app.getVersion(),
       userAgent: `T-Agent Browser/${version || app.getVersion()} Electron/${process.versions.electron}`,
-      onState: state => { if (state.status !== 'online') unmarkAll(); else if (sync) sync.changed(); tellWindow(); },
-      onWelcome: welcome => { if (commands) commands.setWelcome(welcome); else ready.then(() => commands.setWelcome(welcome)); },
+      onState: state => { if (state.status !== 'online') unmarkAll(); else if (sync) sync.changed(); tellWindow(); screens.refresh(); },
+      getHandovers: () => commands?.control.handovers() || [],
+      onApprovalAnswer: message => { void commands?.control.remoteAnswer(message).catch(() => {}); },
+      onRulesChanged: () => commands?.control.rulesChanged(),
+      onDisconnect: () => commands?.control.disconnected(),
+      onWelcome: welcome => { if (commands) commands.setWelcome(welcome); else ready.then(() => commands.setWelcome(welcome)); screens.refresh(); },
     });
     bridge.start();
     if (sync) sync.start();

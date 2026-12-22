@@ -74,7 +74,13 @@ module.exports = {
     // Item 2.2: the real app paired with a real T-Agent bridge server, driven over the wire (tabs, snapshot, click, type, picture, the indicator).
     {
       file: 'test/browser-app-bridge-electron.test.js',
-      inputs: ['apps/browser/**', 'lib/browser-shared/**', 'services/browser-bridge.js'],
+      inputs: ['apps/browser/**', 'lib/browser-shared/**', 'extensions/chrome/page.js', 'services/browser-bridge.js'],
+      toolchain: ['apps/browser/node_modules/.bin/electron', '--version'], env: ['TA_SKIP_ELECTRON_BROWSER'],
+    },
+    // Item 2.5: the gate's screens in the real app: the cover over a session's tab, an approval round trip over the wire, take over.
+    {
+      file: 'test/browser-app-gate-electron.test.js',
+      inputs: ['apps/browser/**', 'lib/browser-shared/**', 'extensions/chrome/page.js', 'services/browser-bridge.js'],
       toolchain: ['apps/browser/node_modules/.bin/electron', '--version'], env: ['TA_SKIP_ELECTRON_BROWSER'],
     },
     // Item 1.7: the packaging of T-Agent Browser.app (scripts/build-browser-app.js, its certificate helper and icon). Everywhere the injected-tools cases
@@ -160,7 +166,7 @@ module.exports = {
     },
     {
       name: 'prototypes',
-      sources: [H + 'Prototype*.jsx', H + 'prototypes-model.mjs', H + 'prototype-swipe.mjs', H + 'prototype-icons.mjs', H + 'prototype-words.mjs', H + 'screen-prototypes.jsx', 'lib/prototype-doc.js', 'lib/prototype-diff.js', 'services/prototype*.js', 'routes/prototype.js',
+      sources: [H + 'Prototype*.jsx', H + 'prototypes-model.mjs', H + 'prototype-swipe.mjs', H + 'prototype-icons.mjs', H + 'prototype-words.mjs', H + 'prototype-edit-model.mjs', H + 'screen-prototypes.jsx', 'lib/prototype-doc.js', 'lib/prototype-diff.js', 'lib/prototype-edit.js', 'services/prototype*.js', 'routes/prototype.js',
         'routes/tcli-prototype.js', 'scripts/tcli-proto.js'],
       tests: ['scripts/test-h5-prototypes-browser.cjs', 'scripts/test-h5-prototype-versions-browser.cjs', 'scripts/test-h5-prototype-swipe-browser.cjs'],
     },

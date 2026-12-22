@@ -96,7 +96,7 @@ test('T-Agent Browser skeleton: tabs, navigation, window.open policy, process mo
     });
 
     await t.test('the UI window exposes only its own groups of window.tagentBrowser, with no Node', async () => {
-      assert.deepEqual((await ui.evaluate(() => Object.keys(window.tagentBrowser))).sort(), ['bookmarks', 'chrome', 'data', 'downloads', 'extensions', 'history', 'page', 'tabs']);
+      assert.deepEqual((await ui.evaluate(() => Object.keys(window.tagentBrowser))).sort(), ['bookmarks', 'chrome', 'data', 'downloads', 'extensions', 'gate', 'history', 'importChrome', 'page', 'tabs']);
       assert.deepEqual(await ui.evaluate(() => Object.keys(window.tagentBrowser.extensions).sort()),
         ['actionClick', 'actions', 'installFile', 'loadUnpacked', 'on', 'openManager', 'remove', 'setEnabled', 'setSupport', 'state']);
       assert.deepEqual(await ui.evaluate(() => Object.keys(window.tagentBrowser.page).sort()), ['find', 'on', 'resetZoom', 'stopFind', 'zoom']);
@@ -705,7 +705,7 @@ test('Extension support (item E.1): the test extension runs in the real tab and 
     const list = () => ui.evaluate(() => window.tagentBrowser.tabs.list());
     const ext = () => ui.evaluate(() => window.tagentBrowser.extensions.state());
     // The UI windows (our own pages) and their BrowserWindow ids; chrome.windows ids are these.
-    const uiWindows = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter(w => w.webContents.getURL().endsWith('ui/dist/index.html')).map(w => w.id).sort((a, b) => a - b));
+    const uiWindows = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter(w => !w.isDestroyed() && !w.webContents.isDestroyed() && w.webContents.getURL().endsWith('ui/dist/index.html')).map(w => w.id).sort((a, b) => a - b));
     const popupContents = code => app.evaluate(async ({ webContents }, source) => {
       const found = webContents.getAllWebContents().find(c => c.getURL().includes('/popup.html') && !c.isDestroyed());
       return found ? found.executeJavaScript(source) : '__no_popup__';

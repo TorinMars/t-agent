@@ -1,15 +1,18 @@
-import { useEffect, useReducer, useState } from 'react';
+import { useCallback, useEffect, useReducer, useState } from 'react';
 import Box from '@mui/material/Box';
 import GlobalStyles from '@mui/material/GlobalStyles';
 import { EMPTY, reduce, activeTab, zoomIsShown } from './model.mjs';
 import { TabStrip } from './TabStrip.jsx';
 import { Toolbar } from './Toolbar.jsx';
 import { BookmarksBar } from './BookmarksBar.jsx';
+import { SessionBanner } from './SessionBanner.jsx';
+import { SessionPanel } from './SessionPanel.jsx';
 
 // The height of each band in px; main/window.js (TOP_INSET, BOOKMARKS_BAR_HEIGHT) reserves exactly this much for the UI.
 export const STRIP_HEIGHT = 40;
 export const TOOLBAR_HEIGHT = 40;
 export const BOOKMARKS_HEIGHT = 32;
+export const BANNER_HEIGHT = 48; // main/overlay.js
 
 const EVENTS = ['created', 'closed', 'activated', 'title', 'url', 'loading', 'favicon', 'moved', 'agent'];
 
@@ -19,6 +22,19 @@ export function App({ api }) {
   const [zoom, setZoom] = useState(100);
   const tab = activeTab(state);
   const activeUrl = tab ? tab.url : '';
+  const [gate, setGate] = useState(null); // item 2.5: { view, panelOpen } of the tab in front
+
+  useEffect(() => {
+    if (!api.gate) return undefined;
+    const stop = api.gate.on(setGate);
+    api.gate.state().then(setGate).catch(() => {});
+    return stop;
+  }, [api, state.activeId]);
+  const view = gate?.view && gate.view.tabId === state.activeId ? gate.view : null;
+  const ask = useCallback((name, args = {}) => api.gate.action(name, { tabId: state.activeId, ...args }), [api, state.activeId]);
+  const panel = open => ask('panel', { open });
+  const banner = view?.controlled ? BANNER_HEIGHT : 0;
+  const top = STRIP_HEIGHT + TOOLBAR_HEIGHT + (bookmarksBar ? BOOKMARKS_HEIGHT : 0);
 
   useEffect(() => {
     const stops = EVENTS.map(name => api.tabs.on(name, payload => dispatch({ name, payload })));
@@ -53,8 +69,10 @@ export function App({ api }) {
     <Box sx={{ userSelect: 'none', cursor: 'default', color: 'text.primary', typography: 'body2', fontSize: 13 }}>
       <GlobalStyles styles={{ 'html, body': { margin: 0, overflow: 'hidden', background: '#121212' }, 'input': { userSelect: 'text' } }} />
       <TabStrip api={api} state={state} height={STRIP_HEIGHT} />
-      <Toolbar api={api} state={state} tab={tab} zoom={zoom} zoomShown={zoomIsShown(zoom)} height={TOOLBAR_HEIGHT} />
+      <Toolbar api={api} state={state} tab={tab} zoom={zoom} zoomShown={zoomIsShown(zoom)} height={TOOLBAR_HEIGHT} panelOpen={Boolean(gate?.panelOpen)} onPanel={api.gate ? () => panel(!gate?.panelOpen) : null} />
       {bookmarksBar && <BookmarksBar api={api} activeId={state.activeId} height={BOOKMARKS_HEIGHT} />}
+      {api.gate && banner > 0 && <SessionBanner view={view} height={banner} act={ask} onPanel={() => panel(!gate?.panelOpen)} />}
+      {api.gate && <SessionPanel open={Boolean(gate?.panelOpen)} view={view} top={top + banner} act={ask} ask={ask} onClose={() => panel(false)} />}
     </Box>
   );
 }

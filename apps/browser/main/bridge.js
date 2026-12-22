@@ -24,6 +24,8 @@ const STATES = Object.freeze(['not-paired', 'no-engine', 'connecting', 'online',
 function createBridge({
   WebSocketImpl = globalThis.WebSocket, fs, fetchImpl = globalThis.fetch, dataHome, tokenStore, dispatch,
   methods = [], features = [], name = 'T-Agent Browser', version = null, userAgent = null, onState = () => {}, onWelcome = () => {},
+  // Item 2.5: the handovers to tell the engine in the hello, `approval.answer`, `rules.changed`, and the end of a connection.
+  getHandovers = () => [], onApprovalAnswer = () => {}, onRulesChanged = () => {}, onDisconnect = () => {},
   timers = { setTimeout, clearTimeout, setInterval, clearInterval }, random = Math.random, now = Date.now, log = () => {},
 }) {
   let state = { status: 'not-paired', paired: false, serverName: '', browserId: '', engineUrl: '', error: '', since: now() };
@@ -38,6 +40,13 @@ function createBridge({
   let stopped = true;
   let pairing_ = null; // the pairing in progress, so two triggers (the file watch and a typed code) do not trade at once
   const welcome = { features: [], engine: null };
+  const requests = new Map(); // `req` id -> { resolve, reject, timer }
+  let requestSeq = 0;
+
+  const failRequests = () => {
+    for (const entry of requests.values()) { timers.clearTimeout(entry.timer); entry.reject(Object.assign(new Error('The connection to T-Agent closed'), { code: 'TIMEOUT' })); }
+    requests.clear();
+  };
 
   function setState(patch) {
     state = { ...state, ...patch, since: patch.status && patch.status !== state.status ? now() : state.since };
@@ -82,7 +91,8 @@ function createBridge({
     ws.onopen = () => {
       if (mine !== generation) return;
       lastMessageAt = now();
-      send({ type: 'hello', token, version, protocol: PROTOCOL, browser: { name, user_agent: userAgent }, methods, features });
+      const handovers = getHandovers();
+      send({ type: 'hello', token, version, protocol: PROTOCOL, browser: { name, user_agent: userAgent }, methods, features, ...(handovers.length ? { handovers } : {}) });
       clearConnectionTimers();
       pingTimer = timers.setInterval(() => {
         if (mine !== generation) return;
@@ -97,6 +107,8 @@ function createBridge({
       if (mine !== generation) return;
       socket = null;
       clearConnectionTimers();
+      failRequests();
+      onDisconnect();
       onClosed(event && Number.isInteger(event.code) ? event.code : 1006);
     };
   }
@@ -129,18 +141,45 @@ function createBridge({
       setState({ status: 'online', error: '', serverName: String(message.server_name || state.serverName || ''), browserId: String(message.browser_id || state.browserId || '') });
       try { onWelcome({ features: [...welcome.features], engine: welcome.engine, ownOrigins: Array.isArray(message.own_origins) ? message.own_origins : [] }); } catch { /* ignored */ }
     } else if (message.type === 'cmd') void runCommand(message);
-    // pong, reload, approval.answer, rules.changed and res: nothing to do in item 2.2 (approvals and rules come with item 2.5).
+    else if (message.type === 'approval.answer') onApprovalAnswer({ id: message.id, answer: message.answer });
+    else if (message.type === 'rules.changed') onRulesChanged();
+    else if (message.type === 'res') {
+      const entry = requests.get(message.id);
+      if (!entry) return;
+      requests.delete(message.id);
+      timers.clearTimeout(entry.timer);
+      if (message.ok) entry.resolve(message.result || {});
+      else entry.reject(Object.assign(new Error(message.error?.message || 'The server refused the request'), { code: message.error?.code || 'INTERNAL' }));
+    }
+    // pong and reload: nothing to do.
   }
 
   async function runCommand(message) {
     const id = message.id;
     if (typeof id !== 'string' || typeof message.method !== 'string') return;
     const limit = Math.max(1, Math.min(Number.isFinite(message.timeout_ms) ? message.timeout_ms : 30_000, MAX_COMMAND_MS));
+    // The command's own timer: a question to the person pauses it, an allowed answer starts it again with its full value.
     let timer;
+    let expire;
+    const expirers = [];
+    const expired = new Promise((_, reject) => { expire = reject; });
+    const unhold = () => {
+      timers.clearTimeout(timer);
+      timer = timers.setTimeout(() => {
+        const error = Object.assign(new Error('The command took too long'), { code: 'TIMEOUT' });
+        for (const each of expirers) each(error);
+        expire(error);
+      }, limit);
+    };
+    const hold = () => timers.clearTimeout(timer);
     try {
+      unhold();
       const result = await Promise.race([
-        Promise.resolve().then(() => dispatch({ id, method: message.method, params: message.params && typeof message.params === 'object' ? message.params : {}, session: message.session && typeof message.session === 'object' ? message.session : null, timeoutMs: limit })),
-        new Promise((_, reject) => { timer = timers.setTimeout(() => reject(Object.assign(new Error('The command took too long'), { code: 'TIMEOUT' })), limit); }),
+        Promise.resolve().then(() => dispatch({
+          id, method: message.method, params: message.params && typeof message.params === 'object' ? message.params : {}, session: message.session && typeof message.session === 'object' ? message.session : null,
+          timeoutMs: limit, cmdId: id, rules: message.rules, hold, unhold, onExpire: fn => expirers.push(fn),
+        })),
+        expired,
       ]);
       send({ type: 'result', id, ok: true, result: result === undefined ? {} : result });
     } catch (error) {
@@ -154,6 +193,7 @@ function createBridge({
     clearConnectionTimers();
     const old = socket;
     socket = null;
+    if (old) { failRequests(); onDisconnect(); }
     if (old) { try { old.close(1000, 'bye'); } catch { /* closing */ } }
   }
 
@@ -238,6 +278,16 @@ function createBridge({
     },
     // Tells the engine something happened (an `event` of the wire); false while not connected.
     sendEvent: (event, data) => send({ type: 'event', event, data }),
+    // A `req` of the wire (sessions.list, session.interrupt); needs `ext.req` in the welcome.
+    request(method, params = {}) {
+      return new Promise((resolve, reject) => {
+        if (!welcome.features.includes('ext.req') || !socket || socket.readyState !== 1) { reject(Object.assign(new Error('T-Agent does not answer requests from the browser now'), { code: 'UNSUPPORTED' })); return; }
+        const id = `q_${++requestSeq}`;
+        const timer = timers.setTimeout(() => { requests.delete(id); reject(Object.assign(new Error('The server did not answer in time'), { code: 'TIMEOUT' })); }, 10_000);
+        requests.set(id, { resolve, reject, timer });
+        send({ type: 'req', id, method, params });
+      });
+    },
     state: () => ({ ...state }),
     welcome: () => ({ features: [...welcome.features], engine: welcome.engine }),
     isOnline: () => state.status === 'online',

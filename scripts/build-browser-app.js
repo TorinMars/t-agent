@@ -72,6 +72,9 @@ function copySharedHook(root) {
   return async ({ buildPath }) => {
     const from = path.join(root, 'lib', 'browser-shared');
     if (fs.existsSync(from)) fs.cpSync(from, path.join(buildPath, 'shared'), { recursive: true });
+    // Item 2.4: recordings run the extension's page recorder (main/recording.js looks for this copy first).
+    const recorder = path.join(root, 'extensions', 'chrome', 'page.js');
+    if (fs.existsSync(recorder)) fs.cpSync(recorder, path.join(buildPath, 'shared', 'recorder-page.js'));
   };
 }
 

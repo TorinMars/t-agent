@@ -15,7 +15,8 @@ const {
   validateGithubVersionUrl,
   validateVersionManifest,
 } = require('../lib/version-utils');
-const { copyRelease, stageGithubArchive } = require('./archive-updater');
+const { copyRelease, stageArchive, stageGithubArchive } = require('./archive-updater');
+const { createUpdateSource } = require('./update-source');
 const { prepareWorkspace, trackedChanges, dirtyError } = require('../lib/git-update-workspace');
 const { createUpdateWhenIdle, RESTART_REQUIRED, DEFAULT_QUIET_MS } = require('./update-when-idle');
 const { detectSupervisor } = require('../lib/update-supervisor');
@@ -57,6 +58,9 @@ function defaultState() {
     manifest_etag: null,
     manifest_last_modified: null,
     remote_manifest: null,
+    source: null, // where the last check looked: 'main' or 'github' (services/update-source.js)
+    source_engine: null, // the main engine's name
+    source_note: null, // why GitHub: CHOSEN, NO_MAIN, SELF, MAIN_CANNOT_SERVE
     stage: null,
     message: null,
     restart_pending: false,
@@ -88,6 +92,9 @@ function readPersistedState() {
 }
 
 let state = readPersistedState();
+const updateSource = createUpdateSource({ db });
+// The source of the last check, for the apply that follows it: { from, commit }.
+let checkedSource = null;
 let checkPromise = null;
 let applyPromise = null;
 // A restart for code already on disk is being prepared (npm ci, node-pty): it holds the update lock like applyPromise.
@@ -219,12 +226,28 @@ async function runCheck({ force = false, quiet = false } = {}) {
   const git = quiet ? quietGit : execGit;
   const local = readLocalManifest();
   const gitInstall = installationType() === 'git';
-  const url = gitInstall ? null : configuredVersionUrl();
-  saveState({ status: 'checking', stage: gitInstall ? 'fetching' : 'checking_version', error: null, error_cause: null, error_details: null, local_version: local.app_version, message: null });
+  const from = await updateSource.resolve();
+  const fromMain = from.source === 'main';
+  const url = gitInstall || fromMain ? null : configuredVersionUrl();
+  saveState({ status: 'checking', stage: gitInstall ? 'fetching' : 'checking_version', error: null, error_cause: null, error_details: null, local_version: local.app_version, message: null,
+    source: from.source, source_engine: from.engine ? from.engine.name : null, source_note: from.note });
+  if (from.error) throw new Error(from.error);
+  checkedSource = { from, commit: null };
   let result;
   let restartRequired = true;
   let pending = { pending: false, target: null };
-  if (gitInstall) {
+  if (fromMain) {
+    const offered = await updateSource.version(from);
+    result = { manifest: offered.manifest };
+    // Only a newer version is fetched: a main engine that has not updated yet offers nothing.
+    const newer = compareSemver(offered.manifest.app_version, local.app_version) > 0;
+    if (gitInstall) {
+      if (newer) checkedSource.commit = await updateSource.fetchCommit(git, from, offered, { remote: config.gitRemote, branch: config.gitBranch });
+      restartRequired = await requiresRestart(git, runningCommit, checkedSource.commit || 'HEAD');
+      try { pending = await pendingRestart(git); }
+      catch (error) { logUpdate('checking', `Cannot tell whether a restart is needed: ${error.message}`); }
+    } else pending = await pendingRestart(git);
+  } else if (gitInstall) {
     await withDeadline(
       git(['fetch', config.gitRemote, `refs/heads/${config.gitBranch}:refs/remotes/${config.gitRemote}/${config.gitBranch}`], FETCH_TIMEOUT_MS, { env: CHECK_FETCH_ENV }),
       FETCH_TIMEOUT_MS + FETCH_GRACE_MS,
@@ -262,15 +285,15 @@ async function runCheck({ force = false, quiet = false } = {}) {
     restart_target: status === 'restart_pending' ? pending.target : null,
     running_version: runningVersion,
     remote_manifest: remote,
-    manifest_etag: gitInstall ? null : result.etag || state.manifest_etag,
-    manifest_last_modified: gitInstall ? null : result.lastModified || state.manifest_last_modified,
+    manifest_etag: gitInstall || fromMain ? null : result.etag || state.manifest_etag,
+    manifest_last_modified: gitInstall || fromMain ? null : result.lastModified || state.manifest_last_modified,
     last_checked_at: new Date().toISOString(),
     last_check_failed_at: null,
     last_good_status: status,
     error: null,
     error_cause: null,
     error_details: null,
-    version_url: url || `${config.gitRemote}/${config.gitBranch}:VERSION.json`,
+    version_url: fromMain ? null : url || `${config.gitRemote}/${config.gitBranch}:VERSION.json`,
     message: status === 'available' ? 'Update available'
       : status === 'restart_pending' ? `Code was updated to ${local.app_version}, but the service is still running ${runningVersion && runningVersion !== local.app_version ? ` the ${runningVersion}` : 'old'} code; restart the service for it to take effect`
         : status === 'current' ? 'Already up to date' : 'Local version is newer',
@@ -415,8 +438,11 @@ async function applyGitUpdate(checked, force = false) {
   if (changes.length && !force) throw dirtyError(changes);
 
   saveState({ status: 'updating', stage: 'fetching', message: 'Fetching Git updates' });
-  await execGit(['fetch', config.gitRemote, `refs/heads/${config.gitBranch}:refs/remotes/${config.gitRemote}/${config.gitBranch}`]);
-  const target = `${config.gitRemote}/${config.gitBranch}`;
+  // From the main engine the check that ran just before has fetched and verified the commit.
+  const fromMain = checked.source === 'main';
+  if (!fromMain) await execGit(['fetch', config.gitRemote, `refs/heads/${config.gitBranch}:refs/remotes/${config.gitRemote}/${config.gitBranch}`]);
+  const target = fromMain ? checkedSource.commit : `${config.gitRemote}/${config.gitBranch}`;
+  if (!target) throw new Error('NO_GIT_CHANGES');
   const remoteVersionText = await execGit(['show', `${target}:VERSION.json`]);
   const targetManifest = validateVersionManifest(JSON.parse(remoteVersionText));
   if (targetManifest.app_version !== checked.remote_version) throw new Error('VERSION_SOURCE_MISMATCH');
@@ -438,11 +464,19 @@ async function applyGitUpdate(checked, force = false) {
 
 async function applyArchiveUpdate(checked) {
   saveState({ status: 'updating', stage: 'downloading', message: 'Downloading the update package', install_type: 'archive' });
-  const staged = await stageGithubArchive({
-    repository: config.updateRepository,
-    ref: config.updateRef,
-    expectedVersion: checked.remote_version,
-  });
+  let staged;
+  if (checked.source === 'main') {
+    const { from } = checkedSource;
+    const offered = await updateSource.version(from, { archive: true });
+    staged = await stageArchive({ expectedVersion: checked.remote_version, fetchTo: file => updateSource.downloadArchive(from, offered, file) });
+  } else {
+    staged = await stageGithubArchive({
+      repository: config.updateRepository,
+      ref: config.updateRef,
+      expectedVersion: checked.remote_version,
+      token: config.githubToken,
+    });
+  }
   try {
     await backupDatabase({ previous_version: checked.local_version, install_type: 'archive' });
     saveState({ status: 'updating', stage: 'copying', message: 'Installing the update files' });
@@ -546,7 +580,7 @@ function publicState() {
     local_version: (localManifest && localManifest.app_version) || state.local_version,
     local_manifest: localManifest,
     boot_id: bootId,
-    version_url: state.version_url || (() => { try { return configuredVersionUrl(); } catch { return null; } })(),
+    version_url: state.source === 'main' ? null : state.version_url || (() => { try { return configuredVersionUrl(); } catch { return null; } })(),
     install_type: installationType(),
     update_repository: config.updateRepository,
     update_ref: config.updateRef,

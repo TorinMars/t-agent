@@ -8,6 +8,7 @@ import { api, t, tfill, Pill } from './common.jsx';
 import { errorLabel as engineErrorLabel } from './engine-errors.mjs';
 import { readLinks } from './service-links-read.mjs';
 import { checkFailureKind, checkFailureText, lastCheckedText, withinLimit } from './update-check-failure.mjs';
+import { mainErrorText } from './update-source-text.mjs';
 
 // "Also update" in the Update dialog (Update.jsx): the connected services (the rows of /api/remote-servers) updated together with this machine.
 // Each is checked when the dialog opens (`POST /api/remote-servers/:id/check-update`, all at once, apart from this machine's check). A service with an
@@ -38,7 +39,8 @@ const failedReason = error => {
   if (OFFLINE.test(code)) return 'Offline';
   return engineErrorLabel(code);
 };
-const statusError = status => `${t(engineErrorLabel(status.error))}${status.error_details ? `: ${status.error_details}` : ''}`;
+const statusError = status => mainErrorText(status.error, status.source_engine, tfill)
+  || `${t(engineErrorLabel(status.error))}${status.error_details ? `: ${status.error_details}` : ''}`;
 const versionOf = status => (status && (status.local_version || (status.local_manifest && status.local_manifest.app_version))) || '';
 
 // The row for the answer of check-update.
@@ -75,6 +77,7 @@ function failedCheckRow(error) {
   const kind = checkFailureKind(code);
   const left = error && error.data && error.data.status;
   if (kind) return checkFailedRow({ current: '', target: '' }, kind, left);
+  if (left && /^UPDATE_MAIN_/.test(code)) return { phase: 'unavailable', reason: statusError(left), checked: false };
   return { phase: 'unavailable', reason: failedReason(error), checked: false };
 }
 

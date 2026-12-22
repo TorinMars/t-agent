@@ -73,8 +73,8 @@
     <string name="settings_check_available">有新版本 %1$s</string>
     <string name="settings_check_downloaded">版本 %1$s 已下载</string>
     <string name="settings_check_engine_older">你的引擎是版本 %1$s，比这个应用旧。请先更新引擎。</string>
-    <string name="settings_check_fetching">引擎正在从 GitHub 获取版本 %1$s。请一分钟后再试。</string>
-    <string name="settings_check_fetching_plain">引擎正在从 GitHub 获取与它版本相同的应用。请一分钟后再试。</string>
+    <string name="settings_check_fetching">引擎正在获取版本 %1$s。请一分钟后再试。</string>
+    <string name="settings_check_fetching_plain">引擎正在获取与它版本相同的应用。请一分钟后再试。</string>
     <string name="settings_check_fetch_error">引擎无法获取应用：%1$s</string>
     <string name="settings_check_unreachable">无法连接引擎</string>
     <string name="settings_check_no_app">引擎还没有可提供的应用</string>
@@ -82,7 +82,7 @@
     <string name="settings_auto_install">自动安装更新</string>
     <string name="settings_auto_install_detail">开启：离开应用一分钟后，新版本会自动安装。关闭：只下载，点“立即安装”时才安装。第一次安装时 Android 会询问。</string>
     <string name="settings_release_page">打开发布页面</string>
-    <string name="settings_release_page_detail">你的引擎版本在 GitHub 上的页面，可以在那里手动下载应用。</string>
+    <string name="settings_release_page_detail">你的引擎版本在 GitHub 上的页面，可以在那里手动下载应用（私有仓库需要登录）。</string>
 
     <!-- Notifications (Notifier.kt, NotificationService.kt) -->
     <string name="notify_channel_needs_you">需要你处理</string>
@@ -734,16 +734,16 @@
 
     <!-- Why the engine could not get the app from GitHub (core/AppUpdate.kt FetchFailure), after "The engine could not get the app:" -->
     <string name="fetch_error_unknown">未知错误</string>
-    <string name="fetch_error_not_released">这个版本在 GitHub 上没有应用</string>
-    <string name="fetch_error_http">GitHub 返回了 %1$s</string>
-    <string name="fetch_error_hash">GitHub 上的文件与校验值不符</string>
-    <string name="fetch_error_size">GitHub 上的文件大小不对</string>
-    <string name="fetch_error_meta">GitHub 上的应用说明无效</string>
-    <string name="fetch_error_untrusted">GitHub 把引擎引向了一个它不信任的地方</string>
-    <string name="fetch_error_timeout">GitHub 响应太慢</string>
+    <string name="fetch_error_not_released">这个版本的发布里没有应用</string>
+    <string name="fetch_error_http">下载返回了 %1$s</string>
+    <string name="fetch_error_hash">下载的文件与校验值不符</string>
+    <string name="fetch_error_size">下载的文件大小不对</string>
+    <string name="fetch_error_meta">下载的应用说明无效</string>
+    <string name="fetch_error_untrusted">下载被引向了引擎不信任的地方</string>
+    <string name="fetch_error_timeout">下载超时</string>
     <string name="fetch_error_write">引擎无法保存文件</string>
     <string name="fetch_error_repository">引擎没有有效的 GitHub 仓库</string>
-    <string name="fetch_error_failed">引擎无法连接 GitHub</string>
+    <string name="fetch_error_failed">引擎无法下载它</string>
 
     <!-- Updates (Updater.kt): the reason when Android gave none -->
     <string name="update_refused">Android 拒绝了这次更新</string>

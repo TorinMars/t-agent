@@ -113,13 +113,24 @@ if (!pairingColumns.includes('principal_id')) {
 // Terminals started as a Claude session remember the agent, its session id and when they were created.
 // backend: the API a Claude terminal runs on (NULL: Anthropic; 'deepseek'; docs/design/claude-backends.md). Added like the columns of this loop, with no schema version.
 // fork_from: the session id a forked Claude terminal was copied from, kept until its own transcript exists ("Fork" in docs/design/agent-backends.md).
+// ui: how a Claude session is shown (NULL: a terminal; 'chat': a Claude chat, which never gets a PTY; docs/design/claude-chat.md), with no schema version.
 // title_custom (1): the person named the terminal (at creation or by a rename), so that name is shown instead of the agent session's name.
 // work_dir (schema 8): the directory the terminal keeps when the task's working directory changes later. Terminals that exist when the column
 // is added get the task's current directory, in the same transaction, so nothing changes for them; a second start finds the column and does nothing.
 const terminalColumns = db.prepare('PRAGMA table_info(task_terminals)').all().map(column => column.name);
-for (const [column, type] of [['agent', 'TEXT'], ['agent_session_id', 'TEXT'], ['agent_started_at', 'INTEGER'], ['title_custom', 'INTEGER'], ['backend', 'TEXT'], ['fork_from', 'TEXT']]) {
+for (const [column, type] of [['agent', 'TEXT'], ['agent_session_id', 'TEXT'], ['agent_started_at', 'INTEGER'], ['title_custom', 'INTEGER'], ['backend', 'TEXT'], ['fork_from', 'TEXT'], ['ui', 'TEXT']]) {
   if (!terminalColumns.includes(column)) db.exec(`ALTER TABLE task_terminals ADD COLUMN ${column} ${type}`);
 }
+// A deleted Claude chat session ("Data model" in docs/design/claude-chat.md), however the row goes (the delete control, a deleted or moved task through the
+// cascade): what was kept for it is removed, and, while its task stays, it is remembered as a chat that is gone, so a message sent to it later is refused
+// instead of opening a Claude terminal in its place.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS claude_chats_gone (task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE, terminal_id TEXT NOT NULL, PRIMARY KEY (task_id, terminal_id));
+  CREATE TRIGGER IF NOT EXISTS claude_chat_row_deleted AFTER DELETE ON task_terminals BEGIN
+    DELETE FROM system_state WHERE key = printf('claude_chat_v1:%d:%s', OLD.task_id, OLD.terminal_id); -- declared in lib/server-state-keys.js
+    INSERT OR IGNORE INTO claude_chats_gone (task_id, terminal_id) SELECT OLD.task_id, OLD.terminal_id WHERE OLD.ui = 'chat' AND EXISTS (SELECT 1 FROM tasks WHERE id = OLD.task_id);
+  END;
+`);
 // Schema 28: a plain terminal keeps its start command. Older terminals start with an empty command.
 if (!terminalColumns.includes('start_command')) {
   db.exec("ALTER TABLE task_terminals ADD COLUMN start_command TEXT NOT NULL DEFAULT ''");

@@ -360,7 +360,7 @@ function createGit({ git = 'git', env = process.env, allowFileUrls = false }) {
 
 // ---------- the service ----------
 // options: dataDir (the data folder), builtInDir (the install's plugins/), notify (services/attention-notify.js: reload, purgePlugin),
-// officialIndexUrl, fetchIndex(url) -> Promise<object>, git ('git'), env (for git), allowFileUrls (tests only: file:// repositories),
+// officialIndexUrl, officialIndexFile (the copy of that index in this install: read instead of the URL while it is there), fetchIndex(url) -> Promise<object>, git ('git'), env (for git), allowFileUrls (tests only: file:// repositories),
 // limits, prepareTtlMs, indexTtlMs, watchLinks (fs.watch on linked folders), watchDebounceMs, now(), log(level, message).
 function createMarket(options = {}) {
   const dataDir = options.dataDir;
@@ -368,7 +368,13 @@ function createMarket(options = {}) {
   const builtInDir = options.builtInDir || store.BUILTIN_DIR;
   const notify = options.notify || null;
   const officialIndexUrl = options.officialIndexUrl || null;
-  const fetchIndex = options.fetchIndex || defaultFetchIndex;
+  const officialIndexFile = options.officialIndexFile || null;
+  const fetchRemote = options.fetchIndex || defaultFetchIndex;
+  // The official index is a file of the repository, so the checkout has it, current after every update, also when the repository is private.
+  const fetchIndex = async url => {
+    if (url === officialIndexUrl && officialIndexFile && fs.existsSync(officialIndexFile)) return JSON.parse(fs.readFileSync(officialIndexFile, 'utf8'));
+    return fetchRemote(url);
+  };
   const allowFileUrls = options.allowFileUrls === true;
   const limits = { ...DEFAULT_LIMITS, ...(options.limits || {}) };
   const prepareTtlMs = options.prepareTtlMs || PREPARE_TTL_MS;

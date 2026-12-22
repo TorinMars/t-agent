@@ -242,7 +242,7 @@ function createTaskMove(options) {
   // The rows the target needs to make the task again (no ids of this engine except terminal ids, which are random).
   function payloadOf(task, folderDirs) {
     const terminalColumns = columnsOf(db, 'task_terminals');
-    const pick = ['terminal_id', 'title', 'agent', 'agent_session_id', 'agent_started_at', 'title_custom', 'work_dir'].filter(name => terminalColumns.has(name));
+    const pick = ['terminal_id', 'title', 'agent', 'agent_session_id', 'agent_started_at', 'title_custom', 'work_dir', 'ui'].filter(name => terminalColumns.has(name));
     const terminalsRows = db.prepare(`SELECT ${pick.join(', ')} FROM task_terminals WHERE task_id = ? ORDER BY rowid`).all(task.id);
     const group = db.prepare('SELECT group_key, name FROM task_groups WHERE owner_id = ? AND group_key = ?').get(task.user_id, task.status) || null;
     let order = [];

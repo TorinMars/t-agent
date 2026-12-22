@@ -15,11 +15,18 @@ const root = path.resolve(__dirname, '..');
 const LOGIN = '/torin/hide/login';
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
+// The server's environment: nothing of the Claude or T-Agent session that runs the test, and every agent home in the temporary folder, so no file of the
+// person's own settings or rules is read or written.
+const ownEnv = temp => ({
+  ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(ANTHROPIC_|CLAUDE|CODEX|TA_|T_AGENT_)/.test(name))),
+  HOME: temp, CLAUDE_CONFIG_DIR: path.join(temp, 'claude'), CODEX_HOME: path.join(temp, 'codex'),
+});
+
 async function startServer(t) {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 't-agent-tcli-settings-'));
   const child = spawn(process.execPath, ['server.js'], {
     cwd: root,
-    env: { ...process.env, HOME: temp, HOST: '127.0.0.1', PORT: '0', NODE_ENV: 'test', SESSION_SECRET: 'tcli-settings-test-secret-'.repeat(3), T_AGENT_DATA_DIR: temp, T_AGENT_DB_PATH: path.join(temp, 'db.sqlite'), TASKS_BASE_DIR: path.join(temp, 'tasks'), SINGLE_USER_ID: 'local', UPDATE_CHECK_ENABLED: 'false' },
+    env: { ...ownEnv(temp), HOST: '127.0.0.1', PORT: '0', NODE_ENV: 'test', SESSION_SECRET: 'tcli-settings-test-secret-'.repeat(3), T_AGENT_DATA_DIR: temp, T_AGENT_DB_PATH: path.join(temp, 'db.sqlite'), TASKS_BASE_DIR: path.join(temp, 'tasks'), SINGLE_USER_ID: 'local', UPDATE_CHECK_ENABLED: 'false' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let output = '';
@@ -87,6 +94,8 @@ async function startServer(t) {
 test('settings and operations of an agent session, through the real server', { timeout: 90000 }, async t => {
   const server = await startServer(t);
   const { agent, page, request, cli, waiting, answer, headers, taskId, terminalId } = server;
+
+  assert.equal((await agent('/settings/sessions.shared-rules')).data.value || '', '', 'the server has its own, empty Claude home');
 
   // Planted secrets, saved as the page saves them.
   const PLANTED = ['PLANTEDtranslate0001', 'PLANTEDspeech0002', 'PLANTEDdeepseek0003', 'PLANTEDglm0004', 'PLANTEDoss0005secret', 'PLANTEDbailian0006'];
@@ -215,6 +224,31 @@ test('settings and operations of an agent session, through the real server', { t
   assert.equal((await agent('/tasks/Renamed/archive', { body: {} })).data.done, true, 'no running session: at once');
   assert.equal((await agent(`/tasks/${created.data.task.id}/restore`, { body: {} })).data.result.archived, false);
   assert.equal((await agent(`/sessions/rename`, { body: { target: `${taskId}:${terminalId}`, title: 'Main' } })).status, 200);
+  // Move to another group, and the sessions of a task: a shell, so no model is started.
+  const groups = (await page('/api/task-groups')).data;
+  const current = (await page('/api/tasks')).data.find(item => item.id === created.data.task.id).status;
+  const group = groups.find(item => item.key !== current);
+  const moved = await agent(`/tasks/${created.data.task.id}/move`, { body: { group: group.name } });
+  assert.equal(moved.data.result.status, group.key, moved.text);
+  assert.equal((await agent(`/tasks/${created.data.task.id}/move`, { body: { group: 'nowhere' } })).data.error, 'TASK_GROUP_NOT_FOUND');
+  const started = await agent('/sessions/new', { body: { task: String(created.data.task.id), shell: true, title: 'A shell' } });
+  assert.equal(started.status, 200, started.text);
+  const shell = started.data.session.target;
+  assert.equal((await agent('/sessions/rename', { body: { target: shell, title: 'Renamed shell' } })).data.done, true);
+  assert.equal((await agent('/sessions/open', { body: { target: shell } })).data.already, true, 'it runs already');
+  const stop = await agent('/sessions/stop', { body: { target: shell } });
+  assert.equal(stop.status, 202, 'a running session asks: ' + stop.text);
+  assert.equal((await answer(stop.data.request.id, 'allow_once')).data.outcome, 'allowed');
+  assert.equal((await agent(`/requests/${stop.data.request.id}`)).data.state, 'applied');
+  const reopened = await agent('/sessions/open', { body: { target: shell } });
+  const stillThere = reopened.status === 200;
+  assert.ok(stillThere ? reopened.data.done === true : reopened.data.error === 'SESSION_NOT_FOUND', reopened.text);
+  t.diagnostic(`after stop, open answers: ${reopened.text.slice(0, 160)}`);
+  if (stillThere) {
+    const again = (await agent('/sessions/stop', { body: { target: shell } })).data.request;
+    assert.equal((await answer(again.id, 'allow_once')).data.outcome, 'allowed');
+  }
+  assert.equal((await agent('/sessions/stop', { body: { target: '999999:none' } })).status, 404);
   assert.equal((await agent('/system')).status, 200);
   const restart = await agent('/system/restart', { body: {} });
   assert.equal(restart.status, 202, restart.text);

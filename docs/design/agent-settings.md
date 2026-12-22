@@ -19,14 +19,15 @@ Enforced on the server.
 - confirm: kept as a request until the person answers it; the command waits (5 minutes) and tells the result.
 - page: refused, with the place on the page.
 
-Operations: creating, renaming, moving, restoring a task, archiving a task with no running session, starting, opening and renaming a session and `check-update` are done at once and recorded. Restart, update, stopping a running session and archiving a task with running sessions are confirm. Nothing is deleted permanently.
+A write that changes another engine or device through a page route (the shared clipboard of another device) needs a session of the main engine, as `--engine` does (`managesOthers` in the registry). Operations: creating, renaming, moving, restoring a task, archiving a task with no running session, starting, opening and renaming a session and `check-update` are done at once and recorded. Restart, update, stopping a running session and archiving a task with running sessions are confirm. Nothing is deleted permanently. An operation is recorded as `started`, then `applied` or `failed`; a restart or an update stays `started`, since it happens later and may end the process.
 
 ## The confirmation
 
-- The request is kept in memory on the engine of the session. It reaches the pages in the activity snapshot (`setting_requests`), and is drawn by the cards and notices of the browser requests (`attention-browser-requests.mjs`): the session, the setting, the old and new value, Deny and Allow once.
+- The request is kept in memory on the engine of the session. It reaches the pages in the activity snapshot (`setting_requests`), and is drawn by the cards and notices of the browser requests (`attention-browser-requests.mjs`): the session, the setting, the old and new value, Deny and Allow once. A value over 120 characters or of several lines is shown whole under the question as a line diff (`-` removed, `+` added), scrolled inside the card, and its notice has no buttons.
 - Only the signed-in person answers: `POST /api/agent-changes/requests/:id/answer`, behind the login and the same-origin rule. A terminal token, an attention token and an engine link reach no route that answers. A page of another engine shows the request without buttons.
 - It ends with its answer, after 5 minutes, when its command stops asking or its terminal ends, and as `stale` when the value changed while it waited.
-- Known limits: in the local-only access mode every program on the computer is the signed-in person to the page API, so the confirmation protects the `tcli` paths only. There is no phone push for a request, as for browser requests.
+- A session cannot press the button with its browser control unseen: every acting command on T-Agent's own page is the `own_page` question, which is never "Always allow" (`test/own-page-question.test.js`). The own page is the addresses T-Agent knows it is served from, with every loopback name of the computer.
+- Known limits: another alias that leads to this computer (`*.localhost`, another host name of the network) is not known as the own page. in the local-only access mode every program on the computer is the signed-in person to the page API, so the confirmation protects the `tcli` paths only. There is no phone push for a request, as for browser requests.
 
 ## Record and Undo
 
@@ -152,7 +153,7 @@ Operations: creating, renaming, moving, restoring a task, archiving a task with 
 | `engine-proxy.enabled` | confirm | device | Use the proxy for this engine and its terminals |
 | `private-network.proxy-port` | confirm | device | Private network proxy port |
 | `private-network.routes` | confirm | device | Home networks reachable through this computer |
-| `clipboard.share` | normal | shared | Shared clipboard per device |
+| `clipboard.share` | normal or confirm | shared | Shared clipboard per device (confirm when a device starts sharing) |
 | `plugins.installed` | page | shared | Installed plugins (Settings, Plugins and market) |
 | `plugins.listeners` | page | shared | Claude listener hooks (Settings, Plugins and market) |
 | `widget.language` | normal | shared | Language of the desktop window and notices |

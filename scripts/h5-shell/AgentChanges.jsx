@@ -11,6 +11,8 @@ import { Feedback, Group, Hint, Section, failure, useFeedback, useOnOpen } from 
 
 const RESULTS = { started: 'Started: how it ended is not recorded', failed: 'Failed', denied: 'Denied', expired: 'No answer in time', cancelled: 'Cancelled', stale: 'The value changed meanwhile: nothing was changed' };
 
+// A long value (shared rules) takes three lines in the list; the question before the change showed it whole.
+const CLAMP = { display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' };
 // The two lines of one change: what it was, and when, by which session, on which engine and how it ended.
 function lines(change) {
   const what = change.kind === 'setting'
@@ -53,7 +55,7 @@ export function AgentChangesGroup({ request }) {
               const [primary, secondary] = lines(change);
               return (
                 <ListItem key={change.id} divider disableGutters data-change-id={change.id} sx={{ gap: 1 }}>
-                  <ListItemText primary={primary} secondary={secondary} sx={{ minWidth: 0, overflowWrap: 'anywhere' }} />
+                  <ListItemText primary={primary} secondary={secondary} sx={{ minWidth: 0, overflowWrap: 'anywhere' }} slotProps={{ primary: { sx: CLAMP } }} />
                   {change.undoable ? <Box sx={{ flex: '0 0 auto' }}><Button disabled={busy} onClick={() => void undo(change)}>{t('Undo')}</Button></Box> : null}
                 </ListItem>
               );

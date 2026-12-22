@@ -91,3 +91,44 @@ test('a waiting request ends by time, when its command stops asking and with its
   await rejectsWith(closed.service.status({ task_id: 1, terminal_id: 'other' }, third), 'REQUEST_NOT_FOUND');
   assert.equal(closed.service.history().changes[0].result, 'cancelled');
 });
+
+test('a device that starts sharing its clipboard is confirmed, and another device only by a session of the main engine', async () => {
+  const devices = () => [{ instance_id: 'a', name: 'This', self: true, share: false }, { instance_id: 'b', name: 'Phone', self: false, share: false }, { instance_id: 'c', name: 'K01', self: false, share: true }];
+  const make = managed => setup({ managed, values: { devices: devices() } });
+  const main = make(true);
+  const asked = await main.service.set(main.caller, 'clipboard.share', { This: true }, { json: true });
+  assert.ok(asked.request, 'turning on asks');
+  assert.ok((await main.service.set(main.caller, 'clipboard.share', { K01: false, Phone: true }, { json: true })).request, 'one entry that turns on is enough');
+  const off = await main.service.set(main.caller, 'clipboard.share', { K01: false }, { json: true });
+  assert.ok(off.changed && !off.request, 'turning off is at once');
+  assert.ok(main.calls.includes('PUT /clipboard/devices/c'));
+
+  const linked = make(false);
+  for (const value of [{ K01: false }, { Phone: true }, { This: true, K01: false }]) await rejectsWith(linked.service.set(linked.caller, 'clipboard.share', value, { json: true }), 'NOT_MAIN_ENGINE');
+  assert.ok((await linked.service.set(linked.caller, 'clipboard.share', { This: true }, { json: true })).request, 'its own device is its own to ask about');
+  await rejectsWith(linked.service.set(linked.caller, 'clipboard.share', { Nope: true }, { json: true }), 'DEVICE_UNKNOWN');
+  assert.ok(!linked.calls.some(call => call.startsWith('PUT')));
+});
+
+test('a long value is on the card whole: every line of the old and the new one, marked', async () => {
+  const { changeDetail } = require('../services/agent-settings');
+  const old = Array.from({ length: 300 }, (_, i) => `rule ${i}`).join('\n');
+  const next = old.replace('rule 150', 'rule 150 changed') + '\nlast new rule';
+  const lines = changeDetail(old, next).split('\n');
+  assert.deepEqual(lines.filter(line => line.startsWith('- ')), ['- rule 150']);
+  assert.deepEqual(lines.filter(line => line.startsWith('+ ')), ['+ rule 150 changed', '+ last new rule']);
+  assert.deepEqual(lines.filter(line => !line.startsWith('+ ')).map(line => line.slice(2)).join('\n'), old);
+  assert.deepEqual(lines.filter(line => !line.startsWith('- ')).map(line => line.slice(2)).join('\n'), next);
+  const huge = changeDetail('a\n'.repeat(5000), 'b\n'.repeat(5000)).split('\n');
+  assert.equal(huge.filter(line => line === '- a').length, 5000);
+  assert.equal(huge.filter(line => line === '+ b').length, 5000);
+
+  // A list and an object over the length of a sentence too, to the last item.
+  const routes = Array.from({ length: 200 }, (_, i) => `10.${i}.0.0/24`);
+  const box = setup({ values: { self: { gatewayRoutes: [] } } });
+  const asked = await box.service.set(box.caller, 'private-network.routes', routes, { json: true });
+  const [card] = box.service.pending([1]);
+  assert.equal(card.id, asked.request.id);
+  assert.deepEqual([card.old_text, card.new_text], ['', '']);
+  for (const route of routes) assert.ok(card.detail.includes(`"${route}"`), route);
+});

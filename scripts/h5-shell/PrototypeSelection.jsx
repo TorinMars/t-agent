@@ -199,7 +199,7 @@ export function useHandles({ edit, screenId, view, item, frame, stageRef, hidden
 
   let layer = null;
   const about = edit && edit.about;
-  if (edit && !hidden && view && item && about && box && box.eid === edit.eid && box.screen === screenId) {
+  if (edit && !hidden && view && item && about && box && box.eid === edit.eid && box.screen === screenId && (box.rect.width || box.rect.height)) { // (a hidden element has no box)
     const toStage = rect => screenRectToStage(rect, item, frame, view);
     const area = toStage({ x: 0, y: 0, width: frame.width, height: frame.height });
     const shown = clipRect(toStage(box.rect), area);

@@ -22,7 +22,7 @@ import { TOUCH } from './theme.mjs';
 import { tf } from './prototype-words.mjs';
 import {
   PREVIEW_DELAY_MS, applyCode, applyOperation, applyStyles, relativeOf, styleText, applyPlacement, applyScreen, changedRange, cleanValue, POSITIONS, describeElement, eidAtOffset, fromEditor, htmlOf, isDirty, markSource, rangeOf, rebase, saveBody, startDraft,
-  stepHistory, toEditor, tooLarge,
+  stepHistory, toEditor, tooLarge, applyLayer,
 } from './prototype-edit-model.mjs';
 
 // The edit mode of a prototype's viewer ("Editing in the page" in docs/design/prototype-editing.md). The truth is the draft of the screens' source held here
@@ -110,8 +110,10 @@ export function useProtoEdit({ id, ui, frameRef, screenId, onScreen, onSaved }) 
     live.current = { ...live.current, draft: null, placing: null };
     setPlacingState(null);
   }, []);
-  const start = useCallback(proto => {
-    setDraft(startDraft(proto)); setEid(0); setComputed({}); setTyping(false); setModeState('visual'); setFileState('html'); setReveal(null); setEpoch(value => value + 1);
+  // `first`: the mode it opens in (a computer has no Visual: PrototypeLayers.jsx).
+  const start = useCallback((proto, first = 'visual') => {
+    live.current = { ...live.current, mode: first };
+    setDraft(startDraft(proto)); setEid(0); setComputed({}); setTyping(false); setModeState(first); setFileState('html'); setReveal(null); setEpoch(value => value + 1);
     cursor.current = null;
     lastCursor.current = -1;
     live.current = { ...live.current, placing: null, free: false };
@@ -184,11 +186,8 @@ export function useProtoEdit({ id, ui, frameRef, screenId, onScreen, onSaved }) 
 
   const lastScreen = useRef(screenId);
   // A change of the design canvas: the css first (a component brings the kit), then the screen is drawn again with the placed element selected.
-  const placement = useCallback(action => {
+  const drawn = useCallback(result => {
     const now = live.current;
-    if (!now.draft) return false;
-    const result = applyPlacement(now.draft, now.screenId, action);
-    if (!result.changed) return false;
     const html = htmlOf(result.draft, now.screenId);
     live.current = { ...now, draft: result.draft, eid: result.eid, typing: false };
     setDraft(result.draft);
@@ -199,6 +198,19 @@ export function useProtoEdit({ id, ui, frameRef, screenId, onScreen, onSaved }) 
     shownRef.current = { screenId: now.screenId, html, css: result.draft.css, eid: result.eid };
     return true;
   }, [send]);
+  const placement = useCallback(action => {
+    const now = live.current;
+    if (!now.draft) return false;
+    const result = applyPlacement(now.draft, now.screenId, action);
+    return result.changed && drawn(result);
+  }, [drawn]);
+  // A change of the layers panel (names, marks, group, ungroup, a dragged row).
+  const layer = useCallback(action => {
+    const now = live.current;
+    if (!now.draft) return false;
+    const result = applyLayer(now.draft, now.screenId, now.eid, action);
+    return result.changed && drawn(result);
+  }, [drawn]);
   // Add, rename, delete, reorder screens and set the start one. A screen that is shown anew is drawn from the draft when its frame loads.
   const screens = useCallback(action => {
     const now = live.current;
@@ -331,8 +343,10 @@ export function useProtoEdit({ id, ui, frameRef, screenId, onScreen, onSaved }) 
       if (data.key === 'undo' || data.key === 'redo') history(data.key);
       else if (data.key === 'escape') { if (now.placing) setPlacing(null); else select(0); }
       else if (data.key === 'delete') operate({ op: 'remove' });
+      else if (now.mode === 'design' && now.eid && data.key === 'ungroup') layer({ op: 'ungroup', eid: now.eid });
+      else if (now.mode === 'design' && now.eid && (data.key === 'group' || data.key === 'stack')) layer({ op: data.key, eids: [now.eid] });
     }
-  }, [operate, history, select, show, placement, setPlacing, send]);
+  }, [operate, history, select, show, placement, setPlacing, send, layer]);
 
   // Undo, redo and Delete on a computer's keyboard while the focus is on the page (the screen relays its own).
   useEffect(() => {
@@ -434,12 +448,13 @@ export function useProtoEdit({ id, ui, frameRef, screenId, onScreen, onSaved }) 
 
   return {
     now, editing, draft, dirty, eid, about, computed, typing, saving, epoch, mode, file, reveal, over, start, leave, stop, select, operate, history, handle, loaded, save, conflictDialog, send,
-    setMode, setFile, code, preview, restyle, step, cursorAt, reload, built: setBuilt, placing, setPlacing, free, setFree, placement, screens,
+    setMode, setFile, code, preview, restyle, step, cursorAt, reload, built: setBuilt, placing, setPlacing, free, setFree, placement, screens, layer,
   };
 }
 
 // The app bar of the edit mode (it takes the place of the viewer's).
-export function EditBar({ edit, title, phone, deviceControls, canvasButton = null }) {
+// `computer`: the wide layout with a mouse, where Design is Visual and Design in one (PrototypeLayers.jsx); `layersButton` shows and hides its left panel.
+export function EditBar({ edit, title, phone, deviceControls, canvasButton = null, computer = false, layersButton = null }) {
   return (
     <AppBar position="static" color="inherit" elevation={0} sx={{ backgroundImage: overlay(1), borderBottom: 1, borderColor: 'divider', flex: '0 0 auto' }}>
       <Toolbar id="h5-proto-edit-bar" sx={{ gap: 0.5, minHeight: phone ? 56 : 48, [TOUCH]: { minHeight: 56 }, px: { xs: 1, sm: 2 } }}>
@@ -453,11 +468,12 @@ export function EditBar({ edit, title, phone, deviceControls, canvasButton = nul
         {phone ? null : (
           <>
             <ToggleButtonGroup id="h5-proto-edit-mode" exclusive size="small" value={edit.mode} aria-label={t('Edit mode')} onChange={(event, value) => { if (value) edit.setMode(value); }} sx={{ mr: 0.5 }}>
-              <ToggleButton id="h5-proto-mode-visual" value="visual" sx={{ px: 1.5, textTransform: 'none', [TOUCH]: { minHeight: 44 } }}>{t('Visual')}</ToggleButton>
+              {computer ? null : <ToggleButton id="h5-proto-mode-visual" value="visual" sx={{ px: 1.5, textTransform: 'none', [TOUCH]: { minHeight: 44 } }}>{t('Visual')}</ToggleButton>}
               <ToggleButton id="h5-proto-mode-design" value="design" sx={{ px: 1.5, textTransform: 'none', [TOUCH]: { minHeight: 44 } }}>{t('Design')}</ToggleButton>
               <ToggleButton id="h5-proto-mode-code" value="code" sx={{ px: 1.5, textTransform: 'none', [TOUCH]: { minHeight: 44 } }}>{t('Code')}</ToggleButton>
             </ToggleButtonGroup>
             {edit.mode !== 'code' ? deviceControls : null}
+            {layersButton}
             {canvasButton}
           </>
         )}

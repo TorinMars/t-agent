@@ -8,6 +8,7 @@ const { LIMITS, SCREEN_ID, screenIdOf, titleOf } = doc;
 export const { COMPONENTS, componentOf } = kit;
 
 export const { markSource, describeElement, cleanValue, rangeOf, eidAtOffset, POSITIONS } = edit;
+export const { NAME_CHARS, canWrap: canWrapAt, canUnwrap: canUnwrapAt } = edit;
 export const SAVE_MESSAGE = 'Edited in the page';
 export const CODE_SAVE_MESSAGE = 'Edited the code in the page';
 export const PREVIEW_DELAY_MS = 300;
@@ -125,6 +126,24 @@ export function relativeOf(source, eid, to) {
   const siblings = node.parent ? node.parent.children.filter(item => item.eid) : [];
   if (siblings.length < 2) return 0;
   return siblings[(siblings.indexOf(node) + (to === 'previous' ? siblings.length - 1 : 1)) % siblings.length].eid;
+}
+
+// A change of the layers panel on one screen, one undo step: { op: 'name', eid, value } | { op: 'hide', eid, on } | { op: 'lock', eid, on } |
+// { op: 'group', eids } | { op: 'stack', eids } | { op: 'ungroup', eid } | { op: 'drop', eid, target, position }. `selected`: the selection, which the marks keep.
+// Returns { draft, eid (the selection afterwards), changed }.
+export const STACK_STYLE = 'display: flex; flex-direction: column; gap: 8px';
+export function applyLayer(draft, screenId, selected, action) {
+  const before = htmlOf(draft, screenId);
+  const marked = (name, value) => ({ html: edit.setMark(before, action.eid, name, value).html, eid: selected });
+  const run = {
+    name: () => marked('data-name', action.value), hide: () => marked('hidden', action.on), lock: () => marked('data-locked', action.on),
+    group: () => edit.wrapElements(before, action.eids), stack: () => edit.wrapElements(before, action.eids, { name: 'Stack', style: STACK_STYLE }),
+    ungroup: () => edit.unwrapElement(before, action.eid), drop: () => edit.moveTo(before, action.eid, action.target, action.position),
+  }[action.op];
+  const result = run ? run() : { html: before, eid: selected };
+  if (result.html === before) return { draft, eid: selected, changed: false };
+  const past = [...draft.past, stepOf(draft, screenId, selected, 'html')].slice(-HISTORY_LIMIT);
+  return { draft: { ...draft, screens: withHtml(draft.screens, screenId, result.html), past, future: [], last: null }, eid: result.eid, changed: true };
 }
 
 const POSITION_STYLES = ['position', 'left', 'top'];

@@ -130,6 +130,14 @@ async function until(read, wanted, what) {
     got = await read();
   }
 }
+// The page, the screen and the board each follow a message or a frame later, on a loaded machine much later: a check of a result is repeated until it holds.
+async function eventually(check, ms = 30000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    try { await check(); return; } catch (error) { if (Date.now() >= end) throw error; }
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+}
 async function screenName(page) { return page.locator('iframe.h5-proto-screen').getAttribute('title'); }
 
 const stage = '#h5-proto-canvas-stage';
@@ -195,17 +203,24 @@ const SCREEN = `<title>Layout</title>
       const area = await stageBox(page);
       const box = await el(id).boundingBox();
       await page.mouse.move(area.x + 6, area.y + 6);
-      await page.mouse.wheel(box.x + box.width / 2 - (area.x + area.width / 2), box.y + box.height / 2 - (area.y + area.height / 2));
-      await page.waitForTimeout(150);
+      const [dx, dy] = [box.x + box.width / 2 - (area.x + area.width / 2), box.y + box.height / 2 - (area.y + area.height / 2)];
+      const before = await boardMatrix(page);
+      await page.mouse.wheel(dx, dy);
+      // Until the board has moved; at an edge it cannot.
+      await eventually(async () => assert.notDeepEqual(await boardMatrix(page), before), Math.abs(dx) + Math.abs(dy) > 2 ? 2000 : 0).catch(() => {});
       await settled(page);
     };
-    const boxMatches = async (id, what) => {
-      await page.waitForTimeout(150);
+    const boxMatches = (id, what, within = 1.5) => eventually(async () => {
       const [mine, theirs] = [await page.locator('.h5-proto-select-box').boundingBox(), await el(id).boundingBox()];
-      for (const side of ['x', 'y', 'width', 'height']) near(mine[side], theirs[side], 1.5, `${what} ${side}`);
+      for (const side of ['x', 'y', 'width', 'height']) near(mine[side], theirs[side], within, `${what} ${side}`);
+    });
+    // The screen says where the element is a frame or more after it moved: a handle is taken hold of only where the page has it now.
+    const followed = async () => {
+      const id = (await page.locator('#h5-proto-el-label').innerText()).split('#')[1].split('.')[0];
+      await boxMatches(id, `the box follows ${id}`, 0.75);
     };
     const handle = name => page.locator(`.h5-proto-handle[data-handle="${name}"]`);
-    const grab = async name => { const box = await handle(name).boundingBox(); await page.mouse.move(box.x + 4, box.y + 4); await page.mouse.down(); return { x: box.x + 4, y: box.y + 4 }; };
+    const grab = async name => { await followed(); const box = await handle(name).boundingBox(); await page.mouse.move(box.x + 4, box.y + 4); await page.mouse.down(); return { x: box.x + 4, y: box.y + 4 }; };
     // A drag of a handle by monitor px; Alt keeps it from snapping.
     const drag = async (name, dx, dy, keys = ['Alt']) => {
       for (const key of keys) await page.keyboard.down(key);
@@ -214,9 +229,10 @@ const SCREEN = `<title>Layout</title>
       await page.mouse.move(from.x + dx, from.y + dy, { steps: 6 });
       await page.mouse.up();
       for (const key of keys) await page.keyboard.up(key);
-      await page.waitForTimeout(200);
     };
-    const undo = async () => { await page.locator('#h5-proto-undo').click(); await page.waitForTimeout(250); };
+    const undo = () => page.locator('#h5-proto-undo').click();
+    const styled = (id, wanted) => eventually(async () => assert.deepEqual(await style(id).then(all => Object.fromEntries(Object.keys(wanted).map(name => [name, all[name]]))), wanted));
+    const sized = (id, wanted, what) => eventually(async () => assert.deepEqual(await size(id), wanted, what));
 
     // The box at three zooms; the handles keep their size; the screen draws no outline of its own.
     await pick('a');
@@ -224,10 +240,9 @@ const SCREEN = `<title>Layout</title>
       await zoom(percent);
       await bring('a');
       await boxMatches('a', `${percent}%`);
-      assert.equal(await page.locator('.h5-proto-handle').count(), 8);
-      const one = await handle('se').boundingBox();
-      assert.deepEqual([one.width, one.height], [8, 8], `${percent}%: a handle is 8px on the monitor`);
-      assert.equal(await page.locator('.h5-proto-select-size').innerText(), '200 × 80');
+      await eventually(async () => assert.equal(await page.locator('.h5-proto-handle').count(), 8));
+      await eventually(async () => { const one = await handle('se').boundingBox(); assert.deepEqual([one.width, one.height], [8, 8], `${percent}%: a handle is 8px on the monitor`); });
+      await chip('200 × 80');
     }
     assert.equal(await live.locator('[data-tagent-outline]').isVisible(), false);
     await zoom(100);
@@ -236,23 +251,25 @@ const SCREEN = `<title>Layout</title>
 
     // A corner changes both, a side one; each is one step.
     await drag('se', 40, 20);
-    assert.deepEqual(await size('a'), [240, 100]);
+    await sized('a', [240, 100]);
     await chip('240 × 100');
     await boxMatches('a', 'after a resize');
     await page.waitForFunction(() => document.querySelector('#h5-proto-style-width') && document.querySelector('#h5-proto-style-width').value === '240px');
-    assert.equal(await page.locator('#h5-proto-style-height').inputValue(), '100px', 'the style panel follows');
+    await eventually(async () => assert.equal(await page.locator('#h5-proto-style-height').inputValue(), '100px', 'the style panel follows'));
     await settled(page);
     await undo();
-    assert.deepEqual(await size('a'), [200, 80], 'one undo step');
+    await sized('a', [200, 80], 'one undo step');
     await pick('a');
     await bring('b');
     await drag('e', 30, 50);
-    assert.deepEqual(await size('a'), [230, 80]);
+    await sized('a', [230, 80]);
     await undo();
+    await sized('a', [200, 80]);
     await pick('a');
     await drag('se', 100, 0, ['Alt', 'Shift']);
-    assert.deepEqual(await size('a'), [300, 120], 'Shift keeps the ratio');
+    await sized('a', [300, 120], 'Shift keeps the ratio');
     await undo();
+    await sized('a', [200, 80]);
     // Escape gives the drag up.
     await pick('a');
     let from = await grab('se');
@@ -264,44 +281,52 @@ const SCREEN = `<title>Layout</title>
     assert.equal(await page.locator('#h5-proto-edit-state').innerText(), 'Editing', 'no step was written');
     await selected('div#a');
     // A double click on a side removes that dimension, on a corner both.
+    await followed();
     await handle('e').dblclick();
     await until(async () => (await style('a')).width, '', 'no width');
-    assert.equal((await style('a')).height, '80px');
+    await styled('a', { height: '80px' });
     await undo();
+    await styled('a', { width: '200px' });
     await pick('a');
+    await followed();
     await handle('se').dblclick();
     await until(async () => (await style('a')).height, '', 'no height');
-    assert.equal((await style('a')).width, '');
+    await styled('a', { width: '' });
     await undo();
+    await styled('a', { width: '200px', height: '80px' });
     // Padding counts in what is seen, not in what is written; an inline element becomes inline-block with its first size.
     await pick('c');
     await bring('c');
     await chip('342 × 60');
     await drag('s', 0, 10);
-    assert.equal((await style('c')).height, '50px');
+    await styled('c', { height: '50px' });
     await chip('342 × 70');
     await pick('s', 'span#s');
-    assert.equal(await page.locator('.h5-proto-handle').count(), 6, 'a low box has no side handles');
+    await eventually(async () => assert.equal(await page.locator('.h5-proto-handle').count(), 6, 'a low box has no side handles'));
     await drag('se', 40, 0);
-    assert.equal((await style('s')).display, 'inline-block');
-    assert.ok(parseFloat((await style('s')).width) > 100);
+    await styled('s', { display: 'inline-block' });
+    await eventually(async () => assert.ok(parseFloat((await style('s')).width) > 100));
     await undo();
-    assert.deepEqual([(await style('s')).display, (await style('s')).width], ['', ''], 'both in one step');
+    await styled('s', { display: '', width: '' }); // both in one step
 
     // Snapping: the right edge of B meets the right edge of A, with a guide; Alt goes past.
     await pick('b');
     await bring('b');
     from = await grab('e');
-    await page.waitForTimeout(150);
     await page.mouse.move(from.x + 48, from.y, { steps: 6 });
-    await page.locator('.h5-proto-guide[data-axis="x"]').first().waitFor();
+    let wiggle = 0;
+    await eventually(async () => {
+      wiggle = 1 - wiggle;
+      await page.mouse.move(from.x + 48, from.y + wiggle);
+      assert.equal(await page.locator('.h5-proto-guide[data-axis="x"]').count() > 0, true, 'a guide');
+    });
     await until(() => el('b').evaluate(node => node.offsetWidth), 170, 'snapped to 224');
-    assert.equal((await page.locator('.h5-proto-guide[data-axis="x"]').first().boundingBox()).width, 1, 'a thin line');
+    await eventually(async () => assert.equal((await page.locator('.h5-proto-guide[data-axis="x"]').first().boundingBox()).width, 1, 'a thin line'));
     await shot(page, 'handles-resize');
     await page.keyboard.down('Alt');
     await page.mouse.move(from.x + 48, from.y + 1);
     await until(() => el('b').evaluate(node => node.offsetWidth), 168, 'Alt: no snap');
-    assert.equal(await page.locator('.h5-proto-guide').count(), 0);
+    await eventually(async () => assert.equal(await page.locator('.h5-proto-guide').count(), 0));
     await page.keyboard.up('Alt');
     await page.mouse.move(from.x + 48, from.y);
     await page.mouse.up();
@@ -314,7 +339,7 @@ const SCREEN = `<title>Layout</title>
     await page.keyboard.down('Alt');
     await page.mouse.move(b.x + 20, b.y + 20, { steps: 3 });
     await until(async () => (await values()).join(), '40', 'the gap to B');
-    assert.equal((await page.locator('.h5-proto-gap').boundingBox()).width, 1, 'a thin line');
+    await eventually(async () => assert.equal((await page.locator('.h5-proto-gap').boundingBox()).width, 1, 'a thin line'));
     await shot(page, 'handles-distance');
     const main = await el('a').boundingBox();
     await page.mouse.move(main.x + main.width + 60, main.y + 10, { steps: 3 });
@@ -331,11 +356,12 @@ const SCREEN = `<title>Layout</title>
     await page.keyboard.press('ArrowRight');
     await until(order, 'acbfreeg', 'down twice');
     await undo();
-    assert.equal(await order(), 'abcfreeg', 'presses within a second are one step');
+    await until(order, 'abcfreeg', 'presses within a second are one step');
     await pick('b');
     await page.keyboard.press('ArrowLeft');
     await until(order, 'bacfreeg', 'left');
     await undo();
+    await until(order, 'abcfreeg', 'left undone');
     await pick('b');
     await page.keyboard.press('ControlOrMeta+ArrowRight');
     await until(async () => (await style('b')).width, '171px', 'wider');
@@ -406,8 +432,9 @@ const SCREEN = `<title>Layout</title>
     await until(async () => (await style('f1')).left, '20px', 'back from the page');
     // A west handle of a freely placed element keeps the far edge.
     await drag('w', -10, 0);
-    assert.deepEqual([(await style('f1')).left, (await style('f1')).width], ['10px', '110px']);
+    await styled('f1', { left: '10px', width: '110px' });
     await undo();
+    await styled('f1', { left: '20px', width: '100px' });
 
     // Dragged with the Free position switch on, it lines up with its sibling; let go, it stays there.
     await page.locator('#h5-proto-mode-design').click();
@@ -423,11 +450,11 @@ const SCREEN = `<title>Layout</title>
     await until(async () => (await style('f1')).left, '200px', 'snapped to F2');
     await page.mouse.up();
     await page.locator('.h5-proto-guide').first().waitFor({ state: 'detached' });
-    assert.equal((await style('f1')).left, '200px');
+    await styled('f1', { left: '200px' });
     await chip('100 × 40');
     await boxMatches('f1', 'after a move');
     await undo();
-    assert.equal((await style('f1')).left, '20px', 'one step');
+    await styled('f1', { left: '20px' }); // one step
     // Escape gives a move up.
     await pick('f1');
     box = await el('f1').boundingBox();

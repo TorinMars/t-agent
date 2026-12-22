@@ -63,6 +63,24 @@ html[data-input="touch"] .mm-select { min-height: 44px; }
 .mm-canvas #input-box { -webkit-user-select: text; user-select: text; touch-action: manipulation; }
 .mm-canvas .me-epd::before { content: ''; position: absolute; inset: -14px; }
 .mm-canvas .me-tpc[data-note="1"]::after { content: ''; position: absolute; top: -3px; right: -3px; width: 8px; height: 8px; border-radius: 50%; background: #ffb74d; }
+/* The status mark of a topic linked to a task ("Topics linked to tasks" in docs/design/mind-maps.md), at the end of the text line. Its own near-black pill
+   keeps the colour (TASK_COLORS in editor.js) readable on every topic; "needs you" and "review" are filled with the notice blue instead. No motion. */
+.mm-canvas .me-tpc .mm-task { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 18px; height: 18px; box-sizing: border-box; margin-left: 6px; padding: 0 7px; vertical-align: middle; border: 1px solid transparent; border-radius: 9px; font-size: 11px; font-weight: 500; line-height: 16px; letter-spacing: .02em; white-space: nowrap; color: var(--mm-task-grey); background: rgba(18, 18, 18, .92); pointer-events: auto; cursor: pointer; }
+.mm-canvas .me-tpc .mm-task[data-mark="ring"], .mm-canvas .me-tpc .mm-task[data-mark="dash"], .mm-canvas .me-tpc .mm-task[data-mark="check"], .mm-canvas .me-tpc .mm-task[data-mark="dot"]:not(:has(.mm-task-word)) { width: 18px; padding: 0; }
+.mm-canvas .me-tpc .mm-task[role="img"] { cursor: default; }
+.mm-canvas .me-tpc .mm-task[data-tone="working"] { color: var(--mm-task-working); }
+.mm-canvas .me-tpc .mm-task[data-tone="notice"] { color: #fff; background: var(--mm-task-notice); border-color: rgba(255, 255, 255, .5); }
+.mm-canvas .me-tpc .mm-task[data-tone="done"] { color: var(--mm-task-done); }
+.mm-canvas .me-tpc .mm-task[data-tone="failed"] { color: var(--mm-task-failed); }
+.mm-canvas .me-tpc .mm-task[data-tone="missing"] { color: var(--mm-task-missing); }
+.mm-task-dot, .mm-task-ring { width: 8px; height: 8px; box-sizing: border-box; border-radius: 50%; }
+.mm-task-dot { background: currentColor; }
+.mm-task-ring { width: 10px; height: 10px; border: 1.5px solid currentColor; }
+.mm-task-dash { width: 8px; height: 2px; border-radius: 1px; background: currentColor; }
+.mm-task-check, .mm-task-warning { display: inline-flex; width: 12px; height: 12px; }
+.mm-task-check svg, .mm-task-warning svg { width: 12px; height: 12px; }
+/* A finger's hit area around the small mark; it does not change the layout. */
+@media (pointer: coarse) { .mm-canvas .me-tpc .mm-task[role="button"]::before { content: ''; position: absolute; inset: -13px -13px -13px -4px; } }
 .mm-canvas .mm-drop-in { outline: 2px solid #90caf9; outline-offset: 2px; }
 .mm-canvas .mm-drop-before { box-shadow: 0 -3px 0 #90caf9; }
 .mm-canvas .mm-drop-after { box-shadow: 0 3px 0 #90caf9; }
@@ -109,6 +127,14 @@ html[data-input="touch"] .mm-select { min-height: 44px; }
 .mm-dialog-caption { margin: 0; min-height: 16px; font-size: 12px; color: rgba(255, 255, 255, .6); overflow-wrap: anywhere; }
 .mm-dialog-caption[data-error] { color: #f48fb1; }
 .mm-btn:disabled { opacity: .38; cursor: default; }
+/* "Link to a task": the search field and the open tasks, which scroll. */
+.mm-link-task { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.mm-task-list { display: flex; flex-direction: column; height: min(44vh, 320px); overflow-y: auto; overscroll-behavior: contain; margin: 0 -18px; }
+.mm-task-list > .mm-task-pick { flex: none; padding-left: 18px; padding-right: 18px; }
+.mm-task-list > .mm-dialog-caption { padding: 16px 18px; }
+.mm-task-pick .mm-menu-label, #mm-task-info .mm-menu-label { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#mm-task-info, #mm-task-info:disabled { color: rgba(255, 255, 255, .87); }
+#mm-task-info .mm-menu-hint { color: rgba(255, 255, 255, .7); }
 /* A file dragged over the list. */
 .mm-list { position: relative; }
 .mm-drop { display: none; position: absolute; inset: 8px; z-index: 5; align-items: center; justify-content: center; border: 2px dashed rgba(144, 202, 249, .6); border-radius: 8px; color: #90caf9; font-size: 14px; background: rgba(18, 18, 18, .88); pointer-events: none; }

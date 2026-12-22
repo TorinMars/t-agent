@@ -3,7 +3,10 @@ import MindElixir from 'mind-elixir';
 import { actionFor } from './keys.mjs';
 import { pickDirectional } from './nav.mjs';
 import { attachTouch } from './touch.js';
-import { RIGHT_ONLY, escapeHtml, plainDoc, safeLink, sanitizeDoc } from './doc.mjs';
+import { RIGHT_ONLY, escapeHtml, plainDoc, safeLink } from './doc.mjs';
+import { sanitizeDoc, withoutTaskLinks } from './task-doc.mjs';
+import { accessibleName, badgeOf, tooltipText } from './task-badge.mjs';
+import { PATHS } from '../h5-shell/Icons.jsx';
 import { CLIPBOARD_TYPE, clipboardPayload, topicsFromClipboard } from './clipboard.mjs';
 import { parseTransform, transformOf } from './view-memory.mjs';
 import { IMAGE, ImageError, compressImage, imageChars, pictureSizes } from './image.mjs';
@@ -33,7 +36,31 @@ const THEME = {
   },
 };
 
+// The colours of the mark of a topic linked to a task ("Topics linked to tasks" in docs/design/mind-maps.md), following what the page uses elsewhere:
+// `working` the primary blue of the dark theme; `notice` blue 800, the page's colour for "waits for you" (theme.notice, needs you and review; filled, with
+// white text); `done` green 300; `failed` the error red; `missing` amber 300 as the map's other warnings; `grey` secondary text. All but `notice` are
+// drawn on the mark's own near-black pill, so they read on every topic colour.
+export const TASK_COLORS = { working: '#90caf9', notice: '#1565c0', done: '#81c784', failed: '#f44336', missing: '#ffb74d', grey: 'rgba(255, 255, 255, .7)' };
+
+// The topics of a tree that are linked to `ref`.
+const linksTo = (node, ref) => (node.task && node.task.instance === ref.instance && node.task.id === ref.id ? 1 : 0) + (node.children || []).reduce((sum, child) => sum + linksTo(child, ref), 0);
+
+// Gives the topics of `to` the task links that `from` has, by topic id. Returns whether one changed.
+function copyTasks(from, to) {
+  const links = new Map();
+  (function read(node) { if (node.task) links.set(node.id, node.task); (node.children || []).forEach(read); })(from);
+  let changed = false;
+  (function write(node) {
+    const link = links.get(node.id);
+    if (JSON.stringify(link) !== JSON.stringify(node.task)) { changed = true; if (link) node.task = { ...link }; else delete node.task; }
+    (node.children || []).forEach(write);
+  })(to);
+  return changed;
+}
+
 export async function createEditor(host, doc, handlers) {
+  const tasks = handlers.tasks || null; // `options.tasks` of the page; without it nothing of the task links shows
+  for (const [tone, color] of Object.entries(TASK_COLORS)) host.style.setProperty(`--mm-task-${tone}`, color);
   const mind = new MindElixir({
     el: host, direction: RIGHT_ONLY, toolBar: false, contextMenu: false, keypress: true, allowUndo: true, theme: THEME, alignment: 'nodes',
     newTopicName: handlers.t('New topic'), scaleMin: 0.2, scaleMax: 3,
@@ -49,6 +76,13 @@ export async function createEditor(host, doc, handlers) {
   // The selection rectangle in the theme's primary colour (the library draws it in its own blue).
   const area = mind.selection && mind.selection.getSelectionArea && mind.selection.getSelectionArea();
   if (area) Object.assign(area.style, { background: 'rgba(144, 202, 249, 0.16)', border: '1px solid #90caf9', borderRadius: '4px' });
+  // Undo and redo redraw only the fields the library knows (`diffRefresh`), so the task links of the restored map are put back beside it.
+  const diffRefresh = mind.diffRefresh;
+  if (diffRefresh) mind.diffRefresh = function diffRefreshWithTasks(data) {
+    const result = diffRefresh.call(this, data);
+    if (copyTasks(data.nodeData, this.nodeData)) this.linkDiv();
+    return result;
+  };
   mind.container.onkeydown = null; // the shortcuts are handled below; the library's own handler also blocks keys such as reload
   // The library's scaleFit leaves the map off-centre when it scales down (its transform origin is the canvas, not the nodes), so the centre is put right from what is on the screen.
   function fitMap() {
@@ -57,6 +91,72 @@ export async function createEditor(host, doc, handlers) {
     const n = mind.nodes.getBoundingClientRect();
     mind.move((c.left + c.right) / 2 - (n.left + n.right) / 2, (c.top + c.bottom) / 2 - (n.top + n.bottom) / 2);
   }
+  // A small mark on topics with a note and its first lines, as plain text, in the tooltip (the note itself, Markdown, is opened with the Note action), and
+  // the status mark of a topic linked to a task, at the end of its text. Returns whether a topic changed its size, so the lines have to be drawn again.
+  function markTopics(list = mind.nodes.querySelectorAll('.me-tpc')) {
+    let resized = false;
+    for (const el of list) {
+      const node = el.nodeObj;
+      if (!node) continue;
+      const linked = Boolean(tasks && node.task);
+      const had = el.querySelector(':scope > .mm-task');
+      let title = '';
+      if (linked) {
+        const available = Boolean(tasks.available);
+        let resolved = null;
+        if (available) { try { resolved = tasks.resolve(node.task); } catch { resolved = null; } }
+        const badge = badgeOf(resolved, available);
+        const word = badge.word ? handlers.t(badge.word) : '';
+        const name = accessibleName(resolved, handlers.t, available);
+        const tip = tooltipText(resolved, handlers.t, available);
+        const signature = JSON.stringify([badge.key, word, name, available]);
+        if (!had || had.dataset.signature !== signature) {
+          const width = el.offsetWidth;
+          const mark = taskMark(badge, word, name, available);
+          mark.dataset.signature = signature;
+          if (had) had.replaceWith(mark);
+          else el.insertBefore(mark, el.querySelector(':scope > .tags'));
+          if (el.offsetWidth !== width) resized = true;
+        }
+        el.dataset.task = badge.key;
+        title = tip;
+      } else {
+        if (had) { had.remove(); resized = true; }
+        delete el.dataset.task;
+      }
+      if (node.note) { el.dataset.note = '1'; title = title ? `${title}\n\n${noteExcerpt(node.note)}` : noteExcerpt(node.note); }
+      else delete el.dataset.note;
+      if (title) { if (el.title !== title) el.title = title; el.dataset.titled = '1'; }
+      else if (el.dataset.titled) { el.removeAttribute('title'); delete el.dataset.titled; }
+    }
+    return resized;
+  }
+  function taskMark(badge, word, name, available) {
+    const mark = document.createElement('span');
+    mark.className = 'mm-task';
+    mark.dataset.tone = badge.tone;
+    mark.dataset.mark = badge.mark;
+    mark.setAttribute('aria-label', name);
+    if (available) { mark.setAttribute('role', 'button'); mark.setAttribute('aria-haspopup', 'menu'); mark.tabIndex = -1; }
+    else mark.setAttribute('role', 'img');
+    const shape = document.createElement('span');
+    shape.className = `mm-task-${badge.mark}`;
+    shape.setAttribute('aria-hidden', 'true');
+    if (badge.mark === 'check' || badge.mark === 'warning') {
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('viewBox', '0 0 1024 1024');
+      svg.setAttribute('fill', 'currentColor');
+      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      path.setAttribute('d', PATHS[badge.mark]);
+      svg.append(path);
+      shape.append(svg);
+    }
+    mark.append(shape);
+    if (word) { const text = document.createElement('span'); text.className = 'mm-task-word'; text.textContent = word; mark.append(text); }
+    return mark;
+  }
+  markTopics();
+  mind.linkDiv();
   fitMap();
   // A map opened before on this device comes back at its zoom and position ("Mind maps come back as you left them" in docs/design/mind-maps.md); the first
   // time it was fitted just above. The library keeps both in the transform of its map element.
@@ -149,12 +249,16 @@ export async function createEditor(host, doc, handlers) {
       const list = selection();
       if (!list.length) return;
       buffer = copiedNodes();
+      cut = null;
       void writeSystemClipboard(buffer);
     },
-    cutTopics() { actions.copyTopics(); actions.remove(); },
+    cutTopics() { actions.copyTopics(); rememberCut(); actions.remove(); },
     pasteTopics() { void pasteFromMenu(); },
   };
   let buffer = null;
+  // The topics of the last cut in this editor. Pasting exactly those once is a move, which keeps their task links; every other paste is a copy.
+  let cut = null;
+  const rememberCut = () => { cut = JSON.stringify(buffer); };
   const copiedNodes = () => selection().map(tpc => JSON.parse(mind.stringifyData(tpc.nodeObj)));
 
   async function writeSystemClipboard(nodes) {
@@ -190,9 +294,14 @@ export async function createEditor(host, doc, handlers) {
     if (id) select(mind.findEle(id));
   }
 
+  // A pasted copy carries no task link ("Copies carry no link"). A move does: the cut topics, when their tasks are not linked in the map any more (an
+  // undone cut left them there).
   function pasteNodes(nodes) {
     const target = ensure();
-    const clean = nodes.map(node => sanitizeDoc({ nodeData: node }).nodeData);
+    const linked = node => (node.task ? linksTo(mind.nodeData, node.task) > 0 : false) || (node.children || []).some(linked);
+    const move = cut !== null && JSON.stringify(nodes) === cut && !nodes.some(linked);
+    cut = null;
+    const clean = nodes.map(node => sanitizeDoc({ nodeData: move ? node : withoutTaskLinks(node) }).nodeData);
     mind.copyNodes(clean.map(nodeObj => ({ nodeObj })), target);
     return target;
   }
@@ -291,7 +400,7 @@ export async function createEditor(host, doc, handlers) {
     event.preventDefault();
     event.stopPropagation();
     actions.copyTopics();
-    if (event.type === 'cut') actions.remove();
+    if (event.type === 'cut') { rememberCut(); actions.remove(); }
   }
   // A picture on the selected topic: scaled down and kept in the map ("Pictures on topics" in docs/design/mind-maps.md). One topic at a time; the pictures of a map
   // share a budget (the map's own limit is 8 MB), and a topic's old picture is not counted when it is replaced. One undo step, like any other change.
@@ -374,15 +483,76 @@ export async function createEditor(host, doc, handlers) {
   for (const name of ['selectNodes', 'selectNewNode', 'unselectNodes']) mind.bus.addListener(name, onSelection);
   const unhistory = mind.historyStack ? mind.historyStack.subscribe(() => { if (!disposed) { handlers.onSelection(); pictureTools.refresh(); } }) : () => {};
 
-  // A small mark on topics with a note and its first lines, as plain text, in the tooltip; the note itself (Markdown) is opened with the Note action.
-  const markNotes = () => {
-    for (const el of mind.nodes.querySelectorAll('.me-tpc')) {
-      if (el.nodeObj && el.nodeObj.note) { el.dataset.note = '1'; el.title = noteExcerpt(el.nodeObj.note); }
-      else if (el.dataset.note) { delete el.dataset.note; el.removeAttribute('title'); }
-    }
+  // The library draws a topic anew when it changes, and then draws the lines ('linkDiv'): the marks are put back there. A mark that changes a topic's size
+  // asks for the lines once more, after which nothing changes.
+  let relayout = false;
+  const redrawLines = () => {
+    if (relayout) return;
+    relayout = true;
+    queueMicrotask(() => { relayout = false; if (!disposed) { mind.linkDiv(); pictureTools.refresh(); } });
   };
-  mind.bus.addListener('linkDiv', markNotes);
-  markNotes();
+  const onLinkDiv = () => { if (markTopics()) redrawLines(); };
+  mind.bus.addListener('linkDiv', onLinkDiv);
+  // The task side changed: only the linked topics that are drawn are looked at again, once a frame (and none while the page is hidden: no frames).
+  let taskFrame = 0;
+  const unsubscribeTasks = tasks && tasks.subscribe ? tasks.subscribe(() => {
+    if (disposed || taskFrame) return;
+    taskFrame = requestAnimationFrame(() => {
+      taskFrame = 0;
+      if (!disposed && markTopics(mind.nodes.querySelectorAll('.me-tpc[data-task]'))) redrawLines();
+    });
+  }) : null;
+
+  // A press on the mark is not a press on the topic: a mouse neither selects, drags nor edits through it, and a click opens the task menu. A finger is
+  // handled in touch.js, so a drag or a long press that starts on the mark works as on the rest of the topic.
+  const markOf = target => (target && target.closest ? target.closest('.mm-task') : null);
+  const onMarkPress = event => { if (markOf(event.target) && event.button === 0 && (event.pointerType === undefined || event.pointerType === 'mouse')) event.stopPropagation(); };
+  const onMarkDouble = event => { if (markOf(event.target)) { event.preventDefault(); event.stopPropagation(); } };
+  const onMarkClick = event => {
+    const mark = markOf(event.target);
+    if (!mark) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const tpc = mark.closest('.me-tpc');
+    if (event.detail > 1 || !tpc || !tasks || !tasks.available || handlers.isBlocked()) return;
+    finishEdit();
+    if (selection().length !== 1 || selection()[0] !== tpc) select(tpc);
+    handlers.onTaskMenu(mark, tpc.nodeObj.id);
+  };
+  host.addEventListener('pointerdown', onMarkPress, true);
+  host.addEventListener('mousedown', onMarkPress, true);
+  host.addEventListener('dblclick', onMarkDouble, true);
+  host.addEventListener('click', onMarkClick, true);
+
+  // A topic of the data by its id, with the topics above it (the root first): collapsed branches are in the data and not on the screen.
+  function pathTo(id, node = mind.nodeData, above = []) {
+    if (node.id === id) return [...above, node];
+    for (const child of node.children || []) {
+      const found = pathTo(id, child, [...above, node]);
+      if (found) return found;
+    }
+    return null;
+  }
+  // Opens the collapsed topics above `id` and returns its element, or null when the map has no such topic.
+  function showTopic(id) {
+    const path = pathTo(id);
+    if (!path) return null;
+    for (const node of path.slice(0, -1)) if (node.expanded === false) mind.expandNode(mind.findEle(node.id), true);
+    return mind.findEle(id);
+  }
+  // Selects a topic and brings it to the middle of the canvas, at a size that can be read.
+  function reveal(id) {
+    finishEdit();
+    const tpc = showTopic(id);
+    if (!tpc) return false;
+    if (mind.scaleVal < 0.7) mind.scale(1);
+    mind.clearSelection();
+    select(tpc);
+    const c = mind.container.getBoundingClientRect();
+    const r = tpc.getBoundingClientRect();
+    mind.move((c.left + c.right) / 2 - (r.left + r.right) / 2, (c.top + c.bottom) / 2 - (r.top + r.bottom) / 2);
+    return true;
+  }
 
   document.addEventListener('keydown', onKeydown, true);
   document.addEventListener('keyup', onKeyup, true);
@@ -473,6 +643,17 @@ export async function createEditor(host, doc, handlers) {
       return String((data && data.topic) || '');
     },
     selected: current,
+    reveal,
+    // The data of a topic, shown or folded away: the library's own object (do not change it).
+    topicData(id) { const path = pathTo(id); return path ? path.at(-1) : null; },
+    // The link of a topic to a task (`null` removes it), one undo step. Returns false when the map has no such topic.
+    async setTask(id, ref) {
+      finishEdit();
+      const tpc = showTopic(id);
+      if (!tpc) return false;
+      await mind.reshapeNode(tpc, { task: ref || undefined });
+      return true;
+    },
     canUndo: () => Boolean(mind.historyStack && mind.historyStack.canUndo),
     canRedo: () => Boolean(mind.historyStack && mind.historyStack.canRedo),
     // Sets note, labels or link of the selected topic through the library, so it can be undone.
@@ -491,6 +672,12 @@ export async function createEditor(host, doc, handlers) {
       observer.disconnect();
       detachTouch();
       mind.container.removeEventListener('click', onLinkClick, true);
+      if (unsubscribeTasks) unsubscribeTasks();
+      cancelAnimationFrame(taskFrame);
+      host.removeEventListener('pointerdown', onMarkPress, true);
+      host.removeEventListener('mousedown', onMarkPress, true);
+      host.removeEventListener('dblclick', onMarkDouble, true);
+      host.removeEventListener('click', onMarkClick, true);
       mind.container.removeEventListener('pointerdown', onPointerType, true);
       mind.container.removeEventListener('contextmenu', onContextMenu, true);
       dropRightPress();

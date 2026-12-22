@@ -5,7 +5,8 @@
 // Two layers: createDataApi() is plain logic (one function per channel; tested with real stores in test/browser-app-data.test.js), and
 // createDataHost() is the Electron wiring around it. "Data host" in docs/design/browser-app-data.md.
 const fs = require('node:fs');
-const { DATA_CHANNELS, DATA_EVENT_CHANNEL, DATA_EVENTS, CHROME_CHANNELS } = require('./ipc-surface');
+const { DATA_CHANNELS, DATA_EVENT_CHANNEL, DATA_EVENTS, CHROME_CHANNELS, SETTINGS_CHANNELS } = require('./ipc-surface');
+const { changeSearch, normalizeSearch } = require('./search-engines');
 const { createBookmarkStore, BAR } = require('./bookmarks');
 const { createHistory, historyFile } = require('./history');
 const { createDownloadList, watchDownloads } = require('./downloads');
@@ -50,6 +51,27 @@ function createDataApi({ bookmarks, history, downloads, control, chrome = null, 
   };
 }
 
+// The functions behind SETTINGS_CHANNELS. `settings` is the object of browser-settings.js that the whole app shares, so a change counts at once
+// for every window; a refused request, or one that cannot be written, leaves the previous choice.
+function createSettingsApi({ settings, saveSettings, changed = () => {} }) {
+  const state = () => ({ search: normalizeSearch(settings.search) });
+  return {
+    [SETTINGS_CHANNELS.state]: state,
+    [SETTINGS_CHANNELS.setSearch]: request => {
+      const result = changeSearch(settings.search, request);
+      if (!result.ok) return { ok: false, error: result.error, ...state() };
+      const previous = settings.search;
+      settings.search = result.search;
+      try { saveSettings(settings); } catch {
+        settings.search = previous;
+        return { ok: false, error: 'The setting could not be saved', ...state() };
+      }
+      changed();
+      return { ok: true, ...state() };
+    },
+  };
+}
+
 // Several changes within a moment (the progress of a download) become one event.
 function createNotifier(send, delayMs = 120) {
   const timers = new Map();
@@ -76,7 +98,7 @@ function openInternal(browser, name) {
 //   electron       { app, ipcMain, webContents, shell, Notification }
 //   session        the profile's session (history and downloads are the profile's)
 //   browser        the window manager (window.js)
-//   settings       the object of browser-settings.js; its `bookmarksBar` is read and written here
+//   settings       the object of browser-settings.js; its `bookmarksBar` and `search` are read and written here
 // Returns { menuHandlers, stores, flush, stop }; menuHandlers go into createDispatcher({ handlers }).
 function createDataHost({ electron, session, browser, userData, settings, saveSettings, headless = false, now = Date.now }) {
   const { app, ipcMain, webContents, shell, Notification } = electron;
@@ -143,15 +165,23 @@ function createDataHost({ electron, session, browser, userData, settings, saveSe
   const api = createDataApi({ bookmarks, history, downloads, control, chrome, exists: file => fs.existsSync(file) });
 
   // A request counts when it comes from a UI window, or from the main frame of a tab that shows one of the browser's own pages.
-  const fromInternalPage = event => {
+  const internalPageOf = event => {
     const frame = event.senderFrame;
-    if (!frame || frame !== event.sender.mainFrame || event.sender.session !== session) return false;
-    return isInternalPage(frame.url);
+    if (!frame || frame !== event.sender.mainFrame || event.sender.session !== session) return null;
+    return internalPageName(frame.url);
   };
+  const fromInternalPage = event => internalPageOf(event) !== null;
+  const settingsApi = createSettingsApi({ settings, saveSettings, changed: () => notify(DATA_EVENTS.settings) });
   function registerIpc() {
     for (const [channel, run] of Object.entries(api)) {
       ipcMain.handle(channel, (event, ...args) => {
         if (!browser.shellOf(event) && !fromInternalPage(event)) throw new Error('Not allowed');
+        return run(...args);
+      });
+    }
+    for (const [channel, run] of Object.entries(settingsApi)) {
+      ipcMain.handle(channel, (event, ...args) => {
+        if (internalPageOf(event) !== 'settings') throw new Error('Not allowed');
         return run(...args);
       });
     }
@@ -170,6 +200,7 @@ function createDataHost({ electron, session, browser, userData, settings, saveSe
   registerIpc();
 
   const menuHandlers = {
+    openSettings: () => { openInternal(browser, 'settings'); },
     openHistory: () => { openInternal(browser, 'history'); },
     openDownloads: () => { openInternal(browser, 'downloads'); },
     openBookmarks: () => { openInternal(browser, 'bookmarks'); },
@@ -194,4 +225,4 @@ function createDataHost({ electron, session, browser, userData, settings, saveSe
   };
 }
 
-module.exports = { createDataApi, createNotifier, openInternal, createDataHost };
+module.exports = { createDataApi, createSettingsApi, createNotifier, openInternal, createDataHost };

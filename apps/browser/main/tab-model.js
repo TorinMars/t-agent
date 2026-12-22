@@ -3,7 +3,10 @@
 // input rules and the decision about window.open. No Electron import here, so test/browser-app-tab-model.test.js runs it everywhere.
 // "Phase 1 in detail" in docs/design/browser-app.md and "Process model" in docs/design/browser-app-shell.md.
 
-const DEFAULT_SEARCH_URL = 'https://duckduckgo.com/?q=%s';
+const { DEFAULT_SEARCH, searchTemplate, searchAddress } = require('./search-engines');
+
+// The search address when the caller gives none (Google); the window manager passes the person's choice (search-engines.js).
+const DEFAULT_SEARCH_URL = searchTemplate(DEFAULT_SEARCH);
 const MAX_INPUT_LENGTH = 8192;
 const ABOUT_BLANK = 'about:blank';
 
@@ -26,13 +29,13 @@ function tabMayLoad(value) {
   return isAllowedUrl(value) || EXTENSION_PAGE.test(String(value ?? '')) || isInternalPage(value);
 }
 
-// The browser's own pages (item 1.5): tagent-browser://downloads, history, bookmarks and import, drawn by apps/browser/ui/ and served by internal-pages.js.
+// The browser's own pages (item 1.5): tagent-browser://downloads, history, bookmarks, import and settings, drawn by apps/browser/ui/ and served by internal-pages.js.
 // The address field, a menu item and session restore may open one; a web page may not navigate to one (tabs.js refuses that), and no other
 // tagent-browser:// address is a page.
-const INTERNAL_PAGE = /^tagent-browser:\/\/(downloads|history|bookmarks)\/?(?:[?#][^\s]*)?$/i;
-const INTERNAL_NAMES = Object.freeze(['downloads', 'history', 'bookmarks', 'import']);
+const INTERNAL_PAGE = /^tagent-browser:\/\/(downloads|history|bookmarks|settings)\/?(?:[?#][^\s]*)?$/i;
+const INTERNAL_NAMES = Object.freeze(['downloads', 'history', 'bookmarks', 'import', 'settings']);
 
-// The name of the internal page an address opens ('downloads', 'history' or 'bookmarks'), or null.
+// The name of the internal page an address opens ('downloads', 'history', 'bookmarks' or 'settings'), or null.
 function internalPageName(value) {
   const match = INTERNAL_PAGE.exec(String(value ?? ''));
   return match ? match[1].toLowerCase() : null;
@@ -80,16 +83,12 @@ function looksLikeHost(host, ipv6) {
   return name === 'localhost' || isIpv4(name) || DOMAIN.test(name);
 }
 
-function searchUrlFor(text, searchUrl) {
-  return searchUrl.replace('%s', encodeURIComponent(text));
-}
-
 // The address field. Returns null for nothing to do (empty, control characters, too long), { kind: 'blocked' } for a scheme a tab must not
 // load, and { kind: 'url' | 'search', url } otherwise. A typed word or phrase becomes a search, a host becomes https.
 function normalizeInput(raw, { searchUrl = DEFAULT_SEARCH_URL } = {}) {
   const text = String(raw ?? '').trim();
   if (!text || text.length > MAX_INPUT_LENGTH || CONTROL_CHARS.test(text)) return null;
-  if (HAS_SPACE.test(text)) return { kind: 'search', url: searchUrlFor(text, searchUrl) };
+  if (HAS_SPACE.test(text)) return { kind: 'search', url: searchAddress(searchUrl, text) };
 
   const scheme = SCHEME.exec(text);
   if (scheme && !HOST_PORT.test(text)) {
@@ -106,7 +105,7 @@ function normalizeInput(raw, { searchUrl = DEFAULT_SEARCH_URL } = {}) {
     const candidate = `${hostScheme(authority.host, authority.ipv6)}://${text}`;
     if (isAllowedUrl(candidate)) return { kind: 'url', url: new URL(candidate).href };
   }
-  return { kind: 'search', url: searchUrlFor(text, searchUrl) };
+  return { kind: 'search', url: searchAddress(searchUrl, text) };
 }
 
 // What to do with a window.open or a link that asks for a new window. A call that opens a real popup always passes a features string, so an

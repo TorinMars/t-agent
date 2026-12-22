@@ -1,7 +1,7 @@
 'use strict';
-// The browser's own pages (item 1.5): tagent-browser://downloads, history and bookmarks. They are the React page apps/browser/ui/internal.html
+// The browser's own pages (item 1.5): tagent-browser://downloads, history, bookmarks, import and settings. They are the React page apps/browser/ui/internal.html
 // (built into ui/dist/ by scripts/build-browser-ui.js), served by a protocol handler on the profile's session from three files only; the page
-// reads its own host name to know which of the three it is. They get the data groups of internal-preload.js, registered as a session preload that
+// reads its own host name to know which of them it is. They get the data groups of internal-preload.js, registered as a session preload that
 // stays silent on every other address. "Internal pages" in docs/design/browser-app-data.md.
 const fs = require('node:fs');
 const path = require('node:path');

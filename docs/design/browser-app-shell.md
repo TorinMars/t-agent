@@ -70,7 +70,7 @@ item (`acceleratorWorksWhenHidden`).
 
 | Menu | Items (accelerator) |
 | --- | --- |
-| T-Agent Browser | About, Settings... (Cmd+, a placeholder), Make T-Agent Browser the Default Browser... (item 1.6), Services, Hide, Hide Others, Show All, Quit |
+| T-Agent Browser | About, Settings... (Cmd+,, the Settings page), Make T-Agent Browser the Default Browser... (item 1.6), Services, Hide, Hide Others, Show All, Quit |
 | File | New Tab (Cmd+T), New Window (Cmd+N), Reopen Closed Tab (Cmd+Shift+T), Open Location (Cmd+L), Close Tab (Cmd+W), Close Window (Cmd+Shift+W), Print (Cmd+P) |
 | Edit | Undo, Redo, Cut, Copy, Paste, Paste and Match Style, Delete, Select All (roles); Find (Cmd+F), Find Next (Cmd+G), Find Previous (Cmd+Shift+G); Speech (roles). macOS adds Start Dictation and Emoji & Symbols itself |
 | View | Reload (Cmd+R), Force Reload (Cmd+Shift+R), Stop (Cmd+.), Actual Size (Cmd+0), Zoom In (Cmd+= and Cmd+Plus), Zoom Out (Cmd+-), Enter Full Screen (Ctrl+Cmd+F, role `togglefullscreen`), Developer Tools (Alt+Cmd+I, the page's, detached) |
@@ -149,4 +149,4 @@ Built: bookmarks, history (SQLite), downloads, the `tagent-browser://downloads |
 - **IPC.** `ipc-surface.js` gained `DATA_CHANNELS` (bookmarks, history and downloads requests), `DATA_EVENT_CHANNEL` / `DATA_EVENTS` and, in `CHROME_CHANNELS`, `overlay` and `suggest`. `preload.js` exposes the groups `bookmarks`, `history`, `downloads`, `data` and `chrome.setOverlay` / `chrome.suggest` (the provisional `bookmarks.list()` of item 1.4 is replaced by `bookmarks.bar()`). The pages of the browser get the data groups from their own `internal-preload.js`.
 - **Process model.** A tab still has no preload of its own, but the profile's session now registers `internal-preload.js`, which is silent unless the top frame is on `tagent-browser:`. Tabs may load `tagent-browser://` pages (`tabMayLoad`); a web page cannot navigate to one. `chrome:overlay` hides the active tab's page while the suggestions are open (`tabs.setCovered`).
 - **Window manager.** `window.js` has `setBookmarksBar` and `onBookmarksBarChange` (the data host persists the flag); the hooks in `index.js` are `registerInternalScheme()` at load, `createDataHost(...)` and `...data.menuHandlers` in the dispatcher.
-- **Settings file.** `browser-settings.json` also holds `bookmarksBar`.
+- **Settings file.** `browser-settings.json` also holds `bookmarksBar` and `search` ("Search engine" in browser-app-data.md).

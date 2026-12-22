@@ -14,6 +14,7 @@ const { createZoomStore } = require('./zoom-store');
 const { windowFacade, registerPageIpc, watchTabs } = require('./page-actions');
 const { isAllowedUrl } = require('./tab-model');
 const { loadSettings, saveSettings } = require('./browser-settings');
+const { searchTemplate } = require('./search-engines');
 const { ExtensionStore, LIST_FILE } = require('./extension-store');
 const { createPermissionPolicy } = require('./permissions');
 const { createExtensionHost } = require('./extensions');
@@ -59,10 +60,11 @@ app.whenReady().then(async () => {
   // Web pages get no permission. The pages of an installed extension get the clipboard permissions their manifest asks for (permissions.js).
   let extensionHost = null;
   createPermissionPolicy({ permissionsOf: id => (extensionHost ? extensionHost.manifestPermissions(id) : null) }).install(profile);
-  const browser = createBrowser({ session: profile, userDataDir: userData, headless });
+  // One settings object for the whole run: what the Settings page changes counts at once in every window.
+  const settings = loadSettings({ fs: require('node:fs'), dir: userData });
+  const browser = createBrowser({ session: profile, userDataDir: userData, headless, searchUrl: () => searchTemplate(settings.search) });
   browser.registerIpc();
   // Chrome extension support (item E.1): off unless the setting says so; the list of installed extensions lives in the app's own folder.
-  const settings = loadSettings({ fs: require('node:fs'), dir: userData });
   extensionHost = createExtensionHost({
     session: profile,
     browser,

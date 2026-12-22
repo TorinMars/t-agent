@@ -12,7 +12,7 @@ const EXTENSION_EVENT_CHANNEL = 'extensions:event';
 const EXTENSION_EVENT_NAMES = ['actions', 'changed'];
 
 const DATA_EVENT_CHANNEL = 'data:event';
-const DATA_EVENT_NAMES = ['downloads', 'history', 'bookmarks'];
+const DATA_EVENT_NAMES = ['downloads', 'history', 'bookmarks', 'settings'];
 
 const ids = value => (Number.isInteger(value) ? value : -1);
 const text = value => String(value ?? '');

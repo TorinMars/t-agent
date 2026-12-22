@@ -30,7 +30,7 @@ function buildTemplate({ appName = 'T-Agent Browser' } = {}) {
       id: 'app', label: appName, submenu: [
         { id: 'about', label: `About ${appName}`, role: 'about' },
         sep('sepAppSettings'),
-        { id: 'settings', label: 'Settings\u2026', accelerator: 'CmdOrCtrl+,', action: 'openSettings' }, // a placeholder until the settings page exists
+        { id: 'settings', label: 'Settings\u2026', accelerator: 'CmdOrCtrl+,', action: 'openSettings' }, // tagent-browser://settings
         { id: 'makeDefaultBrowser', label: 'Make T-Agent Browser the Default Browser\u2026', action: 'makeDefaultBrowser' }, // item 1.6
         { id: 'importChrome', label: 'Import from Chrome\u2026', action: 'openImport' }, // item E.2: tagent-browser://import
         sep('sepAppServices'),
@@ -212,7 +212,7 @@ function createDispatcher({ current, zoom, openWindow = () => {}, handlers = {} 
     closeTab: onWindow(shell => shell.tabs.close(activeId(shell))),
     closeWindow: onWindow(shell => shell.close()),
     print: onTab(contents => contents.print()),
-    openSettings: () => {}, // a placeholder until the settings page exists
+    openSettings: () => {}, // replaced by the data host (data-host.js) through `handlers`
     find: onWindow(shell => shell.send('openFind', { text: lastFind.get(shell) || '', search: false })),
     findNext: findStep(true),
     findPrevious: findStep(false),

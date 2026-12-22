@@ -96,6 +96,14 @@ const DATA_EVENTS = Object.freeze({
   downloads: 'downloads',  // a download started, moved on or ended, or the list changed
   history: 'history',      // a visit was added or removed
   bookmarks: 'bookmarks',  // a bookmark or folder changed
+  settings: 'settings',    // the search engine was changed
+});
+
+// The Settings page (tagent-browser://settings). Requests count only from the main frame of a tab that shows that page: not from a UI window,
+// not from another page of the browser and not from a web page.
+const SETTINGS_CHANNELS = Object.freeze({
+  state: 'settings:state',          // ()                        { search: { engine, customUrl } }
+  setSearch: 'settings:set-search', // ({ engine, customUrl? })  { ok, search, error? }: the choice in effect afterwards; a refused request changes nothing
 });
 
 // Chrome extension support (item E.1): the toolbar buttons of the UI windows and the Extensions page. Requests come only from a UI window or the
@@ -125,4 +133,4 @@ const GATE_CHANNELS = Object.freeze({
 });
 const GATE_EVENT_CHANNEL = 'gate:event'; // the same object as gate:state, sent whenever it may have changed
 
-module.exports = { GATE_CHANNELS, GATE_EVENT_CHANNEL, CHANNELS, EVENT_CHANNEL, EVENTS, PAGE_CHANNELS, COMMAND_CHANNEL, COMMANDS, CHROME_CHANNELS, DATA_CHANNELS, DATA_EVENT_CHANNEL, DATA_EVENTS, EXTENSION_CHANNELS, EXTENSION_EVENT_CHANNEL, EXTENSION_EVENTS };
+module.exports = { GATE_CHANNELS, GATE_EVENT_CHANNEL, CHANNELS, EVENT_CHANNEL, EVENTS, PAGE_CHANNELS, COMMAND_CHANNEL, COMMANDS, CHROME_CHANNELS, DATA_CHANNELS, DATA_EVENT_CHANNEL, DATA_EVENTS, SETTINGS_CHANNELS, EXTENSION_CHANNELS, EXTENSION_EVENT_CHANNEL, EXTENSION_EVENTS };

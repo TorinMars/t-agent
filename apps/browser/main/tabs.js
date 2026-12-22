@@ -39,7 +39,11 @@ const POPUP_SIZE = Object.freeze({ width: 520, height: 640 });
 //   onTabClosed  ({ url, title, windowId, index }) is called for a tab the person closed, for the closed-tab stack
 //   observer     optional { added(contents, win), activated(contents) } for the extension host (item E.1): it hears about every tab's web contents
 //                (also one that moved here from another window, and a restored tab that is not loaded yet) and about the active tab
-function createTabs({ win, session, topInset, emit, onEmpty, allocateId, windowId = null, onTabClosed = null, observer = null }) {
+//   searchUrl    optional () => the address with %s for a search (the person's search engine), asked each time typed text is read
+function createTabs({ win, session, topInset, emit, onEmpty, allocateId, windowId = null, onTabClosed = null, observer = null, searchUrl = null }) {
+  // What typed text means: an address, or a search with the engine chosen now.
+  const typedTarget = input => normalizeInput(input, searchUrl ? { searchUrl: searchUrl() } : undefined);
+
   const model = new TabList({ allocateId });
   const views = new Map(); // tab id -> WebContentsView
   const unwires = new Map(); // tab id -> a function that removes the listeners wire() put on the tab's contents
@@ -176,7 +180,7 @@ function createTabs({ win, session, topInset, emit, onEmpty, allocateId, windowI
     if (extensionPage && EXTENSION_PAGE.test(String(input))) {
       url = String(input);
     } else if (input) {
-      const target = normalizeInput(input);
+      const target = typedTarget(input);
       if (!target || target.kind === 'blocked') return null;
       url = target.url;
     }
@@ -292,7 +296,7 @@ function createTabs({ win, session, topInset, emit, onEmpty, allocateId, windowI
   // Returns the URL that was loaded, or null for text that a tab must not load.
   function navigate(id, input) {
     const contents = contentsOf(id);
-    const target = normalizeInput(input);
+    const target = typedTarget(input);
     if (!contents || !target || target.kind === 'blocked' || !tabMayLoad(target.url)) return null;
     pending.delete(id);
     contents.loadURL(target.url).catch(() => {});

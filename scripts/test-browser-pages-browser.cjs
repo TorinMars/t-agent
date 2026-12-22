@@ -1,9 +1,9 @@
-// The browser's own pages of T-Agent Browser (item 1.5): tagent-browser://downloads, history and bookmarks (apps/browser/ui/internal-entry.jsx, built into
+// The browser's own pages of T-Agent Browser (item 1.5): tagent-browser://downloads, history, bookmarks and settings (apps/browser/ui/internal-entry.jsx, built into
 // apps/browser/ui/dist/internal.js) in real Chromium with a fake window.tagentBrowser (the internal preload of the app, main/internal-preload.js) that
 // keeps a small in-memory copy of the data and records every request. The page picks itself by the host name of its address; the test serves the built
 // files from http://downloads/, http://history/ and http://bookmarks/ (page.route) without the CSP tag, which only allows the tagent-browser: scheme.
 // Checks: downloads (states, status lines, buttons per state, progress bars, filter, clear finished, events), history (day groups, search, paging,
-// remove, the clear dialog with its range), bookmarks (folders, ?folder=, search, add, edit, move to a folder, delete with Undo), the CSP of the page,
+// remove, the clear dialog with its range), settings (the search engine rows, the custom address and its refusal), bookmarks (folders, ?folder=, search, add, edit, move to a folder, delete with Undo), the CSP of the page,
 // the Chinese texts, no console errors. BROWSER_PAGES_SHOT=<dir> saves a screenshot of each page there.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
@@ -58,6 +58,13 @@ function fakeBrowser({ lang }) {
 
   window.tagentBrowser = {
     data: { on },
+    settings: (() => {
+      let search = { engine: 'google', customUrl: '' };
+      return {
+        state: () => Promise.resolve({ search: { ...search } }),
+        setSearch: rec('setSearch', choice => { search = { engine: choice.engine, customUrl: choice.customUrl ?? search.customUrl }; return { ok: true, search: { ...search } }; }),
+      };
+    })(),
     importChrome: {
       profiles: () => Promise.resolve([{ id: 'Default', name: 'Me' }, { id: 'Profile 1', name: 'Work' }]),
       run: rec('import', options => ({ errors: options.history ? ['history'] : [], bookmarks: { added: 3, folders: 1, duplicates: 2, unsupported: 0, full: 0 } })),
@@ -325,6 +332,33 @@ const shot = (page, name) => (SHOT_DIR ? page.screenshot({ path: path.join(SHOT_
       await page.waitForFunction(() => document.querySelector('.trail') && document.querySelector('.trail').textContent === 'Bookmarks bar / Work');
       assert.deepEqual(await texts(page, '.item .title'), ['Beta']);
       assert.deepEqual(errors, []);
+      await context.close();
+    }
+
+    // Settings: the radio rows take effect at once, the custom address is saved with its button and a refused one is not sent.
+    for (const lang of ['', 'zh']) {
+      const { page, context, errors } = await open(browser, 'settings', { lang });
+      await page.waitForSelector('.engine');
+      const marked = () => page.getAttribute('.engine[aria-checked="true"]', 'data-engine');
+      assert.equal(await marked(), 'google');
+      for (const box of await page.$$eval('.engine', rows => rows.map(row => row.getBoundingClientRect().height))) assert.ok(box >= 44, `row ${box}px`);
+      await page.click('.engine[data-engine="bing"]');
+      await page.waitForSelector('.engine[data-engine="bing"][aria-checked="true"]');
+      await page.click('.engine[data-engine="custom"]');
+      assert.equal((await called(page, 'setSearch')).length, 1, 'Custom without a saved address waits for Save');
+      await page.fill('#customUrl', 'https://find.example/');
+      await page.click('#saveCustom');
+      const message = lang ? '\u7f51\u5740\u4e2d\u5fc5\u987b\u7528 %s \u6807\u51fa\u641c\u7d22\u8bcd\u7684\u4f4d\u7f6e' : 'The address must contain %s where the search words go';
+      await page.waitForFunction(text => document.querySelector('#customForm').textContent.includes(text), message);
+      assert.equal((await called(page, 'setSearch')).length, 1, 'a refused address is not sent');
+      await page.fill('#customUrl', 'https://find.example/?q=%s');
+      await page.click('#saveCustom');
+      await page.waitForFunction(text => document.querySelector('#customForm').textContent.includes(text), lang ? '\u5df2\u4fdd\u5b58' : 'Saved');
+      assert.deepEqual((await called(page, 'setSearch'))[1], ['setSearch', { engine: 'custom', customUrl: 'https://find.example/?q=%s' }]);
+      assert.equal(await page.inputValue('#customUrl'), 'https://find.example/?q=%s');
+      await shot(page, lang ? 'settings-zh' : 'settings');
+      // In Chinese the language door also asks for the dictionary files it has already (404 here, as on the other pages).
+      assert.deepEqual(lang ? errors.filter(text => !text.includes('404')) : errors, []);
       await context.close();
     }
 

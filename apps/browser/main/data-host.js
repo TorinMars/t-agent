@@ -12,6 +12,8 @@ const { createHistory, historyFile } = require('./history');
 const { createDownloadList, watchDownloads } = require('./downloads');
 const { suggestions } = require('./suggest');
 const { createChromeImporter, chromeDir } = require('./import-chrome');
+const { clearBrowsingData } = require('./clear-data');
+const { SITE_CHANNELS } = require('./ipc-surface');
 const { isInternalPage, internalPageName, internalPageUrl, ABOUT_BLANK } = require('./tab-model');
 
 const str = (value, max = 8192) => (typeof value === 'string' ? value.slice(0, max) : '');
@@ -100,7 +102,7 @@ function openInternal(browser, name) {
 //   browser        the window manager (window.js)
 //   settings       the object of browser-settings.js; its `bookmarksBar` and `search` are read and written here
 // Returns { menuHandlers, stores, flush, stop }; menuHandlers go into createDispatcher({ handlers }).
-function createDataHost({ electron, session, browser, userData, settings, saveSettings, headless = false, now = Date.now }) {
+function createDataHost({ electron, session, browser, userData, settings, saveSettings, headless = false, now = Date.now, extensionIds = () => [] }) {
   const { app, ipcMain, webContents, shell, Notification } = electron;
   const { installInternalPages } = require('./internal-pages');
 
@@ -153,7 +155,7 @@ function createDataHost({ electron, session, browser, userData, settings, saveSe
     };
     contents.on('did-navigate', (_navigation, url) => visit(url));
     contents.on('did-navigate-in-page', (_navigation, url, isMainFrame) => { if (isMainFrame) visit(url); });
-    contents.on('page-title-updated', (_titleEvent, title) => { if (owned()) history.setTitle(contents.getURL(), title); });
+    contents.on('page-title-updated', (_titleEvent, title) => { if (owned() && !contents.taErrorPage) history.setTitle(contents.getURL(), title); });
     contents.once('destroyed', () => lastVisit.delete(contents.id));
   });
 
@@ -185,6 +187,10 @@ function createDataHost({ electron, session, browser, userData, settings, saveSe
         return run(...args);
       });
     }
+    ipcMain.handle(SITE_CHANNELS.clear, (event, options) => {
+      if (internalPageOf(event) !== 'history') throw new Error('Not allowed');
+      return clearBrowsingData(options && typeof options === 'object' ? options : {}, { history, downloads, session, extensionIds, now });
+    });
     // UI windows only: the suggestions and the overlay switch.
     ipcMain.handle(CHROME_CHANNELS.suggest, (event, text) => {
       if (!browser.shellOf(event)) throw new Error('Not allowed');

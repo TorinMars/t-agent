@@ -74,7 +74,9 @@ function createTabHost({ browser, wait: pause = wait, showNative = true, marks =
     contents.sendInputEvent({ type: 'keyUp', keyCode, modifiers: names });
   }
 
+  const opening = new Set(); // tabs a session is opening and does not own yet: they count as held (site-host.js)
   const host = {
+    opening,
     tabs() {
       const out = [];
       for (const shell of browser.allShells()) { const { tabs, activeId } = shell.tabs.list(); for (const tab of tabs) out.push(describe(shell, tab, activeId)); }
@@ -107,10 +109,13 @@ function createTabHost({ browser, wait: pause = wait, showNative = true, marks =
         tab = shell.tabs.create(url, { activate: active });
       }
       if (!tab) throw Object.assign(new Error('This address cannot be opened in a tab'), { code: 'TAB_NOT_SCRIPTABLE' });
+      opening.add(tab.id); // the caller adopts it right after this returns
+      const release = () => setTimeout(() => opening.delete(tab.id), 0);
       const contents = shell.tabs.contentsFor(tab.id);
       // A blank tab has no document until it loads one; a recording needs it before the page loads.
       if (contents && url === 'about:blank') await contents.loadURL('about:blank').catch(() => {});
       if (contents) await loaded(contents);
+      release();
       return host.tab(tab.id) || { id: tab.id, windowId: shell.id, url, title: '', active };
     },
     close: id => { const shell = shellOf(id); return Boolean(shell) && shell.tabs.close(id); },
@@ -280,7 +285,22 @@ function createBridgeHost({ electron, browser, userData, headless = false, env =
     return pairingWindow;
   }
 
-  return { enabled, start, stop, bookmarksChanged: () => { if (sync) sync.changed(); }, state: publicState, openPairing, menuHandlers: { openPairing: () => { openPairing(); } }, tabHost, CHANNELS };
+  // What the site rules need to know about a tab (site-host.js): a session holds it (and the person did not take it over), and its cover is up.
+  function agentState(contents) {
+    const id = tabHost.tabIdOf(contents);
+    const control = commands?.control;
+    if (id === null) return { held: false, covered: false };
+    if (tabHost.opening.has(id)) return { held: true, covered: true };
+    const held = Boolean(control) && control.owners.has(id) && !control.takenOver.has(id);
+    return { held, covered: held && control.covered(id) };
+  }
+  // A line in the session panel's steps: what was refused while the session had the tab.
+  function agentNote(contents, sentence) {
+    const id = tabHost.tabIdOf(contents);
+    if (id !== null) commands?.control.note(id, sentence);
+  }
+
+  return { enabled, start, stop, agentState, agentNote, bookmarksChanged: () => { if (sync) sync.changed(); }, state: publicState, openPairing, menuHandlers: { openPairing: () => { openPairing(); } }, tabHost, CHANNELS };
 }
 
 module.exports = { createTabHost, createBridgeHost, CHANNELS, SCRIPT_WORLD, INDICATOR_LINGER_MS };

@@ -15,6 +15,7 @@ const ACTIONS = Object.freeze([
   'reload', 'forceReload', 'stop', 'actualSize', 'zoomIn', 'zoomOut', 'devTools',
   'back', 'forward', 'home', 'bookmarkThisPage', 'toggleBookmarksBar', 'openHistory', 'openDownloads', 'openBookmarks', 'openImport',
   'selectNextTab', 'selectPreviousTab', 'selectTab', 'selectLastTab', 'openExtensions', 'openPairing', 'help', 'makeDefaultBrowser',
+  'siteSettings',
 ]);
 
 // Items that keep a second shortcut: Electron gives an item one accelerator, so the second one is a hidden twin (macOS runs a hidden item's
@@ -31,6 +32,7 @@ function buildTemplate({ appName = 'T-Agent Browser' } = {}) {
         { id: 'about', label: `About ${appName}`, role: 'about' },
         sep('sepAppSettings'),
         { id: 'settings', label: 'Settings\u2026', accelerator: 'CmdOrCtrl+,', action: 'openSettings' }, // tagent-browser://settings
+        { id: 'siteSettings', label: 'Site Settings\u2026', action: 'siteSettings' }, // tagent-browser://site-settings (site-host.js)
         { id: 'makeDefaultBrowser', label: 'Make T-Agent Browser the Default Browser\u2026', action: 'makeDefaultBrowser' }, // item 1.6
         { id: 'importChrome', label: 'Import from Chrome\u2026', action: 'openImport' }, // item E.2: tagent-browser://import
         sep('sepAppServices'),
@@ -209,7 +211,7 @@ function createDispatcher({ current, zoom, openWindow = () => {}, handlers = {} 
 
     newTab: () => { const shell = current(); if (shell) shell.tabs.create(''); else openWindow(); },
     openLocation: onWindow(shell => shell.send('focusAddress', {})),
-    closeTab: onWindow(shell => shell.tabs.close(activeId(shell))),
+    closeTab: onWindow(shell => shell.tabs.close(activeId(shell), { ask: true })),
     closeWindow: onWindow(shell => shell.close()),
     print: onTab(contents => contents.print()),
     openSettings: () => {}, // replaced by the data host (data-host.js) through `handlers`
@@ -242,6 +244,7 @@ function createDispatcher({ current, zoom, openWindow = () => {}, handlers = {} 
     selectTab: onWindow((shell, index) => selectByIndex(shell, index)),
     selectLastTab: onWindow(shell => selectByIndex(shell, shell.tabs.list().tabs.length - 1)),
     openExtensions: () => {}, // replaced by the extension host (extensions.js, item E.1) through `handlers`
+    siteSettings: () => {}, // replaced by the site host (site-host.js) through `handlers`
     openPairing: () => {}, // replaced by the bridge host (bridge-host.js, item 2.2) through `handlers`
     help: () => {}, // a placeholder until there is a help page
     makeDefaultBrowser: () => {}, // replaced in index.js (item 1.6, default-browser.js) through `handlers`

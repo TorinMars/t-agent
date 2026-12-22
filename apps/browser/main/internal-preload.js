@@ -33,8 +33,23 @@ if (window.location.protocol === 'tagent-browser:' && window === window.top) {
     },
   });
 
+  // The Site settings page gets its own group and no other page does; the main process checks the address of every request.
+  const siteSettings = window.location.hostname !== 'site-settings' ? undefined : Object.freeze({
+    list: () => ipcRenderer.invoke('site:list'),
+    set: (origin, kind, value) => ipcRenderer.invoke('site:set', text(origin), text(kind), text(value)),
+    remove: origin => ipcRenderer.invoke('site:remove', text(origin)),
+    reset: () => ipcRenderer.invoke('site:reset'),
+  });
+  // Clearing browsing data, for the History page only.
+  const clearing = window.location.hostname !== 'history' ? undefined : options => ipcRenderer.invoke('data:clear', {
+    range: text(options && options.range), history: Boolean(options && options.history), cookies: Boolean(options && options.cookies),
+    cache: Boolean(options && options.cache), downloads: Boolean(options && options.downloads),
+  });
+
   contextBridge.exposeInMainWorld('tagentBrowser', Object.freeze({
     ...(extensions ? { extensions } : {}),
+    ...(siteSettings ? { siteSettings } : {}),
+    ...(clearing ? { clearData: clearing } : {}),
     bookmarks: Object.freeze({
       tree: () => ipcRenderer.invoke('bookmarks:tree'),
       bar: () => ipcRenderer.invoke('bookmarks:bar'),

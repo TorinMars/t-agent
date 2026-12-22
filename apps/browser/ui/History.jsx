@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
+import Checkbox from '@mui/material/Checkbox';
 import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
@@ -15,7 +16,7 @@ import RadioGroup from '@mui/material/RadioGroup';
 import Typography from '@mui/material/Typography';
 import { Icon } from '../../../scripts/h5-shell/Icons.jsx';
 import { PageShell, Empty, Letter } from './PageShell.jsx';
-import { CLEAR_RANGES, dayKind, groupByDay, hostOfUrl, letterOf } from './internal-model.mjs';
+import { CLEAR_KINDS, CLEAR_RANGES, dayKind, groupByDay, hostOfUrl, letterOf } from './internal-model.mjs';
 
 const PAGE = 100;
 
@@ -25,21 +26,32 @@ function dayTitle(day) {
   return kind === 'today' ? `Today - ${long}` : kind === 'yesterday' ? `Yesterday - ${long}` : long;
 }
 
-// The confirmation of "Clear browsing data": it cannot be undone, so it asks (the error colour on the button that clears).
+// "Clear browsing data": the range, what to clear, and a confirming button in the error colour (it cannot be undone).
 function ClearDialog({ open, onClose, onClear }) {
   const [range, setRange] = useState('day');
+  const [kinds, setKinds] = useState(() => Object.fromEntries(CLEAR_KINDS.map(item => [item.key, item.on])));
+  const whole = CLEAR_KINDS.some(item => !item.ranged && kinds[item.key]) && range !== 'all';
   return (
     <Dialog open={open} onClose={onClose} fullWidth maxWidth="xs">
-      <DialogTitle>Clear browsing history</DialogTitle>
+      <DialogTitle>Clear browsing data</DialogTitle>
       <DialogContent>
+        <Typography variant="subtitle2" component="h2">Time range</Typography>
         <RadioGroup value={range} onChange={event => setRange(event.target.value)} aria-label="Time range">
-          {CLEAR_RANGES.map(item => <FormControlLabel key={item.value} value={item.value} control={<Radio />} label={item.label} />)}
+          {CLEAR_RANGES.map(item => <FormControlLabel key={item.value} value={item.value} control={<Radio size="small" />} label={item.label} />)}
         </RadioGroup>
-        <Typography variant="caption" color="text.secondary">This removes the pages you visited from this list and from the address suggestions. It cannot be undone.</Typography>
+        <Typography variant="subtitle2" component="h2" sx={{ pt: 1 }}>What to clear</Typography>
+        <Box sx={{ display: 'flex', flexDirection: 'column' }}>
+          {CLEAR_KINDS.map(item => (
+            <FormControlLabel key={item.key} className="clearKind" data-kind={item.key} label={item.label}
+              control={<Checkbox size="small" checked={kinds[item.key]} onChange={event => setKinds({ ...kinds, [item.key]: event.target.checked })} />} />
+          ))}
+        </Box>
+        {whole && <Typography id="wholeNote" variant="caption" color="warning.main" component="p">Cookies, site data and cached files are cleared for all time, whatever the range.</Typography>}
+        <Typography variant="caption" color="text.secondary" component="p">Bookmarks, saved site permissions, extensions and the connection to T-Agent stay. It cannot be undone.</Typography>
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>Cancel</Button>
-        <Button id="confirmClear" color="error" onClick={() => onClear(range)}>Clear history</Button>
+        <Button id="confirmClear" color="error" disabled={!Object.values(kinds).some(Boolean)} onClick={() => onClear({ range, ...kinds })}>Clear data</Button>
       </DialogActions>
     </Dialog>
   );
@@ -68,7 +80,7 @@ export function History({ api }) {
     const last = entries[entries.length - 1];
     api.history.query({ text, limit: PAGE, before: last.id }).then(result => { setEntries(current => [...current, ...result.entries]); setMore(result.more); });
   };
-  const clear = range => api.history.clear(range).then(() => { setClearing(false); load(); });
+  const clear = options => api.clearData(options).then(() => { setClearing(false); load(); });
 
   const groups = groupByDay(entries || []);
   return (

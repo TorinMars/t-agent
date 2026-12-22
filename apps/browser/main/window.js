@@ -145,7 +145,8 @@ function createBrowser({ session, userDataDir, headless = false, saveDelayMs = 4
     win.on('enter-full-screen', () => tellWindowButtons(true));
     win.on('leave-full-screen', () => tellWindowButtons(false));
     // The tabs of a window that is closed go on the closed-tab stack.
-    win.on('close', () => { for (const entry of tabs.closedEntries()) closedTabs.push(entry); });
+    // (A close held back to ask about unsaved changes, site-host.js, is not a close yet.)
+    win.on('close', event => { if (!event.defaultPrevented) for (const entry of tabs.closedEntries()) closedTabs.push(entry); });
     win.on('closed', () => { shells.delete(uiId); tabs.destroy(); saver.schedule(); });
     win.webContents.once('did-finish-load', () => {
       if (adopt) {
@@ -265,7 +266,7 @@ function createBrowser({ session, userDataDir, headless = false, saveDelayMs = 4
       return run(shell, ...args);
     });
     handle(CHANNELS.create, (shell, input) => shell.tabs.create(typeof input === 'string' ? input : ''));
-    handle(CHANNELS.close, (shell, id) => isId(id) && shell.tabs.close(id));
+    handle(CHANNELS.close, (shell, id) => isId(id) && shell.tabs.close(id, { ask: true }));
     handle(CHANNELS.activate, (shell, id) => isId(id) && shell.tabs.activate(id));
     handle(CHANNELS.navigate, (shell, id, input) => (isId(id) && typeof input === 'string' ? shell.tabs.navigate(id, input) : null));
     handle(CHANNELS.back, (shell, id) => isId(id) && shell.tabs.back(id));

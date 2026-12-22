@@ -150,7 +150,7 @@ test('the IPC surface: preload.js repeats exactly the channels and events of ipc
   assert.ok(preload.includes(`'${EVENT_CHANNEL}'`));
   const names = /const EVENT_NAMES = \[([^\]]*)\]/.exec(preload)[1].split(',').map(part => part.trim().replace(/'/g, ''));
   assert.deepEqual(names.sort(), Object.values(EVENTS).sort());
-  assert.deepEqual(Object.keys(EVENTS).sort(), ['activated', 'agent', 'closed', 'created', 'favicon', 'loading', 'moved', 'title', 'url']);
+  assert.deepEqual(Object.keys(EVENTS).sort(), ['activated', 'agent', 'closed', 'created', 'favicon', 'loading', 'moved', 'security', 'title', 'url'].sort());
   assert.equal((preload.match(/exposeInMainWorld/g) || []).length, 1, 'one exposed object');
   assert.ok(!/exposeInMainWorld\([^)]*ipcRenderer\s*[,)]/.test(preload.replace(/\n/g, ' ')));
   // The main process handles every request channel.

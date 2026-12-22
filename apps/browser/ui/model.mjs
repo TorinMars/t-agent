@@ -36,6 +36,7 @@ export function reduce(state, name, payload) {
     case 'loading': return patchTab(state, payload.id, { loading: payload.loading });
     case 'favicon': return patchTab(state, payload.id, { favicon: payload.favicon });
     case 'agent': return patchTab(state, payload.id, { agent: payload.agent === true }); // item 2.2
+    case 'security': return patchTab(state, payload.id, { certificateError: payload.certificateError === true }); // "Not secure" (site-host.js)
     case 'moved': {
       if (!state.tabs[payload.id]) return state;
       const order = state.order.filter(id => id !== payload.id);

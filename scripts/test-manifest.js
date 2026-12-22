@@ -89,6 +89,13 @@ module.exports = {
       inputs: ['apps/browser/**', 'lib/browser-shared/**', 'extensions/chrome/page.js', 'services/browser-bridge.js'],
       toolchain: ['apps/browser/node_modules/.bin/electron', '--version'], env: ['TA_SKIP_ELECTRON_BROWSER'],
     },
+    // What websites may do and what happens when a page fails (docs/design/browser-app-sites.md): the real app with local test pages, a
+    // self-signed https server, a sign-in server, and a T-Agent bridge for the agent rule.
+    {
+      file: 'test/browser-app-sites-electron.test.js',
+      inputs: ['apps/browser/**', 'lib/browser-shared/**', 'services/browser-bridge.js', 'test/fixtures/browser-app-leave/**'],
+      toolchain: ['apps/browser/node_modules/.bin/electron', '--version'], env: ['TA_SKIP_ELECTRON_BROWSER'],
+    },
     // Item 1.7: the packaging of T-Agent Browser.app (scripts/build-browser-app.js, its certificate helper and icon). Everywhere the injected-tools cases
     // run; on a Mac with `cd apps/browser && npm install` done, one real ad-hoc build with its --self-test (a few minutes the first time). VERSION.json
     // is not an input: every release changes it and only the version in Info.plist would differ.

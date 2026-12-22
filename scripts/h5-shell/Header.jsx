@@ -30,7 +30,6 @@ import { blockEnabled, setBlockEnabled, subscribe as subscribeBlock } from './in
 import { openVscode, openWorkflowRun } from './lazy-screens.jsx';
 import { BackendBadge } from './BackendBadge.jsx';
 import { backendSwitchOpen } from './BackendSwitch.jsx';
-import { PullTab } from './LayerPullTab.jsx';
 
 // The device of the shown task, as the task list tags it: its row's own engine tag (h5.js tags the rows whenever the order can be changed or more than one
 // device is listed), drawn by the same DeviceTag in its closed look. Without a tag (one device and no sorting, or a task its list does not show) the
@@ -185,14 +184,13 @@ export function Header({ ui }) {
         <PlanUsageButton ui={ui} phone={!wide} />
         <MoreMenu ui={ui} phone={!wide} updateDot={state.updateDot} width={wide ? null : state.terminalWidth} remember={state.hasTarget} vscode={!state.vscodeOff} />
       </Toolbar>
-      {!wide && state.touch ? <PullTab ui={ui} /> : null}
     </AppBar>
   );
 }
 
 const WAITING_BADGE_SX = { '& .MuiBadge-badge': { typography: 'caption', fontSize: 10, fontWeight: 500, height: 16, minWidth: 16, px: 0.5, pointerEvents: 'none' } };
 // The collapsed phone header keeps Plan usage mounted (its details may be anchored to it) and only hides it; the search icon goes with it (it is back when the keyboard is).
-const COLLAPSED_HEADER = { '& #h5-usage, & #h5-search, & #h5-pull-tab': { display: 'none' } };
+const COLLAPSED_HEADER = { '& #h5-usage, & #h5-search': { display: 'none' } };
 
 // "Search" (`#h5-search`): opens the search and command bar (CommandBar.jsx; "The search and command bar" in docs/design/apps-and-navigation.md), which finds apps, sessions, tasks and
 // settings. The other ways in are Ctrl or Cmd+K and, on a phone, the pull down on this header (CommandGestures.jsx). No column of the multi-column view has one. On a phone narrower than
@@ -257,7 +255,6 @@ function NotebookHeader({ ui, state, wide, docked, fold, device }) {
         <PlanUsageButton ui={ui} phone={!wide} />
         <MoreMenu ui={ui} phone={!wide} updateDot={state.updateDot} notebook />
       </Toolbar>
-      {!wide && state.touch ? <PullTab ui={ui} /> : null}
     </AppBar>
   );
 }

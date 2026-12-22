@@ -122,6 +122,9 @@ function createDownloadList({ dir, fs, now = Date.now, newId = () => `dl_${crypt
   return { file, add, update, remove, clearFinished, get: id => { const entry = get(id); return entry ? { ...entry } : null; }, list, flush: save };
 }
 
+// The files the person chose in "Save ... As" (context-menu.js): address -> path, used once by the download of that address.
+const chosenPaths = new Map();
+
 // watchDownloads({ session, list, folder, fs, shell, Notification, dock, shouldNotify, retry })
 //   session       the profile's session (`on('will-download', ...)`, `downloadURL(url)`)
 //   folder        () => the folder to save into (app.getPath('downloads'))
@@ -138,7 +141,9 @@ function watchDownloads({ session, list, folder, fs, shell, Notification = null,
   session.on('will-download', (_event, item, webContents) => {
     const dir = folder();
     const name = safeName(item.getFilename());
-    const target = uniquePath(dir, name, candidate => fs.existsSync(candidate));
+    const asked = item.getURLChain?.()[0] || item.getURL();
+    const target = chosenPaths.get(asked) || uniquePath(dir, name, candidate => fs.existsSync(candidate));
+    chosenPaths.delete(asked);
     item.setSavePath(target); // a path set here means no save dialog
     const entry = list.add({ url: item.getURL(), filename: path.basename(target), path: target, mime: item.getMimeType(), totalBytes: Math.max(0, item.getTotalBytes()), receivedBytes: 0, state: 'progressing' });
     running.set(entry.id, item);
@@ -190,4 +195,4 @@ function watchDownloads({ session, list, folder, fs, shell, Notification = null,
   };
 }
 
-module.exports = { FILE_NAME, STATES, safeName, uniquePath, createDownloadList, watchDownloads };
+module.exports = { chosenPaths, FILE_NAME, STATES, safeName, uniquePath, createDownloadList, watchDownloads };

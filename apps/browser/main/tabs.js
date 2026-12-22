@@ -4,7 +4,7 @@
 // creating and destroying views, sizing and stacking them, wiring each tab's events, and handling window.open.
 // "Phase 1 in detail" in docs/design/browser-app.md and "Process model" in docs/design/browser-app-shell.md; the pattern of the window.open policy follows min's viewManager.js (read, not copied).
 const { WebContentsView } = require('electron');
-const { TabList, historyDirection, ABOUT_BLANK, normalizeInput, windowOpenDecision, tabMayLoad, isInternalPage, EXTENSION_PAGE } = require('./tab-model');
+const { TabList, historyDirection, ABOUT_BLANK, normalizeInput, windowOpenDecision, tabMayLoad, isInternalPage, EXTENSION_PAGE, viewSourceUrl, isViewSourceUrl } = require('./tab-model');
 const { EVENTS } = require('./ipc-surface');
 
 // A tab is untrusted web content: no Node, isolated from the page's world, sandboxed, and given no preload.
@@ -40,7 +40,8 @@ const POPUP_SIZE = Object.freeze({ width: 520, height: 640 });
 //   observer     optional { added(contents, win), activated(contents) } for the extension host (item E.1): it hears about every tab's web contents
 //                (also one that moved here from another window, and a restored tab that is not loaded yet) and about the active tab
 //   searchUrl    optional () => the address with %s for a search (the person's search engine), asked each time typed text is read
-function createTabs({ win, session, topInset, emit, onEmpty, allocateId, windowId = null, onTabClosed = null, observer = null, searchUrl = null }) {
+//   pageMenu     optional (tabId, contents, params) for the context-menu event of a tab's page (context-menu.js)
+function createTabs({ win, session, topInset, emit, onEmpty, allocateId, windowId = null, onTabClosed = null, observer = null, searchUrl = null, pageMenu = null }) {
   // What typed text means: an address, or a search with the engine chosen now.
   const typedTarget = input => normalizeInput(input, searchUrl ? { searchUrl: searchUrl() } : undefined);
 
@@ -48,6 +49,7 @@ function createTabs({ win, session, topInset, emit, onEmpty, allocateId, windowI
   const views = new Map(); // tab id -> WebContentsView
   const unwires = new Map(); // tab id -> a function that removes the listeners wire() put on the tab's contents
   const pending = new Set(); // ids of restored tabs whose page is not loaded yet (it loads when the tab is first shown)
+  const sourceTabs = new Set(); // ids of "view source" tabs (the only tabs that may load a view-source: address)
   const agentTabs = new Set(); // item 2.2: ids of tabs an agent session is working in now (the strip marks them; the flag is not saved)
   let destroyed = false;
   let covered = false; // item 1.5: the address suggestions are open, so the page in front is hidden and the UI beneath shows the list
@@ -108,14 +110,41 @@ function createTabs({ win, session, topInset, emit, onEmpty, allocateId, windowI
 
   // No path may send a tab's main frame to an address tabMayLoad() refuses (file:, javascript:, ...): not a page, not a redirect, and not code
   // that calls loadURL itself, such as the extension library's chrome.tabs.update. One place, the rule of tab-model.js.
-  function guardNavigation(contents) {
+  function guardNavigation(contents, source = false) {
     const loadURL = contents.loadURL.bind(contents);
-    contents.loadURL = (url, options) => (tabMayLoad(url) ? loadURL(url, options) : Promise.reject(new Error(`This address cannot be opened in a tab: ${String(url).slice(0, 80)}`)));
+    contents.loadURL = (url, options) => (tabMayLoad(url) || (source && isViewSourceUrl(url)) ? loadURL(url, options) : Promise.reject(new Error(`This address cannot be opened in a tab: ${String(url).slice(0, 80)}`)));
     // A page, a redirect or a script may not send a tab to one of the browser's own pages (tagent-browser://), unless the tab is on one already.
     const refuse = (event, url) => { if (!tabMayLoad(url) || (isInternalPage(url) && !isInternalPage(contents.getURL()))) event.preventDefault(); };
     contents.on('will-navigate', (event, url) => refuse(event, url));
     contents.on('will-redirect', (event, url) => refuse(event, url));
     contents.on('will-frame-navigate', event => { if (event.isMainFrame) refuse(event, event.url); });
+  }
+
+  // Pinned, muted and playing sound: one event with all three.
+  function flags(id, patch) {
+    if (!update(id, patch)) return false;
+    const tab = model.get(id);
+    emit(EVENTS.flags, { id, pinned: tab.pinned, muted: tab.muted, audible: tab.audible });
+    return true;
+  }
+
+  // Pins or unpins: a pinned tab moves to the end of the pinned ones, an unpinned one to the start of the others.
+  function setPinned(id, pinned) {
+    const from = model.indexOf(id);
+    if (from < 0 || model.get(id).pinned === (pinned === true)) return false;
+    const to = model.setPinned(id, pinned === true);
+    const tab = model.get(id);
+    emit(EVENTS.flags, { id, pinned: tab.pinned, muted: tab.muted, audible: tab.audible });
+    if (to !== from) emit(EVENTS.moved, { id, index: to });
+    return true;
+  }
+
+  function setMuted(id, muted) {
+    const contents = contentsOf(id);
+    if (!contents) return false;
+    contents.setAudioMuted(muted === true);
+    flags(id, { muted: muted === true });
+    return true;
   }
 
   // Returns a function that removes every listener again: a tab that moves to another window is wired anew by that window.
@@ -138,6 +167,8 @@ function createTabs({ win, session, topInset, emit, onEmpty, allocateId, windowI
     on('did-navigate-in-page', () => pushNavigationState(id));
     on('did-create-window', popup => adoptPopup(popup, id));
     contents.setWindowOpenHandler(details => handleWindowOpen(id, details));
+    on('audio-state-changed', event => flags(id, { audible: Boolean(event && event.audible) }));
+    if (pageMenu) on('context-menu', (_event, params) => pageMenu(id, contents, params));
     on('before-input-event', (_event, input) => historyKey(id, contents, input));
     return () => {
       if (contents.isDestroyed()) return;
@@ -174,19 +205,27 @@ function createTabs({ win, session, topInset, emit, onEmpty, allocateId, windowI
   // text is something a tab must not load. Options: `afterId` / `index` place it, `activate: false` opens it in the background, and
   // `lazy: true` (session restore) keeps the page unloaded until the tab is first shown, with `title` as the title meanwhile.
   //   `extensionPage: true` (only for the extension host, item E.1) also accepts the address of an extension's own page (chrome-extension://<id>/...).
-  function create(input, { afterId = null, index = null, activate = true, lazy = false, title = '', extensionPage = false } = {}) {
+  //   `pinned` makes a pinned tab. `viewSource: true` (menu items only) opens view-source: of an http(s) address. `internal: true` keeps the
+  //   query of one of the browser's own pages. `history: { entries, index }` (Duplicate) loads a copied back and forward list instead.
+  function create(input, { afterId = null, index = null, activate = true, lazy = false, title = '', extensionPage = false, pinned = false, viewSource = false, internal = false, history = null } = {}) {
     if (destroyed) return null;
     let url = ABOUT_BLANK;
     if (extensionPage && EXTENSION_PAGE.test(String(input))) {
+      url = String(input);
+    } else if (viewSource) {
+      url = viewSourceUrl(input);
+      if (!url) return null;
+    } else if (internal && isInternalPage(input)) {
       url = String(input);
     } else if (input) {
       const target = typedTarget(input);
       if (!target || target.kind === 'blocked') return null;
       url = target.url;
     }
-    const tab = model.add({ url, title }, { afterId, index, activate });
+    const tab = model.add({ url, title, pinned }, { afterId, index, activate });
     const view = new WebContentsView({ webPreferences: { ...TAB_WEB_PREFERENCES, session } });
-    guardNavigation(view.webContents);
+    guardNavigation(view.webContents, viewSource);
+    if (viewSource) sourceTabs.add(tab.id);
     views.set(tab.id, view);
     unwires.set(tab.id, wire(tab.id, view.webContents));
     win.contentView.addChildView(view);
@@ -196,7 +235,8 @@ function createTabs({ win, session, topInset, emit, onEmpty, allocateId, windowI
     if (lazy && url !== ABOUT_BLANK) pending.add(tab.id);
     if (activate || model.activeId === tab.id) setActive(tab.id, { announce: true });
     else stack();
-    if (url !== ABOUT_BLANK && !lazy) view.webContents.loadURL(url).catch(() => {}); // a failed load is reported by did-fail-load, not here
+    if (history) view.webContents.navigationHistory.restore(history).catch(() => {});
+    else if (url !== ABOUT_BLANK && !lazy) view.webContents.loadURL(url).catch(() => {}); // a failed load is reported by did-fail-load, not here
     return tab;
   }
 
@@ -227,6 +267,7 @@ function createTabs({ win, session, topInset, emit, onEmpty, allocateId, windowI
     views.delete(id);
     pending.delete(id);
     agentTabs.delete(id);
+    sourceTabs.delete(id);
     unwires.delete(id);
     if (!view) return;
     if (!win.isDestroyed()) win.contentView.removeChildView(view);
@@ -243,7 +284,7 @@ function createTabs({ win, session, topInset, emit, onEmpty, allocateId, windowI
     const tab = model.get(id);
     const result = model.close(id);
     if (!result) return false;
-    if (onTabClosed) onTabClosed({ url: tab.url, title: tab.title, windowId, index: result.index });
+    if (onTabClosed) onTabClosed({ url: tab.url, title: tab.title, windowId, index: result.index, pinned: tab.pinned });
     destroyView(id);
     afterRemoval(id, result, {});
     return true;
@@ -271,16 +312,18 @@ function createTabs({ win, session, topInset, emit, onEmpty, allocateId, windowI
     unwires.delete(id);
     pending.delete(id);
     agentTabs.delete(id);
+    const wasSource = sourceTabs.delete(id);
     if (!win.isDestroyed()) win.contentView.removeChildView(view);
     afterRemoval(id, result, { moved: true });
-    return { tab: result.closed, view, pending: wasPending };
+    return { tab: result.closed, view, pending: wasPending, source: wasSource };
   }
 
   // The other half of release(): a tab (with its view) from another window joins this one at a place of the list.
-  function adopt({ tab, view, pending: wasPending = false }, { index = null, activate = true } = {}) {
+  function adopt({ tab, view, pending: wasPending = false, source = false }, { index = null, activate = true } = {}) {
     if (destroyed || view.webContents.isDestroyed()) return false;
     const place = model.insert(tab, index, { activate });
     if (place < 0) return false;
+    if (source) sourceTabs.add(tab.id);
     views.set(tab.id, view);
     unwires.set(tab.id, wire(tab.id, view.webContents));
     if (wasPending) pending.add(tab.id);
@@ -318,13 +361,13 @@ function createTabs({ win, session, topInset, emit, onEmpty, allocateId, windowI
   // What the session file keeps of this window: the tabs in order (address and title) and the place of the active one.
   function sessionState() {
     const { tabs, activeId } = model.snapshot();
-    return { tabs: tabs.map(tab => ({ url: tab.url, title: tab.title })), activeIndex: Math.max(0, tabs.findIndex(tab => tab.id === activeId)) };
+    return { tabs: tabs.map(tab => ({ url: tab.url, title: tab.title, ...(tab.pinned ? { pinned: true } : {}) })), activeIndex: Math.max(0, tabs.findIndex(tab => tab.id === activeId)) };
   }
 
   // The tabs for the closed-tab stack when the whole window is closed, from the last tab to the first, so that reopening them one after
   // the other brings the first one back first.
   function closedEntries() {
-    return model.snapshot().tabs.map((tab, index) => ({ url: tab.url, title: tab.title, windowId, index })).reverse();
+    return model.snapshot().tabs.map((tab, index) => ({ url: tab.url, title: tab.title, windowId, index, pinned: tab.pinned })).reverse();
   }
 
   function destroy() {
@@ -342,6 +385,16 @@ function createTabs({ win, session, topInset, emit, onEmpty, allocateId, windowI
     forward: id => act(id, contents => { if (contents.navigationHistory.canGoForward()) contents.navigationHistory.goForward(); }),
     reload,
     move,
+    setPinned,
+    setMuted,
+    // The back and forward list of a tab's page, or null when it cannot be copied (not loaded yet, or an address a tab may not load).
+    historyOf(id) {
+      const contents = contentsOf(id);
+      if (!contents || pending.has(id)) return null;
+      const nav = contents.navigationHistory;
+      const entries = nav.getAllEntries();
+      return entries.length && entries.every(entry => tabMayLoad(entry.url)) ? { entries, index: nav.getActiveIndex() } : null;
+    },
     release,
     adopt,
     list: () => { const snapshot = model.snapshot(); return { ...snapshot, tabs: snapshot.tabs.map(tab => (agentTabs.has(tab.id) ? { ...tab, agent: true } : tab)), windowId }; },

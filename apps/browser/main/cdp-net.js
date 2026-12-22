@@ -51,6 +51,7 @@ const matches = (r, p = {}) => (!p.url_includes || r.url.includes(p.url_includes
 function createNetCapture({ host, shared, now = Date.now }) {
   const { redact, cut } = shared;
   const tabs = new Map(); // tab id -> the capture entry
+  const muted = new Set();
   const emitters = new Set();
   const listeners = new Set(); // (tab id, method, params) for every debugger message of a captured tab
   const lost = new Set();
@@ -181,7 +182,7 @@ function createNetCapture({ host, shared, now = Date.now }) {
       return cdp.send(contents, method, params || {});
     };
     s.onMessage = (_event, method, params, sessionId) => {
-      if (sessionId) return;
+      if (sessionId || muted.has(id)) return; // item 2.5: nothing is kept while a site question is open
       for (const fn of listeners) fn(id, method, params || {});
       const run = handle(id, s, method, params || {}).catch(() => {});
       s.pending.add(run);
@@ -267,6 +268,7 @@ function createNetCapture({ host, shared, now = Date.now }) {
 
   return {
     handlers, open, drop, settle,
+    mute: (id, on) => { if (on) muted.add(id); else muted.delete(id); },
     get: id => tabs.get(id) || null,
     onEmit: fn => emitters.add(fn),
     onMessage: fn => listeners.add(fn),

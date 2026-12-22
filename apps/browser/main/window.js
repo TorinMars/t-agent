@@ -40,6 +40,7 @@ function createBrowser({ session, userDataDir, headless = false, saveDelayMs = 4
   const closedTabs = new ClosedTabStack();
   // The extension host (item E.1) hears about every tab's web contents through this; null while extension support is off.
   let tabObserver = null;
+  const tabListeners = new Set(); // item 2.5: the gate hears about tabs that close, move or come to the front
   const observer = { added: (contents, win) => { if (tabObserver) tabObserver.added(contents, win); }, activated: contents => { if (tabObserver) tabObserver.activated(contents); } };
 
   const store = new SessionStore({ fs, file: path.join(userDataDir, SESSION_FILE) });
@@ -110,6 +111,7 @@ function createBrowser({ session, userDataDir, headless = false, saveDelayMs = 4
     const emit = (name, payload) => {
       if (!win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send(EVENT_CHANNEL, { name, payload });
       if (CHANGES.has(name)) saver.schedule();
+      for (const listener of tabListeners) listener(name, payload);
     };
     const tabs = createTabs({
       win,
@@ -293,6 +295,7 @@ function createBrowser({ session, userDataDir, headless = false, saveDelayMs = 4
     // For the menu and page tools (menu.js, page-actions.js): the window of an IPC event, and every open window.
     shellOf,
     allShells: orderedShells,
+    onTabEvent: listener => { tabListeners.add(listener); },
     extensionApi,
   };
 }

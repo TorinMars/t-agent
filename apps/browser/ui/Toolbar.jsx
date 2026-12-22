@@ -122,7 +122,7 @@ function Suggestions({ items, highlight, onPick }) {
   );
 }
 
-export function Toolbar({ api, state, tab, zoom, zoomShown, height }) {
+export function Toolbar({ api, state, tab, zoom, zoomShown, height, panelOpen = false, onPanel = null }) {
   const id = state.activeId;
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
@@ -204,6 +204,7 @@ export function Toolbar({ api, state, tab, zoom, zoomShown, height }) {
       </Paper>
       <FindBar api={api} open={find.open} seed={find.seed} onClose={() => setFind(current => ({ ...current, open: false }))} />
       <ExtensionButtons api={api} />
+      {onPanel && <IconButton id="sessionPanelToggle" aria-label="Session panel" title="Session panel" aria-pressed={panelOpen} onClick={onPanel} sx={{ ...NAV, color: panelOpen ? 'primary.main' : 'text.primary' }}><Icon name="shield" size={20} /></IconButton>}
       {tab && tab.loading && <LinearProgress sx={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 2 }} />}
     </Paper>
   );

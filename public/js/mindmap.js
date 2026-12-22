@@ -1,7 +1,9 @@
 // Mind maps, used by the page (public/js/h5.js). This file is small and loaded with every page; the editor (mind-elixir and the view, source in scripts/mindmap/) is the
 // bundle mindmap-ui.js, fetched when the view is first opened.
 //
-//   const view = MindMap.mount(element, { onClose, notify, onLayers, sources });  returns { destroy(), flush(options), setSources(list) }
+//   const view = MindMap.mount(element, { onClose, notify, onLayers, sources, tasks, open });  returns { destroy(), flush(options), setSources(list), open(target) }
+// `tasks` (optional): what the editor needs for topics linked to tasks; `open(target)` ({ instance, map, topic }, also the `open` option) resolves true
+// when the map opened at the topic ("Topics linked to tasks" in docs/design/mind-maps.md).
 // `onLayers(closers)`: the back gesture's layers, innermost last (scripts/h5-shell/back.mjs).
 // `sources`: the services whose maps are listed, in the order of the task list: [{ key, label, base, online }] (`base`: `/api/mindmaps` or
 // `/api/remote-servers/:id/mindmaps`). An empty list: not known yet. `setSources` gives the view a new list when the services change.
@@ -39,7 +41,7 @@ const MindMap = (() => {
     container.setAttribute('role', 'dialog');
     container.setAttribute('aria-modal', 'true');
     container.setAttribute('aria-label', tr('Mind maps'));
-    loadBundle().then(ui => {
+    const ready = loadBundle().then(ui => {
       if (disposed) return;
       container.textContent = '';
       view = ui.mount(container, { ...options, sources });
@@ -51,6 +53,7 @@ const MindMap = (() => {
     return {
       flush(flushOptions) { return view ? view.flush(flushOptions) : Promise.resolve(); },
       setSources(list) { sources = list; if (view && view.setSources) view.setSources(list); },
+      open(target) { return ready.then(() => (view && view.open ? view.open(target) : false)); },
       destroy() {
         disposed = true;
         if (view) view.destroy();

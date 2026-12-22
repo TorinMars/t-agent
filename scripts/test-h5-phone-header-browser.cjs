@@ -32,7 +32,8 @@ const USAGE = now => ({ engine: { instance_id: LOCAL_ID, name: 'T01' }, agents: 
   { agent: 'codex', state: 'ok', account: 'cccccccccccc', read_at: now - 60000, windows: windows(now, 2, 22) },
 ] });
 
-async function openPage(browser, { viewport, touch = false }) {
+// `pick: false` leaves the page with no task shown; `empty: true` gives the task no session (and picks nothing either).
+async function openPage(browser, { viewport, touch = false, pick = true, empty = false }) {
   const context = await browser.newContext({ viewport, ...(touch ? { isMobile: true, hasTouch: true } : {}), deviceScaleFactor: SHOTS ? 3 : 1 });
   const page = await context.newPage();
   page.on('pageerror', error => pageErrors.push(error.message));
@@ -44,6 +45,15 @@ async function openPage(browser, { viewport, touch = false }) {
       close() { this.readyState = 3; }
     };
     window.WebSocket.OPEN = 1; window.WebSocket.CONNECTING = 0;
+    // The system keyboard, stubbed as in test-h5-compact-draft-browser.cjs: a shorter `visualViewport` while a text field has the focus.
+    let visual = null;
+    const viewport = new EventTarget();
+    Object.defineProperties(viewport, {
+      height: { get: () => visual ?? window.innerHeight },
+      width: { get: () => window.innerWidth }, offsetTop: { get: () => 0 }, offsetLeft: { get: () => 0 }, scale: { get: () => 1 },
+    });
+    Object.defineProperty(window, 'visualViewport', { value: viewport, configurable: true });
+    window.setKeyboard = height => { visual = height ? window.innerHeight - height : null; viewport.dispatchEvent(new Event('resize')); };
   });
   await page.addInitScript(activityStreamMock);
   await page.route(`${ORIGIN}/**`, async route => {
@@ -64,9 +74,9 @@ async function openPage(browser, { viewport, touch = false }) {
     if (p === '/api/agent-usage') return json(USAGE(Date.now()));
     if (p === '/api/tasks' && method === 'GET') return json([{ id: 1, title: 'SELF-TAGENT', status: 'doing', work_dir: '/work/self' }]);
     if (p === '/api/task-groups') return json([{ key: 'doing', name: 'In progress', sort_order: 1 }]);
-    if (p === '/api/tasks/terminal-activity') return json({ 1: { c1: 'running' } });
+    if (p === '/api/tasks/terminal-activity') return json(empty ? {} : { 1: { c1: 'running' } });
     if (p === '/api/tasks/terminal-subagents') return json({});
-    if (p === '/api/tasks/1/terminals' && method === 'GET') return json([{ terminal_id: 'c1', title: SESSION, agent: 'claude' }]);
+    if (p === '/api/tasks/1/terminals' && method === 'GET') return json(empty ? [] : [{ terminal_id: 'c1', title: SESSION, agent: 'claude' }]);
     if (/\/terminal\/(ack|control)$/.test(p)) return json({ success: true });
     if (p === '/api/system/check-update' || p === '/api/system/update-status') return json({ status: 'up_to_date', local_version: '1.0.0' });
     return json({ error: 'not mocked' }, 404);
@@ -76,6 +86,10 @@ async function openPage(browser, { viewport, touch = false }) {
   const row = page.locator('#h5-tasks .h5-terminal-main', { hasText: SESSION });
   if (touch && !(await page.locator('#h5-tasks').isVisible())) await page.locator('#h5-open-tasks').tap();
   await page.locator('#h5-tasks').waitFor({ state: 'visible' });
+  if (!pick || empty) {
+    await page.locator('.h5-task-item', { hasText: 'SELF-TAGENT' }).waitFor();
+    return { context, page, press };
+  }
   if (!(await row.count())) await press(page.locator('.h5-task-item', { hasText: 'SELF-TAGENT' }));
   await press(row);
   await page.waitForFunction(name => document.getElementById('h5-session-name').textContent === name, SESSION);
@@ -157,9 +171,29 @@ function checkLine(g, label) {
       assert.equal(g.bar.height, 56, 'a 56px app bar');
       assert.equal(g.width, null, 'no "Wide terminal" in the phone app bar');
       assert.deepEqual(await page.evaluate(() => [...document.querySelector('.h5-header .MuiToolbar-root').children].map(node => node.id || node.className.split(' ')[0])).then(ids => ids.filter(id => /^h5-/.test(id))),
-        ['h5-open-tasks', 'h5-title-switch', 'h5-search', 'h5-usage', 'h5-header-more'], 'Tasks, the names (a button that opens Recent sessions), Search, Plan usage and More');
+        ['h5-open-tasks', 'h5-title-switch', 'h5-header-new-session', 'h5-search', 'h5-usage', 'h5-header-more'], 'Tasks, the names (a button that opens Recent sessions), New session, Search, Plan usage and More');
       assert.ok(g.title.width >= 134, `the names get at least 134px (${g.title.width})`); // 230px before the Search button (48px) came into the bar, 182px before the Layers button (44px)
       checkLine(g, '390');
+      // New session: the first of the group, a 44px target, the dialog of the task shown; hidden with the collapsed header.
+      const add = page.locator('#h5-header-new-session');
+      const box = await add.boundingBox();
+      assert.ok(box.width >= 44 && box.height >= 44, `a 44px target (${JSON.stringify(box)})`);
+      assert.ok(g.title.right <= box.x + 0.5 && box.x + box.width <= g.usage.left - 40, 'after the names, before Search and Plan usage');
+      assert.equal(await add.getAttribute('aria-label'), 'New session');
+      assert.equal(await add.getAttribute('title'), 'New session', 'no shortcut in touch input mode');
+      await press(add);
+      await page.locator('#h5-new-session-title').waitFor();
+      assert.equal(await page.locator('#h5-new-session-task').textContent(), 'SELF-TAGENT');
+      await page.keyboard.press('Escape');
+      await page.locator('#h5-new-session').waitFor({ state: 'detached' });
+      await page.locator('[data-action="draft"]').tap();
+      await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'h5-translate-input');
+      await page.evaluate(() => window.setKeyboard(336));
+      await page.locator('.h5-header[data-collapsed]').waitFor();
+      assert.equal(await add.isVisible(), false, 'hidden while the header is collapsed');
+      await page.evaluate(() => { document.activeElement.blur(); window.setKeyboard(0); });
+      await add.waitFor();
+      await settle(page);
       // Plan usage: one 48px button (44px high), Claude's row centred, bars of 3 x 14px (an agent the page does not have is left out).
       assert.equal(g.usage.width, 48, `Plan usage is 48px wide (${g.usage.width})`);
       assert.ok(g.usage.height >= 44, `a 44px target (${g.usage.height})`);
@@ -255,7 +289,19 @@ function checkLine(g, label) {
         await checkFigure(page, `320 ${used}%`, { text });
       }
       assert.match(await page.locator('#h5-usage').getAttribute('aria-label'), /^Plan usage: Claude 100% of the 7-day limit \(5 hours 56% left, 7 days 0% left\)$/, 'the name says which limit the number is of');
+      assert.equal(await page.locator('#h5-header-new-session').isVisible(), false, 'below 360px New session steps aside, as Search does');
       await shot(page, 'phone-header-320.png', '.h5-header');
+      await page.setViewportSize({ width: 360, height: 640 });
+      await page.waitForTimeout(200);
+      const small = await header(page);
+      console.log(`360px: the title block is ${small.title.width}px wide, the session name ${small.name.width}px`);
+      assert.ok(await page.locator('#h5-header-new-session').isVisible() && await page.locator('#h5-search').isVisible(), 'both buttons at 360px');
+      // 360 to 389px: "· running" steps aside (the dot says it), so the session name keeps room beside the tag and nothing overlaps.
+      assert.ok(await page.locator('.h5-header .h5-header-state').isHidden(), 'no state word at 360px');
+      assert.ok(small.task.width > 60 && small.name.width > 30, `the task and session names keep some room (${small.task.width}, ${small.name.width})`);
+      assert.ok(small.overflow <= 0 && small.tagCut <= 0 && small.tag.right <= small.name.left + 0.5, `the tag is whole and nothing runs past the bar (${JSON.stringify([small.overflow, small.tag, small.name])})`);
+      assert.ok(small.name.right <= small.subline.right + 0.5 && small.subline.right <= small.title.right + 0.5 && small.title.right <= small.usage.left + 0.5 && small.usage.right <= small.more.left + 0.5, `no overlap at 360px (${JSON.stringify([small.name, small.title, small.usage, small.more])})`);
+      await shot(page, 'phone-header-360.png', '.h5-header');
       await context.close();
     }
 
@@ -265,8 +311,13 @@ function checkLine(g, label) {
       const g = await header(page);
       assert.equal(g.bar.height, 48, 'the 48px bar');
       assert.ok(g.width, '"Wide terminal" is in the bar');
-      assert.equal(await page.evaluate(() => [document.getElementById('h5-term-width').nextElementSibling.id, document.getElementById('h5-search').nextElementSibling.id, document.getElementById('h5-usage').nextElementSibling.id].join(' ')), 'h5-search h5-usage h5-header-more',
-        'Wide terminal, Search, Plan usage, More');
+      assert.equal(await page.evaluate(() => [document.getElementById('h5-term-width').nextElementSibling.id, document.getElementById('h5-header-new-session').nextElementSibling.id, document.getElementById('h5-search').nextElementSibling.id, document.getElementById('h5-usage').nextElementSibling.id].join(' ')), 'h5-header-new-session h5-search h5-usage h5-header-more',
+        'Wide terminal, New session, Search, Plan usage, More');
+      assert.match(await page.locator('#h5-header-new-session').getAttribute('title'), /^New session \((⌘⇧O|Ctrl\+Shift\+O)\)$/, 'the shortcut in its title on a computer');
+      await page.locator('#h5-header-new-session').click();
+      assert.equal(await page.locator('#h5-new-session-task').textContent(), 'SELF-TAGENT', 'the dialog of the task shown');
+      await page.keyboard.press('Escape');
+      await page.locator('#h5-new-session').waitFor({ state: 'detached' });
       assert.equal(await page.locator('#h5-term-width').getAttribute('aria-pressed'), 'false');
       assert.equal(await page.locator('#h5-term-width').getAttribute('aria-label'), 'Terminal width: Fit to screen', 'its name says the current width');
       assert.equal(await page.locator('#h5-term-width').getAttribute('title'), 'Terminal width: Fit to screen');
@@ -297,6 +348,29 @@ function checkLine(g, label) {
       await page.locator('#h5-term-width-menu [role="menuitemradio"]', { hasText: 'Fit to screen' }).click();
       await page.waitForFunction(() => document.getElementById('h5-term-width').getAttribute('aria-pressed') === 'false');
       await shot(page, 'computer-header-1440.png', '.h5-header');
+      await context.close();
+    }
+    // ── New session with no task shown, and with a shown task that has no session ──
+    for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
+      const touch = viewport.width < 600;
+      const { context, page, press } = await openPage(browser, { viewport, touch, pick: false });
+      if (touch) { await page.keyboard.press('Escape'); await page.locator('#h5-tasks').waitFor({ state: 'hidden' }); }
+      assert.equal(await page.locator('#h5-task-name').textContent(), 'Choose a task');
+      await press(page.locator('#h5-header-new-session'));
+      await page.locator('#h5-new-task-title').waitFor();
+      assert.equal(await page.locator('#h5-new-session').count(), 0, `${viewport.width}: New task, not New session`);
+      await context.close();
+    }
+    {
+      const { context, page } = await openPage(browser, { viewport: { width: 1440, height: 900 }, empty: true });
+      await page.locator('.h5-task-row, .h5-task-item').filter({ hasText: 'SELF-TAGENT' }).first().hover();
+      await page.locator('.h5-task-add').click();
+      await page.locator('#h5-new-session-title').waitFor();
+      await page.keyboard.press('Escape');
+      await page.locator('#h5-new-session').waitFor({ state: 'detached' });
+      await page.locator('#h5-header-new-session').click();
+      await page.locator('#h5-new-session-title').waitFor();
+      assert.equal(await page.locator('#h5-new-session-task').textContent(), 'SELF-TAGENT', 'a task without a session still gets New session');
       await context.close();
     }
   } finally {

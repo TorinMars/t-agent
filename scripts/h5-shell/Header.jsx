@@ -19,7 +19,7 @@ import { Icon } from './Icons.jsx';
 import { Dot, useShownKind, useShownState } from './StateDot.jsx';
 import { overlay } from './overlay.mjs';
 import { AGENT_NAMES, STATE_WORDS, WAITING_WORDS, stateWord } from './session-state.mjs';
-import { DeviceTag } from './TaskDrawer.jsx';
+import { DeviceTag, NEW_SESSION_KEYS } from './TaskDrawer.jsx';
 import { PlanUsageButton } from './PlanUsage.jsx';
 import { waitingCount } from './waiting.mjs';
 import { shallowEqual } from './store.mjs';
@@ -164,7 +164,7 @@ export function Header({ ui }) {
             sx={theme => ({ flex: '1 1 auto', minWidth: 0, pl: 0.5, display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'stretch', textAlign: 'left', alignSelf: 'stretch', borderRadius: 1, '&.Mui-focusVisible': { outline: `2px solid ${theme.palette.primary.main}`, outlineOffset: -2 } })}>
             <Typography id="h5-task-name" className="h5-task-name" variant="subtitle1" component="div" noWrap translate={state.taskName ? 'no' : undefined}
               sx={{ fontWeight: 500, lineHeight: '22px' }}>{taskName}</Typography>
-            <Box className="h5-task-subline" sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0, height: 20 }}>
+            <Box className="h5-task-subline" sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0, height: 20, ...NARROW_SUBLINE }}>
               {state.hasTarget ? <StateDot ui={ui} /> : null}
               {device}
               <BackendBadge backend={state.backend} onClick={state.backendSwitch ? () => ui.actions.openBackendSwitch() : undefined} />
@@ -180,6 +180,7 @@ export function Header({ ui }) {
           </>
         ) : null}
         {wide && state.terminalWidth ? <WidthButton width={state.terminalWidth} ui={ui} /> : null}
+        <NewSessionButton ui={ui} touch={state.touch} />
         <SearchButton ui={ui} />
         <PlanUsageButton ui={ui} phone={!wide} />
         <MoreMenu ui={ui} phone={!wide} updateDot={state.updateDot} width={wide ? null : state.terminalWidth} remember={state.hasTarget} vscode={!state.vscodeOff} />
@@ -189,8 +190,26 @@ export function Header({ ui }) {
 }
 
 const WAITING_BADGE_SX = { '& .MuiBadge-badge': { typography: 'caption', fontSize: 10, fontWeight: 500, height: 16, minWidth: 16, px: 0.5, pointerEvents: 'none' } };
-// The collapsed phone header keeps Plan usage mounted (its details may be anchored to it) and only hides it; the search icon goes with it (it is back when the keyboard is).
-const COLLAPSED_HEADER = { '& #h5-usage, & #h5-search': { display: 'none' } };
+// The collapsed phone header keeps Plan usage mounted (its details may be anchored to it) and only hides it; New session and the search icon go with it (they are back when the keyboard is).
+const COLLAPSED_HEADER = { '& #h5-usage, & #h5-search, & #h5-header-new-session': { display: 'none' } };
+
+// On a phone 360 to 389px wide the four buttons leave the status line no room for both the session name and "· running" / "· needs you": the words step aside
+// (the dot before the tag says the same). Below 360px New session and Search are hidden and the words are back.
+const NARROW_SUBLINE = { '@media (min-width: 360px) and (max-width: 389.98px)': { '& .h5-header-state': { display: 'none' } } };
+
+// "New session" (`#h5-header-new-session`; `#h5-new-session` is the dialog): the dialog of the task shown, the same one its row's "+" and Cmd/Ctrl+Shift+O open
+// (h5.js `newSessionFromEmpty`, which also serves a task without a session yet); "New task" while no task is shown. The row's "+" is missing only for a task of
+// an offline engine known from an earlier read, which cannot be shown, so the button is never disabled. Below 360px it steps aside, as Search does.
+function NewSessionButton({ ui, touch }) {
+  const label = t('New session');
+  return (
+    <IconButton id="h5-header-new-session" aria-label={label} title={touch ? label : label + NEW_SESSION_KEYS} aria-haspopup="dialog"
+      onClick={() => (ui.get().taskName ? ui.actions.newSessionFromEmpty() : ui.actions.openNewTask())}
+      sx={{ color: 'text.secondary', '@media (max-width: 359.98px)': { display: 'none' } }}>
+      <Icon name="add" size={22} />
+    </IconButton>
+  );
+}
 
 // "Search" (`#h5-search`): opens the search and command bar (CommandBar.jsx; "The search and command bar" in docs/design/apps-and-navigation.md), which finds apps, sessions, tasks and
 // settings. The other ways in are Ctrl or Cmd+K and, on a phone, the pull down on this header (CommandGestures.jsx). No column of the multi-column view has one. On a phone narrower than
@@ -251,6 +270,7 @@ function NotebookHeader({ ui, state, wide, docked, fold, device }) {
         )}
         {wide ? <Box sx={{ flex: '1 1 auto' }} /> : null}
         {wide && kernel ? <KernelChip kernel={kernel} /> : null}
+        <NewSessionButton ui={ui} touch={state.touch} />
         <SearchButton ui={ui} />
         <PlanUsageButton ui={ui} phone={!wide} />
         <MoreMenu ui={ui} phone={!wide} updateDot={state.updateDot} notebook />

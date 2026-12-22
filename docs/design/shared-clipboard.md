@@ -106,6 +106,25 @@ The owner's decisions: the phone **receives automatically** and **sends with one
 
 Tests: `SharedClipboardTest.kt`, `test/shared-clipboard-api.test.js`, `test/android-app.test.js`.
 
+### The bubble at the floating line
+
+The owner's request: after a copy on the computer, a phone in use shows a small bubble beside the floating line with what was copied; a tap copies it, or writes it into the field being typed in; it goes by itself or by a swipe.
+
+- **When it shows.** At the moment `ClipboardSync` puts another device's entry on the phone's clipboard (the one `pick` names; no second fetch), and only while all of this holds: the floating ball's service runs and draws the line, the app is on and this phone shares, the switch is on, the screen is on and unlocked. Otherwise nothing shows, then or later. A second entry replaces the bubble and starts its time again. The phone's own sends never show. The rules are `core/ClipBubble.kt`; the window is `ClipBubbleWindow.kt`, owned by `FloatBallService`.
+- **Look.** A 40 dp pill in the dark surface and light edge of the fan's pills (`BallView.SURFACE`, `EDGE`, `INK`), at most 240 dp wide, on the screen side of the line's touch box with a 4 dp gap, centred on the line's height; it follows the line, stays inside the safe area (off the cutout) and above the keyboard. A 20 dp copy glyph (`ic_clipboard`) and one line of the text (white space as single spaces, at most 60 characters, never splitting a character), or a 32 dp thumbnail and "Picture". No device name; TalkBack reads "Copied on <device>: <preview>. Double tap to paste or copy." as one item. No shadow: the window is the pill's own size, so every touch outside reaches the app below.
+- **The tap.** The entry is written to the clipboard again (the same clip, label and extra). The focused editable field of the app windows (`findFocus(FOCUS_INPUT)`; not the keyboard's or an overlay) gets `ACTION_PASTE`, so the text goes in at the cursor or replaces the selection; a password field too. The pill then shows a check and "Pasted", or "Copied" when there is no such field or it refused, for 1 s, with the click vibration of the ball ("Haptics" in [android-floating-ball.md](android-floating-ball.md)). The window never takes the input focus, so the keyboard stays open. A picture is pasted the same way; what a field does with it is the field's choice (a plain text field may take the paste and add nothing, and the bubble still says "Pasted").
+- **How it goes.** After 6 s (the time with a finger on it not counted), with a 100 ms fade; at once by a sideways swipe of 24 dp; and when the screen goes off, the phone locks, the screen rotates, the line is hidden, the service stops, or the fan or the select tool opens. It appears in 150 ms (fade and an 8 dp slide); with the system's animations off both are at once.
+- **The switch.** "Show copies at the floating line" on the screen Shared clipboard, on by default, kept on this phone (it concerns an overlay of this phone). While the floating ball's service is off the row says that it is needed.
+- **Debug builds** have `ClipBubbleDebugReceiver` (the debug source set only, shell only) to raise the bubble on the emulator.
+- **Not done:** no bubble for an entry that arrived while the screen was off or locked; no device name on the pill; not tried on a real phone.
+
+Tests: `ClipBubbleTest.kt`.
+
 ## tcli
 
-`tcli clip list|get|set|clear` ("tcli clip" in [tcli.md](tcli.md)), relay `/api/tcli/clip` (terminal credential, this machine only).
+`tcli clip list|get|set|rm|restore|clear` ("tcli clip" in [tcli.md](tcli.md)), relay `/api/tcli/clip` (terminal credential, this machine only).
+
+- `rm <id>...` (`POST /clip/remove { ids }`) and `rm --text <text>|-` (`POST /clip/remove-text { text, yes }`) call the store's delete of the page for each entry, so the tombstones reach the other engines by the same pull and poke, and each keeps its Undo record. The ids travel in the body: an empty or dot id in a path would reach the route that clears everything.
+- By text means the whole text of a live text entry, one trailing newline aside on both sides: never a part of a text, never an image. Without `--yes` it only counts. At most 500 entries in one call.
+- `restore <id>...` (`POST /clip/restore { ids }`) is the page's Undo: only within its window of 5 minutes, on the engine that removed the entry.
+- Like `list`, `get` and `clear`, these work while the app is off (only `set` is refused then).

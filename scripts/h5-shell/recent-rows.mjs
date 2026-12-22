@@ -3,8 +3,9 @@
 // functions, used only by the tab's lazy chunk (RecentList.jsx), so the first screen does not carry them.
 import { recentKey, recentTaskRef, switcherCards } from './recent-sessions.mjs';
 import { backendOf } from './agent-backend.mjs';
+import { kindOfSession } from './session-kind.mjs';
 
-const KINDS = { claude: 'Claude session', notebook: 'Shell notebook' };
+const KINDS = { claude: 'Claude terminal', 'claude-chat': 'Claude chat', notebook: 'Shell notebook' };
 // The rows of the tab: the switcher's cards in their order (the shown session first, then the others, most recently used first), each with what the
 // task list knows of its task (`tasks`: the rows of `state.taskList.tasks`; `taskTitle`, `device` when the list tags its rows) and its live state
 // (`statusOf(entry)`: 'running' | 'waiting' | 'idle', the header's rule; `kindOf(entry)`: the kind of the question it waits at, 'select' | 'accept' or
@@ -15,8 +16,8 @@ export function recentRows(list, { shown = null, tasks = [], statusOf = () => 'i
     const ref = recentTaskRef(entry);
     const task = byRef.get(ref);
     return {
-      key: recentKey(entry), ref, sourceKey: entry.sourceKey, taskId: entry.taskId, terminalId: entry.terminalId, agent: entry.agent, backend: backendOf(entry), // 'deepseek' or 'glm' (the blue tag); the stored 'official' is never drawn
-      name: entry.title || KINDS[entry.agent] || 'Terminal', named: Boolean(entry.title), taskTitle: (task && task.title) || '', device: (task && task.device) || null,
+      key: recentKey(entry), ref, sourceKey: entry.sourceKey, taskId: entry.taskId, terminalId: entry.terminalId, agent: entry.agent, ...(entry.ui === 'chat' ? { ui: 'chat' } : {}), backend: backendOf(entry), // 'deepseek' or 'glm' (the blue tag); the stored 'official' is never drawn
+      name: entry.title || KINDS[kindOfSession(entry)] || 'Terminal', named: Boolean(entry.title), taskTitle: (task && task.title) || '', device: (task && task.device) || null,
       status: statusOf(entry) || 'idle', waiting: kindOf(entry) || null, current: entry.current, lastUsed: entry.lastUsed || null,
     };
   });

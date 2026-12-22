@@ -130,6 +130,8 @@ export const initialState = () => ({
   // The shell notebook shown instead of a terminal (h5.js `showNotebook`): { path, saved, live, kernel: { text, tone } | null }; null when none is. The
   // session header shows it (Header.jsx) and its menu acts on it (`ui.actions.notebookAction`).
   notebook: null,
+  chat: null, // the Claude chat session shown: { key, state, running, info, unsupported } (h5.js publishChat)
+  chatImages: [],
   sources: [{ key: 'local', label: 'This machine' }], // every connected service: { key, label, name, offline, hidden, listed, instanceId, capabilities }
   sourceKey: 'local', // the service of the shown task
   sourceLabel: '', // its name when it is not this machine (shown in the header)

@@ -15,6 +15,7 @@ import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -32,6 +33,8 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityWindowInfo
 import android.view.animation.DecelerateInterpolator
 import androidx.core.view.ViewCompat
+import local.tagent.android.core.BubbleConditions
+import local.tagent.android.core.ClipBubble
 import local.tagent.android.core.AppToggle
 import local.tagent.android.core.Area
 import local.tagent.android.core.BallSize
@@ -182,6 +185,9 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
     private var mouseView: MouseView? = null
     private lateinit var shots: BallShots
 
+    /** The bubble that shows what another device copied, beside the line. */
+    private var bubble: ClipBubbleWindow? = null
+
     /** The states behind the status on the edge, watched while the line's window exists and its switch is on (no timer: it is told of each change). */
     private var statusWatch: BallStatusWatch? = null
 
@@ -202,6 +208,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
                 val visibility = if (hidden) View.INVISIBLE else View.VISIBLE
                 view?.visibility = visibility
                 ball?.visibility = visibility
+                bubble?.setHidden(hidden)
                 if (hidden) removeMouseView()
             }
 
@@ -218,6 +225,17 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
             override fun locked(): Boolean = isLocked()
         })
         manager = getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+        bubble = ClipBubbleWindow(this, handler, object : ClipBubbleWindow.Host {
+            override fun line(): Triple<LineEdge, Area, Float>? = lineBox?.let { Triple(lineEdge, it, lineY) }
+
+            override fun area(): Area = this@FloatBallService.area()
+
+            override fun keyboardTop(): Float? = keyboardTop
+
+            override fun done() = haptic(Haptic.CLICK)
+
+            override fun locked(): Boolean = isLocked()
+        })
         FloatBallHub.listener = this
         FloatBallHub.watch(application)
         readWindows()
@@ -273,6 +291,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         readWindows()
         refresh()
         if (keyboardBefore != keyboardTop && !busy()) placeLine(animate = true)
+        if (keyboardBefore != keyboardTop) bubble?.place()
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -281,6 +300,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         // The other orientation: a pull, the tool or a place that is out ends (its points belong to the old screen); the home is a fraction of the screen, so
         // the line takes the same place on the new one. The touch is cancelled too, so a lift after the turn runs nothing.
         if (::touch.isInitialized) for (e in touch.cancel(SystemClock.uptimeMillis())) act(e)
+        bubble?.dismiss(animate = false)
         closeFan(fade = false)
         hideBall()
         cancelMouse()
@@ -357,6 +377,26 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
     // ---- The line's window ----
 
     /** Shows the line while its switch is on and the phone is not locked; hides it otherwise. */
+    override fun showCopied(item: CopiedItem) {
+        if (!::settings.isInitialized) return
+        readWindows() // the keyboard and the lock as they are now
+        refresh()
+        val conditions = BubbleConditions(
+            serviceRunning = true,
+            lineShown = view != null,
+            appOn = item.appOn,
+            phoneShares = item.phoneShares,
+            switchOn = ClipboardSync.bubbleOn(this),
+            screenInteractive = (getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isInteractive == true,
+            locked = isLocked(),
+            entryKind = item.kind,
+            ownEntry = item.ownEntry,
+        )
+        if (!ClipBubble.shows(conditions)) return
+        wakeLine()
+        bubble?.show(item)
+    }
+
     private fun refresh() {
         val wanted = settings.show && !locked
         if (wanted && view == null) addLine() else if (!wanted && view != null) removeLine()
@@ -461,6 +501,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
     private fun removeLine() {
         stopStatus()
         closeFan(fade = false)
+        bubble?.dismiss(animate = false)
         hideBall()
         cancelMouse()
         endPlace()
@@ -551,6 +592,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         layout.x = box.left.roundToInt()
         layout.y = box.top.roundToInt()
         lineBox = box
+        bubble?.place()
         bar.lineBar = LineLook.bar(edge.dock, y, box, density)
         keepClear(bar, LineLook.exclusion(box, box))
     }
@@ -582,6 +624,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         lineBox = box
         bar.lineBar = LineLook.bar(lineEdge.dock, y, box, density)
         updateWindow(bar, layout)
+        bubble?.place()
     }
 
     /** The line glides to the height [y] in [RETURN_MS] (at once when the system's animations are off, as every animator). */
@@ -1002,6 +1045,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
      * goes, as for every gesture), so nothing is resized and nothing intercepts a touch while the fan is closed.
      */
     private fun openFan() {
+        bubble?.dismiss(animate = true)
         if (view == null) return
         closeFan(fade = false)
         val area = area()
@@ -1351,6 +1395,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
      * cursor at once; the cursor leads up and left and is held at the edge until the finger moves inward. The dwell starts counting, and the node reads begin.
      */
     private fun startMouse(x: Float, y: Float, t: Long) {
+        bubble?.dismiss(animate = true)
         cancelMouse()
         shots.dismiss() // a selection still shown goes
         animator?.cancel()

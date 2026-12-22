@@ -31,6 +31,9 @@ object FloatBallHub {
 
         /** The long pull's threshold in whole dp for the distance [dp] of [size] where the line is now; null: no line is shown, or [size] is not a pull. */
         fun reachDp(size: PageSize, dp: Int): Int?
+
+        /** Another device's entry was just put on the clipboard: the bubble beside the line, when the rules allow it now. */
+        fun showCopied(item: CopiedItem)
     }
 
     /** The service, while it runs and draws the line. */
@@ -48,6 +51,11 @@ object FloatBallHub {
 
     /** What a long pull of the distance [dp] needs where the line is ([Listener.reachDp]); null when it cannot tell. */
     fun reachDp(size: PageSize, dp: Int): Int? = listener?.reachDp(size, dp)
+
+    /** The shared clipboard took another device's entry; without a running line nothing happens, then or later. */
+    fun showCopied(item: CopiedItem) {
+        listener?.showCopied(item)
+    }
 
     // ---- T-Agent in front ("Open T-Agent" in "Gestures", docs/design/android-floating-ball.md) ----
 

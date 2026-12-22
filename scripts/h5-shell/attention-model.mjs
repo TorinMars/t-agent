@@ -673,6 +673,21 @@ export function isShownSession(context, engine, shown, localInstance = null) {
   return shown.sourceKey === engine && String(shown.taskId) === String(tagent.task_id) && String(shown.terminalId) === String(tagent.terminal_id);
 }
 
+// The notice of a task that needs the person is keyed by the task, so that it goes away when the request is over.
+export const NEEDS_NOTICE = 'attention-needs:';
+// Whether `item` asks for something the person is looking at: a request of the Claude chat this page shows while the page is visible. Its request bar
+// is on the screen, so such an item raises no notice ("No notice for the chat that is shown" in docs/design/claude-chat-page.md).
+export function isShownChatRequest(item, state, visible) {
+  if (!visible || !item || item.status !== 'waiting_user' || !state || !state.chat) return false;
+  return isShownSession(contextOf(item), engineOf(item), state.shownTarget, localInstanceOf(state.sources));
+}
+// The notices to take back: their task no longer needs the person (answered here or elsewhere, or its turn ended), or it is now in the chat shown.
+export function needsNoticeOver(key, state, visible) {
+  if (!key.startsWith(NEEDS_NOTICE)) return false;
+  const item = ((state.attention && state.attention.items) || []).find(entry => NEEDS_NOTICE + keyOf(entry) === key);
+  return !item || item.status !== 'waiting_user' || isShownChatRequest(item, state, visible);
+}
+
 // The absolute path of a file of the context (`files[].path` is relative to `context.cwd`, or already absolute); null when it cannot be told.
 export function contextFilePath(context, file) {
   const name = String((file && file.path) || '');

@@ -119,10 +119,16 @@ export function splitNote(renderer, source) {
   return { blocks, crlf };
 }
 
-// The note's text (line breaks as `\n`) from its blocks: an empty block is left out, and the block before a following block always ends with a blank line.
+// The note's text (line breaks as `\n`) from its blocks: an empty block is left out, and the block before a following block always ends with a line break. A
+// block started by the person (`apart`) also gets a blank line before it, so it does not run into the one above.
 export function joinNote(blocks) {
   const used = blocks.filter(block => block.text);
-  return used.map((block, i) => (i === 0 ? block.head : '') + block.text + (i < used.length - 1 ? (block.tail || '\n\n') : block.tail)).join('');
+  return used.map((block, i) => {
+    const next = used[i + 1];
+    let tail = next ? (block.tail || '\n\n') : block.tail;
+    if (next && next.apart && !/\n[ \t]*\n/.test(tail)) tail = '\n\n';
+    return (i === 0 ? block.head : '') + block.text + tail;
+  }).join('');
 }
 
 // What is saved after an edit: no blank lines before or space after the text (as notes were always saved), the line breaks the note had.

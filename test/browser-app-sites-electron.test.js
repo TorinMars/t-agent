@@ -13,7 +13,7 @@ const https = require('node:https');
 const os = require('node:os');
 const path = require('node:path');
 const { bridgeServer, memoryDb, waitFor } = require('./helpers/fake-browser-ext');
-const { uiWindow } = require('./helpers/browser-app');
+const { uiWindow, systemClipboard } = require('./helpers/browser-app');
 
 const APP = path.join(__dirname, '..', 'apps', 'browser');
 const ELECTRON = path.join(APP, 'node_modules', 'electron', 'dist', 'Electron.app', 'Contents', 'MacOS', 'Electron');
@@ -140,7 +140,8 @@ test('websites in T-Agent Browser: permissions, error and certificate pages, sig
       await until(bounds, b => b.view.y === 80, 'the UI strip to come back');
     });
 
-    await t.test('writing to the clipboard on a gesture works without a question', async () => {
+    const skipCopy = !systemClipboard && 'Chromium copies to the system pasteboard: set TA_TEST_SYSTEM_CLIPBOARD=1 on a computer nobody uses';
+    await t.test('writing to the clipboard on a gesture works without a question', { skip: skipCopy }, async () => {
       const before = await run.app.evaluate(({ clipboard }) => clipboard.readText());
       try {
         assert.equal(await run.inPage(home, "navigator.clipboard.writeText('from the sites test').then(() => 'ok', e => e.name)"), 'ok');

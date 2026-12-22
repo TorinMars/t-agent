@@ -21,7 +21,7 @@ const tcli = require('../scripts/tcli');
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(64, 1)]);
 const pass = (req, res, next) => next();
 
-async function server(t) {
+async function server(t, { verifyToken = () => true } = {}) {
   const db = new Database(':memory:');
   db.exec('CREATE TABLE system_state (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT)');
   db.exec('CREATE TABLE tasks (id INTEGER PRIMARY KEY, user_id TEXT)');
@@ -40,7 +40,7 @@ async function server(t) {
   const app = express();
   app.use(express.json({ limit: '32mb' }));
   app.use('/api/clipboard', createClipboardRouter({ clipboard: () => clipboard, self, requireAuth: pass, clientOrigin: pass, phones: () => phones, sync: () => ({ devices: async () => [], setDevice: async () => [] }) }));
-  app.use('/api/tcli', createClipboardRelayRouter({ clipboard: () => clipboard, self, db, verifyToken: () => true, isLocal: () => true, grants: {} }));
+  app.use('/api/tcli', createClipboardRelayRouter({ clipboard: () => clipboard, self, db, verifyToken, isLocal: () => true, grants: { verify: () => ({ error: 'GRANT_INVALID' }) } }));
   const listener = http.createServer(app);
   await new Promise(resolve => listener.listen(0, '127.0.0.1', resolve));
   t.after(() => { clipboard.close(); listener.closeAllConnections(); listener.close(); db.close(); fs.rmSync(dir, { recursive: true, force: true }); });
@@ -50,7 +50,7 @@ async function server(t) {
     const type = response.headers.get('content-type') || '';
     return { status: response.status, body: type.includes('json') ? await response.json() : Buffer.from(await response.arrayBuffer()), type };
   };
-  return { base, call, store, written, state };
+  return { base, call, store, written, state, db };
 }
 
 test('the page and the phone: add, list, search, the whole text, images, delete with Undo, clear all', async t => {
@@ -99,6 +99,112 @@ test('the long poll answers at the next change; errors and the app off', async t
   const off = await call('POST', '/api/clipboard', { kind: 'text', text: 'later' });
   assert.equal(off.status, 409);
   assert.equal(off.body.error, 'CLIPBOARD_OFF');
+});
+
+function cli(base) {
+  return async (argv, input = '') => {
+    let out = '';
+    let err = '';
+    const sink = add => ({ write: text => { add(String(text)); return true; }, isTTY: false });
+    const code = await tcli.main(argv, {
+      env: { TA_HOOK_URL: `${base}/hooks/terminal-activity?task=1&terminal=t-1`, TA_HOOK_TOKEN: 'x' }, cwd: os.tmpdir(),
+      stdin: Readable.from([input]), stdout: sink(text => { out += text; }), stderr: sink(text => { err += text; }),
+    });
+    return { code, out, err };
+  };
+}
+// Another engine's copy of the history, fed with what the sync would pull.
+function peerOf(t, store) {
+  const db = new Database(':memory:');
+  db.exec('CREATE TABLE system_state (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT)');
+  t.after(() => db.close());
+  const peer = createClipboardStore({ db, dir: path.join(os.tmpdir(), 'clip-peer-none'), selfId: () => 'bbb' });
+  return { pull() { for (const row of store.exportPage(0).entries) peer.mergeRow(row); return peer.list().entries.map(entry => entry.id).sort(); } };
+}
+const add = (store, text) => store.add({ kind: 'text', text }, { kind: 'phone', id: 'dev-1', name: 'Pixel' }).row;
+
+test('tcli clip rm and restore by id: found, missing and mixed, carried to another engine like a delete of the page', async t => {
+  const { base, store, state } = await server(t);
+  const run = cli(base);
+  const peer = peerOf(t, store);
+  const [one, two, three] = ['one', 'two', 'three'].map(text => add(store, text));
+  const all = [one.id, two.id, three.id].sort();
+  assert.deepEqual(peer.pull(), all);
+  const changes = [];
+  store.onChange(change => changes.push(change.local));
+
+  const mixed = await run(['clip', 'rm', one.id, 'nope', two.id, one.id]);
+  assert.equal(mixed.code, 0, mixed.err);
+  assert.match(mixed.out, new RegExp(`^${one.id}  \\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d  Pixel  one\n${two.id}  .*  Pixel  two\nnope  not found\nRemoved 2 entries\n$`));
+  assert.deepEqual(changes, [true, true], 'a local change: what makes the sync poke the peers');
+  assert.equal(store.get(one.id).deleted, 1);
+  assert.equal(store.get(one.id).text, '');
+  assert.deepEqual(peer.pull(), [three.id]);
+
+  state.on = false;
+  const back = await run(['clip', 'restore', one.id, two.id, three.id]);
+  assert.equal(back.code, 0, back.err);
+  assert.match(back.out, new RegExp(`${three.id}  cannot be restored[^\n]*\nRestored 2 entries\n$`));
+  assert.deepEqual(peer.pull(), all);
+
+  assert.equal((await run(['clip', 'rm', one.id])).code, 0, 'works while the app is off, like clear');
+  assert.equal(JSON.parse((await run(['clip', 'restore', one.id, '--json'])).out).count, 1);
+
+  // None found; an empty or dot id never reaches the route that clears everything.
+  for (const id of ['', '.', '..', 'latest', 'nope']) assert.equal((await run(['clip', 'rm', id])).code, 3, `"${id}"`);
+  assert.equal((await run(['clip', 'restore', 'nope'])).code, 3);
+  assert.equal((await run(['clip', 'rm'])).code, 1);
+  assert.equal(store.list().entries.length, 3);
+});
+
+test('tcli clip rm --text: a count without --yes, then only the entries with exactly that text', async t => {
+  const { base, store, db } = await server(t);
+  const run = cli(base);
+  const word = '\u6d4b\u8bd5 \u2713 done';
+  const same = [add(store, word), add(store, 'between'), add(store, `${word}\n`), add(store, 'between again'), add(store, `${word}\r\n`)].filter(row => !row.text.startsWith('between'));
+  const others = [add(store, `${word} and more`), add(store, `${word}\n\n`), add(store, ` ${word}`)];
+  const image = store.add({ kind: 'image', data: PNG }, { kind: 'phone', id: 'dev-1', name: 'Pixel' }).row;
+  const before = store.list().entries.length;
+
+  const dry = await run(['clip', 'rm', '--text', word]);
+  assert.equal(dry.code, 1);
+  assert.match(dry.out, /^3 entries with exactly this text, from \S+ \S+ to \S+ \S+ \(UTC\)\. Nothing was removed\.\nRun it again with --yes after the user agreed\./);
+  assert.equal(store.list().entries.length, before);
+
+  const done = await run(['clip', 'rm', '--text', '-', '--yes'], `${word}\n`);
+  assert.equal(done.code, 0, done.err);
+  assert.equal(done.out, 'Removed 3 entries\n');
+  const left = store.list().entries.map(entry => entry.id);
+  for (const row of same) assert.ok(!left.includes(row.id));
+  for (const row of [...others, image]) assert.ok(left.includes(row.id));
+  assert.equal((await run(['clip', 'restore', ...same.map(row => row.id)])).code, 0);
+  assert.equal(JSON.parse((await run(['clip', 'rm', '--text', word, '--yes', '--json'])).out).ids.length, 3);
+
+  assert.equal((await run(['clip', 'rm', '--text', 'no such text', '--yes'])).code, 3);
+  assert.equal((await run(['clip', 'rm', '--text', '\n', '--yes'])).code, 1);
+  assert.equal((await run(['clip', 'rm', 'x', '--text', word])).code, 1);
+
+  // At most 500 in one call.
+  const insert = store.get(others[0].id);
+  const put = db.prepare(`INSERT INTO clipboard_entries (${Object.keys(insert).join(', ')}) VALUES (${Object.keys(insert).map(key => `@${key}`).join(', ')})`);
+  for (let i = 0; i < 501; i += 1) put.run({ ...insert, id: `many-${i}`, text: 'many' });
+  assert.match((await run(['clip', 'rm', '--text', 'many', '--yes'])).out, /^Removed 500 entries\n1 more are left/);
+  assert.match((await run(['clip', 'rm', '--text', 'many', '--yes'])).out, /^Removed 1 entry\n$/);
+});
+
+test('tcli clip rm and restore are behind the terminal credential like the other commands', async t => {
+  const { base, store, call } = await server(t, { verifyToken: () => false });
+  const row = add(store, 'keep');
+  const run = cli(base);
+  for (const argv of [['clip', 'rm', row.id], ['clip', 'rm', '--text', 'keep', '--yes'], ['clip', 'restore', row.id], ['clip', 'clear', '--yes']]) {
+    const refused = await run(argv);
+    assert.equal(refused.code, 2, argv.join(' '));
+    assert.match(refused.err, /TCLI_AUTH_INVALID/);
+  }
+  const grant = await call('POST', '/api/tcli/clip/remove', { ids: [row.id] }, { 'X-T-Agent-Grant': 'tsg_x' });
+  assert.equal(grant.status, 403);
+  assert.equal((await call('POST', '/api/tcli/clip/remove', { ids: [row.id] })).status, 404, 'without the headers the relay does not take it');
+  assert.equal(store.list().entries.length, 1);
 });
 
 test('tcli clip: set, list, get, set --image, get --output, clear', async t => {

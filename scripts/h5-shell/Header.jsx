@@ -27,7 +27,7 @@ import { countRender, useStore } from './use-store.mjs';
 import { localGet, localSet } from './local-keys.mjs';
 import { fadeIdle, fanOn, handleShown, setFadeIdle, setFanOn, setHandleShown } from './handle-options.mjs';
 import { blockEnabled, setBlockEnabled, subscribe as subscribeBlock } from './input-block-state.mjs';
-import { openVscode, openWorkflowRun } from './lazy-screens.jsx';
+import { ChatChipsScreen, openVscode, openWorkflowRun } from './lazy-screens.jsx';
 import { BackendBadge } from './BackendBadge.jsx';
 import { backendSwitchOpen } from './BackendSwitch.jsx';
 
@@ -40,9 +40,9 @@ const HEADER = state => {
   return {
     wide: state.wide, sidebarCollapsed: state.sidebarCollapsed, tasksOpen: state.tasksOpen, taskName: state.taskName, sourceLabel: state.sourceLabel,
     sessionName: state.sessionName, terminalWidth: state.terminalWidth, tag: shown ? shown.device : null,
-    hasTarget: Boolean(state.shownTarget), agent: state.terminalAgent || '', backend: state.terminalBackend || null, updateDot: Boolean(state.updateDot), notebook: state.notebook,
+    hasTarget: Boolean(state.shownTarget), agent: state.terminalAgent || '', backend: state.terminalBackend || null, updateDot: Boolean(state.updateDot), notebook: state.notebook, chat: state.chat,
     waiting: waitingCount(state.terminalActivity, state.shownTarget), typing: state.keyboard === 'draft' && Boolean(state.softKeyboard), touch: state.input === 'touch', vscodeOff: vscodeKnownOff(state),
-    backendSwitch: backendSwitchOpen(state), // the blue tag opens the Switch backend dialog (BackendSwitch.jsx)
+    backendSwitch: backendSwitchOpen(state) && !state.chat, // the blue tag opens the Switch backend dialog (BackendSwitch.jsx)
   };
 };
 // "Open in VS Code" is left out for a remote engine whose `/info` was read and lists no 'vscode:web'; one not read yet shows it (it answers 501).
@@ -166,10 +166,11 @@ export function Header({ ui }) {
               sx={{ fontWeight: 500, lineHeight: '22px' }}>{taskName}</Typography>
             <Box className="h5-task-subline" sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0, height: 20 }}>
               {state.hasTarget ? <StateDot ui={ui} /> : null}
-              {device}
+              {/* A chat's header has less room (its chip): the device tag gives way, the session name stays. */}
+              {state.chat && device ? <Box sx={{ display: 'flex', flex: '0 1 auto', minWidth: 0, maxWidth: 64, overflow: 'hidden', '& > *': { minWidth: 0, maxWidth: '100%' } }}>{device}</Box> : device}
               <BackendBadge backend={state.backend} onClick={state.backendSwitch ? () => ui.actions.openBackendSwitch() : undefined} />
               <Typography id="h5-session-name" className="h5-session-name" variant="caption" component="span" color="text.secondary" noWrap translate="no" sx={{ flex: '0 1 auto', minWidth: 0 }}>{state.sessionName || ' '}</Typography>
-              {state.hasTarget ? <StateWord ui={ui} /> : null}
+              {!state.hasTarget ? null : state.chat ? <FittingStateWord ui={ui} /> : <StateWord ui={ui} />}
             </Box>
           </ButtonBase>
         )}
@@ -180,9 +181,11 @@ export function Header({ ui }) {
           </>
         ) : null}
         {wide && state.terminalWidth ? <WidthButton width={state.terminalWidth} ui={ui} /> : null}
-        <SearchButton ui={ui} />
+        {/* A chat has its model and mode here; on a phone they take the search icon's room (the pull down on the header is still there). */}
+        {state.chat && !collapsed ? <ChatChipsScreen state={state} ui={ui} chat={state.chat} phone={!wide} /> : null}
+        {state.chat && !wide ? null : <SearchButton ui={ui} />}
         <PlanUsageButton ui={ui} phone={!wide} />
-        <MoreMenu ui={ui} phone={!wide} updateDot={state.updateDot} width={wide ? null : state.terminalWidth} remember={state.hasTarget} vscode={!state.vscodeOff} />
+        <MoreMenu ui={ui} phone={!wide} updateDot={state.updateDot} width={wide ? null : state.terminalWidth} remember={state.hasTarget} vscode={!state.vscodeOff} chat={Boolean(state.chat)} />
       </Toolbar>
     </AppBar>
   );
@@ -295,6 +298,21 @@ function StateHint({ ui, agent }) {
     </Typography>
   );
 }
+// A chat on a phone: the dot, and one short word in the room the name leaves ("Phone" in docs/design/claude-chat-page.md). The box takes what is left
+// and wraps: a word that does not fit drops to a second line, which is clipped, so it is never cut off.
+function FittingStateWord({ ui }) {
+  const state = useShownState(ui);
+  if (state !== 'running' && state !== 'waiting') return null;
+  return (
+    <Box sx={{ flex: '1 1 0', minWidth: 0, height: 20, overflow: 'hidden', display: 'flex', flexWrap: 'wrap', alignContent: 'flex-start' }}>
+      <Box component="span" aria-hidden="true" sx={{ width: '1px', height: 20 }} />
+      <Typography className="h5-header-state" variant="caption" component="span" noWrap color={state === 'waiting' ? 'warning.main' : 'text.secondary'} sx={{ flex: '0 0 auto', lineHeight: '20px' }}>
+        {`· ${t(stateWord(STATE_WORDS, state, null))}`}
+      </Typography>
+    </Box>
+  );
+}
+
 // Phone: "· running" / "· needs you" after the session name on the status line.
 function StateWord({ ui }) {
   const state = useShownState(ui);
@@ -320,7 +338,8 @@ function StateWord({ ui }) {
 // `openVscode` ("Page" in docs/design/vscode-web-proxy.md).
 // The session's own actions (Rename, Copy text, Restart, Switch backend, Fork, Remember this, Delete session) are not here: they are in the session row's
 // menu in the task list, on a phone and on a computer ("Session actions" in docs/design/page-terminal-and-bottom-bar.md).
-function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, remember = false, vscode = false }) {
+function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, remember = false, vscode = false, chat = false }) {
+  const terminalRows = remember && !chat; // the mouse, the input block and browser workflows belong to a terminal screen
   const anchor = useRef(null);
   const [open, setOpen] = useState(false);
   const [program, setProgram] = useState(true); // the mouse ball's choice, read when the menu opens
@@ -358,7 +377,7 @@ function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, rememb
             <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', color: 'text.secondary', ml: 2 }}><Icon name="treeChevron" size={16} /></Box>
           </MenuItem>
         ) : null}
-        {remember ? (
+        {terminalRows ? (
           <MenuItem id="h5-mouse-ball-program" role="menuitemcheckbox" aria-checked={program} sx={SWITCH_ROW}
             onClick={() => { localSet(PROGRAM_KEY, program ? 'off' : null); setProgram(!program); }}>
             <ListItemIcon><Icon name="mouseBall" size={20} /></ListItemIcon>
@@ -366,8 +385,8 @@ function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, rememb
             <Box component="span" aria-hidden="true" data-on={program || undefined} sx={SWITCH} />
           </MenuItem>
         ) : null}
-        <InputBlockRow ui={ui} remember={remember} />
-        {remember ? (
+        <InputBlockRow ui={ui} remember={terminalRows} />
+        {terminalRows ? (
           <MenuItem id="h5-mouse-handle-shown" role="menuitemcheckbox" aria-checked={handle.shown} sx={SWITCH_ROW}
             onClick={() => { setHandleShown(!handle.shown); setHandle({ ...handle, shown: !handle.shown }); }}>
             <ListItemIcon><Icon name="fanScroll" size={20} /></ListItemIcon>
@@ -375,7 +394,7 @@ function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, rememb
             <Box component="span" aria-hidden="true" data-on={handle.shown || undefined} sx={SWITCH} />
           </MenuItem>
         ) : null}
-        {remember ? (
+        {terminalRows ? (
           <MenuItem id="h5-handle-fan-switch" role="menuitemcheckbox" aria-checked={handle.fan} sx={SWITCH_ROW}
             onClick={() => { setFanOn(!handle.fan); setHandle({ ...handle, fan: !handle.fan }); }}>
             <ListItemIcon><Icon name="fanMove" size={20} /></ListItemIcon>
@@ -383,7 +402,7 @@ function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, rememb
             <Box component="span" aria-hidden="true" data-on={handle.fan || undefined} sx={SWITCH} />
           </MenuItem>
         ) : null}
-        {remember ? (
+        {terminalRows ? (
           <MenuItem id="h5-handle-fade-switch" role="menuitemcheckbox" aria-checked={handle.fade} sx={SWITCH_ROW}
             onClick={() => { setFadeIdle(!handle.fade); setHandle({ ...handle, fade: !handle.fade }); }}>
             <ListItemIcon><Icon name="fanHide" size={20} /></ListItemIcon>
@@ -403,7 +422,7 @@ function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, rememb
             <ListItemText>{t('Open in VS Code')}</ListItemText>
           </MenuItem>
         ) : null}
-        <WorkflowRunRow ui={ui} remember={remember} onChosen={() => setOpen(false)} />
+        <WorkflowRunRow ui={ui} remember={terminalRows} onChosen={() => setOpen(false)} />
         {notebook ? NOTEBOOK_ITEMS.map(([name, text, iconName]) => (
           <MenuItem key={name} className="h5-notebook-action" data-action={name} onClick={() => { chosen.current = name; setOpen(false); }} sx={{ minHeight: 44 }}>
             <ListItemIcon><Icon name={iconName} size={20} /></ListItemIcon>

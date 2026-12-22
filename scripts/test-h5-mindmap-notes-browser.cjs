@@ -483,6 +483,30 @@ const CASES = {
     await page.locator('.mm-note-notice:not([hidden])').waitFor();
     check(await input(page).inputValue() === '> typed here, not saved', 'the typed text is still there');
     check(await block(page, 'changed elsewhere').count() === 1, 'beside the newer note');
+
+    // A new block in the middle that is not written yet comes back in its place, not over the block that follows it.
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await panel(page).waitFor({ state: 'hidden' });
+    await topicEl(page, 'Old').click();
+    await page.keyboard.press('F4');
+    await panel(page).waitFor();
+    await block(page, 'plain line').click();
+    await setBox(page, 'first\n\nlast|');
+    await page.keyboard.press('Escape');
+    await waitSaved(page);
+    await block(page, 'first').click();
+    await page.locator('[data-tool="newblock"]').click();
+    await page.keyboard.type('middle');
+    const again = server.maps.get(map.id);
+    again.data = JSON.parse(JSON.stringify(again.data));
+    again.data.nodeData.children[3].topic = 'Renamed';
+    again.revision += 1;
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await page.locator('#mm-newer').waitFor();
+    await page.locator('#mm-newer-reload').click();
+    await page.locator('.mm-note-notice:not([hidden])').waitFor();
+    check(await input(page).inputValue() === 'middle' && await block(page, 'last').count() === 1 && await block(page, 'first').count() === 1, 'the new block is back between its neighbours');
     await context.close();
   },
 
@@ -521,12 +545,139 @@ const CASES = {
     await context.close();
   },
 
+  async 'phone: starting a new block with a finger'(browser) {
+    const { context, page, server, savedIs, saved } = await openNoteMap(browser, { touch: true });
+    const openNote = async name => {
+      await topicEl(page, name).tap();
+      await page.locator('#mm-more').tap();
+      await page.locator('.mm-menu-item', { hasText: /^Note$/ }).tap();
+      await page.locator('#mm-note').waitFor();
+    };
+    const done = async () => { await page.getByRole('button', { name: 'Done' }).tap(); await page.locator('#mm-note').waitFor({ state: 'detached' }); };
+    const fresh = page.locator('[data-tool="newblock"]');
+    // A real tap near the lower edge of what is visible of the room under the last block.
+    const tapRest = async () => {
+      const room = await page.locator('.mm-note-rest').boundingBox();
+      const body = await page.locator('.mm-note-body').boundingBox();
+      const bottom = Math.min(room.y + room.height, body.y + body.height);
+      check(bottom - room.y >= 95, `96px of room to tap: ${JSON.stringify({ room, body })}`);
+      await page.touchscreen.tap(195, bottom - 10);
+    };
+    // The box is the `at`th block of `count` and holds nothing.
+    const emptyBoxAt = async (at, count, message) => {
+      const now = await page.evaluate(() => { const all = [...document.querySelectorAll('.mm-block')]; const box = document.querySelector('.mm-block-input'); return { at: box ? all.indexOf(box.parentElement) : -1, count: all.length, value: box && box.value, focused: box === document.activeElement }; });
+      check(now.at === at && now.count === count && now.value === '' && now.focused, `${message}: ${JSON.stringify(now)}`);
+    };
+    const whole = NOTE.replace(/\s+$/, '');
+
+    await openNote('Alpha');
+    check(await page.locator('.mm-note-toolbar button').first().getAttribute('aria-label') === 'New block', 'New block is the first button');
+    await page.locator('.mm-block .hljs-keyword').first().waitFor();
+    await shot(page, 'new-block-toolbar.png');
+    await block(page, 'Keep it small').tap();
+    await input(page).waitFor();
+    const count = await page.locator('.mm-block').count();
+    const at = await page.locator('.mm-block-editing').evaluate(node => [...node.parentElement.children].indexOf(node));
+    await page.evaluate(() => window.setVisual(500));
+    await fresh.tap();
+    await emptyBoxAt(at + 1, count + 1, 'the button while editing: an empty block directly below');
+    check(await page.evaluate(() => { const box = document.querySelector('.mm-block-input').getBoundingClientRect(); return box.bottom <= document.querySelector('.mm-note-toolbar').getBoundingClientRect().top + 1; }), 'the new block is above the toolbar');
+    await shot(page, 'new-block-below.png');
+    await fresh.tap();
+    await emptyBoxAt(at + 1, count + 1, 'again on an empty block: still one');
+    check(puts(server) === 0 && saved('Alpha') === NOTE, 'an empty new block writes nothing');
+    await page.keyboard.type('between');
+    await page.evaluate(() => window.setVisual(null));
+    await done();
+    const inserted = NOTE.replace('> Keep it small.', '> Keep it small.\n\nbetween').replace(/\s+$/, '');
+    await savedIs('Alpha', inserted, 'the other blocks keep their bytes');
+
+    // Left empty, it goes; nothing edited, the button starts one at the end.
+    await openNote('Alpha');
+    const size = await page.locator('.mm-block').count();
+    await block(page, 'between').tap();
+    await fresh.tap();
+    await block(page, 'Plan').tap();
+    check(await page.locator('.mm-block').count() === size && await page.locator('.mm-block-empty').count() === 0, 'an empty new block is dropped');
+    await done();
+    await openNote('Alpha');
+    await fresh.tap();
+    await emptyBoxAt(size, size + 1, 'the button with nothing edited: at the end');
+    await done();
+    await savedIs('Alpha', inserted, 'and it left nothing');
+
+    // A long note: the room is there after scrolling to its end, also while another block is edited.
+    await openNote('Alpha');
+    await page.locator('.mm-block .hljs-keyword').first().waitFor();
+    await page.locator('.mm-note-body').evaluate(node => { node.scrollTop = node.scrollHeight; });
+    await shot(page, 'new-block-room-long.png');
+    await tapRest();
+    await emptyBoxAt(size, size + 1, 'a tap under a long note');
+    await page.keyboard.type('last');
+    await page.locator('.mm-note-body').evaluate(node => { node.scrollTop = node.scrollHeight; });
+    await tapRest();
+    await emptyBoxAt(size + 1, size + 2, 'a tap under the block just written');
+    await done();
+    await savedIs('Alpha', `${inserted}\n\nlast`, 'the written block is saved');
+
+    // A short note, and Enter twice at the end.
+    await openNote('Empty');
+    await emptyBoxAt(0, 1, 'an empty note opens its first block');
+    await page.keyboard.type('one');
+    await tapRest();
+    await emptyBoxAt(1, 2, 'a tap under the first block of a new note');
+    await page.keyboard.type('two');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    await emptyBoxAt(2, 3, 'Enter twice starts the next block');
+    await page.keyboard.type('- item');
+    for (let i = 0; i < 3; i += 1) await page.keyboard.press('Enter');
+    await emptyBoxAt(3, 4, 'Enter after the list ended starts the next block');
+    await page.keyboard.type('```\ncode\n\n\nmore');
+    check(await input(page).inputValue() === '```\ncode\n\n\nmore', 'inside an open fence Enter stays');
+    await done();
+    await savedIs('Empty', 'one\n\ntwo\n\n- item\n\n```\ncode\n\n\nmore', 'the blocks written');
+    await openNote('Old');
+    await tapRest();
+    await emptyBoxAt(1, 2, 'a tap under a short note');
+    await done();
+    check(saved('Old') === 'plain line one\nplain line two\n\n', 'an untouched note stays as it was');
+    await context.close();
+  },
+
+  async 'computer: starting a new block'(browser) {
+    const { context, page, savedIs } = await openNoteMap(browser, { viewport: { width: 1440, height: 900 } });
+    await topicEl(page, 'Empty').click();
+    await page.keyboard.press('F4');
+    await input(page).waitFor();
+    const heights = await page.locator('.mm-note-toolbar button').evaluateAll(nodes => new Set(nodes.map(node => node.offsetTop)).size);
+    check(heights === 1, `the toolbar of the 440px panel is one row: ${heights}`);
+    await page.keyboard.type('one');
+    await page.locator('.mm-note-rest').click();
+    check(await input(page).inputValue() === '' && await page.locator('.mm-block').count() === 2, 'a click under the block being written starts the next');
+    await page.keyboard.type('three');
+    await page.keyboard.press('ArrowUp'); // within one line: the caret stays
+    await page.locator('.mm-block', { hasText: 'one' }).click();
+    await page.locator('[data-tool="newblock"]').click();
+    check(await input(page).inputValue() === '' && await page.locator('.mm-block').count() === 3, 'the button: a block below the one edited');
+    await shot(page, 'new-block-panel.png');
+    await page.keyboard.type('two');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    check(await input(page).inputValue() === '' && await page.locator('.mm-block').count() === 4, 'Enter twice: a block below');
+    await page.keyboard.type('between');
+    await page.keyboard.press('Escape');
+    await savedIs('Empty', 'one\n\ntwo\n\nbetween\n\nthree', 'each in its place');
+    await context.close();
+  },
+
   async 'Chinese UI'(browser) {
     const { context, page } = await openNoteMap(browser, { viewport: { width: 1440, height: 900 }, language: 'zh' });
     await topicEl(page, 'Alpha').click();
     await page.keyboard.press('F4');
     await panel(page).waitFor();
     check(await page.locator('[data-tool="bold"]').getAttribute('aria-label') === '\u7c97\u4f53', 'the toolbar is in Chinese');
+    check(await page.locator('[data-tool="newblock"]').getAttribute('aria-label') === '\u65b0\u5efa\u5757', 'New block is in Chinese');
     check((await block(page, 'Intro').textContent()).trim() === 'Intro with bold and a site.', 'the note itself is not translated');
     await page.locator('.mm-block .hljs-keyword').first().waitFor();
     await block(page, 'Intro').click();

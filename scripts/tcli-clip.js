@@ -20,6 +20,21 @@ Usage: tcli clip <command> [options]
         add to the history; it goes to the clipboard of this computer
         and of the other devices. Ask the user first: it replaces
         what they have copied
+  rm <id> [<id> ...]    remove the named entries on every device, like
+        Delete on the page (restorable for 5 minutes). Ids that are
+        not there are listed and the others are still removed: exit 0
+        when at least one was removed, 3 when none was found. At most
+        500 ids. Ask the user first
+  rm --text <text> [--yes]     (--text - reads the text from stdin)
+        remove every text entry whose whole text is exactly this one
+        (one trailing newline aside; never images or parts of a text).
+        Without --yes it only counts them (exit 1); with --yes, after
+        the user agreed, it removes them, at most 500 in one call.
+        Add --json to get their ids for restore
+  restore <id> [<id> ...]
+        bring removed entries back, within 5 minutes of the removal
+        and on the computer that removed them; after that the removal
+        is final. Exit 3 when none could be restored
   clear --yes
         remove the whole history on every device (it cannot be
         undone; only after the user said yes)
@@ -29,10 +44,13 @@ Exit codes: 0 ok, 1 usage or refused (the app is off, too large),
 `;
 
 const IMAGE_LIMIT = 10 * 1024 * 1024;
+const MAX_IDS = 500;
+const timeOf = at => new Date(at).toISOString().slice(0, 16).replace('T', ' ');
+const entries = count => `${count} ${count === 1 ? 'entry' : 'entries'}`;
 const oneLine = text => String(text).replace(/[\u0000-\u001f\u007f]+/g, ' ').trim();
 const preview = entry => (entry.kind === 'image' ? `[image ${entry.mime.replace('image/', '')} ${Math.max(1, Math.round(entry.size / 1024))} KB]` : oneLine(entry.text).slice(0, 80));
 const formatList = entries => (entries.length
-  ? entries.map(entry => `${entry.id}  ${new Date(entry.created_at).toISOString().slice(0, 16).replace('T', ' ')}  ${oneLine(entry.source.name || entry.source.id)}  ${preview(entry)}`).join('\n')
+  ? entries.map(entry => `${entry.id}  ${timeOf(entry.created_at)}  ${oneLine(entry.source.name || entry.source.id)}  ${preview(entry)}`).join('\n')
   : 'The history is empty.');
 
 function createClipGroup({ parseArgs, callJson, send, readJson, failureOf, networkFailure, usage, EXIT, CliError }) {
@@ -125,7 +143,51 @@ function createClipGroup({ parseArgs, callJson, send, readJson, failureOf, netwo
     return EXIT.ok;
   }
 
-  const COMMANDS = { list: listCommand, get: getCommand, set: setCommand, clear: clearCommand };
+  // One line per entry, one per id that did not work, and the count.
+  function report(ctx, json, done, missing, { key, verb, why }) {
+    if (json) ctx.out(JSON.stringify({ [key]: done, missing, count: done.length }, null, 2));
+    else ctx.out([...(done.length ? [formatList(done)] : []), ...missing.map(id => `${oneLine(id) || '(empty id)'}  ${why}`), `${verb} ${entries(done.length)}`].join('\n'));
+    return done.length ? EXIT.ok : EXIT.notFound;
+  }
+
+  async function removeByText(ctx, flags) {
+    const text = flags.text === '-' ? await readStdin(ctx.stdin) : flags.text;
+    const answer = await callJson(ctx.relay(), 'POST', '/clip/remove-text', { body: { text, yes: Boolean(flags.yes) }, timeoutMs: 60_000 });
+    const found = answer.matched > 0;
+    if (flags.json) ctx.out(JSON.stringify(answer, null, 2));
+    else if (!found) ctx.out('No text entry is exactly this text');
+    else if (!flags.yes) {
+      ctx.out(`${entries(answer.matched)} with exactly this text, from ${timeOf(answer.oldest)} to ${timeOf(answer.newest)} (UTC). Nothing was removed.`);
+      ctx.out(`Run it again with --yes after the user agreed${answer.matched > answer.limit ? ` (at most ${answer.limit} in one call)` : ''}.`);
+    } else {
+      ctx.out(`Removed ${entries(answer.removed)}`);
+      if (answer.remaining) ctx.out(`${answer.remaining} more are left (at most ${answer.limit} in one call): run the same command again.`);
+    }
+    if (!found) return EXIT.notFound;
+    return flags.yes ? EXIT.ok : EXIT.usage;
+  }
+
+  const RM_USAGE = 'Usage: tcli clip rm <id> [<id> ...] | tcli clip rm --text <text> [--yes]';
+
+  async function removeCommand(ctx, argv) {
+    const { flags, positional } = parseArgs(argv, { values: ['text'], bools: ['yes'] });
+    if (flags.text !== undefined) {
+      if (positional.length) throw usage(RM_USAGE);
+      return removeByText(ctx, flags);
+    }
+    if (!positional.length || positional.length > MAX_IDS) throw usage(RM_USAGE);
+    const answer = await callJson(ctx.relay(), 'POST', '/clip/remove', { body: { ids: positional }, timeoutMs: 60_000 });
+    return report(ctx, flags.json, answer.removed, answer.missing, { key: 'removed', verb: 'Removed', why: 'not found' });
+  }
+
+  async function restoreCommand(ctx, argv) {
+    const { flags, positional } = parseArgs(argv, {});
+    if (!positional.length || positional.length > MAX_IDS) throw usage('Usage: tcli clip restore <id> [<id> ...]');
+    const answer = await callJson(ctx.relay(), 'POST', '/clip/restore', { body: { ids: positional }, timeoutMs: 60_000 });
+    return report(ctx, flags.json, answer.restored, answer.missing, { key: 'restored', verb: 'Restored', why: 'cannot be restored (not removed, or more than 5 minutes ago)' });
+  }
+
+  const COMMANDS = { list: listCommand, get: getCommand, set: setCommand, rm: removeCommand, restore: restoreCommand, clear: clearCommand };
   async function run(commandName, rest, ctx) {
     if (rest.includes('--help') || rest.includes('-h')) { ctx.stdout.write(HELP); return EXIT.ok; }
     if (!Object.prototype.hasOwnProperty.call(COMMANDS, commandName)) throw usage(`Unknown command "clip ${commandName}"; see tcli clip help`);

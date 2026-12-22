@@ -725,3 +725,20 @@ test('a revoked schedule grant is a note whose reason is one of the fixed Englis
   assert.deepEqual(eventSentences({ id: 1, type: 'grant_revoked', data: { reason: 'The script changed' } }), [{ key: 'Script permissions revoked', text: 'The script changed', kind: 'note', reason: true }]);
   assert.deepEqual(eventSentences({ id: 2, type: 'grant_issued', data: {} }), [{ key: 'Script permissions issued', text: '', kind: 'note' }]);
 });
+
+test('a request of the chat that is shown raises no notice, and a notice ends with its wait', async () => {
+  const { NEEDS_NOTICE, isShownChatRequest, needsNoticeOver } = await import('../scripts/h5-shell/attention-model.mjs');
+  const item = { id: 4, key: 'local:4', engine: 'local', status: 'waiting_user', context: { tagent: { task_id: 3, terminal_id: 't1' } } };
+  const state = { chat: { key: 'k' }, shownTarget: { sourceKey: 'local', taskId: 3, terminalId: 't1' }, sources: [], attention: { items: [item] } };
+  assert.equal(isShownChatRequest(item, state, true), true);
+  assert.equal(isShownChatRequest(item, state, false), false, 'a hidden page is not being looked at');
+  assert.equal(isShownChatRequest(item, { ...state, chat: null }, true), false, 'a terminal session keeps its notice');
+  assert.equal(isShownChatRequest(item, { ...state, shownTarget: { ...state.shownTarget, terminalId: 't2' } }, true), false, 'another session');
+  assert.equal(isShownChatRequest({ ...item, status: 'review' }, state, true), false);
+  const other = { ...state, chat: null };
+  assert.equal(needsNoticeOver(`${NEEDS_NOTICE}local:4`, other, true), false);
+  assert.equal(needsNoticeOver(`${NEEDS_NOTICE}local:4`, { ...other, attention: { items: [{ ...item, status: 'working' }] } }, true), true);
+  assert.equal(needsNoticeOver(`${NEEDS_NOTICE}local:4`, { ...other, attention: { items: [] } }, true), true);
+  assert.equal(needsNoticeOver(`${NEEDS_NOTICE}local:4`, state, true), true, 'its chat was opened');
+  assert.equal(needsNoticeOver('other-key', state, true), false);
+});

@@ -67,6 +67,10 @@ class ClipboardActivity : SettingsScreen() {
             row(getString(R.string.settings_notifications), null) { startActivity(forward(NotificationsActivity::class.java)) }
         }
 
+        val needsBall = !accessibilityServiceOn(FloatBallService::class.java.name)
+        val detail = getString(R.string.clipboard_bubble_detail) + if (needsBall) "\n" + getString(R.string.clipboard_bubble_needs_ball) else ""
+        switchRow(getString(R.string.clipboard_bubble_switch), detail, ClipboardSync.bubbleOn(this)) { toggle -> ClipboardSync.setBubble(this, toggle.isChecked) }
+
         section(R.string.clipboard_section_send)
         actionRow(getString(R.string.clipboard_send), getString(R.string.clipboard_send_detail), R.string.clipboard_send_button) {
             startActivity(ClipboardSendActivity.intent(this))

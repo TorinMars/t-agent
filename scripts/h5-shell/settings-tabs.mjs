@@ -54,6 +54,7 @@ export const PARTS = {
   'task-list-devices': ['engines', 'device'], // "Show in task list" of this device. Its data stays one choice for all linked devices (the label says so), it is drawn in the device's tab
   workdir: ['engines', 'device'],
   'claude-code': ['engines', 'device'], // T-Agent's own copy of Claude Code and the choice of `claude` (ClaudeCodeSettings.jsx)
+  'claude-chat-limit': ['engines', 'device'], // how many Claude chat processes this computer keeps (ClaudeChatLimit.jsx)
   // Keys and storage: one page, all shared.
   cos: ['keys-storage', 'shared'], // Tencent Cloud COS: keys, bucket and "Use for image and file upload" (StorageSettings.jsx)
   oss: ['keys-storage', 'shared'], // Alibaba Cloud OSS with the tcli switch (oss-agent-access)

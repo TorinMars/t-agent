@@ -1,0 +1,345 @@
+// The pure state of a Claude chat view ("Reducer" in docs/design/claude-chat-page.md): it turns the snapshot, the history and the events of the
+// contract into the items of the transcript, and `toRows` turns those into the rows that are drawn. No DOM, no requests: test/claude-chat-state.test.js.
+
+export function createChat() {
+  return {
+    items: [], held: [], queue: [], pending: [], orphans: {}, gone: [],
+    state: 'none', error: null, turnStartedAt: null, info: null, sessionId: null,
+    lastSeq: 0, historyNext: null, loaded: false, reset: 0,
+  };
+}
+
+const ACTIVE = new Set(['starting', 'running', 'waiting']);
+export const isActive = state => ACTIVE.has(state);
+
+const textOf = content => {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return '';
+  return content.map(block => (block && block.type === 'text' ? String(block.text || '') : '')).filter(Boolean).join('\n');
+};
+const imagesOf = content => (Array.isArray(content) ? content.filter(block => block && block.type === 'image').length : 0);
+const stamp = value => {
+  const number = typeof value === 'number' ? value : Date.parse(value || '');
+  return Number.isFinite(number) && number > 0 ? number : null;
+};
+
+// Text the transcript keeps as a "user" message that the person never typed: reminders and command wrappers.
+function userText(raw) {
+  let text = String(raw).replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '').trim();
+  if (!text || text.startsWith('Caveat:') || text.startsWith('<local-command')) return { skip: true };
+  if (text.startsWith('[Request interrupted')) return { note: 'Interrupted' };
+  if (text.startsWith('This session is being continued from a previous conversation')) return { divider: 'Context compacted' };
+  const command = /<command-name>([\s\S]*?)<\/command-name>/.exec(text);
+  if (command) {
+    const args = /<command-args>([\s\S]*?)<\/command-args>/.exec(text);
+    text = [command[1].trim(), args ? args[1].trim() : ''].filter(Boolean).join(' ');
+  }
+  return { text };
+}
+
+// ── Items ──
+const indexOfKey = (items, key) => { for (let i = items.length - 1; i >= 0; i -= 1) if (items[i].key === key) return i; return -1; };
+const findLastIndex = (items, test) => { for (let i = items.length - 1; i >= 0; i -= 1) if (test(items[i])) return i; return -1; };
+function replaceAt(state, index, patch) {
+  const items = state.items.slice();
+  items[index] = { ...items[index], ...patch };
+  return { ...state, items };
+}
+const append = (state, item) => ({ ...state, items: [...state.items, item] });
+let notes = 0;
+function addNote(state, text, tone = 'dim', tag = null, detail = null) {
+  const last = state.items[state.items.length - 1];
+  const item = { kind: 'note', key: `n:${tag || 'x'}:${notes += 1}`, text, tone, tag, detail };
+  if (last && last.kind === 'note' && tag && last.tag === tag) return replaceAt(state, state.items.length - 1, { text, tone, detail });
+  return append(state, item);
+}
+
+function resultOf(block, extra) {
+  const text = textOf(block.content);
+  const error = Boolean(block.is_error);
+  const data = extra && typeof extra === 'object' ? extra : null;
+  const exit = error ? /^(?:Error: )?Exit code (\d+)/.exec(text) : null;
+  return {
+    text: data && typeof data.stdout === 'string' && !error ? [data.stdout, data.stderr].filter(Boolean).join('\n') : text,
+    error, exit: exit ? Number(exit[1]) : null, images: imagesOf(block.content),
+  };
+}
+const applyResult = (tool, result, at) => ({ ...tool, status: result.error ? 'error' : 'done', result, endedAt: at || tool.endedAt || null });
+
+function toolResult(state, block, extra, at) {
+  const result = resultOf(block, extra);
+  const index = indexOfKey(state.items, `t:${block.tool_use_id}`);
+  if (index < 0) return { ...state, orphans: { ...state.orphans, [block.tool_use_id]: { result, at } } };
+  return replaceAt(state, index, applyResult(state.items[index], result, at));
+}
+
+// One finished block of an assistant message. A block that was built from deltas is replaced by the final one (same key, so its row stays).
+function assistantBlock(state, message, block, ctx, n) {
+  const messageId = message.id || ctx.uuid || '';
+  if (block.type === 'text' || block.type === 'thinking') {
+    const kind = block.type === 'text' ? 'text' : 'thinking';
+    const text = String((kind === 'text' ? block.text : block.thinking) || '');
+    const streaming = state.items.findIndex(item => item.streaming && item.messageId === messageId && item.kind === kind);
+    if (streaming >= 0) return replaceAt(state, streaming, { text: text || state.items[streaming].text, streaming: false, doneAt: ctx.at, uuid: ctx.uuid });
+    if (kind === 'text' && !text.trim()) return state;
+    if (state.items.some(item => item.kind === kind && item.messageId === messageId && item.text === text)) return state;
+    return append(state, { kind, key: `a:${ctx.uuid || messageId}:${n}:${kind}`, messageId, text, streaming: false, parent: ctx.parent, at: ctx.startedAt || null, doneAt: ctx.startedAt ? ctx.at : null, uuid: ctx.uuid });
+  }
+  if (block.type === 'tool_use' || block.type === 'server_tool_use' || block.type === 'mcp_tool_use') {
+    const key = `t:${block.id}`;
+    const index = indexOfKey(state.items, key);
+    if (index >= 0) return replaceAt(state, index, { input: block.input || {} });
+    let tool = { kind: 'tool', key, id: block.id, name: String(block.name || 'Tool'), input: block.input || {}, parent: ctx.parent, status: 'running', result: null, startedAt: ctx.at, endedAt: null, messageId };
+    const orphan = state.orphans[block.id];
+    let next = state;
+    if (orphan) {
+      tool = applyResult(tool, orphan.result, orphan.at);
+      const orphans = { ...state.orphans };
+      delete orphans[block.id];
+      next = { ...state, orphans };
+    }
+    return append(next, tool);
+  }
+  return state;
+}
+
+function assistant(state, message, ctx) {
+  if (!message || !Array.isArray(message.content)) return state;
+  let next = state;
+  message.content.forEach((block, n) => { if (block) next = assistantBlock(next, message, block, ctx, n); });
+  if (message.stop_reason === 'refusal') next = addNote(next, 'Claude declined to answer this request', 'error', 'refusal');
+  return next;
+}
+
+// A `user` message of the SDK or of the transcript: tool results, or (from the history only) what the person wrote.
+function userMessage(state, message, ctx, extra, fromHistory) {
+  const content = message && message.content;
+  const results = Array.isArray(content) ? content.filter(block => block && block.type === 'tool_result') : [];
+  if (results.length) return results.reduce((next, block) => toolResult(next, block, results.length === 1 ? extra : null, ctx.at), state);
+  if (!fromHistory || ctx.parent) return state;
+  const read = userText(textOf(content));
+  const images = imagesOf(content);
+  if (read.skip && !images) return state;
+  if (read.note) return addNote(state, read.note);
+  if (read.divider) return append(state, { kind: 'divider', key: `d:${ctx.uuid}`, text: read.divider });
+  return append(state, { kind: 'user', key: `u:${ctx.uuid}`, id: ctx.uuid, text: read.text || '', images, at: ctx.at, fromHistory: true });
+}
+
+function delta(state, event) {
+  if (event.kind !== 'text' && event.kind !== 'thinking') return state; // tool input: the finished call draws the line
+  const key = `d:${event.message_id}:${event.index}`;
+  const index = indexOfKey(state.items, key);
+  if (index >= 0) {
+    const item = state.items[index];
+    return item.streaming ? replaceAt(state, index, { text: item.text + String(event.text || '') }) : state;
+  }
+  // A block that is already final (history read after the delta was made) is not built a second time.
+  if (state.items.some(item => item.messageId === event.message_id && item.kind === event.kind && !item.streaming && item.text.startsWith(String(event.text || '')) && event.text)) return state;
+  return append(state, { kind: event.kind, key, messageId: event.message_id, text: String(event.text || ''), streaming: true, parent: event.parent_tool_use_id || null, at: event.at || null, doneAt: null });
+}
+
+// ── SDK messages ──
+function resultMessage(state, message) {
+  const failed = message.subtype !== 'success' || message.is_error;
+  if (!failed) return state;
+  const errors = Array.isArray(message.errors) ? message.errors.filter(Boolean) : [];
+  const reason = message.subtype === 'error_max_turns' ? 'The turn reached its limit of steps'
+    : message.subtype === 'error_max_budget_usd' ? 'The turn reached its spending limit' : 'The turn ended with an error';
+  const detail = errors[0] || (typeof message.result === 'string' ? message.result : '');
+  if (/interrupt|abort/i.test(detail)) return addNote(state, 'Interrupted', 'dim', 'interrupted');
+  return addNote(state, reason, 'error', 'result', String(detail).split('\n')[0].slice(0, 300) || null);
+}
+
+function sdk(state, message, at) {
+  if (!message || typeof message !== 'object') return state;
+  const ctx = { at, parent: message.parent_tool_use_id || null, uuid: message.uuid };
+  if (message.type === 'assistant') return assistant(state, message.message, ctx);
+  if (message.type === 'user') return userMessage(state, message.message, ctx, message.tool_use_result, false);
+  if (message.type === 'result') return resultMessage(state, message);
+  if (message.type === 'rate_limit_event') {
+    const status = message.rate_limit_info && message.rate_limit_info.status;
+    if (status === 'rejected') return addNote(state, 'Usage limit reached', 'error', 'rate');
+    if (status === 'allowed_warning') return addNote(state, 'Close to the usage limit', 'dim', 'rate');
+    return state;
+  }
+  if (message.type === 'auth_status') return message.error ? addNote(state, 'Sign-in problem', 'error', 'auth', String(message.error).slice(0, 300)) : state;
+  if (message.type !== 'system') return state; // unknown types are ignored
+  if (message.subtype === 'compact_boundary') return append(state, { kind: 'divider', key: `d:${message.uuid || (notes += 1)}`, text: 'Context compacted' });
+  if (message.subtype === 'api_retry') return addNote(state, 'Retrying the API request', 'dim', 'retry', `${message.attempt}/${message.max_retries}`);
+  if (message.subtype === 'model_refusal_fallback') return addNote(state, 'Claude declined; answering with another model', 'dim', 'refusal', message.fallback_model || null);
+  if (message.subtype === 'model_refusal_no_fallback') return addNote(state, 'Claude declined to answer this request', 'error', 'refusal', message.api_refusal_explanation || null);
+  return state;
+}
+
+// ── The queue ──
+// The server holds a message until it hands it to Claude: the `user` event says that. Until then it is a queued row at the end.
+function userEvent(state, event) {
+  if (state.gone.includes(event.id)) return state;
+  const at = event.at || null;
+  const item = { kind: 'user', key: `u:${event.id}`, id: event.id, text: String(event.text || ''), images: Number(event.images) || 0, source: event.source || 'page', at, pending: false };
+  const next = { ...state, held: state.held.filter(entry => entry.id !== event.id), queue: state.queue.filter(entry => entry.id !== event.id) };
+  const index = indexOfKey(next.items, item.key);
+  if (index >= 0) return replaceAt(next, index, { pending: false });
+  // The same message as the transcript already gave (its own uuid there).
+  if (next.items.some(entry => entry.kind === 'user' && entry.fromHistory && entry.text === item.text && entry.at && at && Math.abs(entry.at - at) < 30000)) return next;
+  return append(next, item);
+}
+
+const heldItem = entry => ({ kind: 'user', key: `u:${entry.id}`, id: entry.id, text: String(entry.text || ''), images: Number(entry.images) || 0, pending: false });
+function queueEvent(state, event) {
+  const queue = Array.isArray(event.items) ? event.items : [];
+  const queued = new Set(queue.map(entry => entry.id));
+  const before = new Set(state.queue.map(entry => entry.id));
+  // One that left the queue was handed over (its `user` event adds it) or taken back.
+  const held = state.held.filter(item => queued.has(item.id) || !before.has(item.id));
+  const known = new Set([...held, ...state.items].map(item => item.id));
+  // A message that another device sent and that waits.
+  return { ...state, queue, held: [...held, ...queue.filter(entry => !known.has(entry.id) && !state.gone.includes(entry.id)).map(heldItem)] };
+}
+
+function finish(state) {
+  if (!state.items.some(item => item.streaming || (item.kind === 'tool' && item.status === 'running'))) return state;
+  return { ...state, items: state.items.map(item => (item.streaming ? { ...item, streaming: false } : item.kind === 'tool' && item.status === 'running' ? { ...item, status: 'stopped' } : item)) };
+}
+
+function setState(state, next) {
+  const out = { ...state, state: next.state || 'none', error: next.error || null, turnStartedAt: stamp(next.turn_started_at) || (isActive(next.state) ? state.turnStartedAt : null) };
+  return isActive(out.state) ? out : finish(out);
+}
+
+function addRequest(state, request) {
+  if (!request || state.pending.some(entry => entry.id === request.id)) return state;
+  return { ...state, pending: [...state.pending, request] };
+}
+const dropRequest = (state, id) => ({ ...state, pending: state.pending.filter(entry => entry.id !== id) });
+
+function applyEvent(state, event) {
+  switch (event.type) {
+    case 'sdk': return sdk(state, event.message, event.at || null);
+    case 'delta': return delta(state, event);
+    case 'user': return userEvent(state, event);
+    case 'request': return addRequest(state, event.request);
+    case 'request_resolved': return dropRequest(state, event.id);
+    case 'state': return setState(state, event);
+    case 'queue': return queueEvent(state, event);
+    case 'info': return { ...state, info: { ...state.info, ...event.info }, sessionId: (event.info && event.info.session_id) || state.sessionId };
+    default: return state;
+  }
+}
+
+// History is older than everything that is already there, so it goes in front of it. The same block or message is not shown twice.
+function history(state, action) {
+  let page = createChat();
+  page.orphans = state.orphans;
+  for (const entry of Array.isArray(action.messages) ? action.messages : []) {
+    if (!entry || !entry.message) continue;
+    const at = stamp(entry.timestamp);
+    const ctx = { at, startedAt: null, parent: entry.parent_tool_use_id || null, uuid: entry.uuid };
+    if (entry.type === 'assistant') page = assistant(page, entry.message, ctx);
+    else if (entry.type === 'user') page = userMessage(page, entry.message, ctx, entry.tool_use_result, true);
+  }
+  // Results of the newer page that had no call yet.
+  const keys = new Set(state.items.map(item => item.key));
+  const users = new Set([...state.items, ...state.held].filter(item => item.kind === 'user').map(item => item.id));
+  const blocks = new Set(state.items.filter(item => item.messageId && item.kind !== 'tool').map(item => `${item.messageId}|${item.kind}|${item.text}`));
+  const older = page.items.filter(item => !keys.has(item.key) && !(item.kind === 'user' && users.has(item.id)) && !(item.messageId && blocks.has(`${item.messageId}|${item.kind}|${item.text}`)))
+    .map(item => (item.kind === 'tool' && item.status === 'running' && !isActive(state.state) ? { ...item, status: 'stopped' } : item));
+  const added = new Set(older.filter(item => item.kind === 'tool').map(item => item.id));
+  const orphans = Object.fromEntries(Object.entries(page.orphans).filter(([id]) => !added.has(id)));
+  return { ...state, items: [...older, ...state.items], orphans, historyNext: action.next || null, loaded: true };
+}
+
+export function reduce(state, action) {
+  switch (action.type) {
+    case 'snapshot': {
+      const snap = action.snapshot || {};
+      let next = setState(state, snap.state && typeof snap.state === 'object' ? snap.state : { state: snap.state, error: snap.error, turn_started_at: snap.turn_started_at });
+      next = { ...next, info: snap.info || next.info, sessionId: snap.session_id || next.sessionId, lastSeq: Number(snap.last_seq) || 0, pending: Array.isArray(snap.pending) ? snap.pending : [] };
+      const queue = Array.isArray(snap.queue) ? snap.queue : [];
+      return { ...next, queue, held: queue.map(heldItem) };
+    }
+    case 'history': return history(state, action);
+    case 'event': {
+      const event = action.event;
+      if (!event || typeof event !== 'object') return state;
+      if (event.type === 'reset') return { ...createChat(), reset: state.reset + 1 };
+      const seq = Number(event.seq) || 0;
+      if (seq && seq <= state.lastSeq) return state; // already applied
+      const next = applyEvent(state, event);
+      return seq ? { ...next, lastSeq: seq } : next;
+    }
+    case 'send': {
+      const item = { kind: 'user', key: `u:${action.id}`, id: action.id, text: action.text, images: action.images || 0, source: 'page', at: action.at || null, pending: true };
+      if (state.items.some(entry => entry.key === item.key) || state.held.some(entry => entry.id === item.id)) return state;
+      return { ...state, held: [...state.held, item] };
+    }
+    case 'sent': {
+      const index = state.held.findIndex(item => item.id === action.id);
+      if (index < 0) return state;
+      const held = state.held.slice();
+      held[index] = { ...held[index], pending: false };
+      return { ...state, held };
+    }
+    case 'sendFailed': return { ...state, items: state.items.filter(item => !(item.kind === 'user' && item.id === action.id && item.pending)), held: state.held.filter(item => item.id !== action.id) };
+    case 'takenBack': return { ...state, gone: [...state.gone, action.id], held: state.held.filter(item => item.id !== action.id), queue: state.queue.filter(item => item.id !== action.id) };
+    case 'resolved': return dropRequest(state, action.id);
+    default: return state;
+  }
+}
+
+// ── Rows ──
+export const FOLD_MIN = 3;
+const foldable = item => item.kind === 'tool' && item.status === 'done';
+
+// The rows that are drawn: items in order, sub-agent items indented under their call, runs of finished calls folded into one row.
+// `open`: a Set of the keys of opened folds and calls.
+export function toRows(state, open = new Set()) {
+  const calls = new Set(state.items.filter(item => item.kind === 'tool').map(item => item.id));
+  const children = new Map();
+  const top = [];
+  for (const item of state.items) {
+    // A sub-agent's item whose call is not loaded (an older history page holds it) waits for it: it is never a message of the conversation itself.
+    if (item.parent && !calls.has(item.parent)) continue;
+    if (item.parent) {
+      if (!children.has(item.parent)) children.set(item.parent, []);
+      children.get(item.parent).push(item);
+    } else top.push(item);
+  }
+  const rows = [];
+  const live = isActive(state.state);
+  const walk = (items, depth, running) => {
+    for (let i = 0; i < items.length; i += 1) {
+      const item = items[i];
+      if (foldable(item)) {
+        let end = i;
+        while (end < items.length && foldable(items[end])) end += 1;
+        // The run that is still going on (the last of the transcript while a turn runs) stays unfolded.
+        if (end - i >= FOLD_MIN && !(running && end === items.length)) {
+          const tools = items.slice(i, end);
+          const key = `f:${tools[0].key}`;
+          rows.push({ type: 'fold', key, tools, depth, open: open.has(key) });
+          if (open.has(key)) for (const tool of tools) push(tool, depth);
+          i = end - 1;
+          continue;
+        }
+      }
+      push(item, depth, running);
+    }
+  };
+  const push = (item, depth, running) => {
+    const own = item.kind === 'tool' ? children.get(item.id) : null;
+    rows.push({ type: item.kind, key: item.key, item, depth, open: open.has(item.key), children: own ? own.length : 0 });
+    if (own && (item.status === 'running' || open.has(item.key))) walk(own, depth + 1, running && item.status === 'running');
+  };
+  walk(top, 0, live);
+  for (const item of state.held) rows.push({ type: 'queued', key: `q:${item.id}`, item, depth: 0, removable: state.queue.some(entry => entry.id === item.id) });
+  // 8px before a new turn, 2px between the rows of one.
+  for (let i = 0; i < rows.length; i += 1) rows[i].turn = i > 0 && (rows[i].type === 'user' || rows[i].type === 'queued' || rows[i - 1].type === 'user');
+  return rows;
+}
+
+// The tool that runs now, for the status line.
+export function currentTool(state) {
+  const index = findLastIndex(state.items, item => item.kind === 'tool' && item.status === 'running' && !item.parent);
+  return index >= 0 ? state.items[index].name : '';
+}

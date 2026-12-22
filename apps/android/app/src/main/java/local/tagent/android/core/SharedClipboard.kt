@@ -17,6 +17,7 @@ data class ClipEntry(
     val sourceKind: String,
     val sourceId: String,
     val deleted: Boolean = false,
+    val sourceName: String = "",
 )
 
 /** An answer of the list: the newest entries, the app's state on the engine and this phone's switch. */
@@ -114,6 +115,7 @@ object SharedClipboard {
             sourceKind = source["kind"] as? String ?: "",
             sourceId = source["id"] as? String ?: "",
             deleted = map["deleted"] == true,
+            sourceName = source["name"] as? String ?: "",
         )
     }
 

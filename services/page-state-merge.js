@@ -94,8 +94,12 @@ function cleanRecentChange(raw) {
   const used = time(raw.used);
   return {
     ...id, title: typeof raw.title === 'string' ? raw.title.slice(0, TITLE_MAX) : '', agent: AGENTS.has(raw.agent) ? raw.agent : null,
-    used: used === null ? 0 : used, gone: false, ...backendOn(raw), ...seenOn(raw),
+    used: used === null ? 0 : used, gone: false, ...backendOn(raw), ...uiOn(raw), ...seenOn(raw),
   };
+}
+// A Claude session shown in the chat view (`ui: 'chat'`, "Claude chat sessions" in docs/design/claude-chat.md). Absent for a terminal session.
+function uiOn(raw) {
+  return raw.agent === 'claude' && raw.ui === 'chat' ? { ui: 'chat' } : {};
 }
 // The backend a Claude session runs on (the blue "DeepSeek" or "GLM" tag of the Recent list; "Tags" in docs/design/agent-backends.md): kept only for agent
 // claude and a known backend, or the explicit 'official' (stored, never drawn: a session that went back to Official loses its tag on every device).
@@ -113,9 +117,13 @@ function seenOn(raw) {
 // The backend belongs to the session, not to one version of its entry: a Claude session that ran on DeepSeek or GLM keeps it when the entry that wins has none
 // (an equal-version echo or a newer entry from a peer or page that does not know the field and dropped it). Deterministic and the same from both sides,
 // so the merge stays commutative and an echo changes nothing. A tombstone, another agent or a loser without a backend leaves the winner as it is; a winner that says 'official' (it went back) keeps saying so.
+// The view (`ui`) is kept the same way: a session is a chat or a terminal for its whole life, so an entry from a side that does not know the field
+// does not turn a chat into a terminal.
 function keepBackend(winner, loser) {
-  if (!winner || winner.gone || !BACKEND_AGENTS.has(winner.agent) || winner.backend || !loser || loser.gone || loser.agent !== winner.agent || !loser.backend) return winner;
-  return { ...winner, backend: loser.backend };
+  if (!winner || winner.gone || !BACKEND_AGENTS.has(winner.agent) || !loser || loser.gone || loser.agent !== winner.agent) return winner;
+  const backend = !winner.backend && loser.backend ? { backend: loser.backend } : {};
+  const ui = !winner.ui && loser.ui ? { ui: loser.ui } : {};
+  return backend.backend || ui.ui ? { ...winner, ...backend, ...ui } : winner;
 }
 // A stored or peer entry with its version, or null.
 function cleanRecent(raw) {
@@ -496,7 +504,7 @@ function moveState(move, { at, by }) {
 function pageView(state) {
   const clean = cleanState(state);
   const recent = Object.values(clean.recent).filter(entry => !entry.gone).sort((x, y) => (y.used - x.used) || (recentId(x) < recentId(y) ? -1 : 1))
-    .map(({ instance, task, terminal, title, agent, used, ...rest }) => ({ instance, task, terminal, title, agent, used, ...backendOn({ agent, backend: rest.backend }), ...seenOn(rest) }));
+    .map(({ instance, task, terminal, title, agent, used, ...rest }) => ({ instance, task, terminal, title, agent, used, ...backendOn({ agent, backend: rest.backend }), ...uiOn({ agent, ui: rest.ui }), ...seenOn(rest) }));
   const keys = {};
   for (const name of Object.keys(clean.keys).sort()) keys[name] = clean.keys[name].value;
   // The moves, newest first, so the page can re-point what it keeps in this browser only (the session this device opens at start).

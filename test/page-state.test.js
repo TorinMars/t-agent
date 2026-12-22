@@ -536,3 +536,14 @@ test('a session that went back to Official loses its tag on every side, and an e
   for (const entry of Object.values(bare.recent)) { delete entry.backend; entry.at = 95; }
   assert.deepEqual(backendOf(merge.merge(tagged, bare, 100).state), ['glm']);
 });
+
+test('a Claude chat session stays a chat in the shared recent list, on the page and between engines', () => {
+  const entry = { instance: T, task: 3, terminal: 'h1', title: 'Chat', agent: 'claude', ui: 'chat', used: 70 };
+  const mine = merge.changeState({ recent: [entry, { instance: T, task: 3, terminal: 'h2', title: 'Plain', agent: 'claude', used: 60 }, { instance: T, task: 3, terminal: 'h3', title: 'Shell', agent: null, ui: 'chat', used: 50 }] }, { at: 50, by: T });
+  const uiOf = state => Object.fromEntries(merge.pageView(state).recent.map(item => [item.terminal, item.ui]));
+  assert.deepEqual(uiOf(mine), { h1: 'chat', h2: undefined, h3: undefined }, 'only a Claude session is a chat; an entry without the field stays without');
+  // A second device notes the plain session later, a third side that does not know the field echoes the chat entry.
+  const old = JSON.parse(JSON.stringify(mine));
+  for (const item of Object.values(old.recent)) { delete item.ui; item.at = 90; }
+  for (const [local, incoming] of [[mine, old], [old, mine]]) assert.deepEqual(uiOf(merge.merge(local, incoming, 100).state), { h1: 'chat', h2: undefined, h3: undefined });
+});

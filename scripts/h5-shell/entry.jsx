@@ -50,6 +50,8 @@ const readCollapsed = () => readShared(SIDEBAR_KEY) === '1';
 
 const ui = createStore({ ...initialState(), wide: wideQuery.matches, input: inputMode(), sidebarCollapsed: readCollapsed() });
 ui.media = { wideQuery, inputMode };
+// The Claude chat view is a chunk of its own (chat/chat-mount.jsx), asked for by h5.js `showChat`.
+ui.loadChat = () => import('./chat/chat-mount.jsx');
 // The kind of a file (file-kinds.mjs), for h5.js: it decides how the file sheet reads a file (text, image or raw bytes).
 ui.fileKinds = { kindOf, isRaw: kind => RAW_KINDS.has(kind) };
 // The rules of the shared task order (task-order.mjs), for h5.js: where each task goes, and the whole order to save after a move.

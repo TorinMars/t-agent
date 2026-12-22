@@ -26,9 +26,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { spawn, spawnSync } = require('node:child_process');
+const { spawn, spawnSync, execFileSync } = require('node:child_process');
 const select = require('./test-select');
-const { createAgentHomes } = require('../test-support/agent-homes');
+const { createAgentHomes, TEST_PASTEBOARD } = require('../test-support/agent-homes');
 
 const DEFAULT_ROOT = path.resolve(__dirname, '..');
 const SECURITY_SCAN_NOTE = "on macOS a freshly written executable may be waiting for the system's security scan (XprotectService / syspolicyd)";
@@ -307,6 +307,7 @@ function runFile({ root, file, timeoutSec, graceMs = 3000, drainMs = 1500, env =
     delete childEnv.FORCE_COLOR;
     delete childEnv.NODE_TEST_CONTEXT;   // set when this runner itself runs inside `node --test` (its own test): the child must be a top-level run
     childEnv.TA_TEST_RUNNER_PID = String(process.pid); // read by the watchdog (scripts/test-watchdog.cjs)
+    childEnv.TA_CLIPBOARD_PASTEBOARD = TEST_PASTEBOARD; // a Mac clipboard helper started under a test never watches or writes the person's pasteboard
     if (childEnv.TA_AUTO_PROXY === undefined) childEnv.TA_AUTO_PROXY = '0'; // a server started by a test never looks for the local proxy app of this computer (lib/local-proxy.js)
     // `preload` (browser scripts only) goes in as `--require`, not NODE_OPTIONS: NODE_OPTIONS would reach every process the script starts.
     const nodeArgs = ['--test', '--test-reporter=spec', '--require', WATCHDOG, ...(preload ? ['--require', preload] : []), file];
@@ -612,13 +613,44 @@ function summarize(results, skipped, wallSeconds) {
   return { text: lines.join('\n') + '\n', totals, failed: bad.length };
 }
 
+// ---------------------------------------------------------------- the clipboard guard
+
+// No test may write the clipboard of the computer it runs on ("Agent homes of tests" in docs/design/page-bundles-and-tests.md). On macOS the
+// runner reads the pasteboard's change count (never its content) before and after each file that deals with a clipboard or starts Electron.
+// The person copies things while tests run, so one change is not proof: the file runs once more, and fails only if the count moves again.
+const CLIPBOARD_FILE = /clipboard|pasteboard|pbcopy|pbpaste|_electron/i;
+
+// -> the change count as text, or null where it cannot be read.
+function pasteboardCount({ platform = process.platform, exec = execFileSync } = {}) {
+  if (platform !== 'darwin') return null;
+  try {
+    return String(exec('/usr/bin/osascript', ['-l', 'JavaScript', '-e', 'ObjC.import("AppKit"); $.NSPasteboard.generalPasteboard.changeCount'], { encoding: 'utf8', timeout: 10000, stdio: ['ignore', 'pipe', 'ignore'] })).trim() || null;
+  } catch { return null; }
+}
+
+// Runs a file through `run()`; `count` reads the change count. -> run()'s result, failed when the count moved during both of two runs.
+async function guardClipboard(file, run, { count, write }) {
+  const watched = async () => {
+    const before = count();
+    const result = await run();
+    return { result, moved: before !== null && result.status === 'passed' && count() !== before };
+  };
+  const first = await watched();
+  if (!first.moved) return first.result;
+  write(`clipboard guard: the pasteboard changed while ${file} ran; running it once more\n`);
+  const second = await watched();
+  if (!second.moved) return second.result;
+  const message = `clipboard guard: the system pasteboard changed during both runs of ${file}. A test must not write it (or something was copied twice on this computer meanwhile).\n`;
+  return { ...second.result, status: 'failed', output: `${second.result.output || ''}${message}` };
+}
+
 // ---------------------------------------------------------------- main
 
 function usage() {
   return fs.readFileSync(__filename, 'utf8').split('\n').filter(l => l.startsWith('//')).map(l => l.slice(3)).join('\n') + '\n';
 }
 
-async function main(argv, { write = s => process.stdout.write(s), manifest = require('./test-manifest'), handleSignals = false, buildBundlesFor = buildBundles, guardHome = os.homedir() } = {}) {
+async function main(argv, { write = s => process.stdout.write(s), manifest = require('./test-manifest'), handleSignals = false, buildBundlesFor = buildBundles, guardHome = os.homedir(), clipboardCount = pasteboardCount } = {}) {
   let opts;
   try { opts = parseArgs(argv); } catch (err) { process.stderr.write(`${err.message}\n`); return 2; }
   if (opts.help) { write(usage()); return 0; }
@@ -715,8 +747,12 @@ async function main(argv, { write = s => process.stdout.write(s), manifest = req
     running.set(file, Date.now());
     const browserScript = select.isBrowserScript(file);
     const loadsFile = browserScript && bundles ? path.join(loadsDir, `${loadsCount++}.json`) : null;
-    const result = await runFile({ root, file, homesRoot, timeoutSec: timeoutFor(file), preload: browserScript ? BROWSER_PRELOAD : null,
+    const start = () => runFile({ root, file, homesRoot, timeoutSec: timeoutFor(file), preload: browserScript ? BROWSER_PRELOAD : null,
       env: loadsFile ? { ...process.env, TA_TEST_LOADS_FILE: loadsFile } : process.env });
+    // With TA_TEST_SYSTEM_CLIPBOARD=1 the Electron tests write the pasteboard on purpose.
+    let guarded = false;
+    try { guarded = process.env.TA_TEST_SYSTEM_CLIPBOARD !== '1' && CLIPBOARD_FILE.test(fs.readFileSync(path.join(root, file), 'utf8')); } catch { /* the run reports it */ }
+    const result = guarded ? await guardClipboard(file, start, { count: clipboardCount, write }) : await start();
     if (loadsFile) { result.loadedPaths = result.status === 'passed' ? readLoadsFile(loadsFile) : null; fs.rmSync(loadsFile, { force: true }); }
     running.delete(file);
     printResult(result, opts.quiet, write);
@@ -793,5 +829,5 @@ if (require.main === module) {
 
 module.exports = {
   parseArgs, defaultJobs, loadWarning, loadCache, readJson, writeJson, orderFiles, hashInputs, snapshotProcesses, parseCounts, runFile, runPool,
-  runPools, loadWeights, assignShards, applyShard, buildPlan, summarize, main, recordFromLoads, bundleSources, readLoadsFile, agentFolders, changedAgentFiles,
+  pasteboardCount, guardClipboard, CLIPBOARD_FILE, runPools, loadWeights, assignShards, applyShard, buildPlan, summarize, main, recordFromLoads, bundleSources, readLoadsFile, agentFolders, changedAgentFiles,
 };

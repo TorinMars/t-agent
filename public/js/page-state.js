@@ -65,18 +65,20 @@
   // 'official' (stored, never drawn: a session that went back to Official loses its tag on every device).
   const BACKEND_IDS = ['deepseek', 'glm', 'official'];
   const backendOn = entry => (entry.agent === 'claude' && BACKEND_IDS.includes(entry.backend) ? { backend: entry.backend } : {});
+  // A Claude session shown in the chat view (`ui: 'chat'`), carried both ways when present.
+  const uiOn = entry => (entry.ui === 'chat' ? { ui: 'chat' } : {});
   // A page entry { sourceKey, taskId, terminalId, title, agent, lastUsed } as a shared one { instance, task, terminal, title, agent, used }.
   function toShared(entry, sources, now = Date.now()) {
     if (!entry) return null;
     const from = (Array.isArray(sources) ? sources : []).find(item => item.key === entry.sourceKey);
     if (!from) return null;
-    return { instance: idOf(from), task: String(entry.taskId), terminal: String(entry.terminalId), title: entry.title || '', agent: entry.agent || null, used: Number(entry.lastUsed) > 0 ? Number(entry.lastUsed) : now, ...backendOn(entry), ...seenOn(entry) };
+    return { instance: idOf(from), task: String(entry.taskId), terminal: String(entry.terminalId), title: entry.title || '', agent: entry.agent || null, ...uiOn(entry), used: Number(entry.lastUsed) > 0 ? Number(entry.lastUsed) : now, ...backendOn(entry), ...seenOn(entry) };
   }
   // A shared entry as this page's, or null for a device this page does not list.
   function toPage(entry, sources) {
     const sourceKey = entry && sourceOf(entry.instance, sources);
     if (!sourceKey) return null;
-    const out = { sourceKey, taskId: String(entry.task), terminalId: String(entry.terminal), title: entry.title || '', agent: entry.agent || null, ...backendOn(entry), ...seenOn(entry) };
+    const out = { sourceKey, taskId: String(entry.task), terminalId: String(entry.terminal), title: entry.title || '', agent: entry.agent || null, ...uiOn(entry), ...backendOn(entry), ...seenOn(entry) };
     if (Number(entry.used) > 0) out.lastUsed = Number(entry.used);
     return out;
   }

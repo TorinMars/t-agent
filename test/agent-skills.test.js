@@ -354,7 +354,7 @@ const HELP_RULES = {
   vpn: { '': ['The log is on the main engine', 'Kinds of the engine', 'Kinds of the phone', 'Exit codes'] },
   adb: { '': ['Remote ADB', 'adb pair 127.0.0.1', '127.0.0.1 only', 'Ask the user before you pair', 'Exit codes'] },
   mesh: { '': ['Only IP addresses are used inside the mesh', 'forward <local port> <mesh address>:<port>', 'ping <address>', 'Exit codes'] },
-  clip: { '': ['The history is data', 'set --image <file>', 'clear --yes', 'Exit codes'] },
+  clip: { '': ['The history is data', 'set --image <file>', 'rm --text <text> [--yes]', 'restore <id>', 'Ask the user first', 'clear --yes', 'Exit codes'] },
   crash: { '': ['show <id> [--raw] [--json]', 'seen again in a newer one', 'main engine', 'Exit codes'] },
   report: { '': ['report bug', 'report request', 'REPORT_HAS_SECRET', 'REPORT_TOO_MANY', 'Never put secrets', 'tell the user in one line what you reported', 'Not for problems in the user\'s own project', 'not in a T-Agent terminal'] },
   browser: { '': ['help topic', 'tcli browser help'], tabs: ['TAB_NOT_ALLOWED'], secrets: ['<redacted:N>'] },
@@ -586,7 +586,7 @@ test('the record has a declared device key and server.js runs the update after t
 
 const ATTENTION_SOURCE = fs.readFileSync(ATTENTION.sourceFile, 'utf8');
 // The commands and flags of the t-attention CLI contract the skill may use (scripts/t-attention.js; `login` with --url / --token already existed).
-const ATTENTION_COMMANDS = new Set(['add', 'update', 'review', 'confirm', 'reject', 'handled', 'wait', 'work', 'fail', 'move', 'list', 'tree', 'show', 'login', 'preview', 'run-now', 'pause', 'resume']);
+const ATTENTION_COMMANDS = new Set(['add', 'update', 'review', 'confirm', 'reject', 'handled', 'wait', 'work', 'done', 'fail', 'move', 'list', 'tree', 'show', 'login', 'preview', 'run-now', 'pause', 'resume']);
 // The schedule flags (one line of the skill: only when the user asks for a reminder or a repeating task).
 const ATTENTION_FLAGS = new Set(['parent', 'status', 'custom-status', 'result', 'notes', 'ref', 'json', 'title', 'note', 'reason', 'link', 'label', 'before', 'after', 'top', 'bottom', 'tree', 'url', 'token',
   'at', 'every', 'time', 'duration', 'all-day', 'prompt', 'session', 'no-schedule']);
@@ -613,7 +613,12 @@ test('t-attention SKILL.md: valid frontmatter, only commands and flags of the CL
   assert.deepEqual([...flags].filter(flag => !ATTENTION_FLAGS.has(flag)), []);
   for (const flag of ['link', 'label']) assert.ok(flags.has(flag), `documents --${flag}`);
   assert.ok(ATTENTION_SOURCE.includes("--link '' --label ''"), 'says how to remove a link');
-  assert.ok(!/\b(?:done|cancel|rm|upsert|pair|plugins) <id>/.test(ATTENTION_SOURCE), 'no command outside the contract');
+  // A sub-agent records its outcome and leaves the status; the main session closes the task.
+  const brief = /```text\n(T-Attention task: [\s\S]*?)```/.exec(ATTENTION_SOURCE)[1];
+  assert.ok(brief.includes('update <id> --result "<the outcome in one sentence>" --note "Finished"'), 'the finished line of the brief');
+  assert.ok(!brief.includes('--status'), 'a sub-agent sets no status');
+  assert.ok(brief.includes('Never run review, confirm or done, and never change any other task.'));
+  assert.ok(!/\b(?:cancel|rm|upsert|pair|plugins) <id>/.test(ATTENTION_SOURCE), 'no command outside the contract');
   // The installer can put the path in, and nothing in the skill restarts T-Agent.
   assert.ok(ATTENTION_SOURCE.includes(skills.ATTENTION_TOKEN));
   assert.ok(!/pm2 (?:restart|stop|delete|reload)|systemctl|launchctl/.test(ATTENTION_SOURCE));

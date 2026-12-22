@@ -271,7 +271,7 @@ const TYPING_HIDES_ROWS = { '&[data-typing] #h5-keys, &[data-typing] #h5-actions
 const BOTTOM = state => ({
   input: state.input, terminalAgent: state.terminalAgent, terminalCell: state.terminalCell, translating: state.translating, osk: state.osk, mods: state.mods, keyboard: state.keyboard,
   softKeyboard: Boolean(state.softKeyboard), draftHeld: Boolean(state.draftHeld),
-  wide: state.wide,
+  wide: state.wide, chat: Boolean(state.chat), chatRunning: Boolean(state.chat && state.chat.running), chatImages: state.chatImages,
   // T-Attention's count, browser requests included (the same number as the Attention button).
   attentionNeeds: needsTotal(state.attention && state.attention.needs, state.browserRequests), attentionOpen: Boolean(state.attention && state.attention.open),
   designOpen: Boolean(state.design && state.design.open), switcherOpen: Boolean(state.switcher),
@@ -529,7 +529,7 @@ export function BottomArea({ ui }) {
   const areaWidth = useAreaWidth();
   const enabled = useSyncExternalStore(subscribeBlock, blockEnabled, () => true);
   const open = useSyncExternalStore(subscribeBlock, blockOpen, () => false);
-  const block = inputBlockOn({ input: state.input, agent: state.terminalAgent, width: areaWidth, enabled });
+  const block = inputBlockOn({ input: state.input, agent: state.terminalAgent, width: areaWidth, enabled }) && !state.chat; // a chat keeps the bar
   const boxOpen = block && open;
   const exiting = useBlockMotion(root, block, boxOpen);
   const mode = block ? (boxOpen || exiting ? 'open' : 'collapsed') : undefined;
@@ -618,7 +618,7 @@ export function BottomArea({ ui }) {
     edit: () => run(() => { if (ui.actions.insertCommand(text)) recordUse(agent, text); }),
   });
   const rows = [
-    { icon: <Icon name="paste" size={20} />, label: 'Paste text', track: 'h5-paste-text', run: () => run(() => ui.actions.key({ action: 'paste' })) },
+    ...(state.chat ? [] : [{ icon: <Icon name="paste" size={20} />, label: 'Paste text', track: 'h5-paste-text', run: () => run(() => ui.actions.key({ action: 'paste' })) }]), // a chat's box takes a paste by itself
     // The presets of the open terminal's kind (Claude Code or a plain shell; `state.terminalAgent`, set by h5.js), under a header naming the list (scripts/h5-shell/commands.mjs):
     // the used ones first, then a divider and the never used ones in their usual order.
     { head: true, label: presets.title, recent: used.length > 0 },
@@ -627,7 +627,7 @@ export function BottomArea({ ui }) {
     ...rest.map(command),
     // Claude Code also lists common key combinations under "Keys". A tap SENDS the key at once (h5.js `ui.actions.key({ send })`, which drops a latched Ctrl / Alt / Shift)
     // and closes the list, like a command.
-    ...(presets.keys ? [{ head: true, label: 'Keys' }, ...presets.keys.map(({ label, send, note }) => ({ label, note, mono: true, keyRow: true, track: 'h5-add-menu-key', detail: label, run: () => run(() => ui.actions.key({ send })) }))] : []),
+    ...(presets.keys && !state.chat ? [{ head: true, label: 'Keys' }, ...presets.keys.map(({ label, send, note }) => ({ label, note, mono: true, keyRow: true, track: 'h5-add-menu-key', detail: label, run: () => run(() => ui.actions.key({ send })) }))] : []),
   ];
   const list = menu ? <CommandsList rows={rows} at={menuAt} fill={!pointer} /> : null;
   // Typing in the draft box with the phone's own keyboard up (the user's rule, 2026-11-20): the function key row and the tools row step aside, so only
@@ -637,16 +637,37 @@ export function BottomArea({ ui }) {
     <Paper
       ref={root} square elevation={block && mode === 'open' ? 2 : 1} className="h5-bottom" id="h5-bottom" data-single={pointer ? '' : undefined} data-typing={typing ? '' : undefined}
       data-block={mode} onKeyDown={boxKey} style={sizeVars}
-      sx={block ? [BAR_SURFACE, BLOCK_SURFACE] : pointer ? { ...BAR_SURFACE, ...SINGLE_ROW } : { ...BAR_SURFACE, marginTop: 'calc(var(--h5-bar-extra, 0px) * -1)', pb: state.softKeyboard ? 0 : 'env(safe-area-inset-bottom)', ...DRAFT_ON, ...TYPING_HIDES_ROWS }}
+      data-chat={state.chat ? '' : undefined}
+      // A chat has no terminal under the bar to cover: on a touch screen its box is always shown and has its own room.
+      sx={block ? [BAR_SURFACE, BLOCK_SURFACE] : pointer ? { ...BAR_SURFACE, ...SINGLE_ROW, ...(state.chat ? { height: 'auto', minHeight: 57, flexWrap: 'wrap' } : {}) } : { ...BAR_SURFACE, pb: state.softKeyboard ? 0 : 'env(safe-area-inset-bottom)', ...(state.chat ? CHAT_ON : { marginTop: 'calc(var(--h5-bar-extra, 0px) * -1)', ...DRAFT_ON }), ...TYPING_HIDES_ROWS }}
     >
       {list}
       <UploadRow ui={ui} />
+      {state.chat ? <ChatImages images={state.chatImages} ui={ui} /> : null}
       {block ? <InputBlockControls state={state} open={boxOpen} handlers={handlers} onShow={() => setBlockOpen(true)} onCollapse={closeBox} /> : null}
       <TranslateBar state={state} pointer={pointer} single={pointer} ui={ui} />
-      {pointer ? null : <KeyBar state={state} ui={ui} />}
+      {pointer || state.chat ? null : <KeyBar state={state} ui={ui} />}
       <CompactTools state={state} ui={ui} onMenu={onMenu} menu={menu} pointer={pointer} mode={pointer ? 'single' : 'phone'} narrowBy={block ? areaWidth < BLOCK.NARROW : null} />
-      {state.osk && !pointer ? <TerminalKeyboard ui={ui} /> : null}
+      {state.osk && !pointer && !state.chat ? <TerminalKeyboard ui={ui} /> : null}
     </Paper>
+  );
+}
+
+// The images that go with the next chat message: small pictures over the box, each with a remove button (h5.js `addChatImages`).
+function ChatImages({ images, ui }) {
+  if (!images || !images.length) return null;
+  return (
+    <Box id="h5-chat-images" sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, px: 1, pt: 1, flex: '1 0 100%' }}>
+      {images.map(image => (
+        <Box key={image.id} className="h5-chat-image" sx={{ position: 'relative', width: 48, height: 48 }}>
+          <Box component="img" src={image.url} alt={image.name} sx={{ width: 48, height: 48, objectFit: 'cover', borderRadius: 1, display: 'block' }} />
+          <IconButton {...named(t('Remove image'))} onClick={() => ui.actions.chatImageRemove(image.id)}
+            sx={{ position: 'absolute', top: -8, right: -8, width: 24, height: 24, bgcolor: 'background.paper', '&:hover': { bgcolor: 'background.paper' }, [TOUCH]: { width: 32, height: 32, top: -12, right: -12 } }}>
+            <Icon name="close" size={14} />
+          </IconButton>
+        </Box>
+      ))}
+    </Box>
   );
 }
 
@@ -835,8 +856,8 @@ function CompactTools({ state, ui, onMenu, menu = false, pointer, mode, narrowBy
       sx={single ? { display: 'flex', alignItems: 'center', gap: 0.5, flex: '0 0 auto' }
         : { display: 'flex', alignItems: 'center', px: 0.5, py: 0.25, borderTop: 1, borderColor: 'divider' }}
     >
-      {phone ? keyboard('keyboard', 'terminal', 'Terminal keyboard') : null}
-      {phone ? keyboard('draft', 'draft', 'Draft keyboard') : null}
+      {phone && !state.chat ? keyboard('keyboard', 'terminal', 'Terminal keyboard') : null}
+      {phone && !state.chat ? keyboard('draft', 'draft', 'Draft keyboard') : null}
       {/* Upload image or file is a label around the real file input, and the (invisible, not display:none) input covers the whole button, so the finger
           taps the input itself and the picker opens natively. iOS WebKit, a Home Screen web app above all, ignores a script `input.click()` on a hidden
           input here. h5.js checks on the input's click (it can cancel it) and reads the chosen files (`multiple`: up to nine go up in one batch). */}
@@ -865,6 +886,10 @@ function CompactTools({ state, ui, onMenu, menu = false, pointer, mode, narrowBy
           <Icon name="taskMore" size={20} />
         </IconButton>
       )}
+      {!phone && state.chatRunning ? (
+        <Button id="h5-chat-stop" type="button" variant="outlined" color="inherit" onClick={() => ui.actions.chatStop()} startIcon={<Icon name="stopSquare" size={16} />}
+          sx={{ flex: '0 0 auto', height: 40, minWidth: 0, px: 1.5, ml: 0.5, [TOUCH]: { height: 44 } }}>{t('Stop')}</Button>
+      ) : null}
       {phone ? null : (
         <Button
           id="h5-translate-button" type="button" variant="contained" disabled={state.translating} title={t('Translate to English and send') + TRANSLATE_KEYS} aria-label={t('Translate and send')}
@@ -916,6 +941,8 @@ function DraftNote({ ui, row }) {
 // Computer (`single`): the box is always shown in the row and grows upward out of it (`SINGLE_BOX`).
 const COLLAPSED = { maxHeight: 0, overflow: 'hidden', m: 0, p: 0, border: 0 };
 const SHOWN = { maxHeight: 'none', overflow: 'visible', px: 1, py: 1 };
+// A Claude chat: the box and its send actions are always there.
+const CHAT_ON = { '& #h5-translate': SHOWN, '& .h5-draft-actions': { display: 'flex' } };
 const DRAFT_ON = {
   '&:has(#h5-translate:focus-within), &:has(#h5-translate[data-hold]), &:has(#h5-translate.translating), &:has(.h5-voice.listening)': {
     '& #h5-translate': SHOWN, '& .h5-draft-actions': { display: 'flex' },
@@ -928,8 +955,8 @@ export function TranslateBar({ state, pointer = false, single = false, ui = null
   const input = (
     <OutlinedInput
       id="h5-translate-input" className={`h5-translate-input${state.translating ? ' translating' : ''}`} fullWidth size="small" inputComponent="textarea"
-      placeholder={t('Chinese → English, then send')}
-      inputProps={{ rows: 1, enterKeyHint: 'enter', 'aria-label': t('Chinese input, translated to English and sent to the terminal'), style: { resize: 'none' } }}
+      placeholder={t(state.chat ? 'Message Claude' : 'Chinese → English, then send')}
+      inputProps={{ rows: 1, enterKeyHint: 'enter', 'aria-label': t(state.chat ? 'Message to Claude' : 'Chinese input, translated to English and sent to the terminal'), style: { resize: 'none' } }}
       sx={single ? SINGLE_INPUT : PHONE_INPUT}
     />
   );
@@ -955,6 +982,11 @@ function DraftRow({ state, input, row }) {
     <Box className="h5-draft-row" sx={row ? { display: 'contents' } : { display: 'flex', alignItems: 'flex-end', gap: 1 }}>
       {input}
       {row ? null : <Box className="h5-draft-actions" sx={{ display: 'none', flex: '0 0 auto', alignItems: 'center', gap: 1 }}>
+        {state.chatRunning ? (
+          <IconButton type="button" id="h5-chat-stop" {...named(t('Stop'))} onClick={() => ui.actions.chatStop()} sx={{ width: 44, height: 44, color: 'error.light' }}>
+            <Icon name="stopSquare" size={20} />
+          </IconButton>
+        ) : null}
         <IconButton type="submit" id="h5-translate-send" className="h5-translate-send" disabled={state.translating} {...named(t('Send as is'))} sx={{ width: 44, height: 44 }}>
           <Icon name="keyEnter" size={22} />
         </IconButton>

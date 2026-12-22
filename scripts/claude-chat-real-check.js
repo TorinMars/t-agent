@@ -5,6 +5,7 @@
 //
 //   node scripts/claude-chat-real-check.js --real --claude-home <absolute path> [--model <name>] [--claude-bin <path>] [--only <step,...>] [--keep] [--json <file>]
 //   node scripts/claude-chat-real-check.js --fake [...]      the same steps against a scripted stand-in (what the tests run)
+//   node scripts/claude-chat-real-check.js --page --shots <dir> (--real ...|--fake)  the page itself in headless Chromium, with pictures
 //
 // The Claude home given is the one whose login is used: it is run with real turns (it costs a little). Of it, only the transcript folder of the temporary
 // task folder is read and removed; no credential file is opened. Nothing of an environment, a token or the home's content is printed.
@@ -14,15 +15,16 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { spawn, execFileSync } = require('node:child_process');
 const { serverEnv } = require('../test-support/agent-homes');
+const { PAGE_STEPS, loadBrowser, createPageSteps } = require('./claude-chat-real-check-page');
 
 const ROOT = path.resolve(__dirname, '..');
 const PREFIX = 'ta-chat-check-';
 const WORD = 'pineapple';
 const STEPS = ['session', 'hooks', 'allow', 'deny', 'question', 'plan', 'queue', 'history', 'resume', 'compact', 'rename', 'commands', 'attach', 'search', 'export', 'switch', 'restart', 'close'];
-const USAGE = `Usage: claude-chat-real-check.js (--real --claude-home <absolute path> | --fake) [--model <name>] [--claude-bin <path>] [--only <step,...>] [--keep] [--verbose] [--json <file>]\nSteps: ${STEPS.join(', ')}`;
+const USAGE = `Usage: claude-chat-real-check.js (--real --claude-home <absolute path> | --fake) [--model <name>] [--claude-bin <path>] [--only <step,...>] [--keep] [--verbose] [--json <file>] [--page --shots <dir>]\nSteps: ${STEPS.join(', ')}\nSteps of --page: ${PAGE_STEPS.join(', ')}`;
 
 function readArgs(argv) {
-  const out = { real: false, fake: false, home: null, model: 'haiku', bin: null, only: null, keep: false, verbose: false, json: null };
+  const out = { real: false, fake: false, home: null, model: 'haiku', bin: null, only: null, keep: false, verbose: false, json: null, page: false, shots: null };
   for (let i = 0; i < argv.length; i += 1) {
     const name = argv[i];
     const value = () => { const next = argv[++i]; if (next === undefined) throw new Error(`${name} needs a value`); return next; };
@@ -30,18 +32,23 @@ function readArgs(argv) {
     else if (name === '--fake') out.fake = true;
     else if (name === '--keep') out.keep = true;
     else if (name === '--verbose') out.verbose = true;
+    else if (name === '--page') out.page = true;
+    else if (name === '--shots') out.shots = value();
     else if (name === '--claude-home') out.home = value();
     else if (name === '--model') out.model = value();
     else if (name === '--claude-bin') out.bin = value();
     else if (name === '--json') out.json = value();
-    else if (name === '--only') out.only = value().split(',').map(step => STEPS[Number(step) - 1] || step.trim());
+    else if (name === '--only') out.only = value().split(',').map(step => step.trim());
     else throw new Error(`Unknown argument ${name}`);
   }
   if (out.real === out.fake) throw new Error('Give exactly one of --real and --fake');
   if (out.real && !out.home) throw new Error('--real needs --claude-home <absolute path>');
   if (out.home && !path.isAbsolute(out.home)) throw new Error('--claude-home needs an absolute path');
   if (out.real && !fs.statSync(out.home, { throwIfNoEntry: false })?.isDirectory()) throw new Error('--claude-home is not a folder');
-  if (out.only && out.only.some(step => !STEPS.includes(step))) throw new Error('--only names an unknown step');
+  if (out.page && !out.shots) throw new Error('--page needs --shots <dir>');
+  const steps = out.page ? PAGE_STEPS : STEPS;
+  if (out.only) out.only = out.only.map(step => steps[Number(step) - 1] || step);
+  if (out.only && out.only.some(step => !steps.includes(step))) throw new Error('--only names an unknown step');
   return out;
 }
 
@@ -74,6 +81,9 @@ async function main() {
   let args;
   try { args = readArgs(process.argv.slice(2)); } catch (error) { console.error(`${error.message}\n${USAGE}`); process.exit(2); }
 
+  const browserModule = args.page ? loadBrowser() : null;
+  if (args.page && !browserModule) { console.error('--page needs Playwright and its Chromium (npm install, npx playwright install chromium)'); process.exit(4); }
+  if (args.shots) fs.mkdirSync(path.resolve(args.shots), { recursive: true });
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), PREFIX));
   const work = path.join(temp, 'work');
   const data = path.join(temp, 'data');
@@ -82,12 +92,37 @@ async function main() {
   fs.writeFileSync(path.join(work, 'note.txt'), `${WORD} is the word of this note.\n`);
   const home = args.home ? path.resolve(args.home) : path.join(temp, 'claude-home');
   fs.mkdirSync(home, { recursive: true });
-  // The listener of this checkout, for a home whose settings have the listener hooks: they look for it in the data folder.
-  fs.mkdirSync(path.join(data, 'listeners'), { recursive: true });
-  fs.writeFileSync(path.join(data, 'listeners', 'claude-hook.path'), `${path.join(ROOT, 'plugins', 'listeners', 'claude', 'hook.js')}\n`);
+  // The T-Attention listener. A temporary home gets it installed as "Install on this machine" does (lib/listener-install.js). A given home is not
+  // written to: one without the listener hooks gets them for this run only (claude-chat-real-check-server.js).
+  let listener = 'installed';
+  if (args.home) {
+    let text = '';
+    try { text = fs.readFileSync(path.join(home, 'settings.json'), 'utf8'); } catch { /* no settings */ }
+    listener = text.includes('listeners/claude-hook.path') ? 'of the home' : 'added for this run';
+    fs.mkdirSync(path.join(data, 'listeners'), { recursive: true });
+    fs.writeFileSync(path.join(data, 'listeners', 'claude-hook.path'), `${path.join(ROOT, 'plugins', 'listeners', 'claude', 'hook.js')}\n`);
+  } else {
+    const before = process.env.CLAUDE_CONFIG_DIR;
+    process.env.CLAUDE_CONFIG_DIR = home;
+    try { require('../lib/listener-install').installClaudeHooks({ dataDir: data, home: os.homedir() }); } finally {
+      if (before === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = before;
+    }
+  }
   // The `claude` program T-Agent itself would use for the person.
   const managed = path.join(os.homedir(), '.config', 't-agent', 'claude-cli', 'node_modules', '.bin', 'claude');
-  const bin = args.bin || (!args.fake && fs.existsSync(managed) ? managed : '');
+  let bin = args.bin || (!args.fake && fs.existsSync(managed) ? managed : '');
+  // The stand-in never uses a Claude Code of this computer: a program that only tells a version and fails otherwise is named in its place, also on the
+  // PATH, and HOME is a temporary folder, so that no installed program or login file is found.
+  const fakeVariables = {};
+  if (args.fake) {
+    const programs = path.join(temp, 'programs');
+    const stub = path.join(programs, 'claude');
+    fs.mkdirSync(programs);
+    fs.mkdirSync(path.join(temp, 'home'));
+    fs.writeFileSync(stub, '#!/bin/sh\n[ "$1" = --version ] && { echo "0.0.0 (stand-in)"; exit 0; }\nexit 1\n', { mode: 0o755 });
+    bin = bin || stub;
+    Object.assign(fakeVariables, { HOME: path.join(temp, 'home'), PATH: `${programs}${path.delimiter}${process.env.PATH || ''}` });
+  }
 
   const homes = [...new Set([home, fs.realpathSync(home)])];
   const clean = text => {
@@ -105,6 +140,8 @@ async function main() {
     TA_CHAT_CHECK_FAKE_FAIL: args.fake && process.env.CHAT_CHECK_FAKE_FAIL === '1' ? '1' : '0',
     UPDATE_CHECK_ENABLED: 'false', SETTINGS_SYNC_ENABLED: 'false', TA_WIDGET_DISABLED: '1', TA_MAC_APP_AUTOBUILD: '0',
     TA_CLAUDE_HOME_UNTOUCHED: '1', TA_CHAT_CHECK: '1', TA_CHAT_CHECK_FAKE: args.fake ? '1' : '0', TA_CHAT_CHECK_BIN: bin,
+    TA_CHAT_CHECK_LISTENER: listener === 'added for this run' ? '1' : '0',
+    ...fakeVariables,
   }, env);
 
   const results = [];
@@ -123,9 +160,11 @@ async function main() {
   const limit = args.fake ? 20_000 : 180_000;
 
   let cleaned = false;
+  let pageSteps = null;
   async function cleanup() {
     if (cleaned) return;
     cleaned = true;
+    await pageSteps?.close().catch(() => {});
     stream?.abort();
     if (server && server.exitCode === null) {
       const children = claudeChildren(server.pid);
@@ -295,9 +334,10 @@ async function main() {
       const activity = messages.filter(message => message.type === 'activity').map(message => message.state);
       must(activity.indexOf('running') >= 0 && activity.lastIndexOf('done') > activity.indexOf('running'), 'the activity state did not go running, then done');
       const sessionId = (await snapshot()).session_id;
-      const found = seen(await item(sessionId), `hooks arrived (${kinds.join(', ')}); no T-Attention task, the listener is not installed in that home`);
+      const found = await until(() => item(sessionId), `T-Attention task of the session (hooks arrived: ${kinds.join(', ')}; listener ${listener})`, 20_000);
       must(found.title, 'the task has no title');
-      return `hooks ${kinds.join(', ')}; task ${found.status}`;
+      must(found.status === 'review', `after the turn the task was ${found.status}, not review`);
+      return `hooks ${kinds.join(', ')}; listener ${listener}; task ${found.status}`;
     },
     async allow() {
       await open();
@@ -306,7 +346,7 @@ async function main() {
       const sent = await send('Create a file named out.txt containing the text ok.');
       const asked = await request(sent.mark, 'permission');
       const sessionId = (await snapshot()).session_id;
-      const waiting = await until(async () => { const now = await item(sessionId); return !now || now.status === 'waiting_user' ? { now } : null; }, 'waiting task', 15_000);
+      await until(async () => (await item(sessionId))?.status === 'waiting_user', 'waiting_user task', 15_000);
       await sleep(args.fake ? 100 : 7000); // a Notification hook comes a few seconds after the prompt
       const notification = hooks().slice(count).some(hook => hook.event === 'attention' && hook.via !== 'tool');
       expected.delete('permission');
@@ -314,8 +354,8 @@ async function main() {
       await done(sent.mark, sent.id);
       must(fs.existsSync(path.join(work, 'out.txt')), 'the file was not created');
       const after = await item(sessionId);
-      must(!after || ['working', 'review'].includes(after.status), `the task stayed ${after?.status}`);
-      return `${asked.tool_name}, ${asked.suggestions.length} suggestions, Notification hook ${notification ? 'arrived' : 'did not arrive'}, task ${waiting.now ? 'waiting then back' : 'not there'}`;
+      must(['working', 'review'].includes(after?.status), `the task stayed ${after?.status || 'missing'}`);
+      return `${asked.tool_name}, ${asked.suggestions.length} suggestions, Notification hook ${notification ? 'arrived' : 'did not arrive'}, task waiting then ${after.status}`;
     },
     async deny() {
       await open();
@@ -513,12 +553,14 @@ async function main() {
       server.kill('SIGTERM');
       await Promise.race([gone, sleep(8000)]);
       try { process.kill(-server.pid, 'SIGKILL'); } catch { /* the group is gone */ }
+      const booted = messages.length;
       await boot();
       server.send({ type: 'watch', task, terminal });
       const mark = events.length;
       lastSeq = 0;
       follow();
       await until(() => since(mark).some(event => event.type === 'user' && event.id === kept.id), 'delivery of the waiting message after the restart');
+      await until(() => messages.slice(booted).some(message => message.type === 'sdk'), 'the SDK of the server that started again');
       await until(async () => { const now = await snapshot(); return now.state === 'idle' && !now.queue.length; }, 'idle state');
       return 'the waiting message was sent after the restart';
     },
@@ -545,18 +587,37 @@ async function main() {
   try {
     await boot();
     task = (await call('POST', '/api/tasks', { title: 'Claude chat check', work_dir: work })).id;
+    let steps = STEPS;
+    let actions = ACTIONS;
+    if (args.page) {
+      pageSteps = createPageSteps({
+        base: () => base, task: () => task, taskTitle: 'Claude chat check', call, until, must, shots: path.resolve(args.shots), work, word: WORD, limit,
+        expect: kind => expected.add(kind),
+        // The chat the page made: the one whose events and state the script reports on.
+        async adopt(id) {
+          terminal = id;
+          await call('POST', `${chat()}/settings`, { model: args.model, permission_mode: 'default' });
+          lastSeq = (await snapshot()).last_seq;
+          expected.clear();
+          follow();
+        },
+      }, browserModule);
+      steps = PAGE_STEPS;
+      actions = pageSteps.actions;
+    }
     let neverStarted = false;
-    for (const [index, step] of STEPS.entries()) {
+    for (const [index, step] of steps.entries()) {
       if (args.only && !args.only.includes(step)) continue;
       let status = 'PASS';
       let note = '';
       const mark = events.length;
+      const told = messages.length;
       watchFrom = mark;
       if (neverStarted) {
         status = 'SKIPPED';
         note = 'the session did not start';
       } else {
-        try { note = await ACTIONS[step](); } catch (error) {
+        try { note = await actions[step](); } catch (error) {
           status = error instanceof NotSeen ? 'NOT SEEN' : 'FAIL';
           note = error.message;
           const why = status === 'FAIL' ? await cause() : '';
@@ -566,9 +627,15 @@ async function main() {
         }
       }
       watchFrom = events.length;
+      // Which SDK served the step, as the server reports it: 'scripted' or 'real'.
+      const sdk = [...new Set(messages.slice(told).filter(message => message.type === 'sdk').map(message => message.entry))];
+      if (args.fake && sdk.includes('real')) {
+        status = 'FAIL';
+        note = `the real Agent SDK was asked for. ${note}`;
+      }
       note = clean(note);
       header();
-      results.push({ step: index + 1, name: step, status, note });
+      results.push({ step: index + 1, name: step, status, note, ...(sdk.length ? { sdk } : {}) });
       console.log(status === 'SKIPPED' ? `SKIPPED ${index + 1} ${step} (${note})` : `${status} ${index + 1} ${step}${note ? `: ${note}` : ''}`);
       if (args.verbose && status !== 'SKIPPED') console.log(`  events: ${kinds(mark) || 'none'}`);
       if (neverStarted) continue;

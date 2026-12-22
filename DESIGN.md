@@ -550,3 +550,4 @@ One line per release, added by `scripts/release.js`. Older notes are in `git log
 > v2.286.1 T-Agent Browser on macOS has no separate title bar any more: the window buttons sit in the tab strip, its empty space moves the window, and tabs shrink further so the New tab button stays in view.
 > v2.287.0 T-Agent Browser searches with Google by default, and its new Settings page (Cmd+,) chooses Google, Bing, Baidu, DuckDuckGo or a custom search address.
 > v2.288.0 T-Agent Browser installs extensions from the Chrome Web Store (toolbar button on a store page, signature check, permissions shown first) and updates them by itself; an update that wants more access waits for approval. New Extensions page; Import from Chrome opens again.
+> v2.289.0 On a computer Prototypes and Mind maps fill the whole window right of the navigation rail, with the same title row; the prototype list is a grid of cards and the preview and the editors use the room.

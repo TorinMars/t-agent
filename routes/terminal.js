@@ -101,6 +101,16 @@ function isChatRow(taskId, id) {
 // The sessions the host has seen that are still listed, with their activity.
 const chatSessions = wanted => (chatHost ? chatHost.sessions().filter(item => (!wanted || wanted.has(item.taskId)) && isListedTerminal(item.taskId, item.terminalId)) : []);
 const CHAT_NOT_TERMINAL_TEXT = 'This session is a Claude chat, not a terminal.';
+// One conversation is written by one process: a Claude terminal does not continue one while its chat session works.
+const CHAT_BUSY_TEXT = 'This conversation is working in a Claude chat. Wait until it has finished, or stop it there, then open it in a terminal.';
+const chatHolds = sessionId => Boolean(sessionId && chatHost && chatHost.holds(sessionId));
+// A chat session that was deleted, or is marked to be (delete with Undo): it takes no message, and no terminal takes its place.
+function chatClosed(taskId, id) {
+  if (typeof id !== 'string' || id === 'default') return false;
+  if (isChatRow(taskId, id)) return !isListedTerminal(Number(taskId), id);
+  return Boolean(prepared('SELECT 1 FROM claude_chats_gone WHERE task_id = ? AND terminal_id = ?').get(Number(taskId), id))
+    && !prepared('SELECT 1 FROM task_terminals WHERE task_id = ? AND terminal_id = ?').get(Number(taskId), id);
+}
 const chatNotTerminal = () => Object.assign(new Error('CHAT_NOT_TERMINAL'), { detail: CHAT_NOT_TERMINAL_TEXT, statusCode: 409 });
 
 // The agents a terminal row can name (besides 'notebook'). A row of any other agent (an old 'codex' row) is a plain terminal.
@@ -721,6 +731,7 @@ function createTerminal(taskId, options = {}) {
   if (ui !== null && (ui !== 'chat' || agent !== 'claude' || options.fork_from || initial)) throw Object.assign(new Error('INVALID_SESSION_UI'), { statusCode: 400 });
   const backend = agentBackends.cleanBackend(agent, options && options.backend); // INVALID_BACKEND for an agent without backends (a notebook, a plain terminal)
   if (ui === 'chat') return createChat(taskId, id, { backend, named, options });
+  if (agent === 'claude' && chatHolds(options && options.session_id)) throw Object.assign(new Error('CHAT_SESSION_BUSY'), { statusCode: 409, detail: CHAT_BUSY_TEXT });
   if (agent === 'notebook') return createNotebook(taskId, id, named, options);
   if (options && options.fork_from !== undefined && options.fork_from !== null) return createFork(taskId, id, { agent, backend, named, options });
   let sessionId = options && options.session_id ? String(options.session_id) : null;
@@ -804,6 +815,9 @@ function settingsFileMode(home, cwd) {
 
 const chatRow = (taskId, id) => (id === 'default' ? null : prepared('SELECT t.ui, t.agent, t.agent_session_id, t.title, t.backend, COALESCE(t.work_dir, k.work_dir) AS work_dir, k.archived_at FROM task_terminals t JOIN tasks k ON k.id = t.task_id WHERE t.task_id = ? AND t.terminal_id = ?').get(Number(taskId), id) || null);
 
+// How long after its start a Claude terminal's shell is taken to be starting Claude.
+const CHAT_SHELL_START_MS = 10_000;
+
 // What the chat host needs of this server (services/claude-chat.js says what each does).
 let chatAttention = null;
 const chatAdapter = {
@@ -869,11 +883,29 @@ const chatAdapter = {
     for (const s of sessions.values()) {
       if (s.exiting || s.terminalId === 'default') continue;
       const row = prepared('SELECT agent, agent_session_id FROM task_terminals WHERE task_id = ? AND terminal_id = ?').get(s.taskId, s.terminalId);
-      if (row && row.agent === 'claude' && liveAgentSessionId(s, row.agent_session_id) === sessionId && foregroundCommand(s.pty).includes('claude')) return true;
+      if (row && row.agent === 'claude' && liveAgentSessionId(s, row.agent_session_id) === sessionId
+        && (Date.now() - (s.startedAt || 0) < CHAT_SHELL_START_MS || foregroundCommand(s.pty).includes('claude'))) return true;
     }
     return false;
   },
   changed() { notifyActivity(); },
+  // What a chat turn does is remembered like a terminal's (live_turns_v1), so a restart can continue it. Its end is noted a moment later: a stop of the
+  // service can end the process before the server's handler runs, and that turn must stay remembered.
+  turn(taskId, id, state, { final = false } = {}) {
+    const key = sessionKey(taskId, id);
+    if (stopping) return;
+    if (state) {
+      if (state === 'running') clearRestartMark(key);
+      setTurn(key, state);
+      return;
+    }
+    if (!turnMap().has(key)) return;
+    if (final) { dropTurn(key); return; }
+    const timer = forgetTimer.setTimer(() => {
+      if (!stopping && !(chatHost && chatHost.get(taskId, id)?.turn)) dropTurn(key);
+    }, forgetTimer.delayMs);
+    if (timer && timer.unref) timer.unref();
+  },
   input(taskId, id) { terminalInputHeard(taskId, id); },
   turnEnded(taskId, id) { agentTurnEnded('claude', { task_id: Number(taskId), terminal_id: id }); },
   attention(event) {
@@ -1092,7 +1124,8 @@ function renameTerminal(taskId, value, requestedTitle) {
     db.prepare('UPDATE task_terminals SET title = ?, title_custom = 1 WHERE task_id = ? AND terminal_id = ?').run(title, taskId, id);
     const row = db.prepare('SELECT agent FROM task_terminals WHERE task_id = ? AND terminal_id = ?').get(taskId, id);
     // The agent in a running Claude terminal is renamed too (typed at once, or after a permission question is answered).
-    if (row && KNOWN_AGENTS.has(row.agent)) agentRenames.request(sessionKey(taskId, id), row.agent, title);
+    if (isChatRow(taskId, id)) chats().rename(Number(taskId), id, title).catch(error => console.warn(`[terminal] a Claude chat was renamed here, but not in its conversation: ${error.message}`));
+    else if (row && KNOWN_AGENTS.has(row.agent)) agentRenames.request(sessionKey(taskId, id), row.agent, title);
     // A name ends the request to name the session after /clear. The rename makes Claude write the new session's `custom-title` into its transcript, so the
     // terminal may move to that session now, or a moment later (the file is written after the typed command): checked again twice.
     const live = sessions.get(sessionKey(taskId, id));
@@ -1293,7 +1326,8 @@ function terminalLaunch(ownerTaskId, id, workDir, { peer = peerFsOn(), name = nu
     const home = runAs ? runAs.home : os.homedir();
     const dir = prepareClaudeHome(claudeHome({ env: process.env, home }), { user: runAs });
     // A home the operator named (an absolute CLAUDE_CONFIG_DIR of the service) is theirs and is not seeded.
-    if (dir === path.join(home, '.config', 't-agent', 'claude')) {
+    // The real check of Claude chats (scripts/claude-chat-real-check.js) uses a login without writing anything of T-Agent into its home.
+    if (dir === path.join(home, '.config', 't-agent', 'claude') && process.env.TA_CLAUDE_HOME_UNTOUCHED !== '1') {
       try { seedClaudeHome(dir, { legacy: legacyClaudeHome({ home }) }); } catch { /* the session still starts */ }
       try { seedClaudeMd(dir, { legacy: legacyClaudeHome({ home }) }); } catch { /* the session still starts */ }
       mdExcludes = legacyInstructionExcludes(dir, { legacy: legacyClaudeHome({ home }) }); // only the managed default home; an operator's own CLAUDE_CONFIG_DIR is theirs
@@ -1476,6 +1510,9 @@ function refreshTurnsAtStop() {
     const state = turnStateNow(s) || (turnAgent(s) === 'claude' && subagents[s.taskId] && subagents[s.taskId][s.terminalId] > 0 ? 'running' : null);
     if (state) setTurn(key, state, now);
   }
+  for (const item of chatHost ? chatHost.sessions() : []) {
+    if (item.turn) setTurn(sessionKey(item.taskId, item.terminalId), item.waiting ? 'waiting' : 'running', now);
+  }
   refreshTurnTimes();
   saveTurns();
 }
@@ -1515,6 +1552,10 @@ function getOrCreateSession(ownerTaskId, workDir, dirWarning, id = 'default', op
   // There is no asynchronous gap between this check and registering the new PTY.
   if (sessions.has(taskId)) return sessions.get(taskId);
   if (isChatRow(ownerTaskId, id)) return { startupError: Object.assign(new Error(CHAT_NOT_TERMINAL_TEXT), { code: 'CHAT_NOT_TERMINAL' }) };
+  if (chatHost && id !== 'default') {
+    const bound = prepared('SELECT agent, agent_session_id FROM task_terminals WHERE task_id = ? AND terminal_id = ?').get(Number(ownerTaskId), id);
+    if (bound && bound.agent === 'claude' && chatHolds(bound.agent_session_id)) return { startupError: Object.assign(new Error(CHAT_BUSY_TEXT), { code: 'CHAT_SESSION_BUSY' }) };
+  }
 
   // The history is not persisted: after a service restart (or a close / restart) a terminal starts empty with a new shell.
   // No old text is replayed, so the stale mouse/focus mode reset of a restored history is not needed here.
@@ -1746,6 +1787,8 @@ function describeDeleted(taskId, terminalId) {
   try {
     const row = prepared('SELECT title, agent FROM task_terminals WHERE task_id = ? AND terminal_id = ?').get(Number(taskId), terminalId);
     if (!row) return null;
+    // Nothing keeps the conversation of a deleted chat: a later message to it must not open a terminal.
+    if (isChatRow(taskId, terminalId)) return { title: row.title || '', agent: null, agent_session: null };
     const current = deliverySessions.agentSession(taskId, terminalId);
     return { title: row.title || '', agent: KNOWN_AGENTS.has(row.agent) ? row.agent : null, agent_session: current || null };
   } catch { return null; }
@@ -2222,7 +2265,7 @@ function updateIdleTerminals() {
   // A chat process ends with the restart and the next message resumes it; a turn or a request that waits would be lost.
   for (const item of chatHost ? chatHost.sessions() : []) {
     if (!item.live) continue;
-    terminals.push({ state: item.activity.state(), subagents: item.subagents, awaiting: item.activity.awaitingAnswer(), foreground: ['claude'], shell: 'sh', agent: 'claude', resumable: true });
+    terminals.push({ state: item.turn ? 'running' : item.activity.state(), subagents: item.subagents, awaiting: item.activity.awaitingAnswer(), foreground: ['claude'], shell: 'sh', agent: 'claude', resumable: true });
   }
   return terminals;
 }
@@ -2393,6 +2436,7 @@ function sendToTerminal(taskId, requestedTerminalId, text, { enterDelayMs = REPL
 
 // A message of T-Agent itself to a Claude chat session (a scheduled prompt, another session, the desktop window). False when the session refused it.
 function sendToChat(taskId, terminalId, text, source) {
+  if (chatClosed(taskId, terminalId)) return false;
   try {
     chats().submit(Number(taskId), terminalId, { id: crypto.randomUUID(), text: String(text).replace(/\r\n?/g, '\n'), priority: 'next' }, source);
     return true;
@@ -2416,6 +2460,7 @@ function promptState(taskId, requestedTerminalId) {
     agent = row.agent || null;
   }
   if (isChatRow(id, requestedTerminalId)) {
+    if (chatClosed(id, requestedTerminalId)) return 'gone';
     const chat = chatHost && chatHost.get(id, requestedTerminalId);
     return chat && ['starting', 'running', 'waiting'].includes(chat.state) ? 'busy' : 'idle';
   }
@@ -2459,7 +2504,7 @@ const deliverySessions = {
   inspect(taskId, terminalId) {
     const state = promptState(taskId, terminalId);
     const row = terminalId === 'default' ? null : prepared('SELECT agent FROM task_terminals WHERE task_id = ? AND terminal_id = ?').get(Number(taskId), String(terminalId));
-    return { state, agent: row && KNOWN_AGENTS.has(row.agent) ? row.agent : null };
+    return { state, agent: row && KNOWN_AGENTS.has(row.agent) ? row.agent : null, ...(state === 'gone' && chatClosed(taskId, terminalId) ? { closed: true } : {}) };
   },
   // Whether the transcript of the conversation is still there, in the task's folder, where a session of the task is started.
   conversationExists(taskId, conversationId) {
@@ -3000,6 +3045,45 @@ function settleRestoredTurn(key, s, failure = null) {
   notifyActivity();
 }
 
+// The Claude chats whose turn the restart cut off, decided by the rules of the terminals: the session says "The server restarted" and, when the turn is to be
+// continued, gets the continue prompt as a queued message (its start resumes the conversation), one every CONTINUE_INTERVAL_MS. A question or a
+// permission request that waited is gone with the process. -> a promise that ends when the last prompt was given.
+function continueChats(turns, { now, intervalMs = terminalRestore.CONTINUE_INTERVAL_MS, setTimer = nodeTimers.setTimeout }) {
+  const wanted = [];
+  for (const [key, entry] of [...turns].sort((a, b) => b[1].at - a[1].at)) {
+    try {
+      const cut = key.indexOf(':');
+      const taskId = Number(key.slice(0, cut));
+      const id = key.slice(cut + 1);
+      const row = chatRow(taskId, id);
+      if (!row || row.archived_at || !isListedTerminal(taskId, id)) { dropTurn(key); continue; }
+      chats().interrupted(taskId, id);
+      const resumable = agentSessionExists('claude', row.work_dir || os.homedir(), sessionHome('claude'), row.agent_session_id);
+      let decision = terminalRestore.decideContinue(entry, { now, enabled: restartReport.enabled, resumable });
+      if (decision.outcome === 'continue' && wanted.length >= terminalRestore.MAX_RESTORED) decision = { outcome: 'not_continued', reason: 'too many sessions were working' };
+      dropTurn(key); // never tried twice; a turn that starts is remembered anew
+      if (!decision.outcome) continue;
+      restartReport.add(key, decision.outcome === 'continue' ? 'pending' : decision.outcome, decision.reason || null);
+      if (decision.outcome === 'continue') wanted.push({ key, taskId, id });
+    } catch (error) { console.warn(`[terminal] the Claude chat ${key} could not be continued: ${error.message}`); }
+  }
+  const give = ({ key, taskId, id }) => {
+    if (stopping) return;
+    let failure = null;
+    try {
+      const chat = chats().get(taskId, id);
+      if (chat && (chat.live || chat.busy)) failure = 'the session was used meanwhile';
+      else chats().submit(taskId, id, { id: crypto.randomUUID(), text: terminalRestore.CONTINUE_TEXT }, 'restart');
+    } catch (error) { failure = String(error.message).slice(0, 200); }
+    restartReport.set(key, failure ? 'not_continued' : 'continued', failure);
+    notifyActivity();
+  };
+  return wanted.reduce((previous, item, index) => previous.then(() => new Promise(resolve => {
+    const timer = setTimer(() => { give(item); resolve(); }, index ? intervalMs : 0);
+    if (timer && timer.unref) timer.unref();
+  })), Promise.resolve());
+}
+
 // Called once by server.js when the server listens and the hook endpoint and the T-Attention terminal tokens are set. Never throws, never runs twice
 // in one process, and starts nothing itself before the next turn of the event loop. Answers { remembered, restoring, waiting, skipped, done }.
 // `options` are for tests: now, intervalMs, setTimer, clearTimer, log, limit, enabled (the continue switch), continues (continueTuning).
@@ -3023,7 +3107,10 @@ function restoreSessions(options = {}) {
     // The remembered turns: only those of remembered terminals count; the terminals over the limit are reported without a shell.
     if (options.continues) continueTuning = { ...continueTuning, ...options.continues };
     restartReport = terminalRestore.createRestartReport({ bootId, now, enabled: options.enabled ?? continueEnabled() });
-    for (const key of [...turnMap().keys()]) if (!liveMap().has(key)) pruneTurn(key);
+    // The turns of Claude chats have no shell: they are decided on their own.
+    const chatTurns = [...turnMap()].filter(([key]) => { const cut = key.indexOf(':'); return isChatRow(Number(key.slice(0, cut)), key.slice(cut + 1)); });
+    const chatKeys = new Set(chatTurns.map(([key]) => key));
+    for (const key of [...turnMap().keys()]) if (!liveMap().has(key) && !chatKeys.has(key)) pruneTurn(key);
     for (const entry of plan.over) {
       const decision = terminalRestore.decideContinue(turnMap().get(entry.key), { now, enabled: restartReport.enabled, resumable: false });
       if (!decision.outcome) continue;
@@ -3033,10 +3120,11 @@ function restoreSessions(options = {}) {
     for (const entry of plan.restore) if (turnMap().has(entry.key)) turnHold.add(entry.key);
     if (pruned) turnsChanged();
     restoring = terminalRestore.runRestore(plan.restore, startRestored, { intervalMs: options.intervalMs, setTimer: options.setTimer, clearTimer: options.clearTimer, log: line => console.warn(line) });
-    restoring.done.then(() => { for (const key of [...turnHold]) releaseTurn(key); if (restartReport) restartReport.finish(); notifyActivity(); }, () => {});
+    const chatsDone = continueChats(chatTurns, { ...options, now });
+    Promise.all([restoring.done, chatsDone]).then(() => { for (const key of [...turnHold]) releaseTurn(key); if (restartReport) restartReport.finish(); notifyActivity(); }, () => {});
     const skipped = Object.entries(plan.skipped).map(([reason, count]) => `${count} ${reason}`).join(', ');
     log(`[terminal] restore: ${entries.length} remembered, ${plan.restore.length} to restore (newest first, one every ${(options.intervalMs ?? terminalRestore.START_INTERVAL_MS) / 1000} s), ${plan.waiting} left for a page to open (over the limit of ${options.limit ?? terminalRestore.MAX_RESTORED})${skipped ? `, skipped: ${skipped}` : ''}`);
-    restoreSummary = { remembered: entries.length, restoring: plan.restore.length, waiting: plan.waiting, skipped: plan.skipped, done: restoring.done };
+    restoreSummary = { remembered: entries.length, restoring: plan.restore.length, waiting: plan.waiting, skipped: plan.skipped, done: restoring.done, chats: chatsDone };
   } catch (error) {
     console.warn(`[terminal] restore failed: ${error.message}`);
   }

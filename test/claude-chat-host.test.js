@@ -123,6 +123,25 @@ test('the first message starts the query with the session id, the launch environ
   assert.equal(query.closed, true);
 });
 
+test('the last lines the program wrote are kept for a failure, without paths and environment values', async () => {
+  const { PassThrough } = require('node:stream');
+  const child = { stderr: new PassThrough() };
+  const t = setup({ launch: { runAs: { uid: 1, gid: 1 }, env: { SOME_KEY: 'hunter2-hunter2', CLAUDE_CONFIG_DIR: '/home/claude' } }, host: { spawn: () => child } });
+  await t.say('hi');
+  const query = t.sdk.last();
+  query.options.spawnClaudeCodeProcess({ command: 'claude', args: [], env: {} });
+  for (let i = 0; i < 20; i += 1) child.stderr.write(`line ${i}\n`);
+  child.stderr.write('Error: cannot read /Users/someone/secret.txt with hunter2-hunter2\n');
+  await tick();
+  query.init();
+  query.crash();
+  await until(() => t.host.snapshot(1, 'a').state === 'stopped', 'stopped');
+  const { detail } = t.host.snapshot(1, 'a').error;
+  assert.match(detail, /line 19 \| Error: cannot read <path> with <env>$/);
+  assert.ok(!detail.includes('line 2 ') && !detail.includes('someone') && !detail.includes('hunter2'));
+  t.host.dispose();
+});
+
 test('a root service runs the child as the terminal user', async () => {
   const spawned = [];
   const t = setup({ launch: { runAs: { uid: 1234, gid: 1235 } }, host: { spawn: (command, args, options) => { spawned.push({ command, args, options }); return {}; } } });

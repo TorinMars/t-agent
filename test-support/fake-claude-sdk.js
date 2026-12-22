@@ -81,6 +81,9 @@ function createFakeSdk() {
     onMessage: null,
     last: () => sdk.queries[sdk.queries.length - 1],
     loadSdk: async () => ({
+      async renameSession(sessionId, title, { sessionStore } = {}) {
+        await sessionStore.append({ projectKey: 'fake', sessionId }, [{ type: 'custom-title', customTitle: title, sessionId, uuid: uuid(), timestamp: new Date().toISOString() }]);
+      },
       query(params) {
         if (sdk.failWith) throw sdk.failWith;
         const query = createQuery(params, sdk);

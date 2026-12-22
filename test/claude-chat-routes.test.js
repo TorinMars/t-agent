@@ -307,6 +307,114 @@ test('close, delete and undo, task close and the archived task', async () => {
   assert.deepEqual([refused.status, refused.body.error], [409, 'TASK_ARCHIVED']);
 });
 
+test('one writer of a conversation: a terminal does not continue one while its chat works', async () => {
+  const task = newTask('Writers');
+  const chat = await newChat(task.id);
+  const base = chatUrl(task.id, chat.terminal_id);
+  const id = (await call('GET', base)).body.session_id;
+  const count = sdk.queries.length;
+  await call('POST', `${base}/messages`, { id: 'a', text: 'work' });
+  const query = await started(count);
+  query.init();
+  query.state('running');
+  const refused = await call('POST', `${api(task.id)}/terminals`, { agent: 'claude', session_id: id });
+  assert.deepEqual([refused.status, refused.body.error], [409, 'CHAT_SESSION_BUSY']);
+  assert.match(refused.body.message, /Claude chat/);
+  // A terminal row that already has the conversation gets no shell either (reopen).
+  const other = (await call('POST', `${api(task.id)}/terminals`, { agent: 'claude' })).body.terminal_id;
+  db.prepare('UPDATE task_terminals SET agent_session_id = ? WHERE terminal_id = ?').run(id, other);
+  const ws = new Socket();
+  const sent = [];
+  ws.send = data => sent.push(data);
+  terminal.handleWs(ws, { url: `/terminal/ws?taskId=${task.id}&terminalId=${other}&clientId=test` }, { login: 'owner' }, task.id, other);
+  assert.match(sent.join(''), /working in a Claude chat/);
+  assert.deepEqual(terminal.liveTerminalIds(task.id).filter(item => item === other), []);
+  query.result();
+  query.state('idle');
+  await waitFor(async () => (await call('GET', base)).body.state === 'idle', 'idle');
+  assert.equal((await call('POST', `${api(task.id)}/terminals`, { agent: 'claude', session_id: id })).status, 201, 'an idle chat gives the conversation up');
+});
+
+test('a message to a deleted chat fails, and no terminal takes its place; Undo brings the chat back', async () => {
+  const task = newTask('Deleted');
+  const chat = await newChat(task.id, { title: 'Chat one' });
+  const id = chat.terminal_id;
+  const control = action => call('POST', `${api(task.id)}/terminal/control`, { action, terminal_id: id });
+  const rows = () => db.prepare('SELECT terminal_id, ui FROM task_terminals WHERE task_id = ?').all(task.id);
+  const session = { agent: 'claude', id: db.prepare('SELECT agent_session_id FROM task_terminals WHERE terminal_id = ?').get(id).agent_session_id };
+
+  assert.equal((await control('delete-later')).status, 200);
+  assert.equal(terminal.promptState(task.id, id), 'gone');
+  assert.equal(terminal.sendPrompt(task.id, id, 'x'), false);
+  assert.equal(terminal.sendToTerminal(task.id, id, 'x'), false);
+  assert.equal(terminal.deliverySessions.inspect(task.id, id).closed, true);
+  assert.equal((await control('undo-delete')).status, 200);
+  assert.deepEqual(rows(), [{ terminal_id: id, ui: 'chat' }]);
+  assert.equal(terminal.promptState(task.id, id), 'idle');
+
+  const told = [];
+  terminal.onTerminalDeleted(info => told.push(info));
+  assert.equal((await control('delete')).status, 200);
+  assert.deepEqual([told.at(-1).agent, told.at(-1).agent_session], [null, null], 'tcli session keeps nothing to continue it with');
+  assert.equal(terminal.promptState(task.id, id), 'gone');
+  assert.equal(terminal.sendPrompt(task.id, id, 'x'), false);
+  assert.equal(terminal.sendToTerminal(task.id, id, 'x'), false);
+  const { createPromptDelivery } = require('../services/prompt-delivery');
+  const delivery = createPromptDelivery({ sessions: terminal.deliverySessions });
+  const result = await new Promise(resolve => delivery.start({ task_id: task.id, terminal_id: id, text: 'go', agent_session: session }, { onEnd: resolve }));
+  assert.deepEqual([result.state, result.reason], ['failed', 'not_found']);
+  assert.deepEqual(rows(), [], 'no row was made or brought back');
+});
+
+test('the state kept of a chat goes with its task', async () => {
+  const task = newTask('Purged');
+  const chat = await newChat(task.id);
+  const key = `claude_chat_v1:${task.id}:${chat.terminal_id}`;
+  const count = () => db.prepare('SELECT COUNT(*) n FROM system_state WHERE key = ?').get(key).n;
+  assert.equal(count(), 1);
+  assert.equal((await call('DELETE', api(task.id))).status, 200);
+  assert.equal(count(), 0);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM claude_chats_gone WHERE task_id = ?').get(task.id).n, 0);
+});
+
+test('a rename names the conversation through the SDK, running or not', async () => {
+  const task = newTask('Rename');
+  const chat = await newChat(task.id);
+  const base = chatUrl(task.id, chat.terminal_id);
+  const id = (await call('GET', base)).body.session_id;
+  const project = path.join(process.env.CLAUDE_CONFIG_DIR, 'projects', fs.realpathSync(task.work_dir).replace(/[^A-Za-z0-9]/g, '-'));
+  fs.mkdirSync(project, { recursive: true });
+  const file = path.join(project, `${id}.jsonl`);
+  fs.writeFileSync(file, `${JSON.stringify({ uuid: 'u1', parentUuid: null, type: 'user', message: { role: 'user', content: 'hi' }, cwd: task.work_dir })}
+`);
+  const names = () => fs.readFileSync(file, 'utf8').trim().split('\n').map(line => JSON.parse(line)).filter(row => row.type === 'custom-title').map(row => row.customTitle);
+  const rename = title => call('PATCH', `${api(task.id)}/terminals/${chat.terminal_id}`, { title });
+  assert.equal((await rename('Offline name')).status, 200);
+  await waitFor(() => names().length === 1, 'the name');
+  const count = sdk.queries.length;
+  await call('POST', `${base}/messages`, { id: 'a', text: 'hi' });
+  const query = await started(count);
+  assert.deepEqual(query.options.extraArgs, { name: 'Offline name' });
+  await rename('Live name');
+  await waitFor(() => names().length === 2, 'the second name');
+  assert.deepEqual(names(), ['Offline name', 'Live name']);
+  assert.equal(query.received.length, 1, 'nothing is typed into the conversation');
+});
+
+test('reading the plan usage does not touch a live chat query', async () => {
+  const task = newTask('Usage');
+  const chat = await newChat(task.id);
+  const count = sdk.queries.length;
+  await call('POST', `${chatUrl(task.id, chat.terminal_id)}/messages`, { id: 'a', text: 'hi' });
+  const query = await started(count);
+  const calls = [...query.calls];
+  let closed = false;
+  const usage = { loadSdk: async () => ({ query: () => ({ close() { closed = true; }, usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: async () => ({ rate_limits_available: true, rate_limits: {} }) }) }), executable: '/nothing' };
+  await require('../lib/claude-sdk').loadLimits({ deps: usage });
+  assert.equal(closed, true);
+  assert.deepEqual([query.closed, query.calls, query.received.length], [false, calls, 1]);
+});
+
 test('the limit of processes is a setting of this computer', async () => {
   assert.deepEqual((await call('GET', `${local}/api/claude-chat-settings`)).body, { max_live: 8 });
   assert.equal((await call('PUT', `${local}/api/claude-chat-settings`, { max_live: 0 })).status, 400);

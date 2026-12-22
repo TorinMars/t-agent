@@ -121,6 +121,16 @@ const terminalColumns = db.prepare('PRAGMA table_info(task_terminals)').all().ma
 for (const [column, type] of [['agent', 'TEXT'], ['agent_session_id', 'TEXT'], ['agent_started_at', 'INTEGER'], ['title_custom', 'INTEGER'], ['backend', 'TEXT'], ['fork_from', 'TEXT'], ['ui', 'TEXT']]) {
   if (!terminalColumns.includes(column)) db.exec(`ALTER TABLE task_terminals ADD COLUMN ${column} ${type}`);
 }
+// A deleted Claude chat session ("Data model" in docs/design/claude-chat.md), however the row goes (the delete control, a deleted or moved task through the
+// cascade): what was kept for it is removed, and, while its task stays, it is remembered as a chat that is gone, so a message sent to it later is refused
+// instead of opening a Claude terminal in its place.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS claude_chats_gone (task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE, terminal_id TEXT NOT NULL, PRIMARY KEY (task_id, terminal_id));
+  CREATE TRIGGER IF NOT EXISTS claude_chat_row_deleted AFTER DELETE ON task_terminals BEGIN
+    DELETE FROM system_state WHERE key = 'claude_chat_v1:' || OLD.task_id || ':' || OLD.terminal_id;
+    INSERT OR IGNORE INTO claude_chats_gone (task_id, terminal_id) SELECT OLD.task_id, OLD.terminal_id WHERE OLD.ui = 'chat' AND EXISTS (SELECT 1 FROM tasks WHERE id = OLD.task_id);
+  END;
+`);
 // Schema 28: a plain terminal keeps its start command. Older terminals start with an empty command.
 if (!terminalColumns.includes('start_command')) {
   db.exec("ALTER TABLE task_terminals ADD COLUMN start_command TEXT NOT NULL DEFAULT ''");

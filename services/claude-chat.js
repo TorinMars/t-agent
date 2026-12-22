@@ -14,6 +14,7 @@
 //   attention({ sessionId, state: 'waiting' | 'working' | 'review', request })   the session's T-Attention task
 const crypto = require('crypto');
 const childProcess = require('child_process');
+const fs = require('fs');
 const { createChatActivity } = require('../lib/chat-activity');
 const { createEventLog } = require('../lib/chat-event-log');
 const { historyPage } = require('../lib/claude-transcript');
@@ -36,6 +37,9 @@ const PRIORITIES = new Set(['next', 'later']);
 
 const SIGNED_OUT_MESSAGE = 'Claude is not signed in on this computer. Sign in from a Claude terminal, then send the message again.';
 const START_FAILED_MESSAGE = 'Claude could not start.';
+const RESTARTED_MESSAGE = 'The server restarted.';
+const STDERR_LINES = 6;
+const STDERR_CHARS = 4000;
 const STOPPED_MESSAGE = 'Claude stopped. The next message continues the session.';
 
 const fail = (code, statusCode, detail) => Object.assign(new Error(code), { code, statusCode, ...(detail ? { detail } : {}) });
@@ -66,10 +70,27 @@ function createInput() {
   };
 }
 
+// The last lines a process wrote to its stderr, bounded.
+function createStderrTail() {
+  let text = '';
+  return {
+    add(data) { text = (text + String(data)).slice(-STDERR_CHARS); },
+    // For an event: without the values of the environment, paths, addresses and long token-like strings.
+    lines(env = {}) {
+      let clean = text.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '');
+      const values = Object.values(env).filter(value => typeof value === 'string' && value.length >= 6).sort((a, b) => b.length - a.length);
+      for (const value of values) clean = clean.split(value).join('<env>');
+      return clean.split(/\r?\n/).map(line => cleanMessage(line)).filter(Boolean).slice(-STDERR_LINES);
+    },
+  };
+}
+
 // A root service runs the child as the terminal user, as the shell of a terminal does (lib/terminal-user.js).
-function spawnAs(user, spawn = childProcess.spawn) {
+function spawnAs(user, spawn = childProcess.spawn, onStderr = () => {}) {
   return options => {
-    const child = spawn(options.command, options.args, { cwd: options.cwd, env: options.env, uid: user.uid, gid: user.gid, stdio: ['pipe', 'pipe', 'ignore'], signal: options.signal });
+    const child = spawn(options.command, options.args, { cwd: options.cwd, env: options.env, uid: user.uid, gid: user.gid, stdio: ['pipe', 'pipe', 'pipe'], signal: options.signal });
+    // Read all the time, so a program that writes much is never held back.
+    child.stderr?.on('data', onStderr);
     return child;
   };
 }
@@ -115,7 +136,7 @@ function createClaudeChatHost({
       key, taskId: Number(taskId), terminalId: String(terminalId), log: createEventLog({ now, ...logLimits }), listeners: new Set(), closers: new Set(),
       gen: 0, query: null, input: null, starting: false, launch: null, heard: false, signedOut: false,
       state: 'none', error: null, turnStartedAt: null, turnActive: false, stateEvents: false,
-      pending: new Map(), queue: [], sent: new Set(), sentQueue: '[]', background: new Map(), info: null, costBase: 0, resumable: false,
+      stderr: createStderrTail(), pending: new Map(), queue: [], sent: new Set(), sentQueue: '[]', background: new Map(), info: null, costBase: 0, resumable: false,
       recycleTimer: null, delta: null, deltaTimer: null, messageIds: new Map(), lastActive: now(),
     };
     entry.tracker = createChatActivity(() => adapter.changed(), { now });
@@ -208,6 +229,9 @@ function createClaudeChatHost({
     emit(entry, { type: 'queue', items });
   }
 
+  // What the turn does, for the server to continue it after a restart: 'running', 'waiting' or null; `final` when the person ended it.
+  const note = (entry, state, final = false) => adapter.turn?.(entry.taskId, entry.terminalId, state, { final });
+
   function beginTurn(entry) {
     if (entry.turnActive) return;
     cancelTimer(entry.recycleTimer);
@@ -215,6 +239,7 @@ function createClaudeChatHost({
     entry.turnStartedAt = now();
     entry.lastActive = now();
     entry.tracker.report('start');
+    note(entry, 'running');
   }
   function endTurn(entry, gen) {
     if (!entry.turnActive) return;
@@ -222,6 +247,7 @@ function createClaudeChatHost({
     entry.turnStartedAt = null;
     entry.lastActive = now();
     entry.tracker.report('stop');
+    note(entry, null);
     adapter.turnEnded(entry.taskId, entry.terminalId);
     ask(entry, gen, 'getContextUsage', usage => {
       if (usage && Number.isFinite(usage.totalTokens) && Number.isFinite(usage.maxTokens)) setInfo(entry, { context: { used: usage.totalTokens, total: usage.maxTokens } });
@@ -267,7 +293,7 @@ function createClaudeChatHost({
   }
 
   // Ends the process of an entry. `state` is what the page sees afterwards.
-  function closeProcess(entry, state, error = null) {
+  function closeProcess(entry, state, error = null, { final = false } = {}) {
     const query = entry.query;
     const had = Boolean(query) || entry.starting;
     entry.gen += 1;
@@ -280,7 +306,8 @@ function createClaudeChatHost({
     if (entry.input) entry.input.end();
     entry.input = null;
     if (query) { try { query.close(); } catch { /* ended already */ } }
-    if (entry.turnActive) entry.tracker.report('end');
+    const cut = entry.turnActive;
+    if (cut) entry.tracker.report('end');
     entry.turnActive = false;
     entry.turnStartedAt = null;
     entry.stateEvents = false;
@@ -288,6 +315,7 @@ function createClaudeChatHost({
     entry.messageIds = new Map();
     if (entry.info) entry.costBase = entry.info.cost_usd || 0;
     if (had) adapter.release(entry.taskId, entry.terminalId);
+    if (cut) note(entry, null, final);
     setState(entry, state, error);
     adapter.changed();
   }
@@ -307,7 +335,7 @@ function createClaudeChatHost({
 
   function startFailed(entry, error) {
     const signedOut = entry.signedOut || classifyUsageError(error) === USAGE_SIGNED_OUT;
-    const detail = cleanMessage(error);
+    const detail = detailOf(entry, error);
     log.warn(`[claude-chat] the session of terminal ${entry.terminalId} of task ${entry.taskId} did not start: ${detail}`);
     closeProcess(entry, 'error', signedOut ? { code: 'CHAT_SIGNED_OUT', message: SIGNED_OUT_MESSAGE }
       : { code: 'CHAT_START_FAILED', message: START_FAILED_MESSAGE, ...(detail ? { detail } : {}) });
@@ -331,12 +359,19 @@ function createClaudeChatHost({
       ...(launch.model ? { model: launch.model } : {}),
       ...(launch.effort ? { effort: launch.effort } : {}),
       ...(launch.name ? { extraArgs: { name: launch.name } } : {}),
-      ...(launch.runAs ? { spawnClaudeCodeProcess: spawnAs(launch.runAs, spawn) } : {}),
+      stderr: data => entry.stderr.add(data),
+      ...(launch.runAs ? { spawnClaudeCodeProcess: spawnAs(launch.runAs, spawn, data => entry.stderr.add(data)) } : {}),
     };
+  }
+
+  // The cleaned cause of a failure and the last lines the program wrote.
+  function detailOf(entry, error) {
+    return [error ? cleanMessage(error) : '', ...entry.stderr.lines(entry.launch ? entry.launch.env : {})].filter(Boolean).join(' | ').slice(0, 800);
   }
 
   async function start(entry, launch, gen) {
     let query;
+    entry.stderr = createStderrTail();
     const input = createInput();
     try {
       const sdk = await loadSdk();
@@ -369,7 +404,7 @@ function createClaudeChatHost({
     if (entry.gen !== gen) return;
     if (!entry.heard) return startFailed(entry, failure || new Error('Claude ended before it answered'));
     const signedOut = entry.signedOut || (failure && classifyUsageError(failure) === USAGE_SIGNED_OUT);
-    const detail = failure ? cleanMessage(failure) : '';
+    const detail = detailOf(entry, failure);
     if (failure) log.warn(`[claude-chat] the session of terminal ${entry.terminalId} of task ${entry.taskId} stopped: ${detail}`);
     closeProcess(entry, 'stopped', signedOut ? { code: 'CHAT_SIGNED_OUT', message: SIGNED_OUT_MESSAGE }
       : { code: 'CHAT_STOPPED', message: STOPPED_MESSAGE, ...(detail ? { detail } : {}) });
@@ -506,7 +541,7 @@ function createClaudeChatHost({
     emit(entry, { type: 'request_resolved', id, outcome });
     pending.resolve(result);
     if (entry.pending.size) return;
-    if (entry.turnActive) entry.tracker.report('start');
+    if (entry.turnActive) { entry.tracker.report('start'); note(entry, 'running'); }
     adapter.attention({ sessionId: entry.info.session_id, state: outcome === 'cancelled' ? 'review' : 'working', request: pending.request });
   }
 
@@ -525,6 +560,7 @@ function createClaudeChatHost({
       beginTurn(entry);
       emit(entry, { type: 'request', request });
       setState(entry);
+      note(entry, 'waiting');
       entry.tracker.report('attention', { kind: kind === 'question' ? 'select' : 'accept', tool: kind !== 'permission' });
       // The PreToolUse hooks of rules/claude/settings.json report a question and a plan to T-Attention themselves.
       if (kind === 'permission') adapter.attention({ sessionId: entry.info.session_id, state: 'waiting', request });
@@ -738,7 +774,8 @@ function createClaudeChatHost({
     const had = Boolean(entry.query || entry.starting);
     entry.queue = [];
     queueChanged(entry);
-    if (had) closeProcess(entry, 'stopped');
+    if (had) closeProcess(entry, 'stopped', null, { final: true });
+    note(entry, null, true);
     entry.tracker.report('end');
     return had;
   }
@@ -755,6 +792,42 @@ function createClaudeChatHost({
 
   function closeTask(taskId) {
     for (const entry of [...entries.values()]) if (entry.taskId === Number(taskId)) forget(entry.taskId, entry.terminalId);
+  }
+
+  // The turn of this session was cut off by a restart of the server: the page is told until the session runs again.
+  function interrupted(taskId, terminalId) {
+    const row = rowOf(taskId, terminalId);
+    const entry = entryFor(taskId, terminalId);
+    ensureInfo(entry, row);
+    if (!entry.query && !entry.starting) setState(entry, 'stopped', { code: 'CHAT_RESTARTED', message: RESTARTED_MESSAGE });
+  }
+
+  // Ends the idle process of one session now (the real check's "as if it had been idle"). -> whether one was ended.
+  function recycle(taskId, terminalId) {
+    const entry = known(taskId, terminalId);
+    if (!entry || !entry.query || busy(entry)) return false;
+    closeProcess(entry, 'idle');
+    return true;
+  }
+
+  // Whether a chat process is working on this conversation (a turn, a request, background work or unread messages): nothing else may write to it then.
+  const holds = sessionId => [...entries.values()].some(entry => (entry.query || entry.starting) && busy(entry) && entry.info && entry.info.session_id === sessionId);
+
+  // The person renamed the row: the conversation gets the name too, written the way the SDK writes it, into the transcript of this session's own
+  // Claude home (the SDK's own place is that of the server process). -> whether it was written (not before the conversation has a file).
+  async function rename(taskId, terminalId, title) {
+    const row = rowOf(taskId, terminalId);
+    const file = adapter.historyFile(Number(taskId), String(terminalId));
+    if (!file) return false;
+    const sdk = await loadSdk();
+    if (typeof sdk.renameSession !== 'function') return false;
+    await sdk.renameSession(row.sessionId, title, {
+      sessionStore: {
+        append: async (key, rows) => { fs.appendFileSync(file, rows.map(item => `${JSON.stringify(item)}\n`).join('')); },
+        load: async () => null,
+      },
+    });
+    return true;
   }
 
   // A Claude terminal is about to continue this conversation: an idle chat process of it ends first.
@@ -783,6 +856,8 @@ function createClaudeChatHost({
       const background = [...entry.background.values()];
       return {
         taskId: entry.taskId, terminalId: entry.terminalId, activity: entry.tracker, live: Boolean(entry.query || entry.starting),
+        turn: entry.turnActive || entry.starting || entry.pending.size > 0 || (Boolean(entry.query) && entry.queue.length > 0),
+        waiting: entry.pending.size > 0,
         subagents: background.filter(type => /agent|workflow/i.test(type || '')).length,
         shells: background.filter(type => /bash|shell/i.test(type || '')).length,
         background: background.length,
@@ -791,10 +866,13 @@ function createClaudeChatHost({
   }
 
   return {
-    snapshot, subscribe, submit, takeBack, interrupt, answer, settings, history, stop, forget, closeTask, releaseSession, dispose, sessions,
+    snapshot, subscribe, submit, takeBack, interrupt, answer, settings, history, stop, forget, closeTask, releaseSession, dispose, sessions, interrupted, recycle, holds, rename,
     get: (taskId, terminalId) => {
       const entry = known(taskId, terminalId);
-      return entry ? { activity: entry.tracker, live: Boolean(entry.query || entry.starting), state: entry.state, busy: busy(entry) } : null;
+      return entry ? {
+        activity: entry.tracker, live: Boolean(entry.query || entry.starting), state: entry.state, busy: busy(entry),
+        turn: entry.turnActive || entry.starting || entry.pending.size > 0, sessionId: entry.info && entry.info.session_id,
+      } : null;
     },
   };
 }

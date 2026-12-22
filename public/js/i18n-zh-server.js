@@ -2,6 +2,10 @@
 I18n.add({
   "TASK_ARCHIVED": "任务已归档，请先恢复",
   // Claude chat sessions (services/claude-chat.js, routes/claude-chat.js; docs/design/claude-chat.md)
+  "CHAT_SESSION_BUSY": "这个对话正在 Claude 对话会话里运行",
+  "This conversation is working in a Claude chat. Wait until it has finished, or stop it there, then open it in a terminal.": "这个对话正在一个 Claude 对话会话里运行。请等它结束，或在那里停止它，再用终端打开。",
+  "CHAT_RESTARTED": "服务已重启",
+  "The server restarted.": "服务已重启。",
   "CHAT_UNSUPPORTED": "这个服务的版本过旧，无法使用 Claude 对话，请先升级",
   "CHAT_NOT_CHAT": "这个会话是 Claude 终端，不是 Claude 对话",
   "CHAT_NOT_TERMINAL": "这个会话是 Claude 对话，不是终端",

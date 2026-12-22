@@ -9,7 +9,10 @@ const { hostOf } = require('./zoom-store');
 function windowFacade(shell) {
   if (!shell) return null;
   const send = (name, payload) => {
-    if (!shell.win.isDestroyed() && !shell.win.webContents.isDestroyed()) shell.win.webContents.send(COMMAND_CHANNEL, { name, payload });
+    if (shell.win.isDestroyed() || shell.win.webContents.isDestroyed()) return;
+    // Cmd+L and Cmd+F while a page has the keyboard: the field is in the UI's page, which has to take the focus first.
+    if (name === COMMANDS.focusAddress || name === COMMANDS.openFind) shell.win.webContents.focus();
+    shell.win.webContents.send(COMMAND_CHANNEL, { name, payload });
   };
   // The facade is made again on every menu click, but the dispatcher keeps the last search text per window, so it needs one stable key: the shell.
   if (!shell.facade) {
@@ -56,4 +59,17 @@ function watchTabs({ session, zoom, shells }) {
   });
 }
 
-module.exports = { windowFacade, registerPageIpc, watchTabs };
+// The default zoom changed: every open site takes its level again.
+function applyZoom({ zoom, shells }) {
+  for (const shell of shells()) {
+    for (const tab of shell.tabs.list().tabs) {
+      const contents = shell.tabs.contentsFor(tab.id);
+      const host = contents ? hostOf(contents.getURL()) : '';
+      if (host) contents.setZoomFactor(zoom.get(host) / 100);
+    }
+    const active = shell.tabs.activeContents();
+    if (active) windowFacade(shell).send(COMMANDS.zoom, { percent: Math.round(active.getZoomFactor() * 100) });
+  }
+}
+
+module.exports = { windowFacade, registerPageIpc, watchTabs, applyZoom };

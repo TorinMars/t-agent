@@ -116,6 +116,7 @@ export const PARTS = {
   environment: ['environment', 'all'], // a table of every machine (EnvironmentCompare.jsx): the same whichever tab is chosen
   // Usage recording (UsageData.jsx): the switches are one choice for every linked engine (settings sync groups usage-record and usage-time); the data is one set for the linked normal
   // engines, so its cards are the same in every tab. Recording does not stop when an app is off.
+  'agent-history': ['agent-changes', 'device'], // what agent sessions changed with tcli on the engine that serves the page (AgentChanges.jsx)
   'usage-record': ['usage-recording', 'shared'],
   'usage-top': ['usage-recording', 'all'],
   'usage-unused': ['usage-recording', 'all'],

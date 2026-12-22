@@ -24,6 +24,7 @@ import InputAdornment from '@mui/material/InputAdornment';
 import { SettingsTabs } from './SettingsTabs.jsx';
 import { UsageRecordingGroup } from './UsageData.jsx';
 import { VersionUpdatesGroup } from './VersionUpdates.jsx';
+import { AgentChangesGroup } from './AgentChanges.jsx';
 import { AccessAlertsSection, AccessDevicesSection } from './AccessLog.jsx';
 import { PasskeysSection } from './Passkeys.jsx';
 import { TokenList } from './AttentionSettings.jsx';
@@ -437,6 +438,7 @@ function SettingsPage({ state, ui, open, done }) {
       <AppsGroup request={requestFor('phone-mac-apps')} />
       <PluginsGroup state={state} ui={ui} request={requestFor('plugins')} pageRequest={passed && passed.page ? passed : null} />
       <UsageRecordingGroup ui={ui} request={requestFor('usage-recording')} />
+      <AgentChangesGroup request={requestFor('agent-changes')} />
       <VersionUpdatesGroup ui={ui} request={requestFor('version-updates')} />
     </SettingsNav.Provider>
   );

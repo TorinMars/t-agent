@@ -30,7 +30,7 @@ export function BrowserRequestCard({ request, onAnswer, busy }) {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [ends, request.id]);
-  const title = titleOf(request, { tf });
+  const title = titleOf(request, { t, tf });
   const countdown = countdownOf(request, { tf, now });
   const when = timeText(request.created_at, now, { now: t('now'), ago: minutes => tf('{1} min ago', minutes) });
   const buttons = buttonsOf(request);
@@ -46,10 +46,13 @@ export function BrowserRequestCard({ request, onAnswer, busy }) {
         <Box sx={{ flex: '1 1 auto', minWidth: 0 }}>
           <Typography className="h5-browser-request-title" variant="subtitle1" component="div" sx={{ fontWeight: 500, lineHeight: 1.375 }}>{title}</Typography>
           <Typography className="h5-browser-request-body" variant="body2" component="div" sx={{ color: WHITE_92, mt: 0.25 }}>
-            {bodyOf(request, { tf })}{countdown ? ` ${countdown}` : ''}
+            {bodyOf(request, { t, tf })}{countdown ? ` ${countdown}` : ''}
           </Typography>
         </Box>
       </Box>
+      {request.detail ? (
+        <Box className="h5-browser-request-detail" component="pre" tabIndex={0} sx={{ m: 0, ml: 4, p: 1, maxHeight: 160, overflow: 'auto', whiteSpace: 'pre-wrap', wordBreak: 'break-word', bgcolor: 'rgba(0, 0, 0, 0.2)', borderRadius: 1, typography: 'caption', fontFamily: 'monospace' }}>{request.detail}</Box>
+      ) : null}
       <Typography className="h5-browser-request-meta" variant="caption" component="div" sx={{ color: WHITE_80, pl: 4, lineHeight: 1.4 }}>{metaOf(request, { tf, when })}</Typography>
       <Box sx={{ display: 'flex', gap: 1, mt: 0.5, flexWrap: 'wrap' }}>
         {left.map(button => <RequestButton key={button.answer} button={button} busy={busy} onAnswer={onAnswer} />)}

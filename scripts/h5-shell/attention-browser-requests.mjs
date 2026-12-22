@@ -44,8 +44,25 @@ export function phraseOf(request, { tf = identityTf } = {}) {
   }
 }
 
+// A request about a setting or an operation of T-Agent (`kind: 'setting'`, "tcli settings" in docs/design/agent-settings.md): `what` 'change' has the
+// old and new value, 'operation' has what it is about in `new_text`. Without `answer_base` it is another engine's and is answered there.
+const answerable = request => request.answer_base !== null;
+function settingTitle(request, { t, tf }) {
+  return request.what === 'operation'
+    ? tf('Allow {1}: {2}?', agentName(request), t(String(request.title || '')))
+    : tf('Allow {1} to change “{2}”?', agentName(request), t(String(request.title || '')));
+}
+function settingBody(request, { t, tf }) {
+  // A long value is not put into the sentence: the whole change is under it (`detail`).
+  const change = request.what === 'operation' ? String(request.new_text || '')
+    : request.detail ? t('Read the whole change before you answer: lines with - are removed, lines with + are added.')
+      : tf('From {1} to {2}.', t(String(request.old_text || '')), t(String(request.new_text || '')));
+  return [change, request.engine_label ? tf('On {1}.', String(request.engine_label)) : '', answerable(request) ? '' : tf('Answer on the own page of {1}.', String(request.engine_name || ''))].filter(Boolean).join(' ');
+}
+
 // The card's title: the action ("Allow Claude to click “Send invoice”?"), or the site of a site question ("Allow Claude on partner.example?").
-export function titleOf(request, { tf = identityTf } = {}) {
+export function titleOf(request, { t = identity, tf = identityTf } = {}) {
+  if (request.kind === 'setting') return settingTitle(request, { t, tf });
   const agent = agentName(request);
   if (request.kind === 'site') return tf('Allow {1} on {2}?', agent, String(request.to_site || ''));
   return tf('Allow {1} to {2}?', agent, phraseOf(request, { tf }));
@@ -67,7 +84,8 @@ const RISK_BODIES = {
 };
 
 // The line under the title: why the request exists, by its risk (the part before the ":" of `request:POST`) or, for a site question, by its cause.
-export function bodyOf(request, { tf = identityTf } = {}) {
+export function bodyOf(request, { t = identity, tf = identityTf } = {}) {
+  if (request.kind === 'setting') return settingBody(request, { t, tf });
   const session = (request && request.session) || {};
   if (request.kind === 'site') {
     return request.cause === 'agent'
@@ -97,7 +115,7 @@ export const countdownOf = (request, { tf = identityTf, now = Date.now() } = {})
 // The meta line of the card: the source kind, the session, the task, the engine that raised the request and the time. An empty part and its dot are left out.
 export function metaOf(request, { tf = identityTf, when = '' } = {}) {
   const session = (request && request.session) || {};
-  const text = tf('Browser · {1} · {2} · {3} · {4}', String(session.name || ''), String(session.task_title || ''), String((request && request.engine_name) || ''), String(when || ''));
+  const text = tf(request.kind === 'setting' ? 'T-Agent · {1} · {2} · {3} · {4}' : 'Browser · {1} · {2} · {3} · {4}', String(session.name || ''), String(session.task_title || ''), String((request && request.engine_name) || ''), String(when || ''));
   return text.split(' · ').filter(part => part.trim()).join(' · ');
 }
 
@@ -105,6 +123,9 @@ export function metaOf(request, { tf = identityTf, when = '' } = {}) {
 // dismissive one at the left, apart from the others. The action's answers decide whether "Always allow" is offered.
 export function buttonsOf(request) {
   const answers = Array.isArray(request && request.answers) ? request.answers : [];
+  if (request.kind === 'setting') {
+    return answerable(request) ? [{ answer: 'deny', label: 'Deny', look: 'outlined', side: 'left' }, { answer: 'allow_once', label: 'Allow once', look: 'filled' }] : [];
+  }
   if (request.kind === 'site') {
     return [{ answer: 'take_back', label: 'Take back', look: 'outlined', side: 'left' }, { answer: 'allow_once', label: 'Allow once', look: 'filled' }];
   }
@@ -122,6 +143,14 @@ export function noticeOf(request, { phone = false, t = identity, tf = identityTf
   const agent = agentName(request);
   const title = tf('Needs you · {1}', String(session.task_title || session.name || '').toUpperCase());
   const answers = Array.isArray(request && request.answers) ? request.answers : [];
+  if (request.kind === 'setting') {
+    const message = `${settingTitle(request, { t, tf })} ${settingBody(request, { t, tf })}`;
+    // A long new value is read on the card before it is allowed, not from a notice.
+    const actions = !answerable(request) || request.detail ? []
+      : phone ? [{ answer: 'allow_once', label: 'Allow once' }, { answer: 'deny', label: 'Deny', tone: 'danger' }]
+        : [{ answer: 'deny', label: 'Deny' }, { answer: 'allow_once', label: 'Allow once', tone: 'primary' }];
+    return { title, message, actions };
+  }
   if (request.kind === 'site') {
     const message = request.cause === 'agent'
       ? tf('{2} wants to go to {1}. Allow it?', String(request.to_site || ''), String(session.name || ''))
@@ -163,6 +192,8 @@ export const needsTotal = (attentionNeeds, requests) => (Number(attentionNeeds) 
 // The feedback capsule after an answer: "Already answered" when another answer won.
 export function feedbackOf(answer, result) {
   if (result && result.won === false) return 'Already answered';
+  if (result && result.outcome === 'stale') return 'The value changed meanwhile: nothing was changed';
+  if (result && result.outcome === 'failed') return 'It could not be done';
   if (answer === 'allow_once' || answer === 'allow_always') return 'Allowed';
   if (answer === 'deny') return 'Denied';
   if (answer === 'take_back') return 'Taken back';

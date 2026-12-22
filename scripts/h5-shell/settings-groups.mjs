@@ -33,6 +33,7 @@ export const GROUPS = Object.freeze([
   { id: 'connection-details', section: 'advanced', type: 'group', tabs: true, kind: null, title: 'Connection details', description: 'The public address, remote access and one-way connections of a device.', summary: 'Public address, remote access, tunnels' },
   { id: 'environment', section: 'advanced', type: 'group', tabs: false, kind: 'device', title: 'Environment', description: 'The tools of every machine side by side.', summary: 'Tools and versions of every machine' },
   { id: 'usage-recording', section: 'advanced', type: 'group', tabs: false, kind: 'shared', title: 'Usage recording', description: 'Button use and time. The switches stay here, and recording does not stop when an app is off.', summary: 'Button use, time recording' },
+  { id: 'agent-changes', section: 'advanced', type: 'group', tabs: false, kind: 'device', title: 'Changes by agent sessions', description: 'What agent sessions changed with tcli, with Undo.', summary: 'Settings changed with tcli, Undo' },
   { id: 'version-updates', section: 'advanced', type: 'group', tabs: false, kind: 'device', title: 'Version and updates', description: 'The version of this service and a check for a newer one.', summary: 'Version, check for updates' },
 ]);
 

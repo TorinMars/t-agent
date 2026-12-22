@@ -351,7 +351,7 @@ test('the welcome lists the features, the engine and the own origins; without an
     const ext = await fakeExtension(wsUrl, pairOnce(bridge).token, { features: SESSION_FEATURES });
     assert.deepEqual(ext.welcome.features, ['session.bind', 'ext.req']);
     assert.deepEqual(ext.welcome.engine, ENGINE);
-    assert.deepEqual(ext.welcome.own_origins, ['http://127.0.0.1:3000', 'https://t01.example.net'], 'origins only, once each, http and https');
+    assert.deepEqual(ext.welcome.own_origins, ['http://127.0.0.1:3000', 'http://localhost:3000', 'http://[::1]:3000', 'http://0.0.0.0:3000', 'https://t01.example.net'], 'origins only, once each, http and https, and every name of this computer');
     assert.equal(ext.welcome.server_name, 'T01');
     const older = await fakeExtension(plain.wsUrl, pairOnce(plain.bridge).token);
     assert.deepEqual(older.welcome.features, ['ext.req']);

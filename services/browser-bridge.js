@@ -83,6 +83,7 @@ const HOST_NAME = /^[A-Za-z0-9.\-_:[\]]{1,253}$/;
 const MAX_TAB_STATES = 500;
 const MAX_SESSION_TIMES = 500;
 const MAX_OWN_ORIGINS = 10;
+const LOOPBACK_NAMES = Object.freeze(['127.0.0.1', 'localhost', '[::1]', '0.0.0.0']);
 const SESSION_LABEL_MS = 30_000;
 const SESSION_LABEL_CACHE = 200;
 const AGENTS = new Set(['claude']);
@@ -546,8 +547,13 @@ function createBrowserBridge({
       for (const value of ownOrigins() || []) {
         let url;
         try { url = new URL(String(value)); } catch { continue; }
-        if ((url.protocol === 'http:' || url.protocol === 'https:') && url.hostname && !found.includes(url.origin)) found.push(url.origin);
-        if (found.length >= MAX_OWN_ORIGINS) break;
+        if (!((url.protocol === 'http:' || url.protocol === 'https:') && url.hostname)) continue;
+        // This computer has several names, and the page opens under each: they are all T-Agent's own page.
+        const names = LOOPBACK_NAMES.includes(url.hostname) ? [url.hostname, ...LOOPBACK_NAMES] : [url.hostname];
+        for (const name of names) {
+          const origin = new URL(`${url.protocol}//${name}${url.port ? `:${url.port}` : ''}`).origin;
+          if (!found.includes(origin) && found.length < MAX_OWN_ORIGINS) found.push(origin);
+        }
       }
     } catch { /* an unreadable list is an empty one */ }
     return found;

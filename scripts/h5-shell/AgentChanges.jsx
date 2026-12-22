@@ -9,7 +9,7 @@ import ListItemText from '@mui/material/ListItemText';
 import { api, t } from './common.jsx';
 import { Feedback, Group, Hint, Section, failure, useFeedback, useOnOpen } from './Form.jsx';
 
-const RESULTS = { denied: 'Denied', expired: 'No answer in time', cancelled: 'Cancelled', stale: 'The value changed meanwhile: nothing was changed' };
+const RESULTS = { started: 'Started: how it ended is not recorded', failed: 'Failed', denied: 'Denied', expired: 'No answer in time', cancelled: 'Cancelled', stale: 'The value changed meanwhile: nothing was changed' };
 
 // The two lines of one change: what it was, and when, by which session, on which engine and how it ended.
 function lines(change) {

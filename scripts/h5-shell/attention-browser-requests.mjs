@@ -53,7 +53,10 @@ function settingTitle(request, { t, tf }) {
     : tf('Allow {1} to change “{2}”?', agentName(request), t(String(request.title || '')));
 }
 function settingBody(request, { t, tf }) {
-  const change = request.what === 'operation' ? String(request.new_text || '') : tf('From {1} to {2}.', t(String(request.old_text || '')), t(String(request.new_text || '')));
+  // A long value is not put into the sentence: the whole change is under it (`detail`).
+  const change = request.what === 'operation' ? String(request.new_text || '')
+    : request.detail ? t('Read the whole change before you answer: lines with - are removed, lines with + are added.')
+      : tf('From {1} to {2}.', t(String(request.old_text || '')), t(String(request.new_text || '')));
   return [change, request.engine_label ? tf('On {1}.', String(request.engine_label)) : '', answerable(request) ? '' : tf('Answer on the own page of {1}.', String(request.engine_name || ''))].filter(Boolean).join(' ');
 }
 

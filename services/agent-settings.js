@@ -15,6 +15,8 @@ const KEY = 'agent_changes_v1';
 const MAX_CHANGES = 200;
 const MAX_SHOWN = 2000; // characters of a value as words
 const MAX_RAW = 16 * 1024; // a bigger old value is not kept, so the change cannot be undone
+const LONG = 120; // a value over this, or of several lines, is shown whole under the question instead of inside its sentence
+const MAX_DIFF_CELLS = 4_000_000;
 const TTL_MS = 5 * 60_000;
 const IDLE_MS = 45_000; // a command that stopped asking (its session ended) takes its request with it
 const DONE_TTL_MS = 10 * 60_000;
@@ -36,6 +38,31 @@ function words(value) {
   if (value === null || value === undefined || value === '') return 'not set';
   const text = typeof value === 'string' ? value : JSON.stringify(value);
   return text.length > MAX_SHOWN ? `${text.slice(0, MAX_SHOWN)}… (${text.length} characters)` : text;
+}
+
+// What a change of a long value does, never cut: the lines of both, "-" removed and "+" added. Very long ones are given one after the other, both whole.
+const plain = value => (value === null || value === undefined ? '' : typeof value === 'string' ? value : JSON.stringify(value, null, 2));
+const isLong = value => { const text = typeof value === 'string' ? value : JSON.stringify(value ?? ''); return text.length > LONG || text.includes('\n'); };
+function changeDetail(old, next) {
+  const before = plain(old);
+  const after = plain(next);
+  const a = before ? before.split('\n') : [];
+  const b = after ? after.split('\n') : [];
+  if ((a.length + 1) * (b.length + 1) > MAX_DIFF_CELLS) return [...a.map(line => `- ${line}`), ...b.map(line => `+ ${line}`)].join('\n');
+  const width = b.length + 1;
+  const same_ = new Uint32Array((a.length + 1) * width); // the length of the longest common run of lines from (i, j) on
+  for (let i = a.length - 1; i >= 0; i -= 1) for (let j = b.length - 1; j >= 0; j -= 1) {
+    same_[i * width + j] = a[i] === b[j] ? same_[(i + 1) * width + j + 1] + 1 : Math.max(same_[(i + 1) * width + j], same_[i * width + j + 1]);
+  }
+  const out = [];
+  let i = 0;
+  let j = 0;
+  while (i < a.length || j < b.length) {
+    if (i < a.length && j < b.length && a[i] === b[j]) { out.push(`  ${a[i]}`); i += 1; j += 1; }
+    else if (i < a.length && (j >= b.length || same_[(i + 1) * width + j] >= same_[i * width + j + 1])) { out.push(`- ${a[i]}`); i += 1; }
+    else { out.push(`+ ${b[j]}`); j += 1; }
+  }
+  return out.join('\n');
 }
 
 function createAgentSettings({
@@ -173,6 +200,8 @@ function createAgentSettings({
     writeChanges([item, ...changes()]);
     return item;
   }
+  // How a recorded operation ended.
+  function outcome(id, result) { writeChanges(changes().map(item => (item.id === id ? { ...item, result } : item))); }
   function markUndone(id) {
     writeChanges(changes().map(item => (item.id === id ? { ...item, undone_at: new Date(now()).toISOString(), undoable: false } : item)));
   }
@@ -219,14 +248,15 @@ function createAgentSettings({
     const answer = await readNow(entry, device);
     const old = valueOf(entry, answer, value);
     if (same(old, value)) return { changed: false, id: entry.id, value: old };
+    if (entry.managesOthers && entry.managesOthers(value, answer)) mayManage();
     const level = registry.levelOf(entry, old, value);
     if (level === 'page') throw pageOnlyError(entry);
     const meta = { who: who(caller), level, ...extra };
     if (level !== 'confirm') return apply(entry, value, device, meta);
     return {
       request: ask(caller, {
-        what: 'change', title: entry.title, old_text: words(old), new_text: words(value),
-        detail: entry.type === 'text' && String(value).length > 120 ? String(value) : '',
+        what: 'change', title: entry.title,
+        ...(isLong(old) || isLong(value) ? { detail: changeDetail(old, value) } : { old_text: words(old), new_text: words(value) }),
         engine_label: device ? device.name : '',
         stillValid: async () => same(valueOf(entry, await readNow(entry, device), value), old),
         run: () => apply(entry, value, device, meta),
@@ -363,7 +393,7 @@ function createAgentSettings({
   function close() { if (sweeper) { clearTimer(sweeper); sweeper = null; } }
 
   return {
-    call, list, get, set: setValue, undo, history, record, who, ask, pending, answer, taskOf, status, cancel, terminalEnded, sweep, close, target, mayManage, words,
+    call, list, get, set: setValue, undo, history, record, outcome, who, ask, pending, answer, taskOf, status, cancel, terminalEnded, sweep, close, target, mayManage, words,
   };
 }
 
@@ -379,4 +409,4 @@ function getAgentSettings() {
   return shared;
 }
 
-module.exports = { KEY, AgentSettingsError, createAgentSettings, getAgentSettings, registerApp, words };
+module.exports = { KEY, AgentSettingsError, createAgentSettings, getAgentSettings, registerApp, words, changeDetail };

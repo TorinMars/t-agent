@@ -5178,4 +5178,6 @@ I18n.add({
   "Show activity in the window": "在小窗中显示活动",
   "One-way connections and tokens": "单向连接和令牌",
   "undo": "撤销",
+  "Started: how it ended is not recorded": "已开始：结果未记录",
+  "Read the whole change before you answer: lines with - are removed, lines with + are added.": "回答前请看完整改动：以 - 开头的行会删除，以 + 开头的行会新增。",
 });

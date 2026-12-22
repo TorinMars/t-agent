@@ -145,7 +145,7 @@ function historyText(answer) {
   if (!answer.changes.length) return 'No changes yet';
   return answer.changes.map(item => {
     const what = item.kind === 'setting' ? `${item.setting}: ${short(item.old_text)} -> ${short(item.new_text)}` : `${item.title}${item.subject ? `: ${item.subject}` : ''}`;
-    const marks = [item.result === 'applied' ? '' : item.result, item.undone_at ? 'undone' : item.undoable ? 'can be undone' : ''].filter(Boolean).join(', ');
+    const marks = [item.result === 'applied' ? '' : item.result === 'started' ? 'started, how it ended is not recorded' : item.result, item.undone_at ? 'undone' : item.undoable ? 'can be undone' : ''].filter(Boolean).join(', ');
     return `${item.id}  ${item.at.slice(0, 16).replace('T', ' ')}  ${item.engine ? `${item.engine}  ` : ''}${what}${marks ? `  (${marks})` : ''}`;
   }).join('\n');
 }

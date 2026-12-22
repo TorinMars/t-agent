@@ -47,12 +47,17 @@ const object = value => (value && typeof value === 'object' && !Array.isArray(va
 function createOperations(service, { terminal = () => require('./terminal') } = {}) {
   const call = service.call;
   // A thing that is done, not a setting: recorded, never undone. `confirm`: ask the person first. `title`: the action in the page's English words.
-  async function operate(caller, { title, subject = '', engine = null, confirm = false, run }) {
+  // It is recorded as `started` before it runs, then `applied` or `failed`. `ends` (restart, update): what it starts happens later and may end this
+  // process, so it stays `started`.
+  async function operate(caller, { title, subject = '', engine = null, confirm = false, ends = false, run }) {
     const base = { kind: 'operation', title, subject, engine, ...service.who(caller), level: confirm ? 'confirm' : 'normal', undoable: false };
     const done = async () => {
       // Recorded first: a restart or update can end this process before anything comes back.
-      const change = service.record({ ...base, result: 'applied' });
-      const result = await run();
+      const change = service.record({ ...base, result: 'started' });
+      let result;
+      try { result = await run(); }
+      catch (error) { service.outcome(change.id, 'failed'); throw error; }
+      if (!ends) service.outcome(change.id, 'applied');
       return { done: true, change_id: change.id, ...(result === undefined ? {} : { result }) };
     };
     if (!confirm) return done();
@@ -92,13 +97,13 @@ function createOperations(service, { terminal = () => require('./terminal') } = 
     if (action === 'check-update') return { engine: name, update: await call('POST', device ? `/remote-servers/${device.id}/check-update` : '/system/check-update', {}) };
     if (action === 'update') {
       return operate(caller, {
-        title: 'Update T-Agent when it is idle', engine: name, confirm: true,
+        title: 'Update T-Agent when it is idle', engine: name, confirm: true, ends: true,
         run: () => call('POST', device ? `/remote-servers/${device.id}/update-when-idle` : '/system/update-when-idle', { confirm: true }),
       });
     }
     if (action === 'restart') {
       if (device) throw problem('SETTING_LOCAL_ONLY', `${device.name} is restarted on its own page`);
-      return operate(caller, { title: 'Restart T-Agent (every terminal ends)', confirm: true, run: () => call('POST', '/system/restart', { confirm: true }) });
+      return operate(caller, { title: 'Restart T-Agent (every terminal ends)', confirm: true, ends: true, run: () => call('POST', '/system/restart', { confirm: true }) });
     }
     throw problem('UNKNOWN_ACTION', 'The action is check-update, update or restart');
   }

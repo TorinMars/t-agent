@@ -16,7 +16,8 @@ const TIP_MS = 10000;
 export function startNeeds(ui, { t = text => text, apple = false, doc = document } = {}) {
   // (This sheet itself does not count: while it is closing, the person may open it again at once.)
   // The search and command bar and the All apps page count at once, before their chunks have drawn them.
-  const modalOpen = () => Boolean(ui.get().commandBar) || Boolean(ui.get().allApps) || Boolean(doc.querySelector('.MuiModal-root:not(.MuiModal-hidden):not(#h5-needs-sheet), dialog[open]'));
+  // Nor does T-Attention's panel of a wide screen: the two take turns.
+  const modalOpen = () => Boolean(ui.get().commandBar) || Boolean(ui.get().allApps) || Boolean(doc.querySelector(`.MuiModal-root:not(.MuiModal-hidden):not(#h5-needs-sheet)${ui.get().wide ? ':not(#h5-attention-sheet)' : ''}, dialog[open]`));
   let opener = null; // the control that opened the side sheet of a wide screen: the focus goes back to it when the sheet closes
   ui.actions.openNeeds = () => {
     const state = ui.get();

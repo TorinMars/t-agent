@@ -25,6 +25,7 @@ import { readShared, writeShared } from './shared-store.mjs';
 import { DeviceTag } from './TaskDrawer.jsx';
 import { shortName } from './task-order.mjs';
 import { Icon } from './Icons.jsx';
+import { PANEL_CONTENT_WIDTH, TopLayer } from './TopLayer.jsx';
 import { AttentionGuide } from './AttentionGuide.jsx';
 import { DRAG_SX, useListDrag } from './list-drag.jsx';
 import { useListMotion } from './list-motion.mjs';
@@ -44,7 +45,7 @@ import { AttentionFab } from './AttentionFab.jsx';
 import { BottomSheet } from './BottomSheet.jsx';
 import { AttentionSearch } from './AttentionSearch.jsx';
 import { normalizeRun, wantLog } from './attention-runs.mjs';
-import { DIALOG_RADIUS, FadeThrough, TOUCH } from './theme.mjs';
+import { FadeThrough, TOUCH } from './theme.mjs';
 import { REDUCED } from './motion.mjs';
 import { REASON_COLOR, SCHEDULE_DONE, SCHEDULE_FAILED, SCHEDULE_ROUTES, EditDialog, Words, hhmm, readsOf, scheduleCall, when } from './AttentionDialogs.jsx';
 
@@ -593,7 +594,7 @@ function GroupList({ room = false, ui, attention, groups, home, timed, lineOf, l
   const offline = attention.status === 'ready' && Array.isArray(attention.offline) ? attention.offline : [];
   return (
     <Box sx={theme => ({ flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column', ...DRAG_SX(theme), ...DROP_SX(theme) })}>
-      <Box id="h5-attention-body" ref={listRef} sx={{ position: 'relative', flex: '1 1 auto', minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', WebkitOverflowScrolling: 'touch', pb: room ? 11 : 2 }}>
+      <Box id="h5-attention-body" ref={listRef} sx={{ position: 'relative', flex: '1 1 auto', minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', WebkitOverflowScrolling: 'touch', pb: room ? 11 : 2, '@media (min-width: 900px)': { '& > *': { maxWidth: PANEL_CONTENT_WIDTH } } }}>
         {/* The first-run guide (AttentionGuide.jsx): shown until its steps are done or it is closed; read each time the panel opens. */}
         <AttentionGuide ui={ui} place="panel" active={open} />
         {/* The tasks are on the main engine and it cannot be reached ("Tasks on the main engine" in docs/design/attention-schedules.md): they show again when it
@@ -649,47 +650,6 @@ function GroupList({ room = false, ui, attention, groups, home, timed, lineOf, l
       <Box ref={hostRef} />
       <Box ref={liveRef} role="status" aria-live="polite" sx={{ position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' }} />
     </Box>
-  );
-}
-
-// The side sheet of a wide screen: MD2 elevation 16 (the theme's shadow and, in the dark theme, the surface overlay of that elevation, both from the
-// Paper), 8px from the top, right and bottom edges of the window, about 480px wide but never wider than the window less the rail and 16px, the
-// project's 8px corners. It lies above the page, the columns strip and the rail, under the menus and dialogs (the modal z-index) and the notices.
-const SIDE_SHEET_Z = theme => theme.zIndex.modal - 10;
-const SIDE_SHEET = {
-  top: 8, right: 8, bottom: 8, height: 'auto', width: 'min(480px, calc(100vw - var(--h5-nav-width) - 16px))', borderRadius: `${DIALOG_RADIUS}px`, border: 0,
-  zIndex: SIDE_SHEET_Z, display: 'flex', flexDirection: 'column', overflow: 'hidden',
-};
-// The calendar on a wide screen needs the month grid and its day panel side by side: the sheet then takes the whole window right of the rail.
-const SIDE_SHEET_CALENDAR = { ...SIDE_SHEET, width: 'calc(100vw - var(--h5-nav-width) - 16px)' };
-
-// A press outside the side sheet: a transparent layer over the whole window under the sheet (no scrim) takes it, closes the sheet and swallows it, so
-// it does not also click, focus or type into what lies below (an iframe column too, which a document listener would never hear). The rail lies
-// under it as well: its Attention button closes the sheet with that one press, as a toggle would. Menus and dialogs opened from the sheet lie above
-// it, so a press on them is not outside. The layer stays until the press has ended (its pointerup and click; a touch's late click a moment more),
-// so the end of the press does not land on the page either.
-function OutsidePress({ active, onPress }) {
-  const [held, setHeld] = useState(false);
-  const timer = useRef(0);
-  useEffect(() => () => clearTimeout(timer.current), []);
-  if (!active && !held) return null;
-  const release = delay => { clearTimeout(timer.current); timer.current = setTimeout(() => setHeld(false), delay); };
-  return (
-    <Box
-      className="h5-attention-outside" aria-hidden="true"
-      onPointerDown={event => {
-        event.preventDefault();
-        clearTimeout(timer.current);
-        setHeld(true);
-        try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* not every pointer can be captured */ }
-        if (active) onPress();
-      }}
-      onPointerUp={event => release(event.pointerType === 'mouse' ? 0 : 400)}
-      onPointerCancel={() => release(0)}
-      onClick={event => { event.preventDefault(); event.stopPropagation(); release(0); }}
-      onContextMenu={event => event.preventDefault()}
-      sx={{ position: 'fixed', inset: 0, zIndex: theme => SIDE_SHEET_Z(theme) - 1, bgcolor: 'transparent', touchAction: 'none' }}
-    />
   );
 }
 
@@ -887,21 +847,26 @@ export function AttentionPanel({ state, ui }) {
   // differs with the container: a back arrow at the start on a phone (a full-screen page), a close button at the end of the side panel.
   const live = attention.status !== 'ready' || attention.live;
   const counts = attention.status === 'ready' && (items.length || requests.length) ? t(`Needs you: ${needCount} · Open: ${openCount}`) : '';
+  const countsLine = (
+    <Typography variant="body2" component="div" color="text.secondary" noWrap sx={{ display: counts || !live ? 'block' : 'none', minWidth: 0, ...(side ? { mr: 1 } : {}) }}>
+      <span id="h5-attention-counts">{counts}</span>
+      <Box component="span" id="h5-attention-state" sx={{ color: 'warning.light' }}>{live ? '' : `${counts ? ' · ' : ''}${t('Not live: reconnecting…')}`}</Box>
+    </Typography>
+  );
+  // Search: the same items in both views ("Search" in docs/design/page-attention-calendar.md).
+  const searchButton = <IconButton id="h5-attention-search" {...named(t('Search'))} onClick={() => setSearching(true)}><Icon name="search" size={22} /></IconButton>;
   const contents = (
     <>
-      <Box component="header" sx={{ flex: '0 0 auto', display: 'flex', alignItems: 'center', gap: 0.5, minHeight: 56, pl: side ? 2 : 0.5, pr: 1, borderBottom: 1, borderColor: 'divider' }}>
-        {side ? null : <IconButton id="h5-attention-close" {...named(t('Back'))} onClick={close}><Icon name="back" size={22} /></IconButton>}
-        <Box sx={{ flex: '1 1 auto', minWidth: 0, pl: side ? 0 : 0.5 }}>
-          <Typography id="h5-attention-title" variant="h6" component="h2" translate="no" noWrap sx={{ lineHeight: 1.3 }}>T-Attention</Typography>
-          <Typography variant="body2" component="div" color="text.secondary" noWrap sx={{ display: counts || !live ? 'block' : 'none' }}>
-            <span id="h5-attention-counts">{counts}</span>
-            <Box component="span" id="h5-attention-state" sx={{ color: 'warning.light' }}>{live ? '' : `${counts ? ' · ' : ''}${t('Not live: reconnecting…')}`}</Box>
-          </Typography>
+      {side ? null : (
+        <Box component="header" sx={{ flex: '0 0 auto', display: 'flex', alignItems: 'center', gap: 0.5, minHeight: 56, pl: 0.5, pr: 1, borderBottom: 1, borderColor: 'divider' }}>
+          <IconButton id="h5-attention-close" {...named(t('Back'))} onClick={close}><Icon name="back" size={22} /></IconButton>
+          <Box sx={{ flex: '1 1 auto', minWidth: 0, pl: 0.5 }}>
+            <Typography id="h5-attention-title" variant="h6" component="h2" translate="no" noWrap sx={{ lineHeight: 1.3 }}>T-Attention</Typography>
+            {countsLine}
+          </Box>
+          {searchButton}
         </Box>
-        {/* Search: the same items in both views ("Search" in docs/design/page-attention-calendar.md). */}
-        <IconButton id="h5-attention-search" {...named(t('Search'))} onClick={() => setSearching(true)}><Icon name="search" size={22} /></IconButton>
-        {side ? <IconButton id="h5-attention-close" {...named(t('Close'))} onClick={close}><Icon name="close" size={22} /></IconButton> : null}
-      </Box>
+      )}
       {/* List | Calendar: one exclusive toggle under the header, full width on a phone. */}
       <Box sx={{ flex: '0 0 auto', px: 2, py: 1, borderBottom: 1, borderColor: 'divider' }}>
         <ToggleButtonGroup
@@ -913,7 +878,7 @@ export function AttentionPanel({ state, ui }) {
         </ToggleButtonGroup>
       </Box>
       {/* A new task can go to this machine and to every engine whose list was read. */}
-      {calendar || !side ? null : <QuickAdd ui={ui} sources={state.sources} engines={engines.filter(engine => engine.key === 'local' || engine.ready)} />}
+      {calendar || !side ? null : <Box sx={{ flex: '0 0 auto', width: '100%', maxWidth: PANEL_CONTENT_WIDTH }}><QuickAdd ui={ui} sources={state.sources} engines={engines.filter(engine => engine.key === 'local' || engine.ready)} /></Box>}
       {attention.status === 'loading' ? <LinearProgress id="h5-attention-loading" aria-label={t('Loading…')} sx={{ flex: '0 0 auto' }} /> : null}
       {calendar ? (
         <AttentionCalendar
@@ -945,25 +910,21 @@ export function AttentionPanel({ state, ui }) {
       {item ? (
         <EditDialog
           key={keyOf(item)} item={item} items={items} fields={fieldsOf(engineOf(item))} movable={movableOf(engineOf(item))} tag={tagOf(engineOf(item))} owner={tags.get(engineOf(item)) || null} state={state} wide={side} ui={ui} onClose={() => setEditing(null)}
-          onLeave={() => { setEditing(null); if (!side) ui.actions.closeAttention(); }} onOpen={setEditing} onMove={move}
+          onLeave={() => { setEditing(null); ui.actions.closeAttention(); }} onOpen={setEditing} onMove={move}
         />
       ) : null}
     </>
   );
   if (side) {
-    // A wide screen: a floating side sheet over the page ("Panel" in docs/design/page-attention.md). It changes no layout, so nothing below refits and
-    // no PTY resize is sent. No scrim: a press anywhere outside closes it and does nothing else (OutsidePress). Escape inside it closes it; keys
-    // inside it are never sent to the terminal (h5.js).
+    // A wide screen: the panel every app has (TopLayer.jsx; "Panel" in docs/design/page-attention.md). It changes no layout, so nothing below refits and no PTY
+    // resize is sent. Escape, the close button and a second press on the rail's Attention close it; keys inside it are never sent to the terminal (h5.js).
     return (
-      <>
-        <OutsidePress active={open} onPress={close} />
-        <Drawer
-          variant="persistent" anchor="right" id="h5-attention-sheet" open={open}
-          slotProps={{ paper: { className: 'h5-attention-panel', role: 'complementary', 'aria-labelledby': 'h5-attention-title', elevation: 16, 'data-view': calendar ? 'calendar' : 'list', onKeyDown: event => { if (event.key === 'Escape' && event.currentTarget.contains(event.target)) { event.stopPropagation(); close(); } }, sx: calendar ? SIDE_SHEET_CALENDAR : SIDE_SHEET } }}
-        >
-          {contents}
-        </Drawer>
-      </>
+      <TopLayer
+        id="h5-attention-sheet" surface="attention" open={open} wide onClose={close} title={<span translate="no">T-Attention</span>} titleId="h5-attention-title" closeId="h5-attention-close"
+        extra={<>{countsLine}{searchButton}</>} paperClassName="h5-attention-panel" paperProps={{ 'data-view': calendar ? 'calendar' : 'list' }}
+      >
+        {contents}
+      </TopLayer>
     );
   }
   // A phone: a full-screen page with a back arrow, a destination of the bottom navigation that fades through in and out ("Destinations" in

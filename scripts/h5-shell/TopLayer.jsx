@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useRef } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef } from 'react';
 import Box from '@mui/material/Box';
 import Drawer from '@mui/material/Drawer';
 import IconButton from '@mui/material/IconButton';
@@ -8,29 +8,37 @@ import { Icon } from './Icons.jsx';
 import { MotionSlide, DIALOG_RADIUS } from './theme.mjs';
 import { SHEET_HEADER_SX, SheetHandle, useSwipeUp } from './top-sheet.jsx';
 import { trackSub } from './layer-subs.mjs';
+import { pageIn } from './motion.mjs';
+import { isSwitching } from './panels.mjs';
 
-// The shared frame of a top layer ("The layers" in docs/design/page-navigation.md): Settings, Mind maps (their own frame, MindmapLayer.jsx, with the same look), Prototypes and
-// Learn are pulled down from the top over the session page. It is MUI's Drawer from the top (like the design document and the file tree sheets: `top-sheet.jsx`), so the
-// scrim (the theme's 32% black), the focus trap, Escape, a tap beside it and the system's Back (back.mjs) all come with it. The session page stays as it is under it:
-// no scroll lock and no resize, so the terminal keeps its size and keeps running, and the draft is untouched.
+// The shared frame of a top layer ("The layers" and "The panel" in docs/design/page-navigation.md): MUI's Drawer from the top (like the design document and the file tree
+// sheets: `top-sheet.jsx`), so the focus trap, Escape and the system's Back (back.mjs) come with it. The session page stays as it is under it: no scroll lock and no
+// resize, so the terminal keeps its size and keeps running, and the draft is untouched.
 //
-// Phone: 88dvh high over the full width, with the title row (title, close button at the top right) and the grip at the bottom edge (a swipe up on the header or the grip follows the
-// finger and closes it); the root ends above the bottom navigation, so the bar stays usable and shows. Computer: centred, up to 840px wide, right of the rail (the rail stays
-// usable); the close button, Escape and a click beside it close it (no grip). `full` (Prototypes; Mind maps has the same rectangle with its own frame): on a computer the sheet takes
-// the whole height and the whole width right of the rail, with square corners; a phone ignores it.
+// Computer (`wide`): THE panel every app has, T-Attention, Settings and the pages over it included: the whole height and the whole width right of the rail (the rail
+// stays usable), square corners, a 56px title row with the close button at the top right, no grip. There is no other size: an app's screen uses this frame and draws
+// none of its own (test/app-frame.test.js). Mind maps has the same rectangle with its own frame (MindmapLayer.jsx). One panel taking another's place does not slide:
+// the frame stays and the content fades in (panels.mjs).
+// Phone (Settings, Prototypes and Learn): 88dvh high over the full width, with the title row and the grip at the bottom edge (a swipe up on the header or the grip
+// follows the finger and closes it); the root ends above the bottom navigation, so the bar stays usable and shows. A tap beside it closes it.
 //
 // A sub-page is not a layer in a layer: `sub` (a node, `LayerSub`) lies over the whole sheet and slides in from the right, with its own back arrow in its title row. One step at a
 // time: Escape and the system's Back go to `onStep` first (the sub-page's back) and close the layer when no sub-page is open.
-export const LAYER_WIDTH = 840;
+export const LAYER_WIDTH = 840; // a phone's sheet on a screen nearly as wide as the computer layout
+// The column of a panel's forms and text, left aligned under the title ("The panel" in docs/design/page-navigation.md); the charts of Usage time and Memories are wider.
+export const PANEL_CONTENT_WIDTH = 720;
+export const PANEL_CHART_WIDTH = 960;
 
+// Learn's side panels on a computer (Ask, 380px; Listen, 400px; LearnAsk.jsx, LearnListen.jsx) lie at the right edge of the window under the title row: what is in the
+// panel moves left of them, and the panel keeps its rectangle.
+const SIDE = '.h5-layer-body > :not(.h5-layer-bar)';
 const ROOT_SX = {
   transform: 'translateZ(0)', // the containing block of the fixed paper: the root ends above the bar, and so does the sheet
   bottom: 'calc(var(--h5-bnav-space, 0px) + var(--h5-listen-bar, 0px))',
   '@media (min-width: 900px)': { left: 'var(--h5-nav-width, 0px)' },
-  // Learn's side panels on a computer (Ask, 380px; Listen, 400px; LearnAsk.jsx, LearnListen.jsx) lie at the right edge of the window: the sheet moves left of them instead of lying under them.
   '@media (min-width: 1200px)': {
-    'body:has(#h5-learn-ask[data-layout="side"]) & .h5-layer:not([data-full])': { ml: 'auto', mr: '380px' },
-    'body:has(#h5-learn-listen[data-layout="side"]) & .h5-layer:not([data-full])': { ml: 'auto', mr: '400px' },
+    [`body:has(#h5-learn-ask[data-layout="side"]) &#h5-learn ${SIDE}`]: { marginRight: '380px' },
+    [`body:has(#h5-learn-listen[data-layout="side"]) &#h5-learn ${SIDE}`]: { marginRight: '400px' },
   },
 };
 const PAPER_SX = {
@@ -40,19 +48,21 @@ const PAPER_SX = {
   'html[data-learn-keys] &': { height: '100%', borderRadius: 0 },
 };
 
-// A full layer on a computer: it fills its root (which starts right of the rail and ends above the Listen mini bar), and keeps clear of a tablet's safe areas.
-const FULL_SX = { height: '100%', maxWidth: 'none', borderRadius: 0, boxShadow: 'none', pr: 'env(safe-area-inset-right)', pb: 'env(safe-area-inset-bottom)' };
+// The panel of a computer: it fills its root (which starts right of the rail and ends above the Listen mini bar), and keeps clear of a tablet's safe areas.
+const PANEL_SX = { height: '100%', maxWidth: 'none', borderRadius: 0, boxShadow: 'none', pr: 'env(safe-area-inset-right)', pb: 'env(safe-area-inset-bottom)' };
 
 // A sub-page reads whether the layer around it is a phone's (`wide` false), so its own header keeps the bar's look.
 const LayerContext = createContext({ wide: false });
 export const useLayer = () => useContext(LayerContext);
 
 // `bar`: false leaves the title row to the content (a screen with a title row of its own); `title` / `titleId` / `closeId` name the row it draws; `extra`: nodes before the close button.
-export function TopLayer({ id, surface, open, onClose, onStep, onExited, wide = false, full = false, title = '', titleId = `${id}-title`, closeId = `${id}-close`, label = '', bar = true, extra = null,
-  sub = null, paperClassName = '', paperSx = null, rootProps = null, children }) {
+export function TopLayer({ id, surface, open, onClose, onStep, onExited, wide = false, title = '', titleId = `${id}-title`, closeId, titleClass, closeClass, translate, label = '', bar = true, extra = null,
+  sub = null, paperClassName = '', paperProps = null, rootProps = null, zIndex = 0, children }) {
   const swipe = useSwipeUp(() => onClose());
   const context = useMemo(() => ({ wide }), [wide]);
-  const covering = wide && full;
+  const switching = wide && isSwitching();
+  // The content of a panel that took another's place fades in (MD2 fade through); the frame does not move.
+  const entered = useCallback(node => { if (node && wide && isSwitching()) pageIn(node); }, [wide]);
   const handle = (event, reason) => {
     if (reason === 'backdropClick') { onClose(); return; }
     if (!onStep) { onClose(); return; }
@@ -80,20 +90,21 @@ export function TopLayer({ id, surface, open, onClose, onStep, onExited, wide = 
   }, [wide, open, id]);
   return (
     <Drawer
-      anchor="top" id={id} {...rootProps} data-surface={surface} data-layer={surface} data-layout={wide ? 'wide' : undefined} open={open} onClose={handle} sx={ROOT_SX}
+      anchor="top" id={id} {...rootProps} data-surface={surface} data-layer={surface} data-layout={wide ? 'wide' : undefined} open={open} onClose={handle} sx={[ROOT_SX, zIndex ? { zIndex: theme => theme.zIndex.drawer + zIndex } : null]}
+      {...(switching ? { transitionDuration: 0 } : {})}
       ModalProps={{ disableScrollLock: true, closeAfterTransition: false, ...(wide ? { disableEnforceFocus: true } : {}) }}
       slotProps={{
         transition: { onExited },
-        paper: { className: `h5-layer ${paperClassName}`.trim(), role: 'dialog', 'aria-modal': 'true', ...(bar ? { 'aria-labelledby': titleId } : { 'aria-label': label || title }), ...(covering ? { 'data-full': '' } : {}), ...swipe, sx: [PAPER_SX, covering && FULL_SX, paperSx].filter(Boolean) },
+        paper: { className: `h5-layer ${paperClassName}`.trim(), role: 'dialog', 'aria-modal': 'true', ...(bar ? { 'aria-labelledby': titleId } : { 'aria-label': label || title }), ...(wide ? { 'data-full': '' } : {}), ...paperProps, ...swipe, sx: [PAPER_SX, wide && PANEL_SX].filter(Boolean) },
       }}
     >
       <LayerContext.Provider value={context}>
-        <Box className="h5-layer-body" sx={{ flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column', position: 'relative', overflow: 'hidden' }}>
+        <Box ref={entered} className="h5-layer-body" sx={{ flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column', position: 'relative', overflow: 'hidden' }}>
           {bar ? (
             <Box className="h5-layer-bar" data-layer-bar sx={SHEET_HEADER_SX}>
-              <Typography id={titleId} variant="h6" component="h1" noWrap sx={{ flex: '1 1 auto', minWidth: 0 }}>{title}</Typography>
+              <Typography id={titleId} className={titleClass} variant="h6" component="h1" noWrap translate={translate} sx={{ flex: '1 1 auto', minWidth: 0 }}>{title}</Typography>
               {extra}
-              <IconButton id={closeId} onClick={() => onClose()} {...named(t('Close'))}><Icon name="close" size={22} /></IconButton>
+              <IconButton id={closeId} className={closeClass} onClick={() => onClose()} {...named(t('Close'))}><Icon name="close" size={22} /></IconButton>
             </Box>
           ) : null}
           {children}

@@ -19,7 +19,7 @@
 //   inside the reason, the context card and the history drawn as links (never a javascript: one).
 // - phone 320x640 (touch): seven 44px buttons in row 2 (Docs left out, reached from the saved commands list); the sheet's controls are 44px; the
 //   Plugins rows fit the width with 44px buttons.
-// - computer 1440x900 (mouse): the floating side sheet (480px, 8px from the edges, elevation 16, over the page): the terminal, the page and the
+// - computer 1440x900 (mouse): the panel every app has (the whole height and width right of the rail, over the page): the terminal, the page and the
 //   bottom row keep their width and the terminal its cols (no PTY resize); a press outside (the terminal, the translate field) closes it and does nothing
 //   else; the rail's Attention button toggles it once; a dialog inside it does not close it; Escape and the close button close it and the focus goes
 //   back to the control that opened it; one at a time with the Docs sheet; the edit view is a normal dialog.
@@ -1171,27 +1171,20 @@ const editLayout = page => page.evaluate(() => {
       const panel = page.locator('#h5-attention-sheet .h5-attention-panel');
       await panel.waitFor({ state: 'visible' });
       await settledPanel();
-      // A floating side sheet: 480px wide, 8px from the top, right and bottom edges, 8px corners, elevation 16 with the dark theme's overlay.
-      const sheetBox = await panel.evaluate(node => { const r = node.getBoundingClientRect(); const style = getComputedStyle(node); return { x: r.x, y: r.y, width: r.width, height: r.height, radius: style.borderTopLeftRadius, shadow: style.boxShadow, image: style.backgroundImage, z: Number(style.zIndex), border: style.borderLeftWidth }; });
-      assert.deepEqual({ x: sheetBox.x, y: sheetBox.y, width: sheetBox.width, height: sheetBox.height }, { x: 1440 - 8 - 480, y: 8, width: 480, height: 900 - 16 }, 'inset 8px, 480px wide');
-      assert.equal(sheetBox.radius, '8px');
-      assert.equal(sheetBox.border, '0px', 'no border: the elevation sets it apart');
-      assert.ok(/rgba\(0, 0, 0/.test(sheetBox.shadow) && sheetBox.shadow.split('rgba').length === 4, `the theme's elevation shadow: ${sheetBox.shadow}`);
-      assert.ok(/linear-gradient\(rgba\(255, 255, 255, 0\.145\)/.test(sheetBox.image), `the dark theme's overlay of elevation 16: ${sheetBox.image}`);
-      assert.ok(sheetBox.z > 1260 && sheetBox.z < 1300, `above the rail, under the menus and dialogs: ${sheetBox.z}`);
+      // The panel every app has: the whole height and width right of the rail.
+      const sheetBox = await panel.evaluate(node => { const r = node.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height, radius: getComputedStyle(node).borderTopLeftRadius }; });
+      assert.deepEqual(sheetBox, { x: 72, y: 0, width: 1440 - 72, height: 900, radius: '0px' }, 'the whole window right of the rail');
       // Nothing below is squeezed: the same boxes and the same terminal cols, no PTY resize.
       await page.waitForTimeout(300);
       assert.deepEqual(await layout(), layoutBefore, 'the page, the terminal, the bottom row and the chat keep their width');
       assert.equal(await resizes(), resizesBefore, 'no PTY resize when it opens');
       assert.equal(await page.evaluate(() => document.documentElement.hasAttribute('data-side-panel')), false, 'no layout attribute any more');
       assert.ok(await page.locator('#h5-design').isVisible(), 'the bottom row stays the wide one (Docs keeps its button)');
-      assert.equal(await page.locator('#h5-attention-sheet .MuiBackdrop-root').count(), 0, 'no scrim');
-      assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.h5-attention-outside')).backgroundColor), 'rgba(0, 0, 0, 0)', 'the outside layer is transparent');
       await page.locator('#h5-attention-sheet .h5-attention-row').first().waitFor();
       // The same panel as the phone: header, sections with their counts, rows, statuses, detail lines and row buttons; only the way out differs.
       assert.deepEqual(await panelLayout(page), phoneLayout, 'the side panel shows what the phone shows');
       assert.equal(await page.locator('#h5-attention-close').getAttribute('aria-label'), 'Close', 'a close button on the side panel');
-      assert.equal(await page.evaluate(() => document.querySelector('.h5-attention-panel header').lastElementChild.id), 'h5-attention-close', 'the close button comes last');
+      assert.equal(await page.evaluate(() => document.querySelector('.h5-attention-panel .h5-layer-bar').lastElementChild.id), 'h5-attention-close', 'the close button comes last');
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'pc-1440-attention.png') });
       // The edit view is a normal dialog; Escape closes it first, then the panel.
       await row(page, 1).locator('.h5-attention-details').click();
@@ -1224,24 +1217,6 @@ const editLayout = page => page.evaluate(() => {
       assert.equal(await focused(), 'xterm-helper-textarea', 'the focus goes back to where it was when the panel opened (the terminal)');
       assert.equal(await resizes(), resizesBefore, 'no PTY resize when it closes');
       assert.deepEqual(await layout(), layoutBefore);
-      // A press on the terminal outside the sheet closes it and does nothing else: no event reaches the terminal, nothing is sent to it, and the
-      // focus goes back to the rail's Attention button that opened it, not to the terminal under the press.
-      await page.locator('#h5-nav-attention').click();
-      await panel.waitFor({ state: 'visible' });
-      await settledPanel();
-      assert.equal(await focused(), '', 'opening blurs the button (the focus is on nothing)');
-      let sent = await sentCount();
-      const term = layoutBefore.terminal;
-      await page.mouse.click(term[0] + term[2] / 3, term[1] + term[3] / 2);
-      await panel.waitFor({ state: 'hidden' });
-      await page.waitForTimeout(200);
-      assert.equal(await page.evaluate(() => window.termEvents), 0, 'the press did not reach the terminal');
-      assert.equal(await focused(), 'h5-nav-attention', 'the focus is back on the rail button, not on the terminal');
-      assert.equal(await sentCount(), sent, 'nothing was sent to the terminal');
-      assert.equal(await page.locator('.h5-attention-outside').count(), 0, 'the outside layer is gone after the press');
-      // The same press after it closed reaches the terminal again.
-      await page.mouse.click(term[0] + term[2] / 3, term[1] + term[3] / 2);
-      assert.ok(await page.evaluate(() => window.termEvents) > 0, 'a later press is the terminal\'s');
       // The close button closes it, and the focus goes back to More.
       await attention();
       await panel.waitFor({ state: 'visible' });
@@ -1252,13 +1227,14 @@ const editLayout = page => page.evaluate(() => {
       await page.locator('#h5-nav-attention').click();
       await panel.waitFor({ state: 'visible' });
       await settledPanel();
-      await page.locator('#h5-nav-attention').click({ force: true }); // the outside layer lies over the rail and takes the press
+      assert.equal(await page.locator('#h5-nav-attention').getAttribute('aria-current'), 'page');
+      await page.locator('#h5-nav-attention').click();
       await panel.waitFor({ state: 'hidden' });
       await page.waitForTimeout(300);
       assert.equal(await page.evaluate(() => window.H5UI.get().attention.open), false, 'one press closed it and did not open it again');
       assert.equal(await page.locator('#h5-nav-attention').getAttribute('aria-expanded'), 'false');
-      // One at a time: Docs takes the place of T-Attention; the sheet is a modal, so it is closed before the panel can open again. With the panel open
-      // a press on the Docs button would only close the panel, so it is pressed with the keyboard.
+      // One at a time: Docs takes the place of T-Attention; the sheet is a modal, so it is closed before the panel can open again. The panel lies over the
+      // Docs button, so with the panel open it is pressed with the keyboard.
       const docs = async () => {
         if (await page.locator('#h5-attention-sheet .h5-attention-panel').isVisible()) { await page.locator('#h5-design').focus(); await page.keyboard.press('Enter'); return; }
         await page.locator('#h5-design').click();
@@ -1292,13 +1268,8 @@ const editLayout = page => page.evaluate(() => {
       await page.locator('#h5-attention-close').focus();
       await page.keyboard.type('xy');
       assert.equal(await page.evaluate(() => window.sockets.at(-1).sent.filter(data => data === 'x' || data === 'y').length), sentBefore, 'no keys reach the terminal from the panel');
-      // A press on the translate field of the bottom row (outside, left of the panel) closes the panel and does not focus the field.
-      const field = await page.locator('#h5-translate-input').boundingBox();
-      assert.ok(field.x + 40 < 1440 - 8 - 480, 'the field starts left of the panel');
-      await page.mouse.click(field.x + 40, field.y + field.height / 2);
+      await page.locator('#h5-attention-close').click();
       await panel.waitFor({ state: 'hidden' });
-      await page.waitForTimeout(200);
-      assert.notEqual(await focused(), 'h5-translate-input', 'the press only closed the panel: the field under it did not get the focus');
       assert.ok(calls.length >= 2);
       assert.equal(await resizes(), resizesBefore, 'no PTY resize in all of this');
       // Settings › Plugin market on a computer: the same rows and pages.
@@ -1307,11 +1278,11 @@ const editLayout = page => page.evaluate(() => {
       assert.equal(await page.locator('#h5-plugins-installed .h5-catalog-row').count(), 4, 'the built-in plugins and the others (the features are apps now)');
       const attentionPage = await openNotifierSettings(page);
       assert.equal(await attentionPage.locator('#h5-plugins-notifiers .h5-plugin').count(), 2, 'the notifiers');
-      // On a computer the plugin's page is a dialog over the Settings page (not full screen), and the rows and Back work with the mouse.
+      // On a computer the plugin's page is the panel every app has, over the Settings page, and the rows and its close button work with the mouse.
       await attentionPage.locator('#h5-plugins-notifiers .h5-plugin-notifier[data-name="telegram"]').click();
       await page.locator('.h5-plugin-page[data-name="telegram"] #h5-plugin-config-telegram-callSeconds').waitFor();
       const pageBox = await pluginPage(page, 'telegram').locator('.h5-sheet-panel').boundingBox();
-      assert.ok(pageBox.width <= 600 && pageBox.x > 72, `a dialog, not the whole window: ${JSON.stringify(pageBox)}`);
+      assert.deepEqual(pageBox, { x: 72, y: 0, width: 1368, height: 900 }, 'the panel right of the rail');
       assert.deepEqual(await pluginsFit(page), []);
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'pc-1440-attention-plugin-detail.png') });
       await closePluginPage(page);
@@ -1357,28 +1328,25 @@ const editLayout = page => page.evaluate(() => {
       await page.keyboard.press('Escape');
       await edit.waitFor({ state: 'hidden' });
       assert.equal(await page.locator('#h5-session-name').textContent(), 'Terminal 1');
-      // Enter on a focused session row opens the session; the panel stays open and the marked row follows.
+      // Enter on a focused session row opens the session and closes the panel; opened again, that row is marked.
       const before = calls.filter(call => call.method === 'PATCH').length;
+      const reopen = async () => { await page.locator('#h5-nav-attention').click(); await panel.waitFor({ state: 'visible' }); };
       await row(page, 1).locator('.h5-attention-open').focus();
       await page.keyboard.press('Enter');
       await page.waitForFunction(() => document.getElementById('h5-session-name').textContent === 'Claude 1');
-      assert.ok(await panel.isVisible(), 'the panel stays open beside the session');
+      await panel.waitFor({ state: 'hidden' });
+      await reopen();
       await page.waitForFunction(() => document.querySelector('#h5-attention-sheet .h5-attention-row[data-id="1"][data-shown="true"]'));
       assert.deepEqual(await shown(), [1]);
       assert.equal(await page.locator('.h5-notice-action').count(), 0, 'no notice on a computer');
       assert.equal(calls.filter(call => call.method === 'PATCH').length, before, 'no PATCH');
-      // A click on the other session row opens Terminal 1 again; the mark moves back.
+      // A click on the other session row opens Terminal 1 again; the mark moves with it.
       await row(page, 2).locator('.h5-attention-title').click();
       await page.waitForFunction(() => document.getElementById('h5-session-name').textContent === 'Terminal 1');
+      await panel.waitFor({ state: 'hidden' });
+      await reopen();
       await page.waitForFunction(() => document.querySelector('#h5-attention-sheet .h5-attention-row[data-id="2"][data-shown="true"]'));
       assert.deepEqual(await shown(), [2]);
-      // The shown session changed elsewhere (the task list): the mark follows.
-      // (With the keyboard: a press on the task list would only close the panel.)
-      await page.locator('#h5-tasks .h5-terminal-row[data-session="t2"] .h5-terminal-main').focus();
-      await page.keyboard.press('Enter');
-      await page.waitForFunction(() => document.getElementById('h5-session-name').textContent === 'Claude 1');
-      await page.waitForFunction(() => document.querySelector('#h5-attention-sheet .h5-attention-row[data-id="1"][data-shown="true"]'));
-      assert.deepEqual(await shown(), [1]);
       // A row whose session is gone opens its details.
       await row(page, 9).locator('.h5-attention-open').click();
       await edit.waitFor({ state: 'visible' });

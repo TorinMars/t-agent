@@ -269,7 +269,7 @@ export function AskPanel({ open, onClose, phone, card, exercise, result, answer,
   if (!open) return null;
   return (
     <Box id="h5-learn-ask" data-surface="learn:ask" className="h5-learn-ask" data-layout="side" role="complementary" aria-labelledby="h5-learn-ask-title"
-      sx={{ ...paper, position: 'fixed', top: 0, right: 0, bottom: 0, width: ASK_WIDTH, zIndex: 1, bgcolor: 'background.default', backgroundImage: 'none', borderLeft: 1, borderColor: 'divider' }}>
+      sx={{ ...paper, position: 'fixed', top: 56, right: 0, bottom: 0, width: ASK_WIDTH, zIndex: 1, bgcolor: 'background.default', backgroundImage: 'none', borderLeft: 1, borderColor: 'divider' }}>
       {contents}
     </Box>
   );

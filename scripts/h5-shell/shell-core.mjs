@@ -7,6 +7,7 @@ import 'react-dom/client';
 import './App.jsx';
 import './store.mjs';
 import './back.mjs';
+import './panels.mjs';
 import './notices-model.mjs';
 import './attention-feed.mjs';
 import './attention-browser-requests.mjs';

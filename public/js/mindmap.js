@@ -55,11 +55,12 @@ const MindMap = (() => {
         disposed = true;
         if (view) view.destroy();
         view = null;
-        // The focus goes back only from the view or from nowhere: what the person, or the panel that closed it, focused meanwhile stays.
+        // The focus goes back only from the view or from nowhere: what the person, or the panel that closed it, focused meanwhile stays. Never to a button of
+        // the rail: the panel of a computer gives the focus back to the page (scripts/h5-shell/panels.mjs).
         const active = document.activeElement;
         const free = !active || active === document.body || container.contains(active);
         container.textContent = '';
-        if (free && opener && opener.focus && opener.isConnected) opener.focus();
+        if (free && opener && opener.focus && opener.isConnected && !(opener.closest && opener.closest('#h5-columns-nav'))) opener.focus();
       },
     };
   }

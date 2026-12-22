@@ -24,7 +24,7 @@ export function PanelPage({ wide, page, titleId, title, translate, onBack, bodyC
     return (
       <TopLayer
         id={`h5-page-${page.replace(/[^a-z0-9-]/g, '-')}`} surface="settings:page" open wide onClose={onBack} title={title} titleId={titleId} titleClass="h5-plugin-page-title" translate={translate}
-        closeClass="h5-plugin-page-back" zIndex={1} rootProps={{ className, 'data-page': page, 'data-name': page }} paperClassName="h5-sheet-panel"
+        closeClass="h5-plugin-page-back" zIndex={1} restoreFocus={!page.startsWith('app:') || Boolean(window.H5UI && window.H5UI.get().settingsOpen)} rootProps={{ className, 'data-page': page, 'data-name': page }} paperClassName="h5-sheet-panel"
       >
         {body}
       </TopLayer>

@@ -19,16 +19,17 @@ const ROOT = path.resolve(__dirname, '..');
 const PREFIX = 'ta-chat-check-';
 const WORD = 'pineapple';
 const STEPS = ['session', 'hooks', 'allow', 'deny', 'question', 'plan', 'queue', 'history', 'resume', 'compact', 'rename', 'close'];
-const USAGE = `Usage: claude-chat-real-check.js (--real --claude-home <absolute path> | --fake) [--model <name>] [--claude-bin <path>] [--only <step,...>] [--keep] [--json <file>]\nSteps: ${STEPS.join(', ')}`;
+const USAGE = `Usage: claude-chat-real-check.js (--real --claude-home <absolute path> | --fake) [--model <name>] [--claude-bin <path>] [--only <step,...>] [--keep] [--verbose] [--json <file>]\nSteps: ${STEPS.join(', ')}`;
 
 function readArgs(argv) {
-  const out = { real: false, fake: false, home: null, model: 'haiku', bin: null, only: null, keep: false, json: null };
+  const out = { real: false, fake: false, home: null, model: 'haiku', bin: null, only: null, keep: false, verbose: false, json: null };
   for (let i = 0; i < argv.length; i += 1) {
     const name = argv[i];
     const value = () => { const next = argv[++i]; if (next === undefined) throw new Error(`${name} needs a value`); return next; };
     if (name === '--real') out.real = true;
     else if (name === '--fake') out.fake = true;
     else if (name === '--keep') out.keep = true;
+    else if (name === '--verbose') out.verbose = true;
     else if (name === '--claude-home') out.home = value();
     else if (name === '--model') out.model = value();
     else if (name === '--claude-bin') out.bin = value();
@@ -86,14 +87,14 @@ async function main() {
   fs.writeFileSync(path.join(data, 'listeners', 'claude-hook.path'), `${path.join(ROOT, 'plugins', 'listeners', 'claude', 'hook.js')}\n`);
   // The `claude` program T-Agent itself would use for the person.
   const managed = path.join(os.homedir(), '.config', 't-agent', 'claude-cli', 'node_modules', '.bin', 'claude');
-  const bin = args.fake ? '' : args.bin || (fs.existsSync(managed) ? managed : '');
+  const bin = args.bin || (!args.fake && fs.existsSync(managed) ? managed : '');
 
   const homes = [...new Set([home, fs.realpathSync(home)])];
   const clean = text => {
     let out = String(text);
     for (const dir of homes) out = out.split(dir).join('<claude-home>');
     for (const dir of [fs.existsSync(temp) ? fs.realpathSync(temp) : temp, temp]) out = out.split(dir).join('<tmp>');
-    return out.split(os.homedir()).join('~').replace(/[A-Za-z0-9_\-+=]{40,}/g, '<x>').replace(/\s+/g, ' ').slice(0, 300);
+    return out.split(os.homedir()).join('~').replace(/[A-Za-z0-9_\-+=]{40,}/g, '<x>').replace(/\s+/g, ' ').slice(0, 1200);
   };
 
   const env = { ...process.env };
@@ -101,6 +102,7 @@ async function main() {
   const serverVariables = serverEnv({
     CLAUDE_CONFIG_DIR: home, HOST: '127.0.0.1', PORT: '0', NODE_ENV: 'test', ACCESS_MODE: 'local', SESSION_SECRET: crypto.randomBytes(32).toString('hex'),
     T_AGENT_DATA_DIR: data, T_AGENT_DB_PATH: path.join(data, 'db.sqlite'), TASKS_BASE_DIR: path.join(temp, 'tasks'), SINGLE_USER_ID: 'local', AUTH_USERS: '',
+    TA_CHAT_CHECK_FAKE_FAIL: args.fake && process.env.CHAT_CHECK_FAKE_FAIL === '1' ? '1' : '0',
     UPDATE_CHECK_ENABLED: 'false', SETTINGS_SYNC_ENABLED: 'false', TA_WIDGET_DISABLED: '1', TA_MAC_APP_AUTOBUILD: '0',
     TA_CLAUDE_HOME_UNTOUCHED: '1', TA_CHAT_CHECK: '1', TA_CHAT_CHECK_FAKE: args.fake ? '1' : '0', TA_CHAT_CHECK_BIN: bin,
   }, env);
@@ -115,6 +117,7 @@ async function main() {
   let terminal = null;
   let stream = null;
   let lastSeq = 0;
+  let watchFrom = 0; // the events of the running step: an error state among them ends its waits
   let autoAnswer = true; // requests a step does not expect are refused, so a turn never waits for good
   const expected = new Set();
   const limit = args.fake ? 20_000 : 180_000;
@@ -159,6 +162,8 @@ async function main() {
       const value = await check();
       if (value) return value;
       if (server.exitCode !== null) throw new Error('the server ended');
+      const broken = events.slice(watchFrom).some(event => event.type === 'state' && event.state === 'error');
+      if (broken) throw new Error('the session went to the error state');
       if (Date.now() > end) throw new Error(`no ${what} in time`);
       await sleep(100);
     }
@@ -189,6 +194,37 @@ async function main() {
   }
 
   const since = mark => events.slice(mark);
+  const initOf = () => events.find(event => event.type === 'sdk' && event.message.type === 'system' && event.message.subtype === 'init')?.message
+    || events.find(event => event.type === 'info' && event.info?.claude_code_version)?.info;
+  // What the server says about the session and the chat when a step fails.
+  async function cause() {
+    const parts = [];
+    try {
+      const now = terminal ? await snapshot() : null;
+      if (now) parts.push(`state ${now.state}${now.error ? ` ${now.error.code}${now.error.detail ? `: ${now.error.detail}` : ''}` : ''}`);
+    } catch { /* the server cannot be asked */ }
+    const line = output.split('\n').filter(text => text.includes('[claude-chat]')).pop();
+    if (line) parts.push(`server: ${line.trim()}`);
+    return parts.join('; ');
+  }
+  // The kinds of the events of a step, in order, with how often in a row: types and subtypes only.
+  function kinds(mark) {
+    const list = [];
+    for (const event of since(mark)) {
+      const kind = event.type === 'sdk' ? `sdk:${[event.message.type, event.message.subtype].filter(Boolean).join('/')}`
+        : event.type === 'state' ? `state:${event.state}` : event.type === 'request' ? `request:${event.request.kind}` : event.type;
+      if (list.at(-1)?.[0] === kind) list.at(-1)[1] += 1; else list.push([kind, 1]);
+    }
+    return list.map(([kind, count]) => (count > 1 ? `${kind} x${count}` : kind)).join(', ');
+  }
+  let headed = false;
+  function header() {
+    if (headed) return;
+    headed = true;
+    const version = initOf()?.claude_code_version;
+    const program = messages.find(message => message.type === 'start')?.executable;
+    console.log(`Claude chat check (${args.fake ? 'fake' : 'real'}, model ${args.model}, Claude Code ${version ? clean(version) : 'not reported'}, program ${program ? clean(program) : "the SDK's own"})`);
+  }
   const sdkMessages = mark => since(mark).filter(event => event.type === 'sdk').map(event => event.message);
   const textOf = mark => sdkMessages(mark).filter(message => message.type === 'assistant' && !message.parent_tool_use_id)
     .flatMap(message => message.message.content).filter(block => block.type === 'text').map(block => block.text).join('\n');
@@ -432,21 +468,37 @@ async function main() {
     const port = await until(() => /Server running at http:\/\/localhost:(\d+)/.exec(output)?.[1], 'server start', 30_000);
     base = `http://127.0.0.1:${port}`;
     task = (await call('POST', '/api/tasks', { title: 'Claude chat check', work_dir: work })).id;
-    console.log(`Claude chat check (${args.fake ? 'fake' : 'real'}, model ${args.model}${bin ? `, program ${clean(bin)}` : ''})`);
+    let neverStarted = false;
     for (const [index, step] of STEPS.entries()) {
       if (args.only && !args.only.includes(step)) continue;
       let status = 'PASS';
       let note = '';
-      try { note = await ACTIONS[step](); } catch (error) {
-        status = error instanceof NotSeen ? 'NOT SEEN' : 'FAIL';
-        note = error.message;
+      const mark = events.length;
+      watchFrom = mark;
+      if (neverStarted) {
+        status = 'SKIPPED';
+        note = 'the session did not start';
+      } else {
+        try { note = await ACTIONS[step](); } catch (error) {
+          status = error instanceof NotSeen ? 'NOT SEEN' : 'FAIL';
+          note = error.message;
+          const why = status === 'FAIL' ? await cause() : '';
+          if (why) note = `${note} [${why}]`;
+          // No `init` yet: Claude never ran, and the later steps would only time out.
+          neverStarted = status === 'FAIL' && !initOf();
+        }
       }
+      watchFrom = events.length;
       note = clean(note);
+      header();
       results.push({ step: index + 1, name: step, status, note });
-      console.log(`${status} ${index + 1} ${step}${note ? `: ${note}` : ''}`);
+      console.log(status === 'SKIPPED' ? `SKIPPED ${index + 1} ${step} (${note})` : `${status} ${index + 1} ${step}${note ? `: ${note}` : ''}`);
+      if (args.verbose && status !== 'SKIPPED') console.log(`  events: ${kinds(mark) || 'none'}`);
+      if (neverStarted) continue;
       // A step that left a turn or a request open must not fail the ones after it.
       expected.clear();
       if (status !== 'PASS' && terminal) {
+        watchFrom = events.length;
         await call('POST', `${chat()}/interrupt`).catch(() => {});
         await until(async () => ['idle', 'none', 'stopped', 'error'].includes((await snapshot()).state), 'quiet session', 15_000).catch(() => {});
       }
@@ -458,7 +510,7 @@ async function main() {
     await cleanup();
   }
   const count = status => results.filter(result => result.status === status).length;
-  console.log(`Summary: ${count('PASS')} passed, ${count('FAIL')} failed, ${count('NOT SEEN')} not seen`);
+  console.log(`Summary: ${count('PASS')} passed, ${count('FAIL')} failed, ${count('NOT SEEN')} not seen${count('SKIPPED') ? `, ${count('SKIPPED')} skipped` : ''}`);
   if (args.json) fs.writeFileSync(path.resolve(args.json), `${JSON.stringify({ mode: args.fake ? 'fake' : 'real', model: args.model, results }, null, 2)}\n`);
   process.exit(count('FAIL') ? 1 : 0);
 }

@@ -18,7 +18,13 @@ const fs = require('fs');
 const { createChatActivity } = require('../lib/chat-activity');
 const { createEventLog } = require('../lib/chat-event-log');
 const { historyPage } = require('../lib/claude-transcript');
-const { loadSdk: defaultLoadSdk, classifyUsageError, USAGE_SIGNED_OUT } = require('../lib/claude-sdk');
+const claudeSdk = require('../lib/claude-sdk');
+
+const { classifyUsageError, USAGE_SIGNED_OUT } = claudeSdk;
+// The first Claude Code that takes these over stdin instead of its command line.
+const SETTINGS_STDIN_VERSION = '2.1.327';
+const MCP_STDIN_VERSION = '2.1.326';
+const olderThan = (version, than) => Boolean(version) && version.localeCompare(than, 'en', { numeric: true }) < 0;
 
 const IDLE_MS = 15 * 60 * 1000;
 const DELTA_MS = 50;
@@ -114,7 +120,7 @@ function readMessage(body) {
 }
 
 function createClaudeChatHost({
-  adapter, loadSdk = defaultLoadSdk, now = Date.now, timers = { setTimeout, clearTimeout }, maxLive = () => MAX_LIVE, idleMs = IDLE_MS, deltaMs = DELTA_MS,
+  adapter, loadSdk = () => claudeSdk.loadSdk(), programVersion = claudeSdk.programVersion, now = Date.now, timers = { setTimeout, clearTimeout }, maxLive = () => MAX_LIVE, idleMs = IDLE_MS, deltaMs = DELTA_MS,
   logLimits = {}, spawn = childProcess.spawn, log = console,
 }) {
   const entries = new Map(); // "task:terminal" -> entry
@@ -341,14 +347,15 @@ function createClaudeChatHost({
       : { code: 'CHAT_START_FAILED', message: START_FAILED_MESSAGE, ...(detail ? { detail } : {}) });
   }
 
-  function optionsOf(entry, launch, gen) {
+  function optionsOf(entry, launch, gen, version) {
     return {
       cwd: launch.cwd,
       env: { ...launch.env, CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: '1' },
       ...(launch.executable ? { pathToClaudeCodeExecutable: launch.executable } : {}),
       systemPrompt: { type: 'preset', preset: 'claude_code' },
-      ...(launch.settings ? { settings: launch.settings } : {}),
-      ...(launch.mcpServers ? { mcpServers: launch.mcpServers } : {}),
+      // Over stdin, so that neither is on a command line that others on the machine can read; only an older program gets them as flags.
+      ...(launch.settings ? { settings: launch.settings, settingsDelivery: olderThan(version, SETTINGS_STDIN_VERSION) ? 'argv' : 'initialize' } : {}),
+      ...(launch.mcpServers ? { mcpServers: launch.mcpServers, mcpServersDelivery: olderThan(version, MCP_STDIN_VERSION) ? 'argv' : 'initialize' } : {}),
       includePartialMessages: true,
       forwardSubagentText: true,
       thinking: { type: 'adaptive', display: 'summarized' },
@@ -375,8 +382,10 @@ function createClaudeChatHost({
     const input = createInput();
     try {
       const sdk = await loadSdk();
+      // Without a program of this machine the SDK starts the one it ships with, which is new enough.
+      const version = launch.executable && (launch.settings || launch.mcpServers) ? await programVersion(launch.executable, launch.runAs) : '';
       if (entry.gen !== gen) return;
-      query = sdk.query({ prompt: input, options: optionsOf(entry, launch, gen) });
+      query = sdk.query({ prompt: input, options: optionsOf(entry, launch, gen, version) });
     } catch (error) {
       if (entry.gen === gen) startFailed(entry, error);
       return;

@@ -19,10 +19,11 @@ if (process.env.TA_CHAT_CHECK === '1' && process.send) {
       tell({ type: 'start', terminal: terminalId, resume: launch.resume, executable: executable || '' });
       return { ...launch, executable };
     };
+    // Only the SDK module is another one: the host, its adapter and its defaults are those of the server.
     if (process.env.TA_CHAT_CHECK_FAKE === '1') {
-      const { createClaudeChatHost } = require('../services/claude-chat');
       const { createFakePerson } = require('../test-support/fake-claude-person');
-      terminal.setChatHost(createClaudeChatHost({ adapter: terminal.chatAdapter, loadSdk: createFakePerson().loadSdk }));
+      const person = createFakePerson();
+      require('../lib/claude-sdk').loadSdk = process.env.TA_CHAT_CHECK_FAKE_FAIL === '1' ? async () => { throw new TypeError('loadSdk is not a function'); } : person.loadSdk;
     }
     let watched = null;
     terminal.onActivityChanged(() => {

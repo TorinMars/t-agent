@@ -5251,6 +5251,41 @@ I18n.add({
   "More bookmarks": "更多书签",
   "Undo delete": "撤销删除",
 });
+// The note panel of Mind maps (scripts/mindmap/note-panel.js).
+I18n.add({
+  "Select a topic to see its note": "选择一个主题即可查看它的备注",
+  "Resize the note panel": "调整备注面板宽度",
+  "Back to the side panel": "回到侧边面板",
+  "Formatting": "格式",
+  "Bold": "粗体",
+  "Italic": "斜体",
+  "Strikethrough": "删除线",
+  "Inline code": "行内代码",
+  "Heading 1": "一级标题",
+  "Heading 2": "二级标题",
+  "Heading 3": "三级标题",
+  "Bulleted list": "无序列表",
+  "Numbered list": "有序列表",
+  "Quote": "引用",
+  "Code block": "代码块",
+  "Rule": "分隔线",
+  "Column 1": "列 1",
+  "Column 2": "列 2",
+  "Copy code": "复制代码",
+  "The code could not be copied": "代码无法复制",
+  "Diagram": "图表",
+  "This diagram could not be drawn": "这个图表无法绘制",
+  "This diagram is too large to draw": "这个图表太大，无法绘制",
+  "This diagram asks for something outside the note, so it is not drawn": "这个图表要读取备注以外的内容，因此不绘制",
+  "A note can hold at most 20,000 characters": "备注最多 20,000 个字符",
+  "The topic of this note is gone. Copy your text before you close the panel.": "这条备注的主题已不存在。关闭面板前请先复制你的文字。",
+  "The map was reloaded. Your text is still in the box and is not saved yet.": "导图已重新载入。你的文字还在输入框里，尚未保存。",
+  "In a note: bold, italic, code": "备注中：粗体、斜体、代码",
+  "In a note: strikethrough": "备注中：删除线",
+  "In a note: link": "备注中：链接",
+  "In a note: indent or outdent": "备注中：增加或减少缩进",
+  "In a note: end the block": "备注中：结束编辑当前块",
+});
 
 // T-Agent Browser: its menu bar, the toolbar, the Settings and New Tab pages (apps/browser).
 I18n.add({

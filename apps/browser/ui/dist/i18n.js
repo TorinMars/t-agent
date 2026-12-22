@@ -5798,6 +5798,7 @@ I18n.add({
   "Heading 2": "\u4e8c\u7ea7\u6807\u9898",
   "Heading 3": "\u4e09\u7ea7\u6807\u9898",
   "Bulleted list": "\u65e0\u5e8f\u5217\u8868",
+  "New block": "\u65b0\u5efa\u5757",
   "Numbered list": "\u6709\u5e8f\u5217\u8868",
   "Quote": "\u5f15\u7528",
   "Code block": "\u4ee3\u7801\u5757",

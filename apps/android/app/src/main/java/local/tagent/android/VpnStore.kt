@@ -1,6 +1,7 @@
 package local.tagent.android
 
 import android.content.Context
+import local.tagent.android.core.Subscriptions
 import local.tagent.android.core.VpnApps
 import local.tagent.android.core.VpnRestore
 import java.io.File
@@ -37,6 +38,22 @@ class VpnStore(context: Context) {
         if (etag == null) prefs.remove(ETAG) else prefs.putString(ETAG, etag)
         fetchedMs = System.currentTimeMillis()
     }
+
+    /** Which subscription the saved profile is of (the engine says with the profile), and which one the core's folder and choices were last made for. */
+    var profileSubscription: String
+        get() = prefs.getString(PROFILE_SUBSCRIPTION) ?: Subscriptions.DEFAULT_ID
+        set(value) = prefs.putString(PROFILE_SUBSCRIPTION, value)
+    var coreSubscription: String
+        get() = prefs.getString(CORE_SUBSCRIPTION) ?: Subscriptions.DEFAULT_ID
+        set(value) = prefs.putString(CORE_SUBSCRIPTION, value)
+
+    /**
+     * The proxy the person had in each select group, per subscription, so that a subscription gets its own choices back ([Subscriptions.picksAfterSwitch]). Per
+     * phone, like the choices in the core's cache: they are the state of the core running here.
+     */
+    var subscriptionPicks: Map<String, Map<String, String>>
+        get() = Subscriptions.decodePicks(prefs.getString(SUBSCRIPTION_PICKS))
+        set(value) = prefs.putString(SUBSCRIPTION_PICKS, Subscriptions.encodePicks(value))
 
     var fetchedMs: Long?
         get() = prefs.getString(FETCHED)?.toLongOrNull()
@@ -121,6 +138,9 @@ class VpnStore(context: Context) {
 
     private companion object {
         const val ETAG = "profile_etag"
+        const val PROFILE_SUBSCRIPTION = "profile_subscription"
+        const val CORE_SUBSCRIPTION = "core_subscription"
+        const val SUBSCRIPTION_PICKS = "subscription_picks"
         const val FETCHED = "profile_fetched_ms"
         const val MODE = "mode"
         const val APPS = "apps"

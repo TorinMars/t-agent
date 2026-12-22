@@ -31,6 +31,7 @@ import local.tagent.android.core.Json
 import local.tagent.android.core.MihomoApi
 import local.tagent.android.core.SelfRoute
 import local.tagent.android.core.Subscription
+import local.tagent.android.core.Subscriptions
 import local.tagent.android.core.VpnApply
 import local.tagent.android.core.VpnApps
 import local.tagent.android.core.VpnConfig
@@ -39,8 +40,8 @@ import java.io.RandomAccessFile
 import java.net.HttpURLConnection
 
 /**
- * App settings › VPN ("The VPN screen" in docs/design/android-vpn.md): the switch and its state, the mode (Rule, Global, Direct), the subscription (its link, masked
- * until Show, edited here and nowhere else; the engine's state of it; Update every; Remove; the profile address for other Clash apps), the profile and its update,
+ * App settings › VPN ("The VPN screen" in docs/design/android-vpn.md): the switch and its state, the mode (Rule, Global, Direct), the subscriptions (
+ * the list of subscriptions with the one in use, each added, edited, updated and deleted here; the profile address for other Clash apps), the profile and its update,
  * the apps the VPN carries, then, while it is on, the traffic, the proxy groups (choose a proxy, test the delays) and the core's log, and the open source notices.
  * The subscription, the profile and the apps come from the engine ([VpnSync]); the state comes from [VpnRuntime]; the running core is asked through [VpnController].
  * The subscription's address is never logged and never kept on the phone: it lives in this screen's memory while the screen is open.
@@ -54,7 +55,6 @@ class VpnActivity : AppCompatActivity() {
         const val EXTRA_START = "local.tagent.android.vpn.START_NOW"
         /** The lines of the log shown on the screen itself; View log shows the last 200. */
         private const val LOG_LINES_SHORT = 6
-        private const val STATE_REVEALED = "subscription_revealed"
         /** How many of the engine's recorded changes of the profile the screen lists. */
         private const val SHOWN_CHANGES = 5
     }
@@ -75,9 +75,13 @@ class VpnActivity : AppCompatActivity() {
     private var subscription: Subscription.View? = null
     private var subscriptionError: String? = null
     private var subscriptionBox: LinearLayout? = null
-    /** The link shown in full (Show); kept over a rotation, never the address itself. */
-    private var revealed = false
+    /** The row of the list whose call runs. */
+    private var busyRow: String? = null
+    /** Making or removing the profile address runs. */
     private var subscriptionBusy = false
+    /** A profile fetch was asked while one ran: one more follows, then what waits for it. */
+    private var updateAgain = false
+    private val afterUpdate = ArrayList<() -> Unit>()
 
     // The main engine's twin core ("The VPN screen" in docs/design/vpn-engine-core.md): its status as the engine answered; null while unknown, or when the
     // engine has no such route (an older engine: the section is left out and the phone does everything itself).
@@ -123,16 +127,10 @@ class VpnActivity : AppCompatActivity() {
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             WindowInsetsCompat.CONSUMED
         }
-        revealed = savedInstanceState?.getBoolean(STATE_REVEALED) ?: false
         build()
         if (intent.getBooleanExtra(EXTRA_START, false) && !VpnRuntime.running) turnOn()
         syncWithEngine()
         loadSubscription()
-    }
-
-    override fun onSaveInstanceState(outState: Bundle) {
-        super.onSaveInstanceState(outState)
-        outState.putBoolean(STATE_REVEALED, revealed)
     }
 
     override fun onStart() {
@@ -512,9 +510,9 @@ class VpnActivity : AppCompatActivity() {
         if (view == null) {
             val error = subscriptionError
             if (error == null) {
-                row(getString(R.string.vpn_subscription), getString(R.string.vpn_subscription_loading), box).progress.visibility = View.VISIBLE
+                row(getString(R.string.vpn_section_subscription), getString(R.string.vpn_subscription_loading), box).progress.visibility = View.VISIBLE
             } else {
-                val failed = row(getString(R.string.vpn_subscription), getString(R.string.vpn_subscription_failed, error), box) { loadSubscription() }
+                val failed = row(getString(R.string.vpn_section_subscription), getString(R.string.vpn_subscription_failed, error), box) { loadSubscription() }
                 failed.subtitle.setTextColor(getColor(R.color.error))
                 failed.action.visibility = View.VISIBLE
                 failed.action.setText(R.string.offline_try_again)
@@ -522,36 +520,137 @@ class VpnActivity : AppCompatActivity() {
             }
             return
         }
-        // The link: masked (scheme, host and the last characters) until Show; a tap on the row edits it.
-        val link = row(getString(R.string.vpn_subscription), if (!view.hasSubscription) getString(R.string.vpn_subscription_none) else if (revealed) view.url else Subscription.mask(view.url), box) {
-            editSubscription()
+        val screen = Subscriptions.screen(view)
+        if (screen.missing) {
+            val line = TextView(this)
+            line.setText(R.string.vpn_sub_missing)
+            line.setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Caption)
+            line.setTextColor(getColor(R.color.error))
+            line.setPadding(dp(16), dp(8), dp(16), 0)
+            box.addView(line)
         }
-        if (view.hasSubscription) {
-            link.subtitle.setTextIsSelectable(revealed)
-            link.action.visibility = View.VISIBLE
-            link.action.setText(if (revealed) R.string.vpn_subscription_hide else R.string.vpn_subscription_show)
-            link.action.contentDescription = getString(if (revealed) R.string.vpn_subscription_hide_named else R.string.vpn_subscription_show_named)
-            link.action.setOnClickListener {
-                revealed = !revealed
-                buildSubscription()
-            }
-        }
-        if (subscriptionBusy) link.progress.visibility = View.VISIBLE
-        if (!view.hasSubscription) return
-        val fetched = view.updatedAtMs?.let { DateUtils.getRelativeTimeSpanString(it, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString() }
-        val engineLine = if (fetched == null) getString(R.string.vpn_subscription_engine_never) else getString(R.string.vpn_subscription_engine_value, view.proxies, view.groups, fetched)
-        val engine = row(getString(R.string.vpn_subscription_engine), engineLine + (view.error?.let { "\n" + getString(R.string.vpn_subscription_engine_error, it) } ?: ""), box)
-        if (view.error != null) engine.subtitle.setTextColor(getColor(R.color.error))
-        row(getString(R.string.vpn_subscription_changes), changesText(view.changes), box)
-        row(getString(R.string.vpn_subscription_hours), hoursText(view.updateHours), box) { chooseHours(view.updateHours) }
+        for (row in screen.rows) subscriptionRow(box, row, screen.missing)
+        if (screen.canAdd) row(getString(R.string.vpn_sub_add), null, box) { addSubscription() }
+        // What follows belongs to the one in use.
+        if (screen.rows.none { it.inUse && it.state != Subscriptions.State.NoAddress }) return
+        row(getString(R.string.vpn_subscription_changes), changesText(screen.changes), box)
         val made = view.tokenCreatedMs?.let { getString(R.string.vpn_profile_address_made, DateUtils.formatDateTime(this, it, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH)) }
         val address = row(getString(R.string.vpn_profile_address), listOfNotNull(made, getString(R.string.vpn_profile_address_detail)).joinToString("\n"), box) { makeToken() }
         address.action.visibility = View.VISIBLE
         address.action.setText(if (view.tokenMade) R.string.vpn_profile_address_make_new else R.string.vpn_profile_address_make)
         address.action.setOnClickListener { makeToken() }
         if (view.tokenMade) row(getString(R.string.vpn_profile_address_remove), null, box) { removeToken() }
-        val remove = row(getString(R.string.vpn_subscription_remove), null, box) { confirmRemoveSubscription() }
-        remove.title.setTextColor(getColor(R.color.error))
+    }
+
+    private fun nameOf(row: Subscriptions.Row) = row.name ?: getString(R.string.vpn_sub_default)
+
+    private fun subscriptionRow(box: LinearLayout, row: Subscriptions.Row, missing: Boolean) {
+        val view = LayoutInflater.from(this).inflate(R.layout.item_vpn_subscription, box, false)
+        val radio = view.findViewById<com.google.android.material.radiobutton.MaterialRadioButton>(R.id.sub_radio)
+        radio.isChecked = row.inUse
+        radio.isEnabled = row.canChoose
+        view.findViewById<TextView>(R.id.sub_name).text = nameOf(row)
+        val state = row.state
+        val stateText = when (state) {
+            Subscriptions.State.NoAddress -> getString(R.string.vpn_sub_none)
+            Subscriptions.State.NeverFetched -> getString(R.string.vpn_subscription_engine_never)
+            is Subscriptions.State.Failed -> getString(R.string.vpn_subscription_engine_error, state.message)
+            is Subscriptions.State.Fetched -> getString(R.string.vpn_sub_fetched, state.proxies, DateUtils.getRelativeTimeSpanString(state.atMs, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString())
+        }
+        val detail = view.findViewById<TextView>(R.id.sub_detail)
+        detail.text = listOf(row.hint, stateText).filter { it.isNotEmpty() }.joinToString(" · ")
+        if (state is Subscriptions.State.Failed) detail.setTextColor(getColor(R.color.error))
+        ViewCompat.setStateDescription(view, if (row.inUse) getString(R.string.vpn_sub_in_use) else null)
+        view.findViewById<View>(R.id.sub_progress).visibility = if (busyRow == row.id) View.VISIBLE else View.GONE
+        view.setOnClickListener {
+            if (busyRow != null) return@setOnClickListener
+            if (row.state == Subscriptions.State.NoAddress || !row.canChoose) editSubscription(row) else if (Subscriptions.choosable(row, missing)) choose(row.id)
+        }
+        val more = view.findViewById<android.widget.ImageButton>(R.id.sub_more)
+        more.contentDescription = getString(R.string.vpn_sub_more, nameOf(row))
+        more.tooltipText = more.contentDescription
+        more.setOnClickListener {
+            if (busyRow != null) return@setOnClickListener
+            val menu = androidx.appcompat.widget.PopupMenu(this, more)
+            for (action in row.actions) {
+                val title = when (action) {
+                    Subscriptions.Action.EDIT -> R.string.vpn_sub_edit
+                    Subscriptions.Action.UPDATE -> R.string.vpn_sub_update_now
+                    Subscriptions.Action.DELETE -> if (row.id == Subscriptions.DEFAULT_ID) R.string.vpn_subscription_remove else R.string.vpn_sub_delete
+                }
+                menu.menu.add(0, action.ordinal, action.ordinal, title)
+            }
+            menu.setOnMenuItemClickListener { item ->
+                when (Subscriptions.Action.values()[item.itemId]) {
+                    Subscriptions.Action.EDIT -> editSubscription(row)
+                    Subscriptions.Action.UPDATE -> updateSubscriptionNow(row)
+                    Subscriptions.Action.DELETE -> confirmDelete(row)
+                }
+                true
+            }
+            menu.show()
+        }
+        box.addView(view)
+    }
+
+    /** One call that changes the list: the row shows progress; the engine's answer is the new list, a refusal is said; [then] runs after a success. */
+    private fun listCall(rowId: String, method: String, url: String, body: String?, then: () -> Unit) {
+        val address = base ?: return
+        if (busyRow != null) return
+        busyRow = rowId
+        buildSubscription()
+        VpnSync.config(this, address, method, url, body) { answer ->
+            if (isFinishing || isDestroyed) return@config
+            busyRow = null
+            val saved = answer?.takeIf { it.status == 200 }?.let { Subscription.parseView(it.body) }
+            if (saved != null) {
+                subscription = saved
+                then()
+            } else {
+                Toast.makeText(this, answerText(answer), Toast.LENGTH_LONG).show()
+            }
+            buildSubscription()
+        }
+    }
+
+    /** The one in use: the engine is told, then the phone takes the new profile the way it takes any new one (the row shows progress until then). */
+    private fun choose(id: String) {
+        val address = base ?: return
+        listCall(id, "POST", Subscriptions.useUrl(address), Subscriptions.useBody(id)) {
+            busyRow = id
+            update(refresh = false) {
+                busyRow = null
+                buildSubscription()
+            }
+        }
+    }
+
+    private fun updateSubscriptionNow(row: Subscriptions.Row) {
+        val address = base ?: return
+        val url = if (row.id == Subscriptions.DEFAULT_ID) Subscription.refreshUrl(address) else Subscriptions.refreshUrl(address, row.id)
+        listCall(row.id, "POST", url, null) { if (row.inUse) update(refresh = false) }
+    }
+
+    private fun confirmDelete(row: Subscriptions.Row) {
+        val address = base ?: return
+        val removal = Subscriptions.removal(row)
+        val title = if (removal == Subscriptions.Removal.DEFAULT_ADDRESS) R.string.vpn_subscription_remove_title else R.string.vpn_sub_delete_title
+        val message = when (removal) {
+            Subscriptions.Removal.DEFAULT_ADDRESS -> getString(R.string.vpn_subscription_remove_message)
+            Subscriptions.Removal.IN_USE -> getString(R.string.vpn_sub_delete_in_use, nameOf(row))
+            Subscriptions.Removal.OTHER -> getString(R.string.vpn_sub_delete_message, nameOf(row))
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(title)
+            .setMessage(message)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(if (removal == Subscriptions.Removal.DEFAULT_ADDRESS) R.string.vpn_subscription_remove_confirm else R.string.vpn_sub_delete) { _, _ ->
+                if (removal == Subscriptions.Removal.DEFAULT_ADDRESS) listCall(row.id, "PUT", Subscription.configUrl(address), Subscription.saveBody("", null)) {}
+                else listCall(row.id, "DELETE", Subscriptions.entryUrl(address, row.id), null) { if (row.inUse) update(refresh = false) }
+            }
+            .show()
+            .getButton(android.content.DialogInterface.BUTTON_POSITIVE)
+            .setTextColor(getColor(R.color.error))
     }
 
     /** The newest changes of the engine's copy of the profile, one line each (counts only: the engine keeps no name, server or key). */
@@ -620,76 +719,78 @@ class VpnActivity : AppCompatActivity() {
         },
     )
 
-    /** Edits the link: the field echoes the saved address; the phone checks it like the engine does, then the engine's own refusal is shown under the field. */
-    private fun editSubscription() {
+    private fun nameProblemText(problem: Subscriptions.NameProblem) = getString(
+        when (problem) {
+            Subscriptions.NameProblem.EMPTY -> R.string.vpn_sub_name_empty
+            Subscriptions.NameProblem.TOO_LONG -> R.string.vpn_sub_name_long
+            Subscriptions.NameProblem.INVALID -> R.string.vpn_sub_name_bad
+        },
+    )
+
+    private fun addSubscription() {
+        val address = base ?: return
+        form(R.string.vpn_sub_new_title, withName = true, name = "", url = "", hours = Subscription.DEFAULT_HOURS, takes = false) { result ->
+            Call("POST", Subscriptions.listUrl(address), Subscriptions.addBody(result.name.orEmpty(), result.url.orEmpty(), result.hours))
+        }
+    }
+
+    /** Edits one: the form echoes the saved address (the default's is in the view; an added one's is asked for). */
+    private fun editSubscription(row: Subscriptions.Row) {
         val address = base ?: return
         val view = subscription ?: return
-        TextDialog.show(
-            this, R.string.vpn_subscription_edit, R.string.vpn_subscription_field, view.url, R.string.vpn_subscription_save,
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
-            helper = getString(R.string.vpn_subscription_helper),
-            check = { text -> (Subscription.check(text) as? Subscription.Check.Bad)?.let { problemText(it.problem) } },
-        ) { text, finish ->
-            val url = (Subscription.check(text) as Subscription.Check.Ok).url
-            VpnSync.config(this, address, "PUT", Subscription.configUrl(address), Subscription.saveBody(url, null)) { answer ->
+        val entry = view.list?.entries?.firstOrNull { it.id == row.id }
+        val hours = entry?.updateHours ?: view.updateHours
+        if (row.id == Subscriptions.DEFAULT_ID) {
+            // The default is saved through the single-subscription route, which every engine has.
+            form(R.string.vpn_sub_edit_title, withName = false, name = "", url = view.url, hours = hours, takes = row.inUse) { result ->
+                if (result.url == null && result.hours == null) null else Call("PUT", Subscription.configUrl(address), Subscription.saveBody(result.url, result.hours))
+            }
+            return
+        }
+        if (busyRow != null) return
+        busyRow = row.id
+        buildSubscription()
+        VpnSync.config(this, address, "GET", Subscriptions.entryUrl(address, row.id), null) { answer ->
+            if (isFinishing || isDestroyed) return@config
+            busyRow = null
+            buildSubscription()
+            val url = answer?.takeIf { it.status == 200 }?.let { Subscriptions.urlOf(it.body) }
+            if (url == null) {
+                Toast.makeText(this, answerText(answer), Toast.LENGTH_LONG).show()
+                return@config
+            }
+            form(R.string.vpn_sub_edit_title, withName = true, name = row.name.orEmpty(), url = url, hours = hours, takes = row.inUse) { result ->
+                if (result.name == null && result.url == null && result.hours == null) null else Call("POST", Subscriptions.entryUrl(address, row.id), Subscriptions.editBody(result.name, result.url, result.hours))
+            }
+        }
+    }
+
+    private class Call(val method: String, val url: String, val body: String)
+
+    /** The form; [request] gives the call for what was saved (null: nothing changed). [takes]: the phone takes the profile again after it (the one in use). */
+    private fun form(title: Int, withName: Boolean, name: String, url: String, hours: Int, takes: Boolean, request: (SubscriptionDialog.Result) -> Call?) {
+        val address = base ?: return
+        SubscriptionDialog.show(this, title, withName, name, url, hours, { hoursText(it) }, { nameProblemText(it) }, { problemText(it) }) { result, finish ->
+            val call = request(result)
+            if (call == null) {
+                finish(null, false)
+                return@show
+            }
+            VpnSync.config(this, address, call.method, call.url, call.body) { answer ->
                 if (isFinishing || isDestroyed) return@config
                 val saved = answer?.takeIf { it.status == 200 }?.let { Subscription.parseView(it.body) }
                 if (saved == null) {
-                    finish(answerText(answer))
+                    finish(answerText(answer), answer?.let { Subscriptions.aboutName(it.body) } == true)
                     return@config
                 }
-                finish(null)
+                finish(null, false)
                 subscription = saved
                 buildSubscription()
                 Toast.makeText(this, R.string.vpn_subscription_saved, Toast.LENGTH_SHORT).show()
-                // The engine fetched the new subscription: the phone takes the new profile.
-                update(refresh = false)
+                // The engine fetched the new address: the phone takes the new profile.
+                if (takes) update(refresh = false)
             }
         }
-    }
-
-    private fun chooseHours(current: Int) {
-        val labels = Subscription.HOURS.map { hoursText(it) }.toTypedArray()
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.vpn_subscription_hours)
-            .setSingleChoiceItems(labels, Subscription.HOURS.indexOf(current)) { shown, which ->
-                shown.dismiss()
-                val hours = Subscription.HOURS[which]
-                if (hours != current) saveSubscription(Subscription.saveBody(null, hours))
-            }
-            .setNegativeButton(R.string.cancel, null)
-            .show()
-    }
-
-    /** A change that needs no form (the interval, Remove): busy while it runs; the engine's answer is the new state, a refusal is said. */
-    private fun saveSubscription(body: String, then: (() -> Unit)? = null) {
-        val address = base ?: return
-        if (subscriptionBusy) return
-        subscriptionBusy = true
-        buildSubscription()
-        VpnSync.config(this, address, "PUT", Subscription.configUrl(address), body) { answer ->
-            if (isFinishing || isDestroyed) return@config
-            subscriptionBusy = false
-            val saved = answer?.takeIf { it.status == 200 }?.let { Subscription.parseView(it.body) }
-            if (saved != null) {
-                subscription = saved
-                then?.invoke()
-            } else {
-                Toast.makeText(this, answerText(answer), Toast.LENGTH_LONG).show()
-            }
-            buildSubscription()
-        }
-    }
-
-    private fun confirmRemoveSubscription() {
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.vpn_subscription_remove_title)
-            .setMessage(R.string.vpn_subscription_remove_message)
-            .setNegativeButton(R.string.cancel, null)
-            .setPositiveButton(R.string.vpn_subscription_remove_confirm) { _, _ -> saveSubscription(Subscription.saveBody("", null)) { revealed = false } }
-            .show()
-            .getButton(android.content.DialogInterface.BUTTON_POSITIVE)
-            .setTextColor(getColor(R.color.error))
     }
 
     /** A new profile address for other Clash apps: shown once, with Copy; the engine keeps only its hash, and the old one stops working. */
@@ -750,14 +851,19 @@ class VpnActivity : AppCompatActivity() {
     }
 
     /** Asks the engine for the profile: `refresh` (the Update button) makes the engine fetch the subscription first. A changed profile is taken into a running VPN in place, or restarts it. */
-    private fun update(refresh: Boolean = true) {
+    private fun update(refresh: Boolean = true, then: (() -> Unit)? = null) {
         val address = base
         if (address == null) {
             profileNote = getString(R.string.vpn_no_engine)
+            then?.invoke()
             build()
             return
         }
-        if (updating) return
+        then?.let { afterUpdate.add(it) }
+        if (updating) {
+            updateAgain = true // what the running fetch brings may be from before the last change
+            return
+        }
         updating = true
         profileNote = null
         build()
@@ -768,6 +874,14 @@ class VpnActivity : AppCompatActivity() {
             profileNote = when (result) {
                 is VpnEngine.ProfileResult.Failed -> Words.vpnProfile(this, result.reason, store.profile != null, result.main)
                 else -> null
+            }
+            if (updateAgain) {
+                updateAgain = false
+                update(refresh = false)
+            } else {
+                val waiting = afterUpdate.toList()
+                afterUpdate.clear()
+                waiting.forEach { it() }
             }
             if (!isFinishing) build()
         }
@@ -892,6 +1006,7 @@ class VpnActivity : AppCompatActivity() {
             val answer = VpnController.call("PUT", MihomoApi.selectPath(group.name), MihomoApi.selectBody(proxy))
             Live.post {
                 if (answer == null || answer.status !in 200..299) Toast.makeText(this, R.string.vpn_select_failed, Toast.LENGTH_LONG).show()
+                else store.subscriptionPicks = store.subscriptionPicks.let { all -> all + (store.coreSubscription to (all[store.coreSubscription].orEmpty() + (group.name to proxy))) }
                 loadGroups()
             }
         }

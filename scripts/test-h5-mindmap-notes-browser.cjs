@@ -432,26 +432,26 @@ const CASES = {
     // While an input method composes, the keys are its own.
     await setBox(page, '- zh|');
     const cdp = await context.newCDPSession(page);
-    await cdp.send('Input.imeSetComposition', { text: '中', selectionStart: 1, selectionEnd: 1 });
+    await cdp.send('Input.imeSetComposition', { text: '\u4e2d', selectionStart: 1, selectionEnd: 1 });
     const prevented = await page.evaluate(() => ['Enter', 'Tab', 'Escape'].map(key => {
       const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, isComposing: true, keyCode: 229 });
       document.querySelector('.mm-block-input').dispatchEvent(event);
       return event.defaultPrevented;
     }));
     await page.locator('[data-tool="bold"]').click();
-    check(prevented.every(value => !value) && await input(page).inputValue() === '- zh中', `composition is left alone: ${prevented} ${await input(page).inputValue()}`);
-    await cdp.send('Input.insertText', { text: '中文' });
-    check(await input(page).inputValue() === '- zh中文', `the composed text goes in: ${await input(page).inputValue()}`);
+    check(prevented.every(value => !value) && await input(page).inputValue() === '- zh\u4e2d', `composition is left alone: ${prevented} ${await input(page).inputValue()}`);
+    await cdp.send('Input.insertText', { text: '\u4e2d\u6587' });
+    check(await input(page).inputValue() === '- zh\u4e2d\u6587', `the composed text goes in: ${await input(page).inputValue()}`);
     await page.keyboard.press(`${mod}+Enter`);
     check(await input(page).count() === 0, 'Mod+Enter ends the edit of the block');
-    await savedIs('Empty', '- zh中文', 'the block is saved');
+    await savedIs('Empty', '- zh\u4e2d\u6587', 'the block is saved');
 
     // A toolbar button with no block edited opens one at the end.
     await tool('bullet');
     await input(page).waitFor();
     await page.keyboard.type('more');
     await page.keyboard.press('Escape');
-    await savedIs('Empty', '- zh中文\n\n- more', 'a new block at the end');
+    await savedIs('Empty', '- zh\u4e2d\u6587\n\n- more', 'a new block at the end');
 
     // The limit: a counter near it, and a note over it is refused with the box left open.
     await page.locator('.mm-note-rest').click();
@@ -462,7 +462,7 @@ const CASES = {
     await topicEl(page, 'Old').click();
     await page.waitForTimeout(200);
     check(await input(page).count() === 1 && await page.locator('.mm-note-topic').textContent() === 'Empty', 'over the limit the box stays open');
-    check(saved('Empty') === '- zh中文\n\n- more', 'and nothing is written');
+    check(saved('Empty') === '- zh\u4e2d\u6587\n\n- more', 'and nothing is written');
     await context.close();
   },
 
@@ -526,7 +526,7 @@ const CASES = {
     await topicEl(page, 'Alpha').click();
     await page.keyboard.press('F4');
     await panel(page).waitFor();
-    check(await page.locator('[data-tool="bold"]').getAttribute('aria-label') === '粗体', 'the toolbar is in Chinese');
+    check(await page.locator('[data-tool="bold"]').getAttribute('aria-label') === '\u7c97\u4f53', 'the toolbar is in Chinese');
     check((await block(page, 'Intro').textContent()).trim() === 'Intro with bold and a site.', 'the note itself is not translated');
     await page.locator('.mm-block .hljs-keyword').first().waitFor();
     await block(page, 'Intro').click();

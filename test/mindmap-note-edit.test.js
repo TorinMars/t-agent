@@ -41,7 +41,7 @@ test('bold, italic, strikethrough and code wrap the selection and come off again
   same(toggleWrap(box('[[- one\n- two]]'), '**'), '[[- **one**\n- **two**]]');
   same(toggleWrap(box('[[- **one**\n- **two**]]'), '**'), '[[- one\n- two]]');
   same(toggleWrap(box('[[a`b]]'), '`'), '``[[a`b]]``');
-  same(toggleWrap(box('中文[[粗体]]字'), '**'), '中文**[[粗体]]**字');
+  same(toggleWrap(box('\u4e2d\u6587[[\u7c97\u4f53]]\u5b57'), '**'), '\u4e2d\u6587**[[\u7c97\u4f53]]**\u5b57');
 });
 
 test('link: wraps with the caret in the address, comes off, and a pasted address makes it', async () => {

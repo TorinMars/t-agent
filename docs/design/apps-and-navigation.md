@@ -182,7 +182,7 @@ A feature is added to `docs/design/apps-and-navigation.md` and the registry in t
 2. **A pinned place?** Default: **no**. A new feature is reached from Apps and search; the bar and the rail never gain a destination by code. The person pins; the registry only says whether pinning is allowed.
 3. **Where are its settings?** Default: **its own page** (`settings` in the registry, part ids in `PARTS`). Never a new Settings group, never General; a service with no screen goes to Account and engines or Advanced.
 
-And: platforms; default on or off (off for a niche or costly feature); tcli group and test area; text in both languages; data on the server with a shared scope.
+And: platforms; default on or off (off for a niche or costly feature); tcli group and test area; a new setting is in the settings registry (`lib/settings-registry.js`, [agent-settings.md](agent-settings.md)) or listed there with its reason; text in both languages; data on the server with a shared scope.
 
 ### Layers (the gate, answered)
 

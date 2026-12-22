@@ -129,6 +129,14 @@ async function until(read, wanted, what) {
     got = await read();
   }
 }
+// The page, the screen and the board each follow a message or a frame later, on a loaded machine much later: a check of a result is repeated until it holds.
+async function eventually(check, ms = 30000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    try { await check(); return; } catch (error) { if (Date.now() >= end) throw error; }
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+}
 async function screenName(page) { return page.locator('iframe.h5-proto-screen').getAttribute('title'); }
 
 const stage = '#h5-proto-canvas-stage';
@@ -177,14 +185,17 @@ const MANY = `<title>Many</title>\n<main style="display:flex;flex-wrap:wrap;gap:
     const label = () => page.locator('#h5-proto-el-label').innerText();
     const labelled = value => until(label, value, `label ${value}`);
     const count = value => page.waitForFunction(wanted => { const layer = document.querySelector('.h5-proto-selection'); return (layer ? Number(layer.dataset.count) : 0) === wanted; }, value);
+    const outlined = wanted => until(() => page.locator('.h5-proto-select-item').count(), wanted, 'outlines');
+    const handles = wanted => until(() => page.locator('.h5-proto-handle').count(), wanted, 'handles');
+    const styles = (pairs, wanted) => eventually(async () => assert.deepEqual(await Promise.all(pairs.map(([id, name]) => style(id, name))), wanted));
     const none = async () => { if (await page.locator('.h5-proto-selection[data-eid]').count()) await page.keyboard.press('Escape'); await count(0); };
     const pick = async (...ids) => {
       await none();
       await el(ids[0]).click();
       await count(1);
-      for (let i = 1; i < ids.length; i += 1) { await el(ids[i]).click({ modifiers: ['Shift'] }); await count(i + 1); }
+      for (let i = 1; i < ids.length; i += 1) { await el(ids[i]).click({ modifiers: ['Shift'] }); await count(i + 1); await outlined(i + 1); }
     };
-    const undo = async () => { await page.locator('#h5-proto-undo').click(); await page.waitForTimeout(250); };
+    const undo = () => page.locator('#h5-proto-undo').click();
     const middle = async id => { const box = await el(id).boundingBox(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; };
     const drag = async (from, to, during = async () => {}) => {
       await page.mouse.move(from.x, from.y);
@@ -192,27 +203,26 @@ const MANY = `<title>Many</title>\n<main style="display:flex;flex-wrap:wrap;gap:
       await page.mouse.move(to.x, to.y, { steps: 8 });
       await during();
       await page.mouse.up();
-      await page.waitForTimeout(200);
     };
 
     // One element keeps its handles; Shift+click adds and takes out; the order makes the primary one.
     await pick('a');
-    assert.equal(await page.locator('.h5-proto-handle').count(), 8);
+    await handles(8);
     await el('b').click({ modifiers: ['Shift'] });
     await count(2);
     await labelled('div#b · 2 elements');
-    assert.equal(await page.locator('.h5-proto-handle').count(), 0);
-    assert.equal(await page.locator('.h5-proto-select-item').count(), 2);
+    await handles(0);
+    await outlined(2);
     await page.locator('.h5-proto-select-all').waitFor();
-    assert.match(await page.locator('.h5-proto-select-size').innerText(), /^2 elements · 200 × 116$/);
+    await until(() => page.locator('.h5-proto-select-size').innerText(), '2 elements · 200 × 116', 'the chip');
     assert.equal(await page.locator('#h5-proto-text').count(), 0, 'no text field for several');
     await el('b').click({ modifiers: ['Shift'] });
     await count(1);
-    assert.equal(await page.locator('.h5-proto-handle').count(), 8);
+    await handles(8);
     // A child and what holds it are never both selected.
     await el('f1').click({ modifiers: ['Shift'] });
     await count(2);
-    await el('free').click({ modifiers: ['Shift'], position: { x: 300, y: 10 } });
+    await el('free').click({ modifiers: ['Shift'], position: { x: 180, y: 5 } });
     await count(2);
     await labelled('div#free · 2 elements');
     await page.keyboard.press('Escape');
@@ -247,15 +257,18 @@ const MANY = `<title>Many</title>\n<main style="display:flex;flex-wrap:wrap;gap:
     await drag({ x: screen.x + 200, y: main.y + main.height + 30 }, { x: screen.x + 30, y: a.y + 10 });
     await count(1);
     await labelled('main');
-    // ...and from beside the frames.
+    // ...and from beside the frames (the gap to the next one).
+    const beside = screen.x + screen.width + 30;
     await none();
-    await drag({ x: screen.x - 60, y: b.y + 10 }, { x: screen.x + 60, y: c.y + 10 }, async () => { await page.locator('.h5-proto-marquee').waitFor(); });
+    await drag({ x: beside, y: b.y + 10 }, { x: screen.x + 60, y: c.y + 10 }, async () => { await page.locator('.h5-proto-marquee').waitFor(); });
     await count(2);
     await labelled('div#c · 2 elements');
     await page.keyboard.down('Shift');
-    await drag({ x: screen.x - 60, y: a.y + 10 }, { x: screen.x + 60, y: a.y + 20 });
+    await drag({ x: beside, y: a.y + 10 }, { x: screen.x + 60, y: a.y + 20 });
     await page.keyboard.up('Shift');
     await count(3);
+
+    assert.equal(await live.locator('body').evaluate(() => String(window.getSelection())), '', 'no text was marked');
 
     // Mixed values: shown as Mixed, a change is written to all, one step.
     await pick('a', 'b', 'c');
@@ -266,7 +279,7 @@ const MANY = `<title>Many</title>\n<main style="display:flex;flex-wrap:wrap;gap:
     await page.locator('#h5-proto-style-width').fill('210');
     for (const id of ['a', 'b', 'c']) await until(() => style(id, 'width'), '210px', `${id} width`);
     await undo();
-    assert.deepEqual([await style('a', 'width'), await style('b', 'width'), await style('c', 'width')], ['200px', '160px', '120px']);
+    await styles([['a', 'width'], ['b', 'width'], ['c', 'width']], ['200px', '160px', '120px']);
     await count(3);
 
     // Delete, duplicate: one step each, with the keys in the screen.
@@ -281,6 +294,7 @@ const MANY = `<title>Many</title>\n<main style="display:flex;flex-wrap:wrap;gap:
     await page.keyboard.press('ControlOrMeta+d');
     await until(order, 'a,a,b,c,c,d,free', 'duplicated');
     await count(2);
+    await outlined(2);
     await undo();
     await until(order, 'a,b,c,d,free', 'one step');
 
@@ -308,7 +322,7 @@ const MANY = `<title>Many</title>\n<main style="display:flex;flex-wrap:wrap;gap:
     await until(() => style('f1', 'left'), '28px', 'f1 nudged');
     await until(() => style('f2', 'left'), '188px', 'f2 nudged');
     await undo();
-    assert.deepEqual([await style('f1', 'left'), await style('f2', 'left')], ['20px', '180px']);
+    await styles([['f1', 'left'], ['f2', 'left']], ['20px', '180px']);
     await pick('a', 'f1');
     await page.keyboard.press('ArrowDown');
     await page.waitForTimeout(300);
@@ -347,12 +361,13 @@ const MANY = `<title>Many</title>\n<main style="display:flex;flex-wrap:wrap;gap:
     await pick('f1', 'f2');
     const f1 = await middle('f1');
     await page.keyboard.down('Alt');
-    await drag(f1, { x: f1.x + 30, y: f1.y + 10 });
+    const scale = Number(await page.locator(stage).getAttribute('data-scale'));
+    await drag(f1, { x: f1.x + 30 * scale, y: f1.y + 10 * scale }); // 30 and 10 of the screen's px
     await page.keyboard.up('Alt');
     await until(() => style('f2', 'left'), '210px', 'f2 went along');
-    assert.deepEqual([await style('f1', 'left'), await style('f1', 'top'), await style('f2', 'top')], ['50px', '30px', '90px']);
+    await styles([['f1', 'left'], ['f1', 'top'], ['f2', 'top']], ['50px', '30px', '90px']);
     await undo();
-    assert.deepEqual([await style('f1', 'left'), await style('f2', 'left')], ['20px', '180px'], 'one step');
+    await styles([['f1', 'left'], ['f2', 'left']], ['20px', '180px']); // one step
     await page.locator('#h5-proto-free').uncheck();
     await page.locator('#h5-proto-mode-visual').click();
     await settled(page);
@@ -392,8 +407,8 @@ const MANY = `<title>Many</title>\n<main style="display:flex;flex-wrap:wrap;gap:
     await page.keyboard.press('ControlOrMeta+a');
     await count(60);
     await page.locator('.h5-proto-select-all').waitFor();
-    assert.equal(await page.locator('.h5-proto-select-item').count(), 0);
-    assert.match(await page.locator('.h5-proto-select-size').innerText(), /^60 elements · /);
+    await outlined(0);
+    await eventually(async () => assert.match(await page.locator('.h5-proto-select-size').innerText(), /^60 elements · /));
 
     await page.locator('#h5-proto-save').click();
     await page.waitForFunction(() => document.querySelector('#h5-proto-edit-state').textContent === 'Editing');

@@ -191,7 +191,8 @@ export function useHandles({ edit, screenId, view, item, frame, stageRef, hidden
       else if (said.end && sweep.current === null) takeMarquee(said.items, adding.current);
       return;
     }
-    if (said.eid !== state.eid || !said.eid) return; // only the element that is selected
+    // Only for what is selected: the box and the candidates speak of the primary element, a drag may take hold of any of them.
+    if (!said.eid || (said.kind === 'move' ? !state.eids.includes(said.eid) : said.eid !== state.eid)) return;
     if (said.kind === 'box') setBox({ ...said, screen: at.screenId });
     else if (said.kind === 'snap') { if (resize.current) resize.current.rects = said.rects; }
     else if (said.phase === 'start') {
@@ -312,7 +313,7 @@ export function useHandles({ edit, screenId, view, item, frame, stageRef, hidden
 
   let layer = null;
   const about = edit && edit.about;
-  if (edit && !hidden && view && item) {
+  if (edit && !hidden && view && item && (edit.eids.length || marquee)) {
     const toStage = rect => screenRectToStage(rect, item, frame, view);
     const area = toStage({ x: 0, y: 0, width: frame.width, height: frame.height });
     const at = point => ({ x: point.x * view.scale + area.x, y: point.y * view.scale + area.y });
@@ -329,7 +330,7 @@ export function useHandles({ edit, screenId, view, item, frame, stageRef, hidden
     const thin = rect => ({ position: 'absolute', ...sized(rect), boxSizing: 'border-box', border: 1, borderColor: 'primary.main' });
     const outlines = list => list.map(one => { const part = clipRect(toStage(one.rect), area); return part ? <Box key={one.eid} className="h5-proto-select-item" data-eid={one.eid} sx={thin(part)} /> : null; });
     layer = (
-      <Box className="h5-proto-selection" data-eid={edit.eid || undefined} data-count={edit.eids.length} sx={{ position: 'absolute', inset: 0, zIndex: 2, pointerEvents: 'none', overflow: 'hidden' }}>
+      <Box className="h5-proto-selection" data-eid={edit.eid} data-count={edit.eids.length} sx={{ position: 'absolute', inset: 0, zIndex: 2, pointerEvents: 'none', overflow: 'hidden' }}>
         {chosen.length <= OUTLINE_LIMIT && !marquee ? outlines(chosen) : null}
         {shown ? (
           <>

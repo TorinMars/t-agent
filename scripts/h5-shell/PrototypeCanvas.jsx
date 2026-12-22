@@ -284,9 +284,10 @@ export default function PrototypeCanvas({ frame, screens, css, active, editing, 
   return (
     <Box ref={stageRef} id="h5-proto-canvas-stage" tabIndex={-1} data-editing={editing ? '' : undefined} data-scale={scale.toFixed(3)} data-ready={ready ? '' : undefined}
       onPointerEnter={() => { hovered.current = true; }} onPointerLeave={() => { hovered.current = false; }}
-      onPointerDownCapture={startPan} onPointerMove={doPan} onPointerUp={endPan} onPointerCancel={endPan} onLostPointerCapture={endPan}
+      onPointerDownCapture={event => { startPan(event); selection.stage.down(event); }} onPointerMove={event => { doPan(event); selection.stage.move(event); }}
+      onPointerUp={event => { endPan(event); selection.stage.up(event); }} onPointerCancel={event => { endPan(event); selection.stage.up(event); }} onLostPointerCapture={endPan}
       onMouseDown={event => { if (event.button === 1) event.preventDefault(); }}
-      onClick={event => { if (event.target === event.currentTarget || event.target === boardRef.current) onBackground(); }}
+      onClick={event => { if (selection.stage.swallowed()) return; if (event.target === event.currentTarget || event.target === boardRef.current) onBackground(); }}
       sx={{ flex: '1 1 auto', minHeight: 0, position: 'relative', overflow: 'clip', outline: 'none', userSelect: 'none', bgcolor: theme => alpha(theme.palette.common.black, 0.2) }}>
       <Box ref={boardRef} className="h5-proto-board" style={{ transform, '--h5-cs': scale, visibility: ready ? 'visible' : 'hidden' }}
         sx={{ position: 'absolute', left: 0, top: 0, width: layout.width, height: layout.height, transformOrigin: '0 0' }}>

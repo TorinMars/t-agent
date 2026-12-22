@@ -2553,7 +2553,9 @@ function terminalSince(taskId, terminalId) {
 // wrapper is typed into the new shell as its first line, so the script runs as the foreground job of an ordinary shell and the terminal stays open at
 // its prompt afterwards, with the output, until the person or the cleanup (the last 5 runs of an item are kept) closes it. The server reads the markers
 // from the terminal's output. The time limit sends SIGTERM to the script's process group (the wrapper's pid: an interactive shell puts each job in a
-// group of its own), SIGKILL 3 s later; a shell that ends first (closed, deleted) ends the run too. onEnd({ outcome: 'exit' | 'timeout' | 'ended',
+// group of its own), SIGKILL 3 s later; a shell that ends first (closed, deleted) ends the run too. When the marker has not been read by then (a shell
+// that is still starting), the script files are removed, so a wrapper that starts later has nothing to run, and the process id is read from the file the
+// wrapper writes before its marker. onEnd({ outcome: 'exit' | 'timeout' | 'ended',
 // exit, duration_ms, terminal_id, log }) is called once. `log` ({ log, truncated, bytes }, lib/attention-run-log.js) is the output between the start
 // and the exit marker, cleaned of terminal control, with secrets masked and at most 256 KB kept ("Run records" in docs/design/attention-schedule-runs.md);
 // it goes to the run record only, never to the server's own log.
@@ -2584,19 +2586,21 @@ function runScript(taskId, { title, script, timeoutMs = 30 * 60 * 1000, onEnd = 
   const dir = scriptFolder(runAs);
   const scriptFile = path.join(dir, `${nonce}-script`);
   const wrapperFile = path.join(dir, `${nonce}-run`);
+  const pidFile = path.join(dir, `${nonce}-pid`);
   fs.writeFileSync(scriptFile, String(script).replace(/\r\n?/g, '\n'), { mode: 0o600 });
   fs.writeFileSync(wrapperFile, [
+    `echo "$$" > ${shellQuote(pidFile)}`,
     `printf '\\033]7771;${nonce};start;%s\\007' "$$"`,
     `${shellQuote(shell)} ${shellQuote(scriptFile)}`,
     '__ta_status=$?',
-    `rm -f ${shellQuote(scriptFile)} ${shellQuote(wrapperFile)}`,
+    `rm -f ${shellQuote(scriptFile)} ${shellQuote(wrapperFile)} ${shellQuote(pidFile)}`,
     `printf '\\033]7771;${nonce};exit;%s\\007' "$__ta_status"`,
     '',
   ].join('\n'), { mode: 0o600 });
   if (runAs && process.getuid && process.getuid() === 0) {
     for (const file of [scriptFile, wrapperFile]) { try { fs.chownSync(file, runAs.uid, runAs.gid); } catch { /* see scriptFolder */ } }
   }
-  const removeFiles = () => { for (const file of [scriptFile, wrapperFile]) { try { fs.rmSync(file, { force: true }); } catch { /* gone */ } } };
+  const removeFiles = (files = [scriptFile, wrapperFile, pidFile]) => { for (const file of files) { try { fs.rmSync(file, { force: true }); } catch { /* gone */ } } };
   // The leading space keeps the line out of the shell's history (zsh HIST_IGNORE_SPACE, bash ignorespace).
   pendingStartup.set(sessionKey(id, terminalId), { agent: null, command: ` ${shellQuote(shell)} ${shellQuote(wrapperFile)}` });
   const workDir = terminalWorkDir(task, terminalId) || os.homedir();
@@ -2656,7 +2660,12 @@ function runScript(taskId, { title, script, timeoutMs = 30 * 60 * 1000, onEnd = 
   });
   const exitListener = s.pty.onExit(() => finish('ended'));
   const limit = setTimeout(() => {
-    const group = pid && pid !== s.pty.pid ? pid : null;
+    if (pid === null) {
+      // First the files, then the id: a wrapper that writes it after this read finds no script to run.
+      removeFiles([scriptFile, wrapperFile]);
+      try { pid = Number(fs.readFileSync(pidFile, 'utf8').trim()) || null; } catch { /* the wrapper has not started */ }
+    }
+    const group = pid > 1 && pid !== s.pty.pid ? pid : null;
     const signal = name => {
       if (group) { try { process.kill(-group, name); } catch { /* already gone */ } } else if (name === 'SIGTERM') { try { s.pty.write('\x03'); } catch { /* ended */ } }
     };

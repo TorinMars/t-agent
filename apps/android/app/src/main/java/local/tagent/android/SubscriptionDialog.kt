@@ -43,8 +43,11 @@ object SubscriptionDialog {
             layout.setHint(label)
             val input = TextInputEditText(layout.context)
             input.inputType = type
+            // A password type switches to the monospace face, which would reach the label too.
+            input.typeface = android.graphics.Typeface.DEFAULT
             input.setText(initial)
             layout.addView(input)
+            if (mask) layout.typeface = android.graphics.Typeface.DEFAULT
             if (mask) layout.endIconMode = TextInputLayout.END_ICON_PASSWORD_TOGGLE
             box.addView(layout)
             return layout to input
@@ -57,6 +60,8 @@ object SubscriptionDialog {
         urlLayout.helperText = activity.getString(R.string.vpn_subscription_helper)
         var chosen = hours
         val every = MaterialButton(activity, null, com.google.android.material.R.attr.borderlessButtonStyle)
+        every.isAllCaps = false
+        every.letterSpacing = 0f
         every.text = activity.getString(R.string.vpn_sub_hours, hoursText(chosen))
         every.setOnClickListener {
             MaterialAlertDialogBuilder(activity)

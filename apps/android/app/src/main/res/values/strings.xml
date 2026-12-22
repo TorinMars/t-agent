@@ -262,7 +262,7 @@
     <string name="vpn_subscription_loading">Reading from your engine…</string>
     <string name="vpn_subscription_failed">Could not read the subscription: %1$s</string>
     <string name="vpn_subscription_field">Address (http or https)</string>
-    <string name="vpn_subscription_helper">Kept by your main engine, which fetches it. It is never shown in full unless you tap Show.</string>
+    <string name="vpn_subscription_helper">Kept by your main engine, which fetches it. It is never shown in full unless you tap the eye button.</string>
     <string name="vpn_subscription_save">Save</string>
     <string name="vpn_subscription_saved">Saved. Your engine fetched the profile.</string>
     <string name="vpn_subscription_bad_empty">Enter the address.</string>

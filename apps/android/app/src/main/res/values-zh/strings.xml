@@ -264,7 +264,7 @@
     <string name="vpn_subscription_loading">正在从引擎读取…</string>
     <string name="vpn_subscription_failed">无法读取订阅：%1$s</string>
     <string name="vpn_subscription_field">地址（http 或 https）</string>
-    <string name="vpn_subscription_helper">由你的主引擎保存并获取。除非你点“显示”，否则不会完整显示。</string>
+    <string name="vpn_subscription_helper">由你的主引擎保存并获取。除非你点眼睛按钮，否则不会完整显示。</string>
     <string name="vpn_subscription_save">保存</string>
     <string name="vpn_subscription_saved">已保存。引擎已获取配置。</string>
     <string name="vpn_subscription_bad_empty">请输入地址。</string>

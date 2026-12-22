@@ -11,6 +11,7 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { bridgeServer, memoryDb, waitFor } = require('./helpers/fake-browser-ext');
+const { uiWindow } = require('./helpers/browser-app');
 
 const APP = path.join(__dirname, '..', 'apps', 'browser');
 const ELECTRON = path.join(APP, 'node_modules', 'electron', 'dist', 'Electron.app', 'Contents', 'MacOS', 'Electron');
@@ -54,7 +55,7 @@ test('the gate in T-Agent Browser: the cover, an approval round trip over the wi
       executablePath: ELECTRON, args: [APP], timeout: 60000,
       env: { ...process.env, TAGENT_HOME: dataHome, TAGENT_BROWSER_USER_DATA: userData, TAGENT_BROWSER_HEADLESS: '1', TAGENT_BROWSER_BRIDGE: '1' },
     });
-    const ui = await app.firstWindow();
+    const ui = await uiWindow(app);
     await ui.evaluate(() => window.tagentBrowser.tabs.list());
     server.bridge.createAppPairingFile();
     await waitFor(() => server.bridge.status().browsers.some(b => b.online), { timeoutMs: 30000 });

@@ -36,6 +36,15 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const terminalCount = () => db.prepare('SELECT COUNT(*) AS n FROM task_terminals WHERE task_id = ?').get(taskId).n;
 const processes = () => execFileSync('ps', ['-ax', '-o', 'command='], { encoding: 'utf8' }).split('\n').map(line => line.trim());
 const running = marker => processes().some(line => line === marker);
+// A marker is looked for among every process of the machine, and other test files run their own `sleep <number>` beside this one: the process id
+// as a fraction makes it this file's alone.
+const sleepFor = seconds => `sleep ${seconds}.${process.pid}`;
+// A signalled process is still listed for a moment: waits until it is gone, at most `ms`.
+const gone = async (marker, ms = 2000) => {
+  const deadline = Date.now() + ms;
+  while (running(marker) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 50));
+  return !running(marker);
+};
 
 test.after(() => {
   terminal.shutdownTerminals();
@@ -89,8 +98,8 @@ test('a signal that ends the process is "ended" and names the signal', async () 
 
 test('the time limit: SIGTERM to the process group, SIGKILL 3 seconds later for a script that ignores it, a child of the script goes too', async () => {
   const stamp = 60 + Math.floor(Math.random() * 30);
-  const child = `sleep ${stamp}`;
-  const grandchild = `sleep ${stamp + 1}`;
+  const child = sleepFor(stamp);
+  const grandchild = sleepFor(stamp + 1);
   const started = Date.now();
   const { result } = await run(`trap '' TERM; ${child} & ${grandchild}; echo never`, { timeoutMs: 1000 });
   assert.equal(result.outcome, 'timeout');
@@ -104,11 +113,11 @@ test('the time limit: SIGTERM to the process group, SIGKILL 3 seconds later for 
 });
 
 test('SIGTERM alone ends a script that does not ignore it, with its children', async () => {
-  const marker = `sleep ${95 + Math.floor(Math.random() * 20)}`;
+  const marker = sleepFor(95 + Math.floor(Math.random() * 20));
   const { result } = await run(`${marker} & wait`, { timeoutMs: 800 });
   assert.equal(result.outcome, 'timeout');
-  await wait(600);
-  assert.equal(running(marker), false);
+  // Under the 3 s after which SIGKILL would follow.
+  assert.equal(await gone(marker), true);
 });
 
 test('the log so far of an open run is readable and masked, also its unfinished line; it is gone when the run has ended', async () => {
@@ -266,14 +275,13 @@ test('tcli with the grant works from a background run, and a call the grant refu
 });
 
 test('the end of the server ends the open runs: every process group gets SIGTERM and then SIGKILL (the last test: it stops every shell)', async () => {
-  const marker = `sleep ${110 + Math.floor(Math.random() * 20)}`;
-  const stubborn = `sleep ${131 + Math.floor(Math.random() * 20)}`;
+  const marker = sleepFor(110 + Math.floor(Math.random() * 20));
+  const stubborn = sleepFor(131 + Math.floor(Math.random() * 20));
   const opened = terminal.runBackgroundScript(taskId, { title: 'Open', script: `${marker} & trap '' TERM; ${stubborn}`, onEnd: () => {} });
   await wait(700);
   assert.equal(running(marker) && running(stubborn), true);
   terminal.shutdownTerminals();
   assert.equal(opened.run_id.startsWith('run_'), true);
-  await wait(300);
-  assert.equal(running(marker), false, 'the child of the script is gone');
-  assert.equal(running(stubborn), false, 'the one that ignores SIGTERM is gone too');
+  assert.equal(await gone(marker), true, 'the child of the script is gone');
+  assert.equal(await gone(stubborn), true, 'the one that ignores SIGTERM is gone too');
 });

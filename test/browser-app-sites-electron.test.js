@@ -13,6 +13,7 @@ const https = require('node:https');
 const os = require('node:os');
 const path = require('node:path');
 const { bridgeServer, memoryDb, waitFor } = require('./helpers/fake-browser-ext');
+const { uiWindow } = require('./helpers/browser-app');
 
 const APP = path.join(__dirname, '..', 'apps', 'browser');
 const ELECTRON = path.join(APP, 'node_modules', 'electron', 'dist', 'Electron.app', 'Contents', 'MacOS', 'Electron');
@@ -66,7 +67,7 @@ async function launch(userData, startUrl, extraEnv = {}) {
     executablePath: ELECTRON, args: [APP, '--use-fake-device-for-media-stream'], timeout: 60000,
     env: { ...process.env, TAGENT_BROWSER_USER_DATA: userData, TAGENT_BROWSER_HEADLESS: '1', TAGENT_BROWSER_START_URL: startUrl, ...extraEnv },
   });
-  const ui = await app.firstWindow();
+  const ui = await uiWindow(app);
   const list = () => ui.evaluate(() => window.tagentBrowser.tabs.list());
   // The native dialogs answer what the test says, and remember what was asked.
   await app.evaluate(({ dialog, shell, app: electronApp }) => {

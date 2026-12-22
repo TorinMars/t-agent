@@ -22,6 +22,9 @@ function createAgentHomes(dir) {
   }));
 }
 
+// A named pasteboard instead of the person's, for the Mac clipboard helper a test server may start (apps/clipboard-macos/main.swift).
+const TEST_PASTEBOARD = 't-agent-test';
+
 let own = null;
 function ownHomes() {
   if (!own) {
@@ -46,6 +49,7 @@ function serverEnv(overrides = {}, base = process.env) {
     if (ownHome) delete env[name];
     else if (!isTemporary(env[name])) env[name] = ownHomes()[name];
   }
+  if (!Object.hasOwn(overrides, 'TA_CLIPBOARD_PASTEBOARD')) env.TA_CLIPBOARD_PASTEBOARD = TEST_PASTEBOARD;
   return env;
 }
 
@@ -54,7 +58,7 @@ function useTemporaryAgentHomes(env = process.env) {
   for (const [name] of AGENT_HOMES) if (!isTemporary(env[name])) env[name] = ownHomes()[name];
 }
 
-module.exports = { AGENT_HOMES, createAgentHomes, serverEnv, useTemporaryAgentHomes };
+module.exports = { TEST_PASTEBOARD, AGENT_HOMES, createAgentHomes, serverEnv, useTemporaryAgentHomes };
 
 if (require.main === module) {
   const [command, ...args] = process.argv.slice(2);

@@ -127,8 +127,8 @@ async function openPage(browser, { viewport, touch, zh = false }) {
       const again = await openPage(browser, { viewport: { width: 390, height: 800 }, touch: true, zh: true }); // the reload
       await again.page.evaluate(() => window.H5UI.set({ settingsOpen: true }));
       await again.page.locator('#h5-settings').waitFor({ state: 'visible' });
-      assert.equal(await again.page.locator('.h5-setting-group').count(), 12); // every group of the home (settings-groups.mjs: the 14 entries less T-Attention and Manage apps, which are pages)
-      assert.equal(await again.page.locator('#h5-settings-groups .h5-settings-group-item').count(), 12);
+      assert.equal(await again.page.locator('.h5-setting-group').count(), 13); // every group of the home (settings-groups.mjs: the 15 entries less T-Attention and Manage apps, which are pages)
+      assert.equal(await again.page.locator('#h5-settings-groups .h5-settings-group-item').count(), 13);
       await again.context.close();
     }
 

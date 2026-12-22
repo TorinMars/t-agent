@@ -99,7 +99,12 @@ async function startServer(temp) {
       if (process.env.SHOTS) {
         await card.evaluate(node => node.scrollIntoView({ block: 'center' }));
         await page.waitForTimeout(7000); // the notice leaves, so the card is seen whole
-        await page.screenshot({ path: path.join(process.env.SHOTS, `tcli-confirm-${name}.png`) });
+        await page.screenshot({ path: path.join(process.env.SHOTS, `tcli-confirm-${name === 'computer' ? 'desktop' : name}.png`) });
+      }
+      if (name === 'computer') {
+        // The one full panel right of the rail holds it.
+        const [rail, panel, box] = await Promise.all(['#h5-columns-nav', '#h5-attention-sheet', `.h5-browser-request[data-request-id="${request.id}"]`].map(selector => page.locator(selector).first().boundingBox()));
+        assert.ok(box.x >= rail.x + rail.width && box.x >= panel.x && box.x + box.width <= panel.x + panel.width + 1, JSON.stringify({ rail, panel, box }));
       }
       await card.locator(`[data-answer="${answer}"]`).click();
       await card.waitFor({ state: 'detached' });

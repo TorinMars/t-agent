@@ -5256,6 +5256,8 @@ I18n.add({
   "Select the parent": "\u9009\u4e2d\u4e0a\u4e00\u7ea7\u5143\u7d20",
   "Duplicate": "\u590d\u5236\u4e00\u4efd",
   "Text": "\u6587\u5b57",
+  "Mixed": "\u6df7\u5408",
+  "{1} elements": "{1} \u4e2a\u5143\u7d20",
   "Type on the screen": "\u5728\u753b\u9762\u4e0a\u8f93\u5165",
   "Style": "\u6837\u5f0f",
   "Tap an element on the screen to select it. Tap it again to type in it.": "\u70b9\u6309\u753b\u9762\u4e0a\u7684\u5143\u7d20\u5373\u53ef\u9009\u4e2d\uff0c\u518d\u70b9\u4e00\u6b21\u53ef\u76f4\u63a5\u8f93\u5165\u3002",

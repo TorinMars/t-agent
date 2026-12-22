@@ -81,7 +81,7 @@ Save is the push of `tcli proto` and restore: `PUT /api/prototypes/:id` with eve
 
 ## The canvas
 
-`PrototypeCanvas.jsx` and the pure `prototype-canvas.mjs` (same chunk). One board that shows every screen side by side as device frames, which the person zooms and pans. It is the first of four steps towards an editor that works like a design tool; the second is [working on the screen](#working-on-the-screen) directly (built, except selecting several), then a properties panel and a layers tree. Auto layout (the normal flow of the page) stays the way elements are placed.
+`PrototypeCanvas.jsx` and the pure `prototype-canvas.mjs` (same chunk). One board that shows every screen side by side as device frames, which the person zooms and pans. It is the first of four steps towards an editor that works like a design tool; the second is [working on the screen](#working-on-the-screen) directly (built, several elements included), then a properties panel and a layers tree. Auto layout (the normal flow of the page) stays the way elements are placed.
 
 - **Where.** The wide layout with a mouse (`state.wide` and input mode `pointer`). A narrower window and a touch screen keep the single screen view and the Overview. On a computer the canvas takes the place of the Overview: the app bar (and the edit bar) has a Canvas toggle, and the More menu has no Overview entry. A view opens on the single screen; editing opens on the canvas. The choice is not remembered.
 - **Layout.** The screens' order, one row that wraps after 8, gaps of 80px across and 160px down at 100%, the screen's name above each frame (it keeps its size at any zoom), each frame at the device's real CSS size. No stored positions.
@@ -100,7 +100,7 @@ The live screen keeps its wheel and key events, so the bridge reports them while
 | screen | `tagent-proto-canvas-key { key }` | `in`, `out`, `fit`, `one`, `real`: a zoom key pressed in the screen |
 | screen | `tagent-proto-canvas-drag { dx, dy }` | a middle-button drag over the screen, in screen (monitor) px |
 
-Not built: selecting several, new property fields, a layers tree, lines between screens, stored frame positions, a component dropped on a frame that is not the active one, anything on a phone.
+Not built: new property fields, a layers tree, lines between screens, stored frame positions, a component dropped on a frame that is not the active one, anything on a phone.
 
 ### Working on the screen
 
@@ -123,7 +123,7 @@ In the canvas's edit mode, in Visual and Design (Code keeps its own selection), 
 | Delete, Backspace | remove (Undo brings it back) | the same |
 | Cmd/Ctrl + D | duplicate | the same |
 
-Selecting several elements is not built: the selection is one element (`eid`), and the box, the keys and `applyStyles` take the element they act on as a value.
+Several elements can be selected: [Several elements](#several-elements).
 
 `tagent-proto-mode` has `handles: true` while the page draws the selection. All of the screen's numbers are in its own px; the page takes only finite ones, held to a range (`readHandleMessage`), from the active frame, and the box, snap and move messages only for the element it has selected.
 
@@ -137,3 +137,35 @@ Selecting several elements is not built: the selection is one element (`eid`), a
 | screen | `tagent-proto-canvas-nav { key, shift, mod }` | an arrow, Enter, Tab or Cmd/Ctrl + D pressed in the screen |
 
 **The drop rule in a grid:** a grid counts as a row only when it lays its children out in more than one column; in a one-column grid a drop is before or after by the top and bottom half.
+
+#### Several elements
+
+The selection is a list of element numbers in the order they were chosen; the last one is the primary (the panel's label, Code's source, Enter and Tab). It never holds an element together with one that holds it: adding one drops the older of the pair, so nothing is applied twice (`normalizeSelection`, at most 200). Another screen, or leaving the canvas or the Visual and Design modes, leaves none or only the primary one.
+
+| Gesture or key | With the selection |
+|---|---|
+| Click | that element only |
+| Shift+click | adds it, or takes it out |
+| Drag from the screen's own background (`body`, `html`), with Cmd/Ctrl from anywhere in the active frame, or from beside the frames into the active one (more than 4px) | a marquee: of the element children of the deepest element whose box holds the whole rectangle (the body at worst), the ones it touches; outlined while dragging. Escape gives it up |
+| The same with Shift | adds them |
+| Escape | clears the selection, then does what it did before |
+| Cmd/Ctrl + A (on the canvas or in the screen) | the siblings of the primary one; with nothing selected, the body's children |
+| Delete, Backspace | removes all |
+| Cmd/Ctrl + D | a copy after each; the copies are selected |
+| A change in the Style panel | written to all; a field shows a value all share, else "Mixed". No Text field and no typing on the screen |
+| Drag one of them (Design) | all go to the drop place, in source order. Freely placed ones with Free position on move together by the same distance, snapping with the box around them |
+| Arrows | siblings of one parent, all in the flow: one place among them, their order kept (nothing at an end). All placed freely: 1px (Shift: 8px). Mixed: nothing |
+| Cmd/Ctrl + arrows | each one's width or height |
+| Shift+Enter | the parents, once each. Enter and Tab need one |
+| Cmd/Ctrl + C, X | keep the elements' source (in source order) in the page's memory, and put it on the system clipboard as text when the browser allows; X removes them |
+| Cmd/Ctrl + V | what the page keeps, after the primary element, or at the end of the active screen's body; the pasted ones are selected. So a part goes from one screen to another. Ids stay, as with duplicate |
+
+Copy and paste work for one element too. They are left to the browser in a field, in the code editor, while typing in an element, for text marked outside the canvas, and (paste) while the page keeps nothing; text from outside is not turned into elements.
+
+**Drawn:** a thin outline on each, one dashed box around all with "N elements · W × H", no handles; past 50 only the box. The Alt distances are from that box.
+
+**One step each:** `applyMany` changes all on one reading of the source (styles by number; removals and copies from the end), and keeps the selection for undo and redo; numbers that no longer exist are dropped.
+
+`tagent-proto-edit-select` and `-render` carry `eids` (the whole list); `tagent-proto-edit-selected` carries `shift` for Shift+click and `echo` when it answers the page. New: `tagent-proto-edit-marquee { rect, end }` (page), `tagent-proto-canvas-picked { items, end }` (its answer) and `tagent-proto-canvas-marquee { phase, rect, items, shift }` (a marquee in the screen). `-box` carries `items` for every selected element: `[eid, x, y, w, h, ex, ey, inline, left, top]`. Lists are cut at 200 and only numbers of the page's own source are used.
+
+**Not built:** resize handles for several, align and distribute, grouping, a layers tree, pasting text or images from outside as elements.

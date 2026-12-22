@@ -4282,6 +4282,8 @@ I18n.add({
   "On this computer": "\u8fd9\u53f0\u7535\u8111\u4e0a",
   "CLAUDE_PATH or CLAUDE_CONFIG_DIR is set for the server, so it uses that Claude Code and ignores this part.": "\u670d\u52a1\u5668\u8bbe\u7f6e\u4e86 CLAUDE_PATH \u6216 CLAUDE_CONFIG_DIR\uff0c\u6240\u4ee5\u5b83\u4f7f\u7528\u90a3\u4e2a Claude Code\uff0c\u4e0d\u7406\u4f1a\u8fd9\u4e00\u90e8\u5206\u3002",
   "Use T-Agent\u2019s copy when it is installed": "\u5df2\u5b89\u88c5\u65f6\u4f7f\u7528 T-Agent \u7684\u526f\u672c",
+  "Keep Claude Code up to date with T-Agent": "\u8ba9 Claude Code \u968f T-Agent \u4e00\u8d77\u66f4\u65b0",
+  "T-Agent will update its copy to the pinned version by itself.": "T-Agent \u4f1a\u81ea\u52a8\u628a\u5b83\u7684\u526f\u672c\u66f4\u65b0\u5230\u56fa\u5b9a\u7248\u672c\u3002",
   "Picture\u2026": "\u56fe\u7247\u2026",
   "Remove picture": "\u79fb\u9664\u56fe\u7247",
   "Resize picture": "\u8c03\u6574\u56fe\u7247\u5927\u5c0f",

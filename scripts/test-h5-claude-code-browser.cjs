@@ -14,8 +14,8 @@ const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
 const SHOTS = process.env.H5_SHOT_DIR || '';
-const PINNED = '2.1.336';
-const status = (fields = {}) => ({ pinned: PINNED, installed_version: '', source: 'managed', using: 'system', system_path: '/Users/me/.local/bin/claude', state: 'idle', overridden: false, ...fields });
+const PINNED = '2.1.355';
+const status = (fields = {}) => ({ pinned: PINNED, installed_version: '', source: 'managed', using: 'system', system_path: '/Users/me/.local/bin/claude', state: 'idle', overridden: false, auto_update: true, ...fields });
 
 async function openPage(browser, { width = 390, height = 844, wide = false, chinese = false, model }) {
   const context = await browser.newContext({ viewport: wide ? { width: 1440, height: 900 } : { width, height }, ...(wide ? {} : { isMobile: true, hasTouch: true }), ...(SHOTS && !wide ? { deviceScaleFactor: 3 } : {}) });
@@ -87,7 +87,8 @@ async function assertFits(page, label) {
 const modelOf = (first = status()) => {
   const model = { calls: [], current: first, polls: 0, outcome: 'ok' };
   model.answer = (method, body) => {
-    if (method === 'PUT') model.current = { ...model.current, source: body.source, using: body.source === 'managed' && model.current.installed_version ? 'managed' : 'system' };
+    if (method === 'PUT' && 'auto_update' in body) model.current = { ...model.current, auto_update: body.auto_update };
+    else if (method === 'PUT') model.current = { ...model.current, source: body.source, using: body.source === 'managed' && model.current.installed_version ? 'managed' : 'system' };
     else if (model.current.state === 'installing' && (model.polls += 1) >= 2) {
       model.current = model.outcome === 'ok'
         ? status({ installed_version: PINNED, using: 'managed' })
@@ -130,6 +131,10 @@ const chipText = page => page.locator('#h5-claude-code-chip').innerText();
       await page.waitForFunction(() => document.getElementById('h5-claude-code-chip').innerText === 'Using the claude of this computer');
       assert.ok(model.calls.includes('PUT /api/claude-code {"source":"system"}'), model.calls.join(' | '));
       assert.equal(await page.locator('#h5-claude-code-managed').isChecked(), false);
+      assert.equal(await page.locator('#h5-claude-code-auto').isChecked(), true);
+      await tap('#h5-claude-code-auto');
+      await page.waitForFunction(() => !document.getElementById('h5-claude-code-auto').checked);
+      assert.ok(model.calls.includes('PUT /api/claude-code {"auto_update":false}'), model.calls.join(' | '));
       assert.deepEqual(errors, []);
       await context.close();
     }

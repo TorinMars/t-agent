@@ -24,11 +24,11 @@ test('the page navigation rail: its destinations and the one that is the current
   const core = ['sessions', 'attention'];
   assert.equal(railDestinations().find(item => item.view === 'attention').toggle, true, 'Attention toggles a panel, it is not a page');
   // Nothing known: the apps that are on by default, in the registry's order.
-  assert.deepEqual(ids(), [...core, 'maps', 'protos', 'learn', 'mail', 'usage-time', 'memories']);
+  assert.deepEqual(ids(), [...core, 'maps', 'protos', 'learn', 'mail', 'usage-time', 'memories', 'editor']);
   // Every app that is on, the pinned ones first in the order of the pins, the rest in the registry's order; no limit of three.
-  const on = ['maps', 'protos', 'learn', 'mail', 'usage-time', 'memories', 'engine-proxy', 'mesh', 'clipboard'];
+  const on = ['maps', 'protos', 'learn', 'mail', 'usage-time', 'memories', 'engine-proxy', 'mesh', 'clipboard', 'editor'];
   assert.deepEqual(ids({ on }), [...core, ...on]);
-  assert.deepEqual(ids({ on, pins: ['mesh', 'mail', 'learn', 'maps'] }), [...core, 'mesh', 'mail', 'learn', 'maps', 'protos', 'usage-time', 'memories', 'engine-proxy', 'clipboard']);
+  assert.deepEqual(ids({ on, pins: ['mesh', 'mail', 'learn', 'maps'] }), [...core, 'mesh', 'mail', 'learn', 'maps', 'protos', 'usage-time', 'memories', 'engine-proxy', 'clipboard', 'editor']);
   assert.deepEqual(railDestinations({ on, pins: ['mail'] }).filter(item => item.pinned).map(item => item.view), ['mail'], 'a pinned item is marked');
   assert.deepEqual(ids({ on: ['mail'], pins: ['maps', 'mail'] }), [...core, 'mail'], 'an app that is off is not on the rail, pinned or not');
   assert.deepEqual(ids({ on: ['maps', 'learn'], pins: ['learn'], learnOn: false }), [...core, 'maps'], 'Learn goes with its switch at once');

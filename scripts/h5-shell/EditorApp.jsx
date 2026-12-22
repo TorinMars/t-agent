@@ -161,7 +161,9 @@ export function EditorPage({ state, ui }) {
     if (doc && line) {
       if (doc.view) revealPlace(doc.view, { line, column }); else doc.reveal = { line, column };
     }
-    if (doc && !editor.touch) setTimeout(() => viewOf()?.focus(), 0);
+    // A preview (one click or Enter in the tree) leaves the focus on the row, so that F2, Delete and the arrows stay with the tree. And never out of a name
+    // that is being typed: the file may arrive after the person has moved on, and the field gives up when it loses the focus.
+    if (doc && !editor.touch && !preview) setTimeout(() => { if (!document.getElementById('h5-editor-name')) viewOf()?.focus(); }, 0);
     return doc;
   };
   const jump = next => { if (next) void editor.openFile(next.path, { line: next.line, column: next.column, record: false }); };

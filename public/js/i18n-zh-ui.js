@@ -5252,6 +5252,10 @@ I18n.add({
   "Read the whole change before you answer: lines with - are removed, lines with + are added.": "回答前请看完整改动：以 - 开头的行会删除，以 + 开头的行会新增。",
   // The Editor app (scripts/h5-shell/Editor*.jsx; docs/design/file-editor.md)
   "Editor": "编辑器",
+  "editor": "编辑器",
+  "auto save": "自动保存",
+  "autosave": "自动保存",
+  "word wrap": "自动换行",
   "Edit the files of a session's folder": "编辑会话所在目录的文件",
   "Open editor": "打开编辑器",
   "Choose a session first: the editor edits the folder of its task": "请先选择一个会话：编辑器编辑的是它所属任务的目录",

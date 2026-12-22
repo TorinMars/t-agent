@@ -83,7 +83,8 @@ Scroll position, cursor and unsaved text are not shared. An engine that has no i
 ## The Files panel
 
 The tree of the working directory (Headless Tree, `file-tree.mjs`) with a hidden files switch, Reload, Collapse all, new file and folder. The open file
-is marked and revealed. A single click opens a preview tab (replaced by the next unless edited); a double click or an edit keeps it. The context menu
+is marked and revealed. A single click opens a preview tab (replaced by the next unless edited) and leaves the focus on the row, so F2, Delete and the arrows work; a double
+click or an edit keeps it, and a double click puts the cursor in the text. The context menu
 (and a row's More button) has New file, New folder, Rename, Move to..., Delete, Copy path, Insert path into terminal and Download; a row is dragged onto a
 folder with a mouse. Names are typed in place and checked (no `/`, not empty, not taken). Delete goes to the engine's trash with an Undo capsule
 (`trash: true`, then `restore`); when the engine says `TRASH_TOO_LARGE` or has no trash, a confirmation in the error colour deletes for good. Tabs follow a

@@ -114,6 +114,10 @@ async function main() {
     await shown('note.md');
     await until(() => fs.existsSync(path.join(work, 'note.md')), 'created');
     await row('note.md').click();
+    // The preview of a click leaves the focus on the row, also after the file has arrived.
+    await shown('note.md');
+    await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 50)));
+    assert.equal(await page.evaluate(() => document.activeElement?.dataset.path), 'note.md', 'the focus stays in the tree');
     await page.keyboard.press('F2');
     await page.locator('#h5-editor-name').fill('notes.md');
     await page.keyboard.press('Enter');

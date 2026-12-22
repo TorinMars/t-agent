@@ -11,7 +11,9 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -33,6 +35,24 @@ func freeUDPPort(t *testing.T) int {
 	}
 	defer c.Close()
 	return c.LocalAddr().(*net.UDPAddr).Port
+}
+
+// stepLimit bounds the waits of these tests: a test that cannot make progress fails with the name of
+// what it waited for, instead of at the time limit of the whole run. It is generous because the race
+// detector makes the userspace stacks hundreds of times slower, and CI machines have few cores.
+const stepLimit = 30 * time.Second
+
+// closeWithin runs a Close and fails the test when it does not return.
+func closeWithin(t *testing.T, what string, closeIt func()) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() { closeIt(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(stepLimit):
+		buf := make([]byte, 1<<20)
+		t.Errorf("%s did not return within %v; goroutines:\n%s", what, stepLimit, buf[:runtime.Stack(buf, true)])
+	}
 }
 
 // pair makes two members that talk to each other over loopback UDP: "server" plays TM1 (inbound
@@ -69,12 +89,12 @@ func pairDial(t *testing.T, serverCfg func(*Config), clientCfg func(*Config), se
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(s.Close)
+	t.Cleanup(func() { closeWithin(t, "Close of the server member", s.Close) })
 	c, err := New(cc)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(c.Close)
+	t.Cleanup(func() { closeWithin(t, "Close of the client member", c.Close) })
 	return s, c
 }
 
@@ -98,7 +118,7 @@ func echoServer(t *testing.T) (port int) {
 
 func roundTrip(t *testing.T, c net.Conn, msg string) {
 	t.Helper()
-	c.SetDeadline(time.Now().Add(10 * time.Second))
+	c.SetDeadline(time.Now().Add(stepLimit))
 	if _, err := c.Write([]byte(msg)); err != nil {
 		t.Fatal(err)
 	}
@@ -130,6 +150,85 @@ func TestInboundTCPReachesLocalhost(t *testing.T) {
 	defer c.Close()
 	roundTrip(t, c, "hello through the mesh")
 	roundTrip(t, c, strings.Repeat("x", 100000))
+}
+
+// sendingServer is a local service that keeps sending on every connection until it breaks.
+func sendingServer(t *testing.T) (port int) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				for chunk := make([]byte, 4096); ; {
+					if _, err := c.Write(chunk); err != nil {
+						return
+					}
+				}
+			}()
+		}
+	}()
+	return ln.Addr().(*net.TCPAddr).Port
+}
+
+// A member that stops while inbound flows are sending must still stop: its stack goes on sending
+// while the WireGuard device is closing.
+func TestCloseWhileInboundFlowsAreSending(t *testing.T) {
+	port := sendingServer(t)
+	server, client := pair(t, nil, nil) // the server has gateway routes, so it runs behind splitDevice
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	for i := 0; i < 4; i++ {
+		c, err := client.DialContext(ctx, "tcp", fmt.Sprintf("10.8.8.10:%d", port))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { c.Close() })
+		c.SetDeadline(time.Now().Add(stepLimit))
+		if _, err := io.ReadFull(c, make([]byte, 4096)); err != nil {
+			t.Fatalf("waiting for the first data of flow %d: %v", i, err)
+		}
+		c.SetDeadline(time.Time{})
+		go io.Copy(io.Discard, c) // keeps the window open, so the server keeps sending
+	}
+	closeWithin(t, "Close of the server member while 4 inbound flows are sending", server.Close)
+}
+
+// sendingOnClose is a stack side that behaves like the netstack device: a packet goes out through an
+// unbuffered channel, and Close still sends packets (the last segments of open flows) before it returns.
+type sendingOnClose struct {
+	*fakeTun
+	packets chan []byte
+}
+
+func (s sendingOnClose) Read(bufs [][]byte, sizes []int, offset int) (int, error) {
+	p, ok := <-s.packets
+	if !ok {
+		return 0, os.ErrClosed
+	}
+	sizes[0] = copy(bufs[0][offset:], p)
+	return 1, nil
+}
+
+func (s sendingOnClose) Close() error {
+	// More than splitDevice can queue (256), so the outcome does not depend on the scheduler.
+	for i := 0; i < 600; i++ {
+		s.packets <- []byte{0x45}
+	}
+	close(s.packets)
+	return nil
+}
+
+func TestSplitDeviceReadsItsStackUntilTheStackIsClosed(t *testing.T) {
+	d := newSplitDevice(sendingOnClose{newFakeTun(), make(chan []byte)}, nil, nil)
+	closeWithin(t, "Close of a split device whose stack sends while closing", func() { d.Close() })
 }
 
 func TestInboundUDPReachesLocalhost(t *testing.T) {
@@ -248,6 +347,7 @@ func TestProxySocksHTTPAndControl(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
+	c.SetDeadline(time.Now().Add(stepLimit))
 	c.Write([]byte{5, 1, 0})
 	r := bufio.NewReader(c)
 	b := make([]byte, 2)
@@ -270,6 +370,7 @@ func TestProxySocksHTTPAndControl(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer h.Close()
+	h.SetDeadline(time.Now().Add(stepLimit))
 	fmt.Fprintf(h, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\n", target, target)
 	hr := bufio.NewReader(h)
 	status, _ := hr.ReadString('\n')
@@ -282,6 +383,7 @@ func TestProxySocksHTTPAndControl(t *testing.T) {
 	// a name is refused (the mesh has no names)
 	h2, _ := net.Dial("tcp", p.Addr())
 	defer h2.Close()
+	h2.SetDeadline(time.Now().Add(stepLimit))
 	fmt.Fprintf(h2, "CONNECT example.com:443 HTTP/1.1\r\nHost: example.com:443\r\n\r\n")
 	st2, _ := bufio.NewReader(h2).ReadString('\n')
 	if !strings.Contains(st2, "502") {
@@ -321,6 +423,8 @@ func TestControlSocket(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer c.Close()
+		// A ping of one echo may take its own 2 s on top of the dial.
+		c.SetDeadline(time.Now().Add(stepLimit))
 		fmt.Fprintln(c, line)
 		var m map[string]any
 		json.NewDecoder(c).Decode(&m)

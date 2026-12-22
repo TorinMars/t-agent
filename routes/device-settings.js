@@ -57,6 +57,9 @@ const ALLOWLIST = Object.freeze([
   // Which apps are on, as that engine reads them (routes/apps.js; the read only: Manage apps tells an engine that does not have it yet, which ignores the choice).
   { method: 'GET', path: /^\/apps$/, body: null },
   { method: 'POST', path: /^\/plugin-market\/retry\/[a-z0-9][a-z0-9-]{0,40}$/, body: [] },
+  // Where that device gets its updates (routes/update-source.js).
+  { method: 'GET', path: /^\/system\/update-source$/, body: null, timeoutMs: 20_000 },
+  { method: 'PUT', path: /^\/system\/update-source$/, body: ['source'], timeoutMs: 20_000 },
   { method: 'GET', path: /^\/environment\/tools$/, body: null, timeoutMs: 30_000 },
   { method: 'POST', path: /^\/environment\/tools$/, body: [], timeoutMs: 30_000 },
 ]);
@@ -100,6 +103,7 @@ function createEngineDeviceSettingsRouter(options = {}) {
     publicAddress = () => require('./public-address').createPublicAddressRouter(),
     pluginMarket = () => require('./plugin-market').createPluginMarketRouter({ requireAuth: pass, clientOrigin: pass }),
     apps = () => require('./apps').createAppsRouter({ requireAuth: pass, clientOrigin: pass }),
+    updateSource = () => require('./update-source').createUpdateSourceSettingsRouter(),
   } = options;
   const { effectiveWorkDir, saveWorkDir } = require('../services/work-dir');
   const router = express.Router();
@@ -133,6 +137,7 @@ function createEngineDeviceSettingsRouter(options = {}) {
   router.use('/public-address', publicAddress());
   router.use('/plugin-market', pluginMarket());
   router.use('/apps', apps());
+  router.use('/system', updateSource());
   router.use('/attention/widget/settings', (req, res, next) => {
     const target = widget();
     if (!target) return res.status(404).json({ error: 'WIDGET_UNAVAILABLE' });

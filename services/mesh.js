@@ -277,7 +277,12 @@ function sharedMesh() {
   shared = createMesh({
     readValue: read, writeValue: value => store.writeState(db, STATE_KEY, value), dir,
     hub: createHub({ dir, host: cleanState(read()).hub.host }),
-    binary: createMeshBinary({ dir: download ? dir : null, version, repository: config.updateRepository, devPath: path.join(__dirname, '..', 'apps', 'mesh', 'dist', 'tagent-mesh') }),
+    binary: createMeshBinary({ dir: download ? dir : null, version, repository: config.updateRepository,
+      // The release store of this engine, then the main engine, then GitHub (services/release-asset.js).
+      fetchAsset: async name => {
+        const res = await require('./release-asset').sharedReleaseAssets().open({ repository: config.updateRepository, version, name });
+        return { status: res.statusCode, body: res };
+      }, devPath: path.join(__dirname, '..', 'apps', 'mesh', 'dist', 'tagent-mesh') }),
     enabled: () => !dataHome.runningTests() && require('./apps-enabled').isOn(db, 'mesh'),
     identity: () => { const { engine_id: instanceId, name } = require('./engine-identity').getEngineIdentity(); return { instance_id: instanceId, name }; },
     decorate: member => require('./mesh-phone').sharedMeshPhone().decorate(member),

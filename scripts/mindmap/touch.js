@@ -108,7 +108,7 @@ export function attachTouch(mind, { editing, finishEdit, requestEdit, onDragEnd,
     }
     if (mode !== 'idle') return;
     const topic = topicOf(e.target);
-    press = { id: e.pointerId, start: point(e), last: point(e), topic, link: Boolean(linkOf(e.target)), selectedBefore: Boolean(topic && mind.currentNodes.includes(topic)) };
+    press = { id: e.pointerId, start: point(e), last: point(e), topic, link: Boolean(linkOf(e.target)), mark: Boolean(e.target.closest && e.target.closest('.mm-task')), selectedBefore: Boolean(topic && mind.currentNodes.includes(topic)) };
     mode = 'press';
     // A finger held still on a topic (not a link, not while a topic is being edited) opens the topic's menu; the lift after it is not a tap, and no drag starts.
     if (onLongPress && topic && topic.nodeObj && !press.link && !editing()) {
@@ -166,11 +166,11 @@ export function attachTouch(mind, { editing, finishEdit, requestEdit, onDragEnd,
   }
 
   function tap() {
-    const { topic, selectedBefore, last, link } = press;
+    const { topic, selectedBefore, last, link, mark } = press;
     reset();
     if (editing()) { finishEdit(); return; }
-    // A tap on a link in the text opens the link (the click that follows, in editor.js) and selects or edits nothing.
-    if (link) { lastTap = { time: 0, id: null }; return; }
+    // A tap on a link in the text opens the link, and one on the task mark its menu (the click that follows, in editor.js); neither edits anything.
+    if (link || mark) { lastTap = { time: 0, id: null }; return; }
     if (!topic || !topic.nodeObj) { mind.clearSelection(); return; }
     // A tap on the picture of a topic selects it, like a click with a mouse (the library does not edit on a click outside the text either): the text is edited
     // by a tap on the text, and the picture has its own tools while its topic is selected ("Pictures on topics" in docs/design/mind-maps.md).

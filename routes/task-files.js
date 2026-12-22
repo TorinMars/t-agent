@@ -1,25 +1,32 @@
 const express = require('express');
 const files = require('../services/task-files');
 const { IMAGE_HEADERS, sendRaw } = require('../services/file-content');
+const fileSearch = require('../services/file-search');
+const fileGit = require('../services/file-git');
+const trash = require('../services/file-trash');
+const javaDefinition = require('../services/java-definition');
 
 function errorResponse(res, error) {
   const code = /^[A-Z0-9_]+$/.test(error.message || '') ? error.message : 'FILE_OPERATION_FAILED';
   res.status(error.statusCode || 500).json({ error: code });
 }
 
+// What this version of the files API has beside list, read and write, as /v1/info lists it.
+const CAPABILITIES = Object.freeze(['files:stat', 'files:names', 'files:search', 'files:java-definition', 'files:git', 'files:trash']);
+
 function createTaskFilesRouter({ getTask, canRead = () => true, canWrite = () => true } = {}) {
   if (typeof getTask !== 'function') throw new TypeError('getTask is required');
   const router = express.Router({ mergeParams: true });
 
-  // `?terminal=<id>` on a read (GET): the root is that terminal's own directory instead of the task's working directory (a file link of a
+  // `?terminal=<id>` on a read (GET, and the POST reads /stat and /definition): the root is that terminal's own directory instead of the task's working directory (a file link of a
   // terminal that kept its directory after the task's directory changed). Only a terminal of this task; writes always use the task root.
-  function taskFor(req, res) {
+  function taskFor(req, res, { read = req.method === 'GET' } = {}) {
     const task = getTask(req);
     if (!task) {
       res.status(404).json({ error: 'TASK_NOT_FOUND' });
       return null;
     }
-    if (req.method !== 'GET' || req.query.terminal === undefined) return task;
+    if (!read || req.query.terminal === undefined) return task;
     try {
       const terminal = require('./terminal');
       const id = terminal.assertTerminal(task.id, String(req.query.terminal));
@@ -37,6 +44,33 @@ function createTaskFilesRouter({ getTask, canRead = () => true, canWrite = () =>
       next();
     };
   }
+
+  // A read that works for a while: a page that goes away stops it (its child process).
+  function reading(work) {
+    return async (req, res) => {
+      const task = taskFor(req, res, { read: true });
+      if (!task) return;
+      const gone = new AbortController();
+      res.on('close', () => { if (!res.writableFinished) gone.abort(); });
+      try { res.json(await work(task, req, { signal: gone.signal })); }
+      catch (error) { errorResponse(res, error); }
+    };
+  }
+  const reads = requireScope('files:read', canRead);
+
+  // The editor's routes ("docs/design/file-editor-api.md").
+  router.post('/stat', reads, reading((task, req) => files.statPaths(task, (req.body || {}).paths)));
+  router.get('/names', reads, reading((task, req, options) => fileSearch.names(task, req.query, options)));
+  router.get('/search', reads, reading((task, req, options) => fileSearch.search(task, req.query, options)));
+  router.post('/definition', reads, reading((task, req, options) => javaDefinition.definition(task, req.body || {}, options)));
+  router.get('/git/status', reads, reading((task, req, options) => fileGit.status(task, options)));
+  router.get('/git/base', reads, reading((task, req, options) => fileGit.base(task, req.query.path, options)));
+  router.post('/restore', requireScope('files:write', canWrite), (req, res) => {
+    const task = taskFor(req, res);
+    if (!task) return;
+    try { res.json(trash.restore(task, (req.body || {}).trash_id)); }
+    catch (error) { errorResponse(res, error); }
+  });
 
   router.get('/content', requireScope('files:read', canRead), (req, res) => {
     const task = taskFor(req, res);
@@ -107,11 +141,11 @@ function createTaskFilesRouter({ getTask, canRead = () => true, canWrite = () =>
     const task = taskFor(req, res);
     if (!task) return;
     const body = req.body || {};
-    try { res.json(files.remove(task, body.path, body.recursive === true)); }
+    try { res.json(body.trash === true ? trash.put(task, body.path) : files.remove(task, body.path, body.recursive === true)); }
     catch (error) { errorResponse(res, error); }
   });
 
   return router;
 }
 
-module.exports = { createTaskFilesRouter, errorResponse };
+module.exports = { CAPABILITIES, createTaskFilesRouter, errorResponse };

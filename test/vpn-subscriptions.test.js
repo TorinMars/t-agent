@@ -7,8 +7,8 @@ const crypto = require('node:crypto');
 const express = require('express');
 const Database = require('better-sqlite3');
 const { createSettingsSync, CAPABILITY } = require('../services/settings-sync');
-const { createVpn, mergeSubscriptions, cleanSubscriptions, checkName, SUB, VpnError } = require('../services/vpn');
-const { createVpnRouter } = require('../routes/vpn');
+const { createVpn, mergeSubscriptions, mergeChoice, cleanSubscriptions, checkName, SUB, VpnError } = require('../services/vpn');
+const { createVpnRouter, createVpnAppConfigRouter, createVpnProfileRouter } = require('../routes/vpn');
 const syncStore = require('../services/settings-sync-store');
 
 const OWNER = 'me';
@@ -413,4 +413,182 @@ test('the routes: list with masked hints, add, edit, refresh one, delete; short 
     const left = await call('DELETE', `/subscriptions/${added.body.id}`);
     assert.deepEqual(left.body.subscriptions.map(item => item.id), ['default']);
   });
+});
+
+// ---- The subscription the phones use ----
+const added = async (service, name, url, extra = {}) => (await service.addSubscription(OWNER, { name, url, ...extra })).id;
+
+test('the phones\' choice: absent is the default without a rewrite, an unknown id is refused, the profile and its ETag follow the choice', async () => {
+  const { db, service, changes, events, clock } = make();
+  await service.save(OWNER, { subscription_url: DEFAULT_URL });
+  const work = await added(service, 'Work', WORK_URL);
+  assert.equal(service.appId(OWNER), 'default');
+  const row = rawRow(db, `vpn:${OWNER}`).value;
+  await service.useSubscription(OWNER, 'default');
+  assert.equal(rawRow(db, `vpn:${OWNER}`).value, row, 'choosing what is used already rewrites nothing');
+  for (const bad of ['nope', '../x', '', 5, undefined]) await assert.rejects(service.useSubscription(OWNER, bad), { code: 'VPN_SUBSCRIPTION_NOT_FOUND', statusCode: 404 });
+  const first = await service.profile(OWNER);
+  assert.equal(first.subscription, 'default');
+  changes.length = 0;
+  events.length = 0;
+  clock.now += 1000;
+  const list = await service.useSubscription(OWNER, work);
+  assert.deepEqual(list.subscriptions.map(item => [item.name, item.in_use_by_app]), [['Default', false], ['Work', true]]);
+  assert.deepEqual(changes, ['vpn']);
+  assert.deepEqual(events, ['vpn-profile'], 'told once');
+  assert.equal(service.exportForSync(OWNER).app_subscription.id, work);
+  const second = await service.profile(OWNER);
+  assert.equal(second.subscription, work);
+  assert.notEqual(second.sha256, first.sha256);
+  assert.ok(second.text.includes('node-of-work'));
+  events.length = 0;
+  await service.useSubscription(OWNER, work);
+  assert.deepEqual(events, []);
+});
+
+test('the phone is told of a change of the subscription in use only; the timer fetches it, the default and the engine\'s', async () => {
+  const texts = { default: 'a', work: 'b', other: 'c' };
+  const { service, events, clock, fetched } = make({ service: { fetchProfile: async address => { fetched.push(address); const host = address.split('//')[1].split('.')[0]; return { status: 200, body: Buffer.from(profileOf(texts[host])) }; } } });
+  await service.save(OWNER, { subscription_url: DEFAULT_URL });
+  const work = await added(service, 'Work', WORK_URL);
+  await added(service, 'Other', 'https://other.example.test/s');
+  await service.useSubscription(OWNER, work);
+  events.length = 0;
+  fetched.length = 0;
+  clock.now += 2 * 3600_000;
+  texts.default = 'a2';
+  texts.work = 'b2';
+  await service.refreshDue();
+  assert.deepEqual(fetched.sort(), [DEFAULT_URL, WORK_URL].sort(), 'not the one nothing uses');
+  assert.deepEqual(events, ['vpn-profile'], 'once, for the one in use');
+  events.length = 0;
+  texts.default = 'a3';
+  await service.refresh(OWNER);
+  assert.deepEqual(events, [], 'a change of the default is not the phone\'s now');
+  await service.save(OWNER, { subscription_url: '' });
+  assert.deepEqual(events, [], 'nor is its removal');
+  assert.equal((await service.profile(OWNER)).subscription, work, 'the phone still has its profile without a default address');
+});
+
+test('deleting the one in use falls back to the default and says so; the default without an address is no subscription', async () => {
+  const { service, events } = make();
+  await service.save(OWNER, { subscription_url: DEFAULT_URL });
+  const work = await added(service, 'Work', WORK_URL);
+  await service.useSubscription(OWNER, work);
+  events.length = 0;
+  service.removeSubscription(OWNER, work);
+  assert.deepEqual(events, ['vpn-profile']);
+  assert.equal(service.appId(OWNER), 'default');
+  const view = service.appList(OWNER);
+  assert.deepEqual([view.app_subscription, view.app_subscription_missing], ['default', true]);
+  await service.useSubscription(OWNER, 'default');
+  assert.equal(service.appList(OWNER).app_subscription_missing, false);
+  await service.save(OWNER, { subscription_url: '' });
+  await assert.rejects(service.profile(OWNER), { code: 'VPN_NO_SUBSCRIPTION' });
+});
+
+test('the choice is synced by its own time: the later one wins, another edit does not lose it, an older engine\'s value keeps it', async () => {
+  const { a, b } = pair();
+  a.clock.now = 2000;
+  await a.vpn.save(OWNER, { subscription_url: DEFAULT_URL });
+  const one = await a.vpn.addSubscription(OWNER, { name: 'One', url: 'https://one.example.test/s' });
+  await converge(a, b);
+  a.clock.now = 3000;
+  await a.vpn.useSubscription(OWNER, one.id);
+  b.clock.now = 4000;
+  b.vpn.saveApps(OWNER, { mode: 'allow', packages: ['com.example.app'] }); // a later edit of something else, made before B heard of the choice
+  await converge(a, b);
+  assert.equal(a.vpn.appId(OWNER), one.id);
+  assert.equal(b.vpn.appId(OWNER), one.id);
+  b.clock.now = 5000;
+  await b.vpn.useSubscription(OWNER, 'default');
+  await converge(a, b);
+  assert.equal(a.vpn.appId(OWNER), 'default');
+  // a value without the field (an older engine) keeps the choice
+  const old = { ...a.vpn.exportForSync(OWNER) };
+  delete old.app_subscription;
+  a.vpn.importFromSync(OWNER, old);
+  assert.equal(a.vpn.exportForSync(OWNER).app_subscription.id, 'default');
+  assert.equal(a.vpn.aheadOfSync(OWNER, old), true);
+  assert.equal(a.vpn.aheadOfSync(OWNER, a.vpn.exportForSync(OWNER)), false);
+  assert.throws(() => a.vpn.importFromSync(OWNER, { ...old, app_subscription: { id: '../x', at: 1 } }), /INVALID_SYNC_VALUE/);
+  assert.deepEqual(mergeChoice({ id: 'default', at: 1, by: 'A' }, { id: 'x1', at: 1, by: 'B' }).id, 'x1', 'a tie goes to the greater engine id');
+});
+
+test('a choice made on another device: this engine tells its phone once it has the profile', async () => {
+  const { service: source } = make();
+  await source.save(OWNER, { subscription_url: DEFAULT_URL });
+  const work = await added(source, 'Work', WORK_URL);
+  const target = make();
+  target.service.importFromSync(OWNER, source.exportForSync(OWNER));
+  await settle();
+  await source.useSubscription(OWNER, work);
+  target.events.length = 0;
+  target.service.importFromSync(OWNER, source.exportForSync(OWNER));
+  await settle();
+  assert.equal(target.service.appId(OWNER), work);
+  assert.ok(target.events.includes('vpn-profile'));
+  assert.equal((await target.service.profile(OWNER)).subscription, work);
+});
+
+test('the app\'s routes: add, edit, delete, update, choose; guarded; no address in any list view or log; the profile names its subscription; the page marks the one in use', async () => {
+  const { service } = make();
+  await service.save(OWNER, { subscription_url: DEFAULT_URL });
+  let signedIn = true;
+  const app = express();
+  app.use((req, res, next) => { req.session = signedIn ? { user: { login: OWNER } } : {}; next(); });
+  const requireAuth = (req, res, next) => (signedIn ? next() : res.status(401).json({ error: 'AUTH_REQUIRED' }));
+  app.use('/cfg', createVpnAppConfigRouter({ service: () => service, requireAuth }));
+  app.use('/profile', createVpnProfileRouter({ service: () => service, authenticated: () => signedIn }));
+  app.use('/api/vpn', createVpnRouter({ service: () => service, requireAuth }));
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise(resolve => server.once('listening', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const logged = [];
+  const warn = console.warn;
+  console.warn = (...args) => logged.push(args.join(' '));
+  const call = async (method, route, body, headers = { 'x-requested-with': 'XMLHttpRequest' }) => {
+    const response = await fetch(base + route, { method, headers: { ...headers, ...(body === undefined ? {} : { 'content-type': 'application/json' }) }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const text = await response.text();
+    let json = null;
+    try { json = JSON.parse(text); } catch { /* the profile is YAML */ }
+    return { status: response.status, headers: response.headers, text, body: json };
+  };
+  try {
+    assert.equal((await call('POST', '/cfg/use', { id: 'default' }, {})).status, 403, 'a mutation needs X-Requested-With');
+    const made = await call('POST', '/cfg/subscriptions', { name: 'Work', url: WORK_URL, update_hours: 6 });
+    assert.equal(made.status, 200);
+    const work = made.body.subscriptions[1].id;
+    assert.deepEqual(made.body.subscriptions.map(item => [item.name, item.in_use]), [['Default', true], ['Work', false]]);
+    assert.deepEqual([made.body.app_subscription, made.body.app_subscription_missing, made.body.max], ['default', false, 20]);
+    assert.equal(made.body.subscription_url, DEFAULT_URL, 'the field of older apps stays');
+    const lists = view => JSON.stringify(view.subscriptions);
+    assert.ok(!lists(made.body).includes('TOKEN') && !made.text.includes('WORK-TOKEN'));
+    assert.equal((await call('GET', `/cfg/subscriptions/${work}`)).body.url, WORK_URL, 'the edit form echoes it');
+    assert.equal((await call('GET', '/cfg/subscriptions/ghost')).status, 404);
+    assert.equal((await call('POST', `/cfg/subscriptions/${work}`, { name: 'Office' })).body.subscriptions[1].name, 'Office');
+    assert.equal((await call('POST', `/cfg/subscriptions/${work}`, { url: 'ftp://x' })).body.error, 'VPN_URL_INVALID');
+    assert.equal((await call('POST', `/cfg/subscriptions/${work}/refresh`)).status, 200);
+    assert.equal((await call('POST', '/cfg/subscriptions/ghost/refresh')).status, 404);
+    assert.equal((await call('POST', '/cfg/use', { id: 'ghost' })).status, 404);
+    const used = await call('POST', '/cfg/use', { id: work });
+    assert.equal(used.body.app_subscription, work);
+    const profile = await call('GET', '/profile');
+    assert.equal(profile.headers.get('x-vpn-subscription'), work);
+    assert.ok(profile.text.includes('node-of-work'));
+    const page = await call('GET', '/api/vpn/subscriptions');
+    assert.deepEqual(page.body.subscriptions.map(item => item.in_use_by_app), [false, true]);
+    assert.ok(!page.text.includes('TOKEN'));
+    const removed = await call('DELETE', `/cfg/subscriptions/${work}`);
+    assert.deepEqual([removed.body.app_subscription, removed.body.app_subscription_missing], ['default', true]);
+    assert.equal((await call('DELETE', '/cfg/subscriptions/default')).body.error, 'VPN_SUBSCRIPTION_DEFAULT');
+    signedIn = false;
+    assert.equal((await call('GET', '/cfg')).status, 401);
+    assert.equal((await call('POST', '/cfg/use', { id: 'default' })).status, 401);
+    assert.ok(!logged.join(' ').includes('TOKEN'));
+  } finally {
+    console.warn = warn;
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+  }
 });

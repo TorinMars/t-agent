@@ -105,7 +105,7 @@ export function normalizeSubscriptions(answer) {
     const profile = raw.profile && typeof raw.profile === 'object' ? raw.profile : {};
     out.push({
       id: raw.id, name: raw.name.slice(0, SUBSCRIPTION_NAME_MAX), isDefault: raw.id === DEFAULT_SUBSCRIPTION, hasUrl: raw.has_url !== false, hint: typeof raw.hint === 'string' ? raw.hint : '',
-      proxies: Number.isInteger(profile.proxies) ? profile.proxies : 0, error: typeof profile.error === 'string' && profile.error ? profile.error : null, fetched: Boolean(profile.updated_at),
+      proxies: Number.isInteger(profile.proxies) ? profile.proxies : 0, error: typeof profile.error === 'string' && profile.error ? profile.error : null, fetched: Boolean(profile.updated_at), usedByPhone: raw.in_use_by_app === true,
     });
   }
   return { list: out, max: answer && Number.isInteger(answer.max) ? answer.max : 20 };

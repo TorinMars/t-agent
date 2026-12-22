@@ -1113,13 +1113,13 @@ test('the VPN: the pinned official core, its notice, the fd launcher, the servic
   assert.match(manifest, /<service\s+android:name="\.MihomoVpnService"\s+android:exported="true"\s+android:foregroundServiceType="systemExempted"\s+android:permission="android\.permission\.BIND_VPN_SERVICE">\s*<intent-filter>\s*<action android:name="android\.net\.VpnService" \/>/);
   assert.match(manifest, /android:name="\.VpnTile"[\s\S]*?android:permission="android\.permission\.BIND_QUICK_SETTINGS_TILE"[\s\S]*?android\.service\.quicksettings\.action\.QS_TILE/);
   assert.ok(manifest.includes('<uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED" />'));
-  // The subscription's address is edited only in the app (Settings › VPN): it is never logged, never kept on the phone, and shown masked until Show.
-  for (const file of ['VpnActivity.kt', 'VpnSync.kt', path.join('core', 'Subscription.kt')]) {
+  // The subscription's address is edited only in the app (Settings › VPN): it is never logged, never kept on the phone, and masked in the edit form until the eye button.
+  for (const file of ['VpnActivity.kt', 'VpnSync.kt', 'SubscriptionDialog.kt', path.join('core', 'Subscription.kt'), path.join('core', 'Subscriptions.kt')]) {
     const code = read(path.join(KOTLIN, file)).split('\n').filter(line => !/^\s*(\/\/|\/\*|\*)/.test(line)).join('\n');
     assert.doesNotMatch(code, /\bLog\.|println|printStackTrace/, `${file} logs`);
   }
-  assert.doesNotMatch(read(path.join(KOTLIN, 'VpnStore.kt')).split('\n').filter(line => !/^\s*(\/\/|\/\*|\*)/.test(line)).join('\n'), /subscription/i, 'the phone keeps no subscription address');
-  assert.match(read(path.join(KOTLIN, 'VpnActivity.kt')), /if \(revealed\) view\.url else Subscription\.mask\(view\.url\)/);
+  assert.doesNotMatch(read(path.join(KOTLIN, 'VpnStore.kt')).split('\n').filter(line => !/^\s*(\/\/|\/\*|\*)/.test(line)).join('\n'), /subscriptionUrl|subscription_url|\.url\b|https?:/i, 'the phone keeps no subscription address (only ids and group choices)');
+  assert.match(read(path.join(KOTLIN, 'SubscriptionDialog.kt')), /END_ICON_PASSWORD_TOGGLE/);
   for (const activity of ['VpnActivity', 'AppsActivity', 'OpenSourceActivity', 'CaptureActivity', 'CaptureRecordActivity', 'SettingsActivity', 'SkipAdsActivity', 'FloatBallActivity', 'NotificationsActivity', 'AccountActivity', 'AboutActivity']) assert.match(manifest, new RegExp(`<activity\\s+android:name="\\.${activity}"\\s+android:exported="false"`));
   // The core is built from its source in apps/android/core (GPL-3.0, its own LICENSE and NOTICE); the program and the licence text are build outputs, never committed.
   for (const file of ['LICENSE', 'NOTICE', 'core.json', 'go.mod', 'go.sum', 'main.go']) assert.ok(fs.existsSync(path.join(FOLDER, 'core', file)), `apps/android/core lacks ${file}`);

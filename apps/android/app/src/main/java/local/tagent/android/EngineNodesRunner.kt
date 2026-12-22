@@ -51,6 +51,19 @@ object EngineNodesRunner {
     @Volatile private var lastHealth: SelectFailover.Health? = null
     @Volatile private var watching = false
 
+    /** The phone's core takes another subscription's profile: what is known by node or group name belongs to the old one and is dropped. */
+    fun subscriptionChanged() {
+        bad.clear()
+        ownTested.clear()
+        lastHealth = null
+        lastInUse = null
+        VpnRuntime.engineChoices = emptyMap()
+        VpnRuntime.engineChoicesMs = null
+        VpnRuntime.engineNodeCounts = null
+        VpnRuntime.engineNodeCountsMs = null
+        VpnRuntime.lastSelectSwitch = null
+    }
+
     /** The screen turning on is a wake-up too (the broadcast PowerCounters already receives); registered once per process. */
     fun watchScreen(context: Context) {
         val app = context.applicationContext

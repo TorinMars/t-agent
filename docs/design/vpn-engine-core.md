@@ -165,6 +165,8 @@ Battery (Settings › Battery) counts the engine's choices applied, the select-g
 
 See [vpn-engine-proxy.md](vpn-engine-proxy.md): a mixed-port on the same core, its states, the chosen subscription, the three modes (process, system, TUN) and what is not covered.
 
+The twin runs the profile of the subscription the person's phones use, and restarts with fresh node states when that choice changes ("The chosen subscription" there).
+
 ## The VPN log
 
 See [vpn-log.md](vpn-log.md): the engine's and the phone's events as JSON lines, kept 14 days, and `tcli vpn log` and `summary`.

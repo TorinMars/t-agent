@@ -259,17 +259,10 @@
 
     <!-- App settings › VPN: the subscription (VpnActivity.kt, "The subscription" in docs/design/android-vpn.md) -->
     <string name="vpn_section_subscription">Subscription</string>
-    <string name="vpn_subscription">Subscription link</string>
-    <string name="vpn_subscription_none">Not set. Tap to enter the address your VPN provider gave you.</string>
     <string name="vpn_subscription_loading">Reading from your engine…</string>
     <string name="vpn_subscription_failed">Could not read the subscription: %1$s</string>
-    <string name="vpn_subscription_show">Show</string>
-    <string name="vpn_subscription_hide">Hide</string>
-    <string name="vpn_subscription_show_named">Show the subscription link</string>
-    <string name="vpn_subscription_hide_named">Hide the subscription link</string>
-    <string name="vpn_subscription_edit">Subscription link</string>
     <string name="vpn_subscription_field">Address (http or https)</string>
-    <string name="vpn_subscription_helper">Kept by your main engine, which fetches it. It is never shown in full unless you tap Show.</string>
+    <string name="vpn_subscription_helper">Kept by your main engine, which fetches it. It is never shown in full unless you tap the eye button.</string>
     <string name="vpn_subscription_save">Save</string>
     <string name="vpn_subscription_saved">Saved. Your engine fetched the profile.</string>
     <string name="vpn_subscription_bad_empty">Enter the address.</string>
@@ -277,8 +270,6 @@
     <string name="vpn_subscription_bad_spaces">An address has no spaces.</string>
     <string name="vpn_subscription_bad_url">This is not a web address.</string>
     <string name="vpn_subscription_bad_scheme">The address must start with http:// or https://.</string>
-    <string name="vpn_subscription_engine">On your engine</string>
-    <string name="vpn_subscription_engine_value">%1$d proxies · %2$d groups · fetched %3$s</string>
     <string name="vpn_subscription_engine_never">Not fetched yet</string>
     <string name="vpn_subscription_engine_error">Last fetch failed: %1$s</string>
     <string name="vpn_subscription_changes">Profile changes</string>
@@ -293,6 +284,26 @@
     <string name="vpn_change_groups">groups</string>
     <string name="vpn_change_rules">rules</string>
     <string name="vpn_change_providers">providers</string>
+    <string name="vpn_sub_add">Add subscription</string>
+    <string name="vpn_sub_default">Default</string>
+    <string name="vpn_sub_missing">The chosen subscription no longer exists. Using Default.</string>
+    <string name="vpn_sub_none">No address yet</string>
+    <string name="vpn_sub_fetched">%1$d proxies · updated %2$s</string>
+    <string name="vpn_sub_more">Actions for %1$s</string>
+    <string name="vpn_sub_in_use">In use</string>
+    <string name="vpn_sub_edit">Edit</string>
+    <string name="vpn_sub_update_now">Update now</string>
+    <string name="vpn_sub_delete">Delete</string>
+    <string name="vpn_sub_new_title">New subscription</string>
+    <string name="vpn_sub_edit_title">Edit subscription</string>
+    <string name="vpn_sub_name">Name</string>
+    <string name="vpn_sub_name_empty">Enter a name.</string>
+    <string name="vpn_sub_name_long">The name is too long.</string>
+    <string name="vpn_sub_name_bad">The name has characters that are not allowed.</string>
+    <string name="vpn_sub_hours">Update every: %1$s</string>
+    <string name="vpn_sub_delete_title">Delete this subscription?</string>
+    <string name="vpn_sub_delete_message">%1$s is removed on every device. Its address cannot be put back.</string>
+    <string name="vpn_sub_delete_in_use">%1$s is removed on every device. Its address cannot be put back. This phone goes back to Default.</string>
     <string name="vpn_subscription_hours">Update every</string>
     <string name="vpn_subscription_hours_one">1 hour</string>
     <string name="vpn_subscription_hours_value">%1$d hours</string>

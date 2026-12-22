@@ -59,7 +59,8 @@ function harness({ serves = true, setting = {}, subscriptions = { work: { id: 'w
   const emitted = [];
   const core = createVpnCore({
     dir, binary,
-    profile: () => world.defaultProfile,
+    profile: () => (world.phone === 'default' || !world.phone ? world.defaultProfile : (world.subscriptions[world.phone] || {}).copy || null),
+    phoneSubscription: () => world.phone || 'default',
     subscription: id => world.subscriptions[id] || null,
     ensureProfile: id => { ensured.push(id); return Promise.resolve(false); },
     owner: () => 'me',
@@ -300,4 +301,44 @@ test('a core of the chosen subscription left by an earlier run is recognised by 
   fs.writeFileSync(path.join(h.dir, 'twin.pid'), JSON.stringify({ pid: 777, binary: binaryPath, home }));
   make(`${binaryPath} -d ${home} -f ${path.join(home, 'twin.yaml')}`).start();
   assert.deepEqual(killed, [[777, 'SIGKILL']]);
+});
+
+test('the twin follows the subscription the phones use: restarted with its profile, its files and everything known of the old nodes dropped', async () => {
+  const h = harness();
+  h.core.phoneVpn();
+  await ticks(h);
+  assert.equal(h.spawned.length, 1);
+  const home = path.join(h.dir, 'home');
+  fs.mkdirSync(path.join(home, 'proxies'), { recursive: true });
+  fs.writeFileSync(path.join(home, 'proxies', 'set.yaml'), 'old');
+  fs.writeFileSync(path.join(home, 'Country.mmdb'), 'geo');
+  h.core.setInUse('phone', ['default-node']);
+  await h.core.nodesIdle();
+  assert.ok(Object.keys(h.core.nodes().nodes).length > 0);
+  h.world.phone = 'work';
+  const after = h.core.nodes();
+  assert.deepEqual([after.groups, after.nodes, after.at], [{}, {}, null], 'nothing of the old subscription is told for the new one');
+  assert.equal(h.core.inUseNames(), null);
+  await ticks(h, 4);
+  assert.equal(h.spawned[0].child.killedWith, 'SIGTERM');
+  const run = h.spawned.at(-1);
+  assert.equal(run.args[1], home, 'the phone\'s folder');
+  assert.ok(run.config.proxies.some(proxy => proxy.name === 'work-node'));
+  assert.ok(!JSON.stringify(run.config).includes('default-node'));
+  assert.ok(!fs.existsSync(path.join(home, 'proxies', 'set.yaml')), 'the old provider files are gone');
+  assert.ok(fs.existsSync(path.join(home, 'Country.mmdb')), 'the geo database stays');
+  assert.equal(h.core.status().nodes.testing, true);
+});
+
+test('the proxy on the default while the phones use another subscription: the core runs the default for the proxy alone and the phone\'s duties pause', async () => {
+  const h = harness({ setting: { enabled: true } });
+  h.world.phone = 'work';
+  h.world.subscriptions.default = { id: 'default', name: 'Default', copy: DEFAULT_PROFILE, failed: false, proxies: 1, groups: 1 };
+  h.core.phoneVpn();
+  await ticks(h);
+  assert.equal(h.spawned.length, 1);
+  assert.equal(h.spawned[0].args[1], path.join(h.dir, 'home-proxy'));
+  assert.ok(h.spawned[0].config.proxies.some(proxy => proxy.name === 'default-node'));
+  assert.equal(h.core.status().proxy.twin_paused, true);
+  assert.equal(h.core.status().proxy.subscription.id, 'default');
 });

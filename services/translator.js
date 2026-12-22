@@ -31,6 +31,7 @@ const PROMPT = [
   'Translate the meaning, not the words: write it the way a developer would phrase the instruction to a coding assistant in English.',
   'Inside a line you may reorder and rephrase freely; do not follow the Chinese word order or keep Chinese sentence patterns.',
   'Keep code, shell commands, file paths, identifiers, URLs, numbers and any text that is already English exactly as written.',
+  'A marker such as [Pasted text #1 +12 lines] stands for text kept elsewhere: keep every marker exactly as written, at the place in the sentence where it belongs.',
   'Keep the line structure exactly: every line break and every blank line stays, the answer has the same number of lines as the message,',
   'and line N of the answer is the translation of line N of the message. Never join lines or split a line.',
   'Output only the translation: no quotes, no notes, no explanation, no markdown fences.',

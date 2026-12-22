@@ -27,6 +27,16 @@
     return h.toString(16).padStart(8, '0');
   }
   const sessionId = ident => (ident && ident.instance ? `${ident.instance}|${ident.task}|${ident.terminal}` : '');
+  // The text blocks behind the pasted-text markers of a draft ({ "<n>": text }, the optional `pastes` of its value; "Pasted text in the text box" in
+  // docs/design/page-terminal-and-bottom-bar.md), checked: a malformed one is left out, so the text stays usable.
+  function cleanPastes(raw) {
+    const out = {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+    for (const [n, block] of Object.entries(raw)) if (/^[1-9]\d{0,3}$/.test(n) && typeof block === 'string') out[n] = block;
+    return out;
+  }
+  const draftLength = (text, pastes) => Object.values(pastes).reduce((sum, block) => sum + block.length, text.length);
+  const samePastes = (a = {}, b = {}) => Object.keys(a).length === Object.keys(b).length && Object.keys(a).every(n => a[n] === b[n]);
   const draftKey = id => `${DRAFT_PREFIX}${hash32(id, 0x811c9dc5)}${hash32(id, 0x01234567)}`;
   const isDraftKey = name => typeof name === 'string' && name.startsWith(DRAFT_PREFIX);
 
@@ -40,21 +50,23 @@
   }
   const clientLabel = client => CLIENTS[client] || '';
 
-  // A stored draft for the session `id`, checked: { text, at, client, device }, or null (none, malformed, another session's, too old, too long).
+  // A stored draft for the session `id`, checked: { text, at, client, device, pastes? } (the length limit counts the blocks too), or null (none, malformed, another session's, too old, too long).
   function cleanDraft(value, id, now) {
     if (!value || typeof value !== 'object' || sessionId(value) !== id) return null;
     const { text, at } = value;
-    if (typeof text !== 'string' || !text.trim() || text.length > DRAFT_MAX || !Number.isFinite(at) || at <= 0 || now - at > DRAFT_KEEP_MS) return null;
-    return { text, at, client: CLIENTS[value.client] ? value.client : null, device: typeof value.device === 'string' ? value.device : '' };
+    const pastes = cleanPastes(value.pastes);
+    if (typeof text !== 'string' || !text.trim() || draftLength(text, pastes) > DRAFT_MAX || !Number.isFinite(at) || at <= 0 || now - at > DRAFT_KEEP_MS) return null;
+    return { text, at, client: CLIENTS[value.client] ? value.client : null, device: typeof value.device === 'string' ? value.device : '', ...(Object.keys(pastes).length ? { pastes } : {}) };
   }
   const signature = draft => (draft ? `${draft.device}|${draft.at}|${draft.text.length}` : '');
 
   // What to do when the shared draft of the bound session is (or becomes) `remote`. `known`: the signature this page handled last; `box`: the text in
   // the box; `base`: the text of the shared draft this page saw last (its own write or one read), so a clear empties only a box that holds what was
-  // cleared, never text the box kept while another draft won; `taken`: the text
+  // cleared, never text the box kept while another draft won; `boxPastes`: the blocks of the box's markers (a box with the same text but other blocks is not the
+  // same draft); `taken`: the text
   // last put in from another device (a box that still holds it has no text of its own, so it follows); `device`: this browser's id. { act, sig }: 'none' (nothing to do), 'same' (already in the box), 'wait' (the box has the focus: decided again on blur), 'fill'
   // (put it in the box, with the caption), 'offer' (this box has its own unsent text: offer it), 'clear' (sent or emptied elsewhere: empty the box).
-  function arrival({ remote, known, box, base, taken = '', focused, device }) {
+  function arrival({ remote, known, box, boxPastes = {}, base, taken = '', focused, device }) {
     const sig = signature(remote);
     if (sig === known) return { act: 'none', sig };
     if (!remote) {
@@ -62,7 +74,7 @@
       return focused ? { act: 'wait', sig } : { act: 'clear', sig };
     }
     if (remote.device && remote.device === device) return { act: 'none', sig }; // this browser's own write coming back
-    if (remote.text === box) return { act: 'same', sig };
+    if (remote.text === box && samePastes(remote.pastes, boxPastes)) return { act: 'same', sig };
     if (focused) return { act: 'wait', sig };
     return !box.trim() || box === taken ? { act: 'fill', sig } : { act: 'offer', sig }; // this device's own text is never replaced
   }
@@ -134,10 +146,11 @@
   }
 
   // The draft box of one page (h5.js: the top page or a column). `input`: the textarea; `store`: { get, set, send, keys } (TAPageState);
-  // `setText(text)`: puts a text in the box (h5.js also resizes it); `onNote(note)`: the caption above the box, { kind: 'took' | 'offer', client,
+  // `setText(text, pastes)`: puts a text and the blocks of its pasted-text markers in the box (h5.js also resizes it); `getPastes()`: the blocks of the markers
+  // now in the box; `onNote(note)`: the caption above the box, { kind: 'took' | 'offer', client,
   // at } or null. h5.js calls `bind` when the shown session changes, `input` / `blur` from the box's events, `sent` after a send, `changed` when
   // the shared state changed, `flush` when the page hides.
-  function createDrafts({ input, store, setText, onNote = () => {}, device = deviceId(), kind = client(), now = () => Date.now() }) {
+  function createDrafts({ input, store, setText, getPastes = () => ({}), onNote = () => {}, device = deviceId(), kind = client(), now = () => Date.now() }) {
     let id = ''; // the bound session (shared identity), '' for none or a session of an engine without an instance id
     let ident = null;
     let pageKey = null; // the bound session as this page names it (its drafts stay here when it has no shared identity)
@@ -159,12 +172,13 @@
       if (!dirty) return;
       dirty = false;
       const text = input.value;
+      const pastes = getPastes();
       const key = localKey();
-      if (!id || text.length > DRAFT_MAX) { if (key) { if (text.trim()) local.set(key, text); else local.delete(key); } return; } // stays in this box
+      if (!id || draftLength(text, pastes) > DRAFT_MAX) { if (key) { if (text.trim()) local.set(key, { text, pastes }); else local.delete(key); } return; } // stays in this box
       if (key) local.delete(key);
       lastWrite = now();
       base = text;
-      const value = text.trim() ? { ...ident, text, at: lastWrite, client: kind, device } : null;
+      const value = text.trim() ? { ...ident, text, at: lastWrite, client: kind, device, ...(Object.keys(pastes).length ? { pastes } : {}) } : null;
       known = signature(value && cleanDraft(value, id, lastWrite));
       store.set(draftKey(id), value);
       if (value) for (const name of staleDrafts(store.keys().map(k => [k, store.get(k)]), lastWrite, draftKey(id))) store.set(name, null);
@@ -172,13 +186,13 @@
     function decide() {
       if (!id) return;
       const draft = remote();
-      const { act, sig } = arrival({ remote: draft, known, box: input.value, base, taken, focused: focused(), device });
+      const { act, sig } = arrival({ remote: draft, known, box: input.value, boxPastes: getPastes(), base, taken, focused: focused(), device });
       if (act === 'wait') return;
       known = sig;
       if (act === 'same') { base = input.value; dirty = false; return; }
       if (draft) base = draft.text;
-      if (act === 'fill') { setText(draft.text); base = draft.text; taken = draft.text; dirty = false; show({ kind: 'took', client: draft.client, at: draft.at }); return; }
-      if (act === 'offer') { base = draft.text; show({ kind: 'offer', client: draft.client, at: draft.at, text: draft.text }); return; }
+      if (act === 'fill') { setText(draft.text, draft.pastes); base = draft.text; taken = draft.text; dirty = false; show({ kind: 'took', client: draft.client, at: draft.at }); return; }
+      if (act === 'offer') { base = draft.text; show({ kind: 'offer', client: draft.client, at: draft.at, text: draft.text, ...(draft.pastes ? { pastes: draft.pastes } : {}) }); return; }
       if (act === 'clear') { setText(''); base = ''; taken = ''; dirty = false; show(null); return; }
       if (!draft && note && note.kind === 'offer') show(null); // the offered draft was sent or emptied elsewhere
     }
@@ -208,13 +222,14 @@
         const draft = remote();
         const kept = localKey() ? local.get(localKey()) : undefined;
         let text = '';
-        if (kept !== undefined) text = kept; // this box's own text that is not shared (too long, or no shared identity)
+        let pastes;
+        if (kept !== undefined) ({ text, pastes } = kept); // this box's own text that is not shared (too long, or no shared identity)
         else if (draft) {
-          text = draft.text; known = signature(draft);
+          text = draft.text; pastes = draft.pastes; known = signature(draft);
           if (draft.device !== device) { taken = text; show({ kind: 'took', client: draft.client, at: draft.at }); }
         }
         base = draft ? draft.text : text;
-        if (input.value !== text) setText(text);
+        if (input.value !== text || !samePastes(pastes, getPastes())) setText(text, pastes);
       },
       // Typing (an `input` event of the box): written at once, then at most every SEND_GAP_MS. The caption of a taken draft goes.
       input() {
@@ -237,8 +252,8 @@
       // "Use the draft from your <device>": the offered draft replaces this box's text.
       useOffer() {
         if (!note || note.kind !== 'offer') return;
-        const { text, client: from, at } = note;
-        setText(text); base = text; taken = text; dirty = false;
+        const { text, pastes, client: from, at } = note;
+        setText(text, pastes); base = text; taken = text; dirty = false;
         show({ kind: 'took', client: from, at });
       },
       changed: decide,

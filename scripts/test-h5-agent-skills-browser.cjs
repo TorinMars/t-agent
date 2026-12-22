@@ -287,6 +287,8 @@ async function assertFits(page, label) {
       assert.equal(await page.locator(button('tcli')).isDisabled(), true, 'nothing writable is left');
       // An older server: no switch, and nothing else is missing from the upload settings.
       await openGroup('alibaba-cloud');
+      // The group reads the setting as it is shown, and the switch is drawn (disabled) until the answer is in: wait for that answer before looking.
+      await page.waitForFunction(() => document.getElementById('h5-oss-agent')?.hidden === true);
       assert.equal(await page.locator('#h5-oss-agent-enabled').count(), 0);
       assert.equal(await page.locator('#h5-oss-agent').isHidden(), true);
       assert.ok(await page.locator('#h5-oss-save').isVisible());

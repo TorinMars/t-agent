@@ -423,6 +423,7 @@ function createCommands({ host, shared, approve = null, onActivity = () => {}, o
     dispatch,
     control,
     downloadStarted: (item, contents) => downloads.started(item, contents),
+    downloadClaimed: (item, contents) => downloads.claims(item.getURL(), contents),
     setWelcome(next) {
       welcome = { features: Array.isArray(next && next.features) ? next.features : [], ownOrigins: Array.isArray(next && next.ownOrigins) ? next.ownOrigins : [], engine: next?.engine || null };
       control.welcome(welcome);

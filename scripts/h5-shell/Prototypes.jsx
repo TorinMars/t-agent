@@ -43,6 +43,7 @@ import { useScreenSwipe } from './PrototypeSwipe.jsx';
 import { keyStep, neighbourOf, readKey, swipeAllowed, usesArrows } from './prototype-swipe.mjs';
 import { agoText, screensText, tf } from './prototype-words.mjs';
 import { CompareView } from './PrototypeCompare.jsx';
+import PrototypeCanvas from './PrototypeCanvas.jsx';
 import { EditBar, EditPanel, ElementActions, useProtoEdit } from './PrototypeEdit.jsx';
 import { DesignBar, DesignPanel, LibrarySheet, ScreenTools } from './PrototypeDesign.jsx';
 import { CodePane, SplitHandle } from './PrototypeCode.jsx';
@@ -60,7 +61,7 @@ import { appTarget, clearAppTarget, isApp } from './store.mjs';
 // The Prototypes page ("The page" in docs/design/prototypes.md): the UI prototypes models design through `tcli proto`, shown in a device frame, clickable,
 // with the person's comments pinned on them. A destination of the navigation rail (a page right of it) and of the phone's bottom navigation or task drawer
 // (a full-screen page above the bar). The list, and the viewer over it: top bar (back, title, device, comments, more), the screen at its real CSS size in a
-// simple frame scaled to fit, the screens as chips, the overview of all screens, and the comments panel (a side panel, a bottom sheet on a phone).
+// simple frame scaled to fit, the screens as chips, all screens at once (a computer's canvas, PrototypeCanvas.jsx; else the overview), and the comments panel (a side panel, a bottom sheet on a phone).
 // A screen is untrusted HTML: it is drawn only in <iframe sandbox="allow-scripts" srcdoc> (no allow-same-origin), under a CSP that allows no network, and what it
 // tells the page (a link to another screen, a click in comment mode) is read from `message` events that come from that iframe's window and from nothing else.
 // Nothing of a screen is ever put into this page's own DOM.
@@ -249,6 +250,10 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
   const [covered, setCovered] = useState(0); // the part of the stage that sheet lies over
   const [split, setSplit] = useState(55); // the code editor's share of the width on a computer, percent
   const [codePreview, setCodePreview] = useState(false); // a phone in code mode: the screen in place of the editor
+  // The canvas is a computer's ("The canvas" in docs/design/prototype-editing.md): a view opens on the single screen, editing opens on the canvas. Not remembered.
+  const [viewCanvas, setViewCanvas] = useState(false);
+  const [editCanvas, setEditCanvas] = useState(true);
+  const canvasRef = useRef(null); // what the live screen of the canvas says goes there
   const oldRef = useRef(null);
   oldRef.current = old;
   const frameRef = useRef(null);
@@ -315,6 +320,9 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
   const frame = frameOf(device, rotated);
   const gap = phone ? 8 : 24;
   const scale = fitScale({ width: stage.width - gap * 2, height: stage.height - covered - gap * 2 }, frame, 1);
+  const canvasAllowed = !phone && state.input === 'pointer';
+  const onCanvas = canvasAllowed && (edit.editing ? editCanvas : viewCanvas) && !old && !compare && !commenting && screens.length > 0;
+  const overviewShown = overview && !canvasAllowed;
 
   const go = useCallback(next => {
     const current = flowRef.current;
@@ -333,7 +341,7 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
   }, []);
   // Swipe between screens ("Swipe between screens" in docs/design/prototypes.md): the screens in the order of the chips; a step counts as navigation like a chip.
   // `swipeTo`: a swipe that has moved the frame itself (the arrival is the frame's own motion); `stepBy`: a key (the screen's own slide plays).
-  const swiping = swipeAllowed({ commenting: commenting || edit.editing, overview, comparing: Boolean(compare), screens: screens.length, shown: Boolean(screen) });
+  const swiping = swipeAllowed({ commenting: commenting || edit.editing, overview: overviewShown || onCanvas, comparing: Boolean(compare), screens: screens.length, shown: Boolean(screen) });
   const screensRef = useRef(screens);
   screensRef.current = screens;
   const swipeTo = useCallback(next => {
@@ -365,6 +373,25 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
     setPending(null);
   };
 
+  const activate = next => { // a frame of the canvas: the shown screen, without the viewer's slide
+    if (!screens.some(item => item.id === next)) return;
+    setDirection('none');
+    setFlow(current => stepTo(current, next));
+    setPending(null);
+  };
+  const toggleCanvas = () => {
+    setDirection('none');
+    if (onCanvas) { (edit.editing ? setEditCanvas : setViewCanvas)(false); return; }
+    if (edit.editing) { setEditCanvas(true); return; }
+    setCommenting(false);
+    setPending(null);
+    setSheet(false);
+    setVersionsOpen(false);
+    setOverview(false);
+    if (old) showLatest();
+    setViewCanvas(true);
+  };
+
   useEffect(() => { setMeta(null); }, [flow.current, proto && proto.version, old && old.n, device, rotated]);
   // What the screens tell the page: only from the window of the iframe that is shown, only these messages.
   useEffect(() => {
@@ -376,6 +403,7 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
       if (data.type === 'tagent-proto-go' && typeof data.screen === 'string') go(data.screen);
       else if (data.type === 'tagent-proto-back') back();
       else if (data.type.startsWith('tagent-proto-edit-')) editRef.current.handle(data);
+      else if (data.type.startsWith('tagent-proto-canvas-')) { if (canvasRef.current) canvasRef.current.message(data); } // the live screen of the canvas
       else if (data.type === 'tagent-proto-swipe') { if (stepRef.current.swiping) swipeRef.current.handle(data); } // a drag inside the screen ("Swipe between screens")
       else if (data.type === 'tagent-proto-key') { const delta = readKey(data); if (delta && stepRef.current.swiping) stepRef.current.stepBy(delta); }
       else if (data.type === 'tagent-proto-meta') {
@@ -390,8 +418,8 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
   }, [go, back]);
   const tellMode = useCallback(() => {
     const shown = frameRef.current;
-    if (shown && shown.contentWindow) shown.contentWindow.postMessage({ type: 'tagent-proto-mode', comment: commenting, swipe: swiping, edit: edit.editing, design: edit.editing && edit.mode === 'design' }, '*');
-  }, [commenting, swiping, edit.editing, edit.mode]);
+    if (shown && shown.contentWindow) shown.contentWindow.postMessage({ type: 'tagent-proto-mode', comment: commenting, swipe: swiping, edit: edit.editing, design: edit.editing && edit.mode === 'design', canvas: onCanvas }, '*');
+  }, [commenting, swiping, edit.editing, edit.mode, onCanvas]);
   useEffect(() => { tellMode(); }, [tellMode]);
 
   // Left and Right on a computer: the previous and the next screen, when no field, slider, menu or dialog uses the key (a key pressed inside the screen is
@@ -434,6 +462,7 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
     setStyleSheet(false);
     setLibrarySheet(false);
     setCodePreview(false);
+    setEditCanvas(true);
     edit.start(proto);
   };
   // The style sheet of a phone lies over the lower half of the screen; the stage makes room, so the edited element stays in sight.
@@ -461,6 +490,7 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
     try {
       const snapshot = await api('GET', `/api/prototypes/${encodeURIComponent(id)}/versions/${n}`);
       setOld({ n, snapshot });
+      setViewCanvas(false);
       setOldComments(false);
       setPinNote(null);
       setCommenting(false);
@@ -473,6 +503,7 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
     } catch (error) { ui.notify(errorText(error), 'error'); }
   };
   const startCompare = (a, b) => {
+    setViewCanvas(false);
     setCompare({ a, b, mode: phone ? 'slider' : 'side' });
     setPickOpen(false);
     if (phone) setVersionsOpen(false); // a computer's panel comes back with the viewer
@@ -556,7 +587,12 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
     try { await api('DELETE', `/api/prototypes/${encodeURIComponent(id)}`); ui.notify(t('Prototype deleted'), 'success'); onClose(); } catch (error) { ui.notify(errorText(error), 'error'); }
   };
 
+  const toggleVersions = () => {
+    if (!versionsOpen) setViewCanvas(false);
+    setVersionsOpen(value => !value);
+  };
   const toggleComments = () => {
+    if (!commenting) setViewCanvas(false);
     setCommenting(value => !value);
     setPending(null);
     setSheet(false);
@@ -601,13 +637,20 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
     </>
   );
 
+  const canvasButton = canvasAllowed ? (
+    <IconButton id="h5-proto-canvas" aria-pressed={onCanvas} disabled={!screens.length} onClick={toggleCanvas} {...named(t('Canvas'))}
+      sx={theme => ({ color: onCanvas ? theme.palette.primary.main : 'inherit', bgcolor: onCanvas ? alpha(theme.palette.primary.main, theme.palette.action.selectedOpacity) : 'transparent' })}>
+      <Icon name="overview" size={22} />
+    </IconButton>
+  ) : null;
+
   if (compare) {
     return <CompareView id={id} a={compare.a} b={compare.b} mode={compare.mode} phone={phone} frame={frame} deviceControls={deviceControls} onMode={mode => setCompare(current => ({ ...current, mode }))} onBack={() => setCompare(null)} />;
   }
 
   return (
     <>
-      {edit.editing ? <EditBar edit={edit} title={title} phone={phone} deviceControls={deviceControls} /> : null}
+      {edit.editing ? <EditBar edit={edit} title={title} phone={phone} deviceControls={deviceControls} canvasButton={canvasButton} /> : null}
       <AppBar position="static" color="inherit" elevation={0} sx={{ backgroundImage: overlay(1), borderBottom: 1, borderColor: 'divider', flex: '0 0 auto', display: edit.editing ? 'none' : undefined }}>
         <Toolbar sx={{ gap: 0.5, minHeight: phone ? 56 : 48, [TOUCH]: { minHeight: 56 }, px: { xs: 1, sm: 2 } }}>
           <IconButton id="h5-proto-back" onClick={onClose} sx={{ ml: -0.5 }} {...named(t('Back'))}><Icon name="back" size={22} /></IconButton>
@@ -615,13 +658,14 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
             <Typography id="h5-proto-title" variant="subtitle1" component="h1" noWrap sx={{ fontWeight: 500, lineHeight: 1.3 }}>{title}</Typography>
             {proto ? (
               <Typography id="h5-proto-subtitle" variant="caption" color="text.secondary" noWrap component="div">
-                <ButtonBase id="h5-proto-version-button" aria-haspopup="dialog" aria-expanded={versionsOpen} onClick={() => setVersionsOpen(value => !value)} title={t('Version history')}
+                <ButtonBase id="h5-proto-version-button" aria-haspopup="dialog" aria-expanded={versionsOpen} onClick={toggleVersions} title={t('Version history')}
                   sx={{ font: 'inherit', color: 'primary.main', borderRadius: 0.5, position: 'relative', verticalAlign: 'baseline', '&::after': { content: '""', position: 'absolute', inset: '-10px -8px' } }}>{versionWord}</ButtonBase>
                 {` · ${screensText(content.screens.length)}`}
               </Typography>
             ) : null}
           </Box>
           {deviceControls}
+          {edit.editing ? null : canvasButton}
           <IconButton id="h5-proto-edit" disabled={Boolean(old) || !screens.length} onClick={startEdit} {...named(t('Edit'))}><Icon name="edit" size={22} /></IconButton>
           <IconButton id="h5-proto-comment" aria-pressed={commenting} disabled={Boolean(old)} onClick={toggleComments} {...named(commenting ? t('Leave comment mode') : t('Comment mode'))}
             sx={theme => ({ color: commenting ? theme.palette.primary.main : 'inherit', bgcolor: commenting ? alpha(theme.palette.primary.main, theme.palette.action.selectedOpacity) : 'transparent' })}>
@@ -629,10 +673,12 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
           </IconButton>
           <IconButton id="h5-proto-more" aria-haspopup="menu" onClick={event => setMoreMenu(event.currentTarget)} {...named(t('More'))}><Icon name="taskMore" size={22} /></IconButton>
           <Menu id="h5-proto-more-menu" anchorEl={moreMenu} open={Boolean(moreMenu)} onClose={() => setMoreMenu(null)}>
-            <MenuItem id="h5-proto-overview" disabled={!screens.length} selected={overview} onClick={() => { setOverview(value => !value); setMoreMenu(null); }}>
-              <ListItemIcon><Icon name="overview" size={20} /></ListItemIcon><ListItemText primary={overview ? t('Back to the screen') : t('Overview')} />
-            </MenuItem>
-            <MenuItem id="h5-proto-versions" disabled={!proto} selected={versionsOpen} onClick={() => { setMoreMenu(null); setVersionsOpen(value => !value); }}>
+            {canvasAllowed ? null : (
+              <MenuItem id="h5-proto-overview" disabled={!screens.length} selected={overview} onClick={() => { setOverview(value => !value); setMoreMenu(null); }}>
+                <ListItemIcon><Icon name="overview" size={20} /></ListItemIcon><ListItemText primary={overview ? t('Back to the screen') : t('Overview')} />
+              </MenuItem>
+            )}
+            <MenuItem id="h5-proto-versions" disabled={!proto} selected={versionsOpen} onClick={() => { setMoreMenu(null); toggleVersions(); }}>
               <ListItemIcon><Icon name="clockCircle" size={20} /></ListItemIcon><ListItemText primary={t('Versions')} />
             </MenuItem>
             <MenuItem id="h5-proto-copy" onClick={() => { setMoreMenu(null); void copyLink(); }}>
@@ -674,11 +720,16 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
               {proto.createdBy ? <Chip size="small" variant="outlined" sx={{ mt: 2 }} clickable disabled={!session} onClick={() => session && onMadeIn(session)} label={session ? tf('Made in {1}', sessionName(session)) : t('Made in a session')} /> : null}
             </Box>
           ) : null}
-          {proto && screens.length && overview ? (
+          {proto && screens.length && overviewShown ? (
             <Overview proto={content} frame={frame} current={flow.current} onPick={pick} />
           ) : null}
-          {proto && screen && !overview ? (
+          {proto && screen && !overviewShown ? (
             <>
+              {onCanvas ? (
+                <PrototypeCanvas frame={frame} screens={screens} css={content.css} active={screen.id} editing={edit.editing} liveDoc={edit.editing ? srcdoc : ''} draw={edit.editing ? edit.epoch : 0}
+                  frameRef={frameRef} onLoad={() => { tellMode(); edit.loaded(); }} onActivate={activate} onOpen={next => { activate(next); setViewCanvas(false); }}
+                  onBackground={() => { if (edit.editing && edit.eid) edit.select(0); }} apiRef={canvasRef} />
+              ) : (
               <Box ref={stageRefs} id="h5-proto-stage" data-commenting={commenting ? '' : undefined}
                 data-editing={edit.editing ? '' : undefined} sx={{ flex: '1 1 auto', minHeight: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', p: `${gap}px`, pb: `${gap + covered}px`, position: 'relative', bgcolor: theme => alpha(theme.palette.common.black, 0.2) }}>
                 <ScreenFrame frame={frame} scale={scale} screen={screen} srcdoc={srcdoc} draw={edit.editing ? edit.epoch : 0} frameRef={frameRef} swipeRef={swipeNode} onLoad={() => { tellMode(); edit.loaded(); }} direction={direction} meta={meta}
@@ -690,6 +741,7 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
                     sx={{ position: 'absolute', bottom: 12, left: '50%', transform: 'translateX(-50%)', boxShadow: 3, [TOUCH]: { minHeight: 44 } }}>{open ? tf('Comments ({1} open)', open) : t('Comments')}</Button>
                 ) : null}
               </Box>
+              )}
               {visual && phone ? (
                 <Box id="h5-proto-edit-actions" sx={{ flex: '0 0 auto', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, px: 1, borderTop: 1, borderColor: 'divider', bgcolor: 'background.paper', backgroundImage: overlay(1) }}>
                   <ElementActions edit={edit} />
@@ -750,7 +802,7 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
           </Box>
         ) : null}
       </Popover>
-      <ComposeComment pending={pending && !overview ? pending : null} phone={phone} onCancel={() => setPending(null)} onSave={saveComment} />
+      <ComposeComment pending={pending && !overviewShown ? pending : null} phone={phone} onCancel={() => setPending(null)} onSave={saveComment} />
       <SessionPicker open={pickerOpen} sessions={sessions} onClose={() => setPickerOpen(false)} onChoose={chosen => { setPickerOpen(false); void askAgent(chosen); }} />
     </>
   );

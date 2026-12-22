@@ -2,7 +2,7 @@
 // router (routes/prototype.js) over a real service in a temp folder, reached through the route mock; the delivery of "Ask the agent to revise" is mocked.
 // See "The page" and "Sandbox" in docs/design/prototypes.md.
 // - 1440x900: the empty list; a prototype made through the API in the list (title, screens, edited, open-comment badge, "Made in"); the viewer (device frame
-//   at real size, scaled to fit), device switch and rotate; a click on a data-go element goes to the screen, the back step returns; the overview; the screen
+//   at real size, scaled to fit), device switch and rotate; a click on a data-go element goes to the screen, the back step returns; no overview (the canvas); the screen
 //   chips; comment mode (a click drops a pin, the text field, the panel with the comment, reply, resolve); "Ask the agent to revise" sends one message to the
 //   mocked delivery and shows the capsule; a push from outside shows within the poll; Copy link, Delete.
 // - A hostile screen: fetch, XHR, form, top navigation, window.parent.document, an external image and a script of its own all fail, and nothing of it
@@ -272,18 +272,11 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
       await page.locator('#h5-proto-rotate').click();
       await page.waitForFunction(() => document.querySelector('.h5-proto-frame').dataset.width === '390');
 
-      // The overview: every screen as a live frame that takes no clicks, and its links.
+      // The overview is a phone's: on a computer the canvas takes its place (scripts/test-h5-prototype-canvas-browser.cjs).
       await page.locator('#h5-proto-more').click();
-      await page.locator('#h5-proto-overview').click();
-      await page.locator('#h5-proto-overview-grid').waitFor({ state: 'visible' });
-      assert.equal(await page.locator('.h5-proto-card').count(), 3);
-      assert.match(await text(page, '.h5-proto-card[data-screen="home"] .h5-proto-card-links'), /^→ .*Flat white/, 'the screens it links to');
-      assert.equal(await page.locator('.h5-proto-card iframe').first().evaluate(el => getComputedStyle(el).pointerEvents), 'none');
-      await shot(page, 'overview-1440');
-      await page.locator('.h5-proto-card[data-screen="detail"]').click();
-      await page.waitForFunction(() => document.querySelector('iframe.h5-proto-screen') && document.querySelector('iframe.h5-proto-screen').title === 'Flat white');
-      await page.locator('.h5-proto-chip[data-screen="home"]').click();
-      await page.waitForFunction(() => document.querySelector('iframe.h5-proto-screen').title === 'Menu');
+      assert.equal(await page.locator('#h5-proto-overview').count(), 0);
+      await page.keyboard.press('Escape');
+      await page.locator('#h5-proto-more-menu').waitFor({ state: 'hidden' });
 
       // Comment mode: a click on the screen drops a pin and opens the text field.
       await page.locator('#h5-proto-comment').click();
@@ -902,8 +895,9 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
         const full = async what => assert.deepEqual(await rect(big.page, '#h5-protos .h5-layer'), { x: 72, y: 0, w: width - 72, h: height }, `${at} ${what}: the whole window right of the rail`);
         const fits = async (what, least) => {
           await big.page.waitForTimeout(400);
-          const stage = await rect(big.page, '#h5-proto-stage');
-          const frame = await rect(big.page, '#h5-proto-stage .h5-proto-swipe');
+          const canvas = await big.page.locator('#h5-proto-canvas-stage').count(); // editing on a computer opens on the canvas
+          const stage = await rect(big.page, canvas ? '#h5-proto-canvas-stage' : '#h5-proto-stage');
+          const frame = await rect(big.page, canvas ? '#h5-proto-canvas-stage .h5-proto-board' : '#h5-proto-stage .h5-proto-swipe');
           assert.ok(frame.x >= stage.x && frame.y >= stage.y && frame.x + frame.w <= stage.x + stage.w && frame.y + frame.h <= stage.y + stage.h, `${at} ${what}: the screen is inside the stage (${JSON.stringify({ frame, stage })})`);
           assert.ok(stage.w >= least, `${at} ${what}: the stage takes the room (${stage.w})`);
         };

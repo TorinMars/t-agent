@@ -630,6 +630,81 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
       assert.equal((await latest()).version, 5);
       await context.close();
 
+      // ── The code editor ("Built: the code editor (P2)") ──
+      {
+        await call(api, 'PUT', `/${made.id}`, { screens, css: '.btn{padding:12px}', message: 'for the code' });
+        const before = (await latest()).version;
+        const wide = await openPage(browser, api, { viewport: { width: 1440, height: 900 } });
+        await wide.page.evaluate(id => window.H5UI.actions.openPrototypes({ id }), made.id);
+        await wide.page.locator('#h5-proto-edit').click();
+        const view = frameOf(wide.page);
+        const field = wide.page.locator('#h5-proto-code-text');
+        const value = () => field.inputValue();
+        await view.locator('button.btn').click();
+        await wide.page.waitForFunction(() => document.querySelector('#h5-proto-el-label').textContent === 'button.btn');
+        // The selection is shown in the source.
+        await wide.page.locator('#h5-proto-mode-code').click();
+        await wide.page.waitForFunction(() => { const mark = document.querySelector('.h5-proto-code-mark'); return mark && mark.textContent.startsWith('<button class="btn"'); });
+        assert.equal(await wide.page.locator('#h5-proto-edit-panel').count(), 0);
+        // The cursor in the source selects the element of the preview.
+        await field.evaluate(node => { node.focus(); const at = node.value.indexOf('Second'); node.setSelectionRange(at, at); });
+        await view.locator('[data-tagent-outline]', { hasText: /^p$/ }).waitFor({ state: 'attached' });
+        await wide.page.waitForFunction(() => document.querySelector('.h5-proto-code-mark').textContent.startsWith('<p id="note">'));
+        // Typing changes the preview after a pause, without running the scripts again.
+        await view.locator('body').evaluate(body => { body.ownerDocument.title = 'marker'; });
+        await field.fill((await value()).replace('Title here', 'Coded title') + '<img src="x" onerror="document.title=1">');
+        await view.locator('h1', { hasText: 'Coded title' }).waitFor();
+        assert.equal(await view.locator('body').evaluate(body => body.ownerDocument.title === 'changed by the screen'), false);
+        assert.equal(await wide.page.locator('#h5-proto-code img').count(), 0, 'the source is text in the page');
+        // Unfinished markup: the page and the preview go on.
+        const good = await value();
+        await field.fill(`${good}<!-- not finished <div`);
+        await wide.page.locator('#h5-proto-code-reload').click();
+        await view.locator('h1', { hasText: 'Coded title' }).waitFor();
+        await field.fill(good);
+        // The shared css.
+        await wide.page.locator('#h5-proto-code-css').click();
+        assert.equal(await value(), '.btn{padding:12px}');
+        await field.fill('.btn{padding:12px;background:rgb(0, 128, 0)}');
+        await view.locator('button.btn').evaluate(el => new Promise(resolve => { const check = () => (getComputedStyle(el).backgroundColor === 'rgb(0, 128, 0)' ? resolve() : setTimeout(check, 50)); check(); }));
+        assert.match(await text(wide.page, '#h5-proto-code-size'), /B of 200 KB$/);
+        // One history: the css step goes back from the editor's keys.
+        await field.press('ControlOrMeta+z');
+        await wide.page.waitForFunction(() => document.querySelector('#h5-proto-code-text').value === '.btn{padding:12px}');
+        await wide.page.locator('#h5-proto-redo').click();
+        await wide.page.waitForFunction(() => document.querySelector('#h5-proto-code-text').value.includes('green') || document.querySelector('#h5-proto-code-text').value.includes('128'));
+        // Back to Visual keeps the draft; a tap there, then Code, shows that element.
+        await wide.page.locator('#h5-proto-mode-visual').click();
+        await view.locator('h1').click();
+        await wide.page.waitForFunction(() => document.querySelector('#h5-proto-el-label').textContent === 'h1');
+        await wide.page.locator('#h5-proto-mode-code').click();
+        await wide.page.waitForFunction(() => document.querySelector('.h5-proto-code-mark').textContent === '<h1>Coded title</h1>');
+        // A tap in the preview reveals its source.
+        await view.locator('p#note').click();
+        await wide.page.waitForFunction(() => document.querySelector('.h5-proto-code-mark').textContent.startsWith('<p id="note">'));
+        // The split.
+        const width = () => wide.page.locator('#h5-proto-code').evaluate(el => el.getBoundingClientRect().width);
+        const narrow = await width();
+        await wide.page.locator('#h5-proto-code-split').press('ArrowRight');
+        assert.ok(await width() > narrow);
+        await shot(wide.page, 'code-1440');
+        // Too large: shown, and not saved.
+        await wide.page.locator('#h5-proto-code-css').click();
+        const css = await value();
+        await field.fill('x'.repeat(200 * 1024 + 1));
+        assert.equal(await wide.page.locator('#h5-proto-save').isDisabled(), true);
+        assert.match(await text(wide.page, '#h5-proto-edit-state'), /Too large to save/);
+        await field.fill(css);
+        await field.press('ControlOrMeta+s');
+        await wide.page.waitForFunction(() => document.querySelector('#h5-proto-edit-state').textContent === 'Editing');
+        const record = await latest();
+        assert.equal(record.version, before + 1);
+        assert.equal(record.versions[record.versions.length - 1].message, 'Edited the code in the page');
+        assert.ok(record.screens[0].html.includes('<h1>Coded title</h1>') && !/tagent/.test(record.screens[0].html), record.screens[0].html);
+        assert.equal(record.css, '.btn{padding:12px;background:rgb(0, 128, 0)}');
+        await wide.context.close();
+      }
+
       // A phone: tap to select, the style sheet, Save.
       await call(api, 'PUT', `/${made.id}`, { screens, css: record.css });
       const small = await openPage(browser, api, { viewport: { width: 390, height: 844 }, touch: true });
@@ -649,7 +724,24 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
       await small.page.locator('#h5-proto-save').tap();
       await small.page.waitForFunction(() => document.querySelector('#h5-proto-edit-state').textContent === 'Editing');
       assert.ok((await home()).includes('style="background-color: #00ff00"'));
+      // The code editor on a phone: the editor in place of the screen, a button to the preview and back.
+      await frameOf(small.page).locator('h1').tap();
+      await small.page.waitForFunction(() => !document.querySelector('#h5-proto-style-open').disabled);
+      await small.page.locator('#h5-proto-mode-code').tap();
+      await small.page.locator('.h5-proto-code-mark').waitFor({ state: 'attached' });
+      assert.equal(await small.page.locator('#h5-proto-stage').isVisible(), false);
+      assert.equal(await small.page.evaluate(() => document.activeElement && document.activeElement.id === 'h5-proto-code-text'), false, 'no keyboard comes up on its own');
+      await assertTargets(small.page, '#h5-proto-code button, #h5-proto-edit-mode button', 'the code buttons');
+      await small.page.locator('#h5-proto-code-text').fill('<h1>From the phone</h1>');
+      await shot(small.page, 'code-390');
+      await small.page.locator('#h5-proto-code-preview').tap();
+      await frameOf(small.page).locator('h1', { hasText: 'From the phone' }).waitFor();
+      await shot(small.page, 'code-preview-390');
+      await small.page.locator('#h5-proto-code-back').tap();
+      await small.page.locator('#h5-proto-undo').tap();
+      await small.page.waitForFunction(() => document.querySelector('#h5-proto-code-text').value.includes('Order now'));
       await small.page.locator('#h5-proto-edit-leave').tap();
+      await small.page.getByRole('button', { name: 'Discard', exact: true }).click({ timeout: 2000 }).catch(() => {});
       await small.page.locator('#h5-proto-edit').waitFor({ state: 'visible' });
       await small.context.close();
     }

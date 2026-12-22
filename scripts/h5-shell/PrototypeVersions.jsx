@@ -73,7 +73,7 @@ export function VersionsPanel({ id, proto, sessions, shown, onShow, onCompareLat
                       )}
                       secondary={(
                         <>
-                          <Typography className="h5-proto-version-message" variant="body2" component="span" sx={{ display: 'block', overflowWrap: 'anywhere' }}>{row.message === 'Edited in the page' ? t('Edited in the page') : row.message || t('No message')}</Typography>
+                          <Typography className="h5-proto-version-message" variant="body2" component="span" sx={{ display: 'block', overflowWrap: 'anywhere' }}>{row.message === 'Edited in the page' ? t('Edited in the page') : row.message === 'Edited the code in the page' ? t('Edited the code in the page') : row.message || t('No message')}</Typography>
                           <Typography className="h5-proto-version-meta" variant="caption" color="text.secondary" component="span" sx={{ display: 'block' }}>
                             {[byText(row), agoText(row.at), row.screens === null ? '' : screensText(row.screens)].filter(Boolean).join(' · ')}
                           </Typography>

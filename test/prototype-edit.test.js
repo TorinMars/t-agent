@@ -107,7 +107,7 @@ test('the draft: undo, redo, typing as one step, and the merge with a newer vers
   assert.equal(model.saveBody(merged.draft).css, 'b{}');
   assert.equal(merged.draft.screens[1].html, '<p>New menu</p>');
   assert.ok(merged.draft.screens[0].html.includes('Pay'));
-  assert.deepEqual(model.rebase(draft, { ...proto, version: 4, screens: [{ id: 'home', name: 'Home', html: '<p>x</p>' }] }), { conflicts: ['Home'], draft: null });
+  assert.deepEqual(model.rebase(draft, { ...proto, version: 4, screens: [{ id: 'home', name: 'Home', html: '<p>x</p>' }] }), { conflicts: ['Home'], cssConflict: false, draft: null });
 });
 
 test('saving is a push with baseVersion: a push in between gives PROTOTYPE_CONFLICT and nothing is written', async () => {
@@ -132,4 +132,75 @@ test('the bridge is valid script and its edit mode only shows: it sends no sourc
   assert.ok(BRIDGE.includes('tagent-proto-edit-selected'));
   assert.ok(!/post\(\{ type: 'tagent-proto-edit-[a-z-]+'[^}]*(innerHTML|outerHTML)/.test(BRIDGE));
   assert.ok(srcdocOf({ html: edit.markSource('<p>a</p>') }).includes(`<p ${edit.MARK}="1">a</p>`));
+});
+
+test('code editor: the css is part of the draft, its history, the change check and the merge', async () => {
+  const model = await import('../scripts/h5-shell/prototype-edit-model.mjs');
+  const proto = { version: 3, css: 'a{}', start: 'home', screens: [{ id: 'home', name: 'Home', html: '<p>one</p>' }, { id: 'menu', name: 'Menu', html: '<p>menu</p>' }] };
+  let draft = model.startDraft(proto);
+  draft = model.applyCode(draft, { file: 'css', screenId: 'home', text: 'a{color:red}' }, 1000).draft;
+  assert.equal(model.isDirty(draft), true);
+  assert.equal(model.cssChanged(draft), true);
+  assert.deepEqual(model.changedScreens(draft), []);
+  // Typing on goes into the same step; a later pause starts another one. It is the history of the operations too.
+  draft = model.applyCode(draft, { file: 'css', screenId: 'home', text: 'a{color:blue}' }, 1500).draft;
+  assert.equal(draft.past.length, 1);
+  draft = model.applyCode(draft, { file: 'html', screenId: 'home', text: '<p>two</p>' }, 2000).draft;
+  draft = model.applyOperation(draft, 'home', 1, { op: 'style', property: 'color', value: 'green' }, 9000).draft;
+  assert.equal(draft.past.length, 3);
+  assert.equal(model.applyCode(draft, { file: 'css', screenId: 'home', text: draft.css }).changed, false);
+  assert.deepEqual(model.saveBody(draft), { screens: draft.screens, css: 'a{color:blue}', start: 'home', message: 'Edited the code in the page', baseVersion: 3 });
+  // Undo goes back through both kinds; a css step stays on the shown screen.
+  let step = model.stepHistory(draft, 'undo', 'menu', 0);
+  step = model.stepHistory(step.draft, 'undo', 'home', 0);
+  step = model.stepHistory(step.draft, 'undo', 'menu', 1);
+  assert.deepEqual([step.screen, step.file, step.draft.css, model.isDirty(step.draft)], ['menu', 'css', 'a{}', false]);
+  step = model.stepHistory(step.draft, 'redo', 'menu', 1);
+  assert.equal(step.draft.css, 'a{color:blue}');
+
+  // A push that left the css alone: it keeps the person's; one that changed it too: a conflict; one that changed it while the person did not: theirs.
+  const merged = model.rebase(draft, { ...proto, version: 4, screens: [proto.screens[0], { id: 'menu', name: 'Menu', html: '<p>new</p>' }] });
+  assert.equal(merged.draft.css, 'a{color:blue}');
+  assert.equal(model.saveBody(merged.draft).message, 'Edited the code in the page');
+  assert.deepEqual(model.rebase(draft, { ...proto, version: 4, css: 'b{}' }), { conflicts: [], cssConflict: true, draft: null });
+  const htmlOnly = model.applyCode(model.startDraft(proto), { file: 'html', screenId: 'home', text: '<p>mine</p>' }).draft;
+  assert.equal(model.rebase(htmlOnly, { ...proto, version: 4, css: 'b{}' }).draft.css, 'b{}');
+});
+
+test('code editor: line ends, the changed place, the limits and the source of an element', async () => {
+  const model = await import('../scripts/h5-shell/prototype-edit-model.mjs');
+  assert.equal(model.toEditor('a\r\nb\rc'), 'a\nb\nc');
+  assert.equal(model.fromEditor('a\nb', 'x\r\ny'), 'a\r\nb');
+  assert.equal(model.fromEditor('a\nb', 'x\ny'), 'a\nb');
+  assert.deepEqual(model.changedRange('abcdef', 'abXYdef'), { start: 2, end: 4 });
+  assert.equal(model.changedRange('a', 'a'), null);
+  const html = '<div><p id="a">one</p><style>p{}</style></div>';
+  assert.deepEqual(model.rangeOf(html, 2), { start: 5, end: html.indexOf('<style>') });
+  assert.equal(model.eidAtOffset(html, html.indexOf('one')), 2);
+  assert.equal(model.eidAtOffset(html, html.indexOf('p{}')), 1, 'what draws nothing gives the element around it');
+  assert.equal(model.eidAtOffset(html, html.length), 0);
+  const proto = { version: 1, css: '', screens: [{ id: 'home', name: 'Home', html: '<p>x</p>' }] };
+  let draft = model.startDraft(proto);
+  assert.deepEqual(model.tooLarge(draft), []);
+  draft = model.applyCode(draft, { file: 'css', screenId: 'home', text: 'x'.repeat(200 * 1024 + 1) }).draft;
+  draft = model.applyCode(draft, { file: 'html', screenId: 'home', text: '\u00e9'.repeat(160 * 1024) }).draft;
+  assert.deepEqual(model.tooLarge(draft), ['Home', 'css']);
+  assert.equal(model.sizeOf(draft, 'html', 'home').size, 320 * 1024);
+  assert.equal(model.sizeText(320 * 1024), '320 KB');
+});
+
+test('code editor: unfinished markup cannot take the bridge away, and reading it does not fail', () => {
+  for (const broken of ['<!-- open', '<textarea>', '<style>p{', '<script>if (', '<p title="', '<div <span>']) {
+    const made = srcdocOf({ html: edit.markSource(broken), css: '</style><p>', edit: true });
+    assert.ok(made.indexOf(BRIDGE) < made.indexOf('</head>'), broken);
+    assert.ok(made.includes('<style data-tagent-css><\\/style><p></style>'), made.slice(0, 400));
+  }
+  const source = '<!doctype html><body class="a"><div id=x style="color:red"><!-- c --><p>t<br></p></div><script>1</script></body>';
+  for (let end = 0; end <= source.length; end += 1) {
+    const part = source.slice(0, end);
+    edit.markSource(part);
+    edit.eidAtOffset(part, Math.floor(end / 2));
+    edit.describeElement(part, 1);
+  }
+  assert.ok(BRIDGE.includes('tagent-proto-edit-css'));
 });

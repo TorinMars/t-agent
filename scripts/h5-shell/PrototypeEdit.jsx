@@ -10,6 +10,8 @@ import DialogTitle from '@mui/material/DialogTitle';
 import IconButton from '@mui/material/IconButton';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
+import Tab from '@mui/material/Tab';
+import Tabs from '@mui/material/Tabs';
 import Toolbar from '@mui/material/Toolbar';
 import Typography from '@mui/material/Typography';
 import { api, errorText, named, t } from './common.jsx';
@@ -18,7 +20,10 @@ import { overlay } from './overlay.mjs';
 import TextField from './TextField.jsx';
 import { TOUCH } from './theme.mjs';
 import { tf } from './prototype-words.mjs';
-import { applyOperation, cleanValue, describeElement, htmlOf, isDirty, markSource, rebase, saveBody, startDraft, stepHistory } from './prototype-edit-model.mjs';
+import {
+  PREVIEW_DELAY_MS, applyCode, applyOperation, changedRange, cleanValue, describeElement, eidAtOffset, fromEditor, htmlOf, isDirty, markSource, rangeOf, rebase, saveBody, startDraft,
+  stepHistory, toEditor, tooLarge,
+} from './prototype-edit-model.mjs';
 
 // The edit mode of a prototype's viewer ("Editing in the page" in docs/design/prototype-editing.md). The truth is the draft of the screens' source held here
 // (prototype-edit-model.mjs); the sandboxed screen is only a picture of it: it reports which element was tapped and what was typed, and is told what to show.
@@ -32,8 +37,17 @@ export function useProtoEdit({ id, ui, frameRef, screenId, onScreen, onSaved }) 
   const [saving, setSaving] = useState(false);
   const [conflict, setConflict] = useState(null); // { latest, result }: a save met a newer version
   const [epoch, setEpoch] = useState(0); // the screen is drawn again from the draft
+  const [mode, setModeState] = useState('visual'); // 'visual' (tap and style) or 'code' (PrototypeCode.jsx); both edit the same draft
+  const [file, setFileState] = useState('html'); // what the code editor shows: the screen's 'html' or the shared 'css'
+  const [reveal, setReveal] = useState(null); // { seq, start, end, collapse }: a place of the source the code editor brings into view
   const live = useRef({});
-  live.current = { draft, eid, screenId, typing };
+  live.current = { draft, eid, screenId, typing, mode, file };
+  const built = useRef({ screenId: '', html: '', css: '' }); // what the frame's srcdoc was made from
+  const shownRef = useRef({ screenId: '', html: '', css: '', eid: 0 }); // what the screen shows now
+  const cursor = useRef(null); // the editor's cursor that has not reached the preview yet
+  const lastCursor = useRef(-1);
+  const timer = useRef(0);
+  const revealSeq = useRef(0);
   const editing = Boolean(draft);
   const dirty = isDirty(draft);
 
@@ -42,21 +56,50 @@ export function useProtoEdit({ id, ui, frameRef, screenId, onScreen, onSaved }) 
     if (shown && shown.contentWindow) shown.contentWindow.postMessage(message, '*');
   }, [frameRef]);
 
-  const select = useCallback((next, reveal = false) => {
+  const select = useCallback((next, scroll = false) => {
     live.current = { ...live.current, eid: next, typing: false };
     setEid(next);
     setTyping(false);
-    send({ type: 'tagent-proto-edit-select', eid: next, reveal });
+    shownRef.current = { ...shownRef.current, eid: next };
+    send({ type: 'tagent-proto-edit-select', eid: next, reveal: scroll });
   }, [send]);
 
+  const show = useCallback((start, end = start, collapse = false) => { revealSeq.current += 1; setReveal({ seq: revealSeq.current, start, end, collapse }); }, []);
+  // The preview follows the draft: the css, the screen's markup (its scripts do not run again) and the element the editor's cursor is in.
+  const flush = useCallback(() => {
+    clearTimeout(timer.current);
+    const now = live.current;
+    if (!now.draft) return;
+    const shown = shownRef.current;
+    const html = htmlOf(now.draft, now.screenId);
+    if (now.draft.css !== shown.css) send({ type: 'tagent-proto-edit-css', css: now.draft.css });
+    const at = cursor.current;
+    cursor.current = null;
+    let next = at === null ? now.eid : eidAtOffset(toEditor(html), at);
+    if (next && !describeElement(html, next)) next = 0;
+    const redraw = html !== shown.html;
+    if (redraw) send({ type: 'tagent-proto-edit-render', html: markSource(html), eid: next });
+    shownRef.current = { screenId: now.screenId, html, css: now.draft.css, eid: next };
+    live.current = { ...now, eid: next, typing: redraw ? false : now.typing };
+    setEid(next);
+    if (redraw) setTyping(false);
+    else if (next !== shown.eid) send({ type: 'tagent-proto-edit-select', eid: next, reveal: true });
+  }, [send]);
+  const schedule = useCallback(() => { clearTimeout(timer.current); timer.current = setTimeout(flush, PREVIEW_DELAY_MS); }, [flush]);
+  useEffect(() => () => clearTimeout(timer.current), []);
   const stop = useCallback(() => {
     setDraft(null);
     setEid(0);
     setTyping(false);
     setConflict(null);
+    clearTimeout(timer.current);
     live.current = { ...live.current, draft: null };
   }, []);
-  const start = useCallback(proto => { setDraft(startDraft(proto)); setEid(0); setComputed({}); setTyping(false); setEpoch(value => value + 1); }, []);
+  const start = useCallback(proto => {
+    setDraft(startDraft(proto)); setEid(0); setComputed({}); setTyping(false); setModeState('visual'); setFileState('html'); setReveal(null); setEpoch(value => value + 1);
+    cursor.current = null;
+    lastCursor.current = -1;
+  }, []);
 
   // Leaving: asks first when there is something unsaved (it cannot be brought back). true when the edit mode is over, else a promise of that.
   const leave = useCallback(() => {
@@ -82,6 +125,7 @@ export function useProtoEdit({ id, ui, frameRef, screenId, onScreen, onSaved }) 
     setDraft(result.draft);
     live.current = { ...now, draft: result.draft, eid: result.eid };
     const html = htmlOf(result.draft, now.screenId);
+    shownRef.current = { ...shownRef.current, html, eid: result.eid };
     if (action.op === 'style' || action.op === 'text') {
       const about = describeElement(html, result.eid);
       const style = about ? Object.entries(about.style).map(([name, value]) => `${name}: ${value}`).join('; ') : '';
@@ -99,13 +143,71 @@ export function useProtoEdit({ id, ui, frameRef, screenId, onScreen, onSaved }) 
     if (!now.draft) return;
     const step = stepHistory(now.draft, direction, now.screenId, now.eid);
     if (!step) return;
+    clearTimeout(timer.current);
+    cursor.current = null;
+    lastCursor.current = -1;
     setDraft(step.draft);
-    live.current = { ...now, draft: step.draft, eid: step.eid, screenId: step.screen };
+    live.current = { ...now, draft: step.draft, eid: step.eid, screenId: step.screen, file: now.mode === 'code' ? step.file : now.file };
     setEid(step.eid);
     setTyping(false);
     if (step.screen !== now.screenId) { lastScreen.current = step.screen; onScreen(step.screen); } // the frame of the other screen is drawn from the draft when it loads
-    else send({ type: 'tagent-proto-edit-render', html: markSource(htmlOf(step.draft, step.screen)), eid: step.eid });
-  }, [send, onScreen]);
+    else {
+      const html = htmlOf(step.draft, step.screen);
+      const shown = shownRef.current;
+      if (step.draft.css !== shown.css) send({ type: 'tagent-proto-edit-css', css: step.draft.css });
+      if (html !== shown.html) send({ type: 'tagent-proto-edit-render', html: markSource(html), eid: step.eid });
+      else send({ type: 'tagent-proto-edit-select', eid: step.eid });
+      shownRef.current = { screenId: step.screen, html, css: step.draft.css, eid: step.eid };
+    }
+    if (now.mode === 'code') {
+      const textOf = from => toEditor(step.file === 'css' ? from.css : htmlOf(from, step.screen));
+      const range = changedRange(textOf(now.draft), textOf(step.draft));
+      setFileState(step.file);
+      if (range) show(range.start, range.end, true);
+    }
+  }, [send, onScreen, show]);
+
+  // The code editor's text (`value` as the textarea has it) and cursor.
+  const code = useCallback((value, at) => {
+    const now = live.current;
+    if (!now.draft) return;
+    const source = now.file === 'css' ? now.draft.css : htmlOf(now.draft, now.screenId);
+    const result = applyCode(now.draft, { file: now.file, screenId: now.screenId, text: fromEditor(value, source), eid: now.eid });
+    if (!result.changed) return;
+    setDraft(result.draft);
+    live.current = { ...now, draft: result.draft };
+    cursor.current = now.file === 'html' ? at : null;
+    lastCursor.current = at;
+    schedule();
+  }, [schedule]);
+  const cursorAt = useCallback(at => {
+    if (live.current.file !== 'html' || at === lastCursor.current) return;
+    lastCursor.current = at;
+    cursor.current = at;
+    schedule();
+  }, [schedule]);
+  const setFile = useCallback(next => { flush(); lastCursor.current = -1; setReveal(null); live.current = { ...live.current, file: next }; setFileState(next); }, [flush]);
+  const setMode = useCallback(next => {
+    const now = live.current;
+    if (!now.draft || next === now.mode) return;
+    flush();
+    send({ type: 'tagent-proto-edit-inline', eid: live.current.eid, active: false });
+    lastCursor.current = -1;
+    setReveal(null);
+    live.current = { ...live.current, mode: next, file: 'html' };
+    setModeState(next);
+    setFileState('html');
+    if (next === 'code' && live.current.eid) {
+      const range = rangeOf(toEditor(htmlOf(now.draft, now.screenId)), live.current.eid);
+      if (range) show(range.start, range.end);
+    }
+  }, [flush, send, show]);
+  // Draws the frame again from the draft, which runs the screen's scripts again.
+  const reload = useCallback(() => { flush(); setEpoch(value => value + 1); }, [flush]);
+  const setBuilt = useCallback((id_, html, css) => {
+    built.current = { screenId: id_, html, css };
+    shownRef.current = { screenId: id_, html, css, eid: 0 };
+  }, []);
 
   // What the shown screen says in edit mode. The caller has checked that the message comes from the shown iframe.
   const handle = useCallback(data => {
@@ -114,8 +216,17 @@ export function useProtoEdit({ id, ui, frameRef, screenId, onScreen, onSaved }) 
     if (data.type === 'tagent-proto-edit-selected') {
       const next = Number.isSafeInteger(data.eid) && describeElement(htmlOf(now.draft, now.screenId), data.eid) ? data.eid : 0;
       const values = data.computed && typeof data.computed === 'object' ? data.computed : {};
+      const tapped = next !== now.eid; // else the screen's answer to the page's own selection
       live.current = { ...now, eid: next };
+      shownRef.current = { ...shownRef.current, eid: next };
       setEid(next);
+      // A tap on the screen shows the element's source; not while the person is in the editor itself.
+      if (tapped && now.mode === 'code' && next && !(document.activeElement && document.activeElement.id === 'h5-proto-code-text')) {
+        const range = rangeOf(toEditor(htmlOf(now.draft, now.screenId)), next);
+        cursor.current = null;
+        setFileState('html');
+        if (range) show(range.start, range.end);
+      }
       setComputed(Object.fromEntries(Object.entries(values).filter(([, value]) => typeof value === 'string').map(([name, value]) => [name, value.slice(0, 80)])));
     } else if (data.type === 'tagent-proto-edit-text' && now.typing && data.eid === now.eid && typeof data.text === 'string') {
       operate({ op: 'text', value: data.text.slice(0, 20000), typed: true });
@@ -128,7 +239,7 @@ export function useProtoEdit({ id, ui, frameRef, screenId, onScreen, onSaved }) 
       else if (data.key === 'escape') select(0);
       else if (data.key === 'delete') operate({ op: 'remove' });
     }
-  }, [operate, history, select]);
+  }, [operate, history, select, show]);
 
   // Undo, redo and Delete on a computer's keyboard while the focus is on the page (the screen relays its own).
   useEffect(() => {
@@ -148,18 +259,30 @@ export function useProtoEdit({ id, ui, frameRef, screenId, onScreen, onSaved }) 
   useEffect(() => {
     if (lastScreen.current === screenId) return;
     lastScreen.current = screenId;
+    cursor.current = null;
+    lastCursor.current = -1;
+    setReveal(null);
     setEid(0);
     setTyping(false);
   }, [screenId]);
-  const loaded = useCallback(() => { if (live.current.draft && live.current.eid) send({ type: 'tagent-proto-edit-select', eid: live.current.eid }); }, [send]);
+  // A frame that was (re)loaded shows what its srcdoc was made from and no selection: it is brought up to the draft.
+  const loaded = useCallback(() => {
+    if (!live.current.draft) return;
+    shownRef.current = { ...built.current, eid: 0 };
+    flush();
+  }, [flush]);
 
   const saveDraft = useCallback(async current => {
     setSaving(true);
     try {
       const saved = await api('PUT', `/api/prototypes/${encodeURIComponent(id)}`, saveBody(current));
-      // The draft goes on from the saved version; undo still goes back past the save.
+      // The draft goes on from the saved version; undo still goes back past the save. What was typed while the save ran stays, as unsaved.
       const next = startDraft(saved);
-      setDraft(previous => (previous ? { ...next, past: previous.past, future: previous.future } : previous));
+      setDraft(previous => {
+        if (!previous) return previous;
+        const typed = previous.screens !== current.screens || previous.css !== current.css;
+        return { ...next, ...(typed ? { screens: previous.screens, css: previous.css, coded: previous.coded } : {}), past: previous.past, future: previous.future };
+      });
       setConflict(null);
       onSaved(saved);
       ui.notify(tf('Saved as version {1}', saved.version), 'success');
@@ -172,7 +295,8 @@ export function useProtoEdit({ id, ui, frameRef, screenId, onScreen, onSaved }) 
       } else ui.notify(errorText(error), 'error');
     } finally { setSaving(false); }
   }, [id, ui, onSaved]);
-  const save = () => { if (draft && dirty && !saving) void saveDraft(draft); };
+  const over = useMemo(() => (draft ? tooLarge(draft) : []), [draft]);
+  const save = () => { if (draft && dirty && !saving && !over.length) void saveDraft(draft); };
 
   const about = useMemo(() => (draft && eid ? describeElement(htmlOf(draft, screenId), eid) : null), [draft, eid, screenId]);
 
@@ -183,8 +307,9 @@ export function useProtoEdit({ id, ui, frameRef, screenId, onScreen, onSaved }) 
         <DialogContent>
           <DialogContentText variant="body2">
             {conflict.result.draft
-              ? tf('The screens you edited did not change in version {1}. Your changes can be saved on top of it.', conflict.latest.version)
-              : tf('Version {1} changed screens you edited too: {2}. Your changes are not saved. Discard them to see the new version, or keep editing and copy what you need.', conflict.latest.version, conflict.result.conflicts.join(', '))}
+              ? tf('What you edited did not change in version {1}. Your changes can be saved on top of it.', conflict.latest.version)
+              : tf('Version {1} changed what you edited too: {2}. Your changes are not saved. Discard them to see the new version, or keep editing and copy what you need.', conflict.latest.version,
+                [...conflict.result.conflicts, ...(conflict.result.cssConflict ? [t('Shared CSS')] : [])].join(', '))}
           </DialogContentText>
         </DialogContent>
       ) : null}
@@ -207,7 +332,10 @@ export function useProtoEdit({ id, ui, frameRef, screenId, onScreen, onSaved }) 
     </Dialog>
   );
 
-  return { editing, draft, dirty, eid, about, computed, typing, saving, epoch, start, leave, stop, select, operate, history, handle, loaded, save, conflictDialog, send };
+  return {
+    editing, draft, dirty, eid, about, computed, typing, saving, epoch, mode, file, reveal, over, start, leave, stop, select, operate, history, handle, loaded, save, conflictDialog, send,
+    setMode, setFile, code, cursorAt, reload, built: setBuilt,
+  };
 }
 
 // The app bar of the edit mode (it takes the place of the viewer's).
@@ -218,13 +346,29 @@ export function EditBar({ edit, title, phone, deviceControls }) {
         <IconButton id="h5-proto-edit-leave" onClick={() => void edit.leave()} sx={{ ml: -0.5 }} {...named(t('Stop editing'))}><Icon name="close" size={22} /></IconButton>
         <Box sx={{ flex: 1, minWidth: 0, mx: 0.5 }}>
           <Typography variant="subtitle1" component="h1" noWrap sx={{ fontWeight: 500, lineHeight: 1.3 }}>{title}</Typography>
-          <Typography id="h5-proto-edit-state" variant="caption" color={edit.dirty ? 'warning.main' : 'text.secondary'} noWrap component="div">{edit.dirty ? t('Unsaved changes') : t('Editing')}</Typography>
+          <Typography id="h5-proto-edit-state" variant="caption" color={edit.over.length ? 'error.main' : edit.dirty ? 'warning.main' : 'text.secondary'} noWrap component="div">
+            {edit.over.length ? t('Too large to save') : edit.dirty ? t('Unsaved changes') : t('Editing')}
+          </Typography>
         </Box>
-        {phone ? null : deviceControls}
+        {phone ? null : (
+          <>
+            <ToggleButtonGroup id="h5-proto-edit-mode" exclusive size="small" value={edit.mode} aria-label={t('Edit mode')} onChange={(event, value) => { if (value) edit.setMode(value); }} sx={{ mr: 0.5 }}>
+              <ToggleButton id="h5-proto-mode-visual" value="visual" sx={{ px: 1.5, textTransform: 'none', [TOUCH]: { minHeight: 44 } }}>{t('Visual')}</ToggleButton>
+              <ToggleButton id="h5-proto-mode-code" value="code" sx={{ px: 1.5, textTransform: 'none', [TOUCH]: { minHeight: 44 } }}>{t('Code')}</ToggleButton>
+            </ToggleButtonGroup>
+            {edit.mode === 'visual' ? deviceControls : null}
+          </>
+        )}
         <IconButton id="h5-proto-undo" disabled={!edit.draft || !edit.draft.past.length} onClick={() => edit.history('undo')} {...named(t('Undo'))}><Icon name="undo" size={22} /></IconButton>
         <IconButton id="h5-proto-redo" disabled={!edit.draft || !edit.draft.future.length} onClick={() => edit.history('redo')} {...named(t('Redo'))}><Icon name="redo" size={22} /></IconButton>
-        <Button id="h5-proto-save" variant="contained" size="small" disabled={!edit.dirty || edit.saving} onClick={edit.save} sx={{ ml: 0.5, [TOUCH]: { minHeight: 44 } }}>{t('Save')}</Button>
+        <Button id="h5-proto-save" variant="contained" size="small" disabled={!edit.dirty || edit.saving || Boolean(edit.over.length)} onClick={edit.save} sx={{ ml: 0.5, [TOUCH]: { minHeight: 44 } }}>{t('Save')}</Button>
       </Toolbar>
+      {phone ? (
+        <Tabs id="h5-proto-edit-mode" variant="fullWidth" value={edit.mode} onChange={(event, value) => edit.setMode(value)} aria-label={t('Edit mode')}>
+          <Tab id="h5-proto-mode-visual" value="visual" label={t('Visual')} sx={{ textTransform: 'none' }} />
+          <Tab id="h5-proto-mode-code" value="code" label={t('Code')} sx={{ textTransform: 'none' }} />
+        </Tabs>
+      ) : null}
     </AppBar>
   );
 }

@@ -221,14 +221,14 @@ html[data-listen-bar] #h5-attention-sheet > .h5-attention-panel[role="complement
 /* Syntax highlighting of the text view (highlight.js through js/markdown-view.js; file-view.mjs splitHighlighted): the colours of the code blocks of
    markdown.css, so a file and a code block in a document look the same. The page is dark only, as its MUI theme. */
 .h5-file-text.is-highlighted { color: #dae4f2; }
-.h5-file-text :is(.hljs-comment, .hljs-quote) { color: #a0afc4; font-style: italic; }
-.h5-file-text :is(.hljs-keyword, .hljs-selector-tag, .hljs-literal) { color: #c5a5ff; }
-.h5-file-text :is(.hljs-string, .hljs-regexp, .hljs-addition) { color: #a6d9a0; }
-.h5-file-text :is(.hljs-number, .hljs-symbol, .hljs-attr, .hljs-variable) { color: #f1bd86; }
-.h5-file-text :is(.hljs-title, .hljs-section) { color: #91caff; }
-.h5-file-text :is(.hljs-built_in, .hljs-type, .hljs-meta) { color: #80d4d4; }
-.h5-file-text :is(.hljs-tag, .hljs-name, .hljs-deletion) { color: #f29da8; }
-.h5-file-text .hljs-emphasis { font-style: italic; }
-.h5-file-text .hljs-strong { font-weight: bold; }
+:is(.h5-file-text, .h5-proto-code-colors) :is(.hljs-comment, .hljs-quote) { color: #a0afc4; font-style: italic; }
+:is(.h5-file-text, .h5-proto-code-colors) :is(.hljs-keyword, .hljs-selector-tag, .hljs-literal) { color: #c5a5ff; }
+:is(.h5-file-text, .h5-proto-code-colors) :is(.hljs-string, .hljs-regexp, .hljs-addition) { color: #a6d9a0; }
+:is(.h5-file-text, .h5-proto-code-colors) :is(.hljs-number, .hljs-symbol, .hljs-attr, .hljs-variable) { color: #f1bd86; }
+:is(.h5-file-text, .h5-proto-code-colors) :is(.hljs-title, .hljs-section) { color: #91caff; }
+:is(.h5-file-text, .h5-proto-code-colors) :is(.hljs-built_in, .hljs-type, .hljs-meta) { color: #80d4d4; }
+:is(.h5-file-text, .h5-proto-code-colors) :is(.hljs-tag, .hljs-name, .hljs-deletion) { color: #f29da8; }
+:is(.h5-file-text, .h5-proto-code-colors) .hljs-emphasis { font-style: italic; }
+:is(.h5-file-text, .h5-proto-code-colors) .hljs-strong { font-weight: bold; }
 /* A task being dragged by its grip (TaskDrawer.jsx useTaskDrag): the grabbing hand everywhere, and no text selection. */
 html[data-task-drag="pointer"], html[data-task-drag="pointer"] * { cursor: grabbing !important; user-select: none !important; -webkit-user-select: none !important; }

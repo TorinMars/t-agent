@@ -44,13 +44,21 @@ type Node struct {
 	tcpFlows atomic.Int64
 	udpFlows atomic.Int64
 	proxy    *Proxy
-	dialOut  func(network, target string) (net.Conn, error) // real sockets; tests replace it
+	dialOut  func(network, target string) (net.Conn, error) // real sockets; tests give their own to newNode
 	mu       sync.Mutex
 	closed   bool
 }
 
 // New brings the member up: WireGuard to the hub, the userspace stack, the inbound forwarders.
 func New(cfg Config) (*Node, error) {
+	return newNode(cfg, func(network, target string) (net.Conn, error) {
+		return (&net.Dialer{Timeout: 8 * time.Second}).Dial(network, target)
+	})
+}
+
+// newNode is New with the dialer of the forwarded flows given. It is set before the node serves and
+// never changes after that, so the forwarders read it without a lock.
+func newNode(cfg Config, dialOut func(network, target string) (net.Conn, error)) (*Node, error) {
 	if err := cfg.Normalize(); err != nil {
 		return nil, err
 	}
@@ -64,9 +72,7 @@ func New(cfg Config) (*Node, error) {
 		tdev.Close()
 		return nil, err
 	}
-	n := &Node{dialOut: func(network, t string) (net.Conn, error) {
-		return (&net.Dialer{Timeout: 8 * time.Second}).Dial(network, t)
-	}, cfg: cfg, self: self, tnet: tnet, stk: stk, started: time.Now(), deny: map[int]bool{}}
+	n := &Node{dialOut: dialOut, cfg: cfg, self: self, tnet: tnet, stk: stk, started: time.Now(), deny: map[int]bool{}}
 	for _, p := range cfg.DenyPorts {
 		n.deny[p] = true
 	}

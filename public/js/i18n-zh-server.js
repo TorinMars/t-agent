@@ -1559,4 +1559,19 @@ I18n.add({
   "Android did not let the app start the VPN in the background": "Android 不允许应用在后台启动 VPN",
   "The network program on the phone stopped": "手机上的网络程序已停止",
   "The network program is missing from the phone\u2019s app": "手机应用里缺少网络程序",
+  // ---- Shared clipboard (services/clipboard-store.js, routes/clipboard.js) ----
+  "There is no text": "没有文字内容",
+  "The text is larger than 1 MB": "文字超过 1 MB",
+  "There is no image": "没有图片",
+  "The image is larger than 10 MB": "图片超过 10 MB",
+  "The image must be PNG, JPEG or TIFF": "图片必须是 PNG、JPEG 或 TIFF",
+  "kind is text or image": "kind 只能是 text 或 image",
+  "The source device is missing": "缺少来源设备",
+  "There is no such entry": "没有这个条目",
+  "This entry cannot be restored": "此条目无法恢复",
+  "share must be true or false": "share 必须是 true 或 false",
+  "data is the image as base64": "data 应是 base64 编码的图片",
+  "There is no such image": "没有这张图片",
+  "The app Shared clipboard is off": "共享剪贴板应用已关闭",
+  "The history is empty": "历史记录为空"
 });

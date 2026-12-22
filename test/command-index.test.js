@@ -16,6 +16,7 @@ const appData = (off = []) => ({
     { id: 'mail', on: !off.includes('mail') }, { id: 'browser', on: !off.includes('browser') }, { id: 'usage-time', on: !off.includes('usage-time') }, { id: 'memories', on: !off.includes('memories') },
     { id: 'engine-proxy', on: !off.includes('engine-proxy') },
     { id: 'mesh', on: !off.includes('mesh') },
+    { id: 'clipboard', on: !off.includes('clipboard') },
   ],
 });
 const SESSION_RECENT = [
@@ -33,10 +34,10 @@ const zh = text => ({ 'Mind maps': '\u601d\u7ef4\u5bfc\u56fe', Learn: '\u5b66\u4
 test('the apps of the bar are the registry\'s apps with their on state, and an older engine leaves every app on', async () => {
   const { appRows } = await load('command-index.mjs');
   const rows = appRows(appData(['learn']));
-  assert.deepEqual(rows.map(app => app.id), ['maps', 'protos', 'learn', 'mail', 'browser', 'usage-time', 'memories', 'engine-proxy', 'mesh'], 'the apps, not the core entries and not the Android-only ones, in the registry order');
+  assert.deepEqual(rows.map(app => app.id), ['maps', 'protos', 'learn', 'mail', 'browser', 'usage-time', 'memories', 'engine-proxy', 'mesh', 'clipboard'], 'the apps, not the core entries and not the Android-only ones, in the registry order');
   assert.equal(rows.find(app => app.id === 'learn').on, false);
   assert.equal(rows.find(app => app.id === 'maps').pinned, true);
-  assert.ok(appRows(null).every(app => app.on === !['engine-proxy', 'mesh'].includes(app.id)), 'no answer: on, as by default (Engine proxy and Private network are off by default)');
+  assert.ok(appRows(null).every(app => app.on === !['engine-proxy', 'mesh', 'clipboard'].includes(app.id)), 'no answer: on, as by default (Engine proxy, Private network and Shared clipboard are off by default)');
   assert.ok(appRows({ apps: [{ id: 'future-app', on: true }] }).every(app => app.id !== 'future-app'), 'an app the registry does not know is not listed');
   // How an app opens: a page through its door, the others through their settings.
   const byId = Object.fromEntries(rows.map(app => [app.id, app]));
@@ -172,7 +173,7 @@ test('the empty state: the apps opened last, then every app that is on', async (
   const apps = appRows(appData(['mail']));
   const none = emptyState({ apps, recent: {} });
   assert.deepEqual(none.recent, [], 'nothing opened yet: no Recent apps (the grid holds them all)');
-  assert.deepEqual(none.all.map(item => item.id), ['maps', 'protos', 'learn', 'browser', 'usage-time', 'memories', 'engine-proxy', 'mesh'], 'only the apps that are on, in the registry order');
+  assert.deepEqual(none.all.map(item => item.id), ['maps', 'protos', 'learn', 'browser', 'usage-time', 'memories', 'engine-proxy', 'mesh', 'clipboard'], 'only the apps that are on, in the registry order');
   const used = emptyState({ apps, recent: { learn: 9000, maps: 5000, mail: 99999, 'no-such-app': 1 } });
   assert.deepEqual(used.recent.map(item => item.id), ['learn', 'maps'], 'newest first; an app that is off or unknown is not listed');
   assert.deepEqual(used.rows.map(item => item.id), ['learn', 'maps', ...used.all.map(item => item.id), 'all-apps', ...used.suggestions.map(item => item.id)], 'the keyboard walks Recent, then All and its tile, then the suggestion');

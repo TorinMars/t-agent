@@ -96,6 +96,8 @@ export const PARTS = {
   'engine-proxy': ['app:engine-proxy', 'all', 'app:engine-proxy'],
   // The Private network app (MeshApp.jsx): the member of the engine the page is open on, drawn the same in every tab (it is device state of this engine).
   mesh: ['app:mesh', 'all', 'app:mesh'],
+  // The Shared clipboard app (ClipboardApp.jsx): the switch of every linked engine, set over the service link; one list in every tab.
+  clipboard: ['app:clipboard', 'all', 'app:clipboard'],
   // Plugins and market (PluginMarketGroup.jsx, "The Plugin market" in docs/design/plugin-market.md): the plugins without a screen, installed on every device. The third entry names
   // the page of the plugin a part is drawn in (plugin-catalog.mjs).
   'plugin-market': ['plugins', 'shared'], // the two tabs: what is installed on every device, and every plugin of the market

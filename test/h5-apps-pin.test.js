@@ -101,7 +101,7 @@ test('the tiles are the apps that are on in the grid and the ones that are off f
   const rows = appRows({ apps: [{ id: 'maps', on: true, pinned: true, pinnable: true, can_disable: true }, { id: 'mail', on: false }, { id: 'sessions', on: true }, { id: 'settings', on: true }] });
   const tiles = tilesOf(rows);
   assert.ok(tiles.on.every(app => app.id !== 'sessions' && app.id !== 'settings'), 'sessions and settings are core: not tiles');
-  assert.deepEqual(tiles.off.map(app => app.id), ['mail', 'engine-proxy', 'mesh'], 'an app with no answer is on or off as the registry says (Engine proxy and Private network are off by default)');
+  assert.deepEqual(tiles.off.map(app => app.id), ['mail', 'engine-proxy', 'mesh', 'clipboard'], 'an app with no answer is on or off as the registry says (Engine proxy and Private network are off by default)');
   assert.ok(tiles.on.find(app => app.id === 'maps').pinned);
   assert.equal(tiles.on.length + tiles.off.length, rows.length);
   assert.equal(tilesOf(null).on.length, 0);

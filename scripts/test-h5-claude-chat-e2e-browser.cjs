@@ -49,8 +49,8 @@ async function startServer() {
   process.env.CLAUDE_CONFIG_DIR = home;
   require('../lib/listener-install').installClaudeHooks({ dataDir: data, home: path.join(temp, 'home') });
   if (before === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = before;
-  const env = { ...process.env };
-  for (const name of Object.keys(env)) if (/^(TA_|TAGENT_|T_AGENT_|CLAUDE|ANTHROPIC_)/.test(name)) delete env[name];
+  // None of the variables of the session that runs the test reaches the server; serverEnv() adds the temporary agent homes and pasteboard.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(TA_|TAGENT_|T_AGENT_|CLAUDE|ANTHROPIC_)/.test(name)));
   server = spawn(process.execPath, ['-r', path.join(root, 'scripts', 'claude-chat-real-check-server.js'), path.join(root, 'server.js')], {
     cwd: root,
     stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
@@ -105,7 +105,7 @@ const idle = id => until(async () => { const now = await snapshot(id); return no
 // `tcli` as a session runs it: with the hook address and token of that session's process.
 function runTcli(args, sender) {
   return new Promise(resolve => {
-    const env = { ...process.env, TA_HOOK_URL: sender.hookUrl, TA_HOOK_TOKEN: sender.hookToken };
+    const env = serverEnv({ TA_HOOK_URL: sender.hookUrl, TA_HOOK_TOKEN: sender.hookToken });
     const child = spawn(process.execPath, [path.join(root, 'scripts', 'tcli.js'), ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     for (const pipe of [child.stdout, child.stderr]) pipe.on('data', part => { out += part; });
@@ -185,6 +185,7 @@ async function send(view, text) {
   if (view.wide) await box.press('Alt+Enter');
   else await view.page.locator('#h5-translate-send').tap();
 }
+const sendByApi = (id, text) => api('POST', `${chatUrl(id)}/messages`, { id: crypto.randomUUID(), text }, 202);
 const answered = (view, text) => view.page.locator('.h5-chat-answer', { hasText: text }).first().waitFor();
 const request = (view, kind) => view.page.locator(`.h5-chat-request[data-kind="${kind}"]`).waitFor();
 const requestGone = view => view.page.locator('.h5-chat-request').waitFor({ state: 'detached' });
@@ -323,9 +324,9 @@ async function computer(browser) {
 
   // ── A second chat, so that the first can wait while it is not shown ──
   const second = await newChat(view);
-  await showSession(view, first);
-  await send(view, 'Please create a file named out.txt now.');
+  // Sent only once the other chat is shown (here and below): a request raised while its chat is still shown would rightly have no notice.
   await showSession(view, second);
+  await sendByApi(first, 'Please create a file named out.txt now.');
   await until(async () => (await snapshot(first)).state === 'waiting', 'the waiting session');
   await row(view, first).and(page.locator('[data-status="waiting"]')).waitFor();
   await badge(view, '#h5-nav-waiting');
@@ -367,9 +368,8 @@ async function computer(browser) {
   assert.match(denied.message, /Not that file\./);
 
   // ── A request of another chat, answered from another device: its notice goes without a tap ──
-  // Sent only once the other chat is shown: a request raised while this one is still shown would rightly have no notice.
   await showSession(view, second);
-  await api('POST', `${chatUrl(first)}/messages`, { id: crypto.randomUUID(), text: 'Please create a file named out3.txt now.' }, 202);
+  await sendByApi(first, 'Please create a file named out3.txt now.');
   await until(async () => (await snapshot(first)).state === 'waiting', 'the waiting session');
   await needsNotice(view).first().waitFor();
   const [waiting] = (await snapshot(first)).pending;

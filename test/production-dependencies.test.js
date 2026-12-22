@@ -176,19 +176,41 @@ test('the production files are found: the server, its folders and the scripts th
   }
 });
 
-test('no production file needs a dev dependency or a package that package.json does not list', () => {
-  const { users } = scan();
+// The module `vscode` is no npm package: VS Code itself supplies it to the extension host that loads an extension, and the T-Agent service never
+// loads the extensions under plugins/vscode/. Only that name, and only there: everywhere else it is an undeclared package like any other.
+const suppliedByHost = (name, file) => name === 'vscode' && file.startsWith(path.join('plugins', 'vscode') + path.sep);
+
+// package name -> files (as from scan()) judged against package.json and OPTIONAL_LOADS.
+function dependencyProblems(users, read) {
   const problems = [];
-  for (const [name, files] of users) {
+  for (const [name, all] of users) {
     if (DEPENDENCIES.has(name)) continue;
-    const optional = optionalLoadProblems(name, files, file => fs.readFileSync(path.join(ROOT, file), 'utf8'));
+    const files = all.filter(file => !suppliedByHost(name, file));
+    if (!files.length) continue;
+    const optional = optionalLoadProblems(name, files, read);
     if (optional) { problems.push(...optional); continue; }
     const where = [...new Set(files)].join(', ');
     problems.push(DEV_DEPENDENCIES.has(name)
       ? `${name} is a dev dependency but ${where} needs it: updates and installs leave dev dependencies out (npm ci --omit=dev), so move it to "dependencies"`
       : `${name} is needed by ${where} but is not in "dependencies"`);
   }
-  assert.deepEqual(problems, []);
+  return problems;
+}
+
+test('no production file needs a dev dependency or a package that package.json does not list', () => {
+  assert.deepEqual(dependencyProblems(scan().users, file => fs.readFileSync(path.join(ROOT, file), 'utf8')), []);
+});
+
+test('the module vscode is supplied by VS Code, for the extensions under plugins/vscode/ only', () => {
+  const extension = path.normalize('plugins/vscode/some-extension/extension.js');
+  const check = (name, files) => dependencyProblems(new Map([[name, files.map(file => path.normalize(file))]]), () => '');
+  assert.deepEqual(check('vscode', [extension]), []);
+  for (const other of ['services/x.js', 'plugins/notifiers/x/index.js', 'plugins/vscode.js', 'scripts/x.js']) {
+    assert.deepEqual(check('vscode', [extension, other]), [`vscode is needed by ${path.normalize(other)} but is not in "dependencies"`]);
+  }
+  assert.deepEqual(check('left-pad', [extension]), [`left-pad is needed by ${extension} but is not in "dependencies"`]);
+  // The extension is still scanned.
+  assert.ok(scan().users.get('vscode').includes(path.normalize('plugins/vscode/t-agent-vscode/extension.js')));
 });
 
 test('an optional load of a dev dependency is allowed only for the listed file and only through a guarded lookup', () => {

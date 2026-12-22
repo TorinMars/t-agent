@@ -33,7 +33,7 @@ Exit codes: `0` ok, `1` wrong usage, `2` token or login problem, `3` no such tas
 | `working` | Being worked on |
 | `waiting_user` | Needs the user: an answer, a decision, an action |
 | `review` | Finished; waiting for the user to confirm it is really done |
-| `done` | The user confirmed it |
+| `done` | The user confirmed it (a sub-agent's task: checked by the main session) |
 | `failed` | Could not be done |
 | `cancelled` | Dropped |
 
@@ -83,9 +83,9 @@ If you are the session the user talks to (not a sub-agent), your work has one ta
 
 Do not register small one-step answers. Register work that takes several steps, runs for a while, or is delegated.
 
-### 2. Register every sub-agent before you start it
+### 2. Sub-agents: register before, close after
 
-Before you launch a sub-agent, register its work as a child of your main task:
+Before you launch a sub-agent for a part of the work that runs for a while and that the user would want to see in the list, register it as a child of your main task. A short helper job (a search, a check, a small test fix) needs no task.
 
 ```bash
 "${TA_ATTENTION_CLI:-t-attention}" add "<what the sub-agent does>" --parent <main id> --status working --notes "Sub-agent"
@@ -96,13 +96,13 @@ Put the returned id in the sub-agent's brief, with the exact commands to report.
 ```text
 T-Attention task: <id>. Report on this task only, with this command (keep the quotes):
   "${TA_ATTENTION_CLI:-t-attention}" update <id> --note "<progress, one line>"
-When finished:
-  "${TA_ATTENTION_CLI:-t-attention}" update <id> --status review --result "<the outcome in one sentence>" --reason "<one sentence>"
+When finished (leave the status as it is; the main session checks the work and closes the task):
+  "${TA_ATTENTION_CLI:-t-attention}" update <id> --result "<the outcome in one sentence>" --note "Finished"
 When blocked (leave the status as it is):
   "${TA_ATTENTION_CLI:-t-attention}" update <id> --custom-status Blocked --result "<what went wrong>"
 When only the user can unblock it:
   "${TA_ATTENTION_CLI:-t-attention}" wait <id> --reason "<what the user must do>"
-Never run confirm, and never change any other task.
+Never run review, confirm or done, and never change any other task.
 ```
 
 Sub-agents that edit the same files must run one after another, never at the same time. Register the later one as `todo` and say in its notes what it waits for:
@@ -117,15 +117,21 @@ When it starts, move it to `working`:
 "${TA_ATTENTION_CLI:-t-attention}" work <id>
 ```
 
-If a sub-agent ends without reporting, update its task yourself from what it returned. The list must never be left stale.
+When a sub-agent returns, check its work and close its task. If it ended without reporting, record the outcome yourself from what it returned.
+
+- Good: `done <id>`. On a sub-agent's task this means finished and checked by you; the user is asked once, on the main task.
+- Needs more work: leave it `working` and send it back; clear a stale result with `update <id> --result ''`.
+- Only when the user can see this piece and should check it by itself: `review <id> --reason "<what to check>"`. This is your decision, never a sub-agent's.
+
+The list must never be left stale: no child stays `working` after its sub-agent has ended.
 
 ### 3. If you are a sub-agent
 
-Your brief names your task id. Report only on that task, with the commands from your brief. Do not look up or change the session's task, and do not create a main task of your own. Use `--note` for progress that changes nothing about the task's state.
+Your brief names your task id. Report only on that task, with the commands from your brief. Do not look up or change the session's task, and do not create a main task of your own. Use `--note` for progress that changes nothing about the task's state. A sub-agent never sets `review`, `done` or `confirm`: it records its result and the main session closes the task.
 
 ### 4. Finishing: review, never confirm
 
-Finished work goes to `review` with a one-sentence result:
+The main task's finished work goes to `review` with a one-sentence result (a sub-agent's task only by the decision in rule 2):
 
 ```bash
 "${TA_ATTENTION_CLI:-t-attention}" update <id> --status review --result "<the outcome in one sentence>" --reason "<one sentence>"
@@ -139,7 +145,7 @@ The short form, when there is no result to record:
 
 `review` puts the task in the user's "Needs you" group, so the user sees that it needs a check.
 
-`done` records that the user has confirmed the work. Only the main session sets it, and only after the user has actually said it is done:
+On the main task, `done` records that the user has confirmed the work. Only the main session sets it, with `confirm`, and only after the user has actually said it is done (a sub-agent's task it sets with `done` after its own check, rule 2):
 
 ```bash
 "${TA_ATTENTION_CLI:-t-attention}" confirm <id>

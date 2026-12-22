@@ -76,6 +76,7 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/core/VpnEngine.kt` | Pure. The addresses of the engine's VPN routes, what an answer of the profile route means (new copy, not modified, why not), when to ask again, the failure texts |
 | `app/src/main/java/local/tagent/android/core/Mesh.kt` | Pure. The private network on the phone: the X25519 key pair (RFC 7748), the registration the engine hands out, the routes of the tunnel, the start policy (when another VPN is on), the idle rule, the wake request, the state report and the screen lines |
 | `app/src/main/java/local/tagent/android/core/SharedClipboard.kt` | Pure. The shared clipboard on the phone: the requests to the engine, its answers, which entry goes onto the phone's clipboard, the size limits and how a send ended |
+| `app/src/main/java/local/tagent/android/core/ClipBubble.kt` | Pure. The bubble at the floating line: when it shows, its preview, its timings and swipe, its place, what a tap ends as |
 | `app/src/main/java/local/tagent/android/core/MihomoApi.kt` | Pure. The core's controller: paths and bodies, the proxy groups with their last delays, the delay and traffic answers, speed and byte texts |
 | `app/src/main/java/local/tagent/android/core/VpnReload.kt` | Pure. Taking a changed profile into the running core without a restart: the plan (reload, nothing to do or restart, by which top-level keys of the config differ) and the choices of the select groups to put back |
 | `app/src/main/java/local/tagent/android/core/LogTail.kt` | Pure. The last lines of the core's log (colour codes dropped, long lines cut) |
@@ -151,6 +152,8 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/ClipboardSendActivity.kt` | The one-tap send (a windowless activity) and the share target "Shared clipboard" |
 | `app/src/main/java/local/tagent/android/ClipboardTile.kt` | The Quick Settings tile "Send clipboard" |
 | `app/src/main/java/local/tagent/android/ClipboardActivity.kt` | The Shared clipboard screen of App settings |
+| `app/src/main/java/local/tagent/android/ClipBubbleWindow.kt` | The window of the bubble beside the floating line: what another device copied, the tap that pastes or copies, the swipe |
+| `app/src/debug/java/local/tagent/android/ClipBubbleDebugReceiver.kt` | Debug builds only: raises the bubble from `adb shell am broadcast`, for the emulator |
 | `app/src/main/java/local/tagent/android/NativeLauncher.kt` | The JNI face of `src/main/cpp/launcher.c`: starts the core as a process of its own with the tun descriptor open, polls it while it starts, waits for its end, stops it (SIGTERM, then SIGKILL after 2 s) |
 | `app/src/main/java/local/tagent/android/SubscriptionDialog.kt` | The form of a subscription: name, address (masked until the eye button), Update every |
 | `app/src/main/java/local/tagent/android/VpnActivity.kt` | The VPN screen: the switch, the mode, the profile and its update, the apps, then the traffic (read only while the screen is shown), the proxy groups, the log and Detailed log |
@@ -269,6 +272,7 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/test/java/local/tagent/android/core/EmbeddedLyricsTest.kt` | Lyrics in ID3v2.3 and 2.4 (USLT, SYLT, unsynchronisation), FLAC, Ogg Vorbis and MP4 built in the test, and damaged files |
 | `app/src/test/java/local/tagent/android/core/MeshTest.kt` | The private network: the RFC 7748 key vectors, the registration, the routes, the start policy over another VPN, the idle rule, the wake request and the screen lines |
 | `app/src/test/java/local/tagent/android/core/SharedClipboardTest.kt` | The shared clipboard: the receive rule and the phone's own entries, the size limits, the requests, the answers, the send results, the event and the row's button |
+| `app/src/test/java/local/tagent/android/core/ClipBubbleTest.kt` | The bubble: when it shows, the preview cut, the timer, the swipe, the tap outcome, the place |
 | `app/src/main/cpp/launcher.c`, `app/src/main/cpp/CMakeLists.txt` | The fd launcher (C, NDK): starts the VPN core with the tun descriptor left open for it |
 | `core/` | tagent-core, the VPN core (Go, GPL-3.0, its own `LICENSE` and `NOTICE`): mihomo pinned in `go.mod` and used unmodified, the capture (`capture/`, `tunhook/`), the control socket (`control/`), the UID client (`uid/`), the protect hook and its connection check (`protect/`), the trust store (`certs/`: Go's roots pointed at Android's CA store) |
 | `../../scripts/android-app/build-core.js` | Builds tagent-core for linux/arm64 before every build (cached by the hash of its source) and writes its licence notice (nothing of it is committed) |

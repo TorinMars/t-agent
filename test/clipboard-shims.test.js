@@ -13,6 +13,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 't-agent-clipboard-shims-'));
 process.env.T_AGENT_DATA_DIR = path.join(root, 'data');
 process.env.TASKS_BASE_DIR = path.join(root, 'tasks');
 const nodePty = require('node-pty');
+const { shimToolFolder } = require('../test-support/shim-tools');
 const { SHIM_DIR, SHIMS, ensureShimModes, shimsUsableBy, clipboardShimEnv } = require('../lib/clipboard-shims');
 
 const CHINESE = '\u4e2d\u6587\u526a\u8d34\u677f copy \u2713\n';
@@ -22,6 +23,7 @@ const count = (haystack, needle) => haystack.split(needle).length - 1;
 // Fake real commands: record arguments and stdin; `xclip -o` / `xsel -o` print a pasted text.
 const fakeDir = path.join(root, 'fake');
 const recordDir = path.join(root, 'records');
+const toolDir = shimToolFolder(path.join(root, 'tools')); // never /usr/bin: the system's pbcopy is there
 fs.mkdirSync(fakeDir);
 fs.mkdirSync(recordDir);
 for (const name of [...SHIMS, 'tmux']) {
@@ -44,7 +46,7 @@ function baseEnv(extra = {}) {
   const env = {
     HOME: root, TMPDIR: root, LANG: 'en_US.UTF-8', LC_ALL: 'en_US.UTF-8', TERM: 'xterm-256color',
     FAKE_RECORDS: recordDir, DISPLAY: ':99', WAYLAND_DISPLAY: 'wayland-0',
-    ...clipboardShimEnv(`${fakeDir}:/usr/bin:/bin`),
+    ...clipboardShimEnv(`${fakeDir}:${toolDir}`),
     ...extra,
   };
   for (const key of Object.keys(env)) if (env[key] === undefined) delete env[key];
@@ -80,6 +82,11 @@ const textFile = path.join(root, 'chinese.txt');
 fs.writeFileSync(textFile, CHINESE);
 
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+test('no case here can reach a real clipboard command or open something: without the fakes none is found', async () => {
+  const { output } = await inPty('for name in pbcopy pbpaste open xdg-open osascript; do command -v "$name"; done; echo end', baseEnv({ PATH: toolDir }));
+  assert.equal(output.trim(), 'end');
+});
 
 test('the shims are committed executable and the folder is first in PATH with the marker', () => {
   for (const name of SHIMS) assert.ok(fs.statSync(path.join(SHIM_DIR, name)).mode & 0o111, `${name} is executable`);
@@ -206,10 +213,10 @@ test('outside a T-Agent terminal, with a second copy of the folder and with no r
   assert.equal(record('pbcopy', 'data'), CHINESE);
   const copy = path.join(root, 'shims-copy');
   fs.cpSync(SHIM_DIR, copy, { recursive: true });
-  const nested = await inPty(`pbcopy < '${textFile}'`, baseEnv({ PATH: `${SHIM_DIR}:${copy}:${fakeDir}:/usr/bin:/bin` }));
+  const nested = await inPty(`pbcopy < '${textFile}'`, baseEnv({ PATH: `${SHIM_DIR}:${copy}:${fakeDir}:${toolDir}` }));
   assert.equal(count(nested.output, ']52;'), 1);
   assert.equal(record('pbcopy', 'data'), CHINESE);
-  const alone = await inPty(`pbcopy < '${textFile}'; echo "status $?"; xclip -o; echo "status $?"`, baseEnv({ PATH: `${SHIM_DIR}:/usr/bin:/bin` }));
+  const alone = await inPty(`pbcopy < '${textFile}'; echo "status $?"; xclip -o; echo "status $?"`, baseEnv({ PATH: `${SHIM_DIR}:${toolDir}` }));
   assert.equal(count(alone.output, ']52;'), 1);
   assert.match(alone.output, /status 0[\s\S]*xclip: command not found[\s\S]*status 127/);
 });

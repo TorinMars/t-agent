@@ -2,14 +2,17 @@
 // Downloads of T-Agent Browser (item 1.5). Two parts, both testable without Electron:
 //   DownloadList     the persistent list: `downloads.json` in the app's userData folder, newest first, written atomically; a download that was
 //                    still running when the app quit comes back as "interrupted".
-//   watchDownloads   connects Electron's `session.on('will-download')` to the list: every download is saved without asking, into the
-//                    Downloads folder with a name that does not replace a file ("name (1).ext"), and the list follows its progress. Everything
-//                    Electron gives it (the session, the shell, notifications) is injected.
+//   watchDownloads   connects Electron's `session.on('will-download')` to the list: every download is saved into the person's folder (the
+//                    Downloads folder unless the Settings page names another) with a name that does not replace a file ("name (1).ext"), or
+//                    where the save dialog says when "Ask where to save each file" is on; a download of an agent session never shows a dialog
+//                    and goes to the Downloads folder. The list follows its progress. Everything Electron gives it is injected.
 // Pause, resume, cancel and "retry" (a new download of the same address) work on the running items kept here. A finished download that ends
 // while the person is looking at something else raises a Mac notification and the Dock's download bounce; a click on it shows the file.
 // "Downloads" in docs/design/browser-app-data.md.
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { mayOpen } = require('./download-types');
+const { t } = require('./i18n');
 
 const FILE_NAME = 'downloads.json';
 const MAX_ENTRIES = 1000;
@@ -51,6 +54,7 @@ function cleanEntry(raw) {
     receivedBytes: num(raw.receivedBytes),
     // A download that was running when the app quit cannot go on.
     state: RUNNING.has(state) ? 'interrupted' : state,
+    ...(RUNNING.has(state) || raw.restarted === true ? { restarted: true } : {}),
     startTime: num(raw.startTime),
     endTime: num(raw.endTime),
   };
@@ -79,7 +83,7 @@ function createDownloadList({ dir, fs, now = Date.now, newId = () => `dl_${crypt
   const get = id => entries.find(entry => entry.id === id) || null;
 
   function add(fields) {
-    const entry = cleanEntry({ id: newId(), state: 'progressing', startTime: now(), ...fields });
+    const { restarted, ...entry } = cleanEntry({ id: newId(), state: 'progressing', startTime: now(), ...fields }); // eslint-disable-line no-unused-vars
     entries.unshift({ ...entry, state: fields && STATES.includes(fields.state) ? fields.state : 'progressing' }); // a new entry may run
     if (entries.length > MAX_ENTRIES) {
       // the oldest finished entries go first
@@ -127,26 +131,45 @@ const chosenPaths = new Map();
 
 // watchDownloads({ session, list, folder, fs, shell, Notification, dock, shouldNotify, retry })
 //   session       the profile's session (`on('will-download', ...)`, `downloadURL(url)`)
-//   folder        () => the folder to save into (app.getPath('downloads'))
+//   folder        () => the person's download folder
+//   agentFolder   () => the folder of an agent session's download (default: folder)
+//   isAgent       (item, webContents) => true when an agent session started it
+//   askEachTime   () => true when the person wants to choose each place
+//   ask           (item, defaultPath, webContents) => shows the save dialog (and sets or cancels the item)
 //   fs            existsSync is used to pick a free name
-//   shell         { showItemInFolder(path) }
+//   shell         { showItemInFolder(path), openPath(path) }
 //   Notification  Electron's Notification class (or a fake); null for none
 //   dock          app.dock or null: dock.downloadFinished(path) bounces the Dock's Downloads stack
 //   shouldNotify  (webContents) => true when the person is not looking at the tab that started the download
 // Returns { pause, resume, cancel, retry, showInFolder, running }.
-function watchDownloads({ session, list, folder, fs, shell, Notification = null, dock = null, shouldNotify = () => false, throttleMs = 250, now = Date.now }) {
+function watchDownloads({ session, list, folder, agentFolder = folder, isAgent = () => false, askEachTime = () => false, ask = null, fs, shell, Notification = null, dock = null, shouldNotify = () => false, throttleMs = 250, now = Date.now }) {
   const running = new Map(); // id -> the DownloadItem
   const lastProgress = new Map();
+  const recent = []; // ids of this run, newest first: the toolbar's button
+  let unseen = false; // one of them finished and the person has not looked
 
   session.on('will-download', (_event, item, webContents) => {
-    const dir = folder();
+    const agent = isAgent(item, webContents) === true;
+    const dir = (agent ? agentFolder : folder)();
     const name = safeName(item.getFilename());
     const asked = item.getURLChain?.()[0] || item.getURL();
-    const target = chosenPaths.get(asked) || uniquePath(dir, name, candidate => fs.existsSync(candidate));
+    const picked = chosenPaths.get(asked); // the place the person chose for "Save ... As" (context-menu.js)
     chosenPaths.delete(asked);
-    item.setSavePath(target); // a path set here means no save dialog
-    const entry = list.add({ url: item.getURL(), filename: path.basename(target), path: target, mime: item.getMimeType(), totalBytes: Math.max(0, item.getTotalBytes()), receivedBytes: 0, state: 'progressing' });
+    const dialog = !picked && !agent && ask && askEachTime();
+    let target = '';
+    if (dialog) ask(item, path.join(dir, name), webContents);
+    else {
+      target = picked || uniquePath(dir, name, candidate => fs.existsSync(candidate));
+      item.setSavePath(target); // a path set here means no save dialog
+    }
+    const entry = list.add({ url: item.getURL(), filename: target ? path.basename(target) : name, path: target, mime: item.getMimeType(), totalBytes: Math.max(0, item.getTotalBytes()), receivedBytes: 0, state: 'progressing' });
     running.set(entry.id, item);
+    recent.unshift(entry.id);
+    // The place chosen in the dialog is known only later.
+    const place = () => {
+      const chosen = dialog && item.getSavePath ? item.getSavePath() : '';
+      return chosen ? { path: chosen, filename: path.basename(chosen) } : {};
+    };
 
     item.on('updated', (_updateEvent, state) => {
       const stamp = now();
@@ -155,19 +178,21 @@ function watchDownloads({ session, list, folder, fs, shell, Notification = null,
       const stateChanged = !current || current.state !== next;
       if (!stateChanged && stamp - (lastProgress.get(entry.id) || 0) < throttleMs) return;
       lastProgress.set(entry.id, stamp);
-      list.update(entry.id, { receivedBytes: item.getReceivedBytes(), totalBytes: Math.max(0, item.getTotalBytes()), state: next }, { persist: stateChanged });
+      list.update(entry.id, { ...place(), receivedBytes: item.getReceivedBytes(), totalBytes: Math.max(0, item.getTotalBytes()), state: next }, { persist: stateChanged });
     });
 
     item.once('done', (_doneEvent, state) => {
       running.delete(entry.id);
       lastProgress.delete(entry.id);
       const finished = state === 'completed' ? 'completed' : state === 'cancelled' ? 'cancelled' : 'interrupted';
-      list.update(entry.id, { receivedBytes: finished === 'completed' ? Math.max(item.getReceivedBytes(), item.getTotalBytes()) : item.getReceivedBytes(), totalBytes: Math.max(0, item.getTotalBytes()), state: finished, endTime: now() });
+      if (finished === 'completed') unseen = true;
+      list.update(entry.id, { ...place(), receivedBytes: finished === 'completed' ? Math.max(item.getReceivedBytes(), item.getTotalBytes()) : item.getReceivedBytes(), totalBytes: Math.max(0, item.getTotalBytes()), state: finished, endTime: now() });
       if (finished !== 'completed') return;
-      if (dock && typeof dock.downloadFinished === 'function') { try { dock.downloadFinished(target); } catch { /* the Dock is a convenience */ } }
+      const saved = list.get(entry.id).path;
+      if (dock && typeof dock.downloadFinished === 'function') { try { dock.downloadFinished(saved); } catch { /* the Dock is a convenience */ } }
       if (Notification && Notification.isSupported() && shouldNotify(webContents)) {
-        const note = new Notification({ title: 'Download complete', body: path.basename(target), silent: false });
-        note.on('click', () => shell.showItemInFolder(target));
+        const note = new Notification({ title: t('Download complete'), body: path.basename(saved), silent: false });
+        note.on('click', () => shell.showItemInFolder(saved));
         note.show();
       }
     });
@@ -192,6 +217,24 @@ function watchDownloads({ session, list, folder, fs, shell, Notification = null,
       return true;
     },
     running: () => [...running.keys()],
+    // "Open" for a finished file that is safe to start; a type that runs code is never opened from here (download-types.js).
+    open: id => {
+      const entry = list.get(id);
+      if (!entry || entry.state !== 'completed' || !entry.path || !mayOpen(path.basename(entry.path)) || !fs.existsSync(entry.path)) return false;
+      shell.openPath(entry.path);
+      return true;
+    },
+    // The toolbar's button: { visible, active, percent (null when a size is unknown), unseen } and the last downloads of this run.
+    status: () => {
+      const entries = recent.map(id => list.get(id)).filter(Boolean);
+      const going = entries.filter(entry => RUNNING.has(entry.state));
+      const total = going.reduce((sum, entry) => sum + entry.totalBytes, 0);
+      const done = going.reduce((sum, entry) => sum + entry.receivedBytes, 0);
+      const known = going.length > 0 && going.every(entry => entry.totalBytes > 0);
+      return { visible: entries.length > 0, active: going.length, percent: known ? Math.max(0, Math.min(100, Math.round((done / total) * 100))) : null, unseen };
+    },
+    recent: (limit = 5) => recent.map(id => list.get(id)).filter(Boolean).slice(0, limit),
+    seen: () => { const was = unseen; unseen = false; return was; },
   };
 }
 

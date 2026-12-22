@@ -155,6 +155,34 @@ test('T-Agent Browser skeleton: tabs, navigation, window.open policy, process mo
       for (const view of after.views) assert.deepEqual(view, { x: 0, y: 80, width: 900, height: 520 });
     });
 
+    await t.test('the tab strip is the title bar: room for the traffic lights, drag regions, no room for them in full screen', async () => {
+      const win = await app.evaluate(({ BrowserWindow }) => {
+        const front = BrowserWindow.getAllWindows()[0];
+        return { buttons: front.getWindowButtonPosition(), outer: front.getBounds().height, inner: front.getContentBounds().height, title: front.getTitle() };
+      });
+      assert.deepEqual(win.buttons, { x: 13, y: 13 });
+      assert.equal(win.outer, win.inner, 'no title bar above the page');
+      assert.equal(win.title, 'T-Agent Browser');
+      const strip = () => ui.evaluate(() => {
+        const style = node => getComputedStyle(node);
+        const node = document.getElementById('strip');
+        return {
+          height: node.getBoundingClientRect().height, left: style(node).paddingLeft, region: style(node).webkitAppRegion,
+          tab: style(node.querySelector('.tab')).webkitAppRegion, button: style(document.getElementById('new')).webkitAppRegion,
+          room: node.querySelector('.dragRoom').getBoundingClientRect().width >= 40,
+        };
+      });
+      const normal = { height: 40, left: '80px', region: 'drag', tab: 'no-drag', button: 'no-drag', room: true };
+      assert.deepEqual(await until(strip, s => s.left === '80px', 'the room for the traffic lights'), normal);
+      // The event is sent by hand: a real full screen would take over the screen of this Mac.
+      const send = name => app.evaluate(({ BrowserWindow }, event) => { BrowserWindow.getAllWindows()[0].emit(event); }, name);
+      await send('enter-full-screen');
+      await until(strip, s => s.left === '8px', 'the room to go in full screen');
+      await send('leave-full-screen');
+      assert.deepEqual(await until(strip, s => s.left === '80px', 'the room to come back'), normal);
+      assert.equal((await ui.evaluate(() => window.tagentBrowser.chrome.state())).windowButtons, true);
+    });
+
     await t.test('window.open: a target=_blank link and a call without features open tabs, a call with features a popup, a bad scheme nothing', async () => {
       const startTabs = (await list()).tabs.length;
       const first = (await list()).tabs[0];

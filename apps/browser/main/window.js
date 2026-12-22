@@ -9,6 +9,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { BrowserWindow, ipcMain, screen } = require('electron');
 const { createTabs } = require('./tabs');
+const { titleBarOptions, windowButtonsInStrip } = require('./title-bar');
 const { CHANNELS, EVENT_CHANNEL, EVENTS, CHROME_CHANNELS, COMMAND_CHANNEL, COMMANDS } = require('./ipc-surface');
 const { ClosedTabStack, resolveReopen, buildSnapshot, boundsOnScreen, SessionStore, createSaver } = require('./session-restore');
 
@@ -96,6 +97,7 @@ function createBrowser({ session, userDataDir, headless = false, saveDelayMs = 4
       minHeight: 320,
       show: !headless && !inactive,
       title: 'T-Agent Browser',
+      ...titleBarOptions(process.platform),
       backgroundColor: '#121212',
       webPreferences: {
         preload: path.join(__dirname, 'preload.js'),
@@ -134,6 +136,12 @@ function createBrowser({ session, userDataDir, headless = false, saveDelayMs = 4
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     win.on('resize', () => { tabs.layout(); saver.schedule(); });
     win.on('move', () => saver.schedule());
+    // Full screen hides the traffic lights: the strip is told to give up, or take back, their room.
+    const tellWindowButtons = fullScreen => {
+      if (!win.webContents.isDestroyed()) win.webContents.send(COMMAND_CHANNEL, { name: COMMANDS.windowButtons, payload: { visible: windowButtonsInStrip(process.platform, fullScreen) } });
+    };
+    win.on('enter-full-screen', () => tellWindowButtons(true));
+    win.on('leave-full-screen', () => tellWindowButtons(false));
     // The tabs of a window that is closed go on the closed-tab stack.
     win.on('close', () => { for (const entry of tabs.closedEntries()) closedTabs.push(entry); });
     win.on('closed', () => { shells.delete(uiId); tabs.destroy(); saver.schedule(); });
@@ -266,7 +274,7 @@ function createBrowser({ session, userDataDir, headless = false, saveDelayMs = 4
       if (contents) contents.stop();
       return Boolean(contents);
     });
-    handle(CHROME_CHANNELS.state, () => ({ bookmarksBar }));
+    handle(CHROME_CHANNELS.state, shell => ({ bookmarksBar, windowButtons: windowButtonsInStrip(process.platform, shell.win.isFullScreen()) }));
     handle(CHANNELS.list, shell => shell.tabs.list());
     handle(CHANNELS.move, (shell, id, index) => (isId(id) && isId(index) ? shell.tabs.move(id, index) : null));
     handle(CHANNELS.detach, (shell, id, point) => (isId(id) ? detach(shell, id, isPoint(point) ? point : null) : null));

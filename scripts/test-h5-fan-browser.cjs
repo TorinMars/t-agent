@@ -397,6 +397,7 @@ const EXPECTED = { // the action each lift runs: [name, ...args]
     await page.waitForFunction(() => getComputedStyle(document.getElementById('h5-mouse-handle')).display === 'block', null, { timeout: 4000 });
     assert.equal(await page.evaluate(() => localStorage.getItem('h5-mouse-handle-shown')), null, 'shown again: the key is gone');
     // Hidden again, then the switch in Settings brings it back, without a reload.
+    await reopen(false); // the real page actions: openSettings is one of the recorded ones
     await page.evaluate(() => { localStorage.setItem('h5-mouse-handle-shown', 'off'); window.dispatchEvent(new Event('h5-handle-options')); });
     await page.waitForFunction(() => getComputedStyle(document.getElementById('h5-mouse-handle')).display === 'none');
     await openMouseHandle(page);

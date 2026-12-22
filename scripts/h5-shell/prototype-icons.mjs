@@ -16,4 +16,15 @@ Object.assign(DRAWN, {
   // Select the parent: a box in a box, the outer one marked by the arrow that goes up and left to it.
   selectParent: 'M4 9V4h5 M4 4l6 6 M10 10h9.5v9.5H10z',
   rotate: 'M19.5 12a7.5 7.5 0 1 1-2.2-5.3 M19.5 4v4.5H15',
+  // The layers panel (PrototypeLayers.jsx). The button that shows it: two stacked sheets. Show and hide: an eye, and an eye with a slash; an open padlock
+  // (the closed one is `lock`). The kinds of a row, at 16px: a box, a T, a button, a field with its cursor, a diamond for anything else (a picture is `image`).
+  layers: 'M12 3.5l9 4.75-9 4.75-9-4.75z M3.5 12.5L12 17l8.5-4.5 M3.5 16.5L12 21l8.5-4.5',
+  eye: 'M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z M14.75 12a2.75 2.75 0 1 1-5.5 0 2.75 2.75 0 0 1 5.5 0z',
+  eyeOff: 'M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z M4 4l16 16',
+  unlock: 'M6.5 10.5h11a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-7.5a1 1 0 0 1 1-1z M8.5 10.5V8a3.5 3.5 0 0 1 6.8-1.2 M12 14v2.5',
+  kindContainer: 'M5 4.5h14a.5.5 0 0 1 .5.5v14a.5.5 0 0 1-.5.5H5a.5.5 0 0 1-.5-.5V5a.5.5 0 0 1 .5-.5z',
+  kindText: 'M5 7V5h14v2 M12 5v14 M9 19h6',
+  kindAction: 'M7 7.5h10a4.5 4.5 0 0 1 0 9H7a4.5 4.5 0 0 1 0-9z M9 12h6',
+  kindField: 'M3.5 7h17v10h-17z M7.5 10v4',
+  kindOther: 'M12 4l8 8-8 8-8-8z',
 });

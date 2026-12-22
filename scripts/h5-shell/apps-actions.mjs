@@ -2,7 +2,7 @@
 // server (PUT /api/apps/<id>, the same calls as Manage apps) with a capsule that has Undo ("Deleting and undo" in docs/design/deleting-and-undo.md). The plans are the
 // pure functions of all-apps-model.mjs. Requests and the capsule are handed in, so a Node test can run it with a made-up server (test/h5-apps-pin.test.js).
 import { UNDO_MS } from './undoable-delete.mjs';
-import { fullOrder, offText, pinOrder, pinText, placeOf, planPin, planUnpin, stepRequest, undoSteps, unpinText } from './all-apps-model.mjs';
+import { offText, pinOrder, pinText, placeOf, planPin, planUnpin, stepRequest, undoSteps, unpinText } from './all-apps-model.mjs';
 
 // `api(method, url, body)`, `notify(text, kind, options)`, `translate(text)`, `describe(error)` (the person's text of an error), `wide()` (the layout now), `onData(answer)` (the
 // page keeps the latest answer of GET /api/apps), `setLearn(on)` (Learn is one choice in two rows: the page follows it at once), `query` (the platform query of
@@ -33,29 +33,18 @@ export function createAppActions({ query = '', api, notify, translate = text => 
     } catch (error) { notify(`${translate('Could not undo')}: ${describe(error)}`, 'error'); }
   }
 
-  // Pins `app` (a row of `appRows`) for this layout. `data`: the last answer of GET /api/apps. A refusal that names the pins (409 APP_PINS_FULL: another device pinned
-  // meanwhile) is planned again once with the pins it names. Returns the new answer, or null when nothing changed or it failed.
+  // Pins `app` (a row of `appRows`) for this layout. `data`: the last answer of GET /api/apps. Returns the new answer, or null when nothing changed or it failed.
   async function pin(app, data) {
     const before = pinOrder(data);
-    const attempt = async order => {
-      const plan = planPin(order, app.id, wide());
-      if (plan.already) return { plan, answer: null };
-      return { plan, answer: await run(plan.steps) };
-    };
     try {
-      let result;
-      let order = before;
-      try { result = await attempt(order); } catch (error) {
-        const named = fullOrder(error);
-        if (!named) throw error;
-        order = named;
-        result = await attempt(order);
-      }
-      if (!result.answer) return null;
-      onData(result.answer);
-      const dropped = result.plan.dropped ? titleIn(data, result.plan.dropped) : null;
-      undoable(pinText(app.title, placeOf(wide()), dropped), () => restore(order));
-      return result.answer;
+      const plan = planPin(before, app.id, wide());
+      if (plan.already) return null;
+      const answer = await run(plan.steps);
+      if (!answer) return null;
+      onData(answer);
+      const dropped = plan.dropped ? titleIn(data, plan.dropped) : null;
+      undoable(pinText(app.title, placeOf(wide()), dropped), () => restore(before));
+      return answer;
     } catch (error) {
       fail(error);
       return null;

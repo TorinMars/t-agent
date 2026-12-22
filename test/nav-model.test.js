@@ -20,37 +20,54 @@ test('the navigation rail: the arrow keys move between its destinations', async 
 test('the page navigation rail: its destinations and the one that is the current page', async () => {
   const { railDestinations, railView, NAV_WIDTH } = await load();
   assert.equal(NAV_WIDTH, 72);
-  assert.deepEqual(railDestinations().map(item => item.id), ['h5-nav-sessions', 'h5-nav-attention'], 'nothing pinned: the core only (Settings sits at the bottom of the rail)');
+  const ids = options => railDestinations(options).map(item => item.view);
+  const core = ['sessions', 'attention'];
   assert.equal(railDestinations().find(item => item.view === 'attention').toggle, true, 'Attention toggles a panel, it is not a page');
-  assert.deepEqual(railDestinations(['maps', 'protos', 'learn']).map(item => item.id), ['h5-nav-sessions', 'h5-nav-attention', 'h5-nav-maps', 'h5-nav-protos', 'h5-nav-learn'], 'three pinned apps follow the core, in the order of the pins');
-  assert.deepEqual(railDestinations(['learn']).map(item => item.id), ['h5-nav-sessions', 'h5-nav-attention', 'h5-nav-learn']);
-  assert.deepEqual(railDestinations(['maps', 'protos', 'learn', 'mail']).map(item => item.view), ['sessions', 'attention', 'maps', 'protos', 'learn'], 'at most three pinned apps');
-  assert.ok(railDestinations(['maps']).filter(item => item.pinned).every(item => item.view === 'maps'), 'a pinned item is marked, the rail draws a divider before the first');
-  assert.deepEqual(railDestinations([]), railDestinations(), 'no pins is the default');
-  assert.ok(railDestinations(['maps', 'protos', 'learn']).every(item => item.view !== 'columns'), 'there is no Columns destination');
+  // Nothing known: the apps that are on by default, in the registry's order.
+  assert.deepEqual(ids(), [...core, 'maps', 'protos', 'learn', 'mail', 'usage-time', 'memories']);
+  // Every app that is on, the pinned ones first in the order of the pins, the rest in the registry's order; no limit of three.
+  const on = ['maps', 'protos', 'learn', 'mail', 'usage-time', 'memories', 'engine-proxy', 'mesh', 'clipboard'];
+  assert.deepEqual(ids({ on }), [...core, ...on]);
+  assert.deepEqual(ids({ on, pins: ['mesh', 'mail', 'learn', 'maps'] }), [...core, 'mesh', 'mail', 'learn', 'maps', 'protos', 'usage-time', 'memories', 'engine-proxy', 'clipboard']);
+  assert.deepEqual(railDestinations({ on, pins: ['mail'] }).filter(item => item.pinned).map(item => item.view), ['mail'], 'a pinned item is marked');
+  assert.deepEqual(ids({ on: ['mail'], pins: ['maps', 'mail'] }), [...core, 'mail'], 'an app that is off is not on the rail, pinned or not');
+  assert.deepEqual(ids({ on: ['maps', 'learn'], pins: ['learn'], learnOn: false }), [...core, 'maps'], 'Learn goes with its switch at once');
+  assert.ok(ids({ on: [...on, 'browser', 'music', 'nope'] }).every(id => !['browser', 'music', 'nope'].includes(id)), 'only apps with a screen of their own');
   assert.equal(railView({}), 'sessions');
   assert.equal(railView({ settingsOpen: true }), 'settings');
   assert.equal(railView({ app: { id: 'learn' } }), 'learn', 'the Learn page is current while it is open');
   assert.equal(railView({ settingsOpen: true, app: { id: 'learn' } }), 'settings', 'Settings is on top');
-  assert.equal(railView({ app: { id: 'protos' } }), 'protos', 'the Prototypes page is current while it is open');
   assert.equal(railView({ app: { id: 'maps' } }), 'maps', 'the full-window mind maps are current while a map is open');
-  assert.equal(railView({ settingsOpen: true, app: { id: 'maps' } }), 'settings');
-  assert.equal(railView({ app: { id: 'mail' } }), 'sessions', 'Mail is a dialog over the page, not a destination');
+  for (const id of on) assert.equal(railView({ app: { id } }), id, `${id} is current while it is open`);
 });
 
-test('the phone bottom navigation: the rail\'s destinations, then Settings, and the one that is shown', async () => {
+test('the rail shows what fits the height, keeps a place for Apps, and Apps stands for an app that did not fit', async () => {
+  const { railFit, appsIsCurrent } = await load();
+  assert.equal(railFit(0, 6), 0);
+  assert.equal(railFit(56, 6), 0, 'the Apps button alone');
+  assert.equal(railFit(116, 6), 1);
+  assert.equal(railFit(115, 6), 0);
+  assert.equal(railFit(356, 6), 5);
+  assert.equal(railFit(2000, 6), 6, 'never more than there are');
+  assert.equal(appsIsCurrent('mail', ['maps']), true);
+  assert.equal(appsIsCurrent('maps', ['maps']), false);
+  assert.equal(appsIsCurrent('sessions', []), false);
+  assert.equal(appsIsCurrent('settings', []), false);
+  assert.equal(appsIsCurrent('attention', []), false);
+});
+
+test('the phone bottom navigation: Sessions, Attention, the first pin, Apps and Settings, and the one that is shown', async () => {
   const { phoneDestinations, phoneView } = await load();
-  assert.deepEqual(phoneDestinations().map(item => [item.view, item.id]), [['sessions', 'h5-bnav-sessions'], ['attention', 'h5-attention'], ['settings', 'h5-bnav-settings']], 'nothing pinned: three destinations');
-  assert.deepEqual(phoneDestinations(['maps']).map(item => [item.view, item.id]), [['sessions', 'h5-bnav-sessions'], ['attention', 'h5-attention'], ['maps', 'h5-bnav-maps'], ['settings', 'h5-bnav-settings']], 'the pinned app: four destinations');
-  assert.deepEqual(phoneDestinations(['learn', 'maps']).map(item => item.id), ['h5-bnav-sessions', 'h5-attention', 'h5-bnav-learn', 'h5-bnav-settings'], 'the bar shows the first pin only');
-  assert.deepEqual(phoneDestinations(['protos']).map(item => item.id), ['h5-bnav-sessions', 'h5-attention', 'h5-bnav-protos', 'h5-bnav-settings'], 'Prototypes is no longer a row of the task drawer: it is in the bar while pinned');
+  const views = pins => phoneDestinations(pins).map(item => item.view);
+  assert.deepEqual(phoneDestinations().map(item => [item.view, item.id]), [['sessions', 'h5-bnav-sessions'], ['attention', 'h5-attention'], ['apps', 'h5-bnav-apps'], ['settings', 'h5-bnav-settings']], 'nothing pinned: four destinations');
+  assert.deepEqual(views(['maps']), ['sessions', 'attention', 'maps', 'apps', 'settings'], 'the pinned app: five destinations');
+  assert.deepEqual(views(['learn', 'maps']), ['sessions', 'attention', 'learn', 'apps', 'settings'], 'the bar shows the first pin only');
   assert.equal(phoneView({ app: { id: 'protos' } }), 'protos');
   assert.ok(phoneDestinations().every(item => !item.toggle), 'on a phone every destination is a page');
   assert.equal(phoneView({}), 'sessions');
   assert.equal(phoneView({ attentionOpen: true }), 'attention');
   assert.equal(phoneView({ app: { id: 'maps' } }), 'maps');
-  assert.equal(phoneView({ app: { id: 'learn' } }), 'learn');
-  assert.equal(phoneView({ app: { id: 'mail' } }), 'sessions', 'Mail is a dialog over the page, not a destination');
+  assert.equal(phoneView({ app: { id: 'mail' } }), 'mail');
   assert.equal(phoneView({ attentionOpen: true, app: { id: 'learn' } }), 'attention');
   assert.equal(phoneView({ settingsOpen: true, attentionOpen: true, app: { id: 'maps' } }), 'settings', 'the page on top wins');
 });

@@ -1238,7 +1238,7 @@ async function toTerminal(page) {
       const on = await openPage(browser, { viewport: { width: 1440, height: 900 } });
       await learnRead(on.mock, 1);
       const withLearn = await railIds(on.page);
-      assert.equal(withLearn.at(-3), 'h5-nav-learn', 'Learn is the first pinned destination');
+      assert.equal(withLearn[2], 'h5-nav-learn', 'Learn is the first pinned destination');
       await on.context.close();
       const { context, page, mock } = await openPage(browser, { viewport: { width: 1440, height: 900 }, enabled: false });
       await learnRead(mock, 1);
@@ -1271,7 +1271,7 @@ async function toTerminal(page) {
       await learnRead(mock, 1);
       await waitFor(async () => (await ui(page, 'learnEnabled')) === false, 'the page knows the switch is off');
       await toTerminal(page); // the bar shows once a session is shown
-      assert.deepEqual(await bnavIds(page), ['h5-bnav-sessions', 'h5-attention', 'h5-bnav-maps', 'h5-bnav-settings']);
+      assert.deepEqual(await bnavIds(page), ['h5-bnav-sessions', 'h5-attention', 'h5-bnav-maps', 'h5-bnav-apps', 'h5-bnav-settings']);
       assert.equal(await page.locator('#h5-bnav-learn').count(), 0);
       const boxes = await page.locator('#h5-bnav .h5-bnav-item').evaluateAll(items => items.map(item => { const r = item.getBoundingClientRect(); return { x: Math.round(r.x), w: Math.round(r.width), h: Math.round(r.height) }; }));
       assert.ok(boxes.every(box => box.h === 56 && box.w >= 44 && box.x >= 0 && box.x + box.w <= 391), `the items fit the bar: ${JSON.stringify(boxes)}`);

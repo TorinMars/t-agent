@@ -1,18 +1,15 @@
 // The pure part of All apps and the app menus ("Built in step 5" in docs/design/apps-built-steps-1-5.md; AllApps.jsx, AppMenu.jsx, CommandBar.jsx): which tiles the page
 // draws, the hint under the grid, the items of an app's menu, and how a pin or an unpin is carried out and put back. No React and no requests (apps-actions.mjs sends them).
 //
-// The pins are ONE list in the order of their pin time (services/apps-enabled.js): the phone bar shows the first pin, the wide rail the first three. So a pin asks
-// for a place: on a phone the app should come first (the bar's one place), on a computer it should be one of the first three. A full place gives up its oldest pin
-// (the app that leaves the bar, or the oldest of the rail's three).
+// The pins are ONE list in the order of their pin time (services/apps-enabled.js). The wide rail lists every pinned app first, so pinning there only adds one. The phone
+// bar has one place and shows the first pin, so pinning on a phone puts the app first and the app that was on the bar gives up its pin.
 
 // The mark of a pinned tile or row. Not just "Pinned": the dictionary is keyed by the English text, and "Pinned" already means a pinned plugin version there.
 export const PINNED_MARK = 'Pinned app';
-export const PINNED_HINT = 'Pinned: 1 on the phone bar, 3 on the rail';
-export const BAR_PLACES = 1;
-export const RAIL_PLACES = 3;
+export const PINNED_HINT = 'Pinned apps are first on the rail; the phone bar shows the first one';
 
 // The place of this layout: the phone's bar or the wide rail (the words of the menu and the capsule).
-export const placeOf = wide => (wide ? { name: 'rail', size: RAIL_PLACES } : { name: 'bar', size: BAR_PLACES });
+export const placeOf = wide => ({ name: wide ? 'rail' : 'bar' });
 
 // The tiles of the page from the rows of `appRows` (command-index.mjs): the apps that are on (the grid, in the registry's order) and the ones that are off (Add apps).
 export function tilesOf(rows) {
@@ -52,7 +49,7 @@ export function reorderSteps(current, target) {
 }
 
 // Pinning `id` for this layout: { steps, target, dropped, already }. `order`: the pins now. `dropped`: the app that gives up its place (null when there is room).
-//   computer: the app is one of the first three. Room (fewer than three): one step. Full: one step that replaces the oldest pin (`replace`, the server's way).
+//   computer: the app is added after the pins there are; nothing is ever replaced.
 //   phone: the app comes first, the bar has one place. No pins: one step. The bar's app is dropped (and the rest keep their places after the new one). An app that is
 //   pinned already but not first moves to the front, and nothing is dropped.
 export function planPin(order, id, wide) {
@@ -60,8 +57,7 @@ export function planPin(order, id, wide) {
   const has = pins.includes(id);
   if (wide) {
     if (has) return { steps: [], target: pins, dropped: null, already: true };
-    if (pins.length < RAIL_PLACES) return { steps: [{ id, pinned: true }], target: [...pins, id], dropped: null, already: false };
-    return { steps: [{ id, pinned: true, replace: pins[0] }], target: [...pins.slice(1), id], dropped: pins[0], already: false };
+    return { steps: [{ id, pinned: true }], target: [...pins, id], dropped: null, already: false };
   }
   if (pins[0] === id) return { steps: [], target: pins, dropped: null, already: true };
   const rest = pins.filter(other => other !== id);
@@ -80,9 +76,9 @@ export function planUnpin(order, id) {
 // The steps that put the list back as it was (`before`) from the list as it is now (`now`): the Undo of a pin or an unpin.
 export const undoSteps = (now, before) => reorderSteps(now, before);
 
-// The path and body of a step: `PUT /api/apps/<id>` with { pinned } (and `replace`). `query`: the platform query of android-apps.mjs (the answer then lists the Android-only apps too).
+// The path and body of a step: `PUT /api/apps/<id>` with { pinned }. `query`: the platform query of android-apps.mjs (the answer then lists the Android-only apps too).
 export function stepRequest(step, query = '') {
-  return { path: `/api/apps/${encodeURIComponent(step.id)}${query}`, body: step.replace ? { pinned: step.pinned, replace: step.replace } : { pinned: step.pinned } };
+  return { path: `/api/apps/${encodeURIComponent(step.id)}${query}`, body: { pinned: step.pinned } };
 }
 
 // The capsule's words (English; the page's dictionary turns the pieces into Chinese: the titles are captured and translated by themselves).
@@ -92,9 +88,22 @@ export function pinText(title, place, dropped) {
 export const unpinText = title => `Unpinned ${title}`;
 export const offText = title => `${title} turned off`;
 
-// The answer of a refused pin that carries `pins` (409 APP_PINS_FULL: another device pinned meanwhile): the order the server names, or null.
-export function fullOrder(error) {
-  if (!error || error.status !== 409 || !error.data || error.data.error !== 'APP_PINS_FULL') return null;
-  const pins = error.data.pins;
-  return pins && Array.isArray(pins.order) ? pins.order.filter(id => typeof id === 'string') : null;
+// The arrow keys over a grid of buttons (the Apps panel and sheet). `rects`: the buttons' boxes ({ left, top, width, height }) in DOM order, `index` the focused one.
+// Left and Right step through them, Home and End go to the ends, Up and Down go to the nearest button of the row above or below. Returns the index to focus, or -1.
+export function gridMove(key, index, rects) {
+  const count = Array.isArray(rects) ? rects.length : 0;
+  if (!count || index < 0 || index >= count) return -1;
+  if (key === 'Home') return 0;
+  if (key === 'End') return count - 1;
+  if (key === 'ArrowRight') return Math.min(count - 1, index + 1);
+  if (key === 'ArrowLeft') return Math.max(0, index - 1);
+  if (key !== 'ArrowDown' && key !== 'ArrowUp') return -1;
+  const down = key === 'ArrowDown';
+  const from = rects[index];
+  const middle = rect => rect.left + rect.width / 2;
+  const rows = rects.map((rect, i) => ({ rect, i })).filter(({ rect }) => (down ? rect.top >= from.top + from.height - 1 : rect.top + rect.height <= from.top + 1));
+  if (!rows.length) return index;
+  const near = down ? Math.min(...rows.map(({ rect }) => rect.top)) : Math.max(...rows.map(({ rect }) => rect.top));
+  const row = rows.filter(({ rect }) => Math.abs(rect.top - near) < from.height / 2);
+  return row.reduce((best, item) => (Math.abs(middle(item.rect) - middle(from)) < Math.abs(middle(best.rect) - middle(from)) ? item : best)).i;
 }

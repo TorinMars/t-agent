@@ -6,7 +6,7 @@ import { PulseBadge, t } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import './mail-icons.mjs'; // adds the envelope icons of the Mail app to the registry's icons ("UI icons" in docs/design/page-ui-icons.md)
 import { overlay } from './overlay.mjs';
-import { phoneDestinations, phoneView, railKey } from './nav-model.mjs';
+import { appsIsCurrent, phoneDestinations, phoneView, railKey } from './nav-model.mjs';
 import { needsTotal } from './attention-browser-requests.mjs';
 import { waitingCount } from './waiting.mjs';
 import { measureTerminalBox } from './terminal-box.mjs';
@@ -34,7 +34,7 @@ import { countRender, useStore } from './use-store.mjs';
 // is set while it is shown: the page (`.h5-app`) keeps its room free at the bottom, so the terminal refits when it comes or goes.
 // See "Bottom navigation" in docs/design/page-navigation.md.
 const BNAV = state => ({
-  narrow: !state.wide, pointer: state.input === 'pointer', learn: state.learnEnabled !== false, pins: state.appPins,
+  narrow: !state.wide, pointer: state.input === 'pointer', learn: state.learnEnabled !== false, pins: state.appPins, appsOpen: Boolean(state.allApps),
   // The coach chat takes the bar's room like a keyboard does (no `data-bnav-room`): the page ends at the bottom of the window.
   osk: Boolean(state.osk || state.learnKeys || state.learnCoach), typing: state.keyboard === 'draft' || Boolean(state.softKeyboard), soft: Boolean(state.softKeyboard),
   under: Boolean(state.tasksOpen),
@@ -48,10 +48,14 @@ const BNAV = state => ({
 // Shows one destination of the phone: the page that is open goes away first; Sessions closes every one of them. Choosing the one shown does nothing,
 // except Sessions: a second tap on it, while the terminal page is shown, opens the Sessions drawer (the list of sessions, in reach of the thumb).
 export function choosePhoneView(ui, view) {
+  // Apps opens the sheet of every app over whatever is shown, and closes it again (AllApps.jsx).
+  if (view === 'apps') { if (ui.actions.toggleAllApps) ui.actions.toggleAllApps(); return; }
+  const sheet = Boolean(ui.get().allApps);
+  if (sheet && ui.actions.closeAllApps) ui.actions.closeAllApps();
   const state = ui.get();
   const attentionOpen = Boolean(state.attention && state.attention.open);
   if (view === 'sessions' && phoneView({ settingsOpen: state.settingsOpen, attentionOpen, app: state.app }) === 'sessions') {
-    if (!state.tasksOpen && ui.actions.openTasks) ui.actions.openTasks();
+    if (!sheet && !state.tasksOpen && ui.actions.openTasks) ui.actions.openTasks();
     return;
   }
   // Inside the phone apps Settings is the app's native screen: the page stays as it is under it (h5.js openSettings).
@@ -73,6 +77,7 @@ const ITEM_SX = current => theme => ({
   '@media (hover: hover)': { '&:hover': { backgroundColor: theme.palette.action.hover } },
   '&.Mui-focusVisible': { outline: `2px solid ${theme.palette.primary.main}`, outlineOffset: -2 },
 });
+const LABEL_SX = theme => ({ ...theme.typography.caption, maxWidth: '100%', whiteSpace: 'nowrap', fontWeight: 500, lineHeight: '16px', letterSpacing: '0.4px', '@media (max-width: 359.98px)': { fontSize: 11, letterSpacing: 0 } });
 const BADGE_SX = { '& .MuiBadge-badge': { typography: 'caption', fontSize: 10, fontWeight: 500, height: 16, minWidth: 16, px: 0.5, pointerEvents: 'none' } };
 
 // The hidden button that opens the Needs you sheet: out of sight (the swipe does it for a finger), a chip above the bar's right end while it has the keyboard focus.
@@ -112,7 +117,7 @@ export function BottomNav({ ui }) {
   // can be kept out of what the open modal hides from assistive technology (MUI sets `aria-hidden` on the other children of <body>), and a focus
   // that comes into it is not pulled back into the modal (the modal's focus trap listens for `focusin` on the document).
   const nav = useRef(null);
-  const exposed = shown && !state.under && state.view !== 'sessions';
+  const exposed = shown && !state.under && (state.view !== 'sessions' || state.appsOpen);
   useEffect(() => {
     const el = nav.current;
     if (!el || !exposed) return undefined;
@@ -133,33 +138,38 @@ export function BottomNav({ ui }) {
     event.preventDefault();
     buttons[next].focus();
   };
+  const items = phoneDestinations(visiblePins(state.pins, state.learn));
   return createPortal(
     <Box component="nav" id="h5-bnav" ref={nav} aria-label={t('Views')} onKeyDown={onKeyDown} inert={state.under || undefined} data-under={state.under ? '' : undefined}
-      sx={{ position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: 1150, display: shown ? 'flex' : 'none', justifyContent: 'center',
+      // While the sheet of the apps is open the bar lies over its lower edge (a Drawer is at 1200, its menu at 1300): a second tap on Apps closes it.
+      sx={{ position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: state.appsOpen ? 1201 : 1150, display: shown ? 'flex' : 'none', justifyContent: 'center',
         boxSizing: 'border-box', height: 'calc(56px + env(safe-area-inset-bottom))', pb: 'env(safe-area-inset-bottom)', px: 'env(safe-area-inset-left)', touchAction: 'none', // the bar never scrolls: a swipe up from it is the Needs you sheet's (BarGestures.jsx)
         bgcolor: 'background.paper', backgroundImage: overlay(1), borderTop: 1, borderColor: 'divider' }}>
-      {phoneDestinations(visiblePins(state.pins, state.learn)).map(item => {
-        const current = state.view === item.view;
+      {items.map(item => {
+        const apps = item.view === 'apps';
+        const current = apps ? appsIsCurrent(state.view, items.map(other => other.view)) : state.view === item.view;
         const attention = item.view === 'attention';
         const sessions = item.view === 'sessions';
         const badge = attention ? state.needs : sessions ? state.waiting : 0;
         const label = t(item.label);
         // Attention keeps the name of the T-Attention button it replaces ("Attention (1)"): its count is in the name.
-        const name = attention && badge ? `${label} (${badge})` : sessions && badge ? `${label}, ${t(badge === 1 ? '1 session needs you' : `${badge} sessions need you`)}` : label;
+        const full = t(item.name || item.label);
+        const name = attention && badge ? `${label} (${badge})` : sessions && badge ? `${label}, ${t(badge === 1 ? '1 session needs you' : `${badge} sessions need you`)}` : full;
         // In pointer input (a narrow computer window) the bottom area's "More tools" menu keeps `#h5-attention` (always mounted): the bar's item has its own id.
         const id = attention && state.pointer ? 'h5-bnav-attention' : item.id;
         return (
           <ButtonBase key={item.view} id={id} className="h5-bnav-item" data-view={item.view} data-action={attention ? 'attention' : undefined}
-            aria-current={current ? 'page' : undefined} aria-label={name} title={attention ? name : undefined} onClick={() => choosePhoneView(ui, item.view)} sx={ITEM_SX(current)}>
+            aria-current={current ? 'page' : undefined} aria-label={name} title={attention || item.name ? name : undefined} aria-haspopup={apps ? 'dialog' : undefined} aria-expanded={apps ? state.appsOpen : undefined}
+            onClick={() => choosePhoneView(ui, item.view)} sx={ITEM_SX(apps ? current || state.appsOpen : current && !state.appsOpen)}>
             <PulseBadge className={attention ? 'h5-attention-badge' : sessions ? 'h5-waiting-badge' : undefined} badgeContent={badge || undefined} max={99} color="error" invisible={!badge} overlap="circular" sx={BADGE_SX}>
               <Icon name={item.icon} size={24} />
             </PulseBadge>
-            <Box component="span" className="h5-bnav-label" aria-hidden="true" sx={theme => ({ ...theme.typography.caption, fontWeight: 500, lineHeight: '16px', letterSpacing: '0.4px' })}>{label}</Box>
+            <Box component="span" className="h5-bnav-label" aria-hidden="true" sx={LABEL_SX}>{label}</Box>
           </ButtonBase>
         );
       })}
       {/* The way to the Needs you sheet without the swipe (BarGestures.jsx): a button for a keyboard or a screen reader, seen only while it has the focus. */}
-      <ButtonBase id="h5-bnav-needs" className="h5-bnav-needs" aria-haspopup="dialog" aria-label={state.needs ? `${t('Needs you')} (${state.needs})` : t('Needs you')} onClick={() => ui.actions.openNeeds && ui.actions.openNeeds()}
+      <ButtonBase id="h5-bnav-needs" className="h5-bnav-needs" aria-haspopup="dialog" aria-label={state.needs ? `${t('Needs you')} (${state.needs})` : t('Needs you')} onClick={() => { if (ui.actions.closeAllApps) ui.actions.closeAllApps(); if (ui.actions.openNeeds) ui.actions.openNeeds(); }}
         sx={theme => NEEDS_BUTTON_SX(theme)}>
         {t('Needs you')}{state.needs ? ` (${state.needs})` : ''}
       </ButtonBase>

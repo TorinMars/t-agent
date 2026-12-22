@@ -74,10 +74,10 @@ test('React and highlight.js exist once among the bundles, and every chunk on di
 // screen-clipboard is the app Shared clipboard (ClipboardApp.jsx), loaded when it first opens;
 // screen-mesh is the app Private network (MeshApp.jsx), loaded when it first opens;
 // screen-engine-proxy is the app Engine proxy (EngineProxyApp.jsx), loaded when it first opens;
-// screen-layers is the layers launcher (LayerLauncher.jsx), loaded when it first opens (or when the Layers button or the pull tab is pointed at);
+// screen-all-apps is the list of the apps (AllApps.jsx), loaded when it first opens (or when an Apps button or the pull tab is pointed at);
 // screen-learn-listen is the Listen player of the Learn page (LearnListen.jsx), loaded by the Learn chunk when it first opens.
   const dynamic = new Set(files.flatMap(url => importsOf(read(url)).dynamics).map(url => url.replace(/-[A-Z0-9]{8}\.js$/, '').replace('/js/chunks/', '')));
-  assert.deepEqual([...dynamic].sort(), ['key-feedback', 'markdown-view-entry', 'passkey-hint', 'screen-all-apps', 'screen-attention', 'screen-clipboard', 'screen-command', 'screen-design', 'screen-dialogs', 'screen-engine-proxy', 'screen-files', 'screen-layers', 'screen-learn', 'screen-learn-listen', 'screen-mail', 'screen-memories', 'screen-mesh', 'screen-mouse-ball', 'screen-name-ask', 'screen-needs', 'screen-prototypes', 'screen-recent', 'screen-settings', 'screen-skew', 'screen-start-command', 'screen-switcher', 'screen-task-dialog', 'screen-update', 'screen-updated', 'screen-usage-time', 'screen-vscode', 'screen-workflow-run', 'usage-recorder', 'usage-time-sender']);
+  assert.deepEqual([...dynamic].sort(), ['key-feedback', 'markdown-view-entry', 'passkey-hint', 'screen-all-apps', 'screen-attention', 'screen-clipboard', 'screen-command', 'screen-design', 'screen-dialogs', 'screen-engine-proxy', 'screen-files', 'screen-learn', 'screen-learn-listen', 'screen-mail', 'screen-memories', 'screen-mesh', 'screen-mouse-ball', 'screen-name-ask', 'screen-needs', 'screen-prototypes', 'screen-recent', 'screen-settings', 'screen-skew', 'screen-start-command', 'screen-switcher', 'screen-task-dialog', 'screen-update', 'screen-updated', 'screen-usage-time', 'screen-vscode', 'screen-workflow-run', 'usage-recorder', 'usage-time-sender']);
 });
 
 test('shell-core.mjs names every module entry.jsx imports, so the first screen stays in one shared chunk', () => {

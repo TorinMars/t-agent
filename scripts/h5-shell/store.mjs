@@ -116,8 +116,8 @@ export const initialState = () => ({
   commandBar: null,
   // The All apps page (AllApps.jsx, "Built in step 5" in docs/design/apps-built-steps-1-5.md): `{ seq }` while it is open, else null. `ui.actions.openAllApps` and `closeAllApps` (entry.jsx)
   // are the doors: "All apps ›" and the tile of the search and command bar, and the row of Manage apps.
+  appsOn: null, // the apps that are on and have a screen of the page (apps-nav.mjs), for the wide rail; null while not known
   allApps: null,
-  layerLauncher: false, // the layers launcher (LayerLauncher.jsx: a small top sheet with Settings, Prototypes, Mind maps and Learn) is open; opened by the header's Layers button and the pull tab
   lastLayer: null, // the layer open last (layers-model.mjs `openLayer`): the pull tab opens it again; in memory only, never stored
   protoViewer: false, // a prototype is open in the viewer over the list (Prototypes.jsx): the back button closes it before it closes the page
   taskName: '', // empty: "Choose a task"

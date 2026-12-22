@@ -1,8 +1,8 @@
 // The page's navigation rail and session header in the single view (NavRail.jsx, Header.jsx), and the phone's task drawer with its
 // destinations (TaskDrawer.jsx `TaskDrawer`, `DrawerNav`), in real Chromium with every route mocked. See "Navigation rail", "Page layout",
 // "Session header" and "Phone drawer" in docs/design/page-navigation.md.
-// - 1440x900: the rail at the left edge (a "Views" landmark, 72px, the whole height) with Sessions, Attention, a divider, the pinned apps (Mind maps,
-//   Prototypes and Learn here; none without a pin), then Update and Settings; the layout right of it (task list 304px, then the 48px header); `aria-current` following the view (single view, Settings, the full-window
+// - 1440x900: the rail at the left edge (a "Views" landmark, 72px, the whole height) with Sessions, Attention, a divider, every app that is on (the pins
+//   Mind maps, Prototypes and Learn first) and Apps, then Update and Settings; the layout right of it (task list 304px, then the 48px header); `aria-current` following the view (single view, Settings, the full-window
 //   mind maps, back); Attention toggling the T-Attention panel with its badge; Settings closed by another destination; arrow keys,
 //   Home and End; the header's "More" menu (Refresh the page only) and no Update or columns switch in the header; the folded sidebar.
 // - 390x844 (touch): no rail; the 56px app bar with the menu button, "More" with the terminal width, Refresh the page and Update (which opens the update dialog); the drawer
@@ -105,8 +105,8 @@ async function openTerminal(page, task, terminal, how = 'click') {
       assert.deepEqual(await rect(page, '#h5-columns-nav'), { x: 0, y: 0, w: 72, h: 900, right: 72 }, 'the rail: 72px at the left edge, the whole height');
       assert.equal(await page.evaluate(() => document.documentElement.hasAttribute('data-nav-rail')), true);
       assert.deepEqual(await nav.evaluate(el => [...el.querySelectorAll('.h5-nav-item, #h5-update')].map(node => node.id)),
-        ['h5-nav-sessions', 'h5-nav-attention', 'h5-nav-maps', 'h5-nav-protos', 'h5-nav-learn', 'h5-update', 'h5-nav-settings'], 'the core, the pinned apps, then Update and Settings');
-      assert.equal(await page.locator('#h5-columns-nav .h5-nav-divider').count(), 1, 'one divider, before the pinned apps');
+        ['h5-nav-sessions', 'h5-nav-attention', 'h5-nav-maps', 'h5-nav-protos', 'h5-nav-learn', 'h5-nav-mail', 'h5-nav-usage-time', 'h5-nav-memories', 'h5-nav-apps', 'h5-update', 'h5-nav-settings'], 'the core, the apps (pins first) and Apps, then Update and Settings');
+      assert.equal(await page.locator('#h5-columns-nav .h5-nav-divider').count(), 1, 'one divider, before the apps');
       for (const [id, label] of [['h5-nav-sessions', 'Sessions'], ['h5-nav-maps', 'Mind maps'], ['h5-nav-learn', 'Learn']]) {
         assert.equal(await page.locator(`#${id}`).getAttribute('aria-label'), label);
         assert.equal(await page.locator(`#${id} .h5-nav-label`).textContent(), label, `${label}: a caption label under the icon`);
@@ -238,13 +238,13 @@ async function openTerminal(page, task, terminal, how = 'click') {
       await context.close();
     }
 
-    // ── 1440x900 with nothing pinned: the core only, no divider ──
+    // ── 1440x900 with nothing pinned: the apps in the registry's order ──
     {
       const { context, page } = await openPage(browser, { viewport: { width: 1440, height: 900 }, pins: null });
       await page.locator('#h5-columns-nav').waitFor({ state: 'visible' });
       assert.deepEqual(await page.locator('#h5-columns-nav').evaluate(el => [...el.querySelectorAll('.h5-nav-item, #h5-update')].map(node => node.id)),
-        ['h5-nav-sessions', 'h5-nav-attention', 'h5-update', 'h5-nav-settings'], 'no pin: Sessions, Attention, then Update and Settings');
-      assert.equal(await page.locator('#h5-columns-nav .h5-nav-divider').count(), 0, 'no divider without a pinned app');
+        ['h5-nav-sessions', 'h5-nav-attention', 'h5-nav-maps', 'h5-nav-protos', 'h5-nav-learn', 'h5-nav-mail', 'h5-nav-usage-time', 'h5-nav-memories', 'h5-nav-apps', 'h5-update', 'h5-nav-settings']);
+      assert.equal(await page.locator('#h5-columns-nav [data-pinned]').count(), 0, 'no pin');
       await context.close();
     }
 

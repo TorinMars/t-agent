@@ -73,7 +73,9 @@ Usage
   tcli app on <id>     tcli app off <id>
   tcli app pin <id>    tcli app unpin <id>
   Every command takes --json. An app that is off
-  keeps its data. Turning on Browser or Mail,
+  keeps its data. On a computer every app that is
+  on is on the rail, pinned ones first; the phone
+  bar shows the first pin. Turning on Browser or Mail,
   and turning the private network on or off, asks
   the user first.
 

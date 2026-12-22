@@ -15,7 +15,6 @@ export function closeLayer(ui) {
 export function openLayerById(ui, id) {
   const state = ui.get();
   const open = openLayer(state);
-  if (state.layerLauncher) ui.set({ layerLauncher: false });
   if (open === id) return;
   if (state.attention && state.attention.open && ui.actions.closeAttention) ui.actions.closeAttention();
   for (const other of layersToClose(open, id)) {

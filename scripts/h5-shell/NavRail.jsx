@@ -1,4 +1,4 @@
-import { Fragment, useLayoutEffect } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import ButtonBase from '@mui/material/ButtonBase';
 import Divider from '@mui/material/Divider';
@@ -14,22 +14,22 @@ import { isApp, shallowEqual } from './store.mjs';
 import { APP_CLOSERS, APP_DOORS } from './app-doors.mjs';
 import { LAYER_IDS } from './layers-model.mjs';
 import { chooseLayer } from './layers-actions.mjs';
-import { visiblePins } from './apps-nav.mjs';
 import { measureTerminalBox } from './terminal-box.mjs';
-import { NAV_WIDTH, railDestinations, railKey, railView } from './nav-model.mjs';
+import { NAV_WIDTH, RAIL_APPS_ITEM, RAIL_DESTINATIONS, appsIsCurrent, railApps, railFit, railKey, railView } from './nav-model.mjs';
 import { overlay } from './overlay.mjs';
 
 // The navigation rail of the page (a nav landmark "Views", NAV_WIDTH px, full height; MD2 navigation rail), shown on the wide layout at the left edge (fixed).
 // The element keeps the id `#h5-columns-nav` from the time the multi-column view had it too (many test scripts and the usage recorder use it). Destinations with an
 // icon over a caption label: Sessions (with a red badge of the other sessions that wait for the person), Attention (shows or hides the T-Attention panel on the
-// right, active while it is open, with a red badge of the items that need the person) and the apps that are pinned (Mind maps, Learn, Prototypes ...; each opens
-// its page over the rest, Mind maps over the whole window). At the bottom: Update (the page's one updater, `UpdateButton`, with its red dot) and
+// right, active while it is open, with a red badge of the items that need the person), every app that is on and has a screen of its own (the pinned ones first; each
+// opens its page over the rest, Mind maps over the whole window) as far as the window's height allows, and the Apps button (`#h5-nav-apps`: the panel of every app,
+// AllApps.jsx), which is current while the open app is one that did not fit. The height of the apps' box is measured (`railFit`); nothing scrolls. At the bottom: Update (the page's one updater, `UpdateButton`, with its red dot) and
 // Settings (current while Settings is open). The current page is in the primary colour with a 3px indicator and `aria-current="page"`; choosing any
 // destination while Settings is open closes Settings first. Each destination is a Tab stop; the arrow keys and Home / End move between them
 // (`railKey`); Enter or Space opens one. The element stays mounted on a narrow screen, hidden (`display: none`), so the updater inside it keeps its one
 // poll across a resize. See "Navigation rail" in docs/design/page-navigation.md.
 const NAV = state => ({
-    wide: state.wide, learn: state.learnEnabled !== false, pins: state.appPins,
+    wide: state.wide, learn: state.learnEnabled !== false, pins: state.appPins, on: state.appsOn, appsOpen: Boolean(state.allApps),
     view: railView({ settingsOpen: state.settingsOpen, app: state.app }),
     attentionOpen: Boolean(state.attention && state.attention.open),
     // T-Attention's "Needs you", browser requests included.
@@ -61,7 +61,23 @@ export function NavRail({ ui }) {
     const open = ui.get().app;
     if (open && open.id !== except && APP_CLOSERS[open.id] && ui.actions[APP_CLOSERS[open.id]]) ui.actions[APP_CLOSERS[open.id]]();
   };
+  // The height left for the apps and the Apps button, measured before the first paint and on every change (a resize of the window, the safe areas, the Update button).
+  const box = useRef(null);
+  const [room, setRoom] = useState(0);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return undefined;
+    const read = () => setRoom(el.clientHeight);
+    read();
+    if (typeof ResizeObserver !== 'function') return undefined;
+    const watch = new ResizeObserver(read);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [shown]);
+  const apps = railApps({ pins: state.pins, on: state.on, learnOn: state.learn });
+  const drawn = apps.slice(0, railFit(room, apps.length));
   const choose = item => {
+    if (item.view === 'apps') { if (ui.actions.toggleAllApps) ui.actions.toggleAllApps(); return; }
     // Mind maps, Prototypes and Learn are layers over the session page (layers-actions.mjs): a tap opens one, or closes it when it is the open one.
     if (LAYER_IDS.includes(item.view)) { chooseLayer(ui, item.view); return; }
     const settings = ui.get().settingsOpen;
@@ -92,36 +108,41 @@ export function NavRail({ ui }) {
   const needsWords = (count, one, many) => (count === 1 ? t(one) : t(many.replace('{1}', count)));
   const settingsLabel = t('Settings');
   const settingsCurrent = state.view === 'settings';
+  const appsCurrent = appsIsCurrent(state.view, drawn.map(item => item.view));
+  const render = item => {
+    const isApps = item.view === 'apps';
+    const current = isApps ? appsCurrent : state.view === item.view;
+    const active = Boolean((item.toggle && state.attentionOpen) || (isApps && state.appsOpen));
+    const badge = item.view === 'attention' ? state.attentionNeeds : item.view === 'sessions' ? state.sessionsWaiting : 0;
+    const label = t(item.label);
+    const name = t(item.name || item.label);
+    const words = !badge ? '' : item.view === 'sessions' ? needsWords(badge, '1 session needs you', '{1} sessions need you') : needsWords(badge, '1 item needs you', '{1} items need you');
+    return (
+      <ButtonBase key={item.view} id={item.id} className="h5-nav-item" data-view={item.view} data-pinned={item.pinned ? '' : undefined}
+        aria-current={current ? 'page' : undefined} aria-expanded={isApps ? state.appsOpen : item.toggle ? state.attentionOpen : undefined} aria-haspopup={isApps ? 'dialog' : undefined} data-active={active ? '' : undefined}
+        aria-label={words ? `${name}, ${words}` : name} title={item.name ? name : undefined} onClick={() => choose(item)} sx={RAIL_ITEM_SX(current, active)}>
+        <PulseBadge className="h5-nav-badge" badgeContent={badge} max={99} color="error" invisible={!badge} overlap="circular"
+          slotProps={{ badge: { 'aria-hidden': 'true', id: item.view === 'attention' ? 'h5-nav-attention-count' : item.view === 'sessions' ? 'h5-nav-waiting' : undefined,
+            ...(item.view === 'attention' && badge ? { title: t('Needs you'), onClick: needsClick, sx: { cursor: 'pointer' } } : {}) } }}>
+          <Icon name={item.icon} size={24} />
+        </PulseBadge>
+        <Box component="span" className="h5-nav-label" aria-hidden="true" sx={theme => ({ ...theme.typography.caption, fontWeight: 500, lineHeight: '16px', letterSpacing: '0.4px' })}>{label}</Box>
+      </ButtonBase>
+    );
+  };
+  // A press anywhere else on the rail closes the panel of the apps (it is beside the rail, not over it).
+  const closePanel = event => { if (state.appsOpen && !event.target.closest('#h5-nav-apps') && ui.actions.closeAllApps) ui.actions.closeAllApps(); };
   return (
-    <Box component="nav" id="h5-columns-nav" aria-label={t('Views')} onKeyDown={onKeyDown}
+    <Box component="nav" id="h5-columns-nav" aria-label={t('Views')} onKeyDown={onKeyDown} onClickCapture={closePanel}
       sx={theme => ({ position: 'fixed', left: 0, top: 0, bottom: 0, zIndex: 1260, width: NAV_WIDTH, boxSizing: 'border-box', display: shown ? 'flex' : 'none',
         flexDirection: 'column', alignItems: 'center', pt: 'max(8px, env(safe-area-inset-top))', pb: 'max(8px, env(safe-area-inset-bottom))', gap: 0.5,
-        bgcolor: 'background.paper', backgroundImage: overlay(1), borderRight: 1, borderColor: 'divider', overflowY: 'auto', overflowX: 'hidden',
-        scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' }, color: theme.palette.text.secondary })}>
-      {railDestinations(visiblePins(state.pins, state.learn)).map((item, index, items) => {
-        const current = state.view === item.view;
-        const first = Boolean(item.pinned) && !items[index - 1].pinned; // the divider between the core items and the pinned apps
-        const active = Boolean(item.toggle && state.attentionOpen);
-        const badge = item.view === 'attention' ? state.attentionNeeds : item.view === 'sessions' ? state.sessionsWaiting : 0;
-        const label = t(item.label);
-        const words = !badge ? '' : item.view === 'sessions' ? needsWords(badge, '1 session needs you', '{1} sessions need you') : needsWords(badge, '1 item needs you', '{1} items need you');
-        return (
-          <Fragment key={item.view}>
-          {first ? <Divider className="h5-nav-divider" aria-hidden="true" sx={{ width: 32, flex: '0 0 auto', my: 0.5 }} /> : null}
-          <ButtonBase id={item.id} className="h5-nav-item" data-view={item.view} data-pinned={item.pinned ? '' : undefined}
-            aria-current={current ? 'page' : undefined} aria-expanded={item.toggle ? state.attentionOpen : undefined} data-active={active ? '' : undefined}
-            aria-label={words ? `${label}, ${words}` : label} onClick={() => choose(item)} sx={RAIL_ITEM_SX(current, active)}>
-            <PulseBadge className="h5-nav-badge" badgeContent={badge} max={99} color="error" invisible={!badge} overlap="circular"
-              slotProps={{ badge: { 'aria-hidden': 'true', id: item.view === 'attention' ? 'h5-nav-attention-count' : item.view === 'sessions' ? 'h5-nav-waiting' : undefined,
-                ...(item.view === 'attention' && badge ? { title: t('Needs you'), onClick: needsClick, sx: { cursor: 'pointer' } } : {}) } }}>
-              <Icon name={item.icon} size={24} />
-            </PulseBadge>
-            <Box component="span" className="h5-nav-label" aria-hidden="true" sx={theme => ({ ...theme.typography.caption, fontWeight: 500, lineHeight: '16px', letterSpacing: '0.4px' })}>{label}</Box>
-          </ButtonBase>
-          </Fragment>
-        );
-      })}
-      <Box sx={{ flex: '1 1 auto' }} />
+        bgcolor: 'background.paper', backgroundImage: overlay(1), borderRight: 1, borderColor: 'divider', overflow: 'hidden', color: theme.palette.text.secondary })}>
+      {RAIL_DESTINATIONS.map(render)}
+      {apps.length ? <Divider className="h5-nav-divider" aria-hidden="true" sx={{ width: 32, flex: '0 0 auto', my: 0.5 }} /> : null}
+      <Box ref={box} className="h5-nav-apps-box" sx={{ flex: '1 1 0', minHeight: 56, width: NAV_WIDTH, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 0.5, overflow: 'hidden' }}>
+        {drawn.map(render)}
+        {render(RAIL_APPS_ITEM)}
+      </Box>
       {/* The updater of the page (polling, the dialog, the silent reload after "Update all"): one, here, on every layout (hidden with the rail on a
           narrow screen, where the header's "More" menu opens its dialog through ui.actions.openUpdate). */}
       <Box className="h5-nav-update" sx={{ display: 'flex', '& #h5-update': RAIL_ACTION_SX, '& #h5-update svg': { fontSize: 22 } }}>

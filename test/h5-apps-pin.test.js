@@ -18,7 +18,7 @@ function fakeServer({ pins = [], off = [] } = {}) {
   const view = () => ({
     platform: 'web',
     apps: IDS.map(id => ({ id, title: id.toUpperCase(), summary: `${id} summary`, icon: 'globe', kind: 'app', on: !state.off.has(id), can_disable: true, pinnable: PINNABLE.has(id), pinned: state.pins.includes(id) })),
-    pins: { order: [...state.pins], bar: state.pins[0] || null, rail: state.pins.slice(0, 3), max_bar: 1, max_rail: 3 },
+    pins: { order: [...state.pins], bar: state.pins[0] || null, rail: [...state.pins], max_bar: 1, max_rail: null },
   });
   const fail = (status, code, extra = {}) => Object.assign(new Error(code), { status, data: { error: code, ...extra } });
   async function api(method, url, body) {
@@ -31,10 +31,6 @@ function fakeServer({ pins = [], off = [] } = {}) {
     if (!body.pinned) { state.pins = state.pins.filter(other => other !== id); return { changed: true, ...view() }; }
     if (state.off.has(id)) throw fail(409, 'APP_OFF');
     if (state.pins.includes(id)) return { changed: false, ...view() };
-    if (state.pins.length >= 3) {
-      if (!body.replace || !state.pins.includes(body.replace)) throw fail(409, 'APP_PINS_FULL', { pins: view().pins });
-      state.pins = state.pins.filter(other => other !== body.replace);
-    }
     state.pins.push(id);
     return { changed: true, ...view() };
   }
@@ -106,7 +102,7 @@ test('the tiles are the apps that are on in the grid and the ones that are off f
   assert.equal(tiles.on.length + tiles.off.length, rows.length);
   assert.equal(tilesOf(null).on.length, 0);
   const { PINNED_HINT } = await load('all-apps-model.mjs');
-  assert.equal(PINNED_HINT, 'Pinned: 1 on the phone bar, 3 on the rail');
+  assert.equal(PINNED_HINT, 'Pinned apps are first on the rail; the phone bar shows the first one');
 });
 
 test('an app row carries what its menu needs: pinnable, can be turned off, and its settings', async () => {
@@ -139,15 +135,13 @@ test('the menu: Open, Pin to bar or rail, Unpin, the settings and Turn off; fewe
   assert.deepEqual(ids({ ...by.learn, on: false }), ['on', 'settings'], 'an app that is off is turned on');
 });
 
-test('pinning for a place: room, a full rail, the phone bar with one place, and a pin that moves to the front', async () => {
+test('pinning for a place: the rail only adds, the phone bar with one place, and a pin that moves to the front', async () => {
   const { planPin, planUnpin, reorderSteps } = await load('all-apps-model.mjs');
-  // Wide: the first three are visible.
+  // Wide: the rail lists every pin, so nothing is replaced.
   assert.deepEqual(planPin([], 'maps', true), { steps: [{ id: 'maps', pinned: true }], target: ['maps'], dropped: null, already: false });
   assert.deepEqual(planPin(['maps', 'learn'], 'mail', true).steps, [{ id: 'mail', pinned: true }]);
-  const full = planPin(['maps', 'learn', 'protos'], 'mail', true);
-  assert.deepEqual(full.steps, [{ id: 'mail', pinned: true, replace: 'maps' }], 'the oldest pin gives its place, in one call');
-  assert.equal(full.dropped, 'maps');
-  assert.deepEqual(full.target, ['learn', 'protos', 'mail']);
+  const fourth = planPin(['maps', 'learn', 'protos'], 'mail', true);
+  assert.deepEqual(fourth, { steps: [{ id: 'mail', pinned: true }], target: ['maps', 'learn', 'protos', 'mail'], dropped: null, already: false }, 'a fourth pin replaces nothing');
   assert.equal(planPin(['maps'], 'maps', true).already, true);
   // Phone: the bar shows the first pin, so the new app must come first.
   assert.deepEqual(planPin([], 'maps', false).steps, [{ id: 'maps', pinned: true }]);
@@ -190,16 +184,15 @@ test('pin on the wide rail with room: one call and a capsule with Undo that take
   assert.deepEqual(server.state.pins, ['learn'], 'Undo restores the old list');
 });
 
-test('pin onto a full rail replaces the oldest pin with replace, and Undo puts the old three back in their order', async () => {
+test('a fourth pin on the wide rail is added: nothing is replaced, and Undo takes it back', async () => {
   const { actions, server, notices, row, data } = await actionsFor({ pins: ['maps', 'protos', 'learn'] }, { wide: true });
   await actions.pin(row('mail'), data());
-  assert.deepEqual(server.state.pins, ['protos', 'learn', 'mail']);
-  const put = server.state.calls.filter(call => call.method === 'PUT');
-  assert.deepEqual(put.map(call => call.body), [{ pinned: true, replace: 'maps' }], 'one request: the server drops the oldest');
-  assert.equal(notices[0].text, 'Pinned MAIL to the rail, replacing MAPS');
+  assert.deepEqual(server.state.pins, ['maps', 'protos', 'learn', 'mail']);
+  assert.deepEqual(server.state.calls.filter(call => call.method === 'PUT').map(call => call.body), [{ pinned: true }]);
+  assert.equal(notices[0].text, 'Pinned MAIL to the rail');
   notices[0].action.run();
   await new Promise(resolve => setTimeout(resolve, 20));
-  assert.deepEqual(server.state.pins, ['maps', 'protos', 'learn'], 'the old pin is back, in its old place');
+  assert.deepEqual(server.state.pins, ['maps', 'protos', 'learn']);
 });
 
 test('pin on the phone replaces the bar\'s app, keeps the rest behind it, and Undo restores the bar', async () => {
@@ -224,16 +217,6 @@ test('unpin runs at once and Undo pins it again in its old place', async () => {
   const calls = server.state.calls.length;
   assert.equal(await actions.unpin(row('mail'), server.view()), null);
   assert.equal(server.state.calls.length, calls);
-});
-
-test('another device pinned meanwhile: a refusal that names the pins is planned again once', async () => {
-  const { actions, server, notices, row } = await actionsFor({ pins: ['maps', 'protos'] }, { wide: true });
-  const stale = server.view(); // the page's copy: two pins
-  server.state.pins.push('learn'); // another device made it three
-  await actions.pin(row('mail'), stale);
-  assert.deepEqual(server.state.pins, ['protos', 'learn', 'mail'], 'planned again with the three pins the server named');
-  assert.equal(notices.length, 1);
-  assert.equal(notices[0].kind, 'info');
 });
 
 test('a failed pin says so, changes nothing and shows no Undo', async () => {

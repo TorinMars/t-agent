@@ -1,5 +1,5 @@
-// The pins of the bar and the rail, and the one-time notice "The bar has changed" ("Built in step 6" in docs/design/apps-built-steps-6-11.md). `state.appPins` is the list of the
-// pinned apps in the order of their pin time (the first is on the phone bar, the first three on the wide rail). Where it comes from, in order of trust:
+// The apps that are on and the pins of the bar and the rail, and the one-time notice "The bar has changed" ("Built in step 6" in docs/design/apps-built-steps-6-11.md). `state.appPins` is the list of the
+// pinned apps in the order of their pin time (the first is on the phone bar, all of them head the apps of the wide rail). Where it comes from, in order of trust:
 //   - at once, at start: the shared page state key `h5-apps-pinned` (a flat signed map { <app id>: ±ms }, mirrored in this browser before the server answers);
 //   - then `GET /api/apps` (`pins.order`: only the apps that are on, can be pinned and have a screen), read at start, when the page is shown again and every 60 s, and after every
 //     change of the page state's key (`onShared`: another device pinned or unpinned);
@@ -7,7 +7,8 @@
 // The second one-time notice, "New app: <name>" ("Built in step 11"): when the registry has an app that this person has not seen yet (compared with the shared page state key
 // `h5-apps-known`), a notice says what is new, with Open (or Turn on for an app that is off). It goes after the Updated capsule and the notice above, never together with another one.
 // Pure parts first (a Node test loads them), then the little that touches the store.
-import { REGISTRY, appById, pinnedItem } from './apps-registry.mjs';
+import { REGISTRY, appById, appIdsFor, pinnedItem } from './apps-registry.mjs';
+import { localGet, localSet } from './local-keys.mjs';
 import { readShared, onShared, writeShared } from './shared-store.mjs';
 import { appRows, actionOf } from './command-index.mjs';
 import { appsQuery, inAndroidApp } from './android-apps.mjs';
@@ -38,6 +39,21 @@ export function pinsFromAnswer(answer) {
 // The pins that show: Learn goes with its switch ("English learning" off) at once, before the server's answer.
 export const visiblePins = (pins, learnOn = true) => (Array.isArray(pins) ? pins.filter(id => learnOn || id !== 'learn') : []);
 export const sameList = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((id, index) => id === b[index]);
+
+// ── The apps that are on (`state.appsOn`: the rail lists them) ──
+// Kept in this browser under `h5-apps-on`, read at start so the rail's first paint is the right one. null: not known.
+export const ON_KEY = 'h5-apps-on';
+export function cleanOn(value) {
+  let list = value;
+  if (typeof list === 'string') { try { list = JSON.parse(list); } catch { list = null; } }
+  return Array.isArray(list) ? list.filter(id => typeof id === 'string' && ID.test(id)) : null;
+}
+// The ids of an answer of GET /api/apps that are on and have an item on the page; null for an answer with no list.
+export function onFromAnswer(answer) {
+  if (!answer || !Array.isArray(answer.apps)) return null;
+  const places = appIdsFor('rail');
+  return answer.apps.filter(app => app && app.on !== false && places.includes(app.id)).map(app => app.id);
+}
 
 // ── The one-time notice ──
 // The old bar showed Mind maps and Learn or Prototypes; these three left it.
@@ -145,12 +161,17 @@ export function startAppsNav(ui, { api, t = text => text, doc = document, win = 
   const setPins = list => { if (!sameList(ui.get().appPins, list)) ui.set({ appPins: list }); };
   const fromCache = () => pinsFromMap(readShared(PINNED_KEY));
   setPins(fromCache()); // before the first read: what the page state already has (it is mirrored in this browser)
+  const setOn = list => { if (list && !sameList(ui.get().appsOn, list)) ui.set({ appsOn: list }); };
+  setOn(cleanOn(localGet(ON_KEY)));
 
   function take(answer) {
     if (!answer || typeof answer !== 'object') return;
     const list = pinsFromAnswer(answer);
     if (list) setPins(list);
     if (Array.isArray(answer.apps)) {
+      const listed = onFromAnswer(answer);
+      setOn(listed);
+      localSet(ON_KEY, JSON.stringify(listed));
       on = new Set(answer.apps.filter(app => app && app.on !== false).map(app => app.id));
       known = true;
       rows = appRows(answer, { android: inAndroidApp() });
@@ -196,8 +217,9 @@ export function startAppsNav(ui, { api, t = text => text, doc = document, win = 
     if (!noticeDue({ seeded, seen: seen(), busy: busy() })) { if (seen()) noticeDone = true; return; }
     const state = ui.get();
     const shown = visiblePins(state.appPins, state.learnEnabled !== false);
-    const place = state.wide ? shown.slice(0, 3) : shown.slice(0, 1);
-    const gone = goneApps(place, id => (known ? on.has(id) : true) && (id !== 'learn' || state.learnEnabled !== false));
+    const place = state.wide ? shown : shown.slice(0, 1);
+    // The wide rail lists every app that is on, so none of them left it.
+    const gone = state.wide ? [] : goneApps(place, id => (known ? on.has(id) : true) && (id !== 'learn' || state.learnEnabled !== false));
     noticeDone = true;
     writeShared(BAR_NOTICE_KEY, '1'); // once per person: the key is shared, so the other devices stay quiet
     ui.notifyEvent({
@@ -249,7 +271,13 @@ export function startAppsNav(ui, { api, t = text => text, doc = document, win = 
     const run = notice.action === 'open' ? openRow : notice.action === 'on' ? () => { void turnOn(); } : allApps;
     ui.notifyEvent({ title: notice.title, message: notice.message, kind: 'update', key: 'new-app', ms: NEW_APP_MS, open: notice.action === 'open' ? openRow : allApps, actions: [{ label: notice.label, run }] });
   }
+  // Learn's switch turned back on: the list of the apps that are on is read again, so the rail has Learn without waiting for the next poll.
+  let learnOn = ui.get().learnEnabled !== false;
+  const stopLearn = ui.subscribe(state => {
+    const now = (state || ui.get()).learnEnabled !== false;
+    if (now !== learnOn) { learnOn = now; if (now) void load(); }
+  });
   // Looks again at every change of the page (cheap checks first), so a notice that had to wait for a dialog comes when it closes.
   const stopSubscribe = ui.subscribe(() => { if (!noticeDone && !noticeTimer && seeded === 'migrated') maybeNotice(); if (newPending && !newTimer) soonNew(); });
-  return { stop() { clearInterval(timer); clearTimeout(settle); clearTimeout(noticeTimer); clearTimeout(newTimer); doc.removeEventListener('visibilitychange', later); win.removeEventListener('focus', later); stopShared(); stopSubscribe(); } };
+  return { stop() { clearInterval(timer); clearTimeout(settle); clearTimeout(noticeTimer); clearTimeout(newTimer); doc.removeEventListener('visibilitychange', later); win.removeEventListener('focus', later); stopShared(); stopSubscribe(); stopLearn(); } };
 }

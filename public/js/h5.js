@@ -3056,12 +3056,25 @@
         // The row was deleted or became a terminal: the list is read again, which shows what is there.
         onGone: () => { if (chat === mine && isShown(from, mine.taskId)) terminalsLoaded = loadTerminals(); },
         onStatus: status => { if (chat !== mine) return; mine.status = status; publishChat(); },
+        onSwitched: () => { if (chat === mine) void followSwitch(from, mine.taskId, mine.terminalId, 'terminal'); },
       });
       return mine.view;
     }, () => { if (chat === mine) tell('This part of the page could not be loaded. Check the connection and reload the page.', 'error'); return null; });
     ackChat();
     if (pointerMode()) translateInput.focus({ preventScroll: true });
     autosize();
+  }
+  // The server is moving a session between terminal and chat: the list is read until it says so, and the view then follows it. Each way the old
+  // view does not reconnect. It gives up after 15 s (the server takes about 10); the next list refresh shows what is there.
+  async function followSwitch(from, taskId, terminalId, wanted) {
+    for (let attempt = 0; attempt < 15; attempt += 1) {
+      await new Promise(resolve => setTimeout(resolve, 1000));
+      if (!isShown(from, taskId)) return;
+      const rows = await api('GET', `${from.tasksBase}/${taskId}/terminals`).catch(() => null);
+      const row = rows && rows.find(item => item.terminal_id === terminalId);
+      if (rows && (!row || (row.ui === 'chat') === (wanted === 'chat'))) break;
+    }
+    if (isShown(from, taskId)) terminalsLoaded = loadTerminals();
   }
   function closeChat() {
     if (!chat) return;
@@ -3657,6 +3670,12 @@
       s.trying = false;
       s.closedAt = Date.now();
       if (/task[_ ]archived/i.test(event.reason || '')) { s.closedBy = 'archived'; archivedElsewhere(s.source, s.task.id); return; } // never reconnects
+      if (event.code === 4011) { // switched to a Claude chat: this terminal is over
+        const shown = s === session;
+        disposeSession(s);
+        if (shown) { showEmpty('Loading…'); void followSwitch(s.source, s.task.id, s.terminalId, 'chat'); }
+        return;
+      }
       if (TerminalOwner.isBlocked(event.code)) {
         s.closedBy = 'owner';
         if (session !== s) { disposeSession(s); return; } // a hidden warm terminal taken over elsewhere: shown again, it asks then

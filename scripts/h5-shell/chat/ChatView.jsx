@@ -41,6 +41,16 @@ function StatusLine({ chat, view, controller }) {
   return body ? <Box className="h5-chat-status" role="status" data-state={chat.state} sx={STATUS}>{body}</Box> : null;
 }
 
+// A line of the view's own with Retry: the history that could not be read, or a session that was switched to the terminal.
+function Line({ name, text, retry }) {
+  return (
+    <Box className={name} role="status" sx={{ px: 1.5, py: 0.5, typography: 'chat', color: 'error.main', display: 'flex', alignItems: 'center', gap: 1 }}>
+      <span>{t(text)}</span>
+      <Button size="small" onClick={retry}>{t('Retry')}</Button>
+    </Box>
+  );
+}
+
 function Empty({ view, retry }) {
   const text = view.unsupported ? t('This engine needs an update for Claude chat')
     : view.failed ? t(view.failed) : view.loading ? t('Loading…') : '';
@@ -80,6 +90,8 @@ export function ChatView({ controller, openFile, onStatus }) {
   return (
     <Box ref={root} className="h5-chat-root" data-state={chat.state} sx={{ height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0, color: 'text.primary' }}>
       <Empty view={view} retry={() => controller.retry()} />
+      {view.olderFailed ? <Line name="h5-chat-history-failed" text={view.olderFailed} retry={() => { void controller.retryOlder(); }} /> : null}
+      {view.switched ? <Line name="h5-chat-switched" text="This session is a terminal session now" retry={() => controller.retry()} /> : null}
       {view.unsupported ? null : <ChatList rows={rows} renderRow={renderRow} onReachTop={older} footer={<Box sx={{ height: 8 }} />} />}
       <ChatRequest pending={chat.pending} cwd={cwd} viewHeight={height} respond={(id, body) => controller.respond(id, body)} />
       <StatusLine chat={chat} view={view} controller={controller} />

@@ -5461,6 +5461,7 @@ I18n.add({
   "Retrying the API request": "正在重试 API 请求",
   "This engine needs an update for Claude chat": "这台引擎需要更新后才能使用 Claude 对话",
   "This session is a terminal session now": "这个会话现在是终端会话",
+  "The conversation is too long to read in time": "对话太长，读取超时",
   "Too many Claude chats are running on this engine. Close one and try again": "这台引擎上运行的 Claude 对话太多了，请关掉一个再试",
   "Claude is signed out. Open a Claude terminal session and run /login": "Claude 尚未登录。请打开一个 Claude 终端会话并运行 /login",
   "Claude could not be started": "无法启动 Claude",

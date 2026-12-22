@@ -9,8 +9,8 @@ import { PRESENCE_MS, createChatController, createId } from './chat-api.mjs';
 
 const CLIENT = createId(); // one per page load: how the server tells this view from another
 
-export function createChatView(host, { base, onStatus, openFile, onGone, notify }) {
-  const controller = createChatController({ base, client: CLIENT, onGone, notify });
+export function createChatView(host, { base, onStatus, openFile, onGone, onSwitched, notify }) {
+  const controller = createChatController({ base, client: CLIENT, onGone, onSwitched, notify });
   const root = createRoot(host);
   root.render(<PageTheme><ChatView controller={controller} openFile={openFile} onStatus={onStatus} /></PageTheme>);
   // Presence: the notifiers send nothing for a session a page shows. Told when the value changes and again while visible (the server forgets it

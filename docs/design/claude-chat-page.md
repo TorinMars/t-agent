@@ -77,6 +77,16 @@ Model and permission mode are small chips that open a menu (`POST settings`), wi
 
 The same content and order. Lines and buttons that are tapped are 44px; the input box is always shown, with the send actions and Stop beside it.
 
+## What a newer server sends
+
+The server of phase 2 ("Switching between terminal and chat" and the sections after it in `claude-chat.md`) sends more than this page draws. Until the phase 2 views exist:
+
+- **Unknown events and fields** (`usage`, `todos`, `tasks` and whatever comes later) are ignored by the reducer; only the sequence number is noted.
+- **Sub-agent messages of the history** (`parent_tool_use_id` set) are shown like live ones, under their call. While the call is not loaded (an older page holds it) they are not shown at all.
+- **A history that times out** (504 `CHAT_HISTORY_TIMEOUT`) is a line with Retry above the transcript. The live stream goes on, and scrolling does not ask again by itself.
+- **A switch to the terminal** (`switched` on the stream): the stream is not reconnected, a line says the session is a terminal session now, and the page reads the terminal list every second (15 at most) until the row says so, then shows the terminal.
+- **A switch to the chat** of a terminal that is open here (close code 4011): the terminal is not reconnected, and the same reading ends in the chat.
+
 ## Phase 1 leaves out
 
 Slash command completion, the effort setting, MCP server states, cost, rewinding and forking a chat, searching the transcript, and copying a whole answer.

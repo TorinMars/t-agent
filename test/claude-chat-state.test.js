@@ -220,3 +220,77 @@ test('an engine without chat says so', async () => {
   assert.equal(controller.getSnapshot().unsupported, true);
   controller.destroy();
 });
+
+test('what a newer server adds is ignored without a warning', async t => {
+  const warnings = ['warn', 'error'].map(name => t.mock.method(console, name, () => {}));
+  const h = await harness();
+  h.do({ type: 'snapshot', snapshot: { state: 'running', usage: { context: null }, todos: [{ id: '1' }], tasks: [], something_new: true, last_seq: 0 } });
+  for (const type of ['usage', 'todos', 'tasks', 'switched', 'something_new']) h.event({ type, usage: {}, todos: [], tasks: [], ui: 'terminal' });
+  assert.deepEqual(h.state.items, []);
+  assert.equal(h.state.lastSeq, 5);
+  assert.equal(warnings.reduce((count, spy) => count + spy.mock.callCount(), 0), 0);
+});
+
+test('a sub-agent message of the history is never a message of the conversation, also before its call is loaded', async () => {
+  const h = await harness();
+  const child = { uuid: 'c-1', type: 'assistant', parent_tool_use_id: 'a1', timestamp: fx.at(3), message: { id: 'm-child', role: 'assistant', content: [fx.text('Looked at it')] } };
+  const prompt = { uuid: 'c-0', type: 'user', parent_tool_use_id: 'a1', timestamp: fx.at(2), message: { role: 'user', content: 'Search the folder' } };
+  h.do({ type: 'history', messages: [prompt, child], next: 'older' });
+  assert.deepEqual(h.rows(), []);
+  h.do({ type: 'history', messages: [{ uuid: 'p-1', type: 'assistant', parent_tool_use_id: null, timestamp: fx.at(1), message: { id: 'm1', role: 'assistant', content: [fx.toolUse('a1', 'Agent', { description: 'Search' })] } }], next: null });
+  assert.deepEqual(h.rows().map(row => [row.type, row.depth, row.children]), [['tool', 0, 1]]);
+});
+
+// A fetch of the controller: a snapshot, a history that answers `history()`, and a stream that gives `events` and ends.
+function server({ history, events = [] }) {
+  const calls = { history: 0, streams: 0 };
+  const json = (status, body) => ({ ok: status < 300, status, text: async () => JSON.stringify(body), json: async () => body });
+  const fetcher = async (url, options = {}) => {
+    if (url.includes('/history')) return json(...history(++calls.history));
+    if (url.includes('/events')) {
+      calls.streams += 1;
+      let sent = false;
+      return { ok: true, status: 200, body: { getReader: () => ({ read: () => {
+        if (!sent && events.length) { sent = true; return Promise.resolve({ done: false, value: new TextEncoder().encode(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join('')) }); }
+        if (events.length) return Promise.resolve({ done: true });
+        return new Promise((resolve, reject) => options.signal.addEventListener('abort', () => reject(new Error('aborted'))));
+      } }) } };
+    }
+    return json(200, { state: 'idle', last_seq: 0 });
+  };
+  return { fetcher, calls };
+}
+const settle = () => new Promise(resolve => setTimeout(resolve, 60));
+
+test('a history that times out shows a line with Retry, keeps the stream, and is not asked again by scrolling', async () => {
+  const [, , A] = await load();
+  const timeout = [504, { error: 'CHAT_HISTORY_TIMEOUT' }];
+  const message = { uuid: 'u-1', type: 'user', timestamp: fx.at(1), message: { role: 'user', content: 'Hello' } };
+  const { fetcher, calls } = server({ history: n => (n === 1 || n === 3 ? timeout : [200, { messages: [message], next: 'u-1' }]) });
+  const controller = A.createChatController({ base: '/b/chat', fetcher, retryMin: 5 });
+  controller.start();
+  await settle();
+  assert.equal(controller.getSnapshot().olderFailed, 'The conversation is too long to read in time');
+  assert.deepEqual([calls.history, calls.streams, controller.getSnapshot().loading], [1, 1, false]);
+  await controller.retryOlder();
+  await settle();
+  assert.deepEqual([controller.getSnapshot().olderFailed, controller.state.items.length], ['', 1]);
+  await controller.older();
+  await controller.older(); // failed: only Retry asks again
+  assert.equal(calls.history, 3);
+  controller.destroy();
+});
+
+test('a session switched to the terminal ends its stream for good', async () => {
+  const [, , A] = await load();
+  const { fetcher, calls } = server({ history: () => [200, { messages: [], next: null }], events: [{ seq: 1, type: 'switched', ui: 'terminal' }] });
+  let switched = 0;
+  const controller = A.createChatController({ base: '/b/chat', fetcher, retryMin: 5, onSwitched: () => { switched += 1; } });
+  controller.start();
+  await settle();
+  controller.pause();
+  controller.resume();
+  await settle();
+  assert.deepEqual([switched, calls.streams, controller.getSnapshot().switched], [1, 1, true]);
+  controller.destroy();
+});

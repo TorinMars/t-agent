@@ -20,6 +20,7 @@ export const ERROR_TEXT = {
   CHAT_QUEUE_FULL: 'Too many messages are waiting',
   CHAT_MESSAGE_TOO_LARGE: 'The message is too long',
   REQUEST_GONE: 'The request was already answered',
+  CHAT_HISTORY_TIMEOUT: 'The conversation is too long to read in time',
 };
 // The sentence of a refusal: the page's own where it says more, else the server's message (its Chinese text is in the server dictionary).
 const OWN = new Set(['CHAT_UNSUPPORTED', 'CHAT_SIGNED_OUT']);
@@ -86,11 +87,11 @@ export function createId() {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-// `onGone`: the row is no longer there (or is a terminal now). `notify(message)`: a notice.
-export function createChatController({ base, fetcher, client, onGone = () => {}, notify = () => {}, now = () => Date.now(), retryMin = RETRY_MIN }) {
+// `onGone`: the row is no longer there (or is a terminal now). `onSwitched`: the server is moving it to a terminal. `notify(message)`: a notice.
+export function createChatController({ base, fetcher, client, onGone = () => {}, onSwitched = () => {}, notify = () => {}, now = () => Date.now(), retryMin = RETRY_MIN }) {
   const api = createChatApi(base, fetcher);
   let state = createChat();
-  let view = { connected: true, loading: true, unsupported: false, failed: '', older: false };
+  let view = { connected: true, loading: true, unsupported: false, failed: '', older: false, olderFailed: '', switched: false };
   const listeners = new Set();
   let snapshot = { chat: state, ...view };
   let dead = false;
@@ -129,15 +130,17 @@ export function createChatController({ base, fetcher, client, onGone = () => {},
       try {
         abort = new AbortController();
         await api.events(state.lastSeq, event => {
-          if (mine !== run) return;
+          if (mine !== run || view.switched) return;
+          // The session is a terminal from now on: this stream ends for good, and the page follows when the list says so.
+          if (event.type === 'switched' && event.ui === 'terminal') { patch({ switched: true, connected: true }); abort.abort(); onSwitched(); return; }
           dispatch({ type: 'event', event });
           if (event.type === 'reset') { restart = true; abort.abort(); }
         }, abort.signal, () => { delay = retryMin; patch({ connected: true }); });
       } catch (error) {
-        if (mine !== run || dead) return;
+        if (mine !== run || dead || view.switched) return;
         if (!restart && fatal(error)) return;
       }
-      if (mine !== run || dead) return;
+      if (mine !== run || dead || view.switched) return;
       if (restart) { void load(); return; }
       patch({ connected: false });
       await new Promise(resolve => later(resolve));
@@ -146,15 +149,16 @@ export function createChatController({ base, fetcher, client, onGone = () => {},
   async function load() {
     stop();
     const mine = run;
-    patch({ loading: true, failed: '' });
+    patch({ loading: true, failed: '', olderFailed: '', switched: false });
     try {
       abort = new AbortController();
       const snap = await api.snapshot(abort.signal);
       if (mine !== run) return;
       dispatch({ type: 'snapshot', snapshot: snap });
-      const page = await api.history(null, abort.signal);
+      // A transcript too large to read in time does not hold the live conversation back: it gets a line with Retry.
+      const page = await api.history(null, abort.signal).catch(error => { if (error.status !== 504) throw error; patch({ olderFailed: errorSentence(error) }); return null; });
       if (mine !== run) return;
-      dispatch({ type: 'history', messages: page.messages, next: page.next });
+      if (page) dispatch({ type: 'history', messages: page.messages, next: page.next });
     } catch (error) {
       if (mine !== run || dead) return;
       if (fatal(error)) return;
@@ -166,6 +170,15 @@ export function createChatController({ base, fetcher, client, onGone = () => {},
     patch({ loading: false, connected: true });
     void stream(mine);
   }
+  async function readOlder() {
+    patch({ older: true, olderFailed: '' });
+    const mine = run;
+    try {
+      const page = await api.history(state.historyNext);
+      if (mine === run) dispatch({ type: 'history', messages: page.messages, next: page.next });
+    } catch (error) { if (mine === run) patch({ olderFailed: errorSentence(error) }); }
+    patch({ older: false });
+  }
   return {
     api,
     get state() { return state; },
@@ -175,17 +188,10 @@ export function createChatController({ base, fetcher, client, onGone = () => {},
     retry() { delay = retryMin; void load(); },
     // While the page is hidden no stream is kept; shown again, it continues after the last event.
     pause() { if (paused) return; paused = true; if (!view.loading) stop(); },
-    resume() { if (!paused) return; paused = false; if (dead || view.unsupported || view.loading) return; stop(); delay = retryMin; void stream(run); },
-    async older() {
-      if (view.older || !state.historyNext) return;
-      patch({ older: true });
-      const mine = run;
-      try {
-        const page = await api.history(state.historyNext);
-        if (mine === run) dispatch({ type: 'history', messages: page.messages, next: page.next });
-      } catch (error) { notify(errorSentence(error)); }
-      patch({ older: false });
-    },
+    resume() { if (!paused) return; paused = false; if (dead || view.unsupported || view.loading || view.switched) return; stop(); delay = retryMin; void stream(run); },
+    // Scrolling asks for the older page; after a failure only Retry does, so a slow transcript is not read again and again.
+    async older() { if (!view.older && !view.olderFailed && state.historyNext) await readOlder(); },
+    async retryOlder() { if (!view.older) await readOlder(); },
     // Resolves when the server took the message; rejects with the sentence for the person (the box then keeps the text).
     async send({ text, images = [], priority = 'next' }) {
       if (text.length > TEXT_MAX) throw new Error('The message is too long');

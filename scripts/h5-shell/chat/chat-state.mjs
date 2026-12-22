@@ -298,7 +298,9 @@ export function toRows(state, open = new Set()) {
   const children = new Map();
   const top = [];
   for (const item of state.items) {
-    if (item.parent && calls.has(item.parent)) {
+    // A sub-agent's item whose call is not loaded (an older history page holds it) waits for it: it is never a message of the conversation itself.
+    if (item.parent && !calls.has(item.parent)) continue;
+    if (item.parent) {
       if (!children.has(item.parent)) children.set(item.parent, []);
       children.get(item.parent).push(item);
     } else top.push(item);

@@ -390,7 +390,7 @@
 
     <!-- The floating ball (FloatBallService.kt, docs/design/android-floating-ball.md) -->
     <string name="float_ball_service_label">T-Agent 悬浮球</string>
-    <string name="float_ball_service_description">在其他应用上方显示 T-Agent 悬浮球。它的手势会执行你在 T-Agent 设置里为它们选的系统操作：默认快速横滑是返回，长横滑是回到桌面；下滑打开最近使用的应用，长下滑打开通知；上滑打开 T-Agent，或回到你刚才所在的应用。你还可以选择快捷设置、锁屏、整屏截图、打开 T-Music，以及媒体键播放 / 暂停、下一首和上一首（像耳机按键一样发给正在播放音乐的应用）。按住悬浮球不动会展开包含所有这些操作的扇形菜单；它的其他按钮可以隐藏悬浮球、放置悬浮球、打开悬浮球设置，以及隐藏或显示屏幕键盘。把悬浮球向侧边拉出并按住，它会变成一个用来选取和截取的光标：按下后原地松开，它会读取光标下的元素（轮廓和文字），让你截取它或复制文字；按下后拖动，它会截取你选的区域并保存到相册。只有这个工具拉出时它才读取屏幕上的元素，也只截取你选的内容。它还会读取当前显示的窗口（以便停在键盘上方）。它没有网络权限，不会把任何东西发到别处。</string>
+    <string name="float_ball_service_description">在其他应用上方显示 T-Agent 悬浮球。它的手势会执行你在 T-Agent 设置里为它们选的系统操作：默认快速横滑是返回，长横滑是回到桌面；下滑打开最近使用的应用，长下滑打开通知；上滑打开 T-Agent，或回到你刚才所在的应用。你还可以选择快捷设置、锁屏、整屏截图、打开 T-Music，以及媒体键播放 / 暂停、下一首和上一首（像耳机按键一样发给正在播放音乐的应用）。按住悬浮球不动会展开包含所有这些操作的扇形菜单；它的其他按钮可以隐藏悬浮球、放置悬浮球、打开悬浮球设置，以及隐藏或显示屏幕键盘。把悬浮球向侧边拉出并按住，它会变成一个用来选取和截取的光标：按下后原地松开，它会读取光标下的元素（轮廓和文字），让你截取它或复制文字；按下后拖动，它会截取你选的区域并保存到相册。只有这个工具拉出时它才读取屏幕上的元素，也只截取你选的内容。它还会读取当前显示的窗口（以便停在键盘上方）。其他设备往共享剪贴板复制内容时，它可以在悬浮线旁用小气泡显示出来；只有点击气泡时，它才会查找正在输入的框并粘贴进去。它没有网络权限，不会把任何东西发到别处。</string>
     <string name="ball_shot_screenshot">截图</string>
     <string name="ball_shot_copy_text">复制文字</string>
     <string name="ball_shot_expand">展开</string>
@@ -991,5 +991,13 @@
     <string name="clipboard_not_signed_in">请先登录 T-Agent</string>
     <string name="clipboard_main_engine">请先登录主引擎</string>
     <string name="clipboard_failed">发送失败</string>
+    <string name="clipboard_bubble_switch">在悬浮线旁显示复制的内容</string>
+    <string name="clipboard_bubble_detail">手机使用中，其他设备复制了内容时，悬浮线旁会出现一个小气泡。点击可粘贴到正在输入的框里，或复制它。</string>
+    <string name="clipboard_bubble_needs_ball">需要悬浮球：应用设置 › 悬浮球</string>
+    <string name="clip_bubble_picture">图片</string>
+    <string name="clip_bubble_pasted">已粘贴</string>
+    <string name="clip_bubble_copied">已复制</string>
+    <string name="clip_bubble_other_device">其他设备</string>
+    <string name="clip_bubble_description">在%1$s上复制：%2$s。点两下即可粘贴或复制。</string>
     <string name="gesture_send_clipboard">发送剪贴板</string>
 </resources>

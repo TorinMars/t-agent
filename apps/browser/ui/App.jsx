@@ -14,7 +14,7 @@ export const TOOLBAR_HEIGHT = 40;
 export const BOOKMARKS_HEIGHT = 32;
 export const BANNER_HEIGHT = 48; // main/overlay.js
 
-const EVENTS = ['created', 'closed', 'activated', 'title', 'url', 'loading', 'favicon', 'moved', 'agent'];
+const EVENTS = ['created', 'closed', 'activated', 'title', 'url', 'loading', 'favicon', 'moved', 'flags', 'agent'];
 
 export function App({ api }) {
   const [state, dispatch] = useReducer((current, action) => reduce(current, action.name, action.payload), EMPTY);

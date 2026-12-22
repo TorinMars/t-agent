@@ -8,9 +8,9 @@ const applyLanguage = lang => { try { window.localStorage.setItem('ta-lang', lan
 applyLanguage(ipcRenderer.sendSync('i18n:language'));
 
 const EVENT_CHANNEL = 'tabs:event';
-const EVENT_NAMES = ['created', 'closed', 'activated', 'title', 'url', 'loading', 'favicon', 'moved', 'agent'];
+const EVENT_NAMES = ['created', 'closed', 'activated', 'title', 'url', 'loading', 'favicon', 'moved', 'flags', 'agent'];
 const COMMAND_CHANNEL = 'page:command';
-const COMMAND_NAMES = ['focusAddress', 'openFind', 'found', 'zoom', 'bookmarksBar', 'windowButtons', 'addressDone'];
+const COMMAND_NAMES = ['focusAddress', 'openFind', 'found', 'zoom', 'bookmarksBar', 'bookmarkDeleted', 'windowButtons', 'addressDone'];
 
 const EXTENSION_EVENT_CHANNEL = 'extensions:event';
 const EXTENSION_EVENT_NAMES = ['actions', 'changed'];
@@ -21,6 +21,7 @@ const DATA_EVENT_NAMES = ['downloads', 'history', 'bookmarks', 'settings'];
 const ids = value => (Number.isInteger(value) ? value : -1);
 const text = value => String(value ?? '');
 const index = value => (Number.isInteger(value) ? value : null);
+const spot = value => (value && Number.isInteger(value.x) && Number.isInteger(value.y) ? { x: value.x, y: value.y } : null);
 const place = value => ({ parentId: typeof (value && value.parentId) === 'string' ? value.parentId : undefined, index: index(value && value.index) });
 
 // The browser's data (item 1.5): the same bookmarks group as the browser's own pages get (internal-preload.js), plus the star and the suggestions.
@@ -92,6 +93,15 @@ contextBridge.exposeInMainWorld('tagentBrowser', Object.freeze({
       ipcRenderer.on(EVENT_CHANNEL, listener);
       return () => { ipcRenderer.removeListener(EVENT_CHANNEL, listener); };
     },
+  }),
+  // Tab flags and native menus (main/tab-menus.js, main/bookmark-menus.js).
+  menus: Object.freeze({
+    setMuted: (id, muted) => ipcRenderer.invoke('menu:set-muted', ids(id), muted === true),
+    tab: id => ipcRenderer.invoke('menu:tab', ids(id)),
+    tabList: () => ipcRenderer.invoke('menu:tab-list'),
+    bookmarkFolder: (id, point) => ipcRenderer.invoke('menu:bookmark-folder', text(id), spot(point)),
+    bookmarkOverflow: (list, point) => ipcRenderer.invoke('menu:bookmark-overflow', Array.isArray(list) ? list.map(text) : [], spot(point)),
+    bookmarkItem: (id, point) => ipcRenderer.invoke('menu:bookmark-item', id == null ? null : text(id), spot(point)),
   }),
   // Page tools: the find bar's requests and what the menu asks the UI to do.
   page: Object.freeze({

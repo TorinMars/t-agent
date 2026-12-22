@@ -126,6 +126,9 @@ function createDownloadList({ dir, fs, now = Date.now, newId = () => `dl_${crypt
   return { file, add, update, remove, clearFinished, get: id => { const entry = get(id); return entry ? { ...entry } : null; }, list, flush: save };
 }
 
+// The files the person chose in "Save ... As" (context-menu.js): address -> path, used once by the download of that address.
+const chosenPaths = new Map();
+
 // watchDownloads({ session, list, folder, fs, shell, Notification, dock, shouldNotify, retry })
 //   session       the profile's session (`on('will-download', ...)`, `downloadURL(url)`)
 //   folder        () => the person's download folder
@@ -149,11 +152,14 @@ function watchDownloads({ session, list, folder, agentFolder = folder, isAgent =
     const agent = isAgent(item, webContents) === true;
     const dir = (agent ? agentFolder : folder)();
     const name = safeName(item.getFilename());
-    const dialog = !agent && ask && askEachTime();
+    const asked = item.getURLChain?.()[0] || item.getURL();
+    const picked = chosenPaths.get(asked); // the place the person chose for "Save ... As" (context-menu.js)
+    chosenPaths.delete(asked);
+    const dialog = !picked && !agent && ask && askEachTime();
     let target = '';
     if (dialog) ask(item, path.join(dir, name), webContents);
     else {
-      target = uniquePath(dir, name, candidate => fs.existsSync(candidate));
+      target = picked || uniquePath(dir, name, candidate => fs.existsSync(candidate));
       item.setSavePath(target); // a path set here means no save dialog
     }
     const entry = list.add({ url: item.getURL(), filename: target ? path.basename(target) : name, path: target, mime: item.getMimeType(), totalBytes: Math.max(0, item.getTotalBytes()), receivedBytes: 0, state: 'progressing' });
@@ -232,4 +238,4 @@ function watchDownloads({ session, list, folder, agentFolder = folder, isAgent =
   };
 }
 
-module.exports = { FILE_NAME, STATES, safeName, uniquePath, createDownloadList, watchDownloads };
+module.exports = { chosenPaths, FILE_NAME, STATES, safeName, uniquePath, createDownloadList, watchDownloads };

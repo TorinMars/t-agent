@@ -115,3 +115,15 @@ test('item 1.5: the logic of the downloads, history and bookmarks pages (interna
   assert.deepEqual(m.pathTo(tree, 'x'), ['Bookmarks bar', 'Work', 'Deep']);
   assert.equal(m.pathTo(tree, 'nope'), null);
 });
+
+test('sound and the bookmarks bar width (model.mjs)', async () => {
+  const { soundState, fittingCount, reduce, EMPTY } = await import('../apps/browser/ui/model.mjs');
+  assert.equal(soundState(tab(1)), null);
+  assert.equal(soundState(tab(1, { audible: true })), 'audible');
+  assert.equal(soundState(tab(1, { audible: true, muted: true })), 'muted');
+  assert.equal(fittingCount([100, 100, 100], 400, 4), Infinity);
+  assert.equal(fittingCount([100, 100, 100], 210, 4), 2);
+  assert.equal(fittingCount([100], 50, 4), 0);
+  const state = reduce(EMPTY, 'list', { tabs: [tab(1)], activeId: 1 });
+  assert.equal(reduce(state, 'flags', { id: 1, pinned: true, muted: false, audible: true }).tabs[1].pinned, true);
+});

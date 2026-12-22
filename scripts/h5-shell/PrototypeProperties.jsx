@@ -350,7 +350,7 @@ function Effects({ props, container }) {
 }
 
 const WEIGHTS = ['300', '400', '500', '600', '700', '800'];
-const FAMILIES = () => [['system-ui, sans-serif', t('System')], ['serif', t('Serif')], ['monospace', t('Monospace')]];
+const FAMILIES = () => [['system-ui, sans-serif', t('System font')], ['serif', t('Serif')], ['monospace', t('Monospace')]];
 
 function Text({ props, content }) {
   const family = props.effective('font-family');

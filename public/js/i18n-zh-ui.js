@@ -4928,7 +4928,7 @@ I18n.add({
   "Elevation": "高度",
   "Opacity %": "不透明度 %",
   "Clip content": "裁剪内容",
-  "System": "系统",
+  "System font": "系统字体",
   "Serif": "衬线",
   "Monospace": "等宽",
   "Font": "字体",

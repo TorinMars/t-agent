@@ -20,7 +20,7 @@ const temp = fs.mkdtempSync(path.join(os.tmpdir(), 't-agent-release-e2e-'));
 test.after(() => fs.rmSync(temp, { recursive: true, force: true }));
 
 // Never the T-Agent of the terminal the tests run in.
-const clean = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@example.invalid' };
+const clean = serverEnv({ GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@example.invalid' });
 delete clean.TA_HOOK_URL;
 delete clean.TA_HOOK_TOKEN;
 

@@ -23,6 +23,16 @@ const CHANNELS = Object.freeze({
   windows: 'tabs:windows',              // ()                       resolves to [{ windowId, focused, tabCount }] of every open window
 });
 
+// Tab flags and the native menus of the UI windows (tab-menus.js, bookmark-menus.js). A UI window only; a menu is built by the main process.
+const MENU_CHANNELS = Object.freeze({
+  setMuted: 'menu:set-muted',           // (id, muted: boolean)        the sound icon of a tab
+  tab: 'menu:tab',                      // (id)                        the right click menu of a tab
+  tabList: 'menu:tab-list',             // ()                          every tab of the window, to jump to one
+  bookmarkFolder: 'menu:bookmark-folder', // (folderId, point?)        a folder of the bookmarks bar
+  bookmarkOverflow: 'menu:bookmark-overflow', // (ids, point?)         the items of the bar that do not fit
+  bookmarkItem: 'menu:bookmark-item',   // (id | null, point?)         the right click menu of an item (null: of the bar)
+});
+
 // What the main process tells the UI, one channel carrying { name, payload }.
 const EVENT_CHANNEL = 'tabs:event';
 const EVENTS = Object.freeze({
@@ -34,6 +44,7 @@ const EVENTS = Object.freeze({
   loading: 'loading',      // { id, loading }
   favicon: 'favicon',      // { id, favicon }   a URL, or null
   moved: 'moved',          // { id, index }     the tab was reordered inside this window (also sent to the UI that did it)
+  flags: 'flags',          // { id, pinned, muted, audible }   a tab was pinned or unpinned, muted, or began or stopped playing sound
   agent: 'agent',          // { id, agent }     item 2.2: an agent session is working in the tab (true) or has stopped (false); the strip marks the tab
 });
 
@@ -51,6 +62,7 @@ const COMMANDS = Object.freeze({
   found: 'found',                // { matches, active }              the result of the search in the active tab
   zoom: 'zoom',                  // { percent }                      item 1.4: the active tab's zoom level changed (menu, a navigation)
   bookmarksBar: 'bookmarksBar',  // { visible }                      item 1.4: Show / Hide Bookmarks Bar (Cmd+Shift+B); the tab area has moved with it
+  bookmarkDeleted: 'bookmarkDeleted',  // { ids, title }               a menu of the bar deleted a bookmark or folder: the bar offers Undo
   windowButtons: 'windowButtons',  // { visible }                  the macOS traffic lights came over the tab strip, or left it (full screen)
 });
 
@@ -144,4 +156,4 @@ const GATE_CHANNELS = Object.freeze({
 });
 const GATE_EVENT_CHANNEL = 'gate:event'; // the same object as gate:state, sent whenever it may have changed
 
-module.exports = { GATE_CHANNELS, GATE_EVENT_CHANNEL, CHANNELS, EVENT_CHANNEL, EVENTS, PAGE_CHANNELS, COMMAND_CHANNEL, COMMANDS, CHROME_CHANNELS, DATA_CHANNELS, DATA_EVENT_CHANNEL, DATA_EVENTS, SETTINGS_CHANNELS, EXTENSION_CHANNELS, CONFIRM_CHANNELS, EXTENSION_EVENT_CHANNEL, EXTENSION_EVENTS };
+module.exports = { MENU_CHANNELS, GATE_CHANNELS, GATE_EVENT_CHANNEL, CHANNELS, EVENT_CHANNEL, EVENTS, PAGE_CHANNELS, COMMAND_CHANNEL, COMMANDS, CHROME_CHANNELS, DATA_CHANNELS, DATA_EVENT_CHANNEL, DATA_EVENTS, SETTINGS_CHANNELS, EXTENSION_CHANNELS, CONFIRM_CHANNELS, EXTENSION_EVENT_CHANNEL, EXTENSION_EVENTS };

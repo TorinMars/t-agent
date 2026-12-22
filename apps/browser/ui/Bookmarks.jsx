@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
@@ -61,6 +61,17 @@ export function Bookmarks({ api, search }) {
   const [found, setFound] = useState([]);
   const [edit, setEdit] = useState(null);
   const [undo, setUndo] = useState(null); // { ids, name }
+  // A menu of the bookmarks bar opens this page with `edit=<id>` or `add=bookmark|folder` (main/bookmark-menus.js): the dialog opens once.
+  const asked = useRef(new URLSearchParams(search || ''));
+  useEffect(() => {
+    if (!tree.length || !asked.current) return;
+    const query = asked.current;
+    asked.current = null;
+    const record = query.get('edit') && findNode(tree, query.get('edit'));
+    if (record) setEdit(record);
+    else if (query.get('add') === 'folder') setEdit({ kind: 'folder', parentId: folderFromSearch(search) });
+    else if (query.get('add') === 'bookmark') setEdit({ kind: 'bookmark', parentId: folderFromSearch(search), title: query.get('title') || '', url: query.get('url') || '' });
+  }, [tree, search]);
   const load = useCallback(() => api.bookmarks.tree().then(setTree).catch(() => setTree([])), [api]);
   useEffect(() => { load(); return api.data.on('bookmarks', load); }, [api, load]);
   useEffect(() => {

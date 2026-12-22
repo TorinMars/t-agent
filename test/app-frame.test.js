@@ -11,7 +11,7 @@ const read = name => fs.readFileSync(path.join(__dirname, '..', 'scripts', 'h5-s
 // The file that draws the frame of each app with a screen of the page. The mind maps' view is a plain script with the panel's rectangle (h5.js `fitMindmapView`).
 const SCREENS = {
   attention: 'Attention.jsx', settings: 'Settings.jsx', learn: 'Learn.jsx', protos: 'Prototypes.jsx', mail: 'Mail.jsx',
-  'usage-time': 'UsageTimeApp.jsx', memories: 'MemoriesApp.jsx', 'engine-proxy': 'EngineProxyApp.jsx', mesh: 'MeshApp.jsx', clipboard: 'ClipboardApp.jsx',
+  'usage-time': 'UsageTimeApp.jsx', memories: 'MemoriesApp.jsx', 'engine-proxy': 'EngineProxyApp.jsx', mesh: 'MeshApp.jsx', clipboard: 'ClipboardApp.jsx', editor: 'EditorApp.jsx',
 };
 const FRAMES = ['TopLayer', 'AppSheet', 'PanelPage'];
 

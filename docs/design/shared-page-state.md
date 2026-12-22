@@ -102,6 +102,10 @@ The Recent apps of the search and command bar ("The search and command bar" in [
 
 Which apps this person has already seen ("Built in step 11" in [apps-built-steps-6-11.md](apps-built-steps-6-11.md)) is the key `h5-apps-known`, a flat map `{ <app id>: ms }` of the time each app was first seen on any device (the same machinery as the Recent apps: `FLAT_SIGNED_MAPS`, `JSON_KEYS`, positive times only, the later time per app wins, so the maps of two devices are united and nothing is lost). The page (`startAppsNav` in `scripts/h5-shell/apps-nav.mjs`) compares the apps it lists with the map once the page state has been read from the server (`TAPageState.answered()`, or an older engine that keeps none): **no map at all is a first visit**, and every app of the registry (any platform) is recorded at once without a notice; an app of the registry that the map lacks is new, and the notice "New app: <name>" records it when it is shown, so the other devices stay quiet. The key is shared on purpose: the person sees what is new once, not once per device.
 
+## Editor keys
+
+`h5-editor:<instance id>:<task id>` (the open files of a task, merged per file by the later time, the 12 newest tasks kept), `h5-editor-layout`, `h5-editor-wrap` and `h5-editor-autosave`: "State kept on the server" in [file-editor.md](file-editor.md).
+
 ## Sync between engines
 
 - `GET /v1/info` must list `page-state:sync` (an older peer is skipped and shown as `supported: false` in `peers`). Link tokens only (`linkForToken`, not revoked; any other Engine token 403 `LINKED_ONLY`); 404 with `SETTINGS_SYNC_ENABLED=false` (then the state stays on this engine).

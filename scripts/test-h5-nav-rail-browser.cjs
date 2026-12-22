@@ -105,7 +105,7 @@ async function openTerminal(page, task, terminal, how = 'click') {
       assert.deepEqual(await rect(page, '#h5-columns-nav'), { x: 0, y: 0, w: 72, h: 900, right: 72 }, 'the rail: 72px at the left edge, the whole height');
       assert.equal(await page.evaluate(() => document.documentElement.hasAttribute('data-nav-rail')), true);
       assert.deepEqual(await nav.evaluate(el => [...el.querySelectorAll('.h5-nav-item, #h5-update')].map(node => node.id)),
-        ['h5-nav-sessions', 'h5-nav-attention', 'h5-nav-maps', 'h5-nav-protos', 'h5-nav-learn', 'h5-nav-mail', 'h5-nav-usage-time', 'h5-nav-memories', 'h5-nav-apps', 'h5-update', 'h5-nav-settings'], 'the core, the apps (pins first) and Apps, then Update and Settings');
+        ['h5-nav-sessions', 'h5-nav-attention', 'h5-nav-maps', 'h5-nav-protos', 'h5-nav-learn', 'h5-nav-mail', 'h5-nav-usage-time', 'h5-nav-memories', 'h5-nav-editor', 'h5-nav-apps', 'h5-update', 'h5-nav-settings'], 'the core, the apps (pins first) and Apps, then Update and Settings');
       assert.equal(await page.locator('#h5-columns-nav .h5-nav-divider').count(), 1, 'one divider, before the apps');
       for (const [id, label] of [['h5-nav-sessions', 'Sessions'], ['h5-nav-maps', 'Mind maps'], ['h5-nav-learn', 'Learn']]) {
         assert.equal(await page.locator(`#${id}`).getAttribute('aria-label'), label);
@@ -149,7 +149,7 @@ async function openTerminal(page, task, terminal, how = 'click') {
       assert.equal(await header.locator('#h5-sidebar-toggle').count(), 1, 'the fold toggle stays at the left');
       await page.locator('#h5-header-more').click();
       await page.locator('#h5-header-more-menu [role="menu"]').waitFor();
-      assert.deepEqual(await page.locator('#h5-header-more-menu [role="menuitem"]').evaluateAll(items => items.map(el => [el.id, el.textContent])), [['h5-header-vscode', 'Open in VS Code'], ['h5-header-workflow', 'Run browser workflow…'], ['h5-refresh', 'Refresh the page']], 'More holds Open in VS Code, the workflow and Refresh the page (the mouse ball switch is a menuitemcheckbox); the session actions are in the row menu of the task list');
+      assert.deepEqual(await page.locator('#h5-header-more-menu [role="menuitem"]').evaluateAll(items => items.map(el => [el.id, el.textContent])), [['h5-header-editor', 'Open editor'], ['h5-header-vscode', 'Open in VS Code'], ['h5-header-workflow', 'Run browser workflow…'], ['h5-refresh', 'Refresh the page']], 'More holds Open in VS Code, the workflow and Refresh the page (the mouse ball switch is a menuitemcheckbox); the session actions are in the row menu of the task list');
       assert.equal(await page.locator('#h5-header-more-menu [role="menu"]').getAttribute('aria-label'), 'More');
       await page.keyboard.press('Escape');
       await page.locator('#h5-header-more-menu [role="menu"]').waitFor({ state: 'hidden' });
@@ -244,7 +244,7 @@ async function openTerminal(page, task, terminal, how = 'click') {
       const { context, page } = await openPage(browser, { viewport: { width: 1440, height: 900 }, pins: null });
       await page.locator('#h5-columns-nav').waitFor({ state: 'visible' });
       assert.deepEqual(await page.locator('#h5-columns-nav').evaluate(el => [...el.querySelectorAll('.h5-nav-item, #h5-update')].map(node => node.id)),
-        ['h5-nav-sessions', 'h5-nav-attention', 'h5-nav-maps', 'h5-nav-protos', 'h5-nav-learn', 'h5-nav-mail', 'h5-nav-usage-time', 'h5-nav-memories', 'h5-nav-apps', 'h5-update', 'h5-nav-settings']);
+        ['h5-nav-sessions', 'h5-nav-attention', 'h5-nav-maps', 'h5-nav-protos', 'h5-nav-learn', 'h5-nav-mail', 'h5-nav-usage-time', 'h5-nav-memories', 'h5-nav-editor', 'h5-nav-apps', 'h5-update', 'h5-nav-settings']);
       assert.equal(await page.locator('#h5-columns-nav [data-pinned]').count(), 0, 'no pin');
       await context.close();
     }
@@ -295,7 +295,7 @@ async function openTerminal(page, task, terminal, how = 'click') {
       await page.locator('#h5-header-more[data-attention="true"]').waitFor({ timeout: 5000 });
       await page.locator('#h5-header-more').tap();
       await page.locator('#h5-header-more-menu [role="menu"]').waitFor();
-      assert.deepEqual(await page.locator('#h5-header-more-menu [role="menuitem"]').evaluateAll(items => items.map(el => el.id)), ['h5-term-width', 'h5-header-vscode', 'h5-header-workflow', 'h5-refresh', 'h5-header-update']);
+      assert.deepEqual(await page.locator('#h5-header-more-menu [role="menuitem"]').evaluateAll(items => items.map(el => el.id)), ['h5-term-width', 'h5-header-editor', 'h5-header-vscode', 'h5-header-workflow', 'h5-refresh', 'h5-header-update']);
       assert.equal(await page.locator('#h5-term-width').textContent(), 'Terminal width: Fit to screen');
       assert.equal(await page.locator('#h5-header-update').getAttribute('data-attention'), 'true');
       await page.waitForTimeout(400); // the menu's grow animation

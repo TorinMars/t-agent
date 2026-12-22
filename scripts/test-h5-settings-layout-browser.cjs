@@ -153,7 +153,7 @@ async function testHome(browser, width, height) {
   const learn = page.locator('#h5-settings-app-learn');
   assert.match(await learn.textContent(), /Learn/);
   assert.match(await learn.textContent(), /On · Pinned to the (bar|rail)/);
-  assert.match(await page.locator('#h5-settings-all-apps').textContent(), /All apps \(6\)/);
+  assert.match(await page.locator('#h5-settings-all-apps').textContent(), /All apps \(7\)/);
   assert.equal(await page.locator('#h5-settings-android-only').count(), 0, 'the Android-only apps line is for the Android app');
   if (!wide) await assertFits(page, `${width} home`);
   else assert.equal(await shownGroup(page), 'new-sessions', 'the first group is shown at the right');
@@ -269,7 +269,7 @@ async function testChinese(browser) {
   assert.deepEqual(await page.locator('#h5-settings-groups .h5-settings-section').allTextContents(), ZH_SECTIONS);
   assert.equal(await page.locator('#h5-settings-group-keys-storage .MuiListItemText-primary').textContent(), '\u5bc6\u94a5\u4e0e\u5b58\u50a8');
   assert.equal(await page.locator('#h5-settings-group-phone-mac-apps .MuiListItemText-primary').textContent(), '\u624b\u673a\u4e0e Mac \u5e94\u7528');
-  assert.match(await page.locator('#h5-settings-all-apps').textContent(), /\u5168\u90e8\u5e94\u7528 \(6\)/);
+  assert.match(await page.locator('#h5-settings-all-apps').textContent(), /\u5168\u90e8\u5e94\u7528 \(7\)/);
   assert.match(await page.locator('#h5-settings-app-learn').textContent(), /\u5df2\u5f00\u542f \u00b7 \u56fa\u5b9a\u5728\u5e95\u90e8\u680f|\u5df2\u5f00\u542f \u00b7 \u56fa\u5b9a\u5728\u4fa7\u680f/);
   assert.deepEqual(errors, []);
   await context.close();

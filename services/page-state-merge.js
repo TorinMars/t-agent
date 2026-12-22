@@ -63,6 +63,10 @@ const MOVES_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
 const MOVES_MAX = 500;
 const COLUMN_PREFIX = 'h5-column:';
 const DRAFT_PREFIX = 'ta-draft:';
+// The open files of a task in the Editor app (scripts/h5-shell/editor-shared.mjs, which has the shape): `h5-editor:<instance>:<task>`, merged per file by the
+// later time, so a tab opened or closed on one device is not undone by another's older copy. Only the EDITOR_KEEP newest tasks are kept.
+const EDITOR_PREFIX = 'h5-editor:';
+const EDITOR_KEEP = 12;
 
 const isObject = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 const time = value => (Number.isSafeInteger(value) && value >= 0 ? value : null);
@@ -200,7 +204,12 @@ function repoint(state) {
     const entry = state.keys[name];
     let nextName = name;
     let next = entry;
-    if (name.startsWith(COLUMN_PREFIX) && typeof entry.value === 'string') {
+    if (name.startsWith(EDITOR_PREFIX)) {
+      const [instance, task] = name.slice(EDITOR_PREFIX.length).split(':');
+      const known = Object.keys(moves).map(id => id.split('|')[0]).find(id => id.toLowerCase() === instance) || instance;
+      const to = movedTo(moves, known, Number(task));
+      if (to) nextName = `${EDITOR_PREFIX}${String(to.instance).toLowerCase()}:${to.task}`;
+    } else if (name.startsWith(COLUMN_PREFIX) && typeof entry.value === 'string') {
       let shown = null;
       try { shown = JSON.parse(entry.value); } catch { shown = null; }
       const to = shown && isObject(shown) && movedTo(moves, shown.instance, shown.task);
@@ -299,7 +308,8 @@ function trim(state, now) {
     .forEach(([id, entry]) => { out.recent[id] = entry; });
   const keys = Object.entries(state.keys).filter(([, entry]) => entry.value !== null || entry.at >= now - GONE_KEEP_MS);
   keys.sort(([a, x], [b, y]) => ((x.value === null) - (y.value === null)) || (y.at - x.at) || (a < b ? -1 : 1));
-  for (const [name, entry] of keys.slice(0, KEYS_MAX)) {
+  let editors = 0;
+  for (const [name, entry] of keys.filter(([name]) => !name.startsWith(EDITOR_PREFIX) || (editors += 1) <= EDITOR_KEEP).slice(0, KEYS_MAX)) {
     out.keys[name] = TIME_MAP_CAPS[name] ? { ...entry, value: capTimes(entry.value, TIME_MAP_CAPS[name]) }
       : SIGNED_TIME_MAPS.has(name) ? { ...entry, value: capSigned(entry.value, now) }
         : FLAT_SIGNED_MAPS.has(name) ? { ...entry, value: capFlat(entry.value, now) } : entry;
@@ -407,6 +417,24 @@ function capTimes(value, max) {
   return build(kept);
 }
 
+const isEditor = value => isObject(value) && isObject(value.t) && Object.values(value.t).every(entry => Array.isArray(entry) && Number.isFinite(entry[0]));
+const newerEntry = (x, y) => (Math.abs(x[0]) - Math.abs(y[0]) || (stableJson(x) < stableJson(y) ? -1 : stableJson(x) > stableJson(y) ? 1 : 0)) >= 0 ? x : y;
+function mergeEditor(a, b) {
+  if (!isEditor(a)) return isEditor(b) ? b : a;
+  if (!isEditor(b)) return a;
+  const t = {};
+  for (const path of [...new Set([...Object.keys(a.t), ...Object.keys(b.t)])].sort()) {
+    t[path] = !a.t[path] ? b.t[path] : !b.t[path] ? a.t[path] : newerEntry(a.t[path], b.t[path]);
+  }
+  const at = entry => (Array.isArray(entry) && Number.isFinite(entry[0]) ? entry[0] : 0);
+  const active = at(a.a) >= at(b.a) ? a.a : b.a;
+  let out = { t, ...(active ? { a: active } : {}) };
+  // The union may pass the size of one value: the oldest closes go first, then the oldest files.
+  const order = Object.keys(t).sort((x, y) => ((t[x][0] > 0) - (t[y][0] > 0)) || (Math.abs(t[x][0]) - Math.abs(t[y][0])) || (x < y ? -1 : 1));
+  for (let index = 0; index < order.length && JSON.stringify(out).length > VALUE_MAX; index += 1) delete out.t[order[index]];
+  return out;
+}
+
 // Both states merged and trimmed: { state, changed } (changed: the result differs from `local`).
 function merge(local, incoming, now) {
   const mine = cleanState(local);
@@ -421,7 +449,8 @@ function merge(local, incoming, now) {
   for (const [name, entry] of Object.entries(theirs.keys)) {
     const mineNow = next.keys[name];
     const winner = later(entry, mineNow) ? entry : mineNow;
-    next.keys[name] = TIME_MAPS.has(name) && mineNow ? { ...winner, value: mergeTimes(mineNow.value, entry.value) }
+    next.keys[name] = name.startsWith(EDITOR_PREFIX) && mineNow ? { ...winner, value: mergeEditor(mineNow.value, entry.value) }
+      : TIME_MAPS.has(name) && mineNow ? { ...winner, value: mergeTimes(mineNow.value, entry.value) }
       : SIGNED_TIME_MAPS.has(name) && mineNow ? { ...winner, value: mergeSigned(mineNow.value, entry.value) }
         : FLAT_SIGNED_MAPS.has(name) && mineNow ? { ...winner, value: mergeFlat(mineNow.value, entry.value) } : winner;
   }

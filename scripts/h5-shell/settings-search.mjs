@@ -81,6 +81,7 @@ export const PART_INFO = {
   'version-info': { title: 'Version and updates', hint: 'The version of this service and a check for a newer one.', keywords: ['version', 'update'] },
   'engine-proxy': { title: 'Engine proxy', hint: 'Use the proxy for this engine and its terminals', keywords: ['proxy', 'mihomo', 'Clash', 'VPN', 'terminal', 'traffic'] },
   clipboard: { title: 'Shared clipboard', hint: 'What you copy on one device is on the others', keywords: ['clipboard', 'copy', 'paste', 'pasteboard', 'universal clipboard', 'share'] },
+  editor: { title: 'Editor', hint: 'Save automatically and word wrap', keywords: ['editor', 'files', 'code', 'auto save', 'autosave', 'word wrap'] },
   mesh: { title: 'Private network', hint: 'Reach this computer and your home network from your other devices', keywords: ['mesh', 'WireGuard', 'VPN', 'home network', 'LAN', 'gateway', 'hub'] },
   'usage-digest': { title: 'Write a weekly digest', keywords: ['summary', 'week', 'translation service'] },
 };

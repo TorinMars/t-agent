@@ -18,7 +18,7 @@ const { serverEnv } = require('../test-support/agent-homes');
 const ROOT = path.resolve(__dirname, '..');
 const PREFIX = 'ta-chat-check-';
 const WORD = 'pineapple';
-const STEPS = ['session', 'hooks', 'allow', 'deny', 'question', 'plan', 'queue', 'history', 'resume', 'compact', 'rename', 'close'];
+const STEPS = ['session', 'hooks', 'allow', 'deny', 'question', 'plan', 'queue', 'history', 'resume', 'compact', 'rename', 'commands', 'attach', 'search', 'export', 'switch', 'restart', 'close'];
 const USAGE = `Usage: claude-chat-real-check.js (--real --claude-home <absolute path> | --fake) [--model <name>] [--claude-bin <path>] [--only <step,...>] [--keep] [--verbose] [--json <file>]\nSteps: ${STEPS.join(', ')}`;
 
 function readArgs(argv) {
@@ -385,8 +385,10 @@ async function main() {
       await open();
       const all = await call('GET', `${chat()}/history?limit=500`);
       must(all.messages.length >= 3, `only ${all.messages.length} messages`);
-      const times = all.messages.map(message => message.timestamp).filter(Boolean);
-      must(times.every((time, i) => !i || time >= times[i - 1]), 'the messages are not in order');
+      const timed = all.messages.map((message, index) => ({ message, index })).filter(item => item.message.timestamp);
+      const at = timed.findIndex((item, i) => i && item.message.timestamp < timed[i - 1].message.timestamp);
+      const kind = ({ message, index }) => `message ${index} (${message.type}${message.parent_tool_use_id ? ' of a sub-agent' : ''})`;
+      must(at < 0, at > 0 ? `the messages are not in order: ${kind(timed[at])} is older than ${kind(timed[at - 1])}` : '');
       const newest = await call('GET', `${chat()}/history?limit=2`);
       must(newest.messages.length === 2 && newest.next, 'the newest page has no cursor');
       const older = await call('GET', `${chat()}/history?limit=2&before=${encodeURIComponent(newest.next)}`);
@@ -451,6 +453,75 @@ async function main() {
       must(read() === title, 'the next turn brought the old title back');
       return 'the title is in the transcript';
     },
+    async commands() {
+      await open();
+      const { commands, known } = await call('GET', `${chat()}/commands`);
+      must(known === 'session' && commands.length, `the list is ${known}, ${commands.length} commands`);
+      must(commands.some(item => item.name === 'compact' && item.usable_in_chat), 'compact is not listed');
+      return `${commands.length} commands, ${commands.filter(item => !item.usable_in_chat).length} need a terminal, ${commands.filter(item => item.description).length} described`;
+    },
+    async attach() {
+      await open();
+      fs.writeFileSync(path.join(work, 'attach.txt'), 'The secret word of this attachment is kumquat.\n');
+      const sent = await send('What is the secret word of the attached document? Reply with the word only, and use no tools.', { files: [{ path: 'attach.txt' }] });
+      await done(sent.mark, sent.id);
+      must(textOf(sent.mark).toLowerCase().includes('kumquat'), 'the answer does not know the word of the document');
+      const usage = (await snapshot()).usage;
+      must(usage.session.turns > 0 && usage.session.output_tokens > 0, 'no usage totals');
+      must(usage.context && usage.context.percent >= 0, 'no context numbers');
+      return `document read; context ${usage.context.percent}%, cost ${usage.session.cost_usd === null ? 'not reported' : 'reported'}`;
+    },
+    async search() {
+      await open();
+      await turn('Say hello. Use no tools.');
+      const { matches } = await call('GET', `${chat()}/search?q=hello`);
+      must(matches.length, 'no match for hello');
+      must(matches.every(match => match.ranges.length), 'a match has no range');
+      return `${matches.length} matches`;
+    },
+    async export() {
+      await open();
+      const response = await fetch(`${base}${chat()}/export?format=md`);
+      const text = await response.text();
+      must(response.ok && text.includes('## You') && text.includes('## Claude'), 'the Markdown file is incomplete');
+      const json = await call('GET', `${chat()}/export?format=json`);
+      must(json.messages.length > 2, 'the JSON file has no messages');
+      return `${json.messages.length} messages`;
+    },
+    async switch() {
+      await open();
+      await turn('Read note.txt in this folder and reply with its first word only.');
+      const sessionId = (await snapshot()).session_id;
+      const toTerminal = await call('POST', `${chat()}/switch`, { ui: 'terminal' });
+      must(toTerminal.ui === 'terminal' && toTerminal.changed, 'not switched to the terminal');
+      await sleep(args.fake ? 100 : 15_000); // the terminal's Claude resumes the conversation
+      const back = await call('POST', `${chat()}/switch`, { ui: 'chat', force: true });
+      must(back.ui === 'chat' && back.changed, 'not switched back to the chat');
+      follow();
+      const mark = await turn('What was the first word of note.txt? Reply with the word only, and use no tools.');
+      must(textOf(mark).toLowerCase().includes(WORD), 'the answer does not know the word');
+      return `both ways, session id ${(await snapshot()).session_id === sessionId ? 'kept' : 'changed'}`;
+    },
+    async restart() {
+      await open();
+      const first = await send('Write the numbers from 1 to 2000, one per line. Use no tools.');
+      await until(() => since(first.mark).some(event => event.type === 'delta'), 'streamed text');
+      const kept = await send('Reply with the word queued.', { priority: 'later' });
+      must(kept.queued, 'the message was not queued');
+      stream?.abort();
+      const gone = new Promise(resolve => server.once('exit', resolve));
+      server.kill('SIGTERM');
+      await Promise.race([gone, sleep(8000)]);
+      try { process.kill(-server.pid, 'SIGKILL'); } catch { /* the group is gone */ }
+      await boot();
+      server.send({ type: 'watch', task, terminal });
+      const mark = events.length;
+      lastSeq = 0;
+      follow();
+      await until(() => since(mark).some(event => event.type === 'user' && event.id === kept.id), 'delivery of the waiting message after the restart');
+      await until(async () => { const now = await snapshot(); return now.state === 'idle' && !now.queue.length; }, 'idle state');
+      return 'the waiting message was sent after the restart';
+    },
     async close() {
       await open();
       const running = claudeChildren(server.pid).length;
@@ -461,12 +532,18 @@ async function main() {
     },
   };
 
-  try {
+  async function boot() {
+    if (cleaned) throw new Error('the run is being stopped');
+    output = '';
     server = spawn(process.execPath, ['-r', path.join(__dirname, 'claude-chat-real-check-server.js'), path.join(ROOT, 'server.js')], { cwd: ROOT, env: serverVariables, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], detached: true });
     server.on('message', message => messages.push(message));
     for (const pipe of [server.stdout, server.stderr]) pipe.on('data', part => { output = (output + part).slice(-20_000); });
     const port = await until(() => /Server running at http:\/\/localhost:(\d+)/.exec(output)?.[1], 'server start', 30_000);
     base = `http://127.0.0.1:${port}`;
+  }
+
+  try {
+    await boot();
     task = (await call('POST', '/api/tasks', { title: 'Claude chat check', work_dir: work })).id;
     let neverStarted = false;
     for (const [index, step] of STEPS.entries()) {

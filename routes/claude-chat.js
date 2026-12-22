@@ -44,6 +44,31 @@ function createClaudeChatRouter({ service = null, terminal = null, authenticate 
   router.post('/interrupt', handle((taskId, id) => host().interrupt(taskId, id)));
   router.post('/requests/:requestId', small, handle((taskId, id, req) => host().answer(taskId, id, req.params.requestId, req.body || {})));
   router.post('/settings', small, handle((taskId, id, req) => host().settings(taskId, id, req.body || {})));
+  router.get('/commands', handle((taskId, id) => host().commands(taskId, id)));
+  router.get('/search', handle((taskId, id, req) => host().search(taskId, id, {
+    q: req.query.q, limit: req.query.limit, before: typeof req.query.before === 'string' && req.query.before ? req.query.before : null,
+  })));
+  router.get('/tasks/:agentTaskId/output', handle((taskId, id, req) => host().taskOutput(taskId, id, req.params.agentTaskId)));
+  router.get('/export', async (req, res) => {
+    try {
+      const { task, terminalId } = target(req);
+      const file = await host().exportAs(task.id, terminalId, { format: req.query.format === undefined ? 'md' : String(req.query.format), thinking: req.query.thinking === '1' });
+      res.set({
+        'Cache-Control': 'no-store', 'Content-Type': file.type, 'X-Content-Type-Options': 'nosniff',
+        'Content-Disposition': `attachment; filename="${file.filename.replace(/[^\x20-\x7e]|["\\]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(file.filename).replace(/['()*]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}`,
+      });
+      res.send(file.body);
+    } catch (error) { sendError(res, error); }
+  });
+  // Works on a session either way, so it has its own check of the target.
+  router.post('/switch', small, async (req, res) => {
+    try {
+      const task = db.prepare('SELECT id FROM tasks WHERE id = ? AND user_id = ?').get(req.params.id, ownerOf(req));
+      if (!task) throw Object.assign(new Error('TASK_NOT_FOUND'), { statusCode: 404 });
+      const terminalId = sessions().assertTerminal(task.id, req.params.tid);
+      res.set('Cache-Control', 'no-store').json(await sessions().switchSessionUi(task.id, terminalId, req.body || {}));
+    } catch (error) { sendError(res, error); }
+  });
   router.post('/presence', small, handle((taskId, id, req) => {
     const body = req.body || {};
     if (typeof body.visible !== 'boolean') throw Object.assign(new Error('INVALID_PRESENCE'), { statusCode: 400 });

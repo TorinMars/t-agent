@@ -130,6 +130,14 @@ db.exec(`
     DELETE FROM system_state WHERE key = printf('claude_chat_v1:%d:%s', OLD.task_id, OLD.terminal_id); -- declared in lib/server-state-keys.js
     INSERT OR IGNORE INTO claude_chats_gone (task_id, terminal_id) SELECT OLD.task_id, OLD.terminal_id WHERE OLD.ui = 'chat' AND EXISTS (SELECT 1 FROM tasks WHERE id = OLD.task_id);
   END;
+  -- The messages of a chat that wait for Claude, and the commands last seen in a folder ("Restart and update", "Commands").
+  CREATE TABLE IF NOT EXISTS claude_chat_queue (
+    task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE, terminal_id TEXT NOT NULL, id TEXT NOT NULL, position INTEGER NOT NULL,
+    source TEXT NOT NULL, priority TEXT NOT NULL, text TEXT NOT NULL, attachments TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (task_id, terminal_id, id));
+  CREATE TABLE IF NOT EXISTS claude_chat_commands (folder TEXT PRIMARY KEY, commands TEXT NOT NULL, at INTEGER NOT NULL);
+  CREATE TRIGGER IF NOT EXISTS claude_chat_queue_row_deleted AFTER DELETE ON task_terminals BEGIN
+    DELETE FROM claude_chat_queue WHERE task_id = OLD.task_id AND terminal_id = OLD.terminal_id;
+  END;
 `);
 // Schema 28: a plain terminal keeps its start command. Older terminals start with an empty command.
 if (!terminalColumns.includes('start_command')) {

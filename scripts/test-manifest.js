@@ -216,7 +216,7 @@ module.exports = {
         'services/remote-*.js', 'services/engine-*.js', 'services/peer-fs*.js', 'services/engine-exec*.js', 'scripts/engine-exec-files-child.js', 'services/sign-in-handover.js', 'services/passkeys.js',
         'routes/service-links.js', 'routes/remote-*.js', 'routes/engine-v1.js', 'routes/peer-fs.js', 'routes/engine-exec.js', 'routes/environment.js', 'routes/access.js',
         'routes/sign-in-handover.js', 'routes/updated-notice.js', 'services/updated-notice.js', 'services/access-log.js', 'public/js/passkey-codec.js'],
-      tests: ['scripts/test-h5-engine-name-browser.cjs', 'scripts/test-h5-update-linked-browser.cjs', 'scripts/test-h5-updated-notice-browser.cjs',
+      tests: ['scripts/test-h5-engine-name-browser.cjs', 'scripts/test-h5-update-linked-browser.cjs', 'scripts/test-h5-update-source-browser.cjs', 'scripts/test-h5-updated-notice-browser.cjs',
         'scripts/test-h5-update-all-browser.cjs', 'scripts/test-h5-restart-browser.cjs', 'scripts/test-h5-environment-browser.cjs', 'scripts/test-h5-peer-fs-browser.cjs', 'scripts/test-h5-engine-exec-browser.cjs',
         'scripts/test-h5-service-links-browser.cjs', 'scripts/test-h5-sign-in-browser.cjs', 'scripts/test-h5-passkey-browser.cjs',
         'scripts/test-h5-access-log-browser.cjs', 'scripts/test-h5-phase2-browser.cjs', 'scripts/test-h5-entry-same-browser.cjs', 'scripts/test-h5-one-list-browser.cjs',

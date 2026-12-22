@@ -195,12 +195,14 @@ function terminalRelay(env = process.env) {
   } catch { return null; }
 }
 
-function postAsset(relay, version, asset) {
+const STORE_TIMEOUT_MS = 120_000; // without an answer or progress; RELEASE_STORE_TIMEOUT_MS is for the test
+
+function postAsset(relay, version, asset, timeout) {
   const body = asset.bytes || fs.readFileSync(asset.file);
   const url = new URL(`/api/tcli/release/asset?${new URLSearchParams({ version, name: asset.name, tree: root })}`, relay.origin);
   const client = require(url.protocol === 'https:' ? 'node:https' : 'node:http');
   return new Promise((resolve, reject) => {
-    const req = client.request(url, { method: 'POST', headers: { ...relay.headers, 'Content-Type': 'application/octet-stream', 'Content-Length': body.length }, timeout: 120_000 }, res => {
+    const req = client.request(url, { method: 'POST', headers: { ...relay.headers, 'Content-Type': 'application/octet-stream', 'Content-Length': body.length }, timeout }, res => {
       const chunks = [];
       res.on('data', chunk => { if (chunks.length < 64) chunks.push(chunk); });
       res.on('error', reject);
@@ -221,14 +223,20 @@ function postAsset(relay, version, asset) {
 // The last step: the assets into the release store of the T-Agent this runs in. Returns a line for the log (null: nothing to store). A failure is
 // reported there and does not undo the release.
 async function storeAssets(version, { android, env = process.env }) {
-  const assets = releaseAssets(version, { android });
-  if (!assets.length) return null;
-  const relay = terminalRelay(env);
-  if (!relay) return 'The assets were not stored for the other engines: this does not run inside a T-Agent terminal';
   let stored = 0;
+  let total = 0;
+  // Nothing here may fail a release: the tag and the GitHub Release are done already.
   try {
-    for (const asset of assets) { await postAsset(relay, version, asset); stored += 1; }
-  } catch (error) { return `The assets were not stored for the other engines (${stored} of ${assets.length}): ${error.message}`; }
+    const assets = releaseAssets(version, { android });
+    total = assets.length;
+    if (!total) return null;
+    const relay = terminalRelay(env);
+    if (!relay) return 'The assets were not stored for the other engines: this does not run inside a T-Agent terminal';
+    for (const asset of assets) { await postAsset(relay, version, asset, Number(env.RELEASE_STORE_TIMEOUT_MS) || STORE_TIMEOUT_MS); stored += 1; }
+  } catch (error) {
+    const reason = String(error.message || error.code || 'unknown error').split('\n')[0];
+    return `The assets were not stored for the other engines (${stored} of ${total}): ${reason}`;
+  }
   return `Stored ${stored} release assets in this T-Agent for the linked engines`;
 }
 

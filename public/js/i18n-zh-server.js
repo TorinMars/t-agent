@@ -1575,5 +1575,9 @@ I18n.add({
   "The app Shared clipboard is off": "共享剪贴板应用已关闭",
   "Sharing is off for this phone": "这部手机的共享已关闭",
   "There is no such device": "没有这个设备",
-  "The history is empty": "历史记录为空"
+  "The history is empty": "历史记录为空",
+  "Main engine (updates)": "主引擎（更新）",
+  "Updates come from {1}": "更新来自 {1}",
+  "There is no link to {1}": "没有与 {1} 互联",
+  "Check the main engine and the link to it under Settings → Connection, or choose GitHub in “Get updates from”": "请在设置 → 连接中检查主引擎以及与它的互联，或在“从哪里获取更新”中选择 GitHub",
 });

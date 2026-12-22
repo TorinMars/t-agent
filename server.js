@@ -106,10 +106,12 @@ const attentionRelay = require('./services/attention-relay').createAttentionRela
 });
 attentionNotify.setRelay(attentionRelay);
 require('./services/attention-relay').setDefaultRelay(attentionRelay);
-// The plugin marketplace (services/attention-market.js): the official index is marketplace.json on the branch the update check reads.
+// The plugin marketplace (services/attention-market.js): the official index is marketplace.json of this install (its URL names it in the install records, and
+// is fetched only when the file is not there).
 const attentionMarket = require('./services/attention-market').createMarket({
   dataDir: attentionDataDir, notify: attentionNotify,
   officialIndexUrl: `https://raw.githubusercontent.com/${config.updateRepository}/${config.updateRef}/marketplace.json`,
+  officialIndexFile: path.join(__dirname, 'marketplace.json'),
 });
 // "Plugins on every device" (services/plugins-everywhere.js) installs and removes the plugins of the shared list through this market.
 require('./services/plugins-everywhere').useMarket(attentionMarket);

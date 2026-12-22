@@ -32,7 +32,7 @@ export function UpdateSourceSetting({ path, opened }) {
         : view.note === 'MAIN_CANNOT_SERVE' ? tfill('{1} cannot give updates yet (an older version, or not a Git install), so this engine uses GitHub.', name)
           : t('Updates come from GitHub.');
   return (
-    <Box className="h5-update-source">
+    <Box className="h5-update-source" sx={{ mt: 1 }}>
       <TextField
         id="h5-update-source-choice" select size="small" fullWidth label={t('Get updates from')} value={view.setting} disabled={busy} error={failed || Boolean(view.error)}
         helperText={now} onChange={event => void save(event.target.value)}

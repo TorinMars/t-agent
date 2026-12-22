@@ -33,6 +33,10 @@ The repository can be private: only the main engine reads it, with the Git crede
 
 **Release assets** (`services/release-asset.js`), for the Android app, its R8 mapping and the network helper: the own release store, then the main engine (when it is the source), then GitHub. With `GITHUB_TOKEN` GitHub is read through the API (release by tag, then the asset), and the token is not sent to the storage it redirects to. The archive update uses the API's tarball with the token.
 
+**The environment check** (Settings, Environment): on an engine whose updates come from the main engine, the network check "GitHub (updates)" is replaced by "Main engine (updates)", which says whether that engine answers. An engine that uses GitHub keeps the GitHub line.
+
+**The store step never fails a release.** An error answer, a server that is down, older or silent (120 s without progress) gives one line, and `release-publish.js` still exits 0 when its GitHub part succeeded (`test/release-store-e2e.test.js`).
+
 **When it cannot work.** A main engine that is offline: no update until it is back (or choose GitHub). A release published outside a T-Agent terminal of the main engine is not in the store: with a private repository, linked engines cannot get that version's app and helper until it is stored (run `release-publish.js` in such a terminal).
 
 ## A check that fails

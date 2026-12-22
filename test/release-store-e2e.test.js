@@ -1,0 +1,198 @@
+// The store step of scripts/release-publish.js end to end: the whole script in a throwaway release tree with a stand-in for `gh`, against a real server of
+// this checkout (temporary data and agent homes), and the linked-engine route that then serves the files. Every failure of the store step leaves a good
+// release: one line and exit code 0. No network, no GitHub.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const http = require('node:http');
+const crypto = require('node:crypto');
+const { spawn, execFileSync } = require('node:child_process');
+const Database = require('better-sqlite3');
+const { serverEnv } = require('../test-support/agent-homes');
+
+const ROOT = path.resolve(__dirname, '..');
+const SCRIPT = path.join(ROOT, 'scripts', 'release-publish.js');
+const XHR = { 'X-Requested-With': 'XMLHttpRequest', 'Content-Type': 'application/json' };
+const sha = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), 't-agent-release-e2e-'));
+test.after(() => fs.rmSync(temp, { recursive: true, force: true }));
+
+// Never the T-Agent of the terminal the tests run in.
+const clean = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@example.invalid' };
+delete clean.TA_HOOK_URL;
+delete clean.TA_HOOK_TOKEN;
+
+// A release tree with a pushed commit, made-up built files of its version and a `gh` that accepts everything.
+const tree = path.join(temp, 'tree');
+const bare = path.join(temp, 'remote.git');
+const git = (...args) => execFileSync('git', args, { cwd: tree, env: clean, encoding: 'utf8' }).trim();
+const gh = path.join(temp, 'fake-gh');
+fs.writeFileSync(gh, '#!/bin/sh\nif [ "$2" = view ]; then echo \'{"assets":[]}\'; fi\n', { mode: 0o755 });
+fs.mkdirSync(tree);
+execFileSync('git', ['init', '-q', '--bare', bare]);
+git('init', '-q', '-b', 'main');
+git('remote', 'add', 'origin', bare);
+fs.writeFileSync(path.join(tree, '.gitignore'), 'apps/\n');
+
+function build(version) {
+  fs.writeFileSync(path.join(tree, 'VERSION.json'), JSON.stringify({ app_version: version }));
+  git('add', '-A');
+  git('commit', '-qm', `Release v${version}`);
+  git('push', '-q', 'origin', 'main');
+  git('fetch', '-q', 'origin');
+  fs.rmSync(path.join(tree, 'apps'), { recursive: true, force: true });
+  const dist = path.join(tree, 'apps', 'android', 'dist');
+  const mesh = path.join(tree, 'apps', 'mesh', 'dist', 'release');
+  fs.mkdirSync(path.join(dist, 'mapping'), { recursive: true });
+  fs.mkdirSync(mesh, { recursive: true });
+  const apk = Buffer.from(`apk ${version}`);
+  const meta = { version, version_code: 1, built_at: '2026-01-01T00:00:00Z', size: apk.length, sha256: sha(apk) };
+  const files = {
+    [`t-agent-${version}.apk`]: apk,
+    [`t-agent-${version}.json`]: Buffer.from(`${JSON.stringify(meta, null, 2)}\n`),
+    [`t-agent-${version}-mapping.txt.gz`]: Buffer.from(`mapping ${version}`),
+  };
+  fs.writeFileSync(path.join(dist, 't-agent.apk'), apk);
+  fs.writeFileSync(path.join(dist, 't-agent.json'), JSON.stringify(meta));
+  fs.writeFileSync(path.join(dist, 'mapping', `t-agent-${version}-mapping.txt.gz`), files[`t-agent-${version}-mapping.txt.gz`]);
+  for (const name of ['tagent-mesh-darwin-arm64', 'tagent-mesh-darwin-amd64']) {
+    files[name] = Buffer.from(`${name} ${version}`);
+    files[`${name}.sha256`] = Buffer.from(`${sha(files[name])}  ${name}\n`);
+    fs.writeFileSync(path.join(mesh, name), files[name]);
+    fs.writeFileSync(path.join(mesh, `${name}.sha256`), files[`${name}.sha256`]);
+  }
+  return files;
+}
+
+// Asynchronous: the stand-in servers of this process answer while the script runs.
+function publish(env, ...args) {
+  return new Promise(resolve => {
+    const child = spawn(process.execPath, [SCRIPT, ...args], { cwd: tree, env: { ...clean, RELEASE_ROOT: tree, RELEASE_GH: gh, ...env } });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', chunk => { stdout += chunk; });
+    child.stderr.on('data', chunk => { stderr += chunk; });
+    child.on('close', status => resolve({ status, stdout, stderr }));
+  });
+}
+const relayEnv = (base, token) => ({ TA_HOOK_URL: `${base}/api/terminal/hook?task=1&terminal=default`, TA_HOOK_TOKEN: token });
+const lines = result => result.stdout.split('\n').filter(line => /stored|Stored|store/.test(line));
+
+async function startServer(t) {
+  const data = path.join(temp, 'server-data');
+  const child = spawn(process.execPath, ['server.js'], {
+    cwd: ROOT,
+    env: serverEnv({ HOST: '127.0.0.1', PORT: '0', NODE_ENV: 'test', ACCESS_MODE: 'local', SESSION_SECRET: 'release-e2e-test-secret-'.repeat(3),
+      T_AGENT_DATA_DIR: data, TAGENT_HOME: data, T_AGENT_DB_PATH: path.join(data, 'db.sqlite'), TASKS_BASE_DIR: path.join(temp, 'tasks'),
+      SINGLE_USER_ID: 'local', UPDATE_CHECK_ENABLED: 'false' }, clean),
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  t.after(async () => { if (child.exitCode === null) await new Promise(resolve => { child.once('close', resolve); child.kill('SIGTERM'); }); });
+  const port = await new Promise((resolve, reject) => {
+    let output = '';
+    const timer = setTimeout(() => reject(new Error(`Server startup timed out: ${output}`)), 15000);
+    child.once('exit', () => { clearTimeout(timer); reject(new Error(`Server exited: ${output}`)); });
+    child.stderr.on('data', chunk => { output += chunk; });
+    child.stdout.on('data', chunk => {
+      output += chunk;
+      const found = output.match(/Server running at http:\/\/localhost:(\d+)/);
+      if (found) { clearTimeout(timer); resolve(Number(found[1])); }
+    });
+  });
+  return { base: `http://127.0.0.1:${port}`, data };
+}
+
+test('the store step fills the store of a real server, keeps three versions, and a linked engine is served from it', async t => {
+  const { base, data } = await startServer(t);
+  const post = async (pathname, body, method = 'POST') => {
+    const res = await fetch(`${base}${pathname}`, { method, headers: XHR, body: JSON.stringify(body) });
+    assert.ok(res.ok, `${pathname} ${res.status}`);
+    return res.json();
+  };
+  const task = await post('/api/tasks', { title: 'Release' });
+  // The terminal the release is run in.
+  const terminal = (await post(`/api/tasks/${task.id}/terminals`, {})).terminal_id;
+  const db = new Database(path.join(data, 'db.sqlite'), { readonly: true });
+  const secret = Buffer.from(db.prepare("SELECT value FROM engine_identity WHERE key = 'terminal_hook_secret_v1'").get().value, 'hex');
+  db.close();
+  const token = crypto.createHmac('sha256', secret).update(`${task.id}:${terminal}`).digest('hex');
+  const env = { TA_HOOK_URL: `${base}/api/terminal/hook?task=${task.id}&terminal=${terminal}`, TA_HOOK_TOKEN: token };
+
+  let files;
+  for (const version of ['1.0.0', '1.1.0', '1.2.0', '1.3.0']) {
+    files = build(version);
+    const result = await publish(env);
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(lines(result), ['Stored 7 release assets in this T-Agent for the linked engines'], result.stdout);
+  }
+  const store = path.join(data, 'release-store');
+  assert.deepEqual(fs.readdirSync(store).sort(), ['1.1.0', '1.2.0', '1.3.0']);
+  const snapshot = () => fs.readdirSync(path.join(store, '1.3.0')).sort().map(name => [name, fs.statSync(path.join(store, '1.3.0', name)).size, sha(fs.readFileSync(path.join(store, '1.3.0', name)))]);
+  const expected = Object.keys(files).sort().map(name => [name, files[name].length, sha(files[name])]);
+  assert.deepEqual(snapshot(), expected);
+  const again = await publish(env);
+  assert.equal(again.status, 0, again.stderr);
+  assert.deepEqual(snapshot(), expected, 'a second run changes nothing');
+
+  // This server becomes the main engine and accepts a linked engine, which then reads the files.
+  const self = await (await fetch(`${base}/api/main-engine`, { headers: XHR })).json();
+  const instance = self.candidates.find(engine => engine.self).instance_id;
+  await post('/api/main-engine', { instance_id: instance }, 'PUT');
+  const { code } = await post('/api/service-links/code', {});
+  const joined = await post('/v1/service-links/join', { code, name: 'worker', instance_id: crypto.randomUUID(), access_token: `tae_${crypto.randomBytes(32).toString('base64url')}` });
+  const get = pathname => fetch(`${base}/v1/update-source${pathname}`, { headers: { Authorization: `Bearer ${joined.access_token}` } });
+  for (const [name, bytes] of Object.entries(files)) {
+    const info = await (await get(`/assets/1.3.0/${name}/info`)).json();
+    assert.deepEqual([info.size, info.sha256], [bytes.length, sha(bytes)], name);
+    assert.deepEqual(Buffer.from(await (await get(`/assets/1.3.0/${name}`)).arrayBuffer()), bytes, name);
+  }
+  assert.equal((await get('/assets/1.0.0/t-agent-1.0.0.apk')).status, 404);
+
+  // A refusal by the route: one line, a good release.
+  const refused = await publish({ ...env, TA_HOOK_TOKEN: '0'.repeat(64) });
+  assert.equal(refused.status, 0, refused.stderr);
+  assert.deepEqual(lines(refused), ['The assets were not stored for the other engines (0 of 7): TCLI_AUTH_INVALID']);
+});
+
+test('a server that is down, errors, is older or does not answer costs one line; dry run says what it would store; --no-store asks nothing', async t => {
+  build('2.0.0');
+  let asked = 0;
+  let mode = 500;
+  const stub = http.createServer((req, res) => {
+    asked += 1;
+    req.resume();
+    if (mode === 'silent') return;
+    res.statusCode = mode;
+    res.end(mode === 500 ? '{"error":"RELEASE_STORE_FAILED"}' : 'Cannot POST');
+  });
+  await new Promise(resolve => stub.listen(0, '127.0.0.1', resolve));
+  t.after(() => { stub.closeAllConnections(); stub.close(); });
+  const env = relayEnv(`http://127.0.0.1:${stub.address().port}`, 'x');
+  const run = async (extra = {}, ...args) => {
+    const result = await publish({ ...env, ...extra }, ...args);
+    assert.equal(result.status, 0, result.stderr);
+    return lines(result);
+  };
+  const failed = reason => [`The assets were not stored for the other engines (0 of 7): ${reason}`];
+  assert.deepEqual(await run(), failed('RELEASE_STORE_FAILED'));
+  mode = 404;
+  assert.deepEqual(await run(), failed('this T-Agent has no release store yet: update it, then run this again'));
+  mode = 'silent';
+  assert.deepEqual(await run({ RELEASE_STORE_TIMEOUT_MS: '500' }), failed('no answer'));
+  const closed = http.createServer();
+  await new Promise(resolve => closed.listen(0, '127.0.0.1', resolve));
+  const port = closed.address().port;
+  await new Promise(resolve => closed.close(resolve));
+  const down = await run(relayEnv(`http://127.0.0.1:${port}`, 'x'));
+  assert.equal(down.length, 1);
+  assert.match(down[0], /^The assets were not stored for the other engines \(0 of 7\): .*ECONNREFUSED/);
+  assert.deepEqual(await run(relayEnv('not a url', 'x')), ['The assets were not stored for the other engines: this does not run inside a T-Agent terminal']);
+
+  asked = 0;
+  const dry = await run({}, '--dry-run');
+  assert.deepEqual(dry, ['Would store in this T-Agent for the linked engines: t-agent-2.0.0.apk, t-agent-2.0.0.json, t-agent-2.0.0-mapping.txt.gz, tagent-mesh-darwin-arm64, tagent-mesh-darwin-arm64.sha256, tagent-mesh-darwin-amd64, tagent-mesh-darwin-amd64.sha256']);
+  assert.deepEqual(await run({}, '--no-store'), []);
+  assert.equal(asked, 0);
+});

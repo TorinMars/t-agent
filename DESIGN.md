@@ -551,3 +551,4 @@ One line per release, added by `scripts/release.js`. Older notes are in `git log
 > v2.287.0 T-Agent Browser searches with Google by default, and its new Settings page (Cmd+,) chooses Google, Bing, Baidu, DuckDuckGo or a custom search address.
 > v2.288.0 T-Agent Browser installs extensions from the Chrome Web Store (toolbar button on a store page, signature check, permissions shown first) and updates them by itself; an update that wants more access waits for approval. New Extensions page; Import from Chrome opens again.
 > v2.289.0 On a computer Prototypes and Mind maps fill the whole window right of the navigation rail, with the same title row; the prototype list is a grid of cards and the preview and the editors use the room.
+> v2.290.0 The VS Code extension t-agent-vscode 0.2.0 has Go to Definition for Java methods, types and fields in the sources of the workspace (no libraries); code is allowed only for the built-in extension.

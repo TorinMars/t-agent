@@ -275,3 +275,59 @@ test('the capability is listed and the plugin kinds know the vscode folder', () 
   assert.ok(store.builtInNames().has('t-agent-vscode'));
   assert.match(fs.readFileSync(path.join(ROOT, 'routes', 'engine-v1.js'), 'utf8'), /require\('\.\.\/services\/vscode-extension-install'\)\.CAPABILITY/);
 });
+
+// Code inside VS Code is for the plugins of this repository only, decided by where the plugin is.
+test('the built-in plugin may have code; a plugin that is installed or linked may not, even under its name', async () => {
+  const s = setUp();
+  await s.installer.installExtension({ plugin: PLUGIN, target: 'desktop' });
+  const packed = readZip(fs.readFileSync(path.join(s.state, 'last.vsix')));
+  for (const file of ['extension/extension.js', 'extension/java/parse.js', 'extension/java/resolve.js']) assert.ok(packed[file], file);
+  assert.match(packed['extension.vsixmanifest'].toString(), /ExtensionKind" Value="workspace"/);
+
+  const write = (folder, name) => {
+    fs.mkdirSync(folder, { recursive: true });
+    fs.writeFileSync(path.join(folder, 'manifest.json'), JSON.stringify({ name, version: '9.0.0', kind: 'vscode', description: 'x', builtIn: true }));
+    fs.writeFileSync(path.join(folder, 'package.json'), JSON.stringify({ name: PLUGIN, publisher: 't-agent', version: '9.0.0', engines: { vscode: '^1.60.0' }, main: './extension.js' }));
+    fs.writeFileSync(path.join(folder, 'extension.js'), '');
+    // What marks a folder of the data folder as installed.
+    fs.writeFileSync(path.join(folder, store.INSTALL_FILE), JSON.stringify({ source: { type: 'git' } }));
+  };
+  // An installed plugin of another name that carries the built-in extension's name.
+  const copy = setUp();
+  write(path.join(store.kindDir(copy.dataDir, 'vscode'), 'look-alike'), 'look-alike');
+  await rejectsCode(copy.installer.installExtension({ plugin: 'look-alike' }), 'VSCODE_EXTENSION_INVALID');
+  // Under the built-in plugin's own name, on an install whose repository does not have it: installed and linked.
+  for (const how of ['installed', 'linked']) {
+    const dataDir = newDir('data');
+    const folder = how === 'installed' ? path.join(store.kindDir(dataDir, 'vscode'), PLUGIN) : newDir('mine');
+    write(folder, PLUGIN);
+    if (how === 'linked') store.writeLinks(dataDir, [{ name: PLUGIN, kind: 'vscode', path: folder }]);
+    const calls = [];
+    const installer = createVscodeExtensionInstaller({ dataDir, builtInDir: newDir('builtin'), execFileImpl: (...a) => calls.push(a), vscode: () => ({ cliContext: async () => ({ cli: shim, env: {}, user: null }) }) });
+    await rejectsCode(installer.installExtension({ plugin: PLUGIN }), 'VSCODE_EXTENSION_INVALID');
+    assert.equal(calls.length, 0, how);
+  }
+  // A link inside the repository's plugin folder is not a shipped plugin.
+  const builtInDir = newDir('builtin');
+  const elsewhere = newDir('elsewhere');
+  write(elsewhere, 'linked-in');
+  fs.mkdirSync(path.join(builtInDir, 'vscode'));
+  fs.symlinkSync(elsewhere, path.join(builtInDir, 'vscode', 'linked-in'));
+  const installer = createVscodeExtensionInstaller({ dataDir: newDir('data'), builtInDir, vscode: () => ({ cliContext: async () => ({ cli: null }) }) });
+  await rejectsCode(installer.status({ plugin: 'linked-in' }), 'VSCODE_EXTENSION_INVALID');
+});
+
+test('an installed 0.1.0 shows as having an update', async () => {
+  const s = setUp();
+  const builtInDir = newDir('old-builtin');
+  const old = path.join(builtInDir, 'vscode', PLUGIN);
+  fs.mkdirSync(old, { recursive: true });
+  fs.writeFileSync(path.join(old, 'manifest.json'), JSON.stringify({ name: PLUGIN, version: '0.1.0', kind: 'vscode', description: 'x' }));
+  fs.writeFileSync(path.join(old, 'package.json'), JSON.stringify({ name: PLUGIN, publisher: 't-agent', version: '0.1.0', engines: { vscode: '^1.60.0' } }));
+  const env = { PATH: process.env.PATH, FAKE_CODE_DIR: s.state };
+  const vscode = () => ({ cliContext: async () => ({ cli: shim, env, user: null }), webExtensionsDir: () => s.webDir });
+  await createVscodeExtensionInstaller({ dataDir: s.dataDir, builtInDir: builtInDir, vscode }).installExtension({ plugin: PLUGIN });
+  const state = await s.installer.status({ plugin: PLUGIN });
+  assert.deepEqual(state.targets.desktop, { installed: true, version: '0.1.0', up_to_date: false });
+  assert.deepEqual(state.targets.web, { installed: true, version: '0.1.0', up_to_date: false });
+});

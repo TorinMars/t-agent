@@ -1,6 +1,6 @@
 {
   "name": "t-agent-vscode",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "kind": "vscode",
-  "description": "T-Agent extension for VS Code, including Protocol Buffers (.proto) syntax highlighting for proto2, proto3 and editions. Declarative only: no code runs inside VS Code."
+  "description": "T-Agent extension for VS Code: Protocol Buffers (.proto) syntax highlighting, and Go to Definition for Java methods from the sources of the workspace. It runs code inside VS Code that only reads .java files."
 }

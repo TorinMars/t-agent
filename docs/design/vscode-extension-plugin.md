@@ -3,8 +3,8 @@
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
 A plugin of the T-Attention marketplace ([attention-cli-and-listener.md](attention-cli-and-listener.md), "Plugin marketplace") that carries a VS Code
-extension, and the step that puts it into VS Code on an engine. The built-in plugin is `t-agent-vscode` (`plugins/vscode/t-agent-vscode/`): Protocol
-Buffers (`.proto`) syntax highlighting for proto2, proto3 and editions, written from scratch as a TextMate grammar (`syntaxes/proto.tmLanguage.json`,
+extension, and the step that puts it into VS Code on an engine. The built-in plugin is `t-agent-vscode` (`plugins/vscode/t-agent-vscode/`): Java Go to
+Definition (below) and Protocol Buffers (`.proto`) syntax highlighting for proto2, proto3 and editions, written from scratch as a TextMate grammar (`syntaxes/proto.tmLanguage.json`,
 scope `source.proto`, standard scope names so every theme colours it) with a language configuration (comments, brackets, auto-closing pairs).
 The format for plugin authors is in `plugins/README.md` ("VS Code extension format").
 
@@ -14,7 +14,8 @@ Code: `lib/vsix.js` (the packer), `scripts/build-vsix.js` (its command line), `s
 
 ## The plugin and the marketplace
 
-- **Kind `vscode` in the marketplace** (`lib/plugin-store.js` `KINDS`, `kindFolder('vscode')` is `vscode`, not `vscodes`): a declarative VS Code extension. The plugin folder is the extension (`package.json`, grammars, ...) with T-Agent's `manifest.json` at its root (`{ name, version, kind: "vscode", description }`; the file is not packed into the extension). `checkPluginManifest` also reads the extension's `package.json` (`lib/vsix.js` `readPackage`: `name`, `publisher`, `version`, `engines.vscode`) and refuses an extension with code (`main`, `browser`), `extensionDependencies` or `dependencies` (`declarativeProblem`: 400 INVALID_PLUGIN). The preview carries `manifest.extension = { id, version, engine }` and the warning "A VS Code extension is only copied; no code runs when it is installed ...". Prepare, confirm, update, remove and link work as for the other kinds; nothing is loaded or run at install time (no reload, unlike a notifier). The official index lists the built-in `t-agent-vscode` (`plugins/vscode/t-agent-vscode/`, protobuf highlighting). The page shows the kind with the existing filter and card (`market-model.mjs` `KINDS`: "VS Code extensions", `KIND_LABELS`: "VS Code extension"); `t-attention plugins search --kind vscode`.
+- **Kind `vscode` in the marketplace** (`lib/plugin-store.js` `KINDS`, `kindFolder('vscode')` is `vscode`, not `vscodes`): a VS Code extension, declarative for everything that is downloaded or linked. The plugin folder is the extension (`package.json`, grammars, ...) with T-Agent's `manifest.json` at its root (`{ name, version, kind: "vscode", description }`; the file is not packed into the extension). `checkPluginManifest` also reads the extension's `package.json` (`lib/vsix.js` `readPackage`: `name`, `publisher`, `version`, `engines.vscode`) and refuses an extension with code (`main`, `browser`), `extensionDependencies` or `dependencies` (`declarativeProblem`: 400 INVALID_PLUGIN).
+- **Code is for built-in plugins only.** The installer (`resolvePlugin`) passes `allowCode` to `declarativeProblem` only for a real folder under the repository's own `plugins/vscode/` (not a link there). The decision is the folder the plugin comes from, never its name, extension id or a field of its manifest: an installed or linked plugin that calls itself `t-agent-vscode` and has `main` is refused. `allowCode` lets `main` through; `browser`, `extensionDependencies` and `dependencies` stay refused for every plugin. The `.vsix` takes `ExtensionKind` from `package.json` (else `workspace,ui`). The preview carries `manifest.extension = { id, version, engine }` and the warning "A VS Code extension is only copied; no code runs when it is installed ...". Prepare, confirm, update, remove and link work as for the other kinds; nothing is loaded or run at install time (no reload, unlike a notifier). The official index lists the built-in `t-agent-vscode` (`plugins/vscode/t-agent-vscode/`, protobuf highlighting). The page shows the kind with the existing filter and card (`market-model.mjs` `KINDS`: "VS Code extensions", `KIND_LABELS`: "VS Code extension"); `t-attention plugins search --kind vscode`.
 
 ## Installing into VS Code
 
@@ -32,6 +33,27 @@ takes identity, engine, categories, tags, description and the README, CHANGELOG 
 root `manifest.json`, `.install.json`, `.git`, `node_modules`, `*.vsix` and OS files are left out; links, other file types, more than 2000 files and more
 than 20 MiB are refused (`VsixError`: `VSIX_*`). `node scripts/build-vsix.js <folder> [--out <file or folder>]` prints the path it wrote. A built `.vsix`
 is never committed.
+
+## Java: Go to Definition
+
+`main` is `extension.js` (plain CommonJS, no dependencies, no build), activated by the language `java`. It only reads files: no network, no child processes, no writes, no telemetry. `extensionKind` is `workspace`, `untrustedWorkspaces` supported, virtual workspaces not. Setting `tagent.java.definition.enabled` (default on), command `tagent.java.rebuildIndex`. Only sources of the open workspace are read: nothing from Maven, Gradle or the JDK (the owner's choice). The text is English only (a `package.nls.zh-cn.json` would break the repository's rule on where Chinese may be). What resolves and what does not is listed in the extension's `README.md`.
+
+| File | Part |
+|---|---|
+| `java/lexer.js`, `java/parse.js` | a tolerant recursive descent parser; never throws, every loop moves forward, nesting is capped at 300 |
+| `java/locate.js` | the name under the cursor, and what is visible there (locals, pattern bindings, lambda parameters, enclosing classes) |
+| `java/resolve.js`, `java/lombok.js` | types, members, hierarchy, generics, overloads, chains, what Lombok generates |
+| `java/index.js`, `java/files.js` | simple name to paths; parsed files by modification time or editor version (600 files, 48 MiB of source) |
+| `extension.js` | the only file that uses `vscode` |
+
+- **Never everything.** The work folder can hold hundreds of thousands of `.java` files. The index holds paths only, from one `findFiles` (`node_modules` and `.git` excluded by the glob), then `isIndexed` in `java/index.js` drops `target`, `build`, `out` and `bin`, keeps `target/generated-sources` and `build/generated`, and treats those words below `src/<set>/java/` as package names. It is built on the first request that has to leave the current file, with a status bar item, and yields every 2000 paths. Files are parsed on demand, without method bodies (only the current file has its bodies parsed).
+- **Following changes.** A file system watcher adds and removes paths; a renamed folder or a changed set of workspace folders drops the index; a file that is gone is dropped when it is read. Changes the watcher misses need the rebuild command.
+- **Cancellation.** The request's token is checked before every file load; a cancelled request stops waiting for the index, which goes on for the next one.
+- **No guessing.** A receiver whose type is not in the workspace gives no result, and a method is never found by its name alone.
+- **Several copies.** Among files with the same qualified name, those sharing the most leading folders with the current file win; equally close ones are all listed for a type.
+- **Next to `redhat.java`.** VS Code asks all definition providers and waits for all of them. Go to Definition sorts the answers and drops equal ones by URI and both ends of the range (`ReferencesModel` in `src/vs/editor/contrib/gotoSymbol/browser/referencesModel.ts`, `_compareReferences` with `Range.compareRangesUsingStarts`), so the range here is exactly the name. The Cmd+hover link counts the answers before that (`goToDefinitionAtPosition.ts`, `results.length`), so it can say "Click to show 2 definitions" and show no preview. Different places (another copy of a class) are listed as two. Tried on 2026-12-22 in the official server-web build of VS Code with `redhat.java` 1.59.0, which stayed in its LightWeight mode on a two-file workspace: alone it returned the same range as this extension, with both on there was one result and F12 jumped straight there, and the Cmd+hover hint said "Click to show 2 definitions". Its Standard mode was not reached.
+- **Measured** (same day, same program, 50,002 small files): the first jump after activation, index included, 328 ms; later ones 2 to 4 ms. The first request of a window can be empty when it is asked before the extension has activated (activation is on opening a Java file).
+- **Tests:** `test/vscode-java-definition.test.js` (parser and resolver over invented sources, `test-support/java-definition.js`), `test/vscode-java-extension.test.js` (`extension.js` with a fake `vscode` module).
 
 ## The grammar and how it is tested
 

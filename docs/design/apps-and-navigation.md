@@ -224,6 +224,16 @@ And: **default `off`** (it downloads a program and opens a connection to a serve
 
 The owner's request (2026-12-22, T-Attention task 460); the design and the three answers are in [shared-clipboard.md](shared-clipboard.md): app `clipboard` (not core), no pinned place by code (`pinnable: true`), its settings on its own page `app:clipboard` (the switch of every device). Default off (it reads the clipboard), tcli group `clip`, test area `clipboard`, data on the server (shared history, a device-scope switch per computer).
 
+### Claude chat (the gate, answered)
+
+The owner's request (2026-12-23: a new kind of Claude session, on the Claude SDK, in our own shell); the design is in [claude-chat.md](claude-chat.md) and [claude-chat-page.md](claude-chat-page.md).
+
+1. **Core or app?** Neither a new one: it is a session kind inside the core destination Sessions (New session > Claude chat), so it has no registry entry and no switch of its own.
+2. **A pinned place?** None.
+3. **Where are its settings?** No app page. Its one setting is the limit of live chat processes, `sessions.claude-chat-limit` (default 8, 1 to 32, a choice of each computer): a part `claude-chat-limit` of Settings > Account and engines > Engines, next to "Claude Code" (the sessions settings page "New sessions" holds only shared settings), and in `tcli settings`. A linked device is changed through `/api/device-settings`.
+
+Platforms: the page on every client; engines with the capability `terminal:claude-chat` (the choice is greyed for one without it). Default on. No tcli group of its own (the `session` commands reach a chat). Test area `claude-chat`. Text in English and Chinese; its data is on the server (`claude_chat_max_live_v1` of the device, and the state of each chat, in `docs/design/server-state-keys.md`).
+
 ## Usage decides
 
 - An app's page shows use from `usage_time` (this week and 30 days; built in step 9). An app not opened in 30 days is marked "Not opened in 30 days" with a suggestion to turn it off; nothing is turned off by itself (prototype C, `apps-add`; built in step 11, "Built in step 11" below).

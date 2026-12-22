@@ -55,8 +55,8 @@ Rows are absolutely placed; only those within 600px of the view are in the DOM. 
 The block above the composer has a 2px left border in the `notice` colour and scrolls inside itself (at most 70% of the view), so the composer stays on screen. One request at a time, with "1 of 3".
 
 - Permission: the tool, a two-line summary, the reason, details on demand. Deny (with an optional message), Always allow (for this session or project; only with `suggestions`), Allow once.
-- Question: radio or checkbox rows with descriptions and an "Other" field per question; Submit sends `answers`. "Do not answer" denies.
-- Plan: the plan as Markdown in an area of at most half the view; Keep planning (with a message), Approve and accept edits, Approve.
+- Question: radio or checkbox options that flow side by side and wrap (short ones share a line; a description follows its label on the same line), with "Other" as one of them: its field opens only when it is chosen. Submit sends `answers`. "Do not answer" denies.
+- Plan: the plan as Markdown in an area of at most half the view; Keep planning (with a message; "Add message" is in the title row, so the three answers share one line on a phone), Approve and accept edits, Approve.
 
 ## Sending and queueing
 
@@ -84,3 +84,20 @@ Slash command completion, the effort setting, MCP server states, cost, rewinding
 ## Tests
 
 `test/claude-chat-state.test.js` (reducer, words, controller) and `scripts/test-h5-claude-chat-browser.cjs`, both with `test-support/claude-chat-fixtures.js`.
+The fixtures' stand-in engine lives only in the tests; the page has no stand-in of its own.
+
+## Checked against the real server
+
+`scripts/test-h5-claude-chat-e2e-browser.cjs` runs the real server with temporary data and agent homes, the scripted stand-in in the place of the Agent
+SDK (the preload of `scripts/claude-chat-real-check.js`, so the host, routes and event stream are the real ones) and the real page at 1440x900 and 390x844
+(touch). It asserts on what the server holds (snapshot, history, T-Attention, the record of what the stand-in got) as well as on the page:
+
+- New session > Claude chat makes a chat row; it is drawn "Claude chat", survives a reload, and the shared Recent list keeps its kind.
+- A message, the streamed answer, a tool line, a fold of three calls; permission (Allow once; Deny with a message), a question and a plan, with the answers
+  the stand-in receives.
+- The waiting marks of a chat (row, navigation badge, T-Attention) are those of a terminal; a T-Attention task goes waiting_user and review.
+- Queued messages, taking one back, Stop; the page closed and opened again during a turn (nothing twice, nothing missing); 260 messages paged in by scrolling up.
+- The model and mode chips; a mode the server refuses; rename and delete; `tcli session send` and a scheduled prompt reach the chat.
+
+The reply of the desktop window has its own case in `test/claude-chat-routes.test.js`. Not covered by any test: a real Claude (only
+`claude-chat-real-check.js --real`, run by hand), a real phone, images, voice and translation in a chat, and a chat of a linked engine in the page.

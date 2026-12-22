@@ -19,6 +19,7 @@ export const PART_INFO = {
   'agent-skills-wanted': { title: 'Skills on every device', hint: 'Turned-on skills are installed on every linked device; turned-off ones are removed.', keywords: ['skill', 'Claude', 'tcli', 't-attention', 'browser', 'install'] },
   'agent-skills': { title: 'Agent skills', keywords: ['skill', 'Claude', 'tcli', 't-attention'] },
   'claude-code': { title: 'Claude Code', hint: 'T-Agent can keep its own copy of Claude Code, so every session starts the version it was checked with.', keywords: ['Claude', 'Claude Code', 'update'] },
+  'claude-chat-limit': { title: 'Claude chat', hint: 'How many Claude chat sessions may keep a Claude process running at once (each takes several hundred MB). Idle ones end first.', keywords: ['Claude', 'Claude chat', 'process', 'limit', 'memory'] },
   'browser-ext': { title: 'Browser extension', keywords: ['Chrome', 'tcli browser', 'extension', 'pair', 'pairing', 'this device'] },
   'agent-config': { title: 'Defaults for new sessions', hint: 'What a new Claude session starts with. A session you resume keeps what it had. \u201cClaude Code\u2019s default\u201d passes nothing, so Claude Code decides.', keywords: ['model', 'Opus', 'Sonnet', 'Haiku', 'Claude Code', 'thinking effort', 'approval level', 'permission mode', 'plan mode', 'new session'] },
   'browser-app': { title: 'T-Agent Browser', keywords: ['browser app', 'Electron', 'pair', 'pairing', 'code', 'this computer', 'tcli browser'] },

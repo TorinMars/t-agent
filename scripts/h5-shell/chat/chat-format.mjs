@@ -103,7 +103,7 @@ export const MODES = [
 ];
 export const modeLabel = mode => { const hit = MODES.find(([id]) => id === mode); return hit ? hit[1] : mode === 'dontAsk' ? 'Never ask' : String(mode || 'Default'); };
 // Skip permissions is offered only when the session says it is allowed (or is in it already).
-export const allowsBypass = info => Boolean(info && (info.allow_bypass === true || info.permission_mode === 'bypassPermissions' || (Array.isArray(info.permission_modes) && info.permission_modes.includes('bypassPermissions'))));
+export const allowsBypass = info => Boolean(info && info.allow_bypass === true);
 export const modesOf = info => MODES.filter(([id]) => id !== 'bypassPermissions' || allowsBypass(info));
 // "claude-sonnet-5-6-20260101" -> "Sonnet 5.6", when the list of models does not name it.
 export function modelLabel(info) {

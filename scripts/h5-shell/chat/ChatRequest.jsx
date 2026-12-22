@@ -57,10 +57,22 @@ function Permission({ request, count, respond, cwd }) {
   );
 }
 
+// One choice of a question: a radio button or a checkbox with its text on one line.
+function Option({ multi, on, other = false, onChange, children }) {
+  const Control = multi ? Checkbox : Radio;
+  return (
+    <Box component="label" className={other ? 'h5-chat-option h5-chat-option-other' : 'h5-chat-option'} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.25, cursor: 'pointer', minHeight: 24, maxWidth: '100%', [TOUCH]: { minHeight: 44 } }}>
+      <Control size="small" checked={on} onChange={onChange} sx={{ p: 0.25, [TOUCH]: { p: 0.75 } }} />
+      <Box component="span" sx={{ typography: 'chat', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{children}</Box>
+    </Box>
+  );
+}
+
 function Question({ request, count, respond }) {
   const questions = Array.isArray(request.input && request.input.questions) ? request.input.questions : [];
   const [picked, setPicked] = useState({});
   const [other, setOther] = useState({});
+  const [typing, setTyping] = useState({}); // the questions whose "Other" is chosen: its field is shown
   const answerOf = q => {
     const chosen = picked[q.question] || [];
     const text = (other[q.question] || '').trim();
@@ -71,7 +83,13 @@ function Question({ request, count, respond }) {
   const choose = (q, label) => {
     const chosen = picked[q.question] || [];
     setPicked({ ...picked, [q.question]: q.multiSelect ? (chosen.includes(label) ? chosen.filter(x => x !== label) : [...chosen, label]) : [label] });
-    if (!q.multiSelect) setOther({ ...other, [q.question]: '' });
+    if (!q.multiSelect) { setOther({ ...other, [q.question]: '' }); setTyping({ ...typing, [q.question]: false }); }
+  };
+  const chooseOther = q => {
+    const on = !(q.multiSelect && typing[q.question]);
+    setTyping({ ...typing, [q.question]: on });
+    if (!on) setOther({ ...other, [q.question]: '' });
+    else if (!q.multiSelect) setPicked({ ...picked, [q.question]: [] });
   };
   return (
     <>
@@ -79,20 +97,20 @@ function Question({ request, count, respond }) {
       {questions.map(q => (
         <Box key={q.question} role={q.multiSelect ? 'group' : 'radiogroup'} aria-label={q.question} sx={{ mt: 0.5 }}>
           <Box translate="no" sx={{ typography: 'chat' }}>{q.question}</Box>
-          {(q.options || []).map(option => {
-            const on = (picked[q.question] || []).includes(option.label);
-            const Control = q.multiSelect ? Checkbox : Radio;
-            return (
-              <Box component="label" key={option.label} className="h5-chat-option" sx={{ display: 'flex', alignItems: 'flex-start', gap: 0.5, cursor: 'pointer', minHeight: 24, [TOUCH]: { minHeight: 44, alignItems: 'center' } }}>
-                <Control size="small" checked={on} onChange={() => choose(q, option.label)} sx={{ p: 0.25, [TOUCH]: { p: 1 } }} />
-                <Box component="span" translate="no" sx={{ typography: 'chat', py: '2px', minWidth: 0, overflowWrap: 'anywhere' }}>
-                  {option.label}{option.description ? <Box component="span" sx={{ color: 'text.secondary' }}>{` · ${option.description}`}</Box> : null}
-                </Box>
-              </Box>
-            );
-          })}
-          <OutlinedInput className="h5-chat-other" fullWidth size="small" value={other[q.question] || ''} placeholder={t('Other')} inputProps={{ 'aria-label': t('Other') }} sx={{ mt: 0.25, maxWidth: 480, ...INPUT }}
-            onChange={event => { setOther({ ...other, [q.question]: event.target.value }); if (!q.multiSelect && event.target.value) setPicked({ ...picked, [q.question]: [] }); }} />
+          {/* The options flow side by side and wrap: short ones share a line. */}
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', columnGap: 1.5 }}>
+            {(q.options || []).map(option => (
+              <Option key={option.label} multi={q.multiSelect} on={(picked[q.question] || []).includes(option.label)} onChange={() => choose(q, option.label)}>
+                <span translate="no">{option.label}</span>
+                {option.description ? <Box component="span" translate="no" sx={{ color: 'text.secondary' }}>{` · ${option.description}`}</Box> : null}
+              </Option>
+            ))}
+            <Option multi={q.multiSelect} other on={Boolean(typing[q.question])} onChange={() => chooseOther(q)}>{t('Other')}</Option>
+          </Box>
+          {typing[q.question] ? (
+            <OutlinedInput className="h5-chat-other" fullWidth size="small" autoFocus value={other[q.question] || ''} placeholder={t('Other')} inputProps={{ 'aria-label': t('Other') }} sx={{ mt: 0.25, maxWidth: 480, ...INPUT }}
+              onChange={event => setOther({ ...other, [q.question]: event.target.value })} />
+          ) : null}
         </Box>
       ))}
       <Actions>
@@ -107,13 +125,13 @@ function Plan({ request, count, respond, viewHeight }) {
   const [message, setMessage] = useState(null);
   return (
     <>
-      <Title text={t('Plan for review')} count={count} />
+      <Title text={t('Plan for review')} count={count}
+        action={message === null ? <Button size="small" className="h5-chat-deny-message" color="inherit" onClick={() => setMessage('')} sx={{ ...BUTTON, color: 'text.secondary', fontWeight: 400 }}>{t('Add message')}</Button> : null} />
       <Box className="h5-chat-plan" sx={{ maxHeight: Math.max(96, Math.round(viewHeight / 2)), overflow: 'auto', overscrollBehavior: 'contain', mt: 0.5, pr: 0.5 }}>
         <Markdown text={String((request.input && request.input.plan) || '')} />
       </Box>
       {message !== null ? <MessageField value={message} onChange={setMessage} label={t('What should change? (optional)')} /> : null}
       <Actions>
-        {message === null ? <Button size="small" className="h5-chat-deny-message" color="inherit" onClick={() => setMessage('')} sx={{ ...BUTTON, color: 'text.secondary', mr: 'auto' }}>{t('Add message')}</Button> : null}
         <Button size="small" className="h5-chat-deny" onClick={() => respond({ decision: 'deny', remember: 'no', ...(message ? { message } : {}) })} sx={BUTTON}>{t('Keep planning')}</Button>
         <Button size="small" className="h5-chat-approve-edits" onClick={() => respond({ decision: 'allow', remember: 'no', mode_after: 'acceptEdits' })} sx={BUTTON}>{t('Approve and accept edits')}</Button>
         <Button size="small" className="h5-chat-approve" variant="contained" onClick={() => respond({ decision: 'allow', remember: 'no', mode_after: 'default' })} sx={BUTTON}>{t('Approve')}</Button>

@@ -60,7 +60,8 @@ The saved defaults of new Claude terminals (Settings, "Claude") apply to a new c
 
 The SDK would otherwise choose a mode of its own, so `permissionMode` is always given. An existing conversation opened as a chat gets no default model;
 on Official it gets the model its transcript names, as a terminal resume does. Switching to `bypassPermissions` while it runs is only possible when the
-process was allowed to at its start (409 `CHAT_MODE_NOT_ALLOWED`).
+process was allowed to at its start (409 `CHAT_MODE_NOT_ALLOWED`). `info.allow_bypass` (in the snapshot, the `info` events and the answer of
+`/settings`) says whether it may be chosen now, by the same rule; the page offers the mode only when it is true.
 
 ### State
 
@@ -74,7 +75,7 @@ the child it spawns itself.
 
 The first message starts a process. It is closed after 15 minutes without a turn, an open request, background tasks or queued messages (the row and the
 log stay; the next message resumes). At most `claude_chat_max_live_v1` processes run (default 8, 1 to 32, `tcli settings`
-`sessions.claude-chat-limit`; there is no control on the page yet): a further start ends the idle one used longest ago, and answers 429 `CHAT_LIMIT`
+`sessions.claude-chat-limit`, or Settings > Account and engines > Engines > Claude chat, also for a linked device): a further start ends the idle one used longest ago, and answers 429 `CHAT_LIMIT`
 when none is idle. A process that ends by itself leaves the state `stopped`, cancels the open requests, and the next message resumes. The server's
 shutdown closes all.
 
@@ -165,6 +166,9 @@ the server process, not the session's.
   task `claude:<session id>` to `waiting_user` with the reason "Claude needs your permission to use <Tool>", on the main engine when tasks live there,
   and takes it back (`working`, or `review` when cancelled). It only changes a task that exists, and only takes back a waiting one, so it is harmless
   when the hook reports the same.
+- **Where the listener comes from.** A chat process gets what a terminal session gets: the environment (hook token and address, `TA_ATTENTION_URL` /
+  `TA_ATTENTION_TOKEN` / `TA_ATTENTION_HOOK`), and, because the SDK is not told which settings to load, the user settings of the session's Claude home,
+  which is where "Install on this machine" writes the listener hooks. An install without the listener has no T-Attention task for either kind.
 - **Presence.** `POST …/presence` feeds the same presence as the terminal WebSocket (`lib/terminal-presence.js`), so notifiers stay quiet while a page
   shows the chat.
 
@@ -192,10 +196,15 @@ error code and detail, and the server's last `[claude-chat]` line) or `NOT SEEN`
 started, the other steps print `SKIPPED` and the script ends at once. `--verbose` adds the kinds of the events of each step, without content;
 the exit code is 0 without a FAIL.
 
+The listener of step 2: a temporary Claude home (`--fake` without `--claude-home`) gets it installed as "Install on this machine" does. A home that
+was given is never written to: one without the listener hooks gets them for that run only, in the settings given at the start, and step 2 says which.
+
+`--page` also drives the page itself (see "The page mode" below).
+
 | Step | What it proves |
 | --- | --- |
 | 1 session | the start options are accepted; `init` info, streamed deltas, a tool call and its result, a success; the states none, starting, running, idle; whether state events come |
-| 2 hooks | the activity hooks reach the server, the state goes running then done, the Claude listener makes `claude:<session id>` (NOT SEEN without the listener) |
+| 2 hooks | the activity hooks reach the server, the state goes running then done, the Claude listener makes `claude:<session id>`, at review after the turn |
 | 3 allow | a permission request with suggestions, the task waits, whether `Notification` also fires, allowing runs the tool |
 | 4 deny | a refusal with a message reaches Claude and nothing is written |
 | 5 question | `AskUserQuestion` arrives as a request and the answer is used |
@@ -207,9 +216,17 @@ the exit code is 0 without a FAIL.
 | 11 rename | the name is in the transcript as the SDK lists it, and stays after a turn |
 | 12 close | closing leaves no `claude` process |
 
+### The page mode
+
+`node scripts/claude-chat-real-check.js --page --shots <dir> (--real --claude-home <path> | --fake)` (`scripts/claude-chat-real-check-page.js`) opens
+the real page of the check's server in headless Chromium at 1440x900, creates a Claude chat through New session, sends a message that reads `note.txt`,
+then one that needs a file write and answers the request with "Allow once"; it does the same again in a second session at 390x844 (touch). Its steps are
+`page-answer`, `page-request`, `page-phone-answer` and `page-phone-request`, run instead of the steps above, and it saves `page-answer.png`,
+`page-request.png`, `page-done.png` and the same three as `page-phone-*.png` into the folder of `--shots`. The work folder is the temporary one. Without
+Playwright or its Chromium it says so and exits 4.
+
 ## Left out in phase 1
 
 - Switching a session between terminal and chat.
 - Restore of idle processes after a restart.
-- A page control for the process limit.
 - Links that Claude opens and clipboard writes reach this computer, not the page.

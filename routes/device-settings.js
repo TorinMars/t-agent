@@ -38,6 +38,9 @@ const ALLOWLIST = Object.freeze([
   { method: 'GET', path: /^\/claude-code$/, body: null },
   { method: 'POST', path: /^\/claude-code\/install$/, body: [] },
   { method: 'PUT', path: /^\/claude-code$/, body: ['source', 'auto_update'] },
+  // How many Claude chat processes that device keeps (routes/claude-chat-settings.js).
+  { method: 'GET', path: /^\/claude-chat-settings$/, body: null },
+  { method: 'PUT', path: /^\/claude-chat-settings$/, body: ['max_live'] },
   { method: 'GET', path: /^\/attention\/widget\/settings$/, body: null },
   // The window switch and its preferences only: its language is a shared setting (settings sync), changed on this device's page.
   { method: 'PUT', path: /^\/attention\/widget\/settings$/, body: ['enabled', 'hotkeys', 'dim_when_idle', 'show_activity'], timeoutMs: 20_000 },
@@ -96,6 +99,7 @@ function createEngineDeviceSettingsRouter(options = {}) {
     engineExecPage = () => require('./engine-exec').createEngineExecPageRouter(),
     agentSkills = () => require('./agent-skills').createAgentSkillsRouter({ requireAuth: pass, clientOrigin: pass }),
     claudeCode = () => require('./claude-code').createClaudeCodeRouter({ requireAuth: pass, clientOrigin: pass }),
+    claudeChat = () => require('./claude-chat-settings').createClaudeChatSettingsRouter({ requireAuth: pass, clientOrigin: pass }),
     widget = () => widgetRouter,
     deviceTier = () => require('./device-tier').createDeviceTierRouter(),
     environment = () => require('./environment').createEnvironmentToolsRouter(),
@@ -131,6 +135,7 @@ function createEngineDeviceSettingsRouter(options = {}) {
   router.use('/engine-exec', engineExecPage());
   router.use('/agent-skills', agentSkills());
   router.use('/claude-code', claudeCode());
+  router.use('/claude-chat-settings', claudeChat());
   router.use('/device-tier', deviceTier());
   router.use('/environment', environment());
   router.use('/sign-in-handover', signIn());

@@ -27,7 +27,14 @@ function createFakePerson() {
     const { TA_HOOK_URL: url, TA_HOOK_TOKEN: token } = query.options.env;
     if (url) await fetch(`${url}&event=${event}${kind}`, { method: 'POST', headers: { 'X-TA-Token': token } }).catch(() => {});
   }
+  // Claude Code runs the listener only when its settings name it: the user settings of the session's home, or the settings given at the start.
+  function hasListener(query) {
+    let text = JSON.stringify(query.options.settings || {});
+    try { text += fs.readFileSync(path.join(query.options.env.CLAUDE_CONFIG_DIR, 'settings.json'), 'utf8'); } catch { /* no user settings */ }
+    return text.includes('listeners/claude-hook.path');
+  }
   function listener(query, payload) {
+    if (!hasListener(query)) return Promise.resolve();
     return new Promise(resolve => {
       const child = spawn(process.execPath, [LISTENER], { env: { ...query.options.env, TA_ATTENTION_ENTRY: '2' }, stdio: ['pipe', 'ignore', 'ignore'] });
       child.on('error', resolve);
@@ -61,6 +68,7 @@ function createFakePerson() {
       await listener(query, { hook_event_name: 'Notification', notification_type: 'permission_prompt', message: `Claude needs your permission to use ${name}` });
     }
     const result = await answer;
+    (query.answers ||= []).push({ tool: name, input, result });
     await hook(query, 'start');
     await listener(query, { hook_event_name: 'PostToolUse', tool_name: name, tool_input: input });
     return result;
@@ -86,6 +94,14 @@ function createFakePerson() {
       tool(query, 'Write', { file_path: file, content: 'ok' }, 'File created');
       return say(query, 'Created.');
     }
+    if (/^Ask two questions/.test(text)) {
+      const input = { questions: [
+        { question: 'Which package manager should the script use?', header: 'Manager', options: [{ label: 'npm', description: 'the lock file is here' }, { label: 'pnpm' }, { label: 'yarn' }], multiSelect: false },
+        { question: 'Which checks should run?', header: 'Checks', options: [{ label: 'Unit tests' }, { label: 'Lint' }, { label: 'Browser tests', description: 'slower' }], multiSelect: true },
+      ] };
+      const result = await ask(query, 'AskUserQuestion', input);
+      return say(query, Object.values(result.updatedInput?.answers || {}).join('; ') || 'nothing');
+    }
     if (/AskUserQuestion/.test(text)) {
       const input = { questions: [{ question: 'Red or blue?', header: 'Colour', options: [{ label: 'Red' }, { label: 'Blue' }], multiSelect: false }] };
       const result = await ask(query, 'AskUserQuestion', input);
@@ -107,6 +123,10 @@ function createFakePerson() {
       const limit = /^Write/.test(text) ? 100 : 8;
       for (let i = 0; i < limit && !me.interrupted && !query.closed; i += 1) await sleep(100);
       return say(query, me.interrupted ? 'Stopped.' : 'done');
+    }
+    if (/^Check three/.test(text)) {
+      for (const name of ['one.txt', 'two.txt', 'three.txt']) tool(query, 'Read', { file_path: path.join(query.options.cwd, name) }, 'ok');
+      return say(query, 'Checked.');
     }
     if (/note\.txt/.test(text)) {
       const file = path.join(query.options.cwd, 'note.txt');

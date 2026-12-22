@@ -5415,6 +5415,9 @@ I18n.add({
   // Claude chat sessions (scripts/h5-shell/chat/, ChatChips.jsx, h5.js showChat; docs/design/claude-chat-page.md).
   "Claude terminal": "Claude 终端",
   "Claude chat": "Claude 对话",
+  "How many Claude chat sessions may keep a Claude process running at once (each takes several hundred MB). Idle ones end first.": "最多可同时保留多少个 Claude 对话进程（每个占用几百 MB）。空闲的会先结束。",
+  "Processes at once": "同时运行的进程数",
+  "Update that device to change this here.": "请先更新那台设备，才能在这里修改。",
   "New Claude terminal": "新建 Claude 终端",
   "New Claude chat": "新建 Claude 对话",
   "Message Claude": "给 Claude 发消息",

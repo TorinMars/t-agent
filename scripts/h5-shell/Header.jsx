@@ -168,7 +168,8 @@ export function Header({ ui }) {
               {state.hasTarget ? <StateDot ui={ui} /> : null}
               {device}
               <BackendBadge backend={state.backend} onClick={state.backendSwitch ? () => ui.actions.openBackendSwitch() : undefined} />
-              <Typography id="h5-session-name" className="h5-session-name" variant="caption" component="span" color="text.secondary" noWrap translate="no" sx={{ flex: '0 1 auto', minWidth: 0 }}>{state.sessionName || ' '}</Typography>
+              {/* The name gives way first, so a narrow header cuts the state word only when nothing else is left to cut. */}
+              <Typography id="h5-session-name" className="h5-session-name" variant="caption" component="span" color="text.secondary" noWrap translate="no" sx={{ flex: '0 100 auto', minWidth: 0 }}>{state.sessionName || ' '}</Typography>
               {state.hasTarget ? <StateWord ui={ui} /> : null}
             </Box>
           </ButtonBase>
@@ -303,7 +304,7 @@ function StateWord({ ui }) {
   const kind = useShownKind(ui);
   if (state !== 'running' && state !== 'waiting') return null;
   return (
-    <Typography className="h5-header-state" variant="caption" component="span" noWrap color={state === 'waiting' ? 'warning.main' : 'text.secondary'} sx={{ flex: '0 0 auto' }}>
+    <Typography className="h5-header-state" variant="caption" component="span" noWrap color={state === 'waiting' ? 'warning.main' : 'text.secondary'} sx={{ flex: '0 1 auto', minWidth: 0 }}>
       {`· ${t(stateWord(STATE_WORDS, state, kind))}`}
     </Typography>
   );

@@ -220,7 +220,7 @@ async function testLinkedPhone(browser) {
   await toggleGroup(page, 'info', press);
   await page.waitForFunction(() => document.getElementById('h5-workdir') && document.querySelectorAll('#h5-shown-devices .h5-shown-device').length === 1);
   assert.deepEqual(await labelsOf(page, 'info'), INFO); // "Show in task list" is a shared setting drawn in the device tab: its pill says so
-  assert.deepEqual(await page.locator('#h5-set-engines .h5-setting-subheading').allTextContents(), ['Show in task list', 'Link a device', 'Working directory', 'Claude Code'], 'headings keep their text');
+  assert.deepEqual(await page.locator('#h5-set-engines .h5-setting-subheading').allTextContents(), ['Show in task list', 'Link a device', 'Working directory', 'Claude Code', 'Claude chat'], 'headings keep their text');
   assert.deepEqual(await page.locator('#h5-shown-devices .h5-engine-visible-input').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label'))), ['Show Home Mac in task list'], 'only this device\'s own switch');
   assert.equal(await page.locator('#h5-set-translation').isVisible(), false, 'Translation is a group of Shared');
   await toggleGroup(page, 'info', press);
@@ -275,7 +275,7 @@ async function testLinkedPhone(browser) {
   await toggleGroup(page, 'connection', press);
   await page.waitForFunction(() => document.querySelector('.h5-link-row') && document.getElementById('h5-peer-fs-enabled'));
   const own = await page.evaluate(() => [...document.getElementById('h5-set-engines').children].filter(el => !el.hidden && el.tagName !== 'HEADER' && el.getBoundingClientRect().height > 0).map(el => el.id).filter(id => id));
-  assert.deepEqual(own, ['h5-sec-device-info', 'h5-sec-task-list-devices', 'h5-sec-engine-name', 'h5-sec-link', 'h5-sec-peer-fs', 'h5-sec-workdir', 'h5-sec-claude-code'], 'Environment and Advanced are pages of their own now');
+  assert.deepEqual(own, ['h5-sec-device-info', 'h5-sec-task-list-devices', 'h5-sec-engine-name', 'h5-sec-link', 'h5-sec-peer-fs', 'h5-sec-workdir', 'h5-sec-claude-code', 'h5-sec-claude-chat-limit'], 'Environment and Advanced are pages of their own now');
   assert.deepEqual(await labelsOf(page, 'connection'), INFO, 'the one pill of Engines in this tab: Show in task list');
   assert.equal(await page.locator('#h5-engine-list .h5-engine-visible').count(), 0, 'the "Show in task list" switches are in Info');
   await assertFits(page, '390 Connection');
@@ -357,7 +357,7 @@ async function testHidden(browser, sync) {
   // The Connection parts in their order.
   await openSettingsGroup(page, 'connection');
   const parts = await page.evaluate(() => [...document.getElementById('h5-set-engines').children].filter(el => !el.hidden && el.tagName !== 'HEADER' && el.getBoundingClientRect().height > 0).map(el => el.id).filter(id => id));
-  assert.deepEqual(parts, ['h5-sec-device-info', 'h5-sec-task-list-devices', 'h5-sec-engine-name', 'h5-sec-link', 'h5-sec-peer-fs', 'h5-sec-workdir', 'h5-sec-claude-code']);
+  assert.deepEqual(parts, ['h5-sec-device-info', 'h5-sec-task-list-devices', 'h5-sec-engine-name', 'h5-sec-link', 'h5-sec-peer-fs', 'h5-sec-workdir', 'h5-sec-claude-code', 'h5-sec-claude-chat-limit']);
   // A save says Saved and nothing about copying.
   await openSettingsGroup(page, 'translation');
   await page.locator('#h5-tr-model').fill('edited-again');

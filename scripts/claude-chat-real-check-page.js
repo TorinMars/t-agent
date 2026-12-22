@@ -51,8 +51,6 @@ function createPageSteps(check, { chromium }) {
     }, 'the task list');
     // New session of a task row: its "+" with a mouse; on a touch screen "New session" in its "⋯" menu (the row has no "+").
     if (phone) {
-      await page.screenshot({ path: path.join(check.shots, 'debug.png') });
-      console.error(JSON.stringify(await page.evaluate(() => [...document.querySelectorAll('.h5-task-more')].map(n => { const r = n.getBoundingClientRect(); return [r.x, r.y, r.width, getComputedStyle(n).visibility]; }))));
       await press(row.locator('.h5-task-more'));
       await press(page.locator('#h5-session-menu-actions [role="menuitem"]', { hasText: 'New session' }));
     } else await press(row.locator('.h5-task-add'));

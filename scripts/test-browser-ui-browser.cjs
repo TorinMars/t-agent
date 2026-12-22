@@ -31,6 +31,8 @@ function fakeBrowser({ bookmarks, lang, windowButtons = false }) {
   ];
   const rec = (name, result) => (...args) => { calls.push([name, ...args]); return Promise.resolve(typeof result === 'function' ? result(...args) : result); };
   let zoom = 125;
+  let storePage = null;
+  window.setStorePage = value => { storePage = value; };
   const api = {
     tabs: {
       create: rec('create', {}), close: rec('close', true), activate: rec('activate', true), navigate: rec('navigate', null), back: rec('back', true),
@@ -53,6 +55,8 @@ function fakeBrowser({ bookmarks, lang, windowButtons = false }) {
     extensions: {
       actions: () => Promise.resolve([{ id: 'abcdefgh', title: 'Test extension', icon: null, badge: '7', badgeColor: '#d32f2f' }]),
       actionClick: rec('actionClick', true), on: on('extensions'),
+      // The Chrome Web Store button: only a store page has one.
+      storePage: () => Promise.resolve(storePage), storeInstall: rec('storeInstall', { ok: true }),
     },
   };
   // Item 1.5: the bookmarks group. `bookmarks` fills the bar; the star keeps a set of bookmarked addresses.
@@ -296,6 +300,21 @@ const clear = page => page.evaluate(() => { window.__calls.length = 0; });
     assert.equal(click[1], 'abcdefgh');
     assert.ok(click[2].width > 0 && click[2].x > 600, 'the button is at the right of the toolbar');
     await emit(page, 'extensions', 'actions', {});
+
+    // The button of a Chrome Web Store page, in the states the main process reports.
+    assert.equal(await page.$('#storeInstall'), null);
+    await page.evaluate(() => window.setStorePage({ state: 'add' }));
+    await emit(page, 'extensions', 'changed', {});
+    await page.waitForSelector('#storeInstall');
+    assert.equal(await page.textContent('#storeInstall'), 'Add to browser');
+    await page.click('#storeInstall');
+    assert.equal((await called(page, 'storeInstall')).length, 1);
+    await page.evaluate(() => window.setStorePage({ state: 'added' }));
+    await emit(page, 'extensions', 'changed', {});
+    await page.waitForSelector('#storeInstall[data-state="added"][disabled]');
+    await page.evaluate(() => window.setStorePage(null));
+    await emit(page, 'extensions', 'changed', {});
+    await page.waitForSelector('#storeInstall', { state: 'detached' });
 
     // The layout: the UI is 80px tall and nothing scrolls sideways.
     const layout = await page.evaluate(() => ({ strip: document.getElementById('strip').getBoundingClientRect().height, toolbar: document.getElementById('toolbar').getBoundingClientRect().height, wide: document.documentElement.scrollWidth > innerWidth }));

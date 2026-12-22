@@ -591,7 +591,8 @@ test('the IPC surface of item 1.5: both preloads repeat the channels, and the in
     const names = /const DATA_EVENT_NAMES = \[([^\]]*)\]/.exec(source)[1].split(',').map(part => part.trim().replace(/'/g, ''));
     assert.deepEqual(names.sort(), Object.values(DATA_EVENTS).sort());
   }
-  assert.ok(!/\btabs\b|extensions:|page:/.test(internal.replace(/\/\/.*$/gm, '')), 'the internal pages get no tabs, extensions or page tools');
+  assert.ok(!/\btabs\b|page:|extensions:action|extensions:store/.test(internal.replace(/\/\/.*$/gm, '')), 'the internal pages get no tabs, toolbar requests or page tools');
+  assert.ok(internal.includes("window.location.hostname !== 'extensions' ? undefined"), 'only the Extensions page gets the extension group');
   assert.ok(/window\.location\.protocol === 'tagent-browser:' && window === window\.top/.test(internal), 'silent on every other address');
   assert.equal((internal.match(/exposeInMainWorld/g) || []).length, 1);
   // the main process checks the sender of every request itself

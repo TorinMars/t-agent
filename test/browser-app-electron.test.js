@@ -98,7 +98,7 @@ test('T-Agent Browser skeleton: tabs, navigation, window.open policy, process mo
     await t.test('the UI window exposes only its own groups of window.tagentBrowser, with no Node', async () => {
       assert.deepEqual((await ui.evaluate(() => Object.keys(window.tagentBrowser))).sort(), ['bookmarks', 'chrome', 'data', 'downloads', 'extensions', 'gate', 'history', 'importChrome', 'page', 'tabs']);
       assert.deepEqual(await ui.evaluate(() => Object.keys(window.tagentBrowser.extensions).sort()),
-        ['actionClick', 'actions', 'installFile', 'loadUnpacked', 'on', 'openManager', 'remove', 'setEnabled', 'setSupport', 'state']);
+        ['actionClick', 'actions', 'checkUpdates', 'installFile', 'loadUnpacked', 'on', 'openManager', 'openStore', 'remove', 'reviewUpdate', 'setEnabled', 'setSupport', 'state', 'storeInstall', 'storePage']);
       assert.deepEqual(await ui.evaluate(() => Object.keys(window.tagentBrowser.page).sort()), ['find', 'on', 'resetZoom', 'stopFind', 'zoom']);
       assert.deepEqual(await ui.evaluate(() => Object.keys(window.tagentBrowser.tabs).sort()),
         ['activate', 'back', 'close', 'create', 'detach', 'forward', 'list', 'move', 'moveToWindow', 'navigate', 'on', 'reload', 'reopenClosed', 'stop', 'windows']);
@@ -685,15 +685,15 @@ test('Extension support (item E.1): off by default, and it loads nothing while o
     assert.match((await ui.evaluate(() => window.tagentBrowser.extensions.installFile())).error, /Extension support is off/);
     assert.equal(fs.existsSync(path.join(userData, 'Default', 'Extensions')), false, 'nothing was installed');
     assert.equal(reports.length, 0);
-    // The Window menu has the Extensions entry; it opens the page, which is a window of its own, not a tab.
+    // The Window menu has the Extensions entry; it opens the browser's own page in a tab.
     assert.equal(await app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById('extensions').label), 'Extensions');
     await app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById('extensions').click());
-    const manager = await until(() => app.evaluate(({ webContents }) => webContents.getAllWebContents().filter(c => c.getURL().endsWith('ui-spike/extensions.html')).map(c => c.id)), ids => ids.length === 1, 'the Extensions page');
+    const manager = await until(() => app.evaluate(({ webContents }) => webContents.getAllWebContents().filter(c => c.getURL() === 'tagent-browser://extensions/').map(c => c.id)), ids => ids.length === 1, 'the Extensions page');
     const inManager = code => app.evaluate(({ webContents }, [id, source]) => webContents.fromId(id).executeJavaScript(source), [manager[0], code]);
-    assert.equal(await until(() => inManager("document.getElementById('supportMeta').textContent"), text => text.length > 0, 'the page to show the state'), 'Off. Extensions do not run.');
-    assert.equal(await inManager("document.getElementById('bar').style.display"), 'none');
-    assert.equal(await inManager('[typeof require, typeof process, typeof ipcRenderer].join(",")'), 'undefined,undefined,undefined');
-    // A web page cannot reach the extension surface, and an extension address is not a tab address.
+    assert.equal(await until(() => inManager("document.getElementById('supportMeta')?.textContent || ''"), text => text.length > 0, 'the page to show the state'), 'Off. Extensions do not run.');
+    assert.equal(await inManager("document.getElementById('installFile')"), null);
+    assert.equal(await inManager('[typeof require, typeof process, typeof ipcRenderer, typeof tagentBrowser.tabs, typeof tagentBrowser.extensions.storeInstall].join(",")'), 'undefined,undefined,undefined,undefined,undefined');
+    // A web page cannot reach the extension surface.
     const page = await app.evaluate(({ webContents }, wanted) => webContents.getAllWebContents().find(c => c.getURL() === wanted).executeJavaScript('typeof tagentBrowser'), `${base}/a.html`);
     assert.equal(page, 'undefined');
     // Turning the setting on is written to the file and applies at the next start.

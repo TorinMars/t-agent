@@ -139,6 +139,11 @@ contextBridge.exposeInMainWorld('tagentBrowser', Object.freeze({
       x: Number(anchor && anchor.x) || 0, y: Number(anchor && anchor.y) || 0, width: Number(anchor && anchor.width) || 0, height: Number(anchor && anchor.height) || 0,
     }),
     openManager: () => ipcRenderer.invoke('extensions:open-manager'),
+    openStore: () => ipcRenderer.invoke('extensions:open-store'),
+    checkUpdates: () => ipcRenderer.invoke('extensions:check-updates'),
+    reviewUpdate: key => ipcRenderer.invoke('extensions:review-update', String(key ?? '')),
+    storePage: () => ipcRenderer.invoke('extensions:store-page'),
+    storeInstall: () => ipcRenderer.invoke('extensions:store-install'),
     on(name, callback) {
       if (!EXTENSION_EVENT_NAMES.includes(name) || typeof callback !== 'function') throw new Error(`Unknown extensions event: ${String(name)}`);
       const listener = (_event, message) => { if (message && message.name === name) callback(message.payload); };

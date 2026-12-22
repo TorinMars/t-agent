@@ -7,14 +7,19 @@
 //     model of item 1.2 (tabs.js reports every tab's web contents through the observer, window.js turns its callbacks into the same calls the
 //     person's own actions make), so chrome.tabs / chrome.windows see the real tabs with stable ids, also after a tab moved to another window.
 //   - Toolbar: the UI windows draw the browser-action buttons themselves from actions(); a click calls the library's activateClick (popup or onClicked).
+//   - The Chrome Web Store: webstore.js downloads and verifies, extension-access.js words what an extension asks for, confirm-window.js asks the
+//     person, and updates are looked for after the start and about every 6 hours. An update that wants more access waits for the person.
 //   - chrome.offscreen: Electron's is a stub, so offscreen-preload.js sends the calls here and the document opens as a hidden extension page.
 // The library's `ctx` (its store and router) and `api` are TypeScript-private; the few places that use them are marked LIBRARY INTERNAL and the
 // version is pinned (package.json) so an upgrade is a deliberate step with the tests as the check.
 const path = require('node:path');
-const { BrowserWindow, WebContentsView, ipcMain, dialog } = require('electron');
+const { app, WebContentsView, ipcMain, dialog, webContents } = require('electron');
 const { EXTENSION_CHANNELS, EXTENSION_EVENT_CHANNEL, EXTENSION_EVENTS } = require('./ipc-surface');
+const { internalPageName } = require('./tab-model');
+const webstore = require('./webstore');
+const { accessOf, widened, isWider, describeAccess, unsupportedOf, localizedName } = require('./extension-access');
+const { askConfirmation } = require('./confirm-window');
 
-const MANAGER_PAGE = path.join(__dirname, '..', 'ui-spike', 'extensions.html');
 const NOT_ON = 'Extension support is off. Turn it on in the Extensions page and restart the browser.';
 const POPUP_FALLBACK_SIZE = Object.freeze({ width: 400, height: 500 });
 const EXTENSION_URL = id => new RegExp(`^chrome-extension://${id}/`);
@@ -25,24 +30,36 @@ const EXTENSION_URL = id => new RegExp(`^chrome-extension://${id}/`);
 //   store           an ExtensionStore
 //   settings        the loaded settings ({ extensions: { enabled } }); saveSettings(settings) writes them
 //   loadLibrary     () => require('electron-chrome-extensions'), called only when the switch is on
+//   openPage        shows the Extensions page in a tab
 //   popupFallbackMs a popup that has not reported a size after this long gets a default size (a window that is not shown never reports one)
-function createExtensionHost({ session, browser, store, settings, saveSettings, headless = false, loadLibrary = () => require('electron-chrome-extensions'), popupFallbackMs = 1500 }) {
+function createExtensionHost({ session, browser, store, settings, saveSettings, headless = false, loadLibrary = () => require('electron-chrome-extensions'), popupFallbackMs = 1500, openPage }) {
   const running = settings.extensions.enabled === true; // what this run does; the setting may change meanwhile and applies at the next start
   const sessionExtensions = session.extensions || session;
   const loaded = new Map();      // store key -> Electron's extension object
   const errors = new Map();      // store key -> the message of the last failed load
   const offscreen = new Map();   // extension id -> { view }
   let extensions = null;         // the ElectronChromeExtensions instance (null while off)
-  let manager = null;            // the Extensions page window
   let started = false;
   const api = browser.extensionApi;
+  const installing = new Set();  // store ids being added right now
+  let checking = null;           // the running update check
+  let updateError = null;        // why the last check or update failed
+  let queue = Promise.resolve(); // changes of the installed extensions happen one at a time
+  const serial = run => { const next = queue.then(run, run); queue = next.catch(() => {}); return next; };
+  const message = error => String(error && error.message ? error.message : error).slice(0, 300);
+  // Without cookies, account or identifiers, through the profile session so the system proxy applies.
+  const store_ = webstore.createWebStore({
+    prodVersion: process.versions.chrome,
+    fetch: url => session.fetch(url, { credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(300000) }),
+  });
+  const schedule = webstore.createUpdateSchedule({ run: () => checkUpdates() });
 
   const byId = id => [...loaded.values()].find(extension => extension.id === id) || null;
   const manifestPermissions = id => { const extension = byId(id); return extension ? (extension.manifest.permissions || []).filter(item => typeof item === 'string') : null; };
 
   const sendAll = (channel, message) => {
     const targets = browser.allShells().map(shell => shell.win.webContents);
-    if (manager && !manager.isDestroyed()) targets.push(manager.webContents);
+    for (const contents of webContents.getAllWebContents()) if (!contents.isDestroyed() && contents.session === session && internalPageName(contents.getURL()) === 'extensions') targets.push(contents);
     for (const contents of targets) if (!contents.isDestroyed()) contents.send(channel, message);
   };
   const announce = name => sendAll(EXTENSION_EVENT_CHANNEL, { name, payload: {} });
@@ -211,6 +228,142 @@ function createExtensionHost({ session, browser, store, settings, saveSettings, 
     api.setTabObserver(observer);
     watchWorkers();
     for (const entry of store.list()) if (entry.enabled) await load(entry);
+    schedule.start();
+    app.once('will-quit', () => schedule.stop());
+  }
+
+  // ---- the Chrome Web Store ----------------------------------------------------------------------------------------------------------
+  const frontWindow = () => { const shell = browser.frontWindow(); return shell ? shell.win : null; };
+  const ask = info => askConfirmation(info, { parent: frontWindow(), headless });
+  const say = (title, text) => ask({ title, sections: [], notes: [text], confirm: null, cancel: 'Close' });
+  const changed = () => { announce(EXTENSION_EVENTS.changed); announceActions(); };
+
+  const notesFor = manifest => {
+    const notes = [];
+    const missing = unsupportedOf(manifest);
+    if (missing.length) notes.push(`Some features may not work in this browser: ${missing.join(', ')}`);
+    if (manifest.manifest_version === 2) notes.push('This extension uses an old format and may stop working');
+    return notes;
+  };
+
+  // Puts a verified package in place and loads it; the previous version comes back when the new one does not load.
+  const apply = (pkg, name) => serial(async () => {
+    if (store.list().some(entry => entry.source !== 'webstore' && entry.id === pkg.id)) throw new Error('Remove the copy of this extension that was installed from a file first');
+    const previous = store.storeEntry(pkg.id);
+    if (previous && webstore.compareVersions(pkg.manifest.version, previous.version) <= 0) throw new Error('A newer version is installed already');
+    const put = store.putWebStore({ storeId: pkg.id, name, version: pkg.manifest.version, files: pkg.files, access: accessOf(pkg.manifest) });
+    const { key } = put.entry;
+    if (!put.entry.enabled) { put.commit(); return; }
+    unload(key);
+    await load(put.entry);
+    const failure = errors.get(key);
+    if (!failure && loaded.get(key).id === pkg.id) { put.commit(); return; }
+    unload(key);
+    put.rollback();
+    errors.delete(key);
+    if (previous) await load(store.get(key));
+    throw new Error(`The extension did not load: ${failure || 'its id does not match'}`);
+  });
+
+  async function enableSupport() {
+    const yes = await ask({ title: 'Turn on extensions?', sections: [], notes: ['Extensions are turned off. Turn them on and restart the browser to add this one.'], confirm: 'Turn on and restart', cancel: 'Cancel' });
+    if (!yes) return { canceled: true };
+    settings.extensions.enabled = true;
+    saveSettings(settings);
+    changed();
+    if (!headless) { app.relaunch(); app.quit(); }
+    return { restart: true };
+  }
+
+  // The toolbar button of a store page: the id comes from the window's own active tab, never from a request.
+  const storeIdOf = shell => { const active = shell.tabs.activeContents(); return active ? webstore.storeExtensionId(active.getURL()) : null; };
+  function storePage(shell) {
+    const id = storeIdOf(shell);
+    if (!id) return null;
+    if (!running) return { state: 'off' };
+    if (installing.has(id)) return { state: 'adding' };
+    return { state: store.storeEntry(id) ? 'added' : 'add' };
+  }
+
+  async function storeInstall(shell) {
+    const id = storeIdOf(shell);
+    if (!id) return { error: 'This is not an extension page of the Chrome Web Store' };
+    if (!running) return enableSupport();
+    if (installing.has(id) || store.storeEntry(id)) return { canceled: true };
+    installing.add(id);
+    changed();
+    try {
+      const pkg = await store_.download(id);
+      const name = localizedName(pkg.manifest, pkg.files);
+      const yes = await ask({ title: 'Add this extension?', name, version: pkg.manifest.version, sections: describeAccess(accessOf(pkg.manifest)), notes: notesFor(pkg.manifest), confirm: 'Add extension', cancel: 'Cancel' });
+      if (!yes) return { canceled: true };
+      await apply(pkg, name);
+      return { ok: true };
+    } catch (error) {
+      await say('The extension was not added', message(error));
+      return { error: message(error) };
+    } finally {
+      installing.delete(id);
+      changed();
+    }
+  }
+
+  async function runCheck() {
+    const entries = store.list().filter(entry => entry.source === 'webstore');
+    updateError = null;
+    if (!entries.length) { store.setLastUpdateCheck(Date.now()); return; }
+    const offers = await store_.check(entries.map(entry => ({ id: entry.storeId, version: entry.version })));
+    for (const entry of entries) {
+      const offer = offers.get(entry.storeId);
+      if (!store.get(entry.key) || !offer) continue;
+      store.setUpdateState(entry.key, { unavailable: !offer.available });
+      if (!offer.version || webstore.compareVersions(offer.version, entry.version) <= 0) { if (offer.available) store.setUpdateState(entry.key, { pending: null }); continue; }
+      if (entry.pending && entry.pending.version === offer.version) continue; // it waits for the person already
+      try {
+        const pkg = await store_.download(entry.storeId, offer.codebase);
+        if (webstore.compareVersions(pkg.manifest.version, entry.version) <= 0 || !store.get(entry.key)) continue;
+        const more = widened(entry.access, accessOf(pkg.manifest));
+        if (isWider(more)) store.setUpdateState(entry.key, { pending: { version: pkg.manifest.version, ...more } });
+        else await apply(pkg, localizedName(pkg.manifest, pkg.files));
+      } catch (error) { updateError = `${entry.name}: ${message(error)}`; }
+    }
+    store.setLastUpdateCheck(Date.now());
+  }
+
+  // One check at a time; a second request joins the running one.
+  function checkUpdates() {
+    if (!running) return Promise.resolve();
+    if (!checking) {
+      checking = runCheck()
+        .catch(error => { updateError = message(error); })
+        .finally(() => { checking = null; changed(); });
+      changed();
+    }
+    return checking;
+  }
+
+  // An update that wants more access: downloaded and verified again, shown to the person, applied only on their yes.
+  async function reviewUpdate(key) {
+    const entry = store.get(key);
+    if (!entry || !entry.pending) return { error: 'Unknown extension' };
+    if (installing.has(entry.storeId)) return { canceled: true };
+    installing.add(entry.storeId);
+    try {
+      const pkg = await store_.download(entry.storeId);
+      if (webstore.compareVersions(pkg.manifest.version, entry.version) <= 0) { store.setUpdateState(key, { pending: null }); return { ok: true }; }
+      const name = localizedName(pkg.manifest, pkg.files);
+      const more = widened(entry.access, accessOf(pkg.manifest));
+      const yes = await ask({ title: 'Update this extension?', name, version: pkg.manifest.version, sections: describeAccess(more), notes: ['The new version asks for more than you approved before', ...notesFor(pkg.manifest)], confirm: 'Update', cancel: 'Cancel' });
+      if (!yes) return { canceled: true };
+      await apply(pkg, name);
+      return { ok: true };
+    } catch (error) {
+      await say('The extension was not updated', message(error));
+      return { error: message(error) };
+    } finally {
+      installing.delete(entry.storeId);
+      changed();
+    }
   }
 
   // ---- what the UI asks ----------------------------------------------------------------------------------------------------------------
@@ -218,8 +371,12 @@ function createExtensionHost({ session, browser, store, settings, saveSettings, 
     supportEnabled: running,
     settingEnabled: settings.extensions.enabled === true,
     restartNeeded: running !== (settings.extensions.enabled === true),
+    lastUpdateCheck: store.lastUpdateCheck || null,
+    checking: Boolean(checking),
+    updateError,
     extensions: store.list().map(entry => ({
       key: entry.key, id: entry.id, name: entry.name, version: entry.version, source: entry.source, enabled: entry.enabled, loaded: loaded.has(entry.key), error: errors.get(entry.key) || null,
+      pendingVersion: entry.pending ? entry.pending.version : null, unavailable: entry.unavailable === true,
     })),
   });
 
@@ -237,9 +394,11 @@ function createExtensionHost({ session, browser, store, settings, saveSettings, 
       : await pick(parent, ['openFile'], [{ name: 'Chrome extension', extensions: ['crx', 'zip'] }]);
     if (!chosen) return { canceled: true };
     try {
-      const entry = kind === 'folder' ? store.installFromFolder(chosen) : store.installFromFile(chosen);
-      unload(entry.key);
-      if (entry.enabled) await load(entry);
+      await serial(async () => {
+        const entry = kind === 'folder' ? store.installFromFolder(chosen) : store.installFromFile(chosen);
+        unload(entry.key);
+        if (entry.enabled) await load(entry);
+      });
     } catch (error) {
       return { error: String(error && error.message ? error.message : error).slice(0, 300) };
     }
@@ -288,69 +447,65 @@ function createExtensionHost({ session, browser, store, settings, saveSettings, 
     return true;
   }
 
-  function openManager() {
-    if (manager && !manager.isDestroyed()) { if (!headless) { manager.show(); manager.focus(); } return true; }
-    manager = new BrowserWindow({
-      width: 720,
-      height: 560,
-      minWidth: 480,
-      minHeight: 320,
-      show: !headless,
-      title: 'Extensions',
-      backgroundColor: '#202124',
-      webPreferences: { preload: path.join(__dirname, 'preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: false, webviewTag: false },
-    });
-    manager.webContents.on('will-navigate', event => event.preventDefault());
-    manager.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-    manager.on('closed', () => { manager = null; });
-    manager.loadFile(MANAGER_PAGE);
-    return true;
-  }
+  function openManager() { openPage(); return true; }
 
-  // A request counts only from the main frame of one of our own pages: a UI window or the Extensions page (never a tab, an extension page or a popup).
+  // A request counts only from the main frame of a UI window, or of a tab that shows the Extensions page (never a web page, an extension page
+  // or a popup).
   const fromShell = event => browser.shellOf(event);
-  const fromOurPage = event => Boolean(fromShell(event)) || Boolean(manager && !manager.isDestroyed() && event.sender === manager.webContents && event.senderFrame === event.sender.mainFrame);
+  const fromExtensionsPage = event => Boolean(event.senderFrame) && event.senderFrame === event.sender.mainFrame && event.sender.session === session
+    && internalPageName(event.senderFrame.url) === 'extensions';
 
   function registerIpc() {
     const handle = (channel, run) => ipcMain.handle(channel, (event, ...args) => {
-      if (!fromOurPage(event)) throw new Error('Not allowed');
+      if (!fromShell(event) && !fromExtensionsPage(event)) throw new Error('Not allowed');
       return run(event, ...args);
     });
-    const parentOf = event => { const shell = fromShell(event); return shell ? shell.win : manager; };
+    // The toolbar's requests: a UI window only.
+    const toolbar = (channel, run) => ipcMain.handle(channel, (event, ...args) => {
+      const shell = fromShell(event);
+      if (!shell) throw new Error('Not allowed');
+      return run(shell, ...args);
+    });
+    const parentOf = event => { const shell = fromShell(event); return shell ? shell.win : frontWindow(); };
     const isKey = value => typeof value === 'string' && value.length <= 40;
     handle(EXTENSION_CHANNELS.state, () => state());
     handle(EXTENSION_CHANNELS.setSupport, (_event, enabled) => {
       settings.extensions.enabled = enabled === true;
       saveSettings(settings);
+      changed();
       return state();
     });
     handle(EXTENSION_CHANNELS.loadUnpacked, event => install(parentOf(event), 'folder'));
     handle(EXTENSION_CHANNELS.installFile, event => install(parentOf(event), 'file'));
-    handle(EXTENSION_CHANNELS.setEnabled, async (_event, key, enabled) => {
+    handle(EXTENSION_CHANNELS.setEnabled, (_event, key, enabled) => serial(async () => {
       if (!running) return { error: NOT_ON };
       if (!isKey(key) || typeof enabled !== 'boolean') return { error: 'Unknown extension' };
       try {
         const entry = store.setEnabled(key, enabled);
         if (enabled) await load(entry); else unload(key);
       } catch (error) { return { error: error.message }; }
-      announce(EXTENSION_EVENTS.changed);
-      announceActions();
+      changed();
       return { state: state() };
-    });
-    handle(EXTENSION_CHANNELS.remove, (_event, key) => {
+    }));
+    handle(EXTENSION_CHANNELS.remove, (_event, key) => serial(() => {
       if (!running) return { error: NOT_ON };
       if (!isKey(key)) return { error: 'Unknown extension' };
       try { unload(key); store.remove(key); errors.delete(key); } catch (error) { return { error: error.message }; }
-      announce(EXTENSION_EVENTS.changed);
-      announceActions();
+      changed();
       return { state: state() };
-    });
-    handle(EXTENSION_CHANNELS.actions, event => { const shell = fromShell(event); return shell ? actionsOf(shell) : []; });
-    handle(EXTENSION_CHANNELS.actionClick, (event, extensionId, anchor) => {
-      const shell = fromShell(event);
-      return Boolean(shell) && typeof extensionId === 'string' && Boolean(anchor) && actionClick(shell, extensionId, anchor);
+    }));
+    handle(EXTENSION_CHANNELS.openStore, () => { api.createTab({ url: webstore.STORE_HOME }); return true; });
+    handle(EXTENSION_CHANNELS.checkUpdates, async () => { await checkUpdates(); return state(); });
+    handle(EXTENSION_CHANNELS.reviewUpdate, async (_event, key) => {
+      if (!running) return { error: NOT_ON };
+      if (!isKey(key)) return { error: 'Unknown extension' };
+      return reviewUpdate(key);
     });
     handle(EXTENSION_CHANNELS.openManager, () => openManager());
+    toolbar(EXTENSION_CHANNELS.actions, shell => actionsOf(shell));
+    toolbar(EXTENSION_CHANNELS.actionClick, (shell, extensionId, anchor) => typeof extensionId === 'string' && Boolean(anchor) && actionClick(shell, extensionId, anchor));
+    toolbar(EXTENSION_CHANNELS.storePage, shell => storePage(shell));
+    toolbar(EXTENSION_CHANNELS.storeInstall, shell => storeInstall(shell));
   }
 
   return {
@@ -358,6 +513,7 @@ function createExtensionHost({ session, browser, store, settings, saveSettings, 
     registerIpc,
     openManager,
     state,
+    checkUpdates,
     // The clipboard permissions of the profile session ask this (permissions.js).
     manifestPermissions,
     isRunning: () => running,

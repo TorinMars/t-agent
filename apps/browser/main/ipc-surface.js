@@ -106,9 +106,10 @@ const SETTINGS_CHANNELS = Object.freeze({
   setSearch: 'settings:set-search', // ({ engine, customUrl? })  { ok, search, error? }: the choice in effect afterwards; a refused request changes nothing
 });
 
-// Chrome extension support (item E.1): the toolbar buttons of the UI windows and the Extensions page. Requests come only from a UI window or the
-// Extensions page (the main frame of one of our own pages), never from a tab, an extension page or a popup. Nothing here takes a file path: the
-// folder or file to install is chosen in a dialog of the main process.
+// Chrome extension support (item E.1 and the Chrome Web Store): the toolbar of the UI windows and the Extensions page
+// (tagent-browser://extensions). Requests come only from a UI window or from the main frame of a tab that shows the Extensions page, never from a
+// web page, an extension page or a popup; the toolbar requests only from a UI window. Nothing here takes a file path or an address: the folder or
+// file is chosen in a dialog of the main process, and the store page is read from the window's own active tab.
 const EXTENSION_CHANNELS = Object.freeze({
   state: 'extensions:state',                // ()                       { supportEnabled, extensions: [{ key, id, name, version, enabled, loaded, error }] }
   setSupport: 'extensions:set-support',     // (enabled: boolean)       writes the setting; it takes effect at the next start; resolves to the state
@@ -119,6 +120,16 @@ const EXTENSION_CHANNELS = Object.freeze({
   actions: 'extensions:actions',            // ()                       the toolbar buttons for the window's active tab: [{ id, title, icon, badge, badgeColor }]
   actionClick: 'extensions:action-click',   // (extensionId, anchor: { x, y, width, height })  the button was pressed: opens its popup or sends onClicked
   openManager: 'extensions:open-manager',   // ()                       shows the Extensions page
+  openStore: 'extensions:open-store',       // ()                       opens the Chrome Web Store in a tab
+  checkUpdates: 'extensions:check-updates', // ()                       looks for updates now; resolves to the state
+  reviewUpdate: 'extensions:review-update', // (key)                    asks the person about an update that wants more access
+  storePage: 'extensions:store-page',       // ()                       UI only: { state: 'add' | 'adding' | 'added' | 'off' } for the active tab, or null
+  storeInstall: 'extensions:store-install', // ()                       UI only: asks to add the extension of the active tab's store page
+});
+// The confirmation window of the extension host (confirm-window.js): only that window's own page.
+const CONFIRM_CHANNELS = Object.freeze({
+  info: 'confirm:info',     // ()                  what to show
+  answer: 'confirm:answer', // (yes: boolean)      the person's choice; the window closes
 });
 const EXTENSION_EVENT_CHANNEL = 'extensions:event';
 const EXTENSION_EVENTS = Object.freeze({
@@ -133,4 +144,4 @@ const GATE_CHANNELS = Object.freeze({
 });
 const GATE_EVENT_CHANNEL = 'gate:event'; // the same object as gate:state, sent whenever it may have changed
 
-module.exports = { GATE_CHANNELS, GATE_EVENT_CHANNEL, CHANNELS, EVENT_CHANNEL, EVENTS, PAGE_CHANNELS, COMMAND_CHANNEL, COMMANDS, CHROME_CHANNELS, DATA_CHANNELS, DATA_EVENT_CHANNEL, DATA_EVENTS, SETTINGS_CHANNELS, EXTENSION_CHANNELS, EXTENSION_EVENT_CHANNEL, EXTENSION_EVENTS };
+module.exports = { GATE_CHANNELS, GATE_EVENT_CHANNEL, CHANNELS, EVENT_CHANNEL, EVENTS, PAGE_CHANNELS, COMMAND_CHANNEL, COMMANDS, CHROME_CHANNELS, DATA_CHANNELS, DATA_EVENT_CHANNEL, DATA_EVENTS, SETTINGS_CHANNELS, EXTENSION_CHANNELS, CONFIRM_CHANNELS, EXTENSION_EVENT_CHANNEL, EXTENSION_EVENTS };

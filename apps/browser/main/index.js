@@ -19,7 +19,7 @@ const { ExtensionStore, LIST_FILE } = require('./extension-store');
 const { createPermissionPolicy } = require('./permissions');
 const { createExtensionHost } = require('./extensions');
 const { registerInternalScheme } = require('./internal-pages');
-const { createDataHost } = require('./data-host');
+const { createDataHost, openInternal } = require('./data-host');
 const { createBridgeHost } = require('./bridge-host'); // item 2.2
 
 registerInternalScheme(); // item 1.5: tagent-browser:// must be declared before the app is ready
@@ -72,6 +72,7 @@ app.whenReady().then(async () => {
     settings,
     saveSettings: next => saveSettings({ fs: require('node:fs'), dir: userData }, next),
     headless,
+    openPage: () => { openInternal(browser, 'extensions'); },
   });
   extensionHost.registerIpc();
   // Item 1.5: bookmarks, history, downloads, the browser's own pages (tagent-browser://) and the menu items that open them.

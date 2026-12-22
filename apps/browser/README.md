@@ -8,8 +8,8 @@ finished app.
 
 - `main/index.js` — the Electron entry point: the persistent profile partition, denied permission
   requests, the app's own window-all-closed/activate lifecycle.
-- `main/window.js` — one `BrowserWindow` whose own page is the browser's UI (currently the plain
-  HTML of `ui-spike/`), wired to the tabs through IPC (`main/ipc-surface.js`).
+- `main/window.js` — one `BrowserWindow` whose own page is the browser's UI (the React page
+  of `ui/`), wired to the tabs through IPC (`main/ipc-surface.js`).
 - `main/tabs.js` — tab creation, sizing and stacking (`WebContentsView`), the `window.open` policy,
   navigation events.
 - `main/tab-model.js` — the pure logic (no Electron import): the tab list and ordering, the address

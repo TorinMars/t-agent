@@ -12,7 +12,7 @@ const { ExtensionStore, readManifest, LIST_FILE } = require('../apps/browser/mai
 const { loadSettings, saveSettings, FILE: SETTINGS_FILE } = require('../apps/browser/main/browser-settings');
 const { createPermissionPolicy } = require('../apps/browser/main/permissions');
 const { ACTIONS, buildTemplate, flattenTemplate, createDispatcher } = require('../apps/browser/main/menu');
-const { EXTENSION_CHANNELS, EXTENSION_EVENTS } = require('../apps/browser/main/ipc-surface');
+const { EXTENSION_CHANNELS, CONFIRM_CHANNELS, EXTENSION_EVENTS } = require('../apps/browser/main/ipc-surface');
 
 const MANIFEST = (extra = {}) => JSON.stringify({ manifest_version: 3, name: 'Sample', version: '1.2.3', ...extra });
 const temp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'ta-browser-ext-'));
@@ -210,25 +210,32 @@ test('the extension IPC surface: preload.js repeats the channels and events, tak
   const host = fs.readFileSync(path.join(dir, 'extensions.js'), 'utf8');
   for (const channel of Object.values(EXTENSION_CHANNELS)) assert.ok(preload.includes(`'${channel}'`), `preload.js lacks ${channel}`);
   for (const key of Object.keys(EXTENSION_CHANNELS)) assert.ok(host.includes(`EXTENSION_CHANNELS.${key}`), `extensions.js does not handle ${key}`);
+  // The Extensions page's preload: the same names, without the toolbar's requests, and only on that page.
+  const internal = fs.readFileSync(path.join(dir, 'internal-preload.js'), 'utf8');
+  const used = [...internal.matchAll(/'(extensions:[a-z-]+)'/g)].map(match => match[1]);
+  const toolbar = [EXTENSION_CHANNELS.actions, EXTENSION_CHANNELS.actionClick, EXTENSION_CHANNELS.storePage, EXTENSION_CHANNELS.storeInstall, EXTENSION_CHANNELS.openManager];
+  assert.deepEqual([...new Set(used.filter(name => name !== 'extensions:event'))].sort(), Object.values(EXTENSION_CHANNELS).filter(name => !toolbar.includes(name)).sort());
+  assert.ok(internal.includes("window.location.hostname !== 'extensions' ? undefined"));
+  const confirmPreload = fs.readFileSync(path.join(dir, 'confirm-preload.js'), 'utf8');
+  for (const channel of Object.values(CONFIRM_CHANNELS)) assert.ok(confirmPreload.includes(`'${channel}'`));
   const names = /const EXTENSION_EVENT_NAMES = \[([^\]]*)\]/.exec(preload)[1].split(',').map(part => part.trim().replace(/'/g, ''));
   assert.deepEqual(names, Object.values(EXTENSION_EVENTS));
   assert.ok(preload.includes("loadUnpacked: () => ipcRenderer.invoke('extensions:load-unpacked')") && preload.includes("installFile: () => ipcRenderer.invoke('extensions:install-file')"), 'no request carries a path')
   assert.equal((preload.match(/exposeInMainWorld/g) || []).length, 1, 'still one exposed object');
 });
 
-test('the host keeps the safety rules: off by default, the profile session only, no file access, no Node in the Extensions page', () => {
+test('the host keeps the safety rules: off by default, the profile session only, no file access, sandboxed confirmation', () => {
   const dir = path.join(__dirname, '..', 'apps', 'browser');
   const host = fs.readFileSync(path.join(dir, 'main', 'extensions.js'), 'utf8');
   const index = fs.readFileSync(path.join(dir, 'main', 'index.js'), 'utf8');
-  const page = fs.readFileSync(path.join(dir, 'ui-spike', 'extensions.html'), 'utf8');
+  const confirm = fs.readFileSync(path.join(dir, 'main', 'confirm-window.js'), 'utf8');
   assert.ok(host.includes('allowFileAccess: false'));
   assert.ok(host.includes("if (!running) return;"), 'start() loads nothing while the switch is off');
   assert.ok(host.includes('loadLibrary = () => require(\'electron-chrome-extensions\')'), 'the library is required only through loadLibrary, called when the switch is on');
   assert.ok(!/^const .*require\('electron-chrome-extensions'\)/m.test(host + index), 'no top-level require of the library');
   assert.ok(index.includes("'persist:tagent-browser'") && index.includes('session: profile'), 'extensions run in the profile session');
-  assert.ok(!/require\(|process\./.test(page.replace(/Content-Security-Policy[^>]*>/, '')), 'the Extensions page uses no Node');
-  assert.ok(page.includes("default-src 'none'"));
-  assert.ok(/sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: false, webviewTag: false/.test(host), 'the Extensions window is sandboxed');
+  assert.ok(/sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: false, webviewTag: false/.test(confirm), 'the confirmation window is sandboxed');
+  assert.ok(!/process\.env/.test(fs.readFileSync(path.join(dir, 'main', 'webstore.js'), 'utf8') + fs.readFileSync(path.join(dir, 'main', 'crx-verify.js'), 'utf8')), 'no environment variable changes what is verified or where it comes from');
 });
 
 test('the Window menu has an Extensions entry that the dispatcher can hand to the extension host', () => {

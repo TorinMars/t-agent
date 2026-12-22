@@ -1,6 +1,8 @@
 'use strict';
-// Test helper: builds a zip archive and a CRX3 package (an unsigned header, which is all the browser app reads) from a { name: Buffer|string } map.
+// Test helper: builds a zip archive and CRX3 packages from a { name: Buffer|string } map: one with an unsigned header (enough for an install from a
+// file) and signed ones as the Chrome Web Store sends them.
 const zlib = require('node:zlib');
+const crypto = require('node:crypto');
 
 function crc32(buffer) {
   let crc = 0xffffffff;
@@ -46,4 +48,35 @@ function makeCrx3(entries, { header = Buffer.from('not-a-real-signature-header')
   return Buffer.concat([prefix, header, makeZip(entries)]);
 }
 
-module.exports = { makeZip, makeCrx3 };
+// ---- Signed packages, as the Chrome Web Store sends them (main/crx-verify.js), with keys made for the test ----------------------------
+
+const varint = value => { const out = []; let rest = value; while (rest >= 0x80) { out.push((rest % 0x80) | 0x80); rest = Math.floor(rest / 0x80); } out.push(rest); return Buffer.from(out); };
+const field = (number, bytes) => Buffer.concat([varint(number * 8 + 2), varint(bytes.length), bytes]);
+const sha256 = bytes => crypto.createHash('sha256').update(bytes).digest();
+
+// A key pair with what the verifier needs: the DER public key, its SHA-256 and the extension id it gives.
+function makeKey(type) {
+  const pair = type === 'rsa' ? crypto.generateKeyPairSync('rsa', { modulusLength: 2048 }) : crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  const der = pair.publicKey.export({ type: 'spki', format: 'der' });
+  const id = [...sha256(der).subarray(0, 16).toString('hex')].map(digit => String.fromCharCode(97 + parseInt(digit, 16))).join('');
+  return { type, der, id, hash: sha256(der).toString('hex'), privateKey: pair.privateKey };
+}
+
+// developer: the key that gives the id; publisher: the store's key (null leaves its proof out); declared: the key whose id the header names.
+function makeSignedCrx3(entries, { developer, publisher = null, declared = developer }) {
+  const zip = makeZip(entries);
+  const signed = field(1, sha256(declared.der).subarray(0, 16));
+  const length = Buffer.alloc(4);
+  length.writeUInt32LE(signed.length);
+  const message = Buffer.concat([Buffer.from('CRX3 SignedData\0', 'latin1'), length, signed, zip]);
+  const proofs = [developer, publisher].filter(Boolean).map(key => field(key.type === 'rsa' ? 2 : 3, Buffer.concat([field(1, key.der), field(2, crypto.sign('sha256', message, key.privateKey))])));
+  return makeCrx3Raw(Buffer.concat([...proofs, field(10000, signed)]), zip);
+}
+
+function makeCrx3Raw(header, zip) {
+  const prefix = Buffer.alloc(12);
+  prefix.write('Cr24', 0, 'latin1'); prefix.writeUInt32LE(3, 4); prefix.writeUInt32LE(header.length, 8);
+  return Buffer.concat([prefix, header, zip]);
+}
+
+module.exports = { makeZip, makeCrx3, makeKey, makeSignedCrx3 };

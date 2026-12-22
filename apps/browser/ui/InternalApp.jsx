@@ -6,8 +6,9 @@ import { History } from './History.jsx';
 import { Bookmarks } from './Bookmarks.jsx';
 import { ImportChrome } from './ImportChrome.jsx';
 import { Settings } from './Settings.jsx';
+import { Extensions } from './Extensions.jsx';
 
-const TITLES = { downloads: 'Downloads', history: 'History', bookmarks: 'Bookmarks', import: 'Import from Chrome', settings: 'Settings' };
+const TITLES = { downloads: 'Downloads', history: 'History', bookmarks: 'Bookmarks', import: 'Import from Chrome', settings: 'Settings', extensions: 'Extensions' };
 
 // The page of one internal address: the tab's title follows the page, and the page fills the tab.
 export function InternalApp({ api, page, search }) {
@@ -20,6 +21,7 @@ export function InternalApp({ api, page, search }) {
       {page === 'downloads' && <Downloads api={api} />}
       {page === 'import' && <ImportChrome api={api} />}
       {page === 'settings' && <Settings api={api} />}
+      {page === 'extensions' && <Extensions api={api} />}
     </Box>
   );
 }

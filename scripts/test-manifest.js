@@ -71,6 +71,12 @@ module.exports = {
       inputs: ['apps/browser/**', 'test/fixtures/browser-extensions/**'],
       toolchain: ['apps/browser/node_modules/.bin/electron', '--version'], env: ['TA_SKIP_ELECTRON_BROWSER'],
     },
+    // The Chrome Web Store in the real app, with a local stand-in for the update service and packages signed with test keys.
+    {
+      file: 'test/browser-app-webstore-electron.test.js',
+      inputs: ['apps/browser/**', 'test/fixtures/browser-extensions/**'],
+      toolchain: ['apps/browser/node_modules/.bin/electron', '--version'], env: ['TA_SKIP_ELECTRON_BROWSER'],
+    },
     // Item 2.2: the real app paired with a real T-Agent bridge server, driven over the wire (tabs, snapshot, click, type, picture, the indicator).
     {
       file: 'test/browser-app-bridge-electron.test.js',

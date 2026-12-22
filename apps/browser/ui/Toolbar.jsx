@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
 import ButtonBase from '@mui/material/ButtonBase';
 import IconButton from '@mui/material/IconButton';
 import InputBase from '@mui/material/InputBase';
@@ -84,6 +85,26 @@ function ExtensionButtons({ api }) {
         </IconButton>
       ))}
     </Box>
+  );
+}
+
+// On an extension's page of the Chrome Web Store: the browser's own button to add it. The main process reads the tab's address itself and says
+// what the button shows; nothing of the store's page can press it.
+const STORE_LABELS = { add: 'Add to browser', adding: 'Adding', added: 'Added', off: 'Turn on extensions to add' };
+function StoreButton({ api, tab }) {
+  const [page, setPage] = useState(null);
+  // Asked again when the tab, its address or its loading state changes: the main process sees the address only once the page has it.
+  const id = tab ? tab.id : null;
+  const url = tab ? tab.url : '';
+  const loading = Boolean(tab && tab.loading);
+  const load = useCallback(() => api.extensions.storePage().then(setPage).catch(() => setPage(null)), [api, id, url, loading]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { load(); return api.extensions.on('changed', load); }, [api, load]);
+  if (!page) return null;
+  return (
+    <Button id="storeInstall" size="small" data-state={page.state} disabled={page.state === 'adding' || page.state === 'added'}
+      onClick={() => api.extensions.storeInstall().catch(() => {})} sx={{ flex: 'none', height: 32, whiteSpace: 'nowrap' }}>
+      {STORE_LABELS[page.state]}
+    </Button>
   );
 }
 
@@ -203,6 +224,7 @@ export function Toolbar({ api, state, tab, zoom, zoomShown, height, panelOpen = 
         {editing && <Suggestions items={suggestions} highlight={highlight} onPick={item => go(item.url)} />}
       </Paper>
       <FindBar api={api} open={find.open} seed={find.seed} onClose={() => setFind(current => ({ ...current, open: false }))} />
+      <StoreButton api={api} tab={tab} />
       <ExtensionButtons api={api} />
       {onPanel && <IconButton id="sessionPanelToggle" aria-label="Session panel" title="Session panel" aria-pressed={panelOpen} onClick={onPanel} sx={{ ...NAV, color: panelOpen ? 'primary.main' : 'text.primary' }}><Icon name="shield" size={20} /></IconButton>}
       {tab && tab.loading && <LinearProgress sx={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 2 }} />}

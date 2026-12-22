@@ -16,7 +16,8 @@ import { trackSub } from './layer-subs.mjs';
 //
 // Phone: 88dvh high over the full width, with the title row (title, close button at the top right) and the grip at the bottom edge (a swipe up on the header or the grip follows the
 // finger and closes it); the root ends above the bottom navigation, so the bar stays usable and shows. Computer: centred, up to 840px wide, right of the rail (the rail stays
-// usable); the close button, Escape and a click beside it close it (no grip).
+// usable); the close button, Escape and a click beside it close it (no grip). `full` (Prototypes; Mind maps has the same rectangle with its own frame): on a computer the sheet takes
+// the whole height and the whole width right of the rail, with square corners; a phone ignores it.
 //
 // A sub-page is not a layer in a layer: `sub` (a node, `LayerSub`) lies over the whole sheet and slides in from the right, with its own back arrow in its title row. One step at a
 // time: Escape and the system's Back go to `onStep` first (the sub-page's back) and close the layer when no sub-page is open.
@@ -28,8 +29,8 @@ const ROOT_SX = {
   '@media (min-width: 900px)': { left: 'var(--h5-nav-width, 0px)' },
   // Learn's side panels on a computer (Ask, 380px; Listen, 400px; LearnAsk.jsx, LearnListen.jsx) lie at the right edge of the window: the sheet moves left of them instead of lying under them.
   '@media (min-width: 1200px)': {
-    'body:has(#h5-learn-ask[data-layout="side"]) & .h5-layer': { ml: 'auto', mr: '380px' },
-    'body:has(#h5-learn-listen[data-layout="side"]) & .h5-layer': { ml: 'auto', mr: '400px' },
+    'body:has(#h5-learn-ask[data-layout="side"]) & .h5-layer:not([data-full])': { ml: 'auto', mr: '380px' },
+    'body:has(#h5-learn-listen[data-layout="side"]) & .h5-layer:not([data-full])': { ml: 'auto', mr: '400px' },
   },
 };
 const PAPER_SX = {
@@ -39,15 +40,19 @@ const PAPER_SX = {
   'html[data-learn-keys] &': { height: '100%', borderRadius: 0 },
 };
 
+// A full layer on a computer: it fills its root (which starts right of the rail and ends above the Listen mini bar), and keeps clear of a tablet's safe areas.
+const FULL_SX = { height: '100%', maxWidth: 'none', borderRadius: 0, boxShadow: 'none', pr: 'env(safe-area-inset-right)', pb: 'env(safe-area-inset-bottom)' };
+
 // A sub-page reads whether the layer around it is a phone's (`wide` false), so its own header keeps the bar's look.
 const LayerContext = createContext({ wide: false });
 export const useLayer = () => useContext(LayerContext);
 
 // `bar`: false leaves the title row to the content (a screen with a title row of its own); `title` / `titleId` / `closeId` name the row it draws; `extra`: nodes before the close button.
-export function TopLayer({ id, surface, open, onClose, onStep, onExited, wide = false, title = '', titleId = `${id}-title`, closeId = `${id}-close`, label = '', bar = true, extra = null,
+export function TopLayer({ id, surface, open, onClose, onStep, onExited, wide = false, full = false, title = '', titleId = `${id}-title`, closeId = `${id}-close`, label = '', bar = true, extra = null,
   sub = null, paperClassName = '', paperSx = null, rootProps = null, children }) {
   const swipe = useSwipeUp(() => onClose());
   const context = useMemo(() => ({ wide }), [wide]);
+  const covering = wide && full;
   const handle = (event, reason) => {
     if (reason === 'backdropClick') { onClose(); return; }
     if (!onStep) { onClose(); return; }
@@ -79,7 +84,7 @@ export function TopLayer({ id, surface, open, onClose, onStep, onExited, wide = 
       ModalProps={{ disableScrollLock: true, closeAfterTransition: false, ...(wide ? { disableEnforceFocus: true } : {}) }}
       slotProps={{
         transition: { onExited },
-        paper: { className: `h5-layer ${paperClassName}`.trim(), role: 'dialog', 'aria-modal': 'true', ...(bar ? { 'aria-labelledby': titleId } : { 'aria-label': label || title }), ...swipe, sx: paperSx ? [PAPER_SX, paperSx] : PAPER_SX },
+        paper: { className: `h5-layer ${paperClassName}`.trim(), role: 'dialog', 'aria-modal': 'true', ...(bar ? { 'aria-labelledby': titleId } : { 'aria-label': label || title }), ...(covering ? { 'data-full': '' } : {}), ...swipe, sx: [PAPER_SX, covering && FULL_SX, paperSx].filter(Boolean) },
       }}
     >
       <LayerContext.Provider value={context}>

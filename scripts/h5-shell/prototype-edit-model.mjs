@@ -84,7 +84,9 @@ export function applyCode(draft, { file, screenId, text, eid = 0 }, now = Date.n
 }
 
 // One operation on one screen: { op: 'style', property, value } | { op: 'text', value } | { op: 'remove' } | { op: 'duplicate' } | { op: 'move', delta }.
-// Returns { draft, eid, changed }. Typing in one field is one undo step (`now` within COALESCE_MS of the last of the same element and property).
+// Returns { draft, eid, changed }. Typing in one field is one undo step (`now` within COALESCE_MS of the last of the same element and property), and so are
+// repeated key presses (`action.group`: within `action.within` ms of the last of that group, on the element that one left selected).
+const joinsLast = (draft, key, eid, now, within) => Boolean(key && draft.last && draft.last.key === key && now - draft.last.at < within && draft.past.length && (draft.last.eid === undefined || draft.last.eid === eid));
 export function applyOperation(draft, screenId, eid, action, now = Date.now()) {
   const before = htmlOf(draft, screenId);
   const run = {
@@ -93,10 +95,36 @@ export function applyOperation(draft, screenId, eid, action, now = Date.now()) {
   }[action.op];
   const result = run ? run() : { html: before, eid };
   if (result.html === before) return { draft, eid, changed: false };
-  const key = action.op === 'style' || action.op === 'text' ? `${screenId}:${eid}:${action.op}:${action.property || ''}` : '';
-  const joins = key && draft.last && draft.last.key === key && now - draft.last.at < COALESCE_MS && draft.past.length;
-  const past = joins ? draft.past : [...draft.past, stepOf(draft, screenId, eid, 'html')].slice(-HISTORY_LIMIT);
-  return { draft: { ...draft, screens: withHtml(draft.screens, screenId, result.html), past, future: [], last: key ? { key, at: now } : null }, eid: result.eid, changed: true };
+  const key = action.group ? `keys:${screenId}:${action.group}` : action.op === 'style' || action.op === 'text' ? `${screenId}:${eid}:${action.op}:${action.property || ''}` : '';
+  const past = joinsLast(draft, key, eid, now, action.group ? action.within : COALESCE_MS) ? draft.past : [...draft.past, stepOf(draft, screenId, eid, 'html')].slice(-HISTORY_LIMIT);
+  return { draft: { ...draft, screens: withHtml(draft.screens, screenId, result.html), past, future: [], last: key ? { key, at: now, ...(action.group ? { eid: result.eid } : {}) } : null }, eid: result.eid, changed: true };
+}
+
+// Several style properties of one element as one step (a resize, a move): { property: value }, '' removes one.
+export function applyStyles(draft, screenId, eid, styles, { group = '', within = 0 } = {}, now = Date.now()) {
+  const before = htmlOf(draft, screenId);
+  const html = Object.entries(styles).reduce((source, [property, value]) => edit.setStyle(source, eid, property, value).html, before);
+  if (html === before) return { draft, eid, changed: false };
+  const key = group ? `keys:${screenId}:${group}` : '';
+  const past = joinsLast(draft, key, eid, now, within) ? draft.past : [...draft.past, stepOf(draft, screenId, eid, 'html')].slice(-HISTORY_LIMIT);
+  return { draft: { ...draft, screens: withHtml(draft.screens, screenId, html), past, future: [], last: key ? { key, at: now, eid } : null }, eid, changed: true };
+}
+// The style attribute an element would have with those properties (a preview the screen shows while a drag goes on; the draft is not touched).
+export function styleText(source, eid, styles = {}) {
+  const html = Object.entries(styles).reduce((text, [property, value]) => edit.setStyle(text, eid, property, value).html, source);
+  const about = edit.describeElement(html, eid);
+  return about ? Object.entries(about.style).map(([name, value]) => `${name}: ${value}`).join('; ') : '';
+}
+
+// The element a key moves the selection to: the first numbered child, the parent, the next or the previous sibling (round the end). 0 when there is none.
+export function relativeOf(source, eid, to) {
+  const node = edit.parseSource(source).byEid.get(eid);
+  if (!node) return 0;
+  if (to === 'child') { const child = node.children.find(item => item.eid); return child ? child.eid : 0; }
+  if (to === 'parent') return node.parent && node.parent.eid ? node.parent.eid : 0;
+  const siblings = node.parent ? node.parent.children.filter(item => item.eid) : [];
+  if (siblings.length < 2) return 0;
+  return siblings[(siblings.indexOf(node) + (to === 'previous' ? siblings.length - 1 : 1)) % siblings.length].eid;
 }
 
 const POSITION_STYLES = ['position', 'left', 'top'];

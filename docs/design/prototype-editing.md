@@ -81,7 +81,7 @@ Save is the push of `tcli proto` and restore: `PUT /api/prototypes/:id` with eve
 
 ## The canvas
 
-`PrototypeCanvas.jsx` and the pure `prototype-canvas.mjs` (same chunk). One board that shows every screen side by side as device frames, which the person zooms and pans. It is the first of four steps towards an editor that works like a design tool; the next ones are working on the screen directly (resize handles, guides, arrow keys, selecting several), a properties panel, and a layers tree. Auto layout (the normal flow of the page) stays the way elements are placed.
+`PrototypeCanvas.jsx` and the pure `prototype-canvas.mjs` (same chunk). One board that shows every screen side by side as device frames, which the person zooms and pans. It is the first of four steps towards an editor that works like a design tool; the second is [working on the screen](#working-on-the-screen) directly (built, except selecting several), then a properties panel and a layers tree. Auto layout (the normal flow of the page) stays the way elements are placed.
 
 - **Where.** The wide layout with a mouse (`state.wide` and input mode `pointer`). A narrower window and a touch screen keep the single screen view and the Overview. On a computer the canvas takes the place of the Overview: the app bar (and the edit bar) has a Canvas toggle, and the More menu has no Overview entry. A view opens on the single screen; editing opens on the canvas. The choice is not remembered.
 - **Layout.** The screens' order, one row that wraps after 8, gaps of 80px across and 160px down at 100%, the screen's name above each frame (it keeps its size at any zoom), each frame at the device's real CSS size. No stored positions.
@@ -100,4 +100,40 @@ The live screen keeps its wheel and key events, so the bridge reports them while
 | screen | `tagent-proto-canvas-key { key }` | `in`, `out`, `fit`, `one`, `real`: a zoom key pressed in the screen |
 | screen | `tagent-proto-canvas-drag { dx, dy }` | a middle-button drag over the screen, in screen (monitor) px |
 
-Not built: resize handles, guides, selecting several, new property fields, a layers tree, lines between screens, stored frame positions, a component dropped on a frame that is not the active one, anything on a phone.
+Not built: selecting several, new property fields, a layers tree, lines between screens, stored frame positions, a component dropped on a frame that is not the active one, anything on a phone.
+
+### Working on the screen
+
+In the canvas's edit mode, in Visual and Design (Code keeps its own selection), the page draws the selection over the active frame and takes its keys. `PrototypeSelection.jsx` (the hook `useHandles`) and the pure `prototype-handles.mjs`. The single screen view and the phone keep the outline inside the screen.
+
+- **The box** is drawn on the stage, not in the screen: a 1px outline in the primary colour, 8 handles of 8px on the monitor at any zoom, the element's label above and its size (border box, whole screen px) below. It is clipped to the frame; a side that is cut off has no handle, the body has none, and a side shorter than 24px on the monitor has no middle handle. A handle is taken hold of a little outside the box, so a click inside stays the element's. The screen says where the element is (on a selection, a change, a scroll and a resize, at most once a frame); it draws no outline of its own.
+- **Resize.** A drag of a handle sets the inline `width` and `height` in whole px (1 to 4000; with `box-sizing: content-box` the padding and border are taken off what is written). Shift on a corner keeps the ratio. The screen shows it live; the release is one undo step, Escape gives it up. A double click on a side handle removes that dimension, on a corner both. An inline element becomes `display: inline-block` in the same step. A freely placed element keeps its far edge when the west or north side is dragged (`left`, `top`).
+- **Snapping.** While resizing, and while a freely placed element is dragged (Design mode with Free position on), the edges and centres of the numbered siblings and of the parent's content box attract within 4px on the monitor, with a line in the error colour across both. Alt switches it off. In the flow only the east and south sides snap (the others do not move where they are dragged). The screen sends the rectangles once, at the start (at most 200). A freely placed element that is let go over another container goes into it as before.
+- **Distances.** With an element selected and Alt held, the gaps to the element under the pointer, or to the parent's content box over nothing; the size chip makes room for their numbers.
+- **Keys**, not while a field, the code editor or typing in an element has them; they work with the focus on the canvas or in the screen. Enter and Tab are taken only on the canvas (on the page's buttons they keep their work). Repeated presses within 1s are one undo step.
+
+| Key | In the flow | Placed freely (`position: absolute`) |
+|---|---|---|
+| Up, Left | before the previous sibling | `top` / `left` minus 1px (Shift: 8px) |
+| Down, Right | after the next sibling | `top` / `left` plus 1px (Shift: 8px) |
+| Cmd/Ctrl + Right, Left | width plus, minus 1px (Shift: 8px) | the same |
+| Cmd/Ctrl + Down, Up | height plus, minus 1px (Shift: 8px) | the same |
+| Enter, Shift+Enter | the first child, the parent | the same |
+| Tab, Shift+Tab | the next, the previous sibling (round the end) | the same |
+| Delete, Backspace | remove (Undo brings it back) | the same |
+| Cmd/Ctrl + D | duplicate | the same |
+
+Selecting several elements is not built: the selection is one element (`eid`), and the box, the keys and `applyStyles` take the element they act on as a value.
+
+`tagent-proto-mode` has `handles: true` while the page draws the selection. All of the screen's numbers are in its own px; the page takes only finite ones, held to a range (`readHandleMessage`), from the active frame, and the box, snap and move messages only for the element it has selected.
+
+| From | Message | Meaning |
+|---|---|---|
+| page | `tagent-proto-edit-candidates { eid }` | ask for what a resize can line up with |
+| screen | `tagent-proto-canvas-box { eid, rect, parent, ex, ey, inline, left, top }` | where the selected element is, its parent's content box, the padding and border outside `width` / `height` |
+| screen | `tagent-proto-canvas-snap { eid, rects, parent }` | the siblings' rectangles and the parent's content box |
+| screen | `tagent-proto-canvas-hover { eid, rect, alt }` | the element under the pointer (0: none, the body or one that holds the selected one) |
+| screen | `tagent-proto-canvas-move { phase, eid, dx, dy, alt }`, with `rect, rects, parent, left, top` at `start` | a freely placed element is dragged; the page places it (`end`) or puts it back (`cancel`) |
+| screen | `tagent-proto-canvas-nav { key, shift, mod }` | an arrow, Enter, Tab or Cmd/Ctrl + D pressed in the screen |
+
+**The drop rule in a grid:** a grid counts as a row only when it lays its children out in more than one column; in a one-column grid a drop is before or after by the top and bottom half.

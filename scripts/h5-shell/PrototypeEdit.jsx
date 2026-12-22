@@ -21,7 +21,7 @@ import TextField from './TextField.jsx';
 import { TOUCH } from './theme.mjs';
 import { tf } from './prototype-words.mjs';
 import {
-  PREVIEW_DELAY_MS, applyCode, applyOperation, applyPlacement, applyScreen, changedRange, cleanValue, POSITIONS, describeElement, eidAtOffset, fromEditor, htmlOf, isDirty, markSource, rangeOf, rebase, saveBody, startDraft,
+  PREVIEW_DELAY_MS, applyCode, applyOperation, applyStyles, relativeOf, styleText, applyPlacement, applyScreen, changedRange, cleanValue, POSITIONS, describeElement, eidAtOffset, fromEditor, htmlOf, isDirty, markSource, rangeOf, rebase, saveBody, startDraft,
   stepHistory, toEditor, tooLarge,
 } from './prototype-edit-model.mjs';
 
@@ -134,6 +134,33 @@ export function useProtoEdit({ id, ui, frameRef, screenId, onScreen, onSaved }) 
     window.addEventListener('beforeunload', before);
     return () => { window.removeEventListener('beforeunload', before); if (ui.appLeave) delete ui.appLeave.protos; };
   }, [dirty, leave, ui]);
+
+  // A preview of a drag on the screen (no step of the history); with no styles it is put back as the source has it.
+  const preview = useCallback(styles => {
+    const now = live.current;
+    if (!now.draft || !now.eid) return;
+    send({ type: 'tagent-proto-edit-apply', eid: now.eid, style: styleText(htmlOf(now.draft, now.screenId), now.eid, styles) });
+  }, [send]);
+  // Several properties as one step (the end of a resize or a move, a key press).
+  const restyle = useCallback((styles, join) => {
+    const now = live.current;
+    if (!now.draft || !now.eid) return;
+    const result = applyStyles(now.draft, now.screenId, now.eid, styles, join);
+    if (!result.changed) { preview({}); return; }
+    setDraft(result.draft);
+    live.current = { ...now, draft: result.draft };
+    const html = htmlOf(result.draft, now.screenId);
+    shownRef.current = { ...shownRef.current, html, eid: now.eid };
+    send({ type: 'tagent-proto-edit-apply', eid: now.eid, style: styleText(html, now.eid) });
+  }, [send, preview]);
+  // The selection a key moves to; returns false when there is none that way.
+  const step = useCallback(to => {
+    const now = live.current;
+    if (!now.draft || !now.eid) return false;
+    const next = relativeOf(htmlOf(now.draft, now.screenId), now.eid, to);
+    if (next) select(next, true);
+    return Boolean(next);
+  }, [select]);
 
   const operate = useCallback(action => {
     const now = live.current;
@@ -399,9 +426,15 @@ export function useProtoEdit({ id, ui, frameRef, screenId, onScreen, onSaved }) 
     </Dialog>
   );
 
+  // What is selected right now, for what a message of the screen asks before the page has drawn again.
+  const now = useCallback(() => {
+    const at = live.current;
+    return { eid: at.draft ? at.eid : 0, typing: at.typing, about: at.draft && at.eid ? describeElement(htmlOf(at.draft, at.screenId), at.eid) : null };
+  }, []);
+
   return {
-    editing, draft, dirty, eid, about, computed, typing, saving, epoch, mode, file, reveal, over, start, leave, stop, select, operate, history, handle, loaded, save, conflictDialog, send,
-    setMode, setFile, code, cursorAt, reload, built: setBuilt, placing, setPlacing, free, setFree, placement, screens,
+    now, editing, draft, dirty, eid, about, computed, typing, saving, epoch, mode, file, reveal, over, start, leave, stop, select, operate, history, handle, loaded, save, conflictDialog, send,
+    setMode, setFile, code, preview, restyle, step, cursorAt, reload, built: setBuilt, placing, setPlacing, free, setFree, placement, screens,
   };
 }
 

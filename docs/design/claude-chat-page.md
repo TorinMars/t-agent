@@ -11,6 +11,14 @@ A session that runs Claude through the SDK on the server and is shown as a conve
 - The list, Recent and the header draw it with the `message` icon in Claude's colour (`session-kind.mjs` gives the drawn kind `claude-chat`). Recent entries carry `ui: 'chat'` (`page-state.js`, `recent-sessions.mjs`; the server's merge must keep the field).
 - What needs a terminal screen is not there: the function key row, both keyboard keys, the on-screen keyboard, the mouse handle and ball, the copy view, terminal search, the width button, the input block, and in menus Switch backend, Fork, Restart and browser workflows.
 
+## The two names
+
+The owner's decision, 2026-12-23: the two kinds of session are **Terminal** and **Chat** (their Chinese words are in the dictionaries). A terminal session is the program in a
+terminal; a chat session is the Claude Agent SDK with this page's own view. Where a noun is needed the page says "chat session" or "terminal session"; where the agent matters, a row or a choice names it first, as for terminals: "Claude terminal", "Claude chat". No other names
+("SDK session" and such). Code identifiers, routes, capability names and file names keep `claude-chat` and `ui: 'chat'`. The switch actions of
+phase 2 are named "Switch to chat" and "Switch to terminal" (Chinese in the dictionaries when they are built). The Learn app's chats with the coach are another thing and keep
+their words.
+
 ## The view
 
 - `h5.js` `showChat` puts a `div.h5-chat` into `#h5-terminal`; `chat/chat-mount.jsx` (a chunk of its own, `ui.loadChat`) draws into it. Nothing of it is in the first load; the header chips (`ChatChips.jsx`) are a lazy part too.
@@ -24,7 +32,7 @@ A session that runs Claude through the SDK on the server and is shown as a conve
 - Older history is asked for when the view is within 200px of the top; the row at the top keeps its place.
 - While the page is hidden there is no stream; shown again it continues after the last event.
 - Presence: `POST presence {visible, client}` when the view is shown or hidden and every 15 s while visible; when the page is left, with `keepalive`. `client` is one id per page load.
-- 501 `CHAT_UNSUPPORTED` shows "This engine needs an update for Claude chat". 404 or `CHAT_NOT_CHAT` reads the task's sessions again.
+- 501 `CHAT_UNSUPPORTED` shows "This engine needs an update for chat sessions". 404 or `CHAT_NOT_CHAT` reads the task's sessions again.
 
 ## Reducer rules
 
@@ -55,7 +63,7 @@ Rows are absolutely placed; only those within 600px of the view are in the DOM. 
 The block above the composer has a 2px left border in the `notice` colour and scrolls inside itself (at most 70% of the view), so the composer stays on screen. One request at a time, with "1 of 3".
 
 - Permission: the tool, a two-line summary, the reason, details on demand. Deny (with an optional message), Always allow (for this session or project; only with `suggestions`), Allow once.
-- Question: radio or checkbox options that flow side by side and wrap (short ones share a line; a description follows its label on the same line), with "Other" as one of them: its field opens only when it is chosen. Submit sends `answers`. "Do not answer" denies.
+- Question: radio or checkbox options that flow side by side and wrap (short ones share a line; a description follows its label on the same line), with "Other" as one of them: its field opens only when it is chosen. One question has no heading (the question, then its options). The whole bar of a question is at most 45% of the screen: the questions scroll, the buttons stay. Submit sends `answers`. "Do not answer" denies.
 - Plan: the plan as Markdown in an area of at most half the view; Keep planning (with a message; "Add message" is in the title row, so the three answers share one line on a phone), Approve and accept edits, Approve.
 
 ## Sending and queueing
@@ -75,7 +83,19 @@ Model and permission mode are small chips that open a menu (`POST settings`), wi
 
 ## Phone
 
-The same content and order. Lines and buttons that are tapped are 44px; the input box is always shown, with the send actions and Stop beside it.
+The same content and order. Lines and buttons that are tapped are 44px; the input box is always shown, with the send actions and Stop beside it. In the header a chat keeps its session name: the device tag gives way, and the state is the dot plus "· needs you" (or "· running") only when the whole word fits.
+
+## No notice for the chat that is shown
+
+A request of a chat (permission, question, plan) makes its T-Attention task wait for the person, which raises the "Needs you" banner or card of
+`toast.md`. Not when that chat is the shown session of this page and the page is visible: the request bar is on the screen (`isShownChatRequest` in
+`attention-model.mjs`), and the one-time "Swipe up on the bar" tip does not count it either. Other pages, other sessions and a hidden page get it as
+before. Terminal sessions are unchanged in this.
+
+A "Needs you" notice is keyed by its task (`attention-needs:<item>`) and is taken back (`ui.dismissNotices`) as soon as the task no longer waits
+(answered here or on another device, or the turn ended) or its chat is opened. This holds for every task, terminal sessions' too.
+
+The one-time tip "Swipe up on the bar for what needs you" is neither raised nor kept while the shown chat waits on a request.
 
 ## What a newer server sends
 
@@ -102,7 +122,7 @@ The fixtures' stand-in engine lives only in the tests; the page has no stand-in 
 SDK (the preload of `scripts/claude-chat-real-check.js`, so the host, routes and event stream are the real ones) and the real page at 1440x900 and 390x844
 (touch). It asserts on what the server holds (snapshot, history, T-Attention, the record of what the stand-in got) as well as on the page:
 
-- New session > Claude chat makes a chat row; it is drawn "Claude chat", survives a reload, and the shared Recent list keeps its kind.
+- New session > Claude chat makes a chat session; it is drawn "Claude chat", survives a reload, and the shared Recent list keeps its kind.
 - A message, the streamed answer, a tool line, a fold of three calls; permission (Allow once; Deny with a message), a question and a plan, with the answers
   the stand-in receives.
 - The waiting marks of a chat (row, navigation badge, T-Attention) are those of a terminal; a T-Attention task goes waiting_user and review.

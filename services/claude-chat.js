@@ -723,7 +723,7 @@ function createClaudeChatHost({
   async function exportAs(taskId, terminalId, { format = 'md', thinking = false } = {}) {
     const { row, file } = transcript(taskId, terminalId);
     if (!['md', 'json'].includes(format)) throw fail('CHAT_EXPORT_INVALID', 400);
-    const title = row.title || 'Claude chat';
+    const title = row.title || 'Chat session';
     const body = await runInWorker('export', file, { format, title, sessionId: row.sessionId, thinking }, EXPORT_MS);
     const name = title.replace(/[^\p{L}\p{N}._ -]+/gu, '_').replace(/^[. ]+/, '').slice(0, 80).trim() || 'conversation';
     return { body, filename: `${name}.${format}`, type: format === 'md' ? 'text/markdown; charset=utf-8' : 'application/json; charset=utf-8' };

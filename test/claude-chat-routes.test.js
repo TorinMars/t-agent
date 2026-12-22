@@ -319,7 +319,7 @@ test('one writer of a conversation: a terminal does not continue one while its c
   query.state('running');
   const refused = await call('POST', `${api(task.id)}/terminals`, { agent: 'claude', session_id: id });
   assert.deepEqual([refused.status, refused.body.error], [409, 'CHAT_SESSION_BUSY']);
-  assert.match(refused.body.message, /Claude chat/);
+  assert.match(refused.body.message, /chat session/);
   // A terminal row that already has the conversation gets no shell either (reopen).
   const other = (await call('POST', `${api(task.id)}/terminals`, { agent: 'claude' })).body.terminal_id;
   db.prepare('UPDATE task_terminals SET agent_session_id = ? WHERE terminal_id = ?').run(id, other);
@@ -327,7 +327,7 @@ test('one writer of a conversation: a terminal does not continue one while its c
   const sent = [];
   ws.send = data => sent.push(data);
   terminal.handleWs(ws, { url: `/terminal/ws?taskId=${task.id}&terminalId=${other}&clientId=test` }, { login: 'owner' }, task.id, other);
-  assert.match(sent.join(''), /working in a Claude chat/);
+  assert.match(sent.join(''), /working in a chat session/);
   assert.deepEqual(terminal.liveTerminalIds(task.id).filter(item => item === other), []);
   query.result();
   query.state('idle');

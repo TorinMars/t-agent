@@ -1,4 +1,4 @@
-# Claude chat sessions
+# Chat sessions (Claude)
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
@@ -83,7 +83,7 @@ the child it spawns itself.
 
 The first message starts a process. It is closed after 15 minutes without a turn, an open request, background tasks or queued messages (the row and the
 log stay; the next message resumes). At most `claude_chat_max_live_v1` processes run (default 8, 1 to 32, `tcli settings`
-`sessions.claude-chat-limit`, or Settings > Account and engines > Engines > Claude chat, also for a linked device): a further start ends the idle one used longest ago, and answers 429 `CHAT_LIMIT`
+`sessions.claude-chat-limit`, or Settings > Account and engines > Engines > Chat sessions, also for a linked device): a further start ends the idle one used longest ago, and answers 429 `CHAT_LIMIT`
 when none is idle. A process that ends by itself leaves the state `stopped`, cancels the open requests, and the next message resumes. The server's
 shutdown closes all.
 
@@ -313,7 +313,7 @@ was given is never written to: one without the listener hooks gets them for that
 ### The page mode
 
 `node scripts/claude-chat-real-check.js --page --shots <dir> (--real --claude-home <path> | --fake)` (`scripts/claude-chat-real-check-page.js`) opens
-the real page of the check's server in headless Chromium at 1440x900, creates a Claude chat through New session, sends a message that reads `note.txt`,
+the real page of the check's server in headless Chromium at 1440x900, creates a chat session through New session, sends a message that reads `note.txt`,
 then one that needs a file write and answers the request with "Allow once"; it does the same again in a second session at 390x844 (touch). Its steps are
 `page-answer`, `page-request`, `page-phone-answer` and `page-phone-request`, run instead of the steps above, and it saves `page-answer.png`,
 `page-request.png`, `page-done.png` and the same three as `page-phone-*.png` into the folder of `--shots`. The work folder is the temporary one. Without

@@ -52,7 +52,7 @@ function Line({ name, text, retry }) {
 }
 
 function Empty({ view, retry }) {
-  const text = view.unsupported ? t('This engine needs an update for Claude chat')
+  const text = view.unsupported ? t('This engine needs an update for chat sessions')
     : view.failed ? t(view.failed) : view.loading ? t('Loading…') : '';
   if (!text) return null;
   return (

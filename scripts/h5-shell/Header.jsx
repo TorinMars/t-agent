@@ -166,11 +166,11 @@ export function Header({ ui }) {
               sx={{ fontWeight: 500, lineHeight: '22px' }}>{taskName}</Typography>
             <Box className="h5-task-subline" sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0, height: 20 }}>
               {state.hasTarget ? <StateDot ui={ui} /> : null}
-              {device}
+              {/* A chat's header has less room (its chip): the device tag gives way, the session name stays. */}
+              {state.chat && device ? <Box sx={{ display: 'flex', flex: '0 1 auto', minWidth: 0, maxWidth: 64, overflow: 'hidden', '& > *': { minWidth: 0, maxWidth: '100%' } }}>{device}</Box> : device}
               <BackendBadge backend={state.backend} onClick={state.backendSwitch ? () => ui.actions.openBackendSwitch() : undefined} />
-              {/* The name gives way first, so a narrow header cuts the state word only when nothing else is left to cut. */}
-              <Typography id="h5-session-name" className="h5-session-name" variant="caption" component="span" color="text.secondary" noWrap translate="no" sx={{ flex: '0 100 auto', minWidth: 0 }}>{state.sessionName || ' '}</Typography>
-              {state.hasTarget ? <StateWord ui={ui} /> : null}
+              <Typography id="h5-session-name" className="h5-session-name" variant="caption" component="span" color="text.secondary" noWrap translate="no" sx={{ flex: '0 1 auto', minWidth: 0 }}>{state.sessionName || ' '}</Typography>
+              {!state.hasTarget ? null : state.chat ? <FittingStateWord ui={ui} /> : <StateWord ui={ui} />}
             </Box>
           </ButtonBase>
         )}
@@ -298,13 +298,28 @@ function StateHint({ ui, agent }) {
     </Typography>
   );
 }
+// A chat on a phone: the dot, and one short word in the room the name leaves ("Phone" in docs/design/claude-chat-page.md). The box takes what is left
+// and wraps: a word that does not fit drops to a second line, which is clipped, so it is never cut off.
+function FittingStateWord({ ui }) {
+  const state = useShownState(ui);
+  if (state !== 'running' && state !== 'waiting') return null;
+  return (
+    <Box sx={{ flex: '1 1 0', minWidth: 0, height: 20, overflow: 'hidden', display: 'flex', flexWrap: 'wrap', alignContent: 'flex-start' }}>
+      <Box component="span" aria-hidden="true" sx={{ width: '1px', height: 20 }} />
+      <Typography className="h5-header-state" variant="caption" component="span" noWrap color={state === 'waiting' ? 'warning.main' : 'text.secondary'} sx={{ flex: '0 0 auto', lineHeight: '20px' }}>
+        {`· ${t(stateWord(STATE_WORDS, state, null))}`}
+      </Typography>
+    </Box>
+  );
+}
+
 // Phone: "· running" / "· needs you" after the session name on the status line.
 function StateWord({ ui }) {
   const state = useShownState(ui);
   const kind = useShownKind(ui);
   if (state !== 'running' && state !== 'waiting') return null;
   return (
-    <Typography className="h5-header-state" variant="caption" component="span" noWrap color={state === 'waiting' ? 'warning.main' : 'text.secondary'} sx={{ flex: '0 1 auto', minWidth: 0 }}>
+    <Typography className="h5-header-state" variant="caption" component="span" noWrap color={state === 'waiting' ? 'warning.main' : 'text.secondary'} sx={{ flex: '0 0 auto' }}>
       {`· ${t(stateWord(STATE_WORDS, state, kind))}`}
     </Typography>
   );

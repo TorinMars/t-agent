@@ -12,9 +12,9 @@ export const TEXT_MAX = 200000;
 
 // The server's codes as sentences for the person.
 export const ERROR_TEXT = {
-  CHAT_UNSUPPORTED: 'This engine needs an update for Claude chat',
+  CHAT_UNSUPPORTED: 'This engine needs an update for chat sessions',
   CHAT_NOT_CHAT: 'This session is a terminal session now',
-  CHAT_LIMIT: 'Too many Claude chats are running on this engine. Close one and try again',
+  CHAT_LIMIT: 'Too many chat sessions are running on this engine. Close one and try again',
   CHAT_SIGNED_OUT: 'Claude is signed out. Open a Claude terminal session and run /login',
   CHAT_START_FAILED: 'Claude could not be started',
   CHAT_QUEUE_FULL: 'Too many messages are waiting',

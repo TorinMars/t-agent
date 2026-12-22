@@ -56,6 +56,42 @@ function createFakePerson() {
     query.toolResult(id, output);
     record(query, 'user', [{ type: 'tool_result', tool_use_id: id, content: output }]);
   }
+  // Calls of the Agent tool that run at the same time: every sub-agent says something, searches and reads, its items under its call
+  // (`parent_tool_use_id`, and its own transcript file). The read stays unanswered until the file `release-agents` is in the folder.
+  async function delegate(query, jobs) {
+    const me = state.get(query);
+    const agents = jobs.map(description => ({ description, id: `toolu_${crypto.randomUUID().slice(0, 8)}`, agentId: `agent${crypto.randomUUID().slice(0, 8)}`, last: null }));
+    const own = (agent, type, content) => {
+      const message = type === 'assistant' ? { id: `msg_${crypto.randomUUID().slice(0, 8)}`, role: type, content } : { role: type, content };
+      query.emit({ type, session_id: me.id, parent_tool_use_id: agent.id, message });
+      const file = path.join(fileOf(query, me.id).replace(/\.jsonl$/, ''), 'subagents', `agent-${agent.agentId}.jsonl`);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      const uuid = crypto.randomUUID();
+      fs.appendFileSync(file, `${JSON.stringify({ uuid, parentUuid: agent.last, isSidechain: true, type, message, timestamp: new Date().toISOString() })}\n`);
+      agent.last = uuid;
+    };
+    for (const agent of agents) {
+      const input = { description: agent.description, prompt: `${agent.description}.`, subagent_type: 'Explore' };
+      query.toolUse('Agent', input, agent.id);
+      record(query, 'assistant', [{ type: 'tool_use', id: agent.id, name: 'Agent', input }]);
+    }
+    for (const agent of agents) {
+      own(agent, 'assistant', [{ type: 'text', text: `Working on: ${agent.description}.` }]);
+      own(agent, 'assistant', [{ type: 'tool_use', id: `${agent.id}_g`, name: 'Grep', input: { pattern: 'build', path: query.options.cwd } }]);
+      own(agent, 'user', [{ type: 'tool_result', tool_use_id: `${agent.id}_g`, content: 'note.txt:1:build' }]);
+      own(agent, 'assistant', [{ type: 'tool_use', id: `${agent.id}_r`, name: 'Read', input: { file_path: path.join(query.options.cwd, 'note.txt') } }]);
+    }
+    const release = path.join(query.options.cwd, 'release-agents');
+    for (let i = 0; i < 600 && !fs.existsSync(release) && !query.closed; i += 1) await sleep(100);
+    for (const agent of agents) {
+      own(agent, 'user', [{ type: 'tool_result', tool_use_id: `${agent.id}_r`, content: 'pineapple' }]);
+      own(agent, 'assistant', [{ type: 'text', text: `Done: ${agent.description}.` }]);
+      const result = [{ type: 'tool_result', tool_use_id: agent.id, content: `Done: ${agent.description}.` }];
+      query.toolResult(agent.id, result[0].content);
+      record(query, 'user', result, { toolUseResult: { agentId: agent.agentId } });
+    }
+  }
+
   // A request of canUseTool with the hooks Claude Code runs around it.
   async function ask(query, name, input, extra = {}) {
     const waiting = name === 'AskUserQuestion' || name === 'ExitPlanMode';
@@ -124,6 +160,11 @@ function createFakePerson() {
       const limit = /^Write/.test(text) ? 100 : 8;
       for (let i = 0; i < limit && !me.interrupted && !query.closed; i += 1) await sleep(100);
       return say(query, me.interrupted ? 'Stopped.' : 'done');
+    }
+    if (/^Delegate (one|two) /.test(text)) {
+      const two = /^Delegate two /.test(text);
+      await delegate(query, two ? ['Find the build script', 'List the test files'] : ['Find the build script']);
+      return say(query, two ? 'Both sub-agents are done.' : 'The sub-agent is done.');
     }
     if (/^Check three/.test(text)) {
       for (const name of ['one.txt', 'two.txt', 'three.txt']) tool(query, 'Read', { file_path: path.join(query.options.cwd, name) }, 'ok');

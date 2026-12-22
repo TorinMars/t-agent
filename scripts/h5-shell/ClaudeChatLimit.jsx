@@ -7,7 +7,7 @@ import { Feedback, Hint, Section, useFeedback } from './Form.jsx';
 import { ScopeLabel } from './ScopeLabel.jsx';
 import { useDeviceTarget } from './DeviceTarget.jsx';
 
-// "Claude chat", a part of the Settings page "Engines" (`#h5-sec-claude-chat-limit`), next to "Claude Code": how many Claude chat sessions of the machine
+// "Chat sessions", a part of the Settings page "Engines" (`#h5-sec-claude-chat-limit`), next to "Claude Code": how many Claude chat sessions of the machine
 // chosen in "Settings for" may keep a Claude process running at once ("Limits" in docs/design/claude-chat.md). GET and PUT /api/claude-chat-settings.
 const BASE = '/api/claude-chat-settings';
 const OUTDATED = ['DEVICE_SETTING_NOT_ALLOWED', 'DEVICE_SETTINGS_UNSUPPORTED'];
@@ -38,8 +38,8 @@ function ClaudeChatLimit({ opened, call }) {
     finally { setBusy(false); }
   };
   return (
-    <Section id="claude-chat-limit" title="Claude chat" aside={<ScopeLabel />}>
-      <Hint>{t('How many Claude chat sessions may keep a Claude process running at once (each takes several hundred MB). Idle ones end first.')}</Hint>
+    <Section id="claude-chat-limit" title="Chat sessions" aside={<ScopeLabel />}>
+      <Hint>{t('How many chat sessions may keep a Claude process running at once (each takes several hundred MB). Idle ones end first.')}</Hint>
       {outdated ? <Hint id="h5-claude-chat-limit-outdated">{t('Update that device to change this here.')}</Hint> : (
         <Box component="form" onSubmit={save} sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
           <TextField id="h5-claude-chat-limit" type="number" size="small" label={t('Processes at once')} value={value} onChange={event => setValue(event.target.value)}

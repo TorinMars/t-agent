@@ -25,7 +25,7 @@ Each new feature has asked for its own place:
 
 - **Core: three things, fixed.** Sessions (tasks, terminals, the header, the drawer, the bottom area, the switcher, the Docs and Files sheets), T-Attention (list, calendar, schedules, notifiers) and Settings. Only they always have a place in the bar and the rail.
 - **Everything else is an app:** a feature with a screen of its own that a person can leave out. Today Mind maps, Prototypes, Learn, Browser extension, Usage time, Memories and, on an Android phone, T-Music, VPN, Skip ads, Floating ball and Remote ADB (off until turned on). An app can be turned on or off, pinned, and has one settings page.
-- **Not an app:** a part of a core feature (terminal width, VS Code, plan usage, notebooks, Claude chat sessions, saved commands, task move, agent backends), a service with no screen (cloud keys, translation, the main engine, access) and a plugin with no screen (listeners, notifiers, the VS Code extension).
+- **Not an app:** a part of a core feature (terminal width, VS Code, plan usage, notebooks, chat sessions, saved commands, task move, agent backends), a service with no screen (cloud keys, translation, the main engine, access) and a plugin with no screen (listeners, notifiers, the VS Code extension).
 - **An app is a unit of presence, a plugin a unit of installation.** "Installed means installed on every engine" (task 301) stays; "enabled" is a second flag, also the same on every engine. An app that is installed and off is hidden everywhere and keeps its data and its tcli group.
 
 ## The inventory
@@ -224,7 +224,7 @@ And: **default `off`** (it downloads a program and opens a connection to a serve
 
 The owner's request (2026-12-22, T-Attention task 460); the design and the three answers are in [shared-clipboard.md](shared-clipboard.md): app `clipboard` (not core), no pinned place by code (`pinnable: true`), its settings on its own page `app:clipboard` (the switch of every device). Default off (it reads the clipboard), tcli group `clip`, test area `clipboard`, data on the server (shared history, a device-scope switch per computer).
 
-### Claude chat (the gate, answered)
+### Chat sessions (the gate, answered)
 
 The owner's request (2026-12-23: a new kind of Claude session, on the Claude SDK, in our own shell); the design is in [claude-chat.md](claude-chat.md) and [claude-chat-page.md](claude-chat-page.md).
 

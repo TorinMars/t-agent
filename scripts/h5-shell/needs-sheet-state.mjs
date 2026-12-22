@@ -2,6 +2,7 @@
 // `openNeeds`, `closeNeeds` and `toggleNeeds` (the store's `needsOpen`), the keyboard shortcut (Cmd or Ctrl+Shift+Y) and the one-time tip. The sheet itself is
 // NeedsSheet.jsx (a lazy chunk); the swipe is BarGestures.jsx.
 import { needsTotal } from './attention-browser-requests.mjs';
+import { isShownChatRequest } from './attention-model.mjs';
 import { isNeedsShortcut, needsTipDue } from './needs-model.mjs';
 import { isApp } from './store.mjs';
 import { readShared, writeShared } from './shared-store.mjs';
@@ -62,7 +63,10 @@ export function startNeeds(ui, { t = text => text, apple = false, doc = document
   // The one-time tip: a feedback capsule "Swipe up on the bar for what needs you" the first time something needs the person on a phone, once per person.
   let tipTimer = 0;
   let tipShown = false;
-  const count = s => needsTotal(s.attention && s.attention.needs, s.browserRequests);
+  // While the chat that is shown waits on a request there is no tip, also for the other things that wait, and one that is up goes: it would lie over
+  // the chat the person is answering.
+  const onScreen = s => ((s.attention && s.attention.items) || []).filter(item => isShownChatRequest(item, s, doc.visibilityState !== 'hidden')).length;
+  const count = s => (onScreen(s) ? 0 : needsTotal(s.attention && s.attention.needs, s.browserRequests));
   const due = s => needsTipDue({ seen: false, count: count(s), narrow: !s.wide, touch: s.input === 'touch' });
   const seen = () => readShared(NEEDS_TIP_KEY) === '1';
   const maybeTip = () => {
@@ -83,6 +87,7 @@ export function startNeeds(ui, { t = text => text, apple = false, doc = document
     const now = others(s);
     if (now && !otherOpen && s.wide && s.needsOpen) ui.actions.closeNeeds();
     otherOpen = now;
+    if (ui.dismissNotices && (s.notices || []).some(notice => notice.key === 'needs-tip') && onScreen(s)) ui.dismissNotices('needs-tip');
     if (!tipShown) maybeTip();
   });
   maybeTip();

@@ -106,9 +106,9 @@ function isChatRow(taskId, id) {
 }
 // The sessions the host has seen that are still listed, with their activity.
 const chatSessions = wanted => (chatHost ? chatHost.sessions().filter(item => (!wanted || wanted.has(item.taskId)) && isListedTerminal(item.taskId, item.terminalId)) : []);
-const CHAT_NOT_TERMINAL_TEXT = 'This session is a Claude chat, not a terminal.';
+const CHAT_NOT_TERMINAL_TEXT = 'This session is a chat session, not a terminal session.';
 // One conversation is written by one process: a Claude terminal does not continue one while its chat session works.
-const CHAT_BUSY_TEXT = 'This conversation is working in a Claude chat. Wait until it has finished, or stop it there, then open it in a terminal.';
+const CHAT_BUSY_TEXT = 'This conversation is working in a chat session. Wait until it has finished, or stop it there, then open it in a terminal.';
 const chatHolds = sessionId => Boolean(sessionId && chatHost && chatHost.holds(sessionId));
 // A chat session that was deleted, or is marked to be (delete with Undo): it takes no message, and no terminal takes its place.
 function chatClosed(taskId, id) {

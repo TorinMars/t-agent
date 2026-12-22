@@ -193,6 +193,97 @@ const badge = (view, selector) => view.page.waitForFunction(sel => {
   return Boolean(el) && !el.classList.contains('MuiBadge-invisible') && el.textContent === '1';
 }, selector);
 
+// The "needs you" notice of a request for the given tool ("No notice for the chat that is shown" in docs/design/claude-chat-page.md).
+const needsNotice = view => view.page.locator('.h5-notice', { hasText: 'permission to use Write' });
+// The phone header while a chat waits: the session name stays, and the state word is either whole or not drawn at all (wrapped out of the line).
+async function assertHeaderFits(page, label) {
+  // With room (a short name) the word is drawn, whole.
+  const short = await page.evaluate(() => {
+    const name = document.getElementById('h5-session-name');
+    const was = name.textContent;
+    name.textContent = 's1';
+    const line = document.querySelector('.h5-task-subline').getBoundingClientRect();
+    const box = document.querySelector('.h5-header-state').getBoundingClientRect();
+    name.textContent = was;
+    return box.top < line.bottom - 1 && box.right <= line.right + 1;
+  });
+  assert.ok(short, `${label}: with a short name the state word is drawn`);
+  for (const width of [390, 360]) {
+    await page.setViewportSize({ width, height: 844 });
+    await settled(page);
+    const seen = await page.evaluate(() => {
+      const line = document.querySelector('.h5-task-subline').getBoundingClientRect();
+      const name = document.getElementById('h5-session-name').getBoundingClientRect();
+      const word = document.querySelector('.h5-header-state');
+      const box = word && word.getBoundingClientRect();
+      return { name: name.width, drawn: Boolean(box) && box.top < line.bottom - 1, whole: Boolean(box) && box.right <= line.right + 1 && word.scrollWidth <= word.clientWidth + 1 };
+    });
+    assert.ok(seen.name >= 30, `${label} ${width}: the session name stays (${seen.name}px)`);
+    assert.ok(!seen.drawn || seen.whole, `${label} ${width}: the state word is whole or not drawn`);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await settled(page);
+}
+// The request bar of a phone: at most about 45% of the screen, its buttons inside it.
+async function assertBarFits(page, height) {
+  const bar = await page.locator('.h5-chat-request').boundingBox();
+  const submit = await page.locator('.h5-chat-submit').boundingBox();
+  assert.ok(bar.height <= height * 0.45 + 2, `the bar is ${bar.height}px of ${height}px`);
+  assert.ok(submit.y >= bar.y && submit.y + submit.height <= bar.y + bar.height + 1, 'Submit is inside the bar');
+}
+
+// A call of the Agent tool in the shown, idle chat: while it runs its sub-agent's items are indented under it; finished, it is one line with
+// the count; opened, the items are there again; two calls at once each have their own items.
+async function subagents(view, id, size) {
+  const { page } = view;
+  const release = path.join(work, 'release-agents');
+  const calls = page.locator('.h5-chat-tool', { has: page.locator('.h5-chat-tool-line', { hasText: /^Agent/ }) });
+  const read = page.locator('.h5-chat-tool', { has: page.locator('.h5-chat-tool-line', { hasText: /^Read/ }) }).last();
+  const note = page.locator('.h5-chat-tool', { hasText: 'steps of the sub-agent' });
+  const said = text => page.locator('.h5-chat-answer', { hasText: text });
+  const left = async locator => (await locator.boundingBox()).x;
+
+  fs.rmSync(release, { force: true });
+  await send(view, 'Delegate one search to a sub-agent.');
+  await said('Working on: Find the build script.').waitFor();
+  const call = calls.last();
+  await page.locator('.h5-chat-tool[data-status="running"]', { hasText: 'Read' }).waitFor();
+  assert.equal(await call.getAttribute('data-status'), 'running');
+  assert.ok((await left(read.locator('.h5-chat-tool-line'))) > (await left(call.locator('.h5-chat-tool-line'))), 'indented under its call');
+  await shot(view, `subagent-${size}-running.png`);
+  fs.writeFileSync(release, '');
+  await said('The sub-agent is done.').waitFor();
+  await idle(id);
+  await note.last().waitFor();
+  assert.equal(await said('Working on: Find the build script.').count(), 0, 'folded once it has finished');
+  await shot(view, `subagent-${size}-finished.png`);
+  await view.press(calls.last().locator('.h5-chat-tool-line'));
+  await said('Working on: Find the build script.').waitFor();
+  await said('Done: Find the build script.').first().waitFor();
+  await shot(view, `subagent-${size}-opened.png`);
+  await page.reload();
+  await said('The sub-agent is done.').waitFor();
+  await note.last().waitFor();
+  await view.press(calls.last().locator('.h5-chat-tool-line'));
+  await said('Working on: Find the build script.').waitFor();
+
+  fs.rmSync(release, { force: true });
+  await send(view, 'Delegate two searches to sub-agents.');
+  await said('Working on: List the test files.').waitFor();
+  const running = page.locator('.h5-chat-tool[data-status="running"]', { has: page.locator('.h5-chat-tool-line', { hasText: /^Agent/ }) });
+  await until(async () => (await running.count()) === 2, 'two sub-agents at once');
+  await until(async () => (await page.locator('.h5-chat-tool[data-status="running"]', { hasText: 'Read' }).count()) === 2, 'each with its own call');
+  const second = await running.nth(1).boundingBox();
+  const own = await said('Working on: Find the build script.').last().boundingBox();
+  assert.ok(own.y < (await said('Working on: List the test files.').boundingBox()).y && second.y > (await running.nth(0).boundingBox()).y, 'each under its own call');
+  assert.ok(own.y < second.y, 'the first one\'s items come before the second call');
+  await shot(view, `subagent-${size}-two.png`);
+  fs.writeFileSync(release, '');
+  await said('Both sub-agents are done.').waitFor();
+  await idle(id);
+  fs.rmSync(release, { force: true });
+}
+
 async function computer(browser) {
   let view = await openPage(browser, true);
   const { page } = view;
@@ -239,6 +330,7 @@ async function computer(browser) {
   await row(view, first).and(page.locator('[data-status="waiting"]')).waitFor();
   await badge(view, '#h5-nav-waiting');
   await itemIs(first, 'waiting_user');
+  await needsNotice(view).first().waitFor(); // a request in another chat raises the notice
   await shot(view, 'real-computer-waiting-row.png');
   await page.locator('#h5-nav-attention').click();
   await page.locator('.h5-attention-row[data-status="waiting_user"]').first().waitFor();
@@ -247,6 +339,7 @@ async function computer(browser) {
   await showSession(view, first);
   await request(view, 'permission');
   await page.locator('.h5-chat-status', { hasText: 'Waiting for you' }).waitFor();
+  await needsNotice(view).first().waitFor({ state: 'detached', timeout: 2000 }); // the chat is shown now: its notice goes
   await shot(view, 'real-computer-permission.png');
   await page.locator('.h5-chat-allow').click();
   await requestGone(view);
@@ -259,6 +352,9 @@ async function computer(browser) {
   // ── Deny with a message ──
   await send(view, 'Please create a file named out2.txt now.');
   await request(view, 'permission');
+  await itemIs(first, 'waiting_user');
+  await sleep(800);
+  assert.equal(await needsNotice(view).count(), 0, 'no notice for the request of the chat that is shown');
   await page.locator('.h5-chat-deny-message').click();
   await page.locator('.h5-chat-request input, .h5-chat-request textarea').first().fill('Not that file.');
   await page.locator('.h5-chat-deny').click();
@@ -269,6 +365,18 @@ async function computer(browser) {
   const denied = (await answersOf('Write')).at(-1).result;
   assert.equal(denied.behavior, 'deny');
   assert.match(denied.message, /Not that file\./);
+
+  // ── A request of another chat, answered from another device: its notice goes without a tap ──
+  // Sent only once the other chat is shown: a request raised while this one is still shown would rightly have no notice.
+  await showSession(view, second);
+  await api('POST', `${chatUrl(first)}/messages`, { id: crypto.randomUUID(), text: 'Please create a file named out3.txt now.' }, 202);
+  await until(async () => (await snapshot(first)).state === 'waiting', 'the waiting session');
+  await needsNotice(view).first().waitFor();
+  const [waiting] = (await snapshot(first)).pending;
+  await api('POST', `${chatUrl(first)}/requests/${waiting.id}`, { decision: 'deny', remember: 'no' });
+  await needsNotice(view).first().waitFor({ state: 'detached', timeout: 3000 });
+  await idle(first);
+  await showSession(view, first);
 
   // ── A question and a plan ──
   await send(view, 'Use the AskUserQuestion tool.');
@@ -406,6 +514,11 @@ async function computer(browser) {
   await menu(second);
   await view.page.locator('#h5-session-menu [role="menuitem"]', { hasText: 'Delete session' }).click();
   await until(async () => !(await api('GET', `/api/tasks/${task}/terminals`)).some(item => item.terminal_id === second), 'the session gone from the server', 40_000);
+  const third = await newChat(view);
+  await send(view, 'Say hello.');
+  await answered(view, 'hello');
+  await idle(third);
+  await subagents(view, third, 'computer');
   assert.deepEqual(view.errors, []);
   await view.context.close();
   return first;
@@ -466,17 +579,39 @@ async function phone(browser) {
   await view.press(row(view, first).locator('.h5-terminal-main'));
   await request(view, 'permission');
   for (const button of await page.locator('.h5-chat-actions button').all()) assert.ok((await button.boundingBox()).height >= 44, 'a 44px target');
+  assert.equal(await needsNotice(view).count(), 0, 'no notice over the chat that is shown');
+  // Nor the one-time tip about what needs the person, although the list of this page had raised it by now.
+  await page.locator('.h5-notice', { hasText: 'Swipe up on the bar' }).waitFor({ state: 'detached', timeout: 3000 });
+  await sleep(2000);
+  assert.equal(await page.locator('.h5-notice', { hasText: 'Swipe up on the bar' }).count(), 0, 'no tip over the chat that waits');
+  await assertHeaderFits(page, 'English');
   await shot(view, 'real-phone-permission.png');
   await page.locator('.h5-chat-allow').tap();
   await requestGone(view);
   await answered(view, 'Created.');
   await idle(first);
 
+  await send(view, 'Use the AskUserQuestion tool.');
+  await request(view, 'question');
+  const tops = await page.locator('.h5-chat-option').evaluateAll(nodes => new Set(nodes.map(node => Math.round(node.getBoundingClientRect().top))).size);
+  assert.equal(tops, 1, 'one question with short options: the question, then one row of options');
+  await shot(view, 'real-phone-one-question.png');
+  await page.locator('.h5-chat-option', { hasText: 'Blue' }).tap();
+  await page.locator('.h5-chat-submit').tap();
+  await requestGone(view);
+  await idle(first);
+
   await send(view, 'Ask two questions.');
   await request(view, 'question');
   const options = page.locator('.h5-chat-option');
   for (const option of await options.all()) assert.ok((await option.boundingBox()).height >= 44, 'a 44px option');
+  await assertBarFits(page, 844);
   await shot(view, 'real-phone-two-questions.png');
+  await page.setViewportSize({ width: 360, height: 640 });
+  await settled(page);
+  await assertBarFits(page, 640);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await settled(page);
   await page.locator('.h5-chat-option', { hasText: 'pnpm' }).tap();
   await page.locator('.h5-chat-option', { hasText: 'Lint' }).tap();
   await page.locator('.h5-chat-submit').tap();
@@ -491,6 +626,7 @@ async function phone(browser) {
   await page.locator('.h5-chat-approve').tap();
   await requestGone(view);
   await idle(first);
+  await subagents(view, first, 'phone');
   assert.deepEqual(view.errors, []);
   await view.context.close();
   return first;
@@ -503,6 +639,7 @@ async function chinese(browser, id) {
   await send(view, 'Ask two questions.');
   await view.page.locator('.h5-chat-submit', { hasText: '\u63d0\u4ea4' }).waitFor();
   await view.page.locator('.h5-chat-status', { hasText: '\u7b49' }).waitFor().catch(() => {});
+  await assertHeaderFits(view.page, 'Chinese');
   await shot(view, 'real-phone-zh.png');
   await view.page.locator('.h5-chat-deny').tap();
   await requestGone(view);

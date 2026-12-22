@@ -15,7 +15,7 @@ import { toolLabel, toolSummary } from './chat-format.mjs';
 
 const BUTTON = { minHeight: 28, py: 0, px: 1, typography: 'body2', fontWeight: 500, [TOUCH]: { minHeight: 44, px: 0.75 } };
 const INPUT = { typography: 'chat', py: 0.25, px: 1, [TOUCH]: { minHeight: 44, py: 1 } };
-const Actions = ({ children }) => <Box className="h5-chat-actions" sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center', gap: 0.5, mt: 0.5 }}>{children}</Box>;
+const Actions = ({ children }) => <Box className="h5-chat-actions" sx={{ flex: '0 0 auto', display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center', gap: 0.5, mt: 0.5 }}>{children}</Box>;
 const Title = ({ text, count, action }) => (
   <Box sx={{ display: 'flex', alignItems: action ? 'center' : 'baseline', gap: 1, typography: 'chat', fontWeight: 700 }}>
     <Box component="span" sx={{ flex: '1 1 auto', minWidth: 0 }}>{text}</Box>
@@ -61,8 +61,8 @@ function Permission({ request, count, respond, cwd }) {
 function Option({ multi, on, other = false, onChange, children }) {
   const Control = multi ? Checkbox : Radio;
   return (
-    <Box component="label" className={other ? 'h5-chat-option h5-chat-option-other' : 'h5-chat-option'} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.25, cursor: 'pointer', minHeight: 24, maxWidth: '100%', [TOUCH]: { minHeight: 44 } }}>
-      <Control size="small" checked={on} onChange={onChange} sx={{ p: 0.25, [TOUCH]: { p: 0.75 } }} />
+    <Box component="label" className={other ? 'h5-chat-option h5-chat-option-other' : 'h5-chat-option'} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.25, cursor: 'pointer', minHeight: 24, maxWidth: '100%', [TOUCH]: { minHeight: 44, minWidth: 44 } }}>
+      <Control size="small" checked={on} onChange={onChange} sx={{ p: 0.25, [TOUCH]: { px: 0.25, py: 1.5 } }} />
       <Box component="span" sx={{ typography: 'chat', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{children}</Box>
     </Box>
   );
@@ -91,28 +91,32 @@ function Question({ request, count, respond }) {
     if (!on) setOther({ ...other, [q.question]: '' });
     else if (!q.multiSelect) setPicked({ ...picked, [q.question]: [] });
   };
+  // One question needs no heading: the question, then its options. The answers scroll when the bar would be too tall; the buttons stay.
+  const heading = questions.length > 1;
   return (
     <>
-      <Title text={t(questions.length > 1 ? 'Claude has questions' : 'Claude has a question')} count={count} />
-      {questions.map(q => (
-        <Box key={q.question} role={q.multiSelect ? 'group' : 'radiogroup'} aria-label={q.question} sx={{ mt: 0.5 }}>
-          <Box translate="no" sx={{ typography: 'chat' }}>{q.question}</Box>
-          {/* The options flow side by side and wrap: short ones share a line. */}
-          <Box sx={{ display: 'flex', flexWrap: 'wrap', columnGap: 1.5 }}>
-            {(q.options || []).map(option => (
-              <Option key={option.label} multi={q.multiSelect} on={(picked[q.question] || []).includes(option.label)} onChange={() => choose(q, option.label)}>
-                <span translate="no">{option.label}</span>
-                {option.description ? <Box component="span" translate="no" sx={{ color: 'text.secondary' }}>{` · ${option.description}`}</Box> : null}
-              </Option>
-            ))}
-            <Option multi={q.multiSelect} other on={Boolean(typing[q.question])} onChange={() => chooseOther(q)}>{t('Other')}</Option>
+      {heading ? <Title text={t('Claude has questions')} count={count} /> : null}
+      <Box className="h5-chat-questions" sx={{ flex: '1 1 auto', minHeight: 44, overflow: 'auto', overscrollBehavior: 'contain' }}>
+        {questions.map(q => (
+          <Box key={q.question} role={q.multiSelect ? 'group' : 'radiogroup'} aria-label={q.question} sx={{ mt: heading ? 0.5 : 0 }}>
+            {heading ? <Box translate="no" sx={{ typography: 'chat' }}>{q.question}</Box> : <Title text={<span translate="no">{q.question}</span>} count={count} />}
+            {/* The options flow side by side and wrap: short ones share a line. */}
+            <Box sx={{ display: 'flex', flexWrap: 'wrap', columnGap: 1, [TOUCH]: { mt: -0.5 } }}>
+              {(q.options || []).map(option => (
+                <Option key={option.label} multi={q.multiSelect} on={(picked[q.question] || []).includes(option.label)} onChange={() => choose(q, option.label)}>
+                  <span translate="no">{option.label}</span>
+                  {option.description ? <Box component="span" translate="no" sx={{ typography: 'caption', color: 'text.secondary' }}>{` · ${option.description}`}</Box> : null}
+                </Option>
+              ))}
+              <Option multi={q.multiSelect} other on={Boolean(typing[q.question])} onChange={() => chooseOther(q)}>{t('Other')}</Option>
+            </Box>
+            {typing[q.question] ? (
+              <OutlinedInput className="h5-chat-other" fullWidth size="small" autoFocus value={other[q.question] || ''} placeholder={t('Other')} inputProps={{ 'aria-label': t('Other') }} sx={{ mt: 0.25, maxWidth: 480, ...INPUT }}
+                onChange={event => setOther({ ...other, [q.question]: event.target.value })} />
+            ) : null}
           </Box>
-          {typing[q.question] ? (
-            <OutlinedInput className="h5-chat-other" fullWidth size="small" autoFocus value={other[q.question] || ''} placeholder={t('Other')} inputProps={{ 'aria-label': t('Other') }} sx={{ mt: 0.25, maxWidth: 480, ...INPUT }}
-              onChange={event => setOther({ ...other, [q.question]: event.target.value })} />
-          ) : null}
-        </Box>
-      ))}
+        ))}
+      </Box>
       <Actions>
         <Button size="small" className="h5-chat-deny" onClick={() => respond({ decision: 'deny', remember: 'no' })} sx={BUTTON}>{t('Do not answer')}</Button>
         <Button size="small" className="h5-chat-submit" variant="contained" disabled={!complete} onClick={() => respond({ decision: 'allow', remember: 'no', answers: Object.fromEntries(questions.map(q => [q.question, answerOf(q)])) })} sx={BUTTON}>{t('Submit')}</Button>
@@ -148,7 +152,7 @@ export function ChatRequest({ pending, respond, cwd, viewHeight }) {
   const count = pending.length > 1 ? tfill('{1} of {2}', 1, pending.length) : '';
   return (
     <Box className="h5-chat-request" data-kind={request.kind} role="group" aria-label={t('Claude is waiting for you')}
-      sx={{ flex: '0 1 auto', minHeight: 0, maxHeight: '70%', overflow: 'auto', overscrollBehavior: 'contain', borderLeft: 2, borderColor: 'notice.main', borderTop: 1, borderTopColor: 'divider', bgcolor: 'background.paper', px: { xs: 1, sm: 1.5 }, py: 1 }}>
+      sx={{ flex: '0 1 auto', minHeight: 0, maxHeight: '70%', overflow: 'auto', overscrollBehavior: 'contain', ...(request.kind === 'question' ? { display: 'flex', flexDirection: 'column', overflow: 'hidden', maxHeight: 'min(70%, 45dvh)' } : {}), borderLeft: 2, borderColor: 'notice.main', borderTop: 1, borderTopColor: 'divider', bgcolor: 'background.paper', px: { xs: 1, sm: 1.5 }, py: 1 }}>
       <Kind key={request.id} request={request} count={count} cwd={cwd} viewHeight={viewHeight} respond={body => respond(request.id, body)} />
     </Box>
   );

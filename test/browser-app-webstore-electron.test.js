@@ -11,6 +11,7 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { makeKey, makeSignedCrx3 } = require('./fixtures/browser-extensions/make-crx');
+const { uiWindow } = require('./helpers/browser-app');
 
 const APP = path.join(__dirname, '..', 'apps', 'browser');
 const ELECTRON = path.join(APP, 'node_modules', 'electron', 'dist', 'Electron.app', 'Contents', 'MacOS', 'Electron');
@@ -100,7 +101,7 @@ test('Chrome Web Store: add from the store page, update, approve, keep the old v
   const launch = () => _electron.launch({ executablePath: ELECTRON, args: [ENTRY], env: { ...process.env, TAGENT_BROWSER_USER_DATA: userData, TAGENT_BROWSER_HEADLESS: '1', TAGENT_BROWSER_START_URL: `${base}/__cookie` }, timeout: 60000 });
   try {
     app = await launch();
-    let ui = await app.firstWindow();
+    let ui = await uiWindow(app);
     const button = () => ui.evaluate(() => { const node = document.getElementById('storeInstall'); return node ? [node.textContent, node.disabled] : null; });
     // The store's address is answered by the test itself; nothing goes to the real store.
     const openStore = async () => {
@@ -138,7 +139,7 @@ test('Chrome Web Store: add from the store page, update, approve, keep the old v
       assert.equal(seen.length, 0);
       await app.close();
       app = await launch();
-      ui = await app.firstWindow();
+      ui = await uiWindow(app);
       await until(() => ui.evaluate(() => window.tagentBrowser.tabs.list()), value => value.tabs.length >= 1, 'the tabs');
     });
 

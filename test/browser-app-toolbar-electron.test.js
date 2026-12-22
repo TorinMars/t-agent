@@ -8,6 +8,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
+const { uiWindow } = require('./helpers/browser-app');
 
 const APP = path.join(__dirname, '..', 'apps', 'browser');
 const ELECTRON = path.join(APP, 'node_modules', 'electron', 'dist', 'Electron.app', 'Contents', 'MacOS', 'Electron');
@@ -92,7 +93,7 @@ test('T-Agent Browser: the toolbar, the address bar, downloads, the New Tab page
       globalThis.menus = [];
       Menu.prototype.popup = function popup() { globalThis.menus.push(this.items.map(item => item.label || item.type)); };
     }, downloadDir);
-    const ui = await app.firstWindow();
+    const ui = await uiWindow(app);
     await ui.waitForSelector('#address');
     const list = () => ui.evaluate(() => window.tagentBrowser.tabs.list());
     const active = async () => { const state = await list(); return state.tabs.find(tab => tab.id === state.activeId); };

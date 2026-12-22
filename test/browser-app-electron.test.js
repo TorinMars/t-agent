@@ -13,6 +13,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
+const { uiWindow, isClosingWindowError } = require('./helpers/browser-app');
 
 const APP = path.join(__dirname, '..', 'apps', 'browser');
 const ELECTRON = path.join(APP, 'node_modules', 'electron', 'dist', 'Electron.app', 'Contents', 'MacOS', 'Electron');
@@ -74,7 +75,7 @@ test('T-Agent Browser skeleton: tabs, navigation, window.open policy, process mo
       env: { ...process.env, TAGENT_BROWSER_USER_DATA: userData, TAGENT_BROWSER_HEADLESS: '1', TAGENT_BROWSER_START_URL: `${base}/a.html` },
       timeout: 60000,
     });
-    const ui = await app.firstWindow();
+    const ui = await uiWindow(app);
     const list = () => ui.evaluate(() => window.tagentBrowser.tabs.list());
     const titles = async () => (await list()).tabs.map(tab => tab.title);
     // Runs in the main process: the web contents of the tabs (not the UI window's own page), found by their URL.
@@ -259,7 +260,7 @@ test('T-Agent Browser tabs and windows: reorder, a tab to a new window and betwe
       env: { ...process.env, TAGENT_BROWSER_USER_DATA: userData, TAGENT_BROWSER_HEADLESS: '1', TAGENT_BROWSER_START_URL: startUrl || '' },
       timeout: 60000,
     });
-    await app.firstWindow();
+    await uiWindow(app);
     return app;
   };
   // The UI windows are found in the main process (they are the pages of ui/dist/index.html); a call runs in the page of one of them.
@@ -269,7 +270,8 @@ test('T-Agent Browser tabs and windows: reorder, a tab to a new window and betwe
   const windows = async () => {
     const out = [];
     for (const ui of await uiIds()) {
-      const state = await call(ui, 'window.tagentBrowser.tabs.list()');
+      // A window on its way out is not one of the windows any more.
+      const state = await call(ui, 'window.tagentBrowser.tabs.list()').catch(error => { if (!isClosingWindowError(error)) throw error; });
       if (state) out.push({ ui, ...state });
     }
     return out.sort((a, b) => a.windowId - b.windowId);
@@ -470,7 +472,7 @@ test('T-Agent Browser menu: top-level menus, zoom remembered per site across a r
   let app;
   try {
     app = await launch(`${base}/f.html`);
-    let ui = await app.firstWindow();
+    let ui = await uiWindow(app);
     await until(() => ui.evaluate(() => window.tagentBrowser.tabs.list()), s => s.tabs.length === 1 && s.tabs[0].title === 'Find page', 'the page to load');
 
     await t.test('the application menu has the expected top-level menus and key items', async () => {
@@ -599,7 +601,7 @@ test('T-Agent Browser menu: top-level menus, zoom remembered per site across a r
 
     await t.test('after a restart with the same profile, the site opens at the remembered level, and Actual Size forgets it', async () => {
       app = await launch(`${base}/f.html`);
-      ui = await app.firstWindow();
+      ui = await uiWindow(app);
       assert.equal(await until(() => zoomFactor(app), f => f === 1.25, 'the remembered zoom level'), 1.25);
       await click(app, 'actualSize');
       assert.equal(await zoomFactor(app), 1);
@@ -666,7 +668,7 @@ test('Extension support (item E.1): off by default, and it loads nothing while o
       env: { ...process.env, TAGENT_BROWSER_USER_DATA: userData, TAGENT_BROWSER_HEADLESS: '1', TAGENT_BROWSER_START_URL: `${base}/a.html`, TAGENT_BROWSER_EXTENSION_PICK: source },
       timeout: 60000,
     });
-    const ui = await app.firstWindow();
+    const ui = await uiWindow(app);
     await until(() => ui.evaluate(() => window.tagentBrowser.tabs.list()), s => s.tabs.length === 1 && s.tabs[0].title === 'Page A', 'the first page');
     const state = await ui.evaluate(() => window.tagentBrowser.extensions.state());
     assert.deepEqual({ supportEnabled: state.supportEnabled, settingEnabled: state.settingEnabled, count: state.extensions.length }, { supportEnabled: false, settingEnabled: false, count: 0 });
@@ -729,7 +731,7 @@ test('Extension support (item E.1): the test extension runs in the real tab and 
   const count = kind => reports.filter(report => report.kind === kind).length;
   try {
     app = await launch(source);
-    let ui = await app.firstWindow();
+    let ui = await uiWindow(app);
     const list = () => ui.evaluate(() => window.tagentBrowser.tabs.list());
     const ext = () => ui.evaluate(() => window.tagentBrowser.extensions.state());
     // The UI windows (our own pages) and their BrowserWindow ids; chrome.windows ids are these.
@@ -912,7 +914,7 @@ test('Extension support (item E.1): the test extension runs in the real tab and 
 
     await t.test('after a restart the enabled extension loads again by itself, and the restored tabs (also the ones not loaded yet) are known to chrome.tabs', async () => {
       app = await launch('');
-      ui = await app.firstWindow();
+      ui = await uiWindow(app);
       await until(() => count('worker-started'), n => n > workersBefore, 'the service worker to start again');
       const state = await ext();
       assert.deepEqual([state.extensions.length, state.extensions[0].loaded, state.extensions[0].enabled], [1, true, true]);
@@ -989,7 +991,7 @@ test('Bookmarks, history and downloads (item 1.5): the star, the pages of the br
     app = await launch();
     // The downloads go to a scratch folder instead of the person's Downloads.
     await app.evaluate(({ app: electronApp }, dir) => electronApp.setPath('downloads', dir), downloadsDir);
-    const ui = await app.firstWindow();
+    const ui = await uiWindow(app);
     const list = () => ui.evaluate(() => window.tagentBrowser.tabs.list());
     await until(list, s => s.tabs.length === 1 && s.tabs[0].title === `Data page /one`, 'the first page');
     const contentsOf = prefix => app.evaluate(({ webContents }, wanted) => { const found = webContents.getAllWebContents().find(c => c.getURL().startsWith(wanted)); return found ? found.id : null; }, prefix);
@@ -1111,10 +1113,10 @@ test('Bookmarks, history and downloads (item 1.5): the star, the pages of the br
     });
 
     await t.test('history, bookmarks and the downloads list come back after a restart; the bar stays', async () => {
-      await app.evaluate(({ app: electronApp }) => electronApp.quit());
-      await app.context().close().catch(() => {});
+      // close() quits the app and waits for its process to end: a second launch while it still runs would give way to it.
+      await app.close();
       app = await launch();
-      const ui2 = await app.firstWindow();
+      const ui2 = await uiWindow(app);
       const read = code => ui2.evaluate(code);
       await until(() => ui2.evaluate(() => window.tagentBrowser.tabs.list()), s => s.tabs.length >= 1, 'the session');
       assert.equal((await read(() => window.tagentBrowser.bookmarks.bar())).length, 1);

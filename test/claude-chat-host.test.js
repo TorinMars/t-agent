@@ -98,7 +98,7 @@ test('the first message starts the query with the session id, the launch environ
   assert.equal(options.forwardSubagentText, true);
   assert.equal(options.permissionMode, 'default');
   assert.equal(options.settingSources, undefined);
-  assert.equal(options.spawnClaudeCodeProcess, undefined);
+  assert.equal(typeof options.spawnClaudeCodeProcess, 'function', 'the host starts the program itself, to know when it has ended');
   assert.equal(query.received[0].message.content, 'hello');
   assert.deepEqual(of(events, 'user').map(event => [event.id, event.text, event.source]), [['m1', 'hello', 'page']]);
   assert.deepEqual(states(events), ['starting']);
@@ -451,8 +451,9 @@ test('an idle process is closed after 15 minutes, but not while a turn, a reques
   await t.say('more');
   assert.equal(t.sdk.last().options.resume, SESSION);
   t.sdk.last().init();
-  t.sdk.last().result({ total_cost_usd: 0.5 });
-  await until(() => t.host.snapshot(1, 'a').info.cost_usd === 0.75, 'the cost of both processes');
+  // A total below what is known does not carry the earlier turns: they are added.
+  t.sdk.last().result({ total_cost_usd: 0.1 });
+  await until(() => Math.abs(t.host.snapshot(1, 'a').info.cost_usd - 0.35) < 1e-9, 'the cost of both processes');
   t.host.dispose();
 });
 

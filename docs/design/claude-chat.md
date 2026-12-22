@@ -13,7 +13,15 @@ One conversation runs one way at a time: two writers of one transcript lose mess
 - A Claude terminal does not continue a conversation whose chat process works (a turn, an open request, background tasks or queued messages): creating a
   session with that `session_id` (the resume list, `tcli`) is 409 `CHAT_SESSION_BUSY`, and a row that already has it gets no shell (reopen, restart,
   restore, a scheduled prompt that starts it). An idle chat process is ended and the terminal starts.
-- Not refused: `/resume` typed inside a running Claude terminal.
+- Not refused: `/resume` typed inside a running Claude terminal (a limit: T-Agent cannot see it). The chat notices a transcript that got a newer message
+  than its process last saw, and the next message then ends that process and resumes from the file. Only the end of the file is read for that (from
+  64 KiB, up to 8 MiB when a line is larger): the newest `user` or `assistant` entry of the main thread. Title, summary and system lines that Claude Code
+  appends after a turn do not count, and the note is taken again 1.5 s after a turn. A newest message beyond 8 MiB from the end is taken as unchanged.
+
+**Reading transcripts.** A transcript can be tens of megabytes and one process serves every terminal, so whatever reads a whole one runs in a worker
+thread (`lib/chat-transcript-worker.js`): history, the to-do list of an existing conversation, search and export. One worker per file at a time, equal
+requests share it, and each has a time limit (history and to-do 20 s, search 10 s, export 30 s). The to-do list therefore arrives after the first
+snapshot, as a `todos` event.
 
 ## Data model
 
@@ -100,9 +108,13 @@ handed to Claude, not when it is accepted; the `queue` event lists what waits. A
   ("The server restarted.") until it runs again. By the rules of "Continuing an interrupted turn" (`terminals.md`: the switch, cut off less than 30
   minutes ago, a transcript) the continue prompt is given as a queued message (`source` `restart`), so its start uses `resume`; one every 3 s, at most 12.
   It is counted in the restart notice. A session used before its turn comes is left alone.
-- **Open requests do not survive a restart**: a question, a plan or a permission request is gone with the process. The session says why it stopped, the
-  notice counts it as waiting, and the person's next message goes on.
-- Queued messages and the event log are in memory and are lost.
+- **Open requests do not survive a restart**: a question, a plan or a permission request is gone with the process. The session is `stopped` with
+  `error.code` `CHAT_REQUEST_LOST` ("The request was lost with the restart. The turn was stopped.") instead of `CHAT_RESTARTED`, its T-Attention task
+  goes from waiting to review, the notice counts it as waiting, and the person's next message goes on.
+- **Waiting messages survive a restart**: `claude_chat_queue` holds them (deleted with the row), their attachments are files under
+  `<data>/chat-queue/`. After a restart they are sent, after the continue prompt when there is one (which goes first), when they are not older than
+  30 minutes; older ones stay listed in `queue` and go with the next message. A shutdown keeps them; a switch to the terminal drops them.
+- The event log is in memory and is lost. The usage totals are kept in the session's state; the to-do list and the background tasks are not.
 
 ## Rename
 
@@ -125,26 +137,27 @@ On `/api/tasks`, `/v1/tasks` (token scope `terminal:execute`, the token's own ta
 
 | Call | Body and answer |
 | --- | --- |
-| `GET` | `{ ui: 'chat', session_id, live, state, error?, turn_started_at?, info, pending, queue, first_seq, last_seq }` |
+| `GET` | `{ ui: 'chat', session_id, live, state, error?, turn_started_at?, info, pending, queue, usage, todos, tasks, first_seq, last_seq }` |
 | `GET /events?after=<seq>` | Server-Sent Events, each `data` one `{ seq, at, type, … }`; `: ping` every 20 s |
 | `GET /history?before=<uuid>&limit=<n>` | `{ messages: [{ uuid, type, message, parent_tool_use_id, timestamp, tool_use_result? }], next }`, limit 100 (at most 500) |
-| `POST /messages` | `{ id, text, images?: [{ media_type, data }], priority?: 'next' \| 'later' }` -> 202 `{ id, queued }`; 200,000 characters, 10 images of 5 MiB (png, jpeg, gif, webp), 50 queued |
+| `POST /messages` | `{ id, text, images?: [{ media_type, data }], files?: [{ name, media_type, data } \| { path }], priority?: 'next' \| 'later' }` -> 202 `{ id, queued }`; 200,000 characters, "Attachments", 50 queued and 64 MiB of attachments in the queue |
 | `DELETE /queue/<id>` | `{ ok: true }`, 409 `MESSAGE_NOT_QUEUED` |
 | `POST /interrupt` | `{ ok: true }`; the queue stays |
 | `POST /requests/<id>` | `{ decision: 'allow' \| 'deny', remember?, message?, answers?, mode_after? }` -> `{ ok: true }`; 409 `REQUEST_GONE`, 400 `INVALID_REQUEST_ANSWER` |
 | `POST /settings` | `{ model?, permission_mode?, effort? }` -> `{ info }`; 400 `INVALID_CHAT_SETTINGS`, 409 `CHAT_MODE_NOT_ALLOWED`, 502 `CHAT_SETTINGS_FAILED` |
 | `POST /presence` | `{ visible, client? }` -> `{ ok: true }`; repeat it every 15 s while the chat is visible (it holds 50 s) |
 
-Errors are `{ error: 'CODE', message? }`: `CHAT_NOT_CHAT` (409, the row is a terminal), `CHAT_LIMIT`, `CHAT_START_FAILED` (409 when a Claude terminal
+The routes of phase 2 are in the sections below, each with its capability. Errors are `{ error: 'CODE', message? }`: `CHAT_NOT_CHAT` (409, the row is a terminal), `CHAT_LIMIT`, `CHAT_START_FAILED` (409 when a Claude terminal
 runs the conversation), `TASK_ARCHIVED`, `CHAT_MESSAGE_INVALID`, `CHAT_MESSAGE_TOO_LARGE`, `CHAT_QUEUE_FULL`, a missing provider key
 (`<ID>_KEY_MISSING`). A failed start or a missing sign-in of an accepted message shows as the state.
 
 ### Events
 
 `sdk` (`message`: the SDK message unchanged, unknown types included), `delta` (`message_id`, `index`, `kind` text, thinking or tool_input, `text`,
-`parent_tool_use_id`; merged to one per 50 ms and block, main thread only), `user` (`id`, `text`, `images` count, `source` page, session, schedule or
-widget), `request`, `request_resolved` (`id`, `outcome`), `state` (`state`, `error?`, `turn_started_at?`), `queue` (`items`), `info` (`info`), `reset`
-(`reason`, `session_id`: drop everything, read the snapshot and the history again).
+`parent_tool_use_id`; merged to one per 50 ms and block, main thread only), `user` (`id`, `text`, `images` count, `files?` `[{ name, kind }]`,
+`source` page, session, schedule, widget or restart), `request`, `request_resolved` (`id`, `outcome`), `state` (`state`, `error?`, `turn_started_at?`), `queue` (`items`), `info` (`info`), `reset`
+(`reason`, `session_id`: drop everything, read the snapshot and the history again), `usage` (`usage`), `todos` (`todos`), `tasks` (`tasks`),
+`switched` (`ui`). Queue items have `files?` too.
 
 The log is in memory, at most 5,000 events or 20 MB (the oldest go); deltas of a finished message are removed. Sequence numbers of a run start at the
 time of its start times 1000, so a cursor of an earlier run is told apart: `reset` with `restarted`. A cursor older than the log gets `log_truncated`.
@@ -152,8 +165,80 @@ After a reset all kept events follow it. `/clear` (`conversation_reset`) stores 
 `conversation_reset`.
 
 History is read from the transcript file of the session's Claude home by `lib/claude-transcript.js`: the chain of parents from the newest message, so
-rewound branches, sidechains, meta rows and compaction summaries are left out. The SDK's `getSessionMessages` is not used: it reads the Claude home of
+rewound branches, sidechains, meta rows and compaction summaries are left out. What a sub-agent did is read from
+`<transcript without .jsonl>/subagents/agent-<agentId>.jsonl` (the `agentId` of the call's `toolUseResult`), its last 200 messages, with
+`parent_tool_use_id` set to the call. They are placed by their timestamps, after the call: a sub-agent in the background answers its call at once and
+writes later, so its messages can follow that result and other messages. A sub-agent whose call has no result yet, or whose file is gone, is not in the
+history; live events have `parent_tool_use_id` from the SDK. `limit` counts main-thread messages, the sub-agents' come with the ones they follow, and
+`next` stays a uuid of the main thread. The SDK's `getSessionMessages` is not used: it reads the Claude home of
 the server process, not the session's.
+
+## Switching between terminal and chat
+
+Capability `terminal:claude-chat-switch`. `POST …/chat/switch { ui: 'terminal' | 'chat', force?: boolean }` on any Claude session row, whichever way it
+runs now -> `{ terminal_id, ui, changed, dropped }` (`changed: false` when it runs that way already; `dropped` counts waiting messages that were not
+sent). The answer comes after the old way has ended: at most about 10 s. The row keeps its id, title, order, T-Attention task and Recent entry.
+
+- **To the terminal.** 409 `CHAT_SESSION_BUSY` while a turn runs, a request waits or messages wait on a live process, unless `force` (the turn is
+  interrupted, the queue dropped). The host ends the SDK process and waits for the program to exit (SIGKILL after 6 s), sends the event
+  `{ type: 'switched', ui: 'terminal' }` and closes the event streams. The row's `ui` becomes NULL and the terminal starts with
+  `claude --resume <the same id>` (a new conversation with that id when there is no transcript yet), with the chat's model (Official; else the
+  backend's usual flag), effort and permission mode, and the name as for every terminal.
+- **To the chat.** 409 `CHAT_SESSION_BUSY` while the terminal's Claude works or waits for an answer (the activity state), unless `force`. The terminal's
+  WebSocket is closed with **4011 `SWITCHED_TO_CHAT`** (the page shows the chat and does not reconnect), the shell ends the documented way of closing a
+  terminal, and the switch waits until it and what ran in it are gone. Then `ui` is `chat`, with the conversation id the terminal last had; the next
+  message resumes it. No process starts before that message.
+- **The page's events.** `switched` on the chat stream, close code 4011 on the terminal socket. Another page also sees `ui` change in the terminal list.
+- **One writer.** While a switch runs, a message is 409 `CHAT_SWITCHING`, no terminal starts for the row, and a second switch is `CHAT_SWITCHING`.
+- **Refused.** `CHAT_SWITCH_UNSUPPORTED` (not a Claude session with a conversation id, the default terminal), `TASK_ARCHIVED`,
+  `CHAT_SWITCH_BACKGROUND` (the conversation runs as `claude --bg`), `CHAT_SWITCH_FORK_PENDING` (a fork that has not started), `INVALID_SESSION_UI`
+  (400, a bad body), `CHAT_SWITCH_FAILED` (500; the old program did not end, or the terminal did not start and the row stays a chat). A session of
+  another backend can be switched both ways: the chat supports the backends.
+
+## Commands and mentions
+
+Capability `terminal:claude-chat-commands`. `GET …/chat/commands` -> `{ commands: [{ name, description, argument_hint, aliases, source,
+usable_in_chat, reason? }], known }`. A command is used by sending `/name arguments` as a message.
+
+- The list is the SDK's `supportedCommands()`, else the names of the `init` message. `source`: `builtin`, `plugin` (a `name:` prefix), `skill`, `project`
+  or `user` (a file of that name under `.claude/commands` or `.claude/skills` of the working folder or the Claude home), else `other`.
+- `usable_in_chat: false` with `reason: 'terminal_only'` for the names the `init` message reports as `terminal_slash_commands`.
+- `known`: `session` (this process), else what was last seen, without starting a process: `folder` (the same working folder), `other_folder` (another,
+  its project commands left out), `none`. Kept in `claude_chat_commands`, 100 folders.
+- `@` files need nothing new: `GET <tasks base>/<task>/files/names?terminal=<terminal>&q=&limit=` answers for a chat row's working folder.
+
+## Attachments
+
+Capability `terminal:claude-chat-files`. `images` as before. `files` are `{ name, media_type, data }` (base64) or `{ path }`, a file inside the
+session's working folder (relative or absolute; a link out of it is not followed). The Engine has no upload folder (a terminal's pasted images go to
+object storage), so nothing else is read by path. Images 5 MiB, PDF (`application/pdf`) 10 MiB, text (`text/*`, JSON, XML, or a file by path that
+is UTF-8 text) 1 MiB; 10 attachments and 30 MiB per message. They reach Claude as `image` and `document` blocks. 415 `CHAT_ATTACHMENT_UNSUPPORTED`,
+413 `CHAT_MESSAGE_TOO_LARGE`, 404 `CHAT_ATTACHMENT_NOT_FOUND`.
+
+## Context, cost, to-do list and background tasks
+
+Capability `terminal:claude-chat-progress`. In the snapshot and as events:
+
+- `usage: { context: { used, total, percent } | null, session: { input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, turns,
+  duration_ms }, last_turn: { the same without turns } | null }`. `context` is the one of `info.context`. `cost_usd` is `null` when the SDK reports no
+  cost (a subscription login may report none); `info.cost_usd` stays 0 then. The totals count the turns of this chat, not of a terminal.
+- `todos: [{ id, content, status, active_form? }]`, from `TodoWrite` or `TaskCreate` / `TaskUpdate` / `TaskList` of the main thread.
+- `tasks: [{ id, tool_use_id, type, description, status, background, output_file, summary, started_at, ended_at }]`, the last 50, from the SDK's
+  `task_*` messages. `GET …/chat/tasks/<id>/output` -> `{ id, output, truncated }`: the last 64 KiB of the reported file, secrets masked; 404
+  `CHAT_TASK_NOT_FOUND`.
+
+## Search and export
+
+Capability `terminal:claude-chat-search`. `GET …/chat/search?q=&limit=&before=` -> `{ matches: [{ id, uuid, kind, tool_name?, parent_tool_use_id,
+timestamp, snippet, ranges: [[start, end]] }], next }`: the whole transcript (sub-agents included), newest first, plain text, case ignored, CJK too;
+`kind` is `user`, `assistant`, `tool_use` (name and input) or `tool_result`; limit 30 (at most 100), `before` is `next` of the last answer. 400
+`CHAT_SEARCH_INVALID` (empty, over 200 characters).
+
+Capability `terminal:claude-chat-export`. `GET …/chat/export?format=md|json&thinking=1` is a download named after the session. `md`: the texts, each
+tool call as a line with folded details; sub-agents' own messages are left out. `json`: `{ session_id, title, exported_at, messages }`. Thinking only
+with `thinking=1`; secrets masked, attachment data left out, paths kept. 400 `CHAT_EXPORT_INVALID`.
+
+Both give up with 504 `CHAT_SEARCH_TIMEOUT` ("Reading transcripts"); history with 504 `CHAT_HISTORY_TIMEOUT`.
 
 ## Activity, T-Attention and presence
 
@@ -214,7 +299,13 @@ was given is never written to: one without the listener hooks gets them for that
 | 9 resume | an ended process is resumed and remembers |
 | 10 compact | the order of `compact_boundary`, `conversation_reset` and `init`; the new id is kept |
 | 11 rename | the name is in the transcript as the SDK lists it, and stays after a turn |
-| 12 close | closing leaves no `claude` process |
+| 12 commands | the session reports its commands, `compact` usable |
+| 13 attach | a text file of the folder is read as a document; usage totals and context |
+| 14 search | a match with its range |
+| 15 export | both formats |
+| 16 switch | to the terminal and back: the conversation is remembered |
+| 17 restart | a waiting message is delivered after the server is stopped and started |
+| 18 close | closing leaves no `claude` process |
 
 ### The page mode
 
@@ -225,8 +316,8 @@ then one that needs a file write and answers the request with "Allow once"; it d
 `page-request.png`, `page-done.png` and the same three as `page-phone-*.png` into the folder of `--shots`. The work folder is the temporary one. Without
 Playwright or its Chromium it says so and exits 4.
 
-## Left out in phase 1
+## Left out
 
-- Switching a session between terminal and chat.
 - Restore of idle processes after a restart.
 - Links that Claude opens and clipboard writes reach this computer, not the page.
+- `/resume` in a terminal on a conversation that a chat holds is not refused (above).

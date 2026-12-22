@@ -387,6 +387,22 @@ async function computer(browser) {
   await field.press('Enter');
   await until(async () => (await api('GET', `/api/tasks/${task}/terminals`)).some(item => item.terminal_id === second && item.title === 'Notes chat'), 'the new name');
   await row(view, second).getByText('Notes chat').waitFor();
+
+  // ── Switched to a terminal and back while it is shown: the page follows, and neither old view reconnects ──
+  await showSession(view, second);
+  await idle(second);
+  const streams = () => view.requests.filter(url => url.includes(`/terminals/${second}/chat/events`)).length;
+  await api('POST', `${chatUrl(second)}/switch`, { ui: 'terminal' });
+  await view.page.locator(`.h5-xterm[data-terminal-id="${second}"]`).waitFor();
+  assert.equal(await view.page.locator('#h5-terminal .h5-chat-root').count(), 0);
+  const after = streams();
+  await sleep(2500);
+  assert.equal(streams(), after, 'the chat stream is not opened again');
+  await api('POST', `${chatUrl(second)}/switch`, { ui: 'chat' });
+  await view.page.locator('#h5-terminal .h5-chat-root').waitFor();
+  assert.equal(await view.page.locator(`.h5-xterm[data-terminal-id="${second}"]`).count(), 0);
+  await answered(view, 'hello');
+  await showSession(view, first);
   await menu(second);
   await view.page.locator('#h5-session-menu [role="menuitem"]', { hasText: 'Delete session' }).click();
   await until(async () => !(await api('GET', `/api/tasks/${task}/terminals`)).some(item => item.terminal_id === second), 'the session gone from the server', 40_000);

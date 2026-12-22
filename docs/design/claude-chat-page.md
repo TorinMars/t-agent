@@ -108,6 +108,7 @@ SDK (the preload of `scripts/claude-chat-real-check.js`, so the host, routes and
 - The waiting marks of a chat (row, navigation badge, T-Attention) are those of a terminal; a T-Attention task goes waiting_user and review.
 - Queued messages, taking one back, Stop; the page closed and opened again during a turn (nothing twice, nothing missing); 260 messages paged in by scrolling up.
 - The model and mode chips; a mode the server refuses; rename and delete; `tcli session send` and a scheduled prompt reach the chat.
+- A switch to the terminal and back while the session is shown: the page follows both ways, and the chat stream is not opened again in between.
 
 The reply of the desktop window has its own case in `test/claude-chat-routes.test.js`. Not covered by any test: a real Claude (only
 `claude-chat-real-check.js --real`, run by hand), a real phone, images, voice and translation in a chat, and a chat of a linked engine in the page.

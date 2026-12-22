@@ -12,6 +12,7 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 function createFakePerson() {
   const sdk = createFakeSdk();
+  sdk.commands = [{ name: 'compact', description: 'Compact the conversation', argumentHint: '', builtin: true }];
   const state = new WeakMap(); // query -> { chain, id, last, mode, interrupted }
 
   const fileOf = (query, id) => path.join(query.options.env.CLAUDE_CONFIG_DIR, 'projects', fs.realpathSync(query.options.cwd).replace(/[^A-Za-z0-9]/g, '-'), `${id}.jsonl`);
@@ -128,6 +129,7 @@ function createFakePerson() {
       for (const name of ['one.txt', 'two.txt', 'three.txt']) tool(query, 'Read', { file_path: path.join(query.options.cwd, name) }, 'ok');
       return say(query, 'Checked.');
     }
+    if (/secret word of the attached/.test(text)) return say(query, 'kumquat');
     if (/note\.txt/.test(text)) {
       const file = path.join(query.options.cwd, 'note.txt');
       let known = false;
@@ -148,7 +150,7 @@ function createFakePerson() {
     await hook(query, 'start');
     await listener(query, { hook_event_name: 'UserPromptSubmit', prompt: text });
     await reply(query, text);
-    query.result({ session_id: me.id });
+    query.result({ session_id: me.id, total_cost_usd: 0.01, duration_ms: 100, usage: { input_tokens: 5, output_tokens: 5 }, modelUsage: { fake: { inputTokens: 5 * (me.turns = (me.turns || 0) + 1), outputTokens: 5 * me.turns } } });
     await hook(query, 'stop');
     await listener(query, { hook_event_name: 'Stop' });
     query.state('idle');

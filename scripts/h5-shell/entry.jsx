@@ -192,30 +192,21 @@ ui.actions.openCommandBar = options => {
 };
 ui.actions.closeCommandBar = () => { if (ui.get().commandBar) ui.set({ commandBar: null }); };
 ui.actions.toggleCommandBar = options => { if (ui.get().commandBar) ui.actions.closeCommandBar(); else ui.actions.openCommandBar(options); };
-// The All apps page (AllApps.jsx, a lazy chunk; "Built in step 5" in docs/design/apps-built-steps-1-5.md): `state.allApps` is `{ seq }` while it is open.
+// The list of the apps (AllApps.jsx, a lazy chunk; "Navigation (layout C)" in docs/design/apps-and-navigation.md): `state.allApps` is `{ seq }` while it is open: the panel
+// beside the rail on a computer, the bottom sheet on a phone. The Apps button of the rail and of the bar toggle it.
 let allAppsSeq = 0;
 ui.actions.openAllApps = () => {
   if (ui.get().allApps) return;
-  if (ui.get().needsOpen && ui.actions.closeNeeds) ui.actions.closeNeeds(); // the Needs you sheet and All apps take turns (needs-sheet-state.mjs)
+  if (ui.get().needsOpen && ui.actions.closeNeeds) ui.actions.closeNeeds(); // the Needs you sheet and the list take turns (needs-sheet-state.mjs)
   ui.set({ allApps: { seq: ++allAppsSeq } });
 };
 ui.actions.closeAllApps = () => { if (ui.get().allApps) ui.set({ allApps: null }); };
-// The layers launcher (LayerLauncher.jsx, the header's Layers button and the pull tab; "The layers" in docs/design/page-navigation.md): `state.layerLauncher`. It takes turns with the Needs you
-// sheet, the search bar and All apps, and is not opened over a layer (one at a time). `state.lastLayer` is the layer open last (the pull tab opens it again); in memory only.
-ui.actions.openLayers = () => {
-  const state = ui.get();
-  if (state.layerLauncher || openLayerOf(state)) return;
-  if (state.needsOpen && ui.actions.closeNeeds) ui.actions.closeNeeds();
-  if (state.commandBar) ui.actions.closeCommandBar();
-  if (state.allApps) ui.actions.closeAllApps();
-  ui.set({ layerLauncher: true });
-};
-ui.actions.closeLayers = () => { if (ui.get().layerLauncher) ui.set({ layerLauncher: false }); };
+ui.actions.toggleAllApps = () => { if (ui.get().allApps) ui.actions.closeAllApps(); else ui.actions.openAllApps(); };
+// `state.lastLayer` is the layer open last (layers-model.mjs `openLayer`): the pull tab opens it again. In memory only.
 ui.subscribe(() => {
   const state = ui.get();
   const open = openLayerOf(state);
   if (open && open !== state.lastLayer) ui.set({ lastLayer: open });
-  if (open && state.layerLauncher) ui.set({ layerLauncher: false });
 });
 startAppsRecent(ui);
 // The pins of the bar and the rail, and the one-time notice "The bar has changed" (apps-nav.mjs; "Built in step 6" in docs/design/apps-built-steps-6-11.md). The pins from the page state's cache are in

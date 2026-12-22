@@ -182,7 +182,6 @@ export function Header({ ui }) {
         ) : null}
         {wide && state.terminalWidth ? <WidthButton width={state.terminalWidth} ui={ui} /> : null}
         <SearchButton ui={ui} />
-        <LayersButton ui={ui} />
         <PlanUsageButton ui={ui} phone={!wide} />
         <MoreMenu ui={ui} phone={!wide} updateDot={state.updateDot} width={wide ? null : state.terminalWidth} remember={state.hasTarget} vscode={!state.vscodeOff} />
       </Toolbar>
@@ -193,7 +192,7 @@ export function Header({ ui }) {
 
 const WAITING_BADGE_SX = { '& .MuiBadge-badge': { typography: 'caption', fontSize: 10, fontWeight: 500, height: 16, minWidth: 16, px: 0.5, pointerEvents: 'none' } };
 // The collapsed phone header keeps Plan usage mounted (its details may be anchored to it) and only hides it; the search icon goes with it (it is back when the keyboard is).
-const COLLAPSED_HEADER = { '& #h5-usage, & #h5-search, & #h5-layers, & #h5-pull-tab': { display: 'none' } };
+const COLLAPSED_HEADER = { '& #h5-usage, & #h5-search, & #h5-pull-tab': { display: 'none' } };
 
 // "Search" (`#h5-search`): opens the search and command bar (CommandBar.jsx; "The search and command bar" in docs/design/apps-and-navigation.md), which finds apps, sessions, tasks and
 // settings. The other ways in are Ctrl or Cmd+K and, on a phone, the pull down on this header (CommandGestures.jsx). No column of the multi-column view has one. On a phone narrower than
@@ -203,17 +202,6 @@ function SearchButton({ ui }) {
   return (
     <IconButton id="h5-search" {...named(label)} aria-haspopup="dialog" onClick={() => ui.actions.openCommandBar && ui.actions.openCommandBar({ how: 'icon' })} sx={{ color: 'text.secondary', '@media (max-width: 359.98px)': { display: 'none' } }}>
       <Icon name="search" size={22} />
-    </IconButton>
-  );
-}
-
-// "Layers" (`#h5-layers`): opens the launcher, a small top sheet with the four layers (Settings, Prototypes, Mind maps, Learn; LayerLauncher.jsx, "The layers" in docs/design/page-navigation.md).
-// Phone and computer; on a phone narrower than 360px it steps aside like the search icon (the pull tab and the bar's items are the other ways).
-function LayersButton({ ui }) {
-  const label = t('Layers');
-  return (
-    <IconButton id="h5-layers" {...named(label)} aria-haspopup="dialog" onClick={() => ui.actions.openLayers && ui.actions.openLayers()} sx={{ color: 'text.secondary', '@media (max-width: 359.98px)': { display: 'none' } }}>
-      <Icon name="layers" size={22} />
     </IconButton>
   );
 }
@@ -266,7 +254,6 @@ function NotebookHeader({ ui, state, wide, docked, fold, device }) {
         {wide ? <Box sx={{ flex: '1 1 auto' }} /> : null}
         {wide && kernel ? <KernelChip kernel={kernel} /> : null}
         <SearchButton ui={ui} />
-        <LayersButton ui={ui} />
         <PlanUsageButton ui={ui} phone={!wide} />
         <MoreMenu ui={ui} phone={!wide} updateDot={state.updateDot} notebook />
       </Toolbar>

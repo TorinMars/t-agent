@@ -2,7 +2,7 @@
 // GET /api/apps, and which linked engines ignore the list. No React and no requests.
 
 // The rows of the list: the apps (not the core entries, which are always on and have no switch) in the registry's order, each with where it is pinned
-// (`pinLabel`: 'bar' for the one on the phone bar, 'rail' for the others on the wide rail, '' when it is not pinned). `data`: the answer of GET /api/apps.
+// (`pinLabel`: 'bar' for the one on the phone bar, 'rail' for the others, first on the wide rail, '' when it is not pinned). `data`: the answer of GET /api/apps.
 export function appsOfList(data) {
   const apps = data && Array.isArray(data.apps) ? data.apps : [];
   const pins = data && data.pins && typeof data.pins === 'object' ? data.pins : {};

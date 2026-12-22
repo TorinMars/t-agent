@@ -62,7 +62,7 @@ async function openPage(browser, { viewport, touch = true, reduced = false, pins
   const view = () => ({
     platform: 'web',
     apps: WEB_APPS.map(([id, title, summary, icon, pinnable]) => ({ id, title, summary, icon, kind: 'app', platforms: ['web'], default: 'on', on: !db.off.has(id), can_disable: true, pinnable, pinned: active().includes(id) })),
-    pins: { order: active(), bar: active()[0] || null, rail: active().slice(0, 3), max_bar: 1, max_rail: 3 },
+    pins: { order: active(), bar: active()[0] || null, rail: active(), max_bar: 1, max_rail: null },
   });
   await page.route(`${ORIGIN}/**`, async route => {
     const request = route.request();
@@ -97,10 +97,6 @@ async function openPage(browser, { viewport, touch = true, reduced = false, pins
         const id = put[1];
         if (typeof body.on === 'boolean') { if (body.on) db.off.delete(id); else db.off.add(id); return json({ changed: true, ...view() }); }
         if (!body.pinned) { db.pins = db.pins.filter(other => other !== id); return json({ changed: true, ...view() }); }
-        if (active().length >= 3) {
-          if (!body.replace || !active().includes(body.replace)) return json({ error: 'APP_PINS_FULL', message: 'At most 3 apps can be pinned: unpin one first', pins: view().pins }, 409);
-          db.pins = db.pins.filter(other => other !== body.replace);
-        }
         if (!db.pins.includes(id)) db.pins.push(id);
         return json({ changed: true, ...view() });
       }
@@ -121,6 +117,7 @@ function fingers(page, context) {
   };
   return {
     async hold(locator, ms = 700) {
+      await locator.scrollIntoViewIfNeeded();
       const box = await locator.boundingBox();
       const x = box.x + box.width / 2;
       const y = box.y + box.height / 2;
@@ -217,14 +214,15 @@ async function phoneChecks(browser, reduced) {
   await waitBarClosed(page);
   await waitAll(page);
 
-  // The page: full screen, the apps that are on (no core tile), the Pinned mark, the hint and Add apps.
-  const paper = await page.locator('.h5-all-apps-paper').boundingBox();
-  assert.ok(paper.width >= 389 && paper.height >= 843 && paper.y === 0, `a full-screen page: ${JSON.stringify(paper)}`);
+  // The sheet: at half height over the bottom bar, the apps that are on (no core tile), the Pinned mark, the hint and Add apps.
+  const sheet = await page.locator('#h5-all-apps [data-sheet-body]').boundingBox();
+  assert.ok(sheet.width >= 389 && Math.abs(sheet.y - 844 * 0.4) < 4, `a bottom sheet at half height: ${JSON.stringify(sheet)}`);
+  assert.equal(await page.locator('#h5-all-apps [data-sheet-body]').getAttribute('data-stop'), 'half');
   assert.equal((await page.locator('#h5-all-apps-title').textContent()).trim(), 'All apps');
   assert.deepEqual(await tileIds(page), ['maps', 'protos', 'learn', 'mail', 'browser', 'memories', 'engine-proxy'], 'the apps that are on, no core entry; Usage time is off');
   assert.ok(await page.locator('#h5-all-apps-add').isVisible(), 'the Add apps tile');
   assert.deepEqual(await pinnedIds(page), ['learn']);
-  assert.equal((await page.locator('#h5-all-apps-hint').textContent()).trim(), 'Pinned: 1 on the phone bar, 3 on the rail');
+  assert.equal((await page.locator('#h5-all-apps-hint').textContent()).trim(), 'Pinned apps are first on the rail; the phone bar shows the first one');
   assert.equal((await page.locator('#h5-all-apps-how').textContent()).trim(), 'Touch and hold an app for its menu');
   assert.equal((await page.locator('#h5-all-apps-add .h5-all-apps-count').textContent()).trim(), '3', 'three apps are off (Usage time, Private network and Shared clipboard)');
   assert.deepEqual(await page.locator('.h5-all-apps-more').count(), 0, 'no ⋯ button in touch mode: touch and hold is the way');
@@ -405,9 +403,21 @@ async function wideChecks(browser) {
   await page.locator('#h5-command-all').click();
   await waitBarClosed(page);
   await waitAll(page);
-  // A dialog, centred, 720px wide.
+  // A panel right of the rail, the whole height, over the page.
   const paper = await page.locator('.h5-all-apps-paper').boundingBox();
-  assert.ok(Math.abs(paper.width - 720) < 2 && paper.x > 100 && paper.height < 900, `a dialog: ${JSON.stringify(paper)}`);
+  assert.ok(Math.abs(paper.width - 440) < 2 && Math.abs(paper.x - 72) < 1 && paper.y === 0 && paper.height === 900, `a panel beside the rail: ${JSON.stringify(paper)}`);
+  // The arrow keys move over the tiles as a grid: the first tile has the focus.
+  const focused = () => page.evaluate(() => document.activeElement.closest('[data-id]') && document.activeElement.closest('[data-id]').dataset.id);
+  await page.waitForFunction(() => document.activeElement.closest('.h5-all-apps-tile'));
+  assert.equal(await focused(), 'maps');
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await focused(), 'protos');
+  await page.keyboard.press('ArrowDown');
+  assert.notEqual(await focused(), 'protos');
+  await page.keyboard.press('ArrowUp');
+  assert.equal(await focused(), 'protos');
+  await page.keyboard.press('Home');
+  assert.equal(await focused(), 'maps');
   assert.deepEqual(await pinnedIds(page), ['maps', 'protos', 'learn']);
   // The Needs you sheet and All apps take turns: the shortcut of the sheet does nothing while All apps is open, and opening All apps closes the sheet.
   await page.keyboard.press('ControlOrMeta+Shift+y');
@@ -423,21 +433,22 @@ async function wideChecks(browser) {
   assert.equal((await page.locator('#h5-all-apps-how').textContent()).trim(), 'Right click an app for its menu');
   await shot(page, 'wide-grid');
 
-  // Right click: the menu says Pin to rail; the rail is full, so Mail replaces the oldest pin (Mind maps) with `replace`; Undo puts the three back.
+  // Right click: the menu says Pin to rail; a fourth pin is added and replaces nothing; Undo takes it back.
   await page.locator('.h5-all-apps-tile[data-id="mail"] .h5-all-apps-open').click({ button: 'right' });
   await waitMenu(page);
   assert.deepEqual(await menuLabels(page), ['Open', 'Pin to rail', 'App settings', 'Turn off']);
   await shot(page, 'wide-menu');
   await pickItem(page, 'pin');
-  await waitPins(page, db, ['protos', 'learn', 'mail']);
-  assert.deepEqual(puts(calls), [['mail', { pinned: true, replace: 'maps' }]], 'one request: the server drops the oldest pin');
-  assert.deepEqual(await pinnedIds(page), ['protos', 'learn', 'mail']);
-  await capsule(page, 'Pinned Mail to the rail, replacing Mind maps').waitFor({ state: 'visible' });
+  await waitPins(page, db, ['maps', 'protos', 'learn', 'mail']);
+  assert.deepEqual(puts(calls), [['mail', { pinned: true }]]);
+  await page.waitForFunction(() => document.querySelector('.h5-all-apps-tile[data-id="mail"]').dataset.pinned === 'true');
+  await page.waitForFunction(() => [...document.querySelectorAll('#h5-columns-nav [data-pinned]')].length === 4);
+  await capsule(page, 'Pinned Mail to the rail').waitFor({ state: 'visible' });
   await page.waitForTimeout(500);
   await shot(page, 'wide-undo');
-  await undo(page, 'Pinned Mail to the rail, replacing Mind maps');
+  await undo(page, 'Pinned Mail to the rail');
   await waitPins(page, db, ['maps', 'protos', 'learn']);
-  await page.waitForFunction(() => document.querySelector('.h5-all-apps-tile[data-id="maps"]').dataset.pinned === 'true');
+  await page.waitForFunction(() => document.querySelector('.h5-all-apps-tile[data-id="mail"]').dataset.pinned === 'false');
   assert.deepEqual(await pinnedIds(page), ['maps', 'protos', 'learn']);
 
   // The ⋯ button of a tile (a mouse and the keyboard) opens the same menu; Unpin from it.
@@ -484,10 +495,10 @@ async function wideChecks(browser) {
   await waitMenu(page);
   await shot(page, 'wide-command-menu');
   await pickItem(page, 'pin');
-  await waitPins(page, db, ['protos', 'learn', 'mail']);
-  assert.deepEqual(puts(calls), [['mail', { pinned: true, replace: 'maps' }]]);
+  await waitPins(page, db, ['maps', 'protos', 'learn', 'mail']);
+  assert.deepEqual(puts(calls), [['mail', { pinned: true }]]);
   await page.locator('#h5-command-list .h5-command-row[data-id="mail"] .h5-command-pinned').waitFor();
-  await undo(page, 'Pinned Mail to the rail, replacing Mind maps');
+  await undo(page, 'Pinned Mail to the rail');
   await waitPins(page, db, ['maps', 'protos', 'learn']);
   // Session and setting rows have no menu: only Open.
   await page.locator('#h5-command-input').fill('docs');

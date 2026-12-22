@@ -55,7 +55,7 @@ async function openPage(browser, { viewport, touch = true, mainLocked = false })
       id, title, summary, icon, kind, platforms: ['web'], default: 'on', on: kind === 'core' || !db.off.has(id), can_disable: kind !== 'core', pinnable: PINNABLE.has(id),
       pinned: db.pinned.includes(id) && !db.off.has(id),
     })),
-    pins: { order: db.pinned.filter(id => !db.off.has(id)), bar: db.pinned.filter(id => !db.off.has(id))[0] || null, rail: db.pinned.filter(id => !db.off.has(id)).slice(0, 3), max_bar: 1, max_rail: 3 },
+    pins: { order: db.pinned.filter(id => !db.off.has(id)), bar: db.pinned.filter(id => !db.off.has(id))[0] || null, rail: db.pinned.filter(id => !db.off.has(id)), max_bar: 1, max_rail: null },
   });
   await page.route(`${ORIGIN}/**`, async route => {
     const request = route.request();

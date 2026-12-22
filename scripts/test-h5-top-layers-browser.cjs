@@ -1,9 +1,9 @@
-// The top layers (TopLayer.jsx, LayerLauncher.jsx, LayerPullTab.jsx, MindmapLayer.jsx), in real Chromium with every route mocked. See "The layers" in docs/design/page-navigation.md.
+// The top layers (TopLayer.jsx, AllApps.jsx, LayerPullTab.jsx, MindmapLayer.jsx), in real Chromium with every route mocked. See "The layers" in docs/design/page-navigation.md.
 // Settings, Prototypes, Mind maps and Learn are layers pulled down from the top over the session page; Sessions and Attention stay pages.
-// - 390x844 (touch): the header's Layers button and the pull tab; the launcher with the four layers; each layer open from it as an 88dvh sheet from the top with a title row, a close button and
+// - 390x844 (touch): the pull tab and the bar's Apps item; each layer (from the bar or the sheet of the apps) as an 88dvh sheet from the top with a title row, a close button and
 //   a grip, over a scrim, ending above the bottom navigation (which stays usable); the terminal keeps its size and the draft its text; a sub-page (a Settings group) slides in inside the layer and
 //   Escape and the history's back close it first, then the layer; the close button, a tap beside it, Escape and a swipe up on the grip close it; the bar's Settings and a pinned app open the layer
-//   and a second tap closes it; one layer at a time; the pull tab opens the layer used last.
+//   and a second tap closes it; one layer at a time; a tap on the pull tab opens the list of apps and a pull the layer used last.
 // - 1440x900: Settings and Learn as a sheet at most 840px wide, centred right of the rail, with no grip; the rail stays usable and opens or replaces a layer; Settings keeps its two panes.
 //   Prototypes and Mind maps (its own frame, MindmapLayer.jsx) are the exception: the whole height and width right of the rail, the same rectangle, also at 1024x768 and after a resize.
 // H5_SHOT_DIR=<dir> saves screenshots of both sizes.
@@ -113,30 +113,33 @@ async function layerGone(page, id) { await page.waitForFunction(sel => { const e
 async function phone(browser) {
   const { context, page } = await openPage(browser, { viewport: { width: 390, height: 844 }, touch: true });
   const finger = fingers(page, context);
-  await page.locator('#h5-layers').waitFor({ state: 'visible' });
-  assert.equal(await page.locator('#h5-pull-tab').isVisible(), true, 'the pull tab hangs under the header');
+  await page.locator('#h5-pull-tab').waitFor({ state: 'visible' });
+  assert.equal(await page.locator('#h5-layers').count(), 0, 'no Layers button in the header');
   const tab = await rect(page, '#h5-pull-tab');
   const head = await rect(page, '.h5-header');
   assert.ok(Math.abs(tab.y - head.bottom) <= 1 && tab.w === 56 && tab.h === 24, `a 56x24 tab under the header (${JSON.stringify(tab)} / ${head.bottom})`);
-  assert.equal(await page.locator('#h5-layers').evaluate(el => el.getAttribute('aria-label')), 'Layers');
   const before = await terminalBox(page);
   await shot(page, 'phone-closed');
 
-  // The launcher: the four layers in order.
-  await page.locator('#h5-layers').tap();
-  await page.locator('#h5-layers-launcher .h5-layer-tile').first().waitFor({ state: 'visible' });
+  // A tap on the pull tab opens the list of apps (before any layer was used too).
+  await page.locator('#h5-pull-tab').tap();
+  await page.locator('#h5-all-apps-grid').waitFor({ state: 'visible' });
   await settle(page);
-  assert.deepEqual(await page.locator('#h5-layers-launcher .h5-layer-tile').evaluateAll(list => list.map(el => el.dataset.layer)), ['settings', 'protos', 'maps', 'learn']);
-  await shot(page, 'phone-launcher');
-  await page.locator('#h5-layers-close').tap();
-  await layerGone(page, 'h5-layers-launcher');
+  await shot(page, 'phone-apps');
+  await page.locator('#h5-all-apps-close').tap();
+  await page.waitForFunction(() => !window.H5UI.get().allApps);
+  await settle(page);
+  const openFromApps = async id => {
+    await page.locator('#h5-bnav-apps').tap();
+    await page.locator(`.h5-all-apps-tile[data-id="${id}"] .h5-all-apps-open`).tap();
+  };
+  const openers = { settings: () => page.locator('#h5-bnav-settings').tap(), protos: () => openFromApps('protos'), learn: () => openFromApps('learn') };
 
-  // Each layer from the launcher: an 88dvh sheet from the top, over a scrim, ending above the bar; the terminal keeps its size.
+  // Each layer: an 88dvh sheet from the top, over a scrim, ending above the bar; the terminal keeps its size.
   const draft = page.locator('#h5-draft, textarea').first();
   for (const [id, frame] of [['settings', 'h5-settings'], ['protos', 'h5-protos'], ['learn', 'h5-learn']]) {
     if (process.env.TL_TRACE) console.log('step', id);
-    await page.locator('#h5-layers').tap();
-    await page.locator(`#h5-layer-${id}`).tap();
+    await openers[id]();
     await page.locator(`#${frame} .h5-layer`).waitFor({ state: 'visible' });
     await settle(page);
     const paper = await layerPaper(page, frame);
@@ -152,8 +155,7 @@ async function phone(browser) {
     assert.equal(await openId(page), null);
   }
   // Mind maps (the plain element with the scrim and the grip of MindmapLayer.jsx).
-  await page.locator('#h5-layers').tap();
-  await page.locator('#h5-layer-maps').tap();
+  await openFromApps('maps');
   await page.locator('#h5-mindmap').waitFor({ state: 'visible' });
   await settle(page);
   const map = await rect(page, '#h5-mindmap');
@@ -229,7 +231,7 @@ async function phone(browser) {
   await page.locator('#h5-bnav-sessions').tap();
   await layerGone(page, 'h5-learn');
 
-  // The pull tab: a tap opens the launcher (nothing used before it... Learn was used last, so a pull opens Learn).
+  // The pull tab: Learn was used last, so a pull opens Learn.
   await finger.drag({ x: 195, y: tab.y + 12 }, { x: 195, y: tab.y + 110 });
   await page.locator('#h5-learn .h5-layer').waitFor({ state: 'visible' });
   assert.equal(await openId(page), 'learn', 'the pull tab opens the layer used last');
@@ -289,15 +291,12 @@ async function sameFrame(browser) {
 
 async function computer(browser) {
   const { context, page } = await openPage(browser, { viewport: { width: 1440, height: 900 } });
-  await page.locator('#h5-layers').waitFor({ state: 'visible' });
+  await page.locator('#h5-nav-protos').waitFor({ state: 'visible' });
+  assert.equal(await page.locator('#h5-layers').count(), 0, 'no Layers button in the header');
   assert.equal(await page.locator('#h5-pull-tab').count(), 0, 'no pull tab with a mouse');
   const before = await terminalBox(page);
   await shot(page, 'desk-closed');
-  await page.locator('#h5-layers').click();
-  await page.locator('#h5-layers-launcher .h5-layer').waitFor({ state: 'visible' });
-  await settle(page);
-  await shot(page, 'desk-launcher');
-  await page.locator('#h5-layer-protos').click();
+  await page.locator('#h5-nav-protos').click();
   await page.locator('#h5-protos .h5-layer').waitFor({ state: 'visible' });
   await settle(page);
   let paper = await layerPaper(page, 'h5-protos');

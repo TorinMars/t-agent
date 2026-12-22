@@ -21,7 +21,7 @@ import { countRender, useStore, useStoreKeys } from './use-store.mjs';
 import { isApp, shallowEqual } from './store.mjs';
 // Drawn from chunks that are loaded when first opened (lazy-screens.jsx).
 import {
-  AllAppsScreen, AttentionLaterMenu, AttentionPanel, CommandBarScreen, CopyScreen, DesignSheet, MouseBallScreen, NameAskScreen, FileTreeSheet, LayerLauncherScreen, NeedsScreen, PasteScreen, RetainScreen, SettingsDrawer, SwitcherScreen, TaskDialogScreen, StartCommandDialog,
+  AllAppsScreen, AttentionLaterMenu, AttentionPanel, CommandBarScreen, CopyScreen, DesignSheet, MouseBallScreen, NameAskScreen, FileTreeSheet, NeedsScreen, PasteScreen, RetainScreen, SettingsDrawer, SwitcherScreen, TaskDialogScreen, StartCommandDialog,
 } from './lazy-screens.jsx';
 import { appScreen } from './apps-screens.jsx';
 
@@ -78,18 +78,16 @@ const OPEN_APPS = [
 ];
 // The mouse handle and ball (MouseBall.jsx): what covers or replaces the terminal.
 const MAP_KEYS = ['app', 'wide'];
-const LAUNCHER_KEYS = ['layerLauncher', 'wide', 'learnEnabled', 'lastLayer'];
 const BALL_KEYS = ['empty', 'notebook', 'copyText', 'app', 'input']; // input: the study bubble takes the keyboard focus only on a computer (StudyBubble.jsx)
 const DOCK_KEYS = ['wide', 'learnEnabled']; // the Listen mini bar (ListenDock.jsx) reads the rest from listen-dock.mjs
 const COMMAND_KEYS = ['commandBar', 'wide', 'input']; // the open bar reads the rest itself (CommandBar.jsx)
-const ALL_APPS_KEYS = ['allApps', 'wide', 'input']; // the open page reads the rest itself (AllApps.jsx)
+const ALL_APPS_KEYS = ['allApps', 'wide', 'input', 'settingsOpen']; // the open page reads the rest itself (AllApps.jsx)
 const SWITCHER_KEYS = ['switcher']; // the open switcher reads the rest itself (Switcher.jsx), so closed it draws nothing on an activity push
 // What the page itself needs: the layout flags and which sheets and dialogs are open.
 const OPEN = state => ({
   tasksModal: state.tasksOpen && !state.wide,
   folded: state.wide && state.sidebarCollapsed,
   settings: state.settingsOpen,
-  launcher: Boolean(state.layerLauncher),
   learn: isApp(state, 'learn'),
   protos: isApp(state, 'protos'),
   mail: isApp(state, 'mail'),
@@ -164,8 +162,6 @@ export function App({ ui }) {
       <Part ui={ui} keys={DOCK_KEYS} part={ListenDock} />
       {/* The scrim and the grip of the mind maps layer (its box is a plain element of h5.html, placed by h5.js): MindmapLayer.jsx. */}
       <Part ui={ui} keys={MAP_KEYS} part={MindmapLayer} />
-      {/* The layers launcher, a small top sheet with the four layers (LayerLauncher.jsx); Settings, Prototypes and Learn are layers (TopLayer.jsx). */}
-      <Lazy open={open.launcher}><Part ui={ui} keys={LAUNCHER_KEYS} part={LayerLauncherScreen} /></Lazy>
       <Lazy open={open.settings}><Whole ui={ui} part={SettingsDrawer} /></Lazy>
       {/* The open app: the Learn page, the Prototypes page, the inbox of Mail, Usage time, Memories or Engine proxy (`OPEN_APPS`). */}
       {OPEN_APPS.map(({ id, keys }) => <Lazy key={id} open={open[id]}><Part ui={ui} keys={keys} part={appScreen(id)} /></Lazy>)}
@@ -192,7 +188,7 @@ export function App({ ui }) {
       <Lazy open={open.switcher}><Part ui={ui} keys={SWITCHER_KEYS} part={SwitcherScreen} /></Lazy>
       {/* The search and command bar (CommandBar.jsx; the header's search icon, Ctrl or Cmd+K, the pull down of a phone). */}
       <Lazy open={open.commandBar}><Part ui={ui} keys={COMMAND_KEYS} part={CommandBarScreen} /></Lazy>
-      {/* All apps (AllApps.jsx): the grid of the apps with pin and unpin; "All apps ›" of the search and command bar, the row of Manage apps. */}
+      {/* The list of the apps (AllApps.jsx): the panel beside the rail or the phone's sheet, with pin and unpin; the Apps button, "All apps ›" of the search and command bar, the row of Manage apps. */}
       <Lazy open={open.allApps}><Part ui={ui} keys={ALL_APPS_KEYS} part={AllAppsScreen} /></Lazy>
       {/* The mouse handle and ball over the terminal, in both input modes (lazy-screens.jsx `MouseBallScreen`); its chunk is asked for when the first terminal is shown, not at start. */}
       <Lazy open={open.ball}><Part ui={ui} keys={BALL_KEYS} part={MouseBallScreen} /></Lazy>

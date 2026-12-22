@@ -5,7 +5,7 @@
 //   the screen above the bar while the bar stays usable; a destination closing the one before, Sessions closing all; the back button returning to
 //   Sessions; arrow keys; the key row (44px) and the seven tools (48px row) of Sessions; the bar hidden while the terminal keyboard (Osk) is shown,
 //   while the draft box has the focus and while the system keyboard is up, the terminal's rows growing then and coming back after; the drawer's scrim
-//   over the bar, and no Prototypes row below the task list (step 6: it is reached from search, All apps or a pin). The pinned app, no pin (three items), a pin
+//   over the bar, and no Prototypes row below the task list (step 6: it is reached from search, All apps or a pin). The pinned app, no pin (four items), a pin
 //   from All apps shown at once, an unpin removing it, and the hidden Needs you button kept ("Built in step 6" in docs/design/apps-built-steps-6-11.md).
 // - 1440x900: no bar (the rail is there).
 // H5_SHOT_DIR=<dir> saves the terminal page and T-Attention with the bar.
@@ -110,13 +110,13 @@ const view = page => page.evaluate(() => document.querySelector('#h5-bnav [aria-
       await page.evaluate(() => window.sockets.filter(s => s.url.includes('/terminal/ws')).at(-1).onmessage?.({ data: JSON.stringify({ type: 'history', data: 'ready $ ', cols: 40, rows: 20 }) }));
       await page.waitForTimeout(400);
 
-      // The bar: a landmark at the bottom, four destinations (Mind maps is the first pin), Sessions current; nothing below the task list (checked further down).
+      // The bar: a landmark at the bottom, five destinations (Mind maps is the first pin), Sessions current; nothing below the task list (checked further down).
       const nav = page.locator('#h5-bnav');
       assert.equal(await shown(page), true, 'the bar is shown on a phone');
       assert.equal(await nav.evaluate(el => [el.tagName, el.getAttribute('aria-label')].join('|')), 'NAV|Views');
       assert.deepEqual(await rect(page, '#h5-bnav'), { x: 0, y: 844 - 56, w: 390, h: 56, right: 390 }, '56px at the bottom, the whole width');
       assert.deepEqual(await nav.evaluate(el => [...el.querySelectorAll('.h5-bnav-item')].map(node => [node.id, node.querySelector('.h5-bnav-label').textContent])),
-        [['h5-bnav-sessions', 'Sessions'], ['h5-attention', 'Attention'], ['h5-bnav-maps', 'Mind maps'], ['h5-bnav-settings', 'Settings']], 'Sessions, Attention, the pinned app, Settings');
+        [['h5-bnav-sessions', 'Sessions'], ['h5-attention', 'Attention'], ['h5-bnav-maps', 'Mind maps'], ['h5-bnav-apps', 'Apps'], ['h5-bnav-settings', 'Settings']], 'Sessions, Attention, the pinned app, Apps, Settings');
       assert.equal(await page.locator('#h5-bnav-learn, #h5-bnav-protos').count(), 0, 'only the first pin is on the bar: Learn and Prototypes are in search and All apps');
       for (const item of await nav.locator('.h5-bnav-item').all()) assert.ok((await item.boundingBox()).height >= 44, 'every item is a 44px target at least');
       assert.equal(await page.locator('#h5-attention').count(), 1, 'one #h5-attention in the page');

@@ -113,6 +113,17 @@ contextBridge.exposeInMainWorld('tagentBrowser', Object.freeze({
   bookmarks,
   history,
   downloads,
+  // Item 2.5: the permission gate's banner and panel (the overlay above a tab has the same group, gate-preload.js).
+  gate: Object.freeze({
+    state: () => ipcRenderer.invoke('gate:state'),
+    action: (name, args) => ipcRenderer.invoke('gate:action', text(name), args && typeof args === 'object' ? { ...args } : {}),
+    on(callback) {
+      if (typeof callback !== 'function') throw new Error('A function is needed');
+      const listener = (_event, state) => callback(state);
+      ipcRenderer.on('gate:event', listener);
+      return () => { ipcRenderer.removeListener('gate:event', listener); };
+    },
+  }),
   importChrome,
   data: Object.freeze({ on: onData }),
   // Chrome extension support (item E.1): the toolbar buttons and the Extensions page. The main process answers only our own pages.

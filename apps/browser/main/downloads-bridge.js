@@ -4,8 +4,7 @@
 // watches: downloads.js (the person's list) still picks the place and saves the file, and its listener runs first, so getSavePath() is set.
 // A download is tracked only when a command acted in a tab in the 10 s before it started, and never when it comes from a tab of the person.
 // "Built: net, recordings, downloads (item 2.4)" in docs/design/browser-app-engine-connection.md.
-// The app has no question screen yet (item 2.5), so like the extension on a server without approvals it does not pause a session's download; a
-// click that is a download by its label or address is already refused by the risk check.
+// Item 2.5: a session's download is paused while the person is asked (the gate's `askDownload`), and cancelled unless they allow it.
 
 const MAX_ENTRIES = 50;
 const WINDOW_MS = 10_000;
@@ -25,7 +24,8 @@ const baseName = file => String(file).split(/[\\/]/).pop();
 
 // createDownloadsBridge({ tabOfContents, siteOf, now })
 //   tabOfContents(webContents) => { id, owned } | null   which tab of the app started the download, and whether a session uses it
-function createDownloadsBridge({ tabOfContents = () => null, siteOf, now = Date.now }) {
+//   ask(info) => Promise<'allowed' | 'denied' | 'expired' | 'cancelled'>   the person's answer for a session's download
+function createDownloadsBridge({ tabOfContents = () => null, siteOf, now = Date.now, ask = null }) {
   let entries = []; // newest last
   let serial = 0;
   const acts = new Map(); // tab id -> { at, session, url }
@@ -96,9 +96,23 @@ function createDownloadsBridge({ tabOfContents = () => null, siteOf, now = Date.
     entries.push(entry);
     while (entries.length > MAX_ENTRIES) { const at = entries.findIndex(each => each.state !== 'in_progress'); entries.splice(at >= 0 ? at : 0, 1); }
     item.on('updated', () => { if (entry.state === 'in_progress') { apply(entry, item, 'progressing'); notify(); } });
-    item.once('done', (_event, state) => { apply(entry, item, state); notify(); });
+    item.once('done', (_event, state) => { apply(entry, item, state); delete entry.asking; notify(); });
+    if (ask && owner.act.session) hold(entry, item, owner);
     notify();
     return publicEntry(entry);
+  }
+
+  // The download waits, paused, for the person's answer.
+  function hold(entry, item, owner) {
+    item.pause();
+    entry.asking = true;
+    Promise.resolve(ask({ tab_id: entry.tab_id, session_key: owner.act.session, filename: entry.filename, bytes: entry.bytes_total, url: item.getURL(), site_url: owner.act.url }))
+      .catch(() => 'denied')
+      .then(outcome => {
+        delete entry.asking;
+        if (entry.state === 'in_progress') { if (outcome === 'allowed') item.resume(); else item.cancel(); }
+        notify();
+      });
   }
 
   async function wait({ session, tab, named, timeout }) {

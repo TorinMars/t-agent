@@ -137,7 +137,9 @@ function createRecording({ host, shared, net, send = () => {}, loadSource = load
     }
   }
 
+  const muted = new Set(); // item 2.5
   function item(id, kind, data) {
+    if (muted.has(id)) return; // nothing is kept while a site question is open
     const r = recordings.get(id);
     if (!r) return;
     if (kind === 'dom' && !r.dom) return;
@@ -384,7 +386,7 @@ function createRecording({ host, shared, net, send = () => {}, loadSource = load
     return out;
   }
 
-  return { handlers, open, beforeAct, start, stop, isRecording: id => recordings.has(id), idOf: id => recordings.get(id)?.id || null };
+  return { handlers, open, beforeAct, start, stop, mute: (id, on) => { if (on) muted.add(id); else muted.delete(id); }, isRecording: id => recordings.has(id), idOf: id => recordings.get(id)?.id || null };
 }
 
 module.exports = { createRecording, loadRecorderSource, recorderScript, recordOptions, shapeNetwork, WORLD, BINDING };

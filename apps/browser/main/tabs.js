@@ -47,6 +47,9 @@ function createTabs({ win, session, topInset, emit, onEmpty, allocateId, windowI
   const agentTabs = new Set(); // item 2.2: ids of tabs an agent session is working in now (the strip marks them; the flag is not saved)
   let destroyed = false;
   let covered = false; // item 1.5: the address suggestions are open, so the page in front is hidden and the UI beneath shows the list
+  let banner = 0; // item 2.5: the height of the session banner above the page
+  let rightInset = 0; // item 2.5: the width of the session panel beside the page
+  let overlay = null; // item 2.5: the gate's view above the page in front (overlay.js)
 
   // True when the patch changed something of the tab (an event is sent only then).
   const update = (id, patch) => {
@@ -63,8 +66,10 @@ function createTabs({ win, session, topInset, emit, onEmpty, allocateId, windowI
   function layout() {
     if (destroyed || win.isDestroyed()) return;
     const { width, height } = win.contentView.getBounds();
-    const bounds = { x: 0, y: topInset, width, height: Math.max(0, height - topInset) };
+    const top = topInset + banner;
+    const bounds = { x: 0, y: top, width: Math.max(0, width - rightInset), height: Math.max(0, height - top) };
     for (const view of views.values()) view.setBounds(bounds);
+    if (overlay) overlay.setBounds(bounds);
   }
 
   // Only the active tab is visible, and it is the topmost child (adding a view again moves it to the top of the stack).
@@ -72,6 +77,8 @@ function createTabs({ win, session, topInset, emit, onEmpty, allocateId, windowI
     const active = views.get(model.activeId);
     for (const [id, view] of views) view.setVisible(id === model.activeId && !covered);
     if (active) win.contentView.addChildView(active);
+    // Item 2.5: the gate's overlay lies above the page in front.
+    if (overlay) { overlay.setVisible(Boolean(active) && !covered); win.contentView.addChildView(overlay); }
   }
 
   function pushNavigationState(id) {
@@ -318,6 +325,7 @@ function createTabs({ win, session, topInset, emit, onEmpty, allocateId, windowI
 
   function destroy() {
     destroyed = true;
+    overlay = null;
     for (const id of [...views.keys()]) destroyView(id);
   }
 
@@ -358,6 +366,16 @@ function createTabs({ win, session, topInset, emit, onEmpty, allocateId, windowI
     setTopInset(value) { topInset = value; layout(); },
     // Item 1.5: hides the active tab's page while the address suggestions are open (a web view cannot be drawn over); false shows it again.
     setCovered(value) { covered = value === true; stack(); },
+    // Item 2.5 (overlay.js): the banner and the panel take room from the page; the overlay view goes above the page in front.
+    setBannerHeight(value) { if (banner !== value) { banner = value; layout(); } },
+    setRightInset(value) { if (rightInset !== value) { rightInset = value; layout(); } },
+    setOverlayView(view) {
+      if (overlay === view) return;
+      if (overlay && !win.isDestroyed()) win.contentView.removeChildView(overlay);
+      overlay = view;
+      if (overlay) { win.contentView.addChildView(overlay); layout(); }
+      stack();
+    },
     destroy,
     ownsContents: contents => [...views.values()].some(view => view.webContents === contents),
   };

@@ -49,7 +49,7 @@ The phone audit of 2026-12-10 (task 323) measured every screen of the phone layo
   - a role of button, tab, menuitem, switch, checkbox, radio, option or slider;
   - an element with a click or pointer handler.
 
-  The hit box is what a tap really reaches. From the element's centre, the browser is asked what each point would hit (`elementFromPoint`) along the horizontal and the vertical line, and the edge is found to 1/8px. So it counts:
+  The hit box is what a tap really reaches. From the element's centre, the browser is asked what each point would hit (`elementFromPoint`), one whole CSS pixel after another, along the horizontal and the vertical line. It asks only at whole pixels: between two pixels the browser answered either neighbour at the edge of a 44px row, which failed it as 43px now and then. So it counts:
   - the element's box;
   - an enclosing label;
   - a `::before` / `::after` that enlarges it;

@@ -2,7 +2,7 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
-The person edits and designs a prototype in the viewer itself, in three modes built one after another (all change the viewer): P1 click-to-edit (built), P2 a code editor (built), P3 a drag-and-drop canvas. The prototypes themselves, their storage, versions and the sandbox are in [prototypes.md](prototypes.md).
+The person edits and designs a prototype in the viewer itself, in three modes built one after another (all change the viewer): P1 click-to-edit (built), P2 a code editor (built), P3 a drag-and-drop canvas (built). The prototypes themselves, their storage, versions and the sandbox are in [prototypes.md](prototypes.md).
 
 ## The edit model (all three modes)
 
@@ -12,7 +12,7 @@ The person edits and designs a prototype in the viewer itself, in three modes bu
 - **Styles are inline.** A change writes the element's `style` attribute. Reasons: it is local (a class of the shared css is used by other elements and screens), it beats the stylesheet's rules without editing them, and agents read it at once in `tcli proto pull`. A css rule with `!important` still wins. A shorthand (`padding`, `margin`, `border-radius`) removes its longhands; an empty value removes the property, and the attribute with the last one. A typed value is one value (`;{}<>` are dropped); a plain number gets `px` for the size properties.
 - **Text** is editable where an element has one run of direct text (or is empty with no children). The white space around it stays; it is escaped.
 - **Operations:** `setStyle`, `setText`, `removeElement`, `duplicateElement`, `moveElement` (swap with the element sibling before or after), `describeElement`, `markSource`. The body cannot be removed, copied or moved. A copy keeps its `id` attribute, so the css that names it still applies.
-- **The draft** (`scripts/h5-shell/prototype-edit-model.mjs`): `{ base: { version, screens, css, start }, screens, css, coded, past, future }`. Undo and redo keep whole screen lists and the css (at most 100 steps), across screens and both modes; typing in one field is one step (1.5 s). The draft lives in the page only; leaving asks first.
+- **The draft** (`scripts/h5-shell/prototype-edit-model.mjs`): `{ base: { version, screens, css, start }, screens, css, start, coded, past, future }`. Undo and redo keep whole screen lists and the css (at most 100 steps), across screens and both modes; typing in one field is one step (1.5 s). The draft lives in the page only; leaving asks first.
 
 ## Messages between the page and the screen
 
@@ -58,6 +58,23 @@ Save is the push of `tcli proto` and restore: `PUT /api/prototypes/:id` with eve
 - **One history.** Typing in one file is one step until a 1.5s pause. Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z, Ctrl+Y and the browser's own undo in the field go to the draft's history; Cmd/Ctrl+S saves; Tab inserts two spaces (Shift+Tab leaves, Escape leaves the field).
 - **Limits** (`services/prototype.js`): the size of a screen (300 KB), the css (200 KB) and the whole (4 MB, checked without comments). Over one: Save is off and the bar says "Too large to save".
 
-## P3
+## Built: the design canvas (P3)
 
-- **P3, canvas.** New operations in `lib/prototype-edit.js`: insert a snippet before, after or into an element, move an element into another, add and rename a screen (the draft's screen list). The component library is a list of HTML snippets with inline styles, or with classes added to the shared css (`draft.css`, which the history, the change check and the save already carry). Free placement is `position: absolute` with `left` and `top` through `setStyle`; flow layout is insert and move. It needs one new pair of messages: the page sends the pointer's place in screen coordinates, the screen answers with the `eid` under it and the side (before, after, inside), because only the screen knows its layout.
+`PrototypeDesign.jsx` (same chunk). The edit bar has a third mode, Design; all three work on the same draft, history and save.
+
+- **Component library** (`lib/prototype-kit.js`): app bar, three buttons, floating button, text field, card, list, list item, chip, switch, checkbox, tabs, bottom navigation, image placeholder, heading, body text, divider and dialog, each a small HTML snippet with `md-` classes. The CSS kit of these classes is added to the end of the shared css when the first component is placed, and only if its mark (`/* t-agent md kit v1 */`) is not there. The colours are custom properties (`--md-primary` and friends). The kit and the sample texts are content of the prototype, not text of the page.
+- **Placing.** On a computer a tile is dragged onto the screen, or clicked and then the screen is clicked. On a phone the library is a `BottomSheet`: a tap picks, a tap on the screen places (a drag there would be the sheet's). From the keyboard, Enter on a tile puts it after the selected element, else at the end. The library is the right panel on the wide layout, with the element actions above it.
+- **Drop rule** (the screen decides, it knows the layout). A container is the body, or a `div`, `section`, `main`, `header`, `footer`, `nav`, `article`, `aside`, `form`, `ul`, `ol` or `li` that has element children or no text. Over anything else: before or after it, by the half the pointer is in (left and right in a row or grid). Over a container: within 10px (a quarter, if smaller) of its edge before or after it; else before the first child whose middle is past the pointer; else at its end. A blue line or a dashed box shows it. Nothing drops into the element being dragged.
+- **Moving** an element of the screen: drag it (a finger drags the selected element only, so the screen still scrolls), or the up and down actions of P1.
+- **Free position** is a switch, off by default, and built because overlays (a badge, a button over an image) cannot be made in the flow. The element goes into the container under the pointer with `position: absolute`, `left` and `top`; a container that is not positioned gets `position: relative`. Such a layout does not adapt to other widths. Dropping the element back with the switch off removes the three properties.
+- **Screens** (in every edit mode, at the end of the chips): New screen (blank, or a copy of the shown one), and for the shown one Rename (the `<title>` follows when it said the old name; the id stays, so links keep working), Move left, Move right, Set as the start screen, Delete (at once, with Undo). Screens are moved with the menu, not by dragging the chips.
+- **Operations:** `insertElement`, `moveTo` in `lib/prototype-edit.js` (an element left open, like `<li>One`, gets its end tag before something is put behind it); `applyPlacement` and `applyScreen` in the draft model, one undo step each. The draft now holds the start screen too; the change check and the merge with a newer version cover added, renamed, removed and reordered screens and the start screen. A removed or renamed screen that the newer version changed, an added id it took, or both sides reordering is a conflict.
+
+| From | Message | Meaning |
+|---|---|---|
+| page | `tagent-proto-edit-hit { x, y, free, drop, end }` | where would something land at this point of the screen (`end`: stop showing it) |
+| page | `tagent-proto-edit-place { active, free }` | a component waits: the next tap says where |
+| screen | `tagent-proto-edit-drop-at { eid, position, x, y, anchor, drop }` | the element (0: the body), `before`, `after`, `inside` or `none`, and the point inside it for free position |
+| screen | `tagent-proto-edit-move { eid, target, position, x, y, anchor }` | the person dragged the selected element there |
+
+`tagent-proto-mode` has `design: true` in this mode. The screen stays untrusted: the page accepts a number that names an element of its own source, one of the three sides and clamped coordinates, acts on a drop only while a component waits, and on a move only for the selected element; the source edit is the page's own.

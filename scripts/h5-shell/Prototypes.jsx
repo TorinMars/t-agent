@@ -44,6 +44,7 @@ import { keyStep, neighbourOf, readKey, swipeAllowed, usesArrows } from './proto
 import { agoText, screensText, tf } from './prototype-words.mjs';
 import { CompareView } from './PrototypeCompare.jsx';
 import { EditBar, EditPanel, ElementActions, useProtoEdit } from './PrototypeEdit.jsx';
+import { DesignBar, DesignPanel, LibrarySheet, ScreenTools } from './PrototypeDesign.jsx';
 import { CodePane, SplitHandle } from './PrototypeCode.jsx';
 import { markSource } from './prototype-edit-model.mjs';
 import { ComparePicker, VersionsPanel } from './PrototypeVersions.jsx';
@@ -243,6 +244,7 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
   const [oldComments, setOldComments] = useState(false); // the comments made on the shown older version, as pins
   const [pinNote, setPinNote] = useState(null); // { comment, anchor }: a read-only pin of an older version that was tapped
   const [styleSheet, setStyleSheet] = useState(false); // the style sheet of a phone in edit mode
+  const [librarySheet, setLibrarySheet] = useState(false); // the component library of a phone in design mode
   const [covered, setCovered] = useState(0); // the part of the stage that sheet lies over
   const [split, setSplit] = useState(55); // the code editor's share of the width on a computer, percent
   const [codePreview, setCodePreview] = useState(false); // a phone in code mode: the screen in place of the editor
@@ -387,8 +389,8 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
   }, [go, back]);
   const tellMode = useCallback(() => {
     const shown = frameRef.current;
-    if (shown && shown.contentWindow) shown.contentWindow.postMessage({ type: 'tagent-proto-mode', comment: commenting, swipe: swiping, edit: edit.editing }, '*');
-  }, [commenting, swiping, edit.editing]);
+    if (shown && shown.contentWindow) shown.contentWindow.postMessage({ type: 'tagent-proto-mode', comment: commenting, swipe: swiping, edit: edit.editing, design: edit.editing && edit.mode === 'design' }, '*');
+  }, [commenting, swiping, edit.editing, edit.mode]);
   useEffect(() => { tellMode(); }, [tellMode]);
 
   // Left and Right on a computer: the previous and the next screen, when no field, slider, menu or dialog uses the key (a key pressed inside the screen is
@@ -415,6 +417,12 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
     return srcdocOf({ html: markSource(screen.html), css: content.css, edit: true });
   }, [edit.editing ? `${screen && screen.id}:${edit.epoch}` : screen && screen.html, edit.editing ? '' : content && content.css]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // The screen that is shown can leave the list while editing (deleted, an undo of a new one, the edits discarded).
+  const listed = screens.map(item => item.id).join(' ');
+  useEffect(() => {
+    if (flow.current && screens.length && !screens.some(item => item.id === flow.current)) setFlow(current => keepFlow(current, screens, content.start));
+  }, [listed, flow.current]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const startEdit = () => {
     if (!proto || old || !proto.screens.length) return;
     setCommenting(false);
@@ -423,12 +431,14 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
     setOverview(false);
     setVersionsOpen(false);
     setStyleSheet(false);
+    setLibrarySheet(false);
     setCodePreview(false);
     edit.start(proto);
   };
   // The style sheet of a phone lies over the lower half of the screen; the stage makes room, so the edited element stays in sight.
   const visual = edit.editing && edit.mode === 'visual';
   const coding = edit.editing && edit.mode === 'code';
+  const designing = edit.editing && edit.mode === 'design';
   const sheetUp = phone && visual && styleSheet;
   useEffect(() => {
     if (!sheetUp || !stageEl) { setCovered(0); return; }
@@ -488,7 +498,7 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
   useEffect(() => {
     stepBackRef.current = () => {
       if (edit.editing) { // Back and Escape: the selection first, then the edit mode (which asks when something is unsaved)
-        if (edit.eid) edit.select(0); else void edit.leave();
+        if (edit.placing) edit.setPlacing(null); else if (edit.eid) edit.select(0); else void edit.leave();
         return true;
       }
       if (compare) { setCompare(null); return true; }
@@ -496,7 +506,7 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
       return false;
     };
     return () => { stepBackRef.current = null; };
-  }, [compare, old, showLatest, stepBackRef, edit.editing, edit.eid, edit.leave, edit.select]);
+  }, [compare, old, showLatest, stepBackRef, edit.editing, edit.eid, edit.leave, edit.select, edit.placing, edit.setPlacing]);
 
   // ---- Comments ----
   const comments = proto ? proto.comments : [];
@@ -685,7 +695,13 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
                   <Button id="h5-proto-style-open" variant="outlined" size="small" disabled={!edit.about} onClick={() => setStyleSheet(true)} sx={{ flex: '0 0 auto', [TOUCH]: { minHeight: 44 } }}>{t('Style')}</Button>
                 </Box>
               ) : null}
-              <Screens screens={screens} current={flow.current} canBack={flow.history.length > 0} onPick={pick} onBack={back} flow={flowOf(screen, screens)} />
+              {designing && phone ? (
+                <Box id="h5-proto-design-actions" sx={{ flex: '0 0 auto', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, px: 1, minHeight: 52, borderTop: 1, borderColor: 'divider', bgcolor: 'background.paper', backgroundImage: overlay(1) }}>
+                  <DesignBar edit={edit} onLibrary={() => setLibrarySheet(true)} />
+                </Box>
+              ) : null}
+              <Screens screens={screens} current={flow.current} canBack={flow.history.length > 0} onPick={pick} onBack={back} flow={edit.editing ? [] : flowOf(screen, screens)}
+                tools={edit.editing ? <ScreenTools edit={edit} current={flow.current} ui={ui} /> : null} />
             </>
           ) : null}
         </Box>
@@ -699,6 +715,11 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
             <EditPanel edit={edit} screenName={screen ? screen.name : ''} />
           </Box>
         ) : null}
+        {designing && !phone ? (
+          <Box id="h5-proto-design-panel" component="aside" aria-label={t('Components')} sx={{ flex: `0 0 ${PANEL_WIDTH}px`, width: PANEL_WIDTH, borderLeft: 1, borderColor: 'divider', bgcolor: 'background.paper', backgroundImage: overlay(1), display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+            <DesignPanel edit={edit} frameRef={frameRef} screenName={screen ? screen.name : ''} />
+          </Box>
+        ) : null}
         {panelShown ? (
           <Box id="h5-proto-panel" component="aside" aria-label={t('Comments')} sx={{ flex: `0 0 ${PANEL_WIDTH}px`, width: PANEL_WIDTH, borderLeft: 1, borderColor: 'divider', bgcolor: 'background.paper', backgroundImage: overlay(1), display: 'flex', flexDirection: 'column', minHeight: 0 }}>
             <CommentsPanel proto={proto} screens={screens} focus={focus} onShow={showComment} onReply={replyTo} onStatus={setStatus} onRevise={revise} asking={asking} session={session} />
@@ -710,6 +731,9 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
       </BottomSheet>
       <BottomSheet id="h5-proto-edit-sheet" open={sheetUp} onClose={() => setStyleSheet(false)} sx={{ zIndex: SHEET_Z }} slotProps={{ backdrop: { invisible: true }, paper: { sx: { maxHeight: '50%', height: '50%', backgroundImage: overlay(2) } } }}>
         <EditPanel edit={edit} screenName={screen ? screen.name : ''} sheet onClose={() => setStyleSheet(false)} />
+      </BottomSheet>
+      <BottomSheet id="h5-proto-library-sheet" open={designing && phone && librarySheet} onClose={() => setLibrarySheet(false)} sx={{ zIndex: SHEET_Z }} slotProps={{ paper: { sx: { maxHeight: '75%', height: '75%', backgroundImage: overlay(2) } } }}>
+        <LibrarySheet edit={edit} onClose={() => setLibrarySheet(false)} />
       </BottomSheet>
       {edit.conflictDialog}
       <BottomSheet id="h5-proto-versions-sheet" open={versionsOpen && phone} onClose={() => setVersionsOpen(false)} sx={{ zIndex: SHEET_Z }} slotProps={{ paper: { sx: { maxHeight: '75%', height: '75%', backgroundImage: overlay(2) } } }}>
@@ -773,7 +797,7 @@ function Pin({ comment, left, top, scale, focused = false, pending = false, onCl
 }
 
 // The screens as chips (where you are), with a step back.
-function Screens({ screens, current, canBack, onPick, onBack, flow }) {
+function Screens({ screens, current, canBack, onPick, onBack, flow, tools = null }) {
   return (
     <Box id="h5-proto-screens" role="toolbar" aria-label={t('Screens')} sx={{ flex: '0 0 auto', display: 'flex', alignItems: 'center', gap: 1, px: 1, py: 1, borderTop: 1, borderColor: 'divider', bgcolor: 'background.paper', backgroundImage: overlay(1), overflowX: 'auto' }}>
       <IconButton id="h5-proto-flow-back" disabled={!canBack} onClick={onBack} {...named(t('Previous screen'))}><Icon name="back" size={22} /></IconButton>
@@ -783,6 +807,7 @@ function Screens({ screens, current, canBack, onPick, onBack, flow }) {
             label={item.name} onClick={() => onPick(item.id)} sx={{ flex: '0 0 auto', maxWidth: 200, [TOUCH]: { minHeight: 44, borderRadius: 22 } }} />
         ))}
       </Box>
+      {tools}
       {flow.length ? <Typography className="h5-proto-flow" variant="caption" color="text.secondary" noWrap sx={{ flex: '0 1 auto', maxWidth: '35%', display: { xs: 'none', md: 'block' } }}>{`→ ${flow.map(link => link.name).join(', ')}`}</Typography> : null}
     </Box>
   );

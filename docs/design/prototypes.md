@@ -75,7 +75,7 @@ Phase 2 (the user's decisions, 2026-12-11). The data stays on the main engine as
 
 ## Editing in the page
 
-The person edits a prototype in the viewer (Edit: click-to-edit and a code editor; a canvas follows). Design and messages: [prototype-editing.md](prototype-editing.md).
+The person edits a prototype in the viewer (Edit: click-to-edit, a design canvas and a code editor). Design and messages: [prototype-editing.md](prototype-editing.md).
 
 ## Comments
 

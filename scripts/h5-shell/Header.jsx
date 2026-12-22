@@ -25,7 +25,7 @@ import { waitingCount } from './waiting.mjs';
 import { shallowEqual } from './store.mjs';
 import { countRender, useStore } from './use-store.mjs';
 import { blockEnabled, setBlockEnabled, subscribe as subscribeBlock } from './input-block-state.mjs';
-import { openVscode } from './lazy-screens.jsx';
+import { ChatChipsScreen, openVscode } from './lazy-screens.jsx';
 import { BackendBadge } from './BackendBadge.jsx';
 import { backendSwitchOpen } from './BackendSwitch.jsx';
 
@@ -38,9 +38,9 @@ const HEADER = state => {
   return {
     wide: state.wide, sidebarCollapsed: state.sidebarCollapsed, tasksOpen: state.tasksOpen, taskName: state.taskName, sourceLabel: state.sourceLabel,
     sessionName: state.sessionName, terminalWidth: state.terminalWidth, tag: shown ? shown.device : null,
-    hasTarget: Boolean(state.shownTarget), agent: state.terminalAgent || '', backend: state.terminalBackend || null, updateDot: Boolean(state.updateDot), notebook: state.notebook,
+    hasTarget: Boolean(state.shownTarget), agent: state.terminalAgent || '', backend: state.terminalBackend || null, updateDot: Boolean(state.updateDot), notebook: state.notebook, chat: state.chat,
     waiting: waitingCount(state.terminalActivity, state.shownTarget), typing: state.keyboard === 'draft' && Boolean(state.softKeyboard), touch: state.input === 'touch',
-    backendSwitch: backendSwitchOpen(state), // the blue tag opens the Switch backend dialog (BackendSwitch.jsx)
+    backendSwitch: backendSwitchOpen(state) && !state.chat, // the blue tag opens the Switch backend dialog (BackendSwitch.jsx)
   };
 };
 // "Input block on the left edge" (`#h5-input-block`), a switch in its row: this device's choice (browser storage `h5-input-block`, input-block-state.mjs)
@@ -142,12 +142,13 @@ export function Header({ ui }) {
             sx={theme => ({ flex: '1 1 auto', minWidth: 0, pl: 0.5, display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'stretch', textAlign: 'left', alignSelf: 'stretch', borderRadius: 1, '&.Mui-focusVisible': { outline: `2px solid ${theme.palette.primary.main}`, outlineOffset: -2 } })}>
             <Typography id="h5-task-name" className="h5-task-name" variant="subtitle1" component="div" noWrap translate={state.taskName ? 'no' : undefined}
               sx={{ fontWeight: 500, lineHeight: '22px' }}>{taskName}</Typography>
-            <Box className="h5-task-subline" sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0, height: 20, ...NARROW_SUBLINE }}>
+            <Box className="h5-task-subline" sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0, height: 20, ...(state.chat ? null : NARROW_SUBLINE) }}>
               {state.hasTarget ? <StateDot ui={ui} /> : null}
-              {device}
+              {/* A chat's header has less room (its chip): the device tag gives way, the session name stays. */}
+              {state.chat && device ? <Box sx={{ display: 'flex', flex: '0 1 auto', minWidth: 0, maxWidth: 64, overflow: 'hidden', '& > *': { minWidth: 0, maxWidth: '100%' } }}>{device}</Box> : device}
               <BackendBadge backend={state.backend} onClick={state.backendSwitch ? () => ui.actions.openBackendSwitch() : undefined} />
               <Typography id="h5-session-name" className="h5-session-name" variant="caption" component="span" color="text.secondary" noWrap translate="no" sx={{ flex: '0 1 auto', minWidth: 0 }}>{state.sessionName || ' '}</Typography>
-              {state.hasTarget ? <StateWord ui={ui} /> : null}
+              {!state.hasTarget ? null : state.chat ? <FittingStateWord ui={ui} /> : <StateWord ui={ui} />}
             </Box>
           </ButtonBase>
         )}
@@ -158,10 +159,12 @@ export function Header({ ui }) {
           </>
         ) : null}
         {wide && state.terminalWidth ? <WidthButton width={state.terminalWidth} ui={ui} /> : null}
+        {/* A chat has its model and mode here; on a phone they take the search icon's room (the pull down on the header is still there). */}
+        {state.chat && !collapsed ? <ChatChipsScreen state={state} ui={ui} chat={state.chat} phone={!wide} /> : null}
         <NewSessionButton ui={ui} touch={state.touch} />
-        <SearchButton ui={ui} />
+        {state.chat && !wide ? null : <SearchButton ui={ui} />}
         <PlanUsageButton ui={ui} phone={!wide} />
-        <MoreMenu ui={ui} phone={!wide} updateDot={state.updateDot} width={wide ? null : state.terminalWidth} remember={state.hasTarget} />
+        <MoreMenu ui={ui} phone={!wide} updateDot={state.updateDot} width={wide ? null : state.terminalWidth} remember={state.hasTarget} chat={Boolean(state.chat)} />
       </Toolbar>
     </AppBar>
   );
@@ -172,7 +175,7 @@ const WAITING_BADGE_SX = { '& .MuiBadge-badge': { typography: 'caption', fontSiz
 const COLLAPSED_HEADER = { '& #h5-usage, & #h5-search, & #h5-header-new-session': { display: 'none' } };
 
 // On a phone 360 to 429px wide the four buttons leave the status line little room for both the session name and "· running" / "· needs you": the words step
-// aside (the coloured dot before the tag says the state). Below 360px New session and Search are hidden and the words are back.
+// aside (the coloured dot before the tag says the state). Below 360px New session and Search are hidden and the words are back. A chat fits its word itself.
 const NARROW_SUBLINE = { '@media (min-width: 360px) and (max-width: 429.98px)': { '& .h5-header-state': { display: 'none' } } };
 
 // "New session" (`#h5-header-new-session`; `#h5-new-session` is the dialog): the dialog of the task shown, the same one its row's "+" and Cmd/Ctrl+Shift+O open
@@ -293,6 +296,21 @@ function StateHint({ ui, agent }) {
     </Typography>
   );
 }
+// A chat on a phone: the dot, and one short word in the room the name leaves ("Phone" in docs/design/claude-chat-page.md). The box takes what is left
+// and wraps: a word that does not fit drops to a second line, which is clipped, so it is never cut off.
+function FittingStateWord({ ui }) {
+  const state = useShownState(ui);
+  if (state !== 'running' && state !== 'waiting') return null;
+  return (
+    <Box sx={{ flex: '1 1 0', minWidth: 0, height: 20, overflow: 'hidden', display: 'flex', flexWrap: 'wrap', alignContent: 'flex-start' }}>
+      <Box component="span" aria-hidden="true" sx={{ width: '1px', height: 20 }} />
+      <Typography className="h5-header-state" variant="caption" component="span" noWrap color={state === 'waiting' ? 'warning.main' : 'text.secondary'} sx={{ flex: '0 0 auto', lineHeight: '20px' }}>
+        {`· ${t(stateWord(STATE_WORDS, state, null))}`}
+      </Typography>
+    </Box>
+  );
+}
+
 // Phone: "· running" / "· needs you" after the session name on the status line.
 function StateWord({ ui }) {
   const state = useShownState(ui);
@@ -315,7 +333,8 @@ function StateWord({ ui }) {
 // Settings, "Mouse handle" (MouseHandleSettings.jsx), not here.
 // The session's own actions (Rename, Copy text, Restart, Switch backend, Fork, Remember this, Delete session) are not here: they are in the session row's
 // menu in the task list, on a phone and on a computer ("Session actions" in docs/design/page-terminal-and-bottom-bar.md).
-function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, remember = false }) {
+function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, remember = false, chat = false }) {
+  const terminalRows = remember && !chat; // the input block belongs to a terminal screen
   const anchor = useRef(null);
   const [open, setOpen] = useState(false);
   const [widthOpen, setWidthOpen] = useState(false);
@@ -349,7 +368,7 @@ function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, rememb
             <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', color: 'text.secondary', ml: 2 }}><Icon name="treeChevron" size={16} /></Box>
           </MenuItem>
         ) : null}
-        <InputBlockRow ui={ui} remember={remember} />
+        <InputBlockRow ui={ui} remember={terminalRows} />
         {notebook ? NOTEBOOK_ITEMS.map(([name, text, iconName]) => (
           <MenuItem key={name} className="h5-notebook-action" data-action={name} onClick={() => { chosen.current = name; setOpen(false); }} sx={{ minHeight: 44 }}>
             <ListItemIcon><Icon name={iconName} size={20} /></ListItemIcon>

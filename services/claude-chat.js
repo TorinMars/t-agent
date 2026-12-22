@@ -228,8 +228,13 @@ function createClaudeChatHost({
     const next = { ...entry.info, ...patch };
     if (JSON.stringify(next) === JSON.stringify(entry.info)) return;
     entry.info = next;
-    emit(entry, { type: 'info', info: next });
+    emit(entry, { type: 'info', info: shownInfo(entry) });
   }
+  // Whether the mode "skip all confirmations" may be chosen now: a running process was started with the permission for it or not; before a start,
+  // it is the rule for the next one (the adapter's).
+  const mayBypass = entry => Boolean(entry.query || entry.starting ? entry.allowBypass : adapter.bypassAllowed && adapter.bypassAllowed(entry.taskId, entry.terminalId));
+  // What a page is told about the session (`info`): the host's own, plus `allow_bypass`, worked out when it is sent.
+  const shownInfo = entry => ({ ...entry.info, allow_bypass: mayBypass(entry) });
   const commandsOf = list => (Array.isArray(list) ? list : []).filter(item => item && item.name)
     .map(item => ({ name: String(item.name), description: String(item.description || ''), argument_hint: String(item.argumentHint || '') }));
   const chosen = entry => ({ model: entry.info.model, permission_mode: entry.info.permission_mode, effort: entry.info.effort });
@@ -489,7 +494,7 @@ function createClaudeChatHost({
         entry.resumable = false;
         flushDelta(entry);
         send(entry, entry.log.clear({ type: 'reset', reason: 'conversation_reset', session_id: id }));
-        emit(entry, { type: 'info', info: entry.info });
+        emit(entry, { type: 'info', info: shownInfo(entry) });
         emit(entry, stateEvent(entry));
         if (entry.queue.length) emit(entry, { type: 'queue', items: queueView(entry) });
       }
@@ -718,7 +723,7 @@ function createClaudeChatHost({
   async function exportAs(taskId, terminalId, { format = 'md', thinking = false } = {}) {
     const { row, file } = transcript(taskId, terminalId);
     if (!['md', 'json'].includes(format)) throw fail('CHAT_EXPORT_INVALID', 400);
-    const title = row.title || 'Claude chat';
+    const title = row.title || 'Chat session';
     const body = await runInWorker('export', file, { format, title, sessionId: row.sessionId, thinking }, EXPORT_MS);
     const name = title.replace(/[^\p{L}\p{N}._ -]+/gu, '_').replace(/^[. ]+/, '').slice(0, 80).trim() || 'conversation';
     return { body, filename: `${name}.${format}`, type: format === 'md' ? 'text/markdown; charset=utf-8' : 'application/json; charset=utf-8' };
@@ -753,7 +758,7 @@ function createClaudeChatHost({
     return {
       ui: 'chat', session_id: entry.info.session_id || row.sessionId, live: Boolean(entry.query || entry.starting), state: entry.state,
       ...(entry.error ? { error: entry.error } : {}), ...(entry.turnStartedAt ? { turn_started_at: entry.turnStartedAt } : {}),
-      info: entry.info, pending: [...entry.pending.values()].map(item => item.request), queue: queueView(entry),
+      info: shownInfo(entry), pending: [...entry.pending.values()].map(item => item.request), queue: queueView(entry),
       usage: usageView(entry), todos: entry.todos.list(), tasks: entry.tasks.list(),
       first_seq: entry.log.firstSeq(), last_seq: entry.log.lastSeq(),
     };
@@ -920,7 +925,7 @@ function createClaudeChatHost({
     if (!valid(model, value => /^[A-Za-z0-9._:/[\]-]{1,100}$/.test(value)) || !valid(mode, value => PERMISSION_MODES.has(value)) || !valid(effort, value => EFFORTS.has(value))) {
       throw fail('INVALID_CHAT_SETTINGS', 400);
     }
-    if (mode === 'bypassPermissions' && !(entry.query || entry.starting ? entry.allowBypass : adapter.bypassAllowed(entry.taskId, entry.terminalId))) {
+    if (mode === 'bypassPermissions' && !mayBypass(entry)) {
       throw fail('CHAT_MODE_NOT_ALLOWED', 409, 'Skipping all confirmations is only available when it is the default for new Claude sessions.');
     }
     const patch = {};
@@ -937,7 +942,7 @@ function createClaudeChatHost({
       setInfo(entry, patch);
       adapter.saveSettings(entry.taskId, entry.terminalId, chosen(entry));
     }
-    return { info: entry.info };
+    return { info: shownInfo(entry) };
   }
 
   async function history(taskId, terminalId, { before = null, limit } = {}) {

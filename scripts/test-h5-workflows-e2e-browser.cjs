@@ -212,7 +212,7 @@ async function main() {
     await page.locator(`${row} .h5-task-add`).click();
     const choices = page.locator('#h5-new-session #h5-term-menu-actions button');
     await choices.first().waitFor(WAIT);
-    await choices.filter({ hasText: 'Claude session' }).first().click();
+    await choices.filter({ hasText: 'Claude terminal' }).first().click();
     await page.locator('#h5-new-session').waitFor({ state: 'detached', ...WAIT });
     const envFile = path.join(agentDir, 'env.json');
     const terminalEnv = await until(() => fs.existsSync(envFile) && JSON.parse(fs.readFileSync(envFile, 'utf8')), 'the fake claude started in the terminal');

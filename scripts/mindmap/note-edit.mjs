@@ -218,6 +218,14 @@ export function insertRule(state) {
   return { value, start: Math.min(at, value.length), end: Math.min(at, value.length) };
 }
 
+// Enter at the very end of a text that already ends with an empty line leaves the block: the text without its trailing blank lines, to be written before a new
+// block starts below. Null: Enter stays in the box (also inside an open code fence, and in a box with nothing written).
+export function leaveBlock(state) {
+  const { value, start, end } = state;
+  if (start !== end || end !== value.length || !/\n[ \t]*$/.test(value) || !value.trim() || inFence(value, start)) return null;
+  return value.replace(/(\n[ \t]*)+$/, '');
+}
+
 // Enter: a list or a quote goes on (numbers counted on, a new task box unticked); on an empty item it ends. Null: an ordinary line break.
 export function continueLine(state) {
   const { value, start, end } = state;

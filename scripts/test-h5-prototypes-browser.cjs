@@ -172,6 +172,16 @@ const assertTargets = async (page, selector, what) => {
   assert.ok(boxes.length > 0, `${what}: found`);
   for (const box of boxes) assert.ok(box.w >= 43.5 && box.h >= 43.5, `${what}: a tap target of at least 44 x 44px, got ${JSON.stringify(box)}`);
 };
+// Waits for a state that the page or the screen reports, with an end: a wait that cannot succeed fails instead of hanging the script.
+async function until(read, wanted, what) {
+  const end = Date.now() + 30000;
+  let got = await read();
+  while (got !== wanted) {
+    assert.ok(Date.now() < end, `${what}: ${JSON.stringify(wanted)}, got ${JSON.stringify(got)}`);
+    await new Promise(resolve => setTimeout(resolve, 50));
+    got = await read();
+  }
+}
 async function screenName(page) { return page.locator('iframe.h5-proto-screen').getAttribute('title'); }
 
 (async () => {
@@ -666,7 +676,7 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
         await wide.page.locator('#h5-proto-code-css').click();
         assert.equal(await value(), '.btn{padding:12px}');
         await field.fill('.btn{padding:12px;background:rgb(0, 128, 0)}');
-        await view.locator('button.btn').evaluate(el => new Promise(resolve => { const check = () => (getComputedStyle(el).backgroundColor === 'rgb(0, 128, 0)' ? resolve() : setTimeout(check, 50)); check(); }));
+        await until(() => view.locator('button.btn').evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(0, 128, 0)', 'the css reaches the preview');
         assert.match(await text(wide.page, '#h5-proto-code-size'), /B of 200 KB$/);
         // One history: the css step goes back from the editor's keys.
         await field.press('ControlOrMeta+z');
@@ -758,8 +768,8 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
       await page.locator('#h5-proto-edit').click();
       await page.locator('#h5-proto-mode-design').click();
       await page.locator('#h5-proto-design-panel').waitFor({ state: 'visible' });
-      await page.waitForTimeout(400);
       const inner = frameOf(page);
+      await inner.locator('style[data-tagent-design]').waitFor({ state: 'attached' }); // the screen is in the design mode
       const order = () => inner.locator('body > *:not(script):not(title)').evaluateAll(list => list.filter(el => !el.hasAttribute('data-tagent-outline')).map(el => el.tagName).join(' '));
       const centre = async locator => { const box = await locator.boundingBox(); return { x: box.x + box.width / 2, y: box.y + box.height / 2, box }; };
       const drag = async (from, to, before) => {
@@ -780,10 +790,9 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
       assert.equal(await order(), 'H1 P BUTTON');
       assert.equal(await inner.locator('button.md-button').evaluate(el => getComputedStyle(el).textTransform), 'uppercase', 'the css kit is in the preview');
       await page.waitForFunction(() => document.querySelector('#h5-proto-el-label').textContent === 'button.md-button.md-contained');
-      // A click on a tile, then on the screen: before the heading.
+      // A click on a tile, then at once on the screen (the click may overtake the message that says something waits): before the heading.
       await page.locator('.h5-proto-component[data-kind="appbar"]').click();
       const heading = await inner.locator('h1').boundingBox();
-      await page.waitForTimeout(400); // the screen is told by a message, which a click made in the same instant can overtake
       await page.mouse.click(heading.x + 30, heading.y + 3);
       await inner.locator('header.md-appbar').waitFor();
       await inner.locator('[data-tagent-outline]', { hasText: 'header.md-appbar' }).waitFor({ state: 'attached' });
@@ -792,11 +801,9 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
       const button = await centre(inner.locator('button.md-button'));
       const title = await inner.locator('h1').boundingBox();
       await drag(button, { x: button.x, y: title.y + 2 });
-      await page.waitForTimeout(300);
-      assert.equal(await order(), 'HEADER BUTTON H1 P');
+      await until(order, 'HEADER BUTTON H1 P', 'the dragged element moves');
       await page.locator('#h5-proto-undo').click();
-      await page.waitForTimeout(200);
-      assert.equal(await order(), 'HEADER H1 P BUTTON');
+      await until(order, 'HEADER H1 P BUTTON', 'undo');
       // Free position: the element stays where it is dropped.
       await page.locator('#h5-proto-free').check();
       const area = await page.locator('iframe.h5-proto-screen').boundingBox();
@@ -832,7 +839,6 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
       // A component on the new screen (keyboard: the tile's Enter puts it at the end).
       await page.locator('.h5-proto-chip', { hasText: 'Checkout' }).click();
       await page.waitForFunction(() => document.querySelector('iframe.h5-proto-screen').title === 'Checkout');
-      await page.waitForTimeout(400);
       await page.locator('.h5-proto-component[data-kind="card"]').press('Enter');
       await inner.locator('.md-card').waitFor();
 
@@ -863,7 +869,7 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
       await small.page.locator('#h5-proto-edit').tap();
       await small.page.locator('#h5-proto-mode-design').tap();
       await small.page.locator('#h5-proto-design-actions').waitFor({ state: 'visible' });
-      await small.page.waitForTimeout(500);
+      await frameOf(small.page).locator('style[data-tagent-design]').waitFor({ state: 'attached' });
       await assertTargets(small.page, '#h5-proto-library-open, #h5-proto-screen-add, #h5-proto-screen-more', 'the design buttons');
       await small.page.locator('#h5-proto-library-open').tap();
       await small.page.locator('#h5-proto-library').waitFor({ state: 'visible' });

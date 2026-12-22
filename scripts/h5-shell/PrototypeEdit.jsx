@@ -274,6 +274,9 @@ export function useProtoEdit({ id, ui, frameRef, screenId, onScreen, onSaved }) 
         setFileState('html');
         if (range) show(range.start, range.end);
       }
+      // A tap that reached the screen before the message that something waits for its place: it is that place, so the screen is asked about it.
+      const at = data.at;
+      if (at && now.mode === 'design' && now.placing && !now.placing.drag && Number.isFinite(at.x) && Number.isFinite(at.y)) send({ type: 'tagent-proto-edit-hit', x: at.x, y: at.y, free: now.free, drop: true });
       setComputed(Object.fromEntries(Object.entries(values).filter(([, value]) => typeof value === 'string').map(([name, value]) => [name, value.slice(0, 80)])));
     } else if (data.type === 'tagent-proto-edit-drop-at' || data.type === 'tagent-proto-edit-move') {
       // Where the screen says something lands. It only names an element, a side and a point; anything else is ignored.
@@ -302,7 +305,7 @@ export function useProtoEdit({ id, ui, frameRef, screenId, onScreen, onSaved }) 
       else if (data.key === 'escape') { if (now.placing) setPlacing(null); else select(0); }
       else if (data.key === 'delete') operate({ op: 'remove' });
     }
-  }, [operate, history, select, show, placement, setPlacing]);
+  }, [operate, history, select, show, placement, setPlacing, send]);
 
   // Undo, redo and Delete on a computer's keyboard while the focus is on the page (the screen relays its own).
   useEffect(() => {

@@ -46,6 +46,7 @@ import { CompareView } from './PrototypeCompare.jsx';
 import PrototypeCanvas from './PrototypeCanvas.jsx';
 import { EditBar, EditPanel, ElementActions, useProtoEdit } from './PrototypeEdit.jsx';
 import { DesignBar, DesignPanel, LibrarySheet, ScreenTools } from './PrototypeDesign.jsx';
+import { LAYERS_WIDTH, LayersPanel, useLayerKeys } from './PrototypeLayers.jsx';
 import { CodePane, SplitHandle } from './PrototypeCode.jsx';
 import { markSource } from './prototype-edit-model.mjs';
 import { ComparePicker, VersionsPanel } from './PrototypeVersions.jsx';
@@ -253,6 +254,8 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
   // The canvas is a computer's ("The canvas" in docs/design/prototype-editing.md): a view opens on the single screen, editing opens on the canvas. Not remembered.
   const [viewCanvas, setViewCanvas] = useState(false);
   const [editCanvas, setEditCanvas] = useState(true);
+  const [layersOpen, setLayersOpen] = useState(true); // the left panel of a computer's editor (PrototypeLayers.jsx); not remembered
+  const layersMemory = useRef({ tab: 'layers', closed: new Map() });
   const canvasRef = useRef(null); // what the live screen of the canvas says goes there
   const oldRef = useRef(null);
   oldRef.current = old;
@@ -466,12 +469,17 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
     setLibrarySheet(false);
     setCodePreview(false);
     setEditCanvas(true);
-    edit.start(proto);
+    layersMemory.current.closed.clear();
+    edit.start(proto, canvasAllowed ? 'design' : 'visual');
   };
   // The style sheet of a phone lies over the lower half of the screen; the stage makes room, so the edited element stays in sight.
   const visual = edit.editing && edit.mode === 'visual';
   const coding = edit.editing && edit.mode === 'code';
   const designing = edit.editing && edit.mode === 'design';
+  // On a computer Design is Visual too ("The layers panel"): it has no Visual, so a window that became one leaves it.
+  const computer = canvasAllowed;
+  useEffect(() => { if (computer && visual) edit.setMode('design'); }, [computer, visual]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayerKeys(edit, designing && computer);
   const sheetUp = phone && visual && styleSheet;
   useEffect(() => {
     if (!sheetUp || !stageEl) { setCovered(0); return; }
@@ -653,7 +661,12 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
 
   return (
     <>
-      {edit.editing ? <EditBar edit={edit} title={title} phone={phone} deviceControls={deviceControls} canvasButton={canvasButton} /> : null}
+      {edit.editing ? <EditBar edit={edit} title={title} phone={phone} deviceControls={deviceControls} canvasButton={canvasButton} computer={computer} layersButton={computer && edit.mode !== 'code' ? (
+        <IconButton id="h5-proto-layers" aria-pressed={layersOpen} onClick={() => setLayersOpen(value => !value)} {...named(t('Layers panel'))}
+          sx={theme => ({ color: layersOpen ? theme.palette.primary.main : 'inherit', bgcolor: layersOpen ? alpha(theme.palette.primary.main, theme.palette.action.selectedOpacity) : 'transparent' })}>
+          <Icon name="layers" size={22} />
+        </IconButton>
+      ) : null} /> : null}
       <AppBar position="static" color="inherit" elevation={0} sx={{ backgroundImage: overlay(1), borderBottom: 1, borderColor: 'divider', flex: '0 0 auto', display: edit.editing ? 'none' : undefined }}>
         <Toolbar sx={{ gap: 0.5, minHeight: phone ? 56 : 48, [TOUCH]: { minHeight: 56 }, px: { xs: 1, sm: 2 } }}>
           <IconButton id="h5-proto-back" onClick={onClose} sx={{ ml: -0.5 }} {...named(t('Back'))}><Icon name="back" size={22} /></IconButton>
@@ -704,6 +717,11 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
         ) : null}
       </AppBar>
       <Box sx={{ flex: '1 1 auto', minHeight: 0, display: 'flex' }}>
+        {designing && computer && layersOpen && screen ? (
+          <Box id="h5-proto-layers-panel" component="aside" aria-label={t('Layers')} sx={{ flex: `0 0 ${LAYERS_WIDTH}px`, width: LAYERS_WIDTH, borderRight: 1, borderColor: 'divider', bgcolor: 'background.paper', backgroundImage: overlay(1), display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+            <LayersPanel edit={edit} frameRef={frameRef} screenId={screen.id} screenName={screen.name} memory={layersMemory.current} />
+          </Box>
+        ) : null}
         {coding && screen && !(phone && codePreview) ? (
           <Box sx={{ flex: phone ? '1 1 auto' : `0 0 ${split}%`, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
             <CodePane edit={edit} screen={screen} onPreview={phone ? () => setCodePreview(true) : null} />
@@ -766,12 +784,12 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
             <VersionsPanel id={id} proto={proto} sessions={sessions} shown={old ? old.n : null} onShow={openVersion} onCompareLatest={n => startCompare(n, proto.version)} onCompare={() => setPickOpen(true)} onRestore={restoreVersion} />
           </Box>
         ) : null}
-        {visual && !phone ? (
+        {(visual && !phone) || (designing && computer) ? (
           <Box id="h5-proto-edit-panel" component="aside" aria-label={t('Style')} sx={{ flex: `0 0 ${PANEL_WIDTH}px`, width: PANEL_WIDTH, borderLeft: 1, borderColor: 'divider', bgcolor: 'background.paper', backgroundImage: overlay(1), display: 'flex', flexDirection: 'column', minHeight: 0 }}>
             <EditPanel edit={edit} screenName={screen ? screen.name : ''} />
           </Box>
         ) : null}
-        {designing && !phone ? (
+        {designing && !phone && !computer ? (
           <Box id="h5-proto-design-panel" component="aside" aria-label={t('Components')} sx={{ flex: `0 0 ${PANEL_WIDTH}px`, width: PANEL_WIDTH, borderLeft: 1, borderColor: 'divider', bgcolor: 'background.paper', backgroundImage: overlay(1), display: 'flex', flexDirection: 'column', minHeight: 0 }}>
             <DesignPanel edit={edit} frameRef={frameRef} screenName={screen ? screen.name : ''} />
           </Box>

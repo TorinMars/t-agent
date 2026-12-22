@@ -2,13 +2,13 @@ import { useRef } from 'react';
 import Box from '@mui/material/Box';
 import { SPRING_EASING, SPRING_MS, prefersReducedMotion } from './motion.mjs';
 import { velocityOf } from './sheet-drag.mjs';
-import { PULL_TAB, claimTabPull, pullTarget, launcherItems, releaseTabPull } from './layers-model.mjs';
+import { PULL_TAB, claimTabPull, pullTarget, openableLayers, releaseTabPull } from './layers-model.mjs';
 import { openLayerById } from './layers-actions.mjs';
 
 // The pull tab ("The layers" in docs/design/page-navigation.md): a small tab (56 x 24px) that hangs under the session header, centred, on a touch screen. A pull down on it opens the
-// layer used last (the launcher the first time) and a tap opens the launcher. It is a strip of its own, outside the terminal and far from the mouse handle, so the terminal's scroll is
+// layer used last (the list of the apps the first time) and a tap opens the list of the apps (AllApps.jsx). It is a strip of its own, outside the terminal and far from the mouse handle, so the terminal's scroll is
 // never taken, and it is marked `data-no-edge-swipe` so the header's pull down (the search bar, CommandGestures.jsx) does not start on it. The finger moves the tab 1:1 (only
-// `transform`); a let-go past 48px or a quick flick opens, anything less sends it back. It is out of the Tab order and of a reader's (the header's Layers button is the way for those).
+// `transform`); a let-go past 48px or a quick flick opens, anything less sends it back. It is out of the Tab order and of a reader's (the bar's Apps button is the way for those).
 const TAB_W = 56;
 const TAB_H = 24;
 
@@ -29,8 +29,8 @@ export function PullTab({ ui }) {
   };
   const open = () => {
     const state = ui.get();
-    const target = pullTarget(state.lastLayer, launcherItems({ learnEnabled: state.learnEnabled }));
-    if (target) openLayerById(ui, target); else if (ui.actions.openLayers) ui.actions.openLayers();
+    const target = pullTarget(state.lastLayer, openableLayers({ learnEnabled: state.learnEnabled, appsOn: state.appsOn }));
+    if (target) openLayerById(ui, target); else if (ui.actions.openAllApps) ui.actions.openAllApps();
   };
   const onTouchStart = event => {
     if (event.touches.length !== 1) { drag.current = null; return; }
@@ -60,7 +60,7 @@ export function PullTab({ ui }) {
     if (event.type === 'touchend' && releaseTabPull({ dy: d.dy, velocity }) === 'open') { back(); open(); } else back();
   };
   return (
-    <Box ref={tab} id="h5-pull-tab" aria-hidden="true" data-no-edge-swipe="" onClick={() => ui.actions.openLayers && ui.actions.openLayers()}
+    <Box ref={tab} id="h5-pull-tab" aria-hidden="true" data-no-edge-swipe="" onClick={() => ui.actions.openAllApps && ui.actions.openAllApps()}
       onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={onTouchEnd}
       sx={{ position: 'absolute', top: '100%', left: '50%', width: TAB_W, height: TAB_H, transform: 'translate(-50%, 0)', zIndex: 2, bgcolor: 'background.paper', borderRadius: '0 0 12px 12px', boxShadow: 2,
         display: 'flex', alignItems: 'center', justifyContent: 'center', touchAction: 'none' }}>

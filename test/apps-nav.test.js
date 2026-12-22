@@ -170,10 +170,19 @@ test('the notice comes once, after the migration only, when nothing else is open
   delete globalThis.TAPageState;
 });
 
+test('the apps that are on: from an answer and from this browser\'s copy', async () => {
+  const { cleanOn, onFromAnswer, ON_KEY } = await load('apps-nav.mjs');
+  assert.equal(ON_KEY, 'h5-apps-on');
+  assert.deepEqual(cleanOn('["maps","Bad Id",3]'), ['maps']);
+  for (const bad of [null, '', 'text', '{}']) assert.equal(cleanOn(bad), null, String(bad));
+  assert.deepEqual(onFromAnswer({ apps: [{ id: 'maps', on: true }, { id: 'mail', on: false }, { id: 'browser', on: true }, { id: 'music', on: true }, { id: 'sessions', on: true }] }), ['maps'], 'only apps with a screen of the page that are on');
+  assert.equal(onFromAnswer({}), null);
+});
+
 test('the sources: the bar and the rail read the pins through the shared lists, keys are declared, the drawer has no Prototypes row, the start is in the first-screen bundle', () => {
   const bar = read('scripts/h5-shell/BottomNav.jsx');
   assert.match(bar, /phoneDestinations\(visiblePins\(state\.pins, state\.learn\)\)/);
-  assert.match(read('scripts/h5-shell/NavRail.jsx'), /railDestinations\(visiblePins\(state\.pins, state\.learn\)\)/);
+  assert.match(read('scripts/h5-shell/NavRail.jsx'), /railApps\(\{ pins: state\.pins, on: state\.on, learnOn: state\.learn \}\)/);
   assert.doesNotMatch(read('scripts/h5-shell/TaskDrawer.jsx'), /h5-tasks-protos|drawerProtos/, 'the drawer has no Prototypes row any more');
   assert.doesNotMatch(read('scripts/h5-shell/nav-model.mjs'), /drawerProtos/);
   assert.match(read('scripts/h5-shell/entry.jsx'), /startAppsNav\(ui, \{ api, t \}\)/);

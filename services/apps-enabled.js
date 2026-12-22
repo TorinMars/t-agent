@@ -11,8 +11,9 @@
 //             change and the other engines take its value as it is. The list is never cleared by a peer's null.
 //   Pins      NOT in this row: the shared page state key `h5-apps-pinned` (services/page-state-merge.js `FLAT_SIGNED_MAPS`, "Pins" in
 //             docs/design/shared-page-state.md): { <id>: +ms (pinned) | -ms (unpinned) }, merged per app by the later time. The pins in order of their time
-//             are one list: the phone bar shows the first (`PIN_BAR_MAX` 1), the wide rail the first three (`PIN_RAIL_MAX` 3). Only an app that is on, can be
-//             pinned (`pinnable` of the registry) and has a screen of the page counts.
+//             are one list: the phone bar shows the first (`PIN_BAR_MAX` 1), the wide rail lists all of them before the other apps (no limit; it was three until
+//             2026-12-22, and `replace`, which an older page still sends, drops that pin). Only an app that is on, can be pinned (`pinnable` of the registry) and
+//             has a screen of the page counts.
 //   First pin The first pin comes from use, once per person ("Usage decides" and "Built in step 6" in docs/design/apps-built-steps-6-11.md): while the pins map of the
 //             shared page state has no entry at all and the marker `h5-apps-seeded` is missing, the one of Mind maps, Learn (when it is on) and Prototypes with the most
 //             `usage_time` page seconds of the last 30 days is pinned (Mind maps on a tie and without data), at the fixed time `SEED_AT`, in the SAME change that writes the
@@ -28,7 +29,6 @@ const GROUP = 'apps-enabled';
 const PINNED_NAME = 'h5-apps-pinned';
 const LEARN = 'learn';
 const PIN_BAR_MAX = 1;
-const PIN_RAIL_MAX = 3;
 const SEEDED_NAME = 'h5-apps-seeded';
 const SEED_AT = 1; // the pin time of the seeded app: fixed, so two engines that seed the same app write the same version, and any real pin or unpin is later
 const SEED_FROM = ['maps', 'learn', 'protos']; // the apps the old bar showed, in the order that wins a tie
@@ -189,7 +189,7 @@ function createAppsEnabled({
   }
   const pinsView = owner => {
     const order = activePins(owner);
-    return { order, bar: order.slice(0, PIN_BAR_MAX)[0] || null, rail: order.slice(0, PIN_RAIL_MAX), max_bar: PIN_BAR_MAX, max_rail: PIN_RAIL_MAX };
+    return { order, bar: order.slice(0, PIN_BAR_MAX)[0] || null, rail: [...order], max_bar: PIN_BAR_MAX, max_rail: null };
   };
 
   // ---- The first pin, from use ----
@@ -277,7 +277,7 @@ function createAppsEnabled({
     return true;
   }
 
-  // Pins or unpins an app in the shared page state. `replace`: the pin to drop when the places are full. 409 APP_PINS_FULL names the pins.
+  // Pins or unpins an app in the shared page state. `replace`: a pin to drop in the same change (an older page sends it when its three places are full).
   function setPinned(owner, id, pinned, { replace = null } = {}) {
     const entry = known(id);
     if (typeof pinned !== 'boolean') throw fault('VALIDATION_FAILED', 'pinned must be true or false', 400);
@@ -297,11 +297,8 @@ function createAppsEnabled({
     if (!isOn(db, entry.id)) throw fault('APP_OFF', 'This app is off: turn it on to pin it', 409);
     if (active.includes(entry.id)) return false;
     const change = {};
-    if (active.length >= PIN_RAIL_MAX) {
-      const dropped = replace ? known(replace).id : null;
-      if (!dropped || !active.includes(dropped)) throw Object.assign(fault('APP_PINS_FULL', 'At most 3 apps can be pinned: unpin one first', 409), { pins: pinsView(owner) });
-      change[dropped] = -Math.max(now(), Math.abs(map[dropped] || 0) + 1);
-    }
+    const dropped = replace ? known(replace).id : null;
+    if (dropped && active.includes(dropped)) change[dropped] = -Math.max(now(), Math.abs(map[dropped] || 0) + 1);
     change[entry.id] = at;
     pageState().change(owner, { keys: { [PINNED_NAME]: change } });
     return true;
@@ -330,5 +327,5 @@ const setAppsEnabled = service => { shared = service; };
 
 module.exports = {
   createAppsEnabled, getAppsEnabled, setAppsEnabled, exportForSync, importFromSync, aheadOfSync, setLearn, validValue, merge, isOn,
-  KEY, GROUP, PINNED_NAME, SEEDED_NAME, SEED_AT, PIN_BAR_MAX, PIN_RAIL_MAX,
+  KEY, GROUP, PINNED_NAME, SEEDED_NAME, SEED_AT, PIN_BAR_MAX,
 };

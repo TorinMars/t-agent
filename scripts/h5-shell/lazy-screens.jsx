@@ -66,8 +66,6 @@ function screen(load, name, isOpen, close) {
 }
 
 export const SettingsDrawer = screen(() => import('./screen-settings.jsx'), 'SettingsDrawer', state => Boolean(state.settingsOpen), ui => ui.actions.closeSettings && ui.actions.closeSettings());
-// The layers launcher (LayerLauncher.jsx): the header's Layers button and the pull tab open it.
-export const LayerLauncherScreen = screen(() => import('./screen-layers.jsx'), 'LayerLauncher', state => Boolean(state.layerLauncher), ui => ui.actions.closeLayers && ui.actions.closeLayers());
 export const AttentionPanel = screen(() => import('./screen-attention.jsx'), 'AttentionPanel', state => Boolean(state.attention && state.attention.open), ui => ui.actions.closeAttention && ui.actions.closeAttention());
 // The Later menu of a due reminder (AttentionLater.jsx), opened from a row or from the toast of the reminder, also while the panel is closed.
 export const AttentionLaterMenu = screen(() => import('./screen-attention.jsx'), 'AttentionLater', state => Boolean(state.attentionLater), ui => ui.actions.closeAttentionLater && ui.actions.closeAttentionLater());
@@ -77,7 +75,7 @@ export const DesignSheet = screen(() => import('./screen-design.jsx'), 'DesignSh
 export const FileTreeSheet = screen(() => import('./screen-files.jsx'), 'FileTreeSheet', state => Boolean(state.files && state.files.open), ui => ui.actions.closeFiles && ui.actions.closeFiles());
 // The search and command bar (CommandBar.jsx), opened by the header's search icon, Ctrl or Cmd+K and the pull down of a phone.
 export const CommandBarScreen = screen(() => import('./screen-command.jsx'), 'CommandBar', state => Boolean(state.commandBar), ui => ui.actions.closeCommandBar && ui.actions.closeCommandBar());
-// The All apps page (AllApps.jsx), opened by "All apps ›" of the search and command bar and by the row of Manage apps.
+// The list of the apps (AllApps.jsx): the Apps button of the rail and the bar, "All apps ›" of the search and command bar and the row of Manage apps open it.
 export const AllAppsScreen = screen(() => import('./screen-all-apps.jsx'), 'AllApps', state => Boolean(state.allApps), ui => ui.actions.closeAllApps && ui.actions.closeAllApps());
 export const SwitcherScreen = screen(() => import('./screen-switcher.jsx'), 'Switcher', state => Boolean(state.switcher), ui => ui.actions.closeSwitcher && ui.actions.closeSwitcher());
 // The Recent tab of the task list (TaskDrawer.jsx draws it only while the tab is chosen); nothing to close after a failed load.
@@ -145,7 +143,6 @@ export function openWorkflowRun(ui, options) {
 // `pointerdown` a finger (about 100 ms before the click), `focusin` the keyboard. The terminal's dialogs open from the terminal itself (a long press
 // opens the copy view, a pasted or dropped file the upload), the image button, the saved commands (Paste text) and the session menus (Copy text).
 const OPENERS = [
-  ['#h5-layers, #h5-pull-tab', LayerLauncherScreen],
   ['#h5-nav-settings, #h5-bnav-settings', SettingsDrawer],
   ['#h5-attention, #h5-nav-attention, #h5-bnav-attention', AttentionPanel],
   ['#h5-bnav, #h5-nav-attention', NeedsScreen],
@@ -153,7 +150,7 @@ const OPENERS = [
   ['#h5-design-files', FileTreeSheet],
   ['#h5-cycle', SwitcherScreen],
   ['#h5-search', CommandBarScreen],
-  ['#h5-command-all, .h5-command-tile[data-kind="all-apps"], #h5-apps-manage-all', AllAppsScreen],
+  ['#h5-command-all, .h5-command-tile[data-kind="all-apps"], #h5-apps-manage-all, #h5-nav-apps, #h5-bnav-apps, #h5-pull-tab', AllAppsScreen],
   ['#h5-tab-recent', RecentScreen],
   ['#h5-nav-learn, #h5-bnav-learn', LearnScreen],
   ['#h5-nav-protos, #h5-bnav-protos, #h5-tasks-protos', PrototypesScreen],

@@ -415,7 +415,7 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
       await page.locator('#h5-bnav').waitFor({ state: 'visible' });
       await page.waitForFunction(() => document.getElementById('h5-bnav-protos'));
       const bar = await page.evaluate(() => [...document.querySelectorAll('#h5-bnav a:not(#h5-bnav-needs), #h5-bnav button:not(#h5-bnav-needs)')].map(el => el.id));
-      assert.deepEqual(bar, ['h5-bnav-sessions', 'h5-attention', 'h5-bnav-protos', 'h5-bnav-settings'], 'Prototypes is the pinned app of the bar (the first pin)');
+      assert.deepEqual(bar, ['h5-bnav-sessions', 'h5-attention', 'h5-bnav-protos', 'h5-bnav-apps', 'h5-bnav-settings'], 'Prototypes is the pinned app of the bar (the first pin)');
       await openDrawer(page);
       assert.equal(await page.locator('#h5-tasks-protos, #h5-tasks-nav').count(), 0, 'no Prototypes row in the drawer any more');
       await shot(page, 'drawer-390');
@@ -529,7 +529,7 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
       const off = await openPage(browser, api, { viewport: { width: 390, height: 844 }, touch: true, learn: false, pins: { learn: 1, protos: 2 } });
       await off.page.locator('#h5-bnav').waitFor({ state: 'visible' });
       await off.page.waitForFunction(() => !document.getElementById('h5-bnav-learn') && document.getElementById('h5-bnav-protos'));
-      assert.deepEqual(await off.page.evaluate(() => [...document.querySelectorAll('#h5-bnav a:not(#h5-bnav-needs), #h5-bnav button:not(#h5-bnav-needs)')].map(el => el.id)), ['h5-bnav-sessions', 'h5-attention', 'h5-bnav-protos', 'h5-bnav-settings']);
+      assert.deepEqual(await off.page.evaluate(() => [...document.querySelectorAll('#h5-bnav a:not(#h5-bnav-needs), #h5-bnav button:not(#h5-bnav-needs)')].map(el => el.id)), ['h5-bnav-sessions', 'h5-attention', 'h5-bnav-protos', 'h5-bnav-apps', 'h5-bnav-settings']);
       await openDrawer(off.page);
       assert.equal(await off.page.locator('#h5-tasks-protos').count(), 0, 'no drawer row');
       await off.page.evaluate(() => window.H5UI.actions.closeTasks());

@@ -6,7 +6,7 @@
 //         `pins`: the pinned apps that count, in the order of their pin time, `bar` the one of the phone bar, `rail` the (up to three) of the wide rail
 //   PUT /api/apps/:id { on: true | false }                    -> { changed, ...the same }   turn an app on or off for every engine (a core app: 400 APP_CORE)
 //   PUT /api/apps/:id { pinned: true | false, replace?: <id> } -> { changed, ...the same }   pin or unpin (the shared page state key h5-apps-pinned); pinning
-//         with every place taken is 409 APP_PINS_FULL { pins } unless `replace` names the pinned app to drop; 409 APP_OFF for an app that is off;
+//         any number of apps can be pinned (`replace` names a pinned app to drop in the same change); 409 APP_OFF for an app that is off;
 //         400 APP_NOT_PINNABLE for an app that cannot be pinned; 404 APP_UNKNOWN; 400 VALIDATION_FAILED unless exactly one of `on` and `pinned` is sent
 // A PUT with `on` is a core route (lib/main-settings-routes.js): once a main engine is marked the page sends it there. A PUT with `pinned` is not (the
 // pins are the shared page state, which every engine syncs on its own), nor is the read of this engine's copy besides the one the page asks the main engine.

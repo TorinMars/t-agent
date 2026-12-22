@@ -182,8 +182,8 @@ export const DRAWN = {
   // a meridian and an equator). The library has no recognisable monitor or globe in this style.
   desktop: 'M4 4.5h16a1 1 0 0 1 1 1V15a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5.5a1 1 0 0 1 1-1z M9 20h6 M12 16v4',
   globe: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z M3 12h18 M12 3c2.5 2.5 3.8 5.5 3.8 9S14.5 18.5 12 21c-2.5-2.5-3.8-5.5-3.8-9S9.5 5.5 12 3z',
-  // Layers (the header's button that opens the layers launcher, `#h5-layers`): three stacked sheets. The library's stack icon is not in the Ant Design collection's outlined weight.
-  layers: 'M12 3l9 4.5-9 4.5-9-4.5z M3 12l9 4.5 9-4.5 M3 16.5l9 4.5 9-4.5',
+  // Apps (the Apps button of the rail and the bottom navigation): a grid of nine dots. The library's grid (appstore) is four squares, which is the Prototypes icon.
+  apps: 'M3.75 5a1.25 1.25 0 1 0 2.5 0a1.25 1.25 0 1 0-2.5 0z M10.75 5a1.25 1.25 0 1 0 2.5 0a1.25 1.25 0 1 0-2.5 0z M17.75 5a1.25 1.25 0 1 0 2.5 0a1.25 1.25 0 1 0-2.5 0z M3.75 12a1.25 1.25 0 1 0 2.5 0a1.25 1.25 0 1 0-2.5 0z M10.75 12a1.25 1.25 0 1 0 2.5 0a1.25 1.25 0 1 0-2.5 0z M17.75 12a1.25 1.25 0 1 0 2.5 0a1.25 1.25 0 1 0-2.5 0z M3.75 19a1.25 1.25 0 1 0 2.5 0a1.25 1.25 0 1 0-2.5 0z M10.75 19a1.25 1.25 0 1 0 2.5 0a1.25 1.25 0 1 0-2.5 0z M17.75 19a1.25 1.25 0 1 0 2.5 0a1.25 1.25 0 1 0-2.5 0z',
   // The long-press fan of the mouse handle (HandleFan.jsx, fan-items.mjs): Scroll is the handle's own wheel (a capsule with three ribs), Hide the handle an eye
   // with a slash, Move the handle four arrows. The library has no recognisable wheel, and its eye and move icons do not read at 18px on a 36px button.
   fanScroll: 'M9 4h6a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z M7 9h10 M7 12h10 M7 15h10',

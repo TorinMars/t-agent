@@ -6,7 +6,7 @@ The "Built in step N" sections of steps 6 to 11 of "Migration" in [apps-and-navi
 
 ### Built in step 6
 
-The bar and the rail show the core and the pinned apps (T-Attention task 364). What was built, and where it differs from the plan above:
+The bar and the rail show the core and the pinned apps (T-Attention task 364; changed on 2026-12-22, "Apps within reach" below). What was built, and where it differs from the plan above:
 
 - **Pins reach the bar through `state.appPins`** (`apps-nav.mjs`, started by `entry.jsx`; a first-screen module, so `shell-core.mjs` names it). The live source is the shared page state key `h5-apps-pinned` (read at once from its mirror in this browser, and on every sync change, so a pin made on another device or engine shows within a moment), then `GET /api/apps` (`pins.order`: only apps that are on, pinnable and have a screen here; read at start, when the page is shown again and every 60 s). Every answer that All apps, the app menu, the search bar and Manage apps already fetch goes through `ui.actions.setAppsData`, so a pin or an unpin shows on the bar **at once**, with no extra read. An older engine with no pins in its answer keeps what the page state has.
 - **The rail** (`railDestinations(pins)`, `NavRail` in `NavRail.jsx`): Sessions, Attention, a divider, the first three pins in the order of the pin time, Update and Settings at the bottom; no divider without a pin. **The phone bar** (`phoneDestinations(pins)`, `BottomNav.jsx`): Sessions, Attention, the first pin, Settings: four items, three without a pin. Mind maps, Learn, Prototypes and Mail are no longer in a fixed list; each keeps its DOM ids (`#h5-nav-maps`, `#h5-bnav-learn`, `#h5-bnav-protos`, `#h5-nav-mail`, ...), and the core ids are unchanged. The registry stays the one source (`pinnedItem(id, place)` gives an app's item, `navigation(place)` the core only); `lib/apps-registry.mjs` now checks that an app has an item exactly when it is pinnable, and Mail got an item (it was the one pinnable app without one). An app that is off, or has no screen on the platform, is not in `pins.order`, so it does not show; Learn also goes at once with its "English learning" switch (`visiblePins`), before the answer.
@@ -18,6 +18,16 @@ The bar and the rail show the core and the pinned apps (T-Attention task 364). W
 - **Tests.** `test/apps-registry.test.js`, `test/nav-model.test.js` (the new lists), `test/apps-enabled.test.js` (the seed: one seed, use-based choice, Learn off, no re-seed after unpin-all, two engines through sync), `test/apps-nav.test.js` (the pure parts and `startAppsNav`), `scripts/test-h5-bar-pins-browser.cjs` (the bar with and without a pin, a pin from All apps at once, an unpin, another device, an app turned off, the notice once and not again, the rail with three pins and a fourth waiting), and the bottom-nav, nav-rail, Prototypes, phone-targets, Learn and mind map scripts, which now set the pins they expect.
 
 **Left for the later steps:** the Kotlin cross-check of the native entries (done in step 10); a pinned app is not checked against `state.app` when a link opens an app that is not pinned (it opens, and the bar shows no item for it).
+
+### Apps within reach
+
+The owner's decision of 2026-12-22 (the person uses more and more apps): the rail lists the apps and the phone bar has an Apps item. It replaces the "pinned only" bar and rail of step 6 (T-Attention task 472).
+
+- **Rail.** `RAIL_DESTINATIONS`, then `railApps({ pins, on, learnOn })`, then the Apps button; `railFit(height, count)` says how many app items fit the measured box. `NavRail.jsx` measures with a layout effect and a ResizeObserver, so the first paint and a resize do not flicker.
+- **One list** (`AllApps.jsx`, `state.allApps`, `openAllApps` / `toggleAllApps`): a computer draws it as a panel right of the rail (440px, the full height, a MUI Dialog, so Escape, a click beside it and the focus trap are its own; arrow keys move as a grid, `gridMove`), a phone as a `BottomSheet` with two stops (60dvh, then nearly full) above the bottom bar. A Recent row (up to four, `h5-apps-recent`), the enabled apps, Add apps. The search's "All apps ›", Manage apps and the notices open the same one.
+- **Layers button.** The header's Layers button and its launcher are removed; a pull on the pull tab opens the layer used last and a tap opens the list.
+- **Pins.** `services/apps-enabled.js` has no limit any more (`APP_PINS_FULL` is gone); `replace`, which an older page sends, still drops that pin. `pins.rail` is the whole list and `max_rail` is null. The merge of the shared page state is unchanged, so an older engine shows the first three.
+- **Labels.** `nav.short` of the registry: Usage, Proxy, Network, Clipboard.
 
 ### Built in step 7
 

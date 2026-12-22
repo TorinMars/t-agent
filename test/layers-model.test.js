@@ -5,17 +5,12 @@ const assert = require('node:assert/strict');
 
 const load = () => import('../scripts/h5-shell/layers-model.mjs');
 
-test('the layers come from the registry, in the launcher order', async () => {
-  const { LAYER_IDS, launcherItems } = await load();
+test('the layers that can be opened: all of them, without an app that is off and without Learn while its switch is off', async () => {
+  const { openableLayers, LAYER_IDS } = await load();
   assert.deepEqual(LAYER_IDS, ['settings', 'protos', 'maps', 'learn']);
-  assert.deepEqual(launcherItems().map(item => item.title), ['Settings', 'Prototypes', 'Mind maps', 'Learn']);
-  assert.ok(launcherItems().every(item => item.icon && item.summary));
-});
-
-test('the launcher leaves out Learn while English learning is off and the apps that are off', async () => {
-  const { launcherItems } = await load();
-  assert.deepEqual(launcherItems({ learnEnabled: false }).map(item => item.id), ['settings', 'protos', 'maps']);
-  assert.deepEqual(launcherItems({ appsOff: ['maps'] }).map(item => item.id), ['settings', 'protos', 'learn']);
+  assert.deepEqual(openableLayers(), ['settings', 'protos', 'maps', 'learn']);
+  assert.deepEqual(openableLayers({ learnEnabled: false }), ['settings', 'protos', 'maps']);
+  assert.deepEqual(openableLayers({ appsOn: ['protos', 'learn'] }), ['settings', 'protos', 'learn'], 'Settings is no app');
 });
 
 test('which layer is open: Settings, or the open app when it is a layer; Mail and the rest are not layers', async () => {
@@ -38,13 +33,11 @@ test('one layer at a time: opening another closes the open one; a tap on the ope
   assert.equal(toggleLayer(null, 'maps'), 'open');
 });
 
-test('the back steps: the launcher, then a sub-page, then the layer, one at a time', async () => {
+test('the back steps: a sub-page, then the layer, one at a time', async () => {
   const { backStep } = await load();
   assert.equal(backStep({}), null);
   assert.equal(backStep({ layer: 'settings' }), 'layer');
   assert.equal(backStep({ layer: 'settings', sub: true }), 'sub');
-  assert.equal(backStep({ launcher: true }), 'launcher');
-  assert.equal(backStep({ launcher: true, layer: 'learn', sub: true }), 'launcher');
   // The whole Back sequence of a layer with a sub-page.
   const steps = [];
   let state = { layer: 'protos', sub: true };
@@ -56,13 +49,13 @@ test('the back steps: the launcher, then a sub-page, then the layer, one at a ti
   assert.deepEqual(steps, ['sub', 'layer', null]);
 });
 
-test('the pull tab opens the layer used last while it is listed, else the launcher', async () => {
-  const { launcherItems, pullTarget } = await load();
-  const all = launcherItems();
+test('the pull tab opens the layer used last while it can be opened, else the list of the apps', async () => {
+  const { openableLayers, pullTarget } = await load();
+  const all = openableLayers();
   assert.equal(pullTarget('learn', all), 'learn');
   assert.equal(pullTarget(null, all), null);
   assert.equal(pullTarget('mail', all), null);
-  assert.equal(pullTarget('learn', launcherItems({ learnEnabled: false })), null);
+  assert.equal(pullTarget('learn', openableLayers({ learnEnabled: false })), null);
 });
 
 test('the pull tab: a move down past the slop is a pull, a sideways or upward move is the page\'s; the let-go opens past 48px or on a flick', async () => {

@@ -157,7 +157,7 @@ function checkLine(g, label) {
       assert.equal(g.bar.height, 56, 'a 56px app bar');
       assert.equal(g.width, null, 'no "Wide terminal" in the phone app bar');
       assert.deepEqual(await page.evaluate(() => [...document.querySelector('.h5-header .MuiToolbar-root').children].map(node => node.id || node.className.split(' ')[0])).then(ids => ids.filter(id => /^h5-/.test(id))),
-        ['h5-open-tasks', 'h5-title-switch', 'h5-search', 'h5-layers', 'h5-usage', 'h5-header-more'], 'Tasks, the names (a button that opens Recent sessions), Search, Layers, Plan usage and More');
+        ['h5-open-tasks', 'h5-title-switch', 'h5-search', 'h5-usage', 'h5-header-more'], 'Tasks, the names (a button that opens Recent sessions), Search, Plan usage and More');
       assert.ok(g.title.width >= 134, `the names get at least 134px (${g.title.width})`); // 230px before the Search button (48px) came into the bar, 182px before the Layers button (44px)
       checkLine(g, '390');
       // Plan usage: one 48px button (44px high), Claude's row centred, bars of 3 x 14px (an agent the page does not have is left out).
@@ -265,8 +265,8 @@ function checkLine(g, label) {
       const g = await header(page);
       assert.equal(g.bar.height, 48, 'the 48px bar');
       assert.ok(g.width, '"Wide terminal" is in the bar');
-      assert.equal(await page.evaluate(() => [document.getElementById('h5-term-width').nextElementSibling.id, document.getElementById('h5-layers').nextElementSibling.id, document.getElementById('h5-usage').nextElementSibling.id].join(' ')), 'h5-search h5-usage h5-header-more',
-        'Wide terminal, Plan usage, More (the Layers button follows Search)');
+      assert.equal(await page.evaluate(() => [document.getElementById('h5-term-width').nextElementSibling.id, document.getElementById('h5-search').nextElementSibling.id, document.getElementById('h5-usage').nextElementSibling.id].join(' ')), 'h5-search h5-usage h5-header-more',
+        'Wide terminal, Search, Plan usage, More');
       assert.equal(await page.locator('#h5-term-width').getAttribute('aria-pressed'), 'false');
       assert.equal(await page.locator('#h5-term-width').getAttribute('aria-label'), 'Terminal width: Fit to screen', 'its name says the current width');
       assert.equal(await page.locator('#h5-term-width').getAttribute('title'), 'Terminal width: Fit to screen');

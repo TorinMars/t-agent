@@ -108,6 +108,8 @@ test('icons exist in Icons.jsx and the English text has Chinese', async () => {
   for (const entry of REGISTRY) {
     assert.ok(icons.has(entry.icon), `${entry.id}: icon ${entry.icon} is in Icons.jsx`);
     assert.ok(zh.has(entry.title), `${entry.id}: "${entry.title}" has Chinese text in public/js/i18n-zh-ui.js`);
+    const short = entry.nav && entry.nav.short;
+    if (short) assert.ok(zh.has(short) || read('public/js/i18n-zh-server.js').includes(`"${short}": `), `${entry.id}: the short label "${short}" has Chinese text`);
     assert.ok(zh.has(entry.summary), `${entry.id}: "${entry.summary}" has Chinese text in public/js/i18n-zh-ui.js`);
   }
 });
@@ -231,25 +233,30 @@ test('pinning and turning off: only apps with a page of their own can be pinned,
   }
 });
 
-test('the rail and the phone bar: the core, then the pinned apps, with the ids the apps always had', async () => {
-  const { RAIL_DESTINATIONS, railDestinations, SETTINGS_DESTINATION, phoneDestinations, pinnedItems, RAIL_PINS, BAR_PINS } = await navModel();
+test('the rail and the phone bar: the core, the apps that are on, the pins first; the bar has the first pin and Apps', async () => {
+  const { RAIL_DESTINATIONS, railDestinations, SETTINGS_DESTINATION, phoneDestinations, pinnedItems, BAR_PINS, BAR_APPS_ITEM } = await navModel();
+  const { APPS, appIdsFor } = await registry();
   assert.deepEqual(RAIL_DESTINATIONS, CORE_RAIL);
-  assert.deepEqual([RAIL_PINS, BAR_PINS], [3, 1]);
-  assert.deepEqual(railDestinations(), CORE_RAIL, 'nothing pinned: the core only');
-  assert.deepEqual(railDestinations(['maps']), [...CORE_RAIL, PINNED_RAIL.maps]);
-  assert.deepEqual(railDestinations(['learn', 'maps', 'protos']), [...CORE_RAIL, PINNED_RAIL.learn, PINNED_RAIL.maps, PINNED_RAIL.protos], 'the order of the pins, three at most');
-  assert.deepEqual(railDestinations(['maps', 'learn', 'protos', 'mail']).map(item => item.view), ['sessions', 'attention', 'maps', 'learn', 'protos'], 'the rail has three places');
-  assert.deepEqual(railDestinations(['mail']), [...CORE_RAIL, PINNED_RAIL.mail], 'Mail can be pinned too');
+  assert.equal(BAR_PINS, 1);
+  // Every app with a screen of its own on the page is on the rail while it is on, by itself; nothing else is, and no code adds a destination.
+  const withScreen = APPS.filter(entry => entry.platforms.includes('web') && entry.screen !== 'none').map(entry => entry.id);
+  assert.deepEqual(appIdsFor('rail'), withScreen);
+  assert.deepEqual(railDestinations({ on: APPS.map(entry => entry.id) }).slice(CORE_RAIL.length).map(item => item.view), withScreen);
+  assert.deepEqual(railDestinations({ on: [] }), CORE_RAIL);
+  assert.deepEqual(railDestinations({ on: ['maps', 'mail'], pins: ['mail'] }).slice(CORE_RAIL.length), [PINNED_RAIL.mail, { view: 'maps', id: 'h5-nav-maps', icon: 'mindmap', label: 'Mind maps' }]);
   assert.deepEqual(SETTINGS_DESTINATION, { view: 'settings', id: 'h5-bnav-settings', icon: 'setting', label: 'Settings' });
-  assert.deepEqual(phoneDestinations(), [...CORE_PHONE, SETTINGS_PHONE], 'nothing pinned: three items');
-  assert.deepEqual(phoneDestinations([]), [...CORE_PHONE, SETTINGS_PHONE]);
-  assert.deepEqual(phoneDestinations(['learn']), [...CORE_PHONE, PINNED_PHONE.learn, SETTINGS_PHONE], 'the pinned app sits between Attention and Settings');
-  assert.deepEqual(phoneDestinations(['protos', 'maps']), [...CORE_PHONE, PINNED_PHONE.protos, SETTINGS_PHONE], 'the bar has one place: the first pin');
-  assert.deepEqual(phoneDestinations(['mail']), [...CORE_PHONE, PINNED_PHONE.mail, SETTINGS_PHONE]);
+  const apps = { ...BAR_APPS_ITEM, toggle: false };
+  assert.deepEqual(phoneDestinations(), [...CORE_PHONE, apps, SETTINGS_PHONE], 'nothing pinned: four items');
+  assert.deepEqual(phoneDestinations(['learn']), [...CORE_PHONE, PINNED_PHONE.learn, apps, SETTINGS_PHONE], 'the pinned app sits between Attention and Apps');
+  assert.deepEqual(phoneDestinations(['protos', 'maps']), [...CORE_PHONE, PINNED_PHONE.protos, apps, SETTINGS_PHONE], 'the bar has one place: the first pin');
+  assert.deepEqual(phoneDestinations(['mail']), [...CORE_PHONE, PINNED_PHONE.mail, apps, SETTINGS_PHONE]);
   // Ids that are no pinnable app of the page (an unknown app of a newer engine, a core entry, an Android-only app, an app with no screen) are left out; one id counts once.
-  assert.deepEqual(pinnedItems(['nope', 'settings', 'music', 'browser', 'maps', 'maps', 'learn'], 'rail', 3).map(item => item.view), ['maps', 'learn']);
+  assert.deepEqual(pinnedItems(['nope', 'settings', 'music', 'browser', 'maps', 'maps', 'learn'], 'rail').map(item => item.view), ['maps', 'learn']);
   assert.deepEqual(pinnedItems(['nope', 'music', 'maps', 'learn'], 'bar', 1).map(item => item.view), ['maps']);
   assert.deepEqual(pinnedItems(undefined, 'bar', 1), []);
+  // A title that does not fit under an icon has a short label; the whole title stays the item's name.
+  const network = railDestinations({ on: ['mesh'] }).at(-1);
+  assert.deepEqual([network.label, network.name], ['Network', 'Private network']);
 });
 
 test('an app has an item exactly when it can be pinned, and a core entry always has one', async () => {
@@ -336,7 +343,7 @@ test('Usage time and Memories have a screen of their own and a surface; Browser 
   assert.deepEqual(REGISTRY.filter(entry => entry.screen === 'none').map(entry => entry.id), ['browser'], 'only Browser extension has no screen');
   for (const [id, page, surface] of [['usage-time', 'usage-time', 'usage-time'], ['memories', 'memories', 'memories']]) {
     const entry = appById(id);
-    assert.deepEqual([entry.screen, entry.page, entry.surface, entry.pinnable, entry.canDisable, entry.nav], ['lazy', page, surface, true, true, { rail: 'top', bar: true, railId: `h5-nav-${id}`, barId: `h5-bnav-${id}` }], `${id}: pinnable, so an item of the bar and the rail like Mail's`);
+    assert.deepEqual([entry.screen, entry.page, entry.surface, entry.pinnable, entry.canDisable, entry.nav], ['lazy', page, surface, true, true, { rail: 'top', bar: true, railId: `h5-nav-${id}`, barId: `h5-bnav-${id}`, ...(entry.nav.short ? { short: entry.nav.short } : {}) }], `${id}: pinnable, so an item of the bar and the rail like Mail's`);
     assert.equal(entry.settings.page, `app:${id}`, `${id}: its header's settings action opens its page`);
   }
   assert.deepEqual(appById('browser').settings.parts, ['browser-skill', 'browser-workflows', 'browser-sites', 'browser-app', 'browser-app-default', 'browser-app-profile'], 'one Browser entry for both backends: the app adds three parts, no new group');
@@ -397,7 +404,8 @@ test('the gate: no app has a Settings group, a place on the bar or a screen outs
   const coreIds = REGISTRY.filter(entry => entry.kind === 'core').map(entry => entry.id);
   // Question 2: no pinned place by code. The fixed lists hold the core only; the apps come from the person's pins.
   assert.deepEqual(RAIL_DESTINATIONS.map(item => item.view).sort(), coreIds.filter(id => id !== 'settings').sort());
-  assert.deepEqual(phoneDestinations([]).map(item => item.view).sort(), ['attention', 'sessions', 'settings']);
+  // The one item that is no entry is the bar's Apps button (the owner's decision, 2026-12-22); the rail draws the same button apart from its destinations.
+  assert.deepEqual(phoneDestinations([]).map(item => item.view).sort(), ['apps', 'attention', 'sessions', 'settings']);
   for (const entry of apps) assert.equal(entry.default === 'on' || entry.default === 'off', true, `${entry.id} says whether it is on or off by default`);
   // Question 3: the settings of an app are its own page (`app:<id>`), never a Settings group of the home.
   const { GROUPS } = await import('../scripts/h5-shell/settings-groups.mjs');
@@ -412,7 +420,7 @@ test('the gate: no app has a Settings group, a place on the bar or a screen outs
   const appFiles = new Set([...lazy.matchAll(/^export const (\w+) = screen\(\(\) => import\('\.\/(screen-[\w-]+\.jsx)'\)/gm)]
     .filter(match => ['LearnScreen', 'PrototypesScreen', 'MailScreen', 'UsageTimeScreen', 'MemoriesScreen', 'EngineProxyScreen', 'MeshScreen', 'ClipboardScreen', 'AttentionPanel', 'SettingsDrawer'].includes(match[1])).map(match => match[2]));
   assert.ok(appChunks.size >= 8 && appFiles.size === 10, `the screen files of the registry's lazy entries are found: ${[...appFiles]}`);
-  const OF_THE_PAGE = ['screen-all-apps.jsx', 'screen-command.jsx', 'screen-design.jsx', 'screen-dialogs.jsx', 'screen-files.jsx', 'screen-layers.jsx', 'screen-learn-listen.jsx', 'screen-mouse-ball.jsx',
+  const OF_THE_PAGE = ['screen-all-apps.jsx', 'screen-command.jsx', 'screen-design.jsx', 'screen-dialogs.jsx', 'screen-files.jsx', 'screen-learn-listen.jsx', 'screen-mouse-ball.jsx',
     'screen-name-ask.jsx', 'screen-needs.jsx', 'screen-recent.jsx', 'screen-skew.jsx', 'screen-start-command.jsx', 'screen-switcher.jsx', 'screen-task-dialog.jsx', 'screen-update.jsx', 'screen-updated.jsx',
     'screen-vscode.jsx', 'screen-workflow-run.jsx'];
   const files = fs.readdirSync(SHELL).filter(name => /^screen-.*\.jsx$/.test(name));
@@ -437,5 +445,5 @@ test('the layers: Settings, Mind maps, Prototypes and Learn have `presentation: 
   assert.deepEqual(validateEntry({ ...sample, screen: 'none', page: null, nav: null, pinnable: false }).filter(text => /layer has a screen/.test(text)).length, 1);
   // The pins and the Settings groups did not change: the layer is a way an app is shown.
   const { phoneDestinations } = await navModel();
-  assert.deepEqual(phoneDestinations([]).map(item => item.view), ['sessions', 'attention', 'settings']);
+  assert.deepEqual(phoneDestinations([]).map(item => item.view), ['sessions', 'attention', 'apps', 'settings']);
 });

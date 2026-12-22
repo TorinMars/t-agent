@@ -71,7 +71,7 @@ test('with nothing chosen every app is on from the registry\'s default, core app
     assert.equal(item.title, entry.title);
   }
   for (const core of ['sessions', 'attention', 'settings']) assert.deepEqual([rowOf(view, core).on, rowOf(view, core).can_disable, rowOf(view, core).pinnable], [true, false, false], core);
-  assert.deepEqual(view.pins, { order: [], bar: null, rail: [], max_bar: 1, max_rail: 3 });
+  assert.deepEqual(view.pins, { order: [], bar: null, rail: [], max_bar: 1, max_rail: null });
   // Android-only apps are stored but listed only for Android.
   assert.equal(rowOf(view, 'music'), undefined, 'not on the web');
   const android = a.service.view(OWNER, 'android');
@@ -130,35 +130,36 @@ test('pins are one list in pin time order: the bar shows the first, the rail up 
   a.tick(10);
   assert.equal(a.service.setPinned(OWNER, 'learn', true), false, 'pinned already');
   let view = a.service.view(OWNER);
-  assert.deepEqual(view.pins, { order: ['learn', 'maps', 'mail'], bar: 'learn', rail: ['learn', 'maps', 'mail'], max_bar: 1, max_rail: 3 }, 'the earliest pin is the bar\'s');
+  assert.deepEqual(view.pins, { order: ['learn', 'maps', 'mail'], bar: 'learn', rail: ['learn', 'maps', 'mail'], max_bar: 1, max_rail: null }, 'the earliest pin is the bar\'s');
   assert.deepEqual(view.apps.filter(item => item.pinned).map(item => item.id), ['maps', 'learn', 'mail'], 'the registry\'s order in the list');
   // The shared page state holds it as a flat signed map.
   assert.deepEqual(Object.keys(a.pageState.read().keys['h5-apps-pinned']).sort(), ['learn', 'mail', 'maps']);
   assert.ok(Object.values(a.pageState.read().keys['h5-apps-pinned']).every(at => at > 0));
-  // A fourth app: refused with the pins, unless one is replaced.
-  assert.throws(() => a.service.setPinned(OWNER, 'protos', true), error => error.code === 'APP_PINS_FULL' && error.statusCode === 409 && error.pins.order.length === 3);
-  assert.throws(() => a.service.setPinned(OWNER, 'protos', true, { replace: 'sessions' }), error => error.code === 'APP_PINS_FULL', 'replace names a pinned app');
+  // There is no limit; an older page that still sends `replace` (its rail had three places) drops that pin in the same change.
+  a.tick(10);
+  assert.equal(a.service.setPinned(OWNER, 'usage-time', true), true);
+  assert.deepEqual(a.service.view(OWNER).pins.order, ['learn', 'maps', 'mail', 'usage-time']);
   a.tick(10);
   assert.equal(a.service.setPinned(OWNER, 'protos', true, { replace: 'learn' }), true);
   view = a.service.view(OWNER);
-  assert.deepEqual(view.pins.order, ['maps', 'mail', 'protos'], 'the dropped pin is gone, the new one is last');
+  assert.deepEqual(view.pins.order, ['maps', 'mail', 'usage-time', 'protos'], 'the dropped pin is gone, the new one is last');
   assert.equal(view.pins.bar, 'maps');
   assert.ok(a.pageState.read().keys['h5-apps-pinned'].learn < 0, 'an unpin is a negative time');
   // Unpin.
   a.tick(10);
   assert.equal(a.service.setPinned(OWNER, 'maps', false), true);
   assert.equal(a.service.setPinned(OWNER, 'maps', false), false, 'not pinned');
-  assert.deepEqual(a.service.view(OWNER).pins.order, ['mail', 'protos']);
+  assert.deepEqual(a.service.view(OWNER).pins.order, ['mail', 'usage-time', 'protos']);
   // Pin again later: it is last now.
   a.tick(10);
   a.service.setPinned(OWNER, 'maps', true);
-  assert.deepEqual(a.service.view(OWNER).pins.order, ['mail', 'protos', 'maps']);
+  assert.deepEqual(a.service.view(OWNER).pins.order, ['mail', 'usage-time', 'protos', 'maps']);
   // An app that is off does not count and cannot be pinned; turning it on again brings its pin back.
   a.service.setEnabled('protos', false);
-  assert.deepEqual(a.service.view(OWNER).pins.order, ['mail', 'maps']);
+  assert.deepEqual(a.service.view(OWNER).pins.order, ['mail', 'usage-time', 'maps']);
   assert.throws(() => a.service.setPinned(OWNER, 'protos', true), error => error.code === 'APP_OFF' && error.statusCode === 409);
   a.service.setEnabled('protos', true);
-  assert.deepEqual(a.service.view(OWNER).pins.order, ['mail', 'protos', 'maps']);
+  assert.deepEqual(a.service.view(OWNER).pins.order, ['mail', 'usage-time', 'protos', 'maps']);
   // Core, no-screen and unknown apps.
   assert.throws(() => a.service.setPinned(OWNER, 'settings', true), error => error.code === 'APP_NOT_PINNABLE' && error.statusCode === 400);
   assert.throws(() => a.service.setPinned(OWNER, 'browser', true), error => error.code === 'APP_NOT_PINNABLE');
@@ -471,12 +472,8 @@ test('GET /api/apps and PUT /api/apps/:id: the view, on and off, pins, and the e
     a.tick(10); await call('PUT', '/api/apps/maps', { pinned: true });
     a.tick(10); await call('PUT', '/api/apps/mail', { pinned: true });
     a.tick(10);
-    const full = await call('PUT', '/api/apps/protos', { pinned: true });
-    assert.equal(full.status, 409);
-    assert.equal(full.body.error, 'APP_PINS_FULL');
-    assert.deepEqual(full.body.pins.order, ['learn', 'maps', 'mail']);
-    const replaced = await call('PUT', '/api/apps/protos', { pinned: true, replace: 'learn' });
-    assert.deepEqual(replaced.body.pins.order, ['maps', 'mail', 'protos']);
+    const fourth = await call('PUT', '/api/apps/protos', { pinned: true });
+    assert.deepEqual(fourth.body.pins.order, ['learn', 'maps', 'mail', 'protos']);
     assert.equal((await call('PUT', '/api/apps/browser', { pinned: true })).body.error, 'APP_NOT_PINNABLE');
     // Learn's switch through the route is the old switch too.
     await call('PUT', '/api/apps/learn', { on: false });

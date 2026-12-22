@@ -1,12 +1,13 @@
 // The bar and the rail show the core and the pinned apps ("Navigation (layout C)" and "Built in step 6" in docs/design/apps-built-steps-6-11.md; scripts/h5-shell/apps-nav.mjs,
 // BottomNav.jsx, NavRail.jsx) in real Chromium, every route mocked (made-up apps, tasks and sessions; no engine, no data folder). The mock keeps the rules of
 // services/apps-enabled.js: the pins are one list in the order of their pin time; `seeded` says whether the person had the old bar.
-//   - phone 390x844 (touch): the bar is Sessions, Attention, the pinned app (the first pin only), Settings; 44px targets; no pin: three items; the hidden Needs you button stays;
+//   - phone 390x844 and 360x844 (touch): the bar is Sessions, Attention, the pinned app (the first pin only), Apps, Settings; 44px targets; no pin: four items; the sheet of the apps
+//     (half height, four columns, Recent, the native apps inside the Android app, a second tap closes; reduced motion); the hidden Needs you button stays;
 //     a pin from All apps is on the bar at once (no new read of the list) and an unpin takes it away; the pinned app opens its page and is the current item; Back is unchanged; the
 //     one-time notice "The bar has changed" (the person had the old bar): once, names the pinned app, "Open All apps" opens the page, not again after a reload, never for a fresh
 //     install; the drawer has no Prototypes row.
-//   - computer 1440x900 (mouse): the rail is Sessions, Attention, a divider, up to three pinned apps in the order of their pins, Update, Settings; the ids of Mind maps,
-//     Learn and Prototypes are the same as before; a fourth pin does not show; a pin from All apps shows at once, an unpin removes it; a pinned Mail is an item too.
+//   - computer 1440 wide at 600 to 1200px high (mouse): the rail is Sessions, Attention, a divider, every app that is on (the pins first), Apps, Update, Settings; what does
+//     not fit is left to Apps; the panel closes by a second press, Escape or a click beside it; an unpin and its Undo from the panel.
 // H5_SHOT_DIR=<dir> saves screenshots (phones at 3x): the bar with a pin and without, the notice, the rail.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
@@ -29,11 +30,12 @@ const WEB_APPS = [
 // Every app of the registry that has a screen of the page or of Android: what a person who has seen them all has in `h5-apps-known`.
 const REGISTRY_IDS = ['maps', 'protos', 'learn', 'mail', 'browser', 'usage-time', 'memories', 'engine-proxy', 'mesh', 'clipboard', 'music', 'vpn', 'skip-ads', 'floating-ball', 'remote-adb'];
 
-async function openPage(browser, { viewport, touch = true, pins = ['learn'], seeded = null, storage = null, context: shared = null, known = null, off = [] }) {
-  const context = shared || await browser.newContext({ viewport, ...(touch ? { isMobile: true, hasTouch: true } : {}), ...(SHOTS && touch ? { deviceScaleFactor: 3 } : {}) });
+async function openPage(browser, { viewport, touch = true, pins = ['learn'], seeded = null, storage = null, context: shared = null, known = null, off = [], android = false, reduced = false }) {
+  const context = shared || await browser.newContext({ viewport, ...(touch ? { isMobile: true, hasTouch: true } : {}), ...(SHOTS && touch ? { deviceScaleFactor: 3 } : {}), ...(reduced ? { reducedMotion: 'reduce' } : {}), ...(android ? { userAgent: 'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36 T-AgentAndroid/2.257.0 T-AgentSettings/1 T-AgentApps/1' } : {}) });
   const page = await context.newPage();
   const calls = [];
   const db = { off: new Set(off), pins: [...pins], seeded };
+  if (android) await page.addInitScript(() => { window.sent = []; window.tagentApp = { postMessage: message => window.sent.push(message) }; });
   page.on('pageerror', error => pageErrors.push(error.message));
   await page.addInitScript(([pinned, seen]) => {
     if (seen && !localStorage.getItem('h5-apps-known')) localStorage.setItem('h5-apps-known', JSON.stringify(Object.fromEntries(seen.map(id => [id, 5]))));
@@ -54,8 +56,8 @@ async function openPage(browser, { viewport, touch = true, pins = ['learn'], see
   const active = () => db.pins.filter(id => !db.off.has(id));
   const view = () => ({
     platform: 'web',
-    apps: WEB_APPS.map(([id, title, summary, icon]) => ({ id, title, summary, icon, kind: 'app', platforms: ['web'], default: 'on', on: !db.off.has(id), can_disable: true, pinnable: true, pinned: active().includes(id) })),
-    pins: { order: active(), bar: active()[0] || null, rail: active().slice(0, 3), max_bar: 1, max_rail: 3 }, seeded: db.seeded,
+    apps: [...WEB_APPS, ...(android ? [['music', 'T-Music', 'Songs on this phone', 'musicNote'], ['vpn', 'VPN', 'A VPN profile on this phone', 'shield']] : [])].map(([id, title, summary, icon]) => ({ id, title, summary, icon, kind: 'app', platforms: ['web'], default: 'on', on: !db.off.has(id), can_disable: true, pinnable: true, pinned: active().includes(id) })),
+    pins: { order: active(), bar: active()[0] || null, rail: active(), max_bar: 1, max_rail: null }, seeded: db.seeded,
   });
   await page.route(`${ORIGIN}/**`, async route => {
     const request = route.request();
@@ -90,10 +92,6 @@ async function openPage(browser, { viewport, touch = true, pins = ['learn'], see
         const id = put[1];
         if (typeof body.on === 'boolean') { if (body.on) db.off.delete(id); else db.off.add(id); return json({ changed: true, ...view() }); }
         if (!body.pinned) { db.pins = db.pins.filter(other => other !== id); return json({ changed: true, ...view() }); }
-        if (active().length >= 3) {
-          if (!body.replace || !active().includes(body.replace)) return json({ error: 'APP_PINS_FULL', message: 'At most 3 apps can be pinned: unpin one first', pins: view().pins }, 409);
-          db.pins = db.pins.filter(other => other !== body.replace);
-        }
         if (!db.pins.includes(id)) db.pins.push(id);
         return json({ changed: true, ...view() });
       }
@@ -113,6 +111,7 @@ function fingers(page, context) {
   };
   return {
     async hold(locator, ms = 700) {
+      await locator.scrollIntoViewIfNeeded();
       const box = await locator.boundingBox();
       await send('touchStart', box.x + box.width / 2, box.y + box.height / 2);
       await page.waitForTimeout(ms);
@@ -162,7 +161,7 @@ async function phoneChecks(browser) {
   const finger = fingers(page, context);
   // The bar: Sessions, Attention, the first pin (Learn: the second pin, Mind maps, is not on the bar), Settings; every item is a 44px target at least.
   await page.waitForFunction(() => document.getElementById('h5-bnav-learn'));
-  assert.deepEqual(await barItems(page), ['h5-bnav-sessions', 'h5-attention', 'h5-bnav-learn', 'h5-bnav-settings'], 'Sessions, Attention, the first pin, Settings');
+  assert.deepEqual(await barItems(page), ['h5-bnav-sessions', 'h5-attention', 'h5-bnav-learn', 'h5-bnav-apps', 'h5-bnav-settings'], 'Sessions, Attention, the first pin, Apps, Settings');
   assert.equal(await page.locator('#h5-bnav-learn .h5-bnav-label').textContent(), 'Learn');
   for (const box of await page.locator('#h5-bnav .h5-bnav-item').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect()))) assert.ok(box.height >= 44 && box.width >= 44, 'a 44px target');
   assert.equal(await page.locator('#h5-bnav-needs').count(), 1, 'the hidden Needs you button is still there');
@@ -188,7 +187,7 @@ async function phoneChecks(browser) {
   await waitMenu(page);
   await pickItem(page, 'pin');
   await page.waitForFunction(() => document.getElementById('h5-bnav-protos'));
-  assert.deepEqual(await barItems(page), ['h5-bnav-sessions', 'h5-attention', 'h5-bnav-protos', 'h5-bnav-settings'], 'the pin is on the bar');
+  assert.deepEqual(await barItems(page), ['h5-bnav-sessions', 'h5-attention', 'h5-bnav-protos', 'h5-bnav-apps', 'h5-bnav-settings'], 'the pin is on the bar');
   assert.equal(getCalls(calls), reads, 'the bar did not ask the server: it took the answer of the pin');
   assert.deepEqual(db.pins, ['protos', 'maps'], 'the bar\'s old pin was dropped; the other pin stays behind the new one');
   // An unpin takes it away at once: the next pin is the bar's; with the last one gone, three items.
@@ -200,7 +199,7 @@ async function phoneChecks(browser) {
   await waitMenu(page);
   await pickItem(page, 'unpin');
   await page.waitForFunction(() => !document.getElementById('h5-bnav-maps'));
-  assert.deepEqual(await barItems(page), ['h5-bnav-sessions', 'h5-attention', 'h5-bnav-settings'], 'nothing pinned: three items');
+  assert.deepEqual(await barItems(page), ['h5-bnav-sessions', 'h5-attention', 'h5-bnav-apps', 'h5-bnav-settings'], 'nothing pinned: four items');
   await page.evaluate(() => window.H5UI.actions.closeAllApps());
   await waitAllClosed(page);
   await page.waitForTimeout(500);
@@ -210,7 +209,7 @@ async function phoneChecks(browser) {
   db.pins = ['protos'];
   await page.evaluate(() => window.H5UI.actions.loadApps());
   await page.waitForFunction(() => document.getElementById('h5-bnav-protos'));
-  assert.deepEqual(await barItems(page), ['h5-bnav-sessions', 'h5-attention', 'h5-bnav-protos', 'h5-bnav-settings']);
+  assert.deepEqual(await barItems(page), ['h5-bnav-sessions', 'h5-attention', 'h5-bnav-protos', 'h5-bnav-apps', 'h5-bnav-settings']);
   // Turning an app off takes its pin from the bar (the answer says it is not in the list any more).
   await page.evaluate(() => window.H5UI.actions.setAppsData({ apps: [], pins: { order: [] } }));
   await page.waitForFunction(() => !document.getElementById('h5-bnav-protos'));
@@ -304,57 +303,138 @@ async function newAppChecks(browser) {
   await off.context.close();
 }
 
+// ── The sheet of the apps (the bar's Apps item) ──
+async function sheetChecks(browser) {
+  for (const [width, reduced] of [[390, false], [360, false], [390, true]]) {
+    const { context, page } = await openPage(browser, { viewport: { width, height: 844 }, pins: ['mail'], android: true, reduced });
+    await showTerminal(page);
+    await page.waitForFunction(() => document.getElementById('h5-bnav-mail'));
+    // Five equal items, whole labels, 44px targets.
+    const items = await page.locator('#h5-bnav .h5-bnav-item').evaluateAll(nodes => nodes.map(node => { const label = node.querySelector('.h5-bnav-label'); const box = node.getBoundingClientRect(); return { width: box.width, height: box.height, cut: label.getBoundingClientRect().width > box.width + 0.5 || label.scrollWidth > label.clientWidth + 1 }; }));
+    assert.equal(items.length, 5);
+    assert.ok(items.every(item => Math.abs(item.width - width / 5) < 1 && item.height >= 44 && !item.cut), `five equal items with whole labels: ${JSON.stringify(items)}`);
+    await page.locator('#h5-bnav-apps').tap();
+    await waitAll(page);
+    assert.equal(await page.locator('#h5-bnav-apps').getAttribute('aria-expanded'), 'true');
+    assert.equal(await page.evaluate(() => Boolean(window.H5UI.get().needsOpen)), false, 'a tap on Apps is not the swipe of Needs you');
+    const body = page.locator('#h5-all-apps [data-sheet-body]');
+    assert.equal(await body.getAttribute('data-stop'), 'half');
+    assert.ok(Math.abs((await body.boundingBox()).y - 844 * 0.4) < 4, 'at half height first');
+    const columns = await page.locator('#h5-all-apps-grid .h5-all-apps-tile').evaluateAll(nodes => new Set(nodes.map(node => Math.round(node.getBoundingClientRect().x))).size);
+    assert.equal(columns, 4, 'four columns');
+    // The native apps of the Android app are listed, and a tap asks the app for their screen.
+    assert.equal(await page.locator('#h5-all-apps-grid .h5-all-apps-tile[data-id="music"]').count(), 1);
+    await page.locator('#h5-all-apps-grid .h5-all-apps-tile[data-id="music"] .h5-all-apps-open').scrollIntoViewIfNeeded();
+    await page.locator('#h5-all-apps-grid .h5-all-apps-tile[data-id="music"] .h5-all-apps-open').tap();
+    await waitAllClosed(page);
+    await page.waitForFunction(() => window.sent.some(message => String(message).startsWith('openApp:')), null, { timeout: 5000 }).catch(() => {});
+    assert.deepEqual(await page.evaluate(() => window.sent.filter(message => String(message).startsWith('openApp:'))), ['openApp:music']);
+    // Opened again: the app used last is in the Recent row. A second tap on Apps closes the sheet.
+    await page.locator('#h5-bnav-apps').tap();
+    await waitAll(page);
+    assert.deepEqual(await page.locator('#h5-apps-recent .h5-apps-recent-tile').evaluateAll(nodes => nodes.map(node => node.dataset.id)), ['music']);
+    await shot(page, `phone-sheet-${width}${reduced ? '-reduced' : ''}`);
+    // A drag up on its title row takes it to the full height.
+    const cdp = await context.newCDPSession(page);
+    const head = await page.locator('#h5-all-apps-title').boundingBox();
+    const touch = (type, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: head.x + 10, y }] });
+    await touch('touchStart', head.y + 10);
+    for (let i = 1; i <= 10; i += 1) { await touch('touchMove', head.y + 10 - i * 25); await page.waitForTimeout(16); }
+    await touch('touchEnd');
+    await page.waitForFunction(() => document.querySelector('#h5-all-apps [data-sheet-body]').dataset.stop === 'full');
+    await page.locator('#h5-bnav-apps').tap();
+    await waitAllClosed(page);
+    // An app that is not on the bar marks Apps as the current item.
+    await page.locator('#h5-bnav-apps').tap();
+    await waitAll(page);
+    await page.locator('#h5-all-apps-grid .h5-all-apps-tile[data-id="memories"] .h5-all-apps-open').tap();
+    await page.waitForFunction(() => window.H5UI.get().app && window.H5UI.get().app.id === 'memories');
+    assert.equal(await page.locator('#h5-bnav-apps').getAttribute('aria-current'), 'page');
+    await context.close();
+  }
+  // In a browser the Android-only apps are not listed.
+  const { context, page } = await openPage(browser, { viewport: { width: 390, height: 844 } });
+  await showTerminal(page);
+  await page.locator('#h5-bnav-apps').tap();
+  await waitAll(page);
+  assert.equal(await page.locator('.h5-all-apps-tile[data-id="music"]').count(), 0);
+  await context.close();
+}
+
 // ── Computer ──
 async function wideChecks(browser) {
-  const { context, page, calls, db } = await openPage(browser, { viewport: { width: 1440, height: 900 }, touch: false, pins: ['maps', 'protos', 'learn', 'mail'] });
+  const { context, page, calls, db } = await openPage(browser, { viewport: { width: 1440, height: 900 }, touch: false, pins: ['mail', 'maps', 'protos', 'learn'] });
   await page.locator('#h5-columns-nav').waitFor({ state: 'visible' });
-  await page.waitForFunction(() => document.getElementById('h5-nav-learn'));
-  // Core, a divider, three pins (the fourth does not show) in the order of their pins, Update and Settings; the ids are the ones the apps always had.
-  assert.deepEqual(await railItems(page), ['h5-nav-sessions', 'h5-nav-attention', 'h5-nav-maps', 'h5-nav-protos', 'h5-nav-learn', 'h5-nav-settings']);
-  assert.equal(await page.locator('#h5-nav-mail').count(), 0, 'the rail has three places');
-  assert.equal(await page.locator('#h5-columns-nav .h5-nav-divider').count(), 1, 'one divider, before the pinned apps');
-  const order = await page.locator('#h5-columns-nav .h5-nav-item, #h5-columns-nav .h5-nav-divider').evaluateAll(nodes => nodes.map(node => (node.classList.contains('h5-nav-divider') ? 'divider' : node.id)));
-  assert.deepEqual(order.slice(0, 6), ['h5-nav-sessions', 'h5-nav-attention', 'divider', 'h5-nav-maps', 'h5-nav-protos', 'h5-nav-learn']);
-  assert.equal(await page.locator('#h5-nav-settings').count(), 1, 'Settings stays at the bottom');
-  const lastBox = await page.locator('#h5-nav-settings').boundingBox();
-  assert.ok(lastBox.y > 800, 'at the bottom of the rail');
-  await shot(page, 'wide-rail-three-pins');
+  await page.waitForFunction(() => document.getElementById('h5-nav-memories'));
+  // Core, a divider, every app that is on (the pins first, in their order; the rest in the registry's order), Apps, then Settings at the bottom.
+  const all = ['h5-nav-sessions', 'h5-nav-attention', 'h5-nav-mail', 'h5-nav-maps', 'h5-nav-protos', 'h5-nav-learn', 'h5-nav-memories', 'h5-nav-apps', 'h5-nav-settings'];
+  await page.waitForFunction(() => !document.getElementById('h5-nav-usage-time'));
+  assert.deepEqual(await railItems(page), all);
+  assert.equal(await page.locator('#h5-columns-nav .h5-nav-divider').count(), 1, 'one divider, before the apps');
+  assert.ok((await page.locator('#h5-nav-settings').boundingBox()).y > 800, 'Settings at the bottom of the rail');
+  await shot(page, 'wide-rail');
+  // What does not fit the height is left to Apps; nothing scrolls in the rail; an open app without an item marks Apps as current.
+  for (const height of [600, 768, 900, 1200]) {
+    await page.setViewportSize({ width: 1440, height });
+    await page.waitForTimeout(250);
+    const state = await page.evaluate(() => {
+      const nav = document.getElementById('h5-columns-nav');
+      const box = nav.querySelector('.h5-nav-apps-box').getBoundingClientRect();
+      const items = [...nav.querySelectorAll('.h5-nav-item')].map(node => ({ id: node.id, rect: node.getBoundingClientRect() }));
+      return { scroll: nav.scrollHeight - nav.clientHeight, ids: items.map(item => item.id), inside: items.every(item => item.rect.bottom <= window.innerHeight), height: items.filter(item => !['h5-nav-settings'].includes(item.id)).every(item => Math.round(item.rect.height) === 56), appsIn: document.getElementById('h5-nav-apps').getBoundingClientRect().bottom <= box.bottom + 0.5 };
+    });
+    assert.ok(state.scroll <= 0 && state.inside && state.height && state.appsIn, `the rail at ${height}px: ${JSON.stringify(state)}`);
+    assert.deepEqual(state.ids.slice(0, -2), all.slice(0, state.ids.length - 2), 'the same order, cut at the end');
+    if (height === 600) assert.ok(state.ids.length < all.length, 'some apps are behind Apps');
+    else if (height >= 900) assert.deepEqual(state.ids, all);
+  }
+  await page.setViewportSize({ width: 1440, height: 600 });
+  await page.waitForFunction(() => !document.getElementById('h5-nav-memories'));
+  await page.evaluate(() => window.H5UI.actions.openMemories());
+  await page.waitForFunction(() => window.H5UI.get().app && window.H5UI.get().app.id === 'memories');
+  assert.equal(await page.locator('#h5-nav-apps').getAttribute('aria-current'), 'page');
+  await page.evaluate(() => window.H5UI.actions.closeMemories());
+  await page.setViewportSize({ width: 1440, height: 900 });
   // A pinned app opens its page and is the current item (Learn).
   await page.locator('#h5-nav-learn').click();
   await page.waitForFunction(() => window.H5UI.get().app && window.H5UI.get().app.id === 'learn');
   assert.equal(await page.locator('#h5-nav-learn').getAttribute('aria-current'), 'page');
   await page.locator('#h5-nav-sessions').click();
   await page.waitForFunction(() => !window.H5UI.get().app);
-  // An unpin from All apps (right click, Unpin) takes the item from the rail at once; the fourth pin comes in.
-  await page.evaluate(() => window.H5UI.actions.openAllApps());
+  // The Apps panel: a second press closes it; so do Escape and a click beside it.
+  const open = () => page.evaluate(() => Boolean(window.H5UI.get().allApps));
+  await page.locator('#h5-nav-apps').click();
+  await waitAll(page);
+  await page.locator('#h5-nav-apps').click();
+  await waitAllClosed(page);
+  await page.locator('#h5-nav-apps').click();
+  await waitAll(page);
+  await page.keyboard.press('Escape');
+  await waitAllClosed(page);
+  await page.locator('#h5-nav-apps').click();
+  await waitAll(page);
+  await page.mouse.click(1200, 400);
+  await waitAllClosed(page);
+  assert.equal(await open(), false);
+  // Unpin from the panel: the app goes back to the registry's order, with no new read; Undo pins it in its old place.
+  await page.locator('#h5-nav-apps').click();
   await waitAll(page);
   const reads = getCalls(calls);
-  await page.locator('.h5-all-apps-tile[data-id="protos"] .h5-all-apps-open').click({ button: 'right' });
+  await page.locator('.h5-all-apps-tile[data-id="mail"] .h5-all-apps-open').click({ button: 'right' });
   await waitMenu(page);
   await pickItem(page, 'unpin');
-  await page.waitForFunction(() => !document.getElementById('h5-nav-protos'));
-  assert.deepEqual(await railItems(page), ['h5-nav-sessions', 'h5-nav-attention', 'h5-nav-maps', 'h5-nav-learn', 'h5-nav-mail', 'h5-nav-settings'], 'the pin that did not show comes in');
+  await page.waitForFunction(() => !document.querySelector('#h5-nav-mail[data-pinned]'));
+  assert.deepEqual((await railItems(page)).slice(2, 6), ['h5-nav-maps', 'h5-nav-protos', 'h5-nav-learn', 'h5-nav-mail']);
   assert.equal(getCalls(calls), reads);
-  // Unpin everything: the core only, no divider.
-  for (const id of ['mail', 'maps', 'learn']) {
-    await page.locator(`.h5-all-apps-tile[data-id="${id}"] .h5-all-apps-open`).click({ button: 'right' });
-    await waitMenu(page);
-    await pickItem(page, 'unpin');
-  }
-  await page.waitForFunction(() => !document.querySelector('#h5-columns-nav [data-pinned]'));
-  assert.deepEqual(await railItems(page), ['h5-nav-sessions', 'h5-nav-attention', 'h5-nav-settings']);
-  assert.equal(await page.locator('#h5-columns-nav .h5-nav-divider').count(), 0, 'no divider without a pin');
-  await shot(page, 'wide-rail-no-pin');
-  // Pin from the menu ("Pin to rail"): it appears at once, in the order of the pins; Mind maps opens the full-window map.
-  await page.locator('.h5-all-apps-tile[data-id="maps"] .h5-all-apps-open').click({ button: 'right' });
-  await waitMenu(page);
-  await pickItem(page, 'pin');
-  await page.waitForFunction(() => document.getElementById('h5-nav-maps'));
-  await page.evaluate(() => window.H5UI.actions.closeAllApps());
+  await page.locator('.h5-notice', { hasText: 'Unpinned Mail' }).first().locator('button', { hasText: 'Undo' }).click();
+  await page.waitForFunction(() => document.querySelector('#h5-nav-mail[data-pinned]'));
+  assert.deepEqual(db.pins.filter(id => id), ['mail', 'maps', 'protos', 'learn']);
+  await page.waitForFunction(() => [...document.querySelectorAll('#h5-columns-nav .h5-nav-item')][2].id === 'h5-nav-mail');
+  // A choice closes the panel and opens the app.
+  if (!(await open())) await page.locator('#h5-nav-apps').click();
+  await waitAll(page);
+  await page.locator('.h5-all-apps-tile[data-id="maps"] .h5-all-apps-open').click();
   await waitAllClosed(page);
-  assert.deepEqual(db.pins, ['maps']);
-  assert.deepEqual(await railItems(page), ['h5-nav-sessions', 'h5-nav-attention', 'h5-nav-maps', 'h5-nav-settings']);
-  await page.locator('#h5-nav-maps').click();
   await page.waitForFunction(() => window.H5UI.get().app && window.H5UI.get().app.id === 'maps');
   await page.locator('#h5-mindmap').waitFor({ state: 'visible' });
   assert.equal(await page.locator('#h5-nav-maps').getAttribute('aria-current'), 'page');
@@ -367,6 +447,7 @@ async function wideChecks(browser) {
     await phoneChecks(browser);
     await noticeChecks(browser);
     await newAppChecks(browser);
+    await sheetChecks(browser);
     await wideChecks(browser);
   } finally {
     await browser.close();

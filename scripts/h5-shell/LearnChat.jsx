@@ -219,7 +219,7 @@ export function EarlierChats({ parent, open, readOnly = false }) {
 // `view`: { kind: 'chat', uid?, draft? }; `keys`: a hardware keyboard or a mouse (Enter sends); `back`: to the Learn home.
 // `readOnly`: an earlier chat opened from the coach's menu (`{ kind: 'oldchat', uid?, parent }`): the messages only, no input, no New chat, no menu;
 // back goes to the list of earlier chats on a phone and to the coach on a computer.
-export function ChatView({ view, phone, keys, ui, open, back, openTranslator, readOnly = false }) {
+export function ChatView({ view, phone, keys, ui, open, back, openTranslator, readOnly = false, framed = false }) {
   const list = useChats();
   const [uid, setUid] = useState(view.uid || null);
   const [messages, setMessages] = useState([]);
@@ -588,7 +588,7 @@ export function ChatView({ view, phone, keys, ui, open, back, openTranslator, re
           {chat && chat.journal ? <JournalTag /> : null}
           <Typography id="h5-learn-view-title" variant="h6" component="h2" noWrap translate="no" sx={{ flex: '1 1 auto', minWidth: 0 }}>{readOnly && !chat ? t('Earlier chats') : title}</Typography>
           {moreButton}
-          <IconButton id="h5-learn-back" size="small" onClick={readOnly ? () => open(view.parent || { kind: 'chat' }) : back} {...named(t(readOnly ? 'Back to the coach' : 'Close'))}><Icon name="close" size={20} /></IconButton>
+          {framed && !readOnly ? null : <IconButton id="h5-learn-back" size="small" onClick={readOnly ? () => open(view.parent || { kind: 'chat' }) : back} {...named(t(readOnly ? 'Back to the coach' : 'Close'))}><Icon name={framed ? 'back' : 'close'} size={20} /></IconButton>}
         </Box>
         {conversation}
       </Box>

@@ -22,7 +22,7 @@ export function MindmapLayer({ state, ui }) {
   if (!open && !kept) return null;
   return (
     <>
-      <Backdrop id="h5-mindmap-scrim" open={open} onClick={() => ui.actions.closeMindmaps()} sx={BASE} />
+      <Backdrop id="h5-mindmap-scrim" open={open} onClick={() => ui.actions.closeMindmaps()} sx={state.wide ? [BASE, { zIndex: 1199 }] : BASE} />
       {state.wide ? null : (
         <Box id="h5-mindmap-grip" aria-hidden="true" {...swipe} data-no-edge-swipe=""
           sx={{ position: 'fixed', zIndex: 1251, left: 0, right: 0, top: 'var(--h5-map-height, 0px)', maxWidth: 840, mx: 'auto', bgcolor: 'background.default', borderRadius: '0 0 8px 8px', opacity: open ? 1 : 0, transition: 'opacity 150ms' }}>

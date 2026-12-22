@@ -1,18 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import AppBar from '@mui/material/AppBar';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import Dialog from '@mui/material/Dialog';
-import IconButton from '@mui/material/IconButton';
-import Toolbar from '@mui/material/Toolbar';
 import Typography from '@mui/material/Typography';
-import { api, named, t } from './common.jsx';
+import { api, t } from './common.jsx';
 import { Hint, SettingsCard, SubHeading, SwitchRow } from './Form.jsx';
 import { Icon } from './Icons.jsx';
 import './mail-icons.mjs'; // adds the envelope icons of the Mail app to the registry's icons ("UI icons" in docs/design/page-ui-icons.md)
 import { ScopeLabel } from './ScopeLabel.jsx';
-import { PageScope } from './page-scope.mjs';
 import { Part } from './PluginParts.jsx';
+import { PanelPage } from './PanelPage.jsx';
 import { useAppActions } from './AppMenu.jsx';
 import { PINNED_HINT, pinOrder, placeOf } from './all-apps-model.mjs';
 import { appRows } from './command-index.mjs';
@@ -22,7 +18,7 @@ import { duration } from './usage-time-model.mjs';
 import { STALE_HINT, STALE_MARK, isStale } from './apps-usage-model.mjs';
 
 // The page of an app ("The Settings home" and "An app's page" in docs/design/apps-and-navigation.md; `app:<registry id>`), drawn over the Settings home like the page of a plugin
-// (PluginPage.jsx, the same stack: Escape and the phone's back button close it through back.mjs): full screen on a phone, a dialog on a computer. Top to bottom:
+// (PluginPage.jsx, the same stack: Escape and the phone's back button close it through back.mjs): full screen on a phone, the panel on a computer (PanelPage.jsx). Top to bottom:
 //   header         the icon, the name, a status line (On, Pinned to the bar or the rail, Off) and the one line of the registry
 //   On             the shared switch (PUT /api/apps/<id> { on }; one choice for every linked engine); not for an app that cannot be turned off. Learn's switch is its
 //                  "English learning" part (the same choice, `learn-enabled`), so it keeps its id
@@ -82,18 +78,7 @@ export function AppPage({ id, ctx, onBack, onOpen }) {
     try { await (on ? actions.pin(row, data) : actions.unpin(row, data)); } finally { if (alive.current) setBusy(false); }
   };
   return (
-    <Dialog
-      open transitionDuration={0} onClose={onBack} className="h5-plugin-page h5-app-page" data-page={id} data-name={id} aria-labelledby={titleId}
-      fullScreen={!wide} fullWidth maxWidth="sm" slotProps={{ paper: { className: 'h5-sheet-panel', sx: { backgroundImage: 'none', ...(wide ? { height: 'min(760px, calc(100dvh - 64px))' } : {}) } } }}
-    >
-      <AppBar position="static" color="default" enableColorOnDark elevation={0} className="h5-sheet-header" sx={{ borderBottom: 1, borderColor: 'divider' }}>
-        <Toolbar disableGutters sx={{ minHeight: 56, gap: 0.5, px: 0.5 }}>
-          <IconButton className="h5-plugin-page-back" onClick={onBack} {...named(t('Back'))}><Icon name="back" size={22} /></IconButton>
-          <Typography id={titleId} className="h5-plugin-page-title" variant="h6" component="h2" noWrap sx={{ flex: '1 1 auto', minWidth: 0 }}>{entry ? t(entry.title) : ''}</Typography>
-        </Toolbar>
-      </AppBar>
-      <PageScope.Provider value="shared">
-        <Box className="h5-plugin-page-body" sx={{ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 2, p: 2 }}>
+    <PanelPage wide={wide} page={id} titleId={titleId} title={entry ? t(entry.title) : ''} onBack={onBack} bodyClass="h5-plugin-page-body">
           {!entry ? <Hint>{t('This app was not found.')}</Hint> : (
             <>
               <SettingsCard id="h5-sec-app-about" className="h5-app-about" data-app={entry.id} data-on={row && row.on ? 'true' : 'false'}>
@@ -171,9 +156,7 @@ export function AppPage({ id, ctx, onBack, onOpen }) {
               ) : null}
             </>
           )}
-        </Box>
-      </PageScope.Provider>
-    </Dialog>
+    </PanelPage>
   );
 }
 

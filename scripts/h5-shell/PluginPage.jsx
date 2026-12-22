@@ -1,22 +1,17 @@
-import AppBar from '@mui/material/AppBar';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import Dialog from '@mui/material/Dialog';
-import IconButton from '@mui/material/IconButton';
 import List from '@mui/material/List';
 import ListItem from '@mui/material/ListItem';
 import ListItemText from '@mui/material/ListItemText';
-import Toolbar from '@mui/material/Toolbar';
 import Typography from '@mui/material/Typography';
 import { Pill, named, t } from './common.jsx';
 import { Actions, Hint, SettingsCard, SubHeading } from './Form.jsx';
-import { Icon } from './Icons.jsx';
 import { ScopeLabel } from './ScopeLabel.jsx';
 import { AppsManage } from './AppsManage.jsx';
+import { PanelPage } from './PanelPage.jsx';
 import { RulesContent } from './PluginSettings.jsx';
 import { Part } from './PluginParts.jsx';
 import { AppPage } from './AppPage.jsx';
-import { PageScope } from './page-scope.mjs';
 import { isAppPage } from './plugin-pages.mjs';
 import { APPS_PAGE_ID, KIND_TEXT, RULES_PAGE_ID, deviceRows, pageSections, pageTitle } from './plugin-catalog.mjs';
 
@@ -104,18 +99,7 @@ export function PluginPage({ id, ctx, onBack, onOpen }) {
   const title = pageTitle(id, { t });
   const titleId = `h5-plugin-page-title-${id.replace(/[^a-z0-9-]/g, '-')}`;
   return (
-    <Dialog
-      open transitionDuration={0} onClose={onBack} className="h5-plugin-page" data-page={id} data-name={id} aria-labelledby={titleId}
-      fullScreen={!ctx.wide} fullWidth maxWidth="sm" slotProps={{ paper: { className: 'h5-sheet-panel', sx: { backgroundImage: 'none', ...(ctx.wide ? { height: 'min(760px, calc(100dvh - 64px))' } : {}) } } }}
-    >
-      <AppBar position="static" color="default" enableColorOnDark elevation={0} className="h5-sheet-header" sx={{ borderBottom: 1, borderColor: 'divider' }}>
-        <Toolbar disableGutters sx={{ minHeight: 56, gap: 0.5, px: 0.5 }}>
-          <IconButton className="h5-plugin-page-back" onClick={onBack} {...named(t('Back'))}><Icon name="back" size={22} /></IconButton>
-          <Typography id={titleId} className="h5-plugin-page-title" variant="h6" component="h2" noWrap translate={title.translate ? undefined : 'no'} sx={{ flex: '1 1 auto', minWidth: 0 }}>{title.text}</Typography>
-        </Toolbar>
-      </AppBar>
-      <PageScope.Provider value="shared">
-      <Box className="h5-plugin-page-body" sx={{ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 2, p: 2 }}>
+    <PanelPage wide={ctx.wide} page={id} titleId={titleId} title={title.text} translate={title.translate ? undefined : 'no'} onBack={onBack} bodyClass="h5-plugin-page-body">
         {rules ? <><ScopeLabel id="notify-rules" scope="shared" sx={{ alignSelf: 'flex-start' }} /><RulesContent onChanged={ctx.reload} /></> : null}
         {apps ? <AppsManage ctx={ctx} /> : null}
         {!rules && !apps && !entry ? <Hint>{ctx.loaded ? t('This plugin was not found on this Client.') : t('Loading…')}</Hint> : null}
@@ -137,8 +121,6 @@ export function PluginPage({ id, ctx, onBack, onOpen }) {
             ) : null}
           </>
         ) : null}
-      </Box>
-      </PageScope.Provider>
-    </Dialog>
+    </PanelPage>
   );
 }

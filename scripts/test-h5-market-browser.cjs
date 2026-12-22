@@ -597,14 +597,14 @@ const smallButtons = (page, selector) => page.evaluate(sel => [...document.query
       await context.close();
     }
 
-    // ── Computer 1440x900, mouse: a page is a dialog; an install through the confirmation ──
+    // ── Computer 1440x900, mouse: a page is the panel; an install through the confirmation ──
     {
       const { context, page, errors, calls } = await openPage(browser, { viewport: { width: 1440, height: 900 }, touch: false });
       await openMarket(page);
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'pc-1440-plugin-market.png') });
       const plugin = await openPluginPage(page, 'gitty');
       await plugin.locator('.h5-plugin-device[data-engine="3"][data-state="old"]').waitFor();
-      assert.equal(Math.round((await plugin.locator('.MuiDialog-paper').boundingBox()).width), 600, 'a dialog on a computer');
+      assert.equal(Math.round((await plugin.locator('.h5-layer').boundingBox()).width), 1440 - 72, 'the panel on a computer');
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'pc-1440-plugin-page.png') });
       await page.keyboard.press('Escape');
       await pluginPage(page, 'gitty').waitFor({ state: 'detached' });

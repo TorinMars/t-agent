@@ -1,4 +1,5 @@
 import { AppSheet } from './AppSheet.jsx';
+import { PANEL_CHART_WIDTH } from './TopLayer.jsx';
 import { UsageMemories } from './UsageMemories.jsx';
 import { isApp } from './store.mjs';
 
@@ -7,7 +8,7 @@ import { isApp } from './store.mjs';
 export function MemoriesPage({ state, ui }) {
   const open = isApp(state, 'memories');
   return (
-    <AppSheet id="memories" open={open} wide={Boolean(state.wide)} ui={ui} onClose={() => ui.actions.closeMemories()}>
+    <AppSheet id="memories" width={PANEL_CHART_WIDTH} open={open} wide={Boolean(state.wide)} ui={ui} onClose={() => ui.actions.closeMemories()}>
       <UsageMemories ui={ui} opened={open} shown />
     </AppSheet>
   );

@@ -158,7 +158,7 @@ function Prototypes({ state, ui, shown, done }) {
     <LayerSub id="h5-proto-viewer" surface="prototypes:viewer" open={open} label={t('Prototype')} onExited={() => { lastViewer.current = null; }}>{lastViewer.current}</LayerSub>
   );
   return (
-    <TopLayer id="h5-protos" surface="prototypes" open={shown} wide={!phone} full onClose={closePage} onStep={open ? backOrClose : undefined} onExited={done} title={t('Prototypes')} titleId="h5-protos-title" closeId="h5-protos-close" sub={sub}>
+    <TopLayer id="h5-protos" surface="prototypes" open={shown} wide={!phone} onClose={closePage} onStep={open ? backOrClose : undefined} onExited={done} title={t('Prototypes')} titleId="h5-protos-title" closeId="h5-protos-close" sub={sub}>
       {listPage}
     </TopLayer>
   );

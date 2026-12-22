@@ -13,7 +13,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
-const { uiWindow, isClosingWindowError } = require('./helpers/browser-app');
+const { uiWindow, isClosingWindowError, systemClipboard } = require('./helpers/browser-app');
 
 const APP = path.join(__dirname, '..', 'apps', 'browser');
 const ELECTRON = path.join(APP, 'node_modules', 'electron', 'dist', 'Electron.app', 'Contents', 'MacOS', 'Electron');
@@ -872,7 +872,8 @@ test('Extension support (item E.1): the test extension runs in the real tab and 
       await until(async () => (await send({ cmd: 'tabs-query' })).tabs.filter(tab => tab.windowId === win.id), tabs => tabs.length === 1 && tabs[0].url === `${base}/c.html`, 'its tab to be known to chrome.tabs');
     });
 
-    await t.test('the clipboard: an extension copies from its offscreen document and its page; a web page cannot write without a click', async () => {
+    const skipCopies = !systemClipboard && 'Chromium copies to the system pasteboard: set TA_TEST_SYSTEM_CLIPBOARD=1 on a computer nobody uses';
+    await t.test('the clipboard: an extension copies from its offscreen document and its page; a web page cannot write without a click', { skip: skipCopies }, async () => {
       await writeClipboard('before');
       assert.equal((await send({ cmd: 'copy', text: 'from the offscreen document' })).result, 'copied');
       assert.equal(await readClipboard(), 'from the offscreen document');
@@ -884,6 +885,9 @@ test('Extension support (item E.1): the test extension runs in the real tab and 
       const attempt = await tabContentsRun(`${base}/a.html`, "navigator.clipboard.writeText('from a web page').then(() => 'copied', e => 'denied: ' + e.name)");
       assert.match(attempt, /^denied: /, 'a web page keeps its denied permission');
       assert.equal(await readClipboard(), 'untouched');
+    });
+
+    await t.test('the profile has the preload of the extension documents', async () => {
       assert.deepEqual(await app.evaluate(({ session }) => {
         const profile = session.fromPartition('persist:tagent-browser');
         return [profile.getPreloadScripts().filter(script => !['ta-internal-pages', 'ta-swipe'].includes(script.id)).length >= 1];

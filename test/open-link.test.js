@@ -22,11 +22,13 @@ fs.mkdirSync(home);
 process.env.HOME = home; // the managed Claude home of a terminal goes under the test home, never the real one
 const { SHIM_DIR, clipboardShimEnv } = require('../lib/clipboard-shims');
 const { createOpenLinkRelayRouter, checkLink, createRateLimit } = require('../routes/open-link');
+const { shimToolFolder } = require('../test-support/shim-tools');
 
 const TOKEN = 'f'.repeat(64);
 const HOOK = { task: 12, terminal: 'term-a' };
 const fakeDir = path.join(root, 'fake');
 const recordDir = path.join(root, 'records');
+const toolDir = shimToolFolder(path.join(root, 'tools')); // never /usr/bin: the system's open is there
 fs.mkdirSync(fakeDir);
 fs.mkdirSync(recordDir);
 for (const name of ['open', 'xdg-open', 'fake-browser']) {
@@ -65,7 +67,7 @@ test.beforeEach(() => { offers.length = 0; answer = () => ({ delivered: true });
 function shimEnv(extra = {}) {
   const env = {
     HOME: root, TMPDIR: root, LANG: 'en_US.UTF-8', FAKE_RECORDS: recordDir,
-    ...clipboardShimEnv(`${fakeDir}:/usr/bin:/bin`, null, { env: {} }),
+    ...clipboardShimEnv(`${fakeDir}:${toolDir}`, null, { env: {} }),
     TA_HOOK_URL: `${base}/hooks/terminal-activity?task=${HOOK.task}&terminal=${HOOK.terminal}`,
     TA_HOOK_TOKEN: TOKEN,
     ...extra,
@@ -168,13 +170,12 @@ test('outside a T-Agent terminal (no marker, no hook variables) the shims only r
 
 test('the real command is found later in PATH, never the shim itself, and its exit code comes back', async () => {
   const twice = shimEnv();
-  twice.PATH = `${SHIM_DIR}:${SHIM_DIR}:${fakeDir}:/usr/bin:/bin`;
+  twice.PATH = `${SHIM_DIR}:${SHIM_DIR}:${fakeDir}:${toolDir}`;
   const { code } = await run('open', ['-a', 'Notes'], { ...twice, FAKE_EXIT: '3' });
   assert.equal(code, 3);
   assert.equal(record('open'), '[-a][Notes]\n');
-  if (['/usr/bin/xdg-open', '/bin/xdg-open'].some(file => fs.existsSync(file))) return; // a Linux desktop has the real one
   const none = shimEnv();
-  none.PATH = `${SHIM_DIR}:/usr/bin:/bin`;
+  none.PATH = `${SHIM_DIR}:${toolDir}`;
   const missing = await run(path.join(SHIM_DIR, 'xdg-open'), ['--version'], none);
   assert.equal(missing.code, 127);
   assert.match(missing.out, /xdg-open: command not found/);

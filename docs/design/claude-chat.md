@@ -272,7 +272,10 @@ seeds nothing into it), makes a task whose folder is new and holds `note.txt`, a
 is the managed `claude` when it is installed (`--claude-bin` names another). At the end, also after a failure or Ctrl-C, it stops the server and its
 children, removes its temporary folders and, of the Claude home, only the `projects` folder of its own task folder (Claude Code itself may keep other
 notes there, such as its prompt history). `--only <step,...>` (names or numbers), `--verbose`, `--keep` keeps the folders, `--fake` runs the steps against
-`test-support/fake-claude-person.js` (the test). The first line names the program the server started and the version it reported. Each step prints `PASS`, `FAIL <reason>` (with the session's state, its
+`test-support/fake-claude-person.js` (the test). A fake run can start nothing of Claude Code: from the moment its server
+is loaded, loading the real SDK and starting a program named `claude` throw (temporary homes alone do not keep a test from a login in the macOS
+Keychain), a stand-in program is named in place of the installed one, `HOME` is a temporary folder, and each step records which SDK served it (`sdk` in
+the JSON; `real` fails the step). The first line names the program the server started and the version it reported. Each step prints `PASS`, `FAIL <reason>` (with the session's state, its
 error code and detail, and the server's last `[claude-chat]` line) or `NOT SEEN` (it could not be observed, not proof of a fault). When Claude never
 started, the other steps print `SKIPPED` and the script ends at once. `--verbose` adds the kinds of the events of each step, without content;
 the exit code is 0 without a FAIL.

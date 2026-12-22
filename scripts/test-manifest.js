@@ -190,9 +190,9 @@ module.exports = {
     },
     {
       name: 'settings',
-      sources: [H + 'Settings*.jsx', 'services/claude-backends.js', 'routes/claude-backends.js', 'lib/claude-backends.js', H + 'screen-settings.jsx', H + 'settings-*.mjs', H + 'ScopeLabel.jsx', H + 'DeviceTarget.jsx', H + 'device-*.mjs', H + 'MainEngine.jsx', H + 'main-engine*.mjs', H + 'core-fetch.mjs', H + 'page-scope.mjs', H + 'VersionUpdates.jsx',
-        H + 'KeyboardSettings.jsx', H + 'StorageSettings.jsx', H + 'TranslateSettings.jsx', H + 'VoiceSettings.jsx', H + 'WorkdirSettings.jsx', H + 'BailianSettings.jsx', H + 'bailian-status.mjs', H + 'KeyFrom.jsx', H + 'screen-dialogs.jsx', H + 'oss-test.mjs', H + 'passkey-hint.mjs', H + 'unsaved-cards.mjs', 'routes/device-settings.js', 'routes/settings-sync.js', 'services/settings-sync*.js'],
-      tests: ['scripts/test-h5-settings*-browser.cjs', 'scripts/test-h5-device-settings-browser.cjs'],
+      sources: [H + 'Settings*.jsx', 'services/claude-backends.js', 'routes/claude-backends.js', 'lib/claude-backends.js', H + 'screen-settings.jsx', H + 'settings-*.mjs', H + 'ScopeLabel.jsx', H + 'DeviceTarget.jsx', H + 'device-*.mjs', H + 'MainEngine.jsx', H + 'main-engine*.mjs', H + 'core-fetch.mjs', H + 'page-scope.mjs', H + 'VersionUpdates.jsx', H + 'AgentChanges.jsx',
+        H + 'KeyboardSettings.jsx', H + 'StorageSettings.jsx', H + 'TranslateSettings.jsx', H + 'VoiceSettings.jsx', H + 'WorkdirSettings.jsx', H + 'BailianSettings.jsx', H + 'bailian-status.mjs', H + 'KeyFrom.jsx', H + 'screen-dialogs.jsx', H + 'oss-test.mjs', H + 'passkey-hint.mjs', H + 'unsaved-cards.mjs', 'routes/device-settings.js', 'routes/settings-sync.js', 'services/settings-sync*.js', 'lib/settings-registry.js', 'services/agent-settings.js', 'routes/tcli-settings.js', 'lib/internal-request.js'],
+      tests: ['scripts/test-h5-settings*-browser.cjs', 'scripts/test-h5-device-settings-browser.cjs', 'scripts/test-h5-agent-settings-browser.cjs'],
     },
     {
       name: 'engines-and-updates',

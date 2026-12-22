@@ -50,6 +50,7 @@ export const PART_INFO = {
   remote: { title: 'Let other clients connect to this one', keywords: ['pairing', 'token', 'remote access', 'revoke'] },
   'attention-guide': { title: 'Setup guide', keywords: ['guide', 'first run', 'T-Attention'] },
   reminders: { title: 'Reminders on this device', keywords: ['sound', 'notification', 'alert', 'bell'] },
+  'agent-history': { title: 'Changes by agent sessions', keywords: ['tcli', 'undo', 'history'] },
   listeners: { title: 'Claude listener', keywords: ['hooks', 'Claude hooks', 'plugin', 'T-Attention', 'listeners'] },
   'plugin-market': { title: 'Plugin market', hint: 'Plugins are installed on every device. Open one to see its settings and its state on each device.', keywords: ['market', 'install', 'plugin', 'installed', 'remove', 'marketplace', 'VS Code'] },
   'apps-manage': { title: 'Manage apps', hint: 'Apps you turn off keep their data, and agent sessions can still use them with tcli. The same choice applies on every linked device.', keywords: ['apps', 'turn off', 'turn on', 'hide', 'pin', 'Mind maps', 'Prototypes', 'Learn', 'Mail'] },

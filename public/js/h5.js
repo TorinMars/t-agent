@@ -3805,6 +3805,9 @@
     }
     publishActivity();
   }
+  // The requests that wait for the person, of one snapshot: the browser's and the ones about settings and operations of T-Agent (`setting_requests`,
+  // "tcli settings" in docs/design/agent-settings.md). One list: the same cards, notices and counts draw both.
+  const requestsIn = snap => [...(Array.isArray(snap && snap.browser_requests) ? snap.browser_requests : []), ...(Array.isArray(snap && snap.setting_requests) ? snap.setting_requests : [])];
   // -> [activity, subagents, waiting_kind, browser_requests, restart_marks, naming_requests]. `?kinds=1` answers { activity, waiting_kind, browser_requests?, restart_marks?, naming_requests? }; an older Engine answers
   // the bare activity (task ids are numbers, so it has no "activity" key) and no kinds. The browser requests are left out when the list is empty.
   async function readActivity(from) {
@@ -3813,7 +3816,7 @@
       api('GET', `${from.activityBase}/terminal-subagents`).catch(() => ({})), // an Engine older than this feature: no sub-agent information
     ]);
     const withKinds = Boolean(answer && answer.activity && typeof answer.activity === 'object');
-    return [withKinds ? answer.activity : answer, subagents, withKinds ? answer.waiting_kind : null, withKinds && Array.isArray(answer.browser_requests) ? answer.browser_requests : [], withKinds ? answer.restart_marks : null, withKinds ? answer.naming_requests : null];
+    return [withKinds ? answer.activity : answer, subagents, withKinds ? answer.waiting_kind : null, withKinds ? requestsIn(answer) : [], withKinds ? answer.restart_marks : null, withKinds ? answer.naming_requests : null];
   }
   // A failed feed may mean that the service went away: the list is read at once (at most every few seconds), which says so.
   function checkSource(from) {
@@ -3875,7 +3878,10 @@
       const listed = new Set(from.tasks.map(item => String(item.id)));
       for (const request of Array.isArray(snap.browser_requests) ? snap.browser_requests : []) {
         if (!request || !listed.has(String(request.task_id))) continue;
-        requests.push({ ...request, source: from.key, engine_name: from.name || from.label, answer_base: from.key === 'local' ? '/api/browser-approvals' : `${from.activityBase}/browser-approvals` });
+        requests.push({ ...request, source: from.key, engine_name: from.name || from.label, answer_base: request.kind === 'setting'
+          // Only the engine's own page answers a request about its settings: a linked one's is shown without buttons.
+          ? (from.key === 'local' ? '/api/agent-changes/requests' : null)
+          : from.key === 'local' ? '/api/browser-approvals' : `${from.activityBase}/browser-approvals` });
       }
     }
     requests.sort((a, b) => (Number(a.created_at) || 0) - (Number(b.created_at) || 0));
@@ -3964,7 +3970,7 @@
     const object = value => (value && typeof value === 'object' ? value : {});
     const next = {
       activity: object(snap && snap.activity), subagents: object(snap && snap.subagents), waiting_kind: object(snap && snap.waiting_kind),
-      browser_requests: Array.isArray(snap && snap.browser_requests) ? snap.browser_requests : [],
+      browser_requests: requestsIn(snap),
       restart_marks: object(snap && snap.restart_marks), // { task: { terminal: outcome } }: the sessions that carry "Interrupted by a restart"
       naming_requests: object(snap && snap.naming_requests), // { task: { terminal: { session_id, at } } }: the sessions that ask for a name after /clear (syncNaming)
     };

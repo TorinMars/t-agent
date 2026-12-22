@@ -14,7 +14,7 @@ export const TOOLBAR_HEIGHT = 40;
 export const BOOKMARKS_HEIGHT = 32;
 export const BANNER_HEIGHT = 48; // main/overlay.js
 
-const EVENTS = ['created', 'closed', 'activated', 'title', 'url', 'loading', 'favicon', 'moved', 'agent'];
+const EVENTS = ['created', 'closed', 'activated', 'title', 'url', 'loading', 'favicon', 'moved', 'flags', 'agent'];
 
 export function App({ api }) {
   const [state, dispatch] = useReducer((current, action) => reduce(current, action.name, action.payload), EMPTY);
@@ -69,7 +69,8 @@ export function App({ api }) {
 
   return (
     <Box sx={{ userSelect: 'none', cursor: 'default', color: 'text.primary', typography: 'body2', fontSize: 13 }}>
-      <GlobalStyles styles={{ 'html, body': { margin: 0, overflow: 'hidden', background: '#121212' }, 'input': { userSelect: 'text' } }} />
+      {/* Only the root hides its overflow: a body that did too would cut off the suggestion list, which hangs below the toolbar over the hidden page. */}
+      <GlobalStyles styles={{ html: { overflow: 'hidden' }, 'html, body': { margin: 0, background: '#121212' }, 'input': { userSelect: 'text' } }} />
       <TabStrip api={api} state={state} height={STRIP_HEIGHT} windowButtons={windowButtons} />
       <Toolbar api={api} state={state} tab={tab} zoom={zoom} zoomShown={zoomIsShown(zoom)} height={TOOLBAR_HEIGHT} panelOpen={Boolean(gate?.panelOpen)} onPanel={api.gate ? () => panel(!gate?.panelOpen) : null} />
       {bookmarksBar && <BookmarksBar api={api} activeId={state.activeId} height={BOOKMARKS_HEIGHT} />}

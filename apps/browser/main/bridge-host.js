@@ -280,7 +280,21 @@ function createBridgeHost({ electron, browser, userData, headless = false, env =
     return pairingWindow;
   }
 
-  return { enabled, start, stop, bookmarksChanged: () => { if (sync) sync.changed(); }, state: publicState, openPairing, menuHandlers: { openPairing: () => { openPairing(); } }, tabHost, CHANNELS };
+  // Whether an agent session holds a tab (its input is kept off the page, or its own input is arriving): the menus of tab-menus.js and context-menu.js ask.
+  const holds = (tabId, contents) => Boolean(commands?.control.covered(tabId)) || Boolean(contents && marks.busy(contents));
+
+  // Whether an agent session has the tab of this web contents now: choices that only the person may make are refused from it (toolbar-host.js, data-host.js).
+  const holdsContents = contents => {
+    for (const shell of browser.allShells()) {
+      const tab = shell.tabs.tabOf(contents);
+      if (!tab) continue;
+      return holds(tab.id, contents) || shell.tabs.list().tabs.some(item => item.id === tab.id && item.agent === true);
+    }
+    return false;
+  };
+  const isAgentDownload = (item, contents) => Boolean(contents && holdsContents(contents)) || Boolean(commands && commands.downloadClaimed(item, contents));
+
+  return { holds, holdsContents, isAgentDownload, enabled, start, stop, bookmarksChanged: () => { if (sync) sync.changed(); }, state: publicState, openPairing, menuHandlers: { openPairing: () => { openPairing(); } }, tabHost, CHANNELS };
 }
 
 module.exports = { createTabHost, createBridgeHost, CHANNELS, SCRIPT_WORLD, INDICATOR_LINGER_MS };

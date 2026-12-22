@@ -89,7 +89,7 @@ test('item 1.5: the logic of the downloads, history and bookmarks pages (interna
   assert.deepEqual(m.statusOf(entry('completed', { receivedBytes: 1000 })), { kind: 'completed', size: '1 KB' });
   assert.deepEqual(m.statusOf(entry('completed', { missing: true })), { kind: 'missing' });
   assert.deepEqual(['cancelled', 'interrupted'].map(state => m.statusOf(entry(state)).kind), ['cancelled', 'interrupted']);
-  assert.deepEqual(['progressing', 'paused', 'completed', 'cancelled', 'interrupted'].map(state => m.actionsOf(entry(state))), [['pause', 'cancel'], ['resume', 'cancel'], ['show', 'remove'], ['retry', 'remove'], ['retry', 'remove']]);
+  assert.deepEqual(['progressing', 'paused', 'completed', 'cancelled', 'interrupted'].map(state => m.actionsOf(entry(state))), [['pause', 'cancel'], ['resume', 'cancel'], ['open', 'show', 'remove'], ['retry', 'remove'], ['retry', 'remove']]);
   assert.deepEqual(m.actionsOf(entry('completed', { missing: true })), ['retry', 'remove']);
   assert.deepEqual(m.filterDownloads([entry('completed'), entry('completed', { filename: 'b.zip', url: 'https://y.test/' })], 'zip').map(item => item.filename), ['b.zip']);
   assert.equal(m.filterDownloads([entry('completed')], ' ').length, 1);
@@ -114,4 +114,16 @@ test('item 1.5: the logic of the downloads, history and bookmarks pages (interna
   assert.equal(m.findNode(tree, 'nope'), null);
   assert.deepEqual(m.pathTo(tree, 'x'), ['Bookmarks bar', 'Work', 'Deep']);
   assert.equal(m.pathTo(tree, 'nope'), null);
+});
+
+test('sound and the bookmarks bar width (model.mjs)', async () => {
+  const { soundState, fittingCount, reduce, EMPTY } = await import('../apps/browser/ui/model.mjs');
+  assert.equal(soundState(tab(1)), null);
+  assert.equal(soundState(tab(1, { audible: true })), 'audible');
+  assert.equal(soundState(tab(1, { audible: true, muted: true })), 'muted');
+  assert.equal(fittingCount([100, 100, 100], 400, 4), Infinity);
+  assert.equal(fittingCount([100, 100, 100], 210, 4), 2);
+  assert.equal(fittingCount([100], 50, 4), 0);
+  const state = reduce(EMPTY, 'list', { tabs: [tab(1)], activeId: 1 });
+  assert.equal(reduce(state, 'flags', { id: 1, pinned: true, muted: false, audible: true }).tabs[1].pinned, true);
 });

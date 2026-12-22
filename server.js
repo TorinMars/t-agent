@@ -977,6 +977,8 @@ server.listen(config.port, config.host, () => {
   if (config.settingsSyncEnabled) require('./services/settings-sync').getSettingsSync().start();
   // The daily refresh of the rule sets that were imported from an address (services/android-skip-rules.js).
   require('./services/android-skip-rules').getAndroidSkipRules().start();
+  // T-Agent's own Claude Code, where installed, follows the pinned version (lib/claude-managed-update.js): a few seconds from now, in the background.
+  if (process.env.NODE_ENV !== 'test' && !process.env.NODE_TEST_CONTEXT) require('./lib/claude-managed-update').shared().start();
   // The update of the VPN profile every few hours (services/vpn.js).
   require('./services/vpn').getVpn().start();
   // The twin of the phone's VPN core (services/vpn-core.js): removes a twin left by an earlier run; it starts when a phone's VPN polls.

@@ -48,7 +48,7 @@ Save is the push of `tcli proto` and restore: `PUT /api/prototypes/:id` with eve
 
 ## Built: the code editor (P2)
 
-`PrototypeCode.jsx` (same chunk). The edit bar has Visual and Code (a toggle on the wide layout, tabs under the bar on a phone); both work on the same draft, history and save. Code shows the source of the shown screen (HTML) or the shared css (CSS), the file's size of its limit, and "Reload the preview and run its scripts".
+`PrototypeCode.jsx` (same chunk). The edit bar has Visual and Code (a toggle on the wide layout, tabs under the bar on a phone; on a computer Design and Code, [the layers panel](#the-layers-panel)); both work on the same draft, history and save. Code shows the source of the shown screen (HTML) or the shared css (CSS), the file's size of its limit, and "Reload the preview and run its scripts".
 
 - **A textarea, not an editor library.** The repository bundles no editor (Monaco went with the old PC page in 2.88.0). The field is a plain `<textarea>` with highlight.js colours drawn behind it (up to 80,000 characters; longer files are plain), on a computer and on a touch screen alike: it works with a phone's keyboard, selection and IME, and adds no dependency. 16px text in touch input mode, so iOS does not zoom. Line ends of the source (`\r\n`) are kept.
 - **Layout.** Wide: the editor left, the screen right, a separator between them that is dragged or moved with Left and Right (25 to 75%, kept while the viewer is open). Phone: the editor full width; "Preview" shows the screen in its place, "Show the code" goes back.
@@ -60,7 +60,7 @@ Save is the push of `tcli proto` and restore: `PUT /api/prototypes/:id` with eve
 
 ## Built: the design canvas (P3)
 
-`PrototypeDesign.jsx` (same chunk). The edit bar has a third mode, Design; all three work on the same draft, history and save.
+`PrototypeDesign.jsx` (same chunk). The edit bar has a third mode, Design; all three work on the same draft, history and save. On the wide layout with a mouse there is no Visual: Design does both, and the library is in the left panel ([the layers panel](#the-layers-panel)). A phone and a touch screen keep Visual, Design and Code.
 
 - **Component library** (`lib/prototype-kit.js`): app bar, three buttons, floating button, text field, card, list, list item, chip, switch, checkbox, tabs, bottom navigation, image placeholder, heading, body text, divider and dialog, each a small HTML snippet with `md-` classes. The CSS kit of these classes is added to the end of the shared css when the first component is placed, and only if its mark (`/* t-agent md kit v1 */`) is not there. The colours are custom properties (`--md-primary` and friends). The kit and the sample texts are content of the prototype, not text of the page.
 - **Placing.** On a computer a tile is dragged onto the screen, or clicked and then the screen is clicked. On a phone the library is a `BottomSheet`: a tap picks, a tap on the screen places (a drag there would be the sheet's). From the keyboard, Enter on a tile puts it after the selected element, else at the end. The library is the right panel on the wide layout, with the element actions above it.
@@ -168,7 +168,45 @@ Copy and paste work for one element too. They are left to the browser in a field
 
 `tagent-proto-edit-select` and `-render` carry `eids` (the whole list); `tagent-proto-edit-selected` carries `shift` for Shift+click and `echo` when it answers the page. New: `tagent-proto-edit-marquee { rect, end }` (page), `tagent-proto-canvas-picked { items, end }` (its answer) and `tagent-proto-canvas-marquee { phase, rect, items, shift }` (a marquee in the screen). `-box` carries `items` for every selected element: `[eid, x, y, w, h, ex, ey, inline, left, top]`. Lists are cut at 200 and only numbers of the page's own source are used.
 
-**Not built:** resize handles for several, align and distribute, grouping, a layers tree, pasting text or images from outside as elements.
+**Not built:** resize handles for several, pasting text or images from outside as elements.
+
+## The layers panel
+
+`PrototypeLayers.jsx` (the panel) and the pure `prototype-layers.mjs` (the tree, the drawn rows, the drop rule). For the wide layout with a mouse only; a narrower window and a touch screen are unchanged.
+
+- **One design mode.** There the edit bar's toggle is Design | Code, and editing opens in Design: select, type with a second click or a double click, drag to move, place components. The right panel is the style panel of Visual (element actions and fields). A window that becomes a computer's while in Visual goes to Design.
+- **The panel** is 280px, between the navigation and the stage, in Design (not in Code), with the tabs Layers and Components (the library's tiles and the Free position switch, as before). A button of the edit bar hides and shows it. Neither that, the tab nor the closed rows are stored.
+- **The tree** is read from the page's draft source of the shown screen with `parseSource`, never from what the screen reports. The root row is the screen (the body). A row has its indent, a chevron when it has element children, an icon of its kind (container, text, image, button or link, field, other) and its name: `data-name`, else its own text (shortened to 32 characters), else `tag#id`, `tag.class` or the tag. Closed rows are kept by a path (the id, else the tag and which of its equals among the siblings it is), since element numbers change with every edit. Rows are 32px and only those in sight (and the current one) are drawn, so 2,000 elements stay smooth.
+- **Selection both ways.** It is the selection of the screen ([several elements](#several-elements)): the handles follow. A click selects, Cmd/Ctrl+click adds or takes out a row, Shift+click takes the sibling rows from the last clicked one. Selecting on the screen opens the ancestors and scrolls the row into view. Pointing at a row outlines the element on the screen.
+- **Row actions**, each one undo step, in a context menu (right click, or the row's More button) and by key while the tree has the focus. On a row of the selection they are about the whole selection; the lock and eye buttons of a row are about that row.
+
+| Action | Key | What it writes |
+|---|---|---|
+| Rename (also double click) | F2, Enter | `data-name`, plain text of at most 80 characters, escaped; empty removes it |
+| Hide, Show (also the eye at the row's end) | Cmd/Ctrl+Shift+H | the `hidden` attribute; a hidden row is dimmed |
+| Lock, Unlock (also the padlock) | Cmd/Ctrl+Shift+L | the `data-locked` attribute |
+| Duplicate, Delete | Cmd/Ctrl+D, Delete | the existing operations; Undo brings a deleted one back |
+| Group | Cmd/Ctrl+G | wraps the selected siblings in `<div data-name="Group">` at the place of the first |
+| Add auto layout | Shift+A | the same with `style="display: flex; flex-direction: column; gap: 8px"` and the name Stack |
+| Ungroup | Cmd/Ctrl+Shift+G | a container without text of its own is replaced by its children |
+
+The three group keys also work with the focus on the canvas or in the screen, never in a field, the code editor or while typing in an element. The screen row has no actions.
+
+- **Drag rows** to reorder and to move into another box: before, after (a line) or inside (the row is framed); the rows of a selection go together in source order. Inside only for a box of the [drop rule](#built-the-design-canvas-p3). Nothing goes into itself or what it holds, into a void element, or into a locked one. Escape gives the drag up.
+- **Keyboard.** `role="tree"` with `treeitem`, `aria-level`, `aria-expanded`, `aria-selected` and `aria-activedescendant`. Up and Down select, Right opens or goes to the first child, Left closes or goes to the parent, Home and End.
+
+**The marks.** `data-name`, `data-locked` and `hidden` are ordinary attributes in the source, so versions, `tcli proto pull` and agents keep them (`tcli proto help author`).
+- `hidden`: every screen's document has the base rule `[hidden] { display: none !important; }` in a cascade layer declared first, in view and edit mode, so a hidden element is hidden whatever the prototype's css says, its `!important` rules included (an inline `!important` still wins). A hidden element has no selection box.
+- `data-locked`: in edit mode (every device) a locked element and what it holds cannot be selected, typed in, moved, marqueed or dropped into by acting on the screen; a click there selects the nearest element that is not inside a locked one, or nothing. Select all leaves them out. The tree still selects and changes them, and what is selected there can be resized and keyed like any other. View mode ignores the mark. A phone has no tree, so it unlocks in Code.
+
+**Source operations** (`lib/prototype-edit.js`): `setMark` (only these three attributes), `wrapElements` (siblings only; nothing in a paragraph, no table or option parts) and `unwrapElement`. Like the others they change only their own bytes: a wrap of neighbours keeps what lies between them and adds only the two tags (with line breaks when the first is on its own line); an element whose end tag is left out gets it where it would otherwise take in what follows. The draft's `applyLayer` makes one step of each.
+
+| From | Message | Meaning |
+|---|---|---|
+| page | `tagent-proto-edit-hover { eid }` | outline that element with a dashed line (0: none) |
+| screen | `tagent-proto-edit-key { key }` | also `group`, `stack`, `ungroup`, in Design |
+
+Not built: reusable components, screens in the panel (the chips stay), stored panel state, anything on a phone.
 
 ## The properties panel
 

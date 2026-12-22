@@ -394,7 +394,7 @@ const ctrlWheel = async (page, x, y, delta) => { await page.mouse.move(x, y); aw
 
       // A drop of the Design mode at 50% lands where the pointer is.
       await page.locator('.h5-proto-board-frame[data-screen="orders"] .h5-proto-board-hit').click();
-      await page.locator('#h5-proto-mode-design').click();
+      await page.locator('#h5-proto-tab-components').click();
       await page.keyboard.press('Shift+2');
       await settled(page);
       await page.locator('#h5-proto-zoom-level').click();

@@ -439,7 +439,7 @@ const SCREEN = `<title>Layout</title>
     await styled('f1', { left: '20px', width: '100px' });
 
     // Dragged with the Free position switch on, it lines up with its sibling; let go, it stays there.
-    await page.locator('#h5-proto-mode-design').click();
+    await page.locator('#h5-proto-tab-components').click();
     await page.locator('#h5-proto-free').check();
     await settled(page);
     await pick('f1');

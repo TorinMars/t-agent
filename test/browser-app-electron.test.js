@@ -96,7 +96,7 @@ test('T-Agent Browser skeleton: tabs, navigation, window.open policy, process mo
     });
 
     await t.test('the UI window exposes only its own groups of window.tagentBrowser, with no Node', async () => {
-      assert.deepEqual((await ui.evaluate(() => Object.keys(window.tagentBrowser))).sort(), ['bookmarks', 'chrome', 'data', 'downloads', 'extensions', 'gate', 'history', 'importChrome', 'page', 'tabs']);
+      assert.deepEqual((await ui.evaluate(() => Object.keys(window.tagentBrowser))).sort(), ['bookmarks', 'chrome', 'data', 'downloads', 'extensions', 'gate', 'history', 'importChrome', 'menus', 'page', 'tabs']);
       assert.deepEqual(await ui.evaluate(() => Object.keys(window.tagentBrowser.extensions).sort()),
         ['actionClick', 'actions', 'checkUpdates', 'installFile', 'loadUnpacked', 'on', 'openManager', 'openStore', 'remove', 'reviewUpdate', 'setEnabled', 'setSupport', 'state', 'storeInstall', 'storePage']);
       assert.deepEqual(await ui.evaluate(() => Object.keys(window.tagentBrowser.page).sort()), ['find', 'on', 'resetZoom', 'stopFind', 'zoom']);
@@ -674,8 +674,8 @@ test('Extension support (item E.1): off by default, and it loads nothing while o
     // Nothing of the library is loaded: no module, no preload script of the session, no toolbar button.
     const loaded = await app.evaluate(({ session }) => ({
       modules: Object.keys(process.mainModule.constructor._cache).filter(file => file.includes('electron-chrome-extensions')).length,
-      // the browser's own pages (item 1.5) register their preload; the extension library registers none
-      preloads: session.fromPartition('persist:tagent-browser').getPreloadScripts().filter(script => script.id !== 'ta-internal-pages').length,
+      // the browser's own pages (item 1.5) and the swipe gesture register their preload; the extension library registers none
+      preloads: session.fromPartition('persist:tagent-browser').getPreloadScripts().filter(script => !['ta-internal-pages', 'ta-swipe'].includes(script.id)).length,
     }));
     assert.deepEqual(loaded, { modules: 0, preloads: 0 });
     assert.deepEqual(await ui.evaluate(() => window.tagentBrowser.extensions.actions()), []);
@@ -873,7 +873,7 @@ test('Extension support (item E.1): the test extension runs in the real tab and 
       assert.equal(await readClipboard(), 'untouched');
       assert.deepEqual(await app.evaluate(({ session }) => {
         const profile = session.fromPartition('persist:tagent-browser');
-        return [profile.getPreloadScripts().length >= 2];
+        return [profile.getPreloadScripts().filter(script => !['ta-internal-pages', 'ta-swipe'].includes(script.id)).length >= 1];
       }), [true]);
     });
 

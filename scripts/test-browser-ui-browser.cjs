@@ -48,6 +48,9 @@ function fakeBrowser({ bookmarks, lang, windowButtons = false }) {
     chrome: {
       state: () => Promise.resolve({ bookmarksBar: false, windowButtons }),
       setOverlay: rec('setOverlay', true),
+      // The search engine's suggestions, the native menus and the download button.
+      suggestEngine: rec('suggestEngine', []), addressMenu: rec('addressMenu', true), historyMenu: rec('historyMenu', 0),
+      downloads: () => Promise.resolve({ visible: false, active: 0, percent: null, unseen: false }), downloadsMenu: rec('downloadsMenu', true), siteSettings: rec('siteSettings', false),
       // Item 1.5: the address suggestions; the fake answers only for text that contains "sugg".
       suggest: rec('suggest', text => (/sugg/i.test(text) ? [{ kind: 'bookmark', url: 'https://bm.test/one', title: 'Bookmarked one' }, { kind: 'history', url: 'https://hist.test/two', title: '' }] : [])),
     },
@@ -59,10 +62,16 @@ function fakeBrowser({ bookmarks, lang, windowButtons = false }) {
       storePage: () => Promise.resolve(storePage), storeInstall: rec('storeInstall', { ok: true }),
     },
   };
+  // The native menus and the sound icon: recorded only.
+  api.menus = {
+    setMuted: rec('setMuted', true), tab: rec('tabMenu', true), tabList: rec('tabList', true),
+    bookmarkFolder: rec('bookmarkFolder', true), bookmarkOverflow: rec('bookmarkOverflow', true), bookmarkItem: rec('bookmarkItem', true),
+  };
   // Item 1.5: the bookmarks group. `bookmarks` fills the bar; the star keeps a set of bookmarked addresses.
   const marked = new Set();
   const bar = bookmarks ? [{ id: 'b1', kind: 'bookmark', title: 'Docs', url: 'https://docs.test/' }, { id: 'f1', kind: 'folder', title: 'Work' }, { id: 'b2', kind: 'bookmark', title: 'Mail', url: 'https://mail.test/' }] : [];
   api.bookmarks = {
+    restore: rec('restore', 1),
     bar: () => Promise.resolve(bar),
     state: url => { calls.push(['state', url]); return Promise.resolve({ bookmarked: marked.has(url), id: marked.has(url) ? 'x' : null }); },
     toggle: (url, title) => {
@@ -338,9 +347,21 @@ const clear = page => page.evaluate(() => { window.__calls.length = 0; });
       await second.page.click('#bookmarks .bookmark >> nth=2');
       assert.deepEqual((await called(second.page, 'navigate'))[0], ['navigate', 1, 'https://mail.test/']);
       await second.page.click('#bookmarks .bookmark.folder');
-      assert.deepEqual((await called(second.page, 'create')).pop(), ['create', 'tagent-browser://bookmarks/?folder=f1']);
+      let menu = (await called(second.page, 'bookmarkFolder')).pop();
+      assert.equal(menu[1], 'f1');
+      assert.ok(Number.isInteger(menu[2].x) && Number.isInteger(menu[2].y), 'the point under the button');
       await second.page.click('#otherBookmarks');
-      assert.deepEqual((await called(second.page, 'create')).pop(), ['create', 'tagent-browser://bookmarks/?folder=other']);
+      menu = (await called(second.page, 'bookmarkFolder')).pop();
+      assert.equal(menu[1], 'other');
+      // A right click asks for the item's menu (or the bar's), a right click on a tab for the tab's.
+      await second.page.click('#bookmarks .bookmark >> nth=0', { button: 'right' });
+      assert.equal((await called(second.page, 'bookmarkItem')).pop()[1], 'b1');
+      await second.page.click('.tab[data-tab-id="2"]', { button: 'right' });
+      assert.deepEqual((await called(second.page, 'tabMenu')).pop(), ['tabMenu', 2]);
+      // A menu's Delete: the bar offers Undo, which restores.
+      await emit(second.page, 'page', 'bookmarkDeleted', { ids: ['b1'], title: 'Docs' });
+      await second.page.click('#undoDelete');
+      assert.deepEqual((await called(second.page, 'restore')).pop(), ['restore', ['b1']]);
       await second.page.click('#bookmarks .bookmark >> nth=0', { button: 'middle' });
       assert.deepEqual((await called(second.page, 'create')).pop(), ['create', 'https://docs.test/']);
       assert.deepEqual(second.errors, []);

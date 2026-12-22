@@ -17,6 +17,7 @@ import local.tagent.android.core.MihomoApi
 import local.tagent.android.core.Notices
 import local.tagent.android.core.PowerCounts
 import local.tagent.android.core.SelfRoute
+import local.tagent.android.core.Subscriptions
 import local.tagent.android.core.StateNotices
 import local.tagent.android.core.VpnApps
 import local.tagent.android.core.VpnConfig
@@ -261,6 +262,7 @@ class MihomoVpnService : VpnService() {
         ProfilePickupRunner.finishStart(pickup)
         if (epoch != mine) return
         val profile = store.profile ?: return fail(getString(R.string.vpn_error_no_profile))
+        val switched = followSubscription(store)
 
         val builder = Builder()
             .setSession("T-Agent VPN")
@@ -358,6 +360,8 @@ class MihomoVpnService : VpnService() {
             Thread.sleep(250)
         }
         if (epoch != mine) return
+        if (switched) restorePicks(store)
+        store.coreSubscription = store.profileSubscription
         // The engine's choice pinned, or the pins of an earlier run dropped when this phone tests by itself.
         EngineNodesRunner.afterStart(this, engine)
         EngineFilesRunner.syncSoon(this)
@@ -464,6 +468,25 @@ class MihomoVpnService : VpnService() {
         }
     }
 
+    /**
+     * Before the core takes the profile: when it is of another subscription than the one the core last ran, the old one's provider files go and what is known of
+     * its nodes is dropped. The caller then sets the choices ([restorePicks]) and notes the subscription.
+     */
+    private fun followSubscription(store: VpnStore): Boolean {
+        if (store.profileSubscription == store.coreSubscription) return false
+        store.home.listFiles()?.filterNot { Subscriptions.keptInHome(it.name) }?.forEach { it.deleteRecursively() }
+        EngineNodesRunner.subscriptionChanged()
+        return true
+    }
+
+    /** The choices the person had in this subscription's select groups, set in the running core. */
+    private fun restorePicks(store: VpnStore) {
+        val groups = groups() ?: return
+        for ((group, proxy) in Subscriptions.picksAfterSwitch(store.subscriptionPicks[store.profileSubscription] ?: emptyMap(), groups)) {
+            VpnController.call("PUT", MihomoApi.selectPath(group), MihomoApi.selectBody(proxy))
+        }
+    }
+
     /** Null when the new profile is in the running core (or was there already); otherwise why a reload was not made. */
     private fun reloadNow(store: VpnStore): String? {
         val device = tun
@@ -479,13 +502,20 @@ class MihomoVpnService : VpnService() {
         )
         val text = try { VpnConfig.build(profile, options(false)) } catch (e: VpnConfigException) { return "the profile cannot be used" }
         val plan = VpnReload.plan(running, text)
+        val switching = store.profileSubscription != store.coreSubscription
         when (plan.kind) {
-            VpnReload.Kind.NOTHING -> return null
+            VpnReload.Kind.NOTHING -> {
+                store.coreSubscription = store.profileSubscription
+                return null
+            }
             VpnReload.Kind.RESTART -> return if (plan.changed == null) "the running config cannot be compared" else "these parts changed: " + plan.other.sorted().joinToString(", ")
             VpnReload.Kind.RELOAD -> Unit
         }
         val payload = VpnConfig.build(profile, options(true))
         val before = groups()
+        // Another subscription: the old one's choices are kept for when it comes back.
+        if (switching && before != null) store.subscriptionPicks = store.subscriptionPicks + (store.coreSubscription to Subscriptions.picksOf(before))
+        followSubscription(store)
         val answer = VpnController.call("PUT", MihomoApi.reloadPath(), MihomoApi.reloadBody(payload), timeoutMs = RELOAD_TIMEOUT_MS) ?: return "the core did not answer"
         if (answer.status !in 200..299) return "the core refused it (status ${answer.status})"
         // The core runs the new config: the file says so, and the providers it reads from the mirror are the new ones.
@@ -500,7 +530,10 @@ class MihomoVpnService : VpnService() {
         var kept = 0
         // The engine went quiet and the groups are the profile's again: a choice the cache kept for them while they were select groups is dropped.
         if (after != null && VpnRuntime.engineReverted && !VpnRuntime.engineTests) for (name in EngineNodes.unpins(after)) VpnController.call("DELETE", MihomoApi.selectPath(name))
-        if (before != null && after != null) {
+        if (switching) {
+            restorePicks(store)
+            store.coreSubscription = store.profileSubscription
+        } else if (before != null && after != null) {
             for ((group, proxy) in VpnReload.selectionsToKeep(before, after)) {
                 val put = VpnController.call("PUT", MihomoApi.selectPath(group), MihomoApi.selectBody(proxy))
                 if (put != null && put.status in 200..299) kept++

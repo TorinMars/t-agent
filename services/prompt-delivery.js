@@ -74,6 +74,8 @@ function createPromptDelivery({ sessions, now = () => Date.now(), pollMs = POLL_
     function locate(attempt) {
       const info = api.inspect(taskId, terminalId);
       if (!mayOpen && (info.state === 'gone' || info.state === 'stopped')) return { state: 'failed', reason: 'not_open' };
+      // A Claude chat that was deleted: the message fails, and no terminal takes its place.
+      if (info.closed) return { state: 'failed', reason: 'not_found' };
       if (info.state === 'gone') {
         const conversation = order.agent_session && order.agent_session.id;
         if (!conversation) return { state: 'failed', reason: 'not_found' };

@@ -13,6 +13,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
+const { uiWindow, isClosingWindowError } = require('./helpers/browser-app');
 
 const APP = path.join(__dirname, '..', 'apps', 'browser');
 const ELECTRON = path.join(APP, 'node_modules', 'electron', 'dist', 'Electron.app', 'Contents', 'MacOS', 'Electron');
@@ -74,7 +75,7 @@ test('T-Agent Browser skeleton: tabs, navigation, window.open policy, process mo
       env: { ...process.env, TAGENT_BROWSER_USER_DATA: userData, TAGENT_BROWSER_HEADLESS: '1', TAGENT_BROWSER_START_URL: `${base}/a.html` },
       timeout: 60000,
     });
-    const ui = await app.firstWindow();
+    const ui = await uiWindow(app);
     const list = () => ui.evaluate(() => window.tagentBrowser.tabs.list());
     const titles = async () => (await list()).tabs.map(tab => tab.title);
     // Runs in the main process: the web contents of the tabs (not the UI window's own page), found by their URL.
@@ -96,7 +97,7 @@ test('T-Agent Browser skeleton: tabs, navigation, window.open policy, process mo
     });
 
     await t.test('the UI window exposes only its own groups of window.tagentBrowser, with no Node', async () => {
-      assert.deepEqual((await ui.evaluate(() => Object.keys(window.tagentBrowser))).sort(), ['bookmarks', 'chrome', 'data', 'downloads', 'extensions', 'gate', 'history', 'importChrome', 'page', 'tabs']);
+      assert.deepEqual((await ui.evaluate(() => Object.keys(window.tagentBrowser))).sort(), ['bookmarks', 'chrome', 'data', 'downloads', 'extensions', 'gate', 'history', 'importChrome', 'menus', 'page', 'tabs']);
       assert.deepEqual(await ui.evaluate(() => Object.keys(window.tagentBrowser.extensions).sort()),
         ['actionClick', 'actions', 'checkUpdates', 'installFile', 'loadUnpacked', 'on', 'openManager', 'openStore', 'remove', 'reviewUpdate', 'setEnabled', 'setSupport', 'state', 'storeInstall', 'storePage']);
       assert.deepEqual(await ui.evaluate(() => Object.keys(window.tagentBrowser.page).sort()), ['find', 'on', 'resetZoom', 'stopFind', 'zoom']);
@@ -213,10 +214,16 @@ test('T-Agent Browser skeleton: tabs, navigation, window.open policy, process mo
     });
 
     await t.test('permission requests of a page are denied', async () => {
-      const answer = await inContents(`${base}/a.html`, `new Promise(resolve => navigator.geolocation.getCurrentPosition(
+      // The question is a native dialog (site-host.js): answered with Block here.
+      await app.evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 0, checkboxChecked: false }); });
+      // A page behind the others is asked when it is shown, so it is asked from a new tab in front (with an address no other tab has).
+      const address = `${base}/a.html?asks`;
+      await ui.evaluate(url => window.tagentBrowser.tabs.create(url), address);
+      await until(list, s => s.tabs.some(tab => tab.url === address && tab.title === 'Page A' && !tab.loading), 'the page that asks');
+      const answer = await inContents(address, `new Promise(resolve => navigator.geolocation.getCurrentPosition(
         () => resolve('granted'), error => resolve('denied:' + error.code)))`);
       assert.equal(answer, 'denied:1');
-      assert.equal(await inContents(`${base}/a.html`, 'Notification.requestPermission()'), 'denied');
+      assert.equal(await inContents(address, 'Notification.requestPermission()'), 'denied');
     });
 
     await t.test('the profile is kept in the folder of the app', async () => {
@@ -259,7 +266,7 @@ test('T-Agent Browser tabs and windows: reorder, a tab to a new window and betwe
       env: { ...process.env, TAGENT_BROWSER_USER_DATA: userData, TAGENT_BROWSER_HEADLESS: '1', TAGENT_BROWSER_START_URL: startUrl || '' },
       timeout: 60000,
     });
-    await app.firstWindow();
+    await uiWindow(app);
     return app;
   };
   // The UI windows are found in the main process (they are the pages of ui/dist/index.html); a call runs in the page of one of them.
@@ -269,7 +276,9 @@ test('T-Agent Browser tabs and windows: reorder, a tab to a new window and betwe
   const windows = async () => {
     const out = [];
     for (const ui of await uiIds()) {
-      const state = await call(ui, 'window.tagentBrowser.tabs.list()');
+      // A window on its way out is not one of the windows any more (it may go between the listing and the question: a close of the person's
+      // own finishes a moment after the call). Any other error is a real one.
+      const state = await call(ui, 'window.tagentBrowser.tabs.list()').catch(error => { if (!isClosingWindowError(error)) throw error; });
       if (state) out.push({ ui, ...state });
     }
     return out.sort((a, b) => a.windowId - b.windowId);
@@ -382,7 +391,9 @@ test('T-Agent Browser tabs and windows: reorder, a tab to a new window and betwe
     const expectedUrls = w.tabs.map(tab => tab.url);
     const expectedTitles = w.tabs.map(tab => tab.title);
     const expectedActive = w.tabs.findIndex(tab => tab.id === w.activeId);
-    await until(async () => readSession(), session => session && session.windows.length === 1 && session.windows[0].tabs.map(tab => tab.url).join() === expectedUrls.join()
+    // The titles too: the file is written a moment after a change, and one write may have the new address while a title is still on its way.
+    const expectedSaved = JSON.stringify(expectedUrls.map((url, i) => ({ url, title: expectedTitles[i] })));
+    await until(async () => readSession(), session => session && session.windows.length === 1 && JSON.stringify(session.windows[0].tabs.map(({ url, title }) => ({ url, title }))) === expectedSaved
       && session.windows[0].activeIndex === expectedActive, 'the session file to hold the state');
 
     await t.test('the session file: version 1, windows, tabs with address and title, the active place, a position, mode 0600, no temporary file', async () => {
@@ -470,7 +481,7 @@ test('T-Agent Browser menu: top-level menus, zoom remembered per site across a r
   let app;
   try {
     app = await launch(`${base}/f.html`);
-    let ui = await app.firstWindow();
+    let ui = await uiWindow(app);
     await until(() => ui.evaluate(() => window.tagentBrowser.tabs.list()), s => s.tabs.length === 1 && s.tabs[0].title === 'Find page', 'the page to load');
 
     await t.test('the application menu has the expected top-level menus and key items', async () => {
@@ -599,7 +610,7 @@ test('T-Agent Browser menu: top-level menus, zoom remembered per site across a r
 
     await t.test('after a restart with the same profile, the site opens at the remembered level, and Actual Size forgets it', async () => {
       app = await launch(`${base}/f.html`);
-      ui = await app.firstWindow();
+      ui = await uiWindow(app);
       assert.equal(await until(() => zoomFactor(app), f => f === 1.25, 'the remembered zoom level'), 1.25);
       await click(app, 'actualSize');
       assert.equal(await zoomFactor(app), 1);
@@ -666,7 +677,7 @@ test('Extension support (item E.1): off by default, and it loads nothing while o
       env: { ...process.env, TAGENT_BROWSER_USER_DATA: userData, TAGENT_BROWSER_HEADLESS: '1', TAGENT_BROWSER_START_URL: `${base}/a.html`, TAGENT_BROWSER_EXTENSION_PICK: source },
       timeout: 60000,
     });
-    const ui = await app.firstWindow();
+    const ui = await uiWindow(app);
     await until(() => ui.evaluate(() => window.tagentBrowser.tabs.list()), s => s.tabs.length === 1 && s.tabs[0].title === 'Page A', 'the first page');
     const state = await ui.evaluate(() => window.tagentBrowser.extensions.state());
     assert.deepEqual({ supportEnabled: state.supportEnabled, settingEnabled: state.settingEnabled, count: state.extensions.length }, { supportEnabled: false, settingEnabled: false, count: 0 });
@@ -674,8 +685,8 @@ test('Extension support (item E.1): off by default, and it loads nothing while o
     // Nothing of the library is loaded: no module, no preload script of the session, no toolbar button.
     const loaded = await app.evaluate(({ session }) => ({
       modules: Object.keys(process.mainModule.constructor._cache).filter(file => file.includes('electron-chrome-extensions')).length,
-      // the browser's own pages (item 1.5) register their preload; the extension library registers none
-      preloads: session.fromPartition('persist:tagent-browser').getPreloadScripts().filter(script => script.id !== 'ta-internal-pages').length,
+      // the browser's own pages (item 1.5) and the swipe gesture register their preload; the extension library registers none
+      preloads: session.fromPartition('persist:tagent-browser').getPreloadScripts().filter(script => !['ta-internal-pages', 'ta-swipe'].includes(script.id)).length,
     }));
     assert.deepEqual(loaded, { modules: 0, preloads: 0 });
     assert.deepEqual(await ui.evaluate(() => window.tagentBrowser.extensions.actions()), []);
@@ -729,7 +740,7 @@ test('Extension support (item E.1): the test extension runs in the real tab and 
   const count = kind => reports.filter(report => report.kind === kind).length;
   try {
     app = await launch(source);
-    let ui = await app.firstWindow();
+    let ui = await uiWindow(app);
     const list = () => ui.evaluate(() => window.tagentBrowser.tabs.list());
     const ext = () => ui.evaluate(() => window.tagentBrowser.extensions.state());
     // The UI windows (our own pages) and their BrowserWindow ids; chrome.windows ids are these.
@@ -868,12 +879,14 @@ test('Extension support (item E.1): the test extension runs in the real tab and 
       assert.equal(await popupContents("window.copyHere('from the extension page')"), 'copied');
       assert.equal(await readClipboard(), 'from the extension page');
       await writeClipboard('untouched');
+      // Without a click Chromium asks to read the clipboard, which the person is asked about: answered with Block.
+      await app.evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 0, checkboxChecked: false }); });
       const attempt = await tabContentsRun(`${base}/a.html`, "navigator.clipboard.writeText('from a web page').then(() => 'copied', e => 'denied: ' + e.name)");
       assert.match(attempt, /^denied: /, 'a web page keeps its denied permission');
       assert.equal(await readClipboard(), 'untouched');
       assert.deepEqual(await app.evaluate(({ session }) => {
         const profile = session.fromPartition('persist:tagent-browser');
-        return [profile.getPreloadScripts().length >= 2];
+        return [profile.getPreloadScripts().filter(script => !['ta-internal-pages', 'ta-swipe'].includes(script.id)).length >= 1];
       }), [true]);
     });
 
@@ -912,7 +925,7 @@ test('Extension support (item E.1): the test extension runs in the real tab and 
 
     await t.test('after a restart the enabled extension loads again by itself, and the restored tabs (also the ones not loaded yet) are known to chrome.tabs', async () => {
       app = await launch('');
-      ui = await app.firstWindow();
+      ui = await uiWindow(app);
       await until(() => count('worker-started'), n => n > workersBefore, 'the service worker to start again');
       const state = await ext();
       assert.deepEqual([state.extensions.length, state.extensions[0].loaded, state.extensions[0].enabled], [1, true, true]);
@@ -989,7 +1002,7 @@ test('Bookmarks, history and downloads (item 1.5): the star, the pages of the br
     app = await launch();
     // The downloads go to a scratch folder instead of the person's Downloads.
     await app.evaluate(({ app: electronApp }, dir) => electronApp.setPath('downloads', dir), downloadsDir);
-    const ui = await app.firstWindow();
+    const ui = await uiWindow(app);
     const list = () => ui.evaluate(() => window.tagentBrowser.tabs.list());
     await until(list, s => s.tabs.length === 1 && s.tabs[0].title === `Data page /one`, 'the first page');
     const contentsOf = prefix => app.evaluate(({ webContents }, wanted) => { const found = webContents.getAllWebContents().find(c => c.getURL().startsWith(wanted)); return found ? found.id : null; }, prefix);
@@ -1025,7 +1038,7 @@ test('Bookmarks, history and downloads (item 1.5): the star, the pages of the br
       assert.ok(opened);
       const state = await until(list, s => s.tabs.length === 2 && s.tabs[1].url === 'tagent-browser://history/' && s.tabs[1].title === 'History', 'the History page');
       const keys = await inContents('tagent-browser://history/', 'Object.keys(window.tagentBrowser).sort().join(",")');
-      assert.equal(keys, 'bookmarks,data,downloads,history,importChrome,settings');
+      assert.equal(keys, 'bookmarks,clearData,data,downloads,history,importChrome,settings');
       assert.equal(await inContents('tagent-browser://history/', '[typeof require, typeof process, typeof ipcRenderer].join(",")'), 'undefined,undefined,undefined');
       await until(() => inContents('tagent-browser://history/', 'document.querySelectorAll(".visit").length'), n => n >= 2, 'the visits drawn');
       // A web page has no bridge, and a link or script on it cannot open an internal page.
@@ -1111,10 +1124,10 @@ test('Bookmarks, history and downloads (item 1.5): the star, the pages of the br
     });
 
     await t.test('history, bookmarks and the downloads list come back after a restart; the bar stays', async () => {
-      await app.evaluate(({ app: electronApp }) => electronApp.quit());
-      await app.context().close().catch(() => {});
+      // close() quits the app and waits for its process to end: a second launch while it still runs would give way to it.
+      await app.close();
       app = await launch();
-      const ui2 = await app.firstWindow();
+      const ui2 = await uiWindow(app);
       const read = code => ui2.evaluate(code);
       await until(() => ui2.evaluate(() => window.tagentBrowser.tabs.list()), s => s.tabs.length >= 1, 'the session');
       assert.equal((await read(() => window.tagentBrowser.bookmarks.bar())).length, 1);

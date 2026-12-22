@@ -24,7 +24,8 @@
 // shared list than the default (the setting's `subscription`). There is ONE core process at a time. While the proxy is on with a subscription other than the default, the
 // core runs that profile for the proxy alone (its own folder `home-proxy`) and the phone's twin duties (node tests, the files the phone mirrors, the pushes) are paused:
 // the phone then tests by itself, as when the switch is off. Otherwise (the proxy off or on with the default) it runs the default profile as before. The proxy and the
-// phone's profile are never mixed in one process.
+// phone's profile are never mixed in one process. "The phone's profile" is the subscription the person's phones use (`phoneSubscription`, "Several
+// subscriptions" in docs/design/android-vpn.md): when it changes, what this process knows of the old one (node states, choices, the files) is dropped.
 //
 // The push (`decidePush`, `decideNodePush`, "Node tests" in docs/design/vpn-engine-core.md): a test round never wakes the phone by itself. Urgent, at once (one push per
 // PUSH_DEBOUNCE_MS at most): the node sent before in a group is dead now, or a node the phones said they use (`vpn-in-use`) became dead. Everything else (an unused
@@ -35,7 +36,7 @@ const crypto = require('node:crypto');
 const http = require('node:http');
 const net = require('node:net');
 const { twinConfig, readProfile, testedGroups } = require('./vpn-core-config');
-const { listFiles, fileOf } = require('./vpn-core-files');
+const { listFiles, fileOf, GEO_FILES } = require('./vpn-core-files');
 const { memoryProxySetting, createProxySetting, DEFAULT_PORT: PROXY_DEFAULT_PORT, MODES, DEFAULT_SUBSCRIPTION, validSubscription } = require('./vpn-core-proxy-setting');
 
 const LIMITS = Object.freeze({
@@ -317,6 +318,7 @@ function createVpnCore({
   dir,
   binary,
   profile,
+  phoneSubscription = () => DEFAULT_SUBSCRIPTION, // the id of the subscription the person's phones use: `profile` is its copy
   subscription = () => null, // (id) -> { id, name, copy: { text, sha256, content_key } | null, failed, proxies, groups } | null: an added subscription of the shared list (services/vpn.js subscriptionState)
   ensureProfile = () => {}, // (id): fetches an added subscription that was never tried (the timer takes over the retries)
   owner,
@@ -346,7 +348,7 @@ function createVpnCore({
 } = {}) {
   const home = path.join(dir, FILES.home);
   const proxyHome = path.join(dir, FILES.proxyHome);
-  const homeFor = id => (id === DEFAULT_SUBSCRIPTION ? home : proxyHome);
+  const homeFor = id => (id === phoneId() ? home : proxyHome);
   const configIn = folder => path.join(folder, FILES.config);
   const configPath = configIn(home);
   const pidPath = path.join(dir, FILES.pid);
@@ -404,23 +406,60 @@ function createVpnCore({
   const enabledNow = () => { try { return Boolean(enabled()); } catch { return false; } };
   const profileNow = () => { try { return profile() || null; } catch { return null; } };
   const subscriptionNow = id => { try { return subscription(id) || null; } catch { return null; } };
+  const phoneId = () => { try { return phoneSubscription() || DEFAULT_SUBSCRIPTION; } catch { return DEFAULT_SUBSCRIPTION; } };
+  // What is known of nodes and groups belongs to one subscription: dropped when the phones' subscription changes, so a choice or a dead node of one list is
+  // never told for another one with the same names.
+  let knownFor = null;
+  function followPhone() {
+    const id = phoneId();
+    if (knownFor !== null && knownFor !== id) {
+      // A core of the old or the new subscription in the wrong folder or with the old nodes stops now; the next tick starts the right one.
+      if (state.run && (state.run.profileId === knownFor || state.run.profileId === id)) { stopTwin('profile'); state.restartAt = 0; }
+      state.current = {}; state.alive = {}; state.groups = [];
+      state.nodes.clear(); state.history.clear(); state.lookGroups.clear(); state.fasterAt.clear(); state.inUse.clear();
+      state.stability = { stable: 0, flapping: 0 };
+      state.nodeTargets = []; state.nodeLookAt = null; state.nodesAt = null; state.testedAt = null;
+      state.sent = null; state.phoneFailLog = []; state.filesSig = null;
+      if (state.pushTimer) { clearTimeout(state.pushTimer); state.pushTimer = null; }
+    }
+    knownFor = id;
+    return id;
+  }
+  // Which subscription the files in the phone's folder are of (absent: the default).
+  const homeMarker = path.join(home, 'subscription');
+  const homeSubscription = () => { try { return fs.readFileSync(homeMarker, 'utf8').trim() || DEFAULT_SUBSCRIPTION; } catch { return DEFAULT_SUBSCRIPTION; } };
+  // Before a core of another subscription uses the phone's folder: its provider files and cache go (the geo databases stay), so a provider of the same
+  // path in the new profile never reads the old one's nodes.
+  function prepareHome(id) {
+    if (homeSubscription() === id) return;
+    let names = [];
+    try { names = fs.readdirSync(home); } catch { names = []; }
+    for (const name of names) if (!GEO_FILES.includes(name)) fs.rmSync(path.join(home, name), { recursive: true, force: true });
+    fs.mkdirSync(home, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(homeMarker, `${id}\n`, { mode: 0o600 });
+  }
   // What this engine's proxy wants of the shared list now, and what the one core runs for it: { id (the profile the core runs), copy, proxy (the proxy port is wanted),
   // twin (the phone's duties are on), chosen: { id, name, exists, copy, failed, proxies, groups } | null (null while the proxy is off) }.
   function plan() {
     const setting = proxySetting.read();
     const wantId = setting.subscription || DEFAULT_SUBSCRIPTION;
-    const defaultCopy = profileNow();
-    const phone = Boolean(servesNow() && enabledNow() && binary.supported && defaultCopy && defaultCopy.text);
-    const found = wantId === DEFAULT_SUBSCRIPTION ? null : subscriptionNow(wantId);
-    const chosen = wantId === DEFAULT_SUBSCRIPTION
-      ? { id: wantId, name: 'Default', exists: true, copy: defaultCopy, failed: false, proxies: 0, groups: 0 } // the counts of the default are read for the status only
-      : (found ? { ...found, exists: true } : { id: wantId, name: null, exists: false, copy: null, failed: false, proxies: 0, groups: 0 });
+    const mine = phoneId();
+    const phoneCopy = profileNow();
+    const phone = Boolean(servesNow() && enabledNow() && binary.supported && phoneCopy && phoneCopy.text);
+    let chosen;
+    if (wantId === mine) {
+      chosen = { id: wantId, name: wantId === DEFAULT_SUBSCRIPTION ? 'Default' : null, exists: true, copy: phoneCopy, failed: false, proxies: 0, groups: 0 };
+      if (wantId !== DEFAULT_SUBSCRIPTION) { const found = subscriptionNow(wantId); if (found) chosen = { ...found, exists: true }; }
+    } else {
+      const found = subscriptionNow(wantId);
+      chosen = found ? { ...found, exists: true } : { id: wantId, name: wantId === DEFAULT_SUBSCRIPTION ? 'Default' : null, exists: wantId === DEFAULT_SUBSCRIPTION, copy: null, failed: false, proxies: 0, groups: 0 };
+    }
     const chosenCopy = setting.enabled && binary.supported && chosen.copy && chosen.copy.text ? chosen.copy : null;
-    if (chosenCopy) return { id: wantId, copy: chosenCopy, proxy: true, twin: wantId === DEFAULT_SUBSCRIPTION && phone, chosen, enabled: true };
-    return { id: DEFAULT_SUBSCRIPTION, copy: defaultCopy, proxy: false, twin: phone, chosen, enabled: setting.enabled };
+    if (chosenCopy) return { id: wantId, copy: chosenCopy, proxy: true, twin: wantId === mine && phone, chosen, enabled: true };
+    return { id: mine, copy: phoneCopy, proxy: false, twin: phone, chosen, enabled: setting.enabled };
   }
   // Whether the core runs another profile than the phone's for the proxy alone (the phone's twin duties are paused).
-  const separate = () => { const p = plan(); return p.proxy && p.id !== DEFAULT_SUBSCRIPTION; };
+  const separate = () => { const p = plan(); return p.proxy && p.id !== phoneId(); };
   const ownerNow = () => { try { return owner(); } catch { return null; } };
   // The mode of the engine proxy; a mode this engine cannot run counts as 'process'.
   const modeNow = () => {
@@ -514,6 +553,7 @@ function createVpnCore({
       return;
     }
     fs.mkdirSync(runHome, { recursive: true, mode: 0o700 });
+    if (runHome === home) prepareHome(wanted.id);
     fs.writeFileSync(runConfig, '', { mode: 0o600 });
     fs.chmodSync(runConfig, 0o600);
     fs.writeFileSync(runConfig, text, { mode: 0o600 });
@@ -818,6 +858,7 @@ function createVpnCore({
 
   // POST /api/android-app/vpn-in-use: one phone's list (replaces its earlier list). Returns false for a list that is not valid.
   function setInUse(key, names) {
+    followPhone();
     if (!Array.isArray(names) || names.length > LIMITS.inUseMaxNames) return false;
     if (!names.every(name => typeof name === 'string' && name.length > 0 && name.length <= LIMITS.inUseMaxChars)) return false;
     const before = inUseNames() || [];
@@ -842,6 +883,7 @@ function createVpnCore({
   // started again; at most one forced round per LIMITS.forceGapMs (inside it the latest result is answered at once, `fresh: false`). Resolves the route's answer of
   // `nodes()` with `fresh: true` when the round ended, `{ running: true }` when it did not within LIMITS.testNowWaitMs (the result goes out by the usual push rules).
   async function testNow() {
+    followPhone();
     const t = now();
     const run = state.run;
     if (!run || !run.ready || (state.forcedLog.length && t - state.forcedLog[state.forcedLog.length - 1] < LIMITS.forceGapMs)) {
@@ -868,6 +910,7 @@ function createVpnCore({
   // as one failed test (two in a row make it dead, and the usual push follows); a good answer means the problem is the phone's network, which is only counted.
   // Resolves { known, alive }: `known` false for a node the engine does not test (or no running twin).
   async function nodeFailed(name) {
+    followPhone();
     const run = state.run;
     const target = typeof name === 'string' ? state.nodeTargets.find(node => node.name === name) : null;
     if (!run || !run.ready || !target) { note('node-failed', { node: String(name).slice(0, 200), retest: 'error', ms: 0 }); return { known: false, alive: null }; }
@@ -923,7 +966,8 @@ function createVpnCore({
 
   // The provider files and geo databases in the twin's folder (services/vpn-core-files.js), for the routes vpn-files and vpn-file.
   function files() {
-    if (!testing()) return []; // the switch off: the phone downloads everything itself
+    followPhone();
+    if (!testing() || homeSubscription() !== phoneId()) return []; // the switch off, or the folder still holds another subscription's files: the phone downloads everything itself
     const copy = profileNow();
     if (!copy || !copy.text) return [];
     let doc;
@@ -944,6 +988,7 @@ function createVpnCore({
   }
 
   async function step() {
+    followPhone();
     const wanted = plan();
     const copy = wanted.copy;
     const twinOn = wanted.twin;
@@ -1042,7 +1087,7 @@ function createVpnCore({
       else if (state.proxyError) { view = 'failed'; error = state.proxyError.code; }
       else view = 'starting';
     }
-    return { state: view, error, port: run && run.proxyPort ? run.proxyPort : setting.port, enabled: setting.enabled, available, profile, chosen, separate: wanted.proxy && wanted.id !== DEFAULT_SUBSCRIPTION, subscriptionId: setting.subscription || DEFAULT_SUBSCRIPTION };
+    return { state: view, error, port: run && run.proxyPort ? run.proxyPort : setting.port, enabled: setting.enabled, available, profile, chosen, separate: wanted.proxy && wanted.id !== phoneId(), subscriptionId: setting.subscription || DEFAULT_SUBSCRIPTION };
   }
 
   // Looks at the state and, when it changed, records its time and tells lib/engine-proxy.js: the variables and the routers are on exactly while `ready`.
@@ -1197,6 +1242,7 @@ function createVpnCore({
   // GET /api/android-app/vpn-nodes: { enabled, testing, groups, at, tested_ago_s, nodes: { name: { alive, delay } }, nodes_at }. `at`: when the choice in `groups` was
   // made (ISO), null before the first; `nodes_at`: when the last node tests finished (ISO), null before the first.
   function nodes() {
+    followPhone();
     return {
       enabled: enabledNow(),
       testing: testing(),
@@ -1210,6 +1256,7 @@ function createVpnCore({
 
   // The part of a poll's answer for a phone whose VPN is on: whether the engine tests, and how long ago it last did (the app's staleness rule).
   function pollInfo() {
+    followPhone();
     return { testing: testing(), ...freshness() };
   }
 
@@ -1284,7 +1331,8 @@ function sharedVpnCore() {
         }),
       };
     })()),
-    profile: () => vpn().cachedProfile(vpn().owner()),
+    profile: () => vpn().cachedProfile(vpn().owner(), vpn().appId(vpn().owner())),
+    phoneSubscription: () => vpn().appId(vpn().owner()),
     subscription: id => vpn().subscriptionState(vpn().owner(), id),
     ensureProfile: id => vpn().ensureProfile(vpn().owner(), id),
     owner: () => vpn().owner(),

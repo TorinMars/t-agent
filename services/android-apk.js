@@ -110,8 +110,8 @@ function get(urlValue, onBody, { headers = {}, statuses = [200] } = {}, redirect
 }
 
 // The release's description of its app: { version, version_code, built_at, size, sha256 }, checked.
-function fetchMeta(repository, version) {
-  return get(assetUrl(repository, version, `t-agent-${version}.json`), res => new Promise((resolve, reject) => {
+function fetchMeta(open, version) {
+  return open(`t-agent-${version}.json`, res => new Promise((resolve, reject) => {
     const chunks = [];
     let length = 0;
     res.on('data', chunk => {
@@ -170,13 +170,13 @@ function validatorOf(headers) {
 // One request for the APK into the part: from byte `have` on (Range, with If-Range when the validator is known) or the whole file. Resolves
 // 'done' when the part holds `meta.size` bytes, 'restart' when the answer does not continue the part (416, a range that starts elsewhere).
 // A broken-off answer rejects and leaves what was written for the next attempt.
-function fetchApkPart({ url, dir, meta, have, record, onProgress }) {
+function fetchApkPart({ getApk, dir, meta, have, record, onProgress }) {
   const headers = {};
   if (have > 0) {
     headers.Range = `bytes=${have}-`;
     if (record.validator) headers['If-Range'] = record.validator;
   }
-  return get(url, res => new Promise((resolve, reject) => {
+  return getApk(res => new Promise((resolve, reject) => {
     if (res.statusCode === 416) { res.resume(); resolve('restart'); return; }
     let start = 0;
     if (res.statusCode === 206) {
@@ -232,10 +232,10 @@ function fetchApkPart({ url, dir, meta, have, record, onProgress }) {
 // One request for the bytes [start, end) of the release file: a 206 with exactly that Content-Range of a file of `meta.size` bytes. A server that
 // answers anything else (a 200 that ignores Range, a file that changed under If-Range, another range or total) refuses the delta. `onChunk(chunk)`
 // receives the body (and may return a promise); the body must be exactly end - start bytes, else the fetch broke off (ANDROID_APP_FETCH_FAILED).
-function fetchRange({ url, meta, record, start, end, onChunk }) {
+function fetchRange({ getApk, meta, record, start, end, onChunk }) {
   const headers = { Range: `bytes=${start}-${end - 1}` };
   if (record.validator) headers['If-Range'] = record.validator;
-  return get(url, async res => {
+  return getApk(async res => {
     const range = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(String(res.headers['content-range'] || ''));
     if (res.statusCode !== 206 || !range || Number(range[1]) !== start || Number(range[2]) !== end - 1 || Number(range[3]) !== meta.size) {
       res.resume();
@@ -269,10 +269,10 @@ async function rangeBuffer(args) {
 // writes the part from byte `have` on, in file order: the reused spans copied from `base`, the rest fetched by Range. Resolves 'done' when the part
 // holds the whole file (the caller checks its hash), 'refused' when the delta cannot be used (the part, a valid prefix, stays for the whole download).
 // A fetch that breaks off rejects and keeps the part. `onProgress(received, total, size)` counts the bytes fetched of those to fetch.
-async function fetchDelta({ url, dir, meta, have, record, base, onProgress }) {
+async function fetchDelta({ getApk, dir, meta, have, record, base, onProgress }) {
   let plan;
   try {
-    plan = await apkDelta.planRemote({ size: meta.size, oldFile: base, range: (start, end) => rangeBuffer({ url, meta, record, start, end }) });
+    plan = await apkDelta.planRemote({ size: meta.size, oldFile: base, range: (start, end) => rangeBuffer({ getApk, meta, record, start, end }) });
   } catch (error) {
     // A failure of the fetch itself (a break, a timeout, an HTTP error) is tried again later; anything else (the older app cannot be read, a layout
     // the delta does not take) means the whole file.
@@ -294,7 +294,7 @@ async function fetchDelta({ url, dir, meta, have, record, base, onProgress }) {
       const start = Math.max(segment.start, have);
       if (segment.from === undefined) {
         try {
-          await fetchRange({ url, meta, record, start, end: segment.end, onChunk: async chunk => {
+          await fetchRange({ getApk, meta, record, start, end: segment.end, onChunk: async chunk => {
             await write(chunk);
             received += chunk.length;
             onProgress(received, total, meta.size);
@@ -338,16 +338,18 @@ function fileSha256(file) {
 // `base`: an older APK this engine holds (the one it offers now); with it the unchanged large entries are copied from it and only the rest is
 // fetched (a delta); a delta that is refused continues as a whole download, and one that fails its check is fetched again whole, once.
 // `onProgress(received, total, size)` follows the bytes fetched of those to fetch (`size`: the whole APK).
-async function fetchRelease({ repository, version, dir, base = null, onProgress = () => {} }) {
+// `open(name, onBody, { headers, statuses })`: the GET of one asset of the version (default: GitHub's download address).
+async function fetchRelease({ repository, version, dir, base = null, onProgress = () => {}, open = null }) {
   if (!REPOSITORY.test(String(repository || ''))) throw new Error('ANDROID_APP_FETCH_REPOSITORY');
-  const meta = await fetchMeta(repository, version);
+  const asset = open || ((name, onBody, options) => get(assetUrl(repository, version, name), onBody, options));
+  const meta = await fetchMeta(asset, version);
   fs.mkdirSync(dir, { recursive: true });
   const part = path.join(dir, PART);
-  const url = assetUrl(repository, version, `t-agent-${version}.apk`);
+  const getApk = (onBody, options) => asset(`t-agent-${version}.apk`, onBody, options);
   try {
     let { have, record } = preparePart(dir, version, meta);
     if (base && record.mode !== 'full' && have < meta.size) {
-      const outcome = await fetchDelta({ url, dir, meta, have, record, base, onProgress });
+      const outcome = await fetchDelta({ getApk, dir, meta, have, record, base, onProgress });
       try { have = fs.statSync(part).size; } catch { have = 0; }
       if (outcome === 'done') {
         if (have === meta.size && await fileSha256(part) === meta.sha256) return finishRelease(dir, version, meta);
@@ -360,7 +362,7 @@ async function fetchRelease({ repository, version, dir, base = null, onProgress 
     }
     onProgress(have, meta.size, meta.size);
     for (let round = 0; have < meta.size; round += 1) {
-      if (await fetchApkPart({ url, dir, meta, have, record, onProgress }) === 'done') break;
+      if (await fetchApkPart({ getApk, dir, meta, have, record, onProgress }) === 'done') break;
       // The answer did not continue the part: once more from nothing.
       if (round > 0) throw new Error('ANDROID_APP_FETCH_RANGE');
       dropPart(dir);
@@ -390,6 +392,20 @@ const laterTimer = (fn, ms) => {
   if (timer.unref) timer.unref();
   return () => clearTimeout(timer);
 };
+
+// The `open` of fetchRelease through services/release-asset.js (own release store, main engine, GitHub), with the error codes of `get`.
+function assetOpener(assets, repository, version) {
+  return async (name, onBody, { headers = {}, statuses = [200] } = {}) => {
+    let res;
+    try { res = await assets.open({ repository, version, name, headers }); }
+    catch (error) { throw new Error(error && error.message === 'REMOTE_TIMEOUT' ? 'ANDROID_APP_FETCH_TIMEOUT' : 'ANDROID_APP_FETCH_FAILED'); }
+    if (!statuses.includes(res.statusCode)) {
+      res.resume();
+      throw new Error(res.statusCode === 404 ? 'ANDROID_APP_NOT_RELEASED' : `ANDROID_APP_FETCH_HTTP_${res.statusCode}`);
+    }
+    return onBody(res);
+  };
+}
 
 // `dir`: the build folder. `cacheDir`: where fetched apps are kept (null: never fetch). `version()`: this engine's version. `fetch`: the downloader
 // (a test passes its own). `now()`: the clock of the retry wait. `later(fn, ms)`: runs the automatic retry, answers a cancel function.
@@ -500,6 +516,7 @@ function defaultAndroidApk() {
   return createAndroidApk({
     cacheDir,
     repository: config.updateRepository,
+    fetch: args => fetchRelease({ ...args, open: assetOpener(require('./release-asset').sharedReleaseAssets(), args.repository, args.version) }),
     version: () => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'VERSION.json'), 'utf8')).app_version,
     ready: appVersion => require('./engine-events').emit('app-update', { data: { version: appVersion } }),
   });
@@ -511,6 +528,6 @@ const sharedAndroidApk = () => (shared ||= defaultAndroidApk());
 const setSharedAndroidApk = value => { shared = value; };
 
 module.exports = {
-  createAndroidApk, sharedAndroidApk, setSharedAndroidApk, fetchRelease, compareVersions, assetUrl, releaseUrl, checkedUrl, get,
+  createAndroidApk, sharedAndroidApk, setSharedAndroidApk, fetchRelease, assetOpener, compareVersions, assetUrl, releaseUrl, checkedUrl, get,
   APK, META, PART, PART_INFO, DEFAULT_DIR, RETRY_MS, AUTO_RETRIES, ASSET_HOSTS,
 };

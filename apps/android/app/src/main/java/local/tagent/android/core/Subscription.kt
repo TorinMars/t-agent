@@ -4,8 +4,8 @@ import java.net.URI
 
 /**
  * The VPN subscription as the app edits it ("The subscription in the app" in docs/design/android-vpn.md): the engine keeps it, shared by every linked engine; the
- * app reads it whole and saves it through `/api/android-app/vpn-config` (routes/vpn.js createVpnAppConfigRouter). The address carries the provider's key: it is
- * shown masked unless the person reveals it, and never logged or put in a notification.
+ * app reads it whole and saves it through `/api/android-app/vpn-config` (routes/vpn.js createVpnAppConfigRouter). The address carries the provider's key: the list
+ * shows the engine's hint of it, the edit form masks it until the person reveals it, and it is never logged or put in a notification.
  */
 object Subscription {
     /** The same limit as the engine's check (services/vpn.js `checkUrl`). */
@@ -16,8 +16,6 @@ object Subscription {
 
     /** The interval of a person who never chose one (services/vpn.js `DEFAULT_HOURS`); the engine's answer always carries the interval in effect. */
     const val DEFAULT_HOURS = 1
-
-    private const val BULLETS = "••••••••"
 
     fun configUrl(base: String): String = base.trimEnd('/') + "/api/android-app/vpn-config"
     fun tokenUrl(base: String): String = configUrl(base) + "/token"
@@ -51,23 +49,6 @@ object Subscription {
     }
 
     /**
-     * The address as the screen shows it until the person reveals it: the scheme and the host (with the port), then bullets and the last 4 characters, like the
-     * engine's hint. Never the path, the query or a user name. "" for no address.
-     */
-    fun mask(url: String): String {
-        if (url.isEmpty()) return ""
-        val tail = if (url.length > 12) url.takeLast(4) else ""
-        val head = try {
-            val uri = URI(url)
-            val host = uri.host
-            if (uri.scheme == null || host.isNullOrEmpty()) null else uri.scheme + "://" + host + (if (uri.port >= 0) ":" + uri.port else "") + "/"
-        } catch (e: Exception) {
-            null
-        }
-        return (head ?: "") + BULLETS + tail
-    }
-
-    /**
      * One change of the profile's content that the engine kept (services/vpn.js `summarizeChange`, "What changed" in docs/design/android-vpn.md): [sections] are
      * the changed ones (`proxies`, `proxy-groups`, `rules`, `proxy-providers`, `rule-providers`) and, when the proxies changed, only counts of them: never a name,
      * a server or a key.
@@ -95,6 +76,8 @@ object Subscription {
         val tokenCreatedMs: Long?,
         /** The changes of the content of the engine's copy, oldest first (empty with an older engine, which does not keep them). */
         val changes: List<Change> = emptyList(),
+        /** The engine's list of subscriptions, null with an engine that keeps one ([Subscriptions]). */
+        val list: Subscriptions.ListPart? = null,
     )
 
     private fun number(value: Any?): Long? = (value as? Double)?.takeIf { !it.isNaN() && it >= 0 }?.toLong()
@@ -135,9 +118,12 @@ object Subscription {
             error = (profile["error"] as? String)?.take(300),
             tokenMade = token["has_token"] == true,
             tokenCreatedMs = number(token["created_at"]),
-            changes = (profile["changes"] as? List<*>)?.mapNotNull { parseChange(it) }?.takeLast(MAX_CHANGES) ?: emptyList(),
+            changes = parseChanges(profile["changes"]),
+            list = Subscriptions.parseList(map),
         )
     }
+
+    fun parseChanges(value: Any?): List<Change> = (value as? List<*>)?.mapNotNull { parseChange(it) }?.takeLast(MAX_CHANGES) ?: emptyList()
 
     /** The body of a save: the address (when given; "" removes the subscription) and the interval (when given). */
     fun saveBody(url: String?, hours: Int?): String {

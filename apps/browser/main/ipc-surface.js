@@ -23,6 +23,16 @@ const CHANNELS = Object.freeze({
   windows: 'tabs:windows',              // ()                       resolves to [{ windowId, focused, tabCount }] of every open window
 });
 
+// Tab flags and the native menus of the UI windows (tab-menus.js, bookmark-menus.js). A UI window only; a menu is built by the main process.
+const MENU_CHANNELS = Object.freeze({
+  setMuted: 'menu:set-muted',           // (id, muted: boolean)        the sound icon of a tab
+  tab: 'menu:tab',                      // (id)                        the right click menu of a tab
+  tabList: 'menu:tab-list',             // ()                          every tab of the window, to jump to one
+  bookmarkFolder: 'menu:bookmark-folder', // (folderId, point?)        a folder of the bookmarks bar
+  bookmarkOverflow: 'menu:bookmark-overflow', // (ids, point?)         the items of the bar that do not fit
+  bookmarkItem: 'menu:bookmark-item',   // (id | null, point?)         the right click menu of an item (null: of the bar)
+});
+
 // What the main process tells the UI, one channel carrying { name, payload }.
 const EVENT_CHANNEL = 'tabs:event';
 const EVENTS = Object.freeze({
@@ -34,7 +44,9 @@ const EVENTS = Object.freeze({
   loading: 'loading',      // { id, loading }
   favicon: 'favicon',      // { id, favicon }   a URL, or null
   moved: 'moved',          // { id, index }     the tab was reordered inside this window (also sent to the UI that did it)
+  flags: 'flags',          // { id, pinned, muted, audible }   a tab was pinned or unpinned, muted, or began or stopped playing sound
   agent: 'agent',          // { id, agent }     item 2.2: an agent session is working in the tab (true) or has stopped (false); the strip marks the tab
+  security: 'security',    // { id, certificateError }  the page is shown despite a certificate problem, or its warning is shown ("Not secure")
 });
 
 // Page tools (item 1.3): the find bar's requests, and what the menu tells the UI to do (focus the address field, show the find bar, the matches).
@@ -51,7 +63,9 @@ const COMMANDS = Object.freeze({
   found: 'found',                // { matches, active }              the result of the search in the active tab
   zoom: 'zoom',                  // { percent }                      item 1.4: the active tab's zoom level changed (menu, a navigation)
   bookmarksBar: 'bookmarksBar',  // { visible }                      item 1.4: Show / Hide Bookmarks Bar (Cmd+Shift+B); the tab area has moved with it
+  bookmarkDeleted: 'bookmarkDeleted',  // { ids, title }               a menu of the bar deleted a bookmark or folder: the bar offers Undo
   windowButtons: 'windowButtons',  // { visible }                  the macOS traffic lights came over the tab strip, or left it (full screen)
+  addressDone: 'addressDone',    // {}                               "Paste and Go" navigated: the address field lets go
 });
 
 // The chrome UI's own state (item 1.4): what the main process decides and the UI only draws.
@@ -59,6 +73,20 @@ const CHROME_CHANNELS = Object.freeze({
   state: 'chrome:state',  // ()  resolves to { bookmarksBar, windowButtons }: whether the bookmarks bar is shown (the tab area starts below it) and the traffic lights lie over the tab strip
   overlay: 'chrome:overlay',  // (open: boolean)  item 1.5: the address suggestions are open: the active tab's page is hidden so the UI beneath shows the list; false shows it again
   suggest: 'suggest:query',   // (text)           item 1.5: [{ kind: 'bookmark' | 'history', url, title }] for the address field (local only); a UI window only
+  // The toolbar (toolbar-host.js); a UI window only.
+  suggestEngine: 'suggest:engine',       // (text)                [{ kind: 'search', title, url }] of the chosen search engine; [] when off or refused
+  addressMenu: 'chrome:address-menu',    // ({ canCopy })         the address field's right-click menu (native)
+  historyMenu: 'chrome:history-menu',    // (id, 'back'|'forward') the tab's history list as a native menu; resolves to the number of entries
+  downloadsState: 'chrome:downloads',    // ()                    { visible, active, percent, unseen } for the download button
+  downloadsMenu: 'chrome:downloads-menu', // ()                   the last downloads of this run as a native menu
+});
+
+// The New Tab page (tagent-browser://newtab); requests count only from the main frame of a tab that shows it and that no agent session has.
+const NEWTAB_CHANNELS = Object.freeze({
+  state: 'newtab:state',      // ()      { tiles: [{ host, url, title }], engine }
+  remove: 'newtab:remove',    // (host)  takes a tile away for good; resolves to the new state
+  suggest: 'newtab:suggest',  // (text)  the same suggestions as the address field
+  go: 'newtab:go',            // (text)  the same navigation as the address field, in this tab
 });
 
 // Item 1.5: the browser's data. Requests come from a UI window or from one of the browser's own pages (tagent-browser://downloads, history,
@@ -87,6 +115,7 @@ const DATA_CHANNELS = Object.freeze({
   downloadsCancel: 'downloads:cancel',      // (id)
   downloadsRetry: 'downloads:retry',        // (id)                            a new download of the same address
   downloadsShow: 'downloads:show',          // (id)                            Show in Finder
+  downloadsOpen: 'downloads:open',          // (id)                            opens a finished file whose type does not run code
   downloadsRemove: 'downloads:remove',      // (id)                            takes the entry out of the list (the file stays)
   downloadsClearFinished: 'downloads:clear-finished', // ()                    the number of entries removed
 });
@@ -104,6 +133,11 @@ const DATA_EVENTS = Object.freeze({
 const SETTINGS_CHANNELS = Object.freeze({
   state: 'settings:state',          // ()                        { search: { engine, customUrl } }
   setSearch: 'settings:set-search', // ({ engine, customUrl? })  { ok, search, error? }: the choice in effect afterwards; a refused request changes nothing
+  set: 'settings:set',              // (key, value)             one of language, startup, searchSuggestions, downloads.askEachTime, defaultZoom, bookmarksBar
+  chooseFolder: 'settings:choose-folder', // ()                  the native folder dialog for downloads
+  resetFolder: 'settings:reset-folder',   // ()                  back to the Downloads folder
+  makeDefault: 'settings:make-default',   // ()                  "Make T-Agent Browser the default browser"
+  openPairing: 'settings:open-pairing',   // ()                  the T-Agent Connection window
 });
 
 // Chrome extension support (item E.1 and the Chrome Web Store): the toolbar of the UI windows and the Extensions page
@@ -144,4 +178,20 @@ const GATE_CHANNELS = Object.freeze({
 });
 const GATE_EVENT_CHANNEL = 'gate:event'; // the same object as gate:state, sent whenever it may have changed
 
-module.exports = { GATE_CHANNELS, GATE_EVENT_CHANNEL, CHANNELS, EVENT_CHANNEL, EVENTS, PAGE_CHANNELS, COMMAND_CHANNEL, COMMANDS, CHROME_CHANNELS, DATA_CHANNELS, DATA_EVENT_CHANNEL, DATA_EVENTS, SETTINGS_CHANNELS, EXTENSION_CHANNELS, CONFIRM_CHANNELS, EXTENSION_EVENT_CHANNEL, EXTENSION_EVENTS };
+// Site permissions and the data that can be cleared (site-host.js, data-host.js). The site channels count only from the main frame of a tab on
+// tagent-browser://site-settings; `open` only from a UI window (the address bar's lock); `clear` only from tagent-browser://history.
+const SITE_CHANNELS = Object.freeze({
+  list: 'site:list',      // ()                        { kinds, sites: [{ origin, permissions: { kind: 'allow' | 'block' } }] }
+  set: 'site:set',        // (origin, kind, value)     value 'ask' | 'allow' | 'block'; resolves to the list
+  remove: 'site:remove',  // (origin)                  forgets a site; resolves to the list
+  reset: 'site:reset',    // ()                        forgets every site; resolves to the list
+  open: 'chrome:site-settings', // ()                  UI only: opens the site settings page at the site of the window's active tab
+  clear: 'data:clear',    // ({ range, history, cookies, cache, downloads })  { ok, history, downloads }
+});
+// The sign-in window (signin-window.js): only that window's own page.
+const SIGNIN_CHANNELS = Object.freeze({
+  info: 'signin:info',     // ()                              { host, realm, proxy }
+  answer: 'signin:answer', // ({ username, password } | null)  the window closes
+});
+
+module.exports = { SITE_CHANNELS, SIGNIN_CHANNELS, MENU_CHANNELS, NEWTAB_CHANNELS, GATE_CHANNELS, GATE_EVENT_CHANNEL, CHANNELS, EVENT_CHANNEL, EVENTS, PAGE_CHANNELS, COMMAND_CHANNEL, COMMANDS, CHROME_CHANNELS, DATA_CHANNELS, DATA_EVENT_CHANNEL, DATA_EVENTS, SETTINGS_CHANNELS, EXTENSION_CHANNELS, CONFIRM_CHANNELS, EXTENSION_EVENT_CHANNEL, EXTENSION_EVENTS };

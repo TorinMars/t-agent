@@ -148,6 +148,7 @@ CREATE TABLE IF NOT EXISTS task_default_terminal_commands (
 );
 
 -- work_dir (added by the column migration in db/index.js, schema 8): the directory the terminal was created in; NULL follows the task.
+-- ui (added the same way): NULL, a terminal; 'chat', a Claude chat session (docs/design/claude-chat.md).
 CREATE TABLE IF NOT EXISTS task_terminals (
   task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
   terminal_id TEXT NOT NULL,

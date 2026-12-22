@@ -457,7 +457,7 @@ test('the data requests answer every channel, check their input and never throw 
   const history = createHistory({ file: ':memory:' });
   const downloads = createDownloadList({ dir: tmp(), fs, newId: counter() });
   const calls = [];
-  const control = Object.fromEntries(['pause', 'resume', 'cancel', 'retry', 'showInFolder'].map(name => [name, id => { calls.push([name, id]); return true; }]));
+  const control = Object.fromEntries(['pause', 'resume', 'cancel', 'retry', 'showInFolder', 'open'].map(name => [name, id => { calls.push([name, id]); return true; }]));
   const api = createDataApi({ bookmarks, history, downloads, control });
   assert.deepEqual(Object.keys(api).sort(), Object.values(DATA_CHANNELS).sort(), 'one function per channel');
   const toggled = api[DATA_CHANNELS.bookmarksToggle]('https://a.test/', 'A');
@@ -594,7 +594,7 @@ test('the IPC surface of item 1.5: both preloads repeat the channels, and the in
   assert.ok(!/\btabs\b|page:|extensions:action|extensions:store/.test(internal.replace(/\/\/.*$/gm, '')), 'the internal pages get no tabs, toolbar requests or page tools');
   assert.ok(internal.includes("window.location.hostname !== 'extensions' ? undefined"), 'only the Extensions page gets the extension group');
   assert.ok(/window\.location\.protocol === 'tagent-browser:' && window === window\.top/.test(internal), 'silent on every other address');
-  assert.equal((internal.match(/exposeInMainWorld/g) || []).length, 1);
+  assert.equal((internal.match(/exposeInMainWorld/g) || []).length, 2, 'the New Tab page\'s own group, or the data groups');
   // the main process checks the sender of every request itself
   const host = read('data-host.js');
   assert.ok(host.includes('Not allowed') && host.includes('fromInternalPage') && host.includes('frame !== event.sender.mainFrame'));

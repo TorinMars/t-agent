@@ -6,7 +6,7 @@
 // Listen, a review with its keyboard), a banner and a capsule, and the sign-in page.
 // On each screen every interactive element (a button, a link, a field, a role of button / tab / menuitem / switch / checkbox / radio / option, any
 // element with a click or pointer handler) that is not covered by something else is measured from its centre: the browser is asked what a tap at each
-// point would hit (`elementFromPoint`), outwards along the horizontal and the vertical line through the centre, and the edge is found to 1/8px. So the
+// point would hit (`elementFromPoint`), pixel by pixel outwards along the horizontal and the vertical line through the centre. So the
 // hit box counts the element's own box, an enclosing label, a `::before` / `::after` that enlarges it, and it is cut by a neighbour or an overlay
 // that lies over it. A hit box under 44px in either direction fails, unless the element is in the allow-list below.
 // What it cannot see: a target a script makes larger (a handler on a parent that forwards taps), the touch adjustment of a real phone, a thumb.
@@ -21,7 +21,6 @@ const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html', '.png': 'image/png', '.svg': 'image/svg+xml' };
 const MIN = 44;
-const TOLERANCE = 0.5; // the measured edge is rounded to 0.5px
 const pageErrors = [];
 const ONLY = process.env.PHONE_TARGETS_ONLY ? new RegExp(process.env.PHONE_TARGETS_ONLY) : null; // PHONE_TARGETS_ONLY=<regexp> walks only the screens it names
 
@@ -161,7 +160,7 @@ async function openPage(browser, url = '/h5') {
 }
 
 // In the page: the hit box of every interactive element that is not covered (see the header). Returns the ones under `min` that are not allowed.
-function measure({ min, tolerance, allowed }) {
+function measure({ min, allowed }) {
   const allow = allowed.map(source => ({ why: source.why, test: eval(`(${source.test})`) })); // eslint-disable-line no-eval
   const SEL = 'button, a[href], input:not([type=hidden]), textarea, select, summary, [role=button], [role=link], [role=tab], [role=menuitem], [role=menuitemradio], [role=menuitemcheckbox], [role=switch], [role=checkbox], [role=radio], [role=option], [role=slider], .MuiButtonBase-root, me-tpc, me-epd, #h5-mouse-handle';
   const handles = el => { const key = Object.keys(el).find(name => name.startsWith('__reactProps$')); const props = key && el[key]; return Boolean(props && (props.onClick || props.onPointerDown || props.onTouchStart || props.onMouseDown)); };
@@ -205,21 +204,18 @@ function measure({ min, tolerance, allowed }) {
     if (under.some(node => pinned(node) && pinned(node) !== home && !pinned(node).contains(control))) continue;
     if (control.tagName === 'A' && !control.classList.contains('MuiButtonBase-root') && control.parentElement.textContent.trim().length > control.textContent.trim().length + 8) continue; // inline link in a sentence (WCAG 2.5.8)
     const on = (x, y) => x >= 0 && y >= 0 && x < innerWidth && y < innerHeight && owns(document.elementFromPoint(x, y));
+    // Whole CSS pixels only. Between two pixels `elementFromPoint` is not exact: at the edge between two boxes the same static layout answered either one
+    // from run to run, which measured a 44px row as 43px. A box of 44px has 44 whole pixel positions in it wherever it starts.
+    const px = Math.floor(cx);
+    const py = Math.floor(cy);
     const walk = (dx, dy) => {
-      let last = 0;
-      for (let i = 1; i <= min; i += 1) {
-        if (!on(cx + dx * i, cy + dy * i)) {
-          let lo = last; let hi = i;
-          for (let k = 0; k < 4; k += 1) { const mid = (lo + hi) / 2; if (on(cx + dx * mid, cy + dy * mid)) lo = mid; else hi = mid; }
-          return (lo + hi) / 2;
-        }
-        last = i;
-      }
-      return min;
+      let steps = 0;
+      while (steps < min && on(px + dx * (steps + 1), py + dy * (steps + 1))) steps += 1;
+      return steps;
     };
-    const w = Math.round((walk(-1, 0) + walk(1, 0)) * 2) / 2;
-    const h = Math.round((walk(0, -1) + walk(0, 1)) * 2) / 2;
-    if (w >= min - tolerance && h >= min - tolerance) continue;
+    const w = walk(-1, 0) + 1 + walk(1, 0);
+    const h = walk(0, -1) + 1 + walk(0, 1);
+    if (w >= min && h >= min) continue;
     if (allow.some(entry => entry.test(control))) continue;
     const name = control.getAttribute('aria-label') || control.getAttribute('title') || control.textContent.trim().replace(/\s+/g, ' ').slice(0, 40) || control.id || control.className.toString().split(' ')[0];
     out.push(`"${name}"${control.id ? ` #${control.id}` : ''} ${w}x${h}`);
@@ -297,7 +293,7 @@ const SCREENS = [
       try {
         await go(page);
         await settled(page);
-        const result = await page.evaluate(measure, { min: MIN, tolerance: TOLERANCE, allowed: ALLOWED.map(entry => ({ why: entry.why, test: entry.test.toString() })) });
+        const result = await page.evaluate(measure, { min: MIN, allowed: ALLOWED.map(entry => ({ why: entry.why, test: entry.test.toString() })) });
         assert.ok(result.count > 0, `${name}: some controls were measured`);
         for (const line of result.small) failures.push(`${name}: ${line}`);
       } catch (error) {

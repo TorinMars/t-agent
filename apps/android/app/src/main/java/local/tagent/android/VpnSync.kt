@@ -2,6 +2,7 @@ package local.tagent.android
 
 import android.content.Context
 import android.webkit.CookieManager
+import local.tagent.android.core.Subscriptions
 import local.tagent.android.core.VpnApps
 import local.tagent.android.core.VpnConfig
 import local.tagent.android.core.VpnConfigException
@@ -39,12 +40,14 @@ object VpnSync {
             result = try {
                 VpnConfig.build(result.text, VpnConfig.Options(controllerPort = 1, secret = "check", tunFd = 3))
                 store.saveProfile(result.text, result.etag)
+                store.profileSubscription = Subscriptions.idOfHeader(answer?.subscription)
                 result
             } catch (e: VpnConfigException) {
                 VpnEngine.ProfileResult.Failed(VpnEngine.Failure.OTHER)
             }
         } else if (result is VpnEngine.ProfileResult.NotModified) {
             store.fetchedMs = System.currentTimeMillis()
+            store.profileSubscription = Subscriptions.idOfHeader(answer?.subscription) // two subscriptions may hold the same text
         }
         return result
     }

@@ -281,14 +281,16 @@ function createAndroidCrashes({ dir, installDir = null, now = Date.now, attentio
 }
 
 // The mapping of a version from the GitHub Release of the update repository (the same host rules as the app's own fetch), or null.
-function releaseDownloader({ repository, enabled = true } = {}) {
+// `open`: `(version) => open(name, onBody)` of services/android-apk.js (default: GitHub's download address).
+function releaseDownloader({ repository, enabled = true, open = null } = {}) {
   return async version => {
     if (!enabled || !VERSION.test(String(version || ''))) return null;
     const apk = require('./android-apk');
     const chunks = [];
     let length = 0;
     try {
-      await apk.get(apk.assetUrl(repository, version, mappingName(version)), res => new Promise((resolve, reject) => {
+      const asset = open ? open(version) : (name, onBody) => apk.get(apk.assetUrl(repository, version, name), onBody);
+      await asset(mappingName(version), res => new Promise((resolve, reject) => {
         res.on('data', chunk => { length += chunk.length; if (length > LIMITS.mappingBytes) { res.destroy(); reject(new Error('too large')); return; } chunks.push(chunk); });
         res.on('error', reject);
         res.on('end', resolve);
@@ -308,7 +310,10 @@ function sharedAndroidCrashes() {
     dir: path.join(dataHome.paths().root, 'android-crashes'),
     installDir: require('./android-apk').DEFAULT_DIR,
     attention: () => (testing ? null : require('./attention').defaultService()),
-    download: releaseDownloader({ repository: config.updateRepository, enabled: config.updateCheckEnabled && !testing }),
+    download: releaseDownloader({
+      repository: config.updateRepository, enabled: config.updateCheckEnabled && !testing,
+      open: version => require('./android-apk').assetOpener(require('./release-asset').sharedReleaseAssets(), config.updateRepository, version),
+    }),
   });
   return shared;
 }

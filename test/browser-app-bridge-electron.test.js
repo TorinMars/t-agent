@@ -11,6 +11,7 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { bridgeServer, memoryDb, waitFor } = require('./helpers/fake-browser-ext');
+const { uiWindow } = require('./helpers/browser-app');
 
 const APP = path.join(__dirname, '..', 'apps', 'browser');
 const ELECTRON = path.join(APP, 'node_modules', 'electron', 'dist', 'Electron.app', 'Contents', 'MacOS', 'Electron');
@@ -87,7 +88,7 @@ test('T-Agent Browser pairs with a T-Agent bridge server and is driven over the 
       env: { ...process.env, TAGENT_HOME: dataHome, TAGENT_BROWSER_USER_DATA: userData, TAGENT_BROWSER_HEADLESS: '1', TAGENT_BROWSER_BRIDGE: '1' },
     });
     await app.evaluate(({ app: electronApp }, dir) => electronApp.setPath('downloads', dir), downloadDir);
-    const ui = await app.firstWindow();
+    const ui = await uiWindow(app);
     await ui.evaluate(() => window.tagentBrowser.tabs.list());
 
     await t.test('the pairing file is found and traded, the token is stored with mode 0600, and the app is online as kind app', async () => {

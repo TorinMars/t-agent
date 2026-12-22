@@ -36,7 +36,7 @@ class PrefsStore(context: Context, file: String = "tagent") : KeyValueStore {
 }
 
 /** The text and status of one HTTP answer. */
-data class HttpAnswer(val status: Int, val body: String, /** The ETag header, as sent (with its quotes). */ val etag: String? = null, val bytes: ByteArray? = null)
+data class HttpAnswer(val status: Int, val body: String, /** The ETag header, as sent (with its quotes). */ val etag: String? = null, val bytes: ByteArray? = null, /** The `X-Vpn-Subscription` header of the VPN profile route. */ val subscription: String? = null)
 
 /** The real health check, timer and a small GET, for the core's state machine and the settings screen. */
 object Live {
@@ -195,7 +195,7 @@ class HttpCall(
             val stream = if (status in 200..299) opened.inputStream else opened.errorStream
             val bytes = stream?.use { it.readBytes().take(maxBytes).toByteArray() }
             val body = if (keepBytes && status in 200..299) "" else bytes?.toString(Charsets.UTF_8) ?: ""
-            HttpAnswer(status, body, opened.getHeaderField("ETag"), if (keepBytes) bytes else null)
+            HttpAnswer(status, body, opened.getHeaderField("ETag"), if (keepBytes) bytes else null, opened.getHeaderField("X-Vpn-Subscription"))
         } catch (e: Exception) {
             failure = PollFailure.of(e)
             reason = UnreachableReason.of(e)

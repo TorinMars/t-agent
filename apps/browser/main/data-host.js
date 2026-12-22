@@ -11,8 +11,14 @@ const { createBookmarkStore, BAR } = require('./bookmarks');
 const { createHistory, historyFile } = require('./history');
 const { createDownloadList, watchDownloads } = require('./downloads');
 const { suggestions } = require('./suggest');
+const { createToolbarHost } = require('./toolbar-host');
+const { normalizeSettings, FIELDS } = require('./browser-settings');
 const { createChromeImporter, chromeDir } = require('./import-chrome');
-const { isInternalPage, internalPageName, internalPageUrl, ABOUT_BLANK } = require('./tab-model');
+const { clearBrowsingData } = require('./clear-data');
+const { SITE_CHANNELS } = require('./ipc-surface');
+const { isInternalPage, internalPageName, internalPageUrl, ABOUT_BLANK, INTERNAL_NAMES } = require('./tab-model');
+const i18n = require('./i18n');
+const { ZOOM_LEVELS } = require('./zoom-store');
 
 const str = (value, max = 8192) => (typeof value === 'string' ? value.slice(0, max) : '');
 const optionalId = value => (typeof value === 'string' && value ? value.slice(0, 80) : undefined);
@@ -46,29 +52,60 @@ function createDataApi({ bookmarks, history, downloads, control, chrome = null, 
     [DATA_CHANNELS.downloadsCancel]: id => control.cancel(str(id, 80)),
     [DATA_CHANNELS.downloadsRetry]: id => control.retry(str(id, 80)),
     [DATA_CHANNELS.downloadsShow]: id => control.showInFolder(str(id, 80)),
+    [DATA_CHANNELS.downloadsOpen]: id => control.open(str(id, 80)),
     [DATA_CHANNELS.downloadsRemove]: id => downloads.remove(str(id, 80)),
     [DATA_CHANNELS.downloadsClearFinished]: () => downloads.clearFinished(),
   };
 }
 
+// The settings a request may set by name: [its place in the settings file, the check of the value].
+const SETTABLE = Object.freeze(['language', 'startup', 'searchSuggestions', 'downloads.askEachTime', 'defaultZoom', 'bookmarksBar']);
+
 // The functions behind SETTINGS_CHANNELS. `settings` is the object of browser-settings.js that the whole app shares, so a change counts at once
 // for every window; a refused request, or one that cannot be written, leaves the previous choice.
-function createSettingsApi({ settings, saveSettings, changed = () => {} }) {
-  const state = () => ({ search: normalizeSearch(settings.search) });
+//   extra     () => more of the state the page shows (the download folder in effect, the default browser, the pages that exist)
+//   effects   { [key]: value => ... } what a change does at once
+//   actions   { chooseFolder(), resetFolder(), makeDefault(), openPairing(), clearFolder() }: the buttons of the page
+function createSettingsApi({ settings, saveSettings, changed = () => {}, extra = () => ({}), effects = {}, actions = {} }) {
+  const state = () => {
+    const whole = normalizeSettings(settings);
+    return {
+      search: whole.search, language: whole.language, startup: whole.startup, searchSuggestions: whole.searchSuggestions,
+      downloads: whole.downloads, defaultZoom: whole.defaultZoom, bookmarksBar: whole.bookmarksBar, ...extra(),
+    };
+  };
+  // Writes one setting; false when the file cannot be written (the previous value stays).
+  const store = (key, value) => {
+    const [top, part] = key.split('.');
+    const previous = settings[top];
+    settings[top] = part ? { ...previous, [part]: value } : value;
+    try { saveSettings(settings); } catch { settings[top] = previous; return false; }
+    if (effects[key]) effects[key](value);
+    changed();
+    return true;
+  };
+  const failed = () => ({ ok: false, error: 'The setting could not be saved', ...state() });
   return {
     [SETTINGS_CHANNELS.state]: state,
     [SETTINGS_CHANNELS.setSearch]: request => {
       const result = changeSearch(settings.search, request);
       if (!result.ok) return { ok: false, error: result.error, ...state() };
-      const previous = settings.search;
-      settings.search = result.search;
-      try { saveSettings(settings); } catch {
-        settings.search = previous;
-        return { ok: false, error: 'The setting could not be saved', ...state() };
-      }
-      changed();
+      return store('search', result.search) ? { ok: true, ...state() } : failed();
+    },
+    [SETTINGS_CHANNELS.set]: (key, value) => {
+      const field = SETTABLE.includes(key) && FIELDS.find(item => item.key === key);
+      if (!field || field.clean(value) !== value) return { ok: false, error: 'Unknown setting', ...state() };
+      return store(key, value) ? { ok: true, ...state() } : failed();
+    },
+    // The folder comes only from the native dialog of the main process, never from the page.
+    [SETTINGS_CHANNELS.chooseFolder]: async event => {
+      const chosen = actions.chooseFolder ? await actions.chooseFolder(event) : '';
+      if (chosen && !store('downloads.folder', chosen)) return failed();
       return { ok: true, ...state() };
     },
+    [SETTINGS_CHANNELS.resetFolder]: () => (store('downloads.folder', '') ? { ok: true, ...state() } : failed()),
+    [SETTINGS_CHANNELS.makeDefault]: async () => { if (actions.makeDefault) await actions.makeDefault(); return { ok: true, ...state() }; },
+    [SETTINGS_CHANNELS.openPairing]: () => { if (actions.openPairing) actions.openPairing(); return { ok: true, ...state() }; },
   };
 }
 
@@ -100,7 +137,10 @@ function openInternal(browser, name) {
 //   browser        the window manager (window.js)
 //   settings       the object of browser-settings.js; its `bookmarksBar` and `search` are read and written here
 // Returns { menuHandlers, stores, flush, stop }; menuHandlers go into createDispatcher({ handlers }).
-function createDataHost({ electron, session, browser, userData, settings, saveSettings, headless = false, now = Date.now }) {
+//   holds          (webContents) => true when an agent session has that tab: choices of the person are refused from it
+//   isAgentDownload  (item, webContents) => true when an agent session started the download
+//   hooks          { makeDefault(), openPairing(), zoomChanged() }: what the Settings page's buttons and choices do outside this host
+function createDataHost({ electron, session, browser, userData, settings, saveSettings, headless = false, now = Date.now, holds = () => false, isAgentDownload = () => false, hooks = {}, extensionIds = () => [] }) {
   const { app, ipcMain, webContents, shell, Notification } = electron;
   const { installInternalPages } = require('./internal-pages');
 
@@ -123,10 +163,27 @@ function createDataHost({ electron, session, browser, userData, settings, saveSe
   installInternalPages(session);
 
   const front = () => browser.frontWindow();
+  const defaultFolder = () => app.getPath('downloads');
+  // The person's folder, or the Downloads folder when none is chosen or the chosen one is gone.
+  const downloadFolder = () => {
+    const chosen = settings.downloads && settings.downloads.folder;
+    try { if (chosen && fs.statSync(chosen).isDirectory()) return chosen; } catch { /* gone */ }
+    return defaultFolder();
+  };
   const control = watchDownloads({
     session,
     list: downloads,
-    folder: () => app.getPath('downloads'),
+    folder: downloadFolder,
+    agentFolder: defaultFolder,
+    isAgent: (item, contents) => isAgentDownload(item, contents),
+    askEachTime: () => Boolean(settings.downloads && settings.downloads.askEachTime),
+    ask: (item, defaultPath, contents) => {
+      const options = { defaultPath };
+      if (!headless) { item.setSaveDialogOptions(options); return; }
+      // A test run has no window to hold a dialog: the synchronous one, which a test replaces.
+      const chosen = electron.dialog.showSaveDialogSync(options);
+      if (chosen) item.setSavePath(chosen); else item.cancel();
+    },
     fs,
     shell,
     Notification: headless ? null : Notification,
@@ -153,13 +210,13 @@ function createDataHost({ electron, session, browser, userData, settings, saveSe
     };
     contents.on('did-navigate', (_navigation, url) => visit(url));
     contents.on('did-navigate-in-page', (_navigation, url, isMainFrame) => { if (isMainFrame) visit(url); });
-    contents.on('page-title-updated', (_titleEvent, title) => { if (owned()) history.setTitle(contents.getURL(), title); });
+    contents.on('page-title-updated', (_titleEvent, title) => { if (owned() && !contents.taErrorPage) history.setTitle(contents.getURL(), title); });
     contents.once('destroyed', () => lastVisit.delete(contents.id));
   });
 
   // The bookmarks bar: one profile-wide flag, kept in the settings file.
   browser.setBookmarksBar(settings.bookmarksBar === true);
-  browser.onBookmarksBarChange(visible => { settings.bookmarksBar = visible; saveSettings(settings); });
+  browser.onBookmarksBarChange(visible => { settings.bookmarksBar = visible; saveSettings(settings); notify(DATA_EVENTS.settings); });
 
   const chrome = createChromeImporter({ dir: chromeDir({ env: process.env }), bookmarks, history });
   const api = createDataApi({ bookmarks, history, downloads, control, chrome, exists: file => fs.existsSync(file) });
@@ -170,21 +227,57 @@ function createDataHost({ electron, session, browser, userData, settings, saveSe
     if (!frame || frame !== event.sender.mainFrame || event.sender.session !== session) return null;
     return internalPageName(frame.url);
   };
-  const fromInternalPage = event => internalPageOf(event) !== null;
-  const settingsApi = createSettingsApi({ settings, saveSettings, changed: () => notify(DATA_EVENTS.settings) });
+  // The New Tab page has its own small group (toolbar-host.js) and none of the data channels.
+  const fromInternalPage = event => { const page = internalPageOf(event); return page !== null && page !== 'newtab'; };
+  const settingsApi = createSettingsApi({
+    settings,
+    saveSettings,
+    changed: () => notify(DATA_EVENTS.settings),
+    extra: () => ({
+      downloadFolder: downloadFolder(),
+      defaultBrowser: app.isDefaultProtocolClient ? app.isDefaultProtocolClient('http') : null,
+      pages: [...INTERNAL_NAMES],
+      zoomLevels: [...ZOOM_LEVELS],
+    }),
+    effects: {
+      bookmarksBar: visible => browser.setBookmarksBar(visible),
+      language: choice => i18n.setLanguage(i18n.effectiveLanguage(choice, app.getLocale())),
+      defaultZoom: () => { if (hooks.zoomChanged) hooks.zoomChanged(); },
+    },
+    actions: {
+      chooseFolder: async event => {
+        const parent = electron.BrowserWindow.getFocusedWindow() || (front() && front().win);
+        const options = { title: i18n.t('Download folder'), defaultPath: downloadFolder(), properties: ['openDirectory', 'createDirectory'] };
+        const result = await (parent && !headless ? electron.dialog.showOpenDialog(parent, options) : electron.dialog.showOpenDialog(options));
+        // The page must still be the Settings page, and still not an agent's, when the person has chosen.
+        if (result.canceled || event.sender.isDestroyed() || holds(event.sender)) return '';
+        return result.filePaths[0] || '';
+      },
+      makeDefault: () => (hooks.makeDefault ? hooks.makeDefault() : undefined),
+      openPairing: () => { if (hooks.openPairing) hooks.openPairing(); },
+    },
+  });
+  // What an agent session's tab may not do: open a downloaded file, or change a setting.
+  const refuse = event => { if (holds(event.sender)) throw new Error('Not allowed'); };
   function registerIpc() {
     for (const [channel, run] of Object.entries(api)) {
       ipcMain.handle(channel, (event, ...args) => {
         if (!browser.shellOf(event) && !fromInternalPage(event)) throw new Error('Not allowed');
+        if (channel === DATA_CHANNELS.downloadsOpen) refuse(event);
         return run(...args);
       });
     }
     for (const [channel, run] of Object.entries(settingsApi)) {
       ipcMain.handle(channel, (event, ...args) => {
         if (internalPageOf(event) !== 'settings') throw new Error('Not allowed');
-        return run(...args);
+        if (channel !== SETTINGS_CHANNELS.state) refuse(event);
+        return channel === SETTINGS_CHANNELS.chooseFolder ? run(event) : run(...args);
       });
     }
+    ipcMain.handle(SITE_CHANNELS.clear, (event, options) => {
+      if (internalPageOf(event) !== 'history' || holds(event.sender)) throw new Error('Not allowed');
+      return clearBrowsingData(options && typeof options === 'object' ? options : {}, { history, downloads, session, extensionIds, now });
+    });
     // UI windows only: the suggestions and the overlay switch.
     ipcMain.handle(CHROME_CHANNELS.suggest, (event, text) => {
       if (!browser.shellOf(event)) throw new Error('Not allowed');
@@ -195,6 +288,10 @@ function createDataHost({ electron, session, browser, userData, settings, saveSe
       if (!each) throw new Error('Not allowed');
       each.tabs.setCovered(open === true);
       return true;
+    });
+    createToolbarHost({
+      electron, browser, settings, saveSettings, headless, bookmarks, history, control, internalPageOf, holds,
+      openPage: name => openInternal(browser, name), downloadsSeen: () => notify(DATA_EVENTS.downloads),
     });
   }
   registerIpc();

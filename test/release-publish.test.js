@@ -16,6 +16,9 @@ function repository(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't-agent-release-publish-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@example.invalid' };
+  // Never the T-Agent of the terminal the tests run in: the script would hand it the assets.
+  delete env.TA_HOOK_URL;
+  delete env.TA_HOOK_TOKEN;
   const git = (...args) => execFileSync('git', args, { cwd: dir, env, encoding: 'utf8' }).trim();
   git('init', '-q', '-b', 'main');
   const release = (version, note, extra = {}) => {

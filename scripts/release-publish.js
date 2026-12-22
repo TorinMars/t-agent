@@ -7,6 +7,7 @@
 //   node scripts/release-publish.js --no-release    the tag only (no GitHub Release)
 //   node scripts/release-publish.js --no-push       keep the tag local (also skips the GitHub Release, which needs the tag on the remote)
 //   node scripts/release-publish.js --no-android    the GitHub Release without the Android app
+//   node scripts/release-publish.js --no-store      do not hand the assets to the T-Agent this runs in
 //   node scripts/release-publish.js --backfill      tags for every earlier version that has none (no GitHub Releases), from the history of
 //                                                   VERSION.json: the first commit of the main line that carries a version is its release commit
 //
@@ -14,6 +15,8 @@
 // (it reads VERSION.json on main); they are for people who read the history, and for the Android app: the Release of each version carries
 // t-agent-<version>.apk and t-agent-<version>.json, which every engine of that version fetches to update the phones ("Updates" in
 // docs/design/android-app.md).
+// Run in a T-Agent terminal, it also hands the assets to that T-Agent's release store (routes/release-store.js), from where the engines linked to the main
+// engine get them without GitHub ("The release store" in docs/design/update-check-and-versions.md).
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -154,6 +157,89 @@ function attachMesh(tag, gh, assets) {
   return 'Attached the private network helper (darwin arm64 and amd64)';
 }
 
+// The assets of this version that this tree holds, in the order to store them (a program or an app before the file that describes it):
+// [{ name, file }] or [{ name, bytes }].
+function releaseAssets(version, { android = true } = {}) {
+  const found = [];
+  const dist = path.join(root, 'apps', 'android', 'dist');
+  if (android) {
+    try {
+      const meta = JSON.parse(fs.readFileSync(path.join(dist, 't-agent.json'), 'utf8'));
+      const apk = path.join(dist, 't-agent.apk');
+      const bytes = fs.readFileSync(apk);
+      if (meta.version === version && bytes.length === meta.size && crypto.createHash('sha256').update(bytes).digest('hex') === meta.sha256) {
+        found.push({ name: `t-agent-${version}.apk`, file: apk });
+        found.push({ name: `t-agent-${version}.json`, bytes: Buffer.from(`${JSON.stringify({ version, version_code: meta.version_code, built_at: meta.built_at, size: meta.size, sha256: meta.sha256 }, null, 2)}\n`) });
+        const mapping = `t-agent-${version}-mapping.txt.gz`;
+        if (fs.existsSync(path.join(dist, 'mapping', mapping))) found.push({ name: mapping, file: path.join(dist, 'mapping', mapping) });
+      }
+    } catch { /* no app of this version was built here */ }
+  }
+  const mesh = path.join(root, 'apps', 'mesh', 'dist', 'release');
+  for (const name of ['tagent-mesh-darwin-arm64', 'tagent-mesh-darwin-amd64']) {
+    if (![name, `${name}.sha256`].every(file => fs.existsSync(path.join(mesh, file)))) continue;
+    found.push({ name, file: path.join(mesh, name) }, { name: `${name}.sha256`, file: path.join(mesh, `${name}.sha256`) });
+  }
+  return found;
+}
+
+// The T-Agent of the terminal this runs in (TA_HOOK_URL, TA_HOOK_TOKEN), or null.
+function terminalRelay(env = process.env) {
+  if (!env.TA_HOOK_URL || !env.TA_HOOK_TOKEN) return null;
+  try {
+    const url = new URL(env.TA_HOOK_URL);
+    const task = url.searchParams.get('task');
+    const terminal = url.searchParams.get('terminal');
+    if (!['http:', 'https:'].includes(url.protocol) || !task || !terminal) return null;
+    return { origin: url.origin, headers: { 'X-T-Agent-Task': task, 'X-T-Agent-Terminal': terminal, 'X-T-Agent-Token': env.TA_HOOK_TOKEN } };
+  } catch { return null; }
+}
+
+const STORE_TIMEOUT_MS = 120_000; // without an answer or progress; RELEASE_STORE_TIMEOUT_MS is for the test
+
+function postAsset(relay, version, asset, timeout) {
+  const body = asset.bytes || fs.readFileSync(asset.file);
+  const url = new URL(`/api/tcli/release/asset?${new URLSearchParams({ version, name: asset.name, tree: root })}`, relay.origin);
+  const client = require(url.protocol === 'https:' ? 'node:https' : 'node:http');
+  return new Promise((resolve, reject) => {
+    const req = client.request(url, { method: 'POST', headers: { ...relay.headers, 'Content-Type': 'application/octet-stream', 'Content-Length': body.length }, timeout }, res => {
+      const chunks = [];
+      res.on('data', chunk => { if (chunks.length < 64) chunks.push(chunk); });
+      res.on('error', reject);
+      res.on('end', () => {
+        if (res.statusCode === 200) { resolve(); return; }
+        let code = `HTTP ${res.statusCode}`;
+        try { code = JSON.parse(Buffer.concat(chunks).toString('utf8')).error || code; } catch { /* the status says it */ }
+        // A T-Agent from before the store answers its login gate's 404.
+        reject(new Error(res.statusCode === 404 ? 'this T-Agent has no release store yet: update it, then run this again' : code));
+      });
+    });
+    req.on('timeout', () => req.destroy(new Error('no answer')));
+    req.on('error', reject);
+    req.end(body);
+  });
+}
+
+// The last step: the assets into the release store of the T-Agent this runs in. Returns a line for the log (null: nothing to store). A failure is
+// reported there and does not undo the release.
+async function storeAssets(version, { android, env = process.env }) {
+  let stored = 0;
+  let total = 0;
+  // Nothing here may fail a release: the tag and the GitHub Release are done already.
+  try {
+    const assets = releaseAssets(version, { android });
+    total = assets.length;
+    if (!total) return null;
+    const relay = terminalRelay(env);
+    if (!relay) return 'The assets were not stored for the other engines: this does not run inside a T-Agent terminal';
+    for (const asset of assets) { await postAsset(relay, version, asset, Number(env.RELEASE_STORE_TIMEOUT_MS) || STORE_TIMEOUT_MS); stored += 1; }
+  } catch (error) {
+    const reason = String(error.message || error.code || 'unknown error').split('\n')[0];
+    return `The assets were not stored for the other engines (${stored} of ${total}): ${reason}`;
+  }
+  return `Stored ${stored} release assets in this T-Agent for the linked engines`;
+}
+
 function attachAndroidApp(tag, version, gh) {
   if (!fs.existsSync(path.join(root, 'apps', 'android')) && !fs.existsSync(path.join(root, 'apps', 'mesh'))) return null;
   let assets;
@@ -165,7 +251,7 @@ function attachAndroidApp(tag, version, gh) {
   return lines.length ? lines.join('\n') : null;
 }
 
-function publish({ dryRun, push, release, android, branch, remote }) {
+async function publish({ dryRun, push, release, android, store, branch, remote }) {
   const version = JSON.parse(fs.readFileSync(path.join(root, 'VERSION.json'), 'utf8')).app_version;
   if (!VERSION.test(version)) throw new Error(`The version in VERSION.json is not X.Y.Z: ${version}`);
   const tag = `v${version}`;
@@ -187,6 +273,13 @@ function publish({ dryRun, push, release, android, branch, remote }) {
   if (push && release) steps.push('release');
   if (dryRun) {
     console.log(`${tag} at ${entry.commit.slice(0, 8)}: ${steps.join(', ') || 'nothing to do'} (dry run, nothing changed)${note ? `\n${note}` : ''}`);
+    if (store) {
+      const expected = [
+        ...(android && fs.existsSync(path.join(root, 'apps', 'android')) ? [`t-agent-${version}.apk`, `t-agent-${version}.json`, `t-agent-${version}-mapping.txt.gz`] : []),
+        ...(fs.existsSync(path.join(root, 'apps', 'mesh')) ? ['tagent-mesh-darwin-arm64', 'tagent-mesh-darwin-arm64.sha256', 'tagent-mesh-darwin-amd64', 'tagent-mesh-darwin-amd64.sha256'] : []),
+      ];
+      if (expected.length) console.log(`Would store in this T-Agent for the linked engines: ${expected.join(', ')}`);
+    }
     return;
   }
   if (steps.includes('tag')) createTag(entry, note);
@@ -201,25 +294,30 @@ function publish({ dryRun, push, release, android, branch, remote }) {
     if (attached) console.log(attached);
   }
   console.log(`${tag} at ${entry.commit.slice(0, 8)}: ${steps.join(', ') || 'nothing to do'}`);
+  if (store) {
+    const stored = await storeAssets(version, { android });
+    if (stored) console.log(stored);
+  }
 }
 
-function main(argv) {
-  const known = ['--dry-run', '--no-release', '--no-push', '--no-android', '--backfill'];
+async function main(argv) {
+  const known = ['--dry-run', '--no-release', '--no-push', '--no-android', '--no-store', '--backfill'];
   const unknown = argv.find(arg => !known.includes(arg));
-  if (unknown) throw new Error(`Unknown option ${unknown}. Usage: node scripts/release-publish.js [--dry-run] [--no-release] [--no-push] [--no-android] [--backfill]`);
+  if (unknown) throw new Error(`Unknown option ${unknown}. Usage: node scripts/release-publish.js [--dry-run] [--no-release] [--no-push] [--no-android] [--no-store] [--backfill]`);
   const options = {
     dryRun: argv.includes('--dry-run'),
     push: !argv.includes('--no-push'),
     release: !argv.includes('--no-release'),
     android: !argv.includes('--no-android'),
+    store: !argv.includes('--no-store'),
     branch: process.env.RELEASE_BRANCH || 'main',
     remote: process.env.RELEASE_REMOTE || 'origin',
   };
-  if (argv.includes('--backfill')) backfill(options); else publish(options);
+  if (argv.includes('--backfill')) backfill(options); else await publish(options);
 }
 
 if (require.main === module) {
-  try { main(process.argv.slice(2)); } catch (error) { console.error(error.message); process.exit(1); }
+  main(process.argv.slice(2)).catch(error => { console.error(error.message); process.exit(1); });
 }
 
-module.exports = { noteFor, attachAndroidApp };
+module.exports = { noteFor, attachAndroidApp, releaseAssets, storeAssets };

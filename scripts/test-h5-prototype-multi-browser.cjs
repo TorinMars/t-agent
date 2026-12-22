@@ -174,7 +174,8 @@ const MANY = `<title>Many</title>\n<main style="display:flex;flex-wrap:wrap;gap:
     assert.equal((await call(api, 'PUT', `/${made.id}`, { screens: [{ id: 'home', name: 'Cards', html: SCREEN }, { id: 'other', name: 'Other', html: OTHER }, { id: 'many', name: 'Many', html: MANY }], css: 'body{margin:0}', start: 'home', message: 'first' })).status, 200);
     const source = async index => (await call(api, 'GET', `/${made.id}`)).body.screens[index].html;
 
-    const { context, page } = await openPage(browser, api, { viewport: { width: 1440, height: 900 } });
+    // 1440 plus the 280px of the layers panel, so the canvas keeps the room these measures are written for.
+    const { context, page } = await openPage(browser, api, { viewport: { width: 1720, height: 900 } });
     await page.evaluate(id => window.H5UI.actions.openPrototypes({ id }), made.id);
     await page.locator('#h5-proto-edit').click();
     await settled(page);
@@ -345,7 +346,7 @@ const MANY = `<title>Many</title>\n<main style="display:flex;flex-wrap:wrap;gap:
     await count(1);
 
     // Design: dragging one of the selected takes all, in source order.
-    await page.locator('#h5-proto-mode-design').click();
+    await page.locator('#h5-proto-tab-components').click();
     await settled(page);
     await pick('a', 'b');
     const from = await middle('a');
@@ -369,7 +370,7 @@ const MANY = `<title>Many</title>\n<main style="display:flex;flex-wrap:wrap;gap:
     await undo();
     await styles([['f1', 'left'], ['f2', 'left']], ['20px', '180px']); // one step
     await page.locator('#h5-proto-free').uncheck();
-    await page.locator('#h5-proto-mode-visual').click();
+    await page.locator('#h5-proto-tab-layers').click();
     await settled(page);
 
     // Copy on one screen, paste on another; cut and paste back.

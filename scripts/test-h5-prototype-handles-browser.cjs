@@ -402,10 +402,12 @@ const SCREEN = `<title>Layout</title>
     await selected('div#b');
     await page.keyboard.press('ArrowDown');
     await until(order, 'abcfreeg', 'back');
-    // A field keeps its keys.
+    // A field keeps its keys: there the arrows step its number.
     await page.locator('#h5-proto-style-width').click();
     await page.keyboard.press('ArrowUp');
-    await page.waitForTimeout(300);
+    await until(async () => (await style('b')).width, '179px', 'the field steps');
+    await page.keyboard.press('ArrowDown');
+    await until(async () => (await style('b')).width, '178px', 'and back');
     assert.equal(await order(), 'abcfreeg');
     // Typing in the element keeps them too.
     await pick('a');
@@ -437,7 +439,7 @@ const SCREEN = `<title>Layout</title>
     await styled('f1', { left: '20px', width: '100px' });
 
     // Dragged with the Free position switch on, it lines up with its sibling; let go, it stays there.
-    await page.locator('#h5-proto-mode-design').click();
+    await page.locator('#h5-proto-tab-components').click();
     await page.locator('#h5-proto-free').check();
     await settled(page);
     await pick('f1');

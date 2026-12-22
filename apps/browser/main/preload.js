@@ -3,10 +3,14 @@
 // explicit object and nothing else: no ipcRenderer, no require. The names match main/ipc-surface.js.
 const { contextBridge, ipcRenderer } = require('electron');
 
+// The language of the Settings page, stored where i18n.js reads it before the page's scripts run (language-host.js).
+const applyLanguage = lang => { try { window.localStorage.setItem('ta-lang', lang === 'zh' ? 'zh' : 'en'); } catch { /* storage blocked: English */ } };
+applyLanguage(ipcRenderer.sendSync('i18n:language'));
+
 const EVENT_CHANNEL = 'tabs:event';
-const EVENT_NAMES = ['created', 'closed', 'activated', 'title', 'url', 'loading', 'favicon', 'moved', 'agent'];
+const EVENT_NAMES = ['created', 'closed', 'activated', 'title', 'url', 'loading', 'favicon', 'moved', 'flags', 'agent', 'security'];
 const COMMAND_CHANNEL = 'page:command';
-const COMMAND_NAMES = ['focusAddress', 'openFind', 'found', 'zoom', 'bookmarksBar', 'windowButtons'];
+const COMMAND_NAMES = ['focusAddress', 'openFind', 'found', 'zoom', 'bookmarksBar', 'bookmarkDeleted', 'windowButtons', 'addressDone'];
 
 const EXTENSION_EVENT_CHANNEL = 'extensions:event';
 const EXTENSION_EVENT_NAMES = ['actions', 'changed'];
@@ -17,6 +21,7 @@ const DATA_EVENT_NAMES = ['downloads', 'history', 'bookmarks', 'settings'];
 const ids = value => (Number.isInteger(value) ? value : -1);
 const text = value => String(value ?? '');
 const index = value => (Number.isInteger(value) ? value : null);
+const spot = value => (value && Number.isInteger(value.x) && Number.isInteger(value.y) ? { x: value.x, y: value.y } : null);
 const place = value => ({ parentId: typeof (value && value.parentId) === 'string' ? value.parentId : undefined, index: index(value && value.index) });
 
 // The browser's data (item 1.5): the same bookmarks group as the browser's own pages get (internal-preload.js), plus the star and the suggestions.
@@ -53,6 +58,7 @@ const downloads = Object.freeze({
   cancel: id => ipcRenderer.invoke('downloads:cancel', text(id)),
   retry: id => ipcRenderer.invoke('downloads:retry', text(id)),
   show: id => ipcRenderer.invoke('downloads:show', text(id)),
+  open: id => ipcRenderer.invoke('downloads:open', text(id)),
   remove: id => ipcRenderer.invoke('downloads:remove', text(id)),
   clearFinished: () => ipcRenderer.invoke('downloads:clear-finished'),
 });
@@ -88,6 +94,15 @@ contextBridge.exposeInMainWorld('tagentBrowser', Object.freeze({
       return () => { ipcRenderer.removeListener(EVENT_CHANNEL, listener); };
     },
   }),
+  // Tab flags and native menus (main/tab-menus.js, main/bookmark-menus.js).
+  menus: Object.freeze({
+    setMuted: (id, muted) => ipcRenderer.invoke('menu:set-muted', ids(id), muted === true),
+    tab: id => ipcRenderer.invoke('menu:tab', ids(id)),
+    tabList: () => ipcRenderer.invoke('menu:tab-list'),
+    bookmarkFolder: (id, point) => ipcRenderer.invoke('menu:bookmark-folder', text(id), spot(point)),
+    bookmarkOverflow: (list, point) => ipcRenderer.invoke('menu:bookmark-overflow', Array.isArray(list) ? list.map(text) : [], spot(point)),
+    bookmarkItem: (id, point) => ipcRenderer.invoke('menu:bookmark-item', id == null ? null : text(id), spot(point)),
+  }),
   // Page tools: the find bar's requests and what the menu asks the UI to do.
   page: Object.freeze({
     find: (text, options) => ipcRenderer.invoke('page:find', String(text ?? ''), {
@@ -107,8 +122,14 @@ contextBridge.exposeInMainWorld('tagentBrowser', Object.freeze({
   // The chrome UI's own state (item 1.4).
   chrome: Object.freeze({
     state: () => ipcRenderer.invoke('chrome:state'),
+    siteSettings: () => ipcRenderer.invoke('chrome:site-settings'), // the site settings of the page in front (the address bar's lock)
     setOverlay: open => ipcRenderer.invoke('chrome:overlay', open === true),
     suggest: query => ipcRenderer.invoke('suggest:query', text(query)),
+    suggestEngine: query => ipcRenderer.invoke('suggest:engine', text(query)),
+    addressMenu: options => ipcRenderer.invoke('chrome:address-menu', { canCopy: Boolean(options && options.canCopy) }),
+    historyMenu: (id, direction) => ipcRenderer.invoke('chrome:history-menu', ids(id), direction === 'forward' ? 'forward' : 'back'),
+    downloads: () => ipcRenderer.invoke('chrome:downloads'),
+    downloadsMenu: () => ipcRenderer.invoke('chrome:downloads-menu'),
   }),
   bookmarks,
   history,

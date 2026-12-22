@@ -32,7 +32,7 @@ test('every item has a unique id and either a role, an action, or a submenu; lab
 
 test('the app menu has About, Settings (Cmd+,), Make Default Browser (item 1.6), Services, Hide, Hide Others, Show All and Quit', () => {
   const app = template[0].submenu.filter(item => item.type !== 'separator');
-  assert.deepEqual(app.map(item => item.role || item.action), ['about', 'openSettings', 'makeDefaultBrowser', 'openImport', 'services', 'hide', 'hideOthers', 'unhide', 'quit']);
+  assert.deepEqual(app.map(item => item.role || item.action), ['about', 'openSettings', 'siteSettings', 'makeDefaultBrowser', 'openImport', 'services', 'hide', 'hideOthers', 'unhide', 'quit']);
   assert.equal(byId('settings').accelerator, 'CmdOrCtrl+,');
 });
 
@@ -192,11 +192,11 @@ test('dispatch: one tab, Next and Previous do nothing', () => {
   assert.deepEqual(win.log, []);
 });
 
-test('dispatch: Open Location asks the UI to focus the address field; Home loads about:blank (a placeholder)', () => {
+test('dispatch: Open Location asks the UI to focus the address field; Home loads the New Tab page', () => {
   const { win, dispatcher } = setup();
   dispatcher.dispatch('openLocation');
   dispatcher.dispatch('home');
-  assert.deepEqual(win.log, [['send', 'focusAddress', {}], ['navigate', 10, 'about:blank']]);
+  assert.deepEqual(win.log, [['send', 'focusAddress', {}], ['navigate', 10, 'tagent-browser://newtab/']]);
 });
 
 test('dispatch: Print, Stop, Force Reload and Developer Tools act on the active tab\'s page', () => {

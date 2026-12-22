@@ -11,6 +11,7 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { bridgeServer, memoryDb, waitFor } = require('./helpers/fake-browser-ext');
+const { uiWindow } = require('./helpers/browser-app');
 
 const APP = path.join(__dirname, '..', 'apps', 'browser');
 const ELECTRON = path.join(APP, 'node_modules', 'electron', 'dist', 'Electron.app', 'Contents', 'MacOS', 'Electron');
@@ -54,7 +55,7 @@ test('the gate in T-Agent Browser: the cover, an approval round trip over the wi
       executablePath: ELECTRON, args: [APP], timeout: 60000,
       env: { ...process.env, TAGENT_HOME: dataHome, TAGENT_BROWSER_USER_DATA: userData, TAGENT_BROWSER_HEADLESS: '1', TAGENT_BROWSER_BRIDGE: '1' },
     });
-    const ui = await app.firstWindow();
+    const ui = await uiWindow(app);
     await ui.evaluate(() => window.tagentBrowser.tabs.list());
     server.bridge.createAppPairingFile();
     await waitFor(() => server.bridge.status().browsers.some(b => b.online), { timeoutMs: 30000 });
@@ -89,6 +90,16 @@ test('the gate in T-Agent Browser: the cover, an approval round trip over the wi
     assert.equal(await out(), 'idle', 'the person\'s click did not reach the covered page');
     await command('input.click', { tab_id: tabId, target: ref('Do it') });
     assert.equal(await out(), 'clicked 1', 'the agent\'s click does');
+    // The agent's own right click pops up no menu on the person's screen, and the tab's menu offers nothing that acts on the page.
+    const soon = async check => { for (let n = 0; n < 50; n += 1) { if (await check()) return; await new Promise(resolve => setTimeout(resolve, 100)); } throw new Error('timed out waiting for a menu'); };
+    const menus = () => app.evaluate(() => (globalThis.__taMenus || []).map(menu => ({ kind: menu.kind, enabled: menu.items.filter(item => item.label && item.enabled !== false).map(item => item.label) })));
+    await command('input.click', { tab_id: tabId, target: ref('Do it'), button: 'right' });
+    await new Promise(resolve => setTimeout(resolve, 500));
+    assert.deepEqual(await menus(), [], 'no page menu for a tab a session holds');
+    await ui.evaluate(id => window.tagentBrowser.menus.tab(id), tabId);
+    await soon(async () => (await menus()).length === 1);
+    assert.deepEqual((await menus())[0], { kind: 'tab', enabled: ['New Tab to the Right'] });
+    await app.evaluate(() => { globalThis.__taMenus = []; });
 
     // Allow once, answered in the overlay's dialog.
     const paying = command('input.click', { tab_id: tabId, target: ref('Pay now') });
@@ -116,6 +127,12 @@ test('the gate in T-Agent Browser: the cover, an approval round trip over the wi
     await assert.rejects(command('page.snapshot', { tab_id: tabId }), error => error.code === 'STOPPED_BY_USER');
     await personClick();
     assert.equal(await out(), 'clicked 2', 'after Take over the person\'s click reaches the page');
+    // ... and so does a right click: the menu is there again.
+    await app.evaluate(({ webContents }, url) => {
+      const contents = webContents.getAllWebContents().find(c => c.getURL() === url);
+      for (const type of ['mouseDown', 'mouseUp']) contents.sendInputEvent({ type, x: 300, y: 300, button: 'right', clickCount: 1 });
+    }, pageUrl);
+    await soon(async () => (await menus()).some(menu => menu.kind === 'page'));
     await ui.click('#handBack');
     await ui.waitForSelector('#takeOver');
     await command('page.snapshot', { tab_id: tabId });

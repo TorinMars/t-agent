@@ -323,6 +323,7 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
   const canvasAllowed = !phone && state.input === 'pointer';
   const onCanvas = canvasAllowed && (edit.editing ? editCanvas : viewCanvas) && !old && !compare && !commenting && screens.length > 0;
   const overviewShown = overview && !canvasAllowed;
+  const handles = onCanvas && edit.editing && edit.mode !== 'code'; // the page draws the selection over the active frame; the code editor keeps its own
 
   const go = useCallback(next => {
     const current = flowRef.current;
@@ -418,8 +419,8 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
   }, [go, back]);
   const tellMode = useCallback(() => {
     const shown = frameRef.current;
-    if (shown && shown.contentWindow) shown.contentWindow.postMessage({ type: 'tagent-proto-mode', comment: commenting, swipe: swiping, edit: edit.editing, design: edit.editing && edit.mode === 'design', canvas: onCanvas }, '*');
-  }, [commenting, swiping, edit.editing, edit.mode, onCanvas]);
+    if (shown && shown.contentWindow) shown.contentWindow.postMessage({ type: 'tagent-proto-mode', comment: commenting, swipe: swiping, edit: edit.editing, design: edit.editing && edit.mode === 'design', canvas: onCanvas, handles }, '*');
+  }, [commenting, swiping, edit.editing, edit.mode, onCanvas, handles]);
   useEffect(() => { tellMode(); }, [tellMode]);
 
   // Left and Right on a computer: the previous and the next screen, when no field, slider, menu or dialog uses the key (a key pressed inside the screen is
@@ -726,7 +727,7 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
           {proto && screen && !overviewShown ? (
             <>
               {onCanvas ? (
-                <PrototypeCanvas frame={frame} screens={screens} css={content.css} active={screen.id} editing={edit.editing} liveDoc={edit.editing ? srcdoc : ''} draw={edit.editing ? edit.epoch : 0}
+                <PrototypeCanvas frame={frame} screens={screens} css={content.css} active={screen.id} editing={edit.editing} handles={handles ? edit : null} liveDoc={edit.editing ? srcdoc : ''} draw={edit.editing ? edit.epoch : 0}
                   frameRef={frameRef} onLoad={() => { tellMode(); edit.loaded(); }} onActivate={activate} onOpen={next => { activate(next); setViewCanvas(false); }}
                   onBackground={() => { if (edit.editing && edit.eid) edit.select(0); }} apiRef={canvasRef} />
               ) : (

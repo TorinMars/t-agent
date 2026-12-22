@@ -1,0 +1,248 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import Box from '@mui/material/Box';
+import { usesArrows } from './prototype-swipe.mjs';
+import { screenRectToStage } from './prototype-canvas.mjs';
+import {
+  HANDLE_CURSORS, HANDLE_PX, KEY_JOIN_MS, SIZE_MAX, SIZE_MIN, clipRect, dragSize, gapsBetween, handlePoint, handlesFor, keyAction, readHandleMessage, sizeLabel, snapMove,
+  snapResize, snapThreshold,
+} from './prototype-handles.mjs';
+
+// Working on the screen directly ("Working on the screen" in docs/design/prototype-editing.md): the page draws the selection over the active frame of the
+// canvas (outline, eight handles, the element's label and its size, the snap guides and the distances), resizes and places the element, and takes its keys.
+// The screen only says where things are (lib/prototype-doc.js); every change goes into the page's own source through useProtoEdit (PrototypeEdit.jsx).
+// The selection is one element (`edit.eid`); several come later, so the box and the actions take the element they are about as a value.
+
+const DRAG_SLOP = 2; // monitor px before a press on a handle is a drag
+// A handle is taken hold of a little outside the box, hardly inside it: a click inside stays the element's.
+const hitArea = handle => ({ left: handle.includes('e') ? 0 : -2, right: handle.includes('w') ? 0 : -2, top: handle.includes('s') ? 0 : -2, bottom: handle.includes('n') ? 0 : -2 });
+const isField = el => Boolean(el && el.closest && el.closest('input, textarea, select, [contenteditable], [role="textbox"]'));
+const coveredByModal = () => {
+  const viewer = document.getElementById('h5-proto-viewer');
+  return [...document.querySelectorAll('.MuiModal-root:not(.MuiModal-hidden)')].some(el => !(viewer && el.contains(viewer)));
+};
+const free = about => Boolean(about) && (about.style.position === 'absolute' || about.style.position === 'fixed');
+const pixels = value => (/^-?\d+(\.\d+)?px$/.test(value || '') ? parseFloat(value) : null);
+const px = value => `${Math.round(value)}px`;
+const written = value => px(Math.min(SIZE_MAX, Math.max(SIZE_MIN, value)));
+
+// `edit`: useProtoEdit's value while the selection is the page's to draw, else null. Returns { message, layer }.
+export function useHandles({ edit, screenId, view, item, frame, stageRef, hidden }) {
+  const [box, setBox] = useState(null); // what the screen said of the selected element
+  const [hover, setHover] = useState(null);
+  const [alt, setAlt] = useState(false);
+  const [guides, setGuides] = useState([]);
+  const [busy, setBusy] = useState(false); // a resize or a move goes on: no distances
+  const resize = useRef(null);
+  const moving = useRef(null);
+  const latest = useRef({});
+  latest.current = { edit, screenId, view, box };
+  const on = Boolean(edit);
+
+  const stopDrag = useCallback(() => {
+    resize.current = null;
+    moving.current = null;
+    setGuides([]);
+    setBusy(false);
+  }, []);
+  useEffect(() => { if (!on) { stopDrag(); setBox(null); setHover(null); setAlt(false); } }, [on, stopDrag]);
+  useEffect(() => { stopDrag(); setHover(null); }, [screenId, stopDrag]);
+
+  // ---- Keys ----
+  const act = useCallback(action => {
+    const { edit: now, box: shown } = latest.current;
+    const state = now.now();
+    const about = state.about;
+    if (!about) return;
+    const join = group => ({ group, within: KEY_JOIN_MS });
+    if (action.op === 'select') now.step(action.to);
+    else if (action.op === 'move') now.operate({ op: 'move', delta: action.delta, ...join('move') });
+    else if (action.op === 'duplicate') now.operate({ op: 'duplicate', ...join('duplicate') });
+    else if (about.tag === 'body' || !shown || shown.eid !== state.eid) return;
+    else if (action.op === 'nudge') {
+      now.restyle({ left: px((pixels(about.style.left) ?? shown.left) + action.dx), top: px((pixels(about.style.top) ?? shown.top) + action.dy) }, join('nudge'));
+    } else {
+      const styles = {};
+      if (action.dw) styles.width = written((pixels(about.style.width) ?? shown.rect.width - shown.extra.width) + action.dw);
+      if (action.dh) styles.height = written((pixels(about.style.height) ?? shown.rect.height - shown.extra.height) + action.dh);
+      if (shown.inline) styles.display = 'inline-block';
+      now.restyle(styles, join('size'));
+    }
+  }, []);
+  // The action of a key with the selected element, or null when the key is not for it.
+  const actionOf = useCallback(event => {
+    const state = latest.current.edit.now();
+    if (!state.eid || state.typing || !state.about) return null;
+    return keyAction(event, free(state.about));
+  }, []);
+
+  useEffect(() => {
+    if (!on) return undefined;
+    const down = event => {
+      if (event.key === 'Alt') { event.preventDefault(); setAlt(true); return; }
+      if (event.key === 'Escape' && (resize.current || moving.current)) {
+        event.preventDefault();
+        event.stopPropagation();
+        latest.current.edit.preview({});
+        stopDrag();
+        return;
+      }
+      const target = event.target;
+      if (event.defaultPrevented || isField(target) || coveredByModal()) return;
+      const action = actionOf(event);
+      if (!action) return;
+      // Enter and Tab keep their work on the page's buttons: they are the selection's only on the canvas itself (and where nothing has the focus).
+      if (action.op === 'select') {
+        const stage = stageRef.current;
+        if (target !== document.body && !(stage && stage.contains(target) && !target.closest('#h5-proto-zoom, .h5-proto-board-hit'))) return;
+      } else if (usesArrows(target)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      act(action);
+    };
+    const up = event => { if (event.key === 'Alt') { event.preventDefault(); setAlt(false); } };
+    const blur = () => setAlt(false);
+    window.addEventListener('keydown', down, true);
+    window.addEventListener('keyup', up, true);
+    window.addEventListener('blur', blur);
+    return () => { window.removeEventListener('keydown', down, true); window.removeEventListener('keyup', up, true); window.removeEventListener('blur', blur); };
+  }, [on, act, actionOf, stopDrag, stageRef]);
+
+  // ---- What the active screen says ----
+  const place = useCallback((move, said) => {
+    const at = latest.current;
+    let dx = said.dx;
+    let dy = said.dy;
+    let lines = [];
+    if (!said.alt) {
+      const snapped = snapMove({ ...move.rect, x: move.rect.x + dx, y: move.rect.y + dy }, move.rects, snapThreshold(at.view.scale));
+      dx += snapped.dx;
+      dy += snapped.dy;
+      lines = snapped.guides;
+    }
+    setGuides(lines);
+    return { left: px(move.left + dx), top: px(move.top + dy) };
+  }, []);
+  const message = useCallback(data => {
+    const said = readHandleMessage(data);
+    const at = latest.current;
+    if (!said || !at.edit) return;
+    const state = at.edit.now();
+    if (said.kind === 'nav') { const action = actionOf(said); if (action) act(action); return; }
+    if (said.kind === 'hover') { setHover(said); setAlt(said.alt); return; }
+    if (said.eid !== state.eid || !said.eid) return; // only the element that is selected
+    if (said.kind === 'box') setBox({ ...said, screen: at.screenId });
+    else if (said.kind === 'snap') { if (resize.current) resize.current.rects = said.rects; }
+    else if (said.phase === 'start') {
+      if (!said.rect) return;
+      moving.current = { eid: said.eid, rect: said.rect, rects: said.rects, left: said.left, top: said.top };
+      setBusy(true);
+    } else if (moving.current && moving.current.eid === said.eid) {
+      if (said.phase === 'move') at.edit.preview(place(moving.current, said));
+      else {
+        if (said.phase === 'end') at.edit.restyle(place(moving.current, said));
+        else at.edit.preview({});
+        stopDrag();
+      }
+    }
+  }, [act, actionOf, place, stopDrag]);
+
+  // ---- The handles ----
+  const handleDown = handle => event => {
+    if (event.button !== 0) return;
+    const state = edit.now();
+    if (!box || box.eid !== state.eid || !state.about) return;
+    event.preventDefault();
+    event.stopPropagation();
+    try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* the pointer is gone */ }
+    if (stageRef.current) stageRef.current.focus({ preventScroll: true }); // so Escape reaches the page, not the screen that had the keys
+    resize.current = {
+      id: event.pointerId, handle, x: event.clientX, y: event.clientY, box, moved: false, rects: [], styles: null,
+      free: free(state.about), left: pixels(state.about.style.left) ?? box.left, top: pixels(state.about.style.top) ?? box.top,
+    };
+    edit.send({ type: 'tagent-proto-edit-candidates', eid: state.eid });
+  };
+  const handleMove = event => {
+    const drag = resize.current;
+    if (!drag || event.pointerId !== drag.id) return;
+    const mx = event.clientX - drag.x;
+    const my = event.clientY - drag.y;
+    if (!drag.moved && Math.abs(mx) < DRAG_SLOP && Math.abs(my) < DRAG_SLOP) return;
+    if (!drag.moved) { drag.moved = true; setBusy(true); }
+    const { rect, extra, inline } = drag.box;
+    const ratio = event.shiftKey && drag.handle.length === 2;
+    let wanted = dragSize(rect, drag.handle, mx / view.scale, my / view.scale, { ratio });
+    let lines = [];
+    if (!event.altKey) ({ size: wanted, guides: lines } = snapResize(rect, drag.handle, wanted, drag.rects, snapThreshold(view.scale), { free: drag.free, ratio }));
+    const styles = {};
+    if (wanted.width !== undefined) styles.width = written(wanted.width - extra.width);
+    if (wanted.height !== undefined) styles.height = written(wanted.height - extra.height);
+    // A freely placed element keeps its far edge when the west or north one is dragged.
+    if (drag.free && drag.handle.includes('w')) styles.left = px(drag.left + rect.width - wanted.width);
+    if (drag.free && drag.handle.includes('n')) styles.top = px(drag.top + rect.height - wanted.height);
+    if (inline) styles.display = 'inline-block';
+    drag.styles = styles;
+    setGuides(lines);
+    edit.preview(styles);
+  };
+  const handleUp = event => {
+    const drag = resize.current;
+    if (!drag || event.pointerId !== drag.id) return;
+    if (drag.moved && drag.styles) edit.restyle(drag.styles);
+    stopDrag();
+  };
+  const handleCancel = () => { if (resize.current) { if (resize.current.moved) edit.preview({}); stopDrag(); } };
+  // Back to automatic.
+  const handleReset = handle => event => {
+    event.stopPropagation();
+    edit.restyle({ ...(/[ew]/.test(handle) ? { width: '' } : {}), ...(/[ns]/.test(handle) ? { height: '' } : {}) });
+  };
+
+  let layer = null;
+  const about = edit && edit.about;
+  if (edit && !hidden && view && item && about && box && box.eid === edit.eid && box.screen === screenId) {
+    const toStage = rect => screenRectToStage(rect, item, frame, view);
+    const area = toStage({ x: 0, y: 0, width: frame.width, height: frame.height });
+    const shown = clipRect(toStage(box.rect), area);
+    const at = point => ({ x: point.x * view.scale + area.x, y: point.y * view.scale + area.y });
+    const target = hover && hover.eid && hover.eid !== edit.eid && hover.rect ? hover.rect : box.parent;
+    const gaps = alt && !busy ? gapsBetween(box.rect, target) : [];
+    const line = (from, to, extra) => ({ position: 'absolute', left: Math.round(Math.min(from.x, to.x)), top: Math.round(Math.min(from.y, to.y)), width: `${Math.max(1, Math.round(Math.abs(to.x - from.x)))}px`, height: `${Math.max(1, Math.round(Math.abs(to.y - from.y)))}px`, bgcolor: 'error.main', ...extra });
+    const tag = { position: 'absolute', px: 0.5, typography: 'caption', lineHeight: '16px', borderRadius: 0.5, whiteSpace: 'nowrap', color: 'common.white' };
+    layer = (
+      <Box className="h5-proto-selection" data-eid={edit.eid} sx={{ position: 'absolute', inset: 0, zIndex: 2, pointerEvents: 'none', overflow: 'hidden' }}>
+        {shown ? (
+          <>
+            <Box className="h5-proto-select-box" sx={{ position: 'absolute', left: shown.x, top: shown.y, width: `${shown.width}px`, height: `${shown.height}px`, boxSizing: 'border-box', border: 1, borderColor: 'primary.main' }} />
+            <Box className="h5-proto-select-label" sx={{ ...tag, left: shown.x, top: shown.y >= 24 ? shown.y - 20 : shown.y + 4, maxWidth: 240, overflow: 'hidden', textOverflow: 'ellipsis', bgcolor: 'primary.main', color: 'primary.contrastText' }}>{about.label}</Box>
+            {/* While distances show, their numbers have the room. */}
+            {gaps.length ? null : <Box className="h5-proto-select-size" sx={{ ...tag, left: shown.x + shown.width / 2, top: shown.y + shown.height + 8, transform: 'translateX(-50%)', bgcolor: 'primary.main', color: 'primary.contrastText' }}>{sizeLabel(box.rect)}</Box>}
+            {about.tag !== 'body' ? handlesFor(shown).filter(handle => [...handle].every(edge => shown.edges[edge])).map(handle => {
+              const point = handlePoint(shown, handle);
+              return (
+                <Box key={handle} className="h5-proto-handle" data-handle={handle} aria-hidden="true" onPointerDown={handleDown(handle)} onPointerMove={handleMove} onPointerUp={handleUp} onPointerCancel={handleCancel}
+                  onDoubleClick={handleReset(handle)} onClick={event => event.stopPropagation()}
+                  sx={{ position: 'absolute', left: point.x - HANDLE_PX / 2, top: point.y - HANDLE_PX / 2, width: HANDLE_PX, height: HANDLE_PX, boxSizing: 'border-box', bgcolor: 'common.white', border: 1, borderColor: 'primary.main',
+                    pointerEvents: 'auto', cursor: HANDLE_CURSORS[handle], touchAction: 'none', '&::after': { content: '""', position: 'absolute', ...hitArea(handle) } }} />
+              );
+            }) : null}
+          </>
+        ) : null}
+        {guides.map(guide => (
+          <Box key={`${guide.axis}${guide.at}`} className="h5-proto-guide" data-axis={guide.axis}
+            sx={line(at(guide.axis === 'x' ? { x: guide.at, y: guide.from } : { x: guide.from, y: guide.at }), at(guide.axis === 'x' ? { x: guide.at, y: guide.to } : { x: guide.to, y: guide.at }))} />
+        ))}
+        {gaps.map(gap => {
+          const from = at({ x: gap.x1, y: gap.y1 });
+          const to = at({ x: gap.x2, y: gap.y2 });
+          return (
+            <Box key={`${gap.x1}:${gap.y1}:${gap.x2}:${gap.y2}`}>
+              <Box className="h5-proto-gap" sx={line(from, to)} />
+              <Box className="h5-proto-gap-value" sx={{ ...tag, left: (from.x + to.x) / 2, top: (from.y + to.y) / 2, transform: 'translate(-50%, -50%)', bgcolor: 'error.main', color: 'error.contrastText' }}>{gap.value}</Box>
+            </Box>
+          );
+        })}
+      </Box>
+    );
+  }
+  return { message, layer };
+}

@@ -14,6 +14,7 @@ import { overlay } from './overlay.mjs';
 import { DeviceFrame, useSize } from './PrototypeFrame.jsx';
 import { srcdocOf } from './prototypes-model.mjs';
 import { tf } from './prototype-words.mjs';
+import { useHandles } from './PrototypeSelection.jsx';
 import { DURATION, EASING, play, running } from './motion.mjs';
 import {
   LABEL_GAP, LABEL_HEIGHT, PRESETS, ZOOM_MAX, ZOOM_MIN, ZOOM_STEP, canvasKey, clampView, ensureVisible, fitAll, fitFrame, layoutFrames, liveFrames, panBy, readCanvasMessage,
@@ -85,8 +86,8 @@ const BoardFrame = memo(({ item, screen, html, css, frame, active, live, editing
 
 // `active`: the shown screen's id. `editing`: its frame is live; `liveDoc`, `draw`, `frameRef`, `onLoad` are that frame's. `onActivate(id)` shows a screen,
 // `onOpen(id)` leaves the canvas for it (view mode), `onBackground()` is a click beside the frames. `apiRef.current.message(data)` takes what the live
-// screen says.
-export default function PrototypeCanvas({ frame, screens, css, active, editing, liveDoc, draw, frameRef, onLoad, onActivate, onOpen, onBackground, apiRef }) {
+// screen says. `handles`: useProtoEdit's value while the page draws the selection over the active frame (PrototypeSelection.jsx), else null.
+export default function PrototypeCanvas({ frame, screens, css, active, editing, handles, liveDoc, draw, frameRef, onLoad, onActivate, onOpen, onBackground, apiRef }) {
   const stageRef = useRef(null);
   const boardRef = useRef(null);
   const size = useSize(stageRef);
@@ -96,6 +97,7 @@ export default function PrototypeCanvas({ frame, screens, css, active, editing, 
   const [space, setSpace] = useState(false);
   const [panning, setPanning] = useState(false);
   const [menu, setMenu] = useState(null);
+  const [jumping, setJumping] = useState(false); // the board eases to a new place: the selection is drawn when it is there
   const fitted = useRef(true); // the view is still "fit all": a resize or a new screen fits again
   const jumpFrom = useRef('');
   const hovered = useRef(false);
@@ -150,8 +152,14 @@ export default function PrototypeCanvas({ frame, screens, css, active, editing, 
   useLayoutEffect(() => {
     const from = jumpFrom.current;
     jumpFrom.current = '';
-    if (from && boardRef.current) play(boardRef.current, 'canvas-jump', [{ transform: from }, { transform }], { duration: DURATION.rowMove, easing: EASING.standard });
+    const easing = from && boardRef.current ? play(boardRef.current, 'canvas-jump', [{ transform: from }, { transform }], { duration: DURATION.rowMove, easing: EASING.standard }) : null;
+    setJumping(Boolean(easing));
+    if (easing) { easing.onfinish = () => setJumping(false); }
   }, [transform]);
+
+  const selection = useHandles({ edit: handles, screenId: active, view, item: layout.items[activeIndex], frame, stageRef, hidden: jumping });
+  const selectionRef = useRef(selection);
+  selectionRef.current = selection;
 
   // The wheel on the stage never scrolls or zooms the browser's page. Ctrl or Cmd (and a trackpad pinch, which says ctrlKey) zooms around the pointer.
   useEffect(() => {
@@ -216,9 +224,10 @@ export default function PrototypeCanvas({ frame, screens, css, active, editing, 
     apiRef.current = {
       message(data) {
         const said = readCanvasMessage(data);
+        if (!said) { selectionRef.current.message(data); return; }
         const at = now.current;
         const item = at.layout.items[at.activeIndex];
-        if (!said || !at.editing || !at.view || !item) return;
+        if (!at.editing || !at.view || !item) return;
         if (said.kind === 'space') holdSpace(said.down);
         else if (said.kind === 'key') run(said.key);
         else if (said.kind === 'drag') move((current, then) => panBy(current, said.dx, said.dy, then.layout, then.size));
@@ -287,6 +296,7 @@ export default function PrototypeCanvas({ frame, screens, css, active, editing, 
             liveDoc={screen.id === active && editing ? liveDoc : ''} draw={screen.id === active && editing ? draw : 0} frameRef={frameRef} onLoad={loaded} onPick={onPick} onOpen={onEnter} />
         ))}
       </Box>
+      {selection.layer}
       {/* While Space is held the whole stage is taken hold of, the live screen included. */}
       {space || panning ? <Box className="h5-proto-pan-layer" sx={{ position: 'absolute', inset: 0, zIndex: 3, cursor: panning ? 'grabbing' : 'grab' }} /> : null}
       <Paper id="h5-proto-zoom" elevation={4} onClick={event => event.stopPropagation()} sx={{ position: 'absolute', right: 16, bottom: 16, zIndex: 4, display: 'flex', alignItems: 'center', backgroundImage: overlay(4) }}>

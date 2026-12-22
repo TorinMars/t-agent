@@ -557,7 +557,7 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
       await inner.locator('button.btn').click();
       await label('button.btn');
       assert.equal(await screenName(page), 'Home', 'data-go is not followed while editing');
-      await inner.locator('[data-tagent-outline]').waitFor({ state: 'visible' });
+      await page.locator('.h5-proto-select-box').waitFor({ state: 'visible' }); // on the canvas the page draws the selection
       await page.locator('#h5-proto-style-color').fill('rgb(255, 0, 0)');
       await page.locator('#h5-proto-style-font-size').fill('24');
       await state('Unsaved changes');
@@ -788,7 +788,7 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
       const heading = await inner.locator('h1').boundingBox();
       await page.mouse.click(heading.x + 30, heading.y + 3);
       await inner.locator('header.md-appbar').waitFor();
-      await inner.locator('[data-tagent-outline]', { hasText: 'header.md-appbar' }).waitFor({ state: 'attached' });
+      await page.locator('.h5-proto-select-label', { hasText: 'header.md-appbar' }).waitFor();
       assert.equal(await order(), 'HEADER H1 P BUTTON');
       // Drag an element of the screen to another place.
       const button = await centre(inner.locator('button.md-button'));

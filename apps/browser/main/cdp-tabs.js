@@ -23,6 +23,7 @@ function createCdpTabs({ showNative = true, now = Date.now } = {}) {
   const addLine = (state, line) => { state.console.push(line); if (state.console.length > CONSOLE_KEEP) state.console.shift(); };
 
   function onMessage(state, method, p) {
+    if (state.muted) return; // item 2.5: nothing is kept while a site question is open
     if (method === 'Runtime.consoleAPICalled' || method === 'Runtime.exceptionThrown') { addLine(state, consoleEntry(method, p, now())); return; }
     if (method === 'Network.requestWillBeSent') state.traffic.set(p.requestId, { url: p.request.url, type: p.type, start: now() });
     else if (method === 'Network.webSocketCreated') state.traffic.set(p.requestId, { url: p.url, type: 'WebSocket', start: now() });
@@ -88,6 +89,7 @@ function createCdpTabs({ showNative = true, now = Date.now } = {}) {
       return { traffic: state.traffic, startedAt: state.since };
     },
     dialog: contents => stateOf(contents).dialog,
+    mute: (contents, on) => { stateOf(contents).muted = on; },
     answerDialog(contents, accept, text) {
       const dialog = stateOf(contents).dialog;
       if (!dialog) return null;
@@ -107,6 +109,7 @@ function createCdpHost({ need, show, showNative = true }) {
     show,
     watch: id => tabs.watch(need(id)),
     detach: id => tabs.detach(need(id)),
+    mute: (id, on) => { try { tabs.mute(need(id), on); } catch { /* the tab is gone */ } },
     send: (id, method, params, options) => cdp.send(need(id), method, params, options),
     zoomOf: id => need(id).getZoomFactor(),
     consoleOf: async id => { const contents = need(id); await tabs.watch(contents); return tabs.console(contents); },

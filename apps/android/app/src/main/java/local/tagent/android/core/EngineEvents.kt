@@ -33,6 +33,9 @@ enum class EventAction {
 
     /** `mesh-wake`: the engine asks this phone to bring the private network's tunnel up (or says it was removed): MeshController.handleEvent. */
     MESH_WAKE,
+
+    /** `clipboard`: the shared clipboard has a new entry, or a switch changed: ClipboardSync.receive. */
+    FETCH_CLIPBOARD,
 }
 
 object EngineEvents {
@@ -48,6 +51,7 @@ object EngineEvents {
         "vpn-nodes" to EventAction.APPLY_NODES,
         "vpn-files" to EventAction.FETCH_FILES,
         "mesh-wake" to EventAction.MESH_WAKE,
+        "clipboard" to EventAction.FETCH_CLIPBOARD,
     )
 
     const val MAX_EVENTS = 50

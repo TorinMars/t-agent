@@ -117,4 +117,11 @@ const EXTENSION_EVENTS = Object.freeze({
   changed: 'changed',  // {}  the list of installed extensions changed: ask for state() again
 });
 
-module.exports = { CHANNELS, EVENT_CHANNEL, EVENTS, PAGE_CHANNELS, COMMAND_CHANNEL, COMMANDS, CHROME_CHANNELS, DATA_CHANNELS, DATA_EVENT_CHANNEL, DATA_EVENTS, EXTENSION_CHANNELS, EXTENSION_EVENT_CHANNEL, EXTENSION_EVENTS };
+// Item 2.5: the permission gate's screens (overlay.js). Requests come from a UI window or from its overlay view above a tab.
+const GATE_CHANNELS = Object.freeze({
+  state: 'gate:state',    // ()              { view, panelOpen, canAsk } of the window's active tab (view: gate-control.js `view`, or null)
+  action: 'gate:action',  // (name, args)    answer, crossing, pause, takeOver, resume, takeBack, mode, interrupt, sessions, handOver, show, panel; resolves to { ok, ... }
+});
+const GATE_EVENT_CHANNEL = 'gate:event'; // the same object as gate:state, sent whenever it may have changed
+
+module.exports = { GATE_CHANNELS, GATE_EVENT_CHANNEL, CHANNELS, EVENT_CHANNEL, EVENTS, PAGE_CHANNELS, COMMAND_CHANNEL, COMMANDS, CHROME_CHANNELS, DATA_CHANNELS, DATA_EVENT_CHANNEL, DATA_EVENTS, EXTENSION_CHANNELS, EXTENSION_EVENT_CHANNEL, EXTENSION_EVENTS };

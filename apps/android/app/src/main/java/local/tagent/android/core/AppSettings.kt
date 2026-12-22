@@ -4,7 +4,7 @@ package local.tagent.android.core
  * The first level of App settings ("The settings tree" in docs/design/android-app-settings.md): the items in their order and the one line under each, which says the
  * item's current state. Pure: the screen gathers [SettingsState] and turns each [Summary] into its string (SettingsActivity.kt).
  */
-enum class SettingsItem { VPN, SKIP_ADS, FLOAT_BALL, REMOTE_ADB, MESH, MUSIC, NOTIFICATIONS, ACCOUNT, SERVICE, ABOUT }
+enum class SettingsItem { VPN, SKIP_ADS, FLOAT_BALL, REMOTE_ADB, MESH, CLIPBOARD, MUSIC, NOTIFICATIONS, ACCOUNT, SERVICE, ABOUT }
 
 /** What T-Music's row says: playing a song, the number of songs, or that the music permission is not given yet. */
 enum class MusicRowState { NOT_ALLOWED, SONGS, PLAYING }
@@ -39,6 +39,9 @@ data class SettingsState(
     /** The private network: the tunnel is up, or this phone is registered (a line for each). */
     val meshUp: Boolean = false,
     val meshRegistered: Boolean = false,
+    /** The shared clipboard as last heard from the engine: the app is on, and this phone's switch. */
+    val clipboardOn: Boolean = false,
+    val clipboardShare: Boolean = true,
     val music: MusicRowState = MusicRowState.NOT_ALLOWED,
     /** The title of the song playing ([MusicRowState.PLAYING]) or the number of songs ([MusicRowState.SONGS]). */
     val musicDetail: String = "",
@@ -50,6 +53,7 @@ enum class SummaryKey {
     BALL_SHOWN, BALL_HIDDEN, BALL_OFF,
     ADB_OFF, ADB_WAITING, ADB_ON,
     MESH_NOT_JOINED, MESH_OFF, MESH_UP,
+    CLIPBOARD_APP_OFF, CLIPBOARD_PAUSED, CLIPBOARD_ON,
     MUSIC_NOT_ALLOWED, MUSIC_SONGS, MUSIC_PLAYING,
     NOTIFY_OFF, NOTIFY_BLOCKED, NOTIFY_SIGN_IN, NOTIFY_MAIN_ONLY, NOTIFY_CONNECTED, NOTIFY_CONNECTING, NOTIFY_UNREACHABLE, NOTIFY_TOO_OLD,
     ACCOUNT_LOCKED, ACCOUNT_UNLOCKED, ACCOUNT_NONE,
@@ -63,7 +67,7 @@ data class Summary(val key: SummaryKey, val args: List<String> = emptyList())
 object AppSettings {
     /** The items of the first level, in the order of the screen. */
     val ITEMS: List<SettingsItem> = listOf(
-        SettingsItem.VPN, SettingsItem.SKIP_ADS, SettingsItem.FLOAT_BALL, SettingsItem.REMOTE_ADB, SettingsItem.MESH, SettingsItem.MUSIC, SettingsItem.NOTIFICATIONS, SettingsItem.ACCOUNT,
+        SettingsItem.VPN, SettingsItem.SKIP_ADS, SettingsItem.FLOAT_BALL, SettingsItem.REMOTE_ADB, SettingsItem.MESH, SettingsItem.CLIPBOARD, SettingsItem.MUSIC, SettingsItem.NOTIFICATIONS, SettingsItem.ACCOUNT,
         SettingsItem.SERVICE, SettingsItem.ABOUT,
     )
 
@@ -97,6 +101,11 @@ object AppSettings {
             state.meshUp -> Summary(SummaryKey.MESH_UP)
             state.meshRegistered -> Summary(SummaryKey.MESH_OFF)
             else -> Summary(SummaryKey.MESH_NOT_JOINED)
+        }
+        SettingsItem.CLIPBOARD -> when {
+            !state.clipboardOn -> Summary(SummaryKey.CLIPBOARD_APP_OFF)
+            !state.clipboardShare -> Summary(SummaryKey.CLIPBOARD_PAUSED)
+            else -> Summary(SummaryKey.CLIPBOARD_ON)
         }
         SettingsItem.MUSIC -> when (state.music) {
             MusicRowState.NOT_ALLOWED -> Summary(SummaryKey.MUSIC_NOT_ALLOWED)

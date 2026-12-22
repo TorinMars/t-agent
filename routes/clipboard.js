@@ -3,6 +3,7 @@
 //   createClipboardRouter, mounted at /api/clipboard (the page) and /api/android-app/clipboard (the Android app; main engine only there).
 //   createClipboardRelayRouter, mounted at /api/tcli (`tcli clip`: the terminal credential, this machine only).
 const express = require('express');
+const { isPhoneDevice } = require('../services/clipboard-phones');
 const { ClipboardError, MAX_TEXT_BYTES, MAX_IMAGE_BYTES } = require('../services/clipboard-store');
 
 const MAX_WAIT_S = 25;
@@ -11,6 +12,7 @@ const DEVICE_ID = /^[A-Za-z0-9-]{1,64}$/;
 
 const defaultClipboard = () => require('../services/shared-clipboard').getSharedClipboard();
 const defaultSync = () => require('../services/clipboard-sync').getClipboardSync();
+const defaultPhones = () => require('../services/clipboard-phones').getClipboardPhones();
 const defaultSelf = () => { const { engine_id: instanceId, name } = require('../services/engine-identity').getEngineIdentity(); return { instance_id: instanceId, name }; };
 
 function sendError(res, error) {
@@ -45,16 +47,25 @@ function createEntry(clipboard, body, source) {
 }
 
 function createClipboardRouter({
-  clipboard = defaultClipboard, sync = defaultSync, self = defaultSelf, requireAuth = require('../middleware/auth'), clientOrigin = require('../middleware/client-origin'),
+  clipboard = defaultClipboard, sync = defaultSync, self = defaultSelf, phones = defaultPhones, requireAuth = require('../middleware/auth'), clientOrigin = require('../middleware/client-origin'),
 } = {}) {
   const router = express.Router();
   router.use(clientOrigin, requireAuth);
   const json = express.json({ limit: BODY_LIMIT });
 
+  // A request of the Android app carries its install's id; its switch is in the answers as `phone: { share }`.
+  const phoneOf = req => {
+    const id = String(req.get('x-ta-device') || '');
+    if (!DEVICE_ID.test(id)) return {};
+    let name = String(req.get('x-ta-device-name') || '');
+    try { name = decodeURIComponent(name); } catch { /* as sent */ }
+    const phone = phones().seen(id, name);
+    return { phone: { share: phone.share } };
+  };
   router.get('/', handle(req => {
     const service = clipboard();
     return {
-      ...service.store.list(req.query), seq: service.store.maxSeq(), device: service.device(), enabled: service.enabled(),
+      ...service.store.list(req.query), seq: service.store.maxSeq(), device: service.device(), enabled: service.enabled(), ...phoneOf(req),
       limits: { text_bytes: MAX_TEXT_BYTES, image_bytes: MAX_IMAGE_BYTES },
     };
   }));
@@ -63,7 +74,7 @@ function createClipboardRouter({
     const service = clipboard();
     const after = Math.max(0, Math.floor(Number(req.query.after)) || 0);
     const wait = Math.min(MAX_WAIT_S, Math.max(0, Number(req.query.wait) || 0));
-    const answer = () => ({ ...service.store.changes(after), enabled: service.enabled() });
+    const answer = () => ({ ...service.store.changes(after), enabled: service.enabled(), ...phoneOf(req) });
     if (!wait || service.store.maxSeq() !== after) return answer();
     return new Promise(resolve => {
       let unsubscribe = () => {};
@@ -89,6 +100,8 @@ function createClipboardRouter({
     const source = phone
       ? { kind: 'phone', id: DEVICE_ID.test(device) ? device : 'phone', name: given.name || 'Phone' }
       : { kind: 'web', id: me.instance_id, name: given.name || 'Web page' };
+    if (phone && !phones().shares(source.id)) throw new ClipboardError('CLIPBOARD_PAUSED', 'Sharing is off for this phone', 409);
+    if (phone && DEVICE_ID.test(device)) phones().seen(device, given.name);
     return createEntry(clipboard(), req.body, source);
   }));
   router.delete('/entries/:id', handle(req => {
@@ -100,8 +113,16 @@ function createClipboardRouter({
     return { entry: store.view(store.restore(req.params.id)) };
   }));
   router.delete('/', handle(() => ({ ok: true, removed: clipboard().store.clearAll() })));
-  router.get('/devices', handle(async () => ({ devices: await sync().devices() })));
-  router.put('/devices/:instanceId', express.json({ limit: '4kb' }), handle(async req => ({ devices: await sync().setDevice(req.params.instanceId, req.body && req.body.share) })));
+  // The engines, then the phones.
+  router.get('/devices', handle(async () => ({ devices: [...await sync().devices(), ...phones().devices()] })));
+  router.put('/devices/:instanceId', express.json({ limit: '4kb' }), handle(async req => {
+    const share = req.body && req.body.share;
+    const id = req.params.instanceId;
+    if (!isPhoneDevice(id)) return { devices: [...await sync().setDevice(id, share), ...phones().devices()] };
+    if (typeof share !== 'boolean') throw new ClipboardError('VALIDATION_FAILED', 'share must be true or false');
+    if (!phones().setShare(id, share)) throw new ClipboardError('CLIPBOARD_DEVICE_UNKNOWN', 'There is no such device', 404);
+    return { devices: [...await sync().devices(), ...phones().devices()] };
+  }));
   return router;
 }
 

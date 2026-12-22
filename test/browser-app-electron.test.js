@@ -96,7 +96,7 @@ test('T-Agent Browser skeleton: tabs, navigation, window.open policy, process mo
     });
 
     await t.test('the UI window exposes only its own groups of window.tagentBrowser, with no Node', async () => {
-      assert.deepEqual((await ui.evaluate(() => Object.keys(window.tagentBrowser))).sort(), ['bookmarks', 'chrome', 'data', 'downloads', 'extensions', 'history', 'importChrome', 'page', 'tabs']);
+      assert.deepEqual((await ui.evaluate(() => Object.keys(window.tagentBrowser))).sort(), ['bookmarks', 'chrome', 'data', 'downloads', 'extensions', 'gate', 'history', 'importChrome', 'page', 'tabs']);
       assert.deepEqual(await ui.evaluate(() => Object.keys(window.tagentBrowser.extensions).sort()),
         ['actionClick', 'actions', 'installFile', 'loadUnpacked', 'on', 'openManager', 'remove', 'setEnabled', 'setSupport', 'state']);
       assert.deepEqual(await ui.evaluate(() => Object.keys(window.tagentBrowser.page).sort()), ['find', 'on', 'resetZoom', 'stopFind', 'zoom']);

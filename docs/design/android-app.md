@@ -110,6 +110,7 @@ The app tells the person what needs them (T-Attention items waiting for an answe
     | `skip-rules` | engine (`android_skip_rules_v1`) | `services/android-skip-rules.js`: any write whose bundle `stamp` (what the phone fetches) differs: an import, a set or the built-in switch, an app turned off, the daily refresh of an address, the sync's import | `SkipRulesSync.fetch(force = true)`; `SkipAdService` reads the new copy at its next window change (`SkipRulesFile.read` sees the file's new time and size; no timer) |
     | `app-update` | engine | `services/android-apk.js`: a fetch of the engine's version that finished and was verified, or a poll of an app older than the app this engine already offers (its own build, a fetch of an earlier run); once per version and engine process. `data: { version }` | `updater.check(force = true)` when `version` is newer than the app; then the rules of "Updates" (download, verify, the ready message, the install after a minute in the background with "Install updates automatically" on) |
     | `mesh-wake` | engine | `services/mesh-phone.js` wake and remove of a phone member (`data { action, id, member, at }`) | the phone's mesh service ("The phone as a member (phase 2)" in [private-network.md](private-network.md)) |
+    | `clipboard` | engine | `services/shared-clipboard.js` a new entry, or the app turned on or off; `services/clipboard-phones.js` a phone's switch (no data) | `ClipboardSync.receive` ("Phase 2: the Android app" in [shared-clipboard.md](shared-clipboard.md)) |
 
     A `person` event goes to the polls of that login; an `engine` event to every login of the engine, and an owner the queue first sees later (a phone back after the engine restarted: its reset, then `after=0`) gets the latest of each engine topic. A change saved by the same phone wakes it too (the engine does not track which device saved it); the app's fetch then finds nothing new (304, the same list, the same stamp, the same version) and does nothing.
   - *The app's poll tells the engine its version* (the user agent): a poll of an app older than the engine starts the engine's fetch of the app of its version ("Getting the app"), as an ask of `GET /api/system/android-app` does, so a new version reaches the phone without the page or About being opened.
@@ -188,6 +189,10 @@ The app has a VPN whose core (tagent-core: mihomo unmodified plus HTTP/HTTPS cap
 ## Private network (2026-12-21)
 
 Settings > Private network (`MeshActivity.kt`, the door `mesh`) joins the phone to the private network of the main engine as a two-way member. It is a second VpnService (`MeshVpnService.kt`, no `android.net.VpnService` intent filter, so Always-on VPN of the T-Agent VPN is not touched) that runs the Go helper `tagent-mesh-tun` (`libtagentmesh.so`, built by `scripts/android-app/build-mesh.js` like the VPN core) on the tun fd. Split routing only (the mesh subnet and the gateway routes), never the default route. It starts on demand and stops after the idle time; another active VPN is handled by `MeshPolicy` (replace dialog, or "busy with another VPN" for a remote wake). The whole design, the engine side and the live-test notes are in "The phone as a member (phase 2)" in `docs/design/private-network.md`.
+
+## Shared clipboard
+
+Receiving, the one-tap send (tile, notification button, floating ball gesture, share sheet) and the screen: "Phase 2: the Android app" in [shared-clipboard.md](shared-clipboard.md).
 
 ## The floating ball
 

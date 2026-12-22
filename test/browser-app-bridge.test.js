@@ -144,7 +144,7 @@ function fakeClock() {
   };
 }
 
-function bridgeFixture({ stored = true, app = { url: 'http://127.0.0.1:3777' }, dispatch = async () => ({}), fetchImpl } = {}) {
+function bridgeFixture({ stored = true, app = { url: 'http://127.0.0.1:3777' }, dispatch = async () => ({}), fetchImpl, more = {} } = {}) {
   FakeSocket.all = [];
   const dataHome = tmp('ta-bridge-home-');
   if (app) fs.writeFileSync(path.join(dataHome, 'app.json'), JSON.stringify(app));
@@ -155,7 +155,7 @@ function bridgeFixture({ stored = true, app = { url: 'http://127.0.0.1:3777' }, 
   const states = [];
   const bridge = createBridge({
     WebSocketImpl: FakeSocket, fs, fetchImpl, dataHome: () => dataHome, tokenStore, dispatch, methods: ['tabs.list'], features: ['session.bind'], version: '0.0.1', userAgent: 'UA',
-    onState: state => states.push(state.status), timers: clock.timers, now: clock.now, random: () => 1,
+    onState: state => states.push(state.status), timers: clock.timers, now: clock.now, random: () => 1, ...more,
   });
   return { bridge, clock, dataHome, tokenStore, states, socket: () => FakeSocket.all[FakeSocket.all.length - 1] };
 }
@@ -202,9 +202,48 @@ test('commands are answered: a result, an error code, a bad code becomes INTERNA
   assert.deepEqual(results.c_2.error, { code: 'TAB_NOT_FOUND', message: 'There is no such tab' });
   assert.deepEqual(results.c_3.error, { code: 'INTERNAL', message: 'boom' });
   assert.equal(results.c_4.error.code, 'TIMEOUT');
-  assert.deepEqual(seen[0], { id: 'c_1', method: 'tabs.list', params: { a: 1 }, session: { key: 'e|1|t' }, timeoutMs: 5000 });
+  const { hold, unhold, onExpire, ...command } = seen[0];
+  assert.deepEqual(command, { id: 'c_1', method: 'tabs.list', params: { a: 1 }, session: { key: 'e|1|t' }, timeoutMs: 5000, cmdId: 'c_1', rules: undefined });
+  for (const fn of [hold, unhold, onExpire]) assert.equal(typeof fn, 'function'); // item 2.5: a question to the person pauses the timer
   assert.equal(seen[1].session, null);
   f.bridge.stop();
+});
+
+test('item 2.5 on the wire: handovers in the hello, approval.answer, rules.changed, a paused command timer, req and res', async () => {
+  const seen = [];
+  let command;
+  const f = bridgeFixture({
+    dispatch: received => { command = received; return new Promise(() => {}); },
+    more: {
+      features: ['approval'], getHandovers: () => [{ tab_id: 3, session_key: 'e|1|t', site: 'https://acme.example', mode: 'ask' }],
+      onApprovalAnswer: message => seen.push(message), onRulesChanged: () => seen.push('rules'), onDisconnect: () => seen.push('gone'),
+    },
+  });
+  f.bridge.start();
+  const socket = f.socket();
+  socket.open();
+  assert.equal(socket.sent[0].handovers[0].tab_id, 3);
+  socket.receive({ type: 'welcome', features: ['ext.req', 'approval'] });
+  socket.receive({ type: 'approval.answer', id: 'ap_abc123', answer: 'deny', by: 'page' });
+  socket.receive({ type: 'rules.changed' });
+  assert.deepEqual(seen, [{ id: 'ap_abc123', answer: 'deny' }, 'rules']);
+  socket.receive({ type: 'cmd', id: 'c_9', method: 'input.click', params: {}, rules: [{ site: 'https://acme.example', kinds: ['send'] }], timeout_ms: 2000 });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(command.rules[0].site, 'https://acme.example');
+  command.hold();
+  f.clock.advance(10000);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(socket.sent.filter(message => message.type === 'result').length, 0, 'held: no timeout');
+  command.unhold();
+  f.clock.advance(2001);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(socket.sent.find(message => message.type === 'result').error.code, 'TIMEOUT');
+  const listed = f.bridge.request('sessions.list');
+  const req = socket.sent.find(message => message.type === 'req');
+  socket.receive({ type: 'res', id: req.id, ok: true, result: { sessions: [{ key: 'e|1|t' }] } });
+  assert.equal((await listed).sessions[0].key, 'e|1|t');
+  f.bridge.stop();
+  assert.equal(seen.at(-1), 'gone');
 });
 
 test('it pings every 20 s and closes a connection that went silent', () => {

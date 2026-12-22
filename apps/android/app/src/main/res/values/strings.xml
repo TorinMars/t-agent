@@ -960,4 +960,35 @@
     <string name="mesh_replace_action">Replace</string>
     <string name="mesh_vpn_back_title">Turn your VPN back on</string>
     <string name="mesh_vpn_back_text">The private network stopped, and the VPN it replaced is still off. Tap to open Android’s VPN settings.</string>
+
+    <!-- The shared clipboard (ClipboardActivity.kt and the one-tap send). -->
+    <string name="settings_clipboard">Shared clipboard</string>
+    <string name="settings_clipboard_on">On</string>
+    <string name="settings_clipboard_paused">Sharing is off for this phone</string>
+    <string name="settings_clipboard_app_off">Turned off in T-Agent</string>
+    <string name="clipboard_intro">What you copy on your computers arrives on this phone. Android does not let an app read the clipboard in the background, so what you copy here is sent with one tap.</string>
+    <string name="clipboard_switch">Share this phone\'s clipboard</string>
+    <string name="clipboard_state_loading">Asking the engine…</string>
+    <string name="clipboard_state_on">On</string>
+    <string name="clipboard_state_paused">Sharing is off for this phone</string>
+    <string name="clipboard_state_app_off">Shared clipboard is turned off. Turn it on in T-Agent\'s Apps.</string>
+    <string name="clipboard_switch_failed">Could not change the switch</string>
+    <string name="clipboard_needs_notifications">Copies from other devices arrive over the notification connection. Turn Notifications on.</string>
+    <string name="clipboard_section_send">Send from this phone</string>
+    <string name="clipboard_send">Send clipboard</string>
+    <string name="clipboard_send_detail">Sends what is on this phone\'s clipboard now</string>
+    <string name="clipboard_send_button">Send</string>
+    <string name="clipboard_add_tile">Add the Quick Settings tile</string>
+    <string name="clipboard_add_tile_detail">Send with one tap from the status bar</string>
+    <string name="clipboard_tile_there">The tile is there already</string>
+    <string name="clipboard_outro">You can also send with the tile \"Send clipboard\", the button of the T-Agent notification, a floating ball gesture, or \"Shared clipboard\" in another app\'s share menu. Everything that is sent is kept in the history, passwords included.</string>
+    <string name="clipboard_sent">Sent to the shared clipboard</string>
+    <string name="clipboard_already">Already in the shared clipboard</string>
+    <string name="clipboard_empty">The clipboard is empty</string>
+    <string name="clipboard_too_large">Too large: text up to 1 MB, pictures up to 10 MB</string>
+    <string name="clipboard_unsupported">Only text and pictures can be sent</string>
+    <string name="clipboard_not_signed_in">Sign in to T-Agent first</string>
+    <string name="clipboard_main_engine">Sign in to the main engine first</string>
+    <string name="clipboard_failed">Could not send</string>
+    <string name="gesture_send_clipboard">Send clipboard</string>
 </resources>

@@ -36,7 +36,7 @@ class PrefsStore(context: Context, file: String = "tagent") : KeyValueStore {
 }
 
 /** The text and status of one HTTP answer. */
-data class HttpAnswer(val status: Int, val body: String, /** The ETag header, as sent (with its quotes). */ val etag: String? = null)
+data class HttpAnswer(val status: Int, val body: String, /** The ETag header, as sent (with its quotes). */ val etag: String? = null, val bytes: ByteArray? = null)
 
 /** The real health check, timer and a small GET, for the core's state machine and the settings screen. */
 object Live {
@@ -144,6 +144,8 @@ class HttpCall(
     private val maxBytes: Int = 1024 * 1024,
     /** A JSON body (for PATCH and PUT); without one a POST sends an empty body. */
     private val jsonBody: String? = null,
+    /** The answer's bytes as they are ([HttpAnswer.bytes]), not as text: a picture. */
+    private val keepBytes: Boolean = false,
 ) {
     @Volatile private var connection: HttpURLConnection? = null
     @Volatile private var cancelled = false
@@ -191,8 +193,9 @@ class HttpCall(
             if (jsonBody != null) opened.outputStream.use { it.write(jsonBody.toByteArray(Charsets.UTF_8)) } else if (method == "POST") opened.outputStream.close()
             val status = opened.responseCode
             val stream = if (status in 200..299) opened.inputStream else opened.errorStream
-            val body = stream?.use { it.readBytes().take(maxBytes).toByteArray().toString(Charsets.UTF_8) } ?: ""
-            HttpAnswer(status, body, opened.getHeaderField("ETag"))
+            val bytes = stream?.use { it.readBytes().take(maxBytes).toByteArray() }
+            val body = if (keepBytes && status in 200..299) "" else bytes?.toString(Charsets.UTF_8) ?: ""
+            HttpAnswer(status, body, opened.getHeaderField("ETag"), if (keepBytes) bytes else null)
         } catch (e: Exception) {
             failure = PollFailure.of(e)
             reason = UnreachableReason.of(e)

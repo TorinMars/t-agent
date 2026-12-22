@@ -14,6 +14,7 @@ const Database = require('better-sqlite3');
 const { createClipboardStore } = require('../services/clipboard-store');
 const { createSharedClipboard } = require('../services/shared-clipboard');
 const { createClipboardRouter, createClipboardRelayRouter } = require('../routes/clipboard');
+const { createClipboardPhones } = require('../services/clipboard-phones');
 const { createUndoDeletes } = require('../services/undo-deletes');
 const tcli = require('../scripts/tcli');
 
@@ -29,15 +30,16 @@ async function server(t) {
   const undo = createUndoDeletes({ db, setTimer: () => null, clearTimer: () => {} });
   const store = createClipboardStore({ db, dir, selfId: () => 'aaa', undo });
   const written = [];
-  const state = { on: true };
+  const state = { on: true, events: 0 };
+  const phones = createClipboardPhones({ db, onChange: () => { state.events += 1; } });
   const clipboard = createSharedClipboard({
-    db, store, identity: () => ({ instance_id: 'aaa', name: 'TM1' }), enabled: () => state.on,
+    db, store, event: () => { state.events += 1; }, identity: () => ({ instance_id: 'aaa', name: 'TM1' }), enabled: () => state.on,
     watcherFor: () => ({ state: 'running', error: '', start() {}, stop() {}, write(content) { written.push(content); return true; } }),
   });
   const self = () => ({ instance_id: 'aaa', name: 'TM1' });
   const app = express();
   app.use(express.json({ limit: '32mb' }));
-  app.use('/api/clipboard', createClipboardRouter({ clipboard: () => clipboard, self, requireAuth: pass, clientOrigin: pass, sync: () => ({ devices: async () => [], setDevice: async () => [] }) }));
+  app.use('/api/clipboard', createClipboardRouter({ clipboard: () => clipboard, self, requireAuth: pass, clientOrigin: pass, phones: () => phones, sync: () => ({ devices: async () => [], setDevice: async () => [] }) }));
   app.use('/api/tcli', createClipboardRelayRouter({ clipboard: () => clipboard, self, db, verifyToken: () => true, isLocal: () => true, grants: {} }));
   const listener = http.createServer(app);
   await new Promise(resolve => listener.listen(0, '127.0.0.1', resolve));
@@ -125,4 +127,25 @@ test('tcli clip: set, list, get, set --image, get --output, clear', async t => {
   assert.equal((await run(['clip', 'clear'])).code, 1);
   assert.match((await run(['clip', 'clear', '--yes'])).out, /Removed 3 entries/);
   assert.equal((await run(['clip', 'get'])).code, 3);
+});
+
+test('the Android app: it is listed with its own switch, a paused phone cannot send, and a new entry wakes it', async t => {
+  const { call, state } = await server(t);
+  const headers = { 'X-TA-Device': 'dev-9', 'X-TA-Device-Name': 'Pixel 8' };
+  const first = await call('GET', '/api/clipboard?limit=10', null, headers);
+  assert.deepEqual(first.body.phone, { share: true });
+  assert.equal((await call('GET', '/api/clipboard')).body.phone, undefined, 'the page is not a phone');
+  const listed = await call('GET', '/api/clipboard/devices');
+  assert.deepEqual(listed.body.devices.map(device => [device.instance_id, device.name, device.share, device.state]), [['phone:dev-9', 'Pixel 8', true, 'running']]);
+  const off = await call('PUT', '/api/clipboard/devices/phone:dev-9', { share: false });
+  assert.equal(off.body.devices[0].state, 'paused');
+  assert.equal(state.events, 1, 'a switch wakes the phone');
+  const refused = await call('POST', '/api/clipboard', { kind: 'text', text: 'x', source: { kind: 'phone', name: 'Pixel 8' } }, headers);
+  assert.equal(refused.status, 409);
+  assert.equal(refused.body.error, 'CLIPBOARD_PAUSED');
+  assert.equal((await call('GET', '/api/clipboard/changes?after=0', null, headers)).body.phone.share, false);
+  assert.equal((await call('PUT', '/api/clipboard/devices/phone:nobody', { share: true })).status, 404);
+  assert.equal((await call('PUT', '/api/clipboard/devices/phone:dev-9', { share: 'yes' })).status, 400);
+  await call('POST', '/api/clipboard', { kind: 'text', text: 'from the page' });
+  assert.equal(state.events, 2, 'a new entry wakes the phone');
 });

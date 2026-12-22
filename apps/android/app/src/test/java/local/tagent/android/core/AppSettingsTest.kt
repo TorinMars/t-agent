@@ -18,7 +18,7 @@ class AppSettingsTest {
     @Test
     fun theItemsInTheirOrder() {
         assertEquals(
-            listOf(SettingsItem.VPN, SettingsItem.SKIP_ADS, SettingsItem.FLOAT_BALL, SettingsItem.REMOTE_ADB, SettingsItem.MESH, SettingsItem.MUSIC, SettingsItem.NOTIFICATIONS, SettingsItem.ACCOUNT, SettingsItem.SERVICE, SettingsItem.ABOUT),
+            listOf(SettingsItem.VPN, SettingsItem.SKIP_ADS, SettingsItem.FLOAT_BALL, SettingsItem.REMOTE_ADB, SettingsItem.MESH, SettingsItem.CLIPBOARD, SettingsItem.MUSIC, SettingsItem.NOTIFICATIONS, SettingsItem.ACCOUNT, SettingsItem.SERVICE, SettingsItem.ABOUT),
             AppSettings.ITEMS,
         )
         assertEquals(SettingsItem.entries.toSet(), AppSettings.ITEMS.toSet())

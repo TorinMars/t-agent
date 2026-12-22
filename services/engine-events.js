@@ -12,6 +12,7 @@
 //   app-update     engine   services/android-apk.js: a newer app is ready on this engine (data { version })
 //   vpn-nodes      person   services/vpn-core.js: the engine's twin core chose another node in a url-test or fallback group (data { groups, at } when it fits)
 //   vpn-files      person   services/vpn-core.js: the provider files or geo databases of the engine's twin core changed (no data: the app reads vpn-files)
+//   clipboard      engine   services/shared-clipboard.js: a new entry of the shared clipboard, or the app turned on or off; services/clipboard-phones.js: a phone's switch (no data: the app reads the list)
 //   mesh-wake      engine   services/mesh-phone.js: a request to the phone of the private network (data { action: 'wake' | 'remove', id, member, at }): bring the tunnel up and answer, or forget the registration
 // `person` events go to the poller of that login, `engine` events to every login of this engine (the rules and the APK are one per engine).
 //
@@ -25,6 +26,7 @@ const TOPICS = Object.freeze({
   'vpn-nodes': 'person',
   'vpn-files': 'person',
   'mesh-wake': 'engine',
+  clipboard: 'engine',
 });
 const TOPIC_NAMES = Object.freeze(Object.keys(TOPICS));
 

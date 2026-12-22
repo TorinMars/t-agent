@@ -1235,7 +1235,17 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
             GestureAction.MEDIA_NEXT -> mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
             GestureAction.MEDIA_PREVIOUS -> mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
             GestureAction.SCREENSHOT -> shots.screen()
+            GestureAction.SEND_CLIPBOARD -> sendClipboard()
             GestureAction.SELECT, GestureAction.NONE -> Unit
+        }
+    }
+
+    /** The send activity reads the clipboard while it is in front; the service itself never does. */
+    private fun sendClipboard() {
+        try {
+            startActivity(ClipboardSendActivity.intent(this))
+        } catch (e: RuntimeException) {
+            // Refused by the system: the tile and the share sheet remain.
         }
     }
 

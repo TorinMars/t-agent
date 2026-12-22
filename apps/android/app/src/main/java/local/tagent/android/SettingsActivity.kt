@@ -89,6 +89,7 @@ class SettingsActivity : SettingsScreen() {
                 SettingsItem.FLOAT_BALL -> R.string.settings_float_ball to R.drawable.ic_ball_normal
                 SettingsItem.REMOTE_ADB -> R.string.settings_remote_adb to R.drawable.ic_settings_remote_adb
                 SettingsItem.MESH -> R.string.settings_mesh to R.drawable.ic_settings_mesh
+                SettingsItem.CLIPBOARD -> R.string.settings_clipboard to R.drawable.ic_clipboard
                 SettingsItem.MUSIC -> R.string.settings_music to R.drawable.ic_music_note
                 SettingsItem.NOTIFICATIONS -> R.string.settings_notifications to R.drawable.ic_settings_notifications
                 SettingsItem.ACCOUNT -> R.string.settings_account to R.drawable.ic_settings_account
@@ -107,6 +108,7 @@ class SettingsActivity : SettingsScreen() {
             SettingsItem.FLOAT_BALL -> startActivity(forward(FloatBallActivity::class.java))
             SettingsItem.REMOTE_ADB -> startActivity(forward(AdbActivity::class.java))
             SettingsItem.MESH -> startActivity(forward(MeshActivity::class.java))
+            SettingsItem.CLIPBOARD -> startActivity(forward(ClipboardActivity::class.java))
             SettingsItem.MUSIC -> {
                 // The person is past the main screen's lock: T-Music's screens do not ask again ("Entry points" in docs/design/android-music.md).
                 MusicLock.markUnlocked()
@@ -180,6 +182,8 @@ class SettingsActivity : SettingsScreen() {
             adbDebuggingFound = AdbRuntime.ports.connect != null,
             meshUp = MeshRuntime.up,
             meshRegistered = MeshStore(this).registration != null,
+            clipboardOn = ClipboardSync.enabled(this),
+            clipboardShare = ClipboardSync.shares(this),
             music = music,
             musicDetail = playing?.title ?: songs?.let { MusicLibrary.filter(it, showShort).size.toString() }.orEmpty(),
         )
@@ -197,6 +201,9 @@ class SettingsActivity : SettingsScreen() {
             SummaryKey.SKIP_ON -> getString(R.string.settings_skip_state_on)
             SummaryKey.SKIP_ON_RULES -> getString(R.string.settings_skip_line_rules, arg(0))
             SummaryKey.SKIP_OFF -> getString(R.string.settings_skip_state_off)
+            SummaryKey.CLIPBOARD_APP_OFF -> getString(R.string.settings_clipboard_app_off)
+            SummaryKey.CLIPBOARD_PAUSED -> getString(R.string.settings_clipboard_paused)
+            SummaryKey.CLIPBOARD_ON -> getString(R.string.settings_clipboard_on)
             SummaryKey.BALL_SHOWN -> getString(R.string.settings_ball_line_shown)
             SummaryKey.BALL_HIDDEN -> getString(R.string.settings_ball_line_hidden)
             SummaryKey.BALL_OFF -> getString(R.string.settings_skip_state_off)

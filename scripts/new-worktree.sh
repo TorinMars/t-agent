@@ -8,7 +8,8 @@ name="${1:?Usage: scripts/new-worktree.sh <name> [branch]}"
 branch="${2:-feat/$name}"
 root="$(git rev-parse --show-toplevel)"
 # From inside a worktree, use the main checkout (the first entry of the list) as the base.
-main="$(git -C "$root" worktree list --porcelain | awk '/^worktree /{print substr($0, 10); exit}')"
+# awk reads the whole list: stopping at the first line would end git with SIGPIPE when there are many worktrees, and with it the script (pipefail).
+main="$(git -C "$root" worktree list --porcelain | awk '/^worktree / && !found {print substr($0, 10); found = 1}')"
 target="$(dirname "$main")/$(basename "$main")-worktrees/$name"
 
 [ -e "$target" ] && { echo "Already exists: $target" >&2; exit 1; }

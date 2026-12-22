@@ -57,7 +57,7 @@ export const useLayer = () => useContext(LayerContext);
 
 // `bar`: false leaves the title row to the content (a screen with a title row of its own); `title` / `titleId` / `closeId` name the row it draws; `extra`: nodes before the close button.
 export function TopLayer({ id, surface, open, onClose, onStep, onExited, wide = false, title = '', titleId = `${id}-title`, closeId, titleClass, closeClass, translate, label = '', bar = true, extra = null,
-  sub = null, paperClassName = '', paperProps = null, rootProps = null, zIndex = 0, children }) {
+  sub = null, paperClassName = '', paperProps = null, rootProps = null, zIndex = 0, restoreFocus = false, children }) {
   const swipe = useSwipeUp(() => onClose());
   const context = useMemo(() => ({ wide }), [wide]);
   const switching = wide && isSwitching();
@@ -71,6 +71,8 @@ export function TopLayer({ id, surface, open, onClose, onStep, onExited, wide = 
     if (native && typeof native === 'object') native.h5Step = true;
     onStep();
   };
+  // On a computer the Drawer gives no focus back by itself (it would put it on the rail button that opened it): panels.mjs does. `restoreFocus`: a page over
+  // Settings gives it back to its row there.
   // On a computer the focus is not held inside (the rail stays usable), and a button that goes away (a card's grade) leaves it on the page: Escape then still goes to the layer when it
   // is the top modal and the key was not taken by a field or a menu (the old pages did the same with a listener on the document).
   const latest = useRef(null);
@@ -92,7 +94,7 @@ export function TopLayer({ id, surface, open, onClose, onStep, onExited, wide = 
     <Drawer
       anchor="top" id={id} {...rootProps} data-surface={surface} data-layer={surface} data-layout={wide ? 'wide' : undefined} open={open} onClose={handle} sx={[ROOT_SX, zIndex ? { zIndex: theme => theme.zIndex.drawer + zIndex } : null]}
       {...(switching ? { transitionDuration: 0 } : {})}
-      ModalProps={{ disableScrollLock: true, closeAfterTransition: false, ...(wide ? { disableEnforceFocus: true } : {}) }}
+      ModalProps={{ disableScrollLock: true, closeAfterTransition: false, ...(wide ? { disableEnforceFocus: true, disableRestoreFocus: !restoreFocus } : {}) }}
       slotProps={{
         transition: { onExited },
         paper: { className: `h5-layer ${paperClassName}`.trim(), role: 'dialog', 'aria-modal': 'true', ...(bar ? { 'aria-labelledby': titleId } : { 'aria-label': label || title }), ...(wide ? { 'data-full': '' } : {}), ...paperProps, ...swipe, sx: [PAPER_SX, wide && PANEL_SX].filter(Boolean) },

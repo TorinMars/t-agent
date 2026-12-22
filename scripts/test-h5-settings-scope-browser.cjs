@@ -25,7 +25,7 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 
 // The group rows of the Settings home (settings-groups.mjs), in order; every one is listed whatever the tab.
-const HOME_GROUPS = ['new-sessions', 'translation', 'sound-vibration', 'engines', 'keys-storage', 'account-security', 'phone-mac-apps', 'plugins', 'connection-details', 'environment', 'usage-recording', 'version-updates'];
+const HOME_GROUPS = ['new-sessions', 'translation', 'sound-vibration', 'engines', 'keys-storage', 'account-security', 'phone-mac-apps', 'plugins', 'connection-details', 'environment', 'usage-recording', 'agent-changes', 'version-updates'];
 const SHARED = ['translate', 'voice', 'oss', 'oss-agent-access', 'agent-config', 'attention-summary', 'attention-guide', 'notify-rules', 'notifier-plugins', 'widget-language', 'task-list-devices'];
 const DEVICE = ['workdir', 'access', 'authenticator', 'engine-name', 'widget-enabled', 'peer-fs', 'restart'];
 

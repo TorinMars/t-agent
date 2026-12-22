@@ -191,6 +191,8 @@ app.use('/api/tcli', require('./routes/open-link').createOpenLinkRelayRouter());
 // The session relay (routes/tcli-session.js, `tcli session` in a T-Agent terminal): a message to another session of the person, opened when it is not running;
 // same credential and this-machine rule, its own body parser after the credential check.
 app.use('/api/tcli', require('./routes/tcli-session').createSessionRelayRouter());
+// The relay of `tcli settings`, `app`, `system` and `task` (routes/tcli-settings.js, docs/design/agent-settings.md): same credential and this-machine rule.
+app.use('/api/tcli', require('./routes/tcli-settings').createAgentRelayRouter());
 
 // The mind map routes (routes/mindmap.js: /api/mindmaps, /v1/mindmaps and the proxy /api/remote-servers/:id/mindmaps), /v1/attention (routes/attention.js,
 // the token is checked first), /v1/linked-services (routes/linked-services.js) and /v1/oss/files (routes/tcli.js, a streamed upload of any type) parse their
@@ -322,6 +324,8 @@ app.use('/api/agent-skills', require('./routes/agent-skills').createAgentSkillsR
 app.use('/api/plugin-market', require('./routes/plugin-market').createPluginMarketRouter());
 // Which apps are on and which are pinned to the bar and the rail (routes/apps.js, services/apps-enabled.js, "Migration" step 3 in docs/design/apps-and-navigation.md).
 app.use('/api/apps', require('./routes/apps').createAppsRouter());
+// The record of changes by agent sessions, its Undo and the person's answer to a waiting request (routes/tcli-settings.js).
+app.use('/api/agent-changes', require('./routes/tcli-settings').createAgentChangesPageRouter());
 app.use('/api/attention/widget/settings', attentionWidgetRoutes.settings);
 app.use('/api/attention', attentionRoutes.router);
 // The same service instance as /v1/mindmaps (routes/engine-v1.js), so writes of one map run one at a time whichever path they come in by.
@@ -479,6 +483,47 @@ app.use('/api/public-address', require('./routes/public-address').createPublicAd
   // The T-Attention tasks (services/attention-main.js): only the page's own task routes.
   require('./services/personal-home').getPersonalHome().register(require('./services/attention-main').FEATURE, { allow: require('./services/attention-main').allowsHomeRequest });
 }
+// The page's own routers again, in an app of this process, for `tcli settings` and its operations (services/agent-settings.js): the same services, so a
+// change made by an agent session is the change the page makes. It is not reachable from the network.
+require('./services/agent-settings').registerApp(require('./routes/tcli-settings').createAgentApp([
+  ['/apps', require('./routes/apps').createAppsRouter()],
+  ['/restart-continue', require('./routes/restart-continue').createRestartContinueRouter()],
+  ['/shared-rules', require('./routes/shared-rules').createSharedRulesRouter()],
+  ['/agent-skills', require('./routes/agent-skills').createAgentSkillsRouter()],
+  ['/agent-config', require('./routes/agent-config').createClientRouter({ db: require('./db'), sessionSecret: require('./config').sessionSecret })],
+  ['/translate', require('./routes/translate').createTranslateRouter()],
+  ['/speech', require('./routes/speech').createSpeechRouter()],
+  ['/oss', require('./routes/oss').createOssRouter()],
+  ['/claude-backends', require('./routes/claude-backends').createClaudeBackendsRouter()],
+  ['/agent-backends', require('./routes/agent-backends').createAgentBackendsRouter()],
+  ['/attention-notify', attentionNotify.createRouter()],
+  ['/attention/widget/settings', attentionWidgetRoutes.settings],
+  ['/attention', attentionRoutes.router],
+  ['/access', require('./routes/access').createAccessRouter({ service: () => accessLog, mode: () => getClientAuth().accessMode() })],
+  ['/learn', require('./routes/learn').createLearnRouter()],
+  ['/main-engine', require('./routes/main-engine').createMainEngineRouter()],
+  ['/system', require('./routes/system')],
+  ['/remote-servers', require('./routes/remote-servers')],
+  ['/peer-fs', require('./routes/peer-fs').createPeerFsSettingsRouter()],
+  ['/engine-exec', require('./routes/engine-exec').createEngineExecPageRouter()],
+  ['/sign-in-handover', require('./routes/sign-in-handover').createSettingsRouter()],
+  ['/device-tier', require('./routes/device-tier').createDeviceTierRouter()],
+  ['/device-settings', require('./routes/device-settings').createDeviceSettingsRouter()],
+  ['/task-list/hidden-devices', require('./routes/task-list-prefs').createTaskListPrefsRouter()],
+  ['/claude-code', require('./routes/claude-code').createClaudeCodeRouter()],
+  ['/auth', require('./routes/auth')],
+  ['/ui-events', require('./routes/ui-events').createUiEventsRouter({ service: uiEvents, sync: usageSync })],
+  ['/usage-time', usageTimeRouters.time],
+  ['/vpn/engine-core', require('./routes/vpn-engine-core').createVpnPageEngineCoreRouter()],
+  ['/mesh', require('./routes/mesh').createMeshRouter()],
+  ['/clipboard', require('./routes/clipboard').createClipboardRouter()],
+  ['/browser-ext', require('./routes/browser-ext').createBrowserPageRouter({ bridge: () => browserBridge, localUrl: () => attentionLocalUrl })],
+  ['/mail', require('./routes/mail').createMailRouter({ getBackend: () => require('./services/mail-home').getMailBackend() })],
+  ['/public-address', require('./routes/public-address').createPublicAddressRouter()],
+  ['/plugin-market', require('./routes/plugin-market').createPluginMarketRouter()],
+  ['/tasks', require('./routes/tasks')],
+  ['/task-groups', require('./routes/task-groups')],
+]));
 app.use('/api/remote/v1', require('./routes/remote-api'));
 // Standard Engine API. The Client package bundles it by default and exposes the same protocol as a standalone Engine.
 app.use('/v1', require('./routes/engine-v1'));

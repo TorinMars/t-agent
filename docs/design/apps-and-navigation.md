@@ -121,7 +121,7 @@ The home becomes four sections, one and a half phone screens (screen `settings` 
 - **General:** New sessions (today's Claude group: defaults, whether an interrupted session continues after a restart, shared rules, skills), Translation and voice input, Sound and vibration, T-Attention (notifiers, message rules, AI summary, setup guide).
 - **Account and engines:** Engines (the device list, linking, the main engine, file access, this device's name and version), Keys and storage (Tencent COS, Alibaba OSS and Bailian, DeepSeek, GLM), Account and security (authenticator, passkeys, devices and sign-ins, CLI tokens, access alerts), Phone and Mac apps (pairing, APK, the Mac app).
 - **Apps:** Manage apps (every app with a switch, and what is installed), then one row per enabled app (at most 5 rows, pinned first, then the most used; "All apps (n)" when there are more), the line "Android-only apps" on an Android phone's list, and Plugins and market (listeners, notifiers, the VS Code extension: the plugins without a screen).
-- **Advanced:** Connection details (public address, remote access, tunnels), Environment, Usage recording (button use and time: the switches stay here and recording does not stop when an app is off), Version and updates.
+- **Advanced:** Connection details (public address, remote access, tunnels), Environment, Usage recording (button use and time: the switches stay here and recording does not stop when an app is off), Changes by agent sessions (what they changed with `tcli`, with Undo; [agent-settings.md](agent-settings.md)), Version and updates.
 
 **An app's page** (screen `settings-app`) is the plugin page of task 301 with the app header on top (icon, name, a status line), **On** (the shared enable switch; its data stays when it is off), **Pin**, then **Settings** (its parts, each keeping its `#h5-sec-<part>` id), **Agent sessions** (its tcli group), **Every device** and **This device** (task 301), **Your use** (this week and 30 days) and a text button **Turn off <app>**. The Shared and device tab row stays inside the group pages that have device parts.
 
@@ -184,7 +184,7 @@ A feature is added to `docs/design/apps-and-navigation.md` and the registry in t
 
 An app's screen uses the shared frame: on a computer the panel every app has (`TopLayer`, or `AppSheet` / `PanelPage` on top of it; "The panel" in [page-navigation.md](page-navigation.md)), never a size or position of its own (`test/app-frame.test.js`).
 
-And: platforms; default on or off (off for a niche or costly feature); tcli group and test area; text in both languages; data on the server with a shared scope.
+And: platforms; default on or off (off for a niche or costly feature); tcli group and test area; a new setting is in the settings registry (`lib/settings-registry.js`, [agent-settings.md](agent-settings.md)) or listed there with its reason; text in both languages; data on the server with a shared scope.
 
 ### Layers (the gate, answered)
 

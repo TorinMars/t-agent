@@ -4,7 +4,7 @@
 // cloud key is ever in this process. Groups of commands live in GROUPS below; `oss` works on the bucket of "Image and file upload", `notify`
 // sends the user a message through the T-Attention notifiers (scripts/tcli-notify.js), `mindmap` reads and edits mind maps and their topics
 // (scripts/tcli-mindmap.js), `proto` designs UI prototypes and reads the comments on them (scripts/tcli-proto.js), `attention` runs every t-attention command (scripts/tcli-attention.js), `report` reports problems with T-Agent and missing
-// features and lists them (scripts/tcli-report.js), `session` sends a message to another session of the user (scripts/tcli-session.js), `engine` runs a command or
+// features and lists them (scripts/tcli-report.js), `session` sends a message to another session of the user (scripts/tcli-session.js), `settings`, `app`, `system` and `task` change settings and operate T-Agent (scripts/tcli-settings.js), `engine` runs a command or
 // copies a file on a linked engine (scripts/tcli-engine.js), `mail` reads the user's mailboxes (scripts/tcli-mail.js), `vpn` reads the phone VPN's log (scripts/tcli-vpn.js), `crash` reads the Android app's crashes (scripts/tcli-crash.js), `adb` uses adb on the phone over the internet (scripts/tcli-adb.js).
 // See "tcli (agent command line)" in docs/design/tcli.md. Node built-ins only.
 const fs = require('node:fs');
@@ -90,6 +90,18 @@ Groups
            from this computer over the internet,
            through the T-Agent app and the main
            engine (tcli adb help)
+
+  settings read and change T-Agent settings
+           (tcli settings help)
+
+  app      turn apps on or off, pin them
+           (tcli app help)
+
+  system   version, updates and restart of
+           T-Agent (tcli system help)
+
+  task     create, rename, move, archive and
+           restore tasks (tcli task help)
 
   report   report a problem in T-Agent itself
            or a missing feature; read and
@@ -500,6 +512,10 @@ GROUPS.clip = require('./tcli-clip').createClipGroup({ ...helpers, parseArgs, ca
 GROUPS.vpn = require('./tcli-vpn').createVpnGroup({ ...helpers, parseArgs, callJson });
 GROUPS.crash = require('./tcli-crash').createCrashGroup({ ...helpers, parseArgs, callJson });
 GROUPS.adb = require('./tcli-adb').createAdbGroup({ ...helpers, parseArgs, callJson });
+GROUPS.settings = require('./tcli-settings').createSettingsGroup({ ...helpers, parseArgs, callJson });
+GROUPS.app = require('./tcli-settings').createAppGroup({ ...helpers, parseArgs, callJson });
+GROUPS.system = require('./tcli-settings').createSystemGroup({ ...helpers, parseArgs, callJson });
+GROUPS.task = require('./tcli-settings').createTaskGroup({ ...helpers, parseArgs, callJson });
 
 async function main(argv = process.argv.slice(2), { env = process.env, stdin = process.stdin, stdout = process.stdout, stderr = process.stderr, cwd = process.cwd() } = {}) {
   const out = text => stdout.write(`${text}\n`);

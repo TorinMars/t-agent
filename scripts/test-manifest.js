@@ -190,9 +190,9 @@ module.exports = {
     },
     {
       name: 'settings',
-      sources: [H + 'Settings*.jsx', 'services/claude-backends.js', 'routes/claude-backends.js', 'lib/claude-backends.js', H + 'screen-settings.jsx', H + 'settings-*.mjs', H + 'ScopeLabel.jsx', H + 'DeviceTarget.jsx', H + 'device-*.mjs', H + 'MainEngine.jsx', H + 'main-engine*.mjs', H + 'core-fetch.mjs', H + 'page-scope.mjs', H + 'VersionUpdates.jsx',
-        H + 'KeyboardSettings.jsx', H + 'StorageSettings.jsx', H + 'TranslateSettings.jsx', H + 'VoiceSettings.jsx', H + 'WorkdirSettings.jsx', H + 'BailianSettings.jsx', H + 'bailian-status.mjs', H + 'KeyFrom.jsx', H + 'screen-dialogs.jsx', H + 'oss-test.mjs', H + 'passkey-hint.mjs', H + 'unsaved-cards.mjs', 'routes/device-settings.js', 'routes/settings-sync.js', 'services/settings-sync*.js'],
-      tests: ['scripts/test-h5-settings*-browser.cjs', 'scripts/test-h5-device-settings-browser.cjs'],
+      sources: [H + 'Settings*.jsx', 'services/claude-backends.js', 'routes/claude-backends.js', 'lib/claude-backends.js', H + 'screen-settings.jsx', H + 'settings-*.mjs', H + 'ScopeLabel.jsx', H + 'DeviceTarget.jsx', H + 'device-*.mjs', H + 'MainEngine.jsx', H + 'main-engine*.mjs', H + 'core-fetch.mjs', H + 'page-scope.mjs', H + 'VersionUpdates.jsx', H + 'AgentChanges.jsx',
+        H + 'KeyboardSettings.jsx', H + 'StorageSettings.jsx', H + 'TranslateSettings.jsx', H + 'VoiceSettings.jsx', H + 'WorkdirSettings.jsx', H + 'BailianSettings.jsx', H + 'bailian-status.mjs', H + 'KeyFrom.jsx', H + 'screen-dialogs.jsx', H + 'oss-test.mjs', H + 'passkey-hint.mjs', H + 'unsaved-cards.mjs', 'routes/device-settings.js', 'routes/settings-sync.js', 'services/settings-sync*.js', 'lib/settings-registry.js', 'services/agent-settings.js', 'routes/tcli-settings.js', 'lib/internal-request.js', 'scripts/tcli-settings.js'],
+      tests: ['scripts/test-h5-settings*-browser.cjs', 'scripts/test-h5-device-settings-browser.cjs', 'scripts/test-h5-agent-settings-browser.cjs'],
     },
     {
       name: 'engines-and-updates',
@@ -272,7 +272,7 @@ module.exports = {
         'scripts/test-h5-enter-keys-browser.cjs', 'scripts/test-h5-ime-pairs-browser.cjs', 'scripts/test-h5-key-haptics-browser.cjs',
         'scripts/test-h5-space-key-browser.cjs', 'scripts/test-h5-paste-browser.cjs', 'scripts/test-h5-tui-wheel-browser.cjs', 'scripts/test-h5-wheel-stuck-browser.cjs', 'scripts/test-h5-handle-smooth-browser.cjs',
         'scripts/test-h5-warm-terminals-browser.cjs', 'scripts/test-h5-resize-sync-browser.cjs', 'scripts/test-h5-compact-draft-browser.cjs', 'scripts/test-h5-claude-backend-browser.cjs', 'scripts/test-h5-deepseek-recent-e2e-browser.cjs', 'scripts/test-h5-continue-drafts-browser.cjs',
-        'scripts/test-h5-initial-command-browser.cjs', 'scripts/test-h5-translate-append-browser.cjs', 'scripts/test-h5-translate-review-browser.cjs', 'scripts/test-h5-peek-after-switch-browser.cjs',
+        'scripts/test-h5-initial-command-browser.cjs', 'scripts/test-h5-translate-append-browser.cjs', 'scripts/test-h5-paste-fold-browser.cjs', 'scripts/test-h5-translate-review-browser.cjs', 'scripts/test-h5-peek-after-switch-browser.cjs',
         'scripts/test-h5-viewport-collapse-browser.cjs', 'scripts/test-h5-open-link-browser.cjs', 'scripts/test-h5-open-terminal-link-browser.cjs',
         'scripts/test-h5-file-links-browser.cjs', 'scripts/test-h5-presence-browser.cjs', 'scripts/test-h5-voice-toggle-browser.cjs',
         'scripts/test-voice-keep-mic-browser.cjs', 'scripts/test-word-translate-browser.cjs', 'scripts/test-h5-mouse-ball-browser.cjs', 'scripts/test-h5-fan-browser.cjs', 'scripts/test-h5-input-block-browser.cjs', 'scripts/test-h5-study-browser.cjs', 'scripts/test-h5-study-place-browser.cjs', 'scripts/test-h5-study-keys-browser.cjs', 'scripts/test-h5-study-agent-browser.cjs', 'scripts/test-h5-study-sentence-browser.cjs', 'scripts/test-h5-key-haptics-browser.cjs',

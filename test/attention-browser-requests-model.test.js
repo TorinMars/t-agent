@@ -271,3 +271,18 @@ test('a notice is raised for each new request, kept while it changes, and taken 
   stop();
   assert.equal(listeners.size, 0);
 });
+
+test('a request about a setting of T-Agent: the sentences, Deny and Allow once, and no buttons for another engine', async () => {
+  const model = await import('../scripts/h5-shell/attention-browser-requests.mjs');
+  const request = { id: 'sr_1', kind: 'setting', what: 'change', engine_id: 'e', task_id: '1', terminal_id: 't', session: { name: 'Fix', task_title: 'Task', agent: 'claude' }, title: 'Main engine', old_text: 'a', new_text: 'b', answer_base: '/api/agent-changes/requests', answers: ['deny', 'allow_once'], expires_at: Date.now() + 1000 };
+  assert.equal(model.titleOf(request), 'Allow Claude to change “Main engine”?');
+  assert.equal(model.bodyOf(request), 'From a to b.');
+  assert.deepEqual(model.buttonsOf(request).map(button => button.answer), ['deny', 'allow_once']);
+  assert.deepEqual(model.noticeOf(request, { phone: true }).actions.map(action => action.answer), ['allow_once', 'deny']);
+  assert.deepEqual(model.noticeOf({ ...request, detail: 'long' }).actions, [], 'a long value is read on the card first');
+  const linked = { ...request, answer_base: null, engine_name: 'K01' };
+  assert.deepEqual(model.buttonsOf(linked), []);
+  assert.match(model.bodyOf(linked), /Answer on the own page of K01\./);
+  assert.equal(model.titleOf({ ...request, what: 'operation', title: 'Stop a running session' }), 'Allow Claude: Stop a running session?');
+  assert.equal(model.feedbackOf('allow_once', { won: true, outcome: 'stale' }), 'The value changed meanwhile: nothing was changed');
+});

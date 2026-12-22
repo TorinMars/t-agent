@@ -567,3 +567,12 @@ I18n.add({
   '1 is waiting for you.': '1 个在等你。',
   '{1} are waiting for you.': '{1} 个在等你。',
 });
+// The requests of `tcli settings` on the cards and notices (scripts/h5-shell/attention-browser-requests.mjs, kind "setting").
+I18n.add({
+  'Allow {1}: {2}?': '允许 {1} 执行：{2}？',
+  'Allow {1} to change “{2}”?': '允许 {1} 修改“{2}”吗？',
+  'From {1} to {2}.': '从 {1} 改为 {2}。',
+  'On {1}.': '目标设备：{1}。',
+  'Answer on the own page of {1}.': '请在 {1} 自己的页面上回答。',
+  'T-Agent · {1} · {2} · {3} · {4}': 'T-Agent · {1} · {2} · {3} · {4}',
+});

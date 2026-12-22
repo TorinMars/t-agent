@@ -16,7 +16,7 @@ test('the home has four sections, and every group page of it opens at its top', 
     'new-sessions', 'translation', 'sound-vibration', 't-attention',
     'engines', 'keys-storage', 'account-security', 'phone-mac-apps',
     'manage-apps', 'plugins',
-    'connection-details', 'environment', 'usage-recording', 'version-updates',
+    'connection-details', 'environment', 'usage-recording', 'agent-changes', 'version-updates',
   ]);
   for (const group of GROUPS) {
     const target = settingsTarget(group.id);
@@ -122,7 +122,7 @@ test('every id of an older Settings still resolves to a part that exists', async
 test('the group list of the Settings page has a title, a description and a phone summary for every group, translated', async () => {
   const { GROUPS, SETTINGS_GROUPS, groupInfo } = await load('settings-target.mjs');
   assert.deepEqual(GROUPS.map(group => group.id), SETTINGS_GROUPS);
-  assert.deepEqual(GROUPS.map(group => group.title), ['New sessions', 'Translation and voice input', 'Sound and vibration', 'T-Attention', 'Engines', 'Keys and storage', 'Account and security', 'Phone and Mac apps', 'Manage apps', 'Plugins and market', 'Connection details', 'Environment', 'Usage recording', 'Version and updates']);
+  assert.deepEqual(GROUPS.map(group => group.title), ['New sessions', 'Translation and voice input', 'Sound and vibration', 'T-Attention', 'Engines', 'Keys and storage', 'Account and security', 'Phone and Mac apps', 'Manage apps', 'Plugins and market', 'Connection details', 'Environment', 'Usage recording', 'Changes by agent sessions', 'Version and updates']);
   const zh = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'i18n-zh-ui.js'), 'utf8');
   for (const group of GROUPS) {
     for (const key of ['title', 'description', 'summary']) {

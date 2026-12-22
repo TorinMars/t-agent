@@ -209,7 +209,7 @@
   const translateInput = $('h5-translate-input');
   // The draft box's text follows its session across devices (public/js/continue-drafts.js, kept in the shared page state; "Drafts" in
   // docs/design/continue-and-drafts.md); wired below, after the box's own handlers ("Drafts that follow their session").
-  const drafts = PageState && window.TAContinue ? window.TAContinue.createDrafts({ input: translateInput, store: PageState, setText: text => setDraftText(text), onNote: note => showDraftNote(note) }) : null;
+  const drafts = PageState && window.TAContinue ? window.TAContinue.createDrafts({ input: translateInput, store: PageState, setText: (text, pastes) => setDraftText(text, pastes), getPastes: () => pastedBlocks(), onNote: note => showDraftNote(note) }) : null;
   const bottomArea = $('h5-bottom'); // the function keys and the message bar; this box is what grows over the terminal
   const picker = $('h5-image-picker');
   const UPLOAD_MAX_FILES = 9; // files per pick or paste; more are refused before anything goes up
@@ -3822,6 +3822,9 @@
     }
     publishActivity();
   }
+  // The requests that wait for the person, of one snapshot: the browser's and the ones about settings and operations of T-Agent (`setting_requests`,
+  // "tcli settings" in docs/design/agent-settings.md). One list: the same cards, notices and counts draw both.
+  const requestsIn = snap => [...(Array.isArray(snap && snap.browser_requests) ? snap.browser_requests : []), ...(Array.isArray(snap && snap.setting_requests) ? snap.setting_requests : [])];
   // -> [activity, subagents, waiting_kind, browser_requests, restart_marks, naming_requests]. `?kinds=1` answers { activity, waiting_kind, browser_requests?, restart_marks?, naming_requests? }; an older Engine answers
   // the bare activity (task ids are numbers, so it has no "activity" key) and no kinds. The browser requests are left out when the list is empty.
   async function readActivity(from) {
@@ -3830,7 +3833,7 @@
       api('GET', `${from.activityBase}/terminal-subagents`).catch(() => ({})), // an Engine older than this feature: no sub-agent information
     ]);
     const withKinds = Boolean(answer && answer.activity && typeof answer.activity === 'object');
-    return [withKinds ? answer.activity : answer, subagents, withKinds ? answer.waiting_kind : null, withKinds && Array.isArray(answer.browser_requests) ? answer.browser_requests : [], withKinds ? answer.restart_marks : null, withKinds ? answer.naming_requests : null];
+    return [withKinds ? answer.activity : answer, subagents, withKinds ? answer.waiting_kind : null, withKinds ? requestsIn(answer) : [], withKinds ? answer.restart_marks : null, withKinds ? answer.naming_requests : null];
   }
   // A failed feed may mean that the service went away: the list is read at once (at most every few seconds), which says so.
   function checkSource(from) {
@@ -3892,7 +3895,10 @@
       const listed = new Set(from.tasks.map(item => String(item.id)));
       for (const request of Array.isArray(snap.browser_requests) ? snap.browser_requests : []) {
         if (!request || !listed.has(String(request.task_id))) continue;
-        requests.push({ ...request, source: from.key, engine_name: from.name || from.label, answer_base: from.key === 'local' ? '/api/browser-approvals' : `${from.activityBase}/browser-approvals` });
+        requests.push({ ...request, source: from.key, engine_name: from.name || from.label, answer_base: request.kind === 'setting'
+          // Only the engine's own page answers a request about its settings: a linked one's is shown without buttons.
+          ? (from.key === 'local' ? '/api/agent-changes/requests' : null)
+          : from.key === 'local' ? '/api/browser-approvals' : `${from.activityBase}/browser-approvals` });
       }
     }
     requests.sort((a, b) => (Number(a.created_at) || 0) - (Number(b.created_at) || 0));
@@ -3981,7 +3987,7 @@
     const object = value => (value && typeof value === 'object' ? value : {});
     const next = {
       activity: object(snap && snap.activity), subagents: object(snap && snap.subagents), waiting_kind: object(snap && snap.waiting_kind),
-      browser_requests: Array.isArray(snap && snap.browser_requests) ? snap.browser_requests : [],
+      browser_requests: requestsIn(snap),
       restart_marks: object(snap && snap.restart_marks), // { task: { terminal: outcome } }: the sessions that carry "Interrupted by a restart"
       naming_requests: object(snap && snap.naming_requests), // { task: { terminal: { session_id, at } } }: the sessions that ask for a name after /clear (syncNaming)
     };
@@ -4562,6 +4568,14 @@
     session.term.paste(command);
     return true;
   };
+  // The text blocks behind the pasted-text markers of the box (public/js/terminal-paste-fold.js; "Pasted text in the text box" in
+  // docs/design/page-terminal-and-bottom-bar.md). A block whose marker was deleted is kept (undo may bring the marker back) but is neither sent nor shared.
+  const PasteFold = window.TAPasteFold || null;
+  let pasteBlocks = {};
+  let boxEmptied = true; // the box was empty since the last block: the next paste is #1 again
+  const pastedBlocks = () => (PasteFold ? PasteFold.attached(translateInput.value, pasteBlocks) : {});
+  const withPastes = (text, blocks) => (PasteFold ? PasteFold.expand(text, blocks) : text);
+  const withoutMarkers = (text, blocks) => (PasteFold ? PasteFold.strip(text, blocks) : text);
   // "Insert path into terminal" of the file viewer: puts the text into the draft box at the caret (a space is added where it would touch a word), sends nothing,
   // closes nothing. Returns whether it went in: there has to be a session shown.
   ui.actions.insertIntoDraft = text => {
@@ -4665,16 +4679,21 @@
   // The owner's rule: when the input line is empty the translation is typed as before; when it already has text, the translation goes on a NEW line after
   // it, and the caller's Enter then sends the whole input. The line break is a carriage return inside ONE bracketed paste (Claude Code and zsh take a
   // pasted line break as a new line, not as Enter). Without bracketed paste a line break would make a shell run the line, so a space joins the two instead.
-  function sendTranslation(target, raw) {
-    const text = pasteText(raw);
-    if (!text) return false;
+  // `blocks`: the pasted text behind the markers of `raw`. It goes in after the translation is tidied, as typed text does (`typedText`): spaces, tabs and blank
+  // lines kept, only invisible control characters dropped.
+  function sendTranslation(target, raw, blocks = {}) {
+    const tidy = pasteText(raw);
+    if (!tidy) return false;
+    const full = text => typedText(withPastes(text, blocks));
+    const keys = text => text.replace(/\n/g, '\r');
     if (inputLineHasText(target)) {
-      if (bracketedPaste(target)) return send(target, `\x1b[200~\r${text.replace(/\n/g, '\r')}\x1b[201~`);
-      return send(target, ` ${TerminalTranslate.sanitize(text)}`);
+      if (bracketedPaste(target)) return send(target, `\x1b[200~\r${keys(full(tidy))}\x1b[201~`);
+      return send(target, ` ${keys(full(TerminalTranslate.sanitize(tidy)))}`);
     }
-    if (asPaste(target, text)) return send(target, `\x1b[200~${text.replace(/\n/g, '\r')}\x1b[201~`);
+    const text = full(tidy);
+    if (asPaste(target, text)) return send(target, `\x1b[200~${keys(text)}\x1b[201~`);
     if (!text.includes('\n')) return send(target, text);
-    return send(target, TerminalTranslate.sanitize(text));
+    return send(target, keys(full(TerminalTranslate.sanitize(tidy))));
   }
   // What the user TYPED (the send arrow) reaches the terminal as typed: any length, every character, spaces, tabs, blank lines and indentation kept, nothing trimmed.
   // Line breaks become carriage returns (what the Enter key sends). Text with a line break or a tab, or one line longer than PASTE_LINE_CHARS, goes in as ONE
@@ -4726,6 +4745,7 @@
     const typed = translateInput.value;
     const text = typed.trim();
     if (translating || !text) return;
+    const blocks = pastedBlocks(); // as they are now: the box may change while the translation runs
     // A reviewed translation without Chinese in it: the Translate action sends the box as it is (the send arrow's path), it does not translate again.
     if (translateFirst && stillTranslation(typed) && !TerminalTranslate.hasChinese(typed)) translateFirst = false;
     const target = session;
@@ -4747,6 +4767,7 @@
         outgoing = result && result.text;
         translated = Boolean(result && result.translated !== false);
         if (!pasteText(outgoing)) throw new Error('Translation result is empty');
+        if (PasteFold) outgoing = PasteFold.restore(outgoing, text, blocks); // the markers come back as they were, or their blocks go at the end
         if (translated && await reviewing) { // review mode: the English goes into the box, nothing is sent
           if (translateInput.value !== typed) { tell('The text changed while it was translating; press Translate again', 'info'); return; }
           const english = String(outgoing).replace(/\r\n?/g, '\n').trim();
@@ -4756,15 +4777,16 @@
           return;
         }
       } else if (!typedText(typed).trim()) throw new Error('Nothing to send');
-      if (!(translateFirst ? sendTranslation(target, outgoing) : sendTyped(target, typed))) throw new Error('Terminal not connected; the text was not sent');
+      if (!(translateFirst ? sendTranslation(target, outgoing, blocks) : sendTyped(target, withPastes(typed, blocks)))) throw new Error('Terminal not connected; the text was not sent');
       setTimeout(() => send(target, '\r'), SUBMIT_DELAY_MS);
       // Sent after a real translation: the sentence becomes a study card ("Collection hooks" in docs/design/learn-english.md), in the background.
-      if (translated && window.LearnCollect) window.LearnCollect.sentence(outgoing, text, taskTitle);
+      if (translated && window.LearnCollect) window.LearnCollect.sentence(withoutMarkers(outgoing, blocks), withoutMarkers(text, blocks), taskTitle);
       // A reviewed translation sent with the send arrow: the text that went out and the Chinese it came from.
-      if (fromReview && window.LearnCollect) window.LearnCollect.sentence(text, fromReview.chinese, taskTitle);
+      if (fromReview && window.LearnCollect) window.LearnCollect.sentence(withoutMarkers(text, blocks), withoutMarkers(fromReview.chinese, blocks), taskTitle);
       review = null;
       const now = translateInput.value; // typed on while the translation ran: keep what came after the sent text
       translateInput.value = now === typed ? '' : now.startsWith(typed) ? now.slice(typed.length) : now;
+      if (!translateInput.value) { pasteBlocks = {}; boxEmptied = true; }
       translateForm.removeAttribute('data-hold'); // the press on the send button is over: do not keep the box shown
       if (drafts) drafts.sent(draftId); // a sent draft is cleared on every device
       // Sent: the focus stays in the box, on a computer and on a touch screen (the user's rule, 2026-11-19), so the next message can be typed at once; on a
@@ -4873,14 +4895,59 @@
     if (!session || session.disposed) { tell('Open a terminal first', 'error'); return; }
     upload(session, images, { intoBox: true });
   };
-  translateInput.addEventListener('paste', event => boxImages(event, event.clipboardData));
+  // A long pasted or dropped text becomes a marker at the caret; the text is kept beside the box. Returns whether it did (else the browser inserts it).
+  function foldPaste(event, data) {
+    if (!PasteFold || event.defaultPrevented) return false;
+    const raw = data ? data.getData('text/plain') : '';
+    if (!raw || !PasteFold.folds(raw)) return false;
+    event.preventDefault();
+    const input = translateInput;
+    const from = input.selectionStart == null ? input.value.length : input.selectionStart;
+    const to = input.selectionEnd == null ? from : input.selectionEnd;
+    const before = input.value.slice(0, from);
+    const after = input.value.slice(to);
+    // A box whose whole text is replaced counts as emptied, for the numbering.
+    const next = PasteFold.add(before + after, pasteBlocks, boxEmptied || !(before + after), raw);
+    pasteBlocks = next.blocks;
+    boxEmptied = false;
+    const piece = `${before && !/\s$/.test(before) ? ' ' : ''}${next.marker}${after && !/^\s/.test(after) ? ' ' : ''}`;
+    if (document.activeElement !== input) input.focus({ preventScroll: true });
+    input.setSelectionRange(from, to);
+    typeInBox('insertText', piece, () => input.setRangeText(piece, from, to, 'end'));
+    revealCaret(input);
+    return true;
+  }
+  // What typing does (the undo history is kept and `input` fires); `otherwise` for a browser without it.
+  function typeInBox(command, value, otherwise) {
+    let done = false;
+    try { done = document.execCommand(command, false, value); } catch { /* not supported: below */ }
+    if (done) return;
+    otherwise();
+    translateInput.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  translateInput.addEventListener('paste', event => { boxImages(event, event.clipboardData); foldPaste(event, event.clipboardData); });
   translateInput.addEventListener('dragover', event => { if (ui.uploads.imageFilesOf(event.dataTransfer).length || [...(event.dataTransfer?.types || [])].includes('Files')) event.preventDefault(); });
-  translateInput.addEventListener('drop', event => boxImages(event, event.dataTransfer));
-  translateInput.addEventListener('input', () => { if (review && !stillTranslation(translateInput.value)) review = null; autosize(); relayoutBar(); }); // the bar also changes layout when the box gains or loses text
+  let draggingOwnText = false; // text moved inside the box is left to the browser
+  translateInput.addEventListener('dragstart', () => { draggingOwnText = true; });
+  translateInput.addEventListener('dragend', () => { draggingOwnText = false; });
+  translateInput.addEventListener('drop', event => { boxImages(event, event.dataTransfer); if (!draggingOwnText) foldPaste(event, event.dataTransfer); });
+  // Backspace right after a marker and Delete right before it take the whole marker (`beforeinput`, so an on-screen keyboard does it too).
+  translateInput.addEventListener('beforeinput', event => {
+    const backward = event.inputType === 'deleteContentBackward';
+    if (!PasteFold || (!backward && event.inputType !== 'deleteContentForward') || event.isComposing) return;
+    const input = translateInput;
+    if (input.selectionStart !== input.selectionEnd) return;
+    const marker = PasteFold.markerAt(input.value, input.selectionStart, pasteBlocks, backward);
+    if (!marker || !event.cancelable) return;
+    event.preventDefault();
+    input.setSelectionRange(marker.from, marker.to);
+    typeInBox('delete', undefined, () => input.setRangeText('', marker.from, marker.to, 'end'));
+  });
+  translateInput.addEventListener('input', () => { if (!translateInput.value) boxEmptied = true; if (review && !stillTranslation(translateInput.value)) review = null; autosize(); relayoutBar(); }); // the bar also changes layout when the box gains or loses text
   // ── Drafts that follow their session ("Drafts" in docs/design/continue-and-drafts.md) ──
   // Typing is written to the shared page state at most every 2 s, at once on blur and when the page hides; a draft from another device comes into an
   // empty box that does not have the focus (with the caption "Draft from your <device>"), or is offered when this box has its own text.
-  function setDraftText(text) { review = null; translateInput.value = text; autosize(); relayoutBar(); }
+  function setDraftText(text, pastes) { review = null; translateInput.value = text; pasteBlocks = { ...pastes }; boxEmptied = !text; autosize(); relayoutBar(); }
   function showDraftNote(note) {
     const C = window.TAContinue;
     const next = note ? { kind: note.kind, text: note.kind === 'offer' ? C.useDraftText(note.client) : C.draftFromText(note.client, note.at, Date.now()) } : null;

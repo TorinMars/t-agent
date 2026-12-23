@@ -18,7 +18,7 @@ import { Pill, PulseBadge, named, t } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { HeaderTile, useShownKind, useShownOpen, useShownState } from './StateDot.jsx';
 import { overlay } from './overlay.mjs';
-import { COMPACT, isCompact } from './theme.mjs';
+import { COMPACT, TOUCH, isCompact } from './theme.mjs';
 import { AGENT_NAMES, STATE_WORDS, WAITING_WORDS, stateWord } from './session-state.mjs';
 import { DeviceTag, NEW_SESSION_KEYS } from './TaskDrawer.jsx';
 import { Mark as AgentMark, PlanUsageButton, usePlanFigure } from './PlanUsage.jsx';
@@ -34,6 +34,8 @@ import { backendSwitchOpen } from './BackendSwitch.jsx';
 // device is listed), drawn by the same DeviceTag in its closed look. Without a tag (one device and no sorting, or a task its list does not show) the
 // header names a remote device in plain text, as before, and this machine not at all. Only the tag is taken from the list (h5.js keeps an unchanged
 // tag the same object, store.mjs `share`), so a change of another row does not draw the header.
+// The menus' rows: 44px on a touch screen; with a pointer the theme's dense rows ("The dense theme" in docs/design/page-dialogs.md).
+const TOUCH_ROW = { [TOUCH]: { minHeight: 44 } };
 const HEADER = state => {
   const shown = state.taskList && Array.isArray(state.taskList.tasks) ? state.taskList.tasks.find(row => row.selected && row.device) : null;
   return {
@@ -52,9 +54,11 @@ function InputBlockRow({ ui, remember }) {
   const on = useSyncExternalStore(subscribeBlock, blockEnabled, () => true);
   if (!remember || !pointer) return null;
   return (
-    <MenuItem id="h5-input-block" role="menuitemcheckbox" aria-checked={on} sx={SWITCH_ROW} onClick={() => setBlockEnabled(!on)}>
+    <MenuItem id="h5-input-block" role="menuitemcheckbox" aria-checked={on} sx={TOUCH_ROW} onClick={() => setBlockEnabled(!on)}
+      // One line in the menu; what it does is the tooltip (there is no row for it in Settings, and it is shown only with a mouse).
+      title={t('Off: the input bar stays at the bottom. On: in a Claude terminal it is a small block on the left edge.')}>
       <ListItemIcon><Icon name="treeChevron" size={20} /></ListItemIcon>
-      <ListItemText primary={t('Input block on the left edge')} secondary={t('Off: the input bar stays at the bottom. On: in a Claude terminal it is a small block on the left edge.')} />
+      <ListItemText primary={t('Input block on the left edge')} />
       <Box component="span" aria-hidden="true" data-on={on || undefined} sx={SWITCH} />
     </MenuItem>
   );
@@ -446,7 +450,7 @@ function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, rememb
           <Box component="li" role="none" id="h5-header-about" translate="no" sx={{ px: 2, py: 0.5, maxWidth: 320, typography: 'caption', color: 'text.secondary', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{about}</Box>
         ) : null}
         {about ? (
-          <MenuItem id="h5-header-usage" aria-haspopup="dialog" onClick={() => { setOpen(false); ui.actions.openPlanUsage(); }} sx={{ minHeight: 44 }}>
+          <MenuItem id="h5-header-usage" aria-haspopup="dialog" onClick={() => { setOpen(false); ui.actions.openPlanUsage(); }} sx={TOUCH_ROW}>
             <ListItemIcon><AgentMark agent="claude" size={18} /></ListItemIcon>
             <ListItemText>{t('Plan usage')}</ListItemText>
             {figure ? <Box component="span" sx={{ ml: 2, typography: 'caption', color: figure.level === 'normal' ? 'text.secondary' : figure.level === 'error' ? 'error.light' : 'warning.light' }}>{`${figure.short} ${figure.used}%`}</Box> : null}
@@ -454,7 +458,7 @@ function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, rememb
         ) : null}
         {widthItem ? (
           <MenuItem id="h5-term-width" aria-haspopup="menu" data-mode={widthItem.mode} data-cols={wideNow ? widthItem.cols : undefined}
-            onClick={() => { setOpen(false); setWidthOpen(true); }} sx={{ minHeight: 44 }}>
+            onClick={() => { setOpen(false); setWidthOpen(true); }} sx={TOUCH_ROW}>
             <ListItemIcon sx={wideNow ? { color: 'primary.light' } : undefined}><Icon name="columnWidth" size={20} /></ListItemIcon>
             <ListItemText>{widthLabel(widthItem)}</ListItemText>
             <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', color: 'text.secondary', ml: 2 }}><Icon name="treeChevron" size={16} /></Box>
@@ -462,25 +466,25 @@ function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, rememb
         ) : null}
         <InputBlockRow ui={ui} remember={terminalRows} />
         {remember ? (
-          <MenuItem id="h5-header-editor" onClick={() => { setOpen(false); ui.actions.openEditor(); }} sx={{ minHeight: 44 }}>
+          <MenuItem id="h5-header-editor" onClick={() => { setOpen(false); ui.actions.openEditor(); }} sx={TOUCH_ROW}>
             <ListItemIcon><Icon name="edit" size={20} /></ListItemIcon>
             <ListItemText>{t('Open editor')}</ListItemText>
           </MenuItem>
         ) : null}
         {notebook ? NOTEBOOK_ITEMS.map(([name, text, iconName]) => (
-          <MenuItem key={name} className="h5-notebook-action" data-action={name} onClick={() => { chosen.current = name; setOpen(false); }} sx={{ minHeight: 44 }}>
+          <MenuItem key={name} className="h5-notebook-action" data-action={name} onClick={() => { chosen.current = name; setOpen(false); }} sx={TOUCH_ROW}>
             <ListItemIcon><Icon name={iconName} size={20} /></ListItemIcon>
             <ListItemText>{t(text)}</ListItemText>
           </MenuItem>
         )) : null}
         {notebook ? <Divider /> : null}
-        <MenuItem id="h5-refresh" onClick={() => { setOpen(false); ui.actions.refresh(); }} sx={{ minHeight: 44 }}>
+        <MenuItem id="h5-refresh" onClick={() => { setOpen(false); ui.actions.refresh(); }} sx={TOUCH_ROW}>
           <ListItemIcon><Icon name="reload" size={20} /></ListItemIcon>
           <ListItemText>{t('Refresh the page')}</ListItemText>
         </MenuItem>
         {phone ? (
           <MenuItem id="h5-header-update" data-attention={updateDot ? 'true' : undefined} aria-haspopup="dialog"
-            onClick={() => { setOpen(false); if (ui.actions.openUpdate) ui.actions.openUpdate(anchor.current); }} sx={{ minHeight: 44 }}>
+            onClick={() => { setOpen(false); if (ui.actions.openUpdate) ui.actions.openUpdate(anchor.current); }} sx={TOUCH_ROW}>
             <ListItemIcon><Badge variant="dot" color="error" invisible={!updateDot} overlap="circular"><SystemUpdateAltIcon sx={{ fontSize: 20 }} /></Badge></ListItemIcon>
             <ListItemText>{t('Update')}</ListItemText>
           </MenuItem>
@@ -494,8 +498,6 @@ function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, rememb
   );
 }
 
-// A menu row with a helper line wraps within the menu (MenuItem keeps one line by default).
-const SWITCH_ROW = { minHeight: 44, maxWidth: 320, whiteSpace: 'normal', alignItems: 'center' };
 // The look of an MD2 switch (a 34 x 14 track, a 20px thumb; on: the primary colour) drawn by one span: MUI's Switch is not in the first screen.
 const SWITCH = theme => ({
   position: 'relative', flex: '0 0 auto', ml: 2, width: 34, height: 14, borderRadius: 7, bgcolor: alpha(theme.palette.common.white, 0.3),
@@ -511,7 +513,7 @@ function WidthMenu({ anchorEl, open, width, ui, onClose, onBack = null, ...posit
   const wide = width.mode === 'wide';
   const pick = choice => { onClose(); ui.actions.setTerminalWidth(choice === 'fit' ? { mode: 'fit' } : { mode: 'wide', cols: choice }); };
   const choice = (key, current, text, cols) => (
-    <MenuItem key={key} role="menuitemradio" aria-checked={current} selected={current} data-cols={cols} onClick={() => pick(cols || 'fit')} sx={{ minHeight: 44 }}>
+    <MenuItem key={key} role="menuitemradio" aria-checked={current} selected={current} data-cols={cols} onClick={() => pick(cols || 'fit')} sx={TOUCH_ROW}>
       <ListItemIcon>{current ? <Icon name="check" size={20} /> : null}</ListItemIcon>
       <ListItemText>{text}</ListItemText>
     </MenuItem>
@@ -519,7 +521,7 @@ function WidthMenu({ anchorEl, open, width, ui, onClose, onBack = null, ...posit
   return (
     <Menu id="h5-term-width-menu" anchorEl={anchorEl} open={open} onClose={onClose} slotProps={{ list: { 'aria-label': t('Wide terminal') } }} {...position}>
       {onBack ? (
-        <MenuItem id="h5-term-width-back" onClick={onBack} sx={{ minHeight: 44 }}>
+        <MenuItem id="h5-term-width-back" onClick={onBack} sx={TOUCH_ROW}>
           <ListItemIcon><Icon name="back" size={20} /></ListItemIcon>
           <ListItemText>{t('Back')}</ListItemText>
         </MenuItem>

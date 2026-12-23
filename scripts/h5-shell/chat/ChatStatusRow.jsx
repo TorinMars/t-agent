@@ -80,7 +80,7 @@ export function ChatStatusRow({ ui, state }) {
       </Box>
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 0.5, flex: '0 1 auto', minWidth: 0 }}>
         <ContextRing info={info} />
-        <Selector ui={ui} chat={chat} phone={phone} family={shape.model === 'family'} />
+        <Selector ui={ui} chat={chat} phone={phone} short={shape.model === 'short'} />
         <ModeControl ui={ui} chat={chat} phone={phone} icon={shape.mode === 'icon'} />
       </Box>
     </Box>

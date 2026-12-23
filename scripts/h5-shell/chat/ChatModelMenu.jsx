@@ -16,7 +16,7 @@ import { named, t } from '../common.jsx';
 import { BottomSheet } from '../BottomSheet.jsx';
 import { Icon } from '../Icons.jsx';
 import { TOUCH } from '../theme.mjs';
-import { effortLabel, effortsOf, modeLabel, modelLabel, modelMenu, modesOf, shortModel } from './chat-format.mjs';
+import { effortLabel, effortsOf, modeLabel, modelLabel, modelMenu, modelName, modesOf, shortModel } from './chat-format.mjs';
 
 const MODE_NOTES = {
   default: 'Claude asks before it changes files or runs commands', acceptEdits: 'File edits need no permission', plan: 'Claude plans and changes nothing',
@@ -57,7 +57,7 @@ function choice({ key, on, first, second, firstProps, color, onClick, ...data })
   );
 }
 
-export function Selector({ ui, chat, phone, family = false }) {
+export function Selector({ ui, chat, phone, short = false }) {
   const [anchor, setAnchor] = useState(null);
   const [sub, setSub] = useState(null); // a computer's second surface: { id, row, focus }
   const [view, setView] = useState(null); // the list a phone's sheet shows in place of the first one
@@ -85,10 +85,13 @@ export function Selector({ ui, chat, phone, family = false }) {
   const openSub = (id, row, focus) => { hold(); setSub(was => ({ id, row, focus: focus || Boolean(was && was.id === id && was.focus) })); };
   const enter = () => { if (!phone && sub) wait(HOVER_CLOSE_MS, () => closeSub(false)); };
 
-  const modelRow = entry => choice({
-    key: entry.id, on: Boolean(current) && entry.id === current.id, first: entry.name || entry.id, firstProps: { translate: 'no' },
-    second: entry.description ? t(entry.description) : '', onClick: () => choose({ model: entry.id }), onMouseEnter: enter, 'data-model': entry.id,
-  });
+  const modelRow = entry => {
+    const on = Boolean(current) && entry.id === current.id;
+    return choice({
+      key: entry.id, on, first: modelName(entry, on ? info.model : ''), firstProps: { translate: 'no' },
+      second: entry.description ? t(entry.description) : '', onClick: () => choose({ model: entry.id }), onMouseEnter: enter, 'data-model': entry.id,
+    });
+  };
 
   // A row that opens a list: its name, the current value and a chevron; why it is off, when it is.
   const openRow = (id, value, { off = '' } = {}) => (
@@ -135,7 +138,7 @@ export function Selector({ ui, chat, phone, family = false }) {
     <>
       <ButtonBase id="h5-chat-selector" className="h5-chat-selector" aria-haspopup="dialog" aria-expanded={Boolean(anchor)} aria-label={`${t('Model and effort')}: ${label}`} title={label}
         onClick={event => { setView(null); setSub(null); setAnchor(event.currentTarget); }} sx={{ ...PLAIN, flex: '0 1 auto', color: 'text.primary' }}>
-        <Box component="span" translate="no" sx={ELLIPSIS}>{family ? shortModel(info) || t('Model') : model}</Box>
+        <Box component="span" translate="no" sx={ELLIPSIS}>{short ? shortModel(info) || t('Model') : model}</Box>
         {effort ? <Box component="span" sx={{ flex: '0 0 auto', color: 'text.secondary' }}>{effort}</Box> : null}
       </ButtonBase>
       {phone ? (

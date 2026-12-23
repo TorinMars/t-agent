@@ -697,6 +697,17 @@ async function row(browser, base, engine, { wide, width = 390, zh = false }) {
   assert.equal(boxes.length, 5);
   for (let i = 0; i < boxes.length; i += 1) assert.ok(boxes[i].left >= -0.5 && boxes[i].right <= (wide ? 1440 : width) + 0.5 && (!i || boxes[i].left >= boxes[i - 1].right - 0.5), `in a row ${JSON.stringify(boxes)}`);
   if (wide) assert.equal(await status.getAttribute('data-shape'), 'full name full name');
+  // The model with its version; a narrow row leaves out only the remark, the title has it all.
+  const { models, model } = engine.chat.info;
+  setInfo(engine, { models: [listed('sonnet[1m]', 'Sonnet (1M context)', SONNET, 'claude-sonnet-5-6')], model: 'sonnet[1m]' });
+  const chip = status.locator('#h5-chat-selector');
+  await until(async () => (await chip.getAttribute('title')).startsWith('Sonnet 5.6 (1M context)'), 'the version in the title');
+  const narrow = (await status.getAttribute('data-shape')).split(' ')[2] === 'short';
+  assert.ok(wide ? !narrow : narrow || width > 360, `the shape at ${width}`);
+  assert.equal(await chip.locator('[translate="no"]').textContent(), narrow ? 'Sonnet 5.6' : 'Sonnet 5.6 (1M context)');
+  await shot(page, `row-${name}-model.png`);
+  setInfo(engine, { models, model });
+  await until(async () => !(await chip.getAttribute('title')).includes('1M'), 'the model again');
   assert.equal(await page.locator('.h5-chat-branch').getAttribute('aria-label'), `${zh ? 'Git \u5206\u652f' : 'Git branch'} feat/chat-status-row`);
   await shot(page, `row-${name}-idle.png`);
   // A long path: the folder's own name stays whole, what comes before it is cut in the middle, the title has it all.

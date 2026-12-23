@@ -58,6 +58,17 @@ test('long lists of names are cut to the field', () => {
   assert.equal(titleOf(3, ''), 'Service restarted: 3 sessions need you');
 });
 
+test('the unsettled sessions are stored without the old ones; a continue never typed counts as not continued', () => {
+  const restore = require('../lib/terminal-restore');
+  const now = 1e12;
+  const entry = { outcome: 'pending', kind: 'terminal', at: 1, boot: 'b', since: now - 1000 };
+  const read = restore.readUnsettled({ '1:a': entry, '1:b': { ...entry, since: now - restore.UNSETTLED_MAX_AGE_MS }, '1:c': { ...entry, outcome: 'x' }, bad: entry }, now);
+  assert.deepEqual(read.map(row => [row.key, row.outcome, row.reason]), [['1:a', 'not_continued', 'the service stopped']]);
+  assert.deepEqual(restore.readUnsettled('not json', now), []);
+  assert.deepEqual(restore.readUnsettled(restore.writeUnsettled(read), now), read);
+  assert.deepEqual(R.rowParts({ outcome: 'waiting', earlier: true }), ['Waiting for your answer', 'interrupted by an earlier restart']);
+});
+
 test('the notice names the sessions; the list says in words what happened', () => {
   const report = { enabled: true, interrupted: 5, continued: 1, waiting: 4 };
   assert.deepEqual(R.reportSentences(report, ['A', 'B']), ['The service restarted.', '2 sessions need you: A, B.', '1 continued by itself.']);

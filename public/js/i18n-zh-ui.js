@@ -4566,6 +4566,7 @@ I18n.add({
   "Continuing soon": "即将继续",
   "continuing is switched off": "自动继续已关闭",
   "sub-agents were running": "子智能体当时还在运行",
+  "interrupted by an earlier restart": "更早一次重启时中断",
   "it was cut off more than 30 minutes earlier": "中断时间超过 30 分钟",
   "the conversation cannot be resumed": "对话无法恢复",
   "someone typed into it first": "已有人先在里面输入",

@@ -1813,7 +1813,7 @@ function getOrCreateSession(ownerTaskId, workDir, dirWarning, id = 'default', op
     s.snapshot.enqueue(() => {
       if (sessions.get(taskId) !== s) return;
       sessions.delete(taskId);
-      clearRestartMark(taskId);
+      clearRestartMark(taskId, { quiet: true });
       if (s.remember) forgetLiveLater(taskId, s); // the shell ended by itself (exit, a crash of the shell): forgotten after a short delay, unless the service stops
       endAttentionToken(ownerTaskId, id);
       terminalEnded(ownerTaskId, id);
@@ -3084,8 +3084,35 @@ let continueDelivery = null;
 const releaseTurn = key => { turnHold.delete(key); };
 const continueEnabled = () => { try { return require('../services/restart-continue').enabledNow(); } catch { return true; } };
 
+// The unsettled sessions are kept on the server, so the next restart lists them too ("Sessions of an earlier restart" in docs/design/terminals.md).
+const UNSETTLED_KEY = 'restart_unsettled_v1';
+function sessionExists(taskId, terminalId) {
+  const task = prepared('SELECT archived_at FROM tasks WHERE id = ?').get(taskId);
+  return Boolean(task && !task.archived_at && isListedTerminal(taskId, terminalId));
+}
+function readStoredUnsettled(now) {
+  try {
+    const row = prepared('SELECT value FROM system_state WHERE key = ?').get(UNSETTLED_KEY);
+    return terminalRestore.readUnsettled(row ? row.value : null, now).filter(entry => { const cut = entry.key.indexOf(':'); return sessionExists(Number(entry.key.slice(0, cut)), entry.key.slice(cut + 1)); });
+  } catch { return []; }
+}
+function saveUnsettled() {
+  if (stopping || !restartReport) return; // while the service stops its shells end: that settles nothing
+  try {
+    const rows = restartReport.stored().filter(row => sessionExists(Number(row.task), row.terminal));
+    if (!rows.length) { prepared('DELETE FROM system_state WHERE key = ?').run(UNSETTLED_KEY); return; }
+    prepared(`INSERT INTO system_state (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)
+      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`).run(UNSETTLED_KEY, JSON.stringify(terminalRestore.writeUnsettled(rows)));
+  } catch (error) { console.warn(`[terminal] the unsettled sessions of the restart could not be saved: ${error.message}`); }
+}
+// `how.quiet`: the shell ended by itself. A stop signal can end the shells before the server's handler runs, so this is stored only after the same delay
+// as forgetting the terminal, and not at all when the service stops meanwhile.
 function clearRestartMark(key, how) {
-  if (restartReport && restartReport.clear(key, how)) { notifyActivity(); restartChanged(); }
+  if (!restartReport || !restartReport.clear(key, how)) return;
+  notifyActivity();
+  if (!how || !how.quiet) { restartChanged(); return; }
+  const timer = forgetTimer.setTimer(() => { if (stopping) return; saveUnsettled(); restartChanged(); }, forgetTimer.delayMs);
+  if (timer && timer.unref) timer.unref();
 }
 const restartMarkers = taskIds => (restartReport ? restartReport.markers(taskIds) : {});
 // What the person is told about the last restart of this process, or null when no session was interrupted ({ boot_id, at, enabled, done, interrupted,
@@ -3096,6 +3123,7 @@ const restartReportView = () => (restartReport ? restartReport.view() : null);
 // session whose task or terminal is gone or archived is settled.
 function restartRows() {
   if (!restartReport) return [];
+  restartReport.expire();
   return restartReport.rows().map(row => {
     const taskId = Number(row.task);
     const task = prepared('SELECT title, archived_at FROM tasks WHERE id = ?').get(taskId);
@@ -3103,7 +3131,7 @@ function restartRows() {
     const title = listed ? (listed.follows && currentSessionNames(taskId).get(row.terminal)) || listed.title || '' : '';
     return {
       task_id: taskId, task_title: (task && task.title) || '', terminal_id: row.terminal, title, kind: row.kind, outcome: row.outcome, reason: row.reason,
-      at: row.at, subagents: row.subagents, settled: row.settled || !listed,
+      at: row.at, subagents: row.subagents, earlier: Boolean(row.earlier), settled: row.settled || !listed,
     };
   });
 }
@@ -3315,7 +3343,7 @@ function restoreSessions(options = {}) {
     if (plan.forget.length) { for (const key of plan.forget) { liveMap().delete(key); pruneTurn(key); } saveLive(); }
     // The remembered turns: only those of remembered terminals count; the terminals over the limit are reported without a shell.
     if (options.continues) continueTuning = { ...continueTuning, ...options.continues };
-    restartReport = terminalRestore.createRestartReport({ bootId, now, enabled: options.enabled ?? continueEnabled() });
+    restartReport = terminalRestore.createRestartReport({ bootId, now, enabled: options.enabled ?? continueEnabled(), carried: readStoredUnsettled(now), onChange: saveUnsettled });
     // The reminder task: the one of an earlier boot is closed now, this boot's is made when the restore has ended.
     restartReminder = options.reminder === undefined ? require('../services/restart-reminder').createRestartReminder() : options.reminder;
     if (restartReminder) restartReminder.replaceOlder(bootId);
@@ -3334,7 +3362,7 @@ function restoreSessions(options = {}) {
     if (pruned) turnsChanged();
     restoring = terminalRestore.runRestore(plan.restore, startRestored, { intervalMs: options.intervalMs, setTimer: options.setTimer, clearTimer: options.clearTimer, log: line => console.warn(line) });
     const chatsDone = continueChats(chatTurns, { ...options, now });
-    Promise.all([restoring.done, chatsDone]).then(() => { for (const key of [...turnHold]) releaseTurn(key); if (restartReport) restartReport.finish(); notifyActivity(); restartChanged(); }, () => {});
+    Promise.all([restoring.done, chatsDone]).then(() => { for (const key of [...turnHold]) releaseTurn(key); if (restartReport) restartReport.finish(); saveUnsettled(); notifyActivity(); restartChanged(); }, () => {});
     const skipped = Object.entries(plan.skipped).map(([reason, count]) => `${count} ${reason}`).join(', ');
     log(`[terminal] restore: ${entries.length} remembered, ${plan.restore.length} to restore (newest first, one every ${(options.intervalMs ?? terminalRestore.START_INTERVAL_MS) / 1000} s), ${plan.waiting} left for a page to open (over the limit of ${options.limit ?? terminalRestore.MAX_RESTORED})${skipped ? `, skipped: ${skipped}` : ''}`);
     restoreSummary = { remembered: entries.length, restoring: plan.restore.length, waiting: plan.waiting, skipped: plan.skipped, done: restoring.done, chats: chatsDone };

@@ -7,7 +7,7 @@ const { NEEDS_PERSON } = require('../lib/terminal-restore');
 const SOURCE = 'restart';
 const PREFIX = 'restart:';
 const SETTLED_NOTE = 'All sessions were opened or continued';
-const REPLACED_NOTE = 'A newer restart replaced this one';
+const REPLACED_NOTE = 'Replaced by a newer restart';
 const REASON_MAX = 500;
 const FINISHED = ['done', 'cancelled', 'failed'];
 

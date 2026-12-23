@@ -23,7 +23,7 @@ const listWorld = () => ({
   report: REPORT({ interrupted: 4, continued: 1, waiting: 3 }), marks: { 1: { c1: 'not_continued', c2: 'waiting' } }, versionHits: 0, continued: [], refuse: {},
   detail: { boot_id: 'BOOT-2', done: true, sessions: [
     session('c1', 'Claude work', 'not_continued', { reason: 'the session was used meanwhile', subagents: true }),
-    session('c2', 'Claude review', 'waiting'), session('c3', 'Release notes', 'off'), session('c4', 'Done already', 'continued', { settled: true }),
+    session('c2', 'Claude review', 'waiting'), session('c3', 'Release notes', 'off', { earlier: true }), session('c4', 'Done already', 'continued', { settled: true }),
   ] },
 });
 async function openPage(browser, world, context = null, options = PHONE) {
@@ -138,7 +138,7 @@ const REPORT = (extra = {}) => ({ boot_id: 'BOOT-2', at: Date.now(), enabled: tr
       const rows = page.locator("#h5-restart-list .h5-restart-row");
       await until(async () => (await rows.count()) === 3, `three rows (${name})`);
       await shot(page, `list-${name}`);
-      if (name === 'phone-zh') { assert.match(await page.locator('#h5-restart-list').innerText(), /\u88ab\u91cd\u542f\u6253\u65ad\u7684\u4f1a\u8bdd[\s\S]*\u5df2\u6709\u4eba\u5148\u5728\u91cc\u9762\u8f93\u5165[\s\S]*\u5b50\u667a\u80fd\u4f53\u5f53\u65f6\u8fd8\u5728\u8fd0\u884c/); await context.close(); continue; }
+      if (name === 'phone-zh') { assert.match(await page.locator('#h5-restart-list').innerText(), /\u88ab\u91cd\u542f\u6253\u65ad\u7684\u4f1a\u8bdd[\s\S]*\u5df2\u6709\u4eba\u5148\u5728\u91cc\u9762\u8f93\u5165[\s\S]*\u5b50\u667a\u80fd\u4f53\u5f53\u65f6\u8fd8\u5728\u8fd0\u884c[\s\S]*\u66f4\u65e9\u4e00\u6b21\u91cd\u542f\u65f6\u4e2d\u65ad/); await context.close(); continue; }
       assert.equal(await page.locator('#h5-restart-list .h5-restart-row[data-key="local:1:c2"] .h5-restart-continue').count(), 0, 'a question waits for an answer: no Continue');
       world.refuse.c1 = 'BUSY';
       await page.locator('#h5-restart-list .h5-restart-row[data-key="local:1:c1"] .h5-restart-continue').click();
@@ -163,7 +163,7 @@ const REPORT = (extra = {}) => ({ boot_id: 'BOOT-2', at: Date.now(), enabled: tr
     }
 
     // The task of the restart in the Attention list, as services/restart-reminder.js makes it, with its link to the list.
-    for (const [name, options] of [['computer', COMPUTER], ['phone', PHONE]]) {
+    for (const [name, options] of [['computer', COMPUTER], ['phone', PHONE], ['phone-zh', { ...PHONE, locale: 'zh-CN' }]]) {
       const at = new Date().toISOString();
       const world = { ...listWorld(), report: null, attention: [{ id: 7, title: 'Service restarted: 3 sessions need you', status: 'waiting_user', priority: 'none', source: 'restart', attention_reason: 'Claude work, Claude review, Release notes', link_url: '/?restartList=11111111-1111-4111-8111-111111111111', link_label: 'Show the sessions', external_ref: 'restart:x:BOOT-2', notes: null, due_date: null, meta: null, context: null, parent_id: null, sort_order: 0, custom_status: null, result: null, created_at: at, updated_at: at, completed_at: null }] };
       const { context, page } = await openPage(browser, world, null, options);
@@ -172,6 +172,8 @@ const REPORT = (extra = {}) => ({ boot_id: 'BOOT-2', at: Date.now(), enabled: tr
       const link = page.locator('#h5-attention-sheet .h5-attention-row-link, .h5-attention-row-link').first();
       await link.waitFor({ timeout: 15000 });
       await shot(page, `attention-${name}`);
+      // The stored title is English; the page shows it in the person's language.
+      if (name === 'phone-zh') assert.match(await page.locator('.h5-attention-title').first().innerText(), /\u670d\u52a1\u5df2\u91cd\u542f\uff1a3 \u4e2a\u4f1a\u8bdd\u9700\u8981\u4f60/);
       assert.equal(await link.getAttribute('href'), '/?restartList=11111111-1111-4111-8111-111111111111');
       await link.click();
       await until(async () => (await page.locator('#h5-restart-list .h5-restart-row').count()) === 3, `the link of the task opens the list (${name})`);

@@ -25,6 +25,7 @@ require('../services/peer-fs-settings').peerFsSettings().setEnabled(false);
 const terminalPath = path.resolve(__dirname, '../routes/terminal.js');
 const TURNS = 'live_turns_v1';
 const LIVE = 'live_terminals_v1';
+const UNSETTLED = 'restart_unsettled_v1';
 const tick = (ms = 30) => new Promise(resolve => setTimeout(resolve, ms));
 const until = async (check, ms = 5000) => {
   const end = Date.now() + ms;
@@ -120,7 +121,7 @@ const restart = (options = {}) => {
   return { second, summary };
 };
 
-test.beforeEach(() => { db.prepare('DELETE FROM system_state WHERE key IN (?, ?)').run(TURNS, LIVE); });
+test.beforeEach(() => { db.prepare('DELETE FROM system_state WHERE key IN (?, ?, ?)').run(TURNS, LIVE, UNSETTLED); });
 test.after(() => { db.close(); fs.rmSync(root, { recursive: true, force: true }); });
 
 test('a turn in progress when the service stops is continued once after a clean stop, and the person is told', async () => {
@@ -444,7 +445,7 @@ test('a restart that leaves a session waiting makes one T-Attention task, closed
   await tick(150);
   assert.equal(items().length, 0, 'it continued by itself: the notice alone');
   fine.second.terminal.shutdownTerminals();
-  db.prepare('DELETE FROM system_state WHERE key IN (?, ?)').run(TURNS, LIVE);
+  db.prepare('DELETE FROM system_state WHERE key IN (?, ?, ?)').run(TURNS, LIVE, UNSETTLED);
 
   const made = await firstProcess('waiting');
   const { second, summary } = restart();
@@ -456,4 +457,45 @@ test('a restart that leaves a session waiting makes one T-Attention task, closed
   assert.ok(await until(() => items()[0].status === 'done'), 'closed by the server');
   assert.equal(items().length, 1);
   second.terminal.shutdownTerminals();
+});
+
+test('a second restart lists what nobody handled, keeps Continue for it and replaces the T-Attention task', async () => {
+  const items = () => db.prepare("SELECT status, title, result FROM attention_items WHERE source = 'restart' ORDER BY id").all();
+  db.prepare('DELETE FROM attention_items').run();
+  const made = await firstProcess('running');
+  const one = restart({ restore: { enabled: false } });
+  await one.summary.done;
+  assert.ok(await until(() => items().length === 1));
+  assert.equal(stateOf(UNSETTLED)[made.key].outcome, 'off');
+  const since = stateOf(UNSETTLED)[made.key].since;
+  one.second.terminal.shutdownTerminals();
+  assert.equal(stateOf(UNSETTLED)[made.key].since, since, 'the stop settles nothing');
+
+  const two = restart();
+  await two.summary.done;
+  assert.ok(await until(() => items().length === 2), 'the new boot has its own task');
+  assert.deepEqual(items().map(item => [item.status, item.result]), [['done', 'Replaced by a newer restart'], ['waiting_user', null]]);
+  assert.equal(items()[1].title, 'Service restarted: 1 session needs you');
+  const [session] = two.second.terminal.restartDetail().sessions;
+  assert.deepEqual([session.terminal_id, session.outcome, session.earlier, session.settled], [made.id, 'off', true, false]);
+  assert.equal(two.second.terminal.restartReportView().interrupted, 1);
+  assert.equal(two.second.terminal.activityExtra([made.task.id]).restart_marks[made.task.id][made.id], 'off');
+  assert.equal(two.second.terminal.continueInterrupted(made.task.id, made.id).ok, true, 'the 30 minute rule is not for the person');
+  assert.equal(stateOf(UNSETTLED), null, 'settled: not kept');
+  assert.ok(await until(() => items()[1].status === 'done'));
+  two.second.terminal.shutdownTerminals();
+});
+
+test('an entry is dropped after a day and when its session is gone', async () => {
+  const made = await firstProcess('running');
+  const one = restart({ restore: { enabled: false, reminder: null } });
+  await one.summary.done;
+  one.second.terminal.shutdownTerminals();
+  const stored = stateOf(UNSETTLED);
+  setState(UNSETTLED, { [made.key]: { ...stored[made.key], since: Date.now() - restore.UNSETTLED_MAX_AGE_MS }, [`${made.task.id}:gone`]: stored[made.key] });
+  const two = restart({ restore: { reminder: null } });
+  await two.summary.done;
+  assert.equal(two.second.terminal.restartDetail().sessions.length, 0);
+  assert.equal(two.second.terminal.restartReportView(), null);
+  two.second.terminal.shutdownTerminals();
 });

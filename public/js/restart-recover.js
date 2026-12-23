@@ -123,6 +123,7 @@ const TARestart = (() => {
     if (row.outcome === 'off') parts.push('continuing is switched off');
     else if (row.outcome === 'not_continued' && REASON_WORDS[row.reason]) parts.push(REASON_WORDS[row.reason]);
     if (row.subagents) parts.push('sub-agents were running');
+    if (row.earlier) parts.push('interrupted by an earlier restart');
     return parts;
   }
   const canContinue = row => CAN_CONTINUE.includes(row.outcome);

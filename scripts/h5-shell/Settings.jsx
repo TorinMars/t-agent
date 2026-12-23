@@ -269,8 +269,8 @@ function SearchResults({ ui, results, tokens, tab, onPick }) {
 // two-line row that opens the group's page), or a row that opens a page over the home (T-Attention, an app: `page`), "All apps (n)" (All apps) or the line
 // "Android-only apps" (inside the Android app: it opens the app's own App settings, where the four apps are set up). A row may carry a note in the warning colour under its title: the Environment row says how the machines' tools differ.
 const SUBHEADER = { bgcolor: 'transparent', color: 'text.secondary', typography: 'overline', lineHeight: '40px', px: 2, position: 'static', ...dense({ lineHeight: '28px' }) };
-// `compact` (a computer with a pointer): every row is one line of 32px. A second line's description (the plugins row's counts too) moves to the row's `title`; an
-// app keeps a short state ("On", "Off") and the Environment row its note, at the right.
+// `compact` (a computer with a pointer): every row is one line of 32px. A second line's description moves to the row's `title`; an app keeps a short state
+// ("On", "Off") and the Environment row its note, at the right. The "Apps and plugins" row keeps its counts as a second caption line (too long for the right).
 const ONE_LINE = { minHeight: 32, py: 0.25, px: 2, gap: 1 };
 function HomeList({ sections, current, wide, compact, counts, onRow }) {
   const notes = { environment: useEnvironmentSummary() };
@@ -309,7 +309,7 @@ function HomeList({ sections, current, wide, compact, counts, onRow }) {
                 title={compact ? (group ? notes[row.id] || text.summary : text.summary) : undefined}
               >
                 {icon(row)}
-                <ListItemText primary={text.title} secondary={compact ? null : row.id === 'plugins' ? countLine || null : group ? note(row) : text.summary} sx={compact ? { my: 0 } : undefined} slotProps={{ primary: { variant: 'body2', noWrap: compact, sx: { fontWeight: selected ? 500 : 400 } }, secondary: { variant: 'caption' } }} />
+                <ListItemText primary={text.title} secondary={row.id === 'plugins' ? countLine || null : compact ? null : group ? note(row) : text.summary} sx={compact ? { my: 0 } : undefined} slotProps={{ primary: { variant: 'body2', noWrap: compact, sx: { fontWeight: selected ? 500 : 400 } }, secondary: { variant: 'caption' } }} />
                 {compact ? shortState(row) : null}
                 {group ? null : <Chevron />}
               </ListItemButton>

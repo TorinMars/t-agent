@@ -291,7 +291,8 @@ async function testDense(browser) {
   const edges = await page.evaluate(() => { const top = selector => document.querySelector(selector).getBoundingClientRect(); return [Math.round(top('#h5-settings .h5-settings-list .MuiOutlinedInput-root').top - top('#h5-settings .h5-layer-bar').bottom), Math.round(top('#h5-set-new-sessions-title').top - top('#h5-settings .h5-layer-bar').bottom)]; });
   assert.deepEqual(edges, [8, 12], 'the search field and the page title sit right under the title row');
   assert.ok((await heights(page, '.h5-settings-section')).every(height => height === 28), 'group labels');
-  assert.deepEqual([...new Set(await heights(page, '#h5-settings-groups .h5-settings-row, #h5-settings .h5-settings-list .h5-setting-row'))], [32], 'every row of the left column is one line of 32px');
+  assert.deepEqual([...new Set(await heights(page, '#h5-settings-groups .h5-settings-row:not(#h5-settings-group-plugins), #h5-settings .h5-settings-list .h5-setting-row'))], [32], 'every row of the left column is one line of 32px');
+  assert.ok((await heights(page, '#h5-settings-group-plugins'))[0] <= 44, 'the plugins row keeps its counts on a second caption line');
   assert.equal(await page.locator('#h5-set-new-sessions-title').evaluate(el => getComputedStyle(el).fontSize), '20px', 'the page title is h6');
   const card = page.locator('#h5-sec-agent-config');
   assert.equal(await card.evaluate(el => getComputedStyle(el).padding), '12px 16px');

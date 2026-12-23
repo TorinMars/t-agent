@@ -1,7 +1,7 @@
 // The one panel of the wide layout (TopLayer.jsx, AppSheet.jsx, PanelPage.jsx, PanelPlate.jsx, panels.mjs), in real Chromium with every route mocked. See "The panel" in
 // docs/design/page-navigation.md.
 // - 1440x900 and 1280x640: every app (Settings, Learn, Mail, Usage time, Memories, Engine proxy, Private network, Shared clipboard, Prototypes, Mind maps, T-Attention, an
-//   app's page, Manage apps) has the same rectangle, the title at the same place and the close button at the same place; the terminal keeps its size.
+//   app's page) has the same rectangle, the title at the same place and the close button at the same place; the terminal keeps its size.
 // - Changing from one app to another never shows the terminal; Escape, the close button and a second press on the rail's item close the panel and the focus goes back to
 //   the terminal.
 // - T-Attention: the rail opens the full panel; the badge and Ctrl+Shift+Y still open the Needs you sheet, and the two take turns.
@@ -103,7 +103,6 @@ const APPS = [
   { key: 'maps', open: ['openMindmaps'], root: '#h5-mindmap', title: '.mm-list .mm-heading', close: '#mm-close' },
   { key: 'attention', open: ['openAttention'], root: '#h5-attention-sheet', title: '#h5-attention-title', close: '#h5-attention-close' },
   { key: 'browser', open: ['openSettings', 'app:browser'], root: '#h5-page-app-browser', title: '.h5-plugin-page-title', close: '#h5-page-app-browser .h5-plugin-page-back' },
-  { key: 'manage-apps', open: ['openSettings', 'manage-apps'], root: '#h5-page-apps', title: '.h5-plugin-page-title', close: '#h5-page-apps .h5-plugin-page-back' },
 ];
 const byKey = key => APPS.find(app => app.key === key);
 const openApp = (page, app) => page.evaluate(([name, arg]) => window.H5UI.actions[name](arg), app.open);

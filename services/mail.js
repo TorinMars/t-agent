@@ -38,7 +38,7 @@ function createMail({ db, sessionSecret, imap = createMailImap(), now = Date.now
     } else db.prepare('DELETE FROM system_state WHERE key = ?').run(KEY);
   }
 
-  const disabled = () => new MailError(403, 'MAIL_DISABLED', 'Mail is turned off. Turn it on in Settings, Plugin market, Mail.');
+  const disabled = () => new MailError(403, 'MAIL_DISABLED', 'Mail is turned off. Turn it on in Settings, Apps and plugins, Mail.');
   const requireOn = () => { const state = read(); if (!state.enabled) throw disabled(); return state; };
   const accountOf = (state, id) => {
     const account = state.accounts.find(item => item.id === id);

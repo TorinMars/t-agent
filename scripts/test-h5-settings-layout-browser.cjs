@@ -116,7 +116,8 @@ async function assertFits(page, label) {
     const inner = document.documentElement.clientWidth;
     const visible = el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'; };
     const all = surfaces.flatMap(surface => [...surface.querySelectorAll('*')]);
-    const outside = all.filter(visible).filter(el => !el.closest('.MuiTouchRipple-root')).filter(el => { const r = el.getBoundingClientRect(); return r.right > inner + 0.5 || r.left < -0.5; }).map(el => el.id || String(el.className).slice(0, 60) || el.tagName);
+    // The kind chips of "Apps and plugins" scroll sideways in their own row, which must fit itself.
+    const outside = all.filter(visible).filter(el => !el.closest('.MuiTouchRipple-root') && !(el.parentElement && el.parentElement.closest('#h5-market-kinds'))).filter(el => { const r = el.getBoundingClientRect(); return r.right > inner + 0.5 || r.left < -0.5; }).map(el => el.id || String(el.className).slice(0, 60) || el.tagName);
     const small = all.filter(el => el.matches('button, [role="button"], .h5-switch-row')).filter(visible).filter(el => !el.closest('.MuiSwitch-root, .MuiCheckbox-root, .MuiRadio-root'))
       .map(el => ({ id: el.id || el.textContent.trim().slice(0, 40) || String(el.className).slice(0, 40), height: el.getBoundingClientRect().height })).filter(item => item.height < 43.5);
     return { outside, small, scroll: document.documentElement.scrollWidth - innerWidth, input: document.documentElement.dataset.input, surfaces: surfaces.length };
@@ -129,7 +130,7 @@ async function assertFits(page, label) {
 }
 
 const SECTION_TITLES = ['General', 'Account and engines', 'Apps', 'Advanced'];
-const GROUP_TITLES = ['New sessions', 'Translation and voice input', 'Touch, sound and vibration', 'Engines', 'Keys and storage', 'Account and security', 'Phone and Mac apps', 'Plugins and market', 'Connection details', 'Environment', 'Usage recording', 'Changes by agent sessions', 'Version and updates'];
+const GROUP_TITLES = ['New sessions', 'Translation and voice input', 'Touch, sound and vibration', 'Engines', 'Keys and storage', 'Account and security', 'Phone and Mac apps', 'Apps and plugins', 'Connection details', 'Environment', 'Usage recording', 'Changes by agent sessions', 'Version and updates'];
 const ZH_SECTIONS = ['\u5e38\u89c4', '\u8d26\u53f7\u4e0e\u5f15\u64ce', '\u5e94\u7528', '\u9ad8\u7ea7'];
 
 // The rows of the home in order (their ids): the four sections, each with its subheader first.
@@ -137,7 +138,7 @@ const homeRows = page => page.evaluate(() => [...document.querySelectorAll('#h5-
 const EXPECTED_ROWS = [
   '# General', 'h5-settings-group-new-sessions', 'h5-settings-group-translation', 'h5-settings-group-sound-vibration', 'h5-settings-page-t-attention',
   '# Account and engines', 'h5-settings-group-engines', 'h5-settings-group-keys-storage', 'h5-settings-group-account-security', 'h5-settings-group-phone-mac-apps',
-  '# Apps', 'h5-settings-page-manage-apps', 'h5-settings-app-learn', 'h5-settings-app-maps', 'h5-settings-app-mail', 'h5-settings-app-browser', 'h5-settings-app-usage-time', 'h5-settings-all-apps', 'h5-settings-group-plugins',
+  '# Apps', 'h5-settings-group-plugins', 'h5-settings-app-learn', 'h5-settings-app-maps', 'h5-settings-app-mail', 'h5-settings-app-browser', 'h5-settings-app-usage-time', 'h5-settings-all-apps',
   '# Advanced', 'h5-settings-group-connection-details', 'h5-settings-group-environment', 'h5-settings-group-usage-recording', 'h5-settings-group-agent-changes', 'h5-settings-group-version-updates',
 ];
 
@@ -231,15 +232,13 @@ async function testAppPages(browser, width, height) {
   assert.equal(await browserPage.locator('#h5-sec-browser-skill, #h5-sec-browser-sites, #h5-sec-browser-workflows').count() >= 1, true);
   await browserPage.locator('.h5-plugin-page-back').click();
   await page.waitForFunction(() => !document.querySelector('.h5-app-page'));
-  // T-Attention's page opens from its row; Manage apps from its.
+  // T-Attention's page opens from its row; Apps and plugins from its.
   await page.locator('#h5-settings-page-t-attention').click();
   await page.locator('.h5-plugin-page[data-page="feature:attention"]').waitFor({ state: 'visible' });
   await page.locator('.h5-plugin-page-back').last().click();
   await page.waitForFunction(() => !document.querySelector('.h5-plugin-page'));
-  await page.locator('#h5-settings-page-manage-apps').click();
-  await page.locator('.h5-plugin-page[data-page="apps"]').waitFor({ state: 'visible' });
-  await page.locator('.h5-plugin-page-back').last().click();
-  await page.waitForFunction(() => !document.querySelector('.h5-plugin-page'));
+  await page.locator('#h5-settings-group-plugins').click();
+  await page.locator('#h5-plugins-installed').waitFor({ state: 'visible' });
   assert.deepEqual(errors, []);
   await context.close();
 }

@@ -5,7 +5,7 @@
 const { settled } = require('./browser-test-wait.cjs');
 
 // The ids of the groups before the four sections (the tests still say 'info', 'tencent-cloud', ...): each opens the page of the home that holds it now
-// (settings-groups.mjs). A group with the Shared / device tab row (Engines, Account and security, Plugins and market, Connection details) opens on the tab
+// (settings-groups.mjs). A group with the Shared / device tab row (Engines, Account and security, Connection details) opens on the tab
 // the page chooses; `tab` names another one.
 const GROUP_OF = {
   'main-engine': 'engines', info: 'engines', connection: 'engines', 'tencent-cloud': 'keys-storage', 'alibaba-cloud': 'keys-storage', deepseek: 'keys-storage', glm: 'keys-storage',
@@ -91,9 +91,9 @@ async function engineActions(target, engine) {
   return names;
 }
 
-// Opens the page of a plugin of the Plugin market (PluginMarketGroup.jsx, PluginPage.jsx; "The Plugin market" in docs/design/plugin-market.md): `id` is
+// Opens the page of a plugin of the Plugin market (PluginMarketGroup.jsx, PluginPage.jsx; "Apps and plugins" in docs/design/plugin-market.md): `id` is
 // the id of its row ('telegram', 'claude', 'widget', a market plugin's name) or of an app ('feature:browser', 'feature:learn': the page `app:<id>`) or T-Attention ('feature:attention'). The row is taken from
-// the Installed tab, or from the Market tab for a plugin that is not installed; the page is drawn over the Settings page. Returns the page's locator.
+// the Installed tab, or from the Available tab for a plugin that is not installed; the page is drawn over the Settings page. Returns the page's locator.
 const pluginPage = (target, id) => target.locator(`.h5-plugin-page[data-page="${id}"]`).last();
 async function openPluginPage(target, id) {
   // The features of the market are apps now (the page `app:<id>`, AppPage.jsx) or T-Attention's page: opened as the home's rows do, through openSettings.
@@ -108,12 +108,13 @@ async function openPluginPage(target, id) {
   }
   if (await pluginPage(target, id).isVisible().catch(() => false)) return pluginPage(target, id); // already open
   await openGroup(target, 'plugins');
-  const installed = target.locator(`#h5-plugins-installed .h5-catalog-row[data-id="${id}"] .h5-catalog-open`);
-  await target.locator('#h5-plugins-installed, #h5-plugins-panel-installed .h5-setting-hint').first().waitFor({ state: 'visible' });
+  await target.locator('#h5-plugins-tab-installed').click();
+  const installed = target.locator(`#h5-plugins-installed .h5-catalog-row[data-type="plugin"][data-id="${id}"] .h5-catalog-open`);
+  await target.locator('#h5-plugins-installed').waitFor({ state: 'attached' });
   await installed.waitFor({ state: 'visible', timeout: 5000 }).catch(() => {});
   if (!(await installed.count())) {
-    await target.locator('#h5-plugins-tab-market').click();
-    await target.locator(`#h5-market-list .h5-catalog-row[data-id="${id}"] .h5-catalog-open`).click();
+    await target.locator('#h5-plugins-tab-available').click();
+    await target.locator(`#h5-market-list .h5-catalog-row[data-type="plugin"][data-id="${id}"] .h5-catalog-open`).click();
   } else {
     await installed.scrollIntoViewIfNeeded();
     await installed.click();

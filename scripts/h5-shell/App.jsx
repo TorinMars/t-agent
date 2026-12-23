@@ -199,7 +199,7 @@ export function App({ ui }) {
       <Lazy open={open.switcher}><Part ui={ui} keys={SWITCHER_KEYS} part={SwitcherScreen} /></Lazy>
       {/* The search and command bar (CommandBar.jsx; the header's search icon, Ctrl or Cmd+K, the pull down of a phone). */}
       <Lazy open={open.commandBar}><Part ui={ui} keys={COMMAND_KEYS} part={CommandBarScreen} /></Lazy>
-      {/* The list of the apps (AllApps.jsx): the panel beside the rail or the phone's sheet, with pin and unpin; the Apps button, "All apps ›" of the search and command bar, the row of Manage apps. */}
+      {/* The list of the apps (AllApps.jsx): the panel beside the rail or the phone's sheet, with pin and unpin; the Apps button, "All apps ›" of the search and command bar. */}
       <Lazy open={open.allApps}><Part ui={ui} keys={ALL_APPS_KEYS} part={AllAppsScreen} /></Lazy>
       {/* The mouse handle and ball over the terminal, in both input modes (lazy-screens.jsx `MouseBallScreen`); its chunk is asked for when the first terminal is shown, not at start. */}
       <Lazy open={open.ball}><Part ui={ui} keys={BALL_KEYS} part={MouseBallScreen} /></Lazy>

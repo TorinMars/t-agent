@@ -1,7 +1,8 @@
-// The Plugin market on the MUI page (Settings › Shared › Plugin market: scripts/h5-shell/PluginMarketGroup.jsx, PluginPage.jsx, plugin-catalog.mjs,
-// MarketDialogs.jsx, VscodeInstall.jsx; "The Plugin market" in docs/design/plugin-market.md) in real Chromium, with the API stubbed by Playwright routes:
-// - phone 390x844 (touch): the two tabs, Installed (the built-in features, the built-in plugins, then the market's plugins of the shared list and the
-//   linked folder of this device) and Market (every plugin, Install on the ones that are not installed), the search and the kind filter (in the page,
+// The plugins in "Apps and plugins" on the MUI page (Settings: scripts/h5-shell/PluginMarketGroup.jsx, CatalogueList.jsx, PluginPage.jsx, plugin-catalog.mjs,
+// MarketDialogs.jsx, VscodeInstall.jsx; "Apps and plugins" in docs/design/plugin-market.md) in real Chromium, with the API stubbed by Playwright routes (the list of
+// apps is empty here; scripts/test-h5-apps-manage-browser.cjs covers the apps' rows):
+// - phone 390x844 (touch): the two tabs with their counts, Installed (the built-in plugins, the plugins of the shared list and the linked folder of this
+//   device, one list by name) and Available (the ones that are not installed, with Install, and the tools under them), the search and the kind filter (in the page,
 //   no request); Install opens the confirmation with the prepared preview (Cancel installs nothing) and, once installed here, puts the plugin into the
 //   shared list (PUT /api/plugin-market/installed) so every linked device installs it; a plugin's page: About with Update / Remove, Every device (this
 //   engine, K01 installing, Old Mac too old: "Old Mac needs an update to install plugins from here"), Retry on this engine and on K01 (through the
@@ -131,6 +132,7 @@ async function openPage(browser, { viewport, touch = true, vscode = false }) {
     if (p === '/h5') return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8') });
     if (/^\/(js|css|vendor)\//.test(p)) return route.fulfill({ contentType: TYPES[path.extname(p)] || 'text/plain', body: fs.readFileSync(path.join(root, 'public', p)) });
     if (p === '/api/remote-servers') return json([]);
+    if (p === '/api/apps') return json({ error: 'NOT_FOUND' }, 404); // no rows of apps here: the plugins only
     if (p === '/api/tasks' && method === 'GET') return json([{ id: 1, title: 'Fix login', status: 'doing', work_dir: '/work/fix-login' }]);
     if (p === '/api/task-groups') return json([{ key: 'doing', name: 'In progress', sort_order: 1 }]);
     if (p === '/api/tasks/1/terminals') return json([{ terminal_id: 't1', title: 'Terminal 1' }]);
@@ -220,7 +222,7 @@ async function openPage(browser, { viewport, touch = true, vscode = false }) {
   return { context, page, how, errors, calls, db, vsc };
 }
 
-// Opens Settings › Plugin market and waits for the rows of the Installed tab.
+// Opens Settings › Apps and plugins and waits for the rows of the Installed tab.
 async function openMarket(page) {
   await page.evaluate(() => window.H5UI.set({ settingsOpen: true }));
   await page.locator('#h5-settings').waitFor({ state: 'visible' });
@@ -228,11 +230,13 @@ async function openMarket(page) {
   await page.locator('#h5-plugins-installed .h5-catalog-row').first().waitFor();
 }
 async function chooseMarket(page, how) {
-  await page.locator('#h5-plugins-tab-market')[how]();
+  await page.locator('#h5-plugins-tab-available')[how]();
   await page.locator('#h5-market-list .h5-catalog-row').first().waitFor();
-  assert.equal(await page.locator('#h5-plugins-tab-market').getAttribute('aria-selected'), 'true');
-  assert.ok(!(await page.locator('#h5-plugins-installed').isVisible()), 'the Installed panel is hidden on the Market tab');
+  assert.equal(await page.locator('#h5-plugins-tab-available').getAttribute('aria-selected'), 'true');
+  assert.equal(await page.locator('#h5-plugins-installed').count(), 0, 'one list: the tab\'s');
 }
+const chooseInstalled = async (page, how) => { await page.locator('#h5-plugins-tab-installed')[how](); await page.locator('#h5-plugins-installed').waitFor(); };
+const tabLabel = (page, tab) => page.locator(`#h5-plugins-tab-${tab}`).textContent();
 const ids = (page, list) => page.locator(`${list} .h5-catalog-row`).evaluateAll(nodes => nodes.map(node => node.dataset.id));
 const marketRow = (page, id) => page.locator(`#h5-market-list .h5-catalog-row[data-id="${id}"]`);
 const installedRow = (page, id) => page.locator(`#h5-plugins-installed .h5-catalog-row[data-id="${id}"]`);
@@ -245,7 +249,7 @@ const marketReads = calls => calls.filter(call => call.method === 'GET' && call.
 // Nothing in the market panel, an open page or an open dialog is wider than the viewport, and no box scrolls sideways (the tap ripple is left out: it
 // is clipped on purpose while it grows).
 const overflow = page => page.evaluate(() => [...document.querySelectorAll('#h5-sec-plugin-market *, .MuiDialog-paper, .MuiDialog-paper *')]
-  .filter(node => !node.closest('.MuiTouchRipple-root') && !node.closest('.MuiTabs-scroller'))
+  .filter(node => !node.closest('.MuiTouchRipple-root') && !node.closest('.MuiTabs-scroller') && !node.closest('#h5-market-kinds'))
   .filter(node => node.getBoundingClientRect().width && (node.getBoundingClientRect().right > innerWidth + 0.5 || (node.scrollWidth > node.clientWidth + 1 && !['visible', 'hidden', 'clip'].includes(getComputedStyle(node).overflowX) && node.tagName !== 'INPUT')))
   .map(node => `${node.tagName}.${node.id || String(node.className).slice(0, 60)}`));
 const smallButtons = (page, selector) => page.evaluate(sel => [...document.querySelectorAll(sel)].filter(node => !node.closest('.MuiSwitch-root, .MuiCheckbox-root')).map(node => node.getBoundingClientRect()).filter(r => r.width && (r.width < 44 || r.height < 44)).map(r => [r.width, r.height]), selector);
@@ -257,35 +261,47 @@ const smallButtons = (page, selector) => page.evaluate(sel => [...document.query
     {
       const { context, page, errors, calls, db } = await openPage(browser, { viewport: { width: 390, height: 844 } });
       await openMarket(page);
-      // Installed: (the built-in features are apps now, with their own pages) the built-in plugins by title, then the plugins of the market (the shared list and this device's linked folder).
-      assert.deepEqual(await ids(page, '#h5-plugins-installed'), ['claude', 'telegram', 'gitty', 'hookbox', 'mine']);
-      assert.deepEqual(await chips(installedRow(page, 'telegram')), ['builtIn']);
+      // Installed: the built-in plugins and the plugins of the market (the shared list and this device's linked folder), one list by name; a row has a chevron and
+      // chips only for what says something.
+      assert.deepEqual(await ids(page, '#h5-plugins-installed'), ['claude', 'gitty', 'hookbox', 'mine', 'telegram']);
+      assert.equal(await tabLabel(page, 'installed'), 'Installed (5)');
+      assert.equal(await tabLabel(page, 'available'), 'Available (1)');
+      assert.deepEqual(await chips(installedRow(page, 'telegram')), []);
+      assert.equal(await installedRow(page, 'telegram').locator('.h5-catalog-chevron').count(), 1);
       assert.deepEqual(await chips(installedRow(page, 'mine')), ['local'], 'a linked folder is on this device only');
       await page.waitForFunction(() => document.querySelector('#h5-plugins-installed .h5-catalog-row[data-id="hookbox"] .h5-plugin-chip[data-chip="installing"]'));
-      assert.deepEqual(await chips(installedRow(page, 'hookbox')), ['installed', 'installing', 'old', 'update'], 'K01 still installs it, Old Mac is too old, and an update is out');
-      assert.deepEqual(await chips(installedRow(page, 'gitty')), ['installed', 'failed', 'old']);
+      assert.deepEqual(await chips(installedRow(page, 'hookbox')), ['update', 'installing', 'old'], 'an update is out, K01 still installs it, Old Mac is too old');
+      assert.equal(await installedRow(page, 'hookbox').locator('.h5-plugin-chip:visible').count(), 1, 'a phone shows one chip');
+      assert.ok(!(await installedRow(page, 'hookbox').locator('.h5-catalog-desc').isVisible()), 'and no description');
+      assert.ok((await installedRow(page, 'hookbox').boundingBox()).height >= 48, '48px rows');
+      assert.deepEqual(await chips(installedRow(page, 'gitty')), ['failed', 'old']);
       assert.match(await installedRow(page, 'gitty').locator('.h5-plugin-chip[data-chip="failed"]').innerText(), /^Failed on .+, K01$/);
       assert.ok(calls.some(call => call.path === '/api/device-settings/2/plugin-market/status') && calls.some(call => call.path === '/api/device-settings/3/plugin-market/status'), 'every online linked engine is asked');
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'h5-plugin-market-installed-390.png') });
 
-      // Market: every plugin; Install only on the ones that are not installed. The search and the kind filter work in the page.
+      // Available: what is not installed, with Install, and the tools under it. The search and the kind filter work in the page.
       await chooseMarket(page, 'tap');
-      assert.deepEqual(await ids(page, '#h5-market-list'), ['claude', 'telegram', 'gitty', 'hookbox', 'mine', 'slack']);
-      assert.deepEqual(await page.locator('#h5-market-list .h5-catalog-install').evaluateAll(nodes => nodes.map(node => node.closest('.h5-catalog-row').dataset.id)), ['slack']);
+      assert.deepEqual(await ids(page, '#h5-market-list'), ['slack']);
+      assert.equal(await marketRow(page, 'slack').locator('.h5-catalog-install').count(), 1);
+      await page.locator('#h5-market-tools').waitFor();
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'h5-plugin-market-market-390.png') });
       const reads = marketReads(calls).length;
-      await page.locator('#h5-market-search').fill('slack');
-      await page.waitForFunction(() => document.querySelectorAll('#h5-market-list .h5-catalog-row').length === 1);
-      assert.deepEqual(await ids(page, '#h5-market-list'), ['slack']);
       await page.locator('#h5-market-search').fill('nothing-like-this');
-      await page.locator('#h5-market-empty', { hasText: 'No plugins match the search' }).waitFor();
+      await page.locator('#h5-catalog-empty', { hasText: 'No apps or plugins match the search' }).waitFor();
+      assert.equal(await page.locator('#h5-catalog-elsewhere').count(), 0);
+      await page.locator('#h5-market-search').fill('gitty');
+      await page.locator('#h5-catalog-elsewhere', { hasText: '1 in Installed' }).tap();
+      assert.deepEqual(await ids(page, '#h5-plugins-installed'), ['gitty']);
       await page.locator('#h5-market-search').fill('');
+      await chooseInstalled(page, 'tap');
       await page.locator('.h5-market-kind-filter[data-kind="listener"]').tap();
       assert.equal(await page.locator('.h5-market-kind-filter[data-kind="listener"]').getAttribute('aria-pressed'), 'true');
-      assert.deepEqual(await ids(page, '#h5-market-list'), ['claude', 'gitty', 'hookbox']);
+      assert.deepEqual(await ids(page, '#h5-plugins-installed'), ['claude', 'gitty', 'hookbox']);
+      assert.equal(await tabLabel(page, 'installed'), 'Installed (5)', 'the counts are of everything');
       assert.equal(await page.locator('.h5-market-kind-filter[data-kind="feature"]').count(), 0, 'the built-in features are apps now: no filter for them');
       await page.locator('.h5-market-kind-filter[data-kind=""]').tap();
       assert.equal(marketReads(calls).length, reads, 'the search and the filter ask the server nothing');
+      await chooseMarket(page, 'tap');
 
       // Install from the index: the preview, Cancel installs nothing, then Install puts it into the shared list.
       await marketRow(page, 'slack').locator('.h5-catalog-install').tap();
@@ -310,11 +326,11 @@ const smallButtons = (page, selector) => page.evaluate(sel => [...document.query
       assert.deepEqual(installs(calls).map(call => call.body), [{ prepareId: 'p2', confirm: true }]);
       await page.locator('#h5-plugins-feedback', { hasText: 'Installed: slack · Every linked device installs it too.' }).waitFor();
       assert.deepEqual(puts(calls), [{ slack: { installed: true, kind: 'notifier', source: { type: 'index' }, version: '0.3.0', commit: SHA } }], 'once installed here, every device gets it');
-      await page.waitForFunction(() => document.querySelector('#h5-market-list .h5-catalog-row[data-id="slack"]').dataset.installed === 'true');
-      assert.equal(await marketRow(page, 'slack').locator('.h5-catalog-install').count(), 0, 'an installed plugin opens its page');
+      await marketRow(page, 'slack').waitFor({ state: 'detached' });
+      await chooseInstalled(page, 'tap');
+      await installedRow(page, 'slack').waitFor();
 
       // The page of a plugin of the shared list: About, Every device (Home Mac, K01 installing, Old Mac too old), Update.
-      await page.locator('#h5-plugins-tab-installed').tap();
       let plugin = await openPluginPage(page, 'hookbox');
       assert.equal(await plugin.locator('.h5-plugin-page-title').textContent(), 'hookbox');
       await plugin.locator('.h5-plugin-device[data-engine="3"][data-state="old"]').waitFor();
@@ -390,7 +406,9 @@ const smallButtons = (page, selector) => page.evaluate(sel => [...document.query
       await chooseMarket(page, 'tap');
       await page.locator('#h5-market-updates').tap();
       await page.locator('#h5-plugins-feedback', { hasText: '1 update available' }).waitFor();
-      await page.waitForFunction(() => document.querySelector('#h5-market-list .h5-catalog-row[data-id="gitty"] .h5-plugin-chip[data-chip="update"]'));
+      await chooseInstalled(page, 'tap');
+      await page.waitForFunction(() => document.querySelector('#h5-plugins-installed .h5-catalog-row[data-id="gitty"] .h5-plugin-chip[data-chip="update"]'));
+      await chooseMarket(page, 'tap');
 
       // Git URL: a bad address is refused here; a failing clone shows its error in the dialog; an expired preview offers "Prepare again".
       await page.locator('#h5-market-git-open').tap();
@@ -423,7 +441,9 @@ const smallButtons = (page, selector) => page.evaluate(sel => [...document.query
       await page.locator('#h5-market-expired').waitFor({ state: 'detached' });
       await page.locator('#h5-market-confirm-install').tap();
       await dialog.waitFor({ state: 'hidden' });
-      await marketRow(page, 'fromgit').waitFor();
+      await chooseInstalled(page, 'tap');
+      await installedRow(page, 'fromgit').waitFor();
+      await chooseMarket(page, 'tap');
       assert.deepEqual(puts(calls).at(-1), { fromgit: { installed: true, kind: 'notifier', source: { type: 'git', url: 'https://example.test/fromgit.git', ref: 'v1', path: 'plugin' }, version: '1.0.0', commit: SHA } }, 'a Git install is shared with its address');
       assert.equal(installs(calls).filter(call => call.body.confirm === true).length, installs(calls).length, 'every install carries the confirmation');
 
@@ -437,8 +457,10 @@ const smallButtons = (page, selector) => page.evaluate(sel => [...document.query
       await page.locator('#h5-market-link-save').tap();
       await page.locator('#h5-market-link').waitFor({ state: 'hidden' });
       assert.deepEqual(calls.find(call => call.path === '/api/attention/market/link').body, { path: '/home/me/linked' });
-      await page.waitForFunction(() => document.querySelector('#h5-market-list .h5-catalog-row[data-id="linked"] .h5-plugin-chip[data-chip="local"]'));
+      await chooseInstalled(page, 'tap');
+      await page.waitForFunction(() => document.querySelector('#h5-plugins-installed .h5-catalog-row[data-id="linked"] .h5-plugin-chip[data-chip="local"]'));
       assert.equal(puts(calls).length, linkPuts);
+      await chooseMarket(page, 'tap');
 
       // Sources: the official one is fixed; http is refused; an https index is added and removed again.
       await page.locator('#h5-market-sources-open').tap();
@@ -464,11 +486,16 @@ const smallButtons = (page, selector) => page.evaluate(sel => [...document.query
       assert.deepEqual(calls.filter(call => call.method === 'PUT' && call.path === '/api/attention/market/sources').at(-1).body, { extra: [] });
       await page.locator('#h5-market-sources-close').tap();
 
-      // A page opened from the Market tab: Back returns to the same tab.
-      await marketRow(page, 'telegram').locator('.h5-catalog-open').tap();
-      await pluginPage(page, 'telegram').waitFor({ state: 'visible' });
+      // A page opened from the Available tab: Back returns to the same tab and scroll position.
+      await page.setViewportSize({ width: 390, height: 420 });
+      const pane = page.locator('.h5-settings-body').first();
+      await marketRow(page, 'hookbox').locator('.h5-catalog-open').tap(); // the tap scrolls the list to the row
+      await pluginPage(page, 'hookbox').waitFor({ state: 'visible' });
+      const top = await pane.evaluate(node => node.scrollTop);
+      assert.ok(top > 0, 'the list is scrolled');
       await closePluginPage(page);
-      assert.equal(await page.locator('#h5-plugins-tab-market').getAttribute('aria-selected'), 'true');
+      assert.equal(await page.locator('#h5-plugins-tab-available').getAttribute('aria-selected'), 'true');
+      assert.equal(await pane.evaluate(node => node.scrollTop), top);
       assert.deepEqual(errors, []);
       await context.close();
     }
@@ -477,10 +504,8 @@ const smallButtons = (page, selector) => page.evaluate(sel => [...document.query
     {
       const { context, page, errors, vsc } = await openPage(browser, { viewport: { width: 390, height: 844 }, vscode: true });
       await openMarket(page);
-      await page.locator('#h5-plugins-tab-market').tap();
       await page.locator('.h5-market-kind-filter[data-kind="vscode"]').tap();
-      assert.deepEqual(await ids(page, '#h5-market-list'), ['t-agent-vscode', 'yaml-snippets'], 'built-in first');
-      await page.locator('#h5-plugins-tab-installed').tap();
+      assert.deepEqual(await ids(page, '#h5-plugins-installed'), ['t-agent-vscode', 'yaml-snippets']);
       // The built-in extension: no Remove; This device has the install.
       let plugin = await openPluginPage(page, 't-agent-vscode');
       assert.equal(await plugin.locator('.h5-plugin-page-title').textContent(), 'VS Code extension');
@@ -577,7 +602,7 @@ const smallButtons = (page, selector) => page.evaluate(sel => [...document.query
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'h5-plugin-market-confirm-320.png') });
       await page.locator('#h5-market-confirm-cancel').tap();
       await page.locator('#h5-market-confirm').waitFor({ state: 'hidden' });
-      await page.locator('#h5-plugins-tab-installed').tap();
+      await chooseInstalled(page, 'tap');
       const plugin = await openPluginPage(page, 'gitty');
       await plugin.locator('.h5-plugin-device[data-engine="3"][data-state="old"]').waitFor();
       assert.equal(Math.round((await plugin.locator('.MuiDialog-paper').boundingBox()).width), 320, 'full screen on a phone');
@@ -611,7 +636,7 @@ const smallButtons = (page, selector) => page.evaluate(sel => [...document.query
       await page.locator('#h5-market-confirm-install').click();
       await page.locator('#h5-market-confirm').waitFor({ state: 'hidden' });
       assert.equal(installs(calls).length, 1);
-      await page.waitForFunction(() => document.querySelector('#h5-market-list .h5-catalog-row[data-id="slack"]').dataset.installed === 'true');
+      await marketRow(page, 'slack').waitFor({ state: 'detached' });
       assert.deepEqual(Object.keys(puts(calls).at(-1)), ['slack']);
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'pc-1440-plugin-market-installed.png') });
       assert.deepEqual(errors, []);

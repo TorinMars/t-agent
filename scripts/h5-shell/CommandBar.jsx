@@ -13,6 +13,7 @@ import { useStoreKeys } from './use-store.mjs';
 import { APPS_RECENT_KEY, cleanRecent, noteAppOpened } from './apps-recent.mjs';
 import { actionOf, appRows, emptyState, moveRow, searchCommands, sessionEntries } from './command-index.mjs';
 import { appsUrl, inAndroidApp } from './android-apps.mjs';
+import { readPluginEntries } from './catalogue-read.mjs';
 import { openApp, openAppSettings, showSessions } from './app-open.mjs';
 import { AppMenu, useAppActions, usePressMenu } from './AppMenu.jsx';
 import { PINNED_MARK } from './all-apps-model.mjs';
@@ -22,7 +23,7 @@ import { PINNED_MARK } from './all-apps-model.mjs';
 // of the header, Ctrl or Cmd+K and the pull down of a phone (CommandGestures.jsx); `state.commandBar` is `{ seq }` while it is open. It is a MUI Dialog (so the back button,
 // Escape and the focus trap are the page's): on a phone a full-screen page that slides in from the top (the top sheet look), on a computer a 640px dialog under the top edge.
 // What a row does: an app opens through its door (`ui.actions.openMindmaps`, `openLearn`, `openPrototypes`, `openMail`; an app with no page of its own, Settings), and an app
-// that is off is turned on first (PUT /api/apps/<id>, the same call as Manage apps); a session or a task opens through `ui.actions.openRow`; a setting through
+// that is off is turned on first (PUT /api/apps/<id>, the same call as the switch of "Apps and plugins"); a session or a task opens through `ui.actions.openRow`; a setting through
 // `ui.actions.openSettings(id)`. Arrow keys move the selection, Enter opens it. Typing never animates (a search changes the list at once).
 
 const BAR_KEYS = ['commandBar', 'wide', 'input'];
@@ -74,6 +75,7 @@ function Body({ ui, wide, touch, close, chosen }) {
   const [selected, setSelected] = useState(0);
   const [data, setData] = useState(null); // GET /api/apps; null until read, and when an older engine does not have it (every app is then on, as by default)
   const [busy, setBusy] = useState(false);
+  const [plugins, setPlugins] = useState([]); // the plugins, found by name like the apps
   const [menu, setMenu] = useState(null); // { id, anchor }: the app whose menu is open (AppMenu.jsx)
   const actions = useAppActions(ui, answer => { if (answer) setData(answer); });
   const recentText = useShared(APPS_RECENT_KEY);
@@ -93,6 +95,7 @@ function Body({ ui, wide, touch, close, chosen }) {
   useEffect(() => {
     let alive = true;
     api('GET', appsUrl()).then(answer => { if (alive) setData(answer); if (ui.actions.setAppsData) ui.actions.setAppsData(answer); }, () => {});
+    void readPluginEntries(api, { t }).then(entries => { if (alive) setPlugins(entries.filter(entry => !entry.feature)); });
     return () => { alive = false; };
   }, []);
   const apps = useMemo(() => appRows(data, { android: inAndroidApp() }), [data]);
@@ -100,8 +103,8 @@ function Body({ ui, wide, touch, close, chosen }) {
   const sessions = useMemo(() => sessionEntries({ recent: live.recent, tasks }), [live.recent, live.taskList]); // eslint-disable-line react-hooks/exhaustive-deps
   const query = text.trim();
   const model = useMemo(() => (query
-    ? { empty: false, ...searchCommands(query, { apps, sessions, tasks, recent, t }) }
-    : { empty: true, ...emptyState({ apps, recent, activity: live.terminalActivity, sessions, shown: live.shownTarget, t }) }), [query, apps, sessions, tasks, recent, live.terminalActivity, live.shownTarget]);
+    ? { empty: false, ...searchCommands(query, { apps, plugins, sessions, tasks, recent, t }) }
+    : { empty: true, ...emptyState({ apps, recent, activity: live.terminalActivity, sessions, shown: live.shownTarget, t }) }), [query, apps, plugins, sessions, tasks, recent, live.terminalActivity, live.shownTarget]);
   const rows = model.rows;
   const active = Math.min(selected, Math.max(0, rows.length - 1));
   // The selected row stays in view (the list scrolls; the page does not).

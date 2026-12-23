@@ -341,7 +341,7 @@ const HELP_RULES = {
   },
   notify: {
     '': ['at most a few messages per task', 'A long task finished or failed while the user may be away', 'you need a decision and cannot go on', 'at most 3000 characters', '--via', 'telegram, email, widget', 'Never put secrets', 'Let agent sessions send messages (tcli notify)',
-      'quiet hours', 'do not try again, reword it or use another way', 'NOTIFY_NOT_CONFIGURED', 'set up Telegram or email in Settings → Plugin market → T-Attention', 'NOTIFY_AGENT_ACCESS_OFF', 'do not ask the user to turn it on', 'retry once at most',
+      'quiet hours', 'do not try again, reword it or use another way', 'NOTIFY_NOT_CONFIGURED', 'set up Telegram or email in Settings → T-Attention', 'NOTIFY_AGENT_ACCESS_OFF', 'do not ask the user to turn it on', 'retry once at most',
       'widget, android', 'a notification in the T-Agent Android app', 'relayed there for you', 'every notifier that is set up and ready is used'],
   },
   mindmap: {

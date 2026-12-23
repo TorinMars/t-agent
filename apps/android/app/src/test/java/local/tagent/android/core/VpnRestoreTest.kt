@@ -23,10 +23,10 @@ class VpnRestoreTest {
                 else -> Decision(Action.START)
             }
             val label = "wanted=$wanted consent=$consent profile=$profile core=$core running=$running"
-            assertEquals(label, expected, VpnRestore.decide(wanted, consent, profile, core, running))
+            assertEquals(label, expected, VpnRestore.decide(wanted, profile, core, running) { consent })
         }
-        assertEquals("only a wish with everything in place starts without the person", Decision(Action.START), VpnRestore.decide(true, true, true, true, false))
-        assertEquals("the consent withdrawn asks for a tap", Decision(Action.ASK, Missing.CONSENT), VpnRestore.decide(true, false, true, true, false))
+        assertEquals("only a wish with everything in place starts without the person", Decision(Action.START), VpnRestore.decide(true, true, true, false) { true })
+        assertEquals("the consent withdrawn asks for a tap", Decision(Action.ASK, Missing.CONSENT), VpnRestore.decide(true, true, true, false) { false })
     }
 
     @Test
@@ -82,14 +82,14 @@ class VpnRestoreTest {
         val service = Service()
         service.startCommand() // Android's Always-on start at boot
         // Our restore after BOOT_COMPLETED finds it running and does nothing.
-        assertEquals(Decision(Action.NOTHING), VpnRestore.decide(true, true, true, true, alreadyRunning = service.running))
+        assertEquals(Decision(Action.NOTHING), VpnRestore.decide(true, true, true, alreadyRunning = service.running) { true })
         assertEquals(1, service.coreStarts)
     }
 
     @Test
     fun ourRestoreThenAndroidsAlwaysOnStartMakeOneVpn() {
         val service = Service()
-        assertEquals(Decision(Action.START), VpnRestore.decide(true, true, true, true, alreadyRunning = service.running))
+        assertEquals(Decision(Action.START), VpnRestore.decide(true, true, true, alreadyRunning = service.running) { true })
         service.startCommand() // our restore
         service.startCommand() // Android's Always-on start arrives after it, on the same command thread
         assertEquals(1, service.coreStarts)
@@ -209,5 +209,11 @@ class VpnRestoreTest {
         fakes.timer!!()
         assertEquals(0, ran)
         assertEquals(1, fakes.stoppedListening)
+    }
+
+    @Test
+    fun `another VPN is left alone and the person is asked with that reason`() {
+        assertEquals(Decision(Action.ASK, Missing.OTHER_VPN), VpnRestore.decide(true, true, true, false, other = OtherVpn.OTHER) { true })
+        assertEquals(Decision(Action.NOTHING), VpnRestore.decide(false, true, true, false, other = OtherVpn.OTHER) { true })
     }
 }

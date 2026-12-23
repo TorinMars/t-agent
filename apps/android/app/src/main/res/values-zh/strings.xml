@@ -555,6 +555,8 @@
     <string name="vpn_comes_back">重启手机和更新后会自动恢复。</string>
     <string name="vpn_autostart">允许 T-Agent 自启动</string>
     <string name="vpn_autostart_detail">在小米、OPPO、vivo 和华为手机上，请允许 T-Agent 自启动，否则系统重启后不会启动它。</string>
+    <string name="vpn_replace_other">这会关闭当前开着的 VPN（例如 Clash）。Android 同一时间只允许一个 VPN。</string>
+    <string name="vpn_restore_other_vpn">当前开着另一个 VPN，T-Agent 的 VPN 不会自行顶替它。</string>
     <string name="vpn_restore_consent">Android 不再允许 T-Agent 的 VPN：可能有其他 VPN 应用接管了。</string>
     <string name="vpn_restore_refused">Android 不允许 VPN 在后台启动。</string>
     <string name="vpn_restore_too_often">T-Agent 连续被关闭了几次，所以 VPN 没有自动重新启动。</string>

@@ -31,16 +31,26 @@ type TunNode struct {
 // permission denied"). The phone has one tun device and one hub, so nothing is lost.
 type plainBind struct{ conn.Bind }
 
-// countingTun remembers when a packet last went through the tun device. WireGuard's keepalives never do, so the time is the phone's real traffic.
+// countingTun remembers when a packet of the phone's traffic last went through the tun device. WireGuard's keepalives never do. Android sends packets of its own into any
+// new interface (IPv6 router solicitations and multicast listener reports, with a growing pause); they are not use of the tunnel, so only IPv4 unicast counts (the
+// private network has no IPv6 and no multicast).
 type countingTun struct {
 	tun.Device
 	last atomic.Int64
 }
 
+// isTraffic says whether an IP packet counts as use of the tunnel: IPv4, not to a multicast group or the broadcast address.
+func isTraffic(packet []byte) bool {
+	return len(packet) >= 20 && packet[0]>>4 == 4 && packet[16] < 224
+}
+
 func (c *countingTun) Read(bufs [][]byte, sizes []int, offset int) (int, error) {
 	n, err := c.Device.Read(bufs, sizes, offset)
-	if n > 0 {
-		c.last.Store(time.Now().Unix())
+	for i := 0; i < n; i++ {
+		if isTraffic(bufs[i][offset : offset+sizes[i]]) {
+			c.last.Store(time.Now().Unix())
+			break
+		}
 	}
 	return n, err
 }
@@ -48,7 +58,12 @@ func (c *countingTun) Read(bufs [][]byte, sizes []int, offset int) (int, error) 
 func (c *countingTun) Write(bufs [][]byte, offset int) (int, error) {
 	n, err := c.Device.Write(bufs, offset)
 	if n > 0 {
-		c.last.Store(time.Now().Unix())
+		for _, b := range bufs {
+			if len(b) > offset && isTraffic(b[offset:]) {
+				c.last.Store(time.Now().Unix())
+				break
+			}
+		}
 	}
 	return n, err
 }

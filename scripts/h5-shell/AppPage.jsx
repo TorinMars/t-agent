@@ -29,7 +29,6 @@ import { STALE_HINT, STALE_MARK, isStale } from './apps-usage-model.mjs';
 //   This device    the parts of this device only (Browser extension: the pairing)
 //   Not opened     "Not opened in 30 days" with a hint and a text button Turn off (apps-usage-model.mjs: the app is on, recording has covered 30 days and none was spent in it)
 //   Your use       this week and the last 30 days from `usage_time`, for an app that has a surface there and while recording is on
-//   Turn off       a text button with the Undo capsule, as All apps has it
 // `ctx` (PluginMarketGroup.jsx): { wide, ui, opened, localName, ... }.
 
 const TCLI_NOTE = 'Agent sessions use this app with its tcli command group. It keeps working while the app is off.';
@@ -148,11 +147,6 @@ export function AppPage({ id, ctx, onBack, onOpen }) {
                     <Typography component="dd" variant="body2" className="h5-app-use-month" sx={{ m: 0 }}>{duration(use.month, t)}</Typography>
                   </Box>
                 </SettingsCard>
-              ) : null}
-              {row && row.on && row.canDisable ? (
-                <Box sx={{ display: 'flex', justifyContent: 'flex-start', pt: 1 }}>
-                  <Button id="h5-app-turn-off" color="error" disabled={busy || data === null} onClick={() => void switchOn(false)} sx={{ minHeight: 44 }}>{t(`Turn off ${entry.title}`)}</Button>
-                </Box>
               ) : null}
             </>
           )}

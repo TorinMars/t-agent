@@ -12,7 +12,9 @@ export const CONTROL = 'button,[role=button],[role=menuitem],[role=menuitemcheck
 // Fixed data-* attributes whose values are product strings (key names, views, filters), used as `<prefix>:<value>` when there is no id.
 const DATA_KEYS = [['data-key', 'key'], ['data-modifier', 'mod'], ['data-shortcut', 'shortcut'], ['data-view', 'view'], ['data-filter', 'filter'], ['data-group', 'group'], ['data-cols', 'cols']];
 // Ids that end in a name of something (a skill, a plugin, a notifier): only the part before the name is kept.
-const NAMED_TAIL = ['h5-agent-skill-install-', 'h5-agent-skill-', 'h5-plugin-login-', 'h5-plugins-tab-', 'h5-notify-mode-'];
+// The ids of objects (a prototype, a device, a search result) are cut too, so one row stands for all of them (usage-names.mjs `PER_OBJECT`).
+const NAMED_TAIL = ['h5-agent-skill-install-', 'h5-agent-skill-', 'h5-plugin-login-', 'h5-plugins-tab-', 'h5-notify-mode-', 'h5-proto-row-', 'h5-proto-reply-send-', 'h5-proto-layer-',
+  'h5-clip-device-', 'h5-wanted-skill-', 'h5-settings-result-', 'h5-plugin-enabled-'];
 const VALUE = /^[A-Za-z0-9_.-]{1,32}$/;
 const DETAIL = /^[\x20-\x7e]{1,48}$/; // printable ASCII: a command of commands.mjs, a key combination, a fixed menu label
 

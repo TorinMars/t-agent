@@ -6,7 +6,7 @@ import List from '@mui/material/List';
 import ListItem from '@mui/material/ListItem';
 import Typography from '@mui/material/Typography';
 import TextField from './TextField.jsx';
-import { api, errorText, named, t, tfill } from './common.jsx';
+import { api, errorText, named, t, tfill, keep } from './common.jsx';
 import { Actions, Hint, Section, SwitchRow } from './Form.jsx';
 import { AppSheet } from './AppSheet.jsx';
 import { Icon } from './Icons.jsx';
@@ -44,8 +44,8 @@ export function ClipboardDevices({ ui, active }) {
       {devices ? devices.map(device => (
         <SwitchRow
           key={device.instance_id || device.name} id={`h5-clip-device-${device.instance_id}`} className="h5-clip-device" data-instance={device.instance_id}
-          label={device.self ? `${device.name} (${t('this computer')})` : device.name} secondary={t(stateText(device))}
-          inputLabel={tfill('Share the clipboard of {0}', device.name)}
+          label={device.self ? `${keep(device.name)} (${t('this computer')})` : keep(device.name)} secondary={t(stateText(device))}
+          inputLabel={tfill('Share the clipboard of {0}', keep(device.name))}
           checked={device.share !== false && device.supported !== false && device.share !== null}
           disabled={busy || !device.instance_id || device.share === null || device.share === undefined}
           onChange={share => void toggle(device, share)}
@@ -204,7 +204,7 @@ export function ClipboardHistory({ ui, active }) {
                   <Typography className="h5-clip-text" variant="body2" translate="no" title={entry.text.slice(0, 600)} sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 3, overflow: 'hidden', [POINTER]: { flex: '1 1 0', minWidth: 0, lineHeight: DENSE_ROW.text, WebkitLineClamp: 2 } }}>{entry.text.slice(0, 600)}</Typography>
                 )}
                 <Typography className="h5-clip-meta" variant="caption" color="text.secondary" component="div" sx={{ overflowWrap: 'anywhere', ...ROW_META }}>
-                  {t(sourceName(entry, devices))} · {new Date(entry.created_at).toLocaleString()}
+                  {keep(sourceName(entry, devices))} · {new Date(entry.created_at).toLocaleString()}
                 </Typography>
               </Box>
               <IconButton className="h5-clip-copy" onClick={() => void copy(entry)} sx={ROW_BUTTON} {...named(t('Copy'))}><Icon name="copy" size={22} /></IconButton>

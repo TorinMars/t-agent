@@ -2,6 +2,7 @@
 // in docs/design/usage-time-page.md). Pure functions, tested in test/h5-usage-time-model.test.js. `t` translates (the page's I18n.t); every text is
 // built in English first, whole, and translated as one sentence.
 import { APP_CLOSE_ACTIONS } from './store.mjs';
+import { keep } from './keep.mjs';
 
 const plain = text => text;
 
@@ -108,16 +109,19 @@ export function kindsLine(kinds, t = plain) {
 export function deviceChoices(summary, sources, t = plain) {
   const known = (summary && Array.isArray(summary.devices) ? summary.devices : []).filter(row => row && row.id).map(row => {
     const name = String(row.name || row.id);
-    return row.supported === false ? { id: String(row.id), name, old: true, note: t(`${name} needs an update first`) } : { id: String(row.id), name, old: false };
+    return row.supported === false ? { id: String(row.id), name, old: true, note: t(`${keep(name)} needs an update first`) } : { id: String(row.id), name, old: false };
   });
   const ids = new Set(known.map(row => row.id));
   const old = (Array.isArray(sources) ? sources : [])
     .filter(from => from && from.key !== 'local' && Array.isArray(from.capabilities) && !from.capabilities.includes('usage:time') && !(from.instanceId && ids.has(from.instanceId)))
-    .map(from => ({ id: from.instanceId || from.key, name: String(from.label || from.name || ''), old: true, note: t(`${from.label || from.name} needs an update first`) }));
+    .map(from => ({ id: from.instanceId || from.key, name: String(from.label || from.name || ''), old: true, note: t(`${keep(from.label || from.name)} needs an update first`) }));
   return [{ id: 'all', name: t('All devices'), old: false }, ...known, ...old];
 }
 
 // ── Memories ──
+// An event's line is a sentence the server wrote around names (services/usage-memory-hooks.js): a title in quotes, the engine that went offline or came
+// back. The names are the person's words; the sentence is translated.
+export const eventText = text => String(text || '').replace(/"([^"]*)"/g, (all, name) => `"${keep(name)}"`).replace(/^(.+?)( went offline| is back online)$/, (all, name, rest) => `${keep(name)}${rest}`);
 export const MEMORY_KINDS = [['all', 'All'], ['event', 'Events'], ['note', 'Notes'], ['digest', 'Digests']];
 // The colour of an entry's dot (a theme colour) and the word that says the same in text: an entry is never told apart by its colour alone.
 export function memoryLook(item) {

@@ -208,6 +208,11 @@ module.exports = {
       tests: ['scripts/test-h5-prototypes-browser.cjs', 'scripts/test-h5-prototype-versions-browser.cjs', 'scripts/test-h5-prototype-swipe-browser.cjs', 'scripts/test-h5-prototype-zoom-browser.cjs', 'scripts/test-h5-prototype-canvas-browser.cjs', 'scripts/test-h5-prototype-handles-browser.cjs', 'scripts/test-h5-prototype-multi-browser.cjs', 'scripts/test-h5-prototype-props-browser.cjs', 'scripts/test-h5-prototype-layers-browser.cjs', 'scripts/test-h5-dense-lists-browser.cjs'],
     },
     {
+      name: 'own-words',
+      sources: [H + 'keep.mjs', H + 'CommandBar.jsx', H + 'command-index.mjs', H + 'attention-feed.mjs', H + 'Memories*.jsx', H + 'ClipboardApp.jsx'],
+      tests: ['scripts/test-h5-own-words-browser.cjs'],
+    },
+    {
       name: 'mail',
       sources: [H + 'Mail*.jsx', H + 'mail-*.mjs', H + 'screen-mail.jsx', H + 'dense-rows.mjs', 'lib/mail-*.js', 'services/mail*.js', 'routes/mail.js', 'routes/tcli-mail.js', 'scripts/tcli-mail.js', 'test-support/fake-imap.js'],
       tests: ['scripts/test-h5-mail-browser.cjs', 'scripts/test-h5-dense-lists-browser.cjs'],

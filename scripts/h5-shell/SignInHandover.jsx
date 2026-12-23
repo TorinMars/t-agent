@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Typography from '@mui/material/Typography';
-import { api, t } from './common.jsx';
+import { api, t, keep } from './common.jsx';
 import { Feedback, Section, SwitchRow, failure, useFeedback } from './Form.jsx';
 import { ScopeLabel } from './ScopeLabel.jsx';
 import { useDeviceTarget } from './DeviceTarget.jsx';
@@ -66,7 +66,7 @@ export function SignInOnButton({ peer, name, pagePath, onDone, short = false }) 
   const [busy, setBusy] = useState(false);
   if (!peer || peer.supported !== true) return null;
   if (peer.accepting === false) {
-    return <Typography className="h5-engine-sign-in-off" variant="caption" color="text.secondary">{t(`${name} does not accept sign-in from linked devices`)}</Typography>;
+    return <Typography className="h5-engine-sign-in-off" variant="caption" color="text.secondary">{t(`${keep(name)} does not accept sign-in from linked devices`)}</Typography>;
   }
   const run = async () => {
     // Opened inside the click: a window opened after the requests would be blocked.
@@ -75,7 +75,7 @@ export function SignInOnButton({ peer, name, pagePath, onDone, short = false }) 
     setBusy(true);
     try {
       await signInOn({ peer, api, win, pagePath, fetchImpl: (url, options) => fetch(url, options), navigate: url => location.assign(url) });
-      onDone(t(`Signed in on ${name} in a new tab`), false);
+      onDone(t(`Signed in on ${keep(name)} in a new tab`), false);
     } catch (error) {
       const code = error && error.message;
       onDone(t(handoverError(code, name) || `${t('Failed')}: ${code}`), true);
@@ -84,7 +84,7 @@ export function SignInOnButton({ peer, name, pagePath, onDone, short = false }) 
   return (
     <Box sx={short ? { display: 'flex' } : { display: 'flex', mt: 0.5, ml: -1 }}>
       <Button className="h5-engine-sign-in" data-engine={peer.instance_id} size={short ? 'medium' : 'small'} disabled={busy || !peer.online || !peer.addresses.length} onClick={() => void run()}>
-        {short ? t('Sign in') : t(`Sign in on ${name} too`)}
+        {short ? t('Sign in') : t(`Sign in on ${keep(name)} too`)}
       </Button>
     </Box>
   );

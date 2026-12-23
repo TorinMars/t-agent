@@ -13,6 +13,15 @@
 - After a change to `public/js/i18n.js`, `public/js/local-keys.js` or a dictionary (`i18n-zh-ui.js`), run `node scripts/build-browser-ui.js` too: it copies them into the committed `apps/browser/ui/dist/i18n.js`, and `scripts/test-browser-ui-browser.cjs` fails with "dist is stale" otherwise (`npm run build:browser-ui -- --check` tells).
 - Compatibility: the default bookmark group name in new databases is `Default`; rows saved earlier keep their stored value.
 
+## The person's own words
+
+What the person wrote or named is never translated, not by an exact key and not by a pattern ("Check the {1}"): task titles, session and terminal names, mind map and topic names, prototype titles and screen names, file and folder names, saved commands, memory and clipboard text, mail subjects and senders, T-Attention titles, notes, reasons and results, chat messages, device and engine names. Two ways, both from the source side:
+
+- **A node of its own**: `translate="no"` on the element that draws it (every dictionary skips it, its attributes included).
+- **Inside a sentence or an attribute** (a notice, a confirmation, an `aria-label`, a title of a dialog or menu): `keep(value)` around the words (`scripts/h5-shell/keep.mjs`, exported by `common.jsx` too; the plain sources define the same one-liner). It is `I18n.keep`, which puts an invisible mark (U+2063) on both sides in the Chinese interface; `t()` sets a marked part aside before any dictionary and puts it back, mark included, so a second pass of the observer leaves it too. In English it returns the value unchanged.
+
+`scripts/test-h5-own-words-browser.cjs` names things with dictionary keys and pattern look-alikes and reads every place that draws them; `test/h5-own-words.test.js` checks `keep` itself and that a sentence of the page shell does not quote a name without it.
+
 ## The Android app
 
 The native screens of the Android app (`apps/android`: Connect, Scan, App settings and its screens, the VPN screens, T-Music, the notifications, the tile, the floating ball's texts) speak the language the person chose on the page, in English and Simplified Chinese. The page inside the app is the page above and needs nothing of this.

@@ -1,3 +1,4 @@
+import { keep } from './keep.mjs';
 // The pure parts of Settings → Plugin market → Browser workflows (BrowserWorkflows.jsx), tested in test/browser-workflows-model.test.js: which chip and
 // words a workflow's last run gets, the time text, the form of the workflow dialog and what a save sends, the sentences of the steps with their inputs
 // marked, the rows of "New from a recording" and the suggested name. See "Settings: Browser workflows" in docs/design/browser-workflows.md.
@@ -56,7 +57,7 @@ export function runChip(run, { t = plain, thisEngine = null } = {}) {
       const step = run.live && Number.isInteger(run.live.step) && run.live.step > 0 ? run.live.step : 0;
       // The pieces are translated one by one: a whole "Running · step 3 of 7 · claude-1" would also match the dictionary's "Running {1}".
       if (here && step && total) return { tone: 'info', text: [t('Running'), t(`step ${step} of ${total}`), who].filter(Boolean).join(' · '), running: true };
-      if (!here && run.engine && run.engine.name) return { tone: 'info', text: t(`Running on ${run.engine.name}`), running: true };
+      if (!here && run.engine && run.engine.name) return { tone: 'info', text: t(`Running on ${keep(run.engine.name)}`), running: true };
       return { tone: 'info', text: [t('Running'), who].filter(Boolean).join(' · '), running: true };
     }
     case 'ok': return { tone: 'success', text: t('Done'), running: false };
@@ -200,7 +201,7 @@ export function recordingRow(recording, now = Date.now(), options = {}) {
   const by = recording && recording.by && (recording.by.name || recording.by.task_title) ? recording.by.name || recording.by.task_title : '';
   const t = (options && options.t) || plain;
   const parts = [whenText(recording && (recording.stopped_at || recording.started_at), now, options), countText(actions, 'action', 'actions', t)];
-  if (by) parts.push(t(`recorded by ${by}`));
+  if (by) parts.push(t(`recorded by ${keep(by)}`));
   return { id: recording && recording.recording_id, site, detail: parts.join(' · ') };
 }
 

@@ -18,7 +18,7 @@ import RadioGroup from '@mui/material/RadioGroup';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
-import { DialogError, Reveal, api, deviceText, errorText, named, t } from './common.jsx';
+import { DialogError, Reveal, api, deviceText, errorText, named, t, keep } from './common.jsx';
 import { baseOf } from './attention-feed.mjs';
 import { DeviceTag } from './TaskDrawer.jsx';
 import { Field } from './Form.jsx';
@@ -55,9 +55,13 @@ export const REASON_COLOR = { waiting_user: 'warning.light', review: 'info.light
 // an input.
 const LINK_SX = { color: 'primary.light', overflowWrap: 'anywhere', wordBreak: 'break-word', textUnderlineOffset: 3 };
 function Linked({ text }) {
-  return linkParts(text).map((part, index) => (part.url
-    ? <Box component="a" key={index} className="h5-attention-text-link" href={part.url} target="_blank" rel="noopener noreferrer" translate="no" sx={LINK_SX}>{part.text}</Box>
-    : part.text));
+  return (
+    <span translate="no">
+      {linkParts(text).map((part, index) => (part.url
+        ? <Box component="a" key={index} className="h5-attention-text-link" href={part.url} target="_blank" rel="noopener noreferrer" translate="no" sx={LINK_SX}>{part.text}</Box>
+        : part.text))}
+    </span>
+  );
 }
 // A lunar date ({ month, day, leap }) as text: in Chinese the month and day words of the dictionaries ("lunar month 10" and "lunar day 7" of
 // i18n-zh-extra.js), else the numbers ("Lunar 10/7", "Lunar leap 6/1"). `prefix`: the word in front ('Lunar', 'lunar' or none); `short`: only the
@@ -196,9 +200,9 @@ function ContextCard({ item, state, ui, onLeave }) {
                 return (
                   <Box component="li" key={file.path} className="h5-attention-file" data-path={file.path} data-open={open ? 'true' : undefined}>
                     {open ? (
-                      <ButtonBase onClick={() => { onLeave(); open(); }} title={absolute} sx={{ width: '100%', display: 'flex', gap: 1, alignItems: 'center', minHeight: 36, px: 0.5, borderRadius: 1, color: 'primary.light', 'html[data-input="touch"] &': { minHeight: 44 } }}>{name}{counts}</ButtonBase>
+                      <ButtonBase onClick={() => { onLeave(); open(); }} title={keep(absolute)} sx={{ width: '100%', display: 'flex', gap: 1, alignItems: 'center', minHeight: 36, px: 0.5, borderRadius: 1, color: 'primary.light', 'html[data-input="touch"] &': { minHeight: 44 } }}>{name}{counts}</ButtonBase>
                     ) : (
-                      <Box title={absolute || file.path} sx={{ display: 'flex', gap: 1, alignItems: 'center', minHeight: 32, px: 0.5 }}>{name}{counts}</Box>
+                      <Box title={keep(absolute || file.path)} sx={{ display: 'flex', gap: 1, alignItems: 'center', minHeight: 32, px: 0.5 }}>{name}{counts}</Box>
                     )}
                   </Box>
                 );
@@ -213,7 +217,7 @@ function ContextCard({ item, state, ui, onLeave }) {
         </Box>
       ) : null}
       {jump ? (
-        <Button id="h5-attention-jump" variant="outlined" onClick={() => void go()} sx={{ alignSelf: 'flex-start' }} title={jump.kind === 'copy' ? jump.command : undefined}>
+        <Button id="h5-attention-jump" variant="outlined" onClick={() => void go()} sx={{ alignSelf: 'flex-start' }} title={jump.kind === 'copy' ? keep(jump.command) : undefined}>
           {t(jump.kind === 'terminal' ? 'Open terminal' : 'Copy resume command')}
         </Button>
       ) : null}
@@ -540,10 +544,10 @@ export function ScheduleFields({ form, setForm, item, state, fixed = false, year
                 <option value="">{t('Choose a session')}</option>
                 {form.session && !listed ? <option value={form.session}>{t('The saved session')}</option> : null}
                 {tasks.map(task => (
-                  <optgroup key={task.taskId} label={task.title}>
+                  <optgroup key={task.taskId} label={keep(task.title)}>
                     {task.sessions === null ? <option disabled value={`loading:${task.taskId}`}>{t('Loading…')}</option> : null}
                     {(task.sessions || []).map(session => (
-                      <option key={session.id} value={`${task.taskId}|${session.id}`}>{session.title || AGENT_LABEL[session.agent] || t('Session')}</option>
+                      <option key={session.id} value={`${task.taskId}|${session.id}`} translate={session.title ? 'no' : undefined}>{session.title || AGENT_LABEL[session.agent] || t('Session')}</option>
                     ))}
                   </optgroup>
                 ))}
@@ -569,7 +573,7 @@ export function ScheduleFields({ form, setForm, item, state, fixed = false, year
               >
                 <option value="">{t('Choose a task')}</option>
                 {form.scriptTask && !tasks.some(task => String(task.taskId) === form.scriptTask) ? <option value={form.scriptTask}>{t('The saved task')}</option> : null}
-                {tasks.map(task => <option key={task.taskId} value={String(task.taskId)}>{task.title}</option>)}
+                {tasks.map(task => <option key={task.taskId} value={String(task.taskId)} translate="no">{task.title}</option>)}
               </TextField>
               <Field
                 id="h5-attention-then-script" label="Script" value={form.script} onChange={set('script')} multiline minRows={2} maxRows={10} placeholder={SCRIPT_EXAMPLE}
@@ -839,8 +843,8 @@ export function EditDialog({ item, items, fields, movable, tag, owner, state, wi
                       return (
                         <Box component="li" key={optionKey} {...rest} data-id={option.id} data-finished={option.finished ? 'true' : undefined} sx={{ opacity: option.finished ? 0.6 : 1 }}>
                           <Box sx={{ minWidth: 0 }}>
-                            <Box sx={{ typography: 'body1', overflowWrap: 'anywhere' }}>{option.title}</Box>
-                            <Box sx={SMALL}>{`${option.finished ? `${t(STATUS_LABELS[option.status] || 'Done')} · ` : ''}${option.path === TOP_LEVEL ? t(TOP_LEVEL) : option.path}`}</Box>
+                            <Box translate="no" sx={{ typography: 'body1', overflowWrap: 'anywhere' }}>{option.title}</Box>
+                            <Box sx={SMALL}>{`${option.finished ? `${t(STATUS_LABELS[option.status] || 'Done')} · ` : ''}${option.path === TOP_LEVEL ? t(TOP_LEVEL) : keep(option.path)}`}</Box>
                           </Box>
                         </Box>
                       );
@@ -865,7 +869,7 @@ export function EditDialog({ item, items, fields, movable, tag, owner, state, wi
               {children.map(child => (
                 <Box component="li" key={keyOf(child)}>
                   <ButtonBase className="h5-attention-child" data-id={child.id} onClick={() => (dirty ? setDiscarding(() => () => onOpen(keyOf(child))) : onOpen(keyOf(child)))} sx={{ width: '100%', justifyContent: 'flex-start', gap: 1, minHeight: 36, px: 0.5, borderRadius: 1, typography: 'body2', color: 'primary.light', textAlign: 'left', 'html[data-input="touch"] &': { minHeight: 44 } }}>
-                    <Box component="span" sx={{ flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{child.title}</Box>
+                    <Box component="span" sx={{ flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} translate="no">{child.title}</Box>
                     <Box component="span" sx={{ flex: '0 0 auto', ...SMALL }}>{t(STATUS_LABELS[child.status] || 'To do')}</Box>
                   </ButtonBase>
                 </Box>
@@ -909,7 +913,7 @@ export function EditDialog({ item, items, fields, movable, tag, owner, state, wi
       <Dialog open={confirming} onClose={() => setConfirming(false)} fullWidth maxWidth="xs" aria-labelledby="h5-attention-delete-title" aria-describedby="h5-attention-delete-text" id="h5-attention-delete">
         <DialogTitle id="h5-attention-delete-title">{t('Delete this task?')}</DialogTitle>
         <DialogContent>
-          <DialogContentText variant="body2" sx={{ color: 'text.primary', mb: 1 }}>{item.title}</DialogContentText>
+          <DialogContentText variant="body2" translate="no" sx={{ color: 'text.primary', mb: 1 }}>{item.title}</DialogContentText>
           {choosing ? (
             <>
               <DialogContentText id="h5-attention-delete-text" variant="body2">{t(subCount === 1 ? 'It has 1 sub-task.' : `It has ${subCount} sub-tasks.`)}</DialogContentText>

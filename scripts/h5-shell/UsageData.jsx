@@ -10,7 +10,9 @@ import DialogTitle from '@mui/material/DialogTitle';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
-import { api, t } from './common.jsx';
+import { api, keep, t } from './common.jsx';
+import { REGISTRY } from './apps-registry.mjs';
+import { controlName, groupKey } from './usage-names.mjs';
 import { Feedback, Group, Hint, Section, SettingsNav, SubHeading, SwitchRow, failure, useFeedback } from './Form.jsx';
 import { InTab } from './DeviceTarget.jsx';
 import { ScopeLabel } from './ScopeLabel.jsx';
@@ -22,32 +24,9 @@ import { UsageTime } from './UsageTime.jsx';
 // normal engines ("Merged across linked devices"), so the cards are the same in every tab. It reads GET /api/ui-events/settings and /summary each
 // time it opens; the switch is saved at once (PUT) and tells this page's recorder through `usageRecording` (usage-track.mjs).
 
-// Readable names of the main controls (English; the page translates them). Any other key is shown as it is.
-const NAMES = {
-  'h5-translate-button': 'Send', 'h5-translate-send': 'Send as typed', 'h5-more-send': 'Send as typed', 'h5-cycle': 'Recent sessions',
-  'h5-commands': 'Saved commands', 'h5-more-commands': 'Saved commands', 'h5-more': 'More tools', 'h5-voice': 'Voice input', 'h5-image': 'Upload image or file',
-  'h5-design': 'Docs', 'h5-more-docs': 'Docs', 'h5-attention': 'Attention', 'h5-more-cycle': 'Next running or pending session', 'h5-more-keyboard': 'Terminal keyboard',
-  'action:keyboard': 'Terminal keyboard', 'action:draft': 'Draft keyboard', 'action:more': 'More', 'action:width': 'Wide terminal', 'action:maximize': 'Maximize column', 'action:close': 'Close column',
-  'h5-paste-text': 'Paste text', 'h5-add-menu-command': 'Saved command', 'h5-add-menu-key': 'Key combination', 'h5-add-menu-edit': 'Edit before sending',
-  'h5-term-width': 'Wide terminal', 'h5-header-new-session': 'New session', 'h5-header-more': 'More (header)', 'h5-refresh': 'Refresh the page', 'h5-header-update': 'Update', 'h5-update': 'Update',
-  'h5-sidebar-toggle': 'Fold the task list', 'h5-open-tasks': 'Tasks',
-  'h5-nav-sessions': 'Sessions', 'h5-nav-columns': 'Columns', 'h5-nav-attention': 'Attention', 'h5-nav-maps': 'Mind maps', 'h5-nav-settings': 'Settings',
-  'h5-bnav-sessions': 'Sessions', 'h5-bnav-attention': 'Attention', 'h5-bnav-maps': 'Mind maps', 'h5-bnav-settings': 'Settings',
-  'h5-task-item': 'Open a task', 'h5-terminal-main': 'Open a session', 'h5-task-more': 'Task actions', 'h5-terminal-more': 'Session actions', 'h5-task-add': 'New session',
-  'h5-add-task': 'New task', 'h5-task-list-more': 'List options', 'h5-expand-all': 'Expand all', 'h5-collapse-all': 'Collapse all', 'h5-task-tag': 'Device tag',
-  'h5-tasks-settings': 'Settings', 'h5-tasks-mindmap': 'Mind maps', 'h5-close-tasks': 'Close the task list', 'h5-menu-action': 'Menu action', 'h5-term-menu-cancel': 'Cancel',
-  'h5-attention-open': 'Open session', 'h5-attention-check': 'Mark done', 'h5-attention-details': 'Details', 'h5-attention-fold': 'Fold', 'h5-attention-action': 'T-Attention action',
-  'h5-attention-close': 'Close T-Attention', 'h5-attention-add': 'Add task', 'h5-attention-jump': 'Go to the session',
-  'h5-switcher-card': 'Switcher card', 'h5-new-task-create': 'Create task', 'h5-new-task-cancel': 'Cancel', 'h5-close-settings': 'Close Settings',
-};
-const KEY_LABELS = { Escape: 'Esc', ArrowLeft: 'Left arrow', ArrowRight: 'Right arrow', ArrowUp: 'Up arrow', ArrowDown: 'Down arrow', PageUp: 'Page up', PageDown: 'Page down', ctrl: 'Ctrl', alt: 'Alt', shift: 'Shift' };
-export function nameOf(key) {
-  if (Object.hasOwn(NAMES, key)) return t(NAMES[key]);
-  const [prefix, rest] = key.split(':');
-  if ((prefix === 'key' || prefix === 'mod') && rest) return t(`${t(KEY_LABELS[rest] || rest)} key`);
-  if (prefix === 'shortcut' && rest === 'ctrl-c') return 'Ctrl+C';
-  return key;
-}
+// The apps' own titles name the rail's and the bottom bar's items.
+const APP_TITLES = Object.fromEntries(REGISTRY.map(app => [app.id, app.title]));
+export const nameOf = key => controlName(key, t, APP_TITLES);
 // Readable names of the surfaces (usage-track.mjs `surfaceOf`).
 const SURFACES = {
   header: 'Header', rail: 'Rail', 'bottom-nav': 'Bottom navigation', 'bottom-row': 'Bottom row', 'tool-row': 'Tool row', 'key-row': 'Key row', keyboard: 'On-screen keyboard',
@@ -67,11 +46,11 @@ const FILTERS = [['', 'All'], ['wide', 'Computer'], ['narrow', 'Phone']];
 export function whereText(where) {
   const place = where && typeof where === 'object' ? where : {};
   if (place.hands_over && place.home_name) {
-    if (place.home_online) return t(`Kept on ${place.home_name}. This company computer hands its presses over and keeps none.`);
-    return t(`Kept on ${place.home_name}, which can't be reached right now. ${place.waiting || 0} presses wait on this computer and move there when it is back.`);
+    if (place.home_online) return t(`Kept on ${keep(place.home_name)}. This company computer hands its presses over and keeps none.`);
+    return t(`Kept on ${keep(place.home_name)}, which can't be reached right now. ${place.waiting || 0} presses wait on this computer and move there when it is back.`);
   }
   const names = Array.isArray(place.shared_with) ? place.shared_with.filter(name => typeof name === 'string' && name) : [];
-  if (names.length) return t(`Kept on this machine and on ${names.join(', ')}, as one set.`);
+  if (names.length) return t(`Kept on this machine and on ${names.map(keep).join(', ')}, as one set.`);
   return t('Kept on this machine only.');
 }
 
@@ -100,6 +79,34 @@ function UsageBar({ entry, max, filter, wide }) {
     </Box>
   );
 }
+
+// Rows that count the same control (every object's row of a list, recorded before the id was cut) are one: their counts, surfaces and layouts added up.
+export function mergeTop(top) {
+  const rows = new Map();
+  for (const entry of top) {
+    const key = groupKey(entry.key);
+    const found = rows.get(key);
+    if (!found) { rows.set(key, { ...entry, key }); continue; }
+    found.count += entry.count;
+    const layouts = { ...(found.layouts || {}) };
+    for (const [layout, count] of Object.entries(entry.layouts || {})) layouts[layout] = (layouts[layout] || 0) + count;
+    found.layouts = layouts;
+  }
+  return [...rows.values()].sort((a, b) => b.count - a.count);
+}
+export function mergeUnused(unused) {
+  const rows = new Map();
+  for (const entry of unused) {
+    const key = groupKey(entry.key);
+    const id = `${key}|${entry.surface}`;
+    const found = rows.get(id);
+    if (found) found.layouts = [...new Set([...found.layouts, ...entry.layouts])];
+    else rows.set(id, { ...entry, key });
+  }
+  return [...rows.values()];
+}
+// How many chips of the unused controls are shown before "Show all".
+const UNUSED_SHOWN = 12;
 
 // The chips of "Not used in 30 days": a key that is left unused on one layout only says which, and one unused on several surfaces says where.
 function unusedChips(unused, filter) {
@@ -134,6 +141,7 @@ function UsageParts({ ui, opened }) {
   const [summary, setSummary] = useState(null);
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [allUnused, setAllUnused] = useState(false);
   const [feedback, say] = useFeedback();
   const load = async (layout = filter) => {
     try {
@@ -163,9 +171,9 @@ function UsageParts({ ui, opened }) {
     catch (error) { say(failure(error), true); }
     finally { setBusy(false); }
   };
-  const top = summary ? summary.top : [];
+  const top = summary ? mergeTop(summary.top) : [];
   const max = top.length ? top[0].count : 0;
-  const chips = summary ? unusedChips(summary.unused || [], filter) : [];
+  const chips = summary ? unusedChips(mergeUnused(summary.unused || []), filter) : [];
   const data = summary ? summary.data : null;
   const dataLine = !data ? '' : [
     data.count ? t(`${data.count.toLocaleString('en')} events since ${day(data.first_at)}`) : t('No events yet'),
@@ -200,9 +208,14 @@ function UsageParts({ ui, opened }) {
         <Hint>{t('Candidates to move into a menu.')}</Hint>
         {chips.length ? (
           <Box id="h5-usage-unused" sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-            {chips.map(chip => <Chip key={chip.id} className="h5-usage-chip" label={chip.label} variant="outlined" />)}
+            {(allUnused ? chips : chips.slice(0, UNUSED_SHOWN)).map(chip => <Chip key={chip.id} className="h5-usage-chip" label={chip.label} variant="outlined" />)}
           </Box>
         ) : <Hint id="h5-usage-unused-empty">{t(summary ? 'Every control shown in this time was used.' : 'Loading…')}</Hint>}
+        {chips.length > UNUSED_SHOWN ? (
+          <Button id="h5-usage-unused-more" size="small" aria-expanded={allUnused} aria-controls="h5-usage-unused" sx={{ alignSelf: 'flex-start' }} onClick={() => setAllUnused(value => !value)}>
+            {allUnused ? t('Show less') : t(`Show all ${chips.length} controls`)}
+          </Button>
+        ) : null}
       </Section>
       <Section id="usage-store">
         <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', columnGap: 1.5, rowGap: 1 }}>

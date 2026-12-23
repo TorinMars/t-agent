@@ -6,7 +6,7 @@ import IconButton from '@mui/material/IconButton';
 import LinearProgress from '@mui/material/LinearProgress';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
-import { api, errorText, named, t, tfill } from './common.jsx';
+import { api, errorText, named, t, tfill, keep } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { TOUCH } from './theme.mjs';
 import { matchParts, previewReplacement, replaceInFiles, runSearch, sameQuery, searchOf, setSearch, undoReplace } from './editor-search.mjs';
@@ -64,11 +64,11 @@ export function EditorSearch({ editor, workspace: ws }) {
     const result = await replaceInFiles(ws, api, paths, query, replacement);
     state.replacing = false;
     run();
-    if (result.failed.length) ui.notify(`${t('Could not replace in')} ${result.failed.map(item => item.path).join(', ')}`, 'error');
+    if (result.failed.length) ui.notify(`${t('Could not replace in')} ${keep(result.failed.map(item => item.path).join(', '))}`, 'error');
     if (!result.done.length) return;
     ui.notify(tfill('Replaced: {1}. Files: {2}.', result.count, result.done.length), 'success', { ms: UNDO_MS, action: { label: 'Undo', run: () => {
       void undoReplace(ws, api, result.done).then(failed => {
-        if (failed.length) ui.notify(`${t('Could not undo')}: ${failed.join(', ')}`, 'error');
+        if (failed.length) ui.notify(`${t('Could not undo')}: ${keep(failed.join(', '))}`, 'error');
         run();
       });
     } } });

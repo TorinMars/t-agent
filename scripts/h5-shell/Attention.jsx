@@ -17,7 +17,7 @@ import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
-import { Pill, api, deviceParts, deviceText, errorText, named, t, useShared } from './common.jsx';
+import { Pill, api, deviceParts, deviceText, errorText, named, t, useShared, keep } from './common.jsx';
 import { baseOf } from './attention-feed.mjs';
 import { needsTotal, requestKey } from './attention-browser-requests.mjs';
 import { BrowserRequestCard } from './AttentionBrowserRequests.jsx';
@@ -251,14 +251,14 @@ function Row({ item, node, ui, onOpen, fields, fold, act, busy, hold, tag, secti
         openProps={openProps} check={{ label: mark, done, onClick: toggle }} tag={tag} status={TIMED.has(section) ? null : item.status}
         struck={done || item.status === 'cancelled'} title={{ done }}
         head={{
-          hint: node && node.parent ? `↳ ${node.parent.title}` : null, dueNow: isDueReminder(item), frequency: <FrequencyMark item={item} />,
+          hint: node && node.parent ? `↳ ${keep(node.parent.title)}` : null, dueNow: isDueReminder(item), frequency: <FrequencyMark item={item} />,
           session: session ? <SessionChip session={session} shown={shown} dense /> : null, sessionName: session ? sessionName(session) : null,
           source: item.source && item.source !== 'user' ? item.source : null, priority, priorityColor: PRIORITY_COLOR[item.priority],
           due: item.due_date ? `${t('Due')} ${item.due_date}` : null, late,
         }}
         second={{
           item, detail, detailColor: detail ? DETAIL_COLOR[detail.kind] || REASON_COLOR[item.status] : null, result: second ? second.text : null, line, waiting,
-          pending: pending ? t(`Will be sent to ${ownerName}`) : null, dropped: dropped ? t(`Not sent: it was changed on ${ownerName} first`) : null,
+          pending: pending ? t(`Will be sent to ${keep(ownerName)}`) : null, dropped: dropped ? t(`Not sent: it was changed on ${keep(ownerName)} first`) : null,
         }}
         actions={buttons || laterButton ? <Box className="h5-attention-actions" sx={{ flex: '0 0 auto', display: 'flex', alignItems: 'center', gap: 0.5, ml: 'auto' }}>{buttons}{laterButton}</Box> : null}
         buttons={icons}
@@ -278,26 +278,26 @@ function Row({ item, node, ui, onOpen, fields, fold, act, busy, hold, tag, secti
           {...openProps} sx={{ flex: '0 0 auto', minWidth: 0, display: 'block', py: 1, pl: 0.5, pr: fold || linked || session || mapTarget ? 0.5 : 2 }}
         >
           {node && node.parent ? (
-            <Box className="h5-attention-parent-hint" sx={{ typography: 'caption', color: 'text.secondary', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            <Box className="h5-attention-parent-hint" translate="no" sx={{ typography: 'caption', color: 'text.secondary', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {'↳ '}{node.parent.title}
             </Box>
           ) : null}
           <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 0.75, minWidth: 0 }}>
             {tag ? <Box component="span" className="h5-attention-engine" sx={{ flex: '0 0 auto', display: 'inline-flex', mt: '0.5px' }}><DeviceTag device={tag} /></Box> : null}
-            <Box className="h5-attention-title" sx={{ flex: '1 1 auto', minWidth: 0, typography: 'body1', lineHeight: 1.4, overflowWrap: 'anywhere', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', color: done || item.status === 'cancelled' ? 'text.secondary' : 'text.primary', textDecoration: done ? 'line-through' : 'none' }}>{item.title}</Box>
+            <Box className="h5-attention-title" translate="no" sx={{ flex: '1 1 auto', minWidth: 0, typography: 'body1', lineHeight: 1.4, overflowWrap: 'anywhere', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', color: done || item.status === 'cancelled' ? 'text.secondary' : 'text.primary', textDecoration: done ? 'line-through' : 'none' }}>{item.title}</Box>
           </Box>
           {detail ? (
-            <Box className={detail.kind === 'progress' ? 'h5-attention-progress' : 'h5-attention-reason'} data-kind={detail.kind} sx={{ mt: 0.25, typography: 'body2', color: DETAIL_COLOR[detail.kind] || REASON_COLOR[item.status], overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            <Box className={detail.kind === 'progress' ? 'h5-attention-progress' : 'h5-attention-reason'} data-kind={detail.kind} translate={detail.kind === 'confirm' ? undefined : 'no'} sx={{ mt: 0.25, typography: 'body2', color: DETAIL_COLOR[detail.kind] || REASON_COLOR[item.status], overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {detail.kind === 'confirm' ? t(detail.text) : detail.text}
             </Box>
           ) : null}
           {line ? <ScheduleLine line={line} /> : null}
           {/* A prompt that waits for its session to be idle: the engine's deadline in this device's time (`wait_until`). */}
           {item.wait_until ? <Box className="h5-attention-waiting" role="status" sx={{ mt: 0.25, typography: 'body2', color: 'info.light', overflowWrap: 'anywhere' }}>{waiting}</Box> : null}
-          {second ? <Box className="h5-attention-result" sx={{ mt: 0.25, typography: 'body2', color: 'text.secondary', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{second.text}</Box> : null}
+          {second ? <Box className="h5-attention-result" translate="no" sx={{ mt: 0.25, typography: 'body2', color: 'text.secondary', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{second.text}</Box> : null}
           {/* A change made here while the item's device was offline: shown at once, sent when it is back (or not sent, when it was changed there first). */}
-          {pending ? <Box className="h5-attention-pending" sx={{ mt: 0.25, typography: 'caption', color: 'info.light', overflowWrap: 'anywhere' }}>{t(`Will be sent to ${ownerName}`)}</Box> : null}
-          {dropped ? <Box className="h5-attention-dropped" sx={{ mt: 0.25, typography: 'caption', color: 'warning.light', overflowWrap: 'anywhere' }}>{t(`Not sent: it was changed on ${ownerName} first`)}</Box> : null}
+          {pending ? <Box className="h5-attention-pending" sx={{ mt: 0.25, typography: 'caption', color: 'info.light', overflowWrap: 'anywhere' }}>{t(`Will be sent to ${keep(ownerName)}`)}</Box> : null}
+          {dropped ? <Box className="h5-attention-dropped" sx={{ mt: 0.25, typography: 'caption', color: 'warning.light', overflowWrap: 'anywhere' }}>{t(`Not sent: it was changed on ${keep(ownerName)} first`)}</Box> : null}
           {/* The meta line: the status pill, the time of the last change, the source, the priority and the due date. */}
           <Box className="h5-attention-meta" sx={{ mt: 0.5, display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 0.75, rowGap: 0.5, typography: 'caption', color: 'text.secondary' }}>
               {TIMED.has(section) ? null : <Pill className="h5-attention-status" data-status={item.status} label={t(STATUS_LABELS[item.status] || 'To do')} tone={STATUS_TONE[item.status] || 'default'} sx={PILL_SX} />}
@@ -348,7 +348,7 @@ function Node({ node, group, ctx }) {
       />
       {count && open ? (
         <Box
-          className="h5-attention-level" data-level={`${group}:${collapseId(item)}`} role="list" aria-label={item.title}
+          className="h5-attention-level" data-level={`${group}:${collapseId(item)}`} role="list" aria-label={keep(item.title)}
           sx={{ position: 'relative', ...(node.depth < MAX_INDENT ? { '&::before': { content: '""', position: 'absolute', left: `${(ctx.dense ? DENSE.indent : CIRCLE_X) + node.indent * INDENT_PX}px`, top: 0, bottom: 0, borderLeft: 1, borderColor: 'divider', pointerEvents: 'none' } } : {}) }}
         >
           {children.map(child => <Node key={keyOf(child.item)} node={child} group={group} ctx={ctx} />)}
@@ -472,7 +472,7 @@ function QuickAdd({ ui, engines, sources, line = false, sheet = false, draft = n
             inputProps={{ id: 'h5-attention-add-on', 'aria-label': t('Add on'), title: deviceText(picked) }}
             sx={{ flex: '0 0 auto', maxWidth: 120, typography: 'body2', color: 'text.secondary', '& select': { py: 0, minHeight: line ? DENSE_SIZES.field : 44, boxSizing: 'border-box', display: 'flex', alignItems: 'center', textOverflow: 'ellipsis' } }}
           >
-            {engines.map(entry => <option key={entry.key} value={entry.key}>{`${t('on')} ${entry.local && !entry.name ? deviceParts(entry).name : shortName(deviceParts(entry).name, 12)}`}</option>)}
+            {engines.map(entry => <option key={entry.key} value={entry.key}>{`${t('on')} ${entry.local && !entry.name ? deviceParts(entry).name : keep(shortName(deviceParts(entry).name, 12))}`}</option>)}
           </NativeSelect>
         ) : null}
         {sheet ? null : <IconButton id="h5-attention-add" type="submit" {...named(t('Add task'))} disabled={busy || !title.trim()} sx={line ? { width: DENSE_SIZES.field, height: DENSE_SIZES.field, p: 0 } : null}><Icon name="add" size={22} /></IconButton>}
@@ -664,7 +664,7 @@ function GroupList({ needCount, dense = false, room = false, ui, attention, grou
             {attention.mainOffline.pending.length ? (
               <Box component="ul" id="h5-attention-main-waiting" sx={{ m: 0, mt: 1, pl: 2, textAlign: 'left', typography: 'body2', color: 'text.secondary', maxWidth: 320 }}>
                 {attention.mainOffline.pending.slice(0, 8).map((entry, index) => (
-                  <li key={`${entry.at}-${index}`}>{entry.title ? `${t(WAITING_KINDS[entry.kind] || 'Change')}: ${entry.title}` : t(WAITING_KINDS[entry.kind] || 'Change')}</li>
+                  <li key={`${entry.at}-${index}`}>{entry.title ? `${t(WAITING_KINDS[entry.kind] || 'Change')}: ${keep(entry.title)}` : t(WAITING_KINDS[entry.kind] || 'Change')}</li>
                 ))}
               </Box>
             ) : null}
@@ -678,14 +678,14 @@ function GroupList({ needCount, dense = false, room = false, ui, attention, grou
         {/* An engine whose list could not be read (the others go on); it is read again as its stream reconnects. */}
         {failed.map(entry => (
           <Box key={entry.key} className="h5-attention-failed" data-engine={entry.key} role="status" sx={{ px: 2, py: 1, typography: 'caption', color: 'text.secondary', borderBottom: 1, borderColor: 'divider', overflowWrap: 'anywhere' }}>
-            {t(`Could not load ${entry.name}`)}
+            {t(`Could not load ${keep(entry.name)}`)}
           </Box>
         ))}
         {/* An engine whose items are its read copies as of a time: it is offline (changes to them are sent when it is back), or known only through another
             device (read only). */}
         {offline.map(entry => (
           <Box key={entry.key} className="h5-attention-offline" data-engine={entry.key} role="status" sx={{ px: 2, py: 1, typography: 'caption', color: 'text.secondary', borderBottom: 1, borderColor: 'divider', overflowWrap: 'anywhere' }}>
-            <Box component="span" sx={{ color: 'warning.light' }}>{t(entry.linked ? `${entry.name} is offline` : `${entry.name} is not linked to this device`)}</Box>
+            <Box component="span" sx={{ color: 'warning.light' }}>{t(entry.linked ? `${keep(entry.name)} is offline` : `${keep(entry.name)} is not linked to this device`)}</Box>
             {entry.asOf ? <Box component="span" className="h5-attention-as-of" title={when(entry.asOf)}>{` · ${t(`Its tasks as of ${shortTime(entry.asOf)}`)}`}</Box> : null}
             {entry.linked ? ` · ${t('Changes are sent when it is back')}` : ''}
           </Box>
@@ -790,7 +790,7 @@ export function AttentionPanel({ state, ui }) {
     if (!side) { setEditing(null); ui.actions.closeAttention(); }
     ui.actions.openRow(session.taskId, { kind: 'terminal', id: session.terminalId });
     const key = keyOf(entry);
-    if (!side) ui.notify(t(`Opened from T-Attention: ${entry.title}`), 'info', { action: { label: 'Details', run: () => ui.actions.openAttention({ item: key }) } });
+    if (!side) ui.notify(t(`Opened from T-Attention: ${keep(entry.title)}`), 'info', { action: { label: 'Details', run: () => ui.actions.openAttention({ item: key }) } });
   };
   // The item a key names, or a bare id (an older caller: a task of this machine).
   const find = ref => {

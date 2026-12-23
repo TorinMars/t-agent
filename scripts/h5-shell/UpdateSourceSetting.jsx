@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import Box from '@mui/material/Box';
 import TextField from './TextField.jsx';
-import { api, t, tfill } from './common.jsx';
+import { api, t, tfill, keep } from './common.jsx';
 import { mainErrorText } from './update-source-text.mjs';
 
 // "Get updates from" of one engine (Settings → Engines, the device of the tab; "Updates from the main engine" in docs/design/update-check-and-versions.md).
@@ -28,8 +28,8 @@ export function UpdateSourceSetting({ path, opened }) {
   const name = view.engine_name || t('The main engine');
   const now = failed ? t('Could not save')
     : view.error ? mainErrorText(view.error, name, tfill)
-      : view.source === 'main' ? tfill('Updates come from {1}.', name)
-        : view.note === 'MAIN_CANNOT_SERVE' ? tfill('{1} cannot give updates yet (an older version, or not a Git install), so this engine uses GitHub.', name)
+      : view.source === 'main' ? tfill('Updates come from {1}.', keep(name))
+        : view.note === 'MAIN_CANNOT_SERVE' ? tfill('{1} cannot give updates yet (an older version, or not a Git install), so this engine uses GitHub.', keep(name))
           : view.setting === 'auto' ? t('Automatic: from GitHub; from the main engine when GitHub cannot be read.')
             : t('Updates come from GitHub.');
   return (

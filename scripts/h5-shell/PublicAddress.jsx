@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import { t } from './common.jsx';
+import { t, keep } from './common.jsx';
 import { Actions, Feedback, Field, Hint, Section, failure, useFeedback } from './Form.jsx';
 import { Icon } from './Icons.jsx';
 import { ScopeLabel } from './ScopeLabel.jsx';
@@ -84,7 +84,7 @@ function PublicAddressPart({ opened, call, remote, deviceName }) {
         {!supported ? (
           <Hint id="h5-public-address-older" sx={{ display: 'flex', alignItems: 'flex-start', gap: 0.5 }}>
             <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', flex: '0 0 auto', mt: '2px' }}><Icon name="infoCircle" size={16} /></Box>
-            <span>{t(`${deviceName} runs an older version that cannot keep this setting. Update ${deviceName}, then set its address here.`)}</span>
+            <span>{t(`${keep(deviceName)} runs an older version that cannot keep this setting. Update ${keep(deviceName)}, then set its address here.`)}</span>
           </Hint>
         ) : <Hint id="h5-public-address-helper">{helper}</Hint>}
         <Actions>

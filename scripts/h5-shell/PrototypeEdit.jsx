@@ -14,7 +14,7 @@ import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
 import Toolbar from '@mui/material/Toolbar';
 import Typography from '@mui/material/Typography';
-import { api, errorText, named, t } from './common.jsx';
+import { api, errorText, named, t, keep } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { overlay } from './overlay.mjs';
 import PrototypeProperties from './PrototypeProperties.jsx';
@@ -539,7 +539,7 @@ export function EditBar({ edit, title, phone, deviceControls, canvasButton = nul
       <Toolbar id="h5-proto-edit-bar" sx={{ gap: 0.5, minHeight: phone ? 56 : 48, [TOUCH]: { minHeight: 56 }, px: { xs: 1, sm: 2 } }}>
         <IconButton id="h5-proto-edit-leave" onClick={() => void edit.leave()} sx={{ ml: -0.5 }} {...named(t('Stop editing'))}><Icon name="close" size={22} /></IconButton>
         <Box sx={{ flex: 1, minWidth: 0, mx: 0.5 }}>
-          <Typography variant="subtitle1" component="h1" noWrap sx={{ fontWeight: 500, lineHeight: 1.3 }}>{title}</Typography>
+          <Typography variant="subtitle1" component="h1" translate="no" noWrap sx={{ fontWeight: 500, lineHeight: 1.3 }}>{title}</Typography>
           <Typography id="h5-proto-edit-state" variant="caption" color={edit.over.length ? 'error.main' : edit.dirty ? 'warning.main' : 'text.secondary'} noWrap component="div">
             {edit.over.length ? t('Too large to save') : edit.dirty ? t('Unsaved changes') : t('Editing')}
           </Typography>
@@ -643,7 +643,7 @@ export function EditPanel({ edit, screenName, sheet = false, onClose = null }) {
       <Box data-sheet-grip={sheet ? '' : undefined} sx={{ display: 'flex', alignItems: 'center', px: 2, pt: 1.5, pb: 0.5, flex: '0 0 auto' }}>
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <Typography variant="h6" component="h2">{t('Style')}</Typography>
-          <Typography id="h5-proto-el-label" variant="caption" color="text.secondary" noWrap component="div" sx={{ fontFamily: about ? 'monospace' : 'inherit' }}>{about ? (about.count ? `${about.label} · ${tf('{1} elements', about.count)}` : about.label) : screenName}</Typography>
+          <Typography id="h5-proto-el-label" variant="caption" color="text.secondary" noWrap component="div" sx={{ fontFamily: about ? 'monospace' : 'inherit' }}>{about ? (about.count ? `${keep(about.label)} · ${tf('{1} elements', about.count)}` : keep(about.label)) : keep(screenName)}</Typography>
         </Box>
         {onClose ? <IconButton id="h5-proto-edit-sheet-close" edge="end" onClick={onClose} {...named(t('Close'))}><Icon name="close" size={20} /></IconButton> : null}
       </Box>

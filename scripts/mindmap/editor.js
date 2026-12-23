@@ -17,6 +17,8 @@ import { markdownLink, topicHtml } from './markdown.mjs';
 import { subtreeDoc, topicLabel, topicPath } from './topic-menu.mjs';
 import { noteExcerpt } from './note.mjs';
 
+const keep = value => (typeof I18n !== 'undefined' && I18n.keep ? I18n.keep(value) : value);
+
 const APPLE = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent || '');
 const TEXT_FIELD = 'input, textarea, select, [contenteditable]';
 const parseHtml = text => new DOMParser().parseFromString(text, 'text/html'); // an inert document: no script runs and nothing is loaded
@@ -488,7 +490,7 @@ export async function createEditor(host, doc, handlers) {
     // Topics from another app become a branch: say where it went (a copy inside T-Agent pastes as it was, without a message).
     if (!found.exact && handlers.info) {
       const name = String(target && target.nodeObj ? target.nodeObj.topic : '').slice(0, 40);
-      handlers.info(handlers.t(found.topics === 1 ? `Pasted 1 topic under \u201c${name}\u201d` : `Pasted ${found.topics} topics under \u201c${name}\u201d`));
+      handlers.info(handlers.t(found.topics === 1 ? `Pasted 1 topic under \u201c${keep(name)}\u201d` : `Pasted ${found.topics} topics under \u201c${keep(name)}\u201d`));
     }
     return true;
   }

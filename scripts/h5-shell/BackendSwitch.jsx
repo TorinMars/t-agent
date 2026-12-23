@@ -9,7 +9,7 @@ import FormControlLabel from '@mui/material/FormControlLabel';
 import Radio from '@mui/material/Radio';
 import RadioGroup from '@mui/material/RadioGroup';
 import Typography from '@mui/material/Typography';
-import { DialogError, t } from './common.jsx';
+import { DialogError, t, keep } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { AGENTS, switchRuns } from './agent-backend.mjs';
 import { switchView } from './backend-switch.mjs';
@@ -44,14 +44,14 @@ const UNAVAILABLE_TEXT = 'A backend that cannot run on this engine stays in the 
 
 // The line under an option: Official names whose login it is; a provider its model and key state, or why it cannot be chosen (`optionNote`).
 function noteOf(option, engine, blocked) {
-  if (blocked) return t(`${engine || 'This engine'} needs an update first`);
+  if (blocked) return t(`${keep(engine || 'This engine')} needs an update first`);
   if (option.id === null || option.id === undefined) {
-    if (engine) return t(`Anthropic, the Claude login of ${engine}`);
+    if (engine) return t(`Anthropic, the Claude login of ${keep(engine)}`);
     return t('Anthropic, your Claude login');
   }
-  if (option.available === false) return option.message ? t(option.message) : t(`${engine || 'This engine'} needs an update first`);
+  if (option.available === false) return option.message ? t(option.message) : t(`${keep(engine || 'This engine')} needs an update first`);
   if (option.key_set === false) return t('No key yet');
-  return t(`${option.model} · key saved`);
+  return t(`${keep(option.model)} · key saved`);
 }
 
 function Note({ id, tone = 'info', icon, children }) {
@@ -89,8 +89,8 @@ export function BackendSwitchDialog({ state, ui }) {
       <DialogTitle id="h5-backend-switch-title" sx={{ pb: 0.5 }}>{t(fork ? 'Fork session' : 'Switch backend')}</DialogTitle>
       <Typography id="h5-backend-switch-sub" variant="body2" color="text.secondary" component="div" sx={{ ...DIALOG_SIDE, pb: 1.25, fontSize: 13, lineHeight: '18px' }}>
         <span translate="no">{shown.name}</span>
-        {shown.taskTitle ? <>{' · '}<span translate="no">{t(`in ${shown.taskTitle}`)}</span></> : null}
-        {engine ? <>{' · '}<span translate="no">{t(`on ${engine}`)}</span></> : null}
+        {shown.taskTitle ? <>{' · '}<span translate="no">{t(`in ${keep(shown.taskTitle)}`)}</span></> : null}
+        {engine ? <>{' · '}<span translate="no">{t(`on ${keep(engine)}`)}</span></> : null}
       </Typography>
       {!info && !shown.loadError ? (
         <Box id="h5-backend-switch-loading" sx={{ display: 'flex', alignItems: 'center', gap: 1.25, ...DIALOG_SIDE, py: 2, color: 'text.secondary' }}>
@@ -134,8 +134,8 @@ export function BackendSwitchDialog({ state, ui }) {
       ) : null}
       {decision.working && !fork ? (
         <Note id="h5-backend-switch-working" tone="warn" icon="warning">
-          {waitingAnswer ? t(`${name} is waiting for an answer. Switching ends that question; what it has written to files so far stays.`)
-            : t(`${name} is working. Switching stops the current turn; what it has written to files so far stays.`)}
+          {waitingAnswer ? t(`${keep(name)} is waiting for an answer. Switching ends that question; what it has written to files so far stays.`)
+            : t(`${keep(name)} is working. Switching stops the current turn; what it has written to files so far stays.`)}
         </Note>
       ) : null}
       {info ? (

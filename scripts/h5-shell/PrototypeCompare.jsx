@@ -10,7 +10,7 @@ import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Toolbar from '@mui/material/Toolbar';
 import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
-import { api, errorText, named, t } from './common.jsx';
+import { api, errorText, named, t, keep } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { overlay } from './overlay.mjs';
 import { TOUCH } from './theme.mjs';
@@ -115,7 +115,7 @@ export function CompareView({ id, a, b, mode, phone, touch = false, frame, devic
     </Box>
   );
   const iframe = (side, source, screen) => (
-    <iframe key={`${side}:${screen.id}:${source.length}`} ref={side === 'a' ? frameA : frameB} className="h5-proto-compare-screen" data-side={side} title={`${screen.name} (${tf('Version {1}', side === 'a' ? a : b)})`}
+    <iframe key={`${side}:${screen.id}:${source.length}`} ref={side === 'a' ? frameA : frameB} className="h5-proto-compare-screen" data-side={side} title={`${keep(screen.name)} (${tf('Version {1}', side === 'a' ? a : b)})`}
       sandbox="allow-scripts" srcDoc={source} onLoad={event => zoom.tell(event.currentTarget)} style={{ width: frame.width, height: frame.height, border: 0, display: 'block', background: '#fff' }} />
   );
   const missing = (side, number) => (
@@ -194,7 +194,7 @@ export function CompareView({ id, a, b, mode, phone, touch = false, frame, devic
           </Box>
           <Box sx={{ flex: '0 0 auto', borderTop: 1, borderColor: 'divider', bgcolor: 'background.paper', backgroundImage: overlay(1) }}>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, px: 2, pt: 1, flexWrap: 'wrap' }}>
-              <Typography id="h5-proto-compare-note" variant="caption" color="text.secondary" sx={{ flex: '1 1 auto' }}>{entry ? `${entry.name}: ${note}` : ''}</Typography>
+              <Typography id="h5-proto-compare-note" variant="caption" color="text.secondary" sx={{ flex: '1 1 auto' }}>{entry ? `${keep(entry.name)}: ${note}` : ''}</Typography>
               <Typography id="h5-proto-compare-summary" variant="caption" color="text.secondary">{tf('{1} changed, {2} added, {3} removed', counts.changed, counts.added, counts.removed)}{result && result.cssChanged ? ` · ${t('Styles changed')}` : ''}</Typography>
             </Box>
             <Box id="h5-proto-compare-screens" role="toolbar" aria-label={t('Screens')} sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 1, py: 1, overflowX: 'auto' }}>
@@ -203,9 +203,9 @@ export function CompareView({ id, a, b, mode, phone, touch = false, frame, devic
                 const current = screen.id === screenId;
                 return (
                   <Chip key={screen.id} className="h5-proto-compare-chip" data-screen={screen.id} data-status={screen.status} clickable aria-current={current ? 'true' : undefined}
-                    aria-label={`${screen.name}, ${t(mark.word)}`} color={mark.color} variant={current ? 'filled' : 'outlined'}
+                    aria-label={`${keep(screen.name)}, ${t(mark.word)}`} color={mark.color} variant={current ? 'filled' : 'outlined'}
                     icon={mark.icon ? <Icon name={mark.icon} size={16} /> : undefined}
-                    label={(<>{screen.name}{screen.status === 'unchanged' ? null : <Box component="span" sx={{ ml: 0.75, typography: 'caption', opacity: 0.85 }}>{t(mark.word)}</Box>}</>)}
+                    label={(<><span translate="no">{screen.name}</span>{screen.status === 'unchanged' ? null : <Box component="span" sx={{ ml: 0.75, typography: 'caption', opacity: 0.85 }}>{t(mark.word)}</Box>}</>)}
                     onClick={() => setScreenId(screen.id)} sx={{ flex: '0 0 auto', maxWidth: 260, [TOUCH]: { minHeight: 44, borderRadius: 22 } }} />
                 );
               })}

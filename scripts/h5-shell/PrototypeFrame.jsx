@@ -32,7 +32,7 @@ export function DeviceFrame({ frame, scale, name = '', boxSx = null, screenRef =
         {desktop ? (
           <Box className="h5-proto-window-bar" aria-hidden="true" sx={{ height: frame.bar, display: 'flex', alignItems: 'center', gap: '6px', px: '12px', borderBottom: '1px solid rgba(0,0,0,0.12)' }}>
             {['#ff5f57', '#febc2e', '#28c840'].map(color => <Box key={color} sx={{ width: 10, height: 10, borderRadius: '50%', bgcolor: color }} />)}
-            <Box sx={{ flex: 1, textAlign: 'center', color: 'rgba(0,0,0,0.55)', font: '12px/1 system-ui, sans-serif', pr: '40px' }}>{name}</Box>
+            <Box translate="no" sx={{ flex: 1, textAlign: 'center', color: 'rgba(0,0,0,0.55)', font: '12px/1 system-ui, sans-serif', pr: '40px' }}>{name}</Box>
           </Box>
         ) : null}
         <Box ref={screenRef} className="h5-proto-screen-box" sx={{ position: 'absolute', left: frame.edge, top: frame.edge + frame.bar, width: frame.width, height: frame.height, overflow: 'hidden', bgcolor: '#fff', borderRadius: desktop ? '0 0 8px 8px' : `${frame.rounded - frame.edge}px`, ...(boxSx || {}) }}>

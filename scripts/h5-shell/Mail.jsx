@@ -9,9 +9,10 @@ import InputAdornment from '@mui/material/InputAdornment';
 import ListItemButton from '@mui/material/ListItemButton';
 import Toolbar from '@mui/material/Toolbar';
 import Typography from '@mui/material/Typography';
+import { useTheme } from '@mui/material/styles';
 import mailHtml from '../../lib/mail-html.js';
 import TextField from './TextField.jsx';
-import { Pill, api, errorText, named, t } from './common.jsx';
+import { Pill, api, errorText, named, t, keep } from './common.jsx';
 import { TopLayer } from './TopLayer.jsx';
 import { Icon } from './Icons.jsx';
 import './mail-icons.mjs';
@@ -35,7 +36,7 @@ const FRAME_STYLE = { width: '100%', height: '100%', border: 0, display: 'block'
 
 // A dot in the colour of the account of a message: the chip of a row and of the reading header.
 function Chip({ color, label, size = 10 }) {
-  return <Box component="span" className="h5-mail-chip" title={label} data-color={color} sx={{ display: 'inline-block', flex: '0 0 auto', width: size, height: size, borderRadius: '50%', bgcolor: color || 'text.disabled' }} />;
+  return <Box component="span" className="h5-mail-chip" title={keep(label)} data-color={color} sx={{ display: 'inline-block', flex: '0 0 auto', width: size, height: size, borderRadius: '50%', bgcolor: color || 'text.disabled' }} />;
 }
 
 function Row({ message, selected, multi, onOpen }) {
@@ -98,13 +99,17 @@ function usePullToRefresh(ref, enabled, onRefresh) {
   return pull;
 }
 
-// The body of one message in the sandboxed frame.
+// The body of one message in the sandboxed frame: an HTML message on its white sheet, a text one in the page's own colours and reading font.
 function Body({ message, images }) {
-  const doc = useMemo(() => mailHtml.frameDocument(message.html || mailHtml.textToHtml(message.text || ''), { images }), [message.html, message.text, images]);
+  const theme = useTheme();
+  const plain = !message.html;
+  const look = useMemo(() => (plain ? { scheme: theme.palette.mode, background: theme.palette.background.default, color: theme.palette.text.primary, link: theme.palette.primary.main, font: theme.typography.fontFamily } : null), [plain, theme]);
+  const doc = useMemo(() => mailHtml.frameDocument(message.html || mailHtml.textToHtml(message.text || ''), { images, look }), [message.html, message.text, images, look]);
   return (
     <iframe
       className="h5-mail-frame" title={t('Message')} sandbox={mailHtml.FRAME_SANDBOX} referrerPolicy="no-referrer" srcDoc={doc}
-      data-images={images ? 'allowed' : 'blocked'} style={FRAME_STYLE}
+      data-images={images ? 'allowed' : 'blocked'} data-text={plain ? 'true' : undefined}
+      style={plain ? { ...FRAME_STYLE, background: theme.palette.background.default, colorScheme: theme.palette.mode } : FRAME_STYLE}
     />
   );
 }
@@ -315,7 +320,7 @@ export function MailPage({ state, ui }) {
       {!off && !none && list.status === 'error' ? <Box className="h5-mail-error" sx={{ p: 2 }}><Typography color="error" sx={{ overflowWrap: 'anywhere' }}>{list.error}</Typography><Button onClick={refresh} sx={{ mt: 1 }}>{t('Try again')}</Button></Box> : null}
       {!off && !none && list.status === 'ready' && list.errors.length ? (
         <Box className="h5-mail-account-errors" sx={{ px: 2, py: 1, borderBottom: 1, borderColor: 'divider' }}>
-          {list.errors.map(item => <Typography key={item.account || item.label} variant="body2" color="error" sx={{ overflowWrap: 'anywhere' }}>{`${item.label}: ${t(item.message)}`}</Typography>)}
+          {list.errors.map(item => <Typography key={item.account || item.label} variant="body2" color="error" sx={{ overflowWrap: 'anywhere' }}>{`${keep(item.label)}: ${t(item.message)}`}</Typography>)}
         </Box>
       ) : null}
       {!off && !none && list.status === 'ready' && !list.messages.length && !list.errors.length ? <Typography className="h5-mail-empty" color="text.secondary" sx={{ p: 3 }}>{search || unreadOnly ? t('No messages match.') : t('No messages.')}</Typography> : null}
@@ -340,13 +345,13 @@ export function MailPage({ state, ui }) {
         {multi ? (
           <TextField id="h5-mail-account" select size="small" value={account} onChange={event => setAccount(event.target.value)} inputProps={{ 'aria-label': t('Mailbox') }} sx={{ flex: '1 1 8rem', minWidth: 0, ...DENSE_FIELD }}>
             <option value="">{t('All mailboxes')}</option>
-            {accounts.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+            {accounts.map(item => <option key={item.id} value={item.id} translate="no">{item.label}</option>)}
           </TextField>
         ) : null}
         {account && folders.length ? (
           <TextField id="h5-mail-folder" select size="small" value={folder} onChange={event => setFolder(event.target.value)} inputProps={{ 'aria-label': t('Folder') }} sx={{ flex: '1 1 8rem', minWidth: 0, ...DENSE_FIELD }}>
             <option value="">{t('Inbox')}</option>
-            {folders.filter(item => item.kind !== 'inbox').map(item => <option key={item.path} value={item.path}>{item.name}</option>)}
+            {folders.filter(item => item.kind !== 'inbox').map(item => <option key={item.path} value={item.path} translate="no">{item.name}</option>)}
           </TextField>
         ) : null}
         <Pill id="h5-mail-unread-only" className="h5-mail-unread-only" aria-pressed={unreadOnly} label={t('Unread')} tone={unreadOnly ? 'primary' : 'default'} filled={unreadOnly} onClick={() => setUnreadOnly(value => !value)} />

@@ -5,7 +5,7 @@ import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
 import Typography from '@mui/material/Typography';
 import ButtonBase from '@mui/material/ButtonBase';
-import { named, t } from './common.jsx';
+import { named, t, keep } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { TOUCH } from './theme.mjs';
 import { baseName, parentOf } from './editor-util.mjs';
@@ -63,7 +63,7 @@ export function EditorTabs({ ws, onActivate, onClose, onMenu }) {
             onAuxClick={event => { if (event.button === 1) onClose(tab.path); }}
             sx={{ display: 'flex', alignItems: 'center', flex: '0 0 auto', maxWidth: 280, borderRight: 1, borderColor: 'divider', borderBottom: 2, borderBottomColor: selected ? 'primary.main' : 'transparent', bgcolor: selected ? 'background.default' : 'transparent' }}
           >
-            <ButtonBase role="tab" aria-selected={selected} onClick={() => onActivate(tab.path)} title={tab.path} sx={{ gap: 0.75, pl: 1.5, pr: 0.5, height: 36, minWidth: 0, color: selected ? 'text.primary' : 'text.secondary', [TOUCH]: { height: 44 } }}>
+            <ButtonBase role="tab" aria-selected={selected} onClick={() => onActivate(tab.path)} title={keep(tab.path)} sx={{ gap: 0.75, pl: 1.5, pr: 0.5, height: 36, minWidth: 0, color: selected ? 'text.primary' : 'text.secondary', [TOUCH]: { height: 44 } }}>
               <Typography component="span" variant="body2" noWrap translate="no" sx={{ fontStyle: tab.preview ? 'italic' : 'normal', minWidth: 0 }}>{baseName(tab.path)}</Typography>
               {hint ? <Typography component="span" variant="caption" color="text.disabled" noWrap translate="no" sx={{ maxWidth: 90 }}>{hint}</Typography> : null}
               <Mark state={state} />

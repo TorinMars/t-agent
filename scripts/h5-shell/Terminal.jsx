@@ -734,7 +734,7 @@ function ChatImages({ images, ui }) {
     <Box id="h5-chat-images" sx={{ order: -2, display: 'flex', flexWrap: 'wrap', gap: 1, px: 1, pt: 1, flex: '1 0 100%' }}>
       {images.map(image => (
         <Box key={image.id} className="h5-chat-image" sx={{ position: 'relative', width: 48, height: 48 }}>
-          <Box component="img" src={image.url} alt={image.name} sx={{ width: 48, height: 48, objectFit: 'cover', borderRadius: 1, display: 'block' }} />
+          <Box component="img" src={image.url} alt={keep(image.name)} sx={{ width: 48, height: 48, objectFit: 'cover', borderRadius: 1, display: 'block' }} />
           <IconButton {...named(t('Remove image'))} onClick={() => ui.actions.chatImageRemove(image.id)}
             sx={{ position: 'absolute', top: -8, right: -8, width: 24, height: 24, bgcolor: 'background.paper', '&:hover': { bgcolor: 'background.paper' }, [TOUCH]: { width: 32, height: 32, top: -12, right: -12 } }}>
             <Icon name="close" size={14} />
@@ -1290,20 +1290,25 @@ function useEdgeFade() {
   return ref;
 }
 
+// Where not every key fits (320px), the row ends before "More keys" with a short fade and a 1px line (`.h5-keys-edge`): the rest is a sideways scroll away.
+// The fade is narrow so the last whole key is not dimmed.
+const KEYS_FADE = { '&[data-more]': { WebkitMaskImage: 'linear-gradient(to right, #000 calc(100% - 12px), transparent)', maskImage: 'linear-gradient(to right, #000 calc(100% - 12px), transparent)' } };
+const KEYS_EDGE = <Box className="h5-keys-edge" aria-hidden="true" sx={{ flex: '0 0 1px', alignSelf: 'center', height: 28, bgcolor: 'divider', visibility: 'hidden', '.h5-keys-row[data-more] + &': { visibility: 'visible' } }} />;
+
 // A key of row 1: flat, drawn 36px high with 8px corners (`::before`) inside a 44px-high target, so a finger still hits it; the latched Ctrl / Alt /
 // Shift in the primary colour with its selected overlay. A press shows the hover overlay and the ripple, clipped to the drawn key.
-const KEY_FACE = { content: '""', position: 'absolute', zIndex: -1, inset: '4px 0', borderRadius: 2, bgcolor: 'action.hover' };
+const KEY_FACE = { content: '""', position: 'absolute', zIndex: -1, inset: '4px 2px', borderRadius: 2, bgcolor: 'action.hover' };
 const KEY = {
-  flex: '0 0 auto', minWidth: 44, height: 44, px: 1.25, py: 0, border: 0, borderRadius: 2, position: 'relative', isolation: 'isolate', color: 'text.primary',
+  flex: '0 0 auto', minWidth: 44, height: 44, px: 1, py: 0, border: 0, borderRadius: 2, position: 'relative', isolation: 'isolate', color: 'text.primary',
   typography: 'body2', fontWeight: 500, lineHeight: 1, textTransform: 'none', bgcolor: 'transparent',
   '&::before': KEY_FACE, '&:hover, &.Mui-selected:hover': { bgcolor: 'transparent' }, '&:hover::before': { bgcolor: 'action.selected' },
-  '& .MuiTouchRipple-root': { inset: '4px 0', borderRadius: 2 },
+  '& .MuiTouchRipple-root': { inset: '4px 2px', borderRadius: 2 },
   '&.Mui-selected, &[aria-pressed="true"]': { bgcolor: 'transparent', color: 'primary.main' },
   '&.Mui-selected::before, &[aria-pressed="true"]::before': { bgcolor: theme => alpha(theme.palette.primary.main, theme.palette.action.selectedOpacity) },
 };
 
 // Row 1: the function keys. A tap keeps the focus where it is (mouse down is stopped), so it neither opens nor closes the on-screen keyboard. They stay visible while the on-screen keyboard is open.
-// The row is 44px: 44px targets with the 36px keys drawn in them, 8px apart.
+// The row is 44px: 44px targets side by side with the 36px keys drawn in them, 4px apart, so the seven keys and "More keys" fit a 360px phone.
 // Each key ticks on its press (pointerdown, once per press; the arrows and Backspace repeat while held, below) as strongly as Settings → Touch, sound and vibration says for this
 // device, like the keys of the page's own keyboard (Osk.jsx `keyTick`; "Vibration on key taps" in docs/design/key-haptics.md).
 const tickKey = event => { if (event.button <= 0 && event.target.closest && event.target.closest('button')) keyTick(); };
@@ -1316,7 +1321,7 @@ function KeyRow({ items, state, ui, id, label }) {
   const fade = useEdgeFade();
   return (
     <Box ref={fade} className="h5-keys-row" id={id} role="group" aria-label={label}
-      sx={{ flex: '1 1 auto', minWidth: 0, display: 'flex', gap: 0.5, px: 0.5, py: 0, overflowX: 'auto', overscrollBehaviorX: 'contain', scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' }, ...EDGE_FADE }}>
+      sx={{ flex: '1 1 auto', minWidth: 0, display: 'flex', pl: 0.25, py: 0, overflowX: 'auto', overscrollBehaviorX: 'contain', scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' }, ...KEYS_FADE }}>
       {items.map(item => {
         const name = item.aria ? t(item.aria) : undefined;
         const common = { key: item.aria || item.label, size: 'small', 'aria-label': name, title: name, sx: KEY };
@@ -1362,14 +1367,15 @@ export function KeyBar({ state, ui }) {
       onClickCapture={event => { if (hold.current.fired) { hold.current.fired = false; event.stopPropagation(); event.preventDefault(); } }}
       sx={{ display: 'flex', flexDirection: 'column' }}
     >
-      <Box id="h5-keys-main" sx={{ display: 'flex', alignItems: 'center', pr: 0.5 }}>
+      <Box id="h5-keys-main" sx={{ display: 'flex', alignItems: 'center', pr: 0.25 }}>
         <KeyRow items={KEYS} state={state} ui={ui} id="h5-keys-scroll" label={t('Terminal keys')} />
+        {KEYS_EDGE}
         <ToggleButton id="h5-keys-more" size="small" value="more" selected={more} aria-pressed={more} aria-expanded={more} aria-controls="h5-keys-extra" aria-label={moreLabel} title={moreLabel}
-          data-latched={latched ? 'true' : undefined} onClick={() => setMore(value => !value)} sx={{ ...KEY, ml: 0.5, ...(latched ? { color: 'primary.main' } : null) }}>
+          data-latched={latched ? 'true' : undefined} onClick={() => setMore(value => !value)} sx={{ ...KEY, ...(latched ? { color: 'primary.main' } : null) }}>
           <Icon name="taskMore" size={22} />
         </ToggleButton>
       </Box>
-      {more ? <Box id="h5-keys-extra" sx={{ display: 'flex', pr: 0.5 }}><KeyRow items={MORE_KEYS} state={state} ui={ui} id="h5-keys-extra-scroll" label={moreLabel} /></Box> : null}
+      {more ? <Box id="h5-keys-extra" sx={{ display: 'flex', pr: 0.25 }}><KeyRow items={MORE_KEYS} state={state} ui={ui} id="h5-keys-extra-scroll" label={moreLabel} /></Box> : null}
     </Box>
   );
 }

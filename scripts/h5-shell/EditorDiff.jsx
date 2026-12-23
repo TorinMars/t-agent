@@ -4,7 +4,7 @@ import Button from '@mui/material/Button';
 import IconButton from '@mui/material/IconButton';
 import LinearProgress from '@mui/material/LinearProgress';
 import Typography from '@mui/material/Typography';
-import { api, errorText, named, t, tfill } from './common.jsx';
+import { api, errorText, named, t, tfill, keep } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { diffSides, STATUS_WORDS } from './editor-changes.mjs';
 import { MergePane } from './EditorCompare.jsx';
@@ -24,7 +24,7 @@ export function EditorDiff({ ws, entry, phone, onOpen, onClose }) {
     );
     return () => { off = true; };
   }, [ws, entry.path, entry.status, ws.writes]);
-  const label = entry.status === 'renamed' ? tfill('Renamed from {1}', entry.old_path) : t(STATUS_WORDS[entry.status] || 'Modified');
+  const label = entry.status === 'renamed' ? tfill('Renamed from {1}', keep(entry.old_path)) : t(STATUS_WORDS[entry.status] || 'Modified');
   return (
     <Box id="h5-editor-diff" data-path={entry.path} onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); onClose(); } }} sx={{ position: 'absolute', inset: 0, zIndex: 3, display: 'flex', flexDirection: 'column', bgcolor: 'background.default' }}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, pl: 1.5, pr: 0.5, minHeight: 36, borderBottom: 1, borderColor: 'divider' }}>

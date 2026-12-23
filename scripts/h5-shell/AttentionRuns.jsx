@@ -114,7 +114,7 @@ function RunRow({ run, base, itemId, title, ui, open, onToggle }) {
       </Box>
       {run.log_removed ? <Box className="h5-attention-run-log-removed" sx={{ mt: 0.25, pl: 2, typography: 'caption', color: 'text.secondary' }}>{t('Log removed')}</Box> : null}
       {run.summary ? (
-        <Box className="h5-attention-run-summary" title={run.summary} sx={{ mt: 0.25, pl: 2, typography: 'body2', color: 'text.secondary', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{run.summary}</Box>
+        <Box className="h5-attention-run-summary" translate="no" title={run.summary} sx={{ mt: 0.25, pl: 2, typography: 'body2', color: 'text.secondary', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{run.summary}</Box>
       ) : null}
       {log && open ? <Box id={logId} className="h5-attention-run-log-panel" sx={{ mt: 0.5, pl: 2 }}><RunLog run={run} base={base} itemId={itemId} title={title} ui={ui} /></Box> : null}
     </Box>

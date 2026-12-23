@@ -116,7 +116,8 @@ async function assertFits(page, label) {
     const inner = document.documentElement.clientWidth;
     const visible = el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'; };
     const all = surfaces.flatMap(surface => [...surface.querySelectorAll('*')]);
-    const outside = all.filter(visible).filter(el => !el.closest('.MuiTouchRipple-root')).filter(el => { const r = el.getBoundingClientRect(); return r.right > inner + 0.5 || r.left < -0.5; }).map(el => el.id || String(el.className).slice(0, 60) || el.tagName);
+    // The kind chips of "Apps and plugins" scroll sideways in their own row, which must fit itself.
+    const outside = all.filter(visible).filter(el => !el.closest('.MuiTouchRipple-root') && !(el.parentElement && el.parentElement.closest('#h5-market-kinds'))).filter(el => { const r = el.getBoundingClientRect(); return r.right > inner + 0.5 || r.left < -0.5; }).map(el => el.id || String(el.className).slice(0, 60) || el.tagName);
     const small = all.filter(el => el.matches('button, [role="button"], .h5-switch-row')).filter(visible).filter(el => !el.closest('.MuiSwitch-root, .MuiCheckbox-root, .MuiRadio-root'))
       .map(el => ({ id: el.id || el.textContent.trim().slice(0, 40) || String(el.className).slice(0, 40), height: el.getBoundingClientRect().height })).filter(item => item.height < 43.5);
     return { outside, small, scroll: document.documentElement.scrollWidth - innerWidth, input: document.documentElement.dataset.input, surfaces: surfaces.length };

@@ -14,8 +14,8 @@ const TEST_TEXT = 'This is a test from Settings. Messages about tasks that need 
 const NOT_READY = {
   platform: 'The desktop window is only available on macOS',
   blocked: 'This server does not start the desktop window (test or development copy)',
-  off: 'Turn on the desktop window in Settings → Plugin market → Desktop window (macOS) first',
-  stopped: 'The desktop window is not running: turn it off and on again in Settings → Plugin market → Desktop window (macOS)',
+  off: 'Turn on the desktop window in Settings → Apps and plugins → Desktop window (macOS) first',
+  stopped: 'The desktop window is not running: turn it off and on again in Settings → Apps and plugins → Desktop window (macOS)',
 };
 
 class WidgetNoticeError extends Error {

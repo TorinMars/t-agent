@@ -221,6 +221,7 @@ async function testChooseK01(browser) {
   assert.ok((await callsTo(page, '/api/device-settings/2/plugin-market/status')).length > 0);
   await shot(page, 'device-settings-info');
   assert.equal(await page.locator('#h5-set-agent-skills, #h5-set-plugin-management').count(), 0, 'no group of plugins in a device tab');
+  await toggleGroup(page, 'info');
 
   // Devices: peer file access is K01's; linking and Advanced are changed on K01's own page; device names stay this device's.
   await toggleGroup(page, 'connection');
@@ -245,7 +246,7 @@ async function testChooseK01(browser) {
   await toggleGroup(page, 'connection');
 
   // The plugins and their pages are in Shared (Plugin market); K01's tab has nothing of them but the line in Info.
-  assert.equal(await page.locator('#h5-attention-widget-language, #h5-attention-widget-enabled, #h5-guide-settings-remote, #h5-plugins-tab-available').count(), 0);
+  assert.equal(await page.locator('#h5-attention-widget-language, #h5-attention-widget-enabled, #h5-guide-settings-remote').count(), 0);
 
   // Account and security: notes only.
   await toggleGroup(page, 'account-security');

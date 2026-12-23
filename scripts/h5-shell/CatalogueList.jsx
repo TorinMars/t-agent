@@ -30,11 +30,14 @@ function Row({ item, tab, busy, locked, pluginLocked, onOpen, onSwitch, onTurnOn
   let control = null;
   if (app && tab === 'installed' && item.app.canDisable) {
     const inputId = `h5-app-switch-${item.app.id}`;
+    // The label is the switch's touch target (44px in touch input mode).
     control = (
-      <Switch
-        checked={item.installed} disabled={busy || locked} onChange={event => onSwitch(item, event.target.checked)} sx={{ flexShrink: 0 }}
-        slotProps={{ input: { id: inputId, className: 'h5-app-switch', 'aria-label': item.title, style: INPUT_INSIDE } }}
-      />
+      <Box component="label" sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, [TOUCH]: { minWidth: 58, minHeight: 44 } }}>
+        <Switch
+          checked={item.installed} disabled={busy || locked} onChange={event => onSwitch(item, event.target.checked)}
+          slotProps={{ input: { id: inputId, className: 'h5-app-switch', 'aria-label': item.title, style: INPUT_INSIDE } }}
+        />
+      </Box>
     );
   } else if (app && tab === 'available') {
     control = <Button size="small" className="h5-catalog-on" disabled={busy || locked} onClick={() => onTurnOn(item)} aria-label={t(`Turn on ${item.app.title}`)} sx={CONTROL_SX}>{t('Turn on')}</Button>;
@@ -75,7 +78,7 @@ export function CatalogueList({
   const other = tab === 'installed' ? 'available' : 'installed';
   const elsewhere = shown.length ? 0 : tabItems(items, { tab: other, kind, q: query }).length;
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }}>
+    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0, containerType: 'inline-size' }}>
       <TextField
         id="h5-market-search" type="search" size="small" fullWidth value={query} placeholder={t('Search by name or what it does')} autoComplete="off" onChange={event => setQuery(event.target.value)}
         slotProps={{

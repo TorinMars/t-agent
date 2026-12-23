@@ -79,7 +79,7 @@ Rules
   message. Quiet hours, the hourly limit and
   the switch "Let agent sessions send messages
   (tcli notify)" are the user's choice
-  (Settings → Plugin market → T-Attention →
+  (Settings → T-Attention →
   Rules). When a message is skipped, do not try
   again, reword it or use another way to get
   around them: tell the user in the
@@ -93,7 +93,7 @@ Exit codes and what to tell the user
      user in the conversation. Nothing set up
      (NOTIFY_NOT_CONFIGURED): tell the user to
      set up Telegram or email in Settings →
-     Plugin market → T-Attention. Or wrong
+     T-Attention. Or wrong
      usage: fix the command once.
   2  not in a T-Agent terminal, or agent
      messages are off (NOTIFY_AGENT_ACCESS_OFF):
@@ -134,7 +134,7 @@ function formatResults(results) {
 function formatStatus(status) {
   const quiet = status.quietHours || {};
   const quietText = !quiet.enabled ? 'off' : `${quiet.start}-${quiet.end}${quiet.timeZone ? ` ${quiet.timeZone}` : ''}${quiet.active ? ', now (nothing is sent)' : ', not now'}`;
-  const rows = [['Agent messages', status.agentMessages ? 'on' : 'off (Settings → Plugin market → T-Attention → Rules)'], ['Quiet hours', quietText]];
+  const rows = [['Agent messages', status.agentMessages ? 'on' : 'off (Settings → T-Attention → Rules)'], ['Quiet hours', quietText]];
   const notifiers = Array.isArray(status.notifiers) ? status.notifiers : [];
   for (const notifier of notifiers) {
     const state = !notifier.enabled ? 'turned off' : !notifier.ready ? 'not set up' : notifier.via ? `ready (through ${notifier.via})` : 'ready';

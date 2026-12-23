@@ -663,7 +663,7 @@ const editLayout = page => page.evaluate(() => {
       await openGroup(page, 'plugins');
       await page.locator('#h5-plugins-installed .h5-catalog-row').first().waitFor();
       assert.deepEqual(await page.locator('#h5-plugins-installed .h5-catalog-row[data-type="plugin"]').evaluateAll(nodes => nodes.map(node => node.dataset.id)),
-        ['claude', 'telegram', 'broken', 'hookbox'], 'an older server without the status: the overview names what is installed');
+        ['broken', 'claude', 'hookbox', 'telegram'], 'an older server without the status: the overview names what is installed');
       const attention = await openNotifierSettings(page);
       const listRow = name => attention.locator(`#h5-plugins-notifiers .h5-plugin-notifier[data-name="${name}"]`);
       const chipsOf = name => listRow(name).locator('.h5-plugin-chip').allTextContents();

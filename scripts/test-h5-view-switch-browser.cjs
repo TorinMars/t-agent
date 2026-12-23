@@ -120,8 +120,8 @@ async function openPage(browser, wide, { zh = false, store = {} } = {}) {
   await context.addInitScript(values => {
     try { for (const [key, value] of Object.entries(values)) if (localStorage.getItem(key) === null) localStorage.setItem(key, value); } catch { /* not the page origin */ }
   }, { ...store, ...(zh ? { 'ta-lang': 'zh' } : {}) });
-  await page.goto(`${base}/h5`);
   await page.route('**/api/agent-usage*', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify(USAGE()) }));
+  await page.goto(`${base}/h5`);
   const view = { context, page, errors, sockets, wide, press: locator => (wide ? locator.click() : locator.tap()) };
   pages.push(page);
   return view;
@@ -155,10 +155,25 @@ const chatShown = view => view.page.locator('#h5-terminal .h5-chat-root').waitFo
 const terminalShown = view => view.page.locator('#h5-terminal .h5-xterm:visible').first().waitFor();
 const shown = (view, name) => (name === 'chat' ? chatShown(view) : terminalShown(view));
 const toggle = view => view.page.locator('#h5-view-toggle');
+// The plus menu of a phone's chat, whose first row switches to the terminal.
+async function plusShot(view, name) {
+  if (!SHOTS) return;
+  await view.page.locator('#h5-chat-plus').tap();
+  await view.page.locator('#h5-chat-to-terminal').waitFor();
+  await shot(view, name);
+  await view.page.keyboard.press('Escape');
+  await view.page.locator('#h5-chat-to-terminal').waitFor({ state: 'hidden' });
+}
 // The person uses the header's control: the other of the two views.
 async function choose(view, name) {
+  if (!view.wide && await view.page.locator('#h5-terminal .h5-chat-root').count()) { // a phone's chat: the first row of the composer's plus menu
+    await view.page.locator('#h5-chat-plus').tap();
+    await view.page.locator('#h5-chat-to-terminal').tap();
+    return;
+  }
   await view.page.waitForFunction(() => { const node = document.getElementById('h5-view-toggle'); return node && !node.disabled && !node.classList.contains('Mui-disabled'); });
-  await view.press(view.wide ? view.page.locator(`#h5-view-toggle button[value="${name}"]`) : toggle(view));
+  if (view.wide) await view.press(view.page.locator(`#h5-view-toggle button[value="${name}"]`));
+  else await view.press(toggle(view));
 }
 const ask = view => view.page.locator('#h5-view-ask');
 const bar = view => view.page.locator('#h5-view-bar');
@@ -187,7 +202,7 @@ async function narrowHeader(browser) {
       const found = await measure(page);
       console.log(`# header ${size} ${name}: ${JSON.stringify(found)}`);
       await shot(view, `header-computer-${size}-${name}.png`);
-      assert.ok(found.toggle > 0 && found.session >= (size === 900 ? 80 : 150), `the session name has ${found.session}px at ${size} in the ${name} view`);
+      assert.ok(found.toggle > 0 && found.session >= ({ 1280: 160, 1024: 140, 900: 100 })[size], `the session name has ${found.session}px at ${size} in the ${name} view`);
     }
   }
   await choose(view, 'chat');
@@ -232,6 +247,7 @@ async function switching(browser) {
 
   await test('an idle session switches at once, both ways, and stays the same session', async () => {
     assert.equal(await toggle(view).getAttribute('data-view'), 'chat');
+    await until(async () => (await toggle(view).textContent()) === 'TerminalChat', 'words while there is room');
     await shot(view, 'control-computer-chat.png');
     await choose(view, 'terminal');
     await uiIs(first, 'terminal');
@@ -344,9 +360,9 @@ async function devices(browser) {
     await uiIs(shared, 'chat');
     await chatShown(phone);
     assert.equal(await owned.count(), 0);
-    await shot(phone, 'control-phone-390-chat.png');
+    await plusShot(phone, 'control-phone-390-chat.png');
     await phone.page.setViewportSize({ width: 360, height: 740 });
-    await shot(phone, 'control-phone-360-chat.png');
+    await plusShot(phone, 'control-phone-360-chat.png');
     await phone.page.setViewportSize({ width: 390, height: 844 });
     const offer = phone.page.locator('.h5-notice', { hasText: 'Use chat on this phone?' });
     await offer.waitFor();
@@ -370,6 +386,7 @@ async function devices(browser) {
     await foreground(phone);
     await uiIs(shared, 'chat');
     await chatShown(computer);
+    await shot(computer, 'bar-computer-chat.png');
     await stays('chat');
     // Again by selecting it, with the terminal held by the computer: the phone switches to chat, and never takes the terminal over.
     await select(computer, other);
@@ -458,8 +475,12 @@ async function chinese(browser) {
     await api('POST', `${chatUrl(id)}/switch`, { ui: 'chat', force: true });
     await chatShown(view);
     await bar(view).waitFor();
+    // In the chat the bar sits above the reading column: the first message starts below it, and the composer stays in the window.
+    const edges = await page.evaluate(() => ({ bar: document.getElementById('h5-view-bar').getBoundingClientRect().bottom, chat: document.querySelector('#h5-terminal .h5-chat').getBoundingClientRect().top, composer: document.getElementById('h5-bottom').getBoundingClientRect().bottom, height: innerHeight }));
+    assert.ok(edges.chat >= edges.bar - 0.5 && edges.composer <= edges.height + 0.5, JSON.stringify(edges));
     await shot(view, 'bar-phone-zh.png');
     await idle(id);
+    await plusShot(view, 'plus-phone-zh.png');
     await listRow(view, id);
     await row(view, id).locator('.h5-terminal-more').tap();
     await page.locator('#h5-session-menu-actions [role="menuitem"]', { hasText: '\u5207\u6362\u5230\u7ec8\u7aef' }).waitFor();

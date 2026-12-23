@@ -86,7 +86,9 @@ function Figure({ figure, phone }) {
   );
 }
 
-export function PlanUsageButton({ ui, phone }) {
+// `compact`: the phone's button on a computer whose header has no room for the numbers (the details stay the computer's popover).
+export function PlanUsageButton({ ui, phone, compact = false }) {
+  const small = phone || compact;
   const anchor = useRef(null);
   const { slice, usage, model } = useModel(ui);
   if (!model) return null;
@@ -100,21 +102,21 @@ export function PlanUsageButton({ ui, phone }) {
         data-offline={model.offline ? 'true' : undefined} data-engine={model.key} onClick={() => ui.actions.openPlanUsage()}
         sx={theme => ({
           // Phone: one 48px column, an agent per row (an agent left out leaves its row out, so one agent is one centred row).
-          flex: '0 0 auto', height: phone ? 44 : 36, minWidth: 44, ...(phone ? { width: 48, px: 0, flexDirection: 'column', justifyContent: 'center', gap: '3px' } : { px: 1, gap: 1 }),
+          flex: '0 0 auto', height: small ? 44 : 36, minWidth: 44, ...(small ? { width: 48, px: 0, flexDirection: 'column', justifyContent: 'center', gap: '3px' } : { px: 1, gap: 1 }),
           borderRadius: 1, display: 'inline-flex', alignItems: 'center',
-          bgcolor: phone ? 'transparent' : alpha('#fff', 0.06), opacity: model.offline ? 0.38 : 1,
+          bgcolor: small ? 'transparent' : alpha('#fff', 0.06), opacity: model.offline ? 0.38 : 1,
           [TOUCH]: { minHeight: 44 },
-          '@media (hover: hover)': { '&:hover': { bgcolor: alpha('#fff', phone ? 0.06 : 0.1) } },
+          '@media (hover: hover)': { '&:hover': { bgcolor: alpha('#fff', small ? 0.06 : 0.1) } },
           '&.Mui-focusVisible': { outline: `2px solid ${theme.palette.primary.main}`, outlineOffset: -2 },
         })}>
         {groups.map(view => (
           <Box key={view.agent} component="span" className="h5-usage-agent" data-agent={view.agent} data-state={view.state} data-stale={view.stale ? 'true' : undefined}
-            sx={{ display: 'inline-flex', alignItems: 'center', gap: phone ? '1px' : '4px', flexDirection: phone ? 'column' : 'row', opacity: view.marksOnly ? 0.6 : view.stale ? 0.7 : 1 }}>
-            <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: phone ? '3px' : '4px' }}>
-              <Mark agent={view.agent} size={phone ? 10 : 14} />
-              {view.marksOnly ? null : <Bars view={view} small={phone} />}
+            sx={{ display: 'inline-flex', alignItems: 'center', gap: small ? '1px' : '4px', flexDirection: small ? 'column' : 'row', opacity: view.marksOnly ? 0.6 : view.stale ? 0.7 : 1 }}>
+            <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: small ? '3px' : '4px' }}>
+              <Mark agent={view.agent} size={small ? 10 : 14} />
+              {view.marksOnly ? null : <Bars view={view} small={small} />}
             </Box>
-            {!view.marksOnly && view.figure ? <Figure figure={view.figure} phone={phone} /> : null}
+            {!view.marksOnly && view.figure ? <Figure figure={view.figure} phone={small} /> : null}
           </Box>
         ))}
       </ButtonBase>

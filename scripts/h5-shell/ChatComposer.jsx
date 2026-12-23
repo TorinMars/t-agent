@@ -56,6 +56,8 @@ function Tools({ ui, state, onMenu }) {
       </IconButton>
       <Menu id="h5-chat-plus-menu" keepMounted anchorEl={anchor} open={Boolean(anchor)} onClose={close} anchorOrigin={{ vertical: 'top', horizontal: 'left' }} transformOrigin={{ vertical: 'bottom', horizontal: 'left' }}
         slotProps={{ paper: { sx: { minWidth: 240 } }, list: { 'aria-label': t('Add files and tools'), dense: pointer } }}>
+        {/* A phone's one tap to the other view is a key of the terminal's tool row; a chat has no such row and its header no room, so it is here. */}
+        {state.viewSwitch && !state.wide ? item('h5-chat-to-terminal', 'terminalKeyboard', 'Switch to terminal', { disabled: Boolean(state.viewSwitch.off || state.viewBusy), onClick: run(() => ui.actions.viewSwitch('terminal')) }) : null}
         {/* A label of the page's own file input: the finger taps it and the picker opens natively, also in iOS WebKit. */}
         {item('h5-chat-add-image', 'image', 'Upload image or file', { component: 'label', htmlFor: 'h5-image-picker', onClick: close })}
         {item('h5-chat-add-commands', 'commands', 'Saved commands', { onClick: run(() => onMenu(true, document.getElementById('h5-chat-plus'))) })}

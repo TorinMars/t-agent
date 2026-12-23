@@ -9,6 +9,7 @@ import { ScopeLabel, SyncNote, refreshSettingsSync, useSyncAfterSave } from './S
 import { useSettingsTab } from './DeviceTarget.jsx';
 import { CONFIRM_LABEL, candidateOptions, chooseError, confirmText, confirmTitle } from './main-engine.mjs';
 import { chooseMainEngine, mainState, refreshMainEngine, subscribe } from './main-engine-store.mjs';
+import { TOUCH } from './theme.mjs';
 
 // "Main engine" (`#h5-sec-main-engine`), the first part of the Main engine group in the Shared tab: which linked engine holds the core settings ("Main engine" in
 // docs/design/settings-sync.md, "The Shared tab and the main engine" in docs/design/linked-device-settings.md). GET / PUT /api/main-engine through
@@ -59,7 +60,7 @@ export function MainEngineSection({ opened }) {
         onChange={event => void choose(event.target.value)} slotProps={{ ...RAISED, select: { displayEmpty: true, renderValue: value => (value ? <span translate="no">{optionName(value)}</span> : t('Choose an engine')) } }} sx={{ width: '100%', '& .MuiSelect-select': { minHeight: 44, boxSizing: 'border-box', display: 'flex', alignItems: 'center' } }}
       >
         {options.map(option => (
-          <MenuItem key={option.value} value={option.value} disabled={option.disabled} data-value={option.value} className="h5-main-engine-option" sx={{ minHeight: 48, alignItems: 'flex-start', whiteSpace: 'normal' }}>
+          <MenuItem key={option.value} value={option.value} disabled={option.disabled} data-value={option.value} className="h5-main-engine-option" sx={{ [TOUCH]: { minHeight: 48 }, alignItems: 'flex-start', whiteSpace: 'normal' }}>
             <Box sx={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
               <Box component="span" sx={{ overflowWrap: 'anywhere' }}><span translate="no">{option.name}</span>{option.self ? ` · ${t('This device')}` : ''}</Box>
               {option.note ? <Typography component="span" variant="caption" color="text.secondary" className="h5-main-engine-note" sx={{ whiteSpace: 'normal' }}>{t(option.note)}</Typography> : null}

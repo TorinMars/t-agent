@@ -275,6 +275,26 @@ export function useSheetDrag(node, { open, onClose, scrim = defaultScrim, stops 
         if (!lifted) { glide(1); return; }
         finish(event, done.current, velocity === null ? velocityOf(done.samples, event.timeStamp || performance.now()) : velocity, 1);
       },
+    }) : node.dataset.sheetId ? registerSheetControl(node.dataset.sheetId, {
+      // One stop, driven by a finger that is not on the sheet (a chat's composer, ComposerGestures.jsx): the same calls and the same let-go rule
+      // (`releaseStops` with the one stop); a sheet that is not kept glides down to where it came from and closes.
+      size: () => node.offsetHeight,
+      begin: () => { drive = { current: node.offsetHeight, samples: [] }; clearTimeout(timer.current); place(node.offsetHeight); },
+      follow: offset => { if (drive) { drive.current = Math.max(0, offset); place(drive.current); } },
+      end: (event, lifted, velocity = 0) => {
+        const done = drive;
+        drive = null;
+        if (!done) return;
+        const size = node.offsetHeight;
+        if (!lifted || releaseStops({ offset: done.current, stops: [0], size, velocity }) !== 'close') { springBack(); return; }
+        if (prefersReducedMotion()) { latest.current.onClose(event, 'swipe'); return; }
+        const ease = `${SPRING_MS}ms ${SPRING_EASING}`;
+        const back = shade();
+        node.style.transition = `transform ${ease}`;
+        node.style.transform = `translate(0px, ${size}px)`;
+        if (back) { back.style.transition = `opacity ${ease}`; back.style.opacity = '0'; }
+        timer.current = setTimeout(() => latest.current.onClose(event, 'swipe'), SPRING_MS);
+      },
     }) : null;
     return () => {
       clearTimeout(timer.current);

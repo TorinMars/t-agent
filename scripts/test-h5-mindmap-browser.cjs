@@ -11,6 +11,7 @@ const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
 const SHOT_DIR = process.env.MINDMAP_SHOTS || null;
 const DOUBLE_TAP_GAP = 350; // ms: longer than the double-tap window of the view, so two taps count as two separate taps
+const SEPARATE_TAP_GAP = 1000; // ms: longer than the browser's own window for counting a second click (`event.detail`), which decides whether a second tap on a link opens it again
 const TASKS = [{ id: 1, title: 'Alpha', status: 'doing', work_dir: '/work/a' }];
 const failures = [];
 const pageErrors = [];
@@ -1128,13 +1129,11 @@ const CASES = {
         { id: 'b', topic: 'Beta', children: [] }, { id: 'c', topic: 'Gamma', children: [] }] },
       { id: 'd', topic: 'Finished', expanded: false, children: [{ id: 'd1', topic: 'Old', children: [] }] },
       { id: 'o', topic: 'Other', children: [{ id: 'o1', topic: 'Inner', children: [] }] }] }, arrows: [], summaries: [], direction: 1 });
-    const open = async () => {
-      await openView(page, false);
-      if (!(await page.locator('.mm-canvas .me-tpc').count())) await page.locator('.mm-row-open').first().click();
-      await topicEl(page, 'Pending').waitFor();
-      await settled(page);
-    };
-    await open();
+    const shown = async () => { await topicEl(page, 'Pending').waitFor(); await settled(page); };
+    await instanceKnown(page, server); // the map opened below is only kept as the last one once the engine's id is known
+    await openView(page, false);
+    await page.locator('.mm-row-open').first().click();
+    await shown();
     const stored = () => server.maps.get(map.id).data.nodeData;
     const under = id => (function find(node) { return node.id === id ? node : (node.children || []).map(find).find(Boolean); })(stored());
     const kids = id => (under(id).children || []).map(node => node.id).join();
@@ -1230,8 +1229,13 @@ const CASES = {
     check((await marks()).length === 1, 'one mark after moving the role');
     await waitSaved(page);
 
+    const asked = server.control.versionAsks;
     await page.reload();
-    await open();
+    await page.waitForFunction(() => window.sockets.length > 0);
+    await instanceKnown(page, server, asked);
+    // Mind maps reopens the map left open, after showing the list for a moment: no row to press (a press there races with it).
+    await openView(page, false);
+    await shown();
     check((await marks()).join().startsWith('Other|'), `a reload keeps the group: ${await marks()}`);
     await context.close();
   },
@@ -1526,10 +1530,15 @@ const CASES = {
     const opened = await page.evaluate(() => window.__opened);
     check(opened.length === 1 && opened[0][0] === 'https://www.example.com/board', `a tap on the link opens it: ${JSON.stringify(opened)}`);
     check((await selected(page)).length === 0 && !(await editing(page)), 'a tap on the link selects and edits nothing');
-    await page.waitForTimeout(DOUBLE_TAP_GAP);
+    // A later tap is a new click and opens the link again. The gap is far from the browser's limit on purpose: near it, a busy machine changes the result.
+    await page.waitForTimeout(SEPARATE_TAP_GAP);
     await page.locator('.mm-canvas a.mm-link').tap();
-    await page.waitForTimeout(DOUBLE_TAP_GAP);
+    await page.waitForFunction(() => window.__opened.length >= 2);
+    const again = await page.evaluate(() => window.__opened);
+    check(again.length === 2 && again[1][0] === 'https://www.example.com/board', `a later second tap on the link opens it once more: ${JSON.stringify(again)}`);
     check((await selected(page)).length === 0 && !(await editing(page)), 'a second tap on the link still selects and edits nothing');
+    await page.evaluate(() => { window.__opened = []; });
+    await page.waitForTimeout(DOUBLE_TAP_GAP);
     // A tap on the text beside the link selects the topic (a second tap edits it, on the raw text).
     const box = await page.locator('.mm-canvas .me-tpc').filter({ hasText: 'Board' }).boundingBox();
     await page.touchscreen.tap(box.x + 4, box.y + box.height / 2);
@@ -1539,7 +1548,8 @@ const CASES = {
     await page.touchscreen.tap(box.x + 4, box.y + box.height / 2);
     await page.locator('#input-box').waitFor();
     check((await page.locator('#input-box').textContent()) === 'Board [\u770b\u677f](https://www.example.com/board)', 'the editor shows the raw text');
-    check((await page.evaluate(() => window.__opened.length)) === 1, 'no other link was opened');
+    const others = await page.evaluate(() => window.__opened);
+    check(others.length === 0, `the taps beside the link open nothing: ${JSON.stringify(others)}`);
     await context.close();
   },
 

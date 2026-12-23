@@ -63,6 +63,8 @@ No cable and no store: the engine offers the app of its own version, from one of
 
 ## Updates
 
+**The app a release attaches** is the one in `apps/android/dist` only when it was built from the release's sources. A release build writes `dist/built-from.json` (`scripts/build-record.js`): a SHA-256 over its sources (`apps/android` without ignored files, `apps/mesh`, `scripts/android-app`) and the SHA-256 of the APK, `t-agent.json` and R8's mapping. `scripts/release-publish.js` builds again when the version differs or the record does not match (an early local build of the same version, a debug build, which writes no record), attaches and stores nothing when those sources are not as in the release commit, and attaches or stores the mapping only when the record names it.
+
 The engine gets the app of its version from its own release store, else from the main engine, else from GitHub ("Release assets" in [update-check-and-versions.md](update-check-and-versions.md)); where older text here says GitHub for that fetch, it means this order.
 
 The app updates itself from the engine it shows, so a phone follows its engine: when the engine is updated (and has fetched or built the app of its version), the phone follows. The rules are `Updater.kt` (Android side) and `core/AppUpdate.kt` (the pure rules, with `AppUpdateTest.kt`).

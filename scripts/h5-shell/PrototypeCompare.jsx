@@ -15,6 +15,7 @@ import { Icon } from './Icons.jsx';
 import { overlay } from './overlay.mjs';
 import { TOUCH } from './theme.mjs';
 import { DeviceFrame, useSize } from './PrototypeFrame.jsx';
+import { ZoomChip, useProtoZoom } from './PrototypeZoom.jsx';
 import { tf } from './prototype-words.mjs';
 import {
   MARKS, clampPercent, compareSnapshots, firstCompareScreen, fitScale, needsSync, percentAt, reasonWords, scrollFraction, sidesOf, sliderKey, srcdocOf,
@@ -31,7 +32,7 @@ const SIDE = 'side';
 const SLIDER = 'slider';
 const WORDS = { added: 'Added', removed: 'Removed', changed: 'Changed', unchanged: 'Unchanged' };
 
-export function CompareView({ id, a, b, mode, phone, frame, deviceControls, onMode, onBack }) {
+export function CompareView({ id, a, b, mode, phone, touch = false, frame, deviceControls, onMode, onBack }) {
   const [snaps, setSnaps] = useState(null); // { a, b }: the two snapshots
   const [error, setError] = useState('');
   const [screenId, setScreenId] = useState('');
@@ -42,7 +43,11 @@ export function CompareView({ id, a, b, mode, phone, frame, deviceControls, onMo
   const frameB = useRef(null);
   const metas = useRef({ a: null, b: null });
   const stageRef = useRef(null);
+  const [stageEl, setStageEl] = useState(null); // the same element, for the zoom's own touch listeners
+  const stageRefs = useCallback(el => { stageRef.current = el; setStageEl(el); }, []);
   const stage = useSize(stageRef);
+  const zoomNode = useRef(null); // around what is compared: both screens zoom and move together
+  const zoomRef = useRef(null);
   const effective = phone ? SLIDER : mode;
 
   const load = useCallback(async () => {
@@ -74,6 +79,7 @@ export function CompareView({ id, a, b, mode, phone, frame, deviceControls, onMo
       const data = message.data;
       if (!data || typeof data !== 'object' || typeof data.type !== 'string') return;
       const own = snapsRef.current && snapsRef.current[side];
+      if (data.type === 'tagent-proto-touch') { zoomRef.current.message((side === 'a' ? frameA : frameB).current, data); return; }
       if (data.type === 'tagent-proto-go' && typeof data.screen === 'string') {
         if (own && own.screens.some(screen => screen.id === data.screen)) setScreenId(data.screen);
       } else if (data.type === 'tagent-proto-meta') {
@@ -97,6 +103,10 @@ export function CompareView({ id, a, b, mode, phone, frame, deviceControls, onMo
   const both = sides.a && sides.b;
   const availWidth = effective === SIDE ? (stage.width - gap * 3) / 2 : stage.width - gap * 2;
   const scale = fitScale({ width: availWidth, height: stage.height - gap * 2 - LABEL_HEIGHT }, frame, 1);
+  // Zoom and move, as in the viewer ("Zoom and move" in docs/design/prototypes.md); another device or rotation starts at fit again.
+  const { zoom, zoomed, touchAction } = useProtoZoom({ stage: stageEl, nodeRef: zoomNode, enabled: touch && Boolean(snaps), fit: scale, gap, frames: () => [frameA.current, frameB.current] });
+  zoomRef.current = zoom;
+  useEffect(() => { zoom.reset(); }, [frame.device, frame.width]); // eslint-disable-line react-hooks/exhaustive-deps -- `zoom` is one object
 
   const label = (side, number) => (
     <Box className="h5-proto-compare-label" data-side={side} sx={{ display: 'flex', alignItems: 'center', gap: 0.75, height: LABEL_HEIGHT, minWidth: 0 }}>
@@ -106,7 +116,7 @@ export function CompareView({ id, a, b, mode, phone, frame, deviceControls, onMo
   );
   const iframe = (side, source, screen) => (
     <iframe key={`${side}:${screen.id}:${source.length}`} ref={side === 'a' ? frameA : frameB} className="h5-proto-compare-screen" data-side={side} title={`${screen.name} (${tf('Version {1}', side === 'a' ? a : b)})`}
-      sandbox="allow-scripts" srcDoc={source} style={{ width: frame.width, height: frame.height, border: 0, display: 'block', background: '#fff' }} />
+      sandbox="allow-scripts" srcDoc={source} onLoad={event => zoom.tell(event.currentTarget)} style={{ width: frame.width, height: frame.height, border: 0, display: 'block', background: '#fff' }} />
   );
   const missing = (side, number) => (
     <Box className="h5-proto-compare-missing" data-side={side}
@@ -178,8 +188,9 @@ export function CompareView({ id, a, b, mode, phone, frame, deviceControls, onMo
       {!snaps && !error ? <Typography variant="body2" color="text.secondary" sx={{ p: 3 }}>{t('Loading…')}</Typography> : null}
       {snaps ? (
         <>
-          <Box ref={stageRef} id="h5-proto-compare-stage" data-mode={effective} sx={{ flex: '1 1 auto', minHeight: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', p: `${gap}px`, bgcolor: theme => alpha(theme.palette.common.black, 0.2) }}>
-            {body}
+          <Box ref={stageRefs} id="h5-proto-compare-stage" data-mode={effective} sx={{ flex: '1 1 auto', minHeight: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: touch ? 'clip' : 'hidden', touchAction, position: 'relative', p: `${gap}px`, bgcolor: theme => alpha(theme.palette.common.black, 0.2) }}>
+            <Box ref={zoomNode} className="h5-proto-zoom" sx={{ display: 'flex', flex: '0 0 auto' }}>{body}</Box>
+            {zoomed ? <ZoomChip zoom={zoom} /> : null}
           </Box>
           <Box sx={{ flex: '0 0 auto', borderTop: 1, borderColor: 'divider', bgcolor: 'background.paper', backgroundImage: overlay(1) }}>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, px: 2, pt: 1, flexWrap: 'wrap' }}>
@@ -218,7 +229,8 @@ function SliderFrame({ frame, scale, name, percent, onPercent, children }) {
   const height = frame.height * scale;
   const move = clientX => {
     const rect = wrap.current.getBoundingClientRect();
-    onPercent(percentAt(clientX, rect.left + left, width));
+    const zoomedBy = wrap.current.offsetWidth ? rect.width / wrap.current.offsetWidth : 1; // the view may be zoomed
+    onPercent(percentAt(clientX, rect.left + left * zoomedBy, width * zoomedBy));
   };
   const grip = { flex: '0 0 auto', width: 32, height: 32, borderRadius: '50%', bgcolor: 'primary.main', color: 'primary.contrastText', display: 'grid', placeItems: 'center', boxShadow: 3, position: 'relative' };
   return (
@@ -231,11 +243,11 @@ function SliderFrame({ frame, scale, name, percent, onPercent, children }) {
         onPointerUp={event => { dragging.current = false; if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); }}
         onPointerCancel={() => { dragging.current = false; }}
         onKeyDown={event => { const next = sliderKey(event.key, percent); if (next !== null) { event.preventDefault(); onPercent(clampPercent(next)); } }}
-        sx={{ position: 'absolute', left: left + (width * percent) / 100 - 12, top, width: 24, height, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'ew-resize', touchAction: 'none', outline: 'none',
+        sx={{ position: 'absolute', transform: 'scaleX(calc(1 / var(--h5-proto-zoom, 1)))', left: left + (width * percent) / 100 - 12, top, width: 24, height, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'ew-resize', touchAction: 'none', outline: 'none',
           [TOUCH]: { width: 44, left: left + (width * percent) / 100 - 22 },
           '&::before': { content: '""', position: 'absolute', top: 0, bottom: 0, left: '50%', width: 2, ml: '-1px', bgcolor: 'primary.main' },
           '&:focus-visible > span': { outline: '2px solid', outlineColor: 'primary.light', outlineOffset: 2 } }}>
-        <Box component="span" sx={grip}><Icon name="swap" size={18} /></Box>
+        <Box component="span" sx={{ ...grip, transform: 'scaleY(calc(1 / var(--h5-proto-zoom, 1)))' }}><Icon name="swap" size={18} /></Box>
       </Box>
     </Box>
   );

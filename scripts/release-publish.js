@@ -3,7 +3,7 @@
 // release commit and a GitHub Release with the note of that version from "Recent versions" in DESIGN.md.
 //
 //   node scripts/release-publish.js                 tag the release commit of the current version, push the tag, create the GitHub Release
-//   node scripts/release-publish.js --dry-run       print what it would do and change nothing
+//   node scripts/release-publish.js --dry-run       print what it would do (also whether the Android app and the network helper would be built) and change nothing
 //   node scripts/release-publish.js --no-release    the tag only (no GitHub Release)
 //   node scripts/release-publish.js --no-push       keep the tag local (also skips the GitHub Release, which needs the tag on the remote)
 //   node scripts/release-publish.js --no-android    the GitHub Release without the Android app
@@ -15,6 +15,8 @@
 // (it reads VERSION.json on main); they are for people who read the history, and for the Android app: the Release of each version carries
 // t-agent-<version>.apk and t-agent-<version>.json, which every engine of that version fetches to update the phones ("Updates" in
 // docs/design/android-app.md).
+// A build that is here already is used only when its record says it was made from these sources, and only while those sources are the ones of the release commit
+// (scripts/build-record.js).
 // Run in a T-Agent terminal, it also hands the assets to that T-Agent's release store (routes/release-store.js), from where the engines linked to the main
 // engine get them without GitHub ("The release store" in docs/design/update-check-and-versions.md).
 const fs = require('node:fs');
@@ -22,9 +24,13 @@ const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { execFileSync, spawnSync } = require('node:child_process');
+const { PRODUCTS, differsFrom, staleReason } = require('./build-record');
 
 const root = process.env.RELEASE_ROOT || path.resolve(__dirname, '..'); // the override is for the test
 const VERSION = /^\d+\.\d+\.\d+$/;
+const MESH_NAMES = ['tagent-mesh-darwin-arm64', 'tagent-mesh-darwin-amd64'];
+const MESH_FILES = [...MESH_NAMES, ...MESH_NAMES.map(name => `${name}.sha256`)];
+const APP_FILES = ['t-agent.apk', 't-agent.json'];
 
 function git(args, options = {}) {
   return execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...options }).trim();
@@ -90,24 +96,43 @@ function backfill({ dryRun, push, branch, remote }) {
   console.log(`Pushed ${missing.length} tags to ${remote}`);
 }
 
+// Why the sources here are not the ones of the release commit, or null. A build from them would not be that release's.
+function movedSources(product, commit) {
+  if (!commit) return null;
+  const files = differsFrom(root, commit, product);
+  if (!files.length) return null;
+  return `${files.slice(0, 3).join(', ')}${files.length > 3 ? ` and ${files.length - 3} more` : ''} not as in the release commit ${commit.slice(0, 8)}`;
+}
+
+const readAppMeta = () => { try { return JSON.parse(fs.readFileSync(path.join(root, PRODUCTS.android.dist, 't-agent.json'), 'utf8')); } catch { return null; } };
+
+// Why the Android build in apps/android/dist is not one of this version made from these sources, or null.
+function appStale(version) {
+  const meta = readAppMeta();
+  if (!meta || meta.version !== version) return `no build of ${version} here`;
+  return staleReason(root, 'android', APP_FILES);
+}
+
+const meshStale = () => staleReason(root, 'mesh', MESH_FILES);
+
 // The Android app of this version as two assets of its GitHub Release: built first (scripts/android-app/build.js) when apps/android/dist does not
-// hold this version, then t-agent-<version>.apk and its description t-agent-<version>.json (the APK first, so an engine never finds a description
-// without its file). Returns a line for the log; a failure is reported there and does not undo the release. Only T01 builds the phone apps (its
-// key signs every version, so each one installs over the last).
-function attachApp(tag, version, gh, assets) {
+// hold a build of this version made from these sources. The engines of this version fetch them from there.
+function attachApp(tag, version, gh, assets, commit) {
   const appDir = path.join(root, 'apps', 'android');
   if (!fs.existsSync(appDir)) return null;
   const names = { apk: `t-agent-${version}.apk`, meta: `t-agent-${version}.json` };
   if (assets.includes(names.apk) && assets.includes(names.meta)) return `The Android app ${version} is attached already`;
   const dist = path.join(appDir, 'dist');
-  const read = () => { try { return JSON.parse(fs.readFileSync(path.join(dist, 't-agent.json'), 'utf8')); } catch { return null; } };
-  let meta = read();
-  if (!meta || meta.version !== version) {
+  const moved = movedSources('android', commit);
+  if (moved) return `The Android app was not attached: ${moved}. Run this again from a checkout of that commit`;
+  if (appStale(version)) {
     const builder = process.env.RELEASE_ANDROID_BUILD || path.join(root, 'scripts', 'android-app', 'build.js');
     const build = spawnSync(process.execPath, [builder], { cwd: root, stdio: ['ignore', process.stderr, 'inherit'] });
-    meta = read();
-    if (build.status !== 0 || !meta || meta.version !== version) return `The Android app was not attached: the build of ${version} failed`;
+    if (build.status !== 0 || readAppMeta()?.version !== version) return `The Android app was not attached: the build of ${version} failed`;
+    const still = appStale(version);
+    if (still) return `The Android app was not attached: after the build, ${still}`;
   }
+  const meta = readAppMeta();
   let bytes;
   try { bytes = fs.readFileSync(path.join(dist, 't-agent.apk')); } catch { return 'The Android app was not attached: apps/android/dist/t-agent.apk is missing'; }
   if (bytes.length !== meta.size || crypto.createHash('sha256').update(bytes).digest('hex') !== meta.sha256) {
@@ -128,59 +153,78 @@ function attachApp(tag, version, gh, assets) {
 // R8's mapping of a version (apps/android/dist/mapping/t-agent-<version>-mapping.txt.gz, kept by the build) as one more asset, t-agent-<version>-mapping.txt.gz,
 // so that an engine can read a crash of that version back into the names of the source ("Retrace" in docs/design/android-crash-reports.md). Independent of the
 // app's own two assets; nothing happens when the build did not keep a mapping of this version.
-function attachMapping(tag, version, gh, assets) {
+function attachMapping(tag, version, gh, assets, commit) {
   const name = `t-agent-${version}-mapping.txt.gz`;
   const file = path.join(root, 'apps', 'android', 'dist', 'mapping', name);
   if (assets.includes(name)) return `The mapping of ${version} is attached already`;
   if (!fs.existsSync(file)) return null;
+  const stale = movedSources('android', commit) || staleReason(root, 'android', [`mapping/${name}`]);
+  if (stale) return `The mapping of ${version} was not attached: ${stale}`;
   try { execFileSync(gh, ['release', 'upload', tag, file, '--clobber'], { cwd: root, stdio: ['ignore', 'ignore', 'inherit'] }); } catch { return `The mapping of ${version} was not attached: the upload to ${tag} failed`; }
   return `Attached the mapping of ${version}`;
 }
 
 // The member helper of the private network (apps/mesh, "Distribution" in docs/design/private-network.md): tagent-mesh-darwin-arm64 and tagent-mesh-darwin-amd64 with a .sha256 file
-// each, built first (scripts/mesh/build.js) when apps/mesh/dist/release lacks them. The engine fetches the file of its own version and checks the hash. The program first, its
-// checksum last, so an engine never finds a checksum without its program.
-function attachMesh(tag, gh, assets) {
+// each, built first (scripts/mesh/build.js) unless apps/mesh/dist/release was made from these sources. The engine fetches the file of its own version and checks the hash. The
+// programs first, their checksums last, so an engine never finds a checksum without its program; all four are uploaded together, so a checksum is never of another build.
+function attachMesh(tag, gh, assets, commit) {
   if (!fs.existsSync(path.join(root, 'apps', 'mesh'))) return null;
-  const dir = path.join(root, 'apps', 'mesh', 'dist', 'release');
-  const names = ['tagent-mesh-darwin-arm64', 'tagent-mesh-darwin-amd64'];
-  const files = [...names, ...names.map(name => `${name}.sha256`)];
-  if (files.every(name => assets.includes(name))) return 'The private network helper is attached already';
-  if (!files.every(name => fs.existsSync(path.join(dir, name)))) {
+  const dir = path.join(root, PRODUCTS.mesh.dist);
+  if (MESH_FILES.every(name => assets.includes(name))) return 'The private network helper is attached already';
+  const moved = movedSources('mesh', commit);
+  if (moved) return `The private network helper was not attached: ${moved}. Run this again from a checkout of that commit`;
+  if (meshStale()) {
     const builder = process.env.RELEASE_MESH_BUILD || path.join(root, 'scripts', 'mesh', 'build.js');
     try { execFileSync(process.execPath, [builder], { cwd: root, stdio: ['ignore', 'ignore', 'inherit'] }); } catch { return 'The private network helper was not attached: the build failed'; }
+    const still = meshStale();
+    if (still) return `The private network helper was not attached: after the build, ${still}`;
   }
-  for (const name of files) {
-    if (assets.includes(name)) continue;
+  for (const name of MESH_FILES) {
     try { execFileSync(gh, ['release', 'upload', tag, path.join(dir, name), '--clobber'], { cwd: root, stdio: ['ignore', 'ignore', 'inherit'] }); } catch { return `The private network helper was not attached: the upload of ${name} failed`; }
   }
   return 'Attached the private network helper (darwin arm64 and amd64)';
 }
 
 // The assets of this version that this tree holds, in the order to store them (a program or an app before the file that describes it):
-// [{ name, file }] or [{ name, bytes }].
-function releaseAssets(version, { android = true } = {}) {
-  const found = [];
-  const dist = path.join(root, 'apps', 'android', 'dist');
-  if (android) {
-    try {
-      const meta = JSON.parse(fs.readFileSync(path.join(dist, 't-agent.json'), 'utf8'));
-      const apk = path.join(dist, 't-agent.apk');
-      const bytes = fs.readFileSync(apk);
-      if (meta.version === version && bytes.length === meta.size && crypto.createHash('sha256').update(bytes).digest('hex') === meta.sha256) {
-        found.push({ name: `t-agent-${version}.apk`, file: apk });
-        found.push({ name: `t-agent-${version}.json`, bytes: Buffer.from(`${JSON.stringify({ version, version_code: meta.version_code, built_at: meta.built_at, size: meta.size, sha256: meta.sha256 }, null, 2)}\n`) });
-        const mapping = `t-agent-${version}-mapping.txt.gz`;
-        if (fs.existsSync(path.join(dist, 'mapping', mapping))) found.push({ name: mapping, file: path.join(dist, 'mapping', mapping) });
-      }
-    } catch { /* no app of this version was built here */ }
+// { assets: [{ name, file }] or [{ name, bytes }], skipped: [why a build that is here is left out] }. A build that is not of these sources is left out.
+function releaseAssets(version, { android = true, commit } = {}) {
+  const assets = [];
+  const skipped = [];
+  const dist = path.join(root, PRODUCTS.android.dist);
+  const meta = readAppMeta();
+  const apk = path.join(dist, 't-agent.apk');
+  if (android && meta?.version === version && fs.existsSync(apk)) {
+    const stale = movedSources('android', commit) || appStale(version);
+    const bytes = fs.readFileSync(apk);
+    if (stale) skipped.push(`the Android app (${stale})`);
+    else if (bytes.length === meta.size && crypto.createHash('sha256').update(bytes).digest('hex') === meta.sha256) {
+      assets.push({ name: `t-agent-${version}.apk`, file: apk });
+      assets.push({ name: `t-agent-${version}.json`, bytes: Buffer.from(`${JSON.stringify({ version, version_code: meta.version_code, built_at: meta.built_at, size: meta.size, sha256: meta.sha256 }, null, 2)}\n`) });
+      const mapping = `t-agent-${version}-mapping.txt.gz`;
+      if (fs.existsSync(path.join(dist, 'mapping', mapping)) && !staleReason(root, 'android', [`mapping/${mapping}`])) assets.push({ name: mapping, file: path.join(dist, 'mapping', mapping) });
+    }
   }
-  const mesh = path.join(root, 'apps', 'mesh', 'dist', 'release');
-  for (const name of ['tagent-mesh-darwin-arm64', 'tagent-mesh-darwin-amd64']) {
-    if (![name, `${name}.sha256`].every(file => fs.existsSync(path.join(mesh, file)))) continue;
-    found.push({ name, file: path.join(mesh, name) }, { name: `${name}.sha256`, file: path.join(mesh, `${name}.sha256`) });
+  const mesh = path.join(root, PRODUCTS.mesh.dist);
+  if (MESH_FILES.every(name => fs.existsSync(path.join(mesh, name)))) {
+    const stale = movedSources('mesh', commit) || meshStale();
+    if (stale) skipped.push(`the private network helper (${stale})`);
+    else for (const name of MESH_NAMES) assets.push({ name, file: path.join(mesh, name) }, { name: `${name}.sha256`, file: path.join(mesh, `${name}.sha256`) });
   }
-  return found;
+  return { assets, skipped };
+}
+
+// What a release would do with the builds, for --dry-run: nothing is built or changed.
+function buildPlan(version, commit, { android }) {
+  const plan = (label, product, stale) => {
+    const moved = movedSources(product, commit);
+    if (moved) return `${label}: would not be attached (${moved})`;
+    const reason = stale();
+    return reason ? `${label}: would be built (${reason})` : `${label}: no rebuild (the build here was made from these sources)`;
+  };
+  const lines = [];
+  if (android && fs.existsSync(path.join(root, 'apps', 'android'))) lines.push(plan('Android app', 'android', () => appStale(version)));
+  if (fs.existsSync(path.join(root, 'apps', 'mesh'))) lines.push(plan('Private network helper', 'mesh', meshStale));
+  return lines;
 }
 
 // The T-Agent of the terminal this runs in (TA_HOOK_URL, TA_HOOK_TOKEN), or null.
@@ -222,14 +266,16 @@ function postAsset(relay, version, asset, timeout) {
 
 // The last step: the assets into the release store of the T-Agent this runs in. Returns a line for the log (null: nothing to store). A failure is
 // reported there and does not undo the release.
-async function storeAssets(version, { android, env = process.env }) {
+async function storeAssets(version, { android, commit, env = process.env }) {
   let stored = 0;
   let total = 0;
+  let note = null;
   // Nothing here may fail a release: the tag and the GitHub Release are done already.
   try {
-    const assets = releaseAssets(version, { android });
+    const { assets, skipped } = releaseAssets(version, { android, commit });
+    if (skipped.length) note = `Not stored for the other engines: ${skipped.join('; ')}`;
     total = assets.length;
-    if (!total) return null;
+    if (!total) return note;
     const relay = terminalRelay(env);
     if (!relay) return 'The assets were not stored for the other engines: this does not run inside a T-Agent terminal';
     for (const asset of assets) { await postAsset(relay, version, asset, Number(env.RELEASE_STORE_TIMEOUT_MS) || STORE_TIMEOUT_MS); stored += 1; }
@@ -237,17 +283,17 @@ async function storeAssets(version, { android, env = process.env }) {
     const reason = String(error.message || error.code || 'unknown error').split('\n')[0];
     return `The assets were not stored for the other engines (${stored} of ${total}): ${reason}`;
   }
-  return `Stored ${stored} release assets in this T-Agent for the linked engines`;
+  return [`Stored ${stored} release assets in this T-Agent for the linked engines`, note].filter(Boolean).join('\n');
 }
 
-function attachAndroidApp(tag, version, gh) {
+function attachAndroidApp(tag, version, gh, commit) {
   if (!fs.existsSync(path.join(root, 'apps', 'android')) && !fs.existsSync(path.join(root, 'apps', 'mesh'))) return null;
   let assets;
   try {
     assets = JSON.parse(execFileSync(gh, ['release', 'view', tag, '--json', 'assets'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })).assets.map(asset => asset.name);
   } catch { return `The Android app was not attached: the assets of ${tag} could not be read`; }
-  const android = fs.existsSync(path.join(root, 'apps', 'android')) ? [attachApp(tag, version, gh, assets), attachMapping(tag, version, gh, assets)] : [];
-  const lines = [...android, attachMesh(tag, gh, assets)].filter(Boolean);
+  const android = fs.existsSync(path.join(root, 'apps', 'android')) ? [attachApp(tag, version, gh, assets, commit), attachMapping(tag, version, gh, assets, commit)] : [];
+  const lines = [...android, attachMesh(tag, gh, assets, commit)].filter(Boolean);
   return lines.length ? lines.join('\n') : null;
 }
 
@@ -273,6 +319,7 @@ async function publish({ dryRun, push, release, android, store, branch, remote }
   if (push && release) steps.push('release');
   if (dryRun) {
     console.log(`${tag} at ${entry.commit.slice(0, 8)}: ${steps.join(', ') || 'nothing to do'} (dry run, nothing changed)${note ? `\n${note}` : ''}`);
+    if (release) for (const line of buildPlan(version, entry.commit, { android })) console.log(line);
     if (store) {
       const expected = [
         ...(android && fs.existsSync(path.join(root, 'apps', 'android')) ? [`t-agent-${version}.apk`, `t-agent-${version}.json`, `t-agent-${version}-mapping.txt.gz`] : []),
@@ -290,12 +337,12 @@ async function publish({ dryRun, push, release, android, store, branch, remote }
     try { execFileSync(gh, ['release', 'view', tag], { cwd: root, stdio: 'ignore' }); } catch { exists = false; }
     if (exists) console.log(`The GitHub Release ${tag} exists already`);
     else execFileSync(gh, ['release', 'create', tag, '--verify-tag', '--title', tag, '--notes', note || tag], { cwd: root, stdio: ['ignore', 'ignore', 'inherit'] });
-    const attached = android ? attachAndroidApp(tag, version, gh) : null;
+    const attached = android ? attachAndroidApp(tag, version, gh, entry.commit) : null;
     if (attached) console.log(attached);
   }
   console.log(`${tag} at ${entry.commit.slice(0, 8)}: ${steps.join(', ') || 'nothing to do'}`);
   if (store) {
-    const stored = await storeAssets(version, { android });
+    const stored = await storeAssets(version, { android, commit: entry.commit });
     if (stored) console.log(stored);
   }
 }

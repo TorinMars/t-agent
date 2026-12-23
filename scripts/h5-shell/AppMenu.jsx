@@ -7,6 +7,7 @@ import { api, errorText, t } from './common.jsx';
 import { menuItems } from './all-apps-model.mjs';
 import { createAppActions } from './apps-actions.mjs';
 import { appsQuery } from './android-apps.mjs';
+import { TOUCH } from './theme.mjs';
 
 // An app's menu ("The search and command bar" and "Built in step 5" in docs/design/apps-built-steps-1-5.md): Open, Pin to bar or rail (Unpin when it is pinned), the app's settings
 // and Turn off, from `menuItems` of all-apps-model.mjs. The same menu opens from a tile of All apps (AllApps.jsx) and from a result row of the search and command bar
@@ -20,7 +21,7 @@ export function AppMenu({ anchorEl, open, app, wide, onClose, onPick }) {
     >
       {items.map((item, index) => [
         item.id === 'off' && index > 0 ? <Divider key={`${item.id}-line`} component="li" /> : null,
-        <MenuItem key={item.id} className="h5-app-menu-item" data-item={item.id} onClick={() => onPick(item.id)} sx={{ minHeight: 44 }}>
+        <MenuItem key={item.id} className="h5-app-menu-item" data-item={item.id} onClick={() => onPick(item.id)} sx={{ [TOUCH]: { minHeight: 44 } }}>
           <ListItemText>{t(item.label)}</ListItemText>
         </MenuItem>,
       ])}

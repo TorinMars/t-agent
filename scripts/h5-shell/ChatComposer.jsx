@@ -1,5 +1,5 @@
 // The parts of a Claude chat's composer that are not the page's own input box ("The composer" in docs/design/claude-chat-page.md): plus (the input
-// tools, with the commands), what typing "/" offers, taking the suggested next message, and, under the box, the status row (chat/ChatStatusRow.jsx).
+// tools, with the commands), what typing "/" offers and taking the suggested next message.
 // Also the suggestion chips under an empty chat's composer. A lazy part (lazy-screens.jsx). shell-core.mjs is
 // imported only to keep the first screen's modules in one shared chunk.
 import './shell-core.mjs';
@@ -21,17 +21,20 @@ import { TOUCH } from './theme.mjs';
 import { commandsFor } from './commands.mjs';
 import { orderCommands, usesFor } from './command-recency.mjs';
 import { contextPercent, tokens } from './chat/chat-format.mjs';
-export { ChatStatusRow } from './chat/ChatStatusRow.jsx';
+import { ModeMenu } from './chat/ChatModelMenu.jsx';
 
 const ELLIPSIS = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
-const TOOL = { flex: '0 0 auto', width: 36, height: 36, mb: '3px', color: 'text.secondary', [TOUCH]: { width: 44, height: 44, mb: '1px' } };
+const TOOL = { flex: '0 0 auto', width: 36, height: 36, mb: '3px', color: 'text.secondary', [TOUCH]: { width: 44, height: 44, my: '-1px' } };
 const ITEM = { minHeight: 36, fontSize: 14, [TOUCH]: { minHeight: 48 } };
 const NOTE = { px: 2, pb: 0.75, fontSize: 12, lineHeight: '18px', color: 'text.disabled' };
 function Tools({ ui, state, info, onMenu }) {
   const [anchor, setAnchor] = useState(null);
   const [commands, setCommands] = useState(null); // the element the commands list opens at
+  const [modes, setModes] = useState(null); // the element the permission modes open at
   const close = () => setAnchor(null);
   const run = action => () => { close(); setTimeout(action, 0); };
+  // A phone's status line says the mode only when it is not the default one.
+  const hiddenMode = !state.wide && (info.permission_mode || 'default') === 'default';
   const pointer = state.input === 'pointer';
   const percent = contextPercent(info);
   const item = (id, icon, label, props) => (
@@ -54,6 +57,9 @@ function Tools({ ui, state, info, onMenu }) {
         {item('h5-chat-add-commands', 'commands', 'Saved commands', { onClick: run(() => onMenu(true, document.getElementById('h5-chat-plus'))) })}
         {item('h5-chat-add-docs', 'designDoc', 'Docs', { onClick: run(() => ui.actions.openDesign()) })}
         {item('h5-chat-add-recent', 'cycleSessions', 'Recent sessions', { onClick: run(() => ui.actions.pressSwitcher()) })}
+        {/* A status line with no room for the model leaves it out (ChatStatusRow.jsx): its sheet opens from here then. */}
+        {anchor && document.querySelector('.h5-chat-statusrow[data-drop~="model"]') ? item('h5-chat-add-model', 'chatSession', 'Model and effort', { onClick: run(() => document.getElementById('h5-chat-selector')?.click()) }) : null}
+        {hiddenMode ? item('h5-chat-add-mode', 'shield', 'Permission mode', { onClick: run(() => setModes(document.getElementById('h5-chat-plus'))) }) : null}
         {pointer ? item('h5-attention', 'attention', 'Attention', { 'data-action': 'attention', onClick: run(() => ui.actions.toggleAttention()) }) : null}
         <Divider />
         {item('h5-translate-send', 'keyEnter', 'Send as typed, without translating', { disabled: state.translating, onClick: run(() => document.getElementById('h5-translate')?.requestSubmit()) })}
@@ -64,6 +70,7 @@ function Tools({ ui, state, info, onMenu }) {
         </Box>
       </Menu>
       <Commands ui={ui} anchor={commands} onClose={() => setCommands(null)} />
+      <ModeMenu ui={ui} info={info} phone={!state.wide} anchor={modes} onClose={() => setModes(null)} />
     </>
   );
 }

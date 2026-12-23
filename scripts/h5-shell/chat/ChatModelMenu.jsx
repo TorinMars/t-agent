@@ -57,7 +57,7 @@ function choice({ key, on, first, second, firstProps, color, onClick, ...data })
   );
 }
 
-export function Selector({ ui, chat, phone, short = false }) {
+export function Selector({ ui, chat, phone, short = false, bare = false, sx }) {
   const [anchor, setAnchor] = useState(null);
   const [sub, setSub] = useState(null); // a computer's second surface: { id, row, focus }
   const [view, setView] = useState(null); // the list a phone's sheet shows in place of the first one
@@ -137,9 +137,9 @@ export function Selector({ ui, chat, phone, short = false }) {
   return (
     <>
       <ButtonBase id="h5-chat-selector" className="h5-chat-selector" aria-haspopup="dialog" aria-expanded={Boolean(anchor)} aria-label={`${t('Model and effort')}: ${label}`} title={label}
-        onClick={event => { setView(null); setSub(null); setAnchor(event.currentTarget); }} sx={{ ...PLAIN, flex: '0 1 auto', color: 'text.primary' }}>
+        onClick={event => { setView(null); setSub(null); setAnchor(event.currentTarget); }} sx={[PLAIN, { flex: '0 1 auto', color: 'text.primary' }, sx || {}]}>
         <Box component="span" translate="no" sx={ELLIPSIS}>{short ? shortModel(info) || t('Model') : model}</Box>
-        {effort ? <Box component="span" sx={{ flex: '0 0 auto', color: 'text.secondary' }}>{effort}</Box> : null}
+        {effort && !bare ? <Box component="span" sx={{ flex: '0 0 auto', color: 'text.secondary' }}>{effort}</Box> : null}
       </ButtonBase>
       {phone ? (
         <BottomSheet
@@ -193,35 +193,42 @@ export function Selector({ ui, chat, phone, short = false }) {
   );
 }
 
-// The permission mode: its short name; a tap opens the modes, each with what it means. Skip permissions is in the error colour.
-export function ModeControl({ ui, chat, phone, icon }) {
+// The modes of the session, each with what it means: a sheet on a phone, a menu on a computer.
+export function ModeMenu({ ui, info, phone, anchor, onClose }) {
+  const mode = info.permission_mode || 'default';
+  const list = modesOf(info).map(([key, words]) => choice({
+    key, on: key === mode, first: t(words), second: t(MODE_NOTES[key]), color: key === 'bypassPermissions' ? 'error.main' : '',
+    onClick: () => { ui.actions.chatSettings({ permission_mode: key }); onClose(); }, 'data-mode': key,
+  }));
+  return phone ? (
+    <BottomSheet open={Boolean(anchor)} onClose={onClose} slotProps={{ paper: { id: 'h5-chat-mode-menu', 'aria-label': t('Permission mode'), sx: { maxHeight: '85dvh', overflowY: 'auto', backgroundImage: 'none' } } }}>
+      <Box data-sheet-grip="" component="h2" sx={{ m: 0, px: 2, py: 1, typography: 'subtitle1' }}>{t('Permission mode')}</Box>
+      <MenuList aria-label={t('Permission mode')} sx={{ pb: 'env(safe-area-inset-bottom)' }}>{list}</MenuList>
+    </BottomSheet>
+  ) : (
+    <Menu open={Boolean(anchor)} anchorEl={anchor} onClose={onClose} anchorOrigin={{ vertical: 'top', horizontal: 'right' }} transformOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+      slotProps={{ paper: { id: 'h5-chat-mode-menu', sx: theme => ({ width: 300, borderRadius: `${theme.chat.radius.card}px` }) }, list: { 'aria-label': t('Permission mode') } }}>
+      {list}
+    </Menu>
+  );
+}
+
+// The permission mode: its short name; a tap opens the modes. Skip permissions is in the error colour.
+export function ModeControl({ ui, chat, phone, sx }) {
   const [anchor, setAnchor] = useState(null);
   const info = chat.info || {};
   const mode = info.permission_mode || 'default';
   const name = t(modeLabel(mode));
   const label = `${t('Permission mode')}: ${name}`;
-  const close = () => setAnchor(null);
-  const list = modesOf(info).map(([key, words]) => choice({
-    key, on: key === mode, first: t(words), second: t(MODE_NOTES[key]), color: key === 'bypassPermissions' ? 'error.main' : '',
-    onClick: () => { ui.actions.chatSettings({ permission_mode: key }); close(); }, 'data-mode': key,
-  }));
   return (
     <>
       <ButtonBase id="h5-chat-mode" aria-haspopup="menu" aria-expanded={Boolean(anchor)} aria-label={label} title={label} data-mode={mode} onClick={event => setAnchor(event.currentTarget)}
-        sx={{ ...PLAIN, flex: '0 0 auto', color: mode === 'bypassPermissions' ? 'error.main' : 'text.secondary' }}>
-        {icon ? <Icon name="shield" size={16} /> : name}
+        sx={[PLAIN, { flex: '0 0 auto', color: mode === 'bypassPermissions' ? 'error.main' : 'text.secondary' }, sx || {}]}>
+        {/* A line with no room shows the icon alone (`fitStatus`, ChatStatusRow.jsx); the label and the title keep the words. */}
+        <Box component="span" className="h5-chat-mode-words">{name}</Box>
+        <Box component="span" className="h5-chat-mode-icon" aria-hidden="true" sx={{ display: 'none' }}><Icon name="shield" size={16} /></Box>
       </ButtonBase>
-      {phone ? (
-        <BottomSheet open={Boolean(anchor)} onClose={close} slotProps={{ paper: { id: 'h5-chat-mode-menu', 'aria-label': t('Permission mode'), sx: { maxHeight: '85dvh', overflowY: 'auto', backgroundImage: 'none' } } }}>
-          <Box data-sheet-grip="" component="h2" sx={{ m: 0, px: 2, py: 1, typography: 'subtitle1' }}>{t('Permission mode')}</Box>
-          <MenuList aria-label={t('Permission mode')} sx={{ pb: 'env(safe-area-inset-bottom)' }}>{list}</MenuList>
-        </BottomSheet>
-      ) : (
-        <Menu open={Boolean(anchor)} anchorEl={anchor} onClose={close} anchorOrigin={{ vertical: 'top', horizontal: 'right' }} transformOrigin={{ vertical: 'bottom', horizontal: 'right' }}
-          slotProps={{ paper: { id: 'h5-chat-mode-menu', sx: theme => ({ width: 300, borderRadius: `${theme.chat.radius.card}px` }) }, list: { 'aria-label': t('Permission mode') } }}>
-          {list}
-        </Menu>
-      )}
+      <ModeMenu ui={ui} info={info} phone={phone} anchor={anchor} onClose={() => setAnchor(null)} />
     </>
   );
 }

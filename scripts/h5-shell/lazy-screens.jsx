@@ -119,7 +119,6 @@ export const MouseBallScreen = screen(() => import('./screen-mouse-ball.jsx'), '
 
 // The parts of a Claude chat's composer (ChatComposer.jsx): drawn only while one is shown.
 export const ChatToolsScreen = screen(() => import('./ChatComposer.jsx'), 'ChatTools', state => Boolean(state.chatView), () => {});
-export const ChatStatusScreen = screen(() => import('./ChatComposer.jsx'), 'ChatStatusRow', state => Boolean(state.chat), () => {});
 export const ChatSuggestionsScreen = screen(() => import('./ChatComposer.jsx'), 'ChatSuggestions', state => Boolean(state.chat), () => {});
 
 // "Terminal" and "Chat" of a Claude session (ViewSwitch.jsx), one chunk: the header's control, the bar and switching state over the terminal, and the
@@ -149,7 +148,7 @@ const OPENERS = [
   ['#h5-bnav, #h5-nav-attention', NeedsScreen],
   ['#h5-design, #h5-commands-docs, #h5-files-design', DesignSheet],
   ['#h5-design-files', FileTreeSheet],
-  ['#h5-cycle', SwitcherScreen],
+  ['#h5-cycle, #h5-bottom[data-chat] .h5-composer, .h5-chat-statusrow', SwitcherScreen],
   ['#h5-search', CommandBarScreen],
   ['#h5-command-all, .h5-command-tile[data-kind="all-apps"], #h5-apps-manage-all, #h5-nav-apps, #h5-bnav-apps', AllAppsScreen],
   ['#h5-tab-recent', RecentScreen],

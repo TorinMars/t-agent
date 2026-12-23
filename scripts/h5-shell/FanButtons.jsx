@@ -20,6 +20,7 @@ import { t, useShared } from './common.jsx';
 import { FUNCTION_ITEMS } from './fan-items.mjs';
 import { DEFAULT_LAYOUT, INNER, KEEP, LAYOUT_KEY, SLOTS, chooseFunction, parseLayout, serializeLayout, slotName } from './fan-layout.mjs';
 import { writeShared } from './shared-store.mjs';
+import { TOUCH } from './theme.mjs';
 
 const TITLE_ID = 'h5-fan-buttons-title';
 
@@ -46,7 +47,7 @@ function SlotRow({ slot, layout }) {
         const at = layout.indexOf(item.id);
         const keepBlocked = current === KEEP && at < 0; // would take Customize buttons out of the fan
         return (
-          <MenuItem key={item.id} value={item.id} disabled={keepBlocked} data-fan-function={item.id} sx={{ minHeight: 44, gap: 1.5 }}>
+          <MenuItem key={item.id} value={item.id} disabled={keepBlocked} data-fan-function={item.id} sx={{ [TOUCH]: { minHeight: 44 }, gap: 1.5 }}>
             <Dot group={item.group} />
             <Box component="span" sx={{ flex: 1 }}>{t(item.label)}</Box>
             {at >= 0 && at !== slot ? <Typography variant="caption" color="text.secondary">{`${t(slotName(at).arc === 1 ? 'Inner arc' : 'Outer arc')} ${slotName(at).index}`}</Typography> : null}
@@ -66,7 +67,7 @@ function Content({ layout, onRestore, onClose, phone }) {
           <Typography id={TITLE_ID} variant="h6" component="h2">{t('Fan buttons')}</Typography>
         </Box>
       ) : <DialogTitle id={TITLE_ID}>{t('Fan buttons')}</DialogTitle>}
-      <DialogContent dividers sx={{ px: 3, ...(phone ? { flex: '1 1 auto' } : {}) }}>
+      <DialogContent dividers sx={phone ? { flex: '1 1 auto' } : undefined}>
         <DialogContentText variant="body2" sx={{ mb: 2 }}>{t('Choose what each button of the handle’s fan does. A function sits in one place: choosing one that is used elsewhere swaps the two.')}</DialogContentText>
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
           <Typography variant="overline" color="text.secondary">{t('Inner arc')}</Typography>

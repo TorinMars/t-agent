@@ -18,6 +18,7 @@ import { Icon } from './Icons.jsx';
 import { Hint, Section, SwitchRow } from './Form.jsx';
 import { ScopeLabel } from './ScopeLabel.jsx';
 import { ENGINE_CORE_URL, EXPLANATION, SUBSCRIPTIONS_MANAGE, SUBSCRIPTIONS_URL, SUBSCRIPTION_HELP, SUBSCRIPTION_LABEL, SUBSCRIPTION_NAME_MAX, SUBSCRIPTION_PAUSED, normalizeSubscriptions, subscriptionChoices, subscriptionRowText, IN_USE_BODY, IN_USE_CONFIRM, IN_USE_TITLE, MODES, MODE_HELP, MODE_LABEL, MODE_TITLE, PROFILE_NOTE, SWITCH_LABEL, TUN_WARNING, UNREADABLE_TEXT, isUnavailable, modeAvailable, modeLine, normalizeProxy, otherLine, pollDelay, showModes, statusLine, switchDisabled } from './engine-proxy-model.mjs';
+import { DIALOG_SIDE } from './theme.mjs';
 
 // The switch of the Engine proxy app ("Engine proxy" in docs/design/apps-and-navigation.md): the engine the page is open on runs its mihomo core as a local proxy, and while this
 // switch is on the engine's own requests and the programs it starts (the terminals) go through it. The page addresses only this engine: the settings pages of the apps have no tab row,
@@ -195,7 +196,7 @@ function SubscriptionsDialog({ list, max, reload, onClose, ui }) {
       <Dialog id="h5-subscriptions-dialog" open onClose={onClose} fullWidth maxWidth="sm" aria-labelledby="h5-subscriptions-title">
         <DialogTitle id="h5-subscriptions-title">{t(SUBSCRIPTIONS_MANAGE)}</DialogTitle>
         <DialogContent dividers sx={{ px: 0, py: 0 }}>
-          <DialogContentText variant="body2" sx={{ px: 3, py: 1.5 }}>{t('The list is shared by all your engines. Each engine chooses its own subscription for its proxy; your phones use the one chosen in the Android app.')}</DialogContentText>
+          <DialogContentText variant="body2" sx={{ ...DIALOG_SIDE, py: 1.5 }}>{t('The list is shared by all your engines. Each engine chooses its own subscription for its proxy; your phones use the one chosen in the Android app.')}</DialogContentText>
           <Box component="ul" id="h5-subscriptions-list" sx={{ listStyle: 'none', m: 0, p: 0 }}>
             {entries.map(entry => {
               const row = subscriptionRowText(entry);

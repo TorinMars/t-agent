@@ -12,6 +12,7 @@ import { startAttentionFeed } from './attention-feed.mjs';
 import { createMapTaskLinks } from './map-task-links.mjs';
 import { createMapSessionLinks } from './map-session-links.mjs';
 import { startNeeds } from './needs-sheet-state.mjs';
+import { startComposerTip } from './composer-swipe-state.mjs';
 import { settingAnswerBase, startBrowserRequests } from './attention-browser-requests.mjs';
 import { startPlanUsage } from './plan-usage-feed.mjs';
 import { api, errorText, t } from './common.jsx';
@@ -252,6 +253,8 @@ ui.mapTasks = createMapTaskLinks(ui, { t, api });
 ui.mapSessions = createMapSessionLinks(ui, { t, api });
 // The Needs you sheet (needs-sheet-state.mjs): its open and close actions, the shortcut Cmd or Ctrl+Shift+Y and the one-time tip "Swipe up on the bar for what needs you".
 startNeeds(ui, { t, apple: /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent || '') });
+// The one-time tip of the swipe up on a chat's composer (composer-swipe-state.mjs).
+startComposerTip(ui, { t });
 // Browser requests that wait for the person: one event notice per request, answered from the notice or from its card in T-Attention ("Browser
 // requests" in docs/design/page-attention.md)..
 const tf = (template, ...values) => t(template).replace(/\{(\d)\}/g, (all, number) => String(values[Number(number) - 1]));

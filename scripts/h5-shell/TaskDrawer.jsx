@@ -1036,10 +1036,10 @@ function Panel({ ui, wide }) {
             anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}
           >
             {/* Opening and closing the tasks' session lists has nothing to do on the Recent tab. */}
-            <MenuItem id="h5-expand-all" disabled={recent} onClick={option(() => ui.actions.expandAll())} sx={{ typography: 'body2', minHeight: 36 }}>{t('Expand all')}</MenuItem>
-            <MenuItem id="h5-collapse-all" disabled={recent} onClick={option(() => ui.actions.collapseAll())} sx={{ typography: 'body2', minHeight: 36 }}>{t('Collapse all')}</MenuItem>
+            <MenuItem id="h5-expand-all" disabled={recent} onClick={option(() => ui.actions.expandAll())} sx={{ typography: 'body2', [TOUCH]: { minHeight: 36 } }}>{t('Expand all')}</MenuItem>
+            <MenuItem id="h5-collapse-all" disabled={recent} onClick={option(() => ui.actions.collapseAll())} sx={{ typography: 'body2', [TOUCH]: { minHeight: 36 } }}>{t('Collapse all')}</MenuItem>
             {/* While the last restart left sessions that are not settled ("The list and the reminder" in docs/design/terminals.md). */}
-            {state.restartPending ? <MenuItem id="h5-restart-menu" onClick={option(() => ui.actions.openRestartList())} sx={{ typography: 'body2', minHeight: 36 }}>{t('Interrupted by the restart')}</MenuItem> : null}
+            {state.restartPending ? <MenuItem id="h5-restart-menu" onClick={option(() => ui.actions.openRestartList())} sx={{ typography: 'body2', [TOUCH]: { minHeight: 36 } }}>{t('Interrupted by the restart')}</MenuItem> : null}
           </Menu>
         </Box>
         {!recent && showCaption({ wide, focused: searchFocused, text: query }) ? (

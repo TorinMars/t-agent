@@ -24,11 +24,11 @@ import { overlay } from './overlay.mjs';
 import { needsTotal, requestKey, requestsOfSession, sendAnswer } from './attention-browser-requests.mjs';
 import { BrowserRequestCard } from './AttentionBrowserRequests.jsx';
 import { rowLabel, sizeText } from './upload-model.mjs';
-import { ChatStatusScreen, ChatSuggestionsScreen, ChatToolsScreen } from './lazy-screens.jsx';
+import { ChatSuggestionsScreen, ChatToolsScreen } from './lazy-screens.jsx';
 import { commandsFor } from './commands.mjs';
 import { orderCommands, recordUse, usedLabel, usesFor } from './command-recency.mjs';
 import { REPEAT_DELAY_MS, REPEAT_EVERY_MS, TerminalKeyboard, keyTick } from './Osk.jsx';
-import { TOUCH } from './theme.mjs';
+import { DENSE_SIZES, TOUCH } from './theme.mjs';
 import { columnStatus } from './session-state.mjs';
 import { EASING, play } from './motion.mjs';
 import { BLOCK, VOICE_SHORTCUT_LABEL, boxSize, bottomText, dragBottom, dragStarts, inputBlockOn, isOpenShortcut, parseBottom, requestPlace, rightInset, shownBottom, QUESTION_SETTLE_MS, reopenAfterQuestion, clampBottom, findPromptRow, followWanted } from './input-block.mjs';
@@ -706,7 +706,7 @@ export function BottomArea({ ui }) {
       data-block={mode} onKeyDown={boxKey} onContextMenu={openLineMenu} style={lineVars}
       data-chat={state.chat ? '' : undefined}
       // A chat's bar is its composer: a rounded field in the middle of the column (`CHAT_BAR`).
-      sx={block ? [BAR_SURFACE, BLOCK_SURFACE] : state.chat ? [CHAT_BAR, { pb: pointer || state.softKeyboard ? 0 : 'env(safe-area-inset-bottom)' }] : pointer ? { ...BAR_SURFACE, ...SINGLE_ROW } : { ...BAR_SURFACE, pb: state.softKeyboard ? 0 : 'env(safe-area-inset-bottom)', marginTop: 'calc(var(--h5-bar-extra, 0px) * -1)', ...DRAFT_ON, ...TYPING_HIDES_ROWS }}
+      sx={block ? [BAR_SURFACE, BLOCK_SURFACE] : state.chat ? [CHAT_BAR, { pt: state.chatView && state.chatView.request ? 0 : 0.5, pb: pointer || state.softKeyboard ? 0 : 'env(safe-area-inset-bottom)' }] : pointer ? { ...BAR_SURFACE, ...SINGLE_ROW } : { ...BAR_SURFACE, pb: state.softKeyboard ? 0 : 'env(safe-area-inset-bottom)', marginTop: 'calc(var(--h5-bar-extra, 0px) * -1)', ...DRAFT_ON, ...TYPING_HIDES_ROWS }}
     >
       {list}
       <UploadRow ui={ui} />
@@ -720,7 +720,6 @@ export function BottomArea({ ui }) {
         <CompactTools state={state} ui={ui} onMenu={onMenu} menu={menu} pointer={pointer} mode={pointer ? 'single' : 'phone'} narrowBy={block ? false : null}
           line={block ? { at: lineMenu, close: () => setLineMenu(null), recording: voice.state === 'listening' || voice.state === 'connecting', voice: () => { focusBox(); voice.toggle(); }, follow, toggleFollow: () => { setBlockFollow(!follow); focusBox(); }, collapse: closeBox } : null} />
       </Box>
-      {state.chat ? <ChatStatusScreen state={state} ui={ui} /> : null}
       {/* An empty chat: the composer stands in the middle of the column, the suggestions under it. */}
       {state.chat && state.chatView.empty && !state.softKeyboard ? <Box className="h5-chat-under" sx={{ flex: '0 0 auto', width: '100%', height: { xs: '26vh', md: '36vh' } }}><ChatSuggestionsScreen state={state} ui={ui} /></Box> : null}
       {state.osk && !pointer && !state.chat ? <TerminalKeyboard ui={ui} /> : null}
@@ -751,8 +750,8 @@ function ChatImages({ images, ui }) {
 // `at`: the left edge of the button that opened it on the computer row (kept inside the area); otherwise 8px from the left. `fill` (the phone layout): the
 // width of the area less 8px on each side, at most 560px.
 // `dense` (input mode 'pointer'): one line per row, 32px (the command, its description after it cut with an ellipsis, when it was used at the right end; a
-// tooltip with the whole text while it is cut), 27px headers and a 560px list. These sizes are of this popup only, to be folded into the theme with the page's
-// menu items. Touch input mode keeps the two-line rows, 340px wide.
+// tooltip with the whole text while it is cut), 27px headers and a 560px list. The row and button sizes are the theme's (`DENSE_SIZES`); the width and headers are this popup's own.
+// Touch input mode keeps the two-line rows, 340px wide.
 // A command row (`edit`) ends with the pencil "Edit before sending": always shown in touch input mode (a 44px target), with a pointer only while the row is
 // hovered or holds the keyboard focus (opacity, so nothing moves; it stays reachable with Tab). Used commands say when on their second line, and a
 // middle divider (16px inset) separates them from the never used ones ("Saved commands" in docs/design/page-terminal-and-bottom-bar.md).
@@ -795,7 +794,7 @@ function CommandsList({ rows, at = null, fill = false, dense = false }) {
             sx={{
               justifyContent: 'flex-start', minHeight: 40, borderRadius: 0, px: 2, py: row.note ? 0.75 : 0, typography: 'body1', fontWeight: 400, [TOUCH]: { minHeight: 48 },
               '& .MuiButton-startIcon': { mr: 2, color: 'text.secondary' }, ...(row.edit ? { flex: '1 1 auto', minWidth: 0, pr: 1 } : null),
-              ...(dense ? { minHeight: 32, py: 0 } : null),
+              ...(dense ? { minHeight: DENSE_SIZES.row, py: 0 } : null),
             }}
           >
             {row.note && dense ? (
@@ -820,7 +819,7 @@ function CommandsList({ rows, at = null, fill = false, dense = false }) {
         return (
           <Box key={`row-${row.label}`} className="h5-add-menu-row" role="none" sx={COMMAND_ROW}>
             {item}
-            <IconButton className="h5-add-menu-edit" data-track-detail={row.detail} role="menuitem" aria-label={t('Edit before sending')} title={t('Edit before sending')} onClick={row.edit} sx={dense ? [EDIT_BUTTON, { width: 28, height: 28 }] : EDIT_BUTTON}>
+            <IconButton className="h5-add-menu-edit" data-track-detail={row.detail} role="menuitem" aria-label={t('Edit before sending')} title={t('Edit before sending')} onClick={row.edit} sx={dense ? [EDIT_BUTTON, { width: DENSE_SIZES.button, height: DENSE_SIZES.button }] : EDIT_BUTTON}>
               <Icon name="edit" size={20} />
             </IconButton>
           </Box>
@@ -1036,13 +1035,13 @@ function ChatSend({ state, ui, onMenu }) {
       <ChatToolsScreen state={state} ui={ui} onMenu={onMenu} />
       {stop ? (
         <IconButton type="button" id="h5-chat-stop" {...named(t('Stop'))} onClick={() => ui.actions.chatStop()}
-          sx={{ order: 8, ...ROUND, ...(ready ? { border: 1, borderColor: 'divider', color: 'text.primary' } : { bgcolor: 'text.primary', color: 'background.default', '&:hover': { bgcolor: 'text.primary' } }) }}>
-          <Icon name="stopSquare" size={14} />
+          sx={[{ order: 8 }, ROUND, ready ? markSx('transparent', 'text.primary', { border: 1, borderColor: 'divider' }) : markSx('text.primary', 'background.default')]}>
+          <Icon name="stopSquare" size={12} />
         </IconButton>
       ) : null}
       <IconButton id="h5-translate-button" type="button" disabled={state.translating || !ready} title={t('Translate to English and send') + TRANSLATE_KEYS} aria-label={t('Translate and send')}
-        sx={{ order: 9, ...ROUND, bgcolor: 'primary.main', color: 'primary.contrastText', '&:hover': { bgcolor: 'primary.main' }, '&.Mui-disabled': { bgcolor: theme => theme.chat.raised, color: 'text.disabled' }, ...(stop && !ready ? { display: 'none' } : {}) }}>
-        <Icon name="arrowUp" size={20} />
+        sx={[{ order: 9 }, ROUND, markSx('primary.main', 'primary.contrastText'), { '&.Mui-disabled': { bgcolor: theme => theme.chat.raised, color: 'text.disabled', [TOUCH]: { bgcolor: 'transparent', '&::before': { bgcolor: theme => theme.chat.raised } } } }, stop && !ready ? { display: 'none' } : {}]}>
+        <Icon name="arrowUp" size={18} />
       </IconButton>
     </>
   );
@@ -1054,22 +1053,31 @@ const CHAT_BAR = theme => ({
   '& .h5-add-menu': { maxWidth: 'calc(100% - 16px)' },
 });
 const CHAT_BOX = theme => ({
-  position: 'relative', display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', width: '100%', maxWidth: theme.chat.column, boxSizing: 'border-box', px: 0.5,
+  position: 'relative', mb: 0.5, display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', width: '100%', maxWidth: theme.chat.column, boxSizing: 'border-box', px: 0.5,
   bgcolor: theme.chat.code, border: 1, borderColor: theme.chat.line, borderRadius: `${theme.chat.radius.composer}px`, boxShadow: theme.chat.shadow,
   [TOUCH]: { borderRadius: `${theme.chat.radius.composerTouch}px` }, '&:focus-within': { borderColor: theme.chat.lineFocus },
 });
-// One line when empty: 44px with the border, 48px in touch input mode.
+// One line when empty: 44px with the border.
 const CHAT_INPUT = {
-  width: '100%', alignItems: 'flex-end', p: 0, bgcolor: 'transparent', fontSize: 15, [TOUCH]: { fontSize: 16 },
-  '& textarea': { px: '6px', py: '9px', lineHeight: '24px', minHeight: 24, [TOUCH]: { px: '4px', py: '11px' } },
+  width: '100%', alignItems: 'flex-end', p: 0, bgcolor: 'transparent', fontSize: 15, [TOUCH]: { fontSize: 16, my: '-1px' },
+  '& textarea': { px: '6px', py: '9px', lineHeight: '24px', minHeight: 24, [TOUCH]: { px: '4px', py: '10px' } },
   '&&& fieldset': { border: 'none' }, // the composer's own border is the only one
 };
 // The toolbar's buttons stand in the composer's own row, around the box.
 const CHAT_TOOLS = { display: 'contents' };
 // The image button of a terminal's bar is not shown in a chat (the plus menu has its label); its file input stays in the page.
 const CHAT_HIDDEN = { position: 'absolute', width: '1px', height: '1px', minWidth: 0, minHeight: 0, p: 0, opacity: 0, overflow: 'hidden', pointerEvents: 'none', [TOUCH]: { width: '1px', height: '1px', minWidth: 0, minHeight: 0 } };
-const ROUND = { flex: '0 0 auto', width: 36, height: 36, ml: 0.25, mb: '3px', [TOUCH]: { width: 44, height: 44, mb: '1px' } };
-const CHAT_VOICE = { order: 7, flex: '0 0 auto', width: 36, height: 36, mb: '3px', color: 'text.secondary', [TOUCH]: { width: 44, height: 44, mb: '1px' } };
+// A 36px round mark with a pointer; to touch a 44px target that draws a 32px mark with small corners (`markSx`). The targets are as high as the
+// composer, over its hairline by 1px above and below.
+const ROUND = { position: 'relative', flex: '0 0 auto', width: 36, height: 36, ml: 0.25, mb: '3px', [TOUCH]: { width: 44, height: 44, my: '-1px', borderRadius: 2 } };
+const markSx = (bgcolor, color, more = {}) => ({
+  bgcolor, color, ...more, '&:hover': { bgcolor },
+  [TOUCH]: {
+    ...ROUND[TOUCH], bgcolor: 'transparent', border: 'none', '&:hover': { bgcolor: 'transparent' }, '& > *': { position: 'relative', zIndex: 1 },
+    '&::before': { content: '""', position: 'absolute', inset: 6, borderRadius: 2, bgcolor, ...(more.border ? { border: 1, borderColor: 'divider' } : null) },
+  },
+});
+const CHAT_VOICE = { order: 7, flex: '0 0 auto', width: 36, height: 36, mb: '3px', color: 'text.secondary', [TOUCH]: { width: 44, height: 44, my: '-1px' } };
 
 // Where the box's draft came from (`state.draftNote`, h5.js "Drafts that follow their session"; docs/design/continue-and-drafts.md): "Draft from your
 // computer · 5 min ago" over a draft taken from another device, or the text button "Use the draft from your computer" when this box kept its own text.

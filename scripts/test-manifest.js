@@ -290,7 +290,7 @@ module.exports = {
     {
       name: 'terminal-and-bottom-bar',
       sources: [H + 'Terminal.jsx', H + 'upload-model.mjs', H + 'TermMenu.jsx', H + 'terminal-box.mjs', H + 'Osk.jsx', H + 'commands.mjs', H + 'start-commands.mjs', H + 'command-recency.mjs',
-        H + 'copy-text.mjs', H + 'shared-draft.mjs', H + 'screen-start-command.jsx', H + 'screen-name-ask.jsx', 'public/js/terminal-*.js', 'public/js/restart-recover.js', H + 'RestartList.jsx', H + 'screen-restart.jsx', 'services/restart-reminder.js', 'public/js/continue-drafts.js', 'public/js/open-link.js', 'public/js/toast.js',
+        H + 'copy-text.mjs', H + 'shared-draft.mjs', H + 'screen-start-command.jsx', H + 'screen-name-ask.jsx', 'public/js/terminal-*.js', 'public/js/restart-recover.js', H + 'RestartList.jsx', H + 'screen-restart.jsx', 'services/restart-reminder.js', 'public/js/continue-drafts.js', 'public/js/open-link.js', 'lib/own-link.js', 'services/own-addresses.js', 'public/js/toast.js',
         'public/js/voice-*.js', 'public/js/word-translate.js', 'scripts/clipboard-shims/**', 'lib/terminal-*.js', 'lib/clipboard-shims.js', 'services/terminal-*.js',
         'routes/terminal.js', 'services/claude-chat*.js', 'routes/claude-chat*.js', 'lib/chat-*.js', 'lib/claude-transcript.js', 'test-support/fake-claude-sdk.js', 'routes/open-link.js', 'routes/translate.js', 'services/translator.js'],
       tests: ['scripts/test-terminal-*-browser.cjs', 'scripts/test-h5-terminal-gestures-browser.cjs', 'scripts/test-h5-osk-browser.cjs',
@@ -298,7 +298,7 @@ module.exports = {
         'scripts/test-h5-space-key-browser.cjs', 'scripts/test-h5-paste-browser.cjs', 'scripts/test-h5-tui-wheel-browser.cjs', 'scripts/test-h5-wheel-stuck-browser.cjs', 'scripts/test-h5-handle-smooth-browser.cjs',
         'scripts/test-h5-warm-terminals-browser.cjs', 'scripts/test-h5-resize-sync-browser.cjs', 'scripts/test-h5-compact-draft-browser.cjs', 'scripts/test-h5-claude-backend-browser.cjs', 'scripts/test-h5-deepseek-recent-e2e-browser.cjs', 'scripts/test-h5-continue-drafts-browser.cjs',
         'scripts/test-h5-initial-command-browser.cjs', 'scripts/test-h5-translate-append-browser.cjs', 'scripts/test-h5-paste-fold-browser.cjs', 'scripts/test-h5-translate-review-browser.cjs', 'scripts/test-h5-peek-after-switch-browser.cjs',
-        'scripts/test-h5-viewport-collapse-browser.cjs', 'scripts/test-h5-open-link-browser.cjs', 'scripts/test-h5-open-terminal-link-browser.cjs',
+        'scripts/test-h5-viewport-collapse-browser.cjs', 'scripts/test-h5-open-link-browser.cjs', 'scripts/test-h5-own-link-browser.cjs', 'scripts/test-h5-open-terminal-link-browser.cjs',
         'scripts/test-h5-file-links-browser.cjs', 'scripts/test-h5-presence-browser.cjs', 'scripts/test-h5-voice-toggle-browser.cjs',
         'scripts/test-voice-keep-mic-browser.cjs', 'scripts/test-word-translate-browser.cjs', 'scripts/test-h5-mouse-ball-browser.cjs', 'scripts/test-h5-fan-browser.cjs', 'scripts/test-h5-input-block-browser.cjs', 'scripts/test-h5-study-browser.cjs', 'scripts/test-h5-study-place-browser.cjs', 'scripts/test-h5-study-keys-browser.cjs', 'scripts/test-h5-study-agent-browser.cjs', 'scripts/test-h5-study-sentence-browser.cjs', 'scripts/test-h5-key-haptics-browser.cjs',
         'scripts/test-h5-no-default-terminal-browser.cjs', 'scripts/test-h5-restart-recover-browser.cjs', 'scripts/test-h5-restart-report-browser.cjs', 'scripts/test-h5-name-ask-browser.cjs'],

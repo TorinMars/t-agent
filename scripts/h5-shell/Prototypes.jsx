@@ -122,7 +122,7 @@ function Prototypes({ state, ui, shown, done }) {
   const target = appTarget(state, 'protos');
   useEffect(() => {
     if (!target) return;
-    const show = () => setView({ id: target.id, screen: target.screen || '' });
+    const show = () => setView({ id: target.id, screen: target.screen || '', fromLink: target.link === true });
     const may = ui.appLeave && ui.appLeave.protos ? ui.appLeave.protos() : true; // unsaved edits of the open one are asked about first
     if (may === true) show(); else void may.then(ok => { if (ok) show(); });
     clearAppTarget(ui, 'protos');
@@ -131,7 +131,11 @@ function Prototypes({ state, ui, shown, done }) {
   const open = Boolean(view.id);
   // What the viewer takes back first (the compare view, an older version) before Back or Escape closes it: it sets this to a function that returns true when it did.
   const stepBackRef = useRef(null);
-  const backOrClose = useCallback(() => { if (stepBackRef.current && stepBackRef.current()) return; closeViewer(); }, [closeViewer]);
+  // A prototype opened by a link tapped over a terminal: Back from it closes the whole page, back to the terminal (not to the list).
+  const leaveViewerRef = useRef(null);
+  leaveViewerRef.current = () => { if (view.fromLink) closePage(); else closeViewer(); };
+  const leaveViewer = useCallback(() => leaveViewerRef.current(), []);
+  const backOrClose = useCallback(() => { if (stepBackRef.current && stepBackRef.current()) return; leaveViewer(); }, [leaveViewer]);
   useEffect(() => {
     ui.set({ protoViewer: open });
     ui.actions.closePrototypeViewer = () => backOrClose();
@@ -151,7 +155,7 @@ function Prototypes({ state, ui, shown, done }) {
   };
   const listPage = <ProtoList ui={ui} state={state} list={list} sessions={sessions} phone={phone} onOpen={id => setView({ id, screen: '' })} onClose={closePage} onMadeIn={openMadeIn} />;
   const viewer = open ? (
-    <Viewer key={view.id} id={view.id} startScreen={view.screen} ui={ui} state={state} phone={phone} sessions={sessions} reloadSessions={reloadSessions} onClose={closeViewer} onMadeIn={openMadeIn} stepBackRef={stepBackRef} />
+    <Viewer key={view.id} id={view.id} startScreen={view.screen} ui={ui} state={state} phone={phone} sessions={sessions} reloadSessions={reloadSessions} onClose={closeViewer} onBack={leaveViewer} onMadeIn={openMadeIn} stepBackRef={stepBackRef} />
   ) : null;
   // The viewer is the layer's sub-page (LayerSub): it slides in over the list inside the sheet, and keeps what it showed while it slides out again.
   const lastViewer = useRef(null);
@@ -221,7 +225,7 @@ function ProtoList({ ui, state, list, sessions, phone, onOpen, onClose, onMadeIn
 }
 
 // ---- The viewer ----
-function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, onClose, onMadeIn, stepBackRef }) {
+function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, onClose, onBack, onMadeIn, stepBackRef }) {
   const [proto, setProto] = useState(null);
   const protoRef = useRef(null);
   protoRef.current = proto;
@@ -669,7 +673,7 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
       ) : null} /> : null}
       <AppBar position="static" color="inherit" elevation={0} sx={{ backgroundImage: overlay(1), borderBottom: 1, borderColor: 'divider', flex: '0 0 auto', display: edit.editing ? 'none' : undefined }}>
         <Toolbar sx={{ gap: 0.5, minHeight: phone ? 56 : 48, [TOUCH]: { minHeight: 56 }, px: { xs: 1, sm: 2 } }}>
-          <IconButton id="h5-proto-back" onClick={onClose} sx={{ ml: -0.5 }} {...named(t('Back'))}><Icon name="back" size={22} /></IconButton>
+          <IconButton id="h5-proto-back" onClick={onBack} sx={{ ml: -0.5 }} {...named(t('Back'))}><Icon name="back" size={22} /></IconButton>
           <Box sx={{ flex: 1, minWidth: 0, mx: 0.5 }}>
             <Typography id="h5-proto-title" variant="subtitle1" component="h1" noWrap sx={{ fontWeight: 500, lineHeight: 1.3 }}>{title}</Typography>
             {proto ? (

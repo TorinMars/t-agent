@@ -219,6 +219,7 @@ test('the linked engines\' addresses are read while they are online and kept whi
   assert.deepEqual(offline.peers[0].addresses, ['http://inst-b.lan:3000', 'https://inst-b.example.com']);
   assert.equal(offline.peers[0].online, false);
   assert.deepEqual(a.service.linkedAddresses(), [{ name: 'B', instance_id: 'inst-b', urls: ['http://inst-b.lan:3000', 'https://inst-b.example.com'] }]);
+  assert.deepEqual(a.service.linkedAddresses('someone-else'), [], 'only the links that person made');
   // B is the joiner: A's address it joined at is one of A's addresses for B, even if A did not list it.
   const back = engine({ me: 'inst-b', peerName: 'A', peerInstance: 'inst-a', peerToken: T_A, issuedToken: T_B, role: 'joiner', clock: { now: T0 }, request: async (base, route) => (route === '/v1/info' ? { capabilities: [CAPABILITY] } : { accepting: true, addresses: ['http://127.0.0.1:3000'] }) });
   assert.deepEqual((await back.service.peersFor('owner')).peers[0].addresses, ['http://peer.lan:3000']);

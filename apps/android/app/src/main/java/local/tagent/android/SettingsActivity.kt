@@ -88,6 +88,7 @@ class SettingsActivity : SettingsScreen() {
                 SettingsItem.SKIP_ADS -> R.string.settings_skip_ads to R.drawable.ic_settings_skip
                 SettingsItem.FLOAT_BALL -> R.string.settings_float_ball to R.drawable.ic_ball_normal
                 SettingsItem.REMOTE_ADB -> R.string.settings_remote_adb to R.drawable.ic_settings_remote_adb
+                SettingsItem.BLUETOOTH_BATTERY -> R.string.bt_battery_title to R.drawable.ic_settings_bluetooth_battery
                 SettingsItem.MESH -> R.string.settings_mesh to R.drawable.ic_settings_mesh
                 SettingsItem.CLIPBOARD -> R.string.settings_clipboard to R.drawable.ic_clipboard
                 SettingsItem.MUSIC -> R.string.settings_music to R.drawable.ic_music_note
@@ -107,6 +108,7 @@ class SettingsActivity : SettingsScreen() {
             SettingsItem.SKIP_ADS -> startActivity(forward(SkipAdsActivity::class.java))
             SettingsItem.FLOAT_BALL -> startActivity(forward(FloatBallActivity::class.java))
             SettingsItem.REMOTE_ADB -> startActivity(forward(AdbActivity::class.java))
+            SettingsItem.BLUETOOTH_BATTERY -> startActivity(forward(BluetoothBatteryActivity::class.java))
             SettingsItem.MESH -> startActivity(forward(MeshActivity::class.java))
             SettingsItem.CLIPBOARD -> startActivity(forward(ClipboardActivity::class.java))
             SettingsItem.MUSIC -> {
@@ -210,6 +212,9 @@ class SettingsActivity : SettingsScreen() {
             SummaryKey.ADB_OFF -> getString(R.string.adb_line_off)
             SummaryKey.ADB_WAITING -> getString(R.string.adb_line_waiting)
             SummaryKey.ADB_ON -> getString(R.string.adb_line_on)
+            SummaryKey.BT_BATTERY_OFF -> getString(R.string.bt_battery_line_off)
+            SummaryKey.BT_BATTERY_NOT_ALLOWED -> getString(R.string.bt_battery_line_not_allowed)
+            SummaryKey.BT_BATTERY_ON -> getString(R.string.bt_battery_line_on, args[0].toInt())
             SummaryKey.MESH_NOT_JOINED -> getString(R.string.mesh_line_not_joined)
             SummaryKey.MESH_OFF -> getString(R.string.mesh_line_off)
             SummaryKey.MESH_UP -> getString(R.string.mesh_line_up)

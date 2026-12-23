@@ -19,6 +19,8 @@ class TAgentApp : Application() {
         CrashRecord.install(this) // already done in attachBaseContext: a second call does nothing
         AppLocale.start(this)
         CrashRecord.onStart(this)
+        // The Bluetooth battery reminder listens for as long as the process lives, whatever started it.
+        BluetoothBatteryMonitor.sync(this)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {

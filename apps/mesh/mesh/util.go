@@ -1,16 +1,10 @@
 package mesh
 
 import (
-	"bytes"
-	"errors"
 	"io"
 	"net"
 	"sync"
 	"time"
-
-	"golang.org/x/net/icmp"
-	"golang.org/x/net/ipv4"
-	"golang.zx2c4.com/wireguard/tun/netstack"
 )
 
 // pipe copies both ways until one side ends, then closes both.
@@ -79,44 +73,4 @@ func relayUDP(in, out net.Conn, idle time.Duration) {
 	go copyDatagrams(in, out, fin)
 	<-fin
 	close(done)
-}
-
-func pingLoop(pc *netstack.PingConn, count int, timeout time.Duration) ([]time.Duration, error) {
-	res := make([]time.Duration, 0, count)
-	for seq := 1; seq <= count; seq++ {
-		msg := icmp.Message{Type: ipv4.ICMPTypeEcho, Code: 0, Body: &icmp.Echo{ID: 0x7a31, Seq: seq, Data: []byte("tagent-mesh")}}
-		b, err := msg.Marshal(nil)
-		if err != nil {
-			return nil, err
-		}
-		start := time.Now()
-		if _, err := pc.Write(b); err != nil {
-			return nil, err
-		}
-		pc.SetReadDeadline(start.Add(timeout))
-		var rtt time.Duration
-		for {
-			buf := make([]byte, 1500)
-			n, err := pc.Read(buf)
-			if err != nil {
-				break
-			}
-			m, err := icmp.ParseMessage(1, buf[:n])
-			if err != nil {
-				continue
-			}
-			if e, ok := m.Body.(*icmp.Echo); ok && m.Type == ipv4.ICMPTypeEchoReply && e.Seq == seq && bytes.Equal(e.Data, []byte("tagent-mesh")) {
-				rtt = time.Since(start)
-				break
-			}
-		}
-		res = append(res, rtt)
-		if seq < count {
-			time.Sleep(200 * time.Millisecond)
-		}
-	}
-	if len(res) == 0 {
-		return nil, errors.New("no replies")
-	}
-	return res, nil
 }

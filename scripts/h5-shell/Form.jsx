@@ -13,6 +13,7 @@ import { groupInfo } from './settings-target.mjs';
 import { groupHolds } from './settings-tabs.mjs';
 import { PageScope } from './page-scope.mjs';
 import { registerCard } from './unsaved-cards.mjs';
+import { dense } from './theme.mjs';
 
 // The small form parts of the Settings page (Settings.jsx) and its groups (Engines.jsx, AttentionSettings.jsx, ...). One look for every group, in
 // Material Design 2: a group is a page of cards (`Group`, `Section`), an option that takes effect at once is a switch row (`SwitchRow`), a field is an
@@ -51,7 +52,7 @@ export function useUnsavedGuard(value, card = null) {
 export const digitsOnly = (text, max) => String(text).replace(/\D/g, '').slice(0, max);
 export function Feedback({ id, feedback }) {
   if (!feedback.message) return <p id={id} hidden />;
-  return <Typography id={id} role="status" variant="body2" color={feedback.error ? 'error' : 'text.secondary'} sx={{ overflowWrap: 'anywhere', whiteSpace: 'pre-line' }}>{feedback.message}</Typography>;
+  return <Typography id={id} role="status" variant="body2" color={feedback.error ? 'error' : 'text.secondary'} sx={{ overflowWrap: 'anywhere', whiteSpace: 'pre-line', ...dense({ typography: 'caption' }) }}>{feedback.message}</Typography>;
 }
 
 // Helper text: body2 in the secondary text colour (MD2 type scale; no size of its own). `HINT` is kept for the parts that style a Typography of their
@@ -91,9 +92,9 @@ export function SwitchRow({ id, inputId, inputClassName, inputLabel, label, seco
   return (
     <Box
       component="label" id={id} className={['h5-switch-row', className].filter(Boolean).join(' ')} {...rest}
-      sx={{ display: 'flex', alignItems: 'center', gap: 2, minHeight: 48, minWidth: 0, cursor: disabled ? 'default' : 'pointer', ...sx }}
+      sx={{ display: 'flex', alignItems: 'center', gap: 2, minHeight: 48, ...dense({ minHeight: 36 }), minWidth: 0, cursor: disabled ? 'default' : 'pointer', ...sx }}
     >
-      <Box component="span" sx={{ flex: '1 1 auto', minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 0.25, py: 0.5 }}>
+      <Box component="span" sx={{ flex: '1 1 auto', minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 0.25, py: 0.5, ...dense({ gap: 0, paddingTop: 0, paddingBottom: 0 }) }}>
         <Typography component="span" variant="body1" className="h5-switch-label" color={disabled ? 'text.disabled' : 'text.primary'} sx={{ overflowWrap: 'anywhere' }}>{label}</Typography>
         {secondary ? <Typography component="span" id={described} variant="body2" color="text.secondary" className="h5-setting-hint" sx={{ display: 'block', overflowWrap: 'anywhere' }}>{secondary}</Typography> : null}
         {aside}
@@ -165,10 +166,10 @@ export function Group({ id, title, onOpen, request = null, children }) {
     <Box
       ref={node} component="section" id={`h5-set-${id}`} className="h5-setting-group" data-group={id} hidden={!selected}
       role={nav && wide ? 'tabpanel' : undefined} aria-labelledby={nav && !wide ? 'h5-settings-page-title' : `h5-set-${id}-title`}
-      sx={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0, scrollMarginTop: 24, '&[hidden]': { display: 'none' } }}
+      sx={{ display: 'flex', flexDirection: 'column', gap: 2, ...dense({ gap: '8px' }), minWidth: 0, scrollMarginTop: 24, '&[hidden]': { display: 'none' } }}
     >
       {wide ? (
-        <Box component="header" sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, mb: 1 }}>
+        <Box component="header" sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, mb: 1, ...dense({ gap: 0, marginBottom: 0 }) }}>
           <Typography id={`h5-set-${id}-title`} component="h2" variant="h5" className="h5-group-title" tabIndex={-1} sx={{ outline: 'none', overflowWrap: 'anywhere' }}>{t(title)}</Typography>
           {info ? <Typography variant="body2" color="text.secondary" className="h5-group-description">{t(info.description)}</Typography> : null}
         </Box>
@@ -202,8 +203,12 @@ const FLOW = {
 };
 // A card of a group (MD2 card: background.paper, elevation 1, 8px corners from the theme, 16px padding); a part inside a card (level 4) has none,
 // only a little more space above it.
-const CARD = { display: 'flex', flexDirection: 'column', minWidth: 0, gap: 1.5, p: 2, overflow: 'visible' };
-const INNER = { display: 'flex', flexDirection: 'column', minWidth: 0, gap: 1.25, '* + &': { mt: 1 } };
+// With a pointer on a computer (theme.mjs `dense`): 12px above and below, 16px at the sides, 8px between the controls, the ones of an inner box too.
+const CARD = {
+  display: 'flex', flexDirection: 'column', minWidth: 0, gap: 1.5, p: 2, overflow: 'visible',
+  ...dense({ gap: '8px', padding: '12px 16px', '& > .MuiBox-root:not(.h5-scoped-heading)': { gap: '8px' } }),
+};
+const INNER = { display: 'flex', flexDirection: 'column', minWidth: 0, gap: 1.25, ...dense({ gap: '8px' }), '* + &': { mt: 1 } };
 // The look of a card for a container that is not a `Section` (the sections of a plugin page, PluginPage.jsx).
 export const PART_SX = { ...CARD, ...FLOW };
 export const SettingsCard = ({ id, className, children, sx, ...rest }) => (

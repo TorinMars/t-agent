@@ -203,9 +203,9 @@ module.exports = {
     },
     {
       name: 'prototypes',
-      sources: [H + 'Prototype*.jsx', H + 'prototypes-model.mjs', H + 'prototype-canvas.mjs', H + 'prototype-handles.mjs', H + 'prototype-layers.mjs', H + 'prototype-properties.mjs', H + 'prototype-swipe.mjs', H + 'prototype-icons.mjs', H + 'prototype-words.mjs', H + 'prototype-edit-model.mjs', H + 'screen-prototypes.jsx', H + 'dense-rows.mjs', 'lib/prototype-doc.js', 'lib/prototype-diff.js', 'lib/prototype-edit.js', 'services/prototype*.js', 'routes/prototype.js',
+      sources: [H + 'Prototype*.jsx', H + 'prototypes-model.mjs', H + 'prototype-canvas.mjs', H + 'prototype-handles.mjs', H + 'prototype-layers.mjs', H + 'prototype-properties.mjs', H + 'prototype-swipe.mjs', H + 'prototype-zoom.mjs', H + 'prototype-icons.mjs', H + 'prototype-words.mjs', H + 'prototype-edit-model.mjs', H + 'screen-prototypes.jsx', H + 'dense-rows.mjs', 'lib/prototype-doc.js', 'lib/prototype-diff.js', 'lib/prototype-edit.js', 'services/prototype*.js', 'routes/prototype.js',
         'routes/tcli-prototype.js', 'scripts/tcli-proto.js'],
-      tests: ['scripts/test-h5-prototypes-browser.cjs', 'scripts/test-h5-prototype-versions-browser.cjs', 'scripts/test-h5-prototype-swipe-browser.cjs', 'scripts/test-h5-prototype-canvas-browser.cjs', 'scripts/test-h5-prototype-handles-browser.cjs', 'scripts/test-h5-prototype-multi-browser.cjs', 'scripts/test-h5-prototype-props-browser.cjs', 'scripts/test-h5-prototype-layers-browser.cjs', 'scripts/test-h5-dense-lists-browser.cjs'],
+      tests: ['scripts/test-h5-prototypes-browser.cjs', 'scripts/test-h5-prototype-versions-browser.cjs', 'scripts/test-h5-prototype-swipe-browser.cjs', 'scripts/test-h5-prototype-zoom-browser.cjs', 'scripts/test-h5-prototype-canvas-browser.cjs', 'scripts/test-h5-prototype-handles-browser.cjs', 'scripts/test-h5-prototype-multi-browser.cjs', 'scripts/test-h5-prototype-props-browser.cjs', 'scripts/test-h5-prototype-layers-browser.cjs', 'scripts/test-h5-dense-lists-browser.cjs'],
     },
     {
       name: 'mail',
@@ -228,7 +228,7 @@ module.exports = {
     {
       name: 'engines-and-updates',
       sources: [H + 'Engines.jsx', H + 'engine-errors.mjs', H + 'link-paste.mjs', H + 'LinkedUpdates.jsx', H + 'Update*.jsx', H + 'VersionSkew.jsx', H + 'Restart.jsx', H + 'restart-wait.mjs', H + 'update-check-failure.mjs', H + 'update-source-text.mjs', H + 'UpdateSourceSetting.jsx', 'lib/update-check-error.js',
-        'services/update-source.js', 'services/update-serve.js', 'routes/update-source.js', 'services/release-store.js', 'services/release-asset.js', 'routes/release-store.js', 'services/archive-updater.js', 'scripts/release-publish.js',
+        'services/update-source.js', 'services/update-serve.js', 'routes/update-source.js', 'services/release-store.js', 'services/release-asset.js', 'routes/release-store.js', 'services/archive-updater.js', 'scripts/release-publish.js', 'scripts/build-record.js',
         H + 'EnvironmentCompare.jsx', H + 'environment-compare.mjs', H + 'PairingDialog.jsx', H + 'PeerFs.jsx', H + 'EngineExec.jsx', H + 'RemoteAccess.jsx',
         H + 'ServiceLinks.jsx', H + 'service-links-read.mjs', H + 'SignInHandover.jsx', H + 'sign-in-handover.mjs', H + 'PublicAddress.jsx', H + 'public-address.mjs', 'services/public-address.js', 'routes/public-address.js', 'lib/public-address.js', H + 'Passkeys.jsx', H + 'passkeys.mjs',
         H + 'passkey-codec.mjs', H + 'AccessLog.jsx', H + 'screen-update.jsx', H + 'screen-updated.jsx', H + 'screen-skew.jsx', 'services/update-manager.js', 'services/update-when-idle.js', 'services/service-links.js',

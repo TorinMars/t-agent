@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Builds the Android app (apps/android) into apps/android/dist/t-agent.apk with Gradle, and writes dist/t-agent.json beside it
-// ({ version, version_code, built_at, size, sha256 }). See apps/android/README.md.
+// ({ version, version_code, built_at, size, sha256 }). See apps/android/README.md. A release build also writes dist/built-from.json, the record of the sources it was
+// made from (scripts/build-record.js): scripts/release-publish.js builds again when it does not match.
 // A release build is checked after R8 ("The release build" in docs/design/android-app-delta.md): every class the manifest and the app's XML name, the
 // native methods and the library classes the app imports from the libraries kept whole are in R8's mapping, and every resource the app declares is in
 // the APK. R8's mapping is kept as dist/mapping/t-agent-<version>-mapping.txt.gz, and a note says what a phone on the previous build fetches (a delta).
@@ -19,6 +20,7 @@ const os = require('node:os');
 const path = require('node:path');
 const zlib = require('node:zlib');
 const { spawnSync } = require('node:child_process');
+const { inputDigest, removeRecord, writeRecord } = require('../build-record');
 
 const ROOT = path.join(__dirname, '..', '..');
 const APP_DIR = path.join(ROOT, 'apps', 'android');
@@ -362,6 +364,7 @@ function main(argv = process.argv.slice(2)) {
   if (process.platform !== 'win32') fs.chmodSync(gradlew, 0o755);
   const env = { ...process.env, JAVA_HOME: javaHome, ANDROID_HOME: sdk, ANDROID_SDK_ROOT: sdk };
   console.log(`build-android: version ${version}, JDK ${javaHome}, SDK ${sdk}`);
+  const inputs = options.test ? null : inputDigest(ROOT, 'android'); // before the build: a source changed while it runs makes the record stale
   const run = spawnSync(gradlew, ['--no-daemon', ...gradleTasks(options)], { cwd: APP_DIR, env, stdio: 'inherit' });
   if (run.error) return fail(`cannot run Gradle: ${run.error.message}`);
   if (run.status !== 0) return fail(`Gradle failed (exit ${run.status})`);
@@ -402,6 +405,7 @@ function main(argv = process.argv.slice(2)) {
     const note = deltaNote(target, previous, built);
     if (note) console.log(note.split('\n').map(line => `build-android: ${line}`).join('\n'));
   }
+  removeRecord(ROOT, 'android'); // a debug build writes none, so a release never attaches it
   fs.copyFileSync(built, target);
   const bytes = fs.readFileSync(target);
   const info = {
@@ -413,7 +417,13 @@ function main(argv = process.argv.slice(2)) {
   };
   fs.writeFileSync(path.join(DIST_DIR, 't-agent.json'), `${JSON.stringify(info, null, 2)}\n`);
   console.log(`build-android: ${path.relative(ROOT, target)} (${info.size} bytes, sha256 ${info.sha256.slice(0, 12)}...)`);
-  if (mappingFile) console.log(`build-android: R8's mapping kept as ${path.relative(ROOT, keepMapping(mappingFile, version))}`);
+  const made = ['t-agent.apk', 't-agent.json'];
+  if (mappingFile) {
+    const kept = keepMapping(mappingFile, version);
+    console.log(`build-android: R8's mapping kept as ${path.relative(ROOT, kept)}`);
+    made.push(path.relative(DIST_DIR, kept).split(path.sep).join('/'));
+  }
+  if (!options.debug && !writeRecord(ROOT, 'android', inputs, made)) console.log('build-android: no record of the sources written (git could not list them): a release will build again');
 }
 
 module.exports = {

@@ -232,3 +232,34 @@ export function themeFor(reduce) {
   if (!reduced) reduced = makeReducedTheme();
   return reduced;
 }
+
+// ---- A computer's panel ("The panel" in docs/design/page-navigation.md) ----
+// Its motion (TopLayer.jsx): a fade in and a shorter fade out, never a slide; the numbers of motion.mjs. `timeout: 0` (one panel taking another's
+// place) and reduced motion are immediate. `appear` is forced: MUI's Drawer skips the entrance of a drawer that is mounted already open, which is how
+// every lazy screen mounts, so without it the opening was never seen.
+const PANEL_TIMEOUT = { enter: DURATION.panelIn, exit: DURATION.panelOut };
+export const PANEL_DURATION = PANEL_TIMEOUT;
+export const PanelFade = forwardRef(function PanelFade({ direction, container, easing, timeout, appear, ...props }, ref) {
+  const instant = useReducedMotion() || timeout === 0;
+  return createElement(Fade, { ...props, ref, appear: !instant, timeout: instant ? 0 : PANEL_TIMEOUT, easing: PAGE_EASING, disablePrefersReducedMotion: true });
+});
+
+// ---- A computer's dense layout (the owner's request, 2026-12-23) ----
+// With a pointer on the wide layout the panel's title row is 40px and Settings is dense; touch input mode and a phone keep their sizes.
+// `dense(styles)`: an `sx` part that applies only there. `denseTheme`: the theme of the Settings pages there (DenseTheme, PageTheme.jsx): small
+// fields, switches and buttons, the page title in h6, card titles in subtitle2, text in body2.
+export const DENSE_MEDIA = '@media (min-width: 900px)';
+export const dense = styles => ({ [DENSE_MEDIA]: { 'html[data-input="pointer"] &': styles } });
+const denseThemes = new WeakMap();
+export function denseTheme(outer) {
+  if (!denseThemes.has(outer)) {
+    const small = { defaultProps: { size: 'small' } };
+    const { h6, subtitle2, body2 } = outer.typography;
+    denseThemes.set(outer, createTheme(outer, {
+      typography: { h5: h6, subtitle1: subtitle2, body1: body2 },
+      // The small field keeps MUI's 40px with the 14px text too.
+      components: { MuiButton: small, MuiSwitch: small, MuiFormControl: small, MuiTextField: small, MuiOutlinedInput: { styleOverrides: { root: { minHeight: 40 } } } },
+    }));
+  }
+  return denseThemes.get(outer);
+}

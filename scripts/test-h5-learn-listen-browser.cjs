@@ -712,7 +712,7 @@ const termReady = async page => {
       await page.locator('#h5-learn-listen-tracks .h5-learn-listen-track').first().waitFor();
       assert.equal(mock.asked('make').length, 0);
       const side = await page.locator('#h5-learn-listen').boundingBox();
-      assert.deepEqual([side.x, side.y, side.width, side.height], [1040, 56, 400, 844], 'under the title row of the panel');
+      assert.deepEqual([side.x, side.y, side.width, side.height], [1040, 40, 400, 860], 'under the title row of the panel');
       const learn = await page.locator('#h5-learn .h5-layer-body > :not(.h5-layer-bar)').first().boundingBox();
       assert.ok(learn.x + learn.width <= 1040, 'what is in the Learn panel moves beside the side panel');
       // The keys: Space play / pause, Left / Right the line, Shift the track, R the repeat mode.

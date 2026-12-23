@@ -9,7 +9,6 @@ import IconButton from '@mui/material/IconButton';
 import ListItemButton from '@mui/material/ListItemButton';
 import { alpha } from '@mui/material/styles';
 import { t } from './common.jsx';
-import { stateWord } from './session-state.mjs';
 import { Icon } from './Icons.jsx';
 import { BackendBadge } from './BackendBadge.jsx';
 import { recentWhen } from './recent-rows.mjs';
@@ -70,7 +69,7 @@ export const RecentRow = React.memo(function RecentRow({ row, when, ui, rename, 
   const target = { kind: 'terminal', id: row.terminalId };
   if (rename) return <RenameRow menu={rename} ui={ui} row={row} />;
   const look = sessionLook(row);
-  const state = t(row.offline ? 'Offline' : row.status === 'idle' ? quietWord(look) : stateWord(STATE_WORDS, row.status, row.waiting) || 'Idle');
+  const state = t(row.offline ? 'Offline' : row.status === 'idle' ? quietWord(look) : STATE_WORDS[row.status] || 'Idle');
   return (
     <Box
       component="li" className="h5-recent-row" data-key={row.key} data-status={row.status} data-waiting={row.waiting || undefined} data-current={row.current ? 'true' : undefined} data-selected={selected ? 'true' : undefined}

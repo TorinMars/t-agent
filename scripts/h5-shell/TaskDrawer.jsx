@@ -22,7 +22,6 @@ import useMediaQuery from '@mui/material/useMediaQuery';
 import { DialogError, DomIcon, Reveal, api, deviceParts, deviceText, t, terminalMark, useShared, keep } from './common.jsx';
 import { writeShared } from './shared-store.mjs';
 import { shortName, tagColor } from './task-order.mjs';
-import { stateWord } from './session-state.mjs';
 import { COMPACT, CUT_FIRST, ONE_LINE_ROW, ON_ROW_CAPTION, TOUCH, isCompact } from './theme.mjs';
 import { switcherCards } from './recent-sessions.mjs';
 import { Icon } from './Icons.jsx';
@@ -59,11 +58,11 @@ export const STATE_TEXT = { running: 'success.light', waiting: 'warning.light', 
 const kindOf = row => kindName(row) || (AGENT_NAMES[row.agent] ? `${AGENT_NAMES[row.agent]} terminal` : 'Terminal');
 
 // What a session row says after its name, on the same line: only what its dot does not. The live state when the session is not idle ("Running",
-// "Needs you", and for a question h5.js names in `row.waiting` "Needs selection" / "Needs acceptance"), then the folder of a terminal that kept its own
-// directory after the task's working directory changed (the full path is the row's tooltip).
+// "Needs you"; every list says just that for a wait, whatever the question, and the header's chip and the request card say which kind), then the folder
+// of a terminal that kept its own directory after the task's working directory changed (the full path is the row's tooltip).
 // A shell notebook says what its shell does instead (`row.line`, h5.js `sessionRow`: "Notebook · Running cell 3", "Notebook · Idle").
 function rowNote(row) {
-  const state = row.line ? t(row.line) : row.status && row.status !== 'idle' ? t(stateWord(STATE_WORDS, row.status, row.waiting)) : '';
+  const state = row.line ? t(row.line) : row.status && row.status !== 'idle' ? t(STATE_WORDS[row.status]) : '';
   const folder = row.otherDir ? row.otherDir.replace(/\/+$/, '').split('/').pop() || row.otherDir : '';
   return [state, folder].filter(Boolean).join(' \u00B7 ');
 }
@@ -498,8 +497,9 @@ export function RenameRow({ menu, ui, row }) {
 // service saves the order and the task has two or more terminals) a terminal row is held to drag it among the task's own rows (`SESSION_DRAG`); while a
 // row of the list is being renamed, none of them moves. The rows never select text or show the touch callout, so a long press is only the drag.
 const HELD_ROW_SX = { userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none' };
-// The state words of a row that a computer's list never cuts: the session's name is cut first ("The compact layout" in docs/design/page-task-list.md).
-const wholeState = row => (!row.line && row.status && row.status !== 'idle' ? t(stateWord(STATE_WORDS, row.status, row.waiting)) : '');
+// The state words of a row that are never cut, the session's name giving way: "Needs you" in every layout, "Running" too in a computer's compact list
+// ("The compact layout" in docs/design/page-task-list.md).
+const wholeState = (row, compact) => (!row.line && row.status && (row.status === 'waiting' || (compact && row.status !== 'idle')) ? t(STATE_WORDS[row.status]) : '');
 function Sessions({ ui, taskId, sessions, menu, drag, hot, compact }) {
   const renaming = Boolean(menu && menu.rename && menu.rename.task === taskId);
   const movable = row => Boolean(sessions.movable && !renaming && row.kind === 'terminal');
@@ -507,7 +507,7 @@ function Sessions({ ui, taskId, sessions, menu, drag, hot, compact }) {
     <List className="h5-terminal-list" data-task={taskId} role="group" aria-label={keep(sessions.label)} dense disablePadding sx={compact ? BAND_SESSIONS_SX : { ml: 2, mr: 0.5, pb: 0.5 }}>
       {sessions.note ? <Typography className="h5-peek-note" variant="body2" color="text.secondary" sx={{ px: 1, py: 0.75 }}>{t(sessions.note)}</Typography> : null}
       {sessions.rows.map(row => {
-        const whole = compact ? wholeState(row) : '';
+        const whole = wholeState(row, compact);
         const folder = whole && row.otherDir ? row.otherDir.replace(/\/+$/, '').split('/').pop() || row.otherDir : '';
         const note = whole ? folder : rowNote(row);
         return (

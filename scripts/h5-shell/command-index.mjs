@@ -140,7 +140,7 @@ export function jumpBack({ activity = {}, sessions = [], shown = null, t = plain
     }
   }
   return [...waiting, ...running].slice(0, limit).map(({ entry, state }) => {
-    const status = state === 'running' ? t('Running') : t('Waiting for you');
+    const status = state === 'running' ? t('Running') : t('Needs you');
     return {
       kind: 'session', key: `jump:${entry.key}`, title: entry.title, pieces: [{ text: entry.title, hit: false }], icon: 'terminalKeyboard',
       subtitle: entry.taskTitle ? `${status} \u00b7 ${keep(entry.taskTitle)}` : status, status: state === 'running' ? 'running' : 'waiting', ref: entry.ref, sessionKind: entry.kind, sessionId: entry.id,

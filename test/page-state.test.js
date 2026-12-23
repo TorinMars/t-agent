@@ -79,6 +79,21 @@ test('merge: the live entries are cut to RECENT_KEEP by the time they were used,
   assert.equal(merge.stableJson(merged), merge.stableJson(merge.merge(two, one, 100).state));
 });
 
+// An engine of before 2026-12-23 keeps 24 live entries (RECENT_KEEP then): what it sends back is the newest part of what it got.
+test('merge: an older engine that keeps fewer entries takes nothing away, and neither side changes on a second exchange', () => {
+  const many = Array.from({ length: 40 }, (_, index) => entry(T, index + 1, 't', { used: 1000 + index, at: index + 1 }));
+  const mine = stateOf(...many);
+  const older = state => stateOf(...Object.values(state.recent).sort((x, y) => y.used - x.used).slice(0, 24));
+  const after = merge.merge(mine, older(mine), 100);
+  assert.equal(after.changed, false, 'the new side keeps all 40');
+  assert.equal(Object.keys(after.state.recent).length, 40);
+  // A session the older engine shows arrives, and its own cut still leaves the others here.
+  const theirs = older(merge.merge(older(mine), stateOf(entry(K, 99, 't', { used: 5000, at: 500 })), 100).state);
+  const next = merge.merge(after.state, theirs, 100);
+  assert.equal(Object.keys(next.state.recent).length, 41);
+  assert.equal(merge.merge(next.state, theirs, 100).changed, false);
+});
+
 test('merge: keys are last writer wins, a cleared key is a tombstone, the recency of saved commands is merged per command', () => {
   const at = (value, time, by = T) => ({ value, at: time, by });
   const a = { recent: {}, keys: { 'h5-task-list-tab': at('recent', 5), 'ta-saved-commands-used': at({ claude: { '/compact': 10, '/clear': 50 } }, 5) } };

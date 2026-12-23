@@ -12,6 +12,11 @@ export const TOUCH = 'html[data-input="touch"] &';
 // The one-line rows of the task list and of the Recent list (TaskDrawer.jsx, RecentRow.jsx): their height with a pointer and in touch input mode,
 // and the kind tile at their start ("Task list look" in docs/design/page-task-list.md).
 export const ONE_LINE_ROW = { height: 32, touchHeight: 44, tile: 20 };
+// The compact layout of a computer (wide layout with a pointer; `isCompact`), the owner's choice from prototypes pr-uabvx7wc98 and pr-ocy2nvb72j,
+// 2026-12-23 ("The compact layout" in docs/design/page-navigation.md): the session header and its buttons, the rail with icons only and its items,
+// the search field of the list, and the band behind a task row (the dark theme's 1dp surface, opaque because the row is sticky).
+export const COMPACT = { header: 40, button: 32, railItem: 40, field: 32, band: '#1e1e1e', bandHover: '#2a2a2a' };
+export const isCompact = state => Boolean(state.wide) && state.input === 'pointer';
 // Caption text beside a body2 name on one line: half a pixel lower, so the two sit on one baseline.
 export const ON_ROW_CAPTION = { position: 'relative', top: '0.5px' };
 // The part of a row that is cut first: `slot` takes what the others leave, `text` is cut with an ellipsis, and is not drawn at all when the slot is

@@ -42,8 +42,8 @@
     try { return JSON.parse(text); } catch { return null; }
   };
   const COLUMN_PREFIX = 'h5-column:';
-  const RECENT_MAX = 12;
-  const LOCAL_MAX = 24;
+  const RECENT_MAX = 30;
+  const LOCAL_MAX = 60;
   const SEND_MS = 800;
   const READ_GAP_MS = 3000;
   const POLL_MS = 60000;

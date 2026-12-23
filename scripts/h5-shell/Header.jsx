@@ -18,6 +18,7 @@ import { Pill, PulseBadge, named, t } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { HeaderTile, useShownKind, useShownOpen, useShownState } from './StateDot.jsx';
 import { overlay } from './overlay.mjs';
+import { COMPACT, isCompact } from './theme.mjs';
 import { AGENT_NAMES, STATE_WORDS, WAITING_WORDS, stateWord } from './session-state.mjs';
 import { DeviceTag, NEW_SESSION_KEYS } from './TaskDrawer.jsx';
 import { PlanUsageButton } from './PlanUsage.jsx';
@@ -39,7 +40,7 @@ const HEADER = state => {
     wide: state.wide, sidebarCollapsed: state.sidebarCollapsed, tasksOpen: state.tasksOpen, taskName: state.taskName, sourceLabel: state.sourceLabel,
     sessionName: state.sessionName, terminalWidth: state.terminalWidth, tag: shown ? shown.device : null,
     hasTarget: Boolean(state.shownTarget), agent: state.terminalAgent || '', backend: state.terminalBackend || null, updateDot: Boolean(state.updateDot), notebook: state.notebook, chat: state.chat, viewSwitch: state.viewSwitch,
-    waiting: waitingCount(state.terminalActivity, state.shownTarget), typing: state.keyboard === 'draft' && Boolean(state.softKeyboard), touch: state.input === 'touch',
+    waiting: waitingCount(state.terminalActivity, state.shownTarget), typing: state.keyboard === 'draft' && Boolean(state.softKeyboard), touch: state.input === 'touch', compact: isCompact(state),
     backendSwitch: backendSwitchOpen(state) && !state.chat, // the blue tag opens the Switch backend dialog (BackendSwitch.jsx)
   };
 };
@@ -113,7 +114,7 @@ function useIconSwitch(on) {
 }
 
 // The session header ("Session header" in docs/design/page-navigation.md).
-// Computer (wide layout): a dense 48px bar that reads like a column header: the sidebar fold toggle, the kind tile of the
+// Wide layout: a 40px bar on a computer (48px in touch input mode) that reads like a column header: the sidebar fold toggle, the kind tile of the
 // session shown with its state border, its device tag and "task · session" on one line cut with an ellipsis (a click unfolds a folded sidebar), the agent and its state; at
 // the right "Wide terminal", "Plan usage" (PlanUsage.jsx) and "More" (Refresh the page). Update is in the navigation rail there.
 // Phone: a 56px MD2 top app bar: the menu button (opens the task drawer), the task name over a status line (tile, device tag, session, state), "Plan
@@ -156,10 +157,10 @@ export function Header({ ui }) {
   const collapsed = !wide && state.typing;
   return (
     <AppBar position="static" color="default" elevation={0} className="h5-header" data-layout={wide ? 'wide' : 'phone'} data-collapsed={collapsed ? '' : undefined}
-      sx={{ flex: '0 0 auto', position: 'relative', zIndex: 3, bgcolor: 'background.paper', backgroundImage: overlay(1), borderBottom: 1, borderColor: 'divider', ...(collapsed ? COLLAPSED_HEADER : null) }}>
+      sx={{ flex: '0 0 auto', position: 'relative', zIndex: 3, bgcolor: 'background.paper', backgroundImage: overlay(1), borderBottom: 1, borderColor: 'divider', ...(collapsed ? COLLAPSED_HEADER : null), ...(state.compact ? COMPACT_HEADER : null) }}>
       {/* 47px + the 1px line = 48px on a computer and on a collapsed phone header; 55px + 1px = 56px on a phone (the skeleton in h5.html has the same heights). */}
       {/* A phone chat's buttons touch (44px targets), so that the status line keeps room for the session name and the state word. */}
-      <Toolbar ref={barRef} variant="dense" disableGutters sx={{ minHeight: wide || collapsed ? 47 : 55, px: wide ? 1 : 0.5, gap: wide ? (tight ? 0.5 : 1) : state.chat ? 0 : 0.5 }}>
+      <Toolbar ref={barRef} data-window-drag variant="dense" disableGutters sx={{ minHeight: state.compact ? COMPACT.header - 1 : wide || collapsed ? 47 : 55, px: wide ? 1 : 0.5, gap: wide ? (tight ? 0.5 : 1) : state.chat ? 0 : 0.5 }}>
         {wide ? (
           // Wide layout: fold the permanent sidebar away and back (the state is remembered; entry.jsx `toggleSidebar`).
           <IconButton id="h5-sidebar-toggle" {...named(t(fold))} aria-expanded={!state.sidebarCollapsed} aria-controls="h5-tasks" onClick={() => ui.actions.toggleSidebar()} sx={{ color: 'text.secondary' }}>
@@ -176,7 +177,7 @@ export function Header({ ui }) {
             id="h5-open-tasks" className="h5-task-button" aria-expanded={state.tasksOpen && !state.sidebarCollapsed} aria-haspopup="dialog" aria-controls="h5-tasks"
             onClick={() => { if (!docked) ui.actions.openTasks(); }} tabIndex={docked ? -1 : 0} disableRipple={docked}
             // Docked, it opens nothing and looks like plain text; it still takes the pointer, so that a cut name shows its whole text (title).
-            sx={theme => ({ flex: '0 1 auto', minWidth: 0, height: 36, justifyContent: 'flex-start', gap: tight ? 0.5 : 1, px: tight ? 0.5 : 1, borderRadius: 1, textAlign: 'left', overflow: 'hidden', cursor: docked ? 'default' : 'pointer',
+            sx={theme => ({ flex: '0 1 auto', minWidth: 0, height: state.compact ? COMPACT.button : 36, justifyContent: 'flex-start', gap: tight ? 0.5 : 1, px: tight ? 0.5 : 1, borderRadius: 1, textAlign: 'left', overflow: 'hidden', cursor: docked ? 'default' : 'pointer',
               '@media (hover: hover)': { '&:hover': { bgcolor: docked ? 'transparent' : 'action.hover' } }, '&.Mui-focusVisible': { outline: `2px solid ${theme.palette.primary.main}`, outlineOffset: -2 } })}
           >
             {state.hasTarget ? <StateTile ui={ui} agent={state.agent} chat={Boolean(state.chat)} /> : null}
@@ -246,6 +247,12 @@ export function Header({ ui }) {
   );
 }
 
+// A computer's header is 40px: its icon buttons are 32px (the icons as they are), the plan usage button and the Terminal / Chat switch shrink with it.
+const COMPACT_HEADER = {
+  '& .MuiIconButton-root': { width: COMPACT.button, height: COMPACT.button, padding: 0 },
+  '& #h5-usage': { height: 30, minHeight: 0 },
+  '& .MuiToggleButton-root': { height: 26, minHeight: 0, paddingTop: 0, paddingBottom: 0 },
+};
 // A copy that is only measured: out of the flow, not seen, not read.
 const SIZER = { position: 'absolute', top: 0, left: 0, visibility: 'hidden', pointerEvents: 'none', whiteSpace: 'nowrap' };
 const WAITING_BADGE_SX = { '& .MuiBadge-badge': { typography: 'caption', fontSize: 10, fontWeight: 500, height: 16, minWidth: 16, px: 0.5, pointerEvents: 'none' } };
@@ -292,8 +299,8 @@ function NotebookHeader({ ui, state, wide, docked, fold, device }) {
   const mark = <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', color: 'text.secondary', flex: '0 0 auto' }}><Icon name="notebook" size={20} /></Box>;
   return (
     <AppBar position="static" color="default" elevation={0} className="h5-header h5-header-notebook" data-layout={wide ? 'wide' : 'phone'}
-      sx={{ flex: '0 0 auto', position: 'relative', zIndex: 3, bgcolor: 'background.paper', backgroundImage: overlay(1), borderBottom: 1, borderColor: 'divider' }}>
-      <Toolbar variant="dense" disableGutters sx={{ minHeight: wide ? 47 : 55, px: wide ? 1 : 0.5, gap: wide ? 1 : 0.5 }}>
+      sx={{ flex: '0 0 auto', position: 'relative', zIndex: 3, bgcolor: 'background.paper', backgroundImage: overlay(1), borderBottom: 1, borderColor: 'divider', ...(state.compact ? COMPACT_HEADER : null) }}>
+      <Toolbar data-window-drag variant="dense" disableGutters sx={{ minHeight: state.compact ? COMPACT.header - 1 : wide ? 47 : 55, px: wide ? 1 : 0.5, gap: wide ? 1 : 0.5 }}>
         {wide ? (
           <IconButton id="h5-sidebar-toggle" {...named(t(fold))} aria-expanded={!state.sidebarCollapsed} aria-controls="h5-tasks" onClick={() => ui.actions.toggleSidebar()} sx={{ color: 'text.secondary' }}>
             <Icon name={state.sidebarCollapsed ? 'sidebarUnfold' : 'sidebarFold'} size={22} />

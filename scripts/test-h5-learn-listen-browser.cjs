@@ -778,7 +778,7 @@ const termReady = async page => {
       assert.equal(await page.locator('#h5-learn-listen').count(), 0);
       assert.equal(await page.locator('#h5-learn').count(), 1, 'Escape left the panel, not Learn');
       const bar = await page.locator('#h5-listen-dock').boundingBox();
-      assert.deepEqual([bar.x, bar.y, bar.width, bar.height], [72, 844, 1368, 56]);
+      assert.deepEqual([bar.x, bar.y, bar.width, bar.height], [48, 844, 1392, 56]);
       const narrowed = await page.locator('#h5-learn').boundingBox();
       assert.equal(narrowed.y + narrowed.height, 844, 'the Learn page ends above the bar');
       assert.equal((await audioState(page)).paused, false);

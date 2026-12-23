@@ -455,7 +455,7 @@ async function wideChecks(browser) {
   await page.waitForFunction(() => !window.H5UI.get().needsOpen);
   // The rail's Attention item opens the page (not the sheet).
   await page.waitForTimeout(400);
-  await page.locator('#h5-nav-attention').click({ position: { x: 20, y: 40 } });
+  await page.locator('#h5-nav-attention').click({ position: { x: 16, y: 32 } });
   await page.waitForFunction(() => window.H5UI.get().attention.open);
   assert.equal(await needsOpen(page), false, 'the rail item opens the page');
   // The two take turns: the shortcut closes the page and opens the sheet; the page opened again closes the sheet.

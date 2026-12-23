@@ -337,7 +337,7 @@ const CASES = {
       return { rect, bar, innerWidth: window.innerWidth, innerHeight: window.innerHeight, nav };
     });
     let g = await read();
-    check(g.nav === 72, `the rail is 72px wide: ${g.nav}`);
+    check(g.nav === 48, `the rail is 48px wide: ${g.nav}`);
     check(g.rect.left === g.nav, `the layer starts right of the rail: ${JSON.stringify(g.rect)}`);
     check(g.rect.right === g.innerWidth, `the layer reaches the window's right edge: ${JSON.stringify(g.rect)}, window ${g.innerWidth}`);
     check(g.rect.width === g.innerWidth - g.nav, `the layer fills the rest of the width, no 840px cap: ${JSON.stringify(g)}`);

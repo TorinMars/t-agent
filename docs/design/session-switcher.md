@@ -11,7 +11,7 @@ remove and the card that grew into the page.
 ## Session switcher
 
 - **Recent sessions** (`scripts/h5-shell/recent-sessions.mjs`, pure; h5.js "Recent sessions", through `ui.recent` from `entry.jsx`): the terminal sessions
-  this page showed, most recently shown first, at most 12 (`RECENT_MAX`). An entry is `{ sourceKey, taskId, terminalId, title, agent, backend?, lastUsed? }`: the device,
+  this page showed, most recently shown first, at most 30 (`RECENT_MAX`; 12 before 2026-12-23, "How many" in [shared-page-state.md](shared-page-state.md)). An entry is `{ sourceKey, taskId, terminalId, title, agent, backend?, lastUsed? }`: the device,
   the task and the terminal, plus the session's name and agent kind as they were when last shown (a task that is not selected has no terminal list in
   the page), and when it was last used (ms, 2026-11-19), and optionally where it was looked at (`client`, `device`; "Where a session was looked at" in [continue-and-drafts.md](continue-and-drafts.md)): `noteRecent(..., { now, leave })` stamps an entry when it is shown, and the entry it replaces at
   the top when this page had shown that one itself (h5.js `recentShownHere`), so a list from an earlier visit keeps its times; older stored lists have no

@@ -261,7 +261,7 @@ const waitAck = (url, id, from = 0) => new Promise((resolve, reject) => {
       await page.locator('#h5-sidebar-toggle').click();
       await page.locator('#h5-tasks').waitFor({ state: 'detached' });
       await page.waitForTimeout(300);
-      assert.deepEqual(await page.locator('#h5-app').boundingBox().then(box => [box.x, box.width]), [72, viewport.width - 72], `${label}: folded, the page takes the whole width right of the navigation rail`);
+      assert.deepEqual(await page.locator('#h5-app').boundingBox().then(box => [box.x, box.width]), [48, viewport.width - 48], `${label}: folded, the page takes the whole width right of the navigation rail`);
       assert.ok((await resizes(page)).at(-1).cols > colsOpen, `${label}: the terminal refits wider`);
       assert.equal(await page.locator('#h5-sidebar-toggle').getAttribute('aria-label'), 'Expand the sidebar');
       assert.equal(await page.evaluate(() => localStorage.getItem('h5-sidebar-collapsed')), '1');

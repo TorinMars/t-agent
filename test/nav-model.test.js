@@ -18,8 +18,9 @@ test('the navigation rail: the arrow keys move between its destinations', async 
 });
 
 test('the page navigation rail: its destinations and the one that is the current page', async () => {
-  const { railDestinations, railView, NAV_WIDTH } = await load();
+  const { railDestinations, railView, NAV_WIDTH, NAV_WIDTH_COMPACT } = await load();
   assert.equal(NAV_WIDTH, 72);
+  assert.equal(NAV_WIDTH_COMPACT, 48);
   const ids = options => railDestinations(options).map(item => item.view);
   const core = ['sessions', 'attention'];
   assert.equal(railDestinations().find(item => item.view === 'attention').toggle, true, 'Attention toggles a panel, it is not a page');
@@ -49,6 +50,9 @@ test('the rail shows what fits the height, keeps a place for Apps, and Apps stan
   assert.equal(railFit(115, 6), 0);
   assert.equal(railFit(356, 6), 5);
   assert.equal(railFit(2000, 6), 6, 'never more than there are');
+  assert.equal(railFit(116, 6, { item: 40 }), 1, 'a computer draws 40px items');
+  assert.equal(railFit(127, 6, { item: 40 }), 1);
+  assert.equal(railFit(128, 6, { item: 40 }), 2);
   assert.equal(appsIsCurrent('mail', ['maps']), true);
   assert.equal(appsIsCurrent('maps', ['maps']), false);
   assert.equal(appsIsCurrent('sessions', []), false);

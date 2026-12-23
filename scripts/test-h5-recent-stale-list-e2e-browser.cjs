@@ -90,7 +90,7 @@ async function device(browser, base, wide) {
     await openSheet();
     await press(page.locator('#h5-tab-recent'));
     await page.locator('#h5-recent-list, #h5-recent-empty').first().waitFor(WAIT);
-    return page.evaluate(() => [...document.querySelectorAll('#h5-recent-list .h5-recent-row')].map(row => ({ key: row.getAttribute('data-key'), current: /Current/.test(row.textContent) })));
+    return page.evaluate(() => [...document.querySelectorAll('#h5-recent-list .h5-recent-row')].map(row => ({ key: row.getAttribute('data-key'), current: row.getAttribute('data-current') === 'true' })));
   };
   return { context, page, errors, gone, reads, wide, press, openSheet, recent };
 }

@@ -8,7 +8,6 @@ import Paper from '@mui/material/Paper';
 import Typography from '@mui/material/Typography';
 import { named, t } from './common.jsx';
 import { Icon } from './Icons.jsx';
-import { NAV_WIDTH } from './nav-model.mjs';
 import { choosePhoneView } from './BottomNav.jsx';
 import { barShown, dock, useDock } from './listen-dock.mjs';
 
@@ -43,7 +42,7 @@ export function ListenDock({ state, ui }) {
   const bar = (
     <Paper id="h5-listen-dock" role="region" aria-label={t('Listen player')} elevation={8} square
       sx={{
-        position: 'fixed', left: phone ? 0 : NAV_WIDTH, right: 0, bottom: phone ? 'var(--h5-bnav-space, 0px)' : 0, height, zIndex: 1151,
+        position: 'fixed', left: phone ? 0 : 'var(--h5-nav-width, 0px)', right: 0, bottom: phone ? 'var(--h5-bnav-space, 0px)' : 0, height, zIndex: 1151,
         display: 'flex', alignItems: 'center', gap: 0.5, pr: 1, boxSizing: 'border-box',
       }}>
       <LinearProgress variant="determinate" value={value.progress} aria-hidden="true" sx={{ position: 'absolute', left: 0, right: 0, top: 0, height: 2 }} />

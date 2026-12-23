@@ -40,6 +40,16 @@ import { errorCode as backendErrorCode, failureText as backendFailure, keyMissin
 import { switchView } from './backend-switch.mjs';
 import { onSubsChange, openSubs } from './layer-subs.mjs';
 
+// The Mac app's merged title bar: the title rows of the panels drag the window. They are marked as the pointer comes to them (the app reads the
+// attribute at the press), so the frames of the panels need no code for it; the attribute does nothing outside the Mac app.
+const TITLE_ROWS = '.h5-layer[data-full] [data-layer-bar], .h5-design-panel [data-layer-bar], header.h5-sheet-header, .h5-all-apps-header, #h5-mindmap .mm-top';
+const markTitleRow = event => {
+  if (document.documentElement.dataset.windowChrome !== 'merged') return;
+  const row = event.target instanceof Element ? event.target.closest(TITLE_ROWS) : null;
+  if (row && !row.hasAttribute('data-window-drag')) row.setAttribute('data-window-drag', '');
+};
+document.addEventListener('pointerover', markTitleRow, true);
+document.addEventListener('pointerdown', markTitleRow, true);
 // One breakpoint for the shell and for h5.js (which reads it from `H5UI.media.wideQuery`), so the two can never disagree.
 const wideQuery = window.matchMedia('(min-width: 900px)');
 // The input mode is separate from the width and never read from the user agent: 'pointer' when the main pointer is fine and can hover and no coarse

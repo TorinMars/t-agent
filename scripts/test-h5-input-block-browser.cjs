@@ -158,7 +158,12 @@ async function ontoPrompt(page) {
   const screen = await screenOf(page);
   await drawPrompt(page, screen.count - 6);
   const top = screen.top + (screen.count - 6) * screen.cell;
-  const box = await rect(page, '#h5-bottom');
+  let box = await rect(page, '#h5-bottom');
+  // A drag of no distance is a click, which opens the block: when the line already rests on that row, move it away first.
+  if (Math.abs(top - box.top) < screen.cell) {
+    await dragFrom(page, centre(await rect(page, handle)), -3 * screen.cell);
+    box = await rect(page, '#h5-bottom');
+  }
   await dragFrom(page, centre(await rect(page, handle)), top - box.top);
   near((await rect(page, '#h5-bottom')).top, top, 0.8, 'dragged, the line is on the prompt row');
   return top;
@@ -547,7 +552,9 @@ function cardKit(page, server) {
       await modeIs(page, 'open');
       await settle(page);
       let now = await place(page);
-      near(now.b.right, now.a.right, 0.5, 'at the default place the line and the handle do not overlap vertically: no inset');
+      // The default place is a row of the grid: whether it reaches the handle depends on where the rows lie.
+      const overlaps = now.b.bottom > mouse.top && now.b.top < mouse.bottom;
+      near(now.b.right, now.a.right - (overlaps ? 56 : 0), 0.5, 'at the default place the line leaves the 56px only where it overlaps the handle vertically');
       const target = now.a.bottom - (mouse.top + mouse.height / 2) - now.b.height / 2;
       await dragFrom(page, centre(await rect(page, handle)), now.bottom - target);
       now = await place(page);
@@ -1101,7 +1108,8 @@ function cardKit(page, server) {
       await bare.page.mouse.up();
       await bare.page.locator('.h5-voice-bubbles').waitFor({ state: 'detached', timeout: 5000 });
       await bare.page.evaluate(() => { const input = document.getElementById('h5-translate-input'); input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true })); document.documentElement.dataset.input = 'touch'; });
-      await bare.page.mouse.move(spot.x, spot.y);
+      const touchSpot = centre(await rect(bare.page, '#h5-line-mic')); // the rail is wider in touch mode, so the line moved
+      await bare.page.mouse.move(touchSpot.x, touchSpot.y);
       await bare.page.mouse.down();
       await bare.page.locator('[data-voice-bubble]').first().waitFor({ timeout: 8000 });
       await bare.page.waitForTimeout(400);

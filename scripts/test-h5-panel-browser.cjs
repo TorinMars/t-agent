@@ -197,7 +197,7 @@ async function computer(browser, viewport, shots) {
     await openApp(page, app);
     const got = await measure(page, app);
     if (shots && SHOTS) await page.screenshot({ path: path.join(SHOTS, `panel-${app.key}.png`) });
-    assert.deepEqual(got.paper, { x: 72, y: 0, w: viewport.width - 72, h: viewport.height, right: viewport.width, bottom: viewport.height }, `${size} ${app.key}: the whole height and width right of the rail`);
+    assert.deepEqual(got.paper, { x: 48, y: 0, w: viewport.width - 48, h: viewport.height, right: viewport.width, bottom: viewport.height }, `${size} ${app.key}: the whole height and width right of the rail`);
     first = first || got;
     for (const key of ['titleX', 'titleY', 'closeX', 'closeY']) assert.ok(Math.abs(got[key] - first[key]) <= 2, `${size} ${app.key}: ${key} is ${got[key]}, as ${first[key]} of Settings`);
     assert.equal(await terminalSize(page), terminal, `${size} ${app.key}: the terminal keeps its size`);

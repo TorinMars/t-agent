@@ -49,13 +49,13 @@ remove and the card that grew into the page.
   scrolls (`showRow` in `Switcher.jsx`: the row's and the list's boxes compared, so the sheet's own motion does not count), and the holding box is
   `overflow: clip` where the browser has it (no scroll position at all), `hidden` otherwise. The phone part of `scripts/test-h5-switcher-browser.cjs`
   watches the rise frame by frame: the holding box is never scrolled, the sheet starts below its place, only moves up and never passes it.
-- **Rows** (`RecentRow.jsx`, shared with the Recent tab: `RecentList.jsx` draws the same `RecentRow`): kind tile with the state dot, the name, when ("Current",
-  "1 min ago"), and a line with the device tag, the task and the state with its colour ("Needs you" in the warning colour); the rows are `recentRows`
+- **Rows** (`RecentRow.jsx`, shared with the Recent tab: `RecentList.jsx` draws the same `RecentRow`): one line with the kind tile and its state dot, the name,
+  the task's name, the device and backend tags and when ("Current", "1 min ago"); the state word is read out only. The rows are `recentRows`
   (recent-rows.mjs) of the opened list in the Recent tab's order and rules (`columnStatus`), so the state follows the activity feed with no polling. The
   current session is first and has no remove button. A row ends with the icon button "Remove from Recent" (`.h5-recent-remove`, the Ant Design `close`
   icon, `aria-label` and `title`; 32px with a pointer, 44px on touch; not a Tab stop) in place of the tab's "..." menu. The previous session (the one a
   second press opens; `startIndex`) is selected when the sheet opens: highlighted (`data-selected`) and holding the focus; it moves with the keys.
-  Rows are 56px with a pointer, 64px on touch. The first row "Next session that needs you · <name>" (`#h5-switcher-next`, `NextWaiting` of
+  Rows are 32px with a pointer, 44px on touch (`ONE_LINE_ROW`). The first row "Next session that needs you · <name>" (`#h5-switcher-next`, `NextWaiting` of
   RecentRow.jsx, the same as `#h5-recent-next`) opens the session that has waited longest (`waiting.mjs` `nextWaitingRow`); it is not part of the
   keyboard selection.
 - **Choosing**: a tap or click on a row, Enter on the selected row, or another press of the switch button opens that session (`ui.actions.openRow`, the
@@ -76,7 +76,7 @@ remove and the card that grew into the page.
 - **Remove from Recent** (2026-11-20, mockup `RecentRemove.dc.html`): only the list changes (h5.js `removeRecent`, the snackbar's Undo puts the row back in
   its place; "Remove from Recent and Clear list" in [shared-page-state.md](shared-page-state.md)). The rows are the ones of the opening still in
   `state.recent`, so Undo or a change on another device shows at once. The x of a row, Delete / Backspace on the selected row, and "Clear list" do it.
-- **Screen readers**: a modal dialog (`role="dialog"`, `aria-modal`, "Recent sessions"); each row a button named by its content (kind, name, when, device, task, state).
+- **Screen readers**: a modal dialog (`role="dialog"`, `aria-modal`, "Recent sessions"); each row a button named by its content (kind, name, task, device, when, state).
 - Tests: `test/recent-sessions.test.js` (order, duplicates, the limit, gone sessions, other engines, the stored form, the rows, the start on the previous
   session, the selection with wrap, the removal rule, the "next session that needs you" row), `scripts/test-h5-switcher-browser.cjs` (phone 390x844: place
   above the tool row, 8px corners, scrim, handle, rows and their order, no remove on the current row, 44px targets, selection and focus, the waiting row, a

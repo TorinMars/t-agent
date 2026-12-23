@@ -105,7 +105,7 @@ async function until(page, title, check, what) {
   assert.fail(`${what}: ${title} shows ${JSON.stringify(last)}`);
 }
 const hasRows = (list, names) => list.rows.length === names.length && names.every(name => list.rows.some(row => row.includes(name)));
-const listed = (page, title, names, what) => until(page, title, list => hasRows(list, names) && !list.note && list.count === `${names.length} ${names.length === 1 ? 'session' : 'sessions'}`, what);
+const listed = (page, title, names, what) => until(page, title, list => hasRows(list, names) && !list.note && list.count === String(names.length), what);
 
 // Watches the page on every animation frame and after every DOM change: what the row of `title` lists (while the list is in the page; a phone's closed sheet
 // is not), and what the terminal area says. `bad` collects every moment that breaks the rule.
@@ -122,7 +122,7 @@ const watch = (page, title, rows) => page.evaluate(({ title: want, rows: expecte
     const names = [...box.querySelectorAll('.h5-terminal-main')].length;
     const count = box.querySelector('.h5-task-count')?.textContent.trim() || '';
     if (names !== expected) seen.bad.push(`${why}: ${names} session rows`);
-    if (count !== `${expected} sessions`) seen.bad.push(`${why}: count "${count}"`);
+    if (count !== String(expected)) seen.bad.push(`${why}: count "${count}"`);
   };
   sample('start');
   const observer = new MutationObserver(() => sample('mutation'));
@@ -166,7 +166,7 @@ async function tapExpanded(browser, wide) {
   assert.equal(await shownId(page), 'r2', `${label}: the tapped terminal is shown at once`);
   await reopenSheet(opened); // a phone: the sheet opened again before the answer still lists the sessions
   const during = await look(page, 'SELF-TAGENT');
-  assert.ok(hasRows(during, ['review', 'main dev', 'notes']) && during.count === '3 sessions', `${label}: before the answer: ${JSON.stringify(during)}`);
+  assert.ok(hasRows(during, ['review', 'main dev', 'notes']) && during.count === '3', `${label}: before the answer: ${JSON.stringify(during)}`);
   const current = await taskBox(page, 'SELF-TAGENT').locator('.h5-terminal-main[aria-current="true"]').allTextContents();
   assert.ok(current.length === 1 && current[0].includes('main dev'), `${label}: main dev is the current row before the answer (${current})`);
   const deadline = Date.now() + SLOW_MS + 3000;

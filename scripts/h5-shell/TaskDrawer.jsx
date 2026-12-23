@@ -26,7 +26,7 @@ import { DialogError, DomIcon, api, deviceParts, deviceText, t, terminalMark, us
 import { writeShared } from './shared-store.mjs';
 import { shortName, tagColor } from './task-order.mjs';
 import { stateWord } from './session-state.mjs';
-import { TOUCH } from './theme.mjs';
+import { CUT_FIRST, ONE_LINE_ROW, ON_ROW_CAPTION, TOUCH } from './theme.mjs';
 import { Icon } from './Icons.jsx';
 import { BackendBadge } from './BackendBadge.jsx';
 import { ArchivedTasks } from './ArchivedTasks.jsx';
@@ -59,15 +59,17 @@ export const STATE_TEXT = { running: 'success.light', waiting: 'warning.light', 
 // readers get the words).
 const kindOf = row => kindName(row) || (AGENT_NAMES[row.agent] ? `${AGENT_NAMES[row.agent]} terminal` : 'Terminal');
 
-// The second line of a session row: its live state ("Running", "Needs you", "Idle", and for a question h5.js names in `row.waiting` "Needs
-// selection" / "Needs acceptance"; what it is while the state is not known), then the folder of a terminal that kept its own directory after the
-// task's working directory changed (the full path is the row's tooltip).
+// What a session row says after its name, on the same line: only what its dot does not. The live state when the session is not idle ("Running",
+// "Needs you", and for a question h5.js names in `row.waiting` "Needs selection" / "Needs acceptance"), then the folder of a terminal that kept its own
+// directory after the task's working directory changed (the full path is the row's tooltip).
 // A shell notebook says what its shell does instead (`row.line`, h5.js `sessionRow`: "Notebook · Running cell 3", "Notebook · Idle").
-function subtitle(row) {
-  const state = row.line ? t(row.line) : row.status ? t(stateWord(STATE_WORDS, row.status, row.waiting)) : row.kind === 'terminal' ? t(kindOf(row)) : '';
+function rowNote(row) {
+  const state = row.line ? t(row.line) : row.status && row.status !== 'idle' ? t(stateWord(STATE_WORDS, row.status, row.waiting)) : '';
   const folder = row.otherDir ? row.otherDir.replace(/\/+$/, '').split('/').pop() || row.otherDir : '';
   return [state, folder].filter(Boolean).join(' \u00B7 ');
 }
+// What a screen reader hears for the tile and the dot: what the session is, and "Idle" (the other states are words on the line).
+const rowSpoken = row => [t(kindOf(row)), !row.line && row.status === 'idle' ? t(STATE_WORDS.idle) : ''].filter(Boolean).join(', ');
 
 // The selected row, a task or a session: the MD2 selected list item (primary at 12% with a 3px indicator at the left edge, drawn inside the row so it takes no width).
 export const SELECTED_SX = theme => ({ bgcolor: alpha(theme.palette.primary.main, 0.12), boxShadow: `inset 3px 0 0 ${theme.palette.primary.main}` });
@@ -423,25 +425,25 @@ function Sessions({ ui, taskId, sessions, menu, drag, hot }) {
           <ListItemButton
             component="button" className="h5-terminal-main" aria-current={row.current ? 'true' : undefined}
             selected={row.current} onClick={() => ui.actions.openRow(taskId, row)}
-            sx={{ flex: '1 1 auto', minWidth: 0, minHeight: 40, py: 0.25, pl: 1, pr: 0.5, borderRadius: 2, gap: 1.25, textAlign: 'left', '&:hover, &.Mui-selected, &.Mui-selected:hover': { bgcolor: 'transparent' } }}
+            sx={{ flex: '1 1 auto', minWidth: 0, minHeight: ONE_LINE_ROW.height, py: 0, pl: 1, pr: 0.5, borderRadius: 2, gap: 1, textAlign: 'left', '&:hover, &.Mui-selected, &.Mui-selected:hover': { bgcolor: 'transparent' }, [TOUCH]: { minHeight: ONE_LINE_ROW.touchHeight } }}
           >
-            <SessionKindIcon agent={row.kind === 'terminal' ? kindOfSession(row) : null} title={t(kindOf(row))}>
+            <SessionKindIcon agent={row.kind === 'terminal' ? kindOfSession(row) : null} title={t(kindOf(row))} size={ONE_LINE_ROW.tile}>
               {/* The live state as a dot on the tile's corner, ringed in the list's colour so it stands apart from the tile. */}
-              {row.status ? <Box component="span" className="h5-terminal-dot" sx={{ ...DOT_SX, position: 'absolute', right: -3, bottom: -3, width: 10, height: 10, bgcolor: STATE_DOT[row.status], boxShadow: theme => `0 0 0 2px ${theme.palette.background.paper}` }} /> : null}
+              {row.status ? <Box component="span" className="h5-terminal-dot" sx={{ ...DOT_SX, position: 'absolute', right: -3, bottom: -3, width: 7, height: 7, bgcolor: STATE_DOT[row.status], boxShadow: theme => `0 0 0 1.5px ${theme.palette.background.paper}` }} /> : null}
             </SessionKindIcon>
-            <Box component="span" sx={{ minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-              <Box component="span" sx={{ minWidth: 0, display: 'flex', alignItems: 'center', gap: 0.75 }}>
-                <Box component="span" className="h5-terminal-name" sx={{ flex: '0 1 auto', minWidth: 0, typography: 'body2', fontWeight: row.current ? 500 : 400, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{row.title}</Box>
-                {/* The blue tag of a Claude session on another backend (DeepSeek), after its name. */}
-                <BackendBadge backend={row.backend} />
-              </Box>
-              {subtitle(row) || row.interrupted ? (
-                <Box component="span" className="h5-terminal-sub" title={row.otherDir ? `${t('Directory')}: ${row.otherDir}` : undefined} sx={{ typography: 'caption', lineHeight: 1.35, color: row.status ? STATE_TEXT[row.status] : 'text.secondary', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {/* What the session is, for screen readers (the tile shows it as a glyph) when the line names its state. */}
-                  {row.status && row.kind === 'terminal' ? <Box component="span" sx={VISUALLY_HIDDEN}>{`${t(kindOf(row))}, `}</Box> : null}
-                  {subtitle(row)}
+            <Box component="span" sx={VISUALLY_HIDDEN}>{`${rowSpoken(row)}, `}</Box>
+            {/* One line: the name keeps its room, the note after it takes what is left and is cut first. */}
+            <Box component="span" sx={{ flex: '1 1 auto', minWidth: 0, display: 'flex', alignItems: 'center', gap: 0.75, whiteSpace: 'nowrap' }}>
+              <Box component="span" className="h5-terminal-name" sx={{ flex: '0 1 auto', minWidth: 0, typography: 'body2', fontWeight: row.current ? 500 : 400, overflow: 'hidden', textOverflow: 'ellipsis' }}>{row.title}</Box>
+              {/* The blue tag of a Claude session on another backend (DeepSeek), after its name. */}
+              <BackendBadge backend={row.backend} />
+              {rowNote(row) || row.interrupted ? (
+                <Box component="span" sx={CUT_FIRST.slot}>
+                <Box component="span" className="h5-terminal-sub" title={row.otherDir ? `${t('Directory')}: ${row.otherDir}` : undefined} sx={{ ...ON_ROW_CAPTION, ...CUT_FIRST.text, typography: 'caption', color: row.status ? STATE_TEXT[row.status] : 'text.secondary' }}>
+                  {rowNote(row)}
                   {/* A restart cut this session off and the person has not opened it since ("Telling the person" in docs/design/terminals.md). */}
-                  {row.interrupted ? <Box component="span" className="h5-terminal-interrupted" sx={{ color: 'text.secondary' }}>{subtitle(row) ? ' \u00B7 ' : ''}{t('Interrupted by a restart')}</Box> : null}
+                  {row.interrupted ? <Box component="span" className="h5-terminal-interrupted" sx={{ color: 'text.secondary' }}>{rowNote(row) ? ' \u00B7 ' : ''}{t('Interrupted by a restart')}</Box> : null}
+                </Box>
                 </Box>
               ) : null}
             </Box>
@@ -461,8 +463,9 @@ function Sessions({ ui, taskId, sessions, menu, drag, hot }) {
 // The tile that says what a session is: the Claude mark, the flask of a shell notebook (self-drawn, Icons.jsx), or `>_` for a plain
 // shell. Also the cards of the session switcher (Switcher.jsx) and the Recent tab.
 export function SessionKindIcon({ agent, title, size = 28, children }) {
+  const small = size < 28; // the 20px tile of a one-line row: a smaller corner and `>_` scaled with it
   return (
-    <Box component="span" className={`h5-terminal-icon ${agent || 'shell'}`} aria-hidden="true" title={title} sx={{ position: 'relative', flex: `0 0 ${size}px`, width: size, height: size, borderRadius: 1.5, bgcolor: 'action.hover', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', typography: 'caption', fontFamily: 'monospace', color: agent === 'claude' || agent === 'claude-chat' ? CLAUDE_COLOR : 'text.secondary', '& svg': { width: Math.round(size * 0.64), height: Math.round(size * 0.64) } }}>
+    <Box component="span" className={`h5-terminal-icon ${agent || 'shell'}`} aria-hidden="true" title={title} sx={{ position: 'relative', flex: `0 0 ${size}px`, width: size, height: size, borderRadius: small ? 0.5 : 1.5, bgcolor: 'action.hover', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', typography: 'caption', fontFamily: 'monospace', ...(small ? { fontSize: agent === 'claude' ? 13 : 10, lineHeight: 1 } : {}), color: agent === 'claude' || agent === 'claude-chat' ? CLAUDE_COLOR : 'text.secondary', '& svg': { width: Math.round(size * 0.64), height: Math.round(size * 0.64) } }}>
       {agent === 'claude-chat' ? <Icon name="chatSession" size={Math.round(size * 0.64)} /> : agent === 'notebook' ? <Icon name="notebook" size={Math.round(size * 0.64)} /> : agent ? <DomIcon make={terminalMark(agent)} /> : GLYPHS.shell}
       {children}
     </Box>
@@ -639,12 +642,13 @@ function Tasks({ taskList, rename, searching, ui, query, drag, sessionDrag, hot 
   ))];
 }
 
-// The name of a task as the person typed it (no capitals forced on it), medium weight, at most two lines with an ellipsis; the full name is its `title`.
+// The name of a task as the person typed it (no capitals forced on it), medium weight, one line with an ellipsis; the full name is its `title`.
 // A computer has the compact list size (14px), a touch screen the MD2 list size (16px).
 const TASK_TITLE_SX = theme => ({
-  ...theme.typography.body2, fontWeight: 500, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere',
+  ...theme.typography.body2, fontWeight: 500, flex: '0 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
   [TOUCH]: { fontSize: theme.typography.body1.fontSize, lineHeight: 1.375 },
 });
+const sessionsText = count => `${count} ${t(count === 1 ? 'session' : 'sessions')}`;
 // The dot at the end of a task row: orange when one of its sessions needs the person, else green when one runs (none when all are idle).
 const taskState = task => (task.pending ? 'waiting' : task.running ? 'running' : null);
 const becameWaiting = (now, before) => now === 'waiting' && before !== 'waiting';
@@ -681,15 +685,19 @@ const TaskRow = React.memo(function TaskRow({ task, ui, drag, sessionDrag, menu,
           component="button" className="h5-task-item" aria-current={task.selected ? 'true' : undefined} aria-expanded={task.stale ? undefined : task.expanded}
           disabled={Boolean(task.stale)} data-offline={task.offline ? 'true' : undefined}
           onClick={() => ui.actions.toggleTask(task.ref)}
-          sx={{ flex: '1 1 auto', minWidth: 0, minHeight: 40, py: 0.5, px: 0.5, borderRadius: 2, textAlign: 'left', '&:hover': { bgcolor: 'transparent' }, '&.Mui-disabled': { opacity: 1 }, ...(task.offline ? { color: 'text.disabled' } : {}) }}
+          sx={{ flex: '1 1 auto', minWidth: 0, minHeight: ONE_LINE_ROW.height, py: 0, px: 0.5, borderRadius: 2, textAlign: 'left', '&:hover': { bgcolor: 'transparent' }, '&.Mui-disabled': { opacity: 1 }, ...(task.offline ? { color: 'text.disabled' } : {}), [TOUCH]: { minHeight: ONE_LINE_ROW.touchHeight } }}
         >
           <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 1, width: '100%', minWidth: 0 }}>
             {task.device ? null : <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', color: 'text.secondary', transform: task.expanded ? 'rotate(90deg)' : 'none' }}><Icon name="treeChevron" size={14} /></Box>}
-            <Box component="span" sx={{ minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-              <Box component="span" className="h5-task-title" title={task.title} sx={TASK_TITLE_SX}>{task.title}</Box>
-              {task.count != null ? <Box component="span" className="h5-task-count" sx={{ typography: 'caption', color: 'text.secondary' }}>{task.count} {t(task.count === 1 ? 'session' : 'sessions')}</Box> : null}
-              {task.offline && task.count == null ? <Box component="span" className="h5-task-offline" sx={{ typography: 'caption', color: 'text.disabled' }}>{t('offline')}</Box> : null}
-            </Box>
+            <Box component="span" className="h5-task-title" title={task.title} sx={TASK_TITLE_SX}>{task.title}</Box>
+            {/* The number of sessions, quiet: the words are its tooltip and what a screen reader hears. */}
+            {task.count != null ? (
+              <>
+                <Box component="span" className="h5-task-count" aria-hidden="true" title={sessionsText(task.count)} sx={{ ...ON_ROW_CAPTION, flex: '0 0 auto', typography: 'caption', color: 'text.secondary' }}>{task.count}</Box>
+                <Box component="span" sx={VISUALLY_HIDDEN}>{`, ${sessionsText(task.count)}`}</Box>
+              </>
+            ) : null}
+            {task.offline && task.count == null ? <Box component="span" className="h5-task-offline" sx={{ ...ON_ROW_CAPTION, flex: '0 0 auto', typography: 'caption', color: 'text.disabled' }}>{t('offline')}</Box> : null}
           </Box>
         </ListItemButton>
         {task.add ? (

@@ -9,6 +9,17 @@ import { DURATION, EASING, PAGE_SCALE, SOFT_FADE, play, useReducedMotion } from 
 // text input is at least 44 x 44px, the size of a fingertip (Apple HIG 44pt, WCAG 2.5.5). A computer (input mode 'pointer') keeps the compact sizes.
 // The rule is in the theme, so a new button gets it too; a component that needs a smaller look keeps a 44px target with padding or a `::after`.
 export const TOUCH = 'html[data-input="touch"] &';
+// The one-line rows of the task list and of the Recent list (TaskDrawer.jsx, RecentRow.jsx): their height with a pointer and in touch input mode,
+// and the kind tile at their start ("Task list look" in docs/design/page-task-list.md).
+export const ONE_LINE_ROW = { height: 32, touchHeight: 44, tile: 20 };
+// Caption text beside a body2 name on one line: half a pixel lower, so the two sit on one baseline.
+export const ON_ROW_CAPTION = { position: 'relative', top: '0.5px' };
+// The part of a row that is cut first: `slot` takes what the others leave, `text` is cut with an ellipsis, and is not drawn at all when the slot is
+// too narrow to say anything (a lone clipped letter).
+export const CUT_FIRST = {
+  slot: { flex: '1 1 0', minWidth: 0, containerType: 'inline-size' },
+  text: { display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', '@container (max-width: 32px)': { display: 'none' } },
+};
 const FINGER = { [TOUCH]: { minWidth: 44, minHeight: 44 } };
 // A control that keeps a smaller look gets a 44px tall hit area centred on it: a `::after` that the browser counts as part of the control for a tap.
 // Measured on the page by scripts/test-h5-phone-targets-browser.cjs ("Phone touch targets" in docs/design/page-bundles-and-tests.md).

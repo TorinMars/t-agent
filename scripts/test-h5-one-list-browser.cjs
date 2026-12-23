@@ -309,7 +309,7 @@ async function testActivity(browser, wide) {
   await context.close();
 }
 
-// "Task list look" (docs/design/page-task-list.md): a name as it was typed, two lines at most with the full name in `title`; on a computer a row's "+" and
+// "Task list look" (docs/design/page-task-list.md): rows of one line (32px; 44px on a touch screen), a name as it was typed with the full name in `title`; on a computer a row's "+" and
 // "⋯" are shown only on hover or keyboard focus, in a place kept for them; on a touch screen one 44px "⋯" whose menu starts with New session; the status
 // line and dot of a running, a waiting and an idle session, from the pushed activity; the counts on the Running and Needs you chips.
 const LONG_NAME = 'A long task name typed in sentence case that needs more than two lines in the narrow task list of the page';
@@ -336,13 +336,12 @@ async function testListLook(browser, wide) {
   assert.equal(Math.round(listBox.y - (searchBox.y + searchBox.height)), 0, `${label}: the list starts right under the search field, no gap where the chips were`);
   assert.ok(await page.locator('#h5-task-list-more').isVisible(), `${label}: List options stay at the end of the search row`);
 
-  // The name as typed, at most two lines with an ellipsis, the full name in `title`.
+  // The name as typed, on one line with an ellipsis, the full name in `title`.
   const title = t.row('local', 'A long task').locator('.h5-task-title');
-  const look = await title.evaluate(node => { const style = getComputedStyle(node); return { transform: style.textTransform, clamp: style.webkitLineClamp, weight: style.fontWeight, lines: node.getBoundingClientRect().height / parseFloat(style.lineHeight), clipped: node.scrollHeight > node.clientHeight + 1, title: node.title, text: node.textContent }; });
+  const look = await title.evaluate(node => { const style = getComputedStyle(node); return { transform: style.textTransform, weight: style.fontWeight, lines: node.getBoundingClientRect().height / parseFloat(style.lineHeight), clipped: node.scrollWidth > node.clientWidth, title: node.title, text: node.textContent }; });
   assert.equal(look.transform, 'none', `${label}: no capitals forced on the name`);
-  assert.equal(look.clamp, '2', `${label}: two lines at most`);
   assert.equal(look.weight, '500', `${label}: medium weight`);
-  assert.ok(look.lines <= 2.05, `${label}: the long name takes two lines (${look.lines})`);
+  assert.ok(look.lines <= 1.05, `${label}: the long name takes one line (${look.lines})`);
   assert.ok(look.clipped, `${label}: the rest of the long name is cut`);
   assert.equal(look.title, LONG_NAME, `${label}: the full name is the title`);
   assert.equal(look.text, LONG_NAME, `${label}: the name is the typed text`);
@@ -351,28 +350,37 @@ async function testListLook(browser, wide) {
   await t.press(t.row('local', 'Alpha').locator('.h5-task-item'));
   await t.press(t.row('remote:7', 'Beta').locator('.h5-task-item'));
   const sessionRow = (key, id) => t.section(key).locator(`.h5-terminal-row[data-session="${id}"]`);
-  const state = async (key, id) => sessionRow(key, id).evaluate(node => ({ status: node.dataset.status, line: node.querySelector('.h5-terminal-sub').textContent, color: getComputedStyle(node.querySelector('.h5-terminal-sub')).color, dot: getComputedStyle(node.querySelector('.h5-terminal-dot')).backgroundColor }));
+  const state = async (key, id) => sessionRow(key, id).evaluate(node => ({ status: node.dataset.status, line: node.querySelector('.h5-terminal-sub')?.textContent || '', color: node.querySelector('.h5-terminal-sub') ? getComputedStyle(node.querySelector('.h5-terminal-sub')).color : null, dot: getComputedStyle(node.querySelector('.h5-terminal-dot')).backgroundColor }));
   await sessionRow('local', 'default').waitFor();
   await sessionRow('remote:7', 'b1').waitFor();
-  assert.deepEqual(await state('local', 'default'), { status: 'running', line: 'Terminal, Running', color: 'rgb(129, 199, 132)', dot: 'rgb(102, 187, 106)' }, `${label}: a running session says so in green (the kind is read out first)`);
-  assert.deepEqual(await state('remote:7', 'b1'), { status: 'waiting', line: 'Terminal, Needs you', color: 'rgb(255, 183, 77)', dot: 'rgb(255, 167, 38)' }, `${label}: a finished, unseen session needs the person, in orange`);
+  assert.deepEqual(await state('local', 'default'), { status: 'running', line: 'Running', color: 'rgb(129, 199, 132)', dot: 'rgb(102, 187, 106)' }, `${label}: a running session says so in green (the kind is hidden text)`);
+  assert.deepEqual(await state('remote:7', 'b1'), { status: 'waiting', line: 'Needs you', color: 'rgb(255, 183, 77)', dot: 'rgb(255, 167, 38)' }, `${label}: a finished, unseen session needs the person, in orange`);
   assert.equal(await t.row('remote:7', 'Beta').locator('.h5-task-dot').getAttribute('data-state'), 'waiting', `${label}: the task row has the orange dot`);
   // A question names its kind ("Two waiting kinds" in docs/design/terminals.md), in the same orange, even while a sub-agent runs; both count as Needs you.
   const kindLine = (kind, words) => page.waitForFunction(([want, text]) => {
     const row = document.querySelector('.h5-task[data-source="remote:7"] .h5-terminal-row[data-session="b1"]');
-    return row && (row.dataset.waiting || null) === want && row.querySelector('.h5-terminal-sub').textContent === text;
+    return row && (row.dataset.waiting || null) === want && row.querySelector('.h5-terminal-sub')?.textContent === text;
   }, [kind, words]);
   await pushActivity(page, REMOTE_STREAM, { activity: { 2: { b1: 'done' } }, subagents: { 2: { b1: 1 } }, waiting_kind: { 2: { b1: 'select' } } });
-  await kindLine('select', 'Terminal, Needs selection');
-  assert.deepEqual(await state('remote:7', 'b1'), { status: 'waiting', line: 'Terminal, Needs selection', color: 'rgb(255, 183, 77)', dot: 'rgb(255, 167, 38)' }, `${label}: a question to answer says Needs selection in orange, over a running sub-agent`);
+  await kindLine('select', 'Needs selection');
+  assert.deepEqual(await state('remote:7', 'b1'), { status: 'waiting', line: 'Needs selection', color: 'rgb(255, 183, 77)', dot: 'rgb(255, 167, 38)' }, `${label}: a question to answer says Needs selection in orange, over a running sub-agent`);
   await pushActivity(page, REMOTE_STREAM, { activity: { 2: { b1: 'done' } }, subagents: {}, waiting_kind: { 2: { b1: 'accept' } } });
-  await kindLine('accept', 'Terminal, Needs acceptance');
+  await kindLine('accept', 'Needs acceptance');
   assert.equal((await state('remote:7', 'b1')).color, 'rgb(255, 183, 77)', `${label}: an approval says Needs acceptance in the same orange`);
   await pushActivity(page, REMOTE_STREAM, { activity: { 2: { b1: 'done' } }, subagents: {} }); // an older Engine: no kinds, plain Needs you
-  await kindLine(null, 'Terminal, Needs you');
+  await kindLine(null, 'Needs you');
   await pushActivity(page, LOCAL_STREAM, { activity: {}, subagents: {} });
   await page.waitForFunction(() => document.querySelector('.h5-task[data-source="local"] .h5-terminal-row[data-session="default"]').dataset.status === 'idle');
-  assert.equal((await state('local', 'default')).line, 'Terminal, Idle', `${label}: then idle`);
+  assert.equal((await state('local', 'default')).line, '', `${label}: an idle session shows its name only`);
+  assert.equal(await sessionRow('local', 'default').locator('.h5-terminal-sub').count(), 0, `${label}: no second text`);
+  assert.match(await sessionRow('local', 'default').locator('.h5-terminal-main').textContent(), /Terminal, Idle/, `${label}: the kind and the state are still read out`);
+  // One height for a task row and a session row.
+  const height = async locator => Math.round((await locator.boundingBox()).height);
+  const rowHeight = wide ? 32 : 44;
+  assert.equal(await height(sessionRow('local', 'default')), rowHeight, `${label}: a session row is ${rowHeight}px`);
+  assert.equal(await height(sessionRow('remote:7', 'b1')), rowHeight, `${label}: with a state word too`);
+  assert.equal(await height(t.row('local', 'Alpha')), rowHeight, `${label}: a task row is ${rowHeight}px`);
+  assert.equal(await height(t.row('local', 'A long task')), rowHeight, `${label}: with a long name too`);
   assert.equal(await t.row('local', 'Alpha').locator('.h5-task-dot').count(), 0, `${label}: a task with nothing running has no dot`);
 
   const add = t.row('local', 'Alpha').locator('.h5-task-add');
